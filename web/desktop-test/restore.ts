@@ -1,4 +1,5 @@
-import type { Page, Request } from "playwright-core";
+import type { Page, Request, Route } from "playwright-core";
+import type { Tab } from "../src/desktop/contracts";
 import type { Row } from "../src/rows";
 import type { Capture, Scenario } from "./api";
 
@@ -7,8 +8,8 @@ const target: Row = {
   project: "/restore", label: "Reading", state: "idle", host: "local", summary: "", question: "",
   questionHash: "", tool: "", changed: 1, seen: 1, unseen: false, archived: false, putOff: false,
 };
-const other = { ...target, key: "session:other", id: "other", archiveId: "other", project: "/other" };
-const reader = (page: Page) => page.locator(".reader:visible").first();
+const other = { ...target, label: "Other", key: "session:other", id: "other", archiveId: "other", project: "/other" };
+const reader = (page: Page) => page.locator(".reader:visible");
 const box = (page: Page) => page.locator(".dock-input textarea:visible");
 const current = (page: Page) => page.getByRole("tab", { selected: true });
 
@@ -38,6 +39,7 @@ async function observe(capture: Capture, page: Page, mode: "browser" | "launch")
   });
   capture.trace(mode, { before: 0, after: metrics.launch });
   capture.trace("comparison", metrics);
+  console.log(mode, "DOM nodes, reader height, scroll before and after", metrics.count, metrics.height, metrics.before, metrics.after);
   return metrics.after;
 }
 
@@ -56,111 +58,180 @@ const assertions = [
 
 async function run(capture: Capture) {
   const { service, installed } = capture;
-  await service.seed([target, other]);
-  for (let i = 0; i < 48; i++) await service.stream(target.id, "Reading position " + i);
+  await service.seed([target]);
+  await service.stream(target.id, Array.from({ length: 150 }, (_, i) => "Reading position " + i).join("\n\n"));
   const browser = await capture.browser(service.origin);
-  await browser.locator('[data-key="session:restore"]').click();
-  await reader(browser).getByText("Reading position 47", { exact: true }).waitFor();
-  await observe(capture, browser, "browser");
+  await browser.goto(service.origin + "/#/inbox/session/restore");
+  await reader(browser).getByText(/Reading position 149/).waitFor();
+  await box(browser).waitFor();
+  if (await observe(capture, browser, "browser") <= 0) throw Error("Browser reader did not scroll");
   await browser.close();
 
+  await service.seed([target, other]);
   const first = (await installed.launch("restore")).page;
   await first.getByRole("button", { name: "New tab", exact: true }).click();
-  await first.getByRole("dialog").getByRole("button", { name: /Reading.*restore/ }).click();
-  await reader(first).getByText("Reading position 47", { exact: true }).waitFor();
+  await first.getByRole("dialog").getByRole("button", { name: /restore/ }).click();
+  await reader(first).getByText(/Reading position 149/).waitFor();
+  // The driver kills the process on restart. Wait for the main process
+  // to publish each durable edit, including the scroll event after input.
+  const state = await first.evaluateHandle(() => {
+    const bridge = window.orreryDesktop!;
+    const saved: { tabs: Tab[] } = { tabs: [] };
+    bridge.subscribe(event => {
+      if (event.kind === "snapshot") {
+        saved.tabs = event.state.windows.find(w => w.id === bridge.scope.window)!.tabs;
+      }
+    });
+    return saved;
+  });
   await box(first).fill("first copy");
   const position = await observe(capture, first, "launch");
+  await first.waitForFunction(s => s.tabs[0]?.panes[0].draft === "first copy" && s.tabs[0].panes[0].anchor, state);
   await duplicate(first);
+  await reader(first).getByText(/Reading position 149/).waitFor();
   await box(first).fill("second copy");
+  const second = await reader(first).evaluate(el => el.scrollTop = 360);
+  await first.waitForFunction(s => {
+    const pane = s.tabs[1]?.panes[0];
+    return pane?.draft === "second copy" && pane.anchor && pane.anchor.offset !== s.tabs[0].panes[0].anchor?.offset;
+  }, state);
   const saved = await snapshot(first);
-  const count = (await service.calls("Inbox.Send")).length;
-  const lists = (await service.calls("Sessions.ListHeadless")).length;
-  const release = await service.hold("Sessions.ListHeadless");
+  const ids = await state.evaluate(s => s.tabs.map(t => ({ tab: t.id, pane: t.selectedPane })));
+  console.log("Committed both drafts and anchors", position, second);
+
+  await service.seed([other]);
+  const prior = (await service.calls("Sessions.WatchConversation")).length;
   const windows = await installed.restart();
   const page = windows[0].page;
+  const pane = (i: number) => page.locator('[data-retained="' + ids[i].pane + '"]');
+  const tab = (i: number) => page.locator('[data-tab="' + ids[i].tab + '"] [role=tab]');
+  const retry = pane(1).getByRole("button", { name: "Try again" });
+  await pane(1).getByText("Conversation unavailable").waitFor();
+  const missing = !await box(page).count() && await pane(1).getByLabel("Saved draft").inputValue() === "second copy";
+  console.log("Missing target", missing);
+
+  const streams = new Set<Request>();
+  page.on("request", request => {
+    if (request.url().endsWith("/WatchConversation")) streams.add(request);
+  });
+  const end = (request: Request) => { streams.delete(request); };
+  page.on("requestfailed", end);
+  page.on("requestfinished", end);
+
+  // Let a poll snapshot the missing target. Explicit retry can overtake
+  // that poll. Match its eventual response by request identity.
+  const list = "Sessions.ListHeadless";
+  const poll = Promise.withResolvers<Route>();
+  await page.route("**/orrery.v1.Sessions/ListHeadless", route => poll.resolve(route), { times: 1 });
+  const route = await poll.promise;
+  const before = (await service.calls(list)).length;
+  const release = await service.hold(list);
+  const stale = route.request();
+  await route.continue();
+  await received(capture, list, before);
   try {
-    await received(capture, "Sessions.ListHeadless", lists);
-    await service.seed([other]);
-    await page.getByText("Conversation unavailable", { exact: false }).first().waitFor();
+    await service.seed([other, target]);
+    await retry.click();
+    await reader(page).getByText(/Reading position 149/).waitFor();
+    await pane(0).getByText(/Reading position 149/).waitFor({ state: "attached" });
   } finally {
     await release();
   }
-  await received(capture, "Sessions.ListHeadless", lists + 2);
-  capture.assert(assertions[1], await box(page).count() === 0 &&
-    await page.getByText("Conversation unavailable").first().isVisible());
-  await service.seed([other, target]);
-  await page.getByRole("button", { name: /Retry|Try again/ }).first().click();
-  await reader(page).getByText("Reading position 47", { exact: true }).waitFor();
-  capture.assert(assertions[0], windows.length === 1 && JSON.stringify(saved) === JSON.stringify(await snapshot(page)) &&
-    await box(page).inputValue() === "second copy");
+  const response = await stale.response();
+  if (!response?.ok() || await response.finished()) throw Error("Missing delayed response");
+  await paint(page);
+  const watches = (await service.calls("Sessions.WatchConversation")).slice(prior) as { id: string }[];
+  capture.assert(assertions[1], missing && await pane(1).getByText(/Reading position 149/).isVisible() &&
+    watches.length >= 2 && watches.every(w => w.id === target.id));
+  capture.assert(assertions[0], windows.length === 1 && saved.length === 2 && saved[1].selected === "true" &&
+    JSON.stringify(saved) === JSON.stringify(await snapshot(page)) && await box(page).inputValue() === "second copy");
+  const restoredSecond = await reader(page).evaluate(el => el.scrollTop);
 
-  const copies = page.getByRole("tab", { name: /Reading/ });
-  const listCount = (await service.calls("Sessions.ListHeadless")).length;
-  const resume = await service.hold("Sessions.ListHeadless");
+  const retained = await pane(0).locator(".reader").elementHandle();
+  const stalled = Promise.withResolvers<void>();
+  const blocked = Promise.withResolvers<void>();
+  await page.route("**/*", async route => {
+    if (route.request().url().endsWith("/ListHeadless")) blocked.resolve();
+    await stalled.promise;
+    await route.continue();
+  });
+  let responses = 0;
+  const count = () => { responses++; };
   try {
-    await received(capture, "Sessions.ListHeadless", listCount);
-    await service.online(false);
-    await copies.first().click();
-    await page.evaluate(() => new Promise(requestAnimationFrame));
-    const visible = reader(page);
-    capture.assert(assertions[3], await visible.getByText("Reading position 47", { exact: true }).isVisible() &&
-      (await capture.compositor.observe(windows[0])).png.length > 0);
-    const restored = await visible.evaluate(el => el.scrollTop);
+    await blocked.promise;
+    page.on("response", count);
+    await tab(0).click();
+    await paint(page);
+    const png = (await capture.compositor.observe(windows[0])).png;
+    capture.assert(assertions[3], responses === 0 && png.length > 0 && await retained.isVisible() &&
+      await pane(0).getByText(/Reading position 149/).isVisible());
+    const restored = await reader(page).evaluate(el => el.scrollTop);
+    console.log("Reading positions", position, restored, second, restoredSecond);
     capture.trace("comparison", { before: position, after: restored });
-    capture.assert(assertions[2], position > 0 && restored === position && await box(page).inputValue() === "first copy");
+    capture.trace("comparison", { before: second, after: restoredSecond });
+    capture.assert(assertions[2], position > 0 && second > 0 && position !== second && restored === position &&
+      restoredSecond === second && await box(page).inputValue() === "first copy" &&
+      !(await service.calls("Inbox.Send")).length && !(await service.calls("Inbox.Delivery")).length &&
+      !(await service.calls("Control.Say")).length);
   } finally {
-    await resume();
-    await service.online(true);
+    page.off("response", count);
+    stalled.resolve();
+    await page.unrouteAll({ behavior: "wait" });
   }
+
+  const receipt = await service.hold("Inbox.Receipt");
+  const accepted = page.waitForResponse("**/orrery.v1.Inbox/Send");
+  await box(page).press("Enter");
+  await received(capture, "Inbox.Receipt", 0);
+  const connected = [...streams];
+  if (connected.length !== 2) throw Error("Missing live copies");
+  await service.online(false);
+  while (connected.some(request => streams.has(request))) await paint(page);
+  await tab(1).click();
+  await tab(0).click();
+  await service.online(true);
   await service.stream(target.id, "Reconnected");
   await reader(page).getByText("Reconnected", { exact: true }).waitFor();
-  const sent = await service.hold("Inbox.Send");
-  try {
-    await box(page).press("Enter");
-    await received(capture, "Inbox.Send", count);
-    await copies.last().click();
-    await copies.first().click();
-  } finally {
-    await sent();
-  }
-  await page.waitForFunction(() => Array.from(document.querySelectorAll<HTMLTextAreaElement>(".dock-input textarea"))
-    .some(input => input.getClientRects().length && input.value === ""));
+  await pane(1).getByText("Reconnected", { exact: true }).waitFor({ state: "attached" });
+  await receipt();
+  if (!(await accepted).ok()) throw Error("Send failed");
+  await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".dt-view:not([hidden]) .dock-input textarea")?.value === "");
   await service.seed([other, { ...target, state: "working" }]);
-  await page.getByRole("button", { name: "Interrupt", exact: true }).first().waitFor();
-  const interrupts = (await service.calls("Control.Interrupt")).length;
+  await page.getByRole("button", { name: "Interrupt", exact: true }).waitFor();
+  const interrupted = page.waitForResponse("**/orrery.v1.Control/Interrupt");
   await box(page).press("Escape");
-  await received(capture, "Control.Interrupt", interrupts);
-  const turns = await service.calls("Control.Interrupt");
-  capture.assert(assertions[5], turns.length === interrupts + 1 && JSON.stringify(turns.at(-1)).includes(target.id));
+  if (!(await interrupted).ok()) throw Error("Interrupt failed");
 
-  const streams = new Set<Request>();
-  const start = (request: Request) => {
-    if (request.url().endsWith("/WatchConversation")) streams.add(request);
-  };
-  const end = (request: Request) => { streams.delete(request); };
-  page.on("request", start);
-  page.on("requestfailed", end);
-  page.on("requestfinished", end);
   const baseline = await page.locator("[data-retained]").count();
-  try {
-    for (let i = 0; i < 4; i++) {
-      await duplicate(page);
-      await reader(page).getByText("Reconnected", { exact: true }).waitFor();
-      if (!streams.size) throw new Error("Duplicate did not open a live stream");
-      await current(page).click({ button: "middle" });
-      await page.locator("[data-retained]").nth(baseline).waitFor({ state: "detached" });
-      while (streams.size) await page.evaluate(() => new Promise(requestAnimationFrame));
-    }
+  const originals = [...streams];
+  const live = originals.length;
+  console.log("Baseline views and streams", baseline, live);
+  for (let i = 0; i < 4; i++) {
+    await duplicate(page);
+    await reader(page).getByText("Reconnected", { exact: true }).waitFor();
+    if (streams.size !== live + 1) throw Error("Duplicate did not open a live stream");
+    await current(page).click({ button: "middle" });
+    await page.locator("[data-retained]").nth(baseline).waitFor({ state: "detached" });
+    while (streams.size > live) await paint(page);
     const after = await page.locator("[data-retained]").count();
     capture.trace("comparison", { before: baseline, after, calls: streams.size });
-    capture.assert(assertions[6], baseline === after && streams.size === 0 && (await installed.windows()).length === 1);
-  } finally {
-    page.off("request", start);
-    page.off("requestfailed", end);
-    page.off("requestfinished", end);
+    if (baseline !== after || streams.size !== live || !originals.every(request => streams.has(request)) ||
+      (await installed.windows()).length !== windows.length) throw Error("Resource leak");
   }
-  const messages = await service.calls("Inbox.Send");
-  capture.assert(assertions[4], count === 0 && messages.length === 1 && JSON.stringify(messages[0]).includes("first copy"));
+  capture.assert(assertions[6], baseline === 2 && live === 2);
+  const turns = await service.calls("Control.Interrupt") as { id: string }[];
+  capture.assert(assertions[5], turns.length === 1 && turns[0].id === target.id);
+  const deliveries = await service.calls("Inbox.Delivery") as { id: string; Body: { Say: { id: string; text: string } } }[];
+  const attempts = await service.calls("Inbox.Send") as { message: { id: string } }[];
+  const receipts = await service.calls("Inbox.Receipt");
+  console.log("Transport attempts, deliveries and receipts", attempts.length, deliveries.length, receipts.length);
+  capture.assert(assertions[4], deliveries.length === 1 && deliveries[0].Body.Say.id === target.id &&
+    deliveries[0].Body.Say.text === "first copy" && attempts.length > 0 &&
+    attempts.every(a => a.message.id === deliveries[0].id) && receipts.includes(deliveries[0].id));
+}
+
+async function paint(page: Page) {
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 const restore: Scenario = { assertions, run };
