@@ -11,7 +11,8 @@ type pushMain struct {
 	candidate string
 	branch    string
 	// origin is the commit origin's branch named at the last check.
-	origin string
+	origin   string
+	expected string
 }
 
 // check fetches origin's branch. The postcondition holds when the candidate is an ancestor of the branch's commit or is
@@ -39,6 +40,10 @@ func (p *pushMain) check(ctx context.Context) (verdict, error) {
 // that has moved to a commit the candidate does not hold fails the step, and orreryd prepares the candidate again. The
 // push is never forced, and a refused one fails with git's message.
 func (p *pushMain) act(ctx context.Context) error {
+	if p.expected != "" && p.origin != p.expected {
+		return fmt.Errorf("%s %s moved from proved %s to %s: the candidate must be prepared again",
+			Remote, p.branch, p.expected, p.origin)
+	}
 	fastForward, err := p.s.isAncestor(ctx, p.s.repo, p.origin, p.candidate)
 	if err != nil {
 		return err
@@ -48,7 +53,14 @@ func (p *pushMain) act(ctx context.Context) error {
 			Remote, p.branch, p.origin, p.candidate)
 	}
 	refspec := p.candidate + ":refs/heads/" + p.branch
-	if _, err = p.s.remoteOut(ctx, p.s.repo, "push", Remote, refspec); err != nil {
+	// The explicit old object closes the race between fetch and push. The
+	// ancestry check above is mandatory even when the lease would allow a rewind.
+	args := []string{"push"}
+	if p.expected != "" {
+		args = append(args, "--force-with-lease=refs/heads/"+p.branch+":"+p.expected)
+	}
+	args = append(args, Remote, refspec)
+	if _, err = p.s.remoteOut(ctx, p.s.repo, args...); err != nil {
 		return fmt.Errorf("%s refused the push of %s to %s: %w", Remote, p.candidate, p.branch, err)
 	}
 	p.s.say(fmt.Sprintf("pushed %s to %s %s, which was %s", p.candidate, Remote, p.branch, p.origin))

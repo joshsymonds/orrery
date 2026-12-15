@@ -16,12 +16,24 @@ import (
 const Window = 60 * time.Second
 
 // initialBackoff is the wait before Do's first retry. Each later wait is backoffGrowth times the one before, up to
-// maxBackoff.
+// MaxBackoff.
 const (
 	initialBackoff = 100 * time.Millisecond
 	backoffGrowth  = 2
-	maxBackoff     = 5 * time.Second
+	// MaxBackoff bounds the delay between successive attempts.
+	MaxBackoff = 5 * time.Second
 )
+
+// NextBackoff returns the first retry delay for zero and doubles each subsequent delay up to MaxBackoff.
+func NextBackoff(previous time.Duration) time.Duration {
+	if previous <= 0 {
+		return initialBackoff
+	}
+	if previous >= MaxBackoff/backoffGrowth {
+		return MaxBackoff
+	}
+	return previous * backoffGrowth
+}
 
 // Clock supplies the time and the timers that Do measures and waits on, so a test can drive time without sleeping.
 type Clock interface {
@@ -63,7 +75,7 @@ func Unavailable(err error) bool {
 // it again. It returns nil when a call succeeds, ctx's error when ctx ends, and otherwise the last call's error.
 func Do(ctx context.Context, clock Clock, retryable func(error) bool, call func(context.Context) error) error {
 	start := clock.Now()
-	backoff := initialBackoff
+	backoff := NextBackoff(0)
 	for {
 		err := call(ctx)
 		if err == nil {
@@ -83,6 +95,6 @@ func Do(ctx context.Context, clock Clock, retryable func(error) bool, call func(
 			return fmt.Errorf("rpcretry: %w", ctx.Err())
 		case <-clock.After(wait):
 		}
-		backoff = min(backoffGrowth*backoff, maxBackoff)
+		backoff = NextBackoff(backoff)
 	}
 }

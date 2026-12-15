@@ -10,13 +10,21 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
+)
+
+const (
+	flakeLockPath   = "flake.lock"
+	flakeConfigPath = "flake.nix"
 )
 
 type manifest = v1.ProofRecord_Manifest
@@ -195,7 +203,7 @@ func classifySource(result *manifest, in *input) {
 			result.Coverage.Gaps = append(result.Coverage.Gaps, "candidate declaration differs from reviewed pin")
 		}
 		result.Config = append(result.Config, in)
-	case "go.mod", "go.sum", "flake.lock", "devenv.lock", "proto/buf.lock", "web/package-lock.json":
+	case "go.mod", "go.sum", flakeLockPath, "devenv.lock", "proto/buf.lock", "web/package-lock.json":
 		result.Dependencies = append(result.Dependencies, in)
 	case "android/build.gradle.kts", "android/app/build.gradle.kts", "android/settings.gradle.kts",
 		"web/package.json", "web/tsconfig.json", "proto/buf.yaml", "proto/buf.gen.yaml", "proto/buf.gen.android.yaml", "proto/buf.gen.web.yaml", ".orrery/project.toml",
@@ -203,7 +211,7 @@ func classifySource(result *manifest, in *input) {
 		".golangci.yml",
 		"sqlc.yaml",
 		"scripts/in-devenv",
-		"flake.nix",
+		flakeConfigPath,
 		"devenv-base.nix",
 		"devenv.nix",
 		"devenv.yaml":
@@ -292,6 +300,293 @@ func runtimeInputs(run query, req Request, result *manifest) error {
 			result.External,
 			record("accepted claim authority and witnesses", digest(string(data)), "caller claims (JSON SHA256)", true),
 		)
+	}
+	if len(result.External) == 0 {
+		result.External = []*input{
+			record("external inventory", "none", "reviewed recipe has no external comparator or claims", true),
+		}
+	}
+	return nil
+}
+
+// Name the Android selection inventories separately so the receiver can
+// verify every required declaration input even for an empty diff.
+func (tree *checkout) androidInputs(result *manifest) {
+	readers := readerPatterns()[androidName]
+	for _, name := range []string{"android/", "proto/", flakeConfigPath, flakeLockPath, "shared test fixtures"} {
+		var matches []string
+		for _, file := range tree.changes {
+			if (name == "shared test fixtures" && readers.MatchString(file) && (strings.HasPrefix(file, "testdata/") || strings.HasPrefix(file, "internal/"))) ||
+				file == name ||
+				strings.HasSuffix(name, "/") && strings.HasPrefix(file, name) {
+				matches = append(matches, file)
+			}
+		}
+		result.SelectionBases = append(
+			result.SelectionBases,
+			record(
+				name,
+				digest(strings.Join(matches, "\x00")),
+				"Android reader paths in candidate diff",
+				!tree.unknown,
+			),
+		)
+	}
+}
+
+// Delivery names share the source namespace with checkout paths. Never
+// interpret a Change identifier as a filesystem path.
+func (req *Request) deliverySources(ctx context.Context, result *manifest, prepare bool) error {
+	if len(req.Delivery) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, in := range result.Sources {
+		seen[in.Name] = true
+	}
+	local := false
+	for i, member := range req.Delivery {
+		if member.Change == "" || seen[member.Change] {
+			return fmt.Errorf("ambiguous delivery source %q", member.Change)
+		}
+		seen[member.Change] = true
+		if member.Change == req.LocalChange {
+			if member.Repository != req.Pin.Repository || member.Candidate != req.Candidate {
+				return proof.ErrStale
+			}
+			local = true
+			continue
+		}
+		if !req.usesPeer(member) {
+			continue
+		}
+		in, err := req.measurePeer(ctx, i, member, prepare)
+		if err != nil {
+			return fmt.Errorf("delivery source %q: %w", member.Change, err)
+		}
+		result.Sources = append(result.Sources, in)
+	}
+	if !local {
+		return fmt.Errorf("missing local delivery member")
+	}
+	data, err := json.Marshal(req.Delivery)
+	if err != nil {
+		return fmt.Errorf("ordered delivery: %w", err)
+	}
+	result.Config = append(
+		result.Config,
+		record("ordered delivery", digest(string(data)), "activation delivery vector", true),
+	)
+	return nil
+}
+
+func (req *Request) usesPeer(member proof.DeliveryMember) bool {
+	if len(req.Claims) == 0 {
+		return member.Repository == req.Pin.Repository
+	}
+	return req.commandClaims()
+}
+
+func (req *Request) commandClaims() bool {
+	return len(req.Claims) > 0 && !slices.ContainsFunc(req.Claims, func(c Claim) bool { return len(c.Argv) == 0 })
+}
+
+func (req *Request) peerDir(i int) string {
+	return filepath.Join(filepath.Dir(req.Artifacts), fmt.Sprintf("delivery-%d", i))
+}
+
+const privateExecutable = 0700
+
+type peerFile struct {
+	mode, object string
+}
+
+// Read objects from this exact authorized checkout. Disable replacement
+// refs, inherited repository overrides and parent-directory discovery.
+func peerGit(ctx context.Context, repo, stdin string, args ...string) (string, error) {
+	if !filepath.IsAbs(repo) || filepath.Clean(repo) != repo {
+		return "", proof.ErrUnavailable
+	}
+	cmd := exec.CommandContext(ctx, "git", "--no-replace-objects", "--git-dir=.git")
+	cmd.Dir = repo
+	cmd.Args = append(cmd.Args, args...)
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_NO_LAZY_FETCH=1",
+	}
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("unavailable Git input %s: %w", repo, err)
+	}
+	return string(out), nil
+}
+
+func peerTree(ctx context.Context, repo, rev string) (map[string]peerFile, error) {
+	got, err := peerGit(ctx, repo, "", "rev-parse", "--verify", "--end-of-options", rev+"^{commit}")
+	if err != nil || rev == "" || got != rev+"\n" {
+		return nil, errors.Join(proof.ErrStale, err)
+	}
+	listing, err := peerGit(ctx, repo, "", "ls-tree", "-rz", rev)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]peerFile{}
+	for entry := range strings.SplitSeq(strings.TrimSuffix(listing, "\x00"), "\x00") {
+		if entry == "" {
+			continue
+		}
+		meta, name, _ := strings.Cut(entry, "\t")
+		fields := strings.Fields(meta)
+		if len(fields) != 3 || !utf8.ValidString(name) || !fs.ValidPath(name) || name == "." ||
+			strings.Contains("/"+name+"/", "/.git/") {
+			return nil, proof.ErrIntegrity
+		}
+		files[name] = peerFile{fields[0], fields[2]}
+	}
+	return files, nil
+}
+
+// For a composition, only the peer delta is an input. Verify its final
+// entries against both the receiving commit and the bytes under test.
+func (req *Request) peerFiles(ctx context.Context, member proof.DeliveryMember) (map[string]peerFile, error) {
+	files, err := peerTree(ctx, member.Repository, member.Candidate)
+	if err != nil || member.Repository != req.Pin.Repository {
+		return files, err
+	}
+	base, err := peerTree(ctx, member.Repository, member.Base)
+	if err != nil {
+		return nil, err
+	}
+	receiving, err := peerTree(ctx, member.Repository, req.Candidate)
+	if err != nil {
+		return nil, err
+	}
+	for name, old := range base {
+		if files[name] == old {
+			delete(files, name)
+		} else if _, ok := files[name]; !ok {
+			files[name] = peerFile{}
+		}
+	}
+	for name, file := range files {
+		if receiving[name] != file {
+			return nil, fmt.Errorf("substituted contribution %q: %w", name, proof.ErrStale)
+		}
+	}
+	return files, nil
+}
+
+func (req *Request) measurePeer(ctx context.Context, i int, member proof.DeliveryMember, prepare bool) (*input, error) {
+	files, err := req.peerFiles(ctx, member)
+	if err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no measurable contribution: %w", proof.ErrUnavailable)
+	}
+	dir := req.Root
+	external := member.Repository != req.Pin.Repository
+	if external {
+		dir = req.peerDir(i)
+	}
+	names := slices.Sorted(maps.Keys(files))
+	var objects strings.Builder
+	for _, name := range names {
+		if oid := files[name].object; oid != "" {
+			objects.WriteString(oid + "\n")
+		}
+	}
+	blobs, err := peerGit(ctx, member.Repository, objects.String(), "cat-file", "--batch")
+	if err != nil {
+		return nil, err
+	}
+	if external && prepare {
+		if err = os.Mkdir(dir, privateExecutable); err != nil {
+			return nil, fmt.Errorf("create peer: %w", err)
+		}
+	}
+	measured, err := checkPeer(dir, external && prepare, names, files, blobs)
+	if err != nil {
+		return nil, err
+	}
+	in := record(
+		member.Change,
+		member.Candidate,
+		fmt.Sprintf("delivery[%d] %s Git blobs and checkout bytes", i, member.Repository),
+		true,
+	)
+	in.Sha256 = measured
+	return in, nil
+}
+
+func checkPeer(
+	dir string,
+	external bool,
+	names []string,
+	files map[string]peerFile,
+	blobs string,
+) (sum string, err error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", fmt.Errorf("peer root: %w", err)
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	hash := sha256.New()
+	for _, name := range names {
+		file := files[name]
+		var data string
+		if file.object != "" {
+			data, blobs, err = file.consume(blobs)
+			if err != nil {
+				return "", err
+			}
+		}
+		if err = file.check(root, name, data, external); err != nil {
+			return "", fmt.Errorf("peer path %q: %w", name, err)
+		}
+		fmt.Fprintf(hash, "%q %s %s\n", name, file.mode, digest(data))
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+func (file peerFile) consume(blobs string) (string, string, error) {
+	header, rest, _ := strings.Cut(blobs, "\n")
+	size, ok := strings.CutPrefix(header, file.object+" blob ")
+	n, err := strconv.Atoi(size)
+	if !ok || err != nil || n < 0 || n >= len(rest) || rest[n] != '\n' {
+		return "", "", proof.ErrIntegrity
+	}
+	return rest[:n], rest[n+1:], nil
+}
+
+func (file peerFile) check(root *os.Root, name, data string, external bool) error {
+	mode := fs.FileMode(privateFile)
+	switch file.mode {
+	case "":
+		if _, err := root.Lstat(name); errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return proof.ErrStale
+	case "100755":
+		mode = privateExecutable
+	case "100644":
+	default:
+		return proof.ErrUnavailable
+	}
+	if external {
+		if err := root.MkdirAll(path.Dir(name), privateExecutable); err != nil {
+			return fmt.Errorf("peer directory: %w", err)
+		}
+		if err := root.WriteFile(name, []byte(data), mode); err != nil {
+			return fmt.Errorf("peer file: %w", err)
+		}
+	}
+	in, actual := source(root, name)
+	if in.Sha256 != digest(data) || strings.Contains(actual, "x") != (mode == privateExecutable) {
+		return proof.ErrStale
 	}
 	return nil
 }

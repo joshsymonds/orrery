@@ -1,7 +1,7 @@
 # Orrery proof recipes
 
 `.orrery/proofs.toml` names the version 1 commands, members, obligations,
-phases and witnesses. Existing gates and release checks still run as configured.
+phases and witnesses. Keep configured release checks. The pinned commands remain the bootstrap path for retained work.
 The dispatcher supports discovery, Go batches and auxiliary recipes.
 Discovery resolves inputs independently of batch execution. Go batches
 accept resolved requests directly.
@@ -21,7 +21,8 @@ No scheduler or previous process is required. Send one JSON object to stdin.
 A nonzero exit means the exchange failed. Exit zero means stdout contains a
 result, including when no proof was obtained. Diagnostics go to stderr.
 
-Use Go `encoding/json` on the types in `scripts/proofproject/exchange.go`.
+Use Go `encoding/json` on `proof.RecipeRequest` and `proof.RecipeResult` in
+`internal/proof/recipeexchange.go`.
 The outer names below are literal. Nested proof records use generated Go
 JSON tags (snake case, numeric outcomes), and the pin uses its own JSON tags
 including base64 original bytes.
@@ -270,3 +271,110 @@ statement drops coverage below 80% while race succeeds. Removing the
 release reader leaves the other project scans green. A broken lint script
 exits 23 while sibling scripts pass. A claimed test name absent from
 successful output stays missing even though the batch exits zero.
+
+## Host integration
+
+The reviewed `.orrery/proof-stages.toml` binds both writer gates at `task-gate`.
+It maps `task-baseline` and `task-witness` to red, and `task-candidate` to green.
+Keep the claim phase for composition. The policy maps task and green gates, integration,
+conflict, take_main, release and fulfillment to the union of declaration phases.
+Resolve each applicable obligation once per receiver. Keep the whole check's
+coverage and generation work, changed reader scans, cleanup and resource
+controls, and Android shared readers. Supply claims separately per accepted
+receiver. A negative reader selection records its provenance. An empty member
+list offers no execution or reusable proof. Inspect the selection entries and
+uncovered paths before recording an explained inapplicability decision.
+Preserve the effective obligation's required, always, fresh and after-release
+flags and the receiving authority's independent and freshness identities.
+
+Construct `enginehost.ProjectRecipes` from the authorized hosts, frozen stage,
+reviewed pin, original named expectations or accepted claim, placement timing
+and trusted sandbox. Pass its `Check` method and the same resolver to
+`NewProofCoordinator`. The requested manifest carries the reviewed recipe,
+argv, directory, declaration digest, requested overlays and coverage phase and
+base. Use full Git commit IDs. The optional overlay callback must apply and
+measure authorized contents inside the private candidate checkout.
+
+The sandbox factory returns an absolute launcher and arguments. The bridge
+appends the reviewed argv, starts it in a separate detached checkout of the
+reviewed base and supplies a private JSON exchange. The launcher must protect
+the reviewed checkout, repository metadata, request and result from candidate
+processes, restrict writes to the disposable candidate and authorized outputs,
+and isolate child processes from the trusted reporter. Provide the same tool
+environment on both paths. No unsandboxed fallback is installed.
+
+Discovery checks the wire digest before recording measured negative selections
+and input gaps. The host sends the original selection as optional `recheck`
+on run requests. The reviewed dispatcher repeats discovery inside the actual
+execution environment and verifies the selected subset before starting work.
+The host checks occurrence, manifest, witnesses and rooted output bytes before
+retaining artifacts with the evidence run. Unknown inputs stay visible and
+force private work through the reservation ledger. The applicability service
+re-resolves the receiving manifest before and after judgment.
+
+### Host isolation for reviewed stages
+
+The execution host supplies an absolute `ORRERY_PROOF_BWRAP` and the approved
+`ORRERY_PROOF_BWRAP_SHA256` through its own command environment. The host
+adapter checks the binary and probes namespace support before it installs
+the reporter launcher. An executable found on a checkout's PATH supplies
+no authority. Missing configuration, mismatched bytes or a denied namespace
+leaves proof work unresolved. The daemon does not provision tools.
+
+On Linux the Home Manager node service exposes the Nix bubblewrap binary
+under its own configuration directory. Its environment file carries the
+digest of that build. The probe uses disposable scratch in the same way
+as discovery and execution. For a fleet node, a temporary directory with
+no explicit parent is created inside the node’s private state directory.
+Explicit paths still pass the normal root checks.
+
+The private request carries the measured launcher so an older dispatcher
+that rejects unknown fields refuses the invocation. The reviewed reporter
+runs outside the child namespace. Discovery, launch recheck and execution
+use the same child boundary. It exposes Nix store tools, read-only Git
+metadata, a private temporary filesystem, the disposable candidate and the
+authorized output and socket directories. The request, result and reviewed
+checkout stay outside. This requires a detached worktree and a usable Nix
+toolchain. Tools, dependencies or services unavailable there remain risks
+for the reviewer to address.
+
+For an unaffected reader, inspect the exact discovery manifest and the
+explained decision together. Check the base, HEAD, candidate, phase and
+member. A selected member, an ambiguous exclusion, unresolved inputs or
+a required named test keeps work due. An exclusion gives no execution
+or assertion credit.
+
+### Combined fulfillment sources
+
+The host takes the ordered delivery vector and local Change from the frozen
+fulfillment stage. The reviewed recipe hashes the entire vector into Config.
+Each measured peer adds a Sources entry named by the exact Change ID, with
+its released commit as identity, the repository and vector position in
+provenance and a SHA-256 over paths, Git modes and measured content hashes.
+Change names must be unique and disjoint from candidate source paths.
+Only the local checkout supplies the reviewed candidate and test overlay.
+
+For a peer in the same repository, the reporter compares its base and
+release trees. Every changed entry must survive in the receiving commit
+and in the checkout used by the command, including executable bits and
+deletions. An empty delta, a reverted change or an overlay that substitutes
+peer bytes cannot establish composition.
+
+For accepted command claims across repositories, use the zero-based vector
+position to read a private snapshot. For example, a shell command can run
+`cmp expected "$ORRERY_DELIVERY_1/value"` when the second Change supplies
+`value`. The reporter resolves the commit in that repository on the execution
+host and writes regular Git blobs into a fresh directory. The isolated child
+gets a read-only mount without peer Git metadata. Linux inotify must observe
+a file read from each external snapshot during each claim command. This
+checks consumption. Reviewers still judge whether the assertion tests the
+interaction. Local checks and evidence-only claims receive no external
+snapshot or external source credit.
+
+Missing commits, unsupported entries such as symlinks in a peer snapshot,
+source collisions and unread snapshots stop the exchange with a diagnostic.
+Discovery and physical launch independently materialize inputs. The reporter
+checks the bytes again before returning the result, the host checks the
+sealed manifest, and applicability repeats discovery. A changed peer or
+vector invalidates the combined result. Independent stages keep their own
+manifests.

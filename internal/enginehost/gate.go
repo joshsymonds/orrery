@@ -61,6 +61,8 @@ var errGateNoCommand = errors.New("enginehost: gate names no command")
 // the gate to another host calls, with the host's name: it readies the gate's place there and returns it (see gateMoved).
 // A nil Move ends a gate that a ruling moves as not run.
 type gateRun struct {
+	releaseFence func(context.Context) (string, error)
+
 	placement placementReader
 	signals   *gateSignals
 	work      managedWork
@@ -1051,6 +1053,34 @@ func baseRoutes(ctx context.Context, host hostexec.Host, row store.ChangeRow, ar
 	return routes, nil
 }
 
+// fenceGateLaunch checks proof execution and publication after placement
+// and grant waits, including any relaunch.
+func fenceGateLaunch(
+	ctx context.Context,
+	held grants.Grant,
+	reservation *grants.Reservation,
+	plan gatePlan,
+	run *gateRun,
+	env []string,
+) ([]string, error) {
+	if check := run.work.proof; check != nil {
+		env = gateReportEnviron(env, check.spec.Report)
+		if err := check.bind(ctx, held, reservation, plan, *run, env); err != nil {
+			return nil, err
+		}
+	}
+	if run.releaseFence != nil {
+		expected, err := run.releaseFence(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("release fence: %w", err)
+		}
+		if expected != "" {
+			run.Argv = append(slices.Clone(run.Argv), "-expected-origin", expected)
+		}
+	}
+	return env, nil
+}
+
 // gateHeld launches the gate under its holder on plan's Host, in plan's directory, for the grant held, and waits for the
 // gate to end. It ends the grant as the gate's outcome requires. A detach returns with the gate left running under its
 // holder.
@@ -1085,11 +1115,9 @@ func gateHeld(
 		}
 		env = append(env, GateHolderIDEnv+"="+reservation.Use.Attempt.HolderID)
 	}
-	if check := run.work.proof; check != nil {
-		env = gateReportEnviron(env, check.spec.Report)
-		if err := check.bind(ctx, reservation, plan, run, env); err != nil {
-			return gateResult{}, nil, errors.Join(err, call.release())
-		}
+	env, err := fenceGateLaunch(ctx, held, reservation, plan, &run, env)
+	if err != nil {
+		return gateResult{}, nil, errors.Join(err, call.release())
 	}
 	process, err := plan.host.Launch(launchCtx, hostexec.Launch{
 		Scope:          run.Scope,
@@ -1255,7 +1283,8 @@ func readoptGrantedGateEnd(
 	if err != nil {
 		return gateResult{}, err
 	}
-	if (course.req.Fleet != nil || course.background) && !course.run.work.matchesHolder(plan.dir) {
+	if (course.req.Fleet != nil || course.background || course.run.work.proof != nil) &&
+		!course.run.work.matchesHolder(plan.dir) {
 		return gateResult{}, errGateLost
 	}
 	// The start is read before readoptEnded's gateEndKept ends grantID, and it is the start of every path below. It is
@@ -1264,6 +1293,9 @@ func readoptGrantedGateEnd(
 	plan.started, plan.granted = granted, granted
 	defer course.run.watchLive(ctx, grantID, course.req.Host, plan.host, plan.dir)()
 	plan.report = gateDeclared(ctx, course.run)
+	if !course.matchesProofLaunch(plan, grantID) {
+		return gateResult{}, errGateLost
+	}
 	process, err := plan.host.Reattach(ctx, plan.dir, course.run.Scope)
 	switch {
 	case err == nil:
@@ -1312,6 +1344,21 @@ func readoptOlderWire(
 	return gateRerun(ctx, pools, course)
 }
 
+func (c *gateCourse) acceptReclaimed(held grants.Grant, id string) error {
+	if check := c.run.work.proof; check != nil && check.saved.Broker != nil {
+		broker := check.saved.Broker
+		if FleetRuled(c.pools) || held.ID != id || id != broker.Grant || held.Fleet != nil ||
+			!slices.EqualFunc(
+				held.Members,
+				broker.Members,
+				func(member grants.Member, saved brokerMember) bool { return brokerMember(member) == saved },
+			) || held.Placed != broker.candidate() {
+			return errGateLost
+		}
+	}
+	return c.accept(held, id)
+}
+
 // readoptServed reclaims grantID for the course's request, naming the holder that process is attached to, and waits for
 // the gate's end as an attempt does. A reclaim that is refused or ends leaves the gate running with no grant, so the
 // holder is ended, except when the broker closes under a scoped gate's reclaim: that detaches from the holder, which runs
@@ -1341,7 +1388,7 @@ func readoptServed(
 	case err != nil:
 		return gateResult{}, errors.Join(errGateLost, err, gateEnd(ctx, plan.host, plan.dir))
 	}
-	if err = course.accept(held, grantID); err != nil {
+	if err = course.acceptReclaimed(held, grantID); err != nil {
 		return gateResult{}, errors.Join(errGateLost, err, process.Detach(), call.release())
 	}
 	result, stopped, err := gateWaitEnd(ctx, process, call, held, plan)
@@ -1408,7 +1455,7 @@ func readoptEnded(
 			return gateResult{}, err
 		}
 		if held.ID != "" {
-			if acceptErr := course.accept(held, grantID); acceptErr != nil {
+			if acceptErr := course.acceptReclaimed(held, grantID); acceptErr != nil {
 				return gateResult{}, acceptErr
 			}
 		}
@@ -1959,4 +2006,23 @@ func (l gateLedger) bindDestination(ctx context.Context, entry *store.ProcessRun
 		readings.DestinationMax = nil
 		l.log().WarnContext(ctx, "destination window unavailable", "grant", entry.Grant, "err", err)
 	}
+}
+
+func (c *gateCourse) matchesProofLaunch(plan gatePlan, grantID string) bool {
+	if check := c.run.work.proof; check != nil && check.saved.Broker != nil {
+		run := c.run
+		env := gateEnviron(
+			run.Environ,
+			run.Base,
+			filepath.Join(plan.dir, gateRunInfoName),
+			hostexec.PulseFilePath(plan.dir),
+		)
+		env = executionEnviron(gateReportEnviron(env, plan.report), run.Scope, check.saved.Broker.candidate())
+		if check.saved.grantID() != grantID ||
+			check.saved.Environment != signalIdentity(gateReportEnviron(env, check.spec.Report)...) ||
+			check.saved.Launch != signalIdentity(plan.program, signalIdentity(run.Argv[1:]...)) {
+			return false
+		}
+	}
+	return true
 }

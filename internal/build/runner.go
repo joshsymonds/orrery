@@ -286,15 +286,8 @@ func (r *Runner) view(ctx context.Context, epic store.ChangeRow, task store.Chan
 func (r *Runner) readUnit(ctx context.Context, epic store.ChangeRow, task store.ChangeTask, view *View) error {
 	runID, stepID := unitIDs(unitScope(epic.ID, task), task, task.Build)
 	if runID != "" {
-		run, ok, err := r.evidenceRun(ctx, runID)
-		if err != nil {
+		if err := r.readUnitEvidence(ctx, view, runID); err != nil {
 			return err
-		}
-		if ok && evidence.Current(run.Spec, task.RunItem(task.Build.Stage)) {
-			view.Run = &run
-		}
-		if judgeErr := r.runJudge(ctx, view); judgeErr != nil {
-			return judgeErr
 		}
 	}
 	if stepID != "" {
@@ -306,11 +299,31 @@ func (r *Runner) readUnit(ctx context.Context, epic store.ChangeRow, task store.
 			view.Step = &row
 		}
 	}
+	if view.staged {
+		return r.readEarlier(ctx, epic, task, view)
+	}
 	err := r.readRepro(ctx, epic, task, view)
 	if err != nil {
 		return err
 	}
 	return r.readEarlier(ctx, epic, task, view)
+}
+
+func (r *Runner) readUnitEvidence(ctx context.Context, view *View, runID string) error {
+	run, ok, err := r.evidenceRun(ctx, runID)
+	if err != nil {
+		return err
+	}
+	if ok && evidence.Current(run.Spec, view.Task.RunItem(view.Task.Build.Stage)) {
+		view.Run = &run
+	}
+	if stageErr := r.readTaskProof(ctx, view, runID); stageErr != nil {
+		return stageErr
+	}
+	if view.staged && ok && view.Run == nil {
+		return fmt.Errorf("stale task evidence %s", runID)
+	}
+	return r.runJudge(ctx, view)
 }
 
 // runJudge sets the judge step of view's evidence run as the view's RunJudge, when the run ended with no verdict and

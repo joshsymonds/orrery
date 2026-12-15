@@ -133,6 +133,8 @@ type Authorizer interface {
 
 // Access is injected by the service on each request, never serialized.
 type Access struct {
+	// Stage narrows internal submissions to a registered lifecycle receiver.
+	Stage      StageKey
 	Principal  Principal
 	Authorizer Authorizer
 }

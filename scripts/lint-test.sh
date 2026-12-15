@@ -86,3 +86,38 @@ if [ "$rc2" -ne 0 ]; then
 fi
 echo "PASS: a cgo package linted through scripts/lint.sh from a second checkout that shares the build cache" \
     "exits 0 after the first checkout is deleted"
+
+# Use the full project config in a separate module. Serial mode would wait forever on our own lock.
+fixture="$tmp/contender"
+mkdir "$fixture"
+cp "$root/.golangci.yml" "$fixture/"
+if grep -Eq '^[[:space:]]*allow-serial-runners:[[:space:]]*true' "$fixture/.golangci.yml"; then
+    echo "FAIL: serial lint would wait indefinitely for the competing lock" >&2
+    exit 1
+fi
+printf 'module example.com/contender\n\ngo 1.22\n' >"$fixture/go.mod"
+printf '// Package contender exercises concurrent lint.\npackage contender\n' >"$fixture/fixture.go"
+
+lock="$TMPDIR/golangci-lint.lock"
+exec 9>"$lock"
+flock -n 9
+lint_in "$fixture" 9>&-
+# A separate open must still conflict with the holder, even if lint replaced the lock file.
+probe=0
+flock -n -E 42 "$lock" true || probe=$?
+if [ "$probe" -ne 42 ]; then
+    echo "FAIL: expected lock contention after lint, probe exited $probe" >&2
+    exit 1
+fi
+echo "PASS: project lint exited 0 while a competing golangci-lint.lock remained held (probe exited $probe)"
+
+printf '\nfunc unusedFixture() {}\n' >>"$fixture/fixture.go"
+rc=0
+out=$(lint_in "$fixture" 9>&- 2>&1) || rc=$?
+exec 9>&-
+if [ "$rc" -ne 1 ] || ! grep -E 'fixture.go:.*unusedFixture.*\(unused\)' <<<"$out"; then
+    echo "FAIL: expected an unused function diagnostic, lint exited $rc" >&2
+    printf '%s\n' "$out" >&2
+    exit 1
+fi
+echo "PASS: project lint rejected the invalid fixture under contention (exit $rc)"

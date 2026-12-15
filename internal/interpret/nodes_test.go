@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -392,15 +393,34 @@ func nodeWrite(t *testing.T, repo, file, text string) {
 	}
 }
 
-// nodeRepo makes a scratch repository on main with one commit, and returns the repository and that commit.
+//nolint:gochecknoglobals // One immutable base image per test binary, copied into each test's private directory.
+var nodeBase struct {
+	once  sync.Once
+	files fstest.MapFS
+	head  string
+}
+
+// nodeRepo returns an independent Git repository on main with one commit.
+// Only the initial snapshot is shared. Tests may change refs, index and files.
 func nodeRepo(t *testing.T) (string, string) {
 	t.Helper()
+	nodeBase.once.Do(func() {
+		repo := t.TempDir()
+		nodeGit(t, repo, "init", "-q", "-b", "main")
+		nodeWrite(t, repo, "README", "base\n")
+		nodeGit(t, repo, "add", "README")
+		nodeGit(t, repo, "commit", "-q", "-m", "base")
+		nodeBase.head = nodeGit(t, repo, "rev-parse", "HEAD")
+		nodeBase.files = dirImage(t, repo)
+	})
+	if nodeBase.files == nil {
+		t.Fatal("initial repository setup failed")
+	}
 	repo := t.TempDir()
-	nodeGit(t, repo, "init", "-q", "-b", "main")
-	nodeWrite(t, repo, "README", "base\n")
-	nodeGit(t, repo, "add", "README")
-	nodeGit(t, repo, "commit", "-q", "-m", "base")
-	return repo, nodeGit(t, repo, "rev-parse", "HEAD")
+	if err := os.CopyFS(repo, nodeBase.files); err != nil {
+		t.Fatalf("restore base repository: %v", err)
+	}
+	return repo, nodeBase.head
 }
 
 // nodeEpicBranch points the test epic's branch at one commit on main that writes files, and leaves main checked out. It

@@ -46,7 +46,7 @@ func followLocal(t *testing.T, script string) (*holderhost.Local, string) {
 		t.Fatalf("find sh: %v", err)
 	}
 	claude := filepath.Join(t.TempDir(), "claude")
-	exectest.WriteFile(t, claude, []byte("#!/bin/sh\n"+script+"\n"), 0o700)
+	exectest.WriteFile(t, claude, []byte("#!/bin/sh\ntrap 'exit 0' QUIT\n"+script+"\n"), 0o700)
 	stateDir := shortStateDir(t)
 	local := holderhost.NewLocal(holderhost.LocalConfig{
 		Shell:    sh,

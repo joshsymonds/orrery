@@ -22,6 +22,9 @@ func discover(ctx context.Context, req Request, recipe proof.Recipe, execute Exe
 		RequestedOverlays: req.Manifest.GetRequestedOverlays(),
 	}
 	tree := inventory(run, req, result)
+	if err := req.deliverySources(ctx, result, true); err != nil {
+		return Result{}, err
+	}
 	if err := runtimeInputs(run, req, result); err != nil {
 		return Result{}, err
 	}
@@ -51,6 +54,9 @@ func discover(ctx context.Context, req Request, recipe proof.Recipe, execute Exe
 		}
 	}
 	expected := scope.selectMembers(req, recipe, graph, result)
+	if recipe.ID == androidName {
+		tree.androidInputs(result)
+	}
 	result.Coverage.Gaps = append(result.Coverage.Gaps, scope.gaps...)
 	if err := seal(req, expected, result); err != nil {
 		return Result{}, err
@@ -102,9 +108,12 @@ func (scope *impact) selectMembers(req Request, recipe proof.Recipe, imports imp
 	}
 	expected := make([]Expected, 0, len(req.Expected))
 	for _, item := range req.Expected {
-		required := len(item.Tests) > 0 &&
-			(recipe.ID == selectedRecipe || recipe.ID == goWhole || recipe.ID == scanRecipe)
-		if !required && req.Phase != "check" && len(req.Claims) == 0 && !scope.unknown &&
+		required := requiresGoWitness(item, recipe.ID)
+		always := slices.ContainsFunc(
+			req.Pin.Effective.Obligations,
+			func(o proof.Obligation) bool { return o.ID == item.Obligation && o.Scope.Always },
+		)
+		if !always && !required && req.Phase != "check" && len(req.Claims) == 0 && !scope.unknown &&
 			!scope.applies(recipe.ID, item.Member, packages) {
 			result.SelectionBases = append(
 				result.SelectionBases,
@@ -175,5 +184,62 @@ func seal(req Request, expected []Expected, result *manifest) error {
 		return fmt.Errorf("encode manifest: %w", err)
 	}
 	result.Digest = digest(string(encoded))
+	return nil
+}
+
+// Re-run the original selection inside the actual execution envelope. The
+// scheduled subset must still be part of that exact discovery.
+func verifyRuntime(ctx context.Context, req Request, recipe proof.Recipe) error {
+	original := req
+	original.Expected = req.Recheck
+	current, err := discover(ctx, original, recipe, req.execute())
+	if err != nil {
+		return err
+	}
+	if err = proof.SealRecipe(current.Manifest); err != nil {
+		return fmt.Errorf("runtime manifest: %w", err)
+	}
+	if !proto.Equal(current.Manifest, req.Manifest) {
+		return proof.ErrStale
+	}
+	for _, e := range req.Expected {
+		if !slices.ContainsFunc(current.Expected, func(item Expected) bool {
+			return item.Member == e.Member && item.Obligation == e.Obligation && item.Witness == e.Witness &&
+				slices.Equal(item.Tests, e.Tests) &&
+				slices.Equal(item.Packages, e.Packages)
+		}) {
+			return proof.ErrIntegrity
+		}
+	}
+	return nil
+}
+
+func requiresGoWitness(item Expected, recipe string) bool {
+	return len(item.Tests) > 0 && (recipe == selectedRecipe || recipe == goWhole || recipe == scanRecipe)
+}
+
+func (req *Request) verifyDelivery(ctx context.Context, result *manifest) error {
+	if len(req.Delivery) == 0 {
+		return nil
+	}
+	current := new(manifest)
+	if err := req.deliverySources(ctx, current, false); err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(
+		result.GetConfig(),
+		func(config *input) bool { return proto.Equal(config, current.Config[0]) },
+	) {
+		return proof.ErrStale
+	}
+	start := len(result.Sources) - len(current.Sources)
+	if start < 0 ||
+		!slices.EqualFunc(
+			current.Sources,
+			result.Sources[start:],
+			func(a, b *input) bool { return proto.Equal(a, b) },
+		) {
+		return proof.ErrStale
+	}
 	return nil
 }

@@ -67,7 +67,10 @@ func (g *proofGraph) authority(ctx context.Context) error {
 		Version:  delivery.Version,
 		Plan:     delivery.Plan.GetRevision(),
 	}
-	if !proto.Equal(scope.Effective, effective) || scope.DeliverySnapshot != delivery.Snapshot {
+	if !proto.Equal(scope.Effective, effective) {
+		return proof.ErrStale
+	}
+	if !g.currentSnapshot(scope, delivery.Snapshot) {
 		return proof.ErrStale
 	}
 	if scope.Design != delivery.Design || scope.Original == nil ||
@@ -102,8 +105,10 @@ func (g *proofGraph) authority(ctx context.Context) error {
 	if err != nil {
 		return proofLookupError(err)
 	}
-	if candidateErr := g.candidate(ctx, scope); candidateErr != nil {
-		return candidateErr
+	if g.owner == nil {
+		if candidateErr := g.candidate(ctx, scope); candidateErr != nil {
+			return candidateErr
+		}
 	}
 	return g.loadPolicy(ctx, host)
 }
@@ -113,13 +118,18 @@ func (g *proofGraph) loadPolicy(ctx context.Context, host string) error {
 	if err != nil {
 		return proofLookupError(err)
 	}
-	if err = json.Unmarshal(stored.PinJson, &g.pin); err != nil {
+	var pin executionPin
+	if err = json.Unmarshal(stored.PinJson, &pin); err != nil {
 		return fmt.Errorf("%w: decode pin: %w", proof.ErrIntegrity, err)
 	}
+	g.pin, g.policy = pin.Pin, pin.Stages
 	return g.checkPin(stored, host)
 }
 
 func (g *proofGraph) candidate(ctx context.Context, scope *proofScope) error {
+	if g.owner != nil && proto.Equal(scope, g.in.Scope) {
+		return nil
+	}
 	var current bool
 	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epics e WHERE e.id=?1 AND ?2<>'' AND
  (?2=COALESCE(NULLIF(e.candidate,''),e.stored_base) OR EXISTS
@@ -198,10 +208,35 @@ func (g *proofGraph) obligation(consumer *proofConsumer) (proof.Obligation, proo
 	return proof.Obligation{}, proof.Witness{}, proof.ErrInvalid
 }
 
+func (g *proofGraph) taskOnly(consumer *proofConsumer) bool {
+	if g.owner == nil || consumer.Task == "" || consumer.Requirement != "" || g.owner.spec.WriterStep != "" ||
+		g.owner.spec.TaskStage != g.owner.key.Stage || g.owner.spec.EvidenceRun == "" || g.owner.spec.EvidenceDigest == "" || g.owner.item.Conclusion == "" || !g.owner.accepts(consumer) {
+		return false
+	}
+	switch g.owner.key.Stage {
+	case baselineStage, witnessStage:
+		return consumer.Phase == evidence.PhaseRed
+	case "task-candidate":
+		return consumer.Phase == evidence.PhaseGreen
+	}
+	return false
+}
+
+func (g *proofGraph) hasClaim(consumer *proofConsumer) bool {
+	if consumer.Requirement == "" {
+		return g.owner != nil &&
+			(consumer.Task == "" || g.taskOnly(consumer) || g.owner.key.Stage == writerGateStage && g.owner.spec.WriterStep != "")
+	}
+	return g.claim(consumer.Requirement) != ""
+}
+
 func (g *proofGraph) consumer(ctx context.Context, consumer *proofConsumer) error {
 	if consumer == nil || !proto.Equal(consumer.Scope, g.in.Scope) || consumer.ConsumerId == "" ||
 		consumer.Slot == nil ||
-		g.claim(consumer.Requirement) == "" {
+		!g.hasClaim(consumer) {
+		return proof.ErrForbidden
+	}
+	if g.owner != nil && !g.owner.accepts(consumer) {
 		return proof.ErrForbidden
 	}
 	if _, _, err := g.obligation(consumer); err != nil {
@@ -212,6 +247,9 @@ func (g *proofGraph) consumer(ctx context.Context, consumer *proofConsumer) erro
 			return proof.ErrInvalid
 		}
 		return nil
+	}
+	if consumer.Requirement == "" && !g.taskOnly(consumer) {
+		return nil // the registered writer gate has already checked the task and slot
 	}
 	_, _, err := g.taskSlot(ctx, consumer)
 	return err
@@ -225,21 +263,26 @@ func proofTaskNumber(consumer *proofConsumer) (int64, error) {
 	return seq, nil
 }
 
+// Only the exact receiver can consume the run checked by taskEvidence in this transaction.
+func (owner *stageOwner) ownsPendingRed(consumer *proofConsumer) bool {
+	return owner != nil && owner.pendingRed != nil && owner.key.Stage == baselineStage &&
+		consumer.Phase == evidence.PhaseRed && owner.accepts(consumer) && proto.Equal(consumer.Scope, owner.scope())
+}
+
 // Reuse the task reader's applied version overlay and its ordered, spec-checked primary and additional run lists.
 func (g *proofGraph) taskSlot(ctx context.Context, consumer *proofConsumer) (int64, *EvidenceRun, error) {
 	seq, err := proofTaskNumber(consumer)
 	if err != nil {
 		return 0, nil, err
 	}
-	var linked bool
-	err = g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epic_task_requirements WHERE epic=?1 AND task=?2 AND requirement=?3
- UNION ALL SELECT 1 FROM epic_task_contributes WHERE epic=?1 AND task=?2 AND requirement=?3)`, consumer.Scope.Change, seq, consumer.Requirement).
-		Scan(&linked)
-	if err != nil {
-		return 0, nil, fmt.Errorf("task claim: %w", err)
+	if linkErr := g.taskLink(ctx, seq, consumer.Scope.Change, consumer.Requirement); linkErr != nil {
+		return 0, nil, linkErr
 	}
-	if !linked {
+	if consumer.Requirement == "" && !g.taskOnly(consumer) {
 		return 0, nil, proof.ErrForbidden
+	}
+	if g.owner.ownsPendingRed(consumer) {
+		return seq, g.owner.pendingRed, nil
 	}
 	row, err := g.q.GetEpicTask(ctx, sqlcgen.GetEpicTaskParams{Epic: consumer.Scope.Change, Seq: seq})
 	if err != nil {
@@ -260,18 +303,18 @@ func (g *proofGraph) taskSlot(ctx context.Context, consumer *proofConsumer) (int
 	if row.Status == "failed" || task.Version != consumer.TaskVersion || row.Attempt != consumer.TaskTry {
 		return 0, nil, proof.ErrStale
 	}
-	if !taskCandidate(row, consumer) {
+	if !taskCandidate(row, consumer, g.owner != nil) {
 		return 0, nil, proof.ErrStale
 	}
 	return slotRun(seq, task, consumer)
 }
 
-func taskCandidate(row sqlcgen.EpicTask, consumer *proofConsumer) bool {
+func taskCandidate(row sqlcgen.EpicTask, consumer *proofConsumer, staged bool) bool {
 	revision := row.Revision
 	if consumer.Phase == evidence.PhaseRed {
 		revision = row.Base
 	}
-	return revision == "" || revision == consumer.Scope.Candidate
+	return !staged && revision == "" || revision == consumer.Scope.Candidate
 }
 
 func slotRun(seq int64, task ChangeTask, consumer *proofConsumer) (int64, *EvidenceRun, error) {
@@ -295,7 +338,7 @@ func (g *proofGraph) runOwner(ctx context.Context, consumer *proofConsumer, run 
 		if run.Item != consumer.Requirement {
 			return proof.ErrForbidden
 		}
-	case g.historicalRun:
+	case g.historicalRun && consumer.Requirement != "":
 		seq, err := proofTaskNumber(consumer)
 		if err != nil || run.Item != consumer.Task {
 			return proof.ErrForbidden
@@ -309,8 +352,15 @@ func (g *proofGraph) runOwner(ctx context.Context, consumer *proofConsumer, run 
 		if slot == nil || slot.ID != run.ID || run.Item != consumer.Task {
 			return proof.ErrStale
 		}
+		if consumer.Requirement == "" {
+			return g.taskOnlyRun(consumer, run)
+		}
 		task = seq
 	}
+	return g.deliveryRunOwner(ctx, consumer, run, task)
+}
+
+func (g *proofGraph) deliveryRunOwner(ctx context.Context, consumer *proofConsumer, run EvidenceRun, task int64) error {
 	var found bool
 	scope := consumer.Scope
 	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM delivery_proofs WHERE run=? AND change_id=? AND task=? AND requirement=? AND contract=? AND version=? AND plan=? AND target=?)`, run.ID, scope.Change, task, consumer.Requirement, scope.Effective.Contract, scope.Effective.Version, scope.Effective.Plan, scope.Target).
@@ -352,25 +402,80 @@ func (g *proofGraph) physical(ctx context.Context, attempt *v1.ProofRecord_Attem
 }
 
 func (g *proofGraph) measuredRun(ctx context.Context, attempt *v1.ProofRecord_Attempt, physical *physicalProof) error {
-	if attempt.Run != "" {
-		run, err := taskRunOf(ctx, g.q, attempt.Run)
-		if err != nil {
-			return proofLookupError(err)
-		}
-		if run.Epic != g.in.Scope.Change || run.Revision != g.in.Scope.Candidate || run.Capture != attempt.Capture {
-			return proof.ErrForbidden
-		}
-		if attempt.Capture == "" && !slices.Equal(run.Spec.Capture, g.nodes[attempt.ManifestId].GetManifest().Argv) {
-			return proof.ErrIntegrity
-		}
-		for _, consumer := range attempt.Consumers {
-			if runOwnerErr := g.runOwner(ctx, consumer, run); runOwnerErr != nil {
-				return runOwnerErr
+	if attempt.Run == "" {
+		return nil
+	}
+	run, err := taskRunOf(ctx, g.q, attempt.Run)
+	if err != nil {
+		return proofLookupError(err)
+	}
+	if run.Epic != g.in.Scope.Change || run.Revision != g.in.Scope.Candidate || run.Capture != attempt.Capture {
+		return proof.ErrForbidden
+	}
+	if attempt.Capture == "" && !slices.Equal(run.Spec.Capture, g.nodes[attempt.ManifestId].GetManifest().Argv) {
+		return proof.ErrIntegrity
+	}
+	for _, consumer := range attempt.Consumers {
+		if g.owner != nil && attempt.Capture != "" {
+			if ownerErr := g.stageRunOwner(ctx, attempt, consumer, run); ownerErr != nil {
+				return ownerErr
 			}
+			continue
 		}
-		physical.run = run
-		physical.captured = (run.State == runEnded || run.State == runJudging) && run.NotCaptured == ""
-		physical.exit = int64(run.Exit)
+		if runOwnerErr := g.runOwner(ctx, consumer, run); runOwnerErr != nil {
+			return runOwnerErr
+		}
+	}
+	physical.run = run
+	physical.captured = (run.State == runEnded || run.State == runJudging) && run.NotCaptured == ""
+	physical.exit = int64(run.Exit)
+	return nil
+}
+
+func (g *proofGraph) stageRunOwner(
+	ctx context.Context,
+	attempt *v1.ProofRecord_Attempt,
+	consumer *proofConsumer,
+	run EvidenceRun,
+) error {
+	if err := g.consumer(ctx, consumer); err != nil {
+		return err
+	}
+	phase := evidence.PhaseGreen
+	if consumer.Phase == evidence.PhaseRed {
+		phase = evidence.PhaseRed
+	}
+	if run.Item != stageWritePrefix+g.owner.key.Key()+"/"+attempt.Capture || run.Phase != phase {
+		return proof.ErrForbidden
+	}
+	key, err := proof.RunConsumerKey(consumer)
+	if err != nil {
+		return fmt.Errorf("stage receiver: %w", err)
+	}
+	var reservation, write string
+	err = g.tx.QueryRowContext(
+		ctx,
+		`SELECT r.reservation,w.write_id FROM proof_runs r
+ JOIN proof_placements p USING(work_id,generation)
+ JOIN proof_run_consumers c USING(work_id,generation)
+ JOIN proof_records s ON s.id=c.request_record JOIN proof_writes w ON w.seq=s.write_seq
+ WHERE r.warden_request=? AND p.capture=? AND r.generation=? AND r.manifest_id=?
+ AND c.consumer_key=? AND c.detached=0 AND (r.attempt_id=? OR (r.attempt_id IS NULL AND r.state='reserved'))`,
+		run.ID,
+		attempt.Capture,
+		attempt.Generation,
+		attempt.ManifestId,
+		[]byte(key),
+		attempt.AttemptId,
+	).Scan(&reservation, &write)
+	if err != nil {
+		return proofLookupError(err)
+	}
+	var identity reservationIdentity
+	stage := g.owner.key.Key()
+	if stage == "" || json.Unmarshal([]byte(reservation), &identity) != nil || identity.Stage != stage ||
+		!strings.HasPrefix(write, stageWritePrefix+stage+"/") {
+		return proof.ErrForbidden
 	}
 	return nil
 }
@@ -482,6 +587,41 @@ func (g *proofGraph) nodeCheck(ctx context.Context, attempt *v1.ProofRecord_Atte
 		}
 		physical.cpu, physical.exit, physical.captured = check.CpuUsec, check.Exit, check.State == runEnded &&
 			check.NotRun == ""
+	}
+	return nil
+}
+
+func (g *proofGraph) taskOnlyRun(consumer *proofConsumer, run EvidenceRun) error {
+	if !g.taskOnly(consumer) || run.Phase != consumer.Phase || run.Revision != consumer.Scope.Candidate ||
+		!evidence.Current(g.owner.item, run.Spec) {
+		return proof.ErrForbidden
+	}
+	return nil
+}
+
+// Only a registered delivery stage may span evidence growth. Registration
+// compares the entire initial snapshot and liveOwner remeasures inputs.
+func (g *proofGraph) currentSnapshot(scope *proofScope, snapshot string) bool {
+	if scope.DeliverySnapshot == snapshot {
+		return true
+	}
+	key, _, pinned := strings.Cut(snapshot, ".")
+	return pinned && g.owner != nil && (g.owner.key.Stage == fulfillmentStage || g.owner.key.Stage == "") &&
+		deliveryOwner(
+			g.owner.spec,
+		) && proto.Equal(scope, g.owner.scope()) && strings.HasPrefix(scope.DeliverySnapshot, key+".")
+}
+
+func (g *proofGraph) taskLink(ctx context.Context, seq int64, change, requirement string) error {
+	var linked bool
+	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epic_task_requirements WHERE epic=?1 AND task=?2 AND (?3='' OR requirement=?3)
+ UNION ALL SELECT 1 FROM epic_task_contributes WHERE epic=?1 AND task=?2 AND (?3='' OR requirement=?3))`, change, seq, requirement).
+		Scan(&linked)
+	if err != nil {
+		return fmt.Errorf("task claim: %w", err)
+	}
+	if linked == (requirement == "") {
+		return proof.ErrForbidden
 	}
 	return nil
 }

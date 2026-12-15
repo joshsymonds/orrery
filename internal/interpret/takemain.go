@@ -634,7 +634,17 @@ func (r *Runner) advanceTakeMain(ctx context.Context, epic store.ChangeRow, act 
 		return err
 	}
 	merge := act.Run.Revision
-	why, err := takeMainHalt(ctx, host, now, result, merge)
+	report, err := r.compositionProof(ctx, now, act, compositionTarget{stage: kindTakeMain, commit: merge})
+	if err != nil || report.waiting {
+		return err
+	}
+	act.Output += report.text
+	var why string
+	if report.failed {
+		why = act.Output
+	} else {
+		why, err = takeMainHalt(ctx, host, now, result, merge)
+	}
 	if err != nil {
 		return err
 	}

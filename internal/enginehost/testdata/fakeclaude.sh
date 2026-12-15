@@ -253,6 +253,10 @@ turn_close() {
 
 # reply streams "fake reply n" in two deltas and ends the turn.
 reply() {
+	# Pad the next protocol line past the first holder segment to exercise replay after rotation.
+	case $prompt in
+		*ROTATESPOOL*) printf '%4194304s' '' ;;
+	esac
 	turn_open
 	text_block 0 "fake reply $n" "fake " "reply $n"
 	turn_close

@@ -26,6 +26,10 @@ func replayRead(t *testing.T, path string) string {
 // Adapt only the project-specific module and shared input names. The module
 // lives in a remote-free Git repository and has no external dependencies.
 func replayCheckout(t *testing.T, e coverageEdit, control string) coverageRepo {
+	return replayCheckoutWithDeclaration(t, e, control, replayRead(t, "../../.orrery/proofs.toml"))
+}
+
+func replayCheckoutWithDeclaration(t *testing.T, e coverageEdit, control, declaration string) coverageRepo {
 	r := newCoverageRepo(t)
 	write := func(path, body string) { stepReadoptWrite(t, filepath.Join(r.dir, path), body) }
 	script := func(path, body string) {
@@ -46,7 +50,7 @@ func replayCheckout(t *testing.T, e coverageEdit, control string) coverageRepo {
 		}
 	}
 	write(replayShared, "{}\n")
-	write(".orrery/proofs.toml", replayRead(t, "../../.orrery/proofs.toml"))
+	write(".orrery/proofs.toml", declaration)
 	write(".gitignore", "web/build/page/\nweb/build/*.mjs\nweb/src/catalog/\nandroid/app/build/\n")
 	write("nix/local.nix", "{}\n")
 	write("flake.nix", "{ }\n")

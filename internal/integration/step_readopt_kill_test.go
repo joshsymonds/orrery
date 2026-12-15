@@ -315,6 +315,7 @@ func (r *stepReadoptRig) requireDone(t *testing.T, step *v1.Step) {
 func TestStepReadoptSigkillDuringTurnEndsDone(t *testing.T) {
 	t.Parallel()
 	r := newStepReadoptRig(t)
+	r.f.nodeClock = newClockDriver(t)
 	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
 	id := r.startStep(t)
 	t.Cleanup(func() { clearHolder(t, filepath.Join(r.stateDir, "holders", id)) })
@@ -356,6 +357,7 @@ func TestStepReadoptSigkillDuringGateHoldsMemberOnce(t *testing.T) {
 	r := newStepReadoptRig(t)
 	// The turn returns at once, so the gate is the next thing the step runs.
 	stepReadoptTouch(t, r.turnRelease)
+	r.f.nodeClock = newClockDriver(t)
 	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
 	id := r.startStep(t)
 	t.Cleanup(func() { clearHolder(t, filepath.Join(r.stateDir, "holders", id)) })
@@ -400,7 +402,7 @@ func restartOrrerydOnClock(t *testing.T, f *engineFixture, driver *clock.Driver,
 	args = append(args,
 		"-L", f.server, "--socket", f.socket, "--claude", f.fakeClaude, "--sessions", "--session-shell", f.shell)
 	args = append(args, extra...)
-	daemon := startBinary(t, "orreryd", clockEnv(f.env, driver), args...)
+	daemon := startProcess(t, "orreryd", clockEnv(f.env, driver), false, f.nodeClock, args...)
 	daemon.waitForListener(t, f.socket)
 	daemon.waitForStoreOpen(t)
 	daemon.waitForListener(t, f.sessions)

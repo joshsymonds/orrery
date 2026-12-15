@@ -30,6 +30,7 @@ import (
 // Prefix contains the trusted sandbox envelope. Apply materializes and verifies
 // the resolver's overlays on the selected host before admission.
 type ProofCheck struct {
+	exchange                   *projectExchange
 	RunID                      string
 	Runner                     string
 	AfterRelease               bool
@@ -45,6 +46,9 @@ type ProofCheck struct {
 // ProofPlacement is the private restart checkpoint. Keep the initial identity
 // across broker reoffers and the current fence for grant reclamation.
 type ProofPlacement struct {
+	command     []string
+	Broker      *brokerPlacement         `json:"broker,omitempty"`
+	ExchangeDir string                   `json:"exchangeDir,omitempty"`
 	Row         store.Capture            `json:"-"`
 	Initial     *v1.ProofRecord_Attempt  `json:"initial"`
 	Current     *v1.ProofRecord_Attempt  `json:"current"`
@@ -58,6 +62,97 @@ type ProofPlacement struct {
 	Launch      string                   `json:"launch"`
 	Requested   *v1.ProofRecord_Manifest `json:"requested"`
 	Actual      *v1.ProofRecord_Manifest `json:"actual"`
+}
+
+// Persist only the broker's public placement fields. Capacity permits stay private.
+type brokerPlacement struct {
+	Grant   string          `json:"grant"`
+	Members []brokerMember  `json:"members"`
+	Placed  brokerCandidate `json:"placed"`
+}
+
+type brokerMember struct {
+	Host string `json:"host"`
+	Pool string `json:"pool"`
+	Name string `json:"name"`
+}
+
+type brokerCandidate struct {
+	Machine  string `json:"machine"`
+	Runner   string `json:"runner"`
+	Address  string `json:"address"`
+	Class    string `json:"class"`
+	Instance string `json:"instance"`
+}
+
+func brokerCheckpoint(held grants.Grant) *brokerPlacement {
+	placed := held.Placed
+	checkpoint := &brokerPlacement{Grant: held.ID, Members: make([]brokerMember, len(held.Members)),
+		Placed: brokerCandidate{placed.Machine, placed.Runner, placed.Address, placed.Class, placed.Instance}}
+	for i, member := range held.Members {
+		checkpoint.Members[i] = brokerMember(member)
+	}
+	return checkpoint
+}
+
+func (b brokerPlacement) candidate() grants.Candidate {
+	return grants.Candidate{
+		Machine:  b.Placed.Machine,
+		Runner:   b.Placed.Runner,
+		Address:  b.Placed.Address,
+		Class:    b.Placed.Class,
+		Instance: b.Placed.Instance,
+	}
+}
+
+func (p ProofPlacement) grantID() string {
+	if p.Broker != nil {
+		return p.Broker.Grant
+	}
+	return p.Fence.GrantID
+}
+
+func (b brokerPlacement) valid(origin string) bool {
+	if origin == "" || b.Grant == "" || len(b.Members) == 0 ||
+		(b.Placed.Machine != "" && b.Placed.Machine != origin) || b.Placed.Runner != "" {
+		return false
+	}
+	for _, m := range b.Members {
+		if m.Host != origin || m.Pool == "" || m.Name == "" {
+			return false
+		}
+	}
+	return true
+}
+
+func (p ProofPlacement) authorized() bool {
+	attempt := p.Current
+	if attempt == nil || attempt.Host == "" || p.Launch == "" || p.Environment == "" || p.Holder == "" {
+		return false
+	}
+	if p.Broker != nil {
+		return p.Broker.valid(p.Origin) && attempt.Host == p.Origin && proto.Equal(attempt, p.Initial) &&
+			p.Fence == (fleet.AttemptFence{}) && attempt.WardenRequest == "" && attempt.WardenWork == "" && attempt.WardenAttempt == ""
+	}
+	return p.ruledAuthority()
+}
+func (p ProofPlacement) ruledAuthority() bool {
+	a := p.Current
+	return completeFence(p.Fence) && p.Fence.GrantID != "" && a.WardenRequest != "" &&
+		a.WardenRequest == p.Fence.RequestID && a.WardenAttempt == p.Fence.AttemptID && a.Host == p.Fence.Machine.MachineId && a.WardenWork == a.Capture
+}
+
+// SupportsProofRuns checks the capture host uses the selected admission authority.
+func (c *Captures) SupportsProofRuns(pools PoolCommands) bool {
+	return c != nil && proofPools(pools) && c.captures.pools == pools
+}
+
+func proofPools(pools PoolCommands) bool {
+	if FleetRuled(pools) {
+		return ingressOf(pools) != nil
+	}
+	b, ok := pools.(*grants.Broker)
+	return ok && b != nil
 }
 
 // ProofCheckStore resolves only live, authorized work from its immutable source.
@@ -82,20 +177,21 @@ type ProofPhysical struct {
 var _ proof.PhysicalExecutor = (*ProofPhysical)(nil)
 
 type physicalCheck struct {
-	store     ProofCheckStore
-	spec      ProofCheck
-	saved     ProofPlacement
-	work      proof.RunWork
-	capture   evidenceCapture
-	root, dir string
-	epic      store.ChangeRow
-	ready     chan *v1.ProofRecord_Attempt
-	done      chan struct{}
-	result    gateResult
-	kept      store.EvidenceCapture
-	err       error
-	prepared  bool
-	observing bool
+	store       ProofCheckStore
+	spec        ProofCheck
+	saved       ProofPlacement
+	work        proof.RunWork
+	capture     evidenceCapture
+	root, dir   string
+	epic        store.ChangeRow
+	ready       chan *v1.ProofRecord_Attempt
+	done        chan struct{}
+	result      gateResult
+	kept        store.EvidenceCapture
+	err         error
+	exchangeDir string
+	prepared    bool
+	observing   bool
 }
 
 func proofCaptureID(auth proof.RunAuthority, work proof.RunWork) string {
@@ -155,7 +251,7 @@ func (p *ProofPhysical) resolve(
 	if err := validateProofSource(ctx, auth, work); err != nil {
 		return nil, err
 	}
-	if p.Store == nil || p.Captures == nil || ingressOf(p.Captures.captures.pools) == nil {
+	if p.Store == nil || p.Captures == nil || !proofPools(p.Captures.captures.pools) {
 		return nil, proof.ErrUnavailable
 	}
 	if err := p.live(ctx, auth, work); err != nil {
@@ -165,16 +261,18 @@ func (p *ProofPhysical) resolve(
 	if err != nil {
 		return nil, fmt.Errorf("load check: %w", err)
 	}
-	if !saved.matchesSource(work) {
+	if !saved.matchesSource(work) ||
+		(saved.Initial != nil && (saved.Broker != nil) == FleetRuled(p.Captures.captures.pools)) {
 		return nil, proof.ErrStale
 	}
 	check := &physicalCheck{
-		store: p.Store,
-		spec:  spec,
-		saved: saved,
-		work:  work,
-		ready: make(chan *v1.ProofRecord_Attempt, 1),
-		done:  make(chan struct{}),
+		store:       p.Store,
+		spec:        spec,
+		exchangeDir: saved.ExchangeDir,
+		saved:       saved,
+		work:        work,
+		ready:       make(chan *v1.ProofRecord_Attempt, 1),
+		done:        make(chan struct{}),
 	}
 	if setupErr := check.setup(ctx, p.Captures, proofCaptureID(auth, work)); setupErr != nil {
 		return nil, setupErr
@@ -197,7 +295,7 @@ func (check *physicalCheck) setup(ctx context.Context, host *Captures, id string
 	if err != nil {
 		return err
 	}
-	if epic.Repository != scope.Repository {
+	if epic.Repository != scope.Repository || (spec.exchange != nil && name != spec.exchange.req.Pin.Host) {
 		return proof.ErrForbidden
 	}
 	check.epic = epic
@@ -218,7 +316,7 @@ func (check *physicalCheck) setup(ctx context.Context, host *Captures, id string
 		Limit:      spec.Limit,
 		Created:    spec.Arrived,
 		Holder:     check.saved.Holder,
-		Grant:      check.saved.Fence.GrantID,
+		Grant:      check.saved.grantID(),
 	}
 	if row.Runner == "" {
 		row.Runner = localRunnerName
@@ -279,11 +377,8 @@ func (check *physicalCheck) matches(row *store.Capture, origin string) bool {
 	return src.Initial.Run == check.spec.RunID && src.Current.GetRun() == check.spec.RunID &&
 		src.Initial.Generation == check.work.Generation &&
 		src.Initial.Capture == row.ID && src.Current.GetCapture() == row.ID &&
-		src.Current.WardenAttempt == src.Fence.AttemptID &&
-		src.Current.WardenRequest == src.Fence.RequestID &&
-		src.Fence.GrantID != "" &&
-		completeFence(src.Fence) &&
-		src.Holder != "" &&
+		src.authorized() && src.Current.Generation == check.work.Generation &&
+		src.Current.AttemptId == row.ID && src.Current.ManifestId == check.work.Source.Execution.ManifestId &&
 		origin == src.Origin &&
 		row.Runner == src.Runner
 }
@@ -360,15 +455,33 @@ func (check *physicalCheck) apply(ctx context.Context) error {
 
 func (check *physicalCheck) bind(
 	ctx context.Context,
+	held grants.Grant,
 	reservation *grants.Reservation,
 	plan gatePlan,
 	run gateRun,
 	env []string,
 ) error {
+	var fence fleet.AttemptFence
+	var broker *brokerPlacement
+	var adapter, machine, workID string
 	if reservation == nil {
-		return fleet.ErrRulingsUnavailable
+		// Ordinary broker grants carry sizing provenance too. Only the configured
+		// authority and a reservation distinguish a ruled placement.
+		if FleetRuled(check.capture.pools) || held.Fleet != nil {
+			return fleet.ErrRulingsUnavailable
+		}
+		machine = check.capture.hostName
+		broker = brokerCheckpoint(held)
+		if !broker.valid(machine) || (check.saved.Initial != nil && check.saved.grantID() != held.ID) {
+			return proof.ErrStale
+		}
+	} else {
+		fence = reservation.Use.Attempt
+		if held.Fleet != reservation || !matchesUse(reservation.Use, fence.RequestID, held.ID) {
+			return fleet.ErrStaleRuling
+		}
+		machine, adapter, workID = fence.Machine.MachineId, reservation.Route.Runner, check.capture.row.ID
 	}
-	fence := reservation.Use.Attempt
 	row := check.capture.row
 	src := check.work.Source
 	attempt := &v1.ProofRecord_Attempt{
@@ -377,14 +490,16 @@ func (check *physicalCheck) bind(
 		ManifestId:    src.Execution.ManifestId,
 		WardenRequest: fence.RequestID,
 		WardenAttempt: fence.AttemptID,
-		WardenWork:    row.ID,
+		WardenWork:    workID,
 		Run:           check.spec.RunID,
 		Capture:       row.ID,
 		Consumers:     src.Execution.Consumers,
-		Host:          fence.Machine.MachineId,
+		Host:          machine,
 	}
 	next := ProofPlacement{
 		Row:         *row,
+		command:     run.Argv,
+		ExchangeDir: check.exchangeDir,
 		Initial:     check.saved.Initial,
 		Current:     attempt,
 		Fence:       fence,
@@ -392,7 +507,8 @@ func (check *physicalCheck) bind(
 		Directory:   check.dir,
 		Origin:      check.capture.hostName,
 		Runner:      row.Runner,
-		Adapter:     reservation.Route.Runner,
+		Adapter:     adapter,
+		Broker:      broker,
 		Environment: signalIdentity(env...),
 		Launch: signalIdentity(
 			plan.program,
@@ -424,12 +540,21 @@ func (check *physicalCheck) run(ctx context.Context) (gateResult, error) {
 	if !ok {
 		return gateResult{}, ErrFleetRoute
 	}
-	item := captureItem(*row, slices.Concat(check.spec.Prefix, prefix))
+
 	if row.Grant == "" {
 		if prepareErr := check.prepare(ctx); prepareErr != nil {
 			return gateResult{}, prepareErr
 		}
 	}
+	if check.spec.exchange != nil {
+		if len(prefix) > 0 {
+			return gateResult{}, proof.ErrForbidden
+		}
+		if prefixErr := check.projectPrefix(ctx); prefixErr != nil {
+			return gateResult{}, prefixErr
+		}
+	}
+	item := captureItem(*row, slices.Concat(check.spec.Prefix, prefix))
 	req, err := capture.captureRequest(ctx, row.Repository, check.root, row.ID, item)
 	if err != nil {
 		return gateResult{}, err
@@ -486,7 +611,12 @@ func (check *physicalCheck) remove(ctx context.Context) error {
 	capture := check.capture
 	capture.turns.mu.Lock()
 	defer capture.turns.mu.Unlock()
-	return removeStepWorktree(context.WithoutCancel(ctx), capture.host, capture.row.Repository, check.root)
+	clean := context.WithoutCancel(ctx)
+	err := removeStepWorktree(clean, capture.host, capture.row.Repository, check.root)
+	if check.exchangeDir != "" {
+		err = errors.Join(err, removeExchange(clean, capture.host, capture.row.Repository, check.exchangeDir))
+	}
+	return err
 }
 
 func (p *ProofPhysical) forget(id string) {
@@ -594,15 +724,19 @@ const (
 func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, error) {
 	attempt := check.saved.Current
 	result := check.result
-	if result.grant != "" && result.grant != check.saved.Fence.GrantID {
+	if result.grant != "" && result.grant != check.saved.grantID() {
 		return nil, proof.ErrStale
+	}
+	basis, actor := attempt.WardenAttempt, "warden"
+	if check.saved.Broker != nil {
+		basis, actor = attempt.AttemptId, "broker"
 	}
 	src := check.work.Source
 	obs := &v1.ProofRecord_Observation{
 		AttemptId:  attempt.AttemptId,
 		ManifestId: attempt.ManifestId,
 		Integrity:  proofIntact,
-		Coverage:   &v1.ProofRecord_Coverage{Kind: "reported", Basis: attempt.WardenAttempt},
+		Coverage:   &v1.ProofRecord_Coverage{Kind: "reported", Basis: basis},
 	}
 	check.kept = store.EvidenceCapture{
 		Exit:     result.Exit,
@@ -611,15 +745,8 @@ func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, err
 		At:       (gateLedger{now: check.capture.now}).clock(),
 	}
 	check.measure(obs)
-	if err := check.logs(obs); err != nil {
+	if err := check.collectReports(ctx, obs); err != nil {
 		return nil, err
-	}
-	if err := check.artifacts(ctx, obs); err != nil {
-		return nil, err
-	}
-	check.verifyMembers(obs)
-	if len(obs.Coverage.Gaps) > 0 || obs.Truncated {
-		obs.Integrity = proofMixed
 	}
 	data, err := proto.Marshal(obs)
 	if err != nil {
@@ -627,7 +754,7 @@ func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, err
 	}
 	obs.Digest = fmt.Sprintf("%x", sha256.Sum256(data))
 	state := v1.ProofRecord_OUTCOME_FAILED
-	if result.Exit == 0 && !result.TimedOut {
+	if result.Exit == 0 && !result.TimedOut && (check.spec.exchange == nil || obs.Integrity == proofIntact) {
 		state = proofIntact
 	}
 	unknown := slices.Clone(src.Inputs.Unknowns)
@@ -635,16 +762,16 @@ func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, err
 		unknown = append(unknown, "CPU cost unknown")
 	}
 	return &proof.Record{
-		Id:        "observation-" + signalIdentity(attempt.Run, attempt.WardenAttempt, obs.Digest),
+		Id:        "observation-" + signalIdentity(attempt.Run, basis, obs.Digest),
 		Version:   proof.Version,
 		RequestId: src.RequestID,
 		Scope:     src.Inputs.Receiver.Scope,
-		Actor:     "warden",
+		Actor:     actor,
 		State:     state,
 		Reason: fmt.Sprintf(
 			"grant %s attempt %s host %s runner %s adapter %s launch %s environment %s",
-			check.saved.Fence.GrantID,
-			attempt.WardenAttempt,
+			check.saved.grantID(),
+			basis,
 			attempt.Host,
 			check.saved.Runner,
 			check.saved.Adapter,
@@ -656,6 +783,25 @@ func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, err
 			obs.Coverage.Gaps...),
 		Payload: &v1.ProofRecord_Observation_{Observation: obs},
 	}, nil
+}
+
+func (check *physicalCheck) collectReports(ctx context.Context, obs *v1.ProofRecord_Observation) error {
+	if err := check.logs(obs); err != nil {
+		return err
+	}
+	if err := check.artifacts(ctx, obs); err != nil {
+		return err
+	}
+	if check.spec.exchange != nil && check.result.Exit == 0 && !check.result.TimedOut {
+		if err := check.projectObservation(ctx, obs); err != nil {
+			return err
+		}
+	}
+	check.verifyMembers(obs)
+	if len(obs.Coverage.Gaps) > 0 || obs.Truncated {
+		obs.Integrity = proofMixed
+	}
+	return nil
 }
 
 func (check *physicalCheck) logs(obs *v1.ProofRecord_Observation) error {
@@ -864,13 +1010,13 @@ func (check *physicalCheck) measure(obs *v1.ProofRecord_Observation) {
 	}
 }
 
-func (saved ProofPlacement) matchesSource(work proof.RunWork) bool {
-	if saved.Initial == nil {
-		return work.Attempt == nil && saved.Current == nil && saved.Fence.GrantID == ""
+func (p ProofPlacement) matchesSource(work proof.RunWork) bool {
+	if p.Initial == nil {
+		return work.Attempt == nil && p.Current == nil && p.grantID() == ""
 	}
-	return (work.Attempt == nil || proto.Equal(saved.Initial, work.Attempt)) &&
-		proto.Equal(saved.Actual, work.Source.Inputs.Actual) &&
-		proto.Equal(saved.Requested, work.Source.Inputs.Requested)
+	return (work.Attempt == nil || proto.Equal(p.Initial, work.Attempt)) &&
+		proto.Equal(p.Actual, work.Source.Inputs.Actual) &&
+		proto.Equal(p.Requested, work.Source.Inputs.Requested)
 }
 
 // A test named like an ID but different from its declared selector does not

@@ -76,6 +76,32 @@ func Decide(view View) Action {
 	if action, waiting := faultWaiting(view); waiting {
 		return action
 	}
+	if view.staged {
+		return decideStagedProof(view)
+	}
+	return decideStage(view)
+}
+
+func decideStagedProof(view View) Action {
+	build := view.Task.Build
+	if unitStopped(view) {
+		return Action{Kind: ActNone}
+	}
+	if view.Task.RunItem(build.Stage).AfterRelease {
+		// Advance without a run. Keep the slot unoccupied until release.
+		if build.Stage == StageRed {
+			return redOutcome(view, &store.EvidenceRun{}, "")
+		}
+		return Action{Kind: ActMove, Next: afterGreen(view.Task, &store.EvidenceRun{})}
+	}
+	if build.Stage == StageGreen {
+		if view.proofFailure != "" {
+			return spend(view, greenFailure(view.Task, view.proofFailure))
+		}
+		if view.Run == nil {
+			return greenStart(view)
+		}
+	}
 	return decideStage(view)
 }
 
@@ -496,6 +522,12 @@ func decideDone(view View, step *store.StepRow) Action {
 	}
 	if ret.Question != "" {
 		return request(view)
+	}
+	if enginehost.HasTaskProofGate(*step) {
+		if !enginehost.TaskGateProved(*step, view.Head) {
+			return spend(view, "task proof gate does not cover current HEAD "+view.Head)
+		}
+		ret.Commit = view.Head
 	}
 	return finishedAction(view, ret)
 }

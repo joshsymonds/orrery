@@ -92,6 +92,11 @@ func (a *Agent) file(ctx context.Context, spec *fleetv1.FileSpec, result *fleetv
 	if spec == nil {
 		return errors.New("node: file op names no file spec")
 	}
+	// The node's private state is an authorized scratch parent. Never let
+	// the local OS choose a global temp directory for a remote operation.
+	if spec.GetOperation() == fleetv1.FileOperation_FILE_OPERATION_MKDIR_TEMP && spec.GetPath() == "" {
+		spec = &fleetv1.FileSpec{Operation: spec.GetOperation(), Path: a.cfg.StateDir, Pattern: spec.GetPattern()}
+	}
 	if err := a.checkFile(spec); err != nil {
 		return err
 	}

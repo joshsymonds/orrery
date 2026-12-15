@@ -246,6 +246,11 @@ func (r *Runner) endEpic(ctx context.Context, epic store.ChangeRow, act Action, 
 			return fmt.Errorf("set landing of epic %s: %w", epic.ID, err)
 		}
 	}
+	if act.Outcome == phaseReleased {
+		if ok, err := r.releaseBarrier(ctx, epic, act, 0, "", at); err != nil || !ok {
+			return err
+		}
+	}
 	if err := r.ending.EndEpic(ctx, epic.ID, act.Outcome, act.Output, nil, at); err != nil {
 		return fmt.Errorf("end epic %s: %w", epic.ID, err)
 	}
@@ -278,6 +283,23 @@ func (r *Runner) recordCandidate(ctx context.Context, epic store.ChangeRow, act 
 	}
 	if result.Origin != "" {
 		run.Commits = []string{act.Run.Revision}
+	}
+	policy, err := r.store.ReleasePolicy(ctx, epic.ID)
+	if err != nil {
+		return fmt.Errorf("candidate policy: %w", err)
+	}
+	if policy != nil {
+		target := result.Target
+		if target == "" {
+			target = result.Origin
+			// The integrator action overlays its commit on the in-memory run.
+			// Persist it before recording the selection so recovery and queued
+			// launches see the same node revision as the proof receiver.
+			if err = r.store.PrepareNode(ctx, epic.ID, act.Path, run.Attempt, run.Head, act.Run.Refs); err != nil {
+				return fmt.Errorf("prepare release integration: %w", err)
+			}
+		}
+		run.Evidence = target + " " + result.Branch
 	}
 	if err = r.store.RecordCandidate(ctx, epic.ID, run); err != nil {
 		return fmt.Errorf("record candidate of epic %s: %w", epic.ID, err)

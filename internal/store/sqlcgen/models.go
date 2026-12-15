@@ -2061,6 +2061,15 @@ type PromptState struct {
 	State     string
 }
 
+type ProofActivation struct {
+	ActivationKey string
+	ChangeID      string
+	Candidate     string
+	IdentityJson  []byte
+	Provisional   int64
+	RetiredReason sql.NullString
+}
+
 type ProofLink struct {
 	ID       string
 	FromID   string
@@ -2145,6 +2154,22 @@ type ProofRunResult struct {
 	Generation    int64
 	Member        string
 	ObservationID string
+}
+
+type ProofStageProgress struct {
+	StageKey       string
+	ActivationKey  string
+	Stage          string
+	Gate           string
+	Obligation     string
+	Revision       int64
+	Disposition    string
+	Explanation    string
+	RequestID      sql.NullString
+	DecisionID     sql.NullString
+	ApplicationID  sql.NullString
+	VerdictID      sql.NullString
+	RevalidationID sql.NullString
 }
 
 type ProofWrite struct {

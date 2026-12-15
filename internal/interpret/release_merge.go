@@ -107,7 +107,7 @@ func (r *Runner) decideRelease(ctx context.Context, epic store.ChangeRow) (kinds
 		return kinds.ReleaseResult{}, err
 	}
 	if ancestor && len(collisions) == 0 {
-		return kinds.ReleaseResult{Candidate: tip, Tip: tip, Migrations: dir}, nil
+		return kinds.ReleaseResult{Candidate: tip, Tip: tip, Target: origin, Branch: branch, Migrations: dir}, nil
 	}
 	if ancestor {
 		return kinds.ReleaseResult{

@@ -1,0 +1,243 @@
+package enginehost
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+type stageProbe struct {
+	proof.UnavailableRuns
+	mu      sync.Mutex
+	offers  map[string]proof.RunAuthority
+	prompts []string
+	answer  string
+}
+
+func (p *stageProbe) Offer(_ context.Context, a proof.RunAuthority, sets []proof.MemberSet) ([]proof.RunWork, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	id := sets[0].RequestID
+	p.offers[id] = a
+	if id == "broken" {
+		return nil, proof.ErrUnavailable
+	}
+	return []proof.RunWork{{Source: sets[0]}}, nil
+}
+
+func (*stageProbe) ReadProofs(
+	_ context.Context,
+	a proof.Access,
+	q *v1.ProofsGetRequest,
+) (*v1.ProofsGetResponse, error) {
+	if a.Principal.ID != "session" {
+		return nil, proof.ErrForbidden
+	}
+	page := &v1.ProofsGetResponse{
+		Version:  proof.Version,
+		Snapshot: "snap",
+		Context:  new(v1.ProofsGetResponse_ContextPage),
+	}
+	if q.GetContext().GetSection() == "history" && q.Snapshot == "snap" {
+		page.Context.Entries = []*v1.ProofsGetResponse_Entry{
+			{Fact: &v1.ProofsGetResponse_Entry_History{History: &v1.ProofsGetResponse_History{
+				Failure: "partial run", Cost: &v1.ProofRecord_Cost{CpuMicros: proto.Int64(1717)}}}},
+		}
+	}
+	return page, nil
+}
+
+func (p *stageProbe) Start(_ context.Context, start StepStart) (string, error) {
+	if !start.ReadOnly || checkStepSchema(start.Schema) != nil || start.Caller.Session != "session" {
+		return "", proof.ErrForbidden
+	}
+	p.prompts = append(p.prompts, start.Prompt)
+	p.answer = `{"status":"done","action":"reuse","reason":"same inputs","observation":"obs","basis":"covered","uncertainties":[]}`
+	switch {
+	case strings.Contains(start.Schema, `"choices"`):
+		p.answer = `{"status": "done", "reason": "inventory", "uncertainties": [], "choices": [{"index": 1, "action": "skip", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}, {"index": 2, "action": "reuse", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}, {"index": 3, "action": "reuse", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}, {"index": 4, "action": "reuse", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}]}`
+	case strings.Contains(start.Prompt, "literal observed"):
+		p.answer = `{"status":"done","reason":"conflicting reports","execution":"FAILED","assertion":"CONTRADICTORY","executionReason":"exit 1","assertionReason":"unclear","recovery":"rerun this member","observed":"count=1","relevant":true,"unweakened":true,"resolved":false,"testOnly":true,"uncertainties":[]}`
+	case strings.Contains(start.Prompt, "Compare both exact manifests"):
+		p.answer = `{"status":"done","reason":"matching sources","action":"SUCCEEDED","basis":"same measured inputs","uncertainties":[]}`
+	case strings.Contains(start.Prompt, "recover-"):
+		p.answer = `{"status":"done","reason":"retain measured member","action":"replace","uncertainties":[]}`
+	case strings.Contains(start.Prompt, "/review"):
+		p.answer = `{"status":"done","reason":"member observed","execution":"SUCCEEDED","assertion":"SUCCEEDED","executionReason":"exit","assertionReason":"same report","uncertainties":[]}`
+	case strings.Contains(start.Prompt, "mandatory/select"):
+		p.answer = `{"status":"done","action":"skip","reason":"cheap","observation":"","basis":"","uncertainties":[]}`
+	case strings.Contains(start.Prompt, "broken/select"):
+		p.answer = "{}"
+	}
+	return "judge", nil
+}
+
+func (p *stageProbe) Subscribe(_ context.Context, ids []string) (*StepSubscription, error) {
+	sub := NewStepSubscription(ids)
+	sub.Offer(store.StepRow{ID: ids[0], End: stepLoopEndDone, Result: p.answer})
+	return sub, nil
+}
+
+func stageFixture(id string, p *proofReplay) StageMember {
+	c := proto.CloneOf(p.work.Owners[0].Receiver)
+	c.ConsumerId = id
+	c.Phase = "green"
+	exp := proto.CloneOf(p.work.Owners[0].Expectation)
+	exp.Id = id + "-exp"
+	exp.GetExpectation().Consumer = c
+	ob := &v1.ProofRecord_Obligation{Consumer: c, Required: id == "mandatory", ExpectationIds: []string{exp.Id}}
+	record := &proof.Record{Id: id, Payload: &v1.ProofRecord_Obligation_{Obligation: ob}}
+	if id == "late" {
+		ob.AfterRelease = true
+	}
+	ex := proto.CloneOf(p.work.Source.Execution)
+	ex.Consumers = []*v1.ProofRecord_Consumer{c}
+	set := proof.MemberSet{
+		RequestID: id,
+		Inputs:    proof.ResolvedInputs{InputRequest: proof.InputRequest{Receiver: c}},
+		Execution: ex,
+	}
+	prior := proof.RecordedObservation{
+		Attempt: &proof.Record{
+			Id:      p.work.Attempt.AttemptId,
+			Payload: &v1.ProofRecord_Attempt_{Attempt: p.work.Attempt},
+		},
+		Observation: p.work.Observations[0],
+	}
+	return StageMember{Set: set, Obligation: record, Expectation: exp, Prior: []proof.RecordedObservation{prior}}
+}
+
+func TestProofStageDecisions(t *testing.T) {
+	replay := newProofReplay()
+	probe := &stageProbe{offers: map[string]proof.RunAuthority{}}
+	replay.host.Services.Model = ProofModel{
+		Steps:  probe,
+		Reader: probe,
+		Access: replay.auth.Access,
+		Start:  StepStart{Epic: "yes", Caller: store.EpicCaller{Session: "session"}},
+	}
+	replay.check = func(_ proof.RunAuthority, _, _ string, c *v1.ProofRecord_Consumer) error {
+		if c.ConsumerId == "drift" {
+			return proof.ErrStale
+		}
+		return nil
+	}
+	activation, err := proof.FreezeActivation(
+		proof.ActivationSpec{Actor: "session", Authority: "pin", Change: "yes", Node: "check", Candidate: "tip"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := proof.StageKey{Activation: activation, Stage: "integration", Gate: "suite"}
+	in := StageInventory{
+		Binding: proof.StageBinding{Stage: key.Stage, Gate: key.Gate, Scope: proof.Scope{Phases: []string{"green"}}},
+		Floor:   kinds.SelectionFloor{Independent: []string{"control"}},
+	}
+	for _, id := range []string{"mandatory", "late", "prior", "drift", "control", "broken"} {
+		in.Members = append(in.Members, stageFixture(id, replay))
+	}
+	driver := ProofStageDriver{Runs: replay.host, Scheduler: probe}
+	out, err := driver.Drive(t.Context(), replay.auth, key, in)
+	if !errors.Is(err, proof.ErrUnavailable) || len(out) != 6 {
+		t.Fatal(out, err)
+	}
+	if len(probe.prompts) == 0 || !strings.Contains(probe.prompts[0], "1717") ||
+		!strings.Contains(probe.prompts[0], "partial run") ||
+		!strings.Contains(probe.prompts[0], proof.Priorities) {
+		t.Fatal(probe.prompts)
+	}
+	if out[1].Choice.State != v1.ProofRecord_OUTCOME_NOT_APPLICABLE || out[1].Choice.Reason == "" ||
+		len(out[1].Work) != 0 {
+		t.Fatal(out[1])
+	}
+	if out[2].Choice.Action != "reuse" ||
+		out[2].Review.GetResult().GetReview().GetAssertion().GetActor() != "session" ||
+		out[3].Gap == "" ||
+		replay.calls != 2 {
+		t.Fatal(out, replay.calls)
+	}
+	if len(probe.offers) != 4 || len(out[0].Work) != 1 || len(out[3].Work) != 1 ||
+		!probe.offers["control"].Independent ||
+		probe.offers["control"].FreshnessID == "" ||
+		out[5].Gap == "" {
+		t.Fatal(probe.offers, out)
+	}
+	for i, m := range in.Members {
+		result := replay.filed[m.Set.RequestID+"/select"]
+		if result.GetActor() != "session" || out[i].Choice.State == proofIntact ||
+			!proto.Equal(result.GetResult().GetSelection().Dispositions[0], out[i].Choice) {
+			t.Fatal(result)
+		}
+	}
+
+	t.Run("selective recovery", func(t *testing.T) {
+		replay.work.Remaining = []string{"missing"}
+		driver := runDriver{host: replay.host, auth: replay.auth, work: replay.work}
+		err := driver.recover(t.Context(), "partial failure")
+		records := replay.recovered.Records
+		if !errors.Is(err, proof.ErrUnavailable) || len(records) != 4 ||
+			records[1].GetDecision().GetRecovery().GetInstructions() != "retain measured member" ||
+			!slices.Equal(records[3].GetRequest().GetExecution().GetMembers(), []string{"missing"}) ||
+			!slices.Equal(records[0].GetRequest().GetRecovery().GetObservationIds(), []string{"obs"}) {
+			t.Fatal(records, err)
+		}
+	})
+
+	t.Run("structured applicability and witness dissent", func(t *testing.T) {
+		model := ProofModel{
+			Steps:  probe,
+			Reader: probe,
+			Access: replay.auth.Access,
+			Start:  StepStart{Epic: "yes", Caller: store.EpicCaller{Session: "session"}},
+		}
+		member := in.Members[2]
+		source := member.Prior[0]
+		owner := member.Set.Inputs.Receiver
+		run := runDriver{auth: replay.auth, work: replay.work}
+		req, err := run.applicationRequest(
+			proof.Ownership{Receiver: owner, Request: run.execution(member.Set), Expectation: member.Expectation},
+			source.Observation,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decision, err := model.Decide(t.Context(), proof.Judgment{Request: req})
+		app := decision.GetDecision().GetApplicability()
+		if err != nil || !proto.Equal(app.GetReceiver(), owner) || app.ObservationId != "obs" ||
+			app.Applicable != proofIntact ||
+			app.Coverage.Basis != "same measured inputs" {
+			t.Fatal(decision, err)
+		}
+		req.GetRequest().Operation = &v1.ProofRecord_Request_Review{
+			Review: &v1.ProofRecord_Review{
+				ObservationIds: []string{"obs"},
+				ExpectationIds: []string{member.Expectation.Id},
+			},
+		}
+		reply, err := model.Review(
+			t.Context(),
+			proof.ReviewInput{
+				Request: req,
+				Witness: &proof.WitnessContext{Basis: proof.Defect},
+				Assertions: []proof.Assertion{
+					{Receiver: owner, Expectation: member.Expectation.GetExpectation(), Observations: member.Prior},
+				},
+			},
+		)
+		if err != nil || len(reply.Recovery) != 1 || reply.Recovery[0].AttemptId != "attempt" ||
+			!proto.Equal(reply.Recovery[0].Consumers[0], owner) ||
+			reply.Verdicts[0].Assertion.Outcome != v1.ProofRecord_OUTCOME_CONTRADICTORY {
+			t.Fatal(reply, err)
+		}
+	})
+}

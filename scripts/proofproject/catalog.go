@@ -94,7 +94,7 @@ func (r *Request) validateExpected(recipe proof.Recipe) error {
 	}
 	for _, e := range r.Expected {
 		key := link{e.Obligation, e.Member, e.Witness}
-		if r.Manifest != nil && !slices.Contains(r.Manifest.GetCoverage().GetMembers(), e.Member) {
+		if r.AttemptID != "" && r.Manifest != nil && !slices.Contains(r.Manifest.GetCoverage().GetMembers(), e.Member) {
 			return fmt.Errorf("member %q absent from manifest", e.Member)
 		}
 		if !allowed[key] {
@@ -107,13 +107,8 @@ func (r *Request) validateExpected(recipe proof.Recipe) error {
 
 func (r *Request) validateClaims() error {
 	for _, claim := range r.Claims {
-		if !claim.hasAgreement() ||
-			claim.Requirement == "" ||
-			claim.Phase == "" ||
-			len(claim.Witnesses) == 0 ||
-			(len(claim.Argv) == 0) == (len(claim.Evidence) == 0) ||
-			len(claim.Argv) > 0 && strings.TrimSpace(claim.Argv[0]) == "" {
-			return fmt.Errorf("incomplete accepted claim")
+		if err := validateClaimIdentity(claim); err != nil {
+			return err
 		}
 		for _, w := range claim.Witnesses {
 			if strings.TrimSpace(w) == "" {
@@ -146,7 +141,19 @@ func (r *Request) validateManifest(recipe proof.Recipe) error {
 	return nil
 }
 
-func (claim Claim) hasAgreement() bool {
+func hasAgreement(claim Claim) bool {
 	agreement := claim.Agreement
 	return agreement.GetContract() != "" && agreement.GetVersion() > 0 && agreement.GetPlan() > 0
+}
+
+func validateClaimIdentity(claim Claim) error {
+	if !hasAgreement(claim) ||
+		claim.Requirement == "" && (claim.Task == "" || claim.Run == "") ||
+		claim.Phase == "" ||
+		len(claim.Witnesses) == 0 && (strings.TrimSpace(claim.Conclusion) == "" || len(claim.Argv) == 0) ||
+		(len(claim.Argv) == 0) == (len(claim.Evidence) == 0) ||
+		len(claim.Argv) > 0 && strings.TrimSpace(claim.Argv[0]) == "" {
+		return fmt.Errorf("incomplete accepted claim")
+	}
+	return nil
 }

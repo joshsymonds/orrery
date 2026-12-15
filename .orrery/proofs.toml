@@ -612,7 +612,7 @@ witnesses = [{id="android-jvm-test", member="android-jvm-test", assertion="andro
 [[obligations]]
 id = "accepted-claim"
 recipe = "claims"
-scope = {required=true, phases=["claim"]}
+scope = {required=true, phases=["claim", "red", "green"]}
 witnesses = [{id="accepted-claim", member="accepted-claim", assertion="accepted-claim"}]
 
 [[obligations]]

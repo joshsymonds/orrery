@@ -32,7 +32,11 @@ func judgeDelivery(
 	if req.GetSnapshot() != current.GetSnapshot() {
 		return fmt.Errorf("delivered revisions or proof changed; read the current snapshot: %w", ErrContractVersion)
 	}
-	judged, err := judgmentRecord(req, current)
+	authority, err := deliveryPolicies(ctx, db, current)
+	if err != nil {
+		return err
+	}
+	judged, err := judgmentRecord(req, current, authority)
 	if err != nil {
 		return err
 	}
@@ -52,7 +56,11 @@ func judgeDelivery(
 // Freeze everything the judge considered, including uncited runs, projections,
 // ownership and the agreement baseline. Decision history lives in its own
 // append-only log, so each judgment need not duplicate every earlier decision.
-func judgmentRecord(req *v1.DeliveryDecideRequest, current *v1.DeliveryRecord) (*v1.DeliveryRecord, error) {
+func judgmentRecord(
+	req *v1.DeliveryDecideRequest,
+	current *v1.DeliveryRecord,
+	authority *deliveryAuthority,
+) (*v1.DeliveryRecord, error) {
 	if len(current.GetRequirements()) == 0 || len(req.GetVerdicts()) != len(current.GetRequirements()) {
 		return nil, errors.New("give one verdict for each requirement in the agreement")
 	}
@@ -62,6 +70,8 @@ func judgmentRecord(req *v1.DeliveryDecideRequest, current *v1.DeliveryRecord) (
 	for _, requirement := range judged.GetRequirements() {
 		remaining[requirement.GetId()] = requirement
 	}
+
+	joint := false
 	for _, verdict := range req.GetVerdicts() {
 		key := verdict.GetRequirement()
 		requirement, ok := remaining[key]
@@ -69,43 +79,101 @@ func judgmentRecord(req *v1.DeliveryDecideRequest, current *v1.DeliveryRecord) (
 			return nil, fmt.Errorf("unknown or repeated requirement %q", key)
 		}
 		delete(remaining, key)
-		if err := validateDeliveryCitations(verdict, requirement); err != nil {
+		cited, err := validateDeliveryCitations(verdict, requirement, authority)
+		if err != nil {
 			return nil, fmt.Errorf("requirement %s: %w", key, err)
 		}
+		joint = joint || cited
 		requirement.Verdict = proto.CloneOf(verdict)
 		if verdict.GetVerdict() != evidence.VerdictHolds {
 			judged.State = deliveryNeedsWork
 		}
 	}
+	if (authority.measured || len(authority.gates) > 0) && judged.State == deliveryFulfilled && !joint {
+		return nil, errors.New("cite an observation of the delivered combination or report undetermined")
+	}
 	return judged, nil
 }
 
-// Only a model decides whether local measurements settle the combined claim.
-// Missing evidence can itself justify an undetermined result.
-func validateDeliveryCitations(verdict *v1.DeliveryVerdict, requirement *v1.DeliveryRequirement) error {
+func citationIndex(requirement *v1.DeliveryRequirement, positive bool) (map[string]*v1.DeliveryProof, error) {
+	available := make(map[string]*v1.DeliveryProof)
+
+	for _, proof := range requirement.GetEvidence() {
+		if !proof.Applicable {
+			continue
+		}
+		if positive &&
+			(proof.Phase == jointObservation || proof.Phase == ReleasePartAfterRelease || proof.Phase == afterObservation) &&
+			proof.Verdict != evidence.VerdictHolds {
+			return nil, fmt.Errorf("resolve %s %q or report fails or undetermined", proof.Phase, proof.Run)
+		}
+		if prior, duplicate := available[proof.Run]; duplicate {
+			// Several witnesses can share one physical observation for a claim.
+			if prior != nil && prior.Change == proof.Change && prior.Phase == proof.Phase &&
+				prior.Verdict == proof.Verdict &&
+				prior.Specification == proof.Specification {
+				continue
+			}
+			available[proof.Run] = nil
+		} else {
+			available[proof.Run] = proof
+		}
+	}
+	return available, nil
+}
+
+// The Director judges sufficiency. The store checks identity and coverage.
+func validateDeliveryCitations(
+	verdict *v1.DeliveryVerdict,
+	requirement *v1.DeliveryRequirement,
+	authority *deliveryAuthority,
+) (bool, error) {
 	if strings.TrimSpace(verdict.GetReason()) == "" {
-		return errors.New("explain the verdict")
+		return false, errors.New("explain the verdict")
 	}
 	switch verdict.GetVerdict() {
 	case evidence.VerdictHolds, evidence.VerdictFails:
 		if len(verdict.GetRuns()) == 0 {
-			return errors.New("cite evidence at the delivered revision or report undetermined")
+			return false, errors.New("cite evidence at the delivered revision or report undetermined")
 		}
 	case evidence.VerdictUndetermined:
 	default:
-		return errors.New("verdict must be holds, fails or undetermined")
+		return false, errors.New("verdict must be holds, fails or undetermined")
 	}
-	available := make(map[string]bool)
-	for _, proof := range requirement.GetEvidence() {
-		available[proof.GetRun()] = proof.GetApplicable()
+	return checkDeliveryCoverage(verdict, requirement, authority)
+}
+
+func checkDeliveryCoverage(
+	verdict *v1.DeliveryVerdict,
+	requirement *v1.DeliveryRequirement,
+	authority *deliveryAuthority,
+) (bool, error) {
+	positive := verdict.Verdict == evidence.VerdictHolds
+	available, err := citationIndex(requirement, positive)
+	if err != nil {
+		return false, err
 	}
+	var citations []*v1.DeliveryProof
+	joint := false
 	for _, id := range verdict.GetRuns() {
-		if !available[id] {
-			return fmt.Errorf("run %q is repeated or inapplicable; read this requirement's applicable evidence", id)
+		citation := available[id]
+		if citation == nil {
+			return false, fmt.Errorf(
+				"run %q is repeated or inapplicable; read this requirement's applicable evidence",
+				id,
+			)
 		}
+		if positive && citation.Verdict != evidence.VerdictHolds {
+			return false, fmt.Errorf("run %q does not support holds", id)
+		}
+		citations = append(citations, citation)
+		joint = joint || citation.Phase == jointObservation
 		delete(available, id)
 	}
-	return nil
+	if !positive {
+		return joint, nil
+	}
+	return joint, authority.contributions(requirement, citations, joint)
 }
 
 func storedDeliveryJudgment(
@@ -163,7 +231,9 @@ func frozenJudgment(
 	return judged, nil
 }
 
-func readDeliveryJudgment(ctx context.Context, db sqlcgen.DBTX, record *v1.DeliveryRecord) error {
+func readDeliveryJudgment(
+	ctx context.Context, db sqlcgen.DBTX, record *v1.DeliveryRecord, changes map[string]*deliveryRevisions,
+) error {
 	judged, err := storedDeliveryJudgment(
 		ctx,
 		db,
@@ -173,11 +243,15 @@ func readDeliveryJudgment(ctx context.Context, db sqlcgen.DBTX, record *v1.Deliv
 		record.GetPlan().GetRevision(),
 	)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		judged, err = legacyCurrentJudgment(ctx, db, record, changes)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
 	}
 	if err != nil {
 		return err
 	}
+	record.Snapshot = judged.Snapshot
 	verdicts := make(map[string]*v1.DeliveryVerdict)
 	for _, requirement := range judged.GetRequirements() {
 		verdicts[requirement.GetId()] = requirement.GetVerdict()
@@ -190,4 +264,39 @@ func readDeliveryJudgment(ctx context.Context, db sqlcgen.DBTX, record *v1.Deliv
 		record.State = judged.GetState()
 	}
 	return nil
+}
+
+// The old key authenticates the release tags and commit lists, which are
+// absent from the frozen Plan. Replay all other facts from the filed body
+// against today's fence so a matching legacy key alone cannot grant credit.
+func legacyCurrentJudgment(
+	ctx context.Context, db sqlcgen.DBTX, record *v1.DeliveryRecord, changes map[string]*deliveryRevisions,
+) (*v1.DeliveryRecord, error) {
+	if strings.Contains(record.Snapshot, ".") {
+		return nil, sql.ErrNoRows
+	}
+	key := legacyDeliverySnapshot(record, changes)
+	judged, err := storedDeliveryJudgment(ctx, db, record.Contract, key, record.Version, record.Plan.Revision)
+	if err != nil {
+		return nil, err
+	}
+	frozen := make(map[string]*deliveryRevisions)
+	for _, member := range judged.GetPlan().GetChanges() {
+		current := changes[member.Id]
+		if current == nil {
+			return nil, sql.ErrNoRows
+		}
+		frozen[member.Id] = &deliveryRevisions{DeliveryChange: member, tag: current.tag, commits: current.commits}
+	}
+	if len(frozen) != len(changes) {
+		return nil, sql.ErrNoRows
+	}
+	if bindErr := bindDeliveryProof(ctx, db, judged, frozen); bindErr != nil {
+		return nil, bindErr
+	}
+	if judged.Snapshot != record.Snapshot {
+		return nil, sql.ErrNoRows
+	}
+	judged.Snapshot = key
+	return judged, nil
 }

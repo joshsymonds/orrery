@@ -9,6 +9,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
 type runFixture struct {
@@ -86,6 +87,37 @@ func (f *runFixture) recoverOne(t *testing.T) proof.RunWork {
 		t.Fatalf("recover: %v %v", work, err)
 	}
 	return work[0]
+}
+
+// Recovery reads a consistent snapshot without queuing behind the store writer.
+func TestProofRunRecoverableWhileWriterBusy(t *testing.T) {
+	f, _ := runFixtures(t)
+	f.reserve(t)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- f.runs.Ledger.writeDB(t.Context(), func(sqlcgen.DBTX) error {
+			close(entered)
+			<-release
+			return nil
+		})
+	}()
+	defer func() {
+		close(release)
+		if err := <-done; err != nil {
+			t.Errorf("hold writer: %v", err)
+		}
+	}()
+	<-entered
+
+	work, err := f.runs.Recoverable(t.Context(), f.event.Authority)
+	if err != nil {
+		t.Fatalf("recover while writer busy: %v", err)
+	}
+	if len(work) != 1 || work[0].Fence != f.event.Fence {
+		t.Fatalf("recover while writer busy: got %v, want reserved work %v", work, f.event.Fence)
+	}
 }
 
 func (f *runFixture) startReport(t *testing.T) []*proof.Record {

@@ -119,6 +119,7 @@ const (
 
 // WitnessContext gives the judge the literal evidence and the prior finding for comparison.
 type WitnessContext struct {
+	Claim             *ClaimExpectation
 	Path              string
 	Basis             Basis
 	Expected          string

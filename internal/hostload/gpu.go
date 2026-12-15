@@ -39,18 +39,18 @@ const gpuFields = 3
 // percentPerGPU is the utilization of one fully busy GPU, as nvidia-smi reports it.
 const percentPerGPU = 100
 
-// GPUs is a host's GPUs as the NVIDIA driver reports them, summed over the host's GPUs. Count is the number of GPUs,
+// GPUs holds totals for the devices read on a host. Count is the number of GPUs,
 // Busy is how many GPUs' worth of work they do, and VRAMTotal and VRAMUsed are their memory in bytes.
 type GPUs struct {
-	Report    string // identity-bearing CSV, not inferred from the totals
+	Report    string // NVIDIA UUID and counters from nvidia-smi
 	Count     int
 	Busy      float64
 	VRAMTotal uint64
 	VRAMUsed  uint64
 }
 
-// LocalGPUs reads the GPUs of the running host through its nvidia-smi. See ReadGPUs.
-func LocalGPUs(ctx context.Context) (GPUs, error) {
+// LocalNVIDIA reads NVIDIA GPUs through nvidia-smi. Nodes also read AMD devices with AddAMD.
+func LocalNVIDIA(ctx context.Context) (GPUs, error) {
 	report, err := runNvidiaSMI(ctx)
 	if errors.Is(err, exec.ErrNotFound) {
 		return GPUs{}, nil
@@ -87,7 +87,7 @@ func runNvidiaSMI(ctx context.Context) ([]byte, error) {
 }
 
 // ReadGPUs reads the GPUs of a host by running its nvidia-smi through run, which returns the command's standard output.
-// When nvidia-smi is not on PATH the host has no GPUs to read: run's error wraps exec.ErrNotFound, and ReadGPUs returns
+// When nvidia-smi is not on PATH there is no NVIDIA report: run's error wraps exec.ErrNotFound, and ReadGPUs returns
 // zero GPUs and no error. Otherwise it sums the report, one line per GPU, of utilization in percent, total memory and
 // used memory in MiB. ReadGPUs returns run's error as it is when nvidia-smi fails for any other reason, and an error if
 // its report is malformed.

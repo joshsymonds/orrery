@@ -1361,3 +1361,28 @@ func caseLaunchHostOrrery(t *testing.T, env conformanceEnv) {
 		t.Fatalf("exit record = %+v, %v: want the host's orrery %s run, printing %q", exit, ok, env.orrery, want)
 	}
 }
+
+func TestRemotePrivateTemp(t *testing.T) {
+	t.Parallel()
+	env := remoteEnv(t)
+	ctx := t.Context()
+	dir, err := env.host.MkdirTemp(ctx, "", "proof-discover-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(dir) != filepath.Dir(env.state) {
+		t.Fatalf("private scratch %q outside agent state %q", dir, env.state)
+	}
+	if _, err = env.host.Command(
+		ctx,
+		hostexec.CommandCall{Dir: dir, Argv: []string{"/bin/sh", "-c", "exit 0"}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = env.host.MkdirTemp(ctx, t.TempDir(), "forbidden-"); err == nil {
+		t.Fatal("explicit outside path allowed")
+	}
+	if _, err = env.host.MkdirTemp(ctx, "", "../escape-"); err == nil {
+		t.Fatal("path in pattern allowed")
+	}
+}

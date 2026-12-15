@@ -22,6 +22,7 @@ import (
 // verification choice once it is recorded, and RoundVerifications the choice of each task integrator round's merged
 // commit that has one, which the integrate kind reads before it runs any Done gate (see verify).
 type batchResult struct {
+	RoundProofs        []string                  `json:"roundProofs,omitempty"`
 	Base               string                    `json:"base"`
 	Candidate          string                    `json:"candidate"`
 	Composed           []batchCommit             `json:"composed"`
@@ -403,13 +404,13 @@ func encodeBatch(result compose.Result, checked batchMigrations) (string, error)
 // composedRound returns result, the result an integrate run claimed its batch with, with task moved from the tasks it left
 // out to the tasks it composed, into commit. It is the result a round writes when its merged commit composes the task, so
 // the task is no longer left out, and sendBacks never sends it back. The verification choices result records stay.
-func composedRound(result string, seq int64, commit string) (string, error) {
+func composedRound(result string, seq int64, commit string, reports ...string) (string, error) {
 	var batch batchResult
 	if err := json.Unmarshal([]byte(result), &batch); err != nil {
 		return "", fmt.Errorf("integrate result does not decode: %w", err)
 	}
 	out := batchResult{
-		Base: batch.Base, Candidate: batch.Candidate,
+		Base: batch.Base, Candidate: batch.Candidate, RoundProofs: append(batch.RoundProofs, reports...),
 		Composed:   slices.Concat(batch.Composed, []batchCommit{{Task: seq, Commit: commit}}),
 		LeftOut:    make([]batchLeftOut, 0, len(batch.LeftOut)),
 		Migrations: batch.Migrations, Verification: batch.Verification, RoundVerifications: batch.RoundVerifications,
@@ -643,6 +644,19 @@ func (r *Runner) capture(ctx context.Context, epic store.ChangeRow, act Action) 
 // (compose.Join), so its work is kept on a candidate that builds on the stored base. One that does not merge with the
 // revision is cleared, and the next batch composes its tasks again (strandedTasks).
 func (r *Runner) advance(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
+	report, err := r.compositionProof(ctx, epic, act, compositionTarget{stage: kindIntegrate, commit: act.Run.Revision})
+	if err != nil || report.waiting {
+		return err
+	}
+	act.Output += report.text
+	if report.failed {
+		p := pass{rows: kinds.Rows{Epic: epic}}
+		return r.endBatch(ctx, epic, p.batch(act.Run, kinds.Action{Outcome: outcomeFailed, Output: act.Output}), at)
+	}
+	return r.advanceVerifiedBatch(ctx, epic, act, at)
+}
+
+func (r *Runner) advanceVerifiedBatch(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	host, err := r.hostOf(epic)
 	if err != nil {
 		return fmt.Errorf("read branch of epic %s: %w", epic.ID, err)

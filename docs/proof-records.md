@@ -370,3 +370,149 @@ and prior results and submit a fresh review with a new write ID at the current f
    consumer and attempt generation. They can call for more observation or repair under existing
    authority. Planned proof changes remain with the Director or Orchestrator and older work
    keeps its amendment authority.
+
+## Candidate stages and adoption
+
+The reviewed tree can describe lifecycle bindings in `.orrery/proof-stages.toml`.
+Its version is independent of declaration v1. A binding selects declaration phases
+for a lifecycle stage and optionally a named project gate. Scope keeps required,
+always, fresh and after-release timing independent. For example, this binding is
+due only after publication.
+
+```toml
+version = 1
+
+[[bindings]]
+gate = "published-check"
+stage = "release"
+[bindings.scope]
+phases = ["published"]
+required = true
+after_release = true
+```
+
+Bindings do not replace configured checks, weaken declaration obligations or supply
+commands. Trusted preparation must pin both reviewed identities. Discovery reports
+unknown inputs and uncovered risks to the model for judgment. Only the host
+materializes recipes from reviewed inputs.
+
+Freeze the actual actor and authority, original, effective and authorized Contract
+and Plan revisions, Change, delivery snapshot and ordered delivery vector, task
+version, try and present slot or node attempt and round, generation, agreement and
+execution bases, target ref, candidate, resolution and input digests. Stage and gate
+further distinguish progress. A key identifies a receiver. It grants no authority.
+
+Only a private lifecycle transaction may register a provisional composition, after
+checking the live owner, revisions, pin and generation. Recheck these and the exact
+live activation on each use. On replacement, abandonment or adoption retire the
+registration in the same transaction as the lifecycle transition. Adoption uses
+ordinary candidate authority going forward. Public v1 writes still check the current
+candidate or open task. Registration never changes the epic candidate.
+
+Migration 250 starts empty. Requested and outstanding work remains due. Inapplicability
+needs a recorded decision and explanation. Superseded history cannot discharge a new
+receiver. Settlement links a request, application and v1 review with independent
+execution and assertion verdicts, which may be negative. Reuse requires explicit
+revalidation for the receiving key with a link to its decision. Neither a matching
+digest nor a prior settlement confers credit.
+
+New executions opt in only when both files are regular blobs at the reviewed
+base on the placed host. The controller checks the effective declaration after
+contract overrides, phase coverage and the installed service's support for each
+binding. Invalid policy or missing services stop preparation of the entire Plan,
+including held Changes. The default service is unavailable. Omitting the stage
+file preserves the declaration-only workflow. Install the lifecycle service before
+adopting a policy. Existing executions, including held ones retained on a recut,
+keep their original authorization and immutable pin across restart. No checkout
+read or migration enables stages retroactively.
+
+### Recovery
+
+The lifecycle owner supplies verified resolution and input digests to
+`PrepareStage`. For a task use its current generation, applied version, try and
+present slot (zero for primary). For workflow work use the running node path,
+attempt, round and mark. A provisional revision must already belong to that
+node. For the delivered combination use node `delivery`, the effective Plan
+revision as generation, the delivery snapshot and every released revision in
+Plan order, including peeled tags. Keep the agreement base distinct from the
+current execution base.
+
+For a release, recover the candidate recorded for the running node, including
+its branch tip, origin commit, target ref and selection generation. Follow passed
+steps in order to the head the next step will publish. An installed head uses
+ordinary authority. A distinct merge or integrator edit uses provisional authority
+only for this receiver. A resumed attempt may inherit the selected head, but must
+obtain its own authority. Re-preparing after origin moves or advancing to another
+step changes the receiver even when the commit stays the same. A queued launch
+rechecks the live selection and verdicts before using the push lease.
+
+Retry preparation with the same frozen inputs. Submit lifecycle records through
+`AppendStageProofs` with the original write ID on retry. The store rechecks
+ownership before returning a receipt. Inspect the latest progress with
+`InspectDelivery`, then resume outstanding work at its next revision. After a
+replacement or changed inputs, invalidate the old activation with a reason and
+prepare the new receiver. A stale key cannot publish a completion. Retain prior
+records for inspection and record a new applicability decision before reusing
+evidence. A configured release check still runs independently of these bindings.
+
+## Inspecting a delivered combination
+
+1. Read `plan_get` by contract. Compare the owner baseline, effective agreement,
+   intervening decisions and each Change's execution authorization. Check the
+   repository, target and actual delivered revision for every Plan member.
+   A release tag can point beyond the tested candidate.
+2. As the working Director, call `proof_get` with the contract or Design,
+   `context: "delivery"` and optionally a canonical requirement. This joint
+   read checks access to every member. Each claim's source is the delivery
+   snapshot. The page snapshot is a separate token for proof inspection.
+   Keep it with the same root and selector for continuation. Refresh stale pages.
+3. Follow observation and manifest IDs in related keys with `recordId`.
+   Omit the requirement filter for shared records. Inspect members, coverage,
+   execution and assertion rulings, failed after-release checks and the reasons
+   for regression exclusions. Follow the selection record to its obligations.
+   Check uncovered risks, including build inputs such as nix/ changes. Seek
+   appropriate evidence for gaps. A selection or superseded run gives no credit.
+4. Cite applicable evidence for the owner and every contributor to each
+   positive claim. Check each Change’s retained execution policy. A declaration
+   alone or a policy without a fulfillment binding leaves its released runs
+   eligible. A bound receiver needs a reviewed fulfillment observation for each
+   due gate. Local results cannot substitute for that review. Exclusions
+   explain regression scope and do not prove a claim.
+   For a shared claim with activated participants, inspect an interaction
+   covering the released combination. Check the combination across separate
+   owners too. The candidate identifies the local revision. Check every other
+   Change's ID, actual revision, successful resolution and provenance in the
+   manifest sources. Review failures and unresolved gaps before judging.
+5. Refresh `plan_get` and submit `plan_decide` with action `judge`, version,
+   Plan, delivery snapshot, overall reason and one explained verdict per
+   canonical claim. Cite applicable IDs in `runs`. Use `fails` for a demonstrated
+   break and `undetermined` for insufficient evidence. Both leave work open.
+   The write rechecks the working conversation and the complete snapshot.
+   After correction, judge the new snapshot. Read a prior decision by passing
+   its snapshot to `plan_get` for the frozen claims and evidence.
+
+## Collecting and recovering fulfillment proof
+
+When the last Change ships, the daemon reconciles pending deliveries on the
+committed flow wake and again at boot. Only a reviewed execution with a pinned
+`fulfillment` binding starts collection. Reading a Plan or proof page never
+starts a recipe. The working Director is the actor for each owner and
+contributor receiver. Slot zero identifies a non-task claim. The daemon uses
+the pinned project recipes, normal grants and Warden, then records applicability
+and separate execution and assertion verdicts. The ordered release vector
+identifies the work. Only measured manifest sources can establish an interaction.
+
+The first registration compares the full snapshot. During collection the
+evidence digest advances as selections, reports and reviews arrive. A live
+receiver can finish across those writes while its combination, authority and
+inputs still match. A duplicate wake does not schedule another copy. At boot
+the coordinator resumes the registered attempts and checks the inputs of
+retained reviews and exclusions. A report awaiting review cannot support a
+positive verdict.
+
+For a collection gap, follow the Director's delivery event to the claim and
+its run, then inspect the manifest and both verdicts as above. Resolve missing
+inputs or placement before resuming work. If a correction changes a delivered
+revision or the authorized Plan, collect against the new combination and
+inspect the new run IDs. Earlier failures remain inspectable. Use the latest
+full snapshot for judgment, including when reporting a failure or uncertainty.

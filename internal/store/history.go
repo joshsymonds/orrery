@@ -139,7 +139,9 @@ func readEngineTx(ctx context.Context, db *sql.DB, read func(queries *sqlcgen.Qu
 }
 
 // readEngineDBTx shares a snapshot between typed queries and direct reads of the delivery graph.
-func readEngineDBTx(ctx context.Context, db *sql.DB, read func(sqlcgen.DBTX) error) error {
+func readEngineDBTx(ctx context.Context, db interface {
+	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
+}, read func(sqlcgen.DBTX) error) error {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return fmt.Errorf("begin store read: %w", err)

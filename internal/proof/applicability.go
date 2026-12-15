@@ -123,6 +123,10 @@ type ApplicationSide struct {
 
 // ApplicationEvidence contains no inherited verdict.
 type ApplicationEvidence struct {
+	// OwnExecution is set after the store validates the receiving stage's physical reservation.
+	OwnExecution bool
+	// NegativeControl admits an observed failure for judgment, never as an assertion verdict.
+	NegativeControl      bool
 	Source, Receiver     ApplicationSide
 	Attempt, Observation *Record
 }
@@ -167,7 +171,7 @@ func (side ApplicationSide) gaps() []string {
 // Gaps checks physical witness availability, leaving assertion judgment to review.
 func (e ApplicationEvidence) Gaps() []string {
 	gaps := append(e.Source.gaps(), e.Receiver.gaps()...)
-	if e.Receiver.Obligation.GetObligation().Fresh {
+	if e.Receiver.Obligation.GetObligation().Fresh && !e.OwnExecution {
 		gaps = append(gaps, "independent execution required")
 	}
 	obs := e.Observation.GetObservation()
@@ -182,7 +186,8 @@ func (e ApplicationEvidence) Gaps() []string {
 			continue
 		}
 		count++
-		if member.State != verified || member.Witness != witness.Witness ||
+		if member.State != verified && (!e.NegativeControl || member.State != v1.ProofRecord_OUTCOME_FAILED) ||
+			member.Witness != witness.Witness ||
 			!hasOutput(member.Outputs, witness.Artifact) {
 			gaps = append(gaps, "unverified witness "+witness.Witness)
 		}

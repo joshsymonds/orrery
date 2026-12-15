@@ -58,6 +58,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/planner"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/roles"
@@ -1152,7 +1153,8 @@ func shutdownServe(
 // the store, the steps and the pools, and nil without a store. checks is the node checks runner over the store and the
 // pools, and nil without a store.
 type sessionHost struct {
-	proofRuns *enginehost.ProofCoordinator
+	proofRuns   *enginehost.ProofCoordinator
+	proofStages *productionStages
 	// intervals is the clock the grants broker reads its intervals from (see startBroker), nil for the wall clock.
 	intervals clock.Clock
 	// environ is the base environment the grants broker's member commands start from (see startBroker), nil for the
@@ -1472,7 +1474,7 @@ func startSessions(
 		)
 		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
 		evidence = host.evidence
-		host.resumeNodeChecks(ctx, logger)
+		host.installProofStages(st, host.passHosts, getenv)
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
 			planner.NewResolver(baseEnviron(opts.environ), host.passHosts),
@@ -1720,6 +1722,9 @@ func (h *sessionHost) serveConfig(
 		Hosts:       hosts,
 		Placement:   placement,
 		Options:     handlerOpts,
+	}
+	if h.proofStages != nil {
+		cfg.ProofStages = h.proofStages
 	}
 	if h.machines != nil {
 		cfg.Machines = h.machines
@@ -2495,7 +2500,13 @@ func (h *sessionHost) startFlow(
 	})
 	// The build wakes the flow through the relay when a task's free rerun has waited out its wait: the relay hands the
 	// wake to the interpreter, which subscribeFlowWake below sets it to.
+	var stages proof.StageService
+	if h.proofStages != nil {
+		stages = h.proofStages
+	}
 	buildRun := build.New(build.Config{
+		ProofStages: stages,
+
 		Store:    st,
 		Steps:    h.steps,
 		Evidence: h.evidence,
@@ -2513,6 +2524,8 @@ func (h *sessionHost) startFlow(
 	flowCtx, h.stopFlow = context.WithCancel(ctx)
 	ticks, passed := flowSeam(flowCtx, flowTicks, logger)
 	flow := interpret.New(interpret.Config{
+		ProofStages: stages,
+
 		Store:      st,
 		Planner:    plannerRun,
 		Builder:    buildRun,
@@ -2533,17 +2546,9 @@ func (h *sessionHost) startFlow(
 		Passed:     passed,
 		Drives:     h.driveListener,
 	})
-	if owned != nil {
-		owned.set(flow.SettleOwned)
-	}
-	h.subscribeFlowWake(st, flow.Wake)
-	go func() {
-		flow.Run(flowCtx)
-		// Run cancels the drives it leaves under way when the flow stops, and each ends once its work returns, so the flow is
-		// done only when its drives have ended: the store closes after flowDone.
-		flow.WaitDrives()
-		close(h.flowDone)
-	}()
+	// Install the release fence before any queued check can relaunch.
+	h.resumeNodeChecks(ctx, logger)
+	h.runFlow(flowCtx, flow, logger, st, owned)
 	if router == nil {
 		return
 	}
@@ -3756,4 +3761,30 @@ func (h *sessionHost) startSessionObservers(
 	h.startTitles(ctx, st, haiku, logger)
 	h.startTurnEnded(ctx, st, haiku, opts.models, logger)
 	h.startReports(ctx, st, haiku, logger)
+}
+
+func (h *sessionHost) runFlow(
+	flowCtx context.Context,
+	flow *interpret.Runner,
+	logger *slog.Logger,
+	st *store.Store,
+	owned *ownedRelay,
+) {
+	if owned != nil {
+		owned.set(flow.SettleOwned)
+	}
+	var recovery sync.WaitGroup
+	collector := h.subscribeProofFlow(st, flow.Wake)
+	if collector != nil {
+		recovery.Go(func() { collector.run(flowCtx, logger) })
+		recovery.Go(func() { h.proofStages.recover(flowCtx, logger) })
+	}
+	go func() {
+		flow.Run(flowCtx)
+		// Run cancels the drives it leaves under way when the flow stops, and each ends once its work returns, so the flow is
+		// done only when its drives have ended: the store closes after flowDone.
+		flow.WaitDrives()
+		recovery.Wait()
+		close(h.flowDone)
+	}()
 }

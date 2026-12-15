@@ -37,7 +37,9 @@ func (broker judgeBroker) SignalSnapshot(context.Context) (grants.SignalSnapshot
 
 func judgeFixture(count int) judgeBroker {
 	at := wardenTestTime()
-	script := "--password=hidden-value " + judgeCanary + strings.Repeat(" ; make build", 1024)
+	// Every command exceeds both the 160-byte argv preview and 240-byte notice.
+	// Keep the same long prefix in all 40/400 entries to catch unbounded output.
+	script := "--password=hidden-value " + judgeCanary + strings.Repeat(" ; make build", 128)
 	sample := &fleetv1.FleetSample{
 		Source:            "fixture-ssh",
 		Observed:          timestamppb.New(at),
@@ -186,9 +188,9 @@ func judgeStarts(t *testing.T, broker judgeBroker, fixture *guidanceFixture) []S
 	return starts
 }
 
-func judgeReads(steps *Steps, changed string) {
+func judgeReads(steps *Steps, changed, body string) {
 	steps.readSources = func(_ context.Context, _ hostexec.Host, dir string, _ time.Duration) (guidanceRead, error) {
-		text := "Keep room for " + dir + ". " + judgeCanary + "\n" + strings.Repeat("read the measured progress\n", 72)
+		text := "Keep room for " + dir + ". " + judgeCanary + "\n" + body
 		if dir == changed {
 			text = "Revised priority\n" + text
 		}
@@ -217,7 +219,7 @@ func checkJudgeBytes(t *testing.T, text string, maxBytes int, parts ...string) {
 func TestFleetR5_JudgeBudgets(t *testing.T) {
 	for _, count := range []int{40, 400} {
 		fixture := newGuidanceFixture(t)
-		judgeReads(fixture.steps, "")
+		judgeReads(fixture.steps, "", strings.Repeat("read the measured progress\n", 72))
 		broker := judgeFixture(count)
 		for _, start := range judgeStarts(t, broker, fixture) {
 			prompt := fixture.steps.withGuidance(t.Context(), "box", hostexec.NewLocal(), start).Prompt
@@ -295,7 +297,9 @@ func TestFleetR5_GuidanceAndNotices(t *testing.T) {
 		start := judgeStarts(t, broker, fixture)[1]
 		changed := broker.cut.Waiting[count-1].Repository
 		for _, revision := range []string{"", changed, changed} {
-			judgeReads(fixture.steps, revision)
+			// JudgeBudgets exercises long guidance. Here we need the omitted source
+			// and its revision on every read, including the unchanged reread.
+			judgeReads(fixture.steps, revision, "")
 			prompt := fixture.steps.withGuidance(t.Context(), "box", hostexec.NewLocal(), start).Prompt
 			if strings.Contains(prompt, changed) {
 				t.Fatal("expected last project outside preview")

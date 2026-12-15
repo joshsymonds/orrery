@@ -7,17 +7,20 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/roles"
 )
 
@@ -502,4 +505,23 @@ func TestServeReturnsNilWhenContextEnds(t *testing.T) {
 // wrapf wraps err with a message prefix, as the Manager wraps its sentinels.
 func wrapf(err error, prefix string) error {
 	return fmt.Errorf("%s: %w", prefix, err)
+}
+
+func TestSessionShutdownEndsTakeAndDrainsReport(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		for _, path := range []string{fleetv1connect.FleetTakeProcedure, fleetv1connect.FleetReportProcedure} {
+			server, shutdown := context.WithCancel(t.Context())
+			handler := sessionHandler(server, "host", http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				shutdown()
+				synctest.Wait()
+				if ended := r.Context().Err() != nil; ended != (path == fleetv1connect.FleetTakeProcedure) {
+					t.Errorf("%s cancelled on shutdown = %t", path, ended)
+				}
+			}))
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, nil)
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+			shutdown()
+		}
+	})
 }

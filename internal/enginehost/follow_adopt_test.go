@@ -175,3 +175,64 @@ func TestHolderEndMessageUnattachableStops(t *testing.T) {
 	})
 	requireEngineRows(t, rig.s, map[string]restartRow{id: {state: "done"}})
 }
+
+// A send can overtake the host's adoption pass after a restart. A launch would
+// ask the surviving holder to replay from zero, which it has already discarded.
+func TestSayBeforeHostAdoptionAfterSpoolRotation(t *testing.T) {
+	t.Parallel()
+	rig := newReattachRig(t)
+	first := rig.manager(t)
+	dir := t.TempDir()
+	for _, req := range []StartRequest{
+		{ID: stepA, Host: "b", Dir: t.TempDir(), Prompt: nodePrompt},
+		{ID: stepB, Host: "b", Dir: dir, Prompt: "ROTATESPOOL"},
+	} {
+		id, err := first.Start(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rig.endOnB(t, id)
+		requireDoneAfterTurn(t, rig, id)
+	}
+	pid := fakePID(t, dir)
+	spool := holderDir(t, rig.fleet.StateDirs["b"], stepB)
+	waittest.Until(t, nil, "holder discards the first segment", func() bool {
+		_, err := os.Stat(filepath.Join(spool, "stdout-00000000000000000000"))
+		return os.IsNotExist(err)
+	})
+	first.Close()
+	rig.fleet.StopAgent(t, "b")
+	rig.fleet.WaitReach(t, "b", false)
+
+	second := rig.manager(t)
+	// Hold the first row in ID order while the second receives a message.
+	lock := second.lockSession(stepA)
+	defer second.unlockSession(stepA, lock)
+	if err := second.Reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	rig.fleet.RestartAgent(t, "b")
+	rig.fleet.WaitReach(t, "b", true)
+	before := rig.fleet.Deliveries(t, "b", "launch")
+	req := SayRequest{ID: stepB, Text: "sent during recovery", PromptID: "same-prompt"}
+	for range 2 {
+		if err := second.Say(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Say can return as soon as its prompt is stored, before the pump starts.
+	if ado := second.attachWaitOf(stepB); ado != nil {
+		<-ado.left
+	}
+	if got := rig.fleet.Deliveries(t, "b", "launch"); got != before {
+		t.Fatalf("launches increased from %d to %d during recovery", before, got)
+	}
+	waitHistory(t, engineOf(second), rig.path, stepB, "second turn", func(h store.EngineHistory) bool {
+		return h.State == "done" && hasBlock(t, h, "fake reply 2")
+	})
+	requireProcessRunning(t, pid)
+	requireBlocks(t, rig.path, stepB, "fake reply 1", "fake reply 2")
+	if got := stdinLinesWith(t, dir, req.Text); got != 1 {
+		t.Fatalf("original process received the message %d times, want once", got)
+	}
+}

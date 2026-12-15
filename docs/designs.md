@@ -65,6 +65,8 @@ For example, replacing a flaky proof with a stronger reproducible handoff check 
 
 An agreement state such as `accepted`, a Change phase such as `released` and a delivery state such as `fulfilled` answer different questions.
 
+The working Director judges the actual combination. Cite each owner and contributor under the policy in effect when its Change was prepared. A newer Change cannot retroactively require older Changes to run a fulfillment stage. The new receiver must still establish its reviewed interaction with the retained releases. See [proof records](proof-records.md) for the evidence and recovery procedure.
+
 ## 6. Where each piece is reached
 
 The [Delivery protocol](../proto/orrery/v1/delivery.proto) serves the daemon socket and public Connect API. `orrery.v1.Delivery.Get` and `Decide` return a `record`. For the MCP forms see [plan_get](engine-protocol.md#plan_get) and [plan_decide](engine-protocol.md#plan_decide).

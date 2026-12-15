@@ -84,7 +84,7 @@ func (mutation *runMutation) restoreSource(ctx context.Context, work *proof.RunW
 	if err := json.Unmarshal([]byte(key), &identity); err != nil {
 		return fmt.Errorf("decode reservation: %w", err)
 	}
-	if identity.Freshness != mutation.auth.FreshnessID {
+	if identity.Freshness != mutation.auth.FreshnessID || identity.Stage != mutation.auth.Access.Stage.Key() {
 		return proof.ErrForbidden
 	}
 	in := proof.ResolvedInputs{Unknowns: identity.Unknowns}
@@ -177,7 +177,7 @@ func (mutation *runMutation) restoreReports(ctx context.Context, work *proof.Run
 // Recoverable includes physically completed work for idempotent receiver delivery.
 func (s *ProofRunStore) Recoverable(ctx context.Context, auth proof.RunAuthority) ([]proof.RunWork, error) {
 	var out []proof.RunWork
-	err := s.Ledger.writeDB(ctx, func(db sqlcgen.DBTX) (readErr error) {
+	err := readEngineDBTx(ctx, s.Ledger.recoveryRead, func(db sqlcgen.DBTX) (readErr error) {
 		rows, err := db.QueryContext(
 			ctx,
 			`SELECT work_id,generation,record_pb FROM proof_runs r JOIN proof_records p ON p.id=r.source_id
@@ -395,7 +395,12 @@ func recoverRun(
 	if err != nil {
 		return proof.RunWork{}, err
 	}
-	if opErr := graph.load(ctx); opErr != nil {
+	if auth.Access.Stage != (proof.StageKey{}) {
+		graph.access = auth.Access
+		if loadErr := graph.loadApplication(ctx); loadErr != nil {
+			return proof.RunWork{}, loadErr
+		}
+	} else if opErr := graph.load(ctx); opErr != nil {
 		return proof.RunWork{}, opErr
 	}
 	mutation := runMutation{proofGraph: graph, auth: auth, fence: fence}
@@ -473,4 +478,70 @@ func (mutation *runMutation) restoreObligation(owner *proof.Ownership) error {
 		}
 	}
 	return nil
+}
+
+// StageRunAuthorities enumerates durable identities, without conferring access.
+// Recoverable rechecks each actor, snapshot, activation and placement separately.
+func (s *Store) StageRunAuthorities(ctx context.Context) (out []proof.RunAuthority, err error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT DISTINCT a.identity_json,a.activation_key,p.pin_json,r.isolation,
+ json_extract(r.reservation,'$.stage'),json_extract(r.reservation,'$.freshness'),json_extract(r.reservation,'$.fresh'),
+ json_extract(r.reservation,'$.private')<>''
+ FROM proof_runs r JOIN proof_records source ON source.id=r.source_id
+ JOIN proof_writes w ON w.seq=source.write_seq
+ JOIN proof_activations a ON a.change_id=w.change_id AND a.retired_reason IS NULL
+ JOIN proof_pins p ON p.change_id=a.change_id
+ WHERE json_extract(r.reservation,'$.stage') IS NOT NULL
+ AND EXISTS(SELECT 1 FROM proof_run_consumers c WHERE c.work_id=r.work_id AND c.generation=r.generation AND c.detached=0)`)
+	if err != nil {
+		return nil, fmt.Errorf("list stage owners: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var identity, pinJSON []byte
+		var activationID, stage string
+		var auth proof.RunAuthority
+		if err = rows.Scan(
+			&identity,
+			&activationID,
+			&pinJSON,
+			&auth.Isolation,
+			&stage,
+			&auth.FreshnessID,
+			&auth.Fresh,
+			&auth.Independent,
+		); err != nil {
+			return nil, fmt.Errorf("read stage owner: %w", err)
+		}
+		var spec proof.ActivationSpec
+		var pin struct {
+			Stages *proof.StagePin `json:"stages"`
+		}
+		var frozen proof.Pin
+		if json.Unmarshal(identity, &spec) != nil || json.Unmarshal(pinJSON, &frozen) != nil ||
+			json.Unmarshal(pinJSON, &pin) != nil ||
+			pin.Stages == nil {
+			return nil, proof.ErrIntegrity
+		}
+		activation, freezeErr := proof.FreezeActivation(spec)
+		if freezeErr != nil || activation.Key() != activationID {
+			return nil, proof.ErrIntegrity
+		}
+		policy, policyErr := pin.Stages.Policy(&frozen)
+		if policyErr != nil {
+			return nil, fmt.Errorf("recover policy: %w", policyErr)
+		}
+		for _, b := range policy.Bindings {
+			key := proof.StageKey{Activation: activation, Stage: b.Stage, Gate: b.Gate}
+			if key.Key() == stage {
+				auth.Access.Principal.ID = spec.Actor
+				auth.Access.Stage = key
+				out = append(out, auth)
+				break
+			}
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("scan stage owners: %w", err)
+	}
+	return out, nil
 }

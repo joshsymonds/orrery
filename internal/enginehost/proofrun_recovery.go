@@ -13,6 +13,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
+const decisionSuffix = "/decision"
+
 const proofPriority = `Owner (2026-12-11): "Intelligence over deterministic decision making, with my priorities explicitly provided." `
 
 // Detach cancels one membership and stops the driver when the last owner leaves.
@@ -89,7 +91,7 @@ func (driver *runDriver) decide(
 	}
 	rec := proto.CloneOf(answer)
 	rec.Actor = req.Actor
-	rec.Id = req.Id + "/decision"
+	rec.Id = req.Id + decisionSuffix
 	return rec, nil
 }
 
@@ -174,14 +176,15 @@ func (driver *runDriver) deliver(ctx context.Context) error {
 	for _, owner := range driver.work.Owners {
 		exp := owner.Expectation.GetExpectation()
 		if exp == nil {
-			return proof.ErrInvalid
+			errs = append(errs, proof.ErrInvalid)
+			continue
 		}
 		if !slices.Contains(owner.Members, exp.Member) {
 			continue
 		}
 		for _, rec := range driver.work.Observations {
 			obs := rec.GetObservation()
-			if obs.Integrity != proofIntact {
+			if obs.GetIntegrity() != proofIntact {
 				continue
 			}
 			if obs.AttemptId != driver.work.Attempt.AttemptId ||
@@ -197,9 +200,25 @@ func (driver *runDriver) deliver(ctx context.Context) error {
 }
 
 func (driver *runDriver) receive(ctx context.Context, owner proof.Ownership, rec *proof.Record) error {
+	req, err := driver.applicationRequest(owner, rec)
+	if err != nil {
+		return err
+	}
+	applied, err := driver.apply(ctx, req)
+	if err != nil || applied.GetState() != proofIntact {
+		return err
+	}
+	if !proto.Equal(applied.GetResult().GetApplicability().GetReceiver(), owner.Receiver) ||
+		!slices.Equal(applied.GetResult().GetApplicability().ObservationIds, []string{rec.Id}) {
+		return proof.ErrIntegrity
+	}
+	return driver.review(ctx, owner, rec, applied)
+}
+
+func (driver *runDriver) applicationRequest(owner proof.Ownership, rec *proof.Record) (*proof.Record, error) {
 	key, err := proof.RunConsumerKey(owner.Receiver)
 	if err != nil {
-		return fmt.Errorf("receiving key: %w", err)
+		return nil, fmt.Errorf("receiving key: %w", err)
 	}
 	id := "apply-" + signalIdentity(key, rec.Id, owner.Expectation.Id, owner.Request.Id)
 	exp := owner.Expectation.GetExpectation()
@@ -221,15 +240,7 @@ func (driver *runDriver) receive(ctx context.Context, owner proof.Ownership, rec
 			Operation: &v1.ProofRecord_Request_Applicability{Applicability: app},
 		},
 	}
-	applied, err := driver.apply(ctx, req)
-	if err != nil || applied.GetState() != proofIntact {
-		return err
-	}
-	if !proto.Equal(applied.GetResult().GetApplicability().GetReceiver(), owner.Receiver) ||
-		!slices.Equal(applied.GetResult().GetApplicability().ObservationIds, []string{rec.Id}) {
-		return proof.ErrIntegrity
-	}
-	return driver.review(ctx, owner, rec, applied)
+	return req, nil
 }
 
 func (driver *runDriver) apply(ctx context.Context, req *proof.Record) (*proof.Record, error) {
@@ -269,7 +280,7 @@ func (driver *runDriver) review(ctx context.Context, owner proof.Ownership, obs,
 		if err != nil {
 			return fmt.Errorf("read verdict: %w", err)
 		}
-		return nil
+		return driver.stageVerdict(ctx, owner, req.Id, applied.Id, prior)
 	}
 	if checkErr := driver.checkApplication(ctx, owner, applied.Id); checkErr != nil {
 		return checkErr
@@ -286,7 +297,7 @@ func (driver *runDriver) review(ctx context.Context, owner proof.Ownership, obs,
 			Operation: &v1.ProofRecord_Request_Review{Review: review},
 		},
 	}
-	choice, err := driver.decide(ctx, req, owner.Obligation, owner.Expectation, obs, applied)
+	choice, err := driver.reviewDecision(ctx, req, owner.Obligation, owner.Expectation, obs, applied)
 	if err != nil {
 		return err
 	}
@@ -295,7 +306,8 @@ func (driver *runDriver) review(ctx context.Context, owner proof.Ownership, obs,
 		return proof.ErrForbidden
 	}
 	for _, verdict := range []*v1.ProofRecord_Verdict{pair.Execution, pair.Assertion} {
-		if verdict.GetReason() == "" || !slices.Equal(verdict.ObservationIds, review.ObservationIds) ||
+		if verdict.GetReason() == "" || verdict.Outcome == v1.ProofRecord_OUTCOME_UNSPECIFIED ||
+			!slices.Equal(verdict.ObservationIds, review.ObservationIds) ||
 			!slices.Equal(verdict.ExpectationIds, review.ExpectationIds) ||
 			!slices.Equal(verdict.Members, []string{exp.Member}) {
 			return proof.ErrInvalid
@@ -314,15 +326,17 @@ func (driver *runDriver) fileReview(
 ) error {
 	driver.host.writes.Lock()
 	defer driver.host.writes.Unlock()
-	// A detach may have committed while the model was reviewing.
-	current := *driver
-	if refreshErr := current.refresh(ctx); refreshErr != nil {
-		return refreshErr
-	}
-	if !slices.ContainsFunc(current.work.Owners, func(live proof.Ownership) bool {
-		return proto.Equal(live.Receiver, owner.Receiver) && live.Request.Id == owner.Request.Id
-	}) {
-		return nil
+	if driver.work.WorkID != "" {
+		// A detach may have committed while the model was reviewing.
+		current := *driver
+		if refreshErr := current.refresh(ctx); refreshErr != nil {
+			return refreshErr
+		}
+		if !slices.ContainsFunc(current.work.Owners, func(live proof.Ownership) bool {
+			return proto.Equal(live.Receiver, owner.Receiver) && live.Request.Id == owner.Request.Id
+		}) {
+			return nil
+		}
 	}
 	event, err := driver.event(ctx, req, choice, result)
 	if err != nil {
@@ -335,6 +349,41 @@ func (driver *runDriver) fileReview(
 	if err != nil {
 		return fmt.Errorf("file verdict: %w", err)
 	}
+	return driver.stageVerdict(ctx, owner, req.Id, req.GetRequest().GetReview().ApplicabilityId, result)
+}
+
+// A restart may find a durable review without its progress pointer.
+func (driver *runDriver) stageVerdict(
+	ctx context.Context,
+	owner proof.Ownership,
+	request, application string,
+	result *proof.Record,
+) error {
+	key := driver.auth.Access.Stage
+	if key.Key() == "" || driver.work.WorkID == "" {
+		return nil
+	}
+	stages, ok := driver.host.Ledger.(proof.StageCompletion)
+	if !ok {
+		return proof.ErrUnavailable
+	}
+	if !proto.Equal(result.GetResult().GetReview().GetReceiver(), owner.Receiver) {
+		return proof.ErrIntegrity
+	}
+	progress := proof.StageProgress{
+		Key:           key,
+		Obligation:    owner.Receiver.Obligation,
+		Revision:      1,
+		Disposition:   proof.Settled,
+		RequestID:     request,
+		DecisionID:    result.GetResult().DecisionId,
+		ApplicationID: application,
+		VerdictID:     result.Id,
+		Explanation:   result.Reason,
+	}
+	if err := stages.CompleteStage(ctx, driver.auth, progress); err != nil {
+		return fmt.Errorf("record stage review: %w", err)
+	}
 	return nil
 }
 
@@ -344,4 +393,38 @@ func (driver *runDriver) checkApplication(ctx context.Context, owner proof.Owner
 		return fmt.Errorf("check application %s: %w", id, err)
 	}
 	return nil
+}
+
+type taskCommandReviewer interface {
+	ReviewTaskCommand(context.Context, proof.RunAuthority, *proof.Record) (*v1.ProofRecord_Verdicts, error)
+}
+
+func (driver *runDriver) reviewDecision(
+	ctx context.Context,
+	req *proof.Record,
+	citations ...*proof.Record,
+) (*proof.Record, error) {
+	stage := driver.auth.Access.Stage.Stage
+	if stage != TaskWitness && stage != TaskCandidate {
+		return driver.decide(ctx, req, citations...)
+	}
+	reviewer, ok := driver.host.Services.Model.(taskCommandReviewer)
+	if !ok {
+		return nil, proof.ErrUnavailable
+	}
+	pair, err := reviewer.ReviewTaskCommand(ctx, driver.auth, req)
+	if err != nil {
+		return nil, fmt.Errorf("review %s: %w", stage, err)
+	}
+	choice := proto.CloneOf(req)
+	choice.Id += decisionSuffix
+	choice.Reason = pair.GetAssertion().GetReason()
+	choice.State = pair.GetAssertion().GetOutcome()
+	choice.Payload = &v1.ProofRecord_Decision_{
+		Decision: &v1.ProofRecord_Decision{
+			RequestRecordId: req.Id,
+			Operation:       &v1.ProofRecord_Decision_Review{Review: pair},
+		},
+	}
+	return choice, nil
 }

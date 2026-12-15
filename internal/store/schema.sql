@@ -2391,6 +2391,35 @@ CREATE TABLE proof_placements (
     FOREIGN KEY (work_id, generation) REFERENCES proof_runs(work_id, generation)
 ) WITHOUT ROWID;
 CREATE INDEX command_runs_caller ON command_runs(caller, id);
+CREATE TABLE proof_activations (
+    activation_key TEXT PRIMARY KEY NOT NULL CHECK (activation_key <> ''),
+    change_id TEXT NOT NULL REFERENCES proof_pins(change_id),
+    candidate TEXT NOT NULL CHECK (candidate <> ''),
+    identity_json BLOB NOT NULL CHECK (length(identity_json) > 0),
+    provisional INTEGER NOT NULL CHECK (provisional IN (0,1)),
+    retired_reason TEXT CHECK (retired_reason <> '')
+) WITHOUT ROWID;
+CREATE INDEX proof_activation_change ON proof_activations(change_id, candidate);
+CREATE TABLE proof_stage_progress (
+    stage_key TEXT NOT NULL CHECK (stage_key <> ''),
+    activation_key TEXT NOT NULL REFERENCES proof_activations(activation_key),
+    stage TEXT NOT NULL CHECK (stage <> ''),
+    gate TEXT NOT NULL,
+    obligation TEXT NOT NULL CHECK (obligation <> ''),
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    disposition TEXT NOT NULL CHECK (disposition IN
+        ('requested','outstanding','inapplicable','superseded','settled')),
+    explanation TEXT NOT NULL,
+    request_id TEXT REFERENCES proof_records(id),
+    decision_id TEXT REFERENCES proof_records(id),
+    application_id TEXT REFERENCES proof_records(id),
+    verdict_id TEXT REFERENCES proof_records(id),
+    revalidation_id TEXT REFERENCES proof_records(id),
+    CHECK (disposition <> 'inapplicable' OR (length(trim(explanation)) > 0 AND decision_id IS NOT NULL)),
+    CHECK (disposition <> 'settled' OR
+        (request_id IS NOT NULL AND application_id IS NOT NULL AND verdict_id IS NOT NULL)),
+    PRIMARY KEY (stage_key, obligation, revision)
+) WITHOUT ROWID;
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -2543,6 +2572,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (232,24
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (233,247,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (234,248,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (235,249,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (236,250,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (25,24,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (26,25,1);

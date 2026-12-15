@@ -28,10 +28,7 @@ const (
 // generation n, is scoped by its epic and "/reopen-n", so a reopened task restarts at attempt 1 under new ids and never
 // adopts the steps or runs an earlier attempt of the task used.
 func unitScope(epic string, task store.ChangeTask) string {
-	if task.Generation == 0 {
-		return epic
-	}
-	return epic + "/reopen-" + decimal(task.Generation)
+	return task.UnitScope(epic)
 }
 
 // StepID returns the id of the step of unit for attempt and rerun of task seq, in scope, at gatePos and findingPos. The
@@ -52,19 +49,13 @@ func StepID(scope string, seq int64, unit string, attempt, rerun, gatePos, findi
 // of its own rather than finding one it cannot use. The same inputs give the same id, so a run started again under its
 // id is that run.
 func RunID(scope string, task store.ChangeTask, phase string, attempt, rerun int64) string {
-	return digest(
-		idNamespace, proofScope(scope, task.Build), taskLabel(task.Seq), phase,
-		decimal(attempt), decimal(rerun), keyOf(task.RunItem(phase)),
-	)[:idLength]
+	return task.ProofRunID(scope, phase, attempt, rerun)
 }
 
 // proofScope separates equal items at different positions. Tie each additional proof and its reproduction judge to
 // the primary red, so a change of version rechecks the whole set even when it keeps the same attempt and rerun.
 func proofScope(scope string, build store.TaskBuild) string {
-	if build.ProofPos == 0 {
-		return scope
-	}
-	return scope + "/proof-" + decimal(build.ProofPos) + "/" + build.RedRun
+	return build.ProofScope(scope)
 }
 
 // TaskDir returns the directory the worktrees of task seq of epic are added under: a name of taskDirLength hex

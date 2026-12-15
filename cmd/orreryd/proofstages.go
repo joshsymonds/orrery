@@ -1,0 +1,924 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/evidence"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/interpret"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// NewProofStages belongs to the private daemon host. No RPC or pin installs it.
+func (*sessionHost) NewProofStages(service proof.StageService) enginehost.ProofStages {
+	return enginehost.NewProofStages(service)
+}
+
+type productionStages struct {
+	proof.StageCompletion
+	proof.DeliveryInspection
+	proof.StageDecisions
+	proof.StageScheduling
+	driver enginehost.ProofStageDriver
+	st     *store.Store
+	host   *sessionHost
+	hosts  hostexec.Hosts
+	getenv func(string) string
+}
+
+func (h *sessionHost) installProofStages(st *store.Store, hosts hostexec.Hosts, getenv func(string) string) {
+	service := &productionStages{
+		st:                 st,
+		host:               h,
+		hosts:              hosts,
+		getenv:             getenv,
+		StageCompletion:    st,
+		DeliveryInspection: st,
+	}
+	h.proofStages = service
+	h.proofRuns = enginehost.NewProofCoordinator(st, h.captures, service.check, service, service)
+	driver := enginehost.ProofStageDriver{StageService: service, Runs: h.proofRuns}
+	driver.Inventory = func() proof.StageDiscovery { return &enginehost.RecipeInventory{Prepare: service.prepareProject} }
+	service.driver = driver
+	service.StageDecisions, service.StageScheduling = driver, driver
+}
+
+func (p *productionStages) CheckStagePolicy(_ context.Context, policy proof.StagePolicy) error {
+	if p.st == nil || p.host.steps == nil || p.host.proofRuns == nil || p.host.warden == nil ||
+		!p.host.captures.SupportsProofRuns(p.host.pools) ||
+		p.hosts == nil ||
+		len(policy.Bindings) == 0 {
+		return proof.ErrUnavailable
+	}
+	if _, err := roles.Get(p.getenv, "verifier"); err != nil {
+		return fmt.Errorf("proof verifier: %w", err)
+	}
+	return nil
+}
+
+func (p *productionStages) agreement(
+	ctx context.Context,
+	epic store.ChangeRow,
+) (proof.ActivationSpec, proof.RunAuthority, error) {
+	var spec proof.ActivationSpec
+	var auth proof.RunAuthority
+	delivery, err := p.st.Delivery(ctx, &v1.DeliveryGetRequest{Change: epic.ID})
+	if err != nil {
+		return spec, auth, fmt.Errorf("proof agreement: %w", err)
+	}
+	actor, err := p.st.DesignConversation(ctx, delivery.Design)
+	if err != nil {
+		return spec, auth, fmt.Errorf("proof actor: %w", err)
+	}
+	pin := epic.ProofPin
+	if pin == nil || epic.ProofStages == nil || actor == "" {
+		return spec, auth, proof.ErrUnavailable
+	}
+	revision := func(v, plan int64) proof.AgreementRevision {
+		return proof.AgreementRevision{Contract: delivery.Contract, Version: v, Plan: plan}
+	}
+	spec = proof.ActivationSpec{
+		Actor:             actor,
+		Authority:         pin.Authority,
+		Host:              epic.Host,
+		Repository:        epic.Repository,
+		Design:            delivery.Design,
+		Change:            epic.ID,
+		Snapshot:          delivery.Snapshot,
+		Effective:         revision(delivery.Version, delivery.Plan.GetRevision()),
+		AgreementBase:     pin.Base,
+		ExecutionBase:     epic.StoredBase,
+		DeclarationDigest: pin.SHA256,
+		PolicyDigest:      epic.ProofStages.SHA256,
+	}
+	for _, decision := range delivery.Decisions {
+		if decision.Action == "begin" {
+			spec.Original = revision(decision.Version, decision.Plan)
+			break
+		}
+	}
+	for _, member := range delivery.Plan.GetChanges() {
+		if member.Id == epic.ID {
+			spec.Authorized = revision(member.AuthorizedVersion, member.AuthorizedPlan)
+			spec.TargetRef = member.Target
+			break
+		}
+	}
+	if spec.Original.Version == 0 || spec.Authorized.Version == 0 {
+		return spec, auth, proof.ErrStale
+	}
+	auth = proof.RunAuthority{Access: enginehost.ProofRunAccess(p.st, actor), Isolation: epic.Repository}
+	return spec, auth, nil
+}
+
+func taskLinks(epic store.ChangeRow, req enginehost.TaskProofRequest) ([]string, error) {
+	for _, task := range epic.Tasks {
+		if fmt.Sprintf("T%d", task.Seq) != req.Task {
+			continue
+		}
+		if req.Slot == nil || task.Version != req.Version || task.Generation != req.Generation ||
+			int(*req.Slot) > len(task.AdditionalEvidence) {
+			return nil, proof.ErrStale
+		}
+		if req.Stage == enginehost.TaskGate {
+			return nil, nil
+		}
+		item := task.Evidence
+		if slot := int(*req.Slot); slot > 0 {
+			item = task.AdditionalEvidence[slot-1]
+		}
+		if !evidence.Current(item, req.Item) {
+			return nil, proof.ErrStale
+		}
+		links := slices.Concat(task.Requirements, task.Contributes)
+		slices.Sort(links)
+		if req.Requirement != "" && !slices.Contains(links, req.Requirement) {
+			return nil, proof.ErrForbidden
+		}
+		return slices.Compact(links), nil
+	}
+	return nil, proof.ErrStale
+}
+
+func (p *productionStages) ResolveTaskProof(
+	ctx context.Context,
+	req enginehost.TaskProofRequest,
+) (*enginehost.TaskProofPlan, error) {
+	epic, err := p.st.Epic(ctx, req.Change)
+	if err != nil {
+		return nil, fmt.Errorf("proof task: %w", err)
+	}
+	if epic.ProofStages == nil {
+		return &enginehost.TaskProofPlan{Unbound: true}, nil
+	}
+	policy, err := epic.ProofStages.Policy(epic.ProofPin)
+	if err != nil {
+		return nil, fmt.Errorf("proof policy: %w", err)
+	}
+	var plan enginehost.TaskProofPlan
+	for _, binding := range policy.Bindings {
+		if binding.Stage == req.Stage && binding.Gate == req.Gate {
+			plan.Binding = binding
+			break
+		}
+	}
+	if plan.Binding.Stage == "" {
+		if req.Stage == enginehost.TaskGate &&
+			!slices.ContainsFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Gate == req.Gate }) {
+			return &enginehost.TaskProofPlan{Unbound: true}, nil
+		}
+		return nil, proof.ErrUnavailable
+	}
+	if checkErr := p.CheckStagePolicy(ctx, policy); checkErr != nil {
+		return nil, checkErr
+	}
+	plan.Links, err = taskLinks(epic, req)
+	if err != nil {
+		return nil, err
+	}
+	plan.Spec, plan.Authority, err = p.agreement(ctx, epic)
+	if err != nil {
+		return nil, err
+	}
+	plan.Spec.ResolutionDigest = fmt.Sprintf(
+		"%x",
+		sha256.Sum256([]byte(req.Base+"\x00"+req.Candidate+"\x00"+req.GateDigest)),
+	)
+	plan.Obligations = dueObligations(epic, plan.Binding)
+	if needsIdentification(req, plan.Links) {
+		if checkErr := p.identify(ctx, epic, req, &plan); checkErr != nil {
+			return nil, checkErr
+		}
+	}
+	return &plan, nil
+}
+
+func matchesRelease(
+	request interpret.ReleaseRequest,
+	spec proof.ActivationSpec,
+	selection store.ReleaseSelection,
+) bool {
+	return selection.Head == request.Candidate && selection.Tip == request.Tip && selection.Origin == request.Origin &&
+		selection.Target == request.Branch && selection.Digest == request.SelectionDigest &&
+		request.Repository == spec.Repository && request.Host == spec.Host && request.PolicyDigest == spec.PolicyDigest &&
+		request.AgreementBase == spec.AgreementBase && request.ExecutionBase == spec.ExecutionBase &&
+		strings.TrimPrefix(request.Branch, "refs/heads/") == strings.TrimPrefix(spec.TargetRef, "refs/heads/")
+}
+
+func (p *productionStages) ResolveRelease(
+	ctx context.Context,
+	request interpret.ReleaseRequest,
+) (interpret.ReleasePlan, error) {
+	var plan interpret.ReleasePlan
+	flow, err := p.st.EpicFlow(ctx, request.Change)
+	if err != nil {
+		return plan, fmt.Errorf("proof release: %w", err)
+	}
+	epic := flow.Epic
+	spec, auth, err := p.agreement(ctx, epic)
+	if err != nil {
+		return plan, err
+	}
+	selection, err := flow.ReleaseSelection(request.Node, request.Attempt, request.Round, request.NodeMark)
+	if err != nil {
+		return plan, fmt.Errorf("release selection: %w", err)
+	}
+	if !matchesRelease(request, spec, selection) ||
+		store.ReleaseGeneration(flow.Releases, request.Attempt) != request.Generation {
+		return plan, proof.ErrStale
+	}
+	data, err := json.Marshal([]any{
+		request.Change, request.Repository, request.Host, request.Node, request.Attempt, request.Round,
+		request.Generation, request.NodeMark, request.AgreementBase, request.ExecutionBase, request.Tip,
+		request.Origin, request.Branch, request.Candidate, request.PolicyDigest, request.AfterRelease,
+	})
+	if err != nil {
+		return plan, fmt.Errorf("release inputs: %w", err)
+	}
+	spec.InputDigest = selection.Digest
+	spec.ResolutionDigest = fmt.Sprintf("%x", sha256.Sum256(data))
+	spec.Node, spec.Attempt, spec.Round, spec.Generation = request.Node, request.Attempt, request.Round, request.NodeMark
+	spec.Candidate = selection.Head
+	spec.Provisional = selection.Head != epic.Candidate && selection.Head != epic.StoredBase
+	if !request.AfterRelease {
+		for _, ob := range epic.ProofPin.Effective.Obligations {
+			if slices.Contains(ob.Scope.Phases, "claim") && !ob.Scope.AfterRelease {
+				plan.Solutions = append(plan.Solutions, ob.ID)
+			}
+		}
+	}
+	plan.Spec, plan.Authority = spec, auth
+	return plan, nil
+}
+
+func (p *productionStages) model(scope *v1.ProofRecord_Scope, actor string) (enginehost.ProofModel, error) {
+	var model enginehost.ProofModel
+	if scope == nil || actor == "" || p.host.steps == nil {
+		return model, proof.ErrUnavailable
+	}
+	role, err := roles.Get(p.getenv, "verifier")
+	if err != nil {
+		return model, fmt.Errorf("proof role: %w", err)
+	}
+	model = enginehost.ProofModel{
+		Steps:  p.host.steps,
+		Reader: p.st,
+		Access: enginehost.ProofRunAccess(p.st, actor),
+		Start: enginehost.StepStart{
+			Agent:     role.Name,
+			ReadOnly:  true,
+			Workspace: scope.Repository,
+			Revision:  scope.Candidate,
+			DoneValue: "done",
+			Epic:      scope.Change,
+			Role:      "evidence-judge",
+			Purpose:   "Judge the reviewed proof for this candidate.",
+			Caller:    store.EpicCaller{Session: actor},
+		},
+	}
+	return model, nil
+}
+
+func (p *productionStages) Decide(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+	m, err := p.model(j.Request.GetScope(), j.Request.GetActor())
+	if err != nil {
+		return nil, err
+	}
+	result, opErr := m.Decide(ctx, j)
+	if opErr != nil {
+		return result, fmt.Errorf("proof Decide: %w", opErr)
+	}
+	return result, nil
+}
+
+func (p *productionStages) project(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	in proof.InputRequest,
+) (enginehost.ProjectRecipes, error) {
+	project, err := p.prepareProject(ctx, auth, key, in)
+	if err != nil {
+		return project, err
+	}
+	if isolateErr := project.Isolate(ctx); isolateErr != nil {
+		return project, fmt.Errorf("recipe isolation: %w", isolateErr)
+	}
+	return project, nil
+}
+
+func (p *productionStages) prepareProject(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	in proof.InputRequest,
+) (enginehost.ProjectRecipes, error) {
+	var project enginehost.ProjectRecipes
+	var spec proof.ActivationSpec
+	if key.Key() == "" || json.Unmarshal([]byte(key.Activation.Identity()), &spec) != nil ||
+		spec.Actor != auth.Access.Principal.ID ||
+		spec.Change != in.Receiver.GetScope().GetChange() ||
+		spec.Candidate != in.Receiver.Scope.Candidate {
+		return project, proof.ErrForbidden
+	}
+	epic, err := p.st.Epic(ctx, spec.Change)
+	if err != nil {
+		return project, fmt.Errorf("recipe owner: %w", err)
+	}
+	if epic.ProofPin == nil || epic.ProofStages == nil || epic.ProofStages.SHA256 != spec.PolicyDigest ||
+		epic.ProofPin.SHA256 != spec.DeclarationDigest {
+		return project, proof.ErrStale
+	}
+	project = enginehost.ProjectRecipes{Hosts: p.hosts, Stage: key, Pin: *epic.ProofPin, Arrived: epic.Created}
+	if bindErr := p.bindRecipes(ctx, &project, epic, spec, key, in); bindErr != nil {
+		return project, bindErr
+	}
+	return project, nil
+}
+
+func (p *productionStages) DiscoverStage(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
+	r, err := p.project(ctx, auth, key, in)
+	if err != nil {
+		return proof.ResolvedInputs{}, err
+	}
+	result, opErr := r.DiscoverStage(ctx, auth, key, in)
+	if opErr != nil {
+		return result, fmt.Errorf("proof DiscoverStage: %w", opErr)
+	}
+	return result, nil
+}
+
+func (p *productionStages) Resolve(
+	ctx context.Context,
+	a proof.RunAuthority,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
+	return p.DiscoverStage(ctx, a, a.Access.Stage, in)
+}
+
+func (p *productionStages) Materialize(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	id string,
+	in proof.ResolvedInputs,
+) (proof.Recipe, error) {
+	r, err := p.project(ctx, auth, key, in.InputRequest)
+	if err != nil {
+		return proof.Recipe{}, err
+	}
+	result, opErr := r.Materialize(ctx, auth, key, id, in)
+	if opErr != nil {
+		return result, fmt.Errorf("proof Materialize: %w", opErr)
+	}
+	return result, nil
+}
+
+func (p *productionStages) check(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	work proof.RunWork,
+) (enginehost.ProofCheck, error) {
+	r, err := p.project(ctx, auth, auth.Access.Stage, work.Source.Inputs.InputRequest)
+	if err != nil {
+		return enginehost.ProofCheck{}, err
+	}
+	result, opErr := r.Check(ctx, auth, work)
+	if opErr != nil {
+		return result, fmt.Errorf("proof Check: %w", opErr)
+	}
+	return result, nil
+}
+
+func (p *productionStages) PrepareStage(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	spec proof.ActivationSpec,
+	binding proof.StageBinding,
+) (proof.StageKey, error) {
+	key, err := p.st.PrepareStage(ctx, auth, spec, binding)
+	if err != nil {
+		return key, fmt.Errorf("register stage: %w", err)
+	}
+	if binding.Stage == "release" {
+		return key, nil
+	}
+	return key, p.drive(ctx, auth, key, spec, binding, nil)
+}
+
+func (p *productionStages) ProveRelease(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	due []string,
+) error {
+	var spec proof.ActivationSpec
+	if key.Stage != "release" || json.Unmarshal([]byte(key.Activation.Identity()), &spec) != nil {
+		return proof.ErrInvalid
+	}
+	epic, err := p.st.Epic(ctx, spec.Change)
+	if err != nil {
+		return fmt.Errorf("release binding: %w", err)
+	}
+	if epic.ProofStages == nil {
+		return proof.ErrStale
+	}
+	policy, err := epic.ProofStages.Policy(epic.ProofPin)
+	if err != nil {
+		return fmt.Errorf("release policy: %w", err)
+	}
+	for _, b := range policy.Bindings {
+		if b.Stage == key.Stage && b.Gate == key.Gate {
+			return p.drive(ctx, auth, key, spec, b, due)
+		}
+	}
+	return proof.ErrForbidden
+}
+
+func (p *productionStages) drive(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	spec proof.ActivationSpec,
+	binding proof.StageBinding,
+	due []string,
+) error {
+	auth.Access.Stage = key
+	epic, err := p.st.Epic(ctx, spec.Change)
+	if err != nil {
+		return fmt.Errorf("stage owner: %w", err)
+	}
+	if epic.ProofPin == nil || epic.ProofPin.SHA256 != spec.DeclarationDigest {
+		return proof.ErrStale
+	}
+	if err = p.resumeBinding(ctx, auth); err != nil {
+		return fmt.Errorf("recover %s: %w", key.Stage, err)
+	}
+	rows, err := p.InspectDelivery(ctx, auth, key.Activation)
+	if err != nil {
+		return fmt.Errorf("stage progress: %w", err)
+	}
+	claim, claimErr := p.stageClaim(ctx, epic, spec)
+	if claimErr != nil {
+		return claimErr
+	}
+	if runErr := p.driver.RunBinding(ctx, auth, spec, binding, *epic.ProofPin, claim, due, rows); runErr != nil {
+		return fmt.Errorf("drive binding: %w", runErr)
+	}
+	return nil
+}
+
+func (p *productionStages) recover(ctx context.Context, logger *slog.Logger) {
+	authorities, err := p.st.StageRunAuthorities(ctx)
+	if err != nil {
+		logger.ErrorContext(ctx, "recover proof authorities", "error", err)
+		return
+	}
+	var wg sync.WaitGroup
+	for _, auth := range authorities {
+		if auth.Access.Stage.Stage == fulfillmentStage {
+			continue
+		}
+		wg.Go(func() {
+			key := auth.Access.Stage
+			auth.Access = enginehost.ProofRunAccess(p.st, auth.Access.Principal.ID)
+			auth.Access.Stage = key
+			if resumeErr := p.host.proofRuns.Resume(ctx, auth); resumeErr != nil {
+				logger.ErrorContext(ctx, "resume proof stage", "stage", key.Key(), "error", resumeErr)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func (p *productionStages) identify(
+	ctx context.Context,
+	epic store.ChangeRow,
+	req enginehost.TaskProofRequest,
+	plan *enginehost.TaskProofPlan,
+) error {
+	if len(plan.Obligations) != 1 {
+		return proof.ErrUnavailable
+	}
+	spec := &plan.Spec
+	var err error
+	spec.Overlay, err = enginehost.WitnessOverlay(ctx, p.hosts, *epic.ProofPin, req.Base, req.Candidate, req.Item.Tests)
+	if err != nil {
+		return fmt.Errorf("measure witness: %w", err)
+	}
+	inputs, inputErr := req.WitnessInputs(*spec)
+	if inputErr != nil {
+		return fmt.Errorf("witness inputs: %w", inputErr)
+	}
+	spec.Claim, spec.ClaimBasis, err = p.st.PriorWitness(ctx, inputs)
+	if err != nil {
+		return fmt.Errorf("prior witness: %w", err)
+	}
+	if spec.Claim != nil {
+		return nil
+	}
+	return p.identifyAssertion(ctx, epic, req, plan)
+}
+
+func (p *productionStages) identifyAssertion(
+	ctx context.Context,
+	epic store.ChangeRow,
+	req enginehost.TaskProofRequest,
+	plan *enginehost.TaskProofPlan,
+) error {
+	spec := &plan.Spec
+	claim := req.Item.Conclusion
+	if req.Requirement != "" {
+		d, err := p.st.Delivery(ctx, &v1.DeliveryGetRequest{Change: req.Change})
+		if err != nil {
+			return fmt.Errorf("witness claim: %w", err)
+		}
+		claim = ""
+		for _, requirement := range d.Requirements {
+			if requirement.Id == req.Requirement {
+				claim = requirement.Claim
+			}
+		}
+	}
+	scope := &v1.ProofRecord_Scope{
+		Repository:       epic.Repository,
+		Change:           epic.ID,
+		Candidate:        req.Base,
+		Base:             spec.AgreementBase,
+		Design:           spec.Design,
+		DeliverySnapshot: spec.Snapshot,
+	}
+	receiver := &v1.ProofRecord_Consumer{
+		Scope:       scope,
+		Task:        req.Task,
+		TaskVersion: req.Version,
+		TaskTry:     req.Try,
+		Slot:        req.Slot,
+		Phase:       evidence.PhaseRed,
+		Requirement: req.Requirement,
+		Obligation:  plan.Obligations[0],
+	}
+	for _, ob := range epic.ProofPin.Effective.Obligations {
+		if ob.ID == receiver.Obligation && len(ob.Witnesses) == 1 {
+			receiver.Expectation = ob.Witnesses[0].ID
+		}
+	}
+	if receiver.Expectation == "" {
+		return proof.ErrUnavailable
+	}
+	m, err := p.model(scope, spec.Actor)
+	if err != nil {
+		return err
+	}
+	m.Start.Revision = req.Candidate
+	spec.Claim, spec.ClaimBasis, err = m.IdentifyClaim(ctx, receiver, req.Item, claim)
+	if err != nil {
+		return fmt.Errorf("identify task proof: %w", err)
+	}
+
+	return nil
+}
+
+func (p *productionStages) projectClaims(ctx context.Context,
+	epic store.ChangeRow,
+	spec proof.ActivationSpec,
+	in proof.InputRequest,
+) ([]proof.RecipeClaim, int64, error) {
+	agreement := in.Receiver.Scope.Effective
+	phase := in.Receiver.Phase
+	if spec.TaskStage != "" {
+		return taskClaim(epic, spec, agreement, phase)
+	}
+	var claims []proof.RecipeClaim
+	var limit int64
+	for _, requirement := range epic.Requirements {
+		if len(spec.Delivery) > 0 && requirement.ID != spec.Requirement {
+			continue
+		}
+		if requirement.Item.AfterRelease && len(spec.Delivery) == 0 {
+			continue
+		}
+		if len(requirement.Item.Capture) == 0 {
+			if len(spec.Delivery) > 0 {
+				continue
+			}
+			return nil, 0, fmt.Errorf("claim %s requires linked observations: %w", requirement.ID, proof.ErrUnavailable)
+		}
+		claims = append(
+			claims,
+			proof.RecipeClaim{
+				Agreement:   agreement,
+				Requirement: requirement.ID,
+				Conclusion:  requirement.Item.Conclusion,
+				Phase:       phase,
+				Argv:        requirement.Item.Capture,
+			},
+		)
+		limit = max(limit, requirement.Item.Limit)
+	}
+	if spec.Task == "" {
+		extra, additional, err := p.solutionClaims(ctx, epic, in)
+		if err != nil {
+			return nil, 0, err
+		}
+		claims = append(claims, extra...)
+		limit = max(limit, additional)
+	}
+	if len(claims) == 0 {
+		return nil, 0, proof.ErrUnavailable
+	}
+	return claims, limit, nil
+}
+
+func (p *productionStages) ReviewTaskCommand(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	req *proof.Record,
+) (*v1.ProofRecord_Verdicts, error) {
+	var spec proof.ActivationSpec
+	if json.Unmarshal([]byte(auth.Access.Stage.Activation.Identity()), &spec) != nil ||
+		spec.Actor != auth.Access.Principal.ID {
+		return nil, proof.ErrForbidden
+	}
+	review := req.GetRequest().GetReview()
+	if len(review.GetObservationIds()) != 1 {
+		return nil, proof.ErrInvalid
+	}
+	run, err := p.st.StageReport(ctx, auth, req.GetRequest().Receiver, review.ApplicabilityId, review.ObservationIds[0])
+	if err != nil {
+		return nil, fmt.Errorf("read witness report: %w", err)
+	}
+	model, err := p.model(req.Scope, spec.Actor)
+	if err != nil {
+		return nil, err
+	}
+	if spec.Solution != "" {
+		model.Start.Revision = spec.Solution
+	}
+	result, opErr := run.ReviewCommand(ctx, model, req, spec)
+	if opErr != nil {
+		return result, fmt.Errorf("proof ReviewCommand: %w", opErr)
+	}
+	return result, nil
+}
+
+func (p *productionStages) stageClaim(
+	ctx context.Context,
+	epic store.ChangeRow,
+	spec proof.ActivationSpec,
+) (string, error) {
+	if spec.Requirement != "" {
+		delivery, err := p.st.Delivery(ctx, &v1.DeliveryGetRequest{Change: spec.Change})
+		if err != nil {
+			return "", fmt.Errorf("stage claim: %w", err)
+		}
+		for _, requirement := range delivery.Requirements {
+			if requirement.Id == spec.Requirement {
+				return requirement.Claim, nil
+			}
+		}
+		return "", proof.ErrForbidden
+	}
+	if spec.TaskStage == "" {
+		return "", nil
+	}
+	item, err := stageItem(epic, spec)
+	return item.Conclusion, err
+}
+
+func stageItem(epic store.ChangeRow, spec proof.ActivationSpec) (evidence.Item, error) {
+	for _, task := range epic.Tasks {
+		if fmt.Sprintf("T%d", task.Seq) != spec.Task {
+			continue
+		}
+		if spec.Slot == nil || int(*spec.Slot) > len(task.AdditionalEvidence) || task.Version != spec.TaskVersion ||
+			task.Generation != spec.Generation {
+			return evidence.Item{}, proof.ErrStale
+		}
+		item := task.Evidence
+		if slot := int(*spec.Slot); slot > 0 {
+			item = task.AdditionalEvidence[slot-1]
+		}
+		return item, nil
+	}
+	return evidence.Item{}, proof.ErrStale
+}
+
+func taskClaim(
+	epic store.ChangeRow,
+	spec proof.ActivationSpec,
+	agreement *v1.ProofRecord_Agreement,
+	phase string,
+) ([]proof.RecipeClaim, int64, error) {
+	item, err := stageItem(epic, spec)
+	if err != nil {
+		return nil, 0, err
+	}
+	data, err := json.Marshal(item)
+	if err != nil {
+		return nil, 0, fmt.Errorf("authorized evidence: %w", err)
+	}
+	if spec.EvidenceDigest != fmt.Sprintf("%x", sha256.Sum256(data)) || len(item.Capture) == 0 {
+		return nil, 0, proof.ErrStale
+	}
+	if spec.TaskStage != enginehost.TaskBaseline &&
+		(spec.Claim == nil || spec.Claim.ItemDigest != spec.EvidenceDigest) {
+		return nil, 0, proof.ErrForbidden
+	}
+	claim := proof.RecipeClaim{
+		Agreement:   agreement,
+		Requirement: spec.Requirement,
+		Task:        spec.Task,
+		Conclusion:  item.Conclusion,
+		Phase:       phase,
+		Argv:        item.Capture,
+		Structured:  spec.Claim,
+		Basis:       spec.ClaimBasis,
+		Run:         spec.EvidenceRun,
+	}
+	if spec.Claim != nil {
+		claim.Witnesses = spec.Claim.Tests
+	}
+	return []proof.RecipeClaim{claim}, item.Limit, nil
+}
+
+func (p *productionStages) bindRecipes(ctx context.Context,
+	recipes *enginehost.ProjectRecipes,
+	epic store.ChangeRow,
+	spec proof.ActivationSpec,
+	key proof.StageKey,
+	in proof.InputRequest,
+) error {
+	var err error
+	for _, gate := range epic.Gates {
+		if key.Gate == gate.Name || key.Gate == "" && len(gate.Argv) > 0 {
+			recipes.Limit = max(recipes.Limit, gate.Limit)
+		}
+	}
+	if key.Stage == fulfillmentStage {
+		for _, ob := range recipes.Pin.Effective.Obligations {
+			if ob.ID == in.Receiver.Obligation {
+				recipes.AfterRelease = ob.Scope.AfterRelease
+			}
+		}
+	}
+	for _, recipe := range recipes.Pin.Effective.Recipes {
+		if recipe.ID != in.Requested.GetRecipe() || len(recipe.Discovery) != 1 || recipe.Discovery[0].Kind != "claim" {
+			continue
+		}
+		recipes.Claims, recipes.Limit, err = p.projectClaims(ctx, epic, spec, in)
+		if err != nil {
+			return err
+		}
+		if len(spec.Overlay) > 0 {
+			recipes.ApplyWitness(spec)
+		}
+	}
+	return nil
+}
+
+func dueObligations(epic store.ChangeRow, binding proof.StageBinding) []string {
+	var ids []string
+	for _, ob := range epic.ProofPin.Effective.Obligations {
+		if slices.ContainsFunc(
+			ob.Scope.Phases,
+			func(phase string) bool { return slices.Contains(binding.Scope.Phases, phase) },
+		) {
+			ids = append(ids, ob.ID)
+		}
+	}
+	return ids
+}
+
+func needsIdentification(req enginehost.TaskProofRequest, links []string) bool {
+	return req.Stage == enginehost.TaskWitness && (req.Requirement != "" || len(links) == 0)
+}
+
+// Wake every reservation for the binding, including fresh and independent
+// occurrences whose invocation identities differ from the stage default.
+func (p *productionStages) resumeBinding(ctx context.Context, auth proof.RunAuthority) error {
+	authorities, err := p.st.StageRunAuthorities(ctx)
+	if err != nil {
+		return fmt.Errorf("list reservations: %w", err)
+	}
+	var pending []error
+	for _, held := range authorities {
+		if held.Access.Stage != auth.Access.Stage || held.Access.Principal.ID != auth.Access.Principal.ID ||
+			held.Isolation != auth.Isolation {
+			continue
+		}
+		held.Access = auth.Access
+		pending = append(pending, p.host.proofRuns.Resume(ctx, held))
+	}
+	return errors.Join(pending...)
+}
+
+// InvalidateStage drops only this activation's memberships. A shared attempt
+// is cancelled by the coordinator when the last interested receiver leaves.
+func (p *productionStages) InvalidateStage(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	activation proof.Activation,
+	reason string,
+) error {
+	if strings.TrimSpace(reason) == "" {
+		return proof.ErrInvalid
+	}
+	authorities, err := p.st.StageRunAuthorities(ctx)
+	if err != nil {
+		return fmt.Errorf("list retiring memberships: %w", err)
+	}
+	for _, held := range authorities {
+		key := held.Access.Stage
+		if key.Activation != activation || held.Access.Principal.ID != auth.Access.Principal.ID {
+			continue
+		}
+		held.Access = auth.Access
+		held.Access.Stage = key
+		work, readErr := p.host.proofRuns.Services.Ownership.Recoverable(ctx, held)
+		if readErr != nil {
+			return fmt.Errorf("load retiring memberships: %w", readErr)
+		}
+		for _, run := range work {
+			for _, owner := range run.Owners {
+				if detachErr := p.host.proofRuns.Detach(ctx, held, run.Fence, owner.Receiver); detachErr != nil {
+					return fmt.Errorf("detach stage: %w", detachErr)
+				}
+			}
+		}
+	}
+	if retireErr := p.st.InvalidateStage(ctx, auth, activation, reason); retireErr != nil {
+		return fmt.Errorf("retire stage: %w", retireErr)
+	}
+	return nil
+}
+
+// Re-execute the task witnesses against the composed tree. Keep their
+// individual expectations in the sealed claims inventory, even when several
+// claims share the reviewed aggregate member.
+func (p *productionStages) solutionClaims(
+	ctx context.Context,
+	epic store.ChangeRow,
+	in proof.InputRequest,
+) ([]proof.RecipeClaim, int64, error) {
+	var claims []proof.RecipeClaim
+	var limit int64
+	for _, task := range epic.Tasks {
+		if id := in.Receiver.Requirement; id != "" && !slices.Contains(task.Requirements, id) &&
+			!slices.Contains(task.Contributes, id) {
+			continue
+		}
+		items := append([]evidence.Item{task.Evidence}, task.AdditionalEvidence...)
+		for slot, item := range items {
+			if item.AfterRelease {
+				continue
+			}
+			expected, err := p.st.SolutionClaims(ctx, epic.ID, task, slot)
+			if err != nil {
+				return nil, 0, fmt.Errorf("solution T%d slot %d: %w", task.Seq, slot, err)
+			}
+			for _, claim := range expected {
+				if in.Receiver.Requirement != "" && claim.Requirement != in.Receiver.Requirement {
+					continue
+				}
+				claim.Agreement = in.Receiver.Scope.Effective
+				claim.Phase = in.Receiver.Phase
+				claims = append(claims, claim)
+			}
+			limit = max(limit, item.Limit)
+		}
+	}
+	return claims, limit, nil
+}
+
+func (p *productionStages) DecideSelections(ctx context.Context, js []proof.Judgment) ([]*proof.Record, error) {
+	if len(js) == 0 {
+		return nil, proof.ErrInvalid
+	}
+	m, err := p.model(js[0].Request.GetScope(), js[0].Request.GetActor())
+	if err != nil {
+		return nil, err
+	}
+	records, err := m.DecideSelections(ctx, js)
+	if err != nil {
+		return nil, fmt.Errorf("proof selection: %w", err)
+	}
+	return records, nil
+}
