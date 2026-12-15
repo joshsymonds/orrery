@@ -26,7 +26,11 @@ func TestFleetR9_ScopedSpot(t *testing.T) {
 	}
 }
 
-func checkScopedSpot(t *testing.T, name string) {
+func scopedSpotSetup(
+	t *testing.T,
+	name string,
+	prepare func(*spotGuest, *wire.Fence) *grantedSpot,
+) (*spotBoundary, *spotGuest, *grantedSpot, func() SpotInstallation, *ft.SpotBinding) {
 	t.Helper()
 	ctx := t.Context()
 	b := newSpotBoundary(t)
@@ -117,7 +121,6 @@ most=1
 		t.Fatal(err)
 	}
 	guest := newSpotGuest(t, state, signer.Binding(), origin)
-	worker = guest.record.Binding.Worker
 	pin := fleetinstall.LaunchPin{
 		Operation: target.LaunchID,
 		Name:      target.Name,
@@ -127,7 +130,7 @@ most=1
 	}
 	guest.record.Launch = pin
 	guest.job.Binding.Checkout.Directory = "/private/checkout-sentinel"
-	grant := guest.grant(t, fence)
+	grant := prepare(guest, fence)
 	signed := grant.signer.Binding()
 
 	services := SpotServices{
@@ -161,6 +164,18 @@ most=1
 		}
 		return s
 	}
+	return b, guest, grant, open, &signed
+}
+
+func checkScopedSpot(t *testing.T, name string) {
+	t.Helper()
+	ctx := t.Context()
+	_, guest, grant, open, binding := scopedSpotSetup(
+		t,
+		name,
+		func(g *spotGuest, f *wire.Fence) *grantedSpot { return g.grant(t, f) },
+	)
+	worker, origin := guest.record.Binding.Worker, guest.record.Origin
 	load := func(call context.Context) (fleetinstall.SpotRecord, error) { return guest.record, call.Err() }
 	cold, err := open().Ready(ctx, load)
 	if err != nil {
@@ -184,9 +199,9 @@ most=1
 		refused++
 		t.Logf("%s refused, SSH disclosures=%d", label, guest.contacts(t)-before)
 	}
-	signed.Seal = nil
+	binding.Seal = nil
 	deny("digest-only")
-	signed = grant.signer.Binding()
+	*binding = grant.signer.Binding()
 	original := grant.approval
 	grant.approval.Policy.Projects = guest.policy.Projects[1:]
 	deny("full-controller multi-project policy")
@@ -245,7 +260,7 @@ most=1
 	}
 	claim := envelope.Record.Claim
 	if claim == nil || !envelope.Record.Binding.SignedApproval() ||
-		!proto.Equal(claim.Projection.Fence, signed.Fence) ||
+		!proto.Equal(claim.Projection.Fence, binding.Fence) ||
 		!proto.Equal(claim.Projection.Origin, origin.Machine) ||
 		claim.Projection.ProjectSHA256 == "" {
 		t.Fatal("missing signed projection")

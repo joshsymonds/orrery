@@ -353,6 +353,10 @@ func (evidence OccurrenceEvidence) logical() bool {
 
 func (s Scope) portable() bool {
 	for _, pin := range s.Objects {
+		// Git denotes its root tree by ".". It is metadata, never a file target.
+		if pin.Use == fleettransport.Comparison && pin.Kind == treeKind && pin.Path == "." {
+			continue
+		}
 		if pin.Path != "" && !logicalPath(pin.Path) {
 			return false
 		}

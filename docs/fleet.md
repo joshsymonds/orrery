@@ -1780,9 +1780,19 @@ The existing session verifier authenticates a separate controller seal over the 
 and session. A digest alone grants nothing. The guest checks the seal and the installed
 record on each use, joins the canonical scope to the current signed grant, and checks
 its measured toolchain and local device mappings. This owner supports attempt-local tools,
-committed code and comparison objects with collection denied. Unsupported inputs, edits,
-cache sharing and wider outputs close the route before provisioning. The read and export
-handlers cannot replace the installation or verifier.
+committed code and approved comparison blobs, trees and commits. Older literal commands
+still deny collection. For a transfer-enabled release, the controller and authenticated
+origin independently select the exact profile, ordered argv and report role from the
+verified disclosure record and protected job. A multiword argument stays one argv element
+throughout transport. The SSH shell never evaluates it.
+
+Only exact selected paths may return, under the aggregate byte limit. The optional report
+is the only non-dump output. Dumps require explicit return permission and pass through
+the worker's redaction and verified collection path. A requirement for additional private
+redaction patterns closes this route because the agentless owner has no local pattern
+source. Portable or site-bound inputs, edits, project caches, ambient credentials and
+wider outputs remain unavailable. The read and export handlers cannot replace the
+installation or verifier.
 
 ### Occurrence issuance and recovery
 

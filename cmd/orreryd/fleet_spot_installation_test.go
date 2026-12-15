@@ -262,6 +262,7 @@ most=1
 }
 
 type spotGuest struct {
+	recovered       chan ft.DestinationAuthority
 	home, root, ssh string
 	record          fleetinstall.SpotRecord
 	state           ControllerState
@@ -324,10 +325,11 @@ func newSpotGuest(t *testing.T, state ControllerState, b ft.SpotBinding, origin 
 		}
 	})
 	g := &spotGuest{
-		home:  home,
-		root:  filepath.Join(home, ".local/state/orrery/fleet-owner"),
-		ssh:   filepath.Join(home, "ssh"),
-		state: state,
+		recovered: make(chan ft.DestinationAuthority, 1),
+		home:      home,
+		root:      filepath.Join(home, ".local/state/orrery/fleet-owner"),
+		ssh:       filepath.Join(home, "ssh"),
+		state:     state,
 	}
 	reader, commit := installedArtifacts(t)
 	release, err := reader.Release(ctx)
@@ -524,7 +526,13 @@ os.execve("/bin/sh",["sh","-c",cmd],{"HOME":home,"PATH":"%s"})
 					t.Error(e)
 					return
 				}
-				if e = fleetinstall.OwnerCommand(
+				owner := fleetinstall.SpotOwner{Recovered: func(auth ft.DestinationAuthority) {
+					select {
+					case g.recovered <- auth:
+					case <-ctx.Done():
+					}
+				}}
+				if e = owner.Command(
 					ctx,
 					g.root,
 					strings.TrimSpace(mode),
@@ -597,6 +605,7 @@ func (g *spotGuest) project(t *testing.T, o fleet.Authority) {
 }
 
 type grantedSpot struct {
+	collect func(ft.DestinationAuthority)
 	fleet.Journal
 	ft.State[ft.Intent]
 	ft.Linker
@@ -667,6 +676,11 @@ func (g *grantedSpot) journal(ctx context.Context, b ft.SpotBinding) (ft.SpotSes
 	return ft.SpotSession{ReadWriteCloser: local, Proof: proof}, nil
 }
 func (g *spotGuest) grant(t *testing.T, f *wire.Fence) *grantedSpot {
+	t.Helper()
+	return g.prepareGrant(t, f, nil)
+}
+
+func (g *spotGuest) prepareGrant(t *testing.T, f *wire.Fence, prepare func(*grantedSpot)) *grantedSpot {
 	t.Helper()
 	ctx := t.Context()
 	r := g.record
@@ -847,6 +861,10 @@ func (g *spotGuest) grant(t *testing.T, f *wire.Fence) *grantedSpot {
 		t.Fatal(err)
 	}
 	g.record.RequestSHA256 = r.RequestSHA256
+	if prepare != nil {
+		prepare(rig)
+		r.Binding.Fence = rig.intent.Plan.Fence
+	}
 	rig.signer, err = fleetinstall.NewSpotJournal(ctx, r, rig.approval)
 	if err != nil {
 		t.Fatal(err)
@@ -959,6 +977,9 @@ func (g *grantedSpot) exercise(t *testing.T, guest *spotGuest, open func() SpotI
 	})
 	if err != nil {
 		t.Fatal(err, g.reads.Load(), guest.diagnostics())
+	}
+	if g.collect != nil {
+		g.collect(<-guest.recovered)
 	}
 	if err = busy.Cleanup(ctx, b.Fence, g.access.Endpoint); err == nil || g.reads.Load() < 4 {
 		t.Fatal(err, g.reads.Load())
