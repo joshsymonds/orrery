@@ -163,6 +163,8 @@ type CapacityUse struct {
 // CapacitySnapshot is the restart state after one ordered event. Only a current
 // verified reuse may open placement. Absence of a target never proves vacancy.
 type CapacitySnapshot struct {
+	// Intervention holds a separate disposable claim until covered absence.
+	Intervention    string `yaml:"intervention,omitempty"`
 	Slot            CapacitySlot
 	Revision        int64
 	BoardID         string
@@ -186,13 +188,15 @@ type CapacitySnapshot struct {
 // CapacityEntry projects only newly created identities into unique indexes.
 // Accounts link each affected attempt to its result and wake in the R1 batch.
 type CapacityEntry struct {
-	EntryID  string
-	Recorded time.Time
-	Ruling   *CapacityRuling
-	Intent   *CapacityOperation
-	Receipt  *CapacityReceipt
-	Accounts []CapacityUse
-	After    CapacitySnapshot
+	// InterventionDigest binds the unique EntryID to the exact approved attempt.
+	InterventionDigest string `yaml:"intervention_digest,omitempty"`
+	EntryID            string
+	Recorded           time.Time
+	Ruling             *CapacityRuling
+	Intent             *CapacityOperation
+	Receipt            *CapacityReceipt
+	Accounts           []CapacityUse
+	After              CapacitySnapshot
 }
 
 // CapacityOccupancy is a fresh read of durable usage, including outstanding R1

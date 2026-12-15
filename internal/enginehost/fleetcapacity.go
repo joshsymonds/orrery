@@ -549,6 +549,7 @@ func (turn *capacityTurn) resolve(ctx context.Context, obs fleet.CapacityObserva
 		turn.next.Target = obs.Target
 		turn.wake(pending.OperationID, "owned launch found; awaiting Warden")
 	case turn.head.Target.Machine != nil:
+		turn.next.Intervention = ""
 		turn.next.Fenced = append(slices.Clone(turn.head.Fenced), turn.head.Target)
 		if err := turn.accountLoss(ctx); err != nil {
 			return err
@@ -631,7 +632,7 @@ func (turn *capacityTurn) verifiedSlot() bool {
 func (turn *capacityTurn) actions() []fleet.CapacityAction {
 	actions := []fleet.CapacityAction{fleet.CapacityWait, fleet.CapacityReconcile}
 	next := turn.next
-	if next.Pending != nil || next.EffectUncertain {
+	if next.Intervention != "" || next.Pending != nil || next.EffectUncertain {
 		return actions
 	}
 	if next.Target.Machine != nil && !next.Draining {

@@ -89,3 +89,48 @@ func TestFleetR8_DrainRefusal(t *testing.T) {
 		got.Revision,
 	)
 }
+
+func TestFleetR12_ProofIntervention(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "proof.db")
+	s := openJournal(t, path)
+	id := openGeneration(t, s, fleet.CapacityLaunch, "one")
+	if err := s.AppendFleetRecords(ctx, capacityWork(t, s, "work", id.Machine)); err != nil {
+		t.Fatal(err)
+	}
+	c := capacityEvent(t, s, "proof-operation")
+	c.Entry.After.Intervention = c.Entry.EntryID
+	c.Entry.InterventionDigest = "exact"
+	c.Entry.After.PlacementOpen = false
+	c.Entry.After.Observation.ThroughRevision = c.ExpectedRevision
+	c.Entry.After.Uses = c.Occupancy.Uses
+	if err := s.WithInterventionFence(ctx, "shared", "work", "workgrant-id", c.Entry.EntryID, func() error {
+		if result, err := s.CommitCapacity(ctx, c); err != nil || !result.Inserted {
+			t.Fatal("intervention reservation", err)
+		}
+		if err := s.AppendFleetRecords(ctx, successBatch("work", id.Machine)); err == nil {
+			t.Fatal("completion passed issue fence")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = openJournal(t, path)
+	repeatEvent(t, s, c)
+	attempt := capacityEvent(t, s, "reuse")
+	if attempt.Entry.After.Intervention != c.Entry.EntryID {
+		t.Fatal("lost reservation")
+	}
+	capacityDecision(&attempt, fleet.CapacityReuse)
+	attempt.Entry.After.PlacementOpen = true
+	rejectEvent(t, s, attempt)
+	if err := s.AppendFleetRecords(ctx, capacityWork(t, s, "later", id.Machine)); err == nil {
+		t.Fatal("new placement passed reservation")
+	}
+	if err := s.AppendFleetRecords(ctx, successBatch("work", id.Machine)); err != nil {
+		t.Fatal(err)
+	}
+}

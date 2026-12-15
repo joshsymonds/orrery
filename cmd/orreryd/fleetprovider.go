@@ -116,6 +116,7 @@ func (inputs capacityInputs) prepare(ctx context.Context, install enginehost.Fle
 	launcher.Facts, launcher.Guard = binding, binding.guard
 	if inputs.source != nil {
 		launcher.BeforeIssue = binding.beforeIssue
+		launcher.InterventionGuard = inputs.guard
 	}
 	if inputs.destruction != nil {
 		provider.Destruction = binding

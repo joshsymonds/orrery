@@ -25,14 +25,17 @@ type CapacityGuard func(ctx context.Context, operation fleet.CapacityOperation, 
 // the existing private hosts.LoadClasses result; no argv comes from a ruling,
 // observation, request or journal. Facts is independent of the names-only list.
 type CapacityLauncher struct {
-	Authority   CapacityAuthority
-	Class       hosts.Class
-	Hosts       hostexec.Hosts
-	LaunchDir   string
-	Facts       CapacityObserver
-	Guard       CapacityGuard
-	BeforeIssue func(context.Context, fleet.CapacityOperation) bool
-	Now         func() time.Time
+	// InterventionGuard is the private provider guard before ordinary idle-only checks.
+	InterventionGuard CapacityGuard
+	control           *CapacityController
+	Authority         CapacityAuthority
+	Class             hosts.Class
+	Hosts             hostexec.Hosts
+	LaunchDir         string
+	Facts             CapacityObserver
+	Guard             CapacityGuard
+	BeforeIssue       func(context.Context, fleet.CapacityOperation) bool
+	Now               func() time.Time
 }
 
 var (

@@ -1,6 +1,7 @@
 package grants
 
 import (
+	"context"
 	"maps"
 	"slices"
 	"strings"
@@ -241,8 +242,8 @@ func (latch *capacityLatch) fencedTarget(id fleet.CapacityIdentity) bool {
 
 func verifiedReuse(head fleet.CapacitySnapshot, now time.Time) bool {
 	id, obs := head.Target, head.Observation
-	if head.Action != fleet.CapacityReuse || head.RulingID == "" || !head.PlacementOpen || head.Pending != nil ||
-		head.Draining || head.EffectUncertain || obs == nil {
+	if head.Intervention != "" || head.Action != fleet.CapacityReuse || head.RulingID == "" ||
+		!head.PlacementOpen || head.Pending != nil || head.Draining || head.EffectUncertain || obs == nil {
 		return false
 	}
 	return verifiedIdentity(head.Slot, id, obs) && verifiedProvider(head, obs.Provider, now)
@@ -401,4 +402,39 @@ func (latch *capacityLatch) successor(old, id fleet.CapacityIdentity) bool {
 		(old.Region == "" || old.Region == id.Region) &&
 		(old.ProviderID == "" || old.ProviderID == id.ProviderID) &&
 		(old.Machine == nil || proto.Equal(old.Machine, id.Machine))
+}
+
+// SoleCapacityAttempt checks a ruled reservation by its immutable placement.
+// Ruled grants don't carry a legacy candidate permit and the client holder
+// path isn't the Warden's holder ID. Never resolve either from a route alone.
+func (b *Broker) SoleCapacityAttempt(ctx context.Context, head fleet.CapacitySnapshot, owner fleet.AttemptFence) bool {
+	state, err := b.readFleet(ctx)
+	if err != nil || !store.SameAttempt(ownerOf(state, owner.GrantID), owner) ||
+		entryFor(state, owner.RequestID).State != store.FleetStarted {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	run := b.attached[owner.GrantID]
+	latch := b.fleet.capacity[head.Slot]
+	if b.closed || latch == nil || latch.permit != nil || latch.revision != head.Revision ||
+		!sameTarget(latch.target, head.Target) {
+		return false
+	}
+	return run.ownsCapacityAttempt(head, owner, b.capacityStateLocked(latch).Occupancy)
+}
+
+func (run *waiter) ownsCapacityAttempt(
+	head fleet.CapacitySnapshot,
+	owner fleet.AttemptFence,
+	occ fleet.CapacityOccupancy,
+) bool {
+	if withdrawn(run) || run.stopping || run.grant == nil || run.grant.Fleet == nil {
+		return false
+	}
+	use := run.grant.Fleet.Use
+
+	return store.SameAttempt(use.Attempt, owner) && proto.Equal(use.Placement.Destination, head.Target.Machine) &&
+		use.Placement.HolderID == owner.HolderID && occ.Complete && len(occ.Unresolved) == 0 &&
+		len(occ.Uses) == 1 && occ.Uses[0].GrantID == owner.GrantID && occ.Uses[0].Target.Name == head.Target.Name
 }

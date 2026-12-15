@@ -106,6 +106,18 @@ func (i ProofInstallation) complete() bool {
 		len(i.Plans) > 0
 }
 
+func (i ProofInstallation) bindIntervention(ports FleetAdapters, broker *grants.Broker) ProofInstallation {
+	if loss, ok := i.Loss.(*ProofIntervention); ok {
+		bound := *loss
+		bound.control = ports.Provider.Launcher.control
+		bound.launcher = ports.Provider.Launcher
+		bound.sole = broker.SoleCapacityAttempt
+		bound.fence = ports.Store.WithInterventionFence
+		i.Loss = &bound
+	}
+	return i
+}
+
 func (i ProofInstallation) optional(
 	ports FleetAdapters,
 	commands *CommandRuns,
@@ -124,6 +136,7 @@ func (i ProofInstallation) optional(
 	if !ok || !broker.Ruled() {
 		return nil
 	}
+	i = i.bindIntervention(ports, broker)
 	adapter := &proofBinding{
 		install:  i,
 		ports:    ports,

@@ -42,6 +42,7 @@ const readConns = 4
 
 // Store is an open orrery SQLite store.
 type Store struct {
+	intervention atomic.Pointer[interventionFence]
 	deliveryWake chan struct{}
 	// db is the writer: the one connection every write runs on, in turn (writeDB).
 	db        *pool
