@@ -391,7 +391,7 @@ func TestProofInteractionManifest(t *testing.T) {
 		},
 	}
 	recipe := req.Pin.Effective.Recipes[1]
-	result, err := discover(ctx, req, recipe, req.execute())
+	result, err := discover(ctx, req, recipe, local(req.Root))
 	if err != nil {
 		t.Fatal(err)
 	}

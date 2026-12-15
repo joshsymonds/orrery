@@ -27,7 +27,7 @@ import (
 )
 
 // ProofCheck is the host-approved invocation for exactly the selected members.
-// Prefix contains the trusted sandbox envelope. Apply materializes and verifies
+// Prefix contains the reviewed reporter invocation. Apply materializes and verifies
 // the resolver's overlays on the selected host before admission.
 type ProofCheck struct {
 	exchange                   *projectExchange

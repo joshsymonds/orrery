@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -100,7 +101,6 @@ func TestProductionProofActivation(t *testing.T) {
 	p, pin, stages, policy := productionFixture(t)
 	st, repo, base := p.st, pin.Repository, pin.Base
 	t.Run("composition and release", func(t *testing.T) {
-		t.Setenv("ORRERY_PROOF_BWRAP", "bwrap")
 		exerciseActivation(t, p, pin, stages, policy)
 	})
 	t.Run("missing service", func(t *testing.T) {
@@ -140,13 +140,6 @@ func TestProductionProofActivation(t *testing.T) {
 		req.Item.Conclusion = "substituted"
 		if _, linkErr = taskLinks(epic, req); !errors.Is(linkErr, proof.ErrStale) {
 			t.Fatal("substituted evidence")
-		}
-	})
-	t.Run("unavailable isolation", func(t *testing.T) {
-		project := enginehost.ProjectRecipes{Hosts: p.hosts, Pin: *pin}
-		t.Setenv("ORRERY_PROOF_BWRAP", "bwrap")
-		if isolateErr := project.Isolate(t.Context()); isolateErr == nil || project.Sandbox != nil {
-			t.Fatal("accepted PATH isolation")
 		}
 	})
 }
@@ -393,12 +386,15 @@ func exerciseActivation(
 	if err = p.host.proofRuns.Resume(ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	if err = p.ProveRelease(ctx, a, k, []string{"whole-lint"}); !errors.Is(err, proof.ErrUnavailable) {
-		t.Fatalf("missing isolation: %v", err)
+	if err = p.ProveRelease(ctx, a, k, []string{"whole-lint"}); err == nil {
+		t.Fatal("fixture without a reporter proved release")
+	}
+	if !strings.Contains(err.Error(), "go run ./scripts/proofproject discover go-whole") {
+		t.Fatalf("expected failure at reviewed discovery, got %v", err)
 	}
 	rows, err := p.InspectDelivery(ctx, a, k.Activation)
 	if err != nil || len(rows) != 0 {
-		t.Fatalf("credit without isolation %v: %v", rows, err)
+		t.Fatalf("credit without reporter %v: %v", rows, err)
 	}
 	activationRecovery(t, p, a, plan, binding, pin)
 }

@@ -28,17 +28,13 @@ const (
 )
 
 // ProjectRecipes is constructed by trusted preparation for a receiving stage.
-// Sandbox runs the reviewed argv from the immutable pin, isolating child
-// commands from the exchange files. It must support the selected host.
 type ProjectRecipes struct {
 	inventory    discoveryResults
-	Isolation    *proof.ChildIsolation
 	Hosts        hostexec.Hosts
 	Stage        proof.StageKey
 	Pin          proof.Pin
 	Expected     []proof.RecipeExpected
 	Claims       []proof.RecipeClaim
-	Sandbox      func(pin proof.Pin, root, artifacts string) ([]string, error)
 	Apply        func(context.Context, hostexec.Host, string, []*v1.ProofRecord_Overlay) ([]*v1.ProofRecord_Overlay, error)
 	Limit        int64
 	Arrived      time.Time
@@ -59,7 +55,7 @@ func (project *ProjectRecipes) exchange(in proof.InputRequest) (projectExchange,
 	var exchange projectExchange
 	scope := in.Receiver.GetScope()
 	manifest := in.Requested
-	if project.Hosts == nil || project.Sandbox == nil || scope.GetRepository() != project.Pin.Repository ||
+	if project.Hosts == nil || scope.GetRepository() != project.Pin.Repository ||
 		scope.GetCandidate() == "" ||
 		scope.Base == "" ||
 		manifest.GetCoverage().GetBasis() != scope.Base ||
@@ -77,7 +73,6 @@ func (project *ProjectRecipes) exchange(in proof.InputRequest) (projectExchange,
 			return exchange, proof.ErrIntegrity
 		}
 		req := proof.RecipeRequest{
-			Isolation:         project.Isolation,
 			Version:           proof.Version,
 			Pin:               project.Pin,
 			DeclarationSHA256: project.Pin.SHA256,
@@ -331,24 +326,17 @@ func (exchange *projectExchange) prepare(ctx context.Context, host hostexec.Host
 	if err = host.WriteFile(ctx, filepath.Join(dir, "request"), data, exchangeFileMode); err != nil {
 		return nil, fmt.Errorf("request: %w", err)
 	}
-	return exchange.prefix(dir)
+	return recipePrefix(dir), nil
 }
 
-func (exchange *projectExchange) prefix(dir string) ([]string, error) {
-	sandbox, err := exchange.project.Sandbox(exchange.req.Pin, exchange.req.Root, exchange.req.Artifacts)
-	if err != nil || len(sandbox) == 0 || !filepath.IsAbs(sandbox[0]) {
-		return nil, errors.Join(proof.ErrForbidden, err)
+func recipePrefix(dir string) []string {
+	return []string{
+		testRunShellPath,
+		recipeShellFlags,
+		`cd "$1/reviewed"; shift; exec "$@" <../request >../result`,
+		"recipe",
+		dir,
 	}
-	return slices.Concat(
-		[]string{
-			testRunShellPath,
-			recipeShellFlags,
-			`cd "$1/reviewed"; shift; exec "$@" <../request >../result`,
-			"recipe",
-			dir,
-		},
-		sandbox,
-	), nil
 }
 
 func (exchange *projectExchange) read(ctx context.Context, host hostexec.Host, dir string) (proof.RecipeResult, error) {
@@ -433,9 +421,8 @@ func (check *physicalCheck) projectPrefix(ctx context.Context) error {
 		// Reattach to the original occurrence without overwriting its files.
 		exchange.req.Root = check.root
 		exchange.req.Artifacts = filepath.Join(check.exchangeDir, "outputs")
-		prefix, err := exchange.prefix(check.exchangeDir)
-		check.spec.Prefix = prefix
-		return err
+		check.spec.Prefix = recipePrefix(check.exchangeDir)
+		return nil
 	}
 	dir, err := host.MkdirTemp(ctx, "", "proof-run-")
 	if err != nil {
@@ -713,96 +700,6 @@ func (exchange *projectExchange) verifyExclusions(manifest *v1.ProofRecord_Manif
 	return nil
 }
 
-// Isolate verifies host configuration independently of the worker transport.
-// The reporter starts outside the child namespace and receives the measured
-// launcher through its private request. No candidate path participates.
-func (project *ProjectRecipes) Isolate(ctx context.Context) error {
-	project.Sandbox = nil
-	project.Isolation = nil
-	host, err := project.reviewedHost(ctx)
-	if err != nil {
-		return err
-	}
-	dir, err := host.MkdirTemp(ctx, "", "proof-probe-")
-	if err != nil {
-		return fmt.Errorf("isolation scratch: %w", err)
-	}
-	isolation, probeErr := project.probeIsolation(ctx, host, dir)
-	if cleanupErr := errors.Join(probeErr, host.RemoveAll(context.WithoutCancel(ctx), dir)); cleanupErr != nil {
-		return cleanupErr
-	}
-	project.Isolation = isolation
-	project.Sandbox = func(pin proof.Pin, root, artifacts string) ([]string, error) {
-		if pin.Host != project.Pin.Host || !filepath.IsAbs(root) || !filepath.IsAbs(artifacts) {
-			return nil, proof.ErrForbidden
-		}
-		return []string{testRunShellPath, recipeShellFlags, `exec "$@"`, "reporter"}, nil
-	}
-	return nil
-}
-
-func (project *ProjectRecipes) probeIsolation(
-	ctx context.Context,
-	host hostexec.Host,
-	dir string,
-) (*proof.ChildIsolation, error) {
-	raw, err := host.Command(
-		ctx,
-		hostexec.CommandCall{
-			Dir: dir,
-			Argv: []string{
-				testRunShellPath,
-				recipeShellFlags,
-				`printf '%s\n%s' "$ORRERY_PROOF_BWRAP" "$ORRERY_PROOF_BWRAP_SHA256"`,
-			},
-		},
-	)
-	if err != nil {
-		return nil, fmt.Errorf("host isolation configuration: %w", err)
-	}
-	launcher, digest, ok := strings.Cut(string(raw), "\n")
-	if !ok || !filepath.IsAbs(launcher) || filepath.Clean(launcher) != launcher || filepath.Base(launcher) != "bwrap" ||
-		len(digest) != sha256.Size*2 {
-		return nil, fmt.Errorf(
-			"host %s has no authorized absolute bubblewrap launcher: %w",
-			project.Pin.Host,
-			proof.ErrUnavailable,
-		)
-	}
-	data, err := host.ReadRooted(ctx, filepath.Dir(launcher), "bwrap")
-	if err != nil {
-		return nil, fmt.Errorf("measure bubblewrap: %w", err)
-	}
-	if fmt.Sprintf("%x", sha256.Sum256(data)) != digest {
-		return nil, proof.ErrIntegrity
-	}
-	if _, err = host.Command(
-		ctx,
-		hostexec.CommandCall{
-			Dir: dir,
-			Argv: []string{
-				launcher,
-				"--unshare-all",
-				"--unshare-user",
-				"--disable-userns",
-				"--die-with-parent",
-				"--cap-drop",
-				"ALL",
-				"--ro-bind",
-				"/",
-				"/",
-				"--",
-				testRunShellPath,
-				"-c",
-				"exit 0",
-			},
-		},
-	); err != nil {
-		return nil, fmt.Errorf("host %s child isolation unavailable: %w", project.Pin.Host, err)
-	}
-	return &proof.ChildIsolation{Launcher: launcher, SHA256: digest}, nil
-}
-
 // WitnessOverlay measures the authorized test blobs before selection. The
 // dispatcher independently inventories the resulting detached checkout.
 func WitnessOverlay(
@@ -922,7 +819,7 @@ func (exchange *projectExchange) measuredFailure(report *v1.ProofRecord_Observat
 		) == 1 && report.Coverage.Gaps[0] == report.Members[0].Name+": "+report.Members[0].Reason
 }
 
-// RecipeInventory shares the isolation probe and identical measurements within
+// RecipeInventory shares identical measurements within
 // a single binding. Prepare still checks the pin and binds each claim.
 type RecipeInventory struct {
 	Prepare func(context.Context, proof.RunAuthority, proof.StageKey, proof.InputRequest) (ProjectRecipes, error)
@@ -941,9 +838,6 @@ func (inv *RecipeInventory) DiscoverStage(
 		return proof.ResolvedInputs{}, err
 	}
 	if inv.first == nil {
-		if isolateErr := project.Isolate(ctx); isolateErr != nil {
-			return proof.ResolvedInputs{}, isolateErr
-		}
 		project.inventory = make(discoveryResults)
 		inv.first = &project
 	} else {
@@ -951,7 +845,7 @@ func (inv *RecipeInventory) DiscoverStage(
 		if prev.Stage != key || prev.Pin.SHA256 != project.Pin.SHA256 || prev.Pin.Host != project.Pin.Host {
 			return proof.ResolvedInputs{}, proof.ErrStale
 		}
-		project.Isolation, project.Sandbox, project.inventory = prev.Isolation, prev.Sandbox, prev.inventory
+		project.inventory = prev.inventory
 	}
 	return project.DiscoverStage(ctx, a, key, in)
 }

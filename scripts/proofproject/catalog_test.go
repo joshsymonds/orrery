@@ -240,35 +240,3 @@ func checkDispatch(t *testing.T, r Request, argv []string, want string) {
 		t.Fatalf("bad dispatch %v: %s %+v", argv, got, result)
 	}
 }
-
-func TestChildIsolationRefusal(t *testing.T) {
-	r := Request{Root: t.TempDir(), Artifacts: t.TempDir(), Isolation: &proof.ChildIsolation{Launcher: "bwrap"}}
-	c := Command{Argv: []string{"true"}}
-	if err := r.execute()(t.Context(), c); err == nil || !strings.Contains(err.Error(), "invalid isolation") {
-		t.Fatal(err)
-	}
-	r.Isolation.Launcher = "/nix/store/absent/bin/bwrap"
-	if err := os.WriteFile(r.Root+"/.git", []byte("gitdir: /repo/.git/worktrees/attempt\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	scratch := r.Artifacts + "/go-test"
-	err := os.Mkdir(scratch, 0700)
-	if err != nil {
-		t.Fatal(err)
-	}
-	args, err := r.childArgs(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"--unshare-all --unshare-user --disable-userns", "--cap-drop ALL --die-with-parent --new-session --clearenv", "--ro-bind /repo/.git /repo/.git", "--ro-bind " + r.Root + "/.git " + r.Root + "/.git", "--bind " + scratch + " " + scratch} {
-		if !strings.Contains(strings.Join(args, " "), want) {
-			t.Fatalf("missing %s in %q", want, args)
-		}
-	}
-	if slices.Contains(args, r.Artifacts) {
-		t.Fatal("private reports exposed to child")
-	}
-	if err = r.execute()(t.Context(), c); err == nil || !strings.Contains(err.Error(), "launcher root") {
-		t.Fatal(err)
-	}
-}

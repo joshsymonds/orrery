@@ -91,9 +91,6 @@ in
   # web/node_modules is a directory of symlinks into webNodeModules, linked the way importNpmLock's
   # linkNodeModulesHook links it. Entering the shell rebuilds the links, so a changed lockfile is picked up.
   enterShell = ''
-    export PROOF_REPLAY_BWRAP=${pkgs.bubblewrap}/bin/bwrap
-    replayHash=$(${pkgs.coreutils}/bin/sha256sum "$PROOF_REPLAY_BWRAP")
-    export PROOF_REPLAY_BWRAP_SHA256="''${replayHash%% *}"
     mkdir -p "$GOMODCACHE" "$GOCACHE" "$GOLANGCI_LINT_CACHE"
     export SHELL=${pkgs.bashInteractive}/bin/bash
     (cd "${config.devenv.root}/web" && ${pkgs.nodejs}/bin/node ${linkNodeModules} ${builtins.storeDir} ${webNodeModules}/node_modules)

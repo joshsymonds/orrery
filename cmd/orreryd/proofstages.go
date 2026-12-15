@@ -307,22 +307,6 @@ func (p *productionStages) Decide(ctx context.Context, j proof.Judgment) (*proof
 	return result, nil
 }
 
-func (p *productionStages) project(
-	ctx context.Context,
-	auth proof.RunAuthority,
-	key proof.StageKey,
-	in proof.InputRequest,
-) (enginehost.ProjectRecipes, error) {
-	project, err := p.prepareProject(ctx, auth, key, in)
-	if err != nil {
-		return project, err
-	}
-	if isolateErr := project.Isolate(ctx); isolateErr != nil {
-		return project, fmt.Errorf("recipe isolation: %w", isolateErr)
-	}
-	return project, nil
-}
-
 func (p *productionStages) prepareProject(
 	ctx context.Context,
 	auth proof.RunAuthority,
@@ -358,7 +342,7 @@ func (p *productionStages) DiscoverStage(
 	key proof.StageKey,
 	in proof.InputRequest,
 ) (proof.ResolvedInputs, error) {
-	r, err := p.project(ctx, auth, key, in)
+	r, err := p.prepareProject(ctx, auth, key, in)
 	if err != nil {
 		return proof.ResolvedInputs{}, err
 	}
@@ -384,7 +368,7 @@ func (p *productionStages) Materialize(
 	id string,
 	in proof.ResolvedInputs,
 ) (proof.Recipe, error) {
-	r, err := p.project(ctx, auth, key, in.InputRequest)
+	r, err := p.prepareProject(ctx, auth, key, in.InputRequest)
 	if err != nil {
 		return proof.Recipe{}, err
 	}
@@ -400,7 +384,7 @@ func (p *productionStages) check(
 	auth proof.RunAuthority,
 	work proof.RunWork,
 ) (enginehost.ProofCheck, error) {
-	r, err := p.project(ctx, auth, auth.Access.Stage, work.Source.Inputs.InputRequest)
+	r, err := p.prepareProject(ctx, auth, auth.Access.Stage, work.Source.Inputs.InputRequest)
 	if err != nil {
 		return enginehost.ProofCheck{}, err
 	}

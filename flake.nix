@@ -304,30 +304,6 @@
             touch $out
           '';
         }
-        // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
-          proof-node =
-            let
-              node = (homeFor {
-                package = argvStub;
-                node = {
-                  enable = true;
-                  host = "controller";
-                  controller = "controller";
-                  sessionSocket = "/run/user/1000/orrery.sock";
-                };
-              }).config;
-              service = node.systemd.user.services.orrery-node.Service;
-              tools = node.xdg.configFile."orrery/proof-tools".source;
-            in
-            pkgs.runCommand "orrery-proof-node-check" { } ''
-              set -eu
-              grep -Fx 'ORRERY_PROOF_BWRAP=/home/example/.config/orrery/proof-tools/bwrap' \
-                ${pkgs.writeText "node-env" (pkgs.lib.concatStringsSep "\n" service.Environment)}
-              digest=$(sha256sum ${tools}/bwrap | cut -d' ' -f1)
-              grep -Fx "ORRERY_PROOF_BWRAP_SHA256=$digest" ${builtins.head service.EnvironmentFile}
-              touch "$out"
-            '';
-        }
       );
 
       devShells.x86_64-linux.android = androidPkgs.mkShell {
