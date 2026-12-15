@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	ft "github.com/joshsymonds/orrery/internal/fleettransport"
+	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
@@ -171,7 +173,7 @@ func SpotSubscription(ctx context.Context, root string, export bool, in io.Reade
 
 // Both ends use the same measured release. Reject records from other
 // installation protocols before interpreting their local types.
-const spotProtocol = "orrery-spot-install/1"
+const spotProtocol = "orrery-spot-install/2"
 
 type spotEnvelope struct {
 	Protocol string `json:"protocol"`
@@ -187,21 +189,17 @@ type SpotRecord struct {
 	Deployment    Deployment      `json:"deployment"`
 	Binding       ft.SpotBinding  `json:"binding"`
 	Origin        fleet.Authority `json:"origin"`
+	Installed     DeploymentID    `json:"installed"`
 	Claim         *SpotClaim      `json:"claim"`
 }
 
 // SpotClaim contains occurrence evidence. All paths used by the owner and
 // device mappings come from the destination.
 type SpotClaim struct {
-	Evidence   OccurrenceEvidence `json:"evidence"`
-	Project    Project            `json:"project"`
-	Catalog    fleet.Catalog      `json:"catalog"`
-	Job        Job                `json:"job"`
-	Resolution fleet.Resolution   `json:"resolution"`
-	Candidate  fleet.Candidate    `json:"candidate"`
-	Limits     Limits             `json:"limits"`
-	Tool       ft.ToolConfig      `json:"tool"`
-	Reach      fleet.Reach        `json:"reach"`
+	Projection    CommandProjection `json:"projection"`
+	Candidate     fleet.Candidate   `json:"candidate"`
+	ClosureSHA256 string            `json:"closureSha256"`
+	TrustDomain   string            `json:"trustDomain"`
 }
 
 func (r SpotRecord) valid() bool {
@@ -212,7 +210,7 @@ func (r SpotRecord) valid() bool {
 	if r.Claim == nil {
 		return binding.Fence == nil && len(binding.Verifier) == 0 && binding.Approval == ""
 	}
-	return binding.Valid() && binding.Approval != "" && r.commitment() == binding.Approval
+	return binding.SignedApproval() && r.commitment() == binding.Approval
 }
 
 func (r SpotRecord) validLaunch() bool {
@@ -302,55 +300,117 @@ func (r SpotRecord) site(
 	observation fleet.Observation,
 ) (SiteWork, error) {
 	claim := r.Claim
-	deployment := PolicyDeployment{Projects: []Project{claim.Project}, Catalog: claim.Catalog}
-	job := claim.Job
-	request, _, err := claim.Resolution.BindApprovedProfile(job.Binding)
-	if err != nil {
+	projection := claim.Projection
+	if !r.valid() || !proto.Equal(projection.Pins.Runner, runtime.Pins.Runner) {
 		return SiteWork{}, errSpot
-	}
-	digest, err := RequestSHA256(request)
-	if err != nil || digest != r.RequestSHA256 || !proto.Equal(request.Origin, r.Binding.Origin) ||
-		!proto.Equal(
-			job.Binding.Runner,
-			runtime.Pins.Runner,
-		) || !proto.Equal(job.Binding.Policy, r.Deployment.Pins.Policy) ||
-		!proto.Equal(
-			job.Binding.Capabilities,
-			r.Deployment.Pins.Capabilities,
-		) || job.ClosureSHA256 != claim.Tool.ClosureSHA256 ||
-		len(
-			job.Source.Edits,
-		) != 0 || len(job.Source.Portable) != 0 || len(claim.Limits.Site) != 0 || len(claim.Tool.Environment) != 0 {
-		return SiteWork{}, errSpot
-	}
-	tool := ft.ToolConfig{
-		Entry:         claim.Tool.Entry,
-		LockSHA256:    claim.Tool.LockSHA256,
-		ClosureSHA256: job.ClosureSHA256,
-		Runner:        runtime.Pins.Runner,
-		TrustDomain:   claim.Tool.TrustDomain,
-		CacheRoot:     cache,
-		Provisioner:   runtime.Provisioner,
 	}
 	ep := measured.endpoint
 	candidate := claim.Candidate
 	candidate.Inventory.Facts.Machines = []fleet.Observation{observation}
+	limits, err := r.destinationLimits(ep.Host)
+	if err != nil {
+		return SiteWork{}, err
+	}
 	return SiteWork{
-		scopedPolicy: r.Deployment.Pins.Policy,
-		Deployment:   deployment,
-		Origin:       r.Origin,
-		Job:          job,
-		Resolution:   claim.Resolution,
-		Candidate:    candidate,
-		Local:        LocalPolicy{Limits: claim.Limits, Devices: ep.Policy.Devices, Tool: tool},
+		spot:      &r,
+		Origin:    r.Origin,
+		Candidate: candidate,
+		Local: LocalPolicy{Limits: limits, Devices: ep.Policy.Devices, Tool: ft.ToolConfig{
+			Entry:         projection.Pins.ToolEntry,
+			LockSHA256:    projection.Pins.LockSha256,
+			ClosureSHA256: claim.ClosureSHA256,
+			Runner:        runtime.Pins.Runner,
+			TrustDomain:   claim.TrustDomain,
+			CacheRoot:     cache,
+			Provisioner:   runtime.Provisioner,
+		}},
 		Endpoint: ft.Endpoint{
 			Worker:      ep.Host,
 			SSHHost:     ep.SSHHost,
 			Helper:      runtime.Pins.Helper,
 			Observation: observation,
-			Reach:       claim.Reach,
+			Reach:       fleet.Reach{Route: r.Binding.Route, Origin: r.Binding.Origin, Destination: ep.Host.Machine},
 		},
 	}, nil
+}
+
+// The agentless owner has no project cache, private inputs or edit mapping.
+// Only attempt-local objects on the measured toolchain can be materialized.
+func (r SpotRecord) destinationLimits(host fleet.Authority) (Limits, error) {
+	profile := r.Claim.Candidate.Profile
+	if profile.Toolchain.Cache != fleet.CacheAttempt ||
+		len(profile.Inputs.SiteBound)+len(profile.Inputs.Portable) != 0 ||
+		len(r.Claim.Candidate.Inputs)+len(r.Claim.Candidate.Outputs) != 0 ||
+		!slices.ContainsFunc(
+			r.Deployment.Tools,
+			func(pin fleetinventory.ToolPin) bool { return pin.Chain == profile.Toolchain },
+		) {
+		return Limits{}, errSpot
+	}
+	limits := Limits{
+		Devices: host.DeviceIDs,
+		Outputs: fleet.Outputs{Return: fleet.DeliveryDeny, Dump: fleet.DeliveryDeny},
+	}
+	for _, pin := range r.Claim.Projection.Scope.Objects {
+		switch pin.Use {
+		case ToolMaterial:
+			limits.Tools = append(limits.Tools, pin.Path)
+		case ft.Code:
+			limits.Code = append(limits.Code, pin.Path)
+		case ft.Comparison:
+			if pin.Kind == blobKind {
+				limits.Comparison = append(limits.Comparison, pin.Path)
+			} else {
+				limits.Metadata = append(limits.Metadata, pin.OID)
+			}
+		default:
+			return Limits{}, errSpot
+		}
+	}
+	if !r.Claim.Projection.Scope.permitted(limits) {
+		return Limits{}, errSpot
+	}
+	return limits, nil
+}
+
+// Site.Current supplies the grant from the live, signed journal read. The
+// detached seal binds the controller's canonical bytes to that same session.
+func (r SpotRecord) verifiedWork(ctx context.Context, grant ft.Grant, site SiteWork) (Work, error) {
+	binding := r.Binding
+	verifier := ScopeVerifier{
+		Installed: func(context.Context) (DeploymentCommitment, error) {
+			return r.installation(r.Installed), nil
+		},
+		Journal: func(_ context.Context, key ft.Key) (ft.Grant, []byte, error) {
+			if !r.valid() || key.RequestID != binding.Fence.RequestId || key.AttemptID != binding.Fence.AttemptId ||
+				!liveSpotGrant(grant, binding) || ft.BindSpotGrant(&binding, grant) != nil {
+				return ft.Grant{}, nil, ErrApprovalStale
+			}
+			return grant, []byte(binding.Approval), nil
+		},
+	}
+	verified, err := verifier.verify(ctx, r.Claim.Projection, func(signed, data []byte) bool {
+		return string(signed) == r.scopeCommitment(data)
+	})
+	if err != nil {
+		return Work{}, err
+	}
+	projection, err := verified.Projection()
+	if err != nil || !projection.Scope.permitted(site.Local.Limits) {
+		return Work{}, errSpot
+	}
+	pins := projection.Pins
+	bindingWork := fleet.Binding{
+		RequestID: projection.Fence.RequestId,
+		Origin:    projection.Origin,
+		Policy:    pins.Policy,
+		Runner:    pins.Runner,
+		Checkout:  fleet.Checkout{Host: r.Origin.Name, Comparison: projection.Comparison},
+		Selection: fleet.Selection{Repository: projection.ProjectSHA256, CodeCommit: pins.CodeRevision.Commit},
+	}
+	return Work{Job: Job{Binding: bindingWork, Scope: projection.Scope, ClosureSHA256: r.Claim.ClosureSHA256},
+		Rule:    Rule{Profile: pins.Profile, Argv: projection.Argv, Limits: site.Local.Limits},
+		Profile: site.Candidate.Profile, Request: grant.Request}, nil
 }
 
 // OwnerCommand is the release entry point. Read and export cannot parse or
@@ -491,13 +551,7 @@ type SpotApproval struct {
 // Authorize joins independent durable evidence to the full installed policy.
 func (r SpotRecord) Authorize(ctx context.Context, approval SpotApproval) (SpotRecord, error) {
 	binding, work := r.Binding, approval.Work
-	if approval.Ports.Intent == nil || binding.Fence == nil || binding.Worker.Machine == nil {
-		return SpotRecord{}, ErrApprovalAbsent
-	}
-	if !approval.active(ctx, binding) {
-		return SpotRecord{}, ErrApprovalStale
-	}
-	evidence, err := approval.Ports.Observe(ctx, binding.Fence.GetRequestId())
+	evidence, err := approval.observe(ctx, &r.Binding)
 	if err != nil {
 		return SpotRecord{}, err
 	}
@@ -505,7 +559,7 @@ func (r SpotRecord) Authorize(ctx context.Context, approval SpotApproval) (SpotR
 	if !r.matchesOccurrence(evidence, work) {
 		return SpotRecord{}, ErrApprovalStale
 	}
-	project, rule, err := approval.validateWork(r)
+	projectKey, rule, err := approval.validateWork(r)
 	if err != nil {
 		return SpotRecord{}, err
 	}
@@ -513,38 +567,30 @@ func (r SpotRecord) Authorize(ctx context.Context, approval SpotApproval) (SpotR
 	if err != nil {
 		return SpotRecord{}, err
 	}
-	project.Rules = []Rule{rule}
-	tool := approval.Local.Tool
-	job := Job{Binding: work.Binding, Scope: evidence.Scope, ClosureSHA256: work.ClosureSHA256}
-	checkout := work.Binding.Checkout
-	job.Binding.Checkout = fleet.Checkout{
-		Host:       checkout.Host,
-		BootID:     checkout.BootID,
-		Mapping:    checkout.Mapping,
-		Comparison: checkout.Comparison,
+	if !approval.supported(rule, evidence) || !r.approvedEvidence(evidence) {
+		return SpotRecord{}, ErrApprovalStale
 	}
-	resolution := work.Resolution
-	resolution.Manifest = &fleet.Declaration{
-		Version:  work.Resolution.Manifest.Version,
-		Profiles: map[string]fleet.Profile{rule.Profile: work.Resolution.Manifest.Profiles[rule.Profile]},
-	}
-	lock := work.Request.Pins.LockPath
-	resolution.LockSHA256 = map[string]string{lock: work.Resolution.LockSHA256[lock]}
+	r.Installed = evidence.Deployment
 	r.Claim = &SpotClaim{
-		Evidence:   evidence,
-		Project:    project,
-		Catalog:    approval.Policy.Catalog,
-		Job:        job,
-		Resolution: resolution,
-		Candidate:  candidate,
-		Limits:     approval.Local.Limits,
-		Tool: ft.ToolConfig{
-			Entry:         tool.Entry,
-			LockSHA256:    tool.LockSHA256,
-			ClosureSHA256: work.ClosureSHA256,
-			TrustDomain:   tool.TrustDomain,
+		Projection: CommandProjection{
+			Protocol:      ScopeProtocol,
+			Installation:  r.installation(evidence.Deployment),
+			ProjectSHA256: projectKey,
+			JobSHA256:     evidence.JobSHA256,
+			RequestSHA256: evidence.RequestSHA256,
+			Origin:        binding.Origin,
+			Pins:          work.Request.Pins,
+			Comparison:    work.Binding.Checkout.Comparison,
+			Builder:       evidence.Builder,
+			Argv:          work.Request.Argv,
+			Scope:         evidence.Scope,
+			Route:         binding.Route,
+			Fence:         binding.Fence,
 		},
-		Reach: fleet.Reach{Route: binding.Route, Origin: binding.Origin, Destination: binding.Worker.Machine},
+		Candidate: candidate, ClosureSHA256: work.ClosureSHA256, TrustDomain: approval.Local.Tool.TrustDomain,
+	}
+	if _, err = r.destinationLimits(binding.Worker); err != nil {
+		return SpotRecord{}, err
 	}
 	pin := r.commitment()
 	if pin == "" || binding.Approval != "" && binding.Approval != pin {
@@ -552,6 +598,27 @@ func (r SpotRecord) Authorize(ctx context.Context, approval SpotApproval) (SpotR
 	}
 	r.Binding.Approval = pin
 	return r, nil
+}
+
+func (approval SpotApproval) observe(ctx context.Context, binding *ft.SpotBinding) (OccurrenceEvidence, error) {
+	work := approval.Work
+	if approval.Ports.Intent == nil || approval.Ports.Scope == nil || binding.Fence == nil ||
+		binding.Worker.Machine == nil {
+		return OccurrenceEvidence{}, ErrApprovalAbsent
+	}
+	if !approval.active(ctx, binding) {
+		return OccurrenceEvidence{}, ErrApprovalStale
+	}
+	ports := approval.Ports
+	ports.Scope = func(call context.Context, request *fv.FleetRequest, occurrence Occurrence) (Scope, error) {
+		if !proto.Equal(request, work.Request) || occurrence.Checkout != work.Binding.Checkout ||
+			!slices.Equal(occurrence.Edits, work.Binding.Selection.Edits) ||
+			!slices.Equal(occurrence.Files, work.Binding.Files) {
+			return Scope{}, ErrApprovalStale
+		}
+		return approval.Ports.Scope(call, request, occurrence)
+	}
+	return ports.Observe(ctx, binding.Fence.GetRequestId())
 }
 
 func (r SpotRecord) approvedEvidence(evidence OccurrenceEvidence) bool {
@@ -569,48 +636,69 @@ func (r SpotRecord) approvedEvidence(evidence OccurrenceEvidence) bool {
 		evidence.Route == binding.Route
 }
 
-func (claim *SpotClaim) restricted(binding ft.SpotBinding) bool {
-	evidence := claim.Evidence
-	return evidence.RequestID == claim.Job.Binding.RequestID &&
-		evidence.Scope.portable() &&
-		reflect.DeepEqual(evidence.Scope, claim.Job.Scope) &&
-		claim.Candidate.Route == binding.Route &&
-		claim.Candidate.RequestID == evidence.RequestID &&
-		proto.Equal(claim.Candidate.Destination, binding.Worker.Machine) &&
-		proto.Equal(claim.Candidate.Origin, binding.Origin) &&
-		claim.permittedTools()
+func (r SpotRecord) installation(id DeploymentID) DeploymentCommitment {
+	return DeploymentCommitment{Protocol: DeploymentProtocol, Deployment: id, WorkPolicy: r.Deployment.Pins.Policy,
+		Capabilities: r.Deployment.Pins.Capabilities, Destination: r.Binding.Worker.Machine}
 }
 
-func (claim *SpotClaim) permittedTools() bool {
-	return claim.Tool.Entry == lockedToolEntry &&
-		lowerHex(claim.Job.ClosureSHA256, digestLength) &&
-		len(claim.Limits.Site) == 0 &&
-		!claim.Limits.ProjectCache && len(claim.Limits.Redactions) == 0 && len(claim.Project.Rules) == 1 &&
-		len(claim.Project.Rules[0].Limits.Redactions) == 0
+// Spot supports literal portable words only. Never rewrite shell text or
+// forward controller environment, assignments or absolute paths.
+var spotWord = regexp.MustCompile(`^[a-zA-Z0-9_+.-][a-zA-Z0-9_+./-]*$`)
+
+func (approval SpotApproval) supported(rule Rule, evidence OccurrenceEvidence) bool {
+	local := approval.Local
+	for _, arg := range rule.Argv {
+		if !spotWord.MatchString(arg) || !logicalPath(arg) {
+			return false
+		}
+	}
+	return len(local.Limits.Site) == 0 && !local.Limits.ProjectCache && len(local.Limits.Redactions) == 0 &&
+		len(rule.Limits.Redactions) == 0 && len(local.Tool.Environment) == 0 &&
+		len(approval.Work.Binding.Selection.Edits) == 0 &&
+		len(approval.Work.Source.Edits) == 0 && len(approval.Work.Source.Portable) == 0 &&
+		evidence.Scope.permitted(local.Limits) && evidence.Scope.permitted(rule.Limits)
 }
 
 func (r SpotRecord) commitment() string {
 	claim, binding := r.Claim, r.Binding
-	evidence := claim.Evidence
-	if !r.approvedEvidence(evidence) || !claim.restricted(binding) {
+	projection, candidate := claim.Projection, claim.Candidate
+	data, err := projection.Canonical()
+	if err != nil || projection.Installation.Deployment != r.Installed || r.Installed.Commit != r.Release.Commit ||
+		r.Installed.DescriptorSHA256 != r.Release.DescriptorSHA256 ||
+		projection.RequestSHA256 != r.RequestSHA256 || !proto.Equal(projection.Fence, binding.Fence) ||
+		projection.Route != binding.Route || candidate.Route != binding.Route ||
+		candidate.RequestID != projection.Fence.RequestId ||
+		!proto.Equal(candidate.Destination, binding.Worker.Machine) || !proto.Equal(candidate.Origin, binding.Origin) ||
+		projection.Pins.ToolEntry != lockedToolEntry || !lowerHex(claim.ClosureSHA256, digestLength) {
 		return ""
 	}
-	digest, err := evidence.Digest(binding.Fence)
+	return r.scopeCommitment(data)
+}
+
+func (r SpotRecord) scopeCommitment(data []byte) string {
+	claim := r.Claim
+	payload, err := encodeScope([]any{
+		sum(data),
+		r.Installed,
+		r.Launch,
+		r.Deployment,
+		r.Origin,
+		claim.Candidate,
+		claim.ClosureSHA256,
+		claim.TrustDomain,
+	})
 	if err != nil {
 		return ""
 	}
-	data, err := json.Marshal([]any{digest, r.Launch, r.Deployment, r.Origin, claim})
-	if err != nil {
-		return ""
-	}
-	return sum(data)
+	return sum(payload)
 }
 
 // Never serialize the unfiltered controller inventory. Preserve competing
 // charges for this worker by refusing a selection with unresolved conflicts.
 func (r SpotRecord) selection(candidate fleet.Candidate) (fleet.Candidate, error) {
 	inv, binding := candidate.Inventory, r.Binding
-	if inv.StoreUnavailable || !proto.Equal(inv.Policy, r.Deployment.Pins.Policy) {
+	if inv.StoreUnavailable || !withinOutputs(candidate.Profile.Outputs, inv.OutputCap) ||
+		!proto.Equal(inv.Policy, r.Deployment.Pins.Policy) {
 		return fleet.Candidate{}, ErrApprovalStale
 	}
 	for _, record := range inv.Facts.Leases {
@@ -636,16 +724,36 @@ func (r SpotRecord) selection(candidate fleet.Candidate) (fleet.Candidate, error
 	}) {
 		return fleet.Candidate{}, ErrApprovalStale
 	}
+	candidate.RouteID = ""
 	candidate.Inventory = fleet.Inventory{
 		Hosts:     hosts,
 		Policy:    inv.Policy,
-		Known:     inv.Known,
-		OutputCap: inv.OutputCap,
+		Known:     spotCatalog(candidate.Profile),
+		OutputCap: candidate.Profile.Outputs,
 		Classes:   classes,
 		Routes:    []fleet.Reach{reach},
 		Facts:     fleet.Facts{Origin: inv.Facts.Origin, Providers: providers},
 	}
 	return candidate, nil
+}
+
+func spotCatalog(profile fleet.Profile) fleet.Catalog {
+	capabilities := profile.Capabilities
+	known := fleet.Catalog{
+		Platforms: []string{capabilities.Platform},
+		Tools:     capabilities.Tools,
+		Entries:   []string{profile.Toolchain.Entry},
+	}
+	if capabilities.GPU != "" {
+		known.GPUs = []string{capabilities.GPU}
+	}
+	if capabilities.ICD != "" {
+		known.ICDs = []string{capabilities.ICD}
+	}
+	if capabilities.Fork != "" {
+		known.Forks = []string{capabilities.Fork}
+	}
+	return known
 }
 
 // NewSpotJournal runs only in the controller. Derive the public binding
@@ -696,41 +804,60 @@ func forwardSpotExport(conn io.ReadWriter, in io.Reader, out io.Writer) error {
 	return nil
 }
 
-func (approval SpotApproval) active(ctx context.Context, binding ft.SpotBinding) bool {
+func (approval SpotApproval) active(ctx context.Context, binding *ft.SpotBinding) bool {
 	work := approval.Work
 	intent, err := approval.Ports.Intent(
 		ctx,
 		ft.Key{RequestID: binding.Fence.RequestId, AttemptID: binding.Fence.AttemptId},
 	)
-	if err != nil || !proto.Equal(intent.Plan.Fence, binding.Fence) || !ft.MatchesGrant(binding.Fence, intent.Grant) ||
+	manifest := intent.Plan.Manifest
+	digest, hashErr := ft.ManifestSHA256(manifest)
+	if err != nil || hashErr != nil || digest != binding.Fence.ManifestSha256 || intent.CancelRequested ||
+		!proto.Equal(manifest.Pins, work.Request.GetPins()) || !proto.Equal(manifest.Origin, binding.Origin) ||
+		!slices.Equal(manifest.Argv, work.Request.GetArgv()) ||
+		manifest.GetTool().GetClosureSha256() != work.ClosureSHA256 ||
+		!proto.Equal(intent.Plan.Fence, binding.Fence) || !liveSpotGrant(intent.Grant, *binding) ||
 		intent.Route != binding.Route ||
 		!proto.Equal(intent.Grant.Request, work.Request) ||
 		!slices.Equal(intent.Grant.Lease.GetLease().GetDeviceIds(), approval.Candidate.DeviceIDs) {
 		return false
 	}
-	return true
+	return ft.BindSpotGrant(binding, intent.Grant) == nil
 }
 
-func (approval SpotApproval) validateWork(record SpotRecord) (Project, Rule, error) {
+func liveSpotGrant(grant ft.Grant, b ft.SpotBinding) bool {
+	lease, fence := grant.Lease.GetLease(), b.Fence
+	ruling := grant.Ruling.GetRuling()
+	if ruling.GetDecision() != fv.FleetDecision_FLEET_DECISION_GRANT || ruling.BoardId != fence.BoardId ||
+		ruling.BoardGeneration != fence.GetBoardGeneration() {
+		return false
+	}
+	return ft.MatchesGrant(fence, grant) && lease != nil && !lease.Released &&
+		lease.RulingId == fence.RulingId && lease.GrantId == fence.GrantId &&
+		lease.HolderId == fence.HolderId && proto.Equal(lease.Machine, fence.Machine)
+}
+
+func (approval SpotApproval) validateWork(record SpotRecord) (string, Rule, error) {
 	work, binding := approval.Work, record.Binding
 	project, err := approval.Policy.Project(record.Origin, work.Binding.Selection.Repository)
 	if err != nil {
-		return Project{}, Rule{}, err
+		return "", Rule{}, err
 	}
 	rule, err := project.Select(work.Binding.Argv)
 	if err != nil || !approval.Policy.bound(record.Origin, work.Binding, project, rule) {
-		return Project{}, Rule{}, ErrApprovalStale
+		return "", Rule{}, ErrApprovalStale
 	}
 	verified, err := approval.Policy.resolveProfile(work.Job, project, rule, work.Resolution, work.Request)
 	if err != nil || work.Resolution.Manifest == nil ||
 		!reflect.DeepEqual(verified.Profile, approval.Candidate.Profile) ||
 		!slices.Contains(verified.Profile.Routes, binding.Route) {
-		return Project{}, Rule{}, ErrApprovalStale
+		return "", Rule{}, ErrApprovalStale
 	}
-	if _, err = verified.Policy(binding.Worker, approval.Local); err != nil {
-		return Project{}, Rule{}, err
+	policy, err := verified.Policy(binding.Worker, approval.Local)
+	if err != nil {
+		return "", Rule{}, err
 	}
-	return project, rule, nil
+	return policy.Tool.Project, rule, nil
 }
 
 func (r SpotRecord) reach(inv fleet.Inventory) ([]fleet.Class, []fleet.Provider) {
@@ -750,6 +877,8 @@ func (r SpotRecord) reach(inv fleet.Inventory) ([]fleet.Class, []fleet.Provider)
 		}
 	}
 	if len(classes) != 1 || len(providers) != 1 || len(providers[0].Instances) != 1 || classes[0].Launcher == "" ||
+		providers[0].Launcher != classes[0].Launcher ||
+		!proto.Equal(providers[0].Instances[0].Machine, binding.Worker.Machine) ||
 		!slices.ContainsFunc(
 			inv.Hosts,
 			func(h fleet.Authority) bool { return h.Name == classes[0].Launcher && h.LaunchedClass == "" },

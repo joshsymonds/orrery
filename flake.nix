@@ -130,7 +130,16 @@
             store = {}
             i = 0
             while i < len(lines):
-                store[lines[i]] = lines[i+1].removeprefix("sha256:")
+                algorithm, value = lines[i+1].split(":", 1)
+                assert algorithm == "sha256"
+                if len(value) == 52:
+                    # Nix base32 prints the high bits of a little-endian hash first.
+                    alphabet = "0123456789abcdfghijklmnpqrsvwxyz"
+                    number = 0
+                    for digit in value:
+                        number = number * 32 + alphabet.index(digit)
+                    value = number.to_bytes(32, "little").hex()
+                store[lines[i]] = value
                 assert len(store[lines[i]]) == 64
                 i += 5 + int(lines[i+4])
             inputs["Store"] = store
@@ -167,13 +176,11 @@
             PY
           '';
 
-        in
-        {
           # The web page is bundled before the Go build and replaces the committed stub in the build's own copy of
           # internal/webui/dist, so the binary embeds the built page. scripts/build-web.sh is the one bundle command.
           # nixpkgs' buildGoModule takes its toolchain from the `go` it was called with, so the per-call `go` alone
           # leaves the build on the default Go; the override makes the toolchain go_1_27 as well.
-          default = (pkgs.buildGoModule.override { go = pkgs.go_1_27; }) {
+          compiled = (pkgs.buildGoModule.override { go = pkgs.go_1_27; }) {
             pname = "orrery";
             version = "0.0.0";
             src = ./.;
@@ -230,13 +237,6 @@
               printf 'orrery-fleet-runtime-v1 %s %s %s %s %s\n' \
                 '${pkgs.stdenv.hostPlatform.system}' 1 "$(cat "$out/share/orrery/commit")" \
                 "''${helper%% *}" "''${runner%% *}" > "$out/share/orrery/fleet-runtime"
-              cp ${fleetTools}/fleet-* "$out/share/orrery/"
-              for file in ${pkgs.lib.escapeShellArgs entryFiles}; do
-                install -Dm444 "${./.}/$file" "$out/share/orrery/entry/$file"
-              done
-              bootstrap=$(sha256sum < "$out/share/orrery/fleet-bootstrap")
-              disclosure=$(sha256sum < "$out/share/orrery/fleet-disclosure")
-              printf '%s %s\n' "''${bootstrap%% *}" "''${disclosure%% *}" >> "$out/share/orrery/fleet-runtime"
             '';
             # The build records the commit it was built from, one line with the full commit id, or an empty file for a
             # tree with no commit, such as a dirty one. A release's update step reads it beside a running unit's exe
@@ -250,6 +250,22 @@
                 printf '%s' ${pkgs.lib.escapeShellArg commit} > "$out/share/orrery/commit"
               '';
           };
+        in
+        {
+          # Keep buildGoModule's compiler-reference check on the executables.
+          # Only the fleet closure metadata intentionally names the Go compiler.
+          default = if !pkgs.stdenv.hostPlatform.isLinux then compiled else
+            pkgs.runCommand compiled.name { } ''
+              cp -a ${compiled} "$out"
+              chmod u+w "$out/share/orrery" "$out/share/orrery/fleet-runtime"
+              cp ${fleetTools}/fleet-* "$out/share/orrery/"
+              for file in ${pkgs.lib.escapeShellArgs entryFiles}; do
+                install -Dm444 "${./.}/$file" "$out/share/orrery/entry/$file"
+              done
+              bootstrap=$(sha256sum < "$out/share/orrery/fleet-bootstrap")
+              disclosure=$(sha256sum < "$out/share/orrery/fleet-disclosure")
+              printf '%s %s\n' "''${bootstrap%% *}" "''${disclosure%% *}" >> "$out/share/orrery/fleet-runtime"
+            '';
         }
       );
 

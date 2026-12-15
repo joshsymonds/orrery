@@ -45,6 +45,8 @@ func (s ServiceIdentity) Valid() bool {
 
 // SpotBinding is private installation data. No field comes from journal traffic.
 type SpotBinding struct {
+	GrantSHA256        string            `json:"grantSha256,omitempty"`
+	Seal               []byte            `json:"seal,omitempty"`
 	Approval           string            `json:"approval,omitempty"`
 	Fence              *wire.Fence       `json:"fence"`
 	Verifier           ed25519.PublicKey `json:"verifier"`
@@ -59,6 +61,7 @@ type SpotBinding struct {
 }
 
 func (b SpotBinding) snapshot() SpotBinding {
+	b.Seal = append([]byte(nil), b.Seal...)
 	b.Fence = proto.CloneOf(b.Fence)
 	b.Verifier = append(ed25519.PublicKey(nil), b.Verifier...)
 	b.Controller = b.Controller.Snapshot()
@@ -365,8 +368,31 @@ func (l *SpotController[S]) Exchange(ctx context.Context) (S, error) {
 	return l.stream(session), nil
 }
 
+// BindSpotGrant commits the complete journal grant, including the request and
+// lease contents that cannot be inferred from the fence identifiers.
+func BindSpotGrant(binding *SpotBinding, grant Grant) error {
+	if binding.Fence == nil || !matchesGrant(grant, binding.Fence) {
+		return errWorkerAuthority
+	}
+	var parts []byte
+	for _, message := range []proto.Message{grant.Request, grant.Board, grant.Ruling, grant.Lease, grant.Attempt} {
+		digest, err := messageDigest(message)
+		if err != nil {
+			return err
+		}
+		parts = append(parts, digest...)
+	}
+	digest := outputSHA(parts)
+	if binding.Approval != "" && binding.GrantSHA256 != digest {
+		return errWorkerAuthority
+	}
+	binding.GrantSHA256 = digest
+	return nil
+}
+
 func (b SpotBinding) matches(in Intent) bool {
-	return proto.Equal(b.Fence, in.Plan.Fence) && proto.Equal(b.Origin, in.Grant.Request.Origin) &&
+	return (b.Approval == "" || BindSpotGrant(&b, in.Grant) == nil) && proto.Equal(b.Fence, in.Plan.Fence) &&
+		proto.Equal(b.Origin, in.Grant.Request.Origin) &&
 		b.Route == in.Route &&
 		proto.Equal(b.Worker.Machine, in.Plan.Fence.Machine)
 }
@@ -389,7 +415,23 @@ func NewSpotSigner(binding SpotBinding) (*SpotSigner, error) {
 	if err != nil || !binding.valid() {
 		return nil, errWorkerAuthority
 	}
+	binding.Seal = nil
+	if binding.Approval != "" {
+		binding.Seal = ed25519.Sign(key, binding.approvalMessage())
+	}
 	return &SpotSigner{binding.snapshot(), key}, nil
+}
+
+func (b SpotBinding) approvalMessage() []byte {
+	b.Seal = nil
+	return []byte("orrery-spot-approval/1 " + b.SessionID())
+}
+
+// SignedApproval checks the controller commitment under the bootstrap verifier.
+// Every live journal response additionally authenticates the entire session.
+func (b SpotBinding) SignedApproval() bool {
+	return b.valid() && b.Approval != "" && validSHA256(b.GrantSHA256) &&
+		ed25519.Verify(b.Verifier, b.approvalMessage(), b.Seal)
 }
 
 // Binding returns only the public bootstrap data.
@@ -431,10 +473,12 @@ func (b SpotBinding) Valid() bool { return b.valid() }
 // SameDeployment compares the independent service and route pins. The
 // controller supplies the ephemeral verifier separately during bootstrap.
 func (b SpotBinding) SameDeployment(peer SpotBinding) bool {
-	return b.Approval == peer.Approval && b.ControlService == peer.ControlService &&
+	return b.GrantSHA256 == peer.GrantSHA256 && b.Approval == peer.Approval &&
+		b.ControlService == peer.ControlService &&
 		b.DestinationService == peer.DestinationService && sameOwner(b.Controller, peer.Controller) &&
 		sameOwner(b.Worker, peer.Worker) && proto.Equal(b.Origin, peer.Origin) &&
-		b.Route == peer.Route && b.Host == peer.Host
+		b.Route == peer.Route &&
+		b.Host == peer.Host
 }
 
 // ServeSession is the controller end of an authenticated origin handoff.
@@ -516,8 +560,9 @@ func RelaySpotRead(ctx context.Context, worker EvidenceStream, control SpotSessi
 // Authorizes checks the complete public bootstrap fence before opening
 // an export connection. The destination still reads its own signed evidence.
 func (b SpotBinding) Authorizes(in Execution) bool {
-	return b.valid() && b.Route == in.Route && proto.Equal(b.Origin, in.Grant.Request.GetOrigin()) &&
-		in.Binding.RequestID == b.Fence.RequestId && matchesGrant(in.Grant, b.Fence)
+	return b.SignedApproval() && BindSpotGrant(&b, in.Grant) == nil && b.Route == in.Route &&
+		proto.Equal(b.Origin, in.Grant.Request.GetOrigin()) &&
+		in.Binding.RequestID == b.Fence.RequestId
 }
 
 // InstallSpotRelease runs on the authenticated origin. The receiver has a

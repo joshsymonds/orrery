@@ -158,20 +158,7 @@ func (d PolicyDeployment) Resolve(ctx context.Context, origin fleet.Authority, j
 }
 
 func (d PolicyDeployment) bound(origin fleet.Authority, binding fleet.Binding, project Project, rule Rule) bool {
-	return d.boundPolicy(origin, binding, project, rule, nil)
-}
-
-func (d PolicyDeployment) boundPolicy(
-	origin fleet.Authority,
-	binding fleet.Binding,
-	project Project,
-	rule Rule,
-	scoped *fleetv1.FleetComponent,
-) bool {
 	policy, catalog, err := d.Pins()
-	if scoped != nil {
-		policy = scoped
-	}
 	selection, checkout := binding.Selection, binding.Checkout
 	return err == nil && proto.Equal(policy, binding.Policy) && proto.Equal(catalog, binding.Capabilities) &&
 		checkout.Host == origin.Name && checkout.BootID == origin.BootID && checkout.Mapping == origin.Mapping &&
@@ -284,15 +271,15 @@ func (w Work) explicit(ctx context.Context, policy fleettransport.Policy) error 
 // SiteWork is read from protected destination state. Resolution is the
 // independently installed declaration and approved job pins, never a manifest.
 type SiteWork struct {
-	scopedPolicy *fleetv1.FleetComponent
-	BuildLimits  Limits // private job disclosure approval, independent of local limits
-	Deployment   PolicyDeployment
-	Origin       fleet.Authority
-	Job          Job
-	Resolution   fleet.Resolution
-	Local        LocalPolicy
-	Candidate    fleet.Candidate
-	Endpoint     fleettransport.Endpoint
+	spot        *SpotRecord
+	BuildLimits Limits // private job disclosure approval, independent of local limits
+	Deployment  PolicyDeployment
+	Origin      fleet.Authority
+	Job         Job
+	Resolution  fleet.Resolution
+	Local       LocalPolicy
+	Candidate   fleet.Candidate
+	Endpoint    fleettransport.Endpoint
 }
 
 // Site rebuilds destination authorization without trusting controller policy.
@@ -308,7 +295,7 @@ func (site SiteWork) work(req *fleetv1.FleetRequest) (Work, error) {
 		return Work{}, err
 	}
 	rule, err := project.Select(binding.Argv)
-	if err != nil || !site.Deployment.boundPolicy(site.Origin, binding, project, rule, site.scopedPolicy) {
+	if err != nil || !site.Deployment.bound(site.Origin, binding, project, rule) {
 		return Work{}, errors.New("changed destination approval")
 	}
 	return site.Deployment.resolveProfile(site.Job, project, rule, site.Resolution, req)
@@ -321,6 +308,13 @@ func (site SiteWork) matches(grant fleettransport.Grant, route fleet.Route) bool
 		candidate.Route == route && slices.Contains(candidate.Profile.Routes, route) &&
 		proto.Equal(candidate.Origin, grant.Request.Origin) && proto.Equal(candidate.Destination, host.Machine) &&
 		proto.Equal(lease.GetMachine(), host.Machine) && slices.Equal(candidate.DeviceIDs, lease.GetDeviceIds())
+}
+
+func (site SiteWork) grantedWork(ctx context.Context, grant fleettransport.Grant) (Work, error) {
+	if site.spot != nil {
+		return site.spot.verifiedWork(ctx, grant, site)
+	}
+	return site.work(grant.Request)
 }
 
 // Current rebuilds local authorization for every phase.
@@ -341,23 +335,36 @@ func (s Site) Current(
 			return fleettransport.Access{}, publicationErr
 		}
 	}
-	work, err := site.work(grant.Request)
+	work, err := site.grantedWork(ctx, grant)
 	if err != nil || !reflect.DeepEqual(site.Candidate.Profile, work.Profile) {
 		return fleettransport.Access{}, errors.New("local work changed")
 	}
-	policy, err := work.Policy(site.Endpoint.Worker, site.Local)
+	policy, err := site.grantedPolicy(work, grant)
 	if err != nil {
 		return fleettransport.Access{}, err
 	}
+	return fleettransport.Access{Candidate: site.Candidate, Endpoint: site.Endpoint, Policy: policy}, nil
+}
+
+func (site SiteWork) grantedPolicy(work Work, grant fleettransport.Grant) (fleettransport.Policy, error) {
+	policy, err := work.Policy(site.Endpoint.Worker, site.Local)
+	if err != nil {
+		return fleettransport.Policy{}, err
+	}
+	if site.spot != nil {
+		// The signed project key was derived with the private repository and
+		// common directory. The owner cannot recompute it from logical paths.
+		policy.Tool.Project = work.Binding.Selection.Repository
+	}
 	if toolErr := work.localTools(grant, &policy); toolErr != nil {
-		return fleettransport.Access{}, toolErr
+		return fleettransport.Policy{}, toolErr
 	}
 	for _, id := range site.Candidate.DeviceIDs {
 		if len(policy.Devices[id]) == 0 {
-			return fleettransport.Access{}, errors.New("device outside local scope")
+			return fleettransport.Policy{}, errors.New("device outside local scope")
 		}
 	}
-	return fleettransport.Access{Candidate: site.Candidate, Endpoint: site.Endpoint, Policy: policy}, nil
+	return policy, nil
 }
 
 const blobKind = "blob"
