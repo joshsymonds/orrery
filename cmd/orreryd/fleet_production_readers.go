@@ -457,8 +457,7 @@ func productionController(
 		out.Unavailable["heartbeat"] = errors.New("missing fixed host heartbeat keeper")
 	}
 	if out.Spot != nil && connections.SpotObservation == nil {
-		out.Unavailable["spot/measurement"] = errors.New("missing protected spot measurements")
-		out.Spot = nil
+		readers.connections.SpotObservation = readers.observeSpot
 	}
 	readers.spot = SpotInstallation{
 		Provider:      out.Provider,

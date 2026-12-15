@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
@@ -198,4 +199,72 @@ func openSession(cmd *exec.Cmd, fence *wire.Fence) (*sessionLink, error) {
 		return nil, errRoute
 	}
 	return &sessionLink{cmd: cmd, in: in, out: out, fence: proto.CloneOf(fence)}, nil
+}
+
+// SpotReadiness performs local recovery under the owner lifetime lock without
+// publishing a handoff socket. No journal or work authority is installed.
+func SpotReadiness(ctx context.Context, root string, auth DestinationAuthority, host fleet.Authority, pins fleet.ExecutionPins) (fleet.OwnerStatus, error) {
+	if host.LaunchedClass == "" || host.Controller || !host.Worker || auth.Clock == nil || auth.Sample == nil || privateDirectory(root, false) != nil {
+		return fleet.OwnerStatus{}, errWorkerAuthority
+	}
+	dir, err := outputRoot(root, false)
+	if err != nil {
+		return fleet.OwnerStatus{}, errResidue
+	}
+	defer dir.Close()
+	lock, err := directoryAt(dir.fd(), "owner", true)
+	if err != nil {
+		return fleet.OwnerStatus{}, errResidue
+	}
+	defer lock.Close()
+	if !lock.private() || unix.Flock(lock.fd(), unix.LOCK_EX|unix.LOCK_NB) != nil || !spotSettled(ctx, root, nil) {
+		return fleet.OwnerStatus{}, errResidue
+	}
+	local := &DestinationAuthority{Clock: auth.Clock, Sample: auth.Sample, Site: measurementOnly{},
+		Evidence: func(context.Context, Key) (OwnerEvidence, error) { return OwnerEvidence{}, errWorkerAuthority }}
+	service := &OwnerService{auth: local, host: host.Snapshot(), pins: copyPins(pins), done: ctx.Done()}
+	if _, err = NewWorker(ctx, WorkerConfig{Authority: local, PrivateRoot: root, Clock: auth.Clock}); err != nil {
+		return fleet.OwnerStatus{}, err
+	}
+	return service.Owner(ctx)
+}
+
+type measurementOnly struct{}
+
+func (measurementOnly) Current(context.Context, Grant, fleet.Route) (Access, error) {
+	return Access{}, errWorkerAuthority
+}
+
+// A new session may recover the exact pending attempt, never take over
+// another attempt's marker, unresolved launch or incomplete cleanup.
+func spotSettled(ctx context.Context, root string, fence *wire.Fence) bool {
+	files := ownershipFiles{root}
+	keys, err := files.List(ctx)
+	if err != nil {
+		return false
+	}
+	for _, key := range keys {
+		record, _, loadErr := files.Load(ctx, key)
+		if loadErr != nil || (!proto.Equal(record.Plan.Fence, fence) && (record.Cleanup == nil || !record.Cleanup.BusyReleased)) {
+			return false
+		}
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return false
+	}
+	var prefix string
+	if fence != nil {
+		digest, digestErr := messageDigest(fence)
+		if digestErr != nil {
+			return false
+		}
+		prefix = "busy-" + digest + "-"
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "busy-") && (prefix == "" || !strings.HasPrefix(entry.Name(), prefix)) {
+			return false
+		}
+	}
+	return ctx.Err() == nil
 }
