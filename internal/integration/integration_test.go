@@ -1599,7 +1599,7 @@ func TestOrrerydForgetsPaneOnSessionEnd(t *testing.T) {
 	// The sentinel is a distinct session on a second pane of the same server, node and registry. The node processes
 	// updates serially, so once the sentinel's waiting state is applied, the original pane's session end has been
 	// processed, and its Forget with it. The original pane stays unbound.
-	sentinelPane := splitPane(t, client, pane, "sleep 300")
+	sentinelPane := splitPane(t, client, pane, "cat")
 	sentinel := startClaudeSession(t, client, dir, sentinelPane, dir)
 	sentinel.appendTranscript(t,
 		toolUseLine(t, "toolu_sentinel", "example-sentinel-tool", map[string]any{"command": "example"}))
