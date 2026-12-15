@@ -75,6 +75,12 @@ type epicKickArgs struct {
 	Text string `json:"text" jsonschema:"the caller's words, which the planner reads at the change's next plan run"`
 }
 
+type upgradeProofArgs struct {
+	ID     string `json:"id"`
+	Base   string `json:"base"   jsonschema:"full reviewed origin commit already adopted by the Change"`
+	Reason string `json:"reason"`
+}
+
 // epicTakeMainArgs is the arguments of change_take_main, described for its input schema. Reason says why the epic takes
 // origin's default branch now, and is recorded on the epic's decision.
 type epicTakeMainArgs struct {
@@ -114,7 +120,7 @@ type epicEscalateArgs struct {
 
 // epicInputs holds the input schema of each epic tool, by the arguments it takes.
 type epicInputs struct {
-	create, id, get, list, answer, follow, retry, kick, takeMain, release, close, amend, escalate json.RawMessage
+	create, id, get, list, answer, follow, retry, kick, takeMain, upgrade, release, close, amend, escalate json.RawMessage
 }
 
 // epicToolInputs returns the input schemas of the epic tools.
@@ -143,6 +149,9 @@ func epicToolInputs() (epicInputs, error) {
 		return epicInputs{}, err
 	}
 	if in.kick, err = argumentSchema[epicKickArgs](nil); err != nil {
+		return epicInputs{}, err
+	}
+	if in.upgrade, err = argumentSchema[upgradeProofArgs](nil); err != nil {
 		return epicInputs{}, err
 	}
 	if in.takeMain, err = argumentSchema[epicTakeMainArgs](nil); err != nil {
@@ -316,6 +325,7 @@ func epicControlTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 			Handler:     epicKickHandler(epics),
 		},
 		epicTakeMainTool(epics, in),
+		epicUpgradeProofTool(epics, in),
 		{
 			Name: "change_release",
 			Description: "Release a change by id. A stopped release resumes at its first unfinished step. " +
@@ -635,5 +645,28 @@ func epicReleaseHandler(epics enginev1connect.EpicsClient) ToolHandler {
 		}
 		change := releaseChange()
 		return epicAck(released.Msg.GetEpic(), req.GetId(), change), nil
+	}
+}
+
+func upgradeProofHandler(epics enginev1connect.EpicsClient) ToolHandler {
+	return func(ctx context.Context, call Call) (ToolResult, error) {
+		var req v1.UpgradeProofEpicRequest
+		if err := decodeProto(call.Arguments, &req); err != nil {
+			return ToolResult{}, err
+		}
+		asked, err := epics.UpgradeProofEpic(ctx, connect.NewRequest(&req))
+		if err != nil {
+			return toolFailure(err), nil
+		}
+		return epicAck(asked.Msg.GetEpic(), req.GetId(), "adopted proof policy for future writer gates"), nil
+	}
+}
+
+func epicUpgradeProofTool(epics enginev1connect.EpicsClient, in epicInputs) Tool {
+	return Tool{
+		Name:        "change_upgrade_proof",
+		Description: "Adopt reviewed proof policy for future writer gates of a legacy Change. Requires the owner or current steering Director. Keeps existing steps, evidence and release checks. Returns a short acknowledgement, not the stored change: the change id, its phase and one line naming what changed.",
+		InputSchema: in.upgrade,
+		Handler:     upgradeProofHandler(epics),
 	}
 }

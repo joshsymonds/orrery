@@ -278,6 +278,9 @@ func activationWithPeerPolicy(
 	}
 	rows := make([]store.ChangeRow, 1, 1+len(peers))
 	rows[0] = row
+	if stages == nil && peerStages == nil {
+		rows[0].ProofPin = nil
+	}
 	for _, peer := range peers {
 		extra := row
 		extra.ID = peer
@@ -302,6 +305,10 @@ func activationWithPeerPolicy(
 		t.Fatal(err)
 	}
 	if len(peers) > 0 || len(gates) > 0 {
+		return row
+	}
+	if stages == nil && peerStages == nil {
+		planActivationTask(t, p, id)
 		return row
 	}
 	t.Run("planned task", func(t *testing.T) { activationTask(t, p, id, pin.Base) })
@@ -735,7 +742,7 @@ func completeProductionProof(
 	}
 }
 
-func activationTask(t *testing.T, service *productionStages, id, base string) {
+func planActivationTask(t *testing.T, service *productionStages, id string) {
 	t.Helper()
 	ctx := t.Context()
 	turn, err := service.st.ClaimTurn(ctx, id, routingNow())
@@ -748,6 +755,11 @@ func activationTask(t *testing.T, service *productionStages, id, base string) {
 	if err = service.st.CompleteTurn(ctx, id, turn.Seq, planned, routingNow()); err != nil {
 		t.Fatal(err)
 	}
+}
+func activationTask(t *testing.T, service *productionStages, id, base string) {
+	t.Helper()
+	planActivationTask(t, service, id)
+	ctx := t.Context()
 	epic, err := service.st.Epic(ctx, id)
 	if err != nil {
 		t.Fatal(err)
@@ -1056,5 +1068,57 @@ func TestRecoveryRole(t *testing.T) {
 	)
 	if name, err := p.recoveryRole(); err != nil || name != "recovery" {
 		t.Fatal(name, err)
+	}
+}
+
+func TestUpgradeWriterGateResolution(t *testing.T) {
+	ctx := t.Context()
+	p, pin, stages, _ := productionFixture(t)
+	initial := activationChange(t, p, pin, nil)
+	row, err := p.st.Epic(ctx, initial.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := row.Tasks[0]
+	req := enginehost.TaskProofRequest{
+		Change:     row.ID,
+		Task:       "T1",
+		Stage:      enginehost.TaskGate,
+		Gate:       "check_changed",
+		Base:       row.Base,
+		Version:    task.Version,
+		Generation: task.Generation,
+		Try:        1,
+		Slot:       new(uint32),
+	}
+	before, err := p.ResolveTaskProof(ctx, req)
+	if err != nil || !before.Unbound {
+		t.Fatal("original gate", before, err)
+	}
+	row.ProofPin, row.ProofStages = pin, stages
+	if err = p.st.UpgradeWriterProof(
+		ctx,
+		row,
+		"checked main",
+		store.Maker{By: store.MakerOwner},
+		row.Created,
+	); err != nil {
+		t.Fatal(err)
+	}
+	gate, err := p.ResolveTaskProof(ctx, req)
+	if err != nil || gate.Unbound || len(gate.Obligations) == 0 || gate.Spec.PolicyDigest != stages.SHA256 {
+		t.Fatal("writer proof unavailable", gate, err)
+	}
+	older := req
+	older.Base = buildWiringGit(t, pin.Repository, "rev-parse", pin.Base+"^")
+	legacy, legacyErr := p.ResolveTaskProof(ctx, older)
+	if legacyErr != nil || !legacy.Unbound {
+		t.Fatalf("pre-upgrade task switched policy: %v", legacyErr)
+	}
+	req.Stage = enginehost.TaskBaseline
+	req.Gate = ""
+	baseline, err := p.ResolveTaskProof(ctx, req)
+	if err != nil || !baseline.Unbound {
+		t.Fatal("changed existing evidence", baseline, err)
 	}
 }

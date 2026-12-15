@@ -34,6 +34,8 @@ const testEpicID = "demo-0a1b2c3/epic-login"
 
 // fakeEpics answers the epic commands with the configured replies and records each request.
 type fakeEpics struct {
+	upgradeReply *v1.UpgradeProofEpicResponse
+	upgrades     []*v1.UpgradeProofEpicRequest
 	mu           sync.Mutex
 	creates      []*v1.CreateEpicRequest
 	gets         []*v1.GetEpicRequest
@@ -245,6 +247,19 @@ func (f *fakeEpics) KickEpic(
 		return nil, f.err
 	}
 	return connect.NewResponse(f.kickReply), nil
+}
+
+func (f *fakeEpics) UpgradeProofEpic(
+	_ context.Context,
+	req *connect.Request[v1.UpgradeProofEpicRequest],
+) (*connect.Response[v1.UpgradeProofEpicResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.upgrades = append(f.upgrades, req.Msg)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return connect.NewResponse(f.upgradeReply), nil
 }
 
 func (f *fakeEpics) TakeMainEpic(

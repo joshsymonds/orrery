@@ -294,6 +294,7 @@ func TestMCPServesStepToolsOverDaemon(t *testing.T) {
 		"change_steer",
 		"change_stop",
 		"change_take_main",
+		"change_upgrade_proof",
 		"command_metrics",
 		"contract_draft",
 		"contract_get",

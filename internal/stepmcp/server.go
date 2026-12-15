@@ -163,6 +163,7 @@ func mutatingTool(name string) bool {
 	case "step_start", "step_stop", "step_resume",
 		changeCreateTool, "change_answer", "change_pause", "change_resume", "change_stop", "change_retry", "change_kick", "change_release",
 		"change_close", "change_amend", "change_escalate", "change_steer", "change_take_main",
+		"change_upgrade_proof",
 		"contract_propose", "contract_draft", "contract_revise", contractAcceptTool, "contract_set_aside",
 		"contract_reopen", "failure_set", "plan_decide",
 		"design_create", "design_idea", "design_order", "design_research", "design_reproduce",

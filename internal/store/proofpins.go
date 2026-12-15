@@ -31,6 +31,7 @@ func validatePreparedOverrides(row ChangeRow, change *v1.DeliveryChange) error {
 
 type executionPin struct {
 	proof.Pin
+	Writer *WriterUpgrade  `json:"writer,omitempty"`
 	Stages *proof.StagePin `json:"stages,omitempty"`
 }
 
@@ -50,7 +51,7 @@ func insertProofPin(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow
 	if err := pin.Validate(); err != nil {
 		return fmt.Errorf("invalid proof pin: %w", err)
 	}
-	data, err := json.Marshal(executionPin{*pin, row.ProofStages})
+	data, err := json.Marshal(executionPin{Pin: *pin, Stages: row.ProofStages, Writer: row.WriterUpgrade})
 	if err != nil {
 		return fmt.Errorf("encode pin: %w", err)
 	}
@@ -92,6 +93,14 @@ func loadProofPin(ctx context.Context, queries *sqlcgen.Queries, row *ChangeRow)
 			return fmt.Errorf("read policy: %w", err)
 		}
 	}
-	row.ProofPin, row.ProofStages = &pin.Pin, pin.Stages
+	if pin.Writer != nil {
+		if pin.Stages != nil || pin.Writer.AgreementBase == "" {
+			return proof.ErrIntegrity
+		}
+		if _, err = pin.Writer.Policy.Policy(&pin.Pin); err != nil {
+			return fmt.Errorf("read writer policy: %w", err)
+		}
+	}
+	row.ProofPin, row.ProofStages, row.WriterUpgrade = &pin.Pin, pin.Stages, pin.Writer
 	return nil
 }

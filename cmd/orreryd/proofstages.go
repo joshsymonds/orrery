@@ -113,6 +113,9 @@ func (p *productionStages) agreement(
 			break
 		}
 	}
+	if epic.WriterUpgrade != nil {
+		spec.AgreementBase = epic.WriterUpgrade.AgreementBase
+	}
 	for _, member := range delivery.Plan.GetChanges() {
 		if member.Id == epic.ID {
 			spec.Authorized = revision(member.AuthorizedVersion, member.AuthorizedPlan)
@@ -164,6 +167,9 @@ func (p *productionStages) ResolveTaskProof(
 	if err != nil {
 		return nil, fmt.Errorf("proof task: %w", err)
 	}
+	if bindErr := p.bindWriterUpgrade(ctx, &epic, req); bindErr != nil {
+		return nil, bindErr
+	}
 	if epic.ProofStages == nil {
 		return &enginehost.TaskProofPlan{Unbound: true}, nil
 	}
@@ -172,12 +178,7 @@ func (p *productionStages) ResolveTaskProof(
 		return nil, fmt.Errorf("proof policy: %w", err)
 	}
 	var plan enginehost.TaskProofPlan
-	for _, binding := range policy.Bindings {
-		if binding.Stage == req.Stage && binding.Gate == req.Gate {
-			plan.Binding = binding
-			break
-		}
-	}
+	plan.Binding = taskStageBinding(policy, req)
 	if plan.Binding.Stage == "" {
 		if req.Stage == enginehost.TaskGate &&
 			!slices.ContainsFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Gate == req.Gate }) {
@@ -339,6 +340,9 @@ func (p *productionStages) prepareProject(
 	epic, err := p.st.Epic(ctx, spec.Change)
 	if err != nil {
 		return project, fmt.Errorf("recipe owner: %w", err)
+	}
+	if epic.WriterUpgrade != nil && key.Stage == enginehost.TaskGate && spec.WriterStep != "" {
+		epic.ProofStages = &epic.WriterUpgrade.Policy
 	}
 	if epic.ProofPin == nil || epic.ProofStages == nil || epic.ProofStages.SHA256 != spec.PolicyDigest ||
 		epic.ProofPin.SHA256 != spec.DeclarationDigest {
@@ -968,4 +972,37 @@ func (p *productionStages) proofLimit(ctx context.Context, epic store.ChangeRow,
 		return 0, fmt.Errorf("no command limit for proof gates %q at %s: %w", names, epic.Base, proof.ErrUnavailable)
 	}
 	return int64(limit / time.Second), nil
+}
+
+func (p *productionStages) bindWriterUpgrade(
+	ctx context.Context,
+	epic *store.ChangeRow,
+	req enginehost.TaskProofRequest,
+) error {
+	if epic.WriterUpgrade != nil && req.Stage == enginehost.TaskGate {
+		matches, matchErr := enginehost.WriterPolicyMatches(
+			ctx,
+			p.hosts,
+			epic.ProofPin,
+			&epic.WriterUpgrade.Policy,
+			req.Base,
+		)
+		if matchErr != nil {
+			return fmt.Errorf("writer gate: %w", matchErr)
+		}
+		if !matches {
+			return nil
+		}
+		epic.ProofStages = &epic.WriterUpgrade.Policy
+	}
+	return nil
+}
+
+func taskStageBinding(policy proof.StagePolicy, req enginehost.TaskProofRequest) proof.StageBinding {
+	for _, binding := range policy.Bindings {
+		if binding.Stage == req.Stage && binding.Gate == req.Gate {
+			return binding
+		}
+	}
+	return proof.StageBinding{}
 }

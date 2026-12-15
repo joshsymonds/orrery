@@ -511,6 +511,31 @@
     }
   },
   {
+    "name": "change_upgrade_proof",
+    "description": "Adopt reviewed proof policy for future writer gates of a legacy Change. Requires the owner or current steering Director. Keeps existing steps, evidence and release checks. Returns a short acknowledgement, not the stored change: the change id, its phase and one line naming what changed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string",
+          "description": "full reviewed origin commit already adopted by the Change"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "base",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "change_take_main",
     "description": "Ask a change that is still being built, by id, to take origin's default branch: record reason as a decision made by the caller. Once no batch of the change is being integrated, orrery merges origin's default branch into the change's stored base, runs every Done gate of the change and the capture of each Requirement that is green at the stored base on the merge, and moves the change's branch, stored base and base only when they pass. A merge that conflicts goes to a resolver step. A take that fails moves nothing and wakes the change's planner with why, naming the conflicted paths, and the change's steerer is told how each take ends. Tasks building on the old stored base compose onto the new one in their batch. The owner and any conversation may call it. Refused for a change in release or in a final phase. Returns a short acknowledgement, not the stored change: the change id, its phase and one line naming what changed.",
     "inputSchema": {

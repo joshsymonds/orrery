@@ -53,6 +53,8 @@ const (
 	EpicsRetryEpicProcedure = "/orrery.engine.v1.Epics/RetryEpic"
 	// EpicsKickEpicProcedure is the fully-qualified name of the Epics's KickEpic RPC.
 	EpicsKickEpicProcedure = "/orrery.engine.v1.Epics/KickEpic"
+	// EpicsUpgradeProofEpicProcedure is the fully-qualified name of the Epics's UpgradeProofEpic RPC.
+	EpicsUpgradeProofEpicProcedure = "/orrery.engine.v1.Epics/UpgradeProofEpic"
 	// EpicsTakeMainEpicProcedure is the fully-qualified name of the Epics's TakeMainEpic RPC.
 	EpicsTakeMainEpicProcedure = "/orrery.engine.v1.Epics/TakeMainEpic"
 	// EpicsFollowEpicsProcedure is the fully-qualified name of the Epics's FollowEpics RPC.
@@ -114,6 +116,8 @@ type EpicsClient interface {
 	// KickEpic records the owner's text on a stored epic as a decision and wakes its planner with it at the epic's next
 	// plan run, and returns the stored epic.
 	KickEpic(context.Context, *connect.Request[v1.KickEpicRequest]) (*connect.Response[v1.KickEpicResponse], error)
+	// UpgradeProofEpic opts future writer gates into the checked project policy.
+	UpgradeProofEpic(context.Context, *connect.Request[v1.UpgradeProofEpicRequest]) (*connect.Response[v1.UpgradeProofEpicResponse], error)
 	// TakeMainEpic asks a stored epic that is still being built to take origin's default branch, and returns the stored
 	// epic. The request is recorded with its reason as a decision by the caller. The engine carries it out once no batch of
 	// the epic is being integrated: it merges origin's default branch into the epic's stored base, checks the merge as it
@@ -222,6 +226,12 @@ func NewEpicsClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(epicsMethods.ByName("KickEpic")),
 			connect.WithClientOptions(opts...),
 		),
+		upgradeProofEpic: connect.NewClient[v1.UpgradeProofEpicRequest, v1.UpgradeProofEpicResponse](
+			httpClient,
+			baseURL+EpicsUpgradeProofEpicProcedure,
+			connect.WithSchema(epicsMethods.ByName("UpgradeProofEpic")),
+			connect.WithClientOptions(opts...),
+		),
 		takeMainEpic: connect.NewClient[v1.TakeMainEpicRequest, v1.TakeMainEpicResponse](
 			httpClient,
 			baseURL+EpicsTakeMainEpicProcedure,
@@ -293,26 +303,27 @@ func NewEpicsClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 
 // epicsClient implements EpicsClient.
 type epicsClient struct {
-	createEpic    *connect.Client[v1.CreateEpicRequest, v1.CreateEpicResponse]
-	getEpic       *connect.Client[v1.GetEpicRequest, v1.GetEpicResponse]
-	listEpics     *connect.Client[v1.ListEpicsRequest, v1.ListEpicsResponse]
-	answerEpic    *connect.Client[v1.AnswerEpicRequest, v1.AnswerEpicResponse]
-	pauseEpic     *connect.Client[v1.PauseEpicRequest, v1.PauseEpicResponse]
-	resumeEpic    *connect.Client[v1.ResumeEpicRequest, v1.ResumeEpicResponse]
-	stopEpic      *connect.Client[v1.StopEpicRequest, v1.StopEpicResponse]
-	retryEpic     *connect.Client[v1.RetryEpicRequest, v1.RetryEpicResponse]
-	kickEpic      *connect.Client[v1.KickEpicRequest, v1.KickEpicResponse]
-	takeMainEpic  *connect.Client[v1.TakeMainEpicRequest, v1.TakeMainEpicResponse]
-	followEpics   *connect.Client[v1.FollowEpicsRequest, v1.FollowEpicsResponse]
-	releaseEpic   *connect.Client[v1.ReleaseEpicRequest, v1.ReleaseEpicResponse]
-	closeEpic     *connect.Client[v1.CloseEpicRequest, v1.CloseEpicResponse]
-	amendEvidence *connect.Client[v1.AmendEvidenceRequest, v1.AmendEvidenceResponse]
-	escalateEpic  *connect.Client[v1.EscalateEpicRequest, v1.EscalateEpicResponse]
-	seeEpic       *connect.Client[v1.SeeEpicRequest, v1.SeeEpicResponse]
-	archiveRow    *connect.Client[v1.ArchiveRowRequest, v1.ArchiveRowResponse]
-	unarchiveRow  *connect.Client[v1.UnarchiveRowRequest, v1.UnarchiveRowResponse]
-	moveEpic      *connect.Client[v1.MoveEpicRequest, v1.MoveEpicResponse]
-	continueEpic  *connect.Client[v1.ContinueEpicRequest, v1.ContinueEpicResponse]
+	createEpic       *connect.Client[v1.CreateEpicRequest, v1.CreateEpicResponse]
+	getEpic          *connect.Client[v1.GetEpicRequest, v1.GetEpicResponse]
+	listEpics        *connect.Client[v1.ListEpicsRequest, v1.ListEpicsResponse]
+	answerEpic       *connect.Client[v1.AnswerEpicRequest, v1.AnswerEpicResponse]
+	pauseEpic        *connect.Client[v1.PauseEpicRequest, v1.PauseEpicResponse]
+	resumeEpic       *connect.Client[v1.ResumeEpicRequest, v1.ResumeEpicResponse]
+	stopEpic         *connect.Client[v1.StopEpicRequest, v1.StopEpicResponse]
+	retryEpic        *connect.Client[v1.RetryEpicRequest, v1.RetryEpicResponse]
+	kickEpic         *connect.Client[v1.KickEpicRequest, v1.KickEpicResponse]
+	upgradeProofEpic *connect.Client[v1.UpgradeProofEpicRequest, v1.UpgradeProofEpicResponse]
+	takeMainEpic     *connect.Client[v1.TakeMainEpicRequest, v1.TakeMainEpicResponse]
+	followEpics      *connect.Client[v1.FollowEpicsRequest, v1.FollowEpicsResponse]
+	releaseEpic      *connect.Client[v1.ReleaseEpicRequest, v1.ReleaseEpicResponse]
+	closeEpic        *connect.Client[v1.CloseEpicRequest, v1.CloseEpicResponse]
+	amendEvidence    *connect.Client[v1.AmendEvidenceRequest, v1.AmendEvidenceResponse]
+	escalateEpic     *connect.Client[v1.EscalateEpicRequest, v1.EscalateEpicResponse]
+	seeEpic          *connect.Client[v1.SeeEpicRequest, v1.SeeEpicResponse]
+	archiveRow       *connect.Client[v1.ArchiveRowRequest, v1.ArchiveRowResponse]
+	unarchiveRow     *connect.Client[v1.UnarchiveRowRequest, v1.UnarchiveRowResponse]
+	moveEpic         *connect.Client[v1.MoveEpicRequest, v1.MoveEpicResponse]
+	continueEpic     *connect.Client[v1.ContinueEpicRequest, v1.ContinueEpicResponse]
 }
 
 // CreateEpic calls orrery.engine.v1.Epics.CreateEpic.
@@ -358,6 +369,11 @@ func (c *epicsClient) RetryEpic(ctx context.Context, req *connect.Request[v1.Ret
 // KickEpic calls orrery.engine.v1.Epics.KickEpic.
 func (c *epicsClient) KickEpic(ctx context.Context, req *connect.Request[v1.KickEpicRequest]) (*connect.Response[v1.KickEpicResponse], error) {
 	return c.kickEpic.CallUnary(ctx, req)
+}
+
+// UpgradeProofEpic calls orrery.engine.v1.Epics.UpgradeProofEpic.
+func (c *epicsClient) UpgradeProofEpic(ctx context.Context, req *connect.Request[v1.UpgradeProofEpicRequest]) (*connect.Response[v1.UpgradeProofEpicResponse], error) {
+	return c.upgradeProofEpic.CallUnary(ctx, req)
 }
 
 // TakeMainEpic calls orrery.engine.v1.Epics.TakeMainEpic.
@@ -436,6 +452,8 @@ type EpicsHandler interface {
 	// KickEpic records the owner's text on a stored epic as a decision and wakes its planner with it at the epic's next
 	// plan run, and returns the stored epic.
 	KickEpic(context.Context, *connect.Request[v1.KickEpicRequest]) (*connect.Response[v1.KickEpicResponse], error)
+	// UpgradeProofEpic opts future writer gates into the checked project policy.
+	UpgradeProofEpic(context.Context, *connect.Request[v1.UpgradeProofEpicRequest]) (*connect.Response[v1.UpgradeProofEpicResponse], error)
 	// TakeMainEpic asks a stored epic that is still being built to take origin's default branch, and returns the stored
 	// epic. The request is recorded with its reason as a decision by the caller. The engine carries it out once no batch of
 	// the epic is being integrated: it merges origin's default branch into the epic's stored base, checks the merge as it
@@ -540,6 +558,12 @@ func NewEpicsHandler(svc EpicsHandler, opts ...connect.HandlerOption) (string, h
 		connect.WithSchema(epicsMethods.ByName("KickEpic")),
 		connect.WithHandlerOptions(opts...),
 	)
+	epicsUpgradeProofEpicHandler := connect.NewUnaryHandler(
+		EpicsUpgradeProofEpicProcedure,
+		svc.UpgradeProofEpic,
+		connect.WithSchema(epicsMethods.ByName("UpgradeProofEpic")),
+		connect.WithHandlerOptions(opts...),
+	)
 	epicsTakeMainEpicHandler := connect.NewUnaryHandler(
 		EpicsTakeMainEpicProcedure,
 		svc.TakeMainEpic,
@@ -626,6 +650,8 @@ func NewEpicsHandler(svc EpicsHandler, opts ...connect.HandlerOption) (string, h
 			epicsRetryEpicHandler.ServeHTTP(w, r)
 		case EpicsKickEpicProcedure:
 			epicsKickEpicHandler.ServeHTTP(w, r)
+		case EpicsUpgradeProofEpicProcedure:
+			epicsUpgradeProofEpicHandler.ServeHTTP(w, r)
 		case EpicsTakeMainEpicProcedure:
 			epicsTakeMainEpicHandler.ServeHTTP(w, r)
 		case EpicsFollowEpicsProcedure:
@@ -691,6 +717,10 @@ func (UnimplementedEpicsHandler) RetryEpic(context.Context, *connect.Request[v1.
 
 func (UnimplementedEpicsHandler) KickEpic(context.Context, *connect.Request[v1.KickEpicRequest]) (*connect.Response[v1.KickEpicResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Epics.KickEpic is not implemented"))
+}
+
+func (UnimplementedEpicsHandler) UpgradeProofEpic(context.Context, *connect.Request[v1.UpgradeProofEpicRequest]) (*connect.Response[v1.UpgradeProofEpicResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Epics.UpgradeProofEpic is not implemented"))
 }
 
 func (UnimplementedEpicsHandler) TakeMainEpic(context.Context, *connect.Request[v1.TakeMainEpicRequest]) (*connect.Response[v1.TakeMainEpicResponse], error) {

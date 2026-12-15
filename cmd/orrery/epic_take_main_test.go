@@ -63,3 +63,16 @@ func TestEpicTakeMainNamesItsFormInTheUsage(t *testing.T) {
 		t.Errorf("usage text does not name epic take-main ID REASON")
 	}
 }
+
+func TestUpgradeProofCommand(t *testing.T) {
+	f := newRecordingEpics()
+	_, _, err := runEpicCommand(t, f, "upgrade-proof", epicTestID, "abcdef", "reviewed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := f.recorded()
+	want := &v1.UpgradeProofEpicRequest{Id: epicTestID, Base: "abcdef", Reason: "reviewed"}
+	if len(calls) != 1 || !proto.Equal(calls[0], want) {
+		t.Fatal(calls)
+	}
+}
