@@ -120,7 +120,10 @@ func TestEngineFourSessionsKeepPaneSyncs(t *testing.T) {
 	if strings.Contains(out.stderr, mirrorDroppedLog) {
 		t.Fatalf("orreryd dropped a mirror sync; stderr %q", out.stderr)
 	}
-	t.Logf("observed %d ordered pane states and %d complete streams of %d blocks each", len(got), complete, engineStreamBlocks)
+	t.Logf(
+		"observed %d ordered pane states and %d complete streams of %d blocks each",
+		len(got), complete, engineStreamBlocks,
+	)
 }
 
 // paceStreams lets the fake claude in each of dirs stream up to block k of its trickle: at each block it waits for

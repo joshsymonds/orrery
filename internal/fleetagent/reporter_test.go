@@ -467,7 +467,8 @@ func TestHostReportsPaneOrder(t *testing.T) {
 		}
 		return rows[0].GetPane().GetState()
 	}
-	states := []string{beat(1700000100)}
+	states := make([]string, 1, len(queued)+2)
+	states[0] = beat(1700000100)
 	edges := []fleetv1.PaneState{
 		fleetv1.PaneState_PANE_STATE_WORKING,
 		fleetv1.PaneState_PANE_STATE_WAITING,
@@ -488,7 +489,10 @@ func TestHostReportsPaneOrder(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("Report: %v", err)
 	}
-	t.Logf("forced heartbeat (live done), queued working→waiting→done, heartbeat: A %v, B waiting on both beats", states)
+	t.Logf(
+		"forced heartbeat (live done), queued working→waiting→done, heartbeat: A %v, B waiting on both beats",
+		states,
+	)
 	if want := []string{"working", "waiting", "done", "done"}; !slices.Equal(states, want) {
 		t.Fatalf("states = %v, want %v", states, want)
 	}

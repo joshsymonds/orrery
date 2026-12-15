@@ -296,7 +296,9 @@ func (r *reporter) hostPanes(ctx context.Context, listed []*orreryv1.Pane) []*fl
 			pane.State = snap.Fields.State
 			changed, err := unixOf(snap.Fields.Changed)
 			if err != nil {
-				r.cfg.Logger.WarnContext(ctx, "fleetagent: invalid watch change timestamp", "pane", snap.Pane, "error", err)
+				r.cfg.Logger.WarnContext(ctx, "fleetagent: invalid watch change timestamp",
+					"pane", snap.Pane, "error", err,
+				)
 			} else {
 				pane.Changed = changed
 			}
