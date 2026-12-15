@@ -39,7 +39,7 @@ export interface InboxProps {
   onNotices: () => void;
   // onHosts is the head's Hosts control, which opens the hosts view. The head draws it only when given.
   onHosts?: () => void;
-  onKeys?: () => void;
+  onPicker?: () => void;
   // onOpenProject is the press on a project's head, which opens the project's page.
   onOpenProject?: (key: string) => void;
   // onCollapse is the foot's control that collapses the inbox to its rail. The foot draws it only when given.
@@ -51,9 +51,10 @@ export interface InboxProps {
   // notes are the page's error lines, drawn above the rows, under the chips and the search field, as round 6 draws them.
   notes?: ComponentChildren;
   // band is the usage band, drawn right under the head, as round 8 draws it. The inbox draws it only when given.
+  desktop?: boolean;
   band?: ComponentChildren;
   // sight is each listed host's entry, and now the page's clock in unix seconds: a card's head says when its host was last
-  // heard, offline once the page judges it so, and how much of its inbox the host waits on. Absent, the card heads say
+  // heard, offline once the page judges it so. Absent, the card heads say
   // nothing of their hosts' hearing.
   sight?: HostSight;
   now?: number;
@@ -88,13 +89,13 @@ export function Inbox({
   unread,
   onNotices,
   onHosts,
-  onKeys,
+  onPicker,
   onOpenProject,
   onCollapse,
   onAccounts,
   moving,
   notes,
-  band,
+  band, desktop,
   sight = new Map(),
   now,
 }: InboxProps): JSX.Element {
@@ -104,13 +105,13 @@ export function Inbox({
   return (
     <nav class="inbox" aria-label="inbox">
       <header class="inbox-head">
-        <Mark />
-        <span class="name">orrery</span>
+        {!desktop && <Mark />}
+        <span class="name">{desktop ? "Inbox" : "orrery"}</span>
         <span class="end">
           <button
             type="button"
             class="btn quiet icon-only"
-            aria-label="Search sessions and Changes"
+            aria-label="Search conversations"
             onClick={() => onSearch("")}
           >
             <Icon name="search" />
@@ -136,7 +137,7 @@ export function Inbox({
             <Icon name="bell" />
             {unread > 0 && <span class="n new">{unread}</span>}
           </button>
-          <button type="button" class="btn" title="Start a session, or find one  N" onClick={() => onNew()}>
+          <button type="button" class="btn" title="Start a session, or find one" onClick={() => onNew()}>
             <Icon name="plus" />
             New
           </button>
@@ -148,7 +149,7 @@ export function Inbox({
           {counts.waiting > 0 && (
             <FilterChip
               count={counts.waiting}
-              label={counts.waiting === 1 ? "waits on you" : "wait on you"}
+              label="waiting for you"
               tone="attention"
               on={narrow === "waiting"}
               onPress={() => onNarrow(narrow === "waiting" ? "" : "waiting")}
@@ -180,11 +181,12 @@ export function Inbox({
             <input
               ref={searchRef}
               value={search}
-              placeholder="Search sessions and Changes"
-              aria-label="Search sessions and Changes"
+              placeholder="Search conversations"
+              aria-label="Search conversations"
               onInput={(event) => onSearch(event.currentTarget.value)}
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
+                  event.stopPropagation();
                   onSearch(null);
                 }
               }}
@@ -225,7 +227,6 @@ export function Inbox({
           <button type="button" class="btn quiet" onClick={() => onView("archived")}>
             <Icon name="archive" />
             Archived
-            <kbd>v</kbd>
           </button>
         )}
         {onAccounts !== undefined && (
@@ -239,9 +240,9 @@ export function Inbox({
             <Icon name="gear" />
           </button>
         )}
-        {onKeys !== undefined && (
-          <button type="button" class="btn quiet icon-only" aria-label="Keys" title="Keys  ?" onClick={() => onKeys()}>
-            <Icon name="keys" />
+        {onPicker !== undefined && (
+          <button type="button" class="btn quiet icon-only" aria-label="Find or start a session" title="Find or start a session" onClick={() => onPicker()}>
+            <Icon name="chat" />
           </button>
         )}
         {onCollapse !== undefined && (
@@ -249,7 +250,7 @@ export function Inbox({
             type="button"
             class="btn quiet icon-only"
             aria-label="Collapse the inbox"
-            title="Collapse the inbox  b"
+            title="Collapse the inbox"
             onClick={() => onCollapse()}
           >
             <Icon name="sidebar" />
@@ -336,7 +337,7 @@ function Body({
       return (
         <div class="blank">
           <span class="t-body">Nothing matches “{words}”.</span>
-          <span>Search looks at titles, directories, hosts, states, and the names of Changes and contracts.</span>
+          <span>Search looks at titles, directories, hosts, and states.</span>
         </div>
       );
     }

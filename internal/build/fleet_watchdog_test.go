@@ -49,6 +49,9 @@ func TestFleetR5_WatchdogContext(t *testing.T) {
 		script := secret + strings.Repeat(" run expensive work", 1000)
 		run.Run.Command = []string{"sh", "--password", "private value", script}
 		run.Newest = script
+		// One oversized key line already exceeds the output budget. Keep the
+		// 40/400 long commands on the queue without copying them all into output.
+		run.KeyLines = append(run.KeyLines, script, "omitted-output-marker")
 		run.RulingsMore = count - 5
 		for i := range count {
 			cut.Waiting = append(
@@ -59,7 +62,6 @@ func TestFleetR5_WatchdogContext(t *testing.T) {
 					Command: []string{script},
 				},
 			)
-			run.KeyLines = append(run.KeyLines, script)
 			if i < 5 {
 				run.Rulings = append(
 					run.Rulings,
@@ -75,6 +77,7 @@ func TestFleetR5_WatchdogContext(t *testing.T) {
 		run.Preview = enginehost.WatchdogPreview(t.Context(), &cut, machine, key.GrantID)
 		prompt := rulingMemoryPrompt(t, run)
 		if len(prompt) > 26<<10 || strings.Contains(prompt, secret) || strings.Contains(prompt, "private") ||
+			strings.Contains(prompt, "omitted-output-marker") ||
 			strings.Contains(prompt, strings.Repeat(" run expensive work", 12)) {
 			t.Fatalf("watchdog unsafe or unbounded (%d)", len(prompt))
 		}

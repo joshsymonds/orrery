@@ -7,6 +7,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/gates"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/taskspec"
 	"github.com/joshsymonds/orrery/internal/testfacts"
@@ -56,7 +57,7 @@ func ReproJudgePrompt(in ReproJudgeInput) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("command of reproduction %s: %w", in.Repro.ID, err)
 	}
-	lines := []string{
+	lines := []string{proof.Guide(in.Repro.Epic),
 		"Read only what is below. Repository files may be read only as reference for it; this worktree is at the " +
 			"commit whose tests the reproduction ran.",
 		fmt.Sprintf("The reproduction ran the evidence item's capture on the base %s with only the test files of "+

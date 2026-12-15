@@ -351,8 +351,9 @@ class MainActivityEpicsTest {
         }
     }
 
-    private fun launch(): ActivityController<MainActivity> {
+    private fun launch(epic: Boolean = false): ActivityController<MainActivity> {
         val intent = Intent(context, MainActivity::class.java)
+        if (epic) intent.putExtra(io.github.joshsymonds.orrery.push.PushNotifier.EXTRA_EPIC, EPIC_ID)
         return Robolectric.buildActivity(MainActivity::class.java, intent).setup().also { launched += it }
     }
 
@@ -388,11 +389,9 @@ class MainActivityEpicsTest {
         Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, scale)
     }
 
-    /** Launches the app and opens the epic from the home list, waiting for its summary. */
-    private fun openEpicFromHome(): ActivityController<MainActivity> {
-        val controller = launch()
-        awaitNode(hasTestTag("hung:epic:$EPIC_ID"))
-        composeRule.onNodeWithTag("hung:epic:$EPIC_ID").performClick()
+    /** Launches the app and opens the epic from its notification, waiting for its summary. */
+    private fun openEpicFromNotice(): ActivityController<MainActivity> {
+        val controller = launch(epic = true)
         awaitNode(hasTestTag("epic-summary"))
         return controller
     }
@@ -434,35 +433,26 @@ class MainActivityEpicsTest {
         hasTestTag("open-session") and hasAnyAncestor(hasTestTag("stage-body:implement"))
 
     @Test
-    fun homeDrawsTheLiveEpicsWithTheirRunningAndHeldSteps() {
-        serveEpic()
-
-        launch()
-
-        awaitNode(hasTestTag("hung:epic:$EPIC_ID"))
-        awaitNode(hasTestTag("step:$STEP_ID"))
-        awaitNode(hasTestTag("step:$HELD_STEP_ID"))
-        awaitNode(hasTestTag("convo:pane:example-host:%1"))
-    }
-
-    @Test
-    fun homeReadsTheDetailOfALiveEpicAndDrawsItsCountAndBlocker() {
+    fun homeShowsConversationsWithoutEpicQuestionsOrSteps() {
         serveEpic(questions = listOf(openQuestion()))
-
         launch()
-
-        // Round 8 (D2): the count follows the state words on the row's second line.
-        awaitNode(hasText("0 of 0 tasks done", substring = true) and hasAnyAncestor(hasTestTag("hung:epic:$EPIC_ID")))
-        awaitNode(hasText("waits on your answer ·", substring = true) and hasAnyAncestor(hasTestTag("hung:epic:$EPIC_ID")))
+        awaitNode(hasTestTag("convo:pane:example-host:%1"))
+        assertAbsent(hasTestTag("hung:epic:$EPIC_ID"))
+        assertAbsent(hasTestTag("step:$STEP_ID"))
+        assertAbsent(hasTestTag("step:$HELD_STEP_ID"))
+        assertAbsent(hasText("waits on your answer ·", substring = true))
     }
 
     @Test
-    fun aFailedDetailDrawsTheServerDidNotAnswer() {
+    fun aFailedDetailAffectsOnlyTheArchivedView() {
         server.respond(EPICS_LIST_PATH, EpicsListResponse.newBuilder().addEpics(liveEpic()).build())
         server.fail(EPICS_GET_PATH, Code.UNAVAILABLE, "synthetic failure")
 
         launch()
 
+        awaitNode(hasTestTag("convo:pane:example-host:%1"))
+        assertEquals(0, server.requests.count { it.rawPath == EPICS_GET_PATH })
+        composeRule.onNodeWithTag("open-archived").performClick()
         awaitRequest(EPICS_GET_PATH)
         awaitNode(hasText("The server did not answer."))
         assertAbsent(hasTestTag("hung:epic:$EPIC_ID"))
@@ -478,7 +468,11 @@ class MainActivityEpicsTest {
 
         launch()
 
-        awaitNode(hasText("0 of 0 tasks done", substring = true) and hasAnyAncestor(hasTestTag("hung:epic:$EPIC_ID")))
+        awaitNode(hasTestTag("convo:pane:example-host:%1"))
+        assertEquals(0, server.requests.count { it.rawPath == EPICS_LIST_PATH })
+        composeRule.onNodeWithTag("open-archived").performClick()
+        awaitRequest(EPICS_GET_PATH)
+        awaitNode(hasTestTag("back-to-inbox"))
         val asked = server.requests
             .filter { it.rawPath == EPICS_GET_PATH }
             .map { EpicsGetRequest.parseFrom(it.body).id }
@@ -486,12 +480,9 @@ class MainActivityEpicsTest {
     }
 
     @Test
-    fun tappingAnEpicOpensItsScreen() {
+    fun anEpicNoticeOpensItsScreen() {
         serveEpic()
-        launch()
-        awaitNode(hasTestTag("hung:epic:$EPIC_ID"))
-
-        composeRule.onNodeWithTag("hung:epic:$EPIC_ID").performClick()
+        launch(epic = true)
 
         awaitNode(hasTestTag("title-back"))
         awaitNone(hasTestTag("convo:pane:example-host:%1"))
@@ -500,9 +491,7 @@ class MainActivityEpicsTest {
     @Test
     fun backReturnsFromAnEpicToHome() {
         serveEpic()
-        val controller = launch()
-        awaitNode(hasTestTag("hung:epic:$EPIC_ID"))
-        composeRule.onNodeWithTag("hung:epic:$EPIC_ID").performClick()
+        val controller = launch(epic = true)
         awaitNode(hasTestTag("title-back"))
 
         controller.get().onBackPressedDispatcher.onBackPressed()
@@ -526,9 +515,7 @@ class MainActivityEpicsTest {
                 .build(),
         )
         serveSessions(headlessSession(STEP_ID, STEP_SESSION_LABEL))
-        val controller = launch()
-        awaitNode(hasTestTag("hung:epic:$EPIC_ID"))
-        composeRule.onNodeWithTag("hung:epic:$EPIC_ID").performClick()
+        val controller = launch(epic = true)
         awaitNode(hasTestTag("happened:0"))
 
         composeRule.onNodeWithTag("happened:0").performClick()
@@ -545,7 +532,7 @@ class MainActivityEpicsTest {
     @Test
     fun tappingTheContractDoorOpensTheContractScreenWithItsHeadings() {
         serveEpic(contracted = true)
-        openEpicFromHome()
+        openEpicFromNotice()
 
         composeRule.onNodeWithTag("epic-door-contract").performClick()
 
@@ -560,7 +547,7 @@ class MainActivityEpicsTest {
     @Test
     fun theOrreryCrumbGoesHome() {
         serveEpic(contracted = true)
-        openEpicFromHome()
+        openEpicFromNotice()
         openContract()
 
         composeRule.onNodeWithTag("crumb:0").performClick()
@@ -572,7 +559,7 @@ class MainActivityEpicsTest {
     @Test
     fun systemBackFromTheContractReturnsToTheEpicWithItsListAsLeft() {
         serveEpic(contracted = true, summary = TALL_SUMMARY)
-        val controller = openEpicFromHome()
+        val controller = openEpicFromNotice()
         val scrolled = scrollEpicListUp()
         openContract()
 
@@ -586,7 +573,7 @@ class MainActivityEpicsTest {
     @Test
     fun theBackButtonReturnsToTheEpicWithItsListAsLeft() {
         serveEpic(contracted = true, summary = TALL_SUMMARY)
-        openEpicFromHome()
+        openEpicFromNotice()
         val scrolled = scrollEpicListUp()
         openContract()
 
@@ -600,7 +587,7 @@ class MainActivityEpicsTest {
     @Test
     fun theSlugCrumbReturnsToTheEpicWithItsListAsLeft() {
         serveEpic(contracted = true, summary = TALL_SUMMARY)
-        openEpicFromHome()
+        openEpicFromNotice()
         val scrolled = scrollEpicListUp()
         openContract()
 
@@ -615,7 +602,7 @@ class MainActivityEpicsTest {
     fun atAnimatorScaleZeroTheContractReplacesTheEpicAtOnce() {
         setAnimatorDurationScale(0f)
         serveEpic(contracted = true)
-        openEpicFromHome()
+        openEpicFromNotice()
         composeRule.mainClock.autoAdvance = false
 
         composeRule.onNodeWithTag("epic-door-contract").performClick()
@@ -630,7 +617,7 @@ class MainActivityEpicsTest {
     fun atAnimatorScaleOneTheDrillAndTheLeaveMoveTheScreens() {
         setAnimatorDurationScale(1f)
         serveEpic(contracted = true)
-        openEpicFromHome()
+        openEpicFromNotice()
         composeRule.mainClock.autoAdvance = false
 
         composeRule.onNodeWithTag("epic-door-contract").performClick()
@@ -658,7 +645,7 @@ class MainActivityEpicsTest {
     @Test
     fun tappingATaskRowOpensThatTasksRecordAtItsNowStage() {
         serveEpic(contracted = true, steps = checkingSteps(), buildTasks = listOf(taskBuild()))
-        openEpicFromHome()
+        openEpicFromNotice()
         showImplementation()
         awaitNode(hasTestTag("task-row:$TASK_ID"))
 
@@ -672,7 +659,7 @@ class MainActivityEpicsTest {
     @Test
     fun pressingAStageHeadOpensItsBodyInPlaceAndBackLeavesTheRecord() {
         serveEpic(contracted = true, steps = checkingSteps(), buildTasks = listOf(taskBuild()))
-        val controller = openEpicFromHome()
+        val controller = openEpicFromNotice()
         showImplementation()
         composeRule.onNodeWithTag("task-row:$TASK_ID").performClick()
         awaitNode(hasTestTag("stage-body:green"))
@@ -691,7 +678,7 @@ class MainActivityEpicsTest {
     @Test
     fun theEpicCrumbGoesBackToTheEpicRecord() {
         serveEpic(contracted = true, steps = checkingSteps(), buildTasks = listOf(taskBuild()))
-        openEpicFromHome()
+        openEpicFromNotice()
         showImplementation()
         composeRule.onNodeWithTag("task-row:$TASK_ID").performClick()
         awaitNode(hasTestTag("stage-body:green"))
@@ -712,7 +699,7 @@ class MainActivityEpicsTest {
             buildTasks = listOf(taskBuild()),
         )
         serveSessions(headlessSession(CHECK_STEP_ID, CHECK_SESSION_LABEL))
-        val controller = openEpicFromHome()
+        val controller = openEpicFromNotice()
         val scrolled = scrollEpicListUp("epic-section:tasks")
         composeRule.onNodeWithTag("task-row:$TASK_ID").performClick()
         awaitNode(hasTestTag("stage-body:green"))
@@ -738,7 +725,7 @@ class MainActivityEpicsTest {
         setAnimatorDurationScale(0f)
         serveEpic(contracted = true, steps = checkingSteps(), buildTasks = listOf(taskBuild()))
         serveSessions(headlessSession(CHECK_STEP_ID, CHECK_SESSION_LABEL))
-        val controller = openEpicFromHome()
+        val controller = openEpicFromNotice()
         showImplementation()
         composeRule.mainClock.autoAdvance = false
 
@@ -788,7 +775,7 @@ class MainActivityEpicsTest {
     fun theRecordReadsThePlannersBriefFromTheFirstImplementersSession() {
         serveEpic(contracted = true, steps = checkingSteps(), buildTasks = listOf(taskBuild()))
         serveBrief(IMPLEMENT_STEP_ID, BRIEF_TEXT)
-        openEpicFromHome()
+        openEpicFromNotice()
         showImplementation()
 
         composeRule.onNodeWithTag("task-row:$TASK_ID").performClick()

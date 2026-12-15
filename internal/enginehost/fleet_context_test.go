@@ -331,6 +331,8 @@ func TestFleetR5_GuidanceAndNotices(t *testing.T) {
 		start := judgeStarts(t, broker, fixture)[1]
 		changed := broker.cut.Waiting[count-1].Repository
 		for _, revision := range []string{"", changed, changed} {
+			// JudgeBudgets exercises long guidance. Here we need the omitted source
+			// and its revision on every read, including the unchanged reread.
 			judgeReads(fixture.steps, revision, "")
 			prompt := fixture.steps.withGuidance(t.Context(), "box", hostexec.NewLocal(), start).Prompt
 			if strings.Contains(prompt, changed) {

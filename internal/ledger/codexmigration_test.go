@@ -21,8 +21,9 @@ func TestCodexUsageMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Seed through the current writer before removing the reading-order column it uses.
+	// Seed through the current writer before removing the source table and reading-order column it uses.
 	start := inventedStart()
+	start.Source = Attribution{Kind: SourceGateway, Seat: start.Seat}
 	id, err := l.Start(ctx, start)
 	if err != nil {
 		t.Fatal(err)
@@ -58,8 +59,11 @@ func TestCodexUsageMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	usage := session.Usage{ThreadID: "example-thread", InputTokens: 30}
-	if err = l.RecordCodex(ctx, start, usage); err == nil {
+	if err = l.RecordCodex(ctx, NativeStart("A", start, usage), usage); err == nil {
 		t.Fatal("Codex cursor write failure was ignored")
+	}
+	if got := countRows(t, db, `SELECT COUNT(*) FROM request_sources`); got != 0 {
+		t.Fatalf("%d attributions after cursor write failure, want none", got)
 	}
 	if got := countRows(t, db, `SELECT COUNT(*) FROM requests`); got != 1 {
 		t.Fatalf("%d requests after cursor write failure, want only the gateway request", got)

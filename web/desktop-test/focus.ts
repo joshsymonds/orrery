@@ -1,0 +1,288 @@
+import { create } from "@bufbuild/protobuf";
+import type { Page } from "playwright-core";
+import { HeadlessSessionSchema } from "../src/gen/orrery/v1/orrery_pb";
+import { rowsFrom } from "../src/rows";
+import type { Capture, Scenario } from "./api";
+import { input, ipc } from "./compositor";
+
+const first = "focus-one";
+const second = "focus-two";
+const interruptMethod = "Control.Interrupt";
+const interrupt = "/orrery.v1.Control/Interrupt";
+const list = "Sessions.ListHeadless";
+const composer = ".dock-input textarea:visible";
+const focused = composer + ":focus";
+const row = (id: string) => `[data-row][data-key="session:${id}"]:visible`;
+const checks = ["long draft", "pointer", "back", "forward", "refresh", "former shortcuts", "overlay and IME", "interrupt"];
+
+async function typeImmediately(page: Page, capture: Capture, name: string) {
+  const input = page.locator(focused);
+  const before = await page.evaluate(() => {
+    const active = document.activeElement;
+    return active instanceof HTMLTextAreaElement ? active.value : null;
+  });
+  await page.keyboard.type("jk1");
+  const passed = before !== null && await input.count() === 1 && await input.inputValue() === before + "jk1";
+  capture.trace("keyboard", { ok: passed });
+  capture.assert(name, passed);
+}
+
+async function escape(page: Page, capture: Capture, name: string, expected: string) {
+  const before = (await capture.service.calls(interruptMethod)).length;
+  const response = page.waitForResponse(r => r.url().endsWith(interrupt));
+  await page.keyboard.press("Escape");
+  const ok = (await response).ok();
+  const calls = (await capture.service.calls(interruptMethod)).slice(before);
+  capture.trace("keyboard", { calls: calls.length, ok });
+  capture.assert(name, ok && calls.length === 1 && (calls[0] as { id?: string })?.id === expected);
+}
+
+async function readers(page: Page, capture: Capture, mode: string) {
+  const name = (check: string) => mode + " " + check;
+  const baseline = (await capture.service.calls(interruptMethod)).length;
+  const select = async (id: string) => {
+    await page.locator(row(id)).click();
+    await page.locator(row(id) + '[aria-current="true"]').waitFor();
+  };
+  await select(second);
+  await select(first);
+  await select(second);
+  await typeImmediately(page, capture, name("pointer"));
+  if (mode === "browser") await page.evaluate(() => history.back());
+  else await page.getByRole("button", { name: "Go back", exact: true }).click();
+  await page.locator(row(first) + '[aria-current="true"]').waitFor();
+  await typeImmediately(page, capture, name("back"));
+  if (mode === "browser") await page.evaluate(() => history.forward());
+  else await page.getByRole("button", { name: "Go forward", exact: true }).click();
+  await page.locator(row(second) + '[aria-current="true"]').waitFor();
+  await typeImmediately(page, capture, name("forward"));
+
+  const input = page.locator(focused);
+  const saved = await input.inputValue();
+  const gap = () => input.evaluate(async el => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return el.scrollHeight - el.clientHeight - el.scrollTop;
+  });
+  await input.fill("A long draft with soft wrapping. ".repeat(55));
+  await page.keyboard.type("end");
+  const wrapped = await gap();
+  await page.keyboard.press("Shift+Enter");
+  const newline = await gap();
+  const overflow = await input.evaluate(el => el.scrollTop > 0);
+  await input.evaluate(el => {
+    el.scrollTop = 0;
+    (el as HTMLTextAreaElement).setSelectionRange(3, 3);
+  });
+  await page.keyboard.type("x");
+  const earlier = await gap();
+  console.log(mode,"draft gaps after wrap, newline and earlier edit",wrapped,newline,earlier);
+  capture.assert(name("long draft"), overflow && Math.abs(wrapped) <= 1 && Math.abs(newline) <= 1 && earlier > 0 &&
+    await input.evaluate(el => (el as HTMLTextAreaElement).selectionStart === 4));
+  await input.fill(saved);
+  await input.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(1, 2));
+  const marker = mode + " stream update";
+  await capture.service.stream(second, marker);
+  await page.getByText(marker, { exact: true }).first().waitFor();
+  capture.assert(name("refresh"), await input.evaluate(el => {
+    const box = el as HTMLTextAreaElement;
+    return box.selectionStart === 1 && box.selectionEnd === 2;
+  }));
+
+  const tabs = page.getByRole("tab");
+  const count = await tabs.count();
+  const value = await input.inputValue();
+  const keys = "jkggGnm12/?";
+  await page.keyboard.type(keys);
+  const typed = await input.inputValue() === value.slice(0, 1) + keys + value.slice(2);
+  await input.evaluate(el => (el as HTMLElement).blur());
+  await page.keyboard.type(keys);
+  if (mode === "installed") {
+    await page.keyboard.press("Control+1");
+    await page.keyboard.press("Control+t");
+  }
+  capture.assert(name("former shortcuts"), typed && await tabs.count() === count &&
+    await page.locator(row(second) + '[aria-current="true"]').isVisible() &&
+    await page.locator('[role="dialog"]:visible, .find input:visible, .read.pinned:visible').count() === 0);
+
+  await select(second);
+  await input.dispatchEvent("keydown", { key: "Escape", isComposing: true, bubbles: true });
+  for (const modifier of ["Shift", "Alt", "Control", "Meta"]) await page.keyboard.press(modifier + "+Escape");
+  const more = page.locator(".convo-head button.more:visible");
+  await more.click();
+  const menu = page.locator(".head-menu:visible");
+  await menu.waitFor();
+  await page.keyboard.press("Escape");
+  if (await menu.isVisible()) await more.click();
+  await page.getByRole("button", { name: "Search conversations", exact: true }).click();
+  const search = page.locator('input[aria-label="Search conversations"]:visible');
+  await search.waitFor();
+  await page.keyboard.type("focus");
+  if (await search.inputValue() !== "focus") throw Error("Search form lost input");
+  await page.keyboard.press("Escape");
+  await search.waitFor({ state: "hidden" });
+  await select(second);
+  capture.assert(name("overlay and IME"), (await capture.service.calls(interruptMethod)).length === baseline);
+  await escape(page, capture, name("interrupt"), second);
+}
+
+async function delayed(page: Page, capture: Capture, mode: string) {
+  const before = (await capture.service.calls(list)).length;
+  const release = await capture.service.hold(list);
+  try {
+    await Promise.all([
+      page.waitForRequest(request => request.url().endsWith("/orrery.v1.Sessions/ListHeadless")),
+      page.reload(),
+    ]);
+    while ((await capture.service.calls(list)).length === before) await page.evaluate(() => new Promise(requestAnimationFrame));
+    capture.trace("comparison", { before, after: (await capture.service.calls(list)).length });
+    if (await page.locator(composer).count()) throw Error("Composer available before list");
+  } finally {
+    await release();
+  }
+  await page.locator(composer).waitFor();
+  await typeImmediately(page, capture, mode + " delayed loading");
+}
+
+export const focus: Scenario = {
+  assertions: ["browser delayed loading", "installed delayed loading", ...["browser", "installed"].flatMap(mode => checks.map(c => mode + " " + c)),
+    "inbox home", "status alignment", "single pane layout", "Inbox becomes reader", "retained tab", "tab shortcuts", "paired left", "paired right", "native window", "window interrupt"],
+  async run(capture) {
+    const { service, installed } = capture;
+    const seed = () => service.seed(rowsFrom([], [], [first, second].map(id =>
+      create(HeadlessSessionSchema, { id, dir: "/" + id, label: id, state: "working" }))));
+    await seed();
+    const browser = await capture.browser(service.origin);
+    await browser.goto(service.origin + "/#/inbox/session/" + first);
+    await browser.locator(composer).waitFor();
+    await delayed(browser, capture, "browser");
+    await readers(browser, capture, "browser");
+    await browser.close();
+
+    await seed();
+    const source = await installed.launch("focus");
+    await source.activate();
+    const page = source.page;
+    // Check the wide layout in the floating window.
+    ipc("action", "set-window-width", "--id", source.id, "1000");
+    await page.waitForFunction(() => innerWidth >= 900);
+    const inbox = page.getByRole("tab", { name: /Inbox/, selected: true });
+    const entry = page.locator(row(first) + " .title");
+    await entry.waitFor();
+    capture.assert("inbox home", await page.locator(".list:visible").evaluate(el =>
+      el.getBoundingClientRect().width === innerWidth) &&
+      await entry.evaluate(el => getComputedStyle(el).fontSize === "18px") &&
+      !await page.locator(".reader, [data-row][aria-current=true], [data-tab]").count());
+    await entry.click();
+    await page.locator(focused).waitFor();
+    capture.assert("single pane layout", await page.locator(".desktop-surface:visible").evaluate(el =>
+      el.getBoundingClientRect().width === innerWidth) &&
+      await page.locator(composer).evaluate(el => getComputedStyle(el).fontSize === "18px"));
+    capture.assert("status alignment", await page.locator(focused).evaluate(box => {
+      const dock = box.closest(".dock-box")!;
+      const bar = dock.querySelector(".statebar")!.getBoundingClientRect();
+      const word = dock.querySelector(".statebar .word")!.getBoundingClientRect();
+      return getComputedStyle(dock).boxShadow === "none" && word.height > 0 &&
+        Math.abs(word.left - box.getBoundingClientRect().left) <= 1 &&
+        Math.abs(word.top + word.height / 2 - bar.top - bar.height / 2) <= 1;
+    }));
+    if (await page.getByRole("tab").count() !== 1) throw Error("Implicit Inbox persisted");
+    await page.getByRole("button", {name:"New tab",exact:true}).click();
+    await inbox.waitFor();
+    const prior = await inbox.evaluateHandle(node => ({
+      tab:node.closest<HTMLElement>("[data-tab]")!,
+      surface:document.querySelector(".dt-view:not([hidden]) .desktop-surface"),
+      rect:node.getBoundingClientRect().toJSON(),
+      color:getComputedStyle(node.querySelector("b")!).color,
+    }));
+    // The first row would jump back to its existing tab.
+    await page.locator(row(second) + " .title").click();
+    await page.locator(focused).waitFor();
+    const converted = page.getByRole("tab",{selected:true,name:/focus-two/});
+    capture.assert("Inbox becomes reader", await page.getByRole("tab").count() === 2 &&
+      await converted.evaluate((node,old) => old.tab === node.closest("[data-tab]") &&
+        old.surface === document.querySelector(".dt-view:not([hidden]) .desktop-surface") &&
+        JSON.stringify(old.rect) === JSON.stringify(node.getBoundingClientRect().toJSON()) &&
+        old.color === getComputedStyle(node.querySelector("b")!).color,prior));
+    await prior.dispose();
+    await converted.click({button:"middle"});
+    await page.getByRole("tab").nth(1).waitFor({state:"detached"});
+    await delayed(page, capture, "installed");
+    await page.getByRole("button", {name:"Window menu"}).click();
+    await page.getByRole("button", {name:"Show Inbox sidebar"}).click();
+    await readers(page, capture, "installed");
+    await page.locator(row(first)).click();
+    await page.getByRole("tab", { selected: true, name: /focus-one/ }).waitFor();
+    const original = page.getByRole("tab", { selected: true });
+    await original.click({ button: "right" });
+    await page.getByText("Duplicate tab", { exact: true }).click();
+    const tabs = page.getByRole("tab");
+    await tabs.nth(1).and(original).waitFor();
+    await tabs.first().click();
+    await tabs.first().and(original).waitFor();
+    await typeImmediately(page, capture, "retained tab");
+    const draft = await page.locator(focused).inputValue();
+    // keyd sends the Control chords on Gnomon. Test raw Meta events too.
+    for (const [keys, index] of [
+      [["Control_L", "Shift_L", "Tab"], 1], [["Control_L", "Tab"], 0],
+      [["Super_L", "Shift_L", "bracketright"], 1], [["Super_L", "Shift_L", "bracketleft"], 0],
+    ] as const) {
+      input(...keys.map(k => "+" + k), ...[...keys].reverse().map(k => "-" + k));
+      await tabs.nth(index).and(original).waitFor();
+      await page.locator(focused).waitFor();
+      if (await page.locator(focused).inputValue() !== (index === 0 ? draft : "")) {
+        throw Error("Tab shortcut changed drafts");
+      }
+    }
+    capture.assert("tab shortcuts", await tabs.count() === 2 && await tabs.first().and(original).isVisible());
+    const hidden = page.locator(".dt-view[hidden] .dock-input textarea");
+    await hidden.dispatchEvent("keydown", { key: "Escape", bubbles: true });
+    const copy = tabs.nth(1);
+    const tab = await copy.getAttribute("aria-label");
+    const id = await copy.locator("..").getAttribute("data-tab-id");
+    if (!id || !tab) throw new Error("Missing transferable tab identity");
+    const [destination] = await Promise.all([page.context().waitForEvent("page"), installed.drag(source, null, tab)]);
+    await destination.locator(`[data-tab-id="${id}"] [aria-selected=true]`).waitFor();
+    await page.locator(`[data-tab-id="${id}"]`).waitFor({ state: "detached" });
+    const other = (await installed.windows()).find(w => w.page === destination);
+    if (!other) throw new Error("Detached tab did not create a window");
+    await source.activate();
+    await original.click({ button: "right" });
+    await page.getByRole("button", {name:"Hide Inbox sidebar"}).click();
+    await original.click({button:"right"});
+    await page.getByRole("button", { name: "Split conversation" }).click();
+    const panes = page.locator(composer);
+    await panes.nth(1).waitFor();
+    for (const [index, side] of ["left", "right"].entries()) {
+      await page.locator(".read:visible").nth(index).click();
+      if (!await panes.nth(index).evaluate(el => document.activeElement === el)) {
+        throw new Error("Wrong paired pane focused");
+      }
+      // The original pane has a past. The new pane starts with just its own reader.
+      // Empty navigation controls are hidden. The new pane must have
+      // neither a visible Back action nor any hidden history to activate.
+      const back = page.locator('.dt-bar button[aria-label="Go back"]');
+      if (index === 1 && await back.isVisible()) throw Error("Empty history occupied the tab bar");
+      if (await back.isEnabled() !== (index === 0)) throw Error("History belongs to the wrong pane");
+      if (index === 0) {
+        await back.click();
+        const pair = page.locator(".dt-pane:visible");
+        const current = (id: string) => `.dt-head .dt-directory[title="/${id}"]`;
+        await pair.first().locator(current(second)).waitFor({ state: "attached" });
+        if (await pair.last().locator(current(first)).count() !== 1 ||
+            !await panes.first().evaluate(el => document.activeElement === el)) {
+          throw Error("Back changed the other conversation or lost composer focus");
+        }
+      }
+      await typeImmediately(page, capture, "paired " + side);
+    }
+    await other.activate();
+    await page.locator('.dt-workspace[data-active=false]').waitFor();
+    await panes.last().dispatchEvent("keydown", { key: "Escape", bubbles: true });
+    if (!(await capture.compositor.observe(other)).focused) throw new Error("Detached window is in background");
+    await typeImmediately(other.page, capture, "native window");
+    if ((await service.calls(interruptMethod)).length !== 2) throw Error("Inactive copy interrupted");
+    await escape(other.page, capture, "window interrupt", first);
+  },
+};
+
+export default focus;

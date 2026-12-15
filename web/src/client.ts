@@ -6,6 +6,7 @@ import { type DeviceIdentity, type DeviceStorage, pageDevice, pageStorage, regis
 import { Accounts, Routes } from "./gen/orrery/v1/accounts_pb";
 import { Contracts } from "./gen/orrery/v1/contracts_pb";
 import { Delivery } from "./gen/orrery/v1/delivery_pb";
+import { Proofs } from "./gen/orrery/v1/proofs_pb";
 import { Designs } from "./gen/orrery/v1/designs_pb";
 import { Epics, Evidence, Steps } from "./gen/orrery/v1/epics_pb";
 import { ConversationAckSchema, Devices, Inbox } from "./gen/orrery/v1/inbox_pb";
@@ -90,11 +91,14 @@ export class ConversationPlaces {
 
   // listen sets the listener each note calls. It calls the listener at once when places are kept already, so a note
   // made before the listener was set is still acknowledged.
-  listen(listener: () => void): void {
+  listen(listener: () => void): () => void {
     this.listener = listener;
     if (this.kept.size > 0) {
       listener();
     }
+    return () => {
+      if (this.listener === listener) this.listener = null;
+    };
   }
 
   take(): ConversationPlace[] {
@@ -130,6 +134,7 @@ export function createClients(transport: Transport, options: ClientsOptions = {}
     epics: createClient(Epics, transport),
     contracts: createClient(Contracts, transport),
     delivery: createClient(Delivery, transport),
+    proofs: createClient(Proofs, transport),
     designs: createClient(Designs, transport),
     evidence: createClient(Evidence, transport),
     steps: createClient(Steps, transport),

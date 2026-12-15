@@ -288,7 +288,8 @@ func TestServeAnswersPageAtRoot(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /: status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}
-	if got := resp.Header.Get("Content-Security-Policy"); got != "default-src 'self'; frame-ancestors 'none'" {
+	const wantCSP = "default-src 'self'; img-src 'self' blob: https: http:; frame-ancestors 'none'"
+	if got := resp.Header.Get("Content-Security-Policy"); got != wantCSP {
 		t.Fatalf("GET /: Content-Security-Policy = %q, want the page CSP", got)
 	}
 	if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {

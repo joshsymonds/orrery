@@ -35,6 +35,7 @@ type serverOptions struct {
 	machines enginev1connect.MachinesClient
 	receipts enginev1connect.FleetReceiptsClient
 	delivery orreryv1connect.DeliveryClient
+	proofs   orreryv1connect.ProofsClient
 	clock    rpcretry.Clock
 }
 

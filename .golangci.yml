@@ -124,7 +124,6 @@ linters:
     - nosprintfhostport
     - nolintlint
     - mnd
-    - varnamelen
 
     # Code quality enforcement
     - forbidigo
@@ -248,33 +247,6 @@ linters:
         - '100'
         - '1000'
         - '4096'
-
-    varnamelen:
-      min-name-length: 2
-      max-distance: 5
-      check-receiver: false
-      check-return: true
-      check-type-param: true
-      ignore-names:
-        - err
-        - ok
-        - id
-        - db
-        - tx
-        - ctx
-        - wg
-        - mu
-        - fs
-      ignore-decls:
-        - i int
-        - j int
-        - k int
-        - n int
-        - t testing.T
-        - b testing.B
-        - w http.ResponseWriter
-        - w *httptest.ResponseRecorder
-        - r *http.Request
 
     nakedret:
       max-func-lines: 30
@@ -526,7 +498,6 @@ linters:
           - containedctx
           - testpackage
           - ireturn
-          - varnamelen
           - musttag
 
       # forbidigo stays relaxed in test files for its other messages while time.Sleep is reported

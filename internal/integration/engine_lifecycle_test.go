@@ -101,6 +101,7 @@ func sessionReason(t *testing.T, dbPath, id string) string {
 func TestEngineSigtermInterruptsStalledTurn(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
+	f.nodeClock = newClockDriver(t)
 
 	daemon := f.startOrreryd(t, true)
 	f.waitHostReport(t, time.Time{})

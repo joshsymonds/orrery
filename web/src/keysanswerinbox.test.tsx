@@ -1,3 +1,4 @@
+import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -271,13 +272,13 @@ function alertTexts(container: HTMLElement): string[] {
 test("InboxSendWeb: a key to a pane and a session's answer go through Inbox.Send, each with an id and a rising device_seq", (t) =>
   withApp(t.signal, [paneRow, sessionRow], false, async (container, fake) => {
     await openPane(t.signal, container, fake);
-    await press("2");
+    await nav.answer(2);
     await until(t.signal, () => fake.inbox.messages.length === 1, "the key's Send");
-    await press("j");
+    await nav.rowAt(1);
     await until(t.signal, () => fake.streams.some((stream) => stream.path === sessionWatchPath), "the session stream");
     fake.emit(sessionWatchPath, requestStream);
     await until(t.signal, () => askOf(container) !== null, "the Ask");
-    await press("1");
+    await nav.answer(1);
     await until(t.signal, () => fake.inbox.messages.length === 2, "the answer's Send");
 
     const [key, reply] = fake.inbox.messages;
@@ -322,7 +323,7 @@ test("ReceiptResolvesAnswerWeb: a session's answer resolves nothing on its sent 
 test("ReceiptResolvesAnswerWeb: a key whose receipt is delivered succeeds, and the Ask draws no refusal", (t) =>
   withApp(t.signal, [paneRow], false, async (container, fake) => {
     await openPane(t.signal, container, fake);
-    await press("2");
+    await nav.answer(2);
     await until(t.signal, () => fake.inbox.messages.length === 1, "the key's Send");
     await flush();
     assert.equal(askNote(container), "", "no refusal is drawn");
@@ -334,7 +335,7 @@ test("ReceiptResolvesAnswerWeb: a session's answer whose receipt is delivered su
     await until(t.signal, () => fake.streams.some((stream) => stream.path === sessionWatchPath), "the session stream");
     fake.emit(sessionWatchPath, requestStream);
     await until(t.signal, () => askOf(container) !== null, "the Ask");
-    await press("1");
+    await nav.answer(1);
     await until(t.signal, () => fake.inbox.messages.length === 1, "the answer's Send");
     await flush();
     assert.equal(askNote(container), "", "no refusal is drawn");
@@ -356,7 +357,7 @@ test("ReceiptResolvesAnswerWeb: a key whose receipt fails rejects with the recei
 test("ReceiptResolvesAnswerWeb: a key whose receipt fails draws the Ask's refusal", (t) =>
   withApp(t.signal, [paneRow], true, async (container, fake) => {
     await openPane(t.signal, container, fake);
-    await press("2");
+    await nav.answer(2);
     await until(t.signal, () => fake.inbox.messages.length === 1, "the key's Send");
     fake.inbox.fail(fake.inbox.messages[0].id, Code.FailedPrecondition, "the pane is gone");
     await until(t.signal, () => askNote(container) === refusedWords, "the Ask's refusal");
@@ -378,7 +379,7 @@ test("ReceiptResolvesAnswerWeb: a session's answer whose receipt fails draws the
     await until(t.signal, () => fake.streams.some((stream) => stream.path === sessionWatchPath), "the session stream");
     fake.emit(sessionWatchPath, requestStream);
     await until(t.signal, () => askOf(container) !== null, "the Ask");
-    await press("1");
+    await nav.answer(1);
     await until(t.signal, () => fake.inbox.messages.length === 1, "the answer's Send");
     fake.inbox.fail(fake.inbox.messages[0].id, Code.FailedPrecondition, "the session is gone");
     await until(t.signal, () => askNote(container) === refusedWords, "the Ask's refusal");
@@ -387,7 +388,7 @@ test("ReceiptResolvesAnswerWeb: a session's answer whose receipt fails draws the
 test("ReceiptResolvesAnswerWeb: a key to a host that is away resolves as sent when queued, and draws the refusal when its receipt later fails", (t) =>
   withApp(t.signal, [{ ...paneRow, host: "den" }], true, async (container, fake) => {
     await openPane(t.signal, container, fake);
-    await press("2");
+    await nav.answer(2);
     await until(t.signal, () => fake.inbox.messages.length === 1, "the key's Send");
     const id = fake.inbox.messages[0].id;
     fake.inbox.queue(id);

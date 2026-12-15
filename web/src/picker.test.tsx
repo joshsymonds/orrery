@@ -370,7 +370,7 @@ test("PickerPalette: Escape closes the palette", (t) =>
     assert.equal(closes, 1);
   }));
 
-test("NewPanel: at 760px and wider it draws a panel titled New session, with the ⌘K hint and a Close button", (t) =>
+test("NewPanel: at 760px and wider it draws a panel titled New session, with a Close button and no shortcut hint", (t) =>
   withDom(t.signal, async (container, server) => {
     let closes = 0;
     await mountPalette(container, server, () => {}, () => {
@@ -381,8 +381,7 @@ test("NewPanel: at 760px and wider it draws a panel titled New session, with the
     assert.equal(dialog.parentElement?.className, "scrim", "the panel dims the page behind it");
     assert.equal(dialog.querySelector("h2.t-title")?.textContent, "New session");
     const hint = dialog.querySelector(".head .t-small");
-    assert.equal(hint?.textContent, "⌘K", "the hint names the key that opens it");
-    assert.deepEqual([...(hint?.querySelectorAll("kbd") ?? [])].map((key) => key.textContent), ["⌘K"]);
+    assert.ok(!hint?.textContent);
     const close = dialog.querySelector<HTMLButtonElement>('.head button[aria-label="Close"]');
     assert.ok(close, "the panel has its Close button");
     assert.equal(close.title, "Close  esc", "the Close button's tip names esc");

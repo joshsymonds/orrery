@@ -153,7 +153,7 @@ test("RunningLinesWeb: a running agent's card lists its own tool lines, oldest f
       [
         { tool: "Read", input: "internal/rota/keeper.go", marks: [], running: false },
         { tool: "Grep", input: "keeperFor\\(", marks: [], running: false },
-        { tool: "Bash", input: "go test ./internal/rota", marks: ["running", "2:05"], running: true },
+        { tool: "Shell", input: "go test ./internal/rota", marks: ["running", "2:05"], running: true },
       ],
       "the agent's own calls, oldest first, with its result, its sibling's call and the conversation's own call left out",
     );

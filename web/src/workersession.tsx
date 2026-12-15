@@ -1,5 +1,5 @@
 import type { ComponentChildren, JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 
 import * as actions from "./actions";
 import type { Conversation } from "./conversation";
@@ -11,7 +11,7 @@ import type { EpicsGetResponse, EpicStep } from "./gen/orrery/v1/epics_pb";
 import { engineLabel } from "./harness";
 import type { Phase } from "./phases";
 import { recordTasksOf } from "./record";
-import { clock, Reader } from "./reader";
+import { clock, JumpToLatest, Reader, type ReaderHandle } from "./reader";
 import { ContextBand } from "./taskband";
 import { type Crumb, TitleRow } from "./titlerow";
 
@@ -34,6 +34,7 @@ export function WorkerSessionPage({
   onOpenTask,
   onBack,
   onOlder,
+  register,
   nudge,
   hold,
   stop,
@@ -50,11 +51,14 @@ export function WorkerSessionPage({
   onOpenTask: (task: string, phase: Phase) => void;
   onBack: () => void;
   onOlder: () => void;
+  register?: (handle: ReaderHandle | null) => void;
   nudge: (text: string) => Promise<void>;
   hold: () => Promise<void>;
   stop: () => Promise<void>;
   strip?: ComponentChildren;
 }): JSX.Element {
+  const reader = useRef<ReaderHandle | null>(null);
+  const [atNewest, setAtNewest] = useState(true);
   const [open, setOpen] = useState(false);
   const title = recordTasksOf(detail).find((candidate) => candidate.task === task)?.title ?? task;
   const crumbs: Crumb[] = [
@@ -73,8 +77,14 @@ export function WorkerSessionPage({
         step={step}
         onToggleOpen={() => setOpen((value) => !value)}
         onOlder={onOlder}
+        onNewest={setAtNewest}
+        register={(handle) => {
+          reader.current = handle;
+          register?.(handle);
+        }}
         trouble={trouble}
       />
+      {!atNewest && conversation && <div class="worker-jump"><JumpToLatest reader={reader} /></div>}
       {step.end === "" ? (
         <Dock
           facts={stepFacts({ label: title, held: step.held, started: Number(step.started), doing: step.doing }, conversation)}

@@ -178,6 +178,15 @@ func (d *heldDaemon) KickEpic(
 	return connect.NewResponse(&v1.KickEpicResponse{Epic: &v1.StoredEpic{}}), nil
 }
 
+func (d *heldDaemon) UpgradeProofEpic(
+	ctx context.Context, _ *connect.Request[v1.UpgradeProofEpicRequest],
+) (*connect.Response[v1.UpgradeProofEpicResponse], error) {
+	if err := d.hold(ctx, "UpgradeProofEpic"); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1.UpgradeProofEpicResponse{Epic: &v1.StoredEpic{}}), nil
+}
+
 func (d *heldDaemon) TakeMainEpic(
 	ctx context.Context, _ *connect.Request[v1.TakeMainEpicRequest],
 ) (*connect.Response[v1.TakeMainEpicResponse], error) {
@@ -298,6 +307,7 @@ func TestCancelLeavesAMutatingCallRunning(t *testing.T) {
 		{tool: "change_stop", arguments: `{"id":"` + epicID + `"}`},
 		{tool: "change_retry", arguments: `{"id":"` + epicID + `"}`},
 		{tool: "change_kick", arguments: `{"id":"` + epicID + `","text":"Try again."}`},
+		{tool: "change_upgrade_proof", arguments: `{"id":"` + epicID + `","base":"abc","reason":"adopt"}`},
 		{tool: "change_take_main", arguments: `{"id":"` + epicID + `","reason":"Main moved."}`},
 		{
 			tool: "change_amend",

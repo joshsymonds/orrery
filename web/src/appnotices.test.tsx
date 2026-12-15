@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 
 import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
@@ -11,7 +11,6 @@ import { createTransport } from "./client";
 import { accepting, clientsOver, FakeInbox } from "./fakeinbox";
 import { type Alert, AlertSchema } from "./gen/orrery/v1/inbox_pb";
 import type { Row } from "./rows";
-import { mockTimers } from "./testclock";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { until } from "./testwait";
 
@@ -153,7 +152,7 @@ function rowsWith(key: string, changed: Partial<Row>): Row[] {
 
 interface Setup {
   width: number;
-  // alerts is the alert inbox the page holds, which the stack and the notice centre are drawn from. It is listed() when
+  // alerts is the alert inbox the page holds, which the notice centre is drawn from. It is listed() when
   // none is given.
   alerts?: Alert[];
   rows?: Row[];
@@ -282,35 +281,9 @@ function buttonNamed(root: ParentNode, label: string): HTMLElement | undefined {
   return Array.from(root.querySelectorAll<HTMLElement>("button")).find((button) => button.textContent === label);
 }
 
-// buttonLabels are the texts of the buttons under root, in order. The tests assert on these and not on the elements, since
-// a failed assertion on an element prints the page's DOM.
-function buttonLabels(root: ParentNode): string[] {
-  return Array.from(root.querySelectorAll<HTMLElement>("button"), (button) => button.textContent ?? "");
-}
-
-// stackRowOf finds the stack's row whose body is body, which the fixtures give each notice as "<title> body".
-function stackRowOf(container: HTMLElement, body: string): HTMLElement | undefined {
-  return [...container.querySelectorAll<HTMLElement>(".notices > .notice")].find(
-    (element) => element.querySelector(".b")?.textContent === body,
-  );
-}
-
 // bellCount reads the unread count the head bell draws, or "" when it draws none.
 function bellCount(container: HTMLElement): string {
   return headBell(container).querySelector(".n.new")?.textContent ?? "";
-}
-
-// settle is the wait between checks in a test whose timers are mocked. It awaits act, which applies the renders the page
-// has queued, and waits on no timer, so the mocked clock stays where the test put it.
-function settle(): Promise<void> {
-  return act(() => {});
-}
-
-// advance moves the mocked clock forward by ms and flushes the renders its timers cause.
-async function advance(t: TestContext, ms: number): Promise<void> {
-  await act(() => {
-    t.mock.timers.tick(ms);
-  });
 }
 
 // centreRowOf finds the centre's row whose body is body, which the fixtures give each notice as "<title> body".
@@ -342,11 +315,6 @@ async function collapseInbox(container: HTMLElement): Promise<void> {
 async function openCentre(container: HTMLElement): Promise<void> {
   await press(headBell(container));
   assert.ok(centre(container) !== null, "the centre is drawn once its bell is pressed");
-}
-
-// stackMore is the stack's "N more in Notices" link, which must be drawn.
-function stackMore(container: HTMLElement): HTMLElement {
-  return one(container, "button.notices-more");
 }
 
 // pressRow clicks the row under key, which moves the cursor to it and opens its reply box with the focus in it, then
@@ -405,7 +373,7 @@ test("NoticeBell: the inbox head draws the bell between search and New, labelled
     const controls = Array.from(container.querySelectorAll(".inbox-head .end > button")).map(
       (button) => button.getAttribute("aria-label") ?? button.textContent?.trim(),
     );
-    assert.deepEqual(controls, ["Search sessions and Changes", "Hosts", "Notices", "New"]);
+    assert.deepEqual(controls, ["Search conversations", "Hosts", "Notices", "New"]);
   }));
 
 test("NoticeBell: the rail's Notices tile sits between Search and Keys, with the inbox collapsed", (t) =>
@@ -413,7 +381,7 @@ test("NoticeBell: the rail's Notices tile sits between Search and Keys, with the
     await collapseInbox(container);
     assert.deepEqual(
       Array.from(rail(container).children).map(labelOf).slice(-4),
-      ["New session", "Search", "Notices", "Keys"],
+      ["New session", "Search", "Notices", "Find or start a session"],
     );
   }));
 
@@ -476,93 +444,18 @@ test("NoticeBell: a click on the rail's Notices tile opens the notice centre", (
     assert.ok(centre(container) !== null, "the centre is drawn once the rail's Notices tile is pressed");
   }));
 
-test("NoticeStack: the N more in Notices link opens the notice centre in the page", (t) =>
-  withDesk(t.signal, { width: wideWidth, alerts: stackedAlerts() }, async (container) => {
-    assert.equal(stackMore(container).textContent, "1 more in Notices");
-    assert.equal(centreDrawn(container), false);
-    await press(stackMore(container));
-    assert.ok(centre(container) !== null, "the centre is drawn once the link is pressed");
-  }));
-
-// pressStackOpenWithCentre opens the centre, then presses Open on the stack row that names pane b. The press reports the
-// row's alert seen, closes the centre, and lands the cursor on the row.
-async function pressStackOpenWithCentre(signal: AbortSignal, container: HTMLElement, server: FakeServer): Promise<void> {
-  await openCentre(container);
-  await press(stackRowOf(container, "web finished body")?.querySelector("button:not(.quiet)"));
-  await until(signal, () => server.seen.length === 1, "the seen report the stack row sent");
-  assert.deepEqual(server.seen, [{ ids: ["web"], leave: true }]);
-  assert.equal(centreDrawn(container), false, "the centre closes once the stack row is opened");
-  await until(signal, () => cursored(container) === "b", "the cursor on the stack row's pane");
+for (const width of [wideWidth, narrowWidth]) {
+  test("NoticeBell: activity stays in the bell at width " + width + " until a row is opened", (t) =>
+    withDesk(t.signal, { width, alerts: stackedAlerts() }, async (container, server) => {
+      assertNone(container.querySelector(".notices, .notices-more"));
+      assert.deepEqual(server.seen, []);
+      await openCentre(container);
+      await press(centreRowOf(container, "web finished body"));
+      await until(t.signal, () => cursored(container) === "b", "the conversation named by the notice");
+      assert.equal(centreDrawn(container), false);
+      assert.deepEqual(server.seen, [{ids:["web"],leave:true}]);
+    }));
 }
-
-test("NoticeStack: at 1024px, Open on a stack row with the centre open reports seen, closes the centre, and lands on the row", (t) =>
-  withDesk(t.signal, { width: wideWidth, alerts: stackedAlerts() }, (container, server) =>
-    pressStackOpenWithCentre(t.signal, container, server),
-  ));
-
-test("NoticeStack: at 700px, Open on a stack row with the centre open reports seen, closes the centre, and lands on the row", (t) =>
-  withDesk(t.signal, { width: narrowWidth, alerts: stackedAlerts() }, (container, server) =>
-    pressStackOpenWithCentre(t.signal, container, server),
-  ));
-
-test("NoticeStack: a put-off pane notice draws Open and Bring it back, and no Answer", (t) =>
-  withDesk(
-    t.signal,
-    {
-      width: wideWidth,
-      rows: rowsWith("a", { putOff: true, questionHash: "hash-a", changed: 300 }),
-      alerts: [alertOf("api", "pane::a", "api needs you", webTime, "waiting")],
-    },
-    async (container, server) => {
-      const stackRow = stackRowOf(container, "api needs you body");
-      assert.ok(stackRow !== undefined, "the put-off notice is on the stack");
-      assert.deepEqual(buttonLabels(stackRow), ["Open", "Bring it back", "Dismiss"], "a put-off notice's controls");
-      await press(buttonNamed(stackRow, "Bring it back"));
-      await until(t.signal, () => callsTo(server, bringBackSuffix) === 1, "the Bring it back call");
-      const call = server.requests.find((request) => request.path.endsWith(bringBackSuffix));
-      assert.deepEqual(JSON.parse(call?.body ?? "{}"), { kind: "pane", id: "a", questionHash: "hash-a", changed: "300" });
-      assert.deepEqual(server.seen, [], "Bring it back reports no alert seen");
-      assert.ok(stackRowOf(container, "api needs you body") !== undefined, "the notice stays on the stack");
-    },
-  ));
-
-test("NoticeStack: an archived waiting row's notice draws Open and no Answer and no Bring it back", (t) =>
-  withDesk(
-    t.signal,
-    {
-      width: wideWidth,
-      rows: rowsWith("a", { archived: true }),
-      alerts: [alertOf("api", "pane::a", "api needs you", webTime, "waiting")],
-    },
-    (container) => {
-      const stackRow = stackRowOf(container, "api needs you body");
-      assert.ok(stackRow !== undefined, "the archived notice is on the stack");
-      assert.deepEqual(buttonLabels(stackRow), ["Open", "Dismiss"], "an archived notice's controls");
-    },
-  ));
-
-test("NoticeStack: a notice that leaves the stack after 8 s leaves its alert unread, so the bell still counts it", (t) => {
-  mockTimers(t, ["setTimeout"]);
-  return withDesk(t.signal, { width: wideWidth }, async (container, server) => {
-    await until(t.signal, () => stackRowOf(container, "web finished body") !== undefined, "the notice in the stack", {
-      step: settle,
-    });
-    await until(t.signal, () => bellCount(container) === "2", "the bell's count of 2", { step: settle });
-    await advance(t, 8000);
-    assert.equal(stackRowOf(container, "web finished body"), undefined, "the notice is still on the stack at 8000 ms");
-    await settle();
-    assert.deepEqual(server.seen, [], "no seen report was made for the notice that left the stack");
-    assert.equal(bellCount(container), "2", "the notice that left the stack no longer counts as unread");
-  });
-});
-
-test("NoticeBell: Dismiss on a stack row reports its alert seen, and the bell's count drops by the notice it read", (t) =>
-  withDesk(t.signal, { width: wideWidth, alerts: stackedAlerts() }, async (container, server) => {
-    await until(t.signal, () => bellCount(container) === "2", "the bell's count of 2");
-    await press(stackRowOf(container, "web finished body")?.querySelector(".acts > button.quiet"));
-    await until(t.signal, () => bellCount(container) === "1", "the bell's count after Dismiss");
-    assert.deepEqual(server.seen, [{ ids: ["web"], leave: true }], "Dismiss reports its alert seen and leaving the stack");
-  }));
 
 test("NoticeBell: Mark all read in the centre reports the unread alerts seen, and the bell's count clears", (t) =>
   withDesk(t.signal, { width: wideWidth }, async (container, server) => {
@@ -612,7 +505,7 @@ test("NoticeCentre: an alert row reports its alert seen, lands nowhere, and clos
     },
   ));
 
-test("NoticeCentre: Mark all read reports the unread alerts seen, and does not take them off the stack", (t) =>
+test("NoticeCentre: Mark all read reports the unread alerts seen, without opening them", (t) =>
   withDesk(t.signal, { width: wideWidth }, async (container, server) => {
     await openCentre(container);
     await until(t.signal, () => markAllOf(container) !== undefined, "the Mark all read control");
@@ -663,7 +556,7 @@ test("NoticeCentre: under 760px Back from the centre returns to the page open be
   withDesk(t.signal, { width: narrowWidth, alerts: stackedAlerts() }, async (container) => {
     await press(one(container, `[data-key="b"]`));
     assert.equal(readerDrawn(container), true, "the reader page is drawn before the centre opens");
-    await press(stackMore(container));
+    await openCentre(container);
     assert.ok(centre(container) !== null, "the centre is drawn once its link is pressed");
     assert.equal(readerDrawn(container), false, "the centre draws alone, without the reader page");
     await press(one(container, 'section.ncentre button[aria-label="back"]'));
@@ -688,14 +581,14 @@ test("NoticeCentre: Escape closes the centre overlay, and once it is shut Escape
 test("NoticeCentre: under 760px Escape closes the centre page, and the reader page the centre covered draws again", (t) =>
   withDesk(t.signal, { width: narrowWidth, alerts: stackedAlerts() }, async (container) => {
     await pressRow(container, "b");
-    await press(stackMore(container));
+    await openCentre(container);
     assert.ok(centre(container) !== null, "the centre page is drawn");
     await keyPress("Escape");
     assert.equal(centreDrawn(container), false, "Escape closes the centre page");
     assert.equal(readerDrawn(container), true, "the reader page the centre covered draws again");
   }));
 
-test("NoticeCentre: 1, 2 and 3 send nothing while the centre is open, and 2 answers once it is shut", (t) =>
+test("NoticeCentre: 1, 2 and 3 send nothing while the centre is open, and after it closes", (t) =>
   withDesk(t.signal, { width: wideWidth }, async (container, server) => {
     await pressRow(container, "a");
     await until(t.signal, () => cursored(container) === "a", "the cursor on the waiting row");
@@ -706,11 +599,10 @@ test("NoticeCentre: 1, 2 and 3 send nothing while the centre is open, and 2 answ
     await keyPress("Escape");
     assert.equal(centreDrawn(container), false, "Escape closes the centre");
     await keyPress("2");
-    await until(t.signal, () => keysSent(server).length >= 1, "the answer once the centre is shut");
-    assert.deepEqual(keysSent(server), [["2"]], "only the key pressed once the centre was shut was sent");
+    assert.deepEqual(keysSent(server), []);
   }));
 
-test("NoticeCentre: with the list on screen beside the centre, x and e act on the cursor row, and its row menu's Archive archives it", (t) =>
+test("NoticeCentre: with the list on screen beside the centre, x and e are inert, and its row menu's Archive archives it", (t) =>
   withDesk(t.signal, { width: wideWidth }, async (container, server) => {
     await pressRow(container, "a");
     await until(t.signal, () => cursored(container) === "a", "the cursor on the waiting row");
@@ -718,9 +610,9 @@ test("NoticeCentre: with the list on screen beside the centre, x and e act on th
     await openCentre(container);
     const seenBefore = callsTo(server, markSeenSuffix);
     await keyPress("x");
-    await until(t.signal, () => callsTo(server, markSeenSuffix) === seenBefore + 1, "x marks the cursor row seen");
+    assert.equal(callsTo(server, markSeenSuffix), seenBefore);
     await keyPress("e");
-    await until(t.signal, () => callsTo(server, markSeenSuffix) === seenBefore + 2, "e marks the cursor row seen");
+    assert.equal(callsTo(server, markSeenSuffix), seenBefore);
     await archiveFromRow(container, "a");
     await until(t.signal, () => callsTo(server, archiveSuffix) === 1, "the row's Archive archives the cursor row");
   }));
@@ -728,7 +620,7 @@ test("NoticeCentre: with the list on screen beside the centre, x and e act on th
 test("NoticeCentre: under 760px the centre covers the cursor row, so x, e and A do nothing on it until it is shut, and then its head's More Archive archives it", (t) =>
   withDesk(t.signal, { width: narrowWidth, alerts: stackedAlerts() }, async (container, server) => {
     await pressRow(container, "a");
-    await press(stackMore(container));
+    await openCentre(container);
     assert.ok(centre(container) !== null, "the centre page is drawn");
     await keyPress("x");
     await keyPress("e");

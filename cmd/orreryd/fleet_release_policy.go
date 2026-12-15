@@ -25,6 +25,7 @@ import (
 // Topology is passive and must return privately owned data on each read.
 type ReleasePolicy struct {
 	jobs       *occurrenceStore
+	operation  func(context.Context, string, fleetinstall.Project) (store.EpicReleaseStep, error)
 	Publish    enginehost.FleetPublisher
 	Store      *store.Store
 	Deployment func(context.Context) (fleetinstall.PolicyDeployment, string, error)
@@ -80,9 +81,37 @@ func (r releaseReader) read(ctx context.Context, name, repo string) (releasedOri
 		return releasedOrigin{}, errors.New("changed policy or capability catalog")
 	}
 	origin := authorizedOrigin(authority, project, policy, catalog, runtime.Pins.Runner)
+	// Resolve verifies the running generation, complete stored step and
+	// release wrapper before consulting this additional privilege.
+	if r.operation != nil {
+		origin.Privileged = func(step store.EpicReleaseStep) bool {
+			approved, readErr := r.operation(ctx, commit, project)
+			return readErr == nil && reflect.DeepEqual(approved, step) && r.shipped(ctx, project, commit)
+		}
+	}
 	origin.Host = host
 	origin.Publish = r.Publish
 	return releasedOrigin{origin, deployment, runtime, fleet.OnOrigin(host)}, nil
+}
+
+// The executable identifies the release. Only the authenticated location
+// that shipped it may use its deployment operation.
+func (r releaseReader) shipped(ctx context.Context, project fleetinstall.Project, commit string) bool {
+	agreements, _, err := r.Store.FleetAgreements(ctx)
+	if err != nil {
+		return false
+	}
+	for _, agreement := range agreements {
+		if agreement.Host != project.Origin.Name || agreement.Repository != project.Repository {
+			continue
+		}
+		for _, pin := range agreement.Shipments {
+			if pin.Commit == commit && pin.Repository == project.Repository && r.Store.VerifyFleetRelease(ctx, pin) == nil {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func authorizedOrigin(

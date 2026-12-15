@@ -12,6 +12,7 @@ import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
@@ -208,6 +209,8 @@ class InboxTreeSheetTest {
 
     /** Opens the sheet of the row [tag] with a long press on it. */
     private fun longPress(tag: String) {
+        // Rows can now arrive before the band above them. Let it settle before targeting screen coordinates.
+        composeRule.awaitUntil { Quiescence.inFlight() == null }
         composeRule.onNodeWithTag(tag, useUnmergedTree = true).performTouchInput { longClick() }
     }
 
@@ -359,22 +362,23 @@ class InboxTreeSheetTest {
     }
 
     @Test
-    fun archiveOnAnEpicSendsItsIdAsTheEpicKind() {
+    fun archivingAConversationThatSteersAnEpicTargetsOnlyTheConversation() {
         FakeOrreryServer().use { server ->
             servePanes(server, pane(TMUX_PANE, ALPHA, NOW - 60, NOW - 10, NOW - 60, TMUX_SESSION))
             server.respond(EPICS_LIST, EpicsListResponse.newBuilder().addEpics(liveEpic(TMUX_SESSION)).build())
             server.respond(EPICS_GET, EpicsGetResponse.newBuilder().setEpic(liveEpic(TMUX_SESSION)).build())
             setScreen(server)
-            awaitTag(epicTag())
-            longPress(epicTag())
+            awaitTag(convoTag(TMUX_PANE))
+            assertEquals(0, countNodes(epicTag()))
+            longPress(convoTag(TMUX_PANE))
             awaitTag("sheet:ARCHIVE")
             assertEquals(0, countNodes("sheet:MARK_SEEN"))
 
             tapSheet("sheet:ARCHIVE")
 
-            composeRule.awaitUntil { requestsTo(server, EPICS_LIST) == 2 }
+            composeRule.awaitUntil { requestsTo(server, PANES_LIST) == 2 }
             val sent = server.requests.filter { it.rawPath == EPICS_ARCHIVE }.map { EpicsArchiveRequest.parseFrom(it.body) }
-            assertEquals(listOf("epic" to EPIC_ID), sent.map { it.kind to it.id })
+            assertEquals(listOf("session" to TMUX_SESSION), sent.map { it.kind to it.id })
         }
     }
 

@@ -508,13 +508,45 @@ func ServeOriginSSH(
 	probes []hostexec.CommandCall,
 	stream io.ReadWriteCloser,
 ) error {
+	return serveOriginSSH(ctx, executable, pin, req, probes, stream, false)
+}
+
+// ServeEquipmentSSH is the equipment-only origin path. It admits only the
+// literal service-owned probes, refuses request input before anything is
+// forwarded, and never reaches the owner, export, bootstrap or install commands.
+func ServeEquipmentSSH(
+	ctx context.Context,
+	executable string,
+	pin SSHKey,
+	req SSHRequest,
+	probes []hostexec.CommandCall,
+	stream io.ReadWriteCloser,
+) error {
+	return serveOriginSSH(ctx, executable, pin, req, probes, stream, true)
+}
+
+func serveOriginSSH(
+	ctx context.Context,
+	executable string,
+	pin SSHKey,
+	req SSHRequest,
+	probes []hostexec.CommandCall,
+	stream io.ReadWriteCloser,
+	equipment bool,
+) error {
 	if req.Key == "" || req.Key != pin.Key || req.Session != pin.Session {
 		return errRoute
 	}
 	unary := false
 	switch req.Command {
 	case remoteSpotBootstrap, remoteSpotBootstrap + " export", remoteOwnerRead, remoteBootstrap:
+		if equipment {
+			return errRoute
+		}
 	case remoteInstall, remoteInstall + " ready", remoteControl:
+		if equipment {
+			return errRoute
+		}
 		unary = true
 	default:
 		for _, probe := range probes {
@@ -537,10 +569,10 @@ func ServeOriginSSH(
 	if err != nil {
 		return err
 	}
-	return bridgeSSH(stream, link, unary)
+	return bridgeSSH(stream, link, unary, equipment)
 }
 
-func bridgeSSH(stream io.ReadWriteCloser, link *sessionLink, unary bool) (result error) {
+func bridgeSSH(stream io.ReadWriteCloser, link *sessionLink, unary, equipment bool) (result error) {
 	defer func() { result = errors.Join(result, link.Close()) }()
 	var ack [1]byte
 	if _, err := io.ReadFull(link.out, ack[:]); err != nil || ack[0] != 'S' {
@@ -550,7 +582,15 @@ func bridgeSSH(stream io.ReadWriteCloser, link *sessionLink, unary bool) (result
 		return errRoute
 	}
 	if unary {
-		if _, err := io.Copy(link.in, httputil.NewChunkedReader(stream)); err != nil || link.in.Close() != nil {
+		input := httputil.NewChunkedReader(stream)
+		if equipment {
+			// Probes take no input. Refuse any byte before it reaches the remote command.
+			var probe [1]byte
+			if n, err := input.Read(probe[:]); n != 0 || err != io.EOF {
+				return errRoute
+			}
+		}
+		if _, err := io.Copy(link.in, input); err != nil || link.in.Close() != nil {
 			return errRoute
 		}
 		writer := httputil.NewChunkedWriter(stream)

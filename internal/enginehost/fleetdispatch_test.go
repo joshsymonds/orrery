@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,10 +12,12 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/fleet"
 	ft "github.com/joshsymonds/orrery/internal/fleettransport"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/testreport"
@@ -70,15 +73,15 @@ func (dispatchClock) Now() time.Time { return time.Unix(300, 0) }
 type dispatchFixture struct {
 	ft.RecoverableController
 	grants.FleetCompletion
-	state                               store.FleetRestore
-	dispatch                            *fleetDispatch
-	work                                FleetRun
-	committed                           ft.Committed
-	files                               map[string]string
-	checks, starts, reconnects, cancels int
-	execution                           ft.Execution
-	proposal                            grants.FleetSettlement
-	observe                             func(context.Context, ft.Observer) error
+	state                                        store.FleetRestore
+	dispatch                                     *fleetDispatch
+	work                                         FleetRun
+	committed                                    ft.Committed
+	files                                        map[string]string
+	checks, starts, reconnects, cancels, settles int
+	execution                                    ft.Execution
+	proposal                                     grants.FleetSettlement
+	observe                                      func(context.Context, ft.Observer) error
 }
 
 func newDispatchFixture(t *testing.T) *dispatchFixture {
@@ -244,6 +247,7 @@ func (x *dispatchFixture) Execute(ctx context.Context, in ft.Execution) (ft.Repo
 	)
 }
 func (x *dispatchFixture) SettleFleet(_ context.Context, p grants.FleetSettlement) error {
+	x.settles++
 	x.proposal = p
 	return nil
 }
@@ -487,6 +491,298 @@ func TestFleetR9_GateEnvironment(t *testing.T) {
 		inv.Launch = inv.Argv
 		if _, err = managedSource(inv, binding, m); err == nil {
 			t.Fatal("stripped postcondition accepted")
+		}
+	})
+}
+
+// remoteOnlyCaptureRun seeds a captured run of captureTestEpic, a Change whose checks restrict its placement to remote
+// machines, and runs it through the managed port p with the local runner, as managedCapture does. It returns the stored
+// capture.
+func remoteOnlyCaptureRun(t *testing.T, p *managedPort) store.Capture {
+	t.Helper()
+	repo, rev := captureTestRepo(t)
+	st := captureTestStore{Store: epicTestStore(t)}
+	created := time.Unix(1700000000, 0)
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
+		ID: captureTestEpic, Repository: repo, Base: rev, Title: "Remote verification", Intent: "Synthetic intent.",
+		Care: "serious", Phase: "accepted", Checks: "verify\nplacement: remote-only\ncheck",
+		Created: created, Changed: created,
+	}); err != nil {
+		t.Fatalf("store CreateEpic: %v", err)
+	}
+	if err := st.AddEvidenceRun(t.Context(), store.EvidenceRun{
+		ID: "brief-1", Epic: captureTestEpic, Item: "R1", Revision: rev, Phase: evidence.PhaseRed,
+		Source: evidence.SourceCaptured, State: store.RunWaiting,
+		Spec: evidence.Item{Capture: []string{"/bin/sh", "-c", "true"}, Limit: 40}, Created: created,
+	}); err != nil {
+		t.Fatalf("AddEvidenceRun: %v", err)
+	}
+	rig := captureTestNewRig(t, st, "")
+	c := rig.captures(t)
+	c.captures.pools = p.ingress
+	c.captures.now = commandTestTime
+	c.now = commandTestTime
+	c.hosts = hostexec.Map{"": p.host}
+	var row store.Capture
+	p.judge(t, func() error {
+		var err error
+		row, err = c.Capture(
+			t.Context(),
+			captureTestStep,
+			CaptureArgs{Commit: rev, Argv: []string{"/bin/true"}, Briefs: []string{"brief-1"}, Runner: "local"},
+		)
+		c.drives.Wait()
+		return err
+	}, 0)
+	return captureTestStored(t, st, row.ID)
+}
+
+// managedRemoteStart runs the granted gate of a remote-only Change through the managed ingress with the reservation of
+// held, as TestFleetR9_ManagedTransport does, but with the Change's placement read at dispatch. It returns the gate's
+// result, the host the gate would run its local runner on, and the dispatch error.
+func managedRemoteStart(t *testing.T, x *dispatchFixture, held grants.Grant) (gateResult, *managedHost, error) {
+	t.Helper()
+	st := epicTestStore(t)
+	created := time.Unix(1700000000, 0)
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
+		ID: placeEpic, Repository: t.TempDir(), Title: "Remote", Intent: "Exercise placement",
+		Care: "serious", Phase: "accepted", Checks: "placement: remote-only\ncheck",
+		Created: created, Changed: created,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	use := x.work.Reservation.Use
+	live := NewLiveRuns(nil)
+	pool := &dispatchPool{fakeGatePools: &fakeGatePools{}, grant: held}
+	work := x.dispatch.ports.Work
+	ingress := &FleetIngress{PoolCommands: pool, Resolve: work.Resolve, Binder: work, Transport: x.dispatch}
+	host := newManagedPort().host
+	dir := reportWorkspace(t, reportProject(reportGateName, testreport.FormatGoTestJSON, reportPath))
+	run := gateRun{
+		placement: st,
+		Live:      live,
+		Argv:      x.work.Invocation.Launch,
+		Dir:       dir,
+		Base:      "base",
+		Limit:     time.Minute,
+		Host:      host,
+		Gate:      reportGateName,
+		StateDir:  gateShortStateDir(t),
+		Name:      "session",
+		Ledger:    gateLedger{now: commandTestTime},
+		Run:       store.ProcessRun{Step: "session", Round: 1},
+	}
+	req := costLedgerRequest(grants.KindStepGate, x.work.Binding.Argv)
+	req.Epic = placeEpic
+	req.Routes = []grants.Route{{Runner: "owner", Argv: []string{"stale-runner"}, MachineEnv: "SECRET"}}
+	x.observe = func(ctx context.Context, o ft.Observer) error {
+		if err := x.ReplayResult(ctx, transportKey(use.Attempt), o); err != nil {
+			return err
+		}
+		if err := o.Pulse(ctx, x.committed.Fence, x.committed.Receipt.Readings); err != nil {
+			return err
+		}
+		v, ok := live.Live(ctx, held.ID)
+		if !ok || v.Machine != "worker" || v.Newest == "" || v.Pulse == nil ||
+			v.Pulse.Signal.AttemptId != use.Attempt.AttemptID {
+			return errors.New("destination progress missing")
+		}
+		return nil
+	}
+	result, err := runGrantedGate(t.Context(), ingress, req, run)
+	return result, host, err
+}
+
+// TestFleetR9_RemoteOnlyTransport checks a remote-only Change through the managed ingress and the placed gate. Work the
+// binding makes origin-only cannot run on a remote machine, so its remote grant is refused before any launch. A grant on
+// the requesting host is refused by the destination check, and a grant on a remote machine with its runner is accepted
+// on the route it was ruled on. A remote-only request whose routes name no machine runner is refused at restriction.
+func TestFleetR9_RemoteOnlyTransport(t *testing.T) {
+	t.Run("origin-only work refuses a remote grant", func(t *testing.T) {
+		p := newManagedPort()
+		p.remote = true
+		got := remoteOnlyCaptureRun(t, p)
+		p.counts(t, 0, 0)
+		if got.NotCaptured == "" || !strings.Contains(got.NotCaptured, ErrFleetRoute.Error()) {
+			t.Fatalf("origin-only work was not refused as incompatible: %+v", got)
+		}
+	})
+	t.Run("same-machine grant is refused", func(t *testing.T) {
+		p := newManagedPort()
+		got := remoteOnlyCaptureRun(t, p)
+		p.counts(t, 0, 0)
+		if !strings.Contains(got.NotCaptured, "remote-only") {
+			t.Fatalf("same-machine grant was not refused by the destination check: %+v", got)
+		}
+	})
+	t.Run("remote grant from the ruling is accepted", func(t *testing.T) {
+		c := gateCourse{req: grants.Request{Host: placeHostName, RemoteOnly: true, Routes: wantRoutes()}}
+		run, err := c.place(grants.Grant{Placed: grants.Candidate{
+			Machine: "fixed-box", Runner: "alpha", Address: "fixed-box.example", Class: "alpha-class",
+		}})
+		if err != nil || len(run.Argv) == 0 {
+			t.Fatalf("remote grant refused: %v %+v", err, run)
+		}
+	})
+	t.Run("absent machine runner is refused", func(t *testing.T) {
+		st := epicTestStore(t)
+		if err := st.CreateEpic(t.Context(), store.ChangeRow{
+			ID: placeEpic, Repository: t.TempDir(), Title: "Remote", Intent: "Exercise placement",
+			Care: "serious", Phase: "accepted", Checks: "placement: remote-only\ncheck",
+			Created: time.Unix(1700000000, 0), Changed: time.Unix(1700000000, 0),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		run := gateRun{placement: st, Host: hostexec.NewLocal()}
+		req := grants.Request{Epic: placeEpic, Kind: grants.KindCapture, Command: placeGateArgv()}
+		err := run.restrictPlacement(t.Context(), nil, &req)
+		if err == nil || !strings.Contains(err.Error(), "no machine runner") {
+			t.Fatalf("absent runner not refused: %v %+v", err, req)
+		}
+	})
+	t.Run("managed grant without a public address starts once", func(t *testing.T) {
+		x := newDispatchFixture(t)
+		use := x.work.Reservation.Use
+		held := grants.Grant{
+			ID:     use.Attempt.GrantID,
+			Placed: grants.Candidate{Machine: "worker", Runner: "owner", Class: "pc"},
+			Fleet:  &x.work.Reservation,
+		}
+		result, host, err := managedRemoteStart(t, x, held)
+		in := x.execution
+		if host.calls.Load() != 0 || err != nil || result.Exit != 75 || x.starts != 1 || x.checks != 1 ||
+			!slices.Equal(in.Binding.Argv, x.work.Invocation.Argv) ||
+			in.Route.Name != "owner" ||
+			!exactUse(x.proposal.Use, use) ||
+			!proto.Equal(x.proposal.Result, x.committed.Result) {
+			t.Fatalf("dispatch=%+v err=%v starts=%d checks=%d execution=%+v", result, err, x.starts, x.checks, in)
+		}
+	})
+	refused := []struct {
+		name  string
+		alter func(x *dispatchFixture, held *grants.Grant)
+		// want names the refusal the case must hit, when the case's own check is the one that refuses it.
+		want string
+	}{
+		// The lease, attempt, site, reservation and inputs all name the origin as the requesting host, so the grant,
+		// lease and adapter checks pass and only checkManagedDestination refuses the same-machine grant before launch.
+		{"same-machine grant", func(x *dispatchFixture, held *grants.Grant) {
+			origin := &fv.FleetMachine{MachineId: "origin", Incarnation: "boot-a"}
+			for _, r := range x.state.Histories[0].Records {
+				if l := r.GetLease(); l != nil {
+					l.Machine = origin
+				}
+				if a := r.GetAttempt(); a != nil {
+					a.Machine = origin
+				}
+			}
+			for _, a := range x.state.Decisions[0].Batch.Actions {
+				if a.Placement != nil {
+					a.Placement.Destination = origin
+				}
+			}
+			x.work.Reservation.Use.Attempt.Machine = origin
+			x.work.Reservation.Use.Placement.Destination = origin
+			x.dispatch.ports.Site.(*dispatchSite).candidate.Destination = origin
+			x.dispatch.ports.Work.(*dispatchWork).source.Inputs.Origin = origin
+			// The reservation now holds the altered use, so its exact-use check must judge that use.
+			use := x.work.Reservation.Use
+			x.work.Reservation.Check = func(_ context.Context, got fleet.Use) error {
+				x.checks++
+				if !exactUse(got, use) {
+					return fleet.ErrStaleRuling
+				}
+				return nil
+			}
+			held.Placed.Machine = "origin"
+		}, "cannot run on its origin"},
+		{"substituted destination", func(_ *dispatchFixture, held *grants.Grant) {
+			held.Placed.Machine = "other"
+		}, ""},
+		{"substituted adapter", func(_ *dispatchFixture, held *grants.Grant) {
+			held.Placed.Runner = "other"
+		}, ""},
+		{"missing route", func(x *dispatchFixture, _ *grants.Grant) {
+			x.work.Reservation.Route = grants.Route{Runner: "owner", Argv: []string{"/exact/adapter"}}
+		}, ""},
+	}
+	for _, tc := range refused {
+		t.Run(tc.name+" starts nothing", func(t *testing.T) {
+			x := newDispatchFixture(t)
+			held := grants.Grant{
+				ID:     x.work.Reservation.Use.Attempt.GrantID,
+				Placed: grants.Candidate{Machine: "worker", Runner: "owner", Class: "pc"},
+				Fleet:  &x.work.Reservation,
+			}
+			tc.alter(x, &held)
+			_, host, err := managedRemoteStart(t, x, held)
+			refusedElsewhere := tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want))
+			if err == nil || host.calls.Load() != 0 || x.starts != 0 || refusedElsewhere {
+				t.Fatalf("refused grant ran or was refused elsewhere: err=%v want=%q local=%d starts=%d",
+					err, tc.want, host.calls.Load(), x.starts)
+			}
+		})
+	}
+	t.Run("restart reattaches without a second start or local run", func(t *testing.T) {
+		x := newDispatchFixture(t)
+		use := x.work.Reservation.Use
+		held := grants.Grant{
+			ID:     use.Attempt.GrantID,
+			Placed: grants.Candidate{Machine: "worker", Runner: "owner", Class: "pc"},
+			Fleet:  &x.work.Reservation,
+		}
+		result, host, err := managedRemoteStart(t, x, held)
+		if err != nil || result.Exit != 75 || host.calls.Load() != 0 || x.starts != 1 || x.settles != 1 {
+			t.Fatalf("remote start: %v exit=%d local=%d starts=%d settles=%d",
+				err, result.Exit, host.calls.Load(), x.starts, x.settles)
+		}
+		// A restart reattaches to the attempt: it reconnects, starts nothing, runs nothing locally, and does not settle
+		// again, so the result the attempt already settled is the one it returns.
+		x.dispatch.ports.Work = nil
+		committed, err := x.dispatch.Readopt(t.Context(), use, nil)
+		if err != nil || x.reconnects != 1 || x.starts != 1 || host.calls.Load() != 0 || x.settles != 1 ||
+			!proto.Equal(committed.Result, x.committed.Result) {
+			t.Fatalf("restart: %v reconnects=%d starts=%d local=%d settles=%d", err, x.reconnects, x.starts,
+				host.calls.Load(), x.settles)
+		}
+	})
+	t.Run("failed start reoffers once and the same attempt is never placed again", func(t *testing.T) {
+		x := newDispatchFixture(t)
+		use := x.work.Reservation.Use
+		var retries []FleetRetry
+		c := &gateCourse{
+			req: grants.Request{Epic: placeEpic, Kind: grants.KindStepGate, Fleet: &grants.Occurrence{Binding: &x.work.Binding}},
+			ingress: &FleetIngress{Reoffer: func(_ context.Context, r FleetRetry) (fleet.AttemptFence, error) {
+				retries = append(retries, r)
+				return r.Attempt, nil
+			}},
+			reservation: &x.work.Reservation,
+		}
+		result := &gateResult{}
+		requeued, err := c.afterAttempt(t.Context(), result, errors.Join(errFleetStart, errors.New("holder absent")))
+		if err != nil || !requeued || len(retries) != 1 || x.starts != 0 || x.checks != 0 || x.settles != 0 {
+			t.Fatalf("reoffer: requeued=%v err=%v retries=%d starts=%d checks=%d settles=%d",
+				requeued, err, len(retries), x.starts, x.checks, x.settles)
+		}
+		if r := retries[0]; r.RequestID != x.work.Binding.RequestID || r.GrantID != use.Attempt.GrantID ||
+			r.Cause != "failed start" || !sameFence(r.Attempt, use.Attempt) {
+			t.Fatalf("reoffer named the wrong attempt: %+v", r)
+		}
+		if c.reservation != nil || c.req.GrantID != "" || c.req.Fleet.Previous == nil ||
+			c.req.Fleet.Previous.AttemptID != use.Attempt.AttemptID {
+			t.Fatalf("reoffered attempt not retired: reservation=%v grant=%q previous=%+v",
+				c.reservation, c.req.GrantID, c.req.Fleet.Previous)
+		}
+		// The retired attempt cannot be accepted again, so the failed start cannot launch a second time.
+		held := grants.Grant{ID: use.Attempt.GrantID, Fleet: &x.work.Reservation}
+		if err := c.accept(held, ""); !errors.Is(err, fleet.ErrStaleRuling) {
+			t.Fatalf("retired attempt placed again: %v", err)
+		}
+		// Only a failure that is not a start failure is passed through without a reoffer.
+		plain := &gateCourse{req: c.req, ingress: c.ingress}
+		if requeued, err := plain.afterAttempt(t.Context(), result, errors.New("launch refused")); requeued || err == nil ||
+			len(retries) != 1 {
+			t.Fatalf("non-start failure reoffered: requeued=%v err=%v retries=%d", requeued, err, len(retries))
 		}
 	})
 }

@@ -1226,3 +1226,18 @@ func TestEpicWidgetCreatedEpicByToolName(t *testing.T) {
 		})
 	}
 }
+
+func TestShellCommandPreview(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"Bash", "commandExecution", "Read"} {
+		raw := `{"command":"echo one\necho two"}`
+		got := toolItem(contentBlock{"name": json.RawMessage(`"` + tool + `"`), "input": json.RawMessage(raw)}, 0)
+		want := "echo one\necho two"
+		if tool == "Read" {
+			want = ""
+		}
+		if got.Input != "echo one echo two" || got.Command != want {
+			t.Errorf("%s: preview %q command %q", tool, got.Input, got.Command)
+		}
+	}
+}

@@ -50,3 +50,56 @@ test("Shapes: a reply marks each occurrence of its query, and the one at current
     assert.equal(marks[0].classList.contains("current"), false, "the first occurrence is not current");
   });
 });
+
+const flow = 'flowchart TB\n  A["First<br/>line"] <--> B[("SQLite")]';
+const message = ["**Example**", "", "~~~mermaid", flow, "~~~", "", "~~~js", "  a < b", "~~~"].join("\n");
+
+test("Copy buttons write the whole Markdown response and each block's own source", async () => {
+  const window = installTestDom();
+  const container = document.createElement("div");
+  const copied: string[] = [];
+  Object.defineProperty(window.navigator, "clipboard", {
+    value: { writeText: async (text: string) => { copied.push(text); } },
+  });
+  try {
+    render(<Reply text={message} />, container);
+    const buttons = [...container.querySelectorAll<HTMLButtonElement>("button")];
+    assert.deepEqual(buttons.map((b) => b.getAttribute("aria-label")), ["Copy response", "Copy diagram", "Copy code"]);
+    for (const button of buttons) {
+      assert.ok(button.querySelector("svg"));
+      button.click();
+    }
+    await Promise.resolve();
+    assert.deepEqual(copied, [message, flow, "  a < b"]);
+  } finally {
+    render(null, container);
+    await removeTestDom(window);
+  }
+});
+
+test("Mermaid stays isolated and searchable, with the source available while drawing", () =>
+  withReply(<Reply text={message} />, (root) => {
+    const frames = root.querySelectorAll("iframe");
+    assert.equal(frames.length, 1);
+    assert.equal(frames[0].getAttribute("sandbox"), "allow-scripts");
+    assert.equal(frames[0].getAttribute("src"), "diagram.html");
+    assert.equal(root.querySelector("pre code")?.textContent, flow);
+  }));
+
+test("Find reveals matching Mermaid source", () =>
+  withReply(<Reply text={message} query="SQLite" />, (root) => {
+    assertNone(root.querySelector("iframe"));
+    assert.equal(root.querySelector("pre mark")?.textContent, "SQLite");
+  }));
+
+test("Find keeps offsets in blocks after a diagram", () =>
+  withReply(<Reply text={message} query="a < b" current={"Example\n".length + flow.length + 3} />, (root) => {
+    assert.ok(root.querySelector("iframe"));
+    assert.equal(root.querySelector("mark.current")?.textContent, "a < b");
+  }));
+
+test("Live responses expose copy controls and wait for the final diagram", () =>
+  withReply(<Reply text={message} live />, (root) => {
+    assertNone(root.querySelector("iframe"));
+    assert.equal(root.querySelectorAll("button.copy-source").length, 3);
+  }));

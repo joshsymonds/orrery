@@ -5159,8 +5159,10 @@ type ConversationItem struct {
 	// The wall seconds in which at least one main-conversation call of a blocked item's turn was open, or 0 when the item
 	// is not a blocked item.
 	BlockedSeconds int64 `protobuf:"varint,24,opt,name=blocked_seconds,json=blockedSeconds,proto3" json:"blocked_seconds,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The original shell command when the single-line input preview lost line breaks or was clipped.
+	Command       string `protobuf:"bytes,25,opt,name=command,proto3" json:"command,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ConversationItem) Reset() {
@@ -5359,6 +5361,13 @@ func (x *ConversationItem) GetBlockedSeconds() int64 {
 		return x.BlockedSeconds
 	}
 	return 0
+}
+
+func (x *ConversationItem) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
 }
 
 // ConversationContext is the context figure of a conversation: its tokens out of the window they are measured
@@ -9417,7 +9426,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x05items\x18\x02 \x03(\v2\x1b.orrery.v1.ConversationItemR\x05items\x12\x12\n" +
 	"\x04goal\x18\x03 \x01(\tR\x04goal\x123\n" +
 	"\awaiting\x18\x04 \x03(\v2\x19.orrery.v1.WaitingMessageR\awaiting\x128\n" +
-	"\acontext\x18\x05 \x01(\v2\x1e.orrery.v1.ConversationContextR\acontext\"\x86\x05\n" +
+	"\acontext\x18\x05 \x01(\v2\x1e.orrery.v1.ConversationContextR\acontext\"\xa0\x05\n" +
 	"\x10ConversationItem\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04time\x18\x02 \x01(\x03R\x04time\x12\x12\n" +
@@ -9444,7 +9453,8 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x06parent\x18\x15 \x01(\tR\x06parent\x12\x18\n" +
 	"\amessage\x18\x16 \x01(\tR\amessage\x12\x18\n" +
 	"\aseconds\x18\x17 \x01(\x03R\aseconds\x12'\n" +
-	"\x0fblocked_seconds\x18\x18 \x01(\x03R\x0eblockedSeconds\"E\n" +
+	"\x0fblocked_seconds\x18\x18 \x01(\x03R\x0eblockedSeconds\x12\x18\n" +
+	"\acommand\x18\x19 \x01(\tR\acommand\"E\n" +
 	"\x13ConversationContext\x12\x16\n" +
 	"\x06tokens\x18\x01 \x01(\x03R\x06tokens\x12\x16\n" +
 	"\x06window\x18\x02 \x01(\x03R\x06window\"T\n" +

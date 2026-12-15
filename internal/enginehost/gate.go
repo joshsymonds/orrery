@@ -61,23 +61,26 @@ var errGateNoCommand = errors.New("enginehost: gate names no command")
 // the gate to another host calls, with the host's name: it readies the gate's place there and returns it (see gateMoved).
 // A nil Move ends a gate that a ruling moves as not run.
 type gateRun struct {
-	signals  *gateSignals
-	work     managedWork
-	Argv     []string
-	Dir      string
-	Limit    time.Duration
-	Environ  []string
-	Base     string
-	Host     hostexec.Host
-	Name     string
-	StateDir string
-	Scope    string
-	Started  func(ctx context.Context, grantID, dir string) error
-	Tail     int
-	Ledger   gateLedger
-	Run      store.ProcessRun
-	Gate     string
-	Move     func(ctx context.Context, host string) (gateMoved, error)
+	releaseFence func(context.Context) (string, error)
+
+	placement placementReader
+	signals   *gateSignals
+	work      managedWork
+	Argv      []string
+	Dir       string
+	Limit     time.Duration
+	Environ   []string
+	Base      string
+	Host      hostexec.Host
+	Name      string
+	StateDir  string
+	Scope     string
+	Started   func(ctx context.Context, grantID, dir string) error
+	Tail      int
+	Ledger    gateLedger
+	Run       store.ProcessRun
+	Gate      string
+	Move      func(ctx context.Context, host string) (gateMoved, error)
 	// Live, when set, is the LiveRuns the gate is registered in while it runs, and After is the timer its watch waits its
 	// ticks on, time.After when nil (see LiveRuns.register). Production's nil Live registers nothing.
 	Live  *LiveRuns
@@ -91,6 +94,10 @@ type gateRun struct {
 	// limitSignal is a test seam: when set, it is the FIFO whose opening for writing reaches the gate's limit, in place
 	// of Limit passing on the clock, and the gate's holder watches it. Production leaves it empty.
 	limitSignal string
+	// reviewed, when set, is the reviewed proof selector this gate's managed attempt checkpoints before it starts. Reviewed
+	// work runs only on the managed transport, and is refused on any other path (see runGrantedGate). Production sets it at
+	// composition, where origin's proof store reopens the selector; nil is ordinary work.
+	reviewed *ReviewedSelector
 }
 
 // gateResult is how a gate ended: its exit status, whether Limit killed it, how many of its processes its scope's memory
@@ -482,6 +489,9 @@ const (
 // host the gate runs on; it is not looked up on PATH. A gate that ends
 // on its own is entered in run.Ledger (see gateLedger.record).
 func runGrantedGate(ctx context.Context, pools PoolCommands, req grants.Request, run gateRun) (gateResult, error) {
+	if err := run.restrictPlacement(ctx, pools, &req); err != nil {
+		return gateResult{}, err
+	}
 	course := newGateCourse(ctx, pools, req, run, "")
 	if err := course.prepareSignals(ctx, ""); err != nil {
 		return gateResult{}, err
@@ -709,6 +719,9 @@ func (c *gateCourse) enterStopped(ctx context.Context, stop gateStop, choice Exc
 // runs once the gate ends. A gate with no Move, a Move that fails, or a request that cannot be built there, ends as not
 // run: the error names host and the cause.
 func (c *gateCourse) move(ctx context.Context, host string) error {
+	if c.req.RemoteOnly {
+		return fmt.Errorf("remote-only Change %s cannot move to an unplaced host", c.req.Epic)
+	}
 	if c.run.Move == nil {
 		return fmt.Errorf("enginehost: gate not run: no move to host %s: %w", host, errGateNoMove)
 	}
@@ -980,6 +993,18 @@ func (c *gateCourse) gateAttempt(ctx context.Context, pools PoolCommands) (gateR
 	if err != nil {
 		return gateResult{}, nil, errors.Join(err, call.release())
 	}
+	// Reviewed work is refused before it starts anything, on an ordinary launch as on a non-managed course: no start, no
+	// launch and no holder is made for it.
+	if run.reviewed != nil && !c.managedTransport() {
+		return gateResult{}, nil, errors.Join(ErrReviewedAuthority, call.release())
+	}
+	// A physical proof on the managed transport is refused before it starts or dispatches, unless bind checkpointed the
+	// attempt this grant holds. Dispatch below is the only launch there, and it skips gateHeld's fenceGateLaunch.
+	if c.managedTransport() {
+		if err = proofUnbound(run, held.Fleet); err != nil {
+			return gateResult{}, nil, errors.Join(err, call.release())
+		}
+	}
 	if run.Started != nil {
 		if err = run.Started(ctx, held.ID, plan.dir); err != nil {
 			return gateResult{}, nil, errors.Join(fmt.Errorf("enginehost: start gate: %w", err), call.release())
@@ -1067,6 +1092,34 @@ func baseRoutes(ctx context.Context, host hostexec.Host, row store.ChangeRow, ar
 	return routes, nil
 }
 
+// fenceGateLaunch checks proof execution and publication after placement
+// and grant waits, including any relaunch.
+func fenceGateLaunch(
+	ctx context.Context,
+	held grants.Grant,
+	reservation *grants.Reservation,
+	plan gatePlan,
+	run *gateRun,
+	env []string,
+) ([]string, error) {
+	if check := run.work.proof; check != nil {
+		env = gateReportEnviron(env, check.spec.Report)
+		if err := check.bind(ctx, held, reservation, plan, *run, env); err != nil {
+			return nil, err
+		}
+	}
+	if run.releaseFence != nil {
+		expected, err := run.releaseFence(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("release fence: %w", err)
+		}
+		if expected != "" {
+			run.Argv = append(slices.Clone(run.Argv), "-expected-origin", expected)
+		}
+	}
+	return env, nil
+}
+
 // gateHeld launches the gate under its holder on plan's Host, in plan's directory, for the grant held, and waits for the
 // gate to end. It ends the grant as the gate's outcome requires. A detach returns with the gate left running under its
 // holder.
@@ -1100,6 +1153,10 @@ func gateHeld(
 			return gateResult{}, nil, errors.Join(err, call.release())
 		}
 		env = append(env, GateHolderIDEnv+"="+reservation.Use.Attempt.HolderID)
+	}
+	env, err := fenceGateLaunch(ctx, held, reservation, plan, &run, env)
+	if err != nil {
+		return gateResult{}, nil, errors.Join(err, call.release())
 	}
 	process, err := plan.host.Launch(launchCtx, hostexec.Launch{
 		Scope:          run.Scope,
@@ -1200,6 +1257,9 @@ func readoptGrantedGate(
 	run gateRun,
 	grantID string,
 ) (gateResult, error) {
+	if err := run.restrictPlacement(ctx, pools, &req); err != nil {
+		return gateResult{}, err
+	}
 	course := newGateCourse(ctx, pools, req, run, grantID)
 	if err := course.prepareSignals(ctx, grantID); err != nil {
 		return gateResult{}, err
@@ -1262,7 +1322,8 @@ func readoptGrantedGateEnd(
 	if err != nil {
 		return gateResult{}, err
 	}
-	if (course.req.Fleet != nil || course.background) && !course.run.work.matchesHolder(plan.dir) {
+	if (course.req.Fleet != nil || course.background || course.run.work.proof != nil) &&
+		!course.run.work.matchesHolder(plan.dir) {
 		return gateResult{}, errGateLost
 	}
 	// The start is read before readoptEnded's gateEndKept ends grantID, and it is the start of every path below. It is
@@ -1278,10 +1339,17 @@ func readoptGrantedGateEnd(
 		if !errors.Is(lookupErr, grants.ErrNoGrant) {
 			return gateResult{}, fmt.Errorf("recover managed reservation: %w", lookupErr)
 		}
+		// A reviewed checkpoint with no attempt is recovery's to judge, never a historical holder's drain.
+		if course.run.reviewed != nil {
+			return gateResult{}, ErrReviewedAuthority
+		}
 		// No fleet attempt. An already pinned historical holder may drain
 		// under its original grant; never turn its stop into a new launch.
 		course.req.Fleet = nil
 		course.historical = true
+	}
+	if course.run.reviewed != nil {
+		return gateResult{}, ErrReviewedAuthority
 	}
 	return readoptHolder(ctx, pools, course, plan, grantID)
 }
@@ -1292,6 +1360,9 @@ func readoptHolder(
 ) (gateResult, error) {
 	defer course.run.watchLive(ctx, grantID, course.req.Host, plan.host, plan.dir)()
 	plan.report = gateDeclared(ctx, course.run)
+	if !course.matchesProofLaunch(plan, grantID) {
+		return gateResult{}, errGateLost
+	}
 	process, err := plan.host.Reattach(ctx, plan.dir, course.run.Scope)
 	switch {
 	case err == nil:
@@ -1325,7 +1396,14 @@ func (c *gateCourse) readoptManaged(
 	for _, member := range use.Placement.Members {
 		held.Members = append(held.Members, grants.Member(member))
 	}
+	// A reattached physical proof must be bound to this reservation's attempt, as a fresh one must be (see gateAttempt).
+	if err := proofUnbound(c.run, held.Fleet); err != nil {
+		return gateResult{}, err
+	}
 	c.reservation = held.Fleet
+	if err := c.resumeReviewed(ctx, use); err != nil {
+		return gateResult{}, err
+	}
 	return c.dispatch(ctx, held, plan, nil)
 }
 
@@ -1354,6 +1432,21 @@ func readoptOlderWire(
 	}
 	course.req.GrantID = grantID
 	return gateRerun(ctx, pools, course)
+}
+
+func (c *gateCourse) acceptReclaimed(held grants.Grant, id string) error {
+	if check := c.run.work.proof; check != nil && check.saved.Broker != nil {
+		broker := check.saved.Broker
+		if FleetRuled(c.pools) || held.ID != id || id != broker.Grant || held.Fleet != nil ||
+			!slices.EqualFunc(
+				held.Members,
+				broker.Members,
+				func(member grants.Member, saved brokerMember) bool { return brokerMember(member) == saved },
+			) || held.Placed != broker.candidate() {
+			return errGateLost
+		}
+	}
+	return c.accept(held, id)
 }
 
 // readoptServed reclaims grantID for the course's request, naming the holder that process is attached to, and waits for
@@ -1385,7 +1478,7 @@ func readoptServed(
 	case err != nil:
 		return gateResult{}, errors.Join(errGateLost, err, gateEnd(ctx, plan.host, plan.dir))
 	}
-	if err = course.accept(held, grantID); err != nil {
+	if err = course.acceptReclaimed(held, grantID); err != nil {
 		return gateResult{}, errors.Join(errGateLost, err, process.Detach(), call.release())
 	}
 	result, stopped, err := gateWaitEnd(ctx, process, call, held, plan)
@@ -1452,7 +1545,7 @@ func readoptEnded(
 			return gateResult{}, err
 		}
 		if held.ID != "" {
-			if acceptErr := course.accept(held, grantID); acceptErr != nil {
+			if acceptErr := course.acceptReclaimed(held, grantID); acceptErr != nil {
 				return gateResult{}, acceptErr
 			}
 		}
@@ -2011,4 +2104,23 @@ func (l gateLedger) bindDestination(ctx context.Context, entry *store.ProcessRun
 		readings.DestinationMax = nil
 		l.log().WarnContext(ctx, "destination window unavailable", "grant", entry.Grant, "err", err)
 	}
+}
+
+func (c *gateCourse) matchesProofLaunch(plan gatePlan, grantID string) bool {
+	if check := c.run.work.proof; check != nil && check.saved.Broker != nil {
+		run := c.run
+		env := gateEnviron(
+			run.Environ,
+			run.Base,
+			filepath.Join(plan.dir, gateRunInfoName),
+			hostexec.PulseFilePath(plan.dir),
+		)
+		env = executionEnviron(gateReportEnviron(env, plan.report), run.Scope, check.saved.Broker.candidate())
+		if check.saved.grantID() != grantID ||
+			check.saved.Environment != signalIdentity(gateReportEnviron(env, check.spec.Report)...) ||
+			check.saved.Launch != signalIdentity(plan.program, signalIdentity(run.Argv[1:]...)) {
+			return false
+		}
+	}
+	return true
 }

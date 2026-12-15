@@ -45,6 +45,7 @@ alert-check:
 [script]
 cover:
     dir=$(mktemp -d /tmp/orrery-tmux.XXXXXX)
+    export ORRERY_TEST_HOLDER_DIR="$dir"
     trap 'rm -rf "$dir"' EXIT
     rc=0
     # The run has no wall-clock budget: a slow run on a loaded machine is not a failing one. -timeout=8m is a hang guard
@@ -249,6 +250,7 @@ _catalog-build:
     rm -rf web/build/catalog
     mkdir -p web/build/catalog
     cp web/src/catalog/index.html web/build/catalog/index.html
+    cp web/diagram/* "$ORRERY_MERMAID"/* web/build/catalog/
     esbuild web/src/catalog/main.tsx web/src/style.css --bundle --format=esm --outdir=web/build/catalog "--entry-names=[name]" "--loader:.ttf=file" "--asset-names=[name]" --log-level=warning
 
 # Serve the story catalog at HOST:PORT and rebuild it on each edit. The index lists every story and frames the one the hash
@@ -303,6 +305,10 @@ reap-test-tmux:
 reap-test-holders:
     go run ./internal/holdertest/cmd/holderreap
 
+# Writer feedback only. Check changed Go files, their packages and relevant repository scans.
+preflight BASE="":
+    scripts/check-changed.sh --preflight {{quote(BASE)}}
+
 # The fast gate for a task in progress: run only the checks the changes since BASE can affect (BASE defaults to the
 # merge base of HEAD and origin/main), and the repo-wide scans when what they read changed. Integration and release run
 # the Done gates a verification choice picks, every Done gate when it falls back, and a gate declared always on every
@@ -353,7 +359,7 @@ test-budget-update: reap-test-tmux reap-test-holders
         mkdir "$dir/tmux$run"
         : >"$dir/run$run"
         rc=0
-        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
+        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_HOLDER_DIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
         if [ "$rc" -ne 0 ]; then
             echo "test-budget-update: run $run failed (exit $rc); testdata/test-budget.json is unchanged" >&2
             exit "$rc"

@@ -31,6 +31,7 @@ in
     pkgs.jq
     pkgs.just
     pkgs.nodejs
+    pkgs.nixd
     pkgs.procps
     pkgs.prometheus.cli
     pkgs.protobuf
@@ -39,11 +40,13 @@ in
     pkgs.protoc-gen-go
     # scripts/role-parity.sh reads the registry and the store with tomllib and sqlite3.
     pkgs.python3
+    pkgs.pyright
     pkgs.ripgrep
     pkgs.rsync
     pkgs.sqlc
     pkgs.tmux
     pkgs.typescript
+    pkgs.typescript-language-server
     pkgs.util-linux
     protoc-gen-connect-kotlin
   ];
@@ -69,6 +72,7 @@ in
   # line of its own (internal/store/sqlitestats.go). CONTRIBUTING.md has the reason. scripts/lint.sh drops -trimpath
   # for golangci-lint alone: lint reads a cgo package's source through this cache, whose //line directives name the
   # checkout that built it.
+  env.ORRERY_MERMAID = import ./mermaid.nix pkgs;
   env.GOFLAGS = "-trimpath -tags=sqlite_preupdate_hook,libsqlite3";
   env.CGO_CFLAGS = "-O2 -g -I${pkgs.sqlite.dev}/include";
   env.CGO_LDFLAGS = "-L${pkgs.sqlite.out}/lib -Wl,-rpath,${pkgs.sqlite.out}/lib";

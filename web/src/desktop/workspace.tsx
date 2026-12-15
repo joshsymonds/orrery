@@ -1,0 +1,349 @@
+import type { ComponentChildren } from "preact";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { App } from "../app";
+import { waitsOnYou } from "../rows";
+import type { Address } from "../router";
+import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext } from "./context";
+import { durableSession, rowTarget, type Pane, type Tab, type Target, type Workspace } from "./contracts";
+import { tabTitle } from "./labels";
+import { closePane } from "./providers";
+import { renderPaneContent } from "./panes";
+import { restoreConversation, type RestoreConversation } from "./restore";
+import { closeTab, connectTabs, describe, newTab, textSizes, renderTabStrip, resolveRow, selectedPane, tabActions as TabActions, type StripProps } from "./tabs";
+
+interface HistoryEntry {
+  address: Address;
+  target: Target;
+}
+const unavailable = "Conversation unavailable. Try again after the list updates.";
+
+interface Session extends DesktopSession {
+  restore?: RestoreConversation;
+  labels?: StripProps["labels"];
+  content?: (props: {view: ViewContext}) => ComponentChildren;
+  onRename?: ViewContext["onRename"];
+  onDelivery?: ViewContext["onDelivery"];
+}
+const resolve: RestoreConversation = (pane, app) => {
+  const row = resolveRow(pane.target, app.rows);
+  if (row) return {availability: "ready", row};
+  return {availability: app.answered && !app.listFailed ? "missing" : "pending"};
+};
+
+function addressOf(row?: AppInputs["rows"][number]): Address {
+  return {view: row?.archived ? "archived" : "inbox", entry: !row ? null : row.kind === "session"
+    ? {kind:"session", id:row.id} : {kind:"pane", host:row.host, pane:row.id}};
+}
+
+// Electron partitions local storage by profile and service. Share this
+// preference across its windows without writing any tab or draft state.
+const sizeKey = "orrery.desktop.textSize";
+function readSize(): number {
+  try {
+    const value = Number(window.localStorage.getItem(sizeKey));
+    if (Number.isInteger(value) && value >= textSizes.min && value <= textSizes.max) return value;
+  } catch { /* Storage may be disabled. */ }
+  return textSizes.default;
+}
+
+function useTextSize() {
+  const [value, setValue] = useState(readSize);
+  useLayoutEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === sizeKey || event.key === null) setValue(readSize());
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+  return {value, change(size: number) {
+    setValue(size);
+    try { window.localStorage.setItem(sizeKey, String(size)); }
+    catch { /* The control still works for this window. */ }
+  }};
+}
+
+function Divider({ratio, resize}: {ratio:number; resize: (value:number) => void}) {
+  const start = useRef<DOMRect>();
+  function finish(el: HTMLDivElement) {
+    start.current = undefined;
+    el.parentElement?.style.removeProperty("--preview");
+  }
+  return <div class="dt-divider" role="separator" aria-label="Resize panes" aria-orientation="vertical"
+    aria-valuenow={Math.round(ratio*100)} title="Drag to resize · Double-click to center"
+    onPointerDown={e => {
+      if (e.button !== 0) return;
+      start.current = e.currentTarget.parentElement!.getBoundingClientRect();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    }}
+    onPointerMove={e => {
+      const rect = start.current;
+      if (!rect) return;
+      const min = Math.min(0.5, 280 / rect.width);
+      const value = Math.max(min,Math.min(1-min,(e.clientX-rect.left)/rect.width));
+      e.currentTarget.parentElement!.style.setProperty("--preview",value*100+"%");
+    }}
+    onPointerUp={e => {
+      const el = e.currentTarget;
+      const value = parseFloat(el.parentElement!.style.getPropertyValue("--preview"));
+      if (Number.isFinite(value)) resize(value/100);
+      finish(el);
+    }}
+    onPointerCancel={e => finish(e.currentTarget)}
+    onDblClick={() => resize(0.5)} />;
+}
+
+export function DesktopWorkspace({app, session}: {app: AppInputs; session: Session}) {
+  // The mounted composer and reader already show their own edits. Keep every
+  // saved draft and scroll position for restore, without rendering all retained
+  // tabs again when the host echoes a keystroke or a scroll event.
+  const latest = useRef<Workspace>();
+  const [, setLayout] = useState("");
+  const draw = (next: Workspace) => {
+    latest.current = next;
+    setLayout(JSON.stringify(next.windows, (key, value) =>
+      key === "draft" || key === "anchor" ? undefined : value));
+  };
+  const snapshot = latest.current;
+  const textSize = useTextSize();
+  useLayoutEffect(() => {
+    const timers = new Map<HTMLElement,number>();
+    const reveal = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.matches(".reader,.inbox-rows,.dt-popup,.dt-flow")) return;
+      if (target.dataset.scrolling === undefined) target.dataset.scrolling = "";
+      window.clearTimeout(timers.get(target));
+      timers.set(target,window.setTimeout(() => {
+        delete target.dataset.scrolling;
+        timers.delete(target);
+      },700));
+    };
+    document.addEventListener("scroll",reveal,true);
+    return () => {
+      document.removeEventListener("scroll",reveal,true);
+      timers.forEach(timer => window.clearTimeout(timer));
+    };
+  }, []);
+  const [usageSlot, setUsageSlot] = useState<HTMLDivElement | null>(null);
+  const [sidebars, setSidebars] = useState<Set<string>>(() => new Set());
+  const [error, report] = useState("");
+  const [active, focus] = useState(true);
+  const bridge = session.bridge;
+  const controls = useMemo(() => connectTabs(bridge, draw, report, focus), [bridge]);
+  useLayoutEffect(() => {
+    const stop = controls.start();
+    window.addEventListener("pagehide", controls.flush);
+    window.addEventListener("blur", controls.flush);
+    return () => {
+      window.removeEventListener("pagehide", controls.flush);
+      window.removeEventListener("blur", controls.flush);
+      stop();
+    };
+  }, [controls]);
+  const saved = snapshot?.windows.find(win => win.id === bridge.scope.window);
+  // Only the pane renderer needs a selected view. The strip, host, recent
+  // list and incoming transfers all see the actual empty window.
+  const empty = saved?.tabs.length === 0;
+  const initialHome = useMemo(() => empty ? newTab({kind:"inbox"}, []) : undefined, [empty]);
+  const [editedHome, setHome] = useState<Tab>();
+  const home = initialHome && editedHome?.id === initialHome.id ? editedHome : initialHome;
+  const openTab = useMemo(() => (row: AppInputs["rows"][number], where: "background" | "window") =>
+    void controls.open(rowTarget(row), where, {home}), [controls, home]);
+  const w = saved && home ? {...saved, tabs:[home], selected:home.id} : saved;
+  const selected = w?.tabs.find(t => t.id === w.selected);
+  // Tab order is independent of which tab the owner was just reading.
+  const visits = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    if (!saved) return;
+    const open = new Set(saved.tabs.map(t => t.id));
+    visits.current = visits.current.filter(id => open.has(id) && id !== saved.selected);
+    if (saved.selected) visits.current.unshift(saved.selected);
+  }, [saved]);
+  const root = useRef<HTMLDivElement>(null);
+  const current = selected && selectedPane(selected);
+  const previous = useRef<Pane>();
+  useLayoutEffect(() => {
+    const from = previous.current;
+    previous.current = current;
+    if (!from || from.target.kind !== "inbox" || current?.id !== from.id ||
+        current.target.kind === "inbox" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Keep the tab frame, pane tint and keyboard focus steady. Animate
+    // only the new label and reader, never an ordinary tab switch.
+    root.current?.querySelectorAll(".dt-bar [aria-selected=true] > span, .dt-view:not([hidden]) .desktop-content")
+      .forEach(node => node.animate?.([{opacity:0},{opacity:1}], {duration:100, easing:"ease-out"}));
+  }, [current]);
+  const title = selected ? tabTitle(selected, app, describe(selected,app.rows,app.designs).title) + " · Orrery" : "Orrery";
+  useLayoutEffect(() => {
+    if (!w) return;
+    document.title = title;
+    void controls.title(title);
+  }, [title, !!w, controls]);
+  const history = useRef(new Map<string, {entries: HistoryEntry[]; index: number}>());
+  const selection = useRef({key:"", number:0});
+  const key = active && selected ? selected.id + "/" + selected.selectedPane : "";
+  if (selection.current.key !== key) selection.current = {key, number:selection.current.number+1};
+  const warning = error && <button role="alert" onClick={() => report("")}>{error}</button>;
+  if (!saved || !w || !snapshot) return <div>{warning || "Opening workspace…"}</div>;
+  const views: ViewContext[] = [];
+  const editHome = home && ((edit: (tab: Tab) => Tab) =>
+    setHome(previous => edit(previous?.id === home.id ? previous : home)));
+  let navigation: StripProps["navigation"];
+  const content = w.tabs.map(tab => <div class="dt-view" data-split={tab.panes.length === 2 || undefined} key={tab.id} hidden={tab !== selected} inert={tab !== selected}
+    style={{"--split":tab.divider*100+"%", "--tab-color":tab.accent}}>
+    {tab.panes.map(pane => {
+      const owns = active && selected === tab && pane.id === tab.selectedPane;
+      const owner = owns ? {window:w.id, tab:tab.id, pane:pane.id, selection:selection.current.number} : null;
+      const update = (change: (p: Pane) => void, field?: "draft" | "anchor") => {
+        if (editHome) {
+          editHome(tab => {
+            const next = structuredClone(tab);
+            change(next.panes[0]);
+            return next;
+          });
+          return;
+        }
+        const edit: Parameters<typeof controls.edit>[0] = win => {
+          const current = win.tabs.find(t => t.id === tab.id)?.panes.find(p => p.id === pane.id);
+          if (current && JSON.stringify(current.target) === JSON.stringify(pane.target)) change(current);
+        };
+        if (field) controls.save(field + ":" + pane.id, edit);
+        else void controls.edit(edit);
+      };
+      const result = (session.restore ?? resolve)(pane, app);
+      const row = result.availability === "ready" ? result.row : undefined;
+      const stack = history.current.get(pane.id) ?? {entries:[{address:addressOf(row),target:pane.target}],index:0};
+      if (row || pane.target.kind === "inbox") history.current.set(pane.id,stack);
+      const navigate = (target: Target) => {
+        report(message => message === unavailable ? "" : message);
+        if (pane.target.kind === "inbox" && target.kind !== "inbox") {
+          void controls.open(target, "select", {inbox:tab.id});
+          return;
+        }
+        update(p => {
+          if (JSON.stringify(p.target) !== JSON.stringify(target)) {
+            p.target = target;
+            p.anchor = null;
+            p.draft = "";
+          }
+          p.availability = "ready";
+        });
+      };
+      const step = (delta: number) => {
+        const saved = stack.entries[stack.index + delta];
+        if (!saved) return;
+        let target = saved.target;
+        if (target.kind === "pane" || target.kind === "session") {
+          const resolved = restoreConversation({...pane,target},app);
+          if (resolved.availability !== "ready") {
+            report(unavailable);
+            return;
+          }
+          target = rowTarget(resolved.row);
+        }
+        stack.index += delta;
+        navigate(target);
+      };
+      const local: ViewContext["history"] = {
+        address: row ? addressOf(row) : stack.entries[stack.index].address,
+        back: () => step(-1), forward: () => step(1),
+        onAddress(address,mode) {
+          if (!owns) return;
+          const entry = address.entry;
+          const next = app.rows.find(r => entry?.kind === "session" ? r.kind === "session" && r.id === entry.id :
+            entry?.kind === "pane" && r.kind === "pane" && r.host === entry.host && r.id === entry.pane);
+          if (!next && (entry?.kind === "session" || entry?.kind === "pane")) return;
+          const target: Target = next ? rowTarget(next) : {kind:"inbox"};
+          if (mode === "push") stack.entries.splice(++stack.index);
+          stack.entries[stack.index] = {address,target};
+          navigate(target);
+        },
+      };
+      if (selected === tab && pane.id === tab.selectedPane) {
+        navigation = {
+          back: stack.index > 0 ? local.back : undefined,
+          forward: stack.index + 1 < stack.entries.length ? local.forward : undefined,
+        };
+      }
+      const inputs = {...app, address:local.address, onAddress:local.onAddress, onWindow:undefined,
+        onViewing:owns ? app.onViewing : undefined, onAlertsSeen:owns ? app.onAlertsSeen : undefined};
+      const retained = <App {...inputs} />;
+      const resolved = row && (pane.target.kind === "session" || pane.target.kind === "pane") ? { ...pane, availability: result.availability, target: rowTarget(row) } : pane;
+      const view: ViewContext = { ...session, app:inputs, window:w, tab, pane:resolved, owner, history:local, retained,
+        usageSlot, editHome, sidebar: sidebars.has(pane.id),
+        toggleSidebar: () => setSidebars(prev => {
+          const next = new Set(prev);
+          if (!next.delete(pane.id)) next.add(pane.id);
+          return next;
+        }),
+        openConversation: row => void controls.open(rowTarget(row), "select", {inbox:tab.id}),
+        onArchived: row => {
+          app.onRetry?.();
+          const matches = (t: Tab) => t.id === tab.id && t.panes.some(p =>
+            p.id === pane.id && durableSession(p.target) === row.archiveId);
+          const survives = (t: Tab) => t.panes.some(p => durableSession(p.target) !== row.archiveId);
+          // The native host protects pinned tabs. Unpin only if this archive
+          // closes the whole tab, then recheck the target on the fresh snapshot.
+          void controls.edit(win => {
+            const current = win.tabs.find(matches);
+            if (current && !survives(current)) win.pins = win.pins.filter(id => id !== current.id);
+          });
+          void controls.edit(win => {
+            const index = win.tabs.findIndex(matches);
+            const current = win.tabs[index];
+            if (!current) return;
+            if (survives(current)) {
+              win.tabs[index] = closePane(current, pane.id);
+              return;
+            }
+            const wasSelected = win.selected === current.id;
+            if (win.pins.includes(current.id)) return;
+            closeTab(win, current.id);
+            if (wasSelected) {
+              win.selected = visits.current.find(id => win.tabs.some(t => t.id === id)) ?? win.selected;
+            }
+          });
+        },
+        closePane: tab.panes.length === 2 ? () => void controls.edit(win => {
+          win.tabs = win.tabs.map(t => t.id === tab.id && t.panes.length === 2 && t.panes.some(p => p.id === pane.id)
+            ? closePane(t,pane.id) : t);
+        }) : undefined,
+        onRename: (...args) => session.onRename?.(...args),
+        onDelivery: (event, sent) => {
+          session.onDelivery?.(event);
+          if (event.phase === "accepted") update(p => { if (p.draft === sent) p.draft = ""; });
+        },
+        onReading: anchor => update(p => { p.anchor = anchor; }, "anchor"),
+        onDraft: draft => update(p => { p.draft = draft; }, "draft"),
+      };
+      views.push(view);
+      const flex = tab.panes.length === 1 ? 1 : pane === tab.panes[0] ? tab.divider : 1 - tab.divider;
+      return <DesktopContext.Provider key={pane.id} value={view}>
+        <div class="dt-pane" data-pane={pane.id} data-waiting={row && waitsOnYou(row) || undefined} style={{flex}}
+          onPointerDownCapture={() => {
+            if (tab.selectedPane !== pane.id) void controls.edit(win => {
+              const current = win.tabs.find(t => t.id === tab.id);
+              if (current?.panes.some(p => p.id === pane.id)) current.selectedPane = pane.id;
+            });
+          }}>
+          {(session.content ?? renderPaneContent)({view}) ?? retained}
+        </div>
+      </DesktopContext.Provider>;
+    })}
+    {tab.panes.length === 2 && <Divider ratio={tab.divider} resize={value => void controls.edit(win => {
+      const current = win.tabs.find(t => t.id === tab.id);
+      if (current?.panes.length === 2) current.divider = value;
+    })} />}
+  </div>);
+  return <TabActions.Provider value={openTab}>
+    <div ref={root} class="dt-workspace" data-active={active} style={{"--dt-size": textSize.value + "px"}}>
+      <div class="dt-usage" ref={setUsageSlot} />
+      {warning}
+      <div class="dt-stage">{content}</div>
+      {renderTabStrip({...session,app,window:saved,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize})}
+    </div>
+  </TabActions.Provider>;
+}
+
+export function renderWorkspace(app: AppInputs, session?: Session) {
+  return session ? <DesktopWorkspace app={app} session={session} /> : <App {...app} />;
+}

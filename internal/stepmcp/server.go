@@ -68,7 +68,8 @@ type Tool struct {
 	Handler ToolHandler
 	// Step reports whether the step server serves the tool: the step tools, change_get, the evidence tools a step reads,
 	// the machine reads machine_now, machine_history, command_metrics, warden_board and run_estimates, and
-	// the failure reads failure_list and failure_get, fleet_receipt_get, plus plan_get and the session-authorized plan_decide.
+	// the failure reads failure_list and failure_get, fleet_receipt_get, plus proof_get, plan_get and the
+	// session-authorized plan_decide.
 	Step bool
 }
 
@@ -162,6 +163,7 @@ func mutatingTool(name string) bool {
 	case "step_start", "step_stop", "step_resume",
 		changeCreateTool, "change_answer", "change_pause", "change_resume", "change_stop", "change_retry", "change_kick", "change_release",
 		"change_close", "change_amend", "change_escalate", "change_steer", "change_take_main",
+		"change_upgrade_proof",
 		"contract_propose", "contract_draft", "contract_revise", contractAcceptTool, "contract_set_aside",
 		"contract_reopen", "failure_set", "plan_decide",
 		"design_create", "design_idea", "design_order", "design_research", "design_reproduce",

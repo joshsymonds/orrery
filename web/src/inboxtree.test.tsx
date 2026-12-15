@@ -5,7 +5,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createClients, createTransport } from "./client";
 import { epicsView } from "./epics";
 import { type Contract, ContractSchema } from "./gen/orrery/v1/contracts_pb";
@@ -155,7 +155,7 @@ async function withApp(signal: AbortSignal, check: (mounted: Mounted) => void | 
   try {
     await act(() => {
       render(
-        <App
+        <ProjectTreeApp
           rows={rows()}
           epics={epicsView(epics(), new Map())}
           contracts={contracts()}

@@ -173,13 +173,6 @@ func coldHeadMatches(head coldHead, want fleetinstall.PremeasureIdentity) error 
 	return nil
 }
 
-// coldPinBinds reports whether the launcher pin names exactly the identity's
-// operation, region, instance and name, and carries a key.
-func coldPinBinds(pin fleetinstall.LaunchPin, want fleetinstall.PremeasureIdentity) bool {
-	return pin.Operation == want.LaunchOperation && pin.Region == want.Region &&
-		pin.Instance == want.Instance && pin.Name == want.Name && pin.Key != ""
-}
-
 // readEquipment performs the remote reads between two freshness validations.
 // The pin is bound to the identity before the origin probe receives it. The
 // reading is returned unchecked; Measure decides its usability.
@@ -194,7 +187,7 @@ func (p coldPorts) readEquipment(
 	if err != nil {
 		return fleetinstall.PremeasureObservation{}, fmt.Errorf("%w: launcher pin: %w", errColdMeasurement, err)
 	}
-	if !coldPinBinds(pin, want) {
+	if !pin.Binds(want) {
 		return fleetinstall.PremeasureObservation{}, fmt.Errorf(
 			"%w: launcher pin names another target", errColdMeasurement)
 	}

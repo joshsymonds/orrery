@@ -280,6 +280,19 @@ async function withRerenderableDock(
   }
 }
 
+test("Immediate Enter reads the last native input even before a redraw", () => {
+  const sent: string[] = [];
+  return withDock({ send: async text => { sent.push(text); } }, async box => {
+    await act(async () => {
+      box.value = "last character";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    assert.deepEqual(sent, ["last character"]);
+    assert.equal(box.value, "");
+  });
+});
+
 test("Enter sends the text once with a prompt id and clears the box on success", async () => {
   const calls: { text: string; promptId: string }[] = [];
   await withDock(
@@ -466,7 +479,7 @@ test("Enter during an in-flight send makes no second call", async () => {
   );
 });
 
-test("Up in an empty box puts the pulled text in the box", async () => {
+test("Up in an empty box does not pull queued text", async () => {
   let pulls = 0;
   await withDock(
     {
@@ -478,8 +491,8 @@ test("Up in an empty box puts the pulled text in the box", async () => {
     async (box) => {
       await press(box, "ArrowUp");
       await settle();
-      assert.equal(pulls, 1);
-      assert.equal(box.value, "queued text");
+      assert.equal(pulls, 0);
+      assert.equal(box.value, "");
     },
   );
 });
@@ -515,12 +528,13 @@ test("Up with no pull for the row calls nothing", async () => {
 test("a rejected pull shows the fixed line and leaves the box empty", async () => {
   await withDock(
     {
+      queued: [queuedMessage("waiting one")],
       pull: async () => {
         throw new Error(serverText);
       },
     },
     async (box, container) => {
-      await press(box, "ArrowUp");
+      await clickControl(headButton(container, "Take all back"));
       await settle();
       assert.equal(box.value, "");
       const line = errorLine(container);
@@ -556,8 +570,8 @@ test("text typed while a pull is in flight follows the pulled text", async () =>
     new Promise<string>((resolve) => {
       resolvePull = resolve;
     });
-  await withDock({ pull }, async (box) => {
-    await press(box, "ArrowUp");
+  await withDock({ pull, queued: [queuedMessage("waiting one")] }, async (box, container) => {
+    await clickControl(headButton(container, "Take all back"));
     await type(box, "typed meanwhile");
     await act(() => {
       resolvePull("queued text");
@@ -628,10 +642,10 @@ test("a send that starts during a flash restarts the window", async (t) => {
   });
 });
 
-test("Up in an empty box with a pull flashes at once and clears 300 ms later", async (t) => {
+test("Take all back flashes at once and clears 300 ms later", async (t) => {
   mockTimers(t, ["setTimeout"]);
-  await withDock({ pull: async () => "queued text" }, async (box, container) => {
-    await press(box, "ArrowUp");
+  await withDock({ queued: [queuedMessage("waiting one")], pull: async () => "queued text" }, async (_box, container) => {
+    await clickControl(headButton(container, "Take all back"));
     assert.equal(flashing(container), true, "flashing at once after a pull starts");
     await advance(t, flashMillis - 1);
     assert.equal(flashing(container), true, "still flashing 1 ms before the window ends");
@@ -649,132 +663,17 @@ test("Up with text in the box does not flash", async (t) => {
   });
 });
 
-test("ReaderPaging: Page Up and Page Down in an empty box call onPage with their direction and are prevented", async () => {
-  const directions: string[] = [];
-  await withDock(
-    {
-      onPage: (direction) => {
-        directions.push(direction);
-        return true;
-      },
-    },
-    async (box) => {
-      assert.equal(await press(box, "PageUp"), true, "Page Up is prevented");
-      assert.equal(await press(box, "PageDown"), true, "Page Down is prevented");
-      assert.deepEqual(directions, ["up", "down"]);
-    },
-  );
-});
-
-test("ReaderPaging: Page Up and Page Down with text in the box call nothing and are not prevented", async () => {
-  let calls = 0;
-  await withDock(
-    {
-      onPage: () => {
-        calls++;
-        return true;
-      },
-    },
-    async (box) => {
-      await type(box, "typed");
-      assert.equal(await press(box, "PageUp"), false, "Page Up is not prevented");
-      assert.equal(await press(box, "PageDown"), false, "Page Down is not prevented");
-      assert.equal(calls, 0);
-      assert.equal(box.value, "typed");
-    },
-  );
-});
-
-test("ReaderPaging: a Page key that onPage does not take, or with no onPage, is not prevented", async () => {
-  const directions: string[] = [];
-  await withDock(
-    {
-      onPage: (direction) => {
-        directions.push(direction);
-        return false;
-      },
-    },
-    async (box) => {
-      assert.equal(await press(box, "PageUp"), false, "a declined Page Up is not prevented");
-      assert.equal(await press(box, "PageDown"), false, "a declined Page Down is not prevented");
-      assert.deepEqual(directions, ["up", "down"]);
-    },
-  );
+test("Editing and paging keys keep their default behavior with or without a draft", async () => {
   await withDock({}, async (box) => {
-    assert.equal(await press(box, "PageUp"), false, "Page Up with no onPage is not prevented");
-    assert.equal(await press(box, "PageDown"), false, "Page Down with no onPage is not prevented");
+    for (const draft of ["", "a draft"]) {
+      await type(box, draft);
+      for (const key of ["/", "PageUp", "PageDown", "ArrowUp", "ArrowDown"]) {
+        assert.equal(await press(box, key), false, key);
+        assert.equal(await press(box, key, { ctrlKey: true }), false, key);
+      }
+      assert.equal(box.value, draft);
+    }
   });
-});
-
-test("ReaderPaging: a Page key with a modifier held calls nothing and is not prevented", async () => {
-  let calls = 0;
-  await withDock(
-    {
-      onPage: () => {
-        calls++;
-        return true;
-      },
-    },
-    async (box) => {
-      for (const modifiers of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
-        const held = Object.keys(modifiers).join();
-        assert.equal(await press(box, "PageUp", modifiers), false, `Page Up with ${held} is not prevented`);
-        assert.equal(await press(box, "PageDown", modifiers), false, `Page Down with ${held} is not prevented`);
-      }
-      assert.equal(calls, 0);
-    },
-  );
-});
-
-test("/ in an empty box calls onFind, is prevented, and leaves the box empty", async () => {
-  let finds = 0;
-  await withDock(
-    {
-      onFind: () => {
-        finds++;
-      },
-    },
-    async (box) => {
-      assert.equal(await press(box, "/"), true, "the slash is prevented");
-      assert.equal(finds, 1);
-      assert.equal(box.value, "");
-    },
-  );
-});
-
-test("/ with text in the box calls nothing and is not prevented", async () => {
-  let finds = 0;
-  await withDock(
-    {
-      onFind: () => {
-        finds++;
-      },
-    },
-    async (box) => {
-      await type(box, "typed");
-      assert.equal(await press(box, "/"), false, "the slash is not prevented");
-      assert.equal(finds, 0);
-      assert.equal(box.value, "typed");
-    },
-  );
-});
-
-test("/ with a modifier held calls nothing and is not prevented", async () => {
-  let finds = 0;
-  await withDock(
-    {
-      onFind: () => {
-        finds++;
-      },
-    },
-    async (box) => {
-      for (const modifiers of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
-        const held = Object.keys(modifiers).join();
-        assert.equal(await press(box, "/", modifiers), false, `/ with ${held} is not prevented`);
-      }
-      assert.equal(finds, 0);
-    },
-  );
 });
 
 // The state cases: working queues the text, waiting answers, and any other state, known or not, says message.
@@ -1317,7 +1216,7 @@ test("DockQueue: Escape's texts go into the box after the draft, in order, with 
   );
 });
 
-test("Up in an empty box still pulls the text back with messages queued", async () => {
+test("Up in an empty box does not pull text back with messages queued", async () => {
   let pulls = 0;
   await withDock(
     {
@@ -1330,8 +1229,8 @@ test("Up in an empty box still pulls the text back with messages queued", async 
     async (box) => {
       await press(box, "ArrowUp");
       await settle();
-      assert.equal(pulls, 1);
-      assert.equal(box.value, "pulled text");
+      assert.equal(pulls, 0);
+      assert.equal(box.value, "");
     },
   );
 });
@@ -1811,7 +1710,7 @@ test("DockState: a running step's line reads running with its tool and clock, wi
     async (_box, container) => {
       assert.equal(container.querySelector(".statebar .word")?.textContent, "running");
       assert.equal(container.querySelector(".statebar .clock")?.textContent, "1:25");
-      assert.equal(container.querySelector(".statebar .what .name")?.textContent, "Bash");
+      assert.equal(container.querySelector(".statebar .what .name")?.textContent, "Shell");
       assert.ok(controlNamed(container, "Interrupt") !== null, "a running step draws Interrupt");
       assert.ok(container.querySelector('button[aria-label="Stop this step…"]') !== null, "a running step draws More");
     },

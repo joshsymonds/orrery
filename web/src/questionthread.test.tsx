@@ -205,7 +205,7 @@ test("QuestionThread: the open question's head says it asks you, its id chip, th
     );
   }));
 
-test("QuestionThread: the open question draws its text, and each option as its own row with its key cap and the recommended one marked", () =>
+test("QuestionThread: the open question draws its text, and each option as its own row with the recommended one marked", () =>
   withThread({}, async (container) => {
     const section = block(container);
     assert.equal(textOf(section.querySelector(".q")), "Which index should the backfill add?");
@@ -215,11 +215,7 @@ test("QuestionThread: the open question draws its text, and each option as its o
       ["partial", "composite", "none"],
       "the options are not each drawn as a row",
     );
-    assert.deepEqual(
-      rows.map((row) => textOf(row.querySelector("kbd.attn"))),
-      ["a", "b", "c"],
-      "each option does not lead with its key cap in the attention colour",
-    );
+    assert.equal(section.querySelectorAll("kbd").length, 0);
     assert.deepEqual(
       rows.map((row) => textOf(row.querySelector(".chip"))),
       ["recommended", null, null],

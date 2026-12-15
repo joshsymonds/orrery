@@ -120,7 +120,7 @@ test("InboxTree Inbox: the head draws the mark, orrery, a search control and New
     assert.ok(head !== null, "the inbox draws no head");
     assert.ok(head.querySelector("svg.mark") !== null, "the head draws no Orrery mark");
     assert.equal(textOf(container, ".inbox-head .name"), "orrery");
-    assert.ok(head.querySelector('button[aria-label="Search sessions and Changes"]') !== null, "the head has no search control");
+    assert.ok(head.querySelector('button[aria-label="Search conversations"]') !== null, "the head has no search control");
     assert.equal(buttonNamed(head, "New").textContent?.trim(), "New");
     assertNone(head.querySelector(".is-attention, .bell"), "the head draws a bell");
   }));
@@ -133,12 +133,12 @@ test("InboxTree Inbox: each chip is drawn only when its count is not zero", asyn
     const chips = container.querySelectorAll(".fchip");
     assert.equal(chips.length, 1, "a zero new count draws its chip");
     assert.ok(chips[0].classList.contains("attention"), "the waiting chip is not the attention tone");
-    assert.equal(chips[0].textContent, "2wait on you");
+    assert.equal(chips[0].textContent, "2waiting for you");
   });
   await withInbox({ counts: { waiting: 1, fresh: 3 } }, (container) => {
     const chips = container.querySelectorAll(".fchip");
     assert.equal(chips.length, 2, "a non-zero count draws no chip");
-    assert.equal(chips[0].textContent, "1waits on you", "one waiting thing uses the singular label");
+    assert.equal(chips[0].textContent, "1waiting for you", "the waiting filter stays visible for a single conversation");
     assert.equal(chips[1].textContent, "3new");
   });
 });
@@ -170,14 +170,14 @@ test("InboxTree Inbox: the search control opens search with an empty field, and 
   const opened: Array<string | null> = [];
   await withInbox({ search: null, onSearch: (text) => { opened.push(text); } }, (container) => {
     assertNone(container.querySelector(".inbox-search"), "the inbox draws a search field while search is closed");
-    container.querySelector<HTMLButtonElement>('button[aria-label="Search sessions and Changes"]')?.click();
+    container.querySelector<HTMLButtonElement>('button[aria-label="Search conversations"]')?.click();
   });
   assert.deepEqual(opened, [""], "the search control does not open search with an empty text");
 
   await withInbox({ search: "" }, (container) => {
     const field = container.querySelector<HTMLInputElement>(".inbox-search input");
     assert.ok(field !== null, "an open search draws no field");
-    assert.equal(field.getAttribute("placeholder"), "Search sessions and Changes");
+    assert.equal(field.getAttribute("placeholder"), "Search conversations");
   });
 });
 
@@ -260,7 +260,7 @@ test("InboxTree Inbox: a search with no project names the words searched", () =>
       "a search with no match does not name its words",
     );
     assert.ok(
-      textOf(container, ".inbox-rows .blank").includes("titles, directories, hosts, states, and the names of Changes and contracts"),
+      textOf(container, ".inbox-rows .blank").includes("titles, directories, hosts, and states"),
       "a search with no match does not say what search looks at",
     );
   }));
@@ -342,7 +342,7 @@ test("InboxTree Inbox: the foot's Archived calls onView with archived", async ()
     assertNone(container.querySelector(".sec"), "the inbox draws the archived title");
     const foot = container.querySelector<HTMLElement>(".inbox-foot");
     assert.ok(foot !== null, "the inbox draws no foot");
-    assert.equal(buttonNamed(foot, "Archived").querySelector("kbd")?.textContent, "v", "the foot's Archived does not name key v");
+    assert.ok(buttonNamed(foot, "Archived").querySelector("kbd") === null);
     buttonNamed(foot, "Archived").click();
   });
   assert.deepEqual(views, ["archived"], "the foot's Archived does not call onView with archived");

@@ -896,14 +896,72 @@ func (k hwlKeptLogs) KeptGateLogs() (string, error) {
 }
 
 // hwlNoExitRecord kills the holders of two sessions on hwlHost before either writes an exit record, so each ends with no
-// exit record. The end of a launched holder reaches the controller as a holder.NoExitRecordError that names the host. The
-// end of a session the manager runs reaches the engine the same way, and the session is recorded lost.
+// exit record. The first race is a launched holder whose follow is paused between its live check and its dial, so the loss
+// lands before the dial. The second is a managed session whose follow is established and whose child is streaming output, so
+// the loss lands while the manager consumes it. The end of a launched holder reaches the controller as a holder.NoExitRecordError
+// that names the host. The end of a session the manager runs reaches the engine the same way, and the session is recorded lost.
 func hwlNoExitRecord(t *testing.T) {
 	t.Helper()
 	rig := newHWLRig(t)
-	host := rig.hwlHostExec()
-	stateDir := rig.fleet.StateDirs[hwlHost]
-	dir := filepath.Join(rig.fleet.Roots[hwlHost], "orphan")
+	rig.noExitGate(t, false)
+
+	// StartStep writes through the follow. Wait for the return path too,
+	// so the holder dies while the manager is consuming the live stream.
+	id, stepDir := rig.hwlStep(t, "STALL")
+	holderDir := rig.hwlHolder(t, id)
+	defer hwlCleanupOnFailure(t, holderDir)
+	waitHistory(t, engineOf(rig.m), rig.path, id, "the stalled block's unfinished text",
+		func(h store.EngineHistory) bool { return len(h.Unfinished) == 1 })
+	pids := holderPids(t, holderDir)
+	requireProcessRunning(t, pids.Holder)
+	requireProcessRunning(t, pids.Child)
+	if rig.fleet.FollowDeliveries(t, hwlHost, id) == 0 {
+		t.Fatalf("no follow of %s was delivered to host %s before its output", id, hwlHost)
+	}
+	if stdinLinesWith(t, stepDir, "STALL") == 0 {
+		t.Fatalf("the child of %s read no STALL before its output", id)
+	}
+	if got := fakePID(t, stepDir); got != pids.Child {
+		t.Fatalf("the child of %s is pid %d, want the holder's child %d", id, got, pids.Child)
+	}
+	t.Logf("managed follow for %s delivered before loss on %s, child %d read STALL", id, hwlHost, pids.Child)
+	t.Logf("session %s handoff: stalled output recorded, killing attached holder", id)
+	hwlKillWithoutRecord(t, pids)
+	const reason = "its holder ended with no exit record on " + hwlHost
+	history := waitHistory(
+		t,
+		engineOf(rig.m),
+		rig.path,
+		id,
+		"the session lost with no exit record",
+		func(h store.EngineHistory) bool {
+			return h.State == "lost" && h.Reason == reason
+		},
+	)
+	t.Logf("managed state %s, reason %q", history.State, history.Reason)
+	t.Logf("session %s lost: %s", id, reason)
+	rig.hwlDialed(t)
+}
+
+// TestHostNoExitHandoff leaves the launched holder's follow waiting on a retry. The attach expires with its retry armed, and the
+// holder's loss must settle the follow without another tick of the attach clock.
+func TestHostNoExitHandoff(t *testing.T) {
+	t.Parallel()
+	rig := newHWLRig(t)
+	rig.noExitGate(t, true)
+	rig.hwlDialed(t)
+}
+
+// noExitGate launches a holder on hwlHost whose child reports its pid, and pauses its follow's attach after the live check and
+// before the dial. Without awaitRetry the holder dies while the follow is paused, so the attach dials a holder with no exit
+// record. With awaitRetry the holder is stopped, the attach expires and arms its retry, and the holder dies while that retry waits.
+// Either way the holder's Wait ends with a holder.NoExitRecordError that names hwlHost.
+func (r hwlRig) noExitGate(t *testing.T, awaitRetry bool) {
+	t.Helper()
+	resume := r.fleet.PauseNextAttach(t, hwlHost)
+	host := r.hwlHostExec()
+	stateDir := r.fleet.StateDirs[hwlHost]
+	dir := filepath.Join(r.fleet.Roots[hwlHost], "orphan")
 	if err := host.MkdirAll(t.Context(), dir, 0o750); err != nil {
 		t.Fatalf("make the orphan directory on %s: %v", hwlHost, err)
 	}
@@ -919,82 +977,59 @@ func hwlNoExitRecord(t *testing.T) {
 	if err != nil {
 		t.Fatalf("holder dir of %s: %v", session, err)
 	}
+	defer hwlCleanupOnFailure(t, holderPath)
 	ended := make(chan struct{})
 	var waitErr error
 	go func() {
 		waitErr = held.Wait()
 		close(ended)
 	}()
-	finished := func() bool { return isClosed(ended) }
-	hwlKillWithoutRecord(t, holderPath, finished, func(child int) bool {
-		follow := rig.fleet.LastDelivered(t, hwlHost, "follow").GetFollow()
-		if !follow.GetGate() || follow.GetHolderDir() != holderPath || rig.fleet.CarryOuts(t, hwlHost, "follow") == 0 {
-			return false
+	pids := holderPids(t, holderPath)
+	r.fleet.AwaitAttachWaits(t, hwlHost, holder.AttachTimeout, 1, ended)
+	if got := gateWaitFile(t, filepath.Join(dir, "ready"), ended); got != strconv.Itoa(pids.Child) {
+		t.Fatalf("direct child reported pid %q, want %d", got, pids.Child)
+	}
+	t.Logf("direct gate follow paused before its dial on %s, child %d ready", hwlHost, pids.Child)
+	if awaitRetry {
+		if err := syscall.Kill(pids.Holder, syscall.SIGSTOP); err != nil {
+			t.Fatalf("stop holder %d: %v", pids.Holder, err)
 		}
-		if got := gateWaitFile(t, filepath.Join(dir, "ready"), ended); got != strconv.Itoa(child) {
-			t.Fatalf("direct child reported pid %q, want %d", got, child)
-		}
-		t.Logf("direct gate follow delivered and started before loss on %s, child %d ready", hwlHost, child)
-		return true
-	})
+		// The stopped holder cannot answer while the timeout cancels the dial or hello.
+		r.fleet.AdvanceAttachClock(t, hwlHost, holder.AttachTimeout)
+		resume()
+		r.fleet.AwaitAttachWaits(t, hwlHost, holder.AttachTimeout, 2, ended)
+		t.Log("gate handoff: attach expired, retry armed, killing holder to wake lock watcher")
+	}
+	hwlKillWithoutRecord(t, pids)
+	if !awaitRetry {
+		t.Log("gate handoff: holder died after live check, releasing attach before dial")
+		resume()
+	}
 	<-ended
 	var noRecord *holder.NoExitRecordError
 	if !errors.As(waitErr, &noRecord) || noRecord.Host != hwlHost {
 		t.Fatalf("Wait of the launched holder = %v, want a NoExitRecordError naming %s", waitErr, hwlHost)
 	}
 	t.Logf("direct Wait returned NoExitRecordError on %s: %v", noRecord.Host, waitErr)
-
-	id, stepDir := rig.hwlStep(t, "STALL")
-	hwlKillWithoutRecord(t, rig.hwlHolder(t, id), engineOf(rig.m).finished, func(child int) bool {
-		if rig.fleet.FollowDeliveries(t, hwlHost, id) == 0 || stdinLinesWith(t, stepDir, "STALL") == 0 {
-			return false
-		}
-		t.Logf("managed follow for %s delivered before loss on %s, child %d read STALL", id, hwlHost, child)
-		return true
-	})
-	const reason = "its holder ended with no exit record on " + hwlHost
-	history := waitHistory(
-		t,
-		engineOf(rig.m),
-		rig.path,
-		id,
-		"the session lost with no exit record",
-		func(h store.EngineHistory) bool {
-			return h.State == "lost" && h.Reason == reason
-		},
-	)
-	t.Logf("managed state %s, reason %q", history.State, history.Reason)
-	rig.hwlDialed(t)
 }
 
-// hwlKillWithoutRecord waits for the live follow and its child. Kill the holder first so it cannot record the child's exit.
-func hwlKillWithoutRecord(t *testing.T, dir string, finished func() bool, ready func(int) bool) {
+// hwlCleanupOnFailure ends the holder and its child in dir when the test has failed, so a failed check leaves neither behind.
+func hwlCleanupOnFailure(t *testing.T, dir string) {
 	t.Helper()
-	// A failed readiness check must not leave either process behind.
-	defer func() {
-		if t.Failed() {
-			if err := holder.Kill(t.Context(), dir); err != nil {
-				t.Errorf("clean up holder in %s: %v", dir, err)
-			}
-			if err := holder.StopOrphan(t.Context(), dir); err != nil {
-				t.Errorf("clean up child in %s: %v", dir, err)
-			}
-		}
-	}()
-	var pids holder.Pids
-	waittest.UntilIdle(t, finished, "the holder in "+dir+" records its child", func() bool {
-		var err error
-		pids, err = holder.ReadPids(dir)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("read holder pids in %s: %v", dir, err)
-		}
-		return err == nil
-	})
-	waittest.UntilIdle(t, finished, "live follow and child in "+dir, func() bool {
-		requireProcessRunning(t, pids.Holder)
-		requireProcessRunning(t, pids.Child)
-		return ready(pids.Child)
-	})
+	if !t.Failed() {
+		return
+	}
+	if err := holder.Kill(t.Context(), dir); err != nil {
+		t.Errorf("clean up holder in %s: %v", dir, err)
+	}
+	if err := holder.StopOrphan(t.Context(), dir); err != nil {
+		t.Errorf("clean up child in %s: %v", dir, err)
+	}
+}
+
+// hwlKillWithoutRecord kills the holder first so it cannot record the child's exit, then the child, and checks that both are gone.
+func hwlKillWithoutRecord(t *testing.T, pids holder.Pids) {
+	t.Helper()
 	if err := syscall.Kill(pids.Holder, syscall.SIGKILL); err != nil {
 		t.Fatalf("kill holder %d: %v", pids.Holder, err)
 	}

@@ -1,0 +1,157 @@
+# Orrery on Linux
+
+Orrery Desktop opens the real web UI from your Orrery service. It needs Wayland,
+Nix with flakes and a reachable service running the matching web build. It
+doesn't start a daemon or a preview server. The ordinary web address still
+opens in a browser.
+
+## Install into a separate profile
+
+From a trusted checkout at the release you want, run
+
+```sh
+profile="${XDG_STATE_HOME:-$HOME/.local/state}/orrery-desktop/profile"
+mkdir -p "$(dirname "$profile")"
+nix profile add --profile "$profile" .#orrery-desktop
+"$profile/bin/orrery-desktop" --version
+```
+
+The package includes an icon and a desktop entry under
+`$profile/share/applications/io.github.joshsymonds.Orrery.desktop`.
+Launch the binary directly, or make `$profile/share` available on your
+session's XDG_DATA_DIRS for desktop discovery. The entry runs the absolute
+store executable. Nothing changes your default browser, autostart or compositor.
+
+## Connect
+
+Use only a service you trust to read saved tabs and drafts. Replace the
+example origin with your own Tailscale HTTPS origin. Connect to the tailnet
+with a login allowed by the server. The service's existing web device
+registration and access checks still apply. Never put a token, login,
+path or query in this file. Plain HTTP is limited to loopback for local use.
+
+```sh
+config="${XDG_CONFIG_HOME:-$HOME/.config}/io.github.joshsymonds.Orrery"
+mkdir -p -m 700 "$config"
+printf '%s\n' https://orrery.example.ts.net > "$config/service"
+"$profile/bin/orrery-desktop"
+```
+
+For a single launch, set `ORRERY_URL` to override the file and
+`ORRERY_PROFILE` to choose a separate local profile (default
+`default`). Use a distinct profile per login even on the same service.
+The app isolates storage by origin and profile under that config directory.
+If access fails, restore connectivity or login access, then select Reconnect.
+Click a web link in a conversation to open it in your default browser.
+Middle-click and keyboard activation work too. Orrery keeps your conversation
+open and blocks automatic popups, links containing login credentials and
+non-web destinations.
+
+## Update and roll back
+
+Close the app. From the same checkout at the new release, run
+`nix profile upgrade --profile "$profile" --all` and check the version again.
+Run `nix profile rollback --profile "$profile"` to return to the previous
+generation, then relaunch. This changes only the client. It doesn't roll
+back service data or your local profile. Back up private profile data while
+the app is closed before changing versions.
+
+## Optional niri rule
+
+The Wayland app-id is `io.github.joshsymonds.Orrery`. On Gnomon, if you want
+the desktop visible behind transparent panes even in fullscreen, add this
+window rule yourself to a niri build supporting the option.
+
+```kdl
+window-rule {
+    match app-id=r#"^io\.github\.joshsymonds\.Orrery$"#
+    clip-fullscreen-backdrop-to-window true
+}
+```
+
+Blur is optional. Enable background blur for this same match only if your
+compositor supports it and you prefer a softened background. Solid panes
+work without either setting.
+
+## Reading and layout
+
+An empty window shows Inbox automatically. It takes no tab and returns
+when you close or move the last tab. Choose **New window** from the window
+menu to start another window at Inbox. Saved tabs and drafts return on restart.
+
+The tab bar sits along the bottom of the window. A brighter fill, outline and
+thick top edge mark the selected tab, including when it’s pinned.
+
+Click **+** to open an Inbox tab. Conversations already open in this window
+use their tab color in Inbox. Select one to go straight to its pane, with
+its draft and reading position intact. The temporary Inbox goes away.
+Pick any other conversation and the Inbox tab becomes its reader in place.
+Pin Inbox to keep it open, or middle-click a row to open a background copy.
+
+Archiving closes the conversation once the server confirms it. A split
+keeps the other conversation open. Closing the whole tab, even a pinned
+one, returns to the last tab you used or to Inbox if the window is empty.
+The **Recently closed** list keeps the closed tab and its draft.
+
+New tabs and duplicates use different colors until the window has used all
+six. The tab title and conversation header match the accent. Right-click
+a tab to change or clear its color, duplicate it, label it or pin it.
+
+A steady dot marks unread activity. When a conversation is waiting for you,
+its tab and the top edge of its pane glow slowly in peach. The glow stays
+steady with reduced motion. Putting off the conversation silences the glow.
+
+**Waiting for you** filters Inbox to conversations needing a reply. In a
+conversation, the same count in the tab bar opens a list. Choosing an item
+selects its existing pane in this window or opens a new tab.
+
+Routine alerts collect under the Inbox bell without interrupting your work.
+Open a notice or choose **Mark all read** to acknowledge alerts. Focusing a
+window leaves them unread. Send failures still appear beside the draft.
+
+Use the conversation's **⋯** to show the optional Inbox sidebar, find text,
+set the background or close one side of a split. Pick **Split conversation**
+from the tab menu, drag the divider to resize and double-click it to center.
+The usage strip at the top shows each provider’s account, percent used and
+next known reset, plus the seven-day billed total when space allows. Hover
+over the countdown to see which limit resets and when. Click the strip
+for local reset times and all accounts.
+
+Shell rows show the command for both Codex and Claude. Press a row to see its original invocation and available output, including while the command runs.
+
+Sending a message returns that pane to the latest turn and follows replies.
+Scrolling up pauses following, and other copies keep their own reading positions.
+
+New tabs show the desktop through an 80% Mocha tint (#1e1e2e) when transparency is available.
+**Background** in the tab or conversation menu changes the current pane.
+Choose the swatch or enter a six-digit hex color. **Mocha** resets the tint.
+Lower opacity reveals more of the desktop or field. Text stays fully opaque.
+Gnomon applies Kitty’s blur through niri to the desktop behind the window.
+**Set as default for new tabs** leaves existing tabs alone. **Use default**
+applies the saved choice to this pane. Duplicate tabs copy their source.
+
+Ctrl+Tab moves forward and Ctrl+Shift+Tab moves back in tab order.
+Meta+Shift+] and Meta+Shift+[ do the same. On Gnomon, keyd translates
+the Command keys to those Control shortcuts. Escape interrupts the active
+turn from its composer.
+
+In a conversation, Page Up and Page Down scroll by a screen with a little
+overlap, even while typing a reply. Scroll up to see **Jump to latest**
+above the composer. Click it or press End to follow new messages again.
+At the bottom, End keeps its normal text editing behavior. These controls
+also work in the browser and on Android with a physical keyboard.
+
+Open the **⋯** menu at the right of the tab bar and use **Text size** to
+adjust the reading size from 14 to 24 px. Click the number to reset to 18 px.
+The preference applies across windows in this desktop profile and service.
+Browser settings stay separate.
+
+## Visual checks
+
+Run `scripts/in-devenv -c 'scripts/test-linux-desktop appearance'` on a host
+with the pinned niri build and desktop test dependencies. It uses the packaged
+app with synthetic conversations and prints the directory of PNG captures.
+Review the inbox, menus, tabs, split views and narrow windows at actual size.
+The automated checks cover pane width, horizontal overflow, toolbar alignment
+and reading size across a reload. Inspect the images for clipping, contrast
+and spacing as well.

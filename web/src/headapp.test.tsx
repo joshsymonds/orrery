@@ -203,12 +203,6 @@ function untilTurn(signal: AbortSignal, check: () => boolean, what: string): Pro
   return waitUntil(signal, check, what, { step: () => act(turn) });
 }
 
-async function press(key: string): Promise<void> {
-  await act(() => {
-    document.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
-  });
-}
-
 // clickOn clicks the first element that matches selector, and fails when none does.
 async function clickOn(container: HTMLElement, selector: string): Promise<void> {
   const element = container.querySelector<HTMLElement>(selector);
@@ -259,19 +253,13 @@ function onRow(container: HTMLElement): boolean {
   return container.querySelector('article.held-card[data-kind="epic"]') === null;
 }
 
-// showRow moves the cursor down the list, then back up it, until it rests on the row with the label given and its reader
-// shows it. An epic the list draws before the rows takes the first step, so the walk is in both directions.
+// Select the named row if the reader is still showing a different entry.
 async function showRow(container: HTMLElement, label: string): Promise<void> {
-  const shown = () => onRow(container) && shownLabel(container) === label;
-  for (const [key, steps] of [
-    ["j", 4],
-    ["k", 8],
-  ] as const) {
-    for (let step = 0; step < steps && !shown(); step++) {
-      await press(key);
-    }
+  if (!onRow(container) || shownLabel(container) !== label) {
+    await clickOn(container, `.row[data-key="${label}"]`);
   }
-  assert.equal(shown(), true, `the cursor rests on ${label}`);
+  assert.ok(onRow(container));
+  assert.equal(shownLabel(container), label);
 }
 
 function foldOf(container: HTMLElement): string | null {
@@ -387,6 +375,21 @@ test("HeadTitle: a pane on another host reads its host alone, and draws no stats
     assert.equal(container.querySelectorAll('section[aria-label="reader"] .meter').length, 0);
   }));
 
+for (const width of [phoneWidth, wideWidth]) {
+  test(`HeadTitle: Archive at ${width}px leaves the list visible with no neighbouring conversation open`, (t) =>
+    withHead(t.signal, { width, rows: [
+      row({ key: "api", label: "api", archiveKind: "session", archiveId: "s-api" }),
+      row({ key: "web", label: "web" }),
+    ] }, async ({ container }) => {
+      await showRow(container, "api");
+      await clickMoreItem(container, "Archive");
+      await untilTurn(t.signal, () => !container.querySelector('[data-key="api"]'), "archive");
+      assertNone(container.querySelector('section[aria-label="reader"]:not([hidden])'));
+      assert.ok(container.querySelector('.list:not([hidden]) [data-key="web"]'));
+      await showRow(container, "web");
+    }));
+}
+
 test("HeadTitle: a failed More Archive puts its note under the title row, with the reason and that nothing changed", (t) =>
   withHead(
     t.signal,
@@ -475,7 +478,7 @@ test("PhoneHead: focusing the reply box keeps the title row, and the header's fo
     await openConversation(t.signal, container, transport, "api");
     await scrollReader(container, 0);
     assert.equal(foldOf(container), "reading");
-    await press("i");
+    await act(() => replyBox(container)?.focus());
     await untilTurn(
       t.signal,
       () => {

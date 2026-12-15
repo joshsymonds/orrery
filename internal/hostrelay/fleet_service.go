@@ -965,6 +965,11 @@ func (s WorkerService) acceptApproval(ctx context.Context, call workerRequest) (
 
 const spotPurpose = "spot-"
 
+// spotEquipmentPurpose names the equipment-only exchange. It also starts with
+// spotPurpose, so existing routing still admits it; the origin reads this
+// prefix to restrict the session. Rand text never contains a dash.
+const spotEquipmentPurpose = "spot-equipment-"
+
 type spotTicket struct{ host, purpose string }
 
 type originSocket struct {
@@ -1013,11 +1018,34 @@ func (r *Relay) OpenSpot(
 	dir string,
 	request ft.SSHRequest,
 ) (io.ReadWriteCloser, error) {
+	return r.openSpot(ctx, controller, name, host, dir, request, spotPurpose)
+}
+
+// OpenSpotEquipment is OpenSpot for the equipment-only exchange. The origin
+// refuses every command except the literal equipment probes.
+func (r *Relay) OpenSpotEquipment(
+	ctx context.Context,
+	controller, name string,
+	host hostexec.Host,
+	dir string,
+	request ft.SSHRequest,
+) (io.ReadWriteCloser, error) {
+	return r.openSpot(ctx, controller, name, host, dir, request, spotEquipmentPurpose)
+}
+
+func (r *Relay) openSpot(
+	ctx context.Context,
+	controller, name string,
+	host hostexec.Host,
+	dir string,
+	request ft.SSHRequest,
+	purpose string,
+) (io.ReadWriteCloser, error) {
 	pair, err := r.InstallationPair(ctx, controller, name)
 	if err != nil || r.secret == "" || host == nil {
 		return nil, errFixed
 	}
-	ticket := spotTicket{name, spotPurpose + rand.Text()}
+	ticket := spotTicket{name, purpose + rand.Text()}
 	life, cancel := context.WithCancel(ctx)
 	connected := make(chan *originSocket)
 	handle := r.spotHandler(life, cancel, pair, ticket, request, connected)
@@ -1079,7 +1107,11 @@ func ServeSpotOrigin(ctx context.Context, cfg ForwardConfig, who node.WhoIs, tic
 	if json.NewDecoder(socket).Decode(&request) != nil {
 		return errFixed
 	}
-	if err = fleetinstall.RunOriginSSH(life, dir, executable, request, socket); err != nil {
+	run := fleetinstall.RunOriginSSH
+	if strings.HasPrefix(ticket, spotEquipmentPurpose) {
+		run = fleetinstall.RunEquipmentOriginSSH
+	}
+	if err = run(life, dir, executable, request, socket); err != nil {
 		return fmt.Errorf("run origin SSH: %w", err)
 	}
 	return nil

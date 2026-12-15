@@ -89,6 +89,9 @@ func startEventWakeHost(
 	t *testing.T, st *store.Store, getenv func(string) string, path string, rig eventWakeRig,
 ) (*sessionHost, func() error) {
 	t.Helper()
+	// These sequential tests launch fake sessions. Keep the inherited routing
+	// configuration private without changing the store helper used by parallel tests.
+	t.Setenv("XDG_CONFIG_HOME", getenv("XDG_CONFIG_HOME"))
 	opts := options{
 		socket:            filepath.Join(filepath.Dir(path), "orreryd.sock"),
 		claude:            eventWakeClaude(t),
@@ -358,9 +361,13 @@ func TestStepEndPushWiringStoredEndDelivers(t *testing.T) {
 // spoken to since, is sent once the owner's Say clears the quiet, with no wake from the test. The step's stop writes
 // the end while the caller is quiet, so its round holds the end, and the Say's wake sends it.
 func TestStepEndPushWiringQuietCallerAfterSay(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	st, getenv, path := openEventWakeStore(t)
 	passed := make(chan struct{}, eventWakeSignals)
 	host, stop := startEventWakeHost(t, st, getenv, path, eventWakeRig{passed: passed})
+	if got := os.Getenv("XDG_CONFIG_HOME"); got != getenv("XDG_CONFIG_HOME") {
+		t.Fatalf("child config root %q differs from session root %q", got, getenv("XDG_CONFIG_HOME"))
+	}
 	awaitCallerRound(passed)
 
 	caller := startSession(t, host, "HANG")

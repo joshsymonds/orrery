@@ -18,6 +18,7 @@ import (
 // recordingClaudeScript stands in for claude. It writes the path it runs as and then its arguments, one to a line, to a file
 // named args in its working directory. It then writes firstLine and reads its stdin until the stdin ends.
 const recordingClaudeScript = `#!/bin/sh
+trap "exit 0" QUIT
 for arg in "$0" "$@"; do printf '%s\n' "$arg"; done > args
 printf '%s\n' '{"type":"system","subtype":"init"}'
 while IFS= read -r _; do :; done

@@ -21,6 +21,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -102,6 +103,7 @@ type SteeringSessions interface {
 // placement places each create's epic on the host it names; nil places every create on host and refuses any other name.
 // roots lists each remote host's roots by its name, for the checkout a create on that host readies.
 type epicService struct {
+	stages    ProjectStages
 	epics     EpicCommands
 	delivery  *store.Store
 	steps     StepCommands
@@ -371,6 +373,17 @@ func (s *epicService) prepareExecution(
 	if err != nil {
 		return store.ChangeRow{}, err
 	}
+	row.ProofPin, err = proof.Resolve(ctx, proofReader{hosts: s.hosts}, proof.ResolveRequest{
+		Repository: row.Repository, Host: row.Host, Base: row.Base, Overrides: contract.GetProofOverrides(),
+		Authority: "reviewed execution contract " + row.ID,
+	})
+	if err != nil {
+		return store.ChangeRow{}, refuseEpic(connect.CodeInvalidArgument, proof.DeclarationPath+": "+err.Error())
+	}
+	row.ProofStages, err = s.resolveStages(ctx, row)
+	if err != nil {
+		return store.ChangeRow{}, refuseEpic(connect.CodeInvalidArgument, proof.StagePolicyPath+": "+err.Error())
+	}
 	return row, nil
 }
 
@@ -566,7 +579,7 @@ func (s *epicService) storedEpic(ctx context.Context, id string) (*v1.StoredEpic
 		return nil, err
 	}
 	for i, task := range flow.Epic.Tasks {
-		message.Tasks[i].Integrated = store.Integrated(flow.Runs, task)
+		message.Tasks[i].ComposedCommit, message.Tasks[i].Integrated = store.TaskComposition(flow.Runs, task)
 	}
 	requirementClaims(message, flow)
 	message.Nodes, err = nodeMessages(flow)
@@ -1395,6 +1408,7 @@ func storedEpicMessage(row store.ChangeRow) (*v1.StoredEpic, error) {
 		return nil, err
 	}
 	return &v1.StoredEpic{
+		TaskCandidate: row.Candidate, StoredBase: row.StoredBase,
 		Contract:     contractMessage(row),
 		Summary:      row.Summary,
 		Phase:        row.Phase,
@@ -1656,12 +1670,13 @@ func nodeCheckMessage(check store.NodeCheck) (*v1.EpicNodeCheck, error) {
 // left empty: the stored epic carries its reviewers, and its review list is derived from them.
 func contractMessage(row store.ChangeRow) *v1.EpicContract {
 	return &v1.EpicContract{
-		Id:         row.ID,
-		Repository: row.Repository,
-		Base:       row.Base,
-		Title:      row.Title,
-		Approved:   row.Approved,
-		Intent:     row.Intent,
+		ProofOverrides: pinOverrides(row.ProofPin),
+		Id:             row.ID,
+		Repository:     row.Repository,
+		Base:           row.Base,
+		Title:          row.Title,
+		Approved:       row.Approved,
+		Intent:         row.Intent,
 		Failures: epicMap(row.Failures, func(f store.EpicFailure) *v1.EpicFailure {
 			return &v1.EpicFailure{Id: f.ID, Text: f.Text, Rating: f.Rating, Verb: f.Verb, Response: f.Response}
 		}),

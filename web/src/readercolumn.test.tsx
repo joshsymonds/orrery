@@ -44,7 +44,7 @@ const bareHead: ColumnHead = {
   host: null,
   showStrip: false,
   note: "",
-  menu: { stripsShown: false, toggleStrips: () => {}, openWindow: () => {}, markSeen: () => {}, archive: null, keys: () => {} },
+  menu: { stripsShown: false, toggleStrips: () => {}, openWindow: () => {}, markSeen: () => {}, archive: null, pin: () => {} },
 };
 
 function item(init: MessageInitShape<typeof ConversationItemSchema>): ConversationItem {

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -239,17 +240,6 @@ func (p *productionReaders) origin(ctx context.Context, name string) (fleet.Auth
 	return fleet.Authority{}, nil, errors.New("origin connection identity unavailable")
 }
 
-func sameMachine(ctx context.Context, host hostexec.Host, expected fleet.Authority) bool {
-	if fleetinstall.Missing(host) {
-		return false
-	}
-	machine, machineErr := host.ReadFile(ctx, "/etc/machine-id")
-	boot, bootErr := host.ReadFile(ctx, "/proc/sys/kernel/random/boot_id")
-	return machineErr == nil && bootErr == nil &&
-		strings.TrimSpace(string(machine)) == expected.Machine.GetMachineId() &&
-		strings.TrimSpace(string(boot)) == expected.BootID
-}
-
 func (policy servicePolicy) binding(site deployedSite) fleetinstall.FixedBinding {
 	return fleetinstall.FixedBinding{Controller: policy.Controller.Snapshot(), Journal: policy.Journal,
 		Worker: site.Endpoint.Host.Snapshot(), Owner: site.Measurement.Expected.ServiceIdentity}
@@ -273,7 +263,7 @@ func (p *productionReaders) currentPeer(
 		return fleetinstall.FixedBinding{}, err
 	}
 	controller, err := p.state.Hosts.Host(p.state.Controller)
-	if err != nil || !sameMachine(ctx, controller, policy.Controller) {
+	if err != nil || !p.state.originMachine(ctx, controller, policy.Controller) {
 		return fleetinstall.FixedBinding{}, errors.New("controller machine changed")
 	}
 	for _, site := range policy.Sites {
@@ -498,6 +488,16 @@ func NewProductionController(
 	state ControllerState,
 	connections ProductionConnections,
 ) (ControllerServices, error) {
+	if connections.Channel == nil && state.Relay != nil {
+		connections.Channel = state.originChannel
+	}
+	if state.Relay != nil && connections.ClientRelay == nil && connections.Clients.Consume == nil {
+		clients, err := installedClients(state, nil)
+		if err != nil {
+			return ControllerServices{}, err
+		}
+		connections.Clients = clients
+	}
 	return productionController(ctx, state, connections, os.Executable)
 }
 
@@ -622,20 +622,100 @@ func (p *productionReaders) openInstallation(ctx context.Context) (map[string]er
 
 // A remote node's file service is confined to its roots. Use its existing
 // installation probe from the service directory for machine identity.
+func (s ControllerState) machineIdentity(ctx context.Context, host hostexec.Host) (string, string, error) {
+	if fleetinstall.Missing(host) {
+		return "", "", fleetinstall.ErrApprovalAbsent
+	}
+	if _, remote := host.(*fleethost.Exec); remote {
+		probe := fleetinventory.ProbePolicy{Now: s.Clock.Now, MaxAge: time.Minute}
+		facts, err := probe.MeasureInstallation(ctx, s.probeCommand(host), nil)
+		if err != nil {
+			return "", "", fmt.Errorf("measure node identity: %w", err)
+		}
+		return facts.Machine, facts.Boot, nil
+	}
+	machine, machineErr := host.ReadFile(ctx, "/etc/machine-id")
+	boot, bootErr := host.ReadFile(ctx, "/proc/sys/kernel/random/boot_id")
+	return strings.TrimSpace(string(machine)), strings.TrimSpace(string(boot)), errors.Join(machineErr, bootErr)
+}
+
 func (s ControllerState) originMachine(ctx context.Context, host hostexec.Host, expected fleet.Authority) bool {
-	if _, remote := host.(*fleethost.Exec); !remote {
-		return sameMachine(ctx, host, expected)
+	machine, boot, err := s.machineIdentity(ctx, host)
+	return err == nil && machine != "" && boot != "" && machine == expected.Machine.GetMachineId() && boot == expected.BootID
+}
+
+// probeCommand confines equipment measurements to the private service directory.
+// The node rejects commands rooted at / and direct file reads under /proc and /etc.
+func (s ControllerState) probeCommand(host hostexec.Host) func(context.Context, hostexec.CommandCall) ([]byte, error) {
+	return func(ctx context.Context, call hostexec.CommandCall) ([]byte, error) {
+		call.Dir = s.StateDir
+		raw, err := host.Command(ctx, call)
+		if err != nil {
+			return nil, fmt.Errorf("read node equipment: %w", err)
+		}
+		return raw, nil
 	}
-	call, ok := fleetinventory.FixedProbe("installation")
-	if !ok {
-		return false
+}
+
+// An origin is a source of observations only. Its inbox connection never
+// supplies a worker, an owner, device rights or an execution route.
+type originChannel struct {
+	state     ControllerState
+	authority fleet.Authority
+}
+
+func (c originChannel) Peer() (fleet.Authority, bool) {
+	return c.authority.Snapshot(), fleetinventory.Pinned(c.authority)
+}
+
+func (originChannel) Owner(context.Context) (fleet.OwnerStatus, error) {
+	return fleet.OwnerStatus{}, fleetinstall.ErrApprovalPeer
+}
+
+func (c originChannel) Command(ctx context.Context, call hostexec.CommandCall) ([]byte, error) {
+	if !fleetinventory.ProbeRequest(call) {
+		return nil, fleetinstall.ErrApprovalAbsent
 	}
-	call.Dir = s.StateDir
-	raw, err := host.Command(ctx, call)
-	var report struct {
-		Machine string `json:"machine"`
-		Boot    string `json:"boot"`
+	current, err := c.state.originChannel(ctx, c.authority.Name)
+	if err != nil {
+		return nil, err
 	}
-	return err == nil && json.Unmarshal(raw, &report) == nil && report.Machine == expected.Machine.GetMachineId() &&
-		report.Boot == expected.BootID
+	peer, ok := current.Peer()
+	if !ok || !fleetinventory.SameBinding(peer, c.authority) {
+		return nil, fleetinstall.ErrApprovalStale
+	}
+	host, err := c.state.Hosts.Host(peer.Name)
+	if err != nil {
+		return nil, fleetinstall.ErrApprovalPeer
+	}
+	return c.state.probeCommand(host)(ctx, call)
+}
+
+func (s ControllerState) originChannel(ctx context.Context, name string) (fleetinventory.Channel, error) {
+	pair, err := s.Relay.InstallationPair(ctx, s.Controller, name)
+	if err != nil || name == s.Controller || pair.Worker.Principal == pair.Controller.Principal {
+		return nil, fleetinstall.ErrApprovalPeer
+	}
+	host, err := s.Hosts.Host(name)
+	if err != nil || fleetinstall.Missing(host) {
+		return nil, fleetinstall.ErrApprovalAbsent
+	}
+	if _, local := host.(*hostexec.Local); local {
+		return nil, fleetinstall.ErrApprovalPeer
+	}
+	probe := fleetinventory.ProbePolicy{Now: s.Clock.Now, MaxAge: time.Minute}
+	facts, err := probe.MeasureInstallation(ctx, s.probeCommand(host), nil)
+	if err != nil {
+		return nil, fmt.Errorf("observe origin: %w", err)
+	}
+	fresh, err := s.Relay.InstallationPair(ctx, s.Controller, name)
+	if err != nil || fresh.Worker != pair.Worker || fresh.Controller != pair.Controller {
+		return nil, fleetinstall.ErrApprovalStale
+	}
+	authority := fleet.Authority{
+		Name: name, OriginPC: true, BootID: facts.Boot,
+		Machine: &fv.FleetMachine{MachineId: facts.Machine, Incarnation: pair.Worker.Principal},
+		Mapping: fmt.Sprintf("%x", sha256.Sum256([]byte(pair.Worker.Principal+"\x00"+pair.Worker.Address+"\x00"+facts.Boot))),
+	}
+	return originChannel{state: s, authority: authority}, nil
 }

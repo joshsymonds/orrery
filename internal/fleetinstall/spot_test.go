@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
+	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
@@ -803,4 +805,125 @@ func (a alterReply) Write(p []byte) (int, error) {
 		return len(p), err
 	}
 	return n, err
+}
+
+func TestProvisionalLaunchPin(t *testing.T) {
+	state, root := privateRoot(t), privateRoot(t)
+	key := custodyKey(t)
+	const operation = "launch-provisional"
+	dir := filepath.Join(state, "operations", operation)
+	custodyOK(t, os.MkdirAll(dir, 0700))
+	// The launch is ready, but no machine has been measured: the record has
+	// no machine, incarnation or boot.
+	record := fmt.Sprintf(
+		`{"operation":%q,"action":"launch","events":[{"phase":"launched","region":"west","name":"worker-p","instance":"i-p"},{"phase":"ready","region":"west","name":"worker-p","instance":"i-p"}]}`,
+		operation,
+	)
+	custodyOK(t, os.WriteFile(filepath.Join(dir, "record"), []byte(record), 0600))
+	custodyOK(t, os.WriteFile(filepath.Join(state, "known_hosts"), []byte("worker-p "+key+"\n"), 0600))
+	id := fleetinstall.PremeasureIdentity{
+		Slot: "slot", Class: "spot", Launcher: "launcher", JournalRevision: 1, Generation: 1,
+		LaunchOperation: operation, Region: "west", Instance: "i-p", Name: "worker-p",
+	}
+	target := fleet.CapacityIdentity{LaunchID: operation, Generation: 1, Name: "worker-p", ProviderID: "i-p", Region: "west"}
+
+	bound, err := fleetinstall.ProvisionalLaunchPin(state, root, id)
+	custodyOK(t, err)
+	if bound.Pin.Key != key || bound.Pin.Operation != operation || bound.Identity != id {
+		t.Fatalf("provisional binding = %+v", bound)
+	}
+	stored, err := fleetinstall.LoadProvisional(root, id)
+	custodyOK(t, err)
+	if stored != bound {
+		t.Fatalf("restart read %+v, want %+v", stored, bound)
+	}
+	if !bound.Agrees(bound.Pin, target) {
+		t.Fatal("finalization refused the agreed identity and pin")
+	}
+	changed := bound.Pin
+	changed.Key = custodyKey(t)
+	if bound.Agrees(changed, target) {
+		t.Fatal("finalization accepted a different key")
+	}
+
+	// A replacement key for the same operation is a conflicting reuse.
+	custodyOK(t, os.WriteFile(filepath.Join(state, "known_hosts"), []byte("worker-p "+custodyKey(t)+"\n"), 0600))
+	if _, err := fleetinstall.ProvisionalLaunchPin(state, root, id); err == nil {
+		t.Fatal("reused a provisional binding with a changed key")
+	}
+	custodyOK(t, os.WriteFile(filepath.Join(state, "known_hosts"), []byte("worker-p "+key+"\n"), 0600))
+
+	// Another instance over the same operation is refused on restart.
+	other := id
+	other.Instance = "i-other"
+	if _, err := fleetinstall.LoadProvisional(root, other); err == nil {
+		t.Fatal("loaded a provisional binding for another instance")
+	}
+
+	// A torn record is refused on restart rather than rebuilt.
+	entries, err := os.ReadDir(root)
+	custodyOK(t, err)
+	if len(entries) != 1 {
+		t.Fatalf("provisional records = %d, want 1", len(entries))
+	}
+	custodyOK(t, os.WriteFile(filepath.Join(root, entries[0].Name()), []byte(`{"Identity":`), 0600))
+	if _, err := fleetinstall.LoadProvisional(root, id); err == nil {
+		t.Fatal("loaded a torn provisional record")
+	}
+}
+
+// TestPremeasureReadBindsOneHostAndKey checks the equipment reader's own limits,
+// before the origin enforces its probe list: one login naming the identity, the
+// bound key, and only the installation probe.
+func TestPremeasureReadBindsOneHostAndKey(t *testing.T) {
+	state, root := privateRoot(t), privateRoot(t)
+	key := custodyKey(t)
+	const operation = "launch-read"
+	dir := filepath.Join(state, "operations", operation)
+	custodyOK(t, os.MkdirAll(dir, 0700))
+	record := fmt.Sprintf(
+		`{"operation":%q,"action":"launch","events":[{"phase":"launched","region":"west","name":"worker-r","instance":"i-r"},{"phase":"ready","region":"west","name":"worker-r","instance":"i-r"}]}`,
+		operation,
+	)
+	custodyOK(t, os.WriteFile(filepath.Join(dir, "record"), []byte(record), 0600))
+	custodyOK(t, os.WriteFile(filepath.Join(state, "known_hosts"), []byte("worker-r "+key+"\n"), 0600))
+	id := fleetinstall.PremeasureIdentity{
+		Slot: "slot", Class: "spot", Launcher: "launcher", JournalRevision: 1, Generation: 1,
+		LaunchOperation: operation, Region: "west", Instance: "i-r", Name: "worker-r",
+	}
+	bound, err := fleetinstall.ProvisionalLaunchPin(state, root, id)
+	custodyOK(t, err)
+	originRoot := filepath.Join(t.TempDir(), "origin-keys")
+
+	var opened []fleettransport.SSHRequest
+	open := func(_ context.Context, req fleettransport.SSHRequest) (io.ReadWriteCloser, error) {
+		opened = append(opened, req)
+		return nil, errors.New("exchange closed in this test")
+	}
+	if _, err := fleetinstall.PremeasureRead(originRoot, "ec2-user@other-spot", bound, open); err == nil {
+		t.Fatal("reader accepted a login naming another host")
+	}
+	if _, err := fleetinstall.PremeasureRead(originRoot, "ec2-user@worker-r", bound, nil); err == nil {
+		t.Fatal("reader accepted no exchange")
+	}
+	read, err := fleetinstall.PremeasureRead(originRoot, "ec2-user@worker-r", bound, open)
+	custodyOK(t, err)
+
+	probe, ok := fleetinventory.FixedProbe("installation")
+	if !ok {
+		t.Fatal("no fixed installation probe")
+	}
+	other, _ := fleetinventory.FixedProbe("inventory")
+	if _, err := read(context.Background(), other); err == nil || len(opened) != 0 {
+		t.Fatalf("reader forwarded a non-installation probe: err=%v opened=%d", err, len(opened))
+	}
+	if _, err := read(context.Background(), probe); err == nil {
+		t.Fatal("exchange error was not reported")
+	}
+	want := fleettransport.SSHRequest{
+		Host: "ec2-user@worker-r", Key: key, Command: fleettransport.ProbeCommand(probe),
+	}
+	if len(opened) != 1 || opened[0] != want {
+		t.Fatalf("exchange requests = %+v, want %+v", opened, want)
+	}
 }

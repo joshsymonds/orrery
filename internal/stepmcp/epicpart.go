@@ -146,7 +146,16 @@ func epicPartText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 	paged := pageArgs{offset: args.Offset, limit: args.Limit}
 	switch args.Part {
 	case partTasks:
-		return pageList(partTasks, mapItems(epic.GetTasks(), taskItem), paged), nil
+		page := pageList(partTasks, mapItems(epic.GetTasks(), taskItem), paged)
+		if epic.GetTaskCandidate() != "" || epic.GetStoredBase() != "" {
+			page = fmt.Sprintf(
+				"candidate %s, stored base %s\n%s",
+				cmp.Or(epic.GetTaskCandidate(), "none"),
+				cmp.Or(epic.GetStoredBase(), "none"),
+				page,
+			)
+		}
+		return page, nil
 	case partTurns:
 		return pageList(partTurns, mapItems(epic.GetTurns(), turnItem), paged), nil
 	case partDecisions:
@@ -335,7 +344,14 @@ func amendmentItem(amendment *v1.EpicAmendment) string {
 
 // taskItem returns the line of a task: its id and status, then its title.
 func taskItem(task *v1.EpicTask) string {
-	return itemLine([]string{task.GetId(), task.GetStatus()}, task.GetTitle())
+	fields := []string{task.GetId(), task.GetStatus()}
+	if task.GetIntegrated() {
+		fields = append(fields, "integrated")
+	}
+	if sha := task.GetComposedCommit(); sha != "" {
+		fields = append(fields, "composed", sha)
+	}
+	return itemLine(fields, task.GetTitle())
 }
 
 // turnItem returns the line of a turn: turn, its seq, its state and its outcome, then the first line of its outline, or

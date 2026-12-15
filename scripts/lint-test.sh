@@ -58,6 +58,15 @@ lint_in() {
     (cd "$1" && GOLANGCI_LINT_CACHE="$1/.golangci-cache" "$lint" ./...)
 }
 
+# lint_held DIR runs lint_in over DIR with TMPDIR set to held_tmp, where the test holds golangci-lint.lock. The local
+# and export are scoped to this function, so the caller's TMPDIR is unchanged. Call it with FD 9 closed, so lint does
+# not inherit the lock descriptor.
+lint_held() {
+    local TMPDIR="$held_tmp"
+    export TMPDIR
+    lint_in "$1"
+}
+
 first="$(mktemp -d "$tmp/checkout.XXXXXX")"
 second="$(mktemp -d "$tmp/checkout.XXXXXX")"
 make_checkout "$first"
@@ -119,7 +128,7 @@ mkdir "$held_tmp"
 lock="$held_tmp/golangci-lint.lock"
 exec 9>"$lock"
 flock -n 9
-(export TMPDIR="$held_tmp"; lint_in "$fixture") 9>&-
+lint_held "$fixture" 9>&-
 # A separate open must still conflict with the holder, even if lint replaced the lock file.
 probe=0
 flock -n -E 42 "$lock" true || probe=$?
@@ -131,7 +140,7 @@ echo "PASS: project lint exited 0 while a competing golangci-lint.lock remained 
 
 printf '\nfunc unusedFixture() {}\n' >>"$fixture/fixture.go"
 rc=0
-out=$( (export TMPDIR="$held_tmp"; lint_in "$fixture") 9>&- 2>&1) || rc=$?
+out=$(lint_held "$fixture" 9>&- 2>&1) || rc=$?
 exec 9>&-
 if [ "$rc" -ne 1 ] || ! grep -E 'fixture.go:.*unusedFixture.*\(unused\)' <<<"$out"; then
     echo "FAIL: expected an unused function diagnostic, lint exited $rc" >&2

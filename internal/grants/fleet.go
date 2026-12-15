@@ -478,15 +478,19 @@ func (b *Broker) routedHostsLocked(req Request) []string {
 	return names
 }
 
-// candidatesLocked returns the places a request may run, in the order its routes give them. The first is the requesting
+// candidatesLocked returns the places a request may run, in route order. Unless RemoteOnly, first is the requesting
 // host. Then, for each route in order and each class it names whose reach holds the requesting host, come the class's
-// members (see classCandidatesLocked), each with the route's runner. A request with no routes has none.
+// members (see classCandidatesLocked), each with the route's runner. A remote-only request keeps only the members that
+// are remote from the requesting host on a route that can launch there (see remoteFrom). A request with no routes has none.
 func (b *Broker) candidatesLocked(req Request) []Candidate {
 	if len(req.Routes) == 0 {
 		return nil
 	}
 	requesting := b.hostOr(req.Host)
-	candidates := []Candidate{{Machine: requesting}}
+	var candidates []Candidate
+	if !req.RemoteOnly {
+		candidates = append(candidates, Candidate{Machine: requesting})
+	}
 	for _, route := range req.Routes {
 		for _, name := range route.Classes {
 			class, ok := b.classLocked(name)
@@ -494,12 +498,28 @@ func (b *Broker) candidatesLocked(req Request) []Candidate {
 				continue
 			}
 			for _, candidate := range b.classCandidatesLocked(class) {
+				if req.RemoteOnly && !candidate.remoteFrom(requesting, req, route) {
+					continue
+				}
 				candidate.Runner = route.Runner
 				candidates = append(candidates, candidate)
 			}
 		}
 	}
 	return candidates
+}
+
+// remoteFrom reports whether c is a machine other than origin that route can launch. A managed request (req.Fleet set)
+// launches through the route's private adapter, named by its runner alone, and needs no public address, which is never
+// fabricated for it. A legacy request needs c's address, and a route whose launch names a machine environment and prefix.
+func (c Candidate) remoteFrom(origin string, req Request, route Route) bool {
+	if c.Machine == "" || c.Machine == origin || route.Runner == "" {
+		return false
+	}
+	if req.Fleet != nil {
+		return len(route.Argv) == 0 && route.MachineEnv == ""
+	}
+	return c.Address != "" && route.MachineEnv != "" && len(route.Argv) > 0
 }
 
 // classCandidatesLocked returns the members of class as candidates, without their runner. A launched class gives each

@@ -122,8 +122,8 @@ function SteeredFrom({
 // answer has sessions. loadUsage is read when the page opens and again each time the count of its steps that have ended
 // grows; an error or an empty answer draws no section. Just happened's step lines and evidence runs' judge steps reach
 // onOpenStep. A landing brings its part of the page into view once the page is drawn, and a page that draws its
-// Report brings the Report into view once when no landing names another block. numberKeys is whether a digit key picks
-// an option of the open question. steer draws the steering control: in the title row at the desk, and under narrow the
+// Report brings the Report into view once when no landing names another block.
+// steer draws the steering control: in the title row at the desk, and under narrow the
 // sheet that More's Steer item opens. narrow moves the commands off the title row into a foot bar: its Talk button,
 // given only when a steerer is known, calls onTalk, and its More button opens a sheet of the commands, with the Steer
 // item when steer is given. foot, drawn above that bar under narrow, is the ended bar an epic no running conversation
@@ -137,7 +137,6 @@ export function EpicPage(props: {
   now: number;
   loadArtifact: LoadArtifact;
   commands: EpicCommands;
-  numberKeys: boolean;
   // sight is each listed host's entry, which the Now section reads for its steps' hosts against now; absent reads every host
   // as live.
   sight?: HostSight;
@@ -165,7 +164,6 @@ export function EpicPage(props: {
     now,
     loadArtifact,
     commands,
-    numberKeys,
     sight,
     commandError,
     onOpenContract,
@@ -305,7 +303,6 @@ export function EpicPage(props: {
         detail={detail}
         now={now}
         narrow={narrow}
-        numberKeys={numberKeys}
         sight={sight}
         onAnswer={commands.answer}
         onRetry={() => commands.retry()}

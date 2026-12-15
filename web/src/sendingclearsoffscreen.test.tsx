@@ -1,3 +1,4 @@
+import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 
@@ -162,12 +163,6 @@ async function mounted(
   }
 }
 
-async function press(key: string): Promise<void> {
-  await act(() => {
-    document.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
-  });
-}
-
 async function pressIn(element: Element, key: string): Promise<void> {
   await act(() => {
     element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
@@ -191,9 +186,9 @@ function composer(container: HTMLElement): HTMLTextAreaElement {
 // sendKeepGoing moves the cursor down to the session, which the page opens a stream for, presses i, types the text into
 // the composer and sends it, and resolves the id the Send went under.
 async function sendKeepGoing(signal: AbortSignal, container: HTMLElement, fake: FakeServer): Promise<string> {
-  await press("j");
+  await nav.rowAt(1);
   await until(signal, () => fake.streams.some((stream) => stream.path === sessionWatchPath), "the session stream");
-  await press("i");
+
   await typeInto(composer(container), sentText);
   await pressIn(composer(container), "Enter");
   await until(signal, () => fake.inbox.messages.length === 1, "the message's Send");
@@ -269,11 +264,11 @@ test("SendingClearsOffScreen: an entry sent while its row is shown leaves once i
     assert.deepEqual(sendingRows(container).map(labelOf), ["SENDING"], "the row is marked SENDING after the sent answer");
 
     await leaveComposer();
-    await press("k");
+    await nav.rowAt(-1);
     await until(t.signal, () => sendingRows(container).length === 0, "the cursor moved to the pane");
 
     fake.inbox.deliver(id);
-    await press("j");
+    await nav.rowAt(1);
     await until(
       t.signal,
       () => fake.streams.filter((stream) => stream.path === sessionWatchPath).length === 2,

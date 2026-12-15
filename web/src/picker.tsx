@@ -57,7 +57,7 @@ function runFailureOf(error: unknown): string {
 // newHint is the note the field shows before anything is asked.
 const newHint = "Name a directory to start a session there, or say a few words about a session to find it.";
 
-// NewPanel is the finder, ⌘K's New session: a panel over the page, or a sheet on a narrow window. Enter in its field
+// NewPanel is the session finder in a panel over the page, or a sheet on a narrow window. Enter in its field
 // sends the words, as typed, to Picker.Ask, and only while the field is not blank and no ask runs. The rows that come
 // back are listed, each with its kind's word, its title, drawn through TitleParts from the listed rows, a chip when it
 // starts with the words, and its note. The first row is current, and ↑ and ↓ in the field move the current row, wrapping at both
@@ -233,9 +233,6 @@ export function NewPanel({
       <section class="panel" role="dialog" aria-label="New session" onKeyDown={closeOnEscape}>
         <div class="head">
           <h2 class="t-title">New session</h2>
-          <span class="t-small">
-            <kbd>⌘K</kbd>
-          </span>
           <button type="button" aria-label="Close" title="Close  esc" onClick={onClose}>
             <svg class="icon" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" />

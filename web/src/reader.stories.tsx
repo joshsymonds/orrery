@@ -27,3 +27,7 @@ export const BlockedLine: Stories = inReader({
   bash: () => <reader.BlockedLine item={blockedItem("Bash", "go test ./internal/rota -count=1", 125n, 130n)} />,
   read: () => <reader.BlockedLine item={blockedItem("Read", "internal/rota/keeper.go", 4n, 130n)} />,
 });
+
+export const JumpToLatest: Stories = {
+  reading: () => <reader.JumpToLatest reader={{ current: null }} />,
+};

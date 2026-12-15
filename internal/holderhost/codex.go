@@ -26,7 +26,8 @@ import (
 // CodexConfig is the controller's thread and turn configuration, shared by launch and readoption.
 func CodexConfig(spec Spec) codex.Config {
 	return codex.Config{
-		Dir: spec.Dir, Resume: spec.Resume, Model: spec.Model, Effort: spec.Effort,
+		ReconcileHistory: spec.ReconcileHistory,
+		Dir:              spec.Dir, Resume: spec.Resume, Model: spec.Model, Effort: spec.Effort,
 		Instructions: spec.AppendSystemPrompt, Schema: spec.Schema, Step: spec.Step, ReadOnly: spec.ReadOnly,
 		Tools: spec.Tools, DisallowedTools: spec.DisallowedTools,
 	}
@@ -66,9 +67,17 @@ func (l *Local) LaunchCodex(ctx context.Context, spec Spec) (*holder.Process, er
 	if err != nil {
 		return nil, fmt.Errorf("prepare isolated Codex home: %w", err)
 	}
+	env := append(l.codexEnv(home, spec), holder.CodexMetadataEnv+"="+spec.Session)
+	if !spec.ReadOnly {
+		tool, resolveErr := holder.Binary("")
+		if resolveErr != nil {
+			return nil, fmt.Errorf("resolve hook: %w", resolveErr)
+		}
+		env = append(env, "ORRERY_LANGUAGE_TOOL="+tool, "ORRERY_LANGUAGE_ROOT="+spec.Dir)
+	}
 	process, err := holder.Launch(ctx, holder.LaunchConfig{
 		Scope: l.cfg.Scope, StateDir: l.cfg.StateDir, Session: spec.Session,
-		Child: proc.Config{Path: binary, Dir: spec.Dir, Args: args, Env: l.codexEnv(home, spec)},
+		Child: proc.Config{Path: binary, Dir: spec.Dir, Args: args, Env: env},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("start Codex app-server: %w", err)
@@ -125,21 +134,50 @@ func (l *Local) codexArgs(spec Spec) ([]string, error) {
 		return nil, fmt.Errorf("encode Codex MCP binary: %w", err)
 	}
 	sandbox := fmt.Sprintf("sandbox_mode=%q", CodexConfig(spec).SandboxMode())
-	args := []string{"app-server", "--stdio",
-		"-c", `agents.enabled=false`, "-c", `features.multi_agent_v2=false`,
-		"-c", `features.apps=false`, "-c", `features.plugins=false`, "-c", `features.hooks=false`,
-		"-c", fmt.Sprintf("approval_policy=%q", codex.ApprovalPolicy), "-c", sandbox,
-		"-c", `project_doc_fallback_filenames=["CLAUDE.md"]`,
-		"-c", "mcp_servers.orrery.command=" + string(command),
-		"-c", "mcp_servers.orrery.args=" + string(encoded),
-		"-c", `mcp_servers.orrery.env_vars=["` + protocol.EnvSession + `"]`,
-		"-c", `mcp_servers.orrery.required=true`,
+	args := []string{
+		"app-server",
+		"--stdio",
+		"-c",
+		`agents.enabled=false`,
+		"-c",
+		`features.multi_agent_v2=false`,
+		"-c",
+		`features.apps=false`,
+		"-c",
+		`features.plugins=false`,
+		"-c",
+		fmt.Sprintf("features.hooks=%t", !spec.ReadOnly),
+		"-c",
+		fmt.Sprintf("approval_policy=%q", codex.ApprovalPolicy),
+		"-c",
+		sandbox,
+		"-c",
+		`project_doc_fallback_filenames=["CLAUDE.md"]`,
+		"-c",
+		"mcp_servers.orrery.command=" + string(command),
+		"-c",
+		"mcp_servers.orrery.args=" + string(encoded),
+		"-c",
+		`mcp_servers.orrery.env_vars=["` + protocol.EnvSession + `"]`,
+		"-c",
+		`mcp_servers.orrery.required=true`,
 		// With approval_policy=never, Codex rejects even step_list without an explicit
 		// approval for the scoped server. Do not change the default for other tools.
-		"-c", `mcp_servers.orrery.default_tools_approval_mode="approve"`,
+		"-c",
+		`mcp_servers.orrery.default_tools_approval_mode="approve"`,
 	}
 	// Codex's shell_tool switch controls both exec_command and write_stdin. A read-only
 	// sandbox alone still permits commands, so honor an explicit shell denial separately.
+	if !spec.ReadOnly {
+		// Trust exactly this session flag command. Check the hash with app-server hooks/list.
+		args = append(
+			args,
+			"-c",
+			`hooks.PostToolUse=[{matcher="apply_patch",hooks=[{type="command",command="exec \"$ORRERY_LANGUAGE_TOOL\" language-hook"}]}]`,
+			"-c",
+			`hooks.state={"/<session-flags>/config.toml:post_tool_use:0:0"={trusted_hash="sha256:b93b513fb8d98d8a87f31224bb3f61fdadaa2f190afe18e1c3ed8400f136f020"}}`,
+		)
+	}
 	if slices.Contains(spec.DisallowedTools, "Bash") {
 		args = append(args, "-c", "features.shell_tool=false")
 	}
@@ -194,6 +232,9 @@ func (l *Local) codexHome() (string, error) {
 func prepareCodexDir(home string) error {
 	if err := holder.PrepareDir(home); err != nil {
 		return fmt.Errorf("prepare Codex directory: %w", err)
+	}
+	if err := rejectHooks(home); err != nil {
+		return err
 	}
 	settings := filepath.Join(home, "config.toml")
 	file, err := os.OpenFile(filepath.Clean(settings), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -253,6 +294,9 @@ func checkCodexProject(dir string) error {
 		}
 	}
 	for current := cwd; ; current = filepath.Dir(current) {
+		if hookErr := rejectHooks(filepath.Join(current, ".codex")); hookErr != nil {
+			return hookErr
+		}
 		file := filepath.Join(current, ".codex", "config.toml")
 		if _, err = os.Lstat(file); err == nil {
 			return fmt.Errorf("codex: %s can add tools; use a worktree without project settings", file)
@@ -290,4 +334,12 @@ func (l *Local) codexEnv(home string, spec Spec) []string {
 		env = append(env, protocol.EnvSocket+"="+l.cfg.Socket)
 	}
 	return append(env, "CODEX_HOME="+home, protocol.EnvSession+"="+spec.Session)
+}
+
+func rejectHooks(dir string) error {
+	file := filepath.Join(dir, "hooks.json")
+	if _, err := os.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("codex: cannot isolate hooks in %s", file)
+	}
+	return nil
 }

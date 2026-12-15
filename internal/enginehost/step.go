@@ -157,6 +157,8 @@ type StepStart struct {
 	Arrived     string // the orrery name of the host the start call arrived as, or "" when it arrived as none
 	AgentGate   *gates.Gate
 	CommandGate *gates.Gate
+	ProofGate   *TaskProofRequest
+	TaskStages  ProofStages
 	ReturnCheck func(ctx context.Context, value json.RawMessage) []string
 	Unjudged    bool
 	TriageGate  bool
@@ -277,6 +279,7 @@ type StepEscalation struct {
 // GateTriage rules on each failed gate of a writing step started with TriageGate (see stepRun.triageGate). A nil
 // GateTriage asks none.
 type StepsConfig struct {
+	TaskStages   ProofStages
 	Sessions     stepSessions
 	Store        StepStore
 	Writer       *Writer
@@ -340,6 +343,7 @@ type StepAdopter interface {
 // refused until the first returns. stored is the StepsConfig Stored callback, epicWake is the StepsConfig EpicWake
 // callback, and subs holds each subscription Subscribe registered and Close has not removed.
 type Steps struct {
+	taskStages   ProofStages
 	sessions     stepSessions
 	store        StepStore
 	writer       *Writer
@@ -428,6 +432,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		haiku:        cfg.Haiku,
 		now:          cfg.Now,
 		newTimer:     newTimer,
+		taskStages:   cfg.TaskStages,
 		gateStateDir: cfg.GateStateDir,
 		gateScope:    cfg.GateScope,
 		readoptCheck: cfg.ReadoptCheck,
@@ -571,9 +576,10 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	cfg := stepRunConfig{
 		id: id, schema: start.Schema, doneValue: doneValue, sessions: s.sessions, store: s.store, writer: s.writer,
 		logger: s.logger, host: host, writing: !start.ReadOnly, start: commit, owned: start.Owned,
-		unowned:   start.Unowned,
-		gate:      gate.argv,
-		gateLimit: gateLimit, gateName: gate.name, gateSource: gate.source, grant: gate.grant, pools: s.pools,
+		unowned:    start.Unowned,
+		taskStages: start.TaskStages,
+		gate:       gate.argv,
+		gateLimit:  gateLimit, gateName: gate.name, gateSource: gate.source, grant: gate.grant, pools: s.pools,
 		environ: s.environ, prompt: start.Prompt, now: s.now, modelLimit: modelLimit, agentGate: gate.agent,
 		checks:   s.checks,
 		stateDir: s.gateStateDir, scope: s.gateScope, returnCheck: start.ReturnCheck, unjudged: start.Unjudged,
@@ -1119,6 +1125,9 @@ type stepGate struct {
 func (s *Steps) resolveStepGate(
 	ctx context.Context, hostName string, host hostexec.Host, start StepStart,
 ) (stepGate, error) {
+	if start.ProofGate != nil {
+		return proofStepGate(start)
+	}
 	if start.CommandGate != nil {
 		return s.dataCommandGate(ctx, hostName, host, start)
 	}
@@ -1392,4 +1401,21 @@ func stepGetenv(environ []string) func(string) string {
 		}
 		return value
 	}
+}
+
+func proofStepGate(start StepStart) (stepGate, error) {
+	req := start.ProofGate
+	if start.ReadOnly || start.CommandGate != nil || start.AgentGate != nil ||
+		start.GateName != "" || start.GatesFile != "" ||
+		req.Stage != TaskGate || req.GateDigest == "" || req.Gate == "" || req.Step != start.ID ||
+		req.Change != start.Epic ||
+		req.Task != start.Task ||
+		req.Base != start.Revision {
+		return stepGate{}, fmt.Errorf("%w: inconsistent task proof gate", ErrBadGate)
+	}
+	data, err := json.Marshal(req)
+	if err != nil {
+		return stepGate{}, fmt.Errorf("encode task proof gate: %w", err)
+	}
+	return stepGate{name: req.Gate, source: taskGateSource + string(data)}, nil
 }

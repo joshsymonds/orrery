@@ -1,0 +1,575 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+)
+
+func (mutation *runMutation) readWork(ctx context.Context) error {
+	fence := mutation.fence
+	work := proof.RunWork{Fence: fence}
+	var source, key, event string
+	var attempt sql.NullString
+	var seq int64
+	err := mutation.tx.QueryRowContext(ctx, `SELECT source_id,reservation,attempt_id,warden_request,state,
+ COALESCE((SELECT event_id FROM proof_run_events e WHERE e.work_id=r.work_id AND e.generation=r.generation
+ AND (event_id LIKE 'lost:%' OR event_id LIKE 'resume:%' OR event_id LIKE 'complete:%') ORDER BY write_seq DESC LIMIT 1),''),
+ COALESCE((SELECT max(write_seq) FROM proof_run_events e WHERE e.work_id=r.work_id AND e.generation=r.generation AND event_id LIKE 'complete:%'),0)
+ FROM proof_runs r WHERE work_id=? AND generation=? AND isolation=?`, fence.WorkID, fence.Generation, mutation.auth.Isolation).
+		Scan(&source, &key, &attempt, &work.WardenRequest, &work.State, &event, &seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return proof.ErrStale
+	}
+	if err != nil {
+		return fmt.Errorf("read reservation: %w", err)
+	}
+	if opErr := mutation.restoreSource(ctx, &work, source, key); opErr != nil {
+		return opErr
+	}
+	if priorErr := mutation.restorePrior(ctx, &work); priorErr != nil {
+		return priorErr
+	}
+	work.Attempt = mutation.nodes[attempt.String].GetAttempt()
+	if attempt.Valid && work.Attempt == nil {
+		return proof.ErrIntegrity
+	}
+	if strings.HasPrefix(event, "complete:") {
+		var id string
+		if opErr := mutation.tx.QueryRowContext(ctx, "SELECT id FROM proof_records WHERE write_seq=? AND kind='result'", seq).
+			Scan(&id); opErr != nil {
+			return fmt.Errorf("read completion: %w", opErr)
+		}
+		work.Completed = mutation.nodes[id].GetResult().GetExecution()
+		if work.Completed == nil {
+			return proof.ErrIntegrity
+		}
+		work.State = "completed"
+	} else if strings.HasPrefix(event, "lost:") && work.State != "retired" {
+		work.State = proofLost
+	}
+	if opErr := mutation.restoreFleet(ctx, &work); opErr != nil {
+		return opErr
+	}
+	if opErr := mutation.restoreOwners(ctx, &work); opErr != nil {
+		return opErr
+	}
+	if opErr := mutation.restoreReports(ctx, &work); opErr != nil {
+		return opErr
+	}
+	mutation.work = work
+	return nil
+}
+
+func (mutation *runMutation) restoreSource(ctx context.Context, work *proof.RunWork, id, key string) error {
+	req := mutation.nodes[id].GetRequest()
+	if req.GetExecution() == nil || mutation.retired[id] || mutation.retired[req.GetExecution().ManifestId] {
+		return proof.ErrStale
+	}
+	if err := mutation.endpoint(ctx, req.Receiver); err != nil {
+		return err
+	}
+	var identity reservationIdentity
+	if err := json.Unmarshal([]byte(key), &identity); err != nil {
+		return fmt.Errorf("decode reservation: %w", err)
+	}
+	if identity.Freshness != mutation.auth.FreshnessID || identity.Stage != mutation.auth.Access.Stage.Key() {
+		return proof.ErrForbidden
+	}
+	in := proof.ResolvedInputs{Unknowns: identity.Unknowns}
+	in.Receiver = req.Receiver
+	in.Requested = new(v1.ProofRecord_Manifest)
+	if err := proto.Unmarshal(identity.Requested, in.Requested); err != nil {
+		return fmt.Errorf("requested inputs: %w", err)
+	}
+	if len(identity.Actual) > 0 {
+		in.Actual = new(v1.ProofRecord_Manifest)
+		if err := proto.Unmarshal(identity.Actual, in.Actual); err != nil {
+			return fmt.Errorf("resolved inputs: %w", err)
+		}
+	}
+	work.Source = proof.MemberSet{RequestID: id, Execution: req.GetExecution(), Inputs: in}
+	work.Remaining = slices.Clone(identity.Members)
+	return nil
+}
+
+func (mutation *runMutation) restoreOwners(ctx context.Context, work *proof.RunWork) error {
+	rows, err := mutation.q.ProofRunOwners(
+		ctx,
+		sqlcgen.ProofRunOwnersParams{WorkID: work.WorkID, Generation: work.Generation},
+	)
+	if err != nil {
+		return fmt.Errorf("read owners: %w", err)
+	}
+	indices := make(map[string]int)
+	for _, row := range rows {
+		key := string(row.ConsumerKey)
+		i, ok := indices[key]
+		if !ok {
+			consumer := new(proofConsumer)
+			if opErr := proto.Unmarshal(row.ConsumerKey, consumer); opErr != nil {
+				return fmt.Errorf("decode consumer: %w", opErr)
+			}
+			if mutation.retired[row.RequestRecord] ||
+				!containsConsumer(
+					mutation.nodes[row.RequestRecord].GetRequest().GetExecution().GetConsumers(),
+					consumer,
+				) {
+				return proof.ErrStale
+			}
+			if opErr := mutation.endpoint(ctx, consumer); opErr != nil {
+				return opErr
+			}
+			i = len(work.Owners)
+			indices[key] = i
+			owner := proof.Ownership{Receiver: consumer, Request: mutation.nodes[row.RequestRecord]}
+			if ownerErr := mutation.restoreObligation(&owner); ownerErr != nil {
+				return ownerErr
+			}
+			work.Owners = append(work.Owners, owner)
+		}
+		work.Owners[i].Members = append(work.Owners[i].Members, row.Member)
+	}
+	return nil
+}
+
+func (mutation *runMutation) restoreReports(ctx context.Context, work *proof.RunWork) error {
+	seen := make(map[string]bool)
+	for generation := int64(1); generation <= work.Generation; generation++ {
+		rows, err := mutation.q.ProofRunResults(
+			ctx,
+			sqlcgen.ProofRunResultsParams{WorkID: work.WorkID, Generation: generation},
+		)
+		if err != nil {
+			return fmt.Errorf("read reports: %w", err)
+		}
+		for _, row := range rows {
+			record := mutation.nodes[row.ObservationID]
+			if record.GetObservation() == nil {
+				return proof.ErrIntegrity
+			}
+			if !seen[record.Id] {
+				if accessErr := mutation.reportAccess(ctx, record); accessErr != nil {
+					return accessErr
+				}
+				work.Observations = append(work.Observations, record)
+				seen[record.Id] = true
+			}
+			if reportedMember(record.GetObservation(), row.Member) {
+				work.Remaining = slices.DeleteFunc(work.Remaining, func(name string) bool { return name == row.Member })
+			}
+		}
+	}
+	return nil
+}
+
+// Recoverable includes physically completed work for idempotent receiver delivery.
+func (s *ProofRunStore) Recoverable(ctx context.Context, auth proof.RunAuthority) ([]proof.RunWork, error) {
+	var out []proof.RunWork
+	err := readEngineDBTx(ctx, s.Ledger.recoveryRead, func(db sqlcgen.DBTX) (readErr error) {
+		rows, err := db.QueryContext(
+			ctx,
+			`SELECT work_id,generation,record_pb FROM proof_runs r JOIN proof_records p ON p.id=r.source_id
+ WHERE isolation=? AND COALESCE(json_extract(r.reservation,'$.stage'),'')=?
+ AND json_extract(r.reservation,'$.freshness')=? AND (state<>'retired' OR EXISTS(SELECT 1 FROM proof_run_events e
+ WHERE e.work_id=r.work_id AND e.generation=r.generation AND event_id LIKE 'complete:%')) ORDER BY work_id`,
+			auth.Isolation, auth.Access.Stage.Key(), auth.FreshnessID,
+		)
+		if err != nil {
+			return fmt.Errorf("list proof work: %w", err)
+		}
+		defer func() { readErr = errors.Join(readErr, rows.Close()) }()
+		for rows.Next() {
+			var fence proof.Fence
+			var data []byte
+			if opErr := rows.Scan(&fence.WorkID, &fence.Generation, &data); opErr != nil {
+				return fmt.Errorf("read proof work: %w", opErr)
+			}
+			work, workErr := recoverRun(ctx, db, auth, fence, data)
+			if errors.Is(workErr, proof.ErrForbidden) || errors.Is(workErr, proof.ErrStale) {
+				continue
+			}
+			if workErr != nil {
+				return workErr
+			}
+			if len(work.Owners) > 0 {
+				out = append(out, work)
+			}
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("recover proof runs: %w", err)
+	}
+	return out, nil
+}
+
+// Recover applies a filed decision. A replacement execution request identifies
+// the unresolved subset selected by the responder.
+func (s *ProofRunStore) Recover(
+	ctx context.Context,
+	event proof.RunEvent,
+	decision *v1.ProofRecord_RecoveryDecision,
+) (proof.RunWork, error) {
+	if decision == nil {
+		return proof.RunWork{}, proof.ErrInvalid
+	}
+	result, err := s.mutate(ctx, event, decision.Action, decision, func(mutation *runMutation) error {
+		work := mutation.work
+		if work.Attempt == nil || work.Attempt.AttemptId != decision.PriorAttemptId ||
+			work.Generation != decision.ExpectedGeneration {
+			return proof.ErrStale
+		}
+		if !slices.ContainsFunc(
+			mutation.in.Records,
+			func(record *proof.Record) bool { return proto.Equal(record.GetDecision().GetRecovery(), decision) },
+		) {
+			return proof.ErrForbidden
+		}
+		switch decision.Action {
+		case proofLost:
+			return nil
+		case "resume":
+			return mutation.warden(ctx, work.Attempt)
+		case "cancel":
+			if err := mutation.exec(
+				ctx,
+				"UPDATE proof_run_consumers SET detached=1 WHERE work_id=? AND generation=?",
+				work.WorkID,
+				work.Generation,
+			); err != nil {
+				return err
+			}
+			if err := mutation.retire(ctx); err != nil {
+				return err
+			}
+			return mutation.handBack(ctx, decision, time.Now())
+		case "replace":
+			return mutation.replace(ctx)
+		default:
+			return proof.ErrInvalid
+		}
+	})
+	return result.Work, err
+}
+
+func (mutation *runMutation) replace(ctx context.Context) error {
+	work := mutation.work
+	if len(work.Remaining) == 0 {
+		return proof.ErrConflict
+	}
+	set := work.Source
+	var found bool
+	for _, record := range mutation.in.Records {
+		ex := record.GetRequest().GetExecution()
+		if ex == nil {
+			continue
+		}
+		if found || ex.Generation != work.Generation+1 || ex.ManifestId != set.Execution.ManifestId ||
+			!proto.Equal(
+				record.GetRequest().Receiver,
+				set.Inputs.Receiver,
+			) || !slices.Equal(slices.Sorted(slices.Values(ex.Members)), work.Remaining) {
+			return proof.ErrInvalid
+		}
+		found = true
+		set.Execution, set.RequestID = ex, record.Id
+	}
+	if !found {
+		return proof.ErrInvalid
+	}
+	var key string
+	if err := mutation.tx.QueryRowContext(ctx, "SELECT reservation FROM proof_runs WHERE work_id=? AND generation=?", work.WorkID, work.Generation).
+		Scan(&key); err != nil {
+		return fmt.Errorf("replacement key: %w", err)
+	}
+	var identity reservationIdentity
+	if err := json.Unmarshal([]byte(key), &identity); err != nil {
+		return fmt.Errorf("decode prior key: %w", err)
+	}
+	identity.Members = work.Remaining
+	identity.Private = set.RequestID
+	data, err := json.Marshal(identity)
+	if err != nil {
+		return fmt.Errorf("encode replacement: %w", err)
+	}
+	if opErr := mutation.retire(ctx); opErr != nil {
+		return opErr
+	}
+	mutation.fence.Generation++
+	if opErr := mutation.insertRun(ctx, set, string(data), work.Remaining); opErr != nil {
+		return opErr
+	}
+	return mutation.exec(ctx, `INSERT INTO proof_run_consumers
+ SELECT c.work_id,?,c.member,c.consumer_key,c.request_record,0 FROM proof_run_consumers c
+ JOIN proof_run_members n ON n.work_id=c.work_id AND n.generation=? AND n.member=c.member
+ WHERE c.work_id=? AND c.generation=? AND c.detached=0`, mutation.fence.Generation, mutation.fence.Generation, work.WorkID, work.Generation)
+}
+
+// Submission, grant and physical outcome are already durable in the fleet
+// ledger. Read that history in this snapshot, including the gap before Start.
+func (mutation *runMutation) restoreFleet(ctx context.Context, work *proof.RunWork) error {
+	row, err := mutation.q.GetFleetRequest(ctx, work.WardenRequest)
+	if errors.Is(err, sql.ErrNoRows) {
+		if work.Attempt.GetWardenRequest() != "" {
+			return proof.ErrIntegrity
+		}
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read submitted work: %w", err)
+	}
+	history, err := readFleetHistory(ctx, mutation.q, row)
+	if err != nil {
+		return err
+	}
+	rev := history.Request.GetPins().GetCodeRevision()
+	manifest := mutation.nodes[work.Source.Execution.ManifestId].GetManifest()
+	if rev.GetCommit() != work.Source.Inputs.Receiver.Scope.Candidate || rev.GetTree() != manifest.Tree ||
+		!slices.Equal(history.Request.Argv, manifest.Argv) {
+		return proof.ErrIntegrity
+	}
+	if work.State == "reserved" {
+		work.State = "submitted"
+	}
+	restoreFleetRecords(work, history.Records)
+	if work.Attempt == nil {
+		return nil
+	}
+	if work.Attempt.WardenRequest != work.WardenRequest {
+		return proof.ErrStale
+	}
+	if work.Attempt.WardenAttempt == work.WardenAttempt {
+		return nil
+	}
+	return mutation.verifyReoffer(ctx, work)
+}
+func (mutation *runMutation) verifyReoffer(ctx context.Context, work *proof.RunWork) error {
+	// A broker reoffer keeps the proof attempt. Only the exact committed
+	// replacement placement may now supply observations for it.
+	var data []byte
+	err := mutation.tx.QueryRowContext(ctx, "SELECT checkpoint FROM proof_placements WHERE work_id=? AND generation=? AND capture=?", work.WorkID, work.Generation, work.Attempt.Capture).
+		Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return proof.ErrStale
+	}
+	if err != nil {
+		return fmt.Errorf("restore reoffer: %w", err)
+	}
+	var saved struct {
+		Initial *v1.ProofRecord_Attempt `json:"initial"`
+		Current *v1.ProofRecord_Attempt `json:"current"`
+	}
+	if err = json.Unmarshal(data, &saved); err != nil {
+		return fmt.Errorf("decode reoffer: %w", err)
+	}
+	if !proto.Equal(saved.Initial, work.Attempt) || saved.Current.GetWardenAttempt() != work.WardenAttempt ||
+		saved.Current.GetAttemptId() != work.Attempt.AttemptId ||
+		saved.Current.GetWardenRequest() != work.WardenRequest {
+		return proof.ErrStale
+	}
+	return nil
+}
+
+func recoverRun(
+	ctx context.Context,
+	db sqlcgen.DBTX,
+	auth proof.RunAuthority,
+	fence proof.Fence,
+	data []byte,
+) (proof.RunWork, error) {
+	var err error
+	record, decodeErr := proof.Decode(data)
+	if decodeErr != nil {
+		return proof.RunWork{}, fmt.Errorf("decode proof work: %w", decodeErr)
+	}
+	graph := runGraph(db, proof.Append{Actor: auth.Access.Principal.ID, Scope: record.Scope})
+	graph.delivery, err = readDelivery(ctx, db, &v1.DeliveryGetRequest{Change: record.Scope.Change})
+	if err != nil {
+		return proof.RunWork{}, err
+	}
+	if auth.Access.Stage != (proof.StageKey{}) {
+		graph.access = auth.Access
+		if loadErr := graph.loadApplication(ctx); loadErr != nil {
+			return proof.RunWork{}, loadErr
+		}
+	} else if opErr := graph.load(ctx); opErr != nil {
+		return proof.RunWork{}, opErr
+	}
+	mutation := runMutation{proofGraph: graph, auth: auth, fence: fence}
+
+	err = mutation.readWork(ctx)
+	return mutation.work, err
+}
+
+func restoreFleetRecords(work *proof.RunWork, records []*fleetv1.FleetRecord) {
+	for _, record := range records {
+		switch {
+		case record.GetLease() != nil:
+			work.WardenGrant = record.GetLease().GrantId
+		case record.GetAttempt() != nil:
+			work.WardenAttempt = record.RecordId
+			work.WardenResult = ""
+		case record.GetResult() != nil && record.GetResult().AttemptId == work.WardenAttempt:
+			work.WardenResult = record.GetResult().Outcome.String()
+		}
+	}
+}
+
+// A report can explicitly describe a gap. Preserve the observation without
+// consuming that member's place in a replacement request.
+func reportedMember(obs *v1.ProofRecord_Observation, name string) bool {
+	for _, part := range obs.Members {
+		if part.Name == name {
+			switch part.State {
+			case v1.ProofRecord_OUTCOME_MISSING,
+				v1.ProofRecord_OUTCOME_CONTRADICTORY, v1.ProofRecord_OUTCOME_SKIPPED,
+				v1.ProofRecord_OUTCOME_PENDING,
+				v1.ProofRecord_OUTCOME_UNKNOWN,
+				v1.ProofRecord_OUTCOME_UNAVAILABLE:
+				return false
+			default:
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (mutation *runMutation) reportAccess(ctx context.Context, record *proof.Record) error {
+	for _, out := range observationOutputs(record.GetObservation()) {
+		if opErr := checkProofAccess(ctx, mutation.auth.Access, record.Scope, out); opErr != nil {
+			return opErr
+		}
+	}
+	return nil
+}
+
+func (mutation *runMutation) restorePrior(ctx context.Context, work *proof.RunWork) error {
+	fence := work.Fence
+	if fence.Generation == 1 {
+		return nil
+	}
+	if err := mutation.tx.QueryRowContext(ctx, "SELECT attempt_id FROM proof_runs WHERE work_id=? AND generation=?", fence.WorkID, fence.Generation-1).
+		Scan(&work.PriorAttemptID); err != nil {
+		return fmt.Errorf("prior attempt: %w", err)
+	}
+	return nil
+}
+
+func (mutation *runMutation) restoreObligation(owner *proof.Ownership) error {
+	for id, node := range mutation.nodes {
+		if !mutation.retired[id] && proto.Equal(node.GetObligation().GetConsumer(), owner.Receiver) {
+			if owner.Obligation != nil {
+				return proof.ErrConflict
+			}
+			owner.Obligation = node
+			ids := node.GetObligation().ExpectationIds
+			if len(ids) == 1 && !mutation.retired[ids[0]] {
+				owner.Expectation = mutation.nodes[ids[0]]
+			}
+		}
+	}
+	return nil
+}
+
+// StageRunAuthorities enumerates durable identities, without conferring access.
+// Recoverable rechecks each actor, snapshot, activation and placement separately.
+func (s *Store) StageRunAuthorities(ctx context.Context) (out []proof.RunAuthority, err error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT DISTINCT a.identity_json,a.activation_key,p.pin_json,r.isolation,
+ json_extract(r.reservation,'$.stage'),json_extract(r.reservation,'$.freshness'),json_extract(r.reservation,'$.fresh'),
+ json_extract(r.reservation,'$.private')<>''
+ FROM proof_runs r JOIN proof_records source ON source.id=r.source_id
+ JOIN proof_writes w ON w.seq=source.write_seq
+ JOIN proof_activations a ON a.change_id=w.change_id AND a.retired_reason IS NULL
+ JOIN proof_pins p ON p.change_id=a.change_id
+ WHERE json_extract(r.reservation,'$.stage') IS NOT NULL
+ AND EXISTS(SELECT 1 FROM proof_run_consumers c WHERE c.work_id=r.work_id AND c.generation=r.generation AND c.detached=0)`)
+	if err != nil {
+		return nil, fmt.Errorf("list stage owners: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var identity, pinJSON []byte
+		var activationID, stage string
+		var auth proof.RunAuthority
+		if err = rows.Scan(
+			&identity,
+			&activationID,
+			&pinJSON,
+			&auth.Isolation,
+			&stage,
+			&auth.FreshnessID,
+			&auth.Fresh,
+			&auth.Independent,
+		); err != nil {
+			return nil, fmt.Errorf("read stage owner: %w", err)
+		}
+		var spec proof.ActivationSpec
+		var pin struct {
+			Stages *proof.StagePin `json:"stages"`
+		}
+		var frozen proof.Pin
+		if json.Unmarshal(identity, &spec) != nil || json.Unmarshal(pinJSON, &frozen) != nil ||
+			json.Unmarshal(pinJSON, &pin) != nil ||
+			pin.Stages == nil {
+			return nil, proof.ErrIntegrity
+		}
+		activation, freezeErr := proof.FreezeActivation(spec)
+		if freezeErr != nil || activation.Key() != activationID {
+			return nil, proof.ErrIntegrity
+		}
+		policy, policyErr := pin.Stages.Policy(&frozen)
+		if policyErr != nil {
+			return nil, fmt.Errorf("recover policy: %w", policyErr)
+		}
+		for _, b := range policy.Bindings {
+			key := proof.StageKey{Activation: activation, Stage: b.Stage, Gate: b.Gate}
+			if key.Key() == stage {
+				auth.Access.Principal.ID = spec.Actor
+				auth.Access.Stage = key
+				out = append(out, auth)
+				break
+			}
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("scan stage owners: %w", err)
+	}
+	return out, nil
+}
+
+// File the planner work in the same transaction as retirement, including every
+// still attached Change. A replay of the event cannot create another turn.
+func (mutation *runMutation) handBack(
+	ctx context.Context,
+	decision *v1.ProofRecord_RecoveryDecision,
+	at time.Time,
+) error {
+	w := mutation.work
+	id := fmt.Sprintf("proof-recovery/%s/%d", w.WorkID, w.Generation)
+	cause := fmt.Sprintf(
+		"Proof attempt %s retired with unresolved members %q. Inspect retained results and correct the blocker before offering work again. Recovery judgment: %s",
+		decision.PriorAttemptId,
+		w.Remaining,
+		decision.Instructions,
+	)
+	for _, owner := range w.Owners {
+		if err := insertTriggerOnce(ctx, mutation.q, owner.Receiver.GetScope().GetChange(), id, cause, at); err != nil {
+			return err
+		}
+	}
+	return nil
+}

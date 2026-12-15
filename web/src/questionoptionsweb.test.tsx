@@ -104,7 +104,7 @@ function settledWhy(root: ParentNode): string | null {
   return textOf(block(root).querySelector(".why"));
 }
 
-test("QuestionOptionsWeb: an open question's choices draw as rows, each with its key cap, its label and its description under the label", () =>
+test("QuestionOptionsWeb: an open question's choices draw as rows, each with its label and its description under the label", () =>
   withThread({}, async (container) => {
     const rows = optionRows(block(container));
     assert.deepEqual(
@@ -112,11 +112,7 @@ test("QuestionOptionsWeb: an open question's choices draw as rows, each with its
       ["Keep the pinned table", "Fetch the 2027 table", "Read both, side by side"],
       "the choices are not each drawn as a row, by their labels",
     );
-    assert.deepEqual(
-      rows.map((row) => textOf(row.querySelector("kbd.attn"))),
-      ["a", "b", "c"],
-      "a choice does not lead with its key cap",
-    );
+    assert.equal(block(container).querySelectorAll("kbd").length, 0);
     assert.deepEqual(
       rows.map((row) => textOf(row.querySelector(".ds"))),
       [choices[0].description, choices[1].description, null],

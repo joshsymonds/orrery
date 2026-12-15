@@ -2,12 +2,17 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -152,6 +157,9 @@ func appendRelease(ctx context.Context, queries *sqlcgen.Queries, epic string, r
 	stored, err := readReleaseRuns(ctx, queries, epic)
 	if err != nil {
 		return err
+	}
+	if run.Part == ReleasePartCandidate && run.Evidence != "" {
+		run.Evidence = fmt.Sprintf("%d %s", ReleaseGeneration(stored, run.Attempt), run.Evidence)
 	}
 	run.Position = 0
 	for _, prior := range stored {
@@ -497,4 +505,124 @@ func decidedProof(proof ReleaseProof, state string, run ReleaseRun) ReleaseProof
 	proof.Attempt = run.Attempt
 	proof.At = run.At
 	return proof
+}
+
+// ReleasePolicy reads the reviewed stage document from the execution pin.
+// An older declaration alone never opts an execution into stage enforcement.
+func (s *Store) ReleasePolicy(ctx context.Context, change string) ([]byte, error) {
+	row, err := s.accessQueries(ctx).GetProofPin(ctx, change)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read release policy: %w", err)
+	}
+	var pin struct {
+		Stages *struct {
+			Original []byte `json:"original"`
+			SHA256   string `json:"sha256"`
+		} `json:"stages"`
+	}
+	if err = json.Unmarshal(row.PinJson, &pin); err != nil {
+		return nil, fmt.Errorf("decode release policy: %w", err)
+	}
+	if pin.Stages == nil {
+		return nil, nil
+	}
+	if pin.Stages.SHA256 != fmt.Sprintf("%x", sha256.Sum256(pin.Stages.Original)) {
+		return nil, errors.New("release policy digest mismatch")
+	}
+	if len(pin.Stages.Original) == 0 {
+		return nil, errors.New("empty release policy")
+	}
+	return pin.Stages.Original, nil
+}
+
+// ReleaseSelection binds the integration parents and the current head to the
+// append-only rows that selected them, including same-head step transitions.
+type ReleaseSelection struct {
+	Head, Tip, Origin, Target, Digest string
+	Next                              int64
+}
+
+// ReleaseSelection reads the selection belonging to this exact running node.
+func (flow *EpicFlow) ReleaseSelection(path string, attempt, round, mark int64) (ReleaseSelection, error) {
+	for _, run := range flow.Runs {
+		if run.Path == path && run.Kind == releaseKind && run.State == NodeRunning &&
+			run.Attempt == attempt && run.Round == round && run.Mark == mark {
+			return ReleaseProofSelection(flow.Releases, attempt, run.Revision)
+		}
+	}
+	return ReleaseSelection{}, proof.ErrStale
+}
+
+// ReleaseProofSelection reconstructs the running node's publishing head from
+// the ordered release history. Only earlier attempts may supply a missing revision.
+func ReleaseProofSelection(runs []ReleaseRun, attempt int64, revision string) (ReleaseSelection, error) {
+	since := LastReplan(runs)
+	selection, err := selectedCandidate(runs, since, attempt, revision)
+	if err != nil {
+		return selection, err
+	}
+	head, next, err := publishedSteps(runs, since, selection.Head)
+	if err != nil {
+		return selection, err
+	}
+	selection.Head, selection.Next = head, next
+	rows := make([][]any, 0, len(runs))
+	for _, row := range runs {
+		rows = append(rows, []any{row.Part, row.Position, row.Attempt, row.Step, row.Start, row.Head,
+			row.End, row.Commits, row.Evidence, row.Passed, row.Reason, row.At.Unix()})
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		return selection, fmt.Errorf("release inputs: %w", err)
+	}
+	selection.Digest = proofHash(data)
+	return selection, nil
+}
+
+func selectedCandidate(runs []ReleaseRun, since, attempt int64, revision string) (ReleaseSelection, error) {
+	var candidate ReleaseRun
+	for _, row := range runs {
+		if row.Attempt > attempt || row.Attempt == attempt && row.Part == ReleasePartStop {
+			return ReleaseSelection{}, proof.ErrStale
+		}
+		if row.Part == ReleasePartCandidate && row.Passed && row.Attempt > since {
+			candidate = row
+		}
+	}
+	return candidateSelection(runs, candidate, attempt, revision)
+}
+
+func candidateSelection(
+	runs []ReleaseRun,
+	candidate ReleaseRun,
+	attempt int64,
+	revision string,
+) (ReleaseSelection, error) {
+	generation, parents, _ := strings.Cut(candidate.Evidence, " ")
+	origin, target, ok := strings.Cut(parents, " ")
+	if !ok || origin == "" || target == "" || candidate.Head == "" || candidate.Start == "" ||
+		generation != strconv.FormatInt(ReleaseGeneration(runs, candidate.Attempt), 10) ||
+		(candidate.Attempt == attempt || revision != "") && revision != candidate.Head ||
+		candidate.Attempt != attempt && ReleaseGeneration(runs, attempt) != 0 {
+		return ReleaseSelection{}, proof.ErrStale
+	}
+	return ReleaseSelection{Tip: candidate.Start, Origin: origin, Target: target, Head: candidate.Head}, nil
+}
+
+func publishedSteps(runs []ReleaseRun, since int64, revision string) (string, int64, error) {
+	position := int64(1)
+	for _, row := range runs {
+		if row.Part != ReleasePartStep || !row.Passed || row.Attempt <= since {
+			continue
+		}
+		if row.Position != position || row.Start != revision || row.Head == "" {
+			return "", 0, proof.ErrStale
+		}
+		revision = row.Head
+		position++
+	}
+	return revision, position, nil
 }

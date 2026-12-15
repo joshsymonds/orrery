@@ -37,7 +37,9 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Session as SessionProto
 import io.github.joshsymonds.orrery.mainThreadComposeRule
+import java.io.File
 import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -73,8 +75,8 @@ class InboxTreeScreenTest {
         const val ALPHA_KEY = "$HOST|$ALPHA"
         const val STEP_ID = "example-step"
         const val EMPTY_HINT = "Start a session in a directory and it shows here, grouped by that directory."
-        const val SEARCH_LABEL = "Search sessions and Changes"
-        const val SEARCH_LOOKS_AT = "Search looks at titles, directories, hosts, states, and the names of Changes and contracts."
+        const val SEARCH_LABEL = "Search conversations"
+        const val SEARCH_LOOKS_AT = "Search looks at titles, directories, hosts, and states."
     }
 
     @get:Rule
@@ -200,9 +202,13 @@ class InboxTreeScreenTest {
     /** Whether the screen is in the composition: a test takes it out and puts it back to leave the screen and return. */
     private var screenShown by mutableStateOf(true)
 
-    private fun setScreen(server: FakeOrreryServer, state: PaneListState = PaneListState()) {
+    private fun setScreen(
+        server: FakeOrreryServer,
+        state: PaneListState = PaneListState(),
+        cache: File? = null,
+    ) {
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, cacheDir = cache)
         composeRule.setContent {
             backOwner = LocalOnBackPressedDispatcherOwner.current
             if (screenShown) {
@@ -281,49 +287,23 @@ class InboxTreeScreenTest {
     }
 
     @Test
-    fun anEpicHangsUnderTheConversationItSteers() {
+    fun aConversationDrawsWithoutItsEpicContractOrStep() {
         FakeOrreryServer().use { server ->
             serveDefaults(server)
-            server.respond(
-                PANES_LIST,
-                panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)),
-            )
-            server.respond(EPICS_LIST, EpicsListResponse.newBuilder().addEpics(liveEpic(ALPHA_SESSION)).build())
-            setScreen(server)
-            awaitNode(hasTestTag(hungTag("epic:$EPIC_ID")))
-
-            val hung = nodeTop(hasTestTag(hungTag("epic:$EPIC_ID")))
-            val convo = nodeTop(hasTestTag(convoTag("%1")))
-            assertEquals(1, countNodes(hasTestTag(hungTag("epic:$EPIC_ID")) and hasAnyAncestor(hasTestTag(projectTag(ALPHA)))))
-            assertTrue("the epic hangs below its conversation", convo < hung)
-            assertEquals("the epic draws once", 1, countNodes(hasTestTag(hungTag("epic:$EPIC_ID"))))
-        }
-    }
-
-    @Test
-    fun aProposedContractHangsUnderItsConversation() {
-        FakeOrreryServer().use { server ->
-            serveDefaults(server)
-            server.respond(
-                PANES_LIST,
-                panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)),
-            )
+            server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
+            server.respond(EPICS_LIST, EpicsListResponse.newBuilder().addEpics(liveEpic(ALPHA_SESSION, runningStep(STEP_ID))).build())
             server.respond(
                 CONTRACTS_LIST,
-                ContractsListResponse.newBuilder()
-                    .addContracts(contract(CONTRACT_ID, "proposed", ALPHA_SESSION, ALPHA))
-                    .build(),
+                ContractsListResponse.newBuilder().addContracts(contract(CONTRACT_ID, "proposed", ALPHA_SESSION, ALPHA)).build(),
             )
             setScreen(server)
-            awaitNode(hasTestTag(hungTag("contract:$CONTRACT_ID")))
-
-            val hung = nodeTop(hasTestTag(hungTag("contract:$CONTRACT_ID")))
-            val convo = nodeTop(hasTestTag(convoTag("%1")))
-            assertEquals(
-                1,
-                countNodes(hasTestTag(hungTag("contract:$CONTRACT_ID")) and hasAnyAncestor(hasTestTag(projectTag(ALPHA)))),
-            )
-            assertTrue("the contract hangs below its conversation", convo < hung)
+            awaitNode(hasTestTag(convoTag("%1")))
+            assertEquals(0, countNodes(hasTestTag(hungTag("epic:$EPIC_ID"))))
+            assertEquals(0, countNodes(hasTestTag(hungTag("contract:$CONTRACT_ID"))))
+            assertEquals(0, countNodes(hasTestTag("step:$STEP_ID")))
+            composeRule.onNodeWithTag(convoTag("%1")).performClick()
+            assertEquals("%1", openedPane?.id)
+            assertNull(openedSheet)
         }
     }
 
@@ -333,8 +313,8 @@ class InboxTreeScreenTest {
             servePanesAndEpic(server)
             setScreen(server)
 
-            // %1 waits, and %2 waits through its epic's question: two waiting things. Only %1 is unseen.
-            awaitText("2 wait on you")
+            // Only %1 waits. The epic question on %2 is outside the inbox. Only %1 is unseen.
+            awaitText("1 waits on you")
             awaitText("1 new")
         }
     }
@@ -346,14 +326,14 @@ class InboxTreeScreenTest {
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%3")))
 
-            composeRule.onNodeWithText("2 wait on you").performClick()
+            composeRule.onNodeWithText("1 waits on you").performClick()
 
             assertEquals("the idle conversation leaves the tree", 0, countNodes(hasTestTag(convoTag("%3"))))
             assertEquals(1, countNodes(hasTestTag(convoTag("%1"))))
-            assertEquals(1, countNodes(hasTestTag(convoTag("%2"))))
-            assertEquals("what waits under %2 stays", 1, countNodes(hasTestTag(hungTag("epic:$EPIC_ID"))))
+            assertEquals(0, countNodes(hasTestTag(convoTag("%2"))))
+            assertEquals("the epic stays out", 0, countNodes(hasTestTag(hungTag("epic:$EPIC_ID"))))
 
-            composeRule.onNodeWithText("2 wait on you").performClick()
+            composeRule.onNodeWithText("1 waits on you").performClick()
 
             assertEquals(1, countNodes(hasTestTag(convoTag("%3"))))
         }
@@ -503,125 +483,53 @@ class InboxTreeScreenTest {
     }
 
     @Test
-    fun failedEpicsReadShowsTheServerDidNotAnswer() {
+    fun aColdStartShowsTheSavedInboxUntilAFreshCompleteListArrives() {
         FakeOrreryServer().use { server ->
+            val cache = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir
             serveDefaults(server)
             server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30)))
-            server.fail(EPICS_LIST, Code.INTERNAL_ERROR, "boom")
-            setScreen(server)
-
-            awaitText("The server did not answer.")
-            composeRule.onNodeWithText("Trying again…").assertExists()
-            assertEquals("the tree is not drawn beside the error", 0, countNodes(hasTestTag(convoTag("%1"))))
-            composeRule.onNodeWithText("Try now").assertExists()
-        }
-    }
-
-    @Test
-    fun failedEpicsReadTryNowReadsAgainAndDrawsTheTree() {
-        FakeOrreryServer().use { server ->
-            composeRule.mainClock.autoAdvance = false
-            serveDefaults(server)
-            server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30)))
-            server.fail(EPICS_LIST, Code.INTERNAL_ERROR, "boom")
-            setScreen(server)
-            awaitFailedRead(server, EPICS_LIST)
-            composeRule.mainClock.advanceTimeByFrame()
-            composeRule.onNodeWithText("The server did not answer.").assertExists()
-
-            server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
-            composeRule.onNodeWithText("Try now").performClick()
-            composeRule.mainClock.advanceTimeByFrame()
-
-            composeRule.awaitUntil("the read Try now asked for") {
-                Quiescence.inFlight() == null && requestsTo(server, EPICS_LIST) == 2
-            }
-            composeRule.mainClock.advanceTimeByFrame()
+            runBlocking { OrreryClient(server.baseUrl, cacheDir = cache).inboxRows() }
+            server.fail(PANES_LIST, Code.UNAVAILABLE, "restarting")
+            setScreen(server, cache = cache)
             awaitNode(hasTestTag(convoTag("%1")))
-            assertEquals(0, countNodes(hasText("The server did not answer.")))
+            awaitText("Inbox refresh failed · retrying…")
+            server.respond(PANES_LIST, panesOf(pane("%2", BETA, "working", NOW - 30, NOW - 10, NOW - 30)))
+            composeRule.mainClock.advanceTimeBy(RETRY_DELAY_MILLIS)
+            awaitNode(hasTestTag(convoTag("%2")))
+            assertEquals(0, countNodes(hasTestTag(convoTag("%1"))))
+            assertEquals(0, countNodes(hasText("Inbox refresh failed · retrying…")))
         }
     }
 
-    // Re-specified for round 8 (F1): an epic its drawn conversation steers opens as the sheet over that conversation; the
-    // old reading opened the round 6 epic screen. An epic on its own row still opens its page.
     @Test
-    fun aTapOnAnEpicOpensItAsTheSheetOverItsConversation() {
+    fun openingAndReturningToTheInboxRequiresNoWorkReads() {
         FakeOrreryServer().use { server ->
-            serveDefaults(server)
-            server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
-            server.respond(EPICS_LIST, EpicsListResponse.newBuilder().addEpics(liveEpic(ALPHA_SESSION)).build())
+            servePanesAndEpic(server)
+            server.fail(EPICS_LIST, Code.INTERNAL_ERROR, "boom")
             setScreen(server)
-            awaitNode(hasTestTag(hungTag("epic:$EPIC_ID")))
-
-            composeRule.onNodeWithTag(hungTag("epic:$EPIC_ID")).performClick()
-
-            assertNull(openedEpic)
-            assertEquals("%1", openedSheet?.first?.id)
-            assertEquals("epic:$EPIC_ID", openedSheet?.second?.key)
-        }
-    }
-
-    @Test
-    fun aTapOnAnEpicOnItsOwnRowOpensItsPage() {
-        FakeOrreryServer().use { server ->
-            serveDefaults(server)
-            server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
-            server.respond(EPICS_LIST, EpicsListResponse.newBuilder().addEpics(liveEpic("")).build())
-            setScreen(server)
-            awaitNode(hasTestTag(hungTag("epic:$EPIC_ID")))
-
-            composeRule.onNodeWithTag(hungTag("epic:$EPIC_ID")).performClick()
-
-            assertEquals(EPIC_ID, openedEpic)
-            assertNull(openedSheet)
-        }
-    }
-
-    // Re-specified for round 8 (F1): a step opens its epic, which its drawn conversation steers, as the sheet over that
-    // conversation.
-    @Test
-    fun aTapOnAStepOpensItsEpicAsTheSheetOverItsConversation() {
-        FakeOrreryServer().use { server ->
-            serveDefaults(server)
-            server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
-            server.respond(
-                EPICS_LIST,
-                EpicsListResponse.newBuilder().addEpics(liveEpic(ALPHA_SESSION, runningStep(STEP_ID))).build(),
-            )
-            setScreen(server)
-            awaitNode(hasTestTag("step:$STEP_ID"))
-
-            composeRule.onNodeWithTag("step:$STEP_ID").performClick()
-
-            assertNull(openedEpic)
-            assertEquals("%1", openedSheet?.first?.id)
-            assertEquals("epic:$EPIC_ID", openedSheet?.second?.key)
-        }
-    }
-
-    @Test
-    fun aHeldContractSurvivesComingBackWhileContractsListFails() {
-        FakeOrreryServer().use { server ->
-            serveDefaults(server)
-            server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
-            server.respond(
-                CONTRACTS_LIST,
-                ContractsListResponse.newBuilder()
-                    .addContracts(contract(CONTRACT_ID, "proposed", ALPHA_SESSION, ALPHA))
-                    .build(),
-            )
-            val state = PaneListState()
-            setScreen(server, state)
-            awaitNode(hasTestTag(hungTag("contract:$CONTRACT_ID")))
-
+            awaitNode(hasTestTag(convoTag("%1")))
             composeRule.runOnIdle { screenShown = false }
-            server.fail(CONTRACTS_LIST, Code.INTERNAL_ERROR, "boom")
             composeRule.runOnIdle { screenShown = true }
-
+            composeRule.awaitUntil { requestsTo(server, PANES_LIST) == 2 }
             awaitNode(hasTestTag(convoTag("%1")))
-            assertEquals("the contracts were read again", 2, requestsTo(server, CONTRACTS_LIST))
-            assertEquals(1, countNodes(hasTestTag(hungTag("contract:$CONTRACT_ID"))))
-            assertEquals(0, countNodes(hasText("The server did not answer.")))
+            for (path in listOf(EPICS_LIST, EPICS_GET, CONTRACTS_LIST, "/orrery.v1.Designs/List")) {
+                assertEquals(path, 0, requestsTo(server, path))
+            }
+        }
+    }
+
+    @Test
+    fun aFailedHeadlessRefreshKeepsTheLastCompleteList() {
+        FakeOrreryServer().use { server ->
+            servePanesAndEpic(server)
+            setScreen(server)
+            awaitNode(hasTestTag(convoTag("%1")))
+            composeRule.runOnIdle { screenShown = false }
+            server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
+            server.fail(LIST_HEADLESS, Code.UNAVAILABLE, "restarting")
+            composeRule.runOnIdle { screenShown = true }
+            composeRule.awaitUntil { requestsTo(server, LIST_HEADLESS) >= 2 && Quiescence.inFlight() == null }
+            composeRule.onNodeWithTag(convoTag("%1")).assertExists()
         }
     }
 
@@ -757,7 +665,7 @@ class InboxTreeScreenTest {
     }
 
     @Test
-    fun typingAnEpicsWordsKeepsItsConversationAndTheEpicAndDropsTheRest() {
+    fun typingAnEpicsWordsDoesNotMatchItsConversation() {
         FakeOrreryServer().use { server ->
             servePanesAndEpic(server)
             setScreen(server)
@@ -766,15 +674,15 @@ class InboxTreeScreenTest {
             openSearch()
             typeSearch(EPIC_SLUG)
 
-            assertEquals(1, countNodes(hasTestTag(convoTag("%2"))))
-            assertEquals(1, countNodes(hasTestTag(hungTag("epic:$EPIC_ID"))))
+            assertEquals(0, countNodes(hasTestTag(convoTag("%2"))))
+            assertEquals(0, countNodes(hasTestTag(hungTag("epic:$EPIC_ID"))))
             assertEquals(0, countNodes(hasTestTag(convoTag("%1"))))
             assertEquals(0, countNodes(hasTestTag(convoTag("%3"))))
         }
     }
 
     @Test
-    fun typingAContractsWordsKeepsItsConversationAndTheContractAndDropsTheRest() {
+    fun typingAContractsWordsDoesNotMatchItsConversation() {
         FakeOrreryServer().use { server ->
             serveDefaults(server)
             server.respond(
@@ -796,8 +704,8 @@ class InboxTreeScreenTest {
             openSearch()
             typeSearch("contract")
 
-            assertEquals(1, countNodes(hasTestTag(convoTag("%1"))))
-            assertEquals(1, countNodes(hasTestTag(hungTag("contract:$CONTRACT_ID"))))
+            assertEquals(0, countNodes(hasTestTag(convoTag("%1"))))
+            assertEquals(0, countNodes(hasTestTag(hungTag("contract:$CONTRACT_ID"))))
             assertEquals(0, countNodes(hasTestTag(convoTag("%2"))))
         }
     }
@@ -877,23 +785,17 @@ class InboxTreeScreenTest {
     }
 
     @Test
-    fun openingAContractWithNoEpicOpensNothing() {
+    fun aContractWithoutAConversationCreatesNoRow() {
         FakeOrreryServer().use { server ->
             serveDefaults(server)
-            server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
+            server.respond(PANES_LIST, panesOf())
             server.respond(
                 CONTRACTS_LIST,
-                ContractsListResponse.newBuilder()
-                    .addContracts(contract(CONTRACT_ID, "proposed", "", ALPHA))
-                    .build(),
+                ContractsListResponse.newBuilder().addContracts(contract(CONTRACT_ID, "accepted", "", ALPHA)).build(),
             )
             setScreen(server)
-            awaitNode(hasTestTag(hungTag("contract:$CONTRACT_ID")))
-
-            composeRule.onNodeWithTag(hungTag("contract:$CONTRACT_ID")).performClick()
-
-            assertNull(openedEpic)
-            assertNull(openedPane)
+            awaitText("Nothing is running.")
+            assertEquals(0, countNodes(hasTestTag(projectTag(ALPHA))))
         }
     }
 

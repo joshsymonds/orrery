@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+case ${1-} in
+    harness) ;;
+    package|tabs|labels|restore|panes|focus|combined|appearance)
+        [[ -f web/desktop-test/$1.ts ]] || { echo "FAIL $1 scenario unavailable"; exit 1; } ;;
+    *) echo "FAIL expected harness, package, tabs, labels, restore, panes, focus, combined or appearance"; exit 1 ;;
+esac
+[[ $# == 1 ]] || { echo "FAIL expected one mode"; exit 1; }
+root=$(mktemp -d /tmp/orrery.XXXXXXXX)
+cleanup() {
+    if [[ -n ${group-} ]] && kill -0 -- "-$group" 2>/dev/null; then
+        kill -TERM -- "-$group"
+    fi
+    rm -rf "$root"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+export ARTIFACTS
+ARTIFACTS=$(mktemp -d /tmp/desktop-artifacts.XXXXXXXX)
+echo "Sanitized artifacts $ARTIFACTS"
+export REVISION
+REVISION=$(git rev-parse HEAD)
+pin=$(nix eval --json --file nix/desktop-test.nix)
+export NIRI_REV
+NIRI_REV=$(jq -er .rev <<<"$pin")
+export NIRI_BIN=
+for candidate in /nix/store/*-niri-*"${NIRI_REV:0:7}"/bin/niri; do
+    [[ -x $candidate ]] || continue
+    hash=$(sha256sum "$candidate" | cut -d" " -f1)
+    if [[ $hash == "$(jq -er .unstable <<<"$pin")" && $("$candidate" -V) == *"(commit $NIRI_REV)" ||
+          $hash == "$(jq -er .binary <<<"$pin")" &&
+          $("$candidate" -V) == *"(${NIRI_REV:0:7})" ]]; then
+        NIRI_BIN=$candidate
+        break
+    fi
+done
+[[ -n $NIRI_BIN ]] || { echo "FAIL pinned Gnomon niri $NIRI_REV unavailable or hash mismatch"; exit 1; }
+echo "Verified Gnomon niri revision $NIRI_REV"
+xvfb=(/nix/store/*-xvfb-run-*/bin/xvfb-run)
+xtst=(/nix/store/*-libxtst-*/lib/libXtst.so.6)
+export XTST=${xtst[0]}
+for lib in xi xrandr xcursor x11 xinerama xfixes; do
+    for dir in /nix/store/*-lib"$lib"-*/lib; do
+        [[ -d $dir && $dir != *-dev/* ]] || continue
+        export LD_LIBRARY_PATH="$dir:${LD_LIBRARY_PATH-}"
+        break
+    done
+done
+export CHROMIUM
+CHROMIUM=$(command -v chromium)
+[[ -x ${xvfb[0]} && -f $XTST && -x $CHROMIUM ]] || { echo "FAIL nested display prerequisites"; exit 1; }
+scripts/build-web.sh "$root/page"
+vendors=(/nix/store/*-mesa-26.1.*/share/glvnd/egl_vendor.d/50_mesa.json)
+go build -o "$root/service" ./scripts/desktop-service
+[[ -f ${vendors[0]} ]] || { echo "FAIL Mesa EGL vendor unavailable"; exit 1; }
+export __EGL_VENDOR_LIBRARY_FILENAMES=${vendors[0]} RUST_LOG=error
+esbuild web/desktop-test/runner.ts --alias:desktop-scenario="./web/desktop-test/$1.ts" --bundle --platform=node --packages=external --outfile="$root/run.cjs"
+export NODE_PATH=$PWD/web/node_modules
+if [[ $1 != harness ]]; then
+    output=$(nix build --no-link --print-out-paths .#orrery-desktop)
+    nix profile install --profile "$root/profile" "$output"
+    export PATH="$root/profile/bin:$PATH"
+fi
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET NIRI_SOCKET DBUS_SESSION_BUS_ADDRESS XAUTHORITY SWAYSOCK TMUX
+export HOME=$root XDG_RUNTIME_DIR=$root XDG_CONFIG_HOME=$root/config XDG_DATA_HOME=$root/data XDG_CACHE_HOME=$root/cache XDG_STATE_HOME=$root/state TMPDIR=$root
+export LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=wayland
+cat >"$root/bus.conf" <<'EOF'
+<busconfig>
+  <type>session</type><listen>unix:tmpdir=/tmp</listen>
+  <policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy>
+</busconfig>
+EOF
+setsid "${xvfb[0]}" -a -s '-screen 0 1280x800x24 -nolisten tcp' dbus-run-session --config-file="$root/bus.conf" -- node "$root/run.cjs" "$1" &
+group=$!
+wait "$group"

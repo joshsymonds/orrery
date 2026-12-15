@@ -1,0 +1,482 @@
+package enginehost
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/proof"
+)
+
+func reducedProject(t *testing.T) (ProjectRecipes, proof.InputRequest) {
+	t.Helper()
+	ctx := t.Context()
+	h := hostexec.NewLocal()
+	hosts := hostexec.Map{"origin": h}
+	repo := stepGitTestRepo(t)
+	catalog, err := os.ReadFile("../../" + proof.DeclarationPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := t.TempDir()
+	binary := filepath.Join(tools, "recipe")
+	t.Setenv("GOFLAGS", "")
+	t.Setenv("RECIPE_LOG", filepath.Join(tools, "calls"))
+	wrapper := filepath.Join(tools, "go")
+	if err := os.WriteFile(wrapper, []byte(`#!/bin/sh
+if [ "$1" != run ] || [ "$2" != ./scripts/proofproject ]; then
+  PATH="$RECIPE_PATH" exec go "$@"
+fi
+shift 2
+test "$PROJECT_RECIPE_ENV" = reviewed || { echo "missing reviewed environment" >&2; exit 1; }
+echo called >> "$RECIPE_LOG"
+exec "$(dirname "$0")/recipe" "$@"
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RECIPE_PATH", os.Getenv("PATH"))
+	t.Setenv("PATH", tools+":"+os.Getenv("PATH"))
+	base := stepGitTestCommit(
+		t,
+		repo,
+		map[string]string{
+			proof.DeclarationPath: string(catalog),
+			projectFileRel:        commandEnvProjectWith(`["/usr/bin/env", "PROJECT_RECIPE_ENV=reviewed"]`),
+			"justfile":            "reap-test-tmux:\n    test ! -e stale-socket\nreap-test-holders:\n    test ! -e stale-holder\n",
+			"go.mod":              "module github.com/joshsymonds/orrery\n\ngo 1.25\n",
+		},
+	)
+	stepGitTestWrite(t, repo, "scripts/test-deadline.sh", "#!/bin/sh\nexec \"$@\"\n")
+	if err = os.Chmod(filepath.Join(repo, "scripts/test-deadline.sh"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	candidate := stepGitTestCommit(
+		t,
+		repo,
+		map[string]string{
+			"scripts/test-deadline.sh": "#!/bin/sh\nexec \"$@\"\n",
+			"small/a_test.go":          "package small\nimport \"testing\"\nfunc TestPresent(t *testing.T){}\n",
+			projectFileRel:             commandEnvProjectWith(`["/usr/bin/env", "PROJECT_RECIPE_ENV=candidate"]`),
+		},
+	)
+	pin, err := proof.Resolve(
+		ctx,
+		proofReader{hosts},
+		proof.ResolveRequest{Host: "origin", Repository: repo, Base: base, Authority: "review"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewed, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = h.Command(
+		ctx,
+		hostexec.CommandCall{Dir: reviewed, Argv: []string{"go", "build", "-o", binary, "./scripts/proofproject"}},
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	project := ProjectRecipes{
+		Hosts:   hosts,
+		Pin:     *pin,
+		Limit:   60,
+		Arrived: commandTestTime(),
+		Expected: []proof.RecipeExpected{
+			{
+				Member:     "selected-race",
+				Obligation: "selected-race",
+				Witness:    "selected-race",
+				Tests:      []string{"TestAbsent"},
+			},
+		},
+	}
+	scope := &v1.ProofRecord_Scope{Repository: repo, Change: "change", Candidate: candidate, Base: base}
+	recipe := pin.Effective.Recipes[1]
+	req := proof.InputRequest{
+		Receiver: &v1.ProofRecord_Consumer{Scope: scope, Slot: new(uint32)},
+		Requested: &v1.ProofRecord_Manifest{
+			DeclarationSha256: pin.SHA256,
+			Recipe:            recipe.ID,
+			Argv:              recipe.Argv,
+			Directory:         recipe.Directory,
+			Coverage:          &v1.ProofRecord_Coverage{Basis: base, Kind: "check-changed"},
+		},
+	}
+	return project, req
+}
+
+func TestProofRecipeBridge(t *testing.T) {
+	ctx := t.Context()
+	project, req := reducedProject(t)
+	scope := req.Receiver.Scope
+	repo, base, candidate := scope.Repository, scope.Base, scope.Candidate
+	h := hostexec.NewLocal()
+	auth := proof.RunAuthority{
+		Isolation: repo,
+		Access: proof.Access{
+			Principal:  proof.Principal{Kind: "session", ID: "reader"},
+			Authorizer: &physicalFixture{},
+		},
+	}
+	resolved, err := project.Resolve(ctx, auth, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Requested.Digest == "" || req.Requested.Digest != "" {
+		t.Fatal("unsigned or mutated request")
+	}
+	req.Requested.Digest = "wrong"
+	if _, err = project.Resolve(ctx, auth, req); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("accepted bad request digest: %v", err)
+	}
+	req.Requested.Digest = ""
+	t.Log("candidate", candidate, "manifest", resolved.Actual.Digest, "gaps", resolved.Unknowns)
+	scope.Base = candidate
+	req.Requested.Coverage.Basis = candidate
+	changed, err := project.Resolve(ctx, auth, req)
+	if err != nil || changed.Actual.Digest == resolved.Actual.Digest ||
+		!slices.Contains(changed.Actual.Coverage.Members, "selected-race") {
+		t.Fatalf("changed basis or required test lost: %v", err)
+	}
+	scope.Base = base
+	req.Requested.Coverage.Basis = base
+	work := proof.RunWork{
+		Fence:         proof.Fence{WorkID: "job", Generation: 1},
+		WardenRequest: "run",
+		Source: proof.MemberSet{
+			Inputs:    resolved,
+			Execution: &v1.ProofRecord_Execution{Members: []string{"selected-race", "selected-sockets"}},
+		},
+	}
+	spec, err := project.Check(ctx, auth, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(t.TempDir(), "candidate")
+	if err = addStepWorktree(ctx, h, repo, root, candidate); err != nil {
+		t.Fatal(err)
+	}
+	runReducedRecipe(t, spec, root, h)
+	t.Setenv("GOFLAGS", "-trimpath")
+	verifyRuntimeDrift(t, spec, root, h)
+	if _, err = project.Check(ctx, auth, work); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("runtime drift: %v", err)
+	}
+}
+
+func runReducedRecipe(t *testing.T, spec ProofCheck, root string, h hostexec.Host) {
+	t.Helper()
+	ctx := t.Context()
+	x := spec.exchange
+	dir := t.TempDir()
+	prefix, err := x.prepare(ctx, h, root, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := hostexec.CommandCall{Dir: root, Argv: slices.Concat(prefix, x.recipe.Argv)}
+	if _, err = h.Command(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	check := physicalCheck{
+		spec:        spec,
+		exchangeDir: dir,
+		capture:     evidenceCapture{host: h, blobs: evidenceBlobs{dir: t.TempDir()}},
+		saved:       ProofPlacement{Current: &v1.ProofRecord_Attempt{Run: "occurrence"}},
+	}
+	obs := &v1.ProofRecord_Observation{AttemptId: x.req.AttemptID, Coverage: &v1.ProofRecord_Coverage{}}
+	if err = check.projectObservation(ctx, obs); err != nil {
+		t.Fatal(err)
+	}
+	if obs.Integrity != proofMixed ||
+		!slices.ContainsFunc(
+			obs.Members,
+			func(m *v1.ProofRecord_Member) bool { return m.Name == "selected-race" && m.State == proofMissing },
+		) ||
+		len(obs.Members) != 2 || len(check.kept.Artifacts) < 2 || obs.Outputs[1].Kind != proofArtifactKind ||
+		obs.Outputs[0].Run != "occurrence" {
+		t.Fatalf("incomplete observation %v", obs)
+	}
+	t.Log("missing required name, mixed batch", obs.Coverage, "retained", len(check.kept.Artifacts))
+	digest := x.req.Manifest.Digest
+	x.req.Manifest.Digest = "wrong"
+	if err = check.projectObservation(ctx, obs); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("wrong digest: %v", err)
+	}
+	x.req.Manifest.Digest = digest
+	if err = os.WriteFile(filepath.Join(x.req.Artifacts, obs.Outputs[1].Name), []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = check.projectObservation(ctx, obs); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("artifact tamper: %v", err)
+	}
+}
+
+func verifyRuntimeDrift(t *testing.T, spec ProofCheck, root string, host hostexec.Host) {
+	t.Helper()
+	ctx := t.Context()
+	exchange := spec.exchange
+	prefix, err := exchange.prepare(ctx, host, root, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = host.Command(ctx, hostexec.CommandCall{Dir: root, Argv: slices.Concat(prefix, exchange.recipe.Argv)})
+	var command *hostexec.CommandError
+	if !errors.As(err, &command) || !strings.Contains(string(command.Stderr), proof.ErrStale.Error()) {
+		t.Fatalf("execution accepted drift or failed for another reason: %v", err)
+	}
+}
+
+func TestReaderSelectionConflict(t *testing.T) {
+	item := proof.RecipeExpected{Member: "reader", Obligation: "reader", Witness: "reader"}
+	ex := projectExchange{req: proof.RecipeRequest{Expected: []proof.RecipeExpected{item}}}
+	negative := &v1.ProofRecord_Input{
+		Name:       item.Member,
+		State:      v1.ProofRecord_OUTCOME_NOT_APPLICABLE,
+		Provenance: "no changed reader",
+	}
+	m := &v1.ProofRecord_Manifest{
+		Coverage:       &v1.ProofRecord_Coverage{},
+		SelectionBases: []*v1.ProofRecord_Input{negative},
+	}
+	result := proof.RecipeResult{Manifest: m}
+	if err := ex.verifySelection(result); err != nil {
+		t.Fatal(err)
+	}
+	m.Coverage.Members = []string{item.Member}
+	result.Expected = []proof.RecipeExpected{item}
+	if err := ex.verifySelection(result); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("selected and excluded: %v", err)
+	}
+	result.Expected = nil
+	m.Coverage.Members = nil
+	m.SelectionBases = append(m.SelectionBases, negative)
+	if err := ex.verifySelection(result); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("duplicate exclusion: %v", err)
+	}
+	m.SelectionBases = m.SelectionBases[:1]
+	ex.req.Expected[0].Tests = []string{"TestRequired"}
+	if err := ex.verifySelection(result); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("named test excluded: %v", err)
+	}
+}
+
+func TestProofInteractionSources(t *testing.T) {
+	ctx := t.Context()
+	project, req := reducedProject(t)
+	scope := req.Receiver.Scope
+	auth := proof.RunAuthority{
+		Isolation: scope.Repository,
+		Access: proof.Access{
+			Principal:  proof.Principal{Kind: "session", ID: "reader"},
+			Authorizer: &physicalFixture{},
+		},
+	}
+	for _, recipe := range project.Pin.Effective.Recipes {
+		if recipe.ID == "claims" {
+			req.Requested.Recipe = recipe.ID
+			req.Requested.Argv = recipe.Argv
+			req.Requested.Directory = recipe.Directory
+			req.Requested.Coverage.Kind = "claim"
+		}
+	}
+	project.Claims = []proof.RecipeClaim{{
+		Agreement: &v1.ProofRecord_Agreement{Contract: "agreement", Version: 1, Plan: 1},
+		Phase:     "claim", Requirement: "interaction", Witnesses: []string{"matched"},
+		Argv: []string{"/bin/sh", "-ec", `test "$(cat "$ORRERY_DELIVERY_1/value")" = "$(cat expected)"; echo matched`},
+	}}
+	peer := stepGitTestRepo(t)
+	broken := stepGitTestCommit(t, peer, map[string]string{"value": "broken"})
+	fixed := stepGitTestCommit(t, peer, map[string]string{"value": "fixed"})
+	scope.Candidate = stepGitTestCommit(t, scope.Repository, map[string]string{"expected": "fixed"})
+	stage := proof.ActivationSpec{
+		Actor:             "owner",
+		Authority:         "review",
+		Node:              "fulfillment",
+		Host:              project.Pin.Host,
+		Change:            scope.Change,
+		Repository:        scope.Repository,
+		Candidate:         scope.Candidate,
+		DeclarationDigest: project.Pin.SHA256,
+		Delivery: []proof.DeliveryMember{
+			{Change: scope.Change, Repository: scope.Repository, Candidate: scope.Candidate},
+			{Change: "peer", Repository: peer, Candidate: broken},
+		},
+	}
+	activate := func() {
+		activation, err := proof.FreezeActivation(stage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		project.Stage = proof.StageKey{Activation: activation, Stage: "fulfillment"}
+	}
+	activate()
+	old, err := project.DiscoverStage(ctx, auth, project.Stage, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runInteraction(t, &project, auth, old, v1.ProofRecord_OUTCOME_FAILED)
+	t.Log("measured peer consumption at", broken, "failed interaction despite corrected checkout HEAD")
+	stage.Delivery[1].Candidate = fixed
+	activate()
+	if _, err = project.Materialize(ctx, auth, project.Stage, "claims", old); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("changed peer accepted: %v", err)
+	}
+	current, err := project.Resolve(ctx, auth, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runInteraction(t, &project, auth, current, v1.ProofRecord_OUTCOME_SUCCEEDED)
+	t.Log("changed peer rejected for old result, corrected interaction passed at", fixed)
+	project.Claims[0].Argv = []string{"/bin/sh", "-ec", "echo matched"}
+	unread, err := project.Resolve(ctx, auth, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runInteraction(t, &project, auth, unread, v1.ProofRecord_OUTCOME_UNAVAILABLE)
+	t.Log("rejected a matching witness from a command that never read the peer")
+	stage.Delivery[1].Repository = t.TempDir()
+	stage.Delivery[1].Inputs = current.Actual.Digest
+	activate()
+	if _, err = project.Resolve(ctx, auth, req); err == nil {
+		t.Fatal("missing source accepted with claimed digest")
+	}
+	t.Log("missing source rejected despite claimed digest")
+	stage.Delivery[1].Repository = scope.Repository
+	stage.Delivery[1].Base = scope.Candidate
+	stage.Delivery[1].Candidate = stepGitTestCommit(t, scope.Repository, map[string]string{"expected": "spoof"})
+	activate()
+	if _, err = project.Resolve(ctx, auth, req); err == nil {
+		t.Fatal("substituted source accepted")
+	}
+	t.Log("substituted same-repository source rejected")
+}
+
+func runInteraction(
+	t *testing.T,
+	project *ProjectRecipes,
+	auth proof.RunAuthority,
+	in proof.ResolvedInputs,
+	want v1.ProofRecord_Outcome,
+) {
+	t.Helper()
+	ctx := t.Context()
+	work := proof.RunWork{
+		Fence:         proof.Fence{WorkID: "interaction", Generation: 1},
+		WardenRequest: "run",
+		Source: proof.MemberSet{
+			Inputs:    in,
+			Execution: &v1.ProofRecord_Execution{Members: []string{"accepted-claim"}},
+		},
+	}
+	spec, err := project.Check(ctx, auth, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := spec.exchange
+	h := hostexec.NewLocal()
+	root := filepath.Join(t.TempDir(), "candidate")
+	if err = addStepWorktree(ctx, h, project.Pin.Repository, root, x.req.Candidate); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	prefix, err := x.prepare(ctx, h, root, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = h.Command(ctx, hostexec.CommandCall{Dir: root, Argv: slices.Concat(prefix, x.recipe.Argv)})
+	if want == v1.ProofRecord_OUTCOME_UNAVAILABLE {
+		if err == nil || !strings.Contains(err.Error(), "no measured read") {
+			t.Fatalf("expected unread peer rejection: %v", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := physicalCheck{
+		spec:        spec,
+		exchangeDir: dir,
+		capture:     evidenceCapture{host: h, blobs: evidenceBlobs{dir: t.TempDir()}},
+		saved:       ProofPlacement{Current: &v1.ProofRecord_Attempt{Run: "interaction"}},
+	}
+	obs := &v1.ProofRecord_Observation{AttemptId: x.req.AttemptID, Coverage: &v1.ProofRecord_Coverage{}}
+	if err = check.projectObservation(ctx, obs); err != nil || len(obs.Members) != 1 || obs.Members[0].State != want {
+		t.Fatalf("interaction %v: %v", obs, err)
+	}
+}
+
+func TestInventoryDiscovery(t *testing.T) {
+	project, req := reducedProject(t)
+	auth := proof.RunAuthority{
+		Isolation: req.Receiver.Scope.Repository,
+		Access: proof.Access{
+			Principal:  proof.Principal{Kind: "session", ID: "reader"},
+			Authorizer: &physicalFixture{},
+		},
+	}
+	calls := func() int {
+		data, err := os.ReadFile(os.Getenv("RECIPE_LOG"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(data), "called")
+	}
+	project.inventory = make(discoveryResults)
+	resolve := func() *v1.ProofRecord_Manifest {
+		result, err := project.Resolve(t.Context(), auth, req)
+		if err != nil || !proto.Equal(result.Receiver, req.Receiver) {
+			t.Fatal(result, err)
+		}
+		return result.Actual
+	}
+	first := resolve()
+	first.Digest = "tampered"
+	req.Receiver.ConsumerId += "second"
+	if resolve().Digest == first.Digest || calls() != 1 {
+		t.Fatalf("shared mutable result or repeated discovery: %d", calls())
+	}
+	req.Receiver.Scope.Base = req.Receiver.Scope.Candidate
+	req.Requested.Coverage.Basis = req.Receiver.Scope.Base
+	resolve()
+	project.inventory = make(discoveryResults)
+	resolve()
+	if calls() != 3 {
+		t.Fatalf("stale discovery across base or snapshot: %d", calls())
+	}
+}
+
+func TestReviewedRecipeUsesHostEnvironment(t *testing.T) {
+	fixture, req := reducedProject(t)
+	project := ProjectRecipes{Hosts: fixture.Hosts, Pin: fixture.Pin}
+	_, err := project.exchange(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "reviewed"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "request"), []byte("request"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PROOF_TEST_HOST", "inherited")
+	prefix := recipePrefix(dir)
+	argv := slices.Concat(prefix, []string{"/bin/sh", "-ec", `printf '%s ' "$PROOF_TEST_HOST"; cat`})
+	if _, err := hostexec.NewLocal().Command(t.Context(), hostexec.CommandCall{Dir: dir, Argv: argv}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "result")); err != nil || string(got) != "inherited request" {
+		t.Fatalf("reporter output %q: %v", got, err)
+	}
+}

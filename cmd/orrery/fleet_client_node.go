@@ -24,6 +24,7 @@ import (
 )
 
 type clientCustody struct {
+	notify  func()
 	dir     string
 	done    <-chan struct{}
 	logger  *slog.Logger
@@ -49,7 +50,13 @@ func configureClientNode(
 	if err != nil {
 		return err
 	}
-	store := clientCustody{filepath.Join(state, "client-custody"), ctx.Done(), logger, machine}
+	store := clientCustody{dir: filepath.Join(state, "client-custody"), done: ctx.Done(), logger: logger,
+		machine: machine,
+		notify: func() {
+			if fwd.Origin != nil {
+				fwd.Origin.Notify()
+			}
+		}}
 	observer, err := hostrelay.NewClientObserver(hostrelay.ClientObserverEdges{
 		Peer: func(_ context.Context, conn net.Conn) (fleet.ClientProcess, string, string, error) {
 			return hostrelay.ReadClientPeer(conn, config, machine)
@@ -408,6 +415,9 @@ func (s clientCustody) wait(fd int, attempt hostrelay.ClientAttempt, out chan<- 
 	if err != nil {
 		s.logger.Warn("client exit uncertain")
 		return
+	}
+	if s.notify != nil {
+		s.notify()
 	}
 	out <- record
 }

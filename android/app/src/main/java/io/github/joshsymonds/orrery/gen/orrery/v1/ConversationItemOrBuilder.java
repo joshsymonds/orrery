@@ -427,4 +427,24 @@ public interface ConversationItemOrBuilder extends
    * @return The blockedSeconds.
    */
   long getBlockedSeconds();
+
+  /**
+   * <pre>
+   * The original shell command when the single-line input preview lost line breaks or was clipped.
+   * </pre>
+   *
+   * <code>string command = 25 [json_name = "command"];</code>
+   * @return The command.
+   */
+  java.lang.String getCommand();
+  /**
+   * <pre>
+   * The original shell command when the single-line input preview lost line breaks or was clipped.
+   * </pre>
+   *
+   * <code>string command = 25 [json_name = "command"];</code>
+   * @return The bytes for command.
+   */
+  com.google.protobuf.ByteString
+      getCommandBytes();
 }

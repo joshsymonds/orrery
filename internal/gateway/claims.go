@@ -61,6 +61,20 @@ func UnifiedClaims(header http.Header, receivedAt int64) []ledger.Claim {
 	return result
 }
 
+// observedClaims makes the implicit Anthropic provider of legacy unified fields explicit at
+// the recorder boundary. Only codexClaim sets a slot during parsing: a unified header with
+// a Codex-looking name is not evidence from the translator.
+func observedClaims(header http.Header, receivedAt int64) []ledger.Claim {
+	claims := UnifiedClaims(header, receivedAt)
+	for i := range claims {
+		if claims[i].Provider == "" {
+			claims[i].Provider = ledger.ProviderClaude
+			claims[i].Slot = claims[i].Name
+		}
+	}
+	return claims
+}
+
 // codexClaim keeps the upstream slot and its actual duration. The primary window can itself be weekly. Neither a
 // missing duration nor account-wide signals such as limit-reached say anything about a particular window's status.
 func codexClaim(header http.Header, window string, receivedAt int64) ledger.Claim {
@@ -72,9 +86,13 @@ func codexClaim(header http.Header, window string, receivedAt int64) ledger.Clai
 		return values[0]
 	}
 
-	claim := ledger.Claim{Name: "codex-" + window}
+	claim := ledger.Claim{Name: "codex-" + window, Provider: ledger.ProviderCodex, Slot: window}
 	if minutes, err := strconv.ParseInt(field("Window-Minutes"), 10, 64); err == nil && minutes > 0 {
 		claim.Name += "-" + strconv.FormatInt(minutes, 10) + "m"
+		const secondsPerMinute = 60
+		if minutes <= math.MaxInt64/secondsPerMinute {
+			claim.DurationSeconds = new(minutes * secondsPerMinute)
+		}
 	}
 	if used, err := strconv.ParseFloat(field("Used-Percent"), 64); err == nil && used >= 0 && used <= 100 {
 		claim.Utilization = new(used / 100)

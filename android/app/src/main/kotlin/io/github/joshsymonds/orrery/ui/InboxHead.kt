@@ -41,7 +41,7 @@ import io.github.joshsymonds.orrery.R
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 
 /** Search's name: its button's content description, its menu line, and the search field's placeholder. */
-internal const val SEARCH_LABEL = "Search sessions and Changes"
+internal const val SEARCH_LABEL = "Search conversations"
 
 /**
  * One action of the head that can fold into More: its [name], the [icon] it draws, its [tag], and what a tap does. The

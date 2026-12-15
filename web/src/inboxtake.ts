@@ -79,6 +79,7 @@ export function watchInbox(
   places: ConversationPlaces,
   listener: (response: InboxTakeResponse) => void,
   clock: InboxClock = realClock,
+  device?: { locks: LockManager; channel: BroadcastChannel },
 ): InboxReader {
   let acked = storedAcked(storage);
   // The newest seq taken, which the next through-Ack names.
@@ -105,7 +106,7 @@ export function watchInbox(
     void inbox.ack({ through, conversations: carried }).then(
       () => {
         places.landed(carried);
-        if (through > acked) {
+        if (through > acked && (!device || !stopped)) {
           acked = through;
           keepAcked(storage, through);
         }
@@ -137,7 +138,12 @@ export function watchInbox(
     waitForAck();
   };
 
-  places.listen(waitForAck);
+  const unlisten = places.listen(waitForAck);
+  // Followers still send their own seen and conversation acknowledgements.
+  // Only the owner advances through, after distributing each item.
+  if (device) device.channel.onmessage = (event: MessageEvent<InboxTakeResponse>) => {
+    if (!stopped) listener(event.data);
+  };
 
   // sendSeen sends every seen ack the server has not taken, in one Ack. A refused Ack keeps them and schedules their
   // send again after retryDelayMs, unless a send is scheduled already.
@@ -182,6 +188,8 @@ export function watchInbox(
   const stop = (): void => {
     stopped = true;
     aborter.abort();
+    device?.channel.close();
+    unlisten();
     cancel(clock, ackTimer);
     ackTimer = undefined;
     cancel(clock, seenTimer);
@@ -213,6 +221,7 @@ export function watchInbox(
           if (response.item.case === "none") {
             continue;
           }
+          device?.channel.postMessage(response);
           listener(response);
           taking(response.seq);
         }
@@ -226,7 +235,22 @@ export function watchInbox(
       await pause(retryDelayMs);
     }
   };
-  void take();
+  if (device) {
+    const acquire = () => device.locks.request(ackedStorageKey, { signal: aborter.signal }, async () => {
+      if (stopped) return;
+      acked = storedAcked(storage);
+      taken = acked;
+      // A cancelled retry timer need not resolve before ownership passes.
+      await Promise.race([take(), new Promise<void>(resolve => {
+        aborter.signal.addEventListener("abort", () => resolve(), { once: true });
+      })]);
+    }).catch(() => {
+      if (!stopped) reopenTimer = { handle: clock.setTimeout(acquire, retryDelayMs) };
+    });
+    void acquire();
+  } else {
+    void take();
+  }
 
   return { seen, stop };
 }

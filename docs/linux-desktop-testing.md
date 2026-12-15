@@ -1,0 +1,88 @@
+# Linux desktop captures
+
+From the repository root, run the independent check with
+
+```sh
+scripts/in-devenv -c 'scripts/test-linux-desktop harness'
+```
+
+Use a Linux worker with the repository development shell, Git objects for
+the reference studies, the project's web dependencies (including
+`playwright-core`), Chromium, Python 3, D-Bus and Nix with flakes enabled.
+The Gnomon x86_64 Nix store must contain xvfb-run, X11 libraries including
+XTest, Mesa 26.1 EGL with software rendering and a matching niri build.
+The runner checks the executable SHA-256 and version against
+`nix/desktop-test.nix` for revision
+`9655ace6bffda46529b857782f2570c598de039f`. A different compositor or an
+unavailable nested output fails the capture.
+
+The harness builds the web page and starts the production HTTP handler on
+loopback with a temporary store, synthetic login, accounts and device
+registration. It checks browser admission and refusal, then uses a synthetic
+Chromium window to check the actual niri app ID, floating rule, pointer
+and keyboard input, movement and revealed background pixels. The rule for
+`io.github.joshsymonds.Orrery` sets `clip-fullscreen-backdrop-to-window true`.
+A deliberately omitted assertion must be rejected. Expect four DesktopHarness
+PASS lines, the compositor revision and a sanitized report summary.
+
+## Installed scenarios
+
+Replace `harness` with `package`, `tabs`, `labels`, `restore`, `panes`, `focus`
+or `combined`. Run each mode separately on the integrated revision. These
+require the corresponding scenario module and the `orrery-desktop` flake
+output. Each invocation builds from the checkout, installs into a private
+Nix profile and launches the installed desktop entry. The independent
+harness does not establish any of the six installed proofs.
+
+The `focus` scenario sends tab shortcuts through the nested compositor to
+the installed client. Meta+Shift+[ and Ctrl+Shift+Tab select the previous
+tab. Meta+Shift+] and Ctrl+Tab select the next. Gnomon's keyd translates
+the Command chords to the Control chords before the app sees them.
+Cycling wraps in visible order, including pins, and focuses the selected
+conversation's composer. The browser keeps its own tab shortcuts.
+
+Scenarios use `web/desktop-test/api.ts`. Controls travel over pipes.
+For example, hold `Sessions.ListHeadless`, issue a request, observe the
+increase in `calls`, seed a changed or empty list and fetch it before
+releasing the earlier snapshot. Reseeding can also publish an external
+rename to a conversation stream. Use `failNext` to break a watch and
+`Inbox.Receipt` to delay acknowledgement while inspecting `Inbox.Delivery`.
+Synchronize on observations and releases. Elapsed time cannot prove success.
+
+Unknown or missing modes, rejected controls, outstanding holds or failures,
+and undeclared, duplicate, false or missing assertions fail the run.
+Check the exit status even when individual assertions passed.
+
+## Isolation and evidence
+
+The runner creates a private home, XDG directories, session bus and Xvfb
+display hosting niri. Input and screenshots target this nested session.
+No host desktop configuration or preview server is needed. The runner
+closes clients and services and removes the temporary workspace on exit.
+Study rendering verifies the committed wireframe trees and substitutes
+synthetic artwork for wallpaper.
+
+The printed private directory under `/tmp` retains `report.json` once the
+runner starts. It records attempt ID, Git and niri revisions, environment,
+assertion results, stage, filtered interactions, comparison measurements
+and runner resource usage. On failure inspect the stage, unproved assertions
+and bundle location in the output. Setup can fail before a report exists.
+The harness also saves synthetic movement frames as `before.png` and
+`after.png`. Keep assertion names static. Never export client profiles,
+credentials, device IDs, drafts, raw requests or personal imagery.
+
+## Combined installed journey
+
+Run `scripts/in-devenv -c 'scripts/test-linux-desktop combined'` on Gnomon.
+The capture moves a pinned split tab, restarts the isolated process without
+closing its windows, then checks restoration against reordered sessions and
+a held list response. It exercises delivery, Escape, compositor pixels and
+normal window closure while a separate browser stays connected. Expect five
+DesktopCombined PASS lines and exit zero after cleanup. The revision and
+installed executable path accompany the compositor revision and sanitized
+report summary. Run the six individual modes separately for their matrices.
+
+The live client uses the conversation reader. Magnum's field, conversation
+and work indexes still render placeholders. Its blueprint sheets have an
+adapter but no live timeline shell. They remain unavailable as desktop
+destinations until the corresponding production providers exist.

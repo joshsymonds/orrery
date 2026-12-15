@@ -122,7 +122,7 @@ func decisionClosure(epic store.ChangeRow, round int64, finding string) (store.C
 	answer := slices.IndexFunc(epic.Decisions, func(decision store.EpicDecision) bool {
 		return decision.Question == latest.Seq
 	})
-	if answer < 0 {
+	if answer < 0 || epic.Decisions[answer].Maker.By != store.MakerOwner {
 		return store.Closure{}, false
 	}
 	decision := epic.Decisions[answer]

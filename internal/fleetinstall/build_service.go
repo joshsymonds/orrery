@@ -19,6 +19,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	ft "github.com/joshsymonds/orrery/internal/fleettransport"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // ToolManifest is selected only from a verified release output. Members
@@ -32,6 +33,37 @@ type ToolManifest struct {
 }
 
 type toolSelector struct{ System, Lock, Entry string }
+
+// DeploymentOperation reads the reviewed operation independently of any
+// checkout or tool selection. Older outputs authorize no operation.
+func (r RuntimeReader) DeploymentOperation(ctx context.Context, commit string, project Project) (store.EpicReleaseStep, error) {
+	root, hashes, _, err := r.toolHashes(ctx, commit)
+	if err != nil {
+		return store.EpicReleaseStep{}, err
+	}
+	_, digest, ok := strings.Cut(hashes, " ")
+	path := filepath.Join(root, "fleet-disclosure")
+	if !ok || !immutableFile(path, false) {
+		return store.EpicReleaseStep{}, errRuntime
+	}
+	var record struct {
+		Deployment struct {
+			Step store.EpicReleaseStep
+		}
+	}
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil || sum(data) != digest || json.Unmarshal(data, &record) != nil {
+		return store.EpicReleaseStep{}, errRuntime
+	}
+	d := record.Deployment
+	if !project.Origin.OriginPC || project.Origin.Name == "" ||
+		!filepath.IsAbs(project.Repository) ||
+		project.CommonDir != filepath.Join(project.Repository, ".git") ||
+		len(d.Step.Params.Run) == 0 || len(d.Step.Params.Check) == 0 {
+		return store.EpicReleaseStep{}, ErrApprovalAbsent
+	}
+	return d.Step, nil
+}
 
 // ReleasedTools reopens the independent bootstrap and disclosure records.
 // The accepted output identity covers the complete immutable Nix closure.

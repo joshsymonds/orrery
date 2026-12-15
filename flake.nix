@@ -174,8 +174,8 @@
             add("devenv-env", 0o600, snapshot.encode())
             # Reviewed release ceilings, independent of requesting worktrees.
             # Preserve Go struct order and compact encoding for the canonical section.
-            def rule(profile, argv, report=""):
-                paths = ([report] if report else []) + ["test-artifacts/diagnostic.dump"]
+            def rule(profile, argv, report="", extra=()):
+                paths = ([report] if report else []) + list(extra) + ["test-artifacts/diagnostic.dump"]
                 outputs = dict(Paths=paths, MaxBytes=268435456, Return="return", Dump="return")
                 return dict(Argv=argv, Outputs=outputs, Profile=profile, Redaction="local",
                             Report=report, Uses=["code", "comparison", "tool"])
@@ -185,8 +185,14 @@
                 rule("check_changed", shell + ["just check-changed"], "test-artifacts/check-changed.json"),
                 rule("capture", shell + ["go test -count=1 -v -run 'TestFleetR9_' ./internal/... ./cmd/..."]),
                 rule("command", ["just", "check-changed"]),
+                # Reviewed recipe: its separate result and the serial stdout, stderr and command records of its two members.
+                rule("repository", ["go", "run", "./scripts/proofproject", "run", "repository"], extra=[
+                    "test-artifacts/repository.json", "000001-stdout", "000002-stderr", "000003-command",
+                    "000004-stdout", "000005-stderr", "000006-command",
+                ]),
             ], Version="orrery-transfer/1")
-            disclosure = dict(spec, Members=members, Transfer=transfer)
+            deployment = json.loads(Path("${./nix/deployment.json}").read_text())
+            disclosure = dict(spec, Members=members, Transfer=transfer, Deployment=deployment)
             (root / "fleet-disclosure").write_text(json.dumps(disclosure, separators=(",", ":")))
             PY
           '';
@@ -214,7 +220,10 @@
             ];
             buildInputs = [ pkgs.sqlite ];
             nativeBuildInputs = [ pkgs.esbuild ];
+            ORRERY_MERMAID = import ./mermaid.nix pkgs;
             nativeCheckInputs = [
+              # TestNodeAgentServeCodexSocket runs a Python stub for the Codex app server.
+              pkgs.python3
               pkgs.git
               pkgs.python3
               pkgs.tmux
@@ -282,6 +291,9 @@
               printf '%s %s\n' "''${bootstrap%% *}" "''${disclosure%% *}" >> "$out/share/orrery/fleet-runtime"
             '';
         }
+        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          orrery-desktop = import ./nix/desktop.nix { inherit pkgs; rev = self.rev or "dirty"; };
+        }
       );
 
       homeManagerModules.default = import ./nix/home-manager.nix { inherit self; };
@@ -336,6 +348,10 @@
             package = orrery;
             roles = {
               director.harness = "claude";
+              native = {
+                harness = "codex";
+                model = "gpt-6.3-astra";
+              };
               writer = {
                 harness = "claude";
                 model = "chatgpt/astra";
@@ -430,6 +446,8 @@
               grep -qxF "  $1: $2" roles.out || fail "orrery roles prints $1 as [$(sed -n "s/^  $1: //p" roles.out)], want [$2]"
             }
             roleField harness claude
+            roleField harness codex
+            grep -qF "  director: codex app-server config:" roles.out || fail "missing native Director launch"
             roleField model opus
             roleField effort high
             roleField tools.allow Read,Grep
@@ -473,6 +491,7 @@
           androidPkgs.gradle_9
           androidPkgs.jdk17
         ];
+        ORRERY_MERMAID = import ./mermaid.nix androidPkgs;
         ANDROID_HOME = androidSdk;
         ANDROID_SDK_ROOT = androidSdk;
         JAVA_HOME = "${androidPkgs.jdk17}";

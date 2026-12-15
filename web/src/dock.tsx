@@ -5,6 +5,8 @@ import { aboutMessage } from "./contracts";
 import type { JSX, Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
+import type { ViewContext } from "./desktop/context";
+import { selected } from "./desktop/restore";
 import { Ctl } from "./ctl";
 import {
   type DockFacts,
@@ -108,8 +110,8 @@ export interface DockHandle {
 // box carries the line's tone as data-state. Enter and the send button send the text once; Shift+Enter or Alt+Enter puts
 // a line break at the cursor instead. A refused send shows its line under the box and keeps the draft; a Say refused by
 // a headless session on an offline host names the host and when it was last heard. A send whose outcome is unknown
-// keeps the draft and shows its note, and a send the host has queued shows its queued note. Up in an empty box pulls the newest queued text back. In an
-// empty box with no modifier held, Page Up and Page Down go to onPage, and / goes to onFind. A sent message's receipt
+// keeps the draft and shows its note, and a send the host has queued shows its queued note.
+// A sent message's receipt
 // is followed through settled: its delivered receipt calls onDelivered, and a failed one calls onUnsent and puts the
 // draft back in the box with the refused line, leaving no id for the next send of that text to reuse.
 //
@@ -127,6 +129,7 @@ export interface DockHandle {
 // it could not say go back into the box. The waits line counts the pending events that wait on the owner, and the about
 // line says what the message is about until Not about this clears it.
 export function Dock(props: {
+  desktop?: ViewContext;
   facts: DockFacts; // the row's facts, which the state line and the placeholder read
   now: number; // unix seconds, for the state line's ages and clocks
   send: (text: string, promptId: string) => Promise<SendOutcome | void>; // a step's nudge resolves nothing
@@ -134,7 +137,7 @@ export function Dock(props: {
   hostEntry?: HostEntry; // the row's host as the page holds it, judged offline at now or not
   pull: (() => Promise<string>) | null; // null: no pull for this row (sessions)
   newPromptId: () => string;
-  inputRef?: Ref<HTMLTextAreaElement>; // the page focuses it on `i`
+  inputRef?: Ref<HTMLTextAreaElement>; // the page focuses the selected conversation
   register?: (handle: DockHandle | null) => void; // gets the handle while mounted, and null once unmounted
   queued?: WaitingMessage[]; // the row's waiting and canceled messages, oldest first; none drawn when absent
   sessionQueue?: QueuedMessage[]; // the session's queued messages, oldest first; none drawn when absent
@@ -144,8 +147,6 @@ export function Dock(props: {
   onUnsent?: (promptId: string) => void; // called when a send rejects, or its receipt fails later
   settled?: (promptId: string) => Promise<MessageReceipt>; // resolves the delivered or failed receipt of a message id
   onDelivered?: (promptId: string) => void; // called when a sent message's delivered receipt arrives
-  onPage?: (direction: "up" | "down") => boolean; // an empty box's Page Up or Page Down; true prevents the key
-  onFind?: () => void; // an empty box's /; the key is always prevented, so no slash is typed
   onInterrupt?: () => void; // the state line's Interrupt: the row's Escape path; no Interrupt control when absent
   interrupt?: () => Promise<string[]>; // Send now's interrupt, resolving the texts it cancelled; no Send now when absent
   resume?: () => Promise<void>; // the state line's Resume on a cut-off session; no Resume control when absent
@@ -173,8 +174,6 @@ export function Dock(props: {
     onUnsent,
     settled,
     onDelivered,
-    onPage,
-    onFind,
     onInterrupt,
     interrupt,
     resume,
@@ -187,7 +186,33 @@ export function Dock(props: {
   const { state } = facts;
   const line = stateLine(facts, now);
   const narrow = !window.matchMedia(deskQuery).matches;
-  const [text, setText] = useState("");
+  const { desktop } = props;
+  // Native input already updates the textarea. Keep its current value for
+  // sends and parent redraws without rebuilding the dock on each keystroke.
+  const draft = useRef(desktop?.pane.draft ?? "");
+  const [edit, redraw] = useState(0);
+  const record = (value: string) => {
+    if (draft.current === value) return;
+    draft.current = value;
+    desktop?.onDraft(value);
+  };
+  const setText = (next: string | ((current: string) => string)) => {
+    if (!mounted.current) return;
+    const value = typeof next === "string" ? next : next(draft.current);
+    if (draft.current === value && !caret.current) return;
+    record(value);
+    redraw(n => n + 1);
+  };
+  const scrollFrame = useRef<number>();
+  const followCaret = (box: HTMLTextAreaElement, composing: boolean) => {
+    if (scrollFrame.current !== undefined) window.cancelAnimationFrame(scrollFrame.current);
+    scrollFrame.current = undefined;
+    if (composing || box.selectionStart !== box.value.length) return;
+    scrollFrame.current = window.requestAnimationFrame(() => {
+      scrollFrame.current = undefined;
+      if (box.isConnected && box.selectionStart === box.value.length) box.scrollTop = box.scrollHeight;
+    });
+  };
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [local, setLocal] = useState<LocalQueued[]>([]);
@@ -216,6 +241,7 @@ export function Dock(props: {
   useLayoutEffect(
     () => () => {
       mounted.current = false;
+      if (scrollFrame.current !== undefined) window.cancelAnimationFrame(scrollFrame.current);
     },
     [],
   );
@@ -248,9 +274,12 @@ export function Dock(props: {
     const pendingCaret = caret.current;
     if (pendingCaret !== null) {
       caret.current = null;
-      pendingCaret.box.setSelectionRange(pendingCaret.at, pendingCaret.at);
+      const { box, at } = pendingCaret;
+      box.setSelectionRange(at, at);
+      // A programmatic newline bypasses native caret scrolling.
+      if (at === box.value.length) box.scrollTop = box.scrollHeight;
     }
-  }, [text]);
+  }, [edit]);
 
   // A turn that ends takes the messages sent during it off the queue.
   useLayoutEffect(() => {
@@ -305,10 +334,10 @@ export function Dock(props: {
   // nudgeStep sends a step's text as a nudge, once. A refused nudge keeps the draft. A nudge whose outcome is unknown
   // keeps it too, and Enter sends that text no more until it changes.
   async function nudgeStep(): Promise<void> {
-    if (inFlight.current || text.trim() === "" || text === unknownText.current) {
+    const sent = draft.current;
+    if (inFlight.current || sent.trim() === "" || sent === unknownText.current) {
       return;
     }
-    const sent = text;
     inFlight.current = true;
     clearLines();
     try {
@@ -349,15 +378,16 @@ export function Dock(props: {
   }
 
   async function submit(): Promise<void> {
+    if (!mounted.current || (desktop && !selected(desktop))) return;
     if (stepCalls !== undefined) {
       await nudgeStep();
       return;
     }
-    if (inFlight.current || text.trim() === "") {
+    const sent = draft.current;
+    if (inFlight.current || sent.trim() === "") {
       return;
     }
     flash();
-    const sent = text;
     // The message sent: the draft, led by the About while one is shown, so what is recorded as sending, what is drawn
     // above the box and what is sent are the same text.
     const message = shownAbout !== null && aboutId !== undefined ? aboutMessage({ id: aboutId, text: shownAbout }, sent) : sent;
@@ -366,12 +396,14 @@ export function Dock(props: {
     inFlight.current = true;
     setError("");
     setNote("");
+    desktop?.onDelivery({ phase: "sending", promptId });
     onSending?.({ text: message, promptId });
     if (state === "working") {
       setLocal((current) => [...current, { promptId, text: message, wasQueued: false }]);
     }
     try {
       const outcome = await send(message, promptId);
+      if (outcome) desktop?.onDelivery({ phase: "accepted", promptId, receipt: outcome }, sent);
       failed.current = null;
       setWaitsCleared(pendingKey(pending));
       // Text typed while the send was in flight stays in the box.
@@ -384,6 +416,7 @@ export function Dock(props: {
       // A failed receipt leaves no id to reuse, so the next send of the text mints a new one. A send that got no answer
       // keeps its id, so its repeat carries the same message.
       failed.current = isReceiptFailure(failure) ? null : { text: sent, promptId };
+      desktop?.onDelivery({ phase: failed.current ? "unknown" : "failed", promptId });
       sendFailedLine(failure);
       onUnsent?.(promptId);
       setLocal((current) => current.filter((entry) => entry.promptId !== promptId));
@@ -514,24 +547,12 @@ export function Dock(props: {
   }
 
   function onKeyDown(event: JSX.TargetedKeyboardEvent<HTMLTextAreaElement>): void {
-    if (event.key === "Enter") {
+    if (event.key === "Enter" && !event.isComposing && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       if (event.shiftKey || event.altKey) {
         lineBreakAt(event.currentTarget);
       } else {
         void submit();
-      }
-    } else if (event.key === "ArrowUp" && text === "" && pull !== null) {
-      event.preventDefault();
-      void pullBack(dockLines.takeAllBackFailed);
-    } else if (text === "" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
-      if ((event.key === "PageUp" || event.key === "PageDown") && onPage !== undefined) {
-        if (onPage(event.key === "PageUp" ? "up" : "down")) {
-          event.preventDefault();
-        }
-      } else if (event.key === "/" && onFind !== undefined) {
-        event.preventDefault();
-        onFind();
       }
     }
   }
@@ -708,8 +729,11 @@ export function Dock(props: {
             ref={inputRef}
             placeholder={placeholder(facts, narrow)}
             rows={1}
-            value={text}
-            onInput={(event) => setText(event.currentTarget.value)}
+            value={draft.current}
+            onInput={({currentTarget: box, isComposing}) => {
+              record(box.value);
+              followCaret(box, isComposing);
+            }}
             onKeyDown={onKeyDown}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}

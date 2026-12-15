@@ -1,10 +1,13 @@
 package io.github.joshsymonds.orrery.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,6 +23,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextIndent
@@ -43,22 +47,42 @@ fun MarkdownBody(
     fontSize: TextUnit = TextUnit.Unspecified,
     fontWeight: FontWeight? = null,
     firstIndent: TextUnit = TextUnit.Unspecified,
+    response: String? = null,
+    live: Boolean = false,
 ) {
     val size = if (fontSize.isSpecified) fontSize else OrreryTokens.Type.body.fontSize
-    Blocks(blocks, modifier, BodyStyle(color, size, fontWeight), firstIndent)
+    Blocks(blocks, modifier, BodyStyle(color, size, fontWeight, live), firstIndent, response)
 }
 
-private class BodyStyle(val color: Color, val size: TextUnit, val weight: FontWeight?)
+private data class BodyStyle(val color: Color, val size: TextUnit, val weight: FontWeight?, val live: Boolean)
 
 // firstIndent, when specified, indents the first line of the first block when that block is a paragraph, so what the
 // caller draws at its start leads the paragraph's first line.
 @Composable
-private fun Blocks(blocks: List<MdBlock>, modifier: Modifier, style: BodyStyle, firstIndent: TextUnit = TextUnit.Unspecified) {
+private fun Blocks(
+    blocks: List<MdBlock>,
+    modifier: Modifier,
+    style: BodyStyle,
+    firstIndent: TextUnit = TextUnit.Unspecified,
+    response: String? = null,
+) {
     Column(modifier = modifier.fillMaxWidth()) {
+        // Leave the full width to a leading diagram, code block or table.
+        val beside = blocks.firstOrNull() is MdBlock.Paragraph || blocks.firstOrNull() is MdBlock.Heading
+        if (response != null && !beside) {
+            CopyButton(response, "Copy response", Modifier.align(Alignment.End))
+        }
         blocks.forEachIndexed { index, block ->
             val gap = if (index == 0) 0.dp else gapBetween(blocks[index - 1], block)
             val indent = if (index == 0) firstIndent else TextUnit.Unspecified
-            Leading(block.lead, style, Modifier.padding(top = gap)) { Block(block, style, indent) }
+            if (index == 0 && response != null && beside) {
+                Row {
+                    Leading(block.lead, style, Modifier.weight(1f)) { Block(block, style, indent) }
+                    CopyButton(response, "Copy response")
+                }
+            } else {
+                Leading(block.lead, style, Modifier.padding(top = gap)) { Block(block, style, indent) }
+            }
         }
     }
 }
@@ -87,7 +111,7 @@ private fun Leading(lead: Int, style: BodyStyle, modifier: Modifier, content: @C
 @Composable
 private fun Block(block: MdBlock, style: BodyStyle, firstIndent: TextUnit) {
     when (block) {
-        is MdBlock.Paragraph -> FindText(
+        is MdBlock.Paragraph -> MediaText(
             text = block.text,
             color = style.color,
             fontSize = style.size,
@@ -98,7 +122,7 @@ private fun Block(block: MdBlock, style: BodyStyle, firstIndent: TextUnit) {
                 LocalTextStyle.current
             },
         )
-        is MdBlock.Heading -> FindText(
+        is MdBlock.Heading -> MediaText(
             text = block.text,
             color = OrreryTokens.Prose.heading,
             style = headingStyle(block.level),
@@ -111,7 +135,7 @@ private fun Block(block: MdBlock, style: BodyStyle, firstIndent: TextUnit) {
                 fontWeight = style.weight,
                 softWrap = false,
             )
-            FindText(
+            MediaText(
                 text = block.text,
                 modifier = Modifier.weight(1f),
                 color = style.color,
@@ -119,7 +143,7 @@ private fun Block(block: MdBlock, style: BodyStyle, firstIndent: TextUnit) {
                 fontWeight = style.weight,
             )
         }
-        is MdBlock.Code -> CodeBlock(block)
+        is MdBlock.Code -> CodeBlock(block, style.live)
         is MdBlock.Table -> TableBlock(block)
         is MdBlock.Quote -> Box(
             modifier = Modifier
@@ -129,7 +153,7 @@ private fun Block(block: MdBlock, style: BodyStyle, firstIndent: TextUnit) {
                 }
                 .padding(start = OrreryTokens.Space.twelve),
         ) {
-            Blocks(block.blocks, Modifier, BodyStyle(OrreryTokens.Ink.two, style.size, style.weight))
+            Blocks(block.blocks, Modifier, style.copy(color = OrreryTokens.Ink.two))
         }
         is MdBlock.Rule -> Box(
             modifier = Modifier
@@ -145,46 +169,64 @@ private fun Block(block: MdBlock, style: BodyStyle, firstIndent: TextUnit) {
 private fun headingStyle(level: Int): TextStyle =
     if (level <= 2) OrreryTokens.Type.title else OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold)
 
-/** Unwrapped code in a surface box that pans sideways on its own; the language sits small in the corner. */
 @Composable
-private fun CodeBlock(block: MdBlock.Code) {
-    Box(
+private fun CopyButton(text: String, label: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    IconButton(
+        glyph = Glyph.CLIPBOARD,
+        description = label,
+        modifier = modifier,
+        onClick = {
+            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, text))
+        },
+    )
+}
+
+/** Keep the controls outside the scrolling text and reveal source for Find. */
+@Composable
+private fun CodeBlock(block: MdBlock.Code, live: Boolean) {
+    val diagram = block.language.equals("mermaid", ignoreCase = true)
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(OrreryTokens.Radius.two))
-            .background(OrreryTokens.Surface.side),
+            .background(OrreryTokens.Surface.well),
     ) {
-        FindText(
-            text = block.drawn,
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(
-                    start = OrreryTokens.Space.twelve,
-                    end = OrreryTokens.Space.twelve,
-                    top = if (block.language.isEmpty()) {
-                        OrreryTokens.Space.eight + OrreryTokens.Space.two
-                    } else {
-                        OrreryTokens.Space.sixteen + OrreryTokens.Space.four
-                    },
-                    bottom = OrreryTokens.Space.eight + OrreryTokens.Space.two,
-                ),
-            color = OrreryTokens.Ink.one,
-            style = OrreryTokens.Type.code,
-            softWrap = false,
-        )
-        if (block.language.isNotEmpty()) {
-            Text(
-                text = block.language,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = OrreryTokens.Space.four, end = OrreryTokens.Space.eight + OrreryTokens.Space.two),
-                color = OrreryTokens.Ink.four,
-                style = OrreryTokens.Type.small,
-                maxLines = 1,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (block.language.isEmpty()) {
+                Spacer(Modifier.weight(1f))
+            } else {
+                Text(
+                    text = block.language,
+                    modifier = Modifier.weight(1f).padding(start = OrreryTokens.Space.twelve),
+                    color = OrreryTokens.Ink.three,
+                    style = OrreryTokens.Type.small,
+                    maxLines = 1,
+                )
+            }
+            CopyButton(block.code, if (diagram) "Copy diagram" else "Copy code")
+        }
+        if (diagram && !live && block.drawn.spanStyles.isEmpty()) {
+            Diagram(block.code) { CodeSource(block) }
+        } else {
+            CodeSource(block)
         }
     }
+}
+
+@Composable
+private fun CodeSource(block: MdBlock.Code) {
+    FindText(
+        text = block.drawn,
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = OrreryTokens.Space.twelve)
+            .padding(bottom = OrreryTokens.Space.twelve),
+        color = OrreryTokens.Ink.one,
+        style = OrreryTokens.Type.code,
+        softWrap = false,
+    )
 }
 
 /** An aligned grid, each column as wide as its widest cell, that pans sideways on its own when wide. */
@@ -203,7 +245,7 @@ private fun TableGrid(table: MdBlock.Table, style: TextStyle) {
         content = {
             table.rows.forEachIndexed { r, row ->
                 row.forEach { cell ->
-                    FindText(
+                    MediaText(
                         text = cell,
                         color = OrreryTokens.Ink.one,
                         style = style,

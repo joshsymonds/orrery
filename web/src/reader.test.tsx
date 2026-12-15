@@ -348,7 +348,7 @@ test("a reply draws its markdown as elements inside .reply: a list, a code block
     (container) => {
       assert.equal(container.querySelectorAll(".reader > .t > .body > .reply > ul > li").length, 2);
       assert.equal(
-        container.querySelector(".reader > .t > .body > .reply > pre > code")?.textContent,
+        container.querySelector(".reader > .t > .body > .reply > .code-block > pre > code")?.textContent,
         "let x = a < b && c;",
       );
       assert.equal(container.querySelector(".reader > .t > .body > .reply strong")?.textContent, "bold");
@@ -1503,32 +1503,35 @@ test("ReaderPaging: paging up from the bottom unpins the reader, so a later rend
   });
 });
 
-test("ReaderPaging: paging up to the top calls onOlder when older items exist", () => {
+test("ReaderPaging: get older history two screens ahead without waiting for the top", () => {
   const holder: { handle: ReaderHandle | null } = { handle: null };
   const asked = { count: 0 };
   return withScrollingReader(pagedProps(withOlder(heldItems(1, 20), asked), holder), (container) => {
     const reader = readerOf(container);
-    reader.scrollTop = viewportPixels;
-
-    assert.equal(handleOf(holder).page("up"), true);
-    assert.equal(asked.count, 0, "a page that stops short of the top asks for nothing");
-
-    assert.equal(handleOf(holder).page("up"), true);
-    assert.equal(reader.scrollTop, 0, "the second page reaches the top");
-    assert.equal(asked.count, 1, "the reader at its top asks for the page before its oldest item");
+    reader.scrollTop = 3 * viewportPixels;
+    handleOf(holder).page("up");
+    assert.equal(asked.count, 0);
+    handleOf(holder).page("up");
+    assert.ok(reader.scrollTop > 0);
+    assert.equal(asked.count, 1);
   });
 });
 
-test("ReaderPaging: under 760 px a page does nothing and returns false, leaving scrollTop alone", () => {
+test("ReaderPaging: under 760 px page the document and fetch earlier history from its position", () => {
   const holder: { handle: ReaderHandle | null } = { handle: null };
-  return withScrollingReader(pagedProps(readerProps(heldItems(1, 20)), holder), (container) => {
+  const asked = { count: 0 };
+  return withScrollingReader(pagedProps(withOlder(heldItems(1, 20), asked), holder), (container) => {
     const reader = readerOf(container);
-    reader.scrollTop = 900;
     window.innerWidth = 759;
-
-    assert.equal(handleOf(holder).page("up"), false, "a page up under 760 px is left to the browser");
-    assert.equal(handleOf(holder).page("down"), false, "a page down under 760 px is left to the browser");
-    assert.equal(reader.scrollTop, 900, "neither page moved the reader");
+    stubPageScroll(1000).scrollTo(700);
+    const page = document.documentElement;
+    assert.equal(asked.count, 0);
+    assert.equal(handleOf(holder).page("up"), true);
+    assert.equal(page.scrollTop, 700 - viewportPixels + pageOverlap);
+    assert.equal(asked.count, 1);
+    assert.equal(handleOf(holder).page("end"), true);
+    assert.equal(page.scrollTop, 700);
+    assert.equal(reader.scrollTop, reader.scrollHeight - viewportPixels);
   });
 });
 
@@ -1553,7 +1556,7 @@ test("a tool item is one line of its name and input, and its input draws as text
       assert.equal(rowTexts(container).length, 1);
       const line = container.querySelector(".call");
       assert.ok(line !== null, "the call draws a line");
-      assert.ok(line.textContent?.includes("Bash"));
+      assert.ok(line.textContent?.includes("Shell"));
       assert.equal(line.querySelector(".in")?.textContent, "curl https://example.test/a");
       assert.equal(line.querySelector("a") === null, true, "the input draws no link");
     },
@@ -1765,13 +1768,13 @@ test("ToolTrail: three tool calls fold to one line with a dot per call, which op
       const fold = foldOf(container);
       assert.equal(rowTexts(container).length, 1, "the run is one row");
       assert.equal(fold.querySelector("b")?.textContent, "3 tool calls");
-      assert.equal(fold.querySelector(".names")?.textContent, "Read ×2, Bash");
+      assert.equal(fold.querySelector(".names")?.textContent, "Read ×2, Shell");
       assert.deepEqual(dotClasses(fold), ["dot ok", "dot ok", "dot ok"], "one dot per call, each ok, as all succeeded");
       assert.doesNotMatch(fold.textContent ?? "", /[✓✗]/, "the fold draws no ✓ or ✗ of its own");
       assert.equal(container.querySelectorAll(".call").length, 0, "no call line until the fold is clicked");
 
       await clickControl(fold);
-      assert.deepEqual(openedCalls(container), ["Read a.txt", "Read b.txt", "Bash make"]);
+      assert.deepEqual(openedCalls(container), ["Read a.txt", "Read b.txt", "Shell make"]);
       assert.equal(container.querySelector("div.calls .result") === null, true, "each call still folds its own result");
 
       const [firstLine] = container.querySelectorAll<HTMLButtonElement>("div.calls .call");
@@ -1848,7 +1851,7 @@ test("ToolTrail: a click opens a failed run to a line per call, and the failed c
     },
     async (container) => {
       await clickControl(foldOf(container));
-      assert.deepEqual(openedCalls(container), ["Bash rm -rf build", "Read a.txt", "Bash make"], "a line per call");
+      assert.deepEqual(openedCalls(container), ["Shell rm -rf build", "Read a.txt", "Shell make"], "a line per call");
       const lines = [...container.querySelectorAll<HTMLElement>("div.calls .call")];
       assert.equal(lines[0].querySelector(".fail")?.textContent, "✗", "the failed call's line keeps its ✗");
       assert.equal(container.querySelectorAll("div.calls .fail").length, 1, "only the failed line is marked");
@@ -3614,10 +3617,9 @@ test("Shapes: an earlier page that failed is a line above the rows, and its Try 
       assert.equal(first?.textContent, "could not load earlier messages: pane sends unreadable Try again");
       const retry = first?.querySelector<HTMLButtonElement>("button");
       assert.ok(retry !== null && retry !== undefined, "the line has a Try again");
-      // A reader at its top asks for the earlier page as it draws, so the click is counted from what it asked before.
-      const before = asked;
+      assert.equal(asked, 0, "a failed page waits for an explicit retry");
       await clickControl(retry);
-      assert.equal(asked, before + 1, "Try again asks for the earlier page");
+      assert.equal(asked, 1, "Try again asks for the earlier page");
     },
   );
 });
@@ -3695,4 +3697,32 @@ test("StepEndFacts: a step end with no facts draws no facts line, and uncounted 
       "no file or line count is drawn when they were not counted",
     );
   });
+});
+
+test("Shell combines both providers and expands a clipped Codex preview to the original invocation and output", () => {
+  const command = "/run/current-system/sw/bin/zsh -lc 'git status\necho " + "x".repeat(220) + "'";
+  const call = toolItem("commandExecution", "c", command.slice(0, 200).replace("\n", " "));
+  call.command = command;
+  const items = [call, resultItem("c", "clean"), callItem("b", "make"), toolItem("Read", "r", "Makefile")];
+  return withReader({ conversation: conversation({ items }), seenAt: 100, open: false }, async (container) => {
+    const fold = foldOf(container);
+    assert.equal(fold.querySelector(".names")?.textContent, "Shell ×2, Read");
+    await clickControl(fold);
+    const line = foldLine(container);
+    assert.equal(line.querySelector("b")?.textContent, "Shell");
+    assert.equal(line.querySelector(".in")?.textContent, command.slice(command.indexOf("git"), -1));
+    await clickControl(line);
+    assert.equal(line.querySelector(".in")?.textContent, command);
+    assert.equal(line.nextElementSibling?.textContent, "clean");
+    await clickControl(line);
+    assert.ok(!line.textContent?.includes("zsh"));
+  });
+});
+
+test("finding text beyond the shell preview opens the running invocation", () => {
+  const call = toolItem("commandExecution", "a", "/bin/zsh -lc 'echo");
+  call.command = "/bin/zsh -lc 'echo\nneedle'";
+  const items = [call];
+  return withReader({ conversation: conversation({ items }), seenAt: 100, open: false, find: findProps(items, "needle", 0) },
+    (container) => assert.equal(container.querySelector(".invocation mark.current")?.textContent, "needle"));
 });

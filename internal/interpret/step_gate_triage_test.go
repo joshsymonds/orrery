@@ -283,3 +283,32 @@ func TestGateSendBackKeyLinesReachTheTriage(t *testing.T) {
 		t.Errorf("return check of a quote of the whole output's key line = %q, want none", failures)
 	}
 }
+
+func TestSiblingRefreshGateTriage(t *testing.T) {
+	t.Parallel()
+	rig := newStepGateRig(t, roleFile(t, claudeRole(roleTriage)), "done", stepGateFlake)
+	ctx := t.Context()
+	epic, err := rig.s.Epic(ctx, stepGateEpic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step, err := rig.s.Step(ctx, stepGateStep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeGit(t, rig.repo, "checkout", "-q", "--detach", rig.base)
+	nodeWrite(t, rig.repo, "pkg/fixture.go", "package pkg\n")
+	nodeGit(t, rig.repo, "add", "pkg/fixture.go")
+	nodeGit(t, rig.repo, "commit", "-qm", "repair sibling fixture")
+	epic.Candidate = nodeGit(t, rig.repo, "rev-parse", "HEAD")
+	facts, err := rig.triage.facts(ctx, epic, step, rig.failure())
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := triagePrompt(facts)
+	for _, want := range []string{epic.Candidate, "change_get", "needs_context", "pkg/fixture.go"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("triage missing %q", want)
+		}
+	}
+}

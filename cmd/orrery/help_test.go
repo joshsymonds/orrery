@@ -22,6 +22,7 @@ func TestHelpFlagPrintsUsageAndExitsZero(t *testing.T) {
 		{"routes", "--help"},
 		{"routes", "import", "--help"},
 		{"plan", "get", "--help"},
+		{"plan", "trace", "--help"},
 		{"plan", "decide", "--help"},
 		{"change", "--help"},
 		{"change", "get", "--help"},
@@ -43,6 +44,9 @@ func TestHelpFlagPrintsUsageAndExitsZero(t *testing.T) {
 			}
 			if !strings.Contains(stdout.String(), "fleet validate --explain .orrery/fleet.toml") {
 				t.Error("missing fleet validation usage")
+			}
+			if !strings.Contains(stdout.String(), "plan trace") {
+				t.Error("missing proof trace usage")
 			}
 			if stdout.String() != usageText {
 				t.Errorf("stdout = %q, want the usage text", stdout.String())

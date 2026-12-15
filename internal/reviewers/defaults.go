@@ -22,6 +22,8 @@ var securityRole string
 //go:embed roles/release.md
 var releaseRole string
 
+const scopeRefusal = "The cumulative effect materially departs from the owner agreement or threatens an accepted guarantee without owner authorization."
+
 // defaultsSource names the first layer in the errors a default reviewer's entry would raise.
 const defaultsSource = "orrery defaults"
 
@@ -54,8 +56,12 @@ func Defaults() []Entry {
 		{
 			Name:    "conformance",
 			Stage:   []string{StageEpic},
-			MustNot: []string{"The change does something the contract did not ask for."},
-			Prompt:  new(conformanceRole), Model: new("sonnet"), Tools: readOnlyTools(), Verify: new(true),
+			MustNot: []string{"The change does something the contract did not ask for.", scopeRefusal},
+			Prompt:  new(conformanceRole),
+			Model:   new("claude-fable-5-2[1m]"),
+			Effort:  new("high"),
+			Tools:   readOnlyTools(),
+			Verify:  new(true),
 		},
 		{
 			Name:  "integration",
@@ -65,7 +71,7 @@ func Defaults() []Entry {
 					"that another task's change relies on.",
 			},
 			Prompt: new(integrationRole),
-			Model:  new("chatgpt/astra"),
+			Model:  new("gpt-6.3-astra"), Harness: new("codex"),
 			Effort: new("medium"),
 			Tools:  readOnlyTools(),
 			Verify: new(true),
@@ -76,7 +82,11 @@ func Defaults() []Entry {
 			MustNot: []string{
 				"The change introduces a security, data-loss or resource failure with a reachable precondition.",
 			},
-			Prompt: new(securityRole), Model: new("sonnet"), Tools: readOnlyTools(), Verify: new(true),
+			Prompt: new(securityRole),
+			Model:  new("claude-opus-5-5[1m]"),
+			Effort: new("high"),
+			Tools:  readOnlyTools(),
+			Verify: new(true),
 		},
 		{
 			// Verify is off: a refusal is taken as the reviewer's verdict, since no verifier runs for a release.
@@ -84,6 +94,7 @@ func Defaults() []Entry {
 			Stage: []string{StageRelease},
 			MustNot: []string{
 				"The candidate carries a clear danger to the release's destination that the contract did not anticipate.",
+				scopeRefusal,
 			},
 			Prompt: new(releaseRole), Model: new("opus"), Tools: readOnlyTools(), Verify: new(false),
 		},
@@ -117,4 +128,22 @@ func Generate(rs []Reviewer, exclusions []string) []Reviewer {
 		out[i].MustNot = slices.Concat(out[i].MustNot, added)
 	}
 	return out
+}
+
+// IsLegacyIntegration reports whether the entire inline definition matches the
+// built-in integration reviewer stored before native routing. The old format
+// lacks a default-tools bit. Fail closed on any variation, including other tools.
+func IsLegacyIntegration(agent, agents string) bool {
+	legacy := Reviewer{
+		Name:   "integration",
+		Model:  "chatgpt/astra",
+		Effort: "medium",
+		Prompt: integrationRole,
+		Tools:  readOnlyTools(),
+	}
+	if agent != legacy.AgentName() {
+		return false
+	}
+	expected, err := legacy.Agents()
+	return err == nil && agents == expected
 }

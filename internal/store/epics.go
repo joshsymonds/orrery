@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -111,6 +112,10 @@ type ChangeRow struct {
 	ReleaseTag string
 	Report     EpicReport
 	Workflow   EpicWorkflow
+	// ProofPin is nil for work prepared without a proof declaration.
+	ProofPin      *proof.Pin
+	ProofStages   *proof.StagePin
+	WriterUpgrade *WriterUpgrade
 	// Landing is the time the epic landed: it reached a shipped phase. It is the zero time until the epic has landed.
 	Landing time.Time
 
@@ -329,6 +334,9 @@ func insertEpic(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow) er
 		WorkflowSha256: row.Workflow.SHA256, PhaseAt: row.Created.Unix(), Steerer: row.Steerer, Host: row.Host,
 	}); err != nil {
 		return fmt.Errorf("insert epic %s: %w", row.ID, err)
+	}
+	if err = insertProofPin(ctx, queries, row); err != nil {
+		return fmt.Errorf("pin proof of %s: %w", row.ID, err)
 	}
 	if err = insertEpicSections(ctx, queries, row); err != nil {
 		return fmt.Errorf("insert sections of epic %s: %w", row.ID, err)
@@ -613,6 +621,9 @@ func readEpicOf(ctx context.Context, queries *sqlcgen.Queries, head sqlcgen.Epic
 		return ChangeRow{}, fmt.Errorf("read report of epic %s: %w", row.ID, err)
 	}
 	row.Report = report
+	if err = loadProofPin(ctx, queries, &row); err != nil {
+		return ChangeRow{}, fmt.Errorf("read proof pin of %s: %w", row.ID, err)
+	}
 	if err = loadEpicSections(ctx, queries, &row); err != nil {
 		return ChangeRow{}, fmt.Errorf("read sections of epic %s: %w", row.ID, err)
 	}

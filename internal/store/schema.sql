@@ -1792,7 +1792,7 @@ CREATE TABLE command_runs (
     stdout_from INTEGER NOT NULL DEFAULT 0,
     stderr_from INTEGER NOT NULL DEFAULT 0,
     ended INTEGER
-);
+, source_stamp TEXT NOT NULL DEFAULT '');
 CREATE TABLE "process_runs" (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL CHECK (kind IN ('step gate', 'node check', 'capture', 'release step', 'implementer command', 'command')),
@@ -2197,6 +2197,229 @@ CREATE TABLE process_execution (
     run INTEGER PRIMARY KEY REFERENCES process_runs(id) ON DELETE CASCADE,
     readings_pb BLOB NOT NULL
 );
+CREATE TABLE usage_account_revision (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    revision INTEGER NOT NULL
+);
+CREATE TRIGGER usage_llm_accounts_insert AFTER INSERT ON llm_accounts
+BEGIN
+    UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
+END;
+CREATE TRIGGER usage_llm_accounts_update AFTER UPDATE ON llm_accounts
+WHEN OLD.id IS NOT NEW.id OR OLD.name IS NOT NEW.name OR OLD.provider IS NOT NEW.provider
+    OR OLD.kind IS NOT NEW.kind OR OLD.seat IS NOT NEW.seat
+BEGIN
+    UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
+END;
+CREATE TRIGGER usage_llm_accounts_delete AFTER DELETE ON llm_accounts
+BEGIN
+    UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
+END;
+CREATE TRIGGER usage_account_default_insert AFTER INSERT ON account_default
+WHEN NEW.account != ''
+BEGIN
+    UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
+END;
+CREATE TRIGGER usage_account_default_update AFTER UPDATE ON account_default
+WHEN OLD.account != NEW.account
+BEGIN
+    UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
+END;
+CREATE TRIGGER usage_account_default_delete AFTER DELETE ON account_default
+WHEN OLD.account != ''
+BEGIN
+    UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
+END;
+CREATE TABLE proof_pins (
+    change_id TEXT PRIMARY KEY NOT NULL REFERENCES epics(id),
+    version INTEGER NOT NULL CHECK (version > 0),
+    git_object TEXT NOT NULL CHECK (git_object <> ''),
+    sha256 TEXT NOT NULL CHECK (sha256 <> ''),
+    pin_json BLOB NOT NULL CHECK (length(pin_json) > 0)
+) WITHOUT ROWID;
+CREATE TABLE proof_writes (
+    seq INTEGER PRIMARY KEY,
+    change_id TEXT NOT NULL REFERENCES epics(id),
+    write_id TEXT NOT NULL CHECK (write_id <> ''),
+    digest TEXT NOT NULL CHECK (digest <> ''),
+    previous INTEGER NOT NULL CHECK (previous >= 0),
+    delivery_snapshot TEXT NOT NULL,
+    UNIQUE(change_id, write_id),
+    UNIQUE(change_id, previous)
+);
+CREATE INDEX proof_writes_history ON proof_writes(change_id, seq);
+CREATE TABLE proof_records (
+    id TEXT PRIMARY KEY NOT NULL CHECK (id <> ''),
+    write_seq INTEGER NOT NULL REFERENCES proof_writes(seq),
+    version INTEGER NOT NULL CHECK (version > 0),
+    kind TEXT NOT NULL CHECK (kind <> ''),
+    request_id TEXT NOT NULL,
+    contract TEXT NOT NULL,
+    contract_version INTEGER NOT NULL,
+    plan INTEGER NOT NULL,
+    requirement TEXT NOT NULL,
+    record_pb BLOB NOT NULL CHECK (length(record_pb) > 0)
+) WITHOUT ROWID;
+CREATE INDEX proof_records_page ON proof_records(write_seq, id);
+CREATE INDEX proof_records_claim ON proof_records(contract, contract_version, plan, requirement, write_seq);
+CREATE INDEX proof_records_request ON proof_records(request_id, write_seq);
+CREATE TABLE proof_links (
+    id TEXT PRIMARY KEY NOT NULL REFERENCES proof_records(id),
+    from_id TEXT NOT NULL REFERENCES proof_records(id),
+    to_id TEXT NOT NULL REFERENCES proof_records(id),
+    relation TEXT NOT NULL CHECK (relation <> ''),
+    CHECK (from_id <> to_id),
+    UNIQUE(from_id, relation, to_id)
+) WITHOUT ROWID;
+CREATE INDEX proof_links_reverse ON proof_links(to_id, relation, from_id);
+CREATE TABLE proof_outputs (
+    observation_id TEXT NOT NULL REFERENCES proof_records(id),
+    run TEXT NOT NULL REFERENCES evidence_runs(id),
+    kind TEXT NOT NULL CHECK (kind <> ''),
+    name TEXT NOT NULL,
+    PRIMARY KEY (observation_id, run, kind, name)
+) WITHOUT ROWID;
+CREATE INDEX proof_outputs_run ON proof_outputs(run, name, kind);
+CREATE TRIGGER proof_pins_insert BEFORE INSERT ON proof_pins
+WHEN EXISTS (SELECT 1 FROM proof_pins WHERE change_id = NEW.change_id)
+BEGIN SELECT RAISE(ABORT, 'proof pin already exists'); END;
+CREATE TRIGGER proof_pins_update BEFORE UPDATE ON proof_pins
+BEGIN SELECT RAISE(ABORT, 'immutable proof pin'); END;
+CREATE TRIGGER proof_pins_delete BEFORE DELETE ON proof_pins
+BEGIN SELECT RAISE(ABORT, 'immutable proof pin'); END;
+CREATE TRIGGER proof_writes_insert BEFORE INSERT ON proof_writes
+WHEN NEW.previous <> COALESCE((SELECT MAX(seq) FROM proof_writes WHERE change_id = NEW.change_id), 0)
+  OR EXISTS (SELECT 1 FROM proof_writes WHERE change_id = NEW.change_id AND write_id = NEW.write_id)
+  OR NEW.seq <> COALESCE((SELECT MAX(seq) FROM proof_writes), 0) + 1
+BEGIN SELECT RAISE(ABORT, 'stale or duplicate proof write'); END;
+CREATE TRIGGER proof_writes_update BEFORE UPDATE ON proof_writes
+BEGIN SELECT RAISE(ABORT, 'immutable proof write'); END;
+CREATE TRIGGER proof_writes_delete BEFORE DELETE ON proof_writes
+BEGIN SELECT RAISE(ABORT, 'immutable proof write'); END;
+CREATE TRIGGER proof_records_insert BEFORE INSERT ON proof_records
+WHEN EXISTS (SELECT 1 FROM proof_records WHERE id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'proof record already exists'); END;
+CREATE TRIGGER proof_records_update BEFORE UPDATE ON proof_records
+BEGIN SELECT RAISE(ABORT, 'immutable proof record'); END;
+CREATE TRIGGER proof_records_delete BEFORE DELETE ON proof_records
+BEGIN SELECT RAISE(ABORT, 'immutable proof record'); END;
+CREATE TRIGGER proof_links_insert BEFORE INSERT ON proof_links
+WHEN EXISTS (SELECT 1 FROM proof_links WHERE id = NEW.id OR
+    (from_id = NEW.from_id AND relation = NEW.relation AND to_id = NEW.to_id))
+BEGIN SELECT RAISE(ABORT, 'proof link already exists'); END;
+CREATE TRIGGER proof_links_update BEFORE UPDATE ON proof_links
+BEGIN SELECT RAISE(ABORT, 'immutable proof link'); END;
+CREATE TRIGGER proof_links_delete BEFORE DELETE ON proof_links
+BEGIN SELECT RAISE(ABORT, 'immutable proof link'); END;
+CREATE TRIGGER proof_outputs_insert BEFORE INSERT ON proof_outputs
+WHEN EXISTS (SELECT 1 FROM proof_outputs WHERE observation_id = NEW.observation_id
+    AND run = NEW.run AND kind = NEW.kind AND name = NEW.name)
+BEGIN SELECT RAISE(ABORT, 'proof output already exists'); END;
+CREATE TRIGGER proof_outputs_update BEFORE UPDATE ON proof_outputs
+BEGIN SELECT RAISE(ABORT, 'immutable proof output'); END;
+CREATE TRIGGER proof_outputs_delete BEFORE DELETE ON proof_outputs
+BEGIN SELECT RAISE(ABORT, 'immutable proof output'); END;
+CREATE TABLE proof_runs (
+    work_id TEXT NOT NULL CHECK (work_id <> ''),
+    generation INTEGER NOT NULL CHECK (typeof(generation) = 'integer' AND generation > 0),
+    isolation TEXT NOT NULL CHECK (isolation <> ''),
+    reservation TEXT NOT NULL CHECK (reservation <> ''),
+    source_id TEXT NOT NULL REFERENCES proof_records(id),
+    manifest_id TEXT NOT NULL REFERENCES proof_records(id),
+    attempt_id TEXT UNIQUE REFERENCES proof_records(id),
+    warden_request TEXT UNIQUE,
+    warden_work TEXT,
+    warden_attempt TEXT,
+    run TEXT UNIQUE REFERENCES evidence_runs(id),
+    state TEXT NOT NULL CHECK (state IN ('reserved','running','retired')),
+    PRIMARY KEY (work_id, generation)
+) WITHOUT ROWID;
+CREATE UNIQUE INDEX proof_runs_live ON proof_runs(isolation, reservation) WHERE state <> 'retired';
+CREATE UNIQUE INDEX proof_runs_owner ON proof_runs(work_id) WHERE state <> 'retired';
+CREATE TRIGGER proof_runs_generation BEFORE INSERT ON proof_runs
+WHEN NEW.generation <> COALESCE((SELECT max(generation) FROM proof_runs WHERE work_id = NEW.work_id), 0) + 1
+BEGIN
+    SELECT RAISE(ABORT, 'invalid proof generation');
+END;
+CREATE TRIGGER proof_runs_identity BEFORE UPDATE ON proof_runs
+WHEN OLD.work_id <> NEW.work_id OR OLD.generation <> NEW.generation
+    OR OLD.isolation <> NEW.isolation OR OLD.reservation <> NEW.reservation
+    OR OLD.source_id <> NEW.source_id OR OLD.manifest_id <> NEW.manifest_id
+    OR (OLD.attempt_id IS NOT NULL AND OLD.attempt_id IS NOT NEW.attempt_id)
+    OR OLD.state = 'retired' OR (OLD.state = 'running' AND NEW.state = 'reserved')
+BEGIN
+    SELECT RAISE(ABORT, 'immutable proof run identity');
+END;
+CREATE TABLE proof_run_members (
+    work_id TEXT NOT NULL,
+    generation INTEGER NOT NULL,
+    member TEXT NOT NULL CHECK (member <> ''),
+    PRIMARY KEY (work_id, generation, member),
+    FOREIGN KEY (work_id, generation) REFERENCES proof_runs(work_id, generation)
+) WITHOUT ROWID;
+CREATE TABLE proof_run_consumers (
+    work_id TEXT NOT NULL,
+    generation INTEGER NOT NULL,
+    member TEXT NOT NULL,
+    consumer_key BLOB NOT NULL CHECK (length(consumer_key) > 0),
+    request_record TEXT NOT NULL REFERENCES proof_records(id),
+    detached INTEGER NOT NULL DEFAULT 0 CHECK (detached IN (0,1)),
+    PRIMARY KEY (work_id, generation, member, consumer_key),
+    FOREIGN KEY (work_id, generation, member) REFERENCES proof_run_members(work_id, generation, member)
+) WITHOUT ROWID;
+CREATE TABLE proof_run_events (
+    event_id TEXT PRIMARY KEY NOT NULL CHECK (event_id <> ''),
+    work_id TEXT NOT NULL,
+    generation INTEGER NOT NULL,
+    write_seq INTEGER NOT NULL REFERENCES proof_writes(seq),
+    FOREIGN KEY (work_id, generation) REFERENCES proof_runs(work_id, generation)
+) WITHOUT ROWID;
+CREATE TABLE proof_run_results (
+    work_id TEXT NOT NULL,
+    generation INTEGER NOT NULL,
+    member TEXT NOT NULL,
+    observation_id TEXT NOT NULL REFERENCES proof_records(id),
+    PRIMARY KEY (work_id, generation, member, observation_id),
+    FOREIGN KEY (work_id, generation, member) REFERENCES proof_run_members(work_id, generation, member)
+) WITHOUT ROWID;
+CREATE TABLE proof_placements (
+    work_id TEXT NOT NULL,
+    generation INTEGER NOT NULL,
+    capture TEXT NOT NULL UNIQUE REFERENCES evidence_captures(id),
+    checkpoint BLOB NOT NULL,
+    PRIMARY KEY (work_id, generation),
+    FOREIGN KEY (work_id, generation) REFERENCES proof_runs(work_id, generation)
+) WITHOUT ROWID;
+CREATE INDEX command_runs_caller ON command_runs(caller, id);
+CREATE TABLE proof_activations (
+    activation_key TEXT PRIMARY KEY NOT NULL CHECK (activation_key <> ''),
+    change_id TEXT NOT NULL REFERENCES proof_pins(change_id),
+    candidate TEXT NOT NULL CHECK (candidate <> ''),
+    identity_json BLOB NOT NULL CHECK (length(identity_json) > 0),
+    provisional INTEGER NOT NULL CHECK (provisional IN (0,1)),
+    retired_reason TEXT CHECK (retired_reason <> '')
+) WITHOUT ROWID;
+CREATE INDEX proof_activation_change ON proof_activations(change_id, candidate);
+CREATE TABLE proof_stage_progress (
+    stage_key TEXT NOT NULL CHECK (stage_key <> ''),
+    activation_key TEXT NOT NULL REFERENCES proof_activations(activation_key),
+    stage TEXT NOT NULL CHECK (stage <> ''),
+    gate TEXT NOT NULL,
+    obligation TEXT NOT NULL CHECK (obligation <> ''),
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    disposition TEXT NOT NULL CHECK (disposition IN
+        ('requested','outstanding','inapplicable','superseded','settled')),
+    explanation TEXT NOT NULL,
+    request_id TEXT REFERENCES proof_records(id),
+    decision_id TEXT REFERENCES proof_records(id),
+    application_id TEXT REFERENCES proof_records(id),
+    verdict_id TEXT REFERENCES proof_records(id),
+    revalidation_id TEXT REFERENCES proof_records(id),
+    CHECK (disposition <> 'inapplicable' OR (length(trim(explanation)) > 0 AND decision_id IS NOT NULL)),
+    CHECK (disposition <> 'settled' OR
+        (request_id IS NOT NULL AND application_id IS NOT NULL AND verdict_id IS NOT NULL)),
+    PRIMARY KEY (stage_key, obligation, revision)
+) WITHOUT ROWID;
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -2344,6 +2567,12 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (228,24
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (229,243,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (230,244,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (231,245,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (232,246,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (233,247,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (234,248,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (235,249,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (236,250,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (25,24,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (26,25,1);
@@ -2429,3 +2658,4 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (98,97,
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (99,98,1);
 INSERT INTO "pending_notice_ids" ("id", "high") VALUES (1,0);
 INSERT INTO "fleet_ruling_head" ("singleton", "generation") VALUES (1,0);
+INSERT INTO "usage_account_revision" ("id", "revision") VALUES (1,1);

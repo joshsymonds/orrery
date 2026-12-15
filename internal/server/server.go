@@ -223,6 +223,8 @@ type Config struct {
 	StageCommands enginev1connect.StageClient
 	// DeliveryCommands forwards Delivery and Designs.Begin as the owner, or nil for unavailable.
 	DeliveryCommands orreryv1connect.DeliveryClient
+	// Proofs forwards read-only proof inspection to the controller, or nil for unavailable.
+	Proofs orreryv1connect.ProofsClient
 	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
 	// Remove, and Routes.Replace forward the owner's commands to, or nil, which answers unavailable.
 	AccountCommands enginev1connect.AccountsClient
@@ -282,6 +284,7 @@ func New(cfg Config) (http.Handler, error) {
 		sendTimeout, cfg.Shutdown, cfg.HandlerOptions...,
 	)
 	mux.Handle(sessionsPath, sessions)
+	mux.Handle(imagePath, conversationImages{cfg, hostName})
 	eventsPath, events := newEventsHandler(cfg.Sessions, changes, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...)
 	mux.Handle(eventsPath, events)
 	controlPath, control := newControlHandler(
@@ -290,6 +293,7 @@ func New(cfg Config) (http.Handler, error) {
 	)
 	mux.Handle(controlPath, control)
 	epicsPath, evidencePath, contractsPath, designsPath, deliveryPath := registerEpicServices(mux, cfg, now)
+	proofsPath := mountProofs(mux, cfg)
 	accountsPath, pinsPath, routesPath, usagePath := registerAccountServices(mux, cfg, hostName)
 	stepsPath, stepsService := newStepsHandler(
 		cfg.Steps, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
@@ -317,9 +321,9 @@ func New(cfg Config) (http.Handler, error) {
 		mux.Handle("/", newPageHandler(cfg.Web))
 	}
 	connectPaths := []string{
-		sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, panesPath,
+		imagePath, sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, panesPath,
 		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, pinsPath,
-		routesPath, blueprintsPath, projectsPath, fieldPath, devicesPath, inboxPath, deliveryPath,
+		routesPath, blueprintsPath, projectsPath, fieldPath, devicesPath, inboxPath, deliveryPath, proofsPath,
 	}
 	guard := deviceGuard{devices: cfg.Devices, logger: deviceLogger(cfg.Logger)}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -406,7 +410,8 @@ func registerAccountServices(mux *http.ServeMux, cfg Config, hostName string) (s
 // headers.
 func newPageHandler(web fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob: https: http:; "+
+			"frame-ancestors 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.NotFound(w, r)
@@ -425,6 +430,12 @@ func newPageHandler(web fs.FS) http.Handler {
 		if err != nil {
 			http.Error(w, "internal server error", http.StatusInternalServerError)
 			return
+		}
+		// Only the isolated Mermaid document can be framed by the reader. Its
+		// generated SVG needs inline styles, but no network data or app access.
+		if name == "diagram.html" {
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; "+
+				"style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox allow-scripts")
 		}
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))
 	})

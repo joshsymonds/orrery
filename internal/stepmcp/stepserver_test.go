@@ -9,11 +9,11 @@ import (
 	"testing"
 )
 
-// stepToolsListFixture is the tools array of the step server's tools/list reply: the twenty-four step tools, each with the
+// stepToolsListFixture is the tools array of the step server's tools/list reply: the twenty-five step tools, each with the
 // Director's description and input schema.
 const stepToolsListFixture = "testdata/step_tools_list.json"
 
-// stepToolNames returns the twenty-four tools a step session is served, in name order.
+// stepToolNames returns the twenty-five tools a step session is served, in name order.
 func stepToolNames() []string {
 	return []string{
 		"change_get",
@@ -31,6 +31,7 @@ func stepToolNames() []string {
 		"machine_now",
 		"plan_decide",
 		"plan_get",
+		"proof_get",
 		"run_estimates",
 		"step_check",
 		"step_list",
@@ -82,8 +83,8 @@ func sortedToolNames(tools []listedTool) []string {
 	return names
 }
 
-// TestStepMCPServerToolsListEqualsTheFixture checks that the step server's tools/list names exactly the twenty-four step
-// tools, that the committed fixture names the same twenty-four, and that each served tool has the fixture's description
+// TestStepMCPServerToolsListEqualsTheFixture checks that the step server's tools/list names exactly the twenty-five step
+// tools, that the committed fixture names the same twenty-five, and that each served tool has the fixture's description
 // and input schema.
 func TestStepMCPServerToolsListEqualsTheFixture(t *testing.T) {
 	t.Parallel()
@@ -196,7 +197,7 @@ func TestStepMCPServerInstructionsAreItsOwnAndFitTheBound(t *testing.T) {
 	}
 	for _, name := range []string{
 		"step_start", "evidence_capture", "step_status", "step_result", "step_check", "step_list", "change_get",
-		"evidence_get", "evidence_list", "plan_get", "plan_decide",
+		"evidence_get", "evidence_list", "plan_get", "plan_decide", "proof_get",
 	} {
 		if !strings.Contains(step, name) {
 			t.Errorf("step instructions do not name %s", name)

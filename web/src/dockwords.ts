@@ -1,3 +1,4 @@
+import { toolName, toolSummary } from "./shell";
 import { clock } from "./reader";
 
 // The words the web dock says, as pure functions of its facts. Times are unix seconds. Android says the same words in
@@ -103,7 +104,7 @@ function shortTool(tool: DockTool | null): string {
     return "";
   }
   const at = tool.name.lastIndexOf("__");
-  return at < 0 ? tool.name : tool.name.slice(at + 2);
+  return at < 0 ? toolName(tool.name) : tool.name.slice(at + 2);
 }
 
 // plain is a state line with no tool, clock or control beyond the given ones.
@@ -117,7 +118,7 @@ function running(word: string, facts: DockFacts, clockText: string): StateLine {
     tone: "working",
     word,
     tool: shortTool(facts.tool),
-    what: facts.tool?.arg || "thinking",
+    what: facts.tool?.arg ? toolSummary(facts.tool.name, facts.tool.arg, "preview") : "thinking",
     clock: clockText,
     control: "interrupt",
   };

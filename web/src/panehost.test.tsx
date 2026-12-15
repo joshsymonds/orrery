@@ -32,7 +32,7 @@ function fakeServe(host: string): FakeServe {
       if (path === panesListPath) {
         return json({ panes: [pane(host)] });
       }
-      if (path === sessionsListPath) {
+      if (path === sessionsListPath || path === "/orrery.v1.Sessions/ListHeadless") {
         return json({ sessions: [], seq: "0" });
       }
       if (path === panesWatchPath) {

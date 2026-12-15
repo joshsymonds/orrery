@@ -198,8 +198,9 @@ class MainActivitySteerMenuTest {
         ).id
     }
 
-    private fun launch(): ActivityController<MainActivity> {
+    private fun launch(epic: Boolean = false): ActivityController<MainActivity> {
         val intent = Intent(context, MainActivity::class.java)
+        if (epic) intent.putExtra(io.github.joshsymonds.orrery.push.PushNotifier.EXTRA_EPIC, EPIC_ID)
         return Robolectric.buildActivity(MainActivity::class.java, intent).setup().also { launched += it }
     }
 
@@ -239,11 +240,9 @@ class MainActivitySteerMenuTest {
         Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, scale)
     }
 
-    /** Launches the app and opens the epic from the home list, then waits for its screen to draw its title row. */
+    /** Launches the app and opens the epic from its notification, then waits for its screen to draw its title row. */
     private fun openEpic() {
-        launch()
-        awaitNode(hasTestTag("hung:epic:$EPIC_ID"))
-        composeRule.onNodeWithTag("hung:epic:$EPIC_ID").performClick()
+        launch(epic = true)
         awaitNode(hasTestTag("epic-more"))
     }
 

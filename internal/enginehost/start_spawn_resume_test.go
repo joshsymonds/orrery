@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -66,28 +67,47 @@ type startSpawnOutcome struct {
 	err    error
 }
 
-// startSpawnEvent records a delivery or a return. A single FIFO preserves their order even if both are ready before the test reads.
+// startSpawnEvent is one thing the test observes of the first host call: the Work the remote host took, or the outcome the
+// Keeper returned for the call.
 type startSpawnEvent struct {
 	work    *fleetv1.Work
 	outcome *startSpawnOutcome
 }
 
-// startSpawnKeeper observes only the first call so later calls can finish without a reader during cleanup.
+// startSpawnKeeper observes only the first call. The events of that call reach the test on events, unbuffered, in the order
+// they are made: the Work when the host takes it, then the outcome once the Keeper returns. Each hand-off waits until the test
+// reads it, unless the test has already observed the call and closed observed, when it passes at once. So a later call can
+// finish without a reader during cleanup, and no responder is left blocked.
 type startSpawnKeeper struct {
 	fleethost.Keeper
-	called  atomic.Bool
-	arrived chan startSpawnArrival
-	events  chan startSpawnEvent
+	called   atomic.Bool
+	arrived  chan startSpawnArrival
+	events   chan startSpawnEvent
+	observed chan struct{}
 }
 
-// CallHost records the first arrival and queues its outcome behind any preceding delivery.
+// newStartSpawnObserver returns a startSpawnKeeper with no Keeper, for a test that hands events to it directly.
+func newStartSpawnObserver() *startSpawnKeeper {
+	return &startSpawnKeeper{events: make(chan startSpawnEvent), observed: make(chan struct{})}
+}
+
+// hand passes ev to the test: it waits until the test reads ev, or until the test has observed the first call.
+func (k *startSpawnKeeper) hand(ev startSpawnEvent) {
+	select {
+	case k.events <- ev:
+	case <-k.observed:
+	}
+}
+
+// CallHost reports the first arrival, hands its outcome to the test behind any Work the host takes first, and returns the
+// Keeper's outcome. Later calls go straight to the Keeper.
 func (k *startSpawnKeeper) CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	if k.called.Swap(true) {
 		return k.Keeper.CallHost(ctx, host, work)
 	}
 	k.arrived <- startSpawnArrival{work: work, starting: startctx.Starting(ctx)}
 	res, err := k.Keeper.CallHost(ctx, host, work)
-	k.events <- startSpawnEvent{outcome: &startSpawnOutcome{result: res, err: err}}
+	k.hand(startSpawnEvent{outcome: &startSpawnOutcome{result: res, err: err}})
 	return res, err
 }
 
@@ -130,9 +150,10 @@ func newStartSpawnRig(t *testing.T) *startSpawnRig {
 		},
 	})
 	rig.calls = startSpawnKeeper{
-		Keeper:  rig.keeper,
-		arrived: make(chan startSpawnArrival, 1),
-		events:  make(chan startSpawnEvent, 2),
+		Keeper:   rig.keeper,
+		arrived:  make(chan startSpawnArrival, 1),
+		events:   make(chan startSpawnEvent),
+		observed: make(chan struct{}),
 	}
 	rig.remote = fleethost.New(fleethost.Config{
 		Name: startSpawnHost, Keeper: &rig.calls, Clock: startSpawnClock{}, Logger: slog.New(slog.DiscardHandler),
@@ -201,10 +222,10 @@ func (rig *startSpawnRig) openTake() {
 	}()
 }
 
-// answer records the first delivery before Report can unblock the caller.
+// answer hands the first Work to the test before Report can unblock the caller.
 func (rig *startSpawnRig) answer(resp *fleetv1.TakeResponse) error {
 	work := resp.GetWork()
-	rig.sent.Do(func() { rig.calls.events <- startSpawnEvent{work: work} })
+	rig.sent.Do(func() { rig.calls.hand(startSpawnEvent{work: work}) })
 	_, err := rig.keeper.Report(rig.take, startSpawnHost, &fleetv1.ReportRequest{
 		Body: &fleetv1.ReportRequest_Result{Result: &fleetv1.Result{
 			Id: work.GetId(), Ok: false, Detail: startSpawnAnswer,
@@ -213,8 +234,11 @@ func (rig *startSpawnRig) answer(resp *fleetv1.TakeResponse) error {
 	return err
 }
 
-// firstAnswer returns nil Work if the call returned before delivery, without waiting for a delivery that may never come.
+// firstAnswer reads the first call's events in the order they were made: the Work the host took, then the call's outcome, or
+// only the outcome when the call returned before any Work. Then it closes observed, so later hand-offs pass at once. It returns
+// nil Work if the call returned before delivery.
 func (k *startSpawnKeeper) firstAnswer() (*fleetv1.Work, *startSpawnOutcome) {
+	defer close(k.observed)
 	first := <-k.events
 	if first.outcome != nil {
 		return nil, first.outcome
@@ -222,28 +246,80 @@ func (k *startSpawnKeeper) firstAnswer() (*fleetv1.Work, *startSpawnOutcome) {
 	return first.work, (<-k.events).outcome
 }
 
+// TestStartSpawnAnswerOrder checks the order the test observes the first host call's Work and outcome in, under synctest, so
+// each hand-off is observed as blocked or finished by the bubble rather than by a wall clock.
 func TestStartSpawnAnswerOrder(t *testing.T) {
 	t.Parallel()
-	work := &fleetv1.Work{Id: "first"}
-	answer := &startSpawnOutcome{result: &fleetv1.Result{Id: work.GetId(), Detail: startSpawnAnswer}}
 	t.Run("both-ready", func(t *testing.T) {
 		t.Parallel()
-		k := startSpawnKeeper{events: make(chan startSpawnEvent, 2)}
-		k.events <- startSpawnEvent{work: work}
-		k.events <- startSpawnEvent{outcome: answer}
-		if got, outcome := k.firstAnswer(); got != work || outcome != answer {
-			t.Fatalf("got (%v, %v), want delivered Work and its answer", got, outcome)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			k := newStartSpawnObserver()
+			work := &fleetv1.Work{Id: "first"}
+			answer := &startSpawnOutcome{result: &fleetv1.Result{Id: work.GetId(), Detail: startSpawnAnswer}}
+			// Both hand-offs are pending before the test reads: the Work first, then the outcome.
+			go k.hand(startSpawnEvent{work: work})
+			synctest.Wait()
+			go k.hand(startSpawnEvent{outcome: answer})
+			synctest.Wait()
+			got, outcome := k.firstAnswer()
+			if got != work || outcome != answer {
+				t.Fatalf("got (%v, %v), want delivered Work and its answer", got, outcome)
+			}
+			t.Logf("both-ready: observed Work %s, then its answer %s", got.GetId(), outcome.result.GetDetail())
+		})
 	})
 	t.Run("premature-return", func(t *testing.T) {
 		t.Parallel()
-		k := startSpawnKeeper{events: make(chan startSpawnEvent, 2)}
-		refusal := &startSpawnOutcome{err: context.Canceled}
-		k.events <- startSpawnEvent{outcome: refusal}
-		k.events <- startSpawnEvent{work: work}
-		if got, outcome := k.firstAnswer(); got != nil || outcome != refusal {
-			t.Fatalf("got (%v, %v), want refusal despite later delivery", got, outcome)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			k := newStartSpawnObserver()
+			work := &fleetv1.Work{Id: "late"}
+			refusal := &startSpawnOutcome{err: context.Canceled}
+			// The call returns before any Work: its refusal is the first event observed.
+			go k.hand(startSpawnEvent{outcome: refusal})
+			synctest.Wait()
+			got, outcome := k.firstAnswer()
+			if got != nil || outcome != refusal {
+				t.Fatalf("got (%v, %v), want refusal despite later delivery", got, outcome)
+			}
+			// After the refusal and the observer's teardown, a later delivery passes at once: nothing waits for a reader.
+			delivered := make(chan struct{})
+			go func() {
+				k.hand(startSpawnEvent{work: work})
+				close(delivered)
+			}()
+			synctest.Wait()
+			select {
+			case <-delivered:
+			default:
+				t.Fatalf("a delivery after the refusal blocked with no reader")
+			}
+			t.Logf("premature-return: observed refusal %v, then a later delivery passed without a reader", outcome.err)
+		})
+	})
+	t.Run("delayed-observer", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			k := newStartSpawnObserver()
+			work := &fleetv1.Work{Id: "delayed"}
+			result := &fleetv1.Result{Id: work.GetId(), Detail: startSpawnAnswer}
+			var handed atomic.Bool
+			// The responder hands its Work, then its outcome, and the observer has not read anything yet.
+			go func() {
+				k.hand(startSpawnEvent{work: work})
+				handed.Store(true)
+				k.hand(startSpawnEvent{outcome: &startSpawnOutcome{result: result}})
+			}()
+			synctest.Wait()
+			if handed.Load() {
+				t.Fatalf("the Work was handed before the observer read it")
+			}
+			got, outcome := k.firstAnswer()
+			if got != work || outcome.result != result || outcome.err != nil {
+				t.Fatalf("got (%v, %v), want the delayed Work and its answer", got, outcome)
+			}
+			t.Logf("delayed-observer: Work %s was held until observed, then answered %s",
+				got.GetId(), outcome.result.GetDetail())
+		})
 	})
 }
 

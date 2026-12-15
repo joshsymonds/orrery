@@ -293,6 +293,9 @@ func TestSteelmanDiscoveryChallengesFragmentation(t *testing.T) {
 	for _, phrase := range []string{
 		"one coherent, independently deliverable and verifiable outcome of any size",
 		"Challenge gratuitous fragmentation",
+		"inside a single Change",
+		"first safe use",
+		"proof requires one release",
 		"name the contracts, the outcome they share and the evidence for combining them",
 		"one agreement", "plan_get", "canonical Requirement", "Change", "plan_decide",
 		"Internal parallelism is not a reason to split a contract",

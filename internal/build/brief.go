@@ -36,6 +36,15 @@ const gateNeededRule = "Gate-needed change: when the gate or the Capture cannot 
 	"skip goes to the floor reviewer. For a gate-needed change in a file outside the owned files, declare that file " +
 	"in declared_files with its reason, as the owned files rule says."
 
+const writerHistoryHint = `Use command_metrics {"part":"writer"} for queued, running and recent writer commands. ` +
+	"Compare launch source observations before inferring repetition. They exclude ignored files, environment and remote copies. " +
+	"Matching observations are hints only, never proof."
+
+const siblingHint = `Check change_get part tasks ({"part":"tasks"} with this Change id) before returning done or retrying an expensive check. ` +
+	"If a sibling may have fixed a failure or changed a dependency, compare your base with the current candidate " +
+	"(otherwise stored base) using git diff and read the task and evidence. For a relevant fix, preserve your work and " +
+	"request a refresh via needs_context with the task number, commits and reason. Do not merge it yourself."
+
 // heavyCommandsRule is the brief's line on a build, a test suite or any other command longer than one shell call: it
 // runs as `orrery command run`, which waits for a machine with room, prints the command's output and exits with the
 // command's exit status.
@@ -180,7 +189,7 @@ func BriefAfter(
 	lines = append(lines,
 		fmt.Sprintf("This worktree keeps any earlier work on this task. Read `git status` and "+
 			"`git log --oneline %s..HEAD` first, and continue from what is there.", task.Build.Base),
-		heavyCommandsRule,
+		heavyCommandsRule, writerHistoryHint, siblingHint,
 		"Finish every command you start before you return: run nothing in the background and wait on no monitor. "+
 			"Ending your turn is your return.",
 	)
@@ -476,9 +485,7 @@ func GateChangeItems(changes []store.GateChange) []string {
 
 // EpicDeclaredHeading heads the list of the gate-needed changes an epic's tasks declared in the prompts of its
 // epic-stage reviewers and verifiers, and says when such a change is in scope.
-const EpicDeclaredHeading = "Gate-needed changes the epic's tasks declared (each is in scope, though the contract " +
-	"does not name it, when that task's gate or evidence could not pass without it and it is no larger than that " +
-	"need):"
+const EpicDeclaredHeading = "Task claims of gate necessity (verify independently against the owner agreement):"
 
 // EpicGateChangeItems returns the gate-needed changes each task of tasks that has not failed declared, as
 // `T<seq> <path>: <reason>`, in task order and then in declared order.

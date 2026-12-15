@@ -31,6 +31,7 @@ data class StreamedConversation(
     val queued: List<QueuedItem> = emptyList(),
     val unsent: List<String> = emptyList(),
     val blocking: BlockingCall? = null,
+    val oldest: Long = 0L,
 )
 
 /**
@@ -40,6 +41,7 @@ data class StreamedConversation(
  */
 fun StreamedConversation.shownItems(): List<ConversationItem> {
     val hidden = (queued.map { it.promptId } + unsent).toSet()
+    if (hidden.isEmpty()) return conversation.items
     return conversation.items.filterNot { it.kind == "prompt" && it.promptId.isNotEmpty() && it.promptId in hidden }
 }
 
@@ -49,10 +51,10 @@ fun StreamedConversation.shownItems(): List<ConversationItem> {
  * replaces the unfinished set with its own, even an empty one. A set state replaces origin, goal, waiting, context, pane,
  * request, background, the interrupt facts, pending and blocking while a null state keeps what is held. Every delta
  * replaces the queued set with its own. The unsent set grows by the prompt ids of the delta's canceled and discarded
- * messages and keeps the ones it held. Items are trimmed to the newest [keep]. The result takes the delta's transcript
+ * messages and keeps the ones it held. The live reader retains the pages it has loaded. The result takes the delta's transcript
  * and seq.
  */
-fun StreamedConversation?.applyDelta(delta: ConversationDelta, keep: Int = 50): StreamedConversation {
+fun StreamedConversation?.applyDelta(delta: ConversationDelta): StreamedConversation {
     val held = this
     val state = delta.state
     if (held == null || delta.reset) {
@@ -61,7 +63,7 @@ fun StreamedConversation?.applyDelta(delta: ConversationDelta, keep: Int = 50): 
             seq = delta.seq,
             conversation = Conversation(
                 origin = state?.origin.orEmpty(),
-                items = delta.items.takeLast(keep),
+                items = delta.items,
                 goal = state?.goal.orEmpty(),
                 waiting = state?.waiting ?: emptyList(),
                 context = state?.context,
@@ -77,6 +79,7 @@ fun StreamedConversation?.applyDelta(delta: ConversationDelta, keep: Int = 50): 
             queued = delta.queued,
             unsent = unsentIn(delta.queued),
             blocking = state?.blocking,
+            oldest = delta.oldest,
         )
     }
     val conversation = held.conversation
@@ -85,7 +88,7 @@ fun StreamedConversation?.applyDelta(delta: ConversationDelta, keep: Int = 50): 
         seq = delta.seq,
         conversation = Conversation(
             origin = state?.origin ?: conversation.origin,
-            items = (conversation.items + delta.items).takeLast(keep),
+            items = if (delta.items.isEmpty()) conversation.items else conversation.items + delta.items,
             goal = state?.goal ?: conversation.goal,
             waiting = state?.waiting ?: conversation.waiting,
             context = if (state != null) state.context else conversation.context,
@@ -101,6 +104,7 @@ fun StreamedConversation?.applyDelta(delta: ConversationDelta, keep: Int = 50): 
         queued = delta.queued,
         unsent = held.unsent + unsentIn(delta.queued).filter { it !in held.unsent },
         blocking = if (state != null) state.blocking else held.blocking,
+        oldest = held.oldest,
     )
 }
 

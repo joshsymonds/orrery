@@ -1,3 +1,4 @@
+import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 
@@ -154,7 +155,7 @@ function headWith(links: WorkLinkItem[] | undefined, narrow: boolean): JSX.Eleme
       onFind={noop}
       onHide={noop}
       onShow={noop}
-      menu={{ stripsShown: false, toggleStrips: noop, openWindow: noop, markSeen: noop, archive: null, keys: noop }}
+      menu={{ stripsShown: false, toggleStrips: noop, openWindow: noop, markSeen: noop, archive: null, pin: noop }}
       workLinks={links === undefined ? undefined : { items: links, onOpen: noop, onAll: noop }}
     />
   );
@@ -402,13 +403,6 @@ async function withApp(
   }
 }
 
-// press sends a key to the document, as the owner's key does.
-async function press(key: string): Promise<void> {
-  await act(() => {
-    document.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
-  });
-}
-
 // recordScrolls replaces scrollIntoView on the test window's elements with one that records the element it is called on:
 // happy-dom has no layout, so its own does nothing. The record holds the elements in the order they were scrolled.
 function recordScrolls(t: TestContext): Element[] {
@@ -461,9 +455,7 @@ test("WorkLink: +n holds the list of all the conversation works on as the card s
         all(card, ".hrow.design .dtab .nm").map((name) => name.textContent),
         ["first", "second", "third"],
       );
-      assert.ok(container.querySelector('.inbox .convo-block[data-held="tab"]') !== null, "the conversation's block is the tab");
-      assert.ok(container.querySelector('.inbox .row[data-held="convo"]') !== null, "the conversation's row is the neck");
-      assertNone(container.querySelector('.inbox [data-held="open"]'), "no row is the open one: the list is the whole block");
+      assertNone(container.querySelector(".inbox .design-tab, .inbox .steers"));
       await act(() => all(card, ".hrow.design")[1].click());
       assertNone(container.querySelector('article.held-card[data-kind="designs"]'), "the list is let go");
       assert.ok(
@@ -490,7 +482,7 @@ test("WorkLink: the list's Fold back lets it go, and the conversation is alone a
     },
   ));
 
-test("WorkLink: pressing a design link brings its tab into the inbox", (t) =>
+test("WorkLink: pressing a design link opens the card without adding a tab to the inbox", (t) =>
   withApp(
     t.signal,
     {
@@ -500,14 +492,14 @@ test("WorkLink: pressing a design link brings its tab into the inbox", (t) =>
     },
     async (container) => {
       const scrolled = recordScrolls(t);
-      await press("b");
+      await nav.control('[aria-label="Collapse the inbox"]');
       assertSame(container.querySelector(".panes")?.getAttribute("data-inbox"), "collapsed", "the inbox is collapsed");
       act(() => {
         one(container, '.wlink[title="Open d1"]').click();
       });
       assert.ok(container.querySelector('article.held-card[data-kind="design"]') !== null, "the press holds the design's card");
-      const tab = one(container, '.design-tab[data-key="design:d1"]');
-      assert.deepEqual(scrolled, [tab], "the design's tab is scrolled into view");
+      assertNone(container.querySelector(".inbox .design-tab"));
+      assert.deepEqual(scrolled, []);
     },
   ));
 

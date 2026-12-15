@@ -9,6 +9,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -196,6 +197,23 @@ func (m *Manager) stepSpawn(step StepSession) (spawnSpec, error) {
 		role, agents, err = m.namedStepRole(step)
 		if err != nil {
 			return spawnSpec{}, err
+		}
+	}
+	current := role.Harness
+	role.Harness, role.Model, err = roles.RouteLaunch(m.getenv, current, role.Model)
+	if err != nil {
+		return spawnSpec{}, fmt.Errorf("step routing: %w", err)
+	}
+	if role.Harness != current && step.Agents != "" {
+		var defs map[string]roles.Inline
+		if err = json.Unmarshal([]byte(step.Agents), &defs); err != nil {
+			return spawnSpec{}, fmt.Errorf("native step definition: %w", err)
+		}
+		original := defs[step.Agent]
+		role.Prompt, role.Tools, role.DisallowedTools = original.Prompt, original.Tools, original.DisallowedTools
+		// As for new default reviewers, Codex enforces read-only and receives the schema separately.
+		if step.ReadOnly && step.Role == "epic-reviewer" && reviewers.IsLegacyIntegration(step.Agent, step.Agents) {
+			role.Tools = nil
 		}
 	}
 	sp := spawnSpec{

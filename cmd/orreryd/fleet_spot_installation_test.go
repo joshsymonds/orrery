@@ -3,6 +3,7 @@ package main
 import (
 	"archive/tar"
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -461,22 +462,6 @@ while True:
 	if err = os.Chmod(dir, 0555); err != nil {
 		t.Fatal(err)
 	}
-	ssh := fmt.Sprintf(`#!%s
-import sys,os
-home="%s"
-with open(home+"/calls","a") as calls: calls.write("x")
-assert "-oStrictHostKeyChecking=yes" in sys.argv and "-oUpdateHostKeys=no" in sys.argv and "-oForwardAgent=no" in sys.argv
-assert sys.argv[-2]=="orrery@route"
-key=next(s.split("=",1)[1] for s in sys.argv if s.startswith("-oUserKnownHostsFile="))
-assert open(key).read()=="orrery-spot ssh-ed25519 original\n"
-cmd=sys.argv[-1]
-for sample in ("installation","inventory","devices","counters"):
-    if cmd.endswith(" "+chr(39)+sample+chr(39)):
-        print(open(home+"/"+sample).read())
-        sys.exit(0)
-os.dup2(os.open(home+"/errors",os.O_WRONLY|os.O_CREAT|os.O_APPEND,0o600),2)
-os.execve("/bin/sh",["sh","-c",cmd],{"HOME":home,"PATH":"%s"})
-`, python, g.home, os.Getenv("PATH"))
 	for _, sample := range []string{"installation", "inventory", "devices", "counters"} {
 		data, e := g.probe(t.Context(), hostexec.CommandCall{Argv: []string{sample}})
 		if e != nil {
@@ -486,7 +471,7 @@ os.execve("/bin/sh",["sh","-c",cmd],{"HOME":home,"PATH":"%s"})
 			t.Fatal(e)
 		}
 	}
-	if err = os.WriteFile(g.ssh, []byte(ssh), 0700); err != nil {
+	if err = os.WriteFile(g.ssh, []byte(probeFixture(g.home, os.Getenv("PATH"))), 0700); err != nil {
 		t.Fatal(err)
 	}
 	dirFD, err := os.Open(g.home)
@@ -550,6 +535,262 @@ os.execve("/bin/sh",["sh","-c",cmd],{"HOME":home,"PATH":"%s"})
 			})
 		}
 	})
+}
+
+// probeFixtureScript is the guest's SSH executable. It checks the same options,
+// host, pinned key file and contact count as the interpreter fixture it replaces,
+// serves the four literal probes without starting an interpreter, and runs any
+// other command with the same clean environment and private stderr capture.
+const probeFixtureScript = `#!/bin/sh
+PATH='__PATH__'
+home='__HOME__'
+framing=''
+printf x >> "$home/calls" || exit 1
+has() {
+	want=$1
+	shift
+	for a in "$@"; do
+		if [ "$a" = "$want" ]; then
+			return 0
+		fi
+	done
+	return 1
+}
+has -oStrictHostKeyChecking=yes "$@" && has -oUpdateHostKeys=no "$@" && has -oForwardAgent=no "$@" || exit 1
+key=
+prev=
+last=
+for a in "$@"; do
+	case "$a" in
+	-oUserKnownHostsFile=*) [ -n "$key" ] || key=${a#-oUserKnownHostsFile=} ;;
+	esac
+	prev=$last
+	last=$a
+done
+[ "$prev" = orrery@route ] && [ -n "$key" ] || exit 1
+printf 'orrery-spot ssh-ed25519 original\n' | cmp -s - "$key" || exit 1
+sample=
+case "$last" in
+*" 'installation'") sample=installation ;;
+*" 'inventory'") sample=inventory ;;
+*" 'devices'") sample=devices ;;
+*" 'counters'") sample=counters ;;
+esac
+if [ -n "$sample" ]; then
+	printf '%s' "$framing"
+	cat "$home/$sample"
+	printf '\n'
+	exit 0
+fi
+umask 077
+exec 2>>"$home/errors"
+exec env -i HOME="$home" PATH="$PATH" /bin/sh -c "$last"
+`
+
+// probeFixture returns the guest SSH executable for one home and PATH.
+func probeFixture(home, path string) string {
+	return strings.NewReplacer("__PATH__", path, "__HOME__", home).Replace(probeFixtureScript)
+}
+
+// relayFramed makes a probe fixture write the relay stream byte before each reply.
+func relayFramed(script string) string {
+	return strings.Replace(script, "framing=''", "framing='S'", 1)
+}
+
+// legacyProbeScript is the former interpreter-based guest SSH executable. It is
+// kept only as the baseline that TestFleetR9_SpotProbeFixture measures against.
+func legacyProbeScript(python, home, path string) string {
+	return fmt.Sprintf(`#!%s
+import sys,os
+home="%s"
+with open(home+"/calls","a") as calls: calls.write("x")
+assert "-oStrictHostKeyChecking=yes" in sys.argv and "-oUpdateHostKeys=no" in sys.argv and "-oForwardAgent=no" in sys.argv
+assert sys.argv[-2]=="orrery@route"
+key=next(s.split("=",1)[1] for s in sys.argv if s.startswith("-oUserKnownHostsFile="))
+assert open(key).read()=="orrery-spot ssh-ed25519 original\n"
+cmd=sys.argv[-1]
+for sample in ("installation","inventory","devices","counters"):
+    if cmd.endswith(" "+chr(39)+sample+chr(39)):
+        print(open(home+"/"+sample).read())
+        sys.exit(0)
+os.dup2(os.open(home+"/errors",os.O_WRONLY|os.O_CREAT|os.O_APPEND,0o600),2)
+os.execve("/bin/sh",["sh","-c",cmd],{"HOME":home,"PATH":"%s"})
+`, python, home, path)
+}
+
+const probeKeyLine = "orrery-spot ssh-ed25519 original\n"
+
+// probeHome holds the four sample replies, the pinned key file and the contact
+// record of one guest SSH executable.
+func probeHome(t *testing.T, samples map[string][]byte) string {
+	t.Helper()
+	home := t.TempDir()
+	for name, data := range samples {
+		if err := os.WriteFile(filepath.Join(home, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home, "known_hosts"), []byte(probeKeyLine), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+// probeReply runs one fixed probe exactly as SSHOwner.SpotProbe does: the same
+// options and ProbeCommand text, with the process ending before its output is read.
+func probeReply(ctx context.Context, exe, key, sample string) ([]byte, error) {
+	call, ok := fleetinventory.FixedProbe(sample)
+	if !ok {
+		return nil, errors.New("unknown probe " + sample)
+	}
+	args := []string{
+		"-F", "none", "-oHostKeyAlias=orrery-spot", "-oUserKnownHostsFile=" + key,
+		"-oGlobalKnownHostsFile=none", "-oKnownHostsCommand=none", "-oCheckHostIP=no", "-oProxyCommand=none",
+		"-T", "-a", "-x", "-S", "none", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oUpdateHostKeys=no",
+		"-oVerifyHostKeyDNS=no", "-oClearAllForwardings=yes", "-oForwardAgent=no", "-oForwardX11=no",
+		"-oGSSAPIDelegateCredentials=no", "-oPermitLocalCommand=no", "-oControlMaster=no", "-oTunnel=no",
+		"--", "orrery@route", ft.ProbeCommand(call),
+	}
+	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.Env = []string{}
+	return cmd.Output()
+}
+
+// interpreterCounter returns an executable that appends one byte to starts each time
+// it starts a Python interpreter, then runs the interpreter it was given.
+func interpreterCounter(t *testing.T, dir, starts string) string {
+	t.Helper()
+	path := filepath.Join(dir, "counter")
+	script := "#!/bin/sh\ncase \"$1\" in *python*) printf x >> '" + starts + "' ;; esac\nexec \"$@\"\n"
+	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// countedFixture makes a fixture's shebang start through counter, so the kernel's
+// start of the fixture's interpreter is the one counter records.
+func countedFixture(t *testing.T, script, counter string) string {
+	t.Helper()
+	line, rest, ok := strings.Cut(script, "\n")
+	if !ok || !strings.HasPrefix(line, "#!") {
+		t.Fatal("fixture has no shebang")
+	}
+	return "#!" + counter + " " + strings.TrimPrefix(line, "#!") + "\n" + rest
+}
+
+// countLines counts the one-byte records an SSH executable appends to a file.
+func countLines(t *testing.T, path string) int {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(data)
+}
+
+func TestFleetR9_SpotProbeFixture(t *testing.T) {
+	ctx := t.Context()
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"installation", "inventory", "devices", "counters"}
+	samples := make(map[string][]byte, len(names))
+	for _, name := range names {
+		samples[name] = []byte(`{"sample":"` + name + `","observed":1}`)
+	}
+	path := os.Getenv("PATH")
+
+	// Each fixture's shebang runs through a counter, so every start of a Python
+	// interpreter by that fixture is recorded in its own starts file.
+	legacyHome := probeHome(t, samples)
+	legacyStarts := filepath.Join(legacyHome, "starts")
+	legacy := filepath.Join(legacyHome, "ssh")
+	legacyCounter := interpreterCounter(t, legacyHome, legacyStarts)
+	legacyBody := countedFixture(t, legacyProbeScript(python, legacyHome, path), legacyCounter)
+	if err = os.WriteFile(legacy, []byte(legacyBody), 0700); err != nil {
+		t.Fatal(err)
+	}
+	fixtureHome := probeHome(t, samples)
+	fixtureStarts := filepath.Join(fixtureHome, "starts")
+	counter := interpreterCounter(t, fixtureHome, fixtureStarts)
+	fixture := filepath.Join(fixtureHome, "ssh")
+	if err = os.WriteFile(
+		fixture,
+		[]byte(countedFixture(t, probeFixture(fixtureHome, path), counter)),
+		0700,
+	); err != nil {
+		t.Fatal(err)
+	}
+	relay := filepath.Join(fixtureHome, "relay")
+	if err = os.WriteFile(
+		relay,
+		[]byte(countedFixture(t, relayFramed(probeFixture(fixtureHome, path)), counter)),
+		0700,
+	); err != nil {
+		t.Fatal(err)
+	}
+	fixtureKey := filepath.Join(fixtureHome, "known_hosts")
+	legacyKey := filepath.Join(legacyHome, "known_hosts")
+
+	const rounds = 3
+	for range rounds {
+		for _, name := range names {
+			want := append(bytes.Clone(samples[name]), '\n')
+			old, probeErr := probeReply(ctx, legacy, legacyKey, name)
+			if probeErr != nil || !bytes.Equal(old, want) {
+				t.Fatal("legacy probe reply", name, probeErr)
+			}
+			got, probeErr := probeReply(ctx, fixture, fixtureKey, name)
+			if probeErr != nil || !bytes.Equal(got, want) {
+				t.Fatal("fixture probe reply", name, probeErr)
+			}
+		}
+	}
+	for _, name := range names {
+		want := append([]byte("S"), append(bytes.Clone(samples[name]), '\n')...)
+		got, probeErr := probeReply(ctx, relay, fixtureKey, name)
+		if probeErr != nil || !bytes.Equal(got, want) {
+			t.Fatal("relay probe reply", name, probeErr)
+		}
+	}
+
+	refusedHome := probeHome(t, samples)
+	refusedKey := filepath.Join(refusedHome, "known_hosts")
+	refused := filepath.Join(refusedHome, "ssh")
+	if err = os.WriteFile(
+		refused,
+		[]byte(countedFixture(t, probeFixture(refusedHome, path), counter)),
+		0700,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(refusedKey, []byte("orrery-spot ssh-ed25519 replacement\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		out, probeErr := probeReply(ctx, refused, refusedKey, name)
+		if probeErr == nil || len(out) != 0 {
+			t.Fatal("replacement key served probe", name)
+		}
+	}
+
+	former := countLines(t, legacyStarts)
+	interpreters := countLines(t, fixtureStarts)
+	if former != rounds*len(names) || interpreters != 0 {
+		t.Fatal("interpreter launches former", former, "fixture", interpreters)
+	}
+	t.Logf(
+		"probe-only calls=%d former interpreter launches=%d fixture interpreter launches=%d fixture SSH contacts=%d",
+		rounds*len(names),
+		former,
+		interpreters,
+		countLines(t, filepath.Join(fixtureHome, "calls")),
+	)
 }
 
 func (g *spotGuest) project(t *testing.T, o fleet.Authority) {

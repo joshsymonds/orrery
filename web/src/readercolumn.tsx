@@ -1,5 +1,7 @@
 import type { ComponentChildren, JSX } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { DesktopContext } from "./desktop/context";
+import { ownsRow } from "./desktop/restore";
+import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import * as actions from "./actions";
 import type { Clients, SendOutcome } from "./actions";
@@ -18,7 +20,7 @@ import { Head, type HeadProps } from "./head";
 import { foldOf } from "./headfold";
 import type { HeldMove } from "./held";
 import type { HostSight } from "./hostreach";
-import { type ContractCalls, Reader, type ReaderHandle } from "./reader";
+import { type ContractCalls, JumpToLatest, Reader, type ReaderHandle } from "./reader";
 import type { Row } from "./rows";
 import type { Sending, SentText } from "./sending";
 import { TitleRow } from "./titlerow";
@@ -138,7 +140,7 @@ export interface ReaderColumnProps {
   // The column's dock inputs by row key, and its dock handles, which an Escape calls.
   inputs: { current: Map<string, HTMLTextAreaElement> };
   handles: { current: Map<string, DockHandle> };
-  // The column's reader handle, which an empty dock's Page Up and Page Down page, and the older-page callback the
+  // The column's reader handle, which Page Up, Page Down and End use, and the older-page callback the
   // reader calls at its top.
   reader: { current: ReaderHandle | null };
   older: { current: () => void };
@@ -233,6 +235,8 @@ export function ReaderColumn({
   move = "",
   sight = noHosts,
 }: ReaderColumnProps): JSX.Element {
+  const desktop = useContext(DesktopContext);
+  const view = column === "cursor" && row && ownsRow(desktop, row) ? desktop : undefined;
   const names = columnNames[column];
   const rowKey = row?.key ?? "";
   const stepKey = step?.key ?? "";
@@ -327,6 +331,7 @@ export function ReaderColumn({
       {sheet === undefined && row !== null && (
         <Reader
           conversation={shown}
+          desktop={view}
           seenAt={row.seen}
           now={now}
           open={open}
@@ -337,7 +342,7 @@ export function ReaderColumn({
               ? undefined
               : {
                   after: answered.after,
-                  line: <AskLine state="answered" n={answered.n} name={answered.name} question={answered.question} keyCaps />,
+                  line: <AskLine state="answered" n={answered.n} name={answered.name} question={answered.question} />,
                 }
           }
           onToggleOpen={onToggleOpen}
@@ -366,6 +371,7 @@ export function ReaderColumn({
           step={step.step}
           onToggleOpen={onToggleOpen}
           onOlder={() => older.current()}
+          onNewest={setAtNewest}
           register={(handle) => {
             reader.current = handle;
           }}
@@ -373,11 +379,13 @@ export function ReaderColumn({
         />
       )}
       <div class="send" hidden={sheet !== undefined}>
+        {!atNewest && shown && sheet === undefined && <JumpToLatest reader={reader} />}
         {activity}
         {dockRows(rows, row).map((entry) => (
           <div key={entry.key} class={names.reply} hidden={entry.key !== rowKey}>
             {ended?.(entry) ?? (
               <Dock
+                desktop={entry.key === rowKey ? view : undefined}
                 facts={rowFacts(entry, entry.key === rowKey ? conversation : null, interrupts.has(entry.key))}
                 now={now}
                 send={(text, promptId) => sendRow(entry, text, promptId)}
@@ -386,8 +394,6 @@ export function ReaderColumn({
                 pull={entry.kind === "pane" ? () => actions.pullQueued(clients, entry) : null}
                 newPromptId={actions.newPromptId}
                 register={(handle) => registerHandle(handles, entry.key, handle)}
-                onPage={(direction) => reader.current?.page(direction) ?? false}
-                onFind={() => openFind({ key: entry.key, query: "", current: 0 })}
                 onInterrupt={onInterrupt === undefined ? undefined : () => onInterrupt(entry)}
                 interrupt={interrupt === undefined || entry.kind !== "session" ? undefined : () => interrupt(entry)}
                 resume={
@@ -407,7 +413,10 @@ export function ReaderColumn({
                 }
                 items={entry.key === rowKey ? shown?.items : undefined}
                 pending={entry.key === rowKey ? conversation?.state?.pending : undefined}
-                onSending={(sent) => addSending(entry.key, sent)}
+                onSending={(sent) => {
+                  if (view && entry.key === rowKey) reader.current?.followLatest();
+                  addSending(entry.key, sent);
+                }}
                 settled={(promptId) => clients.outbox.settled(promptId)}
                 onDelivered={(promptId) => deliverSending?.(entry.key, promptId)}
                 onUnsent={(promptId) => retractSending(entry.key, promptId)}
@@ -461,9 +470,7 @@ function askFor(ask: AskCalls, model: AskModel, key: string, now: number, narrow
       phase={view.phase}
       picked={view.picked}
       note={note}
-      keyCaps
       narrow={narrow}
-      numberKeys={false}
       onAnswer={ask.onAnswer}
       onNotNow={ask.onNotNow}
       onBringBack={ask.onBringBack}
@@ -473,7 +480,7 @@ function askFor(ask: AskCalls, model: AskModel, key: string, now: number, narrow
   );
 }
 
-// headState is the state a row's keys read: the state its dock's line draws, so a stream that reads working counts as
+// headState is the state used for interruption: the state its dock's line draws, so a stream that reads working counts as
 // working where the list still says otherwise.
 export function headState(row: Row, conversation: Conversation | null): string {
   return rowFacts(row, conversation, false).state;

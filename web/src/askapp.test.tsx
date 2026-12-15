@@ -1,3 +1,4 @@
+import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -405,13 +406,15 @@ const nineOptionPane = JSON.stringify({
 });
 
 for (const digit of digits) {
-  test(`AskAnswer: key ${digit} answers the conversation's question with option ${digit} in one press`, (t) =>
+  test(`AskAnswer: only clicking option ${digit} answers the conversation`, (t) =>
     withApp(t.signal, [headless({ key: "s1", id: "s1", label: "notes" })], async (container, fake) => {
       await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the session stream");
       fake.emit(fake.callsTo(sessionWatchPath)[0], nineOptionStream);
       await flush();
       assert.ok(askOf(container) !== null, "the Ask is drawn");
       await press(String(digit));
+      assert.deepEqual([...answersSent(fake), ...keysSent(fake)], [], "digits do not answer");
+      await nav.answer(digit);
       await flush();
       assert.deepEqual(
         answersSent(fake),
@@ -420,13 +423,15 @@ for (const digit of digits) {
       );
     }));
 
-  test(`AskAnswer: key ${digit} on a pane sends that digit with the question hash by Panes.SendKeys`, (t) =>
+  test(`AskAnswer: clicking option ${digit} on a pane sends that digit with the question hash by Panes.SendKeys`, (t) =>
     withApp(t.signal, [pane({ key: "a", question: nineOptionPane })], async (container, fake) => {
       await until(t.signal, () => fake.callsTo(paneWatchPath).length === 1, "the pane stream");
       fake.emit(fake.callsTo(paneWatchPath)[0], { transcript: "t1", seq: "1", reset: true, items: [] });
       await flush();
       assert.ok(askOf(container) !== null, "the Ask is drawn");
       await press(String(digit));
+      assert.deepEqual([...answersSent(fake), ...keysSent(fake)], [], "digits do not answer");
+      await nav.answer(digit);
       await flush();
       assert.deepEqual(
         keysSent(fake),
@@ -456,7 +461,7 @@ function pageConvo(container: HTMLElement, key: string): HTMLButtonElement {
 }
 
 for (const digit of digits) {
-  test(`AskAnswer: key ${digit} sends no answer while a project page covers the pane's question, and answers once the page is gone`, (t) =>
+  test(`AskAnswer: key ${digit} sends no answer while a project page covers the pane's question, and clicking answers when the page is gone`, (t) =>
     withApp(t.signal, [pane({ key: "a", question: nineOptionPane })], async (container, fake) => {
       await until(t.signal, () => fake.callsTo(paneWatchPath).length === 1, "the pane stream");
       fake.emit(fake.callsTo(paneWatchPath)[0], { transcript: "t1", seq: "1", reset: true, items: [] });
@@ -475,6 +480,8 @@ for (const digit of digits) {
       assert.equal(projectPage(container), null, "the page is gone");
       assert.ok(askOf(container) !== null, "the Ask is on screen again");
       await press(String(digit));
+      assert.deepEqual([...answersSent(fake), ...keysSent(fake)], [], "digits do not answer");
+      await nav.answer(digit);
       await flush();
       assert.deepEqual(
         keysSent(fake),
@@ -491,7 +498,7 @@ test("AskAnswer: with the inbox collapsed beside a project page, 1 to 9 send no 
     await flush();
     assert.ok(askOf(container) !== null, "the Ask is drawn");
     await click(projectHead(container));
-    await press("b");
+    await nav.control('[aria-label="Collapse the inbox"]');
     await flush();
     assert.ok(projectPage(container) !== null, "the project page covers the reader");
     assert.equal(container.querySelector(".panes")?.getAttribute("data-inbox"), "collapsed", "b collapsed the inbox");
@@ -504,7 +511,7 @@ test("AskAnswer: with the inbox collapsed beside a project page, 1 to 9 send no 
     await click(pageConvo(container, "s1"));
     await flush();
     assert.equal(projectPage(container), null, "the page is gone");
-    await press("5");
+    await nav.answer(5);
     await flush();
     assert.deepEqual(
       answersSent(fake),
@@ -544,7 +551,7 @@ const epicGetReply = {
   ],
 };
 
-test("AskAnswer: with an epic question's Ask in the transcript, key 7 answers the conversation's question and picks nothing in the epic's Ask", (t) =>
+test("AskAnswer: with an epic question's Ask in the transcript, clicking option 7 answers the conversation's question and picks nothing in the epic's Ask", (t) =>
   withApp(t.signal, [headless({ key: "s1", id: "s1", label: "notes" })], async (container, fake) => {
     fake.replies.set(epicGetPath, epicGetReply);
     await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the session stream");
@@ -555,7 +562,7 @@ test("AskAnswer: with an epic question's Ask in the transcript, key 7 answers th
     await flush();
     assert.ok(container.querySelector(".now-block .ask") !== null, "the epic's Ask is drawn in the transcript");
     assert.ok(askOf(container) !== null, "the conversation's Ask is drawn");
-    await press("7");
+    await nav.answer(7);
     await flush();
     assert.deepEqual(
       answersSent(fake),

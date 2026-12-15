@@ -16,6 +16,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/workflow"
 )
@@ -77,6 +78,7 @@ type Store interface {
 	PrepareNode(ctx context.Context, epic, path string, attempt int64, revision, refs string) error
 	RecordNodeResult(ctx context.Context, epic, path string, attempt int64, result string) error
 	CheckNodeRefs(ctx context.Context, epic, path string, attempt int64, tells []store.Tell, at time.Time) error
+	ReleasePolicy(context.Context, string) ([]byte, error)
 	StartRelease(ctx context.Context, epic string, at time.Time) error
 	ReplaceReleaseSteps(ctx context.Context, epic string, steps []store.EpicReleaseStep, then string) error
 	StopRelease(ctx context.Context, epic, path string, attempt int64, reason string, at time.Time) error
@@ -232,6 +234,8 @@ type Reviewers interface {
 // release needs it. StateDir is the state directory release steps' worktrees live under, so a Runner that runs a
 // release step needs it.
 type Config struct {
+	ProofStages proof.StageService
+
 	Store     Store
 	Planner   Planner
 	Builder   Builder
@@ -283,6 +287,8 @@ type Config struct {
 // whose one host drive is under way (see driveHost), which mu guards too, and cancels holds the cancel of each such
 // drive's work. stopped is set once the Runner stops its drives (see stopDrives), after which it starts none.
 type Runner struct {
+	proofStages enginehost.ProofStages
+
 	store      Store
 	planner    Planner
 	builder    Builder
@@ -353,6 +359,8 @@ const builtinEpic = "epic"
 // closure and conclude kinds too when cfg has both Reviewers and Ending.
 func New(cfg Config) *Runner {
 	runner := &Runner{
+		proofStages: enginehost.NewProofStages(cfg.ProofStages),
+
 		store: cfg.Store, planner: cfg.Planner, builder: cfg.Builder, checks: cfg.Checks, evidence: cfg.Evidence,
 		steps: cfg.Steps, reviewers: cfg.Reviewers, ending: cfg.Ending, gatherers: cfg.Gatherers,
 		judges: cfg.Judges, stateDir: cfg.StateDir, hosts: cfg.Hosts, controller: cfg.Controller,
@@ -402,6 +410,9 @@ func New(cfg Config) *Runner {
 	}
 	if runner.logger == nil {
 		runner.logger = slog.New(slog.DiscardHandler)
+	}
+	if checks, ok := cfg.Checks.(*enginehost.NodeChecks); ok {
+		checks.SetReleaseFence(runner.releaseLaunch)
 	}
 	return runner
 }

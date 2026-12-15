@@ -235,7 +235,7 @@ func (p *productionReaders) spotSite(ctx context.Context, binding ft.SpotBinding
 		return none, fleet.ErrCapacityUnavailable
 	}
 	controller, err := p.state.Hosts.Host(p.state.Controller)
-	if err != nil || !sameMachine(ctx, controller, binding.Controller) {
+	if err != nil || !p.state.originMachine(ctx, controller, binding.Controller) {
 		return none, fleet.ErrCapacityUnavailable
 	}
 	for _, site := range policy.Sites {
@@ -338,7 +338,7 @@ func (p *productionReaders) coldRecord(
 		return none, fleet.ErrStaleRuling
 	}
 	controller, err := p.state.Hosts.Host(p.state.Controller)
-	if err != nil || !sameMachine(ctx, controller, policy.Controller) {
+	if err != nil || !p.state.originMachine(ctx, controller, policy.Controller) {
 		return none, fleet.ErrStaleRuling
 	}
 	return p.coldPath(policy, site, origin, approved)

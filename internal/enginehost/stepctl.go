@@ -171,6 +171,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		gateLimit:  row.GateLimit,
 		gateName:   row.GateName,
 		gateSource: row.GateSource,
+		taskStages: s.taskStages,
 		pools:      s.pools,
 		environ:    s.environ,
 		prompt:     row.Prompt,
@@ -274,7 +275,7 @@ var errStepAgentGateRestarted = errors.New("enginehost: an agent gate step is no
 // stepRowRunsAgentGate reports whether row is the row of a step that runs an agent gate: a named gate with no argv, as
 // Start stores an agent gate's step.
 func stepRowRunsAgentGate(row store.StepRow) bool {
-	return row.GateName != "" && len(row.Gate) == 0
+	return row.GateName != "" && len(row.Gate) == 0 && !isTaskGate(row.GateSource)
 }
 
 // readoptAgentGate returns the agent gate of an agent gate step row, as the Steps' ReadoptGate rebuilds it. A nil

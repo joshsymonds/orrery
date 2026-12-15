@@ -91,11 +91,16 @@ func (r *Runner) implementerStart(
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}
 	}
+	policy, err := roles.ReadRouting(profiles.Path)
+	if err != nil {
+		return enginehost.StepStart{}, RoleError{Err: err}
+	}
+	writer := policy.Implementation(task.Writer)
 	var role roles.Role
-	if task.Writer == "" {
+	if writer == "" {
 		role, err = profiles.Get(roleImplementer)
 	} else {
-		role, err = profiles.Writer(task.Writer)
+		role, err = profiles.Writer(writer)
 	}
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}
@@ -124,23 +129,26 @@ func (r *Runner) implementerStart(
 	}
 	prompt := BriefAfter(epic, task, gate, red, redLog, redStderr, task.Build.Failure, previous) + "\n" +
 		knownFailuresBlock(known, knownErr)
-	return enginehost.StepStart{
-		ID:          id,
-		Agent:       role.Name,
-		Prompt:      prompt,
-		Schema:      ImplementerSchema,
-		Workspace:   path,
-		Revision:    task.Build.Base,
-		Owned:       task.Files,
-		CommandGate: &gate,
-		Unjudged:    true,
-		TriageGate:  true,
-		DoneValue:   "done",
-		Epic:        epic.ID,
-		Task:        taskLabel(task.Seq),
-		Purpose:     fmt.Sprintf("Implement %s: %s.", taskLabel(task.Seq), task.Title),
-		Role:        "implementer",
-	}, nil
+	start := enginehost.StepStart{
+		ID:         id,
+		Agent:      role.Name,
+		Prompt:     prompt,
+		Schema:     ImplementerSchema,
+		Workspace:  path,
+		Revision:   task.Build.Base,
+		Owned:      task.Files,
+		Unjudged:   true,
+		TriageGate: true,
+		DoneValue:  "done",
+		Epic:       epic.ID,
+		Task:       taskLabel(task.Seq),
+		Purpose:    fmt.Sprintf("Implement %s: %s.", taskLabel(task.Seq), task.Title),
+		Role:       "implementer",
+	}
+	if bindErr := r.bindTaskGate(ctx, &start, task, gate); bindErr != nil {
+		return enginehost.StepStart{}, bindErr
+	}
+	return start, nil
 }
 
 // previousAttempt returns what the brief of an implementer step of task in epic carries of the implementer step before

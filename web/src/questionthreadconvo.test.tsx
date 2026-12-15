@@ -5,7 +5,7 @@ import { create, fromJson, toJson } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createTransport } from "./client";
 import { FakeInbox } from "./fakeinbox";
 import {
@@ -260,7 +260,7 @@ async function withApp(t: TestContext, reads: Reads, check: (rig: Rig) => Promis
   try {
     await act(() => {
       render(
-        <App rows={[paneRow]} now={now} clients={fake.clients} contracts={[]} designs={[tide]} seenClock={stillClock} />,
+        <ProjectTreeApp rows={[paneRow]} now={now} clients={fake.clients} contracts={[]} designs={[tide]} seenClock={stillClock} />,
         container,
       );
     });

@@ -1,0 +1,302 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { create } from "@bufbuild/protobuf";
+import { createRouterTransport } from "@connectrpc/connect";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { createWorkspaceStore } from "../../../desktop/state";
+import { App } from "../app";
+import { ConversationPlaces, createClients } from "../client";
+import { watchInbox, type InboxClient } from "../inboxtake";
+import { InboxSendResponseSchema, InboxTakeResponseSchema, ReceiptState } from "../gen/orrery/v1/inbox_pb";
+import { SessionsWatchConversationResponseSchema, SayRequestSchema } from "../gen/orrery/v1/orrery_pb";
+import type { Row } from "../rows";
+import { mockTimers } from "../testclock";
+import { installTestDom, removeTestDom } from "../testdom";
+import { DesktopContext, type ViewContext } from "./context";
+import { appId, rowTarget, type Tab, type Workspace } from "./contracts";
+import { desktopRowReads, restoreConversation } from "./restore";
+
+const profile = { service: "https://restore.test", profile: "local" };
+const row: Row = {
+  key: "session:a", kind: "session", id: "a", archiveId: "a", archiveKind: "headless", project: "/project",
+  label: "Same", state: "idle", host: "host", summary: "", question: "", questionHash: "", tool: "",
+  changed: 1, seen: 1, unseen: false, archived: false, putOff: false,
+};
+function tab(id: string): Tab {
+  return {
+    id, copy: "copy-" + id, selectedPane: id, divider: 0.34, label: "Notes", accent: "#abcdef",
+    panes: [{ id, target: rowTarget(row), draft: "draft-" + id, anchor: null, availability: "ready",
+      source: "desktop", opacity: 0.42 }],
+  };
+}
+
+test("DesktopRestore atomic state", async t => {
+  const root = mkdtempSync(join(tmpdir(), "restore-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const first = createWorkspaceStore(root);
+  const second = createWorkspaceStore(root);
+  const pair = tab("pair");
+  pair.panes.push({ ...tab("right").panes[0], source: "solid", anchor: { entry: "entry", offset: -13 } });
+  const next: Workspace = { version: 1, appId, ...profile, revision: 1, windows: [
+    { id: "w1", selected: "pair", tabs: [tab("one"), pair], pins: ["one"], recent: [tab("closed")] },
+    { id: "w2", selected: "two", tabs: [tab("two")], pins: [], recent: [] },
+  ] };
+  const results = await Promise.all([first.compareAndSwap(profile, 0, next),
+    second.compareAndSwap(profile, 0, { ...next, windows: [] })]);
+  assert.deepEqual(results.map(r => r.result), ["committed", "conflict"]);
+  assert.deepEqual(results[1].state, next);
+  const dir = join(root, "workspaces");
+  const file = join(dir, readdirSync(dir)[0]);
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  writeFileSync(file + ".interrupted", "{", { mode: 0o600 });
+  assert.deepEqual(await createWorkspaceStore(root).read(profile), next);
+  assert.equal(await first.read({ ...profile, profile: "other" }), null);
+  await assert.rejects(first.compareAndSwap(profile, 1, { ...next, revision: 2, windows: next.windows.concat(next.windows) }));
+  const inode = statSync(file).ino;
+  await second.compareAndSwap(profile, 1, { ...next, revision: 2 });
+  assert.notEqual(statSync(file).ino, inode);
+  writeFileSync(file, JSON.stringify({ ...next, version: 2 }));
+  await assert.rejects(first.read(profile));
+  await assert.rejects(first.compareAndSwap(profile, 1, { ...next, revision: 2 }));
+});
+
+function fixture(t: TestContext, next?: Promise<void>, oldest = 0n) {
+  mockTimers(t, ["Date", "setTimeout", "setInterval"]);
+  const win = installTestDom();
+  win.innerWidth = 1200;
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(async () => {
+    act(() => render(null, root));
+    await removeTestDom(win);
+  });
+  const clients = createClients(createRouterTransport(() => {}), { storage: null, clock: { now: () => 1 } });
+  const messages: unknown[] = [];
+  clients.inbox.send = async ({ message }) => {
+    messages.push([message?.id, message?.deviceSeq]);
+    return create(InboxSendResponseSchema, { receipt: { id: message?.id, state: ReceiptState.DELIVERED } });
+  };
+  const streams: AbortSignal[] = [];
+  clients.sessions.watchConversation = async function* (request, options) {
+    const signal = options!.signal!;
+    streams.push(signal);
+    yield create(SessionsWatchConversationResponseSchema, {
+      transcript: request.id, seq: 1n, oldest, items: [{ kind: "prompt", text: "warm transcript", time: 1n }],
+    });
+    if (next) {
+      await next;
+      yield create(SessionsWatchConversationResponseSchema, {
+        transcript: request.id, seq: 2n, items: [{ kind: "reply", text: "background update", time: 2n }],
+      });
+    }
+    if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
+  };
+  const tabs = [tab("one"), tab("two")];
+  const app = { rows: [row], now: 1, clients };
+  function view(index: number, selected: number): ViewContext {
+    const tab = tabs[index];
+    const pane = tab.panes[0];
+    return {
+      app, tab, pane, retained: null,
+      owner: selected === index ? { window: "w", tab: tab.id, pane: pane.id, selection: 1 } : null,
+      window: { id: "w", tabs, selected: tabs[selected].id, recent: [], pins: [] },
+      bridge: { scope: { ...profile, window: "w" }, invoke: async () => assert.fail(), subscribe: () => assert.fail() },
+      history: { back() {}, forward() {}, address: { view: "inbox", entry: null }, onAddress() {} },
+      onReading(anchor) { pane.anchor = anchor; }, onDraft(text) { pane.draft = text; },
+      onRename() {}, onDelivery() {},
+    };
+  }
+  const draw = async (selected: number) => {
+    act(() => {
+      render(<>{tabs.map((tab, index) =>
+        <DesktopContext.Provider key={tab.id} value={view(index, selected)}><App {...app} /></DesktopContext.Provider>
+      )}</>, root);
+    });
+    await act(async () => { await Promise.resolve(); });
+  };
+  const input = () => root.querySelector<HTMLTextAreaElement>("[data-retained]:not([hidden]) .dock-input textarea")!;
+  return { root, app, tabs, draw, streams, messages, input };
+}
+
+test("DesktopRestore delayed and reused targets", async t => {
+  const { app, tabs, root, draw } = fixture(t);
+  const begin = desktopRowReads();
+  const delayed = begin();
+  const retry = begin();
+  assert.ok(retry({ complete: true, seq: 3n }));
+  assert.ok(!delayed({ complete: true, seq: 3n }));
+  assert.ok(!begin()({ complete: true, seq: 2n }));
+  const pane = tabs[0].panes[0];
+  const original: Row = { ...row, key: "pane:host:%2", kind: "pane", id: "%2" };
+  pane.target = rowTarget(original);
+  const reused = { ...original, archiveId: "b" };
+  app.rows = [reused];
+  assert.equal(restoreConversation(pane, { ...app, rowsComplete: false }).availability, "pending");
+  await draw(0);
+  assert.match(root.textContent!, /Conversation unavailable/);
+  assert.equal(root.querySelectorAll(".dock-input").length, 0);
+  app.rows = [reused, row];
+  await draw(0);
+  assert.deepEqual(restoreConversation(pane, app), { availability: "ready", row });
+  assert.equal(root.querySelector("textarea")?.value, "draft-one");
+  pane.target = rowTarget({ ...original, archiveId: "" });
+  assert.equal(restoreConversation(pane, { ...app, rows: [original] }).availability, "missing");
+});
+
+test("DesktopRestore drafts and anchors", async t => {
+  const { tabs, draw, input, root } = fixture(t);
+  await draw(0);
+  const box = input();
+  assert.equal(box.value, "draft-one");
+  act(() => {
+    box.value = "edited";
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const reader = root.querySelector<HTMLElement>(".reader")!;
+  const item = reader.querySelector<HTMLElement>("[data-entry]")!;
+  assert.ok(item, reader.innerHTML);
+  Object.defineProperty(reader, "scrollHeight", { value: 1500 });
+  item.getBoundingClientRect = () => new window.DOMRect(0, -23, 100, 90);
+  act(() => { reader.dispatchEvent(new Event("scroll")); });
+  assert.deepEqual(tabs[0].panes[0].anchor, { entry: item.dataset.entry, offset: -23 });
+  assert.equal(tabs[0].panes[0].draft, "edited");
+  await draw(1);
+  assert.equal(input().value, "draft-two");
+  assert.equal(tabs[1].panes[0].anchor, null);
+  act(() => render(null, root));
+  await draw(0);
+  assert.equal(input().value, "edited");
+  assert.equal(root.querySelector(".reader")?.scrollTop, 23);
+});
+
+test("DesktopRestore single delivery", async t => {
+  const { draw, app, messages } = fixture(t);
+  await draw(0);
+  await draw(1);
+  assert.equal(messages.length, 0);
+  const outbox = app.clients.outbox;
+  const locks = { request: async (_name: string, run: () => bigint) => run() } as LockManager;
+  outbox.coordinate(locks);
+  const body = { case: "say" as const, value: create(SayRequestSchema, { id: "a", text: "draft-two", promptId: "p" }) };
+  const sending = outbox.send(body, "p");
+  await Promise.all([sending, outbox.send(body, "p"), draw(0)]);
+  assert.deepEqual(messages, [["p", 1n]]);
+});
+
+test("DesktopRestore paint before response", async t => {
+  const { root, draw, input, streams } = fixture(t);
+  await draw(0);
+  const box = input();
+  await draw(1);
+  assert.ok(box.closest("[hidden]"));
+  assert.notEqual(document.activeElement === box, true);
+  await draw(0);
+  assert.ok(input() === box);
+  assert.match(root.querySelector("[data-retained=one] .reader")!.textContent!, /warm transcript/);
+  assert.equal(streams.length, 2);
+});
+
+test("A short background transcript asks for older pages when first selected", async t => {
+  const { app, draw } = fixture(t, undefined, 1n);
+  let requests = 0;
+  app.clients.sessions.older = () => {
+    requests++;
+    return new Promise(() => {});
+  };
+  await draw(0);
+  assert.equal(requests, 1);
+  await draw(1);
+  assert.equal(requests, 2);
+});
+
+test("Hidden streams stay warm and draw their latest messages on selection", async t => {
+  let send!: () => void;
+  const next = new Promise<void>(resolve => { send = resolve; });
+  const { root, streams, draw } = fixture(t, next);
+  await draw(0);
+  const text = (id: string) => root.querySelector("[data-retained=" + id + "] .reader")!.textContent!;
+  assert.match(text("two"), /warm transcript/);
+  await draw(1);
+  await act(async () => { send(); await next; });
+  await draw(1);
+  assert.doesNotMatch(text("one"), /background update/);
+  assert.match(text("two"), /background update/);
+  await draw(0);
+  assert.match(text("one"), /background update/);
+  assert.equal(streams.length, 2);
+});
+
+test("DesktopRestore resource cleanup", async t => {
+  const { root, draw, streams } = fixture(t);
+  const added = t.mock.method(document, "addEventListener");
+  const removed = t.mock.method(document, "removeEventListener");
+  const balance = () => added.mock.calls.filter(call => call.arguments[0] === "keydown").length -
+    removed.mock.calls.filter(call => call.arguments[0] === "keydown").length;
+  for (const index of [0, 1, 0]) {
+    await draw(index);
+    assert.equal(balance(), 2); // One active App owns conversation seen and Escape.
+    act(() => render(null, root));
+    assert.equal(balance(), 0);
+    assert.ok(streams.every(signal => signal.aborted));
+    assert.equal(root.childElementCount, 0);
+  }
+  assert.equal(streams.length, 6);
+});
+
+test("DesktopRestore one device reader forwards receipts and hands off on close", async t => {
+  mockTimers(t, ["setTimeout"]);
+  let pending = Promise.resolve();
+  const locks = {
+    request(_key: string, _options: LockOptions, run: () => Promise<void>) {
+      pending = pending.then(run);
+      return pending;
+    },
+  } as LockManager;
+  const signals: AbortSignal[] = [];
+  const receipt = create(InboxTakeResponseSchema, {
+    seq: 1n, item: { case: "receipt", value: { id: "pending", state: ReceiptState.DELIVERED } },
+  });
+  let delivered!: () => void;
+  const forwarded = new Promise<void>(resolve => { delivered = resolve; });
+  let switched!: () => void;
+  const handoff = new Promise<void>(resolve => { switched = resolve; });
+  const inbox: InboxClient = {
+    async *take(_, options) {
+      const signal = options!.signal!;
+      signals.push(signal);
+      if (signals.length === 1) yield receipt;
+      else switched();
+      if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
+    },
+    async ack() { return assert.fail("no clock advance"); },
+  };
+  const channels = new Set<BroadcastChannel>();
+  function open(index: number) {
+    const channel = {
+      onmessage: null,
+      close() { channels.delete(channel); },
+      postMessage(data: unknown) {
+        for (const c of channels) if (c !== channel) c.onmessage?.({ data } as MessageEvent);
+      },
+    } as BroadcastChannel;
+    channels.add(channel);
+    return watchInbox(inbox, null, new ConversationPlaces(), item => {
+      if (index === 1 && item.item.case === "receipt" && item.item.value.id === "pending") delivered();
+    }, undefined, { locks, channel });
+  }
+  const first = open(0);
+  const second = open(1);
+  await forwarded;
+  assert.equal(signals.length, 1);
+  first.stop();
+  await handoff;
+  assert.deepEqual(signals.map(signal => signal.aborted), [true, false]);
+  second.stop();
+  await pending;
+  assert.equal(channels.size, 0);
+});

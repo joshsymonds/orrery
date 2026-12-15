@@ -368,3 +368,18 @@ func epicsOf(items []*orreryv1.ConversationItem) []string {
 	}
 	return out
 }
+
+func TestSessionShellCommand(t *testing.T) {
+	t.Parallel()
+	command := "/run/current-system/sw/bin/zsh -lc 'echo " + strings.Repeat("a", 240) + "'"
+	payload, err := json.Marshal(
+		map[string]string{"kind": "tool_call", "name": "commandExecution", "input": `{"command":"` + command + `"}`},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := sessionItem(store.EngineEvent{Kind: store.EventEngineBlock, Payload: string(payload)})
+	if err != nil || !ok || got.GetInput() != command[:200] || got.GetCommand() != command {
+		t.Fatalf("sessionItem = %v, %v, %v", got, ok, err)
+	}
+}

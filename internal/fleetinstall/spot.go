@@ -145,6 +145,107 @@ func (pin LaunchPin) remember(root string, target fleet.CapacityIdentity) error 
 	return nil
 }
 
+// ProvisionalPin binds one launch operation's ready launcher record and its
+// pin before any remote measurement. It names no machine and grants no worker
+// or project authority. It lives apart from the full-target records and is
+// keyed by launch operation alone.
+type ProvisionalPin struct {
+	Identity PremeasureIdentity
+	Pin      LaunchPin
+}
+
+func provisionalID(operation string) string { return "provisional:" + operation }
+
+// ProvisionalLaunchPin reads the ready launcher record and the known_hosts key
+// for the identity, then durably binds them before any probe. A repeat call
+// returns the stored binding only when the pin is unchanged; a changed key is
+// refused rather than replaced.
+func ProvisionalLaunchPin(state, root string, id PremeasureIdentity) (ProvisionalPin, error) {
+	if !id.Valid() || !filepath.IsAbs(state) {
+		return ProvisionalPin{}, errSpot
+	}
+	dir, err := os.OpenRoot(state)
+	if err != nil {
+		return ProvisionalPin{}, errSpot
+	}
+	data, err := dir.ReadFile(filepath.Join("operations", id.LaunchOperation, "record"))
+	hosts, hostErr := dir.ReadFile("known_hosts")
+	target := fleet.CapacityIdentity{LaunchID: id.LaunchOperation, Name: id.Name, ProviderID: id.Instance}
+	if errors.Join(err, hostErr, dir.Close()) != nil || !readyLaunch(data, target, id.Region) {
+		return ProvisionalPin{}, errSpot
+	}
+	key, err := launcherKey(hosts, id.Name)
+	if err != nil {
+		return ProvisionalPin{}, err
+	}
+	bound := ProvisionalPin{id, LaunchPin{id.LaunchOperation, id.Region, id.Instance, id.Name, key}}
+	if saveErr := bound.remember(root); saveErr != nil {
+		return ProvisionalPin{}, saveErr
+	}
+	return bound, nil
+}
+
+func (p ProvisionalPin) remember(root string) error {
+	data, err := json.Marshal(p)
+	if err != nil {
+		return errSpot
+	}
+	_, err = reservePin(root, provisionalID(p.Identity.LaunchOperation), string(data))
+	return err
+}
+
+// LoadProvisional returns the stored binding for the identity after restart.
+// A missing, torn or conflicting record is refused, never rebuilt.
+func LoadProvisional(root string, id PremeasureIdentity) (ProvisionalPin, error) {
+	info, err := os.Lstat(root)
+	if !id.Valid() || !filepath.IsAbs(root) || err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return ProvisionalPin{}, errSpot
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return ProvisionalPin{}, errSpot
+	}
+	data, readErr := dir.ReadFile(pinName(provisionalID(id.LaunchOperation)))
+	if errors.Join(readErr, dir.Close()) != nil {
+		return ProvisionalPin{}, errSpot
+	}
+	var stored ProvisionalPin
+	if json.Unmarshal(data, &stored) != nil || stored.Identity != id ||
+		stored.Pin.Operation != id.LaunchOperation || stored.Pin.Region != id.Region ||
+		stored.Pin.Instance != id.Instance || stored.Pin.Name != id.Name || stored.Pin.Key == "" {
+		return ProvisionalPin{}, errSpot
+	}
+	if again, marshalErr := json.Marshal(stored); marshalErr != nil || string(again) != string(data) {
+		return ProvisionalPin{}, errSpot
+	}
+	return stored, nil
+}
+
+// Agrees reports whether a finalized full-target pin names the same identity
+// and the same key as this provisional binding.
+func (p ProvisionalPin) Agrees(pin LaunchPin, target fleet.CapacityIdentity) bool {
+	return pin == p.Pin && target.LaunchID == p.Identity.LaunchOperation &&
+		target.Generation == p.Identity.Generation && target.Name == p.Identity.Name &&
+		target.ProviderID == p.Identity.Instance && target.Region == p.Identity.Region
+}
+
+// KeyFile binds the provisional key to a private known_hosts file and the
+// equipment origin for premeasurement probes. It grants no worker authority: the
+// file names only the launcher key, and the origin enforces the literal probes.
+func (p ProvisionalPin) KeyFile(root string, origin *fleettransport.OriginSSH) (fleettransport.SSHKey, error) {
+	if origin == nil || origin.Open == nil || !p.Identity.Valid() || !p.Pin.Binds(p.Identity) ||
+		os.MkdirAll(root, 0700) != nil {
+		return fleettransport.SSHKey{}, errSpot
+	}
+	file, err := reservePin(root, "ssh:"+p.Pin.Operation, "orrery-spot "+p.Pin.Key+"\n")
+	if err != nil {
+		return fleettransport.SSHKey{}, err
+	}
+	return fleettransport.SSHKey{Key: p.Pin.Key, File: file, Origin: origin}, nil
+}
+
+func pinName(id string) string { return fmt.Sprintf("spot-%x", sha256.Sum256([]byte(id))) }
+
 // Exclusive creation makes a torn first publication a refusal on restart.
 func reservePin(root, id, content string) (string, error) {
 	info, err := os.Lstat(root)
@@ -161,7 +262,7 @@ func reservePin(root, id, content string) (string, error) {
 
 func writePin(dir *os.Root, root, id, content string) (string, error) {
 	const privateMode = 0600
-	name := fmt.Sprintf("spot-%x", sha256.Sum256([]byte(id)))
+	name := pinName(id)
 	path := filepath.Join(root, name)
 	file, err := dir.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, privateMode)
 	if errors.Is(err, os.ErrExist) {
@@ -663,6 +764,28 @@ func RunOriginSSH(
 	req fleettransport.SSHRequest,
 	stream io.ReadWriteCloser,
 ) error {
+	return runOriginSSH(ctx, dir, executable, req, stream, false)
+}
+
+// RunEquipmentOriginSSH is RunOriginSSH restricted to the literal equipment
+// probes. The origin enforces the restriction; the controller's request is
+// never trusted to choose it.
+func RunEquipmentOriginSSH(
+	ctx context.Context,
+	dir, executable string,
+	req fleettransport.SSHRequest,
+	stream io.ReadWriteCloser,
+) error {
+	return runOriginSSH(ctx, dir, executable, req, stream, true)
+}
+
+func runOriginSSH(
+	ctx context.Context,
+	dir, executable string,
+	req fleettransport.SSHRequest,
+	stream io.ReadWriteCloser,
+	equipment bool,
+) error {
 	login, name, ok := strings.Cut(req.Host, "@")
 	if !ok || login == "" || !launcherName.MatchString(name) || !filepath.IsAbs(dir) {
 		return errSpot
@@ -688,7 +811,11 @@ func RunOriginSSH(
 		probes = append(probes, probe)
 	}
 	pin := fleettransport.SSHKey{File: file, Key: key, Session: req.Session}
-	if err = fleettransport.ServeOriginSSH(ctx, executable, pin, req, probes, stream); err != nil {
+	serve := fleettransport.ServeOriginSSH
+	if equipment {
+		serve = fleettransport.ServeEquipmentSSH
+	}
+	if err = serve(ctx, executable, pin, req, probes, stream); err != nil {
 		return fmt.Errorf("serve origin SSH: %w", err)
 	}
 	return nil

@@ -63,7 +63,6 @@ async function withPage(epic: EpicsGetResponse, check: (container: HTMLElement) 
           now={now}
           loadArtifact={noArtifact}
           commands={commands}
-          numberKeys={false}
           onOpenContract={() => {}}
           onOpenSession={() => {}}
           commandError=""

@@ -1,6 +1,6 @@
 // HostLabel: the host a pane, a session, an epic or a step runs on, drawn with the host's icon. Inline it sits on its own
 // row; on a card's heading it is drawn once, for the rows under it. Given the host's entry and the page's clock, it says
-// when an offline host was last heard, and how much of its inbox a live host waits on.
+// when an offline host was last heard. Only inline labels show the queue backlog.
 
 import type { JSX } from "preact";
 
@@ -37,7 +37,7 @@ export function HostLabel({
         <span class="name">{name}</span>
       </span>
       {words !== null && words.heard !== "" && <span class={words.offline ? "heard offline" : "heard"}>{words.heard}</span>}
-      {words !== null && words.inbox !== "" && <span class="inbox-backlog">{words.inbox}</span>}
+      {!heading && words !== null && words.inbox !== "" && <span class="inbox-backlog">{words.inbox}</span>}
     </>
   );
 }

@@ -196,8 +196,8 @@ const epicScenario = (address: Address, scenario: EpicScenario, shown?: string):
 );
 
 // The inbox's search button and its field, which the search states open and type into.
-const searchButton = 'button[aria-label="Search sessions and Changes"]';
-const searchField = 'input[aria-label="Search sessions and Changes"]';
+const searchButton = 'button[aria-label="Search conversations"]';
+const searchField = 'input[aria-label="Search conversations"]';
 
 // searchFor opens the inbox's search and types words into its field.
 async function searchFor(root: HTMLElement, words: string): Promise<void> {
@@ -205,22 +205,10 @@ async function searchFor(root: HTMLElement, words: string): Promise<void> {
   await typeInto(root, searchField, words);
 }
 
-// menuOpenedOn moves the cursor down the list by j, from its top, until the row with key holds it, and then opens that
-// row's More. A click on the row would open the row, so the cursor reaches it by the keyboard.
 async function menuOpenedOn(root: HTMLElement, key: string): Promise<void> {
-  press(document, "g");
-  press(document, "g");
-  const rowSelector = `[data-key="${key}"]`;
-  for (let step = 0; step < 100; step++) {
-    await nextRound();
-    if (root.querySelector(`${rowSelector}.cur`) !== null) {
-      await clickWhen(root, `${rowSelector} button.more`);
-      return;
-    }
-    press(document, "j");
-  }
-  throw new Error(`the cursor never reached ${key}`);
+  await clickWhen(root, `[data-key="${key}"] button.more`);
 }
+
 
 // shownDockBox is the textarea of the dock that is shown: one per column, and the cursor's column is section.read.
 const shownDockBox = "section.read .send > div:not([hidden]) textarea";
@@ -270,9 +258,8 @@ const pane17At: Address = { view: "inbox", entry: { kind: "pane", host: "halyard
 // newField is New session's one field.
 const newField = 'input[aria-label="New session"]';
 
-// openNew presses ⌘K, which opens New session's finder, and waits until its field is drawn. N opens the Starter.
 async function openNew(root: HTMLElement): Promise<void> {
-  press(document, "k", { metaKey: true });
+  await clickWhen(root, 'button[aria-label="Find or start a session"]');
   await drawnWhen(root, newField);
 }
 
@@ -336,7 +323,7 @@ export const App: Stories = {
   ),
 };
 
-// convoWorkingAt is the reader of pane %11, the page the New session and the key list are drawn over.
+// convoWorkingAt is the reader of pane %11, the page the session finder opens over.
 const convoWorkingAt: Address = { view: "inbox", entry: { kind: "pane", host: "halyard", pane: "%11" } };
 
 // beaconAt is the reader of pane %12, tidepool's conversation with its question; staleAt is the reader of pane %21, commonframe's
@@ -349,13 +336,12 @@ const staleAt: Address = paneAt("%21");
 const lighthouseAt: Address = { view: "inbox", entry: { kind: "project", key: "|/home/owner/code/lighthouse" } };
 
 // collapse waits for the page's expanded inbox and its collapse control, presses b on the document, and waits for the
-// collapsed inbox's rail. Then each of keys is pressed in turn, the page drawing what each press changed.
-async function collapse(root: HTMLElement, ...keys: string[]): Promise<void> {
-  await drawnWhen(root, '.panes[data-inbox="expanded"] .inbox-foot button[aria-label="Collapse the inbox"]');
-  press(document, "b");
+// collapsed inbox's rail. Hovering a project shows its flyout.
+async function collapse(root: HTMLElement, hover = false): Promise<void> {
+  await clickWhen(root, '.inbox-foot button[aria-label="Collapse the inbox"]');
   await drawnWhen(root, '.panes[data-inbox="collapsed"] > .rail.start');
-  for (const key of keys) {
-    press(document, key);
+  if (hover) {
+    root.querySelector(".rail-tiles > .vtile.cur")?.dispatchEvent(new Event("pointerover", { bubbles: true }));
     await nextRound();
   }
 }
@@ -374,11 +360,7 @@ export const Page: Stories = {
       address={inbox}
       after={async (root) => {
         await clickWhen(root, 'button.fold[aria-label="Fold orrery"]');
-        await clickWhen(root, 'section.dir[aria-label="tidepool"] button.steers-fold');
         await nextRound();
-        // At 1600 the inbox column scrolls inside itself. The ended epic opened under tidepool's conversation is brought to
-        // the column's top, and orrery's folded card, which sits below it, is then brought into view, so both show.
-        (await drawnWhen(root, 'section.dir[aria-label="tidepool"] button.steers-fold')).scrollIntoView({ block: "start" });
         (await drawnWhen(root, 'section.dir[aria-label="orrery"]')).scrollIntoView({ block: "nearest" });
       }}
     />
@@ -662,7 +644,7 @@ export const Page: Stories = {
   "convo-loading": () => <PageStory address={paneAt("%28")} fixture={createFixtureTransport(convoLoading)} />,
   "convo-empty": () => <PageStory address={paneAt("%27")} fixture={createFixtureTransport(convoSlices)} />,
   "inbox-rail": () => <PageStory address={convoWorkingAt} after={(root) => collapse(root)} />,
-  "inbox-flyout": () => <PageStory address={convoWorkingAt} after={(root) => collapse(root, "p")} />,
+  "inbox-flyout": () => <PageStory address={convoWorkingAt} after={(root) => collapse(root, true)} />,
   "inbox-narrow": () => <PageStory address={convoWorkingAt} />,
   project: () => <PageStory address={lighthouseAt} />,
   "ask-session": () => (
@@ -776,13 +758,5 @@ export const Page: Stories = {
   "notices-page": () => (
     <PageStory address={inbox} after={(root) => clickWhen(root, '.inbox-head .end button[aria-label="Notices"]')} />
   ),
-  keys: () => (
-    <PageStory
-      address={convoWorkingAt}
-      after={async (root) => {
-        press(document, "?");
-        await drawnWhen(root, '[role="dialog"][aria-label="Keys"]');
-      }}
-    />
-  ),
+
 };

@@ -39,6 +39,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/help"
 	"github.com/joshsymonds/orrery/internal/hook"
+	"github.com/joshsymonds/orrery/internal/language"
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/picker"
@@ -137,6 +138,10 @@ subcommands:
   plan get|proof|history (--design ID | --contract ID | --change ID) [--version N] [--plan N] [--requirement ID] [--snapshot ID]
                                                 print the linked agreement and graph, proof, or decisions as JSON;
                                                 --snapshot selects the exact judgment from plan history
+  plan trace (--design ID | --contract ID [--version N] [--plan N] | --change ID) [--requirement ID]
+             [--snapshot ID] [--continuation TOKEN] [--page-size N]
+             [--record-id ID | --link-id ID | --links ID [--reverse] | --observation-id ID --run ID --kind log|stderr|artifact [--name NAME]]
+                                                read one proof index page or exact detail as JSON
   plan decide [--url URL --device ID] FILE|-    submit DeliveryDecideRequest JSON from FILE or stdin, including
                                                 contract, version, plan, pendingSeq, reason and action (plan, begin,
                                                 revise, ask, accept, reject or judge). Sessions use the daemon;
@@ -159,6 +164,7 @@ subcommands:
   change kick ID TEXT                           record TEXT as your decision on an idle change and wake its planner
                                                 with it at the change's next plan run; refused for a paused, parked
                                                 or ended change
+  change upgrade-proof ID BASE REASON           adopt reviewed proof for future writer gates at the given origin commit
   change take-main ID REASON                    ask a change that is still being built to take origin's default
                                                 branch: once no batch is being integrated, merge it into the
                                                 change's stored base, check the merge and move the change to it;
@@ -373,6 +379,8 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 	getenv func(string) string) error {
 	name, args := rest[0], rest[1:]
 	switch name {
+	case "language-hook":
+		return errors.Join(language.Hook(ctx, getenv("ORRERY_LANGUAGE_ROOT"), stdin, stdout))
 	case "hook":
 		runHook(opts, args, stdin, stdout, stderr, getenv)
 		return nil
@@ -824,6 +832,10 @@ func runDelivery(
 	client := cli.SessionHTTPClient(protocol.SessionSocketPath(socket))
 	caller := connect.WithInterceptors(stepmcp.CallerInterceptor(getenv))
 	if name == planName {
+		if len(args) > 0 && args[0] == "trace" {
+			proofs := orreryv1connect.NewProofsClient(client, cli.SessionBaseURL, caller)
+			return proofTrace(ctx, proofs, args[1:], stdout)
+		}
 		delivery := orreryv1connect.NewDeliveryClient(client, cli.SessionBaseURL, caller)
 		return planCommand(ctx, delivery, args, stdin, stdout, "")
 	}
@@ -933,9 +945,9 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 
 // serveSessionConfig returns a server.Config holding only the clients of orreryd's services on the session socket
 // beside the daemon socket opts names: Engine, Steps, Pools, Changes, Fleet, the Epics client as
-// EpicStore and EpicCommands, Evidence, ContractCommands, StageCommands, DeliveryCommands, AccountCommands, DeviceCommands and
-// InboxCommands. None carries a caller header, so a command serve forwards is the owner's. A daemon socket that does
-// not resolve leaves them all nil, and each service they back answers unavailable.
+// EpicStore and EpicCommands, Evidence, Proofs, ContractCommands, StageCommands, DeliveryCommands, AccountCommands,
+// DeviceCommands and InboxCommands. None carries a caller header, so a command serve forwards is the owner's.
+// A daemon socket that does not resolve leaves them all nil, and each service they back answers unavailable.
 func serveSessionConfig(opts globals, getenv func(string) string) server.Config {
 	daemonSocket, err := protocol.SocketPath(opts.daemonSocket, getenv)
 	if err != nil {
@@ -955,6 +967,7 @@ func serveSessionConfig(opts globals, getenv func(string) string) server.Config 
 		ContractCommands: enginev1connect.NewContractsClient(sessionClient, cli.SessionBaseURL),
 		StageCommands:    enginev1connect.NewStageClient(sessionClient, cli.SessionBaseURL),
 		DeliveryCommands: orreryv1connect.NewDeliveryClient(sessionClient, cli.SessionBaseURL),
+		Proofs:           orreryv1connect.NewProofsClient(sessionClient, cli.SessionBaseURL),
 		AccountCommands:  enginev1connect.NewAccountsClient(sessionClient, cli.SessionBaseURL),
 		DeviceCommands:   enginev1connect.NewDevicesClient(sessionClient, cli.SessionBaseURL),
 		InboxCommands:    enginev1connect.NewInboxClient(sessionClient, cli.SessionBaseURL),

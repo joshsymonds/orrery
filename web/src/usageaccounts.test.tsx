@@ -102,12 +102,20 @@ async function press(element: HTMLElement) {
 // Check visible words against the fixture, not the projector or the button's accessible name.
 function checkRows(list: HTMLElement, expected: Step["expected"], detail: boolean) {
   const rows = [...list.querySelectorAll<HTMLElement>(".quota-row")];
-  assert.equal(rows.length, Object.keys(expected.rows).length);
+  const sources = Object.keys(expected.rows).filter(key => key.includes("/source/"));
+  assert.equal(rows.length, Object.keys(expected.rows).length - (detail ? 0 : sources.length));
+  if (detail && sources.length) {
+    const disclosure = one(list, "details");
+    assert.equal(disclosure.hasAttribute("open"), false);
+    assert.equal(disclosure.querySelectorAll(".quota-row").length, sources.length);
+    assert.match(one(disclosure, "summary").textContent ?? "", /Unattributed/);
+  }
   assertNone(list.querySelector("button, a, input, [role=button]"));
   assert.equal(list.textContent?.startsWith("Unavailable"), expected.mode === "Unavailable");
-  if (!rows.length) assert.equal(list.textContent, expected.mode === "Complete" ? "No quota accounts" : "Unavailable");
+  if (!rows.length && !sources.length) assert.equal(list.textContent, expected.mode === "Complete" ? "No quota accounts" : "Unavailable");
   for (const [key, row] of Object.entries(expected.rows)) {
     const [provider, kind, id] = key.split("/");
+    if (!detail && kind === "source") continue;
     const sources = row.sources.map((source) => {
       const [, type, where] = source.split(":");
       return `${type === "native" ? "host" : "seat"} ${where}`;
@@ -115,18 +123,20 @@ function checkRows(list: HTMLElement, expected: Step["expected"], detail: boolea
     const name = [provider === "claude" ? "Claude" : "Codex", row.label];
     if (kind === "source") name.push(sources);
     if (row.label === "Work" && expected.rows["codex/account/k2"]) name.push(id);
-    const item = rows.find((el) => one(el, "strong").textContent === name.join(" · "));
+    const item = rows.find((el) => (detail ? one(el, "strong").textContent : one(el, "strong").title) === name.join(" · "));
     assert.ok(item, `${name.join(" · ")} missing in ${list.textContent}`);
+    assert.equal(!!item.closest("details"), kind === "source");
     const text = item.textContent ?? "";
     if (detail && kind === "account") assert.ok(text.includes(sources), sources);
     assert.equal(text.includes("Current"), !!row.current);
     assert.equal(text.includes("Default"), !!row.isDefault);
     assert.equal(text.includes("Unavailable"), !!row.unavailable);
     const cells = [...item.querySelectorAll<HTMLElement>(".quota-window")];
-    assert.equal(cells.length, Object.keys(row.windows).length);
+    assert.equal(cells.length, Object.keys(row.windows).filter(k => detail || k !== "overage").length);
     for (const [claim, sample] of Object.entries(row.windows)) {
+      if (!detail && claim === "overage") continue;
       const label = !detail && claim === "7d_oi" ? "Fable" : sample.label;
-      const cell = cells.find((el) => one(el, ".v").textContent?.replace(/^ · /, "").startsWith(`${label} `));
+      const cell = cells.find((el) => (detail ? one(el, ".v").textContent : el.title)?.startsWith(`${label} `));
       assert.ok(cell, `${key}: ${label} missing in ${text}`);
       const { percent, age, reset, freshness, status, limited } = sample;
       const inactive = freshness === "Expired" || freshness === "No reading yet";
@@ -134,7 +144,8 @@ function checkRows(list: HTMLElement, expected: Step["expected"], detail: boolea
       const words = [`${label} ${value}`];
       if (!detail && !inactive && reset === "Reset unknown") words.push(reset);
       if (!detail && freshness === "Stale") words.push("Stale");
-      assert.equal(one(cell, ".v").textContent?.replace(/^ · /, ""), words.join(" · "));
+      assert.equal(detail ? one(cell, ".v").textContent : cell.title, words.join(" · "));
+      if (!detail && percent !== null) assert.ok(one(cell, ".v").textContent?.includes(value!));
       if (percent === null) assertNone(cell.querySelector(".bar"));
       else assert.equal(one(cell, ".bar i").style.width, `${percent}%`);
       if (!detail) continue;
@@ -157,7 +168,8 @@ function checkScreen(root: HTMLElement, layout: Layout, step: Step, routing: str
   assert.equal(detail.classList.contains("sheet"), layout === "phone");
   if (layout === "rail") {
     const tile = one(root, ".rail .quota-tile");
-    const keys = Object.keys(expected.rows);
+    const keys = Object.keys(expected.rows).filter(key => key.includes("/account/"));
+    assert.doesNotMatch(tile.title, /Account unknown/);
     const providers = [keys.some((k) => k.startsWith("claude/")) && "Claude",
       keys.some((k) => k.startsWith("codex/")) && "Codex"].filter(Boolean).join("");
     assert.equal(tile.textContent, (providers || "Usage") + (expected.mode === "Unavailable" ? "!" : ""));

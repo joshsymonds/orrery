@@ -533,7 +533,7 @@ func (q *Queries) CloseDueResumesOf(ctx context.Context, arg CloseDueResumesOfPa
 }
 
 const commandRunByID = `-- name: CommandRunByID :one
-SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended FROM command_runs WHERE id = ?
+SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, source_stamp FROM command_runs WHERE id = ?
 `
 
 func (q *Queries) CommandRunByID(ctx context.Context, id int64) (CommandRun, error) {
@@ -562,6 +562,7 @@ func (q *Queries) CommandRunByID(ctx context.Context, id int64) (CommandRun, err
 		&i.StdoutFrom,
 		&i.StderrFrom,
 		&i.Ended,
+		&i.SourceStamp,
 	)
 	return i, err
 }
@@ -19448,6 +19449,47 @@ func (q *Queries) ListUntoldClientMessages(ctx context.Context) ([]ListUntoldCli
 	return items, nil
 }
 
+const listUsageAccounts = `-- name: ListUsageAccounts :many
+SELECT id, name, provider, kind, seat FROM llm_accounts ORDER BY id
+`
+
+type ListUsageAccountsRow struct {
+	ID       string
+	Name     string
+	Provider string
+	Kind     string
+	Seat     string
+}
+
+func (q *Queries) ListUsageAccounts(ctx context.Context) ([]ListUsageAccountsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUsageAccounts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUsageAccountsRow
+	for rows.Next() {
+		var i ListUsageAccountsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Provider,
+			&i.Kind,
+			&i.Seat,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUsers = `-- name: ListUsers :many
 SELECT login FROM users ORDER BY login
 `
@@ -20285,7 +20327,7 @@ func (q *Queries) OldestEventSeq(ctx context.Context) (int64, error) {
 }
 
 const openCommandRuns = `-- name: OpenCommandRuns :many
-SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended FROM command_runs WHERE state <> 'ended' ORDER BY created, id
+SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, source_stamp FROM command_runs WHERE state <> 'ended' ORDER BY created, id
 `
 
 func (q *Queries) OpenCommandRuns(ctx context.Context) ([]CommandRun, error) {
@@ -20320,6 +20362,7 @@ func (q *Queries) OpenCommandRuns(ctx context.Context) ([]CommandRun, error) {
 			&i.StdoutFrom,
 			&i.StderrFrom,
 			&i.Ended,
+			&i.SourceStamp,
 		); err != nil {
 			return nil, err
 		}
@@ -20597,16 +20640,17 @@ func (q *Queries) RecordCommandEnd(ctx context.Context, arg RecordCommandEndPara
 
 const recordCommandLaunch = `-- name: RecordCommandLaunch :execrows
 UPDATE command_runs SET state = 'running', machine = ?1, grant_id = ?2,
-    holder = ?3, launched = ?4
-WHERE id = ?5
+    holder = ?3, launched = ?4, source_stamp = ?5
+WHERE id = ?6
 `
 
 type RecordCommandLaunchParams struct {
-	Machine  string
-	GrantID  string
-	Holder   string
-	Launched sql.NullInt64
-	ID       int64
+	Machine     string
+	GrantID     string
+	Holder      string
+	Launched    sql.NullInt64
+	SourceStamp string
+	ID          int64
 }
 
 func (q *Queries) RecordCommandLaunch(ctx context.Context, arg RecordCommandLaunchParams) (int64, error) {
@@ -20615,6 +20659,7 @@ func (q *Queries) RecordCommandLaunch(ctx context.Context, arg RecordCommandLaun
 		arg.GrantID,
 		arg.Holder,
 		arg.Launched,
+		arg.SourceStamp,
 		arg.ID,
 	)
 	if err != nil {
@@ -24074,4 +24119,15 @@ type UpsertUnarchivedRowParams struct {
 func (q *Queries) UpsertUnarchivedRow(ctx context.Context, arg UpsertUnarchivedRowParams) error {
 	_, err := q.db.ExecContext(ctx, upsertUnarchivedRow, arg.Kind, arg.ID, arg.UnarchivedAt)
 	return err
+}
+
+const usageAccountRevision = `-- name: UsageAccountRevision :one
+SELECT revision FROM usage_account_revision WHERE id = 1
+`
+
+func (q *Queries) UsageAccountRevision(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, usageAccountRevision)
+	var revision int64
+	err := row.Scan(&revision)
+	return revision, err
 }

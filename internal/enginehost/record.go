@@ -214,6 +214,9 @@ func (r *recorder) ops(event session.Event) []store.EngineOp {
 	switch ev := event.(type) {
 	case session.Started:
 		return r.started(ev)
+	case session.TextAbandoned:
+		delete(r.texts, textKey{messageID: ev.MessageID})
+		return []store.EngineOp{store.EngineTextDone{ID: r.id, MessageID: ev.MessageID}}
 	case session.TextDelta:
 		return r.delta(string(session.BlockText), ev.MessageID, ev.Index, ev.ParentToolUseID, ev.Text)
 	case session.ThinkingDelta:

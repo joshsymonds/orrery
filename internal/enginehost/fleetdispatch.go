@@ -318,6 +318,10 @@ func (d *fleetDispatch) Run(ctx context.Context, run FleetRun) (ft.Committed, er
 	if err != nil {
 		return ft.Committed{}, err
 	}
+	// Reviewed work checkpoints its placement before the grant is consumed or anything is staged or launched.
+	if err = d.checkpointReviewed(ctx, run); err != nil {
+		return ft.Committed{}, fmt.Errorf("checkpoint reviewed placement: %w", err)
+	}
 	use := run.Reservation.Use
 	key := transportKey(use.Attempt)
 	watch, sub, err := d.subscribe(ctx, key, restartable)

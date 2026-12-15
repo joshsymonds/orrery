@@ -209,11 +209,12 @@ async function withDesk(t: TestContext, setup: Setup, check: (rig: Rig) => Promi
   }
 }
 
-// stackRowOf is the stack's row whose body is body, which the fixtures give each notice as "<title> body".
-function stackRowOf(container: HTMLElement, body: string): HTMLElement | undefined {
-  return [...container.querySelectorAll<HTMLElement>(".notices > .notice")].find(
-    (element) => element.querySelector(".b")?.textContent === body,
-  );
+function noticeOf(container: HTMLElement, body: string): HTMLElement | undefined {
+  return centreRows(container).find(element => element.querySelector(".b")?.textContent === body);
+}
+
+async function openCentre(container: HTMLElement) {
+  await press(container.querySelector<HTMLElement>('.inbox-head button[aria-label="Notices"]') ?? undefined);
 }
 
 // centreRows are the rows the notice centre draws, in order.
@@ -227,11 +228,6 @@ async function press(element: HTMLElement | undefined): Promise<void> {
   await act(() => {
     element.dispatchEvent(new Event("click", { bubbles: true }));
   });
-}
-
-// openControl is the row's primary control, the one that is not quiet, when the row draws one.
-function openControl(row: HTMLElement | undefined): HTMLElement | undefined {
-  return row?.querySelector<HTMLElement>(".acts > button:not(.quiet)") ?? undefined;
 }
 
 // recordDrawn reports whether the design's page draws its record, which it does once Designs.Get answers: the stage strip
@@ -256,15 +252,16 @@ test("DesignNoticeWeb: each design notice draws its own title, its icon and rail
       ],
     },
     async ({ container, settle }) => {
+      await openCentre(container);
       const drawn = [
         { title: "Tide alerts asks you a question", tone: "attention" },
         { title: "Tide alerts finished its research", tone: "ok" },
         { title: "Tide alerts is released", tone: null },
       ];
-      await settle(() => stackRowOf(container, `${drawn[2].title} body`) !== undefined, "the released notice is in the stack");
+      await settle(() => noticeOf(container, `${drawn[2].title} body`) !== undefined, "the released notice is in the centre");
       for (const { title, tone } of drawn) {
-        const row = stackRowOf(container, `${title} body`);
-        assert.ok(row !== undefined, `no stack row draws ${title}`);
+        const row = noticeOf(container, `${title} body`);
+        assert.ok(row !== undefined, `no centre row draws ${title}`);
         assert.equal(row.querySelector(".t")?.textContent, title, "a design notice does not draw its own title");
         assert.equal(row.getAttribute("data-tone"), tone, `${title} is not toned by its state`);
         assert.equal(
@@ -305,9 +302,8 @@ test("DesignNoticeWeb: Answer on a question's notice reports its alert seen and 
     t,
     { alerts: [designAlert("question", "design:tide:question:Q1", "waiting", "Tide alerts asks you a question")] },
     async ({ container, server, scrolled, settle }) => {
-      const row = stackRowOf(container, "Tide alerts asks you a question body");
-      assert.equal(openControl(row)?.textContent, "Answer", "a question's notice does not offer Answer");
-      await press(openControl(row));
+      await openCentre(container);
+      await press(noticeOf(container, "Tide alerts asks you a question body"));
       await settle(() => server.seen.length === 1, "the seen report");
       assert.deepEqual(server.seen[0], { ids: ["question"], leave: true }, "the report names the question's alert");
       await settle(() => designPageDrawn(container), "the design's page is drawn");
@@ -321,9 +317,8 @@ test("DesignNoticeWeb: Read on a contract's notice reports its alert seen and op
     t,
     { alerts: [designAlert("contract", "design:tide:contract:C1", "waiting", "Tide alerts has a contract for you")] },
     async ({ container, server, scrolled, settle }) => {
-      const row = stackRowOf(container, "Tide alerts has a contract for you body");
-      assert.equal(openControl(row)?.textContent, "Read", "a contract's notice does not offer Read");
-      await press(openControl(row));
+      await openCentre(container);
+      await press(noticeOf(container, "Tide alerts has a contract for you body"));
       await settle(() => server.seen.length === 1, "the seen report");
       assert.deepEqual(server.seen[0], { ids: ["contract"], leave: true }, "the report names the contract's alert");
       await settle(() => designPageDrawn(container), "the design's page is drawn");
@@ -337,9 +332,8 @@ test("DesignNoticeWeb: Open on a step's notice reports its alert seen and opens 
     t,
     { alerts: [designAlert("step", "design:tide:step:s1", "done", "Tide alerts finished its research")] },
     async ({ container, server, scrolled, settle }) => {
-      const row = stackRowOf(container, "Tide alerts finished its research body");
-      assert.equal(openControl(row)?.textContent, "Open", "a step's notice does not offer Open");
-      await press(openControl(row));
+      await openCentre(container);
+      await press(noticeOf(container, "Tide alerts finished its research body"));
       await settle(() => server.seen.length === 1, "the seen report");
       assert.deepEqual(server.seen[0], { ids: ["step"], leave: true }, "the report names the step's alert");
       await settle(() => designPageDrawn(container), "the design's page is drawn");
@@ -348,7 +342,7 @@ test("DesignNoticeWeb: Open on a step's notice reports its alert seen and opens 
     },
   ));
 
-test("DesignNoticeWeb: two notices about different parts of one design are two notices, and Dismiss takes off only its own", (t) =>
+test("DesignNoticeWeb: two notices about different parts of one design are two notices, and opening one marks only its own read", (t) =>
   withDesk(
     t,
     {
@@ -358,26 +352,11 @@ test("DesignNoticeWeb: two notices about different parts of one design are two n
       ],
     },
     async ({ container, server, settle }) => {
-      await settle(
-        () => stackRowOf(container, "Tide alerts finished its research body") !== undefined,
-        "both notices are in the stack",
-      );
-      const question = stackRowOf(container, "Tide alerts asks you a question body");
-      assert.ok(question !== undefined, "the question's notice is not in the stack");
-      await act(() => {
-        question.querySelector<HTMLElement>(".acts > button.quiet")?.dispatchEvent(new Event("click", { bubbles: true }));
-      });
-      assert.equal(
-        stackRowOf(container, "Tide alerts asks you a question body"),
-        undefined,
-        "Dismiss left its own notice drawn",
-      );
-      assert.ok(
-        stackRowOf(container, "Tide alerts finished its research body") !== undefined,
-        "Dismiss of one design notice took off the other, which is under a different part of the design",
-      );
+      await openCentre(container);
+      assert.equal(centreRows(container).length, 2);
+      await press(noticeOf(container, "Tide alerts asks you a question body"));
       await settle(() => server.seen.length === 1, "the seen report");
-      assert.deepEqual(server.seen[0], { ids: ["question"], leave: true }, "Dismiss reports only the dismissed alert");
+      assert.deepEqual(server.seen[0], { ids: ["question"], leave: true }, "Opening reports only the dismissed alert");
     },
   ));
 
@@ -386,9 +365,8 @@ test("DesignNoticeWeb: Open on an epic's notice reports its alert seen and opens
     t,
     { alerts: [designAlert("epic", "design:tide:epic:orrery/tide-epic", "waiting", "Tide alerts has an epic waiting")] },
     async ({ container, server, settle }) => {
-      const row = stackRowOf(container, "Tide alerts has an epic waiting body");
-      assert.equal(openControl(row)?.textContent, "Open", "an epic's notice does not offer Open");
-      await press(openControl(row));
+      await openCentre(container);
+      await press(noticeOf(container, "Tide alerts has an epic waiting body"));
       await settle(() => server.seen.length === 1, "the seen report");
       assert.deepEqual(server.seen[0], { ids: ["epic"], leave: true }, "the report names the epic's alert");
       await settle(() => designPageDrawn(container), "the design's page is drawn");

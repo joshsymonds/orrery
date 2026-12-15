@@ -126,7 +126,7 @@ test("RowSummaryLine: a waiting, a failed and a tool-running row keep today's on
     lineOf(rowOf({ state: "working", tool, conversationSummary: "Plans the import in two passes." })),
     (container) => {
       const line = container.querySelector(".l2");
-      assert.equal(line?.textContent, "Bash go test ./... · 1:15", "the tool-running row draws its tool");
+      assert.equal(line?.textContent, "Shell go test ./... · 1:15", "the tool-running row draws its tool");
       assert.equal(line?.getAttribute("class"), "l2 one", "the tool line keeps its one-line class");
     },
   );

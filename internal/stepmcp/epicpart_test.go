@@ -551,3 +551,27 @@ func TestEpicByPartToolsListAdvertisesTheArguments(t *testing.T) {
 		t.Errorf("fixture change_get required = %v, live required = %v", fixtureRequired, required)
 	}
 }
+
+func TestSiblingRefreshTaskIndex(t *testing.T) {
+	t.Parallel()
+	task := &v1.EpicTask{Id: "T34", Status: "done", Title: "Repair fixture", Integrated: true}
+	if got := taskItem(task); !strings.Contains(got, "integrated") {
+		t.Fatal(got)
+	}
+	task.Integrated = false
+	if got := taskItem(task); strings.Contains(got, "integrated") {
+		t.Fatal(got)
+	}
+}
+
+func TestSiblingRefreshLivePage(t *testing.T) {
+	t.Parallel()
+	epic := &v1.StoredEpic{TaskCandidate: "tip", StoredBase: "base", Tasks: []*v1.EpicTask{
+		{Id: "T34", Title: "Repair fixture", Status: "done", ComposedCommit: "fix"},
+	}}
+	got, err := epicGetText(epicGetArgs{Part: partTasks}, epic)
+	if err != nil || !strings.Contains(got, "candidate tip") || !strings.Contains(got, "stored base base") ||
+		!strings.Contains(got, "T34 done composed fix") || strings.Contains(got, "integrated") {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}

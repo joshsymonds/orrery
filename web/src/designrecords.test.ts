@@ -47,6 +47,23 @@ test("DesignRecords a design that is not finished is read, keyed by its listing 
   assert.equal(designReadKeys([live], [row("sess-a", 10)])[0][1], before[0][1], "nothing new reads nothing");
 });
 
+test("DesignRecords share listing serialization across panes and refresh on a new answer", () => {
+  const design = create(DesignSchema, {id:"work/a", title:"Plan", state:"building"});
+  let reads = 0;
+  const listed = new Proxy(design, {
+    get(target, property, receiver) {
+      if (property === "title") reads++;
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  const first = designReadKeys([listed], []);
+  assert.ok(reads > 0);
+  const before = reads;
+  assert.deepEqual(designReadKeys([listed], []), first);
+  assert.equal(reads, before);
+  assert.notDeepEqual(designReadKeys([{...design, title:"New plan"}], []), first);
+});
+
 test("DesignRecords recordsHeld keeps the records that hold a response, and leaves out a read that failed", () => {
   const get = create(DesignsGetResponseSchema, {});
   const held = recordsHeld(

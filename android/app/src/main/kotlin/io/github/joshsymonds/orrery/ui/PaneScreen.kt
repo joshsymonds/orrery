@@ -209,7 +209,7 @@ internal fun PaneScreen(
     openAsked: AskedQuestion? = null,
 ) {
     var pane by remember(paneId, host) { mutableStateOf<Pane?>(null) }
-    var conversation by remember(paneId, host) { mutableStateOf<Conversation?>(null) }
+    var polledConversation by remember(paneId, host) { mutableStateOf<Conversation?>(null) }
     var servingHost by remember(paneId, host) { mutableStateOf("") }
     // The hosts the status lists with their reach, as the last Host.Status read gave them.
     var hosts by remember(paneId, host) { mutableStateOf<List<HostEntry>>(emptyList()) }
@@ -230,13 +230,18 @@ internal fun PaneScreen(
     // The messages the screen sent, until the conversation holds each one.
     var sentTexts by remember(paneId, host) { mutableStateOf<List<SentText>>(emptyList()) }
     // What the stream holds, kept across starts so the next start resumes from its transcript and seq.
-    var held by remember(paneId, host) { mutableStateOf<StreamedConversation?>(null) }
+    val recent = LocalRecentConversations.current
+    val history = remember(client.controllerKey, recent, paneId, host) {
+        ConversationHistory("pane:$host:$paneId", recent) { asked ->
+            client.paneOlder(paneId, asked.pane?.host.orEmpty().ifEmpty { host }, asked.transcript, asked.oldest)
+        }
+    }
     val refreshRequests = remember(paneId, host) { Channel<Unit>(Channel.CONFLATED) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val streams = LocalLiveStreams.current
     val scope = rememberCoroutineScope()
 
-    DisposableEffect(paneId, host, lifecycle, streams) {
+    DisposableEffect(history, lifecycle, streams) {
         var poller: Job? = null
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -258,16 +263,15 @@ internal fun PaneScreen(
                                             client.watchConversation(
                                                 paneId,
                                                 streamHost,
-                                                held?.transcript.orEmpty(),
-                                                held?.seq ?: 0L,
+                                                history.resume?.transcript.orEmpty(),
+                                                history.resume?.seq ?: 0L,
                                             ) { delta ->
                                                 withContext(Dispatchers.Main) {
                                                     failures = 0
                                                     refreshFailure = null
                                                     // Read before the delta's conversation is shown, as the poll reads its clock.
                                                     nowSeconds = clock()
-                                                    val next = held.applyDelta(delta)
-                                                    held = next
+                                                    val next = history.accept(delta)
                                                     // The position the stream now holds, which the live streams ack, named by the pane and the host it runs on.
                                                     streams?.conversationRead(
                                                         ConversationAck(
@@ -278,11 +282,11 @@ internal fun PaneScreen(
                                                             seq = next.seq,
                                                         ),
                                                     )
-                                                    // Forgotten here, in the write that holds the delta, so a prompt the stream trims later cannot bring it back.
+                                                    // Forget delivered messages before a transcript reset can bring their sending rows back.
                                                     sentTexts = unsentTexts(sentTexts, next.conversation.items, queued = emptyList())
                                                     pane = next.pane
                                                     seenAtOpen = seenAtOpen ?: next.pane?.seen
-                                                    conversation = next.conversation.takeIf { next.pane?.state?.isNotEmpty() == true }
+                                                    polledConversation = null
                                                 }
                                             }
                                             null
@@ -300,7 +304,8 @@ internal fun PaneScreen(
                                     if (!gaveUp && !restarting) failures++
                                     if (gaveUp || failures >= STREAM_FAILURES_BEFORE_POLL) {
                                         // The poll shows the pane from now on, so what the stream held is stale.
-                                        held = null
+                                        polledConversation = history.current?.conversation?.takeIf { pane?.state?.isNotEmpty() == true }
+                                        history.forget()
                                         polling = true
                                         refreshRequests.trySend(Unit)
                                     } else {
@@ -315,21 +320,21 @@ internal fun PaneScreen(
                                     refreshRequests.tryReceive()
                                     val polled = polling
                                     val snapshot = if (polled) fetchSnapshot(client, paneId, host) else null
-                                    // Read before the snapshot's conversation is shown, so its time rows
-                                    // never see the zero clock the state starts with.
-                                    nowSeconds = clock()
                                     // The epics, designs and contracts reads are before the host read, which stays the read's last call.
                                     val epics = fetchHeadEpics(client, pane?.orreryId.orEmpty())
                                     val designList = fetchHeadDesigns(client)
                                     val listed = fetchHeadContracts(client)
                                     val status = fetchHost(client)
+                                    // Read before the snapshot's conversation is shown, so its time rows
+                                    // never see the zero clock the state starts with.
+                                    nowSeconds = clock()
                                     snapshot?.onFailure { refreshFailure = failureReason(it) }
                                     snapshot?.onSuccess { read ->
                                         pane = read.pane
                                         // Kept from the first read that finds the pane, so a later read's newer
                                         // seen time does not move the divider.
                                         seenAtOpen = seenAtOpen ?: read.pane?.seen
-                                        conversation = read.conversation
+                                        polledConversation = read.conversation
                                         read.conversation?.let { sentTexts = unsentTexts(sentTexts, it.items, queued = emptyList()) }
                                         refreshFailure = null
                                     }
@@ -362,6 +367,9 @@ internal fun PaneScreen(
     }
 
     val current = pane
+    val held = history.current
+    val conversation = if (held != null) held.conversation.takeIf { current?.state?.isNotEmpty() == true } else polledConversation
+    ConversationWindowTitle(current?.label.orEmpty())
     val ask = current?.let(::paneAsk)
     val refresh: () -> Unit = { refreshRequests.trySend(Unit) }
     val unsent = unsentTexts(sentTexts, conversation?.items.orEmpty(), queued = emptyList())
@@ -489,7 +497,10 @@ internal fun PaneScreen(
     // A running thing's sheet stands over the conversation, its lines above the dock and the dock, which stay drawn under
     // it (design.css .sheet-scrim.rec.act); any other sheet covers the chat and takes the dock's place.
     val dockDrawn = view == null || view.subject is SheetSubject.Running
-    Column(modifier = modifier.fillMaxSize().onSizeChanged { screenHeightPx = it.height }) {
+    val keys = modifier.conversationKeys(listState, showingConversation && view == null && finding == null) {
+        endRequests++
+    }
+    Column(modifier = keys.fillMaxSize().onSizeChanged { screenHeightPx = it.height }) {
         refreshFailure?.takeIf { current == null }?.let { Text(refreshFailedText(it)) }
         Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -510,7 +521,9 @@ internal fun PaneScreen(
                         }
                         ConversationView(
                             entries,
+                            images = ConversationImages(client, host = host, pane = paneId),
                             listState = listState,
+                            history = history,
                             onFollowing = { atNewest = it },
                             contentPadding = PaddingValues(top = bodyTop),
                             footer = footer,
@@ -561,6 +574,8 @@ internal fun PaneScreen(
                                 life = askLife,
                             )
                         }
+                    } else if (current == null && held == null) {
+                        ConversationPreview(client, history, clock())
                     }
                     // At the foot of the body, above the dock, so it never covers the dock's input.
                     ArchiveToast(

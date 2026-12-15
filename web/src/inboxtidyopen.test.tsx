@@ -1,3 +1,4 @@
+import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 
@@ -5,7 +6,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createClients, createTransport } from "./client";
 import { type EpicsView, epicsView } from "./epics";
 import { type Epic, EpicSchema, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
@@ -57,7 +58,7 @@ function fakeFetch(): (input: RequestInfo | URL, init?: RequestInit) => Promise<
 function show(container: HTMLElement, clients: Clients, setup: Setup, reports: Report[]): Promise<void> {
   return act(() => {
     render(
-      <App
+      <ProjectTreeApp
         rows={setup.rows ?? []}
         now={now}
         clients={clients}
@@ -156,13 +157,6 @@ function twoEpics(archived: boolean): EpicsView {
 const firstKey = `epic:${repository}/first`;
 const secondKey = `epic:${repository}/second`;
 
-// press sends one keydown to the document, as a key press does, and lets Preact draw what it changed.
-async function press(key: string): Promise<void> {
-  await act(() => {
-    document.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
-  });
-}
-
 // unfocus takes the focus off the focused element, so the list's keys reach the list again.
 async function unfocus(): Promise<void> {
   await act(() => {
@@ -205,7 +199,7 @@ test("InboxTidyOpenStays: an open conversation a list archives stays drawn and o
     await rerender({ rows: archivedIn(conversations(), key) });
     assert.ok(lineOf(container, key), "a later answer that still archives it keeps it drawn");
     assert.equal(cursorKey(container), key, "and it stays the cursor entry");
-    await press("j");
+    await nav.rowAt(1);
     assert.equal(lineOf(container, key), null, "once the cursor moves on, the archived conversation leaves the inbox");
     assert.notEqual(cursorKey(container), key, "the cursor has moved on");
   }));
@@ -221,7 +215,7 @@ test("InboxTidyOpenStays: an open epic a list archives stays drawn and open unti
     assert.deepEqual(reports.slice(before), [], "the answer moves no address");
     await rerender({ epics: twoEpics(true) });
     assert.ok(lineOf(container, firstKey), "a later answer that still archives it keeps it drawn");
-    await press("j");
+    await nav.rowAt(1);
     assert.equal(lineOf(container, firstKey), null, "once the cursor moves on, the archived epic leaves the inbox");
     assert.equal(cursorKey(container), secondKey, "the cursor moves on to the second epic");
   }));

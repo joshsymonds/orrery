@@ -1,3 +1,4 @@
+import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 
@@ -161,12 +162,6 @@ async function mounted(
   }
 }
 
-async function press(key: string): Promise<void> {
-  await act(() => {
-    document.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
-  });
-}
-
 async function pressIn(element: Element, key: string): Promise<void> {
   await act(() => {
     element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
@@ -190,9 +185,9 @@ function composer(container: HTMLElement): HTMLTextAreaElement {
 // sendKeepGoing moves the cursor down to the session, which the page opens a stream for, presses i, types the text into
 // the composer and sends it, and resolves the id the Send went under.
 async function sendKeepGoing(signal: AbortSignal, container: HTMLElement, fake: FakeServer): Promise<string> {
-  await press("j");
+  await nav.rowAt(1);
   await until(signal, () => fake.streams.some((stream) => stream.path === sessionWatchPath), "the session stream");
-  await press("i");
+
   await typeInto(composer(container), sentText);
   await pressIn(composer(container), "Enter");
   await until(signal, () => fake.inbox.messages.length === 1, "the message's Send");
@@ -267,7 +262,7 @@ function vocabulary(row: Element): string[] {
 
 test("ReceiptClearsSendingWeb: the row stays marked SENDING after the sent answer, and after the transcript echoes its text with no receipt", (t) =>
   mounted(t, [paneRow], async (container, fake) => {
-    await press("i");
+
     await typeInto(composer(container), sentText);
     await pressIn(composer(container), "Enter");
     await until(t.signal, () => fake.inbox.messages.length === 1, "the message's Send");
@@ -349,7 +344,7 @@ test("ReceiptClearsSendingWeb: a failed receipt leaves no id for the next send o
 
 test("ReceiptClearsSendingWeb: a queued receipt shows the Queued line, and the row stays marked until its receipt is delivered", (t) =>
   mounted(t, [paneRow], async (container, fake) => {
-    await press("i");
+
     await typeInto(composer(container), sentText);
     await pressIn(composer(container), "Enter");
     await until(t.signal, () => fake.inbox.messages.length === 1, "the message's Send");

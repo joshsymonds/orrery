@@ -1,0 +1,416 @@
+package enginehost
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/runinfo"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/testreport"
+)
+
+const physicalReport = "same.json"
+
+type physicalFixture struct {
+	CaptureStore
+	proof.UnavailableRuns
+	works []proof.RunWork
+	*managedHost
+	port      *managedPort
+	repo, rev string
+	auth      proof.RunAuthority
+	executor  *ProofPhysical
+	mu        sync.Mutex
+	saved     map[proof.Fence]ProofPlacement
+	started   chan hostexec.Launch
+	release   chan struct{}
+	partial   bool
+	spec      ProofCheck
+	kept      map[string]store.EvidenceCapture
+}
+
+func (f *physicalFixture) Epic(context.Context, string) (store.ChangeRow, error) {
+	return store.ChangeRow{Repository: f.repo, Base: f.rev}, nil
+}
+func (*physicalFixture) EpicHost(context.Context, string) (string, error) { return "origin", nil }
+
+func (*physicalFixture) AuthorizeProof(
+	context.Context,
+	proof.Principal,
+	*v1.ProofRecord_Scope,
+	*v1.ProofRecord_Output,
+) error {
+	return nil
+}
+
+func (f *physicalFixture) Recoverable(context.Context, proof.RunAuthority) ([]proof.RunWork, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.works), nil
+}
+
+func (f *physicalFixture) ProofCheck(
+	_ context.Context,
+	_ proof.RunAuthority,
+	w proof.RunWork,
+) (ProofCheck, ProofPlacement, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	spec := f.spec
+	spec.RunID = "run-" + w.WorkID
+	spec.Arrived = commandTestTime()
+	spec.Limit = 42
+	spec.Report = testreport.Declaration{Path: physicalReport, Format: testreport.FormatGoTestJSON}
+	return spec, f.saved[w.Fence], nil
+}
+
+func (f *physicalFixture) BindProofCheck(_ context.Context, key proof.Fence, prev, next ProofPlacement) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.saved[key].Fence.AttemptID != prev.Fence.AttemptID {
+		return proof.ErrStale
+	}
+	f.saved[key] = next
+	return nil
+}
+
+func (f *physicalFixture) KeepProofCapture(
+	_ context.Context,
+	key proof.Fence,
+	placement ProofPlacement,
+	end store.EvidenceCapture,
+) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !sameFence(f.saved[key].Fence, placement.Fence) {
+		return proof.ErrStale
+	}
+	f.kept[placement.Current.Run] = end
+	return nil
+}
+
+func (f *physicalFixture) Launch(ctx context.Context, l hostexec.Launch) (hostexec.Held, error) {
+	if f.stop != nil {
+		return f.managedHost.Launch(ctx, l)
+	}
+	f.calls.Add(1)
+	report := fmt.Sprintf("{\"Action\":\"pass\",\"Test\":%q}\n", l.Args[0])
+	if f.partial {
+		report += "{\"Action\":\"skip\",\"Test\":\"skipped\"}\n{\"broken\""
+	}
+	if err := os.WriteFile(filepath.Join(l.Dir, physicalReport), []byte(report), 0600); err != nil {
+		return nil, err
+	}
+	exit := managedExit()
+	exit.Cost = &holder.GateCost{CPUUsec: 213}
+	if f.partial {
+		exit.StdoutBytes += 100
+	}
+	f.started <- l
+	return managedHolder{wait: f.release, exit: exit}, nil
+}
+
+func newPhysicalFixture(t *testing.T) *physicalFixture {
+	t.Helper()
+	p := newManagedPort()
+	repo, rev := captureTestRepo(t)
+	f := &physicalFixture{
+		managedHost: p.host,
+		port:        p,
+		repo:        repo,
+		rev:         rev,
+		saved:       make(map[proof.Fence]ProofPlacement),
+		kept:        make(map[string]store.EvidenceCapture),
+		started:     make(chan hostexec.Launch, 2),
+	}
+	f.auth = proof.RunAuthority{Isolation: repo, Access: proof.Access{Authorizer: f}}
+	p.ingress.Resolve = func(ctx context.Context, v FleetInvocation) (FleetProvenance, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return p.resolve(ctx, v)
+	}
+	c := evidenceCaptureFor(t, p.ingress)
+	c.now = commandTestTime
+	f.executor = &ProofPhysical{Store: f, Captures: &Captures{store: f, captures: c, hosts: hostexec.Map{"origin": f}}}
+	return f
+}
+
+func (f *physicalFixture) work(name string) proof.RunWork {
+	scope := &v1.ProofRecord_Scope{Repository: f.repo, Candidate: f.rev, Change: "change"}
+	receiver := &v1.ProofRecord_Consumer{Scope: scope, Slot: proto.Uint32(0)}
+	actual := &v1.ProofRecord_Manifest{Argv: []string{"/bin/check", name}, Directory: "."}
+	w := proof.RunWork{
+		Fence: proof.Fence{WorkID: name, Generation: 1},
+		Source: proof.MemberSet{
+			RequestID: "request-" + name,
+			Inputs: proof.ResolvedInputs{
+				InputRequest: proof.InputRequest{Receiver: receiver, Requested: proto.CloneOf(actual)},
+				Actual:       actual,
+				Unknowns:     []string{"external"},
+			},
+			Execution: &v1.ProofRecord_Execution{
+				ManifestId: "manifest-" + name,
+				Generation: 1,
+				Members:    []string{name},
+				Consumers:  []*v1.ProofRecord_Consumer{receiver},
+			},
+		},
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.works = append(f.works, w)
+	return w
+}
+
+type physicalResult struct {
+	record *proof.Record
+	end    *v1.ProofRecord_Executed
+	err    error
+}
+
+func (f *physicalFixture) execute(ctx context.Context, w proof.RunWork) physicalResult {
+	var r physicalResult
+	w.Attempt, r.err = f.executor.Launch(ctx, f.auth, w)
+	if r.err == nil {
+		r.end, r.err = f.executor.Observe(ctx, f.auth, w, func(o *proof.Record) error { r.record = o; return nil })
+	}
+	return r
+}
+
+func TestProofPhysicalChecks(t *testing.T) {
+	t.Run("barrier_overlap", physicalOverlap)
+	t.Run("isolated_reports", physicalIsolation)
+	t.Run("hold", physicalHold)
+	t.Run("stop_reoffer", physicalReoffer)
+	t.Run("lost_holder", func(t *testing.T) { physicalRestart(t, false) })
+	t.Run("readopt", func(t *testing.T) { physicalRestart(t, true) })
+	t.Run("partial_report", physicalPartial)
+	t.Run("stale_attempt", physicalStale)
+	t.Run("selected_subset", physicalSubset)
+}
+
+func physicalPair(t *testing.T) ([]hostexec.Launch, []physicalResult) {
+	t.Helper()
+	f := newPhysicalFixture(t)
+	ctx := t.Context()
+	f.release = make(chan struct{})
+	done := make(chan physicalResult, 2)
+	for _, name := range []string{"left", "right"} {
+		go func() { done <- f.execute(ctx, f.work(name)) }()
+	}
+	var launches []hostexec.Launch
+	for i := range 2 {
+		select {
+		case r := <-done:
+			t.Fatalf("ended before barrier: %v", r.err)
+		case req := <-f.port.offers:
+			grant := f.port.grant(req, i+1)
+			t.Logf(
+				"physical request=%s work=%s grant=%s attempt=%s",
+				req.Fleet.Binding.RequestID,
+				req.Ref,
+				grant.ID,
+				grant.Fleet.Use.Attempt.AttemptID,
+			)
+			f.port.answers <- grant
+		}
+	}
+	for range 2 {
+		select {
+		case r := <-done:
+			t.Fatalf("ended before release: %v", r.err)
+		case l := <-f.started:
+			launches = append(launches, l)
+		}
+	}
+	close(f.release)
+	results := []physicalResult{<-done, <-done}
+	for _, r := range results {
+		if r.err != nil {
+			t.Fatal(r.err)
+		}
+	}
+	return launches, results
+}
+
+func physicalOverlap(t *testing.T) {
+	launches, r := physicalPair(t)
+	if launches[0].Session == launches[1].Session || r[0].end.Attempt.WardenRequest == r[1].end.Attempt.WardenRequest {
+		t.Fatal("overlapping holders shared identity")
+	}
+	t.Log("both holders reached barrier before release")
+}
+
+func physicalIsolation(t *testing.T) {
+	launches, r := physicalPair(t)
+	if launches[0].Dir == launches[1].Dir {
+		t.Fatal("shared worktree")
+	}
+	for _, l := range launches {
+		if !slices.Contains(l.Env, runinfo.ReportEnv+"="+physicalReport) {
+			t.Fatal("missing report environment")
+		}
+	}
+	for _, result := range r {
+		o := result.record.GetObservation()
+		if len(o.Members) != 1 || "manifest-"+o.Members[0].Name != o.ManifestId ||
+			o.Members[0].Outputs[0].Run != result.end.Attempt.Run ||
+			o.Members[0].Outputs[0].Name != physicalReport ||
+			o.Integrity != proofIntact {
+			t.Fatal(o)
+		}
+		t.Logf("run=%s member=%s report=%s", result.end.Attempt.Run, o.Members[0].Name, o.Members[0].Outputs[0].Sha256)
+	}
+}
+
+func physicalHold(t *testing.T) {
+	f := newPhysicalFixture(t)
+	offers := f.port.judge(t, func() error { return f.execute(t.Context(), f.work("held")).err }, 0)
+	if offers[0].GrantID != "" || f.calls.Load() != 1 || f.port.checks.Load() != 1 {
+		t.Fatal("incorrect admission")
+	}
+}
+
+func physicalReoffer(t *testing.T) {
+	f := newPhysicalFixture(t)
+	f.stop = make(chan struct{})
+	f.running = make(chan struct{})
+	f.record = &hostexec.Exit{Reason: hostexec.ReasonStopped}
+	f.port.stop = &grants.RunStop{Grant: "grant-1", Reason: "rerun"}
+	var r physicalResult
+	offers := f.port.judge(t, func() error { r = f.execute(t.Context(), f.work("reoffer")); return r.err }, 0, 1)
+	if previousAttempt(offers[1]) != "attempt-1" || r.end.Attempt.WardenAttempt != "attempt-1" ||
+		r.record.GetObservation().Coverage.Basis != "attempt-2" ||
+		offers[0].Fleet.Binding.RequestID != offers[1].Fleet.Binding.RequestID ||
+		f.calls.Load() != 2 {
+		t.Fatal(r.end)
+	}
+}
+
+func (f *physicalFixture) checkpoint(t *testing.T) proof.RunWork {
+	t.Helper()
+	ctx := t.Context()
+	w := f.work("restart")
+	f.port.issued = -1
+	f.port.judge(t, func() error {
+		var err error
+		w.Attempt, err = f.executor.Launch(ctx, f.auth, w)
+		if err == nil {
+			<-f.executor.active[w.Attempt.Capture].done
+		}
+		return err
+	}, 0)
+	f.executor = &ProofPhysical{Store: f, Captures: f.executor.Captures}
+	return w
+}
+
+func physicalRestart(t *testing.T, live bool) {
+	t.Helper()
+	f := newPhysicalFixture(t)
+	w := f.checkpoint(t)
+	f.live = live
+	var want []int
+	if live {
+		want = []int{1}
+	}
+	offers := f.port.judge(t, func() error {
+		r := f.execute(t.Context(), w)
+		if !live && errors.Is(r.err, errGateLost) && r.record == nil {
+			return nil
+		}
+		if !live {
+			return fmt.Errorf("lost holder emitted result: %v", r)
+		}
+		if r.err == nil && !proto.Equal(r.end.Attempt, w.Attempt) {
+			return proof.ErrStale
+		}
+		return r.err
+	}, want...)
+	if f.calls.Load() != 1 || live && offers[0].GrantID != "grant-0" {
+		t.Fatal("restart launched new work")
+	}
+	t.Logf("live=%t original grant=grant-0 additional starts=0", live)
+}
+
+func physicalPartial(t *testing.T) {
+	f := newPhysicalFixture(t)
+	f.partial = true
+	w := f.work("selected")
+	w.Source.Execution.Members = append(w.Source.Execution.Members, "skipped", "missing")
+	var r physicalResult
+	f.port.judge(t, func() error { r = f.execute(t.Context(), w); return r.err }, 0)
+	o := r.record.GetObservation()
+	if o.Integrity != proofMixed || !o.Truncated || len(o.Members) != 3 || o.Members[0].State != proofIntact ||
+		o.Members[1].State != v1.ProofRecord_OUTCOME_SKIPPED || o.Members[2].State != proofMissing ||
+		o.Cost.GetCpuMicros() != 213 || o.Members[0].Outputs[0].Integrity != proofMixed ||
+		!slices.Contains(r.record.Uncertainties, "external") {
+		t.Fatal(o)
+	}
+	end := f.kept[r.end.Attempt.Run]
+	if end.LogHash != o.Outputs[0].Sha256 || end.Artifacts[0].Hash != o.Members[0].Outputs[0].Sha256 ||
+		end.Cost.CPUUsec != o.Cost.GetCpuMicros() {
+		t.Fatal("capture did not match observation")
+	}
+	t.Logf("retained=%v gaps=%v cpu=%d", o.Coverage.Members, o.Coverage.Gaps, o.Cost.GetCpuMicros())
+}
+
+func physicalStale(t *testing.T) {
+	f := newPhysicalFixture(t)
+	w := f.checkpoint(t)
+	w.Attempt.WardenAttempt = "other"
+	_, err := f.executor.Observe(t.Context(), f.auth, w, func(*proof.Record) error { return proof.ErrConflict })
+	if !errors.Is(err, proof.ErrStale) || f.calls.Load() != 1 {
+		t.Fatal(err)
+	}
+	t.Log("rejected mismatched Warden attempt before reclaim")
+}
+
+func physicalSubset(t *testing.T) {
+	f := newPhysicalFixture(t)
+	f.spec.Members = []proof.Member{{ID: "one", Selector: "TestOne"}, {ID: "two", Selector: "TestTwo"}}
+	f.spec.Witnesses = map[string]string{"two": "witness-two"}
+	f.spec.Environment = []string{"CHECK_MODE=selected"}
+	f.spec.Apply = func(
+		_ context.Context, _ hostexec.Host, root string, overlays []*v1.ProofRecord_Overlay,
+	) ([]*v1.ProofRecord_Overlay, error) {
+		if err := os.Mkdir(filepath.Join(root, "subdir"), 0700); err != nil {
+			return nil, err
+		}
+		return overlays, nil
+	}
+	work := f.work("TestTwo")
+	work.Source.Execution.Members = []string{"two"}
+	work.Source.Inputs.Requested.Argv = []string{"/bin/check", "all"}
+	work.Source.Inputs.Actual.Directory = "subdir"
+	work.Source.Inputs.Actual.ActualOverlays = []*v1.ProofRecord_Overlay{{Path: "subdir", Operation: "mkdir"}}
+	var result physicalResult
+	offers := f.port.judge(t, func() error { result = f.execute(t.Context(), work); return result.err }, 0)
+	launch := <-f.started
+	obs := result.record.GetObservation()
+	saved := f.saved[work.Fence]
+	if !slices.Equal(offers[0].Command, work.Source.Inputs.Actual.Argv) ||
+		!slices.Equal(launch.Args, []string{"TestTwo"}) ||
+		!slices.Contains(launch.Env, "CHECK_MODE=selected") || filepath.Base(launch.Dir) != "subdir" {
+		t.Fatalf("unexpected selection %v in %s", launch.Args, launch.Dir)
+	}
+	if !slices.Equal(obs.Coverage.Members, []string{"two"}) || obs.Members[0].Witness != "witness-two" {
+		t.Fatal(obs)
+	}
+	if saved.Requested.Argv[1] != "all" || saved.Environment == "" || saved.Actual.ActualOverlays[0].Path != "subdir" {
+		t.Fatal("incomplete placement provenance")
+	}
+	t.Logf("selected two, observed %v in %s", obs.Coverage.Members, launch.Dir)
+}

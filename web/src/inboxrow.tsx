@@ -1,5 +1,7 @@
+import { toolName, toolSummary } from "./shell";
 import type { JSX } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { tabActions } from "./desktop/tabs";
+import { useContext, useLayoutEffect, useRef } from "preact/hooks";
 
 import { Icon, StateGlyph } from "./glyphs";
 import { HostLabel } from "./hostlabel";
@@ -37,6 +39,7 @@ export function InboxRow({
   row,
   now,
   cursor,
+  tabAccent,
   open = false,
   hover = false,
   moving = false,
@@ -49,6 +52,7 @@ export function InboxRow({
   row: Row;
   now: number;
   cursor: boolean;
+  tabAccent?: string | null;
   open?: boolean;
   hover?: boolean;
   moving?: boolean;
@@ -58,6 +62,7 @@ export function InboxRow({
   onOpen: () => void;
   onSeen: () => void;
 }) {
+  const openTab = useContext(tabActions);
   const down = row.unreachable === true;
   return (
     <div
@@ -72,7 +77,14 @@ export function InboxRow({
       aria-current={open ? "page" : cursor ? "true" : undefined}
       onClick={(event) => {
         if (!isLinkClick(event)) {
-          onOpen();
+          if (event.ctrlKey && openTab) openTab(row, "background");
+          else onOpen();
+        }
+      }}
+      onAuxClick={(event) => {
+        if (openTab && event.button === 1 && !isLinkClick(event) && !(event.target as Element).closest("button")) {
+          event.preventDefault();
+          openTab(row, "background");
         }
       }}
       onDblClick={(event) => {
@@ -85,7 +97,8 @@ export function InboxRow({
       <StateGlyph state={down ? "unreachable" : glyphStateOf(row)} />
       <div class="main">
         <div class="l1">
-          <span class="title">
+          <span class="title" style={tabAccent ? {color:tabAccent} : undefined}
+            title={tabAccent !== undefined ? "Go to open conversation" : undefined}>
             <ReplyText text={row.label} />
           </span>
           <span class="age">{ageText(row.changed, now)}</span>
@@ -151,8 +164,8 @@ export function SecondLine({ row, now }: { row: Row; now: number }): JSX.Element
   if (tool !== null) {
     return (
       <div class={line}>
-        <span class="name">{shortName(tool.name)}</span>
-        {tool.input !== "" && ` ${tool.input}`}
+        <span class="name">{shortName(toolName(tool.name))}</span>
+        {tool.input !== "" && ` ${toolSummary(tool.name, tool.input, "preview")}`}
         {tool.start > 0 && ` · ${clockText(now - tool.start)}`}
       </div>
     );

@@ -171,3 +171,78 @@ func TestNativeResumeReconcilesBeforeNextTrimmedReplay(t *testing.T) {
 		t.Fatalf("still owed: %+v, %v", owed, readErr)
 	}
 }
+
+// A steer receipt can arrive between deltas. Codex may then consume the
+// steering message without ever completing the interrupted assistant item.
+func TestNativeSteerRetiresAbandonedText(t *testing.T) {
+	t.Parallel()
+	const before = nativeInit + `{"method":"turn/started","params":{"threadId":"native-id","turn":{"id":"t"}}}
+{"method":"item/agentMessage/delta","params":{"turnId":"t","itemId":"old","delta":"par"}}
+{"id":"steer:p2","result":{"turnId":"t"}}
+{"method":"item/agentMessage/delta","params":{"turnId":"t","itemId":"old","delta":"tial"}}
+`
+	const boundary = `{"method":"item/started","params":{"turnId":"t","item":{"id":"u","type":"userMessage","clientId":"p2"}}}
+{"method":"item/completed","params":{"turnId":"t","item":{"id":"u","type":"userMessage","clientId":"p2"}}}
+{"method":"item/agentMessage/delta","params":{"turnId":"t","itemId":"new","delta":"fresh"}}
+`
+	for _, replay := range []bool{false, true} {
+		t.Run(fmt.Sprintf("replay=%t", replay), func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			m, path := newTestManager(t, fakeClaudePath(t))
+			ops := []store.EngineOp{
+				store.EngineAdd{ID: stepA, Dir: t.TempDir(), State: "working", Harness: roles.HarnessCodex},
+				store.EngineLaunch{ID: stepA},
+			}
+			if replay {
+				for id, text := range map[string]string{"old": "partial", "new": "fresh"} {
+					ops = append(ops, store.EngineText{ID: stepA, MessageID: id, Kind: "text", Text: text})
+				}
+			}
+			if err := m.writer.Commit(ctx, stepA, ops...); err != nil {
+				t.Fatal(err)
+			}
+			row, err := m.engineRow(ctx, stepA)
+			if err != nil {
+				t.Fatal(err)
+			}
+			spool := &resumedSpool{output: before + boundary}
+			opts := session.ReadoptOptions{Consumed: int64(len(spool.output))}
+			attached, lines, err := savedSelection(row).readopt(ctx, spool, row, opts, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer attached.Detach()
+			live := replaySession(row, attached)
+			if replay {
+				if _, err = m.replayCalls(ctx, live, live.rec, stepA, lines); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				recordSteerLines(t, m, live.rec, path, lines, int64(len(before)))
+			}
+			h := historyOf(t, path, stepA)
+			if len(h.Unfinished) != 1 || h.Unfinished[0].Text != "fresh" || hasBlock(t, h, "partial") ||
+				len(live.rec.texts) != 1 {
+				t.Fatalf("after steer: %+v, open: %+v", h.Unfinished, live.rec.texts)
+			}
+		})
+	}
+}
+
+func recordSteerLines(t *testing.T, m *Manager, rec *recorder, path string, lines []session.Line, before int64) {
+	t.Helper()
+	for _, line := range lines {
+		for _, ev := range line.Events {
+			if err := m.writer.Commit(t.Context(), stepA, rec.ops(ev)...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if line.End == before {
+			held := historyOf(t, path, stepA).Unfinished
+			if len(held) != 1 || held[0].Text != "partial" {
+				t.Fatalf("before user item: %+v", held)
+			}
+		}
+	}
+}

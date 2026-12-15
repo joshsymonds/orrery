@@ -68,6 +68,20 @@ private fun receiptFor(
     .build()
 
 class OrreryClientTest {
+    @Test
+    fun workspaceImagesUseTheRegisteredDevice() {
+        FakeOrreryServer().use { server ->
+            server.route("/conversation-image") { Reply.Raw("bytes".toByteArray()) }
+            val client = OrreryClient(server.baseUrl, device = device)
+            val data = client.conversationImage("session", "", "", "desktop view.png")
+            assertEquals("bytes", data?.decodeToString())
+            val request = server.requests.single()
+            assertEquals("GET", request.method)
+            assertEquals(device.id, request.headers["x-orrery-device"])
+            assertEquals("orrery-android", request.headers["x-orrery-client"])
+        }
+    }
+
     /** The device the client names. It counts its device_seq up from 1, as a phone's sends do. */
     private val device = object : ClientDevice {
         private var seq = 0L

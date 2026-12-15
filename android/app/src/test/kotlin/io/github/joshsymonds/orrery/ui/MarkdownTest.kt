@@ -27,6 +27,22 @@ class MarkdownTest {
     }
 
     @Test
+    fun imagesKeepLabelsPathsAndOuterLinks() {
+        val source = "[Desktop preview](web/build/shots/mermaid/desktop.png) · " +
+            "[![Phone](https://example.org/phone.png)](https://example.org/docs)"
+        val text = parseInline(source)
+        assertEquals("Desktop preview · Phone", text.text)
+        assertEquals(
+            listOf("web/build/shots/mermaid/desktop.png", "https://example.org/phone.png"),
+            text.getStringAnnotations(IMAGE_TAG, 0, text.length).map { it.item },
+        )
+        assertEquals("https://example.org/docs", (text.getLinkAnnotations(0, text.length).single().item as LinkAnnotation.Url).url)
+        val unsafe = parseInline("![a](file:///tmp/a.png) ![b](../b.png) ![c](javascript:alert(1))")
+        assertTrue(unsafe.getStringAnnotations(IMAGE_TAG, 0, unsafe.length).isEmpty())
+        assertTrue(unsafe.getLinkAnnotations(0, unsafe.length).isEmpty())
+    }
+
+    @Test
     fun linksAndBareUrlsAreTappable() {
         val text = parseInline("see [the docs](https://example.com/a) or https://example.org/b.")
         assertEquals("see the docs or https://example.org/b.", text.text)

@@ -1,0 +1,337 @@
+# Proof runs
+
+The store implements durable ownership behind the internal Go contracts.
+The adapter starts no workers and grants no credit by itself. The v1 proof ledger remains the record of
+evidence and decisions. Migration 247 starts with empty ownership tables, even when
+tasks, runs and proofs already exist.
+
+## Offering independent work
+
+The host supplies RunAuthority from the authenticated Access and current agreement.
+Check the principal against each source and receiver scope and each output before
+reading or sharing. Recheck at application, including the Change sequence, delivery
+snapshot, effective agreement, task version, try, phase and candidate. A Change name,
+digest, model answer or earlier read alone cannot confer access.
+
+RunConsumerKey requires repository, Change and a present slot (zero is primary).
+It includes the entire v1 Consumer. Persist the authorized request record for
+reconstruction. Treat the binary key as a local index, never a portable identity.
+
+InputResolver.Resolve keeps the requested manifest separate from verified actual
+argv, directory, tree, overlays, selection bases, sources, dependencies, toolchain,
+configuration, environment, external identities and coverage. Carry unresolved
+facts with provenance in the manifest and list every unknown in Unknowns.
+Only the resolver supplies the actual digest. Key groups candidates by trusted
+isolation domain, verified digest and any required fresh invocation. Compare the
+full inputs and member coverage before joining. Unknowns prevent an equivalence
+claim and remain visible to judgment. Use a distinct reservation for unresolved
+work. Fresh work requires a host-issued invocation ID and cannot receive credit
+from a prior invocation.
+
+Coordinator.Offer takes independently schedulable MemberSets. Each names an
+immutable execution request. Schedule ready sets independently and preserve
+partial observations if another set fails. Execution identifies the original
+batch. RunWork.Source stays fixed as Owners join or detach.
+
+## Transactions and recovery
+
+- ReserveOrJoin atomically creates a reservation or attaches authorized consumers
+  to covered members of its live generation. Derive reservation from the verified
+  key and physical work including member selection, independent of owner order.
+  Only the creator launches. Persist a stable Warden request before dispatch so
+  a restart can reconcile an uncertain launch.
+- For each mutation compare work ID and generation inside the same transaction
+  as the trusted Append. Use the Change and WriteID together as the globally
+  unique event ID. Replay an identical event from its committed write and reject
+  conflicting reuse. A stale generation cannot commit. The ledger write and
+  ownership rows roll back together.
+- Launch returns the physical Attempt. Start binds its immutable record and
+  Warden and run identities. Observe streams observation records. Retain takes
+  the observation record ID and payload in the append and indexes each member
+  independently. Complete records Executed and retires the reservation. Count
+  physical cost once on the source observation, even for many receivers.
+- DetachConsumer removes only that consumer's active membership. Resume lists
+  Recoverable work by isolation, rechecks authority and reconciles Warden identity
+  before reattaching Observe. Present interruptions, remaining owners and retained
+  observations to recovery judgment. Recover applies the chosen action against
+  the expected generation. Replacement retires the old row and inserts its next
+  generation atomically. Earlier observations remain addressable.
+
+### Store boundaries
+
+ProofRunStore uses the same immediate SQLite transaction as AppendProofs.
+The host supplies the actor's Access, isolation domain, independent-execution
+flag and verified resolver output. The adapter rechecks the source and attached
+scopes, including the actor, agreement, pin and task slots. It does not inspect
+a checkout or infer isolation from a Change name. The reservation compares
+deterministic manifest bytes, sorted members, trust policy, agreement, host and
+fresh invocation. Incomplete coverage, unresolved inputs and Independent work
+get a request-specific key. The execution request in the reservation append
+references the actual manifest, or the requested one if actual is absent.
+
+A replay returns current work with Created false. The first reservation
+allocates WardenRequest before dispatch. Use that ID for a new evidence run
+before Start so legacy restart and judge adoption can exclude it even before
+the attempt is bound. Submission, grants, attempts and physical results live in
+the fleet ledger. Recoverable reads that history by request ID in its snapshot.
+Fleet dispatch and proof filing are separate commits. Reconcile a submitted
+request with Warden before launching anything. Start validates the physical
+attempt and binds its run. A local non-Warden attempt still requires the
+existing graph's physical ownership checks.
+
+RunWork.State distinguishes reserved, submitted, running, lost and completed
+work. Remaining includes absent members and explicit gaps in reports. Retain accepts disjoint
+reports for an attempt and at most one cost. Recover takes a filed recovery
+decision with action lost, resume, cancel or replace. For replace, include a
+next-generation execution request for the remaining members in the same
+append. The previous generation retires before insertion. Prior observations
+stay in the work history and existing verdict records are unchanged.
+
+Complete includes the matching execution result in its append. Completed work
+with attached owners stays discoverable after reopen, including the interval
+before any receiver writes its own applicability result and explicit link.
+Delivery must use stable receiving write IDs. Recovery can return already
+delivered work and callers must check the receiving ledger. Detach remains
+possible during that interval. Cancellation blocks further citations by that
+consumer. It does not erase historical decisions or stop a process outside
+SQLite. The coordinator reconciles the last owner's cancellation with Warden.
+
+## Judgment and test seams
+
+Responder.Decide receives an R1 request record and exact authorized citations.
+Use Execution, Recovery, Applicability or Review and the matching decision and
+result variants. Preserve request_id, request_record_id and decision_id across
+the chain, with actor, reasons, uncertainties and exact manifest, observation,
+member and expectation references. An applicability request names both manifests,
+source consumer, receiver and required coverage. Review keeps execution and
+assertion verdicts separate. ApplicationService.Apply verifies the cited chain
+and current receiver authority before committing the receiving result and links
+through the trusted append boundary. Return the result record and receipt.
+Source success or membership alone never resolves a receiving obligation.
+
+The owner's 2026-12-11 priority is “Intelligence over deterministic decision
+making, with my priorities explicitly provided.” Give the responder the agreed
+obligation, priorities, gaps and available actions. Leave reuse, recovery and
+review judgments to it.
+
+Start tests with enginehost.StagedProofRuns or proof.UnavailableRuns. Replace
+individual interfaces with a controlled executor, resolver, ownership store or
+RespondFunc. Use explicit callbacks and generations to order events. Every
+uninstalled service returns ErrUnavailable. store.ProofRunStore is the staged
+transaction adapter. Legacy adoption excludes proof-owned runs, including retired attempts.
+
+## Physical checks
+
+Install enginehost.ProofPhysical in the Executor slot with the existing Captures
+host and a trusted ProofCheckStore. The adapter extends OwnershipStore with
+the approved invocation, placement checkpoint and capture write. Recoverable
+must expose the reserved source before Launch. The executor compares the
+generation and source again before retention. The coordinator starts
+each independent Launch with a context that lives through Observe. The host
+supplies the authorized recipe for the selected Execution.members, including
+the resolved argv for that selection, runner, reporter prefix, environment,
+limit, after-release flag and report declaration. A subsequent subset needs
+its own resolved invocation. The executor never constructs shell filters from
+member names.
+
+Each reservation and generation has a distinct capture ID, holder and detached
+checkout. The only shared worktree lock covers Git registration. Ordinary
+gatherer captures continue taking turns by commit. Paths for outputs and
+ORRERY_GATE_REPORT are relative to the actual working directory. The executor
+requires empty output paths before dispatch and compares the overlay provider's
+materialized identities with the resolved actual overlays. Requested and actual
+manifests remain separate in the private checkpoint.
+
+The capture host resolves the project runner at the Change base and selects
+the controller for after-release work. Ordinary admission uses the daemon’s
+grants broker and existing Wardens. The checkpoint records the held grant,
+pool members, placement and holder. The capture ID identifies the physical
+attempt in coverage. A host-local dispatcher refuses a forwarded placement
+without the reviewed reporter there. Recovery compares the checkpoint with
+the capture, run and holder before reattachment. A grant ID alone cannot
+authorize a launch.
+
+When ruled admission is selected, FleetIngress binds the project argv
+and files. The ruled Warden admits, places, holds, stops and authorizes
+reoffers. An unavailable ruled service leaves the proof unresolved.
+Before the holder starts, BindProofCheck must atomically compare the live
+generation and preceding placement and save the grant, holder, full Warden
+fence, origin, destination, runner and private launch and environment digests.
+A reoffer preserves the first attempt reference and records the replacement
+fence. Executed keeps the immutable attempt that Launch returned. The
+observation coverage basis names the Warden attempt that supplied the bytes.
+Resume loads that checkpoint before any reset. Observe reclaims the
+same grant and holder. A lost holder returns an interruption for recovery
+judgment, without an executor retry.
+
+Read regular files through the capture host's rooted reader under the existing
+10 MiB cap. Parse the retained, hash-checked report as Go test JSON or JUnit.
+Match terminal entries by package/name (name alone without a package) against
+the declared member selector. Only the host's agreed witness mapping can
+supply a witness ID. Keep reported outcomes, unexpected tests,
+duplicates, skips, missing members, malformed data and truncated tails visible.
+KeepProofCapture must idempotently associate the retained logs and artifacts
+with the reserved evidence run and capture under the current fence before
+the observation is emitted. A missing file has a gap and no blob reference.
+The observation links outputs to their run and members and records measured
+cost once. The process exit describes physical completion. It grants no
+assertion verdict or consumer credit. Retain the observation before cleanup.
+
+## Receiving an observation
+
+`enginehost.ProofApplicability` can run independently of activation. Install
+a Store, a trusted `proof.InspectInputs` callback and a Responder. Keep the
+authenticated Access, isolation domain and freshness requirement in host
+control. Hold the checkout and discovered inputs stable through the operation.
+The inspector reads the specified candidate, verifies content and discovers
+the transitive closure. Copying a requested digest is insufficient.
+
+1. Resolve and append both inventories in their respective scopes. Include
+   content identities for source and test files, generated sources, selection
+   bases, dependencies, tools, configuration, environment and external data
+   including runtime services. Use measured inventories for empty sets.
+   Report incomplete discovery explicitly in coverage gaps. Each input
+   carries its name, identity, SHA-256, outcome and provenance. The resolver
+   retains both requested and actual overlays, checks the invocation and
+   hashes deterministic protobuf bytes with the digest field cleared.
+2. Supply Apply with a new R1 request and the receiving Change write fence.
+   Name the exact source consumer, observation and manifest, the receiving
+   consumer and manifest, and required coverage for one member with its
+   assertion as basis. Each side needs an unambiguous active obligation,
+   expectation and pinned declaration. The source may be historical within
+   the same repository, Design and Contract. Its original plan, run ownership,
+   physical measurement and authorized output bytes are checked again.
+   Only this lookup can use the original run after its slot has moved.
+3. The model sees both claims, policies, assertions and manifests alongside
+   the attempt, observation and known gaps. A positive answer needs an
+   explanation and demonstrated equivalence in the coverage basis. Differences
+   identify the protobuf field and both immutable records. An uncertain or
+   negative result retains the receiving obligation. A missing or ambiguous
+   witness, unresolved inputs, incomplete coverage or required fresh work
+   precludes positive application. A contradictory positive answer fails
+   closed. The host appends the request, decision and result atomically and
+   links a successful result to the original observation. Cost stays there.
+4. Every ApplicationService must implement Check alongside Apply. Before
+   consumption, including after restart, call Check with the consuming actor,
+   applied result ID and exact receiving consumer. Only success permits use.
+   The staged UnavailableRuns.Check returns ErrUnavailable and grants no credit.
+   In production, Check re-resolves live receiving inputs between
+   store checks. Use AppendAuthorizedProofs
+   for a review citing this result. Store checks cover the actor, scope and
+   output permissions, current delivery, candidate, task version, try, slot,
+   phase, active records and their provenance. Changes to any fence require
+   reassessment. Release composition has its own receiver. Execution and
+   assertion review remain separate. Legacy requests without required
+   coverage retain their current-observation citation semantics and cannot
+   supply historical credit through Check.
+
+The host owns the correctness of discovery, the association of reported
+members with captured artifacts and the stability of external inputs.
+SQLite cannot freeze an external service. Mark such inputs unknown when
+they cannot be pinned. A digest verifies the recorded inventory and cannot
+establish that discovery found every dependency. This service installs no
+worker, scheduler, release check or public write route.
+
+## Replay evidence
+
+The proofreplay-only TestProofReuse reads a sanitized Git inventory from
+`internal/integration/testdata/proof-reuse/android.json`. The base and three
+children shared tree `ba039e370428315d61a9940c21c56879b46d0f92` and lacked
+UsageAccountsTest.kt. The later blob and six test names are historical facts.
+Replay needs no historical Git objects.
+
+Measured starts come from a separate temporary Git repository. The reduced
+recipe compiles C, runs compiler lint and executes a smoke test. The later
+fixture adds the named witness and checks the quota result. These counts
+describe the reduced processes only. No Android or Gradle run is inferred.
+The replay uses controlled discovery changes and structured model answers,
+reads persisted protobuf records independently and reopens the store to
+challenge stale and foreign credit. TestProofApplicability covers the
+transaction and artifact checks under the race detector.
+
+## Daemon coordination and recovery
+
+An authenticated session host can start a ProofCoordinator with a trusted
+recipe, resolver, responder and run authority. The host needs a ruled pool.
+Ordinary and pinned evidence keep their existing entry points. The coordinator
+offers independent selections concurrently and gives each live generation one
+driver. Joining adds a receiver to the reservation. Detaching the last receiver
+retires it and cancels its driver.
+
+Migration 248 adds proof_placements. The first placement commits the capture,
+run, brief and private checkpoint together. Later placements compare the
+generation and previous checkpoint before updating the grant. A Warden reoffer
+preserves the initial proof identity and records the new physical attempt.
+Legacy capture resume leaves these rows for the coordinator. Resume reads the
+authorized source, live receivers, earlier attempt and retained observations.
+A running holder can be reclaimed. An already retained report goes straight
+to delivery. A filed review completes that receiver's delivery. For a pending
+review, the coordinator checks the successful application against live receiving
+inputs before judgment and again after judgment, just before filing. A failed
+check leaves the application intact and the claim unresolved, reports the error
+and lets other receivers finish. It does not trigger another execution.
+
+Each receiver gets its own applicability judgment and separate execution and
+assertion verdicts. These cite the original observation, which owns the cost.
+Incomplete reports remain available for recovery without granting credit.
+The responder sees the retained evidence and remaining members. A replacement
+requires an explicit recovery decision and advances the generation with only
+the outstanding selection. A stop or a loss notification alone cannot grant
+credit or choose a retry.
+
+## Execution replay
+
+TestProofExecution builds a separate proofreplay daemon. Its private control
+stream supplies fixture decisions, while ordinary TestMain binaries stay
+unchanged. The test reads SQLite histories and the reduced commands' start
+journal independently. FIFO barriers hold two worktrees at the same revision
+open together. The driven clock advances a Warden hold and the test checks
+the new admission against the stopped attempt. A missing report entry
+exercises selective recovery. SIGKILL boundaries exercise the holder,
+observation and receiver delivery paths. TestProofRunRecovery covers the
+driver and legacy resume fences under the race detector.
+
+### What a stage judge can inspect
+
+`ProofStagePlan.DriveProofStage` checks the reviewed policy digest and stage
+binding against the activation. Preparation supplies the authorized receiver
+slots, including controls and captures. Each selection names the due inventory,
+the receiving obligation, its measured manifest and discovery gaps. A phase
+outside the binding or a check due after release has a separate explained
+not-applicable disposition for this invocation. Missing choices and unsupported
+skips leave execution due.
+
+`ProofModel` starts a read-only step under the authenticated caller. Use
+`proof_get` with the Change and `context=index`. Keep the snapshot and selector
+with each continuation. Follow related keys with `recordId` for literal records.
+Inspect claims, comparisons against both bases, edits and resolutions, gates,
+dependencies, coverage and unique witnesses. History gives prior observations,
+failures and measured cost. Count a shared attempt once and leave absent costs
+unknown. Inspect applicability and invalidation for input differences,
+uncertainty and supersession. Explain the least costly sufficient evidence and
+flag risks outside configured checks.
+
+A reuse proposal names one observation and its coverage basis. Each receiver
+needs a verified application and its own execution and assertion review.
+A stale or disputed result stays visible and fresh work remains due. A selection
+or reservation alone gives no credit. Recovery can retain completed members and
+replace only outstanding members. For isolated witnesses the collector supplies
+the linked report, overlay inventory, previous finding and authorized basis to
+`WitnessBatch.ReviewStage`. Inspect the actual named failure before candidate
+success. A preservation control needs independent evidence of the delta.
+
+## Daemon activation and restart
+
+The session host installs the verifier and coordinator after restoring its
+configured broker and starting the Warden. Each new execution retains its
+reviewed policy. A missing service on a bound stage leaves an outstanding
+obligation. Inspect the activation, receiver, generation and placement before
+retrying. Keep the original checks for older pins and bootstrap the daemon
+with the checks pinned by the execution that builds it.
+
+Startup reads live stage reservations and reauthorizes their original actors
+individually. Completed observations retain their physical attempt identity.
+A review already filed can restore its progress pointer without another
+execution. Task observations are private to the version, try, slot, evidence
+item and candidate. Project captures have a separate ledger identity to avoid
+creating delivery links through a task's gatherer.

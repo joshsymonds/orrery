@@ -1,0 +1,14 @@
+animations { off; }
+hotkey-overlay { skip-at-startup; }
+layout {
+    gaps 0
+    focus-ring { off; }
+    default-column-width { proportion 0.5; }
+}
+window-rule {
+    match app-id=r#"^io\.github\.joshsymonds\.Orrery$"#
+    clip-fullscreen-backdrop-to-window true
+    open-floating true
+    default-column-width { fixed 720; }
+    default-window-height { fixed 480; }
+}

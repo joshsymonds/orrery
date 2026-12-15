@@ -1,0 +1,195 @@
+package enginehost
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// ProofApplicability is installed independently of Serve. Only the host
+// supplies identities, the input inspector and the authenticated principal.
+type ProofApplicability struct {
+	Store    *store.Store
+	Resolver proof.InputResolver
+	Model    proof.Responder
+}
+
+var _ proof.ApplicationService = ProofApplicability{}
+
+// Apply takes a fresh request and write fence. Discard caller-supplied citations
+// and decisions. The responder sees only the authorized immutable chain.
+func (p ProofApplicability) Apply(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	app proof.Application,
+) (*proof.Record, proof.Receipt, error) {
+	var zero proof.Receipt
+	if p.Store == nil || p.Model == nil || p.Resolver == nil {
+		return nil, zero, proof.ErrUnavailable
+	}
+	req := proto.CloneOf(app.Request)
+	in := app.Write
+	if req.GetId() == "" || req.RequestId == "" || req.Version != proof.Version || auth.Isolation == "" {
+		return nil, zero, proof.ErrInvalid
+	}
+	chain, err := p.Store.ApplicationEvidence(ctx, auth.Access, in, req)
+	if err != nil {
+		return nil, zero, fmt.Errorf("resolve application: %w", err)
+	}
+	input := proof.InputRequest{Receiver: req.GetRequest().Receiver, Requested: chain.Receiver.Manifest.GetManifest()}
+	if verifyInputsErr := p.verifyInputs(ctx, auth, input); verifyInputsErr != nil {
+		return nil, zero, verifyInputsErr
+	}
+	answer, err := p.judge(ctx, auth, req, chain)
+	if err != nil {
+		return nil, zero, err
+	}
+	decision := proto.CloneOf(answer)
+	if checkDecisionErr := chain.CheckDecision(req, decision); checkDecisionErr != nil {
+		return nil, zero, fmt.Errorf("decision: %w", checkDecisionErr)
+	}
+	if verifyInputsErr := p.verifyInputs(ctx, auth, input); verifyInputsErr != nil {
+		return nil, zero, verifyInputsErr
+	}
+	result := applicationResult(req, decision, chain)
+	in.Records = []*proof.Record{req, decision, result}
+	if result.State == v1.ProofRecord_OUTCOME_SUCCEEDED {
+		link := &proof.Record{
+			Version: proof.Version,
+			Id:      req.Id + "/citation",
+			Actor:   req.Actor,
+			Scope:   req.Scope,
+			State:   result.State,
+			Reason:  result.Reason,
+		}
+		link.Payload = &v1.ProofRecord_Link_{
+			Link: &v1.ProofRecord_Link{
+				FromId:   result.Id,
+				ToId:     chain.Observation.Id,
+				Receiver: req.GetRequest().Receiver,
+				Relation: "applies",
+			},
+		}
+		in.Records = append(in.Records, link)
+	}
+	receipt, err := p.Store.AppendAuthorizedProofs(ctx, auth.Access, in)
+	if err != nil {
+		return nil, zero, fmt.Errorf("apply proof: %w", err)
+	}
+	return result, receipt, nil
+}
+
+// Check re-inspects live inputs and fences use of a receiving result after restart.
+func (p ProofApplicability) Check(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	actor, id string,
+	consumer *v1.ProofRecord_Consumer,
+) error {
+	if p.Store == nil || p.Resolver == nil {
+		return proof.ErrUnavailable
+	}
+	if auth.Fresh && auth.Access.Stage.Key() == "" || auth.Isolation == "" {
+		return proof.ErrForbidden
+	}
+	input, err := p.Store.AppliedInputs(ctx, auth.Access, actor, id, consumer)
+	if err != nil {
+		return fmt.Errorf("resolve applied inputs: %w", err)
+	}
+	if verifyInputsErr := p.verifyInputs(ctx, auth, input); verifyInputsErr != nil {
+		return verifyInputsErr
+	}
+	if checkProofApplicationErr := p.Store.CheckProofApplication(
+		ctx,
+		auth.Access,
+		actor,
+		id,
+		consumer,
+	); checkProofApplicationErr != nil {
+		return fmt.Errorf("consume application: %w", checkProofApplicationErr)
+	}
+	return nil
+}
+
+func (p ProofApplicability) verifyInputs(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	input proof.InputRequest,
+) error {
+	want := input.Requested
+	inputs, err := p.Resolver.Resolve(
+		ctx,
+		auth,
+		input,
+	)
+	if err != nil {
+		return fmt.Errorf("resolve receiver: %w", err)
+	}
+	if !proto.Equal(inputs.Actual, want) || !slices.Equal(inputs.Unknowns, proof.InputGaps(want)) {
+		return proof.ErrStale
+	}
+	return nil
+}
+
+func applicationResult(req, decision *proof.Record, chain proof.ApplicationEvidence) *proof.Record {
+	choice := decision.GetDecision().GetApplicability()
+	if choice.Coverage == nil {
+		choice.Coverage = new(v1.ProofRecord_Coverage)
+	}
+	choice.Differences = chain.Differences()
+	applied := &v1.ProofRecord_Applied{Receiver: choice.Receiver, Coverage: choice.Coverage}
+	if choice.Applicable == v1.ProofRecord_OUTCOME_SUCCEEDED {
+		applied.ObservationIds = []string{chain.Observation.Id}
+	} else {
+		choice.Coverage.Gaps = append(choice.Coverage.Gaps, req.Uncertainties...)
+		applied.RemainingObligationIds = []string{chain.Receiver.Obligation.Id}
+	}
+	decision.Actor = req.Actor
+	decision.State = choice.Applicable
+	decision.SupersedesIds = nil
+	result := &proof.Record{
+		Version:       proof.Version,
+		Id:            req.Id + "/applied",
+		RequestId:     req.RequestId,
+		Scope:         req.Scope,
+		Actor:         req.Actor,
+		Reason:        decision.Reason,
+		Uncertainties: decision.Uncertainties,
+		State:         choice.Applicable,
+	}
+	result.Payload = &v1.ProofRecord_Result_{
+		Result: &v1.ProofRecord_Result{
+			DecisionId: decision.Id,
+			Operation:  &v1.ProofRecord_Result_Applicability{Applicability: applied},
+		},
+	}
+	return result
+}
+
+func (p ProofApplicability) judge(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	req *proof.Record,
+	chain proof.ApplicationEvidence,
+) (*proof.Record, error) {
+	req.Reason += ` Owner (2026-12-11): "Intelligence over deterministic decision making, with my priorities explicitly provided." Judge this receiving claim and witness against the measured source. Explain all relevant differences and demonstrate equivalence in coverage basis or leave work outstanding. Unresolved inputs and fresh policy require new execution.`
+	req.Uncertainties = append(req.Uncertainties, chain.Gaps()...)
+	if auth.Fresh && !chain.OwnExecution {
+		req.Uncertainties = append(req.Uncertainties, "fresh invocation required")
+	}
+	citations := chain.Citations()
+	for i, consumer := range citations {
+		citations[i] = proto.CloneOf(consumer)
+	}
+	answer, err := p.Model.Decide(ctx, proof.Judgment{Request: proto.CloneOf(req), Citations: citations})
+	if err != nil {
+		return nil, fmt.Errorf("judge applicability: %w", err)
+	}
+	return answer, nil
+}

@@ -16,6 +16,7 @@ type ClientRelay func(*hostrelay.Relay, func(hostrelay.ClientSession)) (
 	*hostrelay.ClientExchange, func(string) (hostrelay.ClientSession, bool), error)
 
 type clientService struct {
+	live        bool
 	exchange    *hostrelay.ClientExchange
 	session     func(string) (hostrelay.ClientSession, bool)
 	links       sync.Map
@@ -29,12 +30,21 @@ func installedClients(state ControllerState, install ClientRelay) (ClientConnect
 		return ClientConnections{}, fleet.ErrRulingsUnavailable
 	}
 	ready := make(chan struct{}, 1)
-	exchange, session, err := install(state.Relay, func(hostrelay.ClientSession) {
+	notify := func(hostrelay.ClientSession) {
 		select {
 		case ready <- struct{}{}:
 		default:
 		}
-	})
+	}
+	var exchange *hostrelay.ClientExchange
+	var session func(string) (hostrelay.ClientSession, bool)
+	var err error
+	if install == nil {
+		exchange, err = state.Relay.OpenClientExchange(notify)
+		session = exchange.Session
+	} else {
+		exchange, session, err = install(state.Relay, notify)
+	}
 	if err != nil {
 		return ClientConnections{}, fmt.Errorf("install client relay: %w", err)
 	}
@@ -42,6 +52,7 @@ func installedClients(state ControllerState, install ClientRelay) (ClientConnect
 		return ClientConnections{}, fleet.ErrRulingsUnavailable
 	}
 	service := &clientService{
+		live:        install == nil,
 		exchange:    exchange,
 		session:     session,
 		events:      make(map[string]*hostrelay.ClientEvents),
@@ -63,7 +74,9 @@ func installedClients(state ControllerState, install ClientRelay) (ClientConnect
 		return ClientConnections{}, fmt.Errorf("open client service: %w", err)
 	}
 	links.Lifecycle.Ready = ready
-	links.service = service
+	if !service.live {
+		links.service = service
+	}
 	return links, nil
 }
 
@@ -91,9 +104,14 @@ func (s *clientService) consume(read hostrelay.ConsumeClient) hostrelay.ConsumeC
 }
 
 func (s *clientService) association(
-	_ context.Context,
+	ctx context.Context,
 	assertion hostrelay.ClientAssertion,
 ) (hostrelay.ClientAssociation, error) {
+	// The relay already consumed the nonce and bound the admission to
+	// the request lifetime. Re-read it on each transition, including reclaim.
+	if s.live {
+		return s.exchange.Association(ctx, assertion)
+	}
 	raw, _ := s.links.Load(assertion)
 	link, ok := raw.(hostrelay.ClientAssociation)
 	if !ok {

@@ -33,6 +33,7 @@ public  final class ConversationItem extends
     client_ = "";
     parent_ = "";
     message_ = "";
+    command_ = "";
   }
   private int bitField0_;
   public static final int KIND_FIELD_NUMBER = 1;
@@ -1460,6 +1461,73 @@ public  final class ConversationItem extends
   private void clearBlockedSeconds() {
 
     blockedSeconds_ = 0L;
+  }
+
+  public static final int COMMAND_FIELD_NUMBER = 25;
+  private java.lang.String command_;
+  /**
+   * <pre>
+   * The original shell command when the single-line input preview lost line breaks or was clipped.
+   * </pre>
+   *
+   * <code>string command = 25 [json_name = "command"];</code>
+   * @return The command.
+   */
+  @java.lang.Override
+  public java.lang.String getCommand() {
+    return command_;
+  }
+  /**
+   * <pre>
+   * The original shell command when the single-line input preview lost line breaks or was clipped.
+   * </pre>
+   *
+   * <code>string command = 25 [json_name = "command"];</code>
+   * @return The bytes for command.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getCommandBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(command_);
+  }
+  /**
+   * <pre>
+   * The original shell command when the single-line input preview lost line breaks or was clipped.
+   * </pre>
+   *
+   * <code>string command = 25 [json_name = "command"];</code>
+   * @param value The command to set.
+   */
+  private void setCommand(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    command_ = value;
+  }
+  /**
+   * <pre>
+   * The original shell command when the single-line input preview lost line breaks or was clipped.
+   * </pre>
+   *
+   * <code>string command = 25 [json_name = "command"];</code>
+   */
+  private void clearCommand() {
+
+    command_ = getDefaultInstance().getCommand();
+  }
+  /**
+   * <pre>
+   * The original shell command when the single-line input preview lost line breaks or was clipped.
+   * </pre>
+   *
+   * <code>string command = 25 [json_name = "command"];</code>
+   * @param value The bytes for command to set.
+   */
+  private void setCommandBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    command_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem parseFrom(
@@ -3043,6 +3111,75 @@ public  final class ConversationItem extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The original shell command when the single-line input preview lost line breaks or was clipped.
+     * </pre>
+     *
+     * <code>string command = 25 [json_name = "command"];</code>
+     * @return The command.
+     */
+    @java.lang.Override
+    public java.lang.String getCommand() {
+      return instance.getCommand();
+    }
+    /**
+     * <pre>
+     * The original shell command when the single-line input preview lost line breaks or was clipped.
+     * </pre>
+     *
+     * <code>string command = 25 [json_name = "command"];</code>
+     * @return The bytes for command.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getCommandBytes() {
+      return instance.getCommandBytes();
+    }
+    /**
+     * <pre>
+     * The original shell command when the single-line input preview lost line breaks or was clipped.
+     * </pre>
+     *
+     * <code>string command = 25 [json_name = "command"];</code>
+     * @param value The command to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCommand(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setCommand(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The original shell command when the single-line input preview lost line breaks or was clipped.
+     * </pre>
+     *
+     * <code>string command = 25 [json_name = "command"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearCommand() {
+      copyOnWrite();
+      instance.clearCommand();
+      return this;
+    }
+    /**
+     * <pre>
+     * The original shell command when the single-line input preview lost line breaks or was clipped.
+     * </pre>
+     *
+     * <code>string command = 25 [json_name = "command"];</code>
+     * @param value The bytes for command to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCommandBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setCommandBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.ConversationItem)
   }
   @java.lang.Override
@@ -3084,13 +3221,14 @@ public  final class ConversationItem extends
             "message_",
             "seconds_",
             "blockedSeconds_",
+            "command_",
           };
           java.lang.String info =
-              "\u0000\u0018\u0000\u0001\u0001\u0018\u0018\u0000\u0000\u0000\u0001\u0208\u0002\u0002" +
+              "\u0000\u0019\u0000\u0001\u0001\u0019\u0019\u0000\u0000\u0000\u0001\u0208\u0002\u0002" +
               "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0007\b\u0208\t\u0208\n\u0002" +
               "\u000b\u0208\f\u000b\r\u0208\u000e\u0208\u000f\u1009\u0000\u0010\u0208\u0011\u0002" +
               "\u0012\u0002\u0013\u0208\u0014\u1009\u0001\u0015\u0208\u0016\u0208\u0017\u0002\u0018" +
-              "\u0002";
+              "\u0002\u0019\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -391,3 +391,50 @@ func TestBrokerPlaceGrantCarriesRunnerAndAddress(t *testing.T) {
 		t.Fatalf("wrong selected adapter: %+v %+v", selected.Placed, selected.Fleet.Route)
 	}
 }
+
+// TestRemoteOnlyPlacement checks that a remote-only request is never granted on the requesting host, even though that host
+// has more capacity and is in the same-host class with placeFixed. Until the explicit selection of placeFixed there is no
+// grant, and the selection grants the request on that machine, through its route's runner.
+func TestRemoteOnlyPlacement(t *testing.T) {
+	s := openStore(t)
+	states := newAdmitHosts()
+	states.set(testHost, placeState(32, 0))
+	states.set(placeFixed, placeState(8, 0))
+	sizes := newFitSizes()
+	sizes.set("check", placeCores(1))
+	b, ends := fitBroker(t, s, states, sizes.expect, map[string]HostProcesses{placeFixed: nil}, nil)
+	b.SetClasses([]hosts.Class{placeFixedClass(testHost, placeFixed)}, "")
+	route := Route{Runner: "box", Classes: []string{"fixed"}, MachineEnv: "DEST", Argv: []string{"route"}}
+	req := placeRun(awakePool(t, "fleet", 1, "m1"), testHost, "a", "check", route)
+	req.RemoteOnly = true
+	c := fitQueue(t.Context(), t, b, ends, req)
+	if len(c.events) != 0 || len(c.result) != 0 {
+		t.Fatalf(
+			"remote-only request granted before its explicit selection: events=%d result=%d",
+			len(c.events), len(c.result),
+		)
+	}
+	want := Candidate{Machine: placeFixed, Runner: "box", Address: "orrery@vermissian.tailnet", Class: "fixed"}
+	if got := soleCandidates(t, b); !slices.Equal(got, []Candidate{want}) {
+		t.Fatalf("remote-only candidates = %+v, want only %+v", got, want)
+	}
+	recordPlacement(t, b, placeFixed)
+	grant := c.next(t).Grant
+	if grant == nil {
+		t.Fatal("missing selected grant")
+	}
+	if grant.Placed.Machine != placeFixed || grant.Placed.Runner != "box" || grant.Placed != want {
+		t.Fatalf("remote-only chose %+v; want %+v", grant.Placed, want)
+	}
+}
+
+// TestRemoteOnlyNoDestination checks that a remote-only request with no eligible candidate waits for capacity. It is not
+// planned on the requesting host, which is what an unrouted request would be.
+func TestRemoteOnlyNoDestination(t *testing.T) {
+	t.Parallel()
+	waiting := []Waiting{{ID: "check", RemoteOnly: true}}
+	got := Plan(nil, waiting, nil, nil, nil, nil)
+	if len(got.Waits) != 1 || len(got.Grants) != 0 {
+		t.Fatalf("want a wait without local fallback, got %+v", got)
+	}
+}

@@ -158,6 +158,7 @@ type Files interface {
 	// Symlink makes link a symbolic link to target.
 	Symlink(ctx context.Context, target, link string) error
 	// MkdirTemp makes a new directory in dir, named from pattern as os.MkdirTemp names it, and returns its path.
+	// An empty dir uses the host default, the node’s private state directory for fleet agents.
 	MkdirTemp(ctx context.Context, dir, pattern string) (string, error)
 	// MkdirAll makes path and any missing parents of it.
 	MkdirAll(ctx context.Context, path string, perm fs.FileMode) error

@@ -1,3 +1,4 @@
+import { isShell, toolName, toolSummary } from "./shell";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
 import type { Design, DesignsGetResponse } from "./gen/orrery/v1/designs_pb";
 import type { BackgroundTask, BlockingCall } from "./gen/orrery/v1/orrery_pb";
@@ -159,11 +160,11 @@ function callLineOf(call: BlockingCall): ActivityLine {
   return {
     key: `call:${call.toolUseId}`,
     type: "call",
-    who: call.tool,
-    what: call.label,
+    who: toolName(call.tool),
+    what: toolSummary(call.tool, call.label, "preview"),
     doing: "",
     started: Number(call.start),
-    mono: call.tool === "Bash",
+    mono: isShell(call.tool),
     design: "",
     toolUseId: call.toolUseId,
   };

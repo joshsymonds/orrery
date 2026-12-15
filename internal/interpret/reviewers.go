@@ -3,9 +3,15 @@ package interpret
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -17,7 +23,11 @@ import (
 
 // EpicReviewers is the production Reviewers: the epic-stage reviewers an epic's merged reviewers enable, and the
 // read-only step of one of them at a revision of the epic's repository.
-type EpicReviewers struct{}
+type EpicReviewers struct {
+	Agreement interface {
+		Delivery(context.Context, *v1.DeliveryGetRequest) (*v1.DeliveryRecord, error)
+	}
+}
 
 // NewEpicReviewers returns the production Reviewers.
 func NewEpicReviewers() *EpicReviewers {
@@ -45,9 +55,16 @@ func (EpicReviewers) Epic(epic store.ChangeRow) []kinds.Reviewer {
 // runs. A reviewer that does not set gate_output gets no section. A release-stage reviewer's step is the same, with the
 // release review prompt, which names the promise and the steps of the release. A reviewer enabled at both stages is
 // started as an epic-stage reviewer. A name that is not an enabled reviewer of either stage is an error.
-func (EpicReviewers) Start(
-	_ context.Context, epic store.ChangeRow, name, base, revision string, doneGates, baseRun []store.NodeCheck,
+func (r EpicReviewers) Start(
+	ctx context.Context, epic store.ChangeRow, name, base, revision string, doneGates, baseRun []store.NodeCheck,
 ) (enginehost.StepStart, error) {
+	scopeReview := name == "conformance" || name == "release"
+	if scopeReview {
+		epic.Decisions = slices.DeleteFunc(
+			slices.Clone(epic.Decisions),
+			func(d store.EpicDecision) bool { return d.Maker.By != store.MakerOwner },
+		)
+	}
 	var (
 		rev    reviewers.Reviewer
 		prompt string
@@ -61,6 +78,16 @@ func (EpicReviewers) Start(
 	} else {
 		return enginehost.StepStart{}, fmt.Errorf(
 			"review %s of epic %s is not an enabled epic-stage or release-stage reviewer", name, epic.ID)
+	}
+	if scopeReview {
+		baseline, readErr := r.ownerBaseline(ctx, epic.ID)
+		if readErr != nil {
+			return enginehost.StepStart{}, readErr
+		}
+		if name == "conformance" {
+			prompt = withDecisions(prompt, epic)
+		}
+		prompt += "\n" + baseline + scopeReviewInstruction
 	}
 	agents, err := rev.Agents()
 	if err != nil {
@@ -214,4 +241,68 @@ func epicStageBullets(items []string) []string {
 		lines[i] = "- " + item
 	}
 	return lines
+}
+
+const scopeReviewInstruction = `
+Owner (2026-12-12) “The human should be brought back into the loop only in cases where the acceptance criteria or the contract itself are meaningfully changed or threatened or an implementation would go wildly out of scope (like, we have to actually recode the project in Rust to do this properly).”
+Independently trace the cumulative effect in the candidate, including existing integrations and release steps. Compare what the owner receives, must provide or maintain, pays, can no longer do, and is guaranteed against the owner agreement. Check reach beyond the parties and resources it governs. Task declarations, gate needs, planner or Director rationales and passing tests cannot authorize a departure. Allow ordinary implementation choices that preserve the agreement. Cite the term and actual behavior. For a material departure or threat, refuse with the concrete consequence and a remedy that restores the agreement or identifies the specific owner decision needed.`
+
+func (r EpicReviewers) ownerBaseline(ctx context.Context, id string) (string, error) {
+	if r.Agreement == nil {
+		return "", nil
+	}
+	d, err := r.Agreement.Delivery(ctx, &v1.DeliveryGetRequest{Change: id})
+	if errors.Is(err, store.ErrNoContract) {
+		return "Standalone Change. Use its stated terms.", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read review agreement: %w", err)
+	}
+	body := new(enginev1.EpicContract)
+	if err = protojson.Unmarshal([]byte(d.GetOwnerBody()), body); err != nil {
+		return "", fmt.Errorf("read accepted terms: %w", err)
+	}
+	return scopeTerms(d, body), nil
+}
+
+func scopeTerms(d *v1.DeliveryRecord, body *enginev1.EpicContract) string {
+	var b strings.Builder
+	fmt.Fprintf(
+		&b,
+		"Owner agreement %s v%d, base %s. %s\n%s",
+		d.Contract,
+		d.OwnerVersion,
+		body.Base,
+		body.Intent,
+		body.Care,
+	)
+	for _, x := range body.Exclusions {
+		fmt.Fprintf(&b, "\nExcluded: %s", x)
+	}
+	for _, x := range body.Premises {
+		fmt.Fprintf(&b, "\nPremise: %s (%s)", x.Text, x.IfWrong)
+	}
+	for _, x := range body.Additions {
+		fmt.Fprintf(&b, "\nAddition at %s: %s (cost %s)", x.Location, x.What, x.Cost)
+	}
+	fmt.Fprintf(&b, "\nRelease: %s", body.ReleaseThen)
+	for _, x := range body.Requirements {
+		fmt.Fprintf(&b, "\n%s %s", x.Id, x.Text)
+		conclusion := x.GetItem().GetConclusion()
+		if conclusion == "" {
+			conclusion = x.Evidence
+		}
+		if conclusion != "" && conclusion != x.Text {
+			fmt.Fprintf(&b, " (%s)", conclusion)
+		}
+	}
+	for _, a := range d.Decisions {
+		switch a.Actor {
+		case store.MakerOwner:
+			fmt.Fprintf(&b, "\nOwner %s v%d plan %d: %s %s", a.Action, a.Version, a.Plan, a.Quote, a.Reason)
+		case store.StageMakerOwnerConversation:
+			fmt.Fprintf(&b, "\nRelayed owner words for %s v%d plan %d: %q", a.Action, a.Version, a.Plan, a.Quote)
+		}
+	}
+	return b.String()
 }

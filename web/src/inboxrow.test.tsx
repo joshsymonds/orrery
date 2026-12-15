@@ -124,8 +124,8 @@ test("InboxTree: a waiting row with no question says it waits on you, with no qu
 test("InboxTree: a working pane draws its tool, its argument and a clock from the tool's start", () =>
   withRow(idleLine(workingRow()), (container) => {
     const line = container.querySelector(".l2");
-    assert.equal(line?.querySelector(".name")?.textContent, "Bash", "the tool is named");
-    assert.equal(line?.textContent, "Bash go test ./... · 1:15", "the argument and the clock from seventy-five seconds before now");
+    assert.equal(line?.querySelector(".name")?.textContent, "Shell", "the tool is named");
+    assert.equal(line?.textContent, "Shell go test ./... · 1:15", "the argument and the clock from seventy-five seconds before now");
   }));
 
 test("InboxTree: a terminal pane with no state draws the idle glyph and no second line", () =>

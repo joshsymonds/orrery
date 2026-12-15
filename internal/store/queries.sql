@@ -2794,6 +2794,12 @@ SELECT id, name, provider, plan, fingerprint, created, kind, seat, group_id FROM
 -- name: ListLLMAccounts :many
 SELECT id, name, provider, plan, fingerprint, created, kind, seat, group_id FROM llm_accounts ORDER BY created, id;
 
+-- name: UsageAccountRevision :one
+SELECT revision FROM usage_account_revision WHERE id = 1;
+
+-- name: ListUsageAccounts :many
+SELECT id, name, provider, kind, seat FROM llm_accounts ORDER BY id;
+
 -- name: CountLLMAccount :one
 SELECT CAST(COUNT(*) AS INTEGER) FROM llm_accounts WHERE id = ?;
 
@@ -3229,7 +3235,7 @@ RETURNING id;
 
 -- name: RecordCommandLaunch :execrows
 UPDATE command_runs SET state = 'running', machine = sqlc.arg(machine), grant_id = sqlc.arg(grant_id),
-    holder = sqlc.arg(holder), launched = sqlc.arg(launched)
+    holder = sqlc.arg(holder), launched = sqlc.arg(launched), source_stamp = sqlc.arg(source_stamp)
 WHERE id = sqlc.arg(id);
 
 -- name: RecordCommandEnd :execrows

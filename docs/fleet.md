@@ -972,7 +972,11 @@ keeps per-sample detail in its receipt buckets; a partial report contributes det
 
 `hostload.Linux` reads `fleet.RawSample.Files` by root-relative Linux path (`proc/stat`, `proc/meminfo`,
 `proc/pressure/{cpu,memory,io}`, `proc/vmstat`, `proc/net/{dev,snmp}`), plus `cpus` and `nvidia-smi`
-(UUID, utilization percent, total and used MiB). A matching typed sample can carry device and shared-heap
+(UUID, utilization percent, total and used MiB). Linux nodes also read each PCI function in
+`/sys/bus/pci/drivers/amdgpu` once. The node uses `gpu_busy_percent`, `mem_info_vram_total` and
+`mem_info_vram_used` for both admission totals and per-device samples. VRAM values are bytes.
+GTT and visible VRAM are excluded from the sum. Incomplete readings remain visible in the sample
+and contribute no capacity to admission. A matching typed sample can carry device and shared-heap
 identity. On receipt the controller binds the machine ID to the authenticated relay name,
 not the node's OS hostname, and retains the node's boot ID as its incarnation. The first interval
 or a missing predecessor has no rate. Reboot or replacement invalidates all baselines; a single counter drop
@@ -1134,6 +1138,23 @@ phase barriers. Never treat a barrier, clock reading or timeout as proof of prog
   bootstrap or independent authenticated destruction evidence. A missing link or stale listing is not evidence.
   `Settle` requires the matching **current** Warden release ruling and expected head, never a cleanup report alone.
   Report unresolved effects to Warden; the transport makes no placement, replay or retry decisions.
+
+### Reviewed placement checkpoint
+
+- Reviewed work carries a `ReviewedSelector` that only a successful reopen makes authorized. Work without one is ordinary
+  and unchanged. Reviewed work runs only on the managed transport. On an ordinary launch, a non-managed course or a
+  historical holder it is refused before any launch, start, transfer or accepted result, and so is a reviewed checkpoint
+  with no live attempt (`ErrReviewedAuthority`).
+- A new reviewed attempt is checkpointed after its placement is validated and before its grant is consumed or anything is
+  staged. The check compares the selector's request, generation and approved argv with the attempt. A refused checkpoint,
+  an unauthorized selector, incomplete ports or a substituted selector returns before any start. Each newly selected
+  attempt gets one checkpoint and one grant consumption.
+- The checkpoint is durable before `BeforeStart`. A crash between the two leaves a checkpoint with no grant consumed and
+  no attempt. Restart refuses it and returns it to recovery judgment, which may reoffer. Nothing replays that window.
+- A reattached reviewed attempt is compared with its durable identity through `Resume`, then observed. It is not
+  checkpointed again, consumed or started.
+- Composition: origin's proof store supplies `ReviewedPorts` through `FleetAdapters.Reviewed`, and sets `gateRun.reviewed`
+  for reviewed proof work. The pre-main base has no reviewed producer, so reviewed refusal is exercised by tests alone.
 
 ## Private service installation
 

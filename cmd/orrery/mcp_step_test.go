@@ -52,6 +52,7 @@ func TestStepMCPServerCommandListsTheStepTools(t *testing.T) {
 		"machine_now",
 		"plan_decide",
 		"plan_get",
+		"proof_get",
 		"run_estimates",
 		"step_check",
 		"step_list",

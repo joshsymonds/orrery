@@ -20,6 +20,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	publicv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -41,7 +42,7 @@ const evidenceKillEpic = "evidence-0123456/kill-test"
 // evidenceKillAgreement is the agreement the single execution proves.
 const evidenceKillAgreement = "evidence-0123456/judgment"
 
-// evidenceKillAt is the unix time the test proposes and accepts its contract at.
+// evidenceKillAt is the unix time of the legacy contract proposal.
 const evidenceKillAt = 1700000000
 
 // evidenceKillConclusion is the conclusion of the item, which is the one assertion the judge checks. The fake claude's
@@ -203,9 +204,8 @@ func TestEvidenceDirectorSurvivesPrune(t *testing.T) {
 	t.Logf("CallerSession resolved %s after prune", id)
 }
 
-// createEpic starts a Plan from an accepted agreement stored without the newer contract fields. The Change projects
-// its one Requirement and pins the repository's workflow; its evidence is the committed README.
-func (r *evidenceKillRig) createEpic(t *testing.T) {
+// seedAgreement writes the exact legacy body while orreryd is offline, with the live conversation as writer.
+func (r *evidenceKillRig) seedAgreement(t *testing.T, director string) *v1.EpicContract {
 	t.Helper()
 	contract := &v1.EpicContract{
 		Id:         evidenceKillAgreement,
@@ -233,24 +233,103 @@ func (r *evidenceKillRig) createEpic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	writer := seedEvidenceDirector(t, st, r.repo)
 	version := store.ContractVersion{
 		Repository: r.repo, Title: contract.GetTitle(), Care: contract.GetCare(), Body: string(body),
-		At: evidenceKillAt, Writer: writer,
+		At: evidenceKillAt, Writer: director,
 	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			t.Fatalf("close store: %v", err)
+		}
+	}()
 	if err = st.ProposeContract(t.Context(), evidenceKillAgreement, version); err != nil {
 		t.Fatalf("propose contract %s: %v", evidenceKillAgreement, err)
 	}
-	if err = st.AcceptContract(
-		t.Context(),
-		evidenceKillAgreement,
-		store.ContractChange{At: evidenceKillAt},
-	); err != nil {
-		t.Fatalf("accept contract %s: %v", evidenceKillAgreement, err)
+	// With offline acceptance we saw a second launch and a stopped session while both
+	// original processes were still live. The acceptance leaves a caller event whose
+	// delivery can race host adoption and resume the Director. Leave acceptance to
+	// public Begin so there is no such event until the restarted daemon follows turn one.
+	events, err := st.ContractEvents(t.Context())
+	if err != nil || len(events) != 0 {
+		t.Fatalf("contract events before Director readoption = %v, %v; want none", events, err)
 	}
-	if err = st.Close(); err != nil {
-		t.Fatalf("close store: %v", err)
+	return contract
+}
+
+// heldDirector checks the process generations recorded for this exact session, not just a PID
+// from the repository (a resumed fake writes the same files and restores its reply counter).
+func (r *evidenceKillRig) heldDirector(t *testing.T, id, stage string) holder.Pids {
+	t.Helper()
+	h := r.f.historyOf(t, id)
+	pids, err := holder.ReadPids(filepath.Join(r.stateDir, "holders", id))
+	if err != nil {
+		t.Fatalf("%s Director %s state=%s reason=%q: %v", stage, id, h.State, h.Reason, err)
 	}
+	pid := fakeClaudePID(t, r.repo)
+	holderLive, holderErr := holder.Running(pids.Holder, pids.HolderStart)
+	childLive, childErr := holder.Running(pids.Child, pids.ChildStart)
+	t.Logf("%s Director=%s state=%s reason=%q holder=%d@%s live=%t child=%d@%s live=%t fake=%d", stage, id,
+		h.State, h.Reason, pids.Holder, pids.HolderStart, holderLive, pids.Child, pids.ChildStart, childLive, pid)
+	if err := errors.Join(holderErr, childErr); err != nil {
+		t.Fatalf("%s Director %s liveness: %v", stage, id, err)
+	}
+	if !holderLive || !childLive || pid != pids.Child || h.State != "working" || h.Reason != "" ||
+		!hasBlock(h, "fake trickle 1.1") {
+		t.Fatalf("%s Director %s lost held turn", stage, id)
+	}
+	return pids
+}
+
+// createEpic starts a Plan from an agreement proposed without the newer contract fields. The Change projects
+// its one Requirement and pins the repository's workflow; its evidence is the committed README.
+func (r *evidenceKillRig) createEpic(t *testing.T) *orreryProcess {
+	t.Helper()
+	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
+	// Hold turn one at a block boundary. A completed reply leaves no work holding the
+	// process, and Say can race asynchronous host adoption and resume a new child.
+	dirs := []string{r.repo}
+	paceStreams(t, dirs, 1)
+	director := r.f.start(t, r.repo, engineStreamPrompt)
+	r.f.waitForBlock(t, director, "fake trickle 1.1")
+	original := r.heldDirector(t, director, "before stop")
+	first := daemon
+	defer func() {
+		if t.Failed() {
+			t.Logf("Director %s initial daemon: %s\ncurrent daemon: %s",
+				director, first.stderr.String(), daemon.stderr.String())
+		}
+	}()
+	check := func(stage string) {
+		t.Helper()
+		if got := r.heldDirector(t, director, stage); got != original {
+			t.Fatalf("%s Director %s changed generation: %+v, want %+v", stage, director, got, original)
+		}
+	}
+	wantExit(t, daemon.stop(t), 0)
+	check("after stop")
+	contract := r.seedAgreement(t, director)
+	daemon = r.f.startOrreryd(t, true, "--holder-scope", r.scope)
+	check("restart")
+
+	// Only the restarted daemon can record this next block from the still-open turn.
+	// No session command can start a replacement while we wait for readoption.
+	advance := func(stage string, block int) {
+		t.Helper()
+		paceStreams(t, dirs, block)
+		text := fmt.Sprintf("fake trickle 1.%d", block)
+		r.f.waitForHistory(t, director, func(h store.EngineHistory) bool {
+			if h.State != "working" {
+				check(stage)
+				t.Fatalf("Director %s became %s waiting for %s", director, h.State, text)
+			}
+			return hasBlock(h, text)
+		})
+		check(stage)
+	}
+	advance("readopted", 2)
+	t.Logf("readoption handshake: Director=%s child=%d@%s streamed 1.1 -> 1.2",
+		director, original.Child, original.ChildStart)
+
 	contract.Id = evidenceKillEpic
 	spec, err := protojson.Marshal(contract)
 	if err != nil {
@@ -265,15 +344,30 @@ func (r *evidenceKillRig) createEpic(t *testing.T) {
 			Workflow: evidenceKillWorkflow,
 		}}},
 	})
-	proposal.Header().Set(protocol.HeaderSession, writer)
+	proposal.Header().Set(protocol.HeaderSession, director)
 	plan, err := client.Decide(t.Context(), proposal)
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
+	decisions := plan.Msg.GetRecord().GetDecisions()
+	if len(decisions) != 1 || decisions[0].GetSession() != director {
+		t.Fatalf("plan decisions = %v, want Director %s", decisions, director)
+	}
+	proposed := decisions[0].GetSession()
+	check("proposal")
 	r.beginDelivery(t, client, plan.Msg.GetRecord().GetPlan().GetRevision())
-	if got := r.epicRecord(t).GetWorkflow().GetName(); got != evidenceKillWorkflow {
+	epic := r.epicRecord(t)
+	if got := epic.GetWorkflow().GetName(); got != evidenceKillWorkflow {
 		t.Fatalf("pinned workflow = %q, want %q", got, evidenceKillWorkflow)
 	}
+	prepared := epic.GetSteerer()
+	if prepared != proposed {
+		t.Fatalf("prepared steerer = %q, want proposing Director %q", prepared, proposed)
+	}
+	advance("prepared", 3)
+	t.Logf("director held through preparation: proposal=%s prepared=%s", proposed, prepared)
+	r.f.stopScoped(t, director, r.repo)
+	return daemon
 }
 
 // The private client shares serve's uid and can copy every public header. Only the guarded public process may
@@ -417,8 +511,8 @@ func (r *evidenceKillRig) requireCaptureWorktreesEmpty(t *testing.T) {
 func TestEvidenceReadoptSigkillDuringJudge(t *testing.T) {
 	t.Parallel()
 	r := newEvidenceKillRig(t)
-	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
-	r.createEpic(t)
+	r.f.nodeClock = newClockDriver(t)
+	daemon := r.createEpic(t)
 	run := r.runEvidence(t)
 
 	judge := r.awaitJudge(t, run)
@@ -521,9 +615,8 @@ func (r *evidenceKillRig) epicRecord(t *testing.T) *v1.StoredEpic {
 func TestContractFieldsCompatibleEvidenceRunReadsStoredContract(t *testing.T) {
 	t.Parallel()
 	r := newEvidenceKillRig(t)
-	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
-	r.createEpic(t)
-	r.requireLegacyBody(t)
+	r.f.nodeClock = newClockDriver(t)
+	daemon := r.createEpic(t)
 
 	run := r.runEvidence(t)
 	judge := r.awaitJudge(t, run)
@@ -556,4 +649,5 @@ func TestContractFieldsCompatibleEvidenceRunReadsStoredContract(t *testing.T) {
 		t.Fatalf("item of R1 after the run = %v, want %v", got, want)
 	}
 	wantExit(t, daemon.stop(t), 0)
+	r.requireLegacyBody(t)
 }

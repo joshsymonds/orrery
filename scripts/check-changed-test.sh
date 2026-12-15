@@ -530,7 +530,7 @@ pressure_base=$(git rev-parse HEAD)
 touch internal/base/input
 events="$root/events"
 for mode in before after report; do
-    wave=2 share=2 failing= destination= expected=0
+    wave=2 share=2 failing='' destination='' expected=0
     case "$mode" in
         before) wave=3 share=4 ;;
         report) failing=mid destination=$report expected=1 ;;

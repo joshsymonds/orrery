@@ -266,8 +266,8 @@ function keyName(init: KeyboardEventInit): string {
 async function pressKey(setup: Setup, init: KeyboardEventInit, archived: boolean): Promise<void> {
   await withInbox(setup, async (container, fake) => {
     if (archived) {
-      await press({ key: "v" });
-      assert.equal(dataList(container), "archived", "v opens the Archived view");
+      await click(one(container, ".inbox-foot button"));
+      assert.equal(dataList(container), "archived", "Archived opens the Archived view");
     }
     await press(init);
     await flush();
@@ -319,7 +319,7 @@ test("InboxTidyKeys: the row menu unarchives a row in the Archived view, and dra
   withInbox(
     { rows: [row({ key: "p", label: "pane" }), headless({ key: "ha", id: "ha", label: "old docs", archived: true })] },
     async (container, fake) => {
-      await press({ key: "v" });
+      await click(one(container, ".inbox-foot button"));
       await openMenu(container, "ha");
       const item = menuItemOf(container, "ha", "Unarchive");
       assertNone(item.querySelector("kbd"), "Unarchive draws no key cap");
@@ -342,19 +342,10 @@ test("InboxTidyKeys: the head menu archives the conversation it shows, and draws
     assert.deepEqual(fake.callsTo(archivePath)[0].body, { kind: "session", id: "s1" });
   }));
 
-test("InboxTidyKeys: the help card lists no archive key", () =>
+test("InboxTidyKeys: question mark leaves the page alone", () =>
   withInbox({ rows: [session({ key: "s1", id: "s1", label: "notes" })] }, async (container) => {
     await press({ key: "?" });
-    const help = container.querySelector('[role="dialog"][aria-label="Keys"]');
-    assert.ok(help, "the help card is drawn");
-    const caps = [...help.querySelectorAll("kbd")].map((cap) => cap.textContent);
-    assert.equal(caps.includes("A"), false, "the help card draws no key cap A");
-    const texts = [...help.querySelectorAll(".keyline")].map((line) => line.textContent);
-    assert.equal(
-      texts.some((text) => text.includes("archive the row")),
-      false,
-      "the help card names no archive action",
-    );
+    assertNone(container.querySelector('[role="dialog"]'));
   }));
 
 // one returns the element under root that matches selector, which must be there.

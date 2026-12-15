@@ -2,7 +2,10 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 
 import { type AlertBook, emptyBook, endHere, listAlerts, markSeen, takeItem } from "./alertbook";
-import { App } from "./app";
+import type { DesktopSession } from "./desktop/context";
+import { connectLabels } from "./desktop/labels";
+import { desktopRowReads, restoreConversation } from "./desktop/restore";
+import { renderWorkspace } from "./desktop/workspace";
 import { createClients, createTransport } from "./client";
 import { pageDevice, register } from "./device";
 import { type EpicsView, epicsView, noEpics } from "./epics";
@@ -152,7 +155,9 @@ export function start(
   retryMs = defaultRetryMs,
   win: SeenWindow = window,
   page: PageBuild = bundledPage,
+  desktop?: DesktopSession,
 ): () => void {
+  const session = desktop && { restore: restoreConversation, ...desktop };
   let loaded: Loaded = { rows: [], error: "", epics: noEpics, epicsError: "", contracts: [], designs: [] };
   // The page's alert inbox: book holds the alerts and their marks that the stack, the notice centre and both bells draw,
   // and alertsFailed is whether the latest Inbox.List failed. alertsRetry is the timer that reads the list again.
@@ -175,7 +180,7 @@ export function start(
   let eventTimer: ReturnType<typeof setTimeout> | undefined;
   let stream: AbortController | null = null;
   // The panes of the last full rows load, which a conversations load rebuilds the rows from.
-  let lastPanes: Pane[] = [];
+  let lastPanes: Pane[] | null = null;
   // Whether a tick or an event asked for a load while the page was hidden.
   let stale = false;
   // The address App is given, which is undefined until one applies, so App opens nothing before then. holding is the
@@ -185,6 +190,7 @@ export function start(
   let address: Address | undefined;
   let holding: Held | null = null;
   let rowsAnswered = false;
+  let rowsComplete = false;
   let epicsAnswered = false;
 
   const hidden = () => win.document.visibilityState === "hidden";
@@ -222,27 +228,29 @@ export function start(
       }, 1000 - ms % 1000);
     }
     render(
-      <App
-        rows={loaded.rows}
-        answered={rowsAnswered && epicsAnswered}
-        listFailed={loaded.error !== "" || loaded.epicsError !== ""}
-        onRetry={retryLists}
-        epics={loaded.epics}
-        contracts={loaded.contracts}
-        designs={loaded.designs}
-        now={Math.floor(ms / 1000)}
-        clients={clients}
-        alerts={book}
-        alertsFailed={alertsFailed}
-        onAlertsSeen={onAlertsSeen}
-        seenWindow={win}
-        host={host}
-        onViewing={onViewing}
-        address={address}
-        onAddress={onAddress}
-        headStore={headStore}
-        usage={usage}
-      />,
+      renderWorkspace({
+        rows: loaded.rows,
+        ...(desktop && { rowsComplete }),
+        answered: rowsAnswered && epicsAnswered,
+        listFailed: loaded.error !== "" || loaded.epicsError !== "",
+        onRetry: retryLists,
+        epics: loaded.epics,
+        contracts: loaded.contracts,
+        designs: loaded.designs,
+        now: Math.floor(ms / 1000),
+        clients,
+        alerts: book,
+        alertsFailed,
+        onAlertsSeen,
+        seenWindow: win,
+        host,
+        onViewing,
+        address,
+        onAddress,
+        onWindow,
+        headStore,
+        usage,
+      }, session),
       root,
     );
   };
@@ -255,10 +263,10 @@ export function start(
     switch (entry.kind) {
       case "session":
       case "pane":
-        return rowsAnswered;
+        return rowsComplete;
       case "contract":
       case "project":
-        return rowsAnswered && epicsAnswered;
+        return rowsComplete && epicsAnswered;
       case "step":
       case "epic":
         return epicsAnswered;
@@ -299,6 +307,7 @@ export function start(
   // onAddress writes App's reports to the history and nothing else. App reports from an effect and opens any prop whose
   // form differs from the one it shows, so a report fed back as the prop could arrive stale and undo a later change.
   const onAddress = (next: Address, mode: "push" | "replace") => {
+    holding = null;
     const form = formatAddress(next);
     if (mode === "push") {
       window.history.pushState(null, "", form);
@@ -307,13 +316,29 @@ export function start(
     }
   };
 
+  // A wide window opened at the root also shows a conversation. Remember that
+  // implicit choice on this history entry, independently of any other tab.
+  const onWindow = (label: string, shown: Address) => {
+    document.title = label ? `${label} · Orrery` : "Orrery";
+    if (window.location.hash || holding || window.history.state?.orrery) return;
+    if (shown.entry?.kind === "session" || shown.entry?.kind === "pane") {
+      window.history.replaceState({ ...window.history.state, orrery: formatAddress(shown) }, "", window.location.href);
+    }
+  };
+
+  // An explicit link takes precedence over a choice saved on the bare entry.
+  const windowHash = () => {
+    const remembered = window.history.state?.orrery;
+    return window.location.hash || (typeof remembered === "string" ? remembered : "");
+  };
+
   // onPopState applies the address Back or Forward lands on. The undefined draw opens nothing, and makes the next prop
   // a change of form, so a step back to the form the prop held still opens it.
   const onPopState = () => {
     address = undefined;
     holding = null;
     draw();
-    takeAddress(parseAddress(window.location.hash));
+    takeAddress(parseAddress(windowHash()));
     draw();
   };
 
@@ -348,6 +373,7 @@ export function start(
     if (stopped) {
       return;
     }
+    if (next.error && epicsAnswered && !loaded.epicsError) return;
     held = next.held;
     steps = stepSessions(next.epics, next.details);
     loaded = {
@@ -369,15 +395,36 @@ export function start(
     runEpics(true);
   };
 
-  // runRows runs one rows load at a time. A rows load that reports a seq opens the stream when none is open.
-  const runRows = coalesced(async () => {
+  const labels = desktop && connectLabels(desktop.bridge, () => loaded.rows, rows => {
+    loaded = { ...loaded, rows };
+    draw();
+  }, () => reloadRows());
+
+  // A desktop retry or reconnect can overtake a held response. The generation
+  // fences the old snapshot even for services that return no sequence.
+  const beginRows = desktop && desktopRowReads();
+  const readRows = async () => {
+    const current = beginRows?.();
+    const generation = labels?.generation();
     const next = await loadRows(clients);
-    if (stopped) {
+    if (stopped || generation !== labels?.generation()) {
       return;
     }
+    if (current && !current(next)) return;
+    rowsAnswered = true;
+    // A partial list during a restart must not move the cursor, erase a deep link or
+    // replace a pane's start time with zero. Keep polling the full lists until they recover.
+    rowsComplete = next.complete;
+    if (!rowsComplete) {
+      if (lastPanes === null) {
+        loaded = { ...loaded, error: next.error || "sessions unavailable" };
+      }
+      if (desktop || lastPanes === null) draw();
+      return;
+    }
+    labels?.refreshTitle(next.rows);
     loaded = { ...loaded, rows: next.rows, error: next.error };
     lastPanes = next.panes;
-    rowsAnswered = true;
     settleAddress();
     draw();
     // A seq of 0 is a failed Sessions.List or an empty store; a stream from 0 would replay every stored event, so
@@ -385,17 +432,23 @@ export function start(
     if (stream === null && next.seq > 0n && !hidden()) {
       void watchEvents(next.seq);
     }
-  }, isStopped);
-  // reloadRows asks for a rows load that runs once a load in flight ends, as an event's does.
-  const reloadRows = () => runRows(true);
+  };
+  const runRows = coalesced(readRows, isStopped);
+  // Browser reloads queue behind an in-flight read. Desktop reloads can overtake it.
+  const reloadRows = () => {
+    if (desktop && !stopped) void readRows();
+    else runRows(true);
+  };
   // pollRows asks for a rows load that is dropped while one is in flight, as a tick's is: the load in flight is as new
   // as the tick, and the next tick polls again.
   const pollRows = () => runRows(false);
   // runConversations runs one conversations load at a time, and a call while one is in flight is dropped, as a tick's
   // rows load is. A failed list leaves the rows as they were.
   const runConversations = coalesced(async () => {
-    const rows = await loadConversations(clients, lastPanes);
-    if (stopped || rows === null) {
+    const panes = lastPanes;
+    if (panes === null) return;
+    const rows = await loadConversations(clients, panes);
+    if (stopped || rows === null || panes !== lastPanes) {
       return;
     }
     loaded = { ...loaded, rows };
@@ -549,11 +602,16 @@ export function start(
   // reader is the page's one inbox reader. Each alert or cleared item it takes is applied to the book and drawn, and its
   // seen acks go out through onAlertsSeen. The outbox takes each receipt, and the reader's Acks carry the places of the
   // conversations the page follows.
+  const device = desktop ? {
+    locks: navigator.locks,
+    channel: new BroadcastChannel("orrery.device.inbox"),
+  } : undefined;
+  if (device) clients.outbox.coordinate(device.locks);
   const reader = watchInbox(clients.inbox, pageStorage(), clients.places, (response) => {
     clients.outbox.take(response);
     book = takeItem(book, response.item);
     draw();
-  });
+  }, undefined, device);
 
   // onVisibility closes the streams of a page that is hidden and marks it stale, and reloads a stale page as it becomes
   // visible: the host, the rows, which reopen Events.Watch, and the epics that changed or that the page shows.
@@ -580,13 +638,11 @@ export function start(
     reloadEpics(shownEpic());
   };
 
-  // A page loaded with a hash is given that address, and an empty hash gives App none, so a bare load opens nothing and
-  // writes no history.
-  const loadedHash = window.location.hash;
-  if (loadedHash !== "") {
+  const loadedHash = windowHash();
+  if (!desktop && loadedHash !== "") {
     takeAddress(parseAddress(loadedHash));
   }
-  window.addEventListener("popstate", onPopState);
+  if (!desktop) window.addEventListener("popstate", onPopState);
   win.document.addEventListener("visibilitychange", onVisibility);
   root.addEventListener("input", onInput);
   draw();
@@ -608,7 +664,8 @@ export function start(
     void loadHostStatus();
     reloadEpics(shownEpic());
     usageReads.tick();
-    if (stream === null) {
+    // Installed titles include pane labels, absent from the conversations-only poll.
+    if (desktop || stream === null || !rowsComplete) {
       pollRows();
     } else {
       pollConversations();
@@ -618,6 +675,7 @@ export function start(
 
   return () => {
     stopped = true;
+    labels?.close();
     window.removeEventListener("popstate", onPopState);
     win.document.removeEventListener("visibilitychange", onVisibility);
     root.removeEventListener("input", onInput);
@@ -643,6 +701,7 @@ if (mount) {
   void register(clients.devices, device)
     .catch(() => undefined)
     .then(() => {
-      start(mount, clients);
+      const bridge = (window as Window & { orreryDesktop?: DesktopSession["bridge"] }).orreryDesktop;
+      start(mount, clients, undefined, undefined, window, bundledPage, bridge ? { bridge } : undefined);
     });
 }

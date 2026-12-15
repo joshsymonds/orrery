@@ -11,7 +11,18 @@ import (
 // recordNativeUsage writes before the holder cursor advances. Only the attached driver identifies
 // the harness. Gateway requests are already accounted for, even when they use the very same model.
 func (m *Manager) recordNativeUsage(ctx context.Context, live *liveSession, event session.Event) {
-	if m.nativeUsage == nil || live.sess == nil || live.sess.Harness != roles.HarnessCodex {
+	if m.nativeUsage != nil {
+		m.writeNativeUsage(ctx, m.nativeUsage, live, event)
+	}
+}
+
+type nativeWriter interface {
+	RecordCodex(context.Context, ledger.Start, session.Usage) error
+	RecordCodexLimit(context.Context, string, int64, ledger.Claim) error
+}
+
+func (m *Manager) writeNativeUsage(ctx context.Context, writer nativeWriter, live *liveSession, event session.Event) {
+	if live.sess == nil || live.sess.Harness != roles.HarnessCodex {
 		return
 	}
 	switch ev := event.(type) {
@@ -19,24 +30,20 @@ func (m *Manager) recordNativeUsage(ctx context.Context, live *liveSession, even
 		if ev.Model == "" && live.rec != nil && live.rec.threadID == ev.ThreadID {
 			ev.Model = live.rec.model
 		}
-		account := ledger.CodexAccount(live.hostName)
-		start := ledger.Start{
-			Account: account, Seat: account, Context: live.id, Directory: live.dir, StartedAt: m.now().Unix(),
+		start := ledger.NativeStart(live.hostName, ledger.Start{
+			Context: live.id, Directory: live.dir, StartedAt: m.now().Unix(),
 			RequestedModel: live.model, ReasoningEffort: live.effort,
-		}
+		}, ev)
 		if live.step {
 			start.AgentID, start.AgentType = live.id, live.agent
 		}
-		if err := m.nativeUsage.RecordCodex(ctx, start, ev); err != nil {
+		if err := writer.RecordCodex(ctx, start, ev); err != nil {
 			m.logger.WarnContext(ctx, "record native Codex usage", "session", live.id, "err", err)
 		}
 	case session.RateLimit:
-		claim := ledger.Claim{Name: ev.Kind, Status: ev.Status, Utilization: ev.Utilization}
-		if !ev.ResetsAt.IsZero() {
-			claim.Reset = new(ev.ResetsAt.Unix())
-		}
+		claim := ledger.NativeClaim(live.hostName, ev)
 		account := ledger.CodexAccount(live.hostName)
-		if err := m.nativeUsage.RecordCodexLimit(ctx, account, m.now().Unix(), claim); err != nil {
+		if err := writer.RecordCodexLimit(ctx, account, m.now().Unix(), claim); err != nil {
 			m.logger.WarnContext(ctx, "record native Codex quota", "session", live.id, "err", err)
 		}
 	}

@@ -31,7 +31,19 @@ func (h *sessionHost) OpenFleetRuntime(
 		return nil, fmt.Errorf("open daemon fleet: %w", err)
 	}
 	h.broker = controller.Broker
+	h.pools, h.live = controller.Managed, controller.Live
+	h.steps, h.checks, h.commandRuns = controller.Steps, controller.Checks, controller.Commands
+	h.warden, h.fleetWarden = controller.Watchdog, controller.Fleet
 	h.fixedController = controller
 	h.fixedPeers = peers
 	return controller, nil
+}
+
+// The public Acquire endpoint must authenticate the caller through Shell.
+// Internal producer services retain Managed and their durable work identity.
+func (h *sessionHost) shellPools() enginehost.PoolCommands {
+	if h.fixedController != nil {
+		return h.fixedController.Shell
+	}
+	return h.pools
 }

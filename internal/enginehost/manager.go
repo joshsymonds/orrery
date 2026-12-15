@@ -397,7 +397,7 @@ type Manager struct {
 	processLocks map[string]*processLock
 	// watching holds the cancel of each remote host's watcher, by name (see watchHostAdopting). Close cancels each, so
 	// each watcher and the reconciles it runs end. It is guarded by mu.
-	watching map[string]context.CancelFunc
+	watching map[string]*hostWatch
 	// watchers counts the goroutines that watch hosts. Close waits for each to end once it has cancelled them.
 	watchers sync.WaitGroup
 	// resumes counts the resumes that wait for the pump of their session to end (see resumeAfterPump), and the loss
@@ -436,7 +436,7 @@ func NewManager(cfg Config) *Manager {
 	manager := &Manager{
 		nativeUsage:   cfg.NativeUsage,
 		processLocks:  make(map[string]*processLock),
-		watching:      map[string]context.CancelFunc{},
+		watching:      map[string]*hostWatch{},
 		environ:       cfg.Environ,
 		holderScope:   cfg.HolderScope,
 		hostName:      cfg.HostName,
@@ -2032,6 +2032,9 @@ func (m *Manager) resumeSession(
 			return nil, err
 		}
 	}
+	if m.adoptBeforeResume(ctx, row) {
+		return nil, errAwaitingAttach
+	}
 	return m.resume(ctx, row)
 }
 
@@ -2369,7 +2372,14 @@ func (m *Manager) replayCalls(
 	if err != nil {
 		return "", fmt.Errorf("read blocking of session %s: %w", id, err)
 	}
-	reply := m.replay(live, rec, lines)
+	reply, retired := m.replay(live, rec, lines)
+	// Older controllers could leave an abandoned item in engine_text. Reconcile
+	// just those rows, without replaying any event or touching current streams.
+	if len(retired) > 0 {
+		if err = m.writer.Commit(ctx, id, retired...); err != nil {
+			return "", fmt.Errorf("retire abandoned text of session %s: %w", id, err)
+		}
+	}
 	m.mu.Lock()
 	m.restoreCallsLocked(live, stored, m.now())
 	m.mu.Unlock()
@@ -2483,16 +2493,20 @@ func restoredTracker(seeds []callSeed, now time.Time) callTracker {
 	return tracker
 }
 
-// replay runs the replayed lines through noteEvent and rec, with rec's ops discarded, and returns the reply the lines
-// leave: the text of the last finished main-conversation block after the last turn's end.
-func (m *Manager) replay(live *liveSession, rec *recorder, lines []session.Line) string {
+// replay rebuilds state without writing history. It returns the last finished
+// main-conversation text since turn end and any abandoned item deletions.
+func (m *Manager) replay(live *liveSession, rec *recorder, lines []session.Line) (string, []store.EngineOp) {
 	reply := ""
+	var retired []store.EngineOp
 	for _, line := range lines {
 		for _, event := range line.Events {
 			if !m.noteEvent(live, event, false).record {
 				continue
 			}
-			rec.ops(event)
+			ops := rec.ops(event)
+			if _, abandoned := event.(session.TextAbandoned); abandoned {
+				retired = append(retired, ops...)
+			}
 			if text, ok := mainText(event); ok {
 				reply = text
 			}
@@ -2501,7 +2515,7 @@ func (m *Manager) replay(live *liveSession, rec *recorder, lines []session.Line)
 			}
 		}
 	}
-	return reply
+	return reply, retired
 }
 
 // markWorking records a waiting row working with no question when the replay left no request open, since the holder's
@@ -2585,8 +2599,8 @@ func (m *Manager) Close() {
 	}
 	m.closed = true
 	close(m.idleQuit)
-	for _, cancel := range m.watching {
-		cancel()
+	for _, watch := range m.watching {
+		watch.cancel()
 	}
 	running := make([]*liveSession, 0, len(m.sessions))
 	for _, live := range m.sessions {
@@ -3067,6 +3081,12 @@ func (m *Manager) directorSpawn(ctx context.Context, id, dir, harness, model str
 	if err != nil {
 		m.tellDirectorCause(ctx, id, dir, err)
 	}
+	if harness == "" || model != "" {
+		harness, model, err = roles.RouteLaunch(m.getenv, harness, cmp.Or(model, role.Model))
+		if err != nil {
+			return spawnSpec{}, fmt.Errorf("director routing: %w", err)
+		}
+	}
 	harness = cmp.Or(harness, role.Harness, roles.HarnessClaude)
 	if checkErr := roles.CheckHarness(harness); checkErr != nil {
 		return spawnSpec{}, fmt.Errorf("director: %w", checkErr)
@@ -3138,7 +3158,8 @@ func (sp spawnSpec) launchSpec(id, dir string) holderhost.Spec {
 		model = ""
 	}
 	return holderhost.Spec{
-		Harness: sp.harness, ReadOnly: sp.readOnly,
+		ReconcileHistory: len(sp.carried) != 0,
+		Harness:          sp.harness, ReadOnly: sp.readOnly,
 		Session:            id,
 		Dir:                dir,
 		Resume:             sp.threadID,

@@ -97,6 +97,9 @@ func (b *Broker) checkSelection(
 		return blockedSelection("route", "exact destination, origin and devices required")
 	}
 	local := proto.Equal(request.Origin, place.Destination)
+	if local && stream.req.RemoteOnly {
+		return blockedSelection("locality", "remote-only request cannot run on its origin")
+	}
 	if !local && request.OriginOnly {
 		return blockedSelection("locality", "origin-only request")
 	}

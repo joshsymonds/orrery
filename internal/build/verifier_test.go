@@ -44,8 +44,7 @@ func verifierTask() store.ChangeTask {
 
 // epicDeclared heads the gate-needed changes an epic's tasks declared in the prompts of its epic-stage reviewers and
 // verifiers.
-const epicDeclared = "Gate-needed changes the epic's tasks declared (each is in scope, though the contract does not " +
-	"name it, when that task's gate or evidence could not pass without it and it is no larger than that need):"
+const epicDeclared = "Task claims of gate necessity (verify independently against the owner agreement):"
 
 // verifierFinding is finding F7 of a review, with every field set to its own value.
 func verifierFinding() store.TaskFinding {

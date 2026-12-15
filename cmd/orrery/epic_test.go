@@ -190,6 +190,13 @@ func (f *recordingEpics) KickEpic(
 	return respond(f, req.Msg, &v1.KickEpicResponse{Epic: f.epic})
 }
 
+func (f *recordingEpics) UpgradeProofEpic(
+	_ context.Context,
+	req *connect.Request[v1.UpgradeProofEpicRequest],
+) (*connect.Response[v1.UpgradeProofEpicResponse], error) {
+	return respond(f, req.Msg, &v1.UpgradeProofEpicResponse{Epic: f.epic})
+}
+
 func (f *recordingEpics) TakeMainEpic(
 	_ context.Context,
 	req *connect.Request[v1.TakeMainEpicRequest],

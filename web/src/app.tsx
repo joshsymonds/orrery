@@ -1,14 +1,20 @@
-import { create, toJsonString } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { JSX } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { createPortal } from "preact/compat";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
+import { DesktopContext } from "./desktop/context";
+import { durableSession, rowTarget } from "./desktop/contracts";
+import { overlayOpen, plainEscape, ReaderFocus, readyReader, selectedOwner, visible, writable } from "./desktop/focus";
+import { renderRetained } from "./desktop/retained";
+import { openConversationTab, tabActions } from "./desktop/tabs";
 import { AccountsPage } from "./accountspage";
-import { couldNotTell, nothingChanged, runWrite } from "./accountswrite";
+import { renameable, renameConversation, renameNote } from "./desktop/labels";
 import * as actions from "./actions";
 import type { Clients } from "./actions";
 import { ActivityLines } from "./activitylines";
-import { type AlertBook, centreRows, emptyBook, stackNotices, unreadCount, unseenIds } from "./alertbook";
+import { type AlertBook, centreRows, emptyBook, unreadCount, unseenIds } from "./alertbook";
 import { type AskTarget, conversationAsk } from "./askmodel";
 import { type AskState, askKey, observe, press, settle } from "./askstate";
 import { epicCallsOf } from "./card";
@@ -27,6 +33,7 @@ import { DesignEndedBar } from "./designended";
 import { DesignPage } from "./designpage";
 import {
   designCountsOf,
+  designListing,
   designReadKey,
   designReadKeys,
   type DesignRecord,
@@ -45,7 +52,6 @@ import { type Followed, follow, type Trouble } from "./follow";
 import type { Contract, ContractsGetResponse } from "./gen/orrery/v1/contracts_pb";
 import {
   type Design,
-  DesignSchema,
   DesignsAnswerRequestSchema,
   DesignsSayRequestSchema,
 } from "./gen/orrery/v1/designs_pb";
@@ -56,7 +62,7 @@ import {
   type EpicsGetResponse,
   type EpicStep,
 } from "./gen/orrery/v1/epics_pb";
-import type { InAppNotice, NoticeKey } from "./gen/orrery/v1/notice_pb";
+import type { NoticeKey } from "./gen/orrery/v1/notice_pb";
 import type { HostStat, HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
 import type { UsageSessionTotal } from "./gen/orrery/v1/usage_pb";
 import { Icon, stateWord } from "./glyphs";
@@ -64,7 +70,6 @@ import { type HeadStore, memoryHeadStore } from "./headfold";
 import { type HeldMove, type HeldThing, heldMove } from "./held";
 import { HeldCard, type HeldHead, HeldSheet } from "./heldcard";
 import { contractPills, contractTone, designDots, designPills, epicPills } from "./heldhead";
-import { KeyList } from "./helppanel";
 import { HostLabel } from "./hostlabel";
 import { liveHosts } from "./hostreach";
 import { HostsView } from "./hostsview";
@@ -72,26 +77,14 @@ import { type HostSight, heardWords, hostOffline, sightOf } from "./hostreach";
 import { Inbox } from "./inbox";
 import { InboxRail } from "./inboxrail";
 import { ageText, InboxRow, type RowMore } from "./inboxrow";
-import {
-  type BoxOpen,
-  type EscapeTarget,
-  handleKey,
-  isRow,
-  type Item,
-  type KeyContext,
-} from "./keymap";
+import { type BoxOpen, type EscapeTarget, isRow, type Item } from "./keymap";
 import { listHolds, listsEpic } from "./listholds";
 import { type Move, movesBetween, type Placed, spotsOf } from "./moves";
 import { NoticeCentre } from "./noticecentre";
-import { NoticeStack } from "./notices";
 import {
-  bringBackRowOf,
   designAnchorOf,
   type NoticeFields,
-  noticeAct,
-  noticeAge,
   noticeHead,
-  noticeKey,
 } from "./noticewords";
 import { sendOnce } from "./ownercall";
 import { briefOf, briefStepOf, PhaseOutputPage } from "./phaseoutput";
@@ -104,7 +97,7 @@ import { type ContractCalls, type DesignCalls, newestItemKey, type ReaderHandle,
 import { flyoutOf, type FlyoutRow, railTiles } from "./railtiles";
 import { type Address, type Entry, formatAddress, type PageView, type View } from "./router";
 import type { Row } from "./rows";
-import { realClock, type SeenClock, type SeenWindow, watchPresence, watchSeen } from "./seen";
+import { realClock, type SeenClock, type SeenWindow, watchSeen } from "./seen";
 import { type Sending, type SentText, sendingEntry, unsentEntries, withoutTexts } from "./sending";
 import {
   type AskCalls,
@@ -126,8 +119,9 @@ import { PaneStrip, type StripHost } from "./strip";
 import { lastPathElement } from "./titleparts";
 import { TitleRow } from "./titlerow";
 import { Toast } from "./toast";
-import { buildTree, type Convo, type EpicNode, type Hung, type Project, standIn } from "./tree";
-import { countsOf, type Narrow, narrow as narrowTree, projectWaiting, search as searchTree, waitOrder } from "./treefilter";
+import { buildTree, conversationTree, type Convo, type EpicNode, type Hung, type Project, standIn } from "./tree";
+import { countsOf, type Narrow, narrow as narrowTree, projectWaiting, search as searchTree } from "./treefilter";
+import { UsageStrip, UsageDetail, usageGroups } from "./desktop/usage";
 import { snapshotView, UsageBand } from "./usageband";
 import type { UsageData } from "./usagedata";
 import { useUsage } from "./usageload";
@@ -139,11 +133,8 @@ import { UsageReadout } from "./usagereadout";
 import { activityOf, type WorkConversation, type WorkLinkItem, workLinksOf } from "./work";
 import { WorkerSessionPage } from "./workersession";
 
-// A project's flyout beside the collapsed inbox's rail: the project's key, and whether the pointer or a key opened it. The
-// pointer leaving the rail closes only a flyout the pointer opened.
 interface Flyout {
   key: string;
-  by: "hover" | "key";
 }
 
 // The conversation the reader holds, with the row key it belongs to, so a row never shows another row's transcript.
@@ -156,6 +147,8 @@ interface Stream {
 interface Cursor {
   key: string;
   index: number;
+  // A deliberately empty reader must stay empty across list refreshes.
+  cleared?: true;
 }
 
 // A page under the open one, with the scroll place it had when the open page opened over it.
@@ -236,13 +229,6 @@ interface OpenedRunning {
   id: string;
   cursor: string;
 }
-
-// What a panel held, which ] reopens once no panel is open: a design, an epic, a contract or a running thing by its id.
-type Held =
-  | { kind: "design"; id: string }
-  | { kind: "epic"; id: string }
-  | { kind: "contract"; id: string }
-  | { kind: "running"; id: string };
 
 // The row the palette answered: the pane Picker.Run answered, or the session Control.Start started, by its kind and id.
 interface PendingTarget {
@@ -326,8 +312,67 @@ const noDesigns: readonly Design[] = [];
 // The call an App makes for seen alerts when none is given: it makes none.
 const noAlertsSeen = (): void => {};
 
-export function App({
+export function App(props: AppProps) {
+  const view = useContext(DesktopContext);
+  // A focus change while restoration is pending cancels the same intent
+  // that the eventual composer will consume.
+  const [focus] = useState(() => new ReaderFocus());
+  const activeView = !view || !!selectedOwner(view);
+  useLayoutEffect(() => {
+    if (!activeView) return;
+    document.addEventListener("focusin", focus.cancel);
+    document.addEventListener("pointerdown", focus.cancel);
+    return () => {
+      document.removeEventListener("focusin", focus.cancel);
+      document.removeEventListener("pointerdown", focus.cancel);
+    };
+  }, [focus, activeView]);
+  return view ? renderRetained(view, props, LiveApp, focus) : <LiveApp {...props} focus={focus} />;
+}
+
+interface AppProps {
+  rowsComplete?: boolean;
+  restoredRow?: Row;
+  onTargetChanged?: () => void;
+  rows: Row[];
+  // The app lists conversations. Component tests for the full project tree
+  // can mount its work controls with the same navigation and data providers.
+  listProjects?: typeof buildTree;
+  // Whether the rows and the epics have each answered their first load. Until both have, the inbox says loading.
+  answered?: boolean;
+  // Whether the latest rows or epics load failed. While it has, the inbox says the server did not answer, in place of
+  // the tree, and onRetry runs both loads again.
+  listFailed?: boolean;
+  onRetry?: () => void;
+  now: number;
+  clients: Clients;
+  seenClock?: SeenClock;
+  seenWindow?: SeenWindow;
+  epics?: EpicsView;
+  contracts?: readonly Contract[];
+  designs?: readonly Design[];
+  // alerts is the page's alert inbox: the notice centre and both bells are drawn from it.
+  alerts?: AlertBook;
+  // onAlertsSeen receives the alert ids and whether a specific notice was opened.
+  onAlertsSeen?: (ids: string[], leave: boolean) => void;
+  // alertsFailed is whether the latest read of the alert inbox failed, which the notice centre says.
+  alertsFailed?: boolean;
+  host?: HostStatusResponse | null;
+  onViewing?: (viewing: Viewing) => void;
+  address?: Address;
+  onWindow?: (label: string, shown: Address) => void;
+  onAddress?: (address: Address, mode: "push" | "replace") => void;
+  headStore?: HeadStore;
+  // The page owns the inventory, even before its first answer. Only standalone rails read on collapse.
+  usage?: UsageData;
+}
+
+function LiveApp({
+  focus,
+  restoredRow,
+  onTargetChanged,
   rows: listedRows,
+  listProjects = conversationTree,
   answered = true,
   listFailed = false,
   onRetry,
@@ -345,51 +390,26 @@ export function App({
   onViewing,
   address,
   onAddress,
+  onWindow,
   headStore,
   usage: pageUsage,
-}: {
-  rows: Row[];
-  // Whether the rows and the epics have each answered their first load. Until both have, the inbox says loading.
-  answered?: boolean;
-  // Whether the latest rows or epics load failed. While it has, the inbox says the server did not answer, in place of
-  // the tree, and onRetry runs both loads again.
-  listFailed?: boolean;
-  onRetry?: () => void;
-  now: number;
-  clients: Clients;
-  seenClock?: SeenClock;
-  seenWindow?: SeenWindow;
-  epics?: EpicsView;
-  contracts?: readonly Contract[];
-  designs?: readonly Design[];
-  // alerts is the page's alert inbox: the stack, the notice centre and both bells are drawn from it.
-  alerts?: AlertBook;
-  // onAlertsSeen receives the ids the owner has seen, and whether they leave the stack. Open and Answer on a stack row,
-  // its Dismiss and a click on a centre row leave it; Mark all read does not.
-  onAlertsSeen?: (ids: string[], leave: boolean) => void;
-  // alertsFailed is whether the latest read of the alert inbox failed, which the notice centre says.
-  alertsFailed?: boolean;
-  host?: HostStatusResponse | null;
-  onViewing?: (viewing: Viewing) => void;
-  address?: Address;
-  onAddress?: (address: Address, mode: "push" | "replace") => void;
-  headStore?: HeadStore;
-  // The page owns the inventory, even before its first answer. Only standalone rails read on collapse.
-  usage?: UsageData;
-}) {
+}: AppProps & { focus: ReaderFocus }) {
+  const openTab = useContext(tabActions);
+  const desktop = useContext(DesktopContext);
+  const owner = desktop ? selectedOwner(desktop) : "browser";
+  const activeView = !!owner;
   // sight is each listed host's entry by name: the page judges each host offline, or says when it was last heard, at its clock.
   const sight = useMemo(() => sightOf(host), [host]);
   // rows are the listed rows, with each row on a host the page judges offline at now marked so. Judged again as the clock moves.
   const rows = useMemo(() => markOffline(listedRows, sight, now), [listedRows, sight, now]);
-  const [view, setView] = useState<View>("inbox");
-  const [cursor, setCursor] = useState<Cursor>({ key: "", index: 0 });
+  const [view, setView] = useState<View>(restoredRow?.archived ? "archived" : "inbox");
+  const [cursor, setCursor] = useState<Cursor>({ key: restoredRow?.key ?? "", index: 0 });
   // The search text while the search field is open, and null while it is shut.
   const [searchText, setSearchText] = useState<string | null>(null);
   // The chip the tree is narrowed by.
   const [narrowBy, setNarrowBy] = useState<Narrow>("");
   // The focus the search field takes once the render that draws it has run.
   const focusSearch = useRef(false);
-  const [helpOpen, setHelpOpen] = useState(false);
   // Whether the notice centre is open. Its opener sets it; the centre is drawn from it.
   const [noticesOpen, setNoticesOpen] = useState(false);
   const [open, setOpen] = useState(false);
@@ -397,7 +417,7 @@ export function App({
   const [stripsShown, setStripsShown] = useState(true);
   // Whether an entry, a row, a step or an epic, has been opened by a click or Enter. Under 760px an opened entry's page
   // draws alone, in the list's place; at 760px and wider it changes nothing about the inbox.
-  const [rowOpened, setRowOpened] = useState(false);
+  const [rowOpened, setRowOpened] = useState(!!restoredRow);
   // Whether the inbox is collapsed to its rail, which the inbox foot's control, the rail's mark and b set. It holds
   // through openings, views and a narrowing below 760px, where the stacked layout draws the inbox whatever it holds.
   const [inboxCollapsed, setInboxCollapsed] = useState(false);
@@ -405,7 +425,9 @@ export function App({
   const [flyout, setFlyout] = useState<Flyout | null>(null);
   // Whether the window is wide, read at mount and followed on the query's change event. A window narrowed below 760px
   // closes any flyout, and keeps rowOpened and the collapse, so widening it again shows the inbox as it was.
-  const [wide, setWide] = useState(() => window.matchMedia(wideQuery).matches);
+  const [wideWindow, setWide] = useState(() => window.matchMedia(wideQuery).matches);
+  // Split tabs give each side its own Back button instead of two permanent inboxes.
+  const wide = wideWindow && desktop?.tab.panes.length !== 2;
   useEffect(() => {
     const query = window.matchMedia(wideQuery);
     const follow = () => {
@@ -440,7 +462,7 @@ export function App({
       query.removeEventListener("change", sync);
     };
   }, []);
-  // Whether the picker palette is open, which ⌘K opens.
+  // Whether the session finder is open.
   const [pickerOpen, setPickerOpen] = useState(false);
   // The Starter's place while it is open, or null while it is shut. N, the inbox's New, a folder row and New session
   // here open it. The palette and the Starter are never open together: opening the palette shuts the Starter.
@@ -461,7 +483,13 @@ export function App({
   // The row the palette answered, which the cursor moves to once the loaded rows hold it: the pane Picker.Run
   // answered, or the session Control.Start started.
   const [pending, setPending] = useState<PendingTarget | null>(null);
-  const [stream, setStream] = useState<Stream | null>(null);
+  // Lay out the first snapshot even in a background tab so restore can
+  // position it. Defer subsequent stream redraws until selection.
+  const showing = useRef(true);
+  showing.current = !desktop || desktop.window.selected === desktop.tab.id;
+  const latestStream = useRef<Stream | null>(null);
+  const [, refreshStream] = useState<Stream>();
+  const stream = latestStream.current;
   // The rows the cursor has rested on, each with its own composer, so a draft waits where it was typed. A row stays
   // here while it is missing from the list, as it is for a poll whose list call failed, so its draft is not lost.
   const [visited, setVisited] = useState<Row[]>([]);
@@ -476,7 +504,8 @@ export function App({
   // The handles of the cursor's and the pinned column's readers. An empty reply box's Page Up and Page Down page them.
   const cursorReader = useRef<ReaderHandle | null>(null);
   const pinnedReader = useRef<ReaderHandle | null>(null);
-  // The row | pinned beside the list, with its own stream. The rows that have been pinned each keep a composer, as the
+  const workerReader = useRef<ReaderHandle | null>(null);
+  // The row pinned beside the list, with its own stream. The rows that have been pinned each keep a composer, as the
   // visited rows do, so a draft or a failed send survives the pin's close and its reopening on that row.
   const [pinned, setPinned] = useState<Row | null>(null);
   const [pinStream, setPinStream] = useState<Stream | null>(null);
@@ -489,15 +518,13 @@ export function App({
   // The find bars of the cursor's and the pinned column, each open on the row it was opened on. null is a shut bar.
   const [cursorFind, setCursorFind] = useState<FindState | null>(null);
   const [pinnedFind, setPinnedFind] = useState<FindState | null>(null);
-  // The reply box an opening asks to focus: a click or Enter on a row, or | on a row. The layout effect takes it once the
-  // render that draws the box has run.
+  // An explicit opening also focuses the composer when the row was already selected.
   const [boxOpened, setBoxOpened] = useState<BoxOpen | null>(null);
   // The older page of each followed stream. Its reader calls it at the reader's top, to load the page before its oldest
   // item; each follow effect sets its own.
   const cursorOlder = useRef<() => void>(() => {});
   const pinnedOlder = useRef<() => void>(() => {});
   const sessionOlder = useRef<() => void>(() => {});
-  const pendingG = useRef(false);
   const handler = useRef<(event: KeyboardEvent) => void>();
   // The changed time each row had when its seen write succeeded. A row reads as seen until its changed time moves past it.
   const [seenWritten, setSeenWritten] = useState<Map<string, number>>(() => new Map());
@@ -592,7 +619,6 @@ export function App({
   const [openedRunning, setOpenedRunning] = useState<OpenedRunning | null>(null);
   // Whether the Usage panel is open beside the middle conversation. Opening a running thing shuts it.
   const [usagePanelOpen, setUsagePanelOpen] = useState(false);
-  const [held, setHeld] = useState<Held | null>(null);
   // The motion of the held layout (D16), and what the last commit drew of it. The panes hold the custom properties a move reads.
   const [motion, setMotion] = useState<HeldMotion>(noMotion);
   const shownDesk = useRef<DeskShown | null>(null);
@@ -620,15 +646,14 @@ export function App({
   const lastSpots = useRef<Map<string, Placed> | null>(null);
 
   // The address App reports. lastForm is the form it last reported or applied. cause is the mode the next address change
-  // takes: push for an open, a crumb return or the first cursor key after one, replace for a later cursor key. A cause
+  // takes. Explicit navigation pushes and subsequent changes from the data replace. A cause
   // is set together with a render of its own, and the report of that render consumes it, so a cause that changes no
-  // address is never carried to a later change. armed is whether the next cursor key pushes, and engaged whether any
+  // address is never carried to a later change. engaged is whether any
   // cause has come since mount, which a change with no cause waits for. applied is set when an address is applied, and
   // the report after it takes the form App shows without reporting it. pendingOpen is the entry an address names, with its
   // view, until it is applied or dropped, and pageCursor is the cursor key the epic page was last reset for.
   const lastForm = useRef<string | null>(null);
-  const cause = useRef<"push" | "replace" | null>(null);
-  const armed = useRef(false);
+  const cause = useRef<"push" | null>(null);
   const engaged = useRef(false);
   const applied = useRef(false);
   const [, setAddressTick] = useState(0);
@@ -637,21 +662,16 @@ export function App({
   const pageCursor = useRef<string | null>(null);
 
   // renderAddress guarantees a render after a cause or an applied address, whether or not the action changes any state.
-  // Without it, a cause whose action changes nothing, such as h at the inbox, would reach no render, and the next
+  // Without it, a cause whose action changes nothing, such as reopening a row, would reach no render, and the next
   // unrelated change would consume it.
   const renderAddress = () => setAddressTick((tick) => tick + 1);
-  // arm arms the next cursor key to push, and engages the reports: a change with no cause is reported from then on.
-  const arm = () => {
-    armed.current = true;
-    engaged.current = true;
-  };
-  // navigated wraps an open or a crumb return: the address change it makes pushes, and it arms the next cursor key.
+  // An open or a crumb return pushes the address if it changes.
   // An opening closes any flyout, and leaves the inbox as it was.
   const navigated =
     <A extends unknown[]>(action: (...args: A) => void) =>
     (...args: A) => {
       cause.current = "push";
-      arm();
+      engaged.current = true;
       renderAddress();
       setFlyout(null);
       // An opening leaves the accounts page and the hosts view, so the conversation's place is the entry's again.
@@ -659,26 +679,11 @@ export function App({
       setHostsOpen(false);
       action(...args);
     };
-  // keyMoved wraps a cursor key's move: the first cursor key after an arm pushes and disarms, and the later ones
-  // replace.
-  const keyMoved =
-    <A extends unknown[]>(action: (...args: A) => void) =>
-    (...args: A) => {
-      cause.current = armed.current ? "push" : "replace";
-      armed.current = false;
-      engaged.current = true;
-      renderAddress();
-      setFlyout(null);
-      // A cursor move leaves the accounts page and the hosts view too, as an opening does.
-      setAccountsOpen(false);
-      setHostsOpen(false);
-      action(...args);
-    };
-  // adopt records an applied address. It reports nothing, and arms the next cursor key. Its render is the one whose
+  // adopt records an applied address. It reports nothing. Its render is the one whose
   // report takes the applied form, so that form is never left waiting for a later change.
   const adopt = () => {
     applied.current = true;
-    arm();
+    engaged.current = true;
     renderAddress();
   };
 
@@ -689,26 +694,26 @@ export function App({
   // The open entry the inbox keeps drawn though a list answer archived or ended it, by key, or "" when none. The inbox
   // reads it as unarchived and not ended, in its old place; the Archived view lists it as the answer says.
   const keptKey = heldOpenKey(drawnOpen.current, cursor.key, view, rows, epics, rowMarks, epicMarks);
-  const shownRows = rows.map((row) =>
+  const shownRows = useMemo(() => rows.map((row) =>
     readAsSeen(
       withRenamed(withRowMark(row.key === keptKey ? { ...row, archived: false, ended: false } : row, rowMarks), renamed),
       seenWritten,
     ),
-  );
+  ), [rows, keptKey, rowMarks, renamed, seenWritten]);
   // The epics as the local archive marks leave them, which the views draw in place of the list's.
   const marked = withEpicMarks(epics, epicMarks);
   // The listed epics, each with the local archive mark applied to its archived field, which the tree places. The open
   // entry a list answer archived reads as unarchived while it is held.
-  const treeEpics = [...epics.listed.values()].map((epic) => {
+  const treeEpics = useMemo(() => [...epics.listed.values()].map((epic) => {
     const mark = epicMarks.get(epic.id);
     const archived = mark ?? (`epic:${epic.id}` === keptKey ? false : epic.archived);
     return archived === epic.archived ? epic : { ...epic, archived };
-  });
+  }), [epics.listed, epicMarks, keptKey]);
   // The tree of the view before the chips and the search narrow it: each project's conversations, with the epics and
   // contracts that hang under them, and each design with the record the app holds of it (round 8, section 4).
   const heldRecords = useMemo(() => recordsHeld(designRecords), [designRecords]);
-  const treeOf = (shown: View) =>
-    buildTree({
+  const treeOf = useCallback((shown: View, project = buildTree) =>
+    project({
       rows: shownRows,
       epics: treeEpics,
       details: epics.details,
@@ -718,7 +723,7 @@ export function App({
       host: host?.host ?? "",
       sight,
       view: shown,
-    });
+    }), [shownRows, treeEpics, epics.details, contracts, designs, heldRecords, host?.host, sight]);
   // Each design that is not finished is read once, and again when its listing or its conversation's row changes, which is
   // when a step of its stage starts or ends or it asks or is answered: the tree's design blocks draw its running steps and
   // its open questions from its record. A released or set aside design runs and asks nothing, so it is not read for the tree.
@@ -733,24 +738,24 @@ export function App({
     designReadAt.current.set(id, key);
     void refetchDesign(id);
   };
-  const treeDesignKeys = designReadKeys(designs, rows);
+  const treeDesignKeys = useMemo(() => designReadKeys(designs, rows), [designs, rows]);
   useEffect(() => {
     for (const [id, key] of treeDesignKeys) {
       if (designReadAt.current.get(id) !== key) {
         readDesignAt(id, key, true);
       }
     }
-  }, [treeDesignKeys.join("\n"), refetchDesign]);
-  const tree = treeOf(view);
+  }, [treeDesignKeys, refetchDesign]);
+  const tree = useMemo(() => treeOf(view), [treeOf, view]);
   // The rail's tiles come from the inbox's tree whatever view the list shows, so a project keeps its tile and count
   // in the Archived view.
-  const railTree = view === "inbox" ? tree : treeOf("inbox");
-  const counts = countsOf(tree);
+  const railTree = useMemo(() => treeOf("inbox", listProjects), [treeOf, listProjects]);
+  const list = view === "inbox" ? railTree : tree;
+  const counts = countsOf(list);
   // Each project's waiting number over the whole tree, before the chips and the search narrow it: a folded card says it.
-  const waitingOf = new Map(tree.map((project) => [project.key, projectWaiting(project)]));
-  const projects = searchTree(narrowTree(tree, view === "inbox" ? narrowBy : ""), words);
+  const waitingOf = new Map(list.map((project) => [project.key, projectWaiting(project)]));
+  const projects = searchTree(narrowTree(list, view === "inbox" ? narrowBy : ""), words);
   // The counted things of the projects as they are narrowed and searched, oldest first, which w walks.
-  const waitKeys = waitOrder(projects);
   // A chip whose count reaches zero turns its narrowing off, so the tree is not left narrowed to what it cannot show.
   useEffect(() => {
     if ((narrowBy === "waiting" && counts.waiting === 0) || (narrowBy === "new" && counts.fresh === 0)) {
@@ -767,8 +772,18 @@ export function App({
   // The open ⋯ menu's entry, when the list draws it: a menu whose entry is not drawn counts as closed.
   const menuDrawn = menuKey !== null && flat.some((item) => item.key === menuKey);
   const openMenu = menuDrawn ? menuKey : null;
-  const index = resolveIndex(flat, cursor);
-  const cursorItem = index >= 0 ? flat[index] : null;
+  // A project, notice or direct link can open work without adding it to the
+  // conversation list.
+  const work = view === "inbox" && (cursor.key.startsWith("epic:") || cursor.key.startsWith("step:"))
+    ? treeEntries(tree, folded, endedOpen, convoEndedOpen).find((item) => item.key === cursor.key)
+    : undefined;
+  // A desktop Inbox tab starts with no selection. Falling back to row zero
+  // would subscribe to a conversation and mark it seen before it was opened.
+  const inboxHome = desktop?.pane.target.kind === "inbox" && !cursor.key;
+  const index = inboxHome || cursor.cleared ? -1 : resolveIndex(flat, cursor);
+  const cursorItem = restoredRow && cursor.key === restoredRow.key
+    ? rows.find(row => row.key === restoredRow.key) ?? restoredRow
+    : work ?? (index >= 0 ? flat[index] : null);
   // The cursor's row, which an epic or step entry never has: the composer and seen watch follow only a row.
   const cursorRow = cursorItem !== null && isRow(cursorItem) ? cursorItem : null;
   const cursorKey = cursorItem?.key ?? "";
@@ -909,6 +924,9 @@ export function App({
               : null,
   };
   const shownForm = formatAddress(shownAddress);
+  const windowLabel = pageDrawn && !accountsOpen && !hostsOpen && shownProject === null
+    ? middleRow?.label || cursorStep?.label || epicEntry?.slug || contract?.title || design?.title || ""
+    : "";
 
   // The held cursor follows the entry shown, so a first render or a clamp does not leave it on a stale key.
   useEffect(() => {
@@ -958,7 +976,17 @@ export function App({
       clients,
       target,
       (conversation, fromDelta) => {
-        setStream({ key: readerKey, conversation });
+        // A pane stream may announce reuse before the list catches up.
+        const state = conversation.state;
+        if (restoredRow?.key === readerKey && state && onTargetChanged &&
+            ((state.pane && state.pane.orreryId !== restoredRow.archiveId) ||
+             (state.session && state.session.id !== restoredRow.archiveId))) {
+          onTargetChanged();
+          return;
+        }
+        const first = latestStream.current?.key !== readerKey;
+        latestStream.current = { key: readerKey, conversation };
+        if (first || showing.current) refreshStream(latestStream.current);
         setInterrupts((previous) => withoutTakenOver(previous, readerKey, conversation));
         if (fromDelta) {
           setSendingByRow((previous) => afterDelta(previous, readerKey));
@@ -1147,7 +1175,7 @@ export function App({
   const viewed = cursorItem !== null && cursorItem.kind !== "contract" ? cursorItem : null;
   useEffect(() => {
     onViewing?.(viewingOf(viewed));
-  }, [viewed?.kind, viewed?.id]);
+  }, [viewed?.kind, viewed?.id, activeView]);
 
   // A back restores the scroll place of the page it returns to before that page is painted.
   useLayoutEffect(() => {
@@ -1164,20 +1192,6 @@ export function App({
       inputRef.current.focus();
     }
   });
-
-  // An opening focuses the reply box it names, with the caret at the end of its text. The box is drawn by the same render
-  // that moved the cursor or pinned the row, so it is in its ref here.
-  useLayoutEffect(() => {
-    if (boxOpened === null) {
-      return;
-    }
-    const box = (boxOpened.column === "pinned" ? pinnedInputs : composerInputs).current.get(boxOpened.key);
-    if (box !== undefined) {
-      box.focus();
-      box.setSelectionRange(box.value.length, box.value.length);
-    }
-    setBoxOpened(null);
-  }, [boxOpened]);
 
   // seenWrite runs one seen write. A failure shows the fixed line and runs no landed; a landed write clears the line
   // and runs landed.
@@ -1200,6 +1214,35 @@ export function App({
       () => setSeenEpics((previous) => new Set(previous).add(endingKey(epic))),
     );
 
+  // Only a successful local archive closes a reader. Check the live selection
+  // when the reply arrives: the owner may already be reading another row.
+  const closeArchived = useRef<(row: Row) => void>();
+  useLayoutEffect(() => {
+    closeArchived.current = (row) => {
+      const matches = (other: Row | null) => other?.archiveKind === row.archiveKind && other.archiveId === row.archiveId;
+      if (matches(pinned)) closePin();
+      if (!matches(cursorRow) || !pageDrawn || shownProject !== null || accountsOpen || hostsOpen ||
+          contractShown || designShown) return;
+      if (desktop?.onArchived && restoredRow) {
+        desktop.onArchived(row);
+        return;
+      }
+      // Replace the archived address. Falling through to the next list index
+      // would also subscribe to and mark an unrelated conversation seen.
+      engaged.current = true;
+      setCursor({key:"", index:0, cleared:true});
+      setRowOpened(false);
+      setInboxCollapsed(false);
+      setFlyout(null);
+      if (pinned && !matches(pinned)) setBoxOpened({column:"pinned", key:pinned.key});
+    };
+  });
+
+  const markArchived = (row: Row, archived: boolean) => {
+    setRowMarks(previous => new Map(previous).set(row.key, archived));
+    if (archived) closeArchived.current?.(row);
+  };
+
   // setArchive archives a row or epic, or unarchives it in the Archived view, through Epics.Archive or Epics.Unarchive
   // with the kind the entry names and the id it archives by: a row's archiveId, which for a pane is its orrery_id, and
   // an epic's id. A pane with no orrery_id has no archive kind, so it does nothing. A landed call marks the entry as
@@ -1217,7 +1260,7 @@ export function App({
       if (entry.kind === "epic") {
         setEpicMarks((previous) => new Map(previous).set(entry.id, archived));
       } else {
-        setRowMarks((previous) => new Map(previous).set(entry.key, archived));
+        markArchived(entry, archived);
         if (archived && !wide) {
           setToast({ kind: "archived", row: entry });
         }
@@ -1313,7 +1356,7 @@ export function App({
     }
     void clients.epics.archive({ kind: row.archiveKind, id: row.archiveId }).then(
       () => {
-        setRowMarks((previous) => new Map(previous).set(row.key, true));
+        markArchived(row, true);
         setHeadNote((previous) => (previous.key === row.key ? noHeadNote : previous));
       },
       (error: unknown) =>
@@ -1339,6 +1382,7 @@ export function App({
 
   // The seen watch runs for the page's life: its write marks the row or ended epic it last rested on. Unmount stops it.
   useEffect(() => {
+    if (!activeView) return;
     const watch = watchSeen(
       seenWindow ?? window,
       () => {
@@ -1355,12 +1399,20 @@ export function App({
       seenClock,
     );
     seenWatch.current = watch;
-    return () => watch.stop();
-  }, [clients, seenClock, seenWindow]);
+    return () => {
+      watch.stop();
+      seenWatch.current = undefined;
+    };
+  }, [clients, seenClock, seenWindow, activeView]);
 
   // Each render tells the watch the cursor's row or unseen ended epic, and whether it reads as unseen. A changed row is a
   // new key, so a change made while the cursor rests on it gets its own dwell; an ending is a key of its own.
   useEffect(() => {
+    if (!activeView) {
+      restedSeen.current = null;
+      seenWatch.current?.rest("", false);
+      return;
+    }
     restedSeen.current = watchedRow ?? restedEpic;
     if (restedEpic !== null) {
       seenWatch.current?.rest(endingKey(restedEpic), true);
@@ -1468,21 +1520,17 @@ export function App({
   // re-lists, so the row shows what stands.
   const renameRow = async (row: Row, title: string) => {
     setRenaming((previous) => (previous?.row.key === row.key ? { ...previous, note: "", saving: true } : previous));
-    const outcome = await runWrite<unknown>(() =>
-      row.kind === "pane"
-        ? clients.panes.rename({ pane: row.id, host: row.host, title })
-        : clients.control.rename({ id: row.id, title }),
-    );
+    const outcome = await renameConversation(clients, row, title, desktop);
     if (outcome.kind === "done") {
-      setRenamed((previous) => new Map(previous).set(row.key, title));
+      if (!desktop) setRenamed((previous) => new Map(previous).set(row.key, title));
       setRenaming((previous) => (previous?.row.key === row.key ? null : previous));
-      onRetry?.();
+      if (!desktop) onRetry?.();
       return;
     }
-    const note = outcome.kind === "refused" ? `Not renamed: ${outcome.reason} ${nothingChanged}` : couldNotTell;
+    const note = renameNote(outcome);
     setRenaming((previous) => (previous?.row.key === row.key ? { ...previous, note, saving: false } : previous));
     if (outcome.kind === "unknown") {
-      onRetry?.();
+      if (!desktop) onRetry?.();
     }
   };
   // The More menu of a list row: its items, each acting on that row alone. Mark seen is drawn while the row is unseen, and
@@ -1503,14 +1551,15 @@ export function App({
         label: "Open in a new window",
         icon: "open",
         onSelect: () => {
+          if (openTab) return openTab(row, "window");
           window.open(formatAddress({ view, entry: shownEntry(row, openEpicPage) }), "_blank");
         },
       },
       ...(row.unseen
-        ? [{ label: "Mark seen", icon: "check" as const, kbd: "x", onSelect: () => void writeSeen(row) }]
+        ? [{ label: "Mark seen", icon: "check" as const, onSelect: () => void writeSeen(row) }]
         : []),
       ...(renameable(row)
-        ? [{ label: "Rename", icon: "edit" as const, onSelect: () => setRenaming({ row, note: "", saving: false }) }]
+        ? [{ label: desktop ? "Rename conversation" : "Rename", icon: "edit" as const, onSelect: () => setRenaming({ row, note: "", saving: false }) }]
         : []),
       ...(row.archiveKind === "none"
         ? []
@@ -1608,9 +1657,8 @@ export function App({
   // texts of the queued messages Claude cancelled, and those are taken back. A session that is not working is not
   // interrupted and takes nothing back. A headless session's interrupt is marked on the page at once, before the calls
   // below are made. A failed take back shows its line, and a pane's interrupt still goes out. A failed interrupt shows
-  // its line and clears the mark. The composer keeps focus when it interrupted or took messages back, and otherwise
-  // leaves it, as Escape does.
-  const escapeRow = async (target: EscapeTarget, box: HTMLElement | null): Promise<void> => {
+  // its line and clears the mark. The composer keeps focus.
+  const escapeRow = async (target: EscapeTarget): Promise<void> => {
     const { row, state } = target;
     const interrupting = state === stateWorking;
     const marked = interrupting && row.kind === "session";
@@ -1645,9 +1693,6 @@ export function App({
       takeBack(target, cancelled);
     }
     setEscapeErrors(failures);
-    if (box !== null && !interrupting && texts.length === 0) {
-      box.blur();
-    }
   };
   // interruptRow is Send now's interrupt on a session row: the row's interrupt mark is set at once, as Escape sets it, and
   // cleared when the interrupt is refused. It resolves the texts the interrupt cancelled.
@@ -1696,22 +1741,6 @@ export function App({
   // back returns from the page on top to the page under it. toEpicPage returns to the epic page from any page over it.
   const back = navigated(() => leaveTo(epicPage.below.length - 1));
   const toEpicPage = navigated(() => leaveTo(0));
-  // backOneCrumb is h and the left arrow. On a contract, phase output or worker session page it does that page's back.
-  // Under 760px, on an opened page at its first crumb, it is Back: the epic page or the row's or step's page closes to
-  // the inbox. At 760px and wider, at a page's first crumb, it does nothing.
-  const backOneCrumb = () => {
-    if (epicEntry !== null && epicPage.page.kind !== "epic") {
-      back();
-    } else if (!wide) {
-      if (rowOpened) {
-        if (epicEntry !== null) {
-          closeEpicPage();
-        } else {
-          backToInbox();
-        }
-      }
-    }
-  };
   // openPhase opens a task's record over the epic page. On a record, a task's chip opens that task's record in place.
   const openPhase = navigated((task: string, phase: Phase) => {
     if (epicPage.page.kind === "phase") {
@@ -1823,6 +1852,8 @@ export function App({
     onAddress?.(shownAddress, taken === "push" ? "push" : "replace");
   });
 
+  useLayoutEffect(() => onWindow?.(windowLabel, shownAddress), [onWindow, windowLabel, shownForm]);
+
   // The palette's answered row takes the cursor once the loaded rows hold it, so a row that arrives in a later render
   // is reached too. A filter that hides the row is accepted: the cursor then stays where it is. The answer is an open.
   useEffect(() => {
@@ -1860,7 +1891,7 @@ export function App({
     }
   };
 
-  // waitTo moves the cursor to a counted thing that w reached, revealing it first. The cursor finds it by key once the
+  // waitTo moves the cursor to a requested entry, revealing it first. The cursor finds it by key once the
   // list is drawn again.
   const waitTo = (key: string) => {
     revealKey(key);
@@ -1953,15 +1984,22 @@ export function App({
     ? snapshotView(projectQuota(usage.quota, now, (id) =>
         usageRows.some((row) => row.account.id === id && !row.isDefault) ? ["Use"] : []))
     : undefined;
+  const showStrip = desktop?.usageSlot && desktop.tab.id === desktop.window.selected && desktop.pane.id === desktop.tab.selectedPane;
+  const groups = showStrip ? usageGroups(usageRows, quota, now) : [];
+  // A separate accounts or spend request can fail while the quota readings are current.
+  const status = legacyUnavailable || quota?.mode === "Unavailable" ? "Usage unavailable"
+    : groups.length ? "" : usage.failed ? "Usage unavailable" : usage.answered ? "No usage readings" : "Loading usage…";
+  const readout = { groups, status, now, spend: usageSpend };
   const usageDetail = usageOpen ? (
     <UsagePopover
+      summary={desktop ? <UsageDetail {...readout} close={() => setUsageOpen(false)} /> : undefined}
       rows={usageRows}
       quota={quota}
       legacyUnavailable={legacyUnavailable}
       now={now}
       spend={usageSpend}
       use={{ accounts: clients.accounts, onDone: usageMade, onRead: () => rereadDefault(usage) }}
-      narrow={!wide}
+      narrow={!desktop && !wide}
       onAccounts={openAccounts}
       onClose={() => setUsageOpen(false)}
     />
@@ -2039,7 +2077,6 @@ export function App({
     setSearchText(text);
   };
 
-
   // openEpicStep opens a step of an epic: the epic's entry, and the page of the step's worker session over the epic page.
   const openEpicStep = (epic: string, step: string) => {
     openEpic(epic);
@@ -2074,8 +2111,7 @@ export function App({
     if (address === undefined) {
       return;
     }
-    // A prop that already names the shown address applies nothing, so it arms nothing: an address App reported and the
-    // prop holds again leaves the cursor keys' modes as they were.
+    // Ignore the echo of an address App already reported.
     if (addressForm === shownForm) {
       pendingOpen.current = null;
       lastForm.current = shownForm;
@@ -2114,7 +2150,7 @@ export function App({
   // opens: a row or step moves the cursor to its key and opens the row, as a click does, with no seen write and no reply
   // box, and an epic opens the line that holds it and moves the cursor to it, with its sub-page landing in the layout
   // effect above. A hidden one, by the filter or a local archive mark, is dropped: the cursor stays where it is, and App
-  // reports its shown address with replace, arming the next cursor key as an applied address does. This effect is
+  // reports its shown address with replace. This effect is
   // declared after the held cursor's effect, so its cursor move wins over that effect in the commit it applies.
   useEffect(() => {
     const pending = pendingOpen.current;
@@ -2153,7 +2189,22 @@ export function App({
     } else if (entry.kind !== "accounts" && entry.kind !== "hosts") {
       // The accounts page and the hosts view open in the address effect, which applies their addresses at once, so no
       // pending entry is one.
-      const item = flat.find((candidate) => candidate.key === addressKey(entry));
+      const key = addressKey(entry);
+      // A reload closes the ended line. Reopen it for the addressed conversation,
+      // respecting the current search and any local archive action.
+      if (projects.some((project) => project.ended.some((convo) => convo.row?.key === key))) {
+        waitTo(key);
+        setRowOpened(true);
+        adopt();
+        return;
+      }
+      if (entry.kind === "step" && view === "inbox") {
+        waitTo(key);
+        setRowOpened(true);
+        adopt();
+        return;
+      }
+      const item = flat.find((candidate) => candidate.key === key);
       if (item !== undefined) {
         selectItem(item);
         setRowOpened(true);
@@ -2163,74 +2214,16 @@ export function App({
     }
     // lastForm is cleared so the render that follows reports the shown address, even when it equals the last form App
     // reported.
-    arm();
+    engaged.current = true;
     lastForm.current = null;
     renderAddress();
   }, [addressForm, flat, marked, answered, contracts]);
 
-  // The stack's notices and the centre's rows are drawn from the alert book: each row's time is the alert's, and a row is
-  // read when its alert is read.
-  const stacked = stackNotices(alerts);
+  // Activity stays in the bell until explicitly read. Receiving a notice or
+  // focusing another pane must not acknowledge it on the owner's other devices.
   const alertRows = centreRows(alerts);
-
-  // seenUnder reports the unread alerts under a notice's key as seen, and as having left the stack, as Open, Answer,
-  // Dismiss and a centre row's click do. A notice with no key names no alert, so it reports none.
   const seenUnder = (key: NoticeKey | undefined) =>
     onAlertsSeen(key === undefined ? [] : unseenIds(alerts, key), true);
-
-  // drawnStack holds the stack's rows the last commit drew, which the presence watch acks while the page is present.
-  // alertsNow holds the alert book and the seen call the last render was given, which an ack reads when it runs, so a
-  // later ack reads the book an earlier one drew.
-  const drawnStack = useRef<readonly InAppNotice[]>([]);
-  const presenceWatch = useRef<ReturnType<typeof watchPresence>>();
-  const alertsNow = useRef({ alerts, onAlertsSeen });
-  useLayoutEffect(() => {
-    alertsNow.current = { alerts, onAlertsSeen };
-    if (stacked.length === 0) {
-      // The stack is not drawn, so it draws no row to ack.
-      drawnStack.current = [];
-    }
-  });
-  // ackDrawn acks the unread alerts under each row the stack drew, as seen and without leaving the stack. Each row is
-  // acked in a call of its own, and each call draws the page, so a row reads the book the calls before it drew.
-  const ackDrawn = () => {
-    for (const notice of drawnStack.current) {
-      if (notice.key === undefined) {
-        continue;
-      }
-      const { alerts: book, onAlertsSeen: seen } = alertsNow.current;
-      const ids = unseenIds(book, notice.key);
-      // A call with no ids would draw the page again, and the draw would call it again, so none is made.
-      if (ids.length > 0) {
-        seen(ids, false);
-      }
-    }
-  };
-  // onDrawn takes the rows the stack's commit drew. While the page is present, their unread alerts are acked once the
-  // commit has ended, since an ack draws the page and a draw inside a commit is not made.
-  const onDrawn = (notices: readonly InAppNotice[]) => {
-    drawnStack.current = notices;
-    if (notices.length > 0 && presenceWatch.current?.present() === true) {
-      queueMicrotask(ackDrawn);
-    }
-  };
-  // The presence watch runs for the page's life. The page becoming present acks the rows still drawn. ackDrawn reads
-  // only refs, so the watch holds the one it was made with. Unmount stops the watch and forgets the rows.
-  useEffect(() => {
-    const watch = watchPresence(seenWindow ?? window, ackDrawn, seenClock);
-    presenceWatch.current = watch;
-    return () => {
-      watch.stop();
-      presenceWatch.current = undefined;
-      drawnStack.current = [];
-    };
-  }, [seenClock, seenWindow]);
-
-  // noticeAgeOf is a notice's age from the centre's newest row under its key, or "" when the centre holds none.
-  const noticeAgeOf = (notice: InAppNotice) => {
-    const row = alertRows.find((listed) => noticeKey(listed.key) === noticeKey(notice.key));
-    return row === undefined ? "" : noticeAge(row.time, now);
-  };
 
   // openNotice lands on what a notice names. An epic moves the cursor to its entry, wherever the list holds it, and
   // lands its page on the block the notice names. A pane or a session moves the cursor to its row or step, when the list
@@ -2249,31 +2242,24 @@ export function App({
       }
       return;
     }
-    const entry = noticeEntry(flat, notice.key);
-    if (entry !== undefined) {
+    const entry = noticeEntry(treeEntries(tree, folded, endedOpen, convoEndedOpen), notice.key);
+    if (entry?.kind === "step") {
+      waitTo(entry.key);
+      setRowOpened(true);
+    } else if (entry !== undefined) {
       selectItem(entry);
     }
   });
 
-  const nextUnseen = () => {
-    for (let step = 1; step <= flat.length; step++) {
-      const target = (index + step) % flat.length;
-      const item = flat[target];
-      if (isRow(item) && item.unseen) {
-        moveTo(target);
-        return;
-      }
-    }
-  };
-
-  // closePin closes the pinned reader, as | does on a pin.
+  // Closing a pin returns focus to the main conversation.
   const closePin = () => {
     setPinned(null);
+    if (middleRow) setBoxOpened({ column: "cursor", key: middleRow.key });
     setPinStream(null);
   };
 
   // toggleInbox collapses the inbox to its rail or expands it, closing any flyout: the inbox foot's control, the rail's
-  // mark and b do this. Under 760px, where the stacked layout draws the inbox, it does nothing.
+  // mark do this. Under 760px, where the stacked layout draws the inbox, it does nothing.
   const toggleInbox = () => {
     if (wide) {
       setInboxCollapsed((value) => !value);
@@ -2285,25 +2271,8 @@ export function App({
     setInboxCollapsed(false);
     setFlyout(null);
   };
-  // hoverTile opens the flyout of the project whose tile is under the pointer, taking over a flyout a key opened.
-  // hoverOff closes a flyout the pointer opened, and leaves one a key opened.
-  const hoverTile = (key: string) =>
-    setFlyout((previous) => (previous?.key === key && previous.by === "hover" ? previous : { key, by: "hover" }));
-  const hoverOff = () => setFlyout((previous) => (previous?.by === "hover" ? null : previous));
-  // openFlyout opens the flyout by key on the tile of the project that holds the open page, else on the first tile.
-  const openFlyout = () => {
-    const tile = tiles.find((candidate) => candidate.cur) ?? tiles[0];
-    if (tile !== undefined) {
-      setFlyout({ key: tile.key, by: "key" });
-    }
-  };
-  // moveFlyout moves the open flyout by key to the tile step below or above its own, held at the first and the last.
-  const moveFlyout = (step: 1 | -1) => {
-    const at = tiles.findIndex((tile) => tile.key === flyoutModel?.key);
-    if (at >= 0) {
-      setFlyout({ key: tiles[Math.max(0, Math.min(tiles.length - 1, at + step))].key, by: "key" });
-    }
-  };
+  const hoverTile = (key: string) => setFlyout((previous) => (previous?.key === key ? previous : { key }));
+  const hoverOff = () => setFlyout(null);
   // openFlyoutItem opens a flyout's row as the tree's press on its item does, and a conversation's row into its reply
   // box, as a click on the row does. The inbox stays collapsed. The rail's flyouts are always the inbox's, so in the
   // Archived view the inbox view comes back first, and the row opens once it has drawn. That open is a passive effect
@@ -2351,7 +2320,7 @@ export function App({
     }
     openFlyoutItem({ kind: "hung", key, name: "", ask: "", changed: 0 });
   };
-  // goToProject is a click on a project's tile, and ⏎ in its flyout: it opens the flyout's cursor row, which is the
+  // goToProject is a click on a project's tile, or its flyout entry: it opens the flyout's cursor row, which is the
   // project's oldest row that waits on you, else its first new row, and with neither it opens the project's page.
   const goToProject = (key: string) => {
     const project = railTree.find((candidate) => candidate.key === key);
@@ -2410,23 +2379,25 @@ export function App({
         stripsShown,
         toggleStrips,
         openWindow: () => {
+          if (openTab) return openTab(row, "window");
           window.open(formatAddress({ view, entry: shownEntry(row, openEpicPage) }), "_blank");
         },
         markSeen: () => void writeSeen(row),
+        rename: desktop && renameable(row) ? () => setRenaming({ row, note: "", saving: false }) : undefined,
         archive: row.archived || row.archiveKind === "none" ? null : () => archiveFromHead(row),
-        keys: () => setHelpOpen((open) => !open),
+        pin: !desktop && middle && wide && pinned === null ? () => {
+          setPinned(row);
+          setPinStream(null);
+          setBoxOpened({ column: "pinned", key: row.key });
+        } : undefined,
       },
     };
   };
-
   // The note under a row's title row is cleared once the row it names leaves both reader columns.
   useEffect(() => {
     setHeadNote((previous) => (previous.key === cursorRowKey || previous.key === pinnedKey ? previous : noHeadNote));
   }, [cursorRowKey, pinnedKey]);
 
-  // focusCursorRow moves focus to the list's current row, the row the cursor rests on. A collapsed inbox holds that row in
-  // the list it does not draw, so it is expanded first, and the focus waits for the layout effect after the render that
-  // draws it, as a browser takes no focus on a row it does not display.
   const focusPending = useRef(false);
   useLayoutEffect(() => {
     if (focusPending.current) {
@@ -2434,14 +2405,7 @@ export function App({
       document.querySelector<HTMLElement>(".row.cur")?.focus();
     }
   });
-  const focusCursorRow = () => {
-    if (collapsed) {
-      focusPending.current = true;
-      expandInbox();
-      return;
-    }
-    document.querySelector<HTMLElement>(".row.cur")?.focus();
-  };
+
   // tabToShow is the design tab a design link last asked to show, by its key. The layout effect after the render that draws
   // it scrolls the tab into view and clears it, so each press shows its tab, even one that changes nothing else.
   const [tabToShow, setTabToShow] = useState("");
@@ -2506,8 +2470,7 @@ export function App({
     runningStep?.step.status === "running" ? runningStep : null,
     cursorConversation?.items ?? [],
   );
-  // runItems are what runs for the middle conversation besides its designs' steps, which the tree and the rail draw as rows
-  // and marks of its tab while it holds the open thing; a design's steps are drawn in its design's block from its record.
+  // Only the full tree in Archived includes running things under a conversation.
   const runItems: RunItem[] = runningLines
     .filter((line) => line.type !== "step")
     .map((line) => ({ key: `running:${line.key}`, who: line.who, what: line.what, quiet: line.type === "shell" }));
@@ -2530,7 +2493,7 @@ export function App({
   // The rail's tiles, and the lineage the tiles hang under them. The lineage marks open the design whose card is held, else
   // the contract whose panel is open, else the running thing held open, else the epic whose panel is open (panelOpen), else
   // the held list of the middle conversation's designs, whose conversation's mark is the neck, and nothing while a project
-  // page is shown or no panel is open. The middle conversation's tab marks what runs for it.
+  // page is shown or no panel is open.
   const lineageThing =
     design !== undefined
       ? `design:${design.id}`
@@ -2547,7 +2510,6 @@ export function App({
     railTree,
     shownProject ?? cursorKey,
     lineageThing,
-    middleKey === "" ? null : { convo: middleKey, items: runItems },
   );
   // Under 760px an open epic is the page in the conversation's place, unless its conversation is drawn and holds it as the
   // sheet under the head (sheetHeld); the page's foot bar then opens the steering conversation. At the desk the epic panel
@@ -2583,24 +2545,6 @@ export function App({
               ? { kind: "designs", key: `designs:${middleKey}`, convo: middleKey }
             : null;
   const heldThing: HeldThing | null = wide ? openThing : null;
-  // What the panel holds while it is open: ] reopens it once it shuts. A design is held while its card is held, a contract
-  // while its panel is open, a running thing while its card is held, and an epic while its panel is open.
-  const openHeld: Held | null =
-    design !== undefined
-      ? { kind: "design", id: design.id }
-      : contract !== undefined
-        ? { kind: "contract", id: contract.id }
-        : runningThing !== null
-          ? { kind: "running", id: runningId }
-          : panelOpen && epicEntry !== null
-            ? { kind: "epic", id: epicEntry.id }
-            : null;
-  const heldKey = openHeld === null ? "" : `${openHeld.kind}:${openHeld.id}`;
-  useEffect(() => {
-    if (openHeld !== null) {
-      setHeld(openHeld);
-    }
-  }, [heldKey]);
   // closePanel shuts the epic panel, from its Fold back or ]. It moves the cursor to the steerer's row, as an open,
   // when the list shows that row; with no such row in the list, it closes the epic page instead, which under 760px
   // returns to the inbox.
@@ -2728,63 +2672,6 @@ export function App({
     }
     navigated(openRunning)(id);
   };
-  // togglePanel is ]: it folds the held card back, or shuts the open panel, or with none open reopens the thing the panel
-  // held last, as long as the list still holds it, or it still runs.
-  const togglePanel = () => {
-    if (design !== undefined) {
-      closeDesign();
-      return;
-    }
-    if (designsShown) {
-      closeDesignsList();
-      return;
-    }
-    if (contract !== undefined) {
-      closeContract();
-      return;
-    }
-    if (runningThing !== null) {
-      closeRunning();
-      return;
-    }
-    if (panelOpen) {
-      closePanel();
-      return;
-    }
-    if (held === null) {
-      return;
-    }
-    if (held.kind === "design") {
-      if (designs.some((candidate) => candidate.id === held.id)) {
-        navigated(openDesign)(held.id);
-      }
-      return;
-    }
-    if (held.kind === "contract") {
-      if (contracts.some((candidate) => candidate.id === held.id)) {
-        navigated(openContractPanel)(held.id);
-      }
-      return;
-    }
-    if (held.kind === "epic") {
-      if (!listsEpic(marked, held.id)) {
-        return;
-      }
-      // An epic shut with no conversation to go to keeps the cursor, so its page is opened again where it is: under
-      // 760px drawn alone.
-      if (cursorKey === `epic:${held.id}`) {
-        navigated(() => (wide ? setEpicPage(openEpicPage) : openPageAlone()))();
-      } else {
-        navigated(openEpic)(held.id);
-      }
-      return;
-    }
-    const step = stepOfRecords(designRecords, held.id);
-    if (runningLines.some((line) => line.key === held.id) || step?.step.status === "running") {
-      navigated(openRunning)(held.id);
-    }
-  };
-
   // Under 760px the notice centre is a page of its own, which draws alone: the list, the reader and the pages under it
   // hide while it is open, and Back shows them as they were.
   const noticesPage = !wide && noticesOpen;
@@ -2813,97 +2700,6 @@ export function App({
       panelOpen ||
       contractPageShown ||
       sheetHeld);
-  // The list is on screen where it is drawn: beside the page at the desk unless the inbox is collapsed, and under 760px
-  // unless a page draws alone over it. A project page or the notice centre covers the cursor row unless the list is on
-  // screen, and A, x and e do not act on a covered row.
-  const listOnScreen = wide ? !collapsed : !listHides;
-  const rowCovered = (shownProject !== null || noticesOpen || accountsOpen || hostsOpen) && !listOnScreen;
-
-  // The keys read this render's state and call this render's actions, so the document listener runs the latest context.
-  const keyContext: KeyContext = {
-    pickerOpen,
-    openMenu,
-    helpOpen,
-    collapsed,
-    flyoutOpen: flyoutModel !== null,
-    rowCovered,
-    projectShown: shownProject !== null,
-    noticesOpen,
-    closeNotices: () => setNoticesOpen(false),
-    index,
-    flat,
-    waitKeys,
-    cursorItem,
-    cursorRow,
-    cursorRowKey,
-    cursorStep,
-    cursorStepKey,
-    cursorConversation,
-    pinned,
-    inputRef,
-    composerInputs,
-    stepInputs,
-    pendingG,
-    moveTo: keyMoved(moveTo),
-    waitTo: keyMoved(waitTo),
-    nextUnseen: keyMoved(nextUnseen),
-    writeSeen,
-    escapeRow,
-    replyBoxTarget,
-    focusCursorRow,
-    backOneCrumb: navigated(backOneCrumb),
-    // Enter opens the cursor's page, which shuts a project page open in its place.
-    openCursorPage: () => {
-      setProjectKey(null);
-      if (cursorItem?.kind === "contract") {
-        navigated(openContractPanel)(cursorItem.contract.id);
-        return;
-      }
-      if (!wide) {
-        openPageAlone();
-      }
-    },
-    answerCursor,
-    toggleOpen,
-    closePin,
-    toggleInbox,
-    expandInbox,
-    openFlyout,
-    moveFlyout,
-    openFlyoutRow: () => {
-      if (flyoutModel !== null) {
-        goToProject(flyoutModel.key);
-      }
-    },
-    closeFlyout: () => setFlyout(null),
-    toggleStrips,
-    togglePanel,
-    setPickerOpen,
-    starterOpen: starter !== null,
-    openStarter: () => openStarter(),
-    closeStarter: () => setStarter(null),
-    setMenuKey,
-    setFilter: openSearchField,
-    setRowOpened: navigated((opened: boolean | ((previous: boolean) => boolean)) => {
-      if (opened === true) {
-        setProjectKey(null);
-      }
-      setRowOpened(opened);
-    }),
-    setBoxOpened,
-    setView: openView,
-    setPinned,
-    setPinStream,
-    setHelpOpen,
-  };
-  handler.current = (event: KeyboardEvent) => handleKey(event, keyContext);
-
-  useEffect(() => {
-    const listener = (event: KeyboardEvent) => handler.current?.(event);
-    document.addEventListener("keydown", listener);
-    return () => document.removeEventListener("keydown", listener);
-  }, []);
-
   // The epic calls the readers of the cursor and the pin make: an epic a call created draws its card, which shows the
   // poll's detail of its epic, or reads an epic the poll holds no detail of when its listed message changes, and opens
   // the epic through openEpic; a step card opens its step through openEpicStep. A move's line names a session by its
@@ -2992,7 +2788,7 @@ export function App({
   // or the loading line. heldDesignListing is the design's listing alone, which its contracts' reads below are keyed on.
   const heldDesignId = design?.id ?? "";
   const heldDesignKey = design === undefined ? "" : designReadKey(design, rows);
-  const heldDesignListing = design === undefined ? "" : toJsonString(DesignSchema, design);
+  const heldDesignListing = design === undefined ? "" : designListing(design);
   useEffect(() => {
     if (heldDesignId !== "") {
       readDesignAt(heldDesignId, heldDesignKey);
@@ -3126,7 +2922,7 @@ export function App({
   const contractDesignId = contractDesign?.id ?? "";
   const contractDesignRecord = contractDesign === undefined ? null : (designRecords.get(contractDesign.id)?.get ?? null);
   // contractDesignListing is the design's listing as Designs.List gives it, which the contract's band reads again on.
-  const contractDesignListing = contractDesign === undefined ? "" : toJsonString(DesignSchema, contractDesign);
+  const contractDesignListing = contractDesign === undefined ? "" : designListing(contractDesign);
   const contractDesignKey = contractDesign === undefined ? "" : designReadKey(contractDesign, rows);
   useEffect(() => {
     if (contractDesignId !== "") {
@@ -3456,6 +3252,7 @@ export function App({
           onOpenTask={openPhase}
           onBack={back}
           onOlder={() => sessionOlder.current()}
+          register={(handle) => { workerReader.current = handle; }}
           nudge={calls.nudge}
           hold={calls.hold}
           stop={calls.stop}
@@ -3473,7 +3270,6 @@ export function App({
         now={now}
         loadArtifact={loadArtifact}
         commands={epicCommands(clients, entry.id, setEpicCommandLine, () => rereadEpic(entry.id))}
-        numberKeys={!epicPage.closed}
         sight={sight}
         commandError={epicCommandLine}
         agreement={
@@ -3538,6 +3334,7 @@ export function App({
   // conversation, as leave, until its tab and necks have faded (D16).
   const renderConvo = (convo: Convo, project: Project) => {
     const fading = drawn.tree !== null && drawn.tree.convo === convo.key;
+    const existing = desktop && convo.row && openConversationTab(desktop.window, rowTarget(convo.row));
     return (
       <ConvoRow
         convo={convo}
@@ -3552,9 +3349,16 @@ export function App({
             row={row}
             now={now}
             cursor={row.key === cursorRowKey}
+            tabAccent={existing?.tab.accent}
             moving={markedRows.has(row.key)}
             more={rowMore(row)}
             onOpen={() => {
+              if (desktop?.sidebar && (panesRef.current?.clientWidth ?? 0) < 760) desktop.toggleSidebar?.();
+              if (desktop?.openConversation && (desktop.pane.target.kind === "inbox" ||
+                  (existing && existing.pane.id !== desktop.pane.id))) {
+                desktop.openConversation(row);
+                return;
+              }
               selectItem(row);
               setRowOpened(true);
               setBoxOpened({ column: "cursor", key: row.key });
@@ -3568,7 +3372,7 @@ export function App({
         onSelect={selectKey}
         held={fading ? drawn.tree : heldThing?.convo === convo.key ? heldThing : null}
         move={fading ? "leave" : drawn.move}
-        running={heldThing !== null && heldThing.convo === convo.key ? runItems : undefined}
+        running={view === "archived" && heldThing?.convo === convo.key ? runItems : undefined}
       />
     );
   };
@@ -3603,6 +3407,82 @@ export function App({
       : null;
   const readerStep =
     pageDrawn && !noticesPage && shownProject === null && !accountsOpen && !hostsOpen ? cursorStep : null;
+  const ready = !desktop || readyReader(desktop, readerRow);
+  useLayoutEffect(() => {
+    const current = readerStep !== null
+      ? stepInputs.current.get(readerStep.key)
+      : readerRow !== null ? composerInputs.current.get(readerRow.key) : undefined;
+    const pinnedOpen = boxOpened?.column === "pinned";
+    const box = pinnedOpen ? pinnedInputs.current.get(boxOpened.key) : current;
+    if (boxOpened && (box || boxOpened.key !== middleKey || !owner)) setBoxOpened(null);
+    const target = desktop?.pane.target;
+    const reader = target?.kind === "session" || target?.kind === "pane"
+      ? durableSession(target) ?? JSON.stringify(target) : readerStep?.key ?? readerRow?.key ?? null;
+    const apply = () => {
+      const active = document.activeElement;
+      const editing = active?.closest("input, textarea, select, [contenteditable]") &&
+        active !== box && !active.closest(".reply, .pin-reply");
+      focus.update(owner, reader, boxOpened, ready && (!desktop || document.hasFocus()) ? box : undefined,
+        !!(pickerOpen || starter || renaming || noticesOpen || openMenu ||
+          (editing && !boxOpened) || (active === inputRef.current && !boxOpened)));
+    };
+    apply();
+    if (!desktop || !owner || document.hasFocus()) return;
+    window.addEventListener("focus", apply, { once: true });
+    return () => window.removeEventListener("focus", apply);
+  });
+
+  // Route plain paging keys to the selected conversation, including while drafting.
+  handler.current = (event: KeyboardEvent) => {
+    if (!owner || (desktop && !document.hasFocus())) return;
+    if (event.key === "PageUp" || event.key === "PageDown" || event.key === "End") {
+      if (!ready || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+          event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+          pickerOpen || starter || noticesOpen || openMenu || flyout || renaming || overlayOpen()) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== document.documentElement) {
+        if (!visible(active) || !active.closest(".read, .worker-session")) return;
+        if (active.closest("input, textarea, select, [contenteditable]") &&
+            !active.matches(".dock-input textarea")) return;
+      }
+      const handle = active?.closest(".read.pinned") ? pinnedReader.current : workerReader.current ?? cursorReader.current;
+      if (handle?.page(event.key === "PageUp" ? "up" : event.key === "PageDown" ? "down" : "end")) {
+        event.preventDefault();
+      }
+      return;
+    }
+    if (!plainEscape(event)) return;
+    if (pickerOpen) setPickerOpen(false);
+    else if (starter !== null) setStarter(null);
+    else if (noticesOpen) setNoticesOpen(false);
+    else if (openMenu !== null) setMenuKey(null);
+    else {
+      const active = document.activeElement;
+      const reply = active instanceof HTMLElement && visible(active) ? replyBoxTarget(active) : null;
+      if (flyout !== null && reply?.state !== stateWorking) {
+        setFlyout(null);
+        event.preventDefault();
+        return;
+      }
+      if (renaming || overlayOpen() || !ready) return;
+      if (event.target instanceof Element && event.target !== active) return;
+      if (desktop && (!reply || event.target !== active || !active || !writable(active))) return;
+      if (!reply && active?.closest("input, textarea, select, [contenteditable]")) return;
+      const target = reply ?? (readerRow && {
+        row: readerRow, column: "cursor" as const, state: headState(readerRow, cursorConversation),
+      });
+      if (!target || target.state !== stateWorking || active?.closest("[hidden]")) return;
+      void escapeRow(target);
+    }
+    event.preventDefault();
+  };
+  useEffect(() => {
+    if (!activeView) return;
+    const listener = (event: KeyboardEvent) => handler.current?.(event);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, [activeView]);
+
   // stepPageStrip is the strip under the reader column's step title row, which the column asks for only while it shows a
   // step: the step's host.
   const stepPageStrip = () => (readerStep === null ? undefined : stepStrip(readerStep.step));
@@ -3956,7 +3836,7 @@ export function App({
       onToggleOpen={toggleOpen}
       ask={askCalls}
       onInterrupt={(row) =>
-        void escapeRow({ row, column: "cursor", state: headState(row, cursorConversation) }, null)
+        void escapeRow({ row, column: "cursor", state: headState(row, cursorConversation) })
       }
       interrupt={interruptRow}
       step={readerStep}
@@ -3979,7 +3859,11 @@ export function App({
   );
   // railed is whether the inbox draws as its rail: when the owner collapsed it at the desk, or while a card is held between 760px
   // and 1250px, where the card takes the room the inbox's list would. Fold back draws the inbox as it was.
-  const railed = collapsed || (heldThing !== null && overlay);
+  const listOnly = inboxHome && !accountsOpen && !hostsOpen && shownProject === null && !openThing;
+  const reading = desktop && !listOnly && !accountsOpen && !hostsOpen && shownProject === null &&
+    !noticesPage && !openThing && cursorRow && desktop.pane.target.kind !== "inbox";
+  const sidebar = reading && desktop.sidebar;
+  const railed = !desktop && !listOnly && (collapsed || (heldThing !== null && overlay));
   // Keep the band's spend line current behind the rail, but mount the open detail only at the visible trigger.
   const usageBand = quota || legacyBand ? (
     <UsageBand
@@ -4000,12 +3884,18 @@ export function App({
     setUsageOpen(false);
   }, [collapsed]);
 
+  useEffect(() => { if (!activeView) setUsageOpen(false); }, [activeView]);
   return (
     <main class="app">
+      {desktop?.usageSlot && showStrip && createPortal(<>
+        <UsageStrip {...readout} open={usageOpen} toggle={() => setUsageOpen(value => !value)} />
+        {usageDetail}
+      </>, desktop.usageSlot)}
       <div
         ref={panesRef}
         class={`panes${pinned !== null ? " split" : ""}${overlay ? " overlay" : ""}`}
-        data-inbox={railed ? "collapsed" : "expanded"}
+        data-desktop-list={reading ? (sidebar ? "sidebar" : "hidden") : undefined}
+        data-inbox={listOnly ? "list" : railed ? "collapsed" : "expanded"}
         data-side={heldThing !== null ? "held" : usageShown ? "panel" : "rail"}
         onAnimationEnd={endMove}
       >
@@ -4032,33 +3922,7 @@ export function App({
             }}
             unread={unreadCount(alerts)}
             onNotices={() => setNoticesOpen(true)}
-            onKeys={() => setHelpOpen(true)}
-          />
-        )}
-        {stacked.length > 0 && (
-          <NoticeStack
-            notices={stacked}
-            head={(notice) => noticeHead(notice, tree, shownRows)}
-            age={noticeAgeOf}
-            act={(notice) => noticeAct(notice, shownRows)}
-            bringBackRow={(notice) => bringBackRowOf(notice, shownRows)}
-            onOpen={(notice) => {
-              seenUnder(notice.key);
-              setNoticesOpen(false);
-              openNotice(notice);
-            }}
-            onBringBack={(row) =>
-              actions.bringBack(clients, {
-                kind: "pane",
-                id: row.id,
-                host: row.host,
-                questionHash: row.questionHash,
-                changed: row.changed,
-              })
-            }
-            onRead={(notice) => seenUnder(notice.key)}
-            onMore={() => setNoticesOpen(true)}
-            onDrawn={onDrawn}
+            onPicker={() => setPickerOpen(true)}
           />
         )}
         {noticesOpen && (
@@ -4077,8 +3941,8 @@ export function App({
             onClose={() => setNoticesOpen(false)}
           />
         )}
-        <div class="list" hidden={listHides}>
-          <Inbox
+        <div class="list" hidden={reading ? !sidebar : listHides}>
+          {(!reading || sidebar) && <Inbox
             view={view}
             state={!answered ? "loading" : listFailed ? "error" : "ready"}
             projects={projects}
@@ -4101,16 +3965,17 @@ export function App({
             unread={unreadCount(alerts)}
             onNotices={() => setNoticesOpen(true)}
             onHosts={openHosts}
-            onKeys={() => setHelpOpen(true)}
+            onPicker={() => setPickerOpen(true)}
             onOpenProject={openProject}
-            onCollapse={wide ? toggleInbox : undefined}
+            onCollapse={desktop ? (sidebar ? desktop.toggleSidebar : undefined) : wide && !listOnly ? toggleInbox : undefined}
             onAccounts={openAccounts}
             moving={markedLines}
             notes={notes}
-            band={usageBand}
+            desktop={!!desktop}
+            band={desktop ? undefined : usageBand}
             sight={sight}
             now={now}
-          />
+          />}
         </div>
         {shownProject !== null && !noticesPage && projectSection(shownProject)}
         {accountsOpen && !noticesPage && (
@@ -4190,7 +4055,7 @@ export function App({
             open={false}
             interrupt={interruptRow}
             onInterrupt={(row) =>
-              void escapeRow({ row, column: "pinned", state: headState(row, pinnedConversation) }, null)
+              void escapeRow({ row, column: "pinned", state: headState(row, pinnedConversation) })
             }
           />,
         )}
@@ -4252,7 +4117,6 @@ export function App({
           onClose={() => setStarter(null)}
         />
       )}
-      {helpOpen && <KeyList onClose={() => setHelpOpen(false)} />}
     </main>
   );
 }
@@ -4457,12 +4321,6 @@ interface Renaming {
   row: Row;
   note: string;
   saving: boolean;
-}
-
-// renameable is whether a row's More menu offers Rename: a pane with an orrery_id, which renames as its pane, and a headless
-// session, which renames as its session. A pane with no orrery_id, and a Sessions.List row, offer none.
-function renameable(row: Row): boolean {
-  return row.kind === "pane" ? row.archiveKind === "session" : row.archiveKind === "headless";
 }
 
 // withRenamed applies the title a landed rename gave a row. A row with no title held is returned as it is.

@@ -1,6 +1,8 @@
+import { isShell, toolName, toolSummary } from "./shell";
 import { Component, createContext, createElement, Fragment, type ComponentChildren, type JSX } from "preact";
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 
+import type { ViewContext } from "./desktop/context";
 import { agentFinishedTask, TaskLine } from "./backgroundrow";
 import { CheckBlock, EventBlock, YouBlock } from "./blocks";
 import { type EpicCalls, EpicWidget } from "./card";
@@ -19,6 +21,7 @@ import type { EpicStep } from "./gen/orrery/v1/epics_pb";
 import type { ConversationItem, EngineText } from "./gen/orrery/v1/orrery_pb";
 import { EngineFold, NoticeLine, type RunCall, sameCalls, ThinkingLine, ToolLine, ToolRun, useReveal } from "./lines";
 import { type QuestionAnswer, QuestionThread } from "./questionthread";
+import { imageContext } from "./markdown";
 import { Reply } from "./reply";
 import { Rule } from "./rules";
 import type { Sending } from "./sending";
@@ -27,19 +30,29 @@ import { ReplyText } from "./text";
 const tokensPerThousand = 1000;
 const secondsToMillis = 1000;
 const nearBottomPixels = 4;
-const nearTopPixels = 4;
+const historyScreens = 2;
 const toolRunMinimum = 3;
 // pageOverlapPixels is how much of the last screen a page keeps on screen, so the owner keeps his place across a page.
 const pageOverlapPixels = 40;
-// pagingQuery is the width from which a reader pages by its handle. Under it the reader does not scroll on its own, and
-// the keys that page it are left to the browser.
+// Narrow browsers scroll the document. Desktop panes always have their own scroll box.
 export const pagingQuery = "(min-width: 760px)";
 
-// ReaderHandle is what the page calls on a reader to page its transcript by a screen. page moves the reader one screen
-// up or down, less pageOverlapPixels, clamped to its top and bottom, and returns true. Where the reader does not scroll
-// on its own, under pagingQuery, page does nothing and returns false.
 export interface ReaderHandle {
-  page: (direction: "up" | "down") => boolean;
+  page: (direction: "up" | "down" | "end") => boolean;
+  followLatest: () => void;
+}
+
+export function JumpToLatest({ reader }: { reader: { current: ReaderHandle | null } }): JSX.Element {
+  return (
+    <button
+      type="button"
+      class="jump-latest"
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => reader.current?.followLatest()}
+    >
+      <span aria-hidden="true">↓</span> Jump to latest
+    </button>
+  );
 }
 
 // ContractCalls are the calls a reader draws its contract lines through: the contracts the list holds, and onOpen,
@@ -131,7 +144,7 @@ export function withDesignCalls(calls: DesignCalls, children: ComponentChildren)
 // reader pinned to its bottom, within nearBottomPixels of it as the owner last scrolled, stays there: after a render
 // that draws items or live text, and whenever its own box or a row's box changes size, as the composer area above or
 // below it does. A reader the owner scrolled up keeps its place. When items are drawn above the first row shown before,
-// the reader keeps the rows on screen where they were. Once it sits within nearTopPixels of its top while the
+// the reader keeps the rows on screen where they were. Once it sits within historyScreens of its top while the
 // conversation has older items, it calls onOlder, which loads the page before its oldest item. The page pages it a
 // screen at a time through the handle register gets.
 // With answered, its line draws after the item its answer named as newest, or after every item when that item is no
@@ -155,6 +168,7 @@ export function withDesignCalls(calls: DesignCalls, children: ComponentChildren)
 // refusal or its failing reason in place of loading. While one is held, a failing stream is a line after the rows, and a
 // page before the oldest item that failed is a line before them, with a Try again that calls onOlder.
 export function Reader({
+  desktop,
   conversation,
   seenAt,
   open,
@@ -174,6 +188,7 @@ export function Reader({
   hint = "Say something below to begin.",
   trouble = noTrouble,
 }: {
+  desktop?: ViewContext;
   conversation: Conversation | null;
   trouble?: Trouble;
   seenAt: number;
@@ -196,7 +211,7 @@ export function Reader({
   const root = useRef<HTMLDivElement>(null);
   const drewConversation = useRef(false);
   const shownKeys = useRef<string[]>([]);
-  // pinned is whether the owner last left the reader within nearBottomPixels of its bottom. Only the owner's scrolls set
+  // pinned is whether the owner last left the reader within nearBottomPixels of its bottom. Scrolling and sending set
   // it: a render or a size change moves the content under the reader without the owner, so it does not.
   const pinned = useRef(true);
   // The derivations of the items are made once per items array, so a redraw that holds the same array reuses them.
@@ -249,36 +264,84 @@ export function Reader({
   const currentAt = (index: number): number => (index === focusItem ? focusStart : -1);
   // The position is read before this render changes the DOM, so it is where the reader sat before the new items. A size
   // change the observer has not reported yet is not in that reading, so the observer follows it.
-  const element = root.current;
+  const usesWindow = () => !desktop && !window.matchMedia(pagingQuery).matches;
+  const scrollBox = () => root.current && (usesWindow() ? document.documentElement : root.current);
+  const visible = !desktop || desktop.window.selected === desktop.tab.id;
+  // Reading layout while a tab is being revealed forces the browser to lay
+  // out the whole transcript mid-render. Measure changes to the transcript
+  // and optimistic sends, which add a row before the stream responds.
+  const previousConversation = useRef<Conversation | null>(null);
+  const previousSending = useRef(0);
+  const wasVisible = useRef(false);
+  const changed = previousConversation.current !== conversation || previousSending.current !== sending.length;
+  const element = visible && changed ? scrollBox() : null;
   const followRender = pinned.current && element !== null && distanceFromBottom(element) <= nearBottomPixels;
   const before = element === null ? null : { top: element.scrollTop, height: element.scrollHeight };
   const opening = conversation !== null && !drewConversation.current;
   const more = conversation?.more ?? false;
   const askOlder = (): void => {
-    const reader = root.current;
-    if (more && reader !== null && reader.scrollTop <= nearTopPixels) {
+    if (!more || trouble.older || !visible) return;
+    const box = scrollBox();
+    // Fill short screens on open. Once the reader leaves the end, keep history ahead of the next page press.
+    if (box && (box.scrollHeight <= box.clientHeight + nearBottomPixels ||
+        (!pinned.current && box.scrollTop <= historyScreens * box.clientHeight))) {
       onOlder?.();
     }
   };
-  const followScroll = (): void => {
-    const reader = root.current;
+  // Use the same stable item identities as the backscroll renderer. While
+  // paging to a saved item, ignore scroll events caused by layout itself.
+  const pendingAnchor = useRef(desktop?.pane.anchor);
+  // Each render has a new set of transcript rows. Reuse it across scroll events and only measure
+  // the rows needed to locate the first visible entry, even after many pages of backscroll.
+  let entries: NodeListOf<HTMLElement> | undefined;
+  const anchorRows = (reader: HTMLElement) => entries ??= reader.querySelectorAll<HTMLElement>(":scope > [data-entry]");
+  const followScroll = (reader = scrollBox()): void => {
+    if (!visible || pendingAnchor.current) return;
     if (reader !== null) {
       const wasPinned = pinned.current;
       pinned.current = distanceFromBottom(reader) <= nearBottomPixels;
+      if (desktop && pinned.current) {
+        if (!wasPinned) desktop.onReading(null);
+      } else if (desktop) {
+        const top = reader.getBoundingClientRect().top;
+        const rows = anchorRows(reader);
+        let low = 0;
+        let high = rows.length;
+        while (low < high) {
+          const mid = Math.floor((low + high) / 2);
+          if (rows[mid].getBoundingClientRect().bottom <= top) low = mid + 1;
+          else high = mid;
+        }
+        const row = rows[low];
+        if (row?.dataset.entry) {
+          desktop.onReading({ entry: row.dataset.entry, offset: row.getBoundingClientRect().top - top });
+        }
+      }
       if (pinned.current !== wasPinned) {
         onNewest?.(pinned.current);
       }
     }
     askOlder();
   };
-  // page moves the reader a screen less pageOverlapPixels, clamped to its top and bottom, then reads its place as an
-  // owner's scroll does, so a page up from the bottom unpins the reader.
-  const page = (direction: "up" | "down"): boolean => {
-    const reader = root.current;
-    if (reader === null || !window.matchMedia(pagingQuery).matches) {
-      return false;
+  const followLatest = () => {
+    const reader = scrollBox();
+    if (!reader || !visible) return;
+    // Sending or jumping supersedes an in-progress restore.
+    pendingAnchor.current = null;
+    pinned.current = true;
+    reader.scrollTop = reader.scrollHeight;
+    desktop?.onReading(null);
+    onNewest?.(true);
+  };
+  const page: ReaderHandle["page"] = (direction) => {
+    const reader = scrollBox();
+    if (!reader || !visible || root.current?.closest("[hidden], [inert]")) return false;
+    if (direction === "end") {
+      if (pinned.current && !pendingAnchor.current && distanceFromBottom(reader) <= nearBottomPixels) return false;
+      followLatest();
+      return true;
     }
-    const screen = reader.clientHeight - pageOverlapPixels;
+    const screen = Math.max(1, reader.clientHeight - pageOverlapPixels);
     const furthest = Math.max(0, reader.scrollHeight - reader.clientHeight);
     const target = direction === "down" ? reader.scrollTop + screen : reader.scrollTop - screen;
     reader.scrollTop = Math.min(Math.max(target, 0), furthest);
@@ -286,12 +349,30 @@ export function Reader({
     return true;
   };
   useLayoutEffect(() => {
+    const revealed = visible && !wasVisible.current;
+    wasVisible.current = visible;
+    previousSending.current = sending.length;
+    previousConversation.current = conversation;
     const previous = shownKeys.current;
     shownKeys.current = keys;
     drewConversation.current = conversation !== null;
-    const reader = root.current;
-    if (reader === null) {
-      return;
+    const reader = scrollBox();
+    if (!reader || !visible || root.current?.closest("[hidden], [inert]")) return;
+    const anchor = pendingAnchor.current;
+    if (anchor && conversation) {
+      const row = Array.from(anchorRows(reader)).find(node => node.dataset.entry === anchor.entry);
+      if (row) {
+        pinned.current = false;
+        pendingAnchor.current = null;
+        reader.scrollTop += row.getBoundingClientRect().top - reader.getBoundingClientRect().top - anchor.offset;
+        onNewest?.(false);
+        return;
+      }
+      if (more) {
+        if (!trouble.older) onOlder?.();
+        return;
+      }
+      pendingAnchor.current = null;
     }
     // A conversation that opens starts pinned at its bottom, whatever the owner did to the one shown before it.
     if (opening) {
@@ -301,58 +382,45 @@ export function Reader({
     // A render that draws items above the first row shown before keeps that row where it was: the reader moves by
     // how much its content grew above it.
     const prepended = previous.length > 0 && keys.indexOf(previous[0]) > 0;
-    if (before !== null && prepended) {
+    if (before !== null && prepended && !followRender) {
       reader.scrollTop = before.top + (reader.scrollHeight - before.height);
     } else if (opening || followRender) {
       reader.scrollTop = reader.scrollHeight;
     }
-    askOlder();
+    if (changed || revealed) askOlder();
   });
   // A size change that no render reports moves the bottom too: the composer area above or below the reader changes the
-  // reader's own box, and a row grows as its content does, when a fold opens in it. The observer watches what this
-  // render drew, so it is made again on each render, and the previous one is disconnected before the next is made and
-  // when the reader unmounts.
+  // reader's own box, and a row grows as its content does, when a fold opens in it. Observe a new set of rows
+  // when the transcript changes. Clock ticks and unrelated workspace updates leave the observer intact.
   useLayoutEffect(() => {
     const reader = root.current;
-    if (reader === null) {
-      return;
-    }
+    if (!reader || !visible) return;
     const sizes = new ResizeObserver(() => {
-      if (pinned.current) {
-        reader.scrollTop = reader.scrollHeight;
+      if (pinned.current && visible && !reader.closest("[hidden], [inert]")) {
+        const box = scrollBox();
+        if (box) box.scrollTop = box.scrollHeight;
       }
     });
     sizes.observe(reader);
     for (const row of reader.children) {
       sizes.observe(row);
     }
-    return () => {
-      sizes.disconnect();
-    };
-  });
+    return () => sizes.disconnect();
+  }, [visible, conversation, open, asking, answered?.after, sending.length, find?.query, trouble.older, trouble.failing]);
   // The page holds the handle while the reader is mounted. It is made again on each render, so page asks with the
   // older-items flag and callback that render drew, and null is passed before each new handle and once unmounted.
   useLayoutEffect(() => {
-    register?.({ page });
+    register?.({ page, followLatest });
     return () => register?.(null);
   });
-  // Under pagingQuery the page scrolls as a whole, not the reader, so the owner's scroll is the window's: it reports
-  // whether the page sits at its end, as the reader's own scroll reports its bottom. At pagingQuery and wider the reader
-  // scrolls on its own, and the window's scroll changes nothing.
   useLayoutEffect(() => {
-    const followWindow = (): void => {
-      if (window.matchMedia(pagingQuery).matches) {
-        return;
-      }
-      const wasPinned = pinned.current;
-      pinned.current = distanceFromBottom(document.documentElement) <= nearBottomPixels;
-      if (pinned.current !== wasPinned) {
-        onNewest?.(pinned.current);
-      }
+    if (!visible || desktop || !conversation) return;
+    const followWindow = () => {
+      if (usesWindow() && !root.current?.closest("[hidden], [inert]")) followScroll();
     };
     window.addEventListener("scroll", followWindow);
     return () => window.removeEventListener("scroll", followWindow);
-  }, [onNewest]);
+  });
   const sendingRows = sending.map((entry) => (
     <div key={entry.promptId} class={entry.delivered ? "t owner-turn" : "t owner-turn sending-row"}>
       <span class="gut" />
@@ -403,6 +471,7 @@ export function Reader({
     rows.push(
       <MemoItemRow
         key={keys[first]}
+        entry={desktop ? keys[first] : undefined}
         item={items[first]}
         result={results.get(first)}
         running={running.has(first)}
@@ -434,7 +503,7 @@ export function Reader({
     !asking &&
     answered === undefined;
   return (
-    <div class="reader" ref={root} onScroll={followScroll}>
+    <div class="reader" ref={root} onScroll={(event) => followScroll(event.currentTarget)}>
       {trouble.older !== "" && more && (
         <p class="reader-loading reader-older-failed">
           {`could not load earlier messages: ${trouble.older} `}
@@ -449,7 +518,9 @@ export function Reader({
           <span>{hint}</span>
         </div>
       )}
-      <readerNowContext.Provider value={now}>{rows}</readerNowContext.Provider>
+      <imageContext.Provider value={conversation?.state}>
+        <readerNowContext.Provider value={now}>{rows}</readerNowContext.Provider>
+      </imageContext.Provider>
       {ask}
       {live}
       {sendingRows}
@@ -523,6 +594,7 @@ function RuleRow({ children }: { children: ComponentChildren }) {
 // ItemRowProps are an item's row's props. query is the find's query, and current is the offset in the item's searched
 // text where the current match starts, or -1 when the current match is not in this item.
 interface ItemRowProps {
+  entry?: string;
   item: ConversationItem;
   result: ConversationItem | undefined;
   running: boolean;
@@ -536,6 +608,7 @@ interface ItemRowProps {
 }
 
 function ItemRow({
+  entry,
   item,
   result,
   running,
@@ -566,7 +639,7 @@ function ItemRow({
   // Its row carries the owner-turn class, which sets the gap above it, unless the row is an epic's event ring.
   const ringed = item.kind === "prompt" && epicCalls !== undefined && epicEventOf(item.text) !== null;
   return (
-    <div class={ownersTurn(item) && !ringed ? "t owner-turn" : "t"}>
+    <div data-entry={entry} class={ownersTurn(item) && !ringed ? "t owner-turn" : "t"}>
       <span class="gut">{item.kind === "interrupted" ? "" : clock(item.time)}</span>
       <div class="body">{body}</div>
     </div>
@@ -581,6 +654,7 @@ const MemoItemRow = memo(ItemRow, sameItemRow);
 // them. An item or result is compared by its object, which the held items keep from one delta to the next.
 function sameItemRow(previous: ItemRowProps, next: ItemRowProps): boolean {
   return (
+    previous.entry === next.entry &&
     previous.item === next.item &&
     previous.result === next.result &&
     previous.running === next.running &&
@@ -899,8 +973,8 @@ export function BlockedLine({ item }: { item: ConversationItem }): JSX.Element {
     <div class="line blocked" data-shape="line">
       <b>blocked</b>
       <span class="turn">{elapsed(Number(item.blockedSeconds))}</span>
-      <span class="name">{item.tool}</span>
-      {item.tool === "Bash" ? <code class="arg">{item.input}</code> : <span class="arg">{item.input}</span>}
+      <span class="name">{toolName(item.tool)}</span>
+      {isShell(item.tool) ? <code class="arg">{toolSummary(item.tool, item.input, "preview")}</code> : <span class="arg">{item.input}</span>}
       <span class="end">{elapsed(Number(item.seconds))}</span>
     </div>
   );

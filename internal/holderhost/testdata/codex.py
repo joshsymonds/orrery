@@ -22,10 +22,17 @@ for line in sys.stdin:
         assert not initialized
         initialized = True
         result = {'userAgent': 'test-orrery', 'codexHome': os.environ['CODEX_HOME']}
+    elif method == 'account/read':
+        assert initialized and request['params'] == {'refreshToken': False}
+        result = {'account': {'type': 'chatgpt', 'email': None, 'workspaceName': None, 'planType': 'unknown'},
+                  'userId': 'offline-user', 'workspaceRouting': {'chatgptAccountId': 'offline-workspace'},
+                  'requiresOpenaiAuth': True}
     elif method == 'initialized':
         continue
     elif method in ('thread/start', 'thread/resume'):
         params = request['params']
+        if method == 'thread/resume':
+            assert params['excludeTurns'] is True
         mode = {'read-only': 'readOnly', 'danger-full-access': 'dangerFullAccess'}[params['sandbox']]
         assert 'sandbox_mode=' + json.dumps(params['sandbox']) in sys.argv
         assert params['approvalPolicy'] == 'never' and 'approval_policy="never"' in sys.argv
@@ -33,8 +40,21 @@ for line in sys.stdin:
                   'model': params['model'], 'cwd': str(Path.cwd()),
                   'sandbox': {'type': mode},
                   'approvalPolicy': params['approvalPolicy']}
+    elif method == 'thread/items/list':
+        params = request['params']
+        assert params['threadId'] == 'example-thread' and params['limit'] > 0
+        if 'cursor' not in params:
+            result = {'data': [{'item': {'type': 'commandExecution', 'output': 'previous tool'}}],
+                      'nextCursor': 'older'}
+        else:
+            assert params['cursor'] == 'older'
+            result = {'data': [{'item': {'type': 'userMessage', 'clientId': 'carried'}}],
+                      'nextCursor': None}
     elif method == 'mcpServerStatus/list':
         result = {'data': [{'name': 'orrery', 'tools': {'step_list': {'name': 'step_list'}}}]}
     else:
         raise AssertionError(method)
     print(json.dumps({'id': request['id'], 'result': result}), flush=True)
+    if method == 'account/read':
+        print(json.dumps({'method': 'account/rateLimits/updated',
+                          'params': {'rateLimits': {'primary': {'usedPercent': 25}}}}), flush=True)

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -27,7 +28,7 @@ func (task ChangeTask) ProofRed() *EvidenceRun {
 }
 
 // KeepProof records the run just decided. ProofRuns is the extra reds and greens, each a comma-separated list of
-// hex ids, separated by '/'. Runs arrive in proof order; a new primary starts that phase's list over.
+// hex ids (empty for a deferred proof), separated by '/'. Runs arrive in proof order; a new primary starts that phase's list over.
 func (build *TaskBuild) KeepProof(id string) {
 	reds, greens, _ := strings.Cut(build.ProofRuns, "/")
 	if build.Stage == evidence.PhaseRed {
@@ -36,20 +37,20 @@ func (build *TaskBuild) KeepProof(id string) {
 			build.ProofRuns = ""
 			return
 		}
-		reds = appendProof(reds, id)
+		reds = appendProof(reds, id, build.ProofPos)
 	} else {
 		if build.ProofPos == 0 {
 			build.GreenRun = id
 			greens = ""
 		} else {
-			greens = appendProof(greens, id)
+			greens = appendProof(greens, id, build.ProofPos)
 		}
 	}
 	build.ProofRuns = strings.TrimSuffix(reds+"/"+greens, "/")
 }
 
-func appendProof(ids, id string) string {
-	if ids == "" {
+func appendProof(ids, id string, pos int64) string {
+	if pos == 1 {
 		return id
 	}
 	return ids + "," + id
@@ -104,6 +105,9 @@ func (task ChangeTask) loadProofPhase(ctx context.Context, queries *sqlcgen.Quer
 		if pos >= len(task.AdditionalEvidence) {
 			return fmt.Errorf("task %d: run %s has no additional proof", task.Seq, id)
 		}
+		if id == "" && task.AdditionalEvidence[pos].AfterRelease {
+			continue
+		}
 		run, err := taskRunOf(ctx, queries, id)
 		if err != nil {
 			return fmt.Errorf("task %d additional %s run: %w", task.Seq, phase, err)
@@ -118,4 +122,33 @@ func (task ChangeTask) loadProofPhase(ctx context.Context, queries *sqlcgen.Quer
 		}
 	}
 	return nil
+}
+
+// UnitScope keeps reopened tasks independent of earlier generations.
+func (task ChangeTask) UnitScope(epic string) string {
+	if task.Generation == 0 {
+		return epic
+	}
+	return fmt.Sprintf("%s/reopen-%d", epic, task.Generation)
+}
+
+// ProofScope anchors additional proofs to the primary red observation.
+func (build *TaskBuild) ProofScope(scope string) string {
+	if build.ProofPos == 0 {
+		return scope
+	}
+	return fmt.Sprintf("%s/proof-%d/%s", scope, build.ProofPos, build.RedRun)
+}
+
+// ProofRunID is shared by the runner and the store before Decide links a run.
+// The stored attempt participates even when the receiver already names try one.
+func (task ChangeTask) ProofRunID(scope, phase string, attempt, rerun int64) string {
+	item := task.RunItem(phase)
+	data, err := json.Marshal(item)
+	if err != nil {
+		data = fmt.Appendf(nil, "%#v", item)
+	}
+	identity := fmt.Sprintf("orrery-build\x00%s\x00T%d\x00%s\x00%d\x00%d\x00%s",
+		task.Build.ProofScope(scope), task.Seq, phase, attempt, rerun, proofHash(data))
+	return proofHash([]byte(identity))[:32]
 }

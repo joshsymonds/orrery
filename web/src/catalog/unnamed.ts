@@ -10,7 +10,12 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
 
   // App draws each kind of page at an address: the inbox, the archive, a session, a pane, a step, an epic, a contract, a
   // phase, a worker session. The inbox page stands for them.
+  "desktop-tabs": { replacement: "inbox-home", epic: "F2" },
+  "desktop-workspace": { replacement: "inbox-home", epic: "F2" },
+  "usage-strip": { replacement: "inbox-home", epic: "F2" },
+  "usage-detail": { replacement: "inbox-home", epic: "F2" },
   app: { replacement: "inbox-home", epic: "F2" },
+  "reply/diagram": { replacement: "Reply", epic: "F3" },
   // Mark draws the Orrery mark, the symbol the rail and the title row open on.
   mark: { replacement: "Tile", epic: "F2" },
   // RailLineage draws a project's lineage under its tile on the collapsed inbox's rail: a pill per conversation, a pill per design,
@@ -18,6 +23,7 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   "rail-lineage": { replacement: "Tile", epic: "F2" },
   // ReaderHead draws a conversation's head, titled, or with where.
   "reader-head": { replacement: "TitleRow", epic: "F3" },
+  "jump-to-latest": { replacement: "convo-lines", epic: "F3" },
   // TitleParts draws a title's directory and line, with either alone, and a line that holds a link.
   "title-parts": { replacement: "TitleRow", epic: "F3" },
   // Delivery links a Design and its Changes through one versioned agreement. The contract block and the
@@ -63,6 +69,7 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // RenameField draws the Rename field over the inbox: the conversation's title in a field, with Save and Cancel, and a refusal's
   // reason under them. Round 6 draws no rename field, and the inbox page stands nearest, for the page the field opens over.
   "rename-field": { replacement: "inbox-home", epic: "F2" },
+  "desktop-labels": { replacement: "TitleRow", epic: "F3" },
   // Regions draws a sheet of a contract's blueprints at a moment: its regions in their states, pins and title block. Round 6
   // draws a contract as a block in the transcript, and the contract block stands nearest, as it does for DesignBlock.
   regions: { replacement: "ContractBlock", epic: "F3" },

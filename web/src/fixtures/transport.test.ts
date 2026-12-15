@@ -35,7 +35,7 @@ import { assertNone, installTestDom, removeTestDom, teardownOnce } from "../test
 import { loadRows } from "../load";
 import { turn, until } from "../testwait";
 import { at } from "./clock";
-import { epicScenarios, noticeStackSlices, shippedSlices } from "./slices";
+import { epicScenarios, shippedSlices } from "./slices";
 import { createFixtureTransport } from "./transport";
 
 // wideWidth is the window width the stories draw at unless one names its own. It is past the 760px the wide layout starts
@@ -95,7 +95,7 @@ function inboxHome(root: HTMLElement): boolean {
     listView(root) === "inbox" &&
     inboxState(root) === "expanded" &&
     !(root.textContent ?? "").includes(lampFragment) &&
-    !replyFocused(root)
+    !(root.textContent ?? "").includes(beaconPrompt) && replyFocused(root)
   );
 }
 
@@ -616,7 +616,7 @@ test("FixtureInbox: Ack is absorbed and records no refusal", async () => {
   assert.deepEqual([...fixture.unserved], [], "the ack is not recorded as unserved");
 });
 
-test("FixtureTransport: app/inbox draws the inbox rows, with the fixture's proposed contract on its epic", (t) => {
+test("FixtureTransport: app/inbox draws the inbox rows, without the fixture's work items", (t) => {
   mockTimers(t, ["setTimeout"]);
   return withStory(
     t,
@@ -626,7 +626,8 @@ test("FixtureTransport: app/inbox draws the inbox rows, with the fixture's propo
       assertNoFailure(root);
       assert.equal(listView(root), "inbox");
       const tide = root.querySelector('[data-key="epic:tidepool/tide-alerts"]');
-      assert.ok(tide?.classList.contains("contract"), "tide-alerts is not drawn as its proposed contract");
+      assertNone(tide);
+      assertNone(root.querySelector(".inbox .epic, .inbox .steers"));
       assertNone(root.querySelector('[data-key="epic:almanac/moon-rounding"]'), "moon-rounding is archived, so the inbox holds it not");
       assertNone(root.querySelector('[data-key="epic:tidepool/tide-warmup"]'), "tide-warmup is archived, so the inbox holds it not");
     },
@@ -684,7 +685,7 @@ test("FixtureTransport: app/pane draws pane %13's row as the cursor's row", (t) 
 
 test("FixtureTransport: app/step draws a step reader, with the worker step as the cursor's entry", (t) => {
   mockTimers(t, ["setTimeout"]);
-  const cursorStep = '.row.step.cur[data-key="step:st-rota-t2-impl"]';
+  const cursorStep = 'textarea[placeholder^="Nudge "]';
   return withStory(
     t,
     App.step,
@@ -791,7 +792,7 @@ test("FixtureTransport: page/ask-many draws five options, each with its key, and
     (root) => {
       assertNoFailure(root);
       assert.equal(optionNames(root).length, 5, "all five options are drawn");
-      assert.equal(askOf(root)?.querySelectorAll(".opts .opt kbd").length, 5, "each option has its key cap");
+      assert.equal(askOf(root)?.querySelectorAll(".opts .opt kbd").length, 0, "no option has a keyboard shortcut");
     },
   );
 });
@@ -840,8 +841,8 @@ test("FixtureTransport: page/ask-answered folds the Ask to its answered line onc
       const line = root.querySelector(".ask.folded");
       assert.deepEqual(
         [...(line?.children ?? [])].map((part) => part.textContent),
-        ["You answered", "1", "One query per week", "· Which fix should I make?"],
-        "the line says what was answered, by which key, and the question",
+        ["You answered", "One query per week", "· Which fix should I make?"],
+        "the line says what was answered, and the question",
       );
       assert.equal(askOf(root), null, "no Ask is drawn open");
     },
@@ -1952,19 +1953,15 @@ test("FixtureTransport: page/epic-unavailable draws the could-not-read line with
   );
 });
 
-test("FixtureTransport: page/convo-notices draws the first three notices Watch shows, and 2 more in Notices, with no refusal", (t) => {
+test("FixtureTransport: page/convo-notices keeps activity in the bell without covering the conversation", (t) => {
   mockTimers(t, ["setTimeout"]);
-  const bodies = noticeStackSlices.alerts.slice(0, 3).map((alert) => alert.body.split("\n")[0]);
   return withStory(
     t,
     Page["convo-notices"],
-    (root) =>
-      root.querySelectorAll(".notices .notice").length === 3 &&
-      root.querySelector(".notices-more")?.textContent === "2 more in Notices",
+    (root) => !!root.querySelector('[aria-label="Notices"] .n'),
     (root) => {
       assertNoFailure(root);
-      const drawn = [...root.querySelectorAll(".notices .notice .b")].map((line) => line.textContent);
-      assert.deepEqual(drawn, bodies, "the stack draws the first three notices in the order the inbox serves them");
+      assertNone(root.querySelector(".notices, .notices-more"));
     },
   );
 });
@@ -2055,7 +2052,7 @@ test("FixtureTransport: page/notices-page at 412 wide draws the Notices page, wi
   );
 });
 
-test("FixtureTransport: page's keys are exactly the 106 catalog names of its scenario states", () => {
+test("FixtureTransport: page's keys are exactly the 105 catalog names of its scenario states", () => {
   assert.deepEqual(Object.keys(Page).map((state) => storyName("Page", state)).sort(), [
     "page/ask-answered",
     "page/ask-decline",
@@ -2138,7 +2135,6 @@ test("FixtureTransport: page's keys are exactly the 106 catalog names of its sce
     "page/inbox-search",
     "page/inbox-search-none",
     "page/inbox-waiting",
-    "page/keys",
     "page/new-empty",
     "page/new-error",
     "page/new-form",
@@ -2256,18 +2252,6 @@ test("FixtureTransport: page/new-error draws the ask's reason, and the field kee
   );
 });
 
-test("FixtureTransport: page/keys draws the key list over the page", (t) => {
-  mockTimers(t, ["setTimeout"]);
-  return withStory(
-    t,
-    Page.keys,
-    (root) => root.querySelector('[role="dialog"][aria-label="Keys"]') !== null,
-    (root) => {
-      assertNoFailure(root);
-    },
-  );
-});
-
 test("FixtureTransport: a story whose after rejects draws no failure and no error, and reports the rejection once", async (t) => {
   mockTimers(t, ["setTimeout"]);
   const reports: unknown[][] = [];
@@ -2295,7 +2279,7 @@ test("FixtureTransport: a story whose after rejects draws no failure and no erro
 
 // searchValue is the words in the inbox's search field, or null while the field is shut.
 function searchValue(root: HTMLElement): string | null {
-  const field = root.querySelector<HTMLInputElement>('.inbox-search input[aria-label="Search sessions and Changes"]');
+  const field = root.querySelector<HTMLInputElement>('.inbox-search input[aria-label="Search conversations"]');
   return field?.value ?? null;
 }
 
@@ -2380,23 +2364,16 @@ test("InboxTree page/inbox-row-menu draws pane %12's row with its More menu open
   );
 });
 
-test("InboxTree page/inbox-folded folds the orrery directory and opens tidepool's ended line", (t) => {
+test("InboxTree page/inbox-folded folds the orrery directory", (t) => {
   mockTimers(t, ["setTimeout"]);
-  const tidepoolEnded = 'section.dir[aria-label="tidepool"] button.steers-fold';
   return withStory(
     t,
     Page["inbox-folded"],
-    (root) =>
-      root.querySelector('button.fold[aria-label="Unfold orrery"]') !== null &&
-      root.querySelector(tidepoolEnded)?.getAttribute("aria-expanded") === "true",
+    (root) => root.querySelector('button.fold[aria-label="Unfold orrery"]') !== null,
     (root) => {
       assertNoFailure(root);
-      assertNone(root.querySelector('section.dir[aria-label="orrery"] .dir-kids'), "orrery's conversations are drawn");
-      assert.equal(
-        root.querySelector(tidepoolEnded)?.getAttribute("aria-expanded"),
-        "true",
-        "tidepool's ended line is shut",
-      );
+      assertNone(root.querySelector('section.dir[aria-label="orrery"] .dir-kids'));
+      assertNone(root.querySelector(".inbox .steers-fold"));
     },
   );
 });

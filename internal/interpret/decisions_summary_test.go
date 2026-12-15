@@ -53,7 +53,7 @@ func TestDecisionsSummaryClosureVerifier(t *testing.T) {
 	epic := largeDecisionsEpic(rpEpic())
 	prompt := closureStart(epic, "frozen111", "rev222", rpFinding(), "step-9", "verifier").Prompt
 	decisions, _, found := strings.Cut(prompt, "\nFinding correctness-2: ")
-	if !found || !strings.Contains(decisions, "\nOwner decisions:\n- D1 (by owner): ") {
+	if !found || !strings.Contains(decisions, "\nRecorded decisions by maker:\n- D1 (by owner): ") {
 		t.Fatalf("prompt lacks Owner decisions before the finding:\n%s", prompt)
 	}
 	largeepictest.CheckDecisions(t, decisions, largeepictest.Summary{ID: epic.ID})

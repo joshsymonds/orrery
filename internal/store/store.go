@@ -42,6 +42,7 @@ const readConns = 4
 
 // Store is an open orrery SQLite store.
 type Store struct {
+	proofReads   proofReadConfig
 	deliveryWake chan struct{}
 	// db is the writer: the one connection every write runs on, in turn (writeDB).
 	db        *pool
@@ -50,6 +51,9 @@ type Store struct {
 	// write and never waits for the writer's lock.
 	read          *pool
 	readConnector *trackedConnector
+	// recoveryRead keeps expensive proof-run recovery off both the writer and the read pool serving clients.
+	recoveryRead      *pool
+	recoveryConnector *trackedConnector
 
 	liveMu     sync.Mutex
 	engineLive func() []string
@@ -373,13 +377,17 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	if cfg.observer != nil {
 		readReport = cfg.observer.Read
 	}
+	recoveryRead, recoveryConnector := openRecoveryRead(clean, cfg.busyTimeout, slow, readReport)
 	opened := &Store{
-		deliveryWake:  make(chan struct{}, 1),
-		db:            &pool{DB: db, slow: slow},
-		connector:     connector,
-		read:          &pool{DB: readDB, slow: slow, report: readReport},
-		readConnector: readConnector,
-		observer:      cfg.observer,
+		proofReads:        newProofReadConfig(filepath.Dir(clean)),
+		deliveryWake:      make(chan struct{}, 1),
+		db:                &pool{DB: db, slow: slow},
+		connector:         connector,
+		read:              &pool{DB: readDB, slow: slow, report: readReport},
+		readConnector:     readConnector,
+		recoveryRead:      recoveryRead,
+		recoveryConnector: recoveryConnector,
+		observer:          cfg.observer,
 	}
 	if !cfg.migrationsOnly {
 		if err = opened.makeFresh(ctx); err != nil {
@@ -393,10 +401,22 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	return opened, nil
 }
 
+// openRecoveryRead reserves one read-only connection for proof-run recovery.
+func openRecoveryRead(
+	path string, busyTimeout time.Duration, slow *slowCalls, report func(Call),
+) (*pool, *trackedConnector) {
+	dsn := readOnlyDSNBusy(path, busyTimeout.Milliseconds())
+	connector := &trackedConnector{inner: newConnector(dsn), readPool: true}
+	db := sql.OpenDB(connector)
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	return &pool{DB: db, slow: slow, report: report}, connector
+}
+
 // Close closes the store and returns once every connection it opened is closed, so the database's files are settled
 // when it returns. database/sql opens a connection on its own goroutine when one is discarded, an interrupted one for
 // instance, while another call waits for it, and DB.Close does not wait for that open. Close refuses new connections on
-// both pools first, then closes the read pool and waits for its connections, then closes the writer and waits for its
+// the read pools first, then closes them and waits for their connections, then closes the writer and waits for its
 // connection, which stays the store's last one, so its close removes the -wal and -shm files. A connection still open
 // closes as its call returns it. It returns an error matching ErrEpicWriteOutsideWrite, naming the tables, when a row
 // was written on one of the store's connections outside a store write to a table that names an epic or that no store
@@ -404,7 +424,10 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 func (s *Store) Close() error {
 	outside := s.outsideWrites()
 	s.readConnector.beginClose()
+	s.recoveryConnector.beginClose()
 	s.connector.beginClose()
+	recoveryErr := s.recoveryRead.Close()
+	s.recoveryConnector.wait()
 	readErr := s.read.Close()
 	s.readConnector.wait()
 	err := s.db.Close()
@@ -412,10 +435,13 @@ func (s *Store) Close() error {
 	if readErr != nil {
 		readErr = fmt.Errorf("close store reads: %w", readErr)
 	}
+	if recoveryErr != nil {
+		recoveryErr = fmt.Errorf("close proof recovery reads: %w", recoveryErr)
+	}
 	if err != nil {
 		err = fmt.Errorf("close store: %w", err)
 	}
-	err = errors.Join(readErr, err)
+	err = errors.Join(recoveryErr, readErr, err)
 	if outside != "" {
 		err = errors.Join(err, fmt.Errorf("%w: %s", ErrEpicWriteOutsideWrite, outside))
 	}

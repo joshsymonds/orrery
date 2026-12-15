@@ -29,6 +29,17 @@ func (e *Evidence) TakeUpJudging(ctx context.Context, ids []string) ([]string, e
 	defer e.calls.enter()()
 	var taken []string
 	for _, id := range ids {
+		if ledger, ok := e.store.(interface {
+			ProofOwnsRun(context.Context, string) (bool, error)
+		}); ok {
+			owned, err := ledger.ProofOwnsRun(ctx, id)
+			if err != nil {
+				return taken, fmt.Errorf("check judging owner: %w", err)
+			}
+			if owned {
+				continue
+			}
+		}
 		started, err := e.driveOnce(ctx, id, func(driveCtx context.Context) { e.takeUpDrive(driveCtx, id) })
 		if err != nil {
 			return taken, fmt.Errorf("take up judging evidence run %s: %w", id, err)

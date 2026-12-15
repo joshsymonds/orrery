@@ -111,7 +111,7 @@ type nodeSeams struct {
 	// rootFS is the root of the host's filesystem, which the readings of each health message are read from. Nil takes
 	// os.DirFS("/").
 	rootFS fs.FS
-	// gpus reads the GPUs of the host, which the readings of each health message carry. Nil takes hostload.LocalGPUs.
+	// gpus reads NVIDIA counters. AMD counters come from rootFS. Nil takes hostload.LocalNVIDIA.
 	gpus func(ctx context.Context) (hostload.GPUs, error)
 }
 
@@ -127,6 +127,8 @@ func runNode(ctx context.Context, opts globals, args []string, stderr io.Writer,
 	cfg.server = opts.server
 	cfg.daemonSocket = opts.daemonSocket
 	cfg.serveSessions = true
+	// The node uses the same interval clock as CLI retries. Its health timestamps stay on wall time.
+	cfg.seams.clock = opts.clock
 	return serveNode(ctx, cfg, stderr, getenv)
 }
 
@@ -269,6 +271,19 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	}
 	// The agent answers the host-work Works that the controller queues for this host.
 	reports.HostWork = agent
+	if local.sessions != nil && fwd.Observer != nil {
+		observe, err := hostrelay.ObserveClients(&fwd, reports.Host, node.Tailnet())
+		if err != nil {
+			return errors.Join(err, local.close())
+		}
+		watch, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			observe(watch)
+		}()
+		defer func() { cancel(); <-done }()
+	}
 	return serveAgent(ctx, host, local, fwd, reports)
 }
 
@@ -362,7 +377,7 @@ func nodeReadings(
 	}
 	gpuRead := cfg.seams.gpus
 	if gpuRead == nil {
-		gpuRead = hostload.LocalGPUs
+		gpuRead = hostload.LocalNVIDIA
 	}
 	cpus := runtime.NumCPU()
 	cpuSampler := hostload.NewCPUSampler(cpus)
@@ -378,6 +393,7 @@ func nodeReadings(
 			}
 			partial.State.Sample = current
 		}
+		gpus.AddAMD(rootFS, partial.State.Sample)
 		load, err := hostload.Read(rootFS, cpus)
 		if err != nil {
 			return partial, fmt.Errorf("node: read the host's load: %w", err)

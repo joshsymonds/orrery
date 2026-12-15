@@ -42,7 +42,7 @@ const askBody = "Directories with no pin send their requests to it.";
 
 // untilText is how long from now until the time at, in the words the popover uses: "3d", "2h 20m", "2h", "45m". A time that
 // has passed reads as none left.
-function untilText(at: number, now: number): string {
+export function untilText(at: number, now: number): string {
   const seconds = Math.max(0, at - now);
   const days = Math.floor(seconds / secondsPerDay);
   const hours = Math.floor((seconds % secondsPerDay) / secondsPerHour);
@@ -57,7 +57,7 @@ function untilText(at: number, now: number): string {
 }
 
 // resetTip is a window's reset as its tip reads: its clock, with the weekday when the reset is not on today's date.
-function resetTip(at: number, now: number): string {
+export function resetTip(at: number, now: number): string {
   const reset = new Date(at * 1000);
   const clock = clockFormat.format(reset);
   return reset.toDateString() === new Date(now * 1000).toDateString()
@@ -196,6 +196,7 @@ export function UsagePopover({
   use,
   initialUse,
   narrow = false,
+  summary,
   onAccounts,
   onClose,
 }: UsageTableInput & {
@@ -204,6 +205,7 @@ export function UsagePopover({
   use?: UseCalls;
   initialUse?: UseState;
   narrow?: boolean;
+  summary?: JSX.Element;
   onAccounts: () => void;
   onClose: () => void;
 }): JSX.Element {
@@ -231,7 +233,7 @@ export function UsagePopover({
   }, [onClose]);
 
   const view = snapshotView(quota);
-  const title = view ? "Account usage" : "Claude accounts";
+  const title = view || summary ? "Account usage" : "Claude accounts";
   const accounts = rows.map((row) => row.account);
 
   // Use belongs to the stored list, never a sample. Drop an open confirmation if its stored target
@@ -397,7 +399,8 @@ export function UsagePopover({
   }
   return (
     <div class={view ? "upop quota-pop" : "upop"} role="dialog" aria-label={title} ref={root} onClick={(event) => event.stopPropagation()}>
-      {table}
+      {summary}
+      {summary ? <details><summary>All accounts and billing</summary>{table}</details> : table}
     </div>
   );
 }

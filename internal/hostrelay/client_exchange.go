@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
@@ -423,6 +424,7 @@ func clientPackets(ctx context.Context, reader *bufio.Reader, cancel context.Can
 // ClientOrigin belongs to one forwarder. The node service owns durable
 // transitions, including atomic single-use redemption across restarts.
 type ClientOrigin struct {
+	local         *ClientObserver
 	who           node.WhoIs
 	address, host string
 	dispatch      func(context.Context, ClientCommand) (ClientRecord, error)
@@ -432,6 +434,7 @@ type ClientOrigin struct {
 }
 
 type originSession struct {
+	local    *ClientObserver
 	session  ClientSession
 	observer *ClientObserver
 	peers    sync.Map
@@ -444,6 +447,45 @@ type originPeer struct {
 	done     <-chan struct{}
 	reading  ClientReading
 	reserved ClientAttempt
+}
+
+// ObserveClients connects the local observer over the existing outbound
+// relay. Reconnect only the observation channel, never an Acquire or child.
+func ObserveClients(cfg *ForwardConfig, host string, who node.WhoIs) (func(context.Context), error) {
+	if cfg == nil || cfg.Observer == nil {
+		return nil, fleet.ErrRulingsUnavailable
+	}
+	observer := cfg.Observer
+	channel, err := OpenClientOrigin(cfg, host, who, func(ctx context.Context, cmd ClientCommand) (ClientRecord, error) {
+		reply, err := observer.Dispatch(ctx, cmd)
+		return reply.Record, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	cfg.Origin.local = observer
+	after := cfg.After
+	if after == nil {
+		after = time.After
+	}
+	return func(ctx context.Context) {
+		wait := firstRedial
+		for ctx.Err() == nil {
+			conn, err := channel.Dial(ctx)
+			if err == nil {
+				err = channel.Serve(ctx, conn, observer)
+			}
+			if err != nil && ctx.Err() == nil && cfg.Logger != nil {
+				cfg.Logger.WarnContext(ctx, "client observation disconnected", "error", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-after(wait):
+				wait = min(maxRedial, wait*redialGrowth)
+			}
+		}
+	}, nil
 }
 
 // OpenClientOrigin installs the origin on cfg and returns the outbound
@@ -513,12 +555,16 @@ func (origin *ClientOrigin) serve(
 		return errFixed
 	}
 	reader := bufio.NewReader(conn)
-	live := &originSession{observer: observer, notify: make(chan struct{}, 1)}
+	live := &originSession{local: origin.local, observer: observer, notify: make(chan struct{}, 1)}
 	if !origin.negotiate(ctx, conn, reader, live, secret) {
 		return errFixed
 	}
 	origin.mu.Lock()
 	if origin.active != nil {
+		origin.mu.Unlock()
+		return errFixed
+	}
+	if origin.local != nil && origin.local.Activate(ctx, live.session) != nil {
 		origin.mu.Unlock()
 		return errFixed
 	}
@@ -628,6 +674,9 @@ func (live *originSession) sample(ctx context.Context, cmd ClientCommand) (*orig
 	default:
 	}
 	peer, dir, config, err := live.observer.Edges.Peer(ctx, binding.conn)
+	if live.local != nil {
+		peer.Host, peer.Incarnation = live.session.Host, live.session.Incarnation
+	}
 	reading := ClientReading{
 		Association: ClientAssociation{live.session, cmd.Assertion},
 		Directory:   dir,
@@ -662,6 +711,12 @@ func (live *originSession) execute(ctx context.Context, cmd ClientCommand,
 			return nil
 		}
 		if cmd.Operation == ClientAssociate || cmd.Operation == ClientCurrent {
+			if live.local != nil {
+				current, err := live.local.Dispatch(ctx, cmd)
+				if err != nil || current.Reading != binding.reading {
+					return nil
+				}
+			}
 			reply.Reading = binding.reading
 			return reply
 		}

@@ -52,3 +52,16 @@ inputs = {portable = [], site_bound = []}
 outputs = {paths = ["test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
 capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
 exclusive = {host = false, device = false, resources = []}
+
+[profiles.repository]
+argv = ["go", "run", "./scripts/proofproject", "run", "repository"]
+tree = "."
+base = "commit"
+edits = []
+locality = "portable"
+routes = [{class = "home", name = "fixed"}, {class = "orrery-gate", name = "spot"}]
+toolchain = {lock = "devenv.lock", entry = "devenv", cache = "attempt"}
+inputs = {portable = [], site_bound = []}
+outputs = {paths = ["test-artifacts/repository.json", "000001-stdout", "000002-stderr", "000003-command", "000004-stdout", "000005-stderr", "000006-command", "test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
+capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
+exclusive = {host = false, device = false, resources = []}

@@ -112,6 +112,7 @@ func briefClose(base string) string {
 		"exit status. A pipeline is `bash -c '...'`, since the command runs its arguments without a shell. " +
 		"Estimate unfamiliar work before `--` with optional `--cores N --memory BYTES --gpus N --vram BYTES`; " +
 		"omit unknowns and revise from prior pairs, completion errors (actual minus submitted) and `run_estimates`.\n" +
+		writerHistoryHint + "\n" + siblingHint + "\n" +
 		"Finish every command you start before you return: run nothing in the background and wait on no monitor. " +
 		"Ending your turn is your return.\n"
 }
@@ -764,5 +765,16 @@ func TestImplementerSchemaRequiresStatusAndSummary(t *testing.T) {
 	}
 	if _, ok := schema.Properties["commit"]; !ok {
 		t.Fatalf("properties lack commit: %v", schema.Properties)
+	}
+}
+
+func TestWriterHistoryHints(t *testing.T) {
+	t.Parallel()
+	for _, prompt := range []string{fixtureBrief(), measuredPointer("project")} {
+		for _, want := range []string{`command_metrics {"part":"writer"}`, "source", "proof"} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("missing %q", want)
+			}
+		}
 	}
 }

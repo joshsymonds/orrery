@@ -649,3 +649,27 @@ func TestEndNodesTellingRedContinuesEndsRunAndTellsOnce(t *testing.T) {
 		t.Errorf("tells of epic %s after a repeat EndNodesTelling = %q, want one tell %q", integrateEpic, got, tell)
 	}
 }
+
+func TestSiblingRefreshComposition(t *testing.T) {
+	t.Parallel()
+	task := ChangeTask{Seq: 34, Batch: "batch"}
+	run := NodeRun{
+		Path:    "batch",
+		Kind:    integrateKind,
+		State:   NodeEnded,
+		Outcome: "failed",
+		Result:  `{"composed":[{"task":34,"commit":"fix"}]}`,
+	}
+	runs := []NodeRun{run}
+	if sha, passed := TaskComposition(runs, task); sha != "fix" || passed || Integrated(runs, task) {
+		t.Fatal("lost failed batch composition or treated it as passed")
+	}
+	runs[0].Outcome = nodePassedOutcome
+	if sha, passed := TaskComposition(runs, task); sha != "fix" || !passed || !Integrated(runs, task) {
+		t.Fatal("lost integrated result")
+	}
+	runs[0].Path = "older"
+	if sha, passed := TaskComposition(runs, task); sha != "" || passed {
+		t.Fatal("used old batch")
+	}
+}

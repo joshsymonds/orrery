@@ -266,7 +266,7 @@ test("ProjectPage: a conversation the waiting chip keeps out of the list opens i
     assert.equal(cursorKey(container), "b", "the cursor rests on the conversation pressed");
   }));
 
-test("ProjectPage: Enter shuts the page and opens the cursor's conversation in its place", (t) =>
+test("ProjectPage: Enter leaves the page open", (t) =>
   withApp(t.signal, { view: "inbox", entry: { kind: "project", key: apiKey } }, async ({ container }) => {
     assert.ok(projectPage(container) !== null, "the page is drawn from its address");
     const cursor = cursorKey(container);
@@ -274,8 +274,8 @@ test("ProjectPage: Enter shuts the page and opens the cursor's conversation in i
     await act(() => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
-    assert.ok(projectPage(container) === null, "the page closes");
-    assert.ok(one(container, 'section[aria-label="reader"]').hidden === false, "the cursor's conversation is drawn");
+    assert.ok(projectPage(container) !== null);
+    assert.ok(one(container, 'section[aria-label="reader"]').hidden);
   }));
 
 test("ProjectPage: a press on a contract with no listed conversation, drawn as its own row, opens the contract's panel and closes the page", (t) =>
@@ -374,7 +374,7 @@ function writesOf(paths: string[]): string[] {
 test("ProjectPage: 1 to 9 send no answer while the page covers the cursor's waiting row", (t) =>
   withApp(t.signal, undefined, async ({ container, calls }) => {
     await press(headOf(container, "api"));
-    await pressKey("b");
+    await press(one(container, '[aria-label="Collapse the inbox"]'));
     assert.equal(cursorKey(container), "a", "the cursor rests on the waiting row");
     const sentBefore = calls.length;
     for (const digit of ["1", "2", "3", "4", "5", "6", "7", "8", "9"]) {
@@ -387,7 +387,7 @@ test("ProjectPage: 1 to 9 send no answer while the page covers the cursor's wait
 test("ProjectPage: Escape sends no interrupt or take-back while the page covers the working row", (t) =>
   withApp(t.signal, undefined, async ({ container, calls }) => {
     // A cursor move shuts the page, so the cursor reaches the working row before the page opens.
-    await pressKey("j");
+    await press(one(container, '.row[data-key="b"]'));
     await press(headOf(container, "api"));
     assert.equal(cursorKey(container), "b", "the cursor rests on the working row");
     assert.ok(projectPage(container) !== null, "the page is drawn over the working row");
@@ -400,8 +400,10 @@ test("ProjectPage: Escape sends no interrupt or take-back while the page covers 
 test("ProjectPage: Escape closes a flyout beside the page and sends nothing", (t) =>
   withApp(t.signal, undefined, async ({ container, calls }) => {
     await press(headOf(container, "api"));
-    await pressKey("b");
-    await pressKey("p");
+    await press(one(container, '[aria-label="Collapse the inbox"]'));
+    await act(() => {
+      one(container, ".rail-tiles .vtile").dispatchEvent(new Event("pointerover", { bubbles: true }));
+    });
     assert.ok(container.querySelector(".pfly") !== null, "a flyout is open beside the page");
     const sentBefore = calls.length;
     await pressKey("Escape");
@@ -414,7 +416,7 @@ test("ProjectPage: Escape closes a flyout beside the page and sends nothing", (t
 test("ProjectPage: A, x and e send nothing while the page covers the cursor row beside the collapsed inbox", (t) =>
   withApp(t.signal, undefined, async ({ container, calls }) => {
     await press(headOf(container, "api"));
-    await pressKey("b");
+    await press(one(container, '[aria-label="Collapse the inbox"]'));
     assert.equal(paneState(container), "collapsed", "the inbox is collapsed to its rail");
     assert.equal(cursorKey(container), "a", "the cursor rests on the waiting row");
     const sentBefore = calls.length;
@@ -431,34 +433,34 @@ test("ProjectPage: with a conversation's own page open and the inbox collapsed, 
     await act(() => {
       (document.activeElement as HTMLElement | null)?.blur();
     });
-    await pressKey("b");
+    await press(one(container, '[aria-label="Collapse the inbox"]'));
     assert.equal(paneState(container), "collapsed", "the inbox is collapsed beside the conversation");
     const sentBefore = calls.length;
     await archiveFromHead(container);
     assert.ok(writesOf(calls.slice(sentBefore)).length > 0, "the head's Archive sends the archive of the row on screen");
   }));
 
-test("ProjectPage: with the inbox expanded beside the page, x and the cursor row's More Archive act on the cursor row", (t) =>
+test("ProjectPage: with the inbox expanded beside the page, only the row menu acts on the cursor row", (t) =>
   withApp(t.signal, undefined, async ({ container, calls }) => {
     await press(headOf(container, "api"));
     assert.equal(paneState(container), "expanded", "the inbox is expanded beside the page");
     const sentBefore = calls.length;
     await pressKey("x");
-    assert.ok(writesOf(calls.slice(sentBefore)).length > 0, "x sends the mark-seen");
+    assert.deepEqual(writesOf(calls.slice(sentBefore)), []);
     const afterX = calls.length;
     await archiveFromRow(container, "a");
     assert.ok(writesOf(calls.slice(afterX)).length > 0, "the row's Archive sends the archive");
   }));
 
-test("ProjectPage: with the inbox collapsed and expanded again by b beside the page, x and the cursor row's More Archive act on the cursor row", (t) =>
+test("ProjectPage: with the inbox collapsed and expanded again beside the page, only the row menu acts on the cursor row", (t) =>
   withApp(t.signal, undefined, async ({ container, calls }) => {
     await press(headOf(container, "api"));
-    await pressKey("b");
-    await pressKey("b");
+    await press(one(container, '[aria-label="Collapse the inbox"]'));
+    await press(one(container, '[aria-label="Expand the inbox"]'));
     assert.equal(paneState(container), "expanded", "the inbox is expanded again beside the page");
     const sentBefore = calls.length;
     await pressKey("x");
-    assert.ok(writesOf(calls.slice(sentBefore)).length > 0, "x sends the mark-seen");
+    assert.deepEqual(writesOf(calls.slice(sentBefore)), []);
     const afterX = calls.length;
     await archiveFromRow(container, "a");
     assert.ok(writesOf(calls.slice(afterX)).length > 0, "the row's Archive sends the archive");

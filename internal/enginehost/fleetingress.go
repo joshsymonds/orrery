@@ -56,6 +56,7 @@ func (f *FleetIngress) Acquire(ctx context.Context, req grants.Request, send fun
 // is project work; Launch includes the sandbox/environment/release envelope.
 type FleetInvocation struct {
 	sandbox                                            *testRunSandbox
+	reviewed                                           *ReviewedSelector
 	Kind                                               grants.Kind
 	ID, Repository, Workspace, Revision, Host, GrantID string
 	Epic, Task, Step, Gate, Runner                     string
@@ -108,6 +109,7 @@ func ingressOf(pools PoolCommands) *FleetIngress {
 type managedWork struct {
 	sandbox    *testRunSandbox
 	verified   *FleetMaterial
+	proof      *physicalCheck
 	stepHolder string
 	item       evidence.Item
 	command    *store.CommandRun
@@ -238,6 +240,9 @@ func newGateCourse(ctx context.Context, pools PoolCommands, req grants.Request, 
 	if !source.Arrived.IsZero() {
 		inv.Arrived = source.Arrived
 	}
+	if check := run.work.proof; check != nil && check.work.WardenRequest != "" {
+		source.Inputs.RequestID = check.work.WardenRequest
+	}
 	if source.Inputs.RequestID == "" {
 		source.Inputs.RequestID = inv.requestID()
 	}
@@ -359,14 +364,22 @@ func (c *gateCourse) reoffer(ctx context.Context, grant, cause, move string) err
 	if err != nil {
 		return fmt.Errorf("reconcile fleet attempt: %w", err)
 	}
-	if prev.RequestID != retry.RequestID || prev.GrantID != grant || grant == "" || !completeFence(prev) ||
-		(c.reservation != nil && !sameFence(prev, retry.Attempt)) {
+	if !c.reconciled(prev, retry) {
 		return fleet.ErrStaleRuling
+	}
+	if prepareErr := c.run.work.proof.reoffer(ctx, prev); prepareErr != nil {
+		return prepareErr
 	}
 	next := *occ
 	next.Previous = &prev
 	c.req.Fleet, c.req.GrantID, c.reservation = &next, "", nil
 	return nil
+}
+
+func (c *gateCourse) reconciled(prev fleet.AttemptFence, retry FleetRetry) bool {
+	return prev.RequestID == retry.RequestID && prev.GrantID == retry.GrantID && retry.GrantID != "" &&
+		completeFence(prev) &&
+		(c.reservation == nil || sameFence(prev, retry.Attempt))
 }
 
 func sameFence(a, b fleet.AttemptFence) bool {
@@ -392,6 +405,9 @@ func (c *gateCourse) accept(held grants.Grant, reclaim string) error {
 		(occ.Previous != nil && (occ.Previous.AttemptID == attempt.AttemptID || occ.Previous.GrantID == held.ID)) {
 		return fleet.ErrStaleRuling
 	}
+	if !c.run.work.proof.accepts(reclaim, attempt) {
+		return fleet.ErrStaleRuling
+	}
 	c.reservation = reservation
 	return nil
 }
@@ -413,6 +429,13 @@ func matchesUse(use fleet.Use, request, grant string) bool {
 func (c *gateCourse) place(held grants.Grant) (gateRun, error) {
 	if err := c.accept(held, ""); err != nil {
 		return gateRun{}, err
+	}
+	if err := c.checkDestination(held.Placed); err != nil {
+		return gateRun{}, err
+	}
+	// Reviewed work is refused before anything launches on a course that is not on the managed transport.
+	if c.run.reviewed != nil && !c.managedTransport() {
+		return gateRun{}, ErrReviewedAuthority
 	}
 	r := c.reservation
 	if r == nil {
@@ -466,6 +489,23 @@ func (inv FleetInvocation) requestID() string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(string(inv.Kind)+"\x00"+inv.Repository+"\x00"+inv.ID)))
 }
 
+// resumeReviewed admits a reattached reviewed attempt by comparing its durable identity with the selector before the attempt
+// is observed. A new attempt is checkpointed by the transport's Run instead, and ordinary work passes through.
+func (c *gateCourse) resumeReviewed(ctx context.Context, use fleet.Use) error {
+	sel := c.run.reviewed
+	if sel == nil {
+		return nil
+	}
+	resumer, ok := c.ingress.Transport.(reviewedResumer)
+	if !ok || c.req.Fleet == nil || c.req.Fleet.Binding == nil {
+		return ErrReviewedAuthority
+	}
+	if err := resumer.resumeReviewed(ctx, *sel, use, c.req.Fleet.Binding.Argv); err != nil {
+		return fmt.Errorf("resume reviewed attempt: %w", err)
+	}
+	return nil
+}
+
 func (c *gateCourse) managedTransport() bool {
 	return c.ingress != nil && !c.background && !c.historical && c.ingress.Transport != nil
 }
@@ -506,6 +546,7 @@ func (c *gateCourse) dispatch(
 		}
 		inv := c.invocationPin
 		inv.GrantID = held.ID
+		inv.reviewed = run.reviewed
 		committed, err = transport.Run(
 			watch,
 			FleetRun{

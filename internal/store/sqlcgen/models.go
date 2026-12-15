@@ -339,6 +339,7 @@ type CommandRun struct {
 	StdoutFrom   int64
 	StderrFrom   int64
 	Ended        sql.NullInt64
+	SourceStamp  string
 }
 
 type Contract struct {
@@ -2060,6 +2061,126 @@ type PromptState struct {
 	State     string
 }
 
+type ProofActivation struct {
+	ActivationKey string
+	ChangeID      string
+	Candidate     string
+	IdentityJson  []byte
+	Provisional   int64
+	RetiredReason sql.NullString
+}
+
+type ProofLink struct {
+	ID       string
+	FromID   string
+	ToID     string
+	Relation string
+}
+
+type ProofOutput struct {
+	ObservationID string
+	Run           string
+	Kind          string
+	Name          string
+}
+
+type ProofPin struct {
+	ChangeID  string
+	Version   int64
+	GitObject string
+	Sha256    string
+	PinJson   []byte
+}
+
+type ProofPlacement struct {
+	WorkID     string
+	Generation int64
+	Capture    string
+	Checkpoint []byte
+}
+
+type ProofRecord struct {
+	ID              string
+	WriteSeq        int64
+	Version         int64
+	Kind            string
+	RequestID       string
+	Contract        string
+	ContractVersion int64
+	Plan            int64
+	Requirement     string
+	RecordPb        []byte
+}
+
+type ProofRun struct {
+	WorkID        string
+	Generation    int64
+	Isolation     string
+	Reservation   string
+	SourceID      string
+	ManifestID    string
+	AttemptID     sql.NullString
+	WardenRequest sql.NullString
+	WardenWork    sql.NullString
+	WardenAttempt sql.NullString
+	Run           sql.NullString
+	State         string
+}
+
+type ProofRunConsumer struct {
+	WorkID        string
+	Generation    int64
+	Member        string
+	ConsumerKey   []byte
+	RequestRecord string
+	Detached      int64
+}
+
+type ProofRunEvent struct {
+	EventID    string
+	WorkID     string
+	Generation int64
+	WriteSeq   int64
+}
+
+type ProofRunMember struct {
+	WorkID     string
+	Generation int64
+	Member     string
+}
+
+type ProofRunResult struct {
+	WorkID        string
+	Generation    int64
+	Member        string
+	ObservationID string
+}
+
+type ProofStageProgress struct {
+	StageKey       string
+	ActivationKey  string
+	Stage          string
+	Gate           string
+	Obligation     string
+	Revision       int64
+	Disposition    string
+	Explanation    string
+	RequestID      sql.NullString
+	DecisionID     sql.NullString
+	ApplicationID  sql.NullString
+	VerdictID      sql.NullString
+	RevalidationID sql.NullString
+}
+
+type ProofWrite struct {
+	Seq              int64
+	ChangeID         string
+	WriteID          string
+	Digest           string
+	Previous         int64
+	DeliverySnapshot string
+}
+
 type PushedAccountNotice struct {
 	AccountKey string
 	Time       int64
@@ -2454,6 +2575,11 @@ type StepSessionListing struct {
 	Host            string
 	Harness         string
 	Model           string
+}
+
+type UsageAccountRevision struct {
+	ID       int64
+	Revision int64
 }
 
 type User struct {

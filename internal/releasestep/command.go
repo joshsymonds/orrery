@@ -94,10 +94,11 @@ func (s *step) main(ctx context.Context, args []string) int {
 
 // invocation is a parsed command line: the kind, the candidate, the change's title and the kind's parameters.
 type invocation struct {
-	kind      string
-	candidate string
-	title     string
-	params    Params
+	expectedOrigin string
+	kind           string
+	candidate      string
+	title          string
+	params         Params
 }
 
 // repeatedFlag is the value of a repeatable flag, such as -check: each use adds one value.
@@ -132,6 +133,7 @@ func parseArgs(args []string) (invocation, error) {
 	var check repeatedFlag
 	switch inv.kind {
 	case KindPushMain:
+		flags.StringVar(&inv.expectedOrigin, "expected-origin", "", "proved origin commit")
 		flags.StringVar(&params.Branch, flagBranch, "", "origin's branch to fast-forward")
 	case KindTag:
 		flags.StringVar(&params.Prefix, flagPrefix, "", "what every version tag starts with")
@@ -184,7 +186,7 @@ func (s *step) run(ctx context.Context, inv invocation) error {
 	params := inv.params
 	switch inv.kind {
 	case KindPushMain:
-		return s.carry(ctx, &pushMain{s: s, candidate: candidate, branch: params.Branch})
+		return s.carry(ctx, &pushMain{s: s, candidate: candidate, branch: params.Branch, expected: inv.expectedOrigin})
 	case KindTag:
 		return s.carry(ctx, &tagStep{s: s, candidate: candidate, prefix: params.Prefix, title: inv.title})
 	}

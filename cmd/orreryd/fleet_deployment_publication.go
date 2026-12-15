@@ -199,8 +199,7 @@ func (p *productionReaders) controller(
 	if err != nil || fleetinstall.Missing(host) {
 		return authority, journal, release, fleetinstall.ErrApprovalAbsent
 	}
-	machine, merr := host.ReadFile(ctx, "/etc/machine-id")
-	boot, berr := host.ReadFile(ctx, "/proc/sys/kernel/random/boot_id")
+	machine, boot, identityErr := p.state.machineIdentity(ctx, host)
 	journal = fleetinstall.ServiceIdentity{
 		Protocol:  fleetinstall.FixedJournal,
 		Principal: endpoint.Principal,
@@ -209,11 +208,11 @@ func (p *productionReaders) controller(
 	authority = fleet.Authority{
 		Name:       endpoint.Name,
 		Controller: true,
-		BootID:     strings.TrimSpace(string(boot)),
+		BootID:     boot,
 		Mapping:    release.DescriptorSHA256,
-		Machine:    &fv.FleetMachine{MachineId: strings.TrimSpace(string(machine)), Incarnation: endpoint.Principal},
+		Machine:    &fv.FleetMachine{MachineId: machine, Incarnation: endpoint.Principal},
 	}
-	if merr != nil || berr != nil || !fleetinventory.Pinned(authority) {
+	if identityErr != nil || !fleetinventory.Pinned(authority) {
 		return authority, journal, release, fleetinstall.ErrApprovalAbsent
 	}
 	return authority, journal, release, nil
@@ -238,8 +237,8 @@ func (p *productionReaders) fixedSite(
 		return site, fleetinstall.ErrApprovalPeer
 	}
 	dep := fleetinstall.FixedEquipment(machine.Name, pair.Worker.Principal, release, pins)
-	measured, err := dep.EquipmentBinding(ctx, p.state.Clock.Now, host.Command)
-	if err != nil || !sameMachine(ctx, host, measured) {
+	measured, err := dep.EquipmentBinding(ctx, p.state.Clock.Now, p.state.probeCommand(host))
+	if err != nil || !p.state.originMachine(ctx, host, measured) {
 		return site, fleetinstall.ErrApprovalStale
 	}
 	site.Endpoint = fleetinventory.Endpoint{
@@ -424,10 +423,10 @@ func (p *productionReaders) commitment(
 			continue
 		}
 		host, lookupErr := p.state.Hosts.Host(binding.Worker.Name)
-		if lookupErr != nil || !sameMachine(ctx, host, binding.Worker) {
+		if lookupErr != nil || !p.state.originMachine(ctx, host, binding.Worker) {
 			return commitment, fleetinstall.ErrApprovalPeer
 		}
-		measured, readErr := site.Measurement.EquipmentBinding(ctx, p.state.Clock.Now, host.Command)
+		measured, readErr := site.Measurement.EquipmentBinding(ctx, p.state.Clock.Now, p.state.probeCommand(host))
 		if readErr != nil || !fleetinventory.SameBinding(measured, binding.Worker) {
 			return commitment, fleetinstall.ErrApprovalStale
 		}

@@ -277,7 +277,7 @@ test("HashRoute: a pane address with pane id %3 puts the cursor on that pane's r
     },
   ));
 
-test("HashRoute: a step address puts the cursor on that step", (t) =>
+test("HashRoute: a step address opens the step reader", (t) =>
   withApp(
     t.signal,
     {
@@ -286,7 +286,8 @@ test("HashRoute: a step address puts the cursor on that step", (t) =>
       address: { view: "inbox", entry: { kind: "step", id: "s1" } },
     },
     (container) => {
-      assert.equal(cursorKey(container), "step:s1");
+      assert.ok(container.querySelector('textarea[placeholder^="Nudge "]'));
+      assertNone(container.querySelector(".inbox .step"));
     },
   ));
 
@@ -299,7 +300,7 @@ test("HashRoute: an epic address whose id holds a slash shows the epic page", (t
       address: { view: "inbox", entry: { kind: "epic", id: widgetsFirst, page: { kind: "epic" } } },
     },
     (container) => {
-      assert.equal(cursorKey(container), widgetsFirstKey);
+      assertNone(container.querySelector(".inbox .epic"));
       assert.equal(epicPageShown(container), true);
       assert.equal(epicPageDrawn(container), true);
     },
@@ -386,7 +387,7 @@ test("HashRoute: a worker session address whose step the epic lacks stays in the
     },
   ));
 
-test("HashRoute: an epic in the ended earlier line opens its line and shows its page", (t) =>
+test("HashRoute: an ended epic opens its page without an inbox line", (t) =>
   withApp(
     t.signal,
     {
@@ -395,7 +396,7 @@ test("HashRoute: an epic in the ended earlier line opens its line and shows its 
       address: { view: "inbox", entry: { kind: "epic", id: `${widgetsRepo}/shipped`, page: { kind: "epic" } } },
     },
     (container) => {
-      assert.equal(cursorKey(container), `epic:${widgetsRepo}/shipped`);
+      assertNone(container.querySelector(".inbox .epic"));
       assert.equal(epicPageShown(container), true);
     },
   ));

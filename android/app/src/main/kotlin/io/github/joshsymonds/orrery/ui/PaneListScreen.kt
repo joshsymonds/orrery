@@ -140,7 +140,7 @@ internal fun rememberPaneListState(): PaneListState = remember { PaneListState()
  * was read on: a record is read again once its key moves. [lefts] are what each proposed contract still needs before it
  * can be accepted, by id, from Contracts.Get, with the [leftKeys] each was read on.
  */
-internal class TreeData(
+internal data class TreeData(
     val panes: List<Pane>,
     val archived: Set<String>,
     val epics: List<EpicRow>,
@@ -153,6 +153,7 @@ internal class TreeData(
     val recordKeys: Map<String, String> = emptyMap(),
     val lefts: Map<String, List<ContractLeftRow>> = emptyMap(),
     val leftKeys: Map<String, String> = emptyMap(),
+    val workLoaded: Boolean = true,
 )
 
 /**
@@ -173,16 +174,8 @@ internal class TreeData(
  * quota or the legacy stored accounts; a tap on it opens the accounts sheet, whose Accounts and routes calls
  * [onOpenAccounts]. A Use on that sheet opens the confirm sheet, whose Make default sets the default account.
  *
- * Until the first answer the inbox says it is loading. A read that fails, the panes, a headless or archived list, or an
- * epic or its detail, shows that the server did not answer, and reads again after [RETRY_DELAY_MILLIS] or at once on
- * Try now. A failed contracts read keeps the contracts last read, and a failed host read keeps the host last read.
- *
- * While the inbox is at least started, it reads Host.Status every [TICK_MILLIS] once an answer has landed, and draws the
- * host and hosts it gives; when a host's reach changed, the three row lists are read again. While a [LiveStreams] is
- * provided, each list change it reports reads the row lists again. A row read keeps the epics, details, contracts and
- * host of the held answer, and its answer goes through the same move marks as a full read. A read that does not answer
- * keeps what is drawn and waits for the next change or tick, and it does not show the server did not answer. The reads
- * stop when the lifecycle drops below started, and start again when it is started again.
+ * The inbox can draw from its saved rows while the three lists refresh in parallel. Host status updates
+ * independently. Only Archived and the project and work screens need the full tree and its detail reads.
  */
 @Composable
 internal fun PaneListScreen(
@@ -214,7 +207,7 @@ internal fun PaneListScreen(
     var useTarget by remember(client, accounts?.defaultAccount, eligible, links, defaults) { mutableStateOf<LlmAccount?>(null) }
     var useRefusal by remember(client, accounts?.defaultAccount, eligible, links, defaults) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    var data by remember(client) { mutableStateOf<TreeData?>(null) }
+    var data by remember(client) { mutableStateOf(state.held) }
     var failed by remember(client) { mutableStateOf(false) }
     // Whether this client's first answer has landed. A refresh the streams signal before it is that answer's read.
     var answered by remember(client) { mutableStateOf(false) }
@@ -227,6 +220,7 @@ internal fun PaneListScreen(
     val toast = rememberArchiveToast()
     // The reads take turns, so an answer that began earlier never lands after one that began later.
     val reads = remember(client) { Mutex() }
+    var initialHost by remember(client) { mutableStateOf<HostRead?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val live = LocalLiveStreams.current
     // The bell's count: the unread rows of the alert book the live streams keep, none when no streams are provided.
@@ -251,14 +245,36 @@ internal fun PaneListScreen(
         answered = true
     }
 
-    LaunchedEffect(client, generation) {
-        val read = reads.withLock { readTree(client, state.held, live) }
+    LaunchedEffect(client) {
+        if (data == null) {
+            val cached = withContext(Dispatchers.IO) { client.cachedInbox()?.asRowLists()?.asTree() }
+            // A disk snapshot never advances the event cursor or replaces a live response.
+            if (cached != null && !answered && state.held == null) data = cached
+        }
+    }
+
+    val archived = state.view == TreeView.ARCHIVED
+    LaunchedEffect(client, generation, archived) {
+        val read = reads.withLock {
+            val answer = if (archived) {
+                readTree(client, state.held, live)
+            } else {
+                readRows(client, state.held, live) { partial ->
+                    // A legacy server can serve panes alone. Never let them displace a complete answer.
+                    if (data == null) data = partial
+                }
+            }
+            if (answer != null) {
+                val status = initialHost
+                land(if (status != null && !archived) answer.copy(host = status.host, hosts = status.hosts) else answer)
+                initialHost = null
+            }
+            answer
+        }
         if (read == null) {
             failed = true
             delay(RETRY_DELAY_MILLIS)
             generation++
-        } else {
-            land(read)
         }
     }
 
@@ -271,33 +287,35 @@ internal fun PaneListScreen(
                         // A refresh signalled before this client's first answer is covered by that answer, which reads after the streams start.
                         if (change == ListChange.Refresh && !answered) return@collect
                         reads.withLock {
-                            state.held?.let { held -> readRows(client, held, live)?.let(land) }
+                            state.held?.let { held -> readRows(client, held, live, state.view)?.let(land) }
                         }
                     }
                 }
+                // The first host read runs alongside the rows. A resume restarts the regular tick.
+                if (answered || state.view == TreeView.ARCHIVED) delay(TICK_MILLIS)
                 while (true) {
-                    delay(TICK_MILLIS)
-                    reads.withLock {
-                        // A tick keeps the held answer's epics, details and contracts, so it waits for the first answer.
-                        val held = state.held ?: return@withLock
-                        // A Host.Status read that fails keeps the host and hosts drawn, and the next tick reads again.
-                        val status = try {
-                            withContext(Dispatchers.IO) { client.host() }
-                        } catch (error: IOException) {
-                            return@withLock
-                        }
-                        val drawn = held.withHost(status?.host.orEmpty(), status?.hosts.orEmpty())
-                        if (reachOf(drawn.hosts) != reachOf(held.hosts)) {
-                            readRows(client, drawn, live)?.let(land)
-                        } else if (drawn.host != held.host || drawn.hosts != held.hosts) {
-                            land(drawn)
+                    val status = fetchHost(client)
+                    if (status != null) {
+                        if (state.held == null) {
+                            initialHost = status
+                        } else reads.withLock {
+                            val held = state.held ?: return@withLock
+                            val drawn = held.copy(host = status.host, hosts = status.hosts)
+                            if (held.hosts.isNotEmpty() && reachOf(drawn.hosts) != reachOf(held.hosts)) {
+                                readRows(client, drawn, live, state.view)?.let(land)
+                            } else if (drawn.host != held.host || drawn.hosts != held.hosts) {
+                                data = drawn
+                                state.held = drawn
+                            }
                         }
                     }
+                    delay(TICK_MILLIS)
                 }
             }
         }
     }
 
+    BackHandler(enabled = archived) { state.view = TreeView.INBOX }
     BackHandler(enabled = state.search != null) { state.search = null }
 
     // Once a snapshot has arrived, even a complete empty inventory supersedes field 1.
@@ -362,9 +380,13 @@ internal fun PaneListScreen(
                     onClose = { sheet = null },
                 )
             }
-            val loaded = data
+            val loaded = data?.takeIf { !archived || it.workLoaded }
+            if (archived && loaded == null) ViewFoot(state.view) { state.view = it }
+            if (loaded != null && failed) {
+                Text("Inbox refresh failed · retrying…", modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen))
+            }
             when {
-                failed -> DidNotAnswer(onTryNow = { generation++ })
+                failed && loaded == null -> DidNotAnswer(onTryNow = { generation++ })
                 loaded == null -> Text(
                     "loading…",
                     color = OrreryTokens.Ink.three,
@@ -486,32 +508,31 @@ internal suspend fun readTree(
     }
 }
 
-/**
- * Reads only the three row lists, and keeps the epics, details, contracts, host, hosts and designs of [held]. A design
- * whose conversation's row changed has its record read again. Null when a list did not answer.
- */
-private suspend fun readRows(client: OrreryClient, held: TreeData, live: LiveStreams?): TreeData? = withContext(Dispatchers.IO) {
-    try {
-        val rows = readRowLists(client, live)
-        val records = readRecords(client, held.designs, rows.panes, held)
-        TreeData(
-            rows.panes,
-            rows.archived,
-            held.epics,
-            held.details,
-            held.contracts,
-            held.host,
-            held.designs,
-            held.hosts,
-            records.records,
-            records.keys,
-            held.lefts,
-            held.leftKeys,
-        )
-    } catch (error: IOException) {
-        null
+/** The inbox needs only conversation data. Keep any work already loaded for Archived. */
+private suspend fun readRows(
+    client: OrreryClient,
+    held: TreeData?,
+    live: LiveStreams?,
+    view: TreeView = TreeView.INBOX,
+    onPartial: (TreeData) -> Unit = {},
+): TreeData? = try {
+    withContext(Dispatchers.IO) {
+        val rows = readRowLists(client, live).asTree(held)
+        if (view == TreeView.ARCHIVED) {
+            val records = readRecords(client, rows.designs, rows.panes, held)
+            rows.copy(records = records.records, recordKeys = records.keys)
+        } else rows
     }
+} catch (partial: OrreryClient.IncompleteInbox) {
+    onPartial(partial.available.asRowLists().asTree())
+    null
+} catch (_: IOException) {
+    null
 }
+
+private fun RowLists.asTree(held: TreeData? = null): TreeData =
+    held?.copy(panes = panes, archived = archived)
+        ?: TreeData(panes, archived, emptyList(), emptyMap(), emptyList(), "", workLoaded = false)
 
 /** What a read holds of each of some things, by id, with the key each was read on. */
 private class Records<T>(val records: Map<String, T>, val keys: Map<String, String>)
@@ -589,12 +610,15 @@ private suspend fun readLefts(client: OrreryClient, contracts: List<ContractRow>
 private class RowLists(val panes: List<Pane>, val archived: Set<String>)
 
 /** Reads the panes, the headless sessions and the session marks. Throws [IOException] when one of them did not answer. */
-private fun readRowLists(client: OrreryClient, live: LiveStreams?): RowLists {
-    val tmux = client.panes()
-    val headless = client.headless()
-    val list = client.sessionList()
-    // The seq this list reflects is the newest the streams resume their events from.
-    live?.sessionsListed(list.seq)
+private suspend fun readRowLists(client: OrreryClient, live: LiveStreams?): RowLists {
+    val rows = client.inboxRows()
+    live?.sessionsListed(rows.sessions.seq)
+    return rows.asRowLists()
+}
+
+private fun OrreryClient.InboxRows.asRowLists(): RowLists {
+    val tmux = panes
+    val list = sessions
     val marks = list.marks
     val byId = marks.associateBy { it.id }
     val panes = tmux.map { pane ->
@@ -614,33 +638,17 @@ private fun readRowLists(client: OrreryClient, live: LiveStreams?): RowLists {
 
 /** Where a read draws each conversation, in the inbox and in the archived view, without the open entry's hold. */
 private fun spotsOfRead(data: TreeData): Map<String, Placed> = spotsOf(
-    inboxTree(
-        data.panes,
-        data.archived,
-        data.epics,
-        data.details,
-        data.contracts,
-        data.host,
-        TreeView.INBOX,
-        data.designs,
-        data.hosts,
-        data.records,
-        data.lefts,
-    ),
-    inboxTree(
-        data.panes,
-        data.archived,
-        data.epics,
-        data.details,
-        data.contracts,
-        data.host,
-        TreeView.ARCHIVED,
-        data.designs,
-        data.hosts,
-        data.records,
-        data.lefts,
-    ),
+    data.listProjects(TreeView.INBOX),
+    data.listProjects(TreeView.ARCHIVED),
 )
+
+/** Only conversation rows belong in the inbox. Project pages and Archived retain the full tree. */
+internal fun TreeData.listProjects(view: TreeView, now: Long = 0L): List<Project> =
+    if (view == TreeView.INBOX) {
+        inboxTree(panes, archived, emptyList(), emptyMap(), emptyList(), host, view, hosts = hosts, nowSeconds = now)
+    } else {
+        inboxTree(panes, archived, epics, details, contracts, host, view, designs, hosts, records, lefts, now)
+    }
 
 /**
  * The read with [held]'s conversation drawn in its tree place: unarchived and not ended, as it was before the answer
@@ -648,56 +656,14 @@ private fun spotsOfRead(data: TreeData): Map<String, Placed> = spotsOf(
  */
 private fun TreeData.holding(held: String?): TreeData {
     val pane = held?.let { key -> panes.firstOrNull { convoKeyOf(it) == key } } ?: return this
-    return TreeData(
+    return copy(
         panes = panes.map { if (it === pane) it.copy(ended = false, archived = false) else it },
         archived = archived - pane.orreryId,
-        epics = epics,
-        details = details,
-        contracts = contracts,
-        host = host,
-        designs = designs,
-        hosts = hosts,
-        records = records,
-        recordKeys = recordKeys,
-        lefts = lefts,
-        leftKeys = leftKeys,
     )
 }
 
-/**
- * The read with the conversation keyed [key] titled [title], as the owner renamed it. The next read replaces it with the
- * title the server holds.
- */
-private fun TreeData.renamed(key: String, title: String): TreeData = TreeData(
-    panes = panes.map { if (convoKeyOf(it) == key) it.copy(label = title) else it },
-    archived = archived,
-    epics = epics,
-    details = details,
-    contracts = contracts,
-    host = host,
-    designs = designs,
-    hosts = hosts,
-    records = records,
-    recordKeys = recordKeys,
-    lefts = lefts,
-    leftKeys = leftKeys,
-)
-
-/** The read with its [host] and [hosts] as given, the rest as it is: what a Host.Status tick draws. */
-private fun TreeData.withHost(host: String, hosts: List<HostEntry>): TreeData = TreeData(
-    panes = panes,
-    archived = archived,
-    epics = epics,
-    details = details,
-    contracts = contracts,
-    host = host,
-    designs = designs,
-    hosts = hosts,
-    records = records,
-    recordKeys = recordKeys,
-    lefts = lefts,
-    leftKeys = leftKeys,
-)
+private fun TreeData.renamed(key: String, title: String): TreeData =
+    copy(panes = panes.map { if (convoKeyOf(it) == key) it.copy(label = title) else it })
 
 /** Each host's reach by its name, which a tick compares to tell that a host's reach changed. */
 private fun reachOf(hosts: List<HostEntry>): Map<String, Boolean> = hosts.associate { it.name to it.reachable }
@@ -737,20 +703,7 @@ private fun InboxBody(
 ) {
     val projects = remember(data, state.view, state.heldKey, now) {
         val drawn = if (state.view == TreeView.INBOX) data.holding(state.heldKey) else data
-        inboxTree(
-            drawn.panes,
-            drawn.archived,
-            drawn.epics,
-            drawn.details,
-            drawn.contracts,
-            drawn.host,
-            state.view,
-            drawn.designs,
-            drawn.hosts,
-            drawn.records,
-            drawn.lefts,
-            nowSeconds = now,
-        )
+        drawn.listProjects(state.view, now)
     }
     // The rows and ended lines drawn with a mark: a move lands in a place drawn here, or behind a shut ended line.
     val markedRows = marking.values.filter { drawnAt(it.to, state) }.mapTo(HashSet()) { it.key }
@@ -950,7 +903,7 @@ private fun NothingMatches(words: String) {
     ) {
         Text("Nothing matches “$words”.", style = OrreryTokens.Type.body, color = OrreryTokens.Ink.three)
         Text(
-            "Search looks at titles, directories, hosts, states, and the names of Changes and contracts.",
+            "Search looks at titles, directories, hosts, and states.",
             style = OrreryTokens.Type.small,
             color = OrreryTokens.Ink.three,
         )

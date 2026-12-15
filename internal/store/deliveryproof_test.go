@@ -94,6 +94,13 @@ func proofMembership(t *testing.T, s *Store, record *v1.DeliveryRecord) {
 
 func proofFixture(t *testing.T) *Store {
 	t.Helper()
+	s := legacyProofFixture(t)
+	proofRun(t, s, "provided", "example/one", "R2", "shipped", evidenceEpic("example/one").Requirements[0].Item)
+	return s
+}
+
+func legacyProofFixture(t *testing.T) *Store {
+	t.Helper()
 	ctx := t.Context()
 	s := openEpicStore(t)
 	record := proofRecord()
@@ -189,7 +196,7 @@ func proofDecision(record *v1.DeliveryRecord) *v1.DeliveryDecideRequest {
 		Contract: record.GetContract(), Version: record.GetVersion(), Plan: record.GetPlan().GetRevision(),
 		Action: "judge", Snapshot: record.GetSnapshot(), Reason: "Read the joined result at both shipped revisions",
 		Verdicts: []*v1.DeliveryVerdict{
-			{Requirement: "R2", Verdict: "holds", Reason: "Two can read the record", Runs: []string{"two"}},
+			{Requirement: "R2", Verdict: "holds", Reason: "Two can read the record", Runs: []string{"two", "provided"}},
 			{
 				Requirement: "R1",
 				Verdict:     "holds",
@@ -273,6 +280,7 @@ func TestDeliveryScopedJudgmentAndRenewedEvidence(t *testing.T) {
 	if len(first.Decisions) == 0 || first.Decisions[len(first.Decisions)-1].GetSnapshot() != first.GetSnapshot() {
 		t.Fatalf("missing judgment snapshot on decision: %v", first)
 	}
+	proofRun(t, s, "provided", graphFirstID, "R7", rows[0].Base, runItem())
 	proofRun(t, s, "interaction", graphSecondID, "R7", rows[1].Base, runItem())
 	fresh := getGraph(t, s, key)
 	if fresh.Snapshot == part.Snapshot || fresh.State != "verifying" || fresh.Requirements[0].Verdict != nil {
@@ -282,7 +290,7 @@ func TestDeliveryScopedJudgmentAndRenewedEvidence(t *testing.T) {
 		Requirement: "R7",
 		Verdict:     "holds",
 		Reason:      "Both outputs agree",
-		Runs:        []string{"interaction"},
+		Runs:        []string{"interaction", "provided"},
 	}
 	judge.Reason = "Joined behavior verified"
 	if _, err = s.DecideDelivery(ctx, judge, "judge", "writer", runEndedAt(), nil, emptyDeliveryStage); err == nil {
@@ -389,6 +397,7 @@ func TestDeliveryProofScopeAcrossAgreementRevisions(t *testing.T) {
 	next := proofRevision(t, s, 2, strings.Replace(proofAgreement, "One works with two", "Both outputs match", 1))
 	row := evidenceEpic("example/one")
 	proofRun(t, s, "renewed", row.ID, "R1", "shipped", row.Requirements[1].Item)
+	proofRun(t, s, "renewed-peer", "example/two", "T1", "done", row.Requirements[0].Item)
 	latest := readProofs(t, s, next)
 	before := findDeliveryProof(t, latest.Requirements[0], "one")
 	after := findDeliveryProof(t, latest.Requirements[0], "renewed")
@@ -406,7 +415,7 @@ func TestDeliveryProofScopeAcrossAgreementRevisions(t *testing.T) {
 		}
 	}
 	judge := proofDecision(latest)
-	judge.Verdicts[1].Runs = []string{"renewed"}
+	judge.Verdicts[1].Runs = []string{"renewed", "renewed-peer"}
 	if err := judgeProof(t.Context(), s, judge, latest); err != nil {
 		t.Fatalf("cannot cite retained and renewed evidence together: %v", err)
 	}
@@ -510,7 +519,7 @@ func TestDeliveryProofRetainsCandidateAndActualReleaseCommits(t *testing.T) {
 		t.Fatalf("superseded candidate still applicable: %v", obsolete)
 	}
 	req := proofDecision(got)
-	req.Verdicts[1].Runs = []string{"one", "prepared", "actual"}
+	req.Verdicts[1].Runs = []string{"one", "prepared", "actual", "both"}
 	if err := judgeProof(ctx, s, req, got); err != nil {
 		t.Fatalf("judge could not compare candidate, release step and tag: %v", err)
 	}

@@ -1,0 +1,46 @@
+{
+  "Step": {
+    "Step": "3 Pin ~/nix-config's orrery input to the newest v* tag that contains the candidate, in flake.nix and flake.lock, and push the pin to nix-config's origin main; never force-push.",
+    "Target": "~/nix-config, branch main on its origin",
+    "Undo": "Commit flake.nix and flake.lock back to the previous tag.",
+    "Kind": "command",
+    "Source": "project",
+    "Params": {
+      "run": [
+        "scripts/release/orrery-deploy",
+        "pin",
+        "run",
+        "-candidate",
+        "{candidate}",
+        "-branch",
+        "main",
+        "-prefix",
+        "v",
+        "-flake",
+        "~/nix-config",
+        "-input",
+        "orrery",
+        "-url",
+        "github:joshsymonds/orrery/{tag}"
+      ],
+      "check": [
+        "scripts/release/orrery-deploy",
+        "pin",
+        "check",
+        "-candidate",
+        "{candidate}",
+        "-branch",
+        "main",
+        "-prefix",
+        "v",
+        "-flake",
+        "~/nix-config",
+        "-input",
+        "orrery",
+        "-url",
+        "github:joshsymonds/orrery/{tag}"
+      ],
+      "limit": 1800
+    }
+  }
+}

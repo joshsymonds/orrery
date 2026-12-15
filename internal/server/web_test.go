@@ -13,8 +13,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/server"
 )
 
-// pageCSP is the Content-Security-Policy every page response carries.
-const pageCSP = "default-src 'self'; frame-ancestors 'none'"
+// pageCSP is the Content-Security-Policy the main page and its assets carry.
+const pageCSP = "default-src 'self'; img-src 'self' blob: https: http:; frame-ancestors 'none'"
 
 // syntheticIndex and syntheticApp are the fixture bytes of the page FS.
 const (
@@ -26,6 +26,7 @@ const (
 func pageFS() fstest.MapFS {
 	return fstest.MapFS{
 		"index.html":       {Data: []byte(syntheticIndex)},
+		"diagram.html":     {Data: []byte(syntheticIndex)},
 		"app.js":           {Data: []byte(syntheticApp)},
 		"assets/style.css": {Data: []byte("body{}")},
 	}
@@ -52,8 +53,12 @@ func newWebHandler(t *testing.T, web fs.FS) http.Handler {
 // assertPageHeaders fails the test unless rec carries the page CSP and nosniff headers exactly.
 func assertPageHeaders(t *testing.T, path string, header http.Header) {
 	t.Helper()
-	if got := header.Get("Content-Security-Policy"); got != pageCSP {
-		t.Fatalf("GET %s: Content-Security-Policy = %q, want %q", path, got, pageCSP)
+	want := pageCSP
+	if path == "/diagram.html" {
+		want = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox allow-scripts"
+	}
+	if got := header.Get("Content-Security-Policy"); got != want {
+		t.Fatalf("GET %s: Content-Security-Policy = %q, want %q", path, got, want)
 	}
 	if got := header.Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Fatalf("GET %s: X-Content-Type-Options = %q, want nosniff", path, got)
@@ -73,6 +78,7 @@ func TestPageServesIndexAndAssets(t *testing.T) {
 		contentType []string
 	}{
 		{"index at root", http.MethodGet, "/", syntheticIndex, []string{"text/html"}},
+		{"isolated diagram", http.MethodGet, "/diagram.html", syntheticIndex, []string{"text/html"}},
 		{"index by name", http.MethodGet, "/index.html", syntheticIndex, []string{"text/html"}},
 		{"asset", http.MethodGet, "/app.js", syntheticApp, []string{"text/javascript", "application/javascript"}},
 		{"asset in directory", http.MethodGet, "/assets/style.css", "body{}", []string{"text/css"}},

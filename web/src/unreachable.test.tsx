@@ -159,7 +159,6 @@ function sectionProps(detail: EpicsGetResponse, hostSight: HostSight): Parameter
     detail,
     now,
     narrow: false,
-    numberKeys: false,
     sight: hostSight,
     onAnswer: async () => "",
     onRetry: noop,

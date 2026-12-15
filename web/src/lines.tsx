@@ -2,6 +2,7 @@
 // line, and three or more calls in a row are one run line that opens to a line per call. A line with something to open is
 // a button, and what it opens follows it in an opened element.
 
+import { isShell, toolName, toolSummary } from "./shell";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
 
@@ -37,7 +38,6 @@ const toolIcons = new Map<string, IconName>([
   ["Edit", "edit"],
   ["MultiEdit", "edit"],
   ["NotebookEdit", "edit"],
-  ["Bash", "shell"],
   ["Grep", "search"],
   ["Glob", "search"],
   ["Agent", "agent"],
@@ -46,7 +46,7 @@ const toolIcons = new Map<string, IconName>([
 
 // toolIcon is the icon a tool's line draws, and a running thing's card draws for the tool it reports.
 export function toolIcon(tool: string): IconName {
-  return toolIcons.get(tool) ?? "gear";
+  return isShell(tool) ? "shell" : toolIcons.get(tool) ?? "gear";
 }
 
 // ToolLine draws a tool or question item as one line of its tool's icon, its tool and its input or question. A call with a
@@ -74,7 +74,10 @@ export function ToolLine({
 }) {
   const [shown, setShown] = useState(false);
   const [flashing, flash] = useFlash();
-  const called = item.kind === "question" ? item.text : item.input;
+  const shell = item.kind === "tool" && isShell(item.tool);
+  const called = item.kind === "question" ? item.text : item.command || item.input;
+  const inputCurrent = partCurrent(current, 0, called.length);
+  const expanded = shell && (shown || inputCurrent >= 0);
   const resultCurrent = result === undefined ? -1 : partCurrent(current, called.length + 1, result.text.length);
   useReveal(resultCurrent >= 0, setShown);
   const compact = item.kind === "tool" ? designToolLine(item.tool, item.input) : null;
@@ -82,10 +85,10 @@ export function ToolLine({
   const line = (
     <>
       <Icon name={toolIcon(item.tool)} />
-      <b>{compact?.name ?? item.tool}</b>
-      <span class="in">
+      <b>{compact?.name ?? toolName(item.tool)}</b>
+      <span class={expanded ? "in invocation" : "in"}>
         {compact === null ? (
-          <MarkedText text={called} query={query} current={partCurrent(current, 0, called.length)} />
+          <MarkedText text={expanded ? called : toolSummary(item.tool, called, item.command ? "full" : "preview")} query={query} current={inputCurrent} />
         ) : (
           <MarkedText text={compact.words} query={query} current={-1} />
         )}
@@ -100,7 +103,7 @@ export function ToolLine({
       {tail}
     </>
   );
-  if (result === undefined) {
+  if (result === undefined && !shell) {
     return (
       <div class={className} data-shape="line">
         {line}
@@ -112,6 +115,7 @@ export function ToolLine({
       <button
         type="button"
         class={className}
+        aria-expanded={shown}
         data-shape="line"
         onClick={() => {
           flash();
@@ -120,7 +124,7 @@ export function ToolLine({
       >
         {line}
       </button>
-      {shown && (
+      {shown && result !== undefined && (
         <div class={result.error ? "opened result err" : "opened result"}>
           <MarkedText text={result.text} query={query} current={resultCurrent} />
         </div>
@@ -225,7 +229,7 @@ export function sameCalls(previous: RunCall[], next: RunCall[]): boolean {
 function toolCounts(calls: RunCall[]): string {
   const counts = new Map<string, number>();
   for (const call of calls) {
-    const tool = designToolLine(call.item.tool, "")?.name ?? call.item.tool;
+    const tool = designToolLine(call.item.tool, "")?.name ?? toolName(call.item.tool);
     counts.set(tool, (counts.get(tool) ?? 0) + 1);
   }
   return [...counts].map(([tool, count]) => (count > 1 ? `${tool} ×${count}` : tool)).join(", ");

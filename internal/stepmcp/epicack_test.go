@@ -149,6 +149,25 @@ func TestEpicByPartWritesReturnAnAcknowledgement(t *testing.T) {
 		assertAcknowledgement(t, "change_kick", outcome,
 			head+"kicked; the planner reads the words at its next plan run", epic)
 	})
+	t.Run("change_upgrade_proof", func(t *testing.T) {
+		t.Parallel()
+		epic := largeEpic()
+		fake := &fakeEpics{upgradeReply: &v1.UpgradeProofEpicResponse{Epic: epic}}
+		p := newPeer(t, nil, fake)
+		outcome := p.tool("change_upgrade_proof", `{"id":"`+testEpicID+`","base":"origin","reason":"reviewed"}`)
+		assertAcknowledgement(
+			t,
+			"change_upgrade_proof",
+			outcome,
+			head+"adopted proof policy for future writer gates",
+			epic,
+		)
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		if len(fake.upgrades) != 1 || fake.upgrades[0].Base != "origin" || fake.upgrades[0].Reason != "reviewed" {
+			t.Fatal(fake.upgrades)
+		}
+	})
 	t.Run("change_take_main", func(t *testing.T) {
 		t.Parallel()
 		epic := largeEpic()
@@ -398,6 +417,7 @@ func TestEpicByPartWriteToolsListSaysTheAcknowledgement(t *testing.T) {
 		"change_stop",
 		"change_close",
 		"change_take_main",
+		"change_upgrade_proof",
 	}
 	raw, err := os.ReadFile(toolsListFixture)
 	if err != nil {

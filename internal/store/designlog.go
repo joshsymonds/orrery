@@ -131,6 +131,9 @@ func readDesignLog(ctx context.Context, queries *sqlcgen.Queries, design string)
 // or else the design's conversation as Store.Design reads it, which for a design of one is its contract's conversation.
 // It returns an error that matches ErrNoDesign when neither a design nor a contract in no design has the id.
 func (s *Store) DesignConversation(ctx context.Context, design string) (string, error) {
+	if tx := s.proofTx(ctx); tx != nil {
+		return readDesignConversation(ctx, sqlcgen.New(tx), design)
+	}
 	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return "", fmt.Errorf("begin design conversation read: %w", err)

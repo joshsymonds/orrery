@@ -210,6 +210,43 @@ func (s *Store) SetAccountGroup(ctx context.Context, id, group string) (Account,
 	return account, nil
 }
 
+// UsageAccount describes a stored account for usage attribution. Name is a display label, not identity.
+type UsageAccount struct {
+	ID, Name, Provider, Kind, Seat string
+}
+
+// UsageAccountListing versions the stored account metadata independently of ledger observations.
+type UsageAccountListing struct {
+	Revision int64
+	Accounts []UsageAccount
+	Default  string
+}
+
+// ReadUsageAccountListing reads the revision, accounts in ID order and default from one read-only snapshot.
+func ReadUsageAccountListing(ctx context.Context, r *Reader) (UsageAccountListing, error) {
+	var listing UsageAccountListing
+	err := r.readEngine(ctx, func(queries *sqlcgen.Queries) error {
+		var err error
+		if listing.Revision, err = queries.UsageAccountRevision(ctx); err != nil {
+			return fmt.Errorf("read usage account revision: %w", err)
+		}
+		rows, err := queries.ListUsageAccounts(ctx)
+		if err != nil {
+			return fmt.Errorf("list usage accounts: %w", err)
+		}
+		listing.Accounts = make([]UsageAccount, len(rows))
+		for i, row := range rows {
+			listing.Accounts[i] = UsageAccount(row)
+		}
+		listing.Default, err = readDefault(ctx, queries)
+		return err
+	})
+	if err != nil {
+		return UsageAccountListing{}, err
+	}
+	return listing, nil
+}
+
 // ReadAccountListing reads the accounts, the groups in their order and the default account in one read transaction, so
 // they describe the same moment. It reads without writing the store, as Reader's methods do.
 func ReadAccountListing(ctx context.Context, r *Reader) (AccountListing, error) {

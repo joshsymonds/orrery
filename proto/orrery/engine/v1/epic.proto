@@ -34,6 +34,9 @@ service Epics {
   // plan run, and returns the stored epic.
   rpc KickEpic(KickEpicRequest) returns (KickEpicResponse);
 
+  // UpgradeProofEpic opts future writer gates into the checked project policy.
+  rpc UpgradeProofEpic(UpgradeProofEpicRequest) returns (UpgradeProofEpicResponse);
+
   // TakeMainEpic asks a stored epic that is still being built to take origin's default branch, and returns the stored
   // epic. The request is recorded with its reason as a decision by the caller. The engine carries it out once no batch of
   // the epic is being integrated: it merges origin's default branch into the epic's stored base, checks the merge as it
@@ -175,6 +178,25 @@ message EpicContract {
 
   // The reviewers the epic declares. Each merges by name over orrery's defaults and the project file.
   repeated EpicReviewer reviewers = 21;
+
+  // Explicit changes to the reviewed project declaration. Absence inherits it unchanged.
+  ProofOverrides proof_overrides = 22;
+
+  message ProofOverrides {
+    uint32 version = 1;
+    string declaration_sha256 = 2;
+    repeated Override entries = 3;
+
+    message Override {
+      string obligation = 1;
+      string reason = 2;
+      optional string recipe = 3;
+      optional bool required = 4;
+      optional bool always = 5;
+      optional bool fresh = 6;
+      optional bool after_release = 7;
+    }
+  }
 }
 
 // EpicFailure is one failure the epic guards against.
@@ -713,6 +735,10 @@ message EpicTask {
   // Original choice, retained when the current writer changes.
   string planned_writer = 34;
   string planned_writer_reason = 35;
+
+  // Commit composed by the claiming batch. Check reachability in the current
+  // candidate separately. Composition by itself does not establish integration.
+  string composed_commit = 36;
 }
 
 // TaskProofRuns records the red and green observations of one additional item.
@@ -1274,6 +1300,10 @@ message StoredEpic {
   // When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
   // closed as shipped when it had no landing. 0 until it has landed.
   int64 landing = 37;
+
+  // Current inputs to a task move. A candidate can still have failed checks.
+  string task_candidate = 38;
+  string stored_base = 39;
 }
 
 // EpicAction is one action taken on an epic's steering or controls, such as a move.
@@ -1649,6 +1679,18 @@ message KickEpicRequest {
 // KickEpicResponse carries the kicked epic.
 message KickEpicResponse {
   // The stored epic.
+  StoredEpic epic = 1;
+}
+
+// UpgradeProofEpicRequest identifies the reviewed origin already taken by this Change.
+message UpgradeProofEpicRequest {
+  string id = 1;
+  string base = 2;
+  string reason = 3;
+}
+
+// UpgradeProofEpicResponse includes the decision and remaining work.
+message UpgradeProofEpicResponse {
   StoredEpic epic = 1;
 }
 

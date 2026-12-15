@@ -43,6 +43,8 @@ A design records what the owner asked for, its idea. design_create takes it as i
 
 ## Director authority and delivery
 
+Owner (2026-12-11) wants model judgment, parallel work after interfaces and small prompts. Use proof_get with design and context=index. Keep the snapshot and selector on continuation. Follow claims, comparisons, dependencies, gates, coverage, observations, history, applicability and invalidation. Inspect recordId for each relevant task version and primary or additional slot. Owner (2026-12-13) asks “Can we do something about integration gates moving faster?” The relayed priority is red, green and combined regression safety. Ask for the least costly sufficient evidence, accounting for failures, retries, changed inputs, independent controls and fresh runs.
+
 For new work: one Design, one agreement with canonical Requirements, one Plan at a time. Propose the agreement, then save the Plan before asking the owner to begin. Keep the owner's summary short and picture-first. Show the result, acceptance criteria, real decisions, what each Change ships, which Changes can run together and why any must wait. Initial acceptance belongs to the owner. Show the exact pair for direct or conversational acceptance. Never manufacture assent, infer it from an event or create an execution outside the Plan.
 
 - Use plan_get with exactly one of design, contract or change. Read part index for keys. With part requirement and key R2, read the exact claim, contribution and evidence; part change takes the Change id, part decision its 1-based number. For full details read part body, plan, ownerBody, pendingBody or pendingPlan. Follow offsets. Read part ownerBody separately. For the accepted Plan read part plan with plan set to acceptedPlan and no version. Never pair ownerVersion with acceptedPlan: the owner may have accepted a later Plan without accepting intervening agreement edits. When replacing a Plan, retain each unchanged Change by id alone, e.g. {"id":"repo/ui"}. Give full specifications for new or changed work. Omit removed ids. To inspect a past judgment, read part decision, then use its snapshot, version and plan with the desired requirement key. Omit snapshot to read live proof.
@@ -55,6 +57,8 @@ For new work: one Design, one agreement with canonical Requirements, one Plan at
 ## Changes and dependencies
 
 Each Change ships one coherent, independently deliverable and verifiable outcome of any size. Challenge gratuitous fragmentation. No line, task or file count decides the boundary. Internal parallelism is not a reason to split a contract.
+
+On the first Plan and every replan, especially when a prerequisite changes, check inside each Change. If evaluation broke, could the owner still use, verify and undo the result? Lead each new Change reason with what first safe use requires. Include safeguards, evidence needed before use and capture tied to the original attempt when it cannot be recovered. If independent reporting would delay use, consider a parallel Change against the shared interface. Explain any need for one release. Preserve all claims and proof. Marking evidence afterRelease defers the check. Review its implementation before its own Change ships.
 
 - In the Plan, identify the interfaces the Changes share and who defines and uses them. Ship a shared interface first when it is independently useful and verifiable. Within a Change build shared interfaces and structures first, then tasks in parallel except for actual dependencies.
 - A draft never starts work. Independent Changes start together; a held Change waits for its predecessors to ship. The steelman checks each edge: a wait without a behavioral reason is a finding. Remove a needless edge by replacing the Plan with the corrected graph.
@@ -161,6 +165,8 @@ A contract renders its sections in this order, its checks last:
 9. What leaves this machine or can't be undone: each release step with its target and undo, then what follows.
 10. Decisions I need from you: each open decision with its recommendation and reason, or None.
 11. Checks the machines run: the checks, one per line.
+
+When the owner requires remote-only verification, include `placement: remote-only` on its own line in checks for each affected Change. This excludes the requesting host for gates, captures, reproductions and step commands. Configured deployment targets stay unchanged. For a Change already executing, record that restriction with a change_answer note whose id is `placement-remote-only` and whose text cites the owner's instruction. Prose alone does not constrain placement.
 
 ## The Quality Bar
 

@@ -1,0 +1,512 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+)
+
+// ApplicationEvidence resolves citations before model invocation without holding
+// the writer lock. Append repeats the checks in its own transaction.
+func (s *Store) ApplicationEvidence(
+	ctx context.Context,
+	access proof.Access,
+	in proof.Append,
+	req *proof.Record,
+) (proof.ApplicationEvidence, error) {
+	var evidence proof.ApplicationEvidence
+	err := s.withApplication(ctx, access, in, func(ctx context.Context, graph *proofGraph) error {
+		if req.GetRequest().GetApplicability().GetRequired() == nil || req.Actor != in.Actor ||
+			!proto.Equal(req.Scope, in.Scope) {
+			return proof.ErrInvalid
+		}
+		var err error
+		evidence, err = graph.applicationEvidence(ctx, req.GetRequest())
+		return err
+	})
+	return evidence, err
+}
+
+// CheckProofApplication verifies a stored result for this exact receiver.
+// Inspection of a historical result alone does not confer credit.
+func (s *Store) CheckProofApplication(
+	ctx context.Context,
+	access proof.Access,
+	actor, id string,
+	receiver *proofConsumer,
+) error {
+	return s.withApplication(
+		ctx,
+		access,
+		proof.Append{Scope: receiver.GetScope(), Actor: actor},
+		func(ctx context.Context, graph *proofGraph) error {
+			return graph.checkApplied(ctx, id, receiver)
+		},
+	)
+}
+
+// AppliedInputs returns the immutable receiver inventory for live reinspection.
+func (s *Store) AppliedInputs(
+	ctx context.Context,
+	access proof.Access,
+	actor, id string,
+	receiver *proofConsumer,
+) (proof.InputRequest, error) {
+	var input proof.InputRequest
+	err := s.withApplication(
+		ctx,
+		access,
+		proof.Append{Scope: receiver.GetScope(), Actor: actor},
+		func(ctx context.Context, graph *proofGraph) error {
+			if err := graph.checkApplied(ctx, id, receiver); err != nil {
+				return err
+			}
+			decision := graph.nodes[graph.nodes[id].GetResult().DecisionId].GetDecision()
+			app := graph.nodes[decision.RequestRecordId].GetRequest().GetApplicability()
+			input = proof.InputRequest{Receiver: receiver, Requested: graph.nodes[app.ReceiverManifestId].GetManifest()}
+			return nil
+		},
+	)
+	return input, err
+}
+
+func (s *Store) withApplication(
+	ctx context.Context,
+	access proof.Access,
+	in proof.Append,
+	check func(context.Context, *proofGraph) error,
+) error {
+	if err := checkProofAccess(ctx, access, in.Scope, nil); err != nil {
+		return err
+	}
+	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("application read: %w", err)
+	}
+	ctx, release := s.bindProofTx(ctx, tx)
+	defer release()
+	graph := proofGraph{
+		tx:      tx,
+		q:       sqlcgen.New(tx),
+		in:      in,
+		nodes:   make(map[string]*proof.Record),
+		retired: make(map[string]bool),
+		access:  access,
+		reads:   s.proofReads,
+	}
+	if err = graph.loadApplication(ctx); err == nil {
+		err = check(ctx, &graph)
+	}
+	return errors.Join(err, tx.Rollback())
+}
+
+func (graph *proofGraph) loadApplication(ctx context.Context) error {
+	delivery, err := readDelivery(ctx, graph.tx, &v1.DeliveryGetRequest{Change: graph.in.Scope.Change})
+	if err != nil {
+		return proofLookupError(err)
+	}
+	graph.delivery = delivery
+	if actorErr := graph.actor(ctx, graph.in.Scope.Change); actorErr != nil {
+		return actorErr
+	}
+	if graph.access.Stage != (proof.StageKey{}) {
+		graph.owner, err = decodeOwner(graph.access.Stage)
+		if err != nil {
+			return err
+		}
+		if stageErr := graph.checkStage(ctx, false); stageErr != nil {
+			return stageErr
+		}
+	} else if authorityErr := graph.authority(ctx); authorityErr != nil {
+		return authorityErr
+	}
+	return graph.load(ctx)
+}
+
+func (graph *proofGraph) strictApplication(id string) bool {
+	choice := graph.nodes[graph.nodes[id].GetResult().GetDecisionId()].GetDecision()
+	return graph.nodes[choice.GetRequestRecordId()].GetRequest().GetApplicability().GetRequired() != nil
+}
+
+func (graph *proofGraph) checkApplied(ctx context.Context, id string, receiver *proofConsumer) error {
+	row := graph.nodes[id]
+	applied := row.GetResult().GetApplicability()
+	if !graph.local(id, "result") || !graph.strictApplication(id) || !proto.Equal(receiver, applied.GetReceiver()) ||
+		len(applied.GetObservationIds()) != 1 {
+		return proof.ErrForbidden
+	}
+	return graph.validate(ctx, row)
+}
+
+func (graph *proofGraph) applicationReceiver(ctx context.Context, req *v1.ProofRecord_Request) error {
+	if graph.owner == nil && req.Receiver.GetTask() == "" {
+		var current string
+		if err := graph.tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(candidate,''),stored_base) FROM epics WHERE id=?`, graph.in.Scope.Change).
+			Scan(&current); err != nil {
+			return proofLookupError(err)
+		}
+		if current != graph.in.Scope.Candidate {
+			return proof.ErrStale
+		}
+	}
+	return graph.consumer(ctx, req.Receiver)
+}
+
+func (graph *proofGraph) applicationEvidence(
+	ctx context.Context,
+	req *v1.ProofRecord_Request,
+) (proof.ApplicationEvidence, error) {
+	var chain proof.ApplicationEvidence
+	app := req.GetApplicability()
+	if err := graph.applicationReceiver(ctx, req); err != nil {
+		return chain, err
+	}
+	if err := checkProofAccess(ctx, graph.access, graph.in.Scope, nil); err != nil {
+		return chain, err
+	}
+	source, err := graph.applicationSource(ctx, app)
+	if err != nil {
+		return chain, err
+	}
+	chain.Source, err = source.applicationSide(app.Source, app.SourceManifestId)
+	if err != nil {
+		return chain, err
+	}
+	chain.Receiver, err = graph.applicationSide(req.Receiver, app.ReceiverManifestId)
+	if err != nil {
+		return chain, err
+	}
+	exp := chain.Receiver.Expectation.GetExpectation()
+	if !slices.Equal(app.Required.Members, []string{exp.Member}) || app.Required.Basis != exp.Assertion ||
+		len(app.Required.Gaps) > 0 {
+		return chain, proof.ErrInvalid
+	}
+	if !source.local(app.ObservationId, "observation") {
+		return chain, proof.ErrStale
+	}
+	if creditErr := graph.runCredit(ctx, app.ObservationId, req.Receiver); creditErr != nil {
+		return chain, creditErr
+	}
+	chain.Observation = graph.nodes[app.ObservationId]
+	obs := chain.Observation.GetObservation()
+	if !source.local(obs.AttemptId, "attempt") {
+		return chain, proof.ErrStale
+	}
+	chain.Attempt = graph.nodes[obs.AttemptId]
+	if verifyErr := source.verifyObservation(ctx, app, chain); verifyErr != nil {
+		return chain, verifyErr
+	}
+	graph.measurementAuthority(&chain, source, req)
+	return chain, nil
+}
+
+// Use the immutable run ownership and original delivery assignment only for a
+// new applicability request. Never move a task slot back to its old run.
+func (graph *proofGraph) historical(ctx context.Context, scope *proofScope) (*proofGraph, error) {
+	current := graph.in.Scope
+	if scope == nil || scope.Repository != current.Repository || scope.Design != current.Design ||
+		!proto.Equal(scope.Original, current.Original) ||
+		scope.Effective.GetContract() != graph.delivery.Contract {
+		return nil, proof.ErrForbidden
+	}
+	if err := graph.actor(ctx, scope.Change); err != nil {
+		return nil, err
+	}
+	if err := checkProofAccess(ctx, graph.access, scope, nil); err != nil {
+		return nil, err
+	}
+	var host string
+	err := graph.tx.QueryRowContext(ctx, `SELECT e.host FROM delivery_changes d JOIN epics e ON e.id=d.change_id
+ WHERE d.contract=? AND d.version=? AND d.revision=? AND d.change_id=? AND d.authorized_version=? AND d.authorized_plan=? AND e.repository=?`, graph.delivery.Contract, scope.Effective.Version, scope.Effective.Plan, scope.Change, scope.Authorized.GetVersion(), scope.Authorized.GetPlan(), scope.Repository).
+		Scan(&host)
+	if err != nil {
+		return nil, proofLookupError(err)
+	}
+	source := *graph
+	source.owner = nil
+	source.in.Scope = scope
+	source.historicalRun = true
+	if policyErr := source.historicalPolicy(ctx, host); policyErr != nil {
+		return nil, policyErr
+	}
+	return &source, nil
+}
+
+func (graph *proofGraph) historicalPolicy(ctx context.Context, host string) error {
+	scope := graph.in.Scope
+	graph.delivery = &v1.DeliveryRecord{Contract: scope.Effective.Contract}
+	req := &v1.DeliveryGetRequest{Plan: scope.Effective.Plan, Version: scope.Effective.Version}
+	if readDeliveryPlanErr := readDeliveryPlan(ctx, graph.tx, req, graph.delivery); readDeliveryPlanErr != nil {
+		return readDeliveryPlanErr
+	}
+	if readDeliveryBodyErr := readDeliveryBody(ctx, graph.q, graph.delivery); readDeliveryBodyErr != nil {
+		return readDeliveryBodyErr
+	}
+	if !slices.ContainsFunc(graph.delivery.Plan.GetChanges(), func(change *v1.DeliveryChange) bool {
+		return change.Id == scope.Change && change.Target == scope.Target && change.Repository == scope.Repository &&
+			change.Base == scope.Base
+	}) {
+		return proof.ErrForbidden
+	}
+	graph.pin = proof.Pin{}
+	return graph.loadPolicy(ctx, host)
+}
+
+func (graph *proofGraph) applicationSide(consumer *proofConsumer, id string) (proof.ApplicationSide, error) {
+	var side proof.ApplicationSide
+	if !graph.local(id, "manifest") || !proto.Equal(consumer.GetScope(), graph.in.Scope) {
+		return side, proof.ErrStale
+	}
+	if err := graph.pin.Validate(); err != nil {
+		return side, fmt.Errorf("%w: %w", proof.ErrIntegrity, err)
+	}
+	side.Manifest = graph.nodes[id]
+	manifest := side.Manifest.GetManifest()
+	digest, err := proof.ManifestDigest(manifest)
+	if err != nil || manifest.Digest != digest {
+		return side, proof.ErrIntegrity
+	}
+	if manifestErr := graph.manifest(manifest); manifestErr != nil {
+		return side, manifestErr
+	}
+	for _, recipe := range graph.pin.Effective.Recipes {
+		if recipe.ID == manifest.Recipe {
+			side.RequiredInputs = recipe.Inputs
+		}
+	}
+	return graph.resolveObligation(consumer, side)
+}
+
+func (graph *proofGraph) resolveObligation(
+	consumer *proofConsumer,
+	side proof.ApplicationSide,
+) (proof.ApplicationSide, error) {
+	manifest := side.Manifest.GetManifest()
+	for key, row := range graph.nodes {
+		if graph.local(key, "obligation") && proto.Equal(row.GetObligation().GetConsumer(), consumer) {
+			if side.Obligation != nil {
+				return side, proof.ErrConflict
+			}
+			side.Obligation = row
+		}
+	}
+	ob := side.Obligation.GetObligation()
+	if ob == nil || ob.Recipe != manifest.Recipe || len(ob.ExpectationIds) != 1 ||
+		!graph.local(ob.DeclarationId, "declaration") ||
+		!graph.local(ob.ExpectationIds[0], "expectation") {
+		return side, proof.ErrStale
+	}
+	side.Expectation = graph.nodes[ob.ExpectationIds[0]]
+	side.Declaration = graph.nodes[ob.DeclarationId]
+	if err := graph.declaration(side.Declaration.GetDeclaration()); err != nil {
+		return side, err
+	}
+	if err := graph.expected(side.Expectation, consumer); err != nil {
+		return side, err
+	}
+	return side, graph.expected(side.Obligation, consumer)
+}
+
+func (graph *proofGraph) verifyObservation(
+	ctx context.Context,
+	app *v1.ProofRecord_Applicability,
+	chain proof.ApplicationEvidence,
+) error {
+	attempt, observation := chain.Attempt.GetAttempt(), chain.Observation.GetObservation()
+	if !containsConsumer(attempt.Consumers, app.Source) || attempt.ManifestId != app.SourceManifestId ||
+		observation.ManifestId != attempt.ManifestId ||
+		attempt.AttemptId != observation.AttemptId ||
+		attempt.Generation < 1 ||
+		observation.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED {
+		return proof.ErrIntegrity
+	}
+	for _, consumer := range attempt.Consumers {
+		if !proto.Equal(consumer.Scope, graph.in.Scope) {
+			return proof.ErrForbidden
+		}
+	}
+	physical, err := graph.physical(ctx, attempt)
+	if err != nil {
+		return err
+	}
+	if !physical.captured {
+		return proof.ErrIntegrity
+	}
+	if measurementErr := physical.measurement(observation); measurementErr != nil {
+		return measurementErr
+	}
+	view := proofView{proofReadConfig: graph.reads, q: graph.q, access: graph.access}
+	for _, out := range observationOutputs(observation) {
+		if _, err = view.bytes(ctx, chain.Observation, out); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (graph *proofGraph) validateApplication(
+	ctx context.Context,
+	req, decision *proof.Record,
+	result *v1.ProofRecord_Result,
+) error {
+	chain, err := graph.applicationEvidence(ctx, req.GetRequest())
+	if err != nil {
+		return err
+	}
+	if checkDecisionErr := chain.CheckDecision(req, decision); checkDecisionErr != nil {
+		return fmt.Errorf("validate application: %w", checkDecisionErr)
+	}
+	choice := decision.GetDecision().GetApplicability()
+	if !slices.EqualFunc(
+		choice.Differences,
+		chain.Differences(),
+		func(a, b *v1.ProofRecord_Input) bool { return proto.Equal(a, b) },
+	) {
+		return proof.ErrIntegrity
+	}
+	for _, gap := range chain.Gaps() {
+		if !slices.Contains(choice.Coverage.GetGaps(), gap) {
+			return proof.ErrInvalid
+		}
+	}
+	applied := result.GetApplicability()
+	if result == nil {
+		return graph.application(req.GetRequest(), choice, nil)
+	}
+
+	if applied == nil {
+		return proof.ErrInvalid
+	}
+	if !proto.Equal(choice.Coverage, applied.GetCoverage()) {
+		return proof.ErrIntegrity
+	}
+	if choice.Applicable == v1.ProofRecord_OUTCOME_SUCCEEDED {
+		if len(applied.ObservationIds) != 1 || len(applied.RemainingObligationIds) != 0 {
+			return proof.ErrInvalid
+		}
+	} else if !slices.Equal(applied.RemainingObligationIds, []string{chain.Receiver.Obligation.Id}) {
+		return proof.ErrInvalid
+	}
+	return graph.application(req.GetRequest(), choice, applied)
+}
+
+// A stage's own measurement must retain its live owner. Historical authority
+// can never substitute for a missing placement or a retired activation.
+func (graph *proofGraph) applicationSource(
+	ctx context.Context,
+	app *v1.ProofRecord_Applicability,
+) (*proofGraph, error) {
+	if graph.owner != nil && graph.local(app.ObservationId, "observation") &&
+		proto.Equal(graph.in.Scope, app.Source.GetScope()) {
+		return graph, nil
+	}
+	return graph.historical(ctx, app.Source.GetScope())
+}
+
+// StageReport reads the command and stdout from the same verified member.
+// The reporter's own exit is a separate measurement.
+func (s *Store) StageReport(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	consumer *proofConsumer,
+	application, observation string,
+) (proof.WitnessRun, error) {
+	var run proof.WitnessRun
+	err := s.withApplication(
+		ctx,
+		auth.Access,
+		proof.Append{Actor: auth.Access.Principal.ID, Scope: consumer.Scope},
+		func(ctx context.Context, graph *proofGraph) error {
+			if graph.owner == nil || graph.owner.spec.Claim == nil {
+				return proof.ErrForbidden
+			}
+			if err := graph.checkApplied(ctx, application, consumer); err != nil {
+				return err
+			}
+			run.Applicability = graph.nodes[application]
+			if !slices.Equal(run.Applicability.GetResult().GetApplicability().ObservationIds, []string{observation}) ||
+				!graph.local(observation, "observation") {
+				return proof.ErrForbidden
+			}
+			run.Observation = graph.nodes[observation]
+			obs := run.Observation.GetObservation()
+			if obs.Truncated || len(obs.Members) != 1 || obs.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED ||
+				obs.ExitCode == nil ||
+				*obs.ExitCode != 0 {
+				return proof.ErrIntegrity
+			}
+			run.Attempt = graph.nodes[obs.AttemptId]
+			run.Manifest = graph.nodes[obs.ManifestId]
+			side, err := graph.applicationSide(consumer, obs.ManifestId)
+			if err != nil {
+				return err
+			}
+			run.Expectation = side.Expectation
+			return graph.readCommand(ctx, auth, &run)
+		},
+	)
+	return run, err
+}
+
+func (graph *proofGraph) readCommand(ctx context.Context, auth proof.RunAuthority, run *proof.WitnessRun) error {
+	var err error
+	obs := run.Observation.GetObservation()
+	view := proofView{proofReadConfig: graph.reads, q: graph.q, access: auth.Access}
+	var command struct {
+		Argv []string `json:"argv"`
+		Exit *int32   `json:"exitCode"`
+	}
+	for _, out := range obs.Members[0].Outputs {
+		switch {
+		case strings.HasSuffix(out.Name, "-stdout"):
+			if run.Output != nil {
+				return proof.ErrConflict
+			}
+			run.Output = out
+			run.Report, err = view.bytes(ctx, run.Observation, out)
+			if err != nil {
+				return err
+			}
+		case strings.HasSuffix(out.Name, "-command"):
+			data, readErr := view.bytes(ctx, run.Observation, out)
+			if readErr != nil {
+				return readErr
+			}
+			if command.Exit != nil || json.Unmarshal(data, &command) != nil || command.Exit == nil {
+				return proof.ErrIntegrity
+			}
+		}
+	}
+	if run.Output == nil || command.Exit == nil || !slices.Equal(command.Argv, graph.owner.item.Capture) {
+		return proof.ErrIntegrity
+	}
+	run.Current, run.Complete = true, true
+	run.CommandExit = command.Exit
+	return nil
+}
+
+func (graph *proofGraph) measurementAuthority(
+	chain *proof.ApplicationEvidence,
+	source *proofGraph,
+	req *v1.ProofRecord_Request,
+) {
+	app := req.GetApplicability()
+	chain.OwnExecution = source == graph && graph.owner != nil && chain.Attempt.GetAttempt().Capture != "" &&
+		proto.Equal(req.Receiver, app.Source) &&
+		app.SourceManifestId == app.ReceiverManifestId
+	if chain.OwnExecution {
+		stage := graph.owner.key.Stage
+		chain.NegativeControl = stage == baselineStage ||
+			stage == witnessStage && graph.owner.spec.ClaimBasis == proof.Defect
+	}
+}

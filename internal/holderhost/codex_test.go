@@ -48,17 +48,21 @@ func TestCodexLocalLaunch(t *testing.T) {
 		"OPENAI_API_KEY=example-secret",
 	)
 	var trust string
-	for _, name := range []string{"step", "conversation", "writer"} {
+	for _, name := range []string{"step", "conversation", "writer", "resume"} {
 		t.Run(name, func(t *testing.T) {
 			spec := Spec{
 				Session:            name,
 				Dir:                t.TempDir(),
 				Harness:            roles.HarnessCodex,
-				Step:               name != "conversation",
+				Step:               name == "step" || name == "writer",
 				ReadOnly:           name == "step",
 				Model:              "example-model",
 				Effort:             "high",
 				AppendSystemPrompt: "review",
+			}
+			if name == "resume" {
+				spec.Resume = "example-thread"
+				spec.ReconcileHistory = true
 			}
 			t.Cleanup(func() {
 				if err := local.Clear(context.Background(), spec.Session); err != nil {
@@ -70,6 +74,9 @@ func TestCodexLocalLaunch(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer sess.Detach()
+			if name == "resume" && (!sess.Applied("carried") || sess.Applied("new")) {
+				t.Fatal("missing or spurious native write receipt")
+			}
 			if sess.Harness != roles.HarnessCodex {
 				t.Fatalf("started %q instead of Codex", sess.Harness)
 			}
@@ -121,13 +128,18 @@ func TestCodexLocalLaunch(t *testing.T) {
 			}
 			mcp, _ := json.Marshal(args)
 			sandbox := `sandbox_mode="read-only"`
+			hooks := "features.hooks=false"
 			if name != "step" {
 				sandbox = `sandbox_mode="danger-full-access"`
+				hooks = "features.hooks=true"
+				if !strings.Contains(strings.Join(got.Argv, " "), "language-hook") {
+					t.Error("missing language hook")
+				}
 			}
 			for _, want := range []string{
 				`model_reasoning_effort="high"`,
 				`agents.enabled=false`, `features.multi_agent_v2=false`, `features.apps=false`,
-				`features.plugins=false`, `features.hooks=false`, `approval_policy="never"`, sandbox,
+				`features.plugins=false`, hooks, `approval_policy="never"`, sandbox,
 				`project_doc_fallback_filenames=["CLAUDE.md"]`, `mcp_servers.orrery.command="` + orrery + `"`,
 				`mcp_servers.orrery.env_vars=["ORRERY_SESSION"]`, `mcp_servers.orrery.required=true`,
 				`mcp_servers.orrery.default_tools_approval_mode="approve"`,

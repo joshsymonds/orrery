@@ -37,6 +37,9 @@ const timerSchedule: Schedule = (run, ms) => {
   return () => clearTimeout(timer);
 };
 
+// Both Older RPCs accept up to 100 items. Leave the first paint on the smaller watch reset.
+const historyLimit = 100;
+
 type Delta = WatchConversationResponse | SessionsWatchConversationResponse;
 
 // placeOf is the place a follow of row has read to, as held: a pane's by its pane and host, a session's by its id.
@@ -229,10 +232,10 @@ export function follow(
     const request: Promise<SessionsOlderResponse | OlderResponse> =
       row.kind === "pane"
         ? clients.panes.older(
-            { pane: row.id, host: row.host, transcript: asked.transcript, before: asked.oldest },
+            { pane: row.id, host: row.host, transcript: asked.transcript, before: asked.oldest, limit: historyLimit },
             { signal },
           )
-        : clients.sessions.older({ id: row.id, before: asked.oldest }, { signal });
+        : clients.sessions.older({ id: row.id, before: asked.oldest, limit: historyLimit }, { signal });
     request.then(
       (page) => {
         olderInFlight = false;

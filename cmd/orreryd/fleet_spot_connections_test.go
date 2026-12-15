@@ -436,7 +436,7 @@ func connectionWork(
 	data, err := os.ReadFile(guest.ssh)
 	connectionCheck(t, err)
 	script := strings.Replace(string(data), "ssh-ed25519 original", key, 1)
-	script = strings.Replace(script, "    print(open(home", "    os.write(1,b'S')\n        print(open(home", 1)
+	script = relayFramed(script)
 	connectionCheck(t, os.WriteFile(guest.ssh, []byte(script), 0700))
 	node := &connectionNode{
 		Host:    hostexec.NewLocal(),

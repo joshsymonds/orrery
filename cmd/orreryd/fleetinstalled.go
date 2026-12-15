@@ -123,6 +123,7 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 		s.deployments = make(map[string]fleetinstall.DeploymentPorts)
 	}
 	s.Work.Store = cfg.Controller.Broker.Store
+	s.Work.operation = s.Runtime.DeploymentOperation
 	s.Work.Deployment = s.deployment
 	s.Work.Job = s.job
 	s.Work.Topology = s.topology

@@ -1,5 +1,7 @@
 package io.github.joshsymonds.orrery.ui
 
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalUriHandler
@@ -7,10 +9,18 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.Reply
+import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.mainThreadComposeRule
+import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -51,6 +61,36 @@ class MarkdownViewTest {
     }
 
     @Test
+    fun copiesOriginalMarkdownAndIndividualBlockSources() {
+        val diagram = "flowchart TB\n  A --> B"
+        val response = "**Example**\n\n~~~mermaid\n$diagram\n~~~\n\n~~~js\n  a < b\n~~~"
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val clipboard = checkNotNull(context.getSystemService(ClipboardManager::class.java))
+        composeRule.setContent {
+            MaterialTheme {
+                MarkdownBody(parseMarkdown(response), response = response)
+            }
+        }
+
+        fun copy(label: String): String {
+            composeRule.onNodeWithContentDescription(label).performClick()
+            return clipboard.primaryClip?.getItemAt(0)?.text.toString()
+        }
+        assertEquals(response, copy("Copy response"))
+        assertEquals(diagram, copy("Copy diagram"))
+        assertEquals("  a < b", copy("Copy code"))
+    }
+
+    @Test
+    fun liveMermaidShowsCopyableSource() {
+        val source = "flowchart TB\n  A --> B"
+        val blocks = parseMarkdown("~~~mermaid\n$source")
+        composeRule.setContent { MarkdownBody(blocks, live = true) }
+        composeRule.onNodeWithText(source).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Copy diagram").assertIsDisplayed()
+    }
+
+    @Test
     fun headingShowsItsTextWithoutHashMarkers() {
         setBody("## Synthetic heading")
 
@@ -88,6 +128,31 @@ class MarkdownViewTest {
 
         composeRule.onNodeWithText("val synthetic = 1", substring = true).assertIsDisplayed()
         composeRule.onAllNodes(hasText("", substring = true)).assertCountEquals(1)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun workspaceImageDrawsAndFollowsTheEnclosingLink() {
+        FakeOrreryServer().use { server ->
+            val png = Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            )
+            server.route("/conversation-image") { Reply.Raw(png) }
+            val images = ConversationImages(OrreryClient(server.baseUrl), session = "session")
+            val handler = RecordingUriHandler()
+            composeRule.setContent {
+                MaterialTheme {
+                    CompositionLocalProvider(LocalImages provides images, LocalUriHandler provides handler) {
+                        MarkdownBody(parseMarkdown("[![Preview](shots/screen.png)](https://example.com/docs)"))
+                    }
+                }
+            }
+            composeRule.awaitUntil("the workspace image appears") {
+                composeRule.onAllNodesWithContentDescription("Preview").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithContentDescription("Preview").performClick()
+            assertEquals(listOf("https://example.com/docs"), handler.opened)
+        }
     }
 
     @Test

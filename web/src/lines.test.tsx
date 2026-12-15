@@ -109,7 +109,7 @@ test("Shapes: three or more calls in a row draw one ToolRun line, which names th
     assert.equal(lines.length, 1, "one run line is drawn");
     assert.equal(lines[0]?.classList.contains("run"), true, "the line carries the run class");
     assert.equal(lines[0]?.querySelector("b")?.textContent, "3 tool calls", "the line counts its calls");
-    assert.equal(lines[0]?.querySelector(".names")?.textContent, "Read ×2, Bash", "the line names each tool once");
+    assert.equal(lines[0]?.querySelector(".names")?.textContent, "Read ×2, Shell", "the line names each tool once");
   });
 });
 
@@ -263,4 +263,20 @@ test("Shapes: an engine round-0 prompt draws one EngineFold Engine line named by
       assert.equal(line.nextElementSibling?.textContent?.includes("second line"), true, "the whole text opens");
     },
   );
+});
+
+test("Codex rows hide the quoted launcher until expanded and keep the exact invocation and output", async () => {
+  const input = String.raw`/run/current-system/sw/bin/zsh -lc "git status --short && echo 'foo' && printf \"%s\\n\" 'bar'"`;
+  const command = String.raw`git status --short && echo 'foo' && printf "%s\n" 'bar'`;
+  const item = call("commandExecution", input);
+  await withDom(<ToolLine item={item} result={resultOf("c1", "foo\nbar")} running={false} query="" current={-1} />, async (root) => {
+    const line = root.querySelector("button")!;
+    assert.equal(line.querySelector("b")?.textContent, "Shell");
+    assert.equal(line.querySelector(".in")?.textContent, command);
+    await clickControl(line);
+    assert.equal(line.querySelector(".invocation")?.textContent, input);
+    assert.equal(root.querySelector(".result")?.textContent, "foo\nbar");
+    await clickControl(line);
+    assert.equal(line.querySelector(".in")?.textContent, command);
+  });
 });

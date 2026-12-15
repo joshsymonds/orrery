@@ -1,3 +1,4 @@
+import { toolName, toolSummary } from "./shell";
 import type { JSX } from "preact";
 
 import { designName } from "./convorow";
@@ -151,8 +152,8 @@ export function RunningCard({ thing, now }: { thing: RunningThing; now: number }
           ) : thing.doing !== "" ? (
             <div class="line tool call running" data-shape="line">
               <Icon name={toolIcon(tool)} />
-              <b>{tool}</b>
-              <span class="in">{rest.join(" ")}</span>
+              <b>{toolName(tool)}</b>
+              <span class="in">{toolSummary(tool, rest.join(" "), "preview")}</span>
               <span class="running-mark">{ran}</span>
             </div>
           ) : (

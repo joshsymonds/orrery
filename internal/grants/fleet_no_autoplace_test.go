@@ -247,3 +247,94 @@ func checkRoutedReclaim(t *testing.T) {
 		t.Fatalf("free replayed a routed grant: %+v %v", rows, err)
 	}
 }
+
+// TestFleetR9_RemoteOnlyPlacement checks a remote-only request in the ruled queue. The requesting host is never offered,
+// the work is withheld until a remote offer is chosen, a choice of the requesting host is refused, and a request whose
+// routes reach no remote machine waits with no grant.
+func TestFleetR9_RemoteOnlyPlacement(t *testing.T) {
+	hosts := []HostView{
+		{Host: testHost, Read: true, State: placeState(32, 0)},
+		{Host: placeFixed, Read: true, State: placeState(8, 0)},
+	}
+	t.Run("remote offer is granted after a choice", func(t *testing.T) {
+		rig := placementRig(t, hosts, nil)
+		req := placementRequest(rig, "check", placeCores(1))
+		req.RemoteOnly = true
+		c := rig.queue(t, req)
+		page := rig.board(t)
+		if len(page.Waiting) != 1 || len(c.events) != 0 || rig.starts.Load() != 0 {
+			t.Fatalf("expected withheld work before a choice: %+v", page)
+		}
+		offered := false
+		for _, offer := range page.Waiting[0].Eligible {
+			if offer.Placement.Destination.GetMachineId() == testHost {
+				t.Fatalf("requesting host offered to a remote-only request: %+v", offer)
+			}
+			offered = offered || offer.Placement.Destination.GetMachineId() == placeFixed
+		}
+		if !offered {
+			t.Fatalf("no remote offer on %s: %+v", placeFixed, page.Waiting[0].Eligible)
+		}
+		local := fleet.Placement{
+			RouteID:     testHost,
+			Destination: &fleetv1.FleetMachine{MachineId: testHost, Incarnation: "boot"},
+		}
+		_, err := rig.broker.Apply(t.Context(), fleet.Batch{
+			Snapshot: page.Snapshot,
+			Actions: []fleet.Action{{
+				Kind: fleet.Admit, Target: &page.Waiting[0].Version, Placement: &local, Reason: "pack here",
+			}},
+		})
+		if err == nil || len(c.events) != 0 || rig.starts.Load() != 0 {
+			t.Fatalf("local choice on the requesting host was not refused: err=%v events=%d", err, len(c.events))
+		}
+		selectedGrant(t, rig, c, "check", placeFixed)
+	})
+
+	t.Run("no remote machine waits", func(t *testing.T) {
+		rig := placementRig(t, hosts[:1], nil)
+		req := placementRequest(rig, "check", placeCores(1))
+		req.RemoteOnly = true
+		c := rig.queue(t, req)
+		page := rig.board(t)
+		if len(page.Waiting) != 1 || len(page.Waiting[0].Eligible) != 0 ||
+			len(c.events) != 0 || rig.starts.Load() != 0 {
+			t.Fatalf("expected no grant without a remote machine: %+v", page)
+		}
+	})
+}
+
+// TestRemoteFromDistinguishesManagedAuthority checks which remote candidates a remote-only request may use. A managed
+// request launches through its route's private adapter, named by runner alone, so its remote candidate needs no public
+// address. A legacy runner route needs the candidate's address and its machine environment with a launch prefix. The
+// origin is never remote.
+func TestRemoteFromDistinguishesManagedAuthority(t *testing.T) {
+	managed := Request{Fleet: &Occurrence{}}
+	legacy := Request{}
+	adapter := Route{Runner: "owner"}
+	prefixed := Route{Runner: "chosen", Argv: []string{"/exact/adapter"}, MachineEnv: "FLEET_DEST"}
+	bare := Candidate{Machine: "worker"}
+	addressed := Candidate{Machine: "worker", Address: "worker.example"}
+	cases := []struct {
+		name  string
+		c     Candidate
+		req   Request
+		route Route
+		want  bool
+	}{
+		{"managed adapter without an address", bare, managed, adapter, true},
+		{"managed origin", Candidate{Machine: "origin"}, managed, adapter, false},
+		{"managed route with a launch prefix", bare, managed, prefixed, false},
+		{"managed route without a runner", bare, managed, Route{}, false},
+		{"legacy prefixed route with an address", addressed, legacy, prefixed, true},
+		{"legacy route without an address", bare, legacy, prefixed, false},
+		{"legacy adapter route without a prefix", addressed, legacy, adapter, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.c.remoteFrom("origin", tc.req, tc.route); got != tc.want {
+				t.Fatalf("remoteFrom = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}

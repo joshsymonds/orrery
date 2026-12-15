@@ -117,6 +117,7 @@ type Item struct {
 	Text     string `json:"text"`
 	Tool     string `json:"tool"`
 	Input    string `json:"input"`
+	Command  string `json:"command,omitempty"`
 	ID       string `json:"id"`
 	Error    bool   `json:"error"`
 	Notice   string `json:"notice"`
@@ -313,15 +314,34 @@ func toolItem(block contentBlock, ts int64) Item {
 		text := cutText(questionText(block["input"]), maxTextBytes)
 		return Item{Kind: kindQuestion, Time: ts, Text: text, Tool: name, ID: id}
 	}
+	input := protocol.ToolInputText(block["input"])
 	return Item{
 		Kind:     kindTool,
 		Time:     ts,
 		Tool:     name,
-		Input:    protocol.ToolInputText(block["input"]),
+		Input:    input,
+		Command:  OriginalCommand(name, block["input"], input),
 		ID:       id,
 		Epic:     CreatedEpic(name, block["input"]),
 		Contract: WrittenContract(name, block["input"]),
 	}
+}
+
+// OriginalCommand keeps the shell invocation for expansion when the one-line preview lost information.
+// Other tools can have a command field too, but their inputs stay previews.
+func OriginalCommand(tool string, raw json.RawMessage, preview string) string {
+	if tool != "Bash" && tool != "commandExecution" {
+		return ""
+	}
+	var input contentBlock
+	if json.Unmarshal(raw, &input) != nil {
+		return ""
+	}
+	command := stringField(input, "command")
+	if command == preview {
+		return ""
+	}
+	return command
 }
 
 // CreatedEpic returns the id of the epic a tool call creates: the id in the call's full input when the call is an

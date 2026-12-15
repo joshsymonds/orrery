@@ -5,7 +5,7 @@ import { create, toJson } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createClients, createTransport } from "./client";
 import { contracts as contractList } from "./fixtures/contracts";
 import { tideProposed } from "./fixtures/contractrecords";
@@ -109,7 +109,7 @@ async function withApp(
   try {
     await act(() => {
       render(
-        <App
+        <ProjectTreeApp
           rows={setup.rows}
           now={now}
           clients={clients}
@@ -180,19 +180,14 @@ test("ContractAddress: a press on the inbox tree's contract row opens the contra
     assert.deepEqual(lastReport(mount), { address: contractAddress, mode: "push" });
   }));
 
-test("ContractAddress: the keyboard open on the inbox tree's contract row opens the contract's panel", (t) =>
+test("ContractAddress: j and Enter leave the contract panel closed", (t) =>
   withApp(t.signal, 1600, { rows: [conversationRow()], address: steererAddress }, async ({ container }) => {
     await settle(t.signal, () => treeRow(container) !== null, "the tree draws the contract's row");
     assert.ok(treeRow(container)?.getAttribute("aria-current") !== "true", "the cursor starts on the conversation's row");
     await pressKey("j");
-    await settle(
-      t.signal,
-      () => treeRow(container)?.getAttribute("aria-current") === "true",
-      "the cursor moves onto the contract's row",
-    );
-    assert.ok(panelOf(container, "tide-alerts") === null, "no panel before the open");
     await pressKey("Enter");
-    await settle(t.signal, () => recordDrawn(container, "tide-alerts"), "the record is drawn in the panel");
+    assert.ok(treeRow(container)?.getAttribute("aria-current") !== "true");
+    assert.ok(panelOf(container, "tide-alerts") === null);
   }));
 
 test("ContractAddress: at a phone's width a press on the inbox tree's contract row opens the contract page, with no panel", (t) =>

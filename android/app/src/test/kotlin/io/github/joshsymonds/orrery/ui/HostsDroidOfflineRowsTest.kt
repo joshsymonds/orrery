@@ -255,6 +255,21 @@ class HostsDroidOfflineRowsTest {
     }
 
     @Test
+    fun aBusyHostsQueueDoesNotCrowdOutTheDirectory() {
+        FakeOrreryServer().use { server ->
+            serveInbox(server)
+            val pane = offlinePane().toBuilder().setHost(WAITING)
+            server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(pane).build())
+            setInbox(server)
+
+            composeRule.awaitExactlyOne(hasTestTag("card-host:$WAITING|/home/user/lighthouse"))
+            assertEquals(1, countNodes(hasText("lighthouse")))
+            assertEquals(1, countNodes(hasText(WAITING)))
+            assertEquals(0, countNodes(hasTestTag(HOST_INBOX)))
+        }
+    }
+
+    @Test
     fun aCardHeadOnAnOfflineHostDrawsTheOfflineLastHeardWords() {
         FakeOrreryServer().use { server ->
             serveInbox(server)
@@ -280,19 +295,14 @@ class HostsDroidOfflineRowsTest {
     }
 
     @Test
-    fun aHungEpicRowAndAStepLineOnAnOfflineHostDrawTheOfflineLastHeardWords() {
+    fun anOfflineHostDoesNotReintroduceWorkRows() {
         FakeOrreryServer().use { server ->
             serveInbox(server)
             setInbox(server)
 
-            composeRule.awaitExactlyOne(hasTestTag(EPIC_ROW))
-            under(EPIC_ROW, hasTestTag(HOST_OFFLINE)).assertCountEquals(1)
-            under(EPIC_ROW, hasText(OFFLINE_LAST_HEARD)).assertCountEquals(1)
-
-            composeRule.awaitExactlyOne(hasTestTag(STEP_ROW))
-            assertEquals(listOf(OrreryTokens.Ink.three), glyphColours(STEP_ROW, OFFLINE_GLYPH))
-            under(STEP_ROW, hasTestTag(HOST_OFFLINE)).assertCountEquals(1)
-            under(STEP_ROW, hasText(OFFLINE_LAST_HEARD)).assertCountEquals(1)
+            composeRule.awaitExactlyOne(hasTestTag(CONVO_ROW))
+            composeRule.onAllNodes(hasTestTag(EPIC_ROW)).assertCountEquals(0)
+            composeRule.onAllNodes(hasTestTag(STEP_ROW)).assertCountEquals(0)
         }
     }
 }

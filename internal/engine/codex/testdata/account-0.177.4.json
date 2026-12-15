@@ -1,0 +1,23 @@
+{
+  "experimental": {
+    "account": {"type":"chatgpt", "email":null, "planType":"unknown", "workspaceName":null},
+    "userId":"fixture-user",
+    "requiresOpenaiAuth":true,
+    "workspaceRouting": {
+      "chatgptAccountId":"fixture-workspace",
+      "backendOrigin":"https://example.invalid",
+      "accountRoutingOverride":"no_constraint"
+    }
+  },
+  "stable": {
+    "account": {"type":"chatgpt", "email":null, "planType":"unknown", "workspaceName":null},
+    "userId":"fixture-user",
+    "requiresOpenaiAuth":true
+  },
+  "changed": {"method":"account/updated", "params":{"authMode":"chatgpt", "planType":null, "reason":null}},
+  "rolling": {"method":"account/rateLimits/updated", "params":{"rateLimits":{
+    "primary":{"usedPercent":100, "windowDurationMins":300, "resetsAt":900},
+    "secondary":{"usedPercent":0, "windowDurationMins":null, "resetsAt":null},
+    "planType":null, "spendControlReached":false, "individualLimit":{"unit":"credits", "used":"1", "limit":"1", "remainingPercent":0, "resetsAt":950}
+  }}}
+}

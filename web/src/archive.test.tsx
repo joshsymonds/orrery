@@ -1,3 +1,4 @@
+import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -329,7 +330,7 @@ test("ArchiveView: the Archived view lists the archived row and epic, and the de
     },
     async (container) => {
       assert.deepEqual(rowKeys(container), ["p"], "the inbox leaves the archived row and epic out");
-      await press("v");
+      await nav.menuItem("Archived");
       assert.equal(dataList(container), "archived");
       assert.deepEqual(rowKeys(container), ["ha", "epic:w/old"]);
       await openMenu(container, "ha");
@@ -345,7 +346,7 @@ test("InboxTree: RowMenu: the Archived view's menu holds Unarchive and sends Epi
     t.signal,
     { rows: [row({ key: "p", label: "pane" }), headless({ key: "ha", id: "ha", label: "old docs", archived: true })] },
     async (container, fake) => {
-      await press("v");
+      await nav.menuItem("Archived");
       await openMenu(container, "ha");
       await click(menuItem(container, "ha", "Unarchive"));
       await until(t.signal, () => fake.callsTo(unarchivePath).length === 1, "the unarchive call");
@@ -397,7 +398,7 @@ test("ArchivePaneRow: a pane whose Session is archived leaves the inbox, and sho
   );
   return withArchive(t.signal, { rows }, async (container, fake) => {
     assert.equal(lineOf(container, "pane:box:%3"), null, "the archived pane has no line in the inbox");
-    await press("v");
+    await nav.menuItem("Archived");
     assert.equal(dataList(container), "archived");
     assert.deepEqual(rowKeys(container), ["pane:box:%3"]);
     await openMenu(container, "pane:box:%3");
@@ -420,7 +421,7 @@ test("ArchiveView: a failed archive leaves the row where it was and shows the er
     assert.deepEqual(rowKeys(container), ["s1"]);
   }));
 
-test("RowMenu: a session row draws a More button and no Archive text, and an epic line draws no ⋯", (t) =>
+test("RowMenu: a session row draws a More button and no Archive text, and the inbox leaves out the epic", (t) =>
   withArchive(
     t.signal,
     {
@@ -430,7 +431,7 @@ test("RowMenu: a session row draws a More button and no Archive text, and an epi
     (container) => {
       assert.equal(moreButtonOf(container, "s1").getAttribute("aria-expanded"), "false", "the row has no menu open");
       assert.doesNotMatch(lineOf(container, "s1")?.textContent ?? "", /Archive/, "the row draws no Archive text");
-      assert.equal(lineOf(container, "epic:w/first")?.querySelector('button[aria-label="more"]') === null, true, "the epic line draws no ⋯");
+      assertNone(lineOf(container, "epic:w/first"));
     },
   ));
 
@@ -540,7 +541,7 @@ test("RowMenu: opening a menu scrolls it into view within the list, to the neare
 test("RowMenu: a menu whose row leaves the list counts as closed, and does not reopen when the row returns", (t) =>
   withArchive(t.signal, { rows: [session({ key: "s1", id: "s1", label: "notes" })] }, async (container) => {
     await openMenu(container, "s1");
-    await press("v");
+    await nav.menuItem("Archived");
     assert.ok(lineOf(container, "s1") === null, "s1 is not drawn in the Archived view");
     await back(container);
     assert.ok(lineOf(container, "s1") !== null, "s1 is drawn again");
@@ -559,7 +560,7 @@ test("RowMenu: Escape with the open menu's row no longer drawn does what Escape 
     },
     async (container, fake) => {
       await openMenu(container, "h1");
-      await press("v");
+      await nav.menuItem("Archived");
       assert.deepEqual(rowKeys(container), ["h2"]);
       assert.equal(cursorKey(container), "h2", "the cursor rests on the archived working row");
       await press("Escape");
@@ -568,7 +569,7 @@ test("RowMenu: Escape with the open menu's row no longer drawn does what Escape 
     },
   ));
 
-test("RowMenu: after Archive is chosen from a working row's menu, no menu stays open once the row leaves the list, and Escape on the working cursor row interrupts it", (t) =>
+test("RowMenu: archiving the open row clears the reader and Escape cannot interrupt its neighbour", (t) =>
   withArchive(
     t.signal,
     {
@@ -585,10 +586,10 @@ test("RowMenu: after Archive is chosen from a working row's menu, no menu stays 
       assert.deepEqual(fake.callsTo(archivePath)[0].body, { kind: "headless", id: "h1" });
       await until(t.signal, () => lineOf(container, "h1") === null, "the row leaving the list");
       assert.equal(menuOpen(container), false, "no menu is open once the row has left");
-      assert.equal(cursorKey(container), "h2", "the cursor moves to the remaining working row");
+      assert.equal(cursorKey(container), null);
+      assertNone(container.querySelector('[aria-label="reader"]:not([hidden])'));
       await press("Escape");
-      await until(t.signal, () => fake.callsTo(interruptPath).length === 1, "the interrupt");
-      assert.deepEqual(fake.callsTo(interruptPath)[0].body, { id: "h2" });
+      assert.equal(fake.callsTo(interruptPath).length, 0);
     },
   ));
 

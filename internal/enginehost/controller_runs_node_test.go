@@ -105,8 +105,10 @@ func newControllerManager(
 // either is made under its state directory.
 func TestControllerRunsNodeManagerStartsThroughHost(t *testing.T) {
 	t.Parallel()
-	stateHost := holderRoot(t)
+	// Register TempDir cleanup first. Close detaches these holders, so holderRoot
+	// must stop their children before TempDir removes the directories they write to.
 	stateCtl := t.TempDir()
+	stateHost := holderRoot(t)
 	s, path := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)

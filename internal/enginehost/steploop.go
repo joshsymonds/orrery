@@ -159,6 +159,7 @@ const (
 // each prompt the run sends its session and after each resume of a limited run, so a caller event that waited on the
 // step is offered again, and a nil wake does nothing.
 type stepRunConfig struct {
+	taskStages ProofStages
 	// closing closes when the Steps that runs the step's loop closes. A step's end bounds its work on its host by it, so
 	// a shutdown never waits on a host that cannot answer (see finishEnd). Nil never closes: a run with no loop, which an
 	// explicit Stop ends, is bounded by its caller's context alone.
@@ -750,6 +751,14 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 	var commit string
 	if r.writing {
 		commit = r.stepLoopCommit(ctx, head.Commit)
+		if isTaskGate(r.gateSource) {
+			check := r.taskGateCheck(ctx, row.LoopRound, commit)
+			if !check.OK || !sameTaskGate(checks, check) {
+				r.finish(ctx, stepLoopEndGateFailed, "", "could not restore reviewed gate: "+check.Detail)
+				return false
+			}
+			return r.endDoneReturn(ctx, row.LoopRound, json.RawMessage(row.Result), commit, head.Status, checks)
+		}
 	}
 	return r.judgeReturn(ctx, row.LoopRound, json.RawMessage(row.Result), commit, head.Status, checks)
 }
@@ -1279,6 +1288,12 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, valu
 		checks = append(checks, stepLoopRecord(round, c))
 		passed = passed && c.OK
 	}
+	if passed && isTaskGate(r.gateSource) {
+		r.beginGate()
+		check := r.taskGateCheck(ctx, round, commit)
+		r.endGate()
+		return append(checks, check), "", "", nil
+	}
 	if !passed || len(r.gate) == 0 {
 		r.setStage(store.StepStageChecks)
 		return checks, "", "", nil
@@ -1507,13 +1522,14 @@ func (r *stepRun) runDoneGate(ctx context.Context, round int) (gateResult, error
 // gateMoveOf).
 func (r *stepRun) doneGateRun(round int) gateRun {
 	return gateRun{
-		Argv: r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Base: r.start, Host: r.host,
+		placement: r.store,
+		Argv:      r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Base: r.start, Host: r.host,
 		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope, Gate: r.gateName,
-		Tail:   stepGateLogTail,
-		Ledger: gateLedger{ledger: r.store, load: r.hostLoad, logger: r.logger, now: r.now},
-		Live:   r.live,
-		Lost:   r.lost,
-		Move:   gateMoveOf(r.hosts, r.roots, r.host, r.gate, r.dir, r.roundCommit, r.stateDir),
+		Tail:      stepGateLogTail,
+		Ledger:    gateLedger{ledger: r.store, load: r.hostLoad, logger: r.logger, now: r.now},
+		Live:      r.live,
+		Lost:      r.lost,
+		Move:      gateMoveOf(r.hosts, r.roots, r.host, r.gate, r.dir, r.roundCommit, r.stateDir),
 		Run: store.ProcessRun{
 			Epic: r.epic, Task: r.task, Step: r.id, Gate: r.gateName, Round: round, Revision: r.roundCommit,
 			Output: fmt.Sprintf("step %s check %s round %d", r.id, stepLoopGateName, round),
@@ -1779,4 +1795,61 @@ func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
 		}
 	})
 	return acted
+}
+
+// Persist the lifecycle inputs with the step. Readoption has to recover
+// authority from the service, never from a model return or the workspace.
+const taskGateSource = "task-proof-v1:"
+
+func isTaskGate(source string) bool { return strings.HasPrefix(source, taskGateSource) }
+
+func (r *stepRun) taskGateCheck(ctx context.Context, round int, commit string) store.StepCheck {
+	check := store.StepCheck{Name: stepLoopGateName, Round: round}
+	var req TaskProofRequest
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(r.gateSource, taskGateSource)), &req); err != nil ||
+		req.Stage != TaskGate || req.Step != r.id || req.Task != r.task || req.Change != r.epic || req.Gate != r.gateName || req.Base != r.start {
+		check.Detail = "missing or inconsistent reviewed task gate"
+		return check
+	}
+	revision, err := stepGitResolve(ctx, r.host, r.dir, commit)
+	if err != nil {
+		check.Detail = err.Error()
+		return check
+	}
+	if head := stepGitHeadCheck(ctx, r.host, r.dir, revision); !head.OK {
+		check.Detail = head.Detail
+		return check
+	}
+	req.Candidate, req.Round = revision, int64(round)
+	plan, err := r.taskStages.TaskPlan(ctx, req)
+	var key string
+	if err == nil {
+		key, err = r.taskStages.RequireTaskProof(ctx, req, plan)
+	}
+	check.Detail = fmt.Sprintf("gate %s at %s proof %s", req.Gate, revision, key)
+	if err != nil {
+		check.Detail += ": " + err.Error()
+		return check
+	}
+	check.OK = true
+	return check
+}
+
+// HasTaskProofGate distinguishes a stored stage binding from a command.
+func HasTaskProofGate(row store.StepRow) bool { return isTaskGate(row.GateSource) }
+
+// TaskGateProved checks the last return against the actual worktree HEAD,
+// including returns that omitted the commit or named a symbolic revision.
+func TaskGateProved(row store.StepRow, head string) bool {
+	prefix := fmt.Sprintf("gate %s at %s proof stage-v1-", row.GateName, head)
+	return head != "" && slices.ContainsFunc(row.Checks, func(check store.StepCheck) bool {
+		return check.Round == row.LoopRound && check.Name == stepLoopGateName && check.OK &&
+			strings.HasPrefix(check.Detail, prefix)
+	})
+}
+
+func sameTaskGate(checks []store.StepCheck, check store.StepCheck) bool {
+	return slices.ContainsFunc(checks, func(prev store.StepCheck) bool {
+		return prev.Name == stepLoopGateName && prev.OK && prev.Detail == check.Detail
+	})
 }

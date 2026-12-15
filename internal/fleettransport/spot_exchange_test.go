@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -347,3 +348,55 @@ func syntheticPin(t *testing.T, root string) SSHResolver {
 	sourceOK(t, os.WriteFile(key.File, []byte("orrery-spot "+key.Key+"\n"), 0600))
 	return func(context.Context, string, fleet.Authority) (SSHKey, error) { return key, nil }
 }
+
+// TestServeEquipmentSSHRefusesNonProbes checks the origin restriction before
+// any process starts. The fake ssh executable leaves a marker if it runs, and
+// the pin file is valid, so only the equipment check can stop the request.
+func TestServeEquipmentSSHRefusesNonProbes(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "ran")
+	script := filepath.Join(dir, "ssh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch "+marker+"\nprintf S\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEquipmentOnlyTest"
+	file := filepath.Join(dir, "known_hosts")
+	if err := os.WriteFile(file, []byte("orrery-spot "+key+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pin := SSHKey{File: file, Key: key, Session: "session"}
+	for _, command := range []string{
+		remoteOwnerRead,
+		remoteSpotBootstrap,
+		remoteSpotBootstrap + " export",
+		remoteBootstrap,
+		remoteInstall,
+		remoteInstall + " ready",
+		remoteControl,
+		"ls /",
+	} {
+		req := SSHRequest{Host: "worker@host", Key: key, Session: pin.Session, Command: command}
+		err := ServeEquipmentSSH(t.Context(), script, pin, req, nil, refusedStream{t})
+		if !errors.Is(err, errRoute) {
+			t.Fatalf("equipment command %q: err = %v, want refusal", command, err)
+		}
+		if _, statErr := os.Stat(marker); statErr == nil {
+			t.Fatalf("equipment command %q started a process", command)
+		}
+	}
+}
+
+// refusedStream fails the test if any byte crosses a refused exchange.
+type refusedStream struct{ t *testing.T }
+
+func (s refusedStream) Read([]byte) (int, error) {
+	s.t.Error("refused exchange read the stream")
+	return 0, errRoute
+}
+
+func (s refusedStream) Write([]byte) (int, error) {
+	s.t.Error("refused exchange wrote the stream")
+	return 0, errRoute
+}
+
+func (refusedStream) Close() error { return nil }

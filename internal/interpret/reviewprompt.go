@@ -115,7 +115,7 @@ func closurePrompt(
 	body := slices.Concat(
 		[]string{
 			fmt.Sprintf("The change is %s..%s; this worktree is checked out at %s.", frozen, revision, revision),
-			"Owner decisions:",
+			"Recorded decisions by maker:",
 		},
 		decisions,
 		[]string{

@@ -6,6 +6,8 @@ package codex
 // model instructions. Step selects the restricted tool surface. A nil Tools permits the role's
 // default tools; an empty list permits none. DisallowedTools always takes precedence.
 type Config struct {
+	// ReconcileHistory checks for owner prompts carried from a previous process.
+	ReconcileHistory bool
 	// Drain reads the final spool of an exited holder. There is no server to finish setup or answer.
 	Drain           bool
 	Dir             string
