@@ -3,11 +3,17 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { App } from "../app";
 import type { Address } from "../router";
 import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext } from "./context";
-import { rowTarget, type Pane, type Workspace } from "./contracts";
+import { rowTarget, type Pane, type Target, type Workspace } from "./contracts";
 import { tabTitle } from "./labels";
 import { renderPaneContent } from "./panes";
-import type { RestoreConversation } from "./restore";
+import { restoreConversation, type RestoreConversation } from "./restore";
 import { connectTabs, describe, renderTabStrip, resolveRow, tabActions as TabActions, type StripProps } from "./tabs";
+
+interface HistoryEntry {
+  address: Address;
+  target: Target;
+}
+const unavailable = "Conversation unavailable. Try again after the list updates.";
 
 interface Session extends DesktopSession {
   restore?: RestoreConversation;
@@ -42,7 +48,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
     document.title = title;
     void controls.title(title);
   }, [title, !!w, controls]);
-  const history = useRef(new Map<string, {entries: Address[]; index: number}>());
+  const history = useRef(new Map<string, {entries: HistoryEntry[]; index: number}>());
   const selection = useRef({key:"", number:0});
   const key = active && selected ? selected.id + "/" + selected.selectedPane : "";
   if (selection.current.key !== key) selection.current = {key, number:selection.current.number+1};
@@ -62,15 +68,11 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
       };
       const result = (session.restore ?? resolve)(pane, app);
       const row = result.availability === "ready" ? result.row : undefined;
-      const stack = history.current.get(pane.id) ?? {entries:[addressOf(row)],index:0};
+      const stack = history.current.get(pane.id) ?? {entries:[{address:addressOf(row),target:pane.target}],index:0};
       if (row || pane.target.kind === "inbox") history.current.set(pane.id,stack);
-      const navigate = (address: Address) => {
-        const entry = address.entry;
-        const next = app.rows.find(r => entry?.kind === "session" ? r.kind === "session" && r.id === entry.id :
-          entry?.kind === "pane" && r.kind === "pane" && r.host === entry.host && r.id === entry.pane);
-        if (!next && (entry?.kind === "session" || entry?.kind === "pane")) return;
+      const navigate = (target: Target) => {
+        report(message => message === unavailable ? "" : message);
         update(p => {
-          const target = next ? rowTarget(next) : {kind:"inbox" as const};
           if (JSON.stringify(p.target) !== JSON.stringify(target)) {
             p.target = target;
             p.anchor = null;
@@ -80,17 +82,33 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
         });
       };
       const step = (delta: number) => {
-        const address = stack.entries[stack.index + delta];
-        if (address) { stack.index += delta; navigate(address); }
+        const saved = stack.entries[stack.index + delta];
+        if (!saved) return;
+        let target = saved.target;
+        if (target.kind === "pane" || target.kind === "session") {
+          const resolved = restoreConversation({...pane,target},app);
+          if (resolved.availability !== "ready") {
+            report(unavailable);
+            return;
+          }
+          target = rowTarget(resolved.row);
+        }
+        stack.index += delta;
+        navigate(target);
       };
       const local: ViewContext["history"] = {
-        address: row ? addressOf(row) : stack.entries[stack.index],
+        address: row ? addressOf(row) : stack.entries[stack.index].address,
         back: () => step(-1), forward: () => step(1),
         onAddress(address,mode) {
           if (!owns) return;
+          const entry = address.entry;
+          const next = app.rows.find(r => entry?.kind === "session" ? r.kind === "session" && r.id === entry.id :
+            entry?.kind === "pane" && r.kind === "pane" && r.host === entry.host && r.id === entry.pane);
+          if (!next && (entry?.kind === "session" || entry?.kind === "pane")) return;
+          const target: Target = next ? rowTarget(next) : {kind:"inbox"};
           if (mode === "push") stack.entries.splice(++stack.index);
-          stack.entries[stack.index] = address;
-          navigate(address);
+          stack.entries[stack.index] = {address,target};
+          navigate(target);
         },
       };
       if (selected === tab && pane.id === tab.selectedPane) {

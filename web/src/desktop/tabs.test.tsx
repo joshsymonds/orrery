@@ -152,3 +152,117 @@ test("DesktopTabs retained views share live inputs and only the active pane owns
   act(() => emit({...event,kind:"deactivated"}));
   assert.equal(root.querySelectorAll("[data-owner]").length,0);
 });
+
+// Let the serialized bridge promises drain before act flushes the render.
+function flushBridge() {
+  return new Promise<void>(resolve => {
+    const {port1,port2} = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      port2.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+}
+
+async function historyFixture(t: import("node:test").TestContext) {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(() => { render(null, root); removeTestDom(dom); });
+  const {app, bridge, state, commands} = fixture();
+  const [a,b,d] = ["A","B","D"].map((archiveId,i) => ({
+    ...app.rows[i], kind:"pane" as const, host:"original", id:"%"+i, archiveId,
+  }));
+  app.rows = [a,b,d];
+  const tab = newTab(rowTarget(a),[]);
+  tab.panes.push({...newTab(rowTarget(b),[]).panes[0],draft:"other pane"});
+  state.windows[0].tabs = [tab];
+  state.windows[0].selected = tab.id;
+  let reader!: import("./context").ViewContext;
+  const seen: typeof reader.pane.target[] = [];
+  const show = async (...rows: typeof app.rows) => {
+    app.rows = rows;
+    await act(async () => {
+      render(renderWorkspace(app,{bridge,content:({view}) => {
+        if (view.owner) {
+          reader = view;
+          seen.push(view.pane.target);
+        }
+        return <span/>;
+      }}),root);
+      await flushBridge();
+    });
+  };
+  await show(a,b,d);
+  const select = (row: typeof a, mode: "push" | "replace") => act(async () => {
+    reader.history.onAddress({view:"inbox",entry:{kind:"pane",host:row.host,pane:row.id}},mode);
+    await flushBridge();
+  });
+  const button = (direction: string) => root.querySelector<HTMLButtonElement>(`[aria-label="Go ${direction}"]`)!;
+  const go = (direction: string) => act(async () => { button(direction).click(); await flushBridge(); });
+  const panes = () => state.windows[0].tabs[0].panes;
+  const updates = () => commands.flatMap(c => c.kind === "update" ? [c.next.tabs[0].panes] : []);
+  return {a,b,d,show,select,go,button,panes,updates,seen,reader:()=>reader,root};
+}
+
+test("DesktopHistory Back rejects reused pane and recovers original session", async t => {
+  const h = await historyFixture(t);
+  const {a,b} = h;
+  await h.select(b,"push");
+  await act(async () => {
+    h.reader().onDraft("unfinished");
+    h.reader().onReading({entry:"message",offset:7});
+    await flushBridge();
+  });
+  const current = structuredClone(h.panes()[0]);
+  assert.equal(current.draft,"unfinished");
+  assert.deepEqual(current.anchor,{entry:"message",offset:7});
+  const count = h.updates().length;
+  const c = {...a,archiveId:"C"};
+  await h.show(c,b);
+  await h.go("back");
+  assert.equal(h.updates().length,count);
+  assert.match(h.root.querySelector('[role="alert"]')?.textContent ?? "",/unavailable/i);
+  assert.deepEqual(h.panes()[0],current);
+  assert.deepEqual(h.reader().pane.target,rowTarget(b));
+  assert.equal(h.button("back").disabled,false);
+  assert.equal(h.button("forward").disabled,true);
+  const recovered = {...a,kind:"session" as const,id:"A"};
+  await h.show(c,b,recovered);
+  await h.go("back");
+  assert.deepEqual(h.panes()[0].target,rowTarget(recovered));
+  assert.deepEqual(h.reader().history.address.entry,{kind:"session",id:"A"});
+  assert.equal(h.root.querySelector('[role="alert"]'),null);
+  await h.go("forward");
+  assert.deepEqual(h.panes()[0].target,rowTarget(b));
+});
+
+test("DesktopHistory Forward preserves durable session and pane isolation", async t => {
+  const h = await historyFixture(t);
+  const {a,b,d} = h;
+  const other = structuredClone(h.panes()[1]);
+  await h.select(b,"push");
+  await h.select(d,"replace");
+  await h.go("back");
+  assert.deepEqual(h.panes()[0].target,rowTarget(a));
+  const count = h.updates().length;
+  const c = {...d,archiveId:"C"};
+  const moved = {...d,host:"new",id:"%9"};
+  await h.show(a,b,c,moved,{...moved,id:"%10"});
+  await h.go("forward");
+  assert.equal(h.updates().length,count);
+  assert.match(h.root.querySelector('[role="alert"]')?.textContent ?? "",/unavailable/i);
+  assert.deepEqual(h.reader().pane.target,rowTarget(a));
+  assert.equal(h.button("forward").disabled,false);
+  await h.show(a,b,c,moved);
+  await h.go("forward");
+  assert.deepEqual(h.panes()[0].target,rowTarget(moved));
+  assert.deepEqual(h.reader().pane.target,rowTarget(moved));
+  for (const panes of h.updates()) {
+    assert.deepEqual(panes[1],other);
+    assert.notDeepEqual(panes[0].target,rowTarget(c));
+  }
+  for (const target of h.seen) assert.notDeepEqual(target,rowTarget(c));
+});
