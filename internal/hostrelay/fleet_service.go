@@ -402,8 +402,11 @@ func (a ApprovalSession) Deliver(
 		return fmt.Errorf("pin approval: %w", err)
 	}
 	var ack string
-	call := workerRequest{Approval: approvalFor(evidence), Fence: fence}
-	if err = a.client.exchange(ctx, a.link, "/approval", call, &ack, nil); err != nil {
+	data, err := MarshalApproval(evidence, fence)
+	if err != nil {
+		return err
+	}
+	if err = a.client.exchangeBytes(ctx, a.link, "/approval", data, &ack, nil); err != nil {
 		return fmt.Errorf("approval acknowledgement unavailable: %w", err)
 	}
 	if ack != want {
@@ -541,13 +544,27 @@ func (c WorkerClient) exchange(
 	transfer func(io.ReadWriter) error,
 ) (retErr error) {
 	data, err := json.Marshal(call)
-	if !c.activeSession(ctx, session) || err != nil || len(data) > workerRequestLimit(path) {
+	if err != nil {
+		return errFixed
+	}
+	return c.exchangeBytes(ctx, session, path, data, result, transfer)
+}
+
+func (c WorkerClient) exchangeBytes(
+	ctx context.Context,
+	session *workerSession,
+	path string,
+	data []byte,
+	result any,
+	transfer func(io.ReadWriter) error,
+) (retErr error) {
+	if !c.activeSession(ctx, session) || len(data) > workerRequestLimit(path) {
 		return errFixed
 	}
 	reader, writer := io.Pipe()
 	defer func() { retErr = errors.Join(retErr, reader.Close(), writer.Close()) }()
 	if transfer == nil {
-		if err = writer.Close(); err != nil {
+		if err := writer.Close(); err != nil {
 			return errFixed
 		}
 	}
@@ -770,6 +787,7 @@ func (c WorkerClient) Publish(ctx context.Context, generation, seq uint64, seale
 
 // Keep the negotiated approval payload independent of private policy types.
 type approvalMessage struct {
+	Projection    json.RawMessage    `json:"projection,omitempty"`
 	BindingSHA256 string             `json:"bindingSha256"`
 	Files         []string           `json:"files"`
 	Tools         []string           `json:"tools"`
@@ -835,8 +853,22 @@ type approvalPin struct {
 	Mode   uint32         `json:"mode"`
 }
 
+// MarshalApproval encodes the restricted exchange payload. The canonical projection
+// already carries every object, so send the large object list only once.
+func MarshalApproval(evidence fleetinstall.OccurrenceEvidence, fence *wire.Fence) ([]byte, error) {
+	if len(evidence.Projection) != 0 {
+		evidence.Scope.Objects = nil
+	}
+	data, err := json.Marshal(workerRequest{Approval: approvalFor(evidence), Fence: fence})
+	if err != nil {
+		return nil, fmt.Errorf("encode approval: %w", err)
+	}
+	return data, nil
+}
+
 func approvalFor(evidence fleetinstall.OccurrenceEvidence) *approvalMessage {
 	return &approvalMessage{
+		Projection:    evidence.Projection,
 		BindingSHA256: evidence.BindingSHA256,
 		Files:         evidence.Files,
 		Tools:         evidence.Tools,
@@ -866,6 +898,7 @@ func approvalFor(evidence fleetinstall.OccurrenceEvidence) *approvalMessage {
 }
 func (msg approvalMessage) evidence() fleetinstall.OccurrenceEvidence {
 	return fleetinstall.OccurrenceEvidence{
+		Projection:    msg.Projection,
 		BindingSHA256: msg.BindingSHA256,
 		Files:         msg.Files,
 		Tools:         msg.Tools,
@@ -911,6 +944,13 @@ func (s WorkerService) acceptApproval(ctx context.Context, call workerRequest) (
 		return nil, errFixed
 	}
 	evidence := call.Approval.evidence()
+	if len(evidence.Projection) != 0 {
+		projection, err := fleetinstall.DecodeProjection(evidence.Projection)
+		if err != nil || evidence.Scope.Objects != nil {
+			return nil, errFixed
+		}
+		evidence.Scope.Objects = projection.Scope.Objects
+	}
 	if err := s.Approve(ctx, s.binding, evidence, call.Fence); err != nil {
 		return nil, errFixed
 	}

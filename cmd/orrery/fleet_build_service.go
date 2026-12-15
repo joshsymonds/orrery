@@ -106,7 +106,7 @@ func (h workerHost) publication(
 		if err != nil {
 			return errWorkerRecord
 		}
-		release.Pins.Policy, release.Pins.Capabilities, err = site.Deployment.Pins()
+		release.Pins.Policy, release.Pins.Capabilities, err = site.PolicyPins()
 		if err != nil {
 			return errWorkerRecord
 		}

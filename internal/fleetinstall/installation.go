@@ -285,6 +285,8 @@ func (w Work) explicit(ctx context.Context, policy fleettransport.Policy) error 
 // SiteWork is read from protected destination state. Resolution is the
 // independently installed declaration and approved job pins, never a manifest.
 type SiteWork struct {
+	passive      bool
+	fixed        *CommandProjection
 	scopedPolicy *fleetv1.FleetComponent
 	// BuildBinding commits to private origin selectors omitted from the wire.
 	BuildBinding string
@@ -319,6 +321,9 @@ type Site struct {
 }
 
 func (site SiteWork) work(req *fleetv1.FleetRequest) (Work, error) {
+	if site.fixed != nil {
+		return site.fixedWork(req)
+	}
 	binding := site.Job.Binding
 	project, err := site.Deployment.Project(site.Origin, binding.Selection.Repository)
 	if err != nil {
@@ -332,9 +337,12 @@ func (site SiteWork) work(req *fleetv1.FleetRequest) (Work, error) {
 }
 
 func (site SiteWork) matches(grant fleettransport.Grant, route fleet.Route) bool {
+	if site.fixed != nil && !fleettransport.MatchesGrant(site.fixed.Fence, grant) {
+		return false
+	}
 	candidate, host := site.Candidate, site.Endpoint.Worker
 	lease := grant.Lease.GetLease()
-	return fleetinventory.Pinned(host) && candidate.RequestID == grant.Request.RequestId &&
+	return !site.passive && fleetinventory.Pinned(host) && candidate.RequestID == grant.Request.RequestId &&
 		candidate.Route == route && slices.Contains(candidate.Profile.Routes, route) &&
 		proto.Equal(candidate.Origin, grant.Request.Origin) && proto.Equal(candidate.Destination, host.Machine) &&
 		proto.Equal(lease.GetMachine(), host.Machine) && slices.Equal(candidate.DeviceIDs, lease.GetDeviceIds())

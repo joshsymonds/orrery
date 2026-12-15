@@ -482,7 +482,7 @@ func (i BuildInstallation) runtime(ctx context.Context, scope BuildScope) (Runti
 	if err != nil {
 		return Runtime{}, fmt.Errorf("read build deployment: %w", err)
 	}
-	release.Pins.Policy, release.Pins.Capabilities, err = site.Deployment.Pins()
+	release.Pins.Policy, release.Pins.Capabilities, err = site.PolicyPins()
 	return release, err
 }
 
@@ -786,7 +786,7 @@ func (s BuildService) verifyInventory(ctx context.Context, scope BuildScope, rec
 	if err != nil {
 		return err
 	}
-	release.Pins.Policy, release.Pins.Capabilities, err = record.Policy.Pins()
+	release.Pins.Policy, release.Pins.Capabilities, err = record.PolicyPins()
 	req := scope.Request
 	if err != nil || !equalBuild(release.Pins, scope.Pins) || !equalBuild(scope.Pins, record.Deployment.Pins) ||
 		!proto.Equal(req.GetPins().GetRunner(), scope.Pins.Runner) ||
@@ -798,7 +798,7 @@ func (s BuildService) verifyInventory(ctx context.Context, scope BuildScope, rec
 	if err != nil {
 		return err
 	}
-	if !record.Policy.supportsBuild(req, manifest) {
+	if len(record.Policy.Projects) > 0 && !record.Policy.supportsBuild(req, manifest) {
 		return errExport
 	}
 	return nil
