@@ -214,8 +214,8 @@ func TestNodeUnreachableQueuedHostCompletesOnReturn(t *testing.T) {
 }
 
 // TestNodeUnreachableControllerStartedWhileDownReAdopts starts a controller while b is unreachable. It leaves b's sessions and
-// the row of a host this controller does not run sessions on unsettled and unresumed. When b returns, it re-adopts b's sessions
-// at their stored offsets, and each line is stored once.
+// the row of a host this controller does not run sessions on unsettled and unresumed. It adopts the completed turn offline.
+// The stalled turn needs replay from b. When b returns, each line is stored once.
 func TestNodeUnreachableControllerStartedWhileDownReAdopts(t *testing.T) {
 	t.Parallel()
 	rig := newUnreachableRig(t)
@@ -230,6 +230,10 @@ func TestNodeUnreachableControllerStartedWhileDownReAdopts(t *testing.T) {
 		func(h store.EngineHistory) bool {
 			return len(h.Unfinished) == 1
 		})
+	waitUntil(t, engineOf(first), "the completed turn stored at its replay boundary", func() bool {
+		row, err := rig.s.EngineSession(t.Context(), done)
+		return err == nil && row.State == "done" && row.ReplayFrom == row.Consumed
+	})
 	donePID, stallPID := fakePID(t, doneDir), fakePID(t, stallDir)
 	first.Close()
 	requireProcessRunning(t, donePID)
@@ -249,42 +253,70 @@ func TestNodeUnreachableControllerStartedWhileDownReAdopts(t *testing.T) {
 
 	sink := &fakeSink{}
 	down := rig.manager(t, sink)
-	if err := down.Reconcile(t.Context()); err != nil {
-		t.Fatalf("Reconcile while b is unreachable: %v", err)
-	}
-	requireRows(t, before, engineRowsOf(t, rig.s, ids...))
-	requireProcessRunning(t, donePID)
-	requireProcessRunning(t, stallPID)
-	if live := down.Live(); len(live) != 0 {
-		t.Fatalf("sessions live while b is unreachable: %v, want none", live)
-	}
-	if got := sink.got(); len(got) != 0 {
-		t.Fatalf("notices while b is unreachable = %+v, want none", got)
-	}
-	if n := stdinLinesWith(t, stallDir, resumePrompt); n != 0 {
-		t.Fatalf("the stalled session was resumed while b is unreachable: %d resume prompts", n)
-	}
-	if n := countRows(t, rig.path, "engine_text"); n != 1 {
-		t.Fatalf("unfinished text rows while b is unreachable = %d, want the stalled block's 1", n)
-	}
-	reach, err := down.Reach(t.Context(), done)
-	if err != nil {
-		t.Fatalf("Reach of session %s while b is unreachable: %v", done, err)
-	}
-	if reach.Host != "b" || reach.Reachable {
-		t.Fatalf("Reach of session %s while b is unreachable = %+v, want host b unreachable", done, reach)
-	}
-	reach, err = down.Reach(t.Context(), unknown)
-	if err != nil {
-		t.Fatalf("Reach of the row of host c: %v", err)
-	}
-	if reach.Host != "c" || reach.Reachable {
-		t.Fatalf("Reach of the row of host c = %+v, want host c unreachable", reach)
+	if !t.Run("offline-adoption-order", func(t *testing.T) {
+		// The host watch takes each session lock before adopting its row. Hold both
+		// through the first observation regardless of which row it reads first.
+		func() {
+			defer down.unlockSession(done, down.lockSession(done))
+			defer down.unlockSession(stalled, down.lockSession(stalled))
+			if err := down.Reconcile(t.Context()); err != nil {
+				t.Fatalf("Reconcile while b is unreachable: %v", err)
+			}
+			live := down.Live()
+			if len(live) != 0 {
+				t.Fatalf("sessions live before adoption: %v, want none", live)
+			}
+			t.Logf("pre-adoption Live=%v", live)
+		}()
+
+		// Only the finished turn can go live without replay from b. The stalled
+		// turn's follow must wait for its unfinished output before registering.
+		if row := before[stalled]; row.ReplayFrom >= row.Consumed {
+			t.Fatalf("stalled turn needs replay, got offsets %d..%d", row.ReplayFrom, row.Consumed)
+		}
+		waittest.Until(t, nil, "completed turn live and stalled turn awaiting replay offline", func() bool {
+			return slices.Contains(down.Live(), done) && down.awaitingAttach(stalled)
+		})
+		live := down.Live()
+		if !slices.Equal(live, []string{done}) || down.awaitingAttach(unknown) {
+			t.Fatalf("offline Live=%v, want only %s and no adoption of %s", live, done, unknown)
+		}
+		requireRows(t, before, engineRowsOf(t, rig.s, ids...))
+		requireProcessRunning(t, donePID)
+		requireProcessRunning(t, stallPID)
+		if got := sink.got(); len(got) != 0 {
+			t.Fatalf("notices while b is unreachable = %+v, want none", got)
+		}
+		resumes := stdinLinesWith(t, stallDir, resumePrompt)
+		if resumes != 0 {
+			t.Fatalf("the stalled session was resumed while b is unreachable: %d resume prompts", resumes)
+		}
+		if n := countRows(t, rig.path, "engine_text"); n != 1 {
+			t.Fatalf("unfinished text rows while b is unreachable = %d, want the stalled block's 1", n)
+		}
+		reach, err := down.Reach(t.Context(), done)
+		if err != nil {
+			t.Fatalf("Reach of session %s while b is unreachable: %v", done, err)
+		}
+		if reach.Host != "b" || reach.Reachable {
+			t.Fatalf("Reach of session %s while b is unreachable = %+v, want host b unreachable", done, reach)
+		}
+		reach, err = down.Reach(t.Context(), unknown)
+		if err != nil {
+			t.Fatalf("Reach of the row of host c: %v", err)
+		}
+		if reach.Host != "c" || reach.Reachable {
+			t.Fatalf("Reach of the row of host c = %+v, want host c unreachable", reach)
+		}
+		t.Logf("offline-adoption Live=%v, awaiting replay=[%s], excluded host c session %s, no resume (prompts=%d)", live, stalled, unknown, resumes)
+	}) {
+		return
 	}
 
-	// b returns. Its first report after the silence is its return, and the controller re-adopts b's sessions on its own.
+	// When b returns, the stalled session can finish replay and go live.
 	rig.fleet.RestartAgent(t, "b")
-	waittest.Until(t, nil, "the controller re-adopts the sessions on b", func() bool {
+	rig.fleet.WaitReach(t, "b", true)
+	waittest.Until(t, nil, "both sessions live after b returns", func() bool {
 		live := down.Live()
 		return slices.Contains(live, done) && slices.Contains(live, stalled)
 	})
