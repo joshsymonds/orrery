@@ -125,7 +125,12 @@
 
 .dt-bar .dt-tab[data-pinned] { min-width:46px; width:auto; }
 .dt-bar .dt-tab [role=tab] svg { display:block; }
-.dt-bar button.dt-undo { right:50%; transform:translateX(50%); height:auto; }
+/* Fit the transient action in the gap between the composer and strip. */
+.dt-bar button.dt-undo {
+  bottom:calc(100% + 3px); right:50%; transform:translateX(50%);
+  height:28px; padding:0 12px; line-height:1.1; white-space:nowrap;
+}
+.dt-bar button.dt-undo:hover:not(:disabled) { background:var(--o-surface-pressed); }
 
 .dt-bar > button { flex:none; white-space:nowrap; }
 .dt-bar > button[aria-label="Search open tabs"] { gap:4px; padding-inline:5px; font:var(--o-type-small); }

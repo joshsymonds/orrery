@@ -40,10 +40,13 @@ const scenario: Scenario = {
         const bounds = bar.getBoundingClientRect();
         const selected = bar.querySelector(".dt-tab:has([aria-selected=true])");
         const popups = [...bar.querySelectorAll(".dt-popup, .dt-undo")];
+        const undo = bar.querySelector(".dt-undo")?.getBoundingClientRect();
+        const inputs = [...document.querySelectorAll(".dt-view:not([hidden]) .dock-input")];
         return Math.abs(bounds.bottom - innerHeight) <= 1 &&
           document.querySelector(".dt-stage")!.getBoundingClientRect().bottom <= bounds.top + 1 &&
           document.querySelector(".dt-usage")!.getBoundingClientRect().top === 0 &&
           (!selected || (getComputedStyle(selected).outlineStyle === "solid" && getComputedStyle(selected).boxShadow !== "none")) &&
+          (!undo || inputs.every(input => input.getBoundingClientRect().bottom <= undo.top)) &&
           popups.every(el => el.getBoundingClientRect().bottom <= bounds.top && el.getBoundingClientRect().top >= 0);
       });
       if (!layout) throw Error("Bottom tabs, selection or popup bounds at " + name);
