@@ -28,9 +28,10 @@ type projectReader interface {
 }
 
 type contextFacts struct {
-	graph   proofGraph
-	entries []*contextEntry
-	charged map[string]bool
+	projects map[[2]string][]*contextEntry
+	graph    proofGraph
+	entries  []*contextEntry
+	charged  map[string]bool
 }
 
 func (view *proofView) contextPage(ctx context.Context, page *v1.ProofsGetResponse) (*v1.ProofsGetResponse, error) {
@@ -60,8 +61,9 @@ func (view *proofView) contextPage(ctx context.Context, page *v1.ProofsGetRespon
 		return nil, err
 	}
 	facts := contextFacts{
-		graph:   proofGraph{tx: view.tx, q: view.q, nodes: map[string]*proof.Record{}},
-		charged: map[string]bool{},
+		projects: make(map[[2]string][]*contextEntry),
+		graph:    proofGraph{tx: view.tx, q: view.q, nodes: map[string]*proof.Record{}},
+		charged:  map[string]bool{},
 	}
 	for _, row := range rows {
 		record, readErr := view.entry(ctx, row)
@@ -244,10 +246,35 @@ func (f *contextFacts) project(
 	if !ok {
 		return nil
 	}
-	head := &v1.ProofsGetResponse_Identity{Candidate: consumer.Scope.Candidate}
+	// The transaction fixes epic inputs and the page fixes the section. Each
+	// receiver still goes through authority checks and receives its own entry.
+	key := [2]string{epic.ID, consumer.Scope.Candidate}
+	entries, found := f.projects[key]
+	if !found {
+		entries, err = view.projectEntries(ctx, reader, epic, key[1], section)
+		if err != nil {
+			return err
+		}
+		f.projects[key] = entries
+	}
+	for _, entry := range entries {
+		clone := proto.CloneOf(entry)
+		clone.Consumer = consumer
+		f.entries = append(f.entries, clone)
+	}
+	return nil
+}
+
+func (view *proofView) projectEntries(
+	ctx context.Context,
+	reader projectReader,
+	epic ChangeRow,
+	candidate, section string,
+) ([]*contextEntry, error) {
+	head := &v1.ProofsGetResponse_Identity{Candidate: candidate}
 	rounds, err := readIntegrateRounds(ctx, view.q, epic.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, round := range rounds {
 		if round.Head == head.Candidate {
@@ -262,13 +289,9 @@ func (f *contextFacts) project(
 	}
 	entries, err := reader.ProofProject(ctx, epic, head, section)
 	if err != nil {
-		return fmt.Errorf("resolve context: %w", err)
+		return nil, fmt.Errorf("resolve context: %w", err)
 	}
-	for _, entry := range entries {
-		entry.Consumer = consumer
-		f.entries = append(f.entries, entry)
-	}
-	return nil
+	return entries, nil
 }
 
 func (f *contextFacts) add(section string, record *proof.Record, consumer *proofConsumer) {
@@ -574,8 +597,8 @@ func (g *proofGraph) contextOwner(ctx context.Context, scope *proofScope, stage 
 	if err != nil {
 		return nil, proofLookupError(err)
 	}
-	if err = g.loadPolicy(ctx, epic.Host); err != nil {
-		return nil, err
+	if policyErr := g.loadPolicy(ctx, epic.Host); policyErr != nil {
+		return nil, policyErr
 	}
 	if g.policy == nil {
 		return nil, proof.ErrStale
@@ -599,28 +622,36 @@ func (g *proofGraph) contextOwner(ctx context.Context, scope *proofScope, stage 
 		if scanErr := rows.Scan(&data); scanErr != nil {
 			return nil, fmt.Errorf("context activation: %w", scanErr)
 		}
-		var spec proof.ActivationSpec
-		if json.Unmarshal(data, &spec) != nil {
-			return nil, proof.ErrIntegrity
-		}
-		a, freezeErr := proof.FreezeActivation(spec)
-		if freezeErr != nil {
-			return nil, proof.ErrIntegrity
-		}
-		for _, binding := range policy.Bindings {
-			key := proof.StageKey{Activation: a, Stage: binding.Stage, Gate: binding.Gate}
-			if key.Key() != stage {
-				continue
-			}
-			candidate := &stageOwner{key: key, spec: spec}
-			if !proto.Equal(candidate.scope(), scope) {
-				return nil, proof.ErrForbidden
-			}
-			return candidate, nil
+		candidate, lookup := registeredContext(data, policy, scope, stage)
+		if lookup != nil || candidate != nil {
+			return candidate, lookup
 		}
 	}
 	if err = rows.Err(); err != nil {
 		return nil, fmt.Errorf("context registrations: %w", err)
 	}
 	return nil, proof.ErrStale
+}
+
+func registeredContext(data []byte, policy proof.StagePolicy, scope *proofScope, stage string) (*stageOwner, error) {
+	var spec proof.ActivationSpec
+	if json.Unmarshal(data, &spec) != nil {
+		return nil, proof.ErrIntegrity
+	}
+	a, freezeErr := proof.FreezeActivation(spec)
+	if freezeErr != nil {
+		return nil, proof.ErrIntegrity
+	}
+	for _, binding := range policy.Bindings {
+		key := proof.StageKey{Activation: a, Stage: binding.Stage, Gate: binding.Gate}
+		if key.Key() != stage {
+			continue
+		}
+		candidate := &stageOwner{key: key, spec: spec}
+		if !proto.Equal(candidate.scope(), scope) {
+			return nil, proof.ErrForbidden
+		}
+		return candidate, nil
+	}
+	return nil, nil
 }

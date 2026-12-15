@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -104,4 +105,39 @@ func TestSelectionInventoryLiveContext(t *testing.T) {
 	f.read(t, req)
 	proofExec(t, f.store, "UPDATE epic_node_runs SET attempt=3 WHERE epic=?", s.Change)
 	f.deny(t, new(traceAccess).access(), req, proof.ErrStale)
+}
+
+type countingProjectReader struct {
+	traceAccess
+	calls int
+}
+
+func (r *countingProjectReader) ProofProject(
+	_ context.Context,
+	_ ChangeRow,
+	_ *v1.ProofsGetResponse_Identity,
+	_ string,
+) ([]*contextEntry, error) {
+	r.calls++
+	return []*contextEntry{{Reason: "project"}}, nil
+}
+
+func TestInventoryProjectRead(t *testing.T) {
+	f, _ := traceStore(t)
+	f.append(t, f.submission("inventory", 0, f.definitions(t)...))
+	req := f.root()
+	req.Selector = &v1.ProofsGetRequest_Context{Context: &v1.ProofsGetRequest_ContextSelector{Section: "comparisons"}}
+	reader := new(countingProjectReader)
+	access := reader.access()
+	access.Authorizer = reader
+	for i := 1; i <= 2; i++ {
+		page, err := f.store.ReadProofs(t.Context(), access, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries := page.Context.Entries
+		if reader.calls != i || len(entries) != 2 || entries[0].Consumer.ConsumerId == entries[1].Consumer.ConsumerId {
+			t.Fatalf("read %d: %d project queries for %d consumers", i, reader.calls, len(entries))
+		}
+	}
 }

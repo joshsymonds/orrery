@@ -662,9 +662,7 @@ func (d ProofStageDriver) RunBinding(
 	rows []proof.StageProgress,
 ) error {
 	key := auth.Access.Stage
-	frozen, err := proof.FreezeActivation(spec)
-	if err != nil || frozen != key.Activation || key.Stage != binding.Stage || key.Gate != binding.Gate ||
-		pin.SHA256 != spec.DeclarationDigest {
+	if !matchesBinding(key, spec, binding, pin) {
 		return proof.ErrStale
 	}
 	revision := func(r proof.AgreementRevision) *v1.ProofRecord_Agreement {
@@ -690,7 +688,10 @@ func (d ProofStageDriver) RunBinding(
 	inventory := StageInventory{Binding: binding}
 	inventory.Floor.Released = releasedBinding(binding, spec)
 	var pending []error
-	discovery := d.inventoryDiscovery()
+	var discovery proof.StageDiscovery = d.StageService
+	if d.Inventory != nil {
+		discovery = d.Inventory()
+	}
 	for _, ob := range pin.Effective.Obligations {
 		phase := slices.IndexFunc(
 			ob.Scope.Phases,
@@ -862,9 +863,8 @@ func releasedBinding(binding proof.StageBinding, spec proof.ActivationSpec) bool
 	return binding.Scope.AfterRelease || len(spec.Delivery) > 0
 }
 
-func (d ProofStageDriver) inventoryDiscovery() proof.StageDiscovery {
-	if d.Inventory != nil {
-		return d.Inventory()
-	}
-	return d.StageService
+func matchesBinding(key proof.StageKey, spec proof.ActivationSpec, binding proof.StageBinding, pin proof.Pin) bool {
+	frozen, err := proof.FreezeActivation(spec)
+	return err == nil && frozen == key.Activation && key.Stage == binding.Stage && key.Gate == binding.Gate &&
+		pin.SHA256 == spec.DeclarationDigest
 }

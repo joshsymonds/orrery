@@ -941,8 +941,8 @@ func (inv *RecipeInventory) DiscoverStage(
 		return proof.ResolvedInputs{}, err
 	}
 	if inv.first == nil {
-		if err := project.Isolate(ctx); err != nil {
-			return proof.ResolvedInputs{}, err
+		if isolateErr := project.Isolate(ctx); isolateErr != nil {
+			return proof.ResolvedInputs{}, isolateErr
 		}
 		project.inventory = make(discoveryResults)
 		inv.first = &project
