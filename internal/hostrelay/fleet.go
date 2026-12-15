@@ -171,15 +171,6 @@ func (r *Relay) ownerHandler(
 		end := stream.onStop(cancel)
 		defer end()
 		defer stream.abort()
-		if req.URL.RawQuery == "build" {
-			stream.server = false
-			select {
-			case r.builds(pin.Binding.Worker.Name) <- stream:
-			case <-stream.done:
-			}
-			<-stream.done
-			return
-		}
 		if req.URL.RawQuery == "link" {
 			<-stream.done
 			return
@@ -202,7 +193,7 @@ func (r *Relay) fixedHandler(next http.Handler) http.Handler {
 		peer, ok := req.Context().Value(socketKey{}).(*peerConn)
 		if !ok || req.Method != fixedMethod || req.URL.Path != fixedPath || req.Body != http.NoBody ||
 			req.Header.Get("Upgrade") != "orrery-owner" ||
-			(req.URL.RawQuery != "" && req.URL.RawQuery != "link" && req.URL.RawQuery != "build") || req.Header.Values(protocol.HeaderSession) != nil ||
+			(req.URL.RawQuery != "" && req.URL.RawQuery != "link") || req.Header.Values(protocol.HeaderSession) != nil ||
 			req.Header.Values(protocol.HeaderHost) != nil {
 			w.WriteHeader(http.StatusForbidden)
 			return
