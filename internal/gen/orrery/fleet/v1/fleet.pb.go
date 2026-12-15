@@ -2772,7 +2772,9 @@ type FileSpec struct {
 	// The permission that write and mkdir-all use.
 	Perm uint32 `protobuf:"varint,8,opt,name=perm,proto3" json:"perm,omitempty"`
 	// The method to call, as the node protocol's FileOp names it.
-	Operation     FileOperation `protobuf:"varint,9,opt,name=operation,proto3,enum=orrery.fleet.v1.FileOperation" json:"operation,omitempty"`
+	Operation FileOperation `protobuf:"varint,9,opt,name=operation,proto3,enum=orrery.fleet.v1.FileOperation" json:"operation,omitempty"`
+	// A rooted read with a byte limit fails before returning a larger file. Zero reads the whole file.
+	MaxBytes      uint32 `protobuf:"varint,10,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2861,6 +2863,13 @@ func (x *FileSpec) GetOperation() FileOperation {
 		return x.Operation
 	}
 	return FileOperation_FILE_OPERATION_UNSPECIFIED
+}
+
+func (x *FileSpec) GetMaxBytes() uint32 {
+	if x != nil {
+		return x.MaxBytes
+	}
+	return 0
 }
 
 // GateLaunch names the gate child a gate_launch Work starts under a holder on the host.
@@ -10557,7 +10566,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x12\n" +
 	"\x04argv\x18\x02 \x03(\tR\x04argv\"5\n" +
 	"\x04File\x12-\n" +
-	"\x04file\x18\x01 \x01(\v2\x19.orrery.fleet.v1.FileSpecR\x04file\"\xe8\x01\n" +
+	"\x04file\x18\x01 \x01(\v2\x19.orrery.fleet.v1.FileSpecR\x04file\"\x85\x02\n" +
 	"\bFileSpec\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12\n" +
 	"\x04root\x18\x03 \x01(\tR\x04root\x12\x12\n" +
@@ -10566,7 +10575,9 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\apattern\x18\x06 \x01(\tR\apattern\x12\x12\n" +
 	"\x04data\x18\a \x01(\fR\x04data\x12\x12\n" +
 	"\x04perm\x18\b \x01(\rR\x04perm\x12<\n" +
-	"\toperation\x18\t \x01(\x0e2\x1e.orrery.fleet.v1.FileOperationR\toperationJ\x04\b\x01\x10\x02R\x02op\";\n" +
+	"\toperation\x18\t \x01(\x0e2\x1e.orrery.fleet.v1.FileOperationR\toperation\x12\x1b\n" +
+	"\tmax_bytes\x18\n" +
+	" \x01(\rR\bmaxBytesJ\x04\b\x01\x10\x02R\x02op\";\n" +
 	"\n" +
 	"GateLaunch\x12-\n" +
 	"\x04gate\x18\x01 \x01(\v2\x19.orrery.fleet.v1.GateSpecR\x04gate\"\xa1\x02\n" +

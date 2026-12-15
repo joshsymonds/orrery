@@ -100,6 +100,11 @@ func (a *Agent) file(ctx context.Context, spec *fleetv1.FileSpec, result *fleetv
 	if spec == nil {
 		return errors.New("node: file op names no file spec")
 	}
+	// The node's private state is an authorized scratch parent. Never let
+	// the local OS choose a global temp directory for a remote operation.
+	if spec.GetOperation() == fleetv1.FileOperation_FILE_OPERATION_MKDIR_TEMP && spec.GetPath() == "" {
+		spec = &fleetv1.FileSpec{Operation: spec.GetOperation(), Path: a.cfg.StateDir, Pattern: spec.GetPattern()}
+	}
 	if err := a.checkFile(spec); err != nil {
 		return err
 	}
@@ -184,7 +189,7 @@ func (a *Agent) readFile(ctx context.Context, spec *fleetv1.FileSpec) (*fleetv1.
 		data, err := files.ReadFile(ctx, spec.GetPath())
 		return &fleetv1.FileAnswer{Data: data}, fileErr(err)
 	case fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED:
-		data, err := files.ReadRooted(ctx, spec.GetRoot(), spec.GetName())
+		data, err := files.ReadRootedLimit(spec.GetRoot(), spec.GetName(), spec.GetMaxBytes())
 		return &fleetv1.FileAnswer{Data: data}, fileErr(err)
 	case fleetv1.FileOperation_FILE_OPERATION_STAT:
 		return infoAnswer(files.Stat(ctx, spec.GetPath()))

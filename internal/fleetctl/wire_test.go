@@ -1,6 +1,7 @@
 package fleetctl
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -8,8 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -28,7 +31,7 @@ func wireFingerprints() map[uint32]string {
 		4: "da93dd401102b8e187cf5bd4e5866ee71d6d95bbb490efe94fef77d5010a8864",
 		5: "111245a3f5255eaf520bfadd329cb5ab7ee8e413b28862b616bca5fbf8d7e638",
 		6: "2146667a34259de9496397474e91749b5bf9f89dc07696894a5aaa1554ac5774",
-		7: "f1003c9456233867404f20d30ff9a2e1c671c1366b8c726c3197ed58d0bf2534",
+		7: "ad20fa8422c6adb51997cc499d6848564df82368c70f1a6a78b81cf5b747d05e",
 	}
 }
 
@@ -137,4 +140,79 @@ func TestFleetProtocolCoversWire(t *testing.T) {
 		prefixed := func(seq int64) (string, error) { return "x" + strconv.FormatInt(seq, 10), nil }
 		reportsChange(t, changed, prefixed)
 	})
+}
+
+// fieldOf returns the field of the generated fleet proto's message named message that is named field, and fails the test
+// when the message or the field is missing.
+func fieldOf(t *testing.T, message, field string) protoreflect.FieldDescriptor {
+	t.Helper()
+	msg := fleetv1.File_orrery_fleet_v1_fleet_proto.Messages().ByName(protoreflect.Name(message))
+	if msg == nil {
+		t.Fatalf("the fleet proto has no message %s", message)
+	}
+	fd := msg.Fields().ByName(protoreflect.Name(field))
+	if fd == nil {
+		t.Fatalf("the fleet proto's %s has no field %s", message, field)
+	}
+	return fd
+}
+
+// TestFleetR9_CombinedWire checks the joined fleet wire: FleetReadings.process_scope_id is field 15 and a string, and
+// FileSpec.max_bytes is field 10 and a uint32. Both round trip through protobuf with nonzero values, and the wire they
+// make verifies against the fingerprint of FleetProtocolVersion, which it logs.
+func TestFleetR9_CombinedWire(t *testing.T) {
+	t.Parallel()
+	scope := fieldOf(t, "FleetReadings", "process_scope_id")
+	if scope.Number() != 15 || scope.Kind() != protoreflect.StringKind {
+		t.Fatalf("process_scope_id is field %d of kind %v, want field 15 of kind string", scope.Number(), scope.Kind())
+	}
+	limit := fieldOf(t, "FileSpec", "max_bytes")
+	if limit.Number() != 10 || limit.Kind() != protoreflect.Uint32Kind {
+		t.Fatalf("max_bytes is field %d of kind %v, want field 10 of kind uint32", limit.Number(), limit.Kind())
+	}
+
+	readings := &fleetv1.FleetReadings{ProcessScopeId: "scope-r9"}
+	raw, err := proto.Marshal(readings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTag := protowire.AppendTag(nil, 15, protowire.BytesType)
+	if !bytes.HasPrefix(raw, wantTag) {
+		t.Fatalf("process_scope_id encodes as % x, want the tag % x of field 15", raw, wantTag)
+	}
+	var gotReadings fleetv1.FleetReadings
+	if err = proto.Unmarshal(raw, &gotReadings); err != nil {
+		t.Fatal(err)
+	}
+	if gotReadings.GetProcessScopeId() != "scope-r9" {
+		t.Fatalf("process_scope_id round trips as %q, want %q", gotReadings.GetProcessScopeId(), "scope-r9")
+	}
+
+	spec := &fleetv1.FileSpec{Operation: fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED, MaxBytes: 4096}
+	raw, err = proto.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSpec := protowire.AppendVarint(protowire.AppendTag(nil, 10, protowire.VarintType), 4096)
+	if !bytes.Contains(raw, wantSpec) {
+		t.Fatalf("max_bytes encodes in % x, want % x of field 10", raw, wantSpec)
+	}
+	var gotSpec fleetv1.FileSpec
+	if err = proto.Unmarshal(raw, &gotSpec); err != nil {
+		t.Fatal(err)
+	}
+	if gotSpec.GetMaxBytes() != 4096 || gotSpec.GetOperation() != spec.GetOperation() {
+		t.Fatalf("FileSpec round trips as %v, want max_bytes 4096 and operation %v", &gotSpec, spec.GetOperation())
+	}
+
+	fd := protodesc.ToFileDescriptorProto(fleetv1.File_orrery_fleet_v1_fleet_proto)
+	if err = checkWire(protocol.FleetProtocolVersion, fd, inboxIDForm); err != nil {
+		t.Fatalf("the combined wire does not verify: %v", err)
+	}
+	fingerprint, err := wireFingerprint(fd, inboxIDForm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("combined fleet wire verified at FleetProtocolVersion %d, fingerprint %s", protocol.FleetProtocolVersion,
+		fingerprint)
 }

@@ -3,6 +3,7 @@ package node
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -145,5 +146,46 @@ func TestNodeV2OpsRefusesAboveRootsBeyondClaudeSettings(t *testing.T) {
 	v2Refused(t, v2File(t, f.agent, &fleetv1.FileSpec{Operation: fileOpRemove, Path: settings}))
 	if _, err := os.Stat(settings); err != nil {
 		t.Fatalf("refused remove took %s: %v", settings, err)
+	}
+}
+
+// TestFleetR9_RootedLimit shows the bounded rooted read through the agent's node fixture: a zero limit and an exact limit
+// both read the whole file, a larger file fails without returning its bytes, a symlink is answered as not regular, and a
+// root the agent does not allow is refused with a limit as without one.
+func TestFleetR9_RootedLimit(t *testing.T) {
+	f := startReadAboveRoots(t)
+	const contents = "contents"
+	if err := os.WriteFile(filepath.Join(f.root, "file"), []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("file", filepath.Join(f.root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	rooted := func(root, name string, limit uint32) *fleetv1.FileSpec {
+		return &fleetv1.FileSpec{Operation: fileOpReadRooted, Root: root, Name: name, MaxBytes: limit}
+	}
+
+	for _, limit := range []uint32{0, uint32(len(contents))} {
+		res := v2File(t, f.agent, rooted(f.root, "file", limit))
+		if !res.GetOk() || string(res.GetFile().GetData()) != contents {
+			t.Fatalf("a limit of %d answered %v, want the whole file", limit, res)
+		}
+	}
+
+	over := v2File(t, f.agent, rooted(f.root, "file", uint32(len(contents))-1))
+	if over.GetOk() || len(over.GetFile().GetData()) != 0 || strings.Contains(over.GetDetail(), contents) {
+		t.Fatalf("an overflowing file answered %v, want a failure that returns no bytes", over)
+	}
+
+	link := v2File(t, f.agent, rooted(f.root, "link", uint32(len(contents))))
+	if link.GetFile().GetError() != fleetv1.FileErrno_FILE_ERRNO_NOT_REGULAR || len(link.GetFile().GetData()) != 0 {
+		t.Fatalf("a symlink answered %v, want NOT_REGULAR and no bytes", link)
+	}
+
+	for _, spec := range []*fleetv1.FileSpec{
+		rooted(f.managed, "managed-settings.json", 64),
+		rooted(f.home, "private", 64),
+	} {
+		v2Refused(t, v2File(t, f.agent, spec))
 	}
 }
