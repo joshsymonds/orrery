@@ -120,7 +120,7 @@ func runWithBinaries(m *testing.M) int {
 	// The write end stays open until the test binary exits, which is what ends the reaper's wait.
 	defer runtime.KeepAlive(reaperStdin)
 	// The isolation comes next: it unsets every ORRERY_ variable, and the test's own ones are set after it.
-	guardLog, err := isolateFromHost(dir)
+	guard, err := isolateFromHost(dir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "isolate the tests from the host: %v\n", err)
 		return 1
@@ -153,64 +153,34 @@ func runWithBinaries(m *testing.M) int {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1
 	}
-	code := m.Run()
-	if calls, readErr := os.ReadFile(guardLog); readErr == nil && len(calls) > 0 {
-		fmt.Fprintf(os.Stderr, "a test ran claude from PATH, not a fake; the guard recorded:\n%s", calls)
-		return 1
-	}
-	return code
+	return guard.Check(m.Run())
 }
 
-// isolateFromHost keeps every process a test starts away from the developer's own claude and orreryd. It runs before
-// any test, so it may set the process environment. XDG_RUNTIME_DIR becomes a directory under dir, where no orreryd
-// listens, and the ORRERY_ variables and NOTIFY_SOCKET are unset, so no orrery or orreryd finds the live daemon's
-// socket. XDG_CONFIG_HOME, XDG_STATE_HOME and XDG_DATA_HOME become empty directories under dir, so a process whose test
-// names none of its own reads no hosts.toml, roles or store of the machine. PATH starts with a directory under dir whose
-// claude records its arguments in the returned log and exits 97, so a process that looks claude up on PATH, rather than
-// running a test's fake, reaches the guard and not the real claude. A test's own fake leads PATH ahead of it where the
-// test puts it there.
-func isolateFromHost(dir string) (string, error) {
-	runtime := filepath.Join(dir, "runtime")
-	guard := filepath.Join(dir, "guard")
-	homes := map[string]string{
-		"XDG_CONFIG_HOME": filepath.Join(dir, "config"),
-		"XDG_STATE_HOME":  filepath.Join(dir, "state"),
-		"XDG_DATA_HOME":   filepath.Join(dir, "data"),
-	}
-	for name, d := range homes {
+// isolateFromHost keeps test processes away from the developer's daemon, store and providers.
+// Run it before setting any of the suite's own ORRERY_ variables.
+func isolateFromHost(dir string) (exectest.ProviderGuard, error) {
+	for name, subdir := range map[string]string{
+		"XDG_RUNTIME_DIR": "runtime",
+		"XDG_STATE_HOME":  "state",
+		"XDG_DATA_HOME":   "data",
+	} {
+		d := filepath.Join(dir, subdir)
 		if err := os.Mkdir(d, 0o700); err != nil {
-			return "", fmt.Errorf("make %s: %w", d, err)
+			return exectest.ProviderGuard{}, fmt.Errorf("make %s: %w", d, err)
 		}
 		if err := os.Setenv(name, d); err != nil {
-			return "", fmt.Errorf("set %s: %w", name, err)
+			return exectest.ProviderGuard{}, fmt.Errorf("set %s: %w", name, err)
 		}
-	}
-	for _, d := range []string{runtime, guard} {
-		if err := os.Mkdir(d, 0o700); err != nil {
-			return "", fmt.Errorf("make %s: %w", d, err)
-		}
-	}
-	log := filepath.Join(dir, "guard.calls")
-	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> '%s'\n"+
-		"echo 'claude guard: a test ran claude from PATH' >&2\nexit 97\n", log)
-	if err := exectest.Write(filepath.Join(guard, "claude"), []byte(script), 0o700); err != nil {
-		return "", fmt.Errorf("write the claude guard: %w", err)
 	}
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
 		if strings.HasPrefix(name, "ORRERY_") || name == "NOTIFY_SOCKET" {
 			if err := os.Unsetenv(name); err != nil {
-				return "", fmt.Errorf("unset %s: %w", name, err)
+				return exectest.ProviderGuard{}, fmt.Errorf("unset %s: %w", name, err)
 			}
 		}
 	}
-	if err := os.Setenv("XDG_RUNTIME_DIR", runtime); err != nil {
-		return "", fmt.Errorf("set XDG_RUNTIME_DIR: %w", err)
-	}
-	if err := os.Setenv("PATH", guard+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
-		return "", fmt.Errorf("set PATH: %w", err)
-	}
-	return log, nil
+	return exectest.IsolateProviders(dir)
 }
 
 // outcome is what one orrery run printed and how it exited.

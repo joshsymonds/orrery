@@ -74,6 +74,50 @@ func TestOrreryResolvesToBuiltBinaryFirstOnPath(t *testing.T) {
 	}
 }
 
+// Re-run with only stand-ins on PATH so even a broken TestMain cannot start a real provider.
+func TestMainIsolatesProviders(t *testing.T) {
+	const host = "HOLDERTEST_HOST_CONFIG"
+	if config := os.Getenv(host); config != "" {
+		for _, key := range []string{"XDG_CONFIG_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
+			if got := os.Getenv(key); got == "" || got == config {
+				t.Errorf("%s still uses the host configuration", key)
+			}
+		}
+		if os.Getenv("OPENAI_API_KEY") != "" || os.Getenv("ANTHROPIC_API_KEY") != "" {
+			t.Error("inherited host provider credentials")
+		}
+		for _, name := range []string{"claude", "codex"} {
+			// Even a caller that ignores the launch error must fail the suite.
+			cmd := exec.CommandContext(t.Context(), name, "private-prompt")
+			_ = cmd.Run()
+			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 97 {
+				t.Errorf("%s escaped the guard: %v", name, cmd.ProcessState)
+			}
+		}
+		return
+	}
+
+	dir := t.TempDir()
+	for _, name := range []string{"claude", "codex"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nexit 23\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin, err := exec.LookPath("orrery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$")
+	cmd.Env = append(os.Environ(), "ORRERY_TEST_HOLDER_DIR="+filepath.Dir(bin), "PATH="+dir,
+		"OPENAI_API_KEY=dummy", "ANTHROPIC_API_KEY=dummy",
+		host+"="+dir, "XDG_CONFIG_HOME="+dir, "CODEX_HOME="+dir, "CLAUDE_CONFIG_DIR="+dir)
+	out, err := cmd.CombinedOutput()
+	if err == nil || !bytes.Contains(out, []byte("PASS\n")) ||
+		!bytes.Contains(out, []byte("claude\ncodex\n")) || bytes.Contains(out, []byte("private-prompt")) {
+		t.Fatalf("want passing child tests and a suite failure naming only the providers, got %v\n%s", err, out)
+	}
+}
+
 func TestBuiltOrreryHolderWithoutArgumentsExitsTwo(t *testing.T) {
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(t.Context(), "orrery", "holder")

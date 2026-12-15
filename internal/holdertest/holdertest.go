@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/exectest"
 )
 
 // Main installs cmd/orrery into a fresh temporary directory, puts that directory first on PATH, runs the tests,
@@ -25,9 +27,6 @@ import (
 // needing names the tests that run under orrery holder. When any are named, Main builds only if the run's -run pattern
 // selects one of them, and otherwise runs the tests without a build. With no names, Main always builds.
 func Main(m *testing.M, needing ...string) int {
-	if len(needing) > 0 && !selectsAny(needing) {
-		return m.Run()
-	}
 	// The directory names this test binary's pid, so a reaper can tell its holders from a live run's once it is gone
 	// (Reaper).
 	dir, err := os.MkdirTemp("", fmt.Sprintf("%s%d-", binDirPrefix, os.Getpid()))
@@ -40,6 +39,14 @@ func Main(m *testing.M, needing ...string) int {
 			fmt.Fprintf(os.Stderr, "remove %s: %v\n", dir, rmErr)
 		}
 	}()
+	guard, err := exectest.IsolateProviders(dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "isolate test providers: %v\n", err)
+		return 1
+	}
+	if len(needing) > 0 && !selectsAny(needing) {
+		return guard.Check(m.Run())
+	}
 	if err = installHolder(dir, os.Getenv("ORRERY_TEST_HOLDER_DIR")); err != nil {
 		fmt.Fprintf(os.Stderr, "install orrery: %v\n", err)
 		return 1
@@ -48,7 +55,7 @@ func Main(m *testing.M, needing ...string) int {
 		fmt.Fprintf(os.Stderr, "set PATH: %v\n", err)
 		return 1
 	}
-	return reportLeaks(m.Run(), filepath.Join(dir, "orrery"))
+	return guard.Check(reportLeaks(m.Run(), filepath.Join(dir, "orrery")))
 }
 
 // selectsAny reports whether the run's -run pattern selects a top-level test named in names. No pattern selects every
