@@ -23,6 +23,9 @@ type ControllerState struct {
 // SpotInstallation owns a single protected slot. Current reopens custody
 // against live provider ownership for every use, including reconnect.
 type SpotInstallation struct {
+	Bootstrap     func(context.Context, fleet.Authority) error
+	Serve         func(context.Context, fleet.Authority) error
+	Ready         func(context.Context, func(context.Context) (fleetinstall.SpotRecord, error)) (fleetinstall.RouteBinding, error)
 	Provider      fleetinstall.Provider
 	Current       func(context.Context, fleet.Authority) (*fleetinstall.SpotRoute, error)
 	SSHExecutable string
@@ -41,9 +44,12 @@ type ControllerSources struct {
 
 type ControllerServices struct {
 	InstalledServices
-	Tools        map[string]fleetinstall.DeploymentPorts
-	SpotExchange fleetinstall.ExportStream
-	Unavailable  map[string]error
+	Tools         map[string]fleetinstall.DeploymentPorts
+	SpotExchange  fleetinstall.ExportStream
+	spotBootstrap func(context.Context, fleet.Authority) error
+	spotServe     func(context.Context, fleet.Authority) error
+	spotReady     func(context.Context, func(context.Context) (fleetinstall.SpotRecord, error)) (fleetinstall.RouteBinding, error)
+	Unavailable   map[string]error
 }
 
 // NewControllerServices constructs passive adapters only. Route-specific
@@ -76,6 +82,8 @@ func NewControllerServices(
 	out.register(ctx, state, sources, base.Fixed)
 	spot, spotErr := sources.spot(ctx, state)
 	out.Provider, out.Spot, out.SSHExecutable, out.SpotExchange = spot.Provider, spot.Current, spot.SSHExecutable, spot.Exchange
+	out.spotReady = spot.Ready
+	out.spotBootstrap, out.spotServe = spot.Bootstrap, spot.Serve
 	if spotErr != nil {
 		out.Unavailable["spot"] = spotErr
 	}

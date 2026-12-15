@@ -158,7 +158,20 @@ func (d PolicyDeployment) Resolve(ctx context.Context, origin fleet.Authority, j
 }
 
 func (d PolicyDeployment) bound(origin fleet.Authority, binding fleet.Binding, project Project, rule Rule) bool {
+	return d.boundPolicy(origin, binding, project, rule, nil)
+}
+
+func (d PolicyDeployment) boundPolicy(
+	origin fleet.Authority,
+	binding fleet.Binding,
+	project Project,
+	rule Rule,
+	scoped *fleetv1.FleetComponent,
+) bool {
 	policy, catalog, err := d.Pins()
+	if scoped != nil {
+		policy = scoped
+	}
 	selection, checkout := binding.Selection, binding.Checkout
 	return err == nil && proto.Equal(policy, binding.Policy) && proto.Equal(catalog, binding.Capabilities) &&
 		checkout.Host == origin.Name && checkout.BootID == origin.BootID && checkout.Mapping == origin.Mapping &&
@@ -271,14 +284,15 @@ func (w Work) explicit(ctx context.Context, policy fleettransport.Policy) error 
 // SiteWork is read from protected destination state. Resolution is the
 // independently installed declaration and approved job pins, never a manifest.
 type SiteWork struct {
-	BuildLimits Limits // private job disclosure approval, independent of local limits
-	Deployment  PolicyDeployment
-	Origin      fleet.Authority
-	Job         Job
-	Resolution  fleet.Resolution
-	Local       LocalPolicy
-	Candidate   fleet.Candidate
-	Endpoint    fleettransport.Endpoint
+	scopedPolicy *fleetv1.FleetComponent
+	BuildLimits  Limits // private job disclosure approval, independent of local limits
+	Deployment   PolicyDeployment
+	Origin       fleet.Authority
+	Job          Job
+	Resolution   fleet.Resolution
+	Local        LocalPolicy
+	Candidate    fleet.Candidate
+	Endpoint     fleettransport.Endpoint
 }
 
 // Site rebuilds destination authorization without trusting controller policy.
@@ -294,7 +308,7 @@ func (site SiteWork) work(req *fleetv1.FleetRequest) (Work, error) {
 		return Work{}, err
 	}
 	rule, err := project.Select(binding.Argv)
-	if err != nil || !site.Deployment.bound(site.Origin, binding, project, rule) {
+	if err != nil || !site.Deployment.boundPolicy(site.Origin, binding, project, rule, site.scopedPolicy) {
 		return Work{}, errors.New("changed destination approval")
 	}
 	return site.Deployment.resolveProfile(site.Job, project, rule, site.Resolution, req)

@@ -25,16 +25,18 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hosts"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // ProductionConnections contains live service ports only. Readers are always
 // constructed here, never supplied by a project or by a connected worker.
 type ProductionConnections struct {
-	Keeper   *fleetctl.Keeper
-	Channel  func(context.Context, string) (fleetinventory.Channel, error)
-	Register func(context.Context, *hostrelay.Relay, hostrelay.FixedPeer) (FixedService, error)
-	Tools    func(context.Context, ControllerState, FixedService) (fleetinstall.DeploymentPorts, error)
-	Spot     func(context.Context, ControllerState) (SpotInstallation, error)
+	Protected *SpotServices
+	Keeper    *fleetctl.Keeper
+	Channel   func(context.Context, string) (fleetinventory.Channel, error)
+	Register  func(context.Context, *hostrelay.Relay, hostrelay.FixedPeer) (FixedService, error)
+	Tools     func(context.Context, ControllerState, FixedService) (fleetinstall.DeploymentPorts, error)
+	Spot      func(context.Context, ControllerState) (SpotInstallation, error)
 	// SpotObservation reads the current private deployment and execution fence.
 	SpotObservation func(context.Context, string, fleet.Authority) (*wire.Fence, fleetinstall.ServiceReader, error)
 	Proof           *enginehost.ProofInstallation
@@ -50,6 +52,7 @@ type servicePolicy fleetinstall.ServicePolicy
 type approvedOccurrence = fleetinstall.ApprovedOccurrence
 
 type productionReaders struct {
+	sessions    spotSessions
 	state       ControllerState
 	connections ProductionConnections
 	root        string
@@ -291,6 +294,24 @@ func (p *productionReaders) spotEndpoint(
 	if !p.spotConfigured(ep) {
 		return PolicyEndpoint{}, fleet.ErrCapacityUnavailable
 	}
+	if p.spot.Ready != nil {
+		history, err := p.state.Store.ReadFleetHistory(ctx, id)
+		if err != nil {
+			return PolicyEndpoint{}, fleet.ErrStaleRuling
+		}
+		owner, _ := store.FleetOwner(history)
+		if owner.LeaseID == "" {
+			binding, err := p.spot.Ready(
+				ctx,
+				func(call context.Context) (fleetinstall.SpotRecord, error) { return p.coldRecord(call, id, site, pins) },
+			)
+			if err != nil {
+				return PolicyEndpoint{}, err
+			}
+			site.Local.Devices = binding.Endpoint.Policy.Devices
+			return PolicyEndpoint{Route: binding, Local: site.Local}, nil
+		}
+	}
 	fence, reader, err := p.connections.SpotObservation(ctx, id, ep.Host)
 	if err != nil || fence.GetRequestId() != id || !proto.Equal(fence.GetMachine(), ep.Host.Machine) {
 		return PolicyEndpoint{}, fleet.ErrStaleRuling
@@ -417,9 +438,8 @@ func productionController(
 			return filepath.Dir(filepath.Dir(path)), nil
 		},
 	}
-	if connections.Tools == nil {
-		connections.Tools = readers.fixedTools
-	}
+	readers.sessions.lifetime = func() context.Context { return ctx }
+	connections = withServiceDefaults(readers, connections)
 	out, err := NewControllerServices(
 		ctx,
 		state,
@@ -441,10 +461,11 @@ func productionController(
 		out.Unavailable["heartbeat"] = errors.New("missing fixed host heartbeat keeper")
 	}
 	if out.Spot != nil && connections.SpotObservation == nil {
-		out.Unavailable["spot/measurement"] = errors.New("missing protected spot measurements")
-		out.Spot = nil
+		readers.connections.SpotObservation = readers.observeSpot
 	}
 	readers.spot = SpotInstallation{
+		Ready:     out.spotReady,
+		Bootstrap: out.spotBootstrap, Serve: out.spotServe,
 		Provider:      out.Provider,
 		Current:       out.Spot,
 		SSHExecutable: out.SSHExecutable,
@@ -452,4 +473,16 @@ func productionController(
 	}
 	installProof(ctx, state, &out, connections)
 	return out, nil
+}
+
+func withServiceDefaults(readers *productionReaders, connections ProductionConnections) ProductionConnections {
+	if connections.Tools == nil {
+		connections.Tools = readers.fixedTools
+	}
+	if connections.Spot == nil && connections.Protected != nil {
+		connections.Spot = func(call context.Context, state ControllerState) (SpotInstallation, error) {
+			return NewSpotInstallation(call, state, *connections.Protected)
+		}
+	}
+	return connections
 }

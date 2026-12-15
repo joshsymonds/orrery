@@ -178,6 +178,8 @@ func RecoverSpot(
 		return Destination{}, err
 	}
 	worker.spot = &binding
+	worker.Authority.SpotHandoff = session.Handoff
+	worker.Authority.SpotReleased = session.Released
 	worker, err = worker.Pin(ctx)
 	if err != nil {
 		return Destination{}, err
@@ -217,4 +219,41 @@ func BootstrapSpot(
 		return destination, errSpot
 	}
 	return destination, nil
+}
+
+// ReceiveSpotExport delays the final receipt until the same recovered owner
+// has independently confirmed that the staging grant and custody still hold.
+func (d Destination) ReceiveSpotExport(
+	ctx context.Context,
+	binding fleettransport.SpotBinding,
+	stream io.ReadWriter,
+) error {
+	if !binding.Valid() || Missing(stream) || Missing(d.Authority.Site) {
+		return errSpot
+	}
+	execution, access, err := d.StageExecution(ctx, binding.Fence)
+	if err != nil || execution.Route != binding.Route ||
+		!proto.Equal(execution.Grant.Request.GetOrigin(), binding.Origin) ||
+		!spotEndpointMatches(access.Endpoint, binding) {
+		return errSpot
+	}
+	cfg, err := receiveExport(ctx, d.Authority.Site, execution, stream)
+	if err != nil {
+		return err
+	}
+	current, live, err := d.StageExecution(ctx, binding.Fence)
+	if err != nil || current.Route != binding.Route || !proto.Equal(current.Grant.Request, execution.Grant.Request) ||
+		!spotEndpointMatches(live.Endpoint, binding) ||
+		!sameSpotTool(cfg, live.Policy.Tool) {
+		return errSpot
+	}
+	return sendReply(stream, cfg, false)
+}
+
+func sameSpotTool(cfg, live fleettransport.ToolConfig) bool {
+	return sameTool(cfg, live) && cfg.CacheRoot == live.CacheRoot && cfg.Provisioner == live.Provisioner
+}
+
+func spotEndpointMatches(ep fleettransport.Endpoint, b fleettransport.SpotBinding) bool {
+	return fleetinventory.SameBinding(ep.Worker, b.Worker) && ep.SSHHost == b.Host
 }

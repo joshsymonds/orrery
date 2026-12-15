@@ -493,3 +493,28 @@ func (r *SpotRoute) scopedSSH(client fleettransport.SpotSSH) fleettransport.Spot
 	}
 	return client
 }
+
+// Binding returns a snapshot of the public session data after rechecking
+// launcher custody. A retained snapshot cannot authorize a later dial.
+func (r *SpotRoute) Binding(ctx context.Context) (fleettransport.SpotBinding, error) {
+	if _, err := r.Pin(ctx, r.binding.Host, r.binding.Worker); err != nil {
+		return fleettransport.SpotBinding{}, err
+	}
+	return r.binding.Snapshot(), nil
+}
+
+// ReadinessPin checks the same independent observations as Bind without
+// creating a SpotRoute. An empty session cannot open a worker or journal.
+func (a SpotAuthority) ReadinessPin(
+	ctx context.Context,
+	binding fleettransport.SpotBinding,
+) (fleettransport.SSHKey, error) {
+	worker := binding.Worker
+	if binding.Fence != nil || len(binding.Verifier) != 0 || binding.HostKey == "" ||
+		worker.LaunchedClass == "" || !fleetinventory.Pinned(worker) || !worker.Worker ||
+		worker.Controller || worker.OriginPC || !binding.DestinationService.Valid() ||
+		binding.Origin.GetMachineId() == "" {
+		return fleettransport.SSHKey{}, errSpot
+	}
+	return a.resolve(ctx, binding)
+}
