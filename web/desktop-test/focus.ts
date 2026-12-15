@@ -194,9 +194,10 @@ export const focus: Scenario = {
       rect:node.getBoundingClientRect().toJSON(),
       color:getComputedStyle(node.querySelector("b")!).color,
     }));
-    await entry.click();
+    // The first row would jump back to its existing tab.
+    await page.locator(row(second) + " .title").click();
     await page.locator(focused).waitFor();
-    const converted = page.getByRole("tab",{selected:true,name:/focus-one/});
+    const converted = page.getByRole("tab",{selected:true,name:/focus-two/});
     capture.assert("Inbox becomes reader", await page.getByRole("tab").count() === 2 &&
       await converted.evaluate((node,old) => old.tab === node.closest("[data-tab]") &&
         old.surface === document.querySelector(".dt-view:not([hidden]) .desktop-surface") &&
@@ -265,7 +266,7 @@ export const focus: Scenario = {
       if (index === 0) {
         await back.click();
         const pair = page.locator(".dt-pane:visible");
-        const current = (id: string) => `[data-key="session:${id}"][aria-current="true"]`;
+        const current = (id: string) => `.dt-head .dt-directory[title="/${id}"]`;
         await pair.first().locator(current(second)).waitFor({ state: "attached" });
         if (await pair.last().locator(current(first)).count() !== 1 ||
             !await panes.first().evaluate(el => document.activeElement === el)) {

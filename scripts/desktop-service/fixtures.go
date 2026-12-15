@@ -203,6 +203,20 @@ func (r row) pane() *v1.Pane {
 		ClaudeSession: r.ID,
 	}
 }
+func (f *fixture) archive(msg *v1.EpicsArchiveRequest) error {
+	f.Lock()
+	defer f.Unlock()
+	for i := range f.rows {
+		r := &f.rows[i]
+		if r.ArchiveID == msg.Id && r.ArchiveKind == msg.Kind {
+			r.Archived = true
+			f.notify()
+			return nil
+		}
+	}
+	return fmt.Errorf("fixture: %w", connect.NewError(connect.CodeNotFound, errors.New("missing row")))
+}
+
 func (f *fixture) update(id, title, state string) error {
 	for i := range f.rows {
 		r := &f.rows[i]
@@ -267,17 +281,7 @@ func (f *fixture) reply(rows []row, next connect.UnaryFunc) connect.UnaryFunc {
 				},
 			), nil
 		case *v1.EpicsArchiveRequest:
-			f.Lock()
-			defer f.Unlock()
-			for i := range f.rows {
-				r := &f.rows[i]
-				if r.ArchiveID == msg.Id && r.ArchiveKind == msg.Kind {
-					r.Archived = true
-					f.notify()
-					return connect.NewResponse(&v1.EpicsArchiveResponse{}), nil
-				}
-			}
-			return nil, fmt.Errorf("fixture: %w", connect.NewError(connect.CodeNotFound, errors.New("missing row")))
+			return connect.NewResponse(&v1.EpicsArchiveResponse{}), f.archive(msg)
 		case *v1.RenameRequest:
 			f.Lock()
 			defer f.Unlock()
@@ -290,9 +294,6 @@ func (f *fixture) reply(rows []row, next connect.UnaryFunc) connect.UnaryFunc {
 			f.Lock()
 			defer f.Unlock()
 			return connect.NewResponse(&v1.InterruptResponse{}), f.update(msg.Id, "", "interrupted")
-		case *v1.EpicsListRequest:
-			// The isolated service has no steps daemon. An empty epic list lets Inbox show the seeded rows.
-			return connect.NewResponse(&v1.EpicsListResponse{}), nil
 		case *v1.InboxListRequest:
 			// The isolated service has no daemon to supply alerts. The HTTP device guard still applies.
 			return connect.NewResponse(&v1.InboxListResponse{}), nil
