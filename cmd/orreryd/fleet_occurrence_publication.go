@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 
 	"google.golang.org/protobuf/proto"
@@ -102,7 +103,38 @@ func (s occurrenceStore) Read(
 	if err != nil || current != deployment || current.PolicySHA256 != s.readers.accepted.PolicySHA256 {
 		return nil, approvedOccurrence{}, fi.ErrApprovalStale
 	}
+	if err = s.reopen(ctx, req, saved); err != nil {
+		return nil, approvedOccurrence{}, err
+	}
 	return req, saved.Job, nil
+}
+
+func (s occurrenceStore) reopen(ctx context.Context, req *fv.FleetRequest, saved originalJob) error {
+	deployment := saved.Deployment
+	origin, _, readErr := s.readers.origin(ctx, saved.Job.Checkout.Host)
+	if readErr != nil {
+		return readErr
+	}
+	policy, readErr := s.readers.policy(ctx, deployment.Commit)
+	if readErr != nil {
+		return readErr
+	}
+	project, readErr := policy.Project(origin, req.Keys[0].Repository)
+	if readErr != nil {
+		return fmt.Errorf("reopen project: %w", readErr)
+	}
+	data := releasedOrigin{
+		FleetOrigin: authorizedOrigin(origin, project, req.Pins.Policy, req.Pins.Capabilities, req.Pins.Runner),
+	}
+	binding := occurrenceJob(req, saved.Job.Occurrence, data).Binding
+	fresh, readErr := s.derive(ctx, deployment, binding, req, saved.Original)
+	if readErr != nil {
+		return fmt.Errorf("reopen occurrence disclosure: %w", readErr)
+	}
+	if !reflect.DeepEqual(fresh, saved.Job) {
+		return fi.ErrApprovalStale
+	}
+	return nil
 }
 
 func (s occurrenceStore) issue(
@@ -115,39 +147,66 @@ func (s occurrenceStore) issue(
 	if err != nil {
 		return fmt.Errorf("read job generation: %w", err)
 	}
-	p := s.readers
-	policy, err := p.policy(ctx, deployment.Commit)
-	if err != nil || deployment.PolicySHA256 != p.accepted.PolicySHA256 {
-		return fi.ErrApprovalStale
+	if err = enginehost.VerifyFleetOriginal(
+		ctx,
+		s.readers.state.FleetInstallation,
+		original,
+		fleet.History{Request: req},
+	); err != nil {
+		return fmt.Errorf("verify publishing producer: %w", err)
 	}
-	origin, host, err := p.origin(ctx, binding.Checkout.Host)
+	job, err := s.derive(ctx, deployment, binding, req, original)
 	if err != nil {
 		return err
 	}
+	s.original = original
+	return s.Publish(ctx, deployment, req, job)
+}
+
+func (s occurrenceStore) derive(
+	ctx context.Context,
+	deployment fi.DeploymentID,
+	binding fleet.Binding,
+	req *fv.FleetRequest,
+	original []byte,
+) (approvedOccurrence, error) {
+	p := s.readers
+	policy, err := p.policy(ctx, deployment.Commit)
+	if err != nil || deployment.PolicySHA256 != p.accepted.PolicySHA256 {
+		return approvedOccurrence{}, fi.ErrApprovalStale
+	}
+	origin, host, err := p.origin(ctx, binding.Checkout.Host)
+	if err != nil {
+		return approvedOccurrence{}, err
+	}
 	work, err := policy.Resolve(ctx, origin, fi.Job{Binding: binding}, fleet.OnOrigin(host), req)
 	if err != nil {
-		return fmt.Errorf("authorize original job: %w", err)
+		return approvedOccurrence{}, fmt.Errorf("authorize original job: %w", err)
 	}
 	source, err := enginehost.FleetOccurrenceSource(ctx, host, binding, work.Profile)
 	if err != nil {
-		return fmt.Errorf("check submission workspace: %w", err)
+		return approvedOccurrence{}, fmt.Errorf("check submission workspace: %w", err)
+	}
+	work.Source = source
+	limits, err := p.occurrenceLimits(ctx, host, origin, work, policy, original)
+	if err != nil {
+		return approvedOccurrence{}, err
 	}
 	digest, err := fi.RequestSHA256(req)
 	if err != nil {
-		return fmt.Errorf("pin request: %w", err)
+		return approvedOccurrence{}, fmt.Errorf("pin request: %w", err)
 	}
 	job := approvedOccurrence{RequestSHA256: digest, PolicySHA256: deployment.PolicySHA256, Occurrence: Occurrence{
 		Checkout: binding.Checkout, Edits: binding.Selection.Edits, Minimum: binding.Minimum, Files: binding.Files,
-		Source: ft.SourceInputs{BaseCommit: source.BaseCommit}, Limits: work.Rule.Limits,
+		Source: ft.SourceInputs{BaseCommit: source.BaseCommit}, Limits: limits,
 	}}
 	if work.Rule.Profile != "" {
 		job.Builder, job.Route, err = s.builder(policy, work)
 		if err != nil {
-			return err
+			return approvedOccurrence{}, err
 		}
 	}
-	s.original = original
-	return s.Publish(ctx, deployment, req, job)
+	return job, nil
 }
 
 // Only an independently installed fixed builder with the exact approved
@@ -233,6 +292,11 @@ func (s occurrenceStore) ports(work fi.Work, host fleet.Authority, preparing boo
 					slices.Clone(scope.Objects),
 					func(pin fi.ObjectPin) bool { return pin.Use == fi.ToolMaterial },
 				)
+			}
+			if work.Rule.Transfer != nil {
+				if err := s.checkScope(ctx, work, job, scope, preparing); err != nil {
+					return fi.Scope{}, err
+				}
 			}
 			return scope, nil
 		},

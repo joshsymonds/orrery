@@ -193,7 +193,11 @@ func (r releaseReader) authorizeEndpoint(
 	site *PolicyEndpoint,
 ) error {
 	ep := &site.Route.Endpoint
-	policy, err := work.Policy(ep.Host, site.Local)
+	local, err := work.AtSite(ctx, origin.git, site.Local)
+	if err != nil {
+		return fmt.Errorf("reopen endpoint restrictions: %w", err)
+	}
+	policy, err := work.Policy(ep.Host, local)
 	if err != nil {
 		return fmt.Errorf("derive endpoint policy: %w", err)
 	}

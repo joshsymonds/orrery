@@ -1032,3 +1032,38 @@ func VerifyFleetOriginal(ctx context.Context, install FleetInstallation, data []
 	}
 	return nil
 }
+
+// FleetProjectFile reads the project at the already resolved full Git revision.
+// A missing file is distinct from a failed object read.
+func FleetProjectFile(ctx context.Context, host hostexec.Host, repo, commit string) ([]byte, error) {
+	const file = ".orrery/project.toml"
+	entry, err := fleetGit(ctx, host, repo, "ls-tree", commit, "--", file)
+	if err != nil || entry == "" {
+		return nil, err
+	}
+	if !strings.HasPrefix(entry, "100644 blob ") && !strings.HasPrefix(entry, "100755 blob ") {
+		return nil, fleet.ErrStaleRuling
+	}
+	data, err := fleetGit(ctx, host, repo, "cat-file", "blob", commit+":"+file)
+	return []byte(data), err
+}
+
+// FleetProducerChange joins the protected invocation to its actual checkout
+// and caller. VerifyFleetOriginal separately reopens the current producer.
+func FleetProducerChange(ctx context.Context, install FleetInstallation, data []byte, b fleet.Binding) (string, error) {
+	var saved originalInvocation
+	if json.Unmarshal(data, &saved) != nil || saved.Repository != b.Selection.Repository ||
+		saved.Host != b.Checkout.Host || saved.Workspace != b.Checkout.Directory ||
+		saved.StepBase != b.Checkout.StepBase || !slices.Equal(saved.Files, b.Files) ||
+		saved.Revision != "" && saved.Revision != b.Selection.CodeCommit {
+		return "", fleet.ErrStaleRuling
+	}
+	if saved.Kind == grants.KindCommand {
+		caller, err := install.Store.Step(ctx, saved.Step)
+		if err != nil {
+			return "", fmt.Errorf("verify native caller: %w", err)
+		}
+		return caller.Epic, nil
+	}
+	return saved.Epic, nil
+}

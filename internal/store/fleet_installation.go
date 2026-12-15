@@ -183,6 +183,8 @@ func (pin FleetRelease) verifyMembership(record *v1.DeliveryRecord) error {
 type FleetAgreement struct {
 	Host, Repository, Code string
 	Commands               [][]string
+	Evidence, Native       [][]string
+	Change                 string
 	Shipments              []FleetRelease
 }
 
@@ -245,6 +247,10 @@ func fleetAgreement(
 	}
 	if gateErr := readFleetGates(ctx, tx, change.Id, &agreement); gateErr != nil {
 		return agreement, gateErr
+	}
+	agreement.Change = change.Id
+	if producerErr := readFleetProducers(ctx, tx, &agreement); producerErr != nil {
+		return agreement, producerErr
 	}
 	if change.Phase != phaseReleased || change.ReleasedRevision == "" {
 		return agreement, nil
@@ -331,6 +337,47 @@ func readFleetGates(ctx context.Context, tx *sql.Tx, id string, agreement *Fleet
 		if len(argv) > 0 {
 			agreement.Commands = append(agreement.Commands, argv)
 		}
+	}
+	return errors.Join(rows.Err())
+}
+
+// Read current amended proof specifications, never a historic run or a broker request.
+func readFleetProducers(ctx context.Context, tx *sql.Tx, agreement *FleetAgreement) (err error) {
+	epic, err := readEpic(ctx, sqlcgen.New(tx), agreement.Change)
+	if err != nil {
+		return fmt.Errorf("read fleet evidence: %w", err)
+	}
+	add := func(argv []string) {
+		if len(argv) > 0 {
+			agreement.Evidence = append(agreement.Evidence, argv)
+		}
+	}
+	for _, r := range epic.Requirements {
+		add(r.Item.Capture)
+	}
+	for _, task := range epic.Tasks {
+		add(task.Evidence.Capture)
+		for _, item := range task.AdditionalEvidence {
+			add(item.Capture)
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT c.argv FROM command_runs c JOIN steps s ON s.id=c.caller
+ WHERE s.epic=? AND c.repository=? AND c.host=? AND coalesce(nullif(s.host,''),?)=c.host
+ AND s.end_value='' AND c.state IN ('queued','running') ORDER BY c.id`, agreement.Change, agreement.Repository, agreement.Host, agreement.Host)
+	if err != nil {
+		return fmt.Errorf("read native fleet commands: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var raw string
+		if err = rows.Scan(&raw); err != nil {
+			return fmt.Errorf("read native command: %w", err)
+		}
+		argv, e := decodeList[string](raw)
+		if e != nil {
+			return e
+		}
+		agreement.Native = append(agreement.Native, argv)
 	}
 	return errors.Join(rows.Err())
 }

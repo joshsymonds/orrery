@@ -20,6 +20,8 @@ import (
 // Rule is protected installation data, never read from the worktree.
 // Diagnostic is only used for approved commands without a declaration.
 type Rule struct {
+	Done            bool          `json:"done,omitempty"`
+	Transfer        *TransferRule `json:"transfer,omitempty"`
 	Argv            []string
 	Profile, Report string
 	Limits          Limits
@@ -30,6 +32,7 @@ type Rule struct {
 // pin their approved blob digest across code revisions. Installed declarations
 // additionally require a release in the delivery journal.
 type Project struct {
+	Revisions                                map[string]string `json:"revisions,omitempty"`
 	Origin                                   fleet.Authority
 	Repository, CommonDir, DeclarationSHA256 string
 	Source                                   fleetv1.FleetSource
@@ -472,8 +475,12 @@ func (build IsolatedBuild) Exports(services ExportServices) (*Exporter, error) {
 // ScopeFor pins only approved uses from authenticated work. The declaration
 // selects the tree but cannot authorize any path in it.
 func (w Work) ScopeFor(ctx context.Context, git fleet.LocalResolver, grant Limits, members []ObjectPin) (Scope, error) {
+	if w.Rule.Transfer != nil && (len(grant.Objects) == 0 || !w.matchesTransfer(*w.Rule.Transfer) ||
+		!equalBuild(grant.Outputs, w.Profile.Outputs) || len(grant.Devices) != 0) {
+		return Scope{}, ErrApprovalStale
+	}
 	scope := Scope{Outputs: grant.Outputs, Devices: slices.Clone(grant.Devices)}
-	grantAllows, ruleAllows := grant.checker(), w.Rule.Limits.checker()
+	grantAllows, ruleAllows := grant.checker(), w.Rule.checker()
 	add := func(pin ObjectPin) error {
 		if !w.includes(pin) || !grantAllows(pin) || !ruleAllows(pin) {
 			return errors.New("material outside authorized work")
@@ -495,6 +502,9 @@ func (w Work) ScopeFor(ctx context.Context, git fleet.LocalResolver, grant Limit
 	)
 	if err != nil {
 		return Scope{}, err
+	}
+	if w.Rule.Transfer != nil && !slices.Equal(scope.Objects[len(members):], grant.Objects) {
+		return Scope{}, ErrApprovalStale
 	}
 	return scope, nil
 }
