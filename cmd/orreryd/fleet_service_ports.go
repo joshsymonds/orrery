@@ -171,3 +171,80 @@ func (out ControllerServices) register(
 		out.Tools[name] = ports
 	}
 }
+
+// coldLifecycle is the service-lifetime boundary of one protected slot. Every
+// seam is required; a nil seam refuses at newColdService and never defaults.
+//   - Start begins the lifetime. It returns without waiting on a remote probe.
+//     Probes run only inside Refresh, so restoring a controller never waits.
+//   - Refresh re-reads the journal and replaces the held generation when it has
+//     moved. Fixed and spot services both reach the operational factories
+//     through the coldService that Refresh leaves in place, so one factory path
+//     serves both.
+//   - Acquire pins one coherent generation for an attempt and returns the
+//     release for that attempt. A replaced generation stays alive for every
+//     attempt that still holds it: replacement never takes ownership away from
+//     an in-flight attempt, which releases only its own hold.
+//   - Cancel stops new acquisitions. Join waits until every held generation is
+//     released or its context ends. Availability notification is the handoff's
+//     Notify, which runs only after settlement.
+type coldLifecycle struct {
+	Start   func(context.Context) error
+	Refresh func(context.Context) error
+	Acquire func(context.Context, fleetinstall.PremeasureIdentity) (func(), error)
+	Cancel  func()
+	Join    func(context.Context) error
+}
+
+func (l coldLifecycle) complete() bool {
+	return l.Start != nil && l.Refresh != nil && l.Acquire != nil && l.Cancel != nil && l.Join != nil
+}
+
+// coldService binds one cold adapter to its lifecycle. Construction is passive.
+type coldService struct {
+	ports     coldPorts
+	lifecycle coldLifecycle
+}
+
+// newColdService refuses an absent port or lifecycle seam and otherwise makes
+// no call of any kind.
+func newColdService(ports coldPorts, lifecycle coldLifecycle) (coldService, error) {
+	if !ports.seams.complete() || !ports.handoff.complete() || !lifecycle.complete() {
+		return coldService{}, errColdPort
+	}
+	return coldService{ports: ports, lifecycle: lifecycle}, nil
+}
+
+// Acquire refuses an incomplete identity, a journal head that names another
+// generation or slot, and a held slot (vacant or pending) before the lifecycle
+// acquires anything, so ownership is never handed out for a protected slot. A
+// lifecycle that returns a nil release is refused: an attempt must always be
+// able to let go.
+func (s coldService) Acquire(
+	ctx context.Context,
+	want fleetinstall.PremeasureIdentity,
+) (func(), error) {
+	if !s.ports.seams.complete() || !s.ports.handoff.complete() || !s.lifecycle.complete() {
+		return nil, errColdPort
+	}
+	if !want.Valid() {
+		return nil, errColdIncomplete
+	}
+	head, err := s.ports.seams.Head(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read capacity head: %w", err)
+	}
+	if err := coldHeadMatches(head, want); err != nil {
+		return nil, err
+	}
+	if head.Hold != coldNoHold {
+		return nil, errColdProtected
+	}
+	release, err := s.lifecycle.Acquire(ctx, want)
+	if err != nil {
+		return nil, fmt.Errorf("acquire cold generation: %w", err)
+	}
+	if release == nil {
+		return nil, errColdPort
+	}
+	return release, nil
+}
