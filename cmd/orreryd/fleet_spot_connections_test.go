@@ -67,6 +67,7 @@ func (l *connectionLauncher) Command(ctx context.Context, c hostexec.CommandCall
 }
 
 func TestFleetR9_SpotConnections(t *testing.T) {
+	t.Parallel()
 	t.Run("both-origins", func(t *testing.T) {
 		for _, name := range []string{"vermissian", "gnomon"} {
 			t.Run(name, func(t *testing.T) {

@@ -33,6 +33,7 @@ import (
 )
 
 func TestFleetR9_SpotInstallation(t *testing.T) {
+	t.Parallel()
 	t.Run("fixed-independent", func(t *testing.T) {
 		h := productionFixture(t)
 		h.connections.Protected = &SpotServices{}

@@ -173,6 +173,7 @@ func disclosureGrant(t *testing.T, g *spotGuest, f *wire.Fence) *grantedSpot {
 }
 
 func TestFleetR9_SpotDisclosure(t *testing.T) {
+	t.Parallel()
 	for _, origin := range []string{"vermissian", "gnomon"} {
 		t.Run("both-origins/"+origin, func(t *testing.T) {
 			b, g, r, open, _ := scopedSpotSetup(
