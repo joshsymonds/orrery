@@ -17,20 +17,23 @@ import (
 // Config.Clock drives observations and deadlines. Notify is a post-commit
 // nudge, not the inbox. No external callback runs under the broker lock.
 type RulingConfig struct {
-	joined    bool // private cutover; never inferred from route names
-	Journal   store.RulingJournal
-	Binder    fleet.Binder
-	Inventory fleet.FreshInventory
-	Notify    func(context.Context, fleet.Lane)
-	Stop      fleet.StopAttempt
-	Current   FleetRunReader
-	PreStart  func(context.Context, fleet.Use) error
+	ClientAuthority fleet.ClientAuthority
+	ClientCustody   ClientCustody
+	joined          bool // private cutover; never inferred from route names
+	Journal         store.RulingJournal
+	Binder          fleet.Binder
+	Inventory       fleet.FreshInventory
+	Notify          func(context.Context, fleet.Lane)
+	Stop            fleet.StopAttempt
+	Current         FleetRunReader
+	PreStart        func(context.Context, fleet.Use) error
 }
 
 // Occurrence accompanies Request through Acquire, including command wrappers.
 // Supply Binding or a non-executable Diagnostic. Previous is for a new offer,
 // never a same-grant reattachment. The client cannot assert restart authority.
 type Occurrence struct {
+	Client      *fleet.ClientAdmission
 	Binding     *fleet.Binding
 	Diagnostic  *fleet.DiagnosticIntake
 	Previous    *fleet.AttemptFence

@@ -2,6 +2,11 @@ package grants
 
 import (
 	"context"
+	"fmt"
+	"time"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/store"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 )
@@ -65,4 +70,279 @@ func (g ClientGrant) localPlacement() bool {
 	return attempt.Machine.GetMachineId() == peer.MachineID && attempt.Machine.GetIncarnation() == peer.Incarnation &&
 		place.RouteID != "" && place.HolderID == attempt.HolderID && len(place.DeviceIDs) == 0 &&
 		place.Destination.GetMachineId() == peer.MachineID && place.Destination.GetIncarnation() == peer.Incarnation
+}
+
+type rulingAuthority struct {
+	fleet.Binder
+	inventory fleet.FreshInventory
+}
+
+func (b *Broker) authority(ctx context.Context, req Request) (rulingAuthority, error) {
+	rules := b.rulings
+	if req.Fleet.Client == nil {
+		if rules.Binder == nil {
+			return rulingAuthority{}, fleet.ErrRulingsUnavailable
+		}
+		return rulingAuthority{rules.Binder, rules.Inventory}, nil
+	}
+	admission := *req.Fleet.Client
+	if req.Fleet.Restartable || !rules.ClientAuthority.Complete() || !rules.ClientCustody.Complete() ||
+		!admission.Lease.Valid() ||
+		admission.Connection == "" ||
+		admission.Assertion == "" ||
+		!matchesClient(req, admission.Lease) {
+		return rulingAuthority{}, fleet.ErrStaleRuling
+	}
+	binder, err := rules.ClientAuthority.Bind(ctx, admission, *req.Fleet.Binding)
+	if err != nil || binder == nil {
+		return rulingAuthority{}, fleet.ErrStaleRuling
+	}
+	inventory := func(ctx context.Context, binding fleet.Binding, now time.Time) (fleet.InventoryVersion, error) {
+		return rules.ClientAuthority.Inventory(ctx, admission, binding, now)
+	}
+	return rulingAuthority{binder, inventory}, nil
+}
+
+func matchesClient(req Request, lease fleet.ClientLease) bool {
+	peer := lease.Process
+	checkout := req.Fleet.Binding.Checkout
+	return req.Kind == "" && req.Holder == "" && req.ClientPID == peer.PID && req.ClientHost == peer.Host &&
+		checkout.Host == peer.Host && checkout.Start == peer.Start && checkout.PID == peer.PID &&
+		checkout.BootID == peer.BootID && checkout.Directory == lease.Directory
+}
+
+func clientLease(state store.FleetRestore, id string) fleet.ClientLease {
+	for _, d := range state.Decisions {
+		if l, ok := d.Clients[id]; ok {
+			return l
+		}
+	}
+	return fleet.ClientLease{}
+}
+
+func liveClient(state store.FleetRestore, id string) (ClientGrant, bool) {
+	owner := durableOwner(state, id)
+	grant := ClientGrant{Lease: clientLease(state, owner.LeaseID), Use: useFor(state, owner)}
+	if !grant.Lease.Valid() || !grant.localPlacement() || entryFor(state, owner.RequestID).State != store.FleetStarted {
+		return ClientGrant{}, false
+	}
+	for _, row := range state.Grants {
+		p := grant.Lease.Process
+		if row.ID == id && row.Kind == "" && row.ClientHost == p.Host && row.ClientPID == p.PID &&
+			row.ClientStart == p.Start {
+			return grant, true
+		}
+	}
+	return ClientGrant{}, false
+}
+
+func stoppedClient(state store.FleetRestore, admission fleet.ClientAdmission) (ClientGrant, bool) {
+	for _, claim := range state.Claims {
+		owner := claim.Attempt
+		if owner.GrantID != admission.GrantID || clientLease(state, owner.LeaseID) != admission.Lease {
+			continue
+		}
+		entry := entryFor(state, owner.RequestID)
+		if entry.State != store.FleetFinished || entry.PreviousAttemptID != owner.AttemptID {
+			break
+		}
+		for _, record := range historyFor(state, owner.RequestID).Records {
+			result := record.GetResult()
+			if matchesClaimResult(owner, result) && !result.EffectUncertain &&
+				result.Outcome == fleetv1.FleetOutcome_FLEET_OUTCOME_INTERRUPTED {
+				return ClientGrant{Lease: admission.Lease, Use: useFor(state, owner)}, true
+			}
+		}
+	}
+	return ClientGrant{}, false
+}
+
+func (b *Broker) permitsOffer(state store.FleetRestore, occurrence *Occurrence) bool {
+	if occurrence.Client == nil {
+		return (occurrence.Previous == nil || !clientLease(state, occurrence.Previous.LeaseID).Valid()) &&
+			b.allowPrevious(state, occurrence.Previous)
+	}
+	if !occurrence.Client.AfterStop {
+		return occurrence.Client.GrantID == "" && occurrence.Previous == nil
+	}
+	grant, ok := stoppedClient(state, *occurrence.Client)
+	return ok && occurrence.Previous != nil && SameFleetAttempt(*occurrence.Previous, grant.Use.Attempt)
+}
+
+// ClientPrior resolves the immutable occurrence from independent journal custody.
+func (b *Broker) ClientPrior(
+	ctx context.Context,
+	admission fleet.ClientAdmission,
+) (fleet.Use, *fleetv1.FleetRequest, error) {
+	state, err := b.reliefHead(ctx)
+	if err != nil {
+		return fleet.Use{}, nil, err
+	}
+	grant, ok := liveClient(state, admission.GrantID)
+	if admission.AfterStop {
+		grant, ok = stoppedClient(state, admission)
+	}
+	if !ok || !admission.Lease.Valid() || admission.Lease != grant.Lease {
+		return fleet.Use{}, nil, ErrNoGrant
+	}
+	return grant.Use, historyFor(state, grant.Use.Attempt.RequestID).Request, nil
+}
+
+// Authenticate again at the broker boundary, after resolving the saved
+// occurrence and before taking either the reattach or reoffer path.
+func (b *Broker) reclaimClient(ctx context.Context, req Request) error {
+	occurrence := req.Fleet
+	if occurrence == nil || occurrence.Client == nil {
+		return nil
+	}
+	admission := *occurrence.Client
+	if admission.GrantID == "" && req.GrantID == "" && !admission.AfterStop {
+		return nil
+	}
+	use, saved, err := b.ClientPrior(ctx, admission)
+	if err != nil || saved == nil || !matchesReclaim(req, use) {
+		return ErrNoGrant
+	}
+	binder, err := b.authority(ctx, req)
+	if err != nil || binder.Revalidate(ctx, *occurrence.Binding, saved) != nil {
+		return ErrNoGrant
+	}
+	grant := ClientGrant{Lease: admission.Lease, Use: use}
+	if reclaimErr := b.rulings.ClientCustody.Reclaim(ctx, admission, grant); reclaimErr != nil {
+		return ErrNoGrant
+	}
+	return nil
+}
+
+func matchesReclaim(req Request, use fleet.Use) bool {
+	occurrence := req.Fleet
+	if occurrence.Binding == nil || occurrence.Binding.RequestID != use.Attempt.RequestID {
+		return false
+	}
+	if occurrence.Client.AfterStop {
+		return req.GrantID == "" && occurrence.Previous != nil && SameFleetAttempt(*occurrence.Previous, use.Attempt)
+	}
+	return req.GrantID == occurrence.Client.GrantID && occurrence.Previous == nil
+}
+
+// ClientTerminal redeems a separate authenticated observation. The selector
+// alone confers no authority, even on a previously authenticated stream.
+func (b *Broker) ClientTerminal(ctx context.Context, id string) error {
+	if !b.Ruled() {
+		return fleet.ErrRulingsUnavailable
+	}
+	return b.observeClient(ctx, id, b.rulings.ClientCustody.Terminal)
+}
+
+type clientObserver func(context.Context, ClientGrant) (ClientObservation, error)
+
+func (b *Broker) observeClient(ctx context.Context, id string, observe clientObserver) error {
+	state, err := b.reliefHead(ctx)
+	if err != nil {
+		return err
+	}
+	expected, ok := liveClient(state, id)
+	if !ok || observe == nil {
+		return fleet.ErrStaleRuling
+	}
+	report, err := observe(ctx, expected)
+	if err != nil {
+		return fmt.Errorf("observe client: %w", err)
+	}
+	if !report.TerminalFor(expected) {
+		return fleet.ErrStaleRuling
+	}
+	// Serialize the last read and commit with detach and operator stop.
+	b.mu.Lock()
+	tx, err := b.clientEndLocked(ctx, id, report)
+	b.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	b.notify(ctx, tx.Reasons)
+	return nil
+}
+
+func (b *Broker) clientEndLocked(ctx context.Context, id string, report ClientObservation) (store.FleetCommit, error) {
+	var empty store.FleetCommit
+	state, err := b.reliefHead(ctx)
+	if err != nil {
+		return empty, err
+	}
+	current, ok := liveClient(state, id)
+	if !ok || !report.TerminalFor(current) {
+		return empty, fleet.ErrStaleRuling
+	}
+	owner := current.Use.Attempt
+	claim := b.endClaim(state, owner)
+	result := &fleetv1.FleetResult{AttemptId: owner.AttemptID, LeaseId: owner.LeaseID, Machine: owner.Machine,
+		Outcome: fleetv1.FleetOutcome_FLEET_OUTCOME_SUCCEEDED, Explanation: "authenticated client exit"}
+	if report.State == ClientStopped {
+		if !claimed(state, owner) {
+			return empty, fleet.ErrStaleRuling
+		}
+		result.Outcome = fleetv1.FleetOutcome_FLEET_OUTCOME_INTERRUPTED
+		result.Explanation = "verified client stop"
+	} else {
+		if report.ExitCode < 0 || report.ExitCode > 255 {
+			return empty, fleet.ErrStaleRuling
+		}
+		result.ExitStatus = new(int32(report.ExitCode))
+		if report.ExitCode != 0 {
+			result.Outcome = fleetv1.FleetOutcome_FLEET_OUTCOME_FAILED
+		}
+	}
+	tx := finishChange(state, claim, result, b.now())
+	if !claimed(state, owner) {
+		tx.Claims = []fleet.AttemptClaim{claim}
+	}
+	if writeErr := b.commit(ctx, tx); writeErr != nil {
+		return empty, writeErr
+	}
+	b.forgetAttemptLocked(owner)
+	return tx, nil
+}
+
+// ReconcileClients inspects surviving clients without replaying an effect.
+// Missing observations leave the restored charge and reconciliation wake.
+func (b *Broker) ReconcileClients(ctx context.Context) error {
+	state, err := b.reliefHead(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range state.Grants {
+		owner := durableOwner(state, row.ID)
+		if !clientLease(state, owner.LeaseID).Valid() {
+			continue
+		}
+		if entryFor(state, owner.RequestID).State == store.FleetReserved {
+			// A live stream may still be preparing its first use.
+			b.mu.Lock()
+			held := b.detached[row.ID]
+			restored := held != nil && held.restored
+			b.mu.Unlock()
+			if !restored {
+				continue
+			}
+			if writeErr := b.commitEnd(ctx, b.unstartedChange(state, owner)); writeErr != nil {
+				return writeErr
+			}
+		} else if observeErr := b.observeClient(ctx, row.ID, b.rulings.ClientCustody.Reconcile); observeErr != nil {
+			b.logger.WarnContext(ctx, "client remains charged pending evidence", "grant", row.ID, "err", observeErr)
+		}
+		state, err = b.reliefHead(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (b *Broker) requestClientStop(ctx context.Context, id string) {
+	if id == "" {
+		return
+	}
+	if err := b.observeClient(ctx, id, b.rulings.ClientCustody.Stop); err != nil {
+		b.logger.WarnContext(ctx, "stop awaits verified client result", "grant", id, "err", err)
+	}
 }

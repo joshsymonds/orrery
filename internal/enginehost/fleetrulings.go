@@ -397,6 +397,7 @@ func OpenRuledController(ctx context.Context, cfg RuledControllerConfig) (*Ruled
 			}
 		},
 	}
+	cfg.Shell.configureClients(rc, cfg.Broker.Host)
 	if canShed {
 		rc.Stop, rc.Current = cfg.Shed.Stop, cfg.Shed.Current
 	}

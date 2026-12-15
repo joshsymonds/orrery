@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
@@ -25,7 +26,7 @@ import (
 // never receives the client's project, pool definitions or command as pins.
 // The broker remains responsible for binding and atomic ownership checks.
 type ShellPools struct {
-	Clients FleetClientPorts
+	Clients *FleetClientPorts
 	PoolCommands
 	Lookup func(context.Context, string, int, string) (ShellSource, error)
 	Now    func() time.Time
@@ -45,6 +46,7 @@ type ShellSource struct {
 func (p *ShellPools) Ruled() bool { return FleetRuled(p.PoolCommands) }
 
 type shellOffer struct {
+	client  *fleet.ClientAdmission
 	request grants.Request
 	prior   fleet.Use
 	attach  bool
@@ -52,7 +54,12 @@ type shellOffer struct {
 	broker  PoolCommands
 }
 
-func (s *poolService) shellClient(ctx context.Context, req grants.Request) (shellOffer, ShellSource, error) {
+func (s *poolService) shellClient(
+	ctx context.Context,
+	req grants.Request,
+	msg *v1.AcquireRequest,
+	afterStop bool,
+) (shellOffer, ShellSource, error) {
 	offer := shellOffer{request: req, now: time.Now, broker: s.pools}
 	var source ShellSource
 	var err error
@@ -63,6 +70,9 @@ func (s *poolService) shellClient(ctx context.Context, req grants.Request) (shel
 	offer.broker = adapter.PoolCommands
 	if adapter.Now != nil {
 		offer.now = adapter.Now
+	}
+	if adapter.Clients != nil {
+		return adapter.authenticatedShell(ctx, offer, msg, afterStop)
 	}
 	if adapter.Lookup == nil {
 		return offer, source, nil
@@ -82,8 +92,50 @@ func (s *poolService) shellClient(ctx context.Context, req grants.Request) (shel
 	return offer, source, err
 }
 
-func (s *poolService) shellOffer(ctx context.Context, req grants.Request, afterStop bool) shellOffer {
-	offer, source, err := s.shellClient(ctx, req)
+func (p *ShellPools) authenticatedShell(
+	ctx context.Context,
+	offer shellOffer,
+	msg *v1.AcquireRequest,
+	afterStop bool,
+) (shellOffer, ShellSource, error) {
+	var source ShellSource
+	req := offer.request
+	admission, in, admitErr := p.Clients.Admit(ctx, req.ClientHost, msg, afterStop)
+	if admitErr != nil {
+		return offer, source, admitErr
+	}
+	offer.client = &admission
+	source.Inputs = in
+	if admission.GrantID == "" {
+		return offer, source, nil
+	}
+	broker, ok := p.PoolCommands.(*grants.Broker)
+	if !ok {
+		return offer, source, ErrFleetRoute
+	}
+	prior, saved, lookupErr := broker.ClientPrior(ctx, admission)
+	if lookupErr != nil || saved == nil {
+		return offer, source, grants.ErrNoGrant
+	}
+	in.RequestID, in.Provenance, in.Prior, in.Submitted = saved.RequestId, saved.Provenance, saved.Prior, saved.Submitted
+	binding := in.binding(
+		fleetv1.FleetWorkKind_FLEET_WORK_KIND_COMMAND,
+		saved.RequestId,
+		saved.Arrived.AsTime(),
+		saved.Argv,
+	)
+	req.Fleet = &grants.Occurrence{Binding: &binding}
+	source.Original, source.Prior, source.Stopped = &req, prior, admission.AfterStop
+	return offer, source, nil
+}
+
+func (s *poolService) shellOffer(
+	ctx context.Context,
+	req grants.Request,
+	msg *v1.AcquireRequest,
+	afterStop bool,
+) shellOffer {
+	offer, source, err := s.shellClient(ctx, req, msg, afterStop)
 	id := rand.Text()
 	arrived := offer.now()
 	in := source.Inputs
@@ -102,7 +154,7 @@ func (s *poolService) shellOffer(ctx context.Context, req grants.Request, afterS
 	}
 	binding := in.binding(fleetv1.FleetWorkKind_FLEET_WORK_KIND_COMMAND, id, arrived, slices.Clone(req.Command))
 	valid := err == nil && source.identifies(req, afterStop)
-	occurrence := &grants.Occurrence{Binding: &binding}
+	occurrence := &grants.Occurrence{Binding: &binding, Client: offer.client}
 	if valid && req.GrantID != "" {
 		offer.prior = source.Prior
 		occurrence.Binding = source.Original.Fleet.Binding
@@ -183,10 +235,11 @@ func (s ShellSource) matchesAttempt(req grants.Request, binding *fleet.Binding) 
 func (s *poolService) acquireShell(
 	ctx context.Context,
 	req grants.Request,
+	msg *v1.AcquireRequest,
 	afterStop bool,
 	send func(grants.Event) error,
 ) error {
-	offer := s.shellOffer(ctx, req, afterStop)
+	offer := s.shellOffer(ctx, req, msg, afterStop)
 	granted := false
 	err := s.pools.Acquire(ctx, offer.request, func(event grants.Event) error {
 		if event.Ruled != nil {

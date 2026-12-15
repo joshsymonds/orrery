@@ -210,9 +210,16 @@ func OpenFleetCutover(ctx context.Context, input FleetCutoverConfig) (*RuledCont
 		Hooks: fleettransport.Hooks{Clock: install.Clock, Barrier: input.Barrier},
 	}}
 	cfg.Ingress = FleetIngress{Binder: work, Resolve: work.Resolve, Background: cfg.Ingress.Background}
-	cfg.Shell = ShellPools{Lookup: work.Lookup, Clients: input.Clients}
+	cfg.Shell.configureCutover(&input.Clients)
 	cfg.Inventory, cfg.PreStart = site.Inventory, site.BeforeUse
 	return OpenRuledController(ctx, cfg)
+}
+
+func (p *ShellPools) configureCutover(clients *FleetClientPorts) {
+	p.Lookup = nil
+	if clients.Controller != "" {
+		p.Clients = clients
+	}
 }
 
 // bind runs before broker restore, while no consumer can use these ports.
