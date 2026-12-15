@@ -1,6 +1,7 @@
 import { createContext, type ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "../glyphs";
+import { lastPathElement } from "../titleparts";
 import { parseQuestion } from "../question";
 import { waitsOnYou, type Row } from "../rows";
 import type { DesktopSession, AppInputs, ViewContext } from "./context";
@@ -52,6 +53,7 @@ export function describe(tab: Tab, rows: Row[], designs?: AppInputs["designs"]) 
   const title = sourceTitle(tab, { rows, designs }, fallback);
   const label = (tab.label || title) + copySuffix(tab);
   return { title, label, directory: row?.project || row?.host || "Orrery",
+    folder: row?.project && (lastPathElement(row.project) || row.project),
     waiting, unread: panes.some(r => r?.unseen) };
 }
 
@@ -388,14 +390,8 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     bar.current?.querySelector("input")?.focus();
     return () => document.removeEventListener("pointerdown", outside);
   }, [popup]);
-  const info = new Map(w.tabs.map(t => [t.id, describe(t,app.rows,app.designs)]));
-  const names = new Map<string,Set<string>>();
-  for (const {label,directory} of info.values()) {
-    if (!names.has(label)) names.set(label,new Set());
-    names.get(label)!.add(directory);
-  }
   function item(tab: Tab) {
-    const { label, directory, waiting, unread } = info.get(tab.id)!;
+    const { label, directory, folder, waiting, unread } = describe(tab,app.rows,app.designs);
     const status = waiting ? "Waiting for you" : unread ? "Unread activity" : undefined;
     const pinned = w.pins.includes(tab.id);
     return <div class="dt-tab" key={tab.id} draggable data-tab={tab.id} data-tab-id={tab.id} data-home={selectedPane(tab).target.kind === "inbox" || undefined} data-pinned={pinned || undefined}
@@ -420,7 +416,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
         onClick={() => edit(win => { if (win.tabs.some(t => t.id === tab.id)) win.selected = tab.id; })}>
         <span aria-hidden="true">{selectedPane(tab).target.kind === "inbox" ? <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 11l3-7h10l3 7v5H2z M2 11h5l2 2h2l2-2h5"/></svg> : pinned ? label.trim().split(/\s+/).map(word => word[0]).join("").slice(0,2).toUpperCase()
           : tab.panes.length === 2 ? "◫" : <Icon name="chat" />}</span>
-        {!pinned && <span class="dt-lines"><b>{label}</b>{names.get(label)!.size > 1 && <small>{directory}</small>}</span>}
+        {!pinned && <span class="dt-lines"><b>{label}</b>{folder && <small>{folder}</small>}</span>}
         {status && <i aria-hidden="true" />}
       </button>
       {!pinned && <button aria-label="Close tab" onClick={() => close(tab.id)}><Icon name="close" /></button>}

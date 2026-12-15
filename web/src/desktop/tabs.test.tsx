@@ -16,6 +16,7 @@ test("Empty windows show the live Inbox without writing a tab, including after c
   document.body.append(root);
   t.after(() => { render(null,root); removeTestDom(dom); });
   const {app,state,bridge,commands,emit,event} = fixture();
+  app.rows[0].project = "/home/user/Personal/orrery/";
   const win = state.windows[0];
   win.recent = win.tabs.splice(0);
   win.selected = null;
@@ -43,6 +44,9 @@ test("Empty windows show the live Inbox without writing a tab, including after c
   const conversation = state.windows[0].tabs[0];
   assert.deepEqual(conversation.panes[0].target,rowTarget(app.rows[0]));
   assert.equal(root.querySelectorAll("[data-tab]").length,1);
+  const tab = root.querySelector<HTMLElement>("[data-tab]")!;
+  assert.equal(tab.querySelector(".dt-lines small")?.textContent,"orrery");
+  assert.ok(tab.title.endsWith(app.rows[0].project));
   await click("[aria-label='Close tab']");
   home();
   assert.deepEqual(state.windows[0].recent,[conversation,...win.recent]);
@@ -80,6 +84,7 @@ test("Plus immediately selects a fresh Inbox, even when another Inbox is open", 
     assert.equal(win.selected,win.tabs[index].id);
     assert.deepEqual(win.tabs[index].panes[0].target,{kind:"inbox"});
     assert.deepEqual(win.tabs[0],original);
+    assertNone(root.querySelector("[data-home] .dt-lines small"));
     assertNone(root.querySelector(".dt-popup"));
   }
 });

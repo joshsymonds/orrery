@@ -231,6 +231,8 @@ const scenario: Scenario = {
         colors.at(-1) !== await page.locator(".dt-head:visible .dt-directory").evaluate(node=>getComputedStyle(node).color)) {
       throw Error("Tab labels or directory did not match the automatic colors");
     }
+    const folders = await page.locator(".dt-flow .dt-lines small").allTextContents();
+    if (folders.join(",") !== "orrery,orrery,atlas") throw Error("Missing tab directories: " + folders);
     await shot("colored");
     await button("Search open tabs").click();
     await shot("many");
