@@ -82,7 +82,7 @@ func planTools(client orreryv1connect.DeliveryClient) ([]Tool, error) {
 			Step:        true,
 			InputSchema: decide,
 			Handler:     planDecideHandler(client),
-			Description: "Decide as the authenticated session. Copy contract, version, plan (0 for first Plan) and pendingSeq from plan_get. Give a reason against the owner baseline. Actions: plan (proposed graph), revise or ask (body and proposed), accept or reject (pendingSeq 0), judge (Director: snapshot and verdicts). Working Director may begin with ownerWords after explicit owner approval of the exact pair. Only the owner answers pending proposals. Use retry_start after correcting a preparation failure. On conflict reread before deciding.",
+			Description: "Decide as the authenticated session. Copy contract, version, plan (0 for first Plan) and pendingSeq from plan_get. Give a reason against the owner baseline. On new and revised Plans, use each Change reason to explain what must ship together for first safe use. Can later evaluation ship independently? Actions: plan (proposed graph), revise or ask (body and proposed), accept or reject (pendingSeq 0), judge (Director: snapshot and verdicts). Working Director may begin with ownerWords after explicit owner approval of the exact pair. Only the owner answers pending proposals. Use retry_start after correcting a preparation failure. On conflict reread before deciding.",
 		},
 	}, nil
 }
@@ -249,8 +249,7 @@ func planIndex(record *v1.DeliveryRecord) []string {
 		lines = append(lines, itemLine(fields, req.GetClaim()))
 	}
 	for _, change := range record.GetPlan().GetChanges() {
-		fields := []string{planChangePart, change.GetId(), change.GetPhase(), change.GetReleasedRevision()}
-		lines = append(lines, itemLine(fields, change.GetTitle()))
+		lines = append(lines, planChangeLine(change))
 	}
 	for i, decision := range record.GetDecisions() {
 		fields := []string{partDecision, strconv.Itoa(i + 1), decision.GetActor(), decision.GetAction(),
@@ -258,6 +257,39 @@ func planIndex(record *v1.DeliveryRecord) []string {
 		lines = append(lines, itemLine(fields, decision.GetReason()))
 	}
 	return lines
+}
+
+// Keep each Change on one index line. Proof can run later even when its implementation
+// ships in this Change. The reason explains that choice without including the specification.
+func planChangeLine(change *v1.DeliveryChange) string {
+	fields := []string{planChangePart, change.GetId(), change.GetPhase(), change.GetReleasedRevision(),
+		planProofTiming(change.GetSpecification())}
+	line := itemLine(fields, change.GetTitle())
+	if reason := firstLine(change.GetReason()); reason != "" {
+		line += " | " + capRunes(reason, itemTextCap)
+	}
+	return line
+}
+
+func planProofTiming(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	var spec enginev1.EpicContract
+	if err := protojson.Unmarshal([]byte(raw), &spec); err != nil {
+		// Keep historical records navigable even if their execution format is unfamiliar.
+		return "[proof timing unknown]"
+	}
+	var later []string
+	for _, req := range spec.GetRequirements() {
+		if req.GetItem().GetAfterRelease() {
+			later = append(later, req.GetId())
+		}
+	}
+	if len(later) == 0 {
+		return ""
+	}
+	return "[after-release proof " + capRunes(strings.Join(later, ","), itemTextCap) + "]"
 }
 
 func (args planDecideArgs) validate() error {
