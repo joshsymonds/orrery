@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -27,6 +28,11 @@ import (
 // children and detached work. Deployment and Approve independently reopen
 // verified release and exact occurrence policy on every call.
 type ProofServicePorts struct {
+	// The private operation store publishes only committed cut identifiers
+	// and explicit completion. It never receives the writer or raw alias key.
+	ValidUntil func() time.Time
+	Subscribe  func(context.Context, func(context.Context, fleetproof.CollectionCut) error, func(string) error) error
+
 	Plans      []enginehost.ProofPlan
 	AliasKey   [32]byte
 	Access     func(context.Context, []enginehost.ProofProcess, []store.GrantRow) (enginehost.ProofAccess, error)
@@ -67,16 +73,8 @@ func installProof(
 		return
 	}
 	out.Proof = nil
-	ports, err := connections.Exercise(ctx, state, out.InstalledServices)
-	if err == nil && ports.Verifier == nil && ports.Deliver == nil {
-		err = bindReceiptView(&ports, state, out.InstalledServices)
-	}
-	if err == nil {
-		err = connections.Authority.bind(ctx, state, out.InstalledServices, &ports)
-	}
-	if err == nil {
-		out.Proof, err = ports.install(ctx, state)
-	}
+	var err error
+	out.Proof, err = productionProof(ctx, state, out.InstalledServices, connections)
 	if err != nil {
 		out.Unavailable["proof"] = fleetproof.ErrUnavailable
 	}

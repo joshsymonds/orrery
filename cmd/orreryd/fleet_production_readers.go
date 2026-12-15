@@ -14,7 +14,6 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
@@ -40,7 +39,6 @@ type ProductionConnections struct {
 	Spot       func(context.Context, ControllerState) (SpotInstallation, error)
 	// SpotObservation reads the current private deployment and execution fence.
 	SpotObservation func(context.Context, string, fleet.Authority) (*wire.Fence, fleetinstall.ServiceReader, error)
-	Proof           *enginehost.ProofInstallation
 	Authority       ProofInputs
 	Exercise        func(context.Context, ControllerState, InstalledServices) (ProofServicePorts, error)
 }
@@ -138,6 +136,10 @@ func (p *productionReaders) approval(ctx context.Context, req *fv.FleetRequest) 
 	if p.connections.Deployment != nil {
 		return p.occurrences(p.state).approval(ctx, req)
 	}
+	return p.privateApproval(ctx, req)
+}
+
+func (p *productionReaders) privateApproval(ctx context.Context, req *fv.FleetRequest) (approvedOccurrence, error) {
 	var approved approvedOccurrence
 	digest, err := fleetinstall.RequestSHA256(req)
 	if err != nil || ctx.Err() != nil || req.GetRequestId() == "" {
@@ -355,8 +357,8 @@ func (p *productionReaders) spotEndpoint(
 }
 
 func (p *productionReaders) topology(ctx context.Context, id string) ([]fleetinventory.Path, []PolicyEndpoint, error) {
-	history, err := p.state.Store.ReadFleetHistory(ctx, id)
-	if err != nil || history.Request.GetRequestId() != id {
+	request, err := inventoryRequest(ctx, p.state.Store, id)
+	if err != nil || request.GetRequestId() != id {
 		return nil, nil, fleet.ErrStaleRuling
 	}
 	commit := p.accepted.Runtime.Commit
@@ -376,7 +378,7 @@ func (p *productionReaders) topology(ctx context.Context, id string) ([]fleetinv
 	for _, site := range policy.Sites {
 		endpoint, readErr := p.endpoint(ctx, id, site, runtime.Pins)
 		if readErr != nil {
-			if proto.Equal(site.Endpoint.Host.Machine, history.Request.Origin) {
+			if proto.Equal(site.Endpoint.Host.Machine, request.Origin) {
 				return nil, nil, readErr
 			}
 			continue
@@ -397,7 +399,6 @@ func (p *productionReaders) readers(ctx context.Context, state ControllerState) 
 	services := InstalledServices{
 		Runtime:     p.runtime,
 		Keeper:      p.connections.Keeper,
-		Proof:       p.connections.Proof,
 		PrivateRoot: filepath.Join(state.StateDir, "fleet"),
 		Work:        ReleasePolicy{Store: state.Store, Origin: p.origin, Topology: p.topology},
 		Records: InstallationRecords{
@@ -496,6 +497,7 @@ func productionController(
 		SSHExecutable: out.SSHExecutable,
 		Exchange:      out.SpotExchange,
 	}
+	out.proofApproval = readers.privateApproval
 	installProof(ctx, state, &out, connections)
 	return out, nil
 }

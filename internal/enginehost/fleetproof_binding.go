@@ -141,6 +141,12 @@ func (i ProofInstallation) optional(
 	if !ok || !broker.Ruled() {
 		return nil
 	}
+	if _, protected := i.Loss.(*ProofIntervention); protected {
+		launcher := ports.Provider.Launcher
+		if launcher.control == nil || !launcher.CanBind() || launcher.InterventionGuard == nil || !OperationLauncher(launcher.Class) {
+			return nil
+		}
+	}
 	i = i.bindIntervention(ports, broker)
 	adapter := &proofBinding{
 		install:  i,
@@ -644,6 +650,18 @@ func (q *proofBinding) safety(ctx context.Context, approval ProofApproval) (Proo
 	return facts, nil
 }
 
+type proofInventoryKey struct{}
+
+// ProofInventoryRequest returns the already revalidated occurrence only
+// during passive route inspection, before the broker records intake.
+func ProofInventoryRequest(ctx context.Context, id string) *fv.FleetRequest {
+	req, _ := ctx.Value(proofInventoryKey{}).(*fv.FleetRequest)
+	if id == "" || req.GetRequestId() != id {
+		return nil
+	}
+	return proto.CloneOf(req)
+}
+
 func (q *proofBinding) routes(
 	ctx context.Context,
 	work ProofWork,
@@ -651,6 +669,7 @@ func (q *proofBinding) routes(
 	facts ProofReadiness,
 ) (ProofReadiness, error) {
 	now := q.ports.Clock.Now
+	ctx = context.WithValue(ctx, proofInventoryKey{}, work.Request)
 	inventory, err := q.ports.Site.Inventory(ctx, work.Binding, now())
 	if err != nil || inventory.Version == "" || inventory.Inventory.StoreUnavailable ||
 		work.RelocationProbe && !work.Request.OriginOnly {

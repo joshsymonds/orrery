@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 // InstalledServices holds service readers for the lifetime of one daemon.
 // The provider and SSH custody must be available together.
 type InstalledServices struct {
+	proofApproval func(context.Context, *fv.FleetRequest) (approvedOccurrence, error)
 	deployments   map[string]fleetinstall.DeploymentPorts
 	spotExchange  fleetinstall.ExportStream
 	Work          ReleasePolicy
@@ -297,11 +299,17 @@ func (s InstalledServices) job(ctx context.Context, id string) (fleetinstall.Job
 	var job fleetinstall.Job
 	history, err := s.Work.Store.ReadFleetHistory(ctx, id)
 	req := history.Request
+	prepared := enginehost.ProofInventoryRequest(ctx, id)
+	if prepared != nil && errors.Is(err, sql.ErrNoRows) {
+		req, err = prepared, nil
+	}
 	if err != nil || id == "" || req.GetRequestId() != id || len(req.Keys) == 0 || req.Pins == nil {
 		return job, fleet.ErrStaleRuling
 	}
 	var approved approvedOccurrence
-	if s.Records.Approval != nil {
+	if prepared != nil && history.Request == nil {
+		approved, err = s.templateApproval(ctx, req)
+	} else if s.Records.Approval != nil {
 		approved, err = s.Records.Approval(ctx, proto.CloneOf(req))
 	} else {
 		approved.Occurrence, err = s.Records.Occurrence(ctx, proto.CloneOf(req))
