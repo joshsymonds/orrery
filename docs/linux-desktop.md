@@ -73,9 +73,25 @@ work without either setting.
 
 ## Reading and layout
 
-An empty workspace opens to Inbox. Selecting a conversation opens it in the
-current tab. Back returns to the list. Saved tabs and drafts return on restart.
-In a split, each side has its own Back button and conversation list.
+An empty workspace opens to Inbox. Pick a conversation to open it in its
+own tab or return to an existing tab. Middle-click a row for a background
+copy, or right-click a tab to duplicate, label, color or pin it. The plus
+button can open another Inbox. Saved tabs and drafts return on restart.
+
+Use the conversation's **⋯** to show the optional Inbox sidebar, find text,
+set the background or close one side of a split. Pick **Split conversation**
+from the tab menu, drag the divider to resize and double-click it to center.
+The ring in the tab bar opens account usage.
+
+New tabs show the desktop through an 80% tint when transparency is available.
+**Background** in the tab or conversation menu changes the current pane.
+**Set as default for new tabs** leaves existing tabs alone. **Use default**
+applies the saved choice to this pane. Duplicate tabs copy their source.
+
+Ctrl+Tab moves forward and Ctrl+Shift+Tab moves back in tab order.
+Meta+Shift+] and Meta+Shift+[ do the same. On Gnomon, keyd translates
+the Command keys to those Control shortcuts. Escape interrupts the active
+turn from its composer. Browser shortcuts are unchanged.
 
 Open the **⋯** menu at the right of the tab bar and use **Text size** to
 adjust the reading size from 14 to 24 px. Click the number to reset to 18 px.

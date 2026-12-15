@@ -71,6 +71,9 @@ async function run(capture: Capture) {
   const first = (await installed.launch("restore")).page;
   await first.locator('[data-row][data-key="session:restore"] .title').click();
   await reader(first).getByText(/Reading position 149/).waitFor();
+  const inbox = first.getByRole("tab",{name:/Inbox/});
+  await inbox.click({button:"middle"});
+  await inbox.waitFor({state:"detached"});
   // The driver kills the process on restart. Wait for the main process
   // to publish each durable edit, including the scroll event after input.
   const state = await first.evaluateHandle(() => {

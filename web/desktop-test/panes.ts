@@ -90,7 +90,7 @@ async function sample(c: Capture, win: InstalledWindow, move: Move, band: 0 | 1)
     const y = Math.round(bounds.y + box.y);
     if (box.x < 20 || x + box.width > bitmap.width || y + box.height > bitmap.height) throw Error("Invalid sample");
     const foreground = Array.from(ctx.getImageData(x + 4, y + 4, Math.floor(box.width - 8), Math.floor(box.height - 8)).data);
-    const backdrop = Array.from(ctx.getImageData(x - 16, y + 8, 1, 1).data);
+    const backdrop = Array.from(ctx.getImageData(bounds.x + 4, y + 8, 1, 1).data);
     return { bounds, foreground, backdrop, output: [bitmap.width, bitmap.height] };
   }, { box, bounds, bytes: Buffer.from(png).toString("base64") });
 }
@@ -99,6 +99,8 @@ async function checkMode(c: Capture, win: InstalledWindow, mode: "windowed" | "f
   const page = win.page;
   const pane = page.locator(visible);
   const results = [];
+  await page.getByRole("button",{name:"Window menu"}).click();
+  await page.getByRole("button",{name:"Background",exact:true}).click();
   for (const setting of [0, 50, 100, "solid"] as const) {
     await pane.locator(background).selectOption(setting === "solid" ? "solid" : "desktop");
     if (setting !== "solid") await pane.locator(opacity).fill(String(setting));
@@ -115,6 +117,7 @@ async function checkMode(c: Capture, win: InstalledWindow, mode: "windowed" | "f
     const expected = setting === "solid" ? 0 : (1 - setting / 100) * (0xed - 0x12);
     results.push({ setting, bounds: a.bounds, fixed, full, sharp, pixels: [a.backdrop, b.backdrop], delta, expected });
   }
+  await page.getByRole("button",{name:"Dismiss background"}).click();
   writeFileSync(resolve(process.env.ARTIFACTS!, mode + ".json"), JSON.stringify({ revision, appId,
     clipFullscreenBackdropToWindow: true, live: "conversation", results }));
   c.trace("comparison", { count: results.length, matched: results.every(r => r.sharp) });
@@ -151,7 +154,7 @@ async function compare(c: Capture, page: Page) {
       await page.locator(`.dt-tab[data-tab="${tab}"] [aria-selected="true"]`).waitFor();
       if (reference.kind === "work") await panes.locator("[data-design-sheets]").first().waitFor();
       if (reference.kind !== "field") await panes.locator(".reader").waitFor();
-      if (reference.kind !== "field") await panes.locator(opacity).first().waitFor();
+      if (reference.kind !== "field") await panes.locator(opacity).first().waitFor({state:"attached"});
       await paint(page);
       const actual = await panes.evaluateAll(nodes => nodes.map(el => ({
         source: el.getAttribute("data-source"),
@@ -195,8 +198,10 @@ async function exercisePair(c: Capture, win: InstalledWindow, tab: string) {
     for (const [i, source] of [left, right].entries()) {
       const neighbor = surfaces.nth(1 - i);
       const before = await neighbor.getAttribute("data-source");
+      await surfaces.nth(i).getByLabel("Pane settings").click();
       await surfaces.nth(i).locator(background).selectOption(source);
       await surfaces.nth(i).locator(`:scope[data-source="${source}"] > .desktop-panel`).waitFor();
+      await surfaces.nth(i).getByLabel("Dismiss background").click();
       if (await neighbor.getAttribute("data-source") !== before) throw Error("Pane source changed its neighbor");
     }
     const pair = await surfaces.evaluateAll(nodes => nodes.map(n => {
@@ -210,7 +215,9 @@ async function exercisePair(c: Capture, win: InstalledWindow, tab: string) {
   }
   console.log("Adapter pane sources", [...combinations].join(", "));
   c.assert("Nine combinations", combinations.size === 9);
+  await surfaces.first().getByLabel("Pane settings").click();
   await surfaces.locator(divider).fill("43");
+  await surfaces.first().getByLabel("Dismiss background").click();
   const left = surfaces.first().locator(".desktop-content");
   await left.evaluate(node => { node.scrollTop = 60; });
   await paint(win.page);
@@ -265,6 +272,7 @@ async function exercisePair(c: Capture, win: InstalledWindow, tab: string) {
   c.assert("Pair transfer", dragged && await moved.count() === 2 && split === "43" && restored === offset &&
     identities.every((id, i) => id && id === received[i]) &&
     await win.page.locator(`.dt-tab[data-tab="${tab}"]`).count() === 0);
+  await moved.first().getByLabel("Pane settings").click();
   await moved.first().getByLabel("Close pane").click();
   await moved.locator("[data-design-sheets]").first().waitFor({ state: "hidden" });
   c.assert("Pane close", await moved.count() === 1 && await moved.getAttribute("data-surface") === identities[1] &&

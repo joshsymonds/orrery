@@ -227,6 +227,14 @@ func (f *fixture) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 func (f *fixture) reply(rows []row, next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
 		switch msg := req.Any().(type) {
+		case *v1.HostStatusRequest:
+			cpu, ram := 24.0, 29.0
+			stats := []*v1.HostStat{
+				{Label: "CPU", Value: "24%", Percent: &cpu, Level: "ok"},
+				{Label: "RAM", Value: "18.6 GB", Percent: &ram, Level: "ok"},
+			}
+			return connect.NewResponse(&v1.HostStatusResponse{Host: "capture", Stats: stats,
+				Hosts: []*v1.HostEntry{{Name: "capture", Reachable: true, Stats: stats}}}), nil
 		case *v1.DevicesRegisterRequest:
 			f.Lock()
 			defer f.Unlock()
@@ -352,7 +360,7 @@ func (f *fixture) stream(ctx context.Context, conn connect.StreamingHandlerConn,
 	for seq := int64(1); ; seq++ {
 		f.Lock()
 		changed := f.changed
-		state := &v1.ConversationState{}
+		state := &v1.ConversationState{Context: &v1.ConversationContext{Tokens: 42000, Window: 100000}}
 		for _, r := range f.rows {
 			if r.ID == id {
 				if r.Kind == "pane" {

@@ -5,6 +5,7 @@ import { waitsOnYou, type Row } from "../rows";
 import type { DesktopSession, AppInputs, ViewContext } from "./context";
 import { appId, durableSession, rowTarget, validEvent, version, type Command, type DesktopBridge,
   type HostEvent, type Pane, type Tab, type Target, type WindowState, type Workspace } from "./contracts";
+import { defaultBackground, showBackground } from "./appearance";
 import { overlayOpen } from "./focus";
 import { copySuffix, renderLabelControls, sourceTitle } from "./labels";
 
@@ -40,7 +41,7 @@ export function newTab(target: Target, all: Tab[], original?: Tab): Tab {
   const copies = all.filter(t => keyOf(selectedPane(t).target) === keyOf(target));
   const number = copies.reduce((max, t) => Math.max(max, Number(t.copy.split(":")[0]) || 1), 0) + 1;
   const panes: Pane[] = original ? original.panes.map(p => ({ ...p, id: uid(), draft: "" })) :
-    [{ id: uid(), target, availability: "pending", source: "solid", opacity: 1, draft: "", anchor: null }];
+    [{ id: uid(), target, availability: "pending", ...defaultBackground(), draft: "", anchor: null }];
   return { id, copy: number + ":" + id, panes, label: original?.label ?? null, accent: original?.accent ?? null,
     selectedPane: panes[original ? original.panes.indexOf(selectedPane(original)) : 0].id, divider: original?.divider ?? .5 };
 }
@@ -139,14 +140,18 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     edit: (edit: Edit) => enqueue(() => update(edit)),
     title: (title: string) => enqueue(async () => { await send({ kind: "title", title }); }),
     move: (tab: string, destination?: string) => enqueue(() => transfer(tab, destination)),
-    open: (target: Target, where: "background" | "window" | "here", original?: Tab) => enqueue(async () => {
+    open: (target: Target, where: "background" | "window" | "here" | "select", original?: Tab) => enqueue(async () => {
       let id = "";
       await update((w, snapshot) => {
+        if (where === "select") {
+          const existing = w.tabs.find(t => t.panes.length === 1 && keyOf(t.panes[0].target) === keyOf(target));
+          if (existing) { w.selected = existing.id; return; }
+        }
         const tab = newTab(target, snapshot.windows.flatMap(win => [...win.tabs, ...win.recent]), original);
         const after = w.tabs.findIndex(t => t.id === w.selected) + 1;
         w.tabs.splice(after, 0, tab);
         id = tab.id;
-        if (where === "here" || !w.selected) w.selected = id;
+        if (where === "here" || where === "select" || !w.selected) w.selected = id;
       });
       if (where === "window") await transfer(id);
     }),
@@ -194,12 +199,13 @@ export interface StripProps extends DesktopSession {
   controls: Controls;
   windows: WindowState[];
   views: ViewContext[];
+  usageRef?: (node: HTMLDivElement | null) => void;
   navigation?: Partial<Pick<History, "back" | "forward">>;
   textSize?: { value: number; change: (size: number) => void };
   labels?: (props: {view: ViewContext; title: string}) => ComponentChildren;
 }
 const dragType = "application/x-orrery-tab";
-export function DesktopTabs({ app, window: w, controls, windows, views, navigation, bridge, textSize, labels = renderLabelControls }: StripProps) {
+export function DesktopTabs({ app, window: w, controls, windows, views, navigation, usageRef, bridge, textSize, labels = renderLabelControls }: StripProps) {
   const groups = tabGroups(w);
   const canCycle = w.tabs.length > 1 && views.some(view => view.owner);
   useLayoutEffect(() => {
@@ -219,9 +225,23 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     window.addEventListener("keydown", cycle);
     return () => window.removeEventListener("keydown", cycle);
   }, [canCycle, controls]);
+  const [background, setBackground] = useState("");
+  useLayoutEffect(() => {
+    if (background && w.selected === background) {
+      const tab = w.tabs.find(t => t.id === background);
+      if (tab) showBackground(tab.selectedPane);
+      setBackground("");
+    }
+  }, [background,w.selected]);
   const [popup, show] = useState("");
   const [query, search] = useState("");
   const [undo, setUndo] = useState("");
+  useLayoutEffect(() => {
+    if (!undo) return;
+    const dismiss = () => setUndo("");
+    const timer = window.setTimeout(dismiss, 6000);
+    return () => window.clearTimeout(timer);
+  }, [undo]);
   const bar = useRef<HTMLDivElement>(null);
   const drag = useRef<{tab: string; token: string} | null>(null);
   // Wayland can report the last in-window coordinates on dragend.
@@ -241,7 +261,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
   }, []);
   const channel = useRef<BroadcastChannel>();
   const menu = w.tabs.find(t => t.id === popup);
-  const open = (name: string) => { search(""); show(name); };
+  const open = (name: string) => { setUndo(""); search(""); show(name); };
   const edit = (action: Edit) => { show(""); void controls.edit(action); };
   const close = (id: string) => {
     if (w.pins.includes(id)) return;
@@ -271,10 +291,16 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     bar.current?.querySelector("input")?.focus();
     return () => document.removeEventListener("pointerdown", outside);
   }, [popup]);
+  const info = new Map(w.tabs.map(t => [t.id, describe(t,app.rows,app.designs)]));
+  const names = new Map<string,Set<string>>();
+  for (const {label,directory} of info.values()) {
+    if (!names.has(label)) names.set(label,new Set());
+    names.get(label)!.add(directory);
+  }
   function item(tab: Tab) {
-    const { label, directory, attention } = describe(tab, app.rows, app.designs);
+    const { label, directory, attention } = info.get(tab.id)!;
     const pinned = w.pins.includes(tab.id);
-    return <div class="dt-tab" key={tab.id} draggable data-tab={tab.id} data-tab-id={tab.id} data-pinned={pinned || undefined}
+    return <div class="dt-tab" key={tab.id} draggable data-tab={tab.id} data-tab-id={tab.id} data-home={selectedPane(tab).target.kind === "inbox" || undefined} data-pinned={pinned || undefined}
       style={tab.accent ? {"--tab-color": tab.accent} : undefined}
       title={label + " — " + directory} onContextMenu={e => { e.preventDefault(); open(tab.id); }}
       onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(tab.id); } }}
@@ -293,9 +319,9 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
       }}>
       <button role="tab" aria-label={label + " — " + directory} aria-selected={tab.id === w.selected}
         onClick={() => edit(win => { if (win.tabs.some(t => t.id === tab.id)) win.selected = tab.id; })}>
-        <span aria-hidden="true">{pinned ? label.trim().split(/\s+/).map(word => word[0]).join("").slice(0,2).toUpperCase()
+        <span aria-hidden="true">{selectedPane(tab).target.kind === "inbox" ? <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 11l3-7h10l3 7v5H2z M2 11h5l2 2h2l2-2h5"/></svg> : pinned ? label.trim().split(/\s+/).map(word => word[0]).join("").slice(0,2).toUpperCase()
           : tab.panes.length === 2 ? "◫" : <Icon name="chat" />}</span>
-        {!pinned && <span class="dt-lines"><b>{label}</b><small>{directory}</small></span>}
+        {!pinned && <span class="dt-lines"><b>{label}</b>{names.get(label)!.size > 1 && <small>{directory}</small>}</span>}
         {attention && <i aria-label="Needs attention" />}
       </button>
       {!pinned && <button aria-label="Close tab" onClick={() => close(tab.id)}><Icon name="close" /></button>}
@@ -336,10 +362,20 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     <div class="dt-flow" role="tablist" aria-label="Open tabs">{groups.open.map(item)}</div>
     <button aria-label="New tab" onClick={() => open("new")}><Icon name="plus" /></button>
     <span class="dt-space" />
+    <div class="dt-usage" ref={usageRef} />
     <button aria-label="Recently closed" onClick={() => open("recent")}><Icon name="clock" /></button>
     <button aria-label="Search open tabs" onClick={() => open("all")}>{w.tabs.length} ⌄</button>
     <button aria-label="Window menu" onClick={() => open(w.selected ?? "new")}><Icon name="more" /></button>
     {menu && <div role="menu" class="dt-popup">
+      <button onClick={() => {
+        setBackground(menu.id);
+        edit(win => { if (win.tabs.some(t => t.id === menu.id)) win.selected = menu.id; });
+      }}>Background</button>
+      {view?.toggleSidebar && selectedPane(menu).target.kind !== "inbox" && <button onClick={() => {
+        view.toggleSidebar?.();
+        edit(win => { if (win.tabs.some(t => t.id === menu.id)) win.selected = menu.id; });
+      }}>{view.sidebar ? "Hide" : "Show"} Inbox sidebar</button>}
+      {view?.closePane && <button onClick={() => { show(""); view.closePane?.(); }}>Close pane</button>}
       <button onClick={() => edit(win => {
         if (!win.tabs.some(t => t.id === menu.id)) return;
         win.pins = win.pins.includes(menu.id) ? win.pins.filter(id => id !== menu.id) : [...win.pins, menu.id];

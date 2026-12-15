@@ -1,5 +1,7 @@
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { DesktopContext } from "./desktop/context";
+import { showBackground } from "./desktop/appearance";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import type { Conversation } from "./conversation";
 import type { HostEntry } from "./gen/orrery/v1/orrery_pb";
@@ -113,12 +115,48 @@ export function Head({
   now,
 }: HeadProps): JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false);
+  const desktop = useContext(DesktopContext);
+  const header = useRef<HTMLElement>(null);
+  const paired = desktop?.tab.panes.length === 2;
+  // Measure only the status rows. Resizing or new readings can wrap one
+  // side without changing the other. Keep the transcripts level.
+  useLayoutEffect(() => {
+    const row = header.current;
+    const pair = row?.closest<HTMLElement>(".dt-view");
+    if (!paired || !row || !pair || typeof ResizeObserver === "undefined") return;
+    const align = () => {
+      const heights = Array.from(pair.querySelectorAll(".dt-head > .title-row"), el => el.getBoundingClientRect().height);
+      pair.style.setProperty("--head-height", Math.max(0,...heights) + 1 + "px");
+    };
+    const observer = new ResizeObserver(align);
+    observer.observe(row);
+    return () => { observer.disconnect(); pair.style.removeProperty("--head-height"); };
+  }, [paired]);
+  const actions = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!desktop || !menuOpen) return;
+    const outside = (e: Event) => {
+      if (!actions.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); setMenuOpen(false); }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [menuOpen, !!desktop]);
   // choose runs a More menu item and closes the menu.
   const choose = (run: () => void) => {
     setMenuOpen(false);
     run();
   };
   const items: MenuItem[] = [
+    ...(desktop ? [{label:"Background", run:() => showBackground(desktop.pane.id)}] : []),
+    ...(desktop?.toggleSidebar ? [{label:(desktop.sidebar ? "Hide" : "Show") + " Inbox sidebar", run:desktop.toggleSidebar}] : []),
+    ...(desktop?.closePane ? [{label:"Close pane", run:desktop.closePane}] : []),
     { label: "Open in a new window", run: menu.openWindow },
     { label: "Find in this conversation", run: onFind },
     { label: menu.stripsShown ? "Hide the machine" : "Show the machine", run: menu.toggleStrips },
@@ -126,18 +164,19 @@ export function Head({
     ...(menu.rename ? [{ label: "Rename conversation", run: menu.rename }] : []),
     ...(menu.archive === null ? [] : [{ label: "Archive", run: menu.archive }]),
     ...(menu.pin ? [{ label: "Pin beside conversation", run: menu.pin }] : []),
-    ...(narrow ? [fold === "open" ? { label: "Hide the header", run: onHide } : { label: "Show the header", run: onShow }] : []),
+    ...(narrow && !desktop ? [fold === "open" ? { label: "Hide the header", run: onHide } : { label: "Show the header", run: onShow }] : []),
   ];
   // The machine band is the strip's host and its meters, a row of its own under the title row led by the word machine,
   // drawn with the open header only. The context stays in the title row. An offline row draws its host in its band with
   // the host's words, when it has its entry, whether or not the strip is shown, and its title row says offline.
   const unreachable = row.unreachable === true;
+  const expanded = !!desktop || fold === "open";
   const band = unreachable
-    ? fold === "open"
+    ? expanded
       ? <PaneStrip host={{ host: row.host }} band entry={entry} now={now} />
       : null
-    : showStrip && fold === "open" && host !== null
-      ? <PaneStrip host={host} band entry={entry} now={now} />
+    : showStrip && expanded && (host !== null || (desktop && !!row.host))
+      ? <PaneStrip host={host ?? {host:row.host}} band entry={entry} now={now} />
       : null;
   const dirName = lastPathElement(row.project);
   // The context is the conversation's, so it sits in the title row before Find and More, open or folded. The phone
@@ -150,6 +189,44 @@ export function Head({
     workLinks === undefined ? null : (
       <WorkLink items={workLinks.items} narrow={narrow} lit={sheetKey} onOpen={workLinks.onOpen} onAll={workLinks.onAll} />
     );
+  const more = <>
+    <button
+      type="button"
+      class="btn more"
+      aria-label="More"
+      title={moreTip}
+      aria-expanded={menuOpen}
+      onClick={() => setMenuOpen((open) => !open)}
+    >
+      <Icon name="more" />
+      {!desktop && <span>More</span>}
+    </button>
+    {menuOpen && (
+      <div class="head-menu" role="menu">
+        {items.map((item) => (
+          <button key={item.label} type="button" role="menuitem" onClick={() => choose(item.run)}>
+            {item.label}
+          </button>
+        ))}
+      </div>
+    )}
+  </>;
+  if (desktop) {
+    const directory = row.project;
+    return <div class="convo-head dt-head">
+      <header ref={header} class="title-row">
+        {desktop.tab.panes.length > 1 && <b class="dt-name" title={title}>{title}</b>}
+        {directory && <button class="dt-directory" title={directory} onClick={onProject} disabled={!onProject}>{directory}</button>}
+        {band}
+        {unreachable && <span class="dt-offline">Offline</span>}
+        {links}
+        {context && figure && <ContextMeter context={context} figure={figure} />}
+        {usage}
+        <div class="acts" ref={actions}>{more}</div>
+      </header>
+      {note && <p class="page-note" role="alert">{note}</p>}
+    </div>;
+  }
   return (
     <div class="convo-head" data-fold={fold}>
       <TitleRow
@@ -171,26 +248,7 @@ export function Head({
           <Icon name="search" />
           <span>Find</span>
         </button>
-        <button
-          type="button"
-          class="btn more"
-          aria-label="More"
-          title={moreTip}
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((open) => !open)}
-        >
-          <Icon name="more" />
-          <span>More</span>
-        </button>
-        {menuOpen && (
-          <div class="head-menu" role="menu">
-            {items.map((item) => (
-              <button key={item.label} type="button" role="menuitem" onClick={() => choose(item.run)}>
-                {item.label}
-              </button>
-            ))}
-          </div>
-        )}
+        {more}
       </TitleRow>
       {band}
       {sheetKey !== undefined && (

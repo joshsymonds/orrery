@@ -33,6 +33,7 @@ export function readyReader(view: ViewContext, row: Row | null): boolean {
 }
 
 export function visible(element: Element): boolean {
+  if (element.hasAttribute("popover") && !element.matches(":popover-open")) return false;
   return element.isConnected && !element.closest('[hidden], [inert], [aria-hidden="true"]');
 }
 

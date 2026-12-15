@@ -5,6 +5,7 @@ import type { Address } from "../router";
 import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext } from "./context";
 import { rowTarget, type Pane, type Target, type Workspace } from "./contracts";
 import { tabTitle } from "./labels";
+import { closePane } from "./providers";
 import { renderPaneContent } from "./panes";
 import { restoreConversation, type RestoreConversation } from "./restore";
 import { connectTabs, describe, textSizes, renderTabStrip, resolveRow, tabActions as TabActions, type StripProps } from "./tabs";
@@ -60,9 +61,60 @@ function useTextSize() {
   }};
 }
 
+function Divider({ratio, resize}: {ratio:number; resize: (value:number) => void}) {
+  const start = useRef<DOMRect>();
+  function finish(el: HTMLDivElement) {
+    start.current = undefined;
+    el.parentElement?.style.removeProperty("--preview");
+  }
+  return <div class="dt-divider" role="separator" aria-label="Resize panes" aria-orientation="vertical"
+    aria-valuenow={Math.round(ratio*100)} title="Drag to resize · Double-click to center"
+    onPointerDown={e => {
+      if (e.button !== 0) return;
+      start.current = e.currentTarget.parentElement!.getBoundingClientRect();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    }}
+    onPointerMove={e => {
+      const rect = start.current;
+      if (!rect) return;
+      const min = Math.min(0.5, 280 / rect.width);
+      const value = Math.max(min,Math.min(1-min,(e.clientX-rect.left)/rect.width));
+      e.currentTarget.parentElement!.style.setProperty("--preview",value*100+"%");
+    }}
+    onPointerUp={e => {
+      const el = e.currentTarget;
+      const value = parseFloat(el.parentElement!.style.getPropertyValue("--preview"));
+      if (Number.isFinite(value)) resize(value/100);
+      finish(el);
+    }}
+    onPointerCancel={e => finish(e.currentTarget)}
+    onDblClick={() => resize(0.5)} />;
+}
+
 export function DesktopWorkspace({app, session}: {app: AppInputs; session: Session}) {
   const [snapshot, draw] = useState<Workspace>();
   const textSize = useTextSize();
+  useLayoutEffect(() => {
+    const timers = new Map<HTMLElement,number>();
+    const reveal = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.matches(".reader,.inbox-rows,.dt-popup,.dt-flow")) return;
+      target.dataset.scrolling = "";
+      window.clearTimeout(timers.get(target));
+      timers.set(target,window.setTimeout(() => {
+        delete target.dataset.scrolling;
+        timers.delete(target);
+      },700));
+    };
+    document.addEventListener("scroll",reveal,true);
+    return () => {
+      document.removeEventListener("scroll",reveal,true);
+      timers.forEach(timer => window.clearTimeout(timer));
+    };
+  }, []);
+  const [usageSlot, setUsageSlot] = useState<HTMLDivElement | null>(null);
+  const [sidebars, setSidebars] = useState<Set<string>>(() => new Set());
   const [error, report] = useState("");
   const [active, focus] = useState(true);
   const bridge = session.bridge;
@@ -84,7 +136,8 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
   if (!w || !snapshot) return <div>{warning || "Opening workspace…"}</div>;
   const views: ViewContext[] = [];
   let navigation: StripProps["navigation"];
-  const content = w.tabs.map(tab => <div class="dt-view" data-split={tab.panes.length === 2 || undefined} key={tab.id} hidden={tab !== selected}>
+  const content = w.tabs.map(tab => <div class="dt-view" data-split={tab.panes.length === 2 || undefined} key={tab.id} hidden={tab !== selected}
+    style={{"--split":tab.divider*100+"%"}}>
     {tab.panes.map(pane => {
       const owns = active && selected === tab && pane.id === tab.selectedPane;
       const owner = owns ? {window:w.id, tab:tab.id, pane:pane.id, selection:selection.current.number} : null;
@@ -150,6 +203,17 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
       const retained = <App {...inputs} />;
       const resolved = row && (pane.target.kind === "session" || pane.target.kind === "pane") ? { ...pane, availability: result.availability, target: rowTarget(row) } : pane;
       const view: ViewContext = { ...session, app:inputs, window:w, tab, pane:resolved, owner, history:local, retained,
+        usageSlot, sidebar: sidebars.has(pane.id),
+        toggleSidebar: () => setSidebars(prev => {
+          const next = new Set(prev);
+          if (!next.delete(pane.id)) next.add(pane.id);
+          return next;
+        }),
+        openConversation: row => void controls.open(rowTarget(row), "select"),
+        closePane: tab.panes.length === 2 ? () => void controls.edit(win => {
+          win.tabs = win.tabs.map(t => t.id === tab.id && t.panes.length === 2 && t.panes.some(p => p.id === pane.id)
+            ? closePane(t,pane.id) : t);
+        }) : undefined,
         onRename: (...args) => session.onRename?.(...args),
         onDelivery: event => {
           session.onDelivery?.(event);
@@ -172,10 +236,14 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
         </div>
       </DesktopContext.Provider>;
     })}
+    {tab.panes.length === 2 && <Divider ratio={tab.divider} resize={value => void controls.edit(win => {
+      const current = win.tabs.find(t => t.id === tab.id);
+      if (current?.panes.length === 2) current.divider = value;
+    })} />}
   </div>);
   return <TabActions.Provider value={(row, where) => void controls.open(rowTarget(row), where)}>
     <div class="dt-workspace" data-active={active} style={{"--dt-size": textSize.value + "px"}}>
-      {renderTabStrip({...session,app,window:w,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize})}
+      {renderTabStrip({...session,app,window:w,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize,usageRef:setUsageSlot})}
       {warning}
       {content}
       {!selected && <button onClick={() => void controls.open({kind:"inbox"},"here")}>Open Inbox</button>}

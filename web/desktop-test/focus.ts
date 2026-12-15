@@ -157,11 +157,17 @@ export const focus: Scenario = {
     capture.assert("single pane layout", await page.locator(".desktop-surface:visible").evaluate(el =>
       el.getBoundingClientRect().width === innerWidth) &&
       await page.locator(composer).evaluate(el => getComputedStyle(el).fontSize === "18px"));
-    await page.getByRole("button", { name: "Go back", exact: true }).click();
+    const retainedInbox = page.getByRole("tab", {name:/Inbox/});
+    await retainedInbox.click();
     await inbox.waitFor();
-    await page.getByRole("button", { name: "Go forward", exact: true }).click();
+    await entry.click();
     await page.locator(focused).waitFor();
+    if (await page.getByRole("tab").count() !== 2) throw Error("Inbox opened another copy");
+    await retainedInbox.click({button:"middle"});
+    await retainedInbox.waitFor({state:"detached"});
     await delayed(page, capture, "installed");
+    await page.getByRole("button", {name:"Window menu"}).click();
+    await page.getByRole("button", {name:"Show Inbox sidebar"}).click();
     await readers(page, capture, "installed");
     await page.locator(row(first)).click();
     await page.getByRole("tab", { selected: true, name: /focus-one/ }).waitFor();
@@ -200,6 +206,8 @@ export const focus: Scenario = {
     if (!other) throw new Error("Detached tab did not create a window");
     await source.activate();
     await original.click({ button: "right" });
+    await page.getByRole("button", {name:"Hide Inbox sidebar"}).click();
+    await original.click({button:"right"});
     await page.getByRole("button", { name: "Split conversation" }).click();
     const panes = page.locator(composer);
     await panes.nth(1).waitFor();

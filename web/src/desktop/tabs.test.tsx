@@ -95,7 +95,9 @@ test("DesktopTabs pointer gestures and pins", async t => {
   assert.deepEqual(warnings,["Unpin tabs before closing this window."]);
   assert.ok(!commands.some(command => command.kind === "close"));
   assert.equal(state.windows[0].recent.length,0);
-  gesture("[role=menu] button","click");
+  const unpin = Array.from(root.querySelectorAll("button")).find(b => b.textContent === "Unpin tab");
+  assert.ok(unpin);
+  act(() => { unpin.click(); });
   await controls.edit(win => closeTab(win,w.selected!));
   assert.equal(state.windows[0].recent[0].id,w.selected);
   emit({...event,kind:"closing"});
@@ -352,4 +354,32 @@ test("DesktopTabs cycles in strip order only in the active desktop window", asyn
   assert.equal(selected(),pin.id);
   act(() => emit({...event,kind:"activated"}));
   await cycle("Tab",ctrl,first.id);
+});
+
+test("Desktop Inbox reuses the open conversation and middle click creates an independent copy", async () => {
+  const {state, bridge, app} = fixture();
+  const home = newTab({kind:"inbox"},[]);
+  const win = state.windows[0];
+  win.tabs = [home];
+  win.selected = home.id;
+  const controls = connectTabs(bridge,()=>{},assert.fail,()=>{});
+  const stop = controls.start();
+  try {
+    const target = rowTarget(app.rows[0]);
+    await controls.open(target,"select");
+    const original = state.windows[0].selected;
+    assert.notEqual(original,home.id);
+    await controls.edit(w => {
+      w.tabs[1].panes[0].draft = "Still here";
+      w.selected = home.id;
+    });
+    await controls.open(target,"select");
+    assert.equal(state.windows[0].selected,original);
+    assert.equal(state.windows[0].tabs.length,2);
+    await controls.open(target,"background");
+    const result = state.windows[0];
+    assert.equal(result.selected,original);
+    assert.deepEqual(result.tabs.map(t => t.panes[0].draft),["","Still here",""]);
+    assert.deepEqual(result.tabs[0],home);
+  } finally { stop(); }
 });

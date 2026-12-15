@@ -27,7 +27,7 @@ export const tabs: Scenario = {
       const dialog = strip.getByRole("dialog");
       await dialog.getByRole("searchbox").fill(project);
       await dialog.getByRole("button").filter({hasText:project}).click();
-      await selected.filter({hasText:project}).waitFor();
+      await selected.getByRole("tab", {name:new RegExp(project)}).waitFor();
     };
     const compare = async (name:string, w:InstalledWindow) => {
       const {bounds,focused,png} = await compositor.observe(w);
@@ -42,10 +42,11 @@ export const tabs: Scenario = {
     await open("alpha");
     const first = await selected.getAttribute("data-tab");
     capture.assert("today",await compare("today",win) && await selected.locator("b").innerText() === "Release notes"
-      && await selected.locator("small").innerText() === rows[0].project);
+      && (await selected.getAttribute("title"))?.endsWith(rows[0].project) === true);
     await open("beta");
     capture.assert("new",await compare("new",win) && await selected.getAttribute("data-tab") !== first &&
-      await strip.getByRole("tab",{name:/Release notes/}).count() >= 2);
+      await strip.getByRole("tab",{name:/Release notes/}).count() >= 2 &&
+      await selected.locator("small").innerText() === rows[1].project);
     await button("Window menu").click();
     await button("Pin tab").click();
     await strip.locator("[data-pinned]").click({button:"middle"});

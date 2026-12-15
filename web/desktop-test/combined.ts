@@ -29,6 +29,9 @@ async function run(c: Capture) {
   if(p.url().startsWith("data:")) throw Error("offline");
   await p.locator('[data-row][data-key="session:atlas"] .title').click();
   await panes(p).getByText("Entry 47", { exact: true }).waitFor();
+  const inbox = p.getByRole("tab",{name:/Inbox/});
+  await inbox.click({button:"middle"});
+  await inbox.waitFor({state:"detached"});
   await menu(p, "Duplicate tab");
   await p.getByRole("tab").nth(1).waitFor();
   await menu(p, "Split conversation");
@@ -49,10 +52,19 @@ async function run(c: Capture) {
   const pinned = p.locator("[data-pinned]");
   await pinned.waitFor();
   const left = panes(p).first();
+  const right = panes(p).last();
+  await right.locator(".dt-head button.more").click();
+  await p.getByRole("menuitem",{name:"Background"}).click();
+  await right.getByLabel("Pane background").selectOption("solid");
+  await right.locator(':scope[data-source="solid"] .desktop-panel').waitFor();
+  await p.getByRole("button",{name:"Dismiss background"}).click();
+  await left.locator(".dt-head button.more").click();
+  await p.getByRole("menuitem",{name:"Background"}).click();
   await left.getByLabel("Pane background").selectOption("desktop");
   await left.getByLabel("Background opacity").fill("0");
   await left.getByLabel("Pane divider").fill("43");
   await left.locator('.desktop-tint[style*="opacity: 0"]').waitFor();
+  await p.getByRole("button",{name:"Dismiss background"}).click();
   await box(left).fill("Left");
   await box(panes(p).last()).fill("Right");
   await box(panes(p).last()).click();
@@ -196,7 +208,7 @@ async function sample(c: Capture, win: InstalledWindow, color: string) {
     const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))]));
     const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
     ctx.drawImage(bitmap, 0, 0);
-    return Array.from(document.querySelectorAll(".desktop-options"), el => {
+    return Array.from(document.querySelectorAll(".dt-view:not([hidden]) .desktop-panel"), el => {
       const rect = el.getBoundingClientRect();
       return ctx.getImageData(bounds.x + rect.left + 3, bounds.y + rect.top + 3, 1, 1).data[0];
     });
@@ -224,7 +236,7 @@ async function intact(win: InstalledWindow, pair: string) {
     divider: await both.getByLabel("Pane divider").inputValue() === "43",
     desktop: await both.first().getByLabel("Pane background").inputValue() === "desktop",
     solid: await both.last().getByLabel("Pane background").inputValue() === "solid",
-    opacity: await both.getByLabel("Background opacity").inputValue() === "0",
+    opacity: await both.first().getByLabel("Background opacity").inputValue() === "0",
     leftDraft: await box(both.first()).inputValue() === "Left",
     rightDraft: await box(both.last()).inputValue() === "Right",
     leftReading: await position(both.first()) === 120,

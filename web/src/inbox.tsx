@@ -51,6 +51,7 @@ export interface InboxProps {
   // notes are the page's error lines, drawn above the rows, under the chips and the search field, as round 6 draws them.
   notes?: ComponentChildren;
   // band is the usage band, drawn right under the head, as round 8 draws it. The inbox draws it only when given.
+  desktop?: boolean;
   band?: ComponentChildren;
   // sight is each listed host's entry, and now the page's clock in unix seconds: a card's head says when its host was last
   // heard, offline once the page judges it so. Absent, the card heads say
@@ -94,7 +95,7 @@ export function Inbox({
   onAccounts,
   moving,
   notes,
-  band,
+  band, desktop,
   sight = new Map(),
   now,
 }: InboxProps): JSX.Element {
@@ -104,8 +105,8 @@ export function Inbox({
   return (
     <nav class="inbox" aria-label="inbox">
       <header class="inbox-head">
-        <Mark />
-        <span class="name">orrery</span>
+        {!desktop && <Mark />}
+        <span class="name">{desktop ? "Inbox" : "orrery"}</span>
         <span class="end">
           <button
             type="button"

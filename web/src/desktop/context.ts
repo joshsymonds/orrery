@@ -31,6 +31,11 @@ export interface ViewContext extends DesktopSession {
   tab: Tab;
   pane: Pane;
   owner: ComposerOwner | null;
+  sidebar?: boolean;
+  toggleSidebar?: () => void;
+  closePane?: () => void;
+  openConversation?: (row: Row) => void;
+  usageSlot?: HTMLElement | null;
   history: Pick<History, "back" | "forward"> & Required<Pick<AppInputs, "address" | "onAddress">>;
   onRename(row: Row, title: string, outcome: WriteOutcome<unknown>): void;
   onDelivery(event: Delivery): void;

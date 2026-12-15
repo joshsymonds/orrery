@@ -1,6 +1,7 @@
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { JSX } from "preact";
+import { createPortal } from "preact/compat";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { DesktopContext } from "./desktop/context";
@@ -1956,7 +1957,7 @@ function LiveApp({
       now={now}
       spend={usageSpend}
       use={{ accounts: clients.accounts, onDone: usageMade, onRead: () => rereadDefault(usage) }}
-      narrow={!wide}
+      narrow={!desktop && !wide}
       onAccounts={openAccounts}
       onClose={() => setUsageOpen(false)}
     />
@@ -2401,7 +2402,7 @@ function LiveApp({
         markSeen: () => void writeSeen(row),
         rename: desktop && renameable(row) ? () => setRenaming({ row, note: "", saving: false }) : undefined,
         archive: row.archived || row.archiveKind === "none" ? null : () => archiveFromHead(row),
-        pin: middle && wide && pinned === null ? () => {
+        pin: !desktop && middle && wide && pinned === null ? () => {
           setPinned(row);
           setPinStream(null);
           setBoxOpened({ column: "pinned", key: row.key });
@@ -3366,6 +3367,11 @@ function LiveApp({
             moving={markedRows.has(row.key)}
             more={rowMore(row)}
             onOpen={() => {
+              if (desktop?.pane.target.kind === "inbox" && desktop.openConversation) {
+                desktop.openConversation(row);
+                return;
+              }
+              if (desktop?.sidebar && (panesRef.current?.clientWidth ?? 0) < 760) desktop.toggleSidebar?.();
               selectItem(row);
               setRowOpened(true);
               setBoxOpened({ column: "cursor", key: row.key });
@@ -3850,7 +3856,10 @@ function LiveApp({
   // railed is whether the inbox draws as its rail: when the owner collapsed it at the desk, or while a card is held between 760px
   // and 1250px, where the card takes the room the inbox's list would. Fold back draws the inbox as it was.
   const listOnly = inboxHome && !accountsOpen && !hostsOpen && shownProject === null && !openThing;
-  const railed = !listOnly && (collapsed || (heldThing !== null && overlay));
+  const reading = desktop && !listOnly && !accountsOpen && !hostsOpen && shownProject === null &&
+    !noticesPage && !openThing && cursorRow && desktop.pane.target.kind !== "inbox";
+  const sidebar = reading && desktop.sidebar;
+  const railed = !desktop && !listOnly && (collapsed || (heldThing !== null && overlay));
   // Keep the band's spend line current behind the rail, but mount the open detail only at the visible trigger.
   const usageBand = quota || legacyBand ? (
     <UsageBand
@@ -3871,11 +3880,22 @@ function LiveApp({
     setUsageOpen(false);
   }, [collapsed]);
 
+  const percent = defaultRow(usageRows)?.windows[0]?.percent;
+  useEffect(() => { if (!activeView) setUsageOpen(false); }, [activeView]);
   return (
     <main class="app">
+      {desktop?.usageSlot && desktop.tab.id === desktop.window.selected && desktop.pane.id === desktop.tab.selectedPane && createPortal(<>
+        <button class="dt-quota" aria-label="Account usage" aria-expanded={usageOpen}
+          title={percent == null ? "Account usage" : "Account usage · " + percent + "%"}
+          onClick={() => setUsageOpen(true)}>
+          <span style={{"--usage":(percent ?? 0)+"%"}}/>
+        </button>
+        {usageDetail}
+      </>, desktop.usageSlot)}
       <div
         ref={panesRef}
         class={`panes${pinned !== null ? " split" : ""}${overlay ? " overlay" : ""}`}
+        data-desktop-list={reading ? (sidebar ? "sidebar" : "hidden") : undefined}
         data-inbox={listOnly ? "list" : railed ? "collapsed" : "expanded"}
         data-side={heldThing !== null ? "held" : usageShown ? "panel" : "rail"}
         onAnimationEnd={endMove}
@@ -3948,7 +3968,7 @@ function LiveApp({
             onClose={() => setNoticesOpen(false)}
           />
         )}
-        <div class="list" hidden={listHides}>
+        <div class="list" hidden={reading ? !sidebar : listHides}>
           <Inbox
             view={view}
             state={!answered ? "loading" : listFailed ? "error" : "ready"}
@@ -3974,11 +3994,12 @@ function LiveApp({
             onHosts={openHosts}
             onPicker={() => setPickerOpen(true)}
             onOpenProject={openProject}
-            onCollapse={wide && !listOnly ? toggleInbox : undefined}
+            onCollapse={desktop ? (sidebar ? desktop.toggleSidebar : undefined) : wide && !listOnly ? toggleInbox : undefined}
             onAccounts={openAccounts}
             moving={markedLines}
             notes={notes}
-            band={usageBand}
+            desktop={!!desktop}
+            band={desktop ? undefined : usageBand}
             sight={sight}
             now={now}
           />
