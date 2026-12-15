@@ -109,7 +109,9 @@ window leaves them unread. Send failures still appear beside the draft.
 Use the conversation's **⋯** to show the optional Inbox sidebar, find text,
 set the background or close one side of a split. Pick **Split conversation**
 from the tab menu, drag the divider to resize and double-click it to center.
-The ring in the tab bar opens account usage.
+The usage strip above the tabs shows the current account for each provider, percent used, the short window reset countdown and the seven-day billed total when space allows. Click it for local reset times and all accounts.
+
+Shell rows show the command for both Codex and Claude. Press a row to see its original invocation and available output, including while the command runs.
 
 Sending a message returns that pane to the latest turn and follows replies.
 Scrolling up pauses following, and other copies keep their own reading positions.

@@ -1,3 +1,4 @@
+import { toolName, toolSummary } from "./shell";
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 
@@ -205,8 +206,8 @@ function Said({ row, now }: { row: Row; now: number }): JSX.Element | null {
   if (tool !== null) {
     return (
       <span class="said">
-        <span class="name">{shortName(tool.name)}</span>
-        {tool.input !== "" && ` ${tool.input}`}
+        <span class="name">{shortName(toolName(tool.name))}</span>
+        {tool.input !== "" && ` ${toolSummary(tool.name, tool.input)}`}
         {tool.start > 0 && ` · ${clockText(now - tool.start)}`}
       </span>
     );

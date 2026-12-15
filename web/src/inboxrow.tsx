@@ -1,3 +1,4 @@
+import { toolName, toolSummary } from "./shell";
 import type { JSX } from "preact";
 import { tabActions } from "./desktop/tabs";
 import { useContext, useLayoutEffect, useRef } from "preact/hooks";
@@ -163,8 +164,8 @@ export function SecondLine({ row, now }: { row: Row; now: number }): JSX.Element
   if (tool !== null) {
     return (
       <div class={line}>
-        <span class="name">{shortName(tool.name)}</span>
-        {tool.input !== "" && ` ${tool.input}`}
+        <span class="name">{shortName(toolName(tool.name))}</span>
+        {tool.input !== "" && ` ${toolSummary(tool.name, tool.input)}`}
         {tool.start > 0 && ` · ${clockText(now - tool.start)}`}
       </div>
     );

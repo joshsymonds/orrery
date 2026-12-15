@@ -69,6 +69,7 @@ func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 				Time:     event.At,
 				Tool:     body.Name,
 				Input:    input,
+				Command:  conversation.OriginalCommand(body.Name, json.RawMessage(body.Input), input),
 				Id:       body.ToolUseId,
 				Epic:     conversation.CreatedEpic(body.Name, json.RawMessage(body.Input)),
 				Contract: conversation.WrittenContract(body.Name, json.RawMessage(body.Input)),

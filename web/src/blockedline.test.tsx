@@ -74,7 +74,7 @@ test("BlockedTurnLine: a blocked item draws one line that reads blocked, the tur
     assert.equal(lines.length, 1, "one line is drawn for the turn");
     assert.deepEqual(
       [...lines[0].children].map((part) => part.textContent),
-      ["blocked", "2:10", "Bash", "go test ./internal/rota -count=1", "2:05"],
+      ["blocked", "2:10", "Shell", "go test ./internal/rota -count=1", "2:05"],
       "the line reads the word, the blocked time, the tool, the label and the call's time",
     );
     assert.equal(

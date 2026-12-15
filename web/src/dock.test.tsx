@@ -1710,7 +1710,7 @@ test("DockState: a running step's line reads running with its tool and clock, wi
     async (_box, container) => {
       assert.equal(container.querySelector(".statebar .word")?.textContent, "running");
       assert.equal(container.querySelector(".statebar .clock")?.textContent, "1:25");
-      assert.equal(container.querySelector(".statebar .what .name")?.textContent, "Bash");
+      assert.equal(container.querySelector(".statebar .what .name")?.textContent, "Shell");
       assert.ok(controlNamed(container, "Interrupt") !== null, "a running step draws Interrupt");
       assert.ok(container.querySelector('button[aria-label="Stop this step…"]') !== null, "a running step draws More");
     },

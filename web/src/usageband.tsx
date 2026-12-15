@@ -145,7 +145,7 @@ function evidence(window: QuotaWindowView, now: number): JSX.Element | null {
   );
 }
 
-function accountName(row: Extract<QuotaRowView, { kind: "account" }>, view: QuotaView): string {
+export function accountName(row: Extract<QuotaRowView, { kind: "account" }>, view: QuotaView): string {
   const duplicate = view.rows.some(other => other.kind === "account" && other.key !== row.key &&
     other.provider === row.provider && other.label === row.label);
   return [row.label, (duplicate || !row.label) && row.accountKey.slice(-8)].filter(Boolean).join(" · ");

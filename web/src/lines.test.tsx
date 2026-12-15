@@ -109,7 +109,7 @@ test("Shapes: three or more calls in a row draw one ToolRun line, which names th
     assert.equal(lines.length, 1, "one run line is drawn");
     assert.equal(lines[0]?.classList.contains("run"), true, "the line carries the run class");
     assert.equal(lines[0]?.querySelector("b")?.textContent, "3 tool calls", "the line counts its calls");
-    assert.equal(lines[0]?.querySelector(".names")?.textContent, "Read ×2, Bash", "the line names each tool once");
+    assert.equal(lines[0]?.querySelector(".names")?.textContent, "Read ×2, Shell", "the line names each tool once");
   });
 });
 

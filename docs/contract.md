@@ -4936,6 +4936,7 @@ The answers:
     - `text` is cut at a UTF-8 boundary. A prompt, question, or result holds at most 4096 bytes, a reply or a compaction at most 32768 bytes, and a notice at most 300 runes. A question's text is its questions joined by newlines. A tool item's `text` is empty.
     - `tool` is the tool name of a `tool` or `question` item, and empty otherwise.
     - `input` is the display text of the tool's input (section 2) for a `tool` item. It is empty for every other kind, including `question`.
+    - For a Bash or commandExecution call whose preview lost line breaks or was clipped, `command` carries the original command for expansion. Otherwise it is omitted. Shell rows and grouped counts use the display name Shell. Codex shell launchers are omitted from the summary when the command can be read separately.
     - `id` is the `tool_use_id` of a `tool`, `question`, or `result` item, and empty otherwise.
     - `error` is the `is_error` flag of a `result` item, true for a `task` notice whose status is `failed` or `killed`, and false otherwise.
     - `notice` is the kind of a `notice` item: `task`, `teammate`, or `interrupted`. It is empty on every other kind.

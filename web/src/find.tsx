@@ -53,7 +53,7 @@ function searchedText(item: ConversationItem, result: ConversationItem | undefin
       if (item.epic !== "" && result !== undefined && !result.error) {
         return "";
       }
-      return joinParts([item.kind === "question" ? item.text : item.input, result?.text]);
+      return joinParts([item.kind === "question" ? item.text : item.command || item.input, result?.text]);
     case "notice":
       return joinParts([item.notice, item.text]);
     case "compaction":

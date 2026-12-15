@@ -316,6 +316,7 @@ func conversationItems(items []conversation.Item) []*v1.ConversationItem {
 			Text:     item.Text,
 			Tool:     item.Tool,
 			Input:    item.Input,
+			Command:  item.Command,
 			Id:       item.ID,
 			Error:    item.Error,
 			Notice:   item.Notice,

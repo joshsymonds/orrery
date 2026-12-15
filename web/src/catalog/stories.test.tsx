@@ -360,10 +360,10 @@ for (const { name, story } of entries.filter((entry) => shapeStates.has(entry.na
   });
 }
 
-test("StoryRenders: tool-run/running draws four calls named Read ×3, Bash, a dot per call, the last one running", (t) => {
+test("StoryRenders: tool-run/running draws four calls named Read ×3, Shell, a dot per call, the last one running", (t) => {
   mockTimers(t, ["setTimeout"]);
   return mountStory(t, storyNamed("tool-run/running"), (root) => {
-    assert.equal(root.querySelector(".line.run .names")?.textContent, "Read ×3, Bash");
+    assert.equal(root.querySelector(".line.run .names")?.textContent, "Read ×3, Shell");
     const dots = [...root.querySelectorAll(".line.run .trail > span")].map((dot) => dot.className);
     assert.deepEqual(dots, ["dot ok", "dot ok", "dot ok", "dot running"]);
   });

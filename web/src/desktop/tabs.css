@@ -111,16 +111,6 @@
 }
 @media(max-width:700px) { .dt-bar .dt-tab { min-width:136px; } }
 .dt-bar [data-pinned] [role=tab] { justify-content:center; }
-.dt-bar .dt-usage:empty { display:none; }
-.dt-bar .dt-quota span {
-  width:18px; height:18px; border-radius:50%;
-  background:conic-gradient(#8ee0c1 var(--usage),#82869d 0);
-  mask:radial-gradient(circle,transparent 48%,black 52%);
-}
-.dt-usage .upop {
-  position:absolute; top:100%; right:8px; max-width:calc(100vw - 16px);
-  max-height:calc(100dvh - 80px); overflow:auto; font:var(--o-type-small);
-}
 @media (max-width:660px) {
   .dt-bar button { min-width:27px; }
   .dt-bar .dt-tab { min-width:120px; }

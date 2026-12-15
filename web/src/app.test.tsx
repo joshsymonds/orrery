@@ -1064,7 +1064,7 @@ test("a working pane's delta puts its tool and time on the dock's line, and draw
     const [stream] = fake.callsTo(paneWatchPath);
     fake.emit(stream, { transcript: "t1", seq: "1", reset: true, items: [], state: { pane: workingPane("Bash") } });
     await until(t.signal, () => dockWord(container) === "working", "the working line");
-    assert.equal(dockBox(container)?.querySelector(".statebar .name")?.textContent, "Bash");
+    assert.equal(dockBox(container)?.querySelector(".statebar .name")?.textContent, "Shell");
     assert.equal(dockBox(container)?.querySelector(".statebar .clock")?.textContent, "1:00");
     assert.equal(readerNote(container) === null, true, "the cursor's reader draws no working note");
     assert.equal(noteWords(container.querySelector('section[aria-label="reader"]')), false, "the reader's text names no note");
@@ -1076,7 +1076,7 @@ test("a later delta whose pane is done draws no working note", (t) =>
     await until(t.signal, () => fake.callsTo(paneWatchPath).length === 1, "the pane stream");
     const [stream] = fake.callsTo(paneWatchPath);
     fake.emit(stream, { transcript: "t1", seq: "1", reset: true, items: [], state: { pane: workingPane("Bash") } });
-    await until(t.signal, () => dockBox(container)?.querySelector(".statebar .name")?.textContent === "Bash", "the working tool");
+    await until(t.signal, () => dockBox(container)?.querySelector(".statebar .name")?.textContent === "Shell", "the working tool");
     fake.emit(stream, {
       transcript: "t1",
       seq: "2",
@@ -2209,7 +2209,7 @@ test("the pinned column's dock line draws its own stream's state and no note whi
       state: { pane: workingPane("Bash") },
     });
     await until(t.signal, () => dockWord(container, "pinned reader") === "working", "the pinned line");
-    assert.equal(dockBox(container, "pinned reader")?.querySelector(".statebar .name")?.textContent, "Bash");
+    assert.equal(dockBox(container, "pinned reader")?.querySelector(".statebar .name")?.textContent, "Shell");
     assert.equal(dockBox(container, "pinned reader")?.querySelector(".statebar .clock")?.textContent, "1:00");
     assert.equal(pinnedNote(container) === null, true, "the pinned reader draws no working note");
     assert.equal(

@@ -1556,7 +1556,7 @@ test("a tool item is one line of its name and input, and its input draws as text
       assert.equal(rowTexts(container).length, 1);
       const line = container.querySelector(".call");
       assert.ok(line !== null, "the call draws a line");
-      assert.ok(line.textContent?.includes("Bash"));
+      assert.ok(line.textContent?.includes("Shell"));
       assert.equal(line.querySelector(".in")?.textContent, "curl https://example.test/a");
       assert.equal(line.querySelector("a") === null, true, "the input draws no link");
     },
@@ -1768,13 +1768,13 @@ test("ToolTrail: three tool calls fold to one line with a dot per call, which op
       const fold = foldOf(container);
       assert.equal(rowTexts(container).length, 1, "the run is one row");
       assert.equal(fold.querySelector("b")?.textContent, "3 tool calls");
-      assert.equal(fold.querySelector(".names")?.textContent, "Read ×2, Bash");
+      assert.equal(fold.querySelector(".names")?.textContent, "Read ×2, Shell");
       assert.deepEqual(dotClasses(fold), ["dot ok", "dot ok", "dot ok"], "one dot per call, each ok, as all succeeded");
       assert.doesNotMatch(fold.textContent ?? "", /[✓✗]/, "the fold draws no ✓ or ✗ of its own");
       assert.equal(container.querySelectorAll(".call").length, 0, "no call line until the fold is clicked");
 
       await clickControl(fold);
-      assert.deepEqual(openedCalls(container), ["Read a.txt", "Read b.txt", "Bash make"]);
+      assert.deepEqual(openedCalls(container), ["Read a.txt", "Read b.txt", "Shell make"]);
       assert.equal(container.querySelector("div.calls .result") === null, true, "each call still folds its own result");
 
       const [firstLine] = container.querySelectorAll<HTMLButtonElement>("div.calls .call");
@@ -1851,7 +1851,7 @@ test("ToolTrail: a click opens a failed run to a line per call, and the failed c
     },
     async (container) => {
       await clickControl(foldOf(container));
-      assert.deepEqual(openedCalls(container), ["Bash rm -rf build", "Read a.txt", "Bash make"], "a line per call");
+      assert.deepEqual(openedCalls(container), ["Shell rm -rf build", "Read a.txt", "Shell make"], "a line per call");
       const lines = [...container.querySelectorAll<HTMLElement>("div.calls .call")];
       assert.equal(lines[0].querySelector(".fail")?.textContent, "✗", "the failed call's line keeps its ✗");
       assert.equal(container.querySelectorAll("div.calls .fail").length, 1, "only the failed line is marked");
@@ -3697,4 +3697,32 @@ test("StepEndFacts: a step end with no facts draws no facts line, and uncounted 
       "no file or line count is drawn when they were not counted",
     );
   });
+});
+
+test("Shell combines both providers and expands a clipped Codex preview to the original invocation and output", () => {
+  const command = "/run/current-system/sw/bin/zsh -lc 'git status\necho " + "x".repeat(220) + "'";
+  const call = toolItem("commandExecution", "c", command.slice(0, 200).replace("\n", " "));
+  call.command = command;
+  const items = [call, resultItem("c", "clean"), callItem("b", "make"), toolItem("Read", "r", "Makefile")];
+  return withReader({ conversation: conversation({ items }), seenAt: 100, open: false }, async (container) => {
+    const fold = foldOf(container);
+    assert.equal(fold.querySelector(".names")?.textContent, "Shell ×2, Read");
+    await clickControl(fold);
+    const line = foldLine(container);
+    assert.equal(line.querySelector("b")?.textContent, "Shell");
+    assert.equal(line.querySelector(".in")?.textContent, command.slice(command.indexOf("git"), -1));
+    await clickControl(line);
+    assert.equal(line.querySelector(".in")?.textContent, command);
+    assert.equal(line.nextElementSibling?.textContent, "clean");
+    await clickControl(line);
+    assert.ok(!line.textContent?.includes("zsh"));
+  });
+});
+
+test("finding text beyond the shell preview opens the running invocation", () => {
+  const call = toolItem("commandExecution", "a", "/bin/zsh -lc 'echo");
+  call.command = "/bin/zsh -lc 'echo\nneedle'";
+  const items = [call];
+  return withReader({ conversation: conversation({ items }), seenAt: 100, open: false, find: findProps(items, "needle", 0) },
+    (container) => assert.equal(container.querySelector(".invocation mark.current")?.textContent, "needle"));
 });

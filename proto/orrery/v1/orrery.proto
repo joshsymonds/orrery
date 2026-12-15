@@ -1343,6 +1343,9 @@ message ConversationItem {
   // The wall seconds in which at least one main-conversation call of a blocked item's turn was open, or 0 when the item
   // is not a blocked item.
   int64 blocked_seconds = 24;
+
+  // The original shell command when the single-line input preview lost line breaks or was clipped.
+  string command = 25;
 }
 
 // ConversationContext is the context figure of a conversation: its tokens out of the window they are measured

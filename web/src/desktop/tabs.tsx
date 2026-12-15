@@ -297,13 +297,12 @@ export interface StripProps extends DesktopSession {
   controls: Controls;
   windows: WindowState[];
   views: ViewContext[];
-  usageRef?: (node: HTMLDivElement | null) => void;
   navigation?: Partial<Pick<History, "back" | "forward">>;
   textSize?: { value: number; change: (size: number) => void };
   labels?: (props: {view: ViewContext; title: string}) => ComponentChildren;
 }
 const dragType = "application/x-orrery-tab";
-export function DesktopTabs({ app, window: w, controls, windows, views, navigation, usageRef, bridge, textSize, labels = renderLabelControls }: StripProps) {
+export function DesktopTabs({ app, window: w, controls, windows, views, navigation, bridge, textSize, labels = renderLabelControls }: StripProps) {
   const groups = tabGroups(w);
   const canCycle = w.tabs.length > 1 && views.some(view => view.owner);
   useLayoutEffect(() => {
@@ -473,7 +472,6 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
       aria-expanded={popup === "waiting"} onClick={() => open(popup === "waiting" ? "" : "waiting")}>
       <Icon name="question" />{waiting.length}<span>waiting for you</span>
     </button>}
-    <div class="dt-usage" ref={usageRef} />
     <button aria-label="Recently closed" onClick={() => open("recent")}><Icon name="clock" /></button>
     {!!w.tabs.length && <button aria-label="Search open tabs" onClick={() => open("all")}>{w.tabs.length} ⌄</button>}
     <button aria-label="Window menu" onClick={() => open(w.selected ?? "window")}><Icon name="more" /></button>

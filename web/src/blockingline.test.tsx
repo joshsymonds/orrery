@@ -109,7 +109,7 @@ test("BlockingActivityLine: a blocking call draws its tool as who, its Bash comm
 
     const line = one(container, '[aria-label="running now"] .activity-line');
     assert.equal(line.getAttribute("data-type"), "call");
-    assert.equal(one(line, ".who").textContent, "Bash");
+    assert.equal(one(line, ".who").textContent, "Shell");
     assert.equal(one(line, "code.what").textContent, "go test ./internal/rota -count=1");
     assert.equal(one(line, ".clock").textContent, "2:05");
   }));
@@ -326,7 +326,7 @@ test("BlockingActivityLine: the App draws the call's line above the composer, an
     act(() => line.click());
     assert.equal(
       callCard(container)?.querySelector(".held-title")?.textContent,
-      "Bash · go test ./internal/rota -count=1",
+      "Shell · go test ./internal/rota -count=1",
       "the card is titled with the tool and the label",
     );
     assert.equal(callLine(container)?.classList.contains("on"), true, "the call's line is lit");

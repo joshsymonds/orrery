@@ -121,6 +121,7 @@ import { TitleRow } from "./titlerow";
 import { Toast } from "./toast";
 import { buildTree, conversationTree, type Convo, type EpicNode, type Hung, type Project, standIn } from "./tree";
 import { countsOf, type Narrow, narrow as narrowTree, projectWaiting, search as searchTree } from "./treefilter";
+import { UsageStrip, UsageDetail, usageGroups } from "./desktop/usage";
 import { snapshotView, UsageBand } from "./usageband";
 import type { UsageData } from "./usagedata";
 import { useUsage } from "./usageload";
@@ -1983,8 +1984,14 @@ function LiveApp({
     ? snapshotView(projectQuota(usage.quota, now, (id) =>
         usageRows.some((row) => row.account.id === id && !row.isDefault) ? ["Use"] : []))
     : undefined;
+  const showStrip = desktop?.usageSlot && desktop.tab.id === desktop.window.selected && desktop.pane.id === desktop.tab.selectedPane;
+  const groups = showStrip ? usageGroups(usageRows, quota, now) : [];
+  const status = legacyUnavailable || usage.failed || quota?.mode === "Unavailable" ? "Usage unavailable"
+    : groups.length ? "" : usage.answered ? "No usage readings" : "Loading usage…";
+  const readout = { groups, status, now, spend: usageSpend };
   const usageDetail = usageOpen ? (
     <UsagePopover
+      summary={desktop ? <UsageDetail {...readout} close={() => setUsageOpen(false)} /> : undefined}
       rows={usageRows}
       quota={quota}
       legacyUnavailable={legacyUnavailable}
@@ -3876,16 +3883,11 @@ function LiveApp({
     setUsageOpen(false);
   }, [collapsed]);
 
-  const percent = defaultRow(usageRows)?.windows[0]?.percent;
   useEffect(() => { if (!activeView) setUsageOpen(false); }, [activeView]);
   return (
     <main class="app">
-      {desktop?.usageSlot && desktop.tab.id === desktop.window.selected && desktop.pane.id === desktop.tab.selectedPane && createPortal(<>
-        <button class="dt-quota" aria-label="Account usage" aria-expanded={usageOpen}
-          title={percent == null ? "Account usage" : "Account usage · " + percent + "%"}
-          onClick={() => setUsageOpen(true)}>
-          <span style={{"--usage":(percent ?? 0)+"%"}}/>
-        </button>
+      {desktop?.usageSlot && showStrip && createPortal(<>
+        <UsageStrip {...readout} open={usageOpen} toggle={() => setUsageOpen(value => !value)} />
         {usageDetail}
       </>, desktop.usageSlot)}
       <div
