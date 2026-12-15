@@ -249,7 +249,11 @@ func (v *proofView) token(value string, cursor bool) (string, error) {
 		return "", fmt.Errorf("proof selector: %w", err)
 	}
 	mac := hmac.New(sha256.New, v.key)
-	fmt.Fprintf(mac, "%q %q %t %q %q", v.access.Principal.Kind, v.access.Principal.ID, cursor, value, data)
+	recipient := v.access.Principal
+	if v.access.PromptSession != "" {
+		recipient.ID = v.access.PromptSession
+	}
+	fmt.Fprintf(mac, "%q %q %t %q %q", recipient.Kind, recipient.ID, cursor, value, data)
 	return value + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
 }
 

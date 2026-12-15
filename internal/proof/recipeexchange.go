@@ -54,7 +54,6 @@ type RecipeRequest struct {
 	Delivery    []DeliveryMember `json:"delivery,omitempty"`
 	LocalChange string           `json:"localChange,omitempty"`
 	// Older dispatchers reject this field before executing any command.
-	Isolation         *ChildIsolation          `json:"isolation,omitempty"`
 	Version           uint32                   `json:"version"`
 	Pin               Pin                      `json:"pin"`
 	DeclarationSHA256 string                   `json:"declarationSha256"`
@@ -125,10 +124,4 @@ func SealRecipe(manifest *v1.ProofRecord_Manifest) error {
 	manifest.Coverage.Gaps = InputGaps(manifest)
 	manifest.Digest, err = ManifestDigest(manifest)
 	return err
-}
-
-// ChildIsolation identifies the measured launcher on the authorized execution host.
-type ChildIsolation struct {
-	Launcher string `json:"launcher"`
-	SHA256   string `json:"sha256"`
 }

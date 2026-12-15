@@ -202,12 +202,6 @@ let
           "agentPort"
         ];
 
-        # Nodes already permit rooted reads under their own configuration.
-        # Keep both the launcher and its approved digest in the Nix closure.
-        xdg.configFile."orrery/proof-tools" = lib.mkIf pkgs.stdenv.isLinux {
-          source = "${pkgs.bubblewrap}/bin";
-        };
-
         systemd.user.services.orrery-node = {
           Unit = {
             Description = "orrery node: agent of the fleet controller";
@@ -254,16 +248,7 @@ let
             Restart = "always";
             RestartSec = 5;
             OOMPolicy = "continue";
-            Environment =
-              [ "TMUX_TMPDIR=%t" ]
-              ++ lib.optional pkgs.stdenv.isLinux "ORRERY_PROOF_BWRAP=${config.xdg.configHome}/orrery/proof-tools/bwrap"
-              ++ node.environment;
-            EnvironmentFile = lib.optional pkgs.stdenv.isLinux (
-              pkgs.runCommand "orrery-proof-launcher.env" { } ''
-                digest=$(sha256sum ${pkgs.bubblewrap}/bin/bwrap | cut -d' ' -f1)
-                printf 'ORRERY_PROOF_BWRAP_SHA256=%s\n' "$digest" > "$out"
-              ''
-            );
+            Environment = [ "TMUX_TMPDIR=%t" ] ++ node.environment;
           };
 
           Install.WantedBy = [ "default.target" ];

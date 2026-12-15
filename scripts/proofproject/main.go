@@ -52,7 +52,7 @@ func (s stages) dispatch(ctx context.Context, args []string, in io.Reader, out i
 			return fmt.Errorf("unsupported batch kind")
 		}
 	}
-	result, err := stage(ctx, req, recipe, req.execute())
+	result, err := stage(ctx, req, recipe, local(req.Root))
 	if err != nil {
 		return err
 	}
@@ -62,7 +62,7 @@ func (s stages) dispatch(ctx context.Context, args []string, in io.Reader, out i
 	return writeResult(out, args[0], req, result)
 }
 func writeResult(out io.Writer, action string, req Request, result Result) error {
-	if action == runAction && req.Isolation != nil && len(req.Claims) > 1 {
+	if action == runAction && len(req.Claims) > 1 {
 		if aggregateErr := aggregateClaims(&result, len(req.Claims)); aggregateErr != nil {
 			return aggregateErr
 		}

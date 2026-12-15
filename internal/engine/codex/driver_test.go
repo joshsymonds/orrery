@@ -290,7 +290,8 @@ func TestResumeAndFailure(t *testing.T) {
 	must(t, err)
 	defer d.Stop()
 	req := p.write(t, 2, "codex:thread")
-	if req["method"] != "thread/resume" || field(t, req, "params")["threadId"] != "th" {
+	if req["method"] != "thread/resume" || field(t, req, "params")["threadId"] != "th" ||
+		field(t, req, "params")["excludeTurns"] != true {
 		t.Fatal(req)
 	}
 	next(t, d)

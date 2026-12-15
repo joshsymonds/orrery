@@ -1,24 +1,22 @@
 package enginehost
 
 import (
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+
 	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
-func reducedProject(t *testing.T, env *string) (ProjectRecipes, proof.InputRequest) {
+func reducedProject(t *testing.T) (ProjectRecipes, proof.InputRequest) {
 	t.Helper()
 	ctx := t.Context()
 	h := hostexec.NewLocal()
@@ -28,11 +26,30 @@ func reducedProject(t *testing.T, env *string) (ProjectRecipes, proof.InputReque
 	if err != nil {
 		t.Fatal(err)
 	}
+	tools := t.TempDir()
+	binary := filepath.Join(tools, "recipe")
+	t.Setenv("GOFLAGS", "")
+	t.Setenv("RECIPE_LOG", filepath.Join(tools, "calls"))
+	wrapper := filepath.Join(tools, "go")
+	if err := os.WriteFile(wrapper, []byte(`#!/bin/sh
+if [ "$1" != run ] || [ "$2" != ./scripts/proofproject ]; then
+  PATH="$RECIPE_PATH" exec go "$@"
+fi
+shift 2
+test "$PROJECT_RECIPE_ENV" = reviewed || { echo "missing reviewed environment" >&2; exit 1; }
+echo called >> "$RECIPE_LOG"
+exec "$(dirname "$0")/recipe" "$@"
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RECIPE_PATH", os.Getenv("PATH"))
+	t.Setenv("PATH", tools+":"+os.Getenv("PATH"))
 	base := stepGitTestCommit(
 		t,
 		repo,
 		map[string]string{
 			proof.DeclarationPath: string(catalog),
+			projectFileRel:        commandEnvProjectWith(`["/usr/bin/env", "PROJECT_RECIPE_ENV=reviewed"]`),
 			"justfile":            "reap-test-tmux:\n    test ! -e stale-socket\nreap-test-holders:\n    test ! -e stale-holder\n",
 			"go.mod":              "module github.com/joshsymonds/orrery\n\ngo 1.25\n",
 		},
@@ -47,6 +64,7 @@ func reducedProject(t *testing.T, env *string) (ProjectRecipes, proof.InputReque
 		map[string]string{
 			"scripts/test-deadline.sh": "#!/bin/sh\nexec \"$@\"\n",
 			"small/a_test.go":          "package small\nimport \"testing\"\nfunc TestPresent(t *testing.T){}\n",
+			projectFileRel:             commandEnvProjectWith(`["/usr/bin/env", "PROJECT_RECIPE_ENV=candidate"]`),
 		},
 	)
 	pin, err := proof.Resolve(
@@ -61,7 +79,7 @@ func reducedProject(t *testing.T, env *string) (ProjectRecipes, proof.InputReque
 	if err != nil {
 		t.Fatal(err)
 	}
-	binary := filepath.Join(t.TempDir(), "recipe")
+
 	if _, err = h.Command(
 		ctx,
 		hostexec.CommandCall{Dir: reviewed, Argv: []string{"go", "build", "-o", binary, "./scripts/proofproject"}},
@@ -74,16 +92,6 @@ func reducedProject(t *testing.T, env *string) (ProjectRecipes, proof.InputReque
 		Pin:     *pin,
 		Limit:   60,
 		Arrived: commandTestTime(),
-		Sandbox: func(proof.Pin, string, string) ([]string, error) {
-			return []string{
-				"/bin/sh",
-				"-ec",
-				`export "$1"; exe=$2; shift 5; exec "$exe" "$@"`,
-				"trusted",
-				*env,
-				binary,
-			}, nil
-		},
 		Expected: []proof.RecipeExpected{
 			{
 				Member:     "selected-race",
@@ -110,8 +118,7 @@ func reducedProject(t *testing.T, env *string) (ProjectRecipes, proof.InputReque
 
 func TestProofRecipeBridge(t *testing.T) {
 	ctx := t.Context()
-	env := "GOFLAGS="
-	project, req := reducedProject(t, &env)
+	project, req := reducedProject(t)
 	scope := req.Receiver.Scope
 	repo, base, candidate := scope.Repository, scope.Base, scope.Candidate
 	h := hostexec.NewLocal()
@@ -161,7 +168,7 @@ func TestProofRecipeBridge(t *testing.T) {
 		t.Fatal(err)
 	}
 	runReducedRecipe(t, spec, root, h)
-	env = "GOFLAGS=-trimpath"
+	t.Setenv("GOFLAGS", "-trimpath")
 	verifyRuntimeDrift(t, spec, root, h)
 	if _, err = project.Check(ctx, auth, work); !errors.Is(err, proof.ErrStale) {
 		t.Fatalf("runtime drift: %v", err)
@@ -230,42 +237,6 @@ func verifyRuntimeDrift(t *testing.T, spec ProofCheck, root string, host hostexe
 	}
 }
 
-func TestProjectIsolationAuthority(t *testing.T) {
-	env := "GOFLAGS="
-	project, _ := reducedProject(t, &env)
-	fleet := fleettest.Start(t, "origin")
-	root := fleet.Roots["origin"]
-	stepGitTestRun(t, root, "clone", "-q", project.Pin.Repository, "repo")
-	project.Pin.Repository = filepath.Join(root, "repo")
-	project.Hosts = hostexec.Map{"origin": fleet.Hosts["origin"]}
-	t.Setenv("ORRERY_PROOF_BWRAP", "bwrap")
-	t.Setenv("ORRERY_PROOF_BWRAP_SHA256", strings.Repeat("a", 64))
-	if err := project.Isolate(t.Context()); !errors.Is(err, proof.ErrUnavailable) || project.Sandbox != nil {
-		t.Fatalf("PATH launcher: %v", err)
-	}
-	launcher := filepath.Join(root, "bwrap")
-	probe := []byte(`#!/bin/sh
-test "$*" = "--unshare-all --unshare-user --disable-userns --die-with-parent --cap-drop ALL --ro-bind / / -- ` + testRunShellPath + ` -c exit 0"
-`)
-	if err := os.WriteFile(launcher, probe, 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("ORRERY_PROOF_BWRAP", launcher)
-	if err := project.Isolate(t.Context()); !errors.Is(err, proof.ErrIntegrity) || project.Sandbox != nil {
-		t.Fatalf("unmeasured launcher: %v", err)
-	}
-	t.Setenv("ORRERY_PROOF_BWRAP_SHA256", fmt.Sprintf("%x", sha256.Sum256(probe)))
-	if err := project.Isolate(t.Context()); err != nil || project.Sandbox == nil {
-		t.Fatalf("measured namespace probe: %v", err)
-	}
-	if files, err := filepath.Glob(
-		filepath.Join(fleet.StateDirs["origin"], "proof-probe-*"),
-	); err != nil ||
-		len(files) != 0 {
-		t.Fatalf("leaked probes: %v, %v", files, err)
-	}
-}
-
 func TestReaderSelectionConflict(t *testing.T) {
 	item := proof.RecipeExpected{Member: "reader", Obligation: "reader", Witness: "reader"}
 	ex := projectExchange{req: proof.RecipeRequest{Expected: []proof.RecipeExpected{item}}}
@@ -302,8 +273,7 @@ func TestReaderSelectionConflict(t *testing.T) {
 
 func TestProofInteractionSources(t *testing.T) {
 	ctx := t.Context()
-	env := "GOFLAGS="
-	project, req := reducedProject(t, &env)
+	project, req := reducedProject(t)
 	scope := req.Receiver.Scope
 	auth := proof.RunAuthority{
 		Isolation: scope.Repository,
@@ -447,8 +417,7 @@ func runInteraction(
 }
 
 func TestInventoryDiscovery(t *testing.T) {
-	env := "GOFLAGS="
-	project, req := reducedProject(t, &env)
+	project, req := reducedProject(t)
 	auth := proof.RunAuthority{
 		Isolation: req.Receiver.Scope.Repository,
 		Access: proof.Access{
@@ -456,11 +425,12 @@ func TestInventoryDiscovery(t *testing.T) {
 			Authorizer: &physicalFixture{},
 		},
 	}
-	sandbox := project.Sandbox
-	calls := 0
-	project.Sandbox = func(pin proof.Pin, root, artifacts string) ([]string, error) {
-		calls++
-		return sandbox(pin, root, artifacts)
+	calls := func() int {
+		data, err := os.ReadFile(os.Getenv("RECIPE_LOG"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(data), "called")
 	}
 	project.inventory = make(discoveryResults)
 	resolve := func() *v1.ProofRecord_Manifest {
@@ -473,15 +443,40 @@ func TestInventoryDiscovery(t *testing.T) {
 	first := resolve()
 	first.Digest = "tampered"
 	req.Receiver.ConsumerId += "second"
-	if resolve().Digest == first.Digest || calls != 1 {
-		t.Fatalf("shared mutable result or repeated discovery: %d", calls)
+	if resolve().Digest == first.Digest || calls() != 1 {
+		t.Fatalf("shared mutable result or repeated discovery: %d", calls())
 	}
 	req.Receiver.Scope.Base = req.Receiver.Scope.Candidate
 	req.Requested.Coverage.Basis = req.Receiver.Scope.Base
 	resolve()
 	project.inventory = make(discoveryResults)
 	resolve()
-	if calls != 3 {
-		t.Fatalf("stale discovery across base or snapshot: %d", calls)
+	if calls() != 3 {
+		t.Fatalf("stale discovery across base or snapshot: %d", calls())
+	}
+}
+
+func TestReviewedRecipeUsesHostEnvironment(t *testing.T) {
+	fixture, req := reducedProject(t)
+	project := ProjectRecipes{Hosts: fixture.Hosts, Pin: fixture.Pin}
+	_, err := project.exchange(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "reviewed"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "request"), []byte("request"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PROOF_TEST_HOST", "inherited")
+	prefix := recipePrefix(dir)
+	argv := slices.Concat(prefix, []string{"/bin/sh", "-ec", `printf '%s ' "$PROOF_TEST_HOST"; cat`})
+	if _, err := hostexec.NewLocal().Command(t.Context(), hostexec.CommandCall{Dir: dir, Argv: argv}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "result")); err != nil || string(got) != "inherited request" {
+		t.Fatalf("reporter output %q: %v", got, err)
 	}
 }

@@ -85,8 +85,6 @@ func (h releaseHost) Command(ctx context.Context, call hostexec.CommandCall) ([]
 			"GOWORK=off",
 			"REPLAY_DISPATCHER=" + h.dispatcher,
 			"REPLAY_PATH=" + os.Getenv("PATH"),
-			"ORRERY_PROOF_BWRAP=" + os.Getenv("PROOF_REPLAY_BWRAP"),
-			"ORRERY_PROOF_BWRAP_SHA256=" + os.Getenv("PROOF_REPLAY_BWRAP_SHA256"),
 		},
 		call.Argv...)
 	return h.Local.Command(ctx, call)

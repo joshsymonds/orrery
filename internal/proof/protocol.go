@@ -133,6 +133,9 @@ type Authorizer interface {
 
 // Access is injected by the service on each request, never serialized.
 type Access struct {
+	// PromptSession binds tokens issued during trusted prompt preparation to
+	// the new step. It never changes who must authorize the read.
+	PromptSession string
 	// Stage narrows internal submissions to a registered lifecycle receiver.
 	Stage      StageKey
 	Principal  Principal

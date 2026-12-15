@@ -115,15 +115,25 @@ func (a *AccountMetadata) Filter(frame []byte) (safe, request []byte) {
 	case id == initializeID:
 		a.negotiated = a.offered.Load() && success
 		return frame, nil
-	case id == threadID && !a.ready && a.negotiated && success:
-		a.ready = true
-		return frame, a.refresh()
+	case id == threadID && success:
+		return a.threadReply(frame, msg.Result)
 	case controllerReply(id):
 		return frame, nil
 	default:
 		// A response without a recognized ID could be a malformed account reply.
 		return nil, nil
 	}
+}
+
+func (a *AccountMetadata) threadReply(frame, result []byte) (safe, request []byte) {
+	if a.ready {
+		return compactHistory(result), nil
+	}
+	if !a.negotiated {
+		return frame, nil
+	}
+	a.ready = true
+	return frame, a.refresh()
 }
 
 func controllerReply(id string) bool {

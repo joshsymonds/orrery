@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -16,10 +17,28 @@ import (
 type inventoryProbe struct {
 	*stageProbe
 	answerJSON string
+	recipient  string
 	ready      chan struct{}
 }
 
+func (p *inventoryProbe) ReadProofs(
+	ctx context.Context,
+	a proof.Access,
+	q *v1.ProofsGetRequest,
+) (*v1.ProofsGetResponse, error) {
+	if q.Snapshot == "" {
+		p.recipient = a.PromptSession
+	}
+	if p.recipient == "" || p.recipient == a.Principal.ID || a.PromptSession != p.recipient {
+		return nil, proof.ErrStale
+	}
+	return p.stageProbe.ReadProofs(ctx, a, q)
+}
+
 func (p *inventoryProbe) Start(ctx context.Context, start StepStart) (string, error) {
+	if start.ID != p.recipient {
+		return "", proof.ErrForbidden
+	}
 	if p.ready != nil {
 		select {
 		case <-p.ready:

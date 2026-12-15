@@ -20,6 +20,14 @@ The agreement id identifies its version history. `version` selects the effective
 - Assign each canonical Requirement to one accountable Change (`owns`). Other Changes may `contribute` through the `contributes` list. A contributor's local proof can help establish a claim without establishing the whole result. Account for every Requirement. A split must preserve responsibility, including proof across boundaries.
 - Keep the Change's identity and execution history distinct from membership in a particular Plan. Read `authorized_version` and `authorized_plan` to see which decision authorized execution. The controller assigns a stable number and colour. A retained Change can appear in a later Plan without restarting or duplicating the cost of its previous work.
 
+### What needs to ship together?
+
+On the initial Plan and when revising it, identify the first thing the owner can safely do. For each part of the proposed release, ask what would break if that part shipped later. Lead each new Change reason with the answer. Reassess retained Changes without rewriting them. The `plan_get` index previews that reason and names local Requirements with after-release proof. Read the Change for its full specification.
+
+For example, suppose an attended voice trial becomes an opt-in home experiment. Keep consent, isolation, reliable cancellation, recovery, rollback and the ability to verify a turn in the first release. Capture any timing observations that would otherwise be lost, and test that each belongs to the right turn. A broken percentile report should allow the trial to proceed if it only informs wider rollout. Give that report and its proof to a parallel Change using the same event format. If the report is the only way to detect an unsafe condition before use, require it to pass before activation. If proof requires a single released snapshot, explain why and parallelize preparation within that Change.
+
+Marking a check `afterRelease` changes when it runs. Code for the check in the same Change still goes through review before release. Retain all agreed measurements and thresholds for the combined result.
+
 ## 3. Starts-after edges
 
 `after` is a list on the dependent Change. Each entry names the predecessor `change` and a `reason`: the behaviour the dependent needs before it can start. Both ends belong to the Plan; the graph must be acyclic. Build shared interfaces and structures first and run independent Changes in parallel. A shared file, a convenient ordering or a preference to see real data first does not create a dependency. Within a Change the planner makes the same judgement for tasks.

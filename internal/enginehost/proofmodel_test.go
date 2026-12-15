@@ -58,7 +58,7 @@ func (*stageProbe) ReadProofs(
 }
 
 func (p *stageProbe) Start(_ context.Context, start StepStart) (string, error) {
-	if !start.ReadOnly || checkStepSchema(start.Schema) != nil || start.Caller.Session != "session" {
+	if !start.ReadOnly || checkStepSchema(start.Schema) != nil || start.Caller != (store.EpicCaller{}) {
 		return "", proof.ErrForbidden
 	}
 	p.prompts = append(p.prompts, start.Prompt)

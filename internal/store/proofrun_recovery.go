@@ -181,9 +181,10 @@ func (s *ProofRunStore) Recoverable(ctx context.Context, auth proof.RunAuthority
 		rows, err := db.QueryContext(
 			ctx,
 			`SELECT work_id,generation,record_pb FROM proof_runs r JOIN proof_records p ON p.id=r.source_id
- WHERE isolation=? AND (state<>'retired' OR EXISTS(SELECT 1 FROM proof_run_events e
+ WHERE isolation=? AND COALESCE(json_extract(r.reservation,'$.stage'),'')=?
+ AND json_extract(r.reservation,'$.freshness')=? AND (state<>'retired' OR EXISTS(SELECT 1 FROM proof_run_events e
  WHERE e.work_id=r.work_id AND e.generation=r.generation AND event_id LIKE 'complete:%')) ORDER BY work_id`,
-			auth.Isolation,
+			auth.Isolation, auth.Access.Stage.Key(), auth.FreshnessID,
 		)
 		if err != nil {
 			return fmt.Errorf("list proof work: %w", err)

@@ -328,12 +328,78 @@ func TestPlanIndexIncludesEachKeyOnceInPageOrder(t *testing.T) {
 	want := `index: 6 of 6 from offset 0
 requirement R1: unrelated claim
 requirement R2 api: exact claim
-change ui
+change ui [proof timing unknown]
 change api rev-api
 decision 1 owner begin v0/p0
 decision 2 director revise v0/p0: same result`
 	if got != want {
 		t.Errorf("index = %q, want %q", got, want)
+	}
+}
+
+// A new session should see what ships together even when the Change has no incoming edges.
+// The execution specification determines local proof timing, including for a contributor.
+func TestPlanIndexShowsReleaseBoundary(t *testing.T) {
+	t.Parallel()
+	table, s := planFixture(t)
+	change := s.record.Plan.Changes[0]
+	change.Title = "Reversible voice trial"
+	change.Reason = "Keep capture with opt-in and rollback.\nPrivate details."
+	change.Owns = []string{"R7", "R8"}
+	change.Contributes = []string{"R10"}
+	change.Specification = `{"requirements":[
+		{"id":"R7","item":{"capture":["private command"]}},
+		{"id":"R8","item":{"afterRelease":true}},
+		{"id":"R10","item":{"after_release":true}}
+	]}`
+	const args = `{"change":"ui","part":"index","offset":2,"limit":1}`
+	got := callPlan(t, table, "plan_get", args, false)
+	const want = "change ui [after-release proof R8,R10]: Reversible voice trial | Keep capture with opt-in and rollback."
+	const header = "index: 1 of 6 from offset 2\n"
+	const footer = "\noffset 3 continues"
+	if got != header+want+footer {
+		t.Errorf("release boundary = %q, want a single row %q", got, want)
+	}
+
+	// Replacement Changes preserve the measurements.
+	s.record.Plan = &v1.DeliveryPlan{Revision: 6, Changes: []*v1.DeliveryChange{
+		{Id: "trial", Owns: []string{"R7"}, Reason: strings.Repeat("声", itemTextCap+1),
+			Specification: `{"requirements":[{"id":"R7","item":{}}]}`},
+		{
+			Id:            "report",
+			Owns:          []string{"R8"},
+			Contributes:   []string{"R10"},
+			Reason:        "Score saved turns.",
+			Specification: `{"requirements":[{"id":"R8","item":{"afterRelease":true}},{"id":"R10","item":{"afterRelease":true}}]}`,
+		},
+	}}
+	got = callPlan(t, table, "plan_get", `{"contract":"agreement","part":"index","offset":2,"limit":2}`, false)
+	if got != "index: 2 of 6 from offset 2\nchange trial | "+strings.Repeat("声", itemTextCap)+
+		"…\nchange report [after-release proof R8,R10] | Score saved turns.\noffset 4 continues" {
+		t.Errorf("revised boundary = %q", got)
+	}
+}
+
+// The same Change can require a pre-use check and still have a later qualification.
+// The index describes timing without deciding that the Change should split.
+func TestPlanIndexPreservesRequiredGate(t *testing.T) {
+	t.Parallel()
+	table, s := planFixture(t)
+	change := s.record.Plan.Changes[0]
+	change.Title = "Restore backups"
+	change.Reason = "Only a verified restore can authorize cutover."
+	change.Specification = `{"requirements":[
+		{"id":"R1","item":{"capture":["verify-restore"],"afterRelease":false}},
+		{"id":"R2","item":{"afterRelease":true}}
+	]}`
+	got := callPlan(t, table, "plan_get", `{"contract":"agreement","part":"index","offset":2,"limit":1}`, false)
+	if got != "index: 1 of 6 from offset 2\nchange ui [after-release proof R2]: Restore backups | "+
+		change.Reason+"\noffset 3 continues" {
+		t.Errorf("gated Change = %q", got)
+	}
+	detail := callPlan(t, table, "plan_get", `{"contract":"agreement","part":"change","key":"ui"}`, false)
+	if !strings.Contains(detail, "verify-restore") {
+		t.Errorf("missing gate in detail: %q", detail)
 	}
 }
 

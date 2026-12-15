@@ -10,6 +10,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/gates"
+	"github.com/joshsymonds/orrery/internal/planner"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -303,22 +307,6 @@ func (p *productionStages) Decide(ctx context.Context, j proof.Judgment) (*proof
 	return result, nil
 }
 
-func (p *productionStages) project(
-	ctx context.Context,
-	auth proof.RunAuthority,
-	key proof.StageKey,
-	in proof.InputRequest,
-) (enginehost.ProjectRecipes, error) {
-	project, err := p.prepareProject(ctx, auth, key, in)
-	if err != nil {
-		return project, err
-	}
-	if isolateErr := project.Isolate(ctx); isolateErr != nil {
-		return project, fmt.Errorf("recipe isolation: %w", isolateErr)
-	}
-	return project, nil
-}
-
 func (p *productionStages) prepareProject(
 	ctx context.Context,
 	auth proof.RunAuthority,
@@ -354,7 +342,7 @@ func (p *productionStages) DiscoverStage(
 	key proof.StageKey,
 	in proof.InputRequest,
 ) (proof.ResolvedInputs, error) {
-	r, err := p.project(ctx, auth, key, in)
+	r, err := p.prepareProject(ctx, auth, key, in)
 	if err != nil {
 		return proof.ResolvedInputs{}, err
 	}
@@ -380,7 +368,7 @@ func (p *productionStages) Materialize(
 	id string,
 	in proof.ResolvedInputs,
 ) (proof.Recipe, error) {
-	r, err := p.project(ctx, auth, key, in.InputRequest)
+	r, err := p.prepareProject(ctx, auth, key, in.InputRequest)
 	if err != nil {
 		return proof.Recipe{}, err
 	}
@@ -396,9 +384,20 @@ func (p *productionStages) check(
 	auth proof.RunAuthority,
 	work proof.RunWork,
 ) (enginehost.ProofCheck, error) {
-	r, err := p.project(ctx, auth, auth.Access.Stage, work.Source.Inputs.InputRequest)
+	r, err := p.prepareProject(ctx, auth, auth.Access.Stage, work.Source.Inputs.InputRequest)
 	if err != nil {
 		return enginehost.ProofCheck{}, err
+	}
+	// Resolve command limits at launch only. Discovery has no gate to run.
+	if len(r.Claims) == 0 {
+		epic, readErr := p.st.Epic(ctx, work.Source.Inputs.Receiver.Scope.Change)
+		if readErr != nil {
+			return enginehost.ProofCheck{}, fmt.Errorf("read proof gates: %w", readErr)
+		}
+		r.Limit, err = p.proofLimit(ctx, epic, auth.Access.Stage.Gate)
+		if err != nil {
+			return enginehost.ProofCheck{}, err
+		}
 	}
 	result, opErr := r.Check(ctx, auth, work)
 	if opErr != nil {
@@ -767,11 +766,6 @@ func (p *productionStages) bindRecipes(ctx context.Context,
 	in proof.InputRequest,
 ) error {
 	var err error
-	for _, gate := range epic.Gates {
-		if key.Gate == gate.Name || key.Gate == "" && len(gate.Argv) > 0 {
-			recipes.Limit = max(recipes.Limit, gate.Limit)
-		}
-	}
 	if key.Stage == fulfillmentStage {
 		for _, ob := range recipes.Pin.Effective.Obligations {
 			if ob.ID == in.Receiver.Obligation {
@@ -921,4 +915,42 @@ func (p *productionStages) DecideSelections(ctx context.Context, js []proof.Judg
 		return nil, fmt.Errorf("proof selection: %w", err)
 	}
 	return records, nil
+}
+
+// Follow the task resolver's precedence and base. A combined binding
+// inherits the longest command limit among its Done gates.
+func (p *productionStages) proofLimit(ctx context.Context, epic store.ChangeRow, name string) (int64, error) {
+	names := epic.DoneGates
+	if name != "" {
+		names = []string{name}
+	}
+	if len(names) == 0 {
+		for _, g := range epic.Gates {
+			if len(g.Argv) > 0 {
+				names = append(names, g.Name)
+			}
+		}
+	}
+	defined, err := planner.DefineEpicGates(epic.Gates)
+	if err != nil {
+		return 0, fmt.Errorf("proof gate definitions: %w", err)
+	}
+	host, err := p.hosts.Host(epic.Host)
+	if err != nil {
+		return 0, fmt.Errorf("proof gate host: %w", err)
+	}
+	var limit time.Duration
+	for _, gate := range names {
+		resolved, resolveErr := gates.ResolveAtBase(ctx, host, gate, defined, epic.Repository, epic.Base)
+		if resolveErr != nil {
+			return 0, fmt.Errorf("proof gate %q: %w", gate, resolveErr)
+		}
+		if len(resolved.Argv) > 0 {
+			limit = max(limit, resolved.Limit)
+		}
+	}
+	if limit <= 0 {
+		return 0, fmt.Errorf("no command limit for proof gates %q at %s: %w", names, epic.Base, proof.ErrUnavailable)
+	}
+	return int64(limit / time.Second), nil
 }

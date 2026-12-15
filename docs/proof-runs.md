@@ -129,7 +129,7 @@ must expose the reserved source before Launch. The executor compares the
 generation and source again before retention. The coordinator starts
 each independent Launch with a context that lives through Observe. The host
 supplies the authorized recipe for the selected Execution.members, including
-the resolved argv for that selection, runner, sandbox prefix, environment,
+the resolved argv for that selection, runner, reporter prefix, environment,
 limit, after-release flag and report declaration. A subsequent subset needs
 its own resolved invocation. The executor never constructs shell filters from
 member names.
@@ -147,7 +147,7 @@ the controller for after-release work. Ordinary admission uses the daemon’s
 grants broker and existing Wardens. The checkpoint records the held grant,
 pool members, placement and holder. The capture ID identifies the physical
 attempt in coverage. A host-local dispatcher refuses a forwarded placement
-without a trusted launcher there. Recovery compares the checkpoint with
+without the reviewed reporter there. Recovery compares the checkpoint with
 the capture, run and holder before reattachment. A grant ID alone cannot
 authorize a launch.
 

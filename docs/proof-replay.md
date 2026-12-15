@@ -70,19 +70,15 @@ Read the external cost rows in the printed column order. Positive deltas are inc
 
 ## Private release replay
 
-Run from the worktree root on a Linux host that permits user namespaces.
+Run from the worktree root on a Linux host with the project development environment.
 
 ```sh
 scripts/in-devenv -c 'set -o pipefail; go test -tags sqlite_preupdate_hook,libsqlite3,proofreplay -count=1 -v -run '\''^TestProofRelease$'\'' ./internal/integration | awk '\''{print} /^--- PASS: TestProofRelease \(/{ok=1} END{exit !ok}'\'''
 ```
 
-The shell supplies the locked Bubblewrap executable and its digest through
-`PROOF_REPLAY_BWRAP` and `PROOF_REPLAY_BWRAP_SHA256`. The fixture maps those
-values into the proof host for the production isolation probe.
-
 Read the source revision beside each private candidate. The historical cases
 use the audited reductions for c023e562a (missing clearTimeout) and b6107ba48
-(fleetCommand before extraction). Compare the isolated command diagnostics
+(fleetCommand before extraction). Compare the command diagnostics
 with the independent process journal and its per-obligation run links. A
 nonzero exit alone cannot establish either defect. The origin lines come
 from Git directly. The stale push control advances main to a different

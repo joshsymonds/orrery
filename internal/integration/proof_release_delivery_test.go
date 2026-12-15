@@ -466,8 +466,6 @@ func (m stageMeasurement) run(t *testing.T) {
 		Arrived: row.Created,
 		Limit:   60,
 	}
-	traceCheck(t, project.Isolate(ctx))
-	req.Isolation = project.Isolation
 	side := newReplaySide(t)
 	discovery := dispatchDiscovery(t, side, build, c, &CutoverObservation{}, req, "claims")
 	req.Manifest, req.Recheck, req.AttemptID, req.Artifacts = discovery.Manifest, req.Expected, key.Key()+"-"+ob, releaseArtifacts(

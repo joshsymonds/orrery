@@ -87,7 +87,11 @@ func commandProjectEnv(ctx context.Context, host hostexec.Host, repository strin
 	if err != nil {
 		return nil, fmt.Errorf("resolve HEAD: %w", err)
 	}
-	data, found, err := baseReader(ctx, host, repository, head)(projectFileRel)
+	return projectEnvAt(ctx, host, repository, head)
+}
+
+func projectEnvAt(ctx context.Context, host hostexec.Host, repository, revision string) ([]string, error) {
+	data, found, err := baseReader(ctx, host, repository, revision)(projectFileRel)
 	if err != nil {
 		return nil, err
 	}

@@ -28,10 +28,12 @@ type projectReader interface {
 }
 
 type contextFacts struct {
-	projects map[[2]string][]*contextEntry
-	graph    proofGraph
-	entries  []*contextEntry
-	charged  map[string]bool
+	staleProjects int
+	liveProject   bool
+	projects      map[[2]string][]*contextEntry
+	graph         proofGraph
+	entries       []*contextEntry
+	charged       map[string]bool
 }
 
 func (view *proofView) contextPage(ctx context.Context, page *v1.ProofsGetResponse) (*v1.ProofsGetResponse, error) {
@@ -77,6 +79,9 @@ func (view *proofView) contextPage(ctx context.Context, page *v1.ProofsGetRespon
 			return nil, projectErr
 		}
 	}
+	if facts.staleProjects > 0 && !facts.liveProject {
+		return nil, proof.ErrStale
+	}
 	return view.contextSlice(page, facts.entries)
 }
 
@@ -102,8 +107,22 @@ func (f *contextFacts) projectRecord(ctx context.Context, view *proofView, row p
 	}
 	if record.GetObligation() != nil && slices.Contains([]string{"comparisons", contextGates}, section) {
 		if err := f.project(ctx, view, consumer, section, record.Id); err != nil {
-			return err
+			if !errors.Is(err, errPastReceiver) {
+				return err
+			}
+			f.staleProjects++
+			f.entries = append(
+				f.entries,
+				&contextEntry{
+					Consumer:     consumer,
+					RelatedKeys:  []string{record.Id},
+					Availability: v1.ProofRecord_OUTCOME_UNAVAILABLE,
+					Reason:       errPastReceiver.Error(),
+				},
+			)
+			return nil
 		}
+		f.liveProject = true
 	}
 	if section == contextHistory && record.GetObservation() != nil {
 		if err := f.measure(ctx, view, record, attempt); err != nil {
@@ -215,6 +234,10 @@ func (view *proofView) contextSlice(
 	return page, nil
 }
 
+// A previously authorized record can outlive its task or stage. Identify
+// that record without using it to read project data or suppress a live sibling.
+var errPastReceiver = errors.New("receiver is stale; no current project evidence for this record")
+
 func (f *contextFacts) project(
 	ctx context.Context,
 	view *proofView,
@@ -230,6 +253,9 @@ func (f *contextFacts) project(
 	graph.delivery = delivery
 	graph.owner = nil
 	if authErr := graph.contextAuthority(ctx, consumer, recordID); authErr != nil {
+		if section != contextHistory && errors.Is(authErr, proof.ErrStale) {
+			return errPastReceiver
+		}
 		return authErr
 	}
 	epic, err := readEpic(ctx, view.q, consumer.Scope.Change)

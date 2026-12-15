@@ -1728,6 +1728,28 @@ func (m *Manager) owedPrompts(ctx context.Context, id string, written []string) 
 	return max(unanswered-len(unwrittenPrompts(prompts, written)), 0), nil
 }
 
+// A controller can restart partway through the history scan before
+// the store has retired the carried prompts. Trimmed spools have long
+// since finished setup and never need a second scan.
+func (m *Manager) readoptDirector(ctx context.Context, row store.EngineRow, saved spawnSpec) (spawnSpec, error) {
+	if saved.harness != roles.HarnessCodex {
+		return saved, nil
+	}
+	if saved.threadID == "" {
+		role, err := roles.Get(m.getenv, directorRole)
+		if err == nil {
+			saved.appendSystemPrompt = role.Prompt
+		}
+	} else if row.ReplayFrom == 0 {
+		owed, err := m.store.OwedPrompts(ctx, row.ID)
+		if err != nil {
+			return spawnSpec{}, fmt.Errorf("read owed prompts of session %s: %w", row.ID, err)
+		}
+		saved.carried = carriedPrompts(owed)
+	}
+	return saved, nil
+}
+
 // readoptSpec restores a running process's protocol from its row, even if its role
 // has since changed or disappeared. A native step needs its schema for every new turn.
 func (m *Manager) readoptSpec(ctx context.Context, row store.EngineRow) (spawnSpec, error) {
@@ -1736,13 +1758,7 @@ func (m *Manager) readoptSpec(ctx context.Context, row store.EngineRow) (spawnSp
 		return spawnSpec{}, fmt.Errorf("readopt session %s: %w", row.ID, err)
 	}
 	if row.Kind != store.KindStep {
-		if saved.harness == roles.HarnessCodex && saved.threadID == "" {
-			role, err := roles.Get(m.getenv, directorRole)
-			if err == nil {
-				saved.appendSystemPrompt = role.Prompt
-			}
-		}
-		return saved, nil
+		return m.readoptDirector(ctx, row, saved)
 	}
 	step, err := m.store.Step(ctx, row.ID)
 	if err != nil {
