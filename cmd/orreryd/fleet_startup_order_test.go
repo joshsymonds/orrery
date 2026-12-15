@@ -173,7 +173,7 @@ func TestFleetR9_StartupOrder(t *testing.T) {
 		if c != nil {
 			defer c.Close()
 		}
-		want := []string{"prepare", "bind", "broker-restored", "slot-protected", "attempts"}
+		want := []string{"prepare", "bind", "broker-restored", "slot-protected", "attempts", "restored", "published"}
 		switch name {
 		case "existing-broker":
 			want = nil
@@ -182,6 +182,7 @@ func TestFleetR9_StartupOrder(t *testing.T) {
 				t.Fatalf("existing=%p host=%p controller=%p err=%v", prior, host.broker, c, err)
 			}
 		case "failed-restore":
+			want = want[:len(want)-2]
 			if err == nil || !strings.Contains(err.Error(), "list private attempts") || c != nil ||
 				host.broker != nil || host.fixedController != nil || len(host.fixedPeers) != 0 {
 				t.Fatalf("failed restore published broker=%p controller=%p err=%v", host.broker, c, err)
@@ -190,10 +191,15 @@ func TestFleetR9_StartupOrder(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if bound == nil || !bound.Ruled() || host.broker != bound || host.fixedController != c || c.Broker != bound ||
-				!c.Managed.Ruled() || c.Managed.PoolCommands != bound ||
-				c.Shell.PoolCommands != bound || len(host.fixedPeers) != 1 {
+			if bound == nil || !bound.Ruled() || host.broker != bound || host.fixedController != c ||
+				c.Broker != bound {
 				t.Fatalf("bound=%p host=%p controller broker=%p", bound, host.broker, c.Broker)
+			}
+			if !c.Managed.Ruled() || c.Managed.PoolCommands != bound || c.Shell.PoolCommands != bound {
+				t.Fatal("managed or shell pool does not share the ruled broker")
+			}
+			if len(host.fixedPeers) != 1 {
+				t.Fatalf("published peers=%d", len(host.fixedPeers))
 			}
 			// CommandRuns keeps its pool private. Compare identity without submitting work.
 			pools := reflect.ValueOf(c.Commands).Elem().FieldByName("cfg").FieldByName("Pools")
@@ -204,7 +210,6 @@ func TestFleetR9_StartupOrder(t *testing.T) {
 				t.Fatal(err)
 			}
 			order = append(order, "published")
-			want = append(want, "restored", "published")
 			t.Logf("ruled broker=%p ordinary command ingress=%p state=%s", bound, c.Managed, h.State)
 		}
 		if !slices.Equal(order, want) {
