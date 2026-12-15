@@ -796,6 +796,29 @@ func containsTools(lines []string, paths string) bool {
 	return false
 }
 
+func verifyCopiedNAR(ctx context.Context, dir, nix, nixDigest, target, expected string) error {
+	hash := sha256.New()
+	cmd, openErr := pinnedCommand(ctx, nix, nixDigest, []string{"--dump", target})
+	if openErr != nil {
+		return openErr
+	}
+	cmd.Dir = dir
+	cmd.Env = []string{
+		"HOME=" + dir,
+		"NIX_REMOTE=local",
+		"NIX_STATE_DIR=" + filepath.Join(dir, "state"),
+		"NIX_CONF_DIR=" + dir,
+	}
+	cmd.Stdout = hash
+	if err := runSeed(cmd); err != nil {
+		return fmt.Errorf("measure NAR %s: %w", target, err)
+	}
+	if fmt.Sprintf("%x", hash.Sum(nil)) != expected {
+		return fmt.Errorf("unapproved NAR %s: %w", target, errExport)
+	}
+	return nil
+}
+
 func seedStore(ctx context.Context, dir string, seed BuildInputs) ([]byte, error) {
 	store := filepath.Join(dir, "nix/store")
 	if err := os.MkdirAll(store, 0700); err != nil {
@@ -1036,29 +1059,6 @@ func runSeed(cmd *exec.Cmd) error {
 	defer cmd.ExtraFiles[0].Close()
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("dump seed: %w", err)
-	}
-	return nil
-}
-
-func verifyCopiedNAR(ctx context.Context, dir, nix, nixDigest, target, expected string) error {
-	hash := sha256.New()
-	cmd, openErr := pinnedCommand(ctx, nix, nixDigest, []string{"--dump", target})
-	if openErr != nil {
-		return openErr
-	}
-	cmd.Dir = dir
-	cmd.Env = []string{
-		"HOME=" + dir,
-		"NIX_REMOTE=local",
-		"NIX_STATE_DIR=" + filepath.Join(dir, "state"),
-		"NIX_CONF_DIR=" + dir,
-	}
-	cmd.Stdout = hash
-	if err := runSeed(cmd); err != nil {
-		return fmt.Errorf("measure NAR %s: %w", target, err)
-	}
-	if fmt.Sprintf("%x", hash.Sum(nil)) != expected {
-		return fmt.Errorf("unapproved NAR %s: %w", target, errExport)
 	}
 	return nil
 }

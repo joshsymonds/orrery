@@ -278,6 +278,13 @@ func PrivateExportModes(root string) error {
 	return errors.Join(walkErr, tree.Close())
 }
 
+func copyPrivateExport(stage, source string) error {
+	if err := os.CopyFS(stage, os.DirFS(source)); err != nil {
+		return fmt.Errorf("stage locked tools: %w", err)
+	}
+	return PrivateExportModes(stage)
+}
+
 func installExport(ctx context.Context, cfg ToolConfig, dest string) (retErr error) {
 	if !physicalDirectory(cfg.LockedSource) || withinRuntime(cfg.LockedSource, dest) {
 		return errTool
@@ -291,11 +298,8 @@ func installExport(ctx context.Context, cfg ToolConfig, dest string) (retErr err
 			retErr = errors.Join(retErr, os.RemoveAll(stage))
 		}
 	}()
-	if err = os.CopyFS(stage, os.DirFS(cfg.LockedSource)); err != nil {
+	if err = copyPrivateExport(stage, cfg.LockedSource); err != nil {
 		return fmt.Errorf("copy locked export: %w", err)
-	}
-	if modeErr := PrivateExportModes(stage); modeErr != nil {
-		return modeErr
 	}
 	digest, err := MeasureClosure(ctx, stage, cfg)
 	if err != nil || digest != cfg.ClosureSHA256 {

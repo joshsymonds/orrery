@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -57,4 +59,34 @@ func (p *productionReaders) prepareBuild(
 		return empty, fmt.Errorf("changed tool publication: %w", err)
 	}
 	return evidence, nil
+}
+
+func (p *productionReaders) buildRequest(
+	ctx context.Context,
+	req *fv.FleetRequest,
+	runtime fleetinstall.Runtime,
+	binding fleet.Binding,
+) (fleetinstall.BuildRequest, fleetinstall.DeploymentPorts, error) {
+	var empty fleetinstall.BuildRequest
+	approved, err := p.approval(ctx, req)
+	if err != nil {
+		return empty, fleetinstall.DeploymentPorts{}, err
+	}
+	ports, ok := p.tools[approved.Builder]
+	if !ok {
+		return empty, fleetinstall.DeploymentPorts{}, errors.New("fixed tool readiness unavailable")
+	}
+	if approved.Fence.GetRequestId() != req.RequestId || approved.Fence.GetAttemptId() == "" ||
+		!proto.Equal(approved.Fence.GetMachine(), ports.Builder.Worker.Machine) {
+		return empty, fleetinstall.DeploymentPorts{}, errors.New("missing authorized build fence")
+	}
+	current, err := ports.Current(ctx)
+	if err != nil || !ports.Builder.Matches(current) {
+		return empty, fleetinstall.DeploymentPorts{}, errors.New("fixed tool identity changed")
+	}
+	scope, err := fleetinstall.NewBuildScope(req, binding, runtime, current)
+	if err != nil {
+		return empty, fleetinstall.DeploymentPorts{}, fmt.Errorf("bind fixed tool read: %w", err)
+	}
+	return fleetinstall.BuildRequest{Scope: scope, Fence: approved.Fence, Route: approved.Route}, ports, nil
 }
