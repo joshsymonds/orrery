@@ -390,22 +390,17 @@ func runUnderGrant(ctx, grantCtx context.Context, cfg RunConfig, path string, he
 		local = &clientRun{host: host, grant: held.granted}
 	}
 	status, stopped := runOnce(ctx, grantCtx, cfg, path, held, local)
-	if local != nil || headers.Get("Orrery-Client-Terminal") == "1" {
-		if local == nil {
-			reportClientExit(ctx, cfg, held.granted.GetGrantId())
-		}
-		if local != nil && stopped != nil && !local.settled {
-			held.end()
-			return ExitNoGrant
-		}
-		if stopped != nil && stopped.stop == nil {
-			// A queued or substituted reconnect is never an invitation to replay.
-			held.end()
-			return ExitNoGrant
-		}
+	terminal := headers.Get("Orrery-Client-Terminal") == "1"
+	if terminal && local == nil {
+		reportClientExit(ctx, cfg, held.granted.GetGrantId())
 	}
 	if stopped == nil {
 		return status
+	}
+	// Neither a substituted reconnect nor an unconfirmed stop permits replay.
+	if (terminal || local != nil) && stopped.stop == nil || local != nil && !local.settled {
+		held.end()
+		return ExitNoGrant
 	}
 	var (
 		nextCtx context.Context
@@ -425,8 +420,7 @@ func runUnderGrant(ctx, grantCtx context.Context, cfg RunConfig, path string, he
 		}
 		return ExitNoGrant
 	}
-	if local != nil && (next.stream.ResponseHeader().Get(localHeader) != local.host ||
-		next.granted.GetRequestId() != local.grant.GetRequestId() || next.granted.GetGrantId() == local.grant.GetGrantId()) {
+	if local != nil && !local.freshOffer(next) {
 		next.end()
 		return ExitNoGrant
 	}

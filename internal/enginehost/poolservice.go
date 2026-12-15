@@ -94,13 +94,7 @@ func (s *poolService) Acquire(
 		if s.relay {
 			ctx = hostrelay.BindClient(ctx, req.Msg, afterStop)
 		}
-		if adapter, ok := s.pools.(*ShellPools); ok && adapter.Clients != nil {
-			stream.ResponseHeader().Set("Orrery-Client-Terminal", "1")
-			if adapter.Clients.Lifecycle != nil {
-				local = true
-				stream.ResponseHeader().Set("Orrery-Client-Local", grant.ClientHost)
-			}
-		}
+		local = s.advertiseClient(stream, grant.ClientHost)
 		err = s.acquireShell(ctx, grant, req.Msg, afterStop, send)
 	} else {
 		err = s.pools.Acquire(ctx, grant, send)
@@ -109,6 +103,20 @@ func (s *poolService) Acquire(
 		return poolError(err)
 	}
 	return nil
+}
+
+// advertiseClient distinguishes the legacy terminal notification from local custody.
+func (s *poolService) advertiseClient(stream *connect.ServerStream[v1.AcquireResponse], host string) bool {
+	adapter, ok := s.pools.(*ShellPools)
+	if !ok || adapter.Clients == nil {
+		return false
+	}
+	stream.ResponseHeader().Set("Orrery-Client-Terminal", "1")
+	if adapter.Clients.Lifecycle == nil {
+		return false
+	}
+	stream.ResponseHeader().Set("Orrery-Client-Local", host)
+	return true
 }
 
 // Status answers with the pools in use and every owner hold.

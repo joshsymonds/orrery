@@ -163,3 +163,9 @@ func (c *clientRun) members(request *v1.AcquireRequest) []fleet.Member {
 	}
 	return members
 }
+
+func (c *clientRun) freshOffer(next heldGrant) bool {
+	return next.stream.ResponseHeader().Get(localHeader) == c.host &&
+		next.granted.GetRequestId() == c.grant.GetRequestId() &&
+		next.granted.GetGrantId() != c.grant.GetGrantId()
+}
