@@ -46,10 +46,16 @@ func TestStepsCloseCancelsAndWaitsForPurposeCall(t *testing.T) {
 	}
 	close(haiku.release)
 	<-closed
+	afterClose := f.steps.calls.n.Load()
+	if afterClose != 0 {
+		t.Errorf("%d purpose calls counted under way when Close returned, want 0", afterClose)
+	}
 
 	after := &blockingPurposeHaiku{entered: make(chan struct{})}
 	f.steps.askStepPurpose(t.Context(), "fedcba9876543210fedcba9876543210", StepStart{Prompt: "p"}, after)
-	if f.steps.calls.underWay() {
-		t.Error("a start after Close asked Haiku for a purpose")
+	afterStart := f.steps.calls.n.Load()
+	if afterStart != 0 {
+		t.Errorf("%d purpose calls counted under way after a start refused after Close, want 0", afterStart)
 	}
+	t.Logf("purpose calls after close=%d after refused start=%d", afterClose, afterStart)
 }
