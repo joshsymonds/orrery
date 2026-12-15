@@ -186,20 +186,20 @@ func TestFleetR12_ProofProviderSources(t *testing.T) {
 				t.Fatal("invalid order or unresolved read", i, o.ReasonCode)
 			}
 			f := o.GetProvider()
-			switch {
-			case o.Source == policySource:
+			switch o.Source {
+			case policySource:
 				if !o.GetCost().GetBudgetAuthorized() || o.GetCost().GetBudgetRemainingUsdMicros() != 1765433 {
 					t.Fatal("budget")
 				}
 				order = append(order, "budget")
-			case o.Source == billingSource:
+			case billingSource:
 				c := o.GetCost()
 				if c.GetActualUsdMicros() != 2000 || c.GetBillableUsec() != 60000000 ||
 					c.GetHourlyUsdMicros() != 120000 {
 					t.Fatal("billing")
 				}
 				order = append(order, "bill")
-			case o.Source == providerSource:
+			case providerSource:
 				if f.GetUncertain() || !f.GetAuthorized() {
 					t.Fatal("unverified provider")
 				}
@@ -215,6 +215,8 @@ func TestFleetR12_ProofProviderSources(t *testing.T) {
 				} else {
 					order = append(order, f.Action+"/"+f.Receipt.ArtifactId)
 				}
+			default:
+				t.Fatalf("unexpected provider fixture source %v", o.Source)
 			}
 		}
 		want := []string{

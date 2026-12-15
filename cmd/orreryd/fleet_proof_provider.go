@@ -361,14 +361,14 @@ func (s *providerTrace) stop(read ProviderRead, binding ProviderBinding, fact *v
 		slices.Equal(read.Operation.Events, []spotEvent{start, end})
 }
 
-func sameOwner(a, binding fleetproof.Intervention) bool {
-	return a.Occurrence == binding.Occurrence && a.InterventionID == binding.InterventionID &&
-		a.FenceID == binding.FenceID &&
-		a.LeaseID == binding.LeaseID && a.GrantID == binding.GrantID &&
-		a.HolderID == binding.HolderID &&
-		a.AttemptID == binding.AttemptID &&
-		a.InstanceID == binding.InstanceID &&
-		proto.Equal(a.Machine, binding.Machine)
+func sameOwner(owner, binding fleetproof.Intervention) bool {
+	return owner.Occurrence == binding.Occurrence && owner.InterventionID == binding.InterventionID &&
+		owner.FenceID == binding.FenceID &&
+		owner.LeaseID == binding.LeaseID && owner.GrantID == binding.GrantID &&
+		owner.HolderID == binding.HolderID &&
+		owner.AttemptID == binding.AttemptID &&
+		owner.InstanceID == binding.InstanceID &&
+		proto.Equal(owner.Machine, binding.Machine)
 }
 
 func (s *providerTrace) bill(read ProviderRead, binding ProviderBinding, valid bool) *v1.ProofObservation {
