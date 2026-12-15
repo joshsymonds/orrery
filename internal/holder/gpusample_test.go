@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
@@ -168,11 +169,17 @@ func TestGPUExitCostCarriesTheSampledUse(t *testing.T) {
 	gpu := newFakeGPU()
 	gpu.apps = []byte("100, 512\n")
 	gpu.pmon = []byte("    0    100    C    50    10    0    0    0    0    512    -    python\n")
-	cfg := costHolderConfig(t, mem, gpuTestGateLimit, "-c", "exec sleep 60")
+	// A shell can ignore QUIT before exec. With the clock frozen after the limit,
+	// the grace timer would never escalate it. Arm the trap before announcing readiness.
+	ready := mkFifo(t, filepath.Join(scope, "ready"))
+	hold := mkFifo(t, filepath.Join(scope, "hold"))
+	script := `trap 'printf stopped; exit 0' QUIT; exec 3<>"$2"; : >"$1"; read -r line <&3`
+	cfg := costHolderConfig(t, mem, gpuTestGateLimit, "-c", script, "sh", ready, hold)
 	cfg.gpu = gpu.run
 	clock := newFakeClock()
 	cfg.Clock = clock
 	run := startHolder(t.Context(), t, cfg)
+	awaitFifo(t, ready)
 	// The holder arms four timers on the clock before it takes its first tick: its watch of the directory, its live
 	// output, the GPU sampler's tick and the gate limit. Once all four are armed, the first tick is the sampler's.
 	if !clock.waitArmedOr(4, run.done) {
@@ -183,6 +190,9 @@ func TestGPUExitCostCarriesTheSampledUse(t *testing.T) {
 	clock.Advance(gpuTestGateLimit - gpuSampleEvery)
 	if err := run.wait(t); err != nil {
 		t.Fatalf("Run = %v, want nil", err)
+	}
+	if run.exit.Stdout != "stopped" {
+		t.Fatalf("gate did not acknowledge QUIT: %q", run.exit.Stdout)
 	}
 	want := &GateCost{
 		CPUUsec: 4200, PeakBytes: 8388608, GPU: &GPUUse{GPUUsec: 500_000, PeakVRAMBytes: 512 * bytesPerMiB},

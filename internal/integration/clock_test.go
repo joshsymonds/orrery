@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
@@ -33,6 +34,23 @@ func newClockDriver(t *testing.T) *clock.Driver {
 // appended after that, and it is the last entry that names ORRERY_CLOCK.
 func clockEnv(env []string, driver *clock.Driver) []string {
 	return append(slices.Clone(env), driver.Env())
+}
+
+// driveRecoveryNode advances the surviving node independently of the daemon and
+// its grant deadlines. Wait for the first heartbeat timer before advancing. On
+// restart the session listener is back, so a heartbeat interval also covers the
+// broken Take stream's reconnect delay. Follow keeps subsequent timers live.
+func driveRecoveryNode(t *testing.T, driver *clock.Driver, node *orreryProcess) {
+	t.Helper()
+	if node != nil {
+		if err := driver.AwaitWaitOf(t.Context(), fleetctl.HeartbeatInterval); err != nil {
+			t.Fatalf("await node heartbeat timer: %v", err)
+		}
+		followWallClock(t, driver, node)
+	}
+	if err := driver.Advance(fleetctl.HeartbeatInterval); err != nil {
+		t.Fatalf("advance node clock: %v", err)
+	}
 }
 
 // seedControllerGrant stores, in the fixture's store, a grant of the controller's own host for a live client and a

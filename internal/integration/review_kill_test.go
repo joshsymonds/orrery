@@ -175,6 +175,7 @@ func TestReviewKillSigkillResumesReviewFromStore(t *testing.T) {
 	r := newAgentNodesRig(t)
 	reviewKillRoles(t, r)
 	reviewKillSeed(t, r)
+	r.f.nodeClock = newClockDriver(t)
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 

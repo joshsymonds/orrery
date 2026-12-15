@@ -12,10 +12,8 @@ import (
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/rpcretry"
 )
-
-// reconnectWait is how long the agent waits after its Take stream breaks before it opens a new one.
-const reconnectWait = 5 * time.Second
 
 // unitWatch is how often the agent checks the units of the installs that its open Take stream has started and not yet
 // answered, while the stream waits for its next Work. It is counted on cfg.Clock.
@@ -35,7 +33,7 @@ const unitWatch = 10 * time.Second
 // is active or activating. Waiting installs start one at a time, in id order, on the unitWatch tick once no such unit is
 // active or activating. A host-work run keeps its run for the process, and it is answered when its run ends, whether or
 // not a stream is open then. A stream that breaks, and an attempt that fails to answer a Work or send a recorded Result,
-// is followed by a new stream after reconnectWait on cfg.Clock, with no count of tries. Take returns nil when ctx ends,
+// is followed by a new stream after the RPC retry delay on cfg.Clock, with no count of tries. Take returns nil when ctx ends,
 // once each host-work run has settled its item. It returns an error at once when cfg has no state directory, since the
 // records would then be kept in the working directory.
 func Take(ctx context.Context, cfg Config) error {
@@ -48,14 +46,26 @@ func Take(ctx context.Context, cfg Config) error {
 	run := newRunner(cfg)
 	runs := newHostRuns()
 	defer runs.wait()
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	var delay time.Duration
 	for {
-		if err := takeStream(ctx, cfg, run, runs); ctx.Err() == nil {
-			cfg.Logger.WarnContext(ctx, "fleetagent: take stream ended", "error", err)
+		started := cfg.Now()
+		err := takeStream(ctx, cfg, run, runs)
+		if ctx.Err() != nil {
+			return nil
 		}
+		// A long-lived attempt already spaced out reconnects by the full backoff.
+		if cfg.Now().Sub(started) >= rpcretry.MaxBackoff {
+			delay = 0
+		}
+		delay = rpcretry.NextBackoff(delay)
+		cfg.Logger.WarnContext(ctx, "fleetagent: take stream ended", "error", err, "retry_in", delay)
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-cfg.Clock.After(reconnectWait):
+		case <-cfg.Clock.After(delay):
 		}
 	}
 }

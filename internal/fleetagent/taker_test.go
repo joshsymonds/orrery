@@ -31,9 +31,10 @@ const updateID = "7"
 // open after them. A stream that is not held ends at once, which is a break of the stream. ended, when set, is closed
 // once a held stream ends, which is when the host closes it.
 type takeStream struct {
-	works []*fleetv1.Work
-	hold  bool
-	ended chan struct{}
+	works     []*fleetv1.Work
+	hold      bool
+	ended     chan struct{}
+	beforeEnd func()
 }
 
 // takeServer is the controller's Fleet service as a host's Take calls it. Take serves the next takeStream the test
@@ -61,6 +62,9 @@ func (s *takeServer) Take(
 		if err := stream.Send(&fleetv1.TakeResponse{Work: work}); err != nil {
 			return err
 		}
+	}
+	if next.beforeEnd != nil {
+		next.beforeEnd()
 	}
 	if next.hold {
 		<-ctx.Done()
@@ -384,5 +388,41 @@ func TestHostTakesNeedsAStateDirectory(t *testing.T) {
 	t.Parallel()
 	if err := fleetagent.Take(t.Context(), fleetagent.Config{}); err == nil {
 		t.Error("Take with no state directory returned nil, want an error")
+	}
+}
+
+// A short outage should reconnect quickly. Repeated breaks back off, and a
+// connection that lasted through the backoff window starts fresh.
+func TestTakeReconnectBackoff(t *testing.T) {
+	t.Parallel()
+	delays := []int{100, 200, 400, 800, 1600, 3200, 5000, 5000, 100}
+	server := &takeServer{streams: make(chan takeStream, len(delays))}
+	var elapsed atomic.Int64
+	for range len(delays) - 1 {
+		server.streams <- takeStream{}
+	}
+	server.streams <- takeStream{beforeEnd: func() { elapsed.Add(int64(5 * time.Second)) }}
+	clock := newFakeClock()
+	now := func() time.Time { return time.Unix(0, elapsed.Load()) }
+	cfg := fleetagent.Config{Host: testHost, Fleet: newTakeClient(t, server), StateDir: t.TempDir(), Clock: clock,
+		Now: now}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- fleetagent.Take(ctx, cfg) }()
+	for i, want := range delays {
+		next := <-clock.waits
+		if next.d != time.Duration(want)*time.Millisecond {
+			t.Errorf("retry %d = %v, want %dms", i, next.d, want)
+		}
+		if i == len(delays)-1 {
+			break
+		}
+		elapsed.Add(int64(next.d))
+		next.ch <- now()
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

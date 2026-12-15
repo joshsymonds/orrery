@@ -26,6 +26,7 @@ const clearDeadlineLog = "context deadline exceeded"
 func TestClockOrrerydRestart(t *testing.T) {
 	t.Parallel()
 	r := newStepReadoptRig(t)
+	r.f.nodeClock = newClockDriver(t)
 	// The turn returns at once and the gate is the next thing the step runs, as in the gate test.
 	stepReadoptTouch(t, r.turnRelease)
 	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
@@ -61,7 +62,7 @@ func TestClockOrrerydRestart(t *testing.T) {
 		"--holder-scope",
 		r.scope,
 	}
-	restarted := startBinary(t, "orreryd", clockEnv(r.f.env, driver), args...)
+	restarted := startProcess(t, "orreryd", clockEnv(r.f.env, driver), false, r.f.nodeClock, args...)
 	restarted.waitForListener(t, r.f.socket)
 	restarted.waitForStoreOpen(t)
 	restarted.waitForListener(t, r.f.sessions)

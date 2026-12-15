@@ -122,6 +122,8 @@ func runNode(ctx context.Context, opts globals, args []string, stderr io.Writer,
 	cfg.server = opts.server
 	cfg.daemonSocket = opts.daemonSocket
 	cfg.serveSessions = true
+	// The node uses the same interval clock as CLI retries. Its health timestamps stay on wall time.
+	cfg.seams.clock = opts.clock
 	return serveNode(ctx, cfg, stderr, getenv)
 }
 

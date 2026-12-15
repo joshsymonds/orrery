@@ -357,6 +357,7 @@ func TestWorkflowNodesSigkillCommandRunsOnce(t *testing.T) {
 	release := filepath.Join(r.f.root, "command.release")
 	script := fmt.Sprintf("echo run >> '%s'; while [ ! -e '%s' ]; do sleep 0.05; done", lines, release)
 	seedNodesEpic(t, r, nodesCommandText([]string{r.f.shell, "-c", script}), nil)
+	r.f.nodeClock = newClockDriver(t)
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 	// A command still held at the end of a failed test exits at once, so its holder is not left waiting.
@@ -402,6 +403,7 @@ func TestWorkflowNodesGateRetryAfterRestartRunsEachAttemptOnce(t *testing.T) {
 	script := fmt.Sprintf("echo run >> '%s'; test -e '%s'", lines, allow)
 	gate := store.EpicGate{Name: nodesGate, Argv: []string{r.f.shell, "-c", script}, Limit: 60}
 	seedNodesEpic(t, r, nodesGateText(), []store.EpicGate{gate})
+	r.f.nodeClock = newClockDriver(t)
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 

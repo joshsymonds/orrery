@@ -272,6 +272,7 @@ func TestIntegrateKillDoneGateReadoptedOnce(t *testing.T) {
 	lines := filepath.Join(r.f.root, "gate.lines")
 	release := filepath.Join(r.f.root, "gate.release")
 	integrateKillSeed(t, r, integrateKillGateOf(r.f.shell, lines, release))
+	r.f.nodeClock = newClockDriver(t)
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 	// A gate still held at the end of a failed test exits at once, so its holder is not left waiting.
@@ -328,6 +329,7 @@ func TestIntegrateKillLostDoneGateRerunsThenHandsToThePlanner(t *testing.T) {
 	lines := filepath.Join(r.f.root, "gate.lines")
 	release := filepath.Join(r.f.root, "gate.release")
 	integrateKillSeed(t, r, integrateKillGateOf(r.f.shell, lines, release))
+	r.f.nodeClock = newClockDriver(t)
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 	t.Cleanup(func() { stepReadoptTouch(t, release) })

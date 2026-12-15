@@ -511,6 +511,7 @@ func (r *evidenceKillRig) requireCaptureWorktreesEmpty(t *testing.T) {
 func TestEvidenceReadoptSigkillDuringJudge(t *testing.T) {
 	t.Parallel()
 	r := newEvidenceKillRig(t)
+	r.f.nodeClock = newClockDriver(t)
 	daemon := r.createEpic(t)
 	run := r.runEvidence(t)
 
@@ -614,6 +615,7 @@ func (r *evidenceKillRig) epicRecord(t *testing.T) *v1.StoredEpic {
 func TestContractFieldsCompatibleEvidenceRunReadsStoredContract(t *testing.T) {
 	t.Parallel()
 	r := newEvidenceKillRig(t)
+	r.f.nodeClock = newClockDriver(t)
 	daemon := r.createEpic(t)
 
 	run := r.runEvidence(t)

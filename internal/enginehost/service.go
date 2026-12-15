@@ -286,7 +286,7 @@ func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
 		defer func() { cancel(); <-stopped }()
 	}
 	srv := &http.Server{
-		Handler:           stampCallerHost(cfg.CallerHost, NewHandler(cfg)),
+		Handler:           sessionHandler(ctx, cfg.CallerHost, NewHandler(cfg)),
 		ConnContext:       sessionPeerContext,
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
@@ -386,17 +386,31 @@ func clientInboxUnavailable() error {
 	return errors.Join(connect.NewError(connect.CodeUnavailable, errors.New(unavailableMessage)))
 }
 
-// stampCallerHost returns the handler that serves each request of next with its Orrery-Host set to host. It deletes
+// sessionHandler returns the handler that serves each request of next with its Orrery-Host set to host. It deletes
 // any Orrery-Host the request sent first, so the name next sees is the one the listener admitted, and sets none when
 // host is empty.
-func stampCallerHost(host string, next http.Handler) http.Handler {
+func sessionHandler(server context.Context, host string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		// Take waits indefinitely for more work. End it with the listener so
+		// Shutdown can drain finite requests, including outstanding Reports.
+		if req.URL.Path == fleetv1connect.FleetTakeProcedure {
+			ctx, cancel := takeContext(req.Context(), server)
+			defer cancel()
+			req = req.WithContext(ctx)
+		}
 		req.Header.Del(protocol.HeaderHost)
 		if host != "" {
 			req.Header.Set(protocol.HeaderHost, host)
 		}
 		next.ServeHTTP(w, req)
 	})
+}
+
+// takeContext preserves the request's peer identity and ends on either disconnect or server shutdown.
+func takeContext(request, server context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(request)
+	stop := context.AfterFunc(server, cancel)
+	return ctx, func() { stop(); cancel() }
 }
 
 // service implements the Engine RPCs over commands. steps, when set, names the step ids the engine refuses.

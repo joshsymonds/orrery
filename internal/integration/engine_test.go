@@ -36,6 +36,7 @@ const engineHistoryLimit = 1000
 // engineFixture is one private tmux server and the directories an orreryd with sessions runs in. Each session starts in
 // its own directory, because the fake claude writes its pid into the directory it starts in.
 type engineFixture struct {
+	nodeClock  *clock.Driver
 	server     string
 	root       string
 	socket     string
@@ -127,7 +128,7 @@ func (f *engineFixture) startOrreryd(t *testing.T, sessions bool, extra ...strin
 		args = append(args, "--sessions", "--session-shell", f.shell)
 	}
 	args = append(args, extra...)
-	daemon := startBinary(t, "orreryd", f.env, args...)
+	daemon := startProcess(t, "orreryd", f.env, false, f.nodeClock, args...)
 	daemon.waitForListener(t, f.socket)
 	if sessions {
 		// sessions.sock listens only after the store open, which has no bound, so the listen's wait limit starts at

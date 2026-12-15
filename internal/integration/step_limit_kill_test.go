@@ -38,6 +38,7 @@ func TestStepLimitSigkillKeepsLimitedStepAndResumesDone(t *testing.T) {
 	t.Parallel()
 	r := newStepReadoptRig(t)
 	dueAt := strconv.Itoa(limitKillDueAt)
+	r.f.nodeClock = newClockDriver(t)
 	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope, "--due-at", dueAt)
 	r.f.waitHostReport(t, time.Time{})
 	id := r.startLimitKillStep(t)
