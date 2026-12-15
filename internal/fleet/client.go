@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"reflect"
 	"time"
 )
 
@@ -37,6 +38,8 @@ type ClientAdmission struct {
 	Lease                          ClientLease
 	Connection, Assertion, GrantID string
 	AfterStop                      bool
+	// Body is the immutable, stream-scoped Acquire message. Never persist it.
+	Body string `json:"-"`
 }
 
 // ClientAuthority is private to the controller. Every read must recheck
@@ -68,4 +71,40 @@ func (a ClientAuthority) Pack(admission ClientAdmission, candidate Candidate, ac
 		}, Allocation{}
 	}
 	return a.CheckLocal(admission, candidate, active)
+}
+
+// PackClient uses the authenticated PC as its own execution site. No class
+// membership, worker credentials or provider authority are conferred.
+func (Constraints) PackClient(admission ClientAdmission, candidate Candidate, active []Allocation) (Check, Allocation) {
+	eval := evaluation{Candidate: candidate}
+	host := eval.authority(candidate.Origin, "origin")
+	peer := admission.Lease.Process
+	if !host.clientOrigin(peer) || !admission.Lease.Valid() || admission.Connection == "" ||
+		admission.Assertion == "" ||
+		!sameMachine(candidate.Origin, candidate.Destination) ||
+		len(candidate.DeviceIDs) != 0 ||
+		candidate.Inventory.StoreUnavailable {
+		eval.deny("client", "origin", "Authenticated local client required.")
+	}
+	eval.inputs()
+	eval.outputs()
+	sample := eval.observe(candidate.Inventory.Facts.Origin, host, "origin")
+	if candidate.Route != (Route{}) {
+		eval.reach(host, host)
+		eval.capabilities(sample)
+	} else if len(candidate.Profile.Routes) != 0 || candidate.Profile.Locality != LocalityOrigin ||
+		candidate.Profile.Toolchain != (Toolchain{}) || !reflect.DeepEqual(candidate.Profile.Capabilities, Capabilities{}) {
+		eval.deny("route", "routes", "A configured command requires an authorized local route.")
+	}
+	eval.exclusive(host, sample)
+	eval.totals(host, sample)
+	eval.pack(sample, active)
+	eval.result.Satisfied = len(eval.result.Findings) == 0
+	return eval.result, eval.allocation
+}
+
+func (host Authority) clientOrigin(peer ClientProcess) bool {
+	return host.Name == peer.Host && host.Machine.GetMachineId() == peer.MachineID &&
+		host.Machine.GetIncarnation() == peer.Incarnation && host.BootID == peer.BootID && host.Mapping != "" &&
+		host.OriginPC && !host.Controller && host.LaunchedClass == ""
 }

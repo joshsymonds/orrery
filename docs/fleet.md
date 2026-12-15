@@ -1979,8 +1979,9 @@ again. Missing, ambiguous or conflicting receipts confer no permission to replay
 
 ## Private client admission and custody
 
-The relay verifies the origin of run, gate and kindless Acquire calls. Production construction must still supply
-the complete authorization and custody ports before enabling a client effect.
+The relay verifies the origin of run, gate and kindless Acquire calls. Installed services pass the client
+policy to the shell adapter through `OpenFleetRuntime`. Production construction must supply the complete
+relay, authorization and custody ports before enabling a client effect.
 The public Acquire messages and the existing pool, work and site interfaces stay unchanged. A missing port, old
 peer, stale session or failed check leaves ruled intake diagnostic only. Ordinary forwarding remains readable.
 
@@ -2027,3 +2028,23 @@ Unix peer checks. No worker enrollment or fixed-owner access is involved.
    `TerminalFor` and atomically settle once. Stop requests alone prove no exit. Disconnect, ambiguous effects
    and missing observations remain charged through restart. Reconcile against fresh evidence for that same
    grant before release. Only a positively verified stop permits an explicit after-stop reoffer.
+
+### Local client eligibility
+
+A client can run only its own exact command on its authenticated, configured non-controller PC. The private
+connection reader checks the consumed assertion against the live session and reads the peer's working directory
+and node configuration location. The controller resolves the Git common directory, revision, working tree and
+pool files there. It compares the complete request, including definitions, needs and estimates, on every bind.
+A changed session, process incarnation, boot, project, source, policy or installed release invalidates the offer.
+
+An installed project needs a unique command rule and the matching declaration and lock. A declared route needs
+private reach to that same fixed PC and fresh evidence for its capabilities and locked tools. A remote route,
+missing required profile or device assignment cannot be converted to local execution. An explicitly authorized
+legacy diagnostic retains its restrictions. Outside installed projects the authenticated client's existing local
+rights apply only when the checkout has neither a fleet declaration nor an installed ref. That path permits no
+transfer. Neither path issues a managed job or gives the PC a worker role.
+
+Fresh inventory and the broker check member ownership, holds, exclusivity, hard totals and outstanding charges
+including shared memory. Unknown required capacity blocks placement. Before use and on reclaim, compare the
+current authority with the exact journal attempt and durable client lease. Missing evidence leaves the work
+visible to Warden without an executable placement.
