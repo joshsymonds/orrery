@@ -1,6 +1,4 @@
 import { join } from "node:path";
-import { create, toBinary } from "@bufbuild/protobuf";
-import { UsageReadingsResponseSchema } from "../src/gen/orrery/v1/usage_pb";
 import type { Scenario } from "./api";
 import { ipc } from "./compositor";
 
@@ -52,19 +50,19 @@ const scenario: Scenario = {
     }
     // Exercise both providers before any spend read. Only this disposable
     // window receives the synthetic quota snapshot.
-    const readings = create(UsageReadingsResponseSchema, {accountSnapshot:{
-      complete:true, revision:1n, rows:["claude","codex"].map((provider,i) => ({
-        identity:{provider,key:{case:"accountKey" as const,value:provider}},
+    const readings = {accountSnapshot:{
+      complete:true, revision:"1", rows:["claude","codex"].map((provider,i) => ({
+        identity:{provider,accountKey:provider},
         label:i ? "Personal" : "Work", current:true,
         windows:(i ? ["primary","secondary"] : ["5h","7d","7d_oi"]).map((claim,index) => ({
           claim, utilization:(i ? [.31,.48] : [.64,.32,.18])[index],
-          durationSeconds:index ? 604800n : 18000n, observedAt:BigInt(now), staleAt:BigInt(now+3600),
-          resetAt:BigInt(now+(index ? 85000 : 5600)),
+          durationSeconds:index ? "604800" : "18000", observedAt:String(now), staleAt:String(now+3600),
+          resetAt:String(now+(index ? 85000 : 5600)),
         })),
       })),
-    }});
+    }};
     await page.route("**/orrery.v1.Usage/Readings", route => route.fulfill({
-      contentType:"application/proto", body:Buffer.from(toBinary(UsageReadingsResponseSchema,readings)),
+      json:readings,
     }));
     await page.reload({waitUntil:"domcontentloaded"});
     await page.locator(".u-strip .u-provider").nth(1).waitFor();
