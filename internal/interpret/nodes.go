@@ -287,15 +287,19 @@ func (r *Runner) withGate(
 	}
 	check.Argv = gate.Argv
 	check.Limit = int64(gate.Limit / time.Second)
-	check.Needs = gateNeeds(gate.Needs)
+	check.Needs = gateNeeds(gate)
 	return check, nil
 }
 
 // gateNeeds returns needs as the store holds the pools a check draws on.
-func gateNeeds(needs []gates.Need) []store.EpicGateNeed {
+func gateNeeds(gate gates.Gate) []store.EpicGateNeed {
+	needs := gate.Needs
 	out := make([]store.EpicGateNeed, 0, len(needs))
 	for _, need := range needs {
-		out = append(out, store.EpicGateNeed{Pool: need.Pool, Count: int64(need.Count)})
+		out = append(
+			out,
+			store.EpicGateNeed{Pool: need.Pool, Count: int64(need.Count), Provenance: gate.NeedProvenance},
+		)
 	}
 	return out
 }

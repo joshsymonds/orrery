@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
-	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
@@ -135,7 +134,7 @@ func (c evidenceCapture) hostOf() hostexec.Host {
 }
 
 // run captures item at revision of repo as run id. It adds the capture worktree at revision when it is absent, resets it
-// for the capture (see captureReset), runs the capture under a grant of the default gate pool, and keeps what it leaves.
+// for the capture (see captureReset), runs the capture under a grant, and keeps what it leaves.
 // The caller holds the turn in the worktree while run lasts. started, when not nil, is called once the grant holds, before
 // the gate launches. A capture that did not run to an outcome says why in NotCaptured. When the gate detaches, run returns the
 // zero capture and an error matching errGateDetach: the gate runs on under its holder in the worktree, and the caller records
@@ -274,13 +273,13 @@ func (c evidenceCapture) captureRequest(
 	return req, nil
 }
 
-// captureGrantRequest returns the grant request run id's capture queues in worktree: one member of the default gate pool.
+// captureGrantRequest returns the grant request run id's capture queues in worktree. Unruled captures take one gate member.
 // Its pools are read through the capture's host, and the request names that host, as set with onHost, as its host. It
 // names the capture's epic, as set with forEpic, its task, as set with forTask, and the capture id, id, as its unit.
 func (c evidenceCapture) captureGrantRequest(
 	ctx context.Context, worktree, id string, item evidence.Item,
 ) (grants.Request, error) {
-	needs := []grants.Need{{Pool: gates.DefaultPool, Count: 1}}
+	needs := defaultGrantNeeds(c.pools)
 	req, err := gateGrant(
 		ctx, grants.KindCapture, c.hostName, c.hostOf(), worktree, "evidence-"+id, item.Capture, needs,
 		stepGetenv(c.environ),

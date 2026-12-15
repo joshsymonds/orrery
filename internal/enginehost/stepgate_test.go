@@ -173,7 +173,7 @@ func TestStepsStartNamedGateFromTheProjectFile(t *testing.T) {
 		Gate:       []string{shell, "-c", "exit 0"},
 		GateName:   "lint",
 		GateSource: gates.SourceProject,
-		GateNeeds:  []store.StepNeed{{Pool: gates.DefaultPool, Count: 1}},
+		GateNeeds:  []store.StepNeed{{Pool: gates.DefaultPool, Count: 1, Provenance: gates.ImplicitDefault}},
 		GateLimit:  120 * time.Second,
 		ModelLimit: stepDefaultModelLimit,
 	}

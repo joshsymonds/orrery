@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -252,10 +251,10 @@ func (c *CommandRuns) gateOf(
 	}
 }
 
-// request returns the grant request of run: one member of the gate pool of the directory's pool files, for the run's own argv,
+// request returns the grant request of run: one gate member when unruled, for the run's own argv,
 // named by its id and repository, with the routes commandRoutes gives it. Its host is the one run names.
 func (c *CommandRuns) request(ctx context.Context, run store.CommandRun, host hostexec.Host) (grants.Request, error) {
-	needs := []grants.Need{{Pool: gates.DefaultPool, Count: 1}}
+	needs := defaultGrantNeeds(c.cfg.Pools)
 	id := commandRunID(run.ID)
 	req, err := gateGrant(
 		ctx, grants.KindCommand, run.Host, host, run.Dir, id, run.Argv, needs, stepGetenv(c.cfg.Environ),
