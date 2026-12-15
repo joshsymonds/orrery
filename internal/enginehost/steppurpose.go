@@ -44,8 +44,9 @@ func (s *Steps) askStepPurpose(ctx context.Context, id string, start StepStart, 
 	s.mu.Unlock()
 	done := s.calls.enter()
 	go func() {
-		defer done()
+		// Close waits on purposes. Retire the call before releasing that wait.
 		defer s.purposes.Done()
+		defer done()
 		callCtx, cancel := cancelOnClose(context.WithoutCancel(ctx), s.closing)
 		defer cancel()
 		s.storeStepPurpose(callCtx, id, start.Prompt, haiku)
