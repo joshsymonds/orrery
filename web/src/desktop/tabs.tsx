@@ -5,6 +5,7 @@ import { waitsOnYou, type Row } from "../rows";
 import type { DesktopSession, AppInputs, ViewContext } from "./context";
 import { appId, durableSession, rowTarget, validEvent, version, type Command, type DesktopBridge,
   type HostEvent, type Pane, type Tab, type Target, type WindowState, type Workspace } from "./contracts";
+import { overlayOpen } from "./focus";
 import { copySuffix, renderLabelControls, sourceTitle } from "./labels";
 
 export const tabActions = createContext<((row: Row, where: "background" | "window") => void) | null>(null);
@@ -167,6 +168,23 @@ export function reopen(w: WindowState, id: string) {
   w.selected = id;
 }
 
+function tabGroups(w: WindowState) {
+  const pinned: Tab[] = [], open: Tab[] = [];
+  for (const tab of w.tabs) (w.pins.includes(tab.id) ? pinned : open).push(tab);
+  return { pinned, open };
+}
+
+function tabDirection(e: KeyboardEvent) {
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey) return 0;
+  // Gnomon's keyd translates Cmd+Shift+[ and ] into Ctrl+Shift+Tab and Ctrl+Tab.
+  if (e.ctrlKey && !e.metaKey && e.key === "Tab") return e.shiftKey ? -1 : 1;
+  if (e.metaKey && e.shiftKey && !e.ctrlKey) {
+    if (e.key === "{" || e.code === "BracketLeft") return -1;
+    if (e.key === "}" || e.code === "BracketRight") return 1;
+  }
+  return 0;
+}
+
 export const textSizes = { min:14, default:18, max:24 };
 
 export interface StripProps extends DesktopSession {
@@ -182,6 +200,25 @@ export interface StripProps extends DesktopSession {
 }
 const dragType = "application/x-orrery-tab";
 export function DesktopTabs({ app, window: w, controls, windows, views, navigation, bridge, textSize, labels = renderLabelControls }: StripProps) {
+  const groups = tabGroups(w);
+  const canCycle = w.tabs.length > 1 && views.some(view => view.owner);
+  useLayoutEffect(() => {
+    if (!canCycle) return;
+    const cycle = (e: KeyboardEvent) => {
+      const step = tabDirection(e);
+      if (!step || overlayOpen()) return;
+      e.preventDefault();
+      // Resolve against the queued state so rapid presses advance once each.
+      void controls.edit(win => {
+        const { pinned, open } = tabGroups(win);
+        const tabs = [...pinned, ...open];
+        const i = tabs.findIndex(tab => tab.id === win.selected);
+        if (i >= 0) win.selected = tabs[(i + step + tabs.length) % tabs.length].id;
+      });
+    };
+    window.addEventListener("keydown", cycle);
+    return () => window.removeEventListener("keydown", cycle);
+  }, [canCycle, controls]);
   const [popup, show] = useState("");
   const [query, search] = useState("");
   const [undo, setUndo] = useState("");
@@ -295,8 +332,8 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
   }}>
     {navigation && <button aria-label="Go back" disabled={!navigation.back} onClick={navigation.back}>←</button>}
     {navigation && <button aria-label="Go forward" disabled={!navigation.forward} onClick={navigation.forward}>→</button>}
-    <div class="dt-pins" role="tablist" aria-label="Pinned tabs">{w.tabs.filter(t => w.pins.includes(t.id)).map(item)}</div>
-    <div class="dt-flow" role="tablist" aria-label="Open tabs">{w.tabs.filter(t => !w.pins.includes(t.id)).map(item)}</div>
+    <div class="dt-pins" role="tablist" aria-label="Pinned tabs">{groups.pinned.map(item)}</div>
+    <div class="dt-flow" role="tablist" aria-label="Open tabs">{groups.open.map(item)}</div>
     <button aria-label="New tab" onClick={() => open("new")}><Icon name="plus" /></button>
     <span class="dt-space" />
     <button aria-label="Recently closed" onClick={() => open("recent")}><Icon name="clock" /></button>

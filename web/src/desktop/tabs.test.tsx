@@ -292,3 +292,64 @@ test("DesktopHistory Forward preserves durable session and pane isolation", asyn
   }
   for (const target of h.seen) assert.notDeepEqual(target,rowTarget(c));
 });
+
+test("DesktopTabs cycles in strip order only in the active desktop window", async t => {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(() => { render(null, root); removeTestDom(dom); });
+  const {app, bridge, state, emit, event} = fixture();
+  const [first, pin, last] = state.windows[0].tabs;
+  state.windows[0].pins = [pin.id];
+  await act(async () => {
+    render(renderWorkspace(app, {bridge, content: () => <textarea/>}), root);
+    await flushBridge();
+  });
+  const selected = () => state.windows[0].selected;
+  const key = (key: string, init: KeyboardEventInit, handled = false) => {
+    const e = new KeyboardEvent("keydown", {key, bubbles:true, cancelable:true, ...init});
+    if (handled) e.preventDefault();
+    root.querySelector(".dt-view:not([hidden]) textarea")!.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  const meta = {metaKey:true, shiftKey:true};
+  const ctrl = {ctrlKey:true};
+  async function cycle(name: string, init: KeyboardEventInit, id: string) {
+    await act(async () => {
+      assert.ok(key(name,init));
+      await flushBridge();
+    });
+    assert.equal(selected(),id);
+  }
+  await cycle("Tab",{...ctrl,shiftKey:true},pin.id);
+  await cycle("{",meta,last.id);
+  await cycle("}",meta,pin.id);
+  await cycle("Tab",ctrl,first.id);
+  await act(async () => {
+    assert.ok(key("Tab",ctrl));
+    assert.ok(key("Tab",ctrl));
+    await flushBridge();
+  });
+  assert.equal(selected(),pin.id);
+  assert.ok(!key("Tab",{}));
+  assert.ok(!key("Tab",{shiftKey:true}));
+  assert.ok(!key("Tab",{...ctrl,altKey:true}));
+  assert.ok(!key("Tab",{...ctrl,isComposing:true}));
+  assert.ok(!key("{",{shiftKey:true}));
+  assert.ok(!key("}",{...meta,ctrlKey:true}));
+  assert.ok(!key("t",ctrl));
+  key("Tab",ctrl,true);
+  act(() => root.querySelector<HTMLButtonElement>('[aria-label="Window menu"]')!.click());
+  assert.ok(!key("Tab",ctrl));
+  act(() => {
+    root.querySelector<HTMLButtonElement>('[aria-label="Window menu"]')!.dispatchEvent(
+      new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
+  });
+  assertNone(root.querySelector('[role="menu"]'));
+  act(() => emit({...event,kind:"deactivated"}));
+  assert.ok(!key("Tab",ctrl));
+  await flushBridge();
+  assert.equal(selected(),pin.id);
+  act(() => emit({...event,kind:"activated"}));
+  await cycle("Tab",ctrl,first.id);
+});

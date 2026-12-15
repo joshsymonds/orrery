@@ -3,7 +3,7 @@ import type { Page } from "playwright-core";
 import { HeadlessSessionSchema } from "../src/gen/orrery/v1/orrery_pb";
 import { rowsFrom } from "../src/rows";
 import type { Capture, Scenario } from "./api";
-import { ipc } from "./compositor";
+import { input, ipc } from "./compositor";
 
 const first = "focus-one";
 const second = "focus-two";
@@ -124,7 +124,7 @@ async function delayed(page: Page, capture: Capture, mode: string) {
 
 export const focus: Scenario = {
   assertions: ["browser delayed loading", "installed delayed loading", ...["browser", "installed"].flatMap(mode => checks.map(c => mode + " " + c)),
-    "inbox home", "single pane layout", "retained tab", "paired left", "paired right", "native window", "window interrupt"],
+    "inbox home", "single pane layout", "retained tab", "tab shortcuts", "paired left", "paired right", "native window", "window interrupt"],
   async run(capture) {
     const { service, installed } = capture;
     const seed = () => service.seed(rowsFrom([], [], [first, second].map(id =>
@@ -173,6 +173,20 @@ export const focus: Scenario = {
     await tabs.first().click();
     await tabs.first().and(original).waitFor();
     await typeImmediately(page, capture, "retained tab");
+    const draft = await page.locator(focused).inputValue();
+    // keyd sends the Control chords on Gnomon. Test raw Meta events too.
+    for (const [keys, index] of [
+      [["Control_L", "Shift_L", "Tab"], 1], [["Control_L", "Tab"], 0],
+      [["Super_L", "Shift_L", "bracketright"], 1], [["Super_L", "Shift_L", "bracketleft"], 0],
+    ] as const) {
+      input(...keys.map(k => "+" + k), ...[...keys].reverse().map(k => "-" + k));
+      await tabs.nth(index).and(original).waitFor();
+      await page.locator(focused).waitFor();
+      if (await page.locator(focused).inputValue() !== (index === 0 ? draft : "")) {
+        throw Error("Tab shortcut changed drafts");
+      }
+    }
+    capture.assert("tab shortcuts", await tabs.count() === 2 && await tabs.first().and(original).isVisible());
     const hidden = page.locator(".dt-view[hidden] .dock-input textarea");
     await hidden.dispatchEvent("keydown", { key: "Escape", bubbles: true });
     const copy = tabs.nth(1);

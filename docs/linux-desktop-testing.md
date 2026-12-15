@@ -34,6 +34,13 @@ output. Each invocation builds from the checkout, installs into a private
 Nix profile and launches the installed desktop entry. The independent
 harness does not establish any of the six installed proofs.
 
+The `focus` scenario sends tab shortcuts through the nested compositor to
+the installed client. Meta+Shift+[ and Ctrl+Shift+Tab select the previous
+tab. Meta+Shift+] and Ctrl+Tab select the next. Gnomon's keyd translates
+the Command chords to the Control chords before the app sees them.
+Cycling wraps in visible order, including pins, and focuses the selected
+conversation's composer. The browser keeps its own tab shortcuts.
+
 Scenarios use `web/desktop-test/api.ts`. Controls travel over pipes.
 For example, hold `Sessions.ListHeadless`, issue a request, observe the
 increase in `calls`, seed a changed or empty list and fetch it before
