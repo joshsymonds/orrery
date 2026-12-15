@@ -3,6 +3,8 @@ package hostrelay
 import (
 	"context"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
+
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
@@ -66,4 +68,33 @@ func (p InstallPort) Check() error {
 		return fleetinstall.ErrApprovalAbsent
 	}
 	return nil
+}
+
+// InstallEndpoint identifies a configured host by its configured address and
+// the stable ID independently resolved for it. No published record is needed.
+type InstallEndpoint struct {
+	Name, Address, Principal string
+}
+
+// InstallLocal reads only the local installed service and permitted equipment.
+// Observe must check the installed closure against independent release provenance.
+type InstallLocal struct {
+	Worker, Controller InstallEndpoint
+	Observe            func(context.Context) (fleet.Authority, fleetinstall.ServiceIdentity, fleetinstall.RuntimeRelease, error)
+}
+
+// InstallController derives a commitment from protected policy and the
+// measured pair. Current must repeat the read, including generation, on
+// revalidation. Complete reconciles the exact durable worker acknowledgement.
+type InstallController struct {
+	InstallLocal
+	Current  func(context.Context, fleetinstall.FixedBinding) (fleetinstall.DeploymentCommitment, error)
+	Complete func(context.Context, fleetinstall.FixedBinding, InstallCommit, InstallAck) error
+}
+
+// InstallWorker supplies atomic, generation-fenced publication. Publish must
+// independently verify local restrictions and reconcile previous generations.
+type InstallWorker struct {
+	InstallLocal
+	Publish func(context.Context, fleetinstall.FixedBinding, InstallCommit) error
 }
