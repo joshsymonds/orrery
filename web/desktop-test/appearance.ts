@@ -4,7 +4,7 @@ import { ipc } from "./compositor";
 
 // Capture only the isolated service's synthetic rows in a disposable profile.
 const scenario: Scenario = {
-  assertions: ["inbox", "hover", "conversation", "menu", "sidebar", "usage", "background", "new-inbox", "narrow", "large", "split", "glass", "restored", "compact", "reset", "single", "minimum", "pinned", "colored", "many"],
+  assertions: ["inbox", "hover", "conversation", "menu", "sidebar", "usage", "background", "new-inbox", "narrow", "large", "split", "glass", "restored", "compact", "reset", "single", "minimum", "pinned", "colored", "many", "waiting", "steady", "resumed"],
   async run({ installed, service, assert }) {
     const now = Math.floor(Date.now() / 1000);
     const rows = ["Desktop workspace", "Verify release and restart recovery", "Conversation history", "Routing updates"]
@@ -196,6 +196,32 @@ const scenario: Scenario = {
     await shot("colored");
     await button("Search open tabs").click();
     await shot("many");
+    await page.keyboard.press("Escape");
+    // A waiting tab can be pinned, in the background or already being read.
+    const waiting = rows.map((row,i) => i === 0 || i === 3 ?
+      {...row, state:"waiting", question:"Continue?"} : row);
+    await service.seed(waiting);
+    const glowing = page.locator(".dt-tab[data-waiting]");
+    await glowing.nth(1).waitFor();
+    const panel = page.locator(".dt-pane[data-waiting]:visible .desktop-panel");
+    await panel.waitFor();
+    const motion = () => page.evaluate(() => document.getAnimations()
+      .filter(a => a instanceof CSSAnimation && a.animationName === "dt-breathe").length);
+    if (await glowing.count() !== 2 || await motion() !== 3) throw Error("Unexpected waiting effects");
+    await shot("waiting");
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.waitForFunction(() => getComputedStyle(document.querySelector(".dt-tab[data-waiting]")!, "::before").animationName === "none");
+    if (await motion() || !await panel.evaluate(el => Number(getComputedStyle(el,"::after").opacity) > 0)) {
+      throw Error("Waiting should stay visible without motion");
+    }
+    await shot("steady");
+    await page.emulateMedia({reducedMotion:"no-preference"});
+    await service.seed(rows.map(row => ({...row, state:"working"})));
+    await glowing.first().waitFor({state:"detached"});
+    await panel.waitFor({state:"detached"});
+    if (await motion() || JSON.stringify(colors) !== JSON.stringify(await page.locator("[data-tab]").evaluateAll(
+      tabs => tabs.map(tab => getComputedStyle(tab).borderLeftColor)))) throw Error("Accent changed after waiting");
+    await shot("resumed");
   },
 };
 export default scenario;

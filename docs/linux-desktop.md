@@ -86,6 +86,10 @@ New tabs and duplicates use different colors until the window has used all
 six. The tab title and conversation header match the accent. Right-click
 a tab to change or clear its color, duplicate it, label it or pin it.
 
+A steady dot marks unread activity. When a conversation is waiting for you,
+its tab and the top edge of its pane glow slowly in peach. The glow stays
+steady with reduced motion. Putting off the conversation silences the glow.
+
 Use the conversation's **⋯** to show the optional Inbox sidebar, find text,
 set the background or close one side of a split. Pick **Split conversation**
 from the tab menu, drag the divider to resize and double-click it to center.

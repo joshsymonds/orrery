@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { App } from "../app";
+import { waitsOnYou } from "../rows";
 import type { Address } from "../router";
 import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext } from "./context";
 import { rowTarget, type Pane, type Tab, type Target, type Workspace } from "./contracts";
@@ -259,7 +260,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
       views.push(view);
       const flex = tab.panes.length === 1 ? 1 : pane === tab.panes[0] ? tab.divider : 1 - tab.divider;
       return <DesktopContext.Provider key={pane.id} value={view}>
-        <div class="dt-pane" data-pane={pane.id} style={{flex}}
+        <div class="dt-pane" data-pane={pane.id} data-waiting={row && waitsOnYou(row) || undefined} style={{flex}}
           onPointerDownCapture={() => {
             if (tab.selectedPane !== pane.id) void controls.edit(win => {
               const current = win.tabs.find(t => t.id === tab.id);

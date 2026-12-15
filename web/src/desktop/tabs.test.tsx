@@ -487,3 +487,43 @@ test("Pinned Inbox stays open and background copies have independent drafts and 
     assert.equal(new Set(result.tabs.map(t=>t.accent)).size,3);
   } finally { stop(); }
 });
+
+test("DesktopTabs separate unread activity from waiting on either side of a split", async t => {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(() => { render(null, root); removeTestDom(dom); });
+  const {app, bridge, state} = fixture();
+  const win = state.windows[0];
+  const [split, other] = win.tabs;
+  const right = other.panes[0];
+  split.panes.push(right);
+  win.tabs = [split];
+  const rows = app.rows.slice(0,2).map(r => ({...r, state:"working", unseen:false, archived:false, putOff:false}));
+  rows[0].unseen = true;
+  const draw = async () => {
+    await act(async () => {
+      render(renderWorkspace({...app, rows:[...rows]}, {bridge, content:() => <span/>}), root);
+      await flushBridge();
+    });
+  };
+  const status = () => root.querySelector('[role="tab"]')?.getAttribute("aria-description");
+  await draw();
+  assert.equal(status(), "Unread activity");
+  assertNone(root.querySelector("[data-waiting]"));
+  rows[1].state = "waiting";
+  await draw();
+  assert.equal(status(), "Waiting for you");
+  assert.equal(root.querySelector("[data-tab][data-waiting]")?.getAttribute("data-tab"), split.id);
+  assert.deepEqual(Array.from(root.querySelectorAll(".dt-pane[data-waiting]"), el => el.getAttribute("data-pane")), [right.id]);
+  rows[1].putOff = true;
+  await draw();
+  assert.equal(status(), "Unread activity");
+  assertNone(root.querySelector("[data-waiting]"));
+  rows[1].putOff = false;
+  rows[1].archived = true;
+  rows[0].unseen = false;
+  await draw();
+  assert.equal(status(), null);
+  assertNone(root.querySelector("[data-waiting]"));
+});

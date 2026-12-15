@@ -28,13 +28,17 @@ function keyOf(target: Target) {
 }
 
 export function describe(tab: Tab, rows: Row[], designs?: AppInputs["designs"]) {
-  const target = selectedPane(tab).target;
+  const selected = selectedPane(tab);
+  const target = selected.target;
   const row = resolveRow(target, rows);
+  // The selected pane names a split, but either side can need a reply.
+  const panes = tab.panes.map(p => p === selected ? row : resolveRow(p.target, rows));
+  const waiting = panes.some(r => r && waitsOnYou(r));
   const fallback = row?.label || (target.kind === "inbox" ? "Inbox" : target.kind === "magnum" ? "Magnum" : "Conversation");
   const title = sourceTitle(tab, { rows, designs }, fallback);
   const label = (tab.label || title) + copySuffix(tab);
   return { title, label, directory: row?.project || row?.host || "Orrery",
-    attention: row && (row.unseen || waitsOnYou(row)) };
+    waiting, unread: panes.some(r => r?.unseen) };
 }
 
 // Pick from the visible workspace, excluding closed tabs. Once every color
@@ -337,11 +341,13 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     names.get(label)!.add(directory);
   }
   function item(tab: Tab) {
-    const { label, directory, attention } = info.get(tab.id)!;
+    const { label, directory, waiting, unread } = info.get(tab.id)!;
+    const status = waiting ? "Waiting for you" : unread ? "Unread activity" : undefined;
     const pinned = w.pins.includes(tab.id);
     return <div class="dt-tab" key={tab.id} draggable data-tab={tab.id} data-tab-id={tab.id} data-home={selectedPane(tab).target.kind === "inbox" || undefined} data-pinned={pinned || undefined}
+      data-waiting={waiting || undefined}
       style={tab.accent ? {"--tab-color": tab.accent} : undefined}
-      title={label + " — " + directory} onContextMenu={e => { e.preventDefault(); open(tab.id); }}
+      title={label + " — " + directory + (status ? " · " + status : "")} onContextMenu={e => { e.preventDefault(); open(tab.id); }}
       onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(tab.id); } }}
       onDragStart={e => {
         outsideWindow.current = false;
@@ -356,12 +362,12 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
           void controls.move(tab.id);
         }
       }}>
-      <button role="tab" aria-label={label + " — " + directory} aria-selected={tab.id === w.selected}
+      <button role="tab" aria-label={label + " — " + directory} aria-description={status} aria-selected={tab.id === w.selected}
         onClick={() => edit(win => { if (win.tabs.some(t => t.id === tab.id)) win.selected = tab.id; })}>
         <span aria-hidden="true">{selectedPane(tab).target.kind === "inbox" ? <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 11l3-7h10l3 7v5H2z M2 11h5l2 2h2l2-2h5"/></svg> : pinned ? label.trim().split(/\s+/).map(word => word[0]).join("").slice(0,2).toUpperCase()
           : tab.panes.length === 2 ? "◫" : <Icon name="chat" />}</span>
         {!pinned && <span class="dt-lines"><b>{label}</b>{names.get(label)!.size > 1 && <small>{directory}</small>}</span>}
-        {attention && <i aria-label="Needs attention" />}
+        {status && <i aria-hidden="true" />}
       </button>
       {!pinned && <button aria-label="Close tab" onClick={() => close(tab.id)}><Icon name="close" /></button>}
     </div>;

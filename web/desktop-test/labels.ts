@@ -125,7 +125,7 @@ export const labels: Scenario = {
     await menu(moved, "Pin tab");
     await other.getByRole("tablist", { name: "Pinned tabs" }).getByRole("tab", { name: /Review copy/ }).waitFor();
     capture.assert("pin", await accents() && await titles("External"));
-    const attention = movedTab.getByLabel("Needs attention");
+    const attention = movedTab.locator('[role="tab"][aria-description="Waiting for you"] i');
     capture.assert("attention", await attention.isVisible() &&
       await attention.evaluate(el => getComputedStyle(el).backgroundColor !== "rgb(100, 220, 182)"));
     await menu(moved, "Unpin tab");
