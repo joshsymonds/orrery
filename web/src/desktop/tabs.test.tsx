@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { InboxRow } from "../inboxrow";
-import { installTestDom, removeTestDom } from "../testdom";
+import { assertNone, installTestDom, removeTestDom } from "../testdom";
 import { rowTarget, type Workspace } from "./contracts";
 import { fixture } from "./fixture";
 import { renderWorkspace } from "./workspace";
@@ -234,7 +234,7 @@ test("DesktopHistory Back rejects reused pane and recovers original session", as
   await h.go("back");
   assert.deepEqual(h.panes()[0].target,rowTarget(recovered));
   assert.deepEqual(h.reader().history.address.entry,{kind:"session",id:"A"});
-  assert.equal(h.root.querySelector('[role="alert"]'),null);
+  assertNone(h.root.querySelector('[role="alert"]'));
   await h.go("forward");
   assert.deepEqual(h.panes()[0].target,rowTarget(b));
 });
