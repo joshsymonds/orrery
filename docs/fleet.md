@@ -1964,3 +1964,41 @@ Only the protected selection and evidence are retained for passive receipt check
 rechecks the installation and reopens the original publication. Passive checks cannot authorize
 production or execution. A live operation rechecks the restricted journal and local measurements
 again. Missing, ambiguous or conflicting receipts confer no permission to replay work.
+
+## Private client admission and custody
+
+These ports are dormant. Production construction must supply the complete set before enabling a client effect.
+The public Acquire messages and the existing pool, work and site interfaces stay unchanged. A missing port, old
+peer, stale session or failed check leaves ruled intake diagnostic only. Ordinary forwarding remains readable.
+
+1. On the existing relay, negotiate client assertion support on the authenticated node session after the configured
+   host, WhoIs, login, untagged device and secret checks. Renegotiate on reconnect. The node strips every caller
+   assertion and reserved control field, including duplicate values, and refuses generic forwards to private
+   operations. It observes the local Unix socket's kernel UID and PID, process start and boot, then associates
+   a single-use assertion with this stream on the negotiated session. Only the node may register this association.
+   A header or stream identifier alone cannot register or redeem it. No fixed-owner exchange is available here.
+2. The controller's `ConsumeClient` atomically consumes that association from the authenticated stream context.
+   `SelectClient` hashes deterministic Acquire protobuf bytes with only the grant cleared. Compare the grant
+   and after-stop intent separately on every call. The stable digest covers project, PID, exact argv, pool
+   definitions, needs and estimates. `FleetClientPorts.Admit` checks the stamped host and independently resolved
+   checkout and process against the assertion. Authorize must verify the configured non-controller machine,
+   incarnation, live peer, project, source, installed release, declaration, pools and applicable policy.
+3. Carry the admission alongside the binding through the same ruled broker. `ClientAuthority.Bind` supplies
+   the scoped binder for binding and revalidation. Read fresh inventory for selection and application.
+   `Pack` confines the client check to the origin. CheckLocal must enforce shared constraints, hard capacity,
+   exclusivity, holds and outstanding charges for the exact authorized local route. Only the original command
+   and selected pool members can reach the client. Refuse runners, environment rewrites and device assignments.
+   BeforeUse must recheck all live facts, pins and committed use immediately before first use. This grants
+   no worker role, managed fallback, remote delivery or controller execution.
+4. Record `clients` beside allocations in the same decision transaction, keyed by lease record ID. Persist
+   process identity, directory and work digest only. Session credentials and assertion IDs never enter custody.
+   A key in `managed` means transport custody even when its restart flag is false. Reject overlap and uncharged
+   client entries on write and restore. Neither key means historical unknown custody. Preserve its charge and
+   existing recovery semantics. Older readers can ignore the optional field without acquiring client authority.
+5. Reclaim requires fresh evidence, equal durable selectors and the exact live journal grant. Reattach without
+   starting work. For completion the node sends a distinct negotiated terminal observation on the existing
+   session tied to the original authenticated peer, work and granted attempt. Consume its unique event once
+   through `ClientCustody.Terminal`, never another Acquire. Compare with independent journal custody using
+   `TerminalFor` and atomically settle once. Stop requests alone prove no exit. Disconnect, ambiguous effects
+   and missing observations remain charged through restart. Reconcile against fresh evidence for that same
+   grant before release. Only a positively verified stop permits an explicit after-stop reoffer.

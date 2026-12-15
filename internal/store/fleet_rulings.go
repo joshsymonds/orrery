@@ -65,6 +65,7 @@ type FleetDecision struct {
 	// Presence selects joined transport custody; true also permits a
 	// positively interrupted execution to be offered again.
 	Managed map[string]bool
+	Clients map[string]fleet.ClientLease // lease ID, disjoint from Managed
 }
 
 // FleetTarget records the revision the decision saw and the time it spent waiting.
@@ -614,8 +615,44 @@ func (change FleetCommit) authorized(row GrantRow) bool {
 // Keep the ordered batch readable as a Batch, with physical charges beside it.
 type storedDecision struct {
 	fleet.Batch
-	Allocations map[string]fleet.Allocation `json:"allocations,omitempty"`
-	Managed     map[string]bool             `json:"managed,omitempty"`
+	Allocations map[string]fleet.Allocation  `json:"allocations,omitempty"`
+	Managed     map[string]bool              `json:"managed,omitempty"`
+	Clients     map[string]fleet.ClientLease `json:"clients,omitempty"`
+}
+
+func (d storedDecision) validateCustody() error {
+	for id, lease := range d.Clients {
+		_, managed := d.Managed[id]
+		_, charged := d.Allocations[id]
+		if id == "" || managed || !charged || !lease.Valid() {
+			return fleet.ErrStaleRuling
+		}
+	}
+	return nil
+}
+
+func (d FleetDecision) encodeActions() ([]byte, error) {
+	data := storedDecision{d.Batch, d.Allocations, d.Managed, d.Clients}
+	if err := data.validateCustody(); err != nil {
+		return nil, err
+	}
+	return json.Marshal(data)
+}
+
+func decodeActions(raw []byte) (FleetDecision, error) {
+	var data storedDecision
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return FleetDecision{}, fmt.Errorf("decode actions: %w", err)
+	}
+	if err := data.validateCustody(); err != nil {
+		return FleetDecision{}, err
+	}
+	return FleetDecision{
+		Batch:       data.Batch,
+		Allocations: data.Allocations,
+		Managed:     data.Managed,
+		Clients:     data.Clients,
+	}, nil
 }
 
 func (change FleetCommit) decide(ctx context.Context, queries *sqlcgen.Queries) error {
@@ -634,7 +671,7 @@ func (change FleetCommit) decide(ctx context.Context, queries *sqlcgen.Queries) 
 	if page.Snapshot != ref || ref.Generation != *change.ExpectedGeneration {
 		return fleet.ErrStaleRuling
 	}
-	raw, err := json.Marshal(storedDecision{decision.Batch, decision.Allocations, decision.Managed})
+	raw, err := decision.encodeActions()
 	if err != nil {
 		return fmt.Errorf("encode actions: %w", err)
 	}
@@ -875,21 +912,14 @@ func (state *FleetRestore) readQueue(ctx context.Context, queries *sqlcgen.Queri
 	}
 	index := make(map[string]int)
 	for _, row := range decisions {
-		var data storedDecision
-		if err = json.Unmarshal([]byte(row.Actions), &data); err != nil {
-			return fmt.Errorf("decode actions: %w", err)
+		decision, decodeErr := decodeActions([]byte(row.Actions))
+		if decodeErr != nil {
+			return decodeErr
 		}
+		decision.ID = row.DecisionID
+		decision.Decided = time.UnixMicro(row.DecidedUsec)
 		index[row.DecisionID] = len(state.Decisions)
-		state.Decisions = append(
-			state.Decisions,
-			FleetDecision{
-				ID:          row.DecisionID,
-				Decided:     time.UnixMicro(row.DecidedUsec),
-				Batch:       data.Batch,
-				Allocations: data.Allocations,
-				Managed:     data.Managed,
-			},
-		)
+		state.Decisions = append(state.Decisions, decision)
 	}
 	rows, err := queries.ListFleetQueue(ctx)
 	if err != nil {
