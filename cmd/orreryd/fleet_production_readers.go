@@ -40,6 +40,7 @@ type ProductionConnections struct {
 	// SpotObservation reads the current private deployment and execution fence.
 	SpotObservation func(context.Context, string, fleet.Authority) (*wire.Fence, fleetinstall.ServiceReader, error)
 	Proof           *enginehost.ProofInstallation
+	Authority       ProofInputs
 	Exercise        func(context.Context, ControllerState, InstalledServices) (ProofServicePorts, error)
 }
 

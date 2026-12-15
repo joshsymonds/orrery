@@ -62,6 +62,9 @@ func installProof(
 	out.Proof = nil
 	ports, err := connections.Exercise(ctx, state, out.InstalledServices)
 	if err == nil {
+		err = connections.Authority.bind(ctx, state, out.InstalledServices, &ports)
+	}
+	if err == nil {
 		out.Proof, err = ports.install(ctx, state)
 	}
 	if err != nil {
