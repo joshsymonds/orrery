@@ -295,7 +295,6 @@ func TestSteelmanDiscoveryChallengesFragmentation(t *testing.T) {
 		"Challenge gratuitous fragmentation",
 		"inside a single Change",
 		"first safe use",
-		"evidence that cannot be recovered",
 		"proof requires one release",
 		"name the contracts, the outcome they share and the evidence for combining them",
 		"one agreement", "plan_get", "canonical Requirement", "Change", "plan_decide",

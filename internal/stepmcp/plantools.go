@@ -82,7 +82,7 @@ func planTools(client orreryv1connect.DeliveryClient) ([]Tool, error) {
 			Step:        true,
 			InputSchema: decide,
 			Handler:     planDecideHandler(client),
-			Description: "Decide as the authenticated session. Copy contract, version, plan (0 for first Plan) and pendingSeq from plan_get. Give a reason against the owner baseline. When planning or replanning, explain in each Change reason what first safe use requires. Could evaluation ship in parallel? afterRelease still requires pre-release review. Actions: plan (proposed graph), revise or ask (body and proposed), accept or reject (pendingSeq 0), judge (Director: snapshot and verdicts). Working Director may begin with ownerWords after explicit owner approval of the exact pair. Only the owner answers pending proposals. Use retry_start after correcting a preparation failure. On conflict reread before deciding.",
+			Description: "Decide as the authenticated session. Copy contract, version, plan (0 for first Plan) and pendingSeq from plan_get. Give a reason against the owner baseline. On every Plan, lead new Change reasons with first safe use. Can evaluation ship in parallel? Review afterRelease code before its Change ships. Actions: plan (proposed graph), revise or ask (body and proposed), accept or reject (pendingSeq 0), judge (Director: snapshot and verdicts). Working Director may begin with ownerWords after explicit owner approval of the exact pair. Only the owner answers pending proposals. Use retry_start after correcting a preparation failure. On conflict reread before deciding.",
 		},
 	}, nil
 }

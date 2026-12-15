@@ -22,7 +22,7 @@ The agreement id identifies its version history. `version` selects the effective
 
 ### What needs to ship together?
 
-On the initial Plan and when revising it, identify the first thing the owner can safely do. For each part of the proposed release, ask what would break if that part shipped later. Put the answer at the start of the Change reason. The `plan_get` index previews that reason and names local Requirements with after-release proof. Read the Change for its full specification.
+On the initial Plan and when revising it, identify the first thing the owner can safely do. For each part of the proposed release, ask what would break if that part shipped later. Lead each new Change reason with the answer. Reassess retained Changes without rewriting them. The `plan_get` index previews that reason and names local Requirements with after-release proof. Read the Change for its full specification.
 
 For example, suppose an attended voice trial becomes an opt-in home experiment. Keep consent, isolation, reliable cancellation, recovery, rollback and the ability to verify a turn in the first release. Capture any timing observations that would otherwise be lost, and test that each belongs to the right turn. A broken percentile report should allow the trial to proceed if it only informs wider rollout. Give that report and its proof to a parallel Change using the same event format. If the report is the only way to detect an unsafe condition before use, require it to pass before activation. If proof requires a single released snapshot, explain why and parallelize preparation within that Change.
 
