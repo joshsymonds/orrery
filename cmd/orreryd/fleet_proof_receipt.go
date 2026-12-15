@@ -14,15 +14,15 @@ import (
 
 // The private installation selects a single already authenticated fixed peer.
 // Recheck the selector even on reconnect, before sending any evidence.
-func bindReceiptView(p *ProofServicePorts, state ControllerState, services InstalledServices) error {
+func bindReceiptView(ports *ProofServicePorts, state ControllerState, services InstalledServices) error {
 	root := filepath.Join(state.StateDir, "fleet-authority")
 	var worker string
 	digest, err := protectedRecord(root, "verification-host.json", &worker)
 	fixed, ok := services.Fixed[worker]
 	if err != nil || !ok || state.Getenv == nil || state.Relay == nil || worker == "" ||
 		worker != fixed.Peer.Binding.Worker.Name ||
-		len(p.Plans) == 0 ||
-		p.Deployment == nil {
+		len(ports.Plans) == 0 ||
+		ports.Deployment == nil {
 		return fleetproof.ErrUnavailable
 	}
 	dir, err := stateDirOf(state.Getenv)
@@ -31,17 +31,17 @@ func bindReceiptView(p *ProofServicePorts, state ControllerState, services Insta
 	}
 	client := state.Relay.Worker(fixed.Peer)
 	publisher := &receiptPublisher{
-		writer: fleetproof.ReceiptWriter{StateDir: filepath.Join(dir, "fleet-proof"), AliasKey: p.AliasKey},
-		source: p.Deployment, client: client, ref: proto.CloneOf(p.Plans[0].Scenario.Ref),
+		writer: fleetproof.ReceiptWriter{StateDir: filepath.Join(dir, "fleet-proof"), AliasKey: ports.AliasKey},
+		source: ports.Deployment, client: client, ref: proto.CloneOf(ports.Plans[0].Scenario.Ref),
 		authorized: func() bool {
 			var name string
 			now, readErr := protectedRecord(root, "verification-host.json", &name)
 			return readErr == nil && name == worker && now == digest
 		},
 	}
-	p.Deployment = publisher
-	p.Verifier = client
-	p.Deliver = func(ctx context.Context, _ fleetproof.Publications, _ fleetproof.PublicationSink) error {
+	ports.Deployment = publisher
+	ports.Verifier = client
+	ports.Deliver = func(ctx context.Context, _ fleetproof.Publications, _ fleetproof.PublicationSink) error {
 		client.OnReceiptConnect(publisher.recoverView)
 		if _, live := client.Peer(); live {
 			return publisher.recoverView(ctx)
