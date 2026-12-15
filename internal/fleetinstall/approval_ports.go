@@ -264,9 +264,7 @@ func (p ApprovalPorts) Send(ctx context.Context, expected DeploymentID, fence *w
 	if err != nil {
 		return err
 	}
-	if !evidence.logical() || evidence.Deployment != expected || !evidence.Scope.portable() ||
-		intent.Route == (fleet.Route{}) ||
-		evidence.RequestSHA256 != digest {
+	if !evidence.validScope(expected) || intent.Route == (fleet.Route{}) || evidence.RequestSHA256 != digest {
 		return ErrApprovalStale
 	}
 	evidence.Route = intent.Route
@@ -448,4 +446,8 @@ func (s Scope) permitted(limits Limits) bool {
 		}
 	}
 	return withinOutputs(s.Outputs, limits.Outputs) && subset(s.Devices, limits.Devices)
+}
+
+func (evidence OccurrenceEvidence) validScope(expected DeploymentID) bool {
+	return evidence.logical() && evidence.Deployment == expected && evidence.Scope.portable()
 }

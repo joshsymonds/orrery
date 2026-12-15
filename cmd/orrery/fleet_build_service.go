@@ -14,6 +14,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 )
 
+const buildRead = "read"
+
 // Each stream captures the recovered owner. Never follow a replacement
 // registration in the middle of production or delivery.
 func (h workerHost) buildExchange(state WorkerState, services WorkerServices) fleetinstall.BuildExchange {
@@ -33,25 +35,9 @@ func (h workerHost) buildExchange(state WorkerState, services WorkerServices) fl
 			}
 			return fixed.peer.Current(ctx)
 		}
-		occurrence := func(ctx context.Context, id string) (fleetinstall.SiteWork, fleetinstall.Limits, error) {
-			var stored fleetinstall.SiteWork
-			name := workerSiteName(id)
-			if err := readWorkerRecord(state.StateDir, name, &stored); err != nil {
-				return stored, fleetinstall.Limits{}, err
-			}
-			route := stored.Candidate.Route
-			if call.Operation != "read" && req.Route != route {
-				return stored, fleetinstall.Limits{}, errWorkerRecord
-			}
-			work, err := site.Read(ctx, id, route)
-			if err != nil {
-				return work, fleetinstall.Limits{}, fmt.Errorf("read build site: %w", err)
-			}
-			return work, work.BuildLimits, nil
-		}
 		install := fleetinstall.BuildInstallation{
 			Root: state.StateDir, Runtime: h.releaseReader(state.StateDir), Current: current,
-			Occurrence: occurrence, Evidence: owner.Authority.BuildEvidence,
+			Occurrence: state.storedBuild(site, call), Evidence: owner.Authority.BuildEvidence,
 			Authority: owner.Authority.Site, Restrictions: site,
 			Exchange: buildDelivery(owner, req, call.Stream),
 		}
@@ -193,7 +179,7 @@ func openWorkerBuild(
 ) (fleetinstall.BuildService, bool, error) {
 	var empty fleetinstall.BuildService
 	req := call.Request
-	passive := call.Operation == "read" || call.Operation == "protected"
+	passive := call.Operation == buildRead || call.Operation == "protected"
 	original := req
 	if pub != nil {
 		install.Occurrence = func(ctx context.Context, id string) (fleetinstall.SiteWork, fleetinstall.Limits, error) {
@@ -240,11 +226,34 @@ func (pub sitePublication) inventory(
 	if cold {
 		current, currentErr := service.Current(ctx)
 		latest, latestErr := pub.startup.Current(ctx)
-		if call.Operation != "read" || currentErr != nil || !req.Scope.Builder.Matches(current) || latestErr != nil ||
+		if call.Operation != buildRead || currentErr != nil || !req.Scope.Builder.Matches(current) ||
+			latestErr != nil ||
 			latest != deployment {
 			return empty, false, errWorkerRecord
 		}
 		return empty, true, nil
 	}
 	return saved, false, nil
+}
+
+func (state WorkerState) storedBuild(
+	site fleetinstall.Site,
+	call fleetinstall.BuildCall,
+) func(context.Context, string) (fleetinstall.SiteWork, fleetinstall.Limits, error) {
+	return func(ctx context.Context, id string) (fleetinstall.SiteWork, fleetinstall.Limits, error) {
+		var stored fleetinstall.SiteWork
+		name := workerSiteName(id)
+		if err := readWorkerRecord(state.StateDir, name, &stored); err != nil {
+			return stored, fleetinstall.Limits{}, err
+		}
+		route := stored.Candidate.Route
+		if call.Operation != buildRead && call.Request.Route != route {
+			return stored, fleetinstall.Limits{}, errWorkerRecord
+		}
+		work, err := site.Read(ctx, id, route)
+		if err != nil {
+			return work, fleetinstall.Limits{}, fmt.Errorf("read build site: %w", err)
+		}
+		return work, work.BuildLimits, nil
+	}
 }

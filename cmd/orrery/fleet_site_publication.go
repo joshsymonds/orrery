@@ -198,37 +198,7 @@ func (s sitePublication) projection(
 	if err != nil {
 		return fi.SiteWork{}, fmt.Errorf("worker project: %w", err)
 	}
-	binding := fleet.Binding{
-		RequestID:    req.RequestId,
-		Arrived:      req.Arrived.AsTime(),
-		Keys:         req.Keys,
-		Argv:         req.Argv,
-		Origin:       req.Origin,
-		Files:        evidence.Files,
-		Minimum:      evidence.Minimum,
-		Submitted:    req.Submitted,
-		Provenance:   req.Provenance,
-		Prior:        req.Prior,
-		Reproduces:   req.Reproduces,
-		Runner:       req.Pins.Runner,
-		Policy:       req.Pins.Policy,
-		Capabilities: req.Pins.Capabilities,
-		Checkout: fleet.Checkout{
-			Host:       project.Origin.Name,
-			BootID:     project.Origin.BootID,
-			Mapping:    project.Origin.Mapping,
-			Comparison: evidence.Comparison,
-		},
-		Selection: fleet.Selection{
-			Repository:      repo,
-			CommonDir:       project.CommonDir,
-			CodeCommit:      req.Pins.CodeRevision.GetCommit(),
-			InstalledCommit: project.Release.Commit,
-			RequiredSource:  project.Source,
-			RequiredProfile: req.Pins.Profile,
-			Edits:           evidence.Edits,
-		},
-	}
+	binding := siteBinding(req, evidence, project)
 	fresh, profile, err := local.Resolution.BindApprovedProfile(binding)
 	if err != nil || !proto.Equal(fresh, req) {
 		return fi.SiteWork{}, fi.ErrApprovalStale
@@ -445,4 +415,38 @@ func (saved siteReceipt) matches(req fi.BuildRequest, deployment fi.DeploymentID
 		evidence.Deployment == deployment && evidence.BindingSHA256 == req.Scope.BindingSHA256 &&
 		evidence.Route == req.Route && proto.Equal(saved.Fence, req.Fence) && evidence.Builder == req.Scope.Builder.Worker.Name &&
 		evidence.Owner == req.Scope.Builder.Owner && evidence.Journal == req.Scope.Builder.Journal
+}
+
+func siteBinding(req *fv.FleetRequest, evidence fi.OccurrenceEvidence, project fi.Project) fleet.Binding {
+	return fleet.Binding{
+		RequestID:    req.RequestId,
+		Arrived:      req.Arrived.AsTime(),
+		Keys:         req.Keys,
+		Argv:         req.Argv,
+		Origin:       req.Origin,
+		Files:        evidence.Files,
+		Minimum:      evidence.Minimum,
+		Submitted:    req.Submitted,
+		Provenance:   req.Provenance,
+		Prior:        req.Prior,
+		Reproduces:   req.Reproduces,
+		Runner:       req.Pins.Runner,
+		Policy:       req.Pins.Policy,
+		Capabilities: req.Pins.Capabilities,
+		Checkout: fleet.Checkout{
+			Host:       project.Origin.Name,
+			BootID:     project.Origin.BootID,
+			Mapping:    project.Origin.Mapping,
+			Comparison: evidence.Comparison,
+		},
+		Selection: fleet.Selection{
+			Repository:      project.Repository,
+			CommonDir:       project.CommonDir,
+			CodeCommit:      req.Pins.CodeRevision.GetCommit(),
+			InstalledCommit: project.Release.Commit,
+			RequiredSource:  project.Source,
+			RequiredProfile: req.Pins.Profile,
+			Edits:           evidence.Edits,
+		},
+	}
 }

@@ -79,11 +79,8 @@ func (c *JournalController) boundEvidence(
 	if err != nil {
 		return OwnerEvidence{}, err
 	}
-	if spot == nil && access.Policy.ApprovalDigest != nil {
-		out.ApprovalDigest, err = access.Policy.ApprovalDigest(ctx, in.Plan.Fence, in.Route)
-		if err != nil || out.ApprovalDigest == "" {
-			return OwnerEvidence{}, errWorkerAuthority
-		}
+	if approvalErr := out.bindApproval(ctx, spot, access.Policy, in); approvalErr != nil {
+		return OwnerEvidence{}, approvalErr
 	}
 	out.Binding = pin
 	return out, nil
@@ -338,4 +335,15 @@ func (s *OwnerService) StageExecution(ctx context.Context, fence *wire.Fence) (E
 		return Execution{}, Access{}, errWorkerAuthority
 	}
 	return Execution{Grant: grant, Route: access.Candidate.Route}, access, nil
+}
+
+func (out *OwnerEvidence) bindApproval(ctx context.Context, spot *spotStream, policy Policy, in Intent) error {
+	if spot == nil && policy.ApprovalDigest != nil {
+		digest, err := policy.ApprovalDigest(ctx, in.Plan.Fence, in.Route)
+		if err != nil || digest == "" {
+			return errWorkerAuthority
+		}
+		out.ApprovalDigest = digest
+	}
+	return nil
 }
