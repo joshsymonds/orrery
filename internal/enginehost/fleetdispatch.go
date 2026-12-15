@@ -66,6 +66,18 @@ type fleetDispatch struct {
 	closed  bool
 }
 
+// BindCompletion forwards the recovery handshake hidden by RecoverableController.
+func (d *fleetDispatch) BindCompletion(port ft.Completion) error {
+	journal, ok := d.RecoverableController.(*ft.JournalController)
+	if !ok || journal == nil {
+		return fleet.ErrRulingsUnavailable
+	}
+	if err := journal.BindCompletion(port); err != nil {
+		return fmt.Errorf("bind journal completion: %w", err)
+	}
+	return nil
+}
+
 type fleetSubscription struct {
 	cancel        context.CancelFunc
 	drained, done chan struct{}
