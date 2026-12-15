@@ -145,7 +145,7 @@ func TestIdleDeadlineStopsSessionAtItsDeadline(t *testing.T) {
 	}
 
 	timers.advance(time.Millisecond)
-	end()
+	awaitIdleStop(t, m, id, live)
 	if _, err := m.live(id); !errors.Is(err, ErrNoSession) {
 		t.Fatalf("live at the deadline: err = %v, want ErrNoSession", err)
 	}
@@ -154,6 +154,30 @@ func TestIdleDeadlineStopsSessionAtItsDeadline(t *testing.T) {
 	default:
 		t.Fatal("the pump of the session the deadline stopped is still running")
 	}
+	t.Log("idle deadline stop complete before cancel: pump done closed, session removed from the live set")
+	end()
+}
+
+// awaitIdleStop waits until the idle stop of live, which its deadline began, has completed: the session is out of the live
+// set and its stopped channel is closed. The stopped channel is read under the manager lock, where the stop sets it, and
+// the lock is not held while waiting.
+func awaitIdleStop(t *testing.T, m *Manager, id string, live *liveSession) {
+	t.Helper()
+	waitUntil(t, engineOf(m), "the idle stop of session "+id+" to complete", func() bool {
+		m.mu.Lock()
+		removed := m.sessions[id] == nil
+		stopped := live.stopped
+		m.mu.Unlock()
+		if !removed || stopped == nil {
+			return false
+		}
+		select {
+		case <-stopped:
+			return true
+		default:
+			return false
+		}
+	})
 }
 
 func TestIdleDeadlineBusySessionIsNotStopped(t *testing.T) {
