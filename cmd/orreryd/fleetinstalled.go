@@ -236,14 +236,7 @@ func sameExecutionPins(a, b fleet.ExecutionPins) bool {
 
 // Occurrence retains only the private parts of authorized work absent from
 // FleetRequest. Limits grants paths independently of the builder.
-type Occurrence struct {
-	Checkout fleet.Checkout
-	Edits    []fleet.Edit
-	Minimum  fleet.Dimensions
-	Files    []string
-	Source   fleettransport.SourceInputs
-	Limits   fleetinstall.Limits
-}
+type Occurrence = fleetinstall.Occurrence
 
 // InstallationRecords are read under service custody. Agreements and the
 // capability catalog are independent of the selected repository.

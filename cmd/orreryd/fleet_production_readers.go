@@ -40,32 +40,13 @@ type ProductionConnections struct {
 	Proof           *enginehost.ProofInstallation
 }
 
-type acceptedRelease struct {
-	Runtime      fleetinstall.RuntimeRelease
-	PolicySHA256 string
-}
+type acceptedRelease = fleetinstall.AcceptedRelease
 
-type deployedSite struct {
-	Endpoint    fleetinventory.Endpoint
-	Local       fleetinstall.LocalPolicy
-	Measurement fleetinstall.Deployment
-}
+type deployedSite = fleetinstall.DeployedSite
 
-type servicePolicy struct {
-	fleetinstall.PolicyDeployment
-	Controller fleet.Authority
-	Journal    fleetinstall.ServiceIdentity
-	Sites      []deployedSite
-	Paths      []fleetinventory.Path
-}
+type servicePolicy fleetinstall.ServicePolicy
 
-type approvedOccurrence struct {
-	RequestSHA256, PolicySHA256 string
-	Occurrence
-	Builder string
-	Fence   *wire.Fence
-	Route   fleet.Route
-}
+type approvedOccurrence = fleetinstall.ApprovedOccurrence
 
 type productionReaders struct {
 	state       ControllerState
@@ -136,11 +117,10 @@ func (p *productionReaders) catalog(ctx context.Context, commit string) (fleet.C
 
 func (p *productionReaders) approval(ctx context.Context, req *fv.FleetRequest) (approvedOccurrence, error) {
 	var approved approvedOccurrence
-	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(req)
+	digest, err := fleetinstall.RequestSHA256(req)
 	if err != nil || ctx.Err() != nil || req.GetRequestId() == "" {
 		return approved, fleet.ErrStaleRuling
 	}
-	digest := fmt.Sprintf("%x", sha256.Sum256(data))
 	_, err = protectedRecord(p.root, "work-"+digest+".json", &approved)
 	if err != nil || approved.RequestSHA256 != digest || approved.PolicySHA256 != p.accepted.PolicySHA256 ||
 		approved.Source.BaseCommit != approved.Checkout.Comparison {

@@ -24,11 +24,7 @@ import (
 
 // These are service-owned records. No address or selector in them can
 // redirect the node away from its configured controller.
-type workerRecord struct {
-	Binding    fleetinstall.FixedBinding
-	Deployment fleetinstall.Deployment
-	Policy     fleetinstall.PolicyDeployment
-}
+type workerRecord = fleetinstall.WorkerRecord
 
 type workerHost struct {
 	getenv     func(string) string
