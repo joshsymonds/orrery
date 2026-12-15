@@ -13,6 +13,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetproof"
+	"github.com/joshsymonds/orrery/internal/fleettransport"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -21,6 +22,13 @@ import (
 // the synchronous callback. The operator must exclude changes to approval,
 // destination execution and collection until it returns. Read both sources
 // afresh under that exclusion. A snapshot-only source cannot implement it.
+//
+// Activity exclusion sits inside this fence, not in place of it. The
+// private binding (cmd/orreryd ExercisePorts) acquires the destination's
+// exclusion for ProofActivityIdentity(target) after this fence is held, reads
+// the destination's state through that lease, and releases it after the
+// callback returns. Order, owner and uncertainty rules are documented on
+// fleettransport.ActivityExclusion. This fence's signature is unchanged.
 type ProofOperatorFence func(context.Context, fleetproof.Intervention, func(ProofOperatorRead) error) error
 
 // ProofOperatorRead refreshes both authenticated sources under exclusion.
@@ -89,6 +97,30 @@ func interventionDigest(target fleetproof.Intervention, id fleet.CapacityIdentit
 func interventionOwner(target fleetproof.Intervention) fleet.AttemptFence {
 	return fleet.AttemptFence{RequestID: target.RequestID, GrantID: target.GrantID, AttemptID: target.AttemptID,
 		LeaseID: target.LeaseID, HolderID: target.HolderID, Machine: proto.CloneOf(target.Machine)}
+}
+
+// ProofActivityIdentity is the exact identity carried across the activity
+// exclusion boundary for one intervention target. It is closed: an incomplete
+// target yields false, and the exclusion is never requested for it. The
+// operation key is derived here, the same way the intervention's own key is.
+func ProofActivityIdentity(target fleetproof.Intervention) (fleettransport.ActivityIdentity, bool) {
+	if !completeTarget(target) || target.WorkloadID == "" || target.Machine.GetMachineId() == "" ||
+		target.Machine.GetIncarnation() == "" {
+		return fleettransport.ActivityIdentity{}, false
+	}
+	id := fleettransport.ActivityIdentity{
+		ExerciseID:          target.ExerciseID,
+		RequestID:           target.RequestID,
+		GrantID:             target.GrantID,
+		LeaseID:             target.LeaseID,
+		HolderID:            target.HolderID,
+		AttemptID:           target.AttemptID,
+		MachineID:           target.Machine.GetMachineId(),
+		ProviderIncarnation: target.Machine.GetIncarnation(),
+		InstanceID:          target.InstanceID,
+		OperationID:         interventionKey(target),
+	}
+	return id, id.Complete()
 }
 
 func (p *ProofIntervention) ready(target fleetproof.Intervention) bool {
