@@ -100,9 +100,9 @@ export function driver(origin:string,trace:(name:string,data:unknown)=>void){
         return value && CSS.escape(value);
       });
       if(!id) throw Error("missing tab identity");
-      // Expose the receiving strip above the focused floating source.
-      ipc("action","move-floating-window","--id",from.id,"-x","0","-y",to?"140":"0");
-      if(to) ipc("action","move-floating-window","--id",to.id,"-x","0","-y","0");
+      // Expose the receiving strip below the focused floating source.
+      ipc("action","move-floating-window","--id",from.id,"-x","0","-y","0");
+      if(to) ipc("action","move-floating-window","--id",to.id,"-x","0","-y","140");
       await handle.scrollIntoViewIfNeeded();
       const rect=await handle.boundingBox();
       if(!rect)throw Error("tab not visible");

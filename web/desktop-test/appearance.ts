@@ -36,6 +36,17 @@ const scenario: Scenario = {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       });
       await page.screenshot({ path: join(process.env.ARTIFACTS!, name + ".png"), animations:"disabled" });
+      const layout = await page.locator(".dt-bar").evaluate(bar => {
+        const bounds = bar.getBoundingClientRect();
+        const selected = bar.querySelector(".dt-tab:has([aria-selected=true])");
+        const popups = [...bar.querySelectorAll(".dt-popup, .dt-undo")];
+        return Math.abs(bounds.bottom - innerHeight) <= 1 &&
+          document.querySelector(".dt-stage")!.getBoundingClientRect().bottom <= bounds.top + 1 &&
+          document.querySelector(".dt-usage")!.getBoundingClientRect().top === 0 &&
+          (!selected || (getComputedStyle(selected).outlineStyle === "solid" && getComputedStyle(selected).boxShadow !== "none")) &&
+          popups.every(el => el.getBoundingClientRect().bottom <= bounds.top && el.getBoundingClientRect().top >= 0);
+      });
+      if (!layout) throw Error("Bottom tabs, selection or popup bounds at " + name);
       const overflow = await page.locator(".u-strip, .dt-usage .upop, .dt-bar, .dt-popup, .desktop-options:visible, .dt-tint-control:visible, .desktop-panel:visible, .desktop-content:visible, .list:visible, .read:visible, .title-row:visible, .dock-input:visible, .reader:visible")
         .evaluateAll(elements => elements.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => [e.className,e.scrollWidth,e.clientWidth]));
       const fonts = await page.locator(".inbox .row .title:visible, .reader .t > .body:visible, .dock-input textarea:visible")

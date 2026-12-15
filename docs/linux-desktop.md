@@ -79,6 +79,9 @@ An empty window shows Inbox automatically. It takes no tab and returns
 when you close or move the last tab. Choose **New window** from the window
 menu to start another window at Inbox. Saved tabs and drafts return on restart.
 
+The tab bar sits along the bottom of the window. A brighter fill, outline and
+thick top edge mark the selected tab, including when it’s pinned.
+
 Click **+** to open an Inbox tab. Conversations already open in this window
 use their tab color in Inbox. Select one to go straight to its pane, with
 its draft and reading position intact. The temporary Inbox goes away.
@@ -109,7 +112,7 @@ window leaves them unread. Send failures still appear beside the draft.
 Use the conversation's **⋯** to show the optional Inbox sidebar, find text,
 set the background or close one side of a split. Pick **Split conversation**
 from the tab menu, drag the divider to resize and double-click it to center.
-The usage strip above the tabs shows the current account for each provider, percent used, the short window reset countdown and the seven-day billed total when space allows. Click it for local reset times and all accounts.
+The usage strip at the top of the window shows the current account for each provider, percent used, the short window reset countdown and the seven-day billed total when space allows. Click it for local reset times and all accounts.
 
 Shell rows show the command for both Codex and Claude. Press a row to see its original invocation and available output, including while the command runs.
 

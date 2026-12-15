@@ -337,9 +337,9 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
   return <TabActions.Provider value={openTab}>
     <div ref={root} class="dt-workspace" data-active={active} style={{"--dt-size": textSize.value + "px"}}>
       <div class="dt-usage" ref={setUsageSlot} />
-      {renderTabStrip({...session,app,window:saved,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize})}
       {warning}
       <div class="dt-stage">{content}</div>
+      {renderTabStrip({...session,app,window:saved,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize})}
     </div>
   </TabActions.Provider>;
 }

@@ -473,7 +473,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
       <Icon name="question" />{waiting.length}<span>waiting for you</span>
     </button>}
     <button aria-label="Recently closed" onClick={() => open("recent")}><Icon name="clock" /></button>
-    {!!w.tabs.length && <button aria-label="Search open tabs" onClick={() => open("all")}>{w.tabs.length} ⌄</button>}
+    {!!w.tabs.length && <button aria-label="Search open tabs" onClick={() => open("all")}>{w.tabs.length}<Icon name="chevronUp" /></button>}
     <button aria-label="Window menu" onClick={() => open(w.selected ?? "window")}><Icon name="more" /></button>
     {(menu || (popup === "window" && !w.tabs.length)) && <div role="menu" class="dt-popup">
       <button onClick={() => { show(""); void controls.newWindow(); }}>New window</button>
