@@ -381,7 +381,11 @@ func TestFleetR9_ColdPorts(t *testing.T) {
 			t.Fatalf("cross-generation acquire accepted: %v", err)
 		}
 		if life.acquires != 0 || fx.remote() != 0 {
-			t.Fatalf("mismatched generation reached lifecycle or remote: acquires %d remote %d", life.acquires, fx.remote())
+			t.Fatalf(
+				"mismatched generation reached lifecycle or remote: acquires %d remote %d",
+				life.acquires,
+				fx.remote(),
+			)
 		}
 	})
 

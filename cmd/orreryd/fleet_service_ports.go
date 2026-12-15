@@ -130,11 +130,11 @@ func (sources ControllerSources) spot(ctx context.Context, state ControllerState
 	ports, err := sources.Spot(ctx, state)
 	if err != nil || ports.Current == nil || ports.Exchange == nil || ports.SSHExecutable == "" {
 		return SpotInstallation{
-				Provider: ports.Provider,
-			}, errors.Join(
-				errors.New("missing protected spot custody"),
-				err,
-			)
+			Provider: ports.Provider,
+		}, errors.Join(
+			errors.New("missing protected spot custody"),
+			err,
+		)
 	}
 	return ports, nil
 }
