@@ -155,6 +155,7 @@ func clientMAC(secret, nonce string, h http.Header, digest, peer []byte) []byte 
 }
 
 type clientTransport struct {
+	origin   *ClientOrigin
 	observer *ClientObserver
 	shared   *http.Transport
 	address  string
@@ -189,6 +190,9 @@ func (t clientTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		streamCtx := req.Context()
 		req.Body = &clientBody{ReadCloser: req.Body, digest: sha256.New(), finish: func(digest []byte) {
 			peer, ok := local.observe()
+			if ok && t.origin != nil {
+				ok = t.origin.remember(req, nonce, local.conn, peer)
+			}
 			if !ok {
 				return
 			}
@@ -214,14 +218,16 @@ func forwardRequest(tr *http.Transport, req *http.Request) (*http.Response, erro
 
 type streamKey struct{}
 type clientStream struct {
-	once      atomic.Bool
-	assertion ClientAssertion
+	hub        *clientHub
+	generation string
+	once       atomic.Bool
+	assertion  ClientAssertion
 }
 
 func (r *Relay) clientHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		peer, ok := req.Context().Value(socketKey{}).(*peerConn)
-		stripClient(req.Header)
+		stripForward(req, r.clients != nil)
 		if !ok {
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -234,13 +240,17 @@ func (r *Relay) clientHandler(next http.Handler) http.Handler {
 				return
 			}
 			peer.challenge = rand.Text()
+			if r.clients != nil {
+				session, _ := r.clients.session(peer.host)
+				peer.generation = session.Generation
+			}
 			w.Header().Set(clientChallenge, peer.challenge)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		if nonce != "" && req.URL.Path == acquirePath && req.Method == http.MethodPost &&
 			len(req.Header.Values("Orrery-After-Stop")) <= 1 {
-			stream := new(clientStream)
+			stream := &clientStream{hub: r.clients, generation: peer.generation}
 			req = req.WithContext(context.WithValue(req.Context(), streamKey{}, stream))
 			req.Body = &clientBody{ReadCloser: req.Body, digest: sha256.New(), finish: func(digest []byte) {
 				stream.assertion = r.verifyClient(req, peer, nonce, digest)
@@ -296,7 +306,11 @@ func BindClient(ctx context.Context, msg *v1.AcquireRequest, afterStop bool) con
 		return ctx
 	}
 	assertion.Request = request
-	return context.WithValue(ctx, assertionKey{}, &clientStream{assertion: assertion})
+	return context.WithValue(
+		ctx,
+		assertionKey{},
+		&clientStream{assertion: assertion, hub: stream.hub, generation: stream.generation},
+	)
 }
 
 type assertionKey struct{}
@@ -307,5 +321,22 @@ func ConsumeAssertion(ctx context.Context) (ClientAssertion, error) {
 	if !ok || !stream.once.CompareAndSwap(false, true) || ctx.Err() != nil {
 		return ClientAssertion{}, fleet.ErrStaleRuling
 	}
+	if stream.hub != nil && !stream.hub.consume(ctx, stream.assertion, stream.generation) {
+		return ClientAssertion{}, fleet.ErrStaleRuling
+	}
 	return stream.assertion, nil
+}
+
+// The Status hint is only a grant selector. No evidence travels over HTTP.
+func stripForward(req *http.Request, enabled bool) {
+	if !enabled || req.URL.Path != enginev1connect.PoolsStatusProcedure || req.Method != http.MethodPost {
+		stripClient(req.Header)
+		return
+	}
+	const header = "Orrery-Client-Terminal"
+	hints := req.Header.Values(header)
+	stripClient(req.Header)
+	if len(hints) == 1 && hints[0] != "" {
+		req.Header.Set(header, hints[0])
+	}
 }

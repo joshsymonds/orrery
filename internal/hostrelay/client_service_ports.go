@@ -241,7 +241,10 @@ type ClientExchangeEdges struct {
 }
 
 // ClientExchange is the controller end of the node-initiated channel.
-type ClientExchange struct{ edges ClientExchangeEdges }
+type ClientExchange struct {
+	edges       ClientExchangeEdges
+	association func(ClientAssertion) (ClientAssociation, error)
+}
 
 // NewClientExchange does not dial or wait for a node.
 func NewClientExchange(edges ClientExchangeEdges) (*ClientExchange, error) {
