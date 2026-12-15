@@ -202,13 +202,16 @@ func (s occurrenceStore) ports(work fi.Work, host fleet.Authority, preparing boo
 	if !ok || !fleetinventory.SameBinding(fixed.Peer.Binding.Worker, host) {
 		return fi.ApprovalPorts{}, fi.ErrApprovalStale
 	}
+	return s.servicePorts(work, fixed.Peer.Binding, preparing)
+}
+func (s occurrenceStore) servicePorts(work fi.Work, binding fi.FixedBinding, preparing bool) (fi.ApprovalPorts, error) {
 	digest, err := fi.BuildBinding(work.Binding)
 	if err != nil {
 		return fi.ApprovalPorts{}, fmt.Errorf("pin build binding: %w", err)
 	}
 	return fi.ApprovalPorts{
 		Scoped: true, BindingSHA256: digest,
-		Startup: s.startup, Jobs: s, Binding: fixed.Peer.Binding,
+		Startup: s.startup, Jobs: s, Binding: binding,
 		Scope: func(ctx context.Context, req *fv.FleetRequest, job Occurrence) (fi.Scope, error) {
 			if !proto.Equal(req, work.Request) || job.Checkout != work.Binding.Checkout ||
 				!slices.Equal(job.Edits, work.Binding.Selection.Edits) ||

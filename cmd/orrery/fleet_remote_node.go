@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync/atomic"
 	"syscall"
@@ -345,5 +346,29 @@ func (h workerHost) controllerOpener(
 		}
 		fwd := hostrelay.ForwardConfig{Address: state.Relay, Secret: secret}
 		return service.Open(fwd, h.who, peer)(live, id)
+	}
+}
+
+func (cfg nodeConfig) spotOrigin(dir string) func(context.Context, string) error {
+	if cfg.controllerForm() || cfg.relay == "" || cfg.secretFile == "" {
+		return nil
+	}
+	return func(ctx context.Context, ticket string) error {
+		secret, err := node.ReadSecret(cfg.secretFile)
+		if err != nil {
+			return errWorkerRecord
+		}
+		executable, err := exec.LookPath("ssh")
+		if err != nil || !filepath.IsAbs(executable) {
+			return errWorkerRecord
+		}
+		return hostrelay.ServeSpotOrigin(
+			ctx,
+			hostrelay.ForwardConfig{Address: cfg.relay, Secret: secret},
+			node.Tailnet(),
+			ticket,
+			dir,
+			executable,
+		)
 	}
 }

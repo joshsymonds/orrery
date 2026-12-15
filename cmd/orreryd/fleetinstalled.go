@@ -17,12 +17,14 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 )
 
 // InstalledServices holds service readers for the lifetime of one daemon.
 // The provider and SSH custody must be available together.
 type InstalledServices struct {
+	connection    *spotConnection
 	proofApproval func(context.Context, *fv.FleetRequest) (approvedOccurrence, error)
 	deployments   map[string]fleetinstall.DeploymentPorts
 	spotExchange  fleetinstall.ExportStream
@@ -58,7 +60,7 @@ func (s InstalledServices) verify(ctx context.Context, commit string) (fleetinst
 
 func (s InstalledServices) spotInputs() capacityInputs {
 	inputs := productionFleetInputs(&fleetInstallation{capacity: capacityInputs{provider: &s.Provider}})
-	if inputs.unavailable == "" && (s.Spot == nil || !filepath.IsAbs(s.SSHExecutable)) {
+	if inputs.unavailable == "" && (s.Spot == nil || s.connection == nil && !filepath.IsAbs(s.SSHExecutable)) {
 		inputs.unavailable = "authenticated launcher SSH custody unavailable"
 	}
 	return inputs
@@ -162,6 +164,7 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 		Completion: enginehost.FleetCompletionFactory(),
 		Transport:  enginehost.FleetTransportFactory(exec),
 	}
+	s.bindJournal(cfg)
 	if s.Proof != nil {
 		BindFleetProof(cfg, *s.Proof)
 	}
@@ -472,4 +475,18 @@ func (s InstalledServices) currentBuilder(ctx context.Context, expected fleetins
 	}
 	current, err := fixed.Peer.Current(ctx)
 	return err == nil && expected.Matches(current)
+}
+
+func (s InstalledServices) bindJournal(cfg *enginehost.FleetCutoverConfig) {
+	if s.connection != nil {
+		transport := cfg.Factories.Transport
+		cfg.Factories.Transport = func(call context.Context, adapters enginehost.FleetAdapters, end grants.FleetCompletion) (enginehost.FleetTransport, error) {
+			t, err := transport(call, adapters, end)
+			if err == nil {
+				s.connection.bind(enginehost.SpotOwnerReads(t))
+			}
+			return t, err
+		}
+	}
+
 }

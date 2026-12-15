@@ -155,6 +155,7 @@ func (r workerRoutes) start(ctx context.Context, binding OwnerConnection, owner 
 	if endpoint.Local && owner == nil {
 		return nil, errRoute
 	}
+	var link *sessionLink
 	if endpoint.Local {
 		peer, connectErr := owner.ConnectOwner(ctx, binding)
 		if peer == nil {
@@ -165,15 +166,15 @@ func (r workerRoutes) start(ctx context.Context, binding OwnerConnection, owner 
 			return nil, errRoute
 		}
 		cmd.ExtraFiles = append(cmd.ExtraFiles, peer)
+		cmd.Dir = "/"
+		link, err = openSession(cmd, fence)
 	} else {
-		cmd, err = r.ssh(ctx, endpoint.SSHHost, endpoint.Worker)
-		if err != nil {
-			return nil, err
+		remote, openErr := r.ssh(ctx, endpoint.SSHHost, endpoint.Worker)
+		if openErr != nil {
+			return nil, openErr
 		}
-		defer cmd.ExtraFiles[0].Close()
+		link, err = remote.start(ctx, remoteBootstrap, fence)
 	}
-	cmd.Dir = "/"
-	link, err := openSession(cmd, fence)
 	if err != nil {
 		return nil, err
 	}

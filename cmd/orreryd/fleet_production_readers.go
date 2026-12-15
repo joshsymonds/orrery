@@ -16,6 +16,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
+	"github.com/joshsymonds/orrery/internal/fleethost"
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
@@ -53,6 +54,7 @@ type servicePolicy fleetinstall.ServicePolicy
 type approvedOccurrence = fleetinstall.ApprovedOccurrence
 
 type productionReaders struct {
+	connection    *spotConnection
 	sessions      spotSessions
 	state         ControllerState
 	connections   ProductionConnections
@@ -227,7 +229,7 @@ func (p *productionReaders) origin(ctx context.Context, name string) (fleet.Auth
 		if _, local := host.(*hostexec.Local); local {
 			break
 		}
-		if !sameMachine(ctx, host, ep.Host) {
+		if !p.state.originMachine(ctx, host, ep.Host) {
 			break
 		}
 		return ep.Host, host, nil
@@ -381,7 +383,7 @@ func (p *productionReaders) spotEndpoint(
 			return PolicyEndpoint{}, fleet.ErrStaleRuling
 		}
 		owner, _ := store.FleetOwner(history)
-		if owner.LeaseID == "" {
+		if p.beforeSpotIntent(ctx, owner, ep.Host) {
 			binding, err := p.spot.Ready(
 				ctx,
 				func(call context.Context) (fleetinstall.SpotRecord, error) { return p.coldRecord(call, id, site, pins) },
@@ -542,6 +544,7 @@ func productionController(
 	for key, failure := range unavailable {
 		out.Unavailable[key] = failure
 	}
+	out.connection = readers.connection
 	readers.fixed = out.Fixed
 	readers.builders = out.Tools
 	if connections.Channel == nil {
@@ -570,6 +573,9 @@ func withServiceDefaults(readers *productionReaders, connections ProductionConne
 	if connections.Tools == nil {
 		connections.Tools = readers.fixedTools
 	}
+	if connections.Spot == nil && connections.Protected == nil && readers.connection != nil {
+		connections.Spot = readers.connection.install
+	}
 	if connections.Spot == nil && connections.Protected != nil {
 		connections.Spot = func(call context.Context, state ControllerState) (SpotInstallation, error) {
 			return NewSpotInstallation(call, state, *connections.Protected)
@@ -594,4 +600,24 @@ func (p *productionReaders) openInstallation(ctx context.Context) (map[string]er
 		p.connections.Register = p.fixedClient
 	}
 	return p.publishController(ctx)
+}
+
+// A remote node's file service is confined to its roots. Use its existing
+// installation probe from the service directory for machine identity.
+func (s ControllerState) originMachine(ctx context.Context, h hostexec.Host, expected fleet.Authority) bool {
+	if _, remote := h.(*fleethost.Exec); !remote {
+		return sameMachine(ctx, h, expected)
+	}
+	call, ok := fleetinventory.FixedProbe("installation")
+	if !ok {
+		return false
+	}
+	call.Dir = s.StateDir
+	raw, err := h.Command(ctx, call)
+	var report struct {
+		Machine string `json:"machine"`
+		Boot    string `json:"boot"`
+	}
+	return err == nil && json.Unmarshal(raw, &report) == nil && report.Machine == expected.Machine.GetMachineId() &&
+		report.Boot == expected.BootID
 }

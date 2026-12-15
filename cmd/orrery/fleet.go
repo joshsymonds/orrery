@@ -11,11 +11,18 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
 func fleetCommand(ctx context.Context, args []string, out io.Writer, getenv func(string) string) error {
+	if len(args) == 2 && args[0] == "launcher-pin" {
+		if err := fleetinstall.ServeLauncherPin(getenv, args[1], out); err != nil {
+			return fmt.Errorf("launcher pin: %w", err)
+		}
+		return nil
+	}
 	if len(args) > 0 && args[0] == "verify" {
 		return verifyFleet(ctx, args[1:], out, getenv)
 	}

@@ -39,6 +39,8 @@ func (wallClock) After(d time.Duration) <-chan time.Time { return time.After(d) 
 // AgentConfig configures an Agent: the holders of this machine that it serves, the state directory those holders live in,
 // the scope they run in, and its logger.
 type AgentConfig struct {
+	// Spot answers a single controller ticket via the configured relay.
+	Spot func(context.Context, string) error
 	// Holders is this machine's holders, which the ops act on. In production it is a holderhost.Local over StateDir.
 	Holders holderhost.Host
 	// StateDir is the state directory that Holders keeps its sessions in, so each session's holder directory is

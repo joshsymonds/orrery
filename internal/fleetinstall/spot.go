@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,7 +20,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
+	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 var errSpot = errors.New("spot launch, ownership or SSH pin changed; reconcile private custody")
@@ -185,6 +189,7 @@ func writePin(dir *os.Root, root, id, content string) (string, error) {
 // launcher and current authenticated origin deployment by the service.
 // Current must read the authorized region independently of launcher evidence.
 type SpotAuthority struct {
+	Origin          func(context.Context, fleettransport.SpotBinding) (*fleettransport.OriginSSH, error)
 	Root            string
 	Now             func() time.Time
 	Current         func(context.Context) (fleet.CapacitySnapshot, string, error)
@@ -227,7 +232,8 @@ func coversLaunch(snapshot fleet.CapacitySnapshot, observed fleet.CapacityObserv
 	return true
 }
 
-func ownedSpot(snapshot fleet.CapacitySnapshot, observed fleet.CapacityObservation, now time.Time) bool {
+// OwnedSpot requires a current, independently covered, matching observation.
+func OwnedSpot(snapshot fleet.CapacitySnapshot, observed fleet.CapacityObservation, now time.Time) bool {
 	provider := observed.Provider
 	fresh := provider.Freshness
 	if !ownsSlot(snapshot, observed) || !coversLaunch(snapshot, observed) {
@@ -279,7 +285,7 @@ func (a SpotAuthority) resolve(ctx context.Context, binding fleettransport.SpotB
 		return fleettransport.SSHKey{}, errSpot
 	}
 	observed, err := a.ObserveCapacity(ctx, snapshot)
-	if err != nil || !ownedSpot(snapshot, observed, a.Now()) || ctx.Err() != nil {
+	if err != nil || !OwnedSpot(snapshot, observed, a.Now()) || ctx.Err() != nil {
 		return fleettransport.SSHKey{}, errSpot
 	}
 	target := snapshot.Target
@@ -302,7 +308,7 @@ func (a SpotAuthority) publish(
 	latest, currentRegion, err := a.Current(ctx)
 	if err != nil || latest.Revision != snapshot.Revision || !sameTarget(latest.Target, snapshot.Target) ||
 		currentRegion != region ||
-		!ownedSpot(latest, observed, a.Now()) ||
+		!OwnedSpot(latest, observed, a.Now()) ||
 		!a.authorized(ctx, binding) {
 		return fleettransport.SSHKey{}, errSpot
 	}
@@ -322,7 +328,14 @@ func (a SpotAuthority) publish(
 	if err != nil {
 		return fleettransport.SSHKey{}, err
 	}
-	return fleettransport.SSHKey{File: file, Key: pin.Key, Session: binding.SessionID()}, nil
+	key := fleettransport.SSHKey{File: file, Key: pin.Key, Session: binding.SessionID()}
+	if a.Origin != nil {
+		key.Origin, err = a.Origin(ctx, binding)
+		if err != nil || key.Origin == nil {
+			return fleettransport.SSHKey{}, errSpot
+		}
+	}
+	return key, nil
 }
 
 // SpotRoute binds one verified bootstrap to all subsequent dial paths.
@@ -517,4 +530,192 @@ func (a SpotAuthority) ReadinessPin(
 		return fleettransport.SSHKey{}, errSpot
 	}
 	return a.resolve(ctx, binding)
+}
+
+type launcherQuery struct {
+	Generation int64  `json:"generation"`
+	Operation  string `json:"operation"`
+	Instance   string `json:"instance"`
+	Region     string `json:"region"`
+	Machine    string `json:"machine"`
+	Name       string `json:"name"`
+}
+
+// ServeLauncherPin runs under the launcher node's own service account. The
+// controller names a single journal identity, never a path or a key.
+func ServeLauncherPin(getenv func(string) string, request string, out io.Writer) error {
+	var query launcherQuery
+	if json.Unmarshal([]byte(request), &query) != nil {
+		return errSpot
+	}
+	target := fleet.CapacityIdentity{
+		Generation: query.Generation,
+		LaunchID:   query.Operation,
+		ProviderID: query.Instance,
+		Region:     query.Region,
+		Name:       query.Name,
+		Machine:    &fv.FleetMachine{MachineId: query.Machine, Incarnation: query.Region + "/" + query.Instance},
+	}
+	if !validTarget(target) || target.Region == "" {
+		return errSpot
+	}
+	state := getenv("XDG_STATE_HOME")
+	if state == "" {
+		state = filepath.Join(getenv("HOME"), ".local", "state")
+	}
+	if !filepath.IsAbs(state) {
+		return errSpot
+	}
+	root := filepath.Join(state, "orrery", "fleet-launcher-pins")
+	if os.MkdirAll(root, 0700) != nil {
+		return errSpot
+	}
+	pin, err := LauncherPin(filepath.Join(state, "ec2-fleet"), root, target, target.Region)
+	if err != nil || json.NewEncoder(out).Encode(pin.Key) != nil {
+		return errSpot
+	}
+	return nil
+}
+
+// ReadLauncherPin uses the existing authenticated launcher host. Discard all
+// diagnostics at this boundary, including malformed or extra response data.
+func ReadLauncherPin(
+	ctx context.Context,
+	host hostexec.Host,
+	dir string,
+	target fleet.CapacityIdentity,
+	region string,
+) (LaunchPin, error) {
+	if ctx.Err() != nil || Missing(host) || !validTarget(target) || !filepath.IsAbs(dir) ||
+		region == "" || region != target.Region || target.Machine.Incarnation != region+"/"+target.ProviderID {
+		return LaunchPin{}, errSpot
+	}
+	data, err := json.Marshal(
+		launcherQuery{
+			target.Generation,
+			target.LaunchID,
+			target.ProviderID,
+			target.Region,
+			target.Machine.MachineId,
+			target.Name,
+		},
+	)
+	if err != nil {
+		return LaunchPin{}, errSpot
+	}
+	reply, err := host.Command(
+		ctx,
+		hostexec.CommandCall{Dir: dir, Argv: []string{"orrery", "fleet", "launcher-pin", string(data)}},
+	)
+	pin := LaunchPin{target.LaunchID, region, target.ProviderID, target.Name, ""}
+	if err != nil || ctx.Err() != nil || json.Unmarshal(reply, &pin.Key) != nil {
+		return LaunchPin{}, errSpot
+	}
+	key, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(pin.Key))
+	if err != nil || len(rest) != 0 || pin.Key != strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))) {
+		return LaunchPin{}, errSpot
+	}
+	return pin, nil
+}
+
+// SpotEquipment measures only the CPU installation. Toolchain commitments
+// come from the release and authorized profiles, never the guest report.
+func (d *Deployment) SpotEquipment(
+	ctx context.Context,
+	now func() time.Time,
+	command func(context.Context, hostexec.CommandCall) ([]byte, error),
+	profiles []fleet.Profile,
+	local LocalPolicy,
+) (fleetinventory.Endpoint, error) {
+	if !d.Scoped || !d.Expected.eligible(d.Expected.Name) || d.Expected.Class == "" || d.Expected.Node ||
+		d.Expected.Local {
+		return fleetinventory.Endpoint{}, errSpot
+	}
+	read := spotProbe(command)
+	policy := d.policy(now)
+	facts, err := policy.MeasureInstallation(ctx, read, nil)
+	if err != nil {
+		return fleetinventory.Endpoint{}, errSpot
+	}
+	tools, err := policy.InstalledTools(ctx, facts, read)
+	if err != nil {
+		return fleetinventory.Endpoint{}, errSpot
+	}
+	for _, profile := range profiles {
+		chain := profile.Toolchain
+		if chain.Entry != local.Tool.Entry || chain.LockSHA256 != local.Tool.LockSHA256 ||
+			chain.Cache != fleet.CacheAttempt {
+			continue
+		}
+		for _, tool := range tools {
+			if slices.Contains(profile.Capabilities.Tools, tool.Name) {
+				tool.Chain = chain
+				if !slices.Contains(d.Tools, tool) {
+					d.Tools = append(d.Tools, tool)
+				}
+			}
+		}
+	}
+	if len(d.Tools) == 0 || !now().Before(facts.ValidUntil) {
+		return fleetinventory.Endpoint{}, errSpot
+	}
+	return d.derive(facts)
+}
+
+// RunOriginSSH uses a single immutable alias at the selected origin and
+// never consults the origin's ambient known_hosts or SSH configuration.
+func RunOriginSSH(
+	ctx context.Context,
+	dir, executable string,
+	req fleettransport.SSHRequest,
+	stream io.ReadWriteCloser,
+) error {
+	login, name, ok := strings.Cut(req.Host, "@")
+	if !ok || login == "" || !launcherName.MatchString(name) || !filepath.IsAbs(dir) {
+		return errSpot
+	}
+	root := filepath.Join(dir, "fleet-origin-pins")
+	if os.MkdirAll(root, 0700) != nil {
+		return errSpot
+	}
+	key, err := launcherKey([]byte(name+" "+req.Key+"\n"), name)
+	if err != nil || key != req.Key {
+		return errSpot
+	}
+	file, err := reservePin(root, "ssh:"+name, "orrery-spot "+key+"\n")
+	if err != nil {
+		return err
+	}
+	var probes []hostexec.CommandCall
+	for _, mode := range []string{"installation", "inventory", "devices", "counters"} {
+		probe, valid := fleetinventory.FixedProbe(mode)
+		if !valid {
+			return errSpot
+		}
+		probes = append(probes, probe)
+	}
+	pin := fleettransport.SSHKey{File: file, Key: key, Session: req.Session}
+	return fleettransport.ServeOriginSSH(ctx, executable, pin, req, probes, stream)
+}
+
+// DiscoveryKey binds launcher custody before the first equipment read. It
+// cannot supply a signed session or publish a worker mapping.
+func (pin LaunchPin) DiscoveryKey(
+	root string,
+	target fleet.CapacityIdentity,
+	origin *fleettransport.OriginSSH,
+) (fleettransport.SSHKey, error) {
+	if origin == nil || !validTarget(target) || pin.Operation != target.LaunchID || pin.Instance != target.ProviderID ||
+		pin.Region != target.Region ||
+		pin.Name != target.Name ||
+		pin.Key == "" ||
+		os.MkdirAll(root, 0700) != nil ||
+		pin.remember(root, target) != nil {
+		return fleettransport.SSHKey{}, errSpot
+	}
+	file, err := reservePin(root, "ssh:"+pin.Operation, "orrery-spot "+pin.Key+"\n")
+	if err != nil {
+		return fleettransport.SSHKey{}, err
+	}
+	return fleettransport.SSHKey{Key: pin.Key, File: file, Origin: origin}, nil
 }

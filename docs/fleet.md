@@ -1733,6 +1733,36 @@ replay a build or launch to fill a gap, or edit hosts, classes or pools to bypas
 
 ### Private spot deployment and recovery
 
+At daemon construction the controller reopens the single controlled slot in the
+capacity journal. It compares the class and launcher in the private host inventory
+with the operation, provider description, complete occupancy and remaining monthly
+budget. Discovery only reuses an already owned instance. An empty slot, ambiguous
+effect, foreign overlap or stale observation leaves discovery closed. Inspect the
+spot entry in the controller installation diagnostics and reconcile those sources
+before reopening the installation. Fixed services have their own registration.
+
+The authenticated host command `orrery fleet launcher-pin` runs on the existing
+launcher (vermissian in the deployed fleet). It checks the operation record under
+`$XDG_STATE_HOME/ec2-fleet/operations` and the matching entry in `ec2-fleet/known_hosts`
+and returns only that public key. The controller and selected origin retain private
+pins. A key conflict requires reconciliation with launcher custody. Never accept a
+replacement from an SSH prompt or remove the remembered pin to bypass a conflict.
+
+The origin must be listed in class reach, match the installed checkout machine
+and boot, and have its existing authenticated node inbox and outbound relay.
+A single-use relay exchange runs the fixed SSH operation there with the pinned
+destination and forwarding disabled. Installation probes measure the guest before
+publication. The release descriptor, approved profiles and matching attempt toolchain
+constrain the advertised paths. Missing origin SSH authority closes that operation.
+Restore the existing origin service and its authorized access before retrying.
+
+The ordinary work publisher requires a matching fixed builder for preparation.
+The controller reopens the protected original occurrence, live lease and attempt,
+managed intent and verified build receipt before signing. Reconnect uses the managed
+executor's journal and the same fenced session. If that evidence is absent or has
+changed, inspect the saved occurrence, grant and intent together. A fresh discovery
+or a successful probe alone cannot restore signing authority.
+
 The Linux release carries the same standalone executable under two private names in
 `libexec/orrery`. The authorized origin uses the launcher pin for every connection.
 The fixed SSH installation command stages the measured worker, static isolation runner,

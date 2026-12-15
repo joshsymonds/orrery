@@ -540,6 +540,7 @@ func newNodeAgent(
 		return nil, nil, err
 	}
 	agent, err := node.NewAgent(node.AgentConfig{
+		Spot:      cfg.spotOrigin(stateDir),
 		Holders:   holders,
 		StateDir:  stateDir,
 		Scope:     cfg.holderScope,
