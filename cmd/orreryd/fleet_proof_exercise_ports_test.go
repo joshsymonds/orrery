@@ -100,7 +100,9 @@ func TestFleetR12_ExercisePorts(t *testing.T) {
 			callback func(enginehost.ProofOperatorRead) error,
 		) error {
 			s.operator++
-			return callback(func(context.Context) (enginehost.ProofInterventionApproval, enginehost.ProofActivity, error) {
+			return callback(func(
+				context.Context,
+			) (enginehost.ProofInterventionApproval, enginehost.ProofActivity, error) {
 				approval := enginehost.ProofInterventionApproval{
 					Target:     target,
 					Freshness:  fleet.Freshness{ObservedAt: now, ValidUntil: now.Add(time.Minute), Authenticated: true},
