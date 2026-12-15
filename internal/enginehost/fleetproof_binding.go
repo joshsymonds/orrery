@@ -124,6 +124,18 @@ func (i ProofInstallation) bindIntervention(ports FleetAdapters, broker *grants.
 	return i
 }
 
+func (i ProofInstallation) launcherReady(ports FleetAdapters) bool {
+	launcher := ports.Provider.Launcher
+	if !proofLauncher(launcher) {
+		return false
+	}
+	if _, protected := i.Loss.(*ProofIntervention); !protected {
+		return true
+	}
+	return launcher.control != nil && ports.Capacity == launcher.control && launcher.CanBind() &&
+		launcher.InterventionGuard != nil && OperationLauncher(launcher.Class)
+}
+
 func (i ProofInstallation) optional(
 	ports FleetAdapters,
 	commands *CommandRuns,
@@ -131,7 +143,7 @@ func (i ProofInstallation) optional(
 ) *proofBinding {
 	if !i.complete() || commands == nil || commands.cfg.Store != ports.Store || ports.Store == nil ||
 		missingFleetPort(recovery) || ports.Controller == "" ||
-		!proofLauncher(ports.Provider.Launcher) {
+		!i.launcherReady(ports) {
 		return nil
 	}
 	ingress := ingressOf(commands.cfg.Pools)
@@ -141,14 +153,6 @@ func (i ProofInstallation) optional(
 	broker, ok := ingress.PoolCommands.(*grants.Broker)
 	if !ok || !broker.Ruled() {
 		return nil
-	}
-	if _, protected := i.Loss.(*ProofIntervention); protected {
-		launcher := ports.Provider.Launcher
-		if launcher.control == nil || ports.Capacity != launcher.control || !launcher.CanBind() ||
-			launcher.InterventionGuard == nil ||
-			!OperationLauncher(launcher.Class) {
-			return nil
-		}
 	}
 	i = i.bindIntervention(ports, broker)
 	adapter := &proofBinding{
@@ -663,8 +667,8 @@ type proofInventoryKey struct{}
 // ProofInventoryRequest returns the already revalidated occurrence only
 // during passive route inspection, before the broker records intake.
 func ProofInventoryRequest(ctx context.Context, id string) *fv.FleetRequest {
-	req, _ := ctx.Value(proofInventoryKey{}).(*fv.FleetRequest)
-	if id == "" || req.GetRequestId() != id {
+	req, ok := ctx.Value(proofInventoryKey{}).(*fv.FleetRequest)
+	if !ok || id == "" || req.GetRequestId() != id {
 		return nil
 	}
 	return proto.CloneOf(req)

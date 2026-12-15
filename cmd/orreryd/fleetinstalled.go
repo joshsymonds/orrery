@@ -296,17 +296,27 @@ func (r InstallationRecords) evidence(
 }
 
 func (s InstalledServices) job(ctx context.Context, id string) (fleetinstall.Job, error) {
-	var job fleetinstall.Job
 	history, err := s.Work.Store.ReadFleetHistory(ctx, id)
-	req := history.Request
 	if errors.Is(err, sql.ErrNoRows) && s.proofApproval != nil {
-		req = enginehost.ProofInventoryRequest(ctx, id)
-		if req != nil {
+		if prepared := enginehost.ProofInventoryRequest(ctx, id); prepared != nil {
 			s.Records.Approval = s.proofApproval
-			err = nil
+			return s.resolveJob(ctx, prepared, history)
 		}
 	}
-	if err != nil || id == "" || req.GetRequestId() != id || len(req.Keys) == 0 || req.Pins == nil {
+	if err != nil || id == "" || history.Request.GetRequestId() != id {
+		return fleetinstall.Job{}, fleet.ErrStaleRuling
+	}
+	return s.resolveJob(ctx, history.Request, history)
+}
+
+func (s InstalledServices) resolveJob(
+	ctx context.Context,
+	req *fv.FleetRequest,
+	history fleet.History,
+) (fleetinstall.Job, error) {
+	var job fleetinstall.Job
+	var err error
+	if len(req.Keys) == 0 || req.Pins == nil {
 		return job, fleet.ErrStaleRuling
 	}
 	var approved approvedOccurrence

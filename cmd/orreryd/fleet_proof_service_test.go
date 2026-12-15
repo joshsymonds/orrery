@@ -616,7 +616,7 @@ func TestFleetR12_InstalledProofService(t *testing.T) {
 			t.Fatal("grant missing")
 		}
 		proofCheck(t, e.Grant.Fleet.BeforeStart(ctx))
-		l.intervene(t, ctx, session, adapter, e.Grant.Fleet.Use.Attempt, out.Proof.Work, path, controller.Broker)
+		l.intervene(ctx, t, session, adapter, e.Grant.Fleet.Use.Attempt, out.Proof.Work, path, controller.Broker)
 	case err := <-done:
 		done <- err
 		t.Fatal(err)
@@ -741,7 +741,7 @@ func (h proofLabLauncher) Command(ctx context.Context, c hostexec.CommandCall) (
 }
 
 func (l *proofLab) operator(
-	ctx context.Context,
+	_ context.Context,
 	target fleetproof.Intervention,
 	run func(enginehost.ProofOperatorRead) error,
 ) error {
@@ -804,8 +804,8 @@ func (l *proofLab) providerRead(t *testing.T, what string) {
 }
 
 func (l *proofLab) intervene(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	s enginehost.ProofSession,
 	adapter enginehost.FleetProofAdapter,
 	owner fleet.AttemptFence,
@@ -955,7 +955,7 @@ func (l *proofLab) intervene(
 	}
 	facts, err = control.Observe(ctx, "exercise")
 	proofCheck(t, err)
-	t.Run("receipt", func(t *testing.T) { l.publish(t, ctx, s, path, history, append(facts, fact)) })
+	t.Run("receipt", func(t *testing.T) { l.publish(ctx, t, s, path, history, append(facts, fact)) })
 }
 
 func (l *proofLab) empty(t *testing.T) {
@@ -972,15 +972,15 @@ func (l *proofLab) empty(t *testing.T) {
 }
 
 func (l *proofLab) publish(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	s enginehost.ProofSession,
 	path string,
 	h fleet.History,
 	facts []*v1.ProofObservation,
 ) {
 	t.Helper()
-	counts := map[v1.ProofSource]int{}
+	counts := make(map[v1.ProofSource]int)
 	for _, fact := range facts {
 		counts[fact.Source]++
 		if fact.ReasonCode != "" {
