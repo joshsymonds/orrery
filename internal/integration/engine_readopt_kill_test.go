@@ -300,24 +300,19 @@ func pauseHolder(t *testing.T, pid int) func() {
 	return resume
 }
 
-type holderProcState string
-
-func (state holderProcState) exited() bool {
-	return state == "" || state == "Z" || state == "X"
-}
-
-// procState returns the state letter /proc gives pid, or "" when the process has disappeared.
-func procState(t *testing.T, pid int) holderProcState {
+// procState returns the state letter /proc gives pid, or "" when /proc holds no stat for it.
+func procState(t *testing.T, pid int) string {
 	t.Helper()
-	state, err := parseHolderStat(os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)))
+	state, err := procStateRead(os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)))
 	if err != nil {
 		t.Fatalf("read stat of pid %d: %v", pid, err)
 	}
 	return state
 }
 
-func parseHolderStat(raw []byte, err error) (holderProcState, error) {
-	// A process can disappear before open (ENOENT) or during read (ESRCH).
+// procStateRead returns the state letter of a stat that /proc gives, from the read's raw bytes and error. A process that
+// has disappeared, before the open (ENOENT) or between the open and the read (ESRCH), has no state and no error.
+func procStateRead(raw []byte, err error) (string, error) {
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
 		return "", nil
 	}
@@ -329,12 +324,19 @@ func parseHolderStat(raw []byte, err error) (holderProcState, error) {
 	if !found || len(fields) == 0 || len(fields[0]) != 1 {
 		return "", fmt.Errorf("stat has no valid state: %q", raw)
 	}
-	return holderProcState(fields[0]), nil
+	return fields[0], nil
 }
 
+// procExited reports whether a state letter of /proc is one of a process that has ended: a zombie (Z), or dead (X). No
+// state is a process that has disappeared.
+func procExited(state string) bool {
+	return state == "" || state == "Z" || state == "X"
+}
+
+// waitProcessExited waits until /proc shows pid as ended.
 func waitProcessExited(t *testing.T, pid int) {
 	t.Helper()
-	waitUntil(t, func() bool { return procState(t, pid).exited() })
+	waitUntil(t, func() bool { return procExited(procState(t, pid)) })
 }
 
 func TestHolderProcExitErrors(t *testing.T) {
@@ -343,7 +345,7 @@ func TestHolderProcExitErrors(t *testing.T) {
 		name    string
 		stat    string
 		readErr error
-		state   holderProcState
+		state   string
 		exited  bool
 		wantErr bool
 	}{
@@ -359,14 +361,76 @@ func TestHolderProcExitErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			state, err := parseHolderStat([]byte(tc.stat), tc.readErr)
+			state, err := procStateRead([]byte(tc.stat), tc.readErr)
 			if (err != nil) != tc.wantErr || (tc.wantErr && tc.readErr != nil && !errors.Is(err, tc.readErr)) {
 				t.Fatalf("error = %v, wantErr = %t, read error = %v", err, tc.wantErr, tc.readErr)
 			}
-			if err == nil && (state != tc.state || state.exited() != tc.exited) {
-				t.Fatalf("state = %q, exited = %t, want %q, %t", state, state.exited(), tc.state, tc.exited)
+			if err == nil && (state != tc.state || procExited(state) != tc.exited) {
+				t.Fatalf("state = %q, exited = %t, want %q, %t", state, procExited(state), tc.state, tc.exited)
 			}
 		})
+	}
+}
+
+func TestProcStateRead(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		raw     string
+		readErr error
+		want    string
+		wantErr bool
+	}{
+		{name: "wrapped_ESRCH", readErr: &os.PathError{Op: "read", Path: "/proc/42/stat", Err: syscall.ESRCH}},
+		{name: "not_exist", readErr: fs.ErrNotExist},
+		{name: "permission_error", readErr: fs.ErrPermission, wantErr: true},
+		{name: "malformed_stat", raw: "42 (worker) ", wantErr: true},
+		{name: "multicharacter_state", raw: "42 (worker) RS 1", wantErr: true},
+		{name: "live_state", raw: "42 (worker thread) S 1 2", want: "S"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			state, err := procStateRead([]byte(tc.raw), tc.readErr)
+			if state != tc.want || (err != nil) != tc.wantErr {
+				t.Fatalf("got state %q, error %v, want state %q, wantErr %t", state, err, tc.want, tc.wantErr)
+			}
+			switch {
+			case err != nil:
+				if tc.readErr != nil && !errors.Is(err, tc.readErr) {
+					t.Fatalf("lost read error %v in %v", tc.readErr, err)
+				}
+				t.Logf("error: %v", err)
+			case state == "":
+				t.Logf("absent: %v returned state %q, error %v", tc.readErr, state, err)
+			default:
+				t.Logf("state %s", state)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name, op string
+		cause    error
+		wantErr  error
+	}{
+		{"missing-file", "open", syscall.ENOENT, nil},
+		{"permission-error", "open", syscall.EACCES, fs.ErrPermission},
+	} {
+		err := &fs.PathError{Op: tc.op, Path: "/proc/42/stat", Err: tc.cause}
+		state, gotErr := procStateRead(nil, err)
+		t.Logf("%s: %v returned state %q, error %v", tc.name, err, state, gotErr)
+		if state != "" || !errors.Is(gotErr, tc.wantErr) {
+			t.Errorf("%s: want empty state and error %v", tc.name, tc.wantErr)
+		}
+	}
+	for _, want := range []string{"R", "S", "T", "Z", "X"} {
+		state, err := procStateRead([]byte("42 (holder) "+want+" 1"), nil)
+		t.Logf("live-state (R/S), stopped (T), exited (Z/X) control %s returned %q", want, state)
+		if err != nil || state != want {
+			t.Errorf("state %s: got %q, %v", want, state, err)
+		}
+	}
+	if _, err := procStateRead([]byte("42 (holder) "), nil); err == nil {
+		t.Error("accepted stat without a state")
 	}
 }
 
