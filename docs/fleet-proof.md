@@ -300,3 +300,48 @@ applicable run from its owning declaration Change; retain both declaration runs.
 read exact claims, targets, owners, contributors, versions and applicability with `plan_get` before judging the
 combination on that one snapshot. R1–R9 retain their own proofs. A changed combination requires a new exercise
 and fresh evidence. Fixtures, absence, release counts and publication alone never fulfill the live obligation.
+
+### Controller authority inputs
+
+The production exercise composition uses `ProductionConnections.Authority` alongside the
+collection, intervention and delivery services. These reads belong to the controller on
+vermissian. They have no remote endpoint or project configuration. An installation must
+supply the following independent inputs before an exercise can run.
+
+* The local session service must attest a live operator login for the exact kernel peer
+  on `sessions.sock`. Its authenticated snapshot names the controller, login, PID and
+  start ticks, complete ancestry and current local work scopes, including detached
+  descendants. It must cover every open local step, even during adoption. The daemon
+  compares snapshots around its database and holder reads. It checks live grants,
+  open steps and the holder and child records in the controller's `holders` directory.
+  Missing records, uncertain placement, changed ancestry, a reused work PID or
+  incomplete ownership accounting prevent clearance. A UID or HTTP header grants nothing.
+* Installation custody supplies the current authenticated `ProofGeneration`, including
+  the running commit and descriptor digest, ordered delivery journal pins, immutable
+  program and key digests, and measured occurrences. Each measurement names the scenario,
+  exercise, workload, slot, project, ordinary request, checkout and input fingerprints,
+  disposable status and SHA-256 of the ordinary `fleetinstall.Occurrence` JSON encoding.
+  The installation service must advance the generation when any of these inputs changes.
+  Keep the alias key stable across restarts. Never send its bytes to a verifier.
+* Under the controller state directory, `fleet-authority` must be owner-only (0700).
+  Install `proof-alias.key` as 32 private random bytes and `proof-plans.json` as a
+  canonical Go JSON array of `privateProgram` records, both regular single-link
+  files owned by the daemon user with mode 0400. Each record contains `ScenarioID`,
+  `ExerciseID`, the workload choices in `Program` and a `Requests` map from workload
+  to distinct ordinary request ID. Repeated scenario handles must resolve to the same
+  deployment tuple. Prepare and replace files atomically under installation custody.
+  The independently pinned digests cover exact bytes, including whitespace.
+* The ordinary protected release, runtime measurement, policy, authenticated origin,
+  Git checkout, shipment evidence and approved work record must all be readable.
+  The controller reconstructs each binding from that record before intake. It resolves
+  the declaration and invocation again, allowing only the driver's arrival stamp to
+  change. The live safety service must independently confirm game-free inputs, loss
+  permission and a positive current hourly price for that exact stamped request digest,
+  occurrence and generation. The existing guarded provider still checks occupancy and budget.
+
+A changed generation or substituted file makes the existing binding unavailable. Reopen
+the installation against a fresh generation. On recovery the controller rechecks current
+pins and ordinary approvals, retaining the journaled arrival for reoffers. Receipt data
+cannot establish deployment. Missing or expired authority denies proof access without
+disabling ordinary commands. This code provisions no login, safety service, installation
+record, price feed or credential and performs no exercise during setup.

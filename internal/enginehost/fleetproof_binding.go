@@ -288,6 +288,10 @@ func (l proofLoss) InterruptIf(
 	if !l.matches(target) || check == nil || !l.queue.current(ctx, l.plan) {
 		return nil, errProofDenied
 	}
+	history, err := l.queue.ports.Store.ReadFleetHistory(ctx, target.RequestID)
+	if err != nil || !l.queue.approved(ctx, target.Occurrence, history.Request) {
+		return nil, errProofDenied
+	}
 	owner, err := l.queue.broker.CurrentAttempt(ctx, target.GrantID)
 	if err != nil || owner.RequestID != target.RequestID || owner.AttemptID != target.AttemptID ||
 		owner.GrantID != target.GrantID || owner.HolderID != target.HolderID || owner.LeaseID != target.LeaseID ||
@@ -305,7 +309,7 @@ func (l proofLoss) LookupIntervention(
 	ctx context.Context,
 	target fleetproof.Intervention,
 ) (*v1.ProofObservation, error) {
-	if !l.matches(target) {
+	if !l.matches(target) || !l.queue.current(ctx, l.plan) {
 		return nil, errProofDenied
 	}
 	fact, err := l.queue.install.Loss.LookupIntervention(ctx, target)
@@ -358,9 +362,13 @@ func (offer *proofOffer) ready() bool {
 // The binding includes private fields absent from the wire request. Compare
 // those too. Only the driver's durable arrival stamp may differ at submission.
 func sameProofBinding(expected, actual fleet.Binding) bool {
+	if expected.Checkout != actual.Checkout {
+		return false
+	}
 	return expected.RequestID == actual.RequestID && reflect.DeepEqual(expected.Selection, actual.Selection) &&
 		slices.Equal(expected.Files, actual.Files) &&
-		slices.Equal(expected.Argv, actual.Argv) && proto.Equal(expected.Minimum.Wire(), actual.Minimum.Wire()) &&
+		slices.Equal(expected.Argv, actual.Argv) &&
+		proto.Equal(expected.Minimum.Wire(), actual.Minimum.Wire()) &&
 		proto.Equal(expected.Origin, actual.Origin) &&
 		proto.Equal(expected.Policy, actual.Policy) &&
 		proto.Equal(expected.Runner, actual.Runner) &&
@@ -394,7 +402,7 @@ func (q *proofBinding) acquire(
 	}
 	history, err := q.ports.Store.ReadFleetHistory(ctx, binding.RequestID)
 	if err == nil {
-		if !q.resume(ctx, req, history) {
+		if !q.resume(ctx, offer, req, history) {
 			return fleet.ErrStaleRuling
 		}
 		return q.forward(ctx, req, send)
@@ -430,9 +438,24 @@ func (q *proofBinding) acquire(
 	}
 }
 
+func (q *proofBinding) approved(ctx context.Context, key fleetproof.Occurrence, req *fv.FleetRequest) bool {
+	if req.GetRequestId() != key.RequestID {
+		return false
+	}
+	approval, err := q.install.Approve(ctx, key, proto.CloneOf(req))
+	return err == nil && currentProofFact(approval.Freshness, q.ports.Clock.Now()) && approval.PolicyApproved &&
+		approval.GameFree && approval.LossAuthorized && knownPositive(approval.HourlyUSD)
+}
+
 // Readoption and normal reoffers carry the journaled arrival, never the time
 // of the new connection. A holder name cannot substitute for the right grant.
-func (q *proofBinding) resume(ctx context.Context, req grants.Request, history fleet.History) bool {
+func (q *proofBinding) resume(ctx context.Context, offer *proofOffer, req grants.Request, history fleet.History) bool {
+	if !q.current(ctx, offer.plan) {
+		return false
+	}
+	if !q.approved(ctx, offer.key, history.Request) {
+		return false
+	}
 	if req.GrantID != "" {
 		owner, _ := store.FleetOwner(history)
 		if owner.GrantID != req.GrantID || owner.RequestID != req.Fleet.Binding.RequestID {

@@ -316,3 +316,42 @@ func sameBindingPins(left, right fleet.Binding) bool {
 	return proto.Equal(left.Policy, right.Policy) && proto.Equal(left.Runner, right.Runner) &&
 		proto.Equal(left.Capabilities, right.Capabilities)
 }
+
+// occurrenceJob reconstructs the same private binding before intake and from history.
+func occurrenceJob(
+	req *fleetv1.FleetRequest,
+	occurrence fleetinstall.Occurrence,
+	origin releasedOrigin,
+) fleetinstall.Job {
+	binding := fleet.Binding{
+		RequestID:    req.RequestId,
+		Arrived:      req.Arrived.AsTime(),
+		Keys:         req.Keys,
+		Argv:         req.Argv,
+		Origin:       req.Origin,
+		Submitted:    req.Submitted,
+		Provenance:   req.Provenance,
+		Prior:        req.Prior,
+		Reproduces:   req.Reproduces,
+		Policy:       req.Pins.Policy,
+		Capabilities: req.Pins.Capabilities,
+		Runner:       req.Pins.Runner,
+		Checkout:     occurrence.Checkout,
+		Minimum:      occurrence.Minimum,
+		Files:        occurrence.Files,
+		Selection: fleet.Selection{
+			Repository:      req.Keys[0].GetRepository(),
+			CommonDir:       origin.CommonDir,
+			InstalledCommit: origin.InstalledCommit,
+			RequiredSource:  origin.RequiredSource,
+			RequiredProfile: req.Pins.Profile,
+			CodeCommit:      req.Pins.CodeRevision.GetCommit(),
+			Edits:           occurrence.Edits,
+		},
+	}
+	return fleetinstall.Job{
+		Binding: binding,
+		Scope:   fleetinstall.Scope{Outputs: occurrence.Limits.Outputs, Devices: occurrence.Limits.Devices},
+		Source:  occurrence.Source,
+	}
+}

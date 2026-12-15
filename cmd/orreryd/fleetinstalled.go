@@ -312,37 +312,8 @@ func (s InstalledServices) job(ctx context.Context, id string) (fleetinstall.Job
 	if err != nil {
 		return job, err
 	}
-	binding := fleet.Binding{
-		RequestID:    id,
-		Arrived:      req.Arrived.AsTime(),
-		Keys:         req.Keys,
-		Argv:         req.Argv,
-		Origin:       req.Origin,
-		Submitted:    req.Submitted,
-		Provenance:   req.Provenance,
-		Prior:        req.Prior,
-		Reproduces:   req.Reproduces,
-		Policy:       req.Pins.Policy,
-		Capabilities: req.Pins.Capabilities,
-		Runner:       req.Pins.Runner,
-		Checkout:     occurrence.Checkout,
-		Minimum:      occurrence.Minimum,
-		Files:        occurrence.Files,
-		Selection: fleet.Selection{
-			Repository:      req.Keys[0].GetRepository(),
-			CommonDir:       origin.CommonDir,
-			InstalledCommit: origin.InstalledCommit,
-			RequiredSource:  origin.RequiredSource,
-			RequiredProfile: req.Pins.Profile,
-			CodeCommit:      req.Pins.CodeRevision.GetCommit(),
-			Edits:           occurrence.Edits,
-		},
-	}
-	job = fleetinstall.Job{
-		Binding: binding,
-		Scope:   fleetinstall.Scope{Outputs: occurrence.Limits.Outputs, Devices: occurrence.Limits.Devices},
-		Source:  occurrence.Source,
-	}
+	job = occurrenceJob(req, occurrence, origin)
+	binding := job.Binding
 	work, err := origin.deployment.Resolve(ctx, origin.Authority, job, origin.git, req)
 	if err != nil {
 		return fleetinstall.Job{}, fmt.Errorf("verify occurrence: %w", err)
