@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -257,7 +258,11 @@ func (b *Broker) bindOccurrence(
 	if err != nil {
 		return nil, err
 	}
-	return binder.Bind(ctx, binding)
+	request, err := binder.Bind(ctx, binding)
+	if err != nil {
+		return nil, fmt.Errorf("bind fleet occurrence: %w", err)
+	}
+	return request, nil
 }
 
 func (b *Broker) enqueueRuled(
