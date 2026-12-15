@@ -64,7 +64,7 @@ func (evidence OccurrenceEvidence) command(req *fv.FleetRequest, fence *wire.Fen
 	}
 	comparison := evidence.Comparison
 	if comparison == "" {
-		comparison = "none"
+		comparison = noComparison
 	}
 	projection := CommandProjection{
 		Protocol: ScopeProtocol,
@@ -249,7 +249,7 @@ func (site SiteWork) matchesCheckout(projection CommandProjection) bool {
 	checkout := site.Job.Binding.Checkout
 	comparison := checkout.Comparison
 	if comparison == "" {
-		comparison = "none"
+		comparison = noComparison
 	}
 	return comparison == projection.Comparison && checkout.Host == site.Origin.Name &&
 		checkout.Mapping == site.Origin.Mapping &&
