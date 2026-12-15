@@ -65,6 +65,9 @@ const scenario: Scenario = {
     await button("Window menu").click();
     for (let i=0;i<6;i++) await button("Increase text size").click();
     await shot("large", 24);
+    await page.keyboard.press("Escape");
+    await page.locator(".dt-popup").waitFor({state:"hidden"});
+    await button("Window menu").click();
     await button("Split conversation").click();
     await page.locator(".reader:visible").nth(1).getByText(/The workspace is ready/).waitFor();
     await shot("split", 24);

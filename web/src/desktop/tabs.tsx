@@ -319,13 +319,14 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
         })}>Split conversation</button>}
       {textSize && <div class="dt-size" role="group" aria-label="Text size">
         <span>Text size</span>
-        <button aria-label="Decrease text size" disabled={textSize.value <= textSizes.min}
-          onClick={() => textSize.change(textSize.value - 1)}>−</button>
+        {/* Keep focus inside the popup when a button reaches its limit. */}
+        <button aria-label="Decrease text size" aria-disabled={textSize.value <= textSizes.min}
+          onClick={() => { if (textSize.value > textSizes.min) textSize.change(textSize.value - 1); }}>−</button>
         <button aria-label="Reset text size" title={`Reset to ${textSizes.default} px`} onClick={() => textSize.change(textSizes.default)}>
           {textSize.value} px
         </button>
-        <button aria-label="Increase text size" disabled={textSize.value >= textSizes.max}
-          onClick={() => textSize.change(textSize.value + 1)}>+</button>
+        <button aria-label="Increase text size" aria-disabled={textSize.value >= textSizes.max}
+          onClick={() => { if (textSize.value < textSizes.max) textSize.change(textSize.value + 1); }}>+</button>
       </div>}
       {view && labels({view, title: describe(menu, app.rows, app.designs).title})}
       {windows.filter(win => win.id !== w.id).map((win, i) =>

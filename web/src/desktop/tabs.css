@@ -24,7 +24,7 @@
   border:0; border-radius:6px; min-width:31px; height:31px; cursor:pointer; font:inherit;
 }
 .dt-bar button:hover:not(:disabled), .dt-tab:hover { background:#b9c9ff10; }
-.dt-bar button:disabled { opacity:.45; cursor:default; }
+.dt-bar button:is(:disabled,[aria-disabled=true]) { opacity:.45; cursor:default; }
 .dt-bar button[aria-label="New tab"] svg,.dt-bar [role=tab] svg { width:21px; height:21px; }
 .dt-bar :is(.dt-pins,.dt-flow) { display:flex; gap:3px; align-items:center; overflow-x:auto; scrollbar-width:thin; min-width:0; height:100%; }
 .dt-bar .dt-pins { flex:none; max-width:32%; }
@@ -68,7 +68,7 @@
 .dt-bar .dt-size { display:flex; align-items:center; flex-wrap:wrap; padding:6px; gap:4px; border-block:1px solid var(--o-line-firm); }
 .dt-bar .dt-size span { margin-right:auto; }
 .dt-bar .dt-size button { justify-content:center; background:var(--o-surface-well); min-width:34px; }
-.dt-bar .dt-size button:hover { background:var(--o-surface-pressed); }
+.dt-bar .dt-size button:hover:not([aria-disabled=true]) { background:var(--o-surface-pressed); }
 .dt-bar .dt-size button[aria-label="Reset text size"] { min-width:5em; }
 @media(max-width:940px) {
   .dt-bar { gap:1px; padding-inline:5px; }
