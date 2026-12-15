@@ -114,6 +114,7 @@ var (
 	errColdIncomplete  = errors.New("incomplete cold equipment binding")
 	errColdGeneration  = errors.New("cold equipment binding from another generation")
 	errColdIdentity    = errors.New("cold equipment binding names another slot")
+	errColdProtected   = errors.New("cold equipment slot is protected, not a destination")
 	errColdMeasurement = errors.New("cold equipment measurement refused")
 )
 

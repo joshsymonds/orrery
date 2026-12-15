@@ -214,9 +214,11 @@ func newColdService(ports coldPorts, lifecycle coldLifecycle) (coldService, erro
 	return coldService{ports: ports, lifecycle: lifecycle}, nil
 }
 
-// Acquire refuses an incomplete identity, and a journal head that names another
-// generation or slot, before the lifecycle acquires anything. A lifecycle that
-// returns a nil release is refused: an attempt must always be able to let go.
+// Acquire refuses an incomplete identity, a journal head that names another
+// generation or slot, and a held slot (vacant or pending) before the lifecycle
+// acquires anything, so ownership is never handed out for a protected slot. A
+// lifecycle that returns a nil release is refused: an attempt must always be
+// able to let go.
 func (s coldService) Acquire(
 	ctx context.Context,
 	want fleetinstall.PremeasureIdentity,
@@ -233,6 +235,9 @@ func (s coldService) Acquire(
 	}
 	if err := coldHeadMatches(head, want); err != nil {
 		return nil, err
+	}
+	if head.Hold != coldNoHold {
+		return nil, errColdProtected
 	}
 	release, err := s.lifecycle.Acquire(ctx, want)
 	if err != nil {

@@ -389,6 +389,28 @@ func TestFleetR9_ColdPorts(t *testing.T) {
 		}
 	})
 
+	t.Run("lifecycle-held-refused", func(t *testing.T) {
+		for _, hold := range []coldHold{coldVacant, coldPending} {
+			fx := newColdFixture(want)
+			fx.head.Hold = hold
+			life := &coldLife{}
+			ports, err := newColdPorts(fx.seams(), fx.handoff())
+			if err != nil {
+				t.Fatal(err)
+			}
+			service, err := newColdService(ports, life.lifecycle())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if release, err := service.Acquire(t.Context(), want); !errors.Is(err, errColdProtected) || release != nil {
+				t.Fatalf("held slot %d handed out ownership: %v", hold, err)
+			}
+			if life.acquires != 0 || fx.remote() != 0 {
+				t.Fatalf("held slot reached lifecycle or remote: acquires %d remote %d", life.acquires, fx.remote())
+			}
+		}
+	})
+
 	t.Run("lifecycle-nil-release", func(t *testing.T) {
 		fx := newColdFixture(want)
 		life := &coldLife{nilRelease: true}
