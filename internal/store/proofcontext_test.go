@@ -90,7 +90,8 @@ func TestSelectionInventoryLiveContext(t *testing.T) {
 	records[2].GetObligation().Claim = ""
 	in := f.submission("selection", 0, records...)
 	f.refuse(t, in)
-	if _, err = f.store.AppendStageProofs(ctx, auth, key, in); err != nil {
+	receipt, err := f.store.AppendStageProofs(ctx, auth, key, in)
+	if err != nil {
 		t.Fatal(err)
 	}
 	req := f.root()
@@ -105,6 +106,41 @@ func TestSelectionInventoryLiveContext(t *testing.T) {
 	f.read(t, req)
 	proofExec(t, f.store, "UPDATE epic_node_runs SET attempt=3 WHERE epic=?", s.Change)
 	f.deny(t, new(traceAccess).access(), req, proof.ErrStale)
+	// A newer live attempt should remain inspectable alongside the stale one.
+	s.Attempt = 3
+	s.Candidate = "replacement"
+	f.scope.Candidate = s.Candidate
+	f.prefix = "new-"
+	proofExec(t, f.store, "UPDATE epic_node_runs SET revision=? WHERE epic=?", s.Candidate, s.Change)
+	key, err = f.store.PrepareStage(ctx, auth, s, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records = fulfillmentSelection(t, f)[:3]
+	records[1].GetExpectation().Consumer.Requirement = ""
+	records[2].GetObligation().Claim = ""
+	in = f.submission("new-selection", receipt.Sequence, records...)
+	if _, err = f.store.AppendStageProofs(ctx, auth, key, in); err != nil {
+		t.Fatal(err)
+	}
+	section.Section = "gates"
+	page = f.read(t, req)
+	entries := page.Context.Entries
+	if len(entries) != 2 || entries[0].Availability != v1.ProofRecord_OUTCOME_UNAVAILABLE ||
+		entries[0].GetGate() != nil ||
+		entries[1].GetGate() == nil ||
+		entries[1].Consumer.Scope.Candidate != s.Candidate {
+		t.Fatalf("mixed attempts: %v", entries)
+	}
+	f.deny(t, (&traceAccess{deny: f.scope.Change}).access(), req, proof.ErrForbidden)
+	section.Section = "comparisons"
+	reader := new(countingProjectReader)
+	access := reader.access()
+	access.Authorizer = reader
+	page, err = f.store.ReadProofs(ctx, access, req)
+	if err != nil || reader.calls != 1 || len(page.Context.Entries) != 2 {
+		t.Fatalf("comparisons: %v %v", err, page)
+	}
 }
 
 type countingProjectReader struct {
