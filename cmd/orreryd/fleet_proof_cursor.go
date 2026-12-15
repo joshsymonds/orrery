@@ -19,25 +19,25 @@ type ProofCollection struct {
 }
 
 // BindProofCollection installs the seven readers and their common durable log.
-func BindProofCollection(p *ProofServicePorts,
+func BindProofCollection(ports *ProofServicePorts,
 	state ControllerState,
 	validUntil func() time.Time,
 ) (*ProofCollection, error) {
-	if validUntil == nil || state.Clock == nil || state.StateDir == "" || p.AliasKey == [32]byte{} ||
-		p.Collection != nil {
+	if validUntil == nil || state.Clock == nil || state.StateDir == "" || ports.AliasKey == [32]byte{} ||
+		ports.Collection != nil {
 		return nil, fleetproof.ErrUnavailable
 	}
 	collection := &ProofCollection{
 		ObservationLog: &fleetproof.ObservationLog{
 			StateDir:   state.StateDir,
-			Key:        p.AliasKey,
+			Key:        ports.AliasKey,
 			Now:        state.Clock.Now,
 			ValidUntil: validUntil,
 		},
 		requests: map[string]string{},
 		external: make(map[v1.ProofSource]fleetproof.ObservationProducer),
 	}
-	for _, plan := range p.Plans {
+	for _, plan := range ports.Plans {
 		for _, binding := range plan.Scenario.Bindings {
 			if binding.RequestID == "" || plan.ExerciseID == "" || collection.requests[binding.RequestID] != "" {
 				return nil, fleetproof.ErrUnavailable
@@ -46,16 +46,16 @@ func BindProofCollection(p *ProofServicePorts,
 		}
 	}
 	for _, src := range []v1.ProofSource{v1.ProofSource_PROOF_SOURCE_PROVIDER, v1.ProofSource_PROOF_SOURCE_BILLING} {
-		if p.Producers[src] == nil {
+		if ports.Producers[src] == nil {
 			return nil, fleetproof.ErrUnavailable
 		}
-		collection.external[src] = p.Producers[src]
+		collection.external[src] = ports.Producers[src]
 	}
-	p.Producers = make(map[v1.ProofSource]fleetproof.ObservationProducer)
+	ports.Producers = make(map[v1.ProofSource]fleetproof.ObservationProducer)
 	for _, src := range []v1.ProofSource{proofDestination, proofTests, proofCollector, proofOrigin, proofPolicy, v1.ProofSource_PROOF_SOURCE_PROVIDER, v1.ProofSource_PROOF_SOURCE_BILLING} {
-		p.Producers[src] = collection.Producer(src)
+		ports.Producers[src] = collection.Producer(src)
 	}
-	p.Collection = collection
+	ports.Collection = collection
 	return collection, nil
 }
 

@@ -415,8 +415,11 @@ func observeHeap(owner *fleet.Observation, d fleet.Device, device *v1.ProofDevic
 
 func matchesProofAttempt(fence *wire.Fence, record *fv.FleetRecord) bool {
 	attempt := record.GetAttempt()
-	return fence.GetAttemptId() != "" && record.GetRecordId() == fence.AttemptId && record.RequestId == fence.RequestId &&
-		attempt.GetLeaseId() == fence.LeaseId && attempt.GetGrantId() == fence.GrantId &&
+	return fence.GetAttemptId() != "" &&
+		record.GetRecordId() == fence.AttemptId &&
+		record.RequestId == fence.RequestId &&
+		attempt.GetLeaseId() == fence.LeaseId &&
+		attempt.GetGrantId() == fence.GrantId &&
 		attempt.GetHolderId() == fence.HolderId &&
 		proto.Equal(attempt.GetMachine(), fence.Machine)
 }
