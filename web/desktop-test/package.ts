@@ -46,6 +46,15 @@ const scenario: Scenario = {
       existsSync(join(profile, "share/icons/hicolor/scalable/apps", appId + ".svg")));
     console.log(executable, version);
 
+    const url = "http://192.0.2.1:19423/?view=demo&n=2#split";
+    const second = "https://example.org/path?q=one%20two#more";
+    await service.seed([{
+      kind: "session", id: "links", key: "session:links", archiveId: "links", archiveKind: "headless",
+      label: "Links", project: "/work/orrery", host: "local", state: "idle", summary: "Browser handoff",
+      question: "", questionHash: "", tool: "", changed: Math.floor(Date.now() / 1000), seen: 0, unseen: true, archived: false, putOff: false,
+    }]);
+    await service.stream("links", "[**Open preview**](" + url + ") and " + second);
+
     // Intercept Linux browser dispatch inside the disposable test profile.
     // No destination should reach the machine's real browser in a capture.
     const bin = mkdtempSync(join(tmpdir(), "browser-"));
@@ -98,14 +107,6 @@ const scenario: Scenario = {
     assert("foreign frame refused", refused && page.frames().length === 1 &&
       !navigations.some(url => url.startsWith("https://foreign.invalid")));
 
-    const url = "http://192.0.2.1:19423/?view=demo&n=2#split";
-    const second = "https://example.org/path?q=one%20two#more";
-    await service.seed([{
-      kind: "session", id: "links", key: "session:links", archiveId: "links", archiveKind: "headless",
-      label: "Links", project: "/work/orrery", host: "local", state: "idle", summary: "Browser handoff",
-      question: "", questionHash: "", tool: "", changed: 1, seen: 0, unseen: true, archived: false, putOff: false,
-    }]);
-    await service.stream("links", "[**Open preview**](" + url + ") and " + second);
     await page.locator('[data-key="session:links"] .title').click();
     const preview = page.getByRole("link", { name: "Open preview" });
     const beforeLink = page.url();
