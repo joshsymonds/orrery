@@ -72,7 +72,7 @@ func Forward(ctx context.Context, ln net.Listener, cfg ForwardConfig) error {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
-			stripForward(pr.Out)
+			stripForward(pr.Out, cfg.Origin != nil)
 			stripClient(pr.Out.Trailer)
 			pr.Out.Header.Set(protocol.HeaderSecret, cfg.Secret)
 			pr.Out = relayed(pr.Out)

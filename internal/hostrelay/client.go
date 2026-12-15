@@ -216,7 +216,7 @@ type clientStream struct {
 func (r *Relay) clientHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		peer, ok := req.Context().Value(socketKey{}).(*peerConn)
-		stripForward(req)
+		stripForward(req, r.clients != nil)
 		if !ok {
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -317,12 +317,15 @@ func ConsumeAssertion(ctx context.Context) (ClientAssertion, error) {
 }
 
 // The Status hint is only a grant selector. No evidence travels over HTTP.
-func stripForward(req *http.Request) {
+func stripForward(req *http.Request, enabled bool) {
+	if !enabled || req.URL.Path != enginev1connect.PoolsStatusProcedure || req.Method != http.MethodPost {
+		stripClient(req.Header)
+		return
+	}
 	const header = "Orrery-Client-Terminal"
 	hints := req.Header.Values(header)
 	stripClient(req.Header)
-	if req.URL.Path == enginev1connect.PoolsStatusProcedure && req.Method == http.MethodPost && len(hints) == 1 &&
-		hints[0] != "" {
+	if len(hints) == 1 && hints[0] != "" {
 		req.Header.Set(header, hints[0])
 	}
 }

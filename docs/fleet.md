@@ -2050,7 +2050,8 @@ addresses, login, stable devices, protocol versions and generation. The upgrade 
 Device changes invalidate the connection and fail reconnect checks against the running services' pins.
 The forwarder blocks this method and path. The channel has no owner, installer or provider operations.
 A peer without this upgrade can still forward ordinary requests. Missing observation support cannot
-authorize negotiated execution. Status forwards only the terminal grant selector among client headers.
+authorize negotiated execution. Only when both services are configured does Status
+forward the terminal grant selector. Other reserved client headers are stripped.
 
 The node opens `ClientNodeChannel` outbound over existing relay reach. Authenticate both ends using the
 existing configured device and secret checks. Negotiate `ClientSession` with protocol 1, a fresh generation,

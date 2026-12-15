@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -277,6 +278,7 @@ func (f *exchangeFixture) terminal(t *testing.T, s ClientSession) ClientCommand 
 func TestFleetR9_ClientExchange(t *testing.T) {
 	t.Run("reclaim-stop", testClientReclaimStop)
 	t.Run("wrong-secret", testClientWrongSecret)
+	t.Run("legacy-status", testLegacyStatus)
 	t.Run("current", func(t *testing.T) {
 		f := startExchange(t)
 		f.connect(t)
@@ -467,5 +469,40 @@ func testClientWrongSecret(t *testing.T) {
 		cancel()
 		<-done
 		t.Fatal("published unauthenticated connection")
+	}
+}
+
+func testLegacyStatus(t *testing.T) {
+	const hint = "Orrery-Client-Terminal"
+	check := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Header.Values(hint) != nil {
+			t.Error("terminal hint reached an unnegotiated service")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	endpoint := httptest.NewServer(check)
+	defer endpoint.Close()
+	sock := startForward(t, endpoint.Listener.Addr().String())
+	url := "http://forward" + enginev1connect.PoolsStatusProcedure
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set(hint, "grant")
+	reply, err := unixClient(t, sock).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = reply.Body.Close(); err != nil || reply.StatusCode != http.StatusNoContent {
+		t.Fatal(reply.Status, err)
+	}
+
+	ctx := context.WithValue(t.Context(), socketKey{}, &peerConn{host: "a"})
+	direct := httptest.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+	direct.Header.Set(hint, "grant")
+	recorder := httptest.NewRecorder()
+	new(Relay).clientHandler(check).ServeHTTP(recorder, direct)
+	if recorder.Code != http.StatusNoContent {
+		t.Fatal(recorder.Code)
 	}
 }

@@ -200,13 +200,18 @@ func (link *clientLink) send(ctx context.Context, cmd ClientCommand) (ClientRepl
 }
 
 func (r *Relay) clientControl(next http.Handler) http.Handler {
+	// Without an exchange, fixedHandler already rejects the private method
+	// on every path except the owner endpoint.
+	if r.clients == nil {
+		return next
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path != controlPath {
 			next.ServeHTTP(w, req)
 			return
 		}
 		peer, ok := req.Context().Value(socketKey{}).(*peerConn)
-		if !ok || r.clients == nil || req.Method != fixedMethod || req.Body != http.NoBody || req.URL.RawQuery != "" ||
+		if !ok || req.Method != fixedMethod || req.Body != http.NoBody || req.URL.RawQuery != "" ||
 			req.Header.Get("Upgrade") != controlUpgrade || req.Header.Values(protocol.HeaderSession) != nil ||
 			req.Header.Values(protocol.HeaderHost) != nil || req.Header.Values(protocol.HeaderSecret) != nil {
 			w.WriteHeader(http.StatusForbidden)
