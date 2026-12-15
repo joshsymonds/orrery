@@ -24,9 +24,10 @@ import (
 )
 
 type clientCustody struct {
-	dir    string
-	done   <-chan struct{}
-	logger *slog.Logger
+	dir     string
+	done    <-chan struct{}
+	logger  *slog.Logger
+	machine hostrelay.MachineMeasure
 }
 
 type clientEntry struct {
@@ -42,15 +43,16 @@ func configureClientNode(
 	state string,
 	getenv func(string) string,
 	logger *slog.Logger,
+	machine hostrelay.MachineMeasure,
 ) error {
 	config, _, err := nodeHostDirs(getenv)
 	if err != nil {
 		return err
 	}
-	store := clientCustody{filepath.Join(state, "client-custody"), ctx.Done(), logger}
+	store := clientCustody{filepath.Join(state, "client-custody"), ctx.Done(), logger, machine}
 	observer, err := hostrelay.NewClientObserver(hostrelay.ClientObserverEdges{
 		Peer: func(_ context.Context, conn net.Conn) (fleet.ClientProcess, string, string, error) {
-			return hostrelay.ReadClientPeer(conn, config)
+			return hostrelay.ReadClientPeer(conn, config, machine)
 		},
 		BeforeReap: store.beforeReap, Watch: store.watch, Stop: store.stop, Inspect: store.inspect, Save: store.save,
 		Lookup: store.lookup, Redeem: store.redeem, Acknowledge: store.ack,
@@ -58,7 +60,7 @@ func configureClientNode(
 	if err != nil {
 		return fmt.Errorf("client observer: %w", err)
 	}
-	fwd.Observer, fwd.ClientLocal = observer, observer
+	fwd.Observer, fwd.ClientLocal, fwd.Machine = observer, observer, machine
 	return nil
 }
 
@@ -226,13 +228,12 @@ func (s clientCustody) ack(_ context.Context, attempt hostrelay.ClientAttempt, i
 
 func clientProc(pid int, file string) string { return filepath.Join("/proc", strconv.Itoa(pid), file) }
 
-func clientIdentity(record hostrelay.ClientRecord) bool {
+func (s clientCustody) clientIdentity(record hostrelay.ClientRecord) bool {
 	parent, childInfo := record.Attempt.Lease.Process, record.Child
-	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
-	machine, merr := os.ReadFile("/etc/machine-id")
+	measured, err := s.machine()
 	start, _ := hostexec.LocalPeerProcess(parent.PID)
-	return err == nil && merr == nil && strings.TrimSpace(string(boot)) == parent.BootID &&
-		strings.TrimSpace(string(machine)) == parent.MachineID &&
+	return err == nil && measured.BootID == parent.BootID &&
+		measured.MachineID == parent.MachineID &&
 		start == parent.Start &&
 		childInfo.PID > 1 &&
 		childInfo.Group == childInfo.PID &&
@@ -315,9 +316,9 @@ func clientSearch(image os.FileInfo, name, paths string) bool {
 }
 
 // Open the pidfd before checking the selectors. Never signal a numeric PID.
-func clientDescriptor(record hostrelay.ClientRecord) (int, error) {
+func (s clientCustody) clientDescriptor(record hostrelay.ClientRecord) (int, error) {
 	childInfo := record.Child
-	if !clientIdentity(record) {
+	if !s.clientIdentity(record) {
 		return -1, fleet.ErrStaleRuling
 	}
 	fd, err := unix.PidfdOpen(childInfo.PID, 0)
@@ -354,7 +355,7 @@ func (s clientCustody) watch(
 	if !handoff.Bound(record) {
 		return nil, fleet.ErrStaleRuling
 	}
-	fd, err := clientDescriptor(record)
+	fd, err := s.clientDescriptor(record)
 	if err != nil {
 		return nil, err
 	}
@@ -413,7 +414,7 @@ func (s clientCustody) wait(fd int, attempt hostrelay.ClientAttempt, out chan<- 
 
 func (s clientCustody) beforeReap(ctx context.Context, record hostrelay.ClientRecord) (hostrelay.ClientRecord, error) {
 	if record.State == hostrelay.ClientLive {
-		fd, err := clientDescriptor(record)
+		fd, err := s.clientDescriptor(record)
 		if err != nil {
 			return hostrelay.ClientRecord{}, err
 		}
@@ -438,7 +439,7 @@ func (s clientCustody) refresh(attempt hostrelay.ClientAttempt) (hostrelay.Clien
 		if record.State != hostrelay.ClientLive {
 			return nil
 		}
-		fd, err := clientDescriptor(*record)
+		fd, err := s.clientDescriptor(*record)
 		if err != nil {
 			return err
 		}
@@ -589,7 +590,7 @@ func (group clientGroup) terminate(ctx context.Context, leader int) error {
 }
 
 func (s clientCustody) stop(ctx context.Context, record hostrelay.ClientRecord) error {
-	fd, err := clientDescriptor(record)
+	fd, err := s.clientDescriptor(record)
 	if err != nil {
 		return err
 	}

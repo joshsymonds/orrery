@@ -36,10 +36,34 @@ type custodyTest struct {
 	assertion h.ClientAssertion
 	msg       *v1.AcquireRequest
 	home      string
+	machine   h.MachineMeasure
 	challenge chan string
 	received  chan struct{}
 	release   chan struct{}
 	call      chan error
+}
+
+const (
+	sandboxMachineID = "sandbox-fixture-machine"
+	sandboxBootID    = "sandbox-fixture-boot"
+)
+
+// sandboxMachine supplies the machine identity that the Nix sandbox lacks, /etc/machine-id. The measurement reads the
+// fixture's own values for the fixed paths and never the host's files, so signing and custody read the same value.
+func sandboxMachine() h.MachineMeasure {
+	files := map[string]string{
+		h.MachineIDPath: sandboxMachineID + "\n",
+		h.BootIDPath:    sandboxBootID + "\n",
+	}
+	return func() (h.MachineIdentity, error) {
+		return h.MeasureWith(func(path string) ([]byte, error) {
+			content, ok := files[path]
+			if !ok {
+				return nil, os.ErrNotExist
+			}
+			return []byte(content), nil
+		})
+	}
 }
 
 func (nodeTest *custodyTest) configure(t *testing.T) h.ForwardConfig {
@@ -53,6 +77,7 @@ func (nodeTest *custodyTest) configure(t *testing.T) h.ForwardConfig {
 			nodeTest.home,
 			func(string) string { return nodeTest.home },
 			slog.Default(),
+			nodeTest.machine,
 		),
 	)
 	nodeTest.observer = cfg.Observer
@@ -66,6 +91,7 @@ func newCustodyTest(t *testing.T, args []string) *custodyTest {
 	nodeTest := &custodyTest{
 		home:    t.TempDir(),
 		session: h.ClientSession{Version: h.ClientProtocol, Host: "pc", Incarnation: "stable"},
+		machine: sandboxMachine(),
 	}
 	cfg := nodeTest.configure(t)
 	nodeTest.received = make(chan struct{})
@@ -266,6 +292,77 @@ func TestFleetR9_ClientNode(t *testing.T) {
 	for _, name := range []string{"wrong-work", "fast-exit", "restart", "stop"} {
 		t.Run(name, func(t *testing.T) { exerciseCustody(t, name) })
 	}
+}
+
+// TestFleetR9_SandboxCustody checks the machine fixture on its own: the sandbox may lack /etc/machine-id, the
+// identity the observer signs is the fixture's, custody verifies that same identity, and a changed or absent identity
+// is refused.
+func TestFleetR9_SandboxCustody(t *testing.T) {
+	machine := sandboxMachine()
+	want, err := machine()
+	remoteOK(t, err)
+	if _, err := os.Stat("/etc/machine-id"); err != nil {
+		t.Logf("sandbox input /etc/machine-id absent: %v", err)
+	} else {
+		t.Log("sandbox input /etc/machine-id present; the fixture does not read it")
+	}
+	if want.MachineID != sandboxMachineID || want.BootID != sandboxBootID {
+		t.Fatalf("fixture measured machine-id=%q boot-id=%q", want.MachineID, want.BootID)
+	}
+	t.Logf("fixture identity machine-id=%s boot-id=%s", want.MachineID, want.BootID)
+
+	nodeTest := newCustodyTest(t, []string{"true"})
+	peer := nodeTest.must(t, h.ClientCurrent).Reading.Association.Assertion.Peer
+	if peer.MachineID != want.MachineID || peer.BootID != want.BootID {
+		t.Fatalf("signing observed machine-id=%q boot-id=%q", peer.MachineID, peer.BootID)
+	}
+	t.Logf("signing observed machine-id=%s boot-id=%s pid=%d", peer.MachineID, peer.BootID, peer.PID)
+
+	start, _ := hostexec.LocalPeerProcess(os.Getpid())
+	if start <= 0 {
+		t.Fatal("no start ticks for the test process")
+	}
+	record := h.ClientRecord{
+		Attempt: nodeTest.attempt,
+		State:   h.ClientLive,
+		Child:   h.ClientChild{PID: os.Getpid(), Group: os.Getpid(), Start: start},
+	}
+	if !(clientCustody{machine: machine}).clientIdentity(record) {
+		t.Fatal("custody rejected the identity that signing observed")
+	}
+	t.Logf("custody verified parent identity machine-id=%s boot-id=%s", peer.MachineID, peer.BootID)
+
+	changed := h.MachineMeasure(func() (h.MachineIdentity, error) {
+		return h.MachineIdentity{MachineID: "changed-machine", BootID: want.BootID}, nil
+	})
+	if (clientCustody{machine: changed}).clientIdentity(record) {
+		t.Fatal("custody accepted a changed machine identity")
+	}
+	t.Log("custody refused a changed machine identity")
+	absent := h.MachineMeasure(func() (h.MachineIdentity, error) {
+		return h.MachineIdentity{}, os.ErrNotExist
+	})
+	if (clientCustody{machine: absent}).clientIdentity(record) {
+		t.Fatal("custody accepted an absent machine identity")
+	}
+	t.Log("custody refused an absent machine identity")
+
+	socket := filepath.Join(t.TempDir(), "probe.sock")
+	ln, err := net.Listen("unix", socket)
+	remoteOK(t, err)
+	defer ln.Close()
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "unix", socket)
+	remoteOK(t, err)
+	defer conn.Close()
+	config := filepath.Join(t.TempDir(), "orrery")
+	observed, _, _, err := h.ReadClientPeer(conn, config, changed)
+	if err != nil || observed.MachineID == want.MachineID {
+		t.Fatalf("observed machine-id=%q after change: %v", observed.MachineID, err)
+	}
+	if _, _, _, err := h.ReadClientPeer(conn, config, absent); err == nil {
+		t.Fatal("observed a process with an absent machine identity")
+	}
+	t.Log("observer signed the changed identity and refused the absent one")
 }
 
 func exerciseCustody(t *testing.T, name string) {

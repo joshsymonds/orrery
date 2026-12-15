@@ -248,7 +248,7 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 		return err
 	}
 	if !cfg.controllerForm() {
-		if err := configureClientNode(ctx, &fwd, stateDir, getenv, logger); err != nil {
+		if err := configureClientNode(ctx, &fwd, stateDir, getenv, logger, hostrelay.MeasureMachine); err != nil {
 			return err
 		}
 	}

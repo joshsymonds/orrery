@@ -92,7 +92,39 @@ func hostPeer(conn net.Conn) localPeer {
 	return localPeer{conn, pid, start}
 }
 
-func (p localPeer) observe() (fleet.ClientProcess, bool) {
+// MachineIdentity is the machine-local measurement that a client process is signed with and that custody compares
+// against the parent's recorded identity.
+type MachineIdentity struct{ MachineID, BootID string }
+
+// MachineMeasure reads the machine identity of this host afresh. It fails when the identity is absent.
+type MachineMeasure func() (MachineIdentity, error)
+
+// The fixed paths of the machine-local measurement.
+const (
+	MachineIDPath = "/etc/machine-id"
+	BootIDPath    = "/proc/sys/kernel/random/boot_id"
+)
+
+// MeasureMachine is the production measurement: /etc/machine-id and the kernel boot ID.
+func MeasureMachine() (MachineIdentity, error) {
+	return MeasureWith(os.ReadFile)
+}
+
+// MeasureWith reads the machine ID and the boot ID, each by its fixed path, with read. A failed read fails the
+// measurement.
+func MeasureWith(read func(string) ([]byte, error)) (MachineIdentity, error) {
+	machine, err := read(MachineIDPath)
+	if err != nil {
+		return MachineIdentity{}, fmt.Errorf("read machine-id: %w", err)
+	}
+	boot, err := read(BootIDPath)
+	if err != nil {
+		return MachineIdentity{}, fmt.Errorf("read boot-id: %w", err)
+	}
+	return MachineIdentity{strings.TrimSpace(string(machine)), strings.TrimSpace(string(boot))}, nil
+}
+
+func (p localPeer) observe(measure MachineMeasure) (fleet.ClientProcess, bool) {
 	if p.start <= 0 || hostexec.LocalPeerPID(p.conn) != p.pid {
 		return fleet.ClientProcess{}, false
 	}
@@ -100,19 +132,18 @@ func (p localPeer) observe() (fleet.ClientProcess, bool) {
 	if uid < 0 || uint64(uid) > math.MaxUint32 {
 		return fleet.ClientProcess{}, false
 	}
-	machine, err := os.ReadFile("/etc/machine-id")
+	identity, err := measure()
 	if err != nil {
 		return fleet.ClientProcess{}, false
 	}
-	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	start, _ := hostexec.LocalPeerProcess(p.pid)
 	return fleet.ClientProcess{
 		PID:       p.pid,
 		UID:       uint32(uid),
 		Start:     start,
-		MachineID: strings.TrimSpace(string(machine)),
-		BootID:    strings.TrimSpace(string(boot)),
-	}, err == nil && start == p.start
+		MachineID: identity.MachineID,
+		BootID:    identity.BootID,
+	}, start == p.start
 }
 
 func stripClient(header http.Header) {
@@ -159,6 +190,7 @@ type clientTransport struct {
 	observer *ClientObserver
 	shared   *http.Transport
 	address  string
+	measure  MachineMeasure
 }
 
 func (t clientTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -189,7 +221,7 @@ func (t clientTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		req.Trailer = http.Header{clientProof: nil}
 		streamCtx := req.Context()
 		req.Body = &clientBody{ReadCloser: req.Body, digest: sha256.New(), finish: func(digest []byte) {
-			peer, ok := local.observe()
+			peer, ok := local.observe(t.measure)
 			if ok && t.origin != nil {
 				ok = t.origin.remember(req, nonce, local.conn, peer)
 			}
