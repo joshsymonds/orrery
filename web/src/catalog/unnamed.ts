@@ -12,6 +12,8 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // phase, a worker session. The inbox page stands for them.
   "desktop-tabs": { replacement: "inbox-home", epic: "F2" },
   "desktop-workspace": { replacement: "inbox-home", epic: "F2" },
+  "usage-strip": { replacement: "inbox-home", epic: "F2" },
+  "usage-detail": { replacement: "inbox-home", epic: "F2" },
   app: { replacement: "inbox-home", epic: "F2" },
   "reply/diagram": { replacement: "Reply", epic: "F3" },
   // Mark draws the Orrery mark, the symbol the rail and the title row open on.
