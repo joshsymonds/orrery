@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetproof"
@@ -123,6 +124,18 @@ func (i ProofInstallation) bindIntervention(ports FleetAdapters, broker *grants.
 	return i
 }
 
+func (i ProofInstallation) launcherReady(ports FleetAdapters) bool {
+	launcher := ports.Provider.Launcher
+	if !proofLauncher(launcher) {
+		return false
+	}
+	if _, protected := i.Loss.(*ProofIntervention); !protected {
+		return true
+	}
+	return launcher.control != nil && ports.Capacity == launcher.control && launcher.CanBind() &&
+		launcher.InterventionGuard != nil && OperationLauncher(launcher.Class)
+}
+
 func (i ProofInstallation) optional(
 	ports FleetAdapters,
 	commands *CommandRuns,
@@ -130,7 +143,7 @@ func (i ProofInstallation) optional(
 ) *proofBinding {
 	if !i.complete() || commands == nil || commands.cfg.Store != ports.Store || ports.Store == nil ||
 		missingFleetPort(recovery) || ports.Controller == "" ||
-		!proofLauncher(ports.Provider.Launcher) {
+		!i.launcherReady(ports) {
 		return nil
 	}
 	ingress := ingressOf(commands.cfg.Pools)
@@ -608,6 +621,11 @@ func (q *proofBinding) Inspect(ctx context.Context, work ProofWork) (ProofReadin
 	if err != nil {
 		return facts, err
 	}
+	// Read the approved template for passive locked-tool verification.
+	// The safety check above and ordinary intake retain the actual wave stamp.
+	work.Request = proto.CloneOf(work.Request)
+	work.Request.Arrived = timestamppb.New(offer.binding.Arrived)
+	work.Binding.Arrived = offer.binding.Arrived
 	return q.routes(ctx, work, offer.plan.Program, facts)
 }
 
@@ -644,6 +662,18 @@ func (q *proofBinding) safety(ctx context.Context, approval ProofApproval) (Proo
 	return facts, nil
 }
 
+type proofInventoryKey struct{}
+
+// ProofInventoryRequest returns the already revalidated occurrence only
+// during passive route inspection, before the broker records intake.
+func ProofInventoryRequest(ctx context.Context, id string) *fv.FleetRequest {
+	req, ok := ctx.Value(proofInventoryKey{}).(*fv.FleetRequest)
+	if !ok || id == "" || req.GetRequestId() != id {
+		return nil
+	}
+	return proto.CloneOf(req)
+}
+
 func (q *proofBinding) routes(
 	ctx context.Context,
 	work ProofWork,
@@ -651,6 +681,7 @@ func (q *proofBinding) routes(
 	facts ProofReadiness,
 ) (ProofReadiness, error) {
 	now := q.ports.Clock.Now
+	ctx = context.WithValue(ctx, proofInventoryKey{}, work.Request)
 	inventory, err := q.ports.Site.Inventory(ctx, work.Binding, now())
 	if err != nil || inventory.Version == "" || inventory.Inventory.StoreUnavailable ||
 		work.RelocationProbe && !work.Request.OriginOnly {

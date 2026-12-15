@@ -134,14 +134,14 @@ func (r releaseReader) work(ctx context.Context, id string) (releasedOrigin, fle
 	if err != nil {
 		return releasedOrigin{}, fleetinstall.Work{}, err
 	}
-	history, err := r.Store.ReadFleetHistory(ctx, id)
+	request, err := inventoryRequest(ctx, r.Store, id)
 	if err != nil || !proto.Equal(originData.Runner, binding.Runner) {
 		return releasedOrigin{}, fleetinstall.Work{}, errors.New("missing request or changed runner")
 	}
 	if binding.Selection.RequiredProfile == "" {
 		job.Binding.Selection.RequiredProfile = originData.Required(binding.Argv)
 	}
-	work, err := originData.deployment.Resolve(ctx, originData.Authority, job, originData.git, history.Request)
+	work, err := originData.deployment.Resolve(ctx, originData.Authority, job, originData.git, request)
 	if err != nil {
 		return releasedOrigin{}, fleetinstall.Work{}, fmt.Errorf("resolve authorized work: %w", err)
 	}

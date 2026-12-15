@@ -119,6 +119,8 @@ type FleetInstallation struct {
 // attempt consumer. Owner is an existing checked connection, not a worker
 // factory on the controller. Executor hooks permit signal-driven barriers.
 type FleetAdapters struct {
+	// Capacity is available to the proof factory only after restoration.
+	Capacity CapacityControl
 	FleetInstallation
 	Site     FleetSite
 	Work     FleetWorkAuthority
@@ -265,6 +267,7 @@ func (c *fleetCutover) restore(ctx context.Context, controller *RuledController,
 		return fmt.Errorf("restore fleet attempts: %w", err)
 	}
 	if c.factories.Proof != nil {
+		c.ports.Capacity = cfg.Driver.Capacity
 		proof, proofErr := c.factories.Proof(ctx, c.ports, controller.Commands, c.recovery)
 		if proofErr != nil {
 			return fmt.Errorf("bind fleet proof: %w", proofErr)
