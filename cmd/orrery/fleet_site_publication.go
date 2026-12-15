@@ -19,6 +19,7 @@ import (
 // fields. In particular, a tool in the runtime closure is not permission to
 // disclose it to a job.
 type localDeployment struct {
+	artifacts  []fleet.Artifact
 	Local      fi.LocalPolicy
 	Resolution fleet.Resolution
 	Origin     fleet.Observation
@@ -30,20 +31,23 @@ type localDeployment struct {
 }
 
 type sitePublication struct {
-	view    func(string, fi.FixedBinding, *fi.SiteWork) error
-	tools   fi.RuntimeReader
-	root    string
-	startup fi.StartupSources
-	read    func() (workerRecord, error)
-	runtime fi.VerifyRuntime
-	journal ft.EvidenceSource
-	sample  func(context.Context) (ft.WorkerIdentity, error)
-	local   func(context.Context, fi.DeploymentID, *fv.FleetRequest, fleet.Route) (localDeployment, error)
+	publication func(context.Context, *fv.FleetRequest, *fi.SiteWork) error
+	secretFile  string
+	view        func(string, fi.FixedBinding, *fi.SiteWork) error
+	tools       fi.RuntimeReader
+	root        string
+	startup     fi.StartupSources
+	read        func() (workerRecord, error)
+	runtime     fi.VerifyRuntime
+	journal     ft.EvidenceSource
+	sample      func(context.Context) (ft.WorkerIdentity, error)
+	local       func(context.Context, fi.DeploymentID, *fv.FleetRequest, fleet.Route) (localDeployment, error)
 }
 
 type siteReceipt struct {
-	Evidence fi.OccurrenceEvidence
-	Fence    *wire.Fence
+	Selection *ft.FixedSelection `json:"selection,omitempty"`
+	Evidence  fi.OccurrenceEvidence
+	Fence     *wire.Fence
 }
 
 func (s sitePublication) record(deployment fi.DeploymentID, id, attempt, manifest string) fi.ApprovalRecord {
@@ -61,16 +65,25 @@ func (s sitePublication) accept(
 	evidence fi.OccurrenceEvidence,
 	fence *wire.Fence,
 ) error {
-	receipt := siteReceipt{evidence, fence}
-	work, grant, err := s.reconstruct(ctx, peer, receipt)
+	receipt := siteReceipt{Evidence: evidence, Fence: fence}
+	work, grant, err := s.reconstruct(ctx, peer, &receipt)
 	if err != nil {
 		return err
 	}
 	// Apply the very same installation and policy checks as later use before
 	// publishing the acknowledgement. Persist only scoped evidence.
 	check := fi.GrantSite(func(context.Context, ft.Grant, fleet.Route) (fi.SiteWork, error) { return work, nil })
+	// Promotion must match the independently sealed preparation receipt
+	// before acknowledgement as well as at every subsequent use.
+	check.Publication = s.publication
 	if _, err = check.Current(ctx, grant, evidence.Route); err != nil {
 		return fmt.Errorf("check local approval: %w", err)
+	}
+	if receipt.Selection != nil {
+		// Observation expiry is live state, never permission on recovery.
+		saved := *receipt.Selection
+		saved.Freshness = fleet.Freshness{}
+		receipt.Selection = &saved
 	}
 	if err = s.record(evidence.Deployment, evidence.RequestID, fence.GetAttemptId(), fence.GetManifestSha256()).
 		Publish(ctx, receipt); err != nil {
@@ -101,7 +114,7 @@ func (s sitePublication) current(ctx context.Context, grant ft.Grant, route flee
 	if err != nil || receipt.Evidence.Route != route || !ft.MatchesGrant(receipt.Fence, grant) {
 		return fi.SiteWork{}, fi.ErrApprovalStale
 	}
-	work, live, err := s.reconstruct(ctx, record.Binding, receipt)
+	work, live, err := s.reconstruct(ctx, record.Binding, &receipt)
 	if err != nil {
 		return fi.SiteWork{}, fmt.Errorf("read site approval: %w", err)
 	}
@@ -114,7 +127,7 @@ func (s sitePublication) current(ctx context.Context, grant ft.Grant, route flee
 func (s sitePublication) reconstruct(
 	ctx context.Context,
 	peer fi.FixedBinding,
-	receipt siteReceipt,
+	receipt *siteReceipt,
 ) (fi.SiteWork, ft.Grant, error) {
 	var intent ft.Intent
 	record, err := s.read()
@@ -125,15 +138,13 @@ func (s sitePublication) reconstruct(
 		Current: func(call context.Context, fence *wire.Fence) (ft.Grant, string, error) {
 			read, readErr := s.journal(call, ft.Key{RequestID: fence.GetRequestId(), AttemptID: fence.GetAttemptId()})
 			intent = read.Intent
-			if readErr != nil || intent.CancelRequested || !proto.Equal(intent.Plan.Fence, fence) ||
-				intent.Route != receipt.Evidence.Route ||
-				intent.Grant.Ruling.GetRuling().GetDecision() != fv.FleetDecision_FLEET_DECISION_GRANT {
+			if readErr != nil || !receipt.accepts(record, read, fence) {
 				return ft.Grant{}, "", fi.ErrApprovalStale
 			}
 			return intent.Grant, read.ApprovalDigest, nil
 		},
 		Local: func(call context.Context, evidence fi.OccurrenceEvidence) (fi.SiteWork, error) {
-			return s.derive(call, record, intent, evidence)
+			return s.derive(call, record, intent, evidence, receipt.Selection)
 		},
 	}
 	work, err := ports.Reconstruct(ctx, peer, receipt.Evidence, receipt.Fence)
@@ -152,13 +163,13 @@ func (s sitePublication) derive(
 	record workerRecord,
 	in ft.Intent,
 	evidence fi.OccurrenceEvidence,
+	selected *ft.FixedSelection,
 ) (fi.SiteWork, error) {
 	req := in.Grant.Request
-	if !approvedManifest(in) ||
-		!slices.Equal(in.Binding.Files, evidence.Files) {
+	if !approvedManifest(in, evidence) {
 		return fi.SiteWork{}, fi.ErrApprovalStale
 	}
-	site, err := s.projection(ctx, record, req, evidence)
+	site, err := s.projection(ctx, record, req, evidence, selected)
 	if err != nil {
 		return fi.SiteWork{}, fmt.Errorf("read site approval: %w", err)
 	}
@@ -176,6 +187,9 @@ func (s sitePublication) derive(
 		return fi.SiteWork{}, fi.ErrApprovalAbsent
 	}
 
+	if record.Deployment.Scoped && !fixedGrant(in, site, evidence.Scope) {
+		return fi.SiteWork{}, fi.ErrApprovalStale
+	}
 	site.Job = job
 	if s.view != nil {
 		if err = s.view(s.root, record.Binding, &site); err != nil {
@@ -191,11 +205,12 @@ func (s sitePublication) projection(
 	record workerRecord,
 	req *fv.FleetRequest,
 	evidence fi.OccurrenceEvidence,
+	selected *ft.FixedSelection,
 ) (fi.SiteWork, error) {
-	if len(req.GetKeys()) == 0 || req.Pins == nil || s.local == nil || s.sample == nil || s.runtime == nil {
+	if len(req.GetKeys()) == 0 || req.Pins == nil || s.sample == nil || s.runtime == nil {
 		return fi.SiteWork{}, fi.ErrApprovalAbsent
 	}
-	local, err := s.local(ctx, evidence.Deployment, proto.CloneOf(req), evidence.Route)
+	local, err := s.localSelection(ctx, &record, req, evidence, selected)
 	worker := record.Binding.Worker
 	if err != nil || !local.matches(req, evidence, worker) {
 		return fi.SiteWork{}, fi.ErrApprovalStale
@@ -213,6 +228,12 @@ func (s sitePublication) projection(
 	sample, err := s.measure(ctx, worker, evidence.Deployment.Commit, req.Pins.Runner, &local.Local)
 	if err != nil {
 		return fi.SiteWork{}, err
+	}
+	if record.Deployment.Scoped {
+		if !fixedMeasurement(sample, profile) {
+			return fi.SiteWork{}, fi.ErrApprovalStale
+		}
+		sample.Observation.Toolchains = []fleet.Toolchain{profile.Toolchain}
 	}
 	limits, err := s.buildLimits(ctx, project, req, evidence, local.Local.Limits)
 	if err != nil {
@@ -242,6 +263,7 @@ func (s sitePublication) projection(
 		Destination: worker.Machine,
 		Route:       evidence.Route,
 	}
+	candidate.Outputs = local.artifacts
 	endpoint := ft.Endpoint{
 		Worker:      worker,
 		Observation: sample.Observation,
@@ -263,8 +285,9 @@ func (s sitePublication) projection(
 
 func (h workerHost) publications(state WorkerState) sitePublication {
 	return sitePublication{
-		view:  h.authorizeView,
-		tools: h.releaseReader(state.StateDir), root: state.StateDir, read: state.record, local: h.local,
+		secretFile: h.secretFile,
+		view:       h.authorizeView,
+		tools:      h.releaseReader(state.StateDir), root: state.StateDir, read: state.record, local: h.local,
 		startup: fi.StartupSources{
 			Release: func(context.Context) (fi.RuntimeRelease, error) {
 				var release fi.RuntimeRelease
@@ -332,7 +355,7 @@ func (s sitePublication) passiveBuild(ctx context.Context, req fi.BuildRequest) 
 	if err != nil || !record.Binding.Matches(req.Scope.Builder) || !record.Deployment.Eligible {
 		return fi.SiteWork{}, fi.ErrApprovalStale
 	}
-	site, err := s.projection(ctx, record, req.Scope.Request, evidence)
+	site, err := s.projection(ctx, record, req.Scope.Request, evidence, saved.Selection)
 	if err != nil {
 		return fi.SiteWork{}, fmt.Errorf("read site approval: %w", err)
 	}
@@ -431,7 +454,7 @@ func (s sitePublication) measure(
 	return sample, nil
 }
 
-func (saved siteReceipt) matches(req fi.BuildRequest, deployment fi.DeploymentID) bool {
+func (saved *siteReceipt) matches(req fi.BuildRequest, deployment fi.DeploymentID) bool {
 	evidence := saved.Evidence
 	digest, err := fi.RequestSHA256(req.Scope.Request)
 	return err == nil && evidence.RequestSHA256 == digest && evidence.RequestID == req.Scope.Request.GetRequestId() &&
@@ -474,9 +497,10 @@ func siteBinding(req *fv.FleetRequest, evidence fi.OccurrenceEvidence, project f
 	}
 }
 
-func approvedManifest(in ft.Intent) bool {
+func approvedManifest(in ft.Intent, evidence fi.OccurrenceEvidence) bool {
 	digest, err := ft.ManifestSHA256(in.Plan.Manifest)
-	return err == nil && digest == in.Plan.Fence.GetManifestSha256() &&
+	return err == nil && slices.Equal(in.Binding.Files, evidence.Files) &&
+		digest == in.Plan.Fence.GetManifestSha256() &&
 		proto.Equal(in.Plan.Manifest.Pins, in.Grant.Request.GetPins())
 }
 
@@ -494,4 +518,37 @@ func (local localDeployment) selectedProject(record workerRecord, req *fv.FleetR
 		project.Release.Commit = req.Pins.Declaration.GetCommit()
 	}
 	return project, nil
+}
+
+func (saved *siteReceipt) accepts(record workerRecord, read ft.OwnerEvidence, fence *wire.Fence) bool {
+	if record.Deployment.Scoped {
+		if _, err := read.ActiveGrant(fence, saved.Evidence.Route); err != nil || read.Selection == nil {
+			return false
+		}
+		saved.Selection = read.Selection
+		return true
+	}
+	intent := read.Intent
+	return !intent.CancelRequested && proto.Equal(intent.Plan.Fence, fence) && intent.Route == saved.Evidence.Route &&
+		intent.Grant.Ruling.GetRuling().GetDecision() == fv.FleetDecision_FLEET_DECISION_GRANT
+}
+
+func (s sitePublication) localSelection(
+	ctx context.Context,
+	record *workerRecord,
+	req *fv.FleetRequest,
+	evidence fi.OccurrenceEvidence,
+	selected *ft.FixedSelection,
+) (localDeployment, error) {
+	if record.Deployment.Scoped {
+		local, err := s.fixedLocal(ctx, *record, req, evidence, selected)
+		if err == nil {
+			record.Policy.Catalog = selected.Catalog
+		}
+		return local, err
+	}
+	if s.local == nil {
+		return localDeployment{}, fi.ErrApprovalAbsent
+	}
+	return s.local(ctx, evidence.Deployment, proto.CloneOf(req), evidence.Route)
 }

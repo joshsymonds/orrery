@@ -15,8 +15,16 @@ import (
 )
 
 // PolicyPins never substitutes a commitment for a complete installed policy.
-// A scoped installation has only its protected deployment pins and local catalog.
+// A scoped installation retains only its authenticated component commitments.
 func (record WorkerRecord) PolicyPins() (*fv.FleetComponent, *fv.FleetComponent, error) {
+	if record.Deployment.Scoped {
+		if record.Commitment == nil || !record.MatchesCommitment(record.Commitment.Deployment) {
+			return nil, nil, ErrApprovalStale
+		}
+		// These pins suffice for passive discovery only. A transfer must also
+		// reproduce the catalog and the selected profile from the journal.
+		return record.Commitment.WorkPolicy, record.Commitment.Capabilities, nil
+	}
 	policy, catalog, err := record.Policy.Pins()
 	pins := record.Deployment.Pins
 	if len(record.Policy.Projects) == 0 {
@@ -45,6 +53,21 @@ func ProjectOccurrence(evidence *OccurrenceEvidence, grant ft.Grant, fence *wire
 	data, err := evidence.command(grant.Request, fence)
 	if err != nil {
 		return err
+	}
+	if evidence.transfer != nil {
+		cmd, decodeErr := DecodeProjection(data)
+		if decodeErr != nil {
+			return decodeErr
+		}
+		facts, selectErr := evidence.transfer(cmd)
+		if selectErr != nil {
+			return selectErr
+		}
+		data, err = (TransferOccurrence{Protocol: TransferProtocol, Command: cmd, Facts: facts}).Canonical()
+		if err != nil {
+			return err
+		}
+		evidence.transfer = nil
 	}
 	evidence.Projection = data
 	tools := make([]string, len(evidence.Tools))
@@ -112,7 +135,7 @@ func (site SiteApprovals) fixedScope(
 	if len(evidence.Projection) == 0 && len(record.Policy.Projects) > 0 {
 		return VerifiedScope{}, nil
 	}
-	projection, err := DecodeProjection(evidence.Projection)
+	projection, err := record.projectedCommand(evidence)
 	if err != nil {
 		return VerifiedScope{}, err
 	}
@@ -173,14 +196,12 @@ func (record WorkerRecord) RestorePreparation(
 	}
 	if len(evidence.Projection) != 0 || len(record.Policy.Projects) == 0 {
 		expected, deriveErr := evidence.command(req, fence)
-		if deriveErr != nil || !bytes.Equal(expected, evidence.Projection) {
+		projection, decodeErr := record.projectedCommand(evidence)
+		actual, encodeErr := projection.Canonical()
+		if deriveErr != nil || decodeErr != nil || encodeErr != nil || !bytes.Equal(expected, actual) {
 			return SiteWork{}, ErrApprovalStale
 		}
 		if len(record.Policy.Projects) == 0 {
-			projection, decodeErr := DecodeProjection(expected)
-			if decodeErr != nil {
-				return SiteWork{}, decodeErr
-			}
 			site.fixed = &projection
 		}
 	}
@@ -309,4 +330,47 @@ func (job ApprovedOccurrence) allowsCommand(req *fv.FleetRequest) bool {
 		}
 	}
 	return true
+}
+
+func (record WorkerRecord) projectedCommand(evidence OccurrenceEvidence) (CommandProjection, error) {
+	if !record.Deployment.Scoped {
+		return DecodeProjection(evidence.Projection)
+	}
+	occ, err := decodeCanonical[TransferOccurrence](evidence.Projection)
+	return occ.Command, err
+}
+
+// CheckTransfer checks a journal-authenticated selection against freshly opened
+// release members. Passive receipt recovery uses the same selection check.
+func (evidence OccurrenceEvidence) CheckTransfer(inst TransferInstallation, job TransferJob) (TransferFacts, error) {
+	occ, err := decodeCanonical[TransferOccurrence](evidence.Projection)
+	if err != nil {
+		return TransferFacts{}, err
+	}
+	// Preparation omits closure pins until the build is sealed, but the
+	// transfer rule must still permit the committed tool members.
+	rule, err := inst.Tools.SelectTransfer(occ.Command.Pins, occ.Command.Argv, occ.Facts.Report)
+	if err != nil || !slices.Contains(rule.Uses, ToolMaterial) {
+		return TransferFacts{}, ErrApprovalStale
+	}
+	job.Report = occ.Facts.Report
+	job.Occurrence.Edits = evidence.Edits
+	job.Occurrence.Checkout.Comparison = evidence.Comparison
+	job.Occurrence.Source.BaseCommit = evidence.Comparison
+	facts, err := inst.Select(occ.Command, job)
+	if err != nil || !reflect.DeepEqual(facts, occ.Facts) || len(evidence.Tools) != len(inst.Tools.Members) ||
+		len(evidence.ToolLimits(inst.Tools)) != len(evidence.Tools) {
+		return TransferFacts{}, ErrApprovalStale
+	}
+	return facts, nil
+}
+
+// ApprovalCommand extracts the logical pins for relay framing only. The
+// installed record determines which protocol is required during verification.
+func ApprovalCommand(data []byte) (CommandProjection, error) {
+	if cmd, err := DecodeProjection(data); err == nil {
+		return cmd, nil
+	}
+	occ, err := decodeCanonical[TransferOccurrence](data)
+	return occ.Command, err
 }

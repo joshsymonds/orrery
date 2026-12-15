@@ -157,6 +157,7 @@ const ApprovalProtocol = "orrery-occurrence/1"
 // are tree-relative. Checkout, source bytes, secrets, host mappings and policy
 // remain private. JobSHA256 binds the original private record to this scope.
 type OccurrenceEvidence struct {
+	transfer                            func(CommandProjection) (TransferFacts, error)
 	Projection                          json.RawMessage `json:"projection,omitempty"`
 	BindingSHA256                       string          `json:"bindingSha256,omitempty"`
 	Files                               []string        `json:"files,omitempty"`
@@ -181,11 +182,20 @@ type ApprovalConnection interface {
 	Deliver(context.Context, OccurrenceEvidence, *wire.Fence) error
 }
 
+// TransferSource is the controller's protected selection for one command.
+// The installation is reopened when deriving each grant transcript.
+type TransferSource struct {
+	Installation func(context.Context, DeploymentID, *fv.FleetPins) (TransferInstallation, error)
+	Profile      fleet.Profile
+	Report       string
+}
+
 // ApprovalPorts observes readiness without a receipt, attempt or disclosure.
 // Scope derives tree pins and outputs from the verified private job.
 // Intent reads only a currently authorized durable attempt, including its
 // original fence. Neither observation nor successful delivery starts work.
 type ApprovalPorts struct {
+	Transfer      *TransferSource
 	Scoped        bool
 	BindingSHA256 string
 	Startup       StartupSources
@@ -233,6 +243,7 @@ func (p ApprovalPorts) Observe(ctx context.Context, id string) (OccurrenceEviden
 		return OccurrenceEvidence{}, fmt.Errorf("observe approval: %w", ctx.Err())
 	}
 	return OccurrenceEvidence{
+		transfer:      p.Transfer.selector(ctx, deployment, req, job.Occurrence),
 		BindingSHA256: p.BindingSHA256, Files: job.Files, Tools: job.Limits.Tools,
 		Comparison: job.Checkout.Comparison, Minimum: job.Minimum, Edits: job.Edits,
 		Protocol:      ApprovalProtocol,
@@ -499,4 +510,25 @@ func (s Scope) permitted(limits Limits) bool {
 
 func (evidence OccurrenceEvidence) validScope(expected DeploymentID) bool {
 	return evidence.logical() && evidence.Deployment == expected && evidence.Scope.portable()
+}
+
+func (source *TransferSource) selector(
+	ctx context.Context,
+	deployment DeploymentID,
+	req *fv.FleetRequest,
+	job Occurrence,
+) func(CommandProjection) (TransferFacts, error) {
+	if source == nil {
+		return nil
+	}
+	return func(cmd CommandProjection) (TransferFacts, error) {
+		if source.Installation == nil {
+			return TransferFacts{}, ErrApprovalAbsent
+		}
+		local, err := source.Installation(ctx, deployment, req.Pins)
+		if err != nil {
+			return TransferFacts{}, err
+		}
+		return local.Select(cmd, TransferJob{Profile: source.Profile, Report: source.Report, Occurrence: job})
+	}
 }

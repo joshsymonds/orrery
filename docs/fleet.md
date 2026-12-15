@@ -1895,3 +1895,32 @@ A cold observation needs no receipt and grants no right to send bytes or evaluat
 Ending a producer, changing the checkout, losing the shipment or changing a protected pin
 invalidates the selection. Republishing with another accepted project recomputes the work
 policy and capability catalog separately. A changed installation requires fresh approvals.
+
+### Fixed worker lifecycle
+
+An empty node measures its equipment and verifies the installed package before accepting the
+controller's generation on the existing authenticated service connection. The private installation
+keeps the worker binding, deployment commitments and offline tool defaults. It grants no project,
+source, device, cache sharing or return permission. A cold inventory read checks that installation,
+the running helper and runner, builder and locked entry. It can report a missing publication without
+consulting the attempt journal, evaluating the entry or transferring material.
+
+Preparation and execution each need their own manifest fence. The controller derives the transfer
+transcript from the protected occurrence and selected rule. The worker obtains the selected profile,
+capability catalog and fresh origin observation independently through the restricted journal. It
+recomputes the catalog pin, rebinds the request and compares the transcript with the journal digest,
+current grant and locally verified release. Older complete installations still recompute both policy
+and catalog from their private records.
+
+A missing or changed generation, peer, release, grant, route, origin, profile, comparison, lock,
+object use or tool member stops approval. A stale measurement, missing required tool, origin-only
+work, site input, device request or project cache also stops this fixed transfer. Execution must
+match the approved source files and Git metadata, gate report, dump roles, paths, aggregate byte
+limit and delivery permissions. The worker reads its service secret locally for literal redaction.
+It never sends that pattern to obtain approval. Collection rejects oversized or undeclared files
+and redacts returning dumps before sealing the receipt.
+
+Only the protected selection and evidence are retained for passive receipt checks. A reconnect
+rechecks the installation and reopens the original publication. Passive checks cannot authorize
+production or execution. A live operation rechecks the restricted journal and local measurements
+again. Missing, ambiguous or conflicting receipts confer no permission to replay work.

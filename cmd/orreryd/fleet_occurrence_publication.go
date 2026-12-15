@@ -267,7 +267,8 @@ func (s occurrenceStore) ports(work fi.Work, host fleet.Authority, preparing boo
 	}
 	return fi.ApprovalPorts{
 		Scoped: true, BindingSHA256: digest,
-		Startup: s.startup, Jobs: s, Binding: fixed.Peer.Binding,
+		Transfer: s.transfer(work),
+		Startup:  s.startup, Jobs: s, Binding: fixed.Peer.Binding,
 		Scope: func(ctx context.Context, req *fv.FleetRequest, job Occurrence) (fi.Scope, error) {
 			if !proto.Equal(req, work.Request) || job.Checkout != work.Binding.Checkout ||
 				!slices.Equal(job.Edits, work.Binding.Selection.Edits) ||
@@ -385,4 +386,26 @@ func (s occurrenceStore) currentPolicy(ctx context.Context, pins *fv.FleetPins) 
 	}
 	pin, catalog, err := policy.Pins()
 	return err == nil && proto.Equal(pin, pins.Policy) && proto.Equal(catalog, pins.Capabilities)
+}
+
+// Derive the same transcript for delivery and the independent owner read.
+func (s occurrenceStore) transfer(work fi.Work) *fi.TransferSource {
+	if s.readers.generation.Generation == "" {
+		return nil
+	}
+	return &fi.TransferSource{
+		Profile: work.Profile,
+		Report:  work.Rule.Report,
+		Installation: func(ctx context.Context, id fi.DeploymentID, pins *fv.FleetPins) (fi.TransferInstallation, error) {
+			policy, err := s.readers.policy(ctx, id.Commit)
+			if err != nil {
+				return fi.TransferInstallation{}, err
+			}
+			tools, err := s.readers.runtime.ReleasedTools(ctx, id.Commit, pins)
+			if err != nil {
+				return fi.TransferInstallation{}, fmt.Errorf("read transfer release: %w", err)
+			}
+			return fi.TransferInstallation{Tools: tools, Catalog: policy.Catalog}, nil
+		},
+	}
 }

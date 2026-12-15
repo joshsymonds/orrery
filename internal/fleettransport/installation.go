@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -88,6 +89,7 @@ type EvidenceStream interface {
 // Keep the private intent codec (including gob and absolute paths) off the
 // connection. Record bodies are protobuf oneofs and must round trip losslessly.
 type evidenceReply struct {
+	Selection      *selectionMessage   `json:"selection,omitempty"`
 	ApprovalDigest string              `json:"approvalDigest,omitempty"`
 	Signature      []byte              `json:"signature,omitempty"`
 	Challenge      []byte              `json:"challenge"`
@@ -126,6 +128,13 @@ func replyFor(read OwnerEvidence, challenge []byte) (evidenceReply, error) {
 		Cancel:      in.CancelRequested,
 		ReceiptHash: in.Report.Status.GetReceiptSha256(),
 		Pins:        read.Pins,
+	}
+	if read.Selection != nil {
+		data, err := selectionFor(*read.Selection)
+		if err != nil {
+			return evidenceReply{}, err
+		}
+		reply.Selection = data
 	}
 	messages := evidenceMessages(in)
 	if in.Staged != nil {
@@ -188,7 +197,16 @@ func (r evidenceReply) read(key Key) (OwnerEvidence, error) {
 	if ownerKey(in.Plan.Fence) != key {
 		return OwnerEvidence{}, errWorkerAuthority
 	}
+	var selection *FixedSelection
+	if r.Selection != nil {
+		value, err := r.Selection.read()
+		if err != nil {
+			return OwnerEvidence{}, err
+		}
+		selection = &value
+	}
 	return OwnerEvidence{
+		Selection:      selection,
 		ApprovalDigest: r.ApprovalDigest,
 		Binding:        r.Binding,
 		Intent:         in,
@@ -400,4 +418,75 @@ func checkStageIntent(ctx context.Context, state State[Intent], key Key, rev uin
 		return errUnresolvedEffect
 	}
 	return nil
+}
+
+type selectionMessage struct {
+	Profile  json.RawMessage  `json:"profile"`
+	Catalog  json.RawMessage  `json:"catalog"`
+	Origin   *fv.FleetMachine `json:"origin"`
+	SSHHost  string           `json:"sshHost"`
+	Observed time.Time        `json:"observed"`
+	Until    time.Time        `json:"until"`
+}
+
+func selectionFor(selection FixedSelection) (*selectionMessage, error) {
+	if !selection.Freshness.Authenticated {
+		return nil, errWorkerAuthority
+	}
+	profile, err := encodeSelection(selection.Profile)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err := encodeSelection(selection.Catalog)
+	if err != nil {
+		return nil, err
+	}
+	return &selectionMessage{
+		Profile:  profile,
+		Catalog:  catalog,
+		Origin:   selection.Origin,
+		SSHHost:  selection.SSHHost,
+		Observed: selection.Freshness.ObservedAt,
+		Until:    selection.Freshness.ValidUntil,
+	}, nil
+}
+
+func (msg selectionMessage) read() (FixedSelection, error) {
+	profile, err := readSelection[fleet.Profile](msg.Profile)
+	if err != nil {
+		return FixedSelection{}, err
+	}
+	catalog, err := readSelection[fleet.Catalog](msg.Catalog)
+	if err != nil {
+		return FixedSelection{}, err
+	}
+	return FixedSelection{
+		Profile:   profile,
+		Catalog:   catalog,
+		Origin:    msg.Origin,
+		SSHHost:   msg.SSHHost,
+		Freshness: fleet.Freshness{Authenticated: true, ObservedAt: msg.Observed, ValidUntil: msg.Until},
+	}, nil
+}
+
+// Preserve the exact field order and nil slices used by the profile and
+// catalog commitments, rejecting additional or duplicated selection fields.
+func encodeSelection[T fleet.Profile | fleet.Catalog](value T) ([]byte, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil, errWorkerAuthority
+	}
+	return data, nil
+}
+
+func readSelection[T fleet.Profile | fleet.Catalog](data []byte) (T, error) {
+	var selection T
+	if err := json.Unmarshal(data, &selection); err != nil {
+		return selection, errWorkerAuthority
+	}
+	canonical, err := encodeSelection(selection)
+	if err != nil || !bytes.Equal(data, canonical) {
+		return selection, errWorkerAuthority
+	}
+	return selection, nil
 }

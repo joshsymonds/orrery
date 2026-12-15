@@ -945,7 +945,7 @@ func (s WorkerService) acceptApproval(ctx context.Context, call workerRequest) (
 	}
 	evidence := call.Approval.evidence()
 	if len(evidence.Projection) != 0 {
-		projection, err := fleetinstall.DecodeProjection(evidence.Projection)
+		projection, err := fleetinstall.ApprovalCommand(evidence.Projection)
 		if err != nil || evidence.Scope.Objects != nil {
 			return nil, errFixed
 		}
