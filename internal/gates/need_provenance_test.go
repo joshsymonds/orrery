@@ -32,7 +32,10 @@ func TestFleetR9_NeedProvenance(t *testing.T) {
 		}
 		check(g)
 		for _, p := range parsers() {
-			parsed, err := p.parse(testPath, []byte(file(table("gates.lint", `argv = ["/bin/lint"]`, "limit = 60", tc.line))))
+			parsed, err := p.parse(
+				testPath,
+				[]byte(file(table("gates.lint", `argv = ["/bin/lint"]`, "limit = 60", tc.line))),
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -49,7 +52,10 @@ func TestFleetR9_NeedProvenance(t *testing.T) {
 	}
 	for _, p := range parsers() {
 		for _, line := range []string{`argv = ["/bin/lint"]`, "agent = \"review\"\nmust = [\"passes\"]"} {
-			if _, err := p.parse(testPath, []byte(file(table("gates.lint", line, "limit = 60", "needs = {}")))); err == nil {
+			if _, err := p.parse(
+				testPath,
+				[]byte(file(table("gates.lint", line, "limit = 60", "needs = {}"))),
+			); err == nil {
 				t.Fatalf("%s accepted empty needs with %s", p.name, line)
 			}
 		}
