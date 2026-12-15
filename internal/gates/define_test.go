@@ -120,8 +120,9 @@ func TestDefineDefaultsNeedsToOneGateMember(t *testing.T) {
 		if !reflect.DeepEqual(got, parsed[0]) {
 			t.Fatalf("Define with needs %#v = %+v, ParseFile = %+v", needs, got, parsed[0])
 		}
-		if want := []Need{{Pool: DefaultPool, Count: 1}}; !reflect.DeepEqual(got.Needs, want) {
-			t.Fatalf("Define with needs %#v took %+v, want %+v", needs, got.Needs, want)
+		want := []Need{{Pool: DefaultPool, Count: 1}}
+		if got.NeedProvenance != ImplicitDefault || !reflect.DeepEqual(got.Needs, want) {
+			t.Fatalf("Define with needs %#v took %+v, want %+v", needs, got, want)
 		}
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -208,8 +209,11 @@ type EpicGate struct {
 
 // EpicGateNeed is one pool a gate draws Count slots from.
 type EpicGateNeed struct {
-	Pool  string `json:"pool"`
-	Count int64  `json:"count"`
+	// Provenance is for resolved node checks only. Gate definitions supply
+	// no provenance and legacy rows retain their original holds.
+	Provenance gates.NeedProvenance `json:"provenance,omitempty"`
+	Pool       string               `json:"pool"`
+	Count      int64                `json:"count"`
 }
 
 // EpicPremise is one assumption the contract rests on. Survives says whether what the owner asked for survives the

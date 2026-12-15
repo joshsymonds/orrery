@@ -327,7 +327,7 @@ func TestParseDefaultsNeedsToOneGateMember(t *testing.T) {
 				t.Fatalf("%s: %v", p.name, err)
 			}
 			want := []Need{{Pool: DefaultPool, Count: 1}}
-			if len(got) != 1 || !reflect.DeepEqual(got[0].Needs, want) {
+			if len(got) != 1 || got[0].NeedProvenance != ImplicitDefault || !reflect.DeepEqual(got[0].Needs, want) {
 				t.Fatalf("%s = %+v, want needs %+v", p.name, got, want)
 			}
 		})

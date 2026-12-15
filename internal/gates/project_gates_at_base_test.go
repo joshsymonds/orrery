@@ -64,10 +64,11 @@ const cadenceArgv = `["/opt/tools/cadence", "--base"]`
 func cadenceAtBase(base string) Resolved {
 	return Resolved{
 		Gate: Gate{
-			Name:  "cadence",
-			Argv:  []string{"/opt/tools/cadence", "--base"},
-			Limit: 90 * time.Second,
-			Needs: []Need{{Pool: "gate", Count: 1}},
+			Name:           "cadence",
+			Argv:           []string{"/opt/tools/cadence", "--base"},
+			Limit:          90 * time.Second,
+			Needs:          []Need{{Pool: "gate", Count: 1}},
+			NeedProvenance: ImplicitDefault,
 		},
 		Source: SourceProject,
 		File:   base + ":" + projectRel,
