@@ -560,9 +560,14 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
 .inbox .design-tab[data-held="open"]:hover { background: var(--o-ground-open-hover); --held-ground: var(--o-ground-open-hover); }
 
 @media (min-width: 760px) {
-  .inbox .row .row-menu .more { display: none; }
-  .inbox .row:hover .row-menu .more, .inbox .row.cur .row-menu .more, .inbox .row.menu-open .row-menu .more { display: inline-flex; background: var(--o-surface-raised); }
-  .inbox .row:hover .age, .inbox .row.cur .age, .inbox .row.menu-open .age { visibility: hidden; }
+  /* Reserve one trailing cell for both the age and More. Showing the
+     button must not rewrap a title or shift the following rows. */
+  .inbox .row .l1 { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .inbox .row .l1 > :is(.age, .row-menu) { grid-area: 1 / 2; justify-self: end; }
+  .inbox .row .row-menu { display: flex; align-self: start; margin: 0; visibility: hidden; }
+  .inbox .row .row-menu .more { display: flex; align-items: center; background: var(--o-surface-raised); }
+  .inbox .row:is(:hover, .cur, .menu-open) .row-menu { visibility: visible; }
+  .inbox .row:is(:hover, .cur, .menu-open) .l1 > .age { visibility: hidden; }
 }
 
 /* On a phone the inbox's controls, rows and folds take the touch height. */

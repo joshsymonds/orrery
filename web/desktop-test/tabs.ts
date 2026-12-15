@@ -23,11 +23,19 @@ export const tabs: Scenario = {
     const strip = page.locator(".dt-bar");
     const selected = strip.locator('[data-tab]:has([aria-selected=true])');
     const open = async (project:string) => {
-      await button("New tab").click();
-      const dialog = strip.getByRole("dialog");
-      await dialog.getByRole("searchbox").fill(project);
-      await dialog.getByRole("button").filter({hasText:project}).click();
-      await selected.getByRole("tab", {name:new RegExp(project)}).waitFor();
+      const match = {name:new RegExp(project)};
+      const existing = strip.getByRole("tab", match).first();
+      if (await existing.count()) {
+        await existing.click({button:"right"});
+        await button("Duplicate tab").click();
+      } else {
+        if (await strip.locator("[data-tab]").count()) {
+          await button("New tab").click();
+          await selected.getByRole("tab",{name:/Inbox/}).waitFor();
+        }
+        await page.locator(`.list:visible [data-key="session:${project}"] .title`).click();
+      }
+      await selected.getByRole("tab", match).waitFor();
     };
     const compare = async (name:string, w:InstalledWindow) => {
       const {bounds,focused,png} = await compositor.observe(w);
@@ -55,7 +63,8 @@ export const tabs: Scenario = {
       await fresh.page.getByRole("button",{name:"Undo close"}).isVisible());
     const freshButton = (name:string) => created.getByRole("button",{name,exact:true});
     await freshButton("New tab").click();
-    await created.getByRole("dialog").getByRole("button",{name:"Inbox",exact:true}).click();
+    await created.getByRole("tab",{name:/Inbox/,selected:true}).waitFor();
+    if (await created.locator(".dt-popup").count()) throw Error("Unexpected tab picker");
     await freshButton("Window menu").click();
     await freshButton("Pin tab").click();
     await created.locator("[data-pinned]").waitFor();

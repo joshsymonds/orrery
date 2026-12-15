@@ -59,6 +59,30 @@ test("Empty windows show the live Inbox without writing a tab, including after c
   assert.deepEqual(source.recent,win.recent);
 });
 
+test("Plus immediately selects a fresh Inbox, even when another Inbox is open", async t => {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(() => { render(null,root); removeTestDom(dom); });
+  const {app,state,bridge} = fixture();
+  const original = state.windows[0].tabs[0];
+  original.panes[0].draft = "Keep my draft";
+  await act(async () => {
+    render(renderWorkspace(app,{bridge,content:({view}) => <span>{view.pane.target.kind}</span>}),root);
+    await flushBridge();
+  });
+  const plus = root.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!;
+  for (const index of [1,2]) {
+    await act(async () => { plus.click(); await flushBridge(); });
+    const win = state.windows[0];
+    assert.equal(win.tabs.length,3 + index);
+    assert.equal(win.selected,win.tabs[index].id);
+    assert.deepEqual(win.tabs[index].panes[0].target,{kind:"inbox"});
+    assert.deepEqual(win.tabs[0],original);
+    assertNone(root.querySelector(".dt-popup"));
+  }
+});
+
 test("DesktopTabs equal titles and copies", async () => {
   const {app,state,bridge} = fixture();
   const rows = ["alpha","beta"].map(id => ({...app.rows[0],kind:"session" as const,id,archiveId:id,

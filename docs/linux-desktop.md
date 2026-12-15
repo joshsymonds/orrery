@@ -79,7 +79,7 @@ menu to start another window at Inbox. Saved tabs and drafts return on restart.
 
 Pick a conversation to open it in its own tab or return to an existing tab.
 Middle-click a row to keep browsing Inbox with the conversation in the
-background. Use **+ → Inbox** for a dedicated Inbox tab. Right-click any
+background. Click **+** to open a fresh Inbox tab directly. Right-click any
 tab to duplicate, label, color or pin it.
 
 Use the conversation's **⋯** to show the optional Inbox sidebar, find text,

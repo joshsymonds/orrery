@@ -4,7 +4,7 @@ import { ipc } from "./compositor";
 
 // Capture only the isolated service's synthetic rows in a disposable profile.
 const scenario: Scenario = {
-  assertions: ["inbox", "conversation", "menu", "sidebar", "usage", "background", "picker", "narrow", "large", "split", "glass", "restored", "compact", "reset", "single", "minimum", "pinned", "many"],
+  assertions: ["inbox", "hover", "conversation", "menu", "sidebar", "usage", "background", "new-inbox", "narrow", "large", "split", "glass", "restored", "compact", "reset", "single", "minimum", "pinned", "many"],
   async run({ installed, service, assert }) {
     const now = Math.floor(Date.now() / 1000);
     const rows = ["Desktop workspace", "Verify release and restart recovery", "Conversation history", "Routing updates"]
@@ -50,6 +50,28 @@ const scenario: Scenario = {
     const item = page.locator('[data-key="session:demo0"] .title');
     await item.waitFor();
     await shot("inbox");
+    // The timestamp and More affordance trade places without reflowing any
+    // line, including the next row under the pointer.
+    const row = page.locator('[data-row][data-key="session:demo0"]:visible');
+    const geometry = () => page.locator(".inbox [data-row]:visible, .inbox [data-row] .title:visible")
+      .evaluateAll(nodes => nodes.map(node => {
+        const {x,y,width,height} = node.getBoundingClientRect();
+        return [x,y,width,height];
+      }));
+    const before = await geometry();
+    const more = row.getByRole("button", {name:"more",exact:true});
+    await item.hover();
+    await more.waitFor();
+    const hovered = await geometry();
+    console.log("Inbox bounds", JSON.stringify({before,hovered}));
+    await page.screenshot({ path:join(process.env.ARTIFACTS!, "hover.png") });
+    await more.click();
+    await row.locator(".row-menu-list").waitFor();
+    const opened = await geometry();
+    await page.keyboard.press("Escape");
+    await page.mouse.move(1,1);
+    await row.locator(".age").waitFor();
+    assert("hover", [hovered,opened,await geometry()].every(rects => JSON.stringify(rects) === JSON.stringify(before)));
     await item.click();
     await page.locator(".reader:visible").getByText(/The workspace is ready/).waitFor();
     await page.locator(".dt-head:visible .meter").nth(1).waitFor();
@@ -70,8 +92,13 @@ const scenario: Scenario = {
     await shot("menu");
     await page.keyboard.press("Escape");
     await button("New tab").click();
-    await shot("picker");
-    await button("Dismiss").click();
+    const inbox = page.getByRole("tab", {name:/Inbox/, selected:true});
+    await inbox.waitFor();
+    await page.locator('.list:visible [data-key="session:demo0"]').waitFor();
+    if (await page.locator(".dt-popup").count()) throw Error("New tab opened a picker");
+    await shot("new-inbox");
+    await inbox.click({button:"middle"});
+    await page.locator(".reader:visible").waitFor();
     await resize(540,680);
     await shot("narrow");
     await resize(1152,740);
@@ -125,10 +152,11 @@ const scenario: Scenario = {
     await button("Pin tab").click();
     await page.locator("[data-pinned]").waitFor();
     await shot("pinned");
+    await button("New tab").click();
     for (const row of rows.slice(1)) {
-      await button("New tab").click();
-      await page.getByRole("dialog").getByRole("button").filter({hasText:row.label}).click();
+      await page.locator(`.list:visible [data-key="${row.key}"] .title`).click();
       await page.getByRole("tab", {selected:true}).filter({hasText:row.label}).waitFor();
+      if (row !== rows.at(-1)) await page.getByRole("tab", {name:/Inbox/}).click();
     }
     if (!await page.locator(".desktop-surface:visible").evaluate(el =>
       el.getAttribute("data-source") === "desktop" && getComputedStyle(el.querySelector(".desktop-tint")!).opacity === "0.85")) {

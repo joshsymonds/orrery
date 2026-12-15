@@ -361,7 +361,10 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     {navigation && <button aria-label="Go forward" disabled={!navigation.forward} onClick={navigation.forward}>→</button>}
     <div class="dt-pins" role="tablist" aria-label="Pinned tabs">{groups.pinned.map(item)}</div>
     <div class="dt-flow" role="tablist" aria-label="Open tabs">{groups.open.map(item)}</div>
-    <button aria-label="New tab" onClick={() => open("new")}><Icon name="plus" /></button>
+    <button aria-label="New tab" title="New Inbox tab" onClick={() => {
+      open("");
+      void controls.open({kind:"inbox"}, "here");
+    }}><Icon name="plus" /></button>
     <span class="dt-space" />
     <div class="dt-usage" ref={usageRef} />
     <button aria-label="Recently closed" onClick={() => open("recent")}><Icon name="clock" /></button>
@@ -413,14 +416,10 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
         <button disabled={w.pins.includes(menu.id)} onClick={() => close(menu.id)}>Close tab</button>
       </>}
     </div>}
-    {["new","all","recent"].includes(popup) && <div role="dialog" class="dt-popup">
-      <strong>{popup === "new" ? "New tab" : popup === "all" ? "Open tabs" : "Recently closed"}</strong>
+    {(popup === "all" || popup === "recent") && <div role="dialog" class="dt-popup">
+      <strong>{popup === "all" ? "Open tabs" : "Recently closed"}</strong>
       <input type="search" aria-label="Search tabs and projects" placeholder="Search tabs and projects" value={query} onInput={e => search(e.currentTarget.value)} />
-      {popup === "new" ? <>
-        {matches("Inbox") && <button onClick={() => { show(""); void controls.open({kind:"inbox"}, "here"); }}>Inbox</button>}
-        {app.rows.filter(r => matches(r.label+" "+r.project+" "+r.host)).map(row =>
-          <button key={row.key} onClick={() => { show(""); void controls.open(rowTarget(row), "here"); }}>{row.label} <small>{row.project || row.host}</small></button>)}
-      </> : choices.map(t => {
+      {choices.map(t => {
         const {label,directory} = describe(t,app.rows,app.designs);
         return matches(label+" "+directory) && <button key={t.id} onClick={() => edit(win => {
           if (popup === "recent") reopen(win,t.id);

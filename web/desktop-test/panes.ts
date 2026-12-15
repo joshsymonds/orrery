@@ -298,10 +298,10 @@ export const panes: Scenario = {
     verifyTarget(c, win);
     const page = win.page;
     await page.getByRole("button", { name: "New tab", exact: true }).click();
-    const picker = page.getByRole("dialog");
-    const sample = picker.getByRole("button", { name: /Sample/ });
+    await page.getByRole("tab", { name: /Inbox/, selected:true }).waitFor();
+    const sample = page.locator('.list:visible [data-key="session:sample"] .title');
     await sample.waitFor();
-    const magnum = await picker.getByRole("button", { name: /Magnum|Field|Timeline|Work|Blueprint/i }).count();
+    const magnum = await page.getByRole("button", { name: /Magnum|Field|Timeline|Work|Blueprint/i }).count();
     await Promise.all([
       page.waitForRequest(request => request.url().endsWith("/WatchConversation")),
       sample.click(),

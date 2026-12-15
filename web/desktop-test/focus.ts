@@ -158,7 +158,6 @@ export const focus: Scenario = {
       await page.locator(composer).evaluate(el => getComputedStyle(el).fontSize === "18px"));
     if (await page.getByRole("tab").count() !== 1) throw Error("Implicit Inbox persisted");
     await page.getByRole("button", {name:"New tab",exact:true}).click();
-    await page.getByRole("dialog").getByRole("button", {name:"Inbox",exact:true}).click();
     const retainedInbox = page.getByRole("tab", {name:/Inbox/});
     await inbox.waitFor();
     await entry.click();
