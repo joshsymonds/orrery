@@ -31,6 +31,7 @@ import (
 // ProductionConnections contains live service ports only. Readers are always
 // constructed here, never supplied by a project or by a connected worker.
 type ProductionConnections struct {
+	Clients    ClientConnections
 	Protected  *SpotServices
 	Deployment func(context.Context) (fleetinstall.DeploymentID, error)
 	Keeper     *fleetctl.Keeper
@@ -459,6 +460,7 @@ func (p *productionReaders) readers(ctx context.Context, state ControllerState) 
 		return InstalledServices{}, fmt.Errorf("verify running output: %w", err)
 	}
 	services := InstalledServices{
+		clients:     p,
 		Runtime:     p.runtime,
 		Keeper:      p.connections.Keeper,
 		PrivateRoot: filepath.Join(state.StateDir, "fleet"),

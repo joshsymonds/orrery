@@ -144,6 +144,7 @@ type FleetFactories struct {
 // FleetCutoverConfig is private to service construction, not a mode inferred
 // from settings. The zero value has no authority, including on the origin.
 type FleetCutoverConfig struct {
+	Clients    FleetClientPorts
 	Controller RuledControllerConfig
 	StateDir   string
 	Getenv     func(string) string
@@ -209,7 +210,7 @@ func OpenFleetCutover(ctx context.Context, input FleetCutoverConfig) (*RuledCont
 		Hooks: fleettransport.Hooks{Clock: install.Clock, Barrier: input.Barrier},
 	}}
 	cfg.Ingress = FleetIngress{Binder: work, Resolve: work.Resolve, Background: cfg.Ingress.Background}
-	cfg.Shell = ShellPools{Lookup: work.Lookup}
+	cfg.Shell = ShellPools{Lookup: work.Lookup, Clients: input.Clients}
 	cfg.Inventory, cfg.PreStart = site.Inventory, site.BeforeUse
 	return OpenRuledController(ctx, cfg)
 }

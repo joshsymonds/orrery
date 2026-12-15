@@ -24,6 +24,7 @@ import (
 // never receives the client's project, pool definitions or command as pins.
 // The broker remains responsible for binding and atomic ownership checks.
 type ShellPools struct {
+	Clients FleetClientPorts
 	PoolCommands
 	Lookup func(context.Context, string, int, string) (ShellSource, error)
 	Now    func() time.Time

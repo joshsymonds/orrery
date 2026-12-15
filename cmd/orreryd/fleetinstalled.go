@@ -24,6 +24,7 @@ import (
 // InstalledServices holds service readers for the lifetime of one daemon.
 // The provider and SSH custody must be available together.
 type InstalledServices struct {
+	clients       *productionReaders
 	connection    *spotConnection
 	proofApproval func(context.Context, *fv.FleetRequest) (approvedOccurrence, error)
 	deployments   map[string]fleetinstall.DeploymentPorts
@@ -157,6 +158,9 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 		exec.Work = s.Proof.Work
 	}
 	cfg.Owner = routes
+	if s.clients != nil {
+		cfg.Clients = s.clients.clientPorts(verify)
+	}
 	cfg.Factories = enginehost.FleetFactories{
 		Provider:   in.capacity.Provider,
 		Inventory:  serviceInventory(s.Keeper, in.lookup, in.source),
