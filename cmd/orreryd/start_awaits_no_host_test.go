@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/evidence"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -40,6 +41,30 @@ const (
 	// nohostHangGuard ends a start that never signals READY. A passing run never reaches it.
 	nohostHangGuard = 3 * time.Minute
 )
+
+// nohostCleanup keeps the real remote calls pending through READY. Gate cleanup
+// deliberately detaches from daemon shutdown and uses wall-clock deadlines.
+// End only these fixture waits when the test cancels the server after READY.
+type nohostCleanup struct {
+	hostexec.Host
+	done context.Context
+}
+
+func (h nohostCleanup) call(ctx context.Context, dir string, op func(context.Context, string) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(h.done, cancel)
+	defer stop()
+	return op(ctx, dir)
+}
+
+func (h nohostCleanup) Stop(ctx context.Context, dir string) error {
+	return h.call(ctx, dir, h.Host.Stop)
+}
+
+func (h nohostCleanup) Clear(ctx context.Context, dir string) error {
+	return h.call(ctx, dir, h.Host.Clear)
+}
 
 // nohostFixture is orreryd's start over a store the test seeds, with the hosts file that names nohostRemote. Each await the
 // Keeper refuses under the start context is counted in refused.
@@ -173,6 +198,9 @@ func (f *nohostFixture) start(t *testing.T) (func(), <-chan error) {
 	opts.startAwait = f.refuse
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
+	opts.hostWrap = func(_ string, host hostexec.Host) hostexec.Host {
+		return nohostCleanup{Host: host, done: ctx}
+	}
 	served := make(chan error, 1)
 	go func() { served <- serve(ctx, opts, slog.New(slog.DiscardHandler), f.getenv) }()
 	return cancel, served

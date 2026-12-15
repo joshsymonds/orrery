@@ -249,3 +249,37 @@ func TestAHolderWhoseLockIsFreeIsAwaitedNotCountedALeak(t *testing.T) {
 		t.Errorf("leaking of a holder whose lock is free and that exits = %v, %v; want false, nil", got.leaked, got.err)
 	}
 }
+
+// A failed build must leave the gate free to retry. Concurrent packages then
+// need only one successful install, with separate paths for the leak checker.
+func TestGateHolderBuild(t *testing.T) {
+	root := t.TempDir()
+	shared := t.TempDir()
+	tool := filepath.Join(root, "go")
+	t.Setenv("PATH", root)
+	if err := installHolder(t.TempDir(), shared); err == nil {
+		t.Fatal("missing go unexpectedly succeeded")
+	}
+	const script = "#!/bin/sh\necho built >> \"$0.log\"\necho binary > \"$GOBIN/orrery\"\n"
+	if err := os.WriteFile(tool, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dirs := []string{t.TempDir(), t.TempDir()}
+	results := make(chan error, len(dirs))
+	for _, dir := range dirs {
+		go func() { results <- installHolder(dir, shared) }()
+	}
+	for range dirs {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	for _, dir := range dirs {
+		if data, err := os.ReadFile(filepath.Join(dir, "orrery")); err != nil || string(data) != "binary\n" {
+			t.Errorf("private binary = %q, %v", data, err)
+		}
+	}
+	if data, err := os.ReadFile(tool + ".log"); err != nil || string(data) != "built\n" {
+		t.Fatalf("builds = %q, %v", data, err)
+	}
+}
