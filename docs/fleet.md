@@ -1842,7 +1842,18 @@ Installation verifies the accepted runtime descriptor and both immutable tool re
 A rule selects one profile name, ordered argv and report path (empty for reportless work). It limits
 material uses, output paths, total bytes, return and dump delivery. Redaction `local` requires the
 destination to obtain and apply protected patterns locally. `none` adds no release obligation and
-cannot relax job or site redactions. The installation keeps the rules and catalog private. A passive
+cannot relax job or site redactions. The Linux default package builds these public ceilings
+from reviewed data in `flake.nix`, independently of either requesting TOML file. Both gates may
+return their respective JSON report and diagnostic dump. Capture and command are reportless
+and may return only the dump. Each selection is capped at 268435456 bytes and requires local
+redaction. Private policy, catalog and replacement patterns stay outside the package.
+
+`fleet-runtime` binds the entire disclosure by SHA-256 alongside the separate bootstrap hash.
+`RuntimeReader.ReleasedTransfer` reopens both records for the accepted commit and checks the
+deployment descriptor, tool selector, exact rule and requested outputs. Rolling back requires
+selecting the prior accepted output and matching descriptor together. A tool-only release
+disables new transfers. Installation alone authorizes no work, source, cache or device access.
+A passive
 availability check can identify the deployment without disclosing a job, evaluating or transferring.
 
 The protected job supplies the verified profile, report role and original source and comparison

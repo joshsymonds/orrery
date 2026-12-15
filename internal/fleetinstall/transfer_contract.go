@@ -221,14 +221,9 @@ func (i TransferInstallation) Select(cmd CommandProjection, job TransferJob) (Tr
 	if len(cmd.Scope.Objects) == 0 {
 		return TransferFacts{}, ErrApprovalAbsent
 	}
-	rule, err := i.Tools.SelectTransfer(cmd.Pins, cmd.Argv, report)
+	rule, err := i.Tools.restrictedRule(cmd.Installation.Deployment, cmd.Pins, cmd.Argv, report, cmd.Scope.Outputs)
 	if err != nil {
 		return TransferFacts{}, err
-	}
-	release := i.Tools.transferRelease
-	id := cmd.Installation.Deployment
-	if release.commit != id.Commit || release.descriptor != id.DescriptorSHA256 {
-		return TransferFacts{}, ErrApprovalStale
 	}
 	policy := PolicyDeployment{Catalog: i.Catalog}
 	_, catalog, err := policy.Pins()
@@ -236,8 +231,6 @@ func (i TransferInstallation) Select(cmd CommandProjection, job TransferJob) (Tr
 		return TransferFacts{}, err
 	}
 	if !proto.Equal(catalog, cmd.Pins.Capabilities) || !policy.supports(profile) || !job.matches(cmd) ||
-		!withinOutputs(cmd.Scope.Outputs, rule.Outputs) ||
-		(report != "" && !slices.Contains(cmd.Scope.Outputs.Paths, report)) ||
 		!rule.accepts(cmd, job, i.Tools.Members) {
 		return TransferFacts{}, ErrApprovalStale
 	}

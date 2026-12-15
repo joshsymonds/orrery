@@ -172,7 +172,22 @@
             add("bin/devenv", 0o700, b'#!/bin/sh\n[ "$#" = 1 ] && [ "$1" = print-dev-env ] || exit 1\nexec /tool/bin/cat /tool/devenv-env\n')
             snapshot = "".join(f"{k}='{v}'\nexport {k}\n" for k, v in sorted(inputs["Environment"].items()))
             add("devenv-env", 0o600, snapshot.encode())
-            (root / "fleet-disclosure").write_text(json.dumps(dict(spec, Members=members), sort_keys=True))
+            # Reviewed release ceilings, independent of requesting worktrees.
+            # Preserve Go struct order and compact encoding for the canonical section.
+            def rule(profile, argv, report=""):
+                paths = ([report] if report else []) + ["test-artifacts/diagnostic.dump"]
+                outputs = dict(Paths=paths, MaxBytes=268435456, Return="return", Dump="return")
+                return dict(Argv=argv, Outputs=outputs, Profile=profile, Redaction="local",
+                            Report=report, Uses=["code", "comparison", "tool"])
+            shell = ["scripts/in-devenv", "-c"]
+            transfer = dict(Rules=[
+                rule("check", shell + ["just check"], "test-artifacts/check.json"),
+                rule("check_changed", shell + ["just check-changed"], "test-artifacts/check-changed.json"),
+                rule("capture", shell + ["go test -count=1 -v -run 'TestFleetR9_' ./internal/... ./cmd/..."]),
+                rule("command", ["just", "check-changed"]),
+            ], Version="orrery-transfer/1")
+            disclosure = dict(spec, Members=members, Transfer=transfer)
+            (root / "fleet-disclosure").write_text(json.dumps(disclosure, separators=(",", ":")))
             PY
           '';
 
