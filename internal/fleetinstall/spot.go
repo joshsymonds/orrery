@@ -641,21 +641,7 @@ func (d *Deployment) SpotEquipment(
 	if err != nil {
 		return fleetinventory.Endpoint{}, errSpot
 	}
-	for _, profile := range profiles {
-		chain := profile.Toolchain
-		if chain.Entry != local.Tool.Entry || chain.LockSHA256 != local.Tool.LockSHA256 ||
-			chain.Cache != fleet.CacheAttempt {
-			continue
-		}
-		for _, tool := range tools {
-			if slices.Contains(profile.Capabilities.Tools, tool.Name) {
-				tool.Chain = chain
-				if !slices.Contains(d.Tools, tool) {
-					d.Tools = append(d.Tools, tool)
-				}
-			}
-		}
-	}
+	d.addSpotTools(profiles, local, tools)
 	if len(d.Tools) == 0 || !now().Before(facts.ValidUntil) {
 		return fleetinventory.Endpoint{}, errSpot
 	}
@@ -695,7 +681,10 @@ func RunOriginSSH(
 		probes = append(probes, probe)
 	}
 	pin := fleettransport.SSHKey{File: file, Key: key, Session: req.Session}
-	return fleettransport.ServeOriginSSH(ctx, executable, pin, req, probes, stream)
+	if err := fleettransport.ServeOriginSSH(ctx, executable, pin, req, probes, stream); err != nil {
+		return fmt.Errorf("serve origin SSH: %w", err)
+	}
+	return nil
 }
 
 // DiscoveryKey binds launcher custody before the first equipment read. It
@@ -718,4 +707,22 @@ func (pin LaunchPin) DiscoveryKey(
 		return fleettransport.SSHKey{}, err
 	}
 	return fleettransport.SSHKey{Key: pin.Key, File: file, Origin: origin}, nil
+}
+
+func (d *Deployment) addSpotTools(profiles []fleet.Profile, local LocalPolicy, tools []fleetinventory.ToolPin) {
+	for _, profile := range profiles {
+		chain := profile.Toolchain
+		if chain.Entry != local.Tool.Entry || chain.LockSHA256 != local.Tool.LockSHA256 ||
+			chain.Cache != fleet.CacheAttempt {
+			continue
+		}
+		for _, tool := range tools {
+			if slices.Contains(profile.Capabilities.Tools, tool.Name) {
+				tool.Chain = chain
+				if !slices.Contains(d.Tools, tool) {
+					d.Tools = append(d.Tools, tool)
+				}
+			}
+		}
+	}
 }

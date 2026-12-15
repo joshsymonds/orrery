@@ -719,5 +719,4 @@ func (p *productionReaders) discoverSite(
 			failures["spot"] = spotErr
 		}
 	}
-
 }

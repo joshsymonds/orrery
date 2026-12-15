@@ -973,20 +973,31 @@ type originSocket struct {
 	close  func() error
 }
 
-func (s *originSocket) Read(p []byte) (int, error) { return s.reader.Read(p) }
-func (s *originSocket) Close() error               { return s.close() }
+func (s *originSocket) Read(p []byte) (int, error) {
+	n, err := s.reader.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return n, fmt.Errorf("read origin SSH: %w", err)
+	}
+	return n, err
+}
+func (s *originSocket) Close() error { return s.close() }
 
-func connectedOrigin(ctx context.Context, c net.Conn, reader *bufio.Reader, cancel context.CancelFunc) *originSocket {
+func connectedOrigin(
+	ctx context.Context,
+	conn net.Conn,
+	reader *bufio.Reader,
+	cancel context.CancelFunc,
+) *originSocket {
 	closeConn := sync.OnceValue(func() error {
 		cancel()
-		return c.Close()
+		return conn.Close()
 	})
 	context.AfterFunc(ctx, func() {
 		if err := closeConn(); err != nil && !errors.Is(err, net.ErrClosed) {
-			slog.Warn("closing origin SSH stream", "error", err)
+			slog.Default().WarnContext(ctx, "closing origin SSH stream", "error", err)
 		}
 	})
-	return &originSocket{c, reader, closeConn}
+	return &originSocket{conn, reader, closeConn}
 }
 
 // OpenSpot admits one response to one authenticated inbox operation. Both
@@ -1006,37 +1017,7 @@ func (r *Relay) OpenSpot(
 	ticket := spotTicket{name, spotPurpose + rand.Text()}
 	life, cancel := context.WithCancel(ctx)
 	connected := make(chan *originSocket)
-	handle := fixedHandlerFunc(func(w http.ResponseWriter, req *http.Request, peer *peerConn) {
-		check := pair.checkSockets(r.whoIs, peer.RemoteAddr().String(), peer.LocalAddr().String(), r.login)
-		if !check(life) || peer.host != name || string(peer.stable) != pair.Worker.Principal {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		conn, rw, e := http.NewResponseController(w).Hijack()
-		if e != nil {
-			return
-		}
-		socket := connectedOrigin(life, conn, rw.Reader, cancel)
-		if _, e = io.WriteString(
-			conn,
-			fixedReady,
-		); e != nil || !(FixedPeer{}).authenticate(conn, rw.Reader, r.secret, ticket.purpose, true) ||
-			!check(life) ||
-			json.NewEncoder(conn).Encode(request) != nil {
-			closeFixed(socket)
-			return
-		}
-		ack, e := rw.Reader.ReadByte()
-		if e != nil || ack != 'S' || !check(life) {
-			closeFixed(socket)
-			return
-		}
-		select {
-		case connected <- socket:
-		case <-life.Done():
-			closeFixed(socket)
-		}
-	})
+	handle := r.spotHandler(life, cancel, pair, ticket, request, connected)
 	r.install.Store(ticket, handle)
 	defer r.install.Delete(ticket)
 	finished := make(chan struct{})
@@ -1088,6 +1069,69 @@ func ServeSpotOrigin(ctx context.Context, cfg ForwardConfig, who node.WhoIs, tic
 		!samePort(conn.RemoteAddr().String(), cfg.Address) {
 		return errFixed
 	}
+	if err := openOriginRequest(life, cfg, who, endpoint, login, ticket, socket); err != nil {
+		return err
+	}
+	var request ft.SSHRequest
+	if json.NewDecoder(socket).Decode(&request) != nil {
+		return errFixed
+	}
+	if err := fleetinstall.RunOriginSSH(life, dir, executable, request, socket); err != nil {
+		return fmt.Errorf("run origin SSH: %w", err)
+	}
+	return nil
+}
+
+func (r *Relay) spotHandler(
+	life context.Context,
+	cancel context.CancelFunc,
+	pair InstallLocal,
+	ticket spotTicket,
+	request ft.SSHRequest,
+	connected chan<- *originSocket,
+) fixedHandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request, peer *peerConn) {
+		check := pair.checkSockets(r.whoIs, peer.RemoteAddr().String(), peer.LocalAddr().String(), r.login)
+		if !check(life) || peer.host != ticket.host || string(peer.stable) != pair.Worker.Principal {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		conn, rw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return
+		}
+		socket := connectedOrigin(life, conn, rw.Reader, cancel)
+		if _, err = io.WriteString(
+			conn,
+			fixedReady,
+		); err != nil || !(FixedPeer{}).authenticate(conn, rw.Reader, r.secret, ticket.purpose, true) ||
+			!check(life) ||
+			json.NewEncoder(conn).Encode(request) != nil {
+			closeFixed(socket)
+			return
+		}
+		ack, err := rw.Reader.ReadByte()
+		if err != nil || ack != 'S' || !check(life) {
+			closeFixed(socket)
+			return
+		}
+		select {
+		case connected <- socket:
+		case <-life.Done():
+			closeFixed(socket)
+		}
+	}
+}
+
+func openOriginRequest(
+	life context.Context,
+	cfg ForwardConfig,
+	who node.WhoIs,
+	endpoint InstallEndpoint,
+	login, ticket string,
+	socket *originSocket,
+) error {
+	conn := socket.Conn
 	req, err := http.NewRequestWithContext(life, fixedMethod, "http://"+cfg.Address+fixedPath+"?"+ticket, nil)
 	if err != nil || req.URL.RawQuery != ticket {
 		return errFixed
@@ -1099,9 +1143,5 @@ func ServeSpotOrigin(ctx context.Context, cfg ForwardConfig, who node.WhoIs, tic
 		!endpoint.matches(life, who, conn.RemoteAddr().String(), login) {
 		return errFixed
 	}
-	var request ft.SSHRequest
-	if json.NewDecoder(socket).Decode(&request) != nil {
-		return errFixed
-	}
-	return fleetinstall.RunOriginSSH(life, dir, executable, request, socket)
+	return nil
 }

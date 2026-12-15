@@ -139,12 +139,9 @@ func (conn *spotConnection) observe(ctx context.Context) (fleet.CapacitySnapshot
 	head, err := conn.state.ownedSlot(ctx)
 	reader := conn.provider
 	var none fleet.CapacityObservation
-	if err != nil || head.Slot != reader.Slot || head.Class != reader.Class.Name || head.Launcher != reader.Class.Launcher ||
-		!sameSpotTarget(
-			head.Target,
-			conn.target,
-		) ||
-		!(protectedSpot{state: conn.state, SpotServices: SpotServices{Provider: reader}}).configured() {
+	service := protectedSpot{state: conn.state, SpotServices: SpotServices{Provider: reader}}
+	if err != nil || head.Slot != reader.Slot || head.Class != reader.Class.Name ||
+		head.Launcher != reader.Class.Launcher || !sameSpotTarget(head.Target, conn.target) || !service.configured() {
 		return head, none, fleet.ErrCapacityUnavailable
 	}
 	authority := &spotAuthority{
@@ -321,6 +318,12 @@ func (reader *productionReaders) publishSpot(
 	conn.attempt = conn.installedAttempt
 	reader.connection = conn
 	policy.Sites = append(policy.Sites, deployedSite{Endpoint: ep, Measurement: dep})
+	conn.addPaths(policy, projects, ep)
+	return nil
+}
+
+func (conn *spotConnection) addPaths(policy *servicePolicy, projects []verifiedProject, ep fleetinventory.Endpoint) {
+	class := conn.provider.Class
 	for _, project := range projects {
 		origin := project.project.Origin
 		if conn.origins[origin.Name] == nil {
@@ -335,7 +338,6 @@ func (reader *productionReaders) publishSpot(
 			}
 		}
 	}
-	return nil
 }
 
 func (conn *spotConnection) install(ctx context.Context, state ControllerState) (SpotInstallation, error) {
@@ -425,9 +427,7 @@ func (conn *spotConnection) evidence(ctx context.Context) (fi.SpotRecord, fi.Spo
 	var approval fi.SpotApproval
 	in, work, ports, err := conn.attempt(ctx)
 	fence := in.Plan.Fence
-	if err != nil || fence == nil || in.CancelRequested || work.Preparing || work.ClosureSHA256 == "" || work.Request == nil ||
-		!proto.Equal(work.Request, in.Grant.Request) ||
-		!proto.Equal(fence.Machine, conn.worker.Machine) {
+	if err != nil || !conn.matchesAttempt(in, work) {
 		return record, approval, fi.ErrApprovalStale
 	}
 	reader := conn.readers
@@ -679,4 +679,10 @@ func (conn *spotConnection) record(
 		return record, err
 	}
 	return record, nil
+}
+
+func (conn *spotConnection) matchesAttempt(in ft.Intent, work fi.Work) bool {
+	fence := in.Plan.Fence
+	return fence != nil && !in.CancelRequested && !work.Preparing && work.ClosureSHA256 != "" &&
+		work.Request != nil && proto.Equal(work.Request, in.Grant.Request) && proto.Equal(fence.Machine, conn.worker.Machine)
 }

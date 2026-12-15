@@ -604,16 +604,16 @@ func (p *productionReaders) openInstallation(ctx context.Context) (map[string]er
 
 // A remote node's file service is confined to its roots. Use its existing
 // installation probe from the service directory for machine identity.
-func (s ControllerState) originMachine(ctx context.Context, h hostexec.Host, expected fleet.Authority) bool {
-	if _, remote := h.(*fleethost.Exec); !remote {
-		return sameMachine(ctx, h, expected)
+func (s ControllerState) originMachine(ctx context.Context, host hostexec.Host, expected fleet.Authority) bool {
+	if _, remote := host.(*fleethost.Exec); !remote {
+		return sameMachine(ctx, host, expected)
 	}
 	call, ok := fleetinventory.FixedProbe("installation")
 	if !ok {
 		return false
 	}
 	call.Dir = s.StateDir
-	raw, err := h.Command(ctx, call)
+	raw, err := host.Command(ctx, call)
 	var report struct {
 		Machine string `json:"machine"`
 		Boot    string `json:"boot"`

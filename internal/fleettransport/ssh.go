@@ -463,13 +463,13 @@ func (c *sshCall) output(ctx context.Context, command string, input io.Reader) (
 	if err != nil {
 		return nil, err
 	}
-	w := httputil.NewChunkedWriter(stream)
+	writer := httputil.NewChunkedWriter(stream)
 	if input != nil {
-		if _, err = io.Copy(w, input); err != nil {
+		if _, err = io.Copy(writer, input); err != nil {
 			return nil, errors.Join(err, stream.Close())
 		}
 	}
-	if err = w.Close(); err != nil {
+	if err = writer.Close(); err != nil {
 		return nil, errors.Join(err, stream.Close())
 	}
 	data, err := io.ReadAll(httputil.NewChunkedReader(stream))
@@ -553,13 +553,13 @@ func bridgeSSH(stream io.ReadWriteCloser, link *sessionLink, unary bool) (result
 		if _, err := io.Copy(link.in, httputil.NewChunkedReader(stream)); err != nil || link.in.Close() != nil {
 			return errRoute
 		}
-		w := httputil.NewChunkedWriter(stream)
-		if _, err := io.Copy(w, link.out); err != nil {
+		writer := httputil.NewChunkedWriter(stream)
+		if _, err := io.Copy(writer, link.out); err != nil {
 			return errRoute
 		}
 		err := link.cmd.Wait()
 		link.closeOnce.Do(func() { link.closeErr = err })
-		if err != nil || w.Close() != nil {
+		if err != nil || writer.Close() != nil {
 			return errRoute
 		}
 		return nil

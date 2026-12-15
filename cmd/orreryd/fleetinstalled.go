@@ -488,5 +488,4 @@ func (s InstalledServices) bindJournal(cfg *enginehost.FleetCutoverConfig) {
 			return t, err
 		}
 	}
-
 }

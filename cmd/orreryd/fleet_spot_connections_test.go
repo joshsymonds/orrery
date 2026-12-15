@@ -539,6 +539,7 @@ func connectionSession(t *testing.T, c *spotConnection, guest *spotGuest, g *gra
 }
 
 func connectionInstalled(t *testing.T, out ControllerServices, state ControllerState, b fleet.Binding) {
+	t.Helper()
 	ctx := t.Context()
 	cfg := enginehost.FleetCutoverConfig{Getenv: state.Getenv, StateDir: state.StateDir}
 	cfg.Controller.Broker.Store = state.Store
