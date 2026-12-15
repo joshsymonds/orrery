@@ -30,12 +30,12 @@ const servicePurpose = "services"
 // WorkerService serves only on the worker-initiated authenticated control
 // socket. Each HTTP/2 stream is independent of journal reads and other calls.
 type WorkerService struct {
+	Approve      func(context.Context, fleetinstall.FixedBinding, fleetinstall.OccurrenceEvidence, *wire.Fence) error
 	binding      fleetinstall.FixedBinding
 	Installation func(context.Context, hostexec.CommandCall) ([]byte, error)
 	Destination  func() *fleetinstall.Destination
 	Receive      fleetinstall.ReceiveTools
 	Build        fleetinstall.ProduceTools
-	Approve      func(context.Context, fleetinstall.FixedBinding, fleetinstall.OccurrenceEvidence, *wire.Fence) error
 }
 
 // Open opens a new authenticated control link and independent journal streams.
@@ -133,15 +133,16 @@ func (r *Relay) acceptWorker(
 }
 
 type workerRequest struct {
-	Approval      *fleetinstall.OccurrenceEvidence `json:"approval,omitempty"`
-	Probe         string                           `json:"probe,omitempty"`
-	Fence         *wire.Fence                      `json:"fence,omitempty"`
-	Marker        string                           `json:"marker,omitempty"`
-	Request       *fv.FleetRequest                 `json:"request,omitempty"`
-	Commit        string                           `json:"commit,omitempty"`
-	BindingSHA256 string                           `json:"bindingSha256,omitempty"`
-	Class         string                           `json:"class,omitempty"`
-	Route         string                           `json:"route,omitempty"`
+	Probe         string           `json:"probe,omitempty"`
+	Fence         *wire.Fence      `json:"fence,omitempty"`
+	Marker        string           `json:"marker,omitempty"`
+	Request       *fv.FleetRequest `json:"request,omitempty"`
+	Commit        string           `json:"commit,omitempty"`
+	BindingSHA256 string           `json:"bindingSha256,omitempty"`
+	Class         string           `json:"class,omitempty"`
+	Route         string           `json:"route,omitempty"`
+
+	Approval *fleetinstall.OccurrenceEvidence `json:"approval,omitempty"`
 }
 
 // Restrictions omits private paths, credentials, redactions and source data.

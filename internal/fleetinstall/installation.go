@@ -283,8 +283,9 @@ type SiteWork struct {
 
 // Site rebuilds destination authorization without trusting controller policy.
 type Site struct {
+	Read func(context.Context, string, fleet.Route) (SiteWork, error)
+
 	ReadGrant func(context.Context, fleettransport.Grant, fleet.Route) (SiteWork, error)
-	Read      func(context.Context, string, fleet.Route) (SiteWork, error)
 }
 
 func (site SiteWork) work(req *fleetv1.FleetRequest) (Work, error) {
