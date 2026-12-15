@@ -50,7 +50,7 @@ func (b *Broker) fresh(
 	id string,
 ) (fleet.InventoryVersion, fleet.Diagnostic) {
 	var empty fleet.InventoryVersion
-	if withdrawn(stream) || stream.req.Fleet.Binding == nil || b.rulings.Inventory == nil || b.rulings.Binder == nil {
+	if withdrawn(stream) || stream.req.Fleet.Binding == nil {
 		return empty, fleet.Diagnostic{
 			Code:    "unavailable",
 			Field:   "binding",
@@ -65,12 +65,13 @@ func (b *Broker) fresh(
 		}
 	}
 	binding := *stream.req.Fleet.Binding
+	binder, err := b.authority(ctx, stream.req)
 	request := historyFor(view.state, id).Request
-	if request == nil || !slices.Equal(request.Argv, stream.req.Command) ||
-		b.rulings.Binder.Revalidate(ctx, binding, request) != nil {
+	if err != nil || binder.inventory == nil || request == nil || !slices.Equal(request.Argv, stream.req.Command) ||
+		binder.Revalidate(ctx, binding, request) != nil {
 		return empty, fleet.Diagnostic{Code: changedCode, Field: "pins", Summary: "request or pins changed"}
 	}
-	version, err := b.rulings.Inventory(ctx, binding, b.now())
+	version, err := binder.inventory(ctx, binding, b.now())
 	if err != nil || version.Version == "" || version.Inventory.StoreUnavailable {
 		return empty, fleet.Diagnostic{Code: "missing", Field: "inventory", Summary: "fresh private inventory required"}
 	}
@@ -81,7 +82,7 @@ func (b *Broker) fresh(
 	return version, fleet.Diagnostic{}
 }
 
-func checkSelection(
+func (b *Broker) checkSelection(
 	view rulingView,
 	stream *waiter,
 	inventory fleet.InventoryVersion,
@@ -118,7 +119,34 @@ func checkSelection(
 		return blockedSelection("pools", "member outside authorized pool or request")
 	}
 	active := view.account(&candidate, own, stream.req.Project, sample.Host)
-	checked, charge := (fleet.Constraints{}).Pack(candidate, active)
+	return b.packSelection(stream, candidate, place, route, sample, active)
+}
+
+func (b *Broker) packSelection(
+	stream *waiter,
+	candidate fleet.Candidate,
+	place fleet.Placement,
+	route Route,
+	sample fleet.Observation,
+	active []fleet.Allocation,
+) selection {
+	var checked fleet.Check
+	var charge fleet.Allocation
+	if admission := stream.req.Fleet.Client; admission != nil {
+		if sample.Host != admission.Lease.Process.Host || candidate.RequestID != stream.id ||
+			candidate.RouteID != place.RouteID ||
+			route.Runner != "" ||
+			route.MachineEnv != "" ||
+			!slices.Equal(route.Argv, stream.req.Command) {
+			return blockedSelection("client", "exact local command and route required")
+		}
+		checked, charge = b.rulings.ClientAuthority.Pack(*admission, candidate, active)
+		if !checked.Satisfied && len(checked.Findings) == 0 {
+			return blockedSelection("client", "local constraints refused placement")
+		}
+	} else {
+		checked, charge = (fleet.Constraints{}).Pack(candidate, active)
+	}
 	return selection{
 		route:     route,
 		host:      sample.Host,
@@ -244,7 +272,7 @@ func (b *Broker) recheck(ctx context.Context, view rulingView, use fleet.Use, ba
 	if failure.Code != "" {
 		return selection{findings: []fleet.Diagnostic{failure}}
 	}
-	chosen := checkSelection(view, stream, version, use.Placement, use.Attempt.LeaseID)
+	chosen := b.checkSelection(view, stream, version, use.Placement, use.Attempt.LeaseID)
 	if len(chosen.findings) > 0 {
 		return chosen
 	}
@@ -509,7 +537,12 @@ func (plan *proposal) reserve(ctx context.Context, broker *Broker, action fleet.
 	plan.uses = append(plan.uses, use)
 	plan.choices[id] = checked
 	plan.decision.Allocations[owner.LeaseID] = checked.charge
-	if broker.rulings.joined {
+	if a := req.Fleet.Client; a != nil {
+		if plan.decision.Clients == nil {
+			plan.decision.Clients = make(map[string]fleet.ClientLease)
+		}
+		plan.decision.Clients[owner.LeaseID] = a.Lease
+	} else if broker.rulings.joined {
 		if plan.decision.Managed == nil {
 			plan.decision.Managed = make(map[string]bool)
 		}
@@ -685,6 +718,9 @@ func (b *Broker) deliverLocked(
 	row store.GrantRow,
 ) {
 	placed := Candidate{Machine: checked.host, Class: checked.eligible.Route.Class, Runner: checked.route.Runner}
+	if stream.req.Fleet.Client != nil {
+		placed.Machine = use.Attempt.Machine.GetMachineId()
+	}
 	grant := &Grant{
 		ID:        row.ID,
 		Placed:    placed,
@@ -703,6 +739,7 @@ func (b *Broker) deliverLocked(
 	stream.placed = placed
 	stream.grantedAt = row.Granted
 	stream.clientStart = row.ClientStart
+	stream.clientOwned = stream.req.Fleet.Client != nil
 	stream.stop = make(chan struct{})
 	stream.requeued = make(chan struct{})
 	b.attached[row.ID] = stream
@@ -742,12 +779,30 @@ func (b *Broker) BeforeStart(ctx context.Context, use fleet.Use) error {
 	if !sameCharge(checked.charge, decision.Allocations[owner.LeaseID]) {
 		return b.rejectStart(ctx, use.Version, fleet.Diagnostic{}, fleet.ErrStaleRuling)
 	}
-	if b.rulings.PreStart != nil {
-		if err = b.rulings.PreStart(ctx, use); err != nil {
-			return b.rejectStart(ctx, use.Version, fleet.Diagnostic{}, fmt.Errorf("pre-start: %w", err))
-		}
+	if err = b.checkUse(ctx, view.streams[owner.RequestID].req.Fleet, decision, use); err != nil {
+		return b.rejectStart(ctx, use.Version, fleet.Diagnostic{}, err)
 	}
 	return b.consume(ctx, view, owner, entry)
+}
+
+func (b *Broker) checkUse(
+	ctx context.Context,
+	occurrence *Occurrence,
+	decision store.FleetDecision,
+	use fleet.Use,
+) error {
+	lease, client := decision.Clients[use.Attempt.LeaseID]
+	if client || occurrence.Client != nil {
+		if occurrence.Client == nil || lease != occurrence.Client.Lease ||
+			b.rulings.ClientAuthority.BeforeUse(ctx, *occurrence.Client, *occurrence.Binding, use) != nil {
+			return fleet.ErrStaleRuling
+		}
+	} else if b.rulings.PreStart != nil {
+		if err := b.rulings.PreStart(ctx, use); err != nil {
+			return fmt.Errorf("pre-start: %w", err)
+		}
+	}
+	return nil
 }
 
 func (b *Broker) consume(

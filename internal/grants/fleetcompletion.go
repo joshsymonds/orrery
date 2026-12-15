@@ -198,7 +198,7 @@ func (b *Broker) detachFleet(
 	}
 	delete(b.attached, owner.GrantID)
 	grant := *stream.grant
-	grant.Fleet = &Reservation{Use: useFor(state, owner), Reattached: true}
+	grant.Fleet = &Reservation{Use: useFor(state, owner), Route: stream.grant.Fleet.Route, Reattached: true}
 	stream.grant = &grant
 	b.detached[owner.GrantID] = stream
 	reason := eventAt(b.now(), fleet.Distress, "reconcile", "observer disconnected; verify the owned attempt")

@@ -1967,7 +1967,7 @@ again. Missing, ambiguous or conflicting receipts confer no permission to replay
 
 ## Private client admission and custody
 
-These ports are dormant. Production construction must supply the complete set before enabling a client effect.
+Joined execution takes the complete set of private ports on the shell adapter of the restored controller.
 The public Acquire messages and the existing pool, work and site interfaces stay unchanged. A missing port, old
 peer, stale session or failed check leaves ruled intake diagnostic only. Ordinary forwarding remains readable.
 
@@ -2002,3 +2002,22 @@ peer, stale session or failed check leaves ruled intake diagnostic only. Ordinar
    `TerminalFor` and atomically settle once. Stop requests alone prove no exit. Disconnect, ambiguous effects
    and missing observations remain charged through restart. Reconcile against fresh evidence for that same
    grant before release. Only a positively verified stop permits an explicit after-stop reoffer.
+
+### Recover a shell grant
+
+1. Inspect the outstanding grant, its lease and its Warden decision. A disconnected or stopping client still
+   occupies its members and allocation. Leave the journal and holds intact. Restore the existing authenticated
+   node session and the same installed policy. The running client can reclaim by grant ID with fresh evidence
+   of its process incarnation, directory and exact work. Reattachment starts nothing.
+2. After daemon restart the single restored broker checks client custody separately from transport receipts.
+   A reservation that never passed the durable start check can be withdrawn. For a started lease, provide
+   the node's exact observation through the custody reconciler. Unknown, mismatched and running observations
+   keep the charge. If the node was unavailable during restore, reconcile again when it has evidence.
+3. A negotiated Acquire advertises `Orrery-Client-Terminal: 1`. After waiting for the child, run and gate
+   send a separate Pools Status notification on the session socket. The grant selector, exit code and stop
+   hint are untrusted. Only the private observer's authenticated event can settle the matching process,
+   decision, attempt and lease. Check the journal for one result and release. If acknowledgement is missing,
+   reconcile against that same attempt before doing anything that could repeat the command.
+4. To stop work, hold its member and wait for verified stop. The stop claim survives restart. Free the
+   member when it may run again. Only an explicit after-stop request from the authenticated client can
+   return the occurrence to Warden at its original age. A new start requires a new decision and grant.

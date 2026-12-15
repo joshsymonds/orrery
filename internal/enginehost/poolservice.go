@@ -84,7 +84,10 @@ func (s *poolService) Acquire(
 	}
 	if FleetRuled(s.pools) {
 		stream.ResponseHeader().Set("Orrery-Ruled", "1")
-		err = s.acquireShell(ctx, grant, req.Header().Get("Orrery-After-Stop") == "1", send)
+		if adapter, ok := s.pools.(*ShellPools); ok && adapter.Clients != nil {
+			stream.ResponseHeader().Set("Orrery-Client-Terminal", "1")
+		}
+		err = s.acquireShell(ctx, grant, req.Msg, req.Header().Get("Orrery-After-Stop") == "1", send)
 	} else {
 		err = s.pools.Acquire(ctx, grant, send)
 	}
@@ -96,11 +99,26 @@ func (s *poolService) Acquire(
 
 // Status answers with the pools in use and every owner hold.
 func (s *poolService) Status(
-	_ context.Context,
-	_ *connect.Request[v1.PoolsStatusRequest],
+	ctx context.Context,
+	req *connect.Request[v1.PoolsStatusRequest],
 ) (*connect.Response[v1.PoolsStatusResponse], error) {
 	if s.pools == nil {
 		return nil, poolsUnavailable()
+	}
+	// A negotiated terminal notification carries only an untrusted selector.
+	// Only the private session observer can redeem the separate event.
+	if id := req.Header().Get("Orrery-Client-Terminal"); id != "" {
+		adapter, ok := s.pools.(*ShellPools)
+		if !ok || adapter.Clients == nil {
+			return nil, poolsUnavailable()
+		}
+		broker, ok := adapter.PoolCommands.(*grants.Broker)
+		if !ok || broker.ClientTerminal(ctx, id) != nil {
+			return nil, poolError(grants.ErrRefused)
+		}
+		reply := connect.NewResponse(&v1.PoolsStatusResponse{})
+		reply.Header().Set("Orrery-Client-Settled", id)
+		return reply, nil
 	}
 	resp, err := statusResponse(s.pools.Status())
 	if err != nil {

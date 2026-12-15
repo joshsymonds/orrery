@@ -209,7 +209,7 @@ func OpenFleetCutover(ctx context.Context, input FleetCutoverConfig) (*RuledCont
 		Hooks: fleettransport.Hooks{Clock: install.Clock, Barrier: input.Barrier},
 	}}
 	cfg.Ingress = FleetIngress{Binder: work, Resolve: work.Resolve, Background: cfg.Ingress.Background}
-	cfg.Shell = ShellPools{Lookup: work.Lookup}
+	cfg.Shell.Lookup = nil
 	cfg.Inventory, cfg.PreStart = site.Inventory, site.BeforeUse
 	return OpenRuledController(ctx, cfg)
 }

@@ -2279,6 +2279,18 @@ Each refusal is written `<file>: <test>: <rule>`, or `<file>: <rule>` when it na
 
 How members are chosen and granted is in [Pool members](#pool-members).
 
+On a joined fleet controller a shell grant belongs to the authenticated client on its origin. The same ruled
+broker reserves its selected members and resources, checks the exact local command again before first use and
+records client custody with the decision. The session can negotiate a separate terminal notification carried
+by a Pools Status call after the command exits. The selector and exit hints alone confer no authority.
+Ordinary Status remains a read. Missing authority leaves a diagnostic and no executable placement.
+
+If the stream breaks, keep the reservation and reconnect with the same process, work and grant. An intact
+reclaim continues that attempt without another start. On controller restart reconcile the saved lease against
+the authenticated node observation. Leave ambiguous attempts charged until the exact terminal result is known.
+An operator hold requests a stop. Freeing the member permits a fresh ruling only after verified stop and an
+explicit after-stop request. See [Recover a shell grant](fleet.md#recover-a-shell-grant) for the procedure.
+
 Pools are kept per host. A pool is named by the host its definition names (its `host` key, see [Pool files](#pool-files)) and its name, so the pools of two hosts are two pools, each with its own members, grants, holds, member states and waiters, even when they share a name and member names. Each host's machine file defines its own pools, such as a `gate` pool on every host with members `gate-1` and up: the controller's `gate` and an agent's `gate` are two pools, and the member `gate-1` of one is not the `gate-1` of the other (`grants.Broker`, `grants.Member`). A request names each pool it needs by name alone, and the pool it gets is the one of that name among its own definitions, on the host that definition names.
 
 `Acquire` takes these fields:

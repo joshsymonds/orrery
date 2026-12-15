@@ -110,6 +110,7 @@ func (b *Broker) restoreRuled(ctx context.Context) error {
 func (b *Broker) restoreStopLocked(ctx context.Context, state store.FleetRestore, grantID string) error {
 	kept := b.detached[grantID]
 	owner := durableOwner(state, grantID)
+	kept.clientOwned = clientLease(state, owner.LeaseID).Valid()
 	kept.grant.Fleet = &Reservation{Use: useFor(state, owner), Reattached: true}
 	if kept.req.Kind == "" && owner.AttemptID != "" {
 		kept.grant.Fleet.Route.Argv = slices.Clone(kept.req.Command)
@@ -120,6 +121,10 @@ func (b *Broker) restoreStopLocked(ctx context.Context, state store.FleetRestore
 		state.Claims,
 		func(c fleet.AttemptClaim) bool { return c.Attempt.GrantID == grantID },
 	)
+	if kept.stopping && kept.clientOwned {
+		kept.stopping = false
+		b.stopLocked(kept)
+	}
 	if !kept.stopping && len(b.heldLocked(kept.grant.Members)) > 0 {
 		if err := b.claimStopLocked(ctx, kept); err != nil {
 			return err
@@ -168,7 +173,8 @@ func (b *Broker) reattach(ctx context.Context, req Request, send func(Event) err
 	b.mu.Lock()
 	kept := b.detached[req.GrantID]
 	b.mu.Unlock()
-	if kept == nil || !b.survives(ctx, req, kept) {
+	client := req.Fleet != nil && req.Fleet.Client != nil
+	if kept == nil || kept.clientOwned != client || (!client && !b.survives(ctx, req, kept)) {
 		return ErrNoGrant
 	}
 	b.mu.Lock()
@@ -184,6 +190,9 @@ func (b *Broker) reattach(ctx context.Context, req Request, send func(Event) err
 
 func (b *Broker) acquireRuled(ctx context.Context, req Request, send func(Event) error) error {
 	if err := b.ready(); err != nil {
+		return err
+	}
+	if err := b.reclaimClient(ctx, req); err != nil {
 		return err
 	}
 	if req.GrantID != "" && (req.Fleet == nil || req.Fleet.Previous == nil) {
@@ -211,10 +220,14 @@ func (b *Broker) bindIntake(ctx context.Context, req Request) (fleet.Intake, err
 		return item, nil
 	}
 	binding := *req.Fleet.Binding
-	if b.rulings.Binder == nil || !slices.Equal(binding.Argv, req.Command) {
+	if (req.Fleet.Client == nil && b.rulings.Binder == nil) || !slices.Equal(binding.Argv, req.Command) {
 		return item, fleet.ErrRulingsUnavailable
 	}
-	request, err := b.rulings.Binder.Bind(ctx, binding)
+	binder, err := b.authority(ctx, req)
+	var request *fleetv1.FleetRequest
+	if err == nil {
+		request, err = binder.Bind(ctx, binding)
+	}
 	if expected := req.Fleet.Expected; expected != nil && (err != nil || !proto.Equal(request, expected)) {
 		return item, fleet.ErrStaleRuling
 	}
@@ -272,7 +285,7 @@ func (b *Broker) enqueueRuled(
 	if id == "" || slices.ContainsFunc(b.waiting, func(entry *waiter) bool { return entry.id == id }) {
 		return nil, 0, nil, fleet.ErrStaleRuling
 	}
-	if !b.allowPrevious(state, req.Fleet.Previous) {
+	if !b.permitsOffer(state, req.Fleet) {
 		return nil, 0, nil, fleet.ErrStaleRuling
 	}
 	change, err := intakeChange(state, item, id, req.Fleet.Previous, b.now())
@@ -449,7 +462,7 @@ func (b *Broker) endStreamLocked(ctx context.Context, queued *waiter) ([]fleet.R
 		return nil, fleet.ErrStaleRuling
 	}
 	_, managed := managedLease(state, owner.LeaseID)
-	if managed || b.rulings.joined {
+	if managed || b.rulings.joined || clientLease(state, owner.LeaseID).Valid() {
 		return b.detachFleet(ctx, state, queued, owner)
 	}
 	return b.finishStreamLocked(ctx, state, queued, owner)

@@ -426,6 +426,7 @@ type waiter struct {
 	// clientStart is the start time the grant stored for its client. A grant reads it to check its client's liveness,
 	// and so does a requeued request.
 	clientStart int64
+	clientOwned bool
 	stopping    bool
 	stop        chan struct{}
 	stopMembers []Member
@@ -1242,10 +1243,11 @@ func (b *Broker) Hold(ctx context.Context, host, member string) error {
 			member, host, strings.Join(b.grantHosts(), ", "), ErrBadHost)
 	}
 	storeCtx := context.WithoutCancel(ctx)
-	var changed string
+	var changed, stopClient string
 	b.mu.Lock()
 	defer func() {
 		b.mu.Unlock()
+		b.requestClientStop(storeCtx, stopClient)
 		b.holdChanged(storeCtx, host, member, changed)
 	}()
 	if b.closed {
@@ -1266,7 +1268,8 @@ func (b *Broker) Hold(ctx context.Context, host, member string) error {
 		}
 	}
 	changed = "operator hold"
-	err := b.stopHolderLocked(storeCtx, key)
+	var err error
+	stopClient, err = b.stopHolderLocked(storeCtx, key)
 	b.sampleLocked(storeCtx)
 	return err
 }
@@ -1291,7 +1294,7 @@ func (b *Broker) grantHosts() []string {
 
 // stopHolderLocked stops the grant that holds the member key names, if one does. Only the pools of the member's host
 // hold it.
-func (b *Broker) stopHolderLocked(ctx context.Context, key memberKey) error {
+func (b *Broker) stopHolderLocked(ctx context.Context, key memberKey) (string, error) {
 	for pool, use := range b.pools {
 		if pool.host != key.host {
 			continue
@@ -1300,17 +1303,20 @@ func (b *Broker) stopHolderLocked(ctx context.Context, key memberKey) error {
 		if !ok {
 			continue
 		}
-		if mr.grant != "" {
-			if w := b.holderLocked(mr.grant); w != nil {
-				if err := b.claimStopLocked(ctx, w); err != nil {
-					return err
-				}
-				b.stopLocked(w)
-			}
+		held := b.holderLocked(mr.grant)
+		if held == nil || held.stopping {
+			return "", nil
 		}
-		return nil
+		if err := b.claimStopLocked(ctx, held); err != nil {
+			return "", err
+		}
+		b.stopLocked(held)
+		if held.clientOwned {
+			return mr.grant, nil
+		}
+		return "", nil
 	}
-	return nil
+	return "", nil
 }
 
 // holderLocked returns the grant with id, whether a call holds it or Restore kept it, or nil.
@@ -1337,6 +1343,9 @@ func (b *Broker) stopLocked(granted *waiter) {
 func (w *waiter) stopEvent() Event {
 	if w.ruling != nil {
 		return Event{Ruled: w.ruling}
+	}
+	if w.clientOwned && w.stopMembers == nil {
+		return Event{Stop: []Member{}}
 	}
 	return Event{Stop: w.stopMembers}
 }
@@ -1402,7 +1411,8 @@ func (b *Broker) StopRun(ruling RunStop) error {
 // StopRunContext lets a competing controller cancel before it owns the stop.
 func (b *Broker) StopRunContext(ctx context.Context, ruling RunStop) error {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	var stopClient string
+	defer func() { b.mu.Unlock(); b.requestClientStop(ctx, stopClient) }()
 	if b.closed {
 		return ErrClosed
 	}
@@ -1415,6 +1425,9 @@ func (b *Broker) StopRunContext(ctx context.Context, ruling RunStop) error {
 	}
 	if err := b.claimStopLocked(ctx, granted); err != nil {
 		return err
+	}
+	if granted.clientOwned {
+		stopClient = ruling.Grant
 	}
 	granted.ruling = &ruling
 	b.stopLocked(granted)

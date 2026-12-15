@@ -438,7 +438,11 @@ func (b *Broker) ResolveFleetClaim(ctx context.Context, claim fleet.AttemptClaim
 	if err != nil {
 		return err
 	}
-	if _, managed := managedLease(state, claim.Attempt.LeaseID); managed {
+	if _, managed := managedLease(
+		state,
+		claim.Attempt.LeaseID,
+	); managed ||
+		clientLease(state, claim.Attempt.LeaseID).Valid() {
 		// Only the verified receipt may finish this claim, never an
 		// independent stop reply or a local stream observation.
 		return fleet.ErrStaleRuling

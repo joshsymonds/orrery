@@ -64,3 +64,15 @@ func matchesClientOrigin(in FleetInputs, peer fleet.ClientProcess) bool {
 		checkout.BootID == peer.BootID && in.Origin.GetMachineId() == peer.MachineID &&
 		in.Origin.GetIncarnation() == peer.Incarnation
 }
+
+// A partial installation cannot fall back to an unauthenticated lookup.
+func (p *ShellPools) configureClients(rules *grants.RulingConfig, controller string) {
+	if p.Clients == nil {
+		return
+	}
+	if p.Clients.Controller != controller {
+		p.Clients = &FleetClientPorts{}
+		return
+	}
+	rules.ClientAuthority, rules.ClientCustody = p.Clients.Authority, p.Clients.Custody
+}

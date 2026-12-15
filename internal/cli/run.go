@@ -72,6 +72,8 @@ type RunConfig struct {
 	Stderr  io.Writer
 	// Retry is how long a broken grant stream waits before each reclaim of the grant. Zero means one second.
 	Retry time.Duration
+	// RetryAfter schedules reclaim independently of the running command limit and stop grace.
+	RetryAfter func(time.Duration) <-chan time.Time
 	// StopGrace is how long a stopped command gets after SIGTERM before SIGKILL. Zero means 30 seconds.
 	StopGrace time.Duration
 	// Limit is how long each run of CMD under a grant may run. Each run counts from its own start, so a rerun after
@@ -136,6 +138,9 @@ func RunWithGrant(ctx context.Context, cfg RunConfig) int {
 	}
 	if cfg.StopGrace == 0 {
 		cfg.StopGrace = defaultStopGrace
+	}
+	if cfg.RetryAfter == nil {
+		cfg.RetryAfter = time.After
 	}
 	if cfg.After == nil {
 		cfg.After = time.After
@@ -311,7 +316,7 @@ func reclaim(
 		select {
 		case <-ctx.Done():
 			return nil, nil, fmt.Errorf("reclaim the grant: %w", ctx.Err())
-		case <-time.After(cfg.Retry):
+		case <-cfg.RetryAfter(cfg.Retry):
 		}
 		answer, stream, err := reclaimOnce(ctx, cfg, req, afterStop)
 		if err == nil {
@@ -374,6 +379,14 @@ func closeStream(stream *connect.ServerStreamForClient[v1.AcquireResponse], stde
 // runUnderGrant returns is ended first, after its command has exited.
 func runUnderGrant(ctx, grantCtx context.Context, cfg RunConfig, path string, held heldGrant) int {
 	status, stopped := runOnce(ctx, grantCtx, cfg, path, held)
+	if held.stream.ResponseHeader().Get("Orrery-Client-Terminal") == "1" {
+		reportClientExit(ctx, cfg, held.granted.GetGrantId(), status, stopped)
+		if stopped != nil && stopped.stop == nil {
+			// A queued or substituted reconnect is never an invitation to replay.
+			held.end()
+			return ExitNoGrant
+		}
+	}
 	if stopped == nil {
 		return status
 	}
@@ -396,6 +409,21 @@ func runUnderGrant(ctx, grantCtx context.Context, cfg RunConfig, path string, he
 		return ExitNoGrant
 	}
 	return runUnderGrant(ctx, nextCtx, cfg, path, next)
+}
+
+// Report only after the child has exited. A stop observer may already
+// have settled. Only an authenticated after-stop offer can authorize a rerun.
+func reportClientExit(ctx context.Context, cfg RunConfig, id string, status int, stopped *holdResult) {
+	call := connect.NewRequest(&v1.PoolsStatusRequest{})
+	call.Header().Set("Orrery-Client-Terminal", id)
+	call.Header().Set("Orrery-Client-Exit", fmt.Sprint(status))
+	if stopped != nil && stopped.stop != nil {
+		call.Header().Set("Orrery-Client-Stopped", "1")
+	}
+	reply, err := cfg.Pools.Status(context.WithoutCancel(ctx), call)
+	if err != nil || reply.Header().Get("Orrery-Client-Settled") != id {
+		fmt.Fprintln(cfg.Stderr, "orrery run: client result unconfirmed, grant needs reconciliation")
+	}
 }
 
 // resumeLost waits for the grant that a lost reclaim holds, once CMD has been stopped. The reclaim's stream is open

@@ -265,13 +265,23 @@ func (b *Broker) candidates(ctx context.Context, view rulingView, item *fleet.Wa
 				Members:     members,
 				HolderID:    holderToken(snapshot, id, inventory.Version),
 			}
-			checked := checkSelection(view, stream, inventory, place, "")
+			checked := b.checkSelection(view, stream, inventory, place, "")
 			if len(checked.findings) > 0 {
 				item.Findings = append(item.Findings, checked.findings...)
 				continue
 			}
 			item.Eligible = append(item.Eligible, checked.eligible)
 		}
+	}
+	if stream.req.Fleet.Client != nil && len(item.Eligible) == 0 && len(item.Findings) == 0 {
+		item.Findings = append(
+			item.Findings,
+			fleet.Diagnostic{
+				Code:    "client-route",
+				Field:   "route",
+				Summary: "No authorized local placement for this client.",
+			},
+		)
 	}
 	return inventory.Version
 }
