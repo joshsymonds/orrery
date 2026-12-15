@@ -23,7 +23,41 @@ type coldFixture struct {
 	freshes   int
 	origins   int
 	pins      int
+	boundPin  fleetinstall.LaunchPin
 	events    []string
+}
+
+// coldLife counts every lifecycle call. Its acquire hands out a release that
+// counts its own calls, so ownership can be observed from outside the port.
+type coldLife struct {
+	starts, refreshes, acquires, cancels, joins, released int
+	acquireErr                                            error
+	nilRelease                                            bool
+}
+
+func (l *coldLife) lifecycle() coldLifecycle {
+	return coldLifecycle{
+		Start:   func(context.Context) error { l.starts++; return nil },
+		Refresh: func(context.Context) error { l.refreshes++; return nil },
+		Acquire: func(context.Context, fleetinstall.PremeasureIdentity) (func(), error) {
+			l.acquires++
+			if l.acquireErr != nil {
+				return nil, l.acquireErr
+			}
+			if l.nilRelease {
+				return nil, nil
+			}
+			return func() { l.released++ }, nil
+		},
+		Cancel: func() { l.cancels++ },
+		Join:   func(context.Context) error { l.joins++; return nil },
+	}
+}
+
+// calls counts every lifecycle call that Start, Refresh, Acquire, Cancel or Join
+// could make. Construction must leave it at zero.
+func (l *coldLife) calls() int {
+	return l.starts + l.refreshes + l.acquires + l.cancels + l.joins
 }
 
 func newColdFixture(want fleetinstall.PremeasureIdentity) *coldFixture {
@@ -57,8 +91,13 @@ func (f *coldFixture) seams() coldSeams {
 			}
 			return fleet.Freshness{ObservedAt: f.now, ValidUntil: f.now.Add(time.Hour), Authenticated: true}, nil
 		},
-		Origin: func(context.Context, fleetinstall.PremeasureIdentity) (coldOrigin, error) {
+		Origin: func(
+			_ context.Context,
+			_ fleetinstall.PremeasureIdentity,
+			pin fleetinstall.LaunchPin,
+		) (coldOrigin, error) {
 			f.origins++
+			f.boundPin = pin
 			return f.origin, nil
 		},
 		Pin: func(context.Context, fleetinstall.PremeasureIdentity) (fleetinstall.LaunchPin, error) {
@@ -94,12 +133,20 @@ func TestFleetR9_ColdPorts(t *testing.T) {
 
 	t.Run("passive-construction", func(t *testing.T) {
 		fx := newColdFixture(want)
+		life := &coldLife{}
 		ports, err := newColdPorts(fx.seams(), fx.handoff())
 		if err != nil {
 			t.Fatalf("construct cold ports: %v", err)
 		}
-		if ports.seams.Head == nil || fx.heads+fx.freshes+fx.remote() != 0 || len(fx.events) != 0 {
+		service, err := newColdService(ports, life.lifecycle())
+		if err != nil {
+			t.Fatalf("construct cold service: %v", err)
+		}
+		if service.ports.seams.Head == nil || fx.heads+fx.freshes+fx.remote() != 0 || len(fx.events) != 0 {
 			t.Fatal("construction contacted journal, origin, pin or installation")
+		}
+		if life.calls() != 0 {
+			t.Fatalf("construction ran lifecycle seams: %d calls", life.calls())
 		}
 	})
 
@@ -117,6 +164,29 @@ func TestFleetR9_ColdPorts(t *testing.T) {
 		}
 		if _, err := (coldPorts{}).Measure(t.Context(), want); !errors.Is(err, errColdPort) {
 			t.Fatalf("zero ports measured: %v", err)
+		}
+		ports, err := newColdPorts(fx.seams(), fx.handoff())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, life := range map[string]func(*coldLifecycle){
+			"start":   func(l *coldLifecycle) { l.Start = nil },
+			"refresh": func(l *coldLifecycle) { l.Refresh = nil },
+			"acquire": func(l *coldLifecycle) { l.Acquire = nil },
+			"cancel":  func(l *coldLifecycle) { l.Cancel = nil },
+			"join":    func(l *coldLifecycle) { l.Join = nil },
+		} {
+			seam := (&coldLife{}).lifecycle()
+			life(&seam)
+			if _, err := newColdService(ports, seam); !errors.Is(err, errColdPort) {
+				t.Fatalf("absent lifecycle %s accepted: %v", name, err)
+			}
+		}
+		if _, err := newColdService(coldPorts{}, (&coldLife{}).lifecycle()); !errors.Is(err, errColdPort) {
+			t.Fatalf("zero ports accepted by service: %v", err)
+		}
+		if _, err := (coldService{}).Acquire(t.Context(), want); !errors.Is(err, errColdPort) {
+			t.Fatalf("zero service acquired: %v", err)
 		}
 	})
 
@@ -155,6 +225,9 @@ func TestFleetR9_ColdPorts(t *testing.T) {
 		if obs.Pin != fx.pin || obs.Machine != "m-0abc" || obs.KernelBoot != "boot-1" || !obs.Freshness.Authenticated {
 			t.Fatalf("observation lost provenance: %+v", obs)
 		}
+		if fx.boundPin != fx.pin {
+			t.Fatalf("origin probe received an unbound pin: %+v", fx.boundPin)
+		}
 		if fx.freshes != 2 || fx.remote() != 2 {
 			t.Fatalf("validation not before and after measurement: fresh %d remote %d", fx.freshes, fx.remote())
 		}
@@ -163,6 +236,21 @@ func TestFleetR9_ColdPorts(t *testing.T) {
 		}
 		if len(fx.events) != 3 || fx.events[0] != "stage" || fx.events[1] != "settle" || fx.events[2] != "notify" {
 			t.Fatalf("installation notified out of order: %v", fx.events)
+		}
+	})
+
+	t.Run("pin-bound-before-origin", func(t *testing.T) {
+		fx := newColdFixture(want)
+		fx.pin.Instance = "i-other"
+		ports, err := newColdPorts(fx.seams(), fx.handoff())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ports.Measure(t.Context(), want); !errors.Is(err, errColdMeasurement) {
+			t.Fatalf("pin for another instance measured: %v", err)
+		}
+		if fx.origins != 0 || fx.pins != 1 {
+			t.Fatalf("origin probed with an unbound pin: origin %d pin %d", fx.origins, fx.pins)
 		}
 	})
 
@@ -195,6 +283,18 @@ func TestFleetR9_ColdPorts(t *testing.T) {
 		}
 		if _, err := ports.Measure(t.Context(), want); !errors.Is(err, errColdGeneration) || fx.remote() != 0 {
 			t.Fatalf("cross-generation binding measured: %v", err)
+		}
+	})
+
+	t.Run("identity-mismatch", func(t *testing.T) {
+		fx := newColdFixture(want)
+		fx.head.Identity.Name = "lab-other"
+		ports, err := newColdPorts(fx.seams(), fx.handoff())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ports.Measure(t.Context(), want); !errors.Is(err, errColdIdentity) || fx.remote() != 0 {
+			t.Fatalf("same generation for another slot measured: %v", err)
 		}
 	})
 
@@ -238,6 +338,82 @@ func TestFleetR9_ColdPorts(t *testing.T) {
 		reading, err := ports.Measure(t.Context(), want)
 		if !errors.Is(err, errColdMeasurement) || reading.Disposition != coldUnmeasured {
 			t.Fatalf("mismatched provider incarnation measured: %v", err)
+		}
+	})
+
+	t.Run("lifecycle-acquire-release", func(t *testing.T) {
+		fx := newColdFixture(want)
+		life := &coldLife{}
+		ports, err := newColdPorts(fx.seams(), fx.handoff())
+		if err != nil {
+			t.Fatal(err)
+		}
+		service, err := newColdService(ports, life.lifecycle())
+		if err != nil {
+			t.Fatal(err)
+		}
+		release, err := service.Acquire(t.Context(), want)
+		if err != nil || life.acquires != 1 || fx.remote() != 0 {
+			t.Fatalf("coherent generation not acquired: %v acquires %d remote %d", err, life.acquires, fx.remote())
+		}
+		if life.released != 0 {
+			t.Fatal("generation released before its attempt let go")
+		}
+		release()
+		if life.released != 1 {
+			t.Fatalf("attempt did not release its own hold: %d", life.released)
+		}
+	})
+
+	t.Run("lifecycle-generation-mismatch", func(t *testing.T) {
+		fx := newColdFixture(want)
+		fx.head.Identity.Generation = want.Generation + 1
+		life := &coldLife{}
+		ports, err := newColdPorts(fx.seams(), fx.handoff())
+		if err != nil {
+			t.Fatal(err)
+		}
+		service, err := newColdService(ports, life.lifecycle())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Acquire(t.Context(), want); !errors.Is(err, errColdGeneration) {
+			t.Fatalf("cross-generation acquire accepted: %v", err)
+		}
+		if life.acquires != 0 || fx.remote() != 0 {
+			t.Fatalf("mismatched generation reached lifecycle or remote: acquires %d remote %d", life.acquires, fx.remote())
+		}
+	})
+
+	t.Run("lifecycle-nil-release", func(t *testing.T) {
+		fx := newColdFixture(want)
+		life := &coldLife{nilRelease: true}
+		ports, err := newColdPorts(fx.seams(), fx.handoff())
+		if err != nil {
+			t.Fatal(err)
+		}
+		service, err := newColdService(ports, life.lifecycle())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Acquire(t.Context(), want); !errors.Is(err, errColdPort) {
+			t.Fatalf("acquire without a release accepted: %v", err)
+		}
+	})
+
+	t.Run("lifecycle-refused-acquire", func(t *testing.T) {
+		fx := newColdFixture(want)
+		life := &coldLife{acquireErr: errors.New("capacity journal busy")}
+		ports, err := newColdPorts(fx.seams(), fx.handoff())
+		if err != nil {
+			t.Fatal(err)
+		}
+		service, err := newColdService(ports, life.lifecycle())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if release, err := service.Acquire(t.Context(), want); err == nil || release != nil || life.released != 0 {
+			t.Fatalf("refused acquire returned ownership: %v", err)
 		}
 	})
 
