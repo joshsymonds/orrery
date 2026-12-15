@@ -74,10 +74,14 @@ func (s *poolService) Acquire(
 	if err != nil {
 		return errors.Join(connect.NewError(connect.CodeInvalidArgument, err))
 	}
+	local := false
 	send := func(event grants.Event) error {
 		resp, respErr := acquireResponse(event)
 		if respErr != nil {
 			return respErr
+		}
+		if local && event.Grant != nil {
+			resp.GetGranted().RequestId = event.Grant.Fleet.Use.Attempt.RequestID
 		}
 		if sendErr := stream.Send(resp); sendErr != nil {
 			return fmt.Errorf("send acquire event: %w", sendErr)
@@ -92,6 +96,10 @@ func (s *poolService) Acquire(
 		}
 		if adapter, ok := s.pools.(*ShellPools); ok && adapter.Clients != nil {
 			stream.ResponseHeader().Set("Orrery-Client-Terminal", "1")
+			if adapter.Clients.Lifecycle != nil {
+				local = true
+				stream.ResponseHeader().Set("Orrery-Client-Local", grant.ClientHost)
+			}
 		}
 		err = s.acquireShell(ctx, grant, req.Msg, afterStop, send)
 	} else {

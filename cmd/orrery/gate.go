@@ -74,7 +74,8 @@ func runGate(
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	status := cli.RunWithGrant(ctx, cli.RunConfig{
-		Pools: grants,
+		Pools:       grants,
+		ClientLocal: cli.SessionClientLocal(sessionSocket),
 		Request: &v1.AcquireRequest{
 			Project:   project,
 			Pools:     definitions,

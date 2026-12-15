@@ -2108,9 +2108,16 @@ visible to Warden without an executable placement.
    A reservation that never passed the durable start check can be withdrawn. For a started lease, provide
    the node's exact observation through the custody reconciler. Unknown, mismatched and running observations
    keep the charge. If the node was unavailable during restore, reconcile again when it has evidence.
-3. A negotiated Acquire advertises `Orrery-Client-Terminal: 1`. After waiting for the child, run and gate
-   send a separate Pools Status notification on the session socket. The grant selector, exit code and stop
-   hint are untrusted. Only the private observer's authenticated event can settle the matching process,
+3. With the lifecycle installed, Acquire adds the authenticated origin host in `Orrery-Client-Local`
+   alongside `Orrery-Client-Terminal: 1` and fills the grant's existing request ID. Terminal alone
+   retains the legacy notification path. Run, gate and kindless commands use the same local exchange.
+   The original client's locked parent thread holds the Linux exec trap while the node checks the
+   `Arm` JSON request against the confirmed grant, ordered members, peer and stopped child. A refused
+   or mismatched reply kills the child before its first instruction. Detaching opens the barrier.
+   No socket, token or barrier descriptor is passed to the command. At exit, `waitid(WNOWAIT)` keeps
+   kernel status readable while `BeforeReap` posts the live binding on the same sessions socket.
+   The client checks the returned terminal record, reaps and sends only the grant selector to Status.
+   Only the private observer's authenticated event can settle the matching process,
    decision, attempt and lease. Check the journal for one result and release. If acknowledgement is missing,
    reconcile against that same attempt before doing anything that could repeat the command.
 4. To stop work, hold its member and wait for verified stop. The stop claim survives restart. Free the
