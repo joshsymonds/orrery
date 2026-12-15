@@ -7,7 +7,7 @@ function synthetic(id: string): Row {
     project:"/synthetic/"+id,host:"fixture",state:"idle",summary:"",question:"",questionHash:"",tool:"",
     changed:1,seen:0,unseen:true,archived:false,putOff:false};
 }
-const assertions = ["new window","last close","today","new","pin","many","reading positions","windows","focus","native titles",
+const assertions = ["new window","last close","explicit Inbox","today","new","pin","many","reading positions","windows","focus","native titles",
   "closed","draft recovered","server session alive"] as const;
 
 export const tabs: Scenario = {
@@ -53,6 +53,18 @@ export const tabs: Scenario = {
     await fresh.page.getByRole("button",{name:"Close tab", exact:true}).click();
     capture.assert("last close",await emptyInbox(fresh) &&
       await fresh.page.getByRole("button",{name:"Undo close"}).isVisible());
+    const freshButton = (name:string) => created.getByRole("button",{name,exact:true});
+    await freshButton("New tab").click();
+    await created.getByRole("dialog").getByRole("button",{name:"Inbox",exact:true}).click();
+    await freshButton("Window menu").click();
+    await freshButton("Pin tab").click();
+    await created.locator("[data-pinned]").waitFor();
+    capture.assert("explicit Inbox",await created.getByRole("tab",{name:/Inbox/,selected:true}).isVisible() &&
+      await created.locator("[data-tab]").count() === 1 && !await freshButton("Close tab").count());
+    await freshButton("Window menu").click();
+    await freshButton("Unpin tab").click();
+    await freshButton("Close tab").click();
+    await created.locator("[data-tab]").waitFor({state:"detached"});
     await fresh.close();
     await win.activate();
     await open("alpha");

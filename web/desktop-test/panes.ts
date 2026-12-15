@@ -280,7 +280,11 @@ async function exercisePair(c: Capture, win: InstalledWindow, tab: string) {
   const strip = other.page.locator(`.dt-tab[data-tab="${tab}"]`);
   await strip.getByLabel("Close tab").click();
   await strip.waitFor({ state: "detached" });
-  c.assert("Tab close", await strip.count() === 0 && await moved.count() === 0);
+  // The closed study is gone and its window now displays the implicit Inbox.
+  await moved.locator(".list:visible").waitFor();
+  c.assert("Tab close", await other.page.locator("[data-tab]").count() === 0 &&
+    await moved.count() === 1 && !identities.includes(await moved.getAttribute("data-surface")) &&
+    await moved.locator(".reader, [data-design-sheets]").count() === 0);
 }
 
 export const panes: Scenario = {
