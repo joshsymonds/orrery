@@ -207,7 +207,7 @@ function Said({ row, now }: { row: Row; now: number }): JSX.Element | null {
     return (
       <span class="said">
         <span class="name">{shortName(toolName(tool.name))}</span>
-        {tool.input !== "" && ` ${toolSummary(tool.name, tool.input)}`}
+        {tool.input !== "" && ` ${toolSummary(tool.name, tool.input, "preview")}`}
         {tool.start > 0 && ` · ${clockText(now - tool.start)}`}
       </span>
     );

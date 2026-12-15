@@ -165,7 +165,7 @@ export function SecondLine({ row, now }: { row: Row; now: number }): JSX.Element
     return (
       <div class={line}>
         <span class="name">{shortName(toolName(tool.name))}</span>
-        {tool.input !== "" && ` ${toolSummary(tool.name, tool.input)}`}
+        {tool.input !== "" && ` ${toolSummary(tool.name, tool.input, "preview")}`}
         {tool.start > 0 && ` · ${clockText(now - tool.start)}`}
       </div>
     );

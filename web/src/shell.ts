@@ -13,14 +13,38 @@ export function toolName(tool: string): string {
 // drop trailing arguments, redirections or a second command.
 const launcher = /^(?:\/[^\s'"]+\/)?(?:ba|da|z|k)?sh\s+-(?:l?c|cl)\s+/;
 
-export function toolSummary(tool: string, input: string): string {
+// A Codex argument can alternate between single- and double-quoted fragments.
+// Decode one layer of literal quoting, leaving the inner script untouched.
+// Activity and dock previews may stop in the middle of a quoted fragment.
+export function toolSummary(tool: string, input: string, source: "full" | "preview" = "full"): string {
   if (tool !== "commandExecution") return input;
   const prefix = launcher.exec(input);
   if (!prefix) return input;
   const script = input.slice(prefix[0].length);
-  if (/^'[^']*(?:(?:'\\''|'"'"')[^']*)*'$/.test(script)) {
-    return script.slice(1, -1).replace(/'\\''|'"'"'/g, "'") || input;
+  let quote = "";
+  let command = "";
+  for (let i = 0; i < script.length; i++) {
+    const ch = script[i];
+    if (ch === quote) {
+      quote = "";
+    } else if (!quote && (ch === "'" || ch === '"')) {
+      quote = ch;
+    } else if (quote === "'") {
+      command += ch;
+    } else if (ch === "\\") {
+      const next = script[++i];
+      if (next === undefined) return source === "preview" && command ? command + "…" : input;
+      if (next === "\n") continue;
+      // Inside double quotes a backslash before an ordinary letter stays literal.
+      if (quote && !['"', "\\", "$", "`"].includes(next)) command += "\\";
+      command += next;
+    } else if (quote ? ch === "$" || ch === "`" : !/[\w./:-]/.test(ch)) {
+      return input;
+    } else {
+      command += ch;
+    }
   }
-  if (/^"[^"\\$`]+"$/.test(script)) return script.slice(1, -1);
-  return /^[\w./:-]+$/.test(script) ? script : input;
+  if (!command) return input;
+  if (quote) return source === "preview" ? command + "…" : input;
+  return command;
 }

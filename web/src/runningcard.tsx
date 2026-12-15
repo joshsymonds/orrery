@@ -153,7 +153,7 @@ export function RunningCard({ thing, now }: { thing: RunningThing; now: number }
             <div class="line tool call running" data-shape="line">
               <Icon name={toolIcon(tool)} />
               <b>{toolName(tool)}</b>
-              <span class="in">{toolSummary(tool, rest.join(" "))}</span>
+              <span class="in">{toolSummary(tool, rest.join(" "), "preview")}</span>
               <span class="running-mark">{ran}</span>
             </div>
           ) : (

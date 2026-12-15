@@ -264,3 +264,19 @@ test("Shapes: an engine round-0 prompt draws one EngineFold Engine line named by
     },
   );
 });
+
+test("Codex rows hide the quoted launcher until expanded and keep the exact invocation and output", async () => {
+  const input = String.raw`/run/current-system/sw/bin/zsh -lc "git status --short && echo 'foo' && printf \"%s\\n\" 'bar'"`;
+  const command = String.raw`git status --short && echo 'foo' && printf "%s\n" 'bar'`;
+  const item = call("commandExecution", input);
+  await withDom(<ToolLine item={item} result={resultOf("c1", "foo\nbar")} running={false} query="" current={-1} />, async (root) => {
+    const line = root.querySelector("button")!;
+    assert.equal(line.querySelector("b")?.textContent, "Shell");
+    assert.equal(line.querySelector(".in")?.textContent, command);
+    await clickControl(line);
+    assert.equal(line.querySelector(".invocation")?.textContent, input);
+    assert.equal(root.querySelector(".result")?.textContent, "foo\nbar");
+    await clickControl(line);
+    assert.equal(line.querySelector(".in")?.textContent, command);
+  });
+});

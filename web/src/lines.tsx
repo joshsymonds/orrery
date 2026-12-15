@@ -88,7 +88,7 @@ export function ToolLine({
       <b>{compact?.name ?? toolName(item.tool)}</b>
       <span class={expanded ? "in invocation" : "in"}>
         {compact === null ? (
-          <MarkedText text={expanded ? called : toolSummary(item.tool, called)} query={query} current={inputCurrent} />
+          <MarkedText text={expanded ? called : toolSummary(item.tool, called, item.command ? "full" : "preview")} query={query} current={inputCurrent} />
         ) : (
           <MarkedText text={compact.words} query={query} current={-1} />
         )}

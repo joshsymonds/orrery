@@ -974,7 +974,7 @@ export function BlockedLine({ item }: { item: ConversationItem }): JSX.Element {
       <b>blocked</b>
       <span class="turn">{elapsed(Number(item.blockedSeconds))}</span>
       <span class="name">{toolName(item.tool)}</span>
-      {isShell(item.tool) ? <code class="arg">{toolSummary(item.tool, item.input)}</code> : <span class="arg">{item.input}</span>}
+      {isShell(item.tool) ? <code class="arg">{toolSummary(item.tool, item.input, "preview")}</code> : <span class="arg">{item.input}</span>}
       <span class="end">{elapsed(Number(item.seconds))}</span>
     </div>
   );

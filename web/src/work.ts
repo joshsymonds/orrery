@@ -161,7 +161,7 @@ function callLineOf(call: BlockingCall): ActivityLine {
     key: `call:${call.toolUseId}`,
     type: "call",
     who: toolName(call.tool),
-    what: toolSummary(call.tool, call.label),
+    what: toolSummary(call.tool, call.label, "preview"),
     doing: "",
     started: Number(call.start),
     mono: isShell(call.tool),

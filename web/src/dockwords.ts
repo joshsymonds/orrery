@@ -118,7 +118,7 @@ function running(word: string, facts: DockFacts, clockText: string): StateLine {
     tone: "working",
     word,
     tool: shortTool(facts.tool),
-    what: facts.tool?.arg ? toolSummary(facts.tool.name, facts.tool.arg) : "thinking",
+    what: facts.tool?.arg ? toolSummary(facts.tool.name, facts.tool.arg, "preview") : "thinking",
     clock: clockText,
     control: "interrupt",
   };
