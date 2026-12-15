@@ -42,8 +42,10 @@ For a single launch, set `ORRERY_URL` to override the file and
 `default`). Use a distinct profile per login even on the same service.
 The app isolates storage by origin and profile under that config directory.
 If access fails, restore connectivity or login access, then select Reconnect.
-Links to other sites are blocked. Open trusted external destinations
-separately in your browser.
+Click a web link in a conversation to open it in your default browser.
+Middle-click and keyboard activation work too. Orrery keeps your conversation
+open and blocks automatic popups, links containing login credentials and
+non-web destinations.
 
 ## Update and roll back
 

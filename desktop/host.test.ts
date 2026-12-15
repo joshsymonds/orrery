@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { appId, version, type Command, type HostEvent, type Workspace } from "../web/src/desktop/contracts";
-import { Authority, allowedResource, serviceOrigin } from "./authority";
+import { Authority, allowedResource, browserURL, serviceOrigin } from "./authority";
 import { Windows } from "./windows";
 
 const profile = { service: "https://service.test", profile: "work" };
@@ -18,6 +18,16 @@ test("DesktopHost top level authority", () => {
   assert.equal(ledger.admit(sender, { ...command, path: "/tmp" }), false);
   assert.ok(ledger.admit(sender, command));
   assert.equal(ledger.admit(sender, command), false);
+});
+
+test("DesktopHost browser handoff allows only credential-free web links", () => {
+  for (const url of ["http://192.0.2.1:19423/?split#current", "https://example.org/a%20b?x=1&y=2#part"]) {
+    assert.equal(browserURL(url), url);
+  }
+  for (const url of [null, {}, "//example.org", "file:///tmp/file", "data:text/plain,hi", "javascript:void(0)",
+    "mailto:test@example.org", "orrery:retry", "https://user:secret@example.org/", "https://", "blob:https://example.org/id"]) {
+    assert.equal(browserURL(url), null);
+  }
 });
 
 test("DesktopHost rejected navigation", () => {

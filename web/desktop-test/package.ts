@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
@@ -9,7 +9,7 @@ import type { Scenario } from "./api";
 const assertions = [
   "clean flake build", "private installation", "desktop entry launch", "authorized device",
   "foreign link refused", "foreign frame refused", "denied workspace hidden", "reconnected",
-  "browser layout", "browser access", "rollback",
+  "browser layout", "browser access", "rollback", "browser handoff",
 ] as const;
 
 // Exercise the server's device guard independently of the UI's error display.
@@ -46,7 +46,16 @@ const scenario: Scenario = {
       existsSync(join(profile, "share/icons/hicolor/scalable/apps", appId + ".svg")));
     console.log(executable, version);
 
+    // Intercept Linux browser dispatch inside the disposable test profile.
+    // No destination should reach the machine's real browser in a capture.
+    const bin = mkdtempSync(join(tmpdir(), "browser-"));
+    const log = join(bin, "opened");
+    writeFileSync(log, "");
+    writeFileSync(join(bin, "xdg-open"), '#!/bin/sh\nprintf "%s\\n" "$@" >> "' + log + '"\n', { mode: 0o700 });
+    const path = process.env.PATH;
+    process.env.PATH = bin + ":" + path;
     const { page } = await installed.launch("package");
+    process.env.PATH = path;
     const strip = page.locator(".dt-bar");
     await strip.waitFor();
     assert("desktop entry launch", new URL(page.url()).origin === service.origin &&
@@ -88,6 +97,30 @@ const scenario: Scenario = {
       (await installed.windows()).length === 1 && await access(page) === 200);
     assert("foreign frame refused", refused && page.frames().length === 1 &&
       !navigations.some(url => url.startsWith("https://foreign.invalid")));
+
+    const url = "http://192.0.2.1:19423/?view=demo&n=2#split";
+    const second = "https://example.org/path?q=one%20two#more";
+    await service.seed([{
+      kind: "session", id: "links", key: "session:links", archiveId: "links", archiveKind: "headless",
+      label: "Links", project: "/work/orrery", host: "local", state: "idle", summary: "Browser handoff",
+      question: "", questionHash: "", tool: "", changed: 1, seen: 0, unseen: true, archived: false, putOff: false,
+    }]);
+    await service.stream("links", "[**Open preview**](" + url + ") and " + second);
+    await page.locator('[data-key="session:links"] .title').click();
+    const preview = page.getByRole("link", { name: "Open preview" });
+    const beforeLink = page.url();
+    await page.exposeFunction("openedLinks", () => readFileSync(log, "utf8"));
+    const waitFor = (n: number) => page.waitForFunction(async count =>
+      (await (window as Window & { openedLinks(): Promise<string> }).openedLinks()).trim().split("\n").filter(Boolean).length >= count, n);
+    await preview.evaluate(el => (el as HTMLElement).click());
+    await preview.click();
+    await waitFor(1);
+    await page.getByRole("link", { name: second }).click({ button: "middle" });
+    await waitFor(2);
+    await preview.press("Enter");
+    await waitFor(3);
+    assert("browser handoff", readFileSync(log, "utf8") === [url, second, url, ""].join("\n") &&
+      page.url() === beforeLink && (await installed.windows()).length === 1 && await preview.isVisible());
 
     await service.authorize(device!, false);
     // Navigate via the page's ordinary registration path. The host replaces

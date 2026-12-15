@@ -22,6 +22,17 @@ if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
       },
     };
     contextBridge.exposeInMainWorld("orreryDesktop", bridge);
+    // Handle real anchor activations in the isolated world. Leave scripted
+    // popups blocked and expose no browser-launch method to the page.
+    function openLink(event: MouseEvent) {
+      if (!event.isTrusted || event.defaultPrevented || event.button !== (event.type === "auxclick" ? 1 : 0)) return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!(link instanceof HTMLAnchorElement) || link.target !== "_blank" || link.hasAttribute("download")) return;
+      event.preventDefault();
+      ipcRenderer.send("orrery:open-link", link.href);
+    }
+    window.addEventListener("click", openLink);
+    window.addEventListener("auxclick", openLink);
     window.addEventListener("DOMContentLoaded", () => {
       const style = document.createElement("style");
       style.textContent = ".dt-bar .dt-space { -webkit-app-region: drag; }";

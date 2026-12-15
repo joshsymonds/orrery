@@ -10,6 +10,15 @@ export function serviceOrigin(input: string): string {
   return url.origin;
 }
 
+// Validate the destination again in the host. Only hand ordinary web URLs
+// to the system browser. In particular, never dispatch a local URI scheme.
+export function browserURL(input: unknown): string | null {
+  if (typeof input !== "string" || !URL.canParse(input)) return null;
+  const url = new URL(input);
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password) return null;
+  return url.href;
+}
+
 export function allowedResource(service: string, input: string, type: string): boolean {
   if (!URL.canParse(input)) return false;
   const url = new URL(input);

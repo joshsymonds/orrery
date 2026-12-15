@@ -1,9 +1,9 @@
-import { app, BrowserWindow, ipcMain, Menu, session, type WebFrameMain } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, session, shell, type WebFrameMain } from "electron";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appId, type Command, type HostEvent, type Profile, type Scope, type Sender, type Workspace } from "../web/src/desktop/contracts";
-import { allowedResource, serviceOrigin } from "./authority";
+import { allowedResource, browserURL, serviceOrigin } from "./authority";
 import * as state from "./state";
 import { Windows, type NativeWindow } from "./windows";
 
@@ -127,6 +127,12 @@ async function run() {
   }
   ipcMain.on("orrery:scope", event => {
     event.returnValue = trusted(event.senderFrame, event.sender) ? views.get(event.sender.id)?.scope ?? null : null;
+  });
+  ipcMain.on("orrery:open-link", (event, href: unknown) => {
+    const web = event.sender;
+    if (!views.get(web.id)?.access.authorized || !trusted(event.senderFrame, web)) return;
+    const url = browserURL(href);
+    if (url) void shell.openExternal(url).catch(() => console.warn("Cannot open the default browser."));
   });
   ipcMain.handle("orrery:command", async (event, value) => {
     const web = event.sender;
