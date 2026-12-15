@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	ft "github.com/joshsymonds/orrery/internal/fleettransport"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -206,8 +207,8 @@ func (s occurrenceStore) ports(work fi.Work, host fleet.Authority, preparing boo
 		return fi.ApprovalPorts{}, fmt.Errorf("pin build binding: %w", err)
 	}
 	return fi.ApprovalPorts{
-		BindingSHA256: digest,
-		Startup:       s.startup, Jobs: s, Binding: fixed.Peer.Binding,
+		Scoped: true, BindingSHA256: digest,
+		Startup: s.startup, Jobs: s, Binding: fixed.Peer.Binding,
 		Scope: func(ctx context.Context, req *fv.FleetRequest, job Occurrence) (fi.Scope, error) {
 			if !proto.Equal(req, work.Request) || job.Checkout != work.Binding.Checkout ||
 				!slices.Equal(job.Edits, work.Binding.Selection.Edits) ||
@@ -221,7 +222,11 @@ func (s occurrenceStore) ports(work fi.Work, host fleet.Authority, preparing boo
 			if _, err = enginehost.FleetOccurrenceSource(ctx, host, work.Binding, work.Profile); err != nil {
 				return fi.Scope{}, fi.ErrApprovalStale
 			}
+			if !s.currentPolicy(ctx, req.Pins) {
+				return fi.Scope{}, fi.ErrApprovalStale
+			}
 			scope := work.Scope
+			scope.Outputs = work.Profile.Outputs
 			if preparing && work.Preparing {
 				// Publication under this grant must not change its own approval.
 				scope.Objects = slices.DeleteFunc(
@@ -250,22 +255,8 @@ func (s occurrenceStore) send(
 		return fmt.Errorf("deployment before disclosure: %w", err)
 	}
 	ports.Connection = s.connect(ctx, host.Name)
-	ports.Intent = func(call context.Context, key ft.Key) (ft.Intent, error) {
-		live, readErr := service.Intent(call, in.Plan.Fence)
-		history, historyErr := service.Store.ReadFleetHistory(call, key.RequestID)
-		if live.Binding.Selection.RequiredProfile == "" {
-			live.Binding.Selection.RequiredProfile = work.Binding.Selection.RequiredProfile
-		}
-		if readErr != nil || historyErr != nil || history.ValidateLinks() != nil || live.Route != in.Route ||
-			!sameInstalledBinding(live.Binding, work.Binding) ||
-			!proto.Equal(history.Request, work.Request) {
-			return ft.Intent{}, fi.ErrApprovalStale
-		}
-		owner, _ := store.FleetOwner(history)
-		if !ft.MatchesGrant(in.Plan.Fence, ft.GrantAt(history, owner)) {
-			return ft.Intent{}, fi.ErrApprovalStale
-		}
-		return live, nil
+	ports.Intent = func(call context.Context, _ ft.Key) (ft.Intent, error) {
+		return service.currentOccurrence(call, work, in.Plan.Fence, in.Route)
 	}
 	if err = ports.Send(ctx, deployment, in.Plan.Fence); err != nil {
 		return fmt.Errorf("send site approval: %w", err)
@@ -285,4 +276,51 @@ func builderTool(tool ft.ToolConfig, work fi.Work) bool {
 	return tool.Entry == work.Request.Pins.ToolEntry && tool.LockSHA256 == work.Request.Pins.LockSha256 &&
 		proto.Equal(tool.Runner, work.Binding.Runner) &&
 		tool.TrustDomain != ""
+}
+
+// Delivery and journal reconstruction must use the same live selection.
+// The manifest digest distinguishes preparation from promoted execution.
+func (service ReleasePolicy) currentOccurrence(
+	ctx context.Context,
+	work fi.Work,
+	fence *wire.Fence,
+	route fleet.Route,
+) (ft.Intent, error) {
+	live, err := service.Intent(ctx, fence)
+	if err != nil || live.CancelRequested || live.Route != route || !proto.Equal(live.Plan.Fence, fence) ||
+		!ft.MatchesGrant(fence, live.Grant) || !proto.Equal(live.Grant.Request, work.Request) {
+		return ft.Intent{}, fi.ErrApprovalStale
+	}
+	digest, err := ft.ManifestSHA256(live.Plan.Manifest)
+	if err != nil || digest != fence.ManifestSha256 || !proto.Equal(live.Plan.Manifest.Pins, work.Request.Pins) {
+		return ft.Intent{}, fi.ErrApprovalStale
+	}
+	if live.Binding.Selection.RequiredProfile == "" {
+		live.Binding.Selection.RequiredProfile = work.Binding.Selection.RequiredProfile
+	}
+	if !sameInstalledBinding(live.Binding, work.Binding) {
+		return ft.Intent{}, fi.ErrApprovalStale
+	}
+	if !service.liveGrant(ctx, work, fence) {
+		return ft.Intent{}, fi.ErrApprovalStale
+	}
+	return live, nil
+}
+
+func (service ReleasePolicy) liveGrant(ctx context.Context, work fi.Work, fence *wire.Fence) bool {
+	history, err := service.Store.ReadFleetHistory(ctx, fence.RequestId)
+	if err != nil || history.ValidateLinks() != nil || !proto.Equal(history.Request, work.Request) {
+		return false
+	}
+	owner, _ := store.FleetOwner(history)
+	return ft.MatchesGrant(fence, ft.GrantAt(history, owner))
+}
+
+func (s occurrenceStore) currentPolicy(ctx context.Context, pins *fv.FleetPins) bool {
+	policy, err := s.readers.policy(ctx, s.readers.accepted.Runtime.Commit)
+	if err != nil {
+		return false
+	}
+	pin, catalog, err := policy.Pins()
+	return err == nil && proto.Equal(pin, pins.Policy) && proto.Equal(catalog, pins.Capabilities)
 }

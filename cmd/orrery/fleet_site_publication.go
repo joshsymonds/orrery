@@ -121,7 +121,7 @@ func (s sitePublication) reconstruct(
 	if err != nil || !record.Binding.Matches(peer) || !record.Deployment.Eligible || s.journal == nil {
 		return fi.SiteWork{}, ft.Grant{}, fi.ErrApprovalAbsent
 	}
-	ports := fi.SiteApprovals{Startup: s.startup, Binding: record.Binding,
+	ports := fi.SiteApprovals{Worker: &record, Startup: s.startup, Binding: record.Binding,
 		Current: func(call context.Context, fence *wire.Fence) (ft.Grant, string, error) {
 			read, readErr := s.journal(call, ft.Key{RequestID: fence.GetRequestId(), AttemptID: fence.GetAttemptId()})
 			intent = read.Intent
@@ -154,7 +154,8 @@ func (s sitePublication) derive(
 	evidence fi.OccurrenceEvidence,
 ) (fi.SiteWork, error) {
 	req := in.Grant.Request
-	if in.Plan.Manifest == nil || !slices.Equal(in.Binding.Files, evidence.Files) {
+	if !approvedManifest(in) ||
+		!slices.Equal(in.Binding.Files, evidence.Files) {
 		return fi.SiteWork{}, fi.ErrApprovalStale
 	}
 	site, err := s.projection(ctx, record, req, evidence)
@@ -199,10 +200,9 @@ func (s sitePublication) projection(
 	if err != nil || !local.matches(req, evidence, worker) {
 		return fi.SiteWork{}, fi.ErrApprovalStale
 	}
-	repo := req.Keys[0].GetRepository()
-	project, err := record.Policy.Project(local.Authority, repo)
+	project, err := local.selectedProject(record, req)
 	if err != nil {
-		return fi.SiteWork{}, fmt.Errorf("worker project: %w", err)
+		return fi.SiteWork{}, err
 	}
 	binding := siteBinding(req, evidence, project)
 	fresh, profile, err := local.Resolution.BindApprovedProfile(binding)
@@ -310,6 +310,12 @@ func (s sitePublication) buildSite(ctx context.Context, req fi.BuildRequest, pas
 		}
 		return s.current(ctx, read.Intent.Grant, req.Route)
 	}
+	return s.passiveBuild(ctx, req)
+}
+
+func (s sitePublication) passiveBuild(ctx context.Context, req fi.BuildRequest) (fi.SiteWork, error) {
+	fence := req.Fence
+	id := req.Scope.Request.GetRequestId()
 	deployment, err := s.startup.Current(ctx)
 	if err != nil {
 		return fi.SiteWork{}, fmt.Errorf("read site approval: %w", err)
@@ -330,7 +336,10 @@ func (s sitePublication) buildSite(ctx context.Context, req fi.BuildRequest, pas
 	if err != nil {
 		return fi.SiteWork{}, fmt.Errorf("read site approval: %w", err)
 	}
-	site.Job.Scope = evidence.Scope
+	site, err = record.RestorePreparation(site, evidence, req.Scope.Request, saved.Fence)
+	if err != nil {
+		return fi.SiteWork{}, fmt.Errorf("read preparation: %w", err)
+	}
 	return site, nil
 }
 
@@ -343,8 +352,15 @@ func (s sitePublication) buildLimits(
 	evidence fi.OccurrenceEvidence,
 	local fi.Limits,
 ) (fi.Limits, error) {
-	rule, err := project.Select(req.Argv)
-	if err != nil || len(evidence.Tools) == 0 || s.tools.Release == nil || evidence.BindingSHA256 == "" {
+	rule := fi.Rule{Limits: local}
+	if project.CommonDir != "" {
+		var err error
+		rule, err = project.Select(req.Argv)
+		if err != nil {
+			return fi.Limits{}, fi.ErrApprovalStale
+		}
+	}
+	if len(evidence.Tools) == 0 || s.tools.Release == nil || evidence.BindingSHA256 == "" {
 		return fi.Limits{}, fi.ErrApprovalAbsent
 	}
 	manifest, err := s.tools.ReleasedTools(ctx, evidence.Deployment.Commit, req.Pins)
@@ -352,7 +368,7 @@ func (s sitePublication) buildLimits(
 		return fi.Limits{}, fmt.Errorf("read disclosure: %w", err)
 	}
 	limits := rule.Limits
-	limits.Tools = evidence.Tools
+	limits.Tools = evidence.ToolLimits(manifest)
 	if !manifest.Permitted(rule.Limits, limits, local) {
 		return fi.Limits{}, fi.ErrApprovalStale
 	}
@@ -456,4 +472,26 @@ func siteBinding(req *fv.FleetRequest, evidence fi.OccurrenceEvidence, project f
 			Edits:           evidence.Edits,
 		},
 	}
+}
+
+func approvedManifest(in ft.Intent) bool {
+	digest, err := ft.ManifestSHA256(in.Plan.Manifest)
+	return err == nil && digest == in.Plan.Fence.GetManifestSha256() &&
+		proto.Equal(in.Plan.Manifest.Pins, in.Grant.Request.GetPins())
+}
+
+func (local localDeployment) selectedProject(record workerRecord, req *fv.FleetRequest) (fi.Project, error) {
+	repo := req.Keys[0].GetRepository()
+	if len(record.Policy.Projects) > 0 {
+		project, err := record.Policy.Project(local.Authority, repo)
+		if err != nil {
+			return fi.Project{}, fmt.Errorf("worker project: %w", err)
+		}
+		return project, nil
+	}
+	project := fi.Project{Origin: local.Authority, Repository: repo, Source: req.Pins.Source}
+	if project.Source == fv.FleetSource_FLEET_SOURCE_INSTALLED {
+		project.Release.Commit = req.Pins.Declaration.GetCommit()
+	}
+	return project, nil
 }

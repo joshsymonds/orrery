@@ -2,6 +2,7 @@ package fleetinstall
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -154,9 +155,10 @@ const ApprovalProtocol = "orrery-occurrence/1"
 // are tree-relative. Checkout, source bytes, secrets, host mappings and policy
 // remain private. JobSHA256 binds the original private record to this scope.
 type OccurrenceEvidence struct {
-	BindingSHA256                       string   `json:"bindingSha256,omitempty"`
-	Files                               []string `json:"files,omitempty"`
-	Tools                               []string `json:"tools,omitempty"`
+	Projection                          json.RawMessage `json:"projection,omitempty"`
+	BindingSHA256                       string          `json:"bindingSha256,omitempty"`
+	Files                               []string        `json:"files,omitempty"`
+	Tools                               []string        `json:"tools,omitempty"`
 	Comparison                          string
 	Minimum                             fleet.Dimensions
 	Edits                               []fleet.Edit
@@ -182,6 +184,7 @@ type ApprovalConnection interface {
 // Intent reads only a currently authorized durable attempt, including its
 // original fence. Neither observation nor successful delivery starts work.
 type ApprovalPorts struct {
+	Scoped        bool
 	BindingSHA256 string
 	Startup       StartupSources
 	Jobs          DurableOccurrences
@@ -213,7 +216,7 @@ func (p ApprovalPorts) Observe(ctx context.Context, id string) (OccurrenceEviden
 	if err != nil {
 		return OccurrenceEvidence{}, err
 	}
-	if req.RequestId != id || !job.matchesDeployment(deployment, digest) {
+	if req.RequestId != id || !job.matchesDeployment(deployment, digest) || p.Scoped && !job.allowsCommand(req) {
 		return OccurrenceEvidence{}, ErrApprovalStale
 	}
 	scope, err := p.Scope(ctx, req, job.Occurrence)
@@ -267,8 +270,18 @@ func (p ApprovalPorts) Send(ctx context.Context, expected DeploymentID, fence *w
 	if !evidence.validScope(expected) || intent.Route == (fleet.Route{}) || evidence.RequestSHA256 != digest {
 		return ErrApprovalStale
 	}
-	evidence.Route = intent.Route
+	if projectErr := p.bindIntent(&evidence, intent); projectErr != nil {
+		return projectErr
+	}
 	return p.deliver(ctx, evidence, fence)
+}
+
+func (p ApprovalPorts) bindIntent(evidence *OccurrenceEvidence, intent fleettransport.Intent) error {
+	evidence.Route = intent.Route
+	if p.Scoped {
+		return ProjectOccurrence(evidence, intent.Grant, intent.Plan.Fence)
+	}
+	return nil
 }
 
 func (p ApprovalPorts) deliver(ctx context.Context, evidence OccurrenceEvidence, fence *wire.Fence) error {
@@ -281,6 +294,12 @@ func (p ApprovalPorts) deliver(ctx context.Context, evidence OccurrenceEvidence,
 	}
 	if !p.Binding.Matches(peer) || ctx.Err() != nil {
 		return ErrApprovalStale
+	}
+	if p.Scoped {
+		fresh, readErr := p.Observe(ctx, evidence.RequestID)
+		if readErr != nil || fresh.JobSHA256 != evidence.JobSHA256 {
+			return ErrApprovalStale
+		}
 	}
 	// Negotiation can block across cancellation or generation rotation.
 	if checkErr := p.recheck(ctx, evidence, fence); checkErr != nil {
@@ -362,6 +381,7 @@ func (evidence OccurrenceEvidence) Digest(fence *wire.Fence) (string, error) {
 // paths locally. Current reads the live grant and expected Digest from the authenticated journal.
 // The result still goes through Site.Current at each phase.
 type SiteApprovals struct {
+	Worker  *WorkerRecord
 	Startup StartupSources
 	Binding FixedBinding
 	Current func(context.Context, *wire.Fence) (fleettransport.Grant, string, error)
@@ -425,6 +445,20 @@ func (s SiteApprovals) Reconstruct(
 	if err != nil {
 		return SiteWork{}, err
 	}
+	return s.reconstructGrant(ctx, peer, evidence, fence, grant)
+}
+
+func (s SiteApprovals) reconstructGrant(
+	ctx context.Context,
+	peer FixedBinding,
+	evidence OccurrenceEvidence,
+	fence *wire.Fence,
+	grant fleettransport.Grant,
+) (SiteWork, error) {
+	proof, err := s.fixedScope(ctx, evidence, fence, grant)
+	if err != nil {
+		return SiteWork{}, err
+	}
 	work, err := s.Local(ctx, evidence)
 	if err != nil {
 		return SiteWork{}, fmt.Errorf("local restrictions: %w", err)
@@ -435,13 +469,21 @@ func (s SiteApprovals) Reconstruct(
 		!evidence.Scope.permitted(work.Local.Limits) {
 		return SiteWork{}, ErrApprovalStale
 	}
+	if proof.canonical != "" && len(work.Deployment.Projects) == 0 {
+		projection, decodeErr := proof.Projection()
+		if decodeErr != nil {
+			return SiteWork{}, decodeErr
+		}
+		work.fixed = &projection
+	}
 	work.Job.Scope = evidence.Scope
 	return work, nil
 }
 
 func (s Scope) permitted(limits Limits) bool {
+	allows := limits.checker()
 	for _, pin := range s.Objects {
-		if !limits.permits(pin) {
+		if !allows(pin) {
 			return false
 		}
 	}

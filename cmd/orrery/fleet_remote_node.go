@@ -104,7 +104,7 @@ func (state WorkerState) record() (workerRecord, error) {
 	}
 	expected := current.Deployment.Expected
 	pins := current.Deployment.Pins
-	policy, catalog, err := current.Policy.Pins()
+	policy, catalog, err := current.PolicyPins()
 	if err != nil || !current.Binding.Valid() || expected.ServiceIdentity != current.Binding.Owner ||
 		!expected.Node || !expected.Local || expected.Name != state.Name || current.Binding.Controller.Name != state.Controller ||
 		!proto.Equal(policy, pins.Policy) || !proto.Equal(catalog, pins.Capabilities) {

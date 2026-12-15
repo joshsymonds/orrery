@@ -1748,6 +1748,15 @@ handlers cannot replace the installation or verifier.
 
 ### Occurrence issuance and recovery
 
+Authentication identifies the two fixed services on the restricted relay. Deployment
+binds an independently installed generation to the release, full service policy digest,
+work policy and catalog pins, and destination machine. Neither step grants disclosure.
+The controller retains every project and verifies the complete policy, authorized
+repository, release, exact command vector and source against the durable job. A scoped
+worker needs its own protected deployment pins, catalog, approved declaration and
+local restrictions. Where a complete policy is installed, its recomputed pins still
+have to match.
+
 With a verified deployment generation, the ingress resolves the original producer row,
 authenticated origin and workspace before submission. It publishes a private immutable
 `approval-<key>.json` containing the deterministic request, original invocation selectors and
@@ -1764,8 +1773,17 @@ restricted worker service. Delivery follows the durable save and precedes acquis
 of the bootstrap marker, whose owner already requires local approval. It negotiates `orrery-occurrence/1` on that connection. A
 different session or unsupported version requires fresh authorization. The fixed worker
 reads the live grant and expected evidence digest separately from the authenticated
-journal and rebuilds the job with its own installed project, tool and route restrictions
-and machine observations. It stores the scoped evidence and fence under a key including
+journal. The digest covers the canonical `orrery-scoped-occurrence/1` selection,
+deployment commitment and exact fence. Repository identity and private build selectors
+are committed by digest. The approval carries the selected command, revisions, logical
+objects and outputs. Tool path commitments are checked against the released manifest.
+Other projects, checkout directories, private limits and redaction strings stay local.
+
+At every phase the worker checks the selection against its independently installed
+facts, route, measurements, tools, devices, cache policy and output and dump limits.
+Missing or changed scoped proof leaves the route unavailable. A passive receipt read
+can verify earlier production without consulting the live journal or starting work.
+The worker stores the scoped evidence and fence under a key including
 the generation, request, attempt and manifest digest. Preparation and execution on the
 same attempt have distinct fences. Reuse still requires the independently verified
 original preparation receipt and a current grant.

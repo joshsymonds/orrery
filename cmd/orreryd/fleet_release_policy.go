@@ -205,8 +205,8 @@ func (r releaseReader) authorizeEndpoint(
 			return r.jobs.send(call, r.ReleasePolicy, work, ep.Host, in)
 		}
 		policy.ApprovalDigest = func(call context.Context, fence *wire.Fence, route fleet.Route) (string, error) {
-			intent, err := r.Intent(call, fence)
-			if err != nil || intent.Route != route {
+			intent, err := r.currentOccurrence(call, work, fence, route)
+			if err != nil || !proto.Equal(fence.Machine, ep.Host.Machine) {
 				return "", fleet.ErrStaleRuling
 			}
 			ports, err := r.jobs.ports(work, ep.Host, intent.Plan.Manifest.GetTool() == nil)
@@ -218,6 +218,9 @@ func (r releaseReader) authorizeEndpoint(
 				return "", fmt.Errorf("observe approval: %w", err)
 			}
 			evidence.Route = route
+			if err := fleetinstall.ProjectOccurrence(&evidence, intent.Grant, fence); err != nil {
+				return "", fmt.Errorf("project occurrence: %w", err)
+			}
 			return evidence.Digest(fence)
 		}
 	}
