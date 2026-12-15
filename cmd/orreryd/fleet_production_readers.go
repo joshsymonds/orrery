@@ -467,6 +467,6 @@ func productionController(
 		SSHExecutable: out.SSHExecutable,
 		Exchange:      out.SpotExchange,
 	}
-	out.installProof(ctx, state, connections)
+	installProof(ctx, state, &out, connections)
 	return out, nil
 }

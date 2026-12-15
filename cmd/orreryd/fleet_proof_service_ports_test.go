@@ -198,9 +198,10 @@ func TestFleetR12_ProofServicePorts(t *testing.T) {
 		out := ControllerServices{Unavailable: make(map[string]error)}
 		out.PrivateRoot = "ordinary"
 		out.Proof = &enginehost.ProofInstallation{}
-		out.installProof(
+		installProof(
 			ctx,
 			state,
+			&out,
 			ProductionConnections{
 				Exercise: func(context.Context, ControllerState, InstalledServices) (ProofServicePorts, error) {
 					ports, _ := build(t)

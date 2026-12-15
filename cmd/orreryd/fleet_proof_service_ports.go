@@ -49,9 +49,10 @@ type ProofEffect func(context.Context, fleetproof.Intervention) (*v1.ProofObserv
 
 // installProof is optional. An explicitly requested but incomplete composition
 // cannot fall back to an unrelated installation or disable ordinary services.
-func (out *ControllerServices) installProof(
+func installProof(
 	ctx context.Context,
 	state ControllerState,
+	out *ControllerServices,
 	connections ProductionConnections,
 ) {
 	if connections.Exercise == nil {
@@ -68,10 +69,11 @@ func (out *ControllerServices) installProof(
 }
 
 func (p ProofServicePorts) install(ctx context.Context, state ControllerState) (*enginehost.ProofInstallation, error) {
-	if ctx.Err() != nil || fleetinstall.Missing(state.Clock) || state.StateDir == "" || fleetinstall.Missing(p.Collection) ||
-		p.Transaction == nil || p.Effect == nil ||
-		p.Deliver == nil ||
-		fleetinstall.Missing(p.Verifier) {
+	if ctx.Err() != nil || fleetinstall.Missing(state.Clock) || state.StateDir == "" {
+		return nil, fleetproof.ErrUnavailable
+	}
+	if fleetinstall.Missing(p.Collection) || p.Transaction == nil || p.Effect == nil ||
+		p.Deliver == nil || fleetinstall.Missing(p.Verifier) {
 		return nil, fleetproof.ErrUnavailable
 	}
 	p.Plans = snapshotPlans(p.Plans)
