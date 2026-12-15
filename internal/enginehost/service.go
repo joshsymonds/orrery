@@ -169,7 +169,7 @@ func Serve(
 // NewHandler returns the handler that ServeWith serves: a mux that answers each service that cfg describes, Hosts and
 // the client inbox's Devices and Inbox included, with the nil rules and the options that ServeWith documents.
 func NewHandler(cfg ServeConfig) http.Handler {
-	mux := newServiceMux(cfg)
+	mux := newServiceMux(cfg, false)
 	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(&hostsService{fleet: cfg.Fleet}, cfg.Options...)
 	mux.Handle(hostsPath, hostsHandler)
 	mountClientInbox(mux, cfg.ClientInbox, cfg.Options)
@@ -181,18 +181,18 @@ func NewHandler(cfg ServeConfig) http.Handler {
 // NewHandler builds without Hosts, Devices, Inbox, FleetProofControl or FleetReceipts. These are served only on the
 // controller's session socket; through the relay they return not found, which Connect reads as unimplemented.
 func NewRelayHandler(cfg ServeConfig) http.Handler {
-	return newServiceMux(cfg)
+	return newServiceMux(cfg, true)
 }
 
 // newServiceMux builds the shared services. Only NewHandler adds the session socket services.
-func newServiceMux(cfg ServeConfig) *http.ServeMux {
+func newServiceMux(cfg ServeConfig, relay bool) *http.ServeMux {
 	opts := cfg.Options
 	path, handler := enginev1connect.NewEngineHandler(&service{commands: cfg.Commands, steps: cfg.Steps}, opts...)
 	stepsPath, stepsHandler := enginev1connect.NewStepsHandler(
 		&stepService{steps: cfg.Steps},
 		opts...)
 	poolsPath, poolsHandler := enginev1connect.NewPoolsHandler(
-		&poolService{pools: cfg.Pools, callerHost: cfg.CallerHost}, opts...)
+		&poolService{pools: cfg.Pools, relay: relay, callerHost: cfg.CallerHost}, opts...)
 	evidencePath, evidenceHandler := enginev1connect.NewEvidenceHandler(
 		&evidenceService{
 			evidence: cfg.Evidence, captures: cfg.Captures, attacher: cfg.Attacher,

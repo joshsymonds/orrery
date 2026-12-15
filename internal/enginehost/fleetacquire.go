@@ -13,6 +13,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/pools"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -54,14 +55,28 @@ func (s *poolService) shellClient(ctx context.Context, req grants.Request) (shel
 	offer := shellOffer{request: req, now: time.Now, broker: s.pools}
 	var source ShellSource
 	var err error
-	if adapter, ok := s.pools.(*ShellPools); ok {
-		offer.broker = adapter.PoolCommands
-		if adapter.Now != nil {
-			offer.now = adapter.Now
+	adapter, ok := s.pools.(*ShellPools)
+	if !ok {
+		return offer, source, nil
+	}
+	offer.broker = adapter.PoolCommands
+	if adapter.Now != nil {
+		offer.now = adapter.Now
+	}
+	if adapter.Lookup == nil {
+		return offer, source, nil
+	}
+	var assertion hostrelay.ClientAssertion
+	if s.relay {
+		assertion, err = hostrelay.ConsumeAssertion(ctx)
+		if err != nil || assertion.Peer.Host != req.ClientHost || assertion.Peer.Host == s.callerHost ||
+			assertion.Peer.PID != req.ClientPID || assertion.Request.GrantID != req.GrantID {
+			return offer, source, ErrFleetRoute
 		}
-		if adapter.Lookup != nil {
-			source, err = adapter.Lookup(ctx, req.ClientHost, req.ClientPID, req.GrantID)
-		}
+	}
+	source, err = adapter.Lookup(ctx, req.ClientHost, req.ClientPID, req.GrantID)
+	if s.relay && !matchesClientOrigin(source.Inputs, assertion.Peer) {
+		return offer, ShellSource{}, ErrFleetRoute
 	}
 	return offer, source, err
 }
