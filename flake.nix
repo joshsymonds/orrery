@@ -64,6 +64,8 @@
             pkgs.stdenv.cc
           ] ++ pkgs.stdenv.initialPath;
           runtimeRoots = map pkgs.lib.getBin tools ++ [
+            pkgs.bash
+            pkgs.coreutils
             pkgs.sqlite.dev
             pkgs.sqlite.out
           ];

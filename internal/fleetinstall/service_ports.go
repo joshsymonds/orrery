@@ -2,7 +2,6 @@ package fleetinstall
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,7 +9,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
-	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	ft "github.com/joshsymonds/orrery/internal/fleettransport"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
@@ -201,54 +199,39 @@ func (ports DeploymentPorts) produceGranted(ctx context.Context, req BuildReques
 	return ports.Produce(ctx, req)
 }
 
-// BuildClient uses one authenticated, purpose-bound connection per call.
+// BuildClient uses one authenticated, purpose-bound stream per call.
 // Both sides reconstruct the large immutable input and member lists from
 // their release. Only the production identity and closure digest cross.
 type BuildClient struct {
-	Builder FixedBinding
-	Runtime RuntimeReader
-	Open    func(context.Context) (ft.EvidenceStream, error)
+	Builder  FixedBinding
+	Runtime  RuntimeReader
+	Exchange BuildExchange
 }
 
-type buildCall struct {
+// BuildExchange uses the restricted fixed service for a single operation.
+type BuildExchange func(context.Context, BuildCall) (BuildReply, error)
+
+// BuildCall identifies one operation on an authenticated build scope.
+type BuildCall struct {
 	Operation string
 	Request   BuildRequest
 }
-type buildReply struct {
+
+// BuildReply omits worker paths and reconstructible release data.
+type BuildReply struct {
 	Production         *BuildRequest
 	Closure, Protected string
 	Cold               bool
 }
 
-func (c BuildClient) call(ctx context.Context, op string, request BuildRequest) (reply buildReply, result error) {
-	if c.Open == nil || !c.Builder.Matches(request.Scope.Builder) {
+func (c BuildClient) call(ctx context.Context, op string, request BuildRequest) (reply BuildReply, result error) {
+	if c.Exchange == nil || !c.Builder.Matches(request.Scope.Builder) {
 		return reply, errExport
 	}
-	stream, err := c.Open(ctx)
-	if err != nil {
-		return reply, fmt.Errorf("open build exchange: %w", err)
-	}
-	defer func() { result = errors.Join(result, stream.Close()) }()
-	peer, ok := stream.Peer()
-	if !ok || !fleetinventory.SameBinding(c.Builder.Worker, peer) {
-		return reply, errExport
-	}
-	if err = json.NewEncoder(stream).Encode(buildCall{op, request}); err != nil {
-		return reply, fmt.Errorf("send build operation: %w", err)
-	}
-	decoder := json.NewDecoder(io.LimitReader(stream, ft.MaxFrameBytes))
-	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(&reply); err != nil {
-		return reply, fmt.Errorf("read build operation: %w", err)
-	}
-	peer, ok = stream.Peer()
-	if !ok || !fleetinventory.SameBinding(c.Builder.Worker, peer) || ctx.Err() != nil {
-		return reply, errExport
-	}
-	return reply, nil
+	return c.Exchange(ctx, BuildCall{op, request})
 }
 
-func (c BuildClient) verified(ctx context.Context, scope BuildScope, reply buildReply) (BuildReceipt, error) {
+func (c BuildClient) verified(ctx context.Context, scope BuildScope, reply BuildReply) (BuildReceipt, error) {
 	var receipt BuildReceipt
 	if reply.Production == nil || !equalBuild(scope, reply.Production.Scope) || !lowerHex(reply.Closure, digestLength) {
 		return receipt, errExport
@@ -260,7 +243,15 @@ func (c BuildClient) verified(ctx context.Context, scope BuildScope, reply build
 	for i := range manifest.Members {
 		manifest.Members[i].Commit = scope.Request.GetPins().GetCodeRevision().GetCommit()
 	}
-	receipt = BuildReceipt{Production: *reply.Production, Evidence: BuildEvidence{Builder: scope.Builder, Inputs: manifest.Inputs, Members: manifest.Members, ClosureSHA256: reply.Closure}}
+	receipt = BuildReceipt{
+		Production: *reply.Production,
+		Evidence: BuildEvidence{
+			Builder:       scope.Builder,
+			Inputs:        manifest.Inputs,
+			Members:       manifest.Members,
+			ClosureSHA256: reply.Closure,
+		},
+	}
 	protected, err := c.Protected(ctx, receipt.Production)
 	actual, digestErr := receipt.Digest()
 	if err != nil || digestErr != nil || actual != protected {
@@ -274,8 +265,11 @@ func (c BuildClient) Read(ctx context.Context, scope BuildScope) (ToolReadiness,
 	if err != nil {
 		return ToolReadiness{}, err
 	}
-	if reply.Cold && reply.Production == nil {
+	if reply.Cold && reply.Production == nil && reply.Closure == "" {
 		return ToolReadiness{Cold: true}, nil
+	}
+	if reply.Cold {
+		return ToolReadiness{}, errExport
 	}
 	receipt, err := c.verified(ctx, scope, reply)
 	if err != nil {
@@ -284,14 +278,19 @@ func (c BuildClient) Read(ctx context.Context, scope BuildScope) (ToolReadiness,
 	return ToolReadiness{Receipt: &receipt}, nil
 }
 
-func (c BuildClient) Produce(ctx context.Context, r BuildRequest) (BuildReceipt, error) {
-	reply, err := c.call(ctx, "produce", r)
+// Produce requests fenced preparation and independently verifies publication.
+func (c BuildClient) Produce(ctx context.Context, request BuildRequest) (BuildReceipt, error) {
+	reply, err := c.call(ctx, "produce", request)
 	if err != nil {
 		return BuildReceipt{}, err
 	}
-	return c.verified(ctx, r.Scope, reply)
+	if reply.Cold || reply.Production == nil || !equalBuild(*reply.Production, request) {
+		return BuildReceipt{}, errExport
+	}
+	return c.verified(ctx, request.Scope, reply)
 }
 
+// Protected reads the protected digest on its own stream.
 func (c BuildClient) Protected(ctx context.Context, r BuildRequest) (string, error) {
 	reply, err := c.call(ctx, "protected", r)
 	if err != nil || !lowerHex(reply.Protected, digestLength) {
@@ -300,15 +299,7 @@ func (c BuildClient) Protected(ctx context.Context, r BuildRequest) (string, err
 	return reply.Protected, nil
 }
 
-// Serve handles exactly one request on the worker-initiated build link.
-func (s BuildService) Serve(ctx context.Context, stream ft.EvidenceStream) error {
-	return serveBuild(ctx, stream, func(BuildScope) (BuildService, error) { return s, nil })
-}
-
-func (i BuildInstallation) Serve(ctx context.Context, stream ft.EvidenceStream) error {
-	return serveBuild(ctx, stream, i.Open)
-}
-
+// Deliver starts one granted delivery and returns its measured digest.
 func (c BuildClient) Deliver(ctx context.Context, r BuildRequest) (string, error) {
 	reply, err := c.call(ctx, "deliver", r)
 	if err != nil || !lowerHex(reply.Closure, digestLength) {
@@ -317,34 +308,10 @@ func (c BuildClient) Deliver(ctx context.Context, r BuildRequest) (string, error
 	return reply.Closure, nil
 }
 
-func serveBuild(ctx context.Context, stream ft.EvidenceStream, open func(BuildScope) (BuildService, error)) error {
-	var call buildCall
-	decoder := json.NewDecoder(io.LimitReader(stream, ft.MaxFrameBytes))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&call); err != nil {
-		return fmt.Errorf("read build call: %w", err)
-	}
+// Handle runs one restricted operation under the recovered worker's identity.
+func (s BuildService) Handle(ctx context.Context, call BuildCall) (BuildReply, error) {
+	var reply BuildReply
 	req := call.Request
-	s, openErr := open(req.Scope)
-	if openErr != nil {
-		return openErr
-	}
-	current := s.Current
-	if current == nil {
-		return errExport
-	}
-	s.Current = func(ctx context.Context) (FixedBinding, error) {
-		peer, ok := stream.Peer()
-		if !ok || !fleetinventory.SameBinding(req.Scope.Builder.Controller, peer) {
-			return FixedBinding{}, errExport
-		}
-		now, err := current(ctx)
-		if err != nil || !req.Scope.Builder.Matches(now) {
-			return FixedBinding{}, errExport
-		}
-		return now, nil
-	}
-	var reply buildReply
 	var ready ToolReadiness
 	var err error
 	switch call.Operation {
@@ -359,21 +326,19 @@ func serveBuild(ctx context.Context, stream ft.EvidenceStream, open func(BuildSc
 	case "protected":
 		reply.Protected, err = s.Protected(ctx, req)
 	default:
-		return errExport
+		return BuildReply{}, errExport
 	}
 	if err != nil {
-		return err
+		return BuildReply{}, err
 	}
 	reply.Cold = ready.Cold
 	if ready.Receipt != nil {
 		reply.Production = &ready.Receipt.Production
 		reply.Closure = ready.Receipt.Evidence.ClosureSHA256
 	}
-	if _, err = s.Current(ctx); err != nil {
-		return err
+	current, err := s.Current(ctx)
+	if err != nil || !req.Scope.Builder.Matches(current) {
+		return BuildReply{}, errExport
 	}
-	if err = json.NewEncoder(stream).Encode(reply); err != nil {
-		return fmt.Errorf("write build reply: %w", err)
-	}
-	return nil
+	return reply, nil
 }

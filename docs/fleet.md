@@ -1565,8 +1565,11 @@ temporary directories and arbitrary evaluation output stay private.
 The controller reconstructs the evidence from its own verified release
 and compares the digest on a second authenticated exchange.
 
-The worker opens the build connection to the existing restricted relay.
-Each operation uses a fresh connection. Before evaluating it exclusively
+The recovered worker serves each operation on a fresh stream of its
+existing authenticated control session. It reconstructs the builder and
+installed pins locally. The private site record supplies job approval in
+`BuildLimits` independently of the rule and destination limits. Missing
+approval closes this route. Before evaluating, the worker exclusively
 creates a private receipt directory and syncs the original request and
 attempt. Only a completed publication gets a separate digest. A restart
 reopens the intent, evidence and digest, rechecks current policy and

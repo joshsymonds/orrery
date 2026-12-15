@@ -248,7 +248,11 @@ func MeasureClosure(ctx context.Context, root string, cfg ToolConfig) (string, e
 // PrivateExportModes makes the staged tree match the modes on the restricted
 // transfer, independently of the service umask or CopyFS write bits.
 func PrivateExportModes(root string) error {
-	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+	tree, openErr := os.OpenRoot(root)
+	if openErr != nil {
+		return fmt.Errorf("open staged tools: %w", openErr)
+	}
+	walkErr := fs.WalkDir(tree.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -259,17 +263,19 @@ func PrivateExportModes(root string) error {
 		if err != nil {
 			return fmt.Errorf("read tool mode: %w", err)
 		}
-		mode := fs.FileMode(0600) | info.Mode().Perm()&executeBits
+		const fileMode = 0600
+		mode := fs.FileMode(fileMode) | info.Mode().Perm()&executeBits
 		if entry.IsDir() {
 			mode = 0700
 		} else if !info.Mode().IsRegular() {
 			return errTool
 		}
-		if err = os.Chmod(path, mode); err != nil {
+		if err = tree.Chmod(path, mode); err != nil {
 			return fmt.Errorf("protect tool mode: %w", err)
 		}
 		return nil
 	})
+	return errors.Join(walkErr, tree.Close())
 }
 
 func installExport(ctx context.Context, cfg ToolConfig, dest string) (retErr error) {
@@ -288,8 +294,8 @@ func installExport(ctx context.Context, cfg ToolConfig, dest string) (retErr err
 	if err = os.CopyFS(stage, os.DirFS(cfg.LockedSource)); err != nil {
 		return fmt.Errorf("copy locked export: %w", err)
 	}
-	if err = PrivateExportModes(stage); err != nil {
-		return err
+	if modeErr := PrivateExportModes(stage); modeErr != nil {
+		return modeErr
 	}
 	digest, err := MeasureClosure(ctx, stage, cfg)
 	if err != nil || digest != cfg.ClosureSHA256 {

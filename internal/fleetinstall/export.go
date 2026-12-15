@@ -122,7 +122,7 @@ func (s Exporter) Prepare(
 	}
 	if inputs.FileSHA256 != nil {
 		for _, name := range inputs.Files {
-			data, readErr := os.ReadFile(filepath.Join(dir, "work", name))
+			data, readErr := os.ReadFile(filepath.Clean(filepath.Join(dir, "work", name)))
 			if readErr != nil || sum(data) != inputs.FileSHA256[name] {
 				return result, errors.Join(errExport, readErr)
 			}
@@ -811,19 +811,8 @@ func seedStore(ctx context.Context, dir string, seed BuildInputs) ([]byte, error
 		if err := copyObject(path, target); err != nil {
 			return nil, err
 		}
-		hash := sha256.New()
-		cmd, openErr := pinnedCommand(ctx, nix, seed.NixSHA256, []string{"--dump", target})
-		if openErr != nil {
-			return nil, openErr
-		}
-		cmd.Dir = dir
-		cmd.Env = []string{"HOME=" + dir, "NIX_REMOTE=local", "NIX_STATE_DIR=" + filepath.Join(dir, "state"), "NIX_CONF_DIR=" + dir}
-		cmd.Stdout = hash
-		if err := runSeed(cmd); err != nil {
-			return nil, fmt.Errorf("measure NAR %s: %w", path, err)
-		}
-		if fmt.Sprintf("%x", hash.Sum(nil)) != seed.Store[path] {
-			return nil, fmt.Errorf("unapproved NAR %s: %w", path, errExport)
+		if err := verifyCopiedNAR(ctx, dir, nix, seed.NixSHA256, target, seed.Store[path]); err != nil {
+			return nil, err
 		}
 	}
 	if !immutableFile(seed.registration, false) {
@@ -1047,6 +1036,29 @@ func runSeed(cmd *exec.Cmd) error {
 	defer cmd.ExtraFiles[0].Close()
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("dump seed: %w", err)
+	}
+	return nil
+}
+
+func verifyCopiedNAR(ctx context.Context, dir, nix, nixDigest, target, expected string) error {
+	hash := sha256.New()
+	cmd, openErr := pinnedCommand(ctx, nix, nixDigest, []string{"--dump", target})
+	if openErr != nil {
+		return openErr
+	}
+	cmd.Dir = dir
+	cmd.Env = []string{
+		"HOME=" + dir,
+		"NIX_REMOTE=local",
+		"NIX_STATE_DIR=" + filepath.Join(dir, "state"),
+		"NIX_CONF_DIR=" + dir,
+	}
+	cmd.Stdout = hash
+	if err := runSeed(cmd); err != nil {
+		return fmt.Errorf("measure NAR %s: %w", target, err)
+	}
+	if fmt.Sprintf("%x", hash.Sum(nil)) != expected {
+		return fmt.Errorf("unapproved NAR %s: %w", target, errExport)
 	}
 	return nil
 }

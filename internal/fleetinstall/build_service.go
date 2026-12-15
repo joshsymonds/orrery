@@ -34,19 +34,12 @@ type toolSelector struct{ System, Lock, Entry string }
 // ReleasedTools reopens the independent bootstrap and disclosure records.
 // The accepted output identity covers the complete immutable Nix closure.
 func (r RuntimeReader) ReleasedTools(ctx context.Context, commit string, pins *fv.FleetPins) (ToolManifest, error) {
-	release, err := r.Verify(ctx, commit)
+	root, hashes, err := r.toolHashes(ctx, commit)
 	if err != nil {
 		return ToolManifest{}, err
 	}
-	root := filepath.Join(filepath.Dir(filepath.Dir(release.Helper)), "share/orrery")
-	accepted, err := r.Release(ctx)
-	descriptor, readErr := os.ReadFile(filepath.Join(root, "fleet-runtime"))
-	if err != nil || readErr != nil || accepted.Commit != commit || accepted.Output != filepath.Dir(filepath.Dir(release.Helper)) || sum(descriptor) != accepted.DescriptorSHA256 {
-		return ToolManifest{}, errRuntime
-	}
-	_, hashes, found := strings.Cut(strings.TrimSuffix(string(descriptor), "\n"), "\n")
 	bootstrapHash, disclosureHash, split := strings.Cut(hashes, " ")
-	if !found || !split {
+	if !split {
 		return ToolManifest{}, errRuntime
 	}
 	var bootstrap struct {
@@ -72,8 +65,10 @@ func (r RuntimeReader) ReleasedTools(ctx context.Context, commit string, pins *f
 	}
 	system := map[string]string{"amd64": "x86_64-linux", "arm64": "aarch64-linux"}[runtime.GOARCH]
 	expected := toolSelector{system, pins.GetLockSha256(), pins.GetToolEntry()}
-	if system == "" || bootstrap.toolSelector != expected || disclosure.toolSelector != expected || bootstrap.Inputs.verifyRoots() != nil ||
-		!lowerHex(bootstrap.Inputs.NixSHA256, digestLength) || !lowerHex(bootstrap.Inputs.RegistrationSHA256, digestLength) {
+	if system == "" || bootstrap.toolSelector != expected || disclosure.toolSelector != expected ||
+		bootstrap.Inputs.verifyRoots() != nil ||
+		!lowerHex(bootstrap.Inputs.NixSHA256, digestLength) ||
+		!lowerHex(bootstrap.Inputs.RegistrationSHA256, digestLength) {
 		return ToolManifest{}, errRuntime
 	}
 	m := ToolManifest{system, expected.Lock, expected.Entry, bootstrap.Inputs, disclosure.Members}
@@ -85,17 +80,23 @@ func (r RuntimeReader) ReleasedTools(ctx context.Context, commit string, pins *f
 
 // Select returns exact paths for an independently authorized selector.
 func (m ToolManifest) Select(pins *fv.FleetPins) ([]string, error) {
-	if m.Lock != pins.GetLockSha256() || !lowerHex(m.Lock, digestLength) || m.Entry != "devenv" || m.Entry != pins.GetToolEntry() || len(m.Members) == 0 {
+	if m.Lock != pins.GetLockSha256() || !lowerHex(m.Lock, digestLength) || m.Entry != "devenv" ||
+		m.Entry != pins.GetToolEntry() ||
+		len(m.Members) == 0 {
 		return nil, errExport
 	}
 	paths := make([]string, 0, len(m.Members))
 	seen := make(map[string]bool)
-	for _, p := range m.Members {
-		if p.Use != ToolMaterial || p.Kind != string(ToolMaterial) || p.Commit != "" || p.OID != "" || !fs.ValidPath(p.Path) || p.Path == "." || seen[p.Path] || !lowerHex(p.SHA256, digestLength) {
+	for _, pin := range m.Members {
+		if pin.Use != ToolMaterial || pin.Kind != string(ToolMaterial) || pin.Commit != "" || pin.OID != "" ||
+			!fs.ValidPath(pin.Path) ||
+			pin.Path == "." ||
+			seen[pin.Path] ||
+			!lowerHex(pin.SHA256, digestLength) {
 			return nil, errExport
 		}
-		seen[p.Path] = true
-		paths = append(paths, p.Path)
+		seen[pin.Path] = true
+		paths = append(paths, pin.Path)
 	}
 	return paths, nil
 }
@@ -135,8 +136,7 @@ func equalBuild(a, b any) bool {
 
 func (s BuildService) resolve(ctx context.Context, scope BuildScope) (buildState, error) {
 	var state buildState
-	if ctx.Err() != nil || s.Current == nil || s.Work == nil || s.Authorize == nil || s.Exports == nil || !privateBuildRoot(s.Root) || !privateBuildRoot(s.Exports.Root) ||
-		filepath.Dir(s.Root) != filepath.Dir(s.Exports.Root) || s.Root == s.Exports.Root {
+	if !s.available(ctx) {
 		return state, errExport
 	}
 	current, err := s.Current(ctx)
@@ -144,25 +144,23 @@ func (s BuildService) resolve(ctx context.Context, scope BuildScope) (buildState
 		return state, errExport
 	}
 	work, err := s.Work(ctx, scope)
-	if err != nil || !equalBuild(work.Scope, scope) || work.Binding.RequestID != scope.Request.GetRequestId() || !approvedTool(scope.Request, work.Policy.Tool) {
+	if err != nil || !equalBuild(work.Scope, scope) || work.Binding.RequestID != scope.Request.GetRequestId() ||
+		!approvedTool(scope.Request, work.Policy.Tool) {
 		return state, errExport
 	}
-	release, err := s.Exports.Runtime(ctx, scope.Commit)
-	if err != nil || release.Commit != scope.Commit || !equalBuild(release.Pins, scope.Pins) || !validComponents(scope.Pins) || !validBuild(work.Policy, release, scope.Request) {
-		return state, errExport
-	}
-	measured, err := s.Runtime.Verify(ctx, scope.Commit)
-	if err != nil || measured.Helper != release.Helper || measured.Provisioner != release.Provisioner || !proto.Equal(measured.Pins.Runner, release.Pins.Runner) || !proto.Equal(measured.Pins.Helper, release.Pins.Helper) {
-		return state, errRuntime
+	release, err := s.verifyRelease(ctx, scope, work)
+	if err != nil {
+		return state, err
 	}
 	manifest, err := s.Runtime.ReleasedTools(ctx, scope.Commit, scope.Request.Pins)
 	if err != nil {
 		return state, err
 	}
+	releaseAllows, jobAllows, localAllows := work.Release.checker(), work.Job.checker(), work.Destination.checker()
 	for i := range manifest.Members {
 		p := &manifest.Members[i]
 		p.Commit = scope.Request.Pins.CodeRevision.Commit
-		if !work.Release.permits(*p) || !work.Job.permits(*p) || !work.Destination.permits(*p) {
+		if !releaseAllows(*p) || !jobAllows(*p) || !localAllows(*p) {
 			return state, errExport
 		}
 	}
@@ -179,14 +177,14 @@ func (b buildState) policy() (ft.Policy, func() bool) {
 		pending[p.Path] = p
 	}
 	policy := b.Policy
-	policy.AllowSource = func(ctx context.Context, m ft.Material) error {
-		if m.Use == ToolMaterial {
-			if pending[m.Object.Path] != PinMaterial(m) {
+	policy.AllowSource = func(ctx context.Context, material ft.Material) error {
+		if material.Use == ToolMaterial {
+			if pending[material.Object.Path] != PinMaterial(material) {
 				return errExport
 			}
-			delete(pending, m.Object.Path)
+			delete(pending, material.Object.Path)
 		}
-		return b.Policy.AllowSource(ctx, m)
+		return b.Policy.AllowSource(ctx, material)
 	}
 	return policy, func() bool { return len(pending) == 0 }
 }
@@ -208,15 +206,15 @@ func saveBuild(dir, name string, value any) (result error) {
 	if err != nil {
 		return fmt.Errorf("encode production: %w", err)
 	}
-	f, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, privateFile)
+	file, err := os.OpenFile(filepath.Clean(filepath.Join(dir, name)), os.O_WRONLY|os.O_CREATE|os.O_EXCL, privateFile)
 	if err != nil {
 		return fmt.Errorf("reserve production: %w", err)
 	}
-	defer func() { result = errors.Join(result, f.Close()) }()
-	if _, err = f.Write(data); err != nil {
+	defer func() { result = errors.Join(result, file.Close()) }()
+	if _, err = file.Write(data); err != nil {
 		return fmt.Errorf("record production: %w", err)
 	}
-	return errors.Join(f.Sync(), syncBuild(dir))
+	return errors.Join(file.Sync(), syncBuild(dir))
 }
 
 func syncBuild(path string) error {
@@ -240,36 +238,41 @@ func loadBuild(dir, name string, value any) error {
 	return nil
 }
 
-func (s BuildService) restore(ctx context.Context, b buildState) (ToolReadiness, LockedExport, error) {
+func (s BuildService) restore(ctx context.Context, state buildState) (ToolReadiness, LockedExport, error) {
 	var ready ToolReadiness
 	var locked LockedExport
-	if _, err := os.Lstat(b.dir); errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Lstat(state.dir); errors.Is(err, fs.ErrNotExist) {
 		return ToolReadiness{Cold: true}, locked, nil
 	}
 	var expected BuildRequest
 	var receipt BuildReceipt
 	var digest string
-	if !privateBuildRoot(b.dir) || loadBuild(b.dir, "intent", &expected) != nil || loadBuild(b.dir, "receipt", &receipt) != nil || loadBuild(b.dir, "digest", &digest) != nil {
+	if !privateBuildRoot(state.dir) {
+		return ready, locked, ErrExportUncertain
+	}
+	if loadBuild(state.dir, "intent", &expected) != nil || loadBuild(state.dir, "receipt", &receipt) != nil ||
+		loadBuild(state.dir, "digest", &digest) != nil {
 		return ready, locked, ErrExportUncertain
 	}
 	actual, err := receipt.Digest()
-	e := receipt.Evidence
-	if err != nil || actual != digest || !equalBuild(expected, receipt.Production) || !equalBuild(expected.Scope, b.Scope) ||
-		!e.Builder.Matches(b.Scope.Builder) || !reflect.DeepEqual(e.Inputs, b.inputs) || !slices.Equal(e.Members, b.members) {
+	evidence := receipt.Evidence
+	if err != nil || actual != digest || !equalBuild(expected, receipt.Production) ||
+		!equalBuild(expected.Scope, state.Scope) ||
+		!state.matchesEvidence(evidence) {
 		return ready, locked, errExport
 	}
-	cfg := b.Policy.Tool
+	cfg := state.Policy.Tool
 	cfg.CacheRoot = s.Exports.Root
-	cfg.ClosureSHA256 = e.ClosureSHA256
+	cfg.ClosureSHA256 = evidence.ClosureSHA256
 	hit, err := ft.CachedExport(ctx, &cfg)
 	if err != nil || !hit {
 		return ready, locked, errExport
 	}
-	policy, complete := b.policy()
-	if err = authorizeTree(ctx, policy, b.Scope.Request, cfg.LockedSource); err != nil || !complete() {
+	policy, complete := state.policy()
+	if err = authorizeTree(ctx, policy, state.Scope.Request, cfg.LockedSource); err != nil || !complete() {
 		return ready, locked, errExport
 	}
-	revision, err := exportRevision(b.Scope.Request, b.Scope.Commit, cfg)
+	revision, err := exportRevision(state.Scope.Request, state.Scope.Commit, cfg)
 	return ToolReadiness{Receipt: &receipt}, LockedExport{Revision: revision, Tool: cfg}, err
 }
 
@@ -282,56 +285,69 @@ func (s BuildService) Read(ctx context.Context, scope BuildScope) (ToolReadiness
 	return ready, err
 }
 
-func (s BuildService) Protected(ctx context.Context, r BuildRequest) (string, error) {
-	b, err := s.resolve(ctx, r.Scope)
+// Protected reads only the independent digest for the exact intent.
+func (s BuildService) Protected(ctx context.Context, request BuildRequest) (string, error) {
+	state, err := s.resolve(ctx, request.Scope)
 	if err != nil {
 		return "", err
 	}
 	var original BuildRequest
 	var digest string
-	if !privateBuildRoot(b.dir) || loadBuild(b.dir, "intent", &original) != nil || !equalBuild(original, r) || loadBuild(b.dir, "digest", &digest) != nil || !lowerHex(digest, digestLength) {
+	if !privateBuildRoot(state.dir) || loadBuild(state.dir, "intent", &original) != nil ||
+		!equalBuild(original, request) ||
+		loadBuild(state.dir, "digest", &digest) != nil ||
+		!lowerHex(digest, digestLength) {
 		return "", errExport
 	}
 	return digest, nil
 }
 
-func (s BuildService) Produce(ctx context.Context, r BuildRequest) (BuildReceipt, error) {
+// Produce reuses a verified generation or reserves a single cold attempt.
+func (s BuildService) Produce(ctx context.Context, request BuildRequest) (BuildReceipt, error) {
 	var empty BuildReceipt
-	b, err := s.resolve(ctx, r.Scope)
+	state, err := s.resolve(ctx, request.Scope)
 	if err != nil {
 		return empty, err
 	}
-	if err = s.granted(ctx, r); err != nil {
-		return empty, err
+	if grantErr := s.granted(ctx, request); grantErr != nil {
+		return empty, grantErr
 	}
-	ready, _, err := s.restore(ctx, b)
+	ready, _, err := s.restore(ctx, state)
 	if err != nil {
 		return empty, err
 	}
 	if !ready.Cold {
-		if err = s.granted(ctx, r); err != nil {
-			return empty, err
+		if !equalBuild(ready.Receipt.Production, request) {
+			return empty, errExport
+		}
+		if grantErr := s.granted(ctx, request); grantErr != nil {
+			return empty, grantErr
 		}
 		return *ready.Receipt, nil
 	}
-	if err = os.Mkdir(b.dir, privateDir); err != nil {
+	return s.cold(ctx, request, state)
+}
+
+func (s BuildService) cold(ctx context.Context, request BuildRequest, state buildState) (BuildReceipt, error) {
+	var empty BuildReceipt
+	if err := os.Mkdir(state.dir, privateDir); err != nil {
 		return empty, errors.Join(ErrExportUncertain, err)
 	}
-	if err = syncBuild(s.Root); err != nil {
-		return empty, err
+	if writeErr := syncBuild(s.Root); writeErr != nil {
+		return empty, writeErr
 	}
-	if err = saveBuild(b.dir, "intent", r); err != nil {
-		return empty, err
+	if writeErr := saveBuild(state.dir, "intent", request); writeErr != nil {
+		return empty, writeErr
 	}
 	exporter := *s.Exports
 	exporter.Inputs = func(_ context.Context, req *fv.FleetRequest, _ Runtime) (BuildInputs, error) {
-		if !proto.Equal(req, r.Scope.Request) {
+		if !proto.Equal(req, request.Scope.Request) {
 			return BuildInputs{}, errExport
 		}
-		return b.inputs, nil
+		return state.inputs, nil
 	}
 	exporter.build = func(ctx context.Context, dir string, release Runtime, inputs BuildInputs) error {
-		if checkErr := s.granted(ctx, r); checkErr != nil {
+		if checkErr := s.granted(ctx, request); checkErr != nil {
 			return checkErr
 		}
 		if err := s.Exports.build(ctx, dir, release, inputs); err != nil {
@@ -339,44 +355,62 @@ func (s BuildService) Produce(ctx context.Context, r BuildRequest) (BuildReceipt
 		}
 		return ft.PrivateExportModes(filepath.Join(dir, "export"))
 	}
-	policy, complete := b.policy()
-	locked, err := exporter.Prepare(ctx, b.Binding, b.release, policy)
+	policy, complete := state.policy()
+	locked, err := exporter.Prepare(ctx, state.Binding, state.release, policy)
 	if err != nil || !complete() {
 		return empty, errors.Join(errExport, err)
 	}
-	fresh, err := s.resolve(ctx, r.Scope)
-	if err != nil || !slices.Equal(fresh.members, b.members) || !reflect.DeepEqual(fresh.inputs, b.inputs) {
+	fresh, err := s.resolve(ctx, request.Scope)
+	if err != nil || !slices.Equal(fresh.members, state.members) || !reflect.DeepEqual(fresh.inputs, state.inputs) {
 		return empty, errExport
 	}
-	if err = s.granted(ctx, r); err != nil {
-		return empty, err
+	if grantErr := s.granted(ctx, request); grantErr != nil {
+		return empty, grantErr
 	}
-	receipt := BuildReceipt{Production: r, Evidence: BuildEvidence{Builder: r.Scope.Builder, Inputs: b.inputs, Members: b.members, ClosureSHA256: locked.Tool.ClosureSHA256}}
+	return state.publish(request, locked.Tool.ClosureSHA256)
+}
+
+func (b buildState) publish(request BuildRequest, closure string) (BuildReceipt, error) {
+	var empty BuildReceipt
+	receipt := BuildReceipt{
+		Production: request,
+		Evidence: BuildEvidence{
+			Builder:       request.Scope.Builder,
+			Inputs:        b.inputs,
+			Members:       b.members,
+			ClosureSHA256: closure,
+		},
+	}
 	digest, err := receipt.Digest()
 	if err != nil {
 		return empty, err
 	}
-	if err = saveBuild(b.dir, "receipt", receipt); err != nil {
-		return empty, err
+	if writeErr := saveBuild(b.dir, "receipt", receipt); writeErr != nil {
+		return empty, writeErr
 	}
-	if err = saveBuild(b.dir, "digest", digest); err != nil {
-		return empty, err
+	if writeErr := saveBuild(b.dir, "digest", digest); writeErr != nil {
+		return empty, writeErr
 	}
 	return receipt, nil
 }
 
 // Deliver reopens the original receipt and the current destination. Only
 // the worker constructs cache paths and accesses the published generation.
-func (s BuildService) Deliver(ctx context.Context, scope BuildScope, in ft.Execution, access ft.Access) (ft.ToolConfig, error) {
-	b, err := s.resolve(ctx, scope)
+func (s BuildService) Deliver(
+	ctx context.Context,
+	scope BuildScope,
+	in ft.Execution,
+	access ft.Access,
+) (ft.ToolConfig, error) {
+	state, err := s.resolve(ctx, scope)
 	if err != nil || !proto.Equal(scope.Request, in.Grant.Request) {
 		return ft.ToolConfig{}, errExport
 	}
-	ready, locked, err := s.restore(ctx, b)
+	ready, locked, err := s.restore(ctx, state)
 	if err != nil || ready.Cold {
 		return ft.ToolConfig{}, errors.Join(errExport, err)
 	}
-	in.Binding = b.Binding
+	in.Binding = state.Binding
 	return s.Exports.Deliver(ctx, in, access, locked)
 }
 
@@ -397,7 +431,11 @@ func (i BuildInstallation) authorize(ctx context.Context, r BuildRequest) (ft.Gr
 	if err != nil || !proto.Equal(read.Intent.Grant.Request, r.Scope.Request) {
 		return ft.Grant{}, fleet.ErrStaleRuling
 	}
-	return read.ActiveGrant(r.Fence, r.Route)
+	grant, err := read.ActiveGrant(r.Fence, r.Route)
+	if err != nil {
+		return ft.Grant{}, fmt.Errorf("check active build: %w", err)
+	}
+	return grant, nil
 }
 
 func (i BuildInstallation) runtime(ctx context.Context, scope BuildScope) (Runtime, error) {
@@ -419,7 +457,7 @@ func (i BuildInstallation) work(ctx context.Context, scope BuildScope) (BuildWor
 	if err != nil || !fleetinventory.SameBinding(site.Endpoint.Worker, scope.Builder.Worker) {
 		return empty, errExport
 	}
-	w, err := site.work(scope.Request)
+	work, err := site.work(scope.Request)
 	if err != nil {
 		return empty, err
 	}
@@ -427,18 +465,18 @@ func (i BuildInstallation) work(ctx context.Context, scope BuildScope) (BuildWor
 	if err != nil {
 		return empty, err
 	}
-	bound, err := NewBuildScope(w.Request, w.Binding, release, scope.Builder)
+	bound, err := NewBuildScope(work.Request, work.Binding, release, scope.Builder)
 	if err != nil || !equalBuild(bound, scope) {
 		return empty, errExport
 	}
-	manifest, err := i.Runtime.ReleasedTools(ctx, scope.Commit, w.Request.Pins)
+	manifest, err := i.Runtime.ReleasedTools(ctx, scope.Commit, work.Request.Pins)
 	if err != nil {
 		return empty, err
 	}
 	// Only the independent manifest supplies expected tool pins. The site
 	// supplies the authenticated origin object pins, including the lock.
-	objects := make([]ObjectPin, 0, len(w.Scope.Objects)+len(manifest.Members))
-	for _, p := range w.Scope.Objects {
+	objects := make([]ObjectPin, 0, len(work.Scope.Objects)+len(manifest.Members))
+	for _, p := range work.Scope.Objects {
 		if p.Use != ToolMaterial {
 			if !job.permits(p) {
 				return empty, errExport
@@ -447,15 +485,22 @@ func (i BuildInstallation) work(ctx context.Context, scope BuildScope) (BuildWor
 		}
 	}
 	for _, p := range manifest.Members {
-		p.Commit = w.Binding.Selection.CodeCommit
+		p.Commit = work.Binding.Selection.CodeCommit
 		objects = append(objects, p)
 	}
-	w.Scope.Objects = objects
-	policy, err := w.Policy(site.Endpoint.Worker, site.Local)
+	work.Scope.Objects = objects
+	policy, err := work.Policy(site.Endpoint.Worker, site.Local)
 	if err != nil {
 		return empty, err
 	}
-	return BuildWork{Scope: bound, Binding: w.Binding, Policy: policy, Release: w.Rule.Limits, Job: job, Destination: site.Local.Limits}, nil
+	return BuildWork{
+		Scope:       bound,
+		Binding:     work.Binding,
+		Policy:      policy,
+		Release:     work.Rule.Limits,
+		Job:         job,
+		Destination: site.Local.Limits,
+	}, nil
 }
 
 type releasedEntry struct {
@@ -463,7 +508,10 @@ type releasedEntry struct {
 	scope BuildScope
 }
 
-func (e releasedEntry) BindProfile(ctx context.Context, binding fleet.Binding) (*fv.FleetRequest, fleet.Profile, error) {
+func (e releasedEntry) BindProfile(
+	ctx context.Context,
+	binding fleet.Binding,
+) (*fv.FleetRequest, fleet.Profile, error) {
 	site, _, err := e.Occurrence(ctx, binding.RequestID)
 	if err != nil || !equalBuild(site.Job.Binding, binding) {
 		return nil, fleet.Profile{}, errExport
@@ -472,26 +520,30 @@ func (e releasedEntry) BindProfile(ctx context.Context, binding fleet.Binding) (
 	return work.Request, work.Profile, err
 }
 
-func (e releasedEntry) Snapshot(ctx context.Context, r fleet.SnapshotRequest) (fleet.Snapshot, error) {
+func (e releasedEntry) Snapshot(ctx context.Context, request fleet.SnapshotRequest) (fleet.Snapshot, error) {
 	var snap fleet.Snapshot
 	site, _, err := e.Occurrence(ctx, e.scope.Request.GetRequestId())
-	if err != nil || r.Approve == nil || !equalBuild(r.Selection, site.Job.Binding.Selection) {
+	if err != nil || request.Approve == nil || !equalBuild(request.Selection, site.Job.Binding.Selection) {
 		return snap, errExport
 	}
-	w, err := site.work(e.scope.Request)
-	if err != nil || w.Profile.Tree != r.Tree {
+	work, err := site.work(e.scope.Request)
+	if err != nil || work.Profile.Tree != request.Tree {
 		return snap, errExport
 	}
 	release, err := e.Runtime.Verify(ctx, e.scope.Commit)
 	if err != nil {
 		return snap, err
 	}
-	manifest, err := e.Runtime.ReleasedTools(ctx, e.scope.Commit, w.Request.Pins)
+	manifest, err := e.Runtime.ReleasedTools(ctx, e.scope.Commit, work.Request.Pins)
 	if err != nil {
 		return snap, err
 	}
 	root := filepath.Join(filepath.Dir(filepath.Dir(release.Helper)), "share/orrery/entry")
-	snap = fleet.Snapshot{Profile: w.Profile, Code: w.Request.Pins.CodeRevision, Declaration: w.Request.Pins.Declaration}
+	snap = fleet.Snapshot{
+		Profile:     work.Profile,
+		Code:        work.Request.Pins.CodeRevision,
+		Declaration: work.Request.Pins.Declaration,
+	}
 	for _, name := range manifest.Inputs.Files {
 		path := filepath.Join(root, name)
 		if !fs.ValidPath(name) || !immutableFile(path, false) {
@@ -501,13 +553,14 @@ func (e releasedEntry) Snapshot(ctx context.Context, r fleet.SnapshotRequest) (f
 		if readErr != nil || sum(data) != manifest.Inputs.FileSHA256[name] {
 			return fleet.Snapshot{}, errExport
 		}
-		object := fleet.SnapshotObject{Commit: r.Selection.CodeCommit, Kind: blobKind, Path: filepath.Join(r.Tree, name), Data: data}
-		for _, pin := range w.Scope.Objects {
-			if pin.Use == ft.Code && pin.Path == object.Path && pin.Commit == object.Commit && pin.SHA256 == sum(data) {
-				object.Mode, object.OID = pin.Mode, pin.OID
-			}
+		object := fleet.SnapshotObject{
+			Commit: request.Selection.CodeCommit,
+			Kind:   blobKind,
+			Path:   filepath.Join(request.Tree, name),
+			Data:   data,
 		}
-		if object.OID == "" || r.Approve(ctx, object) != nil {
+		bindEntry(&object, work.Scope.Objects, data)
+		if object.OID == "" || request.Approve(ctx, object) != nil {
 			return fleet.Snapshot{}, errExport
 		}
 		snap.Files = append(snap.Files, object)
@@ -527,47 +580,125 @@ func (i BuildInstallation) Open(scope BuildScope) (BuildService, error) {
 			return BuildService{}, errors.Join(errExport, err)
 		}
 	}
-	exporter, err := NewExports(ExportServices{Root: cache, Work: entry, Snapshots: entry, Authority: i.Authority, Restrictions: i.Restrictions, Exchange: i.Exchange,
-		Runtime: func(ctx context.Context, commit string) (Runtime, error) {
-			if commit != scope.Commit {
-				return Runtime{}, errRuntime
-			}
-			return i.runtime(ctx, scope)
+	exporter, err := NewExports(
+		ExportServices{
+			Root:         cache,
+			Work:         entry,
+			Snapshots:    entry,
+			Authority:    i.Authority,
+			Restrictions: i.Restrictions,
+			Exchange:     i.Exchange,
+			Runtime: func(ctx context.Context, commit string) (Runtime, error) {
+				if commit != scope.Commit {
+					return Runtime{}, errRuntime
+				}
+				return i.runtime(ctx, scope)
+			},
+			Inputs: func(ctx context.Context, req *fv.FleetRequest, r Runtime) (BuildInputs, error) {
+				manifest, readErr := i.Runtime.ReleasedTools(ctx, r.Commit, req.GetPins())
+				return manifest.Inputs, readErr
+			},
 		},
-		Inputs: func(ctx context.Context, req *fv.FleetRequest, r Runtime) (BuildInputs, error) {
-			manifest, readErr := i.Runtime.ReleasedTools(ctx, r.Commit, req.GetPins())
-			return manifest.Inputs, readErr
-		}})
+	)
 	if err != nil {
 		return BuildService{}, err
 	}
-	return BuildService{Root: journal, Runtime: i.Runtime, Current: i.Current, Work: i.work, Authorize: i.authorize, Exports: exporter}, nil
+	return BuildService{
+		Root:      journal,
+		Runtime:   i.Runtime,
+		Current:   i.Current,
+		Work:      i.work,
+		Authorize: i.authorize,
+		Exports:   exporter,
+	}, nil
 }
 
-func (s BuildService) deliverGranted(ctx context.Context, r BuildRequest) (string, error) {
-	b, err := s.resolve(ctx, r.Scope)
+func (s BuildService) deliverGranted(ctx context.Context, request BuildRequest) (string, error) {
+	state, err := s.resolve(ctx, request.Scope)
 	if err != nil {
 		return "", err
 	}
-	grant, err := s.Authorize(ctx, r)
-	if err != nil || !ft.MatchesGrant(r.Fence, grant) || !proto.Equal(grant.Request, r.Scope.Request) ||
+	grant, err := s.Authorize(ctx, request)
+	if err != nil || !ft.MatchesGrant(request.Fence, grant) || !proto.Equal(grant.Request, request.Scope.Request) ||
 		grant.Ruling.GetRuling().GetDecision() != fv.FleetDecision_FLEET_DECISION_GRANT {
 		return "", fleet.ErrStaleRuling
 	}
-	access, err := s.Exports.Authority.Current(ctx, grant, r.Route)
-	if err != nil || !proto.Equal(access.Endpoint.Worker.Machine, r.Fence.Machine) {
+	access, err := s.Exports.Authority.Current(ctx, grant, request.Route)
+	if err != nil || !proto.Equal(access.Endpoint.Worker.Machine, request.Fence.Machine) {
 		return "", fleet.ErrStaleRuling
 	}
-	key, err := component("delivery", ft.Key{RequestID: r.Fence.RequestId, AttemptID: r.Fence.AttemptId})
+	key, err := component("delivery", ft.Key{RequestID: request.Fence.RequestId, AttemptID: request.Fence.AttemptId})
 	if err != nil {
 		return "", err
 	}
-	if err = saveBuild(b.dir, "delivery-"+key.Sha256, r); err != nil {
+	if err = saveBuild(state.dir, "delivery-"+key.Sha256, request); err != nil {
 		return "", errors.Join(ErrExportUncertain, err)
 	}
-	cfg, err := s.Deliver(ctx, r.Scope, ft.Execution{Grant: grant, Route: r.Route}, access)
+	cfg, err := s.Deliver(ctx, request.Scope, ft.Execution{Grant: grant, Route: request.Route}, access)
 	if err != nil {
 		return "", err
 	}
 	return cfg.ClosureSHA256, nil
+}
+
+func (r RuntimeReader) toolHashes(ctx context.Context, commit string) (string, string, error) {
+	release, err := r.Verify(ctx, commit)
+	if err != nil {
+		return "", "", err
+	}
+	root := filepath.Join(filepath.Dir(filepath.Dir(release.Helper)), "share/orrery")
+	accepted, err := r.Release(ctx)
+	descriptor, readErr := os.ReadFile(filepath.Clean(filepath.Join(root, "fleet-runtime")))
+	if err != nil || readErr != nil || accepted.Commit != commit ||
+		accepted.Output != filepath.Dir(filepath.Dir(release.Helper)) ||
+		sum(descriptor) != accepted.DescriptorSHA256 {
+		return "", "", errRuntime
+	}
+	_, hashes, found := strings.Cut(strings.TrimSuffix(string(descriptor), "\n"), "\n")
+	if !found {
+		return "", "", errRuntime
+	}
+	return root, hashes, nil
+}
+
+func (s BuildService) available(ctx context.Context) bool {
+	if ctx.Err() != nil || s.Current == nil || s.Work == nil || s.Authorize == nil || s.Exports == nil ||
+		!privateBuildRoot(s.Root) ||
+		!privateBuildRoot(s.Exports.Root) ||
+		filepath.Dir(s.Root) != filepath.Dir(s.Exports.Root) ||
+		s.Root == s.Exports.Root {
+		return false
+	}
+	return true
+}
+
+func (s BuildService) verifyRelease(ctx context.Context, scope BuildScope, work BuildWork) (Runtime, error) {
+	release, err := s.Exports.Runtime(ctx, scope.Commit)
+	if err != nil || release.Commit != scope.Commit || !equalBuild(release.Pins, scope.Pins) ||
+		!validComponents(scope.Pins) ||
+		!validBuild(work.Policy, release, scope.Request) {
+		return Runtime{}, errExport
+	}
+	measured, err := s.Runtime.Verify(ctx, scope.Commit)
+	if err != nil || measured.Helper != release.Helper || measured.Provisioner != release.Provisioner ||
+		!proto.Equal(measured.Pins.Runner, release.Pins.Runner) ||
+		!proto.Equal(measured.Pins.Helper, release.Pins.Helper) {
+		return Runtime{}, errRuntime
+	}
+	return release, nil
+}
+
+func (b buildState) matchesEvidence(e BuildEvidence) bool {
+	return (b.Policy.Tool.ClosureSHA256 == "" || b.Policy.Tool.ClosureSHA256 == e.ClosureSHA256) &&
+		e.Builder.Matches(b.Scope.Builder) &&
+		reflect.DeepEqual(e.Inputs, b.inputs) &&
+		slices.Equal(e.Members, b.members)
+}
+
+func bindEntry(object *fleet.SnapshotObject, pins []ObjectPin, data []byte) {
+	for _, pin := range pins {
+		if pin.Use == ft.Code && pin.Path == object.Path && pin.Commit == object.Commit && pin.SHA256 == sum(data) {
+			object.Mode, object.OID = pin.Mode, pin.OID
+		}
+	}
 }

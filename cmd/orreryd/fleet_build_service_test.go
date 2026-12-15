@@ -42,11 +42,21 @@ func TestFleetR9_BuildService(t *testing.T) {
 	binding := h.jobs[id].Binding
 	binding.Arrived = req.Arrived.AsTime()
 	runtime := fleetinstall.Runtime{Commit: expected.Scope.Commit, Pins: expected.Scope.Pins}
-	grant := ft.Grant{Request: req,
+	grant := ft.Grant{
+		Request: req,
 		Board:   &fv.FleetRecord{RecordId: "board", Body: &fv.FleetRecord_Board{Board: &fv.FleetBoard{Generation: 1}}},
-		Ruling:  &fv.FleetRecord{RecordId: "ruling", Body: &fv.FleetRecord_Ruling{Ruling: &fv.FleetRuling{Decision: fv.FleetDecision_FLEET_DECISION_GRANT}}},
-		Lease:   &fv.FleetRecord{RecordId: "lease", Body: &fv.FleetRecord_Lease{Lease: &fv.FleetLease{HolderId: "holder", GrantId: "grant", Machine: fence.Machine}}},
-		Attempt: &fv.FleetRecord{RecordId: fence.AttemptId}}
+		Ruling: &fv.FleetRecord{
+			RecordId: "ruling",
+			Body:     &fv.FleetRecord_Ruling{Ruling: &fv.FleetRuling{Decision: fv.FleetDecision_FLEET_DECISION_GRANT}},
+		},
+		Lease: &fv.FleetRecord{
+			RecordId: "lease",
+			Body: &fv.FleetRecord_Lease{
+				Lease: &fv.FleetLease{HolderId: "holder", GrantId: "grant", Machine: fence.Machine},
+			},
+		},
+		Attempt: &fv.FleetRecord{RecordId: fence.AttemptId},
+	}
 	calls := 0
 	authorized := false
 	h.connections.Tools = func(ctx context.Context, state ControllerState, f FixedService) (fleetinstall.DeploymentPorts, error) {
@@ -95,7 +105,13 @@ func TestFleetR9_BuildService(t *testing.T) {
 		if prepareErr != nil || hashErr != nil || actual != digest || calls != 1 {
 			t.Fatalf("production=%d receipt=%s err=%v hash=%v", calls, actual, prepareErr, hashErr)
 		}
-		t.Logf("approved builder=%s production calls=%d controller evaluations=0 receipt=%s protected=%s", approval.Builder, calls, actual, h.protected[id])
+		t.Logf(
+			"approved builder=%s production calls=%d controller evaluations=0 receipt=%s protected=%s",
+			approval.Builder,
+			calls,
+			actual,
+			h.protected[id],
+		)
 	}
 	check(records)
 	check(open())
@@ -103,5 +119,7 @@ func TestFleetR9_BuildService(t *testing.T) {
 	if _, err = records.PrepareBuild(ctx, req, runtime, binding); err == nil || calls != 1 {
 		t.Fatal("accepted substituted receipt or repeated production")
 	}
-	t.Log("cold inventory passive, withheld ruling refused, restart reused publication, substituted protected digest refused")
+	t.Log(
+		"cold inventory passive, withheld ruling refused, restart reused publication, substituted protected digest refused",
+	)
 }

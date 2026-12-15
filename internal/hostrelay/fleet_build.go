@@ -2,56 +2,63 @@ package hostrelay
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
-	"github.com/joshsymonds/orrery/internal/fleettransport"
-	"github.com/joshsymonds/orrery/internal/node"
 )
 
-type buildKey string
-
-func (r *Relay) builds(name string) chan *fixedStream {
-	value, _ := r.fixed.LoadOrStore(buildKey(name), make(chan *fixedStream))
-	return value.(chan *fixedStream)
-}
-
-// BuildClient consumes one reverse exchange from the configured worker.
-// The socket remains under the existing owner registration's lifetime.
+// BuildClient shares the recovered worker session. Each operation has an
+// independent stream and must finish on the same authenticated connection.
 func (r *Relay) BuildClient(pin FixedPeer, release fleetinstall.RuntimeReader) fleetinstall.BuildClient {
-	pin = pin.snapshot()
-	return fleetinstall.BuildClient{Builder: pin.Binding, Runtime: release, Open: func(ctx context.Context) (fleettransport.EvidenceStream, error) {
-		if !pin.valid(ctx) {
-			return nil, errFixed
-		}
-		select {
-		case <-ctx.Done():
-			return nil, fmt.Errorf("wait for builder: %w", ctx.Err())
-		case stream := <-r.builds(pin.Binding.Worker.Name):
-			stop := context.AfterFunc(ctx, stream.abort)
-			stream.onStop(func() { stop() })
-			return stream, nil
-		}
-	}}
+	client := r.Worker(pin)
+	return fleetinstall.BuildClient{
+		Builder: client.peer.Binding,
+		Runtime: release,
+		Exchange: func(ctx context.Context, call fleetinstall.BuildCall) (fleetinstall.BuildReply, error) {
+			var reply fleetinstall.BuildReply
+			req := call.Request
+			wire := workerRequest{
+				Tools:         call.Operation,
+				Request:       req.Scope.Request,
+				Fence:         req.Fence,
+				Commit:        req.Scope.Commit,
+				BindingSHA256: req.Scope.BindingSHA256,
+				Class:         req.Route.Class,
+				Route:         req.Route.Name,
+			}
+			if err := client.call(ctx, "/tools", wire, &reply, nil); err != nil {
+				return fleetinstall.BuildReply{}, err
+			}
+			return reply, nil
+		},
+	}
 }
 
-// ServeBuild opens only outbound, purpose-authenticated exchanges. A new
-// connection waits for a new command and never resubmits an old command.
-func ServeBuild(ctx context.Context, cfg ForwardConfig, who node.WhoIs, pin FixedPeer, service fleetinstall.BuildInstallation) error {
-	if who == nil || cfg.Secret == "" || !pin.valid(ctx) {
-		return errFixed
+func (s WorkerService) buildOperation(
+	ctx context.Context,
+	path string,
+	call workerRequest,
+	pins fleet.ExecutionPins,
+) (any, error) {
+	if call.Request == nil {
+		return nil, errFixed
 	}
-	open := pin.snapshot().opener(cfg, who)
-	for ctx.Err() == nil {
-		stream, err := open(ctx, "?build")
-		if err != nil {
-			return err
-		}
-		if err = service.Serve(stream.context(), stream); err != nil {
-			stream.abort()
-			return fmt.Errorf("serve fixed build: %w", err)
-		}
-		<-stream.done
+	request := fleetinstall.BuildRequest{
+		Scope: fleetinstall.BuildScope{
+			Builder:       s.binding,
+			Request:       call.Request,
+			Commit:        call.Commit,
+			BindingSHA256: call.BindingSHA256,
+			Pins:          pins,
+		},
+		Fence: call.Fence,
+		Route: fleet.Route{Class: call.Class, Name: call.Route},
 	}
-	return nil
+	if path == "/tools" && s.Tools != nil {
+		return s.Tools(ctx, fleetinstall.BuildCall{Operation: call.Tools, Request: request})
+	}
+	if path == "/build" && s.Build != nil && call.Fence != nil {
+		return s.Build(ctx, request)
+	}
+	return nil, errFixed
 }

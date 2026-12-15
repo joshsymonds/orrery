@@ -12,7 +12,12 @@ import (
 
 // prepareBuild is the explicit preparation port. Inventory uses evidence
 // alone. Never retry production after an ambiguous response.
-func (p *productionReaders) prepareBuild(ctx context.Context, req *fv.FleetRequest, runtime fleetinstall.Runtime, binding fleet.Binding) (fleetinstall.BuildEvidence, error) {
+func (p *productionReaders) prepareBuild(
+	ctx context.Context,
+	req *fv.FleetRequest,
+	runtime fleetinstall.Runtime,
+	binding fleet.Binding,
+) (fleetinstall.BuildEvidence, error) {
 	var empty fleetinstall.BuildEvidence
 	expected, ports, err := p.buildRequest(ctx, req, runtime, binding)
 	if err != nil {
