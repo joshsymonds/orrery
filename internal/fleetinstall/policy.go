@@ -19,6 +19,8 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
+const treeKind = "tree"
+
 // ObjectPin is a disclosure for one use, including Git metadata and deletions.
 // Paths are repository relative. No private bytes belong in the approval.
 type ObjectPin struct {
@@ -36,6 +38,7 @@ func PinMaterial(m fleettransport.Material) ObjectPin {
 // Limits is private service policy for a single exact command. Comparison
 // includes commit and tree metadata separately from regular base files.
 type Limits struct {
+	Objects []ObjectPin `json:"objects,omitempty"`
 	// Tools contains paths in the independently approved offline export.
 	Tools                                            []string `json:"tools,omitempty"`
 	Code, Comparison, Edits, Portable, Site, Devices []string
@@ -54,10 +57,11 @@ type Scope struct {
 
 // LocalPolicy contains private mappings from the service at this end only.
 type LocalPolicy struct {
-	Tool    fleettransport.ToolConfig
-	Site    map[string]fleettransport.LocalInput
-	Devices map[string][]string
-	Limits  Limits
+	Transfers []TransferRule `json:"transfers,omitempty"`
+	Tool      fleettransport.ToolConfig
+	Site      map[string]fleettransport.LocalInput
+	Devices   map[string][]string
+	Limits    Limits
 }
 
 func component(version string, value any) (*fleetv1.FleetComponent, error) {
@@ -105,7 +109,7 @@ func (l Limits) permits(pin ObjectPin) bool {
 		if pin.Kind == blobKind {
 			return slices.Contains(l.Comparison, pin.Path)
 		}
-		return (pin.Kind == "tree" || pin.Kind == "commit") && slices.Contains(l.Metadata, pin.OID)
+		return (pin.Kind == treeKind || pin.Kind == "commit") && slices.Contains(l.Metadata, pin.OID)
 	case fleettransport.WorkingEdit:
 		return slices.Contains(l.Edits, pin.Path)
 	case fleettransport.Portable:
@@ -118,6 +122,10 @@ func (l Limits) permits(pin ObjectPin) bool {
 // Index a private approval once per check. A released closure can contain
 // hundreds of thousands of paths, each requiring independent approval.
 func (l Limits) checker() func(ObjectPin) bool {
+	pins := make(map[ObjectPin]bool, len(l.Objects))
+	for _, pin := range l.Objects {
+		pins[pin] = true
+	}
 	tools := make(map[string]bool, len(l.Tools))
 	for _, name := range l.Tools {
 		tools[name] = true
@@ -125,6 +133,9 @@ func (l Limits) checker() func(ObjectPin) bool {
 	return func(pin ObjectPin) bool {
 		if pin.Use == ToolMaterial {
 			return pin.Kind == string(ToolMaterial) && tools[pin.Path]
+		}
+		if len(pins) > 0 {
+			return pins[pin]
 		}
 		return l.permits(pin)
 	}
@@ -155,12 +166,12 @@ func (w Work) includesComparison(pin ObjectPin) bool {
 	binding := w.Binding
 	return binding.Checkout.Comparison != "" &&
 		(pin.Kind == "commit" || pin.Commit == binding.Checkout.Comparison ||
-			pin.Kind == "tree" && pin.Commit == binding.Selection.CodeCommit)
+			pin.Kind == treeKind && pin.Commit == binding.Selection.CodeCommit)
 }
 
 func (w Work) disclosure(local Limits, policy *fleettransport.Policy) error {
 	approved := make(map[ObjectPin]bool)
-	ruleAllows, localAllows := w.Rule.Limits.checker(), local.checker()
+	ruleAllows, localAllows := w.Rule.checker(), local.checker()
 	for _, pin := range w.Scope.Objects {
 		if !w.includes(pin) || !ruleAllows(pin) || !localAllows(pin) {
 			return errors.New("source or comparison outside authorized work")
@@ -278,4 +289,101 @@ func (w Work) validateDestination(host fleet.Authority, local LocalPolicy) error
 		}
 	}
 	return nil
+}
+
+// A transfer selector restricts purposes. Only the independently reopened
+// occurrence and site can supply the concrete objects for those purposes.
+func (r Rule) checker() func(ObjectPin) bool {
+	allowed := r.Limits.checker()
+	if r.Transfer == nil {
+		return allowed
+	}
+	return func(pin ObjectPin) bool {
+		return slices.Contains(r.Transfer.Uses, pin.Use) && (pin.Use != ToolMaterial || allowed(pin))
+	}
+}
+
+func (w Work) matchesTransfer(rule TransferRule) bool {
+	profile := w.Profile
+	return rule.Profile == w.Rule.Profile && rule.Report == w.Rule.Report && slices.Equal(rule.Argv, w.Binding.Argv) &&
+		withinOutputs(profile.Outputs, rule.Outputs) && slices.Equal(profile.Outputs.Paths, rule.Outputs.Paths) &&
+		profile.Locality == fleet.LocalityPortable && profile.Toolchain.Cache == fleet.CacheAttempt &&
+		len(
+			profile.Inputs.SiteBound,
+		) == 0 && !profile.Exclusive.Device && subset(w.Binding.Files, profile.Outputs.Paths) &&
+		profile.Outputs.MaxBytes > 0 && slices.Contains(rule.Uses, ToolMaterial)
+}
+
+// Disclosure enumerates positive uses at the authenticated checkout. No
+// wildcard path or unbound object ID is accepted by the resulting checker.
+func (w Work) Disclosure(ctx context.Context, git fleet.LocalResolver, rule TransferRule) (Limits, error) {
+	if !w.matchesTransfer(rule) {
+		return Limits{}, ErrApprovalStale
+	}
+	limits := Limits{Outputs: w.Profile.Outputs, Tools: slices.Clone(w.Rule.Limits.Tools)}
+	err := w.CheckSource(
+		ctx,
+		git,
+		fleettransport.Policy{AllowSource: func(_ context.Context, m fleettransport.Material) error {
+			pin := PinMaterial(m)
+			if !slices.Contains(rule.Uses, pin.Use) || !w.includes(pin) {
+				return ErrApprovalStale
+			}
+			switch pin.Use {
+			case fleettransport.Code:
+				limits.Code = append(limits.Code, pin.Path)
+			case fleettransport.Comparison:
+				if pin.Kind == blobKind {
+					limits.Comparison = append(limits.Comparison, pin.Path)
+				} else {
+					limits.Metadata = append(limits.Metadata, pin.OID)
+				}
+			case fleettransport.WorkingEdit:
+				limits.Edits = append(limits.Edits, pin.Path)
+			case fleettransport.Portable:
+				limits.Portable = append(limits.Portable, pin.Path)
+			default:
+				return ErrApprovalStale
+			}
+			limits.Objects = append(limits.Objects, pin)
+			return nil
+		}},
+	)
+	if err != nil {
+		return Limits{}, err
+	}
+	if len(limits.Code) == 0 {
+		return Limits{}, ErrApprovalAbsent
+	}
+	return limits, nil
+}
+
+// AtSite reopens source independently of the saved grant. Site defaults
+// stay closed unless this endpoint carries the same installed selector.
+func (w Work) AtSite(ctx context.Context, git fleet.LocalResolver, local LocalPolicy) (LocalPolicy, error) {
+	if w.Rule.Transfer == nil {
+		return local, nil
+	}
+	for _, rule := range local.Transfers {
+		if !equalBuild(rule, *w.Rule.Transfer) {
+			continue
+		}
+		limits, err := w.Disclosure(ctx, git, rule)
+		if err != nil {
+			return LocalPolicy{}, err
+		}
+		// A site with an additional concrete allowlist may only narrow
+		// the installed selector. The installation-only default has no pins.
+		if len(local.Limits.Objects) > 0 && !w.Scope.permitted(local.Limits) {
+			return LocalPolicy{}, ErrApprovalStale
+		}
+		limits.Tools = local.Limits.Tools
+		limits.Redactions = local.Limits.Redactions
+		if rule.Redaction == RedactionLocal && len(limits.Redactions) == 0 {
+			return LocalPolicy{}, ErrApprovalAbsent
+		}
+		local.Limits = limits
+		return local, nil
+	}
+	return LocalPolicy{}, ErrApprovalAbsent
 }

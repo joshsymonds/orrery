@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -29,6 +30,7 @@ func (p *productionReaders) project(
 	ctx context.Context,
 	origin fleet.Authority,
 	agreement store.FleetAgreement,
+	tools fleetinstall.ToolManifest,
 ) (fleetinstall.Project, []fleet.Profile, error) {
 	host, err := p.state.Hosts.Host(agreement.Host)
 	if err != nil || !origin.OriginPC || origin.Name != agreement.Host || !sameMachine(ctx, host, origin) {
@@ -73,7 +75,7 @@ func (p *productionReaders) project(
 		profile.Toolchain.LockSHA256 = resolution.LockSHA256[filepath.Join(profile.Tree, profile.Toolchain.Lock)]
 		resolution.Manifest.Profiles[name] = profile
 	}
-	return approvedProfiles(project, resolution.Manifest, agreement.Commands)
+	return selectDisclosure(ctx, host, agreement, project, resolution.Manifest, tools)
 }
 
 func approvedProfiles(
@@ -281,11 +283,15 @@ func (p *productionReaders) deploymentPolicy(
 	if err != nil {
 		return policy, nil, fmt.Errorf("service restrictions: %w", err)
 	}
+	tools, err := deploymentTools(ctx, reader, release, &restrictions)
+	if err != nil {
+		return policy, nil, err
+	}
 	origins := p.collectSites(ctx, release, &policy, pins, inventory.Pools, classes, failures)
-	for _, verified := range p.verifiedProjects(ctx, work, origins, failures) {
+	for _, verified := range p.verifiedProjects(ctx, work, origins, failures, tools) {
 		project, profiles := verified.project, verified.profiles
 		for i := range project.Rules {
-			if profiles[i].Toolchain.Entry == restrictions.Tool.Entry &&
+			if project.Rules[i].Transfer == nil && profiles[i].Toolchain.Entry == restrictions.Tool.Entry &&
 				profiles[i].Toolchain.LockSHA256 == restrictions.Tool.LockSHA256 {
 				project.Rules[i].Limits.Tools = slices.Clone(restrictions.Limits.Tools)
 			}
@@ -308,6 +314,34 @@ func (p *productionReaders) deploymentPolicy(
 		}
 	}
 	return policy, failures, nil
+}
+
+func deploymentTools(
+	ctx context.Context,
+	reader fleetinstall.RuntimeReader,
+	release fleetinstall.RuntimeRelease,
+	restrictions *fleetinstall.LocalPolicy,
+) (fleetinstall.ToolManifest, error) {
+	var tools fleetinstall.ToolManifest
+	var err error
+	if restrictions.Tool.Entry != "" {
+		tools, err = reader.ReleasedTools(
+			ctx,
+			release.Commit,
+			&fv.FleetPins{ToolEntry: restrictions.Tool.Entry, LockSha256: restrictions.Tool.LockSHA256},
+		)
+		if err != nil {
+			return tools, fmt.Errorf("read release disclosure: %w", err)
+		}
+		if len(tools.Transfer) > 0 {
+			section, decodeErr := fleetinstall.DecodeTransfer(tools.Transfer)
+			if decodeErr != nil {
+				return tools, fmt.Errorf("decode release disclosure: %w", decodeErr)
+			}
+			restrictions.Transfers = section.Rules
+		}
+	}
+	return tools, nil
 }
 
 func (p *productionReaders) publishController(ctx context.Context) (map[string]error, error) {
@@ -652,13 +686,14 @@ func (p *productionReaders) verifiedProjects(
 	work []store.FleetAgreement,
 	origins map[string]fleet.Authority,
 	failures map[string]error,
+	tools fleetinstall.ToolManifest,
 ) []verifiedProject {
 	type location struct{ host, repo string }
 	groups := make(map[location]*verifiedProject)
 	var order []location
 	for _, input := range work {
 		key := location{input.Host, input.Repository}
-		project, profiles, err := p.project(ctx, origins[input.Host], input)
+		project, profiles, err := p.project(ctx, origins[input.Host], input, tools)
 		if err != nil {
 			failures["project/"+input.Repository] = err
 			continue
@@ -688,9 +723,19 @@ func (v *verifiedProject) merge(project fleetinstall.Project, profiles []fleet.P
 		project.Release != v.project.Release {
 		return false
 	}
+	for change, revision := range project.Revisions {
+		if v.project.Revisions == nil || v.project.Revisions[change] != "" && v.project.Revisions[change] != revision {
+			return false
+		}
+		v.project.Revisions[change] = revision
+	}
 	for i, rule := range project.Rules {
-		if existing, err := v.project.Select(rule.Argv); err == nil {
-			if existing.Profile != rule.Profile {
+		pos := slices.IndexFunc(
+			v.project.Rules,
+			func(r fleetinstall.Rule) bool { return slices.Equal(r.Argv, rule.Argv) },
+		)
+		if pos >= 0 {
+			if !reflect.DeepEqual(v.project.Rules[pos], rule) || !reflect.DeepEqual(v.profiles[pos], profiles[i]) {
 				return false
 			}
 			continue

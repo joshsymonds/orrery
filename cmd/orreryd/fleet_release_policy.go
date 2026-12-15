@@ -193,7 +193,11 @@ func (r releaseReader) authorizeEndpoint(
 	site *PolicyEndpoint,
 ) error {
 	ep := &site.Route.Endpoint
-	policy, err := work.Policy(ep.Host, site.Local)
+	local, err := work.AtSite(ctx, origin.git, site.Local)
+	if err != nil {
+		return fmt.Errorf("reopen endpoint restrictions: %w", err)
+	}
+	policy, err := work.Policy(ep.Host, local)
 	if err != nil {
 		return fmt.Errorf("derive endpoint policy: %w", err)
 	}
@@ -225,6 +229,16 @@ func (r releaseReader) authorizeEndpoint(
 		}
 	}
 	ep.Policy = policy
+	return r.endpointReadiness(ctx, origin, work, site)
+}
+
+func (r releaseReader) endpointReadiness(
+	ctx context.Context,
+	origin releasedOrigin,
+	work fleetinstall.Work,
+	site *PolicyEndpoint,
+) error {
+	ep := &site.Route.Endpoint
 	if work.Rule.Profile == "" {
 		return nil
 	}
@@ -234,7 +248,7 @@ func (r releaseReader) authorizeEndpoint(
 	if !ok {
 		return errors.New("missing passive locked readiness")
 	}
-	if err = reader.Ready(ctx, work, origin.runtime, &ep.Policy, ep.Host); err != nil {
+	if err := reader.Ready(ctx, work, origin.runtime, &ep.Policy, ep.Host); err != nil {
 		return fmt.Errorf("verify locked readiness: %w", err)
 	}
 	return nil

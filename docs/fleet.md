@@ -1870,3 +1870,28 @@ input to local reconstruction only. Intersect all applicable limits and recheck 
 before use. Missing inputs or incompatible versions leave transfer unavailable. Existing tool-only
 records and legacy commands retain their original checks. A failed transfer check cannot downgrade
 to a legacy command.
+
+### Controller disclosure
+
+At publication the controller reads the accepted delivery plan, change host, repository and
+revision in one store snapshot. It reads Done gates and reports from that Git revision on the
+authenticated origin. An installed declaration for older code also needs a verified shipment
+and the matching installed ref. The declaration selects a profile. Its vector, lock, entry
+and report must match an immutable release selector. Reportless selectors can be indexed
+before a native caller arrives. An index entry never authorizes a submission.
+
+The controller reopens the original step, check, capture or command row. A capture needs a
+current evidence vector. A native command needs a live run and its caller on the accepted
+host and repository. The protected occurrence binds the checkout, step base, comparison,
+edits, files and eligible preparation route. The selected transfer rule bounds the report,
+diagnostic dump, total bytes and delivery. The controller records the purpose, path, mode,
+revision, object ID and content hash of each selected blob, approved edit or portable input.
+Comparison uses the exact merge base, the endpoint trees and the commit chain required to
+prove ancestry. It grants no intermediate file trees or unrelated branches.
+
+A fresh read repeats those checks against the journal, release and origin, including after
+restart. The endpoint independently reconstructs its permitted uses before preparation.
+A cold observation needs no receipt and grants no right to send bytes or evaluate tools.
+Ending a producer, changing the checkout, losing the shipment or changing a protected pin
+invalidates the selection. Republishing with another accepted project recomputes the work
+policy and capability catalog separately. A changed installation requires fresh approvals.
