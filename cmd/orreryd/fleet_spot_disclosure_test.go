@@ -271,7 +271,6 @@ func TestFleetR9_SpotDisclosure(t *testing.T) {
 				}
 				t.Logf("unchanged argv=%q", want)
 			})
-
 		})
 	}
 }

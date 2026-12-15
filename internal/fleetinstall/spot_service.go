@@ -106,7 +106,7 @@ func RunSpotOwner(
 	return new(SpotOwner).run(ctx, local, binding, live, in, out)
 }
 
-func (owner *SpotOwner) run(
+func (s *SpotOwner) run(
 	ctx context.Context,
 	local LocalServices,
 	binding ft.SpotBinding,
@@ -117,25 +117,25 @@ func (owner *SpotOwner) run(
 	if !binding.Valid() || live.Current == nil || live.Revoked == nil {
 		return errSpot
 	}
-	*owner = SpotOwner{
-		Recovered: owner.Recovered,
+	*s = SpotOwner{
+		Recovered: s.Recovered,
 		binding:   binding.Snapshot(),
 		live:      live,
 		reads:     make(chan *subscription),
 		ready:     make(chan struct{}),
 	}
-	session := ft.SpotDestination{Binding: owner.binding, Live: live, Accept: owner.accept, Handoff: owner.handoff}
+	session := ft.SpotDestination{Binding: s.binding, Live: live, Accept: s.accept, Handoff: s.handoff}
 	child, cancel := context.WithCancel(ctx)
 	defer cancel()
 	session.Released = cancel
 	var err error
-	owner.destination, err = BootstrapSpot(child, local, session, in, out)
+	s.destination, err = BootstrapSpot(child, local, session, in, out)
 	if err != nil {
 		return err
 	}
-	close(owner.ready)
-	if owner.Recovered != nil {
-		owner.Recovered(owner.destination.Authority)
+	close(s.ready)
+	if s.Recovered != nil {
+		s.Recovered(s.destination.Authority)
 	}
 	select {
 	case <-child.Done():
@@ -447,7 +447,7 @@ func OwnerCommand(
 	return new(SpotOwner).Command(ctx, root, mode, now, command, in, out)
 }
 
-func (owner *SpotOwner) Command(
+func (s *SpotOwner) Command(
 	ctx context.Context,
 	root, mode string,
 	now clock.Clock,
@@ -492,7 +492,7 @@ func (owner *SpotOwner) Command(
 		Revoked: ctx.Done(),
 		Current: func() (ft.SpotBinding, bool) { return record.Binding.Snapshot(), current() },
 	}
-	return owner.run(ctx, local, record.Binding, proof, in, out)
+	return s.run(ctx, local, record.Binding, proof, in, out)
 }
 
 func decodeSpotRecord(data []byte, ready bool, record *SpotRecord) bool {
@@ -727,7 +727,8 @@ func (r SpotRecord) commitment() string {
 	claim, binding := r.Claim, r.Binding
 	projection, candidate := claim.Projection, claim.Candidate
 	data, err := projection.Canonical()
-	if err != nil || !claim.validSelection() || projection.Installation.Deployment != r.Installed || r.Installed.Commit != r.Release.Commit ||
+	if err != nil || !claim.validSelection() || projection.Installation.Deployment != r.Installed ||
+		r.Installed.Commit != r.Release.Commit ||
 		r.Installed.DescriptorSHA256 != r.Release.DescriptorSHA256 ||
 		projection.RequestSHA256 != r.RequestSHA256 ||
 		!proto.Equal(projection.Fence, binding.Fence) ||
@@ -882,7 +883,8 @@ func forwardSpotExport(conn io.ReadWriter, in io.Reader, out io.Writer) error {
 func (approval SpotApproval) active(intent ft.Intent, binding *ft.SpotBinding) bool {
 	work := approval.Work
 	manifest := intent.Plan.Manifest
-	if manifest == nil || manifest.Pins == nil || intent.CancelRequested || !slices.Equal(intent.Binding.Files, work.Binding.Files) ||
+	if manifest == nil || manifest.Pins == nil || intent.CancelRequested ||
+		!slices.Equal(intent.Binding.Files, work.Binding.Files) ||
 		!proto.Equal(manifest.Gate, work.Source.Gate) ||
 		!proto.Equal(manifest.Pins, work.Request.GetPins()) ||
 		!proto.Equal(manifest.Origin, binding.Origin) ||
@@ -1019,14 +1021,14 @@ func (r SpotRecord) localSite(
 
 // The controller and the authenticated origin each reopen the accepted
 // release. Only the selected facts enter the signed owner installation.
-func (r SpotRecord) selectTransfer(ctx context.Context, a SpotApproval, rule Rule, job Occurrence) error {
+func (r SpotRecord) selectTransfer(ctx context.Context, approval SpotApproval, rule Rule, job Occurrence) error {
 	claim := r.Claim
 	cmd := claim.Projection
 	if len(job.Limits.Redactions) != 0 || len(job.Source.Edits)+len(job.Source.Portable) != 0 ||
-		!proto.Equal(job.Source.Gate, a.Work.Source.Gate) || rule.Report != job.Source.Gate.GetReport() {
+		!proto.Equal(job.Source.Gate, approval.Work.Source.Gate) || rule.Report != job.Source.Gate.GetReport() {
 		return ErrApprovalStale
 	}
-	tools, err := r.spotTools(ctx, a.Ports.Startup, rule)
+	tools, err := r.spotTools(ctx, approval.Ports.Startup, rule)
 	if err != nil {
 		return fmt.Errorf("spot release transfer permission unavailable: %w", err)
 	}
@@ -1036,7 +1038,7 @@ func (r SpotRecord) selectTransfer(ctx context.Context, a SpotApproval, rule Rul
 	if !cmd.Scope.permitted(job.Limits) || job.Limits.ProjectCache || len(job.Limits.Site) != 0 {
 		return fmt.Errorf("spot job disclosure permission unavailable: %w", ErrApprovalAbsent)
 	}
-	install := TransferInstallation{Tools: tools, Catalog: a.Policy.Catalog}
+	install := TransferInstallation{Tools: tools, Catalog: approval.Policy.Catalog}
 	facts, err := install.Select(
 		cmd,
 		TransferJob{Profile: claim.Candidate.Profile, Report: rule.Report, Occurrence: job},
@@ -1088,8 +1090,11 @@ func (c *SpotClaim) validSelection() bool {
 	}
 	facts := c.Transfer
 	digest, err := component("transfer-profile-v1", profile)
-	if err != nil || digest.Sha256 != facts.ProfileSHA256 || !reflect.DeepEqual(facts.Capabilities, profile.Capabilities) ||
-		facts.Redaction != RedactionNone || !facts.valid(profile.Outputs) || !slices.Contains(profile.Routes, cmd.Route) ||
+	if err != nil || digest.Sha256 != facts.ProfileSHA256 ||
+		!reflect.DeepEqual(facts.Capabilities, profile.Capabilities) ||
+		facts.Redaction != RedactionNone ||
+		!facts.valid(profile.Outputs) ||
+		!slices.Contains(profile.Routes, cmd.Route) ||
 		profile.Toolchain.Lock != cmd.Pins.GetLockPath() ||
 		profile.Toolchain.LockSHA256 != cmd.Pins.GetLockSha256() ||
 		profile.Toolchain.Entry != cmd.Pins.GetToolEntry() ||
@@ -1139,36 +1144,41 @@ const (
 
 // Join the immutable manifest to the per-use object pins before SSH.
 // Git metadata is deduplicated on the wire, never in the approval.
-func spotObjects(m *wire.Manifest, scope Scope, base string) bool {
+func spotObjects(manifest *wire.Manifest, scope Scope, base string) bool {
 	if base == noComparison {
-		if m.Comparison != nil {
+		if manifest.Comparison != nil {
 			return false
 		}
 		base = ""
-	} else if len(m.Comparison.GetObjects()) == 0 {
+	} else if len(manifest.Comparison.GetObjects()) == 0 {
 		return false
 	}
-	if m.Comparison.GetBase().GetCommit() != base || m.Comparison.GetMergeBaseCommit() != base {
+	if manifest.Comparison.GetBase().GetCommit() != base || manifest.Comparison.GetMergeBaseCommit() != base {
 		return false
 	}
 	pins := make(map[ObjectPin]bool)
 	lock := false
-	for _, file := range m.Code {
-		name := path.Join(m.Tree, file.GetPath())
-		if name == m.Pins.LockPath {
-			lock = file.GetContent().GetSha256() == m.Pins.LockSha256
+	for _, file := range manifest.Code {
+		name := path.Join(manifest.Tree, file.GetPath())
+		if name == manifest.Pins.LockPath {
+			lock = file.GetContent().GetSha256() == manifest.Pins.LockSha256
 		}
-		pins[ObjectPin{ft.Code, m.Pins.CodeRevision.GetCommit(), name, file.GetGitOid(), blobKind, file.GetContent().GetSha256(), file.GetMode()}] = false
+		pins[ObjectPin{ft.Code, manifest.Pins.CodeRevision.GetCommit(), name, file.GetGitOid(), blobKind, file.GetContent().GetSha256(), file.GetMode()}] = false
 	}
-	for _, file := range m.Comparison.GetBaseFiles() {
+	for _, file := range manifest.Comparison.GetBaseFiles() {
 		use := ft.Comparison
-		if base == m.Pins.CodeRevision.GetCommit() {
+		if base == manifest.Pins.CodeRevision.GetCommit() {
 			use = ft.Code
 		}
-		pins[ObjectPin{use, base, path.Join(m.Tree, file.GetPath()), file.GetGitOid(), blobKind, file.GetContent().GetSha256(), file.GetMode()}] = false
+		pins[ObjectPin{use, base, path.Join(manifest.Tree, file.GetPath()), file.GetGitOid(), blobKind, file.GetContent().GetSha256(), file.GetMode()}] = false
 	}
-	for _, obj := range m.Comparison.GetObjects() {
-		kind := map[wire.GitKind]string{wire.GitKind_GIT_KIND_COMMIT: commitKind, wire.GitKind_GIT_KIND_TREE: treeKind}[obj.GetKind()]
+	for _, obj := range manifest.Comparison.GetObjects() {
+		kind := map[wire.GitKind]string{
+			wire.GitKind_GIT_KIND_COMMIT:      commitKind,
+			wire.GitKind_GIT_KIND_TREE:        treeKind,
+			wire.GitKind_GIT_KIND_UNSPECIFIED: "",
+			wire.GitKind_GIT_KIND_BLOB:        "",
+		}[obj.GetKind()]
 		if kind == "" {
 			return false
 		}
@@ -1221,12 +1231,15 @@ func (s spotSite) checkedEvidence(read ft.EvidenceSource) ft.EvidenceSource {
 func (c *SpotClaim) matchesIntent(in ft.Intent) bool {
 	manifest, cmd := in.Plan.Manifest, c.Projection
 	digest, err := ft.ManifestSHA256(manifest)
-	if err != nil || manifest == nil || !proto.Equal(cmd.Fence, in.Plan.Fence) || digest != cmd.Fence.GetManifestSha256() ||
-		!proto.Equal(manifest.Pins, cmd.Pins) || !slices.Equal(manifest.Argv, cmd.Argv) ||
+	if err != nil || manifest == nil || !proto.Equal(cmd.Fence, in.Plan.Fence) ||
+		digest != cmd.Fence.GetManifestSha256() ||
+		!proto.Equal(manifest.Pins, cmd.Pins) ||
+		!slices.Equal(manifest.Argv, cmd.Argv) ||
 		manifest.Tree != c.Candidate.Profile.Tree ||
 		manifest.GetTool().GetCache() != wire.Cache_CACHE_ATTEMPT ||
 		manifest.OriginOnly ||
-		len(manifest.Edits)+len(manifest.SiteInputIds)+len(manifest.PortableInputs)+len(manifest.Gate.GetReleaseCheck()) != 0 ||
+		len(manifest.Edits)+len(manifest.SiteInputIds)+len(manifest.PortableInputs) != 0 ||
+		len(manifest.Gate.GetReleaseCheck()) != 0 ||
 		!ft.SpotOutputs(in.Plan, in.Binding, c.Candidate) {
 		return false
 	}
