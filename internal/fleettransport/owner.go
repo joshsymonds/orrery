@@ -56,6 +56,8 @@ var _ RecoverableController = (*JournalController)(nil)
 // particular runner, offline export, cache domain, devices and disclosure cap).
 // Sample measures this installation, not what the caller expects to find.
 type DestinationAuthority struct {
+	// SpotHandoff accepts one private read or export subscription from the installed binary.
+	SpotHandoff func(context.Context, bool, *os.File)
 	// Continuity captures the authenticated link for a single authorization.
 	Continuity func() func() bool
 	service    *OwnerService
@@ -333,6 +335,9 @@ func newDestinationOwner(ctx context.Context, cfg WorkerConfig) (*destinationOwn
 	if !lock.private() || unix.Flock(lock.fd(), unix.LOCK_EX|unix.LOCK_NB) != nil {
 		return nil, errors.Join(errResidue, lock.Close())
 	}
+	if cfg.Spot != nil && !spotSettled(ctx, cfg.PrivateRoot, cfg.Spot.Fence) {
+		return nil, errors.Join(errResidue, lock.Close())
+	}
 	cfg.Clock = auth.Clock
 	worker, err := NewWorker(ctx, cfg)
 	if err != nil {
@@ -430,6 +435,12 @@ func (o *destinationOwner) remoteSession(ctx context.Context, file *os.File) (*w
 	if _, err := io.ReadFull(file, prefix[:]); err != nil {
 		return nil, ""
 	}
+	if mode := string(prefix[:]); mode == "RDS1" || mode == "EXP1" {
+		if o.auth.service != nil && o.auth.service.session != "" && o.auth.SpotHandoff != nil && sameHandler(file) {
+			o.auth.SpotHandoff(ctx, mode == "EXP1", file)
+		}
+		return nil, ""
+	}
 	if string(prefix[:]) == ownerPrefix {
 		if o.auth.service != nil {
 			o.auth.service.control(ctx, file)
@@ -518,6 +529,16 @@ func (o *destinationOwner) accept(ctx context.Context, listener *net.UnixListene
 	if err := <-closed; err != nil {
 		return
 	}
+}
+
+func sameHandler(file *os.File) bool {
+	peer, err := unix.GetsockoptUcred(int(file.Fd()), unix.SOL_SOCKET, unix.SO_PEERCRED)
+	if err != nil || int(peer.Uid) != os.Geteuid() || peer.Pid <= 0 {
+		return false
+	}
+	self, err := os.Stat("/proc/self/exe")
+	other, peerErr := os.Stat(fmt.Sprintf("/proc/%d/exe", peer.Pid))
+	return err == nil && peerErr == nil && os.SameFile(self, other)
 }
 
 // SO_PEERCRED names the bootstrap which execs the image in place. Verify
