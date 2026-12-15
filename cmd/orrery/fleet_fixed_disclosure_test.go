@@ -276,6 +276,7 @@ func TestFleetR9_FixedDisclosure(t *testing.T) {
 	registrations := observeWorkerRegistrations(relay.Worker(fixed.peer))
 	expected := peer.Controller
 	connect := func(t *testing.T, want uint64) context.CancelFunc {
+		t.Helper()
 		disconnect := link.connect(ctx, &expected)
 		if disconnect == nil {
 			t.Fatal("no restricted session")
