@@ -28,6 +28,7 @@ const (
 // collection stores raw replies in acquisition order, including failed reads.
 // Bindings indexed by launch operation may become known after the budget read.
 type ProofProviderSources struct {
+	installed  bool
 	Class      string
 	Provenance v1.ProofProvenance
 	Read       func(context.Context, fleetproof.CollectionCut) (ProviderPrefix, error)
@@ -87,7 +88,12 @@ func (p ProofProviderSources) producer(sources ...v1.ProofSource) fleetproof.Obs
 		if err != nil || prefix.Cut != cut || p.Class == "" {
 			return batch, fleetproof.ErrUnavailable
 		}
-		trace := providerTrace{class: p.Class, occupied: map[string]bool{}, absent: map[string]bool{}}
+		trace := providerTrace{
+			installed: p.installed,
+			class:     p.Class,
+			occupied:  map[string]bool{},
+			absent:    map[string]bool{},
+		}
 		for i, read := range prefix.Reads {
 			if read.At.IsZero() || i > 0 && !prefix.Reads[i-1].At.Before(read.At) {
 				return batch, fleetproof.ErrUnavailable
@@ -108,6 +114,7 @@ func (p ProofProviderSources) producer(sources ...v1.ProofSource) fleetproof.Obs
 }
 
 type providerTrace struct {
+	installed        bool
 	class            string
 	occupied, absent map[string]bool
 	active           string
@@ -118,11 +125,15 @@ type providerTrace struct {
 	budgetUntil      time.Time
 }
 
-func (binding ProviderBinding) valid(id, exercise string) bool {
+func (binding ProviderBinding) valid(id, exercise string, installed bool) bool {
 	target, obs := binding.Target, binding.Owner
+	instance := target.Name
+	if installed {
+		instance = target.ProviderID
+	}
 	return id != "" && id == target.LaunchID && obs.ExerciseID == exercise &&
 		obs.RequestID != "" && obs.AttemptID != "" &&
-		obs.GrantID != "" && obs.HolderID != "" && obs.LeaseID != "" && obs.InstanceID == target.Name && target.Name != "" &&
+		obs.GrantID != "" && obs.HolderID != "" && obs.LeaseID != "" && obs.InstanceID == instance && instance != "" && target.Name != "" &&
 		target.Machine.GetMachineId() != "" &&
 		target.Machine.GetIncarnation() == target.Region+"/"+target.ProviderID &&
 		proto.Equal(target.Machine, obs.Machine)
@@ -156,7 +167,7 @@ func providerEvidence(id string, value any) *fv.FleetEvidence {
 }
 
 func (s *providerTrace) project(read ProviderRead, binding ProviderBinding, exercise string) []*v1.ProofObservation {
-	valid := binding.valid(read.LaunchID, exercise)
+	valid := binding.valid(read.LaunchID, exercise, s.installed)
 	switch {
 	case read.Sample != nil:
 		facts := []*v1.ProofObservation{s.list(read, binding, valid)}
@@ -179,6 +190,7 @@ func (s *providerTrace) addBox(
 	seen map[string]bool,
 	owned bool,
 	machine *fv.FleetMachine,
+	instanceID string,
 ) bool {
 	key := box.Region + "/" + box.Instance
 	known := !seen[key] && spotID.MatchString(box.Instance) && spotID.MatchString(box.Name)
@@ -192,10 +204,11 @@ func (s *providerTrace) addBox(
 	s.occupied[key] = true
 	row := box.instance()
 	if !owned {
+		instanceID = box.Name
 		machine = &fv.FleetMachine{MachineId: box.Name, Incarnation: key}
 	}
 	fact.Instances = append(fact.Instances, &v1.ProofInstance{
-		InstanceId: box.Name, Machine: proto.CloneOf(machine), Spot: proto.Bool(row.Spot),
+		InstanceId: instanceID, Machine: proto.CloneOf(machine), Spot: proto.Bool(row.Spot),
 		Pending: proto.Bool(row.Pending), Uncertain: proto.Bool(!owned || row.Uncertain),
 	})
 	return known && owned && !row.Uncertain
@@ -246,7 +259,7 @@ func (s *providerTrace) occupancyUncertain(
 	uncertain := !fact.GetListSucceeded()
 	for _, box := range read.Sample.Boxes {
 		owned := valid && read.LaunchID == s.active && box.matches(s.attempt) && box.owns(binding.Target)
-		if !s.addBox(fact, box, seen, owned, binding.Target.Machine) {
+		if !s.addBox(fact, box, seen, owned, binding.Target.Machine, binding.Owner.InstanceID) {
 			uncertain = true
 		}
 	}
@@ -350,7 +363,12 @@ func (s *providerTrace) stop(read ProviderRead, binding ProviderBinding, fact *v
 	end.Phase = phaseTerminated
 	if read.Loss != nil || binding.Owner.InterventionID != "" {
 		fact.Action = "interrupt"
-		if read.Loss == nil || binding.Owner.InterventionID != read.Operation.Operation ||
+		// The installed transaction reserves a digest of the exercise intent.
+		operation := binding.Owner.InterventionID
+		if s.installed {
+			operation = "proof-" + proofHash([]byte(operation))
+		}
+		if read.Loss == nil || binding.Owner.InterventionID == "" || operation != read.Operation.Operation ||
 			binding.Owner.FenceID == "" ||
 			!sameOwner(binding.Owner, *read.Loss) {
 			return false

@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetproof"
@@ -143,7 +144,9 @@ func (i ProofInstallation) optional(
 	}
 	if _, protected := i.Loss.(*ProofIntervention); protected {
 		launcher := ports.Provider.Launcher
-		if launcher.control == nil || !launcher.CanBind() || launcher.InterventionGuard == nil || !OperationLauncher(launcher.Class) {
+		if launcher.control == nil || ports.Capacity != launcher.control || !launcher.CanBind() ||
+			launcher.InterventionGuard == nil ||
+			!OperationLauncher(launcher.Class) {
 			return nil
 		}
 	}
@@ -614,6 +617,11 @@ func (q *proofBinding) Inspect(ctx context.Context, work ProofWork) (ProofReadin
 	if err != nil {
 		return facts, err
 	}
+	// Read the approved template for passive locked-tool verification.
+	// The safety check above and ordinary intake retain the actual wave stamp.
+	work.Request = proto.CloneOf(work.Request)
+	work.Request.Arrived = timestamppb.New(offer.binding.Arrived)
+	work.Binding.Arrived = offer.binding.Arrived
 	return q.routes(ctx, work, offer.plan.Program, facts)
 }
 

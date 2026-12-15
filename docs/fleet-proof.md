@@ -57,10 +57,14 @@ that the listener and `CommandRuns` use the same store and installation root. Th
 ingress, binder and negotiator come from ordinary cutover, not the scenario. Before cutover or without the optional
 private factory, exercise refuses without submission. Ordinary commands still use their normal pool.
 
-**Private assembly (not activation).** Before `OpenFleetRuntime`, the composition root calls `BindFleetProof`
-with `enginehost.ProofInstallation` to supply `FleetFactories.Proof`. The factory attaches after broker, protected
-slot and attempt restoration. There is no path argument, enable flag, command-run fallback or second scheduler.
-The installation must provide all of the following; this binding does not provision any of them:
+**Private assembly.** Supply the controller's authenticated session, deployment and safety readers through
+`ProductionConnections.Authority`. The optional `Exercise` supplier provides the operator fence, provider and
+billing prefix reader, validity horizon and subscription. Leave the controller-owned fields empty. The daemon
+constructs the plans, collection, transaction and verifier delivery. Only after restoring the ordinary broker,
+protected slot and attempts does it attach the proof factory to the same command service. Check the proof
+availability diagnostic before preparing callers. Ordinary service remains available without this installation.
+
+Prepare these inputs under private custody:
 
 * `Access` resolves an existing local operator session for the kernel peer's PID **and start ticks**. Account for
   steps, holders, children and detached work against the supplied process lineage and live grant rows. Return
@@ -97,7 +101,12 @@ that would otherwise be unauthorized: ordinary service is independent of proof a
 
 `TestFleetR9_CommandProofPort` and `TestFleetR9_InstalledProofQueue` use synthetic private dependencies to test
 this binding. They do not install operator authority, observation feeds, guarded loss or deployment pins, run the
-live scenario, or supply the Director's later live receipt. Those installation prerequisites remain outstanding.
+live scenario, or supply the Director's later live receipt.
+
+`TestFleetR12_InstalledProofService` checks synthetic readiness through the daemon, session socket and separate
+verifier relay. Its invented worker, launcher and billing service exercise one ordinary disposable attempt.
+The sealed partial evidence checks delivery and recovery. Only the Director's later live exercise after release
+can supply the full proof. Never install test records or use the synthetic receipt as live evidence.
 
 Stop on a missing prerequisite, changed pins, unreachable route, uncertain authority or unresolved occupancy;
 restore the corresponding capability and revalidate before a new exercise. Queue inspection must read the pinned
@@ -149,7 +158,12 @@ Join by launch operation to the exact machine, instance, lease, grant, holder an
 bound budget and launch together. Use the original observation time even when the binding arrives later.
 
 The launcher operation ID and digest of the operation record identify the action evidence for the lease or
-release. Supply the independent stop ID and exact fenced intervention for a controlled loss. The collector
+release. In the installed prefix use the provider instance ID for the owner and keep the route name separately
+on the target. Bind the exact machine incarnation to region and provider ID. Supply the independent stop ID and
+exact fenced intervention for a controlled loss. The launcher operation key is `proof-` followed by the lowercase
+SHA-256 hex digest of the intervention ID. After reply loss look up that same key and verify the operator record,
+the retiring and terminated coordinates and independent absence. Leave uncertain work charged until ordinary
+joined settlement and verified disposal. Never issue retirement again to recover a missing reply. The collector
 separately proves idle cleanup for retirement. Preserve pending, uncertain and foreign occupants. A missing row
 cannot release the slot. Confirm the owned terminated incarnation and a current complete zero list before
 replacement. Recovery merges the source streams by collection time without replaying effects.
@@ -431,12 +445,20 @@ record, price feed or credential and performs no exercise during setup.
 
 ## Work observations and recovery
 
-The private installation calls `BindProofCollection` with the controller state, stable alias key,
-approved occurrence IDs, installation validity reader and independent provider and billing producers. Keep the returned
-collection for the controller lifetime. Open the exercise before enqueue. Each external service calls `Notify` with
-its own committed cut when its operation store changes. The adapter checks source, occurrence and cut and freezes
-the returned bytes in the controller log. The installation calls `End` after the last source notification, including
-any unresolved gaps. Cancellation alone leaves collection open.
+The daemon calls `BindProofCollection` with the controller state, stable alias key, approved occurrence IDs,
+installation validity reader and independent provider and billing prefix. The private operation store subscribes
+through `Subscribe`. Send its committed cut to the notification callback whenever the prefix advances. Open the
+exercise before enqueue. The adapter checks source, occurrence and cut and freezes the returned bytes in the
+controller log. Call the end callback after the last source notification, including any unresolved gaps.
+Cancellation alone leaves collection open.
+
+For passive inspection prepare the private work approval and independently protected build receipt against the
+complete original binding, including its arrival time. The controller checks the stamped occurrence against the
+current safety authority and uses the template only for passive inventory. Execution and readoption still need
+ordinary durable intake, approval and exact grant ownership. Keep the session socket private. Configure
+`fleet-authority/verification-host.json` with the existing fixed peer's name as a JSON string. Compare the protected
+verifier's receipt by ID with the digest of all receipt pages from the session service. Only the redacted projection
+and sealed publication travel to that peer.
 
 The restricted owner read checks the deployed endpoint and the existing fixed or agentless custody binding. The
 supervisor measures a process scope identified by a digest of its ID and incarnation. Pulses and the final fenced

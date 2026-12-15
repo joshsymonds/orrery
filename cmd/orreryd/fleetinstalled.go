@@ -299,17 +299,18 @@ func (s InstalledServices) job(ctx context.Context, id string) (fleetinstall.Job
 	var job fleetinstall.Job
 	history, err := s.Work.Store.ReadFleetHistory(ctx, id)
 	req := history.Request
-	prepared := enginehost.ProofInventoryRequest(ctx, id)
-	if prepared != nil && errors.Is(err, sql.ErrNoRows) {
-		req, err = prepared, nil
+	if errors.Is(err, sql.ErrNoRows) && s.proofApproval != nil {
+		req = enginehost.ProofInventoryRequest(ctx, id)
+		if req != nil {
+			s.Records.Approval = s.proofApproval
+			err = nil
+		}
 	}
 	if err != nil || id == "" || req.GetRequestId() != id || len(req.Keys) == 0 || req.Pins == nil {
 		return job, fleet.ErrStaleRuling
 	}
 	var approved approvedOccurrence
-	if prepared != nil && history.Request == nil {
-		approved, err = s.templateApproval(ctx, req)
-	} else if s.Records.Approval != nil {
+	if s.Records.Approval != nil {
 		approved, err = s.Records.Approval(ctx, proto.CloneOf(req))
 	} else {
 		approved.Occurrence, err = s.Records.Occurrence(ctx, proto.CloneOf(req))
