@@ -1,7 +1,10 @@
 package hostrelay
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -353,5 +356,43 @@ func fixedHTTP(ctx context.Context, t *testing.T, client *http.Client, address, 
 	}
 	if resp.StatusCode != status {
 		t.Fatalf("status %d", resp.StatusCode)
+	}
+}
+
+func TestFleetR9_BuildStream(t *testing.T) {
+	source, controller := net.Pipe()
+	var archive bytes.Buffer
+	owner := struct {
+		io.Reader
+		io.Writer
+	}{bytes.NewBufferString("needack"), &archive}
+	done := make(chan error, 1)
+	go func() {
+		err := bridgeExport(controller, owner)
+		done <- errors.Join(err, controller.Close())
+	}()
+	transfer := func() error {
+		builder := exportPipe{source}
+		var reply [3]byte
+		if _, err := io.ReadFull(builder, reply[:]); err != nil || string(reply[:]) != "nee" {
+			return errFixed
+		}
+		var last [1]byte
+		if _, err := io.ReadFull(builder, last[:]); err != nil || last[0] != 'd' {
+			return errFixed
+		}
+		if _, err := builder.Write([]byte("archive")); err != nil {
+			return errFixed
+		}
+		if _, err := io.ReadFull(builder, reply[:]); err != nil || string(reply[:]) != "ack" {
+			return errFixed
+		}
+		if binary.Write(source, binary.BigEndian, int64(0)) != nil {
+			return errFixed
+		}
+		return nil
+	}
+	if err := errors.Join(transfer(), source.Close(), <-done); err != nil || archive.String() != "archive" {
+		t.Fatalf("export stream %q: %v", archive.String(), err)
 	}
 }

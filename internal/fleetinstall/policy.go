@@ -115,6 +115,21 @@ func (l Limits) permits(pin ObjectPin) bool {
 	}
 }
 
+// Index a private approval once per check. A released closure can contain
+// hundreds of thousands of paths, each requiring independent approval.
+func (l Limits) checker() func(ObjectPin) bool {
+	tools := make(map[string]bool, len(l.Tools))
+	for _, name := range l.Tools {
+		tools[name] = true
+	}
+	return func(pin ObjectPin) bool {
+		if pin.Use == ToolMaterial {
+			return pin.Kind == string(ToolMaterial) && tools[pin.Path]
+		}
+		return l.permits(pin)
+	}
+}
+
 func (w Work) includes(pin ObjectPin) bool {
 	binding, profile := w.Binding, w.Profile
 	switch pin.Use {
@@ -145,8 +160,9 @@ func (w Work) includesComparison(pin ObjectPin) bool {
 
 func (w Work) disclosure(local Limits, policy *fleettransport.Policy) error {
 	approved := make(map[ObjectPin]bool)
+	ruleAllows, localAllows := w.Rule.Limits.checker(), local.checker()
 	for _, pin := range w.Scope.Objects {
-		if !w.includes(pin) || !w.Rule.Limits.permits(pin) || !local.permits(pin) {
+		if !w.includes(pin) || !ruleAllows(pin) || !localAllows(pin) {
 			return errors.New("source or comparison outside authorized work")
 		}
 		approved[pin] = true

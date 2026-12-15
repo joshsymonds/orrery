@@ -79,9 +79,12 @@ func (r RuntimeRelease) measure(ctx context.Context) (Runtime, error) {
 	if err != nil || runtimeHash(string(data)) != r.DescriptorSHA256 || !strings.HasPrefix(string(data), prefix) {
 		return Runtime{}, errRuntime
 	}
-	pins, ok := strings.CutSuffix(string(data[len(prefix):]), "\n")
-	helper, runner, split := strings.Cut(pins, " ")
-	if !ok || !split || !lowerHex(helper, digestLength) || !lowerHex(runner, digestLength) {
+	images, valid := runtimeImages(string(data[len(prefix):]))
+	if !valid {
+		return Runtime{}, errRuntime
+	}
+	helper, runner, split := strings.Cut(images, " ")
+	if !split || !lowerHex(helper, digestLength) || !lowerHex(runner, digestLength) {
 		return Runtime{}, errRuntime
 	}
 	installed := Runtime{
@@ -161,4 +164,19 @@ func (m RuntimeMeasurement) Installed(ctx context.Context) (fleet.Authority, fle
 		return fleet.Authority{}, fleet.ExecutionPins{}, errRuntime
 	}
 	return host, pins, nil
+}
+
+func runtimeImages(data string) (string, bool) {
+	pins, ok := strings.CutSuffix(data, "\n")
+	if !ok {
+		return "", false
+	}
+	images, tools, extended := strings.Cut(pins, "\n")
+	if extended {
+		bootstrap, disclosure, have := strings.Cut(tools, " ")
+		if !have || !lowerHex(bootstrap, digestLength) || !lowerHex(disclosure, digestLength) {
+			return "", false
+		}
+	}
+	return images, true
 }

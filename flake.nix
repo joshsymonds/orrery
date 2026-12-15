@@ -47,6 +47,126 @@
         pkgs:
         let
           webNodeModules = (import ./nix/web-node-modules.nix) pkgs;
+          # Only the release's own reviewed tool definitions are evaluated here.
+          # No job checkout or worker-generated path enters either allowlist.
+          fleetShell = import ./devenv-base.nix {
+            inherit pkgs;
+            config.devenv.root = "/work";
+          };
+          locked = (builtins.fromJSON (builtins.readFile ./devenv.lock)).nodes;
+          modules = pkgs.fetchFromGitHub {
+            inherit (locked.devenv.locked) owner repo rev;
+            hash = locked.devenv.locked.narHash;
+            name = "source";
+          };
+          tools = fleetShell.packages ++ [
+            pkgs.bashInteractive
+            pkgs.stdenv.cc
+          ] ++ pkgs.stdenv.initialPath;
+          runtimeRoots = map pkgs.lib.getBin tools ++ [
+            pkgs.bash
+            pkgs.coreutils
+            pkgs.sqlite.dev
+            pkgs.sqlite.out
+          ];
+          runtimeClosure = pkgs.closureInfo { rootPaths = runtimeRoots; };
+          bootstrap = pkgs.closureInfo {
+            rootPaths = runtimeRoots ++ [
+              pkgs.nix
+              pkgs.devenv
+              pkgs.stdenv
+              pkgs.bash
+              pkgs.coreutils
+              modules
+              nixpkgs.outPath
+              webNodeModules
+            ] ++ fleetShell.packages;
+          };
+          entryFiles = [
+            "devenv.lock"
+            "devenv.yaml"
+            "devenv.nix"
+            "devenv-base.nix"
+            "tui-shots.nix"
+            "visual.nix"
+            "nix/web-node-modules.nix"
+            "web/package.json"
+            "web/package-lock.json"
+          ];
+          entry = {
+            System = pkgs.stdenv.hostPlatform.system;
+            Entry = "devenv";
+            Lock = builtins.hashFile "sha256" ./devenv.lock;
+            Inputs = {
+              Files = entryFiles;
+              FileSHA256 = pkgs.lib.genAttrs entryFiles (name: builtins.hashFile "sha256" (./. + "/${name}"));
+              Nix = "${pkgs.nix}";
+              Devenv = "${pkgs.devenv}";
+              Bash = "${pkgs.bash}";
+              Coreutils = "${pkgs.coreutils}";
+              Requisites = map toString runtimeRoots;
+              Environment = {
+                PATH = pkgs.lib.makeBinPath tools;
+                inherit (fleetShell.env) GOFLAGS CGO_CFLAGS CGO_LDFLAGS;
+              };
+            };
+          };
+          fleetTools = pkgs.runCommand "fleet-tool-pins" { } ''
+            mkdir "$out"
+            cp ${bootstrap}/registration "$out/fleet-registration"
+            ${pkgs.python3}/bin/python - "$out" <<'PY'
+            import hashlib, json, os, stat, sys
+            from pathlib import Path
+
+            root = Path(sys.argv[1])
+            spec = json.loads(Path("${pkgs.writeText "entry.json" (builtins.toJSON entry)}").read_text())
+            inputs = spec.pop("Inputs")
+            def digest(path):
+                with open(path, "rb") as f:
+                    return hashlib.file_digest(f, "sha256").hexdigest()
+            inputs["NixSHA256"] = digest(inputs["Nix"] + "/bin/nix-store")
+            inputs["RegistrationSHA256"] = digest(root / "fleet-registration")
+            lines = (root / "fleet-registration").read_text().splitlines()
+            store = {}
+            i = 0
+            while i < len(lines):
+                store[lines[i]] = lines[i+1].removeprefix("sha256:")
+                assert len(store[lines[i]]) == 64
+                i += 5 + int(lines[i+4])
+            inputs["Store"] = store
+            (root / "fleet-bootstrap").write_text(json.dumps(dict(spec, Inputs=inputs), sort_keys=True))
+
+            # The runtime roots are a separate, explicit redistributable set.
+            members = []
+            directory, link = (1 << 31) | 0o700, (1 << 27) | 0o777
+            def add(path, mode, data=b"", sha=None):
+                members.append(dict(Path=path, Use="tool", Kind="tool", Mode=mode,
+                                    SHA256=sha or hashlib.sha256(data).hexdigest()))
+            def visit(path):
+                mode = os.lstat(path).st_mode
+                if stat.S_ISDIR(mode):
+                    add(path[1:], directory)
+                    for child in sorted(os.listdir(path)):
+                        visit(os.path.join(path, child))
+                elif stat.S_ISLNK(mode):
+                    add(path[1:], link, os.fsencode(os.readlink(path)))
+                else:
+                    assert stat.S_ISREG(mode)
+                    add(path[1:], 0o600 | (mode & 0o111), sha=digest(path))
+            for name in ["bin", "nix", "nix/store"]:
+                add(name, directory)
+            for path in sorted(Path("${runtimeClosure}/store-paths").read_text().splitlines()):
+                visit(path)
+            for name in ["bash", "cat", "env", "mv"]:
+                target = inputs["Bash" if name == "bash" else "Coreutils"] + "/bin/" + name
+                add("bin/" + name, link, target.encode())
+            add("bin/devenv", 0o700, b'#!/bin/sh\n[ "$#" = 1 ] && [ "$1" = print-dev-env ] || exit 1\nexec /tool/bin/cat /tool/devenv-env\n')
+            snapshot = "".join(f"{k}='{v}'\nexport {k}\n" for k, v in sorted(inputs["Environment"].items()))
+            add("devenv-env", 0o600, snapshot.encode())
+            (root / "fleet-disclosure").write_text(json.dumps(dict(spec, Members=members), sort_keys=True))
+            PY
+          '';
+
         in
         {
           # The web page is bundled before the Go build and replaces the committed stub in the build's own copy of
@@ -106,6 +226,13 @@
               printf 'orrery-fleet-runtime-v1 %s %s %s %s %s\n' \
                 '${pkgs.stdenv.hostPlatform.system}' 1 "$(cat "$out/share/orrery/commit")" \
                 "''${helper%% *}" "''${runner%% *}" > "$out/share/orrery/fleet-runtime"
+              cp ${fleetTools}/fleet-* "$out/share/orrery/"
+              for file in ${pkgs.lib.escapeShellArgs entryFiles}; do
+                install -Dm444 "${./.}/$file" "$out/share/orrery/entry/$file"
+              done
+              bootstrap=$(sha256sum < "$out/share/orrery/fleet-bootstrap")
+              disclosure=$(sha256sum < "$out/share/orrery/fleet-disclosure")
+              printf '%s %s\n' "''${bootstrap%% *}" "''${disclosure%% *}" >> "$out/share/orrery/fleet-runtime"
             '';
             # The build records the commit it was built from, one line with the full commit id, or an empty file for a
             # tree with no commit, such as a dirty one. A release's update step reads it beside a running unit's exe

@@ -89,6 +89,7 @@ func (sources ControllerSources) tools(
 	ctx context.Context,
 	state ControllerState,
 	fixed FixedService,
+	release fleetinstall.RuntimeReader,
 ) (fleetinstall.DeploymentPorts, error) {
 	if sources.Tools == nil {
 		return fleetinstall.DeploymentPorts{}, errors.New("missing fixed tool service")
@@ -99,6 +100,13 @@ func (sources ControllerSources) tools(
 	}
 	if !fixed.Peer.Binding.Matches(ports.Builder) {
 		return fleetinstall.DeploymentPorts{}, errors.New("changed fixed builder")
+	}
+	if ports.Read == nil && ports.Protected == nil && ports.Produce == nil {
+		client := state.Relay.BuildClient(fixed.Peer, release)
+		ports.Read, ports.Produce, ports.Protected = client.Read, client.Produce, client.Protected
+		if ports.Stage == nil {
+			ports.Stage = client.Stage
+		}
 	}
 	deployment, err := fleetinstall.NewDeployment(ports)
 	if err != nil {
@@ -147,7 +155,7 @@ func (out ControllerServices) register(
 			continue
 		}
 		out.Fixed[name] = service
-		ports, toolErr := sources.tools(ctx, state, service)
+		ports, toolErr := sources.tools(ctx, state, service, out.Runtime)
 		if toolErr != nil {
 			out.Unavailable["tools/"+name] = toolErr
 			continue
