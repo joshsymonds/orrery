@@ -397,7 +397,7 @@ type Manager struct {
 	processLocks map[string]*processLock
 	// watching holds the cancel of each remote host's watcher, by name (see watchHostAdopting). Close cancels each, so
 	// each watcher and the reconciles it runs end. It is guarded by mu.
-	watching map[string]context.CancelFunc
+	watching map[string]*hostWatch
 	// watchers counts the goroutines that watch hosts. Close waits for each to end once it has cancelled them.
 	watchers sync.WaitGroup
 	// resumes counts the resumes that wait for the pump of their session to end (see resumeAfterPump), and the loss
@@ -436,7 +436,7 @@ func NewManager(cfg Config) *Manager {
 	manager := &Manager{
 		nativeUsage:   cfg.NativeUsage,
 		processLocks:  make(map[string]*processLock),
-		watching:      map[string]context.CancelFunc{},
+		watching:      map[string]*hostWatch{},
 		environ:       cfg.Environ,
 		holderScope:   cfg.HolderScope,
 		hostName:      cfg.HostName,
@@ -2032,6 +2032,9 @@ func (m *Manager) resumeSession(
 			return nil, err
 		}
 	}
+	if m.adoptBeforeResume(ctx, row) {
+		return nil, errAwaitingAttach
+	}
 	return m.resume(ctx, row)
 }
 
@@ -2585,8 +2588,8 @@ func (m *Manager) Close() {
 	}
 	m.closed = true
 	close(m.idleQuit)
-	for _, cancel := range m.watching {
-		cancel()
+	for _, watch := range m.watching {
+		watch.cancel()
 	}
 	running := make([]*liveSession, 0, len(m.sessions))
 	for _, live := range m.sessions {

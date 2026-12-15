@@ -321,6 +321,13 @@ func deferResumes(ctx context.Context) (context.Context, *resumeQueue) {
 	return context.WithValue(ctx, resumeQueueKey{}, queue), queue
 }
 
+// hostWatch records the initial pass separately from later reach changes. Until
+// the pass finishes a tracked session may still be waiting for its first visit.
+type hostWatch struct {
+	cancel   context.CancelFunc
+	adopting bool // guarded by Manager.mu
+}
+
 // watchHostAdopting starts the goroutine that watches held's host for its reach to change, and reconciles the host each
 // time it reads reachable (see watchReach). It is started for a host that a Reconcile pass found unreachable or not
 // ready to take work, and its watch first adopts the remote rows of the host by their follows (see adoptRows), which
@@ -336,9 +343,35 @@ func (m *Manager) watchHostAdopting(ctx context.Context, held placedHost, change
 		return
 	}
 	ctx, cancel := context.WithCancel(startctx.Leave(context.WithoutCancel(ctx)))
-	m.watching[held.name] = cancel
+	m.watching[held.name] = &hostWatch{cancel: cancel, adopting: true}
 	m.watchers.Add(1)
 	go m.watchReach(ctx, held, changed)
+}
+
+// adoptBeforeResume runs under the session lock. A send that gets here before
+// the host watcher must use the saved replay position. Hold the adoption from
+// the outset so resumeOrQueue can persist the message even with the host away.
+// The watcher will find either the held adoption or its live pump.
+func (m *Manager) adoptBeforeResume(ctx context.Context, row store.EngineRow) bool {
+	if !m.readoptable(row) || m.awaitingAttach(row.ID) {
+		return false
+	}
+	place, err := m.hostOf(row)
+	if err != nil {
+		return false
+	}
+	m.mu.Lock()
+	watch := m.watching[place.name]
+	pending := !m.closed && watch != nil && watch.adopting
+	m.mu.Unlock()
+	if !pending {
+		return false
+	}
+	parent := startctx.Leave(context.WithoutCancel(ctx))
+	ado, runCtx := newAdoption(parent, row)
+	m.holdAdoption(ado)
+	go m.adopt(parent, runCtx, ado, row, false)
+	return true
 }
 
 // adoptRows adopts, by their follows, the sessions whose rows run on held and are readoptable, as readopt adopts a remote
@@ -353,7 +386,7 @@ func (m *Manager) adoptRows(ctx context.Context, held placedHost) {
 		return
 	}
 	for _, row := range rows {
-		if !m.runsOn(row, held) || m.pumping(row.ID) || !m.readoptable(row) {
+		if !m.runsOn(row, held) || !m.readoptable(row) {
 			continue
 		}
 		if m.checkOpen() != nil {
@@ -361,6 +394,11 @@ func (m *Manager) adoptRows(ctx context.Context, held placedHost) {
 		}
 		passCtx, queue := deferResumes(ctx)
 		lock := m.lockSession(row.ID)
+		// A send can have adopted this session since the snapshot.
+		if m.pumping(row.ID) {
+			m.unlockSession(row.ID, lock)
+			continue
+		}
 		_, rowErr := m.reconcileHolder(passCtx, held, row.ID, false)
 		m.unlockSession(row.ID, lock)
 		queue.run(ctx, m)
@@ -376,6 +414,9 @@ func (m *Manager) adoptRows(ctx context.Context, held placedHost) {
 func (m *Manager) watchReach(ctx context.Context, held placedHost, changed <-chan struct{}) {
 	defer m.watchers.Done()
 	m.adoptRows(ctx, held)
+	m.mu.Lock()
+	m.watching[held.name].adopting = false
+	m.mu.Unlock()
 	for {
 		select {
 		case <-changed:
@@ -908,7 +949,9 @@ func (ado *adoption) finish(readopted, drained bool) {
 	ado.mu.Lock()
 	defer ado.mu.Unlock()
 	ado.readopted, ado.drained = readopted, drained
-	ado.timer.Stop()
+	if ado.timer != nil {
+		ado.timer.Stop()
+	}
 	ado.stopParent()
 	close(ado.doneCh)
 }
@@ -1043,7 +1086,9 @@ func (m *Manager) holdAdoption(ado *adoption) bool {
 		return true
 	}
 	ado.held = true
-	ado.timer.Stop()
+	if ado.timer != nil {
+		ado.timer.Stop()
+	}
 	ado.stopParent()
 	close(ado.heldCh)
 	m.mu.Lock()
