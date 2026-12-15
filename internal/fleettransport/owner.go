@@ -180,18 +180,15 @@ func (a *DestinationAuthority) recheckEvidence(
 // A result can already be committed when its acknowledgement is lost.
 // Custody of the exact lease still permits recovery, never another start.
 func (x *exchange) workerGrant(ctx context.Context, frame *wire.Frame, access Access, evidence OwnerEvidence) bool {
-	var head journalHead
-	var err error
-	if x.cfg.Journal != nil {
-		head, err = x.history(ctx)
-	} else {
-		h := evidence.History
-		if h.ValidateLinks() != nil || !proto.Equal(h.Request, x.Grant.Request) {
-			return false
-		}
-		head, err = x.scan(h.Records)
+	head, err := x.workerHistory(ctx, evidence)
+	if err != nil || !head.owns(x.Grant) {
+		return false
 	}
-	if err != nil || !head.owns(x.Grant) || !x.boundPlan(access) {
+	if x.Plan.Manifest.GetTool() == nil {
+		// A cold intent permits only inspection for bootstrap protection.
+		return frame.GetInspect() != nil && x.workerPins(ctx, evidence) && x.workerLaunch(head, access)
+	}
+	if !x.boundPlan(access) {
 		return false
 	}
 	if ack := frame.GetAcknowledge(); ack != nil {
@@ -250,6 +247,11 @@ func localBinding(id WorkerIdentity, access Access, intent Intent) bool {
 
 func localPolicy(in Intent, access Access) bool {
 	manifest := in.Plan.Manifest
+	if manifest.GetTool() == nil {
+		plan, planErr := PreparationPlan(in.Grant, access.Policy.BuildInput)
+		return planErr == nil && access.Endpoint.Worker.LaunchedClass == "" && access.Policy.AllowSource != nil &&
+			proto.Equal(plan.Fence, in.Plan.Fence) && proto.Equal(plan.Manifest, manifest)
+	}
 	want, err := sourceManifest(Execution{Binding: in.Binding, Grant: in.Grant}, access)
 	if err != nil || manifest == nil || !proto.Equal(want.Outputs, manifest.Outputs) ||
 		!proto.Equal(want.Tool, manifest.Tool) || !slices.Equal(want.SiteInputIds, manifest.SiteInputIds) ||
@@ -538,4 +540,19 @@ func verifiedSSHPeer(fd int, digest string) bool {
 	hash := sha256.New()
 	_, err = io.Copy(hash, image)
 	return err == nil && hex.EncodeToString(hash.Sum(nil)) == digest
+}
+
+func (x *exchange) workerHistory(ctx context.Context, evidence OwnerEvidence) (journalHead, error) {
+	var head journalHead
+	var err error
+	if x.cfg.Journal != nil {
+		head, err = x.history(ctx)
+	} else {
+		h := evidence.History
+		if h.ValidateLinks() != nil || !proto.Equal(h.Request, x.Grant.Request) {
+			return journalHead{}, errWorkerAuthority
+		}
+		head, err = x.scan(h.Records)
+	}
+	return head, err
 }

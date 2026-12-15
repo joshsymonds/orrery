@@ -27,6 +27,7 @@ import (
 // Owner hands off one already connected descriptor to the verified
 // session helper. Only the destination owns the supervisor and its authority.
 type ExecutorConfig struct {
+	Stage   StageTools
 	SpotPin SSHResolver
 	// Publish replaces the standalone append, including during reconciliation.
 	Publish func(context.Context, fleet.Append, Report) error
@@ -80,6 +81,8 @@ func newExecutor(cfg ExecutorConfig, binder fleet.Binder, builder Builder) (*Jou
 	}
 	return NewController(
 		ControllerConfig{
+			Stage:       cfg.Stage,
+			Bootstrap:   SessionBootstrap{Busy: cfg.BootstrapBusy},
 			Hooks:       cfg.Hooks,
 			Journal:     journal,
 			Binder:      binder,
@@ -265,7 +268,8 @@ func (s intentFiles) Save(ctx context.Context, key Key, expected uint64, next In
 	}
 	prev, rev, err := s.Load(ctx, key)
 	if err != nil && !errors.Is(err, os.ErrNotExist) || expected != rev || ownerKey(next.Plan.Fence) != key ||
-		rev != 0 && (!proto.Equal(next.Plan.Fence, prev.Plan.Fence) || !prev.Report.Residue) {
+		rev != 0 &&
+			(!prev.Report.Residue || !proto.Equal(next.Plan.Fence, prev.Plan.Fence) && !promotesBuild(prev, next)) {
 		return 0, errResidue
 	}
 	rec := intentRecord{Revision: rev + 1}

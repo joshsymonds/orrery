@@ -259,32 +259,45 @@ func (s *OwnerService) matchesEndpoint(endpoint Endpoint) bool {
 	return endpoint.Local && sameOwner(s.host, endpoint.Worker)
 }
 
-func (s *OwnerService) checkBusy(ctx context.Context, fence *wire.Fence, id string) error {
+func (s *OwnerService) checkBusy(ctx context.Context, fence *wire.Fence, id string) (*wire.Fence, error) {
 	digest, err := messageDigest(fence)
 	if err != nil || !completeFence(fence) || id != bootstrapID(digest) {
-		return errWorkerAuthority
+		return nil, errWorkerAuthority
 	}
 	if _, err = s.Owner(ctx); err != nil {
-		return errWorkerAuthority
+		return nil, errWorkerAuthority
 	}
-	a, _, err := s.auth.current(ctx, ownerInspect(fence))
+	a, grant, err := s.auth.current(ctx, ownerInspect(fence))
 	if err != nil || !sameOwner(a.Endpoint.Worker, s.host) {
-		return errWorkerAuthority
+		return nil, errWorkerAuthority
 	}
-	return nil
+	if a.Policy.BuildInput != "" {
+		plan, planErr := PreparationPlan(grant, a.Policy.BuildInput)
+		if planErr != nil {
+			return nil, errWorkerAuthority
+		}
+		return plan.Fence, nil
+	}
+	return fence, nil
 }
 
 // Acquire verifies independent custody before even the helper transfer.
 func (s *OwnerService) Acquire(ctx context.Context, fence *wire.Fence, id string) error {
-	if err := s.checkBusy(ctx, fence, id); err != nil {
+	prior, err := s.checkBusy(ctx, fence, id)
+	if err != nil {
 		return err
 	}
-	return s.busy.Acquire(ctx, fence, id)
+	if err = s.busy.Acquire(ctx, fence, id); err != nil || proto.Equal(prior, fence) {
+		return err
+	}
+	// The protected production record binds the previous input fence to
+	// this grant. Its marker can now retire without a gap in ownership.
+	return (SessionBootstrap{Busy: s.busy}).Cleanup(ctx, prior, Endpoint{})
 }
 
 // Release retires only the bootstrap marker, never the supervisor's.
 func (s *OwnerService) Release(ctx context.Context, fence *wire.Fence, id string) error {
-	if err := s.checkBusy(ctx, fence, id); err != nil {
+	if _, err := s.checkBusy(ctx, fence, id); err != nil {
 		return err
 	}
 	record, _, err := (ownershipFiles{s.busy.root}).Load(ctx, ownerKey(fence))

@@ -215,6 +215,9 @@ func (installation Installation) selectRoutes(inv fleet.Inventory, profile fleet
 	closures := make([]string, len(installation.Endpoints))
 	for n, ep := range installation.Endpoints {
 		closures[n] = ep.Policy.Tool.ClosureSHA256
+		if ep.Policy.BuildInput != "" {
+			closures[n] = "prepare:" + ep.Policy.BuildInput
+		}
 	}
 	data, err := json.Marshal(
 		[]any{
@@ -236,6 +239,9 @@ func (installation Installation) selectRoutes(inv fleet.Inventory, profile fleet
 		return Snapshot{}, errors.New("invalid private mapping")
 	}
 	snapshot := Snapshot{Installation: installation}
+	if finding := installation.preparation(); finding.Code != "" {
+		snapshot.Findings = append(snapshot.Findings, finding)
+	}
 	snapshot.Version = fmt.Sprintf("%x", sha256.Sum256(data))
 	snapshot.Inventory, snapshot.Routes = inv, make(map[string]fleet.Candidate)
 	for index, route := range installation.Paths {
@@ -395,7 +401,7 @@ func (ep Endpoint) checkPolicy(installation Installation, candidate fleet.Candid
 	}
 	tool := ep.Policy.Tool
 	if tool.Entry != profile.Toolchain.Entry || tool.LockSHA256 != profile.Toolchain.LockSHA256 ||
-		!validDigest(tool.ClosureSHA256) ||
+		!ep.toolReady() ||
 		!proto.Equal(tool.Runner, installation.Pins.Runner) {
 		return errors.New("private toolchain unavailable")
 	}
@@ -490,4 +496,33 @@ func (p Production) spotFacts(
 		trust.BudgetsUSD[class.Name] = budget
 		facts.Providers = append(facts.Providers, provider)
 	}
+}
+
+func (ep Endpoint) toolReady() bool {
+	if ep.Policy.Cold {
+		return validDigest(ep.Policy.BuildInput)
+	}
+	return validDigest(ep.Policy.Tool.ClosureSHA256)
+}
+
+func (installation Installation) preparation() fleet.Diagnostic {
+	var finding fleet.Diagnostic
+	for _, ep := range installation.Endpoints {
+		if !ep.Policy.Cold {
+			continue
+		}
+		if ep.toolReady() {
+			return fleet.Diagnostic{
+				Code:    "cold",
+				Field:   "toolchain",
+				Summary: "A grant on a ready fixed builder authorizes cold preparation followed by verified execution.",
+			}
+		}
+		finding = fleet.Diagnostic{
+			Code:    "unavailable",
+			Field:   "toolchain",
+			Summary: "No authenticated fixed builder can prepare this locked toolchain.",
+		}
+	}
+	return finding
 }

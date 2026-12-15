@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
@@ -120,15 +122,15 @@ func policyDelivery(t *testing.T, st *store.Store, file string, p store.FleetRel
 }
 
 type policyFixture struct {
-	repo               string
-	host               *hostexec.Local
-	d                  fleetinstall.PolicyDeployment
-	job                fleetinstall.Job
-	req                *fv.FleetRequest
-	runtime            fleetinstall.Runtime
-	site               PolicyEndpoint
-	services           workServices
-	prepares, contacts int
+	repo                      string
+	host                      *hostexec.Local
+	d                         fleetinstall.PolicyDeployment
+	job                       fleetinstall.Job
+	req                       *fv.FleetRequest
+	runtime                   fleetinstall.Runtime
+	site                      PolicyEndpoint
+	services                  workServices
+	reads, prepares, contacts int
 }
 
 func (f *policyFixture) git(t *testing.T, args ...string) string {
@@ -155,6 +157,22 @@ func (f *policyFixture) commit(t *testing.T, name, data string) string {
 	f.git(t, "add", "-A")
 	f.git(t, "commit", "-qm", "work")
 	return f.git(t, "rev-parse", "HEAD")
+}
+
+func (f *policyFixture) Ready(
+	_ context.Context,
+	work fleetinstall.Work,
+	r fleetinstall.Runtime,
+	p *ft.Policy,
+	_ fleet.Authority,
+) error {
+	f.reads++
+	if !proto.Equal(work.Request, f.req) || r.Commit != f.runtime.Commit ||
+		p.Tool.ClosureSHA256 != policyHash("export") ||
+		p.Tool.LockSHA256 != f.req.Pins.LockSha256 {
+		return errors.New("changed independent readiness")
+	}
+	return nil
 }
 
 func (f *policyFixture) Prepare(
@@ -361,10 +379,12 @@ func TestFleetR9_ReleasePolicy(t *testing.T) {
 				t.Fatal(err)
 			}
 			p := in.Endpoints[0].Policy
-			if f.prepares != 1 || len(p.Devices) != 1 || len(p.Devices["card"]) != 1 || p.Tool.Project == "" ||
+			if f.reads != 1 || f.prepares != 0 || len(p.Devices) != 1 || len(p.Devices["card"]) != 1 ||
+				p.Tool.Project == "" ||
 				len(p.Redactions) != 4 {
 				t.Fatal("missing device, cache, redaction or tool policy")
 			}
+			t.Logf("verified readiness checks=%d evaluations during lookup=%d", f.reads, f.prepares)
 			switch name {
 			case "destination":
 				checkPolicySite(t, f, in)
@@ -409,7 +429,7 @@ func TestFleetR9_ReleasePolicy(t *testing.T) {
 					f.job.Scope.Objects = append(f.job.Scope.Objects, fleetinstall.PinMaterial(m))
 					f.job.Source.Portable[0].Data = obj.Data
 					_, checkErr := f.services.lookup(ctx, "work")
-					if checkErr == nil || f.prepares != 1 {
+					if checkErr == nil || f.reads != 1 || f.prepares != 0 {
 						t.Fatalf("canary check %v", checkErr)
 					}
 				}
@@ -434,7 +454,11 @@ func TestFleetR9_ReleasePolicy(t *testing.T) {
 			case "missing-profile":
 				f.job.Binding.Selection.RequiredProfile = "missing"
 			}
-			if _, err = f.services.lookup(ctx, "work"); err == nil || f.contacts != 0 || f.prepares != 1 {
+			if _, err = f.services.lookup(
+				ctx,
+				"work",
+			); err == nil || f.contacts != 0 || f.reads != 1 ||
+				f.prepares != 0 {
 				t.Fatalf("refusal=%v contacts=%d preparations=%d", err, f.contacts, f.prepares)
 			}
 			t.Logf("checked refusal, 0 contacts and 0 additional preparations: %v", err)

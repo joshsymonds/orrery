@@ -73,7 +73,6 @@ type productionReaders struct {
 	root        string
 	accepted    acceptedRelease
 	runtime     fleetinstall.RuntimeReader
-	tools       map[string]fleetinstall.DeploymentPorts
 	fixed       map[string]FixedService
 	spot        SpotInstallation
 }
@@ -147,56 +146,6 @@ func (p *productionReaders) approval(ctx context.Context, req *fv.FleetRequest) 
 		return approvedOccurrence{}, errors.New("missing or changed occurrence approval")
 	}
 	return approved, nil
-}
-
-func (p *productionReaders) occurrence(ctx context.Context, req *fv.FleetRequest) (Occurrence, error) {
-	approved, err := p.approval(ctx, req)
-	return approved.Occurrence, err
-}
-
-func (p *productionReaders) evidence(
-	ctx context.Context,
-	req *fv.FleetRequest,
-	runtime fleetinstall.Runtime,
-	binding fleet.Binding,
-) (fleetinstall.BuildEvidence, error) {
-	var empty fleetinstall.BuildEvidence
-	approved, err := p.approval(ctx, req)
-	if err != nil {
-		return empty, err
-	}
-	ports, ok := p.tools[approved.Builder]
-	if !ok {
-		return empty, errors.New("fixed tool readiness unavailable")
-	}
-	if approved.Fence.GetRequestId() != req.RequestId || approved.Fence.GetAttemptId() == "" ||
-		!proto.Equal(approved.Fence.GetMachine(), ports.Builder.Worker.Machine) {
-		return empty, errors.New("missing authorized build fence")
-	}
-	current, err := ports.Current(ctx)
-	if err != nil || !ports.Builder.Matches(current) {
-		return empty, errors.New("fixed tool identity changed")
-	}
-	scope, err := fleetinstall.NewBuildScope(req, binding, runtime, current)
-	if err != nil {
-		return empty, fmt.Errorf("bind fixed tool read: %w", err)
-	}
-	ready, err := ports.Read(ctx, scope)
-	if err != nil {
-		return empty, fmt.Errorf("read fixed tools: %w", err)
-	}
-	if ready.Cold || ready.Receipt == nil {
-		return empty, errors.New("fixed tools need authorized preparation")
-	}
-	expected := fleetinstall.BuildRequest{Scope: scope, Fence: approved.Fence, Route: approved.Route}
-	digest, err := ports.Protected(ctx, expected)
-	if err != nil {
-		return empty, fmt.Errorf("read protected production receipt: %w", err)
-	}
-	if err = ready.Receipt.Verify(expected, binding, digest); err != nil {
-		return empty, fmt.Errorf("verify fixed production: %w", err)
-	}
-	return ready.Receipt.Evidence, nil
 }
 
 func (p *productionReaders) configured(ep fleetinventory.Endpoint) bool {
@@ -433,8 +382,7 @@ func (p *productionReaders) readers(ctx context.Context, state ControllerState) 
 		Records: InstallationRecords{
 			Agreements: p.agreements,
 			Catalog:    p.catalog,
-			Occurrence: p.occurrence,
-			Receipt:    p.evidence,
+			Approval:   p.approval,
 		},
 		Fixed: make(map[string]FixedService),
 	}
@@ -501,7 +449,7 @@ func productionController(
 	if err != nil {
 		return ControllerServices{}, err
 	}
-	readers.tools, readers.fixed = out.Tools, out.Fixed
+	readers.fixed = out.Fixed
 	if connections.Channel == nil {
 		out.Unavailable["origin"] = errors.New("missing authenticated origin channels")
 	}

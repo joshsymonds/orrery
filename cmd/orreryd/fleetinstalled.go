@@ -22,6 +22,8 @@ import (
 // InstalledServices holds service readers for the lifetime of one daemon.
 // The provider and SSH custody must be available together.
 type InstalledServices struct {
+	deployments   map[string]fleetinstall.DeploymentPorts
+	spotExchange  fleetinstall.ExportStream
 	Work          ReleasePolicy
 	Fixed         map[string]FixedService
 	Runtime       fleetinstall.RuntimeReader
@@ -97,8 +99,7 @@ func (s InstalledServices) complete() bool {
 	r := s.Records
 	return s.Runtime.Release != nil && s.Work.Origin != nil && s.Work.Topology != nil && r.Agreements != nil &&
 		r.Catalog != nil &&
-		r.Occurrence != nil &&
-		(r.Receipt != nil || r.Build != nil && r.VerifiedDigest != nil)
+		(r.Approval != nil || r.Occurrence != nil && r.Build != nil && r.VerifiedDigest != nil)
 }
 
 // Configure builds passive factories. OpenFleetRuntime still owns recovery and publication.
@@ -107,10 +108,12 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 		!s.complete() {
 		return errors.New("missing private service or work authority")
 	}
+	if s.deployments == nil && (s.Evaluate == nil || s.Records.Approval != nil) {
+		s.deployments = make(map[string]fleetinstall.DeploymentPorts)
+	}
 	s.Work.Store = cfg.Controller.Broker.Store
 	s.Work.Deployment = s.deployment
 	s.Work.Job = s.job
-	s.Work.Receipt = s.Records.Receipt
 	s.Work.Topology = s.topology
 	s.Work.Intent = fleettransport.ManagedIntent(s.PrivateRoot)
 	_, commit, err := s.deployment(ctx)
@@ -138,6 +141,7 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 	}
 	exec := fleettransport.ExecutorConfig{
 		PrivateRoot:      s.PrivateRoot,
+		Stage:            s.stageTools,
 		HelperExecutable: runtime.Helper,
 		SSHExecutable:    s.SSHExecutable,
 		BootstrapBusy:    routes,
@@ -248,7 +252,7 @@ type Occurrence struct {
 // InstallationRecords are read under service custody. Agreements and the
 // capability catalog are independent of the selected repository.
 type InstallationRecords struct {
-	Receipt        func(context.Context, *fv.FleetRequest, fleetinstall.Runtime, fleet.Binding) (fleetinstall.BuildEvidence, error)
+	Approval       func(context.Context, *fv.FleetRequest) (approvedOccurrence, error)
 	Agreements     func(context.Context, string) ([]fleetinstall.Project, error)
 	Catalog        func(context.Context, string) (fleet.Catalog, error)
 	Occurrence     func(context.Context, *fv.FleetRequest) (Occurrence, error)
@@ -279,9 +283,6 @@ func (r InstallationRecords) evidence(
 	runtime fleetinstall.Runtime,
 	binding fleet.Binding,
 ) (fleetinstall.BuildEvidence, error) {
-	if r.Receipt != nil {
-		return r.Receipt(ctx, req, runtime, binding)
-	}
 	evidence, err := r.Build(ctx, proto.CloneOf(req), runtime)
 	if err != nil {
 		return evidence, fmt.Errorf("read eligible build: %w", err)
@@ -303,7 +304,13 @@ func (s InstalledServices) job(ctx context.Context, id string) (fleetinstall.Job
 	if err != nil || id == "" || req.GetRequestId() != id || len(req.Keys) == 0 || req.Pins == nil {
 		return job, fleet.ErrStaleRuling
 	}
-	occurrence, err := s.Records.Occurrence(ctx, proto.CloneOf(req))
+	var approved approvedOccurrence
+	if s.Records.Approval != nil {
+		approved, err = s.Records.Approval(ctx, proto.CloneOf(req))
+	} else {
+		approved.Occurrence, err = s.Records.Occurrence(ctx, proto.CloneOf(req))
+	}
+	occurrence := approved.Occurrence
 	if err != nil {
 		return job, fmt.Errorf("read authorized occurrence: %w", err)
 	}
@@ -347,7 +354,7 @@ func (s InstalledServices) job(ctx context.Context, id string) (fleetinstall.Job
 	if err != nil {
 		return fleetinstall.Job{}, fmt.Errorf("verify occurrence: %w", err)
 	}
-	if s.Records.Receipt != nil {
+	if s.Records.Approval != nil {
 		source, readErr := enginehost.FleetOccurrenceSource(ctx, origin.Host, binding, work.Profile)
 		if readErr != nil {
 			return fleetinstall.Job{}, fmt.Errorf("reopen approved source: %w", readErr)
@@ -359,16 +366,32 @@ func (s InstalledServices) job(ctx context.Context, id string) (fleetinstall.Job
 	if work.Rule.Profile == "" {
 		return job, nil
 	}
+	if s.deployments != nil {
+		return s.readTools(ctx, work, origin, approved, history)
+	}
+	return s.legacyJob(ctx, work, origin, occurrence.Limits)
+}
+
+func (s InstalledServices) legacyJob(
+	ctx context.Context,
+	work fleetinstall.Work,
+	origin releasedOrigin,
+	limits fleetinstall.Limits,
+) (fleetinstall.Job, error) {
+	job, req, binding := work.Job, work.Request, work.Binding
 	evidence, err := s.Records.evidence(ctx, req, origin.runtime, binding)
 	if err != nil {
 		return fleetinstall.Job{}, err
+	}
+	if !s.currentBuilder(ctx, evidence.Builder) {
+		return fleetinstall.Job{}, fleet.ErrStaleRuling
 	}
 	job.BuildDigest, err = evidence.Digest(req, origin.runtime, binding)
 	if err != nil {
 		return fleetinstall.Job{}, fmt.Errorf("bind verified evidence: %w", err)
 	}
 	job.ClosureSHA256 = evidence.ClosureSHA256
-	job.Scope, err = work.ScopeFor(ctx, origin.git, occurrence.Limits, evidence.Members)
+	job.Scope, err = work.ScopeFor(ctx, origin.git, limits, evidence.Members)
 	if err != nil {
 		return fleetinstall.Job{}, fmt.Errorf("pin work scope: %w", err)
 	}
@@ -382,6 +405,9 @@ type installedExports struct {
 
 func (e installedExports) open(ctx context.Context, binding fleet.Binding) (*fleetinstall.Exporter, error) {
 	service := e.service
+	if service.deployments != nil {
+		return nil, errTools
+	}
 	reader := releaseReader{ReleasePolicy: service.Work, runtime: e.verify}
 	origin, work, err := reader.work(ctx, binding.RequestID)
 	if err != nil || !sameInstalledBinding(work.Binding, binding) {
