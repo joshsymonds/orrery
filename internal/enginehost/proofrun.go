@@ -403,11 +403,7 @@ func (p *proofChecks) ProofCheck(
 	work proof.RunWork,
 ) (ProofCheck, ProofPlacement, error) {
 	var saved ProofPlacement
-	spec, err := p.recipe(ctx, auth, work)
-	if err != nil {
-		return spec, saved, err
-	}
-	spec.RunID = work.WardenRequest
+	var spec ProofCheck
 	data, err := p.Ledger.ProofPlacement(ctx, work.Fence)
 	if err != nil {
 		return spec, saved, fmt.Errorf("load placement: %w", err)
@@ -420,6 +416,14 @@ func (p *proofChecks) ProofCheck(
 			return spec, saved, verifyErr
 		}
 	}
+	if saved.Initial != nil {
+		work.Attempt = saved.Initial
+	}
+	spec, err = p.recipe(ctx, auth, work)
+	if err != nil {
+		return spec, saved, err
+	}
+	spec.RunID = work.WardenRequest
 	return spec, saved, nil
 }
 

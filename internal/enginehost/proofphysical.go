@@ -195,7 +195,13 @@ type physicalCheck struct {
 }
 
 func proofCaptureID(auth proof.RunAuthority, work proof.RunWork) string {
-	return "proof-" + signalIdentity(auth.Isolation, work.WorkID, fmt.Sprint(work.Generation))[:32]
+	// Leave room for the evidence holder's Unix socket. Preserve all 128
+	// identity bits and reattach already filed attempts under their original ID.
+	digest := signalIdentity(auth.Isolation, work.WorkID, fmt.Sprint(work.Generation))[:32]
+	if prior := work.Attempt.GetCapture(); prior == "proof-"+digest {
+		return prior
+	}
+	return "p" + digest
 }
 
 // Compare the caller's immutable source with the live ownership generation.
@@ -273,6 +279,10 @@ func (p *ProofPhysical) resolve(
 		work:        work,
 		ready:       make(chan *v1.ProofRecord_Attempt, 1),
 		done:        make(chan struct{}),
+	}
+	// The placement checkpoint can precede the attempt record on restart.
+	if saved.Initial != nil {
+		work.Attempt = saved.Initial
 	}
 	if setupErr := check.setup(ctx, p.Captures, proofCaptureID(auth, work)); setupErr != nil {
 		return nil, setupErr

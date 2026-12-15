@@ -455,3 +455,19 @@ func runRowCount(t *testing.T, s *Store, table string) int {
 	}
 	return n
 }
+
+func TestProofRecoverIgnoresOtherFreshness(t *testing.T) {
+	f, _ := runFixtures(t)
+	f.reserve(t)
+	proofExec(t, f.store, "DROP TRIGGER proof_records_update")
+	proofExec(t, f.store, "UPDATE proof_records SET record_pb=x'ff' WHERE id=?", f.set.RequestID)
+	foreign := f.event.Authority
+	foreign.FreshnessID = "other"
+	works, err := f.runs.Recoverable(t.Context(), foreign)
+	if err != nil || len(works) != 0 {
+		t.Fatalf("read unrelated run: %v", err)
+	}
+	if _, err = f.runs.Recoverable(t.Context(), f.event.Authority); err == nil {
+		t.Fatal("missed invalid own source")
+	}
+}

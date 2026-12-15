@@ -144,3 +144,27 @@ func TestInventoryProjectRead(t *testing.T) {
 		}
 	}
 }
+
+func TestProofJudgeSnapshot(t *testing.T) {
+	f, _ := traceStore(t)
+	f.append(t, f.submission("inventory", 0, f.definitions(t)...))
+	parent := new(traceAccess).access()
+	judge := parent
+	judge.Principal.ID = "judge"
+	parent.PromptSession = judge.Principal.ID
+	role, err := proof.BuildContext(t.Context(), f.store, parent, "judge", f.root())
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := role.Query
+	for _, section := range []string{"comparisons", "dependencies", "gates", "invalidation"} {
+		q.GetContext().Section = section
+		page, readErr := f.store.ReadProofs(t.Context(), judge, q)
+		if readErr != nil || page.Snapshot != q.Snapshot {
+			t.Fatalf("%s: %v", section, readErr)
+		}
+	}
+	f.deny(t, new(traceAccess).access(), q, proof.ErrStale)
+	judge.Authorizer = &traceAccess{deny: f.scope.Change}
+	f.deny(t, judge, q, proof.ErrForbidden)
+}
