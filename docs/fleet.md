@@ -2123,3 +2123,37 @@ visible to Warden without an executable placement.
 4. To stop work, hold its member and wait for verified stop. The stop claim survives restart. Free the
    member when it may run again. Only an explicit after-stop request from the authenticated client can
    return the occurrence to Warden at its original age. A new start requires a new decision and grant.
+
+### Origin node custody on Linux
+
+The remote node builds its observer with the sessions forwarder and the same config directory as its
+agent. This does not enroll a worker. The controller form has no observer. The authenticated outbound
+channel activates a generation and calls `ClientObserver.Dispatch`. Without that channel, local requests
+cannot authorize a start. The forwarder ties the Acquire challenge to its original Unix connection until
+the stream ends. Association consumes the challenge once. Current checks the live same-user socket peer,
+start ticks, boot, machine and absolute cwd again. A lost confirmation cannot be used to launch after
+reconnect.
+
+On sessions.sock, POST JSON `ClientLocalRequest` to `ClientLocalPath` with exactly one of `arm` and
+`beforeReap`. Success returns a `ClientRecord`. The CLI starts its own process group under a parent
+ptrace exec stop and waits for the trap on the spawning thread. Keep the child stopped until Arm returns
+the exact live binding. The node checks the tracer thread, parent, pidfd credentials, group leader, start
+ticks, cwd, executable file and complete argv. Only the parent detaches. A substituted image, an
+interpreter rewrite of script argv or an unresolvable PATH fails closed. Invoke an interpreter explicitly
+when its identity and arguments must be observed. No attach privilege or change to ptrace policy is needed.
+
+BeforeReap sends back the live binding without a result. The node polls a pidfd independently of the
+stream and reads the zombie's kernel wait status before the parent reaps. This requires Linux pidfd
+information and same-user procfs access, including the ptrace read check on the child's io file.
+A stop pins the leader and its observed group descendants individually. An unrelated group member
+blocks stop. Settlement requires positive termination evidence and no remaining live group member.
+Processes escaping the group are outside this mechanism. It is not a sandbox for hostile same-UID code.
+
+Keep the node state directory and its private `client-custody` subdirectory intact. Each grant has a
+hashed filename and an owner-only record replaced atomically under a directory lock. Reconnect using the
+same machine and inspect the exact journal attempt. The original peer may reclaim a matching live
+child. A retained exit or stop survives restart and redemption, including a lost reply. Acknowledgement
+leaves a tombstone with the event and attempt to prevent reuse. A stopped occurrence needs explicit
+reoffer. A missing process, premature reap, changed identity, unreadable state or incomplete group
+observation leaves the charge unresolved. Restore access and inspect again. Never delete the record
+or repeat work to manufacture evidence.

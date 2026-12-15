@@ -61,8 +61,8 @@ func validLease(l fleet.ClientLease) bool {
 // ClientAttempt contains only durable selectors. Neither the admission nor
 // the service callbacks cross the custody storage boundary.
 type ClientAttempt struct {
-	Lease fleet.ClientLease
-	Use   fleet.Use
+	Lease fleet.ClientLease `json:"lease"`
+	Use   fleet.Use         `json:"use"`
 }
 
 // Matches compares independent journal and node values, including member order.
@@ -90,8 +90,9 @@ func samePlacement(p, q fleet.Placement, x fleet.AttemptFence) bool {
 
 // ClientChild identifies the separately observed child and its process group.
 type ClientChild struct {
-	PID, Group int
-	Start      int64
+	PID   int   `json:"pid"`
+	Group int   `json:"group"`
+	Start int64 `json:"start"`
 }
 
 // ClientOperation restricts the exchange to client observation and custody.
@@ -123,11 +124,11 @@ type ClientCommand struct {
 
 // ClientRecord is the retained node observation. Empty state is uncertain.
 type ClientRecord struct {
-	Attempt  ClientAttempt
-	Child    ClientChild
-	State    ClientRecordState
-	EventID  string
-	ExitCode int
+	Attempt  ClientAttempt     `json:"attempt"`
+	Child    ClientChild       `json:"child"`
+	State    ClientRecordState `json:"state"`
+	EventID  string            `json:"eventId"`
+	ExitCode int               `json:"exitCode"`
 }
 
 // ClientRecordState distinguishes an inert reservation from confirmed use.
@@ -189,17 +190,22 @@ func (e *ClientEvents) Redeem(reply ClientReply, expected ClientAttempt, child C
 
 // ClientHandoff is local only. The CLI supplies selectors, never exit evidence.
 type ClientHandoff struct {
-	Version                  int
-	GrantID, RequestID, Work string
+	Version   int    `json:"version"`
+	GrantID   string `json:"grantId"`
+	RequestID string `json:"requestId"`
+	Work      string `json:"work"`
 	// Request is transient and stays on the Unix socket. Recompute Work before arming.
-	Request *v1.AcquireRequest
-	Members []fleet.Member
-	Child   ClientChild
+	Request *v1.AcquireRequest `json:"request"`
+	Members []fleet.Member     `json:"members"`
+	Child   ClientChild        `json:"child"`
 }
 
 // ClientObserverEdges are node-owned. Watch must arm independent exit
 // observation before the local start barrier can open.
 type ClientObserverEdges struct {
+	BeforeReap  func(context.Context, ClientRecord) (ClientRecord, error)
+	Lookup      func(string) (ClientRecord, error)
+	Redeem      func(ClientAttempt, string) error
 	Peer        func(context.Context, net.Conn) (fleet.ClientProcess, string, string, error)
 	Watch       func(context.Context, ClientAttempt, ClientHandoff) (<-chan ClientRecord, error)
 	Stop        func(context.Context, ClientRecord) error
@@ -209,7 +215,13 @@ type ClientObserverEdges struct {
 }
 
 // ClientObserver holds complete dependencies without starting a watcher.
-type ClientObserver struct{ Edges ClientObserverEdges }
+type ClientObserver struct {
+	Edges       ClientObserverEdges
+	mu          sync.Mutex
+	session     ClientSession
+	channelDone <-chan struct{}
+	streams     map[string]*clientAdmission
+}
 
 // NewClientObserver refuses partial kernel or persistence support.
 func NewClientObserver(edges ClientObserverEdges) (*ClientObserver, error) {

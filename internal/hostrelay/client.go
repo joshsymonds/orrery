@@ -76,12 +76,20 @@ type localPeer struct {
 }
 
 func localClient(ctx context.Context, conn net.Conn) context.Context {
-	pid := hostexec.LocalPeerPID(conn)
-	if pid == 0 {
+	peer := hostPeer(conn)
+	if peer.pid == 0 {
 		return ctx
 	}
+	return context.WithValue(ctx, localPeerKey{}, peer)
+}
+
+func hostPeer(conn net.Conn) localPeer {
+	pid := hostexec.LocalPeerPID(conn)
+	if pid == 0 {
+		return localPeer{}
+	}
 	start, _ := hostexec.LocalPeerProcess(pid)
-	return context.WithValue(ctx, localPeerKey{}, localPeer{conn, pid, start})
+	return localPeer{conn, pid, start}
 }
 
 func (p localPeer) observe() (fleet.ClientProcess, bool) {
@@ -147,8 +155,9 @@ func clientMAC(secret, nonce string, h http.Header, digest, peer []byte) []byte 
 }
 
 type clientTransport struct {
-	shared  *http.Transport
-	address string
+	observer *ClientObserver
+	shared   *http.Transport
+	address  string
 }
 
 func (t clientTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -177,6 +186,7 @@ func (t clientTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if verified && resp.StatusCode == http.StatusNoContent && nonce != "" {
 		req.ContentLength = -1
 		req.Trailer = http.Header{clientProof: nil}
+		streamCtx := req.Context()
 		req.Body = &clientBody{ReadCloser: req.Body, digest: sha256.New(), finish: func(digest []byte) {
 			peer, ok := local.observe()
 			if !ok {
@@ -187,6 +197,7 @@ func (t clientTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 				return
 			}
 			proof := append(clientMAC(secret, nonce, req.Header, digest, raw), raw...)
+			t.observer.remember(streamCtx, nonce, local, peer)
 			req.Trailer.Set(clientProof, base64.RawStdEncoding.EncodeToString(proof))
 		}}
 	}

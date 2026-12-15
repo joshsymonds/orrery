@@ -247,6 +247,11 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	if err != nil {
 		return err
 	}
+	if !cfg.controllerForm() {
+		if err := configureClientNode(ctx, &fwd, stateDir, getenv, logger); err != nil {
+			return err
+		}
+	}
 	var local localSockets
 	if cfg.serveSessions {
 		if local, err = listenLocal(cfg, logger, getenv); err != nil {
