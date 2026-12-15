@@ -99,25 +99,27 @@ type MachineIdentity struct{ MachineID, BootID string }
 // MachineMeasure reads the machine identity of this host afresh. It fails when the identity is absent.
 type MachineMeasure func() (MachineIdentity, error)
 
+// The fixed paths of the machine-local measurement.
 const (
-	machineIDFile = "/etc/machine-id"
-	bootIDFile    = "/proc/sys/kernel/random/boot_id"
+	MachineIDPath = "/etc/machine-id"
+	BootIDPath    = "/proc/sys/kernel/random/boot_id"
 )
 
 // MeasureMachine is the production measurement: /etc/machine-id and the kernel boot ID.
 func MeasureMachine() (MachineIdentity, error) {
-	return MeasureFiles(machineIDFile, bootIDFile)
+	return MeasureWith(os.ReadFile)
 }
 
-// MeasureFiles reads a machine identity from the files that hold the machine ID and the boot ID.
-func MeasureFiles(machinePath, bootPath string) (MachineIdentity, error) {
-	machine, err := os.ReadFile(machinePath)
+// MeasureWith reads the machine ID and the boot ID, each by its fixed path, with read. A failed read fails the
+// measurement.
+func MeasureWith(read func(string) ([]byte, error)) (MachineIdentity, error) {
+	machine, err := read(MachineIDPath)
 	if err != nil {
-		return MachineIdentity{}, err
+		return MachineIdentity{}, fmt.Errorf("read machine-id: %w", err)
 	}
-	boot, err := os.ReadFile(bootPath)
+	boot, err := read(BootIDPath)
 	if err != nil {
-		return MachineIdentity{}, err
+		return MachineIdentity{}, fmt.Errorf("read boot-id: %w", err)
 	}
 	return MachineIdentity{strings.TrimSpace(string(machine)), strings.TrimSpace(string(boot))}, nil
 }

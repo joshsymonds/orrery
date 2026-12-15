@@ -48,16 +48,22 @@ const (
 	sandboxBootID    = "sandbox-fixture-boot"
 )
 
-// sandboxMachine supplies the machine identity that the Nix sandbox lacks, /etc/machine-id. The fixture writes its
-// own identity files once per test and returns the measurement over them, so signing and custody read the same value.
-func sandboxMachine(t *testing.T) h.MachineMeasure {
-	t.Helper()
-	dir := t.TempDir()
-	machinePath := filepath.Join(dir, "machine-id")
-	bootPath := filepath.Join(dir, "boot-id")
-	remoteOK(t, os.WriteFile(machinePath, []byte(sandboxMachineID+"\n"), 0600))
-	remoteOK(t, os.WriteFile(bootPath, []byte(sandboxBootID+"\n"), 0600))
-	return func() (h.MachineIdentity, error) { return h.MeasureFiles(machinePath, bootPath) }
+// sandboxMachine supplies the machine identity that the Nix sandbox lacks, /etc/machine-id. The measurement reads the
+// fixture's own values for the fixed paths and never the host's files, so signing and custody read the same value.
+func sandboxMachine() h.MachineMeasure {
+	files := map[string]string{
+		h.MachineIDPath: sandboxMachineID + "\n",
+		h.BootIDPath:    sandboxBootID + "\n",
+	}
+	return func() (h.MachineIdentity, error) {
+		return h.MeasureWith(func(path string) ([]byte, error) {
+			content, ok := files[path]
+			if !ok {
+				return nil, os.ErrNotExist
+			}
+			return []byte(content), nil
+		})
+	}
 }
 
 func (nodeTest *custodyTest) configure(t *testing.T) h.ForwardConfig {
@@ -85,7 +91,7 @@ func newCustodyTest(t *testing.T, args []string) *custodyTest {
 	nodeTest := &custodyTest{
 		home:    t.TempDir(),
 		session: h.ClientSession{Version: h.ClientProtocol, Host: "pc", Incarnation: "stable"},
-		machine: sandboxMachine(t),
+		machine: sandboxMachine(),
 	}
 	cfg := nodeTest.configure(t)
 	nodeTest.received = make(chan struct{})
@@ -292,7 +298,7 @@ func TestFleetR9_ClientNode(t *testing.T) {
 // identity the observer signs is the fixture's, custody verifies that same identity, and a changed or absent identity
 // is refused.
 func TestFleetR9_SandboxCustody(t *testing.T) {
-	machine := sandboxMachine(t)
+	machine := sandboxMachine()
 	want, err := machine()
 	remoteOK(t, err)
 	if _, err := os.Stat("/etc/machine-id"); err != nil {
