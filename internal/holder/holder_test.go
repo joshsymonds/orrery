@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -417,7 +418,20 @@ func TestHolderStopEndsChildGroupThenWritesExitAndAnswersStopped(t *testing.T) {
 	t.Parallel()
 
 	cfg := newHolderConfig(t)
+	clock := newFakeClock()
+	cfg.Child.Clock = clock
+	rec := &signalRecorder{}
+	var deliveredGroup atomic.Int64
+	cfg.Child.kill = func(target int, sig syscall.Signal) error {
+		if err := rec.kill(target, sig); err != nil {
+			return err
+		}
+		deliveredGroup.Store(-int64(target))
+		return nil
+	}
 	run := startHolder(t.Context(), t, cfg)
+	// On early failure let cancellation escalate before startHolder's cleanup waits for Run.
+	t.Cleanup(func() { passGraces(clock, run.done) })
 	sock := socketOf(t, cfg.Dir)
 	conn := dialHolder(t, run, sock)
 	conn.hello(WireVersion + 1)
@@ -433,10 +447,26 @@ func TestHolderStopEndsChildGroupThenWritesExitAndAnswersStopped(t *testing.T) {
 		t.Fatalf("Run = %v, want nil", err)
 	}
 	// The fake claude ends on QUIT with status 0, so a child that ended on TERM would show a signal here instead.
+	group := deliveredGroup.Load()
+	signals := rec.signals()
+	if group != int64(pid) || !reflect.DeepEqual(signals, []syscall.Signal{syscall.SIGQUIT}) {
+		t.Fatalf("delivered group %d, signals %v, want ready group %d and SIGQUIT alone", group, signals, pid)
+	}
+	// Escalation runs independently of Run. Even if reaping won the race, it arms the first grace.
+	clock.waitArmed(t, 1)
+	clock.mu.Lock()
+	held := clock.waiters[0].deadline.Sub(clock.now)
+	clock.mu.Unlock()
+	if held != DefaultGrace {
+		t.Fatalf("remaining grace after reaping = %v, want %v", held, DefaultGrace)
+	}
 	if exit.Reason != ReasonStopped || exit.Code != 0 || exit.Signal != "" {
-		t.Errorf("exit = %+v, want reason %q, code 0 and no signal, as the fake ends on QUIT", exit, ReasonStopped)
+		t.Fatalf("exit = %+v, want reason %q, code 0 and no signal, as the fake ends on QUIT", exit, ReasonStopped)
 	}
 	requireChildGroupGone(t, pid)
+	t.Logf("wire-stop: ready group=%d delivered=SIGQUIT alone (%v), "+
+		"full grace=%v held through reaping, exit reason=%s code=%d signal=%q",
+		group, signals[0], held, exit.Reason, exit.Code, exit.Signal)
 	requireNoSocket(t, sock)
 	assertDirNames(t, cfg.Dir, ExitName, PidsName, LockName, segmentName(0), WireName)
 }
