@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -70,7 +71,10 @@ func (p ExercisePorts) Fence() (enginehost.ProofOperatorFence, error) {
 
 // acquire takes the exclusion for exactly want. A lost reply is resolved by
 // Recover, which never acquires. Any lease that is not for want is released.
-func (p ExercisePorts) acquire(ctx context.Context, want fleettransport.ActivityIdentity) (fleettransport.ActivityLease, error) {
+func (p ExercisePorts) acquire(
+	ctx context.Context,
+	want fleettransport.ActivityIdentity,
+) (fleettransport.ActivityLease, error) {
 	lease, err := p.Exclusion.Acquire(ctx, want)
 	if errors.Is(err, fleettransport.ErrActivityLost) {
 		recovered, held, recoverErr := p.Exclusion.Recover(ctx, want)
@@ -101,10 +105,12 @@ func (p ExercisePorts) read(lease fleettransport.ActivityLease, operator engineh
 		}
 		reading, err := p.Exclusion.Read(ctx, lease)
 		if err != nil {
-			return enginehost.ProofInterventionApproval{}, enginehost.ProofActivity{}, err
+			return enginehost.ProofInterventionApproval{}, enginehost.ProofActivity{},
+				fmt.Errorf("activity exclusion read: %w", err)
 		}
 		if err := reading.Check(lease, p.Now()); err != nil {
-			return enginehost.ProofInterventionApproval{}, enginehost.ProofActivity{}, err
+			return enginehost.ProofInterventionApproval{}, enginehost.ProofActivity{},
+				fmt.Errorf("activity exclusion check: %w", err)
 		}
 		if !activity.Complete || !activity.CollectionClear {
 			return enginehost.ProofInterventionApproval{}, enginehost.ProofActivity{}, fleettransport.ErrActivityRefused

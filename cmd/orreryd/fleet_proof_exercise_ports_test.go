@@ -23,7 +23,10 @@ type fakeActivity struct {
 	releases                  []fleettransport.ActivityLease
 }
 
-func (f *fakeActivity) Acquire(ctx context.Context, want fleettransport.ActivityIdentity) (fleettransport.ActivityLease, error) {
+func (f *fakeActivity) Acquire(
+	ctx context.Context,
+	want fleettransport.ActivityIdentity,
+) (fleettransport.ActivityLease, error) {
 	f.acquired++
 	return f.acquire(ctx, want)
 }
