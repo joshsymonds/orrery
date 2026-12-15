@@ -1347,7 +1347,7 @@ func readoptOlderWire(
 func (c *gateCourse) acceptReclaimed(held grants.Grant, id string) error {
 	if check := c.run.work.proof; check != nil && check.saved.Broker != nil {
 		broker := check.saved.Broker
-		if held.ID != id || id != broker.Grant || held.Fleet != nil || held.Provenance != nil ||
+		if FleetRuled(c.pools) || held.ID != id || id != broker.Grant || held.Fleet != nil ||
 			!slices.EqualFunc(
 				held.Members,
 				broker.Members,

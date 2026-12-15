@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
@@ -28,6 +29,7 @@ func TestProofBrokerPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.executor.Captures.captures.pools = broker
+	f.executor.Captures.captures.ledger = st
 	home := stepGetenv(f.executor.Captures.captures.environ)("XDG_CONFIG_HOME")
 	stepGateWriteFile(
 		t,
@@ -49,5 +51,26 @@ func TestProofBrokerPlacement(t *testing.T) {
 	saved.Broker.Members[0].Host = "elsewhere"
 	if _, err := f.executor.Launch(ctx, f.auth, work); !errors.Is(err, proof.ErrStale) || f.calls.Load() != 1 {
 		t.Fatalf("changed placement admitted: %v", err)
+	}
+}
+
+func TestProofBrokerReclaim(t *testing.T) {
+	t.Parallel()
+	cores := 2.0
+	held := grants.Grant{ID: "grant", Members: []grants.Member{{Host: "origin", Pool: "gate", Name: "worker"}},
+		Provenance: &fleetv1.FleetProvenance{Sizing: &fleetv1.FleetDimensions{CpuCores: &cores}}}
+	var course gateCourse
+	course.run.work.proof = &physicalCheck{saved: ProofPlacement{Broker: brokerCheckpoint(held)}}
+	if err := course.acceptReclaimed(held, held.ID); err != nil {
+		t.Fatalf("ordinary grant with sizing: %v", err)
+	}
+	held.Fleet = &grants.Reservation{}
+	if !errors.Is(course.acceptReclaimed(held, held.ID), errGateLost) {
+		t.Fatal("accepted changed admission authority")
+	}
+	held.Fleet = nil
+	held.Members[0].Host = "elsewhere"
+	if !errors.Is(course.acceptReclaimed(held, held.ID), errGateLost) {
+		t.Fatal("accepted changed host")
 	}
 }

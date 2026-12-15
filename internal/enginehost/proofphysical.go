@@ -465,7 +465,9 @@ func (check *physicalCheck) bind(
 	var broker *brokerPlacement
 	var adapter, machine, workID string
 	if reservation == nil {
-		if FleetRuled(check.capture.pools) || held.Fleet != nil || held.Provenance != nil {
+		// Ordinary broker grants carry sizing provenance too. Only the configured
+		// authority and a reservation distinguish a ruled placement.
+		if FleetRuled(check.capture.pools) || held.Fleet != nil {
 			return fleet.ErrRulingsUnavailable
 		}
 		machine = check.capture.hostName
