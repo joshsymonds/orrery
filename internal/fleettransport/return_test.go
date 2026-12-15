@@ -777,3 +777,123 @@ func testMixedReturn(t *testing.T) {
 		t.Log("mixed policy public bytes=6 local dump and diagnostics bytes returned=0")
 	}
 }
+
+func TestFleetR12_ProofWorkSources(t *testing.T) {
+	t.Run("supervised-scope-and-sealed-report", proofSealedReport)
+	for _, late := range []bool{false, true} {
+		r := newControllerRig(t)
+		original := proto.CloneOf(r.exec.Grant.Attempt)
+		var received, verified, accepted, discarded, cleaned, interrupted int
+		r.cfg.Work = WorkObserver{r.key.RequestID: func(event WorkEvent) {
+			if event.Plan.Fence.AttemptId != r.key.AttemptID || !proto.Equal(event.Attempt, original) {
+				t.Fatal("lost original custody")
+			}
+			switch {
+			case event.LateDigest != "":
+				if !validSHA256(event.LateDigest) {
+					t.Fatal("unfenced discard")
+				}
+				discarded++
+			case event.Verified:
+				verified++
+			case event.Receipt != nil:
+				received++
+			case event.Result != nil:
+				accepted++
+			case event.Cleanup != nil:
+				cleaned++
+			case event.Interrupted:
+				interrupted++
+			}
+		}}
+		r.restart()
+		if late {
+			r.beforeAppend = r.replaceAttempt
+		}
+		_, err := r.Execute(t.Context(), r.exec)
+		if late {
+			if err == nil || interrupted != 1 {
+				t.Fatal("missing interrupted publication")
+			}
+			r.restart()
+			_, err = r.Reconcile(t.Context(), r.key, nil)
+		}
+		r.check(err)
+		if received < 1 || verified != 1 || cleaned != 1 || accepted+discarded != 1 || late != (discarded == 1) {
+			t.Fatalf(
+				"receipt=%d checked=%d accepted=%d late=%d cleanup=%d",
+				received,
+				verified,
+				accepted,
+				discarded,
+				cleaned,
+			)
+		}
+		t.Logf(
+			"transport checked reports=%d accepted=%d late rejection=%d interrupted=%d cleanup=%d",
+			verified,
+			accepted,
+			discarded,
+			interrupted,
+			cleaned,
+		)
+	}
+}
+
+func proofSealedReport(t *testing.T) {
+	ctx := t.Context()
+	fixture := returnCase(t, 1<<20)
+	plan := fixture.Workspace.Plan
+	plan.Manifest.Gate = &wire.Gate{Report: reportPath}
+	fixture.bind(t)
+	data := []byte(`{"Test":"TestOne","Action":"pass"}`)
+	fixture.file(t, reportPath, data)
+	clock := &controllerRig{}
+	runtime := ScopeRuntime{clock: clock}
+	record := scopeRecord{
+		ID:          fixture.Scope.ID,
+		Incarnation: fixture.Scope.Incarnation,
+		Fence:       plan.Fence,
+		Started:     clock.Now(),
+	}
+	group := processGroup{sample: func(sample *fleetv1.FleetReadings) (bool, error) {
+		sample.CpuUsec = proto.Int64(15)
+		return false, nil
+	}}
+	_, err := runtime.sample(&record, group)
+	checkReturn(t, err)
+	fixture.Readings = record.Readings
+	record.Incarnation = "replacement"
+	_, err = runtime.sample(&record, group)
+	checkReturn(t, err)
+	if !validSHA256(fixture.Readings.ProcessScopeId) ||
+		record.Readings.ProcessScopeId == fixture.Readings.ProcessScopeId {
+		t.Fatal("scope identity survived replacement")
+	}
+	spool := fixture.spool(t)
+	receipt, err := spool.Finish(ctx, fixture.Installed, fixture.Observation)
+	checkReturn(t, err)
+	in := fixture.begin(t, nil)
+	checkReturn(t, in.Accept(ctx, receipt))
+	transferResults(t, spool, in, plan.Fence, receipt)
+	var checked int
+	observers := WorkObserver{plan.Fence.RequestId: func(event WorkEvent) {
+		if !event.Verified || !bytes.Equal(event.Report, data) ||
+			event.Receipt.Artifacts[0].Evidence.Sha256 != returnDigest(data) ||
+			!proto.Equal(event.Receipt.Readings, fixture.Readings) ||
+			event.Receipt.Readings.Actual.RamBytes != nil {
+			t.Fatal("changed report, process or unknown dimension")
+		}
+		checked++
+	}}
+	session := exchange{JournalController: NewController(ControllerConfig{Work: observers}), Intent: Intent{Plan: plan}}
+	checkReturn(t, session.recordStage(in, receipt))
+	if checked != 1 {
+		t.Fatal("missing checked report")
+	}
+	t.Logf(
+		"supervised process scope preserved through verified report count=%d hash=%s, unknown RAM retained",
+		checked,
+		returnDigest(data),
+	)
+}

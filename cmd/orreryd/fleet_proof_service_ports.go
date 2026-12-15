@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/fleetproof"
+	"github.com/joshsymonds/orrery/internal/fleettransport"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -91,6 +93,13 @@ func (p ProofServicePorts) install(ctx context.Context, state ControllerState) (
 			cursor := &serviceCursor{clock: state.Clock, id: id, collection: p.Collection, producers: producers}
 			return cursor.open(ctx)
 		},
+	}
+	if collection, ok := p.Collection.(*ProofCollection); ok {
+		installation.Work = make(fleettransport.WorkObserver)
+		for request := range collection.requests {
+			installation.Work[request] = collection.recordWork
+		}
+		installation.Refusal = collection.observeRefusal
 	}
 	if !installation.Valid() {
 		return nil, fleetproof.ErrUnavailable
@@ -186,7 +195,19 @@ func (c *serviceCursor) open(ctx context.Context) (enginehost.ProofCursor, error
 		return enginehost.ProofCursor{}, fleetproof.ErrUnavailable
 	}
 	c.cut, c.fresh = cut, fresh
+	var order enginehost.ProofOrder
+	if log, ok := c.collection.(*ProofCollection); ok {
+		order = func(facts []*v1.ProofObservation) error {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if log.Order(c.cut, facts) != nil {
+				return fleetproof.ErrUnavailable
+			}
+			return nil
+		}
+	}
 	return enginehost.ProofCursor{
+		Order:      order,
 		ExerciseID: c.id, Freshness: fresh, Next: c.next,
 		Sources: enginehost.ProofSources{
 			Destination: c.read(v1.ProofSource_PROOF_SOURCE_DESTINATION),
@@ -215,6 +236,9 @@ func (c *serviceCursor) read(source v1.ProofSource) enginehost.ProofRead {
 			if fact.GetSource() != source {
 				return nil, fleetproof.ErrUnavailable
 			}
+		}
+		if errors.Is(err, fleetproof.ErrSourceGap) && c.cut.Generation > 1 {
+			return batch.Facts, fleetproof.ErrSourceGap
 		}
 		if err != nil {
 			return batch.Facts, fleetproof.ErrUnpublished

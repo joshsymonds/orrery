@@ -40,6 +40,7 @@ type ProofController struct {
 		ReadFleetHistory(context.Context, string) (fleet.History, error)
 	}
 	Sources ProofSources
+	Order   ProofOrder
 	Loss    ProofLossOperator
 }
 
@@ -239,6 +240,9 @@ func (c *ProofController) ReadFleetHistory(ctx context.Context, id string) (flee
 	return history, nil
 }
 
+// ProofOrder verifies and restores cross-source journal order in place.
+type ProofOrder func([]*v1.ProofObservation) error
+
 // ProofRead reads the source's durable observations scoped to an exercise,
 // including negative and superseded reports. It must not initiate work.
 type ProofRead func(context.Context, string) ([]*v1.ProofObservation, error)
@@ -288,6 +292,9 @@ func (c *ProofController) Observe(ctx context.Context, id string) ([]*v1.ProofOb
 			}
 			observations = append(observations, fact)
 		}
+	}
+	if c.Order != nil && c.Order(observations) != nil {
+		return nil, fleetproof.ErrUnpublished
 	}
 	return observations, failure
 }

@@ -40,11 +40,13 @@ func (c *JournalController) ownerSource(peer func() (fleet.Authority, bool), spo
 		if !ok || !host.Worker || host.Controller || host.BootID == "" || host.Mapping == "" {
 			return OwnerEvidence{}, errWorkerAuthority
 		}
-		out, err := c.boundEvidence(ctx, key, host, spot)
+		var observed WorkEvent
+		out, err := c.boundEvidence(ctx, key, host, spot, &observed)
 		current, ok := peer()
 		if err != nil || !ok || !sameOwner(host, current) {
 			return OwnerEvidence{}, errWorkerAuthority
 		}
+		c.recordWork(out.Intent, observed)
 		return out, nil
 	}
 }
@@ -54,6 +56,7 @@ func (c *JournalController) boundEvidence(
 	key Key,
 	host fleet.Authority,
 	spot *spotStream,
+	observed *WorkEvent,
 ) (OwnerEvidence, error) {
 	in, rev, err := c.cfg.State.Load(ctx, key)
 	if err != nil || rev == 0 || !validIntentKey(key, in) ||
@@ -78,6 +81,7 @@ func (c *JournalController) boundEvidence(
 	if err != nil {
 		return OwnerEvidence{}, err
 	}
+	*observed = WorkEvent{Owner: &access.Endpoint.Observation, Fork: access.Candidate.Profile.Capabilities.Fork}
 	out.Binding = pin
 	return out, nil
 }
@@ -331,4 +335,38 @@ func (s *OwnerService) StageExecution(ctx context.Context, fence *wire.Fence) (E
 		return Execution{}, Access{}, errWorkerAuthority
 	}
 	return Execution{Grant: grant, Route: access.Candidate.Route}, access, nil
+}
+
+// WorkEvent is delivered synchronously inside the controller. Its fields
+// borrow the checked session values only for the duration of the call.
+// Neither this callback nor observation storage is available to the peer.
+type WorkEvent struct {
+	Plan            Plan
+	Attempt         *fv.FleetRecord
+	Owner           *fleet.Observation
+	Fork            string
+	Uploaded        bool
+	Pulse           *fv.FleetReadings
+	Cursor          *wire.Cursor
+	Receipt         *wire.Receipt
+	Verified        bool
+	Report          []byte
+	Result, Release *fv.FleetRecord
+	Late            bool
+	LateDigest      string
+	Cleanup         *wire.CleanupReceipt
+	Interrupted     bool
+	Collected       bool
+}
+
+// WorkObserver routes checked events only to installed exercise occurrences.
+type WorkObserver map[string]func(WorkEvent)
+
+func (c *JournalController) recordWork(in Intent, event WorkEvent) {
+	record := c.cfg.Work[in.Plan.Fence.GetRequestId()]
+	if record != nil {
+		event.Plan = in.Plan
+		event.Attempt = in.Grant.Attempt
+		record(event)
+	}
 }

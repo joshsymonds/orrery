@@ -287,6 +287,7 @@ func (x *exchange) launch(ctx context.Context, blobs Blobs) error {
 	if sendErr := x.transfer(ctx, blobs); sendErr != nil {
 		return sendErr
 	}
+	x.recordWork(x.Intent, WorkEvent{Uploaded: true})
 	if opErr := x.beforeWork(ctx, BeforeLaunch); opErr != nil {
 		return opErr
 	}

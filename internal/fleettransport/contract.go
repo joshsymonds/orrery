@@ -86,6 +86,7 @@ type Observer interface {
 
 // ControllerConfig has no placement input or implicit fallback for missing authority.
 type ControllerConfig struct {
+	Work      WorkObserver
 	Stage     StageTools
 	Bootstrap SessionBootstrap
 	Hooks

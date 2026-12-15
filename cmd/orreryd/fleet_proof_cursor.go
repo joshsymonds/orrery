@@ -1,0 +1,106 @@
+package main
+
+import (
+	"context"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetproof"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+)
+
+// ProofCollection belongs to one installation. The provider and billing
+// adapters notify it with the immutable cut from their own operation store.
+// Their cut numbers need not coincide with transport generations.
+type ProofCollection struct {
+	*fleetproof.ObservationLog
+	external map[v1.ProofSource]fleetproof.ObservationProducer
+	requests map[string]string
+}
+
+// BindProofCollection installs the seven readers and their common durable log.
+func BindProofCollection(p *ProofServicePorts,
+	state ControllerState,
+	validUntil func() time.Time,
+) (*ProofCollection, error) {
+	if validUntil == nil || state.Clock == nil || state.StateDir == "" || p.AliasKey == [32]byte{} ||
+		p.Collection != nil {
+		return nil, fleetproof.ErrUnavailable
+	}
+	collection := &ProofCollection{
+		ObservationLog: &fleetproof.ObservationLog{
+			StateDir:   state.StateDir,
+			Key:        p.AliasKey,
+			Now:        state.Clock.Now,
+			ValidUntil: validUntil,
+		},
+		requests: map[string]string{},
+		external: make(map[v1.ProofSource]fleetproof.ObservationProducer),
+	}
+	for _, plan := range p.Plans {
+		for _, binding := range plan.Scenario.Bindings {
+			if binding.RequestID == "" || plan.ExerciseID == "" || collection.requests[binding.RequestID] != "" {
+				return nil, fleetproof.ErrUnavailable
+			}
+			collection.requests[binding.RequestID] = plan.ExerciseID
+		}
+	}
+	for _, src := range []v1.ProofSource{v1.ProofSource_PROOF_SOURCE_PROVIDER, v1.ProofSource_PROOF_SOURCE_BILLING} {
+		if p.Producers[src] == nil {
+			return nil, fleetproof.ErrUnavailable
+		}
+		collection.external[src] = p.Producers[src]
+	}
+	p.Producers = make(map[v1.ProofSource]fleetproof.ObservationProducer)
+	for _, src := range []v1.ProofSource{proofDestination, proofTests, proofCollector, proofOrigin, proofPolicy, v1.ProofSource_PROOF_SOURCE_PROVIDER, v1.ProofSource_PROOF_SOURCE_BILLING} {
+		p.Producers[src] = collection.Producer(src)
+	}
+	p.Collection = collection
+	return collection, nil
+}
+
+// Open verifies both private readers on the initial empty cut before admission.
+func (c *ProofCollection) Open(ctx context.Context, id string) (fleetproof.CollectionCut, fleet.Freshness, error) {
+	cut, fresh, err := c.ObservationLog.Open(ctx, id)
+	if err != nil {
+		return cut, fresh, fleetproof.ErrUnavailable
+	}
+	if cut.Generation == 1 {
+		for _, read := range c.external {
+			batch, readErr := read(ctx, cut)
+			if readErr != nil || batch.Cut != cut || len(batch.Facts) != 0 {
+				return cut, fresh, fleetproof.ErrUnavailable
+			}
+		}
+	}
+	return cut, fresh, nil
+}
+
+// Notify imports a committed provider or billing snapshot.
+func (c *ProofCollection) Notify(ctx context.Context, source v1.ProofSource, cut fleetproof.CollectionCut) error {
+	read := c.external[source]
+	if read == nil || cut.Generation == 0 {
+		return fleetproof.ErrUnavailable
+	}
+	batch, err := read(ctx, cut)
+	if batch.Cut != cut {
+		return fleetproof.ErrUnavailable
+	}
+	for _, fact := range batch.Facts {
+		if fact.GetSource() != source || fact.Provenance != v1.ProofProvenance_PROOF_PROVENANCE_LIVE ||
+			(fact.RequestId != "" && c.requests[fact.RequestId] != cut.ExerciseID) {
+			return fleetproof.ErrUnavailable
+		}
+	}
+	var gap v1.ProofSource
+	if err != nil {
+		gap = source
+	}
+	if writeErr := c.Import(source, gap, batch); writeErr != nil {
+		return fleetproof.ErrUnavailable
+	}
+	if err != nil {
+		return fleetproof.ErrUnpublished
+	}
+	return nil
+}

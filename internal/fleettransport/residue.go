@@ -88,11 +88,13 @@ func (x *exchange) acknowledge(ctx context.Context, digest string, discard bool)
 		if saveErr := x.save(ctx); saveErr != nil {
 			return saveErr
 		}
+		x.recordWork(x.Intent, WorkEvent{LateDigest: digest})
 		ack.Disposition = &wire.CollectionAck_Discard{Discard: &wire.Discard{}}
 	} else {
 		if head.committed.Result == nil || x.Staged.ReceiptSHA256 != digest {
 			return errReturnIntegrity
 		}
+		x.recordWork(x.Intent, WorkEvent{Result: head.committed.Result})
 		ack.Disposition = &wire.CollectionAck_CommittedResultId{CommittedResultId: head.committed.Result.RecordId}
 	}
 	if opErr := x.send(ctx, &wire.Frame{Operation: &wire.Frame_Acknowledge{Acknowledge: ack}}); opErr != nil {
@@ -130,6 +132,13 @@ func (x *exchange) cleanup(ctx context.Context) error {
 	x.Report.Status = &wire.Status{Phase: wire.Phase_PHASE_CLEANED, ReceiptSha256: proof.Collection.GetReceiptSha256(),
 		CancelRequested: x.CancelRequested}
 	x.Report.Cleanup = proof
+	if x.cfg.Work[x.key.RequestID] != nil {
+		head, readErr := x.history(ctx)
+		if readErr != nil {
+			head.release = nil
+		}
+		x.recordWork(x.Intent, WorkEvent{Cleanup: proof, Release: head.release})
+	}
 	// Still residue until the closed session's bootstrap has also gone.
 	return x.save(ctx)
 }

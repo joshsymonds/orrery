@@ -111,6 +111,7 @@ type ProofSession struct {
 	AliasKey   [32]byte
 	Deployment fleetproof.Deployment
 	Sources    ProofSources
+	Order      ProofOrder
 	Loss       ProofLossOperator
 	Next       func(context.Context, string) (bool, error)
 }
@@ -244,6 +245,7 @@ func (service installedProof) drive(
 		Negotiator: service.execution,
 		Journal:    service.journal,
 		Sources:    session.Sources,
+		Order:      session.Order,
 		Loss:       session.Loss,
 	}, Runner: fleetproof.Runner{
 		Binder: service.execution, Deployment: session.Deployment, Sealer: writer, State: root, Next: session.Next,
@@ -281,7 +283,9 @@ func (session ProofSession) checkSnapshots(ctx context.Context, id string) strin
 		// Readers are durable snapshots, not consuming streams. Do not enqueue
 		// against a disconnected source merely because it has a callback.
 		facts, err := source.read(ctx, id)
-		if err != nil {
+		// A durable gap is itself evidence. Recovery must be able to
+		// finish the incomplete receipt without reissuing work.
+		if err != nil && !errors.Is(err, fleetproof.ErrSourceGap) {
 			return "readable " + source.source.String() + " observations"
 		}
 		for _, fact := range facts {
