@@ -222,9 +222,33 @@ async function exercisePair(c: Capture, win: InstalledWindow, tab: string) {
   await handle.scrollIntoViewIfNeeded();
   const name = (await handle.getAttribute("aria-label"))?.trim().replace(/\s+/g, " ");
   if (!name) throw Error("Tab has no accessible name");
+  const gesture = await handle.evaluateHandle(button => {
+    const stripTab = button.closest(".dt-tab")!;
+    const state = { pressed: false, started: false, left: false, ended: false };
+    button.addEventListener("pointerdown", e => { state.pressed = e.isTrusted; }, { once: true });
+    stripTab.addEventListener("dragstart", e => { state.started = state.pressed && e.isTrusted; }, { once: true });
+    const leave = (e: DragEvent) => {
+      if (state.started && !e.relatedTarget) state.left = true;
+    };
+    document.addEventListener("dragleave", leave);
+    stripTab.addEventListener("dragend", e => {
+      document.removeEventListener("dragleave", leave);
+      state.ended = state.started && e.isTrusted;
+    }, { once: true });
+    const { x, y, width, height } = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(Math.round(x + width / 2), Math.round(y + height / 2));
+    if (!hit || !button.contains(hit)) throw Error("Pair tab center is obscured");
+    return { x, y, width, height, state };
+  });
+  let dragged = false;
   const [destination] = await Promise.all([
-    win.page.context().waitForEvent("page"), c.installed.drag(win, null, name),
-  ]);
+    win.page.context().waitForEvent("page"), c.installed.drag(win, null, tab),
+  ]).finally(async () => {
+    const result = await gesture.jsonValue();
+    await gesture.dispose();
+    console.log("Pair gesture", result);
+    dragged = result.state.ended;
+  });
   await destination.locator(`.dt-tab[data-tab="${tab}"] [aria-selected=true]`).waitFor();
   const other = (await c.installed.windows()).find(w => w.page === destination);
   if (!other || other.id === win.id) throw Error("Pair destination missing");
@@ -238,7 +262,7 @@ async function exercisePair(c: Capture, win: InstalledWindow, tab: string) {
   const split = await moved.locator(divider).inputValue();
   const received = await moved.evaluateAll(nodes => nodes.map(node => node.getAttribute("data-surface")));
   console.log("Transferred divider and scroll", split, offset, restored);
-  c.assert("Pair transfer", await moved.count() === 2 && split === "43" && restored === offset &&
+  c.assert("Pair transfer", dragged && await moved.count() === 2 && split === "43" && restored === offset &&
     identities.every((id, i) => id && id === received[i]) &&
     await win.page.locator(`.dt-tab[data-tab="${tab}"]`).count() === 0);
   await moved.first().getByLabel("Close pane").click();
