@@ -32,8 +32,9 @@ func releaseFixture(t *testing.T, root string, m ToolManifest) RuntimeReader {
 	exportOK(t, err)
 	disclosure, err := json.Marshal(struct {
 		toolSelector
-		Members []ObjectPin
-	}{toolSelector{m.System, m.Lock, m.Entry}, m.Members})
+		Members  []ObjectPin
+		Transfer json.RawMessage `json:"Transfer,omitempty"`
+	}{toolSelector{m.System, m.Lock, m.Entry}, m.Members, m.Transfer})
 	exportOK(t, err)
 	commit := strings.Repeat("a", 40)
 	desc := fmt.Sprintf(
@@ -536,4 +537,12 @@ printf %s "$value"
 		t.Fatal("accepted changed private store copy")
 	}
 	t.Log("approved copied NAR matched, substituted copy denied before evaluation or transfer")
+}
+
+// TransferReleaseFixture exposes the immutable Linux fixture to external contract tests.
+func TransferReleaseFixture(t *testing.T, lock string, section []byte) RuntimeReader {
+	t.Helper()
+	manifest := approvedFixture(lock)
+	manifest.Transfer = section
+	return releaseFixture(t, t.TempDir(), manifest)
 }

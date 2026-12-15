@@ -27,6 +27,8 @@ type ToolManifest struct {
 	System, Lock, Entry string
 	Inputs              BuildInputs
 	Members             []ObjectPin
+	transferRelease     transferRelease
+	Transfer            json.RawMessage `json:"-"` // optional private release data, decoded only for transfer
 }
 
 type toolSelector struct{ System, Lock, Entry string }
@@ -34,7 +36,7 @@ type toolSelector struct{ System, Lock, Entry string }
 // ReleasedTools reopens the independent bootstrap and disclosure records.
 // The accepted output identity covers the complete immutable Nix closure.
 func (r RuntimeReader) ReleasedTools(ctx context.Context, commit string, pins *fv.FleetPins) (ToolManifest, error) {
-	root, hashes, err := r.toolHashes(ctx, commit)
+	root, hashes, descriptor, err := r.toolHashes(ctx, commit)
 	if err != nil {
 		return ToolManifest{}, err
 	}
@@ -48,7 +50,8 @@ func (r RuntimeReader) ReleasedTools(ctx context.Context, commit string, pins *f
 	}
 	var disclosure struct {
 		toolSelector
-		Members []ObjectPin
+		Members  []ObjectPin
+		Transfer json.RawMessage
 	}
 	for _, record := range []struct {
 		name, digest string
@@ -71,9 +74,27 @@ func (r RuntimeReader) ReleasedTools(ctx context.Context, commit string, pins *f
 		!lowerHex(bootstrap.Inputs.RegistrationSHA256, digestLength) {
 		return ToolManifest{}, errRuntime
 	}
-	m := ToolManifest{system, expected.Lock, expected.Entry, bootstrap.Inputs, disclosure.Members}
-	if _, err = m.Select(pins); err != nil {
+	manifest := ToolManifest{
+		System:   system,
+		Lock:     expected.Lock,
+		Entry:    expected.Entry,
+		Inputs:   bootstrap.Inputs,
+		Members:  disclosure.Members,
+		Transfer: disclosure.Transfer,
+	}
+	if _, err = manifest.Select(pins); err != nil {
 		return ToolManifest{}, err
+	}
+	return manifest.bindTransfer(commit, descriptor)
+}
+
+func (m ToolManifest) bindTransfer(commit, descriptor string) (ToolManifest, error) {
+	if len(m.Transfer) != 0 {
+		digest, hashErr := m.transferDigest()
+		if hashErr != nil {
+			return ToolManifest{}, hashErr
+		}
+		m.transferRelease = transferRelease{commit, descriptor, digest}
 	}
 	return m, nil
 }
@@ -686,10 +707,10 @@ func (s BuildService) deliverGranted(ctx context.Context, request BuildRequest) 
 	return cfg.ClosureSHA256, nil
 }
 
-func (r RuntimeReader) toolHashes(ctx context.Context, commit string) (string, string, error) {
+func (r RuntimeReader) toolHashes(ctx context.Context, commit string) (string, string, string, error) {
 	release, err := r.Verify(ctx, commit)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	root := filepath.Join(filepath.Dir(filepath.Dir(release.Helper)), "share/orrery")
 	accepted, err := r.Release(ctx)
@@ -697,13 +718,13 @@ func (r RuntimeReader) toolHashes(ctx context.Context, commit string) (string, s
 	if err != nil || readErr != nil || accepted.Commit != commit ||
 		accepted.Output != filepath.Dir(filepath.Dir(release.Helper)) ||
 		sum(descriptor) != accepted.DescriptorSHA256 {
-		return "", "", errRuntime
+		return "", "", "", errRuntime
 	}
 	_, hashes, found := strings.Cut(strings.TrimSuffix(string(descriptor), "\n"), "\n")
 	if !found {
-		return "", "", errRuntime
+		return "", "", "", errRuntime
 	}
-	return root, hashes, nil
+	return root, hashes, accepted.DescriptorSHA256, nil
 }
 
 func (s BuildService) available(ctx context.Context) bool {
@@ -751,7 +772,7 @@ func bindEntry(object *fleet.SnapshotObject, pins []ObjectPin, data []byte) {
 // HasBootstrap distinguishes releases carrying authenticated offline inputs.
 // The full selector and both records are verified again per request.
 func (r RuntimeReader) HasBootstrap(ctx context.Context, commit string) bool {
-	_, hashes, err := r.toolHashes(ctx, commit)
+	_, hashes, _, err := r.toolHashes(ctx, commit)
 	left, right, ok := strings.Cut(hashes, " ")
 	return err == nil && ok && lowerHex(left, digestLength) && lowerHex(right, digestLength)
 }

@@ -1833,3 +1833,29 @@ revoked connection, rotated generation or narrower local limit leaves the affect
 unavailable. Reconcile with the original producer and owner before any further action.
 Never regenerate evidence from the queue, repeat a build or resend content to discover
 whether the earlier operation completed.
+
+## Private transfer authority
+
+Installation verifies the accepted runtime descriptor and both immutable tool records. The optional
+`Transfer` member of `fleet-disclosure` contains canonical `TransferRestrictions` JSON (version
+`orrery-transfer/1`). Its enclosing record selects the system, lock, entry and exact tool members.
+A rule selects one profile name, ordered argv and report path (empty for reportless work). It limits
+material uses, output paths, total bytes, return and dump delivery. Redaction `local` requires the
+destination to obtain and apply protected patterns locally. `none` adds no release obligation and
+cannot relax job or site redactions. The installation keeps the rules and catalog private. A passive
+availability check can identify the deployment without disclosing a job, evaluating or transferring.
+
+The protected job supplies the verified profile, report role and original source and comparison
+selection. Check argv against private inputs before disclosure. Send only the selected facts in
+`orrery-transfer-occurrence/1`. The profile digest and selected capabilities, report, redaction
+obligation and digest of the canonical restrictions accompany the complete command projection.
+That projection binds the deployment generation, policy and catalog, job, request, source pins,
+comparison, per-use objects, outputs and full attempt fence. Keep checkout paths, host mappings,
+other projects, private limits and secret values out of the transcript.
+
+The destination verifies the exact journal bytes and live grant, reopens its own installation and
+rechecks the selection against the independently authenticated profile. A verified snapshot is
+input to local reconstruction only. Intersect all applicable limits and recheck current authority
+before use. Missing inputs or incompatible versions leave transfer unavailable. Existing tool-only
+records and legacy commands retain their original checks. A failed transfer check cannot downgrade
+to a legacy command.
