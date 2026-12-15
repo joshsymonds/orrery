@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"reflect"
-	"regexp"
 	"slices"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -30,10 +30,6 @@ func (record WorkerRecord) PolicyPins() (*fv.FleetComponent, *fv.FleetComponent,
 	}
 	return policy, catalog, nil
 }
-
-// Only portable literal arguments can leave the origin. Do not rewrite
-// shell commands, environment assignments, URLs or absolute paths.
-var fixedArgument = regexp.MustCompile(`^[a-zA-Z0-9_+.-][a-zA-Z0-9_+./-]*$`)
 
 // ProjectOccurrence binds the selected logical command to this exact manifest. Neither
 // the repository selector nor the private tool allowlist crosses the relay.
@@ -65,11 +61,6 @@ func (evidence OccurrenceEvidence) command(req *fv.FleetRequest, fence *wire.Fen
 		!lowerHex(evidence.BindingSHA256, digestLength) ||
 		!evidence.logical() {
 		return nil, ErrApprovalStale
-	}
-	for _, arg := range req.Argv {
-		if !fixedArgument.MatchString(arg) || arg != "." && !logicalPath(arg) {
-			return nil, ErrApprovalStale
-		}
 	}
 	comparison := evidence.Comparison
 	if comparison == "" {
@@ -300,9 +291,19 @@ func (evidence OccurrenceEvidence) toolCommitment(name string) string {
 }
 
 func (job ApprovedOccurrence) allowsCommand(req *fv.FleetRequest) bool {
-	for _, secret := range job.Limits.Redactions {
-		for _, arg := range req.Argv {
-			if bytes.Contains([]byte(arg), secret) {
+	// The approved vector can include shell text. Check private values before
+	// disclosure without parsing or rewriting the command.
+	for _, arg := range req.Argv {
+		if dir := job.Checkout.Directory; dir != "" && strings.Contains(arg, dir) {
+			return false
+		}
+		for _, key := range req.Keys {
+			if repo := key.GetRepository(); strings.HasPrefix(repo, "/") && strings.Contains(arg, repo) {
+				return false
+			}
+		}
+		for _, secret := range job.Limits.Redactions {
+			if strings.Contains(arg, string(secret)) {
 				return false
 			}
 		}

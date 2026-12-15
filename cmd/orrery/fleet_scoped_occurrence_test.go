@@ -27,6 +27,7 @@ func TestFleetR9_ScopedOccurrence(t *testing.T) {
 	remoteOK(t, readWorkerRecord(root, "release.json", &release))
 	inst := h.Installed
 	profile := inst.Resolution.Manifest.Profiles["test"]
+	profile.Argv = []string{"scripts/in-devenv", "-c", "go test -count=1 -v -run 'TestFleetR9_' ./internal/... ./cmd/..."}
 	profile.Toolchain.Entry = "devenv"
 	profile.Toolchain.LockSHA256 = remoteHash("locked")
 	inst.Resolution.LockSHA256["env.lock"] = profile.Toolchain.LockSHA256
@@ -52,6 +53,7 @@ func TestFleetR9_ScopedOccurrence(t *testing.T) {
 	pins.Policy, pins.Capabilities, err = policy.Pins()
 	remoteOK(t, err)
 	b := h.Binding
+	b.Argv = profile.Argv
 	b.Arrived = h.Now()
 	b.Keys = []*fv.FleetWorkKey{
 		{Repository: project.Repository, Kind: fv.FleetWorkKind_FLEET_WORK_KIND_COMMAND, WorkId: "first"},
