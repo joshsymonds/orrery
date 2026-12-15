@@ -20,12 +20,24 @@ export function recordsHeld(records: ReadonlyMap<string, DesignRecord>): Map<str
   return held;
 }
 
+// A listing is an immutable protobuf from one poll, shared by every pane.
+// Serialize it once, and let it go when that answer is no longer referenced.
+const listings = new WeakMap<Design, string>();
+export function designListing(design: Design): string {
+  let listing = listings.get(design);
+  if (listing === undefined) {
+    listing = toJsonString(DesignSchema, design);
+    listings.set(design, listing);
+  }
+  return listing;
+}
+
 // designReadKey is the key a design's record is read again on: its listing as Designs.List gives it, and when the row of its
 // conversation last changed. A new step, a step's end, a question asked or answered each reaches the design's conversation,
 // so its row changes then; a change of a contract or an epic changes the listing.
 export function designReadKey(design: Design, rows: readonly Row[]): string {
   const row = rows.find((candidate) => candidate.archiveId !== "" && candidate.archiveId === design.conversation);
-  return `${toJsonString(DesignSchema, design)}|${row?.changed ?? 0}`;
+  return `${designListing(design)}|${row?.changed ?? 0}`;
 }
 
 // designReadKeys gives, for each design that is not finished, its id and the key its record is read again on, in the

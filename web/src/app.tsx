@@ -1,4 +1,4 @@
-import { create, toJsonString } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { JSX } from "preact";
 import { createPortal } from "preact/compat";
@@ -33,6 +33,7 @@ import { DesignEndedBar } from "./designended";
 import { DesignPage } from "./designpage";
 import {
   designCountsOf,
+  designListing,
   designReadKey,
   designReadKeys,
   type DesignRecord,
@@ -51,7 +52,6 @@ import { type Followed, follow, type Trouble } from "./follow";
 import type { Contract, ContractsGetResponse } from "./gen/orrery/v1/contracts_pb";
 import {
   type Design,
-  DesignSchema,
   DesignsAnswerRequestSchema,
   DesignsSayRequestSchema,
 } from "./gen/orrery/v1/designs_pb";
@@ -730,14 +730,14 @@ function LiveApp({
     designReadAt.current.set(id, key);
     void refetchDesign(id);
   };
-  const treeDesignKeys = designReadKeys(designs, rows);
+  const treeDesignKeys = useMemo(() => designReadKeys(designs, rows), [designs, rows]);
   useEffect(() => {
     for (const [id, key] of treeDesignKeys) {
       if (designReadAt.current.get(id) !== key) {
         readDesignAt(id, key, true);
       }
     }
-  }, [treeDesignKeys.join("\n"), refetchDesign]);
+  }, [treeDesignKeys, refetchDesign]);
   const tree = treeOf(view);
   // The rail's tiles come from the inbox's tree whatever view the list shows, so a project keeps its tile and count
   // in the Archived view.
@@ -2771,7 +2771,7 @@ function LiveApp({
   // or the loading line. heldDesignListing is the design's listing alone, which its contracts' reads below are keyed on.
   const heldDesignId = design?.id ?? "";
   const heldDesignKey = design === undefined ? "" : designReadKey(design, rows);
-  const heldDesignListing = design === undefined ? "" : toJsonString(DesignSchema, design);
+  const heldDesignListing = design === undefined ? "" : designListing(design);
   useEffect(() => {
     if (heldDesignId !== "") {
       readDesignAt(heldDesignId, heldDesignKey);
@@ -2905,7 +2905,7 @@ function LiveApp({
   const contractDesignId = contractDesign?.id ?? "";
   const contractDesignRecord = contractDesign === undefined ? null : (designRecords.get(contractDesign.id)?.get ?? null);
   // contractDesignListing is the design's listing as Designs.List gives it, which the contract's band reads again on.
-  const contractDesignListing = contractDesign === undefined ? "" : toJsonString(DesignSchema, contractDesign);
+  const contractDesignListing = contractDesign === undefined ? "" : designListing(contractDesign);
   const contractDesignKey = contractDesign === undefined ? "" : designReadKey(contractDesign, rows);
   useEffect(() => {
     if (contractDesignId !== "") {
