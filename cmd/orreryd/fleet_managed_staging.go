@@ -43,14 +43,26 @@ func (service InstalledServices) readTools(
 	ctx context.Context,
 	work fi.Work,
 	origin releasedOrigin,
-	limits fi.Limits,
+	approved approvedOccurrence,
 	history fleet.History,
 ) (fi.Job, error) {
 	job := work.Job
+	if service.Records.Approval != nil {
+		if approved.Builder == "" || approved.Route.Name == "" || approved.Route.Class == "" {
+			return fi.Job{}, errTools
+		}
+		job.PreparationRoute = approved.Route
+	}
 	job.ColdBuilders = make(map[string]string)
 	owner, _ := store.FleetOwner(history)
 	for name, ports := range service.deployments {
-		if !service.currentBuilder(ctx, ports.Builder) || name != ports.Builder.Worker.Name || !completeTools(ports) {
+		if service.Records.Approval != nil && name != approved.Builder {
+			continue
+		}
+		if !service.currentBuilder(ctx, ports.Builder) || name != ports.Builder.Worker.Name {
+			return fi.Job{}, errTools
+		}
+		if !completeTools(ports) {
 			continue
 		}
 		scope, err := fi.NewBuildScope(work.Request, job.Binding, origin.runtime, ports.Builder)
@@ -59,13 +71,16 @@ func (service InstalledServices) readTools(
 		}
 		current, err := ports.Current(ctx)
 		if err != nil || !ports.Builder.Matches(current) {
-			continue
+			return fi.Job{}, errTools
 		}
 		ready, err := ports.Read(ctx, scope)
 		if err != nil {
 			continue
 		}
 		if ready.Cold && ready.Receipt == nil {
+			if approved.Fence != nil {
+				return fi.Job{}, errTools
+			}
 			job.ColdBuilders[name] = scope.BindingSHA256
 			continue
 		}
@@ -73,7 +88,7 @@ func (service InstalledServices) readTools(
 			return fi.Job{}, errTools
 		}
 		receipt := ready.Receipt
-		protected, verifyErr := verifyProduction(ctx, ports, scope, *receipt, work.Binding, history)
+		protected, verifyErr := verifyProduction(ctx, ports, scope, *receipt, work.Binding, history, approved)
 		if verifyErr != nil {
 			return fi.Job{}, verifyErr
 		}
@@ -82,7 +97,7 @@ func (service InstalledServices) readTools(
 		job.BuildDigest = protected
 		job.Preparing = ft.MatchesGrant(receipt.Production.Fence, ft.GrantAt(history, owner))
 	}
-	return scopeTools(ctx, job, work, origin.git, limits)
+	return scopeTools(ctx, job, work, origin.git, approved.Limits)
 }
 
 func verifyProduction(
@@ -92,14 +107,26 @@ func verifyProduction(
 	receipt fi.BuildReceipt,
 	binding fleet.Binding,
 	history fleet.History,
+	approved approvedOccurrence,
 ) (string, error) {
 	expected := receipt.Production
 	expected.Scope = scope
 	fence := expected.Fence
-	grant := ft.GrantAt(history, fleet.AttemptFence{AttemptID: fence.GetAttemptId(), LeaseID: fence.GetLeaseId()})
-	plan, planErr := ft.PreparationPlan(grant, scope.BindingSHA256)
-	if planErr != nil || !proto.Equal(plan.Fence, fence) || expected.Route.Name == "" || expected.Route.Class == "" {
+	if expected.Route.Name == "" || expected.Route.Class == "" ||
+		approved.Builder != "" && approved.Route != expected.Route {
 		return "", errTools
+	}
+	if approved.Fence != nil {
+		if approved.Fence.GetRequestId() != scope.Request.RequestId || approved.Fence.GetAttemptId() == "" ||
+			!proto.Equal(approved.Fence.GetMachine(), ports.Builder.Worker.Machine) || !proto.Equal(approved.Fence, fence) {
+			return "", errTools
+		}
+	} else {
+		grant := ft.GrantAt(history, fleet.AttemptFence{AttemptID: fence.GetAttemptId(), LeaseID: fence.GetLeaseId()})
+		plan, planErr := ft.PreparationPlan(grant, scope.BindingSHA256)
+		if planErr != nil || !proto.Equal(plan.Fence, fence) {
+			return "", errTools
+		}
 	}
 	protected, err := ports.Protected(ctx, expected)
 	if err != nil || receipt.Verify(expected, binding, protected) != nil {
@@ -174,6 +201,11 @@ func (service InstalledServices) stageTools(ctx context.Context, in ft.Intent, a
 		!ft.MatchesGrant(in.Plan.Fence, in.Grant) {
 		return fleet.ErrStaleRuling
 	}
+	// Resolve admits a profile-less rule only for an approved native
+	// diagnostic on the origin. It has no locked publication to stage.
+	if work.Rule.Profile == "" {
+		return nil
+	}
 	if access.Policy.Cold {
 		return service.produceTools(ctx, in, access, origin, work)
 	}
@@ -193,6 +225,9 @@ func (service InstalledServices) produceTools(
 	work fi.Work,
 ) error {
 	ports, ok := service.deployments[access.Endpoint.Worker.Name]
+	if work.PreparationRoute.Name != "" && in.Route != work.PreparationRoute {
+		return fleet.ErrStaleRuling
+	}
 	if !ok || work.Production != nil || !fleetinventory.SameBinding(ports.Builder.Worker, access.Endpoint.Worker) ||
 		in.Plan.Manifest.Tool != nil {
 		return fmt.Errorf("builder identity: %w", errTools)

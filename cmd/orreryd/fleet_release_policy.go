@@ -24,7 +24,6 @@ import (
 // returns the authenticated host connection together with its measured identity.
 // Topology is passive and must return privately owned data on each read.
 type ReleasePolicy struct {
-	Receipt    func(context.Context, *fleetv1.FleetRequest, fleetinstall.Runtime, fleet.Binding) (fleetinstall.BuildEvidence, error)
 	Store      *store.Store
 	Deployment func(context.Context) (fleetinstall.PolicyDeployment, string, error)
 	Origin     func(context.Context, string) (fleet.Authority, hostexec.Host, error)
@@ -158,6 +157,11 @@ func (r releaseReader) inventory(
 	if err != nil {
 		return fleetinventory.Installation{}, nil, errors.New("missing protected topology")
 	}
+	if work.PreparationRoute.Name != "" && (work.Production == nil || work.Preparing) {
+		paths = slices.DeleteFunc(paths, func(path fleetinventory.Path) bool {
+			return path.Reach.Route != work.PreparationRoute
+		})
+	}
 	in := fleetinventory.Installation{Request: work.Request, Resolution: work.Resolution, Pins: originData.runtime.Pins,
 		Catalog: originData.deployment.Catalog, Outputs: work.Profile.Outputs, Paths: paths}
 	if work.Rule.Profile == "" {
@@ -197,21 +201,14 @@ func (r releaseReader) authorizeEndpoint(
 	if work.Rule.Profile == "" {
 		return nil
 	}
-	if work.ClosureSHA256 != "" && policy.Tool.ClosureSHA256 != work.ClosureSHA256 {
-		return errors.New("destination build pin differs")
+	reader, ok := r.exports.(interface {
+		Ready(context.Context, fleetinstall.Work, fleetinstall.Runtime, *fleettransport.Policy, fleet.Authority) error
+	})
+	if !ok {
+		return errors.New("missing passive locked readiness")
 	}
-	if r.Receipt != nil {
-		evidence, readErr := r.Receipt(ctx, work.Request, origin.runtime, work.Binding)
-		if readErr != nil || evidence.Verify(work.Request, origin.runtime, work.Binding, work.BuildDigest) != nil ||
-			evidence.ClosureSHA256 != policy.Tool.ClosureSHA256 {
-			return errors.Join(errors.New("unverified fixed tools"), readErr)
-		}
-		return nil
-	}
-	export, err := r.exports.Prepare(ctx, work.Binding, origin.runtime, policy)
-	if err != nil || export.Revision == "" || export.Tool.ClosureSHA256 == "" ||
-		export.Tool.ClosureSHA256 != policy.Tool.ClosureSHA256 {
-		return errors.Join(errors.New("unverified locked export"), err)
+	if err = reader.Ready(ctx, work, origin.runtime, &ep.Policy, ep.Host); err != nil {
+		return fmt.Errorf("verify locked readiness: %w", err)
 	}
 	return nil
 }

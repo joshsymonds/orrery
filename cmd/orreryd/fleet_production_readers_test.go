@@ -129,7 +129,10 @@ func (h *productionHome) tools(
 		Builder: f.Peer.Binding, Current: f.Peer.Current,
 		Read: func(_ context.Context, s fleetinstall.BuildScope) (fleetinstall.ToolReadiness, error) {
 			h.reads++
-			receipt := h.receipts[s.Request.RequestId]
+			receipt, ok := h.receipts[s.Request.RequestId]
+			if !ok {
+				return fleetinstall.ToolReadiness{Cold: true}, nil
+			}
 			return fleetinstall.ToolReadiness{Receipt: &receipt}, nil
 		},
 		Protected: func(_ context.Context, b fleetinstall.BuildRequest) (string, error) {
@@ -408,4 +411,28 @@ func TestFleetR9_ProductionReaders(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestFleetR9_ProductionColdReadiness(t *testing.T) {
+	h := productionFixture(t)
+	const id = "original"
+	name := h.approve(t, id)
+	var approved approvedOccurrence
+	if _, err := protectedRecord(filepath.Join(h.state.StateDir, "fleet-authority"), name, &approved); err != nil {
+		t.Fatal(err)
+	}
+	approved.Fence = nil
+	h.publish(t, name, approved)
+	delete(h.receipts, id)
+	delete(h.protected, id)
+	site := h.open(t)
+	for range 2 {
+		inv, err := site.Inventory(t.Context(), h.jobs[id].Binding, h.At)
+		if err != nil || len(inv.Routes) != 1 || len(inv.Findings) == 0 || inv.Findings[0].Code != "cold" {
+			t.Fatalf("production cold routes=%d findings=%v err=%v", len(inv.Routes), inv.Findings, err)
+		}
+	}
+	if h.reads < 2 || h.proofs != 0 {
+		t.Fatalf("reads=%d proofs=%d", h.reads, h.proofs)
+	}
 }

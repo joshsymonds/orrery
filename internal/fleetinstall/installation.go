@@ -107,14 +107,15 @@ func (p Project) Select(argv []string) (Rule, error) {
 // Job is read by occurrence from protected work state, never from a manifest.
 type Job struct {
 	// Cold builders may receive preparation grants for these exact inputs.
-	ColdBuilders  map[string]string
-	Production    *BuildReceipt
-	Preparing     bool
-	ClosureSHA256 string
-	BuildDigest   string
-	Binding       fleet.Binding
-	Source        fleettransport.SourceInputs
-	Scope         Scope
+	ColdBuilders     map[string]string
+	PreparationRoute fleet.Route
+	Production       *BuildReceipt
+	Preparing        bool
+	ClosureSHA256    string
+	BuildDigest      string
+	Binding          fleet.Binding
+	Source           fleettransport.SourceInputs
+	Scope            Scope
 }
 
 // Work is a freshly revalidated occurrence.
