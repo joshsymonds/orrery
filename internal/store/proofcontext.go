@@ -623,7 +623,7 @@ func (g *proofGraph) contextOwner(ctx context.Context, scope *proofScope, stage 
 			return nil, fmt.Errorf("context activation: %w", scanErr)
 		}
 		candidate, lookup := registeredContext(data, policy, scope, stage)
-		if lookup != nil || candidate != nil {
+		if !errors.Is(lookup, proof.ErrNotFound) {
 			return candidate, lookup
 		}
 	}
@@ -653,5 +653,5 @@ func registeredContext(data []byte, policy proof.StagePolicy, scope *proofScope,
 		}
 		return candidate, nil
 	}
-	return nil, nil
+	return nil, proof.ErrNotFound
 }

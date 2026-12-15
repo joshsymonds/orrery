@@ -116,8 +116,11 @@ func (r *countingProjectReader) ProofProject(
 	_ context.Context,
 	_ ChangeRow,
 	_ *v1.ProofsGetResponse_Identity,
-	_ string,
+	section string,
 ) ([]*contextEntry, error) {
+	if section != "comparisons" {
+		return nil, proof.ErrInvalid
+	}
 	r.calls++
 	return []*contextEntry{{Reason: "project"}}, nil
 }
