@@ -636,7 +636,11 @@ func (d FleetDecision) encodeActions() ([]byte, error) {
 	if err := data.validateCustody(); err != nil {
 		return nil, err
 	}
-	return json.Marshal(data)
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return nil, fmt.Errorf("encode actions: %w", err)
+	}
+	return raw, nil
 }
 
 func decodeActions(raw []byte) (FleetDecision, error) {
@@ -673,7 +677,7 @@ func (change FleetCommit) decide(ctx context.Context, queries *sqlcgen.Queries) 
 	}
 	raw, err := decision.encodeActions()
 	if err != nil {
-		return fmt.Errorf("encode actions: %w", err)
+		return err
 	}
 	if err = queries.InsertFleetDecision(
 		ctx,

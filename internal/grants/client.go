@@ -13,8 +13,10 @@ type ClientGrant struct {
 	Use   fleet.Use
 }
 
+// ClientState describes the last authenticated process observation.
 type ClientState uint8
 
+// ClientUncertain retains custody until positive evidence arrives.
 const (
 	ClientUncertain ClientState = iota
 	ClientRunning
@@ -40,6 +42,7 @@ type ClientCustody struct {
 	Reconcile func(context.Context, ClientGrant) (ClientObservation, error)
 }
 
+// Complete requires every recovery and terminal observer.
 func (c ClientCustody) Complete() bool {
 	return c.Reclaim != nil && c.Stop != nil && c.Terminal != nil && c.Reconcile != nil
 }
@@ -47,15 +50,19 @@ func (c ClientCustody) Complete() bool {
 // TerminalFor compares an authenticated observation to independent durable
 // custody. The broker must still claim settlement atomically.
 func (o ClientObservation) TerminalFor(expected ClientGrant) bool {
-	u, v := expected.Use, o.Grant.Use
-	p := expected.Lease.Process
+	saved, observed := expected.Use, o.Grant.Use
 	return o.ObservationID != "" && (o.State == ClientExited || o.State == ClientStopped) &&
-		expected.Lease.Valid() && expected.Lease == o.Grant.Lease &&
-		u.DecisionID != "" && u.DecisionID == v.DecisionID && u.Snapshot.ID != "" && u.Snapshot == v.Snapshot &&
-		u.Version.RequestID == u.Attempt.RequestID && u.Version == v.Version &&
-		SameFleetAttempt(u.Attempt, v.Attempt) && u.Attempt.Machine.GetMachineId() == p.MachineID &&
-		u.Attempt.Machine.GetIncarnation() == p.Incarnation && u.Placement.RouteID != "" &&
-		u.Placement.HolderID == u.Attempt.HolderID && len(u.Placement.DeviceIDs) == 0 &&
-		u.Placement.Destination.GetMachineId() == p.MachineID && u.Placement.Destination.GetIncarnation() == p.Incarnation &&
-		samePlace(u.Placement, v.Placement)
+		expected.Lease.Valid() && expected.Lease == o.Grant.Lease && expected.localPlacement() &&
+		saved.DecisionID != "" && saved.DecisionID == observed.DecisionID &&
+		saved.Snapshot.ID != "" && saved.Snapshot == observed.Snapshot &&
+		saved.Version.RequestID == saved.Attempt.RequestID && saved.Version == observed.Version &&
+		SameFleetAttempt(saved.Attempt, observed.Attempt) && samePlace(saved.Placement, observed.Placement)
+}
+
+func (g ClientGrant) localPlacement() bool {
+	peer := g.Lease.Process
+	attempt, place := g.Use.Attempt, g.Use.Placement
+	return attempt.Machine.GetMachineId() == peer.MachineID && attempt.Machine.GetIncarnation() == peer.Incarnation &&
+		place.RouteID != "" && place.HolderID == attempt.HolderID && len(place.DeviceIDs) == 0 &&
+		place.Destination.GetMachineId() == peer.MachineID && place.Destination.GetIncarnation() == peer.Incarnation
 }

@@ -18,6 +18,7 @@ type ClientRequest struct {
 	AfterStop     bool
 }
 
+// SelectClient separates stable work from the intent of this call.
 func SelectClient(msg *v1.AcquireRequest, afterStop bool) (ClientRequest, error) {
 	if msg == nil || msg.GetClientPid() < 1 || len(msg.GetCommand()) == 0 || (afterStop && msg.GetGrantId() == "") {
 		return ClientRequest{}, fleet.ErrStaleRuling
@@ -41,4 +42,5 @@ type ClientAssertion struct {
 	Request        ClientRequest
 }
 
+// ConsumeClient redeems one assertion on the current authenticated stream.
 type ConsumeClient func(context.Context) (ClientAssertion, error)

@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -29,13 +30,12 @@ func (p FleetClientPorts) Admit(
 	afterStop bool,
 ) (fleet.ClientAdmission, FleetInputs, error) {
 	var empty fleet.ClientAdmission
-	if p.Controller == "" || host == "" || host == p.Controller || p.Consume == nil || p.Authorize == nil ||
-		!p.Authority.Complete() || !p.Custody.Complete() || ctx.Err() != nil {
+	if !p.available(host) || ctx.Err() != nil {
 		return empty, FleetInputs{}, fleet.ErrRulingsUnavailable
 	}
 	request, err := hostrelay.SelectClient(msg, afterStop)
 	if err != nil {
-		return empty, FleetInputs{}, err
+		return empty, FleetInputs{}, fmt.Errorf("select client: %w", err)
 	}
 	assertion, err := p.Consume(ctx)
 	peer := assertion.Peer
@@ -46,11 +46,21 @@ func (p FleetClientPorts) Admit(
 	in, err := p.Authorize(ctx, assertion, msg)
 	c := in.Checkout
 	lease := fleet.ClientLease{Process: peer, Directory: c.Directory, Work: request.Work}
-	if err != nil || !lease.Valid() || c.Host != host || c.PID != peer.PID || c.Start != peer.Start || c.BootID != peer.BootID ||
-		in.Origin.GetMachineId() != peer.MachineID || in.Origin.GetIncarnation() != peer.Incarnation ||
-		ctx.Err() != nil {
+	if err != nil || !lease.Valid() || !matchesClientOrigin(in, peer) || ctx.Err() != nil {
 		return empty, FleetInputs{}, ErrFleetRoute
 	}
 	return fleet.ClientAdmission{Lease: lease, Connection: assertion.Connection, Assertion: assertion.ID,
 		GrantID: request.GrantID, AfterStop: afterStop}, in, nil
+}
+
+func (p FleetClientPorts) available(host string) bool {
+	return p.Controller != "" && host != "" && host != p.Controller && p.Consume != nil && p.Authorize != nil &&
+		p.Authority.Complete() && p.Custody.Complete()
+}
+
+func matchesClientOrigin(in FleetInputs, peer fleet.ClientProcess) bool {
+	checkout := in.Checkout
+	return checkout.Host == peer.Host && checkout.PID == peer.PID && checkout.Start == peer.Start &&
+		checkout.BootID == peer.BootID && in.Origin.GetMachineId() == peer.MachineID &&
+		in.Origin.GetIncarnation() == peer.Incarnation
 }

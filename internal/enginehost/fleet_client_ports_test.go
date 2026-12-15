@@ -64,8 +64,9 @@ func TestFleetR9_ClientPorts(t *testing.T) {
 			Reconcile: observe,
 		},
 	}
-	admission, _, err := ports.Admit(ctx, "node", msg, false)
-	if err != nil || admission.Lease.Process != peer || admission.GrantID != "grant" ||
+	admission, resolved, err := ports.Admit(ctx, "node", msg, false)
+	if err != nil || resolved.Checkout != inputs.Checkout || admission.Lease.Process != peer ||
+		admission.GrantID != "grant" ||
 		admission.Lease.Work != request.Work {
 		t.Fatalf("admission %+v: %v", admission, err)
 	}

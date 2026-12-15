@@ -7,19 +7,24 @@ import (
 
 // ClientProcess identifies the node's kernel-observed Unix peer across reconnects.
 type ClientProcess struct {
-	Host, MachineID, Incarnation, BootID string
-	UID                                  uint32
-	PID                                  int
-	Start                                int64
+	Host        string `json:"host"`
+	MachineID   string `json:"machineId"`
+	Incarnation string `json:"incarnation"`
+	BootID      string `json:"bootId"`
+	UID         uint32 `json:"uid"`
+	PID         int    `json:"pid"`
+	Start       int64  `json:"start"`
 }
 
 // ClientLease is a durable selector, never a credential. Work hashes the
 // entire Acquire body except the separately checked reclaim grant.
 type ClientLease struct {
-	Process         ClientProcess
-	Directory, Work string
+	Process   ClientProcess `json:"process"`
+	Directory string        `json:"directory"`
+	Work      string        `json:"work"`
 }
 
+// Valid checks that all durable selectors are present.
 func (l ClientLease) Valid() bool {
 	p := l.Process
 	return p.Host != "" && p.MachineID != "" && p.Incarnation != "" && p.BootID != "" && p.PID > 0 && p.Start > 0 &&
@@ -44,6 +49,7 @@ type ClientAuthority struct {
 	BeforeUse  func(context.Context, ClientAdmission, Binding, Use) error
 }
 
+// Complete reports whether all controller checks are installed.
 func (a ClientAuthority) Complete() bool {
 	return a.Bind != nil && a.Inventory != nil && a.CheckLocal != nil && a.BeforeUse != nil
 }
