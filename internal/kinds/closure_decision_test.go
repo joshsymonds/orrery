@@ -64,7 +64,7 @@ func webCatalogDecisions(text string) []store.EpicDecision {
 	return []store.EpicDecision{
 		{Seq: 1, ID: "DL1", Text: "Scout step answered the research questions."},
 		{Seq: 18, ID: "owner-Q1-clear-grant", Text: "Cleared.", Question: 1},
-		{Seq: 19, ID: webCatalogAnswerID, Text: text, Question: 2},
+		{Seq: 19, ID: webCatalogAnswerID, Text: text, Maker: store.Maker{By: store.MakerOwner}, Question: 2},
 	}
 }
 
@@ -211,9 +211,11 @@ func TestClosureClosesTheSayNowObservationInTheSecondRound(t *testing.T) {
 			{ID: "add-tick-seam", Does: "Authorize a small production seam."},
 		},
 	}}
-	rows.Epic.Decisions = []store.EpicDecision{{Seq: 19, ID: sayNowAnswerID, Text: sayNowAnswer, Question: 1}}
+	rows.Epic.Decisions = []store.EpicDecision{
+		{Seq: 19, ID: sayNowAnswerID, Text: sayNowAnswer, Maker: store.Maker{By: store.MakerOwner}, Question: 1},
+	}
 	checkDecisions(t, Closure{}, []decideCase{{
-		"the director's answer closes the finding the first round left open, and the round passes",
+		"the owner's answer closes the finding the first round left open, and the round passes",
 		node,
 		rows,
 		closureEnd(outcomePassed, []int64{2, 3}, store.Closure{
@@ -270,4 +272,16 @@ func TestConcludeNamesTheFindingsClosedByDecision(t *testing.T) {
 					"open:security-1")),
 		},
 	})
+}
+
+func TestScopeRefusalNeedsOwner(t *testing.T) {
+	t.Parallel()
+	epic := webCatalogRows(webCatalogKeep, webCatalogAnswer).Epic
+	for _, by := range []string{store.MakerConversation, store.MakerOrreryd, "", store.MakerOwner} {
+		epic.Decisions[2].Maker.By = by
+		_, ok := decisionClosure(epic, closureRound, webCatalogFinding)
+		if ok != (by == store.MakerOwner) {
+			t.Errorf("maker %q closed=%t", by, ok)
+		}
+	}
 }

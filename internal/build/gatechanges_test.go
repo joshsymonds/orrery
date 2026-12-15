@@ -175,14 +175,9 @@ func TestOrchestratorReadsTheDeclaredGateChangesAndNeverFailsATaskForOne(t *test
 	}
 }
 
-// TestVerifierRoleJudgesADeclaredGateChangeByTheGatesNeed: the verifier drops a finding that a declared gate-needed
-// change is work nobody asked for when the gate needs it, and confirms it when the change is not needed or is larger.
 func TestVerifierRoleJudgesADeclaredGateChangeByTheGatesNeed(t *testing.T) {
 	t.Parallel()
-	want := "A change the prompt lists as a declared gate-needed change is in scope when the gate or evidence it names " +
-		"could not pass without it and it is no larger than that need. So a finding that such a change is work the " +
-		"task or the contract did not ask for is dropped when fresh evidence shows that need, and confirmed when it " +
-		"shows the change is not needed or is larger than the need."
+	want := "Gate necessity cannot override the owner agreement or an exclusion."
 	if !strings.Contains(VerifierRole(), want) {
 		t.Fatalf("verifier role does not say %q", want)
 	}

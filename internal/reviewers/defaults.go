@@ -22,6 +22,8 @@ var securityRole string
 //go:embed roles/release.md
 var releaseRole string
 
+const scopeRefusal = "The cumulative effect materially departs from the owner agreement or threatens an accepted guarantee without owner authorization."
+
 // defaultsSource names the first layer in the errors a default reviewer's entry would raise.
 const defaultsSource = "orrery defaults"
 
@@ -54,8 +56,12 @@ func Defaults() []Entry {
 		{
 			Name:    "conformance",
 			Stage:   []string{StageEpic},
-			MustNot: []string{"The change does something the contract did not ask for."},
-			Prompt:  new(conformanceRole), Model: new("sonnet"), Tools: readOnlyTools(), Verify: new(true),
+			MustNot: []string{"The change does something the contract did not ask for.", scopeRefusal},
+			Prompt:  new(conformanceRole),
+			Model:   new("claude-fable-5-2[1m]"),
+			Effort:  new("high"),
+			Tools:   readOnlyTools(),
+			Verify:  new(true),
 		},
 		{
 			Name:  "integration",
@@ -76,7 +82,11 @@ func Defaults() []Entry {
 			MustNot: []string{
 				"The change introduces a security, data-loss or resource failure with a reachable precondition.",
 			},
-			Prompt: new(securityRole), Model: new("sonnet"), Tools: readOnlyTools(), Verify: new(true),
+			Prompt: new(securityRole),
+			Model:  new("claude-opus-5-5[1m]"),
+			Effort: new("high"),
+			Tools:  readOnlyTools(),
+			Verify: new(true),
 		},
 		{
 			// Verify is off: a refusal is taken as the reviewer's verdict, since no verifier runs for a release.
@@ -84,6 +94,7 @@ func Defaults() []Entry {
 			Stage: []string{StageRelease},
 			MustNot: []string{
 				"The candidate carries a clear danger to the release's destination that the contract did not anticipate.",
+				scopeRefusal,
 			},
 			Prompt: new(releaseRole), Model: new("opus"), Tools: readOnlyTools(), Verify: new(false),
 		},

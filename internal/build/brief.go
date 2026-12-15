@@ -485,9 +485,7 @@ func GateChangeItems(changes []store.GateChange) []string {
 
 // EpicDeclaredHeading heads the list of the gate-needed changes an epic's tasks declared in the prompts of its
 // epic-stage reviewers and verifiers, and says when such a change is in scope.
-const EpicDeclaredHeading = "Gate-needed changes the epic's tasks declared (each is in scope, though the contract " +
-	"does not name it, when that task's gate or evidence could not pass without it and it is no larger than that " +
-	"need):"
+const EpicDeclaredHeading = "Task claims of gate necessity (verify independently against the owner agreement):"
 
 // EpicGateChangeItems returns the gate-needed changes each task of tasks that has not failed declared, as
 // `T<seq> <path>: <reason>`, in task order and then in declared order.

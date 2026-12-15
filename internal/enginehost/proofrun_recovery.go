@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -111,8 +112,9 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 	req := driver.record(
 		id,
 		proofPriority+fmt.Sprintf(
-			"Choose resume, lost, cancel or replace. Unresolved members %q. Preserve retained evidence and explain uncertainty.",
+			"Choose resume, lost, cancel or replace. Unresolved members %q. Preserve retained evidence and explain uncertainty. %s",
 			work.Remaining,
+			recoveryHistory(work),
 		),
 		work.Source.Inputs.Receiver,
 	)
@@ -139,7 +141,7 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 		Recovery: &v1.ProofRecord_Recovered{PriorAttemptId: rec.AttemptId, ObservationIds: rec.ObservationIds},
 	}
 	records := []*proof.Record{req, choice, result}
-	if action.Action == "replace" {
+	if action.Action == recoveryReplace {
 		if len(work.Remaining) == 0 {
 			return proof.ErrConflict
 		}
@@ -161,8 +163,15 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 		return fmt.Errorf("recover proof: %w", err)
 	}
 	switch action.Action {
-	case "replace":
+	case recoveryReplace:
 		return driver.host.drive(ctx, driver.auth, updated.Fence)
+	case "cancel":
+		return fmt.Errorf(
+			"proof work returned to planner (%s): %s: %w",
+			rec.AttemptId,
+			action.Instructions,
+			proof.ErrUnavailable,
+		)
 	case "resume":
 		driver.work = updated
 		return driver.observe(ctx)
@@ -427,4 +436,44 @@ func (driver *runDriver) reviewDecision(
 		},
 	}
 	return choice, nil
+}
+
+// Keep recovery local to this run. Observation IDs in the recovery operation
+// itself refer only to the current attempt.
+func recoveryHistory(work proof.RunWork) string {
+	var b strings.Builder
+	fmt.Fprintf(
+		&b,
+		"Generation %d on %s, %d attached consumers.",
+		work.Generation,
+		work.Attempt.GetHost(),
+		len(work.Owners),
+	)
+	seen := make(map[string]string)
+	for _, record := range work.Observations {
+		o := record.GetObservation()
+		fmt.Fprintf(&b, "\n%s attempt %s %s", record.Id, o.GetAttemptId(), o.GetIntegrity())
+		for _, m := range o.GetMembers() {
+			if m.State != v1.ProofRecord_OUTCOME_SUCCEEDED {
+				key := fmt.Sprintf("%q %s %q", m.Name, m.State, m.Reason)
+				if prev, ok := seen[key]; ok {
+					fmt.Fprintf(&b, " %s as in %s", m.Name, prev)
+				} else {
+					seen[key] = record.Id
+					fmt.Fprintf(&b, " %s=%s %.180q", m.Name, m.State, m.Reason)
+				}
+				diagnosticRefs(&b, m.Outputs)
+			}
+		}
+		diagnosticRefs(&b, o.GetOutputs())
+	}
+	return b.String()
+}
+
+func diagnosticRefs(b *strings.Builder, outputs []*v1.ProofRecord_Output) {
+	for _, out := range outputs {
+		if out.Name == commandStderr || out.Kind == commandStderr {
+			fmt.Fprintf(b, " %s/%s/%s %s", out.Run, out.Kind, out.Name, out.Integrity)
+		}
+	}
 }

@@ -1043,3 +1043,18 @@ limit=1800
 	check("quick", 90)
 	check("", 1800)
 }
+
+func TestRecoveryRole(t *testing.T) {
+	p, _, _, _ := productionFixture(t)
+	if name, err := p.recoveryRole(); err != nil || name != "verifier" {
+		t.Fatal(name, err)
+	}
+	writeRoutingFile(
+		t,
+		filepath.Join(p.getenv("XDG_CONFIG_HOME"), "orrery", "role-definitions.toml"),
+		roleDefinitionsText("verifier", "recovery"),
+	)
+	if name, err := p.recoveryRole(); err != nil || name != "recovery" {
+		t.Fatal(name, err)
+	}
+}

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/kinds"
@@ -62,8 +64,7 @@ func rvReviewer(name string, enabled, verify bool, stages ...string) reviewers.R
 }
 
 // rvDeclared heads the gate-needed changes an epic's tasks declared in an epic-stage review prompt.
-const rvDeclared = "Gate-needed changes the epic's tasks declared (each is in scope, though the contract does not " +
-	"name it, when that task's gate or evidence could not pass without it and it is no larger than that need):"
+const rvDeclared = "Task claims of gate necessity (verify independently against the owner agreement):"
 
 // rvWantPrompt is the epic review prompt of rvEpic over base111..frozen222: the epic, its Requirements, its Must Not
 // Ship entries, the gate-needed changes its tasks declared, none, and the change.
@@ -387,5 +388,60 @@ func TestReviewersHaveNoRepository_EpicStageReviewerWithoutGateOutputGetsNoGateO
 	}
 	if got.Prompt != rvWantPrompt() {
 		t.Errorf("Prompt\n got:\n%s\nwant:\n%s", got.Prompt, rvWantPrompt())
+	}
+}
+
+type baselineReader struct{ body string }
+
+func (b baselineReader) Delivery(context.Context, *v1.DeliveryGetRequest) (*v1.DeliveryRecord, error) {
+	return &v1.DeliveryRecord{
+		OwnerBody:    b.body,
+		OwnerVersion: 2,
+		Decisions: []*v1.DeliveryDecision{
+			{Actor: store.MakerConversation, Reason: "trust the planner"},
+			{Actor: store.StageMakerOwnerConversation, Quote: "preserve existing access"},
+		},
+	}, nil
+}
+
+func TestScopeBaseline(t *testing.T) {
+	t.Parallel()
+	rs, err := reviewers.Merge(reviewers.Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	epic := rvEpic(rs...)
+	epic.Decisions = []store.EpicDecision{
+		{Maker: store.Maker{By: store.MakerConversation}, Text: "self approval", Question: 1},
+	}
+	for _, example := range []string{"no provisioning of sandbox dependencies", "only control launches by this service", "allow internal refactoring"} {
+		reader := baselineReader{
+			body: `{"intent":"preserve access","premises":[{"text":"offline operation"}],"additions":[{"what":"local cache"}],"requirements":[{"id":"R1","text":"maintain availability","item":{"conclusion":"launches locally"}}],"exclusions":["` + example + `"]}`,
+		}
+		for _, name := range []string{"conformance", "release"} {
+			start, e := (EpicReviewers{Agreement: reader}).Start(t.Context(), epic, name, "abc", "def", nil, nil)
+			if e != nil {
+				t.Fatal(e)
+			}
+			for _, claim := range []string{example, "maintain availability", "launches locally", "offline operation", "local cache", "preserve existing access", "cumulative", "abc", "def"} {
+				if !strings.Contains(start.Prompt, claim) {
+					t.Errorf("%s lacks %s", name, claim)
+				}
+			}
+			if strings.Contains(start.Prompt, "trust the planner") || strings.Contains(start.Prompt, "self approval") {
+				t.Fatal(start.Prompt)
+			}
+		}
+	}
+	if _, err = (EpicReviewers{Agreement: baselineReader{}}).Start(
+		t.Context(),
+		epic,
+		"release",
+		"abc",
+		"def",
+		nil,
+		nil,
+	); err == nil {
+		t.Fatal("missing baseline accepted")
 	}
 }

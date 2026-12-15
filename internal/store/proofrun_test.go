@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -375,7 +376,8 @@ func TestProofReservationFences(t *testing.T) {
 	})
 }
 
-func testRunReplacement(t *testing.T) {
+func interruptedRun(t *testing.T) (runFixture, []*proof.Record, *proof.Record, *proof.Record) {
+	t.Helper()
 	a, _ := runFixtures(t)
 	a.reserve(t)
 	records := a.physical(t, "1", a.primary)
@@ -419,6 +421,12 @@ func testRunReplacement(t *testing.T) {
 			Operation:       &v1.ProofRecord_Decision_Recovery{Recovery: decision},
 		},
 	}
+	return a, records, req, d
+}
+
+func testRunReplacement(t *testing.T) {
+	a, records, req, d := interruptedRun(t)
+	decision := d.GetDecision().GetRecovery()
 	lost := proto.CloneOf(d)
 	lost.Id = "lost"
 	lost.GetDecision().GetRecovery().Action = "lost"
@@ -469,5 +477,31 @@ func TestProofRecoverIgnoresOtherFreshness(t *testing.T) {
 	}
 	if _, err = f.runs.Recoverable(t.Context(), f.event.Authority); err == nil {
 		t.Fatal("missed invalid own source")
+	}
+}
+func TestPlannerHandoff(t *testing.T) {
+	t.Parallel()
+	a, _, req, d := interruptedRun(t)
+	decision := d.GetDecision().GetRecovery()
+	decision.Action = "cancel"
+	decision.Instructions = "resolve missing toolchain"
+	event := a.next(t, "cancel", req, d)
+	for range 2 {
+		if _, err := a.runs.Recover(t.Context(), event, decision); err != nil {
+			t.Fatal(err)
+		}
+	}
+	triggers, err := a.store.fixtureQueries().ListEpicTriggers(t.Context(), a.primary.Scope.Change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, item := range triggers {
+		if strings.Contains(item.Cause, "resolve missing toolchain") && strings.Contains(item.Cause, "close") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatal(triggers)
 	}
 }

@@ -295,10 +295,25 @@ func (p *productionStages) model(scope *v1.ProofRecord_Scope, actor string) (eng
 	return model, nil
 }
 
+func (p *productionStages) recoveryRole() (string, error) {
+	role, err := roles.GetOr(p.getenv, "recovery", "verifier")
+	if err != nil {
+		return "", fmt.Errorf("proof recovery role: %w", err)
+	}
+	return role.Name, nil
+}
+
 func (p *productionStages) Decide(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
 	m, err := p.model(j.Request.GetScope(), j.Request.GetActor())
 	if err != nil {
 		return nil, err
+	}
+	if j.Request.GetRequest().GetRecovery() != nil {
+		m.Start.Agent, err = p.recoveryRole()
+		if err != nil {
+			return nil, err
+		}
+		m.Start.Purpose = "Decide how to recover interrupted proof work."
 	}
 	result, opErr := m.Decide(ctx, j)
 	if opErr != nil {

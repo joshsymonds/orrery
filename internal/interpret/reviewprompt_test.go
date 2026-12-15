@@ -162,7 +162,7 @@ func TestClosurePromptNamesTheFrozenRangeTheFindingAndItsVerification(t *testing
 	want := strings.Join([]string{
 		closureRole(),
 		"The change is frozen111..rev222; this worktree is checked out at rev222.",
-		"Owner decisions:",
+		"Recorded decisions by maker:",
 		"- none",
 		"Finding correctness-2: the brief drops a Requirement",
 		"Citation: R2",
@@ -317,7 +317,7 @@ func TestVerifierPromptsTightened(t *testing.T) {
 			{ID: "D1", Seq: 1, Question: 1, Text: "the flag stays"},
 			{ID: "D2", Seq: 2, Text: "one release"},
 		}
-		block := "Owner decisions:\n" + strings.Join(planner.DecisionsSummary(epic, 0, ""), "\n") +
+		block := "Recorded decisions by maker:\n" + strings.Join(planner.DecisionsSummary(epic, 0, ""), "\n") +
 			"\nFinding correctness-2: "
 		got := closureStart(epic, "frozen111", "rev222", rpFinding(), "step-9", "verifier").Prompt
 		if !strings.Contains(got, block) {

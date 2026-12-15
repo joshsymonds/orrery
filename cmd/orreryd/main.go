@@ -2532,7 +2532,7 @@ func (h *sessionHost) startFlow(
 		Checks:     h.checks,
 		Evidence:   h.evidence,
 		Steps:      h.steps,
-		Reviewers:  interpret.NewEpicReviewers(),
+		Reviewers:  &interpret.EpicReviewers{Agreement: st},
 		Ending:     st,
 		Gatherers:  h.gatherers,
 		Judges:     h.evidence,

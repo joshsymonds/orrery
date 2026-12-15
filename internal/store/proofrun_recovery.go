@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -251,7 +252,10 @@ func (s *ProofRunStore) Recover(
 			); err != nil {
 				return err
 			}
-			return mutation.retire(ctx)
+			if err := mutation.retire(ctx); err != nil {
+				return err
+			}
+			return mutation.handBack(ctx, decision, time.Now())
 		case "replace":
 			return mutation.replace(ctx)
 		default:
@@ -545,4 +549,27 @@ func (s *Store) StageRunAuthorities(ctx context.Context) (out []proof.RunAuthori
 		return nil, fmt.Errorf("scan stage owners: %w", err)
 	}
 	return out, nil
+}
+
+// File the planner work in the same transaction as retirement, including every
+// still attached Change. A replay of the event cannot create another turn.
+func (mutation *runMutation) handBack(
+	ctx context.Context,
+	decision *v1.ProofRecord_RecoveryDecision,
+	at time.Time,
+) error {
+	w := mutation.work
+	id := fmt.Sprintf("proof-recovery/%s/%d", w.WorkID, w.Generation)
+	cause := fmt.Sprintf(
+		"Proof attempt %s retired with unresolved members %q. Inspect retained results and correct the blocker before offering work again. Recovery judgment: %s",
+		decision.PriorAttemptId,
+		w.Remaining,
+		decision.Instructions,
+	)
+	for _, owner := range w.Owners {
+		if err := insertTriggerOnce(ctx, mutation.q, owner.Receiver.GetScope().GetChange(), id, cause, at); err != nil {
+			return err
+		}
+	}
+	return nil
 }

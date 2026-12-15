@@ -375,3 +375,28 @@ func traceArtifacts(t *testing.T, first, second traceFixture) {
 		t.Fatal(err)
 	}
 }
+
+func TestMixedDiagnosticOutput(t *testing.T) {
+	t.Parallel()
+	out := &proofOutput{
+		Run:       "r",
+		Kind:      "artifact",
+		Name:      "stderr",
+		Integrity: v1.ProofRecord_OUTCOME_SUCCEEDED,
+		Sha256:    "abc",
+		Size:      proto.Int64(3),
+	}
+	obs := &v1.ProofRecord_Observation{Integrity: v1.ProofRecord_OUTCOME_MIXED, Outputs: []*proofOutput{out}}
+	if got, err := linkedOutput(obs, out); err != nil || got != out {
+		t.Errorf("intact stderr denied: %v", err)
+	}
+	bad := proto.CloneOf(out)
+	bad.Sha256 = "different"
+	if _, err := linkedOutput(obs, bad); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatal(err)
+	}
+	out.Integrity = v1.ProofRecord_OUTCOME_MISSING
+	if _, err := linkedOutput(obs, out); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatal(err)
+	}
+}

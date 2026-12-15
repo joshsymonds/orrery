@@ -649,7 +649,8 @@ func linkedOutput(obs *v1.ProofRecord_Observation, key *proofOutput) (*proofOutp
 		if key.Sha256 != "" && key.Sha256 != out.Sha256 || key.Size != nil && key.GetSize() != out.GetSize() {
 			return nil, proof.ErrIntegrity
 		}
-		if out.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED || obs.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED {
+		if out.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED ||
+			(obs.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED && obs.Integrity != v1.ProofRecord_OUTCOME_MIXED) {
 			return nil, proof.ErrIntegrity
 		}
 		return out, nil

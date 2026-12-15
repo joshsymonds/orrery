@@ -69,8 +69,8 @@ func TestDefaultsMerge(t *testing.T) {
 		{
 			Name:    "conformance",
 			Stage:   []string{StageEpic},
-			MustNot: []string{"The change does something the contract did not ask for."},
-			Model:   "sonnet",
+			MustNot: []string{"The change does something the contract did not ask for.", scopeRefusal},
+			Model:   "claude-fable-5-2[1m]", Effort: "high",
 			Tools:   readOnly,
 			Limit:   1800,
 			Verify:  true,
@@ -96,7 +96,7 @@ func TestDefaultsMerge(t *testing.T) {
 			MustNot: []string{
 				"The change introduces a security, data-loss or resource failure with a reachable precondition.",
 			},
-			Model:   "sonnet",
+			Model: "claude-opus-5-5[1m]", Effort: "high",
 			Tools:   readOnly,
 			Limit:   1800,
 			Verify:  true,
@@ -105,7 +105,7 @@ func TestDefaultsMerge(t *testing.T) {
 		{
 			Name:    "release",
 			Stage:   []string{StageRelease},
-			MustNot: []string{releaseMustNot},
+			MustNot: []string{releaseMustNot, scopeRefusal},
 			Model:   "opus",
 			Tools:   readOnly,
 			Limit:   1800,
@@ -397,5 +397,20 @@ func TestReviewersHaveNoRepository_NoEngineFileHoldsBudgetLines(t *testing.T) {
 	}
 	for _, h := range held {
 		t.Errorf("%s", h)
+	}
+}
+
+func TestIndependentScopeReview(t *testing.T) {
+	t.Parallel()
+	for _, r := range mergedDefaults(t) {
+		if r.Name == "conformance" || r.Name == "release" {
+			if !strings.Contains(strings.Join(r.MustNot, " "), "owner agreement") {
+				t.Errorf("%s lacks scope refusal", r.Name)
+			}
+		}
+		if r.Name == "conformance" && r.Model != "claude-fable-5-2[1m]" ||
+			r.Name == "security" && r.Model != "claude-opus-5-5[1m]" {
+			t.Errorf("%s uses %s", r.Name, r.Model)
+		}
 	}
 }

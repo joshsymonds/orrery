@@ -6,7 +6,7 @@ The epic's decisions come before the finding. Every decision the owner or a conv
 
 ## Close
 
-Decide whether the finding still holds at this revision. Independently gather fresh evidence: read the cited code, and trace the callers and invariants needed to establish or disprove it. The confirmation describes the frozen revision, not this one. Do not carry it forward as evidence.
+Only an owner decision can authorize a departure. A conversation or planner answer cannot waive a finding. Require evidence of the correction otherwise. Decide whether the finding still holds at this revision. Independently gather fresh evidence: read the cited code, and trace the callers and invariants needed to establish or disprove it. The confirmation describes the frozen revision, not this one. Do not carry it forward as evidence.
 
 The prompt may list earlier closure rounds that left this finding undetermined, each with its round and the reason it gave. A reason says what that round could not determine at its own revision. Use it as a lead to the evidence you need to gather here, not as evidence about this revision.
 

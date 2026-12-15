@@ -400,3 +400,22 @@ func TestProofRecoveryApplicability(t *testing.T) {
 		})
 	}
 }
+
+func TestRecoveryHistory(t *testing.T) {
+	t.Parallel()
+	p := newProofReplay()
+	p.work.Attempt.Host = "host2"
+	o := p.work.Observations[0].GetObservation()
+	o.Members = []*v1.ProofRecord_Member{{Name: "missing", State: proofMissing, Reason: "missing compiler"}}
+	o.Outputs = []*v1.ProofRecord_Output{{Run: "run1", Kind: "stderr", Integrity: proofIntact}}
+	p.work.Observations = append(p.work.Observations, proto.CloneOf(p.work.Observations[0]))
+	history := recoveryHistory(p.work)
+	for _, want := range []string{"host2", "run1", "missing compiler", "stderr", "2 attached"} {
+		if !strings.Contains(history, want) {
+			t.Fatal(history)
+		}
+	}
+	if strings.Count(history, "missing compiler") != 1 {
+		t.Fatal("repeated identical diagnostics", history)
+	}
+}

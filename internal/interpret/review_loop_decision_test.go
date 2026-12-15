@@ -72,7 +72,7 @@ func decisionLoopTurn(askOn string) reviewLoopTurn {
 				decisionLoopAnswer,
 				1,
 				decisionLoopKeep,
-				store.Maker{},
+				store.Maker{By: store.MakerOwner},
 				runClock(),
 			); err != nil {
 				t.Fatalf("AnswerQuestion: %v", err)
@@ -130,11 +130,11 @@ func TestReviewLoopFindingTheOwnerKeptClosesByAnswerInRoundOne(t *testing.T) {
 	}
 }
 
-// TestReviewLoopObservationTheDirectorRecordedClosesByAnswerInRoundTwo is the say-now shape: the round one closure
+// TestReviewLoopObservationTheOwnerAcceptedClosesByAnswerInRoundTwo is the say-now shape: the round one closure
 // verifier leaves security-1 open on the unchanged code, the round two fix plan asks whether to keep it as an
 // observation, and the answer keeps it. The round two closure closes it by the answer with no verifier, so the loop
 // passes in round two instead of ending with gaps.
-func TestReviewLoopObservationTheDirectorRecordedClosesByAnswerInRoundTwo(t *testing.T) {
+func TestReviewLoopObservationTheOwnerAcceptedClosesByAnswerInRoundTwo(t *testing.T) {
 	t.Parallel()
 	got := reviewLoopCaseWith(t, reviewLoopFindingScript("open"), decisionLoopTurn(reviewLoopRoundTwoCause))
 

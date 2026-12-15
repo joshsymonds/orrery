@@ -184,6 +184,11 @@ func TestProofStageDecisions(t *testing.T) {
 		replay.work.Remaining = []string{"missing"}
 		driver := runDriver{host: replay.host, auth: replay.auth, work: replay.work}
 		err := driver.recover(t.Context(), "partial failure")
+		prompt := probe.prompts[len(probe.prompts)-1]
+		if !strings.Contains(prompt, "same manifest") || strings.Contains(prompt, "Compare cumulative changes") ||
+			!strings.Contains(prompt, "planner") {
+			t.Error("wrong recovery prompt")
+		}
 		records := replay.recovered.Records
 		if !errors.Is(err, proof.ErrUnavailable) || len(records) != 4 ||
 			records[1].GetDecision().GetRecovery().GetInstructions() != "retain measured member" ||

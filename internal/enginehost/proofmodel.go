@@ -55,6 +55,9 @@ type proofAnswer struct {
 	Resolved        bool            `json:"resolved"`
 }
 
+const actionField = "action"
+const recoveryReplace = "replace"
+
 // Keep executable data and recipient identities out of the return schema.
 func proofSchema(fields string) (string, error) {
 	const uncertaintyKey, additionalKey, observationKey = "uncertainties", "additionalProperties", "observation"
@@ -73,6 +76,12 @@ func proofSchema(fields string) (string, error) {
 		}
 		required = append(required, name)
 		properties[name] = map[string]string{nodeType: typ}
+		if fields == actionField {
+			properties[name] = map[string]any{
+				nodeType: schemaString,
+				enumKey:  []string{"resume", "lost", "cancel", recoveryReplace},
+			}
+		}
 		if name == "choices" {
 			text := properties[reasonKey]
 			properties[name] = map[string]any{nodeType: schemaArray, itemsKey: map[string]any{
@@ -132,6 +141,9 @@ func (m ProofModel) ask(
 	)
 	if err != nil {
 		return zero, fmt.Errorf("judge context: %w", err)
+	}
+	if req.GetRequest().GetRecovery() != nil {
+		role.Priorities = proofPriority + "Judge only this interrupted work. Inspect relevant observations and diagnostic outputs as needed. Treat missing artifacts as uncertainty."
 	}
 	if req.GetRequest().GetSelection() != nil {
 		history, readErr := role.Page(ctx, "history", "", "")
@@ -288,8 +300,7 @@ func (m ProofModel) Decide(ctx context.Context, judgment proof.Judgment) (*proof
 		instruction = "Compare both exact manifests, overlays, claims and witnesses. action SUCCEEDED only with demonstrated equivalence in basis, otherwise MISSING."
 		fields = "action basis"
 	case req.GetRecovery() != nil:
-		instruction = "Choose action resume, lost, cancel or replace. Explain how to retain valid members and recover outstanding work."
-		const actionField = "action"
+		instruction = "Choose one action. resume observes the same attempt again. lost records a lost attempt for later recovery. replace reruns unresolved members against the same manifest. No prose changes tools, environment or placement. Warden owns placement. cancel retires this shared run for all consumers and sends the unresolved work to each affected planner for correction. Retained observations survive. Explain the cause, uncertainty and what can change the outcome. When unchanged work cannot make progress, hand back with cancel and a concrete remedy. Never invent a successful result."
 		fields = actionField
 	case req.GetReview() != nil:
 		instruction, fields = reviewInstruction, reviewFields
