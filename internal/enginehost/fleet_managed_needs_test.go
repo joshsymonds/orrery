@@ -63,7 +63,7 @@ func (m *managedNeedsProof) configure(l *controllerLab, p *managedPort) string {
 func (m *managedNeedsProof) choose(t *testing.T, turn labTurn, action fleet.Action) fleet.Action {
 	t.Helper()
 	w := turn.Waiting[0]
-	var routes []string
+	routes := make([]string, 0, len(w.Eligible))
 	for _, e := range w.Eligible {
 		place := e.Placement
 		routes = append(routes, place.Destination.MachineId)
