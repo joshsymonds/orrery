@@ -16,12 +16,14 @@ func exerciseSelectionFixture(t *testing.T) ExerciseSelection {
 		ProgramSHA256:  "program-digest",
 		AliasKeySHA256: "alias-digest",
 		Releases:       []string{"release-a", "release-b"},
-		Workloads:      []WorkloadSelector{{WorkloadID: "workload-1", Producers: []v1.ProofSource{v1.ProofSource_PROOF_SOURCE_BILLING}}},
-		Scope:          ExerciseScope{ExerciseID: "exercise-1", ProjectIDs: []string{"project-1"}},
-		Limits:         DisposableLimits{MaxInstances: 2, MaxHourlyUSD: 1.5},
-		Launcher:       LauncherPrivate,
-		Placement:      PlacementSelection{InstanceTypes: []string{"type-1"}, Regions: []string{"region-1"}},
-		Provenance:     DeploymentProvenance{Generation: 3, Commit: "commit-1", DescriptorSHA256: "descriptor-1"},
+		Workloads: []WorkloadSelector{
+			{WorkloadID: "workload-1", Producers: []v1.ProofSource{v1.ProofSource_PROOF_SOURCE_BILLING}},
+		},
+		Scope:      ExerciseScope{ExerciseID: "exercise-1", ProjectIDs: []string{"project-1"}},
+		Limits:     DisposableLimits{MaxInstances: 2, MaxHourlyUSD: 1.5},
+		Launcher:   LauncherPrivate,
+		Placement:  PlacementSelection{InstanceTypes: []string{"type-1"}, Regions: []string{"region-1"}},
+		Provenance: DeploymentProvenance{Generation: 3, Commit: "commit-1", DescriptorSHA256: "descriptor-1"},
 	})
 	if err != nil {
 		t.Fatal(err)

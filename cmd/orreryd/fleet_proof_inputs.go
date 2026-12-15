@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -117,25 +116,29 @@ func exerciseFresh(f fleet.Freshness, now time.Time) bool {
 	return f.Authenticated && !f.ObservedAt.IsZero() && !now.Before(f.ObservedAt) && now.Before(f.ValidUntil)
 }
 
-func selectionSeal(sel ExerciseSelection) (string, error) {
-	body, err := json.Marshal(sel)
-	if err != nil {
-		return "", fmt.Errorf("%w: seal selection: %w", errExerciseRefused, err)
-	}
-	sum := sha256.Sum256(body)
-	return hex.EncodeToString(sum[:]), nil
+// selectionSeal digests every exported field and nothing else. The seal field is
+// cleared first, so the digest is independent of the seal itself.
+func selectionSeal(sel ExerciseSelection) string {
+	sel.seal = ""
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%#v", sel)))
+	return hex.EncodeToString(sum[:])
 }
 
 // checkSelectionShape is the one definition of a complete selection, used at
 // approval and again before each use.
 func checkSelectionShape(sel ExerciseSelection) error {
+	if err := checkSelectionScalars(sel); err != nil {
+		return err
+	}
+	return checkSelectionWorkloads(sel.Workloads)
+}
+
+func checkSelectionScalars(sel ExerciseSelection) error {
 	switch {
 	case sel.ProgramSHA256 == "" || sel.AliasKeySHA256 == "":
 		return fmt.Errorf("%w: program or alias digest missing", errExerciseRefused)
 	case len(sel.Releases) == 0 || slicesHasEmpty(sel.Releases):
 		return fmt.Errorf("%w: ordered releases missing", errExerciseRefused)
-	case len(sel.Workloads) == 0:
-		return fmt.Errorf("%w: workloads missing", errExerciseRefused)
 	case sel.Scope.ExerciseID == "":
 		return fmt.Errorf("%w: exercise scope missing", errExerciseRefused)
 	case sel.Limits.MaxInstances <= 0 || !(sel.Limits.MaxHourlyUSD > 0):
@@ -147,8 +150,15 @@ func checkSelectionShape(sel ExerciseSelection) error {
 	case sel.Provenance.Generation == 0 || sel.Provenance.Commit == "" || sel.Provenance.DescriptorSHA256 == "":
 		return fmt.Errorf("%w: deployment provenance missing", errExerciseRefused)
 	}
-	seen := make(map[string]bool, len(sel.Workloads))
-	for _, w := range sel.Workloads {
+	return nil
+}
+
+func checkSelectionWorkloads(workloads []WorkloadSelector) error {
+	if len(workloads) == 0 {
+		return fmt.Errorf("%w: workloads missing", errExerciseRefused)
+	}
+	seen := make(map[string]bool, len(workloads))
+	for _, w := range workloads {
 		if w.WorkloadID == "" || seen[w.WorkloadID] || len(w.Producers) == 0 {
 			return fmt.Errorf("%w: workload selector incomplete", errExerciseRefused)
 		}
@@ -172,11 +182,7 @@ func approveExerciseSelection(sel ExerciseSelection) (ExerciseSelection, error) 
 	if err := checkSelectionShape(sel); err != nil {
 		return ExerciseSelection{}, err
 	}
-	seal, err := selectionSeal(sel)
-	if err != nil {
-		return ExerciseSelection{}, err
-	}
-	sel.seal = seal
+	sel.seal = selectionSeal(sel)
 	return sel, nil
 }
 
@@ -188,11 +194,7 @@ func checkExerciseSelection(sel *ExerciseSelection) error {
 	if err := checkSelectionShape(*sel); err != nil {
 		return err
 	}
-	seal, err := selectionSeal(*sel)
-	if err != nil {
-		return err
-	}
-	if seal != sel.seal {
+	if selectionSeal(*sel) != sel.seal {
 		return fmt.Errorf("%w: selection changed after approval", errExerciseRefused)
 	}
 	return nil
@@ -209,27 +211,27 @@ func selectedWorkload(sel ExerciseSelection, id string) (WorkloadSelector, bool)
 
 // checkExerciseQuote is the second consumer: exact occurrence binding of a
 // passive quote or preparation against the approved selection.
-func checkExerciseQuote(sel *ExerciseSelection, q *ExerciseQuote, now time.Time) error {
+func checkExerciseQuote(sel *ExerciseSelection, quote *ExerciseQuote, now time.Time) error {
 	if err := checkExerciseSelection(sel); err != nil {
 		return err
 	}
-	if q == nil {
+	if quote == nil {
 		return fmt.Errorf("%w: quote missing", errExerciseRefused)
 	}
-	if !exerciseFresh(q.Freshness, now) {
+	if !exerciseFresh(quote.Freshness, now) {
 		return fmt.Errorf("%w: quote not fresh", errExerciseRefused)
 	}
-	if q.Occurrence != q.Approved {
+	if quote.Occurrence != quote.Approved {
 		return fmt.Errorf("%w: occurrence differs from approved occurrence", errExerciseRefused)
 	}
-	if q.Occurrence.ExerciseID != sel.Scope.ExerciseID || q.Occurrence.RequestID == "" {
+	if quote.Occurrence.ExerciseID != sel.Scope.ExerciseID || quote.Occurrence.RequestID == "" {
 		return fmt.Errorf("%w: occurrence outside exercise scope", errExerciseRefused)
 	}
-	if _, ok := selectedWorkload(*sel, q.Occurrence.WorkloadID); !ok {
+	if _, ok := selectedWorkload(*sel, quote.Occurrence.WorkloadID); !ok {
 		return fmt.Errorf("%w: scenario choice not in approved selection", errExerciseRefused)
 	}
-	if q.Binding == "" || q.Request == "" || q.WorktreeSHA256 == "" || q.InputSHA256 == "" ||
-		q.Disclosure == "" || q.BuildProvenance == "" {
+	if quote.Binding == "" || quote.Request == "" || quote.WorktreeSHA256 == "" || quote.InputSHA256 == "" ||
+		quote.Disclosure == "" || quote.BuildProvenance == "" {
 		return fmt.Errorf("%w: quote provenance incomplete", errExerciseRefused)
 	}
 	return nil
@@ -237,30 +239,30 @@ func checkExerciseQuote(sel *ExerciseSelection, q *ExerciseQuote, now time.Time)
 
 // checkExerciseArrival is the third consumer: the narrow handoff of a
 // driver-authorized stamped request to its exact original producer and deployment.
-func checkExerciseArrival(sel *ExerciseSelection, q *ExerciseQuote, a *ArrivalHandoff, now time.Time) error {
+func checkExerciseArrival(sel *ExerciseSelection, quote *ExerciseQuote, arrival *ArrivalHandoff, now time.Time) error {
 	if err := checkExerciseSelection(sel); err != nil {
 		return err
 	}
-	if q == nil {
+	if quote == nil {
 		return fmt.Errorf("%w: quote missing", errExerciseRefused)
 	}
-	if a == nil {
+	if arrival == nil {
 		return fmt.Errorf("%w: arrival missing", errExerciseRefused)
 	}
-	if !a.DriverAuthorized || !exerciseFresh(a.Freshness, now) {
+	if !arrival.DriverAuthorized || !exerciseFresh(arrival.Freshness, now) {
 		return fmt.Errorf("%w: arrival not driver-authorized or fresh", errExerciseRefused)
 	}
-	if a.Occurrence != q.Occurrence || a.OriginalRequestID != q.Request {
+	if arrival.Occurrence != quote.Occurrence || arrival.OriginalRequestID != quote.Request {
 		return fmt.Errorf("%w: arrival differs from prepared occurrence", errExerciseRefused)
 	}
-	if a.StampedRequestID == "" || a.StampedRequestID == a.OriginalRequestID {
+	if arrival.StampedRequestID == "" || arrival.StampedRequestID == arrival.OriginalRequestID {
 		return fmt.Errorf("%w: stamped request identity missing", errExerciseRefused)
 	}
-	w, ok := selectedWorkload(*sel, a.Occurrence.WorkloadID)
-	if !ok || !producerSelected(w, a.Producer) {
+	w, ok := selectedWorkload(*sel, arrival.Occurrence.WorkloadID)
+	if !ok || !producerSelected(w, arrival.Producer) {
 		return fmt.Errorf("%w: producer not selected for workload", errExerciseRefused)
 	}
-	if a.Deployment != sel.Provenance {
+	if arrival.Deployment != sel.Provenance {
 		return fmt.Errorf("%w: deployment differs from approved provenance", errExerciseRefused)
 	}
 	return nil
@@ -280,14 +282,14 @@ func producerSelected(w WorkloadSelector, source v1.ProofSource) bool {
 func performExercise(
 	now time.Time,
 	sel *ExerciseSelection,
-	q *ExerciseQuote,
-	a *ArrivalHandoff,
+	quote *ExerciseQuote,
+	arrival *ArrivalHandoff,
 	effect func() error,
 ) error {
-	if err := checkExerciseQuote(sel, q, now); err != nil {
+	if err := checkExerciseQuote(sel, quote, now); err != nil {
 		return err
 	}
-	if err := checkExerciseArrival(sel, q, a, now); err != nil {
+	if err := checkExerciseArrival(sel, quote, arrival, now); err != nil {
 		return err
 	}
 	return effect()
