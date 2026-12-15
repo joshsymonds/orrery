@@ -192,8 +192,10 @@ func judgeStarts(t *testing.T, broker judgeBroker, fixture *guidanceFixture) []S
 // the canary and 128 repetitions of the 13-byte suffix.
 const judgeScriptBytes = 1716
 
-// judgeLongBody is the 72-line guidance body that JudgeBudgets gives every reader.
-var judgeLongBody = strings.Repeat("read the measured progress\n", 72)
+// judgeLongBody returns the 72-line guidance body that JudgeBudgets gives every reader.
+func judgeLongBody() string {
+	return strings.Repeat("read the measured progress\n", 72)
+}
 
 // checkJudgeWorkload measures the queued fixture inputs and checks that each one
 // stays oversized after the reduction, then logs the measured workload.
@@ -247,9 +249,10 @@ func checkJudgeBytes(t *testing.T, text string, maxBytes int, parts ...string) {
 func TestFleetR5_JudgeBudgets(t *testing.T) {
 	for _, count := range []int{40, 400} {
 		fixture := newGuidanceFixture(t)
-		judgeReads(fixture.steps, "", judgeLongBody)
+		body := judgeLongBody()
+		judgeReads(fixture.steps, "", body)
 		broker := judgeFixture(count)
-		checkJudgeWorkload(t, broker, judgeLongBody)
+		checkJudgeWorkload(t, broker, body)
 		for _, start := range judgeStarts(t, broker, fixture) {
 			prompt := fixture.steps.withGuidance(t.Context(), "box", hostexec.NewLocal(), start).Prompt
 			next := `warden_board {"request":"rq-005"}`
@@ -257,7 +260,7 @@ func TestFleetR5_JudgeBudgets(t *testing.T) {
 				t,
 				prompt,
 				33<<10,
-				judgeLongBody,
+				body,
 				"2026-12-12",
 				"The work should always go to warden: warden should rule whether something is in or out.",
 				"2026-12-11",
