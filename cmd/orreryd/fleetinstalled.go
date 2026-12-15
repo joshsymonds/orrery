@@ -258,6 +258,7 @@ type InstallationRecords struct {
 	Occurrence     func(context.Context, *fv.FleetRequest) (Occurrence, error)
 	Build          func(context.Context, *fv.FleetRequest, fleetinstall.Runtime) (fleetinstall.BuildEvidence, error)
 	VerifiedDigest func(context.Context, *fv.FleetRequest, fleetinstall.Runtime) (string, error)
+	PrepareBuild   func(context.Context, *fv.FleetRequest, fleetinstall.Runtime, fleet.Binding) (fleetinstall.BuildEvidence, error)
 }
 
 func (s InstalledServices) deployment(ctx context.Context) (fleetinstall.PolicyDeployment, string, error) {

@@ -271,13 +271,14 @@ func (w Work) explicit(ctx context.Context, policy fleettransport.Policy) error 
 // SiteWork is read from protected destination state. Resolution is the
 // independently installed declaration and approved job pins, never a manifest.
 type SiteWork struct {
-	Deployment PolicyDeployment
-	Origin     fleet.Authority
-	Job        Job
-	Resolution fleet.Resolution
-	Local      LocalPolicy
-	Candidate  fleet.Candidate
-	Endpoint   fleettransport.Endpoint
+	BuildLimits Limits // private job disclosure approval, independent of local limits
+	Deployment  PolicyDeployment
+	Origin      fleet.Authority
+	Job         Job
+	Resolution  fleet.Resolution
+	Local       LocalPolicy
+	Candidate   fleet.Candidate
+	Endpoint    fleettransport.Endpoint
 }
 
 // Site rebuilds destination authorization without trusting controller policy.
@@ -420,8 +421,9 @@ func (build IsolatedBuild) Exports(services ExportServices) (*Exporter, error) {
 // selects the tree but cannot authorize any path in it.
 func (w Work) ScopeFor(ctx context.Context, git fleet.LocalResolver, grant Limits, members []ObjectPin) (Scope, error) {
 	scope := Scope{Outputs: grant.Outputs, Devices: slices.Clone(grant.Devices)}
+	grantAllows, ruleAllows := grant.checker(), w.Rule.Limits.checker()
 	add := func(pin ObjectPin) error {
-		if !w.includes(pin) || !grant.permits(pin) || !w.Rule.Limits.permits(pin) {
+		if !w.includes(pin) || !grantAllows(pin) || !ruleAllows(pin) {
 			return errors.New("material outside authorized work")
 		}
 		scope.Objects = append(scope.Objects, pin)

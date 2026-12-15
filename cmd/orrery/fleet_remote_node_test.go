@@ -766,3 +766,193 @@ func (s *remoteJournal) handoff(t *testing.T, d *fleetinstall.Destination) {
 		t.Fatal("unexpected handoff status", frame)
 	}
 }
+
+func TestFleetR9_RemoteBuildService(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s := &remoteJournal{Home: inventorytest.New(t), wait: make(chan chan time.Time, 1)}
+	root := filepath.Join(s.Home.State, "fleet-worker")
+	remoteOK(t, os.Mkdir(root, 0700))
+	exe, installed := remoteRuntime(t, root)
+	record, journal := s.install(t, root, installed)
+	binding := record.Binding
+	sitePath := filepath.Join(root, workerSiteName("one"))
+	var site fleetinstall.SiteWork
+	remoteOK(t, readWorkerRecord(root, workerSiteName("one"), &site))
+	site.BuildLimits.Tools = []string{"bin", "bin/tool"}
+	site.Local.Tool.ClosureSHA256 = ""
+	s.access.Policy.Tool.ClosureSHA256 = ""
+	s.intent.Plan.Manifest.Tool.ClosureSha256 = ""
+	digest, digestErr := ft.ManifestSHA256(s.intent.Plan.Manifest)
+	remoteOK(t, digestErr)
+	s.intent.Plan.Fence.ManifestSha256 = digest
+	remoteWrite(t, sitePath, site)
+	req := s.intent.Grant.Request
+	installed.Pins = record.Deployment.Pins
+	scope, err := fleetinstall.NewBuildScope(req, site.Job.Binding, installed, binding)
+	remoteOK(t, err)
+	installBuildManifest(t, root, exe, scope, append([]fleetinstall.ObjectPin(nil), site.Job.Scope.Objects...))
+	who := new(remoteWho)
+	const secret = "synthetic-fleet-secret"
+	secretFile := filepath.Join(s.Home.State, "secret")
+	remoteOK(t, os.WriteFile(secretFile, []byte(secret), 0600))
+	relay, err := hostrelay.Listen(
+		ctx,
+		hostrelay.Config{
+			WhoIs:   who,
+			Secret:  secret,
+			Address: "127.0.0.1:0",
+			Hosts:   []hosts.Host{{Name: binding.Worker.Name, Address: "lab.invalid:7443"}},
+			Handler: http.NotFoundHandler(),
+		},
+	)
+	remoteOK(t, err)
+	who.addr = relay.Addr().String()
+	pin := hostrelay.FixedPeer{
+		Binding: binding,
+		Current: func(context.Context) (fleetinstall.FixedBinding, error) { return binding, nil },
+	}
+	registration := &remoteRegistration{Context: ctx, ready: make(chan struct{})}
+	stopped := make(chan error, 2)
+	var reads atomic.Int32
+	go func() { stopped <- relay.Serve(ctx) }()
+	go func() {
+		stopped <- relay.ServeExchanges(pin)(registration, binding.Owner, func(c context.Context, stream ft.EvidenceStream) error {
+			if e := journal.ServeOwnerRead(c, stream); e != nil {
+				return e
+			}
+			reads.Add(1)
+			return nil
+		})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		for range 2 {
+			if e := <-stopped; e != nil {
+				t.Error(e)
+			}
+		}
+	})
+	<-registration.ready
+	host := workerHost{who: who, clock: s, command: s.command, executable: func() (string, error) { return exe, nil }}
+	var ready *atomic.Pointer[fleetinstall.Destination]
+	args := []string{"--controller", "desk", "--relay", who.addr, "--secret-file", secretFile}
+	start := func(c context.Context, argv []string) fleetagent.Config {
+		cfg, e := parseNode(argv)
+		remoteOK(t, e)
+		ready = new(atomic.Pointer[fleetinstall.Destination])
+		cfg.worker = host
+		cfg.worker.ready = ready
+		cfg.worker.getenv = s.Getenv
+		cfg.seams.now = s.Now
+		cfg.seams.build = installed.Commit
+		reports, startErr := nodeReports(c, cfg, nil, nil, s.Home.State, slog.Default())
+		remoteOK(t, startErr)
+		return reports
+	}
+
+	reports := start(ctx, args)
+	if reports.Executor == nil {
+		t.Fatal("no worker")
+	}
+	<-s.wait
+	if _, _, _, err = reports.Executor(ctx); err != nil {
+		t.Fatal(err)
+	}
+	client := relay.BuildClient(pin, host.releaseReader(root))
+	readyTools, err := client.Read(ctx, scope)
+	if err != nil || !readyTools.Cold || readyTools.Receipt != nil {
+		t.Fatalf("expected authenticated cold readiness: %v", err)
+	}
+	site.BuildLimits.Tools = nil
+	remoteWrite(t, sitePath, site)
+	if _, err = client.Read(ctx, scope); err == nil {
+		t.Fatal("accepted withdrawn job approval")
+	}
+	site.BuildLimits.Tools = []string{"bin", "bin/tool"}
+	remoteWrite(t, sitePath, site)
+	request := fleetinstall.BuildRequest{Scope: scope, Fence: s.intent.Plan.Fence, Route: s.intent.Route}
+	if _, err = client.Produce(ctx, request); err == nil {
+		t.Fatal("missing released entry material accepted")
+	}
+	intents, err := filepath.Glob(filepath.Join(root, "receipts", "*", "intent"))
+	if err != nil || len(intents) != 1 || reads.Load() < 2 {
+		t.Fatalf(
+			"production did not reach authorized staging: intents=%v journal reads=%d err=%v",
+			intents,
+			reads.Load(),
+			err,
+		)
+	}
+	if _, err = client.Protected(ctx, request); err == nil {
+		t.Fatal("incomplete production published a digest")
+	}
+
+	t.Logf(
+		"authenticated cold readiness, withdrawn job refused, journal reads=%d without closure, missing entry stopped publication",
+		reads.Load(),
+	)
+}
+
+func installBuildManifest(
+	t *testing.T,
+	root, exe string,
+	scope fleetinstall.BuildScope,
+	members []fleetinstall.ObjectPin,
+) {
+	t.Helper()
+	share := filepath.Join(filepath.Dir(filepath.Dir(exe)), "share", "orrery")
+	remoteOK(t, os.Chmod(share, 0700))
+	const tool = "/nix/store/tool"
+	inputs := fleetinstall.BuildInputs{
+		Nix:                tool,
+		Bash:               tool,
+		Coreutils:          tool,
+		Devenv:             tool,
+		Store:              map[string]string{tool: remoteHash("nar")},
+		NixSHA256:          remoteHash("nix"),
+		RegistrationSHA256: remoteHash("registration"),
+	}
+	for j := range members {
+		members[j].Commit = ""
+	}
+	write := func(name, key string, value any) string {
+		data, err := json.Marshal(
+			map[string]any{
+				"System": map[string]string{"amd64": "x86_64-linux", "arm64": "aarch64-linux"}[runtime.GOARCH],
+				"Lock":   scope.Request.Pins.LockSha256,
+				"Entry":  "devenv",
+				key:      value,
+			},
+		)
+		remoteOK(t, err)
+		remoteOK(t, os.WriteFile(filepath.Join(share, name), data, 0555))
+		return remoteHash(string(data))
+	}
+	path := filepath.Join(share, "fleet-runtime")
+	desc, err := os.ReadFile(path)
+	remoteOK(t, err)
+	descriptor := string(
+		desc,
+	) + write(
+		"fleet-bootstrap",
+		"Inputs",
+		inputs,
+	) + " " + write(
+		"fleet-disclosure",
+		"Members",
+		members,
+	) + "\n"
+	remoteOK(t, os.Remove(path))
+	remoteOK(t, os.WriteFile(path, []byte(descriptor), 0555))
+	remoteOK(t, os.Chmod(share, 0555))
+	remoteWrite(
+		t,
+		filepath.Join(root, "release.json"),
+		fleetinstall.RuntimeRelease{
+			Output:           filepath.Dir(filepath.Dir(exe)),
+			Commit:           scope.Commit,
+			DescriptorSHA256: remoteHash(descriptor),
+		},
+	)
+}

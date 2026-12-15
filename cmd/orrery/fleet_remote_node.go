@@ -64,7 +64,15 @@ func readWorkerRecord(root, name string, out any) error {
 }
 
 func (h workerHost) runtime(ctx context.Context, root, commit string) (fleetinstall.Runtime, error) {
-	reader := fleetinstall.RuntimeReader{
+	installed, err := h.releaseReader(root).Verify(ctx, commit)
+	if err != nil {
+		return fleetinstall.Runtime{}, fmt.Errorf("verify installed runtime: %w", err)
+	}
+	return installed, nil
+}
+
+func (h workerHost) releaseReader(root string) fleetinstall.RuntimeReader {
+	return fleetinstall.RuntimeReader{
 		Deployment: func(context.Context) (string, error) {
 			path, err := h.executable()
 			if err != nil {
@@ -78,11 +86,6 @@ func (h workerHost) runtime(ctx context.Context, root, commit string) (fleetinst
 			return release, err
 		},
 	}
-	installed, err := reader.Verify(ctx, commit)
-	if err != nil {
-		return fleetinstall.Runtime{}, fmt.Errorf("verify installed runtime: %w", err)
-	}
-	return installed, nil
 }
 
 func (state WorkerState) record() (workerRecord, error) {
@@ -161,12 +164,16 @@ func (h workerHost) sources(
 	return peer, reader, h.site(root, read), nil
 }
 
+func workerSiteName(id string) string {
+	return fmt.Sprintf("site-%x.json", sha256.Sum256([]byte(id)))
+}
+
 func (h workerHost) site(root string, read func() (workerRecord, error)) fleetinstall.Site {
 	return fleetinstall.Site{
 		Read: func(call context.Context, id string, route fleet.Route) (fleetinstall.SiteWork, error) {
 			var work fleetinstall.SiteWork
 			current, readErr := read()
-			name := fmt.Sprintf("site-%x.json", sha256.Sum256([]byte(id)))
+			name := workerSiteName(id)
 			if readErr != nil || readWorkerRecord(root, name, &work) != nil || work.Job.Binding.RequestID != id ||
 				work.Candidate.Route != route ||
 				!fleetinventory.SameBinding(current.Binding.Worker, work.Endpoint.Worker) {
@@ -227,6 +234,7 @@ func initializeWorker(ctx context.Context, cfg *nodeConfig, name, dir string, lo
 		return
 	}
 	service.Receive, service.Build = services.Receive, services.Build
+	service.Tools = host.buildExchange(state, services)
 	services.Fixed.ready = host.ready
 	cfg.fixed = services.Fixed
 }

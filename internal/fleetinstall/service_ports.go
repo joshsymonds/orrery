@@ -147,6 +147,7 @@ type DeploymentPorts struct {
 	Authorize    func(context.Context, BuildRequest) (ft.Grant, error)
 	Produce      ProduceTools
 	Protected    ProtectedReceipt
+	Deliver      func(context.Context, BuildRequest) (string, error)
 	Restrictions ft.Authority
 	Exchange     ExportStream
 	Stage        ft.StageTools
@@ -196,4 +197,148 @@ func (ports DeploymentPorts) produceGranted(ctx context.Context, req BuildReques
 		return BuildReceipt{}, errors.New("missing current build grant")
 	}
 	return ports.Produce(ctx, req)
+}
+
+// BuildClient uses one authenticated, purpose-bound stream per call.
+// Both sides reconstruct the large immutable input and member lists from
+// their release. Only the production identity and closure digest cross.
+type BuildClient struct {
+	Builder  FixedBinding
+	Runtime  RuntimeReader
+	Exchange BuildExchange
+}
+
+// BuildExchange uses the restricted fixed service for a single operation.
+type BuildExchange func(context.Context, BuildCall) (BuildReply, error)
+
+// BuildCall identifies one operation on an authenticated build scope.
+type BuildCall struct {
+	Operation string
+	Request   BuildRequest
+}
+
+// BuildReply omits worker paths and reconstructible release data.
+type BuildReply struct {
+	Production         *BuildRequest
+	Closure, Protected string
+	Cold               bool
+}
+
+func (c BuildClient) call(ctx context.Context, op string, request BuildRequest) (reply BuildReply, result error) {
+	if c.Exchange == nil || !c.Builder.Matches(request.Scope.Builder) {
+		return reply, errExport
+	}
+	return c.Exchange(ctx, BuildCall{op, request})
+}
+
+func (c BuildClient) verified(ctx context.Context, scope BuildScope, reply BuildReply) (BuildReceipt, error) {
+	var receipt BuildReceipt
+	if reply.Production == nil || !equalBuild(scope, reply.Production.Scope) || !lowerHex(reply.Closure, digestLength) {
+		return receipt, errExport
+	}
+	manifest, err := c.Runtime.ReleasedTools(ctx, scope.Commit, scope.Request.GetPins())
+	if err != nil {
+		return receipt, err
+	}
+	for i := range manifest.Members {
+		manifest.Members[i].Commit = scope.Request.GetPins().GetCodeRevision().GetCommit()
+	}
+	receipt = BuildReceipt{
+		Production: *reply.Production,
+		Evidence: BuildEvidence{
+			Builder:       scope.Builder,
+			Inputs:        manifest.Inputs,
+			Members:       manifest.Members,
+			ClosureSHA256: reply.Closure,
+		},
+	}
+	protected, err := c.Protected(ctx, receipt.Production)
+	actual, digestErr := receipt.Digest()
+	if err != nil || digestErr != nil || actual != protected {
+		return BuildReceipt{}, errExport
+	}
+	return receipt, nil
+}
+
+func (c BuildClient) Read(ctx context.Context, scope BuildScope) (ToolReadiness, error) {
+	reply, err := c.call(ctx, "read", BuildRequest{Scope: scope})
+	if err != nil {
+		return ToolReadiness{}, err
+	}
+	if reply.Cold && reply.Production == nil && reply.Closure == "" {
+		return ToolReadiness{Cold: true}, nil
+	}
+	if reply.Cold {
+		return ToolReadiness{}, errExport
+	}
+	receipt, err := c.verified(ctx, scope, reply)
+	if err != nil {
+		return ToolReadiness{}, err
+	}
+	return ToolReadiness{Receipt: &receipt}, nil
+}
+
+// Produce requests fenced preparation and independently verifies publication.
+func (c BuildClient) Produce(ctx context.Context, request BuildRequest) (BuildReceipt, error) {
+	reply, err := c.call(ctx, "produce", request)
+	if err != nil {
+		return BuildReceipt{}, err
+	}
+	if reply.Cold || reply.Production == nil || !equalBuild(*reply.Production, request) {
+		return BuildReceipt{}, errExport
+	}
+	return c.verified(ctx, request.Scope, reply)
+}
+
+// Protected reads the protected digest on its own stream.
+func (c BuildClient) Protected(ctx context.Context, r BuildRequest) (string, error) {
+	reply, err := c.call(ctx, "protected", r)
+	if err != nil || !lowerHex(reply.Protected, digestLength) {
+		return "", errors.Join(errExport, err)
+	}
+	return reply.Protected, nil
+}
+
+// Deliver starts one granted delivery and returns its measured digest.
+func (c BuildClient) Deliver(ctx context.Context, r BuildRequest) (string, error) {
+	reply, err := c.call(ctx, "deliver", r)
+	if err != nil || !lowerHex(reply.Closure, digestLength) {
+		return "", errors.Join(ErrExportUncertain, err)
+	}
+	return reply.Closure, nil
+}
+
+// Handle runs one restricted operation under the recovered worker's identity.
+func (s BuildService) Handle(ctx context.Context, call BuildCall) (BuildReply, error) {
+	var reply BuildReply
+	req := call.Request
+	var ready ToolReadiness
+	var err error
+	switch call.Operation {
+	case "read":
+		ready, err = s.Read(ctx, req.Scope)
+	case "produce":
+		var receipt BuildReceipt
+		receipt, err = s.Produce(ctx, req)
+		ready.Receipt = &receipt
+	case "deliver":
+		reply.Closure, err = s.deliverGranted(ctx, req)
+	case "protected":
+		reply.Protected, err = s.Protected(ctx, req)
+	default:
+		return BuildReply{}, errExport
+	}
+	if err != nil {
+		return BuildReply{}, err
+	}
+	reply.Cold = ready.Cold
+	if ready.Receipt != nil {
+		reply.Production = &ready.Receipt.Production
+		reply.Closure = ready.Receipt.Evidence.ClosureSHA256
+	}
+	current, err := s.Current(ctx)
+	if err != nil || !req.Scope.Builder.Matches(current) {
+		return BuildReply{}, errExport
+	}
+	return reply, nil
 }
