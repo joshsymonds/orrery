@@ -509,11 +509,10 @@ func (a SpotAuthority) ReadinessPin(
 	ctx context.Context,
 	binding fleettransport.SpotBinding,
 ) (fleettransport.SSHKey, error) {
-	if binding.Fence != nil || len(binding.Verifier) != 0 || binding.HostKey == "" || binding.Worker.LaunchedClass == "" ||
-		!fleetinventory.Pinned(binding.Worker) || !binding.Worker.Worker ||
-		binding.Worker.Controller ||
-		binding.Worker.OriginPC ||
-		!binding.DestinationService.Valid() ||
+	worker := binding.Worker
+	if binding.Fence != nil || len(binding.Verifier) != 0 || binding.HostKey == "" ||
+		worker.LaunchedClass == "" || !fleetinventory.Pinned(worker) || !worker.Worker ||
+		worker.Controller || worker.OriginPC || !binding.DestinationService.Valid() ||
 		binding.Origin.GetMachineId() == "" {
 		return fleettransport.SSHKey{}, errSpot
 	}

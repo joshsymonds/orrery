@@ -127,7 +127,7 @@ func RunSpotOwner(
 // SpotSubscription connects the two literal private commands to the recovered
 // owner. A read never forwards an operation selector from stdin.
 func SpotSubscription(ctx context.Context, root string, export bool, in io.Reader, out io.Writer) (result error) {
-	dir, openErr := os.Open(filepath.Join(root, "owner"))
+	dir, openErr := os.Open(filepath.Clean(filepath.Join(root, "owner")))
 	if openErr != nil {
 		return errSpot
 	}
@@ -372,13 +372,7 @@ func OwnerCommand(
 	}
 	data, err := privateSpotRecord(root)
 	var record SpotRecord
-	envelope := spotEnvelope{Record: &record}
-	if err != nil ||
-		json.Unmarshal(data, &envelope) != nil ||
-		envelope.Protocol != spotProtocol ||
-		envelope.Record != &record ||
-		!record.valid() ||
-		(mode == spotReady) != (record.Claim == nil) {
+	if err != nil || !decodeSpotRecord(data, mode == spotReady, &record) {
 		return errSpot
 	}
 	current := func() bool {
@@ -407,6 +401,12 @@ func OwnerCommand(
 		Current: func() (ft.SpotBinding, bool) { return record.Binding.Snapshot(), current() },
 	}
 	return RunSpotOwner(ctx, local, record.Binding, proof, in, out)
+}
+
+func decodeSpotRecord(data []byte, ready bool, record *SpotRecord) bool {
+	envelope := spotEnvelope{Record: record}
+	return json.Unmarshal(data, &envelope) == nil && envelope.Protocol == spotProtocol &&
+		envelope.Record == record && record.valid() && ready == (record.Claim == nil)
 }
 
 func privateSpotRecord(root string) ([]byte, error) {
@@ -796,7 +796,6 @@ func (r SpotRecord) localSite(
 	measured *MeasuredService,
 	verify func(context.Context) (Runtime, error),
 ) (LocalServices, error) {
-
 	cache := filepath.Join(local.Root, "exports")
 	if mkdirErr := os.MkdirAll(cache, 0700); mkdirErr != nil {
 		return LocalServices{}, fmt.Errorf("create private export cache: %w", mkdirErr)

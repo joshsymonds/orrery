@@ -223,22 +223,27 @@ func BootstrapSpot(
 
 // ReceiveSpotExport delays the final receipt until the same recovered owner
 // has independently confirmed that the staging grant and custody still hold.
-func (d Destination) ReceiveSpotExport(ctx context.Context, b fleettransport.SpotBinding, stream io.ReadWriter) error {
-	if !b.Valid() || Missing(stream) || Missing(d.Authority.Site) {
+func (d Destination) ReceiveSpotExport(
+	ctx context.Context,
+	binding fleettransport.SpotBinding,
+	stream io.ReadWriter,
+) error {
+	if !binding.Valid() || Missing(stream) || Missing(d.Authority.Site) {
 		return errSpot
 	}
-	execution, access, err := d.StageExecution(ctx, b.Fence)
-	if err != nil || execution.Route != b.Route || !proto.Equal(execution.Grant.Request.GetOrigin(), b.Origin) ||
-		!spotEndpointMatches(access.Endpoint, b) {
+	execution, access, err := d.StageExecution(ctx, binding.Fence)
+	if err != nil || execution.Route != binding.Route ||
+		!proto.Equal(execution.Grant.Request.GetOrigin(), binding.Origin) ||
+		!spotEndpointMatches(access.Endpoint, binding) {
 		return errSpot
 	}
 	cfg, err := receiveExport(ctx, d.Authority.Site, execution, stream)
 	if err != nil {
 		return err
 	}
-	current, live, err := d.StageExecution(ctx, b.Fence)
-	if err != nil || current.Route != b.Route || !proto.Equal(current.Grant.Request, execution.Grant.Request) ||
-		!spotEndpointMatches(live.Endpoint, b) ||
+	current, live, err := d.StageExecution(ctx, binding.Fence)
+	if err != nil || current.Route != binding.Route || !proto.Equal(current.Grant.Request, execution.Grant.Request) ||
+		!spotEndpointMatches(live.Endpoint, binding) ||
 		!sameSpotTool(cfg, live.Policy.Tool) {
 		return errSpot
 	}

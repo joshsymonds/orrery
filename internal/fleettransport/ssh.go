@@ -263,15 +263,7 @@ func (s *OwnerService) control(ctx context.Context, file *os.File) {
 	if json.NewDecoder(io.LimitReader(file, MaxFrameBytes)).Decode(&call) != nil || call.Session != s.session {
 		return
 	}
-	switch {
-	case call.Acquire != "" && call.Release == "":
-		err = s.Acquire(ctx, call.Fence, call.Acquire)
-	case call.Release != "" && call.Acquire == "":
-		err = s.Release(ctx, call.Fence, call.Release)
-	case call.Fence != nil || call.Acquire != "" || call.Release != "":
-		return
-	}
-	if err != nil {
+	if s.applyOwnerCall(ctx, call) != nil {
 		return
 	}
 	status, err := s.Owner(ctx)
@@ -281,6 +273,19 @@ func (s *OwnerService) control(ctx context.Context, file *os.File) {
 	// Only a successful receipt-backed release ends the attempt-bound owner.
 	if call.Release != "" && s.auth.SpotReleased != nil {
 		s.auth.SpotReleased()
+	}
+}
+
+func (s *OwnerService) applyOwnerCall(ctx context.Context, call ownerCall) error {
+	switch {
+	case call.Acquire != "" && call.Release == "":
+		return s.Acquire(ctx, call.Fence, call.Acquire)
+	case call.Release != "" && call.Acquire == "":
+		return s.Release(ctx, call.Fence, call.Release)
+	case call.Fence != nil || call.Acquire != "" || call.Release != "":
+		return errWorkerAuthority
+	default:
+		return nil
 	}
 }
 
