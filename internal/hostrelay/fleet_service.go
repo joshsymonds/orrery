@@ -35,6 +35,7 @@ type WorkerService struct {
 	Destination  func() *fleetinstall.Destination
 	Receive      fleetinstall.ReceiveTools
 	Build        fleetinstall.ProduceTools
+	Tools        fleetinstall.BuildExchange
 }
 
 // Open opens a new authenticated control link and independent journal streams.
@@ -132,6 +133,7 @@ func (r *Relay) acceptWorker(
 }
 
 type workerRequest struct {
+	Tools         string           `json:"tools,omitempty"`
 	Probe         string           `json:"probe,omitempty"`
 	Fence         *wire.Fence      `json:"fence,omitempty"`
 	Marker        string           `json:"marker,omitempty"`
@@ -243,20 +245,8 @@ func (s WorkerService) dispatch(
 		}
 	case "/site", "/export":
 		return s.stage(ctx, destination, path, call.Fence, body)
-	case "/build":
-		if s.Build != nil && call.Request != nil && call.Fence != nil {
-			return s.Build(ctx, fleetinstall.BuildRequest{
-				Scope: fleetinstall.BuildScope{
-					Builder:       s.binding,
-					Request:       call.Request,
-					Commit:        call.Commit,
-					BindingSHA256: call.BindingSHA256,
-					Pins:          status.Installed,
-				},
-				Fence: call.Fence,
-				Route: fleet.Route{Class: call.Class, Name: call.Route},
-			})
-		}
+	case "/tools", "/build":
+		return s.buildOperation(ctx, path, call, status.Installed, body)
 	}
 	return nil, errFixed
 }

@@ -41,9 +41,12 @@ var errExport = errors.New("unapproved locked export")
 // Files names entry inputs relative to the selected tree, including the lock.
 type BuildInputs struct {
 	Files                        []string
+	FileSHA256, Environment      map[string]string
 	Requisites                   []string // additional approved runtime roots in Store
 	lock, runnerSHA256           string
 	Store                        map[string]string
+	RegistrationSHA256           string
+	registration                 string
 	NixSHA256                    string // released nix-store executable
 	Nix, Devenv, Bash, Coreutils string
 }
@@ -116,6 +119,14 @@ func (s Exporter) Prepare(
 	defer func() { retErr = errors.Join(retErr, removeBuild(dir)) }()
 	if stageErr := s.stage(ctx, dir, binding, req, profile, policy, inputs.Files); stageErr != nil {
 		return result, stageErr
+	}
+	if inputs.FileSHA256 != nil {
+		for _, name := range inputs.Files {
+			data, readErr := os.ReadFile(filepath.Clean(filepath.Join(dir, "work", name)))
+			if readErr != nil || sum(data) != inputs.FileSHA256[name] {
+				return result, errors.Join(errExport, readErr)
+			}
+		}
 	}
 	inputs.lock = profile.Toolchain.Lock
 	if err = s.build(ctx, dir, release, inputs); err != nil {
@@ -197,7 +208,7 @@ func removeBuild(dir string) error {
 func approvedTool(req *pb.FleetRequest, cfg ft.ToolConfig) bool {
 	pins := req.GetPins()
 	return req.GetRequestId() != "" && pins.GetCodeRevision().GetCommit() != "" && pins.GetProfile() != "" &&
-		cfg.Project != "" && cfg.TrustDomain != "" && cfg.Entry == "devenv" && pins.GetToolEntry() == cfg.Entry &&
+		cfg.Project != "" && cfg.TrustDomain != "" && cfg.Entry == lockedToolEntry && pins.GetToolEntry() == cfg.Entry &&
 		cfg.LockSHA256 != "" && pins.GetLockSha256() == cfg.LockSHA256 && cfg.Runner.GetSha256() != "" && proto.Equal(pins.GetRunner(), cfg.Runner)
 }
 
@@ -682,11 +693,12 @@ func unpackMember(root *os.Root, header *tar.Header, reader io.Reader) error {
 }
 
 const (
-	execBits    = 0o111
-	privateDir  = 0o700
-	privateFile = 0o600
-	setEnv      = "--setenv"
-	shellFile   = "devenv-env"
+	lockedToolEntry = "devenv"
+	execBits        = 0o111
+	privateDir      = 0o700
+	privateFile     = 0o600
+	setEnv          = "--setenv"
+	shellFile       = "devenv-env"
 )
 
 func storeName(path string) bool {
@@ -703,6 +715,7 @@ func buildDevenv(ctx context.Context, dir string, release Runtime, seed BuildInp
 			return errExport
 		}
 	}
+	seed.registration = filepath.Join(filepath.Dir(filepath.Dir(release.Helper)), "share/orrery/fleet-registration")
 	db, err := seedStore(ctx, dir, seed)
 	if err != nil {
 		return err
@@ -731,11 +744,83 @@ func evaluate(dir string, seed BuildInputs, run func(io.Reader, ...string) ([]by
 		return errors.New("missing shell output")
 	}
 	query := []string{seed.Nix + "/bin/nix-store", "--query", "--requisites", output, seed.Bash, seed.Coreutils}
+	if len(seed.Environment) > 0 {
+		// Never export the raw shell (hooks, temporary paths, ambient variables)
+		// or a project-selected output. Require the pinned projection to be
+		// present in the evaluated shell and query only its approved roots.
+		snapshot, err = projectShell(snapshot, seed.Environment)
+		if err != nil {
+			return err
+		}
+		query = []string{seed.Nix + "/bin/nix-store", "--query", "--requisites", seed.Bash, seed.Coreutils}
+	}
 	paths, err := run(nil, slices.Concat(query, seed.Requisites)...)
 	if err != nil {
 		return err
 	}
 	return restrictStore(dir, seed, snapshot, strings.Fields(string(paths)))
+}
+
+func projectShell(snapshot []byte, environment map[string]string) ([]byte, error) {
+	if environment["PATH"] == "" {
+		return nil, errExport
+	}
+	lines := strings.Split(string(snapshot), "\n")
+	var result strings.Builder
+	for _, key := range slices.Sorted(maps.Keys(environment)) {
+		value := environment[key]
+		if strings.ContainsAny(value, "'\n") || key == "" || strings.ContainsAny(key, " =\n") {
+			return nil, errExport
+		}
+		assignment := key + "='" + value + "'"
+		if key == "PATH" {
+			if !containsTools(lines, value) {
+				return nil, errExport
+			}
+		} else if !slices.Contains(lines, assignment) {
+			return nil, errExport
+		}
+		result.WriteString(assignment + "\nexport " + key + "\n")
+	}
+	return []byte(result.String()), nil
+}
+
+func containsTools(lines []string, paths string) bool {
+	for _, line := range lines {
+		if len(line) > 6 && strings.HasPrefix(line, "PATH='") && strings.HasSuffix(line, "'") {
+			actual := strings.Split(line[6:len(line)-1], ":")
+			for _, path := range strings.Split(paths, ":") {
+				if !slices.Contains(actual, path) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func verifyCopiedNAR(ctx context.Context, dir, nix, nixDigest, target, expected string) error {
+	hash := sha256.New()
+	cmd, openErr := pinnedCommand(ctx, nix, nixDigest, []string{"--dump", target})
+	if openErr != nil {
+		return openErr
+	}
+	cmd.Dir = dir
+	cmd.Env = []string{
+		"HOME=" + dir,
+		"NIX_REMOTE=local",
+		"NIX_STATE_DIR=" + filepath.Join(dir, "state"),
+		"NIX_CONF_DIR=" + dir,
+	}
+	cmd.Stdout = hash
+	if err := runSeed(cmd); err != nil {
+		return fmt.Errorf("measure NAR %s: %w", target, err)
+	}
+	if fmt.Sprintf("%x", hash.Sum(nil)) != expected {
+		return fmt.Errorf("unapproved NAR %s: %w", target, errExport)
+	}
+	return nil
 }
 
 func seedStore(ctx context.Context, dir string, seed BuildInputs) ([]byte, error) {
@@ -753,31 +838,16 @@ func seedStore(ctx context.Context, dir string, seed BuildInputs) ([]byte, error
 		if err := copyObject(path, target); err != nil {
 			return nil, err
 		}
-		hash := sha256.New()
-		cmd, openErr := pinnedCommand(ctx, nix, seed.NixSHA256, []string{"--dump", target})
-		if openErr != nil {
-			return nil, openErr
-		}
-		cmd.Dir = dir
-		cmd.Env = []string{"HOME=" + dir}
-		cmd.Stdout = hash
-		if err := runSeed(cmd); err != nil {
-			return nil, fmt.Errorf("measure NAR %s: %w", path, err)
-		}
-		if fmt.Sprintf("%x", hash.Sum(nil)) != seed.Store[path] {
-			return nil, fmt.Errorf("unapproved NAR %s: %w", path, errExport)
+		if err := verifyCopiedNAR(ctx, dir, nix, seed.NixSHA256, target, seed.Store[path]); err != nil {
+			return nil, err
 		}
 	}
-	cmd, openErr := pinnedCommand(ctx, nix, seed.NixSHA256, append([]string{"--dump-db"}, paths...))
-	if openErr != nil {
-		return nil, openErr
+	if !immutableFile(seed.registration, false) {
+		return nil, errExport
 	}
-	defer cmd.ExtraFiles[0].Close()
-	cmd.Dir = dir
-	cmd.Env = []string{"HOME=" + dir}
-	db, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("read approved registrations: %w", err)
+	db, err := os.ReadFile(filepath.Clean(seed.registration))
+	if err != nil || sum(db) != seed.RegistrationSHA256 {
+		return nil, errors.Join(errExport, err)
 	}
 	return db, nil
 }

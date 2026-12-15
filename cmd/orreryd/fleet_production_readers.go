@@ -416,6 +416,9 @@ func productionController(
 			return filepath.Dir(filepath.Dir(path)), nil
 		},
 	}
+	if connections.Tools == nil {
+		connections.Tools = readers.fixedTools
+	}
 	out, err := NewControllerServices(
 		ctx,
 		state,

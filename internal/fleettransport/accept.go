@@ -340,3 +340,71 @@ func (x *exchange) refresh(ctx context.Context) (journalHead, error) {
 	x.Report.Released = head.release != nil
 	return head, nil
 }
+
+// ActiveGrant verifies the authenticated journal head without requiring a
+// completed tool closure. The caller supplies the durable preparation fence.
+func (read OwnerEvidence) ActiveGrant(fence *wire.Fence, route fleet.Route) (Grant, error) {
+	in := read.Intent
+	if in.CancelRequested || in.Route != route || !proto.Equal(in.Plan.Fence, fence) ||
+		!MatchesGrant(fence, in.Grant) || !linkedSourceGrant(in.Grant) || read.History.ValidateLinks() != nil ||
+		!proto.Equal(in.Grant.Request, read.History.Request) || len(read.Pins) != len(in.Grant.Request.Keys) {
+		return Grant{}, errStaleGrant
+	}
+	for _, pin := range read.Pins {
+		if !proto.Equal(pin, in.Grant.Request.Pins) {
+			return Grant{}, errStaleGrant
+		}
+	}
+	session := exchange{key: ownerKey(fence), Intent: Intent{Grant: in.Grant}}
+	head, err := session.scan(read.History.Records)
+	if err != nil || !head.active(in.Grant) {
+		return Grant{}, errStaleGrant
+	}
+	return in.Grant, nil
+}
+
+// BuildEvidence checks the recovered worker, local site, lease and live
+// journal before the final closure-bound execution plan can be assembled.
+func (a *DestinationAuthority) BuildEvidence(ctx context.Context, key Key) (OwnerEvidence, error) {
+	current := a.linkCheck()
+	if a.Evidence == nil || current == nil || !current() {
+		return OwnerEvidence{}, errWorkerAuthority
+	}
+	read, err := a.Evidence(ctx, key)
+	intent := read.Intent
+	if err != nil || !validIntentKey(key, intent) || !linkedSourceGrant(intent.Grant) ||
+		!supportedRequest(intent.Grant.Request) {
+		return OwnerEvidence{}, errWorkerAuthority
+	}
+	access, err := a.Site.Current(ctx, intent.Grant, intent.Route)
+	if err != nil || !a.matchesEvidence(access, read) {
+		return OwnerEvidence{}, errWorkerAuthority
+	}
+	latest, err := a.recheckEvidence(ctx, access, read, current)
+	if err != nil {
+		return OwnerEvidence{}, err
+	}
+	session := exchange{key: key, Intent: intent, JournalController: NewController(ControllerConfig{
+		Hooks: Hooks{Clock: a.Clock}, Checker: fleet.Constraints{},
+	})}
+	head, err := session.scan(latest.History.Records)
+	if err != nil || !session.workerLaunch(head, access) || !current() {
+		return OwnerEvidence{}, errWorkerAuthority
+	}
+	return latest, nil
+}
+
+// DeliveryFence reopens the promoted, still reserved execution. The worker
+// independently checks its bootstrap marker and live journal on every call.
+func DeliveryFence(ctx context.Context, root string, grant Grant, route fleet.Route) (*wire.Fence, error) {
+	key := Key{RequestID: grant.Request.GetRequestId(), AttemptID: grant.Attempt.GetRecordId()}
+	if privateDirectory(root, false) != nil || key.RequestID == "" || key.AttemptID == "" {
+		return nil, errStaleGrant
+	}
+	in, rev, err := (intentFiles{root}).Load(ctx, key)
+	if err != nil || rev == 0 || !in.stageable() || !sameGrant(in.Grant, grant) || in.Route != route ||
+		in.Plan.Manifest.GetTool() == nil {
+		return nil, errStaleGrant
+	}
+	return in.Plan.Fence, nil
+}
