@@ -273,3 +273,24 @@ func TestDrainedAndAnsweredReplay(t *testing.T) {
 		t.Fatal("exit was not final")
 	}
 }
+
+func TestSteerOnlyRetiresOpenItemsOfItsOwnTurn(t *testing.T) {
+	p, d := open(t)
+	must(t, d.Prompt("p1", "first"))
+	feed(t, p, d, accepted)
+	const delta = `{"method":"item/agentMessage/delta","params":{"turnId":"t1","itemId":"m1","delta":"part"}}`
+	const user = `{"method":"item/started","params":{"turnId":"t1","item":{"type":"userMessage","id":"u"}}}`
+	feed(t, p, d, delta)
+	feed(t, p, d, final)
+	feed(t, p, d, `{"method":"item/reasoning/summaryTextDelta","params":{"turnId":"t1","itemId":"r","delta":"part"}}`)
+	if got := feed(t, p, d, strings.Replace(user, "t1", "other", 1)); len(got) != 0 {
+		t.Fatalf("other turn retired items: %v", got)
+	}
+	want := []session.Event{session.TextAbandoned{MessageID: "r"}}
+	if got := feed(t, p, d, user); !reflect.DeepEqual(got, want) {
+		t.Fatalf("at boundary: %v", got)
+	}
+	if got := feed(t, p, d, user); len(got) != 0 {
+		t.Fatalf("repeated boundary: %v", got)
+	}
+}

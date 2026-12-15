@@ -45,6 +45,14 @@ type TextDelta struct {
 
 func (TextDelta) isEvent() {}
 
+// TextAbandoned retires an unfinished main-thread item without publishing
+// a finished block. The provider gives the whole item a unique message ID.
+type TextAbandoned struct {
+	MessageID string
+}
+
+func (TextAbandoned) isEvent() {}
+
 // ThinkingDelta is one streamed piece of thinking, keyed the same way as TextDelta.
 type ThinkingDelta struct {
 	MessageID       string

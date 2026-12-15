@@ -74,6 +74,7 @@ func (d *Driver) notification(msg envelope, raw []byte) []session.Event {
 		if note.Turn.ID == "" {
 			return unknown(raw, fmt.Errorf("codex: %s without a turn id", msg.Method))
 		}
+		d.state(note.Turn.ID)
 		return d.activate(note.Turn.ID)
 	case "turn/completed":
 		if !d.validEnd(note.Turn) {
@@ -84,8 +85,10 @@ func (d *Driver) notification(msg envelope, raw []byte) []session.Event {
 		}
 		return d.finish(note.Turn)
 	case "item/agentMessage/delta":
+		d.turns[note.TurnID].stream(note.ItemID)
 		return []session.Event{session.TextDelta{MessageID: note.ItemID, Text: note.Delta}}
 	case "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
+		d.turns[note.TurnID].stream(note.ItemID)
 		return []session.Event{session.ThinkingDelta{MessageID: note.ItemID, Text: note.Delta}}
 	case "item/started", "item/completed":
 		return d.itemEvents(note, msg.Method == "item/completed", raw)
@@ -239,13 +242,19 @@ func (d *Driver) itemEvents(note notification, done bool, raw []byte) []session.
 	value := note.Item
 	switch value.Type {
 	case userMessage:
-		return d.accept(note.TurnID, value.ClientID)
+		var retired []session.Event
+		if current := d.turns[note.TurnID]; current != nil && !done {
+			retired = current.abandon()
+		}
+		return append(retired, d.accept(note.TurnID, value.ClientID)...)
 	case agentMessage, "plan":
 		if !done {
 			return nil
 		}
 		if value.Type == agentMessage {
-			d.state(note.TurnID).message(value)
+			current := d.state(note.TurnID)
+			current.closeStream(value.ID)
+			current.message(value)
 		}
 		return []session.Event{
 			session.Block{Kind: session.BlockText, Role: assistant, MessageID: value.ID, Text: value.Text},
@@ -253,6 +262,9 @@ func (d *Driver) itemEvents(note notification, done bool, raw []byte) []session.
 	case "reasoning":
 		if !done {
 			return nil
+		}
+		if current := d.turns[note.TurnID]; current != nil {
+			current.closeStream(value.ID)
 		}
 		return value.reasoning()
 	case "contextCompaction":

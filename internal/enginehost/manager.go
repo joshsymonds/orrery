@@ -2372,7 +2372,14 @@ func (m *Manager) replayCalls(
 	if err != nil {
 		return "", fmt.Errorf("read blocking of session %s: %w", id, err)
 	}
-	reply := m.replay(live, rec, lines)
+	reply, retired := m.replay(live, rec, lines)
+	// Older controllers could leave an abandoned item in engine_text. Reconcile
+	// just those rows, without replaying any event or touching current streams.
+	if len(retired) > 0 {
+		if err := m.writer.Commit(ctx, id, retired...); err != nil {
+			return "", fmt.Errorf("retire abandoned text of session %s: %w", id, err)
+		}
+	}
 	m.mu.Lock()
 	m.restoreCallsLocked(live, stored, m.now())
 	m.mu.Unlock()
@@ -2486,16 +2493,20 @@ func restoredTracker(seeds []callSeed, now time.Time) callTracker {
 	return tracker
 }
 
-// replay runs the replayed lines through noteEvent and rec, with rec's ops discarded, and returns the reply the lines
-// leave: the text of the last finished main-conversation block after the last turn's end.
-func (m *Manager) replay(live *liveSession, rec *recorder, lines []session.Line) string {
+// replay rebuilds state without writing history. It returns the last finished
+// main-conversation text since turn end and any abandoned item deletions.
+func (m *Manager) replay(live *liveSession, rec *recorder, lines []session.Line) (string, []store.EngineOp) {
 	reply := ""
+	var retired []store.EngineOp
 	for _, line := range lines {
 		for _, event := range line.Events {
 			if !m.noteEvent(live, event, false).record {
 				continue
 			}
-			rec.ops(event)
+			ops := rec.ops(event)
+			if _, abandoned := event.(session.TextAbandoned); abandoned {
+				retired = append(retired, ops...)
+			}
 			if text, ok := mainText(event); ok {
 				reply = text
 			}
@@ -2504,7 +2515,7 @@ func (m *Manager) replay(live *liveSession, rec *recorder, lines []session.Line)
 			}
 		}
 	}
-	return reply
+	return reply, retired
 }
 
 // markWorking records a waiting row working with no question when the replay left no request open, since the holder's

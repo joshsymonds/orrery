@@ -21,10 +21,35 @@ const (
 // responses identify that turn even when item/completed omits the user item.
 type turn struct {
 	prompts   []string
+	streaming []string
 	answer    string
 	final     bool
 	failure   turnError
 	compacted bool
+}
+
+// Codex can accept a steer while the interrupted answer is still streaming.
+// The user item marks when that input actually enters the conversation.
+// Retire only items still unfinished in this turn at that boundary.
+func (t *turn) stream(id string) {
+	if t != nil && id != "" && !slices.Contains(t.streaming, id) {
+		t.streaming = append(t.streaming, id)
+	}
+}
+
+func (t *turn) closeStream(id string) {
+	if i := slices.Index(t.streaming, id); i >= 0 {
+		t.streaming = slices.Delete(t.streaming, i, i+1)
+	}
+}
+
+func (t *turn) abandon() []session.Event {
+	var events []session.Event
+	for _, id := range t.streaming {
+		events = append(events, session.TextAbandoned{MessageID: id})
+	}
+	t.streaming = nil
+	return events
 }
 
 type turnError struct {
