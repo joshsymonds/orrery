@@ -17,7 +17,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	ft "github.com/joshsymonds/orrery/internal/fleettransport"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 	"github.com/joshsymonds/orrery/internal/hosts"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // SpotServices joins the launcher and origin service connections. Deployment
@@ -100,7 +102,7 @@ func (s protectedSpot) binding(ctx context.Context, w fleet.Authority) (ft.SpotB
 	b, origin, err := s.Deployment(ctx, w.Snapshot())
 	class := s.Provider.Class
 	if err != nil || !b.Valid() || !fleetinventory.SameBinding(b.Worker, w) ||
-		b.Controller.Name != s.state.Controller || origin.Controller || !fleetinventory.Pinned(origin) ||
+		b.Controller.Name != s.state.Controller || origin.Controller || !origin.OriginPC || !fleetinventory.Pinned(origin) ||
 		!proto.Equal(b.Origin, origin.Machine) || !slices.Contains(class.Reach, origin.Name) ||
 		b.Host != strings.ReplaceAll(class.Address, "{name}", w.Name) || b.Route.Class != class.Name {
 		return ft.SpotBinding{}, fleet.ErrCapacityUnavailable
@@ -147,4 +149,88 @@ func (s protectedSpot) exchange(ctx context.Context, in ft.Execution, ep ft.Endp
 		}
 		return send(stream)
 	})
+}
+
+// spotDeployment joins a live attempt to the original occurrence and
+// authenticated machines. The builder's historical fence is never a grant.
+func (p *productionReaders) spotDeployment(ctx context.Context, b ft.SpotBinding) (fleetinstall.Deployment, error) {
+	var none fleetinstall.Deployment
+	history, err := p.state.Store.ReadFleetHistory(ctx, b.Fence.RequestId)
+	if err != nil || !proto.Equal(history.Request.GetOrigin(), b.Origin) {
+		return none, fleet.ErrStaleRuling
+	}
+	owner, _ := store.FleetOwner(history)
+	if !ft.MatchesGrant(b.Fence, ft.GrantAt(history, owner)) {
+		return none, fleet.ErrStaleRuling
+	}
+	intent, err := ft.ManagedIntent(filepath.Join(p.state.StateDir, "fleet"))(ctx, b.Fence)
+	if err != nil || intent.Route != b.Route || !proto.Equal(intent.Grant.Request, history.Request) {
+		return none, fleet.ErrStaleRuling
+	}
+	approval, err := p.approval(ctx, history.Request)
+	if err != nil {
+		return none, err
+	}
+	origin, _, err := p.origin(ctx, approval.Checkout.Host)
+	if err != nil || !proto.Equal(origin.Machine, b.Origin) || !slices.Contains(p.spot.Provider.Class.Reach, origin.Name) {
+		return none, fleet.ErrCapacityUnavailable
+	}
+	policy, err := p.policy(ctx, p.accepted.Runtime.Commit)
+	if err != nil || !fleetinventory.SameBinding(policy.Controller, b.Controller) {
+		return none, fleet.ErrCapacityUnavailable
+	}
+	controller, err := p.state.Hosts.Host(p.state.Controller)
+	if err != nil || !sameMachine(ctx, controller, b.Controller) {
+		return none, fleet.ErrCapacityUnavailable
+	}
+	for _, site := range policy.Sites {
+		ep := site.Endpoint
+		if p.spotConfigured(ep) && fleetinventory.SameBinding(ep.Host, b.Worker) && ep.SSHHost == b.Host &&
+			site.Measurement.Expected.ServiceIdentity == b.DestinationService {
+			return site.Measurement, nil
+		}
+	}
+	return none, fleet.ErrCapacityUnavailable
+}
+
+func (p *productionReaders) observeSpot(ctx context.Context, id string, worker fleet.Authority) (*wire.Fence, fleetinstall.ServiceReader, error) {
+	var none fleetinstall.ServiceReader
+	route, err := p.spot.Current(ctx, worker)
+	if err != nil || route == nil {
+		return nil, none, fleet.ErrCapacityUnavailable
+	}
+	b, err := route.Binding(ctx)
+	if err != nil || b.Fence.RequestId != id || !fleetinventory.SameBinding(b.Worker, worker) {
+		return nil, none, fleet.ErrStaleRuling
+	}
+	deployment, err := p.spotDeployment(ctx, b)
+	if err != nil {
+		return nil, none, err
+	}
+	reader := fleetinstall.ServiceReader{
+		Root: p.root, Controller: p.state.Controller, Now: p.state.Clock.Now,
+		Deployment: func(name string) (fleetinstall.Deployment, error) {
+			if name != b.Worker.Name {
+				return fleetinstall.Deployment{}, fleet.ErrCapacityUnavailable
+			}
+			return p.spotDeployment(ctx, b)
+		},
+		Authenticate: func() (fleetinstall.ServicePeer, bool) {
+			_, err := route.Pin(ctx, b.Host, b.Worker)
+			return deployment.Expected, err == nil
+		},
+		Runtime: func(call context.Context) (fleet.ExecutionPins, error) {
+			release, err := p.runtime.Verify(call, p.accepted.Runtime.Commit)
+			if err != nil {
+				return fleet.ExecutionPins{}, err
+			}
+			policy, err := p.policy(call, release.Commit)
+			if err != nil {
+				return fleet.ExecutionPins{}, err
+			}
+			release.Pins.Policy, release.Pins.Capabilities, err = policy.Pins()
+			return release.Pins, err
+		},
+	}
+	return proto.CloneOf(b.Fence), reader, nil
 }

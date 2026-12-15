@@ -493,3 +493,12 @@ func (r *SpotRoute) scopedSSH(client fleettransport.SpotSSH) fleettransport.Spot
 	}
 	return client
 }
+
+// Binding returns a snapshot of the public session data after rechecking
+// launcher custody. A retained snapshot cannot authorize a later dial.
+func (r *SpotRoute) Binding(ctx context.Context) (fleettransport.SpotBinding, error) {
+	if _, err := r.Pin(ctx, r.binding.Host, r.binding.Worker); err != nil {
+		return fleettransport.SpotBinding{}, err
+	}
+	return r.binding.Snapshot(), nil
+}
