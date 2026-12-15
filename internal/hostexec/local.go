@@ -26,6 +26,8 @@ type Local struct {
 	Orrery string
 	// Environ is the environment git runs in, before call.Env is appended to it. Nil is the process's own environment.
 	Environ []string
+	// WorktreeLocked, when set, observes a command under the repository lock before git starts.
+	WorktreeLocked func(context.Context, GitCall)
 }
 
 // Compile-time check that *Local is a Host.
@@ -39,15 +41,22 @@ func NewLocal() *Local {
 // Git runs git -C call.Dir call.Args... with argv and no shell, in the host's environment plus call.Env. It feeds
 // call.Stdin to git and captures git's stdout and stderr. A Remote call disables git's prompt, runs in a process group
 // of its own, and has that group killed when ctx ends. A non-zero exit or a kill returns a *GitError; a git that could
-// not start returns a wrapped error that is not one. A git worktree command that changes a repository's worktrees runs
+// not start returns a wrapped error that is not one. A git worktree command that lists or changes worktrees runs
 // under that repository's worktree lock (see lockWorktrees).
 func (l *Local) Git(ctx context.Context, call GitCall) ([]byte, error) {
-	if !changesWorktrees(call.Args) {
+	mode := syscall.LOCK_EX
+	if len(call.Args) >= 2 && call.Args[0] == "worktree" && call.Args[1] == "list" {
+		// An add can leave commondir empty until it finishes writing the registration.
+		mode = syscall.LOCK_SH
+	} else if !changesWorktrees(call.Args) {
 		return runGit(ctx, l.Environ, call)
 	}
-	unlock, err := lockWorktrees(call.Dir)
+	unlock, err := lockWorktrees(call.Dir, mode)
 	if err != nil {
 		return nil, err
+	}
+	if l.WorktreeLocked != nil {
+		l.WorktreeLocked(ctx, call)
 	}
 	out, err := runGit(ctx, l.Environ, call)
 	if unlockErr := unlock(); unlockErr != nil {
@@ -109,10 +118,10 @@ func changesWorktrees(args []string) bool {
 // lockWorktrees takes the lock that runs the commands changing the worktrees of the repository at dir one at a time, and
 // returns its release. git creates .git/worktrees for an add and removes it once its last worktree is removed, so an add
 // that runs beside a remove can find the directory gone between the two and fail with "could not create directory of
-// '.git/worktrees/<name>'". The lock is an exclusive flock on a file in the temporary directory named by a hash of dir's
-// absolute path, so it holds across every process of this user on this machine, and the kernel releases it when its
-// holder exits. Closing the file releases it. Every caller names the repository itself as dir.
-func lockWorktrees(dir string) (func() error, error) {
+// '.git/worktrees/<name>'". The flock is shared for lists and exclusive for changes. Its file in the temporary
+// directory is named by a hash of dir's absolute path, so it holds across every process of this user on this machine.
+// Closing the file or exiting releases it. Every caller names the repository itself as dir.
+func lockWorktrees(dir string, mode int) (func() error, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: worktree lock of %s: %w", dir, err)
@@ -123,7 +132,7 @@ func lockWorktrees(dir string) (func() error, error) {
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: worktree lock of %s: %w", dir, err)
 	}
-	if err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+	if err = syscall.Flock(int(file.Fd()), mode); err != nil {
 		return nil, errors.Join(fmt.Errorf("hostexec: worktree lock of %s: %w", dir, err), file.Close())
 	}
 	return func() error {
@@ -183,12 +192,17 @@ func (*Local) ReadFile(_ context.Context, path string) ([]byte, error) {
 
 // ReadRooted reads the regular file name inside root through an os.Root. A symlink, and any file that is not regular,
 // fails with an error matching ErrNotRegular.
-func (*Local) ReadRooted(_ context.Context, root, name string) ([]byte, error) {
+func (l *Local) ReadRooted(_ context.Context, root, name string) ([]byte, error) {
+	return l.ReadRootedLimit(root, name, 0)
+}
+
+// ReadRootedLimit reads as ReadRooted does, refusing a file that exceeds a nonzero limit.
+func (*Local) ReadRootedLimit(root, name string, limit uint32) ([]byte, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: open root: %w", err)
 	}
-	data, err := readRegularIn(dir, name)
+	data, err := readRegularIn(dir, name, limit)
 	if closeErr := dir.Close(); closeErr != nil {
 		return nil, errors.Join(err, fmt.Errorf("hostexec: close root: %w", closeErr))
 	}
@@ -197,7 +211,7 @@ func (*Local) ReadRooted(_ context.Context, root, name string) ([]byte, error) {
 
 // readRegularIn reads the regular file name in root. It checks the name with Lstat, so a symlink is refused, then opens
 // it and checks that the open file is the one it checked, so a name swapped for a symlink in between is refused too.
-func readRegularIn(root *os.Root, name string) ([]byte, error) {
+func readRegularIn(root *os.Root, name string, limit uint32) ([]byte, error) {
 	before, err := root.Lstat(name)
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: stat %s: %w", name, err)
@@ -209,7 +223,7 @@ func readRegularIn(root *os.Root, name string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: open %s: %w", name, err)
 	}
-	data, err := readOpened(file, before)
+	data, err := readOpened(file, before, limit)
 	if closeErr := file.Close(); closeErr != nil {
 		return nil, errors.Join(err, fmt.Errorf("hostexec: close %s: %w", name, closeErr))
 	}
@@ -217,7 +231,7 @@ func readRegularIn(root *os.Root, name string) ([]byte, error) {
 }
 
 // readOpened reads the open file that must be the file before describes, and is regular.
-func readOpened(file *os.File, before fs.FileInfo) ([]byte, error) {
+func readOpened(file *os.File, before fs.FileInfo, limit uint32) ([]byte, error) {
 	after, err := file.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: stat open file: %w", err)
@@ -225,7 +239,14 @@ func readOpened(file *os.File, before fs.FileInfo) ([]byte, error) {
 	if !os.SameFile(before, after) || !after.Mode().IsRegular() {
 		return nil, fmt.Errorf("%w: %s changed as it was opened", ErrNotRegular, file.Name())
 	}
-	data, err := io.ReadAll(file)
+	var reader io.Reader = file
+	if limit != 0 {
+		reader = io.LimitReader(file, int64(limit)+1)
+	}
+	data, err := io.ReadAll(reader)
+	if limit != 0 && int64(len(data)) > int64(limit) {
+		return nil, errors.New("hostexec: file exceeds read limit")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: read %s: %w", file.Name(), err)
 	}

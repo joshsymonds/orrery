@@ -214,6 +214,13 @@ func TestHostexecLocalFiles(t *testing.T) {
 		if err := os.Mkdir(filepath.Join(root, "dir"), 0o700); err != nil {
 			t.Fatalf("mkdir: %v", err)
 		}
+		const length = uint32(len("contents"))
+		if _, err := local.ReadRootedLimit(root, "file", length-1); err == nil {
+			t.Fatal("bounded read accepted an oversized file")
+		}
+		if _, err := local.ReadRootedLimit(root, "file", length); err != nil {
+			t.Fatalf("bounded read refused the exact limit: %v", err)
+		}
 		got, err := local.ReadRooted(t.Context(), root, "file")
 		if err != nil {
 			t.Fatalf("ReadRooted of a regular file: %v", err)

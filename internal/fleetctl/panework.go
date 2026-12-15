@@ -109,6 +109,12 @@ func (k *Keeper) Call(ctx context.Context, host string, work *fleetv1.Work) (*fl
 	if startctx.Starting(ctx) {
 		return nil, k.refuseStart(host, workKindName(work))
 	}
+	// Conversation images are bounded, rooted host reads. Keep their bytes
+	// off the persistent pane queue and leave other file operations private.
+	file := work.GetFile().GetFile()
+	if file.GetOperation() == fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED && file.GetMaxBytes() != 0 {
+		return k.CallHost(ctx, host, work)
+	}
 	kind, body, err := encodeWork(work)
 	if err != nil {
 		return nil, fmt.Errorf("call on %s: %w", host, err)
