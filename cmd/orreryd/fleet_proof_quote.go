@@ -49,13 +49,13 @@ type SpotQuote struct {
 // spotOfferingReply is the restricted output of quoteOffering. The script
 // reduces AWS output to these fields and nothing else.
 type spotOfferingReply struct {
-	Class        string   `json:"Class"`
-	InstanceType string   `json:"InstanceType"`
-	Region       string   `json:"Region"`
-	Zone         string   `json:"Zone"`
-	Offerings    int      `json:"Offerings"`
-	PriceAt      string   `json:"PriceAt"`
-	Prices       []string `json:"Prices"`
+	Class        string   `json:"class"`
+	InstanceType string   `json:"instanceType"`
+	Region       string   `json:"region"`
+	Zone         string   `json:"zone"`
+	Offerings    int      `json:"offerings"`
+	PriceAt      string   `json:"priceAt"`
+	Prices       []string `json:"prices"`
 }
 
 // quoteOffering reads whether the exact instance type is offered in the zone,
@@ -68,7 +68,7 @@ jq -ce --arg c "$class" --arg t "$type" --arg r "$region" --arg z "$zone" --argj
  ([$offered.InstanceTypeOfferings[]? | select(.InstanceType==$t and .Location==$z)] | length) as $offers
  | [$history.SpotPriceHistory[]? | select(.InstanceType==$t and .AvailabilityZone==$z and .ProductDescription=="Linux/UNIX")] as $rows
  | ([$rows[].Timestamp] | max) as $at
- | {Class:$c, InstanceType:$t, Region:$r, Zone:$z, Offerings:$offers, PriceAt:($at // ""), Prices:([$rows[] | select(.Timestamp==$at) | .SpotPrice] | unique)}
+ | {class:$c, instanceType:$t, region:$r, zone:$z, offerings:$offers, priceAt:($at // ""), prices:([$rows[] | select(.Timestamp==$at) | .SpotPrice] | unique)}
 '
 `
 
@@ -84,6 +84,69 @@ func permittedOffering(sel ExerciseSelection, want SpotOffering) bool {
 		slices.Contains(p.InstanceTypes, want.InstanceType) &&
 		(len(p.Regions) == 0 || slices.Contains(p.Regions, want.Region)) &&
 		(len(p.Zones) == 0 || slices.Contains(p.Zones, want.Zone))
+}
+
+// checkVacantBudget refuses unless the class has no unterminated instance and
+// the monthly budget matches the class and has a positive remaining balance.
+func (a spotAuthority) checkVacantBudget(sample spotSample) error {
+	for _, box := range sample.Boxes {
+		if box.State != phaseTerminated {
+			return refuse("class is occupied; a quote is taken only before an instance exists")
+		}
+	}
+	limit, limitErr := strconv.ParseFloat(sample.Limit, 64)
+	spent, spentErr := strconv.ParseFloat(sample.Spent, 64)
+	if limitErr != nil || spentErr != nil || limit != a.budget || !(spent >= 0) || math.IsInf(spent, 0) ||
+		!(limit-spent > 0) {
+		return refuse("monthly budget does not match the class or has no remaining balance")
+	}
+	return nil
+}
+
+// checkOfferingReply refuses unless the reply names exactly the requested
+// class, zone and instance type, with one offering and one price value.
+func checkOfferingReply(reply spotOfferingReply, class string, want SpotOffering) error {
+	if reply.Class != class {
+		return refuse("offering reply names another class")
+	}
+	if reply.Region != want.Region || reply.Zone != want.Zone {
+		return refuse("offering reply names another zone")
+	}
+	if reply.InstanceType != want.InstanceType {
+		return refuse("offering reply names another instance type")
+	}
+	switch reply.Offerings {
+	case 0:
+		return refuse("offering unavailable in zone")
+	case 1:
+	default:
+		return refuse("offering ambiguous in zone")
+	}
+	switch len(reply.Prices) {
+	case 0:
+		return refuse("no spot price for offering")
+	case 1:
+		return nil
+	default:
+		return refuse("ambiguous spot price at latest timestamp")
+	}
+}
+
+// parseOfferingPrice returns the one quoted price and its market timestamp. The
+// price must be positive, finite and within the approved hourly limit.
+func parseOfferingPrice(reply spotOfferingReply, limit float64) (float64, time.Time, error) {
+	price, parseErr := strconv.ParseFloat(reply.Prices[0], 64)
+	if parseErr != nil || !(price > 0) || math.IsInf(price, 0) {
+		return 0, time.Time{}, refuse("invalid spot price")
+	}
+	if price > limit {
+		return 0, time.Time{}, refuse("spot price above the approved hourly limit")
+	}
+	priceAt, timeErr := time.Parse(time.RFC3339Nano, reply.PriceAt)
+	if timeErr != nil {
+		return 0, time.Time{}, refuse("spot price timestamp missing or invalid")
+	}
+	return price, priceAt, nil
 }
 
 // Quote reads the exact authorized offering and its spot price through the
@@ -105,16 +168,8 @@ func (a spotAuthority) Quote(ctx context.Context, sel *ExerciseSelection, want S
 	if err != nil {
 		return none, fmt.Errorf("%w: occupancy read failed: %w", errOfferingRefused, err)
 	}
-	for _, box := range sample.Boxes {
-		if box.State != phaseTerminated {
-			return none, refuse("class is occupied; a quote is taken only before an instance exists")
-		}
-	}
-	limit, limitErr := strconv.ParseFloat(sample.Limit, 64)
-	spent, spentErr := strconv.ParseFloat(sample.Spent, 64)
-	if limitErr != nil || spentErr != nil || limit != a.budget || !(spent >= 0) || math.IsInf(spent, 0) ||
-		!(limit-spent > 0) {
-		return none, refuse("monthly budget does not match the class or has no remaining balance")
+	if err := a.checkVacantBudget(sample); err != nil {
+		return none, err
 	}
 	data, err := a.Host.Command(ctx, hostexec.CommandCall{Argv: quoteArgv(a.Class.Name, want)})
 	if err != nil {
@@ -127,39 +182,12 @@ func (a spotAuthority) Quote(ctx context.Context, sel *ExerciseSelection, want S
 	if json.Unmarshal(data, &reply) != nil {
 		return none, refuse("offering reply malformed")
 	}
-	if reply.Class != a.Class.Name {
-		return none, refuse("offering reply names another class")
+	if err := checkOfferingReply(reply, a.Class.Name, want); err != nil {
+		return none, err
 	}
-	if reply.Region != want.Region || reply.Zone != want.Zone {
-		return none, refuse("offering reply names another zone")
-	}
-	if reply.InstanceType != want.InstanceType {
-		return none, refuse("offering reply names another instance type")
-	}
-	switch reply.Offerings {
-	case 0:
-		return none, refuse("offering unavailable in zone")
-	case 1:
-	default:
-		return none, refuse("offering ambiguous in zone")
-	}
-	switch len(reply.Prices) {
-	case 0:
-		return none, refuse("no spot price for offering")
-	case 1:
-	default:
-		return none, refuse("ambiguous spot price at latest timestamp")
-	}
-	price, parseErr := strconv.ParseFloat(reply.Prices[0], 64)
-	if parseErr != nil || !(price > 0) || math.IsInf(price, 0) {
-		return none, refuse("invalid spot price")
-	}
-	if price > sel.Limits.MaxHourlyUSD {
-		return none, refuse("spot price above the approved hourly limit")
-	}
-	priceAt, timeErr := time.Parse(time.RFC3339Nano, reply.PriceAt)
-	if timeErr != nil {
-		return none, refuse("spot price timestamp missing or invalid")
+	price, priceAt, err := parseOfferingPrice(reply, sel.Limits.MaxHourlyUSD)
+	if err != nil {
+		return none, err
 	}
 	return SpotQuote{
 		Class:      a.Class.Name,

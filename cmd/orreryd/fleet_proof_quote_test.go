@@ -36,8 +36,8 @@ func (h *quoteHost) Command(ctx context.Context, c hostexec.CommandCall) ([]byte
 	switch {
 	case slices.Equal(c.Argv, []string{"bash", "-c", describeSpot, "spot-observe", quoteClass().Name}):
 		return json.Marshal(h.sample)
-	case slices.Equal(c.Argv, quoteArgv(quoteClass().Name, quotePrimary)) ||
-		slices.Equal(c.Argv, quoteArgv(quoteClass().Name, quoteFallback)):
+	case slices.Equal(c.Argv, quoteArgv(quoteClass().Name, quotePrimary())) ||
+		slices.Equal(c.Argv, quoteArgv(quoteClass().Name, quoteFallback())):
 		if h.onOffer != nil {
 			h.onOffer()
 		}
@@ -56,10 +56,13 @@ func (h *quoteHost) Launch(context.Context, hostexec.Launch) (hostexec.Held, err
 	return nil, errors.New("launch refused")
 }
 
-var (
-	quotePrimary  = SpotOffering{InstanceType: "m8a.large", Region: "us-west-2", Zone: "us-west-2a"}
-	quoteFallback = SpotOffering{InstanceType: "m8a.xlarge", Region: "us-west-2", Zone: "us-west-2a"}
-)
+func quotePrimary() SpotOffering {
+	return SpotOffering{InstanceType: "m8a.large", Region: "us-west-2", Zone: "us-west-2a"}
+}
+
+func quoteFallback() SpotOffering {
+	return SpotOffering{InstanceType: "m8a.xlarge", Region: "us-west-2", Zone: "us-west-2a"}
+}
 
 func quoteClass() hosts.Class {
 	return hosts.Class{
@@ -94,7 +97,7 @@ func newQuoteRig(t *testing.T) *quoteRig {
 		Limits:   DisposableLimits{MaxInstances: 1, MaxHourlyUSD: 0.10},
 		Launcher: LauncherPrivate,
 		Placement: PlacementSelection{
-			InstanceTypes: []string{quotePrimary.InstanceType, quoteFallback.InstanceType},
+			InstanceTypes: []string{quotePrimary().InstanceType, quoteFallback().InstanceType},
 			Regions:       []string{"us-west-2"},
 			Zones:         []string{"us-west-2a"},
 		},
@@ -111,7 +114,7 @@ func newQuoteRig(t *testing.T) *quoteRig {
 		spotSource: spotSource{Class: quoteClass(), MaxAge: time.Minute},
 		budget:     5,
 	}
-	r.offer(quotePrimary, func(reply *spotOfferingReply) {})
+	r.offer(quotePrimary(), func(*spotOfferingReply) {})
 	return r
 }
 
@@ -167,11 +170,11 @@ func requireRefused(t *testing.T, err error, reason string) {
 func TestFleetR12_ExerciseQuote(t *testing.T) {
 	t.Run("vacant", func(t *testing.T) {
 		r := newQuoteRig(t)
-		quote, err := r.quote(quotePrimary)
+		quote, err := r.quote(quotePrimary())
 		if err != nil {
 			t.Fatal(err)
 		}
-		if quote.HourlyUSD != 0.042 || quote.Offering != quotePrimary || quote.Class != "gates" {
+		if quote.HourlyUSD != 0.042 || quote.Offering != quotePrimary() || quote.Class != "gates" {
 			t.Fatalf("quote = %+v", quote)
 		}
 		if quote.Provenance != r.sel.Provenance || quote.Seal == "" || quote.Evidence == nil ||
@@ -181,110 +184,113 @@ func TestFleetR12_ExerciseQuote(t *testing.T) {
 		if !quote.Freshness.Authenticated || !quote.Freshness.ValidUntil.Equal(r.clock.Add(time.Minute)) {
 			t.Fatalf("freshness = %+v", quote.Freshness)
 		}
-		r.requireReadOnly(quotePrimary, 2)
+		r.requireReadOnly(quotePrimary(), 2)
 	})
 
 	t.Run("authorized-fallback", func(t *testing.T) {
 		r := newQuoteRig(t)
-		r.offer(quoteFallback, func(reply *spotOfferingReply) { reply.Prices = []string{"0.0610"} })
-		quote, err := r.quote(quoteFallback)
+		r.offer(quoteFallback(), func(reply *spotOfferingReply) { reply.Prices = []string{"0.0610"} })
+		quote, err := r.quote(quoteFallback())
 		if err != nil {
 			t.Fatal(err)
 		}
-		if quote.Offering.InstanceType != quoteFallback.InstanceType || quote.HourlyUSD != 0.061 {
+		if quote.Offering.InstanceType != quoteFallback().InstanceType || quote.HourlyUSD != 0.061 {
 			t.Fatalf("fallback quote = %+v", quote)
 		}
-		r.requireReadOnly(quoteFallback, 2)
+		r.requireReadOnly(quoteFallback(), 2)
 	})
 
 	t.Run("occupied", func(t *testing.T) {
 		r := newQuoteRig(t)
-		r.host.sample.Boxes = []spotBox{{Region: "us-west-2", Name: "gates-1", Instance: "i-1", Token: "t", State: "running", Market: "spot", Price: "0.04"}}
-		_, err := r.quote(quotePrimary)
+		r.host.sample.Boxes = []spotBox{{
+			Region: "us-west-2", Name: "gates-1", Instance: "i-1", Token: "t",
+			State: "running", Market: "spot", Price: "0.04",
+		}}
+		_, err := r.quote(quotePrimary())
 		requireRefused(t, err, "occupied")
-		r.requireReadOnly(quotePrimary, 1)
+		r.requireReadOnly(quotePrimary(), 1)
 	})
 
 	t.Run("wrong-class", func(t *testing.T) {
 		r := newQuoteRig(t)
-		r.offer(quotePrimary, func(reply *spotOfferingReply) { reply.Class = "other-class" })
-		_, err := r.quote(quotePrimary)
+		r.offer(quotePrimary(), func(reply *spotOfferingReply) { reply.Class = "other-class" })
+		_, err := r.quote(quotePrimary())
 		requireRefused(t, err, "another class")
-		r.requireReadOnly(quotePrimary, 2)
+		r.requireReadOnly(quotePrimary(), 2)
 	})
 
 	t.Run("wrong-zone", func(t *testing.T) {
 		r := newQuoteRig(t)
-		r.offer(quotePrimary, func(reply *spotOfferingReply) { reply.Zone = "us-west-2b" })
-		_, err := r.quote(quotePrimary)
+		r.offer(quotePrimary(), func(reply *spotOfferingReply) { reply.Zone = "us-west-2b" })
+		_, err := r.quote(quotePrimary())
 		requireRefused(t, err, "another zone")
-		r.requireReadOnly(quotePrimary, 2)
+		r.requireReadOnly(quotePrimary(), 2)
 	})
 
 	t.Run("unavailable", func(t *testing.T) {
 		r := newQuoteRig(t)
-		r.offer(quotePrimary, func(reply *spotOfferingReply) { reply.Offerings = 0 })
-		_, err := r.quote(quotePrimary)
+		r.offer(quotePrimary(), func(reply *spotOfferingReply) { reply.Offerings = 0 })
+		_, err := r.quote(quotePrimary())
 		requireRefused(t, err, "unavailable in zone")
-		r.requireReadOnly(quotePrimary, 2)
+		r.requireReadOnly(quotePrimary(), 2)
 
 		r = newQuoteRig(t)
-		r.offer(quotePrimary, func(reply *spotOfferingReply) { reply.Prices = nil })
-		_, err = r.quote(quotePrimary)
+		r.offer(quotePrimary(), func(reply *spotOfferingReply) { reply.Prices = nil })
+		_, err = r.quote(quotePrimary())
 		requireRefused(t, err, "no spot price")
-		r.requireReadOnly(quotePrimary, 2)
+		r.requireReadOnly(quotePrimary(), 2)
 	})
 
 	t.Run("stale", func(t *testing.T) {
 		r := newQuoteRig(t)
 		r.host.onOffer = func() { r.clock = r.clock.Add(2 * time.Minute) }
-		_, err := r.quote(quotePrimary)
+		_, err := r.quote(quotePrimary())
 		requireRefused(t, err, "stale")
-		r.requireReadOnly(quotePrimary, 2)
+		r.requireReadOnly(quotePrimary(), 2)
 	})
 
 	t.Run("ambiguous", func(t *testing.T) {
 		r := newQuoteRig(t)
-		r.offer(quotePrimary, func(reply *spotOfferingReply) { reply.Prices = []string{"0.0420", "0.0530"} })
-		_, err := r.quote(quotePrimary)
+		r.offer(quotePrimary(), func(reply *spotOfferingReply) { reply.Prices = []string{"0.0420", "0.0530"} })
+		_, err := r.quote(quotePrimary())
 		requireRefused(t, err, "ambiguous spot price")
-		r.requireReadOnly(quotePrimary, 2)
+		r.requireReadOnly(quotePrimary(), 2)
 
 		r = newQuoteRig(t)
-		r.offer(quotePrimary, func(reply *spotOfferingReply) { reply.Offerings = 2 })
-		_, err = r.quote(quotePrimary)
+		r.offer(quotePrimary(), func(reply *spotOfferingReply) { reply.Offerings = 2 })
+		_, err = r.quote(quotePrimary())
 		requireRefused(t, err, "ambiguous in zone")
-		r.requireReadOnly(quotePrimary, 2)
+		r.requireReadOnly(quotePrimary(), 2)
 	})
 
 	t.Run("invalid-price", func(t *testing.T) {
 		for _, price := range []string{"0", "-0.01", "NaN", "+Inf", "1e999", "abc", ""} {
 			r := newQuoteRig(t)
-			r.offer(quotePrimary, func(reply *spotOfferingReply) { reply.Prices = []string{price} })
-			_, err := r.quote(quotePrimary)
+			r.offer(quotePrimary(), func(reply *spotOfferingReply) { reply.Prices = []string{price} })
+			_, err := r.quote(quotePrimary())
 			requireRefused(t, err, "invalid spot price")
-			r.requireReadOnly(quotePrimary, 2)
+			r.requireReadOnly(quotePrimary(), 2)
 		}
 	})
 
 	t.Run("above-limit", func(t *testing.T) {
 		r := newQuoteRig(t)
-		r.offer(quotePrimary, func(reply *spotOfferingReply) { reply.Prices = []string{"0.25"} })
-		_, err := r.quote(quotePrimary)
+		r.offer(quotePrimary(), func(reply *spotOfferingReply) { reply.Prices = []string{"0.25"} })
+		_, err := r.quote(quotePrimary())
 		requireRefused(t, err, "approved hourly limit")
-		r.requireReadOnly(quotePrimary, 2)
+		r.requireReadOnly(quotePrimary(), 2)
 	})
 
 	t.Run("provider-error", func(t *testing.T) {
 		r := newQuoteRig(t)
 		r.host.readErr = errors.New("launcher exited 1")
-		_, err := r.quote(quotePrimary)
+		_, err := r.quote(quotePrimary())
 		requireRefused(t, err, "offering read failed")
-		r.requireReadOnly(quotePrimary, 2)
+		r.requireReadOnly(quotePrimary(), 2)
 
 		canceled, cancel := context.WithCancel(t.Context())
 		cancel()
-		_, err = r.auth.Quote(canceled, &r.sel, quotePrimary)
+		_, err = r.auth.Quote(canceled, &r.sel, quotePrimary())
 		if !errors.Is(err, errOfferingRefused) {
 			t.Fatalf("canceled read err = %v", err)
 		}
