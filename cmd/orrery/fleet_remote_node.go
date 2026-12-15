@@ -29,6 +29,8 @@ import (
 type workerRecord = fleetinstall.WorkerRecord
 
 type workerHost struct {
+	evaluate   fleetinstall.IsolatedBuild
+	secretFile string
 	release    func(context.Context) (fleetinstall.RuntimeRelease, error)
 	deployment func(context.Context) (fleetinstall.DeploymentID, error)
 	local      func(context.Context, fleetinstall.DeploymentID, *fv.FleetRequest, fleet.Route) (localDeployment, error)
@@ -248,13 +250,17 @@ func initializeWorker(ctx context.Context, cfg *nodeConfig, name, dir string, lo
 	}
 	service := hostrelay.WorkerService{Destination: host.ready.Load, Installation: host.command}
 	host.receiptService(state, &service)
-	if host.deployment != nil && host.local != nil {
-		service.Approve = host.publications(state).accept
-	}
 	sources := WorkerSources{
 		Read: func(c context.Context, state WorkerState) (hostrelay.FixedPeer, fleetinstall.ServiceReader, fleetinstall.Site, error) {
 			peer, reader, site, readErr := host.sources(c, state)
 			site.Publication = host.publication(state, peer, &service)
+			if state.publication != nil {
+				pub := host.publications(state)
+				pub.publication = site.Publication
+				service.Approve = pub.accept
+			} else if host.deployment != nil && host.local != nil {
+				service.Approve = host.publications(state).accept
+			}
 			return peer, reader, site, readErr
 		},
 		Build: host.build,
@@ -312,6 +318,7 @@ func prepareInstallation(ctx context.Context, host *workerHost, state *WorkerSta
 	}
 	state.publication = installation
 	host.deployment = state.currentDeployment
+	host.secretFile = secretFile
 	return nil
 }
 

@@ -249,6 +249,11 @@ func sourceOutputs(exec Execution, access Access) *wire.OutputPolicy {
 			Required: slices.Contains(exec.Binding.Files, path.Join(profile.Tree, name)),
 			Delivery: outputs.Files,
 		}
+		// Fixed approvals identify the report independently. A diagnostic
+		// path must always use the dump ceiling, including before handoff.
+		if access.Policy.ApprovalDigest != nil && dumpName(name) {
+			item.Dump, item.Delivery = true, outputs.Dumps
+		}
 		for _, artifact := range access.Candidate.Outputs {
 			if artifact.Path == name {
 				item.Dump = artifact.Dump

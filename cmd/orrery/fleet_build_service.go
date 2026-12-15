@@ -62,6 +62,12 @@ func (h workerHost) buildExchange(state WorkerState, services WorkerServices) fl
 			producing.Store(key, owner)
 			return func() { producing.CompareAndDelete(key, owner) }
 		}
+		if h.evaluate != nil {
+			service.Exports, err = h.evaluate.Exports(service.Exports.ExportServices)
+			if err != nil {
+				return empty, fmt.Errorf("isolated export: %w", err)
+			}
+		}
 		return service.Handle(ctx, call)
 	}
 }
@@ -216,7 +222,8 @@ func (pub sitePublication) inventory(
 	req := call.Request
 	record, readErr := pub.read()
 	deployment, startErr := pub.startup.Current(ctx)
-	if readErr != nil || startErr != nil || deployment.Commit != req.Scope.Commit || pub.local == nil {
+	if readErr != nil || startErr != nil || deployment.Commit != req.Scope.Commit ||
+		(!record.Deployment.Scoped && pub.local == nil) {
 		return empty, false, errWorkerRecord
 	}
 	saved, cold, lookupErr := service.Inventory(ctx, req.Scope, record)

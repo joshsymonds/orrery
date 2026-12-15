@@ -13,9 +13,21 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
+// FixedSelection comes from the current restricted owner lookup, independently
+// of the delivered approval. Only one profile and the capability vocabulary
+// are needed to reproduce their commitments. No origin checkout is included.
+type FixedSelection struct {
+	Profile   fleet.Profile    `json:"profile"`
+	Catalog   fleet.Catalog    `json:"catalog"`
+	Origin    *fv.FleetMachine `json:"origin"`
+	Freshness fleet.Freshness  `json:"freshness"`
+	SSHHost   string           `json:"sshhost"`
+}
+
 // OwnerEvidence is a single-use read from the independent controller service.
 // Never retain it across operations or send checkout selectors to the worker.
 type OwnerEvidence struct {
+	Selection      *FixedSelection
 	ApprovalDigest string
 	Intent         Intent
 	History        fleet.History
@@ -86,6 +98,7 @@ func (c *JournalController) boundEvidence(
 	if err != nil {
 		return OwnerEvidence{}, err
 	}
+	out.Selection = fixedSelection(out, access)
 	*observed = WorkEvent{Owner: &access.Endpoint.Observation, Fork: access.Candidate.Profile.Capabilities.Fork}
 	out.Binding = pin
 	return out, nil
@@ -384,5 +397,29 @@ func (c *JournalController) recordWork(in Intent, event WorkEvent) {
 		event.Plan = in.Plan
 		event.Attempt = in.Grant.Attempt
 		record(event)
+	}
+}
+
+// MatchesOutputs compares every output role and bound with the selected
+// profile before a fixed owner acknowledges an execution approval.
+func MatchesOutputs(in Intent, candidate fleet.Candidate) bool {
+	return proto.Equal(
+		in.Plan.Manifest.GetOutputs(),
+		sourceOutputs(Execution{Binding: in.Binding}, Access{Candidate: candidate}),
+	)
+}
+
+func fixedSelection(out OwnerEvidence, access Access) *FixedSelection {
+	if out.ApprovalDigest == "" || out.Intent.CancelRequested {
+		return nil
+	}
+	candidate := access.Candidate
+	origin := candidate.Inventory.Facts.Origin
+	return &FixedSelection{
+		Profile:   candidate.Profile,
+		Catalog:   candidate.Inventory.Known,
+		Origin:    origin.Machine,
+		Freshness: origin.Freshness,
+		SSHHost:   access.Endpoint.SSHHost,
 	}
 }
