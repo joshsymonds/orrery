@@ -13,7 +13,7 @@ const list = "Sessions.ListHeadless";
 const composer = ".dock-input textarea:visible";
 const focused = composer + ":focus";
 const row = (id: string) => `[data-row][data-key="session:${id}"]:visible`;
-const checks = ["pointer", "back", "forward", "refresh", "former shortcuts", "overlay and IME", "interrupt"];
+const checks = ["long draft", "pointer", "back", "forward", "refresh", "former shortcuts", "overlay and IME", "interrupt"];
 
 async function typeImmediately(page: Page, capture: Capture, name: string) {
   const input = page.locator(focused);
@@ -58,6 +58,27 @@ async function readers(page: Page, capture: Capture, mode: string) {
   await typeImmediately(page, capture, name("forward"));
 
   const input = page.locator(focused);
+  const saved = await input.inputValue();
+  const gap = () => input.evaluate(async el => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return el.scrollHeight - el.clientHeight - el.scrollTop;
+  });
+  await input.fill("A long draft with soft wrapping. ".repeat(55));
+  await page.keyboard.type("end");
+  const wrapped = await gap();
+  await page.keyboard.press("Shift+Enter");
+  const newline = await gap();
+  const overflow = await input.evaluate(el => el.scrollTop > 0);
+  await input.evaluate(el => {
+    el.scrollTop = 0;
+    (el as HTMLTextAreaElement).setSelectionRange(3, 3);
+  });
+  await page.keyboard.type("x");
+  const earlier = await gap();
+  console.log(mode,"draft gaps after wrap, newline and earlier edit",wrapped,newline,earlier);
+  capture.assert(name("long draft"), overflow && Math.abs(wrapped) <= 1 && Math.abs(newline) <= 1 && earlier > 0 &&
+    await input.evaluate(el => (el as HTMLTextAreaElement).selectionStart === 4));
+  await input.fill(saved);
   await input.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(1, 2));
   const marker = mode + " stream update";
   await capture.service.stream(second, marker);
@@ -124,7 +145,7 @@ async function delayed(page: Page, capture: Capture, mode: string) {
 
 export const focus: Scenario = {
   assertions: ["browser delayed loading", "installed delayed loading", ...["browser", "installed"].flatMap(mode => checks.map(c => mode + " " + c)),
-    "inbox home", "single pane layout", "Inbox becomes reader", "retained tab", "tab shortcuts", "paired left", "paired right", "native window", "window interrupt"],
+    "inbox home", "status alignment", "single pane layout", "Inbox becomes reader", "retained tab", "tab shortcuts", "paired left", "paired right", "native window", "window interrupt"],
   async run(capture) {
     const { service, installed } = capture;
     const seed = () => service.seed(rowsFrom([], [], [first, second].map(id =>
@@ -156,6 +177,14 @@ export const focus: Scenario = {
     capture.assert("single pane layout", await page.locator(".desktop-surface:visible").evaluate(el =>
       el.getBoundingClientRect().width === innerWidth) &&
       await page.locator(composer).evaluate(el => getComputedStyle(el).fontSize === "18px"));
+    capture.assert("status alignment", await page.locator(focused).evaluate(box => {
+      const dock = box.closest(".dock-box")!;
+      const bar = dock.querySelector(".statebar")!.getBoundingClientRect();
+      const word = dock.querySelector(".statebar .word")!.getBoundingClientRect();
+      return getComputedStyle(dock).boxShadow === "none" && word.height > 0 &&
+        Math.abs(word.left - box.getBoundingClientRect().left) <= 1 &&
+        Math.abs(word.top + word.height / 2 - bar.top - bar.height / 2) <= 1;
+    }));
     if (await page.getByRole("tab").count() !== 1) throw Error("Implicit Inbox persisted");
     await page.getByRole("button", {name:"New tab",exact:true}).click();
     await inbox.waitFor();

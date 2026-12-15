@@ -107,7 +107,9 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 .dt-pane .reader, .dt-pane .read > .send { padding-inline:clamp(14px,3cqw,54px); }
 .dt-pane .reader { padding-block:20px; }
 .dt-pane .read > .send { padding-block:10px 18px; border-top:none; }
-.dt-pane .dock-box { border:none; background:none; box-shadow:none; }
+/* The desktop focus ring belongs to the input alone, even when the
+   shared dock's focus-within rule is loaded later. */
+.dt-pane .dock .dock-box { border:none; border-radius:0; background:none; box-shadow:none; }
 .dt-pane .dock-box .dock-input {
   padding:9px 12px; background:color-mix(in srgb,var(--o-surface-well) 76%,transparent);
   border:1px solid var(--o-line-firm); border-radius:12px; align-items:center;
@@ -116,7 +118,7 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 .dt-pane .dock-input textarea { background:none; font:var(--o-type-body); }
 .dt-pane .dock-input .go { border-radius:9px; }
 .dt-pane .dock-box:is([data-state=idle],[data-state=done]) .statebar:not(:has(button)) { display:none; }
-.dt-pane .dock-box .statebar { padding:4px 0 10px; border:none; background:none; }
+.dt-pane .dock-box .statebar { padding:6px 8px 6px 13px; border:none; background:none; }
 
 .desktop-options {
   position:fixed; inset:auto; margin:0; color:var(--o-ink-1); font:var(--o-type-small);

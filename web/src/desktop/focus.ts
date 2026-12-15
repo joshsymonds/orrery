@@ -77,5 +77,6 @@ export class ReaderFocus {
     this.cancel();
     input.focus({ preventScroll: true });
     input.setSelectionRange(input.value.length, input.value.length);
+    input.scrollTop = input.scrollHeight;
   }
 }

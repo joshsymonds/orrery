@@ -255,7 +255,10 @@ export function Dock(props: {
     const pendingCaret = caret.current;
     if (pendingCaret !== null) {
       caret.current = null;
-      pendingCaret.box.setSelectionRange(pendingCaret.at, pendingCaret.at);
+      const { box, at } = pendingCaret;
+      box.setSelectionRange(at, at);
+      // A programmatic newline bypasses native caret scrolling.
+      if (at === box.value.length) box.scrollTop = box.scrollHeight;
     }
   }, [text]);
 
@@ -708,7 +711,10 @@ export function Dock(props: {
             placeholder={placeholder(facts, narrow)}
             rows={1}
             value={text}
-            onInput={(event) => setText(event.currentTarget.value)}
+            onInput={({currentTarget: box, isComposing}) => {
+              setText(box.value);
+              if (!isComposing && box.selectionStart === box.value.length) box.scrollTop = box.scrollHeight;
+            }}
             onKeyDown={onKeyDown}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
