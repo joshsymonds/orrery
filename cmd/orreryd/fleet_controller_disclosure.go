@@ -77,7 +77,7 @@ func selectDisclosure(
 	var allowed []fleet.Profile
 	for i, rule := range selected.Rules {
 		profile := profiles[i]
-		if err = bindReport(&rule, done, reports); err != nil {
+		if err := bindReport(&rule, done, reports); err != nil {
 			return fi.Project{}, nil, err
 		}
 		pins := &fv.FleetPins{
@@ -212,17 +212,24 @@ func (p *productionReaders) verifySelection(
 		if input.Change != change || !currentProducer(input, work) {
 			continue
 		}
-		rule, err := project.Select(work.Binding.Argv)
-		if err != nil || installed.Revisions[change] != input.Code || project.Release != installed.Release ||
-			!reflect.DeepEqual(rule, work.Rule) || project.Source != work.Binding.Selection.RequiredSource ||
-			project.DeclarationSHA256 != work.Request.Pins.Declaration.GetSha256() ||
-			project.Release.Commit != work.Binding.Selection.InstalledCommit {
-			return fi.ErrApprovalStale
+		if err := verifySelectedRule(project, installed, input, work); err != nil {
+			return err
 		}
 		authorized = true
 	}
 	if !authorized {
 		return fi.ErrApprovalAbsent
+	}
+	return nil
+}
+
+func verifySelectedRule(project, installed fi.Project, input store.FleetAgreement, work fi.Work) error {
+	rule, err := project.Select(work.Binding.Argv)
+	if err != nil || installed.Revisions[input.Change] != input.Code || project.Release != installed.Release ||
+		!reflect.DeepEqual(rule, work.Rule) || project.Source != work.Binding.Selection.RequiredSource ||
+		project.DeclarationSHA256 != work.Request.Pins.Declaration.GetSha256() ||
+		project.Release.Commit != work.Binding.Selection.InstalledCommit {
+		return fi.ErrApprovalStale
 	}
 	return nil
 }
@@ -236,6 +243,9 @@ func (s occurrenceStore) checkScope(
 	scope fi.Scope,
 	preparing bool,
 ) error {
+	if work.Rule.Transfer == nil {
+		return nil
+	}
 	if !reflect.DeepEqual(scope.Outputs, job.Limits.Outputs) || len(scope.Devices) != 0 {
 		return fi.ErrApprovalStale
 	}

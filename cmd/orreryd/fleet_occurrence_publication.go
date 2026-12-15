@@ -103,7 +103,7 @@ func (s occurrenceStore) Read(
 	if err != nil || current != deployment || current.PolicySHA256 != s.readers.accepted.PolicySHA256 {
 		return nil, approvedOccurrence{}, fi.ErrApprovalStale
 	}
-	if err = s.reopen(ctx, req, saved); err != nil {
+	if err := s.reopen(ctx, req, saved); err != nil {
 		return nil, approvedOccurrence{}, err
 	}
 	return req, saved.Job, nil
@@ -170,12 +170,12 @@ func (s occurrenceStore) derive(
 	req *fv.FleetRequest,
 	original []byte,
 ) (approvedOccurrence, error) {
-	p := s.readers
-	policy, err := p.policy(ctx, deployment.Commit)
-	if err != nil || deployment.PolicySHA256 != p.accepted.PolicySHA256 {
+	readers := s.readers
+	policy, err := readers.policy(ctx, deployment.Commit)
+	if err != nil || deployment.PolicySHA256 != readers.accepted.PolicySHA256 {
 		return approvedOccurrence{}, fi.ErrApprovalStale
 	}
-	origin, host, err := p.origin(ctx, binding.Checkout.Host)
+	origin, host, err := readers.origin(ctx, binding.Checkout.Host)
 	if err != nil {
 		return approvedOccurrence{}, err
 	}
@@ -188,7 +188,7 @@ func (s occurrenceStore) derive(
 		return approvedOccurrence{}, fmt.Errorf("check submission workspace: %w", err)
 	}
 	work.Source = source
-	limits, err := p.occurrenceLimits(ctx, host, origin, work, policy, original)
+	limits, err := readers.occurrenceLimits(ctx, host, origin, work, policy, original)
 	if err != nil {
 		return approvedOccurrence{}, err
 	}
@@ -293,10 +293,8 @@ func (s occurrenceStore) ports(work fi.Work, host fleet.Authority, preparing boo
 					func(pin fi.ObjectPin) bool { return pin.Use == fi.ToolMaterial },
 				)
 			}
-			if work.Rule.Transfer != nil {
-				if err := s.checkScope(ctx, work, job, scope, preparing); err != nil {
-					return fi.Scope{}, err
-				}
+			if err := s.checkScope(ctx, work, job, scope, preparing); err != nil {
+				return fi.Scope{}, err
 			}
 			return scope, nil
 		},

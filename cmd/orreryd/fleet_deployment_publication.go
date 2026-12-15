@@ -283,23 +283,9 @@ func (p *productionReaders) deploymentPolicy(
 	if err != nil {
 		return policy, nil, fmt.Errorf("service restrictions: %w", err)
 	}
-	var tools fleetinstall.ToolManifest
-	if restrictions.Tool.Entry != "" {
-		tools, err = reader.ReleasedTools(
-			ctx,
-			release.Commit,
-			&fv.FleetPins{ToolEntry: restrictions.Tool.Entry, LockSha256: restrictions.Tool.LockSHA256},
-		)
-		if err != nil {
-			return policy, nil, fmt.Errorf("read release disclosure: %w", err)
-		}
-		if len(tools.Transfer) > 0 {
-			section, decodeErr := fleetinstall.DecodeTransfer(tools.Transfer)
-			if decodeErr != nil {
-				return policy, nil, fmt.Errorf("decode release disclosure: %w", decodeErr)
-			}
-			restrictions.Transfers = section.Rules
-		}
+	tools, err := deploymentTools(ctx, reader, release, &restrictions)
+	if err != nil {
+		return policy, nil, err
 	}
 	origins := p.collectSites(ctx, release, &policy, pins, inventory.Pools, classes, failures)
 	for _, verified := range p.verifiedProjects(ctx, work, origins, failures, tools) {
@@ -328,6 +314,34 @@ func (p *productionReaders) deploymentPolicy(
 		}
 	}
 	return policy, failures, nil
+}
+
+func deploymentTools(
+	ctx context.Context,
+	reader fleetinstall.RuntimeReader,
+	release fleetinstall.RuntimeRelease,
+	restrictions *fleetinstall.LocalPolicy,
+) (fleetinstall.ToolManifest, error) {
+	var tools fleetinstall.ToolManifest
+	var err error
+	if restrictions.Tool.Entry != "" {
+		tools, err = reader.ReleasedTools(
+			ctx,
+			release.Commit,
+			&fv.FleetPins{ToolEntry: restrictions.Tool.Entry, LockSha256: restrictions.Tool.LockSHA256},
+		)
+		if err != nil {
+			return tools, fmt.Errorf("read release disclosure: %w", err)
+		}
+		if len(tools.Transfer) > 0 {
+			section, decodeErr := fleetinstall.DecodeTransfer(tools.Transfer)
+			if decodeErr != nil {
+				return tools, fmt.Errorf("decode release disclosure: %w", decodeErr)
+			}
+			restrictions.Transfers = section.Rules
+		}
+	}
+	return tools, nil
 }
 
 func (p *productionReaders) publishController(ctx context.Context) (map[string]error, error) {

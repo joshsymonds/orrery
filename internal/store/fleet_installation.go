@@ -270,10 +270,20 @@ func fleetAgreement(
 		agreement.Shipments = append(agreement.Shipments, pin)
 		return agreement, nil
 	}
+	return fleetCommandShipments(ctx, tx, agreement, pin)
+}
+
+func fleetCommandShipments(
+	ctx context.Context,
+	tx *sql.Tx,
+	input FleetAgreement,
+	pin FleetRelease,
+) (agreement FleetAgreement, err error) {
+	agreement = input
 	rows, err := tx.QueryContext(
 		ctx,
 		"SELECT step,position,params FROM epic_release_steps WHERE epic=? AND kind=? ORDER BY position",
-		change.Id,
+		pin.Change,
 		releasestep.KindCommand,
 	)
 	if err != nil {
