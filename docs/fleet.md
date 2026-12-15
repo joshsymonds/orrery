@@ -2038,6 +2038,20 @@ Construction checks dependencies without waiting for a peer. A missing service, 
 absent current generation leaves negotiated work unavailable. Other control calls continue. Legacy
 unnegotiated clients keep their existing behavior.
 
+Call `Relay.OpenClientExchange` once and use its `Association` for admission and `Session` for recovery.
+On the node call `OpenClientOrigin` before passing the same forwarder configuration to `Forward`. The
+node service supplies the durable command handler and runs Dial and Serve serially, redialing after
+Serve closes the socket. Call `Origin.Notify` after persisting new evidence. Notifications can coalesce,
+so the controller should inspect all outstanding custody for that host.
+
+The private upgrade uses `ORRERY /private/fleet/client/v1/control` on the existing relay. Both peers
+check the actual socket identities and prove the fleet secret over fresh challenges, the endpoint
+addresses, login, stable devices, protocol versions and generation. The upgrade carries no secret header.
+Device changes invalidate the connection and fail reconnect checks against the running services' pins.
+The forwarder blocks this method and path. The channel has no owner, installer or provider operations.
+A peer without this upgrade can still forward ordinary requests. Missing observation support cannot
+authorize negotiated execution. Status forwards only the terminal grant selector among client headers.
+
 The node opens `ClientNodeChannel` outbound over existing relay reach. Authenticate both ends using the
 existing configured device and secret checks. Negotiate `ClientSession` with protocol 1, a fresh generation,
 host and stable incarnation. Check these against live transport state on dispatch and again on reply.

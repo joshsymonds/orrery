@@ -17,6 +17,8 @@ import (
 // ForwardConfig configures Forward: the controller's relay address, the dialer that reaches it over the tailnet, the
 // logger, and the wait between two dials of a controller that cannot be reached.
 type ForwardConfig struct {
+	// Origin shares live Acquire sockets with the outbound observation channel.
+	Origin *ClientOrigin
 	// ClientLocal handles only the private sessions socket handshake.
 	ClientLocal http.Handler
 	// Address is the controller's relay address, as host:port.
@@ -64,18 +66,18 @@ func Forward(ctx context.Context, ln net.Listener, cfg ForwardConfig) error {
 	if dialer.after == nil {
 		dialer.after = time.After
 	}
-	transport := &http.Transport{DialContext: dialer.connect}
+	transport := &http.Transport{DialContext: cfg.forwardDial(dialer)}
 	defer transport.CloseIdleConnections()
 	target := &url.URL{Scheme: "http", Host: cfg.Address}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
-			stripClient(pr.Out.Header)
+			stripForward(pr.Out)
 			stripClient(pr.Out.Trailer)
 			pr.Out.Header.Set(protocol.HeaderSecret, cfg.Secret)
 			pr.Out = relayed(pr.Out)
 		},
-		Transport:     clientTransport{shared: transport, address: cfg.Address},
+		Transport:     clientTransport{origin: cfg.Origin, shared: transport, address: cfg.Address},
 		FlushInterval: flushImmediately,
 		ErrorLog:      slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
@@ -85,7 +87,8 @@ func Forward(ctx context.Context, ln net.Listener, cfg ForwardConfig) error {
 				serveClientLocal(cfg.ClientLocal, w, req)
 				return
 			}
-			if req.URL.Path == clientPath || req.URL.Path == fixedPath || req.Method == fixedMethod {
+			if req.URL.Path == controlPath || req.URL.Path == clientPath || req.URL.Path == fixedPath ||
+				req.Method == fixedMethod {
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}
@@ -144,4 +147,22 @@ func serveClientLocal(handler http.Handler, w http.ResponseWriter, req *http.Req
 	}
 	stripClient(req.Header)
 	handler.ServeHTTP(w, req)
+}
+
+func (cfg ForwardConfig) forwardDial(dialer *controllerDialer) func(context.Context, string, string) (net.Conn, error) {
+	connect := dialer.connect
+	if cfg.Origin != nil {
+		connect = func(ctx context.Context, network, address string) (net.Conn, error) {
+			conn, err := dialer.connect(ctx, network, address)
+			if err != nil {
+				return nil, fmt.Errorf("connect relay: %w", err)
+			}
+			if !cfg.Origin.verify(ctx, conn) {
+				closeFixed(conn)
+				return nil, errFixed
+			}
+			return conn, nil
+		}
+	}
+	return connect
 }

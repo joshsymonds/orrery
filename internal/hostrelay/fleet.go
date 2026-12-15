@@ -81,6 +81,10 @@ func (pin FixedPeer) authenticate(conn net.Conn, reader io.Reader, secret, purpo
 	if err != nil {
 		return false
 	}
+	return authenticateSocket(conn, reader, secret, transcript, server)
+}
+
+func authenticateSocket(conn net.Conn, reader io.Reader, secret string, transcript []byte, server bool) bool {
 	var clientNonce, serverNonce [sha256.Size]byte
 	proof := func(role string) []byte {
 		mac := hmac.New(sha256.New, []byte(secret))

@@ -62,6 +62,7 @@ type Config struct {
 
 // Relay is the controller's relay listener. Listen returns it, and Serve runs it.
 type Relay struct {
+	clients  *clientHub
 	fixed    sync.Map
 	install  sync.Map
 	workers  sync.Map
@@ -155,7 +156,9 @@ func (r *Relay) Serve(ctx context.Context) error {
 		return r.admit(ctx, conn)
 	}, r.logger)
 	srv := &http.Server{
-		Handler:           r.fixedHandler(r.checkSecret(r.clientHandler(hostHeader(r.checkClaims(r.handler))))),
+		Handler: r.clientControl(
+			r.fixedHandler(r.checkSecret(r.clientHandler(hostHeader(r.checkClaims(r.handler))))),
+		),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ConnContext:       connContext,
 		ReadHeaderTimeout: headerTimeout,
@@ -322,9 +325,10 @@ func (r *Relay) refuse(w http.ResponseWriter, req *http.Request, err error) {
 // peerConn is an admitted connection, and the orrery name of the host it was admitted as.
 type peerConn struct {
 	net.Conn
-	stable    tailcfg.StableNodeID
-	challenge string
-	host      string
+	stable     tailcfg.StableNodeID
+	challenge  string
+	generation string
+	host       string
 }
 
 // admitListener is the listener that Serve gives http.Server. Its Accept yields only the connections that admit has
