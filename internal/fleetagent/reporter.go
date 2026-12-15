@@ -291,6 +291,17 @@ func (r *reporter) hostPanes(ctx context.Context, listed []*orreryv1.Pane) []*fl
 		if known {
 			// The listing's cwd is the pane's current path. The store keeps the session's directory, which the snapshot holds.
 			pane.Cwd = snap.Fields.Dir
+			// The live listing can see a state whose watch event is still queued. Keep state and its stamp
+			// in watch order, including the periodic full snapshots that recover missed reports.
+			pane.State = snap.Fields.State
+			changed, err := unixOf(snap.Fields.Changed)
+			if err != nil {
+				r.cfg.Logger.WarnContext(ctx, "fleetagent: invalid watch change timestamp",
+					"pane", snap.Pane, "error", err,
+				)
+			} else {
+				pane.Changed = changed
+			}
 		}
 		panes = append(panes, &fleetv1.HostPane{
 			Pane:       pane,

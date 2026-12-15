@@ -35,6 +35,7 @@ type fakePanes struct {
 	handler   http.Handler
 	events    []node.PaneEvent
 	delivered chan struct{}
+	pending   <-chan node.PaneEvent
 }
 
 // Handler returns the handler that serves the test's Panes.List.
@@ -42,7 +43,7 @@ func (p *fakePanes) Handler() http.Handler {
 	return p.handler
 }
 
-// Watch sends each event in order, closes delivered, and then waits for ctx to end.
+// Watch sends each event in order, closes delivered, then forwards pending events until ctx ends.
 func (p *fakePanes) Watch(ctx context.Context, send func(node.PaneEvent) error) error {
 	for _, event := range p.events {
 		if err := send(event); err != nil {
@@ -50,8 +51,16 @@ func (p *fakePanes) Watch(ctx context.Context, send func(node.PaneEvent) error) 
 		}
 	}
 	close(p.delivered)
-	<-ctx.Done()
-	return ctx.Err()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case event := <-p.pending:
+			if err := send(event); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // DeclinePane is not served by the agent's reports, so it fails.
@@ -412,5 +421,79 @@ func TestFleetR9_ActivePeer(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestHostReportsPaneOrder holds back two same-second watch updates while tmux already lists the final state.
+func TestHostReportsPaneOrder(t *testing.T) {
+	a, b := snapshotA(), snapshotB()
+	listed := listedPaneA()
+	listed.State = "done"
+	listed.Changed = 1700000101
+	listed.Label = "live"
+	panes := newFakePanes([]*orreryv1.Pane{listed}, fullListing(a, b))
+	pending := make(chan node.PaneEvent)
+	panes.pending = pending
+	waiting, finished := a, a
+	waiting.Fields.Changed = "1700000101"
+	finished.Fields.Changed = waiting.Fields.Changed
+	waiting.Fields.State = "waiting"
+	finished.Fields.State = "done"
+	queued := []node.PaneEvent{
+		{Pane: &waiting, Transition: &node.PaneTransition{From: "working", To: "waiting"}},
+		{Pane: &finished, Transition: &node.PaneTransition{From: "waiting", To: "done"}},
+	}
+	fleet, clock := newFakeFleet(), newFakeClock()
+	cfg := testConfig(panes, fleet, clock)
+	cfg.Now = func() time.Time { return time.Time{} }
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- fleetagent.Report(ctx, cfg) }()
+	<-panes.delivered
+	beat := func(changed int64) string {
+		t.Helper()
+		(<-clock.waits).ch <- time.Time{}
+		rows := (<-fleet.reports).GetHeartbeat().GetPanes()
+		if len(rows) != 2 || rows[0].GetPane().GetOrreryId() != a.ID || rows[0].GetPane().GetLabel() != "live" ||
+			rows[1].GetPane().GetOrreryId() != b.ID || rows[1].GetPane().GetState() != b.Fields.State {
+			t.Fatalf("heartbeat panes = %v", rows)
+		}
+		if (<-fleet.reports).GetHealth() == nil {
+			t.Fatal("missing health")
+		}
+		if got := rows[0].GetPane().GetChanged(); got != changed {
+			t.Errorf("heartbeat changed = %d, want %d", got, changed)
+		}
+		return rows[0].GetPane().GetState()
+	}
+	states := make([]string, 1, len(queued)+2)
+	states[0] = beat(1700000100)
+	edges := []fleetv1.PaneState{
+		fleetv1.PaneState_PANE_STATE_WORKING,
+		fleetv1.PaneState_PANE_STATE_WAITING,
+		fleetv1.PaneState_PANE_STATE_DONE,
+	}
+	for i, event := range queued {
+		pending <- event
+		report := (<-fleet.reports).GetPane()
+		change := report.GetTransition()
+		if change.GetFromState() != edges[i] || change.GetToState() != edges[i+1] ||
+			report.GetPane().GetPane().GetOrreryId() != a.ID {
+			t.Fatalf("watch report %d = %v", i, report)
+		}
+		states = append(states, report.GetPane().GetPane().GetState())
+	}
+	states = append(states, beat(listed.Changed))
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Report: %v", err)
+	}
+	t.Logf(
+		"forced heartbeat (live done), queued working→waiting→done, heartbeat: A %v, B waiting on both beats",
+		states,
+	)
+	if want := []string{"working", "waiting", "done", "done"}; !slices.Equal(states, want) {
+		t.Fatalf("states = %v, want %v", states, want)
 	}
 }

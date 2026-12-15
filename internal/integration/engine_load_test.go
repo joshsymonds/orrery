@@ -89,9 +89,11 @@ func TestEngineFourSessionsKeepPaneSyncs(t *testing.T) {
 	}
 
 	paceStreams(t, dirs, engineStreamBlocks)
+	complete := 0
 	for i, id := range ids {
 		writeFile(t, filepath.Join(dirs[i], "fakeclaude.release"), "", 0o600)
 		f.waitForHistory(t, id, hasStreamBlocks)
+		complete++
 	}
 
 	events, err := q.ListEvents(t.Context())
@@ -99,7 +101,8 @@ func TestEngineFourSessionsKeepPaneSyncs(t *testing.T) {
 		t.Fatalf("list events: %v", err)
 	}
 	paneID := readOption(t, client, pane, protocol.OptionID)
-	if got := eventStates(t, events, paneID); !slices.Equal(got, want) {
+	got := eventStates(t, events, paneID)
+	if !slices.Equal(got, want) {
 		t.Fatalf("pane %s event log states = %v, want %v", paneID, got, want)
 	}
 	for _, id := range ids {
@@ -117,6 +120,10 @@ func TestEngineFourSessionsKeepPaneSyncs(t *testing.T) {
 	if strings.Contains(out.stderr, mirrorDroppedLog) {
 		t.Fatalf("orreryd dropped a mirror sync; stderr %q", out.stderr)
 	}
+	t.Logf(
+		"observed %d ordered pane states and %d complete streams of %d blocks each",
+		len(got), complete, engineStreamBlocks,
+	)
 }
 
 // paceStreams lets the fake claude in each of dirs stream up to block k of its trickle: at each block it waits for
