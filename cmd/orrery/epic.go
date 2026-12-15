@@ -16,6 +16,8 @@ import (
 // epicKickForm names the form of `orrery change kick`.
 const epicKickForm = "kick ID TEXT"
 
+const upgradeForm = "upgrade-proof ID BASE REASON"
+
 // epicTakeMainForm names the form of `orrery change take-main`.
 const epicTakeMainForm = "take-main ID REASON"
 
@@ -41,7 +43,7 @@ const epicGetForm = "get ID [--part PART] [--task T<n>] [--question Q<n>] [--dec
 // epicForms names every form of `orrery change`, for the usage error of a missing or unknown verb.
 const epicForms = epicGetForm + ", list, follow, " +
 	epicAnswerForm + ", " +
-	"pause ID, resume ID, stop ID, steer ID, " + epicKickForm + ", " + epicTakeMainForm + ", " + epicRetryForm + ", " +
+	"pause ID, resume ID, stop ID, steer ID, " + epicKickForm + ", " + upgradeForm + ", " + epicTakeMainForm + ", " + epicRetryForm + ", " +
 	epicReleaseForm + ", " + epicCloseForm + ", " + epicAmendForm + ", " + epicLineageForm
 
 // epicAnswerForm names the form of `orrery change answer`. --check and --max name the wait a choice that waits holds.
@@ -143,6 +145,8 @@ func epicCommand(
 		return epicByID(ctx, table, verb, rest, stdout)
 	case "kick":
 		return epicKick(ctx, table, rest, stdout)
+	case "upgrade-proof":
+		return epicUpgradeProof(ctx, table, rest, stdout)
 	case "take-main":
 		return epicTakeMain(ctx, table, rest, stdout)
 	case "retry":
@@ -431,4 +435,17 @@ func epicText(result stepmcp.ToolResult) string {
 		texts = append(texts, block.Text)
 	}
 	return strings.Join(texts, "\n")
+}
+
+func epicUpgradeProof(ctx context.Context, table *stepmcp.Table, rest []string, stdout io.Writer) error {
+	if len(rest) != 3 {
+		return epicForm(upgradeForm)
+	}
+	return epicInvoke(
+		ctx,
+		table,
+		"change_upgrade_proof",
+		map[string]string{"id": rest[0], "base": rest[1], "reason": rest[2]},
+		stdout,
+	)
 }

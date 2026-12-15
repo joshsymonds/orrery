@@ -164,6 +164,7 @@ subcommands:
   change kick ID TEXT                           record TEXT as your decision on an idle change and wake its planner
                                                 with it at the change's next plan run; refused for a paused, parked
                                                 or ended change
+  change upgrade-proof ID BASE REASON           adopt reviewed proof for future writer gates at the given origin commit
   change take-main ID REASON                    ask a change that is still being built to take origin's default
                                                 branch: once no batch is being integrated, merge it into the
                                                 change's stored base, check the merge and move the change to it;

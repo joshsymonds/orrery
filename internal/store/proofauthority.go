@@ -123,7 +123,20 @@ func (g *proofGraph) loadPolicy(ctx context.Context, host string) error {
 		return fmt.Errorf("%w: decode pin: %w", proof.ErrIntegrity, err)
 	}
 	g.pin, g.policy = pin.Pin, pin.Stages
-	return g.checkPin(stored, host)
+	agreementBase := pin.Base
+	if pin.Writer != nil {
+		if pin.Stages != nil || pin.Writer.AgreementBase == "" {
+			return proof.ErrIntegrity
+		}
+		agreementBase = pin.Writer.AgreementBase
+		if g.owner != nil {
+			if g.owner.spec.WriterStep == "" || (g.owner.key.Stage != "" && g.owner.key.Stage != writerGateStage) {
+				return proof.ErrForbidden
+			}
+			g.policy = &pin.Writer.Policy
+		}
+	}
+	return g.checkPin(stored, host, agreementBase)
 }
 
 func (g *proofGraph) candidate(ctx context.Context, scope *proofScope) error {
@@ -143,12 +156,12 @@ func (g *proofGraph) candidate(ctx context.Context, scope *proofScope) error {
 	return nil
 }
 
-func (g *proofGraph) checkPin(row sqlcgen.ProofPin, host string) error {
+func (g *proofGraph) checkPin(row sqlcgen.ProofPin, host, agreementBase string) error {
 	pin := g.pin
 	if row.Version != proof.Version || pin.Version != proof.Version || pin.Effective.Version != proof.Version {
 		return proof.ErrUnsupportedVersion
 	}
-	if pin.Host != host || pin.Base != g.in.Scope.Base || pin.Repository != g.in.Scope.Repository ||
+	if pin.Host != host || agreementBase != g.in.Scope.Base || pin.Repository != g.in.Scope.Repository ||
 		pin.Authority == "" {
 		return proof.ErrForbidden
 	}

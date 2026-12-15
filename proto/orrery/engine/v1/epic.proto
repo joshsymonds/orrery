@@ -34,6 +34,9 @@ service Epics {
   // plan run, and returns the stored epic.
   rpc KickEpic(KickEpicRequest) returns (KickEpicResponse);
 
+  // UpgradeProofEpic opts future writer gates into the checked project policy.
+  rpc UpgradeProofEpic(UpgradeProofEpicRequest) returns (UpgradeProofEpicResponse);
+
   // TakeMainEpic asks a stored epic that is still being built to take origin's default branch, and returns the stored
   // epic. The request is recorded with its reason as a decision by the caller. The engine carries it out once no batch of
   // the epic is being integrated: it merges origin's default branch into the epic's stored base, checks the merge as it
@@ -1676,6 +1679,18 @@ message KickEpicRequest {
 // KickEpicResponse carries the kicked epic.
 message KickEpicResponse {
   // The stored epic.
+  StoredEpic epic = 1;
+}
+
+// UpgradeProofEpicRequest identifies the reviewed origin already taken by this Change.
+message UpgradeProofEpicRequest {
+  string id = 1;
+  string base = 2;
+  string reason = 3;
+}
+
+// UpgradeProofEpicResponse includes the decision and remaining work.
+message UpgradeProofEpicResponse {
   StoredEpic epic = 1;
 }
 
