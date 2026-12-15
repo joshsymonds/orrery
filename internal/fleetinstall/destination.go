@@ -178,6 +178,7 @@ func RecoverSpot(
 		return Destination{}, err
 	}
 	worker.spot = &binding
+	worker.Authority.SpotHandoff = session.Handoff
 	worker, err = worker.Pin(ctx)
 	if err != nil {
 		return Destination{}, err
@@ -217,4 +218,28 @@ func BootstrapSpot(
 		return destination, errSpot
 	}
 	return destination, nil
+}
+
+// ReceiveSpotExport delays the final receipt until the same recovered owner
+// has independently confirmed that the staging grant and custody still hold.
+func (d Destination) ReceiveSpotExport(ctx context.Context, b fleettransport.SpotBinding, stream io.ReadWriter) error {
+	if !b.Valid() || Missing(stream) || Missing(d.Authority.Site) {
+		return errSpot
+	}
+	execution, access, err := d.StageExecution(ctx, b.Fence)
+	if err != nil || execution.Route != b.Route || !proto.Equal(execution.Grant.Request.GetOrigin(), b.Origin) ||
+		!fleetinventory.SameBinding(access.Endpoint.Worker, b.Worker) || access.Endpoint.SSHHost != b.Host {
+		return errSpot
+	}
+	cfg, err := receiveExport(ctx, d.Authority.Site, execution, stream)
+	if err != nil {
+		return err
+	}
+	current, live, err := d.StageExecution(ctx, b.Fence)
+	if err != nil || current.Route != b.Route || !proto.Equal(current.Grant.Request, execution.Grant.Request) ||
+		!fleetinventory.SameBinding(live.Endpoint.Worker, b.Worker) || live.Endpoint.SSHHost != b.Host ||
+		!sameTool(cfg, live.Policy.Tool) || cfg.CacheRoot != live.Policy.Tool.CacheRoot || cfg.Provisioner != live.Policy.Tool.Provisioner {
+		return errSpot
+	}
+	return sendReply(stream, cfg, false)
 }

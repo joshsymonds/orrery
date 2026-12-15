@@ -96,11 +96,14 @@
             # The cold Linux bootstrap accepts only standalone, non-PIE ELF images.
             postBuild = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
               CGO_ENABLED=0 go build -buildmode=exe -o "$GOPATH/bin/orrery-fleet-worker" ./cmd/orrery-fleet-worker
+              GOFLAGS="" go build -trimpath -tags=sqlite_preupdate_hook,netgo,osusergo -buildmode=exe -ldflags="-s -w -linkmode external -extldflags '-static -L${pkgs.glibc.static}/lib'" -o "$TMPDIR/owner" ./cmd/orrery-fleet-owner
             '';
             # Measure final bytes after stripping. The runner's store references retain
             # its loader and libraries in the same immutable release closure.
             postFixup = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
               install -Dm755 ${pkgs.bubblewrap}/bin/bwrap "$out/libexec/orrery/bwrap"
+              install -Dm755 "$TMPDIR/owner" "$out/libexec/orrery/orrery-fleet-owner-bootstrap"
+              ln "$out/libexec/orrery/orrery-fleet-owner-bootstrap" "$out/libexec/orrery/orrery-fleet-owner-read"
               helper=$(sha256sum < "$out/bin/orrery-fleet-worker")
               runner=$(sha256sum < "$out/libexec/orrery/bwrap")
               printf 'orrery-fleet-runtime-v1 %s %s %s %s %s\n' \
