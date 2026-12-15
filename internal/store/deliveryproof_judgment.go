@@ -32,7 +32,11 @@ func judgeDelivery(
 	if req.GetSnapshot() != current.GetSnapshot() {
 		return fmt.Errorf("delivered revisions or proof changed; read the current snapshot: %w", ErrContractVersion)
 	}
-	judged, err := judgmentRecord(req, current)
+	authority, err := deliveryPolicies(ctx, db, current)
+	if err != nil {
+		return err
+	}
+	judged, err := judgmentRecord(req, current, authority)
 	if err != nil {
 		return err
 	}
@@ -52,7 +56,11 @@ func judgeDelivery(
 // Freeze everything the judge considered, including uncited runs, projections,
 // ownership and the agreement baseline. Decision history lives in its own
 // append-only log, so each judgment need not duplicate every earlier decision.
-func judgmentRecord(req *v1.DeliveryDecideRequest, current *v1.DeliveryRecord) (*v1.DeliveryRecord, error) {
+func judgmentRecord(
+	req *v1.DeliveryDecideRequest,
+	current *v1.DeliveryRecord,
+	authority *deliveryAuthority,
+) (*v1.DeliveryRecord, error) {
 	if len(current.GetRequirements()) == 0 || len(req.GetVerdicts()) != len(current.GetRequirements()) {
 		return nil, errors.New("give one verdict for each requirement in the agreement")
 	}
@@ -62,7 +70,7 @@ func judgmentRecord(req *v1.DeliveryDecideRequest, current *v1.DeliveryRecord) (
 	for _, requirement := range judged.GetRequirements() {
 		remaining[requirement.GetId()] = requirement
 	}
-	pinned := strings.Contains(current.Snapshot, ".")
+
 	joint := false
 	for _, verdict := range req.GetVerdicts() {
 		key := verdict.GetRequirement()
@@ -71,7 +79,7 @@ func judgmentRecord(req *v1.DeliveryDecideRequest, current *v1.DeliveryRecord) (
 			return nil, fmt.Errorf("unknown or repeated requirement %q", key)
 		}
 		delete(remaining, key)
-		cited, err := validateDeliveryCitations(verdict, requirement, pinned)
+		cited, err := validateDeliveryCitations(verdict, requirement, authority)
 		if err != nil {
 			return nil, fmt.Errorf("requirement %s: %w", key, err)
 		}
@@ -81,7 +89,7 @@ func judgmentRecord(req *v1.DeliveryDecideRequest, current *v1.DeliveryRecord) (
 			judged.State = deliveryNeedsWork
 		}
 	}
-	if pinned && judged.State == deliveryFulfilled && !joint {
+	if (authority.measured || len(authority.gates) > 0) && judged.State == deliveryFulfilled && !joint {
 		return nil, errors.New("cite an observation of the delivered combination or report undetermined")
 	}
 	return judged, nil
@@ -118,7 +126,7 @@ func citationIndex(requirement *v1.DeliveryRequirement, positive bool) (map[stri
 func validateDeliveryCitations(
 	verdict *v1.DeliveryVerdict,
 	requirement *v1.DeliveryRequirement,
-	pinned bool,
+	authority *deliveryAuthority,
 ) (bool, error) {
 	if strings.TrimSpace(verdict.GetReason()) == "" {
 		return false, errors.New("explain the verdict")
@@ -132,20 +140,20 @@ func validateDeliveryCitations(
 	default:
 		return false, errors.New("verdict must be holds, fails or undetermined")
 	}
-	return checkDeliveryCoverage(verdict, requirement, pinned)
+	return checkDeliveryCoverage(verdict, requirement, authority)
 }
 
 func checkDeliveryCoverage(
 	verdict *v1.DeliveryVerdict,
 	requirement *v1.DeliveryRequirement,
-	pinned bool,
+	authority *deliveryAuthority,
 ) (bool, error) {
 	positive := verdict.Verdict == evidence.VerdictHolds
 	available, err := citationIndex(requirement, positive)
 	if err != nil {
 		return false, err
 	}
-	covered := map[string]bool{}
+	var citations []*v1.DeliveryProof
 	joint := false
 	for _, id := range verdict.GetRuns() {
 		citation := available[id]
@@ -158,29 +166,14 @@ func checkDeliveryCoverage(
 		if positive && citation.Verdict != evidence.VerdictHolds {
 			return false, fmt.Errorf("run %q does not support holds", id)
 		}
-		if citation.Phase == jointObservation || citation.Phase == localObservation ||
-			citation.Phase == afterObservation {
-			covered[citation.Change] = true
-		}
+		citations = append(citations, citation)
 		joint = joint || citation.Phase == jointObservation
 		delete(available, id)
 	}
-	if !positive || !pinned {
+	if !positive {
 		return joint, nil
 	}
-	return joint, checkContributions(requirement, covered, joint)
-}
-
-func checkContributions(requirement *v1.DeliveryRequirement, covered map[string]bool, joint bool) error {
-	for _, id := range append([]string{requirement.Owner}, requirement.Contributors...) {
-		if !covered[id] {
-			return fmt.Errorf("cite a current observation from %s or report undetermined", id)
-		}
-	}
-	if len(requirement.Contributors) > 0 && !joint {
-		return errors.New("cite an interaction at the delivered combination or report undetermined")
-	}
-	return nil
+	return joint, authority.contributions(requirement, citations, joint)
 }
 
 func storedDeliveryJudgment(

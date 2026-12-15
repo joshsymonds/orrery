@@ -170,6 +170,18 @@ func activationDelivery(
 	peers ...string,
 ) store.ChangeRow {
 	t.Helper()
+	return activationWithPeerPolicy(t, p, pin, stages, stages, gates, peers...)
+}
+
+func activationWithPeerPolicy(
+	t *testing.T,
+	p *productionStages,
+	pin *proof.Pin,
+	stages, peerStages *proof.StagePin,
+	gates []store.EpicGate,
+	peers ...string,
+) store.ChangeRow {
+	t.Helper()
 	ctx := t.Context()
 	st := p.st
 	const design = "proof-activation"
@@ -275,6 +287,7 @@ func activationDelivery(
 	for _, peer := range peers {
 		extra := row
 		extra.ID = peer
+		extra.ProofStages = peerStages
 		rows = append(rows, extra)
 	}
 	if _, err = st.DecideDelivery(

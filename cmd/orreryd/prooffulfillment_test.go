@@ -20,10 +20,16 @@ func (f *activationPlacement) suffix(work proof.RunWork) string {
 	return "-" + work.WardenRequest
 }
 
-type fulfillmentSource struct{}
+type fulfillmentSource struct{ two bool }
 
-func (fulfillmentSource) ReadProofBlob(context.Context, string, string, string, string) (string, []byte, bool, error) {
-	return strings.Repeat("c", 40), []byte(`version=1
+func (f fulfillmentSource) ReadProofBlob(
+	context.Context,
+	string,
+	string,
+	string,
+	string,
+) (string, []byte, bool, error) {
+	body := `version=1
 [[recipes]]
 id="lint"
 directory="."
@@ -34,10 +40,27 @@ id="whole-lint"
 recipe="lint"
 scope={required=true,phases=["check"]}
 witnesses=[{id="whole-lint",member="whole-lint",assertion="lint"}]
-`), true, nil
+`
+	if f.two {
+		body += strings.ReplaceAll(strings.TrimPrefix(body, "version=1\n"), "lint", "format")
+	}
+	return strings.Repeat("c", 40), []byte(body), true, nil
 }
 
-func TestProductionFulfillmentProof(t *testing.T) {
+type deliveryCase struct {
+	st        *store.Store
+	owner     store.ChangeRow
+	peer      string
+	placement *activationPlacement
+	restart   func()
+	collector *fulfillmentCollector
+	ship      func(string, int64, string)
+	inputs    func(string) []*v1.ProofRecord_Input
+	stages    *productionStages
+}
+
+func newDeliveryCase(t *testing.T, retained bool) *deliveryCase {
+	t.Helper()
 	st, getenv := openLimitStore(t)
 	host := &sessionHost{intervals: heldClock{at: routingNow()}}
 	host.installProofStages(st, nil, getenv)
@@ -45,7 +68,7 @@ func TestProductionFulfillmentProof(t *testing.T) {
 	p := host.proofStages
 	pin, err := proof.Resolve(
 		ctx,
-		fulfillmentSource{},
+		fulfillmentSource{two: retained},
 		proof.ResolveRequest{
 			Repository: t.TempDir(),
 			Host:       noticesWiringHost,
@@ -65,8 +88,12 @@ func TestProductionFulfillmentProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	const peer = "test-1234567/peer"
-	owner := activationChange(t, p, pin, stages, peer)
-	f := &activationPlacement{productionStages: p, finish: true, failAssertion: true}
+	ownerStages := stages
+	if retained {
+		ownerStages = nil
+	}
+	owner := activationWithPeerPolicy(t, p, pin, ownerStages, stages, nil, peer)
+	f := &activationPlacement{productionStages: p, finish: true, failAssertion: !retained}
 	restart := func() {
 		runs := enginehost.NewProofCoordinator(st, host.captures, p.check, f, f)
 		runs.Services.Executor = f
@@ -97,6 +124,44 @@ func TestProductionFulfillmentProof(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	inputs := func(rev string) []*v1.ProofRecord_Input {
+		return []*v1.ProofRecord_Input{
+			{
+				Name:       owner.ID,
+				Identity:   "consumer",
+				State:      v1.ProofRecord_OUTCOME_SUCCEEDED,
+				Sha256:     pin.SHA256,
+				Provenance: "measured checkout",
+			},
+			{
+				Name:       peer,
+				Identity:   rev,
+				State:      v1.ProofRecord_OUTCOME_SUCCEEDED,
+				Sha256:     pin.SHA256,
+				Provenance: "measured checkout",
+			},
+		}
+	}
+	return &deliveryCase{
+		st:        st,
+		owner:     owner,
+		peer:      peer,
+		placement: f,
+		restart:   restart,
+		collector: collector,
+		ship:      ship,
+		inputs:    inputs,
+		stages:    p,
+	}
+}
+
+func TestProductionFulfillmentProof(t *testing.T) {
+	ctx := t.Context()
+	var err error
+	fixture := newDeliveryCase(t, false)
+	st, owner, peer := fixture.st, fixture.owner, fixture.peer
+	f, collector, p := fixture.placement, fixture.collector, fixture.stages
+	restart, ship, inputs := fixture.restart, fixture.ship, fixture.inputs
 	ship(owner.ID, 1, "consumer")
 	if err = collector.collect(ctx); err != nil || f.launches != 0 {
 		t.Fatalf("early collection %d: %v", f.launches, err)
@@ -137,24 +202,6 @@ func TestProductionFulfillmentProof(t *testing.T) {
 		}
 		t.Logf("%s interaction %s owner run %s contributor run %s", revision, verdict, seen[owner.ID], seen[peer])
 		return []string{seen[owner.ID], seen[peer]}
-	}
-	inputs := func(rev string) []*v1.ProofRecord_Input {
-		return []*v1.ProofRecord_Input{
-			{
-				Name:       owner.ID,
-				Identity:   "consumer",
-				State:      v1.ProofRecord_OUTCOME_SUCCEEDED,
-				Sha256:     pin.SHA256,
-				Provenance: "measured checkout",
-			},
-			{
-				Name:       peer,
-				Identity:   rev,
-				State:      v1.ProofRecord_OUTCOME_SUCCEEDED,
-				Sha256:     pin.SHA256,
-				Provenance: "measured checkout",
-			},
-		}
 	}
 	f.sources = inputs("broken")
 	f.interruptReview = true
@@ -208,6 +255,75 @@ func TestProductionFulfillmentProof(t *testing.T) {
 	t.Log("restart rejected changed measured inputs and executed fresh observations")
 }
 
+func TestProductionRetainedFulfillment(t *testing.T) {
+	ctx := t.Context()
+	var err error
+	fixture := newDeliveryCase(t, true)
+	st, owner, peer := fixture.st, fixture.owner, fixture.peer
+	f, collector, p := fixture.placement, fixture.collector, fixture.stages
+	restart, ship, inputs := fixture.restart, fixture.ship, fixture.inputs
+	f.sources = inputs("producer")
+	ship(owner.ID, 1, "consumer")
+	if err = st.RecordRelease(
+		ctx,
+		owner.ID,
+		store.ReleaseRun{
+			Attempt:  1,
+			Position: 1,
+			Part:     store.ReleasePartAfterRelease,
+			Step:     "R1",
+			Head:     "consumer",
+			Passed:   true,
+			Evidence: "retained release assertion",
+			Reason:   "consumer read producer",
+			At:       routingNow(),
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	ship(peer, 1, "producer")
+	if err = collector.collect(ctx); err != nil || f.launches != 2 {
+		t.Fatalf("mixed launches %d: %v", f.launches, err)
+	}
+	read := func() *v1.DeliveryRecord {
+		d, err := st.Delivery(ctx, &v1.DeliveryGetRequest{Change: owner.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	d := read()
+	var measured []string
+	for _, item := range d.Requirements[0].Evidence {
+		if item.Applicable && item.Phase == "interaction" && item.Change == peer && item.Verdict == "holds" {
+			measured = append(measured, item.Run)
+		}
+	}
+	if len(measured) != 2 || d.Plan.Changes[0].ReleasedRevision != "consumer" {
+		t.Fatalf("missing mixed interaction %v", d.Requirements)
+	}
+	judgeInteraction(t, st, owner.ID, measured, "holds", "refused")
+	restart()
+	collector = newFulfillmentCollector(p)
+	if err = collector.collect(ctx); err != nil || f.launches != 2 {
+		t.Fatalf("recovery launches %d: %v", f.launches, err)
+	}
+	var retained string
+	for _, item := range read().Requirements[0].Evidence {
+		if item.Applicable && item.Change == owner.ID && item.Phase == store.ReleasePartAfterRelease {
+			retained = item.Run
+		}
+	}
+	if retained == "" {
+		t.Fatal("missing retained result")
+	}
+	judgeInteraction(t, st, owner.ID, []string{retained}, "holds", "refused")
+	for _, run := range measured {
+		judgeInteraction(t, st, owner.ID, []string{retained, run}, "holds", "refused")
+	}
+	judgeInteraction(t, st, owner.ID, append([]string{retained}, measured...), "holds", "fulfilled")
+}
+
 func judgeInteraction(t *testing.T, st *store.Store, change string, runs []string, verdict, state string) {
 	t.Helper()
 	ctx := t.Context()
@@ -235,6 +351,13 @@ func judgeInteraction(t *testing.T, st *store.Store, change string, runs []strin
 		nil,
 		func(context.Context, string, []string) (store.AcceptedOpen, error) { return store.AcceptedOpen{}, nil },
 	)
+	if state == "refused" {
+		if err == nil || !strings.Contains(err.Error(), "cite current supporting evidence") {
+			t.Fatalf("missing contribution: %v", err)
+		}
+		t.Logf("refused incomplete citations: %v", err)
+		return
+	}
 	if err != nil || result.GetState() != state {
 		t.Fatalf("judge %s: %s %v", verdict, result.GetState(), err)
 	}

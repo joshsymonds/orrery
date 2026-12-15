@@ -119,6 +119,7 @@ func TestDeliveryWakeRoutesJudgmentAndPendingDecisions(t *testing.T) {
 	if got := requireDirectorWake(t, s, "writer", "plan_decide"); got.ID != renewed.ID {
 		t.Fatal("irrelevant evidence repeated the wake")
 	}
+	proofRun(t, s, "provided", graphFirstID, "R7", rows[0].Base, runItem())
 	proofRun(t, s, "interface", graphFirstID, "R3", rows[0].Base, runItem())
 	judge.Snapshot = getGraph(t, s, &v1.DeliveryGetRequest{Contract: graphContractID}).Snapshot
 	judge.Reason = "Both observations agree"
@@ -126,6 +127,9 @@ func TestDeliveryWakeRoutesJudgmentAndPendingDecisions(t *testing.T) {
 		v := judge.Verdicts[i]
 		v.Verdict = "holds"
 		v.Runs = []string{run}
+		if i == 0 {
+			v.Runs = append(v.Runs, "provided")
+		}
 		v.Reason = "checked"
 	}
 	if _, err := s.DecideDelivery(ctx, judge, "judge", "writer", steerTellAt(), nil, emptyDeliveryStage); err != nil {

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -284,16 +285,33 @@ func TestLegacyDeliveryJudgmentStillCurrent(t *testing.T) {
 	for _, state := range []string{deliveryFulfilled, deliveryNeedsWork} {
 		t.Run(state, func(t *testing.T) {
 			t.Parallel()
-			s := proofFixture(t)
+			s := legacyProofFixture(t)
 			current := readProofs(t, s, proofRecord())
 			current.Snapshot = legacy
 			req := proofDecision(current)
 			if state == deliveryNeedsWork {
 				req.Verdicts[0].Verdict = "fails"
 			}
-			if err := judgeProof(t.Context(), s, req, current); err != nil {
+			// Seed the actual pre-cutover verdict format without applying new citation rules.
+			req.Verdicts[0].Runs = []string{"two"}
+			current.State, current.Judgment = state, req.Reason
+			current.Requirements[0].Verdict = req.Verdicts[1]
+			current.Requirements[1].Verdict = req.Verdicts[0]
+			data, err := protojson.Marshal(current)
+			if err != nil {
 				t.Fatal(err)
 			}
+			proofExec(
+				t,
+				s,
+				"INSERT INTO delivery_judgments (contract,version,plan,snapshot,body,at) VALUES (?,?,?,?,?,?)",
+				current.Contract,
+				current.Version,
+				current.Plan.Revision,
+				legacy,
+				string(data),
+				runEndedAt().Unix(),
+			)
 			got := readProofs(t, s, proofRecord())
 			if got.State != state || got.Snapshot != legacy || got.Judgment != req.Reason ||
 				!proto.Equal(got.Requirements[1].Verdict, req.Verdicts[0]) {

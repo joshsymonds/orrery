@@ -105,7 +105,9 @@ func replayWitness(
 	tc witnessCase,
 ) {
 	t.Helper()
-	r := replayCheckout(t, coverageEdit{name: "host", path: "internal/hostexec/TestHostSeam_test.go"}, "")
+	r := replayCheckoutWithDeclaration(t, coverageEdit{
+		name: "host", path: "internal/hostexec/TestHostSeam_test.go",
+	}, "", string(pin.Original))
 	pkg := witnessHost
 	if tc.name == "zero-test" {
 		r.base = stepReadoptGit(t, r.dir, "rev-parse", "HEAD")
@@ -135,7 +137,8 @@ func replayWitness(
 		"expected": []replayItem{{Obligation: member, Member: member, Witness: member, Tests: tc.names}},
 	}
 	d := replayExchange(t, source, r.dir, buf, recipe.Discovery[0].Argv, req)
-	if len(d.Expected) != 1 || d.Expected[0].Member != member || !slices.Equal(d.Expected[0].Packages, []string{operand}) ||
+	if len(d.Expected) != 1 || d.Expected[0].Member != member ||
+		!slices.Equal(d.Expected[0].Packages, []string{operand}) ||
 		d.Manifest.GetDigest() == "" ||
 		!slices.Equal(d.Manifest.Coverage.Members, []string{member}) ||
 		len(d.Manifest.Coverage.Gaps) != 0 {

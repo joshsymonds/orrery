@@ -472,14 +472,17 @@ evidence. A configured release check still runs independently of these bindings.
    for regression exclusions. Follow the selection record to its obligations.
    Check uncovered risks, including build inputs such as nix/ changes. Seek
    appropriate evidence for gaps. A selection or superseded run gives no credit.
-4. For Plans using proof pins, cite current observations from the owner and
-   every contributor to each positive claim. A shared claim needs a joint
-   observation, and fulfillment needs evidence of the combination even if
-   claims have separate owners. The observation's candidate identifies its
-   own delivered revision. Its resolved manifest sources identify every other
-   Change by ID in `name`, actual revision in `identity`, successful resolution
-   and provenance. Inspect what the invocation really exercised. Legacy Plans
-   without proof pins retain their evidence-run citations.
+4. Cite applicable evidence for the owner and every contributor to each
+   positive claim. Check each Change’s retained execution policy. A declaration
+   alone or a policy without a fulfillment binding leaves its released runs
+   eligible. A bound receiver needs a reviewed fulfillment observation for each
+   due gate. Local results cannot substitute for that review. Exclusions
+   explain regression scope and do not prove a claim.
+   For a shared claim with activated participants, inspect an interaction
+   covering the released combination. Check the combination across separate
+   owners too. The candidate identifies the local revision. Check every other
+   Change's ID, actual revision, successful resolution and provenance in the
+   manifest sources. Review failures and unresolved gaps before judging.
 5. Refresh `plan_get` and submit `plan_decide` with action `judge`, version,
    Plan, delivery snapshot, overall reason and one explained verdict per
    canonical claim. Cite applicable IDs in `runs`. Use `fails` for a demonstrated
