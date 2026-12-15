@@ -54,7 +54,6 @@ func (service InstalledServices) readTools(
 		job.PreparationRoute = approved.Route
 	}
 	job.ColdBuilders = make(map[string]string)
-	owner, _ := store.FleetOwner(history)
 	for name, ports := range service.deployments {
 		if service.Records.Approval != nil && name != approved.Builder {
 			continue
@@ -65,39 +64,55 @@ func (service InstalledServices) readTools(
 		if !completeTools(ports) {
 			continue
 		}
-		scope, err := fi.NewBuildScope(work.Request, job.Binding, origin.runtime, ports.Builder)
-		if err != nil {
-			return fi.Job{}, errTools
+		if err := readBuilder(ctx, &job, ports, work, origin.runtime, history, approved); err != nil {
+			return fi.Job{}, err
 		}
-		current, err := ports.Current(ctx)
-		if err != nil || !ports.Builder.Matches(current) {
-			return fi.Job{}, errTools
-		}
-		ready, err := ports.Read(ctx, scope)
-		if err != nil {
-			continue
-		}
-		if ready.Cold && ready.Receipt == nil {
-			if approved.Fence != nil {
-				return fi.Job{}, errTools
-			}
-			job.ColdBuilders[name] = scope.BindingSHA256
-			continue
-		}
-		if ready.Cold || ready.Receipt == nil || job.Production != nil {
-			return fi.Job{}, errTools
-		}
-		receipt := ready.Receipt
-		protected, verifyErr := verifyProduction(ctx, ports, scope, *receipt, work.Binding, history, approved)
-		if verifyErr != nil {
-			return fi.Job{}, verifyErr
-		}
-		job.Production = receipt
-		job.ClosureSHA256 = receipt.Evidence.ClosureSHA256
-		job.BuildDigest = protected
-		job.Preparing = ft.MatchesGrant(receipt.Production.Fence, ft.GrantAt(history, owner))
 	}
 	return scopeTools(ctx, job, work, origin.git, approved.Limits)
+}
+
+func readBuilder(
+	ctx context.Context,
+	job *fi.Job,
+	ports fi.DeploymentPorts,
+	work fi.Work,
+	runtime fi.Runtime,
+	history fleet.History,
+	approved approvedOccurrence,
+) error {
+	scope, err := fi.NewBuildScope(work.Request, job.Binding, runtime, ports.Builder)
+	if err != nil {
+		return errTools
+	}
+	current, err := ports.Current(ctx)
+	if err != nil || !ports.Builder.Matches(current) {
+		return errTools
+	}
+	ready, err := ports.Read(ctx, scope)
+	if err != nil {
+		return fmt.Errorf("read fixed tool readiness: %w", err)
+	}
+	if ready.Cold && ready.Receipt == nil {
+		if approved.Fence != nil {
+			return errTools
+		}
+		job.ColdBuilders[ports.Builder.Worker.Name] = scope.BindingSHA256
+		return nil
+	}
+	if ready.Cold || ready.Receipt == nil || job.Production != nil {
+		return errTools
+	}
+	receipt := ready.Receipt
+	protected, verifyErr := verifyProduction(ctx, ports, scope, *receipt, work.Binding, history, approved)
+	if verifyErr != nil {
+		return verifyErr
+	}
+	job.Production = receipt
+	job.ClosureSHA256 = receipt.Evidence.ClosureSHA256
+	job.BuildDigest = protected
+	owner, _ := store.FleetOwner(history)
+	job.Preparing = ft.MatchesGrant(receipt.Production.Fence, ft.GrantAt(history, owner))
+	return nil
 }
 
 func verifyProduction(
@@ -118,7 +133,8 @@ func verifyProduction(
 	}
 	if approved.Fence != nil {
 		if approved.Fence.GetRequestId() != scope.Request.RequestId || approved.Fence.GetAttemptId() == "" ||
-			!proto.Equal(approved.Fence.GetMachine(), ports.Builder.Worker.Machine) || !proto.Equal(approved.Fence, fence) {
+			!proto.Equal(approved.Fence.GetMachine(), ports.Builder.Worker.Machine) ||
+			!proto.Equal(approved.Fence, fence) {
 			return "", errTools
 		}
 	} else {

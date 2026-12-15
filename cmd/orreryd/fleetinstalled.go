@@ -369,6 +369,16 @@ func (s InstalledServices) job(ctx context.Context, id string) (fleetinstall.Job
 	if s.deployments != nil {
 		return s.readTools(ctx, work, origin, approved, history)
 	}
+	return s.legacyJob(ctx, work, origin, occurrence.Limits)
+}
+
+func (s InstalledServices) legacyJob(
+	ctx context.Context,
+	work fleetinstall.Work,
+	origin releasedOrigin,
+	limits fleetinstall.Limits,
+) (fleetinstall.Job, error) {
+	job, req, binding := work.Job, work.Request, work.Binding
 	evidence, err := s.Records.evidence(ctx, req, origin.runtime, binding)
 	if err != nil {
 		return fleetinstall.Job{}, err
@@ -381,7 +391,7 @@ func (s InstalledServices) job(ctx context.Context, id string) (fleetinstall.Job
 		return fleetinstall.Job{}, fmt.Errorf("bind verified evidence: %w", err)
 	}
 	job.ClosureSHA256 = evidence.ClosureSHA256
-	job.Scope, err = work.ScopeFor(ctx, origin.git, occurrence.Limits, evidence.Members)
+	job.Scope, err = work.ScopeFor(ctx, origin.git, limits, evidence.Members)
 	if err != nil {
 		return fleetinstall.Job{}, fmt.Errorf("pin work scope: %w", err)
 	}
