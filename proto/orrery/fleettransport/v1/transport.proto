@@ -79,6 +79,8 @@ message Manifest {
   repeated string device_ids = 14;
   google.protobuf.Timestamp lease_expires = 15;
   Gate gate = 16;
+  // Absent on every manifest before the reviewed exchange; a present one must be complete.
+  ReviewedExchange reviewed = 17;
 }
 
 // Only typed execution inputs, never an arbitrary launch prefix or environment.
@@ -88,6 +90,17 @@ message Gate {
   string report = 2;
   repeated string release_check = 3;
   int64 limit_nanos = 4;
+}
+
+// Private managed-gate exchange: the reviewed source and the approved request
+// travel as digest-bound blobs through the existing chunk path, and every
+// output is isolated. Version gates support; an unknown version is refused.
+message ReviewedExchange {
+  uint32 version = 1;
+  Blob source = 2;
+  Blob request = 3;
+  repeated Output outputs = 4;
+  string transfer_sha256 = 5;
 }
 
 // Chunks address a blob by digest; zero length requires no chunks.

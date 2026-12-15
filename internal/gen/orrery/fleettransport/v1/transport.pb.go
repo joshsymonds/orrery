@@ -981,8 +981,10 @@ type Manifest struct {
 	DeviceIds           []string               `protobuf:"bytes,14,rep,name=device_ids,json=deviceIds,proto3" json:"device_ids,omitempty"`
 	LeaseExpires        *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=lease_expires,json=leaseExpires,proto3" json:"lease_expires,omitempty"`
 	Gate                *Gate                  `protobuf:"bytes,16,opt,name=gate,proto3" json:"gate,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Absent on every manifest before the reviewed exchange; a present one must be complete.
+	Reviewed      *ReviewedExchange `protobuf:"bytes,17,opt,name=reviewed,proto3" json:"reviewed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Manifest) Reset() {
@@ -1127,6 +1129,13 @@ func (x *Manifest) GetGate() *Gate {
 	return nil
 }
 
+func (x *Manifest) GetReviewed() *ReviewedExchange {
+	if x != nil {
+		return x.Reviewed
+	}
+	return nil
+}
+
 // Only typed execution inputs, never an arbitrary launch prefix or environment.
 // Presence distinguishes managed work from a pre-cutover manifest.
 type Gate struct {
@@ -1197,6 +1206,85 @@ func (x *Gate) GetLimitNanos() int64 {
 	return 0
 }
 
+// Private managed-gate exchange: the reviewed source and the approved request
+// travel as digest-bound blobs through the existing chunk path, and every
+// output is isolated. Version gates support; an unknown version is refused.
+type ReviewedExchange struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Version        uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	Source         *Blob                  `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
+	Request        *Blob                  `protobuf:"bytes,3,opt,name=request,proto3" json:"request,omitempty"`
+	Outputs        []*Output              `protobuf:"bytes,4,rep,name=outputs,proto3" json:"outputs,omitempty"`
+	TransferSha256 string                 `protobuf:"bytes,5,opt,name=transfer_sha256,json=transferSha256,proto3" json:"transfer_sha256,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ReviewedExchange) Reset() {
+	*x = ReviewedExchange{}
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReviewedExchange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReviewedExchange) ProtoMessage() {}
+
+func (x *ReviewedExchange) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReviewedExchange.ProtoReflect.Descriptor instead.
+func (*ReviewedExchange) Descriptor() ([]byte, []int) {
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ReviewedExchange) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *ReviewedExchange) GetSource() *Blob {
+	if x != nil {
+		return x.Source
+	}
+	return nil
+}
+
+func (x *ReviewedExchange) GetRequest() *Blob {
+	if x != nil {
+		return x.Request
+	}
+	return nil
+}
+
+func (x *ReviewedExchange) GetOutputs() []*Output {
+	if x != nil {
+		return x.Outputs
+	}
+	return nil
+}
+
+func (x *ReviewedExchange) GetTransferSha256() string {
+	if x != nil {
+		return x.TransferSha256
+	}
+	return ""
+}
+
 // Chunks address a blob by digest; zero length requires no chunks.
 type Blob struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1208,7 +1296,7 @@ type Blob struct {
 
 func (x *Blob) Reset() {
 	*x = Blob{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[6]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1220,7 +1308,7 @@ func (x *Blob) String() string {
 func (*Blob) ProtoMessage() {}
 
 func (x *Blob) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[6]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1233,7 +1321,7 @@ func (x *Blob) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Blob.ProtoReflect.Descriptor instead.
 func (*Blob) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{6}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Blob) GetSha256() string {
@@ -1262,7 +1350,7 @@ type File struct {
 
 func (x *File) Reset() {
 	*x = File{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[7]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1274,7 +1362,7 @@ func (x *File) String() string {
 func (*File) ProtoMessage() {}
 
 func (x *File) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[7]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1287,7 +1375,7 @@ func (x *File) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use File.ProtoReflect.Descriptor instead.
 func (*File) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{7}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *File) GetPath() string {
@@ -1332,7 +1420,7 @@ type Edit struct {
 
 func (x *Edit) Reset() {
 	*x = Edit{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[8]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1344,7 +1432,7 @@ func (x *Edit) String() string {
 func (*Edit) ProtoMessage() {}
 
 func (x *Edit) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[8]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1357,7 +1445,7 @@ func (x *Edit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Edit.ProtoReflect.Descriptor instead.
 func (*Edit) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{8}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Edit) GetPath() string {
@@ -1416,7 +1504,7 @@ type Delete struct {
 
 func (x *Delete) Reset() {
 	*x = Delete{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[9]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1428,7 +1516,7 @@ func (x *Delete) String() string {
 func (*Delete) ProtoMessage() {}
 
 func (x *Delete) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[9]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1441,7 +1529,7 @@ func (x *Delete) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Delete.ProtoReflect.Descriptor instead.
 func (*Delete) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{9}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{10}
 }
 
 // Only the approved comparison graph, never a pack or unconstrained refs.
@@ -1457,7 +1545,7 @@ type Comparison struct {
 
 func (x *Comparison) Reset() {
 	*x = Comparison{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[10]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1469,7 +1557,7 @@ func (x *Comparison) String() string {
 func (*Comparison) ProtoMessage() {}
 
 func (x *Comparison) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[10]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1482,7 +1570,7 @@ func (x *Comparison) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Comparison.ProtoReflect.Descriptor instead.
 func (*Comparison) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{10}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Comparison) GetBase() *v1.FleetRevision {
@@ -1524,7 +1612,7 @@ type GitObject struct {
 
 func (x *GitObject) Reset() {
 	*x = GitObject{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[11]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1536,7 +1624,7 @@ func (x *GitObject) String() string {
 func (*GitObject) ProtoMessage() {}
 
 func (x *GitObject) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[11]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1549,7 +1637,7 @@ func (x *GitObject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitObject.ProtoReflect.Descriptor instead.
 func (*GitObject) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{11}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GitObject) GetOid() string {
@@ -1583,7 +1671,7 @@ type Tool struct {
 
 func (x *Tool) Reset() {
 	*x = Tool{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[12]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1595,7 +1683,7 @@ func (x *Tool) String() string {
 func (*Tool) ProtoMessage() {}
 
 func (x *Tool) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[12]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1608,7 +1696,7 @@ func (x *Tool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Tool.ProtoReflect.Descriptor instead.
 func (*Tool) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{12}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Tool) GetClosureSha256() string {
@@ -1637,7 +1725,7 @@ type OutputPolicy struct {
 
 func (x *OutputPolicy) Reset() {
 	*x = OutputPolicy{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[13]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1649,7 +1737,7 @@ func (x *OutputPolicy) String() string {
 func (*OutputPolicy) ProtoMessage() {}
 
 func (x *OutputPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[13]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1662,7 +1750,7 @@ func (x *OutputPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutputPolicy.ProtoReflect.Descriptor instead.
 func (*OutputPolicy) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{13}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *OutputPolicy) GetOutputs() []*Output {
@@ -1705,7 +1793,7 @@ type Output struct {
 
 func (x *Output) Reset() {
 	*x = Output{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[14]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1717,7 +1805,7 @@ func (x *Output) String() string {
 func (*Output) ProtoMessage() {}
 
 func (x *Output) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[14]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1730,7 +1818,7 @@ func (x *Output) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Output.ProtoReflect.Descriptor instead.
 func (*Output) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{14}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Output) GetPath() string {
@@ -1772,7 +1860,7 @@ type Chunk struct {
 
 func (x *Chunk) Reset() {
 	*x = Chunk{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[15]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1784,7 +1872,7 @@ func (x *Chunk) String() string {
 func (*Chunk) ProtoMessage() {}
 
 func (x *Chunk) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[15]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1797,7 +1885,7 @@ func (x *Chunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Chunk.ProtoReflect.Descriptor instead.
 func (*Chunk) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{15}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Chunk) GetSha256() string {
@@ -1829,7 +1917,7 @@ type Launch struct {
 
 func (x *Launch) Reset() {
 	*x = Launch{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[16]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1841,7 +1929,7 @@ func (x *Launch) String() string {
 func (*Launch) ProtoMessage() {}
 
 func (x *Launch) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[16]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1854,7 +1942,7 @@ func (x *Launch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Launch.ProtoReflect.Descriptor instead.
 func (*Launch) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{16}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{17}
 }
 
 type Inspect struct {
@@ -1865,7 +1953,7 @@ type Inspect struct {
 
 func (x *Inspect) Reset() {
 	*x = Inspect{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[17]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1877,7 +1965,7 @@ func (x *Inspect) String() string {
 func (*Inspect) ProtoMessage() {}
 
 func (x *Inspect) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[17]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1890,7 +1978,7 @@ func (x *Inspect) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Inspect.ProtoReflect.Descriptor instead.
 func (*Inspect) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{17}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{18}
 }
 
 type Cancel struct {
@@ -1901,7 +1989,7 @@ type Cancel struct {
 
 func (x *Cancel) Reset() {
 	*x = Cancel{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[18]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1913,7 +2001,7 @@ func (x *Cancel) String() string {
 func (*Cancel) ProtoMessage() {}
 
 func (x *Cancel) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[18]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1926,7 +2014,7 @@ func (x *Cancel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cancel.ProtoReflect.Descriptor instead.
 func (*Cancel) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{18}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{19}
 }
 
 type Cleanup struct {
@@ -1937,7 +2025,7 @@ type Cleanup struct {
 
 func (x *Cleanup) Reset() {
 	*x = Cleanup{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[19]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1949,7 +2037,7 @@ func (x *Cleanup) String() string {
 func (*Cleanup) ProtoMessage() {}
 
 func (x *Cleanup) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[19]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1962,7 +2050,7 @@ func (x *Cleanup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cleanup.ProtoReflect.Descriptor instead.
 func (*Cleanup) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{19}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{20}
 }
 
 type Cursor struct {
@@ -1976,7 +2064,7 @@ type Cursor struct {
 
 func (x *Cursor) Reset() {
 	*x = Cursor{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[20]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1988,7 +2076,7 @@ func (x *Cursor) String() string {
 func (*Cursor) ProtoMessage() {}
 
 func (x *Cursor) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[20]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2001,7 +2089,7 @@ func (x *Cursor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cursor.ProtoReflect.Descriptor instead.
 func (*Cursor) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{20}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Cursor) GetStdoutOffset() int64 {
@@ -2036,7 +2124,7 @@ type Progress struct {
 
 func (x *Progress) Reset() {
 	*x = Progress{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[21]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2048,7 +2136,7 @@ func (x *Progress) String() string {
 func (*Progress) ProtoMessage() {}
 
 func (x *Progress) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[21]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2061,7 +2149,7 @@ func (x *Progress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Progress.ProtoReflect.Descriptor instead.
 func (*Progress) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{21}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *Progress) GetChannel() Channel {
@@ -2097,7 +2185,7 @@ type Status struct {
 
 func (x *Status) Reset() {
 	*x = Status{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[22]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2109,7 +2197,7 @@ func (x *Status) String() string {
 func (*Status) ProtoMessage() {}
 
 func (x *Status) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[22]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2122,7 +2210,7 @@ func (x *Status) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Status.ProtoReflect.Descriptor instead.
 func (*Status) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{22}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *Status) GetPhase() Phase {
@@ -2165,7 +2253,7 @@ type Collect struct {
 
 func (x *Collect) Reset() {
 	*x = Collect{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[23]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2177,7 +2265,7 @@ func (x *Collect) String() string {
 func (*Collect) ProtoMessage() {}
 
 func (x *Collect) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[23]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2190,7 +2278,7 @@ func (x *Collect) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Collect.ProtoReflect.Descriptor instead.
 func (*Collect) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{23}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *Collect) GetReceiptSha256() string {
@@ -2234,7 +2322,7 @@ type Receipt struct {
 
 func (x *Receipt) Reset() {
 	*x = Receipt{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[24]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2246,7 +2334,7 @@ func (x *Receipt) String() string {
 func (*Receipt) ProtoMessage() {}
 
 func (x *Receipt) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[24]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2259,7 +2347,7 @@ func (x *Receipt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Receipt.ProtoReflect.Descriptor instead.
 func (*Receipt) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{24}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Receipt) GetResult() *v1.FleetResult {
@@ -2342,7 +2430,7 @@ type Artifact struct {
 
 func (x *Artifact) Reset() {
 	*x = Artifact{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[25]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2354,7 +2442,7 @@ func (x *Artifact) String() string {
 func (*Artifact) ProtoMessage() {}
 
 func (x *Artifact) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[25]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2367,7 +2455,7 @@ func (x *Artifact) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Artifact.ProtoReflect.Descriptor instead.
 func (*Artifact) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{25}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *Artifact) GetOutput() *Output {
@@ -2399,7 +2487,7 @@ type CollectionAck struct {
 
 func (x *CollectionAck) Reset() {
 	*x = CollectionAck{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[26]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2411,7 +2499,7 @@ func (x *CollectionAck) String() string {
 func (*CollectionAck) ProtoMessage() {}
 
 func (x *CollectionAck) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[26]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2424,7 +2512,7 @@ func (x *CollectionAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectionAck.ProtoReflect.Descriptor instead.
 func (*CollectionAck) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{26}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *CollectionAck) GetReceiptSha256() string {
@@ -2483,7 +2571,7 @@ type Discard struct {
 
 func (x *Discard) Reset() {
 	*x = Discard{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[27]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2495,7 +2583,7 @@ func (x *Discard) String() string {
 func (*Discard) ProtoMessage() {}
 
 func (x *Discard) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[27]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2508,7 +2596,7 @@ func (x *Discard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Discard.ProtoReflect.Descriptor instead.
 func (*Discard) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{27}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{28}
 }
 
 type CleanupReceipt struct {
@@ -2526,7 +2614,7 @@ type CleanupReceipt struct {
 
 func (x *CleanupReceipt) Reset() {
 	*x = CleanupReceipt{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[28]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2538,7 +2626,7 @@ func (x *CleanupReceipt) String() string {
 func (*CleanupReceipt) ProtoMessage() {}
 
 func (x *CleanupReceipt) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[28]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2551,7 +2639,7 @@ func (x *CleanupReceipt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CleanupReceipt.ProtoReflect.Descriptor instead.
 func (*CleanupReceipt) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{28}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *CleanupReceipt) GetCleanupId() string {
@@ -2613,7 +2701,7 @@ type Refusal struct {
 
 func (x *Refusal) Reset() {
 	*x = Refusal{}
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[29]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2625,7 +2713,7 @@ func (x *Refusal) String() string {
 func (*Refusal) ProtoMessage() {}
 
 func (x *Refusal) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[29]
+	mi := &file_orrery_fleettransport_v1_transport_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2638,7 +2726,7 @@ func (x *Refusal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Refusal.ProtoReflect.Descriptor instead.
 func (*Refusal) Descriptor() ([]byte, []int) {
-	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{29}
+	return file_orrery_fleettransport_v1_transport_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *Refusal) GetReason() Reason {
@@ -2699,7 +2787,7 @@ const file_orrery_fleettransport_v1_transport_proto_rawDesc = "" +
 	"\amachine\x18\t \x01(\v2\x1d.orrery.fleet.v1.FleetMachineR\amachine\x12'\n" +
 	"\x0fmanifest_sha256\x18\n" +
 	" \x01(\tR\x0emanifestSha256B\x13\n" +
-	"\x11_board_generation\"\x97\x06\n" +
+	"\x11_board_generation\"\xdf\x06\n" +
 	"\bManifest\x12.\n" +
 	"\x04pins\x18\x01 \x01(\v2\x1a.orrery.fleet.v1.FleetPinsR\x04pins\x125\n" +
 	"\x06origin\x18\x02 \x01(\v2\x1d.orrery.fleet.v1.FleetMachineR\x06origin\x12\x1f\n" +
@@ -2721,13 +2809,20 @@ const file_orrery_fleettransport_v1_transport_proto_rawDesc = "" +
 	"\n" +
 	"device_ids\x18\x0e \x03(\tR\tdeviceIds\x12?\n" +
 	"\rlease_expires\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\fleaseExpires\x122\n" +
-	"\x04gate\x18\x10 \x01(\v2\x1e.orrery.fleettransport.v1.GateR\x04gate\"\x81\x01\n" +
+	"\x04gate\x18\x10 \x01(\v2\x1e.orrery.fleettransport.v1.GateR\x04gate\x12F\n" +
+	"\breviewed\x18\x11 \x01(\v2*.orrery.fleettransport.v1.ReviewedExchangeR\breviewed\"\x81\x01\n" +
 	"\x04Gate\x12\x1b\n" +
 	"\tstep_base\x18\x01 \x01(\tR\bstepBase\x12\x16\n" +
 	"\x06report\x18\x02 \x01(\tR\x06report\x12#\n" +
 	"\rrelease_check\x18\x03 \x03(\tR\freleaseCheck\x12\x1f\n" +
 	"\vlimit_nanos\x18\x04 \x01(\x03R\n" +
-	"limitNanos\"=\n" +
+	"limitNanos\"\x83\x02\n" +
+	"\x10ReviewedExchange\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion\x126\n" +
+	"\x06source\x18\x02 \x01(\v2\x1e.orrery.fleettransport.v1.BlobR\x06source\x128\n" +
+	"\arequest\x18\x03 \x01(\v2\x1e.orrery.fleettransport.v1.BlobR\arequest\x12:\n" +
+	"\aoutputs\x18\x04 \x03(\v2 .orrery.fleettransport.v1.OutputR\aoutputs\x12'\n" +
+	"\x0ftransfer_sha256\x18\x05 \x01(\tR\x0etransferSha256\"=\n" +
 	"\x04Blob\x12\x16\n" +
 	"\x06sha256\x18\x01 \x01(\tR\x06sha256\x12\x1d\n" +
 	"\n" +
@@ -2885,7 +2980,7 @@ func file_orrery_fleettransport_v1_transport_proto_rawDescGZIP() []byte {
 }
 
 var file_orrery_fleettransport_v1_transport_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_orrery_fleettransport_v1_transport_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_orrery_fleettransport_v1_transport_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_orrery_fleettransport_v1_transport_proto_goTypes = []any{
 	(GitKind)(0),                  // 0: orrery.fleettransport.v1.GitKind
 	(Cache)(0),                    // 1: orrery.fleettransport.v1.Cache
@@ -2899,108 +2994,113 @@ var file_orrery_fleettransport_v1_transport_proto_goTypes = []any{
 	(*Fence)(nil),                 // 9: orrery.fleettransport.v1.Fence
 	(*Manifest)(nil),              // 10: orrery.fleettransport.v1.Manifest
 	(*Gate)(nil),                  // 11: orrery.fleettransport.v1.Gate
-	(*Blob)(nil),                  // 12: orrery.fleettransport.v1.Blob
-	(*File)(nil),                  // 13: orrery.fleettransport.v1.File
-	(*Edit)(nil),                  // 14: orrery.fleettransport.v1.Edit
-	(*Delete)(nil),                // 15: orrery.fleettransport.v1.Delete
-	(*Comparison)(nil),            // 16: orrery.fleettransport.v1.Comparison
-	(*GitObject)(nil),             // 17: orrery.fleettransport.v1.GitObject
-	(*Tool)(nil),                  // 18: orrery.fleettransport.v1.Tool
-	(*OutputPolicy)(nil),          // 19: orrery.fleettransport.v1.OutputPolicy
-	(*Output)(nil),                // 20: orrery.fleettransport.v1.Output
-	(*Chunk)(nil),                 // 21: orrery.fleettransport.v1.Chunk
-	(*Launch)(nil),                // 22: orrery.fleettransport.v1.Launch
-	(*Inspect)(nil),               // 23: orrery.fleettransport.v1.Inspect
-	(*Cancel)(nil),                // 24: orrery.fleettransport.v1.Cancel
-	(*Cleanup)(nil),               // 25: orrery.fleettransport.v1.Cleanup
-	(*Cursor)(nil),                // 26: orrery.fleettransport.v1.Cursor
-	(*Progress)(nil),              // 27: orrery.fleettransport.v1.Progress
-	(*Status)(nil),                // 28: orrery.fleettransport.v1.Status
-	(*Collect)(nil),               // 29: orrery.fleettransport.v1.Collect
-	(*Receipt)(nil),               // 30: orrery.fleettransport.v1.Receipt
-	(*Artifact)(nil),              // 31: orrery.fleettransport.v1.Artifact
-	(*CollectionAck)(nil),         // 32: orrery.fleettransport.v1.CollectionAck
-	(*Discard)(nil),               // 33: orrery.fleettransport.v1.Discard
-	(*CleanupReceipt)(nil),        // 34: orrery.fleettransport.v1.CleanupReceipt
-	(*Refusal)(nil),               // 35: orrery.fleettransport.v1.Refusal
-	(*v1.FleetReadings)(nil),      // 36: orrery.fleet.v1.FleetReadings
-	(*v1.FleetMachine)(nil),       // 37: orrery.fleet.v1.FleetMachine
-	(*v1.FleetComponent)(nil),     // 38: orrery.fleet.v1.FleetComponent
-	(*v1.FleetPins)(nil),          // 39: orrery.fleet.v1.FleetPins
-	(*timestamppb.Timestamp)(nil), // 40: google.protobuf.Timestamp
-	(*v1.FleetRevision)(nil),      // 41: orrery.fleet.v1.FleetRevision
-	(*v1.FleetResult)(nil),        // 42: orrery.fleet.v1.FleetResult
-	(*v1.FleetEvidence)(nil),      // 43: orrery.fleet.v1.FleetEvidence
+	(*ReviewedExchange)(nil),      // 12: orrery.fleettransport.v1.ReviewedExchange
+	(*Blob)(nil),                  // 13: orrery.fleettransport.v1.Blob
+	(*File)(nil),                  // 14: orrery.fleettransport.v1.File
+	(*Edit)(nil),                  // 15: orrery.fleettransport.v1.Edit
+	(*Delete)(nil),                // 16: orrery.fleettransport.v1.Delete
+	(*Comparison)(nil),            // 17: orrery.fleettransport.v1.Comparison
+	(*GitObject)(nil),             // 18: orrery.fleettransport.v1.GitObject
+	(*Tool)(nil),                  // 19: orrery.fleettransport.v1.Tool
+	(*OutputPolicy)(nil),          // 20: orrery.fleettransport.v1.OutputPolicy
+	(*Output)(nil),                // 21: orrery.fleettransport.v1.Output
+	(*Chunk)(nil),                 // 22: orrery.fleettransport.v1.Chunk
+	(*Launch)(nil),                // 23: orrery.fleettransport.v1.Launch
+	(*Inspect)(nil),               // 24: orrery.fleettransport.v1.Inspect
+	(*Cancel)(nil),                // 25: orrery.fleettransport.v1.Cancel
+	(*Cleanup)(nil),               // 26: orrery.fleettransport.v1.Cleanup
+	(*Cursor)(nil),                // 27: orrery.fleettransport.v1.Cursor
+	(*Progress)(nil),              // 28: orrery.fleettransport.v1.Progress
+	(*Status)(nil),                // 29: orrery.fleettransport.v1.Status
+	(*Collect)(nil),               // 30: orrery.fleettransport.v1.Collect
+	(*Receipt)(nil),               // 31: orrery.fleettransport.v1.Receipt
+	(*Artifact)(nil),              // 32: orrery.fleettransport.v1.Artifact
+	(*CollectionAck)(nil),         // 33: orrery.fleettransport.v1.CollectionAck
+	(*Discard)(nil),               // 34: orrery.fleettransport.v1.Discard
+	(*CleanupReceipt)(nil),        // 35: orrery.fleettransport.v1.CleanupReceipt
+	(*Refusal)(nil),               // 36: orrery.fleettransport.v1.Refusal
+	(*v1.FleetReadings)(nil),      // 37: orrery.fleet.v1.FleetReadings
+	(*v1.FleetMachine)(nil),       // 38: orrery.fleet.v1.FleetMachine
+	(*v1.FleetComponent)(nil),     // 39: orrery.fleet.v1.FleetComponent
+	(*v1.FleetPins)(nil),          // 40: orrery.fleet.v1.FleetPins
+	(*timestamppb.Timestamp)(nil), // 41: google.protobuf.Timestamp
+	(*v1.FleetRevision)(nil),      // 42: orrery.fleet.v1.FleetRevision
+	(*v1.FleetResult)(nil),        // 43: orrery.fleet.v1.FleetResult
+	(*v1.FleetEvidence)(nil),      // 44: orrery.fleet.v1.FleetEvidence
 }
 var file_orrery_fleettransport_v1_transport_proto_depIdxs = []int32{
 	9,  // 0: orrery.fleettransport.v1.Frame.fence:type_name -> orrery.fleettransport.v1.Fence
 	7,  // 1: orrery.fleettransport.v1.Frame.hello:type_name -> orrery.fleettransport.v1.Hello
 	8,  // 2: orrery.fleettransport.v1.Frame.ready:type_name -> orrery.fleettransport.v1.Ready
 	10, // 3: orrery.fleettransport.v1.Frame.prepare:type_name -> orrery.fleettransport.v1.Manifest
-	21, // 4: orrery.fleettransport.v1.Frame.upload:type_name -> orrery.fleettransport.v1.Chunk
-	22, // 5: orrery.fleettransport.v1.Frame.launch:type_name -> orrery.fleettransport.v1.Launch
-	23, // 6: orrery.fleettransport.v1.Frame.inspect:type_name -> orrery.fleettransport.v1.Inspect
-	26, // 7: orrery.fleettransport.v1.Frame.resume:type_name -> orrery.fleettransport.v1.Cursor
-	24, // 8: orrery.fleettransport.v1.Frame.cancel:type_name -> orrery.fleettransport.v1.Cancel
-	29, // 9: orrery.fleettransport.v1.Frame.collect:type_name -> orrery.fleettransport.v1.Collect
-	32, // 10: orrery.fleettransport.v1.Frame.acknowledge:type_name -> orrery.fleettransport.v1.CollectionAck
-	25, // 11: orrery.fleettransport.v1.Frame.cleanup:type_name -> orrery.fleettransport.v1.Cleanup
-	28, // 12: orrery.fleettransport.v1.Frame.status:type_name -> orrery.fleettransport.v1.Status
-	27, // 13: orrery.fleettransport.v1.Frame.progress:type_name -> orrery.fleettransport.v1.Progress
-	36, // 14: orrery.fleettransport.v1.Frame.pulse:type_name -> orrery.fleet.v1.FleetReadings
-	30, // 15: orrery.fleettransport.v1.Frame.receipt:type_name -> orrery.fleettransport.v1.Receipt
-	21, // 16: orrery.fleettransport.v1.Frame.download:type_name -> orrery.fleettransport.v1.Chunk
-	32, // 17: orrery.fleettransport.v1.Frame.collected:type_name -> orrery.fleettransport.v1.CollectionAck
-	34, // 18: orrery.fleettransport.v1.Frame.cleaned:type_name -> orrery.fleettransport.v1.CleanupReceipt
-	35, // 19: orrery.fleettransport.v1.Frame.refused:type_name -> orrery.fleettransport.v1.Refusal
-	37, // 20: orrery.fleettransport.v1.Ready.machine:type_name -> orrery.fleet.v1.FleetMachine
-	38, // 21: orrery.fleettransport.v1.Ready.helper:type_name -> orrery.fleet.v1.FleetComponent
-	38, // 22: orrery.fleettransport.v1.Ready.runner:type_name -> orrery.fleet.v1.FleetComponent
-	37, // 23: orrery.fleettransport.v1.Fence.machine:type_name -> orrery.fleet.v1.FleetMachine
-	39, // 24: orrery.fleettransport.v1.Manifest.pins:type_name -> orrery.fleet.v1.FleetPins
-	37, // 25: orrery.fleettransport.v1.Manifest.origin:type_name -> orrery.fleet.v1.FleetMachine
-	13, // 26: orrery.fleettransport.v1.Manifest.code:type_name -> orrery.fleettransport.v1.File
-	16, // 27: orrery.fleettransport.v1.Manifest.comparison:type_name -> orrery.fleettransport.v1.Comparison
-	14, // 28: orrery.fleettransport.v1.Manifest.edits:type_name -> orrery.fleettransport.v1.Edit
-	13, // 29: orrery.fleettransport.v1.Manifest.portable_inputs:type_name -> orrery.fleettransport.v1.File
-	18, // 30: orrery.fleettransport.v1.Manifest.tool:type_name -> orrery.fleettransport.v1.Tool
-	19, // 31: orrery.fleettransport.v1.Manifest.outputs:type_name -> orrery.fleettransport.v1.OutputPolicy
-	40, // 32: orrery.fleettransport.v1.Manifest.lease_expires:type_name -> google.protobuf.Timestamp
+	22, // 4: orrery.fleettransport.v1.Frame.upload:type_name -> orrery.fleettransport.v1.Chunk
+	23, // 5: orrery.fleettransport.v1.Frame.launch:type_name -> orrery.fleettransport.v1.Launch
+	24, // 6: orrery.fleettransport.v1.Frame.inspect:type_name -> orrery.fleettransport.v1.Inspect
+	27, // 7: orrery.fleettransport.v1.Frame.resume:type_name -> orrery.fleettransport.v1.Cursor
+	25, // 8: orrery.fleettransport.v1.Frame.cancel:type_name -> orrery.fleettransport.v1.Cancel
+	30, // 9: orrery.fleettransport.v1.Frame.collect:type_name -> orrery.fleettransport.v1.Collect
+	33, // 10: orrery.fleettransport.v1.Frame.acknowledge:type_name -> orrery.fleettransport.v1.CollectionAck
+	26, // 11: orrery.fleettransport.v1.Frame.cleanup:type_name -> orrery.fleettransport.v1.Cleanup
+	29, // 12: orrery.fleettransport.v1.Frame.status:type_name -> orrery.fleettransport.v1.Status
+	28, // 13: orrery.fleettransport.v1.Frame.progress:type_name -> orrery.fleettransport.v1.Progress
+	37, // 14: orrery.fleettransport.v1.Frame.pulse:type_name -> orrery.fleet.v1.FleetReadings
+	31, // 15: orrery.fleettransport.v1.Frame.receipt:type_name -> orrery.fleettransport.v1.Receipt
+	22, // 16: orrery.fleettransport.v1.Frame.download:type_name -> orrery.fleettransport.v1.Chunk
+	33, // 17: orrery.fleettransport.v1.Frame.collected:type_name -> orrery.fleettransport.v1.CollectionAck
+	35, // 18: orrery.fleettransport.v1.Frame.cleaned:type_name -> orrery.fleettransport.v1.CleanupReceipt
+	36, // 19: orrery.fleettransport.v1.Frame.refused:type_name -> orrery.fleettransport.v1.Refusal
+	38, // 20: orrery.fleettransport.v1.Ready.machine:type_name -> orrery.fleet.v1.FleetMachine
+	39, // 21: orrery.fleettransport.v1.Ready.helper:type_name -> orrery.fleet.v1.FleetComponent
+	39, // 22: orrery.fleettransport.v1.Ready.runner:type_name -> orrery.fleet.v1.FleetComponent
+	38, // 23: orrery.fleettransport.v1.Fence.machine:type_name -> orrery.fleet.v1.FleetMachine
+	40, // 24: orrery.fleettransport.v1.Manifest.pins:type_name -> orrery.fleet.v1.FleetPins
+	38, // 25: orrery.fleettransport.v1.Manifest.origin:type_name -> orrery.fleet.v1.FleetMachine
+	14, // 26: orrery.fleettransport.v1.Manifest.code:type_name -> orrery.fleettransport.v1.File
+	17, // 27: orrery.fleettransport.v1.Manifest.comparison:type_name -> orrery.fleettransport.v1.Comparison
+	15, // 28: orrery.fleettransport.v1.Manifest.edits:type_name -> orrery.fleettransport.v1.Edit
+	14, // 29: orrery.fleettransport.v1.Manifest.portable_inputs:type_name -> orrery.fleettransport.v1.File
+	19, // 30: orrery.fleettransport.v1.Manifest.tool:type_name -> orrery.fleettransport.v1.Tool
+	20, // 31: orrery.fleettransport.v1.Manifest.outputs:type_name -> orrery.fleettransport.v1.OutputPolicy
+	41, // 32: orrery.fleettransport.v1.Manifest.lease_expires:type_name -> google.protobuf.Timestamp
 	11, // 33: orrery.fleettransport.v1.Manifest.gate:type_name -> orrery.fleettransport.v1.Gate
-	12, // 34: orrery.fleettransport.v1.File.content:type_name -> orrery.fleettransport.v1.Blob
-	13, // 35: orrery.fleettransport.v1.Edit.write:type_name -> orrery.fleettransport.v1.File
-	15, // 36: orrery.fleettransport.v1.Edit.delete:type_name -> orrery.fleettransport.v1.Delete
-	41, // 37: orrery.fleettransport.v1.Comparison.base:type_name -> orrery.fleet.v1.FleetRevision
-	13, // 38: orrery.fleettransport.v1.Comparison.base_files:type_name -> orrery.fleettransport.v1.File
-	17, // 39: orrery.fleettransport.v1.Comparison.objects:type_name -> orrery.fleettransport.v1.GitObject
-	0,  // 40: orrery.fleettransport.v1.GitObject.kind:type_name -> orrery.fleettransport.v1.GitKind
-	12, // 41: orrery.fleettransport.v1.GitObject.content:type_name -> orrery.fleettransport.v1.Blob
-	1,  // 42: orrery.fleettransport.v1.Tool.cache:type_name -> orrery.fleettransport.v1.Cache
-	20, // 43: orrery.fleettransport.v1.OutputPolicy.outputs:type_name -> orrery.fleettransport.v1.Output
-	2,  // 44: orrery.fleettransport.v1.OutputPolicy.files:type_name -> orrery.fleettransport.v1.Delivery
-	2,  // 45: orrery.fleettransport.v1.OutputPolicy.dumps:type_name -> orrery.fleettransport.v1.Delivery
-	2,  // 46: orrery.fleettransport.v1.Output.delivery:type_name -> orrery.fleettransport.v1.Delivery
-	3,  // 47: orrery.fleettransport.v1.Progress.channel:type_name -> orrery.fleettransport.v1.Channel
-	4,  // 48: orrery.fleettransport.v1.Status.phase:type_name -> orrery.fleettransport.v1.Phase
-	26, // 49: orrery.fleettransport.v1.Status.available:type_name -> orrery.fleettransport.v1.Cursor
-	42, // 50: orrery.fleettransport.v1.Receipt.result:type_name -> orrery.fleet.v1.FleetResult
-	36, // 51: orrery.fleettransport.v1.Receipt.readings:type_name -> orrery.fleet.v1.FleetReadings
-	31, // 52: orrery.fleettransport.v1.Receipt.artifacts:type_name -> orrery.fleettransport.v1.Artifact
-	12, // 53: orrery.fleettransport.v1.Receipt.stdout:type_name -> orrery.fleettransport.v1.Blob
-	12, // 54: orrery.fleettransport.v1.Receipt.stderr:type_name -> orrery.fleettransport.v1.Blob
-	12, // 55: orrery.fleettransport.v1.Receipt.diagnostic:type_name -> orrery.fleettransport.v1.Blob
-	41, // 56: orrery.fleettransport.v1.Receipt.base:type_name -> orrery.fleet.v1.FleetRevision
-	20, // 57: orrery.fleettransport.v1.Artifact.output:type_name -> orrery.fleettransport.v1.Output
-	43, // 58: orrery.fleettransport.v1.Artifact.evidence:type_name -> orrery.fleet.v1.FleetEvidence
-	33, // 59: orrery.fleettransport.v1.CollectionAck.discard:type_name -> orrery.fleettransport.v1.Discard
-	32, // 60: orrery.fleettransport.v1.CleanupReceipt.collection:type_name -> orrery.fleettransport.v1.CollectionAck
-	40, // 61: orrery.fleettransport.v1.CleanupReceipt.completed:type_name -> google.protobuf.Timestamp
-	5,  // 62: orrery.fleettransport.v1.Refusal.reason:type_name -> orrery.fleettransport.v1.Reason
-	63, // [63:63] is the sub-list for method output_type
-	63, // [63:63] is the sub-list for method input_type
-	63, // [63:63] is the sub-list for extension type_name
-	63, // [63:63] is the sub-list for extension extendee
-	0,  // [0:63] is the sub-list for field type_name
+	12, // 34: orrery.fleettransport.v1.Manifest.reviewed:type_name -> orrery.fleettransport.v1.ReviewedExchange
+	13, // 35: orrery.fleettransport.v1.ReviewedExchange.source:type_name -> orrery.fleettransport.v1.Blob
+	13, // 36: orrery.fleettransport.v1.ReviewedExchange.request:type_name -> orrery.fleettransport.v1.Blob
+	21, // 37: orrery.fleettransport.v1.ReviewedExchange.outputs:type_name -> orrery.fleettransport.v1.Output
+	13, // 38: orrery.fleettransport.v1.File.content:type_name -> orrery.fleettransport.v1.Blob
+	14, // 39: orrery.fleettransport.v1.Edit.write:type_name -> orrery.fleettransport.v1.File
+	16, // 40: orrery.fleettransport.v1.Edit.delete:type_name -> orrery.fleettransport.v1.Delete
+	42, // 41: orrery.fleettransport.v1.Comparison.base:type_name -> orrery.fleet.v1.FleetRevision
+	14, // 42: orrery.fleettransport.v1.Comparison.base_files:type_name -> orrery.fleettransport.v1.File
+	18, // 43: orrery.fleettransport.v1.Comparison.objects:type_name -> orrery.fleettransport.v1.GitObject
+	0,  // 44: orrery.fleettransport.v1.GitObject.kind:type_name -> orrery.fleettransport.v1.GitKind
+	13, // 45: orrery.fleettransport.v1.GitObject.content:type_name -> orrery.fleettransport.v1.Blob
+	1,  // 46: orrery.fleettransport.v1.Tool.cache:type_name -> orrery.fleettransport.v1.Cache
+	21, // 47: orrery.fleettransport.v1.OutputPolicy.outputs:type_name -> orrery.fleettransport.v1.Output
+	2,  // 48: orrery.fleettransport.v1.OutputPolicy.files:type_name -> orrery.fleettransport.v1.Delivery
+	2,  // 49: orrery.fleettransport.v1.OutputPolicy.dumps:type_name -> orrery.fleettransport.v1.Delivery
+	2,  // 50: orrery.fleettransport.v1.Output.delivery:type_name -> orrery.fleettransport.v1.Delivery
+	3,  // 51: orrery.fleettransport.v1.Progress.channel:type_name -> orrery.fleettransport.v1.Channel
+	4,  // 52: orrery.fleettransport.v1.Status.phase:type_name -> orrery.fleettransport.v1.Phase
+	27, // 53: orrery.fleettransport.v1.Status.available:type_name -> orrery.fleettransport.v1.Cursor
+	43, // 54: orrery.fleettransport.v1.Receipt.result:type_name -> orrery.fleet.v1.FleetResult
+	37, // 55: orrery.fleettransport.v1.Receipt.readings:type_name -> orrery.fleet.v1.FleetReadings
+	32, // 56: orrery.fleettransport.v1.Receipt.artifacts:type_name -> orrery.fleettransport.v1.Artifact
+	13, // 57: orrery.fleettransport.v1.Receipt.stdout:type_name -> orrery.fleettransport.v1.Blob
+	13, // 58: orrery.fleettransport.v1.Receipt.stderr:type_name -> orrery.fleettransport.v1.Blob
+	13, // 59: orrery.fleettransport.v1.Receipt.diagnostic:type_name -> orrery.fleettransport.v1.Blob
+	42, // 60: orrery.fleettransport.v1.Receipt.base:type_name -> orrery.fleet.v1.FleetRevision
+	21, // 61: orrery.fleettransport.v1.Artifact.output:type_name -> orrery.fleettransport.v1.Output
+	44, // 62: orrery.fleettransport.v1.Artifact.evidence:type_name -> orrery.fleet.v1.FleetEvidence
+	34, // 63: orrery.fleettransport.v1.CollectionAck.discard:type_name -> orrery.fleettransport.v1.Discard
+	33, // 64: orrery.fleettransport.v1.CleanupReceipt.collection:type_name -> orrery.fleettransport.v1.CollectionAck
+	41, // 65: orrery.fleettransport.v1.CleanupReceipt.completed:type_name -> google.protobuf.Timestamp
+	5,  // 66: orrery.fleettransport.v1.Refusal.reason:type_name -> orrery.fleettransport.v1.Reason
+	67, // [67:67] is the sub-list for method output_type
+	67, // [67:67] is the sub-list for method input_type
+	67, // [67:67] is the sub-list for extension type_name
+	67, // [67:67] is the sub-list for extension extendee
+	0,  // [0:67] is the sub-list for field type_name
 }
 
 func init() { file_orrery_fleettransport_v1_transport_proto_init() }
@@ -3030,12 +3130,12 @@ func file_orrery_fleettransport_v1_transport_proto_init() {
 		(*Frame_Refused)(nil),
 	}
 	file_orrery_fleettransport_v1_transport_proto_msgTypes[3].OneofWrappers = []any{}
-	file_orrery_fleettransport_v1_transport_proto_msgTypes[8].OneofWrappers = []any{
+	file_orrery_fleettransport_v1_transport_proto_msgTypes[9].OneofWrappers = []any{
 		(*Edit_Write)(nil),
 		(*Edit_Delete)(nil),
 	}
-	file_orrery_fleettransport_v1_transport_proto_msgTypes[13].OneofWrappers = []any{}
-	file_orrery_fleettransport_v1_transport_proto_msgTypes[26].OneofWrappers = []any{
+	file_orrery_fleettransport_v1_transport_proto_msgTypes[14].OneofWrappers = []any{}
+	file_orrery_fleettransport_v1_transport_proto_msgTypes[27].OneofWrappers = []any{
 		(*CollectionAck_CommittedResultId)(nil),
 		(*CollectionAck_Discard)(nil),
 	}
@@ -3045,7 +3145,7 @@ func file_orrery_fleettransport_v1_transport_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_fleettransport_v1_transport_proto_rawDesc), len(file_orrery_fleettransport_v1_transport_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   30,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

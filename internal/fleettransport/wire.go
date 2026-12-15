@@ -99,6 +99,9 @@ func ManifestSHA256(manifest *wire.Manifest) (string, error) {
 	if manifest.GetPins() == nil || !knownMessage(manifest.ProtoReflect()) {
 		return "", ErrFrame
 	}
+	if err := checkReviewed(manifest.GetReviewed()); err != nil {
+		return "", err
+	}
 	return messageDigest(manifest)
 }
 

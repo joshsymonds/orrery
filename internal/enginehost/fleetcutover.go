@@ -127,6 +127,9 @@ type FleetAdapters struct {
 	Provider FleetProvider
 	Owner    fleettransport.OwnerHandoff
 	Hooks    fleettransport.Hooks
+	// Reviewed is zero until composition supplies the proof adapters; the zero
+	// value refuses reviewed work before any callback runs.
+	Reviewed ReviewedPorts
 }
 
 // FleetFactories are independent construction seams. Construction performs
