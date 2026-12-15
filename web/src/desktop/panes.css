@@ -15,6 +15,8 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 }
 .desktop-options input { appearance: auto; width: min(22%, 14ch); }
 .desktop-content { flex: 1; overflow: auto; }
+/* Magnum restores an absolute offset. Font layout must not move it again. */
+.desktop-content[data-restored] { overflow-anchor: none; }
 .desktop-surface[data-exposed="conv"] > .desktop-field { right: 58%; }
 .desktop-surface[data-exposed="pane"] > .desktop-field { left: 58%; }
 .desktop-surface .read.held { background: transparent; }

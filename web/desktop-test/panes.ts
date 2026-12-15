@@ -1,12 +1,15 @@
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { execFileSync, spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { chromium, type Page } from "playwright-core";
 import { appId } from "../src/desktop/contracts";
 import type { Capture, InstalledWindow, Scenario } from "./api";
+import { study as loadStudy } from "./study";
+import { ipc, until, windows } from "./compositor";
 
 const revision = "9655ace6bffda46529b857782f2570c598de039f";
 const visible = ".desktop-surface:visible";
@@ -14,19 +17,16 @@ const background = '[aria-label="Pane background"]';
 const opacity = '[aria-label="Background opacity"]';
 const divider = '[aria-label="Pane divider"]';
 
-function ipc(...args: string[]) {
-  return JSON.parse(execFileSync(process.env.NIRI_BIN!, ["msg", "--json", ...args], { encoding: "utf8" }));
-}
-
 function verifyTarget(c: Capture, win: InstalledWindow) {
   const rule = readFileSync("web/desktop-test/niri.kdl", "utf8");
-  const matched = ipc("windows").find((w: { id: number }) => String(w.id) === win.id);
+  const matched = windows().find(w => String(w.id) === win.id);
   const version = execFileSync(process.env.NIRI_BIN!, ["-V"], { encoding: "utf8" });
   c.assert("Pinned niri and matched rule", process.env.NIRI_REV === revision &&
     version.includes(revision.slice(0, 7)) && matched?.app_id === appId &&
     !!process.env.NIRI_SOCKET?.startsWith(process.env.XDG_RUNTIME_DIR + "/") &&
     /window-rule\s*\{[^}]*match app-id=r#"\^io\\\.github\\\.joshsymonds\\\.Orrery\$"#[^}]*clip-fullscreen-backdrop-to-window true/.test(rule));
-  c.trace("matched rule", { revision, appId: matched.app_id, clipFullscreenBackdropToWindow: true });
+  console.log("Matched", appId, "clip-fullscreen-backdrop-to-window true");
+  c.trace("match", { matched: matched?.app_id === appId });
 }
 
 async function paint(page: Page) {
@@ -39,7 +39,7 @@ async function paint(page: Page) {
 type Move = (band: 0 | 1) => Promise<void>;
 
 async function movingSurface(check: (move: Move) => Promise<void>) {
-  const { width, height } = ipc("outputs").winit.logical;
+  const { width, height } = JSON.parse(ipc("outputs")).winit.logical;
   const layer = spawn("python3", ["web/desktop-test/backdrop.py", String(width), String(height)],
     { stdio: ["pipe", "pipe", "inherit"] });
   const closed = once(layer, "close");
@@ -55,11 +55,29 @@ async function movingSurface(check: (move: Move) => Promise<void>) {
   }
 }
 
+async function observe(c: Capture, win: InstalledWindow) {
+  const target = windows().find(w => String(w.id) === win.id && w.app_id === appId);
+  if (!target) throw Error("Missing compositor window");
+  if (target.layout.tile_pos_in_workspace_view) return c.compositor.observe(win);
+  // Fullscreen windows have no workspace tile position on pinned niri.
+  const [width, height] = target.layout.window_size;
+  const { logical } = JSON.parse(ipc("outputs")).winit;
+  if (!target.is_focused || width !== logical.width || height !== logical.height) throw Error("Unexpected bounds");
+  const file = resolve(process.env.XDG_RUNTIME_DIR!, randomUUID() + ".png");
+  ipc("action", "screenshot-screen", "--path", file, "--show-pointer=false");
+  const png = await until(() => {
+    if (!existsSync(file)) return;
+    const data = readFileSync(file);
+    if (data.subarray(-8, -4).toString() === "IEND") return data;
+  });
+  return { bounds: { x: 0, y: 0, width, height }, png };
+}
+
 async function sample(c: Capture, win: InstalledWindow, move: Move, band: 0 | 1) {
   const page = win.page;
   await move(band);
   await paint(page);
-  const { bounds, png } = await c.compositor.observe(win);
+  const { bounds, png } = await observe(c, win);
   const box = await page.locator(visible).locator(background).boundingBox();
   if (!box) throw Error("Missing foreground control");
   // Decode only the compositor output. Sample an empty strip directly to the
@@ -84,7 +102,10 @@ async function checkMode(c: Capture, win: InstalledWindow, mode: "windowed" | "f
   for (const setting of [0, 50, 100, "solid"] as const) {
     await pane.locator(background).selectOption(setting === "solid" ? "solid" : "desktop");
     if (setting !== "solid") await pane.locator(opacity).fill(String(setting));
-    await pane.locator(`.desktop-tint[style*="opacity: ${setting === "solid" ? 1 : setting / 100}"]`).waitFor();
+    await page.waitForFunction(expected => {
+      const tint = document.querySelector(".dt-view:not([hidden]) .desktop-tint");
+      return tint && Number(getComputedStyle(tint).opacity) === expected;
+    }, setting === "solid" ? 1 : setting / 100);
     const a = await sample(c, win, move, 0);
     const b = await sample(c, win, move, 1);
     const full = a.bounds.width === a.output[0] && a.bounds.height === a.output[1];
@@ -92,12 +113,13 @@ async function checkMode(c: Capture, win: InstalledWindow, mode: "windowed" | "f
     const sharp = a.foreground.every((v, i) => v === b.foreground[i]) && new Set(a.foreground).size > 8;
     const delta = a.backdrop[0] - b.backdrop[0];
     const expected = setting === "solid" ? 0 : (1 - setting / 100) * (0xed - 0x12);
-    results.push({ setting, fixed, full, sharp, pixels: [a.backdrop, b.backdrop], delta, expected });
+    results.push({ setting, bounds: a.bounds, fixed, full, sharp, pixels: [a.backdrop, b.backdrop], delta, expected });
   }
   writeFileSync(resolve(process.env.ARTIFACTS!, mode + ".json"), JSON.stringify({ revision, appId,
     clipFullscreenBackdropToWindow: true, live: "conversation", results }));
   c.trace("comparison", { count: results.length, matched: results.every(r => r.sharp) });
-  c.assert(mode, results.every(r => r.fixed && r.sharp && r.full === (mode === "fullscreen") &&
+  console.log(mode, JSON.stringify(results));
+  c.assert(mode, String(results[2].pixels) === String(results[3].pixels) && results.every(r => r.fixed && r.sharp && r.full === (mode === "fullscreen") &&
     Math.abs(r.delta - r.expected) <= 2 && (r.expected !== 0 || String(r.pixels[0]) === String(r.pixels[1]))));
 }
 
@@ -106,7 +128,8 @@ async function adapter(win: InstalledWindow) {
     "--jsx=automatic", "--jsx-import-source=preact"], { maxBuffer: 32 * 1024 * 1024 });
   await win.page.route("**/main.js", route => route.fulfill({ body, contentType: "text/javascript" }));
   await win.page.reload();
-  await win.page.locator(visible).first().waitFor();
+  await win.page.waitForFunction(() => typeof Reflect.get(window, "openStudy") === "function");
+  await win.page.locator(".dt-workspace").waitFor();
 }
 
 const scenes = ["glass", "map", "mix", "solo", "field", "work"] as const;
@@ -114,23 +137,10 @@ async function compare(c: Capture, page: Page) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
   let tab = "";
   try {
-    const study = await browser.newPage();
-    // Load the committed study alone, with an entirely synthetic backdrop.
-    await study.route("**/*", async route => {
-      const url = new URL(route.request().url());
-      if (url.origin !== "https://study.invalid" ||
-          !/^\/(desktop|round11\/alchemy)\/[\w./-]+$/.test(url.pathname)) return route.abort();
-      if (url.pathname.endsWith("wallpaper.jpg")) return route.fulfill({ contentType: "image/svg+xml",
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect fill="#342060" width="800" height="600"/><circle cx="400" cy="300" r="230" fill="#a34573"/></svg>' });
-      const asset = "web/visual/wireframe" + url.pathname;
-      const body = execFileSync("git", ["show", "HEAD:" + asset], { maxBuffer: 16 * 1024 * 1024 });
-      return route.fulfill({ body, contentType: asset.endsWith(".js") ? "text/javascript" :
-        asset.endsWith(".css") ? "text/css" : asset.endsWith(".html") ? "text/html" : "application/octet-stream" });
-    });
     for (const scene of scenes) {
-      await study.goto("https://study.invalid/desktop/index.html#" + scene);
-      await study.waitForFunction(key => location.hash === "#" + key &&
-        document.querySelector(".glass output")?.textContent, scene);
+      const study = await browser.newPage();
+      const screenshot = await loadStudy(study, scene);
+      await study.locator(`nav [data-scene="${scene}"][aria-pressed=true]`).waitFor();
       const reference: { kind: string; hash: string; sources: string[]; alpha: number } = await study.evaluate(`(() => {
         const {p, timeline, conversation} = focused.active;
         const sources = p.kind === 'work' ? [timeline, conversation] : p.kind === 'field' ? [] : [conversation];
@@ -149,12 +159,15 @@ async function compare(c: Capture, page: Page) {
         exposed: el.getAttribute("data-exposed"),
         field: !!el.querySelector("[data-map]"),
       })));
-      const match = reference.kind === "field" ? actual.length === 1 && actual[0].field :
+      const match = reference.kind === "field" ? actual.length === 1 && actual[0].field &&
+        await panes.locator(".desktop-content [data-map]").isVisible() && await panes.locator(background).count() === 0 :
         actual.length === reference.sources.length && actual.every((p, i) =>
+          p.exposed === (scene === "solo" ? "conv" : null) &&
           p.source === reference.sources[i] && p.alpha === reference.alpha && (p.source !== "field" || p.field));
       c.trace("comparison", { matched: match, count: actual.length });
       const dir = process.env.ARTIFACTS!;
-      writeFileSync(resolve(dir, scene + "-study.png"), await study.screenshot());
+      writeFileSync(resolve(dir, scene + "-study.png"), screenshot);
+      await study.close();
       // Keep only synthetic pane content alongside the corresponding study.
       for (const [index, surface] of (await panes.all()).entries()) {
         writeFileSync(resolve(dir, scene + "-pane-" + index + ".png"), await surface.screenshot());
@@ -180,41 +193,62 @@ async function exercisePair(c: Capture, win: InstalledWindow, tab: string) {
   const combinations = new Set<string>();
   for (const left of choices) for (const right of choices) {
     for (const [i, source] of [left, right].entries()) {
+      const neighbor = surfaces.nth(1 - i);
+      const before = await neighbor.getAttribute("data-source");
       await surfaces.nth(i).locator(background).selectOption(source);
       await surfaces.nth(i).locator(`:scope[data-source="${source}"] > .desktop-panel`).waitFor();
+      if (await neighbor.getAttribute("data-source") !== before) throw Error("Pane source changed its neighbor");
     }
-    const pair = await surfaces.evaluateAll(nodes => nodes.map(n => n.getAttribute("data-source")));
+    const pair = await surfaces.evaluateAll(nodes => nodes.map(n => {
+      const source = n.getAttribute("data-source");
+      const field = n.querySelector(".desktop-panel > .desktop-field [data-map]");
+      if (!!field !== (source === "field")) throw Error("Unexpected field layer");
+      return source;
+    }));
+    if (pair.join("/") !== left + "/" + right) throw Error("Unexpected pane combination");
     combinations.add(pair.join("/"));
   }
+  console.log("Adapter pane sources", [...combinations].join(", "));
   c.assert("Nine combinations", combinations.size === 9);
   await surfaces.locator(divider).fill("43");
   const left = surfaces.first().locator(".desktop-content");
   await left.evaluate(node => { node.scrollTop = 60; });
   await paint(win.page);
   const offset = await left.evaluate(node => node.scrollTop);
+  if (offset <= 0) throw Error("Timeline did not scroll");
+  await win.page.waitForFunction(({ tab, offset }) => Reflect.get(window, "pairSaved")(tab, offset), { tab, offset });
+  const identities = await surfaces.evaluateAll(nodes => nodes.map(node => node.getAttribute("data-surface")));
   const handle = win.page.locator(`.dt-tab[data-tab="${tab}"] [role=tab]`);
-  const name = await handle.getAttribute("aria-label");
+  await handle.scrollIntoViewIfNeeded();
+  const name = (await handle.getAttribute("aria-label"))?.trim().replace(/\s+/g, " ");
   if (!name) throw Error("Tab has no accessible name");
   const [destination] = await Promise.all([
     win.page.context().waitForEvent("page"), c.installed.drag(win, null, name),
   ]);
-  await destination.locator(`.dt-tab[data-tab="${tab}"]`).waitFor();
+  await destination.locator(`.dt-tab[data-tab="${tab}"] [aria-selected=true]`).waitFor();
   const other = (await c.installed.windows()).find(w => w.page === destination);
-  if (!other) throw Error("Pair destination missing");
+  if (!other || other.id === win.id) throw Error("Pair destination missing");
   await adapter(other);
   const moved = other.page.locator(visible);
-  await other.page.locator(`.dt-tab[data-tab="${tab}"] [role=tab]`).click();
+  await other.activate();
   await moved.locator("[data-design-sheets]").first().waitFor();
-  c.assert("Pair transfer", await moved.count() === 2 && await moved.locator(divider).inputValue() === "43" &&
-    offset > 0 && await moved.first().locator(".desktop-content").evaluate(node => node.scrollTop) === offset &&
+  await moved.last().locator(".reader").waitFor();
+  await paint(destination);
+  const restored = await moved.first().locator(".desktop-content").evaluate(node => node.scrollTop);
+  const split = await moved.locator(divider).inputValue();
+  const received = await moved.evaluateAll(nodes => nodes.map(node => node.getAttribute("data-surface")));
+  console.log("Transferred divider and scroll", split, offset, restored);
+  c.assert("Pair transfer", await moved.count() === 2 && split === "43" && restored === offset &&
+    identities.every((id, i) => id && id === received[i]) &&
     await win.page.locator(`.dt-tab[data-tab="${tab}"]`).count() === 0);
   await moved.first().getByLabel("Close pane").click();
   await moved.locator("[data-design-sheets]").first().waitFor({ state: "hidden" });
-  c.assert("Pane close", await moved.count() === 1 && await moved.locator(".reader").isVisible());
+  c.assert("Pane close", await moved.count() === 1 && await moved.getAttribute("data-surface") === identities[1] &&
+    await moved.locator(".reader").isVisible() && await moved.locator(divider).count() === 0);
   const strip = other.page.locator(`.dt-tab[data-tab="${tab}"]`);
   await strip.getByLabel("Close tab").click();
   await strip.waitFor({ state: "detached" });
-  c.assert("Tab close", await strip.count() === 0);
+  c.assert("Tab close", await strip.count() === 0 && await moved.count() === 0);
 }
 
 export const panes: Scenario = {
@@ -222,18 +256,27 @@ export const panes: Scenario = {
     ...scenes, "Exposed input", "Nine combinations", "Pair transfer", "Pane close", "Tab close"],
   async run(c) {
     await c.service.seed([{ kind: "session", id: "sample", archiveId: "sample", key: "session:sample",
-      archiveKind: "session", label: "Sample", project: "study", host: "", state: "idle", summary: "",
+      archiveKind: "headless", label: "Sample", project: "/study", host: "local", state: "idle", summary: "",
       question: "", questionHash: "", tool: "", changed: 1, seen: 1, archived: false, putOff: false, unseen: false }]);
     const win = await c.installed.launch("panes");
     verifyTarget(c, win);
     const page = win.page;
-    await page.locator("[data-row]:visible").filter({ hasText: "Sample" }).first().click();
+    await page.getByRole("button", { name: "New tab", exact: true }).click();
+    const picker = page.getByRole("dialog");
+    const sample = picker.getByRole("button", { name: /Sample/ });
+    await sample.waitFor();
+    const magnum = await picker.getByRole("button", { name: /Magnum|Field|Timeline|Work|Blueprint/i }).count();
+    await Promise.all([
+      page.waitForRequest(request => request.url().endsWith("/WatchConversation")),
+      sample.click(),
+    ]);
+    await page.locator(visible).locator(".dock-input textarea:enabled").waitFor();
     await c.service.stream("sample", "Synthetic conversation");
     const reader = page.locator(visible).locator(".reader");
     await reader.getByText("Synthetic conversation").first().waitFor();
     c.assert("Live conversation", await reader.isVisible());
     const choices = await page.locator(visible).locator(background).locator("option").allTextContents();
-    c.assert("Absent providers", choices.join() === "Solid,Desktop");
+    c.assert("Absent providers", magnum === 0 && choices.join() === "Solid,Desktop");
     await movingSurface(async move => {
       await checkMode(c, win, "windowed", move);
       ipc("action", "fullscreen-window", "--id", win.id);
@@ -241,7 +284,8 @@ export const panes: Scenario = {
       await checkMode(c, win, "fullscreen", move);
       ipc("action", "fullscreen-window", "--id", win.id);
     });
-    c.trace("coverage", { live: ["conversation", "Desktop", "Solid"], adapter: ["test field", "Reader", "DesignSheets"] });
+
+    console.log("Live conversation, Desktop and Solid. No production Magnum choices. Adapter uses test field, Reader and DesignSheets.");
     await adapter(win);
     await exercisePair(c, win, await compare(c, page));
   },
