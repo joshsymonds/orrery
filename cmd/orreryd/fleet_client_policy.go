@@ -28,9 +28,10 @@ import (
 // verify the consumed assertion on that same live session and return the
 // kernel peer's current cwd and the node's own configuration directory.
 type ClientConnections struct {
-	Consume hostrelay.ConsumeClient
-	Current func(context.Context, hostrelay.ClientAssertion) (cwd, config string, err error)
-	Custody grants.ClientCustody
+	Lifecycle *enginehost.ClientLifecycle
+	Consume   hostrelay.ConsumeClient
+	Current   func(context.Context, hostrelay.ClientAssertion) (cwd, config string, err error)
+	Custody   grants.ClientCustody
 }
 
 type clientPolicy struct {
@@ -57,6 +58,7 @@ func (entry *productionReaders) clientPorts(verify fleetinstall.VerifyRuntime) e
 		Controller: entry.state.Controller,
 		Consume:    links.Consume,
 		Custody:    links.Custody,
+		Lifecycle:  links.Lifecycle,
 		Authorize:  client.authorize,
 		Authority: fleet.ClientAuthority{
 			Bind: func(ctx context.Context, admission fleet.ClientAdmission, binding fleet.Binding) (fleet.Binder, error) {

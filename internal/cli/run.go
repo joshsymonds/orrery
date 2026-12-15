@@ -63,13 +63,14 @@ var errStreamEnded = errors.New("the stream ended")
 
 // RunConfig is one run: the grant to acquire and the command to run under it.
 type RunConfig struct {
-	Pools   enginev1connect.PoolsClient
-	Request *v1.AcquireRequest
-	Argv    []string
-	Environ []string
-	Stdin   io.Reader
-	Stdout  io.Writer
-	Stderr  io.Writer
+	ClientLocal *ClientLocal
+	Pools       enginev1connect.PoolsClient
+	Request     *v1.AcquireRequest
+	Argv        []string
+	Environ     []string
+	Stdin       io.Reader
+	Stdout      io.Writer
+	Stderr      io.Writer
 	// Retry is how long a broken grant stream waits before each reclaim of the grant. Zero means one second.
 	Retry time.Duration
 	// RetryAfter schedules reclaim independently of the running command limit and stop grace.

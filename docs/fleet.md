@@ -2029,6 +2029,55 @@ Unix peer checks. No worker enrollment or fixed-owner access is involved.
    and missing observations remain charged through restart. Reconcile against fresh evidence for that same
    grant before release. Only a positively verified stop permits an explicit after-stop reoffer.
 
+### Private client service protocol v1
+
+These are construction contracts. Defining them starts no listener, observer or command. Construct the
+controller's `ClientExchange` and call `OpenClientService` before publishing `ClientConnections` to the
+installed readers and before `Relay.Serve`. Pass the resulting lifecycle through `FleetClientPorts`.
+Construction checks dependencies without waiting for a peer. A missing service, incomplete lifecycle or
+absent current generation leaves negotiated work unavailable. Other control calls continue. Legacy
+unnegotiated clients keep their existing behavior.
+
+The node opens `ClientNodeChannel` outbound over existing relay reach. Authenticate both ends using the
+existing configured device and secret checks. Negotiate `ClientSession` with protocol 1, a fresh generation,
+host and stable incarnation. Check these against live transport state on dispatch and again on reply.
+Serialize calls per channel or correlate each response with its unique outstanding call. Never retry an
+ambiguous effect. A reconnect invalidates pending calls and associations. `Connected` schedules reconciliation
+on readiness and when retained evidence becomes available, outside the control request path.
+
+* **Associate and read.** The node retains an ephemeral association between the dedicated Acquire challenge
+  and its observed Unix peer. After `ConsumeAssertion`, the controller resolves that challenge on the same
+  authenticated generation using `ClientAssociate`. Bind the assertion ID once to the verified peer and
+  `SelectClient` selectors. Each `ClientCurrent` for that association must resample the kernel peer, start,
+  boot, absolute cwd and actual node config directory. Reject changed identity, directory, work or intent.
+  Drop the association at stream end. Never journal challenges, assertions, secrets, request bodies or argv.
+* **Reserve and confirm.** Register the independently restored reserved `ClientGrant` as an inert
+  `ClientAttempt`. Compare the full lease, decision, snapshot, request version, attempt, grant, holder,
+  machine and placement including ordered members. Only after the broker's final compare and advance
+  commits `FleetStarted` may Confirm reread the journal and send `ClientConfirm`. Require an exact started
+  acknowledgement before delivering executable authority. BeforeUse cannot confirm. Lost confirmation
+  leaves custody for inspection.
+* **Arm and reap.** For negotiated work only, POST the private handshake to
+  `/private/fleet/client/v1/local` on the existing sessions socket. Forward terminates it locally even
+  when unavailable. Arm supplies `ClientHandoff` with a transient Acquire copy to recompute work locally, grant, request ID, members
+  and blocked child's PID, start ticks and group. Verify the accepted socket peer, parentage, child and
+  actual command against the confirmed attempt. Arm the independent kernel watch and bind one child
+  before releasing the execution barrier. The CLI remains the parent. BeforeReap identifies that same
+  binding and lets the observer collect exit status before wait reaps even an immediate exit. No private
+  descriptor enters project code.
+* **Stop and reconnect.** Only an authenticated controller may stop the exact registered attempt. Verify
+  the child and group have terminated before recording stopped. A fresh admission for the original peer,
+  grant and work can reclaim a live child without execution. An explicit after-stop reoffer must match
+  the prior stopped attempt and settled stop claim. It goes through a new reservation and confirmation.
+* **Redeem or inspect.** Save the independent terminal `ClientRecord` with a unique event ID before
+  notification. Status selects the grant only. Redeem on a separate authenticated operation, checking the
+  registered child and exact attempt. The node durably records redemption once across reconnects.
+  `ClientEvents` also rejects duplicates within the generation. Convert verified evidence to
+  `ClientObservation` for the broker's independent `TerminalFor` check and atomic settlement. Acknowledge
+  the exact event only after durable settlement. On lost streams or replies, Inspect by restored attempt
+  without an assertion, even after redemption. Keep evidence until durable acknowledgement and retain
+  the charge whenever termination is uncertain.
+
 ### Local client eligibility
 
 A client can run only its own exact command on its authenticated, configured non-controller PC. The private
