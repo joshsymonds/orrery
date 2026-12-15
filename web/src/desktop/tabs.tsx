@@ -173,6 +173,21 @@ export function DesktopTabs({ app, window: w, controls, windows, views, bridge, 
   const [undo, setUndo] = useState("");
   const bar = useRef<HTMLDivElement>(null);
   const drag = useRef<{tab: string; token: string} | null>(null);
+  // Wayland can report the last in-window coordinates on dragend.
+  // Track exits from the document separately from moves between children.
+  const outsideWindow = useRef(false);
+  useLayoutEffect(() => {
+    const enter = () => { outsideWindow.current = false; };
+    const leave = (e: DragEvent) => {
+      if (!e.relatedTarget) outsideWindow.current = true;
+    };
+    document.addEventListener("dragenter", enter);
+    document.addEventListener("dragleave", leave);
+    return () => {
+      document.removeEventListener("dragenter", enter);
+      document.removeEventListener("dragleave", leave);
+    };
+  }, []);
   const channel = useRef<BroadcastChannel>();
   const menu = w.tabs.find(t => t.id === popup);
   const open = (name: string) => { search(""); show(name); };
@@ -213,13 +228,14 @@ export function DesktopTabs({ app, window: w, controls, windows, views, bridge, 
       title={label + " — " + directory} onContextMenu={e => { e.preventDefault(); open(tab.id); }}
       onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(tab.id); } }}
       onDragStart={e => {
+        outsideWindow.current = false;
         drag.current = {tab:tab.id, token:uid()};
         e.dataTransfer!.effectAllowed = "move";
         e.dataTransfer!.setData(dragType, JSON.stringify(drag.current));
       }}
       onDragEnd={e => {
         if (e.dataTransfer?.dropEffect === "none" && drag.current &&
-          (e.clientX < 0 || e.clientY < 0 || e.clientX >= innerWidth || e.clientY >= innerHeight)) {
+          (outsideWindow.current || e.clientX < 0 || e.clientY < 0 || e.clientX >= innerWidth || e.clientY >= innerHeight)) {
           drag.current = null;
           void controls.move(tab.id);
         }

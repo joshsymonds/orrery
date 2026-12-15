@@ -92,13 +92,37 @@ export function driver(origin:string,trace:(name:string,data:unknown)=>void){
     },
     async drag(from,to,tab){
       await from.activate();
-      const rect=await from.page.getByRole("tab",{name:tab,exact:true}).boundingBox();
+      const escaped=await from.page.evaluate(value=>CSS.escape(value),tab);
+      const byId=from.page.locator(`.dt-tab[data-tab-id="${escaped}"]`).getByRole("tab");
+      const handle=await byId.count()?byId:from.page.getByRole("tab",{name:tab,exact:true});
+      const id=await handle.evaluate(el=>{
+        const value=el.closest<HTMLElement>(".dt-tab")?.dataset.tabId;
+        return value && CSS.escape(value);
+      });
+      if(!id) throw Error("missing tab identity");
+      // Expose the receiving strip above the focused floating source.
+      ipc("action","move-floating-window","--id",from.id,"-x","0","-y",to?"140":"0");
+      if(to) ipc("action","move-floating-window","--id",to.id,"-x","0","-y","0");
+      await handle.scrollIntoViewIfNeeded();
+      const rect=await handle.boundingBox();
       if(!rect)throw Error("tab not visible");
       const a=(await compositor.observe(from)).bounds;
       const b=to?(await compositor.observe(to)).bounds:null;
       const x=Math.round(a.x+rect.x+rect.width/2),y=Math.round(a.y+rect.y+rect.height/2);
-      const end=b?[Math.round(b.x+b.width/2),Math.round(b.y+rect.y+rect.height/2)]:[8,790];
-      input([x,y],"+mouse",[x+16,y],end,"-mouse");
+      const bar=await to?.page.locator(".dt-bar").boundingBox();
+      if(to && !bar) throw Error("missing destination strip");
+      const end=b && bar?[Math.round(b.x+bar.x+bar.width/2),Math.round(b.y+bar.y+bar.height/2)]:[8,790];
+      if(end[0]>=a.x && end[0]<a.x+a.width && end[1]>=a.y && end[1]<a.y+a.height)
+        throw Error("drag destination covered by source");
+      // Give Wayland separate motion batches for drag initiation, entry and drop.
+      input([x,y],"+mouse");
+      input([x+16,y]);
+      input([x+30,y+12]);
+      input(end);
+      if(to) input([end[0]+10,end[1]]);
+      input("-mouse");
+      await from.page.locator('[data-tab-id="'+id+'"]').waitFor({state:"detached"});
+      if(to) await to.page.locator('[data-tab-id="'+id+'"] [aria-selected=true]').waitFor();
       trace("drag",{x,y});
     }
   };

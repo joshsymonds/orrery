@@ -1,3 +1,4 @@
+import { nativeTitle } from "./compositor";
 import type { Row } from "../src/rows";
 import type { InstalledWindow, Scenario } from "./api";
 
@@ -15,6 +16,7 @@ export const tabs: Scenario = {
     const {service,installed,compositor} = capture;
     const rows = [synthetic("alpha"),synthetic("beta")];
     await service.seed(rows);
+    for (let i=0;i<150;i++) await service.stream("alpha","Synthetic paragraph "+i);
     const win = await installed.launch("tabs");
     const page = win.page;
     const button = (name:string) => page.getByRole("button",{name,exact:true});
@@ -34,7 +36,7 @@ export const tabs: Scenario = {
         pins:el.querySelectorAll("[data-pinned]").length,
         active:el.querySelectorAll("[aria-selected=true]").length,
       }));
-      capture.trace(name,capture.redact({bounds,focused,bytes:png.length,...metrics}));
+      capture.trace(name,{...bounds,focused,bytes:png.length,count:metrics.tabs});
       return metrics.height >= 50 && metrics.height <= 52 && metrics.active === 1 && png.length > 0;
     };
     await open("alpha");
@@ -50,7 +52,6 @@ export const tabs: Scenario = {
     capture.assert("pin",await compare("pin",win) && await strip.locator("[data-pinned]").count() === 1);
     await button("Window menu").click();
     await button("Unpin tab").click();
-    await page.setViewportSize({width:900,height:680});
     for (const row of ["alpha","beta","alpha","beta","alpha"]) await open(row);
     const copy = await selected.getAttribute("data-tab");
     if (!copy || !first || first === copy) throw new Error("Missing independent view");
@@ -60,20 +61,32 @@ export const tabs: Scenario = {
       && await strip.getByRole("dialog").getByRole("button").filter({hasText:"alpha"}).count() >= 2);
     await button("Dismiss").click();
     const tab = (id:string) => strip.locator('[data-tab="'+id+'"] [role=tab]');
-    const reader = page.locator(".dt-view:not([hidden]) .reader:visible").first();
-    await service.stream("alpha",Array.from({length:150},(_,i) => "Synthetic paragraph "+i).join("\n\n"));
-    await reader.getByText(/Synthetic paragraph 149/).last().waitFor();
-    const position = async (id:string,top:number) => {
+    // Each retained App holds a streaming HTTP/1 request. Release the
+    // overflow views so both copies can read from the loopback fixture.
+    const ids = await strip.locator("[data-tab]").evaluateAll(nodes => nodes.map(n => n.getAttribute("data-tab")!));
+    for (const id of ids) {
+      if (id === first || id === copy) continue;
+      await tab(id).click({button:"middle"});
+      await tab(id).waitFor({state:"detached"});
+    }
+    const active = (id:string) => selected.and(strip.locator('[data-tab="'+id+'"]'));
+    const position = async (id:string,top?:number) => {
       await tab(id).click();
-      await reader.getByText(/Synthetic paragraph 149/).last().waitFor();
-      return reader.evaluate((el,y) => el.scrollTop = y,top);
+      await active(id).waitFor();
+      const reader = page.locator(".dt-view:not([hidden]) .reader:visible");
+      await reader.getByText("Synthetic paragraph 149",{exact:true}).waitFor();
+      return reader.evaluate(async (el,y) => {
+        if (y !== undefined) el.scrollTop = y;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return el.scrollTop;
+      },top);
     };
     const a = await position(first,80);
     const b = await position(copy,420);
-    await tab(first).click();
-    const firstPosition = await reader.evaluate(el => el.scrollTop);
-    await tab(copy).click();
-    capture.assert("reading positions",firstPosition === a && a !== b && await reader.evaluate(el => el.scrollTop) === b);
+    const firstPosition = await position(first);
+    const copyPosition = await position(copy);
+    console.log("Reader offsets",a,b,firstPosition,copyPosition);
+    capture.assert("reading positions",a === 80 && b === 420 && firstPosition === a && copyPosition === b);
     await installed.drag(win,null,copy);
     const other = (await installed.windows()).find(w => w.id !== win.id);
     if (!other) throw new Error("Detach did not open another native window");
@@ -82,27 +95,30 @@ export const tabs: Scenario = {
     await tab(copy).waitFor({state:"detached"});
     await other.activate();
     const focused = (await compositor.observe(other)).focused;
-    const titled = (await other.page.title()).includes(rows[0].label);
+    const title = "Release notes · 4 · Orrery";
+    const titled = await nativeTitle(other,title) && await nativeTitle(win,"Release notes · Orrery");
     const separate = await compare("windows",other);
     await installed.drag(other,win,copy);
     await tab(copy).waitFor();
     await win.activate();
     capture.assert("windows",separate && (other.page.isClosed() || await moved.count() === 0));
     capture.assert("focus",focused && (await compositor.observe(win)).focused);
-    capture.assert("native titles",titled && (await page.title()).includes(rows[0].label));
-    await tab(copy).click();
+    capture.assert("native titles",titled && await nativeTitle(win,title) && await nativeTitle(other,"Orrery"));
+    await active(copy).waitFor();
     const draft = page.locator(".dt-view:not([hidden]) .dock-input textarea:visible").first();
     await draft.fill("Synthetic unsent note");
-    await selected.getByRole("button",{name:"Close tab"}).click();
+    await active(copy).getByRole("button",{name:"Close tab"}).click();
     await tab(copy).waitFor({state:"detached"});
     capture.assert("closed",await compare("closed",win) && await button("Undo close").isVisible());
     await button("Undo close").click();
-    await tab(copy).waitFor();
+    await active(copy).waitFor();
     capture.assert("draft recovered",await draft.inputValue() === "Synthetic unsent note");
     for (const current of await installed.windows()) await current.close();
+    await service.stream("alpha","Still running after close");
     const browser = await capture.browser(service.origin);
-    await browser.goto(service.origin+"/#/inbox/session/alpha");
+    await browser.locator('[data-key="session:alpha"]').click();
     await browser.locator(".reader").getByText(/Synthetic paragraph 149/).last().waitFor();
+    await browser.locator(".reader").getByText("Still running after close",{exact:true}).waitFor();
     capture.assert("server session alive",(await installed.windows()).length === 0 &&
       await browser.locator('[data-key="session:alpha"]').count() > 0);
     await browser.close();

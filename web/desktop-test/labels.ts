@@ -1,3 +1,4 @@
+import { ipc, nativeTitle } from "./compositor";
 import type { Locator, Page } from "playwright-core";
 import type { Row } from "../src/rows";
 import type { Scenario } from "./api";
@@ -12,7 +13,7 @@ const tab = (page: Page, name: string) => page.getByRole("tab", { name: new RegE
 
 async function menu(target: Locator, action: string) {
   await target.click({ button: "right" });
-  await target.page().getByText(action, { exact: true }).click();
+  await target.page().getByRole("menu").getByText(action, { exact: true }).click();
 }
 
 async function label(target: Locator, value: string) {
@@ -46,36 +47,49 @@ export const labels: Scenario = {
     await service.seed([source]);
     const first = await installed.launch("labels");
     const page = first.page;
+    // Keep the Inbox list visible beside the conversation.
+    ipc("action", "set-window-width", "--id", first.id, "980");
+    await page.waitForFunction(() => innerWidth >= 960);
+    await page.getByRole("button", { name: "Open Inbox", exact: true }).click();
     const inbox = page.locator('[data-row][data-key="session:labels"]:visible .title').first();
+    await tab(page,"Inbox").waitFor();
     await inbox.click({ modifiers: ["Control"] });
-    const original = tab(page, source.label);
+    const originalId = await tab(page, source.label).evaluate(el => el.closest<HTMLElement>("[data-tab-id]")?.dataset.tabId);
+    if (!originalId) throw Error("Missing original");
+    const original = page.locator(`[data-tab-id="${originalId}"] [role=tab]`);
     await original.click({ button: "right" });
     const colors = page.locator(".desktop-labels button[aria-pressed]");
     await colors.first().waitFor();
     const swatches = await colors.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).backgroundColor));
     await page.getByRole("button", { name: "Iris", exact: true }).click();
+    await page.getByRole("button", { name: "Iris", pressed: true }).waitFor();
     await page.keyboard.press("Escape");
     await menu(original, "Duplicate tab");
-    const duplicate = page.getByRole("tab", { name: /Fleet notes/ }).nth(1);
+    const duplicate = page.getByRole("tab", { name: /Fleet notes · 2/, selected: true });
     await duplicate.click({ button: "right" });
     await page.getByRole("button", { name: "Mint", exact: true }).click();
+    await page.getByRole("button", { name: "Mint", pressed: true }).waitFor();
     await page.keyboard.press("Escape");
     await label(duplicate, "Review copy");
     const review = tab(page, "Review copy");
     const id = await review.evaluate(node => node.closest("[data-tab-id]")?.getAttribute("data-tab-id"));
-    if (!id) throw new Error("Missing copy identity for drag");
+    if (!id || id === originalId) throw new Error("Missing copy identity for drag");
     await installed.drag(first, null, id);
     const second = (await installed.windows()).find(win => win.id !== first.id);
     if (!second) throw new Error("The detached copy has no window");
     const other = second.page;
     const movedTab = other.locator(`[data-tab-id="${id}"]`);
-    const moved = movedTab.getByRole("tab", { name: /Review copy/ });
+    const moved = movedTab.getByRole("tab", { name: /Review copy · 2/ });
     await moved.waitFor();
-    capture.trace("color", { swatches });
+    const titles = async (main: string, copy = "Review copy") =>
+      await nativeTitle(first, main + " · Orrery") && await nativeTitle(second, copy + " · Orrery");
+    const accents = async () => await tinted(original, "187, 152, 255") &&
+      await tinted(movedTab, "100, 220, 182");
+    capture.trace("color", { count: swatches.length });
     capture.assert("color", swatches.join("|") === [
       "rgba(0, 0, 0, 0)", "rgb(251, 140, 170)", "rgb(255, 189, 114)", "rgb(100, 220, 182)",
       "rgb(121, 185, 255)", "rgb(187, 152, 255)", "rgb(238, 138, 220)",
-    ].join("|") && await tinted(original, "187, 152, 255") && await tinted(moved, "100, 220, 182"));
+    ].join("|") && await accents() && await titles("Inbox"));
 
     await first.activate();
     await original.click();
@@ -85,40 +99,43 @@ export const labels: Scenario = {
     await input.fill("Fleet review");
     await input.press("Enter");
     await tab(page, "Fleet review").waitFor();
-    await page.waitForFunction(() => document.title.includes("Fleet review"));
+    const renamed = await titles("Fleet review");
     await tab(page, "Inbox").click();
     await inbox.filter({ hasText: "Fleet review" }).waitFor();
-    capture.assert("authoritative", (await service.calls(method)).length === 1 && await moved.isVisible());
+    capture.assert("authoritative", (await service.calls(method)).length === 1 && renamed && await moved.isVisible() && await titles("Inbox"));
     await service.failNext(method, "title refused");
-    await menu(tab(page, "Fleet review"), "Rename conversation");
+    await menu(original, "Rename conversation");
     await input.fill("Rejected");
     await input.press("Enter");
-    await page.locator(".rename-note").filter({ hasText: "title refused" }).waitFor();
-    capture.assert("refusal", await input.inputValue() === "Rejected" && await inbox.innerText() === "Fleet review");
+    await page.locator(".rename-note").filter({ hasText: /Not renamed: .*title refused.*Nothing changed/ }).waitFor();
+    capture.assert("refusal", await input.inputValue() === "Rejected" && await inbox.innerText() === "Fleet review" &&
+      (await service.calls(method)).length === 2 && await original.locator("b").innerText() === "Fleet review");
     await input.press("Escape");
     await service.seed([{ ...source, label: "External" }]);
     await tab(page, "External").waitFor();
     await inbox.filter({ hasText: "External" }).waitFor();
-    capture.assert("external", await moved.isVisible() && await tinted(moved, "100, 220, 182"));
+    await original.click();
+    capture.assert("external", await moved.isVisible() && await accents() && await titles("External"));
     await second.activate();
     await label(moved, "");
-    const following = tab(other, "External");
+    const following = movedTab.getByRole("tab", { name: /External · 2/ });
     await following.waitFor();
-    await other.waitForFunction(() => document.title.includes("External"));
-    capture.assert("clear", await following.isVisible() && !(await moved.isVisible()));
+    capture.assert("clear", await following.isVisible() && !(await moved.isVisible()) && await titles("External", "External · 2") && await accents());
     await label(following, "Review copy");
     await menu(moved, "Pin tab");
     await other.getByRole("tablist", { name: "Pinned tabs" }).getByRole("tab", { name: /Review copy/ }).waitFor();
-    capture.assert("pin", await tinted(moved, "100, 220, 182"));
+    capture.assert("pin", await accents() && await titles("External"));
     const attention = movedTab.getByLabel("Needs attention");
     capture.assert("attention", await attention.isVisible() &&
       await attention.evaluate(el => getComputedStyle(el).backgroundColor !== "rgb(100, 220, 182)"));
     await menu(moved, "Unpin tab");
+    await movedTab.and(other.locator("[data-tab-id]:not([data-pinned])")).waitFor();
     await menu(moved, "Duplicate tab");
+    await other.getByRole("tab", {name: /Review copy · 3/}).waitFor();
     await menu(moved, "Close tab");
     await moved.waitFor({ state: "hidden" });
     await other.getByRole("button", { name: "Undo close", exact: true }).click();
     await moved.waitFor();
-    capture.assert("reopen", await tinted(moved, "100, 220, 182") && await tinted(tab(page, "External"), "187, 152, 255"));
+    capture.assert("reopen", await moved.getAttribute("aria-selected") === "true" && await accents() && await titles("External"));
   },
 };

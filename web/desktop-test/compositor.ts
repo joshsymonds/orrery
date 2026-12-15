@@ -23,6 +23,10 @@ export function windows() {
     layout:{tile_pos_in_workspace_view:[number,number]; window_offset_in_tile:[number,number]; window_size:[number,number]};
   }>;
 }
+export async function nativeTitle(win: InstalledWindow, title: string) {
+  await win.page.waitForFunction(expected => document.title === expected, title);
+  return windows().some(w => w.app_id === app && String(w.id) === win.id && w.title === title);
+}
 export async function start() {
   const child = spawn(niri, ["-c", "web/desktop-test/niri.kdl"], {stdio:"inherit"});
   try {
