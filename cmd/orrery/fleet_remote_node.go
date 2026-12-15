@@ -158,7 +158,7 @@ func (h workerHost) sources(
 		)
 	}
 	if h.deployment != nil || h.local != nil {
-		return peer, reader, fleetinstall.Site{ReadGrant: h.publications(state).current}, nil
+		return peer, reader, fleetinstall.GrantSite(h.publications(state).current), nil
 	}
 	return peer, reader, h.site(root, read), nil
 }

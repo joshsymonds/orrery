@@ -62,7 +62,7 @@ func (s sitePublication) accept(
 	}
 	// Apply the very same installation and policy checks as later use before
 	// publishing the acknowledgement. Persist only scoped evidence.
-	check := fi.Site{ReadGrant: func(context.Context, ft.Grant, fleet.Route) (fi.SiteWork, error) { return work, nil }}
+	check := fi.GrantSite(func(context.Context, ft.Grant, fleet.Route) (fi.SiteWork, error) { return work, nil })
 	if _, err = check.Current(ctx, grant, e.Route); err != nil {
 		return fmt.Errorf("check local approval: %w", err)
 	}

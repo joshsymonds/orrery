@@ -126,7 +126,7 @@ type ReceiveTools func(context.Context, ft.Execution, io.ReadWriter) error
 // NewReceiver binds worker-local approval for either fixed or SSH custody.
 // The authenticated owner reconstructs execution from its journal.
 func NewReceiver(site Site) (ReceiveTools, error) {
-	if site.Read == nil && site.ReadGrant == nil {
+	if site.Read == nil {
 		return nil, errors.New("missing local export restrictions")
 	}
 	return func(ctx context.Context, in ft.Execution, rw io.ReadWriter) error {

@@ -281,11 +281,23 @@ type SiteWork struct {
 	Endpoint   fleettransport.Endpoint
 }
 
+type siteGrantKey struct{}
+
+// GrantSite restricts reads to the grant supplied by Current. A bare request
+// identifier cannot authorize reconstruction.
+func GrantSite(read func(context.Context, fleettransport.Grant, fleet.Route) (SiteWork, error)) Site {
+	return Site{Read: func(ctx context.Context, id string, route fleet.Route) (SiteWork, error) {
+		grant, ok := ctx.Value(siteGrantKey{}).(fleettransport.Grant)
+		if !ok || id == "" || grant.Request.GetRequestId() != id || read == nil {
+			return SiteWork{}, errors.New("missing site grant")
+		}
+		return read(ctx, grant, route)
+	}}
+}
+
 // Site rebuilds destination authorization without trusting controller policy.
 type Site struct {
 	Read func(context.Context, string, fleet.Route) (SiteWork, error)
-
-	ReadGrant func(context.Context, fleettransport.Grant, fleet.Route) (SiteWork, error)
 }
 
 func (site SiteWork) work(req *fleetv1.FleetRequest) (Work, error) {
@@ -316,16 +328,10 @@ func (s Site) Current(
 	grant fleettransport.Grant,
 	route fleet.Route,
 ) (fleettransport.Access, error) {
-	if (s.Read == nil && s.ReadGrant == nil) || grant.Request.GetRequestId() == "" {
+	if s.Read == nil || grant.Request.GetRequestId() == "" {
 		return fleettransport.Access{}, errors.New("missing local authority")
 	}
-	var site SiteWork
-	var err error
-	if s.ReadGrant != nil {
-		site, err = s.ReadGrant(ctx, grant, route)
-	} else {
-		site, err = s.Read(ctx, grant.Request.RequestId, route)
-	}
+	site, err := s.Read(context.WithValue(ctx, siteGrantKey{}, grant), grant.Request.RequestId, route)
 	if err != nil || ctx.Err() != nil || !site.matches(grant, route) {
 		return fleettransport.Access{}, errors.New("local destination changed")
 	}

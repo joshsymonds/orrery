@@ -222,7 +222,7 @@ func TestFleetR9_SitePublication(t *testing.T) {
 	publicationExchange(t, h, pub, peer, pins, e, plan.Fence)
 	// Lose the acknowledgement. Only a fresh journal check and local read
 	// can recover this receipt. No second delivery or evaluation.
-	restarted := fi.Site{ReadGrant: open().current}
+	restarted := fi.GrantSite(open().current)
 	access, err := restarted.Current(ctx, grant, e.Route)
 	remoteOK(t, err)
 	if access.Policy.BuildInput != input || access.Policy.Tool.TrustDomain != "local" {
@@ -314,7 +314,7 @@ func publicationExchange(
 			Clock:    &remoteJournal{Home: h},
 			Evidence: pub.journal,
 			Sample:   pub.sample,
-			Site:     fi.Site{ReadGrant: pub.current},
+			Site:     fi.GrantSite(pub.current),
 		},
 	}
 	var deliveries, evaluations, transfers atomic.Int32
