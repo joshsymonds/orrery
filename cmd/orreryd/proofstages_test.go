@@ -15,6 +15,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/interpret"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -1012,4 +1013,37 @@ func reprepareProductionRelease(
 			t.Fatalf("old receiver: %v", err)
 		}
 	}
+}
+
+func TestPinnedProofLimit(t *testing.T) {
+	repo, _ := buildWiringRepo(t)
+	path := filepath.Join(repo, ".orrery", "project.toml")
+	writeRoutingFile(t, path, `[gates.quick]
+argv=["./first"]
+limit=120
+[gates.long]
+argv=["./second"]
+limit=1800
+`)
+	buildWiringGit(t, repo, "add", ".orrery")
+	buildWiringGit(t, repo, "commit", "-qm", "gates")
+	epic := store.ChangeRow{
+		Repository: repo,
+		Base:       buildWiringGit(t, repo, "rev-parse", "HEAD"),
+		DoneGates:  []string{"quick", "long"},
+	}
+	writeRoutingFile(t, path, "broken")
+	p := productionStages{hosts: hostexec.LocalHosts()}
+	check := func(gate string, want int64) {
+		t.Helper()
+		limit, err := p.proofLimit(t.Context(), epic, gate)
+		if err != nil || limit != want {
+			t.Fatalf("gate %q limit=%d want %d: %v", gate, limit, want, err)
+		}
+	}
+	check("", 1800)
+	check("quick", 120)
+	epic.Gates = []store.EpicGate{{Name: "quick", Argv: []string{"./local"}, Limit: 90}}
+	check("quick", 90)
+	check("", 1800)
 }
