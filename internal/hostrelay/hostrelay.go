@@ -72,6 +72,8 @@ type Relay struct {
 	handler  http.Handler
 	secret   string
 	logger   *slog.Logger
+
+	receiptHooks sync.Map
 }
 
 // Listen returns the Relay that cfg describes, listening on cfg.Address. It returns nil and no error when cfg.Hosts is

@@ -40,7 +40,7 @@ able to exercise. Verification has no control client.
 
 ## Starting and stopping an exercise
 
-Only **after all releases**, the Director runs on vermissian in an authenticated local operator session,
+Only **after all releases**, the Director runs on the controller (ultraviolet) in an authenticated local operator session,
 **outside a work grant**. With invented opaque handles, the command is:
 
 ```sh
@@ -211,6 +211,37 @@ callback checks trusted session context and the requested ID. No callback means 
 [`fleet_receipt_get`](engine-protocol.md#fleet_receipt_get) with `{"receiptId":"sample"}` to compare a capture:
 decode each base64 page, append in order and compare the exact byte digest to the reference **and** capture.
 
+## Delivery to vermissian
+
+Ultraviolet owns the database, control socket, stable private alias key and authoritative receipt catalog.
+The controller installation selects the existing fixed worker by name in the owner-only JSON string
+`fleet-authority/verification-host.json` beside the database. In this deployment its value is `"vermissian"`.
+The node on vermissian initiates its ordinary authenticated service connection. Only that connection carries
+the controller's outward publication. No new listener, host access or forwarded credential is required.
+
+Under the node's local Orrery state directory, the private `fleet-worker/receipt-view.json` grant names
+`Worker` and `Controller` (the existing owner and journal principals), `Project` (exact authorized repository),
+`TrustDomain` and `Commands` (arrays of exact argument vectors). Only matching capture work keys receive
+the read-only files. Keep both grant directories at 0700 and records at 0600. Recheck the bindings on rotation.
+The sandbox sets `XDG_STATE_HOME=/verification` and binds individual validated files under
+`/verification/orrery/fleet-proof`. The host CLI resolves the same suffix under its own state home.
+Neither view needs database access, another state directory, a socket, the alias key or a remote read.
+
+Before changing deployment, retire the current projection through the controller's `ReceiptWriter.Retire`
+and require the receiver's acknowledgement. Stop if invalidation is uncertain. A service disconnect also
+withdraws that session's pins. On connection or recovery the controller advances its durable generation,
+replays protected `fleet-receipts/ID.pb` and `ID.ref` in sequence and reopens independent deployment facts.
+Only after exact prefix checks and durable `latest` publication does the receiver commit
+`deployed-SCENARIO.pb` and the `verification-view` record binding generation and digests. Directories are
+0700 and published files are 0400. The local CLI compares the current projection with the exercised tuple.
+
+If delivery stops, compare the controller ID and full SHA-256 via authorized `fleet_receipt_get` pages.
+Restore the existing service connection for a fresh transfer. A matching immutable prefix is reusable.
+For a torn object, damaged reference, unsafe mode or conflicting prefix, stop verification and preserve
+the damaged store for inspection. Reconcile against the protected controller catalog before restoring the
+mirror in sequence. Never move `latest` backwards, substitute an older pass or repeat an exercise to repair delivery.
+A missing projection with an existing receipt is a failure even with `--allow-absent`.
+
 ## Verdicts
 
 After validating receipt integrity and live provenance, obtain `Deployment.Current` independently for the scenario.
@@ -276,7 +307,7 @@ whole-exercise obligations. The invented contribution tests supply a separate co
 
 ## Local verification and combined acceptance
 
-Run these reads on vermissian with the controller user's actual state home (`$XDG_STATE_HOME/orrery/fleet-proof`,
+Run these reads on vermissian with the local verification user's state home (`$XDG_STATE_HOME/orrery/fleet-proof`,
 otherwise `$HOME/.local/state/orrery/fleet-proof`). They do not open the database or socket, consult credentials,
 write state, submit work or contact a launcher. In particular do not run the exercise from a capture.
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"sync"
 
@@ -60,6 +61,9 @@ func installProof(
 	}
 	out.Proof = nil
 	ports, err := connections.Exercise(ctx, state, out.InstalledServices)
+	if err == nil && ports.Verifier == nil && ports.Deliver == nil {
+		err = ports.bindReceiptView(state, out.InstalledServices)
+	}
 	if err == nil {
 		out.Proof, err = ports.install(ctx, state)
 	}
@@ -92,12 +96,15 @@ func (p ProofServicePorts) install(ctx context.Context, state ControllerState) (
 			return cursor.open(ctx)
 		},
 	}
+	if publisher, ok := p.Deployment.(*receiptPublisher); ok {
+		installation.Sealer = publisher
+	}
 	if !installation.Valid() {
 		return nil, fleetproof.ErrUnavailable
 	}
 	if err := p.Deliver(
 		ctx,
-		proofPublications{fleetproof.ReceiptReader{StateDir: state.StateDir}},
+		proofPublications{fleetproof.ReceiptReader{StateDir: filepath.Join(state.StateDir, "fleet-proof")}},
 		p.Verifier,
 	); err != nil {
 		return nil, fleetproof.ErrUnavailable

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync/atomic"
+	"syscall"
 
 	"google.golang.org/protobuf/proto"
 
@@ -51,6 +52,12 @@ func readWorkerRecord(root, name string, out any) error {
 	info, err = os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
 		return errWorkerRecord
+	}
+	if name == "receipt-view.json" {
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || int(stat.Uid) != os.Geteuid() || stat.Nlink != 1 {
+			return errWorkerRecord
+		}
 	}
 	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil || json.Unmarshal(data, out) != nil {
@@ -182,6 +189,9 @@ func (h workerHost) site(root string, read func() (workerRecord, error)) fleetin
 			}
 			work.Deployment = current.Policy
 			work.Local.Tool.Provisioner = installed.Provisioner
+			if viewErr := h.authorizeView(root, current.Binding, &work); viewErr != nil {
+				return fleetinstall.SiteWork{}, viewErr
+			}
 			return work, nil
 		},
 	}
@@ -210,6 +220,7 @@ func initializeWorker(ctx context.Context, cfg *nodeConfig, name, dir string, lo
 	}
 
 	service := hostrelay.WorkerService{Destination: host.ready.Load, Installation: host.command}
+	host.receiptService(state, &service)
 	sources := WorkerSources{
 		Read: func(c context.Context, state WorkerState) (hostrelay.FixedPeer, fleetinstall.ServiceReader, fleetinstall.Site, error) {
 			peer, reader, site, readErr := host.sources(c, state)
