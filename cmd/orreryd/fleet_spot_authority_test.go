@@ -63,7 +63,6 @@ func (b *spotBoundary) Command(_ context.Context, c hostexec.CommandCall) ([]byt
 		}
 		return data, err
 	case len(c.Argv) == 3 && slices.Equal(c.Argv[:2], []string{"adapter", "operation"}):
-		b.t.Logf("read %v", c.Argv)
 		b.calls = append(b.calls, "operation")
 		r, ok := b.records[c.Argv[2]]
 		if !ok {
@@ -218,12 +217,12 @@ func newSpotBoundary(t *testing.T) *spotBoundary {
 	}
 	t.Cleanup(func() {
 		t.Logf(
-			"purchases=%d retirements=%d controlled peak=%d total peak=%d sequence=%v",
+			"purchases=%d retirements=%d controlled peak=%d total peak=%d operation reads=%d",
 			b.purchases,
 			b.retired,
 			b.controlledPeak,
 			b.totalPeak,
-			b.calls,
+			b.reads(),
 		)
 	})
 	return b
@@ -282,12 +281,24 @@ func (b *spotBoundary) view() enginehost.CapacityView {
 	return v
 }
 
+// reads counts the provider operation reads in the complete call history.
+func (b *spotBoundary) reads() int {
+	n := 0
+	for _, call := range b.calls {
+		if call == "operation" {
+			n++
+		}
+	}
+	return n
+}
+
 func (b *spotBoundary) check(purchases, retired int, sequence string) {
 	b.t.Helper()
 	if b.purchases != purchases || b.retired != retired || b.controlledPeak != min(1, purchases) ||
 		!strings.Contains(strings.Join(b.calls, " "), sequence) {
 		b.t.Fatalf("expected %d/%d %q, got %v", purchases, retired, sequence, b.calls)
 	}
+	b.t.Logf("checked %d/%d in order %q", purchases, retired, sequence)
 }
 
 func TestFleetR9_SpotAuthority(t *testing.T) {
