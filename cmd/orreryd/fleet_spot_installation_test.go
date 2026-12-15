@@ -35,6 +35,7 @@ import (
 func TestFleetR9_SpotInstallation(t *testing.T) {
 	t.Parallel()
 	t.Run("fixed-independent", func(t *testing.T) {
+		t.Parallel()
 		h := productionFixture(t)
 		h.connections.Protected = &SpotServices{}
 		h.approve(t, "original")
@@ -43,6 +44,7 @@ func TestFleetR9_SpotInstallation(t *testing.T) {
 	})
 	for _, name := range []string{"vermissian", "gnomon"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx := t.Context()
 			b := newSpotBoundary(t)
 			_, initial := b.startReader()
