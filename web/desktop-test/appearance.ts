@@ -68,10 +68,10 @@ const scenario: Scenario = {
       complete:true, revision:"1", rows:["claude","codex"].map((provider,i) => ({
         identity:{provider,accountKey:provider},
         label:i ? "Personal" : "Work", current:true,
-        windows:(i ? ["primary","secondary"] : ["5h","7d","7d_oi"]).map((claim,index) => ({
-          claim, utilization:(i ? [.31,.48] : [.64,.32,.18])[index],
-          durationSeconds:index ? "604800" : "18000", observedAt:String(now), staleAt:String(now+3600),
-          resetAt:String(now+(index ? 85000 : 5600)),
+        windows:(i ? ["primary","secondary"] : ["7d","7d_oi"]).map((claim,index) => ({
+          claim, utilization:(i ? [.31,.48] : [.32,.18])[index],
+          durationSeconds:i && !index ? "18000" : "604800", observedAt:String(now), staleAt:String(now+3600),
+          resetAt:String(now+(i && !index ? 5600 : 420000)),
         })),
       })),
     }};
@@ -114,8 +114,10 @@ const scenario: Scenario = {
     await button("Account usage").click();
     await page.locator(".dt-usage .upop").waitFor();
     const metrics = await page.locator(".u-strip .u-metric").allTextContents();
-    if (metrics.join(" ") !== "5h64% 7d32% Fable18% 5h31% 7d48%" ||
-        await page.locator(".u-detail .u-row").count() !== 5 ||
+    if (metrics.join(" ") !== "7d32% Fable18% 5h31% 7d48%" ||
+        await page.locator(".u-strip .u-clock").count() !== 2 ||
+        !(await page.locator(".u-strip .u-clock").first().innerText()).includes("4d") ||
+        await page.locator(".u-detail .u-row").count() !== 4 ||
         (await button("Account usage").innerText()).includes("unavailable")) throw Error("Desktop usage meters");
     await shot("usage");
     await page.keyboard.press("Escape");

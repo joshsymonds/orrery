@@ -40,6 +40,24 @@ test("the strip uses current accounts, stable window order, reported periods, lo
     assert.deepEqual(text(".u-clock"), ["1h 32m","1h 32m"]);
     assert.deepEqual(text(".u-total b"), ["$128.60"]);
     assert.deepEqual(text(".u-name small"), ["+1"]);
+    // Claude may only supply weekly windows. Codex can reverse the primary and secondary durations.
+    const weekly = {...reading("7d","7d",42), reset:4*86400+20*3600};
+    const missing = {...reading("5h","5h",0), reset:"Expired" as const, freshness:"Expired" as const};
+    const inventory = [
+      row("claude", "Work", weekly, {...weekly,claim:"7d_oi", label:"Fable 7d_oi"}),
+      row("codex", "Personal", {...weekly,claim:"primary",label:"Primary 7d"}, reading("secondary","Secondary 5h",12)),
+    ];
+    const draw = (rows: QuotaRowView[]) => render(<UsageStrip {...props}
+      groups={usageGroups([], {mode:"Complete",rows},now)} open={false} toggle={() => {}}/>,root);
+    draw(inventory);
+    assert.deepEqual(text(".u-clock"), ["4d 20h","1h 32m"]);
+    assert.match(root.querySelector(".u-clock")!.getAttribute("title")!, /^7d resets /);
+    draw([row("claude","Work",missing,{...weekly,limited:true})]);
+    assert.deepEqual(text(".u-clock"), ["4d 20h"]);
+    assert.ok(root.querySelector(".u-note"));
+    draw([row("claude","Work",{...weekly,reset:"Reset unknown"})]);
+    assert.deepEqual(text(".u-clock"), []);
+    assert.deepEqual(text(".u-note"), ["Reset unknown"]);
     render(<UsageDetail {...props} close={() => {}}/>,root);
     assert.equal(text(".u-row > span:last-child")[0],new Date((now+5520)*1000).toLocaleString(undefined,
       {weekday:"short",hour:"numeric",minute:"2-digit"}));

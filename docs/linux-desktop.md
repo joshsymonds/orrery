@@ -112,7 +112,10 @@ window leaves them unread. Send failures still appear beside the draft.
 Use the conversation's **⋯** to show the optional Inbox sidebar, find text,
 set the background or close one side of a split. Pick **Split conversation**
 from the tab menu, drag the divider to resize and double-click it to center.
-The usage strip at the top of the window shows the current account for each provider, percent used, the short window reset countdown and the seven-day billed total when space allows. Click it for local reset times and all accounts.
+The usage strip at the top shows each provider’s account, percent used and
+next known reset, plus the seven-day billed total when space allows. Hover
+over the countdown to see which limit resets and when. Click the strip
+for local reset times and all accounts.
 
 Shell rows show the command for both Codex and Claude. Press a row to see its original invocation and available output, including while the command runs.
 

@@ -85,4 +85,3 @@
   .u-row > span:last-child{font-size:12px}
 }
 @media(max-width:403px){.u-strip .u-clock svg{display:none}}
-@media(max-width:365px){.u-clock{display:none}}

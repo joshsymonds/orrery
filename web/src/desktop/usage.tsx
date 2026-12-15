@@ -88,21 +88,38 @@ function Name({group}: {group: Group}) {
   </span>;
 }
 
+// Providers can omit a window or assign either duration to the primary slot.
+// The clock follows the next known reset for this account, independent of slot.
+function nextReset(windows: Gauge[], now: number) {
+  let next: {label: string; at: number} | undefined;
+  for (const {label, reset} of windows) {
+    if (reset !== null && reset > now && (!next || reset < next.at)) next = {label, at:reset};
+  }
+  return next;
+}
+
+function countdown(at: number, now: number): string {
+  const hours = Math.floor((at - now) / 3600);
+  if (hours >= 24) return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+  return at - now < 60 ? "<1m" : untilText(at,now);
+}
+
 export function UsageStrip({groups, now, spend, status, open, toggle}: Readout & {open: boolean; toggle: () => void}) {
   return <button class="u-strip" type="button" aria-label="Account usage" aria-haspopup="dialog" aria-expanded={open}
     onPointerDown={event => event.stopPropagation()} onClick={toggle}>
     <span class="u-groups">
       {status && <span>{status}</span>}
       {groups.map(group => {
-        const first = group.windows.find(w => w.slot === 0);
-        const note = group.note || group.windows.find(w => w.note)?.note;
+        const next = nextReset(group.windows, now);
+        const note = group.note || group.windows.find(w => w.note)?.note ||
+          (!group.windows.length ? "No readings" : !next ? "Reset unknown" : "");
         return <span key={group.provider} class="u-provider">
           <Name group={group}/>
           {group.windows.map(gauge => <Metric gauge={gauge} now={now}/>)}
-          {note ? <span class="u-note">{note}</span> : first?.reset ?
-            <span class="u-clock" title={first.label + " " + resetTip(first.reset, now)}><Icon name="clock"/>
-              {untilText(first.reset, now)}
-            </span> : group.windows.length === 0 && <span class="u-note">No readings</span>}
+          {note && <span class="u-note">{note}</span>}
+          {next && <span class="u-clock" title={next.label + " " + resetTip(next.at, now)}>
+            <Icon name="clock"/>{countdown(next.at, now)}
+          </span>}
         </span>;
       })}
     </span>
