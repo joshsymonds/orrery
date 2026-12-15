@@ -474,3 +474,24 @@ returns the last acknowledged prefix so an interrupted read can repeat safely. I
 first IDs and times. Changed facts, failures and pending collection remain visible. A source gap returns the retained
 facts with an incomplete read. An invalid authenticator or a damaged image fails closed. Restore the protected state
 and original key before resuming. Recovery does not resubmit work, launch capacity or repeat an intervention.
+
+## Private exercise inputs
+
+The controller keeps the exercise installation inputs private to `cmd/orreryd`. They never enter request headers, the
+publication directory, `proof-plans.json`, fleet settings or the public wire. The inputs come from three sources, and
+three checks consume them independently. Any missing source, stale fact or mismatch refuses before an effect.
+
+- `ExerciseSelection` is the independently approved selection. It holds the program and alias-key digests, ordered
+  release selections, exact workloads with their producers, explicit exercise scope, disposable limits, the typed
+  launcher class, permitted instance types and regions or zones, and deployment provenance. Approval seals it. Any later
+  change, or a selection never approved, is refused.
+- `ExerciseQuote` is a measured passive quote or preparation, and `Reopened` marks a passive reopening. It carries
+  freshness, the exact occurrence, the original binding and request, the approved occurrence, worktree and input digests,
+  disclosure and build provenance. The driver's scenario choice may only name a workload already in the selection.
+- `ArrivalHandoff` is the narrow authenticated handoff of a driver-authorized stamped request. It carries the original
+  and stamped request identities and the occurrence. It must name the exact original ordinary producer and the approved
+  deployment. It has no timestamp override.
+
+`performExercise` runs the selection, quote and arrival checks in that order, then one effect. The ordinary producer and
+broker interfaces are unchanged. Without exercise support, `ProofInstallation` construction and ordinary scheduling are
+unchanged.
