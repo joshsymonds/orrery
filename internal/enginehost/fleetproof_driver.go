@@ -275,19 +275,38 @@ func (c *ProofController) Observe(ctx context.Context, id string) ([]*v1.ProofOb
 		return nil, errProofDenied
 	}
 	var observations []*v1.ProofObservation
+	var streams [][]*v1.ProofObservation
 	var failure error
 	for _, source := range c.Sources.readers() {
 		facts, err := source.read(ctx, id)
 		if err != nil {
 			failure = fleetproof.ErrUnpublished
 		}
+		var stream []*v1.ProofObservation
 		for _, fact := range facts {
 			if fact.GetSource() != source.source {
 				failure = fleetproof.ErrUnpublished
 				continue
 			}
-			observations = append(observations, fact)
+			stream = append(stream, fact)
 		}
+		streams = append(streams, stream)
+	}
+	// Merge acquisition times across sources on recovery. Preserve each
+	// source's order, including any contradictory ordering within a stream.
+	for {
+		first := -1
+		for i, stream := range streams {
+			if len(stream) > 0 &&
+				(first < 0 || stream[0].Observed.AsTime().Before(streams[first][0].Observed.AsTime())) {
+				first = i
+			}
+		}
+		if first < 0 {
+			break
+		}
+		observations = append(observations, streams[first][0])
+		streams[first] = streams[first][1:]
 	}
 	return observations, failure
 }
