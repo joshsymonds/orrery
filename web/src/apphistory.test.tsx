@@ -549,13 +549,15 @@ test("HashRoute: an opened row a landed archive marked archived drops the open, 
     await click(container, '[data-key="session:s0"] .row-menu-list button', "Archive");
     const gone = () => container.querySelector('[data-key="session:s0"]') === null;
     await until(t.signal, gone, "the row leaving", { step: () => act(turn) });
+    assert.equal(cursorKey(container), null);
+    assert.deepEqual(reports.at(-1), [inboxAddress, "replace"]);
     const before = reports.length;
     const address: Address = { view: "inbox", entry: { kind: "session", id: "s0" } };
     await rerender({ rows, address });
-    assert.equal(cursorKey(container), "session:s1", "the cursor rests on the row that moved into s0's place");
-    assert.deepEqual(reports.slice(before), [["#/inbox/session/s1", "replace"]], "the shown address replaces");
-    await nav.rowAt(1);
-    assert.deepEqual(reports.slice(before + 1), [["#/inbox/session/s2", "push"]], "the next cursor key pushes");
+    assert.equal(cursorKey(container), null, "the reader stays empty");
+    assert.deepEqual(reports.slice(before), [[inboxAddress, "replace"]], "the shown address replaces");
+    await click(container, '[data-key="session:s2"]');
+    assert.deepEqual(reports.slice(before + 1), [["#/inbox/session/s2", "push"]], "the next click pushes");
   });
 });
 

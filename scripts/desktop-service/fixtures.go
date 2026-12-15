@@ -266,6 +266,18 @@ func (f *fixture) reply(rows []row, next connect.UnaryFunc) connect.UnaryFunc {
 					},
 				},
 			), nil
+		case *v1.EpicsArchiveRequest:
+			f.Lock()
+			defer f.Unlock()
+			for i := range f.rows {
+				r := &f.rows[i]
+				if r.ArchiveID == msg.Id && r.ArchiveKind == msg.Kind {
+					r.Archived = true
+					f.notify()
+					return connect.NewResponse(&v1.EpicsArchiveResponse{}), nil
+				}
+			}
+			return nil, fmt.Errorf("fixture: %w", connect.NewError(connect.CodeNotFound, errors.New("missing row")))
 		case *v1.RenameRequest:
 			f.Lock()
 			defer f.Unlock()

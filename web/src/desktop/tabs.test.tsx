@@ -218,7 +218,7 @@ test("DesktopTabs retained views share live inputs and only the active pane owns
     },
     labels: ({view}) => <span data-label={view.tab.id}/>,
   });
-  await act(async () => { render(controls, root); });
+  await act(async () => { render(controls, root); await flushBridge(); });
   // Drive the host subscription explicitly, independent of IPC scheduling.
   act(() => emit({...event, kind:"snapshot",state}));
   assert.equal(root.querySelectorAll(".dt-pane span").length,win.tabs.length);
@@ -283,6 +283,49 @@ async function historyFixture(t: import("node:test").TestContext) {
   const updates = () => commands.flatMap(c => c.kind === "update" ? [c.next.tabs[0].panes] : []);
   return {a,b,d,show,select,go,button,panes,updates,seen,reader:()=>reader,root};
 }
+
+test("Saving a draft and scroll position leaves retained readers alone", async t => {
+  const h = await historyFixture(t);
+  const renders = h.seen.length;
+  await act(async () => {
+    h.reader().onDraft("first");
+    h.reader().onDraft("second");
+    h.reader().onReading({entry:"reply",offset:21});
+    await flushBridge();
+  });
+  assert.equal(h.seen.length, renders);
+  assert.equal(h.panes()[0].draft, "second");
+  assert.deepEqual(h.panes()[0].anchor, {entry:"reply",offset:21});
+});
+
+test("Desktop archive closes just the matching pane, then the last tab returns to Inbox", async t => {
+  const h = await historyFixture(t);
+  const archive = (row: typeof h.a) => act(async () => {
+    h.reader().onArchived!(row);
+    await flushBridge();
+  });
+  await archive(h.d);
+  assert.equal(h.panes().length, 2);
+  await archive(h.a);
+  assert.equal(h.panes().length, 1);
+  assert.deepEqual(h.reader().pane.target, rowTarget(h.b));
+  assert.equal(h.reader().pane.draft, "other pane");
+  await archive(h.b);
+  assert.equal(h.reader().pane.target.kind, "inbox");
+  assert.equal(h.root.querySelectorAll("[data-tab]").length, 0);
+});
+
+test("A late archive cannot close a pane now reading another conversation", async t => {
+  const h = await historyFixture(t);
+  const landed = h.reader().onArchived!;
+  await h.select(h.d, "push");
+  await act(async () => {
+    landed(h.a);
+    await flushBridge();
+  });
+  assert.equal(h.panes().length, 2);
+  assert.deepEqual(h.reader().pane.target, rowTarget(h.d));
+});
 
 test("DesktopHistory Back rejects reused pane and recovers original session", async t => {
   const h = await historyFixture(t);
@@ -405,7 +448,7 @@ test("DesktopTabs cycles in strip order only in the active desktop window", asyn
   await cycle("Tab",ctrl,first.id);
 });
 
-test("An ordinary Inbox becomes a reader in place even for a conversation already open", async () => {
+test("An ordinary Inbox jumps to an open conversation with its original draft and color", async () => {
   const {state,bridge,app,commands} = fixture();
   const w = state.windows[0];
   const target = rowTarget(app.rows[0]);
@@ -420,14 +463,8 @@ test("An ordinary Inbox becomes a reader in place even for a conversation alread
   try {
     await controls.open(target,"select",{inbox:home.id});
     const result = state.windows[0];
-    const tab = result.tabs[1];
-    assert.equal(result.selected,home.id);
-    assert.deepEqual(result.tabs.map(t=>t.id),w.tabs.map(t=>t.id));
-    assert.equal(tab.accent,home.accent);
-    assert.equal(tab.selectedPane,home.selectedPane);
-    assert.deepEqual(tab.panes[0],{...home.panes[0],target});
-    assert.deepEqual(result.tabs[0],w.tabs[0]);
-    assert.equal(tab.copy,"2:"+home.id);
+    assert.equal(result.selected,w.tabs[0].id);
+    assert.deepEqual(result.tabs,w.tabs.filter(t => t !== home));
     assert.deepEqual(result.recent,[]);
     assert.equal(commands.filter(c=>c.kind==="update").length,1);
   } finally { stop(); }

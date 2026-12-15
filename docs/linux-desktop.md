@@ -77,10 +77,16 @@ An empty window shows Inbox automatically. It takes no tab and returns
 when you close or move the last tab. Choose **New window** from the window
 menu to start another window at Inbox. Saved tabs and drafts return on restart.
 
-Click **+** to open an Inbox tab. Pick a conversation and that same tab
-becomes its reader, keeping its position and color. This works even if
-another tab already shows that conversation. Each copy has its own draft.
+Click **+** to open an Inbox tab. Conversations already open in this window
+use their tab color in Inbox. Select one to go straight to its pane, with
+its draft and reading position intact. The temporary Inbox goes away.
+Pick any other conversation and the Inbox tab becomes its reader in place.
 Pin Inbox to keep it open, or middle-click a row to open a background copy.
+
+Archiving closes the conversation once the server confirms it. A split
+keeps the other conversation open. Closing the whole tab, even a pinned
+one, returns to the last tab you used or to Inbox if the window is empty.
+The **Recently closed** list keeps the closed tab and its draft.
 
 New tabs and duplicates use different colors until the window has used all
 six. The tab title and conversation header match the accent. Right-click

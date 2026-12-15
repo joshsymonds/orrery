@@ -275,11 +275,12 @@ export function Reader({
     if (reader !== null) {
       const wasPinned = pinned.current;
       pinned.current = distanceFromBottom(reader) <= nearBottomPixels;
-      if (desktop) {
+      if (desktop && pinned.current) {
+        if (!wasPinned) desktop.onReading(null);
+      } else if (desktop) {
         const top = reader.getBoundingClientRect().top;
         const row = Array.from(anchorRows(reader)).find(node => node.getBoundingClientRect().bottom > top);
-        if (pinned.current) desktop.onReading(null);
-        else if (row?.dataset.entry) {
+        if (row?.dataset.entry) {
           desktop.onReading({ entry: row.dataset.entry, offset: row.getBoundingClientRect().top - top });
         }
       }

@@ -375,6 +375,21 @@ test("HeadTitle: a pane on another host reads its host alone, and draws no stats
     assert.equal(container.querySelectorAll('section[aria-label="reader"] .meter').length, 0);
   }));
 
+for (const width of [phoneWidth, wideWidth]) {
+  test(`HeadTitle: Archive at ${width}px leaves the list visible with no neighbouring conversation open`, (t) =>
+    withHead(t.signal, { width, rows: [
+      row({ key: "api", label: "api", archiveKind: "session", archiveId: "s-api" }),
+      row({ key: "web", label: "web" }),
+    ] }, async ({ container }) => {
+      await showRow(container, "api");
+      await clickMoreItem(container, "Archive");
+      await untilTurn(t.signal, () => !container.querySelector('[data-key="api"]'), "archive");
+      assertNone(container.querySelector('section[aria-label="reader"]:not([hidden])'));
+      assert.ok(container.querySelector('.list:not([hidden]) [data-key="web"]'));
+      await showRow(container, "web");
+    }));
+}
+
 test("HeadTitle: a failed More Archive puts its note under the title row, with the reason and that nothing changed", (t) =>
   withHead(
     t.signal,

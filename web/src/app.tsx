@@ -5,10 +5,10 @@ import { createPortal } from "preact/compat";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { DesktopContext } from "./desktop/context";
-import { durableSession } from "./desktop/contracts";
+import { durableSession, rowTarget } from "./desktop/contracts";
 import { overlayOpen, plainEscape, ReaderFocus, readyReader, selectedOwner, visible, writable } from "./desktop/focus";
 import { renderRetained } from "./desktop/retained";
-import { tabActions } from "./desktop/tabs";
+import { openConversationTab, tabActions } from "./desktop/tabs";
 import { AccountsPage } from "./accountspage";
 import { renameable, renameConversation, renameNote } from "./desktop/labels";
 import * as actions from "./actions";
@@ -146,6 +146,8 @@ interface Stream {
 interface Cursor {
   key: string;
   index: number;
+  // A deliberately empty reader must stay empty across list refreshes.
+  cleared?: true;
 }
 
 // A page under the open one, with the scroll place it had when the open page opened over it.
@@ -348,7 +350,7 @@ interface AppProps {
   epics?: EpicsView;
   contracts?: readonly Contract[];
   designs?: readonly Design[];
-  // alerts is the page's alert inbox: the stack, the notice centre and both bells are drawn from it.
+  // alerts is the page's alert inbox: the notice centre and both bells are drawn from it.
   alerts?: AlertBook;
   // onAlertsSeen receives the alert ids and whether a specific notice was opened.
   onAlertsSeen?: (ids: string[], leave: boolean) => void;
@@ -770,7 +772,7 @@ function LiveApp({
   // A desktop Inbox tab starts with no selection. Falling back to row zero
   // would subscribe to a conversation and mark it seen before it was opened.
   const inboxHome = desktop?.pane.target.kind === "inbox" && !cursor.key;
-  const index = inboxHome ? -1 : resolveIndex(flat, cursor);
+  const index = inboxHome || cursor.cleared ? -1 : resolveIndex(flat, cursor);
   const cursorItem = restoredRow && cursor.key === restoredRow.key
     ? rows.find(row => row.key === restoredRow.key) ?? restoredRow
     : work ?? (index >= 0 ? flat[index] : null);
@@ -1202,6 +1204,35 @@ function LiveApp({
       () => setSeenEpics((previous) => new Set(previous).add(endingKey(epic))),
     );
 
+  // Only a successful local archive closes a reader. Check the live selection
+  // when the reply arrives: the owner may already be reading another row.
+  const closeArchived = useRef<(row: Row) => void>();
+  useLayoutEffect(() => {
+    closeArchived.current = (row) => {
+      const matches = (other: Row | null) => other?.archiveKind === row.archiveKind && other.archiveId === row.archiveId;
+      if (matches(pinned)) closePin();
+      if (!matches(cursorRow) || !pageDrawn || shownProject !== null || accountsOpen || hostsOpen ||
+          contractShown || designShown) return;
+      if (desktop?.onArchived && restoredRow) {
+        desktop.onArchived(row);
+        return;
+      }
+      // Replace the archived address. Falling through to the next list index
+      // would also subscribe to and mark an unrelated conversation seen.
+      engaged.current = true;
+      setCursor({key:"", index:0, cleared:true});
+      setRowOpened(false);
+      setInboxCollapsed(false);
+      setFlyout(null);
+      if (pinned && !matches(pinned)) setBoxOpened({column:"pinned", key:pinned.key});
+    };
+  });
+
+  const markArchived = (row: Row, archived: boolean) => {
+    setRowMarks(previous => new Map(previous).set(row.key, archived));
+    if (archived) closeArchived.current?.(row);
+  };
+
   // setArchive archives a row or epic, or unarchives it in the Archived view, through Epics.Archive or Epics.Unarchive
   // with the kind the entry names and the id it archives by: a row's archiveId, which for a pane is its orrery_id, and
   // an epic's id. A pane with no orrery_id has no archive kind, so it does nothing. A landed call marks the entry as
@@ -1219,7 +1250,7 @@ function LiveApp({
       if (entry.kind === "epic") {
         setEpicMarks((previous) => new Map(previous).set(entry.id, archived));
       } else {
-        setRowMarks((previous) => new Map(previous).set(entry.key, archived));
+        markArchived(entry, archived);
         if (archived && !wide) {
           setToast({ kind: "archived", row: entry });
         }
@@ -1315,7 +1346,7 @@ function LiveApp({
     }
     void clients.epics.archive({ kind: row.archiveKind, id: row.archiveId }).then(
       () => {
-        setRowMarks((previous) => new Map(previous).set(row.key, true));
+        markArchived(row, true);
         setHeadNote((previous) => (previous.key === row.key ? noHeadNote : previous));
       },
       (error: unknown) =>
@@ -3285,6 +3316,7 @@ function LiveApp({
   // conversation, as leave, until its tab and necks have faded (D16).
   const renderConvo = (convo: Convo, project: Project) => {
     const fading = drawn.tree !== null && drawn.tree.convo === convo.key;
+    const existing = desktop && convo.row && openConversationTab(desktop.window, rowTarget(convo.row));
     return (
       <ConvoRow
         convo={convo}
@@ -3299,14 +3331,15 @@ function LiveApp({
             row={row}
             now={now}
             cursor={row.key === cursorRowKey}
+            tabAccent={existing?.tab.accent}
             moving={markedRows.has(row.key)}
             more={rowMore(row)}
             onOpen={() => {
-              if (desktop?.pane.target.kind === "inbox" && desktop.openConversation) {
+              if (desktop?.sidebar && (panesRef.current?.clientWidth ?? 0) < 760) desktop.toggleSidebar?.();
+              if (desktop?.openConversation && (existing || desktop.pane.target.kind === "inbox")) {
                 desktop.openConversation(row);
                 return;
               }
-              if (desktop?.sidebar && (panesRef.current?.clientWidth ?? 0) < 760) desktop.toggleSidebar?.();
               selectItem(row);
               setRowOpened(true);
               setBoxOpened({ column: "cursor", key: row.key });
@@ -3878,7 +3911,7 @@ function LiveApp({
           />
         )}
         <div class="list" hidden={reading ? !sidebar : listHides}>
-          <Inbox
+          {(!reading || sidebar) && <Inbox
             view={view}
             state={!answered ? "loading" : listFailed ? "error" : "ready"}
             projects={projects}
@@ -3911,7 +3944,7 @@ function LiveApp({
             band={desktop ? undefined : usageBand}
             sight={sight}
             now={now}
-          />
+          />}
         </div>
         {shownProject !== null && !noticesPage && projectSection(shownProject)}
         {accountsOpen && !noticesPage && (

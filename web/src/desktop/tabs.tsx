@@ -28,6 +28,19 @@ function keyOf(target: Target) {
   return durableSession(target) ?? JSON.stringify(target);
 }
 
+// The row color and the click destination must agree, including when a
+// conversation has several copies or occupies the other side of a split.
+export function openConversationTab(w: WindowState, target: Target) {
+  if (target.kind !== "session" && target.kind !== "pane") return;
+  const key = keyOf(target);
+  const match = (pane: Pane) => keyOf(pane.target) === key;
+  const tab = w.tabs.find(t => t.id === w.selected && t.panes.some(match)) ??
+    w.tabs.find(t => t.panes.some(match));
+  if (!tab) return;
+  const active = selectedPane(tab);
+  return {tab, pane: match(active) ? active : tab.panes.find(match)!};
+}
+
 export function describe(tab: Tab, rows: Row[], designs?: AppInputs["designs"]) {
   const selected = selectedPane(tab);
   const target = selected.target;
@@ -166,36 +179,28 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     newWindow: () => enqueue(async () => { await createWindow(); }),
     move: (tab: string, destination?: string) => enqueue(() => transfer(tab, destination)),
     open: (target: Target, where: "background" | "window" | "here" | "select",
-      options: {original?: Tab; home?: Tab; inbox?: string; reusePane?: boolean} = {}) => enqueue(async () => {
+      options: {original?: Tab; home?: Tab; inbox?: string} = {}) => enqueue(async () => {
       let id = "";
       await update((w, snapshot) => {
         const all = snapshot.windows.flatMap(win => [...win.tabs, ...win.recent]);
         if (where === "select") {
-          // A waiting conversation may be on either side of a split. Prefer
-          // the current copy so that jumping to it preserves the draft.
-          if (options.reusePane) {
-            const match = (p: Pane) => keyOf(p.target) === keyOf(target);
-            const tab = w.tabs.find(t => t.id === w.selected && t.panes.some(match)) ??
-              w.tabs.find(t => t.panes.some(match));
-            if (tab) {
-              w.selected = tab.id;
-              if (!match(selectedPane(tab))) tab.selectedPane = tab.panes.find(match)!.id;
-              return;
-            }
+          const existing = openConversationTab(w, target);
+          // Only consume the originating unpinned Inbox, even after a conflict.
+          const inbox = w.tabs.find(t => t.id === options.inbox && !w.pins.includes(t.id) &&
+            t.panes.length === 1 && t.panes[0].target.kind === "inbox");
+          if (existing) {
+            if (inbox) w.tabs.splice(w.tabs.indexOf(inbox), 1);
+            w.selected = existing.tab.id;
+            existing.tab.selectedPane = existing.pane.id;
+            return;
           }
-          // Retarget only the originating Inbox, even after a conflicting
-          // snapshot. A second view of the same conversation owns its draft.
-          const inbox = w.tabs.find(t => t.id === options.inbox);
-          if (inbox && !w.pins.includes(inbox.id) && inbox.panes.length === 1 &&
-              inbox.panes[0].target.kind === "inbox") {
+          if (inbox) {
             inbox.copy = copyKey(target, all, inbox.id);
             inbox.label = null;
             inbox.panes[0] = {...inbox.panes[0], target, availability:"pending", draft:"", anchor:null};
             w.selected = inbox.id;
             return;
           }
-          const existing = w.tabs.find(t => t.panes.length === 1 && keyOf(t.panes[0].target) === keyOf(target));
-          if (existing) { w.selected = existing.id; return; }
         }
         // Opening in the background is a request to keep browsing this Inbox.
         if (where === "background" && !w.tabs.length) {
@@ -485,7 +490,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
       <strong>{waiting.length ? "Waiting for you" : "Nothing waiting for you"}</strong>
       {waiting.map(row => <button key={row.key} onClick={() => {
         show("");
-        void controls.open(rowTarget(row), "select", {reusePane:true});
+        void controls.open(rowTarget(row), "select");
       }}>
         <span>{row.label || row.project || row.host}</span>
         <small>{[row.label && (row.project || row.host),

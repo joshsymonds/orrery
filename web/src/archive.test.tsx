@@ -569,7 +569,7 @@ test("RowMenu: Escape with the open menu's row no longer drawn does what Escape 
     },
   ));
 
-test("RowMenu: after Archive is chosen from a working row's menu, no menu stays open once the row leaves the list, and Escape on the working cursor row interrupts it", (t) =>
+test("RowMenu: archiving the open row clears the reader and Escape cannot interrupt its neighbour", (t) =>
   withArchive(
     t.signal,
     {
@@ -586,10 +586,10 @@ test("RowMenu: after Archive is chosen from a working row's menu, no menu stays 
       assert.deepEqual(fake.callsTo(archivePath)[0].body, { kind: "headless", id: "h1" });
       await until(t.signal, () => lineOf(container, "h1") === null, "the row leaving the list");
       assert.equal(menuOpen(container), false, "no menu is open once the row has left");
-      assert.equal(cursorKey(container), "h2", "the cursor moves to the remaining working row");
+      assert.equal(cursorKey(container), null);
+      assert.equal(container.querySelector('[aria-label="reader"]:not([hidden])'), null);
       await press("Escape");
-      await until(t.signal, () => fake.callsTo(interruptPath).length === 1, "the interrupt");
-      assert.deepEqual(fake.callsTo(interruptPath)[0].body, { id: "h2" });
+      assert.equal(fake.callsTo(interruptPath).length, 0);
     },
   ));
 

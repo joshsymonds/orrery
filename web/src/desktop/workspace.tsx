@@ -4,12 +4,12 @@ import { App } from "../app";
 import { waitsOnYou } from "../rows";
 import type { Address } from "../router";
 import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext } from "./context";
-import { rowTarget, type Pane, type Tab, type Target, type Workspace } from "./contracts";
+import { durableSession, rowTarget, type Pane, type Tab, type Target, type Workspace } from "./contracts";
 import { tabTitle } from "./labels";
 import { closePane } from "./providers";
 import { renderPaneContent } from "./panes";
 import { restoreConversation, type RestoreConversation } from "./restore";
-import { connectTabs, describe, newTab, textSizes, renderTabStrip, resolveRow, selectedPane, tabActions as TabActions, type StripProps } from "./tabs";
+import { closeTab, connectTabs, describe, newTab, textSizes, renderTabStrip, resolveRow, selectedPane, tabActions as TabActions, type StripProps } from "./tabs";
 
 interface HistoryEntry {
   address: Address;
@@ -94,7 +94,17 @@ function Divider({ratio, resize}: {ratio:number; resize: (value:number) => void}
 }
 
 export function DesktopWorkspace({app, session}: {app: AppInputs; session: Session}) {
-  const [snapshot, draw] = useState<Workspace>();
+  // The mounted composer and reader already show their own edits. Keep every
+  // saved draft and scroll position for restore, without rendering all retained
+  // tabs again when the host echoes a keystroke or a scroll event.
+  const latest = useRef<Workspace>();
+  const [, setLayout] = useState("");
+  const draw = (next: Workspace) => {
+    latest.current = next;
+    setLayout(JSON.stringify(next.windows, (key, value) =>
+      key === "draft" || key === "anchor" ? undefined : value));
+  };
+  const snapshot = latest.current;
   const textSize = useTextSize();
   useLayoutEffect(() => {
     const timers = new Map<HTMLElement,number>();
@@ -130,6 +140,14 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
   const home = initialHome && editedHome?.id === initialHome.id ? editedHome : initialHome;
   const w = saved && home ? {...saved, tabs:[home], selected:home.id} : saved;
   const selected = w?.tabs.find(t => t.id === w.selected);
+  // Tab order is independent of which tab the owner was just reading.
+  const visits = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    if (!saved) return;
+    const open = new Set(saved.tabs.map(t => t.id));
+    visits.current = visits.current.filter(id => open.has(id) && id !== saved.selected);
+    if (saved.selected) visits.current.unshift(saved.selected);
+  }, [saved]);
   const root = useRef<HTMLDivElement>(null);
   const current = selected && selectedPane(selected);
   const previous = useRef<Pane>();
@@ -141,7 +159,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
     // Keep the tab frame, pane tint and keyboard focus steady. Animate
     // only the new label and reader, never an ordinary tab switch.
     root.current?.querySelectorAll(".dt-bar [aria-selected=true] > span, .dt-view:not([hidden]) .desktop-content")
-      .forEach(node => node.animate?.([{opacity:0},{opacity:1}], {duration:160, easing:"ease-out"}));
+      .forEach(node => node.animate?.([{opacity:0},{opacity:1}], {duration:100, easing:"ease-out"}));
   }, [current]);
   const title = selected ? tabTitle(selected, app, describe(selected,app.rows,app.designs).title) + " · Orrery" : "Orrery";
   useLayoutEffect(() => {
@@ -245,14 +263,41 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
           return next;
         }),
         openConversation: row => void controls.open(rowTarget(row), "select", {inbox:tab.id}),
+        onArchived: row => {
+          app.onRetry?.();
+          const matches = (t: Tab) => t.id === tab.id && t.panes.some(p =>
+            p.id === pane.id && durableSession(p.target) === row.archiveId);
+          const survives = (t: Tab) => t.panes.some(p => durableSession(p.target) !== row.archiveId);
+          // The native host protects pinned tabs. Unpin only if this archive
+          // closes the whole tab, then recheck the target on the fresh snapshot.
+          void controls.edit(win => {
+            const current = win.tabs.find(matches);
+            if (current && !survives(current)) win.pins = win.pins.filter(id => id !== current.id);
+          });
+          void controls.edit(win => {
+            const index = win.tabs.findIndex(matches);
+            const current = win.tabs[index];
+            if (!current) return;
+            if (survives(current)) {
+              win.tabs[index] = closePane(current, pane.id);
+              return;
+            }
+            const wasSelected = win.selected === current.id;
+            if (win.pins.includes(current.id)) return;
+            closeTab(win, current.id);
+            if (wasSelected) {
+              win.selected = visits.current.find(id => win.tabs.some(t => t.id === id)) ?? win.selected;
+            }
+          });
+        },
         closePane: tab.panes.length === 2 ? () => void controls.edit(win => {
           win.tabs = win.tabs.map(t => t.id === tab.id && t.panes.length === 2 && t.panes.some(p => p.id === pane.id)
             ? closePane(t,pane.id) : t);
         }) : undefined,
         onRename: (...args) => session.onRename?.(...args),
-        onDelivery: event => {
+        onDelivery: (event, sent) => {
           session.onDelivery?.(event);
-          if (event.phase === "accepted") update(p => { if (p.draft === pane.draft) p.draft = ""; });
+          if (event.phase === "accepted") update(p => { if (p.draft === sent) p.draft = ""; });
         },
         onReading: anchor => update(p => { p.anchor = anchor; }),
         onDraft: draft => update(p => { p.draft = draft; }),

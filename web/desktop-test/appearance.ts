@@ -4,7 +4,7 @@ import { ipc } from "./compositor";
 
 // Capture only the isolated service's synthetic rows in a disposable profile.
 const scenario: Scenario = {
-  assertions: ["inbox", "hover", "conversation", "menu", "sidebar", "usage", "background", "new-inbox", "narrow", "large", "split", "glass", "restored", "compact", "reset", "single", "minimum", "pinned", "colored", "many", "waiting", "steady", "resumed", "waiting-list", "waiting-jump"],
+  assertions: ["inbox", "hover", "conversation", "menu", "sidebar", "usage", "background", "new-inbox", "narrow", "large", "split", "glass", "restored", "compact", "reset", "single", "minimum", "pinned", "colored", "many", "waiting", "steady", "resumed", "waiting-list", "waiting-jump", "open-colors", "archive-return", "archive-inbox"],
   async run({ installed, service, assert }) {
     const now = Math.floor(Date.now() / 1000);
     const rows = ["Desktop workspace", "Verify release and restart recovery", "Conversation history", "Routing updates"]
@@ -239,6 +239,39 @@ const scenario: Scenario = {
     await page.locator(".dock-input textarea:focus").waitFor();
     if (await page.getByRole("tab").count() !== 5) throw Error("Did not open a new conversation");
     await shot("waiting-jump");
+    const draft = page.locator(".dock-input textarea:focus");
+    await draft.fill("Keep this draft");
+    await button("New tab").click();
+    await inbox.waitFor();
+    const openRow = page.locator('.list:visible [data-key="session:outside"] .title');
+    await openRow.waitFor();
+    const color = await page.getByRole("tab",{name:/Draft release notes/}).evaluate(el =>
+      getComputedStyle(el.closest("[data-tab]")!).borderLeftColor);
+    if (await openRow.evaluate(el => getComputedStyle(el).color) !== color) throw Error("Inbox color mismatch");
+    await shot("open-colors");
+    await openRow.click();
+    await draft.waitFor();
+    if (await draft.inputValue() !== "Keep this draft" || await page.getByRole("tab").count() !== 5)
+      throw Error("Inbox lost the original tab");
+    const archive = async () => {
+      await page.locator(".dt-head:visible button.more").click();
+      await page.getByRole("menuitem",{name:"Archive",exact:true}).click();
+    };
+    await archive();
+    await page.locator("[data-pinned] [aria-selected=true]").waitFor();
+    await page.getByRole("tab",{name:/Draft release notes/}).waitFor({state:"detached"});
+    await draft.waitFor();
+    await shot("archive-return");
+    // Archive a pinned conversation, then close the remaining conversations
+    // by archiving them. An empty workspace returns to the live Inbox.
+    for (let count = 4; count > 0; count--) {
+      await archive();
+      await page.locator("[data-tab]").nth(count-1).waitFor({state:"detached"});
+    }
+    await page.locator(".list:visible").waitFor();
+    await page.locator(".list:visible [data-row]").first().waitFor({state:"detached"});
+    await page.screenshot({path:join(process.env.ARTIFACTS!, "archive-inbox.png")});
+    assert("archive-inbox", await page.getByRole("tab").count() === 0 && await page.locator(".reader:visible").count() === 0);
   },
 };
 export default scenario;

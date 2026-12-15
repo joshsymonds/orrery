@@ -384,7 +384,7 @@ export function Dock(props: {
     }
     try {
       const outcome = await send(message, promptId);
-      if (outcome) desktop?.onDelivery({ phase: "accepted", promptId, receipt: outcome });
+      if (outcome) desktop?.onDelivery({ phase: "accepted", promptId, receipt: outcome }, sent);
       failed.current = null;
       setWaitsCleared(pendingKey(pending));
       // Text typed while the send was in flight stays in the box.

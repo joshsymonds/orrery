@@ -38,6 +38,7 @@ export function InboxRow({
   row,
   now,
   cursor,
+  tabAccent,
   open = false,
   hover = false,
   moving = false,
@@ -50,6 +51,7 @@ export function InboxRow({
   row: Row;
   now: number;
   cursor: boolean;
+  tabAccent?: string | null;
   open?: boolean;
   hover?: boolean;
   moving?: boolean;
@@ -94,7 +96,8 @@ export function InboxRow({
       <StateGlyph state={down ? "unreachable" : glyphStateOf(row)} />
       <div class="main">
         <div class="l1">
-          <span class="title">
+          <span class="title" style={tabAccent ? {color:tabAccent} : undefined}
+            title={tabAccent !== undefined ? "Go to open conversation" : undefined}>
             <ReplyText text={row.label} />
           </span>
           <span class="age">{ageText(row.changed, now)}</span>
