@@ -223,11 +223,7 @@ func (b *Broker) bindIntake(ctx context.Context, req Request) (fleet.Intake, err
 	if (req.Fleet.Client == nil && b.rulings.Binder == nil) || !slices.Equal(binding.Argv, req.Command) {
 		return item, fleet.ErrRulingsUnavailable
 	}
-	binder, err := b.authority(ctx, req)
-	var request *fleetv1.FleetRequest
-	if err == nil {
-		request, err = binder.Bind(ctx, binding)
-	}
+	request, err := b.bindOccurrence(ctx, req, binding)
 	if expected := req.Fleet.Expected; expected != nil && (err != nil || !proto.Equal(request, expected)) {
 		return item, fleet.ErrStaleRuling
 	}
@@ -250,6 +246,18 @@ func (b *Broker) bindIntake(ctx context.Context, req Request) (fleet.Intake, err
 	}
 	item.Request = request
 	return item, nil
+}
+
+func (b *Broker) bindOccurrence(
+	ctx context.Context,
+	req Request,
+	binding fleet.Binding,
+) (*fleetv1.FleetRequest, error) {
+	binder, err := b.authority(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return binder.Bind(ctx, binding)
 }
 
 func (b *Broker) enqueueRuled(
