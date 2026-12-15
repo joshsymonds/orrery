@@ -21,6 +21,7 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   "rail-lineage": { replacement: "Tile", epic: "F2" },
   // ReaderHead draws a conversation's head, titled, or with where.
   "reader-head": { replacement: "TitleRow", epic: "F3" },
+  "jump-to-latest": { replacement: "convo-lines", epic: "F3" },
   // TitleParts draws a title's directory and line, with either alone, and a line that holds a link.
   "title-parts": { replacement: "TitleRow", epic: "F3" },
   // Delivery links a Design and its Changes through one versioned agreement. The contract block and the
