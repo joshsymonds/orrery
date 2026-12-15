@@ -1587,11 +1587,29 @@ func TestOrrerydForgetsPaneOnSessionEnd(t *testing.T) {
 	// forgotten pane.
 	session.setStatus(t, paneregistry.StatusBusy, "")
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWorking))
+	// The fake reads its stdin before it waits for the release file, so a summary run that has received the transcript
+	// is the working summary, held in flight and not yet replied.
+	held := waitForHeldRun(t, dir, "example prompt")
 	session.appendTranscript(t, assistantTextLine(t, exampleLastMessage))
 	session.setStatus(t, paneregistry.StatusIdle, "")
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateDone))
 	session.end(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, "")
+
+	// The sentinel is a distinct session on a second pane of the same server, node and registry. The node processes
+	// updates serially, so once the sentinel's waiting state is applied, the original pane's session end has been
+	// processed, and its Forget with it. The original pane stays unbound.
+	sentinelPane := splitPane(t, client, pane, "sleep 300")
+	sentinel := startClaudeSession(t, client, dir, sentinelPane, dir)
+	sentinel.appendTranscript(t,
+		toolUseLine(t, "toolu_sentinel", "example-sentinel-tool", map[string]any{"command": "example"}))
+	sentinel.setStatus(t, paneregistry.StatusWaiting, paneregistry.WaitingPermission)
+	waitForOption(t, daemon, client, sentinelPane, protocol.OptionState, string(protocol.StateWaiting))
+	if _, err := os.Stat(filepath.Join(held, "done")); err == nil {
+		t.Fatalf("held summary run %s finished before the release file", held)
+	}
+	requireOption(t, client, pane, protocol.OptionSummary, "")
+	t.Log("held summary, session ended, sentinel applied before release")
 
 	writeFile(t, filepath.Join(dir, summaryReleaseFile), "", 0o600)
 	// Once the controller's node has logged that it dropped the run's reply, the run can write nothing, and the Stop's
@@ -1600,7 +1618,43 @@ func TestOrrerydForgetsPaneOnSessionEnd(t *testing.T) {
 	for _, option := range []string{protocol.OptionSummary, protocol.OptionLabel} {
 		requireOption(t, client, pane, option, "")
 	}
+	t.Log("forgotten reply dropped, summary and label empty")
 	wantExit(t, daemon.stop(t), 0)
+}
+
+// waitForHeldRun polls until a fake claude run that is not a judge run has received stdin containing text and has not
+// marked itself done, and returns that run's directory. The gated fake reads its stdin before it waits for the release
+// file, so such a run is a summary run in flight and held. It has no deadline of its own.
+func waitForHeldRun(t *testing.T, dir, text string) string {
+	t.Helper()
+	ticker := time.NewTicker(pollEvery)
+	defer ticker.Stop()
+	for {
+		runs, err := filepath.Glob(filepath.Join(dir, "calls", "run.*"))
+		if err != nil {
+			t.Fatalf("glob runs: %v", err)
+		}
+		for _, run := range runs {
+			stdin, err := os.ReadFile(filepath.Join(run, "stdin"))
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				t.Fatalf("read run stdin: %v", err)
+			}
+			if !strings.Contains(string(stdin), text) {
+				continue
+			}
+			if slices.Contains(readLines(t, filepath.Join(run, "args")), "--json-schema") {
+				continue
+			}
+			if _, statErr := os.Stat(filepath.Join(run, "done")); errors.Is(statErr, os.ErrNotExist) {
+				return run
+			}
+		}
+		stopIfFailed(t)
+		<-ticker.C
+	}
 }
 
 // waitForForgottenRun waits until p logs summary.ForgottenRunLog for pane, which it does once a run in flight at the
