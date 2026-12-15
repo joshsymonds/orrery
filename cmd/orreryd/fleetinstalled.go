@@ -107,6 +107,12 @@ func (s InstalledServices) complete() bool {
 		(r.Approval != nil || r.Occurrence != nil && r.Build != nil && r.VerifiedDigest != nil)
 }
 
+func (s InstalledServices) bindClients(cfg *enginehost.FleetCutoverConfig, verify fleetinstall.VerifyRuntime) {
+	if s.clients != nil {
+		cfg.Clients = s.clients.clientPorts(verify)
+	}
+}
+
 // Configure builds passive factories. OpenFleetRuntime still owns recovery and publication.
 func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetCutoverConfig) error {
 	if cfg == nil || cfg.Controller.Broker.Store == nil || fleetinstall.Missing(cfg.Controller.Broker.Clock) ||
@@ -158,9 +164,7 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 		exec.Work = s.Proof.Work
 	}
 	cfg.Owner = routes
-	if s.clients != nil {
-		cfg.Clients = s.clients.clientPorts(verify)
-	}
+	s.bindClients(cfg, verify)
 	cfg.Factories = enginehost.FleetFactories{
 		Provider:   in.capacity.Provider,
 		Inventory:  serviceInventory(s.Keeper, in.lookup, in.source),
