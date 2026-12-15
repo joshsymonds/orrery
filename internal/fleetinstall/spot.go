@@ -681,7 +681,7 @@ func RunOriginSSH(
 		probes = append(probes, probe)
 	}
 	pin := fleettransport.SSHKey{File: file, Key: key, Session: req.Session}
-	if err := fleettransport.ServeOriginSSH(ctx, executable, pin, req, probes, stream); err != nil {
+	if err = fleettransport.ServeOriginSSH(ctx, executable, pin, req, probes, stream); err != nil {
 		return fmt.Errorf("serve origin SSH: %w", err)
 	}
 	return nil

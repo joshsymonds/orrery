@@ -1072,14 +1072,14 @@ func ServeSpotOrigin(ctx context.Context, cfg ForwardConfig, who node.WhoIs, tic
 		!samePort(conn.RemoteAddr().String(), cfg.Address) {
 		return errFixed
 	}
-	if err := openOriginRequest(life, cfg, who, endpoint, login, ticket, socket); err != nil {
+	if err = openOriginRequest(life, cfg, who, endpoint, login, ticket, socket); err != nil {
 		return err
 	}
 	var request ft.SSHRequest
 	if json.NewDecoder(socket).Decode(&request) != nil {
 		return errFixed
 	}
-	if err := fleetinstall.RunOriginSSH(life, dir, executable, request, socket); err != nil {
+	if err = fleetinstall.RunOriginSSH(life, dir, executable, request, socket); err != nil {
 		return fmt.Errorf("run origin SSH: %w", err)
 	}
 	return nil
