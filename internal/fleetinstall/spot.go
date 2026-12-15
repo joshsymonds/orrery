@@ -189,13 +189,16 @@ func writePin(dir *os.Root, root, id, content string) (string, error) {
 // launcher and current authenticated origin deployment by the service.
 // Current must read the authorized region independently of launcher evidence.
 type SpotAuthority struct {
-	Origin          func(context.Context, fleettransport.SpotBinding) (*fleettransport.OriginSSH, error)
-	Root            string
-	Now             func() time.Time
-	Current         func(context.Context) (fleet.CapacitySnapshot, string, error)
-	ObserveCapacity func(context.Context, fleet.CapacitySnapshot) (fleet.CapacityObservation, error)
-	Launcher        func(context.Context, fleet.CapacityIdentity, string) (LaunchPin, error)
-	Deployment      func(context.Context) (fleettransport.SpotBinding, error)
+	// AuthenticateOrigin proves the established SSH session and rechecks
+	// current launcher ownership, strict pin and approval on every frame.
+	AuthenticateOrigin func(context.Context, *os.Process) (fleettransport.SpotProof, error)
+	Origin             func(context.Context, fleettransport.SpotBinding) (*fleettransport.OriginSSH, error)
+	Root               string
+	Now                func() time.Time
+	Current            func(context.Context) (fleet.CapacitySnapshot, string, error)
+	ObserveCapacity    func(context.Context, fleet.CapacitySnapshot) (fleet.CapacityObservation, error)
+	Launcher           func(context.Context, fleet.CapacityIdentity, string) (LaunchPin, error)
+	Deployment         func(context.Context) (fleettransport.SpotBinding, error)
 }
 
 func sameTarget(a, b fleet.CapacityIdentity) bool {
@@ -488,6 +491,10 @@ func (r *SpotRoute) Bootstrap(ctx context.Context, ssh fleettransport.SpotSSH) e
 func (r *SpotRoute) scopedSSH(client fleettransport.SpotSSH) fleettransport.SpotSSH {
 	client.Binding = r.binding.Snapshot()
 	client.SpotPin = r.Pin
+	if r.authority.Origin != nil && r.authority.AuthenticateOrigin != nil {
+		client.Authenticate = r.originProof
+		return client
+	}
 	authenticate := client.Authenticate
 	if authenticate != nil {
 		client.Authenticate = func(ctx context.Context, process *os.Process) (fleettransport.SpotProof, error) {
@@ -725,4 +732,27 @@ func (d *Deployment) addSpotTools(profiles []fleet.Profile, local LocalPolicy, t
 			}
 		}
 	}
+}
+
+// originProof retains sticky route revocation without recursively opening
+// another dial path around the controller's live, connection-specific proof.
+func (r *SpotRoute) originProof(ctx context.Context, process *os.Process) (fleettransport.SpotProof, error) {
+	proof, err := r.authority.AuthenticateOrigin(ctx, process)
+	if err != nil || proof.Current == nil || proof.Revoked == nil {
+		return fleettransport.SpotProof{}, errSpot
+	}
+	current := proof.Current
+	proof.Current = func() (fleettransport.SpotBinding, bool) {
+		peer, verified := current()
+		if !verified || peer.SessionID() != r.binding.SessionID() {
+			r.revoke()
+		}
+		select {
+		case <-r.proof.Revoked:
+			return fleettransport.SpotBinding{}, false
+		default:
+			return peer, true
+		}
+	}
+	return proof, nil
 }

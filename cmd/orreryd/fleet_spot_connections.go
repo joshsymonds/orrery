@@ -345,7 +345,8 @@ func (conn *spotConnection) install(ctx context.Context, state ControllerState) 
 	// fallback executable on the controller.
 	state.Hosts = hostexec.Map{conn.provider.Class.Launcher: conn.launcher}
 	return NewSpotInstallation(ctx, state, SpotServices{
-		Provider: conn.provider, SSHExecutable: "ssh", Launcher: conn.pin, Origin: conn.origin,
+		connection: conn,
+		Provider:   conn.provider, SSHExecutable: "ssh", Launcher: conn.pin, Origin: conn.origin,
 		Deployment: conn.deployment, Approval: conn.approval, Journal: conn.journal, Authenticate: conn.authenticate,
 	})
 }
@@ -537,6 +538,8 @@ func (conn *spotConnection) approval(
 	conn.mu.Lock()
 	defer conn.mu.Unlock()
 	if err != nil || conn.signer == nil || conn.signer.Binding().SessionID() != binding.SessionID() ||
+		record.Binding.HostKey != binding.HostKey || record.Binding.Host != binding.Host ||
+		!proto.Equal(record.Binding.Origin, binding.Origin) ||
 		!proto.Equal(
 			binding.Fence,
 			record.Binding.Fence,

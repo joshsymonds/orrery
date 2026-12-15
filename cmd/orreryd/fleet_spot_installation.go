@@ -29,6 +29,7 @@ import (
 // reads the live public signer binding and the authenticated origin together.
 // The private signing key stays with the controller's journal service.
 type SpotServices struct {
+	connection    *spotConnection
 	Origin        func(context.Context, ft.SpotBinding) (*ft.OriginSSH, error)
 	Provider      fleetinstall.Provider
 	SSHExecutable string
@@ -148,6 +149,12 @@ func (s protectedSpot) current(ctx context.Context, worker fleet.Authority) (*fl
 			}
 			return live, nil
 		},
+	}
+	// For an established origin stream, the controller's session proof
+	// independently reopens the slot, launcher key, grant and installation.
+	// Only a new SSH connection needs to publish the dial files again.
+	if s.connection != nil {
+		authority.AuthenticateOrigin = s.connection.authenticate
 	}
 	route, err := authority.Bind(ctx, binding)
 	if err != nil {
