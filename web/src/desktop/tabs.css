@@ -133,6 +133,8 @@
   .dt-bar .dt-tab > button:last-child:not([role]) { margin-right:1px; }
 }
 
+.dt-bar .dt-waiting-list button span { font-weight:600; }
+.dt-bar .dt-waiting-list small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
 .dt-bar .dt-waiting {
   gap:5px; padding:0 8px; color:var(--o-state-waiting);
   background:var(--o-role-attention-fill); font:var(--o-type-small);

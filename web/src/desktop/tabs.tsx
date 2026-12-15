@@ -480,14 +480,14 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
         <button disabled={w.pins.includes(menu.id)} onClick={() => close(menu.id)}>Close tab</button>
       </>}
     </div>}
-    {popup === "waiting" && <div role="dialog" aria-label="Waiting for you" class="dt-popup">
+    {popup === "waiting" && <div role="dialog" aria-label="Waiting for you" class="dt-popup dt-waiting-list">
       <strong>{waiting.length ? "Waiting for you" : "Nothing waiting for you"}</strong>
       {waiting.map(row => <button key={row.key} onClick={() => {
         show("");
         void controls.open(rowTarget(row), "select", {reusePane:true});
       }}>
-        {row.label || row.project || row.host}
-        <small>{[row.project || row.host, row.question || row.summary].filter(Boolean).join(" · ")}</small>
+        <span>{row.label || row.project || row.host}</span>
+        <small>{[row.label && (row.project || row.host), row.question || row.summary].filter(Boolean).join(" · ")}</small>
       </button>)}
       <button onClick={() => show("")}>Dismiss</button>
     </div>}
