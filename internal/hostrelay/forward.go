@@ -17,6 +17,8 @@ import (
 // ForwardConfig configures Forward: the controller's relay address, the dialer that reaches it over the tailnet, the
 // logger, and the wait between two dials of a controller that cannot be reached.
 type ForwardConfig struct {
+	// ClientLocal handles only the private sessions socket handshake.
+	ClientLocal http.Handler
 	// Address is the controller's relay address, as host:port.
 	Address string
 	// Dial connects to Address over the tailnet, as net.Dialer.DialContext does. Nil is the DialContext of a net.Dialer.
@@ -79,6 +81,10 @@ func Forward(ctx context.Context, ln net.Listener, cfg ForwardConfig) error {
 	}
 	srv := &http.Server{
 		Handler: fullDuplex(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == ClientLocalPath {
+				serveClientLocal(cfg.ClientLocal, w, req)
+				return
+			}
 			if req.URL.Path == clientPath || req.URL.Path == fixedPath || req.Method == fixedMethod {
 				w.WriteHeader(http.StatusForbidden)
 				return
@@ -123,4 +129,19 @@ func fullDuplex(next http.Handler, logger *slog.Logger) http.Handler {
 		}
 		next.ServeHTTP(w, req)
 	})
+}
+
+// ClientLocalPeer exposes the accepted Unix socket only to the local observer.
+func ClientLocalPeer(ctx context.Context) (net.Conn, bool) {
+	peer, ok := ctx.Value(localPeerKey{}).(localPeer)
+	return peer.conn, ok && peer.start > 0 && peer.conn != nil
+}
+
+func serveClientLocal(handler http.Handler, w http.ResponseWriter, req *http.Request) {
+	if _, ok := ClientLocalPeer(req.Context()); !ok || handler == nil || req.Method != http.MethodPost {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	stripClient(req.Header)
+	handler.ServeHTTP(w, req)
 }

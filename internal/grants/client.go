@@ -346,3 +346,21 @@ func (b *Broker) requestClientStop(ctx context.Context, id string) {
 		b.logger.WarnContext(ctx, "stop awaits verified client result", "grant", id, "err", err)
 	}
 }
+
+// CommittedClient resolves the exact reservation or started client from a
+// fresh journal read. A reservation is useful only for inert registration.
+func CommittedClient(state store.FleetRestore, id string) (grant ClientGrant, started bool, err error) {
+	owner := ownerOf(state, id)
+	if id == "" || owner.GrantID != id {
+		return ClientGrant{}, false, fleet.ErrStaleRuling
+	}
+	if live, ok := liveClient(state, id); ok && SameFleetAttempt(owner, live.Use.Attempt) {
+		return live, true, nil
+	}
+	reserved := ClientGrant{Lease: clientLease(state, owner.LeaseID), Use: useFor(state, owner)}
+	if !reserved.Lease.Valid() || !reserved.localPlacement() ||
+		entryFor(state, owner.RequestID).State != store.FleetReserved {
+		return ClientGrant{}, false, fleet.ErrStaleRuling
+	}
+	return reserved, false, nil
+}

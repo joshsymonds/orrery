@@ -19,6 +19,18 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+// ClientLifecycle separates reservation, durable use and settlement.
+// A nil lifecycle preserves existing ports for unnegotiated construction.
+type ClientLifecycle struct {
+	Register, Confirm func(context.Context, fleet.ClientAdmission, grants.ClientGrant) error
+	Acknowledge       func(context.Context, grants.ClientObservation) error
+}
+
+// Complete requires all transitions before negotiation.
+func (l *ClientLifecycle) Complete() bool {
+	return l != nil && l.Register != nil && l.Confirm != nil && l.Acknowledge != nil
+}
+
 // FleetClientPorts is an optional controller construction dependency.
 // Authorize independently resolves process, checkout and policy against
 // current node observations. It receives no caller-supplied route.
@@ -28,6 +40,7 @@ type FleetClientPorts struct {
 	Authorize  func(context.Context, hostrelay.ClientAssertion, *v1.AcquireRequest) (FleetInputs, error)
 	Authority  fleet.ClientAuthority
 	Custody    grants.ClientCustody
+	Lifecycle  *ClientLifecycle
 }
 
 // Admit verifies the selectors before handing work to the single ruled
@@ -74,7 +87,7 @@ func (p FleetClientPorts) Admit(
 
 func (p FleetClientPorts) available(host string) bool {
 	return p.Controller != "" && host != "" && host != p.Controller && p.Consume != nil && p.Authorize != nil &&
-		p.Authority.Complete() && p.Custody.Complete()
+		p.Authority.Complete() && p.Custody.Complete() && (p.Lifecycle == nil || p.Lifecycle.Complete())
 }
 
 func matchesClientOrigin(in FleetInputs, peer fleet.ClientProcess) bool {
