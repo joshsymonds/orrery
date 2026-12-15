@@ -274,7 +274,7 @@ export function Reader({
     if (!more || trouble.older || !visible) return;
     const box = scrollBox();
     // Fill short screens on open. Once the reader leaves the end, keep history ahead of the next page press.
-    if (box && (box.scrollHeight <= box.clientHeight ||
+    if (box && (box.scrollHeight <= box.clientHeight + nearBottomPixels ||
         (!pinned.current && box.scrollTop <= historyScreens * box.clientHeight))) {
       onOlder?.();
     }
@@ -283,10 +283,12 @@ export function Reader({
   // paging to a saved item, ignore scroll events caused by layout itself.
   const pendingAnchor = useRef(desktop?.pane.anchor);
   const visible = !desktop || desktop.window.selected === desktop.tab.id;
-  const anchorRows = (reader: HTMLElement) => reader.querySelectorAll<HTMLElement>(":scope > [data-entry]");
-  const followScroll = (): void => {
+  // Each render has a new set of transcript rows. Reuse it across scroll events and only measure
+  // the rows needed to locate the first visible entry, even after many pages of backscroll.
+  let entries: NodeListOf<HTMLElement> | undefined;
+  const anchorRows = (reader: HTMLElement) => entries ??= reader.querySelectorAll<HTMLElement>(":scope > [data-entry]");
+  const followScroll = (reader = scrollBox()): void => {
     if (!visible || pendingAnchor.current) return;
-    const reader = scrollBox();
     if (reader !== null) {
       const wasPinned = pinned.current;
       pinned.current = distanceFromBottom(reader) <= nearBottomPixels;
@@ -294,7 +296,15 @@ export function Reader({
         if (!wasPinned) desktop.onReading(null);
       } else if (desktop) {
         const top = reader.getBoundingClientRect().top;
-        const row = Array.from(anchorRows(reader)).find(node => node.getBoundingClientRect().bottom > top);
+        const rows = anchorRows(reader);
+        let low = 0;
+        let high = rows.length;
+        while (low < high) {
+          const mid = Math.floor((low + high) / 2);
+          if (rows[mid].getBoundingClientRect().bottom <= top) low = mid + 1;
+          else high = mid;
+        }
+        const row = rows[low];
         if (row?.dataset.entry) {
           desktop.onReading({ entry: row.dataset.entry, offset: row.getBoundingClientRect().top - top });
         }
@@ -486,7 +496,7 @@ export function Reader({
     !asking &&
     answered === undefined;
   return (
-    <div class="reader" ref={root} onScroll={followScroll}>
+    <div class="reader" ref={root} onScroll={(event) => followScroll(event.currentTarget)}>
       {trouble.older !== "" && more && (
         <p class="reader-loading reader-older-failed">
           {`could not load earlier messages: ${trouble.older} `}

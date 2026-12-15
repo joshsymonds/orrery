@@ -835,6 +835,7 @@ class ConversationViewTest {
     }
 
     @Test
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     fun pagingKeysReachTheConversationFromAFocusedChild() {
         composeRule.setContent {
             val list = rememberLazyListState()
