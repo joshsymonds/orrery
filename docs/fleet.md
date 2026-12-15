@@ -1651,3 +1651,13 @@ and checks the staging grant and busy marker again before acknowledging the gene
 Reconnect to the same owner and retain its state directory through service restart.
 Reconcile any uncertain launch or publication against the journal and destination before
 continuing. Only confirmed cleanup or independently verified destruction clears custody.
+
+The protected connection supplies the current launcher operation and independently authenticated
+origin and process proofs. The controller uses `NewSpotJournal` to join the saved intent to
+`ApprovalPorts.Observe` and the full installed policy. The origin independently derives the same
+selection before provisioning and on reconnect. The session commits to the deployment generation,
+request, attempt, launcher identity, selected rule and scoped evidence. Other projects, checkout
+directories and signing keys stay private. The guest measures its own runtime and worker, resolves
+its own device paths and export directory, and applies `Site.Current` on every authorization.
+Only the controller answers the delegated journal challenge. A successful receipt-backed release
+ends that attempt's owner. A lost SSH subscription leaves the owner and its busy protection intact.

@@ -203,8 +203,15 @@ func openSession(cmd *exec.Cmd, fence *wire.Fence) (*sessionLink, error) {
 
 // SpotReadiness performs local recovery under the owner lifetime lock without
 // publishing a handoff socket. No journal or work authority is installed.
-func SpotReadiness(ctx context.Context, root string, auth DestinationAuthority, host fleet.Authority, pins fleet.ExecutionPins) (fleet.OwnerStatus, error) {
-	if host.LaunchedClass == "" || host.Controller || !host.Worker || auth.Clock == nil || auth.Sample == nil || privateDirectory(root, false) != nil {
+func SpotReadiness(
+	ctx context.Context,
+	root string,
+	auth DestinationAuthority,
+	host fleet.Authority,
+	pins fleet.ExecutionPins,
+) (fleet.OwnerStatus, error) {
+	if host.LaunchedClass == "" || host.Controller || !host.Worker || auth.Clock == nil || auth.Sample == nil ||
+		privateDirectory(root, false) != nil {
 		return fleet.OwnerStatus{}, errWorkerAuthority
 	}
 	dir, err := outputRoot(root, false)
@@ -245,7 +252,8 @@ func spotSettled(ctx context.Context, root string, fence *wire.Fence) bool {
 	}
 	for _, key := range keys {
 		record, _, loadErr := files.Load(ctx, key)
-		if loadErr != nil || (!proto.Equal(record.Plan.Fence, fence) && (record.Cleanup == nil || !record.Cleanup.BusyReleased)) {
+		if loadErr != nil ||
+			(!proto.Equal(record.Plan.Fence, fence) && (record.Cleanup == nil || !record.Cleanup.BusyReleased)) {
 			return false
 		}
 	}

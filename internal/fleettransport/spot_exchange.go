@@ -45,6 +45,7 @@ func (s ServiceIdentity) Valid() bool {
 
 // SpotBinding is private installation data. No field comes from journal traffic.
 type SpotBinding struct {
+	Approval           string            `json:"approval,omitempty"`
 	Fence              *wire.Fence       `json:"fence"`
 	Verifier           ed25519.PublicKey `json:"verifier"`
 	HostKey            string            `json:"hostKey"`
@@ -291,10 +292,11 @@ func (a SpotSSH) serveOne(
 // SpotDestination accepts only independently authenticated stdio handed
 // off by the installed owner-read command on existing reach.
 type SpotDestination struct {
-	Handoff func(context.Context, bool, *os.File)
-	Binding SpotBinding
-	Live    SpotProof
-	Accept  func(context.Context) (SpotSession, error)
+	Released context.CancelFunc
+	Handoff  func(context.Context, bool, *os.File)
+	Binding  SpotBinding
+	Live     SpotProof
+	Accept   func(context.Context) (SpotSession, error)
 }
 
 // SpotController is the destination's passive controller link.
@@ -428,12 +430,11 @@ func (b SpotBinding) Valid() bool { return b.valid() }
 
 // SameDeployment compares the independent service and route pins. The
 // controller supplies the ephemeral verifier separately during bootstrap.
-func (b SpotBinding) SameDeployment(d SpotBinding) bool {
-	return b.ControlService == d.ControlService && b.DestinationService == d.DestinationService &&
-		sameOwner(
-			b.Controller,
-			d.Controller,
-		) && sameOwner(b.Worker, d.Worker) && proto.Equal(b.Origin, d.Origin) && b.Route == d.Route && b.Host == d.Host
+func (b SpotBinding) SameDeployment(peer SpotBinding) bool {
+	return b.Approval == peer.Approval && b.ControlService == peer.ControlService &&
+		b.DestinationService == peer.DestinationService && sameOwner(b.Controller, peer.Controller) &&
+		sameOwner(b.Worker, peer.Worker) && proto.Equal(b.Origin, peer.Origin) &&
+		b.Route == peer.Route && b.Host == peer.Host
 }
 
 // ServeSession is the controller end of an authenticated origin handoff.
@@ -524,20 +525,19 @@ func (b SpotBinding) Authorizes(in Execution) bool {
 // owner excludes publication for its entire lifetime.
 func (a SpotSSH) InstallSpotRelease(ctx context.Context, payload io.Reader, ready bool) (fleet.OwnerStatus, error) {
 	var status fleet.OwnerStatus
-	b := a.Binding
-	if a.SpotPin == nil || payload == nil || !b.agentlessWorker() || b.HostKey == "" ||
-		(ready && (b.Fence != nil || len(b.Verifier) != 0)) || (!ready && !b.valid()) {
+	binding := a.Binding
+	if a.SpotPin == nil || payload == nil || !binding.installable(ready) {
 		return status, errWorkerAuthority
 	}
 	resolve := func(ctx context.Context, host string, worker fleet.Authority) (SSHKey, error) {
 		pin, err := a.SpotPin(ctx, host, worker)
-		if err != nil || pin.Key != b.HostKey || pin.Session != b.SessionID() {
+		if err != nil || pin.Key != binding.HostKey || pin.Session != binding.SessionID() {
 			return SSHKey{}, errWorkerAuthority
 		}
 		return pin, nil
 	}
 	routes := workerRoutes{config: LinkConfig{SSHExecutable: a.Executable, SpotPin: resolve}}
-	cmd, err := routes.ssh(ctx, b.Host, b.Worker)
+	cmd, err := routes.ssh(ctx, binding.Host, binding.Worker)
 	if err != nil {
 		return status, err
 	}
@@ -550,17 +550,32 @@ func (a SpotSSH) InstallSpotRelease(ctx context.Context, payload io.Reader, read
 	if errors.Join(runErr, cmd.ExtraFiles[0].Close()) != nil {
 		return status, errWorkerAuthority
 	}
-	if _, err = resolve(ctx, b.Host, b.Worker); err != nil {
+	if _, err = resolve(ctx, binding.Host, binding.Worker); err != nil {
 		return status, err
 	}
 	if ready {
-		if json.Unmarshal(out, &status) != nil || !sameOwner(status.Authority, b.Worker) || !status.Recovered {
-			return fleet.OwnerStatus{}, errWorkerAuthority
-		}
-	} else if string(out) != "installed\n" {
+		owner := SSHOwner{AuthenticatedPeer: func() (fleet.Authority, bool) { return binding.Worker, true }}
+		return owner.response(binding.Worker, out)
+	}
+	if string(out) != "installed\n" {
 		return status, errWorkerAuthority
 	}
 	return status, nil
+}
+
+func (b SpotBinding) installable(ready bool) bool {
+	if ready {
+		return b.agentlessWorker() && b.HostKey != "" && b.Fence == nil && len(b.Verifier) == 0
+	}
+	return b.valid()
+}
+
+// WriteSpotReadiness uses the same measured status envelope as owner control.
+func WriteSpotReadiness(out io.Writer, status fleet.OwnerStatus) error {
+	if !status.Recovered || json.NewEncoder(out).Encode(statusReply(status)) != nil {
+		return errWorkerAuthority
+	}
+	return nil
 }
 
 const remoteInstall = `cd / && exec python3 -I -S -c '
@@ -629,21 +644,26 @@ print("installed")
 // SendSpotExport opens only the export handler for this bootstrap session.
 // The archive protocol carries its own receipt, unlike individual signed reads.
 func (a SpotSSH) SendSpotExport(ctx context.Context, send func(io.ReadWriter) error) error {
-	b := a.Binding.snapshot()
-	if !b.valid() || send == nil || a.Authenticate == nil {
+	binding := a.Binding.snapshot()
+	if !binding.valid() || send == nil || a.Authenticate == nil {
 		return errWorkerAuthority
 	}
-	return a.serveOne(ctx, b, remoteSpotBootstrap+" export", func(_ context.Context, stream EvidenceStream) error {
-		s, ok := stream.(*spotStream)
-		if !ok {
-			return errWorkerAuthority
-		}
-		writer := spotExport{s}
-		if _, err := io.WriteString(writer, b.SessionID()); err != nil {
-			return errWorkerAuthority
-		}
-		return send(writer)
-	})
+	return a.serveOne(
+		ctx,
+		binding,
+		remoteSpotBootstrap+" export",
+		func(_ context.Context, stream EvidenceStream) error {
+			s, ok := stream.(*spotStream)
+			if !ok {
+				return errWorkerAuthority
+			}
+			writer := spotExport{s}
+			if _, err := io.WriteString(writer, binding.SessionID()); err != nil {
+				return errWorkerAuthority
+			}
+			return send(writer)
+		},
+	)
 }
 
 type spotExport struct{ *spotStream }

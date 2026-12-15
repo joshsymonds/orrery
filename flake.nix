@@ -74,6 +74,7 @@
             nativeBuildInputs = [ pkgs.esbuild ];
             nativeCheckInputs = [
               pkgs.git
+              pkgs.python3
               pkgs.tmux
               pkgs.util-linux
             ];

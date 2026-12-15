@@ -505,11 +505,17 @@ func (r *SpotRoute) Binding(ctx context.Context) (fleettransport.SpotBinding, er
 
 // ReadinessPin checks the same independent observations as Bind without
 // creating a SpotRoute. An empty session cannot open a worker or journal.
-func (a SpotAuthority) ReadinessPin(ctx context.Context, b fleettransport.SpotBinding) (fleettransport.SSHKey, error) {
-	if b.Fence != nil || len(b.Verifier) != 0 || b.HostKey == "" || b.Worker.LaunchedClass == "" ||
-		!fleetinventory.Pinned(b.Worker) || !b.Worker.Worker || b.Worker.Controller || b.Worker.OriginPC ||
-		!b.DestinationService.Valid() || b.Origin.GetMachineId() == "" {
+func (a SpotAuthority) ReadinessPin(
+	ctx context.Context,
+	binding fleettransport.SpotBinding,
+) (fleettransport.SSHKey, error) {
+	if binding.Fence != nil || len(binding.Verifier) != 0 || binding.HostKey == "" || binding.Worker.LaunchedClass == "" ||
+		!fleetinventory.Pinned(binding.Worker) || !binding.Worker.Worker ||
+		binding.Worker.Controller ||
+		binding.Worker.OriginPC ||
+		!binding.DestinationService.Valid() ||
+		binding.Origin.GetMachineId() == "" {
 		return fleettransport.SSHKey{}, errSpot
 	}
-	return a.resolve(ctx, b)
+	return a.resolve(ctx, binding)
 }

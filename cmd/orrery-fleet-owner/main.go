@@ -37,7 +37,7 @@ func run() bool {
 		if len(os.Args) == 1 {
 			// The service owns its lifetime after SSH closes. The child alone writes
 			// the acknowledgement and drops both pipes immediately afterwards.
-			child := exec.Command("/proc/self/exe", "service")
+			child := exec.CommandContext(context.Background(), "/proc/self/exe", "service")
 			child.Args[0] = os.Args[0]
 			child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 			child.Env = []string{"HOME=" + home, "PATH=/run/current-system/sw/bin:/usr/bin:/bin"}
@@ -61,9 +61,25 @@ func run() bool {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer cancel()
 	if mode == "bootstrap" {
-		return fleetinstall.OwnerCommand(ctx, root, mode, clock.System{}, hostexec.NewLocal().Command, os.Stdin, ack{}) == nil
+		return fleetinstall.OwnerCommand(
+			ctx,
+			root,
+			mode,
+			clock.System{},
+			hostexec.NewLocal().Command,
+			os.Stdin,
+			ack{},
+		) == nil
 	}
-	return fleetinstall.OwnerCommand(ctx, root, mode, clock.System{}, hostexec.NewLocal().Command, os.Stdin, os.Stdout) == nil
+	return fleetinstall.OwnerCommand(
+		ctx,
+		root,
+		mode,
+		clock.System{},
+		hostexec.NewLocal().Command,
+		os.Stdin,
+		os.Stdout,
+	) == nil
 }
 
 type ack struct{}

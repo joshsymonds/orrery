@@ -31,11 +31,12 @@ import (
 // ProductionConnections contains live service ports only. Readers are always
 // constructed here, never supplied by a project or by a connected worker.
 type ProductionConnections struct {
-	Keeper   *fleetctl.Keeper
-	Channel  func(context.Context, string) (fleetinventory.Channel, error)
-	Register func(context.Context, *hostrelay.Relay, hostrelay.FixedPeer) (FixedService, error)
-	Tools    func(context.Context, ControllerState, FixedService) (fleetinstall.DeploymentPorts, error)
-	Spot     func(context.Context, ControllerState) (SpotInstallation, error)
+	Protected *SpotServices
+	Keeper    *fleetctl.Keeper
+	Channel   func(context.Context, string) (fleetinventory.Channel, error)
+	Register  func(context.Context, *hostrelay.Relay, hostrelay.FixedPeer) (FixedService, error)
+	Tools     func(context.Context, ControllerState, FixedService) (fleetinstall.DeploymentPorts, error)
+	Spot      func(context.Context, ControllerState) (SpotInstallation, error)
 	// SpotObservation reads the current private deployment and execution fence.
 	SpotObservation func(context.Context, string, fleet.Authority) (*wire.Fence, fleetinstall.ServiceReader, error)
 	Proof           *enginehost.ProofInstallation
@@ -50,6 +51,7 @@ type servicePolicy fleetinstall.ServicePolicy
 type approvedOccurrence = fleetinstall.ApprovedOccurrence
 
 type productionReaders struct {
+	sessions    spotSessions
 	state       ControllerState
 	connections ProductionConnections
 	root        string
@@ -298,7 +300,10 @@ func (p *productionReaders) spotEndpoint(
 		}
 		owner, _ := store.FleetOwner(history)
 		if owner.LeaseID == "" {
-			binding, err := p.spot.Ready(ctx, func(call context.Context) (fleetinstall.SpotRecord, error) { return p.coldRecord(call, id, site, pins) })
+			binding, err := p.spot.Ready(
+				ctx,
+				func(call context.Context) (fleetinstall.SpotRecord, error) { return p.coldRecord(call, id, site, pins) },
+			)
 			if err != nil {
 				return PolicyEndpoint{}, err
 			}
@@ -432,6 +437,12 @@ func productionController(
 			return filepath.Dir(filepath.Dir(path)), nil
 		},
 	}
+	readers.sessions.lifetime = func() context.Context { return ctx }
+	if connections.Spot == nil && connections.Protected != nil {
+		connections.Spot = func(call context.Context, state ControllerState) (SpotInstallation, error) {
+			return NewSpotInstallation(call, state, *connections.Protected)
+		}
+	}
 	out, err := NewControllerServices(
 		ctx,
 		state,
@@ -456,7 +467,8 @@ func productionController(
 		readers.connections.SpotObservation = readers.observeSpot
 	}
 	readers.spot = SpotInstallation{
-		Ready:         out.spotReady,
+		Ready:     out.spotReady,
+		Bootstrap: out.spotBootstrap, Serve: out.spotServe,
 		Provider:      out.Provider,
 		Current:       out.Spot,
 		SSHExecutable: out.SSHExecutable,

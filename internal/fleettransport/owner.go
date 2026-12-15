@@ -57,7 +57,8 @@ var _ RecoverableController = (*JournalController)(nil)
 // Sample measures this installation, not what the caller expects to find.
 type DestinationAuthority struct {
 	// SpotHandoff accepts one private read or export subscription from the installed binary.
-	SpotHandoff func(context.Context, bool, *os.File)
+	SpotHandoff  func(context.Context, bool, *os.File)
+	SpotReleased context.CancelFunc
 	// Continuity captures the authenticated link for a single authorization.
 	Continuity func() func() bool
 	service    *OwnerService

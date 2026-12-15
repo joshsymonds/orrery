@@ -278,6 +278,10 @@ func (s *OwnerService) control(ctx context.Context, file *os.File) {
 	if err != nil || json.NewEncoder(file).Encode(statusReply(status)) != nil {
 		return
 	}
+	// Only a successful receipt-backed release ends the attempt-bound owner.
+	if call.Release != "" && s.auth.SpotReleased != nil {
+		s.auth.SpotReleased()
+	}
 }
 
 func (s SSHOwner) call(ctx context.Context, call ownerCall) (fleet.OwnerStatus, error) {
