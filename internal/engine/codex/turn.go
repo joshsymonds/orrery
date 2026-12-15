@@ -44,7 +44,7 @@ func (t *turn) closeStream(id string) {
 }
 
 func (t *turn) abandon() []session.Event {
-	var events []session.Event
+	events := make([]session.Event, 0, len(t.streaming))
 	for _, id := range t.streaming {
 		events = append(events, session.TextAbandoned{MessageID: id})
 	}

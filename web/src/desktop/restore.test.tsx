@@ -65,7 +65,7 @@ test("DesktopRestore atomic state", async t => {
   await assert.rejects(first.compareAndSwap(profile, 1, { ...next, revision: 2 }));
 });
 
-function fixture(t: TestContext, next?: Promise<void>) {
+function fixture(t: TestContext, next?: Promise<void>, oldest = 0n) {
   mockTimers(t, ["Date", "setTimeout", "setInterval"]);
   const win = installTestDom();
   win.innerWidth = 1200;
@@ -86,7 +86,7 @@ function fixture(t: TestContext, next?: Promise<void>) {
     const signal = options!.signal!;
     streams.push(signal);
     yield create(SessionsWatchConversationResponseSchema, {
-      transcript: request.id, seq: 1n, items: [{ kind: "prompt", text: "warm transcript", time: 1n }],
+      transcript: request.id, seq: 1n, oldest, items: [{ kind: "prompt", text: "warm transcript", time: 1n }],
     });
     if (next) {
       await next;
@@ -199,6 +199,19 @@ test("DesktopRestore paint before response", async t => {
   assert.ok(input() === box);
   assert.match(root.querySelector("[data-retained=one] .reader")!.textContent!, /warm transcript/);
   assert.equal(streams.length, 2);
+});
+
+test("A short background transcript asks for older pages when first selected", async t => {
+  const { app, draw } = fixture(t, undefined, 1n);
+  let requests = 0;
+  app.clients.sessions.older = () => {
+    requests++;
+    return new Promise(() => {});
+  };
+  await draw(0);
+  assert.equal(requests, 1);
+  await draw(1);
+  assert.equal(requests, 2);
 });
 
 test("Hidden streams stay warm and draw their latest messages on selection", async t => {

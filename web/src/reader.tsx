@@ -271,6 +271,7 @@ export function Reader({
   // and optimistic sends, which add a row before the stream responds.
   const previousConversation = useRef<Conversation | null>(null);
   const previousSending = useRef(0);
+  const wasVisible = useRef(false);
   const changed = previousConversation.current !== conversation || previousSending.current !== sending.length;
   const element = visible && changed ? scrollBox() : null;
   const followRender = pinned.current && element !== null && distanceFromBottom(element) <= nearBottomPixels;
@@ -347,6 +348,8 @@ export function Reader({
     return true;
   };
   useLayoutEffect(() => {
+    const revealed = visible && !wasVisible.current;
+    wasVisible.current = visible;
     previousSending.current = sending.length;
     previousConversation.current = conversation;
     const previous = shownKeys.current;
@@ -383,7 +386,7 @@ export function Reader({
     } else if (opening || followRender) {
       reader.scrollTop = reader.scrollHeight;
     }
-    if (changed) askOlder();
+    if (changed || revealed) askOlder();
   });
   // A size change that no render reports moves the bottom too: the composer area above or below the reader changes the
   // reader's own box, and a row grows as its content does, when a fold opens in it. Observe a new set of rows

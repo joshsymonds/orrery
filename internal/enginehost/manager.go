@@ -2376,7 +2376,7 @@ func (m *Manager) replayCalls(
 	// Older controllers could leave an abandoned item in engine_text. Reconcile
 	// just those rows, without replaying any event or touching current streams.
 	if len(retired) > 0 {
-		if err := m.writer.Commit(ctx, id, retired...); err != nil {
+		if err = m.writer.Commit(ctx, id, retired...); err != nil {
 			return "", fmt.Errorf("retire abandoned text of session %s: %w", id, err)
 		}
 	}

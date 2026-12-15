@@ -187,6 +187,7 @@ func TestNativeSteerRetiresAbandonedText(t *testing.T) {
 `
 	for _, replay := range []bool{false, true} {
 		t.Run(fmt.Sprintf("replay=%t", replay), func(t *testing.T) {
+			t.Parallel()
 			ctx := t.Context()
 			m, path := newTestManager(t, fakeClaudePath(t))
 			ops := []store.EngineOp{
@@ -218,19 +219,7 @@ func TestNativeSteerRetiresAbandonedText(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				for _, line := range lines {
-					for _, ev := range line.Events {
-						if err = m.writer.Commit(ctx, stepA, live.rec.ops(ev)...); err != nil {
-							t.Fatal(err)
-						}
-					}
-					if line.End == int64(len(before)) {
-						held := historyOf(t, path, stepA).Unfinished
-						if len(held) != 1 || held[0].Text != "partial" {
-							t.Fatalf("before user item: %+v", held)
-						}
-					}
-				}
+				recordSteerLines(t, m, live.rec, path, lines, int64(len(before)))
 			}
 			h := historyOf(t, path, stepA)
 			if len(h.Unfinished) != 1 || h.Unfinished[0].Text != "fresh" || hasBlock(t, h, "partial") ||
@@ -238,5 +227,22 @@ func TestNativeSteerRetiresAbandonedText(t *testing.T) {
 				t.Fatalf("after steer: %+v, open: %+v", h.Unfinished, live.rec.texts)
 			}
 		})
+	}
+}
+
+func recordSteerLines(t *testing.T, m *Manager, rec *recorder, path string, lines []session.Line, before int64) {
+	t.Helper()
+	for _, line := range lines {
+		for _, ev := range line.Events {
+			if err := m.writer.Commit(t.Context(), stepA, rec.ops(ev)...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if line.End == before {
+			held := historyOf(t, path, stepA).Unfinished
+			if len(held) != 1 || held[0].Text != "partial" {
+				t.Fatalf("before user item: %+v", held)
+			}
+		}
 	}
 }
