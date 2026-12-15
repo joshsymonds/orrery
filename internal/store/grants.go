@@ -109,6 +109,9 @@ func (s *Store) EndGrant(ctx context.Context, id string) error {
 		if err := bumpFleet(ctx, queries); err != nil {
 			return err
 		}
+		if f := s.intervention.Load(); f != nil && id == f.grant {
+			return errors.New("grant fenced for intervention")
+		}
 		return endGrantTx(ctx, queries, id)
 	})
 }

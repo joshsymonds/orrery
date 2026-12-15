@@ -36,6 +36,10 @@ type ProofServicePorts struct {
 	Provider   *ProofProviderSources
 	Producers  map[v1.ProofSource]fleetproof.ObservationProducer
 
+	// Operator is the authenticated installation fence for production. It
+	// excludes the separate transaction/effect pair used by injected services.
+	Operator enginehost.ProofOperatorFence
+
 	// Transaction owns the durable intent, final ownership check and exact
 	// read-only lookup. Only the fenced first attempt may call Effect. An
 	// uncertain reply requires reconciliation, never a second effect.
@@ -82,7 +86,7 @@ func (p ProofServicePorts) install(ctx context.Context, state ControllerState) (
 	if ctx.Err() != nil || fleetinstall.Missing(state.Clock) || state.StateDir == "" {
 		return nil, fleetproof.ErrUnavailable
 	}
-	if fleetinstall.Missing(p.Collection) || p.Transaction == nil || p.Effect == nil ||
+	if fleetinstall.Missing(p.Collection) ||
 		p.Deliver == nil || fleetinstall.Missing(p.Verifier) {
 		return nil, fleetproof.ErrUnavailable
 	}
@@ -93,7 +97,6 @@ func (p ProofServicePorts) install(ctx context.Context, state ControllerState) (
 	}
 	installation := enginehost.ProofInstallation{
 		Plans: p.Plans, AliasKey: p.AliasKey, Access: p.Access, Approve: p.Approve, Deployment: p.Deployment,
-		Loss: p.Transaction(p.Effect),
 		Open: func(ctx context.Context, id string) (enginehost.ProofCursor, error) {
 			if !slices.ContainsFunc(p.Plans, func(plan enginehost.ProofPlan) bool { return plan.ExerciseID == id }) {
 				return enginehost.ProofCursor{}, fleetproof.ErrUnavailable
@@ -103,6 +106,7 @@ func (p ProofServicePorts) install(ctx context.Context, state ControllerState) (
 		},
 	}
 	p.bindObservers(&installation)
+	p.bindLoss(&installation)
 	if !installation.Valid() {
 		return nil, fleetproof.ErrUnavailable
 	}

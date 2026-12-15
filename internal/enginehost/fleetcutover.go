@@ -252,10 +252,11 @@ func (c *fleetCutover) restore(ctx context.Context, controller *RuledController,
 		// legacy placeholders. Neither a missing guard nor an absent worker
 		// binding can delegate this class to the names-only reconciler.
 		cfg.Driver.ManagedClass, cfg.Driver.LaunchDir = launcher.Authority.Class.Name, launcher.LaunchDir
-		cfg.Driver.Capacity = &CapacityController{
+		launcher.control = &CapacityController{
 			Authority: launcher.Authority, Observer: launcher, Provider: launcher, Signals: provider.Signals,
 			Barrier: controller.Broker, Journal: c.ports.Store,
 		}
+		cfg.Driver.Capacity = launcher.control
 		cfg.Driver.CapacitySlot = launcher.Authority.Slot
 		cfg.Driver.ObserveOnly = !launcher.CanBind()
 	}

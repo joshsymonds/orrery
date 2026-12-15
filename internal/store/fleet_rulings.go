@@ -152,11 +152,38 @@ func (s *Store) CommitFleet(ctx context.Context, change FleetCommit) error {
 		return fleet.ErrRulingsUnavailable
 	}
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if f := s.intervention.Load(); f != nil && change.touchesIntervention(f) {
+			return fleet.ErrStaleRuling
+		}
 		if err := change.apply(ctx, queries); err != nil {
 			return fmt.Errorf("commit fleet: %w", err)
 		}
 		return nil
 	})
+}
+
+func (change FleetCommit) touchesIntervention(fence *interventionFence) bool {
+	for _, update := range change.Changes {
+		if update.Expected.RequestID == fence.request {
+			return true
+		}
+	}
+	for _, batch := range change.Appends {
+		if batch.RequestID == fence.request {
+			return true
+		}
+	}
+	for _, claim := range change.Claims {
+		if claim.Attempt.RequestID == fence.request {
+			return true
+		}
+	}
+	for _, release := range change.Release {
+		if release.GrantID == fence.grant {
+			return true
+		}
+	}
+	return false
 }
 
 func (change FleetCommit) apply(ctx context.Context, queries *sqlcgen.Queries) error {

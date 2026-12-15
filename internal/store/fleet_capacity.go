@@ -105,6 +105,34 @@ func capacityHeads(ctx context.Context, queries *sqlcgen.Queries) ([]fleet.Capac
 	return heads, nil
 }
 
+type interventionFence struct {
+	request, grant, operation string
+	slot                      fleet.CapacitySlot
+}
+
+// WithInterventionFence registers on the single writer, after earlier writes
+// drain. Competing commits check on that writer too. Never keep SQLite or
+// unrelated requests locked across a provider round trip. After a crash the
+// durable closed slot remains, but no process can resume the issue callback.
+func (s *Store) WithInterventionFence(
+	ctx context.Context,
+	slot fleet.CapacitySlot,
+	request, grant, operation string,
+	run func() error,
+) error {
+	f := &interventionFence{request, grant, operation, slot}
+	defer s.intervention.CompareAndSwap(f, nil)
+	if err := s.write(ctx, func(*sqlcgen.Queries) error {
+		if !s.intervention.CompareAndSwap(nil, f) {
+			return fleet.ErrCapacityUnavailable
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("reserve intervention: %w", err)
+	}
+	return run()
+}
+
 // ReadCapacity reads the ordered journal and current owners at one read point.
 func (s *Store) ReadCapacity(ctx context.Context, slot fleet.CapacitySlot) (fleet.CapacityHistory, error) {
 	if slot == "" {
@@ -274,6 +302,10 @@ func (s *Store) CommitCapacity(ctx context.Context, commit fleet.CapacityCommit)
 	var result fleet.CapacityCommitResult
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
 		var err error
+		if f := s.intervention.Load(); f != nil && commit.Entry.After.Slot == f.slot &&
+			commit.Entry.EntryID != f.operation {
+			return fleet.ErrCapacityUnavailable
+		}
 		result, err = commitCapacity(ctx, queries, commit)
 		return err
 	})
@@ -421,6 +453,9 @@ func checkTransition(prev fleet.CapacitySnapshot, entry fleet.CapacityEntry) err
 	if obs := next.Observation; obs != nil && obs.Slot != next.Slot {
 		return errors.New("observation crosses capacity slots")
 	}
+	if err := checkIntervention(prev, entry); err != nil {
+		return err
+	}
 	if err := checkDecision(prev, entry); err != nil {
 		return err
 	}
@@ -431,6 +466,24 @@ func checkTransition(prev fleet.CapacitySnapshot, entry fleet.CapacityEntry) err
 		return err
 	}
 	return checkUses(prev, next)
+}
+
+// An intervention never becomes an ordinary pending retirement. The same
+// loss transition that fences the old boot releases its reservation.
+func checkIntervention(prev fleet.CapacitySnapshot, entry fleet.CapacityEntry) error {
+	next := entry.After
+	if next.Intervention != "" && (next.PlacementOpen || next.Pending != nil || !sameTarget(prev.Target, next.Target)) {
+		return errors.New("occupied intervention target changed")
+	}
+	if entry.InterventionDigest != "" {
+		if prev.Intervention != "" || next.Intervention != entry.EntryID || !prev.PlacementOpen ||
+			!verifiedPresent(entry) || next.Observation.ThroughRevision != prev.Revision {
+			return errors.New("invalid intervention reservation")
+		}
+	} else if next.Intervention != prev.Intervention && (next.Intervention != "" || !fenced(next, prev.Target)) {
+		return errors.New("unresolved intervention")
+	}
+	return nil
 }
 
 func checkDecision(prev fleet.CapacitySnapshot, entry fleet.CapacityEntry) error {

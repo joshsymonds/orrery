@@ -165,6 +165,31 @@ capability is read access to the relevant resource-ID line items of a billing ex
 charge and any applicable rate). This adapter adds no AWS permissions. Synthetic responses prove the collection
 path only.
 
+## Disposable intervention
+
+Ordinary retirement still requires an idle slot. The disposable exercise uses a separate transaction and the same
+private vermissian termination command. The operator service must hold exclusive control of its approval and the
+destination's work and collection state throughout the callback. Supply that boundary through
+`ProofServicePorts.Operator`. An authenticated session, UID, scenario, readiness check, retirement permission or
+design decision alone grants no authority. No live operator service or approval is installed by this change.
+If only snapshots are available, leave intervention unavailable.
+
+The protected reader must return current explicit approval for the exact exercise, workload, intervention,
+provider observation, request, lease, grant, holder, attempt, machine incarnation and instance. The controller
+checks the live broker reservation and durable use, independently reads destination activity and rechecks
+provider ownership, budget, shutdown and the single slot. Missing or revoked approval, competing claims,
+other activity, incomplete collection, foreign arrivals, uncertain lists and changed identities stop issue.
+The broker closes placement and the store fences competing writes to that request during the final check and
+issue. Other requests retain their own write access.
+
+The capacity journal records the target, attempt digest and unique launcher operation before issue. Only the
+inserting transaction can invoke the command with the configured name, operation, region and provider ID.
+After a lost reply or restart, even after lease release, look up that same intervention. Never resend it.
+Confirmation requires the matching launcher retirement and termination events and independent covered absence.
+A command exit, missing list entry or disconnect leaves loss unproved. The slot stays occupied until affirmative
+absence. Ordinary capacity reconciliation then fences that boot, accounts outstanding interrupted work once
+and wakes Warden. Only a fresh ruling can open a replacement.
+
 ## What the receipt joins
 
 The private [engine schema](../proto/orrery/engine/v1/fleet_proof.proto) defines `FleetExercise`. The exercised tuple

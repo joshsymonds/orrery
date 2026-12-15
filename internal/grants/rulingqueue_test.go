@@ -495,3 +495,42 @@ func checkRulingRelease(t *testing.T) {
 		rig.starts.Load(),
 	)
 }
+
+func TestFleetR12_ProofIntervention(t *testing.T) {
+	ctx := t.Context()
+	rig := newRulingRig(t)
+	stream := rig.queue(t, rig.request("loss", 30))
+	page := rig.board(t)
+	rig.apply(t, page, choose(t, page, "loss", testHost))
+	grant := stream.next(t).Grant
+	owner := grant.Fleet.Use.Attempt
+	if err := grant.Fleet.BeforeStart(ctx); err != nil {
+		t.Fatal(err)
+	}
+	head := spotHead(1, 1)
+	head.Target.Name = testHost
+	head.Target.Machine = owner.Machine
+	closeSpot(t, rig.broker, head)
+	if err := rig.db.WithInterventionFence(ctx, head.Slot, owner.RequestID, owner.GrantID, "op", func() error {
+		if !rig.broker.SoleCapacityAttempt(ctx, head, owner) {
+			t.Fatal("live reservation not recognized")
+		}
+		ended := make(chan error)
+		go func() { ended <- rig.db.EndGrant(ctx, grant.ID) }()
+		if <-ended == nil {
+			t.Fatal("grant released during issue")
+		}
+		wrong := owner
+		wrong.HolderID = "different"
+		if rig.broker.SoleCapacityAttempt(ctx, head, wrong) {
+			t.Fatal("wrong holder")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.db.EndGrant(ctx, grant.ID); err != nil || rig.broker.SoleCapacityAttempt(ctx, head, owner) {
+		t.Fatal("released grant authorized", err)
+	}
+	t.Log("live ruled grant matched; concurrent release fenced; released authority refused")
+}
