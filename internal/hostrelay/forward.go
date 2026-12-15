@@ -19,6 +19,7 @@ import (
 type ForwardConfig struct {
 	// ClientLocal handles only the private sessions socket handshake.
 	ClientLocal http.Handler
+	Observer    *ClientObserver
 	// Address is the controller's relay address, as host:port.
 	Address string
 	// Dial connects to Address over the tailnet, as net.Dialer.DialContext does. Nil is the DialContext of a net.Dialer.
@@ -75,7 +76,7 @@ func Forward(ctx context.Context, ln net.Listener, cfg ForwardConfig) error {
 			pr.Out.Header.Set(protocol.HeaderSecret, cfg.Secret)
 			pr.Out = relayed(pr.Out)
 		},
-		Transport:     clientTransport{shared: transport, address: cfg.Address},
+		Transport:     clientTransport{shared: transport, address: cfg.Address, observer: cfg.Observer},
 		FlushInterval: flushImmediately,
 		ErrorLog:      slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
