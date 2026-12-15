@@ -9,11 +9,11 @@ const sample = {
   now, spend: spendTotals(usageSpend, undefined), status: "",
   groups: [
     { provider:"Claude", account:"Work", extra:0, windows:[
-      {label:"5h",percent:64,reset:now+5520}, {label:"7d",percent:32,reset:now+254400},
-      {label:"Fable",percent:18,reset:now+254400},
+      {slot:0,label:"5h",percent:64,reset:now+5520}, {slot:1,label:"7d",percent:32,reset:now+254400},
+      {slot:2,label:"Fable",percent:18,reset:now+254400},
     ]},
     { provider:"Codex", account:"Personal", extra:0, windows:[
-      {label:"5h",percent:31,reset:now+8760}, {label:"7d",percent:48,reset:now+117600},
+      {slot:0,label:"5h",percent:31,reset:now+8760}, {slot:1,label:"7d",percent:48,reset:now+117600},
     ]},
   ],
 };

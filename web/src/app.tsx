@@ -1986,8 +1986,9 @@ function LiveApp({
     : undefined;
   const showStrip = desktop?.usageSlot && desktop.tab.id === desktop.window.selected && desktop.pane.id === desktop.tab.selectedPane;
   const groups = showStrip ? usageGroups(usageRows, quota, now) : [];
-  const status = legacyUnavailable || usage.failed || quota?.mode === "Unavailable" ? "Usage unavailable"
-    : groups.length ? "" : usage.answered ? "No usage readings" : "Loading usage…";
+  // A separate accounts or spend request can fail while the quota readings are current.
+  const status = legacyUnavailable || quota?.mode === "Unavailable" ? "Usage unavailable"
+    : groups.length ? "" : usage.failed ? "Usage unavailable" : usage.answered ? "No usage readings" : "Loading usage…";
   const readout = { groups, status, now, spend: usageSpend };
   const usageDetail = usageOpen ? (
     <UsagePopover

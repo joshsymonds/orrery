@@ -9,6 +9,7 @@ interface Gauge {
   percent: number | null;
   reset: number | null;
   note?: string;
+  slot: number;
 }
 
 interface Group {
@@ -19,18 +20,20 @@ interface Group {
   extra: number;
 }
 
+const slots = new Map([["5h", 0], ["primary", 0], ["7d", 1], ["secondary", 1], ["7d_oi", 2]]);
+
 function snapshotGroup(row: QuotaRowView, view: QuotaView, now: number, extra: number): Group {
   const windows = row.windows.map(w => ({
     label: w.claim === "7d_oi" ? "Fable" : w.label.replace(/^(Primary|Secondary) /, ""),
     percent: quotaPercent(w),
     reset: typeof w.reset === "number" ? now + w.reset : null,
     note: w.limited ? "Limited" : w.freshness === "Stale" || w.freshness === "Expired" ? w.freshness : undefined,
-    order: ["5h", "primary", "7d", "secondary", "7d_oi"].indexOf(w.claim),
-  })).sort((a,b) => a.order - b.order);
+    slot: slots.get(w.claim) ?? 3,
+  })).sort((a,b) => a.slot - b.slot);
   return {
     provider: providerName(row.provider),
     account: row.kind === "account" ? accountName(row, view) : row.label,
-    note: row.unavailable || view.mode === "Unavailable" ? "Unavailable" : undefined,
+    note: row.unavailable && view.mode !== "Unavailable" ? "Unavailable" : undefined,
     windows, extra,
   };
 }
@@ -51,7 +54,7 @@ export function usageGroups(rows: readonly BandRow[], view: QuotaView | undefine
     return [{
       provider: "Claude", account: row.account.name, extra: rows.length - 1,
       note: row.limited ? "Limited" : row.stale !== null ? "Stale" : undefined,
-      windows: row.windows.flatMap((w,i) => w ? [{label: ["5h","7d","Fable"][i], percent:w.percent, reset:w.reset}] : []),
+      windows: row.windows.flatMap((w,i) => w ? [{label: ["5h","7d","Fable"][i], percent:w.percent, reset:w.reset, slot:i}] : []),
     }];
   }
   const providers = [...new Set(view.rows.map(r => r.provider))].sort();
@@ -69,9 +72,9 @@ interface Readout {
   status: string;
 }
 
-function Metric({gauge, index, now}: {gauge: Gauge; index: number; now: number}) {
+function Metric({gauge, now}: {gauge: Gauge; now: number}) {
   const {label, percent, reset, note} = gauge;
-  return <span class={`u-metric u-${index}`} title={[note, reset && resetTip(reset,now)].filter(Boolean).join(" · ")}>
+  return <span class={`u-metric u-${gauge.slot}`} title={[note, reset && resetTip(reset,now)].filter(Boolean).join(" · ")}>
     <span class="u-label">{label}</span>
     <span class="u-bar"><i style={{width: Math.max(0, Math.min(percent ?? 0, 100)) + "%"}}/></span>
     <strong>{percent === null ? "—" : percent + "%"}</strong>
@@ -91,15 +94,15 @@ export function UsageStrip({groups, now, spend, status, open, toggle}: Readout &
     <span class="u-groups">
       {status && <span>{status}</span>}
       {groups.map(group => {
-        const first = group.windows[0];
+        const first = group.windows.find(w => w.slot === 0);
         const note = group.note || group.windows.find(w => w.note)?.note;
         return <span key={group.provider} class="u-provider">
           <Name group={group}/>
-          {group.windows.map((gauge,index) => <Metric gauge={gauge} index={index} now={now}/>)}
+          {group.windows.map(gauge => <Metric gauge={gauge} now={now}/>)}
           {note ? <span class="u-note">{note}</span> : first?.reset ?
             <span class="u-clock" title={first.label + " " + resetTip(first.reset, now)}><Icon name="clock"/>
               {untilText(first.reset, now)}
-            </span> : !first && <span class="u-note">No readings</span>}
+            </span> : group.windows.length === 0 && <span class="u-note">No readings</span>}
         </span>;
       })}
     </span>
@@ -116,9 +119,9 @@ export function UsageDetail({groups, now, spend, status, close}: Readout & {clos
     {status && <p>{status}</p>}
     {groups.map(group => <div key={group.provider} class="u-group">
       <div class="u-header"><Name group={group}/>{group.note}</div>
-      {group.windows.map((gauge,index) => <div class="u-row">
-        <Metric gauge={gauge} index={index} now={now}/>
-        <span>{gauge.note || (gauge.reset ? localTime.format(gauge.reset*1000) : "Reset unknown")}</span>
+      {group.windows.map(gauge => <div class="u-row">
+        <Metric gauge={gauge} now={now}/>
+        <span>{gauge.note && <small>{gauge.note} </small>}{gauge.reset ? localTime.format(gauge.reset*1000) : !gauge.note && "Reset unknown"}</span>
       </div>)}
     </div>)}
     {spend && <div class="u-bill"><span>Billed over 7 days</span><strong>{dollarsText(spend.billed)}</strong></div>}

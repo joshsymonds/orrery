@@ -1,4 +1,6 @@
 import { join } from "node:path";
+import { create, toBinary } from "@bufbuild/protobuf";
+import { UsageReadingsResponseSchema } from "../src/gen/orrery/v1/usage_pb";
 import type { Scenario } from "./api";
 import { ipc } from "./compositor";
 
@@ -36,7 +38,7 @@ const scenario: Scenario = {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       });
       await page.screenshot({ path: join(process.env.ARTIFACTS!, name + ".png"), animations:"disabled" });
-      const overflow = await page.locator(".dt-bar, .dt-popup, .desktop-options:visible, .dt-tint-control:visible, .desktop-panel:visible, .desktop-content:visible, .list:visible, .read:visible, .title-row:visible, .dock-input:visible, .reader:visible")
+      const overflow = await page.locator(".u-strip, .dt-usage .upop, .dt-bar, .dt-popup, .desktop-options:visible, .dt-tint-control:visible, .desktop-panel:visible, .desktop-content:visible, .list:visible, .read:visible, .title-row:visible, .dock-input:visible, .reader:visible")
         .evaluateAll(elements => elements.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => [e.className,e.scrollWidth,e.clientWidth]));
       const fonts = await page.locator(".inbox .row .title:visible, .reader .t > .body:visible, .dock-input textarea:visible")
         .evaluateAll(nodes => nodes.map(node => parseFloat(getComputedStyle(node).fontSize)));
@@ -48,6 +50,24 @@ const scenario: Scenario = {
       assert(name, new Set(tops).size <= 1 && !overflow.length && fonts.length > 0 && fonts.every(font => font === size) &&
         Math.abs(boxes.reduce((sum, width) => sum + width, 0) - await page.evaluate(() => innerWidth)) <= 1);
     }
+    // Exercise both providers before any spend read. Only this disposable
+    // window receives the synthetic quota snapshot.
+    const readings = create(UsageReadingsResponseSchema, {accountSnapshot:{
+      complete:true, revision:1n, rows:["claude","codex"].map((provider,i) => ({
+        identity:{provider,key:{case:"accountKey" as const,value:provider}},
+        label:i ? "Personal" : "Work", current:true,
+        windows:(i ? ["primary","secondary"] : ["5h","7d","7d_oi"]).map((claim,index) => ({
+          claim, utilization:(i ? [.31,.48] : [.64,.32,.18])[index],
+          durationSeconds:index ? 604800n : 18000n, observedAt:BigInt(now), staleAt:BigInt(now+3600),
+          resetAt:BigInt(now+(index ? 85000 : 5600)),
+        })),
+      })),
+    }});
+    await page.route("**/orrery.v1.Usage/Readings", route => route.fulfill({
+      contentType:"application/proto", body:Buffer.from(toBinary(UsageReadingsResponseSchema,readings)),
+    }));
+    await page.reload({waitUntil:"domcontentloaded"});
+    await page.locator(".u-strip .u-provider").nth(1).waitFor();
     await resize(1152,740);
     const item = page.locator('[data-key="session:demo0"] .title');
     await item.waitFor();
@@ -81,6 +101,10 @@ const scenario: Scenario = {
     await shot("conversation");
     await button("Account usage").click();
     await page.locator(".dt-usage .upop").waitFor();
+    const metrics = await page.locator(".u-strip .u-metric").allTextContents();
+    if (metrics.join(" ") !== "5h64% 7d32% Fable18% 5h31% 7d48%" ||
+        await page.locator(".u-detail .u-row").count() !== 5 ||
+        (await button("Account usage").innerText()).includes("unavailable")) throw Error("Desktop usage meters");
     await shot("usage");
     await page.keyboard.press("Escape");
     await button("Window menu").click();
