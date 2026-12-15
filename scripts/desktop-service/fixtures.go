@@ -145,7 +145,11 @@ func (f *fixture) failure(name string) error {
 	}
 	if reason := f.failures[name]; reason != "" {
 		delete(f.failures, name)
-		return fmt.Errorf("fixture: %w", connect.NewError(connect.CodeUnavailable, errors.New(reason)))
+		code := connect.CodeUnavailable
+		if name == "Control.Rename" {
+			code = connect.CodeFailedPrecondition
+		}
+		return fmt.Errorf("fixture: %w", connect.NewError(code, errors.New(reason)))
 	}
 	return nil
 }
@@ -293,6 +297,8 @@ func lists(rows []row, next connect.UnaryFunc) connect.UnaryFunc {
 			}
 		}
 		switch req.Any().(type) {
+		case *v1.EpicsListRequest:
+			return connect.NewResponse(&v1.EpicsListResponse{}), nil
 		case *v1.PanesListRequest:
 			return connect.NewResponse(panes), nil
 		case *v1.ListHeadlessRequest:
