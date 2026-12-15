@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -69,4 +70,77 @@ func TestProofContextPages(t *testing.T) {
 	proofExec(t, f.store, "UPDATE epic_tasks SET attempt=2 WHERE epic=?", f.scope.Change)
 	section.Focus = ""
 	f.deny(t, new(traceAccess).access(), req, proof.ErrStale)
+}
+
+func TestSelectionInventoryLiveContext(t *testing.T) {
+	f, auth, s, b := stageFixture(t)
+	ctx := t.Context()
+	s.Task, s.Slot, s.TaskVersion, s.Try = "", nil, 0, 0
+	s.Node, s.Attempt, s.Round, s.Generation, s.Provisional = "merge", 2, 3, 4, true
+	s.Candidate = "composition"
+	f.scope.Candidate = s.Candidate
+	proofExec(t, f.store, `INSERT INTO epic_node_runs(epic,path,id,node,kind,state,attempt,round,mark,revision)
+ VALUES (?,'merge','id','integrate','merge','running',2,3,4,?)`, s.Change, s.Candidate)
+	key, err := f.store.PrepareStage(ctx, auth, s, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records := fulfillmentSelection(t, f)[:3]
+	records[1].GetExpectation().Consumer.Requirement = ""
+	records[2].GetObligation().Claim = ""
+	in := f.submission("selection", 0, records...)
+	f.refuse(t, in)
+	if _, err = f.store.AppendStageProofs(ctx, auth, key, in); err != nil {
+		t.Fatal(err)
+	}
+	req := f.root()
+	section := &v1.ProofsGetRequest_ContextSelector{Section: "gates"}
+	req.Selector = &v1.ProofsGetRequest_Context{Context: section}
+	page := f.read(t, req)
+	if len(page.Context.Entries) == 0 || page.Context.Entries[0].Consumer.Scope.Candidate != s.Candidate {
+		t.Fatal(page)
+	}
+	f.deny(t, (&traceAccess{deny: f.scope.Change}).access(), req, proof.ErrForbidden)
+	section.Section = "comparisons"
+	f.read(t, req)
+	proofExec(t, f.store, "UPDATE epic_node_runs SET attempt=3 WHERE epic=?", s.Change)
+	f.deny(t, new(traceAccess).access(), req, proof.ErrStale)
+}
+
+type countingProjectReader struct {
+	traceAccess
+	calls int
+}
+
+func (r *countingProjectReader) ProofProject(
+	_ context.Context,
+	_ ChangeRow,
+	_ *v1.ProofsGetResponse_Identity,
+	section string,
+) ([]*contextEntry, error) {
+	if section != "comparisons" {
+		return nil, proof.ErrInvalid
+	}
+	r.calls++
+	return []*contextEntry{{Reason: "project"}}, nil
+}
+
+func TestInventoryProjectRead(t *testing.T) {
+	f, _ := traceStore(t)
+	f.append(t, f.submission("inventory", 0, f.definitions(t)...))
+	req := f.root()
+	req.Selector = &v1.ProofsGetRequest_Context{Context: &v1.ProofsGetRequest_ContextSelector{Section: "comparisons"}}
+	reader := new(countingProjectReader)
+	access := reader.access()
+	access.Authorizer = reader
+	for i := 1; i <= 2; i++ {
+		page, err := f.store.ReadProofs(t.Context(), access, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries := page.Context.Entries
+		if reader.calls != i || len(entries) != 2 || entries[0].Consumer.ConsumerId == entries[1].Consumer.ConsumerId {
+			t.Fatalf("read %d: %d project queries for %d consumers", i, reader.calls, len(entries))
+		}
+	}
 }

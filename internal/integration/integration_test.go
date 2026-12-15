@@ -41,6 +41,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/archive"
 	"github.com/joshsymonds/orrery/internal/childproc"
 	"github.com/joshsymonds/orrery/internal/clientinbox"
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/exectest"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -289,14 +290,14 @@ func (b *lockedBuffer) String() string {
 // stopIfFailed).
 func startBinary(t *testing.T, name string, env []string, args ...string) *orreryProcess {
 	t.Helper()
-	return startProcess(t, name, env, false, args...)
+	return startProcess(t, name, env, false, nil, args...)
 }
 
 // startExitingOrreryd is startBinary for an orreryd the test expects to exit on its own, as one refused at start does.
 // Its exit fails nothing.
 func startExitingOrreryd(t *testing.T, env []string, args ...string) *orreryProcess {
 	t.Helper()
-	return startProcess(t, "orreryd", env, true, args...)
+	return startProcess(t, "orreryd", env, true, nil, args...)
 }
 
 // runsUntilStopped reports whether the built binary name, run with args, serves until its test stops it, so that an exit
@@ -433,7 +434,9 @@ func withoutEnv(env []string, name string) []string {
 // whether it may exit before the test asks. An orreryd that is not expected to exit gets the controller's node beside it,
 // which the test ends after the orreryd. An orreryd that exits before the test asks it to fails the test from its
 // watcher, and the test's next poll ends it (see stopIfFailed).
-func startProcess(t *testing.T, name string, env []string, mayExit bool, args ...string) *orreryProcess {
+func startProcess(
+	t *testing.T, name string, env []string, mayExit bool, nodeClock *clock.Driver, args ...string,
+) *orreryProcess {
 	t.Helper()
 	if name == "orreryd" {
 		// Every orreryd a test starts names testHost as its host, so no desk line, notice or pool carries the
@@ -460,7 +463,17 @@ func startProcess(t *testing.T, name string, env []string, mayExit bool, args ..
 	})
 	t.Cleanup(func() { terminate(p) })
 	if socket != "" {
-		node = startNodeBeside(t, p, socket, env, args)
+		nodeEnv := withoutEnv(env, clock.Env)
+		if nodeClock != nil {
+			nodeEnv = clockEnv(nodeEnv, nodeClock)
+		}
+		node = startNodeBeside(t, p, socket, nodeEnv, args)
+		if nodeClock != nil {
+			if node == nil {
+				p.waitForListener(t, protocol.SessionSocketPath(socket))
+			}
+			driveRecoveryNode(t, nodeClock, node)
+		}
 		p.node = node
 	}
 	return p

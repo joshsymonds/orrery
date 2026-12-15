@@ -16,6 +16,7 @@ import (
 func TestBuildSigkillDuringImplementerStartsItOnce(t *testing.T) {
 	t.Parallel()
 	r := newBuildRig(t)
+	r.f.nodeClock = newClockDriver(t)
 	daemon, ack := r.startPassDaemon(t, "first")
 	id := r.stepID()
 	dir := r.stepDir()

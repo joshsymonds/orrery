@@ -245,7 +245,7 @@ func (c *CommandRuns) gateOf(
 		StateDir:    c.cfg.GateStateDir,
 		Scope:       c.cfg.GateScope,
 		Started:     started,
-		Tail:        commandRunTail,
+		Tail:        c.tail,
 		placement:   c.cfg.Store,
 		Ledger:      gateLedger{ledger: c.cfg.Store, logger: c.cfg.Logger, now: c.cfg.Now},
 		Live:        c.cfg.Live,

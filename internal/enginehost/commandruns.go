@@ -44,7 +44,9 @@ type CommandRunsConfig struct {
 // CommandRuns runs the command runs of orrery command run: it queues each, places it on a machine, records it and
 // serves its events to watchers.
 type CommandRuns struct {
-	cfg CommandRunsConfig
+	// tail is the stream limit for this runner. Tests can exercise truncation with short streams.
+	tail int
+	cfg  CommandRunsConfig
 	// launchRun is what Start launches a stored run with. NewCommandRuns sets it to launch, and a test replaces it to
 	// watch the launch without running a gate.
 	launchRun func(context.Context, store.CommandRun) error
@@ -64,7 +66,7 @@ func NewCommandRuns(cfg CommandRunsConfig) *CommandRuns {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	c := &CommandRuns{cfg: cfg}
+	c := &CommandRuns{cfg: cfg, tail: commandRunTail}
 	c.launchRun = c.launch
 	return c
 }

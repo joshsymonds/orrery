@@ -177,7 +177,7 @@ func (mutation *runMutation) restoreReports(ctx context.Context, work *proof.Run
 // Recoverable includes physically completed work for idempotent receiver delivery.
 func (s *ProofRunStore) Recoverable(ctx context.Context, auth proof.RunAuthority) ([]proof.RunWork, error) {
 	var out []proof.RunWork
-	err := s.Ledger.writeDB(ctx, func(db sqlcgen.DBTX) (readErr error) {
+	err := readEngineDBTx(ctx, s.Ledger.recoveryRead, func(db sqlcgen.DBTX) (readErr error) {
 		rows, err := db.QueryContext(
 			ctx,
 			`SELECT work_id,generation,record_pb FROM proof_runs r JOIN proof_records p ON p.id=r.source_id
