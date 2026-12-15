@@ -113,6 +113,7 @@ type Job struct {
 	Preparing        bool
 	ClosureSHA256    string
 	BuildDigest      string
+	PreparationInput string
 	Binding          fleet.Binding
 	Source           fleettransport.SourceInputs
 	Scope            Scope
@@ -281,6 +282,20 @@ type SiteWork struct {
 	Endpoint    fleettransport.Endpoint
 }
 
+type siteGrantKey struct{}
+
+// GrantSite restricts reads to the grant supplied by Current. A bare request
+// identifier cannot authorize reconstruction.
+func GrantSite(read func(context.Context, fleettransport.Grant, fleet.Route) (SiteWork, error)) Site {
+	return Site{Read: func(ctx context.Context, id string, route fleet.Route) (SiteWork, error) {
+		grant, ok := ctx.Value(siteGrantKey{}).(fleettransport.Grant)
+		if !ok || id == "" || grant.Request.GetRequestId() != id || read == nil {
+			return SiteWork{}, errors.New("missing site grant")
+		}
+		return read(ctx, grant, route)
+	}}
+}
+
 // Site rebuilds destination authorization without trusting controller policy.
 type Site struct {
 	Publication func(context.Context, *fleetv1.FleetRequest, *SiteWork) error
@@ -318,7 +333,7 @@ func (s Site) Current(
 	if s.Read == nil || grant.Request.GetRequestId() == "" {
 		return fleettransport.Access{}, errors.New("missing local authority")
 	}
-	site, err := s.Read(ctx, grant.Request.RequestId, route)
+	site, err := s.Read(context.WithValue(ctx, siteGrantKey{}, grant), grant.Request.RequestId, route)
 	if err != nil || ctx.Err() != nil || !site.matches(grant, route) {
 		return fleettransport.Access{}, errors.New("local destination changed")
 	}
@@ -460,7 +475,9 @@ func (w Work) localTools(grant fleettransport.Grant, policy *fleettransport.Poli
 	// Only a verified published generation is usable. Never import a
 	// provisioner-provided directory as a fallback for managed delivery.
 	policy.Tool.LockedSource = ""
-	if w.Production != nil && fleettransport.MatchesGrant(w.Production.Production.Fence, grant) {
+	if w.PreparationInput != "" {
+		policy.BuildInput = w.PreparationInput
+	} else if w.Production != nil && fleettransport.MatchesGrant(w.Production.Production.Fence, grant) {
 		policy.BuildInput = w.Production.Production.Scope.BindingSHA256
 	} else if w.ClosureSHA256 == "" {
 		binding, bindErr := component("binding-v1", w.Binding)

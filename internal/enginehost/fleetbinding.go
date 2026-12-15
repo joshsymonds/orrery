@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -28,6 +29,7 @@ import (
 // anything. Required maps exact workloads to mandatory profiles; Reports maps
 // profiles to their declared, tree-relative gate reports.
 type FleetOrigin struct {
+	Publish FleetPublisher
 	// Host is the connection authenticated with Authority by the service.
 	Host                       hostexec.Host
 	Authority                  fleet.Authority
@@ -261,6 +263,28 @@ func (w *workAuthority) Resolve(ctx context.Context, inv FleetInvocation) (Fleet
 		return FleetProvenance{}, materialErr
 	}
 	out.Inputs = in
+	if origin.Publish != nil {
+		inv.GrantID = ""
+		inv.Arrived = out.Arrived
+		inv.Material.Source = fleettransport.SourceInputs{}
+		out.Publish = func(call context.Context, b *fleet.Binding, request *fleetv1.FleetRequest) error {
+			// Keep the revalidation selectors private. Never persist workspace
+			// material, and never treat a prior grant as an occurrence selector.
+			if b == nil || request.GetRequestId() != in.RequestID || b.RequestID != in.RequestID || b.Checkout != in.Checkout ||
+				b.Selection.Repository != inv.Repository || !slices.Equal(b.Argv, inv.Argv) ||
+				!slices.Equal(b.Files, inv.Material.Files) {
+				return fleet.ErrStaleRuling
+			}
+			original, encodeErr := json.Marshal(originalInvocation{inv, inv.sandbox})
+			if encodeErr != nil {
+				return fmt.Errorf("encode original occurrence: %w", encodeErr)
+			}
+			// Binding the profile sizes the request again with its floors. Use
+			// that exact provenance for first admission as well as readoption.
+			b.Provenance = proto.CloneOf(request.Provenance)
+			return origin.Publish(call, *b, request, original)
+		}
+	}
 	return out, nil
 }
 
@@ -846,4 +870,47 @@ func FleetOccurrenceSource(
 	}
 	fresh.Source.BaseCommit = base
 	return fresh.Source, nil
+}
+
+// FleetPublisher receives only an occurrence resolved against its durable
+// producer and a binding checked by the same ingress.
+type FleetPublisher func(context.Context, fleet.Binding, *fleetv1.FleetRequest, []byte) error
+
+type originalInvocation struct {
+	Invocation FleetInvocation
+	Sandbox    *testRunSandbox
+}
+
+// VerifyFleetOriginal reopens the producer independently of the broker row.
+// During grant handoff the producer can still be pending, or own the exact
+// current grant. A different grant is never adopted.
+func VerifyFleetOriginal(ctx context.Context, install FleetInstallation, data []byte, history fleet.History) error {
+	var original originalInvocation
+	req := history.Request
+	if json.Unmarshal(data, &original) != nil || len(req.GetKeys()) == 0 || install.Store == nil {
+		return fleet.ErrStaleRuling
+	}
+	inv := original.Invocation
+	inv.sandbox = original.Sandbox
+	key := req.Keys[0]
+	if inv.GrantID != "" || inv.ID != key.GetWorkId() || inv.Repository != key.GetRepository() ||
+		inv.workKind() != key.GetKind() || !slices.Equal(inv.Argv, req.Argv) {
+		return fleet.ErrStaleRuling
+	}
+	w := workAuthority{FleetInstallation: install}
+	var source FleetProvenance
+	if err := w.occurrence(ctx, inv, &source); err != nil {
+		owner, _ := store.FleetOwner(history)
+		if owner.GrantID == "" {
+			return err
+		}
+		inv.GrantID = owner.GrantID
+		if err = w.occurrence(ctx, inv, &source); err != nil {
+			return err
+		}
+	}
+	if !source.Arrived.Equal(req.Arrived.AsTime()) {
+		return fleet.ErrStaleRuling
+	}
+	return nil
 }

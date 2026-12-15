@@ -72,6 +72,7 @@ type FleetInvocation struct {
 // FleetProvenance is trusted installation data, not supplied by an RPC. For
 // restored work use the original arrival and selection, never today's HEAD.
 type FleetProvenance struct {
+	Publish                 func(context.Context, *fleet.Binding, *fleetv1.FleetRequest) error
 	Inputs                  FleetInputs
 	Routes                  []grants.Route // trusted execution adapters, never the project routes
 	Arrived                 time.Time
@@ -250,7 +251,7 @@ func newGateCourse(ctx context.Context, pools PoolCommands, req grants.Request, 
 	}
 	if err == nil {
 		binding.Arrived = inv.Arrived
-		err = course.validateBinding(ctx, binding)
+		err = course.validateBinding(ctx, &binding, source)
 	}
 	if err == nil {
 		// Bind project work, not the release/sandbox launch envelope retained in run.
@@ -284,17 +285,22 @@ func (c *gateCourse) provenance(ctx context.Context, inv FleetInvocation) (Fleet
 	return source, nil
 }
 
-func (c *gateCourse) validateBinding(ctx context.Context, binding fleet.Binding) error {
+func (c *gateCourse) validateBinding(ctx context.Context, binding *fleet.Binding, source FleetProvenance) error {
 	binder := c.ingress.Binder
 	if binder == nil {
 		binder = fleet.LocalBinder{}
 	}
-	bound, err := binder.Bind(ctx, binding)
+	bound, err := binder.Bind(ctx, *binding)
 	if err != nil {
 		return fmt.Errorf("bind managed work: %w", err)
 	}
 	if bound.GetRequestId() != binding.RequestID {
 		return fleet.ErrStaleRuling
+	}
+	if source.Publish != nil {
+		if err = source.Publish(ctx, binding, bound); err != nil {
+			return fmt.Errorf("publish verified fleet job: %w", err)
+		}
 	}
 	c.originOnly = bound.OriginOnly
 	return nil

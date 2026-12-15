@@ -30,11 +30,12 @@ import (
 // ProductionConnections contains live service ports only. Readers are always
 // constructed here, never supplied by a project or by a connected worker.
 type ProductionConnections struct {
-	Keeper   *fleetctl.Keeper
-	Channel  func(context.Context, string) (fleetinventory.Channel, error)
-	Register func(context.Context, *hostrelay.Relay, hostrelay.FixedPeer) (FixedService, error)
-	Tools    func(context.Context, ControllerState, FixedService) (fleetinstall.DeploymentPorts, error)
-	Spot     func(context.Context, ControllerState) (SpotInstallation, error)
+	Deployment func(context.Context) (fleetinstall.DeploymentID, error)
+	Keeper     *fleetctl.Keeper
+	Channel    func(context.Context, string) (fleetinventory.Channel, error)
+	Register   func(context.Context, *hostrelay.Relay, hostrelay.FixedPeer) (FixedService, error)
+	Tools      func(context.Context, ControllerState, FixedService) (fleetinstall.DeploymentPorts, error)
+	Spot       func(context.Context, ControllerState) (SpotInstallation, error)
 	// SpotObservation reads the current private deployment and execution fence.
 	SpotObservation func(context.Context, string, fleet.Authority) (*wire.Fence, fleetinstall.ServiceReader, error)
 	Proof           *enginehost.ProofInstallation
@@ -55,6 +56,7 @@ type productionReaders struct {
 	accepted    acceptedRelease
 	runtime     fleetinstall.RuntimeReader
 	fixed       map[string]FixedService
+	builders    map[string]fleetinstall.DeploymentPorts
 	spot        SpotInstallation
 }
 
@@ -366,6 +368,15 @@ func (p *productionReaders) readers(ctx context.Context, state ControllerState) 
 		},
 		Fixed: make(map[string]FixedService),
 	}
+	if p.connections.Deployment != nil {
+		jobs := occurrenceStore{
+			readers: p,
+			startup: fleetinstall.StartupSources{Release: p.release, Deployment: p.connections.Deployment},
+		}
+		services.Work.jobs = &jobs
+		services.Work.Publish = jobs.issue
+		services.Records.Approval = jobs.approval
+	}
 	seen := make(map[string]bool)
 	for _, site := range policy.Sites {
 		host := site.Endpoint.Host
@@ -433,6 +444,7 @@ func productionController(
 		return ControllerServices{}, err
 	}
 	readers.fixed = out.Fixed
+	readers.builders = out.Tools
 	if connections.Channel == nil {
 		out.Unavailable["origin"] = errors.New("missing authenticated origin channels")
 	}

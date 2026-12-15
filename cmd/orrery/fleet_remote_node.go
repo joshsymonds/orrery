@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
+	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -27,6 +28,8 @@ import (
 type workerRecord = fleetinstall.WorkerRecord
 
 type workerHost struct {
+	deployment func(context.Context) (fleetinstall.DeploymentID, error)
+	local      func(context.Context, fleetinstall.DeploymentID, *fv.FleetRequest, fleet.Route) (localDeployment, error)
 	getenv     func(string) string
 	ready      *atomic.Pointer[fleetinstall.Destination]
 	who        node.WhoIs
@@ -157,6 +160,9 @@ func (h workerHost) sources(
 			err,
 		)
 	}
+	if h.deployment != nil || h.local != nil {
+		return peer, reader, fleetinstall.GrantSite(h.publications(state).current), nil
+	}
 	return peer, reader, h.site(root, read), nil
 }
 
@@ -210,6 +216,9 @@ func initializeWorker(ctx context.Context, cfg *nodeConfig, name, dir string, lo
 	}
 
 	service := hostrelay.WorkerService{Destination: host.ready.Load, Installation: host.command}
+	if host.deployment != nil && host.local != nil {
+		service.Approve = host.publications(state).accept
+	}
 	sources := WorkerSources{
 		Read: func(c context.Context, state WorkerState) (hostrelay.FixedPeer, fleetinstall.ServiceReader, fleetinstall.Site, error) {
 			peer, reader, site, readErr := host.sources(c, state)

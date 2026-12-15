@@ -30,6 +30,7 @@ const servicePurpose = "services"
 // WorkerService serves only on the worker-initiated authenticated control
 // socket. Each HTTP/2 stream is independent of journal reads and other calls.
 type WorkerService struct {
+	Approve      func(context.Context, fleetinstall.FixedBinding, fleetinstall.OccurrenceEvidence, *wire.Fence) error
 	binding      fleetinstall.FixedBinding
 	Installation func(context.Context, hostexec.CommandCall) ([]byte, error)
 	Destination  func() *fleetinstall.Destination
@@ -142,6 +143,8 @@ type workerRequest struct {
 	BindingSHA256 string           `json:"bindingSha256,omitempty"`
 	Class         string           `json:"class,omitempty"`
 	Route         string           `json:"route,omitempty"`
+
+	Approval *fleetinstall.OccurrenceEvidence `json:"approval,omitempty"`
 }
 
 // Restrictions omits private paths, credentials, redactions and source data.
@@ -226,6 +229,16 @@ func (s WorkerService) dispatch(
 		return nil, errFixed
 	}
 	switch path {
+	case "/approval-version":
+		if s.Approve != nil {
+			return fleetinstall.ApprovalProtocol, nil
+		}
+	case "/approval":
+		if s.Approve != nil && call.Approval != nil && call.Fence != nil {
+			if err = s.Approve(ctx, s.binding, *call.Approval, call.Fence); err == nil {
+				return call.Approval.Digest(call.Fence)
+			}
+		}
 	case "/owner":
 		return status, nil
 	case "/measure":
@@ -325,6 +338,46 @@ func (c WorkerClient) session(ctx context.Context) *workerSession {
 		return nil
 	}
 	return s
+}
+
+// Approvals pins negotiation and disclosure to one live service session.
+// A reconnect requires fresh negotiation and a new grant check.
+func (c WorkerClient) Approvals(ctx context.Context) ApprovalSession {
+	return ApprovalSession{c, c.session(ctx)}
+}
+
+// ApprovalSession keeps one negotiated connection through acknowledgement.
+type ApprovalSession struct {
+	client WorkerClient
+	link   *workerSession
+}
+
+func (a ApprovalSession) Current(ctx context.Context) (fleetinstall.FixedBinding, string, error) {
+	var version string
+	if a.link == nil || a.client.exchange(ctx, a.link, "/approval-version", workerRequest{}, &version, nil) != nil {
+		return fleetinstall.FixedBinding{}, "", fleetinstall.ErrApprovalPeer
+	}
+	return a.link.binding, version, nil
+}
+
+func (a ApprovalSession) Deliver(
+	ctx context.Context,
+	evidence fleetinstall.OccurrenceEvidence,
+	fence *wire.Fence,
+) error {
+	want, err := evidence.Digest(fence)
+	if err != nil {
+		return err
+	}
+	var ack string
+	call := workerRequest{Approval: &evidence, Fence: fence}
+	if err = a.client.exchange(ctx, a.link, "/approval", call, &ack, nil); err != nil {
+		return fmt.Errorf("approval acknowledgement unavailable: %w", err)
+	}
+	if ack != want {
+		return fleetinstall.ErrApprovalStale
+	}
+	return nil
 }
 
 // Peer reports the live binding of the configured worker.
@@ -433,9 +486,19 @@ func (c WorkerClient) call(
 	result any,
 	transfer func(io.ReadWriter) error,
 ) (retErr error) {
-	session := c.session(ctx)
+	return c.exchange(ctx, c.session(ctx), path, call, result, transfer)
+}
+
+func (c WorkerClient) exchange(
+	ctx context.Context,
+	session *workerSession,
+	path string,
+	call workerRequest,
+	result any,
+	transfer func(io.ReadWriter) error,
+) (retErr error) {
 	data, err := json.Marshal(call)
-	if session == nil || err != nil || len(data) > ft.MaxFrameBytes {
+	if session == nil || c.session(ctx) != session || err != nil || len(data) > ft.MaxFrameBytes {
 		return errFixed
 	}
 	reader, writer := io.Pipe()

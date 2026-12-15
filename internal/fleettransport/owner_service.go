@@ -16,10 +16,11 @@ import (
 // OwnerEvidence is a single-use read from the independent controller service.
 // Never retain it across operations or send checkout selectors to the worker.
 type OwnerEvidence struct {
-	Intent  Intent
-	History fleet.History
-	Binding string
-	Pins    []*fv.FleetPins
+	ApprovalDigest string
+	Intent         Intent
+	History        fleet.History
+	Binding        string
+	Pins           []*fv.FleetPins
 }
 
 // EvidenceSource is bound to one authenticated destination by the installation.
@@ -77,6 +78,12 @@ func (c *JournalController) boundEvidence(
 	out, err := c.ownerRead(ctx, key, in, rev)
 	if err != nil {
 		return OwnerEvidence{}, err
+	}
+	if spot == nil && access.Policy.ApprovalDigest != nil {
+		out.ApprovalDigest, err = access.Policy.ApprovalDigest(ctx, in.Plan.Fence, in.Route)
+		if err != nil || out.ApprovalDigest == "" {
+			return OwnerEvidence{}, errWorkerAuthority
+		}
 	}
 	out.Binding = pin
 	return out, nil
