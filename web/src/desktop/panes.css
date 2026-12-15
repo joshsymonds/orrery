@@ -32,7 +32,7 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 .dt-pane .inbox .row > .dot { margin-top:calc((var(--o-type-body-line) - var(--o-size-dot)) / 2); }
 .dt-pane .list { grid-template-columns:minmax(0,1fr); }
 .dt-pane .inbox-head { flex-wrap:wrap; }
-.dt-pane .send .dock { padding-inline:0; }
+.dt-pane .send .dock { padding-inline:0; padding-bottom:var(--o-space-16); }
 .dt-pane .dock-input button.go { height:max(32px, var(--o-type-body-line)); width:max(32px, var(--o-type-body-line)); }
 .dt-pane .reader:not(:has(.gut:not(:empty))) .t,
 .dt-view[data-split] .reader .t { grid-template-columns:minmax(0,1fr); }
