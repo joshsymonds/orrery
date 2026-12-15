@@ -23,36 +23,47 @@ type ProofModel struct {
 	Access proof.Access
 }
 
+type indexedChoice struct {
+	Index         int      `json:"index"`
+	Action        string   `json:"action"`
+	Reason        string   `json:"reason"`
+	Basis         string   `json:"basis"`
+	Observation   string   `json:"observation"`
+	Uncertainties []string `json:"uncertainties"`
+}
+
 type proofAnswer struct {
-	Tests           []string `json:"tests"`
-	Literal         string   `json:"literal"`
-	Status          string   `json:"status"`
-	Reason          string   `json:"reason"`
-	Action          string   `json:"action"`
-	Basis           string   `json:"basis"`
-	Observation     string   `json:"observation"`
-	Execution       string   `json:"execution"`
-	Assertion       string   `json:"assertion"`
-	ExecutionReason string   `json:"executionReason"`
-	AssertionReason string   `json:"assertionReason"`
-	Uncertainties   []string `json:"uncertainties"`
-	Recovery        string   `json:"recovery"`
-	Observed        string   `json:"observed"`
-	Relevant        bool     `json:"relevant"`
-	TestOnly        bool     `json:"testOnly"`
-	Unweakened      bool     `json:"unweakened"`
-	Resolved        bool     `json:"resolved"`
+	Choices         []indexedChoice `json:"choices"`
+	Tests           []string        `json:"tests"`
+	Literal         string          `json:"literal"`
+	Status          string          `json:"status"`
+	Reason          string          `json:"reason"`
+	Action          string          `json:"action"`
+	Basis           string          `json:"basis"`
+	Observation     string          `json:"observation"`
+	Execution       string          `json:"execution"`
+	Assertion       string          `json:"assertion"`
+	ExecutionReason string          `json:"executionReason"`
+	AssertionReason string          `json:"assertionReason"`
+	Uncertainties   []string        `json:"uncertainties"`
+	Recovery        string          `json:"recovery"`
+	Observed        string          `json:"observed"`
+	Relevant        bool            `json:"relevant"`
+	TestOnly        bool            `json:"testOnly"`
+	Unweakened      bool            `json:"unweakened"`
+	Resolved        bool            `json:"resolved"`
 }
 
 // Keep executable data and recipient identities out of the return schema.
 func proofSchema(fields string) (string, error) {
+	const uncertaintyKey, additionalKey, observationKey = "uncertainties", "additionalProperties", "observation"
 	const reasonKey = "reason"
 	const enumKey, itemsKey, propertiesKey, requiredKey = "enum", "items", "properties", "required"
 	properties := map[string]any{"status": map[string]any{nodeType: schemaString, enumKey: []string{"done"}},
-		reasonKey:       map[string]string{nodeType: schemaString},
-		"uncertainties": map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaString}}}
+		reasonKey:      map[string]string{nodeType: schemaString},
+		uncertaintyKey: map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaString}}}
 	required := make([]string, 0, len(properties)+len(strings.Fields(fields)))
-	required = append(required, "status", reasonKey, "uncertainties")
+	required = append(required, "status", reasonKey, uncertaintyKey)
 	for _, name := range strings.Fields(fields) {
 		typ := schemaString
 		switch name {
@@ -61,16 +72,32 @@ func proofSchema(fields string) (string, error) {
 		}
 		required = append(required, name)
 		properties[name] = map[string]string{nodeType: typ}
+		if name == "choices" {
+			text := properties[reasonKey]
+			properties[name] = map[string]any{nodeType: schemaArray, itemsKey: map[string]any{
+				nodeType:      schemaObject,
+				additionalKey: false,
+				requiredKey:   []string{"index", "action", reasonKey, observationKey, "basis", uncertaintyKey},
+				propertiesKey: map[string]any{
+					"index":        map[string]string{nodeType: schemaInteger},
+					"action":       text,
+					reasonKey:      text,
+					observationKey: text,
+					"basis":        text,
+					uncertaintyKey: properties[uncertaintyKey],
+				},
+			}}
+		}
 		if name == "tests" {
-			properties[name] = properties["uncertainties"]
+			properties[name] = properties[uncertaintyKey]
 		}
 	}
 	data, err := json.Marshal(
 		map[string]any{
-			nodeType:               schemaObject,
-			propertiesKey:          properties,
-			requiredKey:            required,
-			"additionalProperties": false,
+			nodeType:      schemaObject,
+			propertiesKey: properties,
+			requiredKey:   required,
+			additionalKey: false,
 		},
 	)
 	if err != nil {
@@ -247,7 +274,7 @@ func (m ProofModel) Decide(ctx context.Context, judgment proof.Judgment) (*proof
 	var instruction, fields string
 	switch {
 	case req.GetSelection() != nil:
-		instruction = "Choose the least costly sufficient evidence for this obligation. action run or reuse. Only when the request identifies a measured reader exclusion may you choose inapplicable. Inspect its manifest and explain the exclusion. For reuse cite the observation and explain coverage in basis. Inspect history, failures, unique obligations, edits and resolutions. Surface uncovered risks."
+		instruction = selectionInstruction
 		fields = "action observation basis"
 	case req.GetApplicability() != nil:
 		instruction = "Compare both exact manifests, overlays, claims and witnesses. action SUCCEEDED only with demonstrated equivalence in basis, otherwise MISSING."
@@ -393,4 +420,102 @@ func (m ProofModel) IdentifyClaim(
 	}, proof.Basis(
 		answer.Basis,
 	), nil
+}
+
+const selectionInstruction = "Choose the least costly sufficient evidence for this obligation. action run or reuse. Only when the request identifies a measured reader exclusion may you choose inapplicable. Inspect its manifest and explain the exclusion. For reuse cite the observation and explain coverage in basis. Inspect history, failures, unique obligations, edits and resolutions. Surface uncovered risks."
+
+type selectionIndex struct {
+	Index                                                    int
+	Obligation, Expectation, Manifest, Recipe, Member, Phase string
+	Exclusion, Fresh, Required, Always                       bool
+	Risks, Prior                                             []string
+}
+
+// DecideSelections uses transient indexes only. The host binds each answer to
+// its own immutable request, even if the model returns the rows out of order.
+func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) ([]*proof.Record, error) {
+	if len(js) == 0 {
+		return nil, proof.ErrInvalid
+	}
+	first := js[0].Request
+	prefix, _, _ := strings.Cut(first.GetId(), "/")
+	prefix += "/"
+	rows := make([]selectionIndex, len(js))
+	for i, j := range js {
+		req := j.Request
+		sel := req.GetRequest().GetSelection()
+		if !m.bound(req) || !proto.Equal(req.Scope, first.Scope) || len(sel.GetObligationIds()) != 1 ||
+			len(sel.ManifestIds) != 1 ||
+			len(j.Citations) < 2 {
+			return nil, proof.ErrForbidden
+		}
+		ob := j.Citations[0].GetObligation()
+		exp := j.Citations[1].GetExpectation()
+		if ob == nil || exp == nil || sel.ObligationIds[0] != j.Citations[0].Id {
+			return nil, proof.ErrInvalid
+		}
+		row := selectionIndex{
+			Index:       i + 1,
+			Obligation:  strings.TrimPrefix(sel.ObligationIds[0], prefix),
+			Expectation: strings.TrimPrefix(j.Citations[1].Id, prefix),
+			Manifest:    strings.TrimPrefix(sel.ManifestIds[0], prefix),
+			Recipe:      ob.Recipe,
+			Member:      exp.Member,
+			Phase:       ob.Consumer.GetPhase(),
+			Exclusion:   strings.Contains(req.Reason, "Reviewed discovery excludes "),
+			Fresh:       ob.Fresh,
+			Required:    ob.Required,
+			Always:      ob.Always,
+			Risks:       sel.Risks,
+		}
+		for _, prior := range j.Citations[2:] {
+			row.Prior = append(row.Prior, prior.GetId())
+		}
+		rows[i] = row
+	}
+	summary := proto.CloneOf(first)
+	summary.Id, summary.RequestId, summary.Reason = "inventory", "inventory", "Select evidence per row"
+	summary.GetRequest().Receiver = nil
+	summary.GetRequest().Operation = &v1.ProofRecord_Request_Selection{Selection: &v1.ProofRecord_Selection{}}
+	answer, err := m.ask(
+		ctx,
+		proof.Judgment{Request: summary},
+		selectionInstruction+" Return exactly one independently explained choice per index. Exclusion=true identifies measured exclusions. Inspect shared material once. For Obligation, Expectation and Manifest record IDs prepend "+prefix,
+		"choices",
+		rows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return answer.selections(js), nil
+}
+
+func (answer proofAnswer) selections(js []proof.Judgment) []*proof.Record {
+	out := make([]*proof.Record, len(js))
+	seen := make([]bool, len(js))
+	for _, c := range answer.Choices {
+		if c.Index < 1 || c.Index > len(js) {
+			continue
+		}
+		i := c.Index - 1
+		if seen[i] {
+			out[i] = nil
+			continue
+		}
+		seen[i] = true
+		if strings.TrimSpace(c.Reason) == "" || c.Uncertainties == nil {
+			continue
+		}
+		a := proofAnswer{
+			Action:        c.Action,
+			Reason:        c.Reason,
+			Basis:         c.Basis,
+			Observation:   c.Observation,
+			Uncertainties: append(c.Uncertainties, answer.Uncertainties...),
+		}
+		if rec, err := a.decision(js[i]); err == nil {
+			out[i] = rec
+		}
+	}
+	return out
 }

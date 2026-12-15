@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,6 +32,7 @@ func NewProofStages(service proof.StageService) ProofStages {
 // Runs owns the same authenticated model, application service and ledger used on resume.
 type ProofStageDriver struct {
 	proof.StageService
+	Inventory func() proof.StageDiscovery
 	Runs      *ProofCoordinator
 	Scheduler proof.Coordinator
 	Reviewer  proof.WitnessReviewer
@@ -96,7 +98,7 @@ func (d ProofStageDriver) ScheduleStage(
 	return work, nil
 }
 
-// Drive selects across the full inventory before offering independent sets concurrently.
+// Drive offers durable run decisions while outstanding selections are judged.
 // A failed member cannot discard its siblings' records or force them to run again.
 func (d ProofStageDriver) Drive(
 	ctx context.Context,
@@ -116,35 +118,117 @@ func (d ProofStageDriver) Drive(
 	out := make([]StageOutcome, len(in.Members))
 	errs := make([]error, len(out))
 	var wg sync.WaitGroup
-	for i, member := range in.Members {
-		out[i], errs[i] = d.selectMember(ctx, auth, key, in, member)
+	offer := func(i int) {
+		if errs[i] != nil || out[i].Choice.GetAction() != string(kinds.ActRun) {
+			return
+		}
+		member := in.Members[i]
+		authority := in.authority(auth, key, member, out[i].Choice)
+		wg.Go(func() { out[i].Work, errs[i] = d.ScheduleStage(ctx, authority, key, []proof.MemberSet{member.Set}) })
 	}
+	var pending []pendingSelection
 	for i, member := range in.Members {
-		if errs[i] != nil || out[i].Choice.Action != string(kinds.ActRun) {
+		p, err := d.prepareSelection(ctx, auth, key, in, member, &out[i])
+		if err != nil {
+			errs[i] = err
 			continue
 		}
-		wg.Go(func() {
-			authority := in.authority(auth, key, member, out[i].Choice)
-			out[i].Work, errs[i] = d.ScheduleStage(ctx, authority, key, []proof.MemberSet{member.Set})
-		})
+		p.index = i
+		if out[i].Choice != nil {
+			errs[i] = d.commitSelection(ctx, key, p, &out[i])
+			offer(i)
+			continue
+		}
+		pending = append(pending, p)
 	}
+	d.decidePending(ctx, key, pending, func(p pendingSelection, answer *proof.Record, err error) {
+		i := p.index
+		d.choose(ctx, &p.driver, in.Floor, p.member, answer, err, &out[i], in.Binding.Scope.Fresh, p.excluded)
+		errs[i] = d.commitSelection(ctx, key, p, &out[i])
+		offer(i)
+	})
 	wg.Wait()
 	return out, errors.Join(errs...)
 }
 
-func (d ProofStageDriver) selectMember(
+const selectionReuse = "reuse"
+
+type pendingSelection struct {
+	index           int
+	driver          runDriver
+	member          StageMember
+	judgment        proof.Judgment
+	excluded, saved bool
+}
+
+type selectionModel interface {
+	DecideSelections(context.Context, []proof.Judgment) ([]*proof.Record, error)
+}
+
+func (d ProofStageDriver) decidePending(
+	ctx context.Context,
+	key proof.StageKey,
+	pending []pendingSelection,
+	apply func(pendingSelection, *proof.Record, error),
+) {
+	model, ok := d.Runs.Services.Model.(selectionModel)
+	if len(pending) < 2 || !ok {
+		for _, p := range pending {
+			answer, err := d.DecideStage(ctx, p.driver.auth, key, p.judgment)
+			apply(p, answer, err)
+		}
+		return
+	}
+	js := make([]proof.Judgment, len(pending))
+	for i, p := range pending {
+		js[i] = p.judgment
+	}
+	answers, err := model.DecideSelections(ctx, js)
+	// Offer independent runs before doing potentially slow applicability reviews.
+	var reuse []int
+	for i, p := range pending {
+		if err != nil {
+			apply(p, nil, err)
+			continue
+		}
+		if i >= len(answers) || !validSelection(js[i].Request, answers[i]) {
+			apply(p, nil, proof.ErrInvalid)
+			continue
+		}
+		choices := answers[i].GetDecision().GetSelection().GetDispositions()
+		if len(choices) == 1 && choices[0].GetAction() == selectionReuse {
+			reuse = append(reuse, i)
+			continue
+		}
+		apply(p, answers[i], nil)
+	}
+	for _, i := range reuse {
+		apply(pending[i], answers[i], nil)
+	}
+}
+
+func validSelection(req, answer *proof.Record) bool {
+	return answer.GetDecision().GetRequestRecordId() == req.Id && answer.RequestId == req.RequestId &&
+		answer.Actor == req.Actor &&
+		proto.Equal(answer.Scope, req.Scope) &&
+		answer.Reason != "" &&
+		len(answer.SupersedesIds) == 0
+}
+
+func (d ProofStageDriver) prepareSelection(
 	ctx context.Context,
 	auth proof.RunAuthority,
 	key proof.StageKey,
 	in StageInventory,
 	member StageMember,
-) (StageOutcome, error) {
-	var out StageOutcome
+	out *StageOutcome,
+) (pendingSelection, error) {
+	var p pendingSelection
 	receiver := member.Set.Inputs.Receiver
 	ob := member.Obligation.GetObligation()
 	ex := member.Set.Execution
 	if err := member.validate(); err != nil {
-		return out, err
+		return p, err
 	}
 	driver := runDriver{host: d.Runs, auth: auth, work: proof.RunWork{Source: member.Set}}
 	req := driver.record(member.Set.RequestID+"/select", "Choose evidence for "+key.Key(), receiver)
@@ -185,17 +269,90 @@ func (d ProofStageDriver) selectMember(
 			req.Reason += ". Reviewed discovery excludes " + member.Expectation.GetExpectation().Member + ". Choose inapplicable only if the measured manifest establishes this exact exclusion. Explain why."
 			sel.Risks = nil
 		}
-		d.choose(ctx, &driver, key, in.Floor, member, req, &out, scope.Fresh, excluded)
 	}
+	j := proof.Judgment{Request: req, Citations: []*proof.Record{member.Obligation, member.Expectation}}
+	for _, prior := range member.Prior {
+		j.Citations = append(j.Citations, prior.Observation)
+	}
+	p = pendingSelection{driver: driver, member: member, judgment: j, excluded: excluded}
+	result, err := d.Runs.Ledger.ProofDelivery(ctx, auth, req.Scope.Change, req.Id)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && result == nil {
+		return p, nil
+	}
+	if err != nil {
+		return p, fmt.Errorf("read saved selection: %w", err)
+	}
+	p.saved = true
+	err = p.restore(ctx, in, result, out)
+	return p, err
+}
+
+func (p *pendingSelection) matches(result *proof.Record) bool {
+	req := p.judgment.Request
+	return result.Id == req.Id+"/decision/result" && result.RequestId == req.Id && result.Actor == req.Actor &&
+		proto.Equal(req.Scope, result.Scope) &&
+		len(result.GetResult().GetSelection().GetDispositions()) == 1
+}
+
+func (p *pendingSelection) restore(
+	ctx context.Context,
+	in StageInventory,
+	result *proof.Record,
+	out *StageOutcome,
+) error {
+	selected := result.GetResult().GetSelection()
+	if !p.matches(result) {
+		return proof.ErrStale
+	}
+	c := selected.Dispositions[0]
+	if c.GetObligationId() != p.member.Obligation.Id || c.Reason == "" {
+		return proof.ErrStale
+	}
+	switch c.Action {
+	case string(kinds.ActRun):
+		if out.Choice != nil || len(selected.Batches) != 1 ||
+			!proto.Equal(selected.Batches[0], p.member.Set.Execution) {
+			return proof.ErrStale
+		}
+	case string(proof.Inapplicable):
+		if !p.excluded && !proto.Equal(c, out.Choice) {
+			return proof.ErrStale
+		}
+	case selectionReuse:
+		if out.Choice != nil || !reuseAllowed(p.driver.auth, in.Floor, p.member, c, in.Binding.Scope.Fresh) {
+			return proof.ErrStale
+		}
+		p.driver.tryReuse(ctx, p.member, c, out)
+		if out.Choice == nil {
+			return proof.ErrUnavailable
+		}
+	default:
+		return proof.ErrStale
+	}
+	out.Choice = proto.CloneOf(c)
+	out.Gap = strings.Join(result.Uncertainties, ", ")
+	return nil
+}
+
+func (d ProofStageDriver) commitSelection(
+	ctx context.Context,
+	key proof.StageKey,
+	p pendingSelection,
+	out *StageOutcome,
+) error {
+	driver, member, req := p.driver, p.member, p.judgment.Request
+	receiver, auth := member.Set.Inputs.Receiver, driver.auth
 	if err := ctx.Err(); err != nil {
-		return out, fmt.Errorf("selection: %w", err)
+		return fmt.Errorf("selection: %w", err)
 	}
-	if err := driver.fileSelection(ctx, member, req, out); err != nil {
-		return out, err
+	if !p.saved {
+		if err := driver.fileSelection(ctx, member, req, *out); err != nil {
+			return err
+		}
 	}
-	if excluded && out.Choice.Action == string(proof.Inapplicable) {
+	if p.excluded && out.Choice.Action == string(proof.Inapplicable) {
 		if d.StageService == nil {
-			return out, proof.ErrUnavailable
+			return proof.ErrUnavailable
 		}
 		progress := proof.StageProgress{
 			Key:         key,
@@ -207,10 +364,10 @@ func (d ProofStageDriver) selectMember(
 			DecisionID:  req.Id + "/decision",
 		}
 		if err := d.CompleteStage(ctx, auth, progress); err != nil {
-			return out, fmt.Errorf("file reader exclusion: %w", err)
+			return fmt.Errorf("file reader exclusion: %w", err)
 		}
 	}
-	return out, nil
+	return nil
 }
 
 func appendCoverage(coverage *v1.ProofRecord_Coverage, id string) *v1.ProofRecord_Coverage {
@@ -224,18 +381,13 @@ func appendCoverage(coverage *v1.ProofRecord_Coverage, id string) *v1.ProofRecor
 func (d ProofStageDriver) choose(
 	ctx context.Context,
 	driver *runDriver,
-	key proof.StageKey,
 	floor kinds.SelectionFloor,
 	member StageMember,
-	req *proof.Record,
+	answer *proof.Record,
+	err error,
 	out *StageOutcome,
 	fresh, excluded bool,
 ) {
-	judgment := proof.Judgment{Request: req, Citations: []*proof.Record{member.Obligation, member.Expectation}}
-	for _, prior := range member.Prior {
-		judgment.Citations = append(judgment.Citations, prior.Observation)
-	}
-	answer, err := d.DecideStage(ctx, driver.auth, key, judgment)
 	proposal := &proof.SelectionReturn{
 		Decision: answer.GetDecision().GetSelection(),
 		Batches:  []*v1.ProofRecord_Execution{member.Set.Execution},
@@ -271,7 +423,7 @@ func (d ProofStageDriver) choose(
 	}
 	out.Choice.Reason = "Keep due pending sufficient evidence. Proposed " + choice.Action + " because " + choice.Reason
 	out.Choice.Uncertainties = append(out.Choice.Uncertainties, "Unverified "+choice.Action)
-	if choice.Action != "reuse" || !reuseAllowed(driver.auth, floor, member, choice, fresh) ||
+	if choice.Action != selectionReuse || !reuseAllowed(driver.auth, floor, member, choice, fresh) ||
 		len(answer.Uncertainties) > 0 {
 		return
 	}
@@ -510,9 +662,7 @@ func (d ProofStageDriver) RunBinding(
 	rows []proof.StageProgress,
 ) error {
 	key := auth.Access.Stage
-	frozen, err := proof.FreezeActivation(spec)
-	if err != nil || frozen != key.Activation || key.Stage != binding.Stage || key.Gate != binding.Gate ||
-		pin.SHA256 != spec.DeclarationDigest {
+	if !matchesBinding(key, spec, binding, pin) {
 		return proof.ErrStale
 	}
 	revision := func(r proof.AgreementRevision) *v1.ProofRecord_Agreement {
@@ -538,6 +688,10 @@ func (d ProofStageDriver) RunBinding(
 	inventory := StageInventory{Binding: binding}
 	inventory.Floor.Released = releasedBinding(binding, spec)
 	var pending []error
+	var discovery proof.StageDiscovery = d.StageService
+	if d.Inventory != nil {
+		discovery = d.Inventory()
+	}
 	for _, ob := range pin.Effective.Obligations {
 		phase := slices.IndexFunc(
 			ob.Scope.Phases,
@@ -552,7 +706,18 @@ func (d ProofStageDriver) RunBinding(
 		) {
 			continue
 		}
-		m, memberErr := d.prepareMember(ctx, &driver, spec, scope, pin, ob, ob.Scope.Phases[phase], claim, declaration)
+		m, memberErr := d.prepareMember(
+			ctx,
+			discovery,
+			&driver,
+			spec,
+			scope,
+			pin,
+			ob,
+			ob.Scope.Phases[phase],
+			claim,
+			declaration,
+		)
 		if memberErr != nil {
 			pending = append(pending, fmt.Errorf("%s: %w", ob.ID, memberErr))
 			continue
@@ -567,7 +732,7 @@ func (d ProofStageDriver) RunBinding(
 }
 
 func (d ProofStageDriver) prepareMember(
-	ctx context.Context,
+	ctx context.Context, discovery proof.StageDiscovery,
 	driver *runDriver,
 	spec proof.ActivationSpec,
 	scope *v1.ProofRecord_Scope,
@@ -610,7 +775,7 @@ func (d ProofStageDriver) prepareMember(
 			Coverage:          &v1.ProofRecord_Coverage{Basis: scope.Base, Kind: phase},
 		},
 	}
-	in, err := d.DiscoverStage(ctx, driver.auth, key, req)
+	in, err := discovery.DiscoverStage(ctx, driver.auth, key, req)
 	if err != nil {
 		return member, fmt.Errorf("discovery: %w", err)
 	}
@@ -696,4 +861,10 @@ func bindingDue(due []string, id string) bool { return due == nil || slices.Cont
 
 func releasedBinding(binding proof.StageBinding, spec proof.ActivationSpec) bool {
 	return binding.Scope.AfterRelease || len(spec.Delivery) > 0
+}
+
+func matchesBinding(key proof.StageKey, spec proof.ActivationSpec, binding proof.StageBinding, pin proof.Pin) bool {
+	frozen, err := proof.FreezeActivation(spec)
+	return err == nil && frozen == key.Activation && key.Stage == binding.Stage && key.Gate == binding.Gate &&
+		pin.SHA256 == spec.DeclarationDigest
 }
