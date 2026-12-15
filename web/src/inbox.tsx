@@ -149,7 +149,7 @@ export function Inbox({
           {counts.waiting > 0 && (
             <FilterChip
               count={counts.waiting}
-              label={counts.waiting === 1 ? "waits on you" : "wait on you"}
+              label="waiting for you"
               tone="attention"
               on={narrow === "waiting"}
               onPress={() => onNarrow(narrow === "waiting" ? "" : "waiting")}

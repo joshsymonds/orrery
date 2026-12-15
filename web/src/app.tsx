@@ -14,7 +14,7 @@ import { renameable, renameConversation, renameNote } from "./desktop/labels";
 import * as actions from "./actions";
 import type { Clients } from "./actions";
 import { ActivityLines } from "./activitylines";
-import { type AlertBook, centreRows, emptyBook, stackNotices, unreadCount, unseenIds } from "./alertbook";
+import { type AlertBook, centreRows, emptyBook, unreadCount, unseenIds } from "./alertbook";
 import { type AskTarget, conversationAsk } from "./askmodel";
 import { type AskState, askKey, observe, press, settle } from "./askstate";
 import { epicCallsOf } from "./card";
@@ -62,7 +62,7 @@ import {
   type EpicsGetResponse,
   type EpicStep,
 } from "./gen/orrery/v1/epics_pb";
-import type { InAppNotice, NoticeKey } from "./gen/orrery/v1/notice_pb";
+import type { NoticeKey } from "./gen/orrery/v1/notice_pb";
 import type { HostStat, HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
 import type { UsageSessionTotal } from "./gen/orrery/v1/usage_pb";
 import { Icon, stateWord } from "./glyphs";
@@ -81,15 +81,10 @@ import { type BoxOpen, type EscapeTarget, isRow, type Item } from "./keymap";
 import { listHolds, listsEpic } from "./listholds";
 import { type Move, movesBetween, type Placed, spotsOf } from "./moves";
 import { NoticeCentre } from "./noticecentre";
-import { NoticeStack } from "./notices";
 import {
-  bringBackRowOf,
   designAnchorOf,
   type NoticeFields,
-  noticeAct,
-  noticeAge,
   noticeHead,
-  noticeKey,
 } from "./noticewords";
 import { sendOnce } from "./ownercall";
 import { briefOf, briefStepOf, PhaseOutputPage } from "./phaseoutput";
@@ -102,7 +97,7 @@ import { type ContractCalls, type DesignCalls, newestItemKey, type ReaderHandle,
 import { flyoutOf, type FlyoutRow, railTiles } from "./railtiles";
 import { type Address, type Entry, formatAddress, type PageView, type View } from "./router";
 import type { Row } from "./rows";
-import { realClock, type SeenClock, type SeenWindow, watchPresence, watchSeen } from "./seen";
+import { realClock, type SeenClock, type SeenWindow, watchSeen } from "./seen";
 import { type Sending, type SentText, sendingEntry, unsentEntries, withoutTexts } from "./sending";
 import {
   type AskCalls,
@@ -355,8 +350,7 @@ interface AppProps {
   designs?: readonly Design[];
   // alerts is the page's alert inbox: the stack, the notice centre and both bells are drawn from it.
   alerts?: AlertBook;
-  // onAlertsSeen receives the ids the owner has seen, and whether they leave the stack. Open and Answer on a stack row,
-  // its Dismiss and a click on a centre row leave it; Mark all read does not.
+  // onAlertsSeen receives the alert ids and whether a specific notice was opened.
   onAlertsSeen?: (ids: string[], leave: boolean) => void;
   // alertsFailed is whether the latest read of the alert inbox failed, which the notice centre says.
   alertsFailed?: boolean;
@@ -2177,70 +2171,11 @@ function LiveApp({
     renderAddress();
   }, [addressForm, flat, marked, answered, contracts]);
 
-  // The stack's notices and the centre's rows are drawn from the alert book: each row's time is the alert's, and a row is
-  // read when its alert is read.
-  const stacked = stackNotices(alerts);
+  // Activity stays in the bell until explicitly read. Receiving a notice or
+  // focusing another pane must not acknowledge it on the owner's other devices.
   const alertRows = centreRows(alerts);
-
-  // seenUnder reports the unread alerts under a notice's key as seen, and as having left the stack, as Open, Answer,
-  // Dismiss and a centre row's click do. A notice with no key names no alert, so it reports none.
   const seenUnder = (key: NoticeKey | undefined) =>
     onAlertsSeen(key === undefined ? [] : unseenIds(alerts, key), true);
-
-  // drawnStack holds the stack's rows the last commit drew, which the presence watch acks while the page is present.
-  // alertsNow holds the alert book and the seen call the last render was given, which an ack reads when it runs, so a
-  // later ack reads the book an earlier one drew.
-  const drawnStack = useRef<readonly InAppNotice[]>([]);
-  const presenceWatch = useRef<ReturnType<typeof watchPresence>>();
-  const alertsNow = useRef({ alerts, onAlertsSeen });
-  useLayoutEffect(() => {
-    alertsNow.current = { alerts, onAlertsSeen };
-    if (stacked.length === 0) {
-      // The stack is not drawn, so it draws no row to ack.
-      drawnStack.current = [];
-    }
-  });
-  // ackDrawn acks the unread alerts under each row the stack drew, as seen and without leaving the stack. Each row is
-  // acked in a call of its own, and each call draws the page, so a row reads the book the calls before it drew.
-  const ackDrawn = () => {
-    for (const notice of drawnStack.current) {
-      if (notice.key === undefined) {
-        continue;
-      }
-      const { alerts: book, onAlertsSeen: seen } = alertsNow.current;
-      const ids = unseenIds(book, notice.key);
-      // A call with no ids would draw the page again, and the draw would call it again, so none is made.
-      if (ids.length > 0) {
-        seen(ids, false);
-      }
-    }
-  };
-  // onDrawn takes the rows the stack's commit drew. While the page is present, their unread alerts are acked once the
-  // commit has ended, since an ack draws the page and a draw inside a commit is not made.
-  const onDrawn = (notices: readonly InAppNotice[]) => {
-    drawnStack.current = notices;
-    if (notices.length > 0 && presenceWatch.current?.present() === true) {
-      queueMicrotask(ackDrawn);
-    }
-  };
-  // The presence watch runs for the page's life. The page becoming present acks the rows still drawn. ackDrawn reads
-  // only refs, so the watch holds the one it was made with. Unmount stops the watch and forgets the rows.
-  useEffect(() => {
-    if (!activeView) return;
-    const watch = watchPresence(seenWindow ?? window, ackDrawn, seenClock);
-    presenceWatch.current = watch;
-    return () => {
-      watch.stop();
-      presenceWatch.current = undefined;
-      drawnStack.current = [];
-    };
-  }, [seenClock, seenWindow, activeView]);
-
-  // noticeAgeOf is a notice's age from the centre's newest row under its key, or "" when the centre holds none.
-  const noticeAgeOf = (notice: InAppNotice) => {
-    const row = alertRows.find((listed) => noticeKey(listed.key) === noticeKey(notice.key));
-    return row === undefined ? "" : noticeAge(row.time, now);
-  };
 
   // openNotice lands on what a notice names. An epic moves the cursor to its entry, wherever the list holds it, and
   // lands its page on the block the notice names. A pane or a session moves the cursor to its row or step, when the list
@@ -3924,32 +3859,6 @@ function LiveApp({
             unread={unreadCount(alerts)}
             onNotices={() => setNoticesOpen(true)}
             onPicker={() => setPickerOpen(true)}
-          />
-        )}
-        {stacked.length > 0 && (
-          <NoticeStack
-            notices={stacked}
-            head={(notice) => noticeHead(notice, tree, shownRows)}
-            age={noticeAgeOf}
-            act={(notice) => noticeAct(notice, shownRows)}
-            bringBackRow={(notice) => bringBackRowOf(notice, shownRows)}
-            onOpen={(notice) => {
-              seenUnder(notice.key);
-              setNoticesOpen(false);
-              openNotice(notice);
-            }}
-            onBringBack={(row) =>
-              actions.bringBack(clients, {
-                kind: "pane",
-                id: row.id,
-                host: row.host,
-                questionHash: row.questionHash,
-                changed: row.changed,
-              })
-            }
-            onRead={(notice) => seenUnder(notice.key)}
-            onMore={() => setNoticesOpen(true)}
-            onDrawn={onDrawn}
           />
         )}
         {noticesOpen && (

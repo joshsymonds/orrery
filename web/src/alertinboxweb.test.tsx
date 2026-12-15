@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { createClients, createTransport } from "./client";
 import { start } from "./main";
 import { mockTimers } from "./testclock";
-import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";
 
 const panesPath = "/orrery.v1.Panes/List";
@@ -197,16 +197,6 @@ async function press(element: HTMLElement | null): Promise<void> {
   });
 }
 
-// stackRows are the rows the stack draws, in order.
-function stackRows(root: HTMLElement): HTMLElement[] {
-  return [...root.querySelectorAll<HTMLElement>(".notices > .notice")];
-}
-
-// stackBodies are the bodies of the stack's rows, in order, each row's body being its first line.
-function stackBodies(root: HTMLElement): string[] {
-  return stackRows(root).map((row) => row.querySelector(".b")?.textContent ?? "");
-}
-
 // centreRows are the flat rows the notice centre draws, newest first.
 function centreRows(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>("section.ncentre .notice.flat")];
@@ -227,11 +217,6 @@ function bell(root: HTMLElement): HTMLElement | null {
   return root.querySelector<HTMLElement>('.inbox-head .end button[aria-label="Notices"]');
 }
 
-// stackMore is the stack's "N more in Notices" link, or null when it draws none.
-function stackMore(root: HTMLElement): HTMLElement | null {
-  return root.querySelector<HTMLElement>("button.notices-more");
-}
-
 // centreOpen reports whether the notice centre is drawn.
 function centreOpen(root: HTMLElement): boolean {
   return root.querySelector("section.ncentre") !== null;
@@ -245,7 +230,7 @@ function centreFailure(root: HTMLElement): string {
 const web = alertJson("web", "pane:box:%2", "web finished", nowSeconds - 120);
 const backup = alertJson("backup", "alert:backup", "backup failed", nowSeconds - 300);
 
-test("AlertInboxWeb: the stack, the bell and the centre are drawn from what Inbox.List and Inbox.Take answer", (t) => {
+test("AlertInboxWeb: the bell and the centre are drawn from what Inbox.List and Inbox.Take answer", (t) => {
   mockTimers(t, ["setTimeout", "setInterval", "Date"]);
   t.mock.timers.setTime(nowSeconds * 1000);
   return withPage(t, { listed: [web, backup] }, async (root, server) => {
@@ -255,17 +240,9 @@ test("AlertInboxWeb: the stack, the bell and the centre are drawn from what Inbo
     sendAlert(server, alertJson("limit", "alert:five-hour", "limit reached", nowSeconds - 60));
     sendAlert(server, alertJson("disk", "alert:disk-full", "disk nearly full", nowSeconds - 30));
     sendAlert(server, alertJson("api", "pane:box:%1", "api needs you", nowSeconds - 20));
-    await waitFor(
-      t,
-      () => stackRows(root).length === 3 && stackMore(root) !== null && bellCount(root) === "4",
-      "the stack, its more link and the bell's count",
-    );
-    assert.deepEqual(
-      stackBodies(root),
-      ["web finished body", "limit reached body", "disk nearly full body"],
-      "the stack draws the first three alerts on it, in the order they arrived",
-    );
-    assert.equal(stackMore(root)?.textContent, "1 more in Notices", "the link counts the alert past the three rows");
+    await waitFor(t, () => bellCount(root) === "4", "the live unread count");
+    assertNone(root.querySelector(".notices, .notices-more"));
+    assert.deepEqual(server.acks, []);
     assert.equal(bellCount(root), "4", "the bell counts the unread alerts, the cleared one left out");
 
     await press(bell(root));
@@ -287,7 +264,7 @@ test("AlertInboxWeb: the page calls none of Notices.Watch, List, Seen or ReadAll
   mockTimers(t, ["setTimeout", "setInterval", "Date"]);
   t.mock.timers.setTime(nowSeconds * 1000);
   return withPage(t, { listed: [web] }, async (root, server) => {
-    await waitFor(t, () => stackRows(root).length === 1, "the listed alert in the stack");
+    await waitFor(t, () => bellCount(root) === "1", "the listed alert in the bell");
     await waitFor(t, () => server.take !== null, "the inbox stream");
     await settleTurns();
     for (const path of noticesPaths) {
@@ -338,21 +315,7 @@ test("AlertInboxWeb: a failed Inbox.List says so in the centre, and is read agai
   });
 });
 
-test("AlertInboxWeb: Dismiss on a stack row sends Inbox.Ack for its alert, and the bell's count drops by it", (t) => {
-  mockTimers(t, ["setTimeout", "setInterval", "Date"]);
-  t.mock.timers.setTime(nowSeconds * 1000);
-  return withPage(t, { listed: [web] }, async (root, server) => {
-    await waitFor(t, () => bellCount(root) === "1", "the bell's count of the listed alert");
-    const dismiss = stackRows(root)[0]?.querySelector<HTMLElement>(".acts > button.quiet") ?? null;
-    await press(dismiss);
-    await waitFor(t, () => server.acks.length === 1, "the Ack the Dismiss sent");
-    assert.deepEqual(server.acks, [["web"]], "the Ack names the dismissed alert");
-    assert.equal(bellCount(root), "", "the bell still counts the dismissed alert");
-    assert.deepEqual(stackBodies(root), [], "the dismissed alert stayed on the stack");
-  });
-});
-
-test("AlertInboxWeb: Mark all read sends Inbox.Ack for each unread alert and leaves the stack as it is", (t) => {
+test("AlertInboxWeb: Mark all read sends Inbox.Ack for each unread alert and retains the history", (t) => {
   mockTimers(t, ["setTimeout", "setInterval", "Date"]);
   t.mock.timers.setTime(nowSeconds * 1000);
   return withPage(t, { listed: [web, backup] }, async (root, server) => {
@@ -366,6 +329,7 @@ test("AlertInboxWeb: Mark all read sends Inbox.Ack for each unread alert and lea
     await waitFor(t, () => server.acks.length === 1, "the Ack Mark all read sent");
     assert.deepEqual(server.acks, [["web", "backup"]], "Mark all read names each unread alert, newest first");
     assert.equal(bellCount(root), "", "the bell still counts the alerts Mark all read marked");
-    assert.deepEqual(stackBodies(root), ["web finished body", "backup failed body"], "Mark all read left the stack as it was");
+    assert.equal(centreRows(root).length, 2);
+    assertNone(root.querySelector(".notices"));
   });
 });

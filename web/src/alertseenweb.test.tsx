@@ -7,7 +7,7 @@ import { createClients, createTransport } from "./client";
 import { start } from "./main";
 import type { SeenWindow } from "./seen";
 import { mockTimers } from "./testclock";
-import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";
 
 const panesPath = "/orrery.v1.Panes/List";
@@ -250,16 +250,6 @@ async function press(element: HTMLElement | null): Promise<void> {
   });
 }
 
-// stackRows are the rows the stack draws, in order.
-function stackRows(root: HTMLElement): HTMLElement[] {
-  return [...root.querySelectorAll<HTMLElement>(".notices > .notice")];
-}
-
-// stackBodies are the bodies of the stack's rows, in order, each row's body being its first line.
-function stackBodies(root: HTMLElement): string[] {
-  return stackRows(root).map((row) => row.querySelector(".b")?.textContent ?? "");
-}
-
 // centreRows are the flat rows the notice centre draws, newest first.
 function centreRows(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>("section.ncentre .notice.flat")];
@@ -275,34 +265,27 @@ function bell(root: HTMLElement): HTMLElement | null {
   return root.querySelector<HTMLElement>('.inbox-head .end button[aria-label="Notices"]');
 }
 
-// stackAct is the act control of the stack's first row, which Open or Answer names, or null when it has none.
-function stackAct(root: HTMLElement): HTMLElement | null {
-  return stackRows(root)[0]?.querySelector<HTMLElement>(".acts > button:not(.quiet)") ?? null;
-}
-
-// stackDismiss is the quiet Dismiss control of the stack's first row.
-function stackDismiss(root: HTMLElement): HTMLElement | null {
-  return stackRows(root)[0]?.querySelector<HTMLElement>(".acts > button.quiet") ?? null;
-}
-
 const web = alertJson("web", "pane:box:%2", "web finished", nowSeconds - 120);
 const backup = alertJson("backup", "alert:backup", "backup failed", nowSeconds - 300);
 const plan = alertJson("plan", "epic:launch", "launch needs an answer", nowSeconds - 60, "question");
 
-test("AlertSeenWeb: an alert drawn while the page is present is acked seen once, and its row stays on the stack", (t) => {
+test("AlertSeenWeb: active use never acknowledges a newly arrived alert or draws a popup", (t) => {
   mockTimers(t, ["setTimeout", "setInterval", "Date"]);
   t.mock.timers.setTime(nowSeconds * 1000);
   return withPage(t, [], async (root, server, fake) => {
     await waitFor(t, () => server.take !== null, "the inbox stream");
-    await act(() => {
-      fake.input();
-    });
+    await act(() => { fake.input(); });
     sendAlert(server, web);
-    await waitFor(t, () => stackRows(root).length === 1, "the alert's row on the stack");
-    await waitFor(t, () => server.acks.length === 1, "the seen Ack for the drawn alert");
+    sendAlert(server, plan);
+    await waitFor(t, () => bellCount(root) === "2", "both alerts in the bell");
+    await act(() => { fake.input(); });
     await settleTurns();
-    assert.deepEqual(server.acks, [["web"]], "the drawn alert was acked other than once, or not at all");
-    assert.deepEqual(stackBodies(root), ["web finished body"], "the acked row left the stack before its 8 seconds");
+    assertNone(root.querySelector(".notices"));
+    assert.deepEqual(server.acks, []);
+    await press(bell(root));
+    await waitFor(t, () => centreRows(root).length === 2, "the centre lists both alerts");
+    assert.ok(centreRows(root).every(row => row.classList.contains("unread")));
+    assert.deepEqual(server.acks, []);
   });
 });
 
@@ -318,7 +301,7 @@ test("AlertSeenWeb: an alert drawn while the page is hidden is not acked", (t) =
       fake.setVisibility("hidden");
     });
     sendAlert(server, web);
-    await waitFor(t, () => stackRows(root).length === 1, "the alert's row on the stack");
+    await waitFor(t, () => bellCount(root) === "1", "the unread alert in the bell");
     await settleTurns();
     assert.deepEqual(server.acks, [], "an alert drawn while the page was hidden was acked");
   });
@@ -336,7 +319,7 @@ test("AlertSeenWeb: an alert drawn while the window is not focused is not acked"
       fake.input();
     });
     sendAlert(server, web);
-    await waitFor(t, () => stackRows(root).length === 1, "the alert's row on the stack");
+    await waitFor(t, () => bellCount(root) === "1", "the unread alert in the bell");
     await settleTurns();
     assert.deepEqual(server.acks, [], "an alert drawn while the window was not focused was acked");
   });
@@ -354,13 +337,13 @@ test("AlertSeenWeb: an alert drawn with no input in the last 30 seconds is not a
       t.mock.timers.tick(inputLapseMs);
     });
     sendAlert(server, web);
-    await waitFor(t, () => stackRows(root).length === 1, "the alert's row on the stack");
+    await waitFor(t, () => bellCount(root) === "1", "the unread alert in the bell");
     await settleTurns();
     assert.deepEqual(server.acks, [], "an alert drawn with no input in 30 seconds was acked");
   });
 });
 
-test("AlertSeenWeb: an alert drawn while the page is not present is acked once presence begins while it is still drawn", (t) => {
+test("AlertSeenWeb: returning to the page leaves alerts unread", (t) => {
   mockTimers(t, ["setTimeout", "setInterval", "Date"]);
   t.mock.timers.setTime(nowSeconds * 1000);
   return withPage(t, [], async (root, server, fake) => {
@@ -369,7 +352,7 @@ test("AlertSeenWeb: an alert drawn while the page is not present is acked once p
       fake.setVisibility("hidden");
     });
     sendAlert(server, web);
-    await waitFor(t, () => stackRows(root).length === 1, "the alert's row on the stack");
+    await waitFor(t, () => bellCount(root) === "1", "the unread alert in the bell");
     await settleTurns();
     assert.deepEqual(server.acks, [], "an alert drawn while hidden was acked before presence began");
     await act(() => {
@@ -382,45 +365,9 @@ test("AlertSeenWeb: an alert drawn while the page is not present is acked once p
       fake.input();
     });
     await settleTurns();
-    assert.deepEqual(server.acks, [["web"]], "presence beginning did not ack the drawn alert once");
-    assert.deepEqual(stackBodies(root), ["web finished body"], "the acked row left the stack before its 8 seconds");
-  });
-});
-
-test("AlertSeenWeb: Open on a stack row acks its alert seen and takes the row off the stack", (t) => {
-  mockTimers(t, ["setTimeout", "setInterval", "Date"]);
-  t.mock.timers.setTime(nowSeconds * 1000);
-  return withPage(t, [web], async (root, server) => {
-    await waitFor(t, () => stackRows(root).length === 1, "the listed alert on the stack");
-    await press(stackAct(root));
-    await waitFor(t, () => server.acks.length === 1, "the Ack Open sent");
-    assert.deepEqual(server.acks, [["web"]], "Open did not ack its alert seen");
-    assert.deepEqual(stackBodies(root), [], "Open left its row on the stack");
-  });
-});
-
-test("AlertSeenWeb: Answer on a stack row acks its alert seen and takes the row off the stack", (t) => {
-  mockTimers(t, ["setTimeout", "setInterval", "Date"]);
-  t.mock.timers.setTime(nowSeconds * 1000);
-  return withPage(t, [plan], async (root, server) => {
-    await waitFor(t, () => stackRows(root).length === 1, "the listed question on the stack");
-    assert.equal(stackAct(root)?.textContent, "Answer", "the question's row does not offer Answer");
-    await press(stackAct(root));
-    await waitFor(t, () => server.acks.length === 1, "the Ack Answer sent");
-    assert.deepEqual(server.acks, [["plan"]], "Answer did not ack its alert seen");
-    assert.deepEqual(stackBodies(root), [], "Answer left its row on the stack");
-  });
-});
-
-test("AlertSeenWeb: Dismiss on a stack row acks its alert seen and takes the row off the stack", (t) => {
-  mockTimers(t, ["setTimeout", "setInterval", "Date"]);
-  t.mock.timers.setTime(nowSeconds * 1000);
-  return withPage(t, [web], async (root, server) => {
-    await waitFor(t, () => stackRows(root).length === 1, "the listed alert on the stack");
-    await press(stackDismiss(root));
-    await waitFor(t, () => server.acks.length === 1, "the Ack Dismiss sent");
-    assert.deepEqual(server.acks, [["web"]], "Dismiss did not ack its alert seen");
-    assert.deepEqual(stackBodies(root), [], "Dismiss left its row on the stack");
+    assert.equal(bellCount(root), "1");
+    assertNone(root.querySelector(".notices"));
+    assert.deepEqual(server.acks, []);
   });
 });
 
@@ -456,7 +403,7 @@ test("AlertSeenWeb: Mark all read sends a seen Ack for each unread alert", (t) =
   });
 });
 
-test("AlertSeenWeb: a cleared item from Take takes the stack's row, the centre row's unread mark and the bell's count, without a reload", (t) => {
+test("AlertSeenWeb: a cleared item from Take takes the centre row's unread mark and the bell's count, without a reload", (t) => {
   mockTimers(t, ["setTimeout", "setInterval", "Date"]);
   t.mock.timers.setTime(nowSeconds * 1000);
   return withPage(t, [web, backup], async (root, server) => {
@@ -466,10 +413,10 @@ test("AlertSeenWeb: a cleared item from Take takes the stack's row, the centre r
     sendCleared(server, "backup");
     await waitFor(
       t,
-      () => stackBodies(root).length === 1 && bellCount(root) === "1",
-      "the cleared alert off the stack and out of the bell's count",
+      () => bellCount(root) === "1",
+      "the cleared alert out of the bell's count",
     );
-    assert.deepEqual(stackBodies(root), ["web finished body"], "the cleared alert's row stayed on the stack");
+    assertNone(root.querySelector(".notices"));
     assert.deepEqual(
       centreRows(root).map((row) => row.classList.contains("unread")),
       [true, false],

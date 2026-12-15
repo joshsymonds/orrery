@@ -203,7 +203,7 @@ test("DesktopRestore resource cleanup", async t => {
     removed.mock.calls.filter(call => call.arguments[0] === "keydown").length;
   for (const index of [0, 1, 0]) {
     await draw(index);
-    assert.equal(balance(), 3); // One active App owns seen, presence and Escape.
+    assert.equal(balance(), 2); // One active App owns conversation seen and Escape.
     act(() => render(null, root));
     assert.equal(balance(), 0);
     assert.ok(streams.every(signal => signal.aborted));

@@ -133,12 +133,12 @@ test("InboxTree Inbox: each chip is drawn only when its count is not zero", asyn
     const chips = container.querySelectorAll(".fchip");
     assert.equal(chips.length, 1, "a zero new count draws its chip");
     assert.ok(chips[0].classList.contains("attention"), "the waiting chip is not the attention tone");
-    assert.equal(chips[0].textContent, "2wait on you");
+    assert.equal(chips[0].textContent, "2waiting for you");
   });
   await withInbox({ counts: { waiting: 1, fresh: 3 } }, (container) => {
     const chips = container.querySelectorAll(".fchip");
     assert.equal(chips.length, 2, "a non-zero count draws no chip");
-    assert.equal(chips[0].textContent, "1waits on you", "one waiting thing uses the singular label");
+    assert.equal(chips[0].textContent, "1waiting for you", "the waiting filter stays visible for a single conversation");
     assert.equal(chips[1].textContent, "3new");
   });
 });

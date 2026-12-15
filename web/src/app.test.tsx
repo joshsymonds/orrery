@@ -2793,11 +2793,11 @@ test("InboxTree: a project's ended line opens to the conversations that ended, w
 
 test("InboxTree: the chips count what waits and what is new, narrow the tree, and turn off when their count reaches zero", (t) =>
   withApp(t.signal, { rows: treeRows(), host: treeHost }, async (container, fake) => {
-    const waiting = chipNamed(container, "waits on you");
+    const waiting = chipNamed(container, "waiting for you");
     const fresh = chipNamed(container, "new");
     assert.ok(waiting && fresh, "both chips draw while they count");
     await clickElement(waiting);
-    assert.equal(chipNamed(container, "waits on you")?.getAttribute("aria-pressed"), "true");
+    assert.equal(chipNamed(container, "waiting for you")?.getAttribute("aria-pressed"), "true");
     assert.deepEqual([...container.querySelectorAll("section.dir")].map((card) => card.getAttribute("aria-label")), ["api"]);
     assert.deepEqual(drawnKeys(container), ["a"], "waiting narrows to the conversation that waits");
     await clickElement(waiting);
@@ -2805,7 +2805,7 @@ test("InboxTree: the chips count what waits and what is new, narrow the tree, an
     assert.deepEqual([...container.querySelectorAll("section.dir")].map((card) => card.getAttribute("aria-label")), ["api", "docs"]);
     assert.deepEqual(drawnKeys(container), ["a", "c"], "new narrows to the unseen conversations");
     await mount(container, { rows: treeRows().map((row) => ({ ...row, state: "done", unseen: false, seen: row.changed })), now, clients: fake.clients, seen: fake.seen, host: treeHost });
-    assert.equal(chipNamed(container, "waits on you") === undefined, true, "the chip with no count is not drawn");
+    assert.equal(chipNamed(container, "waiting for you") === undefined, true, "the chip with no count is not drawn");
     assert.equal(chipNamed(container, "new") === undefined, true, "the chip with no count is not drawn");
     assert.deepEqual([...container.querySelectorAll("section.dir")].map((card) => card.getAttribute("aria-label")), ["api", "docs", "web"], "the narrowing turned off");
   }));

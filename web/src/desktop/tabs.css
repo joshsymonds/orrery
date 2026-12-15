@@ -132,3 +132,12 @@
   .dt-bar .dt-tab [role=tab] { gap:5px; padding-left:5px; }
   .dt-bar .dt-tab > button:last-child:not([role]) { margin-right:1px; }
 }
+
+.dt-bar .dt-waiting {
+  gap:5px; padding:0 8px; color:var(--o-state-waiting);
+  background:var(--o-role-attention-fill); font:var(--o-type-small);
+}
+.dt-bar .dt-waiting[aria-expanded=true] { box-shadow:inset 0 0 0 1px var(--o-role-attention-line); }
+@media (max-width:940px) {
+  .dt-bar .dt-waiting span { display:none; }
+}

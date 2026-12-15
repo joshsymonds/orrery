@@ -165,11 +165,23 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     newWindow: () => enqueue(async () => { await createWindow(); }),
     move: (tab: string, destination?: string) => enqueue(() => transfer(tab, destination)),
     open: (target: Target, where: "background" | "window" | "here" | "select",
-      options: {original?: Tab; home?: Tab; inbox?: string} = {}) => enqueue(async () => {
+      options: {original?: Tab; home?: Tab; inbox?: string; reusePane?: boolean} = {}) => enqueue(async () => {
       let id = "";
       await update((w, snapshot) => {
         const all = snapshot.windows.flatMap(win => [...win.tabs, ...win.recent]);
         if (where === "select") {
+          // A waiting conversation may be on either side of a split. Prefer
+          // the current copy so that jumping to it preserves the draft.
+          if (options.reusePane) {
+            const match = (p: Pane) => keyOf(p.target) === keyOf(target);
+            const tab = w.tabs.find(t => t.id === w.selected && t.panes.some(match)) ??
+              w.tabs.find(t => t.panes.some(match));
+            if (tab) {
+              w.selected = tab.id;
+              if (!match(selectedPane(tab))) tab.selectedPane = tab.panes.find(match)!.id;
+              return;
+            }
+          }
           // Retarget only the originating Inbox, even after a conflicting
           // snapshot. A second view of the same conversation owns its draft.
           const inbox = w.tabs.find(t => t.id === options.inbox);
@@ -372,6 +384,10 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
       {!pinned && <button aria-label="Close tab" onClick={() => close(tab.id)}><Icon name="close" /></button>}
     </div>;
   }
+  const selectedTab = w.tabs.find(tab => tab.id === w.selected);
+  const inInbox = !selectedTab || selectedPane(selectedTab).target.kind === "inbox";
+  const waiting = app.rows.filter(waitsOnYou);
+  const waitingTitle = waiting.length + " waiting for you";
   const choices = popup === "recent" ? w.recent : w.tabs;
   const matches = (text: string) => text.toLowerCase().includes(query.trim().toLowerCase());
   const view = views.find(v => v.tab === menu && v.pane.id === menu?.selectedPane);
@@ -410,6 +426,10 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
       void controls.open({kind:"inbox"}, "here");
     }}><Icon name="plus" /></button>
     <span class="dt-space" />
+    {!inInbox && waiting.length > 0 && <button class="dt-waiting" aria-label={waitingTitle} title={waitingTitle}
+      aria-expanded={popup === "waiting"} onClick={() => open(popup === "waiting" ? "" : "waiting")}>
+      <Icon name="question" />{waiting.length}<span>waiting for you</span>
+    </button>}
     <div class="dt-usage" ref={usageRef} />
     <button aria-label="Recently closed" onClick={() => open("recent")}><Icon name="clock" /></button>
     {!!w.tabs.length && <button aria-label="Search open tabs" onClick={() => open("all")}>{w.tabs.length} ⌄</button>}
@@ -459,6 +479,17 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
         <button disabled={!w.recent.length} onClick={() => edit(win => reopen(win, w.recent[0].id))}>Reopen closed tab</button>
         <button disabled={w.pins.includes(menu.id)} onClick={() => close(menu.id)}>Close tab</button>
       </>}
+    </div>}
+    {popup === "waiting" && <div role="dialog" aria-label="Waiting for you" class="dt-popup">
+      <strong>{waiting.length ? "Waiting for you" : "Nothing waiting for you"}</strong>
+      {waiting.map(row => <button key={row.key} onClick={() => {
+        show("");
+        void controls.open(rowTarget(row), "select", {reusePane:true});
+      }}>
+        {row.label || row.project || row.host}
+        <small>{[row.project || row.host, row.question || row.summary].filter(Boolean).join(" · ")}</small>
+      </button>)}
+      <button onClick={() => show("")}>Dismiss</button>
     </div>}
     {(popup === "all" || popup === "recent") && <div role="dialog" class="dt-popup">
       <strong>{popup === "all" ? "Open tabs" : "Recently closed"}</strong>

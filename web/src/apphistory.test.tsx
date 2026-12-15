@@ -341,7 +341,8 @@ test("HashRoute: a notice pushes the address of its row, and cursor keys are ine
       ],
     },
     async ({ container, reports }) => {
-      await click(container, ".notice .acts .btn", "Open");
+      await click(container, '.inbox-head button[aria-label="Notices"]');
+      await click(container, ".ncentre .notice.flat");
       assert.deepEqual(reports, [["#/inbox/session/s1", "push"]]);
       assert.deepEqual(await cursorModes(reports), []);
     },

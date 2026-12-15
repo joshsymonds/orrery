@@ -4,7 +4,7 @@ import { ipc } from "./compositor";
 
 // Capture only the isolated service's synthetic rows in a disposable profile.
 const scenario: Scenario = {
-  assertions: ["inbox", "hover", "conversation", "menu", "sidebar", "usage", "background", "new-inbox", "narrow", "large", "split", "glass", "restored", "compact", "reset", "single", "minimum", "pinned", "colored", "many", "waiting", "steady", "resumed"],
+  assertions: ["inbox", "hover", "conversation", "menu", "sidebar", "usage", "background", "new-inbox", "narrow", "large", "split", "glass", "restored", "compact", "reset", "single", "minimum", "pinned", "colored", "many", "waiting", "steady", "resumed", "waiting-list", "waiting-jump"],
   async run({ installed, service, assert }) {
     const now = Math.floor(Date.now() / 1000);
     const rows = ["Desktop workspace", "Verify release and restart recovery", "Conversation history", "Routing updates"]
@@ -222,6 +222,23 @@ const scenario: Scenario = {
     if (await motion() || JSON.stringify(colors) !== JSON.stringify(await page.locator("[data-tab]").evaluateAll(
       tabs => tabs.map(tab => getComputedStyle(tab).borderLeftColor)))) throw Error("Accent changed after waiting");
     await shot("resumed");
+    await page.locator(".dt-waiting").waitFor({state:"detached"});
+    const outside = {...rows[0], id:"outside", archiveId:"outside", key:"session:outside",
+      label:"Draft release notes", state:"waiting", question:"Which changes should I include?"};
+    await service.seed([...waiting, outside]);
+    await button("3 waiting for you").click();
+    const list = page.getByRole("dialog",{name:"Waiting for you"});
+    await list.getByText(outside.label,{exact:true}).waitFor();
+    await shot("waiting-list");
+    await list.getByText(rows[0].label,{exact:true}).click();
+    await page.locator("[data-pinned] [aria-selected=true]").waitFor();
+    if (await page.getByRole("tab").count() !== 4) throw Error("Duplicated a waiting conversation");
+    await button("3 waiting for you").click();
+    await list.getByText(outside.label,{exact:true}).click();
+    await page.getByRole("tab",{name:/Draft release notes/, selected:true}).waitFor();
+    await page.locator(".dock-input textarea:focus").waitFor();
+    if (await page.getByRole("tab").count() !== 5) throw Error("Did not open a new conversation");
+    await shot("waiting-jump");
   },
 };
 export default scenario;

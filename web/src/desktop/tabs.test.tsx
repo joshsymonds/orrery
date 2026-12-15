@@ -516,10 +516,20 @@ test("DesktopTabs separate unread activity from waiting on either side of a spli
   assert.equal(status(), "Waiting for you");
   assert.equal(root.querySelector("[data-tab][data-waiting]")?.getAttribute("data-tab"), split.id);
   assert.deepEqual(Array.from(root.querySelectorAll(".dt-pane[data-waiting]"), el => el.getAttribute("data-pane")), [right.id]);
+  const count = root.querySelector<HTMLButtonElement>('.dt-waiting')!;
+  assert.equal(count.getAttribute("aria-label"), "1 waiting for you");
+  act(() => count.click());
+  await act(async () => {
+    root.querySelector<HTMLButtonElement>('.dt-popup button')!.click();
+    await flushBridge();
+  });
+  assert.equal(state.windows[0].tabs.length, 1);
+  assert.equal(state.windows[0].tabs[0].selectedPane, right.id);
   rows[1].putOff = true;
   await draw();
   assert.equal(status(), "Unread activity");
   assertNone(root.querySelector("[data-waiting]"));
+  assertNone(root.querySelector(".dt-waiting"));
   rows[1].putOff = false;
   rows[1].archived = true;
   rows[0].unseen = false;

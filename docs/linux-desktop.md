@@ -90,6 +90,14 @@ A steady dot marks unread activity. When a conversation is waiting for you,
 its tab and the top edge of its pane glow slowly in peach. The glow stays
 steady with reduced motion. Putting off the conversation silences the glow.
 
+**Waiting for you** filters Inbox to conversations needing a reply. In a
+conversation, the same count in the tab bar opens a list. Choosing an item
+selects its existing pane in this window or opens a new tab.
+
+Routine alerts collect under the Inbox bell without interrupting your work.
+Open a notice or choose **Mark all read** to acknowledge alerts. Focusing a
+window leaves them unread. Send failures still appear beside the draft.
+
 Use the conversation's **⋯** to show the optional Inbox sidebar, find text,
 set the background or close one side of a split. Pick **Split conversation**
 from the tab menu, drag the divider to resize and double-click it to center.

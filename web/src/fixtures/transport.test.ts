@@ -35,7 +35,7 @@ import { assertNone, installTestDom, removeTestDom, teardownOnce } from "../test
 import { loadRows } from "../load";
 import { turn, until } from "../testwait";
 import { at } from "./clock";
-import { epicScenarios, noticeStackSlices, shippedSlices } from "./slices";
+import { epicScenarios, shippedSlices } from "./slices";
 import { createFixtureTransport } from "./transport";
 
 // wideWidth is the window width the stories draw at unless one names its own. It is past the 760px the wide layout starts
@@ -1953,19 +1953,15 @@ test("FixtureTransport: page/epic-unavailable draws the could-not-read line with
   );
 });
 
-test("FixtureTransport: page/convo-notices draws the first three notices Watch shows, and 2 more in Notices, with no refusal", (t) => {
+test("FixtureTransport: page/convo-notices keeps activity in the bell without covering the conversation", (t) => {
   mockTimers(t, ["setTimeout"]);
-  const bodies = noticeStackSlices.alerts.slice(0, 3).map((alert) => alert.body.split("\n")[0]);
   return withStory(
     t,
     Page["convo-notices"],
-    (root) =>
-      root.querySelectorAll(".notices .notice").length === 3 &&
-      root.querySelector(".notices-more")?.textContent === "2 more in Notices",
+    (root) => !!root.querySelector('[aria-label="Notices"] .n'),
     (root) => {
       assertNoFailure(root);
-      const drawn = [...root.querySelectorAll(".notices .notice .b")].map((line) => line.textContent);
-      assert.deepEqual(drawn, bodies, "the stack draws the first three notices in the order the inbox serves them");
+      assertNone(root.querySelector(".notices, .notices-more"));
     },
   );
 });
