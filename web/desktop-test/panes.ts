@@ -193,13 +193,22 @@ async function exercisePair(c: Capture, win: InstalledWindow, tab: string) {
   const combinations = new Set<string>();
   for (const left of choices) for (const right of choices) {
     for (const [i, source] of [left, right].entries()) {
+      const neighbor = surfaces.nth(1 - i);
+      const before = await neighbor.getAttribute("data-source");
       await surfaces.nth(i).locator(background).selectOption(source);
       await surfaces.nth(i).locator(`:scope[data-source="${source}"] > .desktop-panel`).waitFor();
+      if (await neighbor.getAttribute("data-source") !== before) throw Error("Pane source changed its neighbor");
     }
-    const pair = await surfaces.evaluateAll(nodes => nodes.map(n => n.getAttribute("data-source")));
-    if (pair.join("/") !== left + "/" + right) throw Error("Pane source changed its neighbor");
+    const pair = await surfaces.evaluateAll(nodes => nodes.map(n => {
+      const source = n.getAttribute("data-source");
+      const field = n.querySelector(".desktop-panel > .desktop-field [data-map]");
+      if (!!field !== (source === "field")) throw Error("Unexpected field layer");
+      return source;
+    }));
+    if (pair.join("/") !== left + "/" + right) throw Error("Unexpected pane combination");
     combinations.add(pair.join("/"));
   }
+  console.log("Adapter pane sources", [...combinations].join(", "));
   c.assert("Nine combinations", combinations.size === 9);
   await surfaces.locator(divider).fill("43");
   const left = surfaces.first().locator(".desktop-content");
