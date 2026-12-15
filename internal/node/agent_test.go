@@ -19,7 +19,9 @@ import (
 )
 
 // fakeClaudeScript stands in for claude. It writes two stdout lines, and then reads its stdin until the stdin ends.
+// Handle the holder’s first stop signal so the shell does not wait for escalation.
 const fakeClaudeScript = `#!/bin/sh
+trap "exit 0" QUIT
 printf '%s\n' '{"type":"system","subtype":"init"}'
 printf '%s\n' '{"type":"fake","n":2}'
 while IFS= read -r _; do :; done

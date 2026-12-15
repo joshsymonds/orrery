@@ -5,6 +5,7 @@ package holdertest
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -12,10 +13,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 )
 
-// Main builds cmd/orrery into a fresh temporary directory, puts that directory first on PATH, runs the tests,
+// Main installs cmd/orrery into a fresh temporary directory, puts that directory first on PATH, runs the tests,
 // removes the directory, and returns the exit code. A run that leaves a holder from that build running fails: Main
 // names each such holder and kills it (reportLeaks). A build failure prints the go output to stderr and returns 1
 // without running the tests.
@@ -38,11 +40,8 @@ func Main(m *testing.M, needing ...string) int {
 			fmt.Fprintf(os.Stderr, "remove %s: %v\n", dir, rmErr)
 		}
 	}()
-	build := exec.CommandContext(context.Background(), "go", "install", "github.com/joshsymonds/orrery/cmd/orrery")
-	build.Env = append(os.Environ(), "GOBIN="+dir)
-	out, err := build.CombinedOutput()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "build orrery: %v\n%s", err, out)
+	if err = installHolder(dir, os.Getenv("ORRERY_TEST_HOLDER_DIR")); err != nil {
+		fmt.Fprintf(os.Stderr, "install orrery: %v\n", err)
 		return 1
 	}
 	if err = os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
@@ -71,4 +70,45 @@ func selectsAny(names []string) bool {
 		}
 	}
 	return false
+}
+
+// The gate supplies a fresh directory for one checkout and test run. Serialize
+// only the build and link, leaving every package its own executable path for
+// leak detection. Publish only successful builds, even if a package is killed.
+func installHolder(dir, shared string) error {
+	if shared == "" {
+		return buildHolder(dir)
+	}
+	//nolint:gosec // G703: the gate supplies its own private mktemp directory, just as it supplies TMPDIR.
+	lock, err := os.Open(filepath.Clean(shared))
+	if err != nil {
+		return fmt.Errorf("open holder directory: %w", err)
+	}
+	defer lock.Close()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return fmt.Errorf("lock holder directory: %w", err)
+	}
+	binary, private := filepath.Join(shared, "orrery"), filepath.Join(dir, "orrery")
+	if err = os.Link(binary, private); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("link holder: %w", err)
+	}
+	if buildErr := buildHolder(dir); buildErr != nil {
+		return buildErr
+	}
+	if err = os.Link(private, binary); err != nil {
+		return fmt.Errorf("publish holder: %w", err)
+	}
+	return nil
+}
+
+func buildHolder(dir string) error {
+	build := exec.CommandContext(context.Background(), "go", "install", "github.com/joshsymonds/orrery/cmd/orrery")
+	build.Env = append(os.Environ(), "GOBIN="+dir)
+	out, err := build.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("build orrery: %w\n%s", err, out)
+	}
+	return nil
 }

@@ -74,6 +74,8 @@ func openEventWakeStore(t *testing.T) (*store.Store, func(string) string, string
 		}
 	})
 	env := map[string]string{"XDG_STATE_HOME": root, "XDG_CONFIG_HOME": t.TempDir()}
+	// startSessions also reads the inherited environment when constructing the manager.
+	t.Setenv("XDG_CONFIG_HOME", env["XDG_CONFIG_HOME"])
 	getenv := func(key string) string { return env[key] }
 	path, err := store.Path(getenv)
 	if err != nil {
@@ -543,5 +545,14 @@ func TestEpicEventPushWiringQuietCreatorAfterSay(t *testing.T) {
 
 	if err := stop(); err != nil {
 		t.Fatalf("stop sessions: %v", err)
+	}
+}
+
+// A developer's routing file can otherwise select a real model for a fake session.
+func TestEventWakeConfigIsPrivate(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	_, getenv, _ := openEventWakeStore(t)
+	if got := os.Getenv("XDG_CONFIG_HOME"); got != getenv("XDG_CONFIG_HOME") {
+		t.Fatalf("child config root %q differs from session root %q", got, getenv("XDG_CONFIG_HOME"))
 	}
 }

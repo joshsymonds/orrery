@@ -230,6 +230,7 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
         scripts/lint.sh $pkgs
     fi
     dir=$(mktemp -d /tmp/orrery-tmux.XXXXXX)
+    export ORRERY_TEST_HOLDER_DIR="$dir"
     trap 'rm -rf "$dir"' EXIT
     # Each test's artifact directory, which holds the logs of the processes it starts, is kept under test-artifacts,
     # so a run that fails or times out leaves them on disk.

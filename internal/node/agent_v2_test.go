@@ -31,7 +31,7 @@ const v2HelloBlob = "ce013625030ba8dba906f756967f9e9ca394464a\n"
 
 // v2HeldScript is the child of the gate tests that must keep running: it writes ready to $STARTED once it runs, blocks
 // until a line arrives on $RELEASE, prints done and exits 0.
-const v2HeldScript = `echo ready > "$STARTED"; read -r _ < "$RELEASE"; echo done; exit 0`
+const v2HeldScript = `trap "exit 0" QUIT; echo ready > "$STARTED"; read -r _ < "$RELEASE"; echo done; exit 0`
 
 // v2LeftoverScript is the child of the leftovers test: it leaves a sleep running in its process group, records the
 // sleep's pid in $MEMBER, and then waits as v2HeldScript does.
