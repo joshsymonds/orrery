@@ -136,6 +136,10 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 .dt-options-title { font-weight:600; justify-content:space-between; }
 .desktop-options input { min-width:0; flex:1; accent-color:#bfa6ff; }
 .desktop-options output { min-width:4ch; }
+.dt-tint-control { display:flex; align-items:center; gap:8px; }
+.dt-tint-control input { border:1px solid var(--o-line-firm); border-radius:7px; background:var(--o-surface-well); height:34px; }
+.dt-tint-control input[type=color] { flex:none; width:38px; padding:2px; cursor:pointer; }
+.dt-tint-control input[type=text] { padding:0 6px; color:inherit; font:inherit; font-family:monospace; }
 .dt-pane-options { position:absolute; top:6px; right:8px; z-index:4; cursor:pointer; }
 .dt-view[data-split] { position:relative; --ratio:clamp(min(280px,50%),var(--preview,var(--split)),max(50%,100% - 280px)); }
 .dt-view[data-split] .dt-pane:first-child { flex:0 0 var(--ratio) !important; }

@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { orreryProject, parseRoute, type MagnumRoute } from "../magnum/route";
 import type { DesktopSession, ViewContext } from "./context";
 import { appId, validEvent, version, type Pane, type Tab, type Workspace } from "./contracts";
-import { defaultBackground, saveBackground, showBackground } from "./appearance";
+import { defaultBackground, mocha, paneTint, saveBackground, saveTint, showBackground, validTint } from "./appearance";
 import { closePane, destination, sidePane } from "./providers";
 
 export function sources(session?: DesktopSession, alpha = false): Pane["source"][] {
@@ -22,18 +22,33 @@ export interface PaneProps {
   change: (edit: (current: Tab) => Tab) => void;
 }
 
-function BackgroundDefaults({pane, apply}: {pane: Pane; apply: (patch: Pick<Pane,"source"|"opacity">) => void}) {
-  const [message, setMessage] = useState("");
-  return <>
-    <button onClick={() => { apply(defaultBackground()); setMessage(""); }}>Use default</button>
-    <button onClick={() => setMessage(saveBackground(pane) ? "Saved for new tabs" : "Unable to save the default")}>
-      Set as default for new tabs
-    </button>
-    {message && <small role="status">{message}</small>}
-  </>;
+function TintControl({tint, change}: {tint: string; change: (color: string) => void}) {
+  const [draft, setDraft] = useState<string>();
+  return <div class="dt-tint-control">
+    <label>Tint<input type="color" aria-label="Tint color" value={tint}
+      onInput={e => change(e.currentTarget.value)} /></label>
+    <input type="text" aria-label="Tint hex" spellcheck={false} maxLength={7} value={draft ?? tint}
+      onInput={e => {
+        const value = e.currentTarget.value;
+        setDraft(value);
+        const color = value.startsWith("#") ? value : "#" + value;
+        if (validTint(color)) change(color.toLowerCase());
+      }} onBlur={() => setDraft(undefined)} />
+    <button title="Reset tint to Catppuccin Mocha" onClick={() => change(mocha)}>Mocha</button>
+  </div>;
 }
 
-export function renderSurface({ session, alpha, tab, pane, retained, change }: PaneProps) {
+export function renderSurface(props: PaneProps) {
+  return <Surface key={props.pane.id} {...props} />;
+}
+
+function Surface({session, alpha, tab, pane, retained, change}: PaneProps) {
+  const [tint, setTint] = useState(() => paneTint(pane.id));
+  const [message, setMessage] = useState("");
+  function changeTint(color: string) {
+    setTint(color);
+    setMessage(saveTint(pane.id, color) ? "" : "Tint could not be saved");
+  }
   const providers = session.magnum ?? {};
   const route = pane.target.kind === "magnum" ? parseRoute(pane.target.route) : null;
   const fieldRoute: MagnumRoute = { project: route?.project ?? orreryProject, layout: { kind: "field" } };
@@ -46,6 +61,7 @@ export function renderSurface({ session, alpha, tab, pane, retained, change }: P
   const provider = route && destination(route, providers);
   const fieldOnly = route?.layout.kind === "field";
   function update(patch: Partial<Pick<Pane, "anchor" | "source" | "opacity">>) {
+    setMessage("");
     change(current => ({ ...current, panes: current.panes.map(p => p.id === pane.id ? { ...p, ...patch } : p) }));
   }
   return (
@@ -58,7 +74,7 @@ export function renderSurface({ session, alpha, tab, pane, retained, change }: P
           <div class="desktop-field" inert aria-hidden="true" style={{ pointerEvents: "none" }}>
             {providers.field?.(fieldRoute, pane)}
           </div>}
-        <div class="desktop-tint" style={{ opacity: source === "solid" ? 1 : pane.opacity }} />
+        <div class="desktop-tint" style={{ backgroundColor:tint, opacity: source === "solid" ? 1 : pane.opacity }} />
         {!fieldOnly && route && <button class="dt-pane-options" aria-label="Pane settings" onClick={() => showBackground(pane.id)}>⋯</button>}
         {!fieldOnly && <div class="desktop-options" id={"background-" + pane.id} popover="auto" role="dialog" aria-label="Background settings">
           <div class="dt-options-title">Background<button aria-label="Dismiss background" onClick={e => e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover()}>×</button></div>
@@ -69,10 +85,19 @@ export function renderSurface({ session, alpha, tab, pane, retained, change }: P
             }}>
             {choices.map(choice => <option key={choice} value={choice}>{choice[0].toUpperCase() + choice.slice(1)}</option>)}
           </select>}
+          <TintControl tint={tint} change={changeTint}/>
           {source !== "solid" && <label>Opacity<input type="range" aria-label="Background opacity" min="0" max="100"
             value={Math.round(pane.opacity * 100)} onInput={e => update({ opacity: Number(e.currentTarget.value) / 100 })} />
             <output>{Math.round(pane.opacity * 100)}%</output></label>}
-          <BackgroundDefaults pane={pane} apply={update}/>
+          <button onClick={() => {
+            const {tint, ...background} = defaultBackground();
+            update(background);
+            changeTint(tint);
+          }}>Use default</button>
+          <button onClick={() => setMessage(saveBackground(pane, tint) ? "Saved for new tabs" : "Unable to save the default")}>
+            Set as default for new tabs
+          </button>
+          {message && <small role="status">{message}</small>}
           {paired && side === "left" && <label>Split<input type="range" aria-label="Pane divider" min="1" max="99"
             value={Math.round(tab.divider * 100)} onInput={e => {
               const divider = Number(e.currentTarget.value) / 100;

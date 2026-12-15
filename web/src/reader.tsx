@@ -41,6 +41,7 @@ export const pagingQuery = "(min-width: 760px)";
 // on its own, under pagingQuery, page does nothing and returns false.
 export interface ReaderHandle {
   page: (direction: "up" | "down") => boolean;
+  followLatest: () => void;
 }
 
 // ContractCalls are the calls a reader draws its contract lines through: the contracts the list holds, and onOpen,
@@ -199,7 +200,7 @@ export function Reader({
   const root = useRef<HTMLDivElement>(null);
   const drewConversation = useRef(false);
   const shownKeys = useRef<string[]>([]);
-  // pinned is whether the owner last left the reader within nearBottomPixels of its bottom. Only the owner's scrolls set
+  // pinned is whether the owner last left the reader within nearBottomPixels of its bottom. Scrolling and sending set
   // it: a render or a size change moves the content under the reader without the owner, so it does not.
   const pinned = useRef(true);
   // The derivations of the items are made once per items array, so a redraw that holds the same array reuses them.
@@ -367,7 +368,20 @@ export function Reader({
   // The page holds the handle while the reader is mounted. It is made again on each render, so page asks with the
   // older-items flag and callback that render drew, and null is passed before each new handle and once unmounted.
   useLayoutEffect(() => {
-    register?.({ page });
+    register?.({
+      page,
+      followLatest: () => {
+        const reader = root.current;
+        if (!reader || !visible) return;
+        // Sending supersedes even an in-progress restore. Re-pin before the
+        // optimistic row changes the layout, including when already at the end.
+        pendingAnchor.current = null;
+        pinned.current = true;
+        reader.scrollTop = reader.scrollHeight;
+        desktop?.onReading(null);
+        onNewest?.(true);
+      },
+    });
     return () => register?.(null);
   });
   // Under pagingQuery the page scrolls as a whole, not the reader, so the owner's scroll is the window's: it reports

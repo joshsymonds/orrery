@@ -24,6 +24,8 @@ const scenario: Scenario = {
     const resize = async (width: number, height: number) => {
       ipc("action", "set-window-width", "--id", win.id, String(width));
       await page.waitForFunction(w => innerWidth === w, width);
+      // Wait for the width configure to reach niri before requesting height.
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       ipc("action", "set-window-height", "--id", win.id, String(height));
       await page.waitForFunction(([w,h]) => innerWidth === w && innerHeight === h, [width,height]);
     };
@@ -123,6 +125,19 @@ const scenario: Scenario = {
     await page.locator(".desktop-options:visible select").selectOption("desktop");
     await page.locator(".desktop-options:visible input[aria-label='Background opacity']").fill("85");
     await page.locator(".desktop-options:visible output").getByText("85%").waitFor();
+    const hex = page.getByRole("textbox", {name:"Tint hex"});
+    await hex.fill("#243148");
+    const tints = () => page.locator(".desktop-surface:visible .desktop-tint")
+      .evaluateAll(nodes => nodes.map(node => getComputedStyle(node).backgroundColor));
+    const checkTint = async () => {
+      const [left,right] = await tints();
+      if (left !== "rgb(36, 49, 72)" || right !== "rgb(30, 30, 46)") throw Error("Independent pane tints");
+    };
+    await checkTint();
+    await button("Mocha").click();
+    if ((await tints())[0] !== "rgb(30, 30, 46)") throw Error("Reset tint");
+    await page.locator(".desktop-options:visible input[type=color]").fill("#243148");
+    await checkTint();
     await button("Set as default for new tabs").click();
     await page.getByText("Saved for new tabs",{exact:true}).waitFor();
     await shot("background",24);
@@ -130,6 +145,7 @@ const scenario: Scenario = {
     await shot("glass", 24);
     await page.reload();
     await page.locator(".reader:visible").nth(1).getByText(/The workspace is ready/).waitFor();
+    await checkTint();
     await shot("restored", 24);
     await resize(720,680);
     await shot("compact", 24);
@@ -155,10 +171,12 @@ const scenario: Scenario = {
     for (const row of rows.slice(1)) {
       await button("New tab").click();
       await inbox.waitFor();
+      if ((await tints())[0] !== "rgb(36, 49, 72)") throw Error("New Inbox tint");
       await page.locator(`.list:visible [data-key="${row.key}"] .title`).click();
       await page.getByRole("tab", {selected:true}).filter({hasText:row.label}).waitFor();
       await inbox.waitFor({state:"detached"});
     }
+    if ((await tints())[0] !== "rgb(36, 49, 72)") throw Error("Retargeted tint");
     if (!await page.locator(".desktop-surface:visible").evaluate(el =>
       el.getAttribute("data-source") === "desktop" && getComputedStyle(el.querySelector(".desktop-tint")!).opacity === "0.85")) {
       throw Error("New tabs did not inherit the saved background");

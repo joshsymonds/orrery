@@ -91,8 +91,14 @@ set the background or close one side of a split. Pick **Split conversation**
 from the tab menu, drag the divider to resize and double-click it to center.
 The ring in the tab bar opens account usage.
 
-New tabs show the desktop through an 80% tint when transparency is available.
+Sending a message returns that pane to the latest turn and follows replies.
+Scrolling up pauses following, and other copies keep their own reading positions.
+
+New tabs show the desktop through an 80% Mocha tint (#1e1e2e) when transparency is available.
 **Background** in the tab or conversation menu changes the current pane.
+Choose the swatch or enter a six-digit hex color. **Mocha** resets the tint.
+Lower opacity reveals more of the desktop or field. Text stays fully opaque.
+Gnomon applies Kitty’s blur through niri to the desktop behind the window.
 **Set as default for new tabs** leaves existing tabs alone. **Use default**
 applies the saved choice to this pane. Duplicate tabs copy their source.
 

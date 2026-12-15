@@ -411,7 +411,10 @@ export function ReaderColumn({
                 }
                 items={entry.key === rowKey ? shown?.items : undefined}
                 pending={entry.key === rowKey ? conversation?.state?.pending : undefined}
-                onSending={(sent) => addSending(entry.key, sent)}
+                onSending={(sent) => {
+                  if (view && entry.key === rowKey) reader.current?.followLatest();
+                  addSending(entry.key, sent);
+                }}
                 settled={(promptId) => clients.outbox.settled(promptId)}
                 onDelivered={(promptId) => deliverSending?.(entry.key, promptId)}
                 onUnsent={(promptId) => retractSending(entry.key, promptId)}

@@ -6,7 +6,7 @@ import type { DesktopSession, AppInputs, ViewContext } from "./context";
 import { appId, durableSession, rowTarget, validEvent, version, type Command, type DesktopBridge,
   type HostEvent, type Pane, type Tab, type Target, type WindowState, type Workspace } from "./contracts";
 import accents from "./accents.json";
-import { defaultBackground, showBackground } from "./appearance";
+import { defaultBackground, paneTint, saveTint, showBackground } from "./appearance";
 import { overlayOpen } from "./focus";
 import { copySuffix, renderLabelControls, sourceTitle } from "./labels";
 
@@ -55,10 +55,20 @@ function copyKey(target: Target, all: Tab[], id: string) {
   return number + ":" + id;
 }
 
+function newPane(target: Target, original?: Pane): Pane {
+  const id = uid();
+  if (original) {
+    saveTint(id, paneTint(original.id));
+    return {...original, id, draft:""};
+  }
+  const {tint, ...background} = defaultBackground();
+  saveTint(id, tint);
+  return {id, target, availability:"pending", ...background, draft:"", anchor:null};
+}
+
 export function newTab(target: Target, all: Tab[], original?: Tab, open = all): Tab {
   const id = uid();
-  const panes: Pane[] = original ? original.panes.map(p => ({ ...p, id: uid(), draft: "" })) :
-    [{ id: uid(), target, availability: "pending", ...defaultBackground(), draft: "", anchor: null }];
+  const panes: Pane[] = original ? original.panes.map(p => newPane(p.target, p)) : [newPane(target)];
   return { id, copy: copyKey(target, all, id), panes, label: original?.label ?? null, accent: nextAccent(open, original?.accent),
     selectedPane: panes[original ? original.panes.indexOf(selectedPane(original)) : 0].id, divider: original?.divider ?? .5 };
 }
@@ -431,7 +441,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
           <button onClick={() => edit(win => {
             const current = win.tabs.find(t => t.id === menu.id);
             if (!current || current.panes.length !== 1) return;
-            const right = { ...current.panes[0], id: uid(), draft: "" };
+            const right = newPane(current.panes[0].target, current.panes[0]);
             current.panes.push(right);
             current.selectedPane = right.id;
             current.divider = .5;

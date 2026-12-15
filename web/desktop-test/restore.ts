@@ -54,6 +54,7 @@ async function received(capture: Capture, method: string, before: number) {
 const assertions = [
   "ordered views and selected copy after restart", "missing conversation and stale list", "draft and reading recovery",
   "warm paint without response", "one delivery across reconnect", "interrupt intended turn", "released views and streams",
+  "send follows latest only in the sending pane",
 ] as const;
 
 async function run(capture: Capture) {
@@ -183,16 +184,25 @@ async function run(capture: Capture) {
   const accepted = page.waitForResponse("**/orrery.v1.Inbox/Send");
   await box(page).press("Enter");
   await received(capture, "Inbox.Receipt", 0);
+  await paint(page);
+  const distance = () => reader(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
+  const sentGap = await distance();
   const connected = [...streams];
   if (connected.length !== 2) throw Error("Missing live copies");
   await service.online(false);
   while (connected.some(request => streams.has(request))) await paint(page);
   await tab(1).click();
+  await paint(page);
+  const otherPosition = await reader(page).evaluate(el => el.scrollTop);
   await tab(0).click();
   await service.online(true);
   await service.stream(target.id, "Reconnected");
   await reader(page).getByText("Reconnected", { exact: true }).waitFor();
   await pane(1).getByText("Reconnected", { exact: true }).waitFor({ state: "attached" });
+  await paint(page);
+  const replyGap = await distance();
+  console.log("Pixels from end after send and reconnect", sentGap, replyGap, "other copy", otherPosition);
+  capture.assert(assertions[7], Math.abs(sentGap) <= 1 && Math.abs(replyGap) <= 1 && otherPosition === second);
   await receipt();
   if (!(await accepted).ok()) throw Error("Send failed");
   await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".dt-view:not([hidden]) .dock-input textarea")?.value === "");
