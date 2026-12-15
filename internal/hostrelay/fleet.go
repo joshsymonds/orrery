@@ -107,6 +107,16 @@ func (pin FixedPeer) authenticate(conn net.Conn, reader io.Reader, secret, purpo
 
 type fixedHandlerFunc func(http.ResponseWriter, *http.Request, *peerConn)
 
+func registrationStop(ctx context.Context) func(func()) func() bool {
+	return func(f func()) func() bool {
+		if ctx.Err() != nil {
+			f()
+			return func() bool { return false }
+		}
+		return context.AfterFunc(ctx, f)
+	}
+}
+
 // ServeExchanges registers one configured worker for the service lifetime.
 func (r *Relay) ServeExchanges(pin FixedPeer) fleetinstall.ServeExchanges {
 	pin = pin.snapshot()
@@ -114,13 +124,7 @@ func (r *Relay) ServeExchanges(pin FixedPeer) fleetinstall.ServeExchanges {
 		if id != pin.Binding.Owner || !pin.valid(ctx) || serve == nil {
 			return errFixed
 		}
-		handle := r.ownerHandler(pin, serve, func(f func()) func() bool {
-			if ctx.Err() != nil {
-				f()
-				return func() bool { return false }
-			}
-			return context.AfterFunc(ctx, f)
-		})
+		handle := r.ownerHandler(pin, serve, registrationStop(ctx))
 		if _, loaded := r.fixed.LoadOrStore(pin.Binding.Worker.Name, handle); loaded {
 			return errFixed
 		}
@@ -188,6 +192,10 @@ func (r *Relay) ownerHandler(
 	})
 }
 
+func fixedPurpose(query string) bool {
+	return query == "" || query == "link" || query == servicePurpose || query == installPurpose
+}
+
 func (r *Relay) fixedHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != fixedMethod && req.URL.Path != fixedPath {
@@ -197,13 +205,17 @@ func (r *Relay) fixedHandler(next http.Handler) http.Handler {
 		peer, ok := req.Context().Value(socketKey{}).(*peerConn)
 		if !ok || req.Method != fixedMethod || req.URL.Path != fixedPath || req.Body != http.NoBody ||
 			req.Header.Get("Upgrade") != "orrery-owner" ||
-			(req.URL.RawQuery != "" && req.URL.RawQuery != "link" && req.URL.RawQuery != servicePurpose) ||
+			!fixedPurpose(req.URL.RawQuery) ||
 			req.Header.Values(protocol.HeaderSession) != nil ||
 			req.Header.Values(protocol.HeaderHost) != nil {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		value, _ := r.fixed.Load(peer.host)
+		handlers := &r.fixed
+		if req.URL.RawQuery == installPurpose {
+			handlers = &r.install
+		}
+		value, _ := handlers.Load(peer.host)
 		handle, ok := value.(fixedHandlerFunc)
 		if !ok {
 			w.WriteHeader(http.StatusForbidden)

@@ -1206,6 +1206,30 @@ a fresh controller session and reconcile the old scope before retry. Keep bootst
 custody through collection and verified cleanup. Inaccessible residue stays outstanding until cleanup
 or independently verified destruction. Fixed owners have separate bindings and lifetimes.
 
+### First fixed installation
+
+Before either site has a published binding, register `Relay.RegisterInstallation` for the configured
+worker and call `hostrelay.InstallFixed` from that worker. Use the existing relay address and private
+service secret. Resolve each configured endpoint's stable ID independently and retain it across reconnects.
+Supply fresh local observations of the verified installed release, service role, machine incarnation,
+boot and permitted equipment. The controller supplies the protected deployment generation and derives
+the destination commitment from current policy. Local output paths stay local.
+
+The private owner route reserves the separate `install` purpose. Each connection checks both socket
+addresses through WhoIs, the configured names, stable untagged devices and common login. Reciprocal
+proofs cover both fresh nonces, the socket pair, release and protocol versions. Each authenticated
+message binds the previous exchange. Only installation measurements, the deployment commitment and
+confirmations cross this channel. There is no session forwarding, journal access, project installation,
+tool preparation, work request or worker activation. Ordinary owner operations still require the
+published binding. Peers without this capability retain their ordinary control and recovery paths.
+
+Cancel the registration lifetime to withdraw the service. A change before confirmation aborts the
+exchange. At publication, recheck local authority and fence rotation atomically in `Publish` and
+`Complete`. Publish a complete local generation or leave it unavailable. Loss after confirmation can
+mean the worker published but the receipt was lost. Reconcile durable state at both ends before retry,
+treat the same committed generation idempotently and refuse stale or contradictory records. Never
+replay a receipt. Reconnect with fresh proofs and measurements before opening managed readers.
+
 ### Independent controller reads
 
 The private installation must supply a controller-authenticated `ControllerLink` over existing authorized
