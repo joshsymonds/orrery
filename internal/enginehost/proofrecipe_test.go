@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -230,12 +231,17 @@ func verifyRuntimeDrift(t *testing.T, spec ProofCheck, root string, host hostexe
 func TestProjectIsolationAuthority(t *testing.T) {
 	env := "GOFLAGS="
 	project, _ := reducedProject(t, &env)
+	fleet := fleettest.Start(t, "origin")
+	root := fleet.Roots["origin"]
+	stepGitTestRun(t, root, "clone", "-q", project.Pin.Repository, "repo")
+	project.Pin.Repository = filepath.Join(root, "repo")
+	project.Hosts = hostexec.Map{"origin": fleet.Hosts["origin"]}
 	t.Setenv("ORRERY_PROOF_BWRAP", "bwrap")
 	t.Setenv("ORRERY_PROOF_BWRAP_SHA256", strings.Repeat("a", 64))
 	if err := project.Isolate(t.Context()); !errors.Is(err, proof.ErrUnavailable) || project.Sandbox != nil {
 		t.Fatalf("PATH launcher: %v", err)
 	}
-	launcher := filepath.Join(t.TempDir(), "bwrap")
+	launcher := filepath.Join(root, "bwrap")
 	probe := []byte(`#!/bin/sh
 test "$*" = "--unshare-all --unshare-user --disable-userns --die-with-parent --cap-drop ALL --ro-bind / / -- ` + testRunShellPath + ` -c exit 0"
 `)
@@ -249,6 +255,12 @@ test "$*" = "--unshare-all --unshare-user --disable-userns --die-with-parent --c
 	t.Setenv("ORRERY_PROOF_BWRAP_SHA256", fmt.Sprintf("%x", sha256.Sum256(probe)))
 	if err := project.Isolate(t.Context()); err != nil || project.Sandbox == nil {
 		t.Fatalf("measured namespace probe: %v", err)
+	}
+	if files, err := filepath.Glob(
+		filepath.Join(fleet.StateDirs["origin"], "proof-probe-*"),
+	); err != nil ||
+		len(files) != 0 {
+		t.Fatalf("leaked probes: %v, %v", files, err)
 	}
 }
 

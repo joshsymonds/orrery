@@ -698,10 +698,33 @@ func (project *ProjectRecipes) Isolate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	dir, err := host.MkdirTemp(ctx, "", "proof-probe-")
+	if err != nil {
+		return fmt.Errorf("isolation scratch: %w", err)
+	}
+	isolation, probeErr := project.probeIsolation(ctx, host, dir)
+	if cleanupErr := errors.Join(probeErr, host.RemoveAll(context.WithoutCancel(ctx), dir)); cleanupErr != nil {
+		return cleanupErr
+	}
+	project.Isolation = isolation
+	project.Sandbox = func(pin proof.Pin, root, artifacts string) ([]string, error) {
+		if pin.Host != project.Pin.Host || !filepath.IsAbs(root) || !filepath.IsAbs(artifacts) {
+			return nil, proof.ErrForbidden
+		}
+		return []string{testRunShellPath, recipeShellFlags, `exec "$@"`, "reporter"}, nil
+	}
+	return nil
+}
+
+func (project *ProjectRecipes) probeIsolation(
+	ctx context.Context,
+	host hostexec.Host,
+	dir string,
+) (*proof.ChildIsolation, error) {
 	raw, err := host.Command(
 		ctx,
 		hostexec.CommandCall{
-			Dir: "/",
+			Dir: dir,
 			Argv: []string{
 				testRunShellPath,
 				recipeShellFlags,
@@ -710,12 +733,12 @@ func (project *ProjectRecipes) Isolate(ctx context.Context) error {
 		},
 	)
 	if err != nil {
-		return fmt.Errorf("host isolation configuration: %w", err)
+		return nil, fmt.Errorf("host isolation configuration: %w", err)
 	}
 	launcher, digest, ok := strings.Cut(string(raw), "\n")
 	if !ok || !filepath.IsAbs(launcher) || filepath.Clean(launcher) != launcher || filepath.Base(launcher) != "bwrap" ||
 		len(digest) != sha256.Size*2 {
-		return fmt.Errorf(
+		return nil, fmt.Errorf(
 			"host %s has no authorized absolute bubblewrap launcher: %w",
 			project.Pin.Host,
 			proof.ErrUnavailable,
@@ -723,15 +746,15 @@ func (project *ProjectRecipes) Isolate(ctx context.Context) error {
 	}
 	data, err := host.ReadRooted(ctx, filepath.Dir(launcher), "bwrap")
 	if err != nil {
-		return fmt.Errorf("measure bubblewrap: %w", err)
+		return nil, fmt.Errorf("measure bubblewrap: %w", err)
 	}
 	if fmt.Sprintf("%x", sha256.Sum256(data)) != digest {
-		return proof.ErrIntegrity
+		return nil, proof.ErrIntegrity
 	}
 	if _, err = host.Command(
 		ctx,
 		hostexec.CommandCall{
-			Dir: "/",
+			Dir: dir,
 			Argv: []string{
 				launcher,
 				"--unshare-all",
@@ -750,16 +773,9 @@ func (project *ProjectRecipes) Isolate(ctx context.Context) error {
 			},
 		},
 	); err != nil {
-		return fmt.Errorf("host %s child isolation unavailable: %w", project.Pin.Host, err)
+		return nil, fmt.Errorf("host %s child isolation unavailable: %w", project.Pin.Host, err)
 	}
-	project.Isolation = &proof.ChildIsolation{Launcher: launcher, SHA256: digest}
-	project.Sandbox = func(pin proof.Pin, root, artifacts string) ([]string, error) {
-		if pin.Host != project.Pin.Host || !filepath.IsAbs(root) || !filepath.IsAbs(artifacts) {
-			return nil, proof.ErrForbidden
-		}
-		return []string{testRunShellPath, recipeShellFlags, `exec "$@"`, "reporter"}, nil
-	}
-	return nil
+	return &proof.ChildIsolation{Launcher: launcher, SHA256: digest}, nil
 }
 
 // WitnessOverlay measures the authorized test blobs before selection. The

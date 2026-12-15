@@ -321,6 +321,13 @@ the reporter launcher. An executable found on a checkout's PATH supplies
 no authority. Missing configuration, mismatched bytes or a denied namespace
 leaves proof work unresolved. The daemon does not provision tools.
 
+On Linux the Home Manager node service exposes the Nix bubblewrap binary
+under its own configuration directory. Its environment file carries the
+digest of that build. The probe uses disposable scratch in the same way
+as discovery and execution. For a fleet node, a temporary directory with
+no explicit parent is created inside the node’s private state directory.
+Explicit paths still pass the normal root checks.
+
 The private request carries the measured launcher so an older dispatcher
 that rejects unknown fields refuses the invocation. The reviewed reporter
 runs outside the child namespace. Discovery, launch recheck and execution
