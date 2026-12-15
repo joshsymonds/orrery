@@ -12,6 +12,7 @@ import (
 func TestResumeHistorySuppressesAppliedPrompt(t *testing.T) {
 	cfg := config()
 	cfg.Resume = "th"
+	cfg.ReconcileHistory = true
 	const history = `"thread":{"id":"th","turns":[{"id":"t0","status":"completed","items":[{"type":"userMessage","clientId":"p1","id":"o1"},{"type":"agentMessage","text":"an earlier answer","id":"o2"}]}]}`
 	p := held(t, strings.Replace(boot, `"thread":{"id":"th"}`, history, 1))
 	d, err := codex.New(t.Context(), p, cfg)
@@ -23,8 +24,8 @@ func TestResumeHistorySuppressesAppliedPrompt(t *testing.T) {
 	if len(identity.Events) != 1 {
 		t.Fatalf("historical turn emitted as live: %v", identity.Events)
 	}
-	if field(t, p.write(t, 2, "codex:thread"), "params")["excludeTurns"] == true {
-		t.Error("resume explicitly suppresses dedup history")
+	if field(t, p.write(t, 2, "codex:thread"), "params")["excludeTurns"] != true {
+		t.Error("resume requested unbounded history")
 	}
 	d.ExpectPrompt("p1")
 	must(t, d.Prompt("p1", "already there"))

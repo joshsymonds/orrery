@@ -3147,7 +3147,8 @@ func (sp spawnSpec) launchSpec(id, dir string) holderhost.Spec {
 		model = ""
 	}
 	return holderhost.Spec{
-		Harness: sp.harness, ReadOnly: sp.readOnly,
+		ReconcileHistory: len(sp.carried) != 0,
+		Harness:          sp.harness, ReadOnly: sp.readOnly,
 		Session:            id,
 		Dir:                dir,
 		Resume:             sp.threadID,

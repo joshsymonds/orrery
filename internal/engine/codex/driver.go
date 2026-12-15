@@ -16,6 +16,7 @@ const (
 	initializeID  = "codex:initialize"
 	initializedID = "codex:initialized"
 	threadID      = "codex:thread"
+	threadParam   = "threadId"
 )
 
 // Driver owns one app-server connection and a single thread on it. The reader owns
@@ -38,6 +39,7 @@ type Driver struct {
 	thread, model string
 	replaying     bool
 	heldThread    bool
+	history       historyScan
 
 	mu               sync.Mutex
 	open             map[string]string // write id to submission method; empty until the send starts
@@ -185,7 +187,7 @@ func (d *Driver) setup(ctx context.Context, offset int64) ([]session.Line, error
 		return nil, errors.New("codex: invalid output schema")
 	}
 	var buffered []session.Line
-	for d.thread == "" && !d.cfg.Drain {
+	for (d.thread == "" || d.history.pending) && !d.cfg.Drain {
 		if err := d.handshake(); err != nil {
 			return nil, err
 		}
@@ -200,6 +202,9 @@ func (d *Driver) setup(ctx context.Context, offset int64) ([]session.Line, error
 }
 
 func (d *Driver) handshake() error {
+	if d.history.pending {
+		return d.requestHistory()
+	}
 	if !d.initialized {
 		return d.rpc(
 			initializeID,
@@ -224,34 +229,13 @@ func (d *Driver) handshake() error {
 	method := "thread/start"
 	if d.cfg.Resume != "" {
 		method = "thread/resume"
-		params["threadId"] = d.cfg.Resume
+		params[threadParam] = d.cfg.Resume
+		params["excludeTurns"] = true
 	}
 	return d.rpc(threadID, threadID, method, params)
 }
 
 const userMessage = "userMessage"
-
-type historyTurn struct {
-	Items []struct {
-		Type     string `json:"type"`
-		ClientID string `json:"clientId"`
-	} `json:"items"`
-}
-
-// A cold resume has a new holder, so only the thread's native history can
-// prove that an earlier clientUserMessageId already reached Codex. Do not
-// re-emit old events or old usage.
-func (d *Driver) remember(turns []historyTurn) {
-	d.writeMu.Lock()
-	defer d.writeMu.Unlock()
-	for _, past := range turns {
-		for _, value := range past.Items {
-			if value.Type == userMessage && value.ClientID != "" {
-				d.written[value.ClientID] = true
-			}
-		}
-	}
-}
 
 func (d *Driver) bootstrap(id string, msg envelope) ([]session.Event, error) {
 	if msg.Error != nil {
@@ -287,7 +271,12 @@ func (d *Driver) bootstrap(id string, msg envelope) ([]session.Event, error) {
 	if reply.Model == "" {
 		return nil, errors.New("codex: missing thread model")
 	}
-	d.remember(reply.Thread.Turns)
+	for _, past := range reply.Thread.Turns {
+		for _, value := range past.Items {
+			d.remember(value)
+		}
+	}
+	d.history.pending = d.cfg.Resume != "" && d.cfg.ReconcileHistory && len(reply.Thread.Turns) == 0
 	d.thread, d.model = reply.Thread.ID, reply.Model
 	return []session.Event{
 		session.Started{SessionID: d.thread, Model: d.model, PermissionMode: reply.Sandbox.Type},
@@ -345,6 +334,8 @@ func (d *Driver) translate(offset int64, raw []byte) (session.Line, error) {
 		line.Events = d.notification(msg, raw)
 	case (id == initializeID || id == threadID) && d.thread == "":
 		line.Events, err = d.bootstrap(id, msg)
+	case id == threadID && d.history.pending:
+		err = d.readHistory(msg)
 	case id != "":
 		line.Events = d.response(id, msg, raw)
 	default:

@@ -26,7 +26,8 @@ import (
 // CodexConfig is the controller's thread and turn configuration, shared by launch and readoption.
 func CodexConfig(spec Spec) codex.Config {
 	return codex.Config{
-		Dir: spec.Dir, Resume: spec.Resume, Model: spec.Model, Effort: spec.Effort,
+		ReconcileHistory: spec.ReconcileHistory,
+		Dir:              spec.Dir, Resume: spec.Resume, Model: spec.Model, Effort: spec.Effort,
 		Instructions: spec.AppendSystemPrompt, Schema: spec.Schema, Step: spec.Step, ReadOnly: spec.ReadOnly,
 		Tools: spec.Tools, DisallowedTools: spec.DisallowedTools,
 	}

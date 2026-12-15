@@ -76,6 +76,8 @@ var _ Gone = (*holder.Gone)(nil)
 // an explicit empty list allows no tools. A harness that cannot enforce a policy refuses the launch.
 // Step selects the restricted MCP server. ReadOnly selects Codex's read-only sandbox.
 type Spec struct {
+	// ReconcileHistory asks the controller to check carried prompts against the saved Codex thread.
+	ReconcileHistory   bool
 	Harness            string
 	ReadOnly           bool
 	Session            string
