@@ -111,7 +111,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
     const reveal = (event: Event) => {
       const target = event.target;
       if (!(target instanceof HTMLElement) || !target.matches(".reader,.inbox-rows,.dt-popup,.dt-flow")) return;
-      target.dataset.scrolling = "";
+      if (target.dataset.scrolling === undefined) target.dataset.scrolling = "";
       window.clearTimeout(timers.get(target));
       timers.set(target,window.setTimeout(() => {
         delete target.dataset.scrolling;
@@ -130,7 +130,16 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
   const [active, focus] = useState(true);
   const bridge = session.bridge;
   const controls = useMemo(() => connectTabs(bridge, draw, report, focus), [bridge]);
-  useLayoutEffect(() => controls.start(), [controls]);
+  useLayoutEffect(() => {
+    const stop = controls.start();
+    window.addEventListener("pagehide", controls.flush);
+    window.addEventListener("blur", controls.flush);
+    return () => {
+      window.removeEventListener("pagehide", controls.flush);
+      window.removeEventListener("blur", controls.flush);
+      stop();
+    };
+  }, [controls]);
   const saved = snapshot?.windows.find(win => win.id === bridge.scope.window);
   // Only the pane renderer needs a selected view. The strip, host, recent
   // list and incoming transfers all see the actual empty window.
@@ -138,6 +147,8 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
   const initialHome = useMemo(() => empty ? newTab({kind:"inbox"}, []) : undefined, [empty]);
   const [editedHome, setHome] = useState<Tab>();
   const home = initialHome && editedHome?.id === initialHome.id ? editedHome : initialHome;
+  const openTab = useMemo(() => (row: AppInputs["rows"][number], where: "background" | "window") =>
+    void controls.open(rowTarget(row), where, {home}), [controls, home]);
   const w = saved && home ? {...saved, tabs:[home], selected:home.id} : saved;
   const selected = w?.tabs.find(t => t.id === w.selected);
   // Tab order is independent of which tab the owner was just reading.
@@ -177,12 +188,12 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
   const editHome = home && ((edit: (tab: Tab) => Tab) =>
     setHome(previous => edit(previous?.id === home.id ? previous : home)));
   let navigation: StripProps["navigation"];
-  const content = w.tabs.map(tab => <div class="dt-view" data-split={tab.panes.length === 2 || undefined} key={tab.id} hidden={tab !== selected}
+  const content = w.tabs.map(tab => <div class="dt-view" data-split={tab.panes.length === 2 || undefined} key={tab.id} hidden={tab !== selected} inert={tab !== selected}
     style={{"--split":tab.divider*100+"%", "--tab-color":tab.accent}}>
     {tab.panes.map(pane => {
       const owns = active && selected === tab && pane.id === tab.selectedPane;
       const owner = owns ? {window:w.id, tab:tab.id, pane:pane.id, selection:selection.current.number} : null;
-      const update = (change: (p: Pane) => void) => {
+      const update = (change: (p: Pane) => void, field?: "draft" | "anchor") => {
         if (editHome) {
           editHome(tab => {
             const next = structuredClone(tab);
@@ -191,10 +202,12 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
           });
           return;
         }
-        void controls.edit(win => {
+        const edit: Parameters<typeof controls.edit>[0] = win => {
           const current = win.tabs.find(t => t.id === tab.id)?.panes.find(p => p.id === pane.id);
           if (current && JSON.stringify(current.target) === JSON.stringify(pane.target)) change(current);
-        });
+        };
+        if (field) controls.save(field + ":" + pane.id, edit);
+        else void controls.edit(edit);
       };
       const result = (session.restore ?? resolve)(pane, app);
       const row = result.availability === "ready" ? result.row : undefined;
@@ -299,8 +312,8 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
           session.onDelivery?.(event);
           if (event.phase === "accepted") update(p => { if (p.draft === sent) p.draft = ""; });
         },
-        onReading: anchor => update(p => { p.anchor = anchor; }),
-        onDraft: draft => update(p => { p.draft = draft; }),
+        onReading: anchor => update(p => { p.anchor = anchor; }, "anchor"),
+        onDraft: draft => update(p => { p.draft = draft; }, "draft"),
       };
       views.push(view);
       const flex = tab.panes.length === 1 ? 1 : pane === tab.panes[0] ? tab.divider : 1 - tab.divider;
@@ -321,11 +334,11 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
       if (current?.panes.length === 2) current.divider = value;
     })} />}
   </div>);
-  return <TabActions.Provider value={(row, where) => void controls.open(rowTarget(row), where, {home})}>
+  return <TabActions.Provider value={openTab}>
     <div ref={root} class="dt-workspace" data-active={active} style={{"--dt-size": textSize.value + "px"}}>
       {renderTabStrip({...session,app,window:saved,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize,usageRef:setUsageSlot})}
       {warning}
-      {content}
+      <div class="dt-stage">{content}</div>
     </div>
   </TabActions.Provider>;
 }

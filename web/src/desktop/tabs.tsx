@@ -101,9 +101,40 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
   let state: Workspace;
   let pending = Promise.resolve();
   const own = () => state.windows.find(w => w.id === bridge.scope.window)!;
-  function enqueue(action: () => Promise<void>) {
+  // Persist the first edit immediately. During a burst only the newest draft and
+  // reading position per pane matter. Never put a backlog of obsolete disk writes
+  // ahead of a gesture, and drain pending edits before a move or window close.
+  const saves = new Map<string, Edit>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function queue(action: () => Promise<void>) {
     pending = pending.then(action).catch(() => report("Window update failed. Check the connection and try again."));
     return pending;
+  }
+  function flush() {
+    if (!saves.size) return;
+    const edits = Array.from(saves.values());
+    saves.clear();
+    void queue(() => update((win, current) => {
+      for (const edit of edits) edit(win, current);
+    }));
+  }
+  function save(key: string, edit: Edit) {
+    saves.set(key, edit);
+    if (timer !== undefined) return;
+    queueMicrotask(flush);
+    const checkpoint = () => {
+      if (!saves.size) {
+        timer = undefined;
+        return;
+      }
+      flush();
+      timer = setTimeout(checkpoint, 150);
+    };
+    timer = setTimeout(checkpoint, 150);
+  }
+  function enqueue(action: () => Promise<void>) {
+    flush();
+    return queue(action);
   }
   async function send(command: Payload) {
     const request = uid();
@@ -172,8 +203,14 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     start() {
       const unsubscribe = bridge.subscribe(receive);
       void enqueue(async () => { await hello(); });
-      return unsubscribe;
+      return () => {
+        clearTimeout(timer);
+        timer = undefined;
+        flush();
+        unsubscribe();
+      };
     },
+    save, flush,
     edit: (edit: Edit) => enqueue(() => update(edit)),
     title: (title: string) => enqueue(async () => { await send({ kind: "title", title }); }),
     newWindow: () => enqueue(async () => { await createWindow(); }),

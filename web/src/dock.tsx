@@ -137,7 +137,7 @@ export function Dock(props: {
   hostEntry?: HostEntry; // the row's host as the page holds it, judged offline at now or not
   pull: (() => Promise<string>) | null; // null: no pull for this row (sessions)
   newPromptId: () => string;
-  inputRef?: Ref<HTMLTextAreaElement>; // the page focuses it on `i`
+  inputRef?: Ref<HTMLTextAreaElement>; // the page focuses the selected conversation
   register?: (handle: DockHandle | null) => void; // gets the handle while mounted, and null once unmounted
   queued?: WaitingMessage[]; // the row's waiting and canceled messages, oldest first; none drawn when absent
   sessionQueue?: QueuedMessage[]; // the session's queued messages, oldest first; none drawn when absent
@@ -187,14 +187,32 @@ export function Dock(props: {
   const line = stateLine(facts, now);
   const narrow = !window.matchMedia(deskQuery).matches;
   const { desktop } = props;
-  const [text, setText] = useState(desktop?.pane.draft ?? "");
-  const saved = useRef(text);
-  useLayoutEffect(() => {
-    if (desktop && saved.current !== text) {
-      saved.current = text;
-      desktop.onDraft(text);
-    }
-  }, [desktop, text]);
+  // Native input already updates the textarea. Keep its current value for
+  // sends and parent redraws without rebuilding the dock on each keystroke.
+  const draft = useRef(desktop?.pane.draft ?? "");
+  const [edit, redraw] = useState(0);
+  const record = (value: string) => {
+    if (draft.current === value) return;
+    draft.current = value;
+    desktop?.onDraft(value);
+  };
+  const setText = (next: string | ((current: string) => string)) => {
+    if (!mounted.current) return;
+    const value = typeof next === "string" ? next : next(draft.current);
+    if (draft.current === value && !caret.current) return;
+    record(value);
+    redraw(n => n + 1);
+  };
+  const scrollFrame = useRef<number>();
+  const followCaret = (box: HTMLTextAreaElement, composing: boolean) => {
+    if (scrollFrame.current !== undefined) window.cancelAnimationFrame(scrollFrame.current);
+    scrollFrame.current = undefined;
+    if (composing || box.selectionStart !== box.value.length) return;
+    scrollFrame.current = window.requestAnimationFrame(() => {
+      scrollFrame.current = undefined;
+      if (box.isConnected && box.selectionStart === box.value.length) box.scrollTop = box.scrollHeight;
+    });
+  };
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [local, setLocal] = useState<LocalQueued[]>([]);
@@ -223,6 +241,7 @@ export function Dock(props: {
   useLayoutEffect(
     () => () => {
       mounted.current = false;
+      if (scrollFrame.current !== undefined) window.cancelAnimationFrame(scrollFrame.current);
     },
     [],
   );
@@ -260,7 +279,7 @@ export function Dock(props: {
       // A programmatic newline bypasses native caret scrolling.
       if (at === box.value.length) box.scrollTop = box.scrollHeight;
     }
-  }, [text]);
+  }, [edit]);
 
   // A turn that ends takes the messages sent during it off the queue.
   useLayoutEffect(() => {
@@ -315,10 +334,10 @@ export function Dock(props: {
   // nudgeStep sends a step's text as a nudge, once. A refused nudge keeps the draft. A nudge whose outcome is unknown
   // keeps it too, and Enter sends that text no more until it changes.
   async function nudgeStep(): Promise<void> {
-    if (inFlight.current || text.trim() === "" || text === unknownText.current) {
+    const sent = draft.current;
+    if (inFlight.current || sent.trim() === "" || sent === unknownText.current) {
       return;
     }
-    const sent = text;
     inFlight.current = true;
     clearLines();
     try {
@@ -364,11 +383,11 @@ export function Dock(props: {
       await nudgeStep();
       return;
     }
-    if (inFlight.current || text.trim() === "") {
+    const sent = draft.current;
+    if (inFlight.current || sent.trim() === "") {
       return;
     }
     flash();
-    const sent = text;
     // The message sent: the draft, led by the About while one is shown, so what is recorded as sending, what is drawn
     // above the box and what is sent are the same text.
     const message = shownAbout !== null && aboutId !== undefined ? aboutMessage({ id: aboutId, text: shownAbout }, sent) : sent;
@@ -710,10 +729,10 @@ export function Dock(props: {
             ref={inputRef}
             placeholder={placeholder(facts, narrow)}
             rows={1}
-            value={text}
+            value={draft.current}
             onInput={({currentTarget: box, isComposing}) => {
-              setText(box.value);
-              if (!isComposing && box.selectionStart === box.value.length) box.scrollTop = box.scrollHeight;
+              record(box.value);
+              followCaret(box, isComposing);
             }}
             onKeyDown={onKeyDown}
             onFocus={() => setFocused(true)}

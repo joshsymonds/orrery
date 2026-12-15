@@ -280,6 +280,19 @@ async function withRerenderableDock(
   }
 }
 
+test("Immediate Enter reads the last native input even before a redraw", () => {
+  const sent: string[] = [];
+  return withDock({ send: async text => { sent.push(text); } }, async box => {
+    await act(async () => {
+      box.value = "last character";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    assert.deepEqual(sent, ["last character"]);
+    assert.equal(box.value, "");
+  });
+});
+
 test("Enter sends the text once with a prompt id and clears the box on success", async () => {
   const calls: { text: string; promptId: string }[] = [];
   await withDock(

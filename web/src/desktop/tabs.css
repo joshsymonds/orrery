@@ -12,7 +12,14 @@
   font:var(--o-type-body);
 }
 .dt-workspace .panes[data-inbox="list"] { grid-template-columns:minmax(0,1fr); }
-.dt-view:not([hidden]) { display:flex; flex:1; min-height:0; }
+/* Retain each open transcript's layout at the workspace size. Switching tabs
+   can then reveal the existing rows without laying out all their text again. */
+.dt-stage {
+  flex:1; min-height:0; display:grid;
+  grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr);
+}
+.dt-view { display:flex; grid-area:1 / 1; min-width:0; min-height:0; }
+.dt-view[hidden] { display:flex; visibility:hidden; pointer-events:none; }
 .dt-pane { min-width:0; height:100%; overflow:hidden; }
 .dt-bar {
   position:relative; z-index:5; display:flex; align-items:center; gap:5px; padding:0 10px;

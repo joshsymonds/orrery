@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentType } from "preact";
 import { DesktopContext, type AppInputs, type ViewContext } from "./context";
 import { durableSession, rowTarget } from "./contracts";
@@ -40,18 +40,25 @@ function Retained({ view, app, Page, focus }: {
     entry: row.kind === "session" ? { kind: "session" as const, id: row.id }
       : { kind: "pane" as const, host: row.host, pane: row.id },
   } : view.history.address;
+  // A hidden page keeps its stream, local state and DOM. Do not fan every
+  // clock tick, list refresh and unrelated tab change through its entire tree.
+  // Resolve identity above on every draw so replacement or removal still
+  // tears down the old stream. Reapply all current inputs on selection.
+  const identity = JSON.stringify([tab.copy, pane.id, durableSession(target), row?.key]);
+  const page = useMemo(() => (
+    <DesktopContext.Provider value={live}>
+      <Page key={identity}
+        {...app} focus={focus} onTargetChanged={() => {
+          invalidate(latest.current.rows);
+          latest.current.onRetry?.();
+        }} address={address} onAddress={active ? view.history.onAddress : undefined}
+        onViewing={active ? app.onViewing : undefined} restoredRow={row ?? undefined} />
+    </DesktopContext.Provider>
+  ), [visible ? view : null, visible ? app : null, identity, app.clients, Page, focus]);
   return (
-    <div hidden={!visible} style={{ display: visible ? "contents" : "none" }}
+    <div hidden={!visible} style={{ display: "contents" }}
       ref={node => { if (node) node.inert = !visible; }} data-retained={pane.id}>
-      {row || target.kind === "inbox" ?
-        <DesktopContext.Provider value={live}>
-          <Page key={JSON.stringify([tab.copy, pane.id, durableSession(target), row?.key])}
-            {...app} focus={focus} onTargetChanged={() => {
-              invalidate(latest.current.rows);
-              latest.current.onRetry?.();
-            }} address={address} onAddress={active ? view.history.onAddress : undefined}
-            onViewing={active ? app.onViewing : undefined} restoredRow={row ?? undefined} />
-        </DesktopContext.Provider> :
+      {row || target.kind === "inbox" ? page :
         <section role="status">
           {resolution.availability === "pending" ? "Looking for conversation…" : "Conversation unavailable"}
           <button type="button" onClick={app.onRetry}>Try again</button>

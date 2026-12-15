@@ -265,7 +265,12 @@ export function Reader({
   // change the observer has not reported yet is not in that reading, so the observer follows it.
   const usesWindow = () => !desktop && !window.matchMedia(pagingQuery).matches;
   const scrollBox = () => root.current && (usesWindow() ? document.documentElement : root.current);
-  const element = scrollBox();
+  const visible = !desktop || desktop.window.selected === desktop.tab.id;
+  // Reading layout while a tab is being revealed forces the browser to lay
+  // out the whole transcript mid-render. Only a changed transcript needs a
+  // pre-render measurement. The resize observer handles a newly visible box.
+  const previousConversation = useRef<Conversation | null>(null);
+  const element = visible && previousConversation.current !== conversation ? scrollBox() : null;
   const followRender = pinned.current && element !== null && distanceFromBottom(element) <= nearBottomPixels;
   const before = element === null ? null : { top: element.scrollTop, height: element.scrollHeight };
   const opening = conversation !== null && !drewConversation.current;
@@ -282,7 +287,6 @@ export function Reader({
   // Use the same stable item identities as the backscroll renderer. While
   // paging to a saved item, ignore scroll events caused by layout itself.
   const pendingAnchor = useRef(desktop?.pane.anchor);
-  const visible = !desktop || desktop.window.selected === desktop.tab.id;
   // Each render has a new set of transcript rows. Reuse it across scroll events and only measure
   // the rows needed to locate the first visible entry, even after many pages of backscroll.
   let entries: NodeListOf<HTMLElement> | undefined;
@@ -341,6 +345,8 @@ export function Reader({
     return true;
   };
   useLayoutEffect(() => {
+    const changed = previousConversation.current !== conversation;
+    previousConversation.current = conversation;
     const previous = shownKeys.current;
     shownKeys.current = keys;
     drewConversation.current = conversation !== null;
@@ -375,17 +381,14 @@ export function Reader({
     } else if (opening || followRender) {
       reader.scrollTop = reader.scrollHeight;
     }
-    askOlder();
+    if (changed) askOlder();
   });
   // A size change that no render reports moves the bottom too: the composer area above or below the reader changes the
-  // reader's own box, and a row grows as its content does, when a fold opens in it. The observer watches what this
-  // render drew, so it is made again on each render, and the previous one is disconnected before the next is made and
-  // when the reader unmounts.
+  // reader's own box, and a row grows as its content does, when a fold opens in it. Observe a new set of rows
+  // when the transcript changes. Clock ticks and unrelated workspace updates leave the observer intact.
   useLayoutEffect(() => {
     const reader = root.current;
-    if (reader === null) {
-      return;
-    }
+    if (!reader || !visible) return;
     const sizes = new ResizeObserver(() => {
       if (pinned.current && visible && !reader.closest("[hidden], [inert]")) {
         const box = scrollBox();
@@ -396,10 +399,8 @@ export function Reader({
     for (const row of reader.children) {
       sizes.observe(row);
     }
-    return () => {
-      sizes.disconnect();
-    };
-  });
+    return () => sizes.disconnect();
+  }, [visible, conversation, open, asking, answered?.after, sending.length, find?.query, trouble.older, trouble.failing]);
   // The page holds the handle while the reader is mounted. It is made again on each render, so page asks with the
   // older-items flag and callback that render drew, and null is passed before each new handle and once unmounted.
   useLayoutEffect(() => {

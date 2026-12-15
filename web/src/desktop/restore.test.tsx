@@ -65,7 +65,7 @@ test("DesktopRestore atomic state", async t => {
   await assert.rejects(first.compareAndSwap(profile, 1, { ...next, revision: 2 }));
 });
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, next?: Promise<void>) {
   mockTimers(t, ["Date", "setTimeout", "setInterval"]);
   const win = installTestDom();
   win.innerWidth = 1200;
@@ -88,6 +88,12 @@ function fixture(t: TestContext) {
     yield create(SessionsWatchConversationResponseSchema, {
       transcript: request.id, seq: 1n, items: [{ kind: "prompt", text: "warm transcript", time: 1n }],
     });
+    if (next) {
+      await next;
+      yield create(SessionsWatchConversationResponseSchema, {
+        transcript: request.id, seq: 2n, items: [{ kind: "reply", text: "background update", time: 2n }],
+      });
+    }
     if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
   };
   const tabs = [tab("one"), tab("two")];
@@ -192,6 +198,22 @@ test("DesktopRestore paint before response", async t => {
   await draw(0);
   assert.ok(input() === box);
   assert.match(root.querySelector("[data-retained=one] .reader")!.textContent!, /warm transcript/);
+  assert.equal(streams.length, 2);
+});
+
+test("Hidden streams stay warm and draw their latest messages on selection", async t => {
+  let send!: () => void;
+  const next = new Promise<void>(resolve => { send = resolve; });
+  const { root, streams, draw } = fixture(t, next);
+  await draw(0);
+  await draw(1);
+  const text = (id: string) => root.querySelector("[data-retained=" + id + "] .reader")!.textContent!;
+  await act(async () => { send(); await next; });
+  await draw(1);
+  assert.doesNotMatch(text("one"), /background update/);
+  assert.match(text("two"), /background update/);
+  await draw(0);
+  assert.match(text("one"), /background update/);
   assert.equal(streams.length, 2);
 });
 

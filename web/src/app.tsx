@@ -482,7 +482,13 @@ function LiveApp({
   // The row the palette answered, which the cursor moves to once the loaded rows hold it: the pane Picker.Run
   // answered, or the session Control.Start started.
   const [pending, setPending] = useState<PendingTarget | null>(null);
-  const [stream, setStream] = useState<Stream | null>(null);
+  // Keep the stream running behind a hidden tab, but only reconcile the
+  // transcript when it can be seen. Selection renders the latest value.
+  const showing = useRef(true);
+  showing.current = !desktop || desktop.window.selected === desktop.tab.id;
+  const latestStream = useRef<Stream | null>(null);
+  const [, refreshStream] = useState<Stream>();
+  const stream = latestStream.current;
   // The rows the cursor has rested on, each with its own composer, so a draft waits where it was typed. A row stays
   // here while it is missing from the list, as it is for a poll whose list call failed, so its draft is not lost.
   const [visited, setVisited] = useState<Row[]>([]);
@@ -687,25 +693,25 @@ function LiveApp({
   // The open entry the inbox keeps drawn though a list answer archived or ended it, by key, or "" when none. The inbox
   // reads it as unarchived and not ended, in its old place; the Archived view lists it as the answer says.
   const keptKey = heldOpenKey(drawnOpen.current, cursor.key, view, rows, epics, rowMarks, epicMarks);
-  const shownRows = rows.map((row) =>
+  const shownRows = useMemo(() => rows.map((row) =>
     readAsSeen(
       withRenamed(withRowMark(row.key === keptKey ? { ...row, archived: false, ended: false } : row, rowMarks), renamed),
       seenWritten,
     ),
-  );
+  ), [rows, keptKey, rowMarks, renamed, seenWritten]);
   // The epics as the local archive marks leave them, which the views draw in place of the list's.
   const marked = withEpicMarks(epics, epicMarks);
   // The listed epics, each with the local archive mark applied to its archived field, which the tree places. The open
   // entry a list answer archived reads as unarchived while it is held.
-  const treeEpics = [...epics.listed.values()].map((epic) => {
+  const treeEpics = useMemo(() => [...epics.listed.values()].map((epic) => {
     const mark = epicMarks.get(epic.id);
     const archived = mark ?? (`epic:${epic.id}` === keptKey ? false : epic.archived);
     return archived === epic.archived ? epic : { ...epic, archived };
-  });
+  }), [epics.listed, epicMarks, keptKey]);
   // The tree of the view before the chips and the search narrow it: each project's conversations, with the epics and
   // contracts that hang under them, and each design with the record the app holds of it (round 8, section 4).
   const heldRecords = useMemo(() => recordsHeld(designRecords), [designRecords]);
-  const treeOf = (shown: View, project = buildTree) =>
+  const treeOf = useCallback((shown: View, project = buildTree) =>
     project({
       rows: shownRows,
       epics: treeEpics,
@@ -716,7 +722,7 @@ function LiveApp({
       host: host?.host ?? "",
       sight,
       view: shown,
-    });
+    }), [shownRows, treeEpics, epics.details, contracts, designs, heldRecords, host?.host, sight]);
   // Each design that is not finished is read once, and again when its listing or its conversation's row changes, which is
   // when a step of its stage starts or ends or it asks or is answered: the tree's design blocks draw its running steps and
   // its open questions from its record. A released or set aside design runs and asks nothing, so it is not read for the tree.
@@ -739,10 +745,10 @@ function LiveApp({
       }
     }
   }, [treeDesignKeys, refetchDesign]);
-  const tree = treeOf(view);
+  const tree = useMemo(() => treeOf(view), [treeOf, view]);
   // The rail's tiles come from the inbox's tree whatever view the list shows, so a project keeps its tile and count
   // in the Archived view.
-  const railTree = treeOf("inbox", listProjects);
+  const railTree = useMemo(() => treeOf("inbox", listProjects), [treeOf, listProjects]);
   const list = view === "inbox" ? railTree : tree;
   const counts = countsOf(list);
   // Each project's waiting number over the whole tree, before the chips and the search narrow it: a folded card says it.
@@ -977,7 +983,8 @@ function LiveApp({
           onTargetChanged();
           return;
         }
-        setStream({ key: readerKey, conversation });
+        latestStream.current = { key: readerKey, conversation };
+        if (showing.current) refreshStream(latestStream.current);
         setInterrupts((previous) => withoutTakenOver(previous, readerKey, conversation));
         if (fromDelta) {
           setSendingByRow((previous) => afterDelta(previous, readerKey));

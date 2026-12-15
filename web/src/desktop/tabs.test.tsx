@@ -294,8 +294,29 @@ test("Saving a draft and scroll position leaves retained readers alone", async t
     await flushBridge();
   });
   assert.equal(h.seen.length, renders);
+  assert.equal(h.updates().length, 1, "one save for the whole burst");
   assert.equal(h.panes()[0].draft, "second");
   assert.deepEqual(h.panes()[0].anchor, {entry:"reply",offset:21});
+});
+
+test("Desktop draft and anchor bursts drain before a close, retaining the last edit of each field", async t => {
+  const { state, bridge, commands } = fixture();
+  const controls = connectTabs(bridge, () => {}, assert.fail, () => {});
+  t.after(controls.start());
+  await flushBridge();
+  const tab = state.windows[0].tabs[0];
+  controls.save("draft", w => { w.tabs[0].panes[0].draft = "first"; });
+  await flushBridge();
+  assert.equal(state.windows[0].tabs[0].panes[0].draft, "first");
+  for (let n = 1; n <= 50; n++) {
+    controls.save("anchor", w => { w.tabs[0].panes[0].anchor = {entry:"msg", offset:n}; });
+    controls.save("draft", w => { w.tabs[0].panes[0].draft = "text " + n; });
+  }
+  await controls.edit(w => closeTab(w, tab.id));
+  const saved = state.windows[0].recent.find(t => t.id === tab.id)!.panes[0];
+  assert.equal(saved.draft, "text 50");
+  assert.deepEqual(saved.anchor, {entry:"msg", offset:50});
+  assert.equal(commands.filter(c => c.kind === "update").length, 3);
 });
 
 test("Desktop archive closes just the matching pane, then the last tab returns to Inbox", async t => {
