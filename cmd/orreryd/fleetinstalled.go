@@ -149,6 +149,9 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 	if in.capacity.unavailable == "" {
 		exec.SpotPin = s.pin
 	}
+	if s.Proof != nil {
+		exec.Work = s.Proof.Work
+	}
 	cfg.Owner = routes
 	cfg.Factories = enginehost.FleetFactories{
 		Provider:   in.capacity.Provider,

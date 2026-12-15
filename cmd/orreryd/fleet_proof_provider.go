@@ -80,7 +80,7 @@ func (a spotAuthority) ReadProofOperation(ctx context.Context, id, action string
 	return ProviderRead{At: a.Now(), Class: a.Class.Name, Operation: &spotRecord{id, action, events}}, err
 }
 
-func (p ProofProviderSources) producer(source v1.ProofSource) fleetproof.ObservationProducer {
+func (p ProofProviderSources) producer(sources ...v1.ProofSource) fleetproof.ObservationProducer {
 	return func(ctx context.Context, cut fleetproof.CollectionCut) (fleetproof.ObservationBatch, error) {
 		batch := fleetproof.ObservationBatch{Cut: cut}
 		prefix, err := p.Read(ctx, cut)
@@ -94,10 +94,10 @@ func (p ProofProviderSources) producer(source v1.ProofSource) fleetproof.Observa
 			}
 			binding := prefix.Bindings[read.LaunchID]
 			for _, obs := range trace.project(read, binding, cut.ExerciseID) {
-				if obs.Source != source {
+				if !slices.Contains(sources, obs.Source) {
 					continue
 				}
-				obs.ObservationId = fmt.Sprintf("spot-%d-%d", i, source)
+				obs.ObservationId = fmt.Sprintf("spot-%d-%d", i, obs.Source)
 				obs.Provenance = p.Provenance
 				obs.Observed = timestamppb.New(read.At)
 				batch.Facts = append(batch.Facts, obs)

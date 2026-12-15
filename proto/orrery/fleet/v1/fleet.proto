@@ -1127,6 +1127,7 @@ message FleetReadings {
   google.protobuf.Timestamp execution_start = 12;
   google.protobuf.Timestamp execution_end = 13;
   repeated FleetDeviceUsage devices = 14;
+  string process_scope_id = 15; // Digest of the supervised scope and its incarnation.
 }
 
 message FleetFeedback {

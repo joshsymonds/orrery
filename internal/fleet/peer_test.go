@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
 // legacyFields models an old reader skipping unknown tags. Compare its raw
@@ -67,6 +68,8 @@ func TestFleetR1_PeerRoundTrip(t *testing.T) {
 	}
 	t.Log("new-to-old old-reader skips field 8, build and transport=6 unchanged; unknown field preserved")
 	peer.Features = received.GetFleetFeatures()
+	checkPeer(t, peer, 1, false, "incompatible_transport")
+	peer.Transport = protocol.FleetProtocolVersion
 	checkPeer(t, peer, 1, true, "inactive")
 	t.Log("new-to-new compatible read version=1, inactive execution")
 	peer.Features.ReaderVersions = append(peer.Features.ReaderVersions, 2)

@@ -27,6 +27,7 @@ import (
 // Owner hands off one already connected descriptor to the verified
 // session helper. Only the destination owns the supervisor and its authority.
 type ExecutorConfig struct {
+	Work    WorkObserver
 	Stage   StageTools
 	SpotPin SSHResolver
 	// Publish replaces the standalone append, including during reconciliation.
@@ -81,6 +82,7 @@ func newExecutor(cfg ExecutorConfig, binder fleet.Binder, builder Builder) (*Jou
 	}
 	return NewController(
 		ControllerConfig{
+			Work:        cfg.Work,
 			Stage:       cfg.Stage,
 			Bootstrap:   SessionBootstrap{Busy: cfg.BootstrapBusy},
 			Hooks:       cfg.Hooks,

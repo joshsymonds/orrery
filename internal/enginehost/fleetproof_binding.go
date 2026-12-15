@@ -13,6 +13,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetproof"
+	"github.com/joshsymonds/orrery/internal/fleettransport"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
@@ -55,12 +56,15 @@ type ProofCursor struct {
 	ExerciseID string
 	Freshness  fleet.Freshness
 	Sources    ProofSources
+	Order      ProofOrder
 	Next       func(context.Context, string) (bool, error)
 }
 
 // ProofInstallation is supplied only by the private composition root. Neither
 // the installation records nor the caller can provide a queue or a launcher.
 type ProofInstallation struct {
+	Work       fleettransport.WorkObserver
+	Refusal    func(string, fleet.History) error
 	Plans      []ProofPlan
 	AliasKey   [32]byte
 	Access     func(context.Context, []ProofProcess, []store.GrantRow) (ProofAccess, error)
@@ -262,6 +266,7 @@ func (q *proofBinding) OpenProof(ctx context.Context, ref *v1.FleetScenarioRef, 
 			Deployment: q.install.Deployment,
 			Sealer:     q.install.Sealer,
 			Sources:    cursor.Sources,
+			Order:      cursor.Order,
 			Next:       cursor.Next,
 			Loss:       proofLoss{q, plan},
 		}, nil
@@ -492,6 +497,22 @@ func acknowledge(ack chan error, send func(grants.Event) error, acquire func(fun
 	return err
 }
 
+// Join a refused non-executable stream to its committed ruling.
+func (q *proofBinding) probeResult(ctx context.Context, work ProofWork, result error) error {
+	if q.install.Refusal == nil || !errors.Is(result, grants.ErrRefused) {
+		return result
+	}
+	id := work.Occurrence.RequestID
+	history, err := q.ports.Store.ReadFleetHistory(ctx, id)
+	if err != nil || history.ValidateLinks() != nil || !proto.Equal(history.Request, work.Request) {
+		return fleetproof.ErrUnpublished
+	}
+	if q.install.Refusal(id, history) != nil {
+		return fleetproof.ErrUnpublished
+	}
+	return nil
+}
+
 func (q *proofBinding) Enqueue(ctx context.Context, work ProofWork) error {
 	if _, err := q.Inspect(ctx, work); err != nil {
 		return err
@@ -513,6 +534,7 @@ func (q *proofBinding) Enqueue(ctx context.Context, work ProofWork) error {
 				}
 				return nil
 			}, func(send func(grants.Event) error) error { return q.commands.cfg.Pools.Acquire(probeCtx, req, send) })
+			err = q.probeResult(probeCtx, work, err)
 			if err != nil && !errors.Is(err, grants.ErrClosed) {
 				q.commands.cfg.Logger.ErrorContext(probeCtx, "fleet policy probe ended", "err", err)
 			}

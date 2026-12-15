@@ -484,7 +484,8 @@ func runtimeResult(fence *wire.Fence, state *os.ProcessState) *fleetv1.FleetResu
 func (r *ScopeRuntime) sample(record *scopeRecord, group processGroup) (bool, error) {
 	fence := record.Fence
 	readings := &fleetv1.FleetReadings{AttemptId: fence.AttemptId, Machine: proto.CloneOf(fence.Machine),
-		DeviceIds: record.Devices, Actual: &fleetv1.FleetDimensions{}}
+		ProcessScopeId: outputSHA([]byte(record.ID + "\x00" + record.Incarnation)),
+		DeviceIds:      record.Devices, Actual: &fleetv1.FleetDimensions{}}
 	now := r.clock.Now()
 	if wall := now.Sub(record.Started); wall >= 0 {
 		readings.ExecutionStart = timestamppb.New(record.Started)

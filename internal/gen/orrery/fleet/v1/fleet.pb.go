@@ -5986,6 +5986,7 @@ type FleetReadings struct {
 	ExecutionStart *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=execution_start,json=executionStart,proto3" json:"execution_start,omitempty"`
 	ExecutionEnd   *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=execution_end,json=executionEnd,proto3" json:"execution_end,omitempty"`
 	Devices        []*FleetDeviceUsage    `protobuf:"bytes,14,rep,name=devices,proto3" json:"devices,omitempty"`
+	ProcessScopeId string                 `protobuf:"bytes,15,opt,name=process_scope_id,json=processScopeId,proto3" json:"process_scope_id,omitempty"` // Digest of the supervised scope and its incarnation.
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -6116,6 +6117,13 @@ func (x *FleetReadings) GetDevices() []*FleetDeviceUsage {
 		return x.Devices
 	}
 	return nil
+}
+
+func (x *FleetReadings) GetProcessScopeId() string {
+	if x != nil {
+		return x.ProcessScopeId
+	}
+	return ""
 }
 
 type FleetFeedback struct {
@@ -10824,7 +10832,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\vobservation\x18\x03 \x01(\tR\vobservation\x12:\n" +
 	"\bprogress\x18\x04 \x01(\v2\x1e.orrery.fleet.v1.FleetProgressR\bprogress\x122\n" +
 	"\x05scope\x18\x05 \x01(\v2\x1c.orrery.fleet.v1.FleetSampleR\x05scope\x124\n" +
-	"\x05dumps\x18\x06 \x03(\v2\x1e.orrery.fleet.v1.FleetEvidenceR\x05dumps\"\x8f\x06\n" +
+	"\x05dumps\x18\x06 \x03(\v2\x1e.orrery.fleet.v1.FleetEvidenceR\x05dumps\"\xb9\x06\n" +
 	"\rFleetReadings\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x127\n" +
@@ -10842,7 +10850,8 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x05dumps\x18\v \x03(\v2\x1e.orrery.fleet.v1.FleetEvidenceR\x05dumps\x12C\n" +
 	"\x0fexecution_start\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\x0eexecutionStart\x12?\n" +
 	"\rexecution_end\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\fexecutionEnd\x12;\n" +
-	"\adevices\x18\x0e \x03(\v2!.orrery.fleet.v1.FleetDeviceUsageR\adevicesB\f\n" +
+	"\adevices\x18\x0e \x03(\v2!.orrery.fleet.v1.FleetDeviceUsageR\adevices\x12(\n" +
+	"\x10process_scope_id\x18\x0f \x01(\tR\x0eprocessScopeIdB\f\n" +
 	"\n" +
 	"_wall_usecB\v\n" +
 	"\t_cpu_usecB\x12\n" +

@@ -40,6 +40,7 @@ type ProofController struct {
 		ReadFleetHistory(context.Context, string) (fleet.History, error)
 	}
 	Sources ProofSources
+	Order   ProofOrder
 	Loss    ProofLossOperator
 }
 
@@ -239,6 +240,9 @@ func (c *ProofController) ReadFleetHistory(ctx context.Context, id string) (flee
 	return history, nil
 }
 
+// ProofOrder verifies and restores cross-source journal order in place.
+type ProofOrder func([]*v1.ProofObservation) error
+
 // ProofRead reads the source's durable observations scoped to an exercise,
 // including negative and superseded reports. It must not initiate work.
 type ProofRead func(context.Context, string) ([]*v1.ProofObservation, error)
@@ -274,7 +278,6 @@ func (c *ProofController) Observe(ctx context.Context, id string) ([]*v1.ProofOb
 	if !c.authorized(ctx) {
 		return nil, errProofDenied
 	}
-	var observations []*v1.ProofObservation
 	var streams [][]*v1.ProofObservation
 	var failure error
 	for _, source := range c.Sources.readers() {
@@ -292,6 +295,15 @@ func (c *ProofController) Observe(ctx context.Context, id string) ([]*v1.ProofOb
 		}
 		streams = append(streams, stream)
 	}
+	observations := mergeProofStreams(streams)
+	if c.Order != nil && c.Order(observations) != nil {
+		return nil, fleetproof.ErrUnpublished
+	}
+	return observations, failure
+}
+
+func mergeProofStreams(streams [][]*v1.ProofObservation) []*v1.ProofObservation {
+	var observations []*v1.ProofObservation
 	// Merge acquisition times across sources on recovery. Preserve each
 	// source's order, including any contradictory ordering within a stream.
 	for {
@@ -308,7 +320,7 @@ func (c *ProofController) Observe(ctx context.Context, id string) ([]*v1.ProofOb
 		observations = append(observations, streams[first][0])
 		streams[first] = streams[first][1:]
 	}
-	return observations, failure
+	return observations
 }
 
 // ProofLossOperator is existing operator authority, not a launcher. InterruptIf

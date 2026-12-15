@@ -403,3 +403,27 @@ pins and ordinary approvals, retaining the journaled arrival for reoffers. Recei
 cannot establish deployment. Missing or expired authority denies proof access without
 disabling ordinary commands. This code provisions no login, safety service, installation
 record, price feed or credential and performs no exercise during setup.
+
+## Work observations and recovery
+
+The private installation calls `BindProofCollection` with the controller state, stable alias key,
+approved occurrence IDs, installation validity reader and independent provider and billing producers. Keep the returned
+collection for the controller lifetime. Open the exercise before enqueue. Each external service calls `Notify` with
+its own committed cut when its operation store changes. The adapter checks source, occurrence and cut and freezes
+the returned bytes in the controller log. The installation calls `End` after the last source notification, including
+any unresolved gaps. Cancellation alone leaves collection open.
+
+The restricted owner read checks the deployed endpoint and the existing fixed or agentless custody binding. The
+supervisor measures a process scope identified by a digest of its ID and incarnation. Pulses and the final fenced
+receipt carry this identity. Missing counters stay absent. The controller observes upload completion, destination
+receipts, independently sealed downloads, publication readback, displaced returns and acknowledged removal.
+The report reader checks the exact length and digest before counting test outcomes. Only references and counts enter
+the log. The policy stream can only request a synthetic site-bound relocation. Its refusal joins the committed decline
+without inventing a worker or attempt.
+
+Generation one is empty. Each notification commits a new prefix under the controller's private state directory before
+waking readers. Source reads never consume a prefix. Asking for the next cut acknowledges the current cut. Reopening
+returns the last acknowledged prefix so an interrupted read can repeat safely. Identical observations preserve their
+first IDs and times. Changed facts, failures and pending collection remain visible. A source gap returns the retained
+facts with an incomplete read. An invalid authenticator or a damaged image fails closed. Restore the protected state
+and original key before resuming. Recovery does not resubmit work, launch capacity or repeat an intervention.

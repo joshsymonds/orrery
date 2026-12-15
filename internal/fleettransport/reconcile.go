@@ -146,6 +146,9 @@ func (x *exchange) recoverStage(ctx context.Context, head journalHead) error {
 }
 
 func (x *exchange) observed(ctx context.Context, err error) (Report, error) {
+	if err != nil && x.Report.Residue {
+		x.recordWork(x.Intent, WorkEvent{Interrupted: true, Collected: x.Report.Collection != nil})
+	}
 	if x.completion != nil && x.completion.ObserveFleet(ctx, x.Report) != nil {
 		return x.Report, errors.Join(err, errUnresolvedEffect)
 	}
@@ -317,6 +320,10 @@ func (x *exchange) stream(ctx context.Context, sink Import, reconnect bool) erro
 			if sink.Pulse(ctx, frame.Fence, frame.GetPulse()) != nil {
 				return errReturnIntegrity
 			}
+			x.recordWork(
+				x.Intent,
+				WorkEvent{Pulse: frame.GetPulse(), Cursor: sink.Cursor()},
+			)
 		default:
 			return errReturnIntegrity
 		}
@@ -389,10 +396,12 @@ func (x *exchange) collect(ctx context.Context, receipt *wire.Receipt, sink Impo
 		return x.acknowledge(ctx, digest, false)
 	}
 	if !head.active(x.Grant) {
+		x.recordWork(x.Intent, WorkEvent{Receipt: receipt, Late: true})
 		// Only permanent journal displacement permits disposal, never a
 		// deadline, expiry, validation failure or failed append.
 		return x.acknowledge(ctx, digest, true)
 	}
+	x.recordWork(x.Intent, WorkEvent{Receipt: receipt})
 	return x.importReceipt(ctx, receipt, digest, sink)
 }
 
@@ -451,6 +460,28 @@ func (x *exchange) stage(ctx context.Context, receipt *wire.Receipt, digest stri
 		x.Staged = nil
 		return errReturnIntegrity
 	}
+	if x.cfg.Work[x.key.RequestID] == nil {
+		return nil
+	}
+	return x.recordStage(sink, receipt)
+}
+
+func (x *exchange) recordStage(sink Import, receipt *wire.Receipt) error {
+	event := WorkEvent{Receipt: receipt, Verified: true}
+	if receiver, ok := sink.(*receiving); ok {
+		report := x.Plan.Manifest.Gate.GetReport()
+		for _, artifact := range receipt.Artifacts {
+			if report == "" || artifact.Output.Path != report || artifact.Output.Dump {
+				continue
+			}
+			data, err := receiver.verified(artifact.Evidence, receipt)
+			if err != nil {
+				return errReturnIntegrity
+			}
+			event.Report = data
+		}
+	}
+	x.recordWork(x.Intent, event)
 	return nil
 }
 
