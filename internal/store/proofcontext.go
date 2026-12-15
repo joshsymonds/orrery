@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,10 +28,42 @@ type projectReader interface {
 	ProofProject(context.Context, ChangeRow, *v1.ProofsGetResponse_Identity, string) ([]*contextEntry, error)
 }
 
+type projectKey struct{ change, candidate string }
+
+type projectInput struct {
+	epic       ChangeRow
+	resolution string
+}
+
+type projectPlan struct {
+	reader  projectReader
+	inputs  map[projectKey]projectInput
+	records []string
+}
+
+func (p *projectPlan) matches(other *projectPlan) bool {
+	return slices.Equal(p.records, other.records) && reflect.DeepEqual(p.inputs, other.inputs)
+}
+
+func (p *projectPlan) resolve(ctx context.Context, section string) (map[projectKey][]*contextEntry, error) {
+	results := make(map[projectKey][]*contextEntry, len(p.inputs))
+	for key, input := range p.inputs {
+		head := &v1.ProofsGetResponse_Identity{Candidate: key.candidate, Resolution: input.resolution}
+		entries, err := p.reader.ProofProject(ctx, input.epic, head, section)
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("resolve context: %w", ctx.Err())
+		}
+		if err != nil {
+			return nil, fmt.Errorf("resolve context: %w", err)
+		}
+		results[key] = entries
+	}
+	return results, nil
+}
+
 type contextFacts struct {
 	staleProjects int
 	liveProject   bool
-	projects      map[[2]string][]*contextEntry
 	graph         proofGraph
 	entries       []*contextEntry
 	charged       map[string]bool
@@ -63,9 +96,8 @@ func (view *proofView) contextPage(ctx context.Context, page *v1.ProofsGetRespon
 		return nil, err
 	}
 	facts := contextFacts{
-		projects: make(map[[2]string][]*contextEntry),
-		graph:    proofGraph{tx: view.tx, q: view.q, nodes: map[string]*proof.Record{}},
-		charged:  map[string]bool{},
+		graph:   proofGraph{tx: view.tx, q: view.q, nodes: map[string]*proof.Record{}},
+		charged: map[string]bool{},
 	}
 	for _, row := range rows {
 		record, readErr := view.entry(ctx, row)
@@ -81,6 +113,10 @@ func (view *proofView) contextPage(ctx context.Context, page *v1.ProofsGetRespon
 	}
 	if facts.staleProjects > 0 && !facts.liveProject {
 		return nil, proof.ErrStale
+	}
+	if len(view.projects.inputs) != 0 && view.results == nil {
+		// Focus and continuation digests require the complete page.
+		return page, nil
 	}
 	return view.contextSlice(page, facts.entries)
 }
@@ -272,18 +308,22 @@ func (f *contextFacts) project(
 	if !ok {
 		return nil
 	}
-	// The transaction fixes epic inputs and the page fixes the section. Each
-	// receiver still goes through authority checks and receives its own entry.
-	key := [2]string{epic.ID, consumer.Scope.Candidate}
-	entries, found := f.projects[key]
-	if !found {
-		entries, err = view.projectEntries(ctx, reader, epic, key[1], section)
-		if err != nil {
-			return err
-		}
-		f.projects[key] = entries
+	// Deduplicate Git work, but bind every live receiver to the read.
+	key := projectKey{epic.ID, consumer.Scope.Candidate}
+	plan := &view.projects
+	if plan.inputs == nil {
+		plan.reader = reader
+		plan.inputs = make(map[projectKey]projectInput)
 	}
-	for _, entry := range entries {
+	plan.records = append(plan.records, recordID)
+	if _, found := plan.inputs[key]; !found {
+		input, inputErr := view.projectInput(ctx, epic, key.candidate)
+		if inputErr != nil {
+			return inputErr
+		}
+		plan.inputs[key] = input
+	}
+	for _, entry := range view.results[key] {
 		clone := proto.CloneOf(entry)
 		clone.Consumer = consumer
 		f.entries = append(f.entries, clone)
@@ -291,20 +331,20 @@ func (f *contextFacts) project(
 	return nil
 }
 
-func (view *proofView) projectEntries(
-	ctx context.Context,
-	reader projectReader,
-	epic ChangeRow,
-	candidate, section string,
-) ([]*contextEntry, error) {
-	head := &v1.ProofsGetResponse_Identity{Candidate: candidate}
+func (view *proofView) projectInput(ctx context.Context, epic ChangeRow, candidate string) (projectInput, error) {
+	// Pass only the anchors and declarations we revalidate. Unrelated changes
+	// such as a new activity timestamp must not invalidate a comparison.
+	input := projectInput{epic: ChangeRow{
+		ID: epic.ID, Repository: epic.Repository, Host: epic.Host,
+		Base: epic.Base, StoredBase: epic.StoredBase, Gates: epic.Gates, DoneGates: epic.DoneGates,
+	}}
 	rounds, err := readIntegrateRounds(ctx, view.q, epic.ID)
 	if err != nil {
-		return nil, err
+		return projectInput{}, err
 	}
 	for _, round := range rounds {
-		if round.Head == head.Candidate {
-			head.Resolution += fmt.Sprintf(
+		if round.Head == candidate {
+			input.resolution += fmt.Sprintf(
 				"T%d round %d %s: %s\n",
 				round.Task,
 				round.Round,
@@ -313,11 +353,7 @@ func (view *proofView) projectEntries(
 			)
 		}
 	}
-	entries, err := reader.ProofProject(ctx, epic, head, section)
-	if err != nil {
-		return nil, fmt.Errorf("resolve context: %w", err)
-	}
-	return entries, nil
+	return input, nil
 }
 
 func (f *contextFacts) add(section string, record *proof.Record, consumer *proofConsumer) {

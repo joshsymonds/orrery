@@ -39,6 +39,8 @@ type proofView struct {
 	root                    *proofScope
 	high, runs, offset      int64
 	snapshot, contextDigest string
+	projects                projectPlan
+	results                 map[projectKey][]*contextEntry
 }
 
 func checkProofAccess(ctx context.Context, access proof.Access, scope *proofScope, out *proofOutput) error {
@@ -51,7 +53,9 @@ func checkProofAccess(ctx context.Context, access proof.Access, scope *proofScop
 	return nil
 }
 
-// ReadProofs resolves the root and the page in a single SQLite read transaction. Tokens never grant access.
+// ReadProofs authorizes and resolves a page in one read transaction. When the
+// page needs Git, release the reader before calling the fleet (dispatch itself
+// needs a reader), then rebuild the page with fresh authority at the same fence.
 func (s *Store) ReadProofs(
 	ctx context.Context,
 	access proof.Access,
@@ -63,11 +67,34 @@ func (s *Store) ReadProofs(
 	if err := proofSelectors(req); err != nil {
 		return nil, err
 	}
+	first := proofView{proofReadConfig: s.proofReads, access: access, req: req}
+	page, err := s.readProofPage(ctx, &first)
+	if err != nil || len(first.projects.inputs) == 0 {
+		return page, err
+	}
+	results, err := first.projects.resolve(ctx, req.GetContext().Section)
+	if err != nil {
+		return nil, err
+	}
+	next := proofView{proofReadConfig: s.proofReads, access: access, req: req,
+		high: first.high, runs: first.runs, results: results}
+	page, err = s.readProofPage(ctx, &next)
+	if err != nil {
+		return nil, err
+	}
+	if first.snapshot != next.snapshot || !proto.Equal(first.root, next.root) ||
+		!first.projects.matches(&next.projects) {
+		return nil, proof.ErrStale
+	}
+	return page, nil
+}
+
+func (s *Store) readProofPage(ctx context.Context, view *proofView) (*v1.ProofsGetResponse, error) {
 	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("begin proof read: %w", err)
 	}
-	view := proofView{proofReadConfig: s.proofReads, tx: tx, q: sqlcgen.New(tx), access: access, req: req}
+	view.tx, view.q = tx, sqlcgen.New(tx)
 	ctx, release := s.bindProofTx(ctx, tx)
 	defer release()
 	page, err := view.read(ctx)
@@ -273,6 +300,8 @@ func (v *proofView) fence(ctx context.Context) error {
 	var err error
 	key := v.root.Effective
 	switch snapshot := v.req.Snapshot; {
+	case snapshot == "" && v.results != nil:
+		// Keep the original record and run watermarks, but resolve the live plan again.
 	case snapshot == "":
 		v.high, err = v.q.ProofHighWater(ctx)
 		if err != nil {

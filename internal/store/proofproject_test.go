@@ -5,7 +5,6 @@ import (
 	"errors"
 	"testing"
 	"testing/synctest"
-	"time"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -18,7 +17,12 @@ type waitingProject struct {
 	result  chan struct{}
 }
 
-func (p *waitingProject) ProofProject(ctx context.Context, _ ChangeRow, head *v1.ProofsGetResponse_Identity, _ string) ([]*contextEntry, error) {
+func (p *waitingProject) ProofProject(
+	ctx context.Context,
+	_ ChangeRow,
+	head *v1.ProofsGetResponse_Identity,
+	_ string,
+) ([]*contextEntry, error) {
 	p.started <- struct{}{}
 	select {
 	case <-ctx.Done():
@@ -47,18 +51,31 @@ func TestProofProjectDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range readConns {
-		if _, err := s.QueueWork(t.Context(), "host", fleetv1.WorkKind_WORK_KIND_GIT, WorkOwner{}, []byte("git"), epicCreated()); err != nil {
+		if _, err := s.QueueWork(
+			t.Context(),
+			"host",
+			fleetv1.WorkKind_WORK_KIND_GIT,
+			WorkOwner{},
+			[]byte("git"),
+			epicCreated(),
+		); err != nil {
 			t.Fatal(err)
 		}
 	}
 	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		p := &waitingProject{started: make(chan struct{}, readConns), result: make(chan struct{})}
+		finished := make(chan struct{}, readConns)
 		for i := range readConns {
 			go func() {
 				page, err := p.read(ctx, f, []string{"comparisons", "gates"}[i%2])
-				if ctx.Err() == nil && (err != nil || len(page.GetContext().GetEntries()) == 0 || page.Context.Entries[0].GetIdentity().GetTree() != "resolved") {
+				if ctx.Err() != nil {
+					return
+				}
+				finished <- struct{}{}
+				entries := page.GetContext().GetEntries()
+				if err != nil || len(entries) == 0 || entries[0].GetIdentity().GetTree() != "resolved" {
 					t.Errorf("proof read: %v, %v", page, err)
 				}
 			}()
@@ -85,6 +102,9 @@ func TestProofProjectDispatch(t *testing.T) {
 		}
 		close(p.result)
 		synctest.Wait()
+		if len(finished) != readConns || len(p.started) != readConns {
+			t.Fatalf("finished %d proofs with %d project reads", len(finished), len(p.started))
+		}
 	})
 }
 
@@ -93,44 +113,51 @@ func TestProofProjectRevalidation(t *testing.T) {
 		name string
 		want error
 	}{
+		{"unrelated append", nil},
 		{"stored base", proof.ErrStale},
 		{"receiver", proof.ErrStale},
 		{"access", proof.ErrForbidden},
 		{"cancel", context.Canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f, _ := traceStore(t)
+			f, other := traceStore(t)
 			f.append(t, f.submission("inventory", 0, f.definitions(t)...))
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-			defer cancel()
-			p := &waitingProject{started: make(chan struct{}, 1), result: make(chan struct{})}
-			done := make(chan struct{})
-			go func() {
-				defer close(done)
-				page, err := p.read(ctx, f, "comparisons")
-				if page != nil || !errors.Is(err, tc.want) {
-					t.Errorf("page returned=%t, got %v, want %v", page != nil, err, tc.want)
+			snapshot := f.read(t, f.root()).Snapshot
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				p := &waitingProject{started: make(chan struct{}, 1), result: make(chan struct{})}
+				var page *v1.ProofsGetResponse
+				var err error
+				go func() { page, err = p.read(ctx, f, "comparisons") }()
+				synctest.Wait()
+				if len(p.started) != 1 {
+					t.Fatalf("no project read: %v", err)
 				}
-			}()
-			select {
-			case <-done:
-				t.Fatal("no project read")
-			case <-p.started:
-			}
-			switch tc.name {
-			case "stored base":
-				proofExec(t, f.store, "UPDATE epics SET stored_base='replacement' WHERE id=?", f.scope.Change)
-			case "receiver":
-				proofExec(t, f.store, "UPDATE epic_tasks SET attempt=2 WHERE epic=?", f.scope.Change)
-			case "access":
-				p.deny = f.scope.Change
-			case "cancel":
-				cancel()
-				<-done
-				return
-			}
-			close(p.result)
-			<-done
+				switch tc.name {
+				case "unrelated append":
+					other.append(t, other.submission("other", 0, other.definitions(t)...))
+				case "stored base":
+					proofExec(t, f.store, "UPDATE epics SET stored_base='replacement' WHERE id=?", f.scope.Change)
+				case "receiver":
+					proofExec(t, f.store, "UPDATE epic_tasks SET attempt=2 WHERE epic=?", f.scope.Change)
+				case "access":
+					p.deny = f.scope.Change
+				case "cancel":
+					cancel()
+				}
+				if tc.name != "cancel" {
+					close(p.result)
+				}
+				synctest.Wait()
+				if tc.want == nil {
+					if err != nil || page.GetSnapshot() != snapshot {
+						t.Fatalf("snapshot changed during Git: %v, %v", page, err)
+					}
+				} else if page != nil || !errors.Is(err, tc.want) {
+					t.Fatalf("page returned=%t, got %v, want %v", page != nil, err, tc.want)
+				}
+			})
 		})
 	}
 }
