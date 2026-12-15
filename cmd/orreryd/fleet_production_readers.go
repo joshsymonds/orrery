@@ -501,6 +501,18 @@ func NewProductionController(
 	return productionController(ctx, state, connections, os.Executable)
 }
 
+func (connections *ProductionConnections) installClients(state ControllerState) error {
+	if connections.ClientRelay == nil {
+		return nil
+	}
+	clients, err := installedClients(state, connections.ClientRelay)
+	if err != nil {
+		return err
+	}
+	connections.Clients = clients
+	return nil
+}
+
 func productionController(
 	ctx context.Context,
 	state ControllerState,
@@ -510,12 +522,8 @@ func productionController(
 	if !filepath.IsAbs(state.StateDir) || state.Getenv == nil || fleetinstall.Missing(state.Hosts) {
 		return ControllerServices{}, errors.New("missing daemon home or host resolver")
 	}
-	if connections.ClientRelay != nil {
-		clients, err := installedClients(state, connections.ClientRelay)
-		if err != nil {
-			return ControllerServices{}, err
-		}
-		connections.Clients = clients
+	if err := connections.installClients(state); err != nil {
+		return ControllerServices{}, err
 	}
 	readers := &productionReaders{
 		state:       state,
