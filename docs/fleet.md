@@ -1609,7 +1609,7 @@ record types in `cmd/orreryd/fleet_production_readers.go` define the fields.
   that the origin's installed ref still names that shipment even for older checkouts.
   A project declaration needs its own approved blob and command. An undeclared diagnostic
   requires explicit legacy origin-only authorization. No repository supplies a host mapping.
-* The work authority publishes `work-<digest>.json` (`approvedOccurrence`) for the exact
+* The earlier work authority reads `work-<digest>.json` (`approvedOccurrence`) for the exact
   durable request. Repeat the lowercase SHA-256 of deterministic FleetRequest protobuf bytes
   and the policy file digest inside it. Include the authorized checkout and comparison,
   edits, minimum, requested files, disclosure and output limits. Supply only source selectors
@@ -1625,3 +1625,34 @@ ref, authenticated machine and boot, service principal and current capabilities 
 Reconcile a torn private measurement with the owner before a fresh deployment. Restore missing
 work approval from the original occurrence only. Never generate one from a pending request alone,
 replay a build or launch to fill a gap, or edit hosts, classes or pools to bypass a refusal.
+
+### Occurrence issuance and recovery
+
+With a verified deployment generation, the ingress resolves the original producer row,
+authenticated origin and workspace before submission. It publishes a private immutable
+`approval-<key>.json` containing the deterministic request, original invocation selectors and
+approved job. The key includes the generation and request identity. The job includes the
+comparison, edits, file list, output and dump limits, policy digest and eligible fixed
+preparation route. Workspace bytes stay at the origin. A record becomes usable only when
+the committed broker request matches and the original producer is still current. The
+installation reader reopens the declaration, lock and workspace on use. Inventory can
+show a cold route before Warden grants an attempt. Reading readiness starts no evaluation
+or transfer.
+
+Only the creator of a durable granted intent can send scoped evidence over the existing
+restricted worker service. It negotiates `orrery-occurrence/1` on that connection. A
+different session or unsupported version requires fresh authorization. The fixed worker
+reads the live grant and expected evidence digest separately from the authenticated
+journal and rebuilds the job with its own installed project, tool and route restrictions
+and machine observations. It stores the scoped evidence and fence under a key including
+the generation, request, attempt and manifest digest. Preparation and execution on the
+same attempt have distinct fences. Reuse still requires the independently verified
+original preparation receipt and a current grant.
+
+A competing writer can confirm identical bytes but cannot replace an approval. After a
+lost reply, reopen the matching record and check the journal again. Ignore incomplete
+temporary files. A missing or conflicting record, stale producer, changed checkout,
+revoked connection, rotated generation or narrower local limit leaves the affected work
+unavailable. Reconcile with the original producer and owner before any further action.
+Never regenerate evidence from the queue, repeat a build or resend content to discover
+whether the earlier operation completed.

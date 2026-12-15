@@ -113,6 +113,7 @@ type Job struct {
 	Preparing        bool
 	ClosureSHA256    string
 	BuildDigest      string
+	PreparationInput string
 	Binding          fleet.Binding
 	Source           fleettransport.SourceInputs
 	Scope            Scope
@@ -282,7 +283,8 @@ type SiteWork struct {
 
 // Site rebuilds destination authorization without trusting controller policy.
 type Site struct {
-	Read func(context.Context, string, fleet.Route) (SiteWork, error)
+	ReadGrant func(context.Context, fleettransport.Grant, fleet.Route) (SiteWork, error)
+	Read      func(context.Context, string, fleet.Route) (SiteWork, error)
 }
 
 func (site SiteWork) work(req *fleetv1.FleetRequest) (Work, error) {
@@ -313,10 +315,16 @@ func (s Site) Current(
 	grant fleettransport.Grant,
 	route fleet.Route,
 ) (fleettransport.Access, error) {
-	if s.Read == nil || grant.Request.GetRequestId() == "" {
+	if (s.Read == nil && s.ReadGrant == nil) || grant.Request.GetRequestId() == "" {
 		return fleettransport.Access{}, errors.New("missing local authority")
 	}
-	site, err := s.Read(ctx, grant.Request.RequestId, route)
+	var site SiteWork
+	var err error
+	if s.ReadGrant != nil {
+		site, err = s.ReadGrant(ctx, grant, route)
+	} else {
+		site, err = s.Read(ctx, grant.Request.RequestId, route)
+	}
 	if err != nil || ctx.Err() != nil || !site.matches(grant, route) {
 		return fleettransport.Access{}, errors.New("local destination changed")
 	}
@@ -452,7 +460,9 @@ func (w Work) localTools(grant fleettransport.Grant, policy *fleettransport.Poli
 	// Only a verified published generation is usable. Never import a
 	// provisioner-provided directory as a fallback for managed delivery.
 	policy.Tool.LockedSource = ""
-	if w.Production != nil && fleettransport.MatchesGrant(w.Production.Production.Fence, grant) {
+	if w.PreparationInput != "" {
+		policy.BuildInput = w.PreparationInput
+	} else if w.Production != nil && fleettransport.MatchesGrant(w.Production.Production.Fence, grant) {
 		policy.BuildInput = w.Production.Production.Scope.BindingSHA256
 	} else if w.ClosureSHA256 == "" {
 		binding, bindErr := component("binding-v1", w.Binding)

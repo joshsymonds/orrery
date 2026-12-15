@@ -24,6 +24,8 @@ import (
 // returns the authenticated host connection together with its measured identity.
 // Topology is passive and must return privately owned data on each read.
 type ReleasePolicy struct {
+	jobs       *occurrenceStore
+	Publish    enginehost.FleetPublisher
 	Store      *store.Store
 	Deployment func(context.Context) (fleetinstall.PolicyDeployment, string, error)
 	Origin     func(context.Context, string) (fleet.Authority, hostexec.Host, error)
@@ -79,6 +81,7 @@ func (r releaseReader) read(ctx context.Context, name, repo string) (releasedOri
 	}
 	origin := authorizedOrigin(authority, project, policy, catalog, runtime.Pins.Runner)
 	origin.Host = host
+	origin.Publish = r.Publish
 	return releasedOrigin{origin, deployment, runtime, fleet.OnOrigin(host)}, nil
 }
 
@@ -196,6 +199,24 @@ func (r releaseReader) authorizeEndpoint(
 	}
 	if err := work.CheckSource(ctx, origin.git, policy); err != nil {
 		return fmt.Errorf("verify source: %w", err)
+	}
+	if r.jobs != nil && ep.Host.LaunchedClass == "" {
+		policy.ApprovalDigest = func(call context.Context, fence *wire.Fence, route fleet.Route) (string, error) {
+			intent, err := r.Intent(call, fence)
+			if err != nil || intent.Route != route {
+				return "", fleet.ErrStaleRuling
+			}
+			ports, err := r.jobs.ports(work, ep.Host, intent.Plan.Manifest.GetTool() == nil)
+			if err != nil {
+				return "", err
+			}
+			evidence, err := ports.Observe(call, work.Request.RequestId)
+			if err != nil {
+				return "", err
+			}
+			evidence.Route = route
+			return evidence.Digest(fence)
+		}
 	}
 	ep.Policy = policy
 	if work.Rule.Profile == "" {

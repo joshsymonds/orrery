@@ -154,6 +154,9 @@ const ApprovalProtocol = "orrery-occurrence/1"
 // are tree-relative. Checkout, source bytes, secrets, host mappings and policy
 // remain private. JobSHA256 binds the original private record to this scope.
 type OccurrenceEvidence struct {
+	Comparison                          string
+	Minimum                             fleet.Dimensions
+	Edits                               []fleet.Edit
 	Protocol                            string
 	Deployment                          DeploymentID
 	Owner, Journal                      ServiceIdentity
@@ -186,7 +189,7 @@ type ApprovalPorts struct {
 
 func (job ApprovedOccurrence) matchesDeployment(deployment DeploymentID, digest string) bool {
 	return job.RequestSHA256 == digest && job.PolicySHA256 == deployment.PolicySHA256 &&
-		job.Source.BaseCommit != "" && job.Source.BaseCommit == job.Checkout.Comparison && job.Builder != ""
+		(job.Source.BaseCommit != "" || lowerHex(job.Checkout.Material, digestLength)) && job.Source.BaseCommit == job.Checkout.Comparison && job.Builder != ""
 }
 
 // Observe reads the original job without contacting a destination or granting work.
@@ -221,6 +224,7 @@ func (p ApprovalPorts) Observe(ctx context.Context, id string) (OccurrenceEviden
 		return OccurrenceEvidence{}, fmt.Errorf("observe approval: %w", ctx.Err())
 	}
 	return OccurrenceEvidence{
+		Comparison: job.Checkout.Comparison, Minimum: job.Minimum, Edits: job.Edits,
 		Protocol:      ApprovalProtocol,
 		Deployment:    deployment,
 		Owner:         p.Binding.Owner,
@@ -255,7 +259,8 @@ func (p ApprovalPorts) Send(ctx context.Context, expected DeploymentID, fence *w
 	if err != nil {
 		return err
 	}
-	if evidence.Deployment != expected || !evidence.Scope.portable() || intent.Route == (fleet.Route{}) ||
+	if !evidence.logical() || evidence.Deployment != expected || !evidence.Scope.portable() ||
+		intent.Route == (fleet.Route{}) ||
 		evidence.RequestSHA256 != digest {
 		return ErrApprovalStale
 	}
@@ -274,13 +279,46 @@ func (p ApprovalPorts) deliver(ctx context.Context, evidence OccurrenceEvidence,
 	if !p.Binding.Matches(peer) || ctx.Err() != nil {
 		return ErrApprovalStale
 	}
+	// Negotiation can block across cancellation or generation rotation.
+	if err = p.recheck(ctx, evidence, fence); err != nil {
+		return err
+	}
 	if err = p.Connection.Deliver(ctx, evidence, fence); err != nil {
 		return fmt.Errorf("deliver approval: %w", err)
 	}
 	return nil
 }
 
+func (p ApprovalPorts) recheck(ctx context.Context, e OccurrenceEvidence, f *wire.Fence) error {
+	current, err := p.Startup.Current(ctx)
+	if err != nil || current != e.Deployment {
+		return ErrApprovalStale
+	}
+	in, err := p.Intent(ctx, fleettransport.Key{RequestID: f.RequestId, AttemptID: f.AttemptId})
+	if err != nil || in.CancelRequested || !proto.Equal(in.Plan.Fence, f) || in.Route != e.Route ||
+		!fleettransport.MatchesGrant(
+			f,
+			in.Grant,
+		) || in.Grant.Ruling.GetRuling().GetDecision() != fv.FleetDecision_FLEET_DECISION_GRANT {
+		return ErrApprovalStale
+	}
+	digest, err := RequestSHA256(in.Grant.Request)
+	if err != nil || e.RequestSHA256 != digest {
+		return ErrApprovalStale
+	}
+	return nil
+}
+
 func logicalPath(name string) bool { return name != "." && fs.ValidPath(name) }
+
+func (evidence OccurrenceEvidence) logical() bool {
+	for _, edit := range evidence.Edits {
+		if !logicalPath(edit.Path) {
+			return false
+		}
+	}
+	return true
+}
 
 func (s Scope) portable() bool {
 	for _, pin := range s.Objects {
@@ -322,7 +360,10 @@ type SiteApprovals struct {
 
 func (evidence OccurrenceEvidence) matchesPeer(peer FixedBinding, deployment DeploymentID, fence *wire.Fence) bool {
 	return evidence.Owner == peer.Owner && evidence.Journal == peer.Journal && evidence.Deployment == deployment &&
-		lowerHex(evidence.JobSHA256, digestLength) && evidence.Scope.portable() && evidence.Builder != "" &&
+		lowerHex(
+			evidence.JobSHA256,
+			digestLength,
+		) && evidence.logical() && evidence.Scope.portable() && evidence.Builder != "" &&
 		evidence.Route != (fleet.Route{}) && evidence.RequestID == fence.GetRequestId() &&
 		proto.Equal(fence.GetMachine(), peer.Worker.Machine)
 }
