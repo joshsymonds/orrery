@@ -32,6 +32,7 @@ type ServicePeer struct {
 // Deployment is a current private join of service configuration, authorized
 // workload reach and equipment grants. RenderNodes is their intersection.
 type Deployment struct {
+	Scoped                            bool `json:"scoped,omitempty"`
 	Expected                          ServicePeer
 	Eligible                          bool
 	Equipment, RenderNodes, Resources []string
@@ -103,11 +104,11 @@ func validComponents(expected fleet.ExecutionPins) bool {
 	return true
 }
 
-func (deployment Deployment) policy(now func() time.Time) fleetinventory.ProbePolicy {
+func (deployment *Deployment) policy(now func() time.Time) fleetinventory.ProbePolicy {
 	return fleetinventory.ProbePolicy{Now: now, MaxAge: deployment.MaxAge, Tools: deployment.Tools}
 }
 
-func (deployment Deployment) derive(facts fleetinventory.InstallationFacts) (fleetinventory.Endpoint, error) {
+func (deployment *Deployment) derive(facts fleetinventory.InstallationFacts) (fleetinventory.Endpoint, error) {
 	expected := deployment.Expected
 	host := fleet.Authority{
 		Name:          expected.Name,
@@ -125,7 +126,14 @@ func (deployment Deployment) derive(facts fleetinventory.InstallationFacts) (fle
 			}
 		}
 	}
-	revision, err := json.Marshal([]any{deployment, host, facts.Devices, facts.Hardware})
+	// Scoped installation authenticates equipment before exchanging work
+	// commitments. Sample verifies the policy components separately at use.
+	mapping := *deployment
+	if mapping.Scoped {
+		mapping.Pins.Policy = nil
+		mapping.Pins.Capabilities = nil
+	}
+	revision, err := json.Marshal([]any{mapping, host, facts.Devices, facts.Hardware})
 	if err != nil {
 		return fleetinventory.Endpoint{}, errors.New("invalid installation mapping")
 	}
@@ -352,4 +360,43 @@ func (r ServiceReader) remember(host fleet.Authority, revision string) error {
 		return errors.New("cannot persist binding directory")
 	}
 	return nil
+}
+
+// EquipmentBinding measures the local service before a commitment exists. It
+// cannot create a measured owner, persist a binding or authorize work.
+func (deployment *Deployment) EquipmentBinding(
+	ctx context.Context,
+	now func() time.Time,
+	read func(context.Context, hostexec.CommandCall) ([]byte, error),
+) (fleet.Authority, error) {
+	if !deployment.Scoped || !deployment.Expected.eligible(deployment.Expected.Name) {
+		return fleet.Authority{}, ErrApprovalAbsent
+	}
+	facts, err := deployment.policy(now).MeasureInstallation(ctx, read, deployment.RenderNodes)
+	if err != nil {
+		return fleet.Authority{}, fmt.Errorf("measure equipment: %w", err)
+	}
+	tools, err := deployment.policy(now).InstalledTools(ctx, facts, read)
+	if err != nil || deployment.Tools != nil && !slices.Equal(tools, deployment.Tools) {
+		return fleet.Authority{}, ErrApprovalStale
+	}
+	deployment.Tools = tools
+	endpoint, err := deployment.derive(facts)
+	return endpoint.Host, err
+}
+
+// FixedEquipment starts with CPU only. No device, resource, site path or
+// cache is granted by a socket or a project declaration.
+func FixedEquipment(name, principal string, release RuntimeRelease, pins fleet.ExecutionPins) Deployment {
+	owner := ServiceIdentity{Principal: principal, Protocol: FixedOwner, Revision: release.DescriptorSHA256}
+	peer := ServicePeer{
+		ServiceIdentity: owner,
+		Name:            name,
+		Address:         name,
+		Incarnation:     principal,
+		Node:            true,
+		Local:           true,
+		Worker:          true,
+	}
+	return Deployment{Scoped: true, Expected: peer, Eligible: true, MaxAge: time.Minute, Pins: pins}
 }

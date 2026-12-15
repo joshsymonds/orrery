@@ -13,6 +13,7 @@ import (
 // WorkerState is local to remote node startup. No service credentials
 // or controller-supplied directories enter build or export requests.
 type WorkerState struct {
+	publication                       *fixedInstallation
 	Name, StateDir, Controller, Relay string
 	Getenv                            func(string) string
 	Clock                             clock.Clock

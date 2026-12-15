@@ -64,6 +64,8 @@ type ApprovedOccurrence struct {
 
 // WorkerRecord is the fixed installation record.
 type WorkerRecord struct {
+	Local      *LocalPolicy          `json:"local,omitempty"`
+	Commitment *DeploymentCommitment `json:"commitment,omitempty"`
 	Binding    FixedBinding
 	Deployment Deployment
 	Policy     PolicyDeployment

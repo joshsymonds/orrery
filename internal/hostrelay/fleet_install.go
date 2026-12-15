@@ -423,3 +423,67 @@ func (r *Relay) installHandler(controller InstallController, onStop func(func())
 		}
 	}
 }
+
+// InstallationEndpoint resolves the configured address independently of the
+// installation socket. start repeats the check on both actual socket ends.
+func InstallationEndpoint(ctx context.Context, who node.WhoIs, name, address string) (InstallEndpoint, error) {
+	if who == nil || name == "" {
+		return InstallEndpoint{}, errFixed
+	}
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return InstallEndpoint{}, errFixed
+	}
+	ips, err := net.DefaultResolver.LookupHost(ctx, host)
+	if err != nil {
+		return InstallEndpoint{}, fmt.Errorf("resolve service: %w", err)
+	}
+	endpoint := InstallEndpoint{Name: name, Address: address}
+	for _, ip := range ips {
+		resp, lookupErr := who.WhoIs(ctx, net.JoinHostPort(ip, port))
+		if lookupErr != nil || resp == nil || resp.Node == nil || resp.Node.IsTagged() ||
+			!matches(resp.Node, address) ||
+			resp.Node.StableID == "" {
+			return InstallEndpoint{}, errFixed
+		}
+		principal := string(resp.Node.StableID)
+		if endpoint.Principal != "" && endpoint.Principal != principal {
+			return InstallEndpoint{}, errFixed
+		}
+		endpoint.Principal = principal
+	}
+	if endpoint.Principal == "" {
+		return InstallEndpoint{}, errFixed
+	}
+	return endpoint, nil
+}
+
+// InstallationPair uses only the listening relay and an admitted host.
+func (r *Relay) InstallationPair(ctx context.Context, controller, worker string) (InstallLocal, error) {
+	if r == nil || r.listener == nil {
+		return InstallLocal{}, errFixed
+	}
+	for _, agent := range r.agents {
+		if agent.Name != worker {
+			continue
+		}
+		remote, err := InstallationEndpoint(ctx, r.whoIs, worker, agent.Address)
+		if err != nil {
+			return InstallLocal{}, err
+		}
+		c, err := InstallationEndpoint(ctx, r.whoIs, controller, r.Addr().String())
+		if err != nil {
+			return InstallLocal{}, err
+		}
+		return InstallLocal{Worker: remote, Controller: c}, nil
+	}
+	return InstallLocal{}, errFixed
+}
+
+// JournalEndpoint binds the listener selected by the controller service.
+func (r *Relay) JournalEndpoint(ctx context.Context, name string) (InstallEndpoint, error) {
+	if r == nil || r.listener == nil {
+		return InstallEndpoint{}, errFixed
+	}
+	return InstallationEndpoint(ctx, r.whoIs, name, r.Addr().String())
+}
