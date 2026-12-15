@@ -72,6 +72,23 @@ const scenario: Scenario = {
     const device = await page.evaluate(() => localStorage.getItem("orrery.device"));
     assert("authorized device", !!device && await access(page) === 200);
 
+    await page.locator('[data-key="session:links"] .title').click();
+    const preview = page.getByRole("link", { name: "Open preview" });
+    await preview.waitFor();
+    const beforeLink = page.url();
+    await page.exposeFunction("openedLinks", () => readFileSync(log, "utf8"));
+    const waitFor = (n: number) => page.waitForFunction(async count =>
+      (await (window as Window & { openedLinks(): Promise<string> }).openedLinks()).trim().split("\n").filter(Boolean).length >= count, n);
+    await preview.evaluate(el => (el as HTMLElement).click());
+    await preview.click();
+    await waitFor(1);
+    await page.getByRole("link", { name: second }).click({ button: "middle" });
+    await waitFor(2);
+    await preview.press("Enter");
+    await waitFor(3);
+    assert("browser handoff", readFileSync(log, "utf8") === [url, second, url, ""].join("\n") &&
+      page.url() === beforeLink && (await installed.windows()).length === 1 && await preview.isVisible());
+
     const navigations: string[] = [];
     page.on("framenavigated", frame => navigations.push(frame.url()));
     const refused = await page.evaluate(async () => {
@@ -102,26 +119,11 @@ const scenario: Scenario = {
       frame.remove();
       return result;
     });
-    assert("foreign link refused", new URL(page.url()).origin === service.origin &&
+    assert("foreign link refused", readFileSync(log, "utf8") === [url, second, url, ""].join("\n") &&
+      new URL(page.url()).origin === service.origin &&
       (await installed.windows()).length === 1 && await access(page) === 200);
     assert("foreign frame refused", refused && page.frames().length === 1 &&
       !navigations.some(url => url.startsWith("https://foreign.invalid")));
-
-    await page.locator('[data-key="session:links"] .title').click();
-    const preview = page.getByRole("link", { name: "Open preview" });
-    const beforeLink = page.url();
-    await page.exposeFunction("openedLinks", () => readFileSync(log, "utf8"));
-    const waitFor = (n: number) => page.waitForFunction(async count =>
-      (await (window as Window & { openedLinks(): Promise<string> }).openedLinks()).trim().split("\n").filter(Boolean).length >= count, n);
-    await preview.evaluate(el => (el as HTMLElement).click());
-    await preview.click();
-    await waitFor(1);
-    await page.getByRole("link", { name: second }).click({ button: "middle" });
-    await waitFor(2);
-    await preview.press("Enter");
-    await waitFor(3);
-    assert("browser handoff", readFileSync(log, "utf8") === [url, second, url, ""].join("\n") &&
-      page.url() === beforeLink && (await installed.windows()).length === 1 && await preview.isVisible());
 
     await service.authorize(device!, false);
     // Navigate via the page's ordinary registration path. The host replaces
