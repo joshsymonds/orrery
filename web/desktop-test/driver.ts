@@ -98,7 +98,19 @@ export function driver(origin:string,trace:(name:string,data:unknown)=>void){
       const b=to?(await compositor.observe(to)).bounds:null;
       const x=Math.round(a.x+rect.x+rect.width/2),y=Math.round(a.y+rect.y+rect.height/2);
       const end=b?[Math.round(b.x+b.width/2),Math.round(b.y+rect.y+rect.height/2)]:[8,790];
-      input([x,y],"+mouse",[x+16,y],end,"-mouse");
+      // The nested Wayland client must start its drag while the button is still down.
+      const started = await from.page.evaluateHandle(() => ({
+        ready: new Promise<void>(resolve => document.addEventListener("dragstart", () => resolve(), {once:true})),
+      }));
+      try {
+        input([x,y],"+mouse",[x+16,y]);
+        await started.evaluate(state => state.ready);
+        input([x+24,y]);
+        input(end);
+      } finally {
+        input("-mouse");
+        await started.dispose();
+      }
       trace("drag",{x,y});
     }
   };
