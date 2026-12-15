@@ -246,7 +246,7 @@ func (s WorkerService) dispatch(
 	case "/site", "/export":
 		return s.stage(ctx, destination, path, call.Fence, body)
 	case "/tools", "/build":
-		return s.buildOperation(ctx, path, call, status.Installed)
+		return s.buildOperation(ctx, path, call, status.Installed, body)
 	}
 	return nil, errFixed
 }

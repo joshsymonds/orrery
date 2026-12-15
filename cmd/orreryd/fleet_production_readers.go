@@ -386,7 +386,6 @@ func (p *productionReaders) readers(ctx context.Context, state ControllerState) 
 		},
 		Fixed: make(map[string]FixedService),
 	}
-	services.Records.PrepareBuild = p.prepareBuild
 	seen := make(map[string]bool)
 	for _, site := range policy.Sites {
 		host := site.Endpoint.Host
@@ -436,6 +435,9 @@ func productionController(
 			}
 			return filepath.Dir(filepath.Dir(path)), nil
 		},
+	}
+	if connections.Tools == nil {
+		connections.Tools = readers.fixedTools
 	}
 	out, err := NewControllerServices(
 		ctx,

@@ -208,7 +208,7 @@ func removeBuild(dir string) error {
 func approvedTool(req *pb.FleetRequest, cfg ft.ToolConfig) bool {
 	pins := req.GetPins()
 	return req.GetRequestId() != "" && pins.GetCodeRevision().GetCommit() != "" && pins.GetProfile() != "" &&
-		cfg.Project != "" && cfg.TrustDomain != "" && cfg.Entry == "devenv" && pins.GetToolEntry() == cfg.Entry &&
+		cfg.Project != "" && cfg.TrustDomain != "" && cfg.Entry == lockedToolEntry && pins.GetToolEntry() == cfg.Entry &&
 		cfg.LockSHA256 != "" && pins.GetLockSha256() == cfg.LockSHA256 && cfg.Runner.GetSha256() != "" && proto.Equal(pins.GetRunner(), cfg.Runner)
 }
 
@@ -693,11 +693,12 @@ func unpackMember(root *os.Root, header *tar.Header, reader io.Reader) error {
 }
 
 const (
-	execBits    = 0o111
-	privateDir  = 0o700
-	privateFile = 0o600
-	setEnv      = "--setenv"
-	shellFile   = "devenv-env"
+	lockedToolEntry = "devenv"
+	execBits        = 0o111
+	privateDir      = 0o700
+	privateFile     = 0o600
+	setEnv          = "--setenv"
+	shellFile       = "devenv-env"
 )
 
 func storeName(path string) bool {

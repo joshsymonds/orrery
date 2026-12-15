@@ -215,7 +215,11 @@ func initializeWorker(ctx context.Context, cfg *nodeConfig, name, dir string, lo
 
 	service := hostrelay.WorkerService{Destination: host.ready.Load, Installation: host.command}
 	sources := WorkerSources{
-		Read:  host.sources,
+		Read: func(c context.Context, state WorkerState) (hostrelay.FixedPeer, fleetinstall.ServiceReader, fleetinstall.Site, error) {
+			peer, reader, site, readErr := host.sources(c, state)
+			site.Publication = host.publication(state, peer, &service)
+			return peer, reader, site, readErr
+		},
 		Build: host.build,
 		Open: func(peer hostrelay.FixedPeer) fleetinstall.OpenController {
 			return func(live context.Context, id fleetinstall.ServiceIdentity) (fleetinstall.ControllerLink, error) {

@@ -393,3 +393,18 @@ func (a *DestinationAuthority) BuildEvidence(ctx context.Context, key Key) (Owne
 	}
 	return latest, nil
 }
+
+// DeliveryFence reopens the promoted, still reserved execution. The worker
+// independently checks its bootstrap marker and live journal on every call.
+func DeliveryFence(ctx context.Context, root string, grant Grant, route fleet.Route) (*wire.Fence, error) {
+	key := Key{RequestID: grant.Request.GetRequestId(), AttemptID: grant.Attempt.GetRecordId()}
+	if privateDirectory(root, false) != nil || key.RequestID == "" || key.AttemptID == "" {
+		return nil, errStaleGrant
+	}
+	in, rev, err := (intentFiles{root}).Load(ctx, key)
+	if err != nil || rev == 0 || !in.stageable() || !sameGrant(in.Grant, grant) || in.Route != route ||
+		in.Plan.Manifest.GetTool() == nil {
+		return nil, errStaleGrant
+	}
+	return in.Plan.Fence, nil
+}

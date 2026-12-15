@@ -1578,6 +1578,13 @@ partial record stops reuse. Preserve the original fence and reconcile
 with the owner under exclusive custody before removing any interrupted
 staging. Do not replay an interrupted build or delivery.
 
+The input-only preparation plan binds the grant to the occurrence digest.
+During production, journal rechecks can still observe cold readiness on
+the same live owner. The controller promotes the intent only after
+verifying the protected receipt. The builder and selected fixed owner use
+separate streams for delivery under the promoted fence. The relay forwards
+the archive and acknowledgement without opening either store.
+
 ### Build and launch order
 
 1. Inventory uses only `ReadTools` and independent receipt reads. Report cold readiness to

@@ -103,7 +103,10 @@ func (sources ControllerSources) tools(
 	}
 	if ports.Read == nil && ports.Protected == nil && ports.Produce == nil {
 		client := state.Relay.BuildClient(fixed.Peer, release)
-		ports.Read, ports.Produce, ports.Protected, ports.Deliver = client.Read, client.Produce, client.Protected, client.Deliver
+		ports.Read, ports.Produce, ports.Protected = client.Read, client.Produce, client.Protected
+		if ports.Stage == nil {
+			ports.Stage = client.Stage
+		}
 	}
 	deployment, err := fleetinstall.NewDeployment(ports)
 	if err != nil {

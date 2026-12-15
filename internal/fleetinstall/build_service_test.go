@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -119,7 +120,7 @@ type buildRig struct {
 	install    BuildInstallation
 	local      SiteWork
 	limits     Limits
-	fence      *wire.Fence
+	plan       ft.Plan
 	builder    FixedBinding
 	controller string
 }
@@ -228,7 +229,7 @@ func (b *buildRig) journal(_ context.Context, key ft.Key) (ft.OwnerEvidence, err
 		return ft.OwnerEvidence{}, errExport
 	}
 	return ft.OwnerEvidence{
-		Intent:  ft.Intent{Grant: g, Route: b.work.Route, Plan: ft.Plan{Fence: b.fence}},
+		Intent:  ft.Intent{Grant: g, Route: b.work.Route, Plan: b.plan},
 		Pins:    []*fv.FleetPins{b.req.Pins},
 		History: fleet.History{Request: b.req, Records: []*fv.FleetRecord{g.Board, g.Ruling, g.Lease, g.Attempt}},
 	}, nil
@@ -236,19 +237,6 @@ func (b *buildRig) journal(_ context.Context, key ft.Key) (ft.OwnerEvidence, err
 
 func (b *buildRig) grant() {
 	worker := b.builder.Worker.Machine
-	b.fence = &wire.Fence{
-		RequestId:       "job",
-		BoardId:         "board",
-		BoardGeneration: proto.Uint64(1),
-		RulingId:        "ruling",
-		GrantId:         "grant",
-		LeaseId:         "lease",
-		HolderId:        "holder",
-		AttemptId:       "attempt",
-		Machine:         worker,
-		ManifestSha256:  runtimeHash("intent"),
-	}
-	b.request.Fence = proto.CloneOf(b.fence)
 	b.work.Grant = ft.Grant{
 		Request: b.req,
 		Board: &fv.FleetRecord{
@@ -319,6 +307,9 @@ func newBuildRig(t *testing.T) *buildRig {
 	exportOK(t, err)
 	b.request = BuildRequest{Scope: scope, Route: f.work.Route}
 	b.grant()
+	b.plan, err = ft.PreparationPlan(b.work.Grant, scope.BindingSHA256)
+	exportOK(t, err)
+	b.request.Fence = proto.CloneOf(b.plan.Fence)
 	b.install = BuildInstallation{
 		Root:         parent,
 		Runtime:      reader,
@@ -360,13 +351,22 @@ func (b *buildRig) exchangeBuild(ctx context.Context, call BuildCall) (BuildRepl
 	if decodeErr := json.Unmarshal(data, &received); decodeErr != nil {
 		return BuildReply{}, decodeErr
 	}
+	if call.Open != nil {
+		exporter := *b.service.Exports
+		exporter.Exchange = func(_ context.Context, _ ft.Execution, _ ft.Endpoint, send func(io.ReadWriter) error) error {
+			return call.Open(send)
+		}
+		service := b.service
+		service.Exports = &exporter
+		return service.Handle(ctx, received)
+	}
 	return b.service.Handle(ctx, received)
 }
 
 func TestFleetR9_BuildService(t *testing.T) {
 	t.Run("cold-success", testBuildCold)
 	t.Run("copied-NAR", testCopiedNAR)
-	for _, name := range []string{"absent-authority", "changed-builder", "withheld-ruling", "release-denied-member", "job-denied-member", "destination-denied-member", "substituted-NAR", "substituted-receipt", "restart-interrupted"} {
+	for _, name := range []string{"changed-preparation", "absent-authority", "changed-builder", "withheld-ruling", "release-denied-member", "job-denied-member", "destination-denied-member", "substituted-NAR", "substituted-receipt", "restart-interrupted"} {
 		t.Run(name, func(t *testing.T) { testBuildRefusal(t, name) })
 	}
 }
@@ -425,11 +425,20 @@ func testBuildCold(t *testing.T) {
 	})
 	b.access.Policy.Tool.ClosureSHA256 = receipt.Evidence.ClosureSHA256
 	b.site.access.Policy.Tool.ClosureSHA256 = receipt.Evidence.ClosureSHA256
-	ack, err := b.client.Deliver(ctx, r)
+	b.plan.Manifest = &wire.Manifest{Pins: b.req.Pins, Tool: &wire.Tool{ClosureSha256: receipt.Evidence.ClosureSHA256}}
+	b.plan.Fence.ManifestSha256, err = ft.ManifestSHA256(b.plan.Manifest)
+	exportOK(t, err)
+	b.access.ReleaseCommit = r.Scope.Commit
+	b.access.OpenExport = func(send func(io.ReadWriter) error) error { return b.exchange(ctx, b.work, b.access.Endpoint, send) }
+	err = b.client.Stage(
+		ctx,
+		ft.Intent{Plan: b.plan, Grant: b.work.Grant, Binding: b.work.Binding, Route: b.work.Route},
+		b.access,
+	)
 	exportOK(t, err)
 	dest := b.site.access.Policy.Tool
 	hit, err := ft.CachedExport(ctx, &dest)
-	if !hit || ack != dest.ClosureSHA256 {
+	if !hit || receipt.Evidence.ClosureSHA256 != dest.ClosureSHA256 {
 		t.Fatal("missing published generation", err)
 	}
 	exportOK(t, err)
@@ -448,6 +457,11 @@ func testBuildRefusal(t *testing.T, name string) {
 	r := b.request
 	expected := 0
 	switch name {
+	case "changed-preparation":
+		plan, planErr := ft.PreparationPlan(b.work.Grant, runtimeHash("another binding"))
+		exportOK(t, planErr)
+		b.plan = plan
+		r.Fence = plan.Fence
 	case "absent-authority":
 		b.service.Work = nil
 	case "changed-builder":

@@ -80,7 +80,7 @@ func (r RuntimeReader) ReleasedTools(ctx context.Context, commit string, pins *f
 
 // Select returns exact paths for an independently authorized selector.
 func (m ToolManifest) Select(pins *fv.FleetPins) ([]string, error) {
-	if m.Lock != pins.GetLockSha256() || !lowerHex(m.Lock, digestLength) || m.Entry != "devenv" ||
+	if m.Lock != pins.GetLockSha256() || !lowerHex(m.Lock, digestLength) || m.Entry != lockedToolEntry ||
 		m.Entry != pins.GetToolEntry() ||
 		len(m.Members) == 0 {
 		return nil, errExport
@@ -112,6 +112,8 @@ type BuildWork struct {
 
 // BuildService owns one worker's private production journal and exporter.
 type BuildService struct {
+	Writing   func(string) func()
+	Pending   func(string) bool
 	Root      string
 	Runtime   RuntimeReader
 	Exports   *Exporter
@@ -189,11 +191,16 @@ func (b buildState) policy() (ft.Policy, func() bool) {
 	return policy, func() bool { return len(pending) == 0 }
 }
 
-func (s BuildService) granted(ctx context.Context, r BuildRequest) error {
-	g, err := s.Authorize(ctx, r)
-	if err != nil || ctx.Err() != nil || !ft.MatchesGrant(r.Fence, g) || !proto.Equal(g.Request, r.Scope.Request) ||
-		!proto.Equal(r.Fence.GetMachine(), r.Scope.Builder.Worker.Machine) ||
-		g.Ruling.GetRuling().GetDecision() != fv.FleetDecision_FLEET_DECISION_GRANT {
+func (s BuildService) granted(ctx context.Context, request BuildRequest) error {
+	grant, err := s.Authorize(ctx, request)
+	plan, planErr := ft.PreparationPlan(grant, request.Scope.BindingSHA256)
+	if planErr != nil || !proto.Equal(plan.Fence, request.Fence) {
+		return fleet.ErrStaleRuling
+	}
+	if err != nil || ctx.Err() != nil || !ft.MatchesGrant(request.Fence, grant) ||
+		!proto.Equal(grant.Request, request.Scope.Request) ||
+		!proto.Equal(request.Fence.GetMachine(), request.Scope.Builder.Worker.Machine) ||
+		grant.Ruling.GetRuling().GetDecision() != fv.FleetDecision_FLEET_DECISION_GRANT {
 		return fleet.ErrStaleRuling
 	}
 	return nil
@@ -277,11 +284,14 @@ func (s BuildService) restore(ctx context.Context, state buildState) (ToolReadin
 }
 
 func (s BuildService) Read(ctx context.Context, scope BuildScope) (ToolReadiness, error) {
-	b, err := s.resolve(ctx, scope)
+	state, err := s.resolve(ctx, scope)
 	if err != nil {
 		return ToolReadiness{}, err
 	}
-	ready, _, err := s.restore(ctx, b)
+	if s.Pending != nil && s.Pending(state.dir) {
+		return ToolReadiness{Cold: true}, nil
+	}
+	ready, _, err := s.restore(ctx, state)
 	return ready, err
 }
 
@@ -332,6 +342,10 @@ func (s BuildService) cold(ctx context.Context, request BuildRequest, state buil
 	var empty BuildReceipt
 	if err := os.Mkdir(state.dir, privateDir); err != nil {
 		return empty, errors.Join(ErrExportUncertain, err)
+	}
+	if s.Writing != nil {
+		done := s.Writing(state.dir)
+		defer done()
 	}
 	if writeErr := syncBuild(s.Root); writeErr != nil {
 		return empty, writeErr
@@ -426,14 +440,35 @@ type BuildInstallation struct {
 	Exchange                ExportStream
 }
 
-func (i BuildInstallation) authorize(ctx context.Context, r BuildRequest) (ft.Grant, error) {
-	read, err := i.Evidence(ctx, ft.Key{RequestID: r.Fence.GetRequestId(), AttemptID: r.Fence.GetAttemptId()})
-	if err != nil || !proto.Equal(read.Intent.Grant.Request, r.Scope.Request) {
+func (i BuildInstallation) authorize(ctx context.Context, request BuildRequest) (ft.Grant, error) {
+	read, err := i.Evidence(
+		ctx,
+		ft.Key{RequestID: request.Fence.GetRequestId(), AttemptID: request.Fence.GetAttemptId()},
+	)
+	if err != nil || !proto.Equal(read.Intent.Grant.Request, request.Scope.Request) {
 		return ft.Grant{}, fleet.ErrStaleRuling
 	}
-	grant, err := read.ActiveGrant(r.Fence, r.Route)
+	grant, err := read.ActiveGrant(request.Fence, request.Route)
 	if err != nil {
 		return ft.Grant{}, fmt.Errorf("check active build: %w", err)
+	}
+	manifest := read.Intent.Plan.Manifest
+	digest, digestErr := ft.ManifestSHA256(manifest)
+	if digestErr != nil || digest != request.Fence.ManifestSha256 ||
+		!proto.Equal(manifest.GetPins(), grant.Request.Pins) {
+		return ft.Grant{}, fleet.ErrStaleRuling
+	}
+	if manifest.GetTool() == nil {
+		plan, planErr := ft.PreparationPlan(grant, request.Scope.BindingSHA256)
+		if planErr != nil || !proto.Equal(plan.Manifest, manifest) {
+			return ft.Grant{}, fleet.ErrStaleRuling
+		}
+	} else {
+		access, accessErr := i.Authority.Current(ctx, grant, request.Route)
+		closure := manifest.Tool.ClosureSha256
+		if accessErr != nil || !lowerHex(closure, digestLength) || closure != access.Policy.Tool.ClosureSHA256 {
+			return ft.Grant{}, fleet.ErrStaleRuling
+		}
 	}
 	return grant, nil
 }
@@ -623,6 +658,10 @@ func (s BuildService) deliverGranted(ctx context.Context, request BuildRequest) 
 		grant.Ruling.GetRuling().GetDecision() != fv.FleetDecision_FLEET_DECISION_GRANT {
 		return "", fleet.ErrStaleRuling
 	}
+	plan, planErr := ft.PreparationPlan(grant, request.Scope.BindingSHA256)
+	if planErr != nil || proto.Equal(plan.Fence, request.Fence) {
+		return "", fleet.ErrStaleRuling
+	}
 	access, err := s.Exports.Authority.Current(ctx, grant, request.Route)
 	if err != nil || !proto.Equal(access.Endpoint.Worker.Machine, request.Fence.Machine) {
 		return "", fleet.ErrStaleRuling
@@ -701,4 +740,12 @@ func bindEntry(object *fleet.SnapshotObject, pins []ObjectPin, data []byte) {
 			object.Mode, object.OID = pin.Mode, pin.OID
 		}
 	}
+}
+
+// HasBootstrap distinguishes releases carrying authenticated offline inputs.
+// The full selector and both records are verified again per request.
+func (r RuntimeReader) HasBootstrap(ctx context.Context, commit string) bool {
+	_, hashes, err := r.toolHashes(ctx, commit)
+	left, right, ok := strings.Cut(hashes, " ")
+	return err == nil && ok && lowerHex(left, digestLength) && lowerHex(right, digestLength)
 }

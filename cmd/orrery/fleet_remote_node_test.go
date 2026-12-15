@@ -791,6 +791,8 @@ func TestFleetR9_RemoteBuildService(t *testing.T) {
 	installed.Pins = record.Deployment.Pins
 	scope, err := fleetinstall.NewBuildScope(req, site.Job.Binding, installed, binding)
 	remoteOK(t, err)
+	s.intent.Plan, err = ft.PreparationPlan(s.intent.Grant, scope.BindingSHA256)
+	remoteOK(t, err)
 	installBuildManifest(t, root, exe, scope, append([]fleetinstall.ObjectPin(nil), site.Job.Scope.Objects...))
 	who := new(remoteWho)
 	const secret = "synthetic-fleet-secret"

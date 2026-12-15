@@ -283,7 +283,8 @@ type SiteWork struct {
 
 // Site rebuilds destination authorization without trusting controller policy.
 type Site struct {
-	Read func(context.Context, string, fleet.Route) (SiteWork, error)
+	Publication func(context.Context, *fleetv1.FleetRequest, *SiteWork) error
+	Read        func(context.Context, string, fleet.Route) (SiteWork, error)
 }
 
 func (site SiteWork) work(req *fleetv1.FleetRequest) (Work, error) {
@@ -320,6 +321,11 @@ func (s Site) Current(
 	site, err := s.Read(ctx, grant.Request.RequestId, route)
 	if err != nil || ctx.Err() != nil || !site.matches(grant, route) {
 		return fleettransport.Access{}, errors.New("local destination changed")
+	}
+	if s.Publication != nil && len(site.BuildLimits.Tools) > 0 {
+		if publicationErr := s.Publication(ctx, grant.Request, &site); publicationErr != nil {
+			return fleettransport.Access{}, publicationErr
+		}
 	}
 	work, err := site.work(grant.Request)
 	if err != nil || !reflect.DeepEqual(site.Candidate.Profile, work.Profile) {
@@ -448,7 +454,7 @@ func (w Work) ScopeFor(ctx context.Context, git fleet.LocalResolver, grant Limit
 }
 
 func (w Work) localTools(grant fleettransport.Grant, policy *fleettransport.Policy) error {
-	if policy.Tool.Entry != "devenv" {
+	if policy.Tool.Entry != lockedToolEntry {
 		return nil
 	}
 	// Only a verified published generation is usable. Never import a

@@ -2,6 +2,11 @@ package hostrelay
 
 import (
 	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+
+	ft "github.com/joshsymonds/orrery/internal/fleettransport"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
@@ -26,7 +31,16 @@ func (r *Relay) BuildClient(pin FixedPeer, release fleetinstall.RuntimeReader) f
 				Class:         req.Route.Class,
 				Route:         req.Route.Name,
 			}
-			if err := client.call(ctx, "/tools", wire, &reply, nil); err != nil {
+			var transfer func(io.ReadWriter) error
+			if call.Operation == "deliver" {
+				if call.Open == nil {
+					return reply, errFixed
+				}
+				transfer = func(source io.ReadWriter) error {
+					return call.Open(func(dest io.ReadWriter) error { return bridgeExport(source, dest) })
+				}
+			}
+			if err := client.call(ctx, "/tools", wire, &reply, transfer); err != nil {
 				return fleetinstall.BuildReply{}, err
 			}
 			return reply, nil
@@ -39,6 +53,7 @@ func (s WorkerService) buildOperation(
 	path string,
 	call workerRequest,
 	pins fleet.ExecutionPins,
+	body io.ReadWriter,
 ) (any, error) {
 	if call.Request == nil {
 		return nil, errFixed
@@ -55,10 +70,85 @@ func (s WorkerService) buildOperation(
 		Route: fleet.Route{Class: call.Class, Name: call.Route},
 	}
 	if path == "/tools" && s.Tools != nil {
-		return s.Tools(ctx, fleetinstall.BuildCall{Operation: call.Tools, Request: request})
+		op := fleetinstall.BuildCall{Operation: call.Tools, Request: request}
+		if call.Tools != "deliver" {
+			return s.Tools(ctx, op)
+		}
+		op.Stream = exportPipe{body}
+		reply, err := s.Tools(ctx, op)
+		if err != nil || binary.Write(body, binary.BigEndian, int64(0)) != nil {
+			return nil, errFixed
+		}
+		return reply, nil
 	}
 	if path == "/build" && s.Build != nil && call.Fence != nil {
 		return s.Build(ctx, request)
 	}
 	return nil, errFixed
+}
+
+// The owner speaks first. Frame each builder read (negative length) and
+// write (positive length) so neither leg needs to wait for a socket EOF.
+// Zero ends the exchange before the independent service reply and trailer.
+type exportPipe struct{ stream io.ReadWriter }
+
+func (p exportPipe) Read(data []byte) (int, error) {
+	if len(data) == 0 {
+		return 0, nil
+	}
+	var size int64
+	if binary.Write(p.stream, binary.BigEndian, -int64(len(data))) != nil ||
+		binary.Read(p.stream, binary.BigEndian, &size) != nil ||
+		size <= 0 ||
+		size > int64(len(data)) {
+		return 0, errFixed
+	}
+	count, err := io.ReadFull(p.stream, data[:size])
+	if err != nil {
+		return count, errFixed
+	}
+	return count, nil
+}
+
+func (p exportPipe) Write(data []byte) (int, error) {
+	if len(data) == 0 {
+		return 0, nil
+	}
+	if binary.Write(p.stream, binary.BigEndian, int64(len(data))) != nil {
+		return 0, errFixed
+	}
+	size, err := p.stream.Write(data)
+	if err != nil {
+		return size, errFixed
+	}
+	return size, nil
+}
+
+func bridgeExport(source, dest io.ReadWriter) error {
+	var buf [32 * 1024]byte
+	for {
+		var size int64
+		if binary.Read(source, binary.BigEndian, &size) != nil {
+			return errFixed
+		}
+		switch {
+		case size == 0:
+			return nil
+		case size > 0:
+			if _, err := io.CopyN(dest, source, size); err != nil {
+				return errFixed
+			}
+		case size < -ft.MaxFrameBytes:
+			return errFixed
+		default:
+			count, err := dest.Read(buf[:min(-size, int64(len(buf)))])
+			if (err != nil && !errors.Is(err, io.EOF)) || count == 0 ||
+				binary.Write(source, binary.BigEndian, int64(count)) != nil {
+				return errFixed
+			}
+			if wrote, writeErr := source.Write(buf[:count]); writeErr != nil || wrote != count {
+				return errFixed
+			}
+		}
+	}
 }

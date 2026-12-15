@@ -147,7 +147,6 @@ type DeploymentPorts struct {
 	Authorize    func(context.Context, BuildRequest) (ft.Grant, error)
 	Produce      ProduceTools
 	Protected    ProtectedReceipt
-	Deliver      func(context.Context, BuildRequest) (string, error)
 	Restrictions ft.Authority
 	Exchange     ExportStream
 	Stage        ft.StageTools
@@ -215,6 +214,8 @@ type BuildExchange func(context.Context, BuildCall) (BuildReply, error)
 type BuildCall struct {
 	Operation string
 	Request   BuildRequest
+	Stream    io.ReadWriter                         `json:"-"`
+	Open      func(func(io.ReadWriter) error) error `json:"-"`
 }
 
 // BuildReply omits worker paths and reconstructible release data.
@@ -228,7 +229,7 @@ func (c BuildClient) call(ctx context.Context, op string, request BuildRequest) 
 	if c.Exchange == nil || !c.Builder.Matches(request.Scope.Builder) {
 		return reply, errExport
 	}
-	return c.Exchange(ctx, BuildCall{op, request})
+	return c.Exchange(ctx, BuildCall{Operation: op, Request: request})
 }
 
 func (c BuildClient) verified(ctx context.Context, scope BuildScope, reply BuildReply) (BuildReceipt, error) {
@@ -299,13 +300,38 @@ func (c BuildClient) Protected(ctx context.Context, r BuildRequest) (string, err
 	return reply.Protected, nil
 }
 
-// Deliver starts one granted delivery and returns its measured digest.
-func (c BuildClient) Deliver(ctx context.Context, r BuildRequest) (string, error) {
-	reply, err := c.call(ctx, "deliver", r)
-	if err != nil || !lowerHex(reply.Closure, digestLength) {
-		return "", errors.Join(ErrExportUncertain, err)
+// Stage attaches the selected owner's one-use stream to the builder.
+// The controller transports bytes only. It never opens either store.
+func (c BuildClient) Stage(ctx context.Context, in ft.Intent, access ft.Access) error {
+	if c.Exchange == nil || access.OpenExport == nil || in.CancelRequested ||
+		!ft.MatchesGrant(in.Plan.Fence, in.Grant) ||
+		in.Plan.Manifest.GetTool().GetClosureSha256() != access.Policy.Tool.ClosureSHA256 {
+		return errExport
 	}
-	return reply.Closure, nil
+	release, err := c.Runtime.Verify(ctx, access.ReleaseCommit)
+	if err != nil {
+		return err
+	}
+	req := in.Grant.Request
+	release.Pins.Policy, release.Pins.Capabilities = req.GetPins().GetPolicy(), req.GetPins().GetCapabilities()
+	binding := in.Binding
+	if binding.Selection.RequiredProfile == "" {
+		binding.Selection.RequiredProfile = req.GetPins().GetProfile()
+	}
+	scope, err := NewBuildScope(req, binding, release, c.Builder)
+	if err != nil {
+		return err
+	}
+	call := BuildCall{
+		Operation: "deliver",
+		Request:   BuildRequest{Scope: scope, Fence: in.Plan.Fence, Route: in.Route},
+		Open:      access.OpenExport,
+	}
+	reply, err := c.Exchange(ctx, call)
+	if err != nil || !lowerHex(reply.Closure, digestLength) || reply.Closure != access.Policy.Tool.ClosureSHA256 {
+		return errors.Join(ErrExportUncertain, err)
+	}
+	return nil
 }
 
 // Handle runs one restricted operation under the recovered worker's identity.

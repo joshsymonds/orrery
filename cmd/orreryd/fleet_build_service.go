@@ -2,91 +2,96 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"io"
+	"path/filepath"
 
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
-	"github.com/joshsymonds/orrery/internal/fleetinstall"
-	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fi "github.com/joshsymonds/orrery/internal/fleetinstall"
+	"github.com/joshsymonds/orrery/internal/fleetinventory"
+	ft "github.com/joshsymonds/orrery/internal/fleettransport"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
 )
 
-// prepareBuild is the explicit preparation port. Inventory uses evidence
-// alone. Never retry production after an ambiguous response.
-func (p *productionReaders) prepareBuild(
-	ctx context.Context,
-	req *fv.FleetRequest,
-	runtime fleetinstall.Runtime,
-	binding fleet.Binding,
-) (fleetinstall.BuildEvidence, error) {
-	var empty fleetinstall.BuildEvidence
-	expected, ports, err := p.buildRequest(ctx, req, runtime, binding)
-	if err != nil {
-		return empty, err
-	}
-	ready, err := ports.Read(ctx, expected.Scope)
-	if err != nil {
-		return empty, fmt.Errorf("inspect fixed build: %w", err)
-	}
-	if ready.Cold {
-		if ready.Receipt != nil {
-			return empty, errors.New("ambiguous fixed build readiness")
-		}
-		receipt, produceErr := ports.Produce(ctx, expected)
-		if produceErr != nil {
-			return empty, fmt.Errorf("prepare fixed build: %w", produceErr)
-		}
-		ready.Receipt = &receipt
-	}
-	if ready.Receipt == nil {
-		return empty, errors.New("missing fixed build receipt")
-	}
-	digest, err := ports.Protected(ctx, expected)
-	if err != nil {
-		return empty, fmt.Errorf("reopen protected build: %w", err)
-	}
-	if err = ready.Receipt.Verify(expected, binding, digest); err != nil {
-		return empty, fmt.Errorf("verify prepared tools: %w", err)
-	}
-	// Reopen approval, peer and worker publication through the passive reader.
-	evidence, err := p.evidence(ctx, req, runtime, binding)
-	if err != nil {
-		return empty, err
-	}
-	published := fleetinstall.BuildReceipt{Production: expected, Evidence: evidence}
-	if err = published.Verify(expected, binding, digest); err != nil {
-		return empty, fmt.Errorf("changed tool publication: %w", err)
-	}
-	return evidence, nil
+// fixedTools follows only the fixed peer named in the approved occurrence.
+// Other destinations need their own independently authenticated restrictions.
+type fixedTools struct {
+	root  string
+	peer  hostrelay.FixedPeer
+	owner hostrelay.WorkerClient
 }
 
-func (p *productionReaders) buildRequest(
+func (t fixedTools) authorize(ctx context.Context, request fi.BuildRequest) (ft.Grant, error) {
+	in, err := ft.ManagedIntent(t.root)(ctx, request.Fence)
+	if err != nil || in.CancelRequested || !in.Report.Residue || in.Route != request.Route {
+		return ft.Grant{}, fleet.ErrStaleRuling
+	}
+	plan, err := ft.PreparationPlan(in.Grant, request.Scope.BindingSHA256)
+	if err != nil || !proto.Equal(plan.Manifest, in.Plan.Manifest) || !proto.Equal(plan.Fence, request.Fence) {
+		return ft.Grant{}, fleet.ErrStaleRuling
+	}
+	return in.Grant, nil
+}
+
+func (t fixedTools) Current(ctx context.Context, grant ft.Grant, route fleet.Route) (ft.Access, error) {
+	fence, err := ft.DeliveryFence(ctx, t.root, grant, route)
+	if err != nil || !proto.Equal(fence.Machine, t.peer.Binding.Worker.Machine) {
+		return ft.Access{}, fleet.ErrStaleRuling
+	}
+	limits, err := t.owner.Restrictions(ctx, fence)
+	if err != nil || limits.Entry != grant.Request.Pins.GetToolEntry() ||
+		limits.LockSHA256 != grant.Request.Pins.GetLockSha256() {
+		return ft.Access{}, fleet.ErrStaleRuling
+	}
+	return ft.Access{
+		Candidate: fleet.Candidate{Route: route},
+		Endpoint:  ft.Endpoint{Worker: t.peer.Binding.Worker},
+		Policy: ft.Policy{
+			Tool: ft.ToolConfig{
+				Entry:         limits.Entry,
+				LockSHA256:    limits.LockSHA256,
+				ClosureSHA256: limits.ClosureSHA256,
+				Project:       limits.Project,
+				TrustDomain:   limits.TrustDomain,
+			},
+			Outputs: limits.Outputs,
+		},
+	}, nil
+}
+
+func (t fixedTools) exchange(
 	ctx context.Context,
-	req *fv.FleetRequest,
-	runtime fleetinstall.Runtime,
-	binding fleet.Binding,
-) (fleetinstall.BuildRequest, fleetinstall.DeploymentPorts, error) {
-	var empty fleetinstall.BuildRequest
-	approved, err := p.approval(ctx, req)
-	if err != nil {
-		return empty, fleetinstall.DeploymentPorts{}, err
+	in ft.Execution,
+	ep ft.Endpoint,
+	send func(io.ReadWriter) error,
+) error {
+	fence, err := ft.DeliveryFence(ctx, t.root, in.Grant, in.Route)
+	if err != nil || !fleetinventory.SameBinding(ep.Worker, t.peer.Binding.Worker) ||
+		!proto.Equal(fence.Machine, ep.Worker.Machine) {
+		return fleet.ErrStaleRuling
 	}
-	ports, ok := p.tools[approved.Builder]
-	if !ok {
-		return empty, fleetinstall.DeploymentPorts{}, errors.New("fixed tool readiness unavailable")
+	if err := t.owner.Export(ctx, fence, send); err != nil {
+		return fmt.Errorf("fixed delivery: %w", err)
 	}
-	if approved.Fence.GetRequestId() != req.RequestId || approved.Fence.GetAttemptId() == "" ||
-		!proto.Equal(approved.Fence.GetMachine(), ports.Builder.Worker.Machine) {
-		return empty, fleetinstall.DeploymentPorts{}, errors.New("missing authorized build fence")
+	return nil
+}
+
+func (p *productionReaders) fixedTools(
+	ctx context.Context,
+	state ControllerState,
+	fixed FixedService,
+) (fi.DeploymentPorts, error) {
+	if !p.runtime.HasBootstrap(ctx, p.accepted.Runtime.Commit) {
+		return fi.DeploymentPorts{}, errTools
 	}
-	current, err := ports.Current(ctx)
-	if err != nil || !ports.Builder.Matches(current) {
-		return empty, fleetinstall.DeploymentPorts{}, errors.New("fixed tool identity changed")
-	}
-	scope, err := fleetinstall.NewBuildScope(req, binding, runtime, current)
-	if err != nil {
-		return empty, fleetinstall.DeploymentPorts{}, fmt.Errorf("bind fixed tool read: %w", err)
-	}
-	return fleetinstall.BuildRequest{Scope: scope, Fence: approved.Fence, Route: approved.Route}, ports, nil
+	tools := fixedTools{filepath.Join(state.StateDir, "fleet"), fixed.Peer, state.Relay.Worker(fixed.Peer)}
+	return fi.DeploymentPorts{
+		Builder:      fixed.Peer.Binding,
+		Current:      fixed.Peer.Current,
+		Authorize:    tools.authorize,
+		Restrictions: tools,
+		Exchange:     tools.exchange,
+	}, nil
 }
