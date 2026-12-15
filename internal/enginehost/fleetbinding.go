@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,6 +21,7 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -28,6 +30,7 @@ import (
 // anything. Required maps exact workloads to mandatory profiles; Reports maps
 // profiles to their declared, tree-relative gate reports.
 type FleetOrigin struct {
+	Publish FleetPublisher
 	// Host is the connection authenticated with Authority by the service.
 	Host                       hostexec.Host
 	Authority                  fleet.Authority
@@ -261,7 +264,35 @@ func (w *workAuthority) Resolve(ctx context.Context, inv FleetInvocation) (Fleet
 		return FleetProvenance{}, materialErr
 	}
 	out.Inputs = in
+	out.bindPublisher(origin, inv)
 	return out, nil
+}
+
+func (out *FleetProvenance) bindPublisher(origin FleetOrigin, inv FleetInvocation) {
+	if origin.Publish != nil {
+		in := out.Inputs
+		inv.Arrived = out.Arrived
+
+		out.Publish = func(call context.Context, binding *fleet.Binding, request *fleetv1.FleetRequest) error {
+			// Keep the revalidation selectors private. Never persist workspace
+			// material, and never treat a prior grant as an occurrence selector.
+			if binding == nil || request.GetRequestId() != in.RequestID || binding.RequestID != in.RequestID ||
+				binding.Checkout != in.Checkout ||
+				binding.Selection.Repository != inv.Repository ||
+				!slices.Equal(binding.Argv, inv.Argv) ||
+				!slices.Equal(binding.Files, inv.Material.Files) {
+				return fleet.ErrStaleRuling
+			}
+			original, encodeErr := json.Marshal(originalSelectors(inv))
+			if encodeErr != nil {
+				return fmt.Errorf("encode original occurrence: %w", encodeErr)
+			}
+			// Binding the profile sizes the request again with its floors. Use
+			// that exact provenance for first admission as well as readoption.
+			binding.Provenance = proto.CloneOf(request.Provenance)
+			return origin.Publish(call, *binding, request, original)
+		}
+	}
 }
 
 func (w *workAuthority) restore(
@@ -846,4 +877,158 @@ func FleetOccurrenceSource(
 	}
 	fresh.Source.BaseCommit = base
 	return fresh.Source, nil
+}
+
+// FleetPublisher receives only an occurrence resolved against its durable
+// producer and a binding checked by the same ingress.
+type FleetPublisher func(context.Context, fleet.Binding, *fleetv1.FleetRequest, []byte) error
+
+// Only the selectors needed by occurrence are durable. A prior grant,
+// source bytes and other invocation inputs never enter this record.
+type originalInvocation struct {
+	Kind       grants.Kind      `json:"kind"`
+	ID         string           `json:"id"`
+	Repository string           `json:"repository"`
+	Workspace  string           `json:"workspace"`
+	Revision   string           `json:"revision"`
+	Host       string           `json:"host"`
+	Epic       string           `json:"epic"`
+	Task       string           `json:"task"`
+	Step       string           `json:"step"`
+	Gate       string           `json:"gate"`
+	Reproduces string           `json:"reproduces"`
+	Argv       []string         `json:"argv"`
+	Launch     []string         `json:"launch"`
+	Briefs     []string         `json:"briefs"`
+	Arrived    time.Time        `json:"arrived"`
+	Limit      time.Duration    `json:"limit"`
+	StepBase   string           `json:"stepBase"`
+	Files      []string         `json:"files"`
+	Release    *originalStep    `json:"release"`
+	Proof      *originalProof   `json:"proof"`
+	Sandbox    *originalSandbox `json:"sandbox"`
+}
+type originalStep struct {
+	Step   string             `json:"step"`
+	Target string             `json:"target"`
+	Undo   string             `json:"undo"`
+	Kind   string             `json:"kind"`
+	Params releasestep.Params `json:"params"`
+	Source string             `json:"source"`
+}
+type originalProof struct {
+	Position int64     `json:"position"`
+	Step     string    `json:"step"`
+	Target   string    `json:"target"`
+	Undo     string    `json:"undo"`
+	State    string    `json:"state"`
+	Evidence string    `json:"evidence"`
+	Reason   string    `json:"reason"`
+	Attempt  int64     `json:"attempt"`
+	At       time.Time `json:"at"`
+}
+type originalSandbox struct {
+	SystemdRun string   `json:"systemdRun"`
+	Unit       string   `json:"unit"`
+	Worktree   string   `json:"worktree"`
+	GitDir     string   `json:"gitDir"`
+	CommonDir  string   `json:"commonDir"`
+	StateDir   string   `json:"stateDir"`
+	Home       string   `json:"home"`
+	Cache      string   `json:"cache"`
+	ReadOnly   []string `json:"readOnly"`
+	Seeds      []string `json:"seeds"`
+	Environ    []string `json:"environ"`
+	Limit      int64    `json:"limit"`
+	MemoryMax  string   `json:"memoryMax"`
+	TasksMax   int64    `json:"tasksMax"`
+	Command    string   `json:"command"`
+}
+
+func originalSelectors(inv FleetInvocation) originalInvocation {
+	return originalInvocation{
+		Kind:       inv.Kind,
+		ID:         inv.ID,
+		Repository: inv.Repository,
+		Workspace:  inv.Workspace,
+		Revision:   inv.Revision,
+		Host:       inv.Host,
+		Epic:       inv.Epic,
+		Task:       inv.Task,
+		Step:       inv.Step,
+		Gate:       inv.Gate,
+		Reproduces: inv.Reproduces,
+		Argv:       inv.Argv,
+		Launch:     inv.Launch,
+		Briefs:     inv.Briefs,
+		Arrived:    inv.Arrived,
+		Limit:      inv.Limit,
+		StepBase:   inv.Material.StepBase,
+		Files:      inv.Material.Files,
+		Release: (*originalStep)(
+			inv.Release,
+		),
+		Proof:   (*originalProof)(inv.Material.Release),
+		Sandbox: (*originalSandbox)(inv.sandbox),
+	}
+}
+func (saved originalInvocation) invocation() FleetInvocation {
+	return FleetInvocation{
+		Kind:       saved.Kind,
+		ID:         saved.ID,
+		Repository: saved.Repository,
+		Workspace:  saved.Workspace,
+		Revision:   saved.Revision,
+		Host:       saved.Host,
+		Epic:       saved.Epic,
+		Task:       saved.Task,
+		Step:       saved.Step,
+		Gate:       saved.Gate,
+		Reproduces: saved.Reproduces,
+		Argv:       saved.Argv,
+		Launch:     saved.Launch,
+		Briefs:     saved.Briefs,
+		Arrived:    saved.Arrived,
+		Limit:      saved.Limit,
+		Material: FleetMaterial{
+			StepBase: saved.StepBase,
+			Files:    saved.Files,
+			Release:  (*store.ReleaseProof)(saved.Proof),
+		},
+		Release: (*store.EpicReleaseStep)(saved.Release),
+		sandbox: (*testRunSandbox)(saved.Sandbox),
+	}
+}
+
+// VerifyFleetOriginal reopens the producer independently of the broker row.
+// During grant handoff the producer can still be pending, or own the exact
+// current grant. A different grant is never adopted.
+func VerifyFleetOriginal(ctx context.Context, install FleetInstallation, data []byte, history fleet.History) error {
+	var original originalInvocation
+	req := history.Request
+	if json.Unmarshal(data, &original) != nil || len(req.GetKeys()) == 0 || install.Store == nil {
+		return fleet.ErrStaleRuling
+	}
+	inv := original.invocation()
+	key := req.Keys[0]
+	if inv.ID != key.GetWorkId() || inv.Repository != key.GetRepository() ||
+		inv.workKind() != key.GetKind() || !slices.Equal(inv.Argv, req.Argv) {
+		return fleet.ErrStaleRuling
+	}
+	authority := workAuthority{FleetInstallation: install}
+	var source FleetProvenance
+	if err := authority.occurrence(ctx, inv, &source); err != nil {
+		owner, _ := store.FleetOwner(history)
+		if owner.GrantID == "" {
+			return err
+		}
+		inv.GrantID = owner.GrantID
+		if checkErr := authority.occurrence(ctx, inv, &source); checkErr != nil {
+			return checkErr
+		}
+	}
+	if !source.Arrived.Equal(req.Arrived.AsTime()) {
+		return fleet.ErrStaleRuling
+	}
+	return nil
 }

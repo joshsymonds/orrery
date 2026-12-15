@@ -31,12 +31,13 @@ import (
 // ProductionConnections contains live service ports only. Readers are always
 // constructed here, never supplied by a project or by a connected worker.
 type ProductionConnections struct {
-	Protected *SpotServices
-	Keeper    *fleetctl.Keeper
-	Channel   func(context.Context, string) (fleetinventory.Channel, error)
-	Register  func(context.Context, *hostrelay.Relay, hostrelay.FixedPeer) (FixedService, error)
-	Tools     func(context.Context, ControllerState, FixedService) (fleetinstall.DeploymentPorts, error)
-	Spot      func(context.Context, ControllerState) (SpotInstallation, error)
+	Protected  *SpotServices
+	Deployment func(context.Context) (fleetinstall.DeploymentID, error)
+	Keeper     *fleetctl.Keeper
+	Channel    func(context.Context, string) (fleetinventory.Channel, error)
+	Register   func(context.Context, *hostrelay.Relay, hostrelay.FixedPeer) (FixedService, error)
+	Tools      func(context.Context, ControllerState, FixedService) (fleetinstall.DeploymentPorts, error)
+	Spot       func(context.Context, ControllerState) (SpotInstallation, error)
 	// SpotObservation reads the current private deployment and execution fence.
 	SpotObservation func(context.Context, string, fleet.Authority) (*wire.Fence, fleetinstall.ServiceReader, error)
 	Proof           *enginehost.ProofInstallation
@@ -60,6 +61,7 @@ type productionReaders struct {
 	accepted    acceptedRelease
 	runtime     fleetinstall.RuntimeReader
 	fixed       map[string]FixedService
+	builders    map[string]fleetinstall.DeploymentPorts
 	spot        SpotInstallation
 }
 
@@ -119,7 +121,23 @@ func (p *productionReaders) catalog(ctx context.Context, commit string) (fleet.C
 	return policy.Catalog, err
 }
 
+func (p *productionReaders) occurrences(state ControllerState) occurrenceStore {
+	return occurrenceStore{
+		connect: func(call context.Context, name string) fleetinstall.ApprovalConnection {
+			if state.Relay == nil {
+				return nil
+			}
+			return state.Relay.Worker(p.fixed[name].Peer).Approvals(call)
+		},
+		readers: p,
+		startup: fleetinstall.StartupSources{Release: p.release, Deployment: p.connections.Deployment},
+	}
+}
+
 func (p *productionReaders) approval(ctx context.Context, req *fv.FleetRequest) (approvedOccurrence, error) {
+	if p.connections.Deployment != nil {
+		return p.occurrences(p.state).approval(ctx, req)
+	}
 	var approved approvedOccurrence
 	digest, err := fleetinstall.RequestSHA256(req)
 	if err != nil || ctx.Err() != nil || req.GetRequestId() == "" {
@@ -389,6 +407,11 @@ func (p *productionReaders) readers(ctx context.Context, state ControllerState) 
 		},
 		Fixed: make(map[string]FixedService),
 	}
+	if p.connections.Deployment != nil {
+		jobs := p.occurrences(state)
+		services.Work.jobs = &jobs
+		services.Work.Publish = jobs.issue
+	}
 	seen := make(map[string]bool)
 	for _, site := range policy.Sites {
 		host := site.Endpoint.Host
@@ -455,6 +478,7 @@ func productionController(
 		return ControllerServices{}, err
 	}
 	readers.fixed = out.Fixed
+	readers.builders = out.Tools
 	if connections.Channel == nil {
 		out.Unavailable["origin"] = errors.New("missing authenticated origin channels")
 	}

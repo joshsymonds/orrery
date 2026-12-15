@@ -113,6 +113,7 @@ type Job struct {
 	Preparing        bool
 	ClosureSHA256    string
 	BuildDigest      string
+	PreparationInput string
 	Binding          fleet.Binding
 	Source           fleettransport.SourceInputs
 	Scope            Scope
@@ -285,6 +286,8 @@ func (w Work) explicit(ctx context.Context, policy fleettransport.Policy) error 
 // independently installed declaration and approved job pins, never a manifest.
 type SiteWork struct {
 	scopedPolicy *fleetv1.FleetComponent
+	// BuildBinding commits to private origin selectors omitted from the wire.
+	BuildBinding string
 	BuildLimits  Limits // private job disclosure approval, independent of local limits
 	Deployment   PolicyDeployment
 	Origin       fleet.Authority
@@ -293,6 +296,20 @@ type SiteWork struct {
 	Local        LocalPolicy
 	Candidate    fleet.Candidate
 	Endpoint     fleettransport.Endpoint
+}
+
+type siteGrantKey struct{}
+
+// GrantSite restricts reads to the grant supplied by Current. A bare request
+// identifier cannot authorize reconstruction.
+func GrantSite(read func(context.Context, fleettransport.Grant, fleet.Route) (SiteWork, error)) Site {
+	return Site{Read: func(ctx context.Context, id string, route fleet.Route) (SiteWork, error) {
+		grant, ok := ctx.Value(siteGrantKey{}).(fleettransport.Grant)
+		if !ok || id == "" || grant.Request.GetRequestId() != id || read == nil {
+			return SiteWork{}, errors.New("missing site grant")
+		}
+		return read(ctx, grant, route)
+	}}
 }
 
 // Site rebuilds destination authorization without trusting controller policy.
@@ -332,7 +349,7 @@ func (s Site) Current(
 	if s.Read == nil || grant.Request.GetRequestId() == "" {
 		return fleettransport.Access{}, errors.New("missing local authority")
 	}
-	site, err := s.Read(ctx, grant.Request.RequestId, route)
+	site, err := s.Read(context.WithValue(ctx, siteGrantKey{}, grant), grant.Request.RequestId, route)
 	if err != nil || ctx.Err() != nil || !site.matches(grant, route) {
 		return fleettransport.Access{}, errors.New("local destination changed")
 	}
@@ -474,9 +491,12 @@ func (w Work) localTools(grant fleettransport.Grant, policy *fleettransport.Poli
 	// Only a verified published generation is usable. Never import a
 	// provisioner-provided directory as a fallback for managed delivery.
 	policy.Tool.LockedSource = ""
-	if w.Production != nil && fleettransport.MatchesGrant(w.Production.Production.Fence, grant) {
+	switch {
+	case w.PreparationInput != "":
+		policy.BuildInput = w.PreparationInput
+	case w.Production != nil && fleettransport.MatchesGrant(w.Production.Production.Fence, grant):
 		policy.BuildInput = w.Production.Production.Scope.BindingSHA256
-	} else if w.ClosureSHA256 == "" {
+	case w.ClosureSHA256 == "":
 		binding, bindErr := component("binding-v1", w.Binding)
 		if bindErr != nil {
 			return bindErr

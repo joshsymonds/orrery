@@ -142,6 +142,10 @@ type Access struct {
 // use of bytes (including edits, inputs and Git metadata). Guarded output
 // must satisfy both the manifest and the local cap, including local-only data.
 type Policy struct {
+	// Approve runs once after durable creation and before bootstrap custody.
+	Approve func(context.Context, Intent) error
+	// ApprovalDigest reopens the original job on fixed journal reads only.
+	ApprovalDigest func(context.Context, *wire.Fence, fleet.Route) (string, error)
 	// BuildInput pins a preparation route through publication under its grant.
 	BuildInput  string
 	Cold        bool

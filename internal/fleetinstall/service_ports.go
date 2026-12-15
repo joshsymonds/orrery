@@ -23,6 +23,15 @@ type BuildScope struct {
 	Pins                  fleet.ExecutionPins
 }
 
+// BuildBinding identifies the exact private selection without exporting checkout paths.
+func BuildBinding(binding fleet.Binding) (string, error) {
+	pin, err := component("binding-v1", binding)
+	if err != nil {
+		return "", err
+	}
+	return pin.Sha256, nil
+}
+
 // NewBuildScope reduces local selectors to an opaque binding.
 func NewBuildScope(
 	req *fv.FleetRequest,
@@ -77,11 +86,27 @@ func (r BuildReceipt) Digest() (string, error) {
 // Verify uses the independently read production request and receipt digest.
 // Reuse verifies the original production fence before checking a new grant.
 func (r BuildReceipt) Verify(expected BuildRequest, binding fleet.Binding, protected string) error {
+	occurrence, err := BuildBinding(binding)
+	if err != nil {
+		return err
+	}
+	return r.VerifyPublication(expected, binding, occurrence, protected)
+}
+
+// VerifyPublication compares the original private binding digest authenticated
+// by the journal when the worker has only the scoped local projection.
+func (r BuildReceipt) VerifyPublication(
+	expected BuildRequest,
+	binding fleet.Binding,
+	occurrence, protected string,
+) error {
 	scope := expected.Scope
-	occurrence, err := component("binding-v1", binding)
-	if err != nil || occurrence.Sha256 != scope.BindingSHA256 || binding.RequestID != scope.Request.GetRequestId() ||
-		!scope.Builder.Matches(r.Evidence.Builder) || expected.Fence.GetRequestId() != binding.RequestID ||
-		expected.Fence.GetAttemptId() == "" || !proto.Equal(expected.Fence.GetMachine(), scope.Builder.Worker.Machine) {
+	if !lowerHex(occurrence, digestLength) || occurrence != scope.BindingSHA256 ||
+		binding.RequestID != scope.Request.GetRequestId() ||
+		!scope.Builder.Matches(r.Evidence.Builder) ||
+		expected.Fence.GetRequestId() != binding.RequestID ||
+		expected.Fence.GetAttemptId() == "" ||
+		!proto.Equal(expected.Fence.GetMachine(), scope.Builder.Worker.Machine) {
 		return errors.New("unbound fixed build receipt")
 	}
 	actual, err := r.Digest()

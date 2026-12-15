@@ -88,18 +88,19 @@ type EvidenceStream interface {
 // Keep the private intent codec (including gob and absolute paths) off the
 // connection. Record bodies are protobuf oneofs and must round trip losslessly.
 type evidenceReply struct {
-	Signature   []byte              `json:"signature,omitempty"`
-	Challenge   []byte              `json:"challenge"`
-	Binding     string              `json:"binding"`
-	Class       string              `json:"class"`
-	Route       string              `json:"route"`
-	Files       []string            `json:"files"`
-	Cancel      bool                `json:"cancel"`
-	ReceiptHash string              `json:"receiptHash"`
-	StagedHash  string              `json:"stagedHash"`
-	Evidence    []*fv.FleetEvidence `json:"evidence"`
-	Pins        []*fv.FleetPins     `json:"pins"`
-	Messages    [][]byte            `json:"messages"`
+	ApprovalDigest string              `json:"approvalDigest,omitempty"`
+	Signature      []byte              `json:"signature,omitempty"`
+	Challenge      []byte              `json:"challenge"`
+	Binding        string              `json:"binding"`
+	Class          string              `json:"class"`
+	Route          string              `json:"route"`
+	Files          []string            `json:"files"`
+	Cancel         bool                `json:"cancel"`
+	ReceiptHash    string              `json:"receiptHash"`
+	StagedHash     string              `json:"stagedHash"`
+	Evidence       []*fv.FleetEvidence `json:"evidence"`
+	Pins           []*fv.FleetPins     `json:"pins"`
+	Messages       [][]byte            `json:"messages"`
 }
 
 func evidenceMessages(in Intent) []proto.Message {
@@ -117,9 +118,10 @@ func evidenceMessages(in Intent) []proto.Message {
 func replyFor(read OwnerEvidence, challenge []byte) (evidenceReply, error) {
 	in := read.Intent
 	reply := evidenceReply{
-		Challenge: challenge,
-		Binding:   read.Binding,
-		Route:     in.Route.Name, Class: in.Route.Class,
+		ApprovalDigest: read.ApprovalDigest,
+		Challenge:      challenge,
+		Binding:        read.Binding,
+		Route:          in.Route.Name, Class: in.Route.Class,
 		Files:       in.Binding.Files,
 		Cancel:      in.CancelRequested,
 		ReceiptHash: in.Report.Status.GetReceiptSha256(),
@@ -186,7 +188,13 @@ func (r evidenceReply) read(key Key) (OwnerEvidence, error) {
 	if ownerKey(in.Plan.Fence) != key {
 		return OwnerEvidence{}, errWorkerAuthority
 	}
-	return OwnerEvidence{Binding: r.Binding, Intent: in, History: history, Pins: r.Pins}, nil
+	return OwnerEvidence{
+		ApprovalDigest: r.ApprovalDigest,
+		Binding:        r.Binding,
+		Intent:         in,
+		History:        history,
+		Pins:           r.Pins,
+	}, nil
 }
 
 type evidenceRequest struct {
@@ -357,6 +365,16 @@ func stageSaved(
 	access, err := current.Current(ctx, in.Grant, in.Route)
 	if err != nil || !boundWorker(access, in.Grant, in.Route, fence) || ctx.Err() != nil {
 		return errUnresolvedEffect
+	}
+	// The owner checks its local approval even to acquire the bootstrap
+	// marker. Only the creating writer can send it, before that first check.
+	if access.Policy.Approve != nil {
+		if err = access.Policy.Approve(ctx, in); err != nil {
+			return fmt.Errorf("%w: approve site: %w", errUnresolvedEffect, err)
+		}
+		if checkErr := checkStageIntent(ctx, state, ownerKey(fence), rev, fence); checkErr != nil {
+			return checkErr
+		}
 	}
 	if err = stage(ctx, in, access); err != nil {
 		return fmt.Errorf("%w: stage tools: %w", errUnresolvedEffect, err)

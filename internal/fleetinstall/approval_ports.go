@@ -154,6 +154,12 @@ const ApprovalProtocol = "orrery-occurrence/1"
 // are tree-relative. Checkout, source bytes, secrets, host mappings and policy
 // remain private. JobSHA256 binds the original private record to this scope.
 type OccurrenceEvidence struct {
+	BindingSHA256                       string   `json:"bindingSha256,omitempty"`
+	Files                               []string `json:"files,omitempty"`
+	Tools                               []string `json:"tools,omitempty"`
+	Comparison                          string
+	Minimum                             fleet.Dimensions
+	Edits                               []fleet.Edit
 	Protocol                            string
 	Deployment                          DeploymentID
 	Owner, Journal                      ServiceIdentity
@@ -176,17 +182,18 @@ type ApprovalConnection interface {
 // Intent reads only a currently authorized durable attempt, including its
 // original fence. Neither observation nor successful delivery starts work.
 type ApprovalPorts struct {
-	Startup    StartupSources
-	Jobs       DurableOccurrences
-	Scope      func(context.Context, *fv.FleetRequest, Occurrence) (Scope, error)
-	Binding    FixedBinding
-	Connection ApprovalConnection
-	Intent     func(context.Context, fleettransport.Key) (fleettransport.Intent, error)
+	BindingSHA256 string
+	Startup       StartupSources
+	Jobs          DurableOccurrences
+	Scope         func(context.Context, *fv.FleetRequest, Occurrence) (Scope, error)
+	Binding       FixedBinding
+	Connection    ApprovalConnection
+	Intent        func(context.Context, fleettransport.Key) (fleettransport.Intent, error)
 }
 
 func (job ApprovedOccurrence) matchesDeployment(deployment DeploymentID, digest string) bool {
 	return job.RequestSHA256 == digest && job.PolicySHA256 == deployment.PolicySHA256 &&
-		job.Source.BaseCommit != "" && job.Source.BaseCommit == job.Checkout.Comparison && job.Builder != ""
+		(job.Source.BaseCommit != "" || lowerHex(job.Checkout.Material, digestLength)) && job.Source.BaseCommit == job.Checkout.Comparison && job.Builder != ""
 }
 
 // Observe reads the original job without contacting a destination or granting work.
@@ -221,6 +228,8 @@ func (p ApprovalPorts) Observe(ctx context.Context, id string) (OccurrenceEviden
 		return OccurrenceEvidence{}, fmt.Errorf("observe approval: %w", ctx.Err())
 	}
 	return OccurrenceEvidence{
+		BindingSHA256: p.BindingSHA256, Files: job.Files, Tools: job.Limits.Tools,
+		Comparison: job.Checkout.Comparison, Minimum: job.Minimum, Edits: job.Edits,
 		Protocol:      ApprovalProtocol,
 		Deployment:    deployment,
 		Owner:         p.Binding.Owner,
@@ -255,8 +264,7 @@ func (p ApprovalPorts) Send(ctx context.Context, expected DeploymentID, fence *w
 	if err != nil {
 		return err
 	}
-	if evidence.Deployment != expected || !evidence.Scope.portable() || intent.Route == (fleet.Route{}) ||
-		evidence.RequestSHA256 != digest {
+	if !evidence.validScope(expected) || intent.Route == (fleet.Route{}) || evidence.RequestSHA256 != digest {
 		return ErrApprovalStale
 	}
 	evidence.Route = intent.Route
@@ -274,13 +282,53 @@ func (p ApprovalPorts) deliver(ctx context.Context, evidence OccurrenceEvidence,
 	if !p.Binding.Matches(peer) || ctx.Err() != nil {
 		return ErrApprovalStale
 	}
+	// Negotiation can block across cancellation or generation rotation.
+	if checkErr := p.recheck(ctx, evidence, fence); checkErr != nil {
+		return checkErr
+	}
 	if err = p.Connection.Deliver(ctx, evidence, fence); err != nil {
 		return fmt.Errorf("deliver approval: %w", err)
 	}
 	return nil
 }
 
+func (p ApprovalPorts) recheck(ctx context.Context, evidence OccurrenceEvidence, fence *wire.Fence) error {
+	current, err := p.Startup.Current(ctx)
+	if err != nil || current != evidence.Deployment {
+		return ErrApprovalStale
+	}
+	in, err := p.Intent(ctx, fleettransport.Key{RequestID: fence.RequestId, AttemptID: fence.AttemptId})
+	if err != nil || in.CancelRequested || !proto.Equal(in.Plan.Fence, fence) || in.Route != evidence.Route ||
+		!fleettransport.MatchesGrant(
+			fence,
+			in.Grant,
+		) || in.Grant.Ruling.GetRuling().GetDecision() != fv.FleetDecision_FLEET_DECISION_GRANT {
+		return ErrApprovalStale
+	}
+	digest, err := RequestSHA256(in.Grant.Request)
+	if err != nil || evidence.RequestSHA256 != digest {
+		return ErrApprovalStale
+	}
+	return nil
+}
+
 func logicalPath(name string) bool { return name != "." && fs.ValidPath(name) }
+
+func (evidence OccurrenceEvidence) logical() bool {
+	for _, paths := range [][]string{evidence.Files, evidence.Tools} {
+		for _, path := range paths {
+			if !logicalPath(path) {
+				return false
+			}
+		}
+	}
+	for _, edit := range evidence.Edits {
+		if !logicalPath(edit.Path) {
+			return false
+		}
+	}
+	return true
+}
 
 func (s Scope) portable() bool {
 	for _, pin := range s.Objects {
@@ -322,7 +370,10 @@ type SiteApprovals struct {
 
 func (evidence OccurrenceEvidence) matchesPeer(peer FixedBinding, deployment DeploymentID, fence *wire.Fence) bool {
 	return evidence.Owner == peer.Owner && evidence.Journal == peer.Journal && evidence.Deployment == deployment &&
-		lowerHex(evidence.JobSHA256, digestLength) && evidence.Scope.portable() && evidence.Builder != "" &&
+		lowerHex(
+			evidence.JobSHA256,
+			digestLength,
+		) && evidence.logical() && evidence.Scope.portable() && evidence.Builder != "" &&
 		evidence.Route != (fleet.Route{}) && evidence.RequestID == fence.GetRequestId() &&
 		proto.Equal(fence.GetMachine(), peer.Worker.Machine)
 }
@@ -395,4 +446,8 @@ func (s Scope) permitted(limits Limits) bool {
 		}
 	}
 	return withinOutputs(s.Outputs, limits.Outputs) && subset(s.Devices, limits.Devices)
+}
+
+func (evidence OccurrenceEvidence) validScope(expected DeploymentID) bool {
+	return evidence.logical() && evidence.Deployment == expected && evidence.Scope.portable()
 }

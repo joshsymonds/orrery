@@ -35,6 +35,7 @@ const servicePurpose = "services"
 // socket. Each HTTP/2 stream is independent of journal reads and other calls.
 type WorkerService struct {
 	Receipts     func(fleetinstall.FixedBinding) *fleetproof.ReceiptReceiver
+	Approve      func(context.Context, fleetinstall.FixedBinding, fleetinstall.OccurrenceEvidence, *wire.Fence) error
 	binding      fleetinstall.FixedBinding
 	Installation func(context.Context, hostexec.CommandCall) ([]byte, error)
 	Destination  func() *fleetinstall.Destination
@@ -154,6 +155,8 @@ type workerRequest struct {
 	BindingSHA256 string           `json:"bindingSha256,omitempty"`
 	Class         string           `json:"class,omitempty"`
 	Route         string           `json:"route,omitempty"`
+
+	Approval *approvalMessage `json:"approval,omitempty"`
 }
 
 // Restrictions omits private paths, credentials, redactions and source data.
@@ -260,6 +263,12 @@ func (s WorkerService) dispatch(
 		return nil, errFixed
 	}
 	switch path {
+	case "/approval-version":
+		if s.Approve != nil {
+			return fleetinstall.ApprovalProtocol, nil
+		}
+	case "/approval":
+		return s.acceptApproval(ctx, call)
 	case "/owner":
 		return status, nil
 	case "/measure":
@@ -359,6 +368,48 @@ func (c WorkerClient) session(ctx context.Context) *workerSession {
 		return nil
 	}
 	return s
+}
+
+// Approvals pins negotiation and disclosure to one live service session.
+// A reconnect requires fresh negotiation and a new grant check.
+func (c WorkerClient) Approvals(ctx context.Context) ApprovalSession {
+	return ApprovalSession{c, c.session(ctx)}
+}
+
+// ApprovalSession keeps one negotiated connection through acknowledgement.
+type ApprovalSession struct {
+	client WorkerClient
+	link   *workerSession
+}
+
+// Current negotiates approval support on the captured session.
+func (a ApprovalSession) Current(ctx context.Context) (fleetinstall.FixedBinding, string, error) {
+	var version string
+	if a.link == nil || a.client.exchange(ctx, a.link, "/approval-version", workerRequest{}, &version, nil) != nil {
+		return fleetinstall.FixedBinding{}, "", fleetinstall.ErrApprovalPeer
+	}
+	return a.link.binding, version, nil
+}
+
+// Deliver checks the acknowledgement against the exact evidence and fence.
+func (a ApprovalSession) Deliver(
+	ctx context.Context,
+	evidence fleetinstall.OccurrenceEvidence,
+	fence *wire.Fence,
+) error {
+	want, err := evidence.Digest(fence)
+	if err != nil {
+		return fmt.Errorf("pin approval: %w", err)
+	}
+	var ack string
+	call := workerRequest{Approval: approvalFor(evidence), Fence: fence}
+	if err = a.client.exchange(ctx, a.link, "/approval", call, &ack, nil); err != nil {
+		return fmt.Errorf("approval acknowledgement unavailable: %w", err)
+	}
+	if ack != want {
+		return fleetinstall.ErrApprovalStale
+	}
+	return nil
 }
 
 // Peer reports the live binding of the configured worker.
@@ -474,9 +525,23 @@ func (c WorkerClient) call(
 	result any,
 	transfer func(io.ReadWriter) error,
 ) (retErr error) {
-	session := c.session(ctx)
+	return c.exchange(ctx, c.session(ctx), path, call, result, transfer)
+}
+
+func (c WorkerClient) activeSession(ctx context.Context, session *workerSession) bool {
+	return session != nil && c.session(ctx) == session
+}
+
+func (c WorkerClient) exchange(
+	ctx context.Context,
+	session *workerSession,
+	path string,
+	call workerRequest,
+	result any,
+	transfer func(io.ReadWriter) error,
+) (retErr error) {
 	data, err := json.Marshal(call)
-	if session == nil || err != nil || len(data) > workerRequestLimit(path) {
+	if !c.activeSession(ctx, session) || err != nil || len(data) > workerRequestLimit(path) {
 		return errFixed
 	}
 	reader, writer := io.Pipe()
@@ -701,4 +766,157 @@ func (c WorkerClient) Publish(ctx context.Context, generation, seq uint64, seale
 			Sealed:     sealed.Bytes,
 		},
 	)
+}
+
+// Keep the negotiated approval payload independent of private policy types.
+type approvalMessage struct {
+	BindingSHA256 string             `json:"bindingSha256"`
+	Files         []string           `json:"files"`
+	Tools         []string           `json:"tools"`
+	Comparison    string             `json:"comparison"`
+	Minimum       approvalMinimum    `json:"minimum"`
+	Edits         []approvalEdit     `json:"edits"`
+	Protocol      string             `json:"protocol"`
+	Deployment    approvalDeployment `json:"deployment"`
+	Owner         approvalIdentity   `json:"owner"`
+	Journal       approvalIdentity   `json:"journal"`
+	RequestID     string             `json:"requestId"`
+	RequestSHA256 string             `json:"requestSha256"`
+	JobSHA256     string             `json:"jobSha256"`
+	Route         approvalRoute      `json:"route"`
+	Builder       string             `json:"builder"`
+	Scope         approvalScope      `json:"scope"`
+}
+type approvalMinimum struct {
+	CPUCores  *float64 `json:"cpuCores"`
+	RAMBytes  *int64   `json:"ramBytes"`
+	GPUCount  *int64   `json:"gpuCount"`
+	VRAMBytes *int64   `json:"vramBytes"`
+}
+type approvalEdit struct {
+	Path    string `json:"path"`
+	SHA256  string `json:"sha256"`
+	Deleted bool   `json:"deleted"`
+}
+type approvalDeployment struct {
+	Commit           string `json:"commit"`
+	DescriptorSHA256 string `json:"descriptorSha256"`
+	PolicySHA256     string `json:"policySha256"`
+	Generation       string `json:"generation"`
+}
+type approvalIdentity struct {
+	Principal string `json:"principal"`
+	Process   string `json:"process"`
+	Revision  string `json:"revision"`
+	Protocol  string `json:"protocol"`
+}
+type approvalRoute struct {
+	Class string `json:"class"`
+	Name  string `json:"name"`
+}
+type approvalScope struct {
+	Objects []approvalPin   `json:"objects"`
+	Outputs approvalOutputs `json:"outputs"`
+	Devices []string        `json:"devices"`
+}
+type approvalOutputs struct {
+	Paths    []string       `json:"paths"`
+	MaxBytes int64          `json:"maxBytes"`
+	Return   fleet.Delivery `json:"return"`
+	Dump     fleet.Delivery `json:"dump"`
+}
+type approvalPin struct {
+	Use    ft.MaterialUse `json:"use"`
+	Commit string         `json:"commit"`
+	Path   string         `json:"path"`
+	OID    string         `json:"oid"`
+	Kind   string         `json:"kind"`
+	SHA256 string         `json:"sha256"`
+	Mode   uint32         `json:"mode"`
+}
+
+func approvalFor(evidence fleetinstall.OccurrenceEvidence) *approvalMessage {
+	return &approvalMessage{
+		BindingSHA256: evidence.BindingSHA256,
+		Files:         evidence.Files,
+		Tools:         evidence.Tools,
+		Comparison:    evidence.Comparison,
+		Minimum: approvalMinimum(
+			evidence.Minimum,
+		),
+		Edits:         mapApproval(evidence.Edits, func(edit fleet.Edit) approvalEdit { return approvalEdit(edit) }),
+		Protocol:      evidence.Protocol,
+		Deployment:    approvalDeployment(evidence.Deployment),
+		Owner:         approvalIdentity(evidence.Owner),
+		Journal:       approvalIdentity(evidence.Journal),
+		RequestID:     evidence.RequestID,
+		RequestSHA256: evidence.RequestSHA256,
+		JobSHA256:     evidence.JobSHA256,
+		Route:         approvalRoute(evidence.Route),
+		Builder:       evidence.Builder,
+		Scope: approvalScope{
+			Objects: mapApproval(
+				evidence.Scope.Objects,
+				func(pin fleetinstall.ObjectPin) approvalPin { return approvalPin(pin) },
+			),
+			Outputs: approvalOutputs(evidence.Scope.Outputs),
+			Devices: evidence.Scope.Devices,
+		},
+	}
+}
+func (msg approvalMessage) evidence() fleetinstall.OccurrenceEvidence {
+	return fleetinstall.OccurrenceEvidence{
+		BindingSHA256: msg.BindingSHA256,
+		Files:         msg.Files,
+		Tools:         msg.Tools,
+		Comparison:    msg.Comparison,
+		Minimum: fleet.Dimensions(
+			msg.Minimum,
+		),
+		Edits:         mapApproval(msg.Edits, func(edit approvalEdit) fleet.Edit { return fleet.Edit(edit) }),
+		Protocol:      msg.Protocol,
+		Deployment:    fleetinstall.DeploymentID(msg.Deployment),
+		Owner:         ft.ServiceIdentity(msg.Owner),
+		Journal:       ft.ServiceIdentity(msg.Journal),
+		RequestID:     msg.RequestID,
+		RequestSHA256: msg.RequestSHA256,
+		JobSHA256:     msg.JobSHA256,
+		Route:         fleet.Route(msg.Route),
+		Builder:       msg.Builder,
+		Scope: fleetinstall.Scope{
+			Objects: mapApproval(
+				msg.Scope.Objects,
+				func(pin approvalPin) fleetinstall.ObjectPin { return fleetinstall.ObjectPin(pin) },
+			),
+			Outputs: fleet.Outputs(msg.Scope.Outputs),
+			Devices: msg.Scope.Devices,
+		},
+	}
+}
+
+// Preserve nil versus empty slices in the journal digest.
+func mapApproval[A, B any](values []A, convert func(A) B) []B {
+	if values == nil {
+		return nil
+	}
+	result := make([]B, len(values))
+	for i, value := range values {
+		result[i] = convert(value)
+	}
+	return result
+}
+
+func (s WorkerService) acceptApproval(ctx context.Context, call workerRequest) (any, error) {
+	if s.Approve == nil || call.Approval == nil || call.Fence == nil {
+		return nil, errFixed
+	}
+	evidence := call.Approval.evidence()
+	if err := s.Approve(ctx, s.binding, evidence, call.Fence); err != nil {
+		return nil, errFixed
+	}
+	digest, err := evidence.Digest(call.Fence)
+	if err != nil {
+		return nil, fmt.Errorf("digest approval: %w", err)
+	}
+	return digest, nil
 }
