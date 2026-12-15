@@ -115,12 +115,20 @@ export function driver(origin:string,trace:(name:string,data:unknown)=>void){
       if(end[0]>=a.x && end[0]<a.x+a.width && end[1]>=a.y && end[1]<a.y+a.height)
         throw Error("drag destination covered by source");
       // Give Wayland separate motion batches for drag initiation, entry and drop.
-      input([x,y],"+mouse");
-      input([x+16,y]);
-      input([x+30,y+12]);
-      input(end);
-      if(to) input([end[0]+10,end[1]]);
-      input("-mouse");
+      const started = await from.page.evaluateHandle(() => ({
+        ready: new Promise<void>(resolve => document.addEventListener("dragstart", () => resolve(), {once:true})),
+      }));
+      try {
+        input([x,y],"+mouse");
+        input([x+16,y]);
+        await started.evaluate(state => state.ready);
+        input([x+30,y+12]);
+        input(end);
+        if(to) input([end[0]+10,end[1]]);
+      } finally {
+        input("-mouse");
+        await started.dispose();
+      }
       await from.page.locator('[data-tab-id="'+id+'"]').waitFor({state:"detached"});
       if(to) await to.page.locator('[data-tab-id="'+id+'"] [aria-selected=true]').waitFor();
       trace("drag",{x,y});

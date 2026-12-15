@@ -265,6 +265,9 @@ func (f *fixture) reply(rows []row, next connect.UnaryFunc) connect.UnaryFunc {
 			f.Lock()
 			defer f.Unlock()
 			return connect.NewResponse(&v1.InterruptResponse{}), f.update(msg.Id, "", "interrupted")
+		case *v1.EpicsListRequest:
+			// The isolated service has no steps daemon. An empty epic list lets Inbox show the seeded rows.
+			return connect.NewResponse(&v1.EpicsListResponse{}), nil
 		case *v1.InboxListRequest:
 			// The isolated service has no daemon to supply alerts. The HTTP device guard still applies.
 			return connect.NewResponse(&v1.InboxListResponse{}), nil

@@ -164,10 +164,11 @@ export interface StripProps extends DesktopSession {
   controls: Controls;
   windows: WindowState[];
   views: ViewContext[];
+  navigation?: Partial<Pick<History, "back" | "forward">>;
   labels?: (props: {view: ViewContext; title: string}) => ComponentChildren;
 }
 const dragType = "application/x-orrery-tab";
-export function DesktopTabs({ app, window: w, controls, windows, views, bridge, labels = renderLabelControls }: StripProps) {
+export function DesktopTabs({ app, window: w, controls, windows, views, navigation, bridge, labels = renderLabelControls }: StripProps) {
   const [popup, show] = useState("");
   const [query, search] = useState("");
   const [undo, setUndo] = useState("");
@@ -279,6 +280,8 @@ export function DesktopTabs({ app, window: w, controls, windows, views, bridge, 
       win.tabs.splice(target < 0 ? win.tabs.length : target, 0, moving);
     });
   }}>
+    {navigation && <button aria-label="Go back" disabled={!navigation.back} onClick={navigation.back}>←</button>}
+    {navigation && <button aria-label="Go forward" disabled={!navigation.forward} onClick={navigation.forward}>→</button>}
     <div class="dt-pins" role="tablist" aria-label="Pinned tabs">{w.tabs.filter(t => w.pins.includes(t.id)).map(item)}</div>
     <div class="dt-flow" role="tablist" aria-label="Open tabs">{w.tabs.filter(t => !w.pins.includes(t.id)).map(item)}</div>
     <button aria-label="New tab" onClick={() => open("new")}><Icon name="plus" /></button>
