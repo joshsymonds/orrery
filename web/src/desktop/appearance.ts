@@ -2,8 +2,8 @@ import type { Pane } from "./contracts";
 
 type Background = Pick<Pane, "source" | "opacity">;
 const key = "orrery.desktop.background";
-export const mocha = "#1e1e2e";
-const initial = {source:"desktop", opacity:0.8, tint:mocha} as const;
+// An empty tint inherits the theme’s surface token.
+const initial = {source:"desktop", opacity:0.8, tint:""} as const;
 
 export function validTint(value: unknown): value is string {
   return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
@@ -16,13 +16,13 @@ export function paneTint(id: string) {
     const value = window.localStorage.getItem(key + "." + id);
     if (validTint(value)) return value;
   } catch { /* The profile may disallow storage. */ }
-  return mocha;
+  return "";
 }
 
 export function saveTint(id: string, tint: string) {
-  if (!validTint(tint)) return false;
+  if (tint && !validTint(tint)) return false;
   try {
-    if (tint === mocha) window.localStorage.removeItem(key + "." + id);
+    if (!tint) window.localStorage.removeItem(key + "." + id);
     else window.localStorage.setItem(key + "." + id, tint);
     return true;
   } catch { return false; }
@@ -33,7 +33,7 @@ export function defaultBackground(): Background & {tint: string} {
     const value = JSON.parse(window.localStorage.getItem(key) ?? "null");
     if (value && ["desktop", "solid", "field"].includes(value.source) &&
         typeof value.opacity === "number" && value.opacity >= 0 && value.opacity <= 1) {
-      return {source:value.source, opacity:value.opacity, tint:validTint(value.tint) ? value.tint : mocha};
+      return {source:value.source, opacity:value.opacity, tint:validTint(value.tint) ? value.tint : ""};
     }
   } catch { /* A disabled or unreadable store uses the initial tint. */ }
   return initial;

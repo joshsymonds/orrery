@@ -121,10 +121,10 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 .desktop-options {
   position:fixed; inset:auto; margin:0; color:var(--o-ink-1); font:var(--o-type-small);
   border:1px solid var(--o-line-firm); background:var(--o-surface-raised); border-radius:12px;
-  width:min(330px,calc(100vw - 16px)); max-height:calc(100vh - 88px); overflow:auto;
+  width:min(370px,calc(100vw - 16px)); max-height:calc(100vh - 88px); overflow:auto;
   box-shadow:0 16px 48px #0007; padding:12px;
 }
-.desktop-options:popover-open { display:grid; gap:8px; }
+.desktop-options:popover-open { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
 .desktop-options:not(:popover-open) { display:none; }
 .desktop-options button, .desktop-options select {
   padding:7px 10px; border:0; border-radius:7px; min-height:34px; color:inherit; background:none;

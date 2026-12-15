@@ -36,7 +36,7 @@ const scenario: Scenario = {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       });
       await page.screenshot({ path: join(process.env.ARTIFACTS!, name + ".png"), animations:"disabled" });
-      const overflow = await page.locator(".dt-bar, .dt-popup, .desktop-panel:visible, .desktop-content:visible, .list:visible, .read:visible, .title-row:visible, .dock-input:visible, .reader:visible")
+      const overflow = await page.locator(".dt-bar, .dt-popup, .desktop-options:visible, .dt-tint-control:visible, .desktop-panel:visible, .desktop-content:visible, .list:visible, .read:visible, .title-row:visible, .dock-input:visible, .reader:visible")
         .evaluateAll(elements => elements.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => [e.className,e.scrollWidth,e.clientWidth]));
       const fonts = await page.locator(".inbox .row .title:visible, .reader .t > .body:visible, .dock-input textarea:visible")
         .evaluateAll(nodes => nodes.map(node => parseFloat(getComputedStyle(node).fontSize)));

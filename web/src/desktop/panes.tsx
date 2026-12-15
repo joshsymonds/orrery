@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { orreryProject, parseRoute, type MagnumRoute } from "../magnum/route";
 import type { DesktopSession, ViewContext } from "./context";
 import { appId, validEvent, version, type Pane, type Tab, type Workspace } from "./contracts";
-import { defaultBackground, mocha, paneTint, saveBackground, saveTint, showBackground, validTint } from "./appearance";
+import { defaultBackground, paneTint, saveBackground, saveTint, showBackground, validTint } from "./appearance";
 import { closePane, destination, sidePane } from "./providers";
 
 export function sources(session?: DesktopSession, alpha = false): Pane["source"][] {
@@ -24,17 +24,18 @@ export interface PaneProps {
 
 function TintControl({tint, change}: {tint: string; change: (color: string) => void}) {
   const [draft, setDraft] = useState<string>();
+  const [base] = useState(() => window.getComputedStyle(document.documentElement).getPropertyValue("--o-palette-base").trim());
   return <div class="dt-tint-control">
-    <label>Tint<input type="color" aria-label="Tint color" value={tint}
+    <label>Tint<input type="color" aria-label="Tint color" value={tint || base}
       onInput={e => change(e.currentTarget.value)} /></label>
-    <input type="text" aria-label="Tint hex" spellcheck={false} maxLength={7} value={draft ?? tint}
+    <input type="text" aria-label="Tint hex" spellcheck={false} maxLength={7} value={draft ?? (tint || base)}
       onInput={e => {
         const value = e.currentTarget.value;
         setDraft(value);
         const color = value.startsWith("#") ? value : "#" + value;
         if (validTint(color)) change(color.toLowerCase());
       }} onBlur={() => setDraft(undefined)} />
-    <button title="Reset tint to Catppuccin Mocha" onClick={() => change(mocha)}>Mocha</button>
+    <button title="Reset tint to Catppuccin Mocha" onClick={() => change("")}>Mocha</button>
   </div>;
 }
 
