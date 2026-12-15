@@ -770,7 +770,10 @@ function LiveApp({
   const work = view === "inbox" && (cursor.key.startsWith("epic:") || cursor.key.startsWith("step:"))
     ? treeEntries(tree, folded, endedOpen, convoEndedOpen).find((item) => item.key === cursor.key)
     : undefined;
-  const index = resolveIndex(flat, cursor);
+  // A desktop Inbox tab starts with no selection. Falling back to row zero
+  // would subscribe to a conversation and mark it seen before it was opened.
+  const inboxHome = desktop?.pane.target.kind === "inbox" && !cursor.key;
+  const index = inboxHome ? -1 : resolveIndex(flat, cursor);
   const cursorItem = restoredRow && cursor.key === restoredRow.key
     ? rows.find(row => row.key === restoredRow.key) ?? restoredRow
     : work ?? (index >= 0 ? flat[index] : null);
@@ -3844,7 +3847,8 @@ function LiveApp({
   );
   // railed is whether the inbox draws as its rail: when the owner collapsed it at the desk, or while a card is held between 760px
   // and 1250px, where the card takes the room the inbox's list would. Fold back draws the inbox as it was.
-  const railed = collapsed || (heldThing !== null && overlay);
+  const listOnly = inboxHome && !accountsOpen && !hostsOpen && shownProject === null && !openThing;
+  const railed = !listOnly && (collapsed || (heldThing !== null && overlay));
   // Keep the band's spend line current behind the rail, but mount the open detail only at the visible trigger.
   const usageBand = quota || legacyBand ? (
     <UsageBand
@@ -3870,7 +3874,7 @@ function LiveApp({
       <div
         ref={panesRef}
         class={`panes${pinned !== null ? " split" : ""}${overlay ? " overlay" : ""}`}
-        data-inbox={railed ? "collapsed" : "expanded"}
+        data-inbox={listOnly ? "list" : railed ? "collapsed" : "expanded"}
         data-side={heldThing !== null ? "held" : usageShown ? "panel" : "rail"}
         onAnimationEnd={endMove}
       >
@@ -3968,7 +3972,7 @@ function LiveApp({
             onHosts={openHosts}
             onPicker={() => setPickerOpen(true)}
             onOpenProject={openProject}
-            onCollapse={wide ? toggleInbox : undefined}
+            onCollapse={wide && !listOnly ? toggleInbox : undefined}
             onAccounts={openAccounts}
             moving={markedLines}
             notes={notes}

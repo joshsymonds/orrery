@@ -71,6 +71,16 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     switch (event.kind) {
       case "snapshot":
         if (state && state.revision > event.state.revision) return;
+        // The host can deliver its first snapshot after the welcome reply.
+        // A detached window must stay empty until the host transfers its tab.
+        if (!state && event.state.windows.length === 1 && !event.state.windows[0].tabs.length) {
+          void enqueue(() => update((win, snapshot) => {
+            if (snapshot.windows.length !== 1 || win.tabs.length) return;
+            const inbox = newTab({kind:"inbox"}, win.recent);
+            win.tabs.push(inbox);
+            win.selected = inbox.id;
+          }));
+        }
         state = event.state;
         if (own()) draw(state);
         break;

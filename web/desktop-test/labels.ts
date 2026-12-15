@@ -47,10 +47,8 @@ export const labels: Scenario = {
     await service.seed([source]);
     const first = await installed.launch("labels");
     const page = first.page;
-    // Keep the Inbox list visible beside the conversation.
     ipc("action", "set-window-width", "--id", first.id, "980");
     await page.waitForFunction(() => innerWidth >= 960);
-    await page.getByRole("button", { name: "Open Inbox", exact: true }).click();
     const inbox = page.locator('[data-row][data-key="session:labels"]:visible .title').first();
     await tab(page,"Inbox").waitFor();
     await inbox.click({ modifiers: ["Control"] });

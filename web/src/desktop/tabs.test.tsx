@@ -9,6 +9,32 @@ import { fixture } from "./fixture";
 import { renderWorkspace } from "./workspace";
 import { closeTab, connectTabs, describe, newTab, reopen, tabActions as TabActions, DesktopTabs } from "./tabs";
 
+test("DesktopTabs opens an empty workspace to Inbox without replacing saved tabs or transfer destinations", async () => {
+  const {state,bridge,commands} = fixture();
+  const win = state.windows[0];
+  win.recent = win.tabs.splice(0);
+  win.selected = null;
+  async function start() {
+    const controls = connectTabs(bridge,()=>{},assert.fail,()=>{});
+    const stop = controls.start();
+    await flushBridge();
+    stop();
+  }
+  const other = {...win, id:"other", recent:[]};
+  state.windows.push(other);
+  await start();
+  assert.equal(state.windows[0].tabs.length,0);
+  state.windows.pop();
+  await start();
+  const opened = state.windows[0];
+  assert.equal(opened.tabs.length,1);
+  assert.equal(opened.selected,opened.tabs[0].id);
+  assert.deepEqual(opened.tabs[0].panes[0].target,{kind:"inbox"});
+  assert.deepEqual(opened.recent,win.recent);
+  await start();
+  assert.equal(commands.filter(c => c.kind === "update").length,1);
+});
+
 test("DesktopTabs equal titles and copies", async () => {
   const {app,state,bridge} = fixture();
   const rows = ["alpha","beta"].map(id => ({...app.rows[0],kind:"session" as const,id,archiveId:id,

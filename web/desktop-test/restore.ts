@@ -69,8 +69,7 @@ async function run(capture: Capture) {
 
   await service.seed([target, other]);
   const first = (await installed.launch("restore")).page;
-  await first.getByRole("button", { name: "New tab", exact: true }).click();
-  await first.getByRole("dialog").getByRole("button", { name: /restore/ }).click();
+  await first.locator('[data-row][data-key="session:restore"] .title').click();
   await reader(first).getByText(/Reading position 149/).waitFor();
   // The driver kills the process on restart. Wait for the main process
   // to publish each durable edit, including the scroll event after input.

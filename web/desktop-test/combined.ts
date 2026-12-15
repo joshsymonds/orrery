@@ -27,8 +27,7 @@ async function run(c: Capture) {
   const first = await installed.launch("combined");
   const p = first.page;
   if(p.url().startsWith("data:")) throw Error("offline");
-  await p.getByRole("button", { name: "New tab", exact: true }).click();
-  await p.getByRole("dialog").getByRole("button", { name: /Atlas/ }).click();
+  await p.locator('[data-row][data-key="session:atlas"] .title').click();
   await panes(p).getByText("Entry 47", { exact: true }).waitFor();
   await menu(p, "Duplicate tab");
   await p.getByRole("tab").nth(1).waitFor();

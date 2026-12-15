@@ -124,7 +124,7 @@ async function delayed(page: Page, capture: Capture, mode: string) {
 
 export const focus: Scenario = {
   assertions: ["browser delayed loading", "installed delayed loading", ...["browser", "installed"].flatMap(mode => checks.map(c => mode + " " + c)),
-    "retained tab", "paired left", "paired right", "native window", "window interrupt"],
+    "inbox home", "single pane layout", "retained tab", "paired left", "paired right", "native window", "window interrupt"],
   async run(capture) {
     const { service, installed } = capture;
     const seed = () => service.seed(rowsFrom([], [], [first, second].map(id =>
@@ -144,9 +144,23 @@ export const focus: Scenario = {
     // Keep the inbox and reader visible together in the floating window.
     ipc("action", "set-window-width", "--id", source.id, "1000");
     await page.waitForFunction(() => innerWidth >= 900);
-    await page.getByRole("button", { name: "New tab", exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: /focus-one/ }).click();
-    await page.locator(composer).waitFor();
+    const inbox = page.getByRole("tab", { name: /Inbox/, selected: true });
+    await inbox.waitFor();
+    const entry = page.locator(row(first) + " .title");
+    await entry.waitFor();
+    capture.assert("inbox home", await page.locator(".list:visible").evaluate(el =>
+      el.getBoundingClientRect().width === innerWidth) &&
+      await entry.evaluate(el => getComputedStyle(el).fontSize === "18px") &&
+      !await page.locator(".reader, [data-row][aria-current=true]").count());
+    await entry.click();
+    await page.locator(focused).waitFor();
+    capture.assert("single pane layout", await page.locator(".desktop-surface:visible").evaluate(el =>
+      el.getBoundingClientRect().width === innerWidth) &&
+      await page.locator(composer).evaluate(el => getComputedStyle(el).fontSize === "18px"));
+    await page.getByRole("button", { name: "Go back", exact: true }).click();
+    await inbox.waitFor();
+    await page.getByRole("button", { name: "Go forward", exact: true }).click();
+    await page.locator(focused).waitFor();
     await delayed(page, capture, "installed");
     await readers(page, capture, "installed");
     await page.locator(row(first)).click();
