@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -349,4 +351,46 @@ func privateSpotRecord(root string) ([]byte, error) {
 		return nil, errSpot
 	}
 	return data, nil
+}
+
+// Provision copies only the verified release subset and scoped evidence.
+// The caller must rederive the record from the authenticated installation
+// before every connection. No origin path is used by the receiving command.
+func (r SpotRecord) Provision(ctx context.Context, client ft.SpotSSH) (fleet.OwnerStatus, error) {
+	var none fleet.OwnerStatus
+	if !r.valid() || client.SpotPin == nil {
+		return none, errSpot
+	}
+	release := r.Release
+	runtime, err := release.measure(ctx)
+	if err != nil || !proto.Equal(runtime.Pins.Helper, r.Deployment.Pins.Helper) || !proto.Equal(runtime.Pins.Runner, r.Deployment.Pins.Runner) {
+		return none, errSpot
+	}
+	var payload bytes.Buffer
+	add := func(data []byte) {
+		fmt.Fprintf(&payload, "%d %s\n", len(data), sum(data))
+		payload.Write(data)
+	}
+	for _, name := range []string{"bin/orrery-fleet-worker", "libexec/orrery/bwrap", "share/orrery/commit", "share/orrery/fleet-runtime", "libexec/orrery/orrery-fleet-owner-bootstrap"} {
+		path := filepath.Join(release.Output, name)
+		if !immutableFile(path, !strings.HasPrefix(name, "share/")) {
+			return none, errSpot
+		}
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return none, errSpot
+		}
+		if name == "libexec/orrery/orrery-fleet-owner-bootstrap" && !runtimeDigest(filepath.Join(release.Output, "libexec/orrery/orrery-fleet-owner-read"), sum(data), true) {
+			return none, errSpot
+		}
+		add(data)
+	}
+	r.Release.Output = ""
+	data, err := json.Marshal(r)
+	if err != nil {
+		return none, errSpot
+	}
+	add(data)
+	client.Binding = r.Binding.Snapshot()
+	return client.InstallSpotRelease(ctx, &payload, r.Claim == nil)
 }

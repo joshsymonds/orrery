@@ -98,10 +98,10 @@
               CGO_ENABLED=0 go build -buildmode=exe -o "$GOPATH/bin/orrery-fleet-worker" ./cmd/orrery-fleet-worker
               GOFLAGS="" go build -trimpath -tags=sqlite_preupdate_hook,netgo,osusergo -buildmode=exe -ldflags="-s -w -linkmode external -extldflags '-static -L${pkgs.glibc.static}/lib'" -o "$TMPDIR/owner" ./cmd/orrery-fleet-owner
             '';
-            # Measure final bytes after stripping. The runner's store references retain
-            # its loader and libraries in the same immutable release closure.
+            # Measure final bytes after stripping. The standalone runner needs
+            # no preinstalled Nix store on a cold guest.
             postFixup = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
-              install -Dm755 ${pkgs.bubblewrap}/bin/bwrap "$out/libexec/orrery/bwrap"
+              install -Dm755 ${pkgs.pkgsStatic.bubblewrap}/bin/bwrap "$out/libexec/orrery/bwrap"
               install -Dm755 "$TMPDIR/owner" "$out/libexec/orrery/orrery-fleet-owner-bootstrap"
               ln "$out/libexec/orrery/orrery-fleet-owner-bootstrap" "$out/libexec/orrery/orrery-fleet-owner-read"
               helper=$(sha256sum < "$out/bin/orrery-fleet-worker")

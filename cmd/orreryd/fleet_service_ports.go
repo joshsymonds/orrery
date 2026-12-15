@@ -23,6 +23,7 @@ type ControllerState struct {
 // SpotInstallation owns a single protected slot. Current reopens custody
 // against live provider ownership for every use, including reconnect.
 type SpotInstallation struct {
+	Ready         func(context.Context, func(context.Context) (fleetinstall.SpotRecord, error)) (fleetinstall.RouteBinding, error)
 	Provider      fleetinstall.Provider
 	Current       func(context.Context, fleet.Authority) (*fleetinstall.SpotRoute, error)
 	SSHExecutable string
@@ -43,6 +44,7 @@ type ControllerServices struct {
 	InstalledServices
 	Tools        map[string]fleetinstall.DeploymentPorts
 	SpotExchange fleetinstall.ExportStream
+	spotReady    func(context.Context, func(context.Context) (fleetinstall.SpotRecord, error)) (fleetinstall.RouteBinding, error)
 	Unavailable  map[string]error
 }
 
@@ -76,6 +78,7 @@ func NewControllerServices(
 	out.register(ctx, state, sources, base.Fixed)
 	spot, spotErr := sources.spot(ctx, state)
 	out.Provider, out.Spot, out.SSHExecutable, out.SpotExchange = spot.Provider, spot.Current, spot.SSHExecutable, spot.Exchange
+	out.spotReady = spot.Ready
 	if spotErr != nil {
 		out.Unavailable["spot"] = spotErr
 	}

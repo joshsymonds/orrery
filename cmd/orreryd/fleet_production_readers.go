@@ -25,6 +25,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hosts"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // ProductionConnections contains live service ports only. Readers are always
@@ -310,6 +311,21 @@ func (p *productionReaders) spotEndpoint(
 	if !p.spotConfigured(ep) {
 		return PolicyEndpoint{}, fleet.ErrCapacityUnavailable
 	}
+	if p.spot.Ready != nil {
+		history, err := p.state.Store.ReadFleetHistory(ctx, id)
+		if err != nil {
+			return PolicyEndpoint{}, fleet.ErrStaleRuling
+		}
+		owner, _ := store.FleetOwner(history)
+		if owner.LeaseID == "" {
+			binding, err := p.spot.Ready(ctx, func(call context.Context) (fleetinstall.SpotRecord, error) { return p.coldRecord(call, id, site, pins) })
+			if err != nil {
+				return PolicyEndpoint{}, err
+			}
+			site.Local.Devices = binding.Endpoint.Policy.Devices
+			return PolicyEndpoint{Route: binding, Local: site.Local}, nil
+		}
+	}
 	fence, reader, err := p.connections.SpotObservation(ctx, id, ep.Host)
 	if err != nil || fence.GetRequestId() != id || !proto.Equal(fence.GetMachine(), ep.Host.Machine) {
 		return PolicyEndpoint{}, fleet.ErrStaleRuling
@@ -460,6 +476,7 @@ func productionController(
 		readers.connections.SpotObservation = readers.observeSpot
 	}
 	readers.spot = SpotInstallation{
+		Ready:         out.spotReady,
 		Provider:      out.Provider,
 		Current:       out.Spot,
 		SSHExecutable: out.SSHExecutable,

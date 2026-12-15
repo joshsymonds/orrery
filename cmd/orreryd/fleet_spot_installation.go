@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -68,6 +69,7 @@ func NewSpotInstallation(ctx context.Context, state ControllerState, services Sp
 	}
 	out.Provider = p
 	out.Current = service.current
+	out.Ready = service.ready
 	out.Exchange = service.exchange
 	out.SSHExecutable = services.SSHExecutable
 	return out, nil
@@ -233,4 +235,116 @@ func (p *productionReaders) observeSpot(ctx context.Context, id string, worker f
 		},
 	}
 	return proto.CloneOf(b.Fence), reader, nil
+}
+
+func (p *productionReaders) coldRecord(ctx context.Context, id string, site deployedSite, pins fleet.ExecutionPins) (fleetinstall.SpotRecord, error) {
+	var none fleetinstall.SpotRecord
+	history, err := p.state.Store.ReadFleetHistory(ctx, id)
+	if err != nil || history.Request.GetRequestId() != id {
+		return none, fleet.ErrStaleRuling
+	}
+	owner, _ := store.FleetOwner(history)
+	if owner.LeaseID != "" {
+		return none, fleet.ErrStaleRuling
+	}
+	approved, err := p.approval(ctx, history.Request)
+	if err != nil {
+		return none, err
+	}
+	origin, _, err := p.origin(ctx, approved.Checkout.Host)
+	if err != nil || !proto.Equal(origin.Machine, history.Request.Origin) {
+		return none, fleet.ErrStaleRuling
+	}
+	runtime, err := p.runtime.Verify(ctx, p.accepted.Runtime.Commit)
+	if err != nil {
+		return none, err
+	}
+	policy, err := p.policy(ctx, runtime.Commit)
+	if err != nil {
+		return none, err
+	}
+	runtime.Pins.Policy, runtime.Pins.Capabilities, err = policy.Pins()
+	if err != nil || !sameExecutionPins(runtime.Pins, pins) || !sameExecutionPins(site.Measurement.Pins, pins) {
+		return none, fleet.ErrStaleRuling
+	}
+	controller, err := p.state.Hosts.Host(p.state.Controller)
+	if err != nil || !sameMachine(ctx, controller, policy.Controller) {
+		return none, fleet.ErrStaleRuling
+	}
+	ep := site.Endpoint
+	for _, path := range policy.Paths {
+		r := path.Reach
+		if proto.Equal(r.Origin, origin.Machine) && proto.Equal(r.Destination, ep.Host.Machine) && r.Route.Class == ep.Host.LaunchedClass && path.Address == p.spot.Provider.Class.Address {
+			b := ft.SpotBinding{Worker: ep.Host, Origin: origin.Machine, Controller: policy.Controller, Host: ep.SSHHost, DestinationService: site.Measurement.Expected.ServiceIdentity, ControlService: policy.Journal, Route: r.Route}
+			return fleetinstall.SpotRecord{Deployment: site.Measurement, Release: p.accepted.Runtime, RequestSHA256: approved.RequestSHA256, Origin: origin, Binding: b}, nil
+		}
+	}
+	return none, fleet.ErrCapacityUnavailable
+}
+
+type readinessChannel struct {
+	*fleetinstall.MeasuredService
+	status fleet.OwnerStatus
+	now    func() time.Time
+}
+
+func (c readinessChannel) Owner(ctx context.Context) (fleet.OwnerStatus, error) {
+	w, ok := c.Peer()
+	if !ok || ctx.Err() != nil || !fleetinventory.SameBinding(w, c.status.Authority) || c.status.Installed.Check(c.status, c.now(), ft.ProtocolVersion) != nil {
+		return fleet.OwnerStatus{}, fleet.ErrCapacityUnavailable
+	}
+	return c.status, nil
+}
+
+func (s protectedSpot) ready(ctx context.Context, load func(context.Context) (fleetinstall.SpotRecord, error)) (fleetinstall.RouteBinding, error) {
+	var none fleetinstall.RouteBinding
+	read := func(call context.Context) (fleetinstall.SpotRecord, error) {
+		r, err := load(call)
+		if err != nil || r.Claim != nil || r.Binding.Fence != nil || len(r.Binding.Verifier) != 0 || !slices.Contains(s.Provider.Class.Reach, r.Origin.Name) || r.Binding.Controller.Name != s.state.Controller || r.Binding.Host != strings.ReplaceAll(s.Provider.Class.Address, "{name}", r.Binding.Worker.Name) {
+			return fleetinstall.SpotRecord{}, fleet.ErrCapacityUnavailable
+		}
+		head, region, err := s.head(call)
+		if err != nil {
+			return fleetinstall.SpotRecord{}, err
+		}
+		r.Launch, err = s.Launcher(call, head.Target, region)
+		r.Binding.HostKey = r.Launch.Key
+		return r, err
+	}
+	record, err := read(ctx)
+	if err != nil {
+		return none, err
+	}
+	b := record.Binding
+	a := fleetinstall.SpotAuthority{Root: s.root, Now: s.state.Clock.Now, Current: s.head, ObserveCapacity: s.observer.ObserveCapacity, Launcher: s.Launcher, Deployment: func(call context.Context) (ft.SpotBinding, error) {
+		live, err := read(call)
+		if err != nil || !reflect.DeepEqual(live, record) {
+			return ft.SpotBinding{}, fleet.ErrStaleRuling
+		}
+		return live.Binding, nil
+	}}
+	pin := func(call context.Context, host string, w fleet.Authority) (ft.SSHKey, error) {
+		if host != b.Host || !fleetinventory.SameBinding(w, b.Worker) {
+			return ft.SSHKey{}, fleet.ErrCapacityUnavailable
+		}
+		return a.ReadinessPin(call, b)
+	}
+	status, err := record.Provision(ctx, ft.SpotSSH{Executable: s.SSHExecutable, SpotPin: pin})
+	d := record.Deployment
+	if err != nil || d.Pins.Check(status, s.state.Clock.Now(), ft.ProtocolVersion) != nil || !sameExecutionPins(d.Pins, status.Installed) {
+		return none, fleet.ErrCapacityUnavailable
+	}
+	peer := func() (fleet.Authority, bool) { _, err := pin(ctx, b.Host, b.Worker); return b.Worker, err == nil }
+	ssh := ft.SSHOwner{Host: b.Host, Executable: s.SSHExecutable, SpotPin: pin, AuthenticatedPeer: peer}
+	reader := fleetinstall.ServiceReader{Root: s.root, Controller: s.state.Controller, Now: s.state.Clock.Now, Deployment: func(string) (fleetinstall.Deployment, error) { return d, nil }, Authenticate: func() (fleetinstall.ServicePeer, bool) { _, ok := peer(); return d.Expected, ok }, Observe: ssh.SpotProbe, ServiceRead: ssh.SpotProbe}
+	measured, err := reader.Bind(ctx, b.Worker.Name)
+	if err != nil {
+		return none, err
+	}
+	ep, _, err := reader.Endpoint(ctx, b.Worker.Name)
+	if err != nil || !fleetinventory.SameBinding(ep.Host, b.Worker) {
+		return none, fleet.ErrStaleRuling
+	}
+	ep.Channel = readinessChannel{measured, status, s.state.Clock.Now}
+	return fleetinstall.RouteBinding{Endpoint: ep, Pins: d.Pins}, nil
 }

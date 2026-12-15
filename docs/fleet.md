@@ -1625,3 +1625,29 @@ ref, authenticated machine and boot, service principal and current capabilities 
 Reconcile a torn private measurement with the owner before a fresh deployment. Restore missing
 work approval from the original occurrence only. Never generate one from a pending request alone,
 replay a build or launch to fill a gap, or edit hosts, classes or pools to bypass a refusal.
+
+### Private spot deployment and recovery
+
+The Linux release carries the same standalone executable under two private names in
+`libexec/orrery`. The authorized origin uses the launcher pin for every connection.
+The fixed SSH installation command stages the measured worker, static isolation runner,
+commit marker and descriptor under `~/.local/state/orrery/fleet-owner/runtime`. It installs
+the two handler names as hard links under `~/.local/libexec`. A different existing image,
+a changed host key or an occupied owner lock stops publication. This preserves the
+launcher's original first-contact substitution risk. No additional keys or guest node
+are installed.
+
+Before reservation the bootstrap handler's `ready` mode takes the exclusive owner lock,
+checks for unresolved attempts and busy markers, recovers local state and measures the
+current machine. It returns only owner status. It publishes no socket or verifier. A
+missing approval, stale sample or previous unresolved attempt leaves the spot route closed.
+Check the protected operation, exact instance, machine boot and installation generation
+before reopening. Never remove a marker to make inventory succeed.
+
+The attempt bootstrap uses a separate record and a complete fence. The recovered process
+retains the private socket after acknowledgement. The read command can exchange one
+journal challenge and signed response. The export command requires the current session
+and checks the staging grant and busy marker again before acknowledging the generation.
+Reconnect to the same owner and retain its state directory through service restart.
+Reconcile any uncertain launch or publication against the journal and destination before
+continuing. Only confirmed cleanup or independently verified destruction clears custody.
