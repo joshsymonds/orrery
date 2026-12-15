@@ -105,8 +105,7 @@ var (
 // newColdPorts constructs without contacting anything. A missing seam refuses
 // here, so Measure never discovers an absent port while a worker waits on it.
 func newColdPorts(seams coldSeams, handoff coldHandoff) (coldPorts, error) {
-	if seams.Head == nil || seams.Fresh == nil || seams.Origin == nil || seams.Pin == nil || seams.Now == nil ||
-		handoff.Stage == nil || handoff.Settle == nil || handoff.Notify == nil {
+	if !seams.complete() || handoff.Stage == nil || handoff.Settle == nil || handoff.Notify == nil {
 		return coldPorts{}, errColdPort
 	}
 	return coldPorts{seams: seams, handoff: handoff}, nil
@@ -117,7 +116,7 @@ func newColdPorts(seams coldSeams, handoff coldHandoff) (coldPorts, error) {
 // before the remote reads, the origin and pin reads, freshness again, and
 // finally the reading's own correlation.
 func (p coldPorts) Measure(ctx context.Context, want fleetinstall.PremeasureIdentity) (coldReading, error) {
-	if p.seams.Head == nil || p.seams.Fresh == nil || p.seams.Origin == nil || p.seams.Pin == nil || p.seams.Now == nil {
+	if !p.seams.complete() {
 		return coldReading{}, errColdPort
 	}
 	if err := ctx.Err(); err != nil {
@@ -136,34 +135,51 @@ func (p coldPorts) Measure(ctx context.Context, want fleetinstall.PremeasureIden
 	if head.Hold != coldNoHold {
 		return coldReading{Disposition: coldProtected}, nil
 	}
+	obs, err := p.readEquipment(ctx, want)
+	if err != nil {
+		return coldReading{}, err
+	}
+	if !obs.Usable(p.seams.Now()) {
+		return coldReading{Disposition: coldUnmeasured}, errColdMeasurement
+	}
+	return coldReading{Disposition: coldUsable, Observation: obs}, nil
+}
+
+// readEquipment performs the remote reads between two freshness validations.
+// The reading is returned unchecked; Measure decides its usability.
+func (p coldPorts) readEquipment(
+	ctx context.Context,
+	want fleetinstall.PremeasureIdentity,
+) (fleetinstall.PremeasureObservation, error) {
 	if _, err := p.seams.Fresh(ctx, want); err != nil {
-		return coldReading{}, fmt.Errorf("%w: %w", errColdMeasurement, err)
+		return fleetinstall.PremeasureObservation{}, fmt.Errorf("%w: %w", errColdMeasurement, err)
 	}
 	origin, err := p.seams.Origin(ctx, want)
 	if err != nil {
-		return coldReading{}, fmt.Errorf("%w: origin: %w", errColdMeasurement, err)
+		return fleetinstall.PremeasureObservation{}, fmt.Errorf("%w: origin: %w", errColdMeasurement, err)
 	}
 	pin, err := p.seams.Pin(ctx, want)
 	if err != nil {
-		return coldReading{}, fmt.Errorf("%w: launcher pin: %w", errColdMeasurement, err)
+		return fleetinstall.PremeasureObservation{}, fmt.Errorf("%w: launcher pin: %w", errColdMeasurement, err)
 	}
 	fresh, err := p.seams.Fresh(ctx, want)
 	if err != nil {
-		return coldReading{}, fmt.Errorf("%w: generation changed during measurement: %w", errColdMeasurement, err)
+		return fleetinstall.PremeasureObservation{}, fmt.Errorf(
+			"%w: generation changed during measurement: %w", errColdMeasurement, err)
 	}
-	now := p.seams.Now()
-	obs := fleetinstall.PremeasureObservation{
+	return fleetinstall.PremeasureObservation{
 		Identity:    want,
 		Machine:     origin.Machine,
 		KernelBoot:  origin.KernelBoot,
 		Incarnation: origin.Incarnation,
 		Pin:         pin,
 		Freshness:   fresh,
-	}
-	if !obs.Usable(now) {
-		return coldReading{Disposition: coldUnmeasured}, errColdMeasurement
-	}
-	return coldReading{Disposition: coldUsable, Observation: obs}, nil
+	}, nil
+}
+
+// complete reports whether every seam is present. A zero value is incomplete.
+func (s coldSeams) complete() bool {
+	return s.Head != nil && s.Fresh != nil && s.Origin != nil && s.Pin != nil && s.Now != nil
 }
 
 // Deliver hands a usable reading to installation. It refuses anything that is
