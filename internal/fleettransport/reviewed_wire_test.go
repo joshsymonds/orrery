@@ -22,10 +22,12 @@ func TestFleetR9_ReviewedWire(t *testing.T) {
 
 func reviewedExchange() *wire.ReviewedExchange {
 	return &wire.ReviewedExchange{
-		Version:        ReviewedVersion,
-		Source:         &wire.Blob{Sha256: strings.Repeat("d", 64), SizeBytes: 11},
-		Request:        &wire.Blob{Sha256: strings.Repeat("e", 64), SizeBytes: 7},
-		Outputs:        []*wire.Output{{Path: "out/report.xml", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN}},
+		Version: ReviewedVersion,
+		Source:  &wire.Blob{Sha256: strings.Repeat("d", 64), SizeBytes: 11},
+		Request: &wire.Blob{Sha256: strings.Repeat("e", 64), SizeBytes: 7},
+		Outputs: []*wire.Output{
+			{Path: "out/report.xml", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN},
+		},
 		TransferSha256: strings.Repeat("f", 64),
 	}
 }
@@ -104,9 +106,9 @@ func reviewedMalformed(t *testing.T) {
 		"no-outputs":      func(e *wire.ReviewedExchange) { e.Outputs = nil },
 		"undelivered":     func(e *wire.ReviewedExchange) { e.Outputs[0].Delivery = wire.Delivery_DELIVERY_UNSPECIFIED },
 	}
-	for name, break_ := range malformed {
+	for name, fail := range malformed {
 		exchange := reviewedExchange()
-		break_(exchange)
+		fail(exchange)
 		manifest := reviewedManifest(exchange)
 		if _, err := ManifestSHA256(manifest); !errors.Is(err, ErrReviewed) {
 			t.Fatalf("%s: digest accepted incomplete exchange: %v", name, err)

@@ -55,12 +55,37 @@ func reviewedIncomplete(t *testing.T) {
 	fake := &reviewedFakePorts{reopened: ReviewedReservation{Selector: sel, Source: sel.Identity.Reviewed}}
 	full := fake.ports()
 	partials := map[string]ReviewedPorts{
-		"zero":          {},
-		"no-reopen":     {Compare: full.Compare, Checkpoint: full.Checkpoint, VerifyReclaim: full.VerifyReclaim, Consume: full.Consume},
-		"no-compare":    {Reopen: full.Reopen, Checkpoint: full.Checkpoint, VerifyReclaim: full.VerifyReclaim, Consume: full.Consume},
-		"no-consume":    {Reopen: full.Reopen, Compare: full.Compare, Checkpoint: full.Checkpoint, VerifyReclaim: full.VerifyReclaim},
-		"no-reclaim":    {Reopen: full.Reopen, Compare: full.Compare, Checkpoint: full.Checkpoint, Consume: full.Consume},
-		"no-checkpoint": {Reopen: full.Reopen, Compare: full.Compare, VerifyReclaim: full.VerifyReclaim, Consume: full.Consume},
+		"zero": {},
+		"no-reopen": {
+			Compare:       full.Compare,
+			Checkpoint:    full.Checkpoint,
+			VerifyReclaim: full.VerifyReclaim,
+			Consume:       full.Consume,
+		},
+		"no-compare": {
+			Reopen:        full.Reopen,
+			Checkpoint:    full.Checkpoint,
+			VerifyReclaim: full.VerifyReclaim,
+			Consume:       full.Consume,
+		},
+		"no-consume": {
+			Reopen:        full.Reopen,
+			Compare:       full.Compare,
+			Checkpoint:    full.Checkpoint,
+			VerifyReclaim: full.VerifyReclaim,
+		},
+		"no-reclaim": {
+			Reopen:     full.Reopen,
+			Compare:    full.Compare,
+			Checkpoint: full.Checkpoint,
+			Consume:    full.Consume,
+		},
+		"no-checkpoint": {
+			Reopen:        full.Reopen,
+			Compare:       full.Compare,
+			VerifyReclaim: full.VerifyReclaim,
+			Consume:       full.Consume,
+		},
 	}
 	for name, ports := range partials {
 		if _, err := ports.Open(context.Background(), sel); !errors.Is(err, ErrReviewedAuthority) {
@@ -107,7 +132,11 @@ func reviewedSelectorRoundTrip(t *testing.T) {
 	}
 	// A restored selector carries no authority until a live reopen proves it.
 	fake := &reviewedFakePorts{reopened: ReviewedReservation{Selector: restored, Source: sel.Identity.Reviewed}}
-	if err := fake.ports().Resume(context.Background(), restored, ReviewedPlacement{Generation: 2}); !errors.Is(err, ErrReviewedAuthority) {
+	if err := fake.ports().
+		Resume(context.Background(), restored, ReviewedPlacement{Generation: 2}); !errors.Is(
+		err,
+		ErrReviewedAuthority,
+	) {
 		t.Fatalf("serialized selector granted authority: %v", err)
 	}
 	opened, err := fake.ports().Open(context.Background(), restored)
@@ -125,7 +154,8 @@ func reviewedSeparateIdentities(t *testing.T) {
 	}
 	otherEnvelope := base
 	otherEnvelope.Candidate = "candidate-other"
-	if base.EnvelopeIdentity() == otherEnvelope.EnvelopeIdentity() || base.ArgvIdentity() != otherEnvelope.ArgvIdentity() {
+	if base.EnvelopeIdentity() == otherEnvelope.EnvelopeIdentity() ||
+		base.ArgvIdentity() != otherEnvelope.ArgvIdentity() {
 		t.Fatal("candidate change did not isolate the envelope identity")
 	}
 	otherLaunch := base

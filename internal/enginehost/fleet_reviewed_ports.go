@@ -40,7 +40,7 @@ type ReviewedLaunch struct {
 
 // ArgvIdentity digests only the approved argv.
 func (l ReviewedLaunch) ArgvIdentity() string {
-	return signalIdentity(append([]string{"argv"}, l.Argv...)...)
+	return signalIdentity(append([]string{argvPart}, l.Argv...)...)
 }
 
 // EnvelopeIdentity digests the candidate revision and private launch identity,
@@ -122,7 +122,8 @@ func (p ReviewedPorts) Open(ctx context.Context, sel ReviewedSelector) (Reviewed
 		return ReviewedSelector{}, fmt.Errorf("reopen reviewed reservation: %w", err)
 	}
 	got := reservation.Selector
-	if got.Identity != sel.Identity || !sameLaunch(got.Launch, sel.Launch) || reservation.Source != sel.Identity.Reviewed {
+	if got.Identity != sel.Identity || !sameLaunch(got.Launch, sel.Launch) ||
+		reservation.Source != sel.Identity.Reviewed {
 		return ReviewedSelector{}, ErrReviewedSubstitution
 	}
 	sel.reservation = &reservation
