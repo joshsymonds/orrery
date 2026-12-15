@@ -1729,6 +1729,23 @@ its own device paths and export directory, and applies `Site.Current` on every a
 Only the controller answers the delegated journal challenge. A successful receipt-backed release
 ends that attempt's owner. A lost SSH subscription leaves the owner and its busy protection intact.
 
+The agentless installation uses `orrery-spot-install/2`. Its shared
+`orrery-scoped-occurrence/1` projection binds the installed generation and complete policy
+and catalog pins to one project digest, durable job, request, literal command, revisions,
+comparison, builder, material and output scope, origin, destination, route and complete
+attempt fence including the manifest hash. The controller recomputes both pins from
+the full deployment and checks the exact rule and durable checkout before signing.
+The origin repeats those checks against its protected sources and current launcher pin
+before SSH. Repository and checkout paths, other projects, rules and private limits stay local.
+
+The existing session verifier authenticates a separate controller seal over the approval
+and session. A digest alone grants nothing. The guest checks the seal and the installed
+record on each use, joins the canonical scope to the current signed grant, and checks
+its measured toolchain and local device mappings. This owner supports attempt-local tools,
+committed code and comparison objects with collection denied. Unsupported inputs, edits,
+cache sharing and wider outputs close the route before provisioning. The read and export
+handlers cannot replace the installation or verifier.
+
 ### Occurrence issuance and recovery
 
 With a verified deployment generation, the ingress resolves the original producer row,

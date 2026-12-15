@@ -178,6 +178,16 @@ type ScopeVerifier struct {
 
 // Verify compares the full value before exposing a typed snapshot.
 func (s ScopeVerifier) Verify(ctx context.Context, projection CommandProjection) (VerifiedScope, error) {
+	return s.verify(ctx, projection, bytes.Equal)
+}
+
+// The spot journal signs a commitment covering the canonical projection
+// together with the launcher and measured execution configuration.
+func (s ScopeVerifier) verify(
+	ctx context.Context,
+	projection CommandProjection,
+	matches func([]byte, []byte) bool,
+) (VerifiedScope, error) {
 	if s.Installed == nil || s.Journal == nil {
 		return VerifiedScope{}, ErrApprovalAbsent
 	}
@@ -198,7 +208,7 @@ func (s ScopeVerifier) Verify(ctx context.Context, projection CommandProjection)
 	if err != nil {
 		return VerifiedScope{}, err
 	}
-	if ctx.Err() != nil || !bytes.Equal(expected, data) || !fleettransport.MatchesGrant(projection.Fence, grant) ||
+	if ctx.Err() != nil || !matches(expected, data) || !fleettransport.MatchesGrant(projection.Fence, grant) ||
 		digest != projection.RequestSHA256 || !proto.Equal(req.Pins, projection.Pins) || !proto.Equal(req.Origin, projection.Origin) ||
 		!slices.Equal(req.Argv, projection.Argv) {
 		return VerifiedScope{}, ErrApprovalStale

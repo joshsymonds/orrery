@@ -453,7 +453,7 @@ func (s protectedSpot) record(
 	origin fleet.Authority,
 ) (fleetinstall.SpotRecord, error) {
 	entry, authority, err := s.Approval(ctx, binding.Snapshot())
-	if err != nil || !fleetinventory.SameBinding(entry.Origin, origin) || binding.Approval == "" {
+	if err != nil || !fleetinventory.SameBinding(entry.Origin, origin) || !binding.SignedApproval() {
 		return fleetinstall.SpotRecord{}, fleet.ErrStaleRuling
 	}
 	head, region, err := s.head(ctx)
