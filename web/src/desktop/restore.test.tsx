@@ -206,8 +206,9 @@ test("Hidden streams stay warm and draw their latest messages on selection", asy
   const next = new Promise<void>(resolve => { send = resolve; });
   const { root, streams, draw } = fixture(t, next);
   await draw(0);
-  await draw(1);
   const text = (id: string) => root.querySelector("[data-retained=" + id + "] .reader")!.textContent!;
+  assert.match(text("two"), /warm transcript/);
+  await draw(1);
   await act(async () => { send(); await next; });
   await draw(1);
   assert.doesNotMatch(text("one"), /background update/);

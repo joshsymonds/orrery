@@ -482,8 +482,8 @@ function LiveApp({
   // The row the palette answered, which the cursor moves to once the loaded rows hold it: the pane Picker.Run
   // answered, or the session Control.Start started.
   const [pending, setPending] = useState<PendingTarget | null>(null);
-  // Keep the stream running behind a hidden tab, but only reconcile the
-  // transcript when it can be seen. Selection renders the latest value.
+  // Lay out the first snapshot even in a background tab so restore can
+  // position it. Defer subsequent stream redraws until selection.
   const showing = useRef(true);
   showing.current = !desktop || desktop.window.selected === desktop.tab.id;
   const latestStream = useRef<Stream | null>(null);
@@ -983,8 +983,9 @@ function LiveApp({
           onTargetChanged();
           return;
         }
+        const first = latestStream.current?.key !== readerKey;
         latestStream.current = { key: readerKey, conversation };
-        if (showing.current) refreshStream(latestStream.current);
+        if (first || showing.current) refreshStream(latestStream.current);
         setInterrupts((previous) => withoutTakenOver(previous, readerKey, conversation));
         if (fromDelta) {
           setSendingByRow((previous) => afterDelta(previous, readerKey));
