@@ -1152,8 +1152,6 @@ func shutdownServe(
 // the store, the steps and the pools, and nil without a store. checks is the node checks runner over the store and the
 // pools, and nil without a store.
 type sessionHost struct {
-	fixedController *enginehost.RuledController
-	fixedPeers      []hostrelay.FixedPeer
 	// intervals is the clock the grants broker reads its intervals from (see startBroker), nil for the wall clock.
 	intervals clock.Clock
 	// environ is the base environment the grants broker's member commands start from (see startBroker), nil for the
@@ -1193,6 +1191,10 @@ type sessionHost struct {
 	fleetWake   fleetWakeRelay
 	capacity    *enginehost.CapacityController
 	legacyFleet bool // enabled only by startFleet after an unbound pre-cutover restore
+	// fixedController is the fixed controller startFleet opens, and fixedPeers its peers, which serveFixed serves
+	// once the controller's journal reads are installed. Both are nil until startFleet sets them.
+	fixedController *enginehost.RuledController
+	fixedPeers      []hostrelay.FixedPeer
 	// wardenSteps is the test seam of options.wardenSteps, which startWarden wraps its steps with. Production leaves it
 	// nil.
 	wardenSteps func(enginehost.EvidenceSteps) enginehost.EvidenceSteps

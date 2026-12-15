@@ -42,7 +42,6 @@ const readConns = 4
 
 // Store is an open orrery SQLite store.
 type Store struct {
-	intervention atomic.Pointer[interventionFence]
 	deliveryWake chan struct{}
 	// db is the writer: the one connection every write runs on, in turn (writeDB).
 	db        *pool
@@ -54,6 +53,9 @@ type Store struct {
 
 	liveMu     sync.Mutex
 	engineLive func() []string
+
+	// intervention is the fence of the fleet proof intervention in progress, nil when none is (see fleet_capacity.go).
+	intervention atomic.Pointer[interventionFence]
 
 	// observer is the CallObserver WithCallObserver set, nil when none is set. runWrite reports each write to it. The
 	// read pool reports its calls through its own report.

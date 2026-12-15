@@ -12,10 +12,11 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
-	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+
+	"github.com/joshsymonds/orrery/internal/gates"
 )
 
 // ErrNoEpic reports that no epic has the id asked for.

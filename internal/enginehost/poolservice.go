@@ -40,6 +40,12 @@ type poolService struct {
 	callerHost string
 }
 
+// newPoolService returns the Pools service over cfg's pools. relay is true only for the relay handler, where Acquire
+// binds the client it admits and fleet acquisitions check the client's origin.
+func newPoolService(cfg ServeConfig, relay bool) *poolService {
+	return &poolService{pools: cfg.Pools, relay: relay, callerHost: cfg.CallerHost}
+}
+
 // holdHost returns the host whose member a Hold or Free names: the host the request names, or else the host the call
 // comes from. A call from this machine, which names its own orrery name or none, names the pools' own host, empty.
 func (s *poolService) holdHost(named string, header http.Header) string {
