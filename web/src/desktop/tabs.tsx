@@ -1,6 +1,7 @@
 import { createContext, type ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "../glyphs";
+import { parseQuestion } from "../question";
 import { waitsOnYou, type Row } from "../rows";
 import type { DesktopSession, AppInputs, ViewContext } from "./context";
 import { appId, durableSession, rowTarget, validEvent, version, type Command, type DesktopBridge,
@@ -487,7 +488,8 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
         void controls.open(rowTarget(row), "select", {reusePane:true});
       }}>
         <span>{row.label || row.project || row.host}</span>
-        <small>{[row.label && (row.project || row.host), row.question || row.summary].filter(Boolean).join(" · ")}</small>
+        <small>{[row.label && (row.project || row.host),
+          row.question ? parseQuestion(row.question).title : row.summary].filter(Boolean).join(" · ")}</small>
       </button>)}
       <button onClick={() => show("")}>Dismiss</button>
     </div>}
