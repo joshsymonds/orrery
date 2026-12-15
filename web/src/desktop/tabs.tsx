@@ -390,8 +390,15 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     bar.current?.querySelector("input")?.focus();
     return () => document.removeEventListener("pointerdown", outside);
   }, [popup]);
+  const info = new Map(w.tabs.map(t => [t.id, describe(t,app.rows,app.designs)]));
+  const names = new Map<string,Set<string>>();
+  for (const {label,directory} of info.values()) {
+    if (!names.has(label)) names.set(label,new Set());
+    names.get(label)!.add(directory);
+  }
   function item(tab: Tab) {
-    const { label, directory, folder, waiting, unread } = describe(tab,app.rows,app.designs);
+    const { label, directory, folder, waiting, unread } = info.get(tab.id)!;
+    const subtitle = folder && (names.get(label)!.size > 1 ? directory : folder);
     const status = waiting ? "Waiting for you" : unread ? "Unread activity" : undefined;
     const pinned = w.pins.includes(tab.id);
     return <div class="dt-tab" key={tab.id} draggable data-tab={tab.id} data-tab-id={tab.id} data-home={selectedPane(tab).target.kind === "inbox" || undefined} data-pinned={pinned || undefined}
@@ -416,7 +423,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
         onClick={() => edit(win => { if (win.tabs.some(t => t.id === tab.id)) win.selected = tab.id; })}>
         <span aria-hidden="true">{selectedPane(tab).target.kind === "inbox" ? <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 11l3-7h10l3 7v5H2z M2 11h5l2 2h2l2-2h5"/></svg> : pinned ? label.trim().split(/\s+/).map(word => word[0]).join("").slice(0,2).toUpperCase()
           : tab.panes.length === 2 ? "◫" : <Icon name="chat" />}</span>
-        {!pinned && <span class="dt-lines"><b>{label}</b>{folder && <small>{folder}</small>}</span>}
+        {!pinned && <span class="dt-lines"><b>{label}</b>{subtitle && <small dir="rtl"><bdi>{subtitle}</bdi></small>}</span>}
         {status && <i aria-hidden="true" />}
       </button>
       {!pinned && <button aria-label="Close tab" onClick={() => close(tab.id)}><Icon name="close" /></button>}

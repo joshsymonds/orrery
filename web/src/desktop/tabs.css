@@ -55,7 +55,8 @@
 }
 .dt-bar [role=tab] { height:100%; flex:1; justify-content:flex-start; gap:10px; min-width:0; text-align:left; padding:0 2px 0 8px; }
 .dt-bar [role=tab] > span:first-child { color:var(--tab-color,#a7caff); }
-.dt-bar .dt-lines { display:grid; gap:1px; min-width:0; flex:1; line-height:1.2; }
+/* Center both lines below the selected stripe without moving them on selection. */
+.dt-bar .dt-lines { padding-top:4px; display:grid; gap:1px; min-width:0; flex:1; line-height:1.2; }
 .dt-bar .dt-lines b,.dt-bar small { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 .dt-bar .dt-lines b { color:var(--tab-color,inherit); font-size:var(--dt-small,15px); font-weight:570; }
 .dt-bar [aria-selected=true] .dt-lines b { font-weight:700; }
