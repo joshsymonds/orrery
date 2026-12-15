@@ -93,6 +93,12 @@ func (i ProofInstallation) Bind(factories *FleetFactories) {
 	}
 }
 
+// Valid checks static installation inputs before attaching private services.
+func (i ProofInstallation) Valid() bool {
+	q := proofBinding{install: i, offers: make(map[string]*proofOffer)}
+	return i.complete() && q.index()
+}
+
 func (i ProofInstallation) complete() bool {
 	return i.Access != nil && i.Approve != nil && i.Open != nil && !missingFleetPort(i.Loss) &&
 		!missingFleetPort(i.Deployment) &&
