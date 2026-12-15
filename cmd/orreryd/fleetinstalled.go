@@ -248,6 +248,7 @@ type Occurrence struct {
 // InstallationRecords are read under service custody. Agreements and the
 // capability catalog are independent of the selected repository.
 type InstallationRecords struct {
+	PrepareBuild   func(context.Context, *fv.FleetRequest, fleetinstall.Runtime, fleet.Binding) (fleetinstall.BuildEvidence, error)
 	Receipt        func(context.Context, *fv.FleetRequest, fleetinstall.Runtime, fleet.Binding) (fleetinstall.BuildEvidence, error)
 	Agreements     func(context.Context, string) ([]fleetinstall.Project, error)
 	Catalog        func(context.Context, string) (fleet.Catalog, error)

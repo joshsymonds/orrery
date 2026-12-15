@@ -154,6 +154,36 @@ func (p *productionReaders) occurrence(ctx context.Context, req *fv.FleetRequest
 	return approved.Occurrence, err
 }
 
+func (p *productionReaders) buildRequest(
+	ctx context.Context,
+	req *fv.FleetRequest,
+	runtime fleetinstall.Runtime,
+	binding fleet.Binding,
+) (fleetinstall.BuildRequest, fleetinstall.DeploymentPorts, error) {
+	var empty fleetinstall.BuildRequest
+	approved, err := p.approval(ctx, req)
+	if err != nil {
+		return empty, fleetinstall.DeploymentPorts{}, err
+	}
+	ports, ok := p.tools[approved.Builder]
+	if !ok {
+		return empty, fleetinstall.DeploymentPorts{}, errors.New("fixed tool readiness unavailable")
+	}
+	if approved.Fence.GetRequestId() != req.RequestId || approved.Fence.GetAttemptId() == "" ||
+		!proto.Equal(approved.Fence.GetMachine(), ports.Builder.Worker.Machine) {
+		return empty, fleetinstall.DeploymentPorts{}, errors.New("missing authorized build fence")
+	}
+	current, err := ports.Current(ctx)
+	if err != nil || !ports.Builder.Matches(current) {
+		return empty, fleetinstall.DeploymentPorts{}, errors.New("fixed tool identity changed")
+	}
+	scope, err := fleetinstall.NewBuildScope(req, binding, runtime, current)
+	if err != nil {
+		return empty, fleetinstall.DeploymentPorts{}, fmt.Errorf("bind fixed tool read: %w", err)
+	}
+	return fleetinstall.BuildRequest{Scope: scope, Fence: approved.Fence, Route: approved.Route}, ports, nil
+}
+
 func (p *productionReaders) evidence(
 	ctx context.Context,
 	req *fv.FleetRequest,
@@ -161,34 +191,17 @@ func (p *productionReaders) evidence(
 	binding fleet.Binding,
 ) (fleetinstall.BuildEvidence, error) {
 	var empty fleetinstall.BuildEvidence
-	approved, err := p.approval(ctx, req)
+	expected, ports, err := p.buildRequest(ctx, req, runtime, binding)
 	if err != nil {
 		return empty, err
 	}
-	ports, ok := p.tools[approved.Builder]
-	if !ok {
-		return empty, errors.New("fixed tool readiness unavailable")
-	}
-	if approved.Fence.GetRequestId() != req.RequestId || approved.Fence.GetAttemptId() == "" ||
-		!proto.Equal(approved.Fence.GetMachine(), ports.Builder.Worker.Machine) {
-		return empty, errors.New("missing authorized build fence")
-	}
-	current, err := ports.Current(ctx)
-	if err != nil || !ports.Builder.Matches(current) {
-		return empty, errors.New("fixed tool identity changed")
-	}
-	scope, err := fleetinstall.NewBuildScope(req, binding, runtime, current)
-	if err != nil {
-		return empty, fmt.Errorf("bind fixed tool read: %w", err)
-	}
-	ready, err := ports.Read(ctx, scope)
+	ready, err := ports.Read(ctx, expected.Scope)
 	if err != nil {
 		return empty, fmt.Errorf("read fixed tools: %w", err)
 	}
 	if ready.Cold || ready.Receipt == nil {
 		return empty, errors.New("fixed tools need authorized preparation")
 	}
-	expected := fleetinstall.BuildRequest{Scope: scope, Fence: approved.Fence, Route: approved.Route}
 	digest, err := ports.Protected(ctx, expected)
 	if err != nil {
 		return empty, fmt.Errorf("read protected production receipt: %w", err)
@@ -431,10 +444,11 @@ func (p *productionReaders) readers(ctx context.Context, state ControllerState) 
 		PrivateRoot: filepath.Join(state.StateDir, "fleet"),
 		Work:        ReleasePolicy{Store: state.Store, Origin: p.origin, Topology: p.topology},
 		Records: InstallationRecords{
-			Agreements: p.agreements,
-			Catalog:    p.catalog,
-			Occurrence: p.occurrence,
-			Receipt:    p.evidence,
+			Agreements:   p.agreements,
+			Catalog:      p.catalog,
+			Occurrence:   p.occurrence,
+			Receipt:      p.evidence,
+			PrepareBuild: p.prepareBuild,
 		},
 		Fixed: make(map[string]FixedService),
 	}
