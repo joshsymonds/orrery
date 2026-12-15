@@ -68,21 +68,24 @@ func Forward(ctx context.Context, ln net.Listener, cfg ForwardConfig) error {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
+			stripClient(pr.Out.Header)
+			stripClient(pr.Out.Trailer)
 			pr.Out.Header.Set(protocol.HeaderSecret, cfg.Secret)
 			pr.Out = relayed(pr.Out)
 		},
-		Transport:     transport,
+		Transport:     clientTransport{shared: transport, address: cfg.Address},
 		FlushInterval: flushImmediately,
 		ErrorLog:      slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 	srv := &http.Server{
 		Handler: fullDuplex(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.URL.Path == fixedPath || req.Method == fixedMethod {
+			if req.URL.Path == clientPath || req.URL.Path == fixedPath || req.Method == fixedMethod {
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}
 			proxy.ServeHTTP(w, req)
 		}), logger),
+		ConnContext:       localClient,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: headerTimeout,
 	}

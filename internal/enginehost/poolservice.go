@@ -13,6 +13,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/pools"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -34,6 +35,7 @@ const maxLimitSeconds = math.MaxInt64 / int64(time.Second)
 // orrery name the listener stamps on its own machine's calls (ServeConfig.CallerHost), so a hold from that machine that
 // names no host holds a member of the pools' own host.
 type poolService struct {
+	relay      bool
 	pools      PoolCommands
 	callerHost string
 }
@@ -84,7 +86,11 @@ func (s *poolService) Acquire(
 	}
 	if FleetRuled(s.pools) {
 		stream.ResponseHeader().Set("Orrery-Ruled", "1")
-		err = s.acquireShell(ctx, grant, req.Header().Get("Orrery-After-Stop") == "1", send)
+		afterStop := req.Header().Get("Orrery-After-Stop") == "1"
+		if s.relay {
+			ctx = hostrelay.BindClient(ctx, req.Msg, afterStop)
+		}
+		err = s.acquireShell(ctx, grant, afterStop, send)
 	} else {
 		err = s.pools.Acquire(ctx, grant, send)
 	}

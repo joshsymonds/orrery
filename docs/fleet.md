@@ -1967,9 +1967,22 @@ again. Missing, ambiguous or conflicting receipts confer no permission to replay
 
 ## Private client admission and custody
 
-These ports are dormant. Production construction must supply the complete set before enabling a client effect.
+The relay verifies the origin of run, gate and kindless Acquire calls. Production construction must still supply
+the complete authorization and custody ports before enabling a client effect.
 The public Acquire messages and the existing pool, work and site interfaces stay unchanged. A missing port, old
 peer, stale session or failed check leaves ruled intake diagnostic only. Ordinary forwarding remains readable.
+
+Deploy the controller first. A new controller still serves ordinary traffic from old nodes, but ruled Acquire
+without negotiated evidence produces a diagnostic. Old controllers cannot enforce this check. The node uses
+the existing sessions socket and relay address. Each Acquire gets a dedicated HTTP/1 connection and a fresh
+versioned challenge on that connection. The node signs the challenge, Unix peer observation, encoding headers,
+after-stop intent and digest of the streamed request with the existing fleet secret. The relay accepts the
+proof trailer only on the next request on that socket and rechecks WhoIs. A reconnect starts over.
+The signed observation covers the same-user kernel PID and UID, live process start ticks, Linux boot ID and
+machine ID. The relay supplies the configured host and stable device ID as incarnation. The controller compares
+these selectors with its independent origin lookup. The assertion proves neither policy eligibility nor grant
+ownership or completion. Caller terminal claims confer no authority. Controller-local calls retain their own
+Unix peer checks. No worker enrollment or fixed-owner access is involved.
 
 1. On the existing relay, negotiate client assertion support on the authenticated node session after the configured
    host, WhoIs, login, untagged device and secret checks. Renegotiate on reconnect. The node strips every caller

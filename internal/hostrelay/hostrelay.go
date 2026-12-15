@@ -155,7 +155,7 @@ func (r *Relay) Serve(ctx context.Context) error {
 		return r.admit(ctx, conn)
 	}, r.logger)
 	srv := &http.Server{
-		Handler:           r.fixedHandler(r.checkSecret(hostHeader(r.checkClaims(r.handler)))),
+		Handler:           r.fixedHandler(r.checkSecret(r.clientHandler(hostHeader(r.checkClaims(r.handler))))),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ConnContext:       connContext,
 		ReadHeaderTimeout: headerTimeout,
@@ -322,8 +322,9 @@ func (r *Relay) refuse(w http.ResponseWriter, req *http.Request, err error) {
 // peerConn is an admitted connection, and the orrery name of the host it was admitted as.
 type peerConn struct {
 	net.Conn
-	stable tailcfg.StableNodeID
-	host   string
+	stable    tailcfg.StableNodeID
+	challenge string
+	host      string
 }
 
 // admitListener is the listener that Serve gives http.Server. Its Accept yields only the connections that admit has
