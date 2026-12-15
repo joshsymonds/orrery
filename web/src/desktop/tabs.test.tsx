@@ -6,6 +6,7 @@ import { InboxRow } from "../inboxrow";
 import { assertNone, installTestDom, removeTestDom } from "../testdom";
 import { rowTarget, type Workspace } from "./contracts";
 import { fixture } from "./fixture";
+import accents from "./accents.json";
 import { renderWorkspace } from "./workspace";
 import { closeTab, connectTabs, describe, newTab, reopen, tabActions as TabActions, DesktopTabs } from "./tabs";
 
@@ -404,24 +405,78 @@ test("DesktopTabs cycles in strip order only in the active desktop window", asyn
   await cycle("Tab",ctrl,first.id);
 });
 
-test("Desktop Inbox reuses the open conversation and middle click creates an independent copy", async () => {
+test("An ordinary Inbox becomes a reader in place even for a conversation already open", async () => {
+  const {state,bridge,app,commands} = fixture();
+  const w = state.windows[0];
+  const target = rowTarget(app.rows[0]);
+  const home = newTab({kind:"inbox"},w.tabs);
+  home.accent = accents.Iris;
+  home.panes[0].opacity = 0.65;
+  w.tabs[0].panes[0].draft = "Private to the first copy";
+  w.tabs.splice(1,0,home);
+  w.selected = home.id;
+  const controls = connectTabs(bridge,()=>{},assert.fail,()=>{});
+  const stop = controls.start();
+  try {
+    await controls.open(target,"select",{inbox:home.id});
+    const result = state.windows[0];
+    const tab = result.tabs[1];
+    assert.equal(result.selected,home.id);
+    assert.deepEqual(result.tabs.map(t=>t.id),w.tabs.map(t=>t.id));
+    assert.equal(tab.accent,home.accent);
+    assert.equal(tab.selectedPane,home.selectedPane);
+    assert.deepEqual(tab.panes[0],{...home.panes[0],target});
+    assert.deepEqual(result.tabs[0],w.tabs[0]);
+    assert.equal(tab.copy,"2:"+home.id);
+    assert.deepEqual(result.recent,[]);
+    assert.equal(commands.filter(c=>c.kind==="update").length,1);
+  } finally { stop(); }
+});
+
+test("New tabs use the full palette, spare manual colors, and ignore closed tabs", async () => {
+  const {state,bridge} = fixture();
+  const win = state.windows[0];
+  win.recent = win.tabs.splice(0);
+  win.selected = null;
+  const controls = connectTabs(bridge,()=>{},assert.fail,()=>{});
+  const stop = controls.start();
+  try {
+    const fresh = () => controls.open({kind:"inbox"},"here");
+    await fresh();
+    assert.equal(state.windows[0].tabs[0].accent,win.recent[0].accent);
+    await controls.edit(w=>{w.tabs[0].accent=accents.Sky;});
+    for (let i=1; i<Object.keys(accents).length; i++) await fresh();
+    const tabs = state.windows[0].tabs;
+    assert.equal(tabs[0].accent,accents.Sky);
+    assert.deepEqual(new Set(tabs.map(t=>t.accent)),new Set(Object.values(accents)));
+    await controls.open({kind:"inbox"},"here",{original:tabs[0]});
+    assert.notEqual(state.windows[0].tabs.at(-1)!.accent,tabs[0].accent);
+    await controls.edit(w=>{ w.tabs[0].accent=null; });
+    await fresh();
+    assert.equal(state.windows[0].tabs.at(-1)!.accent,accents.Sky);
+    assert.equal(state.windows[0].tabs[0].accent,null);
+  } finally { stop(); }
+});
+
+test("Pinned Inbox stays open and background copies have independent drafts and colors", async () => {
   const {state, bridge, app} = fixture();
   const home = newTab({kind:"inbox"},[]);
   const win = state.windows[0];
   win.tabs = [home];
+  win.pins = [home.id];
   win.selected = home.id;
   const controls = connectTabs(bridge,()=>{},assert.fail,()=>{});
   const stop = controls.start();
   try {
     const target = rowTarget(app.rows[0]);
-    await controls.open(target,"select");
+    await controls.open(target,"select",{inbox:home.id});
     const original = state.windows[0].selected;
     assert.notEqual(original,home.id);
     await controls.edit(w => {
       w.tabs[1].panes[0].draft = "Still here";
       w.selected = home.id;
     });
-    await controls.open(target,"select");
+    await controls.open(target,"select",{inbox:home.id});
     assert.equal(state.windows[0].selected,original);
     assert.equal(state.windows[0].tabs.length,2);
     await controls.open(target,"background");
@@ -429,5 +484,6 @@ test("Desktop Inbox reuses the open conversation and middle click creates an ind
     assert.equal(result.selected,original);
     assert.deepEqual(result.tabs.map(t => t.panes[0].draft),["","Still here",""]);
     assert.deepEqual(result.tabs[0],home);
+    assert.equal(new Set(result.tabs.map(t=>t.accent)).size,3);
   } finally { stop(); }
 });

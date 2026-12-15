@@ -4,7 +4,7 @@ import { ipc } from "./compositor";
 
 // Capture only the isolated service's synthetic rows in a disposable profile.
 const scenario: Scenario = {
-  assertions: ["inbox", "hover", "conversation", "menu", "sidebar", "usage", "background", "new-inbox", "narrow", "large", "split", "glass", "restored", "compact", "reset", "single", "minimum", "pinned", "many"],
+  assertions: ["inbox", "hover", "conversation", "menu", "sidebar", "usage", "background", "new-inbox", "narrow", "large", "split", "glass", "restored", "compact", "reset", "single", "minimum", "pinned", "colored", "many"],
   async run({ installed, service, assert }) {
     const now = Math.floor(Date.now() / 1000);
     const rows = ["Desktop workspace", "Verify release and restart recovery", "Conversation history", "Routing updates"]
@@ -152,16 +152,30 @@ const scenario: Scenario = {
     await button("Pin tab").click();
     await page.locator("[data-pinned]").waitFor();
     await shot("pinned");
-    await button("New tab").click();
     for (const row of rows.slice(1)) {
+      await button("New tab").click();
+      await inbox.waitFor();
       await page.locator(`.list:visible [data-key="${row.key}"] .title`).click();
       await page.getByRole("tab", {selected:true}).filter({hasText:row.label}).waitFor();
-      if (row !== rows.at(-1)) await page.getByRole("tab", {name:/Inbox/}).click();
+      await inbox.waitFor({state:"detached"});
     }
     if (!await page.locator(".desktop-surface:visible").evaluate(el =>
       el.getAttribute("data-source") === "desktop" && getComputedStyle(el.querySelector(".desktop-tint")!).opacity === "0.85")) {
       throw Error("New tabs did not inherit the saved background");
     }
+    await page.locator(".dt-head:visible .dt-directory").waitFor();
+    await page.evaluate(() => Promise.all(document.getAnimations().filter(a =>
+      (a.effect as KeyframeEffect)?.target?.classList.contains("desktop-content")).map(a => a.finished)));
+    const colors = await page.locator("[data-tab]").evaluateAll(tabs => tabs.map(tab => {
+      const label = tab.querySelector(".dt-lines b, [data-pinned] [role=tab] > span")!;
+      const color = getComputedStyle(label).color;
+      return color === getComputedStyle(tab).borderLeftColor ? color : "";
+    }));
+    if (colors.length !== rows.length || colors.includes("") || new Set(colors).size !== rows.length ||
+        colors.at(-1) !== await page.locator(".dt-head:visible .dt-directory").evaluate(node=>getComputedStyle(node).color)) {
+      throw Error("Tab labels or directory did not match the automatic colors");
+    }
+    await shot("colored");
     await button("Search open tabs").click();
     await shot("many");
   },

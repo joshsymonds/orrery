@@ -29,6 +29,8 @@ async function label(target: Locator, value: string) {
 async function tinted(target: Locator, rgb: string) {
   return target.evaluate((node, color) => {
     const root = node.closest("[data-tab-id]") ?? node;
+    const title = root.querySelector(".dt-lines b") ?? root.querySelector("[role=tab] > span");
+    if (!title || !getComputedStyle(title).color.includes(color)) return false;
     return [root, ...root.querySelectorAll("*")].some(el => {
       if (!el.getClientRects().length) return false;
       return [null, "::before", "::after"].some(pseudo => {

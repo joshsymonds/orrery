@@ -72,8 +72,9 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 .dt-head .dt-directory, .dt-head .dt-name {
   flex:0 1 auto; min-width:0; max-width:40%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
+.dt-head .dt-name { color:var(--tab-color,inherit); }
 .dt-head .dt-directory {
-  font:var(--o-type-code); color:#a6d4ff; border:none; background:none; padding:0;
+  font:var(--o-type-code); color:var(--tab-color,#a6d4ff); border:none; background:none; padding:0;
   text-align:left; direction:rtl; unicode-bidi:plaintext; opacity:1;
 }
 .dt-directory:enabled { cursor:pointer; }

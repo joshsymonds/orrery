@@ -8,7 +8,7 @@ import { tabTitle } from "./labels";
 import { closePane } from "./providers";
 import { renderPaneContent } from "./panes";
 import { restoreConversation, type RestoreConversation } from "./restore";
-import { connectTabs, describe, newTab, textSizes, renderTabStrip, resolveRow, tabActions as TabActions, type StripProps } from "./tabs";
+import { connectTabs, describe, newTab, textSizes, renderTabStrip, resolveRow, selectedPane, tabActions as TabActions, type StripProps } from "./tabs";
 
 interface HistoryEntry {
   address: Address;
@@ -129,6 +129,19 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
   const home = initialHome && editedHome?.id === initialHome.id ? editedHome : initialHome;
   const w = saved && home ? {...saved, tabs:[home], selected:home.id} : saved;
   const selected = w?.tabs.find(t => t.id === w.selected);
+  const root = useRef<HTMLDivElement>(null);
+  const current = selected && selectedPane(selected);
+  const previous = useRef<Pane>();
+  useLayoutEffect(() => {
+    const from = previous.current;
+    previous.current = current;
+    if (!from || from.target.kind !== "inbox" || current?.id !== from.id ||
+        current.target.kind === "inbox" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Keep the tab frame, pane tint and keyboard focus steady. Animate
+    // only the new label and reader, never an ordinary tab switch.
+    root.current?.querySelectorAll(".dt-bar [aria-selected=true] > span, .dt-view:not([hidden]) .desktop-content")
+      .forEach(node => node.animate?.([{opacity:0},{opacity:1}], {duration:160, easing:"ease-out"}));
+  }, [current]);
   const title = selected ? tabTitle(selected, app, describe(selected,app.rows,app.designs).title) + " · Orrery" : "Orrery";
   useLayoutEffect(() => {
     if (!w) return;
@@ -146,7 +159,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
     setHome(previous => edit(previous?.id === home.id ? previous : home)));
   let navigation: StripProps["navigation"];
   const content = w.tabs.map(tab => <div class="dt-view" data-split={tab.panes.length === 2 || undefined} key={tab.id} hidden={tab !== selected}
-    style={{"--split":tab.divider*100+"%"}}>
+    style={{"--split":tab.divider*100+"%", "--tab-color":tab.accent}}>
     {tab.panes.map(pane => {
       const owns = active && selected === tab && pane.id === tab.selectedPane;
       const owner = owns ? {window:w.id, tab:tab.id, pane:pane.id, selection:selection.current.number} : null;
@@ -170,8 +183,8 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
       if (row || pane.target.kind === "inbox") history.current.set(pane.id,stack);
       const navigate = (target: Target) => {
         report(message => message === unavailable ? "" : message);
-        if (home && target.kind !== "inbox") {
-          void controls.open(target, "select");
+        if (pane.target.kind === "inbox" && target.kind !== "inbox") {
+          void controls.open(target, "select", {inbox:tab.id});
           return;
         }
         update(p => {
@@ -230,7 +243,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
           if (!next.delete(pane.id)) next.add(pane.id);
           return next;
         }),
-        openConversation: row => void controls.open(rowTarget(row), "select"),
+        openConversation: row => void controls.open(rowTarget(row), "select", {inbox:tab.id}),
         closePane: tab.panes.length === 2 ? () => void controls.edit(win => {
           win.tabs = win.tabs.map(t => t.id === tab.id && t.panes.length === 2 && t.panes.some(p => p.id === pane.id)
             ? closePane(t,pane.id) : t);
@@ -263,7 +276,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
     })} />}
   </div>);
   return <TabActions.Provider value={(row, where) => void controls.open(rowTarget(row), where, {home})}>
-    <div class="dt-workspace" data-active={active} style={{"--dt-size": textSize.value + "px"}}>
+    <div ref={root} class="dt-workspace" data-active={active} style={{"--dt-size": textSize.value + "px"}}>
       {renderTabStrip({...session,app,window:saved,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize,usageRef:setUsageSlot})}
       {warning}
       {content}

@@ -5,6 +5,7 @@ import { waitsOnYou, type Row } from "../rows";
 import type { DesktopSession, AppInputs, ViewContext } from "./context";
 import { appId, durableSession, rowTarget, validEvent, version, type Command, type DesktopBridge,
   type HostEvent, type Pane, type Tab, type Target, type WindowState, type Workspace } from "./contracts";
+import accents from "./accents.json";
 import { defaultBackground, showBackground } from "./appearance";
 import { overlayOpen } from "./focus";
 import { copySuffix, renderLabelControls, sourceTitle } from "./labels";
@@ -36,13 +37,29 @@ export function describe(tab: Tab, rows: Row[], designs?: AppInputs["designs"]) 
     attention: row && (row.unseen || waitsOnYou(row)) };
 }
 
-export function newTab(target: Target, all: Tab[], original?: Tab): Tab {
-  const id = uid();
+// Pick from the visible workspace, excluding closed tabs. Once every color
+// is in use, reuse the least common one and keep a duplicate distinct.
+function nextAccent(open: Tab[], avoid?: string | null) {
+  const counts = new Map<string,number>();
+  for (const {accent} of open) {
+    if (accent) counts.set(accent, (counts.get(accent) ?? 0) + 1);
+  }
+  const count = (color: string) => counts.get(color) ?? 0;
+  return Object.values(accents).filter(color => color !== avoid)
+    .reduce((best,color) => count(color) < count(best) ? color : best);
+}
+
+function copyKey(target: Target, all: Tab[], id: string) {
   const copies = all.filter(t => keyOf(selectedPane(t).target) === keyOf(target));
   const number = copies.reduce((max, t) => Math.max(max, Number(t.copy.split(":")[0]) || 1), 0) + 1;
+  return number + ":" + id;
+}
+
+export function newTab(target: Target, all: Tab[], original?: Tab, open = all): Tab {
+  const id = uid();
   const panes: Pane[] = original ? original.panes.map(p => ({ ...p, id: uid(), draft: "" })) :
     [{ id: uid(), target, availability: "pending", ...defaultBackground(), draft: "", anchor: null }];
-  return { id, copy: number + ":" + id, panes, label: original?.label ?? null, accent: original?.accent ?? null,
+  return { id, copy: copyKey(target, all, id), panes, label: original?.label ?? null, accent: nextAccent(open, original?.accent),
     selectedPane: panes[original ? original.panes.indexOf(selectedPane(original)) : 0].id, divider: original?.divider ?? .5 };
 }
 
@@ -134,21 +151,32 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     newWindow: () => enqueue(async () => { await createWindow(); }),
     move: (tab: string, destination?: string) => enqueue(() => transfer(tab, destination)),
     open: (target: Target, where: "background" | "window" | "here" | "select",
-      options: {original?: Tab; home?: Tab} = {}) => enqueue(async () => {
+      options: {original?: Tab; home?: Tab; inbox?: string} = {}) => enqueue(async () => {
       let id = "";
       await update((w, snapshot) => {
+        const all = snapshot.windows.flatMap(win => [...win.tabs, ...win.recent]);
         if (where === "select") {
+          // Retarget only the originating Inbox, even after a conflicting
+          // snapshot. A second view of the same conversation owns its draft.
+          const inbox = w.tabs.find(t => t.id === options.inbox);
+          if (inbox && !w.pins.includes(inbox.id) && inbox.panes.length === 1 &&
+              inbox.panes[0].target.kind === "inbox") {
+            inbox.copy = copyKey(target, all, inbox.id);
+            inbox.label = null;
+            inbox.panes[0] = {...inbox.panes[0], target, availability:"pending", draft:"", anchor:null};
+            w.selected = inbox.id;
+            return;
+          }
           const existing = w.tabs.find(t => t.panes.length === 1 && keyOf(t.panes[0].target) === keyOf(target));
           if (existing) { w.selected = existing.id; return; }
         }
-        const all = snapshot.windows.flatMap(win => [...win.tabs, ...win.recent]);
         // Opening in the background is a request to keep browsing this Inbox.
         if (where === "background" && !w.tabs.length) {
           const inbox = options.home ?? newTab({kind:"inbox"}, all);
           w.tabs.push(inbox);
           w.selected = inbox.id;
         }
-        const tab = newTab(target, all, options.original);
+        const tab = newTab(target, all, options.original, w.tabs);
         const after = w.tabs.findIndex(t => t.id === w.selected) + 1;
         w.tabs.splice(after, 0, tab);
         id = tab.id;

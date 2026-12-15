@@ -124,7 +124,7 @@ async function delayed(page: Page, capture: Capture, mode: string) {
 
 export const focus: Scenario = {
   assertions: ["browser delayed loading", "installed delayed loading", ...["browser", "installed"].flatMap(mode => checks.map(c => mode + " " + c)),
-    "inbox home", "single pane layout", "retained tab", "tab shortcuts", "paired left", "paired right", "native window", "window interrupt"],
+    "inbox home", "single pane layout", "Inbox becomes reader", "retained tab", "tab shortcuts", "paired left", "paired right", "native window", "window interrupt"],
   async run(capture) {
     const { service, installed } = capture;
     const seed = () => service.seed(rowsFrom([], [], [first, second].map(id =>
@@ -158,13 +158,24 @@ export const focus: Scenario = {
       await page.locator(composer).evaluate(el => getComputedStyle(el).fontSize === "18px"));
     if (await page.getByRole("tab").count() !== 1) throw Error("Implicit Inbox persisted");
     await page.getByRole("button", {name:"New tab",exact:true}).click();
-    const retainedInbox = page.getByRole("tab", {name:/Inbox/});
     await inbox.waitFor();
+    const prior = await inbox.evaluateHandle(node => ({
+      tab:node.closest<HTMLElement>("[data-tab]")!,
+      surface:document.querySelector(".dt-view:not([hidden]) .desktop-surface"),
+      rect:node.getBoundingClientRect().toJSON(),
+      color:getComputedStyle(node.querySelector("b")!).color,
+    }));
     await entry.click();
     await page.locator(focused).waitFor();
-    if (await page.getByRole("tab").count() !== 2) throw Error("Inbox opened another copy");
-    await retainedInbox.click({button:"middle"});
-    await retainedInbox.waitFor({state:"detached"});
+    const converted = page.getByRole("tab",{selected:true,name:/focus-one/});
+    capture.assert("Inbox becomes reader", await page.getByRole("tab").count() === 2 &&
+      await converted.evaluate((node,old) => old.tab === node.closest("[data-tab]") &&
+        old.surface === document.querySelector(".dt-view:not([hidden]) .desktop-surface") &&
+        JSON.stringify(old.rect) === JSON.stringify(node.getBoundingClientRect().toJSON()) &&
+        old.color === getComputedStyle(node.querySelector("b")!).color,prior));
+    await prior.dispose();
+    await converted.click({button:"middle"});
+    await page.getByRole("tab").nth(1).waitFor({state:"detached"});
     await delayed(page, capture, "installed");
     await page.getByRole("button", {name:"Window menu"}).click();
     await page.getByRole("button", {name:"Show Inbox sidebar"}).click();
