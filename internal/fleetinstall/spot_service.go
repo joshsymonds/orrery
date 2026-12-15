@@ -447,6 +447,7 @@ func OwnerCommand(
 	return new(SpotOwner).Command(ctx, root, mode, now, command, in, out)
 }
 
+// Command serves one restricted owner command. Only bootstrap invokes Recovered.
 func (s *SpotOwner) Command(
 	ctx context.Context,
 	root, mode string,
