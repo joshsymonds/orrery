@@ -253,7 +253,9 @@ func TestNodeUnreachableControllerStartedWhileDownReAdopts(t *testing.T) {
 
 	sink := &fakeSink{}
 	down := rig.manager(t, sink)
-	if !t.Run("offline-adoption-order", func(t *testing.T) {
+	t.Run("offline-adoption-order", func(t *testing.T) {
+		t.Parallel()
+
 		// The host watch takes each session lock before adopting its row. Hold both
 		// through the first observation regardless of which row it reads first.
 		func() {
@@ -308,39 +310,38 @@ func TestNodeUnreachableControllerStartedWhileDownReAdopts(t *testing.T) {
 		if reach.Host != "c" || reach.Reachable {
 			t.Fatalf("Reach of the row of host c = %+v, want host c unreachable", reach)
 		}
-		t.Logf("offline-adoption Live=%v, awaiting replay=[%s], excluded host c session %s, no resume (prompts=%d)", live, stalled, unknown, resumes)
-	}) {
-		return
-	}
+		t.Logf("offline-adoption Live=%v, awaiting replay=[%s], excluded host c session %s", live, stalled, unknown)
+		t.Logf("no resume (prompts=%d)", resumes)
 
-	// When b returns, the stalled session can finish replay and go live.
-	rig.fleet.RestartAgent(t, "b")
-	rig.fleet.WaitReach(t, "b", true)
-	waittest.Until(t, nil, "both sessions live after b returns", func() bool {
-		live := down.Live()
-		return slices.Contains(live, done) && slices.Contains(live, stalled)
-	})
-	requireProcessRunning(t, donePID)
-	requireProcessRunning(t, stallPID)
-	requireRows(t, before, engineRowsOf(t, rig.s, ids...))
-	if got := sink.got(); len(got) != 0 {
-		t.Fatalf("notices after the re-adoption = %+v, want none", got)
-	}
-	if n := stdinLinesWith(t, stallDir, resumePrompt); n != 0 {
-		t.Fatalf("the stalled session was resumed after the re-adoption: %d resume prompts", n)
-	}
+		// When b returns, the stalled session can finish replay and go live.
+		rig.fleet.RestartAgent(t, "b")
+		rig.fleet.WaitReach(t, "b", true)
+		waittest.Until(t, nil, "both sessions live after b returns", func() bool {
+			live := down.Live()
+			return slices.Contains(live, done) && slices.Contains(live, stalled)
+		})
+		requireProcessRunning(t, donePID)
+		requireProcessRunning(t, stallPID)
+		requireRows(t, before, engineRowsOf(t, rig.s, ids...))
+		if got := sink.got(); len(got) != 0 {
+			t.Fatalf("notices after the re-adoption = %+v, want none", got)
+		}
+		if n := stdinLinesWith(t, stallDir, resumePrompt); n != 0 {
+			t.Fatalf("the stalled session was resumed after the re-adoption: %d resume prompts", n)
+		}
 
-	// The re-adopted session answers, and its earlier reply is not stored again.
-	if err := down.Say(t.Context(), SayRequest{ID: done, Text: "again"}); err != nil {
-		t.Fatalf("Say to the re-adopted session on b: %v", err)
-	}
-	waitHistory(t, engineOf(down), rig.path, done, "the second reply block", func(h store.EngineHistory) bool {
-		return hasBlock(t, h, "fake reply 2")
+		// The re-adopted session answers, and its earlier reply is not stored again.
+		if err := down.Say(t.Context(), SayRequest{ID: done, Text: "again"}); err != nil {
+			t.Fatalf("Say to the re-adopted session on b: %v", err)
+		}
+		waitHistory(t, engineOf(down), rig.path, done, "the second reply block", func(h store.EngineHistory) bool {
+			return hasBlock(t, h, "fake reply 2")
+		})
+		requireBlocks(t, rig.path, done, "fake reply 1", "fake reply 2")
+		if n := countRows(t, rig.path, "engine_text"); n != 1 {
+			t.Fatalf("unfinished text rows after the re-adoption = %d, want the stalled block's 1", n)
+		}
 	})
-	requireBlocks(t, rig.path, done, "fake reply 1", "fake reply 2")
-	if n := countRows(t, rig.path, "engine_text"); n != 1 {
-		t.Fatalf("unfinished text rows after the re-adoption = %d, want the stalled block's 1", n)
-	}
 }
 
 // absenceSession is a session on b that the tests of b's absence keep: its id, the directory it runs in and the pid
