@@ -33,7 +33,7 @@ func (p *productionReaders) project(
 	tools fleetinstall.ToolManifest,
 ) (fleetinstall.Project, []fleet.Profile, error) {
 	host, err := p.state.Hosts.Host(agreement.Host)
-	if err != nil || !origin.OriginPC || origin.Name != agreement.Host || !sameMachine(ctx, host, origin) {
+	if err != nil || !origin.OriginPC || origin.Name != agreement.Host || !p.state.originMachine(ctx, host, origin) {
 		return fleetinstall.Project{}, nil, errors.New("missing approved origin")
 	}
 	sel := fleet.Selection{
@@ -288,7 +288,9 @@ func (p *productionReaders) deploymentPolicy(
 		return policy, nil, err
 	}
 	origins := p.collectSites(ctx, release, &policy, pins, inventory.Pools, classes, failures)
-	for _, verified := range p.verifiedProjects(ctx, work, origins, failures, tools) {
+	projects := p.verifiedProjects(ctx, work, origins, failures, tools)
+	p.discoverSite(ctx, &policy, classes, projects, release, pins, restrictions, failures)
+	for _, verified := range projects {
 		project, profiles := verified.project, verified.profiles
 		for i := range project.Rules {
 			if project.Rules[i].Transfer == nil && profiles[i].Toolchain.Entry == restrictions.Tool.Entry &&
@@ -744,4 +746,22 @@ func (v *verifiedProject) merge(project fleetinstall.Project, profiles []fleet.P
 		v.profiles = append(v.profiles, profiles[i])
 	}
 	return true
+}
+
+func (p *productionReaders) discoverSite(
+	ctx context.Context,
+	policy *servicePolicy,
+	classes []hosts.Class,
+	projects []verifiedProject,
+	release fleetinstall.RuntimeRelease,
+	pins fleet.ExecutionPins,
+	restrictions fleetinstall.LocalPolicy,
+	failures map[string]error,
+) {
+	if p.connections.Spot == nil && p.connections.Protected == nil &&
+		slices.ContainsFunc(classes, func(c hosts.Class) bool { return c.Launched() }) {
+		if spotErr := p.publishSpot(ctx, policy, classes, projects, release, pins, restrictions); spotErr != nil {
+			failures["spot"] = spotErr
+		}
+	}
 }

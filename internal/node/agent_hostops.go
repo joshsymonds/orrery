@@ -66,6 +66,14 @@ func (a *Agent) command(ctx context.Context, spec *fleetv1.CommandSpec, result *
 	if err := a.checkPaths(spec.GetDir()); err != nil {
 		return err
 	}
+	if argv := spec.GetArgv(); len(argv) == 2 && argv[0] == "orrery-spot-origin" && a.cfg.Spot != nil &&
+		spec.GetDir() == a.cfg.StateDir {
+		if err := a.cfg.Spot(ctx, argv[1]); err != nil {
+			return fmt.Errorf("origin spot exchange: %w", err)
+		}
+		result.Answer = &fleetv1.Result_Command{Command: &fleetv1.CommandAnswer{Started: true}}
+		return nil
+	}
 	out, err := a.cfg.Local.Command(ctx, hostexec.CommandCall{Dir: spec.GetDir(), Argv: spec.GetArgv()})
 	var cmdErr *hostexec.CommandError
 	switch {

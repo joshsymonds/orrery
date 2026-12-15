@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/http/httputil"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -29,6 +32,7 @@ type SSHResolver func(context.Context, string, fleet.Authority) (SSHKey, error)
 // SSHKey refers to a single entry under the private installation root.
 type SSHKey struct {
 	File, Key, Session string
+	Origin             *OriginSSH
 }
 
 func (k SSHKey) options() ([]string, error) {
@@ -44,27 +48,74 @@ func (k SSHKey) options() ([]string, error) {
 		"-oGlobalKnownHostsFile=none", "-oKnownHostsCommand=none", "-oCheckHostIP=no", "-oProxyCommand=none"}, nil
 }
 
-func (r workerRoutes) ssh(ctx context.Context, host string, worker fleet.Authority) (*exec.Cmd, error) {
-	var options []string
+// OriginSSH opens a single use stream through the selected authenticated
+// origin. No controller credentials, private paths or executable cross it.
+type OriginSSH struct {
+	Open func(context.Context, SSHRequest) (io.ReadWriteCloser, error)
+}
+
+// SSHRequest selects one fixed command over an authenticated origin connection.
+type SSHRequest struct {
+	Host    string `json:"host"`
+	Key     string `json:"key"`
+	Session string `json:"session"`
+	Command string `json:"command"`
+}
+
+type sshCall struct {
+	origin  *OriginSSH
+	request SSHRequest
+	cmd     *exec.Cmd
+}
+
+func (r workerRoutes) ssh(ctx context.Context, host string, worker fleet.Authority) (*sshCall, error) {
+	var pin SSHKey
 	if worker.LaunchedClass != "" {
 		if r.config.SpotPin == nil {
 			return nil, errRoute
 		}
-		pin, err := r.config.SpotPin(ctx, host, worker)
+		var err error
+		pin, err = r.config.SpotPin(ctx, host, worker)
 		if err != nil {
 			return nil, fmt.Errorf("spot ownership: %w", err)
 		}
+		if _, err = pin.options(); err != nil {
+			return nil, err
+		}
+	}
+	if !sshBinding.MatchString(host) {
+		return nil, errRoute
+	}
+	call := &sshCall{origin: pin.Origin, request: SSHRequest{Host: host, Key: pin.Key, Session: pin.Session}}
+	if pin.Origin != nil {
+		if pin.Origin.Open == nil {
+			return nil, errRoute
+		}
+		return call, nil
+	}
+	cmd, err := sshProcess(ctx, r.config.SSHExecutable, host, pin)
+	if err != nil {
+		return nil, err
+	}
+	call.cmd = cmd
+	return call, nil
+}
+
+func sshProcess(ctx context.Context, executable, host string, pin SSHKey) (*exec.Cmd, error) {
+	var options []string
+	if pin.Key != "" {
+		var err error
 		options, err = pin.options()
 		if err != nil {
 			return nil, err
 		}
 	}
-	if !sshBinding.MatchString(host) || !filepath.IsAbs(r.config.SSHExecutable) {
+	if !sshBinding.MatchString(host) || !filepath.IsAbs(executable) {
 		return nil, errRoute
 	}
 	// Only fixed hosts retain private aliases and ambient host-key configuration.
 	// Never join an existing multiplexed connection with different options.
-	client, err := os.Open(filepath.Clean(r.config.SSHExecutable))
+	client, err := os.Open(filepath.Clean(executable))
 	if err != nil {
 		return nil, errRoute
 	}
@@ -305,21 +356,18 @@ func (s SSHOwner) call(ctx context.Context, call ownerCall) (fleet.OwnerStatus, 
 		call.Session = pin.Session
 		return pin, err
 	}
+	var buf bytes.Buffer
 	routes := workerRoutes{LinkConfig{SSHExecutable: s.Executable, SpotPin: resolve}}
 	cmd, err := routes.ssh(ctx, s.Host, host)
 	if err != nil {
 		return fleet.OwnerStatus{}, errRoute
 	}
-	defer cmd.ExtraFiles[0].Close()
-	cmd.Args[len(cmd.Args)-1] = remoteControl
-	cmd.Dir = "/"
-	var buf bytes.Buffer
+
 	buf.WriteString(ownerPrefix)
 	if json.NewEncoder(&buf).Encode(call) != nil {
 		return fleet.OwnerStatus{}, errRoute
 	}
-	cmd.Stdin = &buf
-	out, err := cmd.Output()
+	out, err := cmd.output(ctx, remoteControl, &buf)
 	if err != nil {
 		return fleet.OwnerStatus{}, errRoute
 	}
@@ -382,7 +430,16 @@ func (s SSHOwner) SpotProbe(ctx context.Context, call hostexec.CommandCall) ([]b
 	if err != nil {
 		return nil, err
 	}
-	defer cmd.ExtraFiles[0].Close()
+	out, err := cmd.output(ctx, ProbeCommand(call), nil)
+	current, ok := s.AuthenticatedPeer()
+	if err != nil || !ok || !sameOwner(peer, current) {
+		return nil, errRoute
+	}
+	return out, nil
+}
+
+// ProbeCommand quotes the literal argv of a service-owned probe.
+func ProbeCommand(call hostexec.CommandCall) string {
 	var command strings.Builder
 	command.WriteString("cd / && exec")
 	for _, arg := range call.Argv {
@@ -390,12 +447,129 @@ func (s SSHOwner) SpotProbe(ctx context.Context, call hostexec.CommandCall) ([]b
 		command.WriteString(strings.ReplaceAll(arg, "'", "'\\''"))
 		command.WriteString("'")
 	}
-	cmd.Args[len(cmd.Args)-1] = command.String()
-	cmd.Dir = "/"
-	out, err := cmd.Output()
-	current, ok := s.AuthenticatedPeer()
-	if err != nil || !ok || !sameOwner(peer, current) {
-		return nil, errRoute
+	return command.String()
+}
+
+func (c *sshCall) output(ctx context.Context, command string, input io.Reader) ([]byte, error) {
+	if c.origin == nil {
+		c.cmd.Args[len(c.cmd.Args)-1] = command
+		c.cmd.Dir = "/"
+		c.cmd.Stdin = input
+		data, err := c.cmd.Output()
+		return data, errors.Join(err, c.cmd.ExtraFiles[0].Close())
 	}
-	return out, nil
+	c.request.Command = command
+	stream, err := c.origin.Open(ctx, c.request)
+	if err != nil {
+		return nil, err
+	}
+	writer := httputil.NewChunkedWriter(stream)
+	if input != nil {
+		if _, err = io.Copy(writer, input); err != nil {
+			return nil, errors.Join(err, stream.Close())
+		}
+	}
+	if err = writer.Close(); err != nil {
+		return nil, errors.Join(err, stream.Close())
+	}
+	data, err := io.ReadAll(httputil.NewChunkedReader(stream))
+	return data, errors.Join(err, stream.Close())
+}
+
+func (c *sshCall) start(ctx context.Context, command string, fence *wire.Fence) (*sessionLink, error) {
+	if c.origin == nil {
+		c.cmd.Args[len(c.cmd.Args)-1] = command
+		link, err := openSession(c.cmd, fence)
+		closeErr := c.cmd.ExtraFiles[0].Close()
+		if err != nil {
+			return nil, errors.Join(err, closeErr)
+		}
+		if closeErr != nil {
+			return nil, errors.Join(closeErr, link.Close())
+		}
+		return link, nil
+	}
+	c.request.Command = command
+	stream, err := c.origin.Open(ctx, c.request)
+	if err != nil {
+		return nil, err
+	}
+	return &sessionLink{in: stream, out: stream, fence: proto.CloneOf(fence)}, nil
+}
+
+// ServeOriginSSH runs on the authorized origin. Only the private handlers
+// and literal inventory probes may run. The first byte comes from the
+// remote shell after strict host authentication, before any payload.
+func ServeOriginSSH(
+	ctx context.Context,
+	executable string,
+	pin SSHKey,
+	req SSHRequest,
+	probes []hostexec.CommandCall,
+	stream io.ReadWriteCloser,
+) error {
+	if req.Key == "" || req.Key != pin.Key || req.Session != pin.Session {
+		return errRoute
+	}
+	unary := false
+	switch req.Command {
+	case remoteSpotBootstrap, remoteSpotBootstrap + " export", remoteOwnerRead, remoteBootstrap:
+	case remoteInstall, remoteInstall + " ready", remoteControl:
+		unary = true
+	default:
+		for _, probe := range probes {
+			if req.Command == ProbeCommand(probe) {
+				unary = true
+				break
+			}
+		}
+		if !unary {
+			return errRoute
+		}
+	}
+	cmd, err := sshProcess(ctx, executable, req.Host, pin)
+	if err != nil {
+		return err
+	}
+	cmd.Args[len(cmd.Args)-1] = "printf S && " + req.Command
+	cmd.Dir = "/"
+	link, err := (&sshCall{cmd: cmd}).start(ctx, cmd.Args[len(cmd.Args)-1], nil)
+	if err != nil {
+		return err
+	}
+	return bridgeSSH(stream, link, unary)
+}
+
+func bridgeSSH(stream io.ReadWriteCloser, link *sessionLink, unary bool) (result error) {
+	defer func() { result = errors.Join(result, link.Close()) }()
+	var ack [1]byte
+	if _, err := io.ReadFull(link.out, ack[:]); err != nil || ack[0] != 'S' {
+		return errRoute
+	}
+	if _, err := stream.Write(ack[:]); err != nil {
+		return errRoute
+	}
+	if unary {
+		if _, err := io.Copy(link.in, httputil.NewChunkedReader(stream)); err != nil || link.in.Close() != nil {
+			return errRoute
+		}
+		writer := httputil.NewChunkedWriter(stream)
+		if _, err := io.Copy(writer, link.out); err != nil {
+			return errRoute
+		}
+		err := link.cmd.Wait()
+		link.closeOnce.Do(func() { link.closeErr = err })
+		if err != nil || writer.Close() != nil {
+			return errRoute
+		}
+		return nil
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(link.in, stream)
+		done <- errors.Join(err, link.Close())
+	}()
+	_, err := io.Copy(stream, link.out)
+	closeErr := stream.Close()
+	return errors.Join(err, closeErr, <-done)
 }

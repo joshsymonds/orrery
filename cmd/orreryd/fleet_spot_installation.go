@@ -29,6 +29,8 @@ import (
 // reads the live public signer binding and the authenticated origin together.
 // The private signing key stays with the controller's journal service.
 type SpotServices struct {
+	connection    *spotConnection
+	Origin        func(context.Context, ft.SpotBinding) (*ft.OriginSSH, error)
 	Provider      fleetinstall.Provider
 	SSHExecutable string
 	Launcher      func(context.Context, fleet.CapacityIdentity, string) (fleetinstall.LaunchPin, error)
@@ -134,6 +136,7 @@ func (s protectedSpot) current(ctx context.Context, worker fleet.Authority) (*fl
 		return nil, err
 	}
 	authority := fleetinstall.SpotAuthority{
+		Origin:          s.Origin,
 		Root:            s.root,
 		Now:             s.state.Clock.Now,
 		Current:         s.head,
@@ -146,6 +149,12 @@ func (s protectedSpot) current(ctx context.Context, worker fleet.Authority) (*fl
 			}
 			return live, nil
 		},
+	}
+	// For an established origin stream, the controller's session proof
+	// independently reopens the slot, launcher key, grant and installation.
+	// Only a new SSH connection needs to publish the dial files again.
+	if s.connection != nil {
+		authority.AuthenticateOrigin = s.connection.authenticate
 	}
 	route, err := authority.Bind(ctx, binding)
 	if err != nil {
@@ -305,7 +314,7 @@ func (p *productionReaders) coldRecord(
 		return none, fleet.ErrStaleRuling
 	}
 	owner, _ := store.FleetOwner(history)
-	if owner.LeaseID != "" {
+	if !p.beforeSpotIntent(ctx, owner, site.Endpoint.Host) {
 		return none, fleet.ErrStaleRuling
 	}
 	approved, err := p.approval(ctx, history.Request)
@@ -348,13 +357,18 @@ func (p *productionReaders) coldPath(
 		if proto.Equal(entry.Origin, origin.Machine) && proto.Equal(entry.Destination, ep.Host.Machine) &&
 			entry.Route.Class == ep.Host.LaunchedClass &&
 			path.Address == p.spot.Provider.Class.Address {
+			journal := policy.Journal
+			if journal.Fixed(fleetinstall.FixedJournal) {
+				journal.Protocol = ""
+				journal.Process = "orreryd"
+			}
 			binding := ft.SpotBinding{
 				Worker:             ep.Host,
 				Origin:             origin.Machine,
 				Controller:         policy.Controller,
 				Host:               ep.SSHHost,
 				DestinationService: site.Measurement.Expected.ServiceIdentity,
-				ControlService:     policy.Journal,
+				ControlService:     journal,
 				Route:              entry.Route,
 			}
 			return fleetinstall.SpotRecord{
@@ -396,6 +410,7 @@ func (s protectedSpot) ready(
 	}
 	binding := record.Binding
 	authority := fleetinstall.SpotAuthority{
+		Origin:          s.Origin,
 		Root:            s.root,
 		Now:             s.state.Clock.Now,
 		Current:         s.head,
@@ -600,7 +615,9 @@ func (s *spotSessions) connect(
 }
 
 func (s SpotServices) complete() bool {
-	return filepath.IsAbs(s.SSHExecutable) && s.Launcher != nil && s.Deployment != nil && s.Approval != nil &&
+	return (filepath.IsAbs(s.SSHExecutable) || s.Origin != nil && s.SSHExecutable == "ssh") && s.Launcher != nil &&
+		s.Deployment != nil &&
+		s.Approval != nil &&
 		s.Journal != nil &&
 		s.Authenticate != nil
 }
@@ -623,4 +640,21 @@ func (s protectedSpot) readReady(
 	entry.Launch, err = s.Launcher(call, head.Target, region)
 	entry.Binding.HostKey = entry.Launch.Key
 	return entry, err
+}
+
+// The executor authorizes placement again after the grant, before it
+// writes its intent. Only absence permits a readiness probe in that gap.
+func (p *productionReaders) beforeSpotIntent(
+	ctx context.Context,
+	owner fleet.AttemptFence,
+	worker fleet.Authority,
+) bool {
+	if owner.LeaseID == "" {
+		return true
+	}
+	if p.connection == nil || !proto.Equal(owner.Machine, worker.Machine) {
+		return false
+	}
+	_, err := ft.SpotIntent(ctx, filepath.Join(p.state.StateDir, "fleet"), owner)
+	return errors.Is(err, os.ErrNotExist)
 }

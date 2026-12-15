@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 
 	"google.golang.org/protobuf/proto"
@@ -959,4 +961,190 @@ func (s WorkerService) acceptApproval(ctx context.Context, call workerRequest) (
 		return nil, fmt.Errorf("digest approval: %w", err)
 	}
 	return digest, nil
+}
+
+const spotPurpose = "spot-"
+
+type spotTicket struct{ host, purpose string }
+
+type originSocket struct {
+	net.Conn
+	reader *bufio.Reader
+	close  func() error
+}
+
+func (s *originSocket) Read(p []byte) (int, error) {
+	n, err := s.reader.Read(p)
+	if errors.Is(err, io.EOF) {
+		return n, io.EOF
+	}
+	if err != nil {
+		return n, fmt.Errorf("read origin SSH: %w", err)
+	}
+	return n, nil
+}
+func (s *originSocket) Close() error { return s.close() }
+
+func connectedOrigin(
+	ctx context.Context,
+	conn net.Conn,
+	reader *bufio.Reader,
+	cancel context.CancelFunc,
+) *originSocket {
+	closeConn := sync.OnceValue(func() error {
+		cancel()
+		return conn.Close()
+	})
+	context.AfterFunc(ctx, func() {
+		if err := closeConn(); err != nil && !errors.Is(err, net.ErrClosed) {
+			slog.Default().WarnContext(ctx, "closing origin SSH stream", "error", err)
+		}
+	})
+	return &originSocket{conn, reader, closeConn}
+}
+
+// OpenSpot admits one response to one authenticated inbox operation. Both
+// sockets are checked against the configured pair. The ticket is correlation
+// only. Neither peer accepts a destination or a relay address from the node.
+func (r *Relay) OpenSpot(
+	ctx context.Context,
+	controller, name string,
+	host hostexec.Host,
+	dir string,
+	request ft.SSHRequest,
+) (io.ReadWriteCloser, error) {
+	pair, err := r.InstallationPair(ctx, controller, name)
+	if err != nil || r.secret == "" || host == nil {
+		return nil, errFixed
+	}
+	ticket := spotTicket{name, spotPurpose + rand.Text()}
+	life, cancel := context.WithCancel(ctx)
+	connected := make(chan *originSocket)
+	handle := r.spotHandler(life, cancel, pair, ticket, request, connected)
+	r.install.Store(ticket, handle)
+	defer r.install.Delete(ticket)
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		if _, e := host.Command(
+			life,
+			hostexec.CommandCall{Dir: dir, Argv: []string{"orrery-spot-origin", ticket.purpose}},
+		); e != nil &&
+			life.Err() == nil {
+			r.logger.WarnContext(life, "origin SSH exchange lost", "host", name)
+		}
+	}()
+	select {
+	case socket := <-connected:
+		return socket, nil
+	case <-finished:
+		cancel()
+		return nil, errFixed
+	case <-life.Done():
+		cancel()
+		return nil, errFixed
+	}
+}
+
+// ServeSpotOrigin reuses only the node's configured outbound relay. A fresh
+// mutual challenge precedes every read of a scoped SSH request.
+func ServeSpotOrigin(ctx context.Context, cfg ForwardConfig, who node.WhoIs, ticket, dir, executable string) error {
+	if !strings.HasPrefix(ticket, spotPurpose) || cfg.Secret == "" || who == nil {
+		return errFixed
+	}
+	endpoint, err := InstallationEndpoint(ctx, who, "controller", cfg.Address)
+	if err != nil {
+		return errFixed
+	}
+	dial := cfg.Dial
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	}
+	conn, err := dial(ctx, "tcp", cfg.Address)
+	if err != nil {
+		return errFixed
+	}
+	life, cancel := context.WithCancel(ctx)
+	socket := connectedOrigin(life, conn, bufio.NewReader(conn), cancel)
+	defer closeFixed(socket)
+	login, err := ownLogin(life, who, conn.LocalAddr().String())
+	if err != nil || !endpoint.matches(life, who, conn.RemoteAddr().String(), login) ||
+		!samePort(conn.RemoteAddr().String(), cfg.Address) {
+		return errFixed
+	}
+	if requestErr := openOriginRequest(life, cfg, who, endpoint, login, ticket, socket); requestErr != nil {
+		return requestErr
+	}
+	var request ft.SSHRequest
+	if json.NewDecoder(socket).Decode(&request) != nil {
+		return errFixed
+	}
+	if err = fleetinstall.RunOriginSSH(life, dir, executable, request, socket); err != nil {
+		return fmt.Errorf("run origin SSH: %w", err)
+	}
+	return nil
+}
+
+func (r *Relay) spotHandler(
+	life context.Context,
+	cancel context.CancelFunc,
+	pair InstallLocal,
+	ticket spotTicket,
+	request ft.SSHRequest,
+	connected chan<- *originSocket,
+) fixedHandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request, peer *peerConn) {
+		check := pair.checkSockets(r.whoIs, peer.RemoteAddr().String(), peer.LocalAddr().String(), r.login)
+		if !check(life) || peer.host != ticket.host || string(peer.stable) != pair.Worker.Principal {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		conn, rw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return
+		}
+		socket := connectedOrigin(life, conn, rw.Reader, cancel)
+		if _, err = io.WriteString(
+			conn,
+			fixedReady,
+		); err != nil || !(FixedPeer{}).authenticate(conn, rw.Reader, r.secret, ticket.purpose, true) ||
+			!check(life) ||
+			json.NewEncoder(conn).Encode(request) != nil {
+			closeFixed(socket)
+			return
+		}
+		ack, err := rw.Reader.ReadByte()
+		if err != nil || ack != 'S' || !check(life) {
+			closeFixed(socket)
+			return
+		}
+		select {
+		case connected <- socket:
+		case <-life.Done():
+			closeFixed(socket)
+		}
+	}
+}
+
+func openOriginRequest(
+	life context.Context,
+	cfg ForwardConfig,
+	who node.WhoIs,
+	endpoint InstallEndpoint,
+	login, ticket string,
+	socket *originSocket,
+) error {
+	conn := socket.Conn
+	req, err := http.NewRequestWithContext(life, fixedMethod, "http://"+cfg.Address+fixedPath+"?"+ticket, nil)
+	if err != nil || req.URL.RawQuery != ticket {
+		return errFixed
+	}
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "orrery-owner")
+	if req.Write(conn) != nil || !ready(socket.reader) ||
+		!(FixedPeer{}).authenticate(conn, socket.reader, cfg.Secret, ticket, false) ||
+		!endpoint.matches(life, who, conn.RemoteAddr().String(), login) {
+		return errFixed
+	}
+	return nil
 }

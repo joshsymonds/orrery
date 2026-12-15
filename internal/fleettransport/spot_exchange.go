@@ -268,16 +268,20 @@ func (a SpotSSH) serveOne(
 	if err != nil {
 		return err
 	}
-	cmd.Args[len(cmd.Args)-1] = command
-	link, err := openSession(cmd, nil)
-	closeErr := cmd.ExtraFiles[0].Close()
+	link, err := cmd.start(ctx, command, nil)
 	if err != nil {
-		return errors.Join(err, closeErr)
+		return err
 	}
-	if closeErr != nil {
-		return errors.Join(closeErr, link.Close())
+	var process *os.Process
+	if link.cmd != nil {
+		process = link.cmd.Process
+	} else {
+		if cmd.request.Session != binding.SessionID() {
+			return errors.Join(errWorkerAuthority, link.Close())
+		}
+		ctx = context.WithValue(ctx, authenticatedOrigin{}, binding.Snapshot())
 	}
-	proof, err := a.Authenticate(ctx, cmd.Process)
+	proof, err := a.Authenticate(ctx, process)
 	if err != nil || !proof.matches(binding) {
 		return errors.Join(errWorkerAuthority, link.Close())
 	}
@@ -586,13 +590,12 @@ func (a SpotSSH) InstallSpotRelease(ctx context.Context, payload io.Reader, read
 	if err != nil {
 		return status, err
 	}
-	cmd.Args[len(cmd.Args)-1] = remoteInstall
+	command := remoteInstall
 	if ready {
-		cmd.Args[len(cmd.Args)-1] += " ready"
+		command += " ready"
 	}
-	cmd.Stdin = payload
-	out, runErr := cmd.Output()
-	if errors.Join(runErr, cmd.ExtraFiles[0].Close()) != nil {
+	out, runErr := cmd.output(ctx, command, payload)
+	if runErr != nil {
 		return status, errWorkerAuthority
 	}
 	if _, err = resolve(ctx, binding.Host, binding.Worker); err != nil {
@@ -722,4 +725,31 @@ func (s spotExport) Write(data []byte) (int, error) {
 		return n, errWorkerAuthority
 	}
 	return n, nil
+}
+
+type authenticatedOrigin struct{}
+
+// OriginSession is available only after the authenticated origin confirms
+// the pinned SSH handshake on this exact stream.
+func OriginSession(ctx context.Context) (SpotBinding, bool) {
+	b, ok := ctx.Value(authenticatedOrigin{}).(SpotBinding)
+	return b, ok && b.SignedApproval()
+}
+
+// SpotIntent reopens a private attempt selected from the live lease. Its
+// manifest fence is unknown until the executor has saved the first plan.
+func SpotIntent(ctx context.Context, root string, owner fleet.AttemptFence) (Intent, error) {
+	if ctx.Err() != nil || owner.RequestID == "" || owner.AttemptID == "" || privateDirectory(root, false) != nil {
+		return Intent{}, errWorkerAuthority
+	}
+	key := Key{RequestID: owner.RequestID, AttemptID: owner.AttemptID}
+	in, rev, err := (intentFiles{root}).Load(ctx, key)
+	if errors.Is(err, os.ErrNotExist) {
+		return Intent{}, os.ErrNotExist
+	}
+	if err != nil || rev == 0 || !validIntentKey(key, in) || !proto.Equal(in.Plan.Fence.Machine, owner.Machine) ||
+		in.Plan.Fence.LeaseId != owner.LeaseID || !MatchesGrant(in.Plan.Fence, in.Grant) {
+		return Intent{}, errWorkerAuthority
+	}
+	return in, nil
 }

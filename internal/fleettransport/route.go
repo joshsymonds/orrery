@@ -294,6 +294,10 @@ func (l *sessionLink) Close() error {
 }
 
 func (l *sessionLink) reap() {
+	if l.cmd == nil {
+		l.closeErr = l.in.Close()
+		return
+	}
 	// No exit code of ssh or the session process is a workload result.
 	if errors.Join(l.in.Close(), l.out.Close()) != nil {
 		l.closeErr = ErrLinkLost

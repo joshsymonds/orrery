@@ -439,3 +439,19 @@ func FixedOwnerReads(controller *RuledController) func(context.Context, ft.Evide
 	}
 	return journal.ServeOwnerRead
 }
+
+// SpotOwnerReads delegates only signed, session-scoped evidence reads to
+// the same executor that owns the managed intents.
+func SpotOwnerReads(transport FleetTransport) func(context.Context, *ft.SpotSigner, ft.SpotSession) error {
+	dispatch, ok := transport.(*fleetDispatch)
+	if !ok || dispatch == nil {
+		return nil
+	}
+	journal, ok := dispatch.RecoverableController.(*ft.JournalController)
+	if !ok || journal == nil {
+		return nil
+	}
+	return func(ctx context.Context, signer *ft.SpotSigner, session ft.SpotSession) error {
+		return signer.ServeSession(ctx, journal, session)
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -193,7 +194,8 @@ func (r *Relay) ownerHandler(
 }
 
 func fixedPurpose(query string) bool {
-	return query == "" || query == "link" || query == servicePurpose || query == installPurpose
+	return query == "" || query == "link" || query == servicePurpose || query == installPurpose ||
+		strings.HasPrefix(query, spotPurpose)
 }
 
 func (r *Relay) fixedHandler(next http.Handler) http.Handler {
@@ -215,7 +217,12 @@ func (r *Relay) fixedHandler(next http.Handler) http.Handler {
 		if req.URL.RawQuery == installPurpose {
 			handlers = &r.install
 		}
-		value, _ := handlers.Load(peer.host)
+		var value any
+		if strings.HasPrefix(req.URL.RawQuery, spotPurpose) {
+			value, _ = r.install.LoadAndDelete(spotTicket{peer.host, req.URL.RawQuery})
+		} else {
+			value, _ = handlers.Load(peer.host)
+		}
 		handle, ok := value.(fixedHandlerFunc)
 		if !ok {
 			w.WriteHeader(http.StatusForbidden)
