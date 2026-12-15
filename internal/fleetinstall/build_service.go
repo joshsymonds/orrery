@@ -28,7 +28,7 @@ type ToolManifest struct {
 	Inputs              BuildInputs
 	Members             []ObjectPin
 	transferRelease     transferRelease
-	Transfer            json.RawMessage `json:"-"` // optional private release data, decoded only for transfer
+	Transfer            json.RawMessage `json:"-"` // optional public restrictions, decoded only for transfer
 }
 
 type toolSelector struct{ System, Lock, Entry string }
