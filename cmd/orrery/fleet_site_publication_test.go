@@ -443,8 +443,14 @@ func publicationExchange(
 			return fi.ErrApprovalAbsent
 		},
 	}
+	registrations := observeWorkerRegistrations(relay.Worker(pin))
 	_, err = service.Open(hostrelay.ForwardConfig{Address: who.addr, Secret: secret}, who, pin)(ctx, peer.Journal)
 	remoteOK(t, err)
+	registrations.await(ctx, t, 1)
+	if registered := registrations.published.Load(); registered != 1 {
+		t.Fatalf("worker registrations=%d before approval", registered)
+	}
+	t.Logf("worker registrations=%d before approval", registrations.published.Load())
 	req, err := http.NewRequestWithContext(ctx, "ORRERY", "http://"+who.addr+"/private/fleet/owner?services", nil)
 	remoteOK(t, err)
 	req.Header.Set("Upgrade", "orrery-owner")

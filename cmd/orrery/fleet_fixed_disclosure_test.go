@@ -273,15 +273,18 @@ func TestFleetR9_FixedDisclosure(t *testing.T) {
 	if !ok {
 		t.Fatal("missing managed controller link")
 	}
+	registrations := observeWorkerRegistrations(relay.Worker(fixed.peer))
 	expected := peer.Controller
-	connect := func() context.CancelFunc {
+	connect := func(t *testing.T, want uint64) context.CancelFunc {
+		t.Helper()
 		disconnect := link.connect(ctx, &expected)
 		if disconnect == nil {
 			t.Fatal("no restricted session")
 		}
+		registrations.await(ctx, t, want)
 		return disconnect
 	}
-	disconnect := connect()
+	disconnect := connect(t, 1)
 	recovery := fixedRecovery{worker: *worker, ready: fixed.ready}
 	if !recovery.recover(ctx, slog.Default()) {
 		t.Fatal("no recovered owner")
@@ -389,8 +392,9 @@ func TestFleetR9_FixedDisclosure(t *testing.T) {
 		return
 	}
 	t.Run("reconnect", func(t *testing.T) {
+		before := registrations.published.Load()
 		disconnect()
-		disconnect = connect()
+		disconnect = connect(t, before+1)
 		ready, err := client.Read(ctx, scope)
 		remoteOK(t, err)
 		reused, err := client.Produce(ctx, build)
@@ -399,6 +403,11 @@ func TestFleetR9_FixedDisclosure(t *testing.T) {
 			launches.Load() != 1 {
 			t.Fatal("duplicate launch or missing receipt")
 		}
+		total, reconnect := registrations.published.Load(), registrations.published.Load()-before
+		if total != 2 || reconnect != 1 {
+			t.Fatalf("worker registrations=%d reconnect registrations=%d", total, reconnect)
+		}
+		t.Logf("worker registrations=%d reconnect registrations=%d", total, reconnect)
 		t.Logf("recovered publication launches=%d duplicate launches=0", launches.Load())
 	})
 	defer disconnect()
@@ -557,6 +566,44 @@ func TestFleetR9_FixedDisclosure(t *testing.T) {
 	remoteOK(t, err)
 	if launches.Load() != 1 {
 		t.Fatal("replayed work")
+	}
+}
+
+// workerRegistrations observes each authenticated worker session as the relay
+// publishes it. The relay stores the session before it calls the receipt hook,
+// so an observed publication is usable, and each wait consumes exactly the
+// publication it names, so an earlier one cannot satisfy a later wait.
+type workerRegistrations struct {
+	published atomic.Uint64
+	events    chan uint64
+}
+
+// observeWorkerRegistrations must be called before the connection it observes
+// is opened. A cancelled session releases the hook.
+func observeWorkerRegistrations(client hostrelay.WorkerClient) *workerRegistrations {
+	obs := &workerRegistrations{events: make(chan uint64, 8)}
+	client.OnReceiptConnect(func(ctx context.Context) error {
+		n := obs.published.Add(1)
+		select {
+		case obs.events <- n:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	return obs
+}
+
+// await waits for publication number want and fails on any other.
+func (o *workerRegistrations) await(ctx context.Context, t *testing.T, want uint64) {
+	t.Helper()
+	select {
+	case got := <-o.events:
+		if got != want {
+			t.Fatalf("worker publication %d, want %d", got, want)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
 	}
 }
 
