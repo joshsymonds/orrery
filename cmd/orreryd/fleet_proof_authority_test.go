@@ -85,7 +85,7 @@ func newProofFixture(t *testing.T) *proofFixture {
 			{
 				ScenarioID: "scenario",
 				ExerciseID: f.key.ExerciseID,
-				Program:    fleetproof.Program{Command: f.key.WorkloadID},
+				Program:    privateRoles{Command: f.key.WorkloadID},
 				Requests:   map[string]string{f.key.WorkloadID: f.key.RequestID},
 			},
 		},

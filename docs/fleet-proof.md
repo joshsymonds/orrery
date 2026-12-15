@@ -326,8 +326,8 @@ supply the following independent inputs before an exercise can run.
 * Under the controller state directory, `fleet-authority` must be owner-only (0700).
   Install `proof-alias.key` as 32 private random bytes and `proof-plans.json` as a
   canonical Go JSON array of `privateProgram` records, both regular single-link
-  files owned by the daemon user with mode 0400. Each record contains `ScenarioID`,
-  `ExerciseID`, the workload choices in `Program` and a `Requests` map from workload
+  files owned by the daemon user with mode 0400. Each record contains `scenarioId`,
+  `exerciseId`, the camel-case workload choices in `program` and a `requests` map from workload
   to distinct ordinary request ID. Repeated scenario handles must resolve to the same
   deployment tuple. Prepare and replace files atomically under installation custody.
   The independently pinned digests cover exact bytes, including whitespace.

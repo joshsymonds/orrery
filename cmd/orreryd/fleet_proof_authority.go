@@ -77,9 +77,29 @@ type ProofSafety struct {
 }
 
 type privateProgram struct {
-	ScenarioID, ExerciseID string
-	Program                fleetproof.Program
-	Requests               map[string]string
+	ScenarioID string            `json:"scenarioId"`
+	ExerciseID string            `json:"exerciseId"`
+	Program    privateRoles      `json:"program"`
+	Requests   map[string]string `json:"requests"`
+}
+
+// Keep the on-disk spelling local to the private installation. Conversion
+// to fleetproof.Program checks that every role is represented.
+type privateRoles struct {
+	Oracle       string `json:"oracle"`
+	SourceGate   string `json:"sourceGate"`
+	Strict       string `json:"strict"`
+	Suite        string `json:"suite"`
+	Relocation   string `json:"relocation"`
+	Check        string `json:"check"`
+	CheckChanged string `json:"checkChanged"`
+	Command      string `json:"command"`
+	Compatible   string `json:"compatible"`
+	Exclusive    string `json:"exclusive"`
+	Progress     string `json:"progress"`
+	Stall        string `json:"stall"`
+	Loss         string `json:"loss"`
+	Repeat       string `json:"repeat"`
 }
 
 type proofAuthority struct {
@@ -195,6 +215,16 @@ func (a *proofAuthority) outsideHolders(outside func(enginehost.ProofProcess) bo
 
 func proofHash(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
 
+// Fingerprint the complete installation values using the same JSON encoding
+// as fleetinstall policy components. Only the digest leaves this boundary.
+func proofFingerprint(value any) (string, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return "", fleetproof.ErrUnavailable
+	}
+	return proofHash(data), nil
+}
+
 func (generation ProofGeneration) complete() bool {
 	return generation.Generation != 0 && len(generation.Changes) > 0 && len(generation.Workloads) > 0 &&
 		len(generation.Commit) == 40 &&
@@ -211,8 +241,8 @@ func (a *proofAuthority) load(ctx context.Context) (ProofGeneration, []privatePr
 		return generation, nil, key, fleetproof.ErrUnavailable
 	}
 	generation.Freshness = fleet.Freshness{}
-	encoded, err := json.Marshal(generation)
-	if err != nil || (a.generation != "" && a.generation != proofHash(encoded)) {
+	fingerprint, err := proofFingerprint(generation)
+	if err != nil || (a.generation != "" && a.generation != fingerprint) {
 		return generation, nil, key, fleetproof.ErrUnavailable
 	}
 	root := filepath.Join(a.state.StateDir, "fleet-authority")
@@ -229,7 +259,7 @@ func (a *proofAuthority) load(ctx context.Context) (ProofGeneration, []privatePr
 		return generation, nil, key, fleetproof.ErrUnavailable
 	}
 	if a.generation == "" {
-		a.generation = proofHash(encoded)
+		a.generation = fingerprint
 	}
 	return generation, plans, key, nil
 }
@@ -340,7 +370,11 @@ func (a *proofAuthority) install(ctx context.Context, ports *ProofServicePorts) 
 		}
 		plans = append(
 			plans,
-			enginehost.ProofPlan{ExerciseID: program.ExerciseID, Program: program.Program, Scenario: scenario},
+			enginehost.ProofPlan{
+				ExerciseID: program.ExerciseID,
+				Program:    fleetproof.Program(program.Program),
+				Scenario:   scenario,
+			},
 		)
 	}
 	if len(ids) != len(generation.Workloads) {
@@ -435,12 +469,12 @@ func (a *proofAuthority) deployment(ctx context.Context, generation ProofGenerat
 	if err != nil || runtime.Commit != generation.Commit || runtime.Pins.Helper == nil || runtime.Pins.Runner == nil {
 		return nil, fleetproof.ErrUnavailable
 	}
-	pins, err := json.Marshal(runtime.Pins)
+	pins, err := proofFingerprint(runtime.Pins)
 	if err != nil {
 		return nil, fleetproof.ErrUnavailable
 	}
 	tuple := &v1.ProofTuple{
-		Installation: &fv.FleetComponent{Version: generation.Commit, Sha256: proofHash(pins)},
+		Installation: &fv.FleetComponent{Version: generation.Commit, Sha256: pins},
 		Deployment: &fv.FleetComponent{
 			Version: strconv.FormatUint(generation.Generation, 10),
 			Sha256:  generation.DescriptorSHA256,
@@ -453,14 +487,14 @@ func (a *proofAuthority) deployment(ctx context.Context, generation ProofGenerat
 			return nil, fleetproof.ErrUnavailable
 		}
 		changes[pin.Change] = true
-		data, err := json.Marshal(pin)
+		digest, err := proofFingerprint(pin)
 		if err != nil {
 			return nil, fleetproof.ErrUnavailable
 		}
 		tuple.Releases = append(
 			tuple.Releases,
 			&v1.ProofRelease{ChangeId: pin.Change, DeliveredCommit: pin.Commit, DeployedCommit: generation.Commit,
-				Release: &fv.FleetComponent{Version: pin.Commit, Sha256: proofHash(data)}},
+				Release: &fv.FleetComponent{Version: pin.Commit, Sha256: digest}},
 		)
 	}
 	return tuple, nil
@@ -535,8 +569,8 @@ func (a *proofAuthority) resolve(
 	if err != nil {
 		return empty, fleetproof.ErrUnavailable
 	}
-	data, err := json.Marshal(approved.Occurrence)
-	if err != nil || proofHash(data) != measurement.ApprovalSHA256 {
+	digest, err := proofFingerprint(approved.Occurrence)
+	if err != nil || digest != measurement.ApprovalSHA256 {
 		return empty, fleetproof.ErrUnavailable
 	}
 	origin, err := a.reader.read(ctx, approved.Checkout.Host, req.Keys[0].GetRepository())
