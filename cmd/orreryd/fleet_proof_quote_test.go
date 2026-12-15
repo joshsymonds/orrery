@@ -212,14 +212,37 @@ func TestFleetR12_ExerciseQuote(t *testing.T) {
 	})
 
 	t.Run("wrong-class", func(t *testing.T) {
+		// A class that is not the authorized operation launcher is refused
+		// before any read.
 		r := newQuoteRig(t)
-		r.offer(quotePrimary(), func(reply *spotOfferingReply) { reply.Class = "other-class" })
+		r.auth.Class.Retire = []string{"adapter", "destroy"}
 		_, err := r.quote(quotePrimary())
+		requireRefused(t, err, "launcher class")
+		r.requireReadOnly(quotePrimary(), 0)
+
+		// A reply naming another class is refused after the reads.
+		r = newQuoteRig(t)
+		r.offer(quotePrimary(), func(reply *spotOfferingReply) { reply.Class = "other-class" })
+		_, err = r.quote(quotePrimary())
 		requireRefused(t, err, "another class")
 		r.requireReadOnly(quotePrimary(), 2)
 	})
 
 	t.Run("wrong-zone", func(t *testing.T) {
+		// Offerings outside the approved type, region or zone are refused
+		// before any read.
+		for _, other := range []SpotOffering{
+			{InstanceType: quotePrimary().InstanceType, Region: "us-west-2", Zone: "us-west-2b"},
+			{InstanceType: "m8a.2xlarge", Region: "us-west-2", Zone: "us-west-2a"},
+			{InstanceType: quotePrimary().InstanceType, Region: "us-east-1", Zone: "us-east-1a"},
+		} {
+			r := newQuoteRig(t)
+			_, err := r.quote(other)
+			requireRefused(t, err, "not in the approved selection")
+			r.requireReadOnly(other, 0)
+		}
+
+		// A reply naming another zone is refused after the reads.
 		r := newQuoteRig(t)
 		r.offer(quotePrimary(), func(reply *spotOfferingReply) { reply.Zone = "us-west-2b" })
 		_, err := r.quote(quotePrimary())
