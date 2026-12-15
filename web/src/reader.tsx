@@ -267,10 +267,12 @@ export function Reader({
   const scrollBox = () => root.current && (usesWindow() ? document.documentElement : root.current);
   const visible = !desktop || desktop.window.selected === desktop.tab.id;
   // Reading layout while a tab is being revealed forces the browser to lay
-  // out the whole transcript mid-render. Only a changed transcript needs a
-  // pre-render measurement. The resize observer handles a newly visible box.
+  // out the whole transcript mid-render. Measure changes to the transcript
+  // and optimistic sends, which add a row before the stream responds.
   const previousConversation = useRef<Conversation | null>(null);
-  const element = visible && previousConversation.current !== conversation ? scrollBox() : null;
+  const previousSending = useRef(0);
+  const changed = previousConversation.current !== conversation || previousSending.current !== sending.length;
+  const element = visible && changed ? scrollBox() : null;
   const followRender = pinned.current && element !== null && distanceFromBottom(element) <= nearBottomPixels;
   const before = element === null ? null : { top: element.scrollTop, height: element.scrollHeight };
   const opening = conversation !== null && !drewConversation.current;
@@ -345,7 +347,7 @@ export function Reader({
     return true;
   };
   useLayoutEffect(() => {
-    const changed = previousConversation.current !== conversation;
+    previousSending.current = sending.length;
     previousConversation.current = conversation;
     const previous = shownKeys.current;
     shownKeys.current = keys;
