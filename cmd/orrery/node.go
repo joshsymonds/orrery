@@ -113,6 +113,9 @@ type nodeSeams struct {
 	rootFS fs.FS
 	// gpus reads NVIDIA counters. AMD counters come from rootFS. Nil takes hostload.LocalNVIDIA.
 	gpus func(ctx context.Context) (hostload.GPUs, error)
+	// whois names the node's own connections to the relay, which the forwarder verifies on every dial. Nil takes
+	// node.Tailnet().
+	whois node.WhoIs
 }
 
 // runNode runs `orrery node`, which runs the host of the controller its flags name, until SIGINT or SIGTERM. The tmux
@@ -218,6 +221,10 @@ func (cfg nodeConfig) controllerForm() bool {
 func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv func(string) string) error {
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 	var fwd hostrelay.ForwardConfig
+	who := cfg.seams.whois
+	if who == nil {
+		who = node.Tailnet()
+	}
 	if !cfg.controllerForm() {
 		secret, err := node.ReadSecret(cfg.secretFile)
 		if err != nil {
@@ -232,7 +239,7 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 		if cfg.fixed != nil && cfg.fixed.peer.Current != nil {
 			service := *cfg.fixed
 			service.id = service.peer.Binding.Journal
-			service.open = hostrelay.OpenController(fwd, node.Tailnet(), service.peer)
+			service.open = hostrelay.OpenController(fwd, who, service.peer)
 			cfg.fixed = &service
 		}
 		if cfg.seams.clock != nil {
@@ -272,7 +279,7 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	// The agent answers the host-work Works that the controller queues for this host.
 	reports.HostWork = agent
 	if local.sessions != nil && fwd.Observer != nil {
-		observe, err := hostrelay.ObserveClients(&fwd, reports.Host, node.Tailnet())
+		observe, err := hostrelay.ObserveClients(&fwd, reports.Host, who)
 		if err != nil {
 			return errors.Join(err, local.close())
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/netip"
 	"os/exec"
 	"path/filepath"
 	"sync"
@@ -84,14 +85,31 @@ func (c *nodeReportClock) After(d time.Duration) <-chan time.Time {
 	return fire
 }
 
+// nodeReportWhoIs names the peers of the node's own connections to the relay at relayAddr, as tailscaled would: the
+// relay is the device at relayAddr, and agent b is every other address. Each device has a stable id, which the
+// forwarder needs to verify that the relay and the node are two devices of the owner. The relay's address is given, so
+// the answer does not depend on which connection is asked about first.
+func nodeReportWhoIs(relayAddr string) *relayWhoIs {
+	return &relayWhoIs{
+		relay: nodeAnswer(&tailcfg.Node{
+			StableID:     "relay-device",
+			ComputedName: "orreryd-box",
+			Addresses:    []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")},
+		}),
+		peer: nodeAnswer(&tailcfg.Node{
+			StableID:     "b-device",
+			Name:         "b.tail1234.ts.net.",
+			ComputedName: "b",
+		}),
+		relayAddr: relayAddr,
+	}
+}
+
 // startNodeReportController starts the test controller's relay, which admits agent b of hosts.toml, and whose Fleet
 // service records each report in the returned keeper. The relay runs until the test ends.
 func startNodeReportController(t *testing.T) (string, *nodeReportKeeper) {
 	t.Helper()
-	whois := &relayWhoIs{
-		relay: nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
-		peer:  nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
-	}
+	whois := nodeReportWhoIs("")
 	keeper := &nodeReportKeeper{reports: make(chan nodeReport, 16)}
 	handler := enginehost.NewHandler(enginehost.ServeConfig{Fleet: &enginehost.Fleet{Keeper: keeper}})
 	relay, err := hostrelay.Listen(t.Context(), hostrelay.Config{
@@ -166,6 +184,11 @@ func startNodeReportsWith(t *testing.T, relayAddr string, clock *nodeReportClock
 	started := newNodeStartedClock(clock)
 	seams.stateDir = t.TempDir()
 	seams.clock = started
+	// The node verifies its own connections to the relay through WhoIs, which the test answers, since no tailscaled runs
+	// in a test.
+	if seams.whois == nil {
+		seams.whois = nodeReportWhoIs(relayAddr)
+	}
 	// The GPUs come from the seam when the caller leaves it nil, so no report test reads the host's nvidia-smi.
 	if seams.gpus == nil {
 		seams.gpus = func(context.Context) (hostload.GPUs, error) { return hostload.GPUs{}, nil }
