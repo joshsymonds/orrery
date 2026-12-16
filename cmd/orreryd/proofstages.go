@@ -529,6 +529,13 @@ func (p *productionStages) drive(
 }
 
 func (p *productionStages) recover(ctx context.Context, logger *slog.Logger) {
+	// The captures of retired attempts are reconciled here as well as at a restart's Resume: a sweep ends each that is still
+	// running, without waiting on any stop, and it runs alongside Resume safely.
+	if captures := p.host.captures; captures != nil {
+		if err := captures.SweepRetiredProofs(ctx); err != nil {
+			logger.ErrorContext(ctx, "sweep retired proof captures", "error", err)
+		}
+	}
 	authorities, err := p.st.StageRunAuthorities(ctx)
 	if err != nil {
 		logger.ErrorContext(ctx, "recover proof authorities", "error", err)
