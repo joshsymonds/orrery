@@ -2,6 +2,9 @@ package fleetinstall
 
 import (
 	"context"
+	"slices"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
@@ -57,7 +60,7 @@ func (a ReviewedAuthority) Current(
 	if approval == nil {
 		return access, nil
 	}
-	permission, err := a.permission(ctx, *approval)
+	permission, err := a.permission(ctx, *approval, grant, route, access)
 	if err != nil {
 		return fleettransport.Access{}, err
 	}
@@ -66,10 +69,21 @@ func (a ReviewedAuthority) Current(
 }
 
 func (a ReviewedAuthority) permission(
-	ctx context.Context, approval ReviewedApproval,
+	ctx context.Context,
+	approval ReviewedApproval,
+	grant fleettransport.Grant,
+	route fleet.Route,
+	access fleettransport.Access,
 ) (fleettransport.ReviewedPermission, error) {
 	scope, err := a.Scope.Verify(ctx, approval.Projection)
 	if err != nil {
+		return fleettransport.ReviewedPermission{}, err
+	}
+	projection, err := scope.Projection()
+	if err != nil {
+		return fleettransport.ReviewedPermission{}, err
+	}
+	if err := bindLive(projection, grant, route, access); err != nil {
 		return fleettransport.ReviewedPermission{}, err
 	}
 	transfer, err := a.Transfers.Verify(ctx, approval.Transfer)
@@ -77,4 +91,28 @@ func (a ReviewedAuthority) permission(
 		return fleettransport.ReviewedPermission{}, err
 	}
 	return scope.Permission(transfer)
+}
+
+// bindLive refuses an approval that names another grant, route, request, pins,
+// origin, argv, attempt or destination than the live Access serves. Scope
+// verification proves only that the approval matches its own journal row, so
+// an approval valid for another grant would otherwise be accepted here.
+func bindLive(
+	scope ReviewedScope,
+	grant fleettransport.Grant,
+	route fleet.Route,
+	access fleettransport.Access,
+) error {
+	digest, err := RequestSHA256(grant.Request)
+	if err != nil {
+		return ErrApprovalStale
+	}
+	cmd := scope.Command
+	if cmd.Route != route || digest != cmd.RequestSHA256 || !fleettransport.MatchesGrant(cmd.Fence, grant) ||
+		!proto.Equal(grant.Request.Pins, cmd.Pins) || !proto.Equal(grant.Request.Origin, cmd.Origin) ||
+		!slices.Equal(grant.Request.Argv, cmd.Argv) ||
+		!proto.Equal(cmd.Installation.Destination, access.Candidate.Destination) {
+		return ErrApprovalStale
+	}
+	return nil
 }

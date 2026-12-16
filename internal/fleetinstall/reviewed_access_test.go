@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/fleet"
 	fi "github.com/joshsymonds/orrery/internal/fleetinstall"
 	ft "github.com/joshsymonds/orrery/internal/fleettransport"
@@ -43,7 +45,18 @@ func TestFleetR9_ReviewedFixed(t *testing.T) {
 		Selection: scope.Selection,
 		Outputs:   scope.Mapping,
 	}
-	base := ft.Access{ReleaseCommit: strings.Repeat("9", 40)}
+	// The journal grant and the command's route and destination are the live
+	// facts this approval must name. An empty grant or route names nothing.
+	grant, _, err := verifier.Scope.Journal(t.Context(), ft.Key{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := scope.Command.Route
+	destination := scope.Command.Installation.Destination
+	base := ft.Access{
+		ReleaseCommit: strings.Repeat("9", 40),
+		Candidate:     fleet.Candidate{Destination: destination},
+	}
 	authority := func(site *fixedReviewedSite, approved *fi.ReviewedApproval, v fi.ReviewedScopeVerifier) fi.ReviewedAuthority {
 		return fi.ReviewedAuthority{
 			Site: site,
@@ -58,7 +71,7 @@ func TestFleetR9_ReviewedFixed(t *testing.T) {
 
 	t.Run("matching-proof", func(t *testing.T) {
 		site := &fixedReviewedSite{access: base}
-		access, err := authority(site, matching, verifier).Current(t.Context(), ft.Grant{}, fleet.Route{})
+		access, err := authority(site, matching, verifier).Current(t.Context(), grant, route)
 		if err != nil {
 			t.Fatalf("matching approval refused: %v", err)
 		}
@@ -70,9 +83,37 @@ func TestFleetR9_ReviewedFixed(t *testing.T) {
 		}
 	})
 
+	t.Run("unbound-approval-refused", func(t *testing.T) {
+		// Each case is a valid approval for the journal grant presented with
+		// a live grant, route or destination that it does not name.
+		separate := grant
+		separate.Attempt = proto.CloneOf(grant.Attempt)
+		separate.Attempt.RecordId = "other-attempt"
+		elsewhere := proto.CloneOf(destination)
+		elsewhere.MachineId = "elsewhere"
+		cases := []struct {
+			name   string
+			grant  ft.Grant
+			route  fleet.Route
+			access ft.Access
+		}{
+			{"empty-grant", ft.Grant{}, route, base},
+			{"separately-valid-attempt", separate, route, base},
+			{"other-route", grant, fleet.Route{Name: "elsewhere"}, base},
+			{"other-destination", grant, route, ft.Access{Candidate: fleet.Candidate{Destination: elsewhere}}},
+		}
+		for _, c := range cases {
+			site := &fixedReviewedSite{access: c.access}
+			access, err := authority(site, matching, verifier).Current(t.Context(), c.grant, c.route)
+			if !errors.Is(err, fi.ErrApprovalStale) || access.Reviewed != nil {
+				t.Fatalf("%s accepted: %v (%+v)", c.name, err, access.Reviewed)
+			}
+		}
+	})
+
 	t.Run("ordinary-unchanged", func(t *testing.T) {
 		site := &fixedReviewedSite{access: base}
-		access, err := authority(site, nil, verifier).Current(t.Context(), ft.Grant{}, fleet.Route{})
+		access, err := authority(site, nil, verifier).Current(t.Context(), grant, route)
 		if err != nil {
 			t.Fatalf("ordinary work refused: %v", err)
 		}
@@ -85,11 +126,11 @@ func TestFleetR9_ReviewedFixed(t *testing.T) {
 		preset := base
 		preset.Reviewed = &want
 		if _, err := authority(&fixedReviewedSite{access: preset}, nil, verifier).
-			Current(t.Context(), ft.Grant{}, fleet.Route{}); !errors.Is(err, ft.ErrReviewedPermission) {
+			Current(t.Context(), grant, route); !errors.Is(err, ft.ErrReviewedPermission) {
 			t.Fatalf("ordinary approval accepted a site permission: %v", err)
 		}
 		if _, err := authority(&fixedReviewedSite{access: preset}, matching, verifier).
-			Current(t.Context(), ft.Grant{}, fleet.Route{}); !errors.Is(err, ft.ErrReviewedPermission) {
+			Current(t.Context(), grant, route); !errors.Is(err, ft.ErrReviewedPermission) {
 			t.Fatalf("site permission replaced the verified one: %v", err)
 		}
 	})
@@ -103,7 +144,7 @@ func TestFleetR9_ReviewedFixed(t *testing.T) {
 		}
 		_, err = authority(&fixedReviewedSite{access: base},
 			&fi.ReviewedApproval{Projection: projection, Transfer: transferData}, verifier).
-			Current(t.Context(), ft.Grant{}, fleet.Route{})
+			Current(t.Context(), grant, route)
 		if !errors.Is(err, fi.ErrApprovalStale) {
 			t.Fatalf("substituted projection accepted: %v", err)
 		}
@@ -116,7 +157,7 @@ func TestFleetR9_ReviewedFixed(t *testing.T) {
 		}
 		access, err := authority(&fixedReviewedSite{access: base},
 			&fi.ReviewedApproval{Projection: data, Transfer: mutated}, verifier).
-			Current(t.Context(), ft.Grant{}, fleet.Route{})
+			Current(t.Context(), grant, route)
 		if err == nil || access.Reviewed != nil {
 			t.Fatalf("substituted transfer accepted: %v (%+v)", err, access.Reviewed)
 		}
@@ -135,14 +176,14 @@ func TestFleetR9_ReviewedFixed(t *testing.T) {
 		v.Derived = func(context.Context, ft.Key) ([]byte, error) { return otherData, nil }
 		if _, err := authority(&fixedReviewedSite{access: base},
 			&fi.ReviewedApproval{Projection: otherData, Transfer: transferData}, v).
-			Current(t.Context(), ft.Grant{}, fleet.Route{}); !errors.Is(err, fi.ErrApprovalStale) {
+			Current(t.Context(), grant, route); !errors.Is(err, fi.ErrApprovalStale) {
 			t.Fatalf("transfer of another occurrence accepted: %v", err)
 		}
 	})
 
 	t.Run("absent-verifier-refused", func(t *testing.T) {
 		if _, err := authority(&fixedReviewedSite{access: base}, matching, fi.ReviewedScopeVerifier{}).
-			Current(t.Context(), ft.Grant{}, fleet.Route{}); !errors.Is(err, fi.ErrApprovalAbsent) {
+			Current(t.Context(), grant, route); !errors.Is(err, fi.ErrApprovalAbsent) {
 			t.Fatalf("approval verified without sources: %v", err)
 		}
 	})
@@ -156,7 +197,7 @@ func TestFleetR9_ReviewedFixed(t *testing.T) {
 			},
 			Scope: verifier, Transfers: tv,
 		}
-		if _, err := auth.Current(t.Context(), ft.Grant{}, fleet.Route{}); !errors.Is(err, refused) {
+		if _, err := auth.Current(t.Context(), grant, route); !errors.Is(err, refused) {
 			t.Fatalf("approval error lost: %v", err)
 		}
 	})
