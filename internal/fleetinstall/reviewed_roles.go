@@ -32,13 +32,26 @@ func (r ReviewedRoles) valid(out fleet.Outputs) bool {
 		len(out.Paths) != len(r.Members)+2 {
 		return false
 	}
-	// Each private member name is the path's base, which must be unique among the members and the diagnostic.
-	privates := []string{path.Base(r.Diagnostic)}
+	return r.validMembers(out) && r.distinctPrivates()
+}
+
+// validMembers requires every member to be a declared, logical path of its own: neither the result nor the diagnostic, and
+// named once.
+func (r ReviewedRoles) validMembers(out fleet.Outputs) bool {
 	for i, member := range r.Members {
 		if !logicalPath(member) || member == r.Result || member == r.Diagnostic ||
 			!slices.Contains(out.Paths, member) || slices.Contains(r.Members[:i], member) {
 			return false
 		}
+	}
+	return true
+}
+
+// distinctPrivates requires each private member name, the path's base, to be unique among the members and the diagnostic.
+func (r ReviewedRoles) distinctPrivates() bool {
+	privates := make([]string, 0, 1+len(r.Members))
+	privates = append(privates, path.Base(r.Diagnostic))
+	for _, member := range r.Members {
 		privates = append(privates, path.Base(member))
 	}
 	for i, name := range privates {
