@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
+	"fmt"
 )
 
 // wireActivity offers this service its exclusion owner for its own private
@@ -42,7 +43,7 @@ func activityConnection(session string) (uint64, error) {
 	}
 	var nonce [8]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("activity connection nonce: %w", err)
 	}
 	sum := sha256.Sum256(append([]byte("orrery-activity-connection/1 "+session+" "), nonce[:]...))
 	connection := binary.BigEndian.Uint64(sum[:8])
