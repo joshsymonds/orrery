@@ -50,6 +50,10 @@ func (SourceInstaller) Install(ctx context.Context, ws Workspace, in Blobs) (Ins
 	if err != nil {
 		return Installed{}, err
 	}
+	reviewed, err := verifyReviewed(ws, blobs)
+	if err != nil {
+		return Installed{}, err
+	}
 	files, err := sourceLayout(ctx, ws.Plan.Manifest, ws.Policy, blobs)
 	if err != nil || files.digest() != ws.Plan.Manifest.InstalledTreeSha256 {
 		return Installed{}, errSource
@@ -63,7 +67,7 @@ func (SourceInstaller) Install(ctx context.Context, ws Workspace, in Blobs) (Ins
 		return Installed{}, err
 	}
 	dest := destination{root: root, ws: ws, blobs: blobs}
-	result, installErr := dest.populate(ctx, files, inputs)
+	result, installErr := dest.populate(ctx, files, inputs, reviewed)
 	if installErr != nil {
 		for _, name := range dest.owned {
 			if root.RemoveAll(name) != nil {
@@ -223,7 +227,12 @@ type destination struct {
 	owned []string
 }
 
-func (d *destination) populate(ctx context.Context, files sourceFiles, inputs []LocalInput) (Installed, error) {
+func (d *destination) populate(
+	ctx context.Context,
+	files sourceFiles,
+	inputs []LocalInput,
+	reviewed *reviewedMaterial,
+) (Installed, error) {
 	for _, dir := range []string{checkout, "home", "tmp", "reports"} {
 		if d.root.Mkdir(dir, sourceDirMode) != nil {
 			return Installed{}, errSource
@@ -247,7 +256,7 @@ func (d *destination) populate(ctx context.Context, files sourceFiles, inputs []
 		return Installed{}, err
 	}
 	base := d.ws.Root
-	return Installed{
+	installed := Installed{
 		Workspace:  d.ws,
 		Tree:       filepath.Join(base, top),
 		Home:       filepath.Join(base, "home"),
@@ -255,7 +264,17 @@ func (d *destination) populate(ctx context.Context, files sourceFiles, inputs []
 		Reports:    filepath.Join(base, "reports"),
 		Inputs:     inputs,
 		TreeSHA256: files.digest(),
-	}, nil
+	}
+	if reviewed == nil {
+		return installed, nil
+	}
+	if err := d.installReviewed(reviewed); err != nil {
+		return Installed{}, err
+	}
+	installed.ReviewerRoot = filepath.Join(base, reviewerDir)
+	installed.RequestFile = filepath.Join(base, requestDir, reviewedRequestFile)
+	installed.Reviewed = &ReviewedLayout{Root: installed.Reports, Result: reviewedResult, Members: reviewedMembers}
+	return installed, nil
 }
 
 func (d *destination) write(name string, data []byte, mode fs.FileMode) error {

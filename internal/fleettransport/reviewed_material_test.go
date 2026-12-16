@@ -140,4 +140,97 @@ func TestFleetR9_ReviewedMaterial(t *testing.T) {
 			t.Fatal("workspace accepted a reviewed descriptor without its blobs")
 		}
 	})
+
+	t.Run("installer-installs-approved-material", func(t *testing.T) {
+		ws, blobs, binding := reviewedTransfer(t)
+		ws.Reviewed = permissionPtr(reviewedPermissionOf(t, binding))
+		installed, err := NewInstaller().Install(t.Context(), ws, blobs)
+		sourceOK(t, err)
+		exchange, exact, err := binding.Encoded()
+		sourceOK(t, err)
+		if installed.Reviewed == nil || installed.Reviewed.Root != installed.Reports {
+			t.Fatal("installed reviewed layout is not rooted at the reporter root")
+		}
+		if err := binding.CheckLayout(*installed.Reviewed); err != nil {
+			t.Fatalf("installed layout does not hold every approved output: %v", err)
+		}
+		requireFile(t, filepath.Join(installed.ReviewerRoot, "source.json"), exact[exchange.GetSource().GetSha256()], 0o400)
+		requireFile(t, installed.RequestFile, exact[exchange.GetRequest().GetSha256()], 0o400)
+		if filepath.Dir(installed.ReviewerRoot) == installed.Reports || installed.ReviewerRoot == installed.Tree {
+			t.Fatal("reviewer root is not separate from the reporter root or the candidate tree")
+		}
+	})
+
+	t.Run("installer-refuses-without-independent-permission", func(t *testing.T) {
+		ws, blobs, binding := reviewedTransfer(t)
+		if _, err := NewInstaller().Install(t.Context(), ws, blobs); err == nil {
+			t.Fatal("installer installed reviewed material with no permission")
+		}
+		mismatched := reviewedPermissionOf(t, binding)
+		mismatched.Tool.ClosureSHA256 = fixtureHash("other closure")
+		ws.Reviewed = permissionPtr(mismatched)
+		if _, err := NewInstaller().Install(t.Context(), ws, blobs); err == nil {
+			t.Fatal("installer accepted a permission for a different tool closure")
+		}
+	})
+
+	t.Run("installer-refuses-tree-that-differs-from-descriptor", func(t *testing.T) {
+		ws, blobs, binding := reviewedTransfer(t)
+		ws.Reviewed = permissionPtr(reviewedPermissionOf(t, binding))
+		if _, err := verifyReviewed(ws, blobs); err != nil {
+			t.Fatalf("approved material refused before tampering: %v", err)
+		}
+		ws.Plan.Manifest.Code[0].Path = "renamed.go"
+		if _, err := verifyReviewed(ws, blobs); err == nil {
+			t.Fatal("installer accepted a reviewed descriptor over a renamed file")
+		}
+	})
+
+	t.Run("installer-refuses-request-for-another-fence", func(t *testing.T) {
+		ws, blobs, binding := reviewedTransfer(t)
+		ws.Reviewed = permissionPtr(reviewedPermissionOf(t, binding))
+		if _, err := verifyReviewed(ws, blobs); err != nil {
+			t.Fatalf("approved material refused for its own fence: %v", err)
+		}
+		ws.Plan.Fence = proto.CloneOf(ws.Plan.Fence)
+		ws.Plan.Fence.RequestId = "other-request"
+		if _, err := verifyReviewed(ws, blobs); err == nil {
+			t.Fatal("installer accepted a private request for a different fence")
+		}
+	})
+}
+
+func permissionPtr(p ReviewedPermission) *ReviewedPermission { return &p }
+
+// reviewedTransfer runs the real source build and transfer for an approved
+// binding of the fixture, then delivers the reviewed blobs the controller uploads.
+func reviewedTransfer(t *testing.T) (Workspace, sourceBlobs, *ReviewedBinding) {
+	t.Helper()
+	fx := fixtureSource(t, "")
+	bindSource(t, &fx)
+	ordinary, _, err := sourceTestBuilder().Build(t.Context(), fx.execution, fx.access)
+	sourceOK(t, err)
+	binding := approvedSourceBinding(t, fx, ordinary.Manifest)
+	fx.execution.Reviewed = binding
+	ws, blobs := fx.transfer(t)
+	_, exact, err := binding.Encoded()
+	sourceOK(t, err)
+	for digest, data := range exact {
+		blobs[digest] = data
+	}
+	return ws, blobs, binding
+}
+
+func requireFile(t *testing.T, name string, want []byte, mode os.FileMode) {
+	t.Helper()
+	info, err := os.Stat(name)
+	sourceOK(t, err)
+	if info.Mode().Perm() != mode {
+		t.Fatalf("%s has mode %v, want %v", filepath.Base(name), info.Mode().Perm(), mode)
+	}
+	got, err := os.ReadFile(name)
+	sourceOK(t, err)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("%s differs from the approved blob", filepath.Base(name))
+	}
 }
