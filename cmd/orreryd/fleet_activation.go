@@ -257,6 +257,19 @@ func fleetStartupRuled(logger *slog.Logger, ports fleetPorts) enginehost.RuledCo
 	return ruled
 }
 
+// fleetActivationRuled is the ruled config of an activated fleet: fleetStartupRuled, with its steps on the controller and
+// resolving each host through hosts, the hosts that also resolve the controller's own name (see controllerOwnHostsOf).
+// Each read-only step's worktree is under the step-worktrees directory of stateDir, as the legacy steps are built (see
+// newSteps). Left unset, a step's host and worktree would be the local machine's and the process's own.
+func fleetActivationRuled(
+	logger *slog.Logger, ports fleetPorts, controller, stateDir string, hosts hostexec.Hosts,
+) enginehost.RuledControllerConfig {
+	ruled := fleetStartupRuled(logger, ports)
+	ruled.Steps.Host, ruled.Steps.Hosts = controller, hosts
+	ruled.Steps.Worktrees = filepath.Join(stateDir, "step-worktrees")
+	return ruled
+}
+
 // fleetKeeper returns the fleetctl.Keeper that fleet holds, which attachHostKeeper sets, or nil when fleet is nil or holds
 // no fleetctl.Keeper. The activation's connections take it, so the fleet's services reach the same Keeper as the Fleet
 // service does.
@@ -292,8 +305,12 @@ func (h *sessionHost) startFleetService(
 	if h.prepared.relay != nil {
 		connections := ProductionConnections{Keeper: fleetKeeper(opts.fleet)}
 		ports := h.daemonFleetPorts(router, remotes, logger)
-		return h.startActivatedFleet(
-			ctx, controllerOpenerOf(opts), st, hostName, stateDir, getenv, hosts, connections, ports, logger,
+		// The interpreter's pass and the fleet resolve the controller's own name through the same hosts, its Local wrapped by
+		// the options, so the pass is never left without hosts.
+		own := controllerOwnHostsOf(hostName, controllerLocal(opts, hostName), hosts)
+		h.passHostsOf(ctx, logger, own)
+		return h.startActivatedFleetOn(
+			ctx, controllerOpenerOf(opts), st, hostName, stateDir, getenv, own, connections, ports, logger,
 		)
 	}
 	h.startFleet(ctx, hostName, st, stateDir, getenv, productionFleetInputs(), logger)
@@ -323,15 +340,29 @@ func (h *sessionHost) startActivatedFleet(
 	ports fleetPorts,
 	logger *slog.Logger,
 ) error {
+	own := controllerOwnHostsOf(controller, controllerLocal(options{}, controller), hosts)
+	return h.startActivatedFleetOn(ctx, open, st, controller, stateDir, getenv, own, connections, ports, logger)
+}
+
+// startActivatedFleetOn is startActivatedFleet with hosts already resolving the controller's own name (see
+// controllerOwnHostsOf), which startFleetService passes so the interpreter's pass and the fleet share one resolution.
+func (h *sessionHost) startActivatedFleetOn(
+	ctx context.Context,
+	open controllerOpener,
+	st *store.Store,
+	controller, stateDir string,
+	getenv func(string) string,
+	hosts hostexec.Hosts,
+	connections ProductionConnections,
+	ports fleetPorts,
+	logger *slog.Logger,
+) error {
 	if h.prepared.relay == nil {
 		return errors.New("activate fleet: no relay of the hosts.toml agents is prepared")
 	}
 	clk := h.intervals
 	if clk == nil {
 		clk = clock.System{}
-	}
-	if hosts != nil {
-		hosts = controllerOwnHosts{controller: controller, local: hostexec.NewLocal(), hosts: hosts}
 	}
 	state := ControllerState{
 		FleetInstallation: enginehost.FleetInstallation{
@@ -341,7 +372,8 @@ func (h *sessionHost) startActivatedFleet(
 		Relay:    h.prepared.relay.Relay(),
 		Reviewed: ports.reviewed,
 	}
-	if _, err := activateFleet(ctx, h, open, state, connections, fleetStartupRuled(logger, ports)); err != nil {
+	ruled := fleetActivationRuled(logger, ports, controller, stateDir, hosts)
+	if _, err := activateFleet(ctx, h, open, state, connections, ruled); err != nil {
 		return fmt.Errorf("activate fleet: %w", err)
 	}
 	h.wireMachines(st, logger)
@@ -386,8 +418,23 @@ func ensureFleetPrivateRoot(stateDir string) error {
 // (see startSessions), and every other name through hosts, the routed hosts of the hosts file.
 type controllerOwnHosts struct {
 	controller string
-	local      *hostexec.Local
+	local      hostexec.Host
 	hosts      hostexec.Hosts
+}
+
+// controllerLocal is this machine as the controller's own host, wrapped by opts (see wrapHost), so administrative
+// operations on the controller pass the same seam as every other host. It is the one production place the controller's
+// Local is made. Options with no wrap leave it unwrapped.
+func controllerLocal(opts options, controller string) hostexec.Host {
+	return opts.wrapHost(controller, hostexec.NewLocal())
+}
+
+// controllerOwnHostsOf resolves the controller's name to local and every other name through hosts. A nil hosts stays nil.
+func controllerOwnHostsOf(controller string, local hostexec.Host, hosts hostexec.Hosts) hostexec.Hosts {
+	if hosts == nil {
+		return nil
+	}
+	return controllerOwnHosts{controller: controller, local: local, hosts: hosts}
 }
 
 // Host returns this machine for the controller's name, and otherwise the Host that hosts gives the name.
