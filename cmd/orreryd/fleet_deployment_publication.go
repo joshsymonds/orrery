@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -218,28 +219,30 @@ func (p *productionReaders) controller(
 	return authority, journal, release, nil
 }
 
+// fixedSite measures one fixed peer. It returns its registration as a private
+// answer; only assembleSites records it.
 func (p *productionReaders) fixedSite(
 	ctx context.Context,
 	machine hosts.Host,
 	release fleetinstall.RuntimeRelease,
 	pins fleet.ExecutionPins,
-) (deployedSite, error) {
+) (deployedSite, *fixedRegistration, error) {
 	var site deployedSite
 	pair, err := p.state.Relay.InstallationPair(ctx, p.state.Controller, machine.Name)
 	if err != nil || pair.Worker.Address != machine.Address {
-		return site, fleetinstall.ErrApprovalPeer
+		return site, nil, fleetinstall.ErrApprovalPeer
 	}
 	host, err := p.state.Hosts.Host(machine.Name)
 	if err != nil || fleetinstall.Missing(host) {
-		return site, fleetinstall.ErrApprovalAbsent
+		return site, nil, fleetinstall.ErrApprovalAbsent
 	}
 	if _, local := host.(*hostexec.Local); local {
-		return site, fleetinstall.ErrApprovalPeer
+		return site, nil, fleetinstall.ErrApprovalPeer
 	}
 	dep := fleetinstall.FixedEquipment(machine.Name, pair.Worker.Principal, release, pins)
 	measured, err := dep.EquipmentBinding(ctx, p.state.Clock.Now, p.state.probeCommand(host))
 	if err != nil || !p.state.originMachine(ctx, host, measured) {
-		return site, fleetinstall.ErrApprovalStale
+		return site, nil, fleetinstall.ErrApprovalStale
 	}
 	site.Endpoint = fleetinventory.Endpoint{
 		Host:    measured,
@@ -250,12 +253,11 @@ func (p *productionReaders) fixedSite(
 		Helper:  pins.Helper,
 	}
 	if !p.configured(site.Endpoint) {
-		return site, fleetinstall.ErrApprovalPeer
+		return site, nil, fleetinstall.ErrApprovalPeer
 	}
 	site.Measurement = dep
 	pair.Observe = p.controller
-	p.registrations[machine.Name] = &fixedRegistration{local: pair}
-	return site, nil
+	return site, &fixedRegistration{local: pair}, nil
 }
 
 func (p *productionReaders) deploymentPolicy(
@@ -512,6 +514,108 @@ func (p *productionReaders) fixedClient(
 	return FixedService{}, fleetinstall.ErrApprovalAbsent
 }
 
+// peerDiscovery is one peer's private answer. A probe writes nothing shared;
+// assembleSites records answers in target order.
+type peerDiscovery struct {
+	index        int
+	name         string
+	origin       bool
+	site         deployedSite
+	registration *fixedRegistration
+	err          error
+}
+
+func (d peerDiscovery) failureKey() string {
+	if d.origin {
+		return "origin/" + d.name
+	}
+	return "fixed/" + d.name
+}
+
+// discoverPeers probes every target concurrently. Each answer is sent as soon
+// as its probe returns, tagged with its target index. The channel closes once
+// every probe has finished. Ending ctx ends every probe that observes it.
+func discoverPeers(
+	ctx context.Context,
+	targets []hosts.Host,
+	probe func(context.Context, hosts.Host) peerDiscovery,
+) <-chan peerDiscovery {
+	answers := make(chan peerDiscovery, len(targets))
+	var probes sync.WaitGroup
+	for i, target := range targets {
+		probes.Go(func() {
+			answer := probe(ctx, target)
+			answer.index = i
+			answers <- answer
+		})
+	}
+	go func() {
+		probes.Wait()
+		close(answers)
+	}()
+	return answers
+}
+
+// collectPeers waits for every probe and returns the answers in target order.
+func collectPeers(
+	ctx context.Context,
+	targets []hosts.Host,
+	probe func(context.Context, hosts.Host) peerDiscovery,
+) []peerDiscovery {
+	answers := make([]peerDiscovery, len(targets))
+	for answer := range discoverPeers(ctx, targets, probe) {
+		answers[answer.index] = answer
+	}
+	return answers
+}
+
+// relevantPeers lists, in machine order, the peers that carry a fixed or
+// origin role. The controller is never a peer.
+func relevantPeers(machines []hosts.Host, controller string, classes []hosts.Class) []hosts.Host {
+	var targets []hosts.Host
+	for _, machine := range machines {
+		if machine.Name == controller {
+			continue
+		}
+		fixed := slices.ContainsFunc(
+			classes,
+			func(c hosts.Class) bool { return !c.Launched() && slices.Contains(c.Hosts, machine.Name) },
+		)
+		origin := slices.ContainsFunc(
+			classes,
+			func(c hosts.Class) bool { return slices.Contains(c.Reach, machine.Name) },
+		)
+		if fixed || origin {
+			targets = append(targets, machine)
+		}
+	}
+	return targets
+}
+
+func (p *productionReaders) probePeer(
+	ctx context.Context,
+	machine hosts.Host,
+	release fleetinstall.RuntimeRelease,
+	pins fleet.ExecutionPins,
+	pools []fleet.Pool,
+	classes []hosts.Class,
+) peerDiscovery {
+	if slices.ContainsFunc(
+		classes,
+		func(c hosts.Class) bool { return !c.Launched() && slices.Contains(c.Hosts, machine.Name) },
+	) {
+		site, registration, err := p.fixedSite(ctx, machine, release, pins)
+		if err != nil {
+			return peerDiscovery{name: machine.Name, err: err}
+		}
+		site.Endpoint.SSHHost = classAddress(classes, machine.Name)
+		return peerDiscovery{name: machine.Name, site: site, registration: registration}
+	}
+	site, err := p.originSite(ctx, machine, pools, pins)
+	return peerDiscovery{name: machine.Name, origin: true, site: site, err: err}
+}
+
+// collectSites probes the peers independently and assembles their answers.
 func (p *productionReaders) collectSites(
 	ctx context.Context,
 	release fleetinstall.RuntimeRelease,
@@ -521,44 +625,38 @@ func (p *productionReaders) collectSites(
 	classes []hosts.Class,
 	failures map[string]error,
 ) map[string]fleet.Authority {
+	targets := relevantPeers(p.state.Machines.Hosts, p.state.Controller, classes)
+	answers := collectPeers(ctx, targets, func(call context.Context, machine hosts.Host) peerDiscovery {
+		return p.probePeer(call, machine, release, pins, pools, classes)
+	})
+	return assembleSites(policy, answers, p.registrations, failures)
+}
+
+// assembleSites is the only writer of the policy's sites, the origin map, the
+// failures and the registrations. Answers must be in target order.
+func assembleSites(
+	policy *servicePolicy,
+	answers []peerDiscovery,
+	registrations map[string]*fixedRegistration,
+	failures map[string]error,
+) map[string]fleet.Authority {
 	origins := make(map[string]fleet.Authority)
-	for _, machine := range p.state.Machines.Hosts {
-		if machine.Name == p.state.Controller {
+	for _, answer := range answers {
+		if answer.err != nil {
+			failures[answer.failureKey()] = answer.err
 			continue
 		}
-		var site deployedSite
-		var err error
-		if slices.ContainsFunc(
-			classes,
-			func(c hosts.Class) bool { return !c.Launched() && slices.Contains(c.Hosts, machine.Name) },
-		) {
-			site, err = p.fixedSite(ctx, machine, release, pins)
-			if err != nil {
-				failures["fixed/"+machine.Name] = err
-				continue
-			}
-			site.Endpoint.SSHHost = classAddress(classes, machine.Name)
-			if site.Endpoint.SSHHost == "" || !policy.binding(site).Valid() {
-				delete(p.registrations, machine.Name)
-				failures["fixed/"+machine.Name] = fleetinstall.ErrApprovalPeer
-				continue
-			}
-			policy.Sites = append(policy.Sites, site)
+		if answer.origin {
+			origins[answer.name] = answer.site.Endpoint.Host
+			policy.Sites = append(policy.Sites, answer.site)
 			continue
 		}
-		if !slices.ContainsFunc(
-			classes,
-			func(c hosts.Class) bool { return slices.Contains(c.Reach, machine.Name) },
-		) {
+		if answer.site.Endpoint.SSHHost == "" || !policy.binding(answer.site).Valid() {
+			failures[answer.failureKey()] = fleetinstall.ErrApprovalPeer
 			continue
 		}
-		site, err = p.originSite(ctx, machine, pools, pins)
-		if err != nil {
-			failures["origin/"+machine.Name] = err
-			continue
-		}
-		origins[machine.Name] = site.Endpoint.Host
-		policy.Sites = append(policy.Sites, site)
+		policy.Sites = append(policy.Sites, answer.site)
+		registrations[answer.name] = answer.registration
 	}
 	return origins
 }
