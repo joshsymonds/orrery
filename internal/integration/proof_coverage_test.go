@@ -412,6 +412,13 @@ func inspectReplay(t *testing.T, o *v1.ProofRecord_Observation, d replayResult, 
 			}
 			t.Logf("control %s %s %s %s", name, m.Name, m.State, m.Reason)
 		}
+		if name == "missed_reader" && (m.Name == "scan-sockets" || m.Name == "scan-budget") {
+			// Run-wide diagnostics inherit the one missing reader's gap, and the reason names that reader.
+			expected = v1.ProofRecord_OUTCOME_MISSING
+			if !strings.Contains(m.Reason, bad+": missing test") {
+				t.Error(m.Reason)
+			}
+		}
 		var raw strings.Builder
 		for _, ref := range m.Outputs {
 			data, ok := files[ref.Name]
@@ -430,13 +437,12 @@ func inspectReplay(t *testing.T, o *v1.ProofRecord_Observation, d replayResult, 
 		if !slices.ContainsFunc(d.Expected, func(item replayItem) bool { return item.Member == m.Name }) {
 			// A prerequisite that a Go run records before its tests, such as the
 			// pre-test cleanup, is diagnostic evidence: it carries no witness and no coverage.
+			// Its raw output is still checked by the switch below.
 			if m.Witness != "" || len(m.Outputs) == 0 {
 				t.Fatal(m.Name, m.Witness)
 			}
 			diagnostics = append(diagnostics, m.Name)
-			continue
-		}
-		if m.Witness != m.Name || len(m.Outputs) == 0 && !strings.HasSuffix(m.Name, "-sockets") {
+		} else if m.Witness != m.Name || len(m.Outputs) == 0 && !strings.HasSuffix(m.Name, "-sockets") {
 			t.Fatal(m.Name, m.Witness)
 		}
 		results = append(results, fmt.Sprintf("%s=%d", m.Name, m.State))
