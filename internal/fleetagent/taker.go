@@ -286,9 +286,11 @@ func answerDelivered(
 // since a run that has reported its write's Result stays live until it ends, a moment after its records are removed; a copy
 // delivered in that moment would join a run that answers nothing. A host-work item whose run is live is otherwise joined to that
 // run, which settles it. A host-work item, or a cancel, whose Result the controller has stored is acked (see hostRuns.isAcked): the
-// controller settled it and sends nothing for it, so the copy is suppressed with no Report and is not carried out again. A Take may
-// deliver an item it claimed before the Result was stored (see Keeper.Take), and carrying out a follow again would start a second
-// tender on its holder, which cuts the tender that runs. It reports whether the Work was handled here.
+// controller settled it and ignores a second Result for it, so the copy is answered with the already-settled Result (see
+// settledResult) and is not carried out again. The copy still needs that answer, since a Work the controller delivered is
+// complete only once it is answered. A Take may deliver an item it claimed before the Result was stored (see Keeper.Take), and
+// carrying out a follow again would start a second tender on its holder, which cuts the tender that runs. It reports whether the
+// Work was handled here.
 func joinOrAnswerSettled(ctx context.Context, cfg Config, runs *hostRuns, work *fleetv1.Work) (bool, error) {
 	id := work.GetId()
 	write := work.GetWrite()
@@ -309,8 +311,8 @@ func joinOrAnswerSettled(ctx context.Context, cfg Config, runs *hostRuns, work *
 		return true, nil
 	}
 	if runs.isAcked(id) {
-		cfg.Logger.InfoContext(ctx, "fleetagent: host work was answered already, not carried out again", "id", id)
-		return true, nil
+		cfg.Logger.InfoContext(ctx, "fleetagent: host work was settled already, not carried out again", "id", id)
+		return true, sendResult(ctx, cfg, settledResult(id, cfg.Build))
 	}
 	return false, nil
 }

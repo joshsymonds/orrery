@@ -386,7 +386,7 @@ func resendRecord(ctx context.Context, cfg Config, runs *hostRuns, id string) er
 // started and done files are removed, and then cfg.RecordsRemoved, when it is set, is called with id. Every path that
 // settles a write comes through here, so runs has the write's follow mark raised before its holder forgets the write
 // (see settleRecordedWrite). Once Report returns without error the controller has stored result, so id is acked on runs (see
-// hostRuns.isAcked): a copy of the Work is then suppressed. An unsent result acks nothing.
+// hostRuns.isAcked): a copy of the Work is then answered as already settled. An unsent result acks nothing.
 func sendRecorded(ctx context.Context, cfg Config, runs *hostRuns, id string, result *fleetv1.Result) error {
 	if err := sendResult(ctx, cfg, result); err != nil {
 		return err

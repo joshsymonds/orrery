@@ -5,9 +5,10 @@ import (
 	"strings"
 )
 
-// ackedIDs is the exact set of the Work ids whose Result the controller has stored. A copy of such a Work needs no answer,
-// since the controller settled the Work, and a cancel of it needs nothing carried out. Membership is all that is kept: no
-// Result, payload or record of the Work. An id that is a canonical decimal, with or without the h of a host-work id, takes
+// ackedIDs is the exact set of the Work ids whose Result the controller has stored. A copy of such a Work is answered as already
+// settled and carried out by nothing, since the controller settled the Work, and a cancel of it needs nothing carried out.
+// Membership is all that is kept: no Result, payload or record of the Work. An id that is a canonical decimal, with or
+// without the h of a host-work id, takes
 // one bit in a sparse bitmap, so sequential ids cost 1 bit each. Any other id is kept as its exact text. Canonical means the
 // digits are exactly those strconv writes for the number, so 01 is not 1, and no two ids share a bit.
 type ackedIDs struct {
