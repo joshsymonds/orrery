@@ -2,9 +2,12 @@ package enginehost
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // reviewedResumer is the managed transport's check of a reattached reviewed attempt. Only fleetDispatch holds the reviewed
@@ -58,4 +61,67 @@ func (d *fleetDispatch) resumeReviewed(ctx context.Context, sel ReviewedSelector
 		return err
 	}
 	return d.ports.Reviewed.Resume(ctx, sel, reviewedPlacement(sel, use))
+}
+
+// reviewedStage is the durable stage authority of one reviewed occurrence: the stage's run authority and the live work it
+// holds, both read fresh from the ledger.
+type reviewedStage struct {
+	auth proof.RunAuthority
+	work proof.RunWork
+}
+
+// reviewedStageOf finds the live work the identity names among the durable stage reservations. The stage's own authority
+// reads it. The selector only picks the candidate: it grants no access and names no authority.
+func reviewedStageOf(
+	ctx context.Context,
+	st *store.Store,
+	physical *ProofPhysical,
+	id ReviewedIdentity,
+) (reviewedStage, error) {
+	held, err := st.StageRunAuthorities(ctx)
+	if err != nil {
+		return reviewedStage{}, fmt.Errorf("list stage authorities: %w", err)
+	}
+	for _, h := range held {
+		key := h.Access.Stage
+		auth := h
+		auth.Access = ProofRunAccess(st, h.Access.Principal.ID)
+		auth.Access.Stage = key
+		works, recoverErr := physical.Store.Recoverable(ctx, auth)
+		if recoverErr != nil {
+			return reviewedStage{}, fmt.Errorf("recover stage work: %w", recoverErr)
+		}
+		for _, work := range works {
+			if work.WorkID == id.Work && uint64(work.Generation) == id.Generation {
+				return reviewedStage{auth: auth, work: work}, nil
+			}
+		}
+	}
+	return reviewedStage{}, ErrReviewedAuthority
+}
+
+// reviewedDurable verifies that the durable placement of the stage's check is the placement a grant or comparison names. The
+// placement must already be ruled and bound by the check's own bind, so a placement the ledger never recorded is refused.
+func reviewedDurable(
+	ctx context.Context,
+	physical *ProofPhysical,
+	held reviewedStage,
+	sel ReviewedSelector,
+	placement ReviewedPlacement,
+) error {
+	if placement.Generation != sel.Identity.Generation {
+		return ErrReviewedSubstitution
+	}
+	_, saved, err := physical.Store.ProofCheck(ctx, held.auth, held.work)
+	if err != nil {
+		return fmt.Errorf("load durable placement: %w", err)
+	}
+	if !saved.authorized() {
+		return ErrReviewedAuthority
+	}
+	fence := saved.Fence
+	if fence.GrantID != placement.Grant || fence.AttemptID != placement.Attempt || fence.Machine.MachineId != placement.Host {
+		return ErrReviewedSubstitution
+	}
+	return nil
 }
