@@ -1,9 +1,10 @@
-import { app, BrowserWindow, ipcMain, Menu, session, shell, type WebFrameMain } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, net, session, shell, type WebFrameMain } from "electron";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appId, type Command, type HostEvent, type Profile, type Scope, type Sender, type Workspace } from "../web/src/desktop/contracts";
 import { allowedResource, browserURL, serviceOrigin } from "./authority";
+import { offlinePage, retries, type Failure } from "./connection";
 import * as state from "./state";
 import { Windows, type NativeWindow } from "./windows";
 
@@ -37,11 +38,6 @@ function workspaceStore(root: string): state.WorkspaceStore {
   };
 }
 
-const offline = "data:text/html;charset=utf-8," + encodeURIComponent(
-  '<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;">' +
-  '<title>Orrery</title><h1>Orrery unavailable</h1><p>Check your connection and access.</p>' +
-  '<a href="orrery:retry">Reconnect</a>');
-
 function documentAccess() {
   let resolve!: (allowed: boolean) => void;
   const ready = new Promise<boolean>(done => { resolve = done; });
@@ -52,7 +48,9 @@ interface View {
   scope: Scope;
   native: NativeWindow;
   access: ReturnType<typeof documentAccess>;
-  deny(): void;
+  offline?: string;
+  deny(reason?: Failure): void;
+  connection(online: boolean): void;
   navigating(): void;
 }
 
@@ -83,7 +81,7 @@ async function run() {
   const windows = new Windows(workspaceStore(root), profile, open);
   ses.webRequest.onBeforeRequest((d, answer) => {
     const view = views.get(d.webContentsId ?? -1);
-    const allowed = !!view && (d.url === offline || allowedResource(service, d.url, d.resourceType));
+    const allowed = !!view && (d.url === view.offline || allowedResource(service, d.url, d.resourceType));
     if (allowed && d.resourceType === "mainFrame") view?.navigating();
     if (allowed && view && d.method === "POST" && d.frame && d.frame === d.webContents?.mainFrame &&
         new URL(d.url).pathname.startsWith("/orrery.v1.")) requests.set(d.id, view.access);
@@ -93,7 +91,7 @@ async function run() {
     const view = views.get(d.webContentsId ?? -1);
     const headers = d.responseHeaders ?? {};
     const redirect = d.statusCode >= 300 && d.statusCode < 400;
-    const main = d.resourceType === "mainFrame" && d.url !== offline;
+    const main = d.resourceType === "mainFrame" && d.url !== view?.offline;
     const denied = d.statusCode === 401 || d.statusCode === 403;
     const cancel = redirect || (main && d.statusCode !== 200);
     if (main) {
@@ -103,23 +101,41 @@ async function run() {
     answer({ cancel, responseHeaders: headers });
     if (denied && view && (main || requests.get(d.id) === view.access)) {
       // Every window in this partition uses the same service and device.
-      for (const other of views.values()) other.deny();
-    } else if (main && cancel) view?.deny();
+      for (const other of views.values()) other.deny("access");
+    } else if (main && cancel) view?.deny("service");
+    else if (view && !view.access.authorized && d.url === service + "/main.js" && d.statusCode >= 400) {
+      view.deny(denied ? "access" : "service");
+    }
   });
-  ses.webRequest.onErrorOccurred(d => { requests.delete(d.id); });
+  ses.webRequest.onErrorOccurred(d => {
+    const view = views.get(d.webContentsId ?? -1);
+    const access = requests.get(d.id);
+    requests.delete(d.id);
+    if (!view || d.error === "net::ERR_ABORTED") return;
+    if (d.resourceType === "mainFrame" || (!view.access.authorized && d.url === service + "/main.js")) {
+      view.deny("network");
+    } else if (access && access === view.access && d.url === service + "/orrery.v1.Tabs/Sync") {
+      view.connection(false);
+    }
+  });
   ses.webRequest.onCompleted(d => {
     const access = requests.get(d.id);
     requests.delete(d.id);
     // Devices.Register itself is exempt from the device check. Wait for
     // the page's normal, guarded Inbox.List before releasing any snapshot.
     const view = views.get(d.webContentsId ?? -1);
-    if (!access || !view || access !== view.access ||
-        new URL(d.url).pathname !== "/orrery.v1.Inbox/List") return;
+    if (!access || !view || access !== view.access) return;
+    const path = new URL(d.url).pathname;
+    if (path === "/orrery.v1.Tabs/Sync") view.connection(d.statusCode === 200);
+    if (path !== "/orrery.v1.Inbox/List") return;
+    // The page retries temporary inbox failures every second. Leave its
+    // request queue waiting for the first guarded success, without reloading.
+    if (d.statusCode >= 500 || d.statusCode === 429) return;
     const type = Object.entries(d.responseHeaders ?? {}).find(([name]) => name.toLowerCase() === "content-type")?.[1][0];
     if (d.statusCode === 200 && type && /^application\/(json|proto)(;|$)/i.test(type)) {
       access.authorized = true;
       access.resolve(true);
-    } else if (!access.authorized) view.deny();
+    } else if (!access.authorized) view.deny("access");
   });
 
   function trusted(frame: WebFrameMain | null, web: Electron.WebContents) {
@@ -161,32 +177,64 @@ async function run() {
     });
     const web = win.webContents;
     const handle = web.id;
-    let blocked = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let online = true;
     let initial = true;
     function reset() {
+      online = true;
       view.access.resolve(false);
       view.access = documentAccess();
       windows.disconnect(id);
       win.setTitle("Orrery");
     }
-    function deny() {
-      if (blocked || win.isDestroyed()) return;
-      blocked = true;
+    // Probe only the configured origin, outside the workspace partition.
+    // Keep the local page steady until the server can serve the app again.
+    function schedule(page: string) {
+      retry = setTimeout(async () => {
+        const response = await net.fetch(service + "/", {
+          method: "HEAD", credentials: "omit", redirect: "error", cache: "no-store",
+          signal: AbortSignal.timeout(3000),
+        }).catch(() => null);
+        if (win.isDestroyed() || view.offline !== page) return;
+        if (response?.status === 200) connect();
+        else if (response?.status === 401 || response?.status === 403) deny("access");
+        else schedule(page);
+      }, 1000);
+    }
+    function deny(reason: Failure = "workspace") {
+      if (win.isDestroyed() || (view.offline && reason !== "access")) return;
+      const page = offlinePage(service, reason);
+      if (view.offline === page) return;
+      clearTimeout(retry);
+      view.offline = page;
       win.hide();
       reset();
-      void win.loadURL(offline).then(() => win.show(), () => win.destroy());
+      void win.loadURL(page).then(() => {
+        if (win.isDestroyed() || view.offline !== page) return;
+        win.showInactive();
+        if (retries(reason)) schedule(page);
+      }, () => {
+        if (view.offline === page && !win.isDestroyed()) win.destroy();
+      });
     }
     function connect() {
-      blocked = false;
-      void win.loadURL(service + "/").catch(deny);
+      clearTimeout(retry);
+      view.offline = undefined;
+      void win.loadURL(service + "/").catch(() => deny("network"));
     }
     function close() {
       void windows.remove(id).then(removed => {
         if (removed && !win.isDestroyed()) win.destroy();
-      }).catch(deny);
+      }).catch(() => deny());
     }
     const view: View = {
       scope: { ...profile, window: id }, access: documentAccess(), deny,
+      connection(next) {
+        if (view.access.authorized && online !== next && !web.isDestroyed()) {
+          online = next;
+          web.send("orrery:connected", next);
+        }
+      },
       navigating() {
         // A newly created window may already have a pending detach offer.
         // Revoke the previous document only on subsequent loads.
@@ -206,14 +254,14 @@ async function run() {
     web.on("will-attach-webview", event => event.preventDefault());
     web.on("will-redirect", event => event.preventDefault());
     web.on("will-frame-navigate", event => {
-      if (!blocked && !event.isMainFrame && allowedResource(service, event.url, "subFrame")) return;
-      if (!blocked && event.isMainFrame && event.url === web.getURL() &&
+      if (!view.offline && !event.isMainFrame && allowedResource(service, event.url, "subFrame")) return;
+      if (!view.offline && event.isMainFrame && event.url === web.getURL() &&
           allowedResource(service, event.url, "mainFrame")) return;
       event.preventDefault();
-      if (blocked && event.isMainFrame && event.url === "orrery:retry") connect();
+      if (!view.access.authorized && event.isMainFrame && event.url === "orrery:retry") connect();
     });
     web.on("console-message", event => event.preventDefault());
-    web.on("render-process-gone", deny);
+    web.on("render-process-gone", () => deny());
     win.on("page-title-updated", event => event.preventDefault());
     win.on("focus", () => windows.notify(id, { kind: "activated" }));
     win.on("blur", () => windows.notify(id, { kind: "deactivated" }));
@@ -223,6 +271,7 @@ async function run() {
       else win.destroy();
     });
     win.on("closed", () => {
+      clearTimeout(retry);
       views.delete(handle);
       view.access.resolve(false);
       windows.disconnect(id);

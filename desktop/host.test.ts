@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { appId, version, type Command, type HostEvent, type Workspace } from "../web/src/desktop/contracts";
+import { connectionPanel, offlinePage, retries } from "./connection";
 import { Authority, allowedResource, browserURL, serviceOrigin } from "./authority";
 import { Windows } from "./windows";
 
@@ -88,4 +89,17 @@ test("DesktopHost stale window transfer", async () => {
   assert.equal(state.windows[0].tabs.length, 0);
   assert.equal(state.windows[1].tabs[0].panes[0].draft, "private");
   assert.equal((await send({ ...ack, transfer: "fresh" })).kind, "refused");
+});
+
+test("Desktop recovery distinguishes server interruptions from refused access", () => {
+  for (const reason of ["network", "service", "access", "workspace"] as const) {
+    const page = decodeURIComponent(offlinePage(profile.service, reason));
+    assert.match(page, /service\.test/);
+    assert.match(page, /href="orrery:retry">Reconnect/);
+    assert.match(page, /default-src 'none'/);
+    assert.doesNotMatch(page, /<script|<iframe|orreryDesktop/);
+    assert.equal(retries(reason), reason === "network" || reason === "service");
+    assert.equal(page.includes("automatically"), retries(reason));
+  }
+  assert.match(connectionPanel(profile.service, "inbox"), /inbox hasn’t answered/);
 });

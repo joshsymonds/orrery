@@ -41,7 +41,11 @@ For a single launch, set `ORRERY_URL` to override the file and
 `ORRERY_PROFILE` to choose a separate local profile (default
 `default`). Use a distinct profile per login even on the same service.
 The app isolates storage by origin and profile under that config directory.
-If access fails, restore connectivity or login access, then select Reconnect.
+If the server is unreachable, Orrery checks again every second and opens
+your workspace as soon as the inbox responds. **Reconnect** retries immediately.
+If the server refuses access, check your Tailscale login and device access
+before selecting **Reconnect**. A temporary interruption to tab sync leaves
+the current conversation open and clears its notice when sync resumes.
 Click a web link in a conversation to open it in your default browser.
 Middle-click and keyboard activation work too. Orrery keeps your conversation
 open and blocks automatic popups, links containing login credentials and
