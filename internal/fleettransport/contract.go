@@ -102,6 +102,10 @@ type ControllerConfig struct {
 	Builder     Builder
 	Links       Linker
 	Returns     ResultStore
+	// Approvals is optional. When set, it supplies the controller's trusted,
+	// currently approved identity for an exact local key, and only spot
+	// replies may project its proof. Nil projects nothing.
+	Approvals ActivityApprovals
 }
 
 // Hooks are local synchronization points. A barrier returns on a signal or

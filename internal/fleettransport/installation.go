@@ -105,6 +105,8 @@ type evidenceReply struct {
 	Messages       [][]byte            `json:"messages"`
 	// Reviewed is absent for ordinary work, so legacy replies are unchanged.
 	Reviewed *reviewedEvidence `json:"reviewed,omitempty"`
+	// Proof is absent unless a signed spot reply projects a current approval.
+	Proof *activityProofReply `json:"proof,omitempty"`
 }
 
 func evidenceMessages(in Intent) []proto.Message {
@@ -121,7 +123,12 @@ func evidenceMessages(in Intent) []proto.Message {
 
 func replyFor(read OwnerEvidence, challenge []byte) (evidenceReply, error) {
 	in := read.Intent
+	projection, err := projectionOf(read.Proof)
+	if err != nil {
+		return evidenceReply{}, err
+	}
 	reply := evidenceReply{
+		Proof:          projection,
 		ApprovalDigest: read.ApprovalDigest,
 		Challenge:      challenge,
 		Binding:        read.Binding,
@@ -214,6 +221,10 @@ func (r evidenceReply) read(key Key) (OwnerEvidence, error) {
 	if err != nil {
 		return OwnerEvidence{}, err
 	}
+	proof, err := r.Proof.proof()
+	if err != nil {
+		return OwnerEvidence{}, err
+	}
 	var selection *FixedSelection
 	if r.Selection != nil {
 		value, err := r.Selection.read()
@@ -231,6 +242,7 @@ func (r evidenceReply) read(key Key) (OwnerEvidence, error) {
 		Pins:             r.Pins,
 		Reviewed:         reviewed,
 		ReviewedRevision: revision,
+		Proof:            proof,
 	}, nil
 }
 
@@ -280,9 +292,18 @@ func (c *JournalController) serveOwnerRead(
 		}
 		source = c.ownerSource(stream.Peer, spot)
 	}
-	read, err := source(ctx, Key{request.Request, request.Attempt})
+	key := Key{request.Request, request.Attempt}
+	read, err := source(ctx, key)
 	if err != nil {
 		return errWorkerAuthority
+	}
+	if signer != nil {
+		// Only the signed spot reply carries the trusted approval projection.
+		proof, projErr := c.projectProof(ctx, key, signer.binding, read.Intent, c.cfg.Clock.Now())
+		if projErr != nil {
+			return errWorkerAuthority
+		}
+		read.Proof = proof
 	}
 	reply, err := replyFor(read, request.Challenge)
 	if err != nil {
@@ -344,11 +365,16 @@ func ControllerSource(
 }
 
 func (r evidenceReply) accept(ctx context.Context, stream EvidenceStream, key Key) (OwnerEvidence, error) {
+	spot, isSpot := stream.(*spotStream)
+	if r.Proof != nil && !isSpot {
+		// Only a signed spot reply can carry an approval projection.
+		return OwnerEvidence{}, errWorkerAuthority
+	}
 	read, err := r.read(key)
 	if err != nil {
 		return OwnerEvidence{}, errWorkerAuthority
 	}
-	if spot, isSpot := stream.(*spotStream); isSpot {
+	if isSpot {
 		if spot.controllerSide || !spot.binding.verifies(r) || !spot.binding.matches(read.Intent) {
 			return OwnerEvidence{}, errWorkerAuthority
 		}
