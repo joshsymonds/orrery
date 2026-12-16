@@ -109,7 +109,12 @@ func TestRetiredProofCaptureResume(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(ledger.ends) != 0 || len(ledger.workEnds) != 0 || len(ledger.plain) != 0 {
-			t.Fatalf("live capture touched: ends %+v, plain %v, work ends %v", ledger.ends, ledger.plain, ledger.workEnds)
+			t.Fatalf(
+				"live capture touched: ends %+v, plain %v, work ends %v",
+				ledger.ends,
+				ledger.plain,
+				ledger.workEnds,
+			)
 		}
 	})
 	t.Run("retired capture with an unreachable holder stays for the next restart", func(t *testing.T) {
@@ -123,7 +128,11 @@ func TestRetiredProofCaptureResume(t *testing.T) {
 			t.Fatal("resume succeeded without reaching the holder of a granted capture")
 		}
 		if len(ledger.ends) != 0 || len(ledger.workEnds) != 0 {
-			t.Fatalf("held capture ended before its holder stopped: ends %+v, work ends %v", ledger.ends, ledger.workEnds)
+			t.Fatalf(
+				"held capture ended before its holder stopped: ends %+v, work ends %v",
+				ledger.ends,
+				ledger.workEnds,
+			)
 		}
 	})
 }
