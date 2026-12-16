@@ -13,7 +13,7 @@ import (
 // by the production rule and bound to this destination's pin. mutate, when set,
 // tampers with the read the way a substituted or stale controller reply would.
 func (c *reviewedOwnerCase) source(mutate func(*OwnerEvidence)) EvidenceSource {
-	return func(ctx context.Context, _ Key) (OwnerEvidence, error) {
+	return func(_ context.Context, _ Key) (OwnerEvidence, error) {
 		intent := c.intent
 		binding, err := (OwnerConnection{c.access.Endpoint, intent.Plan.Fence, intent.Grant}).digest()
 		if err != nil {
@@ -181,7 +181,7 @@ func TestFleetR9_ReviewedDestinationPair(t *testing.T) {
 	t.Run("build-evidence-tampered-pair-refused", func(t *testing.T) {
 		c := newReviewedOwnerCase(t, kit)
 		c.buildSource(func(ev *OwnerEvidence) { ev.ReviewedRevision = strings.Repeat("d", 40) })
-		if _, err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent)); err == nil {
+		if err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent)); err == nil {
 			t.Fatal("build evidence with a tampered reviewed pair was accepted")
 		}
 	})
@@ -189,7 +189,7 @@ func TestFleetR9_ReviewedDestinationPair(t *testing.T) {
 	t.Run("build-evidence-matching-pair-accepted", func(t *testing.T) {
 		c := newReviewedOwnerCase(t, kit)
 		c.buildSource(nil)
-		if _, err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent)); err != nil {
+		if err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent)); err != nil {
 			t.Fatalf("build evidence with the matching reviewed pair refused: %v", err)
 		}
 	})

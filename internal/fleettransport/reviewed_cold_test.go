@@ -8,7 +8,7 @@ import (
 )
 
 // coldInput is the Site's current build input for the cold bootstrap.
-var coldInput = fixtureHash("approved inputs")
+func coldInput() string { return fixtureHash("approved inputs") }
 
 // coldPreparation turns the reviewed case into the cold bootstrap plan of the
 // same grant and attempt: input-only, with no descriptor and no tool. The Site
@@ -17,12 +17,12 @@ var coldInput = fixtureHash("approved inputs")
 func coldPreparation(t *testing.T, c *reviewedOwnerCase) Intent {
 	t.Helper()
 	final := c.intent
-	plan, err := PreparationPlan(final.Grant, coldInput)
+	plan, err := PreparationPlan(final.Grant, coldInput())
 	if err != nil {
 		t.Fatalf("preparation plan: %v", err)
 	}
 	c.access.Policy.Cold = true
-	c.access.Policy.BuildInput = coldInput
+	c.access.Policy.BuildInput = coldInput()
 	c.intent = Intent{Plan: plan, Binding: final.Binding, Route: final.Route, Grant: final.Grant}
 	c.fence = plan.Fence
 	return final
@@ -65,7 +65,7 @@ func TestFleetR9_ReviewedColdPreparation(t *testing.T) {
 		c := newReviewedOwnerCase(t, kit)
 		coldPreparation(t, c)
 		c.buildSource(nil)
-		if _, err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent)); err != nil {
+		if err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent)); err != nil {
 			t.Fatalf("build evidence for the approved cold preparation refused: %v", err)
 		}
 	})
@@ -86,6 +86,7 @@ func TestFleetR9_ReviewedColdPreparation(t *testing.T) {
 			c.access.Reviewed = nil
 		},
 		"other-build-input": func(t *testing.T, c *reviewedOwnerCase, _ Intent) {
+			t.Helper()
 			plan, err := PreparationPlan(c.intent.Grant, fixtureHash("other inputs"))
 			if err != nil {
 				t.Fatalf("plan: %v", err)
@@ -93,11 +94,12 @@ func TestFleetR9_ReviewedColdPreparation(t *testing.T) {
 			c.intent.Plan, c.fence = plan, plan.Fence
 		},
 		"grant-substituted": func(t *testing.T, c *reviewedOwnerCase, _ Intent) {
+			t.Helper()
 			grant := c.intent.Grant
 			request := proto.CloneOf(grant.Request)
 			request.Argv = append(slices.Clone(request.Argv), "substituted")
 			grant.Request = request
-			plan, err := PreparationPlan(grant, coldInput)
+			plan, err := PreparationPlan(grant, coldInput())
 			if err != nil {
 				t.Fatalf("plan: %v", err)
 			}
@@ -147,7 +149,7 @@ func TestFleetR9_ReviewedColdPreparation(t *testing.T) {
 		c.buildSource(func(ev *OwnerEvidence) {
 			ev.Reviewed, ev.ReviewedRevision = &perm, c.binding.Source.Revision
 		})
-		if _, err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent)); err == nil {
+		if err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent)); err == nil {
 			t.Fatal("forged reviewed pair accepted for ordinary cold preparation")
 		}
 	})

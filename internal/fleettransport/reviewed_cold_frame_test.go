@@ -130,9 +130,9 @@ func TestFleetR9_ReviewedColdTransfer(t *testing.T) {
 	owner := p.policy.Tool
 	owner.LockedSource = kit.tool.LockedSource
 	p.access.Policy.Cold = true
-	p.access.Policy.BuildInput = coldInput
+	p.access.Policy.BuildInput = coldInput()
 	p.access.Policy.Tool.ClosureSHA256 = ""
-	p.policy.BuildInput = coldInput
+	p.policy.BuildInput = coldInput()
 	builds, deliveries := 0, 0
 	p.config.Stage = func(ctx context.Context, in Intent, a Access) error {
 		saved, err := ManagedIntent(p.config.PrivateRoot)(ctx, in.Plan.Fence)
@@ -142,7 +142,7 @@ func TestFleetR9_ReviewedColdTransfer(t *testing.T) {
 		}
 		if a.Policy.Cold {
 			builds++
-			if in.Plan.Manifest.Tool != nil || in.Plan.Manifest.InstalledTreeSha256 != coldInput ||
+			if in.Plan.Manifest.Tool != nil || in.Plan.Manifest.InstalledTreeSha256 != coldInput() ||
 				a.Reviewed == nil || a.Policy.Reviewed == nil {
 				return errResidue
 			}

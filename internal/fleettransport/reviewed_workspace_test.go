@@ -9,8 +9,6 @@ import (
 // the Authority's policy, so approved reviewed material verifies there, while
 // ordinary work and missing or tampered authorization stay refused.
 func TestFleetR9_WorkspaceCarriesIndependentPermission(t *testing.T) {
-	ctx := t.Context()
-
 	t.Run("approved-work-verifies-through-workspace", func(t *testing.T) {
 		ws, blobs, binding := reviewedTransfer(t)
 		permission := reviewedPermissionOf(t, binding)
@@ -27,7 +25,7 @@ func TestFleetR9_WorkspaceCarriesIndependentPermission(t *testing.T) {
 		if !reviewed {
 			t.Fatal("approved workspace verified as ordinary work")
 		}
-		if _, err := NewInstaller().Install(ctx, got, blobs); err != nil {
+		if _, err := NewInstaller().Install(t.Context(), got, blobs); err != nil {
 			t.Fatalf("approved workspace refused by the installer: %v", err)
 		}
 	})
@@ -35,7 +33,7 @@ func TestFleetR9_WorkspaceCarriesIndependentPermission(t *testing.T) {
 	t.Run("ordinary-work-verifies-without-permission", func(t *testing.T) {
 		fx := fixtureSource(t, "")
 		bindSource(t, &fx)
-		plan, _, err := sourceTestBuilder().Build(ctx, fx.execution, fx.access)
+		plan, _, err := sourceTestBuilder().Build(t.Context(), fx.execution, fx.access)
 		sourceOK(t, err)
 		a := &ownedAttempt{owner: Ownership{Plan: plan, Root: t.TempDir()}}
 		got := a.workspace(fx.access.Policy)

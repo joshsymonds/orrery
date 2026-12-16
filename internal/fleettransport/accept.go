@@ -365,33 +365,33 @@ func (read OwnerEvidence) ActiveGrant(fence *wire.Fence, route fleet.Route) (Gra
 
 // BuildEvidence checks the recovered worker, local site, lease and live
 // journal before the final closure-bound execution plan can be assembled.
-func (a *DestinationAuthority) BuildEvidence(ctx context.Context, key Key) (OwnerEvidence, error) {
+func (a *DestinationAuthority) BuildEvidence(ctx context.Context, key Key) error {
 	current := a.linkCheck()
 	if a.Evidence == nil || current == nil || !current() {
-		return OwnerEvidence{}, errWorkerAuthority
+		return errWorkerAuthority
 	}
 	read, err := a.Evidence(ctx, key)
 	intent := read.Intent
 	if err != nil || !validIntentKey(key, intent) || !linkedSourceGrant(intent.Grant) ||
 		!supportedRequest(intent.Grant.Request) {
-		return OwnerEvidence{}, errWorkerAuthority
+		return errWorkerAuthority
 	}
 	access, err := a.Site.Current(ctx, intent.Grant, intent.Route)
 	if err != nil || !a.matchesEvidence(access, read) {
-		return OwnerEvidence{}, errWorkerAuthority
+		return errWorkerAuthority
 	}
 	latest, err := a.recheckEvidence(ctx, access, read, current)
 	if err != nil {
-		return OwnerEvidence{}, err
+		return err
 	}
 	session := exchange{key: key, Intent: intent, JournalController: NewController(ControllerConfig{
 		Hooks: Hooks{Clock: a.Clock}, Checker: fleet.Constraints{},
 	})}
 	head, err := session.scan(latest.History.Records)
 	if err != nil || !session.workerLaunch(head, access) || !current() {
-		return OwnerEvidence{}, errWorkerAuthority
+		return errWorkerAuthority
 	}
-	return latest, nil
+	return nil
 }
 
 // DeliveryFence reopens the promoted, still reserved execution. The worker
