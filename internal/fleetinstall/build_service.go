@@ -50,23 +50,40 @@ func (r RuntimeReader) DeploymentOperation(
 	if !ok || !immutableFile(path, false) {
 		return store.EpicReleaseStep{}, errRuntime
 	}
-	var record struct {
-		Deployment struct {
-			Step store.EpicReleaseStep
-		}
-	}
 	data, err := os.ReadFile(filepath.Clean(path))
-	if err != nil || sum(data) != digest || json.Unmarshal(data, &record) != nil {
+	if err != nil || sum(data) != digest {
 		return store.EpicReleaseStep{}, errRuntime
 	}
-	d := record.Deployment
+	d, err := deploymentStep(data)
+	if err != nil {
+		return store.EpicReleaseStep{}, errRuntime
+	}
 	if !project.Origin.OriginPC || project.Origin.Name == "" ||
 		!filepath.IsAbs(project.Repository) ||
 		project.CommonDir != filepath.Join(project.Repository, ".git") ||
-		len(d.Step.Params.Run) == 0 || len(d.Step.Params.Check) == 0 {
+		len(d.Params.Run) == 0 || len(d.Params.Check) == 0 {
 		return store.EpicReleaseStep{}, ErrApprovalAbsent
 	}
-	return d.Step, nil
+	return d, nil
+}
+
+// deploymentStep reads the Step of the disclosure record's Deployment entry, with
+// the members named as its canonical encoding spells them. Other members are ignored.
+func deploymentStep(data []byte) (store.EpicReleaseStep, error) {
+	var step store.EpicReleaseStep
+	record, err := objectMembers(data)
+	if err != nil {
+		return store.EpicReleaseStep{}, err
+	}
+	deployment, err := objectMembers(record["Deployment"])
+	if err != nil {
+		return store.EpicReleaseStep{}, err
+	}
+	err = decodeFields(deployment["Step"], false, []jsonField{
+		{"Step", &step.Step}, {"Target", &step.Target}, {"Undo", &step.Undo},
+		{"Kind", &step.Kind}, {"Params", &step.Params}, {"Source", &step.Source},
+	})
+	return step, err
 }
 
 // ReleasedTools reopens the independent bootstrap and disclosure records.

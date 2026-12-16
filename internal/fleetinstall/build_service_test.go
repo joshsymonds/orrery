@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -21,6 +22,8 @@ import (
 	ft "github.com/joshsymonds/orrery/internal/fleettransport"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
+	"github.com/joshsymonds/orrery/internal/releasestep"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 func releaseFixture(t *testing.T, root string, m ToolManifest) RuntimeReader {
@@ -36,6 +39,13 @@ func releaseFixture(t *testing.T, root string, m ToolManifest) RuntimeReader {
 		Transfer json.RawMessage `json:"Transfer,omitempty"`
 	}{toolSelector{m.System, m.Lock, m.Entry}, m.Members, m.Transfer})
 	exportOK(t, err)
+	return releaseFixtureRecords(t, root, m, bootstrap, disclosure)
+}
+
+// releaseFixtureRecords writes a verified release whose bootstrap and disclosure
+// records are the given bytes, so a test can pin the exact on-disk encoding.
+func releaseFixtureRecords(t *testing.T, root string, m ToolManifest, bootstrap, disclosure []byte) RuntimeReader {
+	t.Helper()
 	commit := strings.Repeat("a", 40)
 	desc := fmt.Sprintf(
 		"orrery-fleet-runtime-v1 %s 1 %s %s %s\n%s %s\n",
@@ -70,6 +80,38 @@ func releaseFixture(t *testing.T, root string, m ToolManifest) RuntimeReader {
 		Release: func(context.Context) (RuntimeRelease, error) {
 			return RuntimeRelease{Output: root, Commit: commit, DescriptorSHA256: runtimeHash(desc)}, nil
 		},
+	}
+}
+
+// The disclosure record's deployment entry is read from its canonical literal
+// encoding: the keys are "Deployment" and "Step" with the default spellings.
+func TestDeploymentOperationReadsLiteralDisclosure(t *testing.T) {
+	const disclosure = `{"System":"x86_64-linux","Lock":"lock","Entry":"devenv","Members":[],` +
+		`"Deployment":{"Step":{"Step":"deploy","Target":"fleet","Undo":"undo","Kind":"command",` +
+		`"Params":{"run":["make","deploy"],"check":["make","check"]},"Source":"reviewed"}}}`
+	m := ToolManifest{System: "x86_64-linux", Lock: "lock", Entry: "devenv"}
+	root := t.TempDir()
+	exportOK(t, os.Chmod(root, 0700))
+	bootstrap := []byte(`{"System":"x86_64-linux","Lock":"lock","Entry":"devenv"}`)
+	reader := releaseFixtureRecords(t, root, m, bootstrap, []byte(disclosure))
+	project := Project{
+		Origin:     fleet.Authority{Name: "origin", OriginPC: true},
+		Repository: root,
+		CommonDir:  filepath.Join(root, ".git"),
+	}
+	commit := strings.Repeat("a", 40)
+	got, err := reader.DeploymentOperation(t.Context(), commit, project)
+	exportOK(t, err)
+	want := store.EpicReleaseStep{
+		Step:   "deploy",
+		Target: "fleet",
+		Undo:   "undo",
+		Kind:   "command",
+		Params: releasestep.Params{Run: []string{"make", "deploy"}, Check: []string{"make", "check"}},
+		Source: "reviewed",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("deployment operation = %+v, want %+v", got, want)
 	}
 }
 

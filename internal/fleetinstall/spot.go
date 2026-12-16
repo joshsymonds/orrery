@@ -1,6 +1,7 @@
 package fleetinstall
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -33,6 +34,82 @@ var launcherName = regexp.MustCompile("^[a-z0-9][a-z0-9.-]*$")
 // service reach. No tokens, paths or other known_hosts entries cross it.
 type LaunchPin struct {
 	Operation, Region, Instance, Name, Key string
+}
+
+// launchPinFields lists the pin's members in their canonical order.
+func launchPinFields(pin *LaunchPin) []jsonField {
+	return []jsonField{
+		{"Operation", &pin.Operation}, {"Region", &pin.Region}, {"Instance", &pin.Instance},
+		{"Name", &pin.Name}, {"Key", &pin.Key},
+	}
+}
+
+func (pin LaunchPin) canonicalJSON() ([]byte, error) { return canonicalObject(launchPinFields(&pin)) }
+
+// jsonField is one member of a canonical JSON object: its exported Go field
+// name, which encoding/json uses by default, and a pointer to the field.
+type jsonField struct {
+	name  string
+	value any
+}
+
+// canonicalObject encodes the fields in the order given. Each member is spelled
+// as encoding/json spells a struct field of that name, so records keep the bytes
+// stored before.
+func canonicalObject(fields []jsonField) ([]byte, error) {
+	var out bytes.Buffer
+	out.WriteByte('{')
+	for i, f := range fields {
+		key, err := json.Marshal(f.name)
+		if err != nil {
+			return nil, errSpot
+		}
+		value, err := json.Marshal(f.value)
+		if err != nil {
+			return nil, errSpot
+		}
+		if i > 0 {
+			out.WriteByte(',')
+		}
+		out.Write(key)
+		out.WriteByte(':')
+		out.Write(value)
+	}
+	out.WriteByte('}')
+	return out.Bytes(), nil
+}
+
+// objectMembers reads the members of one JSON object. Absent data has none.
+func objectMembers(data []byte) (map[string]json.RawMessage, error) {
+	members := map[string]json.RawMessage{}
+	if data == nil {
+		return members, nil
+	}
+	if json.Unmarshal(data, &members) != nil {
+		return nil, errSpot
+	}
+	return members, nil
+}
+
+// decodeFields reads one JSON object into the fields. As with a struct, an absent
+// member keeps its zero value. When strict, a member no field names is refused.
+func decodeFields(data []byte, strict bool, fields []jsonField) error {
+	members, err := objectMembers(data)
+	if err != nil {
+		return err
+	}
+	for name := range members {
+		if strict && !slices.ContainsFunc(fields, func(f jsonField) bool { return f.name == name }) {
+			return errSpot
+		}
+	}
+	for _, f := range fields {
+		member, ok := members[f.name]
+		if ok && json.Unmarshal(member, f.value) != nil {
+			return errSpot
+		}
+	}
+	return nil
 }
 
 type launchEvent struct {
@@ -154,6 +231,34 @@ type ProvisionalPin struct {
 	Pin      LaunchPin
 }
 
+// canonicalJSON encodes the binding as {"Identity":...,"Pin":...}.
+func (p ProvisionalPin) canonicalJSON() ([]byte, error) {
+	identity, err := p.Identity.canonicalJSON()
+	if err != nil {
+		return nil, err
+	}
+	pin, err := p.Pin.canonicalJSON()
+	if err != nil {
+		return nil, err
+	}
+	return canonicalObject([]jsonField{{"Identity", json.RawMessage(identity)}, {"Pin", json.RawMessage(pin)}})
+}
+
+// decodeProvisional reads a stored binding. The caller compares its canonical
+// bytes with the stored record, which refuses any member it does not name.
+func decodeProvisional(data []byte) (ProvisionalPin, error) {
+	var p ProvisionalPin
+	members, err := objectMembers(data)
+	if err != nil {
+		return ProvisionalPin{}, err
+	}
+	if decodeFields(members["Identity"], false, premeasureFields(&p.Identity)) != nil ||
+		decodeFields(members["Pin"], false, launchPinFields(&p.Pin)) != nil {
+		return ProvisionalPin{}, errSpot
+	}
+	return p, nil
+}
+
 func provisionalID(operation string) string { return "provisional:" + operation }
 
 // ProvisionalLaunchPin reads the ready launcher record and the known_hosts key
@@ -186,7 +291,7 @@ func ProvisionalLaunchPin(state, root string, id PremeasureIdentity) (Provisiona
 }
 
 func (p ProvisionalPin) remember(root string) error {
-	data, err := json.Marshal(p)
+	data, err := p.canonicalJSON()
 	if err != nil {
 		return errSpot
 	}
@@ -220,13 +325,13 @@ func LoadProvisional(root string, id PremeasureIdentity) (ProvisionalPin, error)
 	if err != nil {
 		return ProvisionalPin{}, err
 	}
-	var stored ProvisionalPin
-	if json.Unmarshal(data, &stored) != nil || stored.Identity != id ||
+	stored, err := decodeProvisional(data)
+	if err != nil || stored.Identity != id ||
 		stored.Pin.Operation != id.LaunchOperation || stored.Pin.Region != id.Region ||
 		stored.Pin.Instance != id.Instance || stored.Pin.Name != id.Name || stored.Pin.Key == "" {
 		return ProvisionalPin{}, errSpot
 	}
-	if again, marshalErr := json.Marshal(stored); marshalErr != nil || string(again) != string(data) {
+	if again, marshalErr := stored.canonicalJSON(); marshalErr != nil || string(again) != string(data) {
 		return ProvisionalPin{}, errSpot
 	}
 	return stored, nil
@@ -722,15 +827,15 @@ func ServeLauncherPin(getenv func(string) string, request string, out io.Writer)
 // as ServeLauncherPin. A changed key or launch record is refused by that binding.
 func ServeLauncherPremeasurePin(getenv func(string) string, request string, out io.Writer) error {
 	dec := json.NewDecoder(strings.NewReader(request))
-	dec.DisallowUnknownFields()
-	var id PremeasureIdentity
-	if dec.Decode(&id) != nil {
+	var raw json.RawMessage
+	if dec.Decode(&raw) != nil {
 		return errSpot
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return errSpot
 	}
-	if !id.Valid() {
+	var id PremeasureIdentity
+	if decodeFields(raw, true, premeasureFields(&id)) != nil || !id.Valid() {
 		return errSpot
 	}
 	state, root, err := launcherRoots(getenv)
@@ -794,7 +899,7 @@ func ReadLauncherPremeasurePin(
 	if ctx.Err() != nil || Missing(host) || !id.Valid() || !filepath.IsAbs(dir) {
 		return LaunchPin{}, errSpot
 	}
-	data, err := json.Marshal(id)
+	data, err := id.canonicalJSON()
 	if err != nil {
 		return LaunchPin{}, errSpot
 	}
