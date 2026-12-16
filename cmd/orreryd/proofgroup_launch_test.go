@@ -411,6 +411,126 @@ func TestWholeLintAndSocketsShareOneLaunch(t *testing.T) {
 	}
 }
 
+// newIntegrationGroupStage prepares the non-task integration stage of one activation: the reviewed policy's
+// "integration" binding, which names no gate and no task. Its spec is bound to a running integrate node of the epic,
+// the node kind the store's integration checks read, with no task in its consumers.
+func newIntegrationGroupStage(t *testing.T) *groupStage {
+	t.Helper()
+	ctx := t.Context()
+	p, pin, stages, policy := productionFixture(t)
+	row := activationChange(t, p, pin, stages)
+	req := selectProductionHead(t, p, row, row.Base, row.Base, row.StoredBase)
+	plan, err := p.ResolveRelease(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var binding proof.StageBinding
+	for _, b := range policy.Bindings {
+		if b.Stage == "integration" {
+			binding = b
+		}
+	}
+	if binding.Stage != "integration" || binding.Gate != "" {
+		t.Fatalf("integration binding missing or gated: %+v", binding)
+	}
+	const path = "integrate"
+	node := store.NodeRun{
+		Path: path, ID: "integrate-run", Node: path, Kind: "integrate",
+		Attempt: 1, Round: 1, Mark: 1, Revision: row.StoredBase, State: "running",
+	}
+	if err = p.st.StartNodes(ctx, row.ID, []store.NodeRun{node}, nil, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	spec := plan.Spec
+	spec.Node, spec.Attempt, spec.Round, spec.Generation = path, node.Attempt, node.Round, node.Mark
+	a := plan.Authority
+	key, err := p.st.PrepareStage(ctx, a, spec, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Access.Stage = key
+	placement := &groupPlacement{productionStages: p}
+	runs := enginehost.NewProofCoordinator(p.st, p.host.captures, p.check, placement, placement)
+	runs.Services.Executor = placement
+	return &groupStage{
+		p:         p,
+		pin:       pin,
+		spec:      spec,
+		binding:   binding,
+		a:         a,
+		key:       key,
+		placement: placement,
+		runs:      runs,
+		driver:    enginehost.ProofStageDriver{StageService: placement, Runs: runs},
+	}
+}
+
+// TestIntegrationSiblingsShareOneLaunch is the non-task counterpart of TestWholeLintAndSocketsShareOneLaunch. Two clean
+// siblings of the reviewed "integration" stage, which has no gate and no task, measure the same manifest. The stage must
+// reach one physical launch that carries both members, settle that launch with one resume, and file one verdict for each.
+func TestIntegrationSiblingsShareOneLaunch(t *testing.T) {
+	ctx := t.Context()
+	s := newIntegrationGroupStage(t)
+	due := groupObligations()
+
+	err := s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, nil)
+	if got := s.placement.launches.Load(); got != 1 {
+		t.Fatalf("one integration group made %d physical launches, want 1 carrying both members: %v", got, err)
+	}
+	if !errors.Is(err, proof.ErrUnavailable) {
+		t.Fatalf("launch did not stop at the controlled observation: %v", err)
+	}
+	works, err := s.runs.Services.Ownership.Recoverable(ctx, s.a)
+	if err != nil {
+		t.Fatalf("recoverable work: %v", err)
+	}
+	if len(works) != 1 {
+		t.Fatalf("%d physical work items, want 1 for the group", len(works))
+	}
+	work := works[0]
+	if members := slices.Sorted(slices.Values(work.Source.Execution.Members)); !slices.Equal(members, due) {
+		t.Fatalf("launch members %v, want %v", members, due)
+	}
+	if owners := groupOwners(work); !slices.Equal(owners, due) {
+		t.Fatalf("saved consumers %v, want one per member %v", owners, due)
+	}
+
+	s.placement.finish = true
+	if err = s.runs.Resume(ctx, s.a); err != nil {
+		t.Fatalf("settle the grouped launch: %v", err)
+	}
+	if got := s.placement.launches.Load(); got != 1 {
+		t.Fatalf("settling the launch started another: %d launches", got)
+	}
+	rows, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
+	if err != nil {
+		t.Fatalf("inspect: %v", err)
+	}
+	verdicts := make(map[string]string, len(due))
+	for _, ob := range due {
+		progress := groupRow(rows, ob)
+		if progress == nil || !progress.Resolved() {
+			t.Fatalf("%s is not resolved: %+v", ob, progress)
+		}
+		assertion := progress.Verdicts.GetAssertion()
+		if assertion.GetOutcome() != v1.ProofRecord_OUTCOME_SUCCEEDED ||
+			!slices.Equal(assertion.GetMembers(), []string{ob}) {
+			t.Fatalf("%s verdict %v, want its own success", ob, assertion)
+		}
+		verdicts[ob] = progress.VerdictID
+	}
+	if verdicts[due[0]] == verdicts[due[1]] {
+		t.Fatalf("both members share verdict %q", verdicts[due[0]])
+	}
+
+	if err = s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, rows); err != nil {
+		t.Fatalf("repeated binding of settled members: %v", err)
+	}
+	if got := s.placement.launches.Load(); got != 1 {
+		t.Fatalf("repeated binding launched again: %d launches", got)
+	}
+}
+
 func groupRow(rows []proof.StageProgress, obligation string) *proof.StageProgress {
 	for i := range rows {
 		if rows[i].Obligation == obligation {
