@@ -118,10 +118,63 @@ func TestFleetR9_ReviewedProfile(t *testing.T) {
 			}
 		}
 	})
+	t.Run("proto", func(t *testing.T) {
+		// proto is declared with its own pins and outputs; it must bind only to its own paths.
+		protoArgv := []string{"go", "run", "./scripts/proofproject", "run", "proto"}
+		protoProfile, ok := resolved.Manifest.Profiles["proto"]
+		if !ok || !slices.Equal(protoProfile.Argv, protoArgv) || protoProfile.Tree != "." ||
+			protoProfile.Base != fleet.BaseCommit || len(protoProfile.Edits) != 0 {
+			t.Fatalf("wrong proto profile: %+v", protoProfile)
+		}
+		protoPaths := []string{"test-artifacts/proto.json", "reviewed-records-v1", "test-artifacts/diagnostic.dump"}
+		gotProto := slices.Clone(protoProfile.Outputs.Paths)
+		slices.Sort(gotProto)
+		slices.Sort(protoPaths)
+		if !slices.Equal(gotProto, protoPaths) {
+			t.Fatalf("wrong proto outputs: %+v", protoProfile.Outputs)
+		}
+		protoRun, protoRepository, err := commandArgv(t.Context(), hostexec.NewLocal(), repo, protoArgv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		protoCommand, err := in.Command(store.CommandRun{ID: 3, Created: arrived, Repository: protoRepository, Argv: protoArgv, Run: protoRun})
+		if err != nil {
+			t.Fatal(err)
+		}
+		protoCommand.RequestID = "proto"
+		protoCommand.Files = protoPaths
+		protoRequest, err := (fleet.LocalBinder{}).Bind(t.Context(), protoCommand)
+		if err != nil {
+			t.Fatalf("refused exact proto command: %v", err)
+		}
+		protoPins := protoRequest.Pins
+		if protoRequest.OriginOnly || protoPins.Profile != "proto" || !slices.Equal(protoRequest.Argv, protoArgv) ||
+			protoPins.CodeRevision.Commit != base || protoPins.Declaration.Commit != base ||
+			protoPins.DeclarationVersion != 1 || protoPins.LockPath != "devenv.lock" || protoPins.ToolEntry != "devenv" ||
+			protoPins.LockSha256 != pins.LockSha256 {
+			t.Fatalf("wrong proto pins: %v", protoPins)
+		}
+		for _, selected := range [][]string{{"test-artifacts/proto.json"}, {"reviewed-records-v1", "test-artifacts/diagnostic.dump"}} {
+			own := protoCommand
+			own.RequestID = "proto-own"
+			own.Files = selected
+			if _, err := (fleet.LocalBinder{}).Bind(t.Context(), own); err != nil {
+				t.Fatalf("refused own proto path %q: %v", selected, err)
+			}
+		}
+		for _, selected := range [][]string{{"test-artifacts/repository.json"}, {"000001-stdout"}, {"000006-command"}} {
+			report := protoCommand
+			report.RequestID = "proto-report"
+			report.Files = selected
+			if req, err := (fleet.LocalBinder{}).Bind(t.Context(), report); err == nil || req != nil {
+				t.Fatalf("accepted repository report path %q under proto", selected)
+			}
+		}
+	})
 	t.Run("mismatch", func(t *testing.T) {
 		wrongs := [][]string{
 			{"go", "run", "./scripts/proofproject", "discover", "repository"},
-			{"go", "run", "./scripts/proofproject", "run", "proto"},
+			{"go", "run", "./scripts/proofproject", "run", "repositories"},
 			{"go", "run", "./scripts/proofproject", "run", "repository", "HEAD"},
 			{"go run ./scripts/proofproject run repository"},
 			run,
