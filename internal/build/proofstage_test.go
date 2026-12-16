@@ -237,3 +237,40 @@ func TestProofTaskStages(t *testing.T) {
 		}
 	})
 }
+
+func TestBaselineMissingClaimIsBlockedUntilProofArrives(t *testing.T) {
+	t.Parallel()
+	f := newPassFixture(t)
+	driver := &stagedTask{missing: enginehost.TaskBaseline}
+	f.runner.proofStages = enginehost.NewProofStages(driver)
+	pass := func() store.BuildPass { return f.runner.PassTasks(f.ctx, passEpic, []int64{1}) }
+	started := pass()
+	id := f.lastRun().id
+	if !started.Moved {
+		t.Fatal("red did not start")
+	}
+	if waiting := pass(); waiting.Moved || len(waiting.Tasks) != 1 || waiting.Tasks[0].Problem != "" ||
+		!strings.Contains(waiting.Tasks[0].Waiting, id) {
+		t.Fatalf("live run misreported: %+v", waiting)
+	}
+	f.addRun(id, StageRed, f.base, 1, evidence.VerdictFails)
+	got := pass()
+	if got.Moved || len(got.Tasks) != 1 || !strings.Contains(got.Tasks[0].Problem, "task-baseline missing claim") ||
+		!strings.Contains(got.Tasks[0].Problem, id) {
+		t.Fatalf("missing exact task evidence: %+v", got)
+	}
+	driver.missing = ""
+	if next := pass(); !next.Moved || next.Tasks[0].Problem != "" {
+		t.Fatalf("proof did not unblock task: %+v", next)
+	}
+}
+
+func TestOutstandingProofAlreadyHasAPlannerWake(t *testing.T) {
+	t.Parallel()
+	v := View{staged: true, proofWaiting: true}
+	v.Task.Build.Stage = StageGreen
+	action := Decide(v)
+	if action.Kind != ActNone || waitingFor(v, action) == "" {
+		t.Fatalf("an outstanding receiver must wait for its own planner handoff: %+v", action)
+	}
+}

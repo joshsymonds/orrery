@@ -2420,6 +2420,30 @@ CREATE TABLE proof_stage_progress (
         (request_id IS NOT NULL AND application_id IS NOT NULL AND verdict_id IS NOT NULL)),
     PRIMARY KEY (stage_key, obligation, revision)
 ) WITHOUT ROWID;
+CREATE TABLE build_blockages (
+    change_id TEXT NOT NULL REFERENCES epics(id) ON DELETE CASCADE,
+    task INTEGER NOT NULL,
+    position TEXT NOT NULL,
+    episode TEXT NOT NULL,
+    problem TEXT NOT NULL,
+    since INTEGER NOT NULL,
+    observed INTEGER NOT NULL,
+    attention TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY(change_id,task)
+) WITHOUT ROWID;
+CREATE TRIGGER build_block_moved AFTER UPDATE ON epic_tasks
+WHEN OLD.status <> NEW.status OR OLD.stage <> NEW.stage OR OLD.base <> NEW.base
+  OR OLD.generation <> NEW.generation OR OLD.proof_pos <> NEW.proof_pos
+  OR OLD.revision <> NEW.revision OR OLD.held <> NEW.held
+BEGIN
+    DELETE FROM build_blockages WHERE change_id=NEW.epic AND task=NEW.seq;
+END;
+CREATE TRIGGER build_block_resolved AFTER DELETE ON build_blockages
+BEGIN
+    UPDATE epic_triggers SET state='consumed'
+    WHERE epic=OLD.change_id AND id=OLD.episode AND state='pending'
+      AND NOT EXISTS (SELECT 1 FROM build_blockages WHERE change_id=OLD.change_id AND episode=OLD.episode);
+END;
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -2573,6 +2597,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (233,24
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (234,248,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (235,249,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (236,250,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (237,251,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (25,24,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (26,25,1);

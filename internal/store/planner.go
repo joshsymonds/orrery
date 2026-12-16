@@ -1132,19 +1132,24 @@ func pauseEpicAs(ctx context.Context, queries *sqlcgen.Queries, epic, source str
 }
 
 // FailTurn ends the running turn seq of epic as failed with reason, cut to TurnReasonMax bytes, and returns the
-// triggers it claimed to pending with turn 0, in one write. The same write adds the failure as a tell for the steerer
+// triggers it claimed to pending with turn 0, in one write. A turn solely for a blocked build under an active Plan reports
+// its failure to the Director. Otherwise the write adds a tell for the steerer
 // (TellSteerer), `planner turn <seq> failed: <reason>`, which the owner is told only while no steering session hears
 // the epic. A failed turn parks nothing, so the epic's next turn is claimed as any turn is. A turn that is not running,
 // or does not exist, is ErrTurnNotRunning and writes nothing.
 func (s *Store) FailTurn(ctx context.Context, epic string, turn int64, reason string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		stored := CapTurnText(reason)
-		if err := endTurn(ctx, queries, epic, turn, "failed", stored, at); err != nil {
-			return err
+		recovery, endErr := endUnavailableTurn(ctx, queries, epic, turn, "failed", stored, at)
+		if endErr != nil {
+			return endErr
 		}
 		// A turn that failed ran its planner past any limit, so a blind resume of the epic's probe rows made progress.
 		if clearErr := clearProbeBlind(ctx, queries, dueKindEpic, epic); clearErr != nil {
 			return clearErr
+		}
+		if recovery {
+			return nil
 		}
 		return insertTellTo(
 			ctx,
@@ -1166,8 +1171,9 @@ func (s *Store) FailTurn(ctx context.Context, epic string, turn int64, reason st
 // and writes nothing.
 func (s *Store) FreeTurn(ctx context.Context, epic string, turn int64, free TurnFree, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if err := endTurn(ctx, queries, epic, turn, "free", CapTurnText(free.Reason), at); err != nil {
-			return err
+		recovery, endErr := endUnavailableTurn(ctx, queries, epic, turn, "free", CapTurnText(free.Reason), at)
+		if endErr != nil {
+			return endErr
 		}
 		if resets, stores := storedResetsOf(free); stores {
 			if err := queries.SetEpicTurnResets(ctx, sqlcgen.SetEpicTurnResetsParams{
@@ -1188,6 +1194,9 @@ func (s *Store) FreeTurn(ctx context.Context, epic string, turn int64, free Turn
 		if err != nil || void {
 			return err
 		}
+		if recovery {
+			return setPark(ctx, queries, epic, CapTurnText(free.Park), ParkClassOrchestrator)
+		}
 		_, err = setParked(ctx, queries, epic, ParkClassOrchestrator, "", free.Park, at)
 		return err
 	})
@@ -1207,6 +1216,21 @@ func parkVoided(ctx context.Context, queries *sqlcgen.Queries, epic string, turn
 		return true, nil
 	}
 	return decided != nil && head.Parked != *decided, nil
+}
+
+// endUnavailableTurn checks the claimed triggers before releasing them.
+// It reports whether the Director owns the whole failure.
+func endUnavailableTurn(
+	ctx context.Context, q *sqlcgen.Queries, epic string, turn int64, state, reason string, at time.Time,
+) (bool, error) {
+	recovery, err := q.BuildRecoveryTurn(ctx, sqlcgen.BuildRecoveryTurnParams{Epic: epic, Turn: turn})
+	if err != nil {
+		return false, fmt.Errorf("read recovery turn: %w", err)
+	}
+	if notifyErr := plannerUnavailable(ctx, q, epic, turn, reason); notifyErr != nil {
+		return false, notifyErr
+	}
+	return recovery != 0, endTurn(ctx, q, epic, turn, state, reason, at)
 }
 
 // endTurn ends the running turn seq of epic as state with reason, ended at at, and returns the triggers the turn

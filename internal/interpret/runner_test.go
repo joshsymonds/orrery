@@ -73,9 +73,9 @@ type fakeBuilder struct {
 	passes []taskPass
 }
 
-func (b *fakeBuilder) PassTasks(_ context.Context, id string, seqs []int64) bool {
+func (b *fakeBuilder) PassTasks(_ context.Context, id string, seqs []int64) store.BuildPass {
 	b.passes = append(b.passes, taskPass{epic: id, seqs: seqs})
-	return false
+	return store.BuildPass{}
 }
 
 // parkCounter is the store a test wraps to count the epic parks the runner writes, and their reasons.

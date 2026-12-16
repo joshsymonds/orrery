@@ -26,6 +26,7 @@ import (
 
 // Store is the store a Runner reads and settles planner turns through. *store.Store satisfies it.
 type Store interface {
+	BuildPlannerUnavailable(ctx context.Context, id string, turn int64, reason string) error
 	PlanStates(ctx context.Context) ([]store.EpicPlanState, error)
 	ClaimTurn(ctx context.Context, epic string, at time.Time) (store.EpicTurn, error)
 	SetTurnStep(ctx context.Context, epic string, turn int64, step string) error
@@ -259,6 +260,17 @@ func (r *Runner) stopOffPass(ctx context.Context, epic, id string) {
 	}()
 }
 
+// reportUnavailable hands outstanding build evidence to the Director if
+// this pass cannot launch or resume the planner. Shutdown is recovered on boot.
+func (r *Runner) reportUnavailable(ctx context.Context, epic string, turn int64, cause error) {
+	if ctx.Err() != nil {
+		return
+	}
+	if err := r.store.BuildPlannerUnavailable(ctx, epic, turn, cause.Error()); err != nil {
+		r.logger.ErrorContext(ctx, "report blocked build without planner", "epic", epic, "err", err)
+	}
+}
+
 // claim claims a turn for epic. It returns false when no turn is claimed: an epic that is not claimable is left
 // quietly, and a claim that fails is logged.
 func (r *Runner) claim(ctx context.Context, epic string) (store.EpicTurn, bool) {
@@ -267,6 +279,7 @@ func (r *Runner) claim(ctx context.Context, epic string) (store.EpicTurn, bool) 
 		return store.EpicTurn{}, false
 	}
 	if err != nil {
+		r.reportUnavailable(ctx, epic, 0, err)
 		r.logger.ErrorContext(ctx, "claim planner turn", "epic", epic, "err", err)
 		return store.EpicTurn{}, false
 	}
@@ -487,6 +500,7 @@ func (r *Runner) recoverTurn(ctx context.Context, turn store.EpicTurn) {
 		return
 	}
 	if err != nil {
+		r.reportUnavailable(ctx, turn.Epic, turn.Seq, err)
 		r.logger.ErrorContext(ctx, "read step of running planner turn",
 			"epic", turn.Epic, "turn", turn.Seq, "step", id, "err", err)
 		return
@@ -500,6 +514,7 @@ func (r *Runner) recoverTurn(ctx context.Context, turn store.EpicTurn) {
 		return
 	}
 	if err = r.settle(ctx, turn.Epic, turn.Seq, id, row); err != nil {
+		r.reportUnavailable(ctx, turn.Epic, turn.Seq, err)
 		r.logger.ErrorContext(ctx, "settle planner turn", "epic", turn.Epic, "turn", turn.Seq, "err", err)
 	}
 }
@@ -530,6 +545,7 @@ func (r *Runner) restart(ctx context.Context, turn store.EpicTurn) {
 // reports false, after logging, when the step is not recorded; the turn then stays running for the next start.
 func (r *Runner) recordFound(ctx context.Context, epic string, seq int64, id string, row store.StepRow) bool {
 	if err := r.recordStep(ctx, epic, seq, id); err != nil {
+		r.reportUnavailable(ctx, epic, seq, err)
 		r.logger.ErrorContext(ctx, "record step of running planner turn",
 			"epic", epic, "turn", seq, "step", id, "err", err)
 		return false
@@ -555,6 +571,7 @@ func (r *Runner) finish(ctx context.Context, epic string, seq int64, id string) 
 		return
 	}
 	if err := r.settle(ctx, epic, seq, id, ended); err != nil {
+		r.reportUnavailable(ctx, epic, seq, err)
 		r.logger.ErrorContext(ctx, "settle planner turn", "epic", epic, "turn", seq, "err", err)
 	}
 }

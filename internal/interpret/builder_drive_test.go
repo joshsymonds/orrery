@@ -24,7 +24,7 @@ type driveBuilder struct {
 }
 
 // PassTasks records the call, reads the branch tip when tip is set, and reports the call's move.
-func (b *driveBuilder) PassTasks(ctx context.Context, id string, _ []int64) bool {
+func (b *driveBuilder) PassTasks(ctx context.Context, id string, _ []int64) store.BuildPass {
 	b.mu.Lock()
 	b.calls++
 	call := b.calls
@@ -38,7 +38,7 @@ func (b *driveBuilder) PassTasks(ctx context.Context, id string, _ []int64) bool
 	if b.tipErr == nil {
 		b.tipErr = tipErr
 	}
-	return call <= len(b.moves) && b.moves[call-1]
+	return store.BuildPass{Moved: call <= len(b.moves) && b.moves[call-1]}
 }
 
 // state returns how many times the builder was called, and the first error its branch-tip reads returned.

@@ -77,7 +77,7 @@ func (b *stuckBook) settle(epic string, seq int64, build store.TaskBuild) (stuck
 		b.earlier = map[stuckKey][]stuckFailure{}
 	}
 	b.earlier[key] = append(b.earlier[key], failure)
-	return stuckFailure{}, false
+	return failure, false
 }
 
 // forget drops what the book holds for task seq of epic, whose build has moved.
@@ -107,11 +107,14 @@ func (r *Runner) failed(ctx context.Context, epic string, seq int64, action stri
 // making no progress: a
 // pass would only take the action again. The task then parks held parked with a planner park whose reason names the
 // action and its error, so the planner is woken to decide what to do, and the task waits for it.
-func (r *Runner) afterAction(ctx context.Context, epic store.ChangeRow, view View) {
+func (r *Runner) afterAction(ctx context.Context, epic store.ChangeRow, view View) string {
 	seq, from := view.Task.Seq, view.Task.Build
 	failure, stuck := r.stuck.settle(epic.ID, seq, from)
 	if !stuck {
-		return
+		if failure.err != "" {
+			return failure.action + ": " + failure.err
+		}
+		return ""
 	}
 	next := from
 	next.Held = HeldParked
@@ -119,4 +122,5 @@ func (r *Runner) afterAction(ctx context.Context, epic store.ChangeRow, view Vie
 		taskLabel(seq), failure.action, failure.err)
 	r.written(ctx, epic.ID, seq, "park task that makes no progress",
 		r.store.ParkTask(ctx, epic.ID, seq, from, next, store.ParkClassTask, reason, r.now()))
+	return reason
 }
