@@ -214,11 +214,28 @@ func (driver *runDriver) receive(ctx context.Context, owner proof.Ownership, rec
 		return err
 	}
 	applied, err := driver.apply(ctx, req)
-	if err != nil || applied.GetState() != proofIntact {
+	if err != nil {
 		return err
 	}
-	if !proto.Equal(applied.GetResult().GetApplicability().GetReceiver(), owner.Receiver) ||
-		!slices.Equal(applied.GetResult().GetApplicability().ObservationIds, []string{rec.Id}) {
+	app := applied.GetResult().GetApplicability()
+	if applied.GetState() == proofMissing && driver.auth.Access.Stage.Stage == TaskBaseline {
+		if !proto.Equal(app.GetReceiver(), owner.Receiver) || applied.RequestId != req.Id ||
+			!slices.Equal(app.GetRemainingObligationIds(), []string{owner.Obligation.GetId()}) {
+			return proof.ErrIntegrity
+		}
+		// The first delivery precedes recovery and physical completion. Only
+		// the post-completion delivery (also run on resume) can report a gap.
+		if driver.work.Completed != nil {
+			return &baselineRefusalError{key: driver.auth.Access.Stage, obligation: owner.Receiver.Obligation,
+				result: applied.Id, reason: applied.Reason}
+		}
+		return nil
+	}
+	if applied.GetState() != proofIntact {
+		return nil
+	}
+	if !proto.Equal(app.GetReceiver(), owner.Receiver) ||
+		!slices.Equal(app.GetObservationIds(), []string{rec.Id}) {
 		return proof.ErrIntegrity
 	}
 	return driver.review(ctx, owner, rec, applied)
@@ -242,7 +259,13 @@ func (driver *runDriver) applicationRequest(owner proof.Ownership, rec *proof.Re
 			Members: []string{exp.Member},
 		},
 	}
-	req := driver.record(id, "Judge this member independently for the receiving obligation.", owner.Receiver)
+	reason := "Judge this member independently for the receiving obligation."
+	if driver.auth.Access.Stage.Stage == TaskBaseline {
+		reason += " This is the initial pre-fix measurement. Scope.base identifies the agreement. " +
+			"Scope.candidate is the task's execution base. Check the observed checkout against that revision. " +
+			"Judge whether the observation applies here, independently of whether the assertion already holds."
+	}
+	req := driver.record(id, reason, owner.Receiver)
 	req.Payload = &v1.ProofRecord_Request_{
 		Request: &v1.ProofRecord_Request{
 			Receiver:  owner.Receiver,

@@ -336,6 +336,9 @@ func missingBaseline(t *testing.T, moved bool) {
 
 	// Re-enter from the store with a fresh runner. No kick or clock advance.
 	replayed := b.pass(t)
+	if replayed.Build.Held != build.HeldParked || replayed.Park.Class != store.ParkClassTask {
+		t.Fatalf("expected a task-local planner park on replay, got %+v", replayed.Build)
+	}
 	if b.launches != 1 || len(b.build.starts) != 1 || len(b.build.steps) != 0 || replayed.ProofRed() != nil {
 		t.Fatalf("refusal replay launched work or credited proof: launches %d, starts %v, steps %v, build %+v",
 			b.launches, b.build.starts, b.build.steps, replayed.Build)
@@ -349,7 +352,27 @@ func missingBaseline(t *testing.T, moved bool) {
 		!strings.Contains(triggers[0].Cause, baselineGap) || !strings.Contains(triggers[0].Cause, result.Id) {
 		t.Fatalf("want one actionable planner handoff, got %+v, error %v", triggers, err)
 	}
-	b.resumeWriter(t, turn.Seq, task)
+	if moved {
+		b.resumeWriter(t, turn.Seq, task)
+		return
+	}
+	services.Application = enginehost.ProofApplicability{
+		Store:    b.st,
+		Resolver: b.activationPlacement,
+		Model:    b.activationPlacement,
+	}
+	b.takeAction(t, turn.Seq, store.EpicActionInput{
+		Kind: store.ActionRetryTask, Task: task.Seq, Reason: "Collect a fresh report after restoring the input",
+	})
+	b.pass(t)
+	if len(b.build.starts) != 2 || b.build.starts[1] == id || len(b.build.steps) != 0 {
+		t.Fatalf("retry did not start a fresh red: %+v", b.build.starts)
+	}
+	b.finishCapture(t, b.build.starts[1])
+	retried := b.pass(t)
+	if b.launches != 2 || retried.Build.RedRun != b.build.starts[1] || len(b.build.steps) != 1 {
+		t.Fatalf("retry did not remeasure and start a writer: %+v", retried.Build)
+	}
 }
 
 // The planner decides how to recover. Script the supported send_back action
@@ -389,7 +412,13 @@ func TestProductionTaskBaselineCheckingVersion(t *testing.T) {
 	b := newBaselineFixture(t, baselineSetup{moveBase: true})
 	before := b.pass(t)
 	b.finishCapture(t, b.build.starts[0])
-	if err := b.st.KickEpic(ctx, b.change, "revise the proof", store.Maker{By: store.MakerOwner}, routingNow()); err != nil {
+	if err := b.st.KickEpic(
+		ctx,
+		b.change,
+		"revise the proof",
+		store.Maker{By: store.MakerOwner},
+		routingNow(),
+	); err != nil {
 		t.Fatal(err)
 	}
 	turn, err := b.st.ClaimTurn(ctx, b.change, routingNow())
@@ -421,7 +450,13 @@ func TestProductionTaskBaselineCheckingVersion(t *testing.T) {
 	}
 }
 
-func checkBaselineAuthority(t *testing.T, b *baselineFixture, task store.ChangeTask, version int64, item evidence.Item) {
+func checkBaselineAuthority(
+	t *testing.T,
+	b *baselineFixture,
+	task store.ChangeTask,
+	version int64,
+	item evidence.Item,
+) {
 	t.Helper()
 	row, err := b.st.Epic(t.Context(), b.change)
 	if err != nil {

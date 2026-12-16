@@ -419,3 +419,73 @@ func TestRecoveryHistory(t *testing.T) {
 		t.Fatal("repeated identical diagnostics", history)
 	}
 }
+
+func TestBaselineRefusalDelivery(t *testing.T) {
+	t.Parallel()
+	p := newProofReplay()
+	p.auth.Access.Stage.Stage = TaskBaseline
+	driver := runDriver{host: p.host, work: p.work, auth: p.auth}
+	owner := p.work.Owners[0]
+	owner.Receiver.Obligation = "tests"
+	req, err := driver.applicationRequest(owner, p.work.Observations[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &v1.ProofRecord_Applied{Receiver: owner.Receiver, RemainingObligationIds: []string{owner.Obligation.Id}}
+	result := &proof.Record{
+		Id: req.Id + "/applied", RequestId: req.Id, State: proofMissing, Reason: "absent member",
+		Payload: &v1.ProofRecord_Result_{Result: &v1.ProofRecord_Result{
+			Operation: &v1.ProofRecord_Result_Applicability{Applicability: app},
+		}},
+	}
+	p.filed[req.Id] = result
+	// The first delivery still has to let the run settle and review its sibling.
+	driver.work.Completed = nil
+	if err = driver.deliver(t.Context()); err != nil || len(p.filed) != 3 {
+		t.Fatalf("refusal interrupted delivery before completion: %v, records %d", err, len(p.filed))
+	}
+	driver.work.Completed = p.work.Completed
+	var gap *baselineRefusalError
+	if err = driver.deliver(t.Context()); !errors.As(err, &gap) || gap.result != result.Id {
+		t.Fatalf("completed refusal lost: %v", err)
+	}
+	app.Receiver = p.work.Owners[1].Receiver
+	if err = driver.deliver(t.Context()); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("accepted another receiver's refusal: %v", err)
+	}
+	app.Receiver = owner.Receiver
+	app.RemainingObligationIds = []string{"other"}
+	if err = driver.deliver(t.Context()); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("accepted a different obligation: %v", err)
+	}
+}
+
+func TestBaselineRefusalAfterReplacement(t *testing.T) {
+	t.Parallel()
+	activation, err := proof.FreezeActivation(proof.ActivationSpec{Actor: "driver", Authority: "pin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := proof.StageKey{Activation: activation, Stage: TaskBaseline}
+	first := &baselineRefusalError{key: key, obligation: "first"}
+	second := &baselineRefusalError{key: key, obligation: "second"}
+	var gaps []*baselineRefusalError
+	if !collectBaselineRefusals(errors.Join(first, second), key, &gaps) {
+		t.Fatal("lost joined refusals")
+	}
+	verdict := &v1.ProofRecord_Verdict{Outcome: proofIntact}
+	rows := []proof.StageProgress{{
+		Key: key, Obligation: "first", Revision: 1, Disposition: proof.Settled,
+		RequestID: "replacement", ApplicationID: "applies", VerdictID: "review",
+		Verdicts: &v1.ProofRecord_Verdicts{Execution: verdict, Assertion: verdict},
+	}}
+	if unresolvedBaseline(gaps, []string{"first"}, rows) != nil ||
+		unresolvedBaseline(gaps, []string{"first", "second"}, rows) != second {
+		t.Fatal("the replacement should settle only its own obligation")
+	}
+	for _, cause := range []error{proof.ErrStale, proof.ErrUnavailable, context.Canceled} {
+		if collectBaselineRefusals(errors.Join(first, cause), key, &gaps) {
+			t.Fatalf("masked %v with a refusal", cause)
+		}
+	}
+}

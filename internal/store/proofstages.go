@@ -525,12 +525,9 @@ func (g *proofGraph) taskSnapshot(ctx context.Context, row sqlcgen.EpicTask, spe
 	if err != nil {
 		return err
 	}
-	if task.Version != spec.TaskVersion || int(*spec.Slot) > len(task.AdditionalEvidence) {
-		return proof.ErrStale
-	}
-	g.owner.item = task.Evidence
-	if slot := int(*spec.Slot); slot > 0 {
-		g.owner.item = task.AdditionalEvidence[slot-1]
+	g.owner.item, err = task.StageEvidence(spec.TaskStage, spec.TaskVersion, spec.Slot)
+	if err != nil {
+		return err
 	}
 	if spec.TaskStage != "" {
 		if runErr := g.taskEvidence(ctx, row, task, spec); runErr != nil {
@@ -538,6 +535,29 @@ func (g *proofGraph) taskSnapshot(ctx context.Context, row sqlcgen.EpicTask, spe
 		}
 	}
 	return g.owner.freezeRows(row.Base, row.Revision, row.Refs, row.Batch, task.Evidence, task.AdditionalEvidence)
+}
+
+// StageEvidence selects the same version and slot for discovery, execution and
+// the store's authority check. Only the active red unit measures a proposed
+// version. Its evidence does not become the task's until the version settles.
+func (task ChangeTask) StageEvidence(stage string, version int64, slot *uint32) (evidence.Item, error) {
+	if slot == nil || int(*slot) > len(task.AdditionalEvidence) {
+		return evidence.Item{}, proof.ErrStale
+	}
+	if checking, ok := task.Checking(); ok && stage == baselineStage {
+		if task.Build.Stage != evidence.PhaseRed || int64(*slot) != task.Build.ProofPos ||
+			version != checking.Version {
+			return evidence.Item{}, proof.ErrStale
+		}
+		return task.RunItem(evidence.PhaseRed), nil
+	}
+	if task.Version != version {
+		return evidence.Item{}, proof.ErrStale
+	}
+	if *slot > 0 {
+		return task.AdditionalEvidence[*slot-1], nil
+	}
+	return task.Evidence, nil
 }
 
 // PrepareStage registers the exact lifecycle receiver without publishing its candidate.

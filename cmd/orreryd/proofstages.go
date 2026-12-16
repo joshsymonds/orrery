@@ -135,16 +135,12 @@ func taskLinks(epic store.ChangeRow, req enginehost.TaskProofRequest) ([]string,
 		if fmt.Sprintf("T%d", task.Seq) != req.Task {
 			continue
 		}
-		if req.Slot == nil || task.Version != req.Version || task.Generation != req.Generation ||
-			int(*req.Slot) > len(task.AdditionalEvidence) {
+		item, err := task.StageEvidence(req.Stage, req.Version, req.Slot)
+		if err != nil || task.Generation != req.Generation {
 			return nil, proof.ErrStale
 		}
 		if req.Stage == enginehost.TaskGate {
 			return nil, nil
-		}
-		item := task.Evidence
-		if slot := int(*req.Slot); slot > 0 {
-			item = task.AdditionalEvidence[slot-1]
 		}
 		if !evidence.Current(item, req.Item) {
 			return nil, proof.ErrStale
@@ -726,13 +722,12 @@ func stageItem(epic store.ChangeRow, spec proof.ActivationSpec) (evidence.Item, 
 		if fmt.Sprintf("T%d", task.Seq) != spec.Task {
 			continue
 		}
-		if spec.Slot == nil || int(*spec.Slot) > len(task.AdditionalEvidence) || task.Version != spec.TaskVersion ||
-			task.Generation != spec.Generation {
+		if task.Generation != spec.Generation {
 			return evidence.Item{}, proof.ErrStale
 		}
-		item := task.Evidence
-		if slot := int(*spec.Slot); slot > 0 {
-			item = task.AdditionalEvidence[slot-1]
+		item, err := task.StageEvidence(spec.TaskStage, spec.TaskVersion, spec.Slot)
+		if err != nil {
+			return evidence.Item{}, fmt.Errorf("stage evidence: %w", err)
 		}
 		return item, nil
 	}

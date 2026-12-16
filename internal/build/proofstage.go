@@ -102,6 +102,12 @@ func (r *Runner) assessTaskProof(
 	}
 	if req.Stage == enginehost.TaskBaseline {
 		if _, err := r.proofStages.RequireTaskProof(ctx, req, plan); err != nil {
+			if errors.Is(err, enginehost.ErrBaselineRefused) && ctx.Err() == nil {
+				view.proofFailure = fmt.Sprintf("%s red run %s at %s: %v. "+
+					"retry_task takes a fresh measurement. change_approach can revise the proof. "+
+					"send_back reopens implementation and retains the earlier observations.", req.Task, id, req.Base, err)
+				return nil
+			}
 			return fmt.Errorf("baseline %s: %w", id, err)
 		}
 		return nil
