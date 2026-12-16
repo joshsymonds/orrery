@@ -171,6 +171,9 @@ type OwnerService struct {
 	host    fleet.Authority
 	pins    fleet.ExecutionPins
 	busy    *gateBusy
+	// activity is nil unless the destination was given an activity owner.
+	// A nil owner refuses every activity exclusion call.
+	activity *ActivityOwner
 }
 
 func copyPins(pins fleet.ExecutionPins) fleet.ExecutionPins {
