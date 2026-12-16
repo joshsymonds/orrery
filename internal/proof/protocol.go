@@ -133,6 +133,14 @@ type Authorizer interface {
 	AuthorizeProof(context.Context, Principal, *v1.ProofRecord_Scope, *v1.ProofRecord_Output) error
 }
 
+// ScopeAuthorizer is an Authorizer whose answer does not depend on the output. A write verifying an observation asks it
+// once for the scope rather than once per output; every output's content is still checked. Implement it only for a
+// policy that ignores the output.
+type ScopeAuthorizer interface {
+	Authorizer
+	AuthorizeProofScope(context.Context, Principal, *v1.ProofRecord_Scope) error
+}
+
 // Access is injected by the service on each request, never serialized.
 type Access struct {
 	// PromptSession binds tokens issued during trusted prompt preparation to

@@ -163,10 +163,20 @@ func (s *proofService) access(ctx context.Context, header http.Header) (proof.Ac
 	return proof.Access{Principal: proof.Principal{Kind: "session", ID: session}, Authorizer: s}, nil
 }
 
+var _ proof.ScopeAuthorizer = (*proofService)(nil)
+
 // AuthorizeProof checks the resolved execution, not a project prefix or an id from the request. The reader and
 // artifact guard match output to the observation; the same scope permission applies to metadata and bytes.
 func (s *proofService) AuthorizeProof(
 	ctx context.Context, principal proof.Principal, scope *v1.ProofRecord_Scope, _ *v1.ProofRecord_Output,
+) error {
+	return s.AuthorizeProofScope(ctx, principal, scope)
+}
+
+// AuthorizeProofScope is AuthorizeProof for the scope alone. Its answer ignores the output, so a write can ask it
+// once for an observation's scope.
+func (s *proofService) AuthorizeProofScope(
+	ctx context.Context, principal proof.Principal, scope *v1.ProofRecord_Scope,
 ) error {
 	if principal.ID == "" || scope.GetChange() == "" {
 		return proof.ErrForbidden

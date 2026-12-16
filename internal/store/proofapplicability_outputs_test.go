@@ -249,3 +249,89 @@ func TestLinkedOutputDuplicates(t *testing.T) {
 		t.Fatalf("indexed differing duplicate accepted: %v", err)
 	}
 }
+
+// askPolicy is traceAccess that counts the output questions a write asks it, and those asked without the write's
+// transaction. A policy consulted from a write must read through the writer, or it waits for a reader connection.
+type askPolicy struct {
+	traceAccess
+	store   *Store
+	outputs int
+	unbound int
+}
+
+func (p *askPolicy) AuthorizeProof(
+	ctx context.Context,
+	principal proof.Principal,
+	scope *proofScope,
+	out *proofOutput,
+) error {
+	if out != nil {
+		p.outputs++
+	}
+	if p.store.proofTx(ctx) == nil {
+		p.unbound++
+	}
+	return p.traceAccess.AuthorizeProof(ctx, principal, scope, out)
+}
+
+// scopePolicy is askPolicy for a policy whose answer ignores the output, which the write may ask once for the scope.
+type scopePolicy struct {
+	askPolicy
+	scopes int
+}
+
+func (p *scopePolicy) AuthorizeProofScope(ctx context.Context, principal proof.Principal, scope *proofScope) error {
+	p.scopes++
+	if p.store.proofTx(ctx) == nil {
+		p.unbound++
+	}
+	return p.traceAccess.AuthorizeProof(ctx, principal, scope, nil)
+}
+
+// A write that verifies an observation asks a policy that ignores outputs about the observation's scope a fixed number of
+// times, however many outputs it cites. Each output is still checked for its content.
+func TestProofApplicationVerifyAuthorizesScopeOnce(t *testing.T) {
+	asked := func(n int) *scopePolicy {
+		t.Helper()
+		f, in := manyOutputFixture(t, n)
+		prepareApplication(t, f, in)
+		policy := &scopePolicy{askPolicy: askPolicy{store: f.store}}
+		access := proof.Access{Principal: proof.Principal{Kind: "session", ID: "reader"}, Authorizer: policy}
+		if _, err := f.store.AppendAuthorizedProofs(t.Context(), access, in); err != nil {
+			t.Fatalf("%d outputs: %v", n, err)
+		}
+		return policy
+	}
+	one, many := asked(1), asked(24)
+	t.Logf("scope questions in the write: %d for 1 output, %d for 24", one.scopes, many.scopes)
+	if one.scopes == 0 || many.scopes != one.scopes {
+		t.Fatalf(
+			"scope asked %d times for 1 output and %d for 24, want the same nonzero count",
+			one.scopes,
+			many.scopes,
+		)
+	}
+	if many.outputs != 0 {
+		t.Fatalf("policy ignoring outputs was asked %d output questions for 24 outputs", many.outputs)
+	}
+	if one.unbound+many.unbound != 0 {
+		t.Fatalf("policy asked outside the write's transaction: %d for 1 output, %d for 24", one.unbound, many.unbound)
+	}
+}
+
+// Every output question a write verifies is asked through the write's transaction.
+func TestProofApplicationVerifyBindsWriter(t *testing.T) {
+	f, in := manyOutputFixture(t, 6)
+	prepareApplication(t, f, in)
+	policy := &askPolicy{store: f.store}
+	access := proof.Access{Principal: proof.Principal{Kind: "session", ID: "reader"}, Authorizer: policy}
+	if _, err := f.store.AppendAuthorizedProofs(t.Context(), access, in); err != nil {
+		t.Fatal(err)
+	}
+	if policy.outputs < 6 {
+		t.Fatalf("outputs authorized: %d, want at least 6", policy.outputs)
+	}
+	if policy.unbound != 0 {
+		t.Fatalf("%d authorizations ran outside the write's transaction", policy.unbound)
+	}
+}
