@@ -366,6 +366,7 @@ func (h *sessionHost) daemonFleetPorts(
 		ports.sessions = h.manager
 	}
 	h.fleetEvidence = ports.evidence
+	h.reviewed = ports.reviewed
 	return ports
 }
 

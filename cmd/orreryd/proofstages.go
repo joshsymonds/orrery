@@ -68,6 +68,8 @@ func (h *sessionHost) installProofStages(st *store.Store, hosts hostexec.Hosts, 
 	driver.Inventory = func() proof.StageDiscovery { return &enginehost.RecipeInventory{Prepare: service.prepareProject} }
 	service.driver = driver
 	service.StageDecisions, service.StageScheduling = driver, driver
+	// The fleet's reviewed source gets the coordinator only once the stages are complete. A nil source installs nothing.
+	h.reviewed.install(h.proofRuns)
 }
 
 func (p *productionStages) CheckStagePolicy(_ context.Context, policy proof.StagePolicy) error {
