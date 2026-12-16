@@ -484,7 +484,7 @@ test("DesktopTabs cycles in strip order only in the active desktop window", asyn
   assert.ok(!key("Tab",{...ctrl,isComposing:true}));
   assert.ok(!key("{",{shiftKey:true}));
   assert.ok(!key("}",{...meta,ctrlKey:true}));
-  assert.ok(!key("t",ctrl));
+  assert.ok(!key("t",{...ctrl,altKey:true}));
   key("Tab",ctrl,true);
   act(() => root.querySelector<HTMLButtonElement>('[aria-label="Window menu"]')!.click());
   assert.ok(!key("Tab",ctrl));
@@ -499,6 +499,19 @@ test("DesktopTabs cycles in strip order only in the active desktop window", asyn
   assert.equal(selected(),pin.id);
   act(() => emit({...event,kind:"activated"}));
   await cycle("Tab",ctrl,first.id);
+  await cycle("w",ctrl,pin.id);
+  assert.equal(state.windows[0].recent[0].id, first.id);
+  await cycle("T",{...ctrl,shiftKey:true},first.id);
+  assert.equal(state.windows[0].recent.length, 0);
+  await act(async () => {
+    assert.ok(key("t",ctrl));
+    await flushBridge();
+  });
+  const inbox = state.windows[0].tabs.at(-1)!;
+  assert.equal(selected(), inbox.id);
+  assert.equal(inbox.panes[0].target.kind, "inbox");
+  await cycle("w",{metaKey:true},first.id);
+  await cycle("T",meta,inbox.id);
 });
 
 test("An ordinary Inbox jumps to an open conversation with its original draft and color", async () => {
@@ -601,6 +614,15 @@ test("DesktopTabs separate unread activity from waiting on either side of a spli
   await draw();
   assert.equal(status(), "Unread activity");
   assertNone(root.querySelector("[data-waiting]"));
+  rows[0].state = "stopped";
+  await draw();
+  assert.equal(status(), "Stopped · Unread activity");
+  assert.ok(root.querySelector("[data-tab][data-stopped][data-unread]"));
+  rows[0].unseen = false;
+  await draw();
+  assert.equal(status(), "Stopped");
+  rows[0].unseen = true;
+  rows[0].state = "working";
   rows[1].state = "waiting";
   rows[1].question = JSON.stringify({questions:[{question:"Which build?"}]});
   await draw();

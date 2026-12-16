@@ -3,6 +3,9 @@ package io.github.joshsymonds.orrery.ui
 /** A tool in plain words, and whether it is a wait on background work. */
 data class ToolWords(val text: String, val background: Boolean)
 
+internal fun toolLabel(name: String): String =
+    if (name.equals("commandExecution", ignoreCase = true)) "Shell" else name
+
 private val waiting = ToolWords("waiting on background work", background = true)
 
 private val wordsByShortName: Map<String, ToolWords> = mapOf(
@@ -32,6 +35,7 @@ private val wordsByShortName: Map<String, ToolWords> = mapOf(
  */
 fun toolWords(name: String): ToolWords {
     val shortName = name.substringAfterLast("__")
+    if (toolLabel(shortName) == "Shell") return wordsByShortName.getValue("Bash")
     return wordsByShortName[shortName] ?: ToolWords(shortName, background = false)
 }
 
@@ -118,7 +122,7 @@ internal fun compactToolOf(tool: String, input: String): CompactTool? {
 }
 
 /** The name a call's line shows: its compact name for a design's or a contract's tool, else the tool as it is named. */
-internal fun shownNameOf(call: ToolCall): String = compactToolOf(call.name, call.input)?.name ?: call.name
+internal fun shownNameOf(call: ToolCall): String = compactToolOf(call.name, call.input)?.name ?: toolLabel(call.name)
 
 /** The input a call's line shows and the find searches: its compact words for a design's or a contract's tool. */
 internal fun shownInputOf(call: ToolCall): String = compactToolOf(call.name, call.input)?.words ?: call.input

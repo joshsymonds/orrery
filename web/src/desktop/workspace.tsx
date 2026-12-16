@@ -1,3 +1,4 @@
+import { strip, syncTabs } from "./sync";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { App } from "../app";
@@ -141,6 +142,15 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
     };
   }, [controls]);
   const saved = snapshot?.windows.find(win => win.id === bridge.scope.window);
+  const sync = useRef<ReturnType<typeof syncTabs>>();
+  useLayoutEffect(() => {
+    if (!session.tabs) return;
+    const subscription = syncTabs(session.tabs, bridge.scope.window, controls, () => latest.current);
+    sync.current = subscription;
+    return () => { subscription.stop(); sync.current = undefined; };
+  }, [controls, session.tabs]);
+  const layout = useMemo(() => saved && JSON.stringify(strip(saved)), [saved]);
+  useLayoutEffect(() => { if (layout) sync.current?.changed(); }, [layout, controls]);
   // Only the pane renderer needs a selected view. The strip, host, recent
   // list and incoming transfers all see the actual empty window.
   const empty = saved?.tabs.length === 0;

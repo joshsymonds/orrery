@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package orrery.v1;
+
+// One ordered strip per authenticated login. Send only the layout. Drafts,
+// reading positions, focus and recently closed tabs stay on the device.
+service Tabs {
+  rpc Sync(TabsSyncRequest) returns (TabsSyncResponse);
+}
+
+message TabTarget {
+  string session = 1;
+  string host = 2;
+  string pane = 3;
+  bool inbox = 4;
+}
+
+message SharedTab {
+  string id = 1;
+  repeated TabTarget targets = 2;
+  string label = 3;
+  string accent = 4;
+  bool pinned = 5;
+  string window = 6;
+}
+
+message TabsSyncRequest {
+  // Last applied view and current view. Only differences are edits, so a
+  // stale reader cannot resurrect a closed tab or discard a concurrent open.
+  repeated SharedTab before = 1;
+  repeated SharedTab after = 2;
+  bool initial = 3;
+}
+
+message TabsSyncResponse {
+  repeated SharedTab tabs = 1;
+}

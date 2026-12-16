@@ -933,6 +933,8 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 	cfg.Picker = servePickerConfig(tmux, getenv)
 	cfg.ReportInput = inputReporter(opts.daemonSocket, getenv)
 	cfg.Web = webui.FS()
+	statePath, _ := store.Path(getenv) // Already resolved by openServeStores.
+	cfg.TabDir = filepath.Join(filepath.Dir(statePath), "tabs")
 	cfg.Ledger = serveUsageLedger(getenv)
 	cfg.Logger = slog.New(slog.NewTextHandler(stderr, nil))
 	handler, err := server.New(cfg)

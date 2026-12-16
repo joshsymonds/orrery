@@ -1,3 +1,5 @@
+import type { Client } from "@connectrpc/connect";
+import type { Tabs } from "../gen/orrery/v1/tabs_pb";
 import { createContext, type ComponentChildren } from "preact";
 import type { WriteOutcome } from "../accountswrite";
 import type { SendOutcome } from "../actions";
@@ -16,6 +18,7 @@ export interface MagnumProviders {
   work?: (route: MagnumRoute, pane: Pane) => ComponentChildren;
 }
 export interface DesktopSession {
+  tabs?: Client<typeof Tabs>;
   bridge: DesktopBridge;
   restore?: RestoreConversation;
   magnum?: MagnumProviders;

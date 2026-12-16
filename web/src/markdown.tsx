@@ -47,10 +47,34 @@ export function Markdown({
   return <>{tokens === null ? markedText(text, 0, marks) : blocks(tokens, 0, walk)}</>;
 }
 
+// Match before Markdown consumes TeX escapes and subscripts. Marked consumes
+// code fences and code spans itself, so their contents never reach these hooks.
+const display = /^(?: {0,3})(?:\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]|\[[ \t]*\n([\s\S]*?)\n[ \t]*\])[ \t]*(?:\n|$)/;
+const inline = /^(?:\\\((.+?)\\\)|\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<!\s)\$(?![\d$]))/;
+
+function equation(src: string) {
+  const match = display.exec(src);
+  if (!match) return;
+  const text = (match[1] ?? match[2] ?? match[3]).trim();
+  if (!text || /^(?: {0,3})(?:~{3,}|\x60{3,})/m.test(text)) return;
+  if (match[3] && !/\\[a-zA-Z]+|\^|_\{/.test(text)) return;
+  return {type:"code", lang:"math", raw:match[0], text};
+}
+
+function formula(src: string) {
+  const match = inline.exec(src);
+  if (!match) return;
+  return {type:"formula", raw:match[0], text:match[1] ?? match[2]};
+}
+
 // lex returns marked's tokens for text, or null when the lexer throws on it. Only the lex call is guarded.
 function lex(text: string): Token[] | null {
   try {
-    return new Lexer({ gfm: true, breaks: true }).lex(text);
+    return new Lexer({ gfm: true, breaks: true, extensions: {
+      renderers:{}, childTokens:{}, block:[equation], inline:[formula],
+      startBlock:[src => src.search(/\n {0,3}(?:\$\$|\\\[|\[[ \t]*\n)/)],
+      startInline:[src => src.search(/\$|\\\(/)],
+    } }).lex(text);
   } catch {
     return null;
   }
@@ -81,7 +105,9 @@ function block(token: Token, depth: number, walk: Walk): ComponentChildren {
       return <Tag>{phrases(token.tokens, depth + 1, walk)}</Tag>;
     }
     case "code": {
-      const diagram = token.lang?.split(/\s/, 1)[0].toLowerCase() === "mermaid";
+      const language = token.lang?.split(/\s/, 1)[0].toLowerCase();
+      const diagram = language === "mermaid";
+      const math = ["math", "latex", "tex"].includes(language ?? "");
       const match = walk.marks?.ranges.some(([start, end]) => start < walk.at + token.text.length && end > walk.at);
       const source = (
         <pre>
@@ -90,8 +116,8 @@ function block(token: Token, depth: number, walk: Walk): ComponentChildren {
       );
       return (
         <div class="code-block">
-          <CopyButton text={token.text} label={diagram ? "Copy diagram" : "Copy code"} />
-          {diagram && !walk.live && !match ? <Diagram key={token.text} text={token.text} source={source} /> : source}
+          <CopyButton text={token.text} label={diagram ? "Copy diagram" : math ? "Copy equation" : "Copy code"} />
+          {(diagram || math) && !walk.live && !match ? <Diagram math={math} key={language + token.text} text={token.text} source={source} /> : source}
         </div>
       );
     }
@@ -147,6 +173,11 @@ function phrase(token: Token, depth: number, walk: Walk): ComponentChildren {
       return leaf(token.raw, walk);
     case "escape":
       return leaf(token.text, walk);
+    case "formula": {
+      const match = walk.marks?.ranges.some(([start, end]) => start < walk.at + token.raw.length && end > walk.at);
+      const source = leaf(token.raw, walk);
+      return walk.live || match ? source : <Diagram math inline key={token.raw} text={token.text} source={source} />;
+    }
     case "codespan":
       return <code>{leaf(token.text, walk)}</code>;
     case "em":
@@ -279,7 +310,10 @@ function lines(parts: string[]): string {
 
 // Source is also the fallback while loading, on a parse error, and when Find
 // needs to reveal a match. Only the isolated frame ever handles generated SVG.
-function Diagram({ text, source }: { text: string; source: ComponentChildren }) {
+function Diagram({ text, source, math = false, inline = false }: {
+  text: string; source: ComponentChildren; math?: boolean; inline?: boolean;
+}) {
+  const [width, setWidth] = useState(0);
   const [height, setHeight] = useState(0);
   const port = useRef<MessagePort | null>(null);
   useEffect(() => () => port.current?.close(), []);
@@ -288,8 +322,9 @@ function Diagram({ text, source }: { text: string; source: ComponentChildren }) 
     const { port1, port2 } = new MessageChannel();
     port.current = port1;
     port1.onmessage = ({ data }) => {
-      const size = Number(data);
-      if (Number.isSafeInteger(size) && size > 0) {
+      const [size, measured] = String(data).split(",").map(Number);
+      if (Number.isSafeInteger(size) && size > 0 && (!inline || (Number.isSafeInteger(measured) && measured > 0))) {
+        if (inline) setWidth(measured);
         setHeight(size);
       } else {
         port1.close();
@@ -303,9 +338,11 @@ function Diagram({ text, source }: { text: string; source: ComponentChildren }) 
     <>
       {height >= 0 && (
         <iframe
-          title="Mermaid diagram"
+          title={math ? "Math equation" : "Mermaid diagram"}
+          class={inline ? "math-inline" : undefined}
+          width={inline ? width : undefined}
           sandbox="allow-scripts"
-          src="diagram.html"
+          src={math ? (inline ? "math.html#inline" : "math.html") : "diagram.html"}
           height={height}
           onLoad={(event) => draw(event.currentTarget)}
         />

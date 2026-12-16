@@ -117,10 +117,10 @@ private fun ToolGlyph(kind: String) {
 }
 
 /** The kind of glyph a tool's line draws: a doc, an edit, a shell, a search, an agent, or a gear for any other tool. */
-internal fun toolGlyphKindOf(name: String): String = when (name) {
+internal fun toolGlyphKindOf(name: String): String = when (toolLabel(name)) {
     "Read" -> "doc"
     "Write", "Edit", "MultiEdit", "NotebookEdit" -> "edit"
-    "Bash" -> "shell"
+    "Bash", "Shell" -> "shell"
     "Grep", "Glob" -> "search"
     "Agent", "Task" -> "agent"
     else -> "gear"
@@ -175,7 +175,7 @@ internal fun ToolLine(
     ) {
         ToolGlyph(toolGlyphKindOf(call.name))
         Text(
-            text = compact?.name ?: call.name,
+            text = compact?.name ?: toolLabel(call.name),
             color = OrreryTokens.Ink.two,
             style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
             maxLines = 1,

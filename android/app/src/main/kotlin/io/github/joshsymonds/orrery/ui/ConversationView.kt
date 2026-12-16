@@ -50,6 +50,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -178,9 +179,13 @@ internal fun ConversationView(
     // following: the head opens when the end comes into view, and a drag that goes on toward the end while
     // the list makes room for it is still the reader heading for the end.
     val ownScroll = remember { OwnScroll() }
+    val snapDistance by rememberUpdatedState(with(LocalDensity.current) { (OrreryTokens.Space.fortyEight * 2).roundToPx() })
     val contentKeys by rememberUpdatedState(keys)
     LaunchedEffect(listState) {
         var seen: ListPlace? = null
+        // A short final row can leave the viewport before the reader has
+        // left the snap zone. Remember measured heights at the very end.
+        val tail = mutableMapOf<Int, Int>()
         snapshotFlow {
             ListPlace(
                 anchor = listState.anchor(),
@@ -188,6 +193,7 @@ internal fun ConversationView(
                 keys = contentKeys,
                 padding = listState.layoutInfo.beforeContentPadding,
                 height = listState.layoutInfo.viewportSize.height,
+                bottomPadding = listState.layoutInfo.afterContentPadding,
             )
         }.collect { place ->
             val previous = seen
@@ -197,13 +203,24 @@ internal fun ConversationView(
             val ownPlace = place.anchor == ownScroll.leftAt
             if (!ownPlace) ownScroll.leftAt = null
             val readerMoved = previous != null && place.keys === previous.keys && place.padding == previous.padding &&
-                place.height == previous.height && place.anchor != previous.anchor &&
+                place.height == previous.height && place.bottomPadding == previous.bottomPadding && place.anchor != previous.anchor &&
                 ownScroll.running == 0 && !ownPlace
-            if (readerMoved && previous != null) {
+            val info = listState.layoutInfo
+            if (previous?.keys !== place.keys) tail.clear()
+            val last = info.visibleItemsInfo.lastOrNull()
+            if (last != null && last.index == info.totalItemsCount - 1) {
+                tail.clear()
+                for (item in info.visibleItemsInfo.asReversed()) {
+                    if (last.offset + last.size - item.offset > snapDistance) break
+                    tail[item.index] = item.size
+                }
+            }
+            if (readerMoved) {
+                val towardEnd = compareValuesBy(place, previous, { it.position.first }, { it.position.second }) > 0
                 followBottom = followAfterReaderMove(
                     following = followBottom,
-                    towardEnd = compareValuesBy(place, previous, { it.position.first }, { it.position.second }) > 0,
-                    atEnd = listState.layoutInfo.isAtEnd(),
+                    towardEnd = towardEnd,
+                    atEnd = if (towardEnd) info.nearEnd(tail, snapDistance) else info.isAtEnd(),
                 )
             }
         }
@@ -262,7 +279,9 @@ internal fun ConversationView(
         // The geometry, and whether a scroll is in progress: a head that opened under the reader's drag leaves the end
         // short of the view, and the end is followed into view once the drag or its fling stops.
         snapshotFlow {
-            Triple(listState.layoutInfo.viewportSize.height, listState.layoutInfo.beforeContentPadding, listState.isScrollInProgress)
+            val info = listState.layoutInfo
+            Triple(info.viewportSize.height, Triple(info.beforeContentPadding, info.afterContentPadding,
+                info.visibleItemsInfo.lastOrNull()?.size), listState.isScrollInProgress || !followBottom)
         }
             .collect { (height, _, scrolling) ->
                 if (height > 0 && followBottom && currentLast >= 0 && !scrolling) {
@@ -538,7 +557,7 @@ private fun EntryView(
  */
 @Composable
 private fun BlockedLine(entry: ConvoEntry.Blocked) {
-    val labelStyle = if (entry.tool == "Bash") OrreryTokens.Type.small.copy(fontFamily = OrreryMono) else OrreryTokens.Type.small
+    val labelStyle = if (toolGlyphKindOf(entry.tool) == "shell") OrreryTokens.Type.small.copy(fontFamily = OrreryMono) else OrreryTokens.Type.small
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -556,7 +575,7 @@ private fun BlockedLine(entry: ConvoEntry.Blocked) {
         )
         Text(clock(entry.blockedSeconds), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, maxLines = 1)
         Text(
-            entry.tool,
+            toolLabel(entry.tool),
             style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
             color = OrreryTokens.Ink.two,
             maxLines = 1,
@@ -948,6 +967,7 @@ private data class ListPlace(
     val keys: Any,
     val padding: Int,
     val height: Int,
+    val bottomPadding: Int,
 )
 
 /**
@@ -981,6 +1001,16 @@ private fun LazyListLayoutInfo.isAtEnd(): Boolean {
     val last = visibleItemsInfo.lastOrNull() ?: return true
     return last.index == totalItemsCount - 1 &&
         last.offset + last.size <= viewportEndOffset - afterContentPadding
+}
+
+private fun LazyListLayoutInfo.nearEnd(tail: Map<Int, Int>, distance: Int): Boolean {
+    val last = visibleItemsInfo.lastOrNull() ?: return true
+    var gap = last.offset + last.size + afterContentPadding - viewportEndOffset
+    for (index in last.index + 1 until totalItemsCount) {
+        gap += tail[index] ?: return false
+        if (gap > distance) return false
+    }
+    return gap <= distance
 }
 
 /** Brings the end of the item at [lastIndex] to the viewport's end. */
@@ -1153,6 +1183,7 @@ internal fun FindText(
     }
     Text(
         text = text,
+        inlineContent = inlineEquations(text),
         modifier = if (holds) modifier.bringIntoViewRequester(requester) else modifier,
         color = color,
         fontSize = fontSize,

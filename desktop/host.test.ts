@@ -36,6 +36,10 @@ test("DesktopHost rejected navigation", () => {
   assert.ok(allowedResource(site, site + "/#field", "mainFrame"));
   assert.ok(allowedResource(site, site + "/main.js", "script"));
   assert.equal(allowedResource(site, site, "subFrame"), false);
+  assert.ok(allowedResource(site, site + "/math.html#inline", "subFrame"));
+  assert.ok(allowedResource(site, site + "/diagram.html", "subFrame"));
+  assert.equal(allowedResource(site, "https://foreign.test/math.html", "subFrame"), false);
+  assert.equal(allowedResource(site, site + "/math.html?query", "subFrame"), false);
   for (const url of ["https://service.test.evil", "https://user@service.test", site + "/redirect",
     site + "/?secret", "http://service.test", "file:///tmp", "blob:https://service.test/x", "javascript:void(0)"]) {
     assert.equal(allowedResource(site, url, "mainFrame"), false);

@@ -84,11 +84,11 @@ internal fun activityOf(
 private fun callLineOf(call: BlockingCall): ActivityLine = ActivityLine(
     key = "$CALL_KEY_PREFIX${call.toolUseId}",
     kind = RunKind.CALL,
-    who = call.tool,
+    who = toolLabel(call.tool),
     what = call.label,
     doing = "",
     started = call.start,
-    mono = call.tool == "Bash",
+    mono = toolGlyphKindOf(call.tool) == "shell",
     design = "",
     toolUseId = call.toolUseId,
 )

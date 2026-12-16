@@ -31,6 +31,7 @@ func phoneProcedures() []string {
 		orreryv1connect.PickerAskProcedure,
 		orreryv1connect.PickerRunProcedure,
 		orreryv1connect.ProofsGetProcedure,
+		orreryv1connect.TabsSyncProcedure,
 	}
 }
 

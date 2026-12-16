@@ -10,6 +10,12 @@ import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.ui.theme.tabPalette
+import io.github.joshsymonds.orrery.gen.orrery.v1.SharedTab
+import io.github.joshsymonds.orrery.gen.orrery.v1.TabTarget
+import io.github.joshsymonds.orrery.gen.orrery.v1.TabsSyncRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.TabsSyncResponse
+import java.util.UUID
+import kotlinx.coroutines.channels.Channel
 import java.io.IOException
 import java.util.Base64
 import org.json.JSONArray
@@ -22,16 +28,38 @@ internal data class Destination(val id: String, val host: String? = null) {
 
 internal val Pane.destination get() = Destination(id, host.takeUnless { headless })
 
+// Match the desktop swatches while keeping Compose theme colors local.
+private val accents = listOf("#fb8caa", "#ffbd72", "#64dcb6", "#79b9ff", "#bb98ff", "#ee8adc")
+
+private fun sharedTab(target: Destination, tint: Int, session: String): SharedTab {
+    val address = TabTarget.newBuilder()
+    if (target.host == null) address.session = target.id
+    else address.setHost(target.host).setPane(target.id).setSession(session)
+    return SharedTab.newBuilder().setId(UUID.randomUUID().toString()).addTargets(address).setAccent(accents[tint]).build()
+}
+
+internal fun TabTarget.address(rows: TreeData?): Destination {
+    if (inbox) return Destination("")
+    if (session.isNotEmpty()) {
+        rows?.panes?.firstOrNull { it.orreryId == session || (it.headless && it.id == session) }?.let { return it.destination }
+    }
+    return if (pane.isEmpty()) Destination(session) else Destination(pane, host)
+}
+
 internal data class OpenTab(
     val target: Destination,
     val tint: Int,
     val title: String = "Conversation",
     val directory: String = "",
     val session: String = "",
+    val shared: SharedTab = sharedTab(target, tint, session),
 ) {
+    val id get() = shared.id
+    val destination get() = target.takeIf { it.id.isNotEmpty() }
+    fun targets(rows: TreeData?) = shared.targetsList.map { it.address(rows) }
     val color get() = tabPalette[tint]
     fun describe(pane: Pane) = copy(
-        title = pane.label.ifBlank { pane.command.ifBlank { title } },
+        title = shared.label.ifBlank { pane.label.ifBlank { pane.command.ifBlank { title } } },
         directory = pane.cwd.ifBlank { directory },
         session = pane.orreryId.ifBlank { session },
     )
@@ -46,7 +74,7 @@ internal data class ReadingPlace(val key: String, val offset: Int, val transcrip
 internal val LocalWorkspace = compositionLocalOf<WorkspaceBook?> { null }
 internal val LocalOpenTab = compositionLocalOf<OpenTab?> { null }
 
-/** The selected tab and its neighbors belong to this phone and controller. Closing never sends a server command. */
+/** Share open tabs with the controller. Selection, drafts and reading positions stay on this phone. */
 internal class WorkspaceBook(context: Context, private val controller: String) {
     private val store: SharedPreferences = context.getSharedPreferences("orrery-workspace", Context.MODE_PRIVATE)
     private val prefix = "${controller.length}:$controller:"
@@ -55,8 +83,16 @@ internal class WorkspaceBook(context: Context, private val controller: String) {
     private val saved = json("tabs")
     var tabs by mutableStateOf(readTabs(saved?.optJSONArray("open")))
         private set
-    var selected by mutableStateOf(tabs.firstOrNull { it.target.key == saved?.optString("selected") }?.target)
+    var selectedId by mutableStateOf(saved?.optString("selectedId")?.takeIf { it.isNotEmpty() }
+        ?: tabs.firstOrNull { it.target.key == saved?.optString("selected") }?.id)
         private set
+    val active get() = tabs.find { it.id == selectedId }
+    val selected get() = active?.destination
+    val edits = Channel<Unit>(Channel.CONFLATED)
+    private var checkpoint = decode(saved?.optString("checkpoint"))
+    private fun decode(data: String?): TabsSyncResponse? = try {
+        data?.takeIf { it.isNotEmpty() }?.let { TabsSyncResponse.parseFrom(Base64.getDecoder().decode(it)) }
+    } catch (_: IOException) { null } catch (_: IllegalArgumentException) { null }
     var scale by mutableStateOf(store.getFloat(prefix + "scale", 1f))
         private set
     var rows by mutableStateOf<TreeData?>(null)
@@ -72,18 +108,23 @@ internal class WorkspaceBook(context: Context, private val controller: String) {
         if (array != null) for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
             val id = item.optString("id")
-            if (id.isBlank()) continue
+            val shared = decode(item.optString("layout"))?.tabsList?.singleOrNull()
+            if (id.isBlank() && shared == null) continue
             val target = Destination(id, if (item.has("host")) item.optString("host") else null)
-            add(OpenTab(target, item.optInt("color").mod(tabPalette.size), item.optString("title"),
-                item.optString("directory"), item.optString("session")))
+            val tint = item.optInt("color").mod(tabPalette.size)
+            val session = item.optString("session")
+            add(OpenTab(target, tint, item.optString("title"), item.optString("directory"), session,
+                shared ?: sharedTab(target, tint, session)))
         }
-    }.distinctBy { it.target }
+    }.distinctBy { it.id }
 
     private fun save() {
         val open = JSONArray()
         for (tab in tabs) open.put(JSONObject().put("id", tab.target.id).put("host", tab.target.host)
+            .put("layout", encode(layout(listOf(tab.shared))))
             .put("color", tab.tint).put("title", tab.title).put("directory", tab.directory).put("session", tab.session))
-        val value = JSONObject().put("open", open).put("selected", selected?.key)
+        val value = JSONObject().put("open", open).put("selectedId", selectedId)
+            .put("checkpoint", checkpoint?.let(::encode))
         store.edit().putString(prefix + "tabs", value.toString()).apply()
     }
 
@@ -94,12 +135,25 @@ internal class WorkspaceBook(context: Context, private val controller: String) {
 
     fun select(target: Destination?) {
         if (target == selected) return
-        if (target != null && tabs.none { it.target == target }) {
+        var tab = if (target == null) null else tabs.firstOrNull { target in it.targets(rows) }
+        if (target != null && tab == null) {
             val color = tabPalette.indices.minBy { index -> tabs.count { it.tint == index } }
-            val tab = OpenTab(target, color)
-            tabs = tabs + (rows?.panes?.find { it.destination == target }?.let(tab::describe) ?: tab)
+            val row = rows?.panes?.find { it.destination == target }
+            val opened = OpenTab(target, color, session = row?.orreryId.orEmpty())
+            tab = row?.let(opened::describe) ?: opened
+            tabs = tabs + tab
+            edits.trySend(Unit)
         }
-        selected = target
+        choose(tab, target)
+    }
+
+    fun choose(tab: OpenTab?, target: Destination? = tab?.destination) {
+        selectedId = tab?.id
+        if (tab != null && target != null && tab.target != target) {
+            val side = tab.copy(target = target, session = "")
+            val row = rows?.panes?.find { it.destination == target }
+            tabs = tabs.map { if (it.id == tab.id) row?.let(side::describe) ?: side else it }
+        }
         save()
     }
 
@@ -117,12 +171,55 @@ internal class WorkspaceBook(context: Context, private val controller: String) {
     }
 
     fun close(target: Destination) {
-        val index = tabs.indexOfFirst { it.target == target }
-        if (index < 0) return
-        tabs = tabs.filterNot { it.target == target }
-        if (selected == target) selected = tabs.getOrNull(index - 1)?.target ?: tabs.firstOrNull()?.target
-        drafts.remove(target)
-        store.edit().remove(prefix + "place:" + target.key).apply()
+        tabs.firstOrNull { it.target == target }?.let { close(it) }
+    }
+
+    fun close(tab: OpenTab) {
+        val index = tabs.indexOfFirst { it.id == tab.id }
+        if (index < 0 || tab.shared.pinned) return
+        tabs = tabs.filterNot { it.id == tab.id }
+        if (selectedId == tab.id) selectedId = (tabs.getOrNull(index - 1) ?: tabs.firstOrNull())?.id
+        save()
+        edits.trySend(Unit)
+    }
+
+    private fun layout(items: List<SharedTab>) = TabsSyncResponse.newBuilder().addAllTabs(items).build()
+    private fun encode(value: TabsSyncResponse) = Base64.getEncoder().encodeToString(value.toByteArray())
+    fun projection() = tabs.map { it.shared }
+
+    fun request(sent: List<SharedTab>): TabsSyncRequest {
+        val base = checkpoint
+        if (base?.tabsList == sent) return TabsSyncRequest.getDefaultInstance()
+        return TabsSyncRequest.newBuilder().setInitial(base == null)
+            .addAllBefore(base?.tabsList.orEmpty()).addAllAfter(sent).build()
+    }
+
+    // Apply only to the layout we sent. A close while the request was in
+    // flight must be sent on the next pass, even if the app restarts first.
+    fun receive(sent: List<SharedTab>, reply: TabsSyncResponse) {
+        if (sent != projection()) {
+            checkpoint = layout(sent)
+            save()
+            return
+        }
+        if (checkpoint == reply && sent == reply.tabsList) return
+        val previous = tabs.associateBy { it.id }
+        val reading = selected
+        val index = tabs.indexOfFirst { it.id == selectedId }
+        tabs = reply.tabsList.mapIndexed { i, item ->
+            val old = previous[item.id]
+            val targets = item.targetsList.map { it.address(rows) }
+            val target = old?.target?.takeIf { it in targets } ?: targets.first()
+            val tint = accents.indexOf(item.accent).takeIf { it >= 0 } ?: (i % tabPalette.size)
+            val fallback = old?.title?.takeIf { old.target == target } ?: if (target.id.isEmpty()) "Inbox" else "Conversation"
+            val tab = OpenTab(target, tint, item.label.ifBlank { fallback }, old?.directory.orEmpty(),
+                item.targetsList[targets.indexOf(target)].session, item)
+            rows?.panes?.find { it.destination == target }?.let(tab::describe) ?: tab
+        }
+        if (index >= 0 && active == null) {
+            selectedId = (tabs.firstOrNull { it.target == reading } ?: tabs.getOrNull(index - 1) ?: tabs.firstOrNull())?.id
+        }
+        checkpoint = reply
         save()
     }
 

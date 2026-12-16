@@ -828,6 +828,7 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
   background: var(--o-surface-well);
 }
 .markdown-image { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; margin-block: var(--o-space-4); cursor: zoom-in; }
+iframe.math-inline { border: 0; vertical-align: middle; max-width: 100%; }
 .code-block > iframe { display: block; width: 100%; border: 0; clear: both; }
 .reader :is(.reply, [data-shape="block"]) .code-block > pre { margin: 0; }
 .reader .reply > .copy-source + * { margin-top: 0; }

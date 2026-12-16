@@ -325,3 +325,20 @@ test("re-rendering unchanged text does not lex it again", async () => {
     await removeTestDom(window);
   }
 });
+
+test("Equations preserve TeX before markdown interprets subscripts and escapes", async () => {
+  const tex = "d^2 =\n\\min_{\\theta,\\phi}\n\\left|\n\\Sigma^{-1/2}\n\\left[\nf_{\\mathrm{dust}}(\\theta)\nf_{\\mathrm{galaxy}}(\\phi)\n\\right]\n\\right|^2";
+  for (const formula of ["[\n"+tex+"\n]", "\\[\n"+tex+"\n\\]", "$$"+tex+"$$", "~~~latex\n"+tex+"\n~~~"]) {
+    await withMarkdown("Example\n"+formula+"\nNext", container => {
+      assert.equal(container.querySelector("iframe")?.getAttribute("src"), "math.html");
+      assert.equal(container.querySelector("code")?.textContent,tex);
+      assert.equal(container.querySelector("iframe")?.getAttribute("sandbox"),"allow-scripts");
+    });
+  }
+  await withMarkdown("Use \\(x_1\\) and $y^2$ with $5 and $8.", container => {
+    assert.equal(container.querySelectorAll("iframe.math-inline").length,2);
+  });
+  await withMarkdown("[\n1, 2\n]\n\n[\n\"user_id\"\n]\n\n\x60$x$\x60 and $5 to $10\n~~~txt\n\\[x\\]\n~~~", container => {
+    assert.equal(container.querySelectorAll("iframe").length,0);
+  });
+});

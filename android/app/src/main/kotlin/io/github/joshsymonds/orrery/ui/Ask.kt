@@ -218,7 +218,7 @@ internal fun Ask(
 
             model.command?.let { command ->
                 Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two)) {
-                    Text(command.tool, style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three)
+                    Text(toolLabel(command.tool), style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three)
                     Text(
                         command.text,
                         style = OrreryTokens.Type.code,

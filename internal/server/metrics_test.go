@@ -26,7 +26,7 @@ const connectSeriesFamily = "rpc_server_call_duration_seconds"
 func TestEveryServiceRecordsConnectMetrics(t *testing.T) {
 	t.Parallel()
 
-	// serviceProcedures names the procedure callEveryService calls of each of the fourteen Connect services serve mounts.
+	// serviceProcedures names the procedure callEveryService calls of each of the Connect services serve mounts.
 	serviceProcedures := []string{
 		orreryv1connect.SessionsListProcedure,
 		orreryv1connect.EventsWatchProcedure,
@@ -34,6 +34,7 @@ func TestEveryServiceRecordsConnectMetrics(t *testing.T) {
 		orreryv1connect.EpicsListProcedure,
 		orreryv1connect.EvidenceArtifactProcedure,
 		orreryv1connect.ProofsGetProcedure,
+		orreryv1connect.TabsSyncProcedure,
 		orreryv1connect.StepsHoldProcedure,
 		orreryv1connect.PoolsStatusProcedure,
 		orreryv1connect.PanesListProcedure,
@@ -90,6 +91,8 @@ func callEveryService(t *testing.T, handler http.Handler) {
 		ctx, connect.NewRequest(&orreryv1.ProofsGetRequest{})); connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Fatalf("Proofs.Get: want unavailable, got %v", err)
 	}
+	_, _ = orreryv1connect.NewTabsClient(httpClient, srv.URL).Sync(
+		ctx, connect.NewRequest(&orreryv1.TabsSyncRequest{}))
 	_, _ = orreryv1connect.NewStepsClient(httpClient, srv.URL).Hold(
 		ctx, connect.NewRequest(&orreryv1.StepsHoldRequest{}))
 	_, _ = orreryv1connect.NewPoolsClient(httpClient, srv.URL).Status(

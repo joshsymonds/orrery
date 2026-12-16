@@ -1,4 +1,4 @@
-import { Code, ConnectError } from "@connectrpc/connect";
+import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { render } from "preact";
 
 import { type AlertBook, emptyBook, endHere, listAlerts, markSeen, takeItem } from "./alertbook";
@@ -9,6 +9,7 @@ import { renderWorkspace } from "./desktop/workspace";
 import { createClients, createTransport } from "./client";
 import { pageDevice, register } from "./device";
 import { type EpicsView, epicsView, noEpics } from "./epics";
+import { Tabs } from "./gen/orrery/v1/tabs_pb";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
 import type { Design } from "./gen/orrery/v1/designs_pb";
 import type { HostStatusResponse, Pane, WatchResponse } from "./gen/orrery/v1/orrery_pb";
@@ -697,11 +698,12 @@ if (mount) {
   // registration that is refused is dropped, and the page starts all the same: a call the server refuses as
   // unregistered registers the device again.
   const device = pageDevice();
-  const clients = createClients(createTransport({ device }));
+  const transport = createTransport({ device });
+  const clients = createClients(transport);
   void register(clients.devices, device)
     .catch(() => undefined)
     .then(() => {
       const bridge = (window as Window & { orreryDesktop?: DesktopSession["bridge"] }).orreryDesktop;
-      start(mount, clients, undefined, undefined, window, bundledPage, bridge ? { bridge } : undefined);
+      start(mount, clients, undefined, undefined, window, bundledPage, bridge ? { bridge, tabs: createClient(Tabs, transport) } : undefined);
     });
 }

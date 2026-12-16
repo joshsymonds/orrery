@@ -54,7 +54,8 @@ export function describe(tab: Tab, rows: Row[], designs?: AppInputs["designs"]) 
   const label = (tab.label || title) + copySuffix(tab);
   return { title, label, directory: row?.project || row?.host || "Orrery",
     folder: row?.project && (lastPathElement(row.project) || row.project),
-    waiting, unread: panes.some(r => r?.unseen) };
+    waiting, unread: panes.some(r => r?.unseen),
+    stopped: panes.some(r => r && (r.ended || ["stopped", "failed", "interrupted", "idle", "done"].includes(r.state))) };
 }
 
 // Pick from the visible workspace, excluding closed tabs. Once every color
@@ -306,10 +307,24 @@ export interface StripProps extends DesktopSession {
 const dragType = "application/x-orrery-tab";
 export function DesktopTabs({ app, window: w, controls, windows, views, navigation, bridge, textSize, labels = renderLabelControls }: StripProps) {
   const groups = tabGroups(w);
-  const canCycle = w.tabs.length > 1 && views.some(view => view.owner);
+  const ownsKeys = views.some(view => view.owner);
   useLayoutEffect(() => {
-    if (!canCycle) return;
+    if (!ownsKeys) return;
     const cycle = (e: KeyboardEvent) => {
+      if (e.ctrlKey !== e.metaKey && !e.altKey && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) {
+        const key = e.key.toLowerCase();
+        if ((key === "w" && !e.shiftKey) || key === "t") {
+          e.preventDefault();
+          if (e.repeat || overlayOpen()) return;
+          if (key === "t" && !e.shiftKey) void controls.open({kind:"inbox"}, "here");
+          else void controls.edit(win => {
+            if (key === "w" && win.selected) closeTab(win, win.selected);
+            if (key === "t" && win.recent.length) reopen(win, win.recent[0].id);
+          });
+          return;
+        }
+      }
+      if (w.tabs.length < 2) return;
       const step = tabDirection(e);
       if (!step || overlayOpen()) return;
       e.preventDefault();
@@ -323,7 +338,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     };
     window.addEventListener("keydown", cycle);
     return () => window.removeEventListener("keydown", cycle);
-  }, [canCycle, controls]);
+  }, [ownsKeys, controls, w.tabs.length]);
   const [background, setBackground] = useState("");
   useLayoutEffect(() => {
     if (background && w.selected === background) {
@@ -401,14 +416,15 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     names.get(label)!.add(directory);
   }
   function item(tab: Tab) {
-    const { label, directory, folder, waiting, unread } = info.get(tab.id)!;
+    const { label, directory, folder, waiting, unread, stopped } = info.get(tab.id)!;
     const subtitle = folder && (names.get(label)!.size > 1 ? directory : folder);
-    const status = waiting ? "Waiting for you" : unread ? "Unread activity" : undefined;
+    const status = waiting ? "Waiting for you" :
+      [stopped && "Stopped", unread && "Unread activity"].filter(Boolean).join(" · ") || undefined;
     const pinned = w.pins.includes(tab.id);
     return <div class="dt-tab" key={tab.id} draggable data-tab={tab.id} data-tab-id={tab.id} data-home={selectedPane(tab).target.kind === "inbox" || undefined} data-pinned={pinned || undefined}
-      data-waiting={waiting || undefined}
+      data-waiting={waiting || undefined} data-stopped={stopped && !waiting || undefined} data-unread={unread || undefined}
       style={tab.accent ? {"--tab-color": tab.accent} : undefined}
-      title={(waiting ? "Waiting for you · " : "") + label + " — " + directory} onContextMenu={e => { e.preventDefault(); open(tab.id); }}
+      title={(status ? status + " · " : "") + label + " — " + directory} onContextMenu={e => { e.preventDefault(); open(tab.id); }}
       onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(tab.id); } }}
       onDragStart={e => {
         outsideWindow.current = false;

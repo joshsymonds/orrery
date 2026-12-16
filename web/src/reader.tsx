@@ -30,7 +30,9 @@ import { ReplyText } from "./text";
 
 const tokensPerThousand = 1000;
 const secondsToMillis = 1000;
-const nearBottomPixels = 4;
+const endTolerance = 4;
+// A few lines of leeway on the way back. Scrolling up still releases immediately.
+const nearBottomPixels = 96;
 const historyScreens = 2;
 const toolRunMinimum = 3;
 // pageOverlapPixels is how much of the last screen a page keeps on screen, so the owner keeps his place across a page.
@@ -274,13 +276,16 @@ export function Reader({
   // A scroll event from our own write can arrive after the next reply or reflow has
   // moved the end, before ResizeObserver runs. Remember where the browser actually
   // stopped so that the new gap alone cannot turn off following or save a false anchor.
-  const lastEnd = useRef<{ box: HTMLElement; top: number } | null>(null);
+  const lastEnd = useRef<{ box: HTMLElement; top: number; height: number; content: number } | null>(null);
+  const lastScroll = useRef(0);
   const scrollToEnd = (box: HTMLElement) => {
     box.scrollTop = box.scrollHeight;
-    lastEnd.current = { box, top: box.scrollTop };
+    lastScroll.current = box.scrollTop;
+    lastEnd.current = { box, top: box.scrollTop, height: box.clientHeight, content: box.scrollHeight };
   };
   const stillFollowing = (box: HTMLElement) =>
-    pinned.current && lastEnd.current?.box === box && box.scrollTop === lastEnd.current.top;
+    pinned.current && lastEnd.current?.box === box && (box.scrollTop === lastEnd.current.top ||
+      (lastEnd.current.height > 0 && (box.clientHeight !== lastEnd.current.height || box.scrollHeight !== lastEnd.current.content)));
   // Reading layout while a tab is being revealed forces the browser to lay
   // out the whole transcript mid-render. Measure changes to the transcript
   // and optimistic sends, which add a row before the stream responds.
@@ -290,7 +295,7 @@ export function Reader({
   const changed = previousConversation.current !== conversation || previousSending.current !== sending.length;
   const element = visible && wasVisible.current && changed ? scrollBox() : null;
   const followRender = pinned.current && element !== null &&
-    (stillFollowing(element) || distanceFromBottom(element) <= nearBottomPixels);
+    (stillFollowing(element) || distanceFromBottom(element) <= endTolerance);
   const before = element === null ? null : { top: element.scrollTop, height: element.scrollHeight };
   const opening = conversation !== null && !drewConversation.current;
   const more = conversation?.more ?? false;
@@ -298,7 +303,7 @@ export function Reader({
     if (!more || trouble.older || !visible) return;
     const box = scrollBox();
     // Fill short screens on open. Once the reader leaves the end, keep history ahead of the next page press.
-    if (box && (box.scrollHeight <= box.clientHeight + nearBottomPixels ||
+    if (box && (box.scrollHeight <= box.clientHeight + endTolerance ||
         (!pinned.current && box.scrollTop <= historyScreens * box.clientHeight))) {
       onOlder?.();
     }
@@ -314,13 +319,17 @@ export function Reader({
     if (!visible || pendingAnchor.current || document.hidden || root.current?.closest("[hidden], [inert]")) return;
     if (reader !== null) {
       const wasPinned = pinned.current;
-      const atEnd = distanceFromBottom(reader) <= nearBottomPixels;
+      const gap = distanceFromBottom(reader);
+      const returning = !wasPinned && reader.scrollTop > lastScroll.current;
+      lastScroll.current = reader.scrollTop;
+      const atEnd = gap <= endTolerance || (returning && gap <= nearBottomPixels);
       if (!atEnd && stillFollowing(reader)) {
         scrollToEnd(reader);
         return;
       }
       pinned.current = atEnd;
-      lastEnd.current = atEnd ? { box: reader, top: reader.scrollTop } : null;
+      if (atEnd) scrollToEnd(reader);
+      else lastEnd.current = null;
       if (desktop && pinned.current) {
         if (!wasPinned) desktop.onReading(null);
       } else if (desktop) {
@@ -358,7 +367,7 @@ export function Reader({
     const reader = scrollBox();
     if (!reader || !visible || root.current?.closest("[hidden], [inert]")) return false;
     if (direction === "end") {
-      if (pinned.current && !pendingAnchor.current && distanceFromBottom(reader) <= nearBottomPixels) return false;
+      if (pinned.current && !pendingAnchor.current && distanceFromBottom(reader) <= endTolerance) return false;
       followLatest();
       return true;
     }
@@ -386,6 +395,7 @@ export function Reader({
         pinned.current = false;
         pendingAnchor.current = null;
         reader.scrollTop += row.getBoundingClientRect().top - reader.getBoundingClientRect().top - anchor.offset;
+        lastScroll.current = reader.scrollTop;
         onNewest?.(false);
         return;
       }

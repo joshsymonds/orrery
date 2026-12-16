@@ -1,6 +1,9 @@
 package io.github.joshsymonds.orrery.api
 
 import androidx.annotation.VisibleForTesting
+import io.github.joshsymonds.orrery.gen.orrery.v1.TabsClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.TabsSyncRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.TabsSyncResponse
 import com.connectrpc.Code
 import com.connectrpc.ConnectException
 import com.connectrpc.ProtocolClientConfig
@@ -1453,6 +1456,7 @@ class OrreryClient(
         val sessions = SessionsClient(protocol)
         val contracts = ContractsClient(protocol)
         val delivery = DeliveryClient(protocol)
+        val tabs = TabsClient(protocol)
         val proofs = ProofsClient(protocol)
         val epics = EpicsClient(protocol)
         val designs = DesignsClient(protocol)
@@ -1976,6 +1980,9 @@ class OrreryClient(
     /** Return one page, preserving the snapshot, continuation and any refusal code. */
     fun proofs(request: ProofsGetRequest): ProofsGetResponse =
         call(write = false) { standard.proofs.get(request, CLIENT_HEADERS) }
+
+    internal fun syncTabs(request: TabsSyncRequest): TabsSyncResponse =
+        call(write = true) { standard.tabs.sync(request, CLIENT_HEADERS) }
 
     /** Read the same agreement from a Change or a contract, optionally at a recorded Plan. */
     fun delivery(request: DeliveryGetRequest): DeliveryRecord? = notFoundAsNull {

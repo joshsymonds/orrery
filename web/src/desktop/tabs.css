@@ -81,6 +81,13 @@
 /* Badge the conversation icon without changing the space available for its title. */
 .dt-bar .dt-tab:not([data-pinned]) i { position:absolute; left:22px; bottom:calc(50% - 10px); }
 /* Only the glow fades. Titles, unread dots and conversation text stay steady. */
+.dt-bar .dt-tab[data-unread] i { width:9px; height:9px; background:var(--o-role-ref); }
+.dt-bar .dt-tab[data-unread] .dt-lines b { font-weight:750; }
+.dt-bar .dt-tab[data-stopped] i {
+  width:10px; height:10px; border-radius:2px; box-sizing:border-box;
+  border:2px solid var(--o-ink-2); background:var(--o-surface-well);
+}
+.dt-bar .dt-tab[data-stopped][data-unread] i { border-color:var(--o-role-ref); background:var(--o-role-ref); }
 .dt-bar .dt-tab[data-waiting] i {
   background:var(--o-state-waiting);
   box-shadow:0 0 0 2px var(--o-role-attention-line),0 0 9px var(--o-state-waiting);

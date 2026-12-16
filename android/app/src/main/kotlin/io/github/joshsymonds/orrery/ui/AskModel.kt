@@ -225,7 +225,7 @@ private fun permissionOptions(): List<AskOption> =
 
 /** A Bash command reads as a command to run, once there is one to show. */
 private fun permissionQuestion(tool: String, detail: String): String =
-    if (tool == "Bash" && detail.isNotEmpty()) RUN_THIS_COMMAND else "Use $tool?"
+    if (toolGlyphKindOf(tool) == "shell" && detail.isNotEmpty()) RUN_THIS_COMMAND else "Use ${toolLabel(tool)}?"
 
 /** The command, file or URL a permission's input names, "" when it names none. */
 private fun permissionDetail(input: JSONObject?): String =

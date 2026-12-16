@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { create } from "@bufbuild/protobuf";
+import { createClient, createRouterTransport } from "@connectrpc/connect";
+import { SharedTabSchema, Tabs, type SharedTab, type TabsSyncRequest } from "../gen/orrery/v1/tabs_pb";
+import { fixture } from "./fixture";
+import { applyStrip, strip, syncTabs } from "./sync";
+import { closeTab, connectTabs, reopen } from "./tabs";
+import { validWorkspace } from "./contracts";
+import { installTestDom, removeTestDom } from "../testdom";
+
+test("Phone closes one copy, leaves other drafts intact and adds a conversation in strip order", t => {
+  const dom = installTestDom();
+  t.after(() => removeTestDom(dom));
+  const {state} = fixture();
+  const win = state.windows[0];
+  const [first, pin, last] = win.tabs;
+  win.pins = [pin.id];
+  first.panes[0].draft = "private";
+  last.panes[0].anchor = {entry:"private", offset:3};
+  const shared = strip(win);
+  assert.deepEqual(shared.map(t => t.id), [pin.id,first.id,last.id]);
+  assert.ok(!JSON.stringify(shared).includes("private"));
+  const phone = create(SharedTabSchema, {id:"from-phone", targets:[{session:"phone"}]});
+  applyStrip(win, [shared[0], phone, shared[2]]);
+  assert.deepEqual(win.tabs.map(t => t.id), [pin.id,phone.id,last.id]);
+  assert.equal(win.tabs[2].panes[0].anchor?.entry,"private");
+  assert.equal(win.recent[0].panes[0].draft, "private");
+  assert.ok(validWorkspace(state,state));
+  reopen(win,first.id);
+  assert.equal(win.tabs.at(-1)?.panes[0].draft,"private");
+});
+
+test("Offline desktop edits replay against the checkpoint without losing phone opens", async t => {
+  const dom = installTestDom();
+  let active: ReturnType<typeof syncTabs> | undefined;
+  t.after(() => {
+    active?.stop();
+    removeTestDom(dom);
+  });
+  const {state, bridge} = fixture();
+  const {id} = state.windows[0];
+  const errors: string[] = [];
+  const controls = connectTabs(bridge, () => {}, message => errors.push(message), () => {});
+  const stop = controls.start();
+  t.after(stop);
+  await controls.flush();
+  let reply: SharedTab[] = strip(state.windows[0]);
+  const requests: TabsSyncRequest[] = [];
+  const client = createClient(Tabs, createRouterTransport(router => {
+    router.service(Tabs, {sync(request) {
+      requests.push(request);
+      return { tabs: reply };
+    }});
+  }));
+  active = syncTabs(client, id, controls, () => state);
+  await active.changed();
+  active.stop();
+  assert.ok(requests[0].initial);
+  const closed = reply[0].id;
+  await controls.edit(win => closeTab(win, closed));
+  const phone = create(SharedTabSchema,{id:"phone",targets:[{session:"new"}]});
+  reply = [...reply.slice(1),phone];
+  active = syncTabs(client, id, controls, () => state);
+  await active.changed();
+  assert.equal(requests[1].before[0].id,closed);
+  assert.equal(requests[1].after.length,2);
+  assert.deepEqual(state.windows[0].tabs.map(tab => tab.id),reply.map(tab => tab.id));
+  assert.deepEqual(errors,[]);
+});
