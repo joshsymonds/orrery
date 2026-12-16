@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -115,8 +116,16 @@ func (x *dispatchFixture) OpenResult(_ context.Context, _ ft.Key, id string) (io
 }
 func (x *dispatchFixture) read(t *testing.T) (gateResult, error) {
 	t.Helper()
+	return x.readBound(t, nil)
+}
+
+// readBound imports the committed return through the production path. A non-nil bind is the reviewed binding that runs before
+// any evidence is accepted.
+func (x *dispatchFixture) readBound(t *testing.T, bind func(context.Context, ReviewedImported) error) (gateResult, error) {
+	t.Helper()
 	f := x.work.Reservation.Use.Attempt
 	o := observeFleet(gateRun{}, f, 4)
+	o.bind = bind
 	return o.importResult(
 		t.Context(),
 		x.dispatch,
@@ -240,6 +249,41 @@ func TestFleetR9_VerifiedReturn(t *testing.T) {
 		second, err := o.gateResult(r, grants.Grant{}, gatePlan{}, map[string][]byte{})
 		if err != nil || commandEndOf(second, nil, true, nil).State != commandStopped {
 			t.Fatal("cancel lost")
+		}
+	})
+}
+
+// TestFleetR9_VerifiedReturnBindsBeforeEvidence checks the production import of a reviewed return: the binding sees the exact
+// verified bytes and digest before any evidence is accepted, and a refused binding returns no evidence at all.
+func TestFleetR9_VerifiedReturnBindsBeforeEvidence(t *testing.T) {
+	t.Run("refused-binding-accepts-no-evidence", func(t *testing.T) {
+		x := newDispatchFixture(t)
+		refused := errors.New("binding refused")
+		calls := 0
+		got, err := x.readBound(t, func(context.Context, ReviewedImported) error {
+			calls++
+			return refused
+		})
+		if !errors.Is(err, refused) || calls != 1 || got.fleetFiles != nil || got.committedResult != "" {
+			t.Fatalf("refused binding: err=%v calls=%d files=%v result=%q", err, calls, got.fleetFiles, got.committedResult)
+		}
+	})
+	t.Run("accepted-binding-sees-verified-return", func(t *testing.T) {
+		x := newDispatchFixture(t)
+		var seen ReviewedImported
+		calls := 0
+		got, err := x.readBound(t, func(_ context.Context, imported ReviewedImported) error {
+			calls++
+			seen = imported
+			return nil
+		})
+		if err != nil || calls != 1 {
+			t.Fatalf("accepted binding: err=%v calls=%d", err, calls)
+		}
+		digest, err := ft.ReceiptSHA256(x.committed.Fence, x.committed.Receipt)
+		if err != nil || seen.Digest != digest || got.committedResult != x.committed.Result.GetRecordId() ||
+			string(seen.Files[reportPath]) != reportGoTestJSON || len(got.fleetFiles) != len(seen.Files) {
+			t.Fatalf("bound return differs: digest=%q err=%v files=%d committed=%q", seen.Digest, err, len(seen.Files), got.committedResult)
 		}
 	})
 }

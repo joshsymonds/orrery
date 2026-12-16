@@ -74,6 +74,9 @@ type fleetObserver struct {
 	live    *LiveRuns
 	entry   *liveRunEntry
 	stalled bool
+	// bind, when set, is the reviewed binding of this occurrence's return. It runs on the verified return before any of its
+	// evidence is accepted, and a refusal returns no evidence. Nil for ordinary work.
+	bind func(context.Context, ReviewedImported) error
 }
 
 func observeFleet(run gateRun, attempt fleet.AttemptFence, limit int) *fleetObserver {
@@ -235,6 +238,8 @@ func (o *fleetObserver) importResult(
 	held grants.Grant,
 	plan gatePlan,
 ) (gateResult, error) {
+	// The binding belongs to the occurrence, not to the observer that a replay below may replace.
+	bind := o.bind
 	key := transportKey(o.attempt)
 	commit, err := transport.ReadResult(ctx, key)
 	if err != nil || !matchingCommit(commit, o.attempt) || !proto.Equal(commit.Fence, returned.Fence) ||
@@ -263,6 +268,23 @@ func (o *fleetObserver) importResult(
 	files, err := verifiedFiles(ctx, transport, commit)
 	if err != nil {
 		return gateResult{}, err
+	}
+	if bind != nil {
+		digest, digestErr := ft.ReceiptSHA256(commit.Fence, commit.Receipt)
+		if digestErr != nil {
+			return gateResult{}, errors.Join(ErrReviewedReturn, digestErr)
+		}
+		imported := ReviewedImported{
+			Digest:   digest,
+			Fence:    commit.Fence,
+			Receipt:  commit.Receipt,
+			Result:   commit.Result,
+			Readings: commit.Readings,
+			Files:    files,
+		}
+		if err = bind(ctx, imported); err != nil {
+			return gateResult{}, fmt.Errorf("bind reviewed return: %w", err)
+		}
 	}
 	result, err := o.gateResult(commit.Receipt, held, plan, files)
 	result.committedResult = commit.Result.RecordId

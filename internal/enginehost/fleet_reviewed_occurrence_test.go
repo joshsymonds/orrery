@@ -52,7 +52,8 @@ func (p *occurrenceProducer) ports() ReviewedPorts {
 			p.retained = &placement
 			return nil
 		},
-		VerifyReclaim: func(context.Context, ReviewedPlacement) error { return nil },
+		VerifyReclaim: func(context.Context, ReviewedSelector, ReviewedPlacement) error { return nil },
+		Bind:          func(_ context.Context, c ReviewedCommit) error { _, err := reviewedBinding(c.Selector, c.Imported); return err },
 		Consume:       func(context.Context, ReviewedCommit) error { return nil },
 	}
 }

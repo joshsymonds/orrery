@@ -10,7 +10,8 @@ import (
 
 // The daemon's fleet ports carry one reviewed source, and installProofStages installs the host's real proof coordinator into
 // that same source once the proof stages are complete. The installed composer is the coordinator the host runs, not a fake.
-// The source still refuses reviewed work, because the coordinator does not yet supply VerifyReclaim and Consume.
+// The coordinator supplies every reviewed port, so the source admits callbacks. It still refuses this selector, because no
+// durable stage reservation holds its work and generation: the refusal is the coordinator's real authority check.
 func TestDaemonReviewedSourceJoinsProofCoordinatorAtInstall(t *testing.T) {
 	ctx := t.Context()
 	st, getenv := openLimitStore(t)
@@ -28,9 +29,14 @@ func TestDaemonReviewedSourceJoinsProofCoordinatorAtInstall(t *testing.T) {
 	if binding == nil || binding.composer != reviewedComposer(host.proofRuns) {
 		t.Fatalf("daemon's reviewed source was not joined to the host's proof coordinator: binding=%+v", binding)
 	}
+	real := binding.composer.ReviewedPorts(marked("a"))
+	if real.Reopen == nil || real.Compare == nil || real.Checkpoint == nil || real.VerifyReclaim == nil || real.Bind == nil ||
+		real.Consume == nil {
+		t.Fatal("the host's proof coordinator supplies incomplete reviewed ports")
+	}
 	_, err := ports.reviewed.readyPorts(marked("a")).Reopen(ctx, reviewedSelectorOf())
 	if !errors.Is(err, enginehost.ErrReviewedAuthority) {
-		t.Fatalf("joined source admitted reviewed work without VerifyReclaim and Consume: %v", err)
+		t.Fatalf("joined source admitted a selector with no durable stage reservation: %v", err)
 	}
 }
 

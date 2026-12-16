@@ -15,6 +15,15 @@ type handoffTransport struct {
 	runs []FleetRun
 }
 
+// bindReviewed forwards the verified return's binding to the real executor, which holds the reviewed ports.
+func (h *handoffTransport) bindReviewed(ctx context.Context, sel ReviewedSelector, imported ReviewedImported) error {
+	binder, ok := h.FleetTransport.(reviewedBinder)
+	if !ok {
+		return ErrReviewedAuthority
+	}
+	return binder.bindReviewed(ctx, sel, imported)
+}
+
 func (h *handoffTransport) Run(ctx context.Context, run FleetRun) (ft.Committed, error) {
 	h.runs = append(h.runs, run)
 	return h.FleetTransport.Run(ctx, run)

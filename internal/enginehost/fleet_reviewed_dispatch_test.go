@@ -21,7 +21,7 @@ type reviewedDispatch struct {
 	authorized  ReviewedSelector
 	outputs     []ft.ReviewedOutput
 	binding     *ft.ReviewedBinding
-	permission  ft.ReviewedPermission
+	permission  *ft.ReviewedPermission
 	checkpoints int
 }
 
@@ -40,9 +40,7 @@ func newReviewedDispatch(t *testing.T) *reviewedDispatch {
 	attempt := x.work.Reservation.Use.Attempt
 	argv := x.work.Binding.Argv
 	rd := &reviewedDispatch{x: x, site: x.dispatch.ports.Site.(*dispatchSite)}
-	rd.outputs = []ft.ReviewedOutput{{
-		Path: "report.json", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "result.json", MaxBytes: 4096,
-	}}
+	rd.outputs = reviewedOutputs()
 	rd.sel = ReviewedSelector{
 		Identity: ReviewedIdentity{
 			Work:        "work-1",
@@ -63,21 +61,49 @@ func newReviewedDispatch(t *testing.T) *reviewedDispatch {
 		},
 		Compare:       func(context.Context, ReviewedSelector, ReviewedPlacement) error { return nil },
 		Checkpoint:    func(context.Context, ReviewedGrant) error { rd.checkpoints++; return nil },
-		VerifyReclaim: func(context.Context, ReviewedPlacement) error { return nil },
-		Consume:       func(context.Context, ReviewedCommit) error { return nil },
+		VerifyReclaim: func(context.Context, ReviewedSelector, ReviewedPlacement) error { return nil },
+		// Bind runs the real identity check of a verified return, as the import path does, before any evidence is accepted.
+		Bind: func(_ context.Context, c ReviewedCommit) error {
+			_, err := reviewedBinding(c.Selector, c.Imported)
+			return err
+		},
+		Consume: func(context.Context, ReviewedCommit) error { return nil },
 	}
 	opened, err := ports.Open(t.Context(), rd.sel)
 	if err != nil {
 		t.Fatalf("open reviewed selector: %v", err)
 	}
 	rd.authorized = opened
-	rd.binding = &ft.ReviewedBinding{
+	rd.binding = reviewedBindingFor(x, rd.sel, rd.outputs)
+	rd.permit()
+
+	x.dispatch.ports.Reviewed = ports
+	work := x.dispatch.ports.Work.(*dispatchWork)
+	work.source.reviewed = &rd.authorized
+	x.work.Invocation.reviewed = &rd.authorized
+	return rd
+}
+
+// reviewedOutputs is the approved output set of a reviewed occurrence. The reservation authorizes it and the Site's binding
+// returns exactly it.
+func reviewedOutputs() []ft.ReviewedOutput {
+	return []ft.ReviewedOutput{{
+		Path: "report.json", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "result.json", MaxBytes: 4096,
+	}}
+}
+
+// reviewedBindingFor is the binding the Site returns for the occurrence sel names in x. It names x's attempt and request,
+// and sel's proof generation, candidate, reviewed revision and the given approved outputs, so only sel's identity differs
+// between occurrences.
+func reviewedBindingFor(x *dispatchFixture, sel ReviewedSelector, outputs []ft.ReviewedOutput) *ft.ReviewedBinding {
+	attempt := x.work.Reservation.Use.Attempt
+	return &ft.ReviewedBinding{
 		Version: ft.ReviewedVersion,
-		Source: ft.ReviewedSource{Revision: reviewedSourceRevision, Files: []ft.ReviewedFile{{
+		Source: ft.ReviewedSource{Revision: sel.Identity.Reviewed, Files: []ft.ReviewedFile{{
 			Path: "main.go", Mode: 0o644, SHA256: reviewedDigest, SizeBytes: 12,
 		}}},
-		Candidate:  reviewedCandidate,
-		Proof:      rd.sel.Identity.Generation,
+		Candidate:  sel.Launch.Candidate,
+		Proof:      sel.Identity.Generation,
 		Deployment: "deployment-1",
 		Reporter:   reviewedDigest,
 		Selection:  reviewedDigest,
@@ -88,45 +114,45 @@ func newReviewedDispatch(t *testing.T) *reviewedDispatch {
 			Recipe:    []byte(`{"artifacts":"artifacts","pin":{"repository":"repo"},"root":"root"}`),
 		},
 		Tool:    ft.ReviewedTool{Entry: "tool", LockSHA256: reviewedDigest, ClosureSHA256: reviewedDigest},
-		Outputs: slices.Clone(rd.outputs),
+		Outputs: slices.Clone(outputs),
 	}
-	rd.permit()
-
-	x.dispatch.ports.Reviewed = ports
-	work := x.dispatch.ports.Work.(*dispatchWork)
-	work.source.reviewed = &rd.authorized
-	x.work.Invocation.reviewed = &rd.authorized
-	return rd
 }
 
-// permit derives the permission for the current binding and installs it on the Site, as an independent approval would.
-// A test that changes the binding calls it again so only the intended field is the difference.
-func (rd *reviewedDispatch) permit() {
-	commitment, err := rd.binding.Commitment()
+// permitReviewed derives the permission that covers binding and installs it on the Site, as an independent approval would.
+// The Site and the returned pointer share one permission, so a test that edits the returned value edits what the Site holds.
+func permitReviewed(site *dispatchSite, binding *ft.ReviewedBinding) *ft.ReviewedPermission {
+	commitment, err := binding.Commitment()
 	if err != nil {
 		panic(err)
 	}
-	outputs, err := ft.ReviewedOutputsDigest(rd.binding.Outputs)
+	outputs, err := ft.ReviewedOutputsDigest(binding.Outputs)
 	if err != nil {
 		panic(err)
 	}
-	rd.permission = ft.ReviewedPermission{
+	permission := &ft.ReviewedPermission{
 		Transfer:   commitment,
-		Proof:      rd.binding.Proof,
-		Deployment: rd.binding.Deployment,
-		Tool:       rd.binding.Tool,
-		Candidate:  rd.binding.Candidate,
-		Request:    rd.binding.Request.RequestID,
-		Attempt:    rd.binding.Request.AttemptID,
-		Reporter:   rd.binding.Reporter,
-		Selection:  rd.binding.Selection,
+		Proof:      binding.Proof,
+		Deployment: binding.Deployment,
+		Tool:       binding.Tool,
+		Candidate:  binding.Candidate,
+		Request:    binding.Request.RequestID,
+		Attempt:    binding.Request.AttemptID,
+		Reporter:   binding.Reporter,
+		Selection:  binding.Selection,
 		Outputs:    outputs,
 	}
-	rd.site.access = ft.Access{
-		Candidate: rd.site.candidate,
-		Policy:    ft.Policy{Reviewed: rd.binding, ReviewedPermission: &rd.permission},
-		Reviewed:  &rd.permission,
+	site.access = ft.Access{
+		Candidate: site.candidate,
+		Policy:    ft.Policy{Reviewed: binding, ReviewedPermission: permission},
+		Reviewed:  permission,
 	}
+	return permission
+}
+
+// permit derives the permission for the current binding and installs it on the Site. A test that changes the binding calls
+// it again so only the intended field is the difference.
+func (rd *reviewedDispatch) permit() {
+	rd.permission = permitReviewed(rd.site, rd.binding)
 }
 
 func TestFleetReviewedDispatch_CarriesVerifiedBindingIntoExecution(t *testing.T) {

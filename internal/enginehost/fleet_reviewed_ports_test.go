@@ -14,6 +14,7 @@ func TestFleetR9_ReviewedPorts(t *testing.T) {
 	t.Run("exact-selector-round-trip", reviewedSelectorRoundTrip)
 	t.Run("separate-argv-and-envelope", reviewedSeparateIdentities)
 	t.Run("refuse-substitution", reviewedSubstitution)
+	t.Run("reclaim-carries-authenticated-selector", reviewedReclaimSelector)
 }
 
 func reviewedSelector() ReviewedSelector {
@@ -45,7 +46,8 @@ func (f *reviewedFakePorts) ports() ReviewedPorts {
 			count()
 			return f.err
 		},
-		VerifyReclaim: func(context.Context, ReviewedPlacement) error { count(); return f.err },
+		VerifyReclaim: func(context.Context, ReviewedSelector, ReviewedPlacement) error { count(); return f.err },
+		Bind:          func(context.Context, ReviewedCommit) error { count(); return f.err },
 		Consume:       func(context.Context, ReviewedCommit) error { count(); return f.err },
 	}
 }
@@ -57,6 +59,14 @@ func reviewedIncomplete(t *testing.T) {
 	partials := map[string]ReviewedPorts{
 		"zero": {},
 		"no-reopen": {
+			Compare:       full.Compare,
+			Checkpoint:    full.Checkpoint,
+			VerifyReclaim: full.VerifyReclaim,
+			Bind:          full.Bind,
+			Consume:       full.Consume,
+		},
+		"no-bind": {
+			Reopen:        full.Reopen,
 			Compare:       full.Compare,
 			Checkpoint:    full.Checkpoint,
 			VerifyReclaim: full.VerifyReclaim,
@@ -103,7 +113,7 @@ func reviewedIncomplete(t *testing.T) {
 		"resume":  full.Resume(ctx, bare, placement),
 		"record":  full.Record(ctx, bare, placement),
 		"reclaim": full.Reclaim(ctx, bare, placement),
-		"commit":  full.Commit(ctx, bare, "receipt"),
+		"commit":  full.Commit(ctx, bare, ReviewedImported{Digest: "receipt"}),
 	} {
 		if !errors.Is(err, ErrReviewedAuthority) {
 			t.Fatalf("%s: unauthorized selector was not refused: %v", name, err)
@@ -198,7 +208,42 @@ func reviewedSubstitution(t *testing.T) {
 	if fake.calls != before {
 		t.Fatal("generation mismatch reached the store comparison")
 	}
-	if err := fake.ports().Commit(ctx, opened, ""); !errors.Is(err, ErrReviewedSubstitution) {
+	if err := fake.ports().Commit(ctx, opened, ReviewedImported{}); !errors.Is(err, ErrReviewedSubstitution) {
 		t.Fatalf("empty receipt accepted: %v", err)
+	}
+}
+
+// reviewedReclaimSelector checks that a reclaim reaches VerifyReclaim with the reopened selector, so the durable check compares
+// the placement against that selector's own occurrence, and that a placement of another generation never reaches the callback.
+func reviewedReclaimSelector(t *testing.T) {
+	sel := reviewedSelector()
+	ctx := context.Background()
+	fake := &reviewedFakePorts{reopened: ReviewedReservation{Selector: sel, Source: sel.Identity.Reviewed}}
+	ports := fake.ports()
+	var got ReviewedSelector
+	reclaims := 0
+	ports.VerifyReclaim = func(_ context.Context, s ReviewedSelector, _ ReviewedPlacement) error {
+		reclaims++
+		got = s
+		return nil
+	}
+	opened, err := ports.Open(ctx, sel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	placement := ReviewedPlacement{Generation: sel.Identity.Generation, Grant: "grant", Host: "host", Attempt: "attempt"}
+	if err = ports.Reclaim(ctx, opened, placement); err != nil {
+		t.Fatalf("reclaim of the reopened occurrence: %v", err)
+	}
+	if !got.authorized() || !reflect.DeepEqual(got.Identity, sel.Identity) {
+		t.Fatalf("reclaim verified selector %+v, want the reopened occurrence", got.Identity)
+	}
+	other := placement
+	other.Generation++
+	if err = ports.Reclaim(ctx, opened, other); !errors.Is(err, ErrReviewedSubstitution) {
+		t.Fatalf("reclaim of another generation: %v, want ErrReviewedSubstitution", err)
+	}
+	if reclaims != 1 {
+		t.Fatalf("verify reclaim ran %d times, want once", reclaims)
 	}
 }
