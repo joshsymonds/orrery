@@ -175,6 +175,11 @@ func (mutation *runMutation) restoreReports(ctx context.Context, work *proof.Run
 	return nil
 }
 
+const recoveryLookup = `SELECT work_id,generation,record_pb FROM proof_runs r JOIN proof_records p ON p.id=r.source_id
+ WHERE isolation=? AND COALESCE(json_extract(r.reservation,'$.stage'),'')=?
+ AND json_extract(r.reservation,'$.freshness')=? AND (state<>'retired' OR EXISTS(SELECT 1 FROM proof_run_events e
+ WHERE e.work_id=r.work_id AND e.generation=r.generation AND event_id LIKE 'complete:%'))`
+
 // Recoverable includes physically completed work for idempotent receiver delivery.
 func (s *ProofRunStore) Recoverable(ctx context.Context, auth proof.RunAuthority) ([]proof.RunWork, error) {
 	return s.recoverable(ctx, auth, nil)
@@ -202,10 +207,7 @@ func (s *ProofRunStore) recoverable(
 	auth proof.RunAuthority,
 	target *proof.Fence,
 ) ([]proof.RunWork, error) {
-	query := `SELECT work_id,generation,record_pb FROM proof_runs r JOIN proof_records p ON p.id=r.source_id
- WHERE isolation=? AND COALESCE(json_extract(r.reservation,'$.stage'),'')=?
- AND json_extract(r.reservation,'$.freshness')=? AND (state<>'retired' OR EXISTS(SELECT 1 FROM proof_run_events e
- WHERE e.work_id=r.work_id AND e.generation=r.generation AND event_id LIKE 'complete:%'))`
+	query := recoveryLookup
 	args := []any{auth.Isolation, auth.Access.Stage.Key(), auth.FreshnessID}
 	if target != nil {
 		query += " AND r.work_id=? AND r.generation=?"
