@@ -46,6 +46,51 @@ func (mutation *runMutation) readWork(ctx context.Context) error {
 	if attempt.Valid && work.Attempt == nil {
 		return proof.ErrIntegrity
 	}
+	if opErr := mutation.restoreEvent(ctx, &work, event, seq); opErr != nil {
+		return opErr
+	}
+	if opErr := mutation.restoreFleet(ctx, &work); opErr != nil {
+		return opErr
+	}
+	if opErr := mutation.restoreOwners(ctx, &work); opErr != nil {
+		return opErr
+	}
+	if opErr := mutation.restoreReports(ctx, &work); opErr != nil {
+		return opErr
+	}
+	if opErr := mutation.restoreJudgment(ctx, &work); opErr != nil {
+		return opErr
+	}
+	mutation.work = work
+	return nil
+}
+
+// restoreJudgment finds the committed resume or lost judgment that most recently ended on this generation. Its decision
+// is the predecessor of any later judgment, so the engine can give that judgment its own identity in the ledger.
+func (mutation *runMutation) restoreJudgment(ctx context.Context, work *proof.RunWork) error {
+	var seq int64
+	if err := mutation.tx.QueryRowContext(ctx, `SELECT COALESCE(max(write_seq),0) FROM proof_run_events e
+ WHERE e.work_id=? AND e.generation=? AND (event_id LIKE 'lost:%' OR event_id LIKE 'resume:%')`,
+		work.WorkID, work.Generation).Scan(&seq); err != nil {
+		return fmt.Errorf("read judgment: %w", err)
+	}
+	if seq == 0 {
+		return nil
+	}
+	var id string
+	if err := mutation.tx.QueryRowContext(ctx, "SELECT id FROM proof_records WHERE write_seq=? AND kind='decision'", seq).
+		Scan(&id); err != nil {
+		return fmt.Errorf("read judgment decision: %w", err)
+	}
+	work.Judgment = mutation.nodes[id]
+	if work.Judgment == nil {
+		return proof.ErrIntegrity
+	}
+	return nil
+}
+
+// restoreEvent applies the latest completion or loss on this generation to the work it reads.
+func (mutation *runMutation) restoreEvent(ctx context.Context, work *proof.RunWork, event string, seq int64) error {
 	if strings.HasPrefix(event, "complete:") {
 		var id string
 		if opErr := mutation.tx.QueryRowContext(ctx, "SELECT id FROM proof_records WHERE write_seq=? AND kind='result'", seq).
@@ -60,16 +105,6 @@ func (mutation *runMutation) readWork(ctx context.Context) error {
 	} else if strings.HasPrefix(event, "lost:") && work.State != "retired" {
 		work.State = proofLost
 	}
-	if opErr := mutation.restoreFleet(ctx, &work); opErr != nil {
-		return opErr
-	}
-	if opErr := mutation.restoreOwners(ctx, &work); opErr != nil {
-		return opErr
-	}
-	if opErr := mutation.restoreReports(ctx, &work); opErr != nil {
-		return opErr
-	}
-	mutation.work = work
 	return nil
 }
 
@@ -175,6 +210,11 @@ func (mutation *runMutation) restoreReports(ctx context.Context, work *proof.Run
 	return nil
 }
 
+const recoveryLookup = `SELECT work_id,generation,record_pb FROM proof_runs r JOIN proof_records p ON p.id=r.source_id
+ WHERE isolation=? AND COALESCE(json_extract(r.reservation,'$.stage'),'')=?
+ AND json_extract(r.reservation,'$.freshness')=? AND (state<>'retired' OR EXISTS(SELECT 1 FROM proof_run_events e
+ WHERE e.work_id=r.work_id AND e.generation=r.generation AND event_id LIKE 'complete:%'))`
+
 // Recoverable includes physically completed work for idempotent receiver delivery.
 func (s *ProofRunStore) Recoverable(ctx context.Context, auth proof.RunAuthority) ([]proof.RunWork, error) {
 	return s.recoverable(ctx, auth, nil)
@@ -202,10 +242,7 @@ func (s *ProofRunStore) recoverable(
 	auth proof.RunAuthority,
 	target *proof.Fence,
 ) ([]proof.RunWork, error) {
-	query := `SELECT work_id,generation,record_pb FROM proof_runs r JOIN proof_records p ON p.id=r.source_id
- WHERE isolation=? AND COALESCE(json_extract(r.reservation,'$.stage'),'')=?
- AND json_extract(r.reservation,'$.freshness')=? AND (state<>'retired' OR EXISTS(SELECT 1 FROM proof_run_events e
- WHERE e.work_id=r.work_id AND e.generation=r.generation AND event_id LIKE 'complete:%'))`
+	query := recoveryLookup
 	args := []any{auth.Isolation, auth.Access.Stage.Key(), auth.FreshnessID}
 	if target != nil {
 		query += " AND r.work_id=? AND r.generation=?"
@@ -516,66 +553,396 @@ func (mutation *runMutation) restoreObligation(owner *proof.Ownership) error {
 
 // StageRunAuthorities enumerates durable identities, without conferring access.
 // Recoverable rechecks each actor, snapshot, activation and placement separately.
-func (s *Store) StageRunAuthorities(ctx context.Context) (out []proof.RunAuthority, err error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT DISTINCT a.identity_json,a.activation_key,p.pin_json,r.isolation,
- json_extract(r.reservation,'$.stage'),json_extract(r.reservation,'$.freshness'),json_extract(r.reservation,'$.fresh'),
- json_extract(r.reservation,'$.private')<>''
- FROM proof_runs r JOIN proof_records source ON source.id=r.source_id
- JOIN proof_writes w ON w.seq=source.write_seq
- JOIN proof_activations a ON a.change_id=w.change_id AND a.retired_reason IS NULL
- JOIN proof_pins p ON p.change_id=a.change_id
- WHERE json_extract(r.reservation,'$.stage') IS NOT NULL
- AND EXISTS(SELECT 1 FROM proof_run_consumers c WHERE c.work_id=r.work_id AND c.generation=r.generation AND c.detached=0)`)
+//
+// The sweep works one Change at a time, in one snapshot. stageGroupsQuery discovers, through the recovery index's own
+// expressions, each isolation, stage and freshness that an attached run holds. A Change with no active activation is
+// skipped, as before. For the others, every run with a stage is checked with the same fields the sweep has always read,
+// and the Change's pin is decoded once for all of its activations. A malformed run, activation or pin fails the sweep,
+// whichever stage it names.
+func (s *Store) StageRunAuthorities(ctx context.Context) ([]proof.RunAuthority, error) {
+	var out []proof.RunAuthority
+	err := readEngineDBTx(ctx, s.read, func(db sqlcgen.DBTX) error {
+		groups, err := stageGroupsByChange(ctx, db)
+		if err != nil {
+			return err
+		}
+		for _, change := range sortedKeys(groups) {
+			found, changeErr := changeStageRuns(ctx, db, change, groups[change])
+			if changeErr != nil {
+				return changeErr
+			}
+			out = append(out, found...)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// stageGroup is one isolation, stage and freshness that an attached run of a Change holds. Stage is empty for a run
+// with no stage, and freshness is NULL when the reservation has none.
+type stageGroup struct {
+	isolation, stage string
+	freshness        sql.NullString
+}
+
+// stageGroupsQuery discovers the isolation, stage and freshness of every attached run, each with its Change. The
+// stage, isolation and freshness are the recovery index's own expressions, so no reservation is parsed to name them.
+const stageGroupsQuery = `SELECT DISTINCT r.isolation,COALESCE(json_extract(r.reservation,'$.stage'),''),
+ json_extract(r.reservation,'$.freshness'),w.change_id
+ FROM proof_runs r JOIN proof_records source ON source.id=r.source_id JOIN proof_writes w ON w.seq=source.write_seq
+ WHERE EXISTS(SELECT 1 FROM proof_run_consumers c WHERE c.work_id=r.work_id AND c.generation=r.generation AND c.detached=0)`
+
+// stageGroupsByChange returns the groups of each Change, from stageGroupsQuery.
+func stageGroupsByChange(ctx context.Context, db sqlcgen.DBTX) (groups map[string][]stageGroup, err error) {
+	rows, err := db.QueryContext(ctx, stageGroupsQuery)
 	if err != nil {
 		return nil, fmt.Errorf("list stage owners: %w", err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
+	groups = make(map[string][]stageGroup)
 	for rows.Next() {
-		var identity, pinJSON []byte
-		var activationID, stage string
-		var auth proof.RunAuthority
-		if err = rows.Scan(
-			&identity,
-			&activationID,
-			&pinJSON,
-			&auth.Isolation,
-			&stage,
-			&auth.FreshnessID,
-			&auth.Fresh,
-			&auth.Independent,
-		); err != nil {
+		var g stageGroup
+		var change string
+		if err = rows.Scan(&g.isolation, &g.stage, &g.freshness, &change); err != nil {
 			return nil, fmt.Errorf("read stage owner: %w", err)
 		}
-		var spec proof.ActivationSpec
-		var pin struct {
-			Stages *proof.StagePin `json:"stages"`
-		}
-		var frozen proof.Pin
-		if json.Unmarshal(identity, &spec) != nil || json.Unmarshal(pinJSON, &frozen) != nil ||
-			json.Unmarshal(pinJSON, &pin) != nil ||
-			pin.Stages == nil {
-			return nil, proof.ErrIntegrity
-		}
-		activation, freezeErr := proof.FreezeActivation(spec)
-		if freezeErr != nil || activation.Key() != activationID {
-			return nil, proof.ErrIntegrity
-		}
-		policy, policyErr := pin.Stages.Policy(&frozen)
-		if policyErr != nil {
-			return nil, fmt.Errorf("recover policy: %w", policyErr)
-		}
-		for _, b := range policy.Bindings {
-			key := proof.StageKey{Activation: activation, Stage: b.Stage, Gate: b.Gate}
-			if key.Key() == stage {
-				auth.Access.Principal.ID = spec.Actor
-				auth.Access.Stage = key
-				out = append(out, auth)
-				break
-			}
-		}
+		groups[change] = append(groups[change], g)
 	}
 	if err = rows.Err(); err != nil {
 		return nil, fmt.Errorf("scan stage owners: %w", err)
+	}
+	return groups, nil
+}
+
+// activeActivationQuery reports whether a Change has an active activation.
+const activeActivationQuery = `SELECT EXISTS(SELECT 1 FROM proof_activations WHERE change_id=? AND retired_reason IS NULL)`
+
+// stageGroupRowsQuery reads the runs of one group of a Change that name a stage, with the fields the sweep checks. The
+// stage is tested with IS NOT NULL on the raw value, so an explicit empty stage is read too. The freshness is compared
+// with IS, so a group with no freshness is read and fails its scan, as it always has.
+const stageGroupRowsQuery = `SELECT DISTINCT r.isolation,json_extract(r.reservation,'$.stage'),
+ json_extract(r.reservation,'$.freshness'),json_extract(r.reservation,'$.fresh'),json_extract(r.reservation,'$.private')<>''
+ FROM proof_runs r JOIN proof_records source ON source.id=r.source_id JOIN proof_writes w ON w.seq=source.write_seq
+ WHERE r.isolation=? AND COALESCE(json_extract(r.reservation,'$.stage'),'')=? AND json_extract(r.reservation,'$.freshness') IS ?
+ AND w.change_id=? AND json_extract(r.reservation,'$.stage') IS NOT NULL
+ AND EXISTS(SELECT 1 FROM proof_run_consumers c WHERE c.work_id=r.work_id AND c.generation=r.generation AND c.detached=0)`
+
+// stageRow is one attached run's fields, as the sweep reads them.
+type stageRow struct {
+	isolation, stage, freshness string
+	fresh, private              bool
+}
+
+// changeStageRuns reads the authorities of one Change's stage runs, for the activations it has.
+func changeStageRuns(
+	ctx context.Context,
+	db sqlcgen.DBTX,
+	change string,
+	groups []stageGroup,
+) ([]proof.RunAuthority, error) {
+	var active bool
+	if err := db.QueryRowContext(ctx, activeActivationQuery, change).Scan(&active); err != nil {
+		return nil, fmt.Errorf("list stage activations: %w", err)
+	}
+	if !active {
+		return nil, nil
+	}
+	var rows []stageRow
+	for _, g := range groups {
+		read, err := readStageGroup(ctx, db, change, g)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, read...)
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	owners, err := changeStageOwners(ctx, db, change)
+	if err != nil {
+		return nil, err
+	}
+	var out []proof.RunAuthority
+	for _, owner := range owners {
+		for _, row := range rows {
+			key, ok := owner.stages[row.stage]
+			if !ok {
+				continue
+			}
+			auth := proof.RunAuthority{
+				Isolation:   row.isolation,
+				FreshnessID: row.freshness,
+				Fresh:       row.fresh,
+				Independent: row.private,
+			}
+			auth.Access.Principal.ID = owner.spec.Actor
+			auth.Access.Stage = key
+			out = append(out, auth)
+		}
+	}
+	return out, nil
+}
+
+// readStageGroup reads the stage-bearing runs of one group of a Change.
+func readStageGroup(ctx context.Context, db sqlcgen.DBTX, change string, g stageGroup) (rows []stageRow, err error) {
+	result, err := db.QueryContext(ctx, stageGroupRowsQuery, g.isolation, g.stage, g.freshness, change)
+	if err != nil {
+		return nil, fmt.Errorf("list stage reservations: %w", err)
+	}
+	defer func() { err = errors.Join(err, result.Close()) }()
+	for result.Next() {
+		var row stageRow
+		if err = result.Scan(&row.isolation, &row.stage, &row.freshness, &row.fresh, &row.private); err != nil {
+			return nil, fmt.Errorf("read stage reservation: %w", err)
+		}
+		rows = append(rows, row)
+	}
+	if err = result.Err(); err != nil {
+		return nil, fmt.Errorf("scan stage reservations: %w", err)
+	}
+	return rows, nil
+}
+
+// activeStageOwnersQuery reads the active activations of one Change with its pin. Each row repeats the pin, so the
+// pin is decoded once, from the first row, for the whole Change.
+const activeStageOwnersQuery = `SELECT a.activation_key,a.identity_json,p.pin_json
+ FROM proof_activations a JOIN proof_pins p ON p.change_id=a.change_id
+ WHERE a.change_id=? AND a.retired_reason IS NULL`
+
+// changeStageOwners decodes every active activation of one Change against the Change's pin. A malformed activation or
+// pin fails the sweep for that Change, whichever stage the activation binds.
+func changeStageOwners(ctx context.Context, db sqlcgen.DBTX, change string) (owners []activationStages, err error) {
+	rows, err := db.QueryContext(ctx, activeStageOwnersQuery, change)
+	if err != nil {
+		return nil, fmt.Errorf("list stage activations: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	var pin *changePin
+	for rows.Next() {
+		var activationKey string
+		var identity, pinJSON []byte
+		if err = rows.Scan(&activationKey, &identity, &pinJSON); err != nil {
+			return nil, fmt.Errorf("read stage activation: %w", err)
+		}
+		if pin == nil {
+			decoded, decodeErr := decodeChangePin(pinJSON)
+			if decodeErr != nil {
+				return nil, decodeErr
+			}
+			pin = &decoded
+		}
+		owner, ownerErr := pin.activation(activationKey, identity)
+		if ownerErr != nil {
+			return nil, ownerErr
+		}
+		owner.change = change
+		owners = append(owners, owner)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("scan stage activations: %w", err)
+	}
+	return owners, nil
+}
+
+// activationStages is one activation's identity with the stage keys of its pin's bindings.
+type activationStages struct {
+	spec   proof.ActivationSpec
+	change string
+	stages map[string]proof.StageKey
+}
+
+// changePin is one Change's pin, decoded once for each of its activations. A policy that fails is reported to an
+// activation only after that activation's own identity has been checked.
+type changePin struct {
+	bindings  []proof.StageBinding
+	policyErr error
+}
+
+// decodeChangePin checks a Change's pin and reads its stage bindings.
+func decodeChangePin(pinJSON []byte) (changePin, error) {
+	var frozen proof.Pin
+	var pin struct {
+		Stages *proof.StagePin `json:"stages"`
+	}
+	if json.Unmarshal(pinJSON, &frozen) != nil || json.Unmarshal(pinJSON, &pin) != nil || pin.Stages == nil {
+		return changePin{}, proof.ErrIntegrity
+	}
+	policy, err := pin.Stages.Policy(&frozen)
+	if err != nil {
+		return changePin{policyErr: fmt.Errorf("recover policy: %w", err)}, nil
+	}
+	return changePin{bindings: policy.Bindings}, nil
+}
+
+// activation checks an activation's durable identity against its key and this pin, then names each binding's key.
+func (pin changePin) activation(activationKey string, identity []byte) (activationStages, error) {
+	var spec proof.ActivationSpec
+	if json.Unmarshal(identity, &spec) != nil {
+		return activationStages{}, proof.ErrIntegrity
+	}
+	activation, freezeErr := proof.FreezeActivation(spec)
+	if freezeErr != nil || activation.Key() != activationKey {
+		return activationStages{}, proof.ErrIntegrity
+	}
+	if pin.policyErr != nil {
+		return activationStages{}, pin.policyErr
+	}
+	stages := make(map[string]proof.StageKey, len(pin.bindings))
+	for _, b := range pin.bindings {
+		key := proof.StageKey{Activation: activation, Stage: b.Stage, Gate: b.Gate}
+		stages[key.Key()] = key
+	}
+	return activationStages{spec: spec, stages: stages}, nil
+}
+
+// decodeActivationStages checks an activation's durable identity against its key and pin, then names each binding's key.
+func decodeActivationStages(activationKey string, identity, pinJSON []byte) (activationStages, error) {
+	pin, err := decodeChangePin(pinJSON)
+	if err != nil {
+		return activationStages{}, err
+	}
+	return pin.activation(activationKey, identity)
+}
+
+// activationOwnerQuery reads one activation by its exact key, with the pin of its change.
+const activationOwnerQuery = `SELECT a.identity_json,a.change_id,a.retired_reason IS NOT NULL,p.pin_json
+ FROM proof_activations a JOIN proof_pins p ON p.change_id=a.change_id WHERE a.activation_key=?`
+
+// stageRunsQuery reads the reservations of the given stages, in one isolation or in every isolation. The
+// reservation is decoded only for a row that the isolation and stage seek, through proof_runs_recovery, has
+// reached, and only for the change of the activation. The sweep's conditions remain: a stage's run is counted only
+// while a receiver is attached and not detached, whatever its state, so completed delivery still recovers.
+func stageRunsQuery(oneIsolation bool, stages int) string {
+	isolation := "r.isolation IN (SELECT isolation FROM proof_runs)"
+	if oneIsolation {
+		isolation = "r.isolation=?"
+	}
+	keys := strings.TrimSuffix(strings.Repeat("?,", stages), ",")
+	return `SELECT DISTINCT r.isolation,json_extract(r.reservation,'$.stage'),json_extract(r.reservation,'$.freshness'),
+ json_extract(r.reservation,'$.fresh'),json_extract(r.reservation,'$.private')<>''
+ FROM proof_runs r JOIN proof_records source ON source.id=r.source_id JOIN proof_writes w ON w.seq=source.write_seq
+ WHERE ` + isolation + ` AND COALESCE(json_extract(r.reservation,'$.stage'),'') IN (` + keys + `)
+ AND w.change_id=? AND EXISTS(SELECT 1 FROM proof_run_consumers c WHERE c.work_id=r.work_id AND c.generation=r.generation AND c.detached=0)`
+}
+
+// StageRunAuthoritiesFor enumerates the durable identities of one stage's reservations in one isolation, without
+// conferring access. Resume uses it, so only that stage's reservations in that isolation are read.
+func (s *Store) StageRunAuthoritiesFor(
+	ctx context.Context,
+	key proof.StageKey,
+	isolation string,
+) ([]proof.RunAuthority, error) {
+	if isolation == "" || key.Key() == "" {
+		return nil, proof.ErrInvalid
+	}
+	owner, retired, err := s.activationStagesOf(ctx, key.Activation)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := owner.stages[key.Key()]; !ok {
+		return nil, proof.ErrInvalid
+	}
+	if retired {
+		return nil, nil
+	}
+	return s.stageRuns(ctx, owner, isolation, []string{key.Key()})
+}
+
+// ActivationRunAuthorities enumerates the durable identities of every stage of one activation, in every isolation,
+// without conferring access. Retirement uses it, so only that activation's reservations are read.
+func (s *Store) ActivationRunAuthorities(
+	ctx context.Context,
+	activation proof.Activation,
+) ([]proof.RunAuthority, error) {
+	owner, retired, err := s.activationStagesOf(ctx, activation)
+	if err != nil || retired {
+		return nil, err
+	}
+	keys := make([]string, 0, len(owner.stages))
+	for key := range owner.stages {
+		keys = append(keys, key)
+	}
+	return s.stageRuns(ctx, owner, "", keys)
+}
+
+// activationStagesOf reads one activation by its exact key. retired reports whether the activation has been retired.
+func (s *Store) activationStagesOf(
+	ctx context.Context,
+	activation proof.Activation,
+) (activationStages, bool, error) {
+	if activation.Key() == "" {
+		return activationStages{}, false, proof.ErrInvalid
+	}
+	var identity, pinJSON []byte
+	var change string
+	var retired bool
+	if err := s.read.QueryRowContext(ctx, activationOwnerQuery, activation.Key()).Scan(
+		&identity, &change, &retired, &pinJSON,
+	); err != nil {
+		return activationStages{}, false, proofLookupError(err)
+	}
+	owner, err := decodeActivationStages(activation.Key(), identity, pinJSON)
+	if err != nil {
+		return activationStages{}, false, err
+	}
+	owner.change = change
+	return owner, retired, nil
+}
+
+// stageRuns reads the reservations of the given stage keys of one activation, in isolation or in every isolation
+// when isolation is empty.
+func (s *Store) stageRuns(
+	ctx context.Context,
+	owner activationStages,
+	isolation string,
+	stages []string,
+) ([]proof.RunAuthority, error) {
+	return readStageRuns(ctx, s.read, owner, isolation, stages)
+}
+
+// readStageRuns reads the reservations of the given stage keys of one activation's Change, in db's snapshot.
+func readStageRuns(
+	ctx context.Context,
+	db sqlcgen.DBTX,
+	owner activationStages,
+	isolation string,
+	stages []string,
+) (out []proof.RunAuthority, err error) {
+	if len(stages) == 0 {
+		return nil, nil
+	}
+	args := make([]any, 0, len(stages)+2)
+	if isolation != "" {
+		args = append(args, isolation)
+	}
+	for _, key := range stages {
+		args = append(args, key)
+	}
+	args = append(args, owner.change)
+	rows, err := db.QueryContext(ctx, stageRunsQuery(isolation != "", len(stages)), args...)
+	if err != nil {
+		return nil, fmt.Errorf("list stage reservations: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var auth proof.RunAuthority
+		var stage string
+		if err = rows.Scan(&auth.Isolation, &stage, &auth.FreshnessID, &auth.Fresh, &auth.Independent); err != nil {
+			return nil, fmt.Errorf("read stage reservation: %w", err)
+		}
+		key, ok := owner.stages[stage]
+		if !ok {
+			continue
+		}
+		auth.Access.Principal.ID = owner.spec.Actor
+		auth.Access.Stage = key
+		out = append(out, auth)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("scan stage reservations: %w", err)
 	}
 	return out, nil
 }

@@ -304,7 +304,7 @@ func (h *ProofCoordinator) drive(ctx context.Context, auth proof.RunAuthority, f
 	}
 	if driver.work.Attempt == nil {
 		if err := driver.start(ctx); err != nil {
-			return err
+			return driver.retireUnstartable(ctx, err)
 		}
 	}
 	return driver.observe(ctx)
@@ -370,43 +370,69 @@ func (driver *runDriver) retain(ctx context.Context, record *proof.Record) error
 	return nil
 }
 
+// observe settles an attempt. A fresh attempt runs Observe first, which retains its observation. Either way settle then
+// cleans the attempt and delivers its reports.
 func (driver *runDriver) observe(ctx context.Context) error {
 	ids := driver.reports()
 	if len(ids) == 0 {
-		start := time.Now()
-		done, err := driver.host.Services.Executor.Observe(
-			ctx,
-			driver.auth,
-			driver.work,
-			func(rec *proof.Record) error { return driver.retain(ctx, rec) },
-		)
-		driver.host.LogProofTime(
-			driver.work.Source.Inputs.Receiver.GetScope().GetChange(),
-			"observe",
-			driver.work.WorkID,
-			start,
-		)
-		if ctx.Err() != nil {
-			return fmt.Errorf("observe proof: %w", ctx.Err())
-		}
-		if refreshErr := driver.refresh(ctx); refreshErr != nil {
-			return errors.Join(err, refreshErr)
-		}
-		if err != nil {
-			return driver.recover(ctx, err.Error())
-		}
-		ids = driver.reports()
-		if !proto.Equal(done.GetAttempt(), driver.work.Attempt) || !slices.Equal(done.ObservationIds, ids) {
-			return proof.ErrIntegrity
-		}
+		return driver.observeFresh(ctx)
 	}
+	return driver.settle(ctx, ids)
+}
+
+func (driver *runDriver) observeFresh(ctx context.Context) error {
+	start := time.Now()
+	done, err := driver.host.Services.Executor.Observe(
+		ctx,
+		driver.auth,
+		driver.work,
+		func(rec *proof.Record) error { return driver.retain(ctx, rec) },
+	)
+	driver.host.LogProofTime(
+		driver.work.Source.Inputs.Receiver.GetScope().GetChange(),
+		"observe",
+		driver.work.WorkID,
+		start,
+	)
+	if ctx.Err() != nil {
+		return fmt.Errorf("observe proof: %w", ctx.Err())
+	}
+	if refreshErr := driver.refresh(ctx); refreshErr != nil {
+		return errors.Join(err, refreshErr)
+	}
+	if err != nil {
+		return driver.recover(ctx, err.Error())
+	}
+	ids := driver.reports()
+	if !proto.Equal(done.GetAttempt(), driver.work.Attempt) || !slices.Equal(done.ObservationIds, ids) {
+		return proof.ErrIntegrity
+	}
+	return driver.settle(ctx, ids)
+}
+
+// settle cleans the retained attempt, delivers its reports, and completes the attempt once nothing remains unresolved.
+// Delivery runs whatever cleanup returns. A failed cleanup is not a recovery question: the run stays open and the error
+// is returned, so the next resume or restart cleans again before it completes.
+func (driver *runDriver) settle(ctx context.Context, ids []string) error {
+	cleanErr := driver.clean(ctx)
 	if err := driver.deliver(ctx); err != nil {
-		return err
+		return errors.Join(cleanErr, err)
+	}
+	if cleanErr != nil {
+		return cleanErr
 	}
 	if len(driver.work.Remaining) > 0 {
 		return driver.recover(ctx, "unresolved members")
 	}
 	return driver.complete(ctx, ids)
+}
+
+// clean finishes the physical cleanup of a retained attempt. It is bounded, safe to repeat, and never runs the command.
+func (driver *runDriver) clean(ctx context.Context) error {
+	if err := driver.host.Services.Executor.Clean(ctx, driver.auth, driver.work); err != nil {
+		return fmt.Errorf("clean proof: %w", err)
+	}
+	return nil
 }
 
 func (driver *runDriver) reports() []string {
@@ -491,19 +517,10 @@ func (p *proofChecks) ProofCheck(
 	auth proof.RunAuthority,
 	work proof.RunWork,
 ) (ProofCheck, ProofPlacement, error) {
-	var saved ProofPlacement
 	var spec ProofCheck
-	data, err := p.Ledger.ProofPlacement(ctx, work.Fence)
+	saved, err := p.SavedPlacement(ctx, work.Fence)
 	if err != nil {
-		return spec, saved, fmt.Errorf("load placement: %w", err)
-	}
-	if len(data) > 0 {
-		if err = json.Unmarshal(data, &saved); err != nil {
-			return spec, saved, fmt.Errorf("read placement: %w", err)
-		}
-		if verifyErr := p.verifyCapture(ctx, saved, work.Fence); verifyErr != nil {
-			return spec, saved, verifyErr
-		}
+		return spec, saved, err
 	}
 	if saved.Initial != nil {
 		work.Attempt = saved.Initial
@@ -514,6 +531,49 @@ func (p *proofChecks) ProofCheck(
 	}
 	spec.RunID = work.WardenRequest
 	return spec, saved, nil
+}
+
+// SavedPlacement reads the checkpoint of a fence and verifies that the capture, run and holder it names still match.
+// An empty checkpoint means the reservation has never crossed the pre-launch checkpoint.
+func (p *proofChecks) SavedPlacement(ctx context.Context, fence proof.Fence) (ProofPlacement, error) {
+	var saved ProofPlacement
+	data, err := p.Ledger.ProofPlacement(ctx, fence)
+	if err != nil {
+		return saved, fmt.Errorf("load placement: %w", err)
+	}
+	if len(data) == 0 {
+		return saved, nil
+	}
+	if err = json.Unmarshal(data, &saved); err != nil {
+		return saved, fmt.Errorf("read placement: %w", err)
+	}
+	if verifyErr := p.verifyCapture(ctx, saved, fence); verifyErr != nil {
+		return saved, verifyErr
+	}
+	return saved, nil
+}
+
+// MarkCleaned records a finished cleanup in the exact checkpoint it started from.
+func (p *proofChecks) MarkCleaned(ctx context.Context, fence proof.Fence, prev, next ProofPlacement) error {
+	before, err := placementBytes(prev)
+	if err != nil {
+		return err
+	}
+	after, err := placementBytes(next)
+	if err != nil {
+		return err
+	}
+	if err = p.Ledger.MarkProofCleaned(
+		ctx,
+		fence,
+		prev.Current.GetRun(),
+		prev.Current.GetCapture(),
+		before,
+		after,
+	); err != nil {
+		return fmt.Errorf("mark cleanup: %w", err)
+	}
+	return nil
 }
 
 func (p *proofChecks) verifyCapture(ctx context.Context, saved ProofPlacement, fence proof.Fence) error {

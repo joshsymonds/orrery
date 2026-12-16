@@ -46,6 +46,7 @@ type goRun struct {
 	files      *os.Root
 	published  *os.Root
 	sockets    string
+	holders    string
 	raceResult *raceMeasurement
 	scans      *scanMeasurement
 	whole      bool
@@ -85,6 +86,16 @@ func goBatch(
 		return result, fmt.Errorf("private sockets: %w", err)
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(sockets)) }()
+	// Every package of this run shares one holder build, which holdertest
+	// publishes after a successful build and hard-links into each package's
+	// private directory. The directory is made here, so no run reuses another
+	// run's build of a different source tree or mode, and it is removed when
+	// the run ends, whether or not it failed.
+	holders, err := os.MkdirTemp(goScratch, "orrery-holder-build.")
+	if err != nil {
+		return result, fmt.Errorf("private holder build directory: %w", err)
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(holders)) }()
 	obs := &v1.ProofRecord_Observation{
 		AttemptId:  req.AttemptID,
 		ManifestId: req.Manifest.Digest,
@@ -103,6 +114,7 @@ func goBatch(
 		files:     files,
 		published: artifacts,
 		sockets:   sockets,
+		holders:   holders,
 		whole:     recipe.ID == goWhole,
 	}
 	if err = files.WriteFile(cpuRecord, nil, privateMode); err != nil {
@@ -208,10 +220,14 @@ func (b *goRun) command(ctx context.Context, name string, argv ...string) error 
 	if err != nil {
 		return errors.Join(err, out.Close())
 	}
+	// The run's own holder directory is appended after the inherited
+	// environment, which keeps any ORRERY_TEST_HOLDER_DIR the parent carries
+	// from reaching the tests.
 	env := []string{
 		"ORRERY_GATE_REPORT=",
 		"TMPDIR=" + goScratch,
 		"TMUX_TMPDIR=" + b.sockets,
+		"ORRERY_TEST_HOLDER_DIR=" + b.holders,
 		"ORRERY_TEST_CPU_FILE=" + filepath.Join(b.files.Name(), cpuRecord),
 	}
 	err = b.exec(ctx, Command{Argv: argv, Env: env, Stdout: out, Stderr: diag})

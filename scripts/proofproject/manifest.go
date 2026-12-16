@@ -150,12 +150,23 @@ func inventory(run query, req Request, result *manifest) checkout {
 	if err = root.Close(); err != nil {
 		tree.unknown = true
 	}
+	changed := strings.Join(tree.changes, "\x00")
+	if len(tree.changes) == 0 {
+		changed = noChangedPaths
+	}
 	result.SelectionBases = append(
 		result.SelectionBases,
-		record("changed paths", strings.Join(tree.changes, "\x00"), "git diff base + untracked", !tree.unknown),
+		record("changed paths", changed, "git diff base + untracked", !tree.unknown),
 	)
 	return tree
 }
+
+// noChangedPaths is the canonical identity of a measured empty set of changed
+// paths. It starts with "/", which fs.ValidPath rejects, so no legal path and
+// no NUL-separated list of legal paths can equal it. record hashes it like any
+// other identity, so Sha256 is the digest of this string, as internal/proof
+// requires of every selection basis.
+const noChangedPaths = "/no changed paths"
 
 func (tree *checkout) observe(in *input) {
 	if in.State == v1.ProofRecord_OUTCOME_UNAVAILABLE {

@@ -15014,6 +15014,51 @@ func (q *Queries) ListHostStepWorkspaces(ctx context.Context, host string) ([]st
 	return items, nil
 }
 
+const listInboxItemsOfFollows = `-- name: ListInboxItemsOfFollows :many
+SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq, follow FROM host_inbox INDEXED BY host_inbox_follow WHERE host = ?1
+    AND follow IN (SELECT value FROM json_each(?2)) ORDER BY id
+`
+
+type ListInboxItemsOfFollowsParams struct {
+	Host    string
+	Follows interface{}
+}
+
+func (q *Queries) ListInboxItemsOfFollows(ctx context.Context, arg ListInboxItemsOfFollowsParams) ([]HostInbox, error) {
+	rows, err := q.db.QueryContext(ctx, listInboxItemsOfFollows, arg.Host, arg.Follows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HostInbox
+	for rows.Next() {
+		var i HostInbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.Host,
+			&i.Kind,
+			&i.Work,
+			&i.Queued,
+			&i.Taken,
+			&i.Settled,
+			&i.Result,
+			&i.OwnerEpic,
+			&i.OwnerSeq,
+			&i.Follow,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInboxOfKind = `-- name: ListInboxOfKind :many
 SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq, follow FROM host_inbox WHERE host = ? AND kind = ? ORDER BY id
 `
@@ -15025,6 +15070,58 @@ type ListInboxOfKindParams struct {
 
 func (q *Queries) ListInboxOfKind(ctx context.Context, arg ListInboxOfKindParams) ([]HostInbox, error) {
 	rows, err := q.db.QueryContext(ctx, listInboxOfKind, arg.Host, arg.Kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HostInbox
+	for rows.Next() {
+		var i HostInbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.Host,
+			&i.Kind,
+			&i.Work,
+			&i.Queued,
+			&i.Taken,
+			&i.Settled,
+			&i.Result,
+			&i.OwnerEpic,
+			&i.OwnerSeq,
+			&i.Follow,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInboxOfKindBetween = `-- name: ListInboxOfKindBetween :many
+SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq, follow FROM host_inbox INDEXED BY host_inbox_host_kind_id WHERE host = ?1 AND kind = ?2
+    AND id >= ?3 AND id <= ?4 ORDER BY id
+`
+
+type ListInboxOfKindBetweenParams struct {
+	Host   string
+	Kind   int64
+	FromID int64
+	ToID   int64
+}
+
+func (q *Queries) ListInboxOfKindBetween(ctx context.Context, arg ListInboxOfKindBetweenParams) ([]HostInbox, error) {
+	rows, err := q.db.QueryContext(ctx, listInboxOfKindBetween,
+		arg.Host,
+		arg.Kind,
+		arg.FromID,
+		arg.ToID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -17912,6 +18009,58 @@ func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
 			&i.Model,
 			&i.Effort,
 			&i.NativeThread,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSettledInboxOfKindBefore = `-- name: ListSettledInboxOfKindBefore :many
+SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq, follow FROM host_inbox WHERE host = ?1 AND kind = ?2 AND id < ?3
+    AND settled IS NOT NULL ORDER BY id DESC LIMIT ?4
+`
+
+type ListSettledInboxOfKindBeforeParams struct {
+	Host   string
+	Kind   int64
+	Before int64
+	Page   int64
+}
+
+func (q *Queries) ListSettledInboxOfKindBefore(ctx context.Context, arg ListSettledInboxOfKindBeforeParams) ([]HostInbox, error) {
+	rows, err := q.db.QueryContext(ctx, listSettledInboxOfKindBefore,
+		arg.Host,
+		arg.Kind,
+		arg.Before,
+		arg.Page,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HostInbox
+	for rows.Next() {
+		var i HostInbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.Host,
+			&i.Kind,
+			&i.Work,
+			&i.Queued,
+			&i.Taken,
+			&i.Settled,
+			&i.Result,
+			&i.OwnerEpic,
+			&i.OwnerSeq,
+			&i.Follow,
 		); err != nil {
 			return nil, err
 		}

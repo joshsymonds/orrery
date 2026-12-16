@@ -284,7 +284,6 @@ func startSpawnAgent(t *testing.T, f *spawnFixture) func() {
 	t.Helper()
 	cfg := fleetagent.Config{
 		Host: spawnRemote, Fleet: relayFleetClient(f.relay, relaySecret, spawnRemoteIP), Panes: idlePanes{},
-		Folders:  func() ([]string, []string) { return nil, nil },
 		StateDir: t.TempDir(), Clock: idleClock{}, Logger: slog.New(slog.DiscardHandler),
 		HostWork: &spawnAnswer{record: f.record},
 	}

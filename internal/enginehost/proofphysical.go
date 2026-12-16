@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -65,6 +66,8 @@ type ProofPlacement struct {
 	Launch      string                   `json:"launch"`
 	Requested   *v1.ProofRecord_Manifest `json:"requested"`
 	Actual      *v1.ProofRecord_Manifest `json:"actual"`
+	// Cleaned records that the holder and checkout of a retained attempt are gone. It is set only after a successful Clean.
+	Cleaned bool `json:"cleaned,omitempty"`
 }
 
 // Persist only the broker's public placement fields. Capacity permits stay private.
@@ -167,6 +170,12 @@ type ProofCheckStore interface {
 	// KeepProofCapture binds the retained files and measurements to the exact
 	// capture and evidence run, checking the current placement before writing.
 	KeepProofCapture(context.Context, proof.Fence, ProofPlacement, store.EvidenceCapture) error
+	// SavedPlacement returns the checkpoint of a fence once its capture and run are verified. It never resolves the
+	// recipe, so cleanup reruns no discovery.
+	SavedPlacement(context.Context, proof.Fence) (ProofPlacement, error)
+	// MarkCleaned replaces the checkpoint prev with next, which records a finished cleanup. It fails unless prev is
+	// still the checkpoint.
+	MarkCleaned(context.Context, proof.Fence, ProofPlacement, ProofPlacement) error
 }
 
 // ProofPhysical runs independent reservations through the capture host's Warden.
@@ -649,16 +658,54 @@ func (p *ProofPhysical) Launch(
 	return attempt, nil
 }
 
-func (check *physicalCheck) remove(ctx context.Context) error {
-	capture := check.capture
-	capture.turns.mu.Lock()
-	defer capture.turns.mu.Unlock()
-	clean := context.WithoutCancel(ctx)
-	err := removeStepWorktree(clean, capture.host, capture.row.Repository, check.root)
-	if check.exchangeDir != "" {
-		err = errors.Join(err, removeExchange(clean, capture.host, capture.row.Repository, check.exchangeDir))
+// proofCleanup is what one reservation leaves on its capture host: the holder and the checkout. It is found from the
+// checkpoint, so cleanup needs no launched check.
+type proofCleanup struct {
+	host        hostexec.Host
+	turns       *captureTurns
+	repo        string
+	root        string
+	exchangeDir string
+	holder      string
+}
+
+// run clears the holder, then removes the checkout and exchange. A holder that is still present keeps its checkout, so
+// removal waits for a clear that succeeded. The clear follows ctx, the caller's, and waits no longer than
+// fleetctl.OfflineAfter, the silence after which a host counts as offline. Both steps are idempotent, and the removal is
+// bounded by clearTimeout.
+func (c proofCleanup) run(ctx context.Context) error {
+	if c.holder != "" {
+		clearCtx, cancel := context.WithTimeout(ctx, fleetctl.OfflineAfter)
+		err := c.host.Clear(clearCtx, c.holder)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("enginehost: clear gate holder: %w", err)
+		}
+	}
+	return c.remove(ctx)
+}
+
+func (c proofCleanup) remove(ctx context.Context) error {
+	c.turns.mu.Lock()
+	defer c.turns.mu.Unlock()
+	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
+	defer cancel()
+	err := removeStepWorktree(clean, c.host, c.repo, c.root)
+	if c.exchangeDir != "" {
+		err = errors.Join(err, removeExchange(clean, c.host, c.repo, c.exchangeDir))
 	}
 	return err
+}
+
+func (check *physicalCheck) remove(ctx context.Context) error {
+	capture := check.capture
+	return proofCleanup{
+		host:        capture.host,
+		turns:       capture.turns,
+		repo:        capture.row.Repository,
+		root:        check.root,
+		exchangeDir: check.exchangeDir,
+	}.remove(ctx)
 }
 
 func (p *ProofPhysical) forget(id string) {
@@ -744,14 +791,106 @@ func (p *ProofPhysical) finish(
 	if checkErr := emit(record); checkErr != nil {
 		return nil, checkErr
 	}
-	capture := check.capture
-	if checkErr := gateClear(ctx, capture.host, check.saved.Holder); checkErr != nil {
-		return nil, checkErr
-	}
-	if checkErr := check.remove(ctx); checkErr != nil {
-		return nil, checkErr
-	}
+	// Cleanup belongs to Clean. The observation is retained already, so the driver delivers it whatever Clean does.
 	return &v1.ProofRecord_Executed{Attempt: check.saved.Initial, ObservationIds: []string{record.Id}}, nil
+}
+
+// ProofCleanupError is a physical cleanup of a retained attempt that failed, such as a holder that did not clear in time.
+// The attempt stays open for a later resume to clean again, and nothing else about the run was decided.
+type ProofCleanupError struct{ Err error }
+
+func (e ProofCleanupError) Error() string { return e.Err.Error() }
+
+func (e ProofCleanupError) Unwrap() error { return e.Err }
+
+// Clean finishes the cleanup of an attempt whose observation is retained. It reads the checkpoint and the capture host
+// without resolving the recipe, so it reruns no discovery, and it never launches or observes the command. An attempt
+// whose launch or observation is still running is refused. A finished cleanup is recorded, and a repeat returns at once.
+func (p *ProofPhysical) Clean(ctx context.Context, auth proof.RunAuthority, work proof.RunWork) error {
+	if err := validateProofSource(ctx, auth, work); err != nil {
+		return err
+	}
+	if p.Store == nil || p.Captures == nil || !proofPools(p.Captures.captures.pools) {
+		return proof.ErrUnavailable
+	}
+	if err := p.live(ctx, auth, work); err != nil {
+		return err
+	}
+	saved, err := p.Store.SavedPlacement(ctx, work.Fence)
+	if err != nil {
+		return fmt.Errorf("load placement: %w", err)
+	}
+	if saved.Initial == nil || !saved.matchesSource(work) ||
+		(saved.Broker != nil) == FleetRuled(p.Captures.captures.pools) {
+		return proof.ErrStale
+	}
+	if saved.Cleaned {
+		return nil
+	}
+	if idleErr := p.idle(saved.Current.GetCapture()); idleErr != nil {
+		return idleErr
+	}
+	cleanup, err := p.cleanupOf(ctx, auth, work, saved)
+	if err != nil {
+		return err
+	}
+	if cleanErr := cleanup.run(ctx); cleanErr != nil {
+		return ProofCleanupError{Err: cleanErr}
+	}
+	done := saved
+	done.Cleaned = true
+	if err = p.Store.MarkCleaned(ctx, work.Fence, saved, done); err != nil {
+		return fmt.Errorf("record cleanup: %w", err)
+	}
+	return nil
+}
+
+// idle refuses an attempt that this executor is still launching or observing. A finished launch or observation is
+// idle, and so is one that was never observed.
+func (p *ProofPhysical) idle(id string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	check := p.active[id]
+	if check == nil {
+		return nil
+	}
+	select {
+	case <-check.done:
+		if !check.observing {
+			return nil
+		}
+	default:
+	}
+	return proof.ErrConflict
+}
+
+// cleanupOf finds the capture host and checkout root of a verified checkpoint. The root is the one resolve gives the
+// attempt, and the host is the one the checkpoint names as its origin.
+func (p *ProofPhysical) cleanupOf(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	work proof.RunWork,
+	saved ProofPlacement,
+) (proofCleanup, error) {
+	scope := work.Source.Inputs.Receiver.GetScope()
+	epic, name, machine, err := p.Captures.captureOn(ctx, scope.Change, saved.Origin)
+	if err != nil {
+		return proofCleanup{}, err
+	}
+	if epic.Repository != scope.Repository || name != saved.Origin {
+		return proofCleanup{}, proof.ErrStale
+	}
+	attempt := work
+	attempt.Attempt = saved.Initial
+	capture := p.Captures.captures.onHost(name, machine).forEpic(scope.Change)
+	return proofCleanup{
+		host:        machine,
+		turns:       capture.turns,
+		repo:        scope.Repository,
+		root:        filepath.Join(capture.worktrees, proofCaptureID(auth, attempt)),
+		exchangeDir: saved.ExchangeDir,
+		holder:      saved.Holder,
+	}, nil
 }
 
 const (

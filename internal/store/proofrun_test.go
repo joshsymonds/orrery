@@ -527,3 +527,18 @@ func TestProofRunRefreshFence(t *testing.T) {
 		}
 	}
 }
+
+// Startup issues the lookup for each distinct authority. Even a search on
+// isolation alone would repeatedly decode every reservation for a repository.
+func TestProofRecoveryLookupPlan(t *testing.T) {
+	t.Parallel()
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "proof.db"))
+	plan := strings.Join(planDetails(t, s.db.DB, "recoveryLookup", recoveryLookup+" ORDER BY work_id"), "\n")
+	if !strings.Contains(plan, "SEARCH r USING INDEX proof_runs_recovery") ||
+		!strings.Contains(plan, "isolation=? AND <expr>=? AND <expr>=?") {
+		t.Errorf("startup must seek by isolation, stage and freshness:\n%s", plan)
+	}
+	if !strings.Contains(plan, "SEARCH e USING") || !strings.Contains(plan, "work_id=? AND generation=?") {
+		t.Errorf("completion lookup must seek the matching generation:\n%s", plan)
+	}
+}

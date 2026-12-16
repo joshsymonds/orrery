@@ -25,6 +25,11 @@ type proofReplay struct {
 	recovered      proof.Append
 	check          func(proof.RunAuthority, string, string, *v1.ProofRecord_Consumer) error
 	calls          int
+	events         []string
+	cleanFail      int
+	// emit makes Observe retain observation, as the physical executor does, before it returns.
+	emit        bool
+	observation *proof.Record
 }
 
 func newProofReplay() *proofReplay {
@@ -214,6 +219,71 @@ func (s *adoptionRows) ProofOwnsCapture(ctx context.Context, id string) (bool, e
 	return true, ctx.Err()
 }
 
+// Launch never runs in these replays. Observe runs only when a test sets emit, to retain observation.
+func (p *proofReplay) Launch(context.Context, proof.RunAuthority, proof.RunWork) (*v1.ProofRecord_Attempt, error) {
+	p.events = append(p.events, "launch")
+	return nil, proof.ErrUnavailable
+}
+
+func (p *proofReplay) Observe(
+	_ context.Context,
+	_ proof.RunAuthority,
+	work proof.RunWork,
+	emit func(*proof.Record) error,
+) (*v1.ProofRecord_Executed, error) {
+	p.events = append(p.events, "observe")
+	if !p.emit {
+		return nil, proof.ErrUnavailable
+	}
+	if err := emit(proto.CloneOf(p.observation)); err != nil {
+		return nil, err
+	}
+	return &v1.ProofRecord_Executed{Attempt: work.Attempt, ObservationIds: []string{p.observation.Id}}, nil
+}
+
+// Retain keeps the emitted observation on the run, as the ledger does.
+func (p *proofReplay) Retain(_ context.Context, e proof.RunEvent, _ string, _ *v1.ProofRecord_Observation) error {
+	p.work.Observations = append(p.work.Observations, e.Write.Records[0])
+	return nil
+}
+
+// Clean fails cleanFail times, then succeeds. It stands for holder and worktree removal after retention.
+func (p *proofReplay) Clean(context.Context, proof.RunAuthority, proof.RunWork) error {
+	if p.cleanFail > 0 {
+		p.cleanFail--
+		p.events = append(p.events, "clean-fail")
+		return errors.New("holder clear timed out")
+	}
+	p.events = append(p.events, "clean")
+	return nil
+}
+
+func (p *proofReplay) Complete(_ context.Context, e proof.RunEvent, _ *v1.ProofRecord_Executed) error {
+	p.events = append(p.events, "complete")
+	p.filed[e.Write.WriteID] = e.Write.Records[0]
+	return nil
+}
+
+// cancelRecovery is the planner's answer when it returns the run without resuming it.
+func cancelRecovery(_ context.Context, j proof.Judgment) (*proof.Record, error) {
+	r := proto.CloneOf(j.Request)
+	rec := r.GetRequest().GetRecovery()
+	r.Payload = &v1.ProofRecord_Decision_{
+		Decision: &v1.ProofRecord_Decision{
+			RequestRecordId: r.Id,
+			Operation: &v1.ProofRecord_Decision_Recovery{
+				Recovery: &v1.ProofRecord_RecoveryDecision{
+					Action:             "cancel",
+					PriorAttemptId:     rec.AttemptId,
+					ExpectedGeneration: rec.Generation,
+					Instructions:       "retry cleanup",
+				},
+			},
+		},
+	}
+	return r, nil
+}
+
 func (p *proofReplay) DetachConsumer(_ context.Context, e proof.RunEvent, c *v1.ProofRecord_Consumer) error {
 	if e.Fence != p.work.Fence || !proto.Equal(e.Write.Records[0].GetLink().Receiver, c) {
 		return proof.ErrStale
@@ -309,6 +379,107 @@ func TestProofRunRecovery(t *testing.T) {
 			t.Fatal(err, ledger.checked)
 		}
 	})
+}
+
+// A retained observation whose cleanup fails must not settle, and no completion is filed. The planner is not asked about
+// cleanup. A later pass retries only the cleanup, then completes. The command is never launched or observed again.
+func TestProofRunCleanupAfterObservation(t *testing.T) {
+	p := newProofReplay()
+	p.work.Completed = nil
+	p.cleanFail = 1
+	p.host.Services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+		if j.Request.GetRequest().GetRecovery() == nil {
+			return p.answer(ctx, j)
+		}
+		return cancelRecovery(ctx, j)
+	})
+	if err := p.host.Resume(t.Context(), p.auth); err == nil {
+		t.Fatalf("failed cleanup settled the run: events=%v", p.events)
+	}
+	if got := strings.Join(p.events, " "); strings.Contains(got, "complete") {
+		t.Fatalf("completion filed before cleanup succeeded: %s", got)
+	}
+	p.host.Services.Model = proof.RespondFunc(p.answer)
+	if err := p.host.Resume(t.Context(), p.auth); err != nil {
+		t.Fatal(err, p.events)
+	}
+	if got := strings.Join(p.events, " "); p.filed["yes/run"] == nil || strings.Contains(got, "launch") ||
+		strings.Contains(got, "observe") || !strings.HasSuffix(got, "clean complete") {
+		t.Fatalf("retry did not clean before completing: %s", got)
+	}
+}
+
+// reviewed reports whether a receiver's verdict has been filed.
+func (p *proofReplay) reviewed(consumer string) bool {
+	for _, rec := range p.filed {
+		if v := rec.GetResult().GetReview(); v != nil && v.Receiver.ConsumerId == consumer {
+			return true
+		}
+	}
+	return false
+}
+
+// A holder clear that times out after the observation is retained is not a recovery question. The report still reaches
+// its receiver and the run stays open. The next pass, after a restart, retries only the cleanup, then completes. The
+// planner is never asked, and the command is never observed again.
+func TestProofRunCleanupAfterEmit(t *testing.T) {
+	p := newProofReplay()
+	p.work.Completed = nil
+	p.observation = p.work.Observations[0]
+	p.observation.RequestId = p.work.Source.RequestID
+	p.observation.Scope = p.work.Source.Inputs.Receiver.Scope
+	p.work.Observations = nil
+	p.emit = true
+	p.cleanFail = 1
+	recoveries := 0
+	p.host.Services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+		if j.Request.GetRequest().GetRecovery() != nil {
+			recoveries++
+			return nil, proof.ErrUnavailable
+		}
+		return p.answer(ctx, j)
+	})
+	if err := p.host.Resume(t.Context(), p.auth); err == nil || !strings.Contains(err.Error(), "clean") {
+		t.Fatalf("timed out cleanup was not reported: %v events=%v", err, p.events)
+	}
+	if recoveries != 0 || !p.reviewed("yes") {
+		t.Fatalf("cleanup timeout went to recovery or held the report: recoveries=%d events=%v", recoveries, p.events)
+	}
+	if got := strings.Join(p.events, " "); got != "observe clean-fail" || p.filed["yes/run"] != nil {
+		t.Fatalf("run settled before cleanup succeeded: %s", got)
+	}
+	if err := p.host.Resume(t.Context(), p.auth); err != nil || recoveries != 0 {
+		t.Fatal(err, recoveries, p.events)
+	}
+	if got := strings.Join(p.events, " "); got != "observe clean-fail clean complete" || p.filed["yes/run"] == nil {
+		t.Fatalf("restart did not retry only the cleanup: %s", got)
+	}
+}
+
+// The last receiver's detach retires the run. A retained attempt is cleaned before that commit, so a failed cleanup
+// leaves the receiver attached, and a later detach retries the cleanup and then commits.
+func TestProofRunDetachCleanup(t *testing.T) {
+	p := newProofReplay()
+	p.work.Completed = nil
+	if err := p.host.Detach(t.Context(), p.auth, p.work.Fence, p.work.Owners[1].Receiver); err != nil {
+		t.Fatal(err)
+	}
+	p.cleanFail = 1
+	last := p.work.Owners[0].Receiver
+	if err := p.host.Detach(t.Context(), p.auth, p.work.Fence, last); err == nil || len(p.work.Owners) != 1 {
+		t.Fatalf(
+			"last receiver left retained attempt uncleaned: %v owners=%d events=%v",
+			err,
+			len(p.work.Owners),
+			p.events,
+		)
+	}
+	if err := p.host.Detach(t.Context(), p.auth, p.work.Fence, last); err != nil || len(p.work.Owners) != 0 {
+		t.Fatal(err, len(p.work.Owners))
+	}
+	if got := strings.Join(p.events, " "); got != "clean-fail clean" {
+		t.Fatalf("detach did not clean once before retiring: %s", got)
+	}
 }
 
 func TestProofRecoveryApplicability(t *testing.T) {

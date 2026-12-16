@@ -176,8 +176,9 @@ func testConfig(panes *fakePanes, fleet *fakeFleet, clock *fakeClock) fleetagent
 		Host:  testHost,
 		Fleet: fleet,
 		Panes: panes,
-		Folders: func() ([]string, []string) {
-			return []string{"/work/a", "/work/a/api"}, []string{"/work"}
+		Roots: []string{"/work"},
+		Folders: func([]string) []string {
+			return []string{"/work/a", "/work/a/api"}
 		},
 		Build: testBuild,
 		Clock: clock,

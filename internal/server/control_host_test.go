@@ -33,7 +33,7 @@ func startRootedHost(t *testing.T, rig *paneWorkRig, roots ...string) {
 			&http.Client{Transport: hostTransport{base: http.DefaultTransport, host: routingHost}}, rig.url,
 		),
 		Panes:    routingPanes{handler: handler},
-		Folders:  func() ([]string, []string) { return nil, roots },
+		Roots:    roots,
 		StateDir: t.TempDir(),
 		Clock:    quietClock{},
 		Logger:   slog.New(slog.DiscardHandler),

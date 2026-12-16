@@ -77,6 +77,87 @@ func (s *Store) ProofOwnsCapture(ctx context.Context, id string) (bool, error) {
 	return owned, nil
 }
 
+// ProofCaptureRetired reports whether id is the capture of a proof attempt that retired. Retirement is final: no driver resumes a
+// retired attempt, so the capture it still holds has no owner left to end it.
+func (s *Store) ProofCaptureRetired(ctx context.Context, id string) (bool, error) {
+	var retired bool
+	err := s.read.QueryRowContext(ctx, retiredCaptureQuery, id, id).Scan(&retired)
+	if err != nil {
+		return false, fmt.Errorf("capture retirement: %w", err)
+	}
+	return retired, nil
+}
+
+// retiredCaptureQuery is true when the capture's own attempt retired and no generation of its work is live. A live generation
+// may hold the gate the retired one left, so the capture is then not the retired attempt's alone to end. It takes the id twice.
+const retiredCaptureQuery = `SELECT EXISTS(SELECT 1 FROM proof_placements p JOIN proof_runs r USING(work_id,generation)
+ WHERE p.capture=? AND r.state='retired')
+ AND NOT EXISTS(SELECT 1 FROM proof_placements p JOIN proof_runs l ON l.work_id=p.work_id
+ WHERE p.capture=? AND l.state<>'retired')`
+
+// EndRetiredProofCapture records end as the end of the running capture id, whose proof attempt retired, and ends each of its open
+// briefs as not captured with that reason. Unlike SettleCaptureBriefs it does not release a brief to waiting, so no gatherer runs
+// the retired gate again. The attempt is checked in the same write, so a live attempt's capture is refused, and so is a capture
+// that is already ended, which another end of the same capture has written.
+func (s *Store) EndRetiredProofCapture(ctx context.Context, id string, end EvidenceCapture) ([]EvidenceRun, error) {
+	if end.NotCaptured == "" {
+		return nil, proof.ErrInvalid
+	}
+	var moved []EvidenceRun
+	err := s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		if err := checkRetiredEnd(ctx, db, id); err != nil {
+			return err
+		}
+		queries := sqlcgen.New(db)
+		if err := recordCaptureEnd(ctx, queries, id, end); err != nil {
+			return err
+		}
+		ended, err := endedCapture(ctx, queries, id)
+		if err != nil {
+			return err
+		}
+		if err = queries.MarkEvidenceCaptureSettled(ctx, id); err != nil {
+			return fmt.Errorf("mark capture %s settled: %w", id, err)
+		}
+		open, err := queries.ListOpenBriefsOfCapture(ctx, id)
+		if err != nil {
+			return fmt.Errorf("list open briefs of capture %s: %w", id, err)
+		}
+		for _, brief := range open {
+			run, attachErr := attachRun(ctx, queries, ended, brief.ID, attachNotCaptured(ended), end.At)
+			if attachErr != nil {
+				return attachErr
+			}
+			moved = append(moved, run)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return moved, nil
+}
+
+// checkRetiredEnd returns proof.ErrStale unless the capture id belongs only to retired attempts and is not ended yet, which is the
+// one case EndRetiredProofCapture writes an end for. A read that fails is returned wrapped.
+func checkRetiredEnd(ctx context.Context, db sqlcgen.DBTX, id string) error {
+	var retired bool
+	if err := db.QueryRowContext(ctx, retiredCaptureQuery, id, id).Scan(&retired); err != nil {
+		return fmt.Errorf("capture retirement: %w", err)
+	}
+	if !retired {
+		return proof.ErrStale
+	}
+	var state string
+	if err := db.QueryRowContext(ctx, "SELECT state FROM evidence_captures WHERE id=?", id).Scan(&state); err != nil {
+		return fmt.Errorf("capture state: %w", err)
+	}
+	if state == "ended" {
+		return proof.ErrStale
+	}
+	return nil
+}
+
 func checkProofPlacement(
 	ctx context.Context,
 	db sqlcgen.DBTX,
@@ -200,6 +281,31 @@ func insertProofCapture(ctx context.Context, db sqlcgen.DBTX, capture Capture, r
 		return fmt.Errorf("proof brief: %w", err)
 	}
 	return nil
+}
+
+// MarkProofCleaned records a finished cleanup in the exact placement it followed. The run and capture name the placement
+// the check compares, and a retired run is refused.
+func (s *Store) MarkProofCleaned(
+	ctx context.Context,
+	fence proof.Fence,
+	run, capture string,
+	prior, next []byte,
+) error {
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		if err := checkProofPlacement(ctx, db, fence, run, capture, prior); err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(
+			ctx,
+			`UPDATE proof_placements SET checkpoint=? WHERE work_id=? AND generation=?`,
+			next,
+			fence.WorkID,
+			fence.Generation,
+		); err != nil {
+			return fmt.Errorf("save cleanup: %w", err)
+		}
+		return nil
+	})
 }
 
 // KeepProofCapture commits the exact placement’s measurements and artifact references.

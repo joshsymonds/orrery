@@ -31,15 +31,20 @@ func (s *Store) proofTx(ctx context.Context) *proofTransaction {
 	return nil
 }
 
-// A writer already has the authoritative snapshot. A policy query waiting
-// on the client read pool here would stall every unrelated write behind it.
-func (g *proofGraph) authorize(ctx context.Context, access proof.Access, scope *proofScope, out *proofOutput) error {
+// policyContext lends a write's transaction to the policy it asks, and returns the release. A writer already has the
+// authoritative snapshot. A policy query waiting on the client read pool here would stall every unrelated write behind
+// it. A reader's context is already bound by its read.
+func (g *proofGraph) policyContext(ctx context.Context) (context.Context, func()) {
 	if w, ok := g.tx.(*writeConn); ok {
-		bound, release := w.store.bindProofTx(ctx, w)
-		defer release()
-		return checkProofAccess(bound, access, scope, out)
+		return w.store.bindProofTx(ctx, w)
 	}
-	return checkProofAccess(ctx, access, scope, out)
+	return ctx, func() {}
+}
+
+func (g *proofGraph) authorize(ctx context.Context, access proof.Access, scope *proofScope, out *proofOutput) error {
+	bound, release := g.policyContext(ctx)
+	defer release()
+	return checkProofAccess(bound, access, scope, out)
 }
 
 func (s *Store) accessQueries(ctx context.Context) *sqlcgen.Queries {

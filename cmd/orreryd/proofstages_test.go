@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -163,10 +164,9 @@ func activationChange(
 	p *productionStages,
 	pin *proof.Pin,
 	stages *proof.StagePin,
-	peers ...string,
 ) store.ChangeRow {
 	t.Helper()
-	return activationDelivery(t, p, pin, stages, nil, peers...)
+	return activationDelivery(t, p, pin, stages, nil)
 }
 
 func activationDelivery(
@@ -429,6 +429,8 @@ type activationPlacement struct {
 	launches        int
 	decisions       int
 	fence           proof.Fence
+	// mu guards launches, decisions and fence, which concurrent runs of one placement write.
+	mu sync.Mutex
 }
 
 func (f *activationPlacement) DiscoverStage(
@@ -493,7 +495,9 @@ func (f *activationPlacement) Decide(_ context.Context, j proof.Judgment) (*proo
 	if len(sel.GetObligationIds()) != 1 {
 		return nil, proof.ErrUnavailable
 	}
+	f.mu.Lock()
 	f.decisions++
+	f.mu.Unlock()
 	answer := proto.CloneOf(j.Request)
 	answer.Reason = "Measure the changed lint inputs"
 	answer.Payload = &v1.ProofRecord_Decision_{
@@ -516,8 +520,10 @@ func (f *activationPlacement) Launch(
 	_ proof.RunAuthority,
 	w proof.RunWork,
 ) (*v1.ProofRecord_Attempt, error) {
+	f.mu.Lock()
 	f.launches++
 	f.fence = w.Fence
+	f.mu.Unlock()
 	c := w.Source.Inputs.Receiver
 	row := store.Capture{
 		ID:         "controlled-capture" + f.suffix(w),
@@ -581,6 +587,11 @@ func activationJudgment(request *proof.Record) *proof.Record {
 		}
 	}
 	return answer
+}
+
+// Clean has nothing to remove: Observe keeps only the report in the store, with no holder or checkout.
+func (f *activationPlacement) Clean(context.Context, proof.RunAuthority, proof.RunWork) error {
+	return nil
 }
 
 func (f *activationPlacement) Observe(
@@ -698,6 +709,8 @@ func completeProductionProof(
 	placement := &activationPlacement{productionStages: p}
 	runs := enginehost.NewProofCoordinator(p.st, p.host.captures, p.check, placement, placement)
 	runs.Services.Executor = placement
+	// The stub launched this work, so the production coordinator that detaches it must clean with the same stub.
+	p.host.proofRuns.Services.Executor = placement
 	driver := enginehost.ProofStageDriver{StageService: placement, Runs: runs}
 	err := driver.RunBinding(ctx, a, plan.Spec, b, *pin, "", []string{"whole-lint"}, nil)
 	if !errors.Is(err, proof.ErrUnavailable) || placement.decisions != 1 || placement.launches != 1 {

@@ -623,7 +623,7 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 		Host:      name,
 		Fleet:     client,
 		Panes:     fakePanes{panes: f.opts.Panes},
-		Folders:   func() ([]string, []string) { return node.FoldersUnder([]string{root}), []string{root} },
+		Roots:     []string{root},
 		Build:     fleetBuild,
 		StateDir:  stateDir,
 		RunUnit:   runUnitUnsupported,

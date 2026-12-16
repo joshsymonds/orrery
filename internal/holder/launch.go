@@ -170,9 +170,9 @@ func launchIn(ctx context.Context, cfg LaunchConfig, orrery, stateDir string, pr
 // the program is the scope, named unit, and orrery's argv follows the scope's arguments. The scope's memory cap is the
 // host's: a systemd drop-in for orrery-hold-*.scope units sets it, as it does for terminal scopes. OOMPolicy=continue
 // keeps the scope, and with it the holder, running past a kill at that cap, so the holder records it in the exit
-// record. A gate's scope runs in GateSlice, beside the conversations' scopes, and takes no CPUWeight of its own: the
-// slice's weight is GateCPUWeight, set as the host starts, so a check or evidence run yields the CPU to conversations
-// while both want it. The scope's arguments are scopeFlags's.
+// record. A gate's scope runs in GateSlice, beside the conversations' scopes, and takes no CPUWeight or IOWeight of its
+// own: the slice's weights are GateCPUWeight and GateIOWeight, set as the host starts, so a check or evidence run yields
+// the CPU and the disk to conversations while both want them. The scope's arguments are scopeFlags's.
 func holderCommand(cfg LaunchConfig, orrery, stateDir, unit string) (string, []string) {
 	argv := []string{"holder", "--session", cfg.Session, "--state-dir", stateDir}
 	if cfg.GateLimit > 0 {
@@ -213,6 +213,12 @@ func scopeFlags(gate bool, unit string) []string {
 // GateCPUWeight is the CPUWeight of GateSlice: a fifth of the default 100 every other scope keeps, so gates take the
 // cores conversations leave idle and give them back when a conversation works.
 const GateCPUWeight = 20
+
+// GateIOWeight is the IOWeight of GateSlice and of a gate's test run service: a fifth of the default 100, the same
+// share as GateCPUWeight. The weight is honored where the BFQ I/O scheduler serves the device, and only when devices
+// contend for it, so an idle disk gives a gate its full bandwidth and a conversation's writes take precedence when both
+// want the disk.
+const GateIOWeight = 20
 
 // GateSlice is the name of the user slice that a gate's scope runs in and whose share of the host is read, beneath the
 // user's service manager's app.slice, beside the conversations' scopes.

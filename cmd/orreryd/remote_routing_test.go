@@ -366,7 +366,7 @@ func (a *relayAgent) start(t *testing.T) {
 		Host:     a.cfg.name,
 		Fleet:    a.fleetClient(),
 		Panes:    idlePanes{},
-		Folders:  func() ([]string, []string) { return node.FoldersUnder(roots), roots },
+		Roots:    roots,
 		StateDir: a.cfg.stateDir,
 		Clock:    a.cfg.clock,
 		Logger:   slog.New(slog.DiscardHandler),

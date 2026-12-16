@@ -50,6 +50,11 @@ EOF
 cat >"$fakes/go" <<'EOF'
 #!/usr/bin/env bash
 if [ "$1" = test ]; then
+    # Only the race workload uses the gate scratch and socket directories.
+    if [[ " $* " == *" -race "* && ( "$TMPDIR" != /var/tmp || "$TMUX_TMPDIR" != "$TMPDIR"/orrery-tmux.* ) ]]; then
+        echo "unexpected test scratch directory or socket location" >&2
+        exit 1
+    fi
     if [[ -n "$trace_tests" ]]; then echo "go test $*"; fi
     if [[ -n "$fail_scan" && "$*" == *TestHostSeam* ]]; then exit 1; fi
     if [ -n "${PRESSURE:-}" ]; then

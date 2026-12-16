@@ -135,6 +135,8 @@ func TestTestRunSandboxArgv(t *testing.T) {
 		"-p",
 		"CPUWeight=20",
 		"-p",
+		"IOWeight=20",
+		"-p",
 		"TimeoutStopSec=5",
 		"-p",
 		"RuntimeMaxSec=65",

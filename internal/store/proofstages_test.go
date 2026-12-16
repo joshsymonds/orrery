@@ -630,6 +630,86 @@ func TestFulfillmentStageAuthority(t *testing.T) {
 	t.Log("stale actor and changed live inputs rejected")
 }
 
+// TestCheckingRedRunAfterPriorLink: a task whose accepted red run v1 is still linked while a checking version 2 is
+// rerun. The new exact red run of v2 is registered before judgment, and the link stays on v1 until the decision.
+func TestCheckingRedRunAfterPriorLink(t *testing.T) {
+	ctx := t.Context()
+	f, auth, s, b := phaseStageFixture(t, baselineStage, evidence.PhaseRed, baselineDeclaration{})
+	st := f.store
+	proofExec(t, st,
+		"UPDATE epic_tasks SET stage='red',attempt=2,rerun=0,generation=0,base=?,revision='' WHERE epic=?",
+		s.ExecutionBase, s.Change)
+	proofExec(t, st, "INSERT INTO epic_task_contributes VALUES (?,1,1,'R9')", s.Change)
+	checking := runItem()
+	checking.Conclusion = "The store keeps runs after the change"
+	proofExec(t, st,
+		`INSERT INTO epic_task_versions(epic,task,version,source,reason,evidence,state,created)
+ VALUES (?,1,2,'orchestrator','the evidence moved',?,'checking',?)`,
+		s.Change, traceJSON(t, checking), epicCreated().Unix())
+
+	finish := func(t *testing.T, run EvidenceRun) {
+		t.Helper()
+		if err := st.AddEvidenceRun(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.RecordEvidenceCapture(ctx, run.ID, runCapture()); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.RecordEvidenceVerdict(ctx, run.ID, runVerdict()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scope := s.Change
+	planned := ChangeTask{Seq: 1, Evidence: runItem()}
+	prior := EvidenceRun{
+		ID: planned.ProofRunID(planned.UnitScope(scope), evidence.PhaseRed, 1, 0), Epic: s.Change, Item: s.Task,
+		Revision: s.ExecutionBase, Phase: evidence.PhaseRed, Spec: runItem(), Created: epicCreated(),
+		Source: evidence.SourceCaptured,
+	}
+	finish(t, prior)
+	proofExec(t, st, "UPDATE epic_tasks SET red_run=? WHERE epic=?", prior.ID, s.Change)
+
+	live := ChangeTask{
+		Seq: 1, Evidence: runItem(), Build: TaskBuild{Stage: evidence.PhaseRed},
+		Versions: []TaskVersion{{Version: 2, State: VersionChecking, Evidence: &checking}},
+	}
+	fresh := EvidenceRun{
+		ID: live.ProofRunID(live.UnitScope(scope), evidence.PhaseRed, 2, 0), Epic: s.Change, Item: s.Task,
+		Revision: s.ExecutionBase, Phase: evidence.PhaseRed, Spec: checking, Created: epicCreated(),
+		Source: evidence.SourceCaptured,
+	}
+	finish(t, fresh)
+
+	s.Try, s.TaskVersion, s.EvidenceRun = 2, 2, fresh.ID
+	s.EvidenceDigest = proofHash([]byte(traceJSON(t, checking)))
+	s.TaskStage, s.Requirement = baselineStage, "R9"
+	for name, mutate := range map[string]func(*proof.ActivationSpec){
+		"prior run under the checking version": func(v *proof.ActivationSpec) { v.EvidenceRun = prior.ID },
+		"fresh run of the planner's version":   func(v *proof.ActivationSpec) { v.TaskVersion = 1 },
+		"fresh run at the prior try":           func(v *proof.ActivationSpec) { v.Try = 1 },
+		"unknown run":                          func(v *proof.ActivationSpec) { v.EvidenceRun = "unknown" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := s
+			mutate(&bad)
+			if _, err := st.PrepareStage(ctx, auth, bad, b); err == nil {
+				t.Fatal("registered stale checking red run", bad.EvidenceRun, bad.TaskVersion, bad.Try)
+			}
+		})
+	}
+	if _, err := st.PrepareStage(ctx, auth, s, b); err != nil {
+		t.Fatal("checking red run before judgment:", err)
+	}
+	var linked string
+	if err := st.read.QueryRowContext(ctx, "SELECT red_run FROM epic_tasks WHERE epic=? AND seq=1", s.Change).
+		Scan(&linked); err != nil {
+		t.Fatal(err)
+	}
+	if linked != prior.ID {
+		t.Fatalf("red link moved to %s before judgment, want the prior accepted %s", linked, prior.ID)
+	}
+}
+
 func fulfillmentSelection(t *testing.T, f traceFixture) []*proof.Record {
 	t.Helper()
 	c := &proofConsumer{

@@ -117,95 +117,392 @@ func (d ProofStageDriver) Drive(
 	}
 	auth.Access.Stage = key
 	out := make([]StageOutcome, len(in.Members))
-	errs := make([]error, len(out))
-	var wg sync.WaitGroup
-	offer := func(i int) {
-		if errs[i] != nil || out[i].Choice.GetAction() != string(kinds.ActRun) {
-			return
-		}
-		member := in.Members[i]
-		authority := in.authority(auth, key, member, out[i].Choice)
-		wg.Go(func() { out[i].Work, errs[i] = d.ScheduleStage(ctx, authority, key, []proof.MemberSet{member.Set}) })
-	}
+	o := &offers{d: d, auth: auth, key: key, in: in, out: out, errs: make([]error, len(out))}
+	flush := func() { o.flush(ctx) }
 	var pending []pendingSelection
 	for i, member := range in.Members {
 		p, err := d.prepareSelection(ctx, auth, key, in, member, &out[i])
 		if err != nil {
-			errs[i] = err
+			o.errs[i] = err
 			continue
 		}
 		p.index = i
 		if out[i].Choice != nil {
-			errs[i] = d.commitSelection(ctx, key, p, &out[i])
-			offer(i)
+			o.errs[i] = d.commitSelection(ctx, key, p, &out[i])
+			if p.saved {
+				o.launch(ctx, []int{i})
+			} else {
+				o.queue(i)
+			}
 			continue
 		}
 		pending = append(pending, p)
 	}
-	d.decidePending(ctx, key, pending, func(p pendingSelection, answer *proof.Record, err error) {
+	d.decidePending(ctx, key, pending, flush, func(p pendingSelection, answer *proof.Record, err error) {
 		i := p.index
-		d.choose(ctx, &p.driver, in.Floor, p.member, answer, err, &out[i], in.Binding.Scope.Fresh, p.excluded)
-		errs[i] = d.commitSelection(ctx, key, p, &out[i])
-		offer(i)
+		o.errs[i] = d.applySelection(ctx, key, in, p, answer, err, &out[i])
+		o.queue(i)
 	})
-	wg.Wait()
-	return out, errors.Join(errs...)
+	flush()
+	o.wg.Wait()
+	return out, errors.Join(o.errs...)
+}
+
+// offers schedules the physical runs of one Drive. Each offer runs concurrently and writes only the
+// outcomes and errors of the members it carries. Drive's own goroutine owns everything else.
+type offers struct {
+	d     ProofStageDriver
+	auth  proof.RunAuthority
+	key   proof.StageKey
+	in    StageInventory
+	out   []StageOutcome
+	errs  []error
+	batch []int // clean runs filed in this Drive, not yet offered
+	wg    sync.WaitGroup
+}
+
+// queue holds a run filed in this Drive until the next flush. A run restored from a saved
+// selection keeps its own execution and is launched at once instead.
+func (o *offers) queue(i int) {
+	if o.errs[i] == nil && o.out[i].Choice.GetAction() == string(kinds.ActRun) {
+		o.batch = append(o.batch, i)
+	}
+}
+
+// flush offers the queued runs, grouped by shared execution. Drive calls it before any slow step,
+// so independent runs proceed while their siblings wait on a reuse review or a model.
+func (o *offers) flush(ctx context.Context) {
+	for _, group := range groupRuns(o.auth, o.key, o.in, o.out, o.batch) {
+		o.launch(ctx, group)
+	}
+	o.batch = nil
+}
+
+// launch schedules one execution for group, keeping only the members that still run.
+func (o *offers) launch(ctx context.Context, group []int) {
+	var live []int
+	for _, i := range group {
+		if o.errs[i] == nil && o.out[i].Choice.GetAction() == string(kinds.ActRun) {
+			live = append(live, i)
+		}
+	}
+	if len(live) == 0 {
+		return
+	}
+	authority := o.in.authority(o.auth, o.key, o.in.Members[live[0]], o.out[live[0]].Choice)
+	set := sharedSet(o.key, o.in, live)
+	o.wg.Go(func() {
+		work, err := o.d.ScheduleStage(ctx, authority, o.key, []proof.MemberSet{set})
+		for _, i := range live {
+			o.out[i].Work = work
+			o.errs[i] = err
+		}
+	})
+}
+
+// groupRuns partitions idxs, clean runs newly filed by one Drive, into groups that may share one
+// physical execution. A member joins a group only when it is clean, batchable, and its requested and measured
+// manifests equal the group's, its members are disjoint from the group's, and it names the same gate as the group.
+// Anything else is a group of one.
+func groupRuns(
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	in StageInventory,
+	out []StageOutcome,
+	idxs []int,
+) [][]int {
+	var singles, shared [][]int
+	for _, i := range idxs {
+		if !in.clean(auth, key, out, i) || !in.batchable(key, i) {
+			singles = append(singles, []int{i})
+			continue
+		}
+		placed := false
+		for g := range shared {
+			if in.shares(shared[g][0], i) && in.disjoint(shared[g], i) && in.sharesGate(shared[g], i) {
+				shared[g] = append(shared[g], i)
+				placed = true
+				break
+			}
+		}
+		if !placed {
+			shared = append(shared, []int{i})
+		}
+	}
+	return append(singles, shared...)
+}
+
+// clean reports whether member i may join a shared execution. Its authority must be the
+// caller's own, so it may not be independent or fresh, and its inputs must be fully measured.
+func (in StageInventory) clean(auth proof.RunAuthority, key proof.StageKey, out []StageOutcome, i int) bool {
+	member := in.Members[i]
+	authority := in.authority(auth, key, member, out[i].Choice)
+	inputs := member.Set.Inputs
+	return !authority.Independent && !authority.Fresh && len(inputs.Unknowns) == 0 &&
+		inputs.Actual.GetDigest() != "" && member.Set.Execution.GetGeneration() == 1
+}
+
+// shares reports whether members i and j read the same requested and measured manifest.
+func (in StageInventory) shares(i, j int) bool {
+	a, b := in.Members[i].Set.Inputs, in.Members[j].Set.Inputs
+	return proto.Equal(a.Requested, b.Requested) && proto.Equal(a.Actual, b.Actual)
+}
+
+// disjoint reports whether no witness of member j already executes in group.
+func (in StageInventory) disjoint(group []int, j int) bool {
+	for _, i := range group {
+		for _, name := range in.Members[j].Set.Execution.GetMembers() {
+			if slices.Contains(in.Members[i].Set.Execution.GetMembers(), name) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// batchable reports whether member i may share an execution at all. A candidate must name one member and one consumer,
+// and its consumer's task identity must fit the stage: a task gate's consumer carries a task, and any other stage's
+// consumer carries none. Anything else keeps its own singleton execution.
+func (in StageInventory) batchable(key proof.StageKey, i int) bool {
+	ex := in.Members[i].Set.Execution
+	return len(ex.GetMembers()) == 1 && len(ex.GetConsumers()) == 1 &&
+		(ex.GetConsumers()[0].GetTask() != "") == (key.Stage == TaskGate)
+}
+
+// sharesGate reports whether member j names the same gate as every member of group, with an obligation distinct from
+// theirs. The gate is the task gate, or for a plain stage the stage invocation's requirement and phase. It mirrors the
+// store's rule for one grouped execution, so the store accepts it.
+func (in StageInventory) sharesGate(group []int, j int) bool {
+	b := in.Members[j].Set.Execution.GetConsumers()[0]
+	for _, i := range group {
+		a := in.Members[i].Set.Execution.GetConsumers()[0]
+		if !sameGateConsumer(a, b) || a.GetObligation() == b.GetObligation() {
+			return false
+		}
+	}
+	return true
+}
+
+// sameGateConsumer reports whether two consumers name one task gate: the same task, try, version, requirement and phase.
+func sameGateConsumer(a, b *v1.ProofRecord_Consumer) bool {
+	return a.GetTask() == b.GetTask() && a.GetTaskVersion() == b.GetTaskVersion() &&
+		a.GetTaskTry() == b.GetTaskTry() && a.GetRequirement() == b.GetRequirement() &&
+		a.GetPhase() == b.GetPhase()
+}
+
+// sharedSet merges the executions of idxs into one set over the first member's manifest record.
+// Every member is still per-consumer in its selection record. A group of one keeps its own set.
+func sharedSet(key proof.StageKey, in StageInventory, idxs []int) proof.MemberSet {
+	first := in.Members[idxs[0]].Set
+	if len(idxs) == 1 {
+		return first
+	}
+	ex := &v1.ProofRecord_Execution{
+		ManifestId: first.Execution.ManifestId,
+		Generation: first.Execution.Generation,
+	}
+	ids := make([]string, 0, len(idxs))
+	for _, i := range idxs {
+		set := in.Members[i].Set
+		ex.Members = append(ex.Members, set.Execution.Members...)
+		ex.Consumers = append(ex.Consumers, set.Execution.Consumers...)
+		ids = append(ids, set.RequestID)
+	}
+	return proof.MemberSet{
+		RequestID: key.Key() + "/group/" + strings.Join(ids, "+"),
+		Inputs:    first.Inputs,
+		Execution: ex,
+	}
+}
+
+// applySelection settles one judged selection. No run can satisfy a reader the
+// manifest excludes, so any outcome that would schedule one, whether an explicit run,
+// a malformed answer or an uncertain exclusion, gets one focused reassessment on the
+// same model channel. If that still does not settle it, the selection is neither
+// filed nor offered, and the planner is told the gap.
+func (d ProofStageDriver) applySelection(
+	ctx context.Context,
+	key proof.StageKey,
+	in StageInventory,
+	p pendingSelection,
+	answer *proof.Record,
+	err error,
+	out *StageOutcome,
+) error {
+	d.choose(ctx, &p.driver, in.Floor, p.member, answer, err, out, in.Binding.Scope.Fresh, p.excluded)
+	if !p.excluded || out.Choice.GetAction() != string(kinds.ActRun) {
+		return d.commitSelection(ctx, key, p, out)
+	}
+	answer, err = d.reassessExclusion(ctx, key, p, answer, out)
+	*out = StageOutcome{}
+	d.choose(ctx, &p.driver, in.Floor, p.member, answer, err, out, in.Binding.Scope.Fresh, p.excluded)
+	if out.Choice.GetAction() == string(kinds.ActRun) {
+		// Nothing was scheduled or credited. The planner receives the gap instead.
+		out.Choice = nil
+		out.Gap = unsettledExclusion(p.member, answer, err)
+		return fmt.Errorf(
+			"reader exclusion of %s unsettled: %s. Nothing was scheduled or credited. Resolve the named uncertainty or re-measure, then run the stage again to reassess: %w",
+			p.member.Expectation.GetExpectation().GetMember(),
+			out.Gap,
+			proof.ErrOutstanding,
+		)
+	}
+	return d.commitSelection(ctx, key, p, out)
+}
+
+// exclusionProposal returns the one disposition the answer makes for member, when
+// that disposition chooses inapplicable.
+func exclusionProposal(member StageMember, answer *proof.Record) *v1.ProofRecord_Disposition {
+	choices := answer.GetDecision().GetSelection().GetDispositions()
+	if len(choices) != 1 || choices[0].GetObligationId() != member.Obligation.Id ||
+		choices[0].GetAction() != string(proof.Inapplicable) {
+		return nil
+	}
+	return choices[0]
+}
+
+// reassessExclusion asks the same model channel once more, focused on the exclusion
+// the first answer did not settle and carrying its doubts. The model rules on it;
+// code does not. out holds the first outcome, as chosen from that answer.
+func (d ProofStageDriver) reassessExclusion(
+	ctx context.Context,
+	key proof.StageKey,
+	p pendingSelection,
+	first *proof.Record,
+	out *StageOutcome,
+) (*proof.Record, error) {
+	req := proto.CloneOf(p.judgment.Request)
+	req.Reason += ". Focused reassessment: the first answer did not settle this exclusion"
+	if reason := out.Choice.GetReason(); reason != "" {
+		req.Reason += ": " + reason
+	}
+	doubt := slices.Concat(
+		first.GetUncertainties(),
+		out.Choice.GetUncertainties(),
+		out.Choice.GetCoverage().GetGaps(),
+	)
+	if len(doubt) > 0 {
+		req.Reason += ". Doubts: " + strings.Join(doubt, "; ")
+	}
+	req.Reason += ". Choose inapplicable only if the measured manifest establishes this exact exclusion with no remaining uncertainty. Otherwise explain what evidence is missing."
+	return d.DecideStage(ctx, p.driver.auth, key, proof.Judgment{Request: req, Citations: p.judgment.Citations})
+}
+
+func unsettledExclusion(member StageMember, answer *proof.Record, err error) string {
+	if err != nil {
+		return "reassessment failed: " + err.Error()
+	}
+	choice := exclusionProposal(member, answer)
+	if choice == nil {
+		return "reassessment did not choose inapplicable"
+	}
+	return "reassessment left uncertainty: " + strings.Join(
+		slices.Concat(answer.GetUncertainties(), choice.GetUncertainties()), "; ",
+	)
 }
 
 const selectionReuse = "reuse"
 
 type pendingSelection struct {
-	index           int
-	driver          runDriver
-	member          StageMember
-	judgment        proof.Judgment
-	excluded, saved bool
+	index                    int
+	driver                   runDriver
+	member                   StageMember
+	judgment                 proof.Judgment
+	excluded, saved, focused bool
 }
 
 type selectionModel interface {
 	DecideSelections(context.Context, []proof.Judgment) ([]*proof.Record, error)
 }
 
+// decidePending judges all selections and applies each outcome. flush is called before any
+// slow step, so runs already filed are offered while their siblings wait on a model or review.
 func (d ProofStageDriver) decidePending(
 	ctx context.Context,
 	key proof.StageKey,
-	pending []pendingSelection,
+	all []pendingSelection,
+	flush func(),
 	apply func(pendingSelection, *proof.Record, error),
 ) {
+	// A focused reassessment carries the doubts of the selection it replaces. Batch
+	// rows hold only the inventory, so such a selection is judged alone.
+	var pending, focused []pendingSelection
+	for _, p := range all {
+		if p.focused {
+			focused = append(focused, p)
+			continue
+		}
+		pending = append(pending, p)
+	}
+	d.decideEach(ctx, key, focused, flush, apply)
 	model, ok := d.Runs.Services.Model.(selectionModel)
 	if len(pending) < 2 || !ok {
-		for _, p := range pending {
-			answer, err := d.DecideStage(ctx, p.driver.auth, key, p.judgment)
-			apply(p, answer, err)
-		}
+		d.decideEach(ctx, key, pending, flush, apply)
 		return
 	}
+	d.decideBatch(ctx, model, pending, flush, apply)
+}
+
+// decideEach judges each selection alone, flushing queued runs before each model call.
+func (d ProofStageDriver) decideEach(
+	ctx context.Context,
+	key proof.StageKey,
+	all []pendingSelection,
+	flush func(),
+	apply func(pendingSelection, *proof.Record, error),
+) {
+	for _, p := range all {
+		flush()
+		answer, err := d.DecideStage(ctx, p.driver.auth, key, p.judgment)
+		apply(p, answer, err)
+	}
+}
+
+// decideBatch judges the pending selections in one model call. Independent runs are applied
+// and flushed before any slow step: a reuse review or an exclusion reassessment.
+func (d ProofStageDriver) decideBatch(
+	ctx context.Context,
+	model selectionModel,
+	pending []pendingSelection,
+	flush func(),
+	apply func(pendingSelection, *proof.Record, error),
+) {
 	js := make([]proof.Judgment, len(pending))
 	for i, p := range pending {
 		js[i] = p.judgment
 	}
 	answers, err := model.DecideSelections(ctx, js)
-	// Offer independent runs before doing potentially slow applicability reviews.
-	var reuse []int
+	settle := func(i int) {
+		switch {
+		case err != nil:
+			apply(pending[i], nil, err)
+		case i >= len(answers) || !validSelection(js[i].Request, answers[i]):
+			apply(pending[i], nil, proof.ErrInvalid)
+		default:
+			apply(pending[i], answers[i], nil)
+		}
+	}
+	var slow []int
 	for i, p := range pending {
-		if err != nil {
-			apply(p, nil, err)
+		if p.excluded || reusing(err, answers, i) {
+			slow = append(slow, i)
 			continue
 		}
-		if i >= len(answers) || !validSelection(js[i].Request, answers[i]) {
-			apply(p, nil, proof.ErrInvalid)
-			continue
-		}
-		choices := answers[i].GetDecision().GetSelection().GetDispositions()
-		if len(choices) == 1 && choices[0].GetAction() == selectionReuse {
-			reuse = append(reuse, i)
-			continue
-		}
-		apply(p, answers[i], nil)
+		settle(i)
 	}
-	for _, i := range reuse {
-		apply(pending[i], answers[i], nil)
+	flush()
+	for _, i := range slow {
+		settle(i)
 	}
+}
+
+// reusing reports whether answers[i] settles its selection by reuse, which needs a review.
+func reusing(err error, answers []*proof.Record, i int) bool {
+	if err != nil || i >= len(answers) {
+		return false
+	}
+	choices := answers[i].GetDecision().GetSelection().GetDispositions()
+	return len(choices) == 1 && choices[0].GetAction() == selectionReuse
 }
 
 func validSelection(req, answer *proof.Record) bool {
@@ -224,15 +521,27 @@ func (d ProofStageDriver) prepareSelection(
 	member StageMember,
 	out *StageOutcome,
 ) (pendingSelection, error) {
-	var p pendingSelection
+	if err := member.validate(); err != nil {
+		return pendingSelection{}, err
+	}
+	p := d.selection(auth, key, in, member, member.Set.RequestID+"/select", "", out)
+	return d.restoreSelection(ctx, auth, key, in, p, out)
+}
+
+// selection judges member's evidence under request id. focus is appended to its reason.
+func (d ProofStageDriver) selection(
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	in StageInventory,
+	member StageMember,
+	id, focus string,
+	out *StageOutcome,
+) pendingSelection {
 	receiver := member.Set.Inputs.Receiver
 	ob := member.Obligation.GetObligation()
 	ex := member.Set.Execution
-	if err := member.validate(); err != nil {
-		return p, err
-	}
 	driver := runDriver{host: d.Runs, auth: auth, work: proof.RunWork{Source: member.Set}}
-	req := driver.record(member.Set.RequestID+"/select", "Choose evidence for "+key.Key(), receiver)
+	req := driver.record(id, "Choose evidence for "+key.Key()+focus, receiver)
 	sel := &v1.ProofRecord_Selection{
 		ObligationIds: []string{member.Obligation.Id},
 		ManifestIds:   []string{ex.ManifestId},
@@ -275,17 +584,92 @@ func (d ProofStageDriver) prepareSelection(
 	for _, prior := range member.Prior {
 		j.Citations = append(j.Citations, prior.Observation)
 	}
-	p = pendingSelection{driver: driver, member: member, judgment: j, excluded: excluded}
-	result, err := d.Runs.Ledger.ProofDelivery(ctx, auth, req.Scope.Change, req.Id)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && result == nil {
-		return p, nil
-	}
-	if err != nil {
-		return p, fmt.Errorf("read saved selection: %w", err)
+	return pendingSelection{driver: driver, member: member, judgment: j, excluded: excluded}
+}
+
+// restoreSelection reads what is already saved for p's request. A saved run for a
+// reader the manifest excludes is never restored as a run. It is reassessed instead.
+func (d ProofStageDriver) restoreSelection(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	in StageInventory,
+	p pendingSelection,
+	out *StageOutcome,
+) (pendingSelection, error) {
+	result, saved, err := d.savedSelection(ctx, auth, p.judgment.Request)
+	if !saved || err != nil {
+		return p, err
 	}
 	p.saved = true
+	if p.excluded && savedRun(result) {
+		return d.reassessRun(ctx, auth, key, in, p, result, out)
+	}
 	err = p.restore(ctx, in, result, out)
 	return p, err
+}
+
+func (d ProofStageDriver) savedSelection(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	req *proof.Record,
+) (*proof.Record, bool, error) {
+	result, err := d.Runs.Ledger.ProofDelivery(ctx, auth, req.Scope.Change, req.Id)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && result == nil {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("read saved selection: %w", err)
+	}
+	return result, true, nil
+}
+
+func savedRun(result *proof.Record) bool {
+	choices := result.GetResult().GetSelection().GetDispositions()
+	return len(choices) == 1 && choices[0].GetAction() == string(kinds.ActRun)
+}
+
+// reassessRun issues a fresh focused selection for an excluded reader whose saved
+// selection chose run. The new request ID derives from the saved one, which stays as
+// it was. The saved doubts travel with it, and a decision already saved under the new
+// ID is restored, so a replay does not judge again.
+func (d ProofStageDriver) reassessRun(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	in StageInventory,
+	old pendingSelection,
+	saved *proof.Record,
+	out *StageOutcome,
+) (pendingSelection, error) {
+	if !old.matches(saved) {
+		return old, proof.ErrStale
+	}
+	prior := saved.GetResult().GetSelection().GetDispositions()[0]
+	focus := ". Focused reassessment of saved selection " + old.judgment.Request.Id +
+		": it chose run for a reader the manifest excludes, with reason \"" + prior.GetReason() + "\""
+	doubt := slices.Clone(saved.GetUncertainties())
+	for _, u := range prior.GetUncertainties() {
+		if !slices.Contains(doubt, u) {
+			doubt = append(doubt, u)
+		}
+	}
+	if len(doubt) > 0 {
+		focus += ", doubts: " + strings.Join(doubt, "; ")
+	}
+	next := d.selection(auth, key, in, old.member, old.judgment.Request.Id+"/exclusion", focus, out)
+	next.focused = true
+	result, found, err := d.savedSelection(ctx, auth, next.judgment.Request)
+	if !found || err != nil {
+		return next, err
+	}
+	if savedRun(result) {
+		// A run is never restored for an excluded reader, even one saved under the new ID.
+		return next, proof.ErrStale
+	}
+	next.saved = true
+	err = next.restore(ctx, in, result, out)
+	return next, err
 }
 
 func (p *pendingSelection) matches(result *proof.Record) bool {

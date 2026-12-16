@@ -32,11 +32,12 @@ const (
 	ReasonStopped = holder.ReasonStopped
 )
 
-// How a holder runs a gate, for work that runs beside the gate's own scope and must match it: GateCPUWeight is the
-// CPUWeight of a gate's scope, and StopGrace how long a stopped child may run after SIGTERM before SIGKILL. They equal
-// holder's.
+// How a holder runs a gate, for work that runs beside the gate's own scope and must match it: GateCPUWeight and
+// GateIOWeight are the CPUWeight and IOWeight of a gate's scope, and StopGrace how long a stopped child may run after
+// SIGTERM before SIGKILL. They equal holder's.
 const (
 	GateCPUWeight = holder.GateCPUWeight
+	GateIOWeight  = holder.GateIOWeight
 	StopGrace     = holder.DefaultGrace
 )
 

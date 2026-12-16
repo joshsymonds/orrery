@@ -464,7 +464,7 @@ func TestNodeAnswersOnceRestartRerunsHarmless(t *testing.T) {
 		StateDir: stateDir,
 		HostWork: host,
 		Panes:    newPanesHost(panes),
-		Folders:  func() ([]string, []string) { return nil, []string{root} },
+		Roots:    []string{root},
 	}
 	controller := newPaneController(nil, takeStream{works: works, hold: true})
 	cancel, done := startRecordTake(t, cfg, controller)

@@ -217,7 +217,8 @@ type testRunSandbox struct {
 //     seed at its place under testRunSeedDir, each `-` prefixed so that a path the host lacks is skipped. systemd makes
 //     each mount point in the sandbox's own home, so none need be on the host;
 //   - TasksMax and MemoryMax, so a fork bomb or a leak stops at the machine's bound, CPUWeight of a gate's scope
-//     (hostexec.GateCPUWeight), since the service runs outside its holder's scope, TimeoutStopSec of the holder's grace,
+//     (hostexec.GateCPUWeight), and IOWeight of a gate's scope (hostexec.GateIOWeight), since the service runs outside
+//     its holder's scope and the gate slice both, TimeoutStopSec of the holder's grace,
 //     since the command is the namespace's first process and ignores a TERM it does not handle, and RuntimeMaxSec of the
 //     limit and that grace, so a service its holder never stopped ends no later than the holder would have killed it.
 //
@@ -253,6 +254,7 @@ func testRunSandboxArgv(sandbox testRunSandbox) []string {
 	property("TasksMax=" + strconv.FormatInt(sandbox.TasksMax, 10))
 	property("MemoryMax=" + sandbox.MemoryMax)
 	property("CPUWeight=" + strconv.Itoa(hostexec.GateCPUWeight))
+	property("IOWeight=" + strconv.Itoa(hostexec.GateIOWeight))
 	property("TimeoutStopSec=" + strconv.FormatInt(grace, 10))
 	property("RuntimeMaxSec=" + strconv.FormatInt(sandbox.Limit+grace, 10))
 	argv = append(argv, "--", testRunEnvPath, "-i")

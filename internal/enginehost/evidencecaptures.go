@@ -19,6 +19,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -325,6 +326,9 @@ func (c *Captures) Resume(ctx context.Context) error {
 	var errs []error
 	for _, capture := range running {
 		if c.proofOwned(ctx, capture.ID, &errs) {
+			if err = c.endRetiredProof(ctx, capture); err != nil {
+				errs = append(errs, fmt.Errorf("end retired proof capture %s: %w", capture.ID, err))
+			}
 			continue
 		}
 		if err = c.resumeRunning(ctx, capture); err != nil {
@@ -340,6 +344,7 @@ func (c *Captures) Resume(ctx context.Context) error {
 	drives := startctx.Leave(ctx)
 	for _, capture := range ended {
 		if c.proofOwned(ctx, capture.ID, &errs) {
+			c.recordRetiredWorkEnd(drives, capture, &errs)
 			continue
 		}
 		if _, err = c.begin(
@@ -348,6 +353,24 @@ func (c *Captures) Resume(ctx context.Context) error {
 			func(driveCtx context.Context) { c.settleAndRecord(driveCtx, capture) },
 		); err != nil {
 			errs = append(errs, fmt.Errorf("record end of capture %s: %w", capture.ID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// SweepRetiredProofs ends each running capture whose proof attempt retired (see endRetiredProof). Resume does this at a restart,
+// and the proof recovery does it each time a flow starts, so a retired attempt is reconciled while the engine runs too. The
+// two may run together: a capture a drive is already ending is not begun again. It returns the errors of the captures it
+// could not check, joined, and each of those stays running for the next sweep.
+func (c *Captures) SweepRetiredProofs(ctx context.Context) error {
+	running, err := c.store.RunningCaptures(ctx)
+	if err != nil {
+		return fmt.Errorf("sweep retired proof captures: %w", err)
+	}
+	var errs []error
+	for _, capture := range running {
+		if endErr := c.endRetiredProof(ctx, capture); endErr != nil {
+			errs = append(errs, fmt.Errorf("end retired proof capture %s: %w", capture.ID, endErr))
 		}
 	}
 	return errors.Join(errs...)
@@ -1054,4 +1077,128 @@ func (c *Captures) proofOwned(ctx context.Context, id string, errs *[]error) boo
 		return true
 	}
 	return owned
+}
+
+// proofCaptureLedger is the part of the store a proof capture whose attempt retired is ended through (see endRetiredProof).
+type proofCaptureLedger interface {
+	ProofCaptureRetired(context.Context, string) (bool, error)
+	EndRetiredProofCapture(context.Context, string, store.EvidenceCapture) ([]store.EvidenceRun, error)
+}
+
+// captureRetiredProof is the reason a running capture gives when its proof attempt retired before the capture ended.
+const captureRetiredProof = "proof attempt retired before its capture ended: " +
+	"nothing resumes that attempt, so its capture was not run to its end"
+
+// endRetiredProof ends a running proof capture whose attempt retired, as Resume and SweepRetiredProofs find it. A retired attempt
+// is final, so the capture is not driven again, and a capture whose attempt is live is left alone. Only the check that the attempt
+// retired, and the lookup of a granted capture's holder on its stored host, run here: a failure of either is returned and the
+// capture stays running for the next sweep. The stop of the holder and the end follow in the background (see finishRetiredProof),
+// so a restart never waits on a remote stop.
+func (c *Captures) endRetiredProof(ctx context.Context, capture store.Capture) error {
+	ledger, ok := c.store.(proofCaptureLedger)
+	if !ok {
+		return nil
+	}
+	retired, err := ledger.ProofCaptureRetired(ctx, capture.ID)
+	if err != nil {
+		return fmt.Errorf("capture retirement: %w", err)
+	}
+	if !retired {
+		return nil
+	}
+	var key captureTurnKey
+	var host hostexec.Host
+	if capture.Grant != "" {
+		row, name, resolved, holderErr := c.captureOn(ctx, capture.Epic, capture.Host)
+		if holderErr != nil {
+			return fmt.Errorf("holder of retired capture: %w", holderErr)
+		}
+		key = captureTurnKey{host: name, repository: row.Repository, commit: capture.Commit}
+		host = resolved
+	}
+	_, err = c.begin(startctx.Leave(ctx), capture.ID, func(driveCtx context.Context) {
+		c.finishRetiredProof(driveCtx, ledger, capture, key, host)
+	})
+	return err
+}
+
+// finishRetiredProof ends a retired capture in the background, as endRetiredProof starts it. It checks again that the attempt
+// retired, and leaves the capture running when the check fails or the attempt is no longer retired. A capture with a grant has its
+// gate's holder stopped next, and a holder that cannot be stopped leaves the capture running for the next sweep. The store then
+// ends it in one transaction that checks the attempt once more, and the capture's worktree and pending work end. A store write the
+// store refuses is written again until it lands. A capture the store already ended is left to the drive that ended it.
+func (c *Captures) finishRetiredProof(
+	ctx context.Context, ledger proofCaptureLedger, capture store.Capture, key captureTurnKey, host hostexec.Host,
+) {
+	retired, err := ledger.ProofCaptureRetired(ctx, capture.ID)
+	if err != nil {
+		c.logger.WarnContext(ctx, "retired proof capture left for the next sweep", "capture", capture.ID, "err", err)
+		return
+	}
+	if !retired {
+		return
+	}
+	if capture.Grant != "" {
+		if err = c.stopGate(ctx, host, key, capture); err != nil {
+			c.logger.WarnContext(ctx, "retired proof capture left for the next sweep: holder not stopped",
+				"capture", capture.ID, "err", err)
+			return
+		}
+	}
+	end := store.EvidenceCapture{NotCaptured: captureRetiredProof, At: c.now()}
+	var stale bool
+	err = c.retry(ctx, "retired capture end", capture.ID, func(storeCtx context.Context) error {
+		_, endErr := ledger.EndRetiredProofCapture(storeCtx, capture.ID, end)
+		stale = errors.Is(endErr, proof.ErrStale)
+		if stale {
+			return nil
+		}
+		if endErr != nil {
+			return fmt.Errorf("record retired capture end: %w", endErr)
+		}
+		return nil
+	})
+	if err != nil {
+		c.logger.WarnContext(ctx, "retired proof capture left for the next sweep", "capture", capture.ID, "err", err)
+		return
+	}
+	if stale {
+		return
+	}
+	ended := endedCapture(capture, end)
+	c.retireWorktree(ctx, ended)
+	err = c.retry(ctx, "capture work end", capture.ID, func(storeCtx context.Context) error {
+		return c.store.RecordWorkEnd(storeCtx, captureKindName, capture.ID, ended.Ended)
+	})
+	if err != nil {
+		c.logger.WarnContext(
+			ctx,
+			"retired capture work end unrecorded, left for a restart",
+			"capture",
+			capture.ID,
+			"err",
+			err,
+		)
+	}
+}
+
+// recordRetiredWorkEnd records the pending work of a retired capture whose end finishRetiredProof stored but whose work end it did
+// not record, as a stop or a failed write left it. Such a capture's briefs ended with it, so only the work end is recorded. Any
+// other proof capture is left to its own end.
+func (c *Captures) recordRetiredWorkEnd(ctx context.Context, capture store.Capture, errs *[]error) {
+	if capture.NotCaptured != captureRetiredProof {
+		return
+	}
+	_, err := c.begin(ctx, capture.ID, func(driveCtx context.Context) {
+		endedWork := c.retry(driveCtx, "capture work end", capture.ID, func(storeCtx context.Context) error {
+			return c.store.RecordWorkEnd(storeCtx, captureKindName, capture.ID, capture.Ended)
+		})
+		if endedWork != nil {
+			c.logger.WarnContext(driveCtx, "retired capture work end unrecorded, left for a restart",
+				"capture", capture.ID, "err", endedWork)
+		}
+	})
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("record work end of retired capture %s: %w", capture.ID, err))
+	}
 }

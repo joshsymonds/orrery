@@ -150,7 +150,6 @@ func (r *paneWorkRig) startHostWith(
 			&http.Client{Transport: hostTransport{base: http.DefaultTransport, host: routingHost}}, r.url,
 		),
 		Panes:    routingPanes{handler: r.watches},
-		Folders:  func() ([]string, []string) { return nil, nil },
 		StateDir: t.TempDir(),
 		Clock:    quietClock{},
 		Logger:   slog.New(slog.DiscardHandler),
