@@ -14,6 +14,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 const decisionSuffix = "/decision"
@@ -125,11 +126,12 @@ func (driver *runDriver) unstartable(ctx context.Context) (*v1.ProofRecord_Consu
 	return owner.Receiver, true, nil
 }
 
-// unstartableOwner returns the owner of a reserved task-gate run with one owner for one member, when the measured
-// manifest excludes that member's reader.
+// unstartableOwner returns the owner of a reserved task-gate or take_main run with one owner for one member, when the
+// measured manifest excludes that member's reader.
 func (driver *runDriver) unstartableOwner() (proof.Ownership, bool) {
 	work := driver.work
-	if driver.auth.Access.Stage.Stage != TaskGate || !neverStarted(work) || len(work.Owners) != 1 {
+	stage := driver.auth.Access.Stage.Stage
+	if (stage != TaskGate && stage != store.TakeMainKind) || !neverStarted(work) || len(work.Owners) != 1 {
 		return proof.Ownership{}, false
 	}
 	owner := work.Owners[0]
