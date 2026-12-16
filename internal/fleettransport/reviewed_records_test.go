@@ -79,13 +79,14 @@ func TestCollectReviewedRecordsStream(t *testing.T) {
 
 	t.Run("bad-framing-refused", func(t *testing.T) {
 		stream := records(t, [2]string{"one.json", `{"n":1}`}, [2]string{"two.txt", "two"})
-		overflow := make([]byte, 10)
-		binary.BigEndian.PutUint16(overflow[0:2], 3)
-		binary.BigEndian.PutUint64(overflow[2:10], 1<<62)
+		overflow := make([]byte, 0, 10+3)
+		overflow = binary.BigEndian.AppendUint16(overflow, 3)
+		overflow = binary.BigEndian.AppendUint64(overflow, 1<<62)
+		overflow = append(overflow, "abc"...)
 		cases := map[string][]byte{
 			"truncated-payload": stream[:len(stream)-2],
 			"trailing-junk":     append(append([]byte{}, stream...), 0, 1, 2),
-			"declared-overflow": append(overflow, []byte("abc")...),
+			"declared-overflow": overflow,
 			"empty-name":        {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 'x'},
 		}
 		for name, data := range cases {
@@ -117,7 +118,8 @@ func TestCollectReviewedRecordsStream(t *testing.T) {
 					t.Fatal("test premise broken: the whole stream is dump-shaped")
 				}
 				writeRecordsFile(t, recordsPath(rc), stream)
-				if _, err := collectReviewed(rc.installed, rc.binding, result, isoPolicySecrets()); !errors.Is(err, errReturn) {
+				_, err := collectReviewed(rc.installed, rc.binding, result, isoPolicySecrets())
+				if !errors.Is(err, errReturn) {
 					t.Fatalf("nested dump collected: %v", err)
 				}
 			})
@@ -129,7 +131,8 @@ func TestCollectReviewedRecordsStream(t *testing.T) {
 		stream := records(t, [2]string{"ok.json", `{"fine":true}`},
 			[2]string{"env.txt", "token=ambient-credential-canary"})
 		writeRecordsFile(t, recordsPath(rc), stream)
-		if _, err := collectReviewed(rc.installed, rc.binding, result, isoPolicySecrets()); !errors.Is(err, errReturn) {
+		_, err := collectReviewed(rc.installed, rc.binding, result, isoPolicySecrets())
+		if !errors.Is(err, errReturn) {
 			t.Fatalf("secret inside a payload collected: %v", err)
 		}
 	})
@@ -138,7 +141,8 @@ func TestCollectReviewedRecordsStream(t *testing.T) {
 		rc := recordsFixture(t, true)
 		stream := records(t, [2]string{"note.txt", "contains the marker project-marker"})
 		writeRecordsFile(t, recordsPath(rc), stream)
-		if _, err := collectReviewed(rc.installed, rc.binding, result, [][]byte{[]byte("project-marker")}); !errors.Is(err, errReturn) {
+		_, err := collectReviewed(rc.installed, rc.binding, result, [][]byte{[]byte("project-marker")})
+		if !errors.Is(err, errReturn) {
 			t.Fatalf("policy secret inside a payload collected: %v", err)
 		}
 	})
@@ -147,7 +151,8 @@ func TestCollectReviewedRecordsStream(t *testing.T) {
 		t.Run("not-declared", func(t *testing.T) {
 			rc := recordsFixture(t, false)
 			writeRecordsFile(t, recordsPath(rc), records(t, [2]string{"ok.json", "{}"}))
-			if _, err := collectReviewed(rc.installed, rc.binding, result, isoPolicySecrets()); !errors.Is(err, errReturn) {
+			_, err := collectReviewed(rc.installed, rc.binding, result, isoPolicySecrets())
+			if !errors.Is(err, errReturn) {
 				t.Fatalf("undeclared records stream collected: %v", err)
 			}
 		})
@@ -161,7 +166,8 @@ func TestCollectReviewedRecordsStream(t *testing.T) {
 			})
 			rc.reissue(t)
 			writeRecordsFile(t, recordsPath(rc), records(t, [2]string{"ok.json", "{}"}))
-			if _, err := collectReviewed(rc.installed, rc.binding, result, isoPolicySecrets()); !errors.Is(err, errReturn) {
+			_, err := collectReviewed(rc.installed, rc.binding, result, isoPolicySecrets())
+			if !errors.Is(err, errReturn) {
 				t.Fatalf("stream under an unauthorized name collected: %v", err)
 			}
 		})
@@ -172,7 +178,8 @@ func TestCollectReviewedRecordsStream(t *testing.T) {
 		rc.binding.Outputs = append(rc.binding.Outputs, recordsOutput(8))
 		rc.reissue(t)
 		writeRecordsFile(t, recordsPath(rc), records(t, [2]string{"ok.json", "{\"more\":true}"}))
-		if _, err := collectReviewed(rc.installed, rc.binding, result, isoPolicySecrets()); !errors.Is(err, errReturn) {
+		_, err := collectReviewed(rc.installed, rc.binding, result, isoPolicySecrets())
+		if !errors.Is(err, errReturn) {
 			t.Fatalf("oversize stream collected: %v", err)
 		}
 	})
