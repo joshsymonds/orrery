@@ -154,3 +154,145 @@ func TestHostInboxKindIndexMigration(t *testing.T) {
 		t.Fatalf("after up to 253 host_inbox has %d of the two indexes, want 2", got)
 	}
 }
+
+// cursorIndexName is the partial index migration 00254 builds on host_inbox, over each host's untaken, unsettled items by
+// kind, follow. It is what the cursor replacement of PutCursor searches.
+const cursorIndexName = "host_inbox_host_kind_follow_untaken"
+
+// TestReplaceUntakenCursorPlanSearchesHostKindFollow runs EXPLAIN QUERY PLAN on the production text of
+// ReplaceUntakenCursor, the UPDATE that PutCursor runs first, over a store migrated to the head. The plan must search
+// host_inbox by host, kind and follow through cursorIndexName, and must not scan the table nor search host_inbox through
+// kindIndexName, which constrains only host and kind and so reads every untaken item of that kind on the host.
+func TestReplaceUntakenCursorPlanSearchesHostKindFollow(t *testing.T) {
+	t.Parallel()
+	text, ok := sqlcQueryTexts(t)["ReplaceUntakenCursor"]
+	if !ok {
+		t.Fatalf("query ReplaceUntakenCursor is not defined in %s", queryPlanSource)
+	}
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	details := planDetails(t, s.read.DB, "ReplaceUntakenCursor", text)
+	t.Logf("EXPLAIN QUERY PLAN of ReplaceUntakenCursor:\n%s", strings.Join(details, "\n"))
+
+	const search = "SEARCH host_inbox USING INDEX " + cursorIndexName + " (host=? AND kind=? AND follow=?)"
+	if !slices.Contains(details, search) {
+		t.Errorf("plan of ReplaceUntakenCursor %q does not contain %q", details, search)
+	}
+	for _, detail := range details {
+		if strings.HasPrefix(detail, "SCAN host_inbox") || strings.Contains(detail, kindIndexName) {
+			t.Errorf("plan of ReplaceUntakenCursor reads %q, want only %q", detail, search)
+		}
+	}
+}
+
+// TestHostInboxReadPlansAvoidTheCursorIndex checks that the queries which read host_inbox keep their plans with
+// cursorIndexName in place. ListInboxOfKind keeps its host and kind search, and the unsettled queries never scan the table
+// without an index.
+func TestHostInboxReadPlansAvoidTheCursorIndex(t *testing.T) {
+	t.Parallel()
+	texts := sqlcQueryTexts(t)
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+
+	const kindSearch = "SEARCH host_inbox USING INDEX " + kindIndexName + " (host=? AND kind=?)"
+	const unsettledSearch = "SEARCH host_inbox USING INDEX host_inbox_unsettled (host=?)"
+	tests := []struct {
+		query  string
+		search string
+	}{
+		{"ListInboxOfKind", kindSearch},
+		{"ListUnsettledInbox", unsettledSearch},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			t.Parallel()
+			text, ok := texts[tt.query]
+			if !ok {
+				t.Fatalf("query %s is not defined in %s", tt.query, queryPlanSource)
+			}
+			details := planDetails(t, s.read.DB, tt.query, text)
+			t.Logf("EXPLAIN QUERY PLAN of %s:\n%s", tt.query, strings.Join(details, "\n"))
+			if !slices.Contains(details, tt.search) {
+				t.Errorf("plan of %s %q does not contain %q", tt.query, details, tt.search)
+			}
+			for _, detail := range details {
+				if strings.Contains(detail, cursorIndexName) {
+					t.Errorf("plan of %s reads %q, the cursor index is for untaken items only", tt.query, detail)
+				}
+			}
+		})
+	}
+
+	// The settled-only queries have no host-and-kind equality to search by, so they must not scan host_inbox
+	// without an index.
+	for _, query := range []string{"ListUnsettledInboxAll", "ListUnsettledInboxAllByID"} {
+		t.Run(query, func(t *testing.T) {
+			t.Parallel()
+			text, ok := texts[query]
+			if !ok {
+				t.Fatalf("query %s is not defined in %s", query, queryPlanSource)
+			}
+			details := planDetails(t, s.read.DB, query, text)
+			t.Logf("EXPLAIN QUERY PLAN of %s:\n%s", query, strings.Join(details, "\n"))
+			for _, detail := range details {
+				if strings.HasPrefix(detail, "SCAN host_inbox") && !strings.Contains(detail, "USING INDEX") {
+					t.Errorf("plan of %s %q scans host_inbox without an index", query, detail)
+				}
+			}
+		})
+	}
+}
+
+// TestHostInboxCursorIndexMigration steps a migrated store down through migration 00254's Down, which must drop the
+// cursor index and leave the kind index in place, then up again, which must build it back as a partial index. The step
+// starts from the head.
+func TestHostInboxCursorIndexMigration(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	seedMigrated(t, path)
+	db := sql.OpenDB(newConnector(path + "?_synchronous=OFF&_foreign_keys=on"))
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	migrations, err := fs.Sub(migrationFS, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// named counts the indexes of host_inbox called name.
+	named := func(t *testing.T, name string) int {
+		t.Helper()
+		var n int
+		const stmt = `SELECT count(*) FROM sqlite_schema WHERE type = 'index' AND name = ?`
+		if err := db.QueryRowContext(ctx, stmt, name).Scan(&n); err != nil {
+			t.Fatalf("count index %s: %v", name, err)
+		}
+		return n
+	}
+	if got := named(t, cursorIndexName); got != 1 {
+		t.Fatalf("migrated store has %d cursor indexes, want 1", got)
+	}
+	if _, err := provider.DownTo(ctx, 253); err != nil {
+		t.Fatalf("down to 253: %v", err)
+	}
+	if got := named(t, cursorIndexName); got != 0 {
+		t.Fatalf("after down to 253 host_inbox has %d cursor indexes, want none", got)
+	}
+	if got := named(t, kindIndexName); got != 1 {
+		t.Fatalf("after down to 253 host_inbox has %d kind indexes, want the kind index kept", got)
+	}
+	if _, err := provider.UpTo(ctx, 254); err != nil {
+		t.Fatalf("up to 254: %v", err)
+	}
+	if got := named(t, cursorIndexName); got != 1 {
+		t.Fatalf("after up to 254 host_inbox has %d cursor indexes, want 1", got)
+	}
+	if !partialIndexesOf(t, db, "host_inbox")[cursorIndexName] {
+		t.Errorf("cursor index %s is not partial, want WHERE taken IS NULL AND settled IS NULL", cursorIndexName)
+	}
+}
