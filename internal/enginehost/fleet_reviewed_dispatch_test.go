@@ -1,0 +1,229 @@
+package enginehost
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	ft "github.com/joshsymonds/orrery/internal/fleettransport"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
+)
+
+// reviewedDispatch is a managed dispatch whose reviewed selector is opened through the composition ports and whose
+// approval is supplied synthetically by the test, as the external Site and approval sources would supply it.
+type reviewedDispatch struct {
+	x           *dispatchFixture
+	site        *dispatchSite
+	sel         ReviewedSelector
+	authorized  ReviewedSelector
+	outputs     []ft.ReviewedOutput
+	binding     *ft.ReviewedBinding
+	permission  ft.ReviewedPermission
+	checkpoints int
+}
+
+const (
+	reviewedSourceRevision = "1111111111111111111111111111111111111111"
+	reviewedCandidate      = "2222222222222222222222222222222222222222"
+	reviewedOtherRevision  = "3333333333333333333333333333333333333333"
+	reviewedDigest         = "4444444444444444444444444444444444444444444444444444444444444444"
+)
+
+// newReviewedDispatch builds the managed fixture with an authorized reviewed selector, a binding the Site returns, and a
+// permission derived from that binding. Every field is a value a test may then change before Run.
+func newReviewedDispatch(t *testing.T) *reviewedDispatch {
+	t.Helper()
+	x := newDispatchFixture(t)
+	attempt := x.work.Reservation.Use.Attempt
+	argv := x.work.Binding.Argv
+	rd := &reviewedDispatch{x: x, site: x.dispatch.ports.Site.(*dispatchSite)}
+	rd.outputs = []ft.ReviewedOutput{{
+		Path: "report.json", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "result.json", MaxBytes: 4096,
+	}}
+	rd.sel = ReviewedSelector{
+		Identity: ReviewedIdentity{
+			Work:        "work-1",
+			Generation:  3,
+			Request:     attempt.RequestID,
+			Capture:     "capture-1",
+			Manifest:    "manifest-1",
+			Selection:   "selection-1",
+			Arrival:     "2026-12-15T00:00:00Z",
+			Reviewed:    reviewedSourceRevision,
+			Environment: "environment-1",
+		},
+		Launch: ReviewedLaunch{Candidate: reviewedCandidate, Argv: slices.Clone(argv), Launch: "launch-1"},
+	}
+	ports := ReviewedPorts{
+		Reopen: func(_ context.Context, got ReviewedSelector) (ReviewedReservation, error) {
+			return ReviewedReservation{Selector: got, Source: got.Identity.Reviewed, Outputs: rd.outputs}, nil
+		},
+		Compare:       func(context.Context, ReviewedSelector, ReviewedPlacement) error { return nil },
+		Checkpoint:    func(context.Context, ReviewedGrant) error { rd.checkpoints++; return nil },
+		VerifyReclaim: func(context.Context, ReviewedPlacement) error { return nil },
+		Consume:       func(context.Context, ReviewedCommit) error { return nil },
+	}
+	opened, err := ports.Open(t.Context(), rd.sel)
+	if err != nil {
+		t.Fatalf("open reviewed selector: %v", err)
+	}
+	rd.authorized = opened
+	rd.binding = &ft.ReviewedBinding{
+		Version: ft.ReviewedVersion,
+		Source: ft.ReviewedSource{Revision: reviewedSourceRevision, Files: []ft.ReviewedFile{{
+			Path: "main.go", Mode: 0o644, SHA256: reviewedDigest, SizeBytes: 12,
+		}}},
+		Candidate:  reviewedCandidate,
+		Proof:      rd.sel.Identity.Generation,
+		Deployment: "deployment-1",
+		Reporter:   reviewedDigest,
+		Selection:  reviewedDigest,
+		Request: ft.ReviewedRequest{
+			RequestID: attempt.RequestID,
+			AttemptID: attempt.AttemptID,
+			Message:   proto.CloneOf(x.state.Histories[0].Request),
+			Recipe:    []byte(`{"artifacts":"artifacts","pin":{"repository":"repo"},"root":"root"}`),
+		},
+		Tool:    ft.ReviewedTool{Entry: "tool", LockSHA256: reviewedDigest, ClosureSHA256: reviewedDigest},
+		Outputs: slices.Clone(rd.outputs),
+	}
+	rd.permit()
+
+	x.dispatch.ports.Reviewed = ports
+	work := x.dispatch.ports.Work.(*dispatchWork)
+	work.source.reviewed = &rd.authorized
+	x.work.Invocation.reviewed = &rd.authorized
+	return rd
+}
+
+// permit derives the permission for the current binding and installs it on the Site, as an independent approval would.
+// A test that changes the binding calls it again so only the intended field is the difference.
+func (rd *reviewedDispatch) permit() {
+	commitment, err := rd.binding.Commitment()
+	if err != nil {
+		panic(err)
+	}
+	outputs, err := ft.ReviewedOutputsDigest(rd.binding.Outputs)
+	if err != nil {
+		panic(err)
+	}
+	rd.permission = ft.ReviewedPermission{
+		Transfer:   commitment,
+		Proof:      rd.binding.Proof,
+		Deployment: rd.binding.Deployment,
+		Tool:       rd.binding.Tool,
+		Candidate:  rd.binding.Candidate,
+		Request:    rd.binding.Request.RequestID,
+		Attempt:    rd.binding.Request.AttemptID,
+		Reporter:   rd.binding.Reporter,
+		Selection:  rd.binding.Selection,
+		Outputs:    outputs,
+	}
+	rd.site.access = ft.Access{
+		Candidate: rd.site.candidate,
+		Policy:    ft.Policy{Reviewed: rd.binding, ReviewedPermission: &rd.permission},
+		Reviewed:  &rd.permission,
+	}
+}
+
+func TestFleetReviewedDispatch_CarriesVerifiedBindingIntoExecution(t *testing.T) {
+	rd := newReviewedDispatch(t)
+	if !rd.permission.Matches(rd.binding) {
+		t.Fatal("fixture permission does not cover its binding")
+	}
+	if _, err := rd.x.dispatch.Run(t.Context(), rd.x.work); err != nil {
+		t.Fatalf("reviewed dispatch refused authorized work: %v", err)
+	}
+	if rd.x.starts != 1 || rd.x.execution.Reviewed != rd.binding {
+		t.Fatalf("execution reviewed = %p, want verified binding %p (starts %d)",
+			rd.x.execution.Reviewed, rd.binding, rd.x.starts)
+	}
+	if rd.checkpoints != 1 || rd.site.current != 1 || rd.site.route != rd.site.candidate.Route {
+		t.Fatalf("checkpoints %d, current %d on route %+v; want one checkpoint and one current reopen on the candidate route",
+			rd.checkpoints, rd.site.current, rd.site.route)
+	}
+}
+
+func TestFleetReviewedDispatch_OrdinaryWorkKeepsNilReviewed(t *testing.T) {
+	rd := newReviewedDispatch(t)
+	rd.x.work.Invocation.reviewed = nil
+	rd.x.dispatch.ports.Work.(*dispatchWork).source.reviewed = nil
+	if _, err := rd.x.dispatch.Run(t.Context(), rd.x.work); err != nil {
+		t.Fatalf("ordinary dispatch failed: %v", err)
+	}
+	if rd.x.starts != 1 || rd.x.execution.Reviewed != nil || rd.site.current != 0 || rd.checkpoints != 0 {
+		t.Fatalf("ordinary execution reviewed = %v, current %d, checkpoints %d; want nil, no reopen, no checkpoint",
+			rd.x.execution.Reviewed, rd.site.current, rd.checkpoints)
+	}
+}
+
+// Each refusal must return before any checkpoint, grant consumption, start or check.
+func TestFleetReviewedDispatch_RefusesMissingOrSubstitutedMaterialWithoutEffect(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*reviewedDispatch)
+	}{
+		{"fresh selection missing", func(rd *reviewedDispatch) {
+			rd.x.dispatch.ports.Work.(*dispatchWork).source.reviewed = nil
+		}},
+		{"fresh selection unauthorized", func(rd *reviewedDispatch) {
+			unauthorized := rd.sel
+			rd.x.dispatch.ports.Work.(*dispatchWork).source.reviewed = &unauthorized
+			rd.x.work.Invocation.reviewed = &unauthorized
+		}},
+		{"invocation identity substituted", func(rd *reviewedDispatch) {
+			other := rd.authorized
+			other.Identity.Capture = "capture-other"
+			rd.x.work.Invocation.reviewed = &other
+		}},
+		{"site grants no reviewed binding", func(rd *reviewedDispatch) {
+			rd.site.access.Policy.Reviewed = nil
+		}},
+		{"site grants no permission", func(rd *reviewedDispatch) {
+			rd.site.access.Reviewed = nil
+		}},
+		{"permission covers other outputs", func(rd *reviewedDispatch) {
+			rd.permission.Outputs = strings.Repeat("5", 64)
+		}},
+		{"binding candidate differs from selector", func(rd *reviewedDispatch) {
+			rd.binding.Candidate = strings.Repeat("6", 40)
+			rd.permit()
+		}},
+		{"binding revision differs from selector", func(rd *reviewedDispatch) {
+			rd.binding.Source.Revision = reviewedOtherRevision
+			rd.permit()
+		}},
+		{"binding outputs differ from reservation", func(rd *reviewedDispatch) {
+			rd.binding.Outputs[0].MaxBytes = 8192
+			rd.permit()
+		}},
+		{"binding proof generation differs", func(rd *reviewedDispatch) {
+			rd.binding.Proof++
+			rd.permit()
+		}},
+		{"binding attempt differs from grant attempt", func(rd *reviewedDispatch) {
+			rd.binding.Request.AttemptID = "attempt-other"
+			rd.permit()
+		}},
+		{"binding request differs from granted request", func(rd *reviewedDispatch) {
+			rd.binding.Request.Message = proto.CloneOf(rd.binding.Request.Message)
+			rd.binding.Request.Message.Origin = nil
+			rd.permit()
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rd := newReviewedDispatch(t)
+			tc.mutate(rd)
+			if _, err := rd.x.dispatch.Run(t.Context(), rd.x.work); err == nil {
+				t.Fatal("reviewed dispatch with refused material succeeded")
+			}
+			if rd.x.starts != 0 || rd.x.checks != 0 || rd.checkpoints != 0 {
+				t.Fatalf("refusal had effect: starts %d, checks %d, checkpoints %d", rd.x.starts, rd.x.checks, rd.checkpoints)
+			}
+		})
+	}
+}
