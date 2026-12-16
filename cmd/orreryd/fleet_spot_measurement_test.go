@@ -565,15 +565,23 @@ func TestPremeasureReachNeedsRelayAndAuthorizedOrigin(t *testing.T) {
 	if reach == nil || reach.Measure == nil || reach.Workers == nil {
 		t.Fatalf("measurement reach = %+v, want both seams with a relay and an origin", reach)
 	}
-	state.Hosts = hostexec.Map{}
-	if conn.premeasure(state) != nil {
-		t.Fatal("measurement reach without the origin's host in the original state")
+	// The origin is resolved on use, so the seams exist and each measurement
+	// refuses before any probe while the verified origin is not held.
+	refused := func(name string, st ControllerState, c *spotConnection) {
+		t.Helper()
+		seams := c.premeasure(st)
+		if seams == nil || seams.Measure == nil {
+			t.Fatalf("%s: measurement seams missing, want refusal at use", name)
+		}
+		if _, err := seams.Measure(t.Context(), fleetinstall.PremeasureIdentity{}); !errors.Is(err, fleetinstall.ErrApprovalPeer) {
+			t.Fatalf("%s: measure = %v, want refusal before any probe", name, err)
+		}
 	}
+	state.Hosts = hostexec.Map{}
+	refused("origin host absent from the original state", state, conn)
 	state.Hosts = hostexec.Map{"origin-a": &opaqueHost{}}
 	conn.provider.Class.Reach = []string{"origin-b"}
-	if conn.premeasure(state) != nil {
-		t.Fatal("measurement reach through an origin outside the class's reach")
-	}
+	refused("origin outside the class's reach", state, conn)
 }
 
 // Only a caller that supplies both seams reaches the guest. Without them the
