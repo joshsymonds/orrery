@@ -105,6 +105,7 @@ func (r *reviewedRecorder) Start(context.Context, Scope, Installed, Environment,
 // startAttempt drives the production ownedAttempt.start for one installed attempt
 // over a real reviewed or ordinary spool, with the given authority policy.
 func startAttempt(
+	ctx context.Context,
 	t *testing.T,
 	installed Installed,
 	env Environment,
@@ -112,7 +113,6 @@ func startAttempt(
 	runtime Runtime,
 ) (*ownedAttempt, error) {
 	t.Helper()
-	ctx := t.Context()
 	ws := installed.Workspace
 	fence := ws.Plan.Fence
 	runner := ws.Plan.Manifest.GetPins().GetRunner()
@@ -139,7 +139,8 @@ func startAttempt(
 	a := destination.attempt(ownerKey(fence))
 	a.owner = Ownership{Plan: ws.Plan, Status: &wire.Status{Phase: wire.Phase_PHASE_PROVISIONING}, SpoolRoot: root}
 	a.spool = spool
-	return a, a.start(ctx, installed, env)
+	err = a.start(ctx, installed, env)
+	return a, err
 }
 
 // TestFleetR9_ReviewedLaunch proves that the production start hands an installed
@@ -151,10 +152,10 @@ func TestFleetR9_ReviewedLaunch(t *testing.T) {
 	ctx := t.Context()
 
 	t.Run("validated-reviewed-attempt-launches-exact-call", func(t *testing.T) {
-		rc, _ := reviewedSpoolCase(t, nil)
+		rc, _ := reviewedSpoolCase(ctx, t, nil)
 		runtime := &reviewedRecorder{ScopeRuntime: rc.runner}
 		policy := Policy{Reviewed: rc.binding, ReviewedPermission: rc.permission}
-		a, err := startAttempt(t, rc.installed, rc.env, policy, runtime)
+		a, err := startAttempt(ctx, t, rc.installed, rc.env, policy, runtime)
 		isoMust(t, err)
 		if len(runtime.calls) != 1 || runtime.ordinary != 0 {
 			t.Fatalf("reviewed launches %d, ordinary %d", len(runtime.calls), runtime.ordinary)
@@ -164,7 +165,8 @@ func TestFleetR9_ReviewedLaunch(t *testing.T) {
 			t.Fatal("reviewed launch used a binding or permission other than the authorized ones")
 		}
 		writer, ok := call.attempt.Result.(reviewedWriter)
-		if !ok || writer.spool != a.spool.(*guardedSpool) {
+		spool, spoolOK := a.spool.(*guardedSpool)
+		if !ok || !spoolOK || writer.spool != spool {
 			t.Fatalf("reviewed result is not the spool's private writer: %T", call.attempt.Result)
 		}
 		spoolStreams := a.spool.Streams()
@@ -186,7 +188,7 @@ func TestFleetR9_ReviewedLaunch(t *testing.T) {
 			t.Fatalf("receipt: %v", receipt)
 		}
 		for _, artifact := range receipt.Artifacts {
-			data := reviewedCollect(t, a.spool, a.owner.Scope, receipt, artifact.Evidence.Sha256)
+			data := reviewedCollect(ctx, t, a.spool, a.owner.Scope, receipt, artifact.Evidence.Sha256)
 			want := map[string]string{"out/result.json": isoRecipe, "out/member.txt": "member-bytes"}[artifact.Output.GetPath()]
 			if string(data) != want {
 				t.Fatalf("collected %s: %q", artifact.Output.GetPath(), data)
@@ -221,31 +223,36 @@ func TestFleetR9_ReviewedLaunch(t *testing.T) {
 				p.Reviewed = &binding
 			},
 			"ordinary-install-reviewed-authority": func(t *testing.T, i *Installed, _ *Policy) {
+				t.Helper()
 				*i = ordinaryInstall(t, *i)
 			},
 		}
 		for name, mutate := range mutations {
 			t.Run(name, func(t *testing.T) {
-				rc, _ := reviewedSpoolCase(t, nil)
+				rc, _ := reviewedSpoolCase(ctx, t, nil)
 				installed := rc.installed
 				policy := Policy{Reviewed: rc.binding, ReviewedPermission: rc.permission}
 				mutate(t, &installed, &policy)
 				runtime := &reviewedRecorder{ScopeRuntime: rc.runner}
-				if _, err := startAttempt(t, installed, rc.env, policy, runtime); err == nil {
+				if _, err := startAttempt(ctx, t, installed, rc.env, policy, runtime); err == nil {
 					t.Fatal("unvalidated reviewed attempt launched")
 				}
 				if len(runtime.calls) != 0 || runtime.ordinary != 0 {
-					t.Fatalf("refused attempt reached a launch: reviewed %d, ordinary %d", len(runtime.calls), runtime.ordinary)
+					t.Fatalf(
+						"refused attempt reached a launch: reviewed %d, ordinary %d",
+						len(runtime.calls),
+						runtime.ordinary,
+					)
 				}
 			})
 		}
 	})
 
 	t.Run("runtime-without-reviewed-launch-refused", func(t *testing.T) {
-		rc, _ := reviewedSpoolCase(t, nil)
+		rc, _ := reviewedSpoolCase(ctx, t, nil)
 		fake := &launchFake{}
 		policy := Policy{Reviewed: rc.binding, ReviewedPermission: rc.permission}
-		if _, err := startAttempt(t, rc.installed, rc.env, policy, fake); err == nil {
+		if _, err := startAttempt(ctx, t, rc.installed, rc.env, policy, fake); err == nil {
 			t.Fatal("reviewed attempt started on a runtime without the reviewed launch")
 		}
 		if len(fake.streams) != 0 {
@@ -254,10 +261,10 @@ func TestFleetR9_ReviewedLaunch(t *testing.T) {
 	})
 
 	t.Run("ordinary-attempt-untouched", func(t *testing.T) {
-		rc, _ := reviewedSpoolCase(t, nil)
+		rc, _ := reviewedSpoolCase(ctx, t, nil)
 		installed := ordinaryInstall(t, rc.installed)
 		fake := &launchFake{}
-		a, err := startAttempt(t, installed, rc.env, Policy{}, fake)
+		a, err := startAttempt(ctx, t, installed, rc.env, Policy{}, fake)
 		isoMust(t, err)
 		if len(fake.streams) != 1 {
 			t.Fatalf("ordinary launches: %d", len(fake.streams))
@@ -282,6 +289,9 @@ func ordinaryInstall(t *testing.T, installed Installed) Installed {
 	isoMust(t, err)
 	fence.ManifestSha256 = digest
 	installed.Workspace.Plan = Plan{Fence: fence, Manifest: manifest}
-	installed.Workspace.Policy = Policy{Tool: installed.Workspace.Policy.Tool, Outputs: installed.Workspace.Policy.Outputs}
+	installed.Workspace.Policy = Policy{
+		Tool:    installed.Workspace.Policy.Tool,
+		Outputs: installed.Workspace.Policy.Outputs,
+	}
 	return installed
 }
