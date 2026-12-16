@@ -27,3 +27,13 @@ func (c *gateCourse) checkpointManaged(ctx context.Context, held grants.Grant, p
 	env = gateReportEnviron(env, check.spec.Report)
 	return check.bind(ctx, held, held.Fleet, plan, run, env)
 }
+
+// unauthenticatedExchange refuses a projectExchange physical proof that carries no reviewed authority on the managed
+// transport. The check's exchange is what makes it unsupported as ordinary work, and run.reviewed is the authority it lacks.
+// The refusal comes before any checkpoint, start, launch or reattach, so nothing is bound or dispatched for it.
+func unauthenticatedExchange(run gateRun) error {
+	if check := run.work.proof; check != nil && check.spec.exchange != nil && run.reviewed == nil {
+		return ErrReviewedAuthority
+	}
+	return nil
+}

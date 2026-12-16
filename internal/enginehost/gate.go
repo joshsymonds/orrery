@@ -1001,6 +1001,9 @@ func (c *gateCourse) gateAttempt(ctx context.Context, pools PoolCommands) (gateR
 	// A physical proof on the managed transport is refused before it starts or dispatches, unless bind checkpointed the
 	// attempt this grant holds. Dispatch below is the only launch there, and it skips gateHeld's fenceGateLaunch.
 	if c.managedTransport() {
+		if err = unauthenticatedExchange(run); err != nil {
+			return gateResult{}, nil, errors.Join(err, call.release())
+		}
 		if err = c.checkpointManaged(ctx, held, plan, run); err != nil {
 			return gateResult{}, nil, errors.Join(err, call.release())
 		}
@@ -1408,6 +1411,9 @@ func (c *gateCourse) readoptManaged(
 	held := grants.Grant{ID: grantID, Fleet: &grants.Reservation{Use: use, Reattached: true}}
 	for _, member := range use.Placement.Members {
 		held.Members = append(held.Members, grants.Member(member))
+	}
+	if err := unauthenticatedExchange(c.run); err != nil {
+		return gateResult{}, err
 	}
 	// A reattached physical proof must be bound to this reservation's attempt, as a fresh one must be (see gateAttempt).
 	if err := proofUnbound(c.run, held.Fleet); err != nil {
