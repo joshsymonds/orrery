@@ -547,5 +547,6 @@ func (d outputDir) discard() error {
 
 func ownedEntry(name string) bool {
 	return name == stdoutName || name == stderrName || name == diagnosticName || name == sealName ||
+		name == reviewedSinkFile || name == reviewedSealFile ||
 		strings.HasPrefix(name, blobPrefix) && validSHA256(strings.TrimPrefix(name, blobPrefix))
 }
