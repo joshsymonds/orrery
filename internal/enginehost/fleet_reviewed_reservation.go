@@ -44,7 +44,15 @@ func (p ReviewedProducer) Reopen(ctx context.Context, sel ReviewedSelector) (Rev
 	if err != nil {
 		return ReviewedReservation{}, err
 	}
-	return ReviewedReservation{Selector: observed, Source: observed.Identity.Reviewed, Outputs: outputs}, nil
+	if check.spec.exchange == nil {
+		return ReviewedReservation{}, ErrReviewedAuthority
+	}
+	return ReviewedReservation{
+		Selector: observed,
+		Source:   observed.Identity.Reviewed,
+		Outputs:  outputs,
+		exchange: *check.spec.exchange,
+	}, nil
 }
 
 // reserved finds the live work the selector names. Its generation must be the one the ledger currently holds, so a stale
