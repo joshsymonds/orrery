@@ -168,33 +168,38 @@ func TestFleetR9_ReviewedEvidenceCodec(t *testing.T) {
 		reply.Reviewed.Digest = digest
 	}
 	refusals := map[string]func(*testing.T, *evidenceReply){
-		"tampered-without-redigest": func(t *testing.T, r *evidenceReply) {
+		"tampered-without-redigest": func(_ *testing.T, r *evidenceReply) {
 			r.Reviewed.Permission.Deployment = "tampered"
 		},
-		"missing-digest": func(t *testing.T, r *evidenceReply) {
+		"missing-digest": func(_ *testing.T, r *evidenceReply) {
 			r.Reviewed.Digest = ""
 		},
 		"partial-revision": func(t *testing.T, r *evidenceReply) {
+			t.Helper()
 			r.Reviewed.Revision = ""
 			resign(t, r)
 		},
 		"partial-candidate": func(t *testing.T, r *evidenceReply) {
+			t.Helper()
 			r.Reviewed.Permission.Candidate = ""
 			resign(t, r)
 		},
 		"substituted-attempt": func(t *testing.T, r *evidenceReply) {
+			t.Helper()
 			r.Reviewed.Permission.Attempt = "other-attempt"
 			resign(t, r)
 		},
 		"substituted-request": func(t *testing.T, r *evidenceReply) {
+			t.Helper()
 			r.Reviewed.Permission.Request = "other-request"
 			resign(t, r)
 		},
 		"substituted-transfer": func(t *testing.T, r *evidenceReply) {
+			t.Helper()
 			r.Reviewed.Permission.Transfer = strings.Repeat("9", 64)
 			resign(t, r)
 		},
-		"missing-block-for-reviewed-work": func(t *testing.T, r *evidenceReply) {
+		"missing-block-for-reviewed-work": func(_ *testing.T, r *evidenceReply) {
 			r.Reviewed = nil
 		},
 	}
@@ -259,7 +264,7 @@ func TestFleetR9_ReviewedEvidenceStream(t *testing.T) {
 	}
 	fetch := func(read OwnerEvidence, in Intent) (OwnerEvidence, error) {
 		var served <-chan error
-		source := ControllerSource(controller, func(ctx context.Context) (EvidenceStream, error) {
+		source := ControllerSource(controller, func(_ context.Context) (EvidenceStream, error) {
 			local, remote := net.Pipe()
 			served = serve(evidencePipe{remote, peer}, read)
 			return evidencePipe{local, controller}, nil

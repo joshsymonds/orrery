@@ -201,13 +201,41 @@ func TestProjectionFiltersIntentCancellation(t *testing.T) {
 		}},
 	}
 	key := Key{RequestID: "request", AttemptID: "attempt"}
-	got, err := c.projectProof(t.Context(), key, binding, Intent{}, now)
-	if err != nil || got == nil || got.ExerciseID != "exercise" || got.OperationID != "operation" {
-		t.Fatalf("live intent must project the approved proof: %+v %v", got, err)
+	got, granted, err := c.projectProof(t.Context(), key, binding, Intent{}, now)
+	if err != nil || !granted || got.ExerciseID != "exercise" || got.OperationID != "operation" {
+		t.Fatalf("live intent must project the approved proof: %+v %v %v", got, granted, err)
 	}
-	got, err = c.projectProof(t.Context(), key, binding, Intent{CancelRequested: true}, now)
-	if err != nil || got != nil {
-		t.Fatalf("cancelled intent must filter the proof: %+v %v", got, err)
+	got, granted, err = c.projectProof(t.Context(), key, binding, Intent{CancelRequested: true}, now)
+	if err != nil || granted || got != (ActivityProof{}) {
+		t.Fatalf("cancelled intent must filter the proof: %+v %v %v", got, granted, err)
+	}
+}
+
+// TestProofPresenceIsExplicit keeps optional absence apart from both an invalid
+// projection and a trusted lookup failure: absence is (zero, false, nil), a
+// complete value is (value, true, nil), and anything partial is an error.
+func TestProofPresenceIsExplicit(t *testing.T) {
+	complete := ActivityProof{ExerciseID: "exercise", OperationID: "operation"}
+	if got, present, err := projectionOf(nil); err != nil || present || got != (activityProofReply{}) {
+		t.Fatalf("absent proof must project as explicit absence: %+v %v %v", got, present, err)
+	}
+	if got, present, err := projectionOf(&complete); err != nil || !present ||
+		got != (activityProofReply{ExerciseID: "exercise", OperationID: "operation"}) {
+		t.Fatalf("complete proof must project as present: %+v %v %v", got, present, err)
+	}
+	if _, _, err := projectionOf(&ActivityProof{ExerciseID: "exercise"}); err == nil {
+		t.Fatal("incomplete proof projected")
+	}
+	var absent *activityProofReply
+	if got, present, err := absent.proof(); err != nil || present || got != (ActivityProof{}) {
+		t.Fatalf("absent projection must decode as explicit absence: %+v %v %v", got, present, err)
+	}
+	present := &activityProofReply{ExerciseID: "exercise", OperationID: "operation"}
+	if got, ok, err := present.proof(); err != nil || !ok || got != complete {
+		t.Fatalf("present projection must decode as present: %+v %v %v", got, ok, err)
+	}
+	if _, _, err := (&activityProofReply{OperationID: "operation"}).proof(); err == nil {
+		t.Fatal("incomplete projection decoded")
 	}
 }
 

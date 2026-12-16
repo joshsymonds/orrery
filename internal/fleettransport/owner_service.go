@@ -192,7 +192,7 @@ type OwnerService struct {
 
 // activityExclusion offers the exclusion owner only when one is wired for this
 // service's own private root. Nil, or an owner for any other root, is closed.
-func (s *OwnerService) activityExclusion() (ActivityExclusion, error) {
+func (s *OwnerService) activityExclusion() (*ActivityOwner, error) {
 	if s == nil || s.activity == nil || s.busy == nil || s.activity.root != s.busy.root {
 		return nil, ErrActivityRefused
 	}

@@ -72,7 +72,7 @@ func newReviewedEvidence(permission ReviewedPermission, revision string) (*revie
 
 // digest is the canonical digest of the permission and revision, excluding the
 // digest itself. Its encoding is fixed by the struct order and a version tag.
-func (e reviewedEvidence) digest() (string, error) {
+func (e *reviewedEvidence) digest() (string, error) {
 	data, err := json.Marshal([]any{"orrery-reviewed-evidence-v1", e.Permission, e.Revision})
 	if err != nil {
 		return "", errWorkerAuthority
@@ -81,7 +81,7 @@ func (e reviewedEvidence) digest() (string, error) {
 }
 
 // complete reports whether every field the owner projects is present.
-func (e reviewedEvidence) complete() bool {
+func (e *reviewedEvidence) complete() bool {
 	p := e.Permission
 	return validCommit(e.Revision) && validSHA256(e.Digest) &&
 		p.Transfer != "" && p.Deployment != "" && p.Candidate != "" && p.Request != "" && p.Attempt != "" &&

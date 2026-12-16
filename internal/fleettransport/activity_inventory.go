@@ -2,6 +2,7 @@ package fleettransport
 
 import (
 	"context"
+	"fmt"
 
 	"google.golang.org/protobuf/proto"
 )
@@ -16,7 +17,10 @@ type ActivityProof struct {
 // locally observed key. An error refuses the reading.
 type ProofIntent func(context.Context, Key) (ActivityProof, error)
 
-type activityInventory struct {
+// ActivityInventoryReader is the concrete reader NewActivityInventory returns. It
+// implements ActivityInventory and is exported so the constructor's result is
+// not an interface.
+type ActivityInventoryReader struct {
 	root    string
 	runtime Runtime
 	worker  WorkerAuthority
@@ -31,17 +35,17 @@ func NewActivityInventory(
 	runtime Runtime,
 	worker WorkerAuthority,
 	proof ProofIntent,
-) (ActivityInventory, error) {
+) (*ActivityInventoryReader, error) {
 	if root == "" || runtime == nil || worker == nil || proof == nil {
 		return nil, ErrActivityRefused
 	}
-	return &activityInventory{root: root, runtime: runtime, worker: worker, proof: proof}, nil
+	return &ActivityInventoryReader{root: root, runtime: runtime, worker: worker, proof: proof}, nil
 }
 
 // Inventory returns the destination's reading. Freshness is exactly the worker
 // identity's authenticated observation. Any failed read returns an error, so
 // the owner refuses rather than treating the destination as empty.
-func (a *activityInventory) Inventory(ctx context.Context) (ActivityView, error) {
+func (a *ActivityInventoryReader) Inventory(ctx context.Context) (ActivityView, error) {
 	if a == nil || ctx.Err() != nil {
 		return ActivityView{}, ErrActivityRefused
 	}
@@ -59,8 +63,9 @@ func (a *activityInventory) Inventory(ctx context.Context) (ActivityView, error)
 		Complete: true, CollectionClear: true,
 		Authenticated: fresh.Authenticated, ObservedAt: fresh.ObservedAt, ValidUntil: fresh.ValidUntil,
 	}
+	var recorded Ownership
 	for _, key := range keys {
-		recorded, _, err := store.Load(ctx, key)
+		recorded, _, err = store.Load(ctx, key)
 		if err != nil {
 			return ActivityView{}, err
 		}
@@ -68,7 +73,8 @@ func (a *activityInventory) Inventory(ctx context.Context) (ActivityView, error)
 			// Cleaned and collected: nothing is running and nothing is left to collect.
 			continue
 		}
-		if err := a.fold(ctx, &view, id, recorded); err != nil {
+		err = a.fold(ctx, &view, id, recorded)
+		if err != nil {
 			return ActivityView{}, err
 		}
 	}
@@ -79,7 +85,12 @@ func (a *activityInventory) Inventory(ctx context.Context) (ActivityView, error)
 // current worker counts as running, and only with its authenticated proof. Any
 // other unfinished record is work that is not known to be finished or collected,
 // so it clears CollectionClear. An unknown or unmatched scope clears Complete.
-func (a *activityInventory) fold(ctx context.Context, view *ActivityView, id WorkerIdentity, recorded Ownership) error {
+func (a *ActivityInventoryReader) fold(
+	ctx context.Context,
+	view *ActivityView,
+	id WorkerIdentity,
+	recorded Ownership,
+) error {
 	scope := recorded.Scope
 	if scope.ID == "" {
 		view.CollectionClear = false
@@ -87,7 +98,7 @@ func (a *activityInventory) fold(ctx context.Context, view *ActivityView, id Wor
 	}
 	observed, err := a.runtime.Inspect(ctx, scope)
 	if err != nil {
-		return err
+		return fmt.Errorf("inspect scope: %w", err)
 	}
 	if observed.TimedOut || observed.State == ScopeUnknown || !sameScope(observed.Scope, scope) {
 		view.Complete = false
@@ -117,7 +128,7 @@ func (a *activityInventory) fold(ctx context.Context, view *ActivityView, id Wor
 // identity assembles the exact target identity. The fence supplies the request,
 // grant, lease, holder, attempt and machine; the worker supplies the instance,
 // which is its name. Exercise and operation come only from the proof intent.
-func (a *activityInventory) identity(
+func (a *ActivityInventoryReader) identity(
 	ctx context.Context,
 	id WorkerIdentity,
 	recorded Ownership,
