@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/daemon"
+	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetagent"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -348,8 +350,15 @@ func runSpawnStart(t *testing.T, f *spawnFixture, afterReady func()) {
 	}
 }
 
-// spawnSeedGrant stores a grant of spawnRemote whose client is a process of spawnRemote, so the grant's watch asks that
-// host whether the client lives.
+// spawnGrantID is the id of the legacy grant that spawnSeedGrant stores.
+const spawnGrantID = "spawn-grant"
+
+// spawnQuiet is how long the ruled start is watched after READY for a replay. A replayed start would queue its ask or its
+// decision at once, so nothing new in this window is the evidence that none came.
+const spawnQuiet = 2 * time.Second
+
+// spawnSeedGrant stores a legacy grant of spawnRemote whose client is a process of spawnRemote. A legacy grant of a host
+// is watched by the unruled broker, which asks that host whether the client lives; the ruled start keeps it reserved.
 func spawnSeedGrant(t *testing.T, st *store.Store) {
 	t.Helper()
 	pools := fmt.Sprintf(
@@ -358,7 +367,7 @@ func spawnSeedGrant(t *testing.T, st *store.Store) {
 		spawnPool, spawnRemote, spawnMember,
 	)
 	row := store.GrantRow{
-		ID: "spawn-grant", Project: "spawn-project", Host: spawnRemote, ClientHost: spawnRemote, ClientPlaced: true,
+		ID: spawnGrantID, Project: "spawn-project", Host: spawnRemote, ClientHost: spawnRemote, ClientPlaced: true,
 		ClientPID: spawnClientPID, ClientStart: 1, Pools: pools,
 		Members: []store.GrantMember{{Host: spawnRemote, Pool: spawnPool, Member: spawnMember}},
 		Granted: time.Unix(spawnStamp, 0),
@@ -400,15 +409,73 @@ func spawnSeedDone(t *testing.T, st *store.Store) {
 	}
 }
 
-// TestStartSpawnReachesHostGrantWatch checks that a remote grant the start restores keeps its watch, and that the
-// watch's ask of the grant's host is queued for that host after READY and before any Take. It is not refused, and it
-// completes once the host's agent takes and answers it.
+// spawnJournal returns the ruling journal of st as the restore reads it.
+func spawnJournal(t *testing.T, st *store.Store) store.FleetRestore {
+	t.Helper()
+	state, err := st.RestoreFleet(t.Context())
+	if err != nil {
+		t.Fatalf("read the ruling journal: %v", err)
+	}
+	return state
+}
+
+// TestStartSpawnReachesHostGrantWatch checks a ruled start over a seeded legacy grant of a remote host. The start restores
+// the grant before READY, with no remote check on the way: READY comes though spawnRemote runs no agent, the grant is still
+// reserved in the journal, and the restore's durable reconcile reason is unacknowledged there. The ruled broker arms no
+// grant watch and queues no ask for the host. Through spawnQuiet after READY the journal makes no new decision or claim,
+// and the host is asked nothing, so the grant is not replayed.
 func TestStartSpawnReachesHostGrantWatch(t *testing.T) {
 	f := newSpawnFixture(t, spawnSeedGrant)
-	runSpawnStart(t, f, func() {
-		fire := <-f.clock.armed
-		fire()
+	cancel, served := f.start(t)
+	f.awaitReady(t, served)
+	if n := len(f.refused); n != 0 {
+		t.Fatalf("the start refused %d host work of %s before READY, want none", n, spawnRemote)
+	}
+	if n := len(f.clock.armed); n != 0 {
+		t.Fatalf("the ruled start armed %d grant watch timer(s), want none: a ruled grant asks no host", n)
+	}
+	if items := spawnUnsettled(t, f.store); len(items) != 0 {
+		t.Fatalf("%d work of %s queued at READY, want none", len(items), spawnRemote)
+	}
+
+	state := spawnJournal(t, f.store)
+	if !slices.ContainsFunc(state.Grants, func(row store.GrantRow) bool { return row.ID == spawnGrantID }) {
+		t.Fatalf("the journal holds no grant %s at READY: the restore dropped it", spawnGrantID)
+	}
+	reconcile := slices.ContainsFunc(state.Pending, func(r fleet.Reason) bool {
+		return r.Lane == fleet.Distress && r.Cause == "reconcile" && strings.Contains(r.Explanation, "do not replay")
 	})
+	if !reconcile {
+		t.Fatalf("no unacknowledged reconcile reason in the journal at READY: pending %+v", state.Pending)
+	}
+	if len(state.Decisions) != 0 || len(state.Claims) != 0 || len(state.Finishes) != 0 {
+		t.Fatalf("the restore left %d decision(s), %d claim(s) and %d finish(es), want none: nothing is replayed",
+			len(state.Decisions), len(state.Claims), len(state.Finishes))
+	}
+
+	quiet := time.NewTimer(spawnQuiet)
+	defer quiet.Stop()
+	select {
+	case <-quiet.C:
+	case err := <-served:
+		t.Fatalf("serve returned during the quiet window: %v", err)
+	}
+	after := spawnJournal(t, f.store)
+	if len(after.Decisions) != 0 || len(after.Claims) != 0 || len(after.Finishes) != 0 {
+		t.Fatalf("the journal gained %d decision(s), %d claim(s) and %d finish(es) after READY, want none",
+			len(after.Decisions), len(after.Claims), len(after.Finishes))
+	}
+	if !slices.ContainsFunc(after.Grants, func(row store.GrantRow) bool { return row.ID == spawnGrantID }) {
+		t.Fatalf("grant %s left the journal after READY: it is still reserved", spawnGrantID)
+	}
+	if items := spawnUnsettled(t, f.store); len(items) != 0 {
+		t.Fatalf("%d work of %s queued after READY, want none: the grant was replayed", len(items), spawnRemote)
+	}
+
+	cancel()
+	if err := <-served; err != nil {
+		t.Fatalf("serve: %v", err)
+	}
 }
 
 // TestStartSpawnReachesHostRouterNotice checks that a done notice of a remote pane, which the router restores in the
