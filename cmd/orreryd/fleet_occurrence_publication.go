@@ -70,27 +70,42 @@ func (s occurrenceStore) Publish(
 	return nil
 }
 
+// approvedOriginal reads the saved original of request id under deployment with its verified history. The record is keyed by
+// deployment, so another generation finds none. Read and the reviewed origin both start here.
+func (s occurrenceStore) approvedOriginal(
+	ctx context.Context,
+	deployment fi.DeploymentID,
+	id string,
+) (originalJob, fleet.History, error) {
+	var saved originalJob
+	record, err := s.record(deployment, id)
+	if err != nil {
+		return originalJob{}, fleet.History{}, err
+	}
+	if err = record.Read(&saved); err != nil {
+		return originalJob{}, fleet.History{}, fmt.Errorf("read original job: %w", err)
+	}
+	history, err := s.readers.state.Store.ReadFleetHistory(ctx, id)
+	req := history.Request
+	if err != nil || req.GetRequestId() != id || saved.Deployment != deployment || history.ValidateLinks() != nil {
+		return originalJob{}, fleet.History{}, fi.ErrApprovalStale
+	}
+	if !saved.matches(req, deployment) {
+		return originalJob{}, fleet.History{}, fi.ErrApprovalStale
+	}
+	return saved, history, nil
+}
+
 func (s occurrenceStore) Read(
 	ctx context.Context,
 	deployment fi.DeploymentID,
 	id string,
 ) (*fv.FleetRequest, approvedOccurrence, error) {
-	var saved originalJob
-	record, err := s.record(deployment, id)
+	saved, history, err := s.approvedOriginal(ctx, deployment, id)
 	if err != nil {
 		return nil, approvedOccurrence{}, err
 	}
-	if err = record.Read(&saved); err != nil {
-		return nil, approvedOccurrence{}, fmt.Errorf("read original job: %w", err)
-	}
-	history, err := s.readers.state.Store.ReadFleetHistory(ctx, id)
 	req := history.Request
-	if err != nil || req.GetRequestId() != id || saved.Deployment != deployment || history.ValidateLinks() != nil {
-		return nil, approvedOccurrence{}, fi.ErrApprovalStale
-	}
-	if !saved.matches(req, deployment) {
-		return nil, approvedOccurrence{}, fi.ErrApprovalStale
-	}
 	origins := s.reviewedOrigins(deployment, req)
 	if err = enginehost.VerifyFleetOriginalReviewed(
 		ctx,
