@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -31,6 +32,9 @@ type siblingPlacement struct {
 	offered    map[string]int
 	// drift, when set, changes the manifest discovered for that obligation, so a rediscovery would reserve anew.
 	drift string
+	// mu guards the fields above that concurrent runs read or write. It is never held across a call into the
+	// embedded placement, so the runs keep their concurrency and no lock nests.
+	mu sync.Mutex
 }
 
 func (f *siblingPlacement) Launch(
@@ -38,6 +42,7 @@ func (f *siblingPlacement) Launch(
 	a proof.RunAuthority,
 	w proof.RunWork,
 ) (*v1.ProofRecord_Attempt, error) {
+	f.mu.Lock()
 	f.key = a.Access.Stage
 	f.launched[w.Fence]++
 	for _, owner := range w.Owners {
@@ -46,11 +51,15 @@ func (f *siblingPlacement) Launch(
 	if f.failNew != nil {
 		f.failing[w.Fence] = f.failNew
 	}
+	f.mu.Unlock()
 	return f.activationPlacement.Launch(ctx, a, w)
 }
 
 func (f *siblingPlacement) Clean(ctx context.Context, a proof.RunAuthority, w proof.RunWork) error {
-	if err := f.failing[w.Fence]; err != nil {
+	f.mu.Lock()
+	err := f.failing[w.Fence]
+	f.mu.Unlock()
+	if err != nil {
 		return err
 	}
 	return f.activationPlacement.Clean(ctx, a, w)
@@ -63,9 +72,14 @@ func (f *siblingPlacement) DiscoverStage(
 	in proof.InputRequest,
 ) (proof.ResolvedInputs, error) {
 	obligation := in.Receiver.GetObligation()
+	f.mu.Lock()
 	f.discovered[obligation]++
-	if f.hold != "" && !f.held && obligation == f.hold {
+	held := f.hold != "" && !f.held && obligation == f.hold
+	if held {
 		f.held = true
+	}
+	f.mu.Unlock()
+	if held {
 		return proof.ResolvedInputs{}, proof.ErrUnavailable
 	}
 	return f.Resolve(ctx, a, in)
@@ -79,7 +93,10 @@ func (f *siblingPlacement) Resolve(
 	in proof.InputRequest,
 ) (proof.ResolvedInputs, error) {
 	resolved, err := f.activationPlacement.Resolve(ctx, a, in)
-	if err != nil || in.Receiver.GetObligation() != f.drift {
+	f.mu.Lock()
+	drift := f.drift
+	f.mu.Unlock()
+	if err != nil || in.Receiver.GetObligation() != drift {
 		return resolved, err
 	}
 	m := resolved.Actual

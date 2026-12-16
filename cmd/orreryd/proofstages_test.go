@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -428,6 +429,8 @@ type activationPlacement struct {
 	launches        int
 	decisions       int
 	fence           proof.Fence
+	// mu guards launches, decisions and fence, which concurrent runs of one placement write.
+	mu sync.Mutex
 }
 
 func (f *activationPlacement) DiscoverStage(
@@ -492,7 +495,9 @@ func (f *activationPlacement) Decide(_ context.Context, j proof.Judgment) (*proo
 	if len(sel.GetObligationIds()) != 1 {
 		return nil, proof.ErrUnavailable
 	}
+	f.mu.Lock()
 	f.decisions++
+	f.mu.Unlock()
 	answer := proto.CloneOf(j.Request)
 	answer.Reason = "Measure the changed lint inputs"
 	answer.Payload = &v1.ProofRecord_Decision_{
@@ -515,8 +520,10 @@ func (f *activationPlacement) Launch(
 	_ proof.RunAuthority,
 	w proof.RunWork,
 ) (*v1.ProofRecord_Attempt, error) {
+	f.mu.Lock()
 	f.launches++
 	f.fence = w.Fence
+	f.mu.Unlock()
 	c := w.Source.Inputs.Receiver
 	row := store.Capture{
 		ID:         "controlled-capture" + f.suffix(w),
