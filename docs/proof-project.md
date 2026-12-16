@@ -164,7 +164,12 @@ when two expressions select tests in the same package.
 
 Each Go batch checks that `/var/tmp` is outside a checkout before using it
 as the stable scratch parent for both reapers and the commands they inspect.
-The tmux directory is private to the batch. The runner needs a writable,
+The tmux directory is private to the batch. The batch also makes a run-scoped
+holder build directory under the same scratch parent and passes it to every
+command as `ORRERY_TEST_HOLDER_DIR`, so the packages of one run share one
+`orrery` build, published only after a successful build. The directory is
+removed when the run ends, including after a failure. A value the parent
+environment carries is replaced, never passed to the tests. The runner needs a writable,
 executable scratch filesystem with trusted ancestry. A private subdirectory
 inside a checkout still inherits the checkout's Git marker. Use an isolated
 runner where these test-process cleanup commands are appropriate.
