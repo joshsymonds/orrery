@@ -283,3 +283,40 @@ func TestApplicabilityReturnContract(t *testing.T) {
 		})
 	}
 }
+
+// TestSelectionJudgePromptFollowsPages drives a selection judgment through the real stage driver and checks that the
+// prompt tells the judge how to follow the index and history pages it embeds: the page size, the context sections and
+// the continuation.
+func TestSelectionJudgePromptFollowsPages(t *testing.T) {
+	replay := newProofReplay()
+	probe := &inventoryProbe{
+		stageProbe: &stageProbe{offers: map[string]proof.RunAuthority{}},
+		answerJSON: `{"status":"done","reason":"reviewed inventory","uncertainties":[],"choices":[{"index":2,"action":"run","reason":"second reason","uncertainties":[],"basis":"","observation":""},{"index":1,"action":"run","reason":"first reason","uncertainties":[],"basis":"","observation":""}]}`,
+	}
+	replay.host.Services.Model = ProofModel{
+		Steps:  probe,
+		Reader: probe,
+		Access: replay.auth.Access,
+		Start:  StepStart{Epic: "yes", Caller: store.EpicCaller{Session: "session"}},
+	}
+	activation, err := proof.FreezeActivation(
+		proof.ActivationSpec{Actor: "session", Authority: "pin", Change: "yes", Node: "sync", Candidate: "tip"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := proof.StageKey{Activation: activation, Stage: "sync"}
+	in := StageInventory{
+		Binding: proof.StageBinding{Stage: key.Stage, Scope: proof.Scope{Phases: []string{"green"}}},
+		Members: []StageMember{stageFixture("first", replay), stageFixture("second", replay)},
+	}
+	driver := ProofStageDriver{Runs: replay.host, Scheduler: probe}
+	if _, err = driver.Drive(t.Context(), replay.auth, key, in); err != nil || len(probe.prompts) != 1 {
+		t.Fatalf("want one selection judgment: prompts=%d err=%v", len(probe.prompts), err)
+	}
+	for _, want := range []string{"pageSize=5", "context=history page below", "continuation"} {
+		if !strings.Contains(probe.prompts[0], want) {
+			t.Fatalf("selection judge prompt lacks %q to follow its embedded pages: %s", want, probe.prompts[0])
+		}
+	}
+}
