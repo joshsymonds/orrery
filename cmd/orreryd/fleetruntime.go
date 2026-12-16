@@ -39,11 +39,12 @@ func (h *sessionHost) OpenFleetRuntime(
 	return controller, nil
 }
 
-// The public Acquire endpoint must authenticate the caller through Shell.
-// Internal producer services retain Managed and their durable work identity.
-func (h *sessionHost) shellPools() enginehost.PoolCommands {
+// The public Acquire endpoint must authenticate the caller through Shell, so cfg gets Shell when the fleet runtime is
+// open. Internal producer services retain Managed and their durable work identity.
+func (h *sessionHost) setShellPools(cfg *enginehost.ServeConfig) {
 	if h.fixedController != nil {
-		return h.fixedController.Shell
+		cfg.Pools = h.fixedController.Shell
+		return
 	}
-	return h.pools
+	cfg.Pools = h.pools
 }

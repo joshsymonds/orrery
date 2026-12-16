@@ -497,7 +497,7 @@ func NewProductionController(
 	connections ProductionConnections,
 ) (ControllerServices, error) {
 	if connections.Channel == nil && state.Relay != nil {
-		connections.Channel = state.originChannel
+		connections.Channel = originPort(state)
 	}
 	if state.Relay != nil && connections.ClientRelay == nil && connections.Clients.Consume == nil {
 		clients, err := installedClients(state, nil)
@@ -866,7 +866,19 @@ func (c originChannel) Command(ctx context.Context, call hostexec.CommandCall) (
 	return c.state.probeCommand(host)(ctx, call)
 }
 
-func (s ControllerState) originChannel(ctx context.Context, name string) (fleetinventory.Channel, error) {
+// originPort is the Channel port of the production connections. It binds originChannel and returns its error with a nil
+// Channel, so a refused origin is a nil interface and never a typed nil.
+func originPort(state ControllerState) func(context.Context, string) (fleetinventory.Channel, error) {
+	return func(ctx context.Context, name string) (fleetinventory.Channel, error) {
+		origin, err := state.originChannel(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		return origin, nil
+	}
+}
+
+func (s ControllerState) originChannel(ctx context.Context, name string) (*originChannel, error) {
 	pair, err := s.Relay.InstallationPair(ctx, s.Controller, name)
 	if err != nil || name == s.Controller || pair.Worker.Principal == pair.Controller.Principal {
 		return nil, fleetinstall.ErrApprovalPeer
@@ -897,5 +909,5 @@ func (s ControllerState) originChannel(ctx context.Context, name string) (fleeti
 			sha256.Sum256([]byte(pair.Worker.Principal+"\x00"+pair.Worker.Address+"\x00"+facts.Boot)),
 		),
 	}
-	return originChannel{state: s, authority: authority}, nil
+	return &originChannel{state: s, authority: authority}, nil
 }

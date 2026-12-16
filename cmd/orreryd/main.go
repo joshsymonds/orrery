@@ -1494,30 +1494,12 @@ func startSessions(
 		host.designs = &enginehost.Designs{Store: st, Now: time.Now, Placement: placement}
 		crons = enginehost.NewCronAnswers(enginehost.CronAnswersConfig{
 			Store: st, Now: opts.cronNow, Changed: host.cron.Changed})
-		host.startWriter(ctx)
-		host.reconcile(ctx, logger, opts.holdReconcile, opts.flight, opts.flightNow)
-		host.startCallerEvents(ctx)
-		host.startCron(ctx)
-		host.startEvidence(
-			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostName, remotes, getenv, logger,
-		)
-		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
-		evidence = host.evidence
-		host.installProofStages(st, host.passHosts, getenv)
-		close(host.proofReady)
-		host.startFlow(
-			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
-			planner.NewResolver(baseEnviron(opts.environ), host.passHosts),
-			opts.plannerWrap, stateDir, host.passHosts, hostName, rootListers(remotes), logger, opts.owned,
-		)
-		host.wakeOnTake(ctx, opts, st, host.steps, logger)
-		host.startSessionObservers(ctx, st, haiku, opts, logger)
-		host.startDue(ctx, st, opts.dueNow, getenv, logger)
-		host.startIdle(ctx)
-		// Every loop above is started, so a failed watcher start shuts down what shutdown stops.
-		if err := host.startLimitWatchers(ctx, st, opts, router, hostName, getenv, logger); err != nil {
+		if err := host.startStoreLoops(
+			ctx, opts, st, stateDir, childEnviron, hostName, remotes, haiku, router, getenv, logger,
+		); err != nil {
 			return nil, host.abortStart(err)
 		}
+		evidence = host.evidence
 	}
 	cfg := host.serveConfig(
 		commands, stepCommands, evidence, crons, hostName, hosts, placement,
@@ -1526,6 +1508,46 @@ func startSessions(
 	cfg.Delivery = st
 	cfg.DeliveryLogger = logger
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
+}
+
+// startStoreLoops starts the loops of a controller whose store is open, in the order a start runs them: the writer, the
+// reconcile of the sessions, the caller events, the cron, the evidence, the warden, the proof stages, the flow, the take
+// wakes, the session observers, the due fires, the idle watch and the limit watchers (see startSessions). It returns the
+// error of a limit watcher that fails to start, for the caller to abort the start with.
+func (h *sessionHost) startStoreLoops(
+	ctx context.Context,
+	opts options,
+	st *store.Store,
+	stateDir string,
+	childEnviron []string,
+	hostName string,
+	remotes map[string]*fleethost.Host,
+	haiku *enginehost.Haiku,
+	router enginehost.Router,
+	getenv func(string) string,
+	logger *slog.Logger,
+) error {
+	h.startWriter(ctx)
+	h.reconcile(ctx, logger, opts.holdReconcile, opts.flight, opts.flightNow)
+	h.startCallerEvents(ctx)
+	h.startCron(ctx)
+	h.startEvidence(
+		ctx, st, stateDir, opts, childEnviron, h.passHosts, hostName, remotes, getenv, logger,
+	)
+	h.startWarden(ctx, st, h.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
+	h.installProofStages(st, h.passHosts, getenv)
+	close(h.proofReady)
+	h.startFlow(
+		ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
+		planner.NewResolver(baseEnviron(opts.environ), h.passHosts),
+		opts.plannerWrap, stateDir, h.passHosts, hostName, rootListers(remotes), logger, opts.owned,
+	)
+	h.wakeOnTake(ctx, opts, st, h.steps, logger)
+	h.startSessionObservers(ctx, st, haiku, opts, logger)
+	h.startDue(ctx, st, opts.dueNow, getenv, logger)
+	h.startIdle(ctx)
+	// Every loop above is started, so a failed watcher start shuts down what shutdown stops.
+	return h.startLimitWatchers(ctx, st, opts, router, hostName, getenv, logger)
 }
 
 // rehomeParkQuestionsAtStart closes the park questions of the parks an earlier release opened over st, and hands the
@@ -1774,7 +1796,6 @@ func (h *sessionHost) serveConfig(
 		Steps:       steps,
 		Epics:       h.epics,
 		Steering:    h.steering,
-		Pools:       h.shellPools(),
 		Evidence:    evidence,
 		Crons:       crons,
 		Changes:     h.changes,
@@ -1793,6 +1814,7 @@ func (h *sessionHost) serveConfig(
 		Placement:   placement,
 		Options:     handlerOpts,
 	}
+	h.setShellPools(&cfg)
 	if h.proofStages != nil {
 		cfg.ProofStages = h.proofStages
 	}

@@ -350,10 +350,9 @@ func testClientOrigin(t *testing.T) {
 	stagingCheck(t, err)
 	defer c.Close()
 	defer cancel()
-	mux.Handle(
-		"/",
-		enginehost.NewRelayHandler(enginehost.ServeConfig{Pools: daemon.shellPools(), CallerHost: h.state.Controller}),
-	)
+	serve := shellConfig(daemon)
+	serve.CallerHost = h.state.Controller
+	mux.Handle("/", enginehost.NewRelayHandler(serve))
 	path := filepath.Join(t.TempDir(), "s")
 	ln, err := net.Listen("unix", path)
 	stagingCheck(t, err)

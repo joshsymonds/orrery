@@ -195,7 +195,7 @@ func testActivationRegular(t *testing.T) {
 	c, err := activateFleet(ctx, daemon, open, h.state, h.connections, enginehost.RuledControllerConfig{})
 	stagingCheck(t, err)
 	defer c.Close()
-	if daemon.broker == nil || daemon.fixedController != c || daemon.shellPools() != c.Shell ||
+	if daemon.broker == nil || daemon.fixedController != c || shellConfig(daemon).Pools != c.Shell ||
 		daemon.pools != c.Managed || daemon.steps != c.Steps || daemon.fleetWarden != c.Fleet ||
 		!enginehost.FleetRuled(daemon.pools) || len(daemon.fixedPeers) != 1 {
 		t.Fatal("daemon published inconsistent fleet ports")
