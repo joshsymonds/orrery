@@ -1,0 +1,421 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync/atomic"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// groupObligations are two compatible obligations of the reviewed go-whole recipe in phase check. Each has one
+// witness, and both measure the same clean manifest, so one physical launch can carry both members.
+func groupObligations() []string { return []string{"whole-lint", "whole-sockets"} }
+
+// groupPlacement stands in for the external edges only: the project inventory (Resolve), the verifier (Decide,
+// DecideSelections) and the physical executor's launch and observation. The store, ownership ledger, coordinator
+// and driver are the production path.
+type groupPlacement struct {
+	*productionStages
+	// launches counts physical attempts. Offers run concurrently, so the count is atomic.
+	launches atomic.Int64
+	// finish lets Observe report. Until then the attempt stays open.
+	finish bool
+}
+
+func (g *groupPlacement) DiscoverStage(
+	ctx context.Context,
+	a proof.RunAuthority,
+	_ proof.StageKey,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
+	return g.Resolve(ctx, a, in)
+}
+
+// Resolve returns the same clean measured manifest for every receiver of the recipe. Its coverage names the whole
+// group, so the requested and actual manifests of both members are equal.
+func (g *groupPlacement) Resolve(
+	_ context.Context,
+	_ proof.RunAuthority,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
+	m := proto.CloneOf(in.Requested)
+	m.Tree = "controlled-tree"
+	m.Coverage.Members = groupObligations()
+	inputs := make([]*v1.ProofRecord_Input, 0, 3)
+	for _, name := range []string{"base", "candidate", "devenv"} {
+		inputs = append(inputs, &v1.ProofRecord_Input{
+			Name:       name,
+			Identity:   m.Coverage.Basis,
+			Sha256:     m.DeclarationSha256,
+			Provenance: "isolated checkout",
+			State:      v1.ProofRecord_OUTCOME_SUCCEEDED,
+		})
+	}
+	m.SelectionBases, m.Environment, m.Config = inputs, inputs, inputs
+	m.External, m.Toolchain, m.Sources, m.Dependencies = inputs, inputs, inputs, inputs
+	digest, err := proof.ManifestDigest(m)
+	if err != nil {
+		return proof.ResolvedInputs{}, err
+	}
+	m.Digest = digest
+	return proof.ResolvedInputs{InputRequest: proof.InputRequest{Receiver: in.Receiver, Requested: m}, Actual: m}, nil
+}
+
+// Decide runs each selection and answers each review or applicability for its own receiver.
+func (g *groupPlacement) Decide(_ context.Context, j proof.Judgment) (*proof.Record, error) {
+	req := j.Request.GetRequest()
+	if req.GetApplicability() != nil || req.GetReview() != nil {
+		return activationJudgment(j.Request), nil
+	}
+	sel := req.GetSelection()
+	if len(sel.GetObligationIds()) != 1 {
+		return nil, proof.ErrUnavailable
+	}
+	answer := proto.CloneOf(j.Request)
+	answer.Reason = "Measure the changed lint inputs"
+	answer.Payload = &v1.ProofRecord_Decision_{
+		Decision: &v1.ProofRecord_Decision{
+			RequestRecordId: j.Request.Id,
+			Operation: &v1.ProofRecord_Decision_Selection{
+				Selection: &v1.ProofRecord_SelectionDecision{
+					Dispositions: []*v1.ProofRecord_Disposition{{
+						ObligationId: sel.ObligationIds[0],
+						Action:       "run",
+						Reason:       answer.Reason,
+					}},
+				},
+			},
+		},
+	}
+	return answer, nil
+}
+
+// DecideSelections judges each selection alone, as the batch path asks of the model.
+func (g *groupPlacement) DecideSelections(ctx context.Context, js []proof.Judgment) ([]*proof.Record, error) {
+	answers := make([]*proof.Record, 0, len(js))
+	for _, j := range js {
+		answer, err := g.Decide(ctx, j)
+		if err != nil {
+			return nil, err
+		}
+		answers = append(answers, answer)
+	}
+	return answers, nil
+}
+
+// Launch admits one physical attempt and binds its capture to the ledger, as the warden would.
+func (g *groupPlacement) Launch(
+	ctx context.Context,
+	_ proof.RunAuthority,
+	w proof.RunWork,
+) (*v1.ProofRecord_Attempt, error) {
+	n := g.launches.Add(1)
+	c := w.Source.Inputs.Receiver
+	row := store.Capture{
+		ID:         fmt.Sprintf("controlled-capture-%d", n),
+		Epic:       c.Scope.Change,
+		Repository: c.Scope.Repository,
+		Commit:     c.Scope.Candidate,
+		Host:       noticesWiringHost,
+		Runner:     "local",
+		Argv:       w.Source.Inputs.Actual.Argv,
+		Limit:      60,
+		Created:    routingNow(),
+		Started:    routingNow(),
+		Holder:     "holder",
+		Grant:      "held",
+	}
+	run := store.EvidenceRun{ID: w.WardenRequest, Item: c.Requirement, Phase: c.Phase}
+	if err := g.st.BindProofPlacement(ctx, w.Fence, nil, []byte("placement"), row, run); err != nil {
+		return nil, fmt.Errorf("bind placement: %w", err)
+	}
+	return &v1.ProofRecord_Attempt{
+		AttemptId:  row.ID,
+		Generation: w.Generation,
+		ManifestId: w.Source.Execution.ManifestId,
+		Run:        run.ID,
+		Capture:    row.ID,
+		Host:       row.Host,
+		Consumers:  w.Source.Execution.Consumers,
+	}, nil
+}
+
+// Clean has nothing to remove: the fixture keeps no holder or checkout.
+func (*groupPlacement) Clean(context.Context, proof.RunAuthority, proof.RunWork) error { return nil }
+
+// Observe reports every member of the launch from one controlled run: one output, one observation, one part per member.
+func (g *groupPlacement) Observe(
+	ctx context.Context,
+	_ proof.RunAuthority,
+	work proof.RunWork,
+	retain func(*proof.Record) error,
+) (*v1.ProofRecord_Executed, error) {
+	if !g.finish {
+		return nil, proof.ErrUnavailable
+	}
+	path, err := store.Path(g.getenv)
+	if err != nil {
+		return nil, fmt.Errorf("test state: %w", err)
+	}
+	report := []byte("no lint findings")
+	size := int64(len(report))
+	digest := fmt.Sprintf("%x", sha256.Sum256(report))
+	blobs := filepath.Join(filepath.Dir(path), "evidence", "blobs")
+	if err = os.MkdirAll(blobs, 0o700); err != nil {
+		return nil, fmt.Errorf("test blobs: %w", err)
+	}
+	if err = os.WriteFile(filepath.Join(blobs, digest+".log"), report, 0o600); err != nil {
+		return nil, fmt.Errorf("test report: %w", err)
+	}
+	attempt := work.Attempt
+	end := store.EvidenceCapture{LogHash: digest, LogBytes: size, At: routingNow()}
+	if err = g.st.KeepProofCapture(
+		ctx,
+		work.Fence,
+		[]byte("placement"),
+		attempt.Capture,
+		work.WardenRequest,
+		end,
+	); err != nil {
+		return nil, fmt.Errorf("save report: %w", err)
+	}
+	const passed = v1.ProofRecord_OUTCOME_SUCCEEDED
+	out := &v1.ProofRecord_Output{Run: attempt.Run, Kind: "log", Sha256: digest, Size: &size, Integrity: passed}
+	members := slices.Clone(work.Source.Execution.Members)
+	parts := make([]*v1.ProofRecord_Member, 0, len(members))
+	for _, name := range members {
+		parts = append(parts, &v1.ProofRecord_Member{
+			Name:    name,
+			Witness: name,
+			State:   passed,
+			Reason:  "no lint findings",
+			Outputs: []*v1.ProofRecord_Output{out},
+		})
+	}
+	observation := &v1.ProofRecord_Observation{
+		AttemptId:  attempt.AttemptId,
+		ManifestId: attempt.ManifestId,
+		Integrity:  passed,
+		ExitCode:   new(int32),
+		Coverage: &v1.ProofRecord_Coverage{
+			Kind:    "reported",
+			Basis:   attempt.AttemptId,
+			Members: members,
+		},
+		Members: parts,
+		Outputs: []*v1.ProofRecord_Output{out},
+	}
+	data, err := proto.Marshal(observation)
+	if err != nil {
+		return nil, fmt.Errorf("encode report: %w", err)
+	}
+	observation.Digest = fmt.Sprintf("%x", sha256.Sum256(data))
+	record := &proof.Record{
+		Version:   proof.Version,
+		Id:        "controlled-observation-" + attempt.AttemptId,
+		RequestId: work.Source.RequestID,
+		Scope:     work.Source.Inputs.Receiver.Scope,
+		State:     passed,
+		Reason:    "controlled lint",
+		Payload:   &v1.ProofRecord_Observation_{Observation: observation},
+	}
+	if err = retain(record); err != nil {
+		return nil, fmt.Errorf("retain report: %w", err)
+	}
+	return &v1.ProofRecord_Executed{Attempt: attempt, ObservationIds: []string{record.Id}}, nil
+}
+
+// groupStage is the task-gate stage of one writer's check gate, driven by the production driver on the real store.
+type groupStage struct {
+	p         *productionStages
+	pin       *proof.Pin
+	spec      proof.ActivationSpec
+	binding   proof.StageBinding
+	a         proof.RunAuthority
+	key       proof.StageKey
+	placement *groupPlacement
+	runs      *enginehost.ProofCoordinator
+	driver    enginehost.ProofStageDriver
+}
+
+// newGroupStage prepares the task gate "check" of a writer's commit. missingBaseline runs the production build to the
+// writer's live step, and the gate it records is the one the reviewed policy binds. The step and loop are real store
+// rows, built as TestProductionWriterGateReadoption builds them. The stage is registered at store level: the production
+// PrepareStage would also drive the gate's whole check inventory, and this test offers its two members alone.
+func newGroupStage(t *testing.T) *groupStage {
+	t.Helper()
+	ctx := t.Context()
+	b := missingBaseline(t, baselineSetup{})
+	gate := *b.build.gate
+	epic, err := b.st.Epic(ctx, b.change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := epic.Repository
+	writeRoutingFile(t, filepath.Join(repo, "solution"), "changed")
+	buildWiringGit(t, repo, "add", "solution")
+	buildWiringGit(t, repo, "commit", "-qm", "writer")
+	head := buildWiringGit(t, repo, "rev-parse", "HEAD")
+	data, err := json.Marshal(gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := store.StepAdd{
+		ID:         gate.Step,
+		Epic:       gate.Change,
+		Task:       gate.Task,
+		Revision:   gate.Base,
+		Host:       epic.Host,
+		Workspace:  repo,
+		Unjudged:   true,
+		Owned:      []string{"solution"},
+		DoneValue:  "done",
+		Schema:     `{"type":"object","properties":{"status":{"type":"string"},"commit":{"type":"string"}},"required":["status","commit"]}`,
+		GateName:   gate.Gate,
+		GateSource: "task-proof-v1:" + string(data),
+	}
+	loop := store.StepLoop{ID: gate.Step, Stage: store.StepStageChecks, StageFrom: routingNow()}
+	if err = b.st.ApplyEngine(ctx, []store.EngineOp{step, loop}, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	gate.Candidate, gate.Round = head, 1
+	plan, err := b.ResolveTaskProof(ctx, gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Unbound || plan.Binding.Stage != enginehost.TaskGate || plan.Binding.Gate != gate.Gate {
+		t.Fatalf("task gate not bound by the reviewed policy: %+v", plan)
+	}
+	// The activation fields of this gate, as TaskProofRequest.activation sets them for a production gate.
+	current, err := json.Marshal(gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := plan.Spec
+	spec.InputDigest = fmt.Sprintf("%x", sha256.Sum256(append(current, spec.InputDigest...)))
+	spec.Change, spec.ExecutionBase, spec.Candidate = gate.Change, gate.Base, gate.Candidate
+	spec.Task, spec.TaskVersion, spec.Try, spec.Slot = gate.Task, gate.Version, gate.Try, gate.Slot
+	spec.Attempt, spec.Generation, spec.Round = gate.Rerun, gate.Generation, gate.Round
+	spec.WriterStep, spec.Provisional = gate.Step, true
+	binding := plan.Binding
+	a := plan.Authority
+	key, err := b.st.PrepareStage(ctx, a, spec, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Access.Stage = key
+	placement := &groupPlacement{productionStages: b.productionStages}
+	runs := enginehost.NewProofCoordinator(b.st, b.host.captures, b.check, placement, placement)
+	runs.Services.Executor = placement
+	return &groupStage{
+		p:         b.productionStages,
+		pin:       epic.ProofPin,
+		spec:      spec,
+		binding:   binding,
+		a:         a,
+		key:       key,
+		placement: placement,
+		runs:      runs,
+		driver:    enginehost.ProofStageDriver{StageService: placement, Runs: runs},
+	}
+}
+
+// groupOwners lists the obligations of the receivers a physical work item saved as its consumers.
+func groupOwners(work proof.RunWork) []string {
+	out := make([]string, 0, len(work.Owners))
+	for _, owner := range work.Owners {
+		out = append(out, owner.Receiver.GetObligation())
+	}
+	slices.Sort(out)
+	return out
+}
+
+// TestWholeLintAndSocketsShareOneLaunch measures whole-lint and whole-sockets of one reviewed recipe on the same clean
+// manifest. The group must reach one physical launch that carries both members, file one verdict for each, and launch
+// nothing again on a repeated binding. Today each member is offered alone, so each gets its own reservation and launch.
+func TestWholeLintAndSocketsShareOneLaunch(t *testing.T) {
+	ctx := t.Context()
+	s := newGroupStage(t)
+	due := groupObligations()
+
+	err := s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, nil)
+	if got := s.placement.launches.Load(); got != 1 {
+		t.Fatalf("one reviewed group made %d physical launches, want 1 carrying both members: %v", got, err)
+	}
+	if !errors.Is(err, proof.ErrUnavailable) {
+		t.Fatalf("launch did not stop at the controlled observation: %v", err)
+	}
+	works, err := s.runs.Services.Ownership.Recoverable(ctx, s.a)
+	if err != nil {
+		t.Fatalf("recoverable work: %v", err)
+	}
+	if len(works) != 1 {
+		t.Fatalf("%d physical work items, want 1 for the group", len(works))
+	}
+	work := works[0]
+	if members := slices.Sorted(slices.Values(work.Source.Execution.Members)); !slices.Equal(members, due) {
+		t.Fatalf("launch members %v, want %v", members, due)
+	}
+	if owners := groupOwners(work); !slices.Equal(owners, due) {
+		t.Fatalf("saved consumers %v, want one per member %v", owners, due)
+	}
+
+	// The controlled run now reports. One resume settles the launch; each member then carries its own verdict.
+	s.placement.finish = true
+	if err = s.runs.Resume(ctx, s.a); err != nil {
+		t.Fatalf("settle the grouped launch: %v", err)
+	}
+	if got := s.placement.launches.Load(); got != 1 {
+		t.Fatalf("settling the launch started another: %d launches", got)
+	}
+	rows, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
+	if err != nil {
+		t.Fatalf("inspect: %v", err)
+	}
+	verdicts := make(map[string]string, len(due))
+	for _, ob := range due {
+		progress := groupRow(rows, ob)
+		if progress == nil || !progress.Resolved() {
+			t.Fatalf("%s is not resolved: %+v", ob, progress)
+		}
+		assertion := progress.Verdicts.GetAssertion()
+		if assertion.GetOutcome() != v1.ProofRecord_OUTCOME_SUCCEEDED ||
+			!slices.Equal(assertion.GetMembers(), []string{ob}) {
+			t.Fatalf("%s verdict %v, want its own success", ob, assertion)
+		}
+		verdicts[ob] = progress.VerdictID
+	}
+	if verdicts[due[0]] == verdicts[due[1]] {
+		t.Fatalf("both members share verdict %q", verdicts[due[0]])
+	}
+
+	// A repeated binding of settled members has nothing to offer.
+	if err = s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, rows); err != nil {
+		t.Fatalf("repeated binding of settled members: %v", err)
+	}
+	if got := s.placement.launches.Load(); got != 1 {
+		t.Fatalf("repeated binding launched again: %d launches", got)
+	}
+}
+
+func groupRow(rows []proof.StageProgress, obligation string) *proof.StageProgress {
+	for i := range rows {
+		if rows[i].Obligation == obligation {
+			return &rows[i]
+		}
+	}
+	return nil
+}
