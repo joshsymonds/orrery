@@ -3544,8 +3544,9 @@ type noted struct {
 	turn *callTurn
 }
 
-// opensTurn reports whether event is one only a running turn gives: its init, its streamed or finished content, a tool
-// call, an assistant error or a request of the host. A report of background tasks, a rate limit, a notice or an exit can
+// opensTurn reports whether event is one only a running turn gives: its init, its streamed or finished text or thinking,
+// a tool call, an assistant error or a request of the host. A tool result can arrive after its turn ends, as when a
+// Codex background command finishes. A report of background tasks, a rate limit, a notice or an exit can
 // come between turns, so it opens none. Content or a tool call of a subagent, one with a ParentToolUseID, opens none
 // either: a subagent launched in the background streams after the turn that launched it has ended, and the turn claude
 // starts when its task ends opens on that turn's own main-conversation events.
@@ -3558,7 +3559,7 @@ func opensTurn(event session.Event) bool {
 	case session.ToolCallStarted:
 		return ev.ParentToolUseID == ""
 	case session.Block:
-		return ev.ParentToolUseID == ""
+		return ev.ParentToolUseID == "" && ev.Kind != session.BlockToolResult
 	case session.Started, session.AssistantError, session.Request:
 		return true
 	}
