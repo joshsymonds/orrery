@@ -256,3 +256,31 @@ func TestFleetR12_LiveObserveDeferredCompletionKeepsCursor(t *testing.T) {
 		t.Fatalf("deferred observation moved the cursor: %v", cursor)
 	}
 }
+
+// A live follow of an attempt this destination has not loaded loads nothing: its
+// status read refuses as unresolved, so no restore or custody can start, and the
+// durable attempt and the private root stay unchanged.
+func TestFleetR12_LiveFollowNeverLoadsUnloadedAttempt(t *testing.T) {
+	r := runningRig(t)
+	counter := &loadCounter{State: r.cfg.State}
+	cfg := r.cfg
+	cfg.State = counter
+	fresh := NewSupervisor(cfg)
+	before := rootNames(t, r.cfg.PrivateRoot)
+	sub := &subscription{Destination: fresh, changes: &notifications{changed: make(chan struct{})}, live: true}
+	replies, _ := liveFollow(t, sub, r.fence, &wire.Cursor{})
+	if counter.loads != 0 {
+		t.Fatalf("live follow of an unloaded attempt loaded state %d times, want none", counter.loads)
+	}
+	for _, f := range replies {
+		if f.GetProgress() != nil || f.GetPulse() != nil {
+			t.Fatalf("live follow of an unloaded attempt replayed output: %v", f)
+		}
+	}
+	if !refusedUnresolved(replies) {
+		t.Fatalf("live follow of an unloaded attempt sent %v, want an unresolved refusal", replies)
+	}
+	if got := rootNames(t, r.cfg.PrivateRoot); !slices.Equal(got, before) {
+		t.Fatalf("live follow of an unloaded attempt changed the private root: %v, want %v", got, before)
+	}
+}

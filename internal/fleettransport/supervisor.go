@@ -170,6 +170,29 @@ func (s *Destination) Handle(ctx context.Context, request *wire.Frame, send func
 	return reply.respond(request, recorded, err)
 }
 
+// inspectLoaded is the status read of a live follow. A live follow never reopens:
+// an attempt this destination has not loaded is refused as unresolved before any
+// load, restore or custody. A loaded attempt is inspected exactly as an ordinary
+// Inspect, where reopening is already a no-op.
+func (s *Destination) inspectLoaded(ctx context.Context, request *wire.Frame, send func(*wire.Frame) error) error {
+	reply := workerReply{fence: request.Fence, send: send}
+	if _, err := s.authorize(ctx, request, nil); err != nil {
+		return reply.refuse(wire.Reason_REASON_AUTHORITY)
+	}
+	attempt := s.loaded(ownerKey(request.Fence))
+	if attempt == nil || !attempt.held() {
+		return reply.refuse(wire.Reason_REASON_UNRESOLVED)
+	}
+	return s.Handle(ctx, request, send)
+}
+
+// held reports whether this attempt is loaded, so that reopening it does nothing.
+func (a *ownedAttempt) held() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.revision != 0
+}
+
 // observe replays a running attempt's redacted output and pulses to one live
 // follower. It is read-only: it takes no activity custody, prepares no root,
 // loads and restores no state, and changes nothing, so an exclusion cannot turn
