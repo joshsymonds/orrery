@@ -1,6 +1,7 @@
 package io.github.joshsymonds.orrery.ui
 
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,7 +32,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.joshsymonds.orrery.api.ListChange
@@ -40,6 +40,7 @@ import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens as T
 import io.github.joshsymonds.orrery.ui.theme.animationsOn
+import io.github.joshsymonds.orrery.ui.theme.pulseSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.onStart
@@ -135,14 +136,14 @@ internal fun WorkspaceBar(
                 onDragEnd = {
                     val pages = listOf(null) + tabs.map { it.target }
                     val next = pages.indexOf(active) + if (distance < 0) 1 else -1
-                    if (kotlin.math.abs(distance) >= 48.dp.toPx() && next in pages.indices) latestGo(pages[next])
+                    if (kotlin.math.abs(distance) >= T.Size.controlTouch.toPx() && next in pages.indices) latestGo(pages[next])
                 },
             )
         }
-        Row(Modifier.fillMaxWidth().then(swipe).padding(horizontal = 6.dp, vertical = 4.dp),
+        Row(Modifier.fillMaxWidth().then(swipe).padding(horizontal = T.Space.eight, vertical = T.Space.four),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceAround) {
             BarButton("Inbox", active == null, { go(null) }) {
-                GlyphIcon(Glyph.CHAT, if (active == null) T.Role.primary else T.Ink.two, Modifier.size(18.dp))
+                GlyphIcon(Glyph.CHAT, if (active == null) T.Role.primary else T.Ink.two, Modifier.size(T.Size.glyph))
                 if (!wide && !compact) Text("Inbox", style = T.Type.small, color = T.Ink.one)
             }
             if (wide) {
@@ -153,10 +154,10 @@ internal fun WorkspaceBar(
                         it.index == index && it.offset >= 0 && it.offset + it.size <= list.layoutInfo.viewportEndOffset
                     }) list.scrollToItem(index)
                 }
-                BoxWithConstraints(Modifier.weight(1f).padding(horizontal = 5.dp)) {
-                    val visible = minOf(tabs.size, (maxWidth / 172.dp).toInt()).coerceAtLeast(1)
-                    val width = ((maxWidth + 6.dp) / visible - 6.dp).coerceAtMost(252.dp)
-                    LazyRow(Modifier.fillMaxWidth(), state = list, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BoxWithConstraints(Modifier.weight(1f).padding(horizontal = T.Space.four)) {
+                    val visible = minOf(tabs.size, (maxWidth / (T.Layout.meterCell + T.Space.twelve)).toInt()).coerceAtLeast(1)
+                    val width = ((maxWidth + T.Space.eight) / visible - T.Space.eight).coerceAtMost((T.Layout.meterCell * 1.5f))
+                    LazyRow(Modifier.fillMaxWidth(), state = list, horizontalArrangement = Arrangement.spacedBy(T.Space.eight)) {
                         items(tabs, key = { it.target.key }) { tab ->
                             TabLine(tab, tab.target == active, tab.target in waitingKeys, go, close, Modifier.width(width))
                         }
@@ -164,14 +165,14 @@ internal fun WorkspaceBar(
                 }
             }
             BarButton("Waiting for you, ${waiting.size}", false, { drawer = Drawer.Waiting }) {
-                if (waiting.isNotEmpty()) Pulse() else GlyphIcon(Glyph.QUESTION, T.Ink.two, Modifier.size(17.dp))
+                if (waiting.isNotEmpty()) Pulse() else GlyphIcon(Glyph.QUESTION, T.Ink.two, Modifier.size(T.Size.glyph))
                 Text(if (wide || compact) waiting.size.toString() else "Waiting ${waiting.size}", style = T.Type.small,
                     color = if (waiting.isEmpty()) T.Ink.two else T.Role.attention)
             }
             BarButton("Open tabs, ${tabs.size}", false, { drawer = Drawer.Tabs }) {
                 val tint = book.tabs.find { it.target == active }?.color ?: T.Ink.two
                 Text(tabs.size.toString(), style = T.Type.label, color = tint,
-                    modifier = Modifier.border(1.dp, tint, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 3.dp))
+                    modifier = Modifier.border(T.Size.hairline, tint, RoundedCornerShape(T.Radius.one)).padding(horizontal = T.Space.eight, vertical = T.Space.four))
             }
             IconButton(Glyph.PLUS, "Open conversation from Inbox", newTab, Modifier.testTag("workspace-new"))
         }
@@ -181,13 +182,13 @@ internal fun WorkspaceBar(
             onDismissRequest = { drawer = null }, containerColor = T.Surface.page,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
-            Column(Modifier.padding(horizontal = 14.dp)) {
+            Column(Modifier.padding(horizontal = T.Space.sixteen)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (mode == Drawer.Waiting) "Waiting for you" else "Open conversations",
                         style = T.Type.title, color = T.Ink.one, modifier = Modifier.weight(1f))
                     IconButton(Glyph.CLOSE, "Dismiss", { drawer = null })
                 }
-                LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(T.Space.eight)) {
                     if (mode == Drawer.Waiting) {
                         if (waiting.isEmpty()) item { Text("Nothing waiting for you", style = T.Type.body, color = T.Ink.two) }
                         items(waiting, key = { it.destination.key }) { pane ->
@@ -208,36 +209,36 @@ internal fun WorkspaceBar(
 
 @Composable
 private fun BarButton(description: String, current: Boolean, click: () -> Unit, body: @Composable RowScope.() -> Unit) {
-    Row(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+    Row(Modifier.heightIn(min = T.Size.controlTouch).widthIn(min = T.Size.controlTouch).clip(RoundedCornerShape(T.Radius.two))
         .background(if (current) T.Role.primaryFill else Color.Transparent)
         .semantics { contentDescription = description; selected = current }
-        .clickable(role = Role.Button, onClick = click).padding(horizontal = 7.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        .clickable(role = Role.Button, onClick = click).padding(horizontal = T.Space.eight),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.Space.four, Alignment.CenterHorizontally),
         content = body)
 }
 
 @Composable
 private fun QuestionLine(pane: Pane, color: Color?, go: (Destination?) -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(T.Surface.well)
-        .clickable { go(pane.destination) }.padding(12.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(T.Radius.two)).background(T.Surface.well)
+        .clickable { go(pane.destination) }.padding(T.Space.twelve)) {
         Text(pane.label.ifBlank { pane.command }, color = color ?: T.Ink.one, style = T.Type.body, fontWeight = FontWeight.Bold)
         if (pane.cwd.isNotBlank()) Text(lastPathElement(pane.cwd), style = T.Type.code, color = T.Ink.two)
         Text(if (pane.question.isNotBlank()) parseQuestion(pane.question).title else waitingLine(pane), color = T.Ink.one, style = T.Type.body,
-            modifier = Modifier.padding(top = 6.dp))
+            modifier = Modifier.padding(top = T.Space.eight))
     }
 }
 
 @Composable
 private fun TabLine(tab: OpenTab, current: Boolean, waiting: Boolean, go: (Destination?) -> Unit,
                     close: (Destination) -> Unit, modifier: Modifier) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(T.Radius.two)
     Row(modifier.clip(shape).background(if (current) tab.color.copy(alpha = .17f) else T.Surface.well)
-        .then(if (current) Modifier.border(1.dp, tab.color, shape) else Modifier),
+        .then(if (current) Modifier.border(T.Size.hairline, tab.color, shape) else Modifier),
         verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).heightIn(min = 48.dp).semantics { selected = current }
-            .clickable(role = Role.Tab) { go(tab.target) }.padding(start = 12.dp, top = 5.dp, bottom = 5.dp),
+        Row(Modifier.weight(1f).heightIn(min = T.Size.controlTouch).semantics { selected = current }
+            .clickable(role = Role.Tab) { go(tab.target) }.padding(start = T.Space.twelve, top = T.Space.four, bottom = T.Space.four),
             verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 5.dp)) {
+            Column(Modifier.weight(1f).padding(end = T.Space.four)) {
                 Text(tab.title, color = tab.color, style = T.Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (current) FontWeight.Bold else FontWeight.Medium)
                 if (tab.directory.isNotBlank()) Text(lastPathElement(tab.directory), color = T.Ink.two,
@@ -252,9 +253,9 @@ private fun TabLine(tab: OpenTab, current: Boolean, waiting: Boolean, go: (Desti
 @Composable
 private fun Pulse() {
     val opacity = if (animationsOn()) rememberInfiniteTransition(label = "Waiting").animateFloat(
-        .68f, 1f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "Breathe",
+        .68f, 1f, pulseSpec(), label = "Breathe",
     ) else null
-    Box(Modifier.size(10.dp).graphicsLayer { alpha = opacity?.value ?: 1f }
+    Box(Modifier.size(T.Space.eight).graphicsLayer { alpha = opacity?.value ?: 1f }
         .background(T.Role.attention, CircleShape).semantics { contentDescription = "Waiting for you" })
 }
 

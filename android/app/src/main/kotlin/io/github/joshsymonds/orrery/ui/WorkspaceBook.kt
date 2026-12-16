@@ -6,17 +6,11 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
+import io.github.joshsymonds.orrery.ui.theme.tabPalette
 import io.github.joshsymonds.orrery.api.Pane
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
-
-// Same sequence as the desktop workspace. A tab owns its color, even after reordering or a restart.
-internal val tabPalette = listOf(
-    Color(0xFFFB8CAA), Color(0xFFFFBD72), Color(0xFF64DCB6),
-    Color(0xFF79B9FF), Color(0xFFBB98FF), Color(0xFFEE8ADC),
-)
 
 internal data class Destination(val id: String, val host: String? = null) {
     val key: String get() = if (host == null) "session:$id" else "pane:$host:$id"

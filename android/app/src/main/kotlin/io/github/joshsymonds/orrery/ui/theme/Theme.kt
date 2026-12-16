@@ -8,6 +8,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 
+// Same sequence as the desktop workspace. A tab owns its color, even after reordering or a restart.
+internal val tabPalette = listOf(
+    OrreryTokens.Palette.red, OrreryTokens.Palette.peach, OrreryTokens.Palette.teal, OrreryTokens.Palette.blue, OrreryTokens.Palette.mauve, OrreryTokens.Palette.pink,
+)
+
 val OrreryColorScheme = darkColorScheme(
     background = OrreryTokens.Surface.page,
     onBackground = OrreryTokens.Ink.one,

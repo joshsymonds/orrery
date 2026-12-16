@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import io.github.joshsymonds.orrery.api.LlmAccount
 import io.github.joshsymonds.orrery.api.LlmRoutes
 import io.github.joshsymonds.orrery.api.OrreryClient
@@ -153,14 +152,14 @@ internal fun LimitStrip(quota: QuotaPresentation?, legacy: List<UsageRow>, now: 
     Column(
         Modifier.fillMaxWidth().background(T.Surface.well).testTag(USAGE_BAND_TAG)
             .clickable(onClickLabel = "Account usage", onClick = open)
-            .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+            .heightIn(min = T.Size.controlTouch).padding(horizontal = T.Space.twelve, vertical = T.Space.four),
         verticalArrangement = Arrangement.Center,
     ) {
         if (groups.isEmpty()) Text(if (quota?.readFailed == true) "Usage unavailable" else "Account usage",
             style = T.Type.small, color = T.Ink.two)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth >= T.Layout.breakpointPhone && groups.size == 2) {
-                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(T.Space.twentyFour)) {
                     for (group in groups) Box(Modifier.weight(1f)) { LimitRow(group) }
                 }
             } else Column { for (group in groups) LimitRow(group) }
@@ -172,23 +171,23 @@ internal fun LimitStrip(quota: QuotaPresentation?, legacy: List<UsageRow>, now: 
 private fun LimitRow(group: ProviderLimits) {
     val name = group.provider.replaceFirstChar { it.titlecase() } + if (group.extra > 0) " +${group.extra}" else ""
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        Modifier.fillMaxWidth().padding(vertical = T.Space.two),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(T.Space.eight),
     ) {
         Text(name, style = T.Type.small, fontWeight = FontWeight.Bold, color = T.Ink.one, maxLines = 1)
         // Measure after reserving the provider and clock. Drop the bar before losing any
         // digits, and allow whole readings to wrap at large accessibility sizes.
         BoxWithConstraints(Modifier.weight(1f)) {
             val room = maxWidth.value / LocalDensity.current.fontScale / group.limits.size.coerceAtLeast(1)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(T.Space.eight)) {
                 if (group.stale) Text("Stale", style = T.Type.small, color = T.Role.attention)
                 for (limit in group.limits) LimitGauge(limit, bars = room >= 110 && !group.stale)
             }
         }
         group.next?.let { seconds ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                GlyphIcon(Glyph.CLOCK, T.Ink.two, Modifier.size(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.Space.four)) {
+                GlyphIcon(Glyph.CLOCK, T.Ink.two, Modifier.size(T.Space.sixteen))
                 Text(countdown(seconds), style = T.Type.small, color = T.Ink.one,
                     modifier = Modifier.semantics { contentDescription = "Next reset in ${countdown(seconds)}" })
             }
@@ -204,10 +203,10 @@ private fun LimitGauge(limit: Limit, bars: Boolean) {
         "7d" -> T.Series.two
         else -> T.Series.three
     }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.Space.four)) {
         Text(limit.name, style = T.Type.small, color = color)
         if (bars && limit.percent != null) {
-            Box(Modifier.width(30.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(T.Surface.pressed)) {
+            Box(Modifier.width(T.Space.thirtyTwo).height(T.Size.meterBarHeight).clip(RoundedCornerShape(T.Radius.round)).background(T.Surface.pressed)) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(limit.percent / 100f).background(color))
             }
         }
