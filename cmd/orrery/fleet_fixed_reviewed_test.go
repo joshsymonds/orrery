@@ -122,6 +122,19 @@ func TestFixedReviewedPermissionSameRevision(t *testing.T) {
 	}
 }
 
+// The digest is saved in receipts, so the encoded pair is pinned: a change to its
+// encoding would reject every receipt already accepted under the old bytes.
+func TestFixedReviewedPairDigestIsPinned(t *testing.T) {
+	got, err := pairDigest(fixedReviewedPair())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "777e57966ce5d7a19f59c7574c2025edb5eb39b6c228712f0a8eed1dbe09621a"
+	if got != want {
+		t.Fatalf("pair digest = %s, want %s", got, want)
+	}
+}
+
 // Ordinary receipts saved before the comparison existed carry no digest. They must keep working.
 func TestFixedReviewedOrdinaryLegacyReceipt(t *testing.T) {
 	var saved siteReceipt
@@ -133,7 +146,7 @@ func TestFixedReviewedOrdinaryLegacyReceipt(t *testing.T) {
 	}
 }
 
-// A cold preparation has a permission but no tool. Its behaviour is unchanged: no comparison is recorded or required.
+// A cold preparation has a permission but no tool. Its behavior is unchanged: no comparison is recorded or required.
 func TestFixedReviewedColdPreparation(t *testing.T) {
 	read := fixedReviewedPair()
 	read.Intent.Plan.Manifest = &wire.Manifest{}
@@ -228,7 +241,7 @@ func TestFixedReviewedAcceptsWithActiveGrant(t *testing.T) {
 	var cold siteReceipt
 	prep := fixedReviewedRead(req, grant, preparation, true)
 	if !cold.accepts(scoped, prep, preparation.Fence, true) || cold.Comparison != "" {
-		t.Fatal("cold preparation through accepts changed behaviour")
+		t.Fatal("cold preparation through accepts changed behavior")
 	}
 
 	// The reviewed final plan records a comparison on its initial accept.
