@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"strings"
 
@@ -24,7 +25,7 @@ func premeasurePin(
 ) func(context.Context, fleetinstall.PremeasureIdentity) (fleetinstall.LaunchPin, error) {
 	return func(ctx context.Context, id fleetinstall.PremeasureIdentity) (fleetinstall.LaunchPin, error) {
 		if err := ctx.Err(); err != nil {
-			return fleetinstall.LaunchPin{}, err
+			return fleetinstall.LaunchPin{}, fmt.Errorf("read premeasure pin: %w", err)
 		}
 		return fleetinstall.ReadPremeasurePin(state, root, id)
 	}
@@ -46,11 +47,11 @@ func premeasureOrigin(
 		bound := fleetinstall.ProvisionalPin{Identity: id, Pin: pin}
 		read, err := fleetinstall.PremeasureRead(root, login, bound, open)
 		if err != nil {
-			return coldOrigin{}, err
+			return coldOrigin{}, fmt.Errorf("open premeasure read: %w", err)
 		}
 		machine, err := fleetinstall.ProbePremeasureOrigin(ctx, read, id, pin)
 		if err != nil {
-			return coldOrigin{}, err
+			return coldOrigin{}, fmt.Errorf("probe premeasure origin: %w", err)
 		}
 		return coldOrigin{
 			Machine:     machine.Machine,
@@ -79,7 +80,7 @@ func guestMeasure(
 	return func(ctx context.Context, id fleetinstall.PremeasureIdentity) (coldOrigin, error) {
 		pin, err := fleetinstall.ReadLauncherPremeasurePin(ctx, launcher, dir, id)
 		if err != nil {
-			return coldOrigin{}, err
+			return coldOrigin{}, fmt.Errorf("read launcher premeasure pin: %w", err)
 		}
 		login := strings.ReplaceAll(address, "{name}", id.Name)
 		exchange := func(ctx context.Context, req fleettransport.SSHRequest) (io.ReadWriteCloser, error) {
