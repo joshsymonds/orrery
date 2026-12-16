@@ -263,17 +263,29 @@ func localBinding(id WorkerIdentity, access Access, intent Intent) bool {
 }
 
 func localPolicy(in Intent, access Access) bool {
-	manifest := in.Plan.Manifest
-	if manifest.GetTool() == nil {
-		// Preparation is never reviewed: no descriptor, binding or permission.
-		if manifest.GetReviewed() != nil || access.Reviewed != nil || access.Policy.Reviewed != nil ||
-			access.Policy.ReviewedPermission != nil {
-			return false
-		}
-		plan, planErr := PreparationPlan(in.Grant, access.Policy.BuildInput)
-		return planErr == nil && access.Endpoint.Worker.LaunchedClass == "" && access.Policy.AllowSource != nil &&
-			proto.Equal(plan.Fence, in.Plan.Fence) && proto.Equal(plan.Manifest, manifest)
+	if in.Plan.Manifest.GetTool() == nil {
+		return localPreparationPolicy(in, access)
 	}
+	return localToolPolicy(in, access)
+}
+
+// localPreparationPolicy admits a preparation plan only when it is never reviewed: no descriptor, binding or
+// permission.
+func localPreparationPolicy(in Intent, access Access) bool {
+	manifest := in.Plan.Manifest
+	if manifest.GetReviewed() != nil || access.Reviewed != nil || access.Policy.Reviewed != nil ||
+		access.Policy.ReviewedPermission != nil {
+		return false
+	}
+	plan, planErr := PreparationPlan(in.Grant, access.Policy.BuildInput)
+	return planErr == nil && access.Endpoint.Worker.LaunchedClass == "" && access.Policy.AllowSource != nil &&
+		proto.Equal(plan.Fence, in.Plan.Fence) && proto.Equal(plan.Manifest, manifest)
+}
+
+// localToolPolicy admits a tool plan whose manifest matches its source, tool and reviewed admission, and whose
+// output rules hold.
+func localToolPolicy(in Intent, access Access) bool {
+	manifest := in.Plan.Manifest
 	want, err := sourceManifest(Execution{Binding: in.Binding, Grant: in.Grant}, access)
 	if err != nil || manifest == nil || !proto.Equal(want.Outputs, manifest.Outputs) ||
 		!proto.Equal(want.Tool, manifest.Tool) || !slices.Equal(want.SiteInputIds, manifest.SiteInputIds) ||
