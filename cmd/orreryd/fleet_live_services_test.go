@@ -76,6 +76,34 @@ func TestFleetLiveServicesResolveCurrentSnapshot(t *testing.T) {
 	})
 }
 
+// TestFleetLiveServicesRefuseWithdrawnSnapshot publishes a newest snapshot whose
+// runtime or origin has been withdrawn. Configure must fail closed on it: it
+// must neither panic nor fall back to the authority it was configured with.
+func TestFleetLiveServicesRefuseWithdrawnSnapshot(t *testing.T) {
+	cases := map[string]func(*InstalledServices){
+		"runtime-withdrawn": func(s *InstalledServices) { s.Runtime.Release = nil },
+		"origin-withdrawn":  func(s *InstalledServices) { s.Work.Origin = nil },
+	}
+	for name, withdraw := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := newInstalledHome(t)
+			s := h.services
+			withdrawn := s
+			withdraw(&withdrawn)
+			s.current = func() ControllerServices { return ControllerServices{InstalledServices: withdrawn} }
+			cfg := enginehost.FleetCutoverConfig{}
+			cfg.Controller.Broker.Store = h.Store
+			cfg.Controller.Broker.Clock = heldClock{at: h.At}
+			if err := s.Configure(t.Context(), &cfg); err == nil {
+				t.Fatal("configured from a withdrawn snapshot")
+			}
+			if cfg.Factories.Provider != nil || cfg.Factories.Transport != nil {
+				t.Fatal("withdrawn snapshot left factories bound")
+			}
+		})
+	}
+}
+
 // TestFleetLiveGenerationPinsOneSnapshot shows that one production step keeps
 // the generation it started with, while a later read sees the newest one.
 func TestFleetLiveGenerationPinsOneSnapshot(t *testing.T) {
