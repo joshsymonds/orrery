@@ -60,6 +60,18 @@ func (p ProofApplicability) Apply(
 	}
 	result := applicationResult(req, decision, chain)
 	in.Records = applicationRecords(req, decision, result, chain.Observation.Id, app.Reassesses)
+	receipt, err := p.commit(ctx, auth, in)
+	if err != nil {
+		return nil, zero, fmt.Errorf("apply proof: %w", err)
+	}
+	return result, receipt, nil
+}
+
+func (p ProofApplicability) commit(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	in proof.Append,
+) (proof.Receipt, error) {
 	// Other writes may have committed during discovery or judgment. Obtain
 	// the current predecessor only for the coordinator's own append. Direct
 	// callers retain their explicit fence. The store validates the evidence,
@@ -69,15 +81,15 @@ func (p ProofApplicability) Apply(
 		driver := runDriver{host: p.coordinator, auth: auth}
 		event, eventErr := driver.event(ctx, in.Records...)
 		if eventErr != nil {
-			return nil, zero, eventErr
+			return proof.Receipt{}, eventErr
 		}
 		in.Previous = event.Write.Previous
 	}
 	receipt, err := p.Store.AppendAuthorizedProofs(ctx, auth.Access, in)
 	if err != nil {
-		return nil, zero, fmt.Errorf("apply proof: %w", err)
+		return proof.Receipt{}, fmt.Errorf("commit application: %w", err)
 	}
-	return result, receipt, nil
+	return receipt, nil
 }
 
 func applicationRecords(req, decision, result *proof.Record, observation, previous string) []*proof.Record {

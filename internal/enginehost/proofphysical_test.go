@@ -415,12 +415,12 @@ func physicalSubset(t *testing.T) {
 	t.Logf("selected two, observed %v in %s", obs.Coverage.Members, launch.Dir)
 }
 
-func (r *physicalFixture) RecoverableRun(
+func (f *physicalFixture) RecoverableRun(
 	ctx context.Context,
 	auth proof.RunAuthority,
 	fence proof.Fence,
 ) (proof.RunWork, error) {
-	works, err := r.Recoverable(ctx, auth)
+	works, err := f.Recoverable(ctx, auth)
 	if err != nil {
 		return proof.RunWork{}, err
 	}

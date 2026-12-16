@@ -604,12 +604,12 @@ func TestProofRunRecoveryWriterJoin(t *testing.T) {
 	})
 }
 
-func (r *proofReplay) RecoverableRun(
+func (p *proofReplay) RecoverableRun(
 	ctx context.Context,
 	auth proof.RunAuthority,
 	fence proof.Fence,
 ) (proof.RunWork, error) {
-	works, err := r.Recoverable(ctx, auth)
+	works, err := p.Recoverable(ctx, auth)
 	if err != nil {
 		return proof.RunWork{}, err
 	}

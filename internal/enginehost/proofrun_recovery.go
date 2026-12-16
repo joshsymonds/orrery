@@ -317,7 +317,6 @@ func (driver *runDriver) baselineRequest(req *proof.Record, previous string) err
 }
 
 func (driver *runDriver) apply(ctx context.Context, req *proof.Record) (*proof.Record, error) {
-
 	prior, err := driver.priorApplication(ctx, req)
 	if err != nil || prior.GetState() == proofIntact {
 		return prior, err
