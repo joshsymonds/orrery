@@ -220,7 +220,7 @@ func (x *exchange) boundPlan(access Access) bool {
 	if err != nil || !completeFence(fence) || !proto.Equal(fence, controllerFence(x.Grant, digest)) {
 		return false
 	}
-	return x.reviewedAccess(access) == nil && x.boundManifest(access, manifest)
+	return x.reviewedBound(access) && x.boundManifest(access, manifest)
 }
 
 func (x *exchange) boundManifest(access Access, manifest *wire.Manifest) bool {

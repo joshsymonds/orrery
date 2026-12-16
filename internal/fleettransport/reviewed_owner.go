@@ -15,7 +15,12 @@ func admittedReviewed(in Intent, access Access) bool {
 		return false
 	}
 	if policy.Reviewed == nil {
-		return access.Reviewed == nil && authorizeReviewed(in.Plan, policy) == nil
+		if access.Reviewed != nil {
+			// Without a preloaded binding only the released pre-install approval admits.
+			_, ok := preinstallApproval(in, access)
+			return ok
+		}
+		return authorizeReviewed(in.Plan, policy) == nil
 	}
 	permission := policy.ReviewedPermission
 	if access.Reviewed == nil || permission == nil || *access.Reviewed != *permission {

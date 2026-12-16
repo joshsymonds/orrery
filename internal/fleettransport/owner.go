@@ -148,6 +148,11 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 	// policy carry the grant and approved revision it verified, for Install.
 	if access.Policy.Reviewed != nil {
 		access.Policy.reviewedInstall = verifiedInstallOf(evidence.Intent.Grant, evidence.ReviewedRevision)
+	} else if access.Reviewed != nil {
+		// Pre-install reviewed work: the Site's permission is what Install must reproduce.
+		permission := *access.Reviewed
+		access.Policy.ReviewedPermission = &permission
+		access.Policy.reviewedInstall = verifiedInstallOf(evidence.Intent.Grant, evidence.ReviewedRevision)
 	}
 	return access, intent.Grant, nil
 }
@@ -173,7 +178,7 @@ func (a *DestinationAuthority) linkCheck() func() bool {
 }
 
 func (a *DestinationAuthority) matchesEvidence(access Access, evidence OwnerEvidence) bool {
-	if !reviewedPairMatches(access, evidence) {
+	if !approvedPairMatches(evidence.Intent, access, evidence) {
 		return false
 	}
 	if a.Evidence == nil {
@@ -193,7 +198,7 @@ func (a *DestinationAuthority) recheckEvidence(
 	intent := evidence.Intent
 	latest, err := a.readEvidence(ctx, intent.Plan.Fence)
 	if err != nil || latest.Binding != evidence.Binding || !sameDecision(intent, latest.Intent) ||
-		!unchangedReviewedPair(evidence, latest) || !reviewedPairMatches(access, latest) {
+		!unchangedReviewedPair(evidence, latest) || !approvedPairMatches(latest.Intent, access, latest) {
 		return OwnerEvidence{}, errWorkerAuthority
 	}
 	live, err := identifyWorker(ctx, a)
