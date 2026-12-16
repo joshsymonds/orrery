@@ -41,7 +41,8 @@ func authorizeReviewed(plan Plan, policy Policy) error {
 	if !proto.Equal(manifest.GetReviewed(), exchange) {
 		return ErrReviewed
 	}
-	if plan.Fence.GetRequestId() != binding.Request.RequestID || plan.Fence.GetAttemptId() != binding.Request.AttemptID {
+	if plan.Fence.GetRequestId() != binding.Request.RequestID ||
+		plan.Fence.GetAttemptId() != binding.Request.AttemptID {
 		return ErrReviewedSubstitution
 	}
 	return attestReviewed(manifest, permission)

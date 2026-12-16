@@ -328,7 +328,9 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 			},
 			"recipe-names-other-destination": func(t *testing.T, rc *isoCase) {
 				t.Helper()
-				rc.binding.Request.Recipe = []byte(`{"artifacts":"reports/members","pin":{"repository":"reviewed"},"root":"elsewhere"}`)
+				rc.binding.Request.Recipe = []byte(
+					`{"artifacts":"reports/members","pin":{"repository":"reviewed"},"root":"elsewhere"}`,
+				)
 				rc.reissue(t)
 				exchange, _, err := rc.binding.Encoded()
 				isoMust(t, err)
@@ -392,7 +394,13 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 
 	t.Run("sandbox-separates-candidate-reviewed-and-members", func(t *testing.T) {
 		rc := isoFixture(ctx, t)
-		spec, err := reviewedCommand(ctx, rc.installed, rc.env, rc.installed.Workspace.Plan.Fence, rc.attempt(isoSink(t, 256)))
+		spec, err := reviewedCommand(
+			ctx,
+			rc.installed,
+			rc.env,
+			rc.installed.Workspace.Plan.Fence,
+			rc.attempt(isoSink(t, 256)),
+		)
 		if err != nil {
 			t.Fatal(err)
 		}

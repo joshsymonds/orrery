@@ -133,9 +133,14 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 			return Access{}, Grant{}, err
 		}
 	}
-	session := exchange{key: key, Intent: intent, reviewed: access.Policy.Reviewed, JournalController: NewController(ControllerConfig{
-		Journal: a.Journal, Hooks: Hooks{Clock: a.Clock}, Checker: fleet.Constraints{},
-	})}
+	session := exchange{
+		key:      key,
+		Intent:   intent,
+		reviewed: access.Policy.Reviewed,
+		JournalController: NewController(ControllerConfig{
+			Journal: a.Journal, Hooks: Hooks{Clock: a.Clock}, Checker: fleet.Constraints{},
+		}),
+	}
 	if !session.workerGrant(ctx, frame, access, evidence) || ctx.Err() != nil || current != nil && !current() {
 		return Access{}, Grant{}, errWorkerAuthority
 	}

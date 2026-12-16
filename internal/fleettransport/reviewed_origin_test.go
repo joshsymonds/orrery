@@ -52,7 +52,9 @@ func TestFleetR9_ReviewedOrigin(t *testing.T) {
 				if revision == "comparison" {
 					want = fx.base
 				}
-				derived, err := originBuilder(&countingSnapshots{}).ReviewedSource(t.Context(), fx.execution, fx.access, want)
+				derived, err := originBuilder(
+					&countingSnapshots{},
+				).ReviewedSource(t.Context(), fx.execution, fx.access, want)
 				sourceOK(t, err)
 				binding := approvedSourceBinding(t, fx, ordinary)
 				binding.Source = derived
@@ -72,7 +74,12 @@ func TestFleetR9_ReviewedOrigin(t *testing.T) {
 		fx, _ := comparisonFixture(t)
 		for _, revision := range []string{fx.middle, fx.history, "", fx.head[:39]} {
 			snaps := &countingSnapshots{}
-			if _, err := originBuilder(snaps).ReviewedSource(t.Context(), fx.execution, fx.access, revision); !errors.Is(err, errSource) {
+			if _, err := originBuilder(
+				snaps,
+			).ReviewedSource(t.Context(), fx.execution, fx.access, revision); !errors.Is(
+				err,
+				errSource,
+			) {
 				t.Fatalf("revision %q error %v, want refusal", revision, err)
 			}
 			if snaps.reads != 0 {
@@ -86,7 +93,12 @@ func TestFleetR9_ReviewedOrigin(t *testing.T) {
 		exec := fx.execution
 		exec.Reviewed = comparisonBinding(t, fx, ordinary)
 		snaps := &countingSnapshots{}
-		if _, err := originBuilder(snaps).ReviewedSource(t.Context(), exec, fx.access, fx.head); !errors.Is(err, ErrReviewedPermission) {
+		if _, err := originBuilder(
+			snaps,
+		).ReviewedSource(t.Context(), exec, fx.access, fx.head); !errors.Is(
+			err,
+			ErrReviewedPermission,
+		) {
 			t.Fatalf("error %v, want reviewed permission refusal", err)
 		}
 		if snaps.reads != 0 {
@@ -99,7 +111,12 @@ func TestFleetR9_ReviewedOrigin(t *testing.T) {
 		exec := fx.execution
 		exec.Binding.Argv = []string{"changed", "argv"}
 		snaps := &countingSnapshots{}
-		if _, err := originBuilder(snaps).ReviewedSource(t.Context(), exec, fx.access, fx.head); !errors.Is(err, errSource) {
+		if _, err := originBuilder(
+			snaps,
+		).ReviewedSource(t.Context(), exec, fx.access, fx.head); !errors.Is(
+			err,
+			errSource,
+		) {
 			t.Fatalf("error %v, want stale grant refusal", err)
 		}
 		if snaps.reads != 0 {
@@ -113,7 +130,12 @@ func TestFleetR9_ReviewedOrigin(t *testing.T) {
 		exec.Route = fleet.Route{Class: "lab", Name: "build"}
 		fx.access.Candidate.Route = fleet.Route{Class: "lab", Name: "other"}
 		snaps := &countingSnapshots{}
-		if _, err := originBuilder(snaps).ReviewedSource(t.Context(), exec, fx.access, fx.head); !errors.Is(err, errSource) {
+		if _, err := originBuilder(
+			snaps,
+		).ReviewedSource(t.Context(), exec, fx.access, fx.head); !errors.Is(
+			err,
+			errSource,
+		) {
 			t.Fatalf("error %v, want route refusal", err)
 		}
 		if snaps.reads != 0 {
@@ -124,7 +146,12 @@ func TestFleetR9_ReviewedOrigin(t *testing.T) {
 	t.Run("unauthorized-selection-refused", func(t *testing.T) {
 		fx, _ := comparisonFixture(t)
 		fx.access.Policy.AllowSource = func(context.Context, Material) error { return errSource }
-		if _, err := originBuilder(&countingSnapshots{}).ReviewedSource(t.Context(), fx.execution, fx.access, fx.head); !errors.Is(err, errSource) {
+		if _, err := originBuilder(
+			&countingSnapshots{},
+		).ReviewedSource(t.Context(), fx.execution, fx.access, fx.head); !errors.Is(
+			err,
+			errSource,
+		) {
 			t.Fatalf("error %v, want per-object approval refusal", err)
 		}
 	})

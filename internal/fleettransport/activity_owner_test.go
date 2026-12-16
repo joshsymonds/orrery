@@ -78,15 +78,21 @@ func TestActivityOwnerRefusesUncertainOrCompetingTargets(t *testing.T) {
 		err  error
 	}{
 		"incomplete identity": {want: ActivityIdentity{}, view: func(v ActivityView) ActivityView { return v }},
-		"another running":     {view: func(v ActivityView) ActivityView { v.Running = append(v.Running, other); return v }},
-		"other sole running":  {view: func(v ActivityView) ActivityView { v.Running = []ActivityIdentity{other}; return v }},
-		"nothing running":     {view: func(v ActivityView) ActivityView { v.Running = nil; return v }},
-		"collection pending":  {view: func(v ActivityView) ActivityView { v.CollectionClear = false; return v }},
-		"incomplete view":     {view: func(v ActivityView) ActivityView { v.Complete = false; return v }},
-		"unauthenticated":     {view: func(v ActivityView) ActivityView { v.Authenticated = false; return v }},
-		"expired view":        {view: func(v ActivityView) ActivityView { v.ValidUntil = activityNow; return v }},
-		"future view":         {view: func(v ActivityView) ActivityView { v.ObservedAt = activityNow.Add(time.Second); return v }},
-		"inventory failure":   {view: func(v ActivityView) ActivityView { return v }, err: errors.New("unreadable")},
+		"another running": {
+			view: func(v ActivityView) ActivityView { v.Running = append(v.Running, other); return v },
+		},
+		"other sole running": {
+			view: func(v ActivityView) ActivityView { v.Running = []ActivityIdentity{other}; return v },
+		},
+		"nothing running":    {view: func(v ActivityView) ActivityView { v.Running = nil; return v }},
+		"collection pending": {view: func(v ActivityView) ActivityView { v.CollectionClear = false; return v }},
+		"incomplete view":    {view: func(v ActivityView) ActivityView { v.Complete = false; return v }},
+		"unauthenticated":    {view: func(v ActivityView) ActivityView { v.Authenticated = false; return v }},
+		"expired view":       {view: func(v ActivityView) ActivityView { v.ValidUntil = activityNow; return v }},
+		"future view": {
+			view: func(v ActivityView) ActivityView { v.ObservedAt = activityNow.Add(time.Second); return v },
+		},
+		"inventory failure": {view: func(v ActivityView) ActivityView { return v }, err: errors.New("unreadable")},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -136,10 +142,25 @@ func TestActivityOwnerReleasesExactLeaseOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := []ActivityLease{
-		{Identity: lease.Identity, BootID: lease.BootID, Generation: lease.Generation + 1, Connection: lease.Connection},
-		{Identity: lease.Identity, BootID: lease.BootID, Generation: lease.Generation, Connection: lease.Connection + 1},
+		{
+			Identity:   lease.Identity,
+			BootID:     lease.BootID,
+			Generation: lease.Generation + 1,
+			Connection: lease.Connection,
+		},
+		{
+			Identity:   lease.Identity,
+			BootID:     lease.BootID,
+			Generation: lease.Generation,
+			Connection: lease.Connection + 1,
+		},
 		{Identity: lease.Identity, BootID: "other", Generation: lease.Generation, Connection: lease.Connection},
-		{Identity: ActivityIdentity{}, BootID: lease.BootID, Generation: lease.Generation, Connection: lease.Connection},
+		{
+			Identity:   ActivityIdentity{},
+			BootID:     lease.BootID,
+			Generation: lease.Generation,
+			Connection: lease.Connection,
+		},
 	}
 	for i, wrong := range stale {
 		if err := owner.Release(ctx, wrong); err == nil {
