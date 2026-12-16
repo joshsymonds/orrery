@@ -59,13 +59,19 @@ type projectExchange struct {
 const (
 	// changedPathsInput names the reporter's selection row for the checkout diff.
 	changedPathsInput = "changed paths"
+	// changedPathsProvenance is the only provenance the reporter records for that row.
+	changedPathsProvenance = "git diff base + untracked"
 	// syntheticSelectionGap is the exact gap SealRecipe gives that row when it has no identity.
 	syntheticSelectionGap = "selection_bases: changed paths"
-	// emptyChangedPaths identifies the measured empty diff in the engine's view.
-	emptyChangedPaths = "no changed paths"
+	// emptyChangedPaths is the reporter's marker for a measured empty diff. It is the
+	// identity of the engine's view, which hashes it like every other identity.
+	emptyChangedPaths = "/no changed paths"
 )
 
-var emptySHA256 = fmt.Sprintf("%x", sha256.Sum256(nil))
+// legacyEmptySHA256 is the digest of the empty string, which a legacy reporter wrote for an empty diff.
+func legacyEmptySHA256() string {
+	return fmt.Sprintf("%x", sha256.Sum256(nil))
+}
 
 func (project *ProjectRecipes) exchange(in proof.InputRequest) (projectExchange, error) {
 	var exchange projectExchange
@@ -437,27 +443,19 @@ func (exchange *projectExchange) canonicalSelection(
 	wire *v1.ProofRecord_Manifest,
 	reported bool,
 ) (*v1.ProofRecord_Manifest, bool) {
-	if !reported || exchange.req.Base != exchange.req.Candidate ||
+	if !reported || exchange.req.Base == "" || exchange.req.Base != exchange.req.Candidate ||
 		len(wire.RequestedOverlays) > 0 || len(wire.ActualOverlays) > 0 ||
 		!slices.Equal(wire.GetCoverage().GetGaps(), []string{syntheticSelectionGap}) {
 		return nil, false
 	}
-	var rows []*v1.ProofRecord_Input
 	canonical := proto.CloneOf(wire)
-	for _, in := range canonical.SelectionBases {
-		if in.GetName() == changedPathsInput {
-			rows = append(rows, in)
-		}
-	}
-	if len(rows) != 1 {
-		return nil, false
-	}
-	row := rows[0]
-	if row.State != v1.ProofRecord_OUTCOME_SUCCEEDED || row.Identity != "" || row.Provenance == "" ||
-		row.Sha256 != emptySHA256 {
+	row, ok := emptyChangedPathsRow(canonical)
+	if !ok {
 		return nil, false
 	}
 	row.Identity = emptyChangedPaths
+	// internal/proof accepts a selection basis only when Sha256 is the digest of its identity.
+	row.Sha256 = fmt.Sprintf("%x", sha256.Sum256([]byte(emptyChangedPaths)))
 	// InputGaps reports every non-succeeded row in every inventory, including
 	// unknown or contradictory observations, so this checks the whole view.
 	canonical.Coverage.Gaps = nil
@@ -470,6 +468,27 @@ func (exchange *projectExchange) canonicalSelection(
 	}
 	canonical.Digest = digest
 	return canonical, true
+}
+
+// emptyChangedPathsRow returns the manifest's one changed-paths row when it is
+// the legacy reporter's measured empty diff: SUCCEEDED, no identity, the exact
+// provenance, and the digest of nothing.
+func emptyChangedPathsRow(m *v1.ProofRecord_Manifest) (*v1.ProofRecord_Input, bool) {
+	var rows []*v1.ProofRecord_Input
+	for _, in := range m.SelectionBases {
+		if in.GetName() == changedPathsInput {
+			rows = append(rows, in)
+		}
+	}
+	if len(rows) != 1 {
+		return nil, false
+	}
+	row := rows[0]
+	if row.State != v1.ProofRecord_OUTCOME_SUCCEEDED || row.Identity != "" ||
+		row.Provenance != changedPathsProvenance || row.Sha256 != legacyEmptySHA256() {
+		return nil, false
+	}
+	return row, true
 }
 
 // reportedGaps keeps every gap in a verified report. Only for an empty

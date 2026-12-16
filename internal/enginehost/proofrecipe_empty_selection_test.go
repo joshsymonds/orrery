@@ -2,8 +2,11 @@ package enginehost
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,38 +19,120 @@ import (
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
-// A reporter that measured an empty changed-paths basis records it as
-// SUCCEEDED with no identity. The engine must still apply the same selection
-// on the exact wire manifest the reporter re-derives at runtime.
+// A pinned reporter that measured an empty changed-paths basis recorded it as
+// SUCCEEDED with no identity, and the engine applied that selection on the wire
+// manifest the reporter re-derives at runtime. The legacy case builds that
+// reporter from the current source, so the regression needs no git history.
+// The updated reporter records the empty marker and must apply the same
+// selection with no synthetic gap, through the same runtime recheck.
 func TestEmptySelectionRunsOnPinnedReporter(t *testing.T) {
-	ctx := t.Context()
-	project, req := emptyWholeProject(t)
-	scope := req.Receiver.Scope
-	h := hostexec.NewLocal()
-	auth := emptySelectionAuth(scope.Repository)
-	resolved, err := project.Resolve(ctx, auth, req)
+	for _, tt := range []struct {
+		name   string
+		legacy bool
+	}{
+		{name: "legacy reporter", legacy: true},
+		{name: "updated reporter"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+			project, req := emptyWholeProject(t)
+			if tt.legacy {
+				installLegacyReporter(t)
+			}
+			scope := req.Receiver.Scope
+			h := hostexec.NewLocal()
+			auth := emptySelectionAuth(scope.Repository)
+			resolved, err := project.Resolve(ctx, auth, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(resolved.Unknowns) != 0 || len(resolved.Actual.GetCoverage().GetGaps()) != 0 {
+				t.Fatalf("empty selection blocks application: %q", resolved.Unknowns)
+			}
+			spec := checkSelected(t, project, auth, resolved, "whole-race")
+			wire := spec.exchange.req.Manifest
+			row := changedPathsRow(wire)
+			if tt.legacy {
+				if got := wire.GetCoverage().GetGaps(); !slices.Equal(got, []string{syntheticSelectionGap}) ||
+					row.GetIdentity() != "" {
+					t.Fatalf("legacy wire manifest lost its reporter-sealed form: %q %q", got, row.GetIdentity())
+				}
+			} else if got := wire.GetCoverage().GetGaps(); len(got) != 0 || row.GetIdentity() != emptyChangedPaths ||
+				row.GetSha256() != sha256Hex(emptyChangedPaths) {
+				t.Fatalf("updated wire manifest gaps %q, changed paths %v", got, row)
+			}
+			// A whole-repository race run also reports the scan witnesses it covers
+			// (broadScans). This reduced checkout cannot satisfy those, so those gaps
+			// are genuine and remain; the assertions below only concern the synthetic gap.
+			obs := runSelectedRecipe(t, spec, candidateWorktree(t, h, scope), h)
+			if slices.Contains(obs.Coverage.Gaps, syntheticSelectionGap) ||
+				slices.ContainsFunc(
+					obs.Coverage.Gaps,
+					func(gap string) bool { return strings.HasPrefix(gap, "whole-race") },
+				) {
+				t.Fatalf("synthetic gap echoed or selected member gapped: %q", obs.Coverage.Gaps)
+			}
+			if !slices.ContainsFunc(obs.Members, func(m *v1.ProofRecord_Member) bool {
+				return m.Name == "whole-race" && m.State == v1.ProofRecord_OUTCOME_SUCCEEDED
+			}) {
+				t.Fatalf("selected member did not run: %v", obs.Members)
+			}
+		})
+	}
+}
+
+// Source text of the reporter's changed-paths recording, as it is now and as
+// the legacy reporter wrote it before the empty marker existed.
+const (
+	currentChangedPaths = "\tchanged := strings.Join(tree.changes, \"\\x00\")\n" +
+		"\tif len(tree.changes) == 0 {\n\t\tchanged = noChangedPaths\n\t}\n"
+	legacyChangedPaths = "\tchanged := strings.Join(tree.changes, \"\\x00\")\n"
+)
+
+// installLegacyReporter replaces the reviewed reporter in the test's tools
+// directory with a build of the same source that records an empty diff the
+// legacy way. go build -overlay supplies the patched file, so the tree and its
+// history stay untouched, and the build fails if the source no longer holds
+// the lines it patches.
+func installLegacyReporter(t *testing.T) {
+	t.Helper()
+	goPath, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(resolved.Unknowns) != 0 || len(resolved.Actual.GetCoverage().GetGaps()) != 0 {
-		t.Fatalf("empty selection blocks application: %q", resolved.Unknowns)
+	reviewed, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
 	}
-	spec := checkSelected(t, project, auth, resolved, "whole-race")
-	if got := spec.exchange.req.Manifest.GetCoverage().GetGaps(); !slices.Equal(got, []string{syntheticSelectionGap}) {
-		t.Fatalf("wire manifest lost its reporter-sealed form: %q", got)
+	manifest := filepath.Join(reviewed, "scripts", "proofproject", "manifest.go")
+	source, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// A whole-repository race run also reports the scan witnesses it covers
-	// (broadScans). This reduced checkout cannot satisfy those, so those gaps
-	// are genuine and remain; the assertions below only concern the synthetic gap.
-	obs := runSelectedRecipe(t, spec, candidateWorktree(t, h, scope), h)
-	if slices.Contains(obs.Coverage.Gaps, syntheticSelectionGap) ||
-		slices.ContainsFunc(obs.Coverage.Gaps, func(gap string) bool { return strings.HasPrefix(gap, "whole-race") }) {
-		t.Fatalf("synthetic gap echoed or selected member gapped: %q", obs.Coverage.Gaps)
+	if !strings.Contains(string(source), currentChangedPaths) {
+		t.Fatal("reporter no longer records changed paths in the form the legacy fixture patches")
 	}
-	if !slices.ContainsFunc(obs.Members, func(m *v1.ProofRecord_Member) bool {
-		return m.Name == "whole-race" && m.State == v1.ProofRecord_OUTCOME_SUCCEEDED
-	}) {
-		t.Fatalf("selected member did not run: %v", obs.Members)
+	dir := t.TempDir()
+	patched := filepath.Join(dir, "manifest.go")
+	patchedSource := strings.Replace(string(source), currentChangedPaths, legacyChangedPaths, 1)
+	if err = os.WriteFile(patched, []byte(patchedSource), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	overlay, err := json.Marshal(map[string]map[string]string{"Replace": {manifest: patched}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlayPath := filepath.Join(dir, "overlay.json")
+	if err = os.WriteFile(overlayPath, overlay, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := hostexec.NewLocal()
+	binary := filepath.Join(filepath.Dir(goPath), "recipe")
+	if _, err = h.Command(t.Context(), hostexec.CommandCall{
+		Dir:  reviewed,
+		Argv: []string{"go", "build", "-overlay", overlayPath, "-o", binary, "./scripts/proofproject"},
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -158,7 +243,10 @@ func runSelectedRecipe(t *testing.T, spec ProofCheck, root string, h hostexec.Ho
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = h.Command(ctx, hostexec.CommandCall{Dir: root, Argv: slices.Concat(prefix, x.recipe.Argv)}); err != nil {
+	if _, err = h.Command(
+		ctx,
+		hostexec.CommandCall{Dir: root, Argv: slices.Concat(prefix, x.recipe.Argv)},
+	); err != nil {
 		t.Fatal(err)
 	}
 	check := physicalCheck{
@@ -187,12 +275,18 @@ func TestEmptySelectionEngineView(t *testing.T) {
 	if !ex.emptySelection || len(canonical.GetCoverage().GetGaps()) != 0 {
 		t.Fatalf("verified empty selection not canonical: %v %q", ex.emptySelection, canonical.GetCoverage().GetGaps())
 	}
+	// The identity is the reporter's marker, and its digest is that identity's
+	// SHA-256, as internal/proof requires of every selection basis.
+	const marker = "/no changed paths"
 	row := changedPathsRow(canonical)
-	if row == nil || row.Identity != emptyChangedPaths || row.Sha256 != emptySHA256 ||
+	if row == nil || row.Identity != marker || row.Sha256 != sha256Hex(marker) ||
 		row.Provenance != "git diff base + untracked" || row.State != v1.ProofRecord_OUTCOME_SUCCEEDED {
 		t.Fatalf("canonical row %v", row)
 	}
-	if digest, err := proof.ManifestDigest(canonical); err != nil || digest != canonical.Digest || digest == wire.Digest {
+	if digest, err := proof.ManifestDigest(
+		canonical,
+	); err != nil || digest != canonical.Digest ||
+		digest == wire.Digest {
 		t.Fatalf("canonical digest %q, wire %q: %v", canonical.Digest, wire.Digest, err)
 	}
 	if !slices.Equal(wire.GetCoverage().GetGaps(), []string{syntheticSelectionGap}) ||
@@ -204,6 +298,53 @@ func TestEmptySelectionEngineView(t *testing.T) {
 	otherView, err := otherEx.selection(otherResult, otherResult.Manifest.Tree)
 	if err != nil || !proto.Equal(canonical, otherView) {
 		t.Fatalf("canonical view not comparable across discoveries: %v", err)
+	}
+}
+
+// The engine's view must be a selection the proof itself accepts when it
+// excludes a reader: each basis hashes its identity, and the candidate and
+// base are the commit the consumer names.
+func TestEmptySelectionViewIsExcludable(t *testing.T) {
+	commit := strings.Repeat("1", 40)
+	ex, result := legacyEmptyReport(t, commit)
+	canonical, err := ex.selection(result, result.Manifest.Tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := proto.CloneOf(canonical)
+	const member = "other-member"
+	// The excluded reader's own basis, as the engine hashes it when it excludes.
+	view.SelectionBases = append(view.SelectionBases, &v1.ProofRecord_Input{
+		Name:       member,
+		State:      v1.ProofRecord_OUTCOME_SUCCEEDED,
+		Identity:   "not applicable",
+		Sha256:     sha256Hex("not applicable"),
+		Provenance: "reader exclusion",
+	})
+	seal(t, view)
+	consumer := &v1.ProofRecord_Consumer{
+		Scope: &v1.ProofRecord_Scope{Repository: "example-repository", Base: commit, Candidate: commit},
+		Phase: "check",
+	}
+	if !proof.ExcludesReader(view, consumer, member) {
+		t.Fatalf("engine view refused by the proof's exclusion rule: %v", view.SelectionBases)
+	}
+}
+
+// Only an empty selection whose base and candidate are the same nonempty
+// commit may take the canonical view. Two empty revisions are not a commit.
+func TestEmptySelectionNeedsCommit(t *testing.T) {
+	ex, result := legacyEmptyReport(t, strings.Repeat("1", 40))
+	ex.req.Base, ex.req.Candidate = "", ""
+	wire := result.Manifest
+	if err := proof.SealRecipe(wire); err != nil {
+		t.Fatal(err)
+	}
+	if got := wire.GetCoverage().GetGaps(); !slices.Equal(got, []string{syntheticSelectionGap}) {
+		t.Fatalf("fixture gaps %q", got)
+	}
+	if _, ok := ex.canonicalSelection(wire, true); ok {
+		t.Fatal("empty revisions took the canonical empty selection")
 	}
 }
 
@@ -257,6 +398,13 @@ func TestEmptySelectionRefusesOtherShapes(t *testing.T) {
 				row := changedPathsRow(m)
 				row.Identity, row.Sha256 = "a.go", sha256Hex("a.go")
 			},
+		},
+		{
+			name: "changed paths from another producer",
+			edit: func(_ *projectExchange, m *v1.ProofRecord_Manifest) {
+				changedPathsRow(m).Provenance = "fixture changed paths"
+			},
+			want: []string{syntheticSelectionGap},
 		},
 		{
 			name: "base differs from candidate",
@@ -326,14 +474,29 @@ func TestEmptySelectionReportedGaps(t *testing.T) {
 	if got := empty.reportedGaps([]string{syntheticSelectionGap, gap}); !slices.Equal(got, []string{gap}) {
 		t.Fatalf("empty selection kept %q", got)
 	}
-	if got := empty.reportedGaps([]string{syntheticSelectionGap, syntheticSelectionGap}); !slices.Equal(got, []string{syntheticSelectionGap}) {
+	if got := empty.reportedGaps(
+		[]string{syntheticSelectionGap, syntheticSelectionGap},
+	); !slices.Equal(
+		got,
+		[]string{syntheticSelectionGap},
+	) {
 		t.Fatalf("repeated synthetic gap %q", got)
 	}
-	if got := empty.reportedGaps([]string{"selection_bases: changed paths extra", gap}); !slices.Equal(got, []string{"selection_bases: changed paths extra", gap}) {
+	if got := empty.reportedGaps(
+		[]string{"selection_bases: changed paths extra", gap},
+	); !slices.Equal(
+		got,
+		[]string{"selection_bases: changed paths extra", gap},
+	) {
 		t.Fatalf("other gap cleared %q", got)
 	}
 	shaped := projectExchange{}
-	if got := shaped.reportedGaps([]string{syntheticSelectionGap, gap}); !slices.Equal(got, []string{syntheticSelectionGap, gap}) {
+	if got := shaped.reportedGaps(
+		[]string{syntheticSelectionGap, gap},
+	); !slices.Equal(
+		got,
+		[]string{syntheticSelectionGap, gap},
+	) {
 		t.Fatalf("non-empty selection cleared %q", got)
 	}
 }
@@ -342,7 +505,12 @@ func TestEmptySelectionReportedGaps(t *testing.T) {
 // the measured empty diff: SUCCEEDED, no identity, the digest of nothing.
 func legacyEmptyReport(t *testing.T, commit string) (projectExchange, proof.RecipeResult) {
 	t.Helper()
-	item := proof.RecipeExpected{Obligation: "whole-race", Member: "whole-race", Witness: "whole-race", Tests: []string{"TestPresent"}}
+	item := proof.RecipeExpected{
+		Obligation: "whole-race",
+		Member:     "whole-race",
+		Witness:    "whole-race",
+		Tests:      []string{"TestPresent"},
+	}
 	m := &v1.ProofRecord_Manifest{
 		Recipe:            "go-whole",
 		Argv:              []string{"go", "run", "./scripts/proofproject", "run", "go-whole"},
@@ -363,7 +531,7 @@ func legacyEmptyReport(t *testing.T, commit string) (projectExchange, proof.Reci
 			{
 				Name:       changedPathsInput,
 				State:      v1.ProofRecord_OUTCOME_SUCCEEDED,
-				Sha256:     emptySHA256,
+				Sha256:     sha256Hex(""),
 				Provenance: "git diff base + untracked",
 			},
 		},
