@@ -103,6 +103,8 @@ type evidenceReply struct {
 	Evidence       []*fv.FleetEvidence `json:"evidence"`
 	Pins           []*fv.FleetPins     `json:"pins"`
 	Messages       [][]byte            `json:"messages"`
+	// Reviewed is absent for ordinary work, so legacy replies are unchanged.
+	Reviewed *reviewedEvidence `json:"reviewed,omitempty"`
 }
 
 func evidenceMessages(in Intent) []proto.Message {
@@ -135,6 +137,17 @@ func replyFor(read OwnerEvidence, challenge []byte) (evidenceReply, error) {
 			return evidenceReply{}, err
 		}
 		reply.Selection = data
+	}
+	switch {
+	case read.Reviewed == nil && read.ReviewedRevision == "":
+	case read.Reviewed == nil || read.ReviewedRevision == "":
+		return evidenceReply{}, errWorkerAuthority
+	default:
+		evidence, err := newReviewedEvidence(*read.Reviewed, read.ReviewedRevision)
+		if err != nil {
+			return evidenceReply{}, err
+		}
+		reply.Reviewed = evidence
 	}
 	messages := evidenceMessages(in)
 	if in.Staged != nil {
@@ -197,6 +210,10 @@ func (r evidenceReply) read(key Key) (OwnerEvidence, error) {
 	if ownerKey(in.Plan.Fence) != key {
 		return OwnerEvidence{}, errWorkerAuthority
 	}
+	reviewed, revision, err := r.Reviewed.admit(in)
+	if err != nil {
+		return OwnerEvidence{}, err
+	}
 	var selection *FixedSelection
 	if r.Selection != nil {
 		value, err := r.Selection.read()
@@ -206,12 +223,14 @@ func (r evidenceReply) read(key Key) (OwnerEvidence, error) {
 		selection = &value
 	}
 	return OwnerEvidence{
-		Selection:      selection,
-		ApprovalDigest: r.ApprovalDigest,
-		Binding:        r.Binding,
-		Intent:         in,
-		History:        history,
-		Pins:           r.Pins,
+		Selection:        selection,
+		ApprovalDigest:   r.ApprovalDigest,
+		Binding:          r.Binding,
+		Intent:           in,
+		History:          history,
+		Pins:             r.Pins,
+		Reviewed:         reviewed,
+		ReviewedRevision: revision,
 	}, nil
 }
 
