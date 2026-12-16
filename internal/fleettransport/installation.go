@@ -123,12 +123,11 @@ func evidenceMessages(in Intent) []proto.Message {
 
 func replyFor(read OwnerEvidence, challenge []byte) (evidenceReply, error) {
 	in := read.Intent
-	projection, err := projectionOf(read.Proof)
+	projection, present, err := projectionOf(read.Proof)
 	if err != nil {
 		return evidenceReply{}, err
 	}
 	reply := evidenceReply{
-		Proof:          projection,
 		ApprovalDigest: read.ApprovalDigest,
 		Challenge:      challenge,
 		Binding:        read.Binding,
@@ -138,10 +137,13 @@ func replyFor(read OwnerEvidence, challenge []byte) (evidenceReply, error) {
 		ReceiptHash: in.Report.Status.GetReceiptSha256(),
 		Pins:        read.Pins,
 	}
+	if present {
+		reply.Proof = &projection
+	}
 	if read.Selection != nil {
-		data, err := selectionFor(*read.Selection)
-		if err != nil {
-			return evidenceReply{}, err
+		data, selErr := selectionFor(*read.Selection)
+		if selErr != nil {
+			return evidenceReply{}, selErr
 		}
 		reply.Selection = data
 	}
@@ -150,9 +152,9 @@ func replyFor(read OwnerEvidence, challenge []byte) (evidenceReply, error) {
 	case read.Reviewed == nil || read.ReviewedRevision == "":
 		return evidenceReply{}, errWorkerAuthority
 	default:
-		evidence, err := newReviewedEvidence(*read.Reviewed, read.ReviewedRevision)
-		if err != nil {
-			return evidenceReply{}, err
+		evidence, revErr := newReviewedEvidence(*read.Reviewed, read.ReviewedRevision)
+		if revErr != nil {
+			return evidenceReply{}, revErr
 		}
 		reply.Reviewed = evidence
 	}
@@ -166,8 +168,8 @@ func replyFor(read OwnerEvidence, challenge []byte) (evidenceReply, error) {
 		messages = append(messages, record)
 	}
 	for _, msg := range messages {
-		data, err := proto.Marshal(msg)
-		if err != nil {
+		data, marshalErr := proto.Marshal(msg)
+		if marshalErr != nil {
 			return evidenceReply{}, errWorkerAuthority
 		}
 		reply.Messages = append(reply.Messages, data)
@@ -221,15 +223,19 @@ func (r evidenceReply) read(key Key) (OwnerEvidence, error) {
 	if err != nil {
 		return OwnerEvidence{}, err
 	}
-	proof, err := r.Proof.proof()
+	decoded, present, err := r.Proof.proof()
 	if err != nil {
 		return OwnerEvidence{}, err
 	}
+	var proof *ActivityProof
+	if present {
+		proof = &decoded
+	}
 	var selection *FixedSelection
 	if r.Selection != nil {
-		value, err := r.Selection.read()
-		if err != nil {
-			return OwnerEvidence{}, err
+		value, selErr := r.Selection.read()
+		if selErr != nil {
+			return OwnerEvidence{}, selErr
 		}
 		selection = &value
 	}
@@ -299,11 +305,14 @@ func (c *JournalController) serveOwnerRead(
 	}
 	if signer != nil {
 		// Only the signed spot reply carries the trusted approval projection.
-		proof, projErr := c.projectProof(ctx, key, signer.binding, read.Intent, c.cfg.Clock.Now())
+		proof, granted, projErr := c.projectProof(ctx, key, signer.binding, read.Intent, c.cfg.Clock.Now())
 		if projErr != nil {
 			return errWorkerAuthority
 		}
-		read.Proof = proof
+		read.Proof = nil
+		if granted {
+			read.Proof = &proof
+		}
 	}
 	reply, err := replyFor(read, request.Challenge)
 	if err != nil {

@@ -25,28 +25,29 @@ type activityProofReply struct {
 	OperationID string `json:"operationId"`
 }
 
-// projectionOf encodes a complete proof for the signed reply. An incomplete
-// proof is never sent.
-func projectionOf(p *ActivityProof) (*activityProofReply, error) {
+// projectionOf encodes a complete proof for the signed reply. present is false
+// when there is no proof to send, and an incomplete proof is never sent.
+func projectionOf(p *ActivityProof) (projection activityProofReply, present bool, err error) {
 	if p == nil {
-		return nil, nil
+		return activityProofReply{}, false, nil
 	}
 	if p.ExerciseID == "" || p.OperationID == "" {
-		return nil, errWorkerAuthority
+		return activityProofReply{}, false, errWorkerAuthority
 	}
-	return &activityProofReply{ExerciseID: p.ExerciseID, OperationID: p.OperationID}, nil
+	return activityProofReply{ExerciseID: p.ExerciseID, OperationID: p.OperationID}, true, nil
 }
 
-// proof decodes a projection only after the signed reply has verified. A
-// present but incomplete projection is refused.
-func (p *activityProofReply) proof() (*ActivityProof, error) {
+// proof decodes a projection only after the signed reply has verified. present
+// is false when the reply carries no projection. A present but incomplete
+// projection is refused.
+func (p *activityProofReply) proof() (decoded ActivityProof, present bool, err error) {
 	if p == nil {
-		return nil, nil
+		return ActivityProof{}, false, nil
 	}
 	if p.ExerciseID == "" || p.OperationID == "" {
-		return nil, errWorkerAuthority
+		return ActivityProof{}, false, errWorkerAuthority
 	}
-	return &ActivityProof{ExerciseID: p.ExerciseID, OperationID: p.OperationID}, nil
+	return ActivityProof{ExerciseID: p.ExerciseID, OperationID: p.OperationID}, true, nil
 }
 
 // bindsActivity reports whether an approved identity names exactly the spot
@@ -65,30 +66,31 @@ func (b SpotBinding) bindsActivity(key Key, id ActivityIdentity) bool {
 }
 
 // projectProof returns the proof a trusted, current approval grants this spot
-// binding. A missing, mismatched, expired or cancelled approval grants none,
-// and ordinary evidence stays usable. A failed trusted lookup fails the read.
+// binding. granted is false for a missing, mismatched, expired or cancelled
+// approval, which grants none, and ordinary evidence stays usable. A failed
+// trusted lookup fails the read.
 func (c *JournalController) projectProof(
 	ctx context.Context,
 	key Key,
 	b SpotBinding,
 	in Intent,
 	now time.Time,
-) (*ActivityProof, error) {
+) (proof ActivityProof, granted bool, err error) {
 	if c.cfg.Approvals == nil {
-		return nil, nil
+		return ActivityProof{}, false, nil
 	}
 	approval, ok, err := c.cfg.Approvals(ctx, key)
 	if err != nil {
-		return nil, errWorkerAuthority
+		return ActivityProof{}, false, errWorkerAuthority
 	}
 	if !ok || approval.Cancelled || in.CancelRequested || !now.Before(approval.ValidUntil) ||
 		!b.bindsActivity(key, approval.Identity) {
-		return nil, nil
+		return ActivityProof{}, false, nil
 	}
-	return &ActivityProof{
+	return ActivityProof{
 		ExerciseID:  approval.Identity.ExerciseID,
 		OperationID: approval.Identity.OperationID,
-	}, nil
+	}, true, nil
 }
 
 // ProofFromEvidence is the destination's ProofIntent. It reads only the

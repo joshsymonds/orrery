@@ -168,33 +168,38 @@ func TestFleetR9_ReviewedEvidenceCodec(t *testing.T) {
 		reply.Reviewed.Digest = digest
 	}
 	refusals := map[string]func(*testing.T, *evidenceReply){
-		"tampered-without-redigest": func(t *testing.T, r *evidenceReply) {
+		"tampered-without-redigest": func(_ *testing.T, r *evidenceReply) {
 			r.Reviewed.Permission.Deployment = "tampered"
 		},
-		"missing-digest": func(t *testing.T, r *evidenceReply) {
+		"missing-digest": func(_ *testing.T, r *evidenceReply) {
 			r.Reviewed.Digest = ""
 		},
 		"partial-revision": func(t *testing.T, r *evidenceReply) {
+			t.Helper()
 			r.Reviewed.Revision = ""
 			resign(t, r)
 		},
 		"partial-candidate": func(t *testing.T, r *evidenceReply) {
+			t.Helper()
 			r.Reviewed.Permission.Candidate = ""
 			resign(t, r)
 		},
 		"substituted-attempt": func(t *testing.T, r *evidenceReply) {
+			t.Helper()
 			r.Reviewed.Permission.Attempt = "other-attempt"
 			resign(t, r)
 		},
 		"substituted-request": func(t *testing.T, r *evidenceReply) {
+			t.Helper()
 			r.Reviewed.Permission.Request = "other-request"
 			resign(t, r)
 		},
 		"substituted-transfer": func(t *testing.T, r *evidenceReply) {
+			t.Helper()
 			r.Reviewed.Permission.Transfer = strings.Repeat("9", 64)
 			resign(t, r)
 		},
-		"missing-block-for-reviewed-work": func(t *testing.T, r *evidenceReply) {
+		"missing-block-for-reviewed-work": func(_ *testing.T, r *evidenceReply) {
 			r.Reviewed = nil
 		},
 	}
@@ -259,7 +264,7 @@ func TestFleetR9_ReviewedEvidenceStream(t *testing.T) {
 	}
 	fetch := func(read OwnerEvidence, in Intent) (OwnerEvidence, error) {
 		var served <-chan error
-		source := ControllerSource(controller, func(ctx context.Context) (EvidenceStream, error) {
+		source := ControllerSource(controller, func(_ context.Context) (EvidenceStream, error) {
 			local, remote := net.Pipe()
 			served = serve(evidencePipe{remote, peer}, read)
 			return evidencePipe{local, controller}, nil
@@ -282,5 +287,43 @@ func TestFleetR9_ReviewedEvidenceStream(t *testing.T) {
 	}
 	if got, err = fetch(ordinaryRead(c), c.ordinary); err != nil || got.Reviewed != nil {
 		t.Fatalf("ordinary read over the stream changed: %v", err)
+	}
+}
+
+// TestReviewedEvidenceWireBytesArePinned pins the exact signed encoding of the
+// reviewed block and its canonical digest. Each permission field keeps the name
+// the untagged permission has always encoded, so the bytes never change.
+func TestReviewedEvidenceWireBytesArePinned(t *testing.T) {
+	permission := ReviewedPermission{
+		Transfer:   "transfer",
+		Proof:      7,
+		Deployment: "deployment",
+		Tool:       ReviewedTool{Entry: "entry", LockSHA256: "lock", ClosureSHA256: "closure"},
+		Candidate:  "candidate",
+		Request:    "request",
+		Attempt:    "attempt",
+		Reporter:   "reporter",
+		Selection:  "selection",
+		Outputs:    "outputs",
+	}
+	const encodedPermission = `{"Transfer":"transfer","Proof":7,"Deployment":"deployment",` +
+		`"Tool":{"Entry":"entry","LockSHA256":"lock","ClosureSHA256":"closure"},` +
+		`"Candidate":"candidate","Request":"request","Attempt":"attempt","Reporter":"reporter",` +
+		`"Selection":"selection","Outputs":"outputs"}`
+	evidence, err := newReviewedEvidence(permission, "revision")
+	if err != nil {
+		t.Fatalf("seal reviewed evidence: %v", err)
+	}
+	wire, err := json.Marshal(evidence)
+	if err != nil {
+		t.Fatalf("encode reviewed evidence: %v", err)
+	}
+	want := `{"permission":` + encodedPermission + `,"revision":"revision","digest":"` + evidence.Digest + `"}`
+	if string(wire) != want {
+		t.Fatalf("reviewed block wire bytes changed:\n got %s\nwant %s", wire, want)
+	}
+	digest := outputSHA([]byte(`["orrery-reviewed-evidence-v1",` + encodedPermission + `,"revision"]`))
+	if evidence.Digest != digest {
+		t.Fatalf("reviewed digest changed: got %s want %s", evidence.Digest, digest)
 	}
 }
