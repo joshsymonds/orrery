@@ -86,7 +86,14 @@ type dispatchFixture struct {
 
 func newDispatchFixture(t *testing.T) *dispatchFixture {
 	t.Helper()
-	f := managedFence("request", 1, "worker")
+	return newDispatchFixtureFor(t, "request")
+}
+
+// newDispatchFixtureFor issues the fixture's fleet ruling under requestID, so a caller whose gate binds a Warden request
+// other than the default can build the ruling from that request at creation.
+func newDispatchFixtureFor(t *testing.T, requestID string) *dispatchFixture {
+	t.Helper()
+	f := managedFence(requestID, 1, "worker")
 	origin := &fv.FleetMachine{MachineId: "origin", Incarnation: "boot-a"}
 	argv := []string{"work", "", "two words"}
 	use := fleet.Use{

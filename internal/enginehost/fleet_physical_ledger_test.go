@@ -99,9 +99,8 @@ func TestPhysicalLedgerCheckpoint(t *testing.T) {
 		if err != nil {
 			t.Fatalf("proof check: %v", err)
 		}
-		x := newDispatchFixture(t)
-		// The ledger's warden request is the proof's own identity, so the fleet ruling the gate holds must be issued under it.
-		// The dispatch fixture is issued under its own request; until it is built from the reserved request, the gate refuses.
+		// The ledger's warden request is the proof's own identity, so the fleet ruling the gate holds is issued under it.
+		x := newDispatchFixtureFor(t, res.Work.WardenRequest)
 		if got := x.work.Reservation.Use.Attempt.RequestID; got != res.Work.WardenRequest {
 			t.Fatalf("fleet ruling issued for request %q, want the ledger's warden request %q", got, res.Work.WardenRequest)
 		}
