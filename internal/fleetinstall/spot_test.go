@@ -54,6 +54,9 @@ type custodyRig struct {
 	observation                           fleet.CapacityObservation
 	state, root, home, executable, helper string
 	revoked                               chan struct{}
+	// claim, when set, makes the destination a claimed spot site built from
+	// this rig's own intent instead of the plain rig Site.
+	claim *fleetinstall.SpotClaim
 }
 
 func (r *custodyRig) Now() time.Time                            { return r.reader.Now() }
@@ -245,6 +248,12 @@ func (r *custodyRig) recover(t *testing.T, route *fleetinstall.SpotRoute) contex
 	custodyOK(t, err)
 	root := filepath.Join(r.home, ".local/state/orrery/fleet-owner")
 	custodyOK(t, os.MkdirAll(root, 0700))
+	site := fleettransport.Authority(r)
+	if r.claim != nil {
+		claimed, siteErr := fleetinstall.SyntheticSpotSite(root, r.binding.Snapshot(), measured, *r.claim)
+		custodyOK(t, siteErr)
+		site = claimed
+	}
 	// A session can finish its signed reply after the owner lock is released.
 	signer := r.signer
 	proof := fleettransport.SpotProof{
@@ -272,7 +281,7 @@ func (r *custodyRig) recover(t *testing.T, route *fleetinstall.SpotRoute) contex
 		}
 		_, bootstrapErr := fleetinstall.BootstrapSpot(
 			life,
-			fleetinstall.LocalServices{Root: root, Clock: r, Site: r, Measure: measured, Probe: measured},
+			fleetinstall.LocalServices{Root: root, Clock: r, Site: site, Measure: measured, Probe: measured},
 			fleettransport.SpotDestination{
 				Binding: r.binding,
 				Live:    proof,
