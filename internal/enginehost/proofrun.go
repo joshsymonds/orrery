@@ -54,7 +54,7 @@ type ProofCoordinator struct {
 	Ledger   ProofRunLedger
 	writes   sync.Mutex
 	drivers  sync.Mutex
-	active   map[proof.Fence]context.CancelFunc
+	active   map[proof.Fence]*proofDrive
 }
 
 var _ proof.Coordinator = (*ProofCoordinator)(nil)
@@ -193,19 +193,55 @@ func (h *ProofCoordinator) Resume(ctx context.Context, auth proof.RunAuthority) 
 	return errors.Join(errs...)
 }
 
-func (h *ProofCoordinator) drive(ctx context.Context, auth proof.RunAuthority, fence proof.Fence) error {
-	h.drivers.Lock()
-	if h.active == nil {
-		h.active = make(map[proof.Fence]context.CancelFunc)
-	}
-	if h.active[fence] != nil {
-		h.drivers.Unlock()
+type proofDrive struct {
+	stage  proof.StageKey
+	actor  string
+	cancel context.CancelFunc
+	done   chan struct{}
+	err    error
+}
+
+// When a gate re-enters its own stage while startup recovery is driving it,
+// delivery must finish before the gate inspects progress. Independent callers
+// still coalesce without receiving another principal's result.
+func (d *proofDrive) join(ctx context.Context, auth proof.RunAuthority) error {
+	if d.stage.Stage == "" || d.stage != auth.Access.Stage || d.actor != auth.Access.Principal.ID {
 		return nil
 	}
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("wait for proof delivery: %w", ctx.Err())
+	case <-d.done:
+		return d.err
+	}
+}
+
+func (h *ProofCoordinator) drive(ctx context.Context, auth proof.RunAuthority, fence proof.Fence) (driveErr error) {
+	h.drivers.Lock()
+	if h.active == nil {
+		h.active = make(map[proof.Fence]*proofDrive)
+	}
+	if running := h.active[fence]; running != nil {
+		h.drivers.Unlock()
+		return running.join(ctx, auth)
+	}
 	ctx, cancel := context.WithCancel(ctx)
-	h.active[fence] = cancel
+	current := &proofDrive{
+		stage:  auth.Access.Stage,
+		actor:  auth.Access.Principal.ID,
+		cancel: cancel,
+		done:   make(chan struct{}),
+	}
+	h.active[fence] = current
 	h.drivers.Unlock()
-	defer func() { cancel(); h.drivers.Lock(); delete(h.active, fence); h.drivers.Unlock() }()
+	defer func() {
+		cancel()
+		h.drivers.Lock()
+		delete(h.active, fence)
+		current.err = driveErr
+		close(current.done)
+		h.drivers.Unlock()
+	}()
 	driver := runDriver{host: h, auth: auth, work: proof.RunWork{Fence: fence}}
 	if err := driver.refresh(ctx); err != nil {
 		return err

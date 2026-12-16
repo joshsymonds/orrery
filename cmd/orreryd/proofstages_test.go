@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,11 +11,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 
+	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/interpret"
@@ -36,6 +39,14 @@ func (r activationRepository) ReadProofBlob(
 }
 
 func proofProductionFixture(t *testing.T) (*productionStages, *proof.Pin, *proof.StagePin, proof.StagePolicy) {
+	t.Helper()
+	return productionFixtureWithPolicy(t, "")
+}
+
+func productionFixtureWithPolicy(
+	t *testing.T,
+	policyText string,
+) (*productionStages, *proof.Pin, *proof.StagePin, proof.StagePolicy) {
 	t.Helper()
 	st, getenv := openLimitStore(t)
 	writeRoutingFile(
@@ -64,6 +75,9 @@ func proofProductionFixture(t *testing.T) (*productionStages, *proof.Pin, *proof
 		data, err := os.ReadFile(filepath.Join("../..", path))
 		if err != nil {
 			t.Fatal(err)
+		}
+		if path == proof.StagePolicyPath && policyText != "" {
+			data = []byte(policyText)
 		}
 		writeRoutingFile(t, filepath.Join(repo, path), string(data))
 	}
@@ -1120,5 +1134,166 @@ func TestUpgradeWriterGateResolution(t *testing.T) {
 	baseline, err := p.ResolveTaskProof(ctx, req)
 	if err != nil || !baseline.Unbound {
 		t.Fatal("changed existing evidence", baseline, err)
+	}
+}
+
+// Keep the real reviewed declaration and bind one writer obligation for the
+// scripted verifier. The earlier baseline was refused before send_back.
+func TestProductionWriterGateReadoption(t *testing.T) {
+	b := missingBaseline(t, baselineSetup{moveBase: true, writerPolicy: `version = 1
+[[bindings]]
+stage = "task-baseline"
+scope = {required=true, phases=["red"]}
+[[bindings]]
+stage = "task-gate"
+gate = "check"
+scope = {required=true, phases=["claim"]}
+[[bindings]]
+stage = "release"
+scope = {required=true, phases=["check", "check-changed", "shared-input", "green"]}
+`})
+	ctx := t.Context()
+	gate := *b.build.gate
+	plan, err := b.ResolveTaskProof(ctx, gate)
+	if err != nil || plan.Unbound || len(plan.Obligations) != 1 {
+		t.Fatalf("writer binding: %+v, %v", plan, err)
+	}
+	repo := plan.Spec.Repository
+	writeRoutingFile(t, filepath.Join(repo, "solution"), "changed")
+	buildWiringGit(t, repo, "add", "solution")
+	buildWiringGit(t, repo, "commit", "-qm", "writer")
+	head := buildWiringGit(t, repo, "rev-parse", "HEAD")
+	data, err := json.Marshal(gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := store.StepAdd{
+		ID:         gate.Step,
+		Epic:       gate.Change,
+		Task:       gate.Task,
+		Revision:   gate.Base,
+		Host:       plan.Spec.Host,
+		Workspace:  repo,
+		Unjudged:   true,
+		Owned:      []string{"solution"},
+		DoneValue:  "done",
+		Schema:     `{"type":"object","properties":{"status":{"type":"string"},"commit":{"type":"string"}},"required":["status","commit"]}`,
+		GateName:   gate.Gate,
+		GateSource: "task-proof-v1:" + string(data),
+	}
+	loop := store.StepLoop{ID: gate.Step, Stage: store.StepStageChecks, StageFrom: routingNow()}
+	if err = b.st.ApplyEngine(ctx, []store.EngineOp{step, loop}, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	gate.Candidate, gate.Round = head, 1
+	beforeRestart, interrupt := context.WithCancel(ctx)
+	defer interrupt()
+	services := &b.driver.Runs.Services
+	selections := 0
+	services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+		if j.Request.GetRequest().GetSelection() != nil {
+			selections++
+			if historyErr := writerSelectionHistory(ctx, b, plan.Authority.Access); historyErr != nil {
+				t.Error(historyErr)
+				return nil, historyErr
+			}
+			if selections == 1 {
+				interrupt()
+				return nil, ctx.Err()
+			}
+		}
+		return b.activationPlacement.Decide(ctx, j)
+	})
+	// Enter through the live writer's actual binding. Registration survives
+	// interruption and must be usable by the restored loop.
+	plan, err = b.build.stages.TaskPlan(ctx, gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.build.stages.RequireTaskProof(
+		beforeRestart,
+		gate,
+		plan,
+	); !errors.Is(err, context.Canceled) ||
+		b.launches != 1 {
+		t.Fatalf("expected interrupted gate before launch, got %v, launches %d", err, b.launches)
+	}
+	stale := gate
+	stale.Generation++
+	if _, err = b.build.stages.RequireTaskProof(ctx, stale, plan); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("registered stale gate: %v", err)
+	}
+	b.driver.Runs.Services.Executor = b.activationPlacement
+	b.driver.Runs.Services.Application = enginehost.ProofApplicability{
+		Store:    b.st,
+		Resolver: b.activationPlacement,
+		Model:    b.activationPlacement,
+	}
+	t.Run("restored writer", func(t *testing.T) {
+		row := readoptWriter(t, b.host.steps, gate.Step, head)
+		if !enginehost.TaskGateProved(row, head) || enginehost.TaskGateProved(row, gate.Base) || b.launches != 2 ||
+			selections != 2 {
+			t.Fatalf("restored gate, launches %d, checks %+v reason %s", b.launches, row.Checks, row.Reason)
+		}
+	})
+}
+
+func writerSelectionHistory(ctx context.Context, b *baselineFixture, access proof.Access) error {
+	role, err := proof.BuildContext(ctx, b.st, access, "proof judge",
+		&v1.ProofsGetRequest{Version: proof.Version, Root: &v1.ProofsGetRequest_Change{Change: b.change}})
+	if err != nil {
+		return fmt.Errorf("judge context: %w", err)
+	}
+	page, err := role.Page(ctx, "history", "", "")
+	if err != nil {
+		return fmt.Errorf("selection history: %w", err)
+	}
+	entries := page.GetContext().GetEntries()
+	if len(entries) != 1 || entries[0].GetHistory().GetObservationId() == "" ||
+		entries[0].Availability != v1.ProofRecord_OUTCOME_SUCCEEDED ||
+		!strings.Contains(entries[0].Reason, b.build.gate.Base) {
+		return fmt.Errorf("expected recorded baseline at the moved base, got %v", entries)
+	}
+	return nil
+}
+
+type writerAdopter struct {
+	id       string
+	observer enginehost.StepObserver
+}
+
+func (a *writerAdopter) ExpectStep(id string, observer enginehost.StepObserver) {
+	if id == a.id {
+		a.observer = observer
+	}
+}
+
+func (a *writerAdopter) StepLive(id string) bool { return a.id == id }
+
+func readoptWriter(t *testing.T, steps *enginehost.Steps, id, head string) store.StepRow {
+	t.Helper()
+	ctx := t.Context()
+	a := &writerAdopter{id: id}
+	if err := steps.Readopt(ctx, a); err != nil || a.observer == nil {
+		t.Fatalf("readopt writer: %v", err)
+	}
+	sub, err := steps.Subscribe(ctx, []string{id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Close()
+	if err = steps.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.observer.Return(
+		session.TurnEnded{StructuredOutput: json.RawMessage(fmt.Sprintf(`{"status":"done","commit":%q}`, head))},
+	)
+	select {
+	case <-sub.Ready():
+		return sub.Take()[0]
+	case <-time.After(15 * time.Second):
+		row, statusErr := steps.Status(ctx, id)
+		t.Fatalf("writer did not finish: %+v, %v", row.Checks, statusErr)
+		return store.StepRow{}
 	}
 }

@@ -171,7 +171,6 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		gateLimit:  row.GateLimit,
 		gateName:   row.GateName,
 		gateSource: row.GateSource,
-		taskStages: s.taskStages,
 		pools:      s.pools,
 		environ:    s.environ,
 		prompt:     row.Prompt,
@@ -230,6 +229,13 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 func (s *Steps) readoptHostState(row store.StepRow, host hostexec.Host) func(context.Context) (stepHostState, error) {
 	return func(ctx context.Context) (stepHostState, error) {
 		var state stepHostState
+		if HasTaskProofGate(row) && s.taskStages != nil {
+			stages, err := s.taskStages(ctx)
+			if err != nil {
+				return stepHostState{}, fmt.Errorf("task gate of step %s: %w", row.ID, err)
+			}
+			state.taskStages = stages
+		}
 		if len(row.Gate) > 0 {
 			grant, err := stepGrant(ctx, row.Host, host, row.Workspace, row.GateName, row.Gate,
 				storedGrantNeeds(s.pools, row.GateNeeds), stepGetenv(s.environ))

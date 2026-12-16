@@ -279,7 +279,7 @@ type StepEscalation struct {
 // GateTriage rules on each failed gate of a writing step started with TriageGate (see stepRun.triageGate). A nil
 // GateTriage asks none.
 type StepsConfig struct {
-	TaskStages   ProofStages
+	TaskStages   func(context.Context) (ProofStages, error)
 	Sessions     stepSessions
 	Store        StepStore
 	Writer       *Writer
@@ -343,7 +343,7 @@ type StepAdopter interface {
 // refused until the first returns. stored is the StepsConfig Stored callback, epicWake is the StepsConfig EpicWake
 // callback, and subs holds each subscription Subscribe registered and Close has not removed.
 type Steps struct {
-	taskStages   ProofStages
+	taskStages   func(context.Context) (ProofStages, error)
 	sessions     stepSessions
 	store        StepStore
 	writer       *Writer

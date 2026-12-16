@@ -405,16 +405,46 @@ func (g *proofGraph) physical(ctx context.Context, attempt *v1.ProofRecord_Attem
 	if err := g.measuredRun(ctx, attempt, &physical); err != nil {
 		return physical, err
 	}
-	if err := g.instrument(ctx, attempt, &physical); err != nil {
-		return physical, err
+	err := g.checkInstruments(ctx, attempt, &physical)
+	return physical, err
+}
+
+func (g *proofGraph) checkInstruments(
+	ctx context.Context,
+	attempt *v1.ProofRecord_Attempt,
+	physical *physicalProof,
+) error {
+	if err := g.instrument(ctx, attempt, physical); err != nil {
+		return err
 	}
-	if err := g.nodeCheck(ctx, attempt, &physical); err != nil {
-		return physical, err
+	if err := g.nodeCheck(ctx, attempt, physical); err != nil {
+		return err
 	}
-	return physical, g.warden(ctx, attempt)
+	return g.warden(ctx, attempt)
 }
 
 func (g *proofGraph) measuredRun(ctx context.Context, attempt *v1.ProofRecord_Attempt, physical *physicalProof) error {
+	if err := g.recordedRun(ctx, attempt, physical); err != nil || attempt.Run == "" {
+		return err
+	}
+	run := physical.run
+	for _, consumer := range attempt.Consumers {
+		if g.owner != nil && attempt.Capture != "" {
+			if ownerErr := g.stageRunOwner(ctx, attempt, consumer, run); ownerErr != nil {
+				return ownerErr
+			}
+			continue
+		}
+		if runOwnerErr := g.runOwner(ctx, consumer, run); runOwnerErr != nil {
+			return runOwnerErr
+		}
+	}
+	return nil
+}
+
+// recordedRun checks the original measurement's identity. Only measuredRun
+// also establishes whether today's receiver owns it.
+func (g *proofGraph) recordedRun(ctx context.Context, attempt *v1.ProofRecord_Attempt, physical *physicalProof) error {
 	if attempt.Run == "" {
 		return nil
 	}
@@ -427,17 +457,6 @@ func (g *proofGraph) measuredRun(ctx context.Context, attempt *v1.ProofRecord_At
 	}
 	if attempt.Capture == "" && !slices.Equal(run.Spec.Capture, g.nodes[attempt.ManifestId].GetManifest().Argv) {
 		return proof.ErrIntegrity
-	}
-	for _, consumer := range attempt.Consumers {
-		if g.owner != nil && attempt.Capture != "" {
-			if ownerErr := g.stageRunOwner(ctx, attempt, consumer, run); ownerErr != nil {
-				return ownerErr
-			}
-			continue
-		}
-		if runOwnerErr := g.runOwner(ctx, consumer, run); runOwnerErr != nil {
-			return runOwnerErr
-		}
 	}
 	physical.run = run
 	physical.captured = (run.State == runEnded || run.State == runJudging) && run.NotCaptured == ""

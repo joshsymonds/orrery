@@ -54,6 +54,7 @@ type baselineBuild struct {
 	st     *store.Store
 	starts []string
 	steps  []string
+	stages enginehost.ProofStages
 	gate   *enginehost.TaskProofRequest
 	stale  bool
 }
@@ -61,6 +62,7 @@ type baselineBuild struct {
 func (f *baselineBuild) Start(_ context.Context, start enginehost.StepStart) (string, error) {
 	f.steps = append(f.steps, start.ID)
 	f.gate = start.ProofGate
+	f.stages = start.TaskStages
 	return start.ID, nil
 }
 
@@ -118,12 +120,13 @@ type baselineFixture struct {
 type baselineSetup struct {
 	moveBase        bool
 	additionalProof bool
+	writerPolicy    string
 }
 
 func newBaselineFixture(t *testing.T, setup baselineSetup) *baselineFixture {
 	t.Helper()
 	ctx := t.Context()
-	p, pin, stages, _ := proofProductionFixture(t)
+	p, pin, stages, _ := productionFixtureWithPolicy(t, setup.writerPolicy)
 	// Drive the isolated change exclusively through the passes below.
 	p.host.stopFlow()
 	<-p.host.flowDone
@@ -323,14 +326,15 @@ func (r *baselineRefusal) Launch(
 }
 
 func TestProductionTaskBaselineMissingApplicabilityWakesPlanner(t *testing.T) {
-	t.Run("same base", func(t *testing.T) { missingBaseline(t, false) })
-	t.Run("moved base", func(t *testing.T) { missingBaseline(t, true) })
+	t.Run("same base", func(t *testing.T) { missingBaseline(t, baselineSetup{}) })
+	t.Run("moved base", func(t *testing.T) { missingBaseline(t, baselineSetup{moveBase: true}) })
 }
 
-func missingBaseline(t *testing.T, moved bool) {
+func missingBaseline(t *testing.T, setup baselineSetup) *baselineFixture {
 	t.Helper()
 	ctx := t.Context()
-	b := newBaselineFixture(t, baselineSetup{moveBase: moved})
+	moved := setup.moveBase
+	b := newBaselineFixture(t, setup)
 	refusal := &baselineRefusal{activationPlacement: b.activationPlacement}
 	services := &b.driver.Runs.Services
 	services.Executor = refusal
@@ -385,7 +389,7 @@ func missingBaseline(t *testing.T, moved bool) {
 	}
 	if moved {
 		b.resumeWriter(t, turn.Seq, task)
-		return
+		return b
 	}
 	services.Application = enginehost.ProofApplicability{
 		Store:    b.st,
@@ -404,6 +408,7 @@ func missingBaseline(t *testing.T, moved bool) {
 	if b.launches != 2 || retried.Build.RedRun != b.build.starts[1] || len(b.build.steps) != 1 {
 		t.Fatalf("retry did not remeasure and start a writer: %+v", retried.Build)
 	}
+	return b
 }
 
 // The planner decides how to recover. Script the supported send_back action

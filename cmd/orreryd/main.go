@@ -1159,6 +1159,7 @@ func shutdownServe(
 type sessionHost struct {
 	proofRuns   *enginehost.ProofCoordinator
 	proofStages *productionStages
+	proofReady  chan struct{}
 	// intervals is the clock the grants broker reads its intervals from (see startBroker), nil for the wall clock.
 	intervals clock.Clock
 	// environ is the base environment the grants broker's member commands start from (see startBroker), nil for the
@@ -1469,6 +1470,8 @@ func startSessions(
 			EventWake: host.callerEvents.Wake, Hosts: holderHosts(remotes),
 			LossJudge: enginehost.NewLossJudge(haiku), HostLoad: hostLoadOf(remotes),
 		})
+		// The proof receiver is ready before any steps are built, so the steps the fleet starts see it (see proofstages.go).
+		host.proofReady = make(chan struct{})
 		// A configured relay activates the fleet in place of the legacy broker, which builds its own checks and steps. A
 		// failed activation fails the start, and nothing falls back to the legacy broker (see startFleetService).
 		if err := host.startFleetService(
@@ -1498,6 +1501,7 @@ func startSessions(
 		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
 		evidence = host.evidence
 		host.installProofStages(st, host.passHosts, getenv)
+		close(host.proofReady)
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
 			planner.NewResolver(baseEnviron(opts.environ), host.passHosts),
@@ -2446,6 +2450,7 @@ func (h *sessionHost) newSteps(
 		Haiku:        haiku,
 		GateStateDir: filepath.Join(stateDir, "gates"),
 		GateScope:    opts.holderScope,
+		TaskStages:   h.writerStages,
 		ReadoptCheck: readoptCheck(st, resolver, hosts),
 		ReadoptGate:  readoptGate(st),
 		JudgeBar:     enginehost.GathererJudgeBar(st),

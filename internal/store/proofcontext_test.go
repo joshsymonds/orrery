@@ -204,3 +204,21 @@ func TestProofJudgeSnapshot(t *testing.T) {
 	judge.Authorizer = &traceAccess{deny: f.scope.Change}
 	f.deny(t, judge, q, proof.ErrForbidden)
 }
+
+func TestHistorySurvivesReplacedTaskSlot(t *testing.T) {
+	f, _ := traceStore(t)
+	run := f.physical(t, "old", f.primary)
+	f.append(t, f.submission("history", 0, append(f.definitions(t), run...)...))
+	proofExec(t, f.store, "UPDATE epic_tasks SET attempt=2 WHERE epic=?", f.scope.Change)
+	req := f.root()
+	req.Selector = &v1.ProofsGetRequest_Context{Context: &v1.ProofsGetRequest_ContextSelector{Section: "history"}}
+	entries := f.read(t, req).GetContext().GetEntries()
+	if len(entries) != 1 || entries[0].GetHistory().GetCost() == nil ||
+		entries[0].GetHistory().GetCost().UsdMicros == nil ||
+		entries[0].GetConsumer().GetTaskTry() != 1 {
+		t.Fatalf("lost the original attempt or its measured zero: %v", entries)
+	}
+	f.deny(t, (&traceAccess{deny: f.scope.Change}).access(), req, proof.ErrForbidden)
+	req.GetContext().Section = "gates"
+	f.deny(t, new(traceAccess).access(), req, proof.ErrStale)
+}
