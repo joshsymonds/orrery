@@ -19,7 +19,9 @@ import (
 )
 
 // isoPolicySecrets is the policy redaction list every reviewed test runs under.
-var isoPolicySecrets = [][]byte{[]byte("ambient-credential-canary")}
+func isoPolicySecrets() [][]byte {
+	return [][]byte{[]byte("ambient-credential-canary")}
+}
 
 // isoRecipe is the approved logical recipe on the wire. isoRecipeAt is the
 // same recipe as the reporter reads it on private stdin: absolute sandbox paths.
@@ -281,7 +283,7 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 		if stderr.String() != "diagnostic-only" {
 			t.Fatalf("diagnostics carry more than the reporter's diagnostic: %q", stderr.String())
 		}
-		files, err := collectReviewed(rc.installed, rc.binding, isoResult(t, capture), isoPolicySecrets)
+		files, err := collectReviewed(rc.installed, rc.binding, isoResult(t, capture), isoPolicySecrets())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -502,7 +504,7 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 				}
 			})
 		}
-		if _, err := collectReviewed(rc.installed, rc.binding, isoResult(t, capture), isoPolicySecrets); err != nil {
+		if _, err := collectReviewed(rc.installed, rc.binding, isoResult(t, capture), isoPolicySecrets()); err != nil {
 			t.Fatalf("clean collection refused: %v", err)
 		}
 		if _, err := isoSink(t, 4).Write([]byte("12345")); err == nil {
