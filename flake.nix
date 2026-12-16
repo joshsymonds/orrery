@@ -59,6 +59,8 @@
             src = ./.;
             go = pkgs.go_1_27;
             vendorHash = "sha256-GXDo6y9XxKm4d3RPPsQpFvxxQwesUPXahaTpP4j9BUg=";
+            # Only the package builds the page. Vendoring runs without Mermaid or the web toolchain.
+            overrideModAttrs = _: { preBuild = ""; };
             subPackages = [
               "cmd/orrery"
               "cmd/orreryd"
