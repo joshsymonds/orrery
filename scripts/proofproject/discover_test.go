@@ -372,7 +372,10 @@ func TestChangedPathsInventory(t *testing.T) {
 	t.Run("empty diff between identical trees", func(t *testing.T) {
 		m := fixtureRepo(t).discover(t, selectedRecipe).Manifest
 		in := changed(t, m)
-		if in.State != v1.ProofRecord_OUTCOME_SUCCEEDED || in.Sha256 != digest("") ||
+		// internal/proof excludesCandidate accepts a selection basis only when its
+		// Sha256 is the digest of its Identity, so the measured empty set must
+		// hash its nonempty identity.
+		if in.State != v1.ProofRecord_OUTCOME_SUCCEEDED || in.Sha256 != digest(in.Identity) ||
 			in.Identity == "" || fs.ValidPath(in.Identity) {
 			t.Fatalf("empty changed paths: %+v", in)
 		}

@@ -107,6 +107,18 @@ An optional input manifest can supply `requested_overlays` and must include
 the requested members in coverage. Actual overlays are ordered by path,
 with operation `write` or `delete` and Go file mode strings for writes.
 
+A selection basis has an identity and a `sha256` that is the SHA-256 of that
+identity's exact string. `internal/proof` checks this for every selection basis
+when it excludes a reader, so a basis that breaks it cannot exclude anything.
+Revisions use the commit ID. The changed paths identity is the NUL-joined list
+of paths. A measured empty set uses the marker `/no changed paths`, which
+starts with `/` and so is not a legal path. Discovery hashes the marker like
+any other identity, so an identical tree passes the check. An unavailable
+diff leaves identity and hash empty and stays a gap. `not applicable` is
+hashed the same way when a reader is excluded. Sources and environment entries
+are not selection bases. A source's identity is its mode and content hash, so
+its `sha256` is the content hash alone and not the hash of its identity.
+
 The digest covers deterministic protobuf bytes with digest unset. Inputs
 include the reviewed pin and resolved expectations by hash, candidate files
 including the declaration, configuration and locks, tool versions, selected
