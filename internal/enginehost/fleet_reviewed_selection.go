@@ -27,7 +27,7 @@ func (p ReviewedProducer) selection(ctx context.Context, check *physicalCheck) (
 		!slices.Equal(exchange.req.Manifest.GetArgv(), live.Source.Inputs.Actual.GetArgv()) {
 		return ReviewedSelector{}, ErrReviewedSubstitution
 	}
-	manifest, err := reviewedManifest(live)
+	manifest, err := reviewedWorkManifestDigest(live)
 	if err != nil {
 		return ReviewedSelector{}, err
 	}

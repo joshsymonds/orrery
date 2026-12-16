@@ -68,7 +68,7 @@ func (x *reopenFixture) reserved(t *testing.T) ReviewedSelector {
 	if err != nil {
 		t.Fatalf("observe reserved proof: %v", err)
 	}
-	manifest, err := reviewedManifest(work)
+	manifest, err := reviewedWorkManifestDigest(work)
 	if err != nil {
 		t.Fatal(err)
 	}
