@@ -132,6 +132,25 @@ async function readers(page: Page, capture: Capture, mode: string) {
   await search.waitFor({ state: "hidden" });
   await select(second);
   capture.assert(name("overlay and IME"), (await capture.service.calls(interruptMethod)).length === baseline);
+  // Exercise actual copy and paste inside the disposable browser/compositor.
+  const code = "  echo 'Orrery'\necho ✓";
+  const source = "**" + mode + " sample**\n\n~~~sh\n" + code + "\n~~~";
+  await capture.service.stream(second, source);
+  const reply = page.locator(".reply:visible").filter({hasText:mode + " sample"}).last();
+  const draft = page.locator(composer);
+  const prior = await draft.inputValue();
+  for (const [label, expected] of [["Copy response", source], ["Copy code", code]]) {
+    const button = reply.locator('button.copy-source').nth(label === "Copy response" ? 0 : 1);
+    await button.click();
+    await button.and(page.locator('[aria-label="Copied"],[aria-label="Copy failed"]')).waitFor();
+    const status = await button.getAttribute("aria-label");
+    console.log(mode, label, status);
+    if (status !== "Copied") throw Error("Copy feedback");
+    await draft.fill("");
+    await page.keyboard.press("Control+v");
+    await page.waitForFunction(value => (document.activeElement as HTMLTextAreaElement)?.value === value, expected);
+  }
+  await draft.fill(prior);
   await escape(page, capture, name("interrupt"), second);
 }
 
