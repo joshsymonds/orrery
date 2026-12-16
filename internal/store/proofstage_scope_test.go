@@ -251,6 +251,31 @@ func TestStageRunAuthoritiesSweepKeepsDelivery(t *testing.T) {
 	}
 }
 
+// TestStageRunAuthoritiesSweepRejectsCorruptTarget keeps the sweep's integrity checks on the stage it reads: a corrupt
+// activation identity or a corrupt pin of a Change that holds a stage run fails the whole sweep.
+func TestStageRunAuthoritiesSweepRejectsCorruptTarget(t *testing.T) {
+	for _, tc := range []struct {
+		name, statement string
+	}{
+		{"activation identity", "UPDATE proof_activations SET identity_json='{' WHERE activation_key=?"},
+		{"pin", "UPDATE proof_pins SET pin_json='{' WHERE change_id=?"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			f, key, _ := reservedStageRun(t)
+			if tc.name == "pin" {
+				proofExec(t, f.store, "DROP TRIGGER proof_pins_update")
+				proofExec(t, f.store, tc.statement, f.scope.Change)
+			} else {
+				proofExec(t, f.store, tc.statement, key.Activation.Key())
+			}
+			if _, err := f.store.StageRunAuthorities(ctx); !errors.Is(err, proof.ErrIntegrity) {
+				t.Fatalf("sweep over a corrupt %s: %v", tc.name, err)
+			}
+		})
+	}
+}
+
 func mustActivationRuns(t *testing.T, f traceFixture, key proof.StageKey) []proof.RunAuthority {
 	t.Helper()
 	list, err := f.store.ActivationRunAuthorities(t.Context(), key.Activation)
@@ -261,26 +286,29 @@ func mustActivationRuns(t *testing.T, f traceFixture, key proof.StageKey) []proo
 }
 
 // TestStageRunAuthoritiesPlan pins how the lookups reach the reservations. The scoped lookups seek the recovery index.
-// The startup sweep discovers its owners by a covering scan of that index, which holds no reservation text, and then
-// reads each owning change's activations by their change.
+// The startup sweep discovers its owners with one scan of that index, which parses no reservation: its expressions
+// are the index's own. The scan reads each run's source to find its Change, so it is not covering, and no other scan
+// of a reservation table is allowed. Each owning change's activations are then read by their change.
 func TestStageRunAuthoritiesPlan(t *testing.T) {
 	t.Parallel()
 	s := openWriterAt(t, t.TempDir()+"/plan.db")
 	for _, tc := range []struct {
 		name, query string
 		want        []string
+		// scan is the only scan the query may make, empty for the covering scan the scoped lookups allow.
+		scan string
 	}{
-		{"activation", activationOwnerQuery, []string{"SEARCH a USING PRIMARY KEY (activation_key=?)"}},
+		{"activation", activationOwnerQuery, []string{"SEARCH a USING PRIMARY KEY (activation_key=?)"}, ""},
 		{"stage in isolation", stageRunsQuery(true, 1), []string{
-			"SEARCH r USING INDEX proof_runs_recovery (isolation=? AND <expr>=?)"}},
+			"SEARCH r USING INDEX proof_runs_recovery (isolation=? AND <expr>=?)"}, ""},
 		{"activation in every isolation", stageRunsQuery(false, 2), []string{
 			"SEARCH r USING INDEX proof_runs_recovery (isolation=? AND <expr>=?)",
-			"LIST SUBQUERY 1"}},
+			"LIST SUBQUERY 1"}, ""},
 		{"sweep owner groups", stageOwnerGroupsQuery, []string{
-			"SCAN r USING COVERING INDEX proof_runs_recovery"}},
+			"SCAN r USING INDEX proof_runs_recovery"}, "SCAN r USING INDEX proof_runs_recovery"},
 		{"sweep owners of a change", activeStageOwnersQuery, []string{
 			"SEARCH a USING INDEX proof_activation_change (change_id=?)",
-			"SEARCH p USING PRIMARY KEY (change_id=?)"}},
+			"SEARCH p USING PRIMARY KEY (change_id=?)"}, ""},
 	} {
 		details := planDetails(t, s.db.DB, tc.name, tc.query)
 		plan := strings.Join(details, "\n")
@@ -289,8 +317,12 @@ func TestStageRunAuthoritiesPlan(t *testing.T) {
 				t.Errorf("%s must contain %q:\n%s", tc.name, want, plan)
 			}
 		}
+		allowed := "COVERING INDEX proof_runs_recovery"
+		if tc.scan != "" {
+			allowed = tc.scan
+		}
 		for _, d := range details {
-			if strings.HasPrefix(d, "SCAN ") && !strings.Contains(d, "COVERING INDEX proof_runs_recovery") {
+			if strings.HasPrefix(d, "SCAN ") && !strings.Contains(d, allowed) {
 				t.Errorf("%s scans rather than seeks: %s\n%s", tc.name, d, plan)
 			}
 		}
