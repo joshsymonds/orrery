@@ -17,6 +17,8 @@ const (
 	// reviewedSealFile records the digest of every collected output. Its
 	// presence is the only evidence that the attempt finished and verified.
 	reviewedSealFile = "sealed.json"
+	// reviewedSinkMode is owner-only: the sink and its seal hold reporter output.
+	reviewedSinkMode fs.FileMode = 0o600
 )
 
 // reviewedSink is the supervisor-owned durable result of one reviewed attempt.
@@ -49,7 +51,7 @@ func openReviewedSink(dir string, limit int64) (*reviewedSink, error) {
 	if err != nil || info.Mode().Perm()&0o077 != 0 {
 		return nil, errIsolation
 	}
-	file, err := openInRoot(dir, reviewedSinkFile, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	file, err := openInRoot(dir, reviewedSinkFile, os.O_CREATE|os.O_EXCL|os.O_RDWR, reviewedSinkMode)
 	if err != nil {
 		return nil, errIsolation
 	}
@@ -61,14 +63,14 @@ func openReviewedSink(dir string, limit int64) (*reviewedSink, error) {
 func openInRoot(dir, name string, flag int, perm fs.FileMode) (*os.File, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open reviewed sink directory: %w", err)
 	}
 	file, err := root.OpenFile(name, flag, perm)
 	if err != nil {
 		return nil, errors.Join(err, root.Close())
 	}
-	if err := root.Close(); err != nil {
-		return nil, errors.Join(err, file.Close())
+	if closeErr := root.Close(); closeErr != nil {
+		return nil, errors.Join(closeErr, file.Close())
 	}
 	return file, nil
 }
@@ -78,7 +80,7 @@ func openInRoot(dir, name string, flag int, perm fs.FileMode) (*os.File, error) 
 func readInRoot(dir, name string) ([]byte, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open reviewed sink directory: %w", err)
 	}
 	data, err := root.ReadFile(name)
 	return data, errors.Join(err, root.Close())
@@ -134,15 +136,20 @@ func finishReviewed(
 	if err != nil {
 		return nil, err
 	}
-	if err := writeReviewedSeal(sink.dir, digestOutputs(files)); err != nil {
-		return nil, err
+	if sealErr := writeReviewedSeal(sink.dir, digestOutputs(files)); sealErr != nil {
+		return nil, sealErr
 	}
 	return files, nil
 }
 
 // reopenReviewed verifies a sealed sink without any launch. Missing, unsealed,
 // or mismatched outputs are refused, never reconstructed.
-func reopenReviewed(installed Installed, binding *ReviewedBinding, dir string, secrets [][]byte) (map[string][]byte, error) {
+func reopenReviewed(
+	installed Installed,
+	binding *ReviewedBinding,
+	dir string,
+	secrets [][]byte,
+) (map[string][]byte, error) {
 	seal, err := readReviewedSeal(dir)
 	if err != nil {
 		return nil, err
@@ -202,7 +209,7 @@ func publishDurable(dir, name string, data []byte) error {
 // the rename and the directory fsync all stay within the sink directory.
 func writeDurable(root *os.Root, name string, data []byte) error {
 	tmp := name + ".tmp"
-	file, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	file, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, reviewedSinkMode)
 	if err != nil {
 		return errReturn
 	}
