@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -634,10 +635,17 @@ type proofCleanup struct {
 }
 
 // run clears the holder, then removes the checkout and exchange. A holder that is still present keeps its checkout, so
-// removal waits for a clear that succeeded. Both steps are idempotent and bounded by clearTimeout.
+// removal waits for a clear that succeeded. The clear follows ctx, the caller's, and waits no longer than
+// fleetctl.OfflineAfter, the silence after which a host counts as offline. Both steps are idempotent, and the removal is
+// bounded by clearTimeout.
 func (c proofCleanup) run(ctx context.Context) error {
-	if err := gateClear(ctx, c.host, c.holder); err != nil {
-		return err
+	if c.holder != "" {
+		clearCtx, cancel := context.WithTimeout(ctx, fleetctl.OfflineAfter)
+		err := c.host.Clear(clearCtx, c.holder)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("enginehost: clear gate holder: %w", err)
+		}
 	}
 	return c.remove(ctx)
 }

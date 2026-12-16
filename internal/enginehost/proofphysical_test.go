@@ -11,9 +11,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
@@ -536,4 +539,103 @@ func (f *physicalFixture) RecoverableRun(
 		}
 	}
 	return proof.RunWork{}, proof.ErrStale
+}
+
+// observedAckMax is the longest a host took to acknowledge a gate clear in the live evidence: 42 s, and 24.3 s on average,
+// over 24 clears that were each taken at once.
+const observedAckMax = 42 * time.Second
+
+// clearHost is the host of the holder-clear tests. Clear runs clear, which a test shapes, and Git records that the checkout's
+// removal began. Every other method of hostexec.Host panics through the nil embedded interface.
+type clearHost struct {
+	hostexec.Host
+	clear   func(context.Context) error
+	removed bool
+}
+
+func (h *clearHost) Clear(ctx context.Context, _ string) error {
+	return h.clear(ctx)
+}
+
+func (h *clearHost) Git(context.Context, hostexec.GitCall) ([]byte, error) {
+	h.removed = true
+	return nil, nil
+}
+
+// clearCleanup is the cleanup of a holder, with no exchange, on h.
+func clearCleanup(h *clearHost) proofCleanup {
+	return proofCleanup{host: h, turns: newCaptureTurns(), repo: "repo", root: "root", holder: "holder"}
+}
+
+// TestProofCleanupClearIsBoundedByOfflineAfter: the clear of a holder waits no longer than fleetctl.OfflineAfter, the silence
+// after which a host counts as offline. A host that never answers is cut there, and the checkout is kept.
+func TestProofCleanupClearIsBoundedByOfflineAfter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var deadline time.Time
+		h := &clearHost{clear: func(ctx context.Context) error {
+			deadline, _ = ctx.Deadline()
+			<-ctx.Done()
+			return ctx.Err()
+		}}
+		start := time.Now()
+		err := clearCleanup(h).run(t.Context())
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("silent host's clear returned %v, want %v", err, context.DeadlineExceeded)
+		}
+		if got := deadline.Sub(start); got != fleetctl.OfflineAfter {
+			t.Fatalf("clear bounded by %v, want fleetctl.OfflineAfter %v", got, fleetctl.OfflineAfter)
+		}
+		if h.removed {
+			t.Fatal("checkout removed although its holder was never cleared")
+		}
+	})
+}
+
+// TestProofCleanupClearWaitsForAckPastTheClearTimeout: a host that acknowledges a clear after the 10 s clearTimeout still
+// confirms the cleanup, since the clear is bounded by fleetctl.OfflineAfter, past the 42 s the live evidence took.
+func TestProofCleanupClearWaitsForAckPastTheClearTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &clearHost{clear: func(ctx context.Context) error {
+			ack := time.NewTimer(observedAckMax)
+			defer ack.Stop()
+			select {
+			case <-ack.C:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}}
+		if err := clearCleanup(h).run(t.Context()); err != nil {
+			t.Fatalf("late acknowledgement failed the cleanup: %v", err)
+		}
+		if !h.removed {
+			t.Fatal("checkout not removed after its holder's clear was acknowledged")
+		}
+	})
+}
+
+// TestProofCleanupClearFollowsTheCallersCancel: when the caller cancels while the clear waits for the host, the clear ends
+// with the caller's cancellation at that moment, not with the bound, and the checkout is not removed.
+func TestProofCleanupClearFollowsTheCallersCancel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &clearHost{clear: func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		stop := time.AfterFunc(time.Second, cancel)
+		defer stop.Stop()
+		start := time.Now()
+		err := clearCleanup(h).run(ctx)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled cleanup returned %v, want %v", err, context.Canceled)
+		}
+		if got := time.Since(start); got != time.Second {
+			t.Fatalf("clear ended after %v, want at the caller's cancel after %v", got, time.Second)
+		}
+		if h.removed {
+			t.Fatal("checkout removed after its clear was cancelled")
+		}
+	})
 }
