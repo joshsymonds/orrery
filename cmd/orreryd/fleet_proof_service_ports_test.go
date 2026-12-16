@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -217,4 +218,29 @@ func TestFleetR12_ProofServicePorts(t *testing.T) {
 			t.Fatal("failed delivery did not isolate exercise")
 		}
 	})
+}
+
+// TestFleetR12_DefaultCompositionRefusesProofVisibly starts the controller the way the daemon does, with only the Keeper
+// that startFleetService passes, and then with the fixture's ordinary connections. Neither carries exercise ports or
+// proof authority, so proof must be refused in Unavailable with both missing inputs named, while the controller still
+// publishes and settles.
+func TestFleetR12_DefaultCompositionRefusesProofVisibly(t *testing.T) {
+	h := productionFixture(t)
+	for name, connections := range map[string]ProductionConnections{
+		"daemon-keeper-only": {Keeper: h.services.Keeper},
+		"fixture":            h.connections,
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := productionController(t.Context(), h.state, connections, h.executable)
+			if err != nil {
+				t.Fatalf("ordinary controller refused: %v", err)
+			}
+			out = awaitControllerSettled(t, out)
+			cause := out.Unavailable["proof"]
+			if out.Proof != nil || cause == nil || !errors.Is(cause, fleetproof.ErrUnavailable) ||
+				!strings.Contains(cause.Error(), "Exercise") || !strings.Contains(cause.Error(), "Authority") {
+				t.Fatalf("proof not refused visibly: proof=%v cause=%v", out.Proof != nil, cause)
+			}
+		})
+	}
 }
