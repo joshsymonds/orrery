@@ -70,39 +70,158 @@ func (o *ActivityOwner) recordPath() string { return filepath.Join(o.root, activ
 // load returns the durable lease. A record that cannot be read or parsed is
 // an error, never a missing lease.
 func (o *ActivityOwner) load() (ActivityLease, bool, error) {
-	data, err := os.ReadFile(o.recordPath())
+	data, err := readRooted(o.root, activityRecord)
 	if errors.Is(err, fs.ErrNotExist) {
 		return ActivityLease{}, false, nil
 	}
 	if err != nil {
 		return ActivityLease{}, false, fmt.Errorf("read activity record: %w", err)
 	}
-	var lease ActivityLease
-	if err := json.Unmarshal(data, &lease); err != nil {
+	var record durableLease
+	if err = json.Unmarshal(data, &record); err != nil {
 		return ActivityLease{}, false, fmt.Errorf("parse activity record: %w", err)
 	}
-	return lease, true, nil
+	return record.lease(), true, nil
+}
+
+// durableLease is the decoding shape of the durable record. The decoder matches
+// keys without regard to case, so these camel-case tags read the record's
+// PascalCase keys exactly as an untagged ActivityLease always has.
+type durableLease struct {
+	Identity   durableIdentity `json:"identity"`
+	BootID     string          `json:"bootId"`
+	Generation uint64          `json:"generation"`
+	Connection uint64          `json:"connection"`
+}
+
+type durableIdentity struct {
+	ExerciseID          string `json:"exerciseId"`
+	RequestID           string `json:"requestId"`
+	GrantID             string `json:"grantId"`
+	LeaseID             string `json:"leaseId"`
+	HolderID            string `json:"holderId"`
+	AttemptID           string `json:"attemptId"`
+	MachineID           string `json:"machineId"`
+	ProviderIncarnation string `json:"providerIncarnation"`
+	InstanceID          string `json:"instanceId"`
+	OperationID         string `json:"operationId"`
+}
+
+// lease returns the lease the decoded record names.
+// The identity conversion holds because the two structs have the same fields in
+// the same order and types; only the decoding tags differ, and conversion ignores tags.
+func (d durableLease) lease() ActivityLease {
+	return ActivityLease{
+		Identity:   ActivityIdentity(d.Identity),
+		BootID:     d.BootID,
+		Generation: d.Generation,
+		Connection: d.Connection,
+	}
+}
+
+// readRooted reads name from root through an os.Root, so a name that resolves
+// outside root, through a symbolic link, is an error and is never followed.
+func readRooted(root, name string) (data []byte, err error) {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, fmt.Errorf("open activity root: %w", err)
+	}
+	defer func() { err = errors.Join(err, dir.Close()) }()
+	data, err = dir.ReadFile(name)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", name, err)
+	}
+	return data, nil
+}
+
+// removeTemp removes a temporary file this owner created. A name already gone
+// was renamed into place, which is the expected end of a publication. Any other
+// failure is returned, so the caller sees the residue it could not clear.
+func removeTemp(name string) error {
+	if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove temporary activity file: %w", err)
+	}
+	return nil
+}
+
+// jsonField is one key and value of a JSON object, written in the order given.
+type jsonField struct {
+	key   string
+	value any
+}
+
+// jsonObject encodes fields as a JSON object in the order given. Each key and
+// value is encoded by json.Marshal, so the bytes match a struct's encoding.
+func jsonObject(fields ...jsonField) ([]byte, error) {
+	out := []byte{'{'}
+	for i, f := range fields {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		key, err := json.Marshal(f.key)
+		if err != nil {
+			return nil, fmt.Errorf("encode activity record key: %w", err)
+		}
+		value, err := json.Marshal(f.value)
+		if err != nil {
+			return nil, fmt.Errorf("encode activity record value: %w", err)
+		}
+		out = append(out, key...)
+		out = append(out, ':')
+		out = append(out, value...)
+	}
+	return append(out, '}'), nil
+}
+
+// leaseRecord encodes lease as the durable record. Its keys and their order are
+// those of the untagged json.Marshal of ActivityLease that the owner has always
+// written, so a record written before this change reads the same, and one
+// written now is the same bytes. Tags would be the other spelling, but the
+// durable names are not camel case, so the encoding is written out here.
+func leaseRecord(lease ActivityLease) ([]byte, error) {
+	id := lease.Identity
+	identity, err := jsonObject(
+		jsonField{"ExerciseID", id.ExerciseID},
+		jsonField{"RequestID", id.RequestID},
+		jsonField{"GrantID", id.GrantID},
+		jsonField{"LeaseID", id.LeaseID},
+		jsonField{"HolderID", id.HolderID},
+		jsonField{"AttemptID", id.AttemptID},
+		jsonField{"MachineID", id.MachineID},
+		jsonField{"ProviderIncarnation", id.ProviderIncarnation},
+		jsonField{"InstanceID", id.InstanceID},
+		jsonField{"OperationID", id.OperationID},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return jsonObject(
+		jsonField{"Identity", json.RawMessage(identity)},
+		jsonField{"BootID", lease.BootID},
+		jsonField{"Generation", lease.Generation},
+		jsonField{"Connection", lease.Connection},
+	)
 }
 
 // create publishes the record exclusively: a complete temporary file is linked
 // to the record path, which fails when a record already exists.
-func (o *ActivityOwner) create(lease ActivityLease) error {
-	data, err := json.Marshal(lease)
+func (o *ActivityOwner) create(lease ActivityLease) (err error) {
+	data, err := leaseRecord(lease)
 	if err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(o.root, "activity-*.tmp")
 	if err != nil {
-		return err
+		return fmt.Errorf("create activity record file: %w", err)
 	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
+	defer func() { err = errors.Join(err, removeTemp(tmp.Name())) }()
 	_, err = tmp.Write(data)
 	err = errors.Join(err, tmp.Sync(), tmp.Close())
 	if err != nil {
 		return err
 	}
-	if err := os.Link(tmp.Name(), o.recordPath()); err != nil {
-		return err
+	if err = os.Link(tmp.Name(), o.recordPath()); err != nil {
+		return fmt.Errorf("publish activity record: %w", err)
 	}
 	return o.syncRoot()
 }
@@ -110,7 +229,7 @@ func (o *ActivityOwner) create(lease ActivityLease) error {
 func (o *ActivityOwner) syncRoot() error {
 	dir, err := os.Open(filepath.Clean(o.root))
 	if err != nil {
-		return err
+		return fmt.Errorf("open activity root: %w", err)
 	}
 	return errors.Join(dir.Sync(), dir.Close())
 }
@@ -118,9 +237,8 @@ func (o *ActivityOwner) syncRoot() error {
 // nextGeneration advances the durable counter so that a generation is never
 // reused, even after the exclusion it named has been released.
 func (o *ActivityOwner) nextGeneration() (uint64, error) {
-	path := filepath.Join(o.root, activitySeq)
 	var current uint64
-	data, err := os.ReadFile(path)
+	data, err := readRooted(o.root, activitySeq)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
@@ -133,16 +251,16 @@ func (o *ActivityOwner) nextGeneration() (uint64, error) {
 	next := current + 1
 	tmp, err := os.CreateTemp(o.root, "activity-gen-*.tmp")
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("create activity generation file: %w", err)
 	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
+	defer func() { err = errors.Join(err, removeTemp(tmp.Name())) }()
 	_, err = tmp.WriteString(strconv.FormatUint(next, 10))
 	err = errors.Join(err, tmp.Sync(), tmp.Close())
 	if err != nil {
 		return 0, err
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return 0, err
+	if err = os.Rename(tmp.Name(), filepath.Join(o.root, activitySeq)); err != nil {
+		return 0, fmt.Errorf("publish activity generation: %w", err)
 	}
 	return next, o.syncRoot()
 }
@@ -156,8 +274,10 @@ func sole(view ActivityView, want ActivityIdentity, now time.Time) bool {
 }
 
 // Acquire holds exclusion for exactly want when it is the sole running identity
-// and collection is clear. It never re-issues while any exclusion is held.
-func (o *ActivityOwner) Acquire(ctx context.Context, want ActivityIdentity) (ActivityLease, error) {
+// and collection is clear. It never re-issues while any exclusion is held. A
+// non-nil error with a complete lease means the lease is held and must be
+// recovered before anything else is done with it.
+func (o *ActivityOwner) Acquire(ctx context.Context, want ActivityIdentity) (lease ActivityLease, err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if !want.Complete() {
@@ -170,8 +290,19 @@ func (o *ActivityOwner) Acquire(ctx context.Context, want ActivityIdentity) (Act
 	if err != nil {
 		return ActivityLease{}, errors.Join(ErrActivityRefused, err)
 	}
-	defer func() { _ = lock.Close() }()
-	if _, held, err := o.load(); err != nil || held {
+	defer func() {
+		cerr := lock.Close()
+		switch {
+		case cerr == nil:
+		case lease.Complete():
+			// The record was published before the lock closed, so the caller must recover it.
+			err = errors.Join(ErrActivityLost, cerr)
+		default:
+			err = errors.Join(err, cerr)
+		}
+	}()
+	_, held, err := o.load()
+	if err != nil || held {
 		return ActivityLease{}, errors.Join(ErrActivityRefused, err)
 	}
 	view, err := o.inventory.Inventory(ctx)
@@ -182,8 +313,8 @@ func (o *ActivityOwner) Acquire(ctx context.Context, want ActivityIdentity) (Act
 	if err != nil {
 		return ActivityLease{}, errors.Join(ErrActivityRefused, err)
 	}
-	lease := ActivityLease{Identity: want, BootID: o.boot, Generation: generation, Connection: o.connection}
-	if err := o.create(lease); err != nil {
+	lease = ActivityLease{Identity: want, BootID: o.boot, Generation: generation, Connection: o.connection}
+	if err = o.create(lease); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return ActivityLease{}, ErrActivityRefused
 		}
@@ -255,20 +386,33 @@ func (o *ActivityOwner) Read(ctx context.Context, lease ActivityLease) (Activity
 // The exact check and removal run under the root's exclusive custody, so no
 // independent owner instance can interleave between them; a contended Release
 // is refused and may be asked again.
-func (o *ActivityOwner) Release(_ context.Context, lease ActivityLease) error {
+func (o *ActivityOwner) Release(_ context.Context, lease ActivityLease) (err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	lock, err := lockActivity(o.root, true)
 	if err != nil {
 		return errors.Join(ErrActivityRefused, err)
 	}
-	defer func() { _ = lock.Close() }()
-	if err := o.held(lease); err != nil {
+	removed := false
+	defer func() {
+		cerr := lock.Close()
+		switch {
+		case cerr == nil:
+		case removed:
+			// The record is gone, so the caller's recovery finds nothing held.
+			err = errors.Join(ErrActivityLost, cerr)
+		default:
+			err = errors.Join(err, cerr)
+		}
+	}()
+	err = o.held(lease)
+	if err != nil {
 		return err
 	}
-	if err := os.Remove(o.recordPath()); err != nil {
+	if err = os.Remove(o.recordPath()); err != nil {
 		return errors.Join(ErrActivityLost, err)
 	}
+	removed = true
 	return o.syncRoot()
 }
 
@@ -291,7 +435,8 @@ func shareActivity(root string) (release func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	if held, err := activityExclusionHeld(root); err != nil || held {
+	held, err := activityExclusionHeld(root)
+	if err != nil || held {
 		return nil, errors.Join(ErrActivityRefused, err, lock.Close())
 	}
 	return func() { _ = lock.Close() }, nil
@@ -320,7 +465,7 @@ func lockActivity(root string, exclusive bool) (*os.File, error) {
 	if exclusive {
 		how = unix.LOCK_EX
 	}
-	if err := unix.Flock(int(file.Fd()), how|unix.LOCK_NB); err != nil {
+	if err = unix.Flock(int(file.Fd()), how|unix.LOCK_NB); err != nil {
 		return nil, errors.Join(ErrActivityRefused, err, file.Close())
 	}
 	return file, nil

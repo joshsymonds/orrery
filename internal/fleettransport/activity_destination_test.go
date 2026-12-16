@@ -60,8 +60,9 @@ func ackFrame(t *testing.T, r *supervisionRig, receipt *wire.Receipt) *wire.Fram
 	}
 }
 
-func refusedWith(replies []*wire.Frame, reason wire.Reason) bool {
-	return len(replies) == 1 && replies[0].GetRefused().GetReason() == reason
+// refusedUnresolved reports whether replies are exactly one refusal for an unresolved target.
+func refusedUnresolved(replies []*wire.Frame) bool {
+	return len(replies) == 1 && replies[0].GetRefused().GetReason() == wire.Reason_REASON_UNRESOLVED
 }
 
 // An exclusion held in the destination's own root refuses every custody request
@@ -70,8 +71,8 @@ func refusedWith(replies []*wire.Frame, reason wire.Reason) bool {
 func TestFleetR12_DestinationRefusesCustodyUnderExclusion(t *testing.T) {
 	r := newSupervision(t)
 	receipt := reachReceipt(t, r)
-	owner := newActivityOwner(t, r.cfg.PrivateRoot, "boot", 7, &fixedInventory{view: soleView(activityWant)})
-	lease, err := owner.Acquire(t.Context(), activityWant)
+	owner := newActivityOwner(t, r.cfg.PrivateRoot, "boot", 7, &fixedInventory{view: soleView(activityWant())})
+	lease, err := owner.Acquire(t.Context(), activityWant())
 	checkReturn(t, err)
 
 	gated := map[string]*wire.Frame{
@@ -82,7 +83,7 @@ func TestFleetR12_DestinationRefusesCustodyUnderExclusion(t *testing.T) {
 	}
 	for name, frame := range gated {
 		frame.Version, frame.Fence = ProtocolVersion, r.fence
-		if !refusedWith(r.send(t, frame), wire.Reason_REASON_UNRESOLVED) {
+		if !refusedUnresolved(r.send(t, frame)) {
 			t.Fatalf("%s admitted under a held exclusion", name)
 		}
 	}
@@ -106,15 +107,15 @@ func TestFleetR12_DestinationCollectionCannotStartWhileExclusionIsDecided(t *tes
 	r := newSupervision(t)
 	receipt := reachReceipt(t, r)
 	var replies []*wire.Frame
-	inv := &hookInventory{view: soleView(activityWant)}
+	inv := &hookInventory{view: soleView(activityWant())}
 	inv.hook = func() {
 		checkReturn(t, r.supervisor.Handle(t.Context(), collectFrame(t, r, receipt),
 			func(f *wire.Frame) error { replies = append(replies, f); return nil }))
 	}
 	owner := newActivityOwner(t, r.cfg.PrivateRoot, "boot", 7, inv)
-	lease, err := owner.Acquire(t.Context(), activityWant)
+	lease, err := owner.Acquire(t.Context(), activityWant())
 	checkReturn(t, err)
-	if !refusedWith(replies, wire.Reason_REASON_UNRESOLVED) {
+	if !refusedUnresolved(replies) {
 		t.Fatalf("collection began while an exclusion was being decided: %v", replies)
 	}
 	checkReturn(t, owner.Release(t.Context(), lease))
@@ -125,15 +126,15 @@ func TestFleetR12_DestinationCollectionCannotStartWhileExclusionIsDecided(t *tes
 func TestFleetR12_DestinationAdmissionCannotStartWhileExclusionIsDecided(t *testing.T) {
 	r := newSupervision(t)
 	var replies []*wire.Frame
-	inv := &hookInventory{view: soleView(activityWant)}
+	inv := &hookInventory{view: soleView(activityWant())}
 	inv.hook = func() {
 		checkReturn(t, r.supervisor.Handle(t.Context(), r.prepare(),
 			func(f *wire.Frame) error { replies = append(replies, f); return nil }))
 	}
 	owner := newActivityOwner(t, r.cfg.PrivateRoot, "boot", 7, inv)
-	lease, err := owner.Acquire(t.Context(), activityWant)
+	lease, err := owner.Acquire(t.Context(), activityWant())
 	checkReturn(t, err)
-	if !refusedWith(replies, wire.Reason_REASON_UNRESOLVED) {
+	if !refusedUnresolved(replies) {
 		t.Fatalf("admission began while an exclusion was being decided: %v", replies)
 	}
 	if _, _, err := r.Load(t.Context(), ownerKey(r.fence)); !errors.Is(err, os.ErrNotExist) {
@@ -151,7 +152,7 @@ func TestFleetR12_DestinationAdmissionCannotStartWhileExclusionIsDecided(t *test
 func TestFleetR12_TerminalDeliveryStaysInsideCustody(t *testing.T) {
 	r := newSupervision(t)
 	receipt := reachReceipt(t, r)
-	inv := &fixedInventory{view: soleView(activityWant)}
+	inv := &fixedInventory{view: soleView(activityWant())}
 	owner := newActivityOwner(t, r.cfg.PrivateRoot, "boot", 7, inv)
 	var competing error
 	var delivered bool
@@ -160,7 +161,7 @@ func TestFleetR12_TerminalDeliveryStaysInsideCustody(t *testing.T) {
 			return nil
 		}
 		delivered = true
-		_, competing = owner.Acquire(t.Context(), activityWant)
+		_, competing = owner.Acquire(t.Context(), activityWant())
 		return nil
 	})
 	checkReturn(t, err)
@@ -170,7 +171,7 @@ func TestFleetR12_TerminalDeliveryStaysInsideCustody(t *testing.T) {
 	if !errors.Is(competing, ErrActivityRefused) {
 		t.Fatalf("exclusion admitted during terminal delivery: %v", competing)
 	}
-	lease, err := owner.Acquire(t.Context(), activityWant)
+	lease, err := owner.Acquire(t.Context(), activityWant())
 	checkReturn(t, err)
 	checkReturn(t, owner.Release(t.Context(), lease))
 }
@@ -180,8 +181,8 @@ func TestFleetR12_TerminalDeliveryStaysInsideCustody(t *testing.T) {
 func TestFleetR12_SubscriptionReplayRefusedUnderExclusion(t *testing.T) {
 	r := newSupervision(t)
 	reachReceipt(t, r)
-	owner := newActivityOwner(t, r.cfg.PrivateRoot, "boot", 7, &fixedInventory{view: soleView(activityWant)})
-	lease, err := owner.Acquire(t.Context(), activityWant)
+	owner := newActivityOwner(t, r.cfg.PrivateRoot, "boot", 7, &fixedInventory{view: soleView(activityWant())})
+	lease, err := owner.Acquire(t.Context(), activityWant())
 	checkReturn(t, err)
 	sub := &subscription{Destination: r.supervisor}
 	resume := &wire.Frame{Version: ProtocolVersion, Fence: r.fence,
@@ -191,7 +192,7 @@ func TestFleetR12_SubscriptionReplayRefusedUnderExclusion(t *testing.T) {
 		replies = append(replies, f)
 		return nil
 	}))
-	if !refusedWith(replies, wire.Reason_REASON_UNRESOLVED) {
+	if !refusedUnresolved(replies) {
 		t.Fatalf("replay admitted under an exclusion: %v", replies)
 	}
 	checkReturn(t, owner.Release(t.Context(), lease))
