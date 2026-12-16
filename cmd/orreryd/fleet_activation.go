@@ -157,11 +157,36 @@ func fleetCutoverInputs(
 	return cfg, nil
 }
 
-// fleetStartupRuled is the ruled config of the daemon's fleet start. It carries only the driver's logger. The judge is
-// left unset, so the fleet's Steps judge the rulings (see enginehost.FleetRulingConfig.Judge), and the broker, steps,
-// checks and commands come from the daemon's state and the cutover.
-func fleetStartupRuled(logger *slog.Logger) enginehost.RuledControllerConfig {
-	return enginehost.RuledControllerConfig{Driver: enginehost.FleetWardenConfig{Logger: logger}}
+// fleetSessions is the part of the manager of sessions the fleet's steps stop their sessions through. *enginehost.Manager
+// satisfies it, as the legacy steps' sessions do.
+type fleetSessions interface {
+	StartStep(ctx context.Context, step enginehost.StepSession) error
+	Interrupt(ctx context.Context, id string) error
+	Continue(ctx context.Context, id string, prompt enginehost.StepPrompt) error
+	Release(ctx context.Context, id string) error
+	Stop(ctx context.Context, id string) error
+}
+
+// fleetPorts are the daemon's own ports, which the activated controller is built with before its service begins. The
+// writer stores the ends of the fleet's steps, and the sessions stop the steps' sessions. A nil port is left unset.
+type fleetPorts struct {
+	writer   *enginehost.Writer
+	sessions fleetSessions
+}
+
+// fleetStartupRuled is the ruled config of the daemon's fleet start. It carries the driver's logger and the daemon's ports
+// (see fleetPorts), so the fleet's steps are built over the same writer and sessions as the legacy steps. The judge is
+// left unset, so the fleet's Steps judge the rulings (see enginehost.FleetRulingConfig.Judge), and the broker, checks and
+// commands come from the daemon's state and the cutover.
+func fleetStartupRuled(logger *slog.Logger, ports fleetPorts) enginehost.RuledControllerConfig {
+	ruled := enginehost.RuledControllerConfig{Driver: enginehost.FleetWardenConfig{Logger: logger}}
+	if ports.writer != nil {
+		ruled.Steps.Writer = ports.writer
+	}
+	if ports.sessions != nil {
+		ruled.Steps.Sessions = ports.sessions
+	}
+	return ruled
 }
 
 // fleetKeeper returns the fleetctl.Keeper that fleet holds, which attachHostKeeper sets, or nil when fleet is nil or holds
@@ -198,7 +223,7 @@ func (h *sessionHost) startFleetService(
 	if h.prepared.relay != nil {
 		connections := ProductionConnections{Keeper: fleetKeeper(opts.fleet)}
 		return h.startActivatedFleet(
-			ctx, controllerOpenerOf(opts), st, hostName, stateDir, getenv, hosts, connections, logger,
+			ctx, controllerOpenerOf(opts), st, hostName, stateDir, getenv, hosts, connections, h.daemonFleetPorts(), logger,
 		)
 	}
 	h.startFleet(ctx, hostName, st, stateDir, getenv, productionFleetInputs(), logger)
@@ -225,6 +250,7 @@ func (h *sessionHost) startActivatedFleet(
 	getenv func(string) string,
 	hosts hostexec.Hosts,
 	connections ProductionConnections,
+	ports fleetPorts,
 	logger *slog.Logger,
 ) error {
 	if h.prepared.relay == nil {
@@ -244,11 +270,21 @@ func (h *sessionHost) startActivatedFleet(
 		Machines: h.prepared.file,
 		Relay:    h.prepared.relay.Relay(),
 	}
-	if _, err := activateFleet(ctx, h, open, state, connections, fleetStartupRuled(logger)); err != nil {
+	if _, err := activateFleet(ctx, h, open, state, connections, fleetStartupRuled(logger, ports)); err != nil {
 		return fmt.Errorf("activate fleet: %w", err)
 	}
 	h.wireMachines(st, logger)
 	return nil
+}
+
+// daemonFleetPorts returns the daemon's ports for the activated fleet. The writer and the manager are built before the
+// fleet starts (see startSessions), so the fleet's steps receive the ones the legacy steps are built over.
+func (h *sessionHost) daemonFleetPorts() fleetPorts {
+	ports := fleetPorts{writer: h.writer}
+	if h.manager != nil {
+		ports.sessions = h.manager
+	}
+	return ports
 }
 
 // ensureFleetPrivateRoot creates the fleet's private root under stateDir, mode 0700, before the managed executor binds it.

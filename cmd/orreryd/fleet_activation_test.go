@@ -6,13 +6,101 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+// stopRecordingSessions stands in for the manager of sessions. The regression stops a step, which stops its session through
+// Stop, and the other methods are never reached.
+type stopRecordingSessions struct {
+	mu      sync.Mutex
+	stopped []string
+}
+
+func (s *stopRecordingSessions) StartStep(context.Context, enginehost.StepSession) error {
+	return errors.New("stopRecordingSessions: StartStep is not used")
+}
+
+func (s *stopRecordingSessions) Interrupt(context.Context, string) error {
+	return errors.New("stopRecordingSessions: Interrupt is not used")
+}
+
+func (s *stopRecordingSessions) Continue(context.Context, string, enginehost.StepPrompt) error {
+	return errors.New("stopRecordingSessions: Continue is not used")
+}
+
+func (s *stopRecordingSessions) Release(context.Context, string) error {
+	return errors.New("stopRecordingSessions: Release is not used")
+}
+
+// Stop records the id of the session it stops.
+func (s *stopRecordingSessions) Stop(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stopped = append(s.stopped, id)
+	return nil
+}
+
+func (s *stopRecordingSessions) stoppedIDs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.stopped)
+}
+
+// TestFleetActivationStepsUseSuppliedWriterAndSessions checks that the activated fleet's steps consume the writer and the
+// sessions the daemon supplies at construction. Stopping an open step stops its session through the sessions and stores
+// the step's end through the writer, so both ports reach a stored end.
+func TestFleetActivationStepsUseSuppliedWriterAndSessions(t *testing.T) {
+	ctx := t.Context()
+	h := productionFixture(t)
+	stagingCheck(t, os.Mkdir(filepath.Join(h.State, "fleet"), 0700))
+	writer := enginehost.NewWriter(enginehost.WriterConfig{Applier: h.state.Store})
+	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		writer.Run(runCtx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	sessions := &stopRecordingSessions{}
+	const id = "supplied-port-step"
+	stamp := time.Unix(1_800_000_000, 0)
+	if err := h.state.Store.ApplyEngine(ctx, []store.EngineOp{store.StepAdd{
+		ID: id, Agent: "implementer", Prompt: "synthetic step " + id, Workspace: "/supplied/synthetic-repo",
+		Revision: "supplied-revision", ReadOnly: true,
+	}}, stamp); err != nil {
+		t.Fatalf("add the open step: %v", err)
+	}
+	logger := slog.New(slog.DiscardHandler)
+	ports := fleetPorts{writer: writer, sessions: sessions}
+	open := func(call context.Context, s ControllerState, conn ProductionConnections) (ControllerServices, error) {
+		return productionController(call, s, conn, h.executable)
+	}
+	daemon := newSessionHost(logger)
+	c, err := activateFleet(ctx, daemon, open, h.state, h.connections, fleetStartupRuled(logger, ports))
+	stagingCheck(t, err)
+	defer c.Close()
+	if err := c.Steps.Stop(ctx, id); err != nil {
+		t.Fatalf("stop the open step through the activated fleet's steps: %v", err)
+	}
+	if got := sessions.stoppedIDs(); !slices.Equal(got, []string{id}) {
+		t.Fatalf("sessions stopped %q, want the step's session %q through the supplied sessions", got, id)
+	}
+	row, err := c.Steps.Status(ctx, id)
+	if err != nil || row.End == "" {
+		t.Fatalf("step %s after stop: end=%q err=%v, want its end stored through the supplied writer", id, row.End, err)
+	}
+}
 
 // TestFleetR9_ActivationTakesInjectedRuntime checks that the test seam of the daemon's fleet opener hands its release to
 // the controller, which then verifies that release and not the installed profile's. The state is one that is not legacy,
