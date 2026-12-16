@@ -12,6 +12,9 @@ import (
 
 const proofBlobKind = "blob"
 
+// gitNoReplaceObjects makes git read objects as stored, ignoring replace refs, so a read sees the commits it names.
+const gitNoReplaceObjects = "--no-replace-objects"
+
 type proofReader struct{ hosts hostexec.Hosts }
 
 // ReadProofBlob uses literal tree paths and an object id, never a revision supplied by the file.
@@ -27,7 +30,7 @@ func (reader proofReader) ReadProofBlob(
 		ctx,
 		execution,
 		repository,
-		"--no-replace-objects",
+		gitNoReplaceObjects,
 		"--literal-pathspecs",
 		"ls-tree",
 		"--full-tree",
@@ -46,7 +49,7 @@ func (reader proofReader) ReadProofBlob(
 	}
 	data, err := execution.Git(
 		ctx,
-		hostexec.GitCall{Dir: repository, Args: []string{"--no-replace-objects", "cat-file", proofBlobKind, object}},
+		hostexec.GitCall{Dir: repository, Args: []string{gitNoReplaceObjects, "cat-file", proofBlobKind, object}},
 	)
 	if err != nil {
 		return "", nil, false, fmt.Errorf("read blob %s: %w", object, err)

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// closeCountingTransport counts the Close calls its controller makes and otherwise has no transport behaviour.
+// closeCountingTransport counts the Close calls its controller makes and otherwise has no transport behavior.
 type closeCountingTransport struct {
 	FleetTransport
 	closes int

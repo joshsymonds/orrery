@@ -213,6 +213,15 @@ func (cfg nodeConfig) controllerForm() bool {
 	return cfg.sessionSocket != ""
 }
 
+// whoIs returns the WhoIs that the node verifies its own connections to the relay with. A test sets it through the
+// seams; the production node takes node.Tailnet().
+func (cfg nodeConfig) whoIs() node.WhoIs {
+	if cfg.seams.whois != nil {
+		return cfg.seams.whois
+	}
+	return node.Tailnet()
+}
+
 // serveNode runs the node as cfg describes. The remote form reads the fleet secret first, so a secret file that is
 // refused starts nothing; the controller form reads no secret and runs no forwarder. Its forwarder waits on the wall
 // clock between two dials of a relay that cannot be reached, unless a test sets a clock. It binds the local sockets when
@@ -220,31 +229,9 @@ func (cfg nodeConfig) controllerForm() bool {
 // agent as their HostWork, and its panes run alongside them, and a failure of any of them ends all.
 func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv func(string) string) error {
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
-	var fwd hostrelay.ForwardConfig
-	who := cfg.seams.whois
-	if who == nil {
-		who = node.Tailnet()
-	}
-	if !cfg.controllerForm() {
-		secret, err := node.ReadSecret(cfg.secretFile)
-		if err != nil {
-			return fmt.Errorf("--secret-file: %w", err)
-		}
-		fwd = hostrelay.ForwardConfig{
-			Address: cfg.relay,
-			Dial:    (&net.Dialer{}).DialContext,
-			Secret:  secret,
-			Logger:  logger,
-		}
-		if cfg.fixed != nil && cfg.fixed.peer.Current != nil {
-			service := *cfg.fixed
-			service.id = service.peer.Binding.Journal
-			service.open = hostrelay.OpenController(fwd, who, service.peer)
-			cfg.fixed = &service
-		}
-		if cfg.seams.clock != nil {
-			fwd.After = cfg.seams.clock.After
-		}
+	fwd, err := forwardOf(&cfg, logger)
+	if err != nil {
+		return err
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -279,7 +266,7 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	// The agent answers the host-work Works that the controller queues for this host.
 	reports.HostWork = agent
 	if local.sessions != nil && fwd.Observer != nil {
-		observe, err := hostrelay.ObserveClients(&fwd, reports.Host, who)
+		observe, err := hostrelay.ObserveClients(&fwd, reports.Host, cfg.whoIs())
 		if err != nil {
 			return errors.Join(err, local.close())
 		}
@@ -292,6 +279,35 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 		defer func() { cancel(); <-done }()
 	}
 	return serveAgent(ctx, host, local, fwd, reports)
+}
+
+// forwardOf returns the forwarder of the remote form, which reads the fleet secret first, so a refused secret file
+// starts nothing. Its forwarder is built on the controller's fixed peer when cfg names one, and waits on cfg's clock when
+// a test sets one. The controller form reads no secret and runs no forwarder, so it returns the zero ForwardConfig.
+func forwardOf(cfg *nodeConfig, logger *slog.Logger) (hostrelay.ForwardConfig, error) {
+	if cfg.controllerForm() {
+		return hostrelay.ForwardConfig{}, nil
+	}
+	secret, err := node.ReadSecret(cfg.secretFile)
+	if err != nil {
+		return hostrelay.ForwardConfig{}, fmt.Errorf("--secret-file: %w", err)
+	}
+	fwd := hostrelay.ForwardConfig{
+		Address: cfg.relay,
+		Dial:    (&net.Dialer{}).DialContext,
+		Secret:  secret,
+		Logger:  logger,
+	}
+	if cfg.fixed != nil && cfg.fixed.peer.Current != nil {
+		service := *cfg.fixed
+		service.id = service.peer.Binding.Journal
+		service.open = hostrelay.OpenController(fwd, cfg.whoIs(), service.peer)
+		cfg.fixed = &service
+	}
+	if cfg.seams.clock != nil {
+		fwd.After = cfg.seams.clock.After
+	}
+	return fwd, nil
 }
 
 // nodeName returns the orrery name of the node that cfg describes. The controller form is the controller's own machine,

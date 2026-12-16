@@ -51,13 +51,31 @@ func reservedStore(t *testing.T) *store.Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if err = st.ApplyEngine(ctx, []store.EngineOp{store.EngineAdd{ID: reservedWriter, Dir: "/work/engine", State: "idle"}}, time.Unix(1700004000, 0)); err != nil {
+	if err = st.ApplyEngine(
+		ctx,
+		[]store.EngineOp{store.EngineAdd{ID: reservedWriter, Dir: "/work/engine", State: "idle"}},
+		time.Unix(1700004000, 0),
+	); err != nil {
 		t.Fatal(err)
 	}
-	if err = st.CreateDesign(ctx, store.Design{ID: reservedDesign, Title: "Both together", Conversation: reservedWriter, Created: time.Unix(100, 0)}); err != nil {
+	if err = st.CreateDesign(
+		ctx,
+		store.Design{
+			ID:           reservedDesign,
+			Title:        "Both together",
+			Conversation: reservedWriter,
+			Created:      time.Unix(100, 0),
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
-	proposal := store.ContractVersion{Title: "Joined result", Repository: "/work/example", Body: reservedAgreement, Writer: reservedWriter, At: 101}
+	proposal := store.ContractVersion{
+		Title:      "Joined result",
+		Repository: "/work/example",
+		Body:       reservedAgreement,
+		Writer:     reservedWriter,
+		At:         101,
+	}
 	if err = st.ProposeContractInDesign(ctx, reservedDesign, reservedContract, proposal); err != nil {
 		t.Fatal(err)
 	}
@@ -188,14 +206,23 @@ func reservedRunFor(t *testing.T, st *store.Store) reservedRun {
 	witness := pin.Effective.Obligations[0].Witnesses[0]
 	exp := node(witness.ID)
 	exp.Payload = &v1.ProofRecord_Expectation_{Expectation: &v1.ProofRecord_Expectation{
-		Consumer: consumer, Witness: witness.ID, Member: witness.Member, Assertion: witness.Assertion, Artifact: witness.Artifact,
+		Consumer:  consumer,
+		Witness:   witness.ID,
+		Member:    witness.Member,
+		Assertion: witness.Assertion,
+		Artifact:  witness.Artifact,
 	}}
 	ob := node(consumer.Obligation)
 	ob.Payload = &v1.ProofRecord_Obligation_{Obligation: &v1.ProofRecord_Obligation{
 		Consumer: consumer, Claim: "Joined result", Required: true, Recipe: "suite",
 		ExpectationIds: []string{exp.Id}, DeclarationId: decl.Id,
 	}}
-	ex := &v1.ProofRecord_Execution{ManifestId: manifest.Id, Consumers: []*v1.ProofRecord_Consumer{consumer}, Members: members, Generation: 1}
+	ex := &v1.ProofRecord_Execution{
+		ManifestId: manifest.Id,
+		Consumers:  []*v1.ProofRecord_Consumer{consumer},
+		Members:    members,
+		Generation: 1,
+	}
 	req := node("request")
 	req.RequestId = req.Id
 	req.Payload = &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{

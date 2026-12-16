@@ -53,7 +53,9 @@ func (f *forwarder) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 // fails as Listen does.
 func Prepare(ctx context.Context, cfg Config) (*PreparedRelay, error) {
 	if cfg.Handler != nil {
-		return nil, errors.New("hostrelay: Prepare binds the handler later with BindHandler, so cfg.Handler must be nil")
+		return nil, errors.New(
+			"hostrelay: Prepare binds the handler later with BindHandler, so cfg.Handler must be nil",
+		)
 	}
 	fwd := &forwarder{}
 	cfg.Handler = fwd
@@ -79,6 +81,8 @@ func (p *PreparedRelay) BindHandler(h http.Handler) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	switch p.state {
+	case unbound:
+		// The only state that accepts a handler; the cases below refuse one.
 	case handedOff:
 		return errors.New("hostrelay: a handler is already bound")
 	case aborted:
