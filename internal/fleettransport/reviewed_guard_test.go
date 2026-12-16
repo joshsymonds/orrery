@@ -47,17 +47,22 @@ func honestDescriptor(in Execution) *wire.ReviewedExchange {
 func reviewedFixture(t *testing.T, r *controllerRig) *ReviewedBinding {
 	t.Helper()
 	b := reviewedBinding()
-	b.Request = ReviewedRequest{
-		RequestID: r.exec.Grant.Request.GetRequestId(),
-		AttemptID: r.exec.Grant.Attempt.GetRecordId(),
-		Message:   proto.CloneOf(r.exec.Grant.Request),
-	}
+	// Only the grant fields are assigned: the canonical private Recipe stays.
+	b.Request.RequestID = r.exec.Grant.Request.GetRequestId()
+	b.Request.AttemptID = r.exec.Grant.Attempt.GetRecordId()
+	b.Request.Message = proto.CloneOf(r.exec.Grant.Request)
 	b.Tool = ReviewedTool{
 		Entry:         r.access.Policy.Tool.Entry,
 		LockSHA256:    r.access.Policy.Tool.LockSHA256,
 		ClosureSHA256: r.access.Policy.Tool.ClosureSHA256,
 	}
 	return b
+}
+
+// mutatedRecipe is a valid canonical recipe that differs from reviewedRecipe in
+// one destination path, so it changes the transfer commitment.
+func mutatedRecipe() []byte {
+	return []byte(`{"version":1,"root":"reviewed-other","artifacts":"outputs","pin":{"repository":"repo"}}`)
 }
 
 func reviewedRigFor(t *testing.T, binding *ReviewedBinding, permission *ReviewedPermission,
@@ -123,6 +128,27 @@ func TestFleetR10_ReviewedExecutionGate(t *testing.T) {
 				other := reviewedFixture(t, probe)
 				other.Outputs[0].Path = "out/other.xml"
 				exchange, _, err := other.Encoded()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return exchange
+			})
+		},
+		"recipe-mutated-binding": func(t *testing.T) *controllerRig {
+			probe := newControllerRig(t)
+			permission := reviewedPermissionOf(t, reviewedFixture(t, probe))
+			mutated := reviewedFixture(t, probe)
+			mutated.Request.Recipe = mutatedRecipe()
+			return reviewedRigFor(t, mutated, &permission, honestDescriptor)
+		},
+		"recipe-mutated-descriptor": func(t *testing.T) *controllerRig {
+			probe := newControllerRig(t)
+			b := reviewedFixture(t, probe)
+			permission := reviewedPermissionOf(t, b)
+			return reviewedRigFor(t, b, &permission, func(Execution) *wire.ReviewedExchange {
+				mutated := reviewedFixture(t, probe)
+				mutated.Request.Recipe = mutatedRecipe()
+				exchange, _, err := mutated.Encoded()
 				if err != nil {
 					t.Fatal(err)
 				}
