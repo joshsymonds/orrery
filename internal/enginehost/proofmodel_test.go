@@ -69,7 +69,7 @@ func (p *stageProbe) Start(_ context.Context, start StepStart) (string, error) {
 	case strings.Contains(start.Prompt, "literal observed"):
 		p.answer = `{"status":"done","reason":"conflicting reports","execution":"FAILED","assertion":"CONTRADICTORY","executionReason":"exit 1","assertionReason":"unclear","recovery":"rerun this member","observed":"count=1","relevant":true,"unweakened":true,"resolved":false,"testOnly":true,"uncertainties":[]}`
 	case strings.Contains(start.Prompt, "Compare both exact manifests"):
-		p.answer = `{"status":"done","reason":"matching sources","action":"SUCCEEDED","basis":"same measured inputs","uncertainties":[]}`
+		p.answer = `{"status":"done","reason":"matching sources","action":"SUCCEEDED","basis":"same measured inputs"}`
 	case strings.Contains(start.Prompt, "recover-"):
 		p.answer = `{"status":"done","reason":"retain measured member","action":"replace","uncertainties":[]}`
 	case strings.Contains(start.Prompt, "/review"):
@@ -245,4 +245,41 @@ func TestProofStageDecisions(t *testing.T) {
 			t.Fatal(reply, err)
 		}
 	})
+}
+
+// A verifier put a caveat about host placement in uncertainties while ruling
+// SUCCEEDED. CheckDecision must reject that combination. Catch it while the
+// verifier can still correct its answer, before the proof driver loses a turn.
+func TestApplicabilityReturnContract(t *testing.T) {
+	req := &proof.Record{Payload: &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
+		Operation: &v1.ProofRecord_Request_Applicability{Applicability: new(v1.ProofRecord_Applicability)},
+	}}}
+	schema, err := proofSchema("action basis", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Uncertainties = []string{"missing witness"}
+	gapped, err := proofSchema("action basis", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		answer string
+		want   bool
+	}{
+		{"contradictory success", `{"status":"done","action":"SUCCEEDED","basis":"same inputs","reason":"applies","uncertainties":["different host"]}`, false},
+		{"unknown action", `{"status":"done","action":"OK","basis":"same inputs","reason":"applies"}`, false},
+		{"explained success", `{"status":"done","action":"SUCCEEDED","basis":"same inputs","reason":"different host has no bearing on this clock test"}`, true},
+		{"outstanding", `{"status":"done","action":"MISSING","basis":"different inputs","reason":"host matters for this test"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateReturn(schema, []byte(tc.answer)); (err == nil) != tc.want {
+				t.Fatalf("want accepted=%t, got %v", tc.want, err)
+			}
+			if err := validateReturn(gapped, []byte(tc.answer)); (err == nil) != (tc.name == "outstanding") {
+				t.Fatalf("request with unresolved gap: %v", err)
+			}
+		})
+	}
 }

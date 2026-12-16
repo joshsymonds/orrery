@@ -59,7 +59,7 @@ const actionField = "action"
 const recoveryReplace = "replace"
 
 // Keep executable data and recipient identities out of the return schema.
-func proofSchema(fields string) (string, error) {
+func proofSchema(fields string, req *proof.Record) (string, error) {
 	const uncertaintyKey, additionalKey, observationKey = "uncertainties", "additionalProperties", "observation"
 	const reasonKey = "reason"
 	const enumKey, itemsKey, propertiesKey, requiredKey = "enum", "items", "properties", "required"
@@ -67,7 +67,15 @@ func proofSchema(fields string) (string, error) {
 		reasonKey:      map[string]string{nodeType: schemaString},
 		uncertaintyKey: map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaString}}}
 	required := make([]string, 0, len(properties)+len(strings.Fields(fields)))
-	required = append(required, "status", reasonKey, uncertaintyKey)
+	required = append(required, "status", reasonKey)
+	// Applicability has one verdict. A second free-form uncertainties field
+	// allowed a completed step to contradict SUCCEEDED after schema validation.
+	application := req.GetRequest().GetApplicability() != nil
+	if application {
+		delete(properties, uncertaintyKey)
+	} else {
+		required = append(required, uncertaintyKey)
+	}
 	for _, name := range strings.Fields(fields) {
 		typ := schemaString
 		switch name {
@@ -76,6 +84,14 @@ func proofSchema(fields string) (string, error) {
 		}
 		required = append(required, name)
 		properties[name] = map[string]string{nodeType: typ}
+		if application && name == actionField {
+			actions := []string{"MISSING"}
+			// CheckDecision cannot accept success with unresolved input gaps.
+			if len(req.Uncertainties) == 0 {
+				actions = append(actions, "SUCCEEDED")
+			}
+			properties[name] = map[string]any{nodeType: schemaString, enumKey: actions}
+		}
 		if fields == actionField {
 			properties[name] = map[string]any{
 				nodeType: schemaString,
@@ -175,7 +191,7 @@ func (m ProofModel) ask(
 		ids,
 		detail,
 	)
-	start.Schema, err = proofSchema(fields)
+	start.Schema, err = proofSchema(fields, req)
 	if err != nil {
 		return zero, err
 	}
@@ -297,7 +313,7 @@ func (m ProofModel) Decide(ctx context.Context, judgment proof.Judgment) (*proof
 		instruction = selectionInstruction
 		fields = "action observation basis"
 	case req.GetApplicability() != nil:
-		instruction = "Compare both exact manifests, overlays, claims and witnesses for the requested stage. Judge whether the observation applies to this receiver. Review separately judges whether the assertion holds. Choose SUCCEEDED only for demonstrated coverage with no unresolved uncertainty about applicability. Otherwise choose MISSING and state the gap. Explain limits on what the observation proves in the reason."
+		instruction = "Compare both exact manifests, overlays, claims and witnesses for the requested stage. Judge whether the observation applies to this receiver. Review separately judges whether the assertion holds. Choose SUCCEEDED only for demonstrated coverage with no unresolved uncertainty about applicability. If the request lists unresolved uncertainties or you find any gap, choose MISSING and explain the gap in reason. Put non-blocking caveats in reason. Give the evidence for your ruling in basis."
 		fields = "action basis"
 	case req.GetRecovery() != nil:
 		instruction = "Choose one action. resume observes the same attempt again. lost records a lost attempt for later recovery. replace reruns unresolved members against the same manifest. No prose changes tools, environment or placement. Warden owns placement. cancel retires this shared run for all consumers and sends the unresolved work to each affected planner for correction. Retained observations survive. Explain the cause, uncertainty and what can change the outcome. When unchanged work cannot make progress, hand back with cancel and a concrete remedy. Never invent a successful result."
@@ -344,6 +360,9 @@ func (answer proofAnswer) decision(judgment proof.Judgment) (*proof.Record, erro
 	case req.GetApplicability() != nil:
 		app := req.GetApplicability()
 		record.State = proofOutcome(answer.Action)
+		if record.State == proofMissing {
+			record.Uncertainties = append(record.Uncertainties, answer.Reason)
+		}
 		decision.Operation = &v1.ProofRecord_Decision_Applicability{
 			Applicability: &v1.ProofRecord_ApplicabilityDecision{
 				Receiver:      req.Receiver,
