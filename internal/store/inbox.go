@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -564,13 +565,86 @@ func (s *Store) InboxItemsOfKind(ctx context.Context, host string, kind fleetv1.
 	if err != nil {
 		return nil, fmt.Errorf("list work of kind %s of %s: %w", kind, host, err)
 	}
+	items, convErr := inboxItemsOf(rows)
+	if convErr != nil {
+		return nil, fmt.Errorf("read work of kind %s of %s: %w", kind, host, convErr)
+	}
+	return items, nil
+}
+
+// inboxItemsOf converts host_inbox rows to InboxItems, in the order of rows.
+func inboxItemsOf(rows []sqlcgen.HostInbox) ([]InboxItem, error) {
 	items := make([]InboxItem, 0, len(rows))
 	for _, row := range rows {
-		item, convErr := inboxItemOf(row)
-		if convErr != nil {
-			return nil, fmt.Errorf("read work of kind %s of %s: %w", kind, host, convErr)
+		item, err := inboxItemOf(row)
+		if err != nil {
+			return nil, err
 		}
 		items = append(items, item)
+	}
+	return items, nil
+}
+
+// SettledInboxOfKindBefore returns up to page settled items of kind in host's inbox whose ids are below before, newest first.
+// It reads through the index on host, kind and id, so it touches no item of another kind. To read further back, pass the id of
+// the last item of a page as before; an empty result means no settled item of kind is older. page must be positive.
+func (s *Store) SettledInboxOfKindBefore(
+	ctx context.Context, host string, kind fleetv1.WorkKind, before int64, page int,
+) ([]InboxItem, error) {
+	if page <= 0 {
+		return nil, fmt.Errorf("list settled work of kind %s of %s: page %d is not positive", kind, host, page)
+	}
+	rows, err := sqlcgen.New(s.read).ListSettledInboxOfKindBefore(ctx, sqlcgen.ListSettledInboxOfKindBeforeParams{
+		Host: host, Kind: int64(kind), Before: before, Page: int64(page),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list settled work of kind %s of %s before %d: %w", kind, host, before, err)
+	}
+	items, convErr := inboxItemsOf(rows)
+	if convErr != nil {
+		return nil, fmt.Errorf("read settled work of kind %s of %s: %w", kind, host, convErr)
+	}
+	return items, nil
+}
+
+// InboxItemsOfKindBetween returns the items of kind in host's inbox whose ids lie from from to to, both included, settled
+// or not, in id order. It reads through the index on host, kind and id, so the read is confined to the range.
+func (s *Store) InboxItemsOfKindBetween(
+	ctx context.Context, host string, kind fleetv1.WorkKind, from, to int64,
+) ([]InboxItem, error) {
+	rows, err := sqlcgen.New(s.read).ListInboxOfKindBetween(ctx, sqlcgen.ListInboxOfKindBetweenParams{
+		Host: host, Kind: int64(kind), FromID: from, ToID: to,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list work of kind %s of %s from %d to %d: %w", kind, host, from, to, err)
+	}
+	items, convErr := inboxItemsOf(rows)
+	if convErr != nil {
+		return nil, fmt.Errorf("read work of kind %s of %s: %w", kind, host, convErr)
+	}
+	return items, nil
+}
+
+// InboxItemsOfFollows returns the items of host's inbox whose follow column names one of follows, each an item id in decimal,
+// of every kind, settled or not, in id order. Items with no follow column, such as the follows themselves, are left out. It
+// reads through the index on host and follow, so no item of another follow is read. An empty set reads nothing.
+func (s *Store) InboxItemsOfFollows(ctx context.Context, host string, follows []string) ([]InboxItem, error) {
+	if len(follows) == 0 {
+		return nil, nil
+	}
+	names, err := json.Marshal(follows)
+	if err != nil {
+		return nil, fmt.Errorf("encode follows of %s: %w", host, err)
+	}
+	rows, err := sqlcgen.New(s.read).ListInboxItemsOfFollows(ctx, sqlcgen.ListInboxItemsOfFollowsParams{
+		Host: host, Follows: string(names),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list work of follows of %s: %w", host, err)
+	}
+	items, convErr := inboxItemsOf(rows)
+	if convErr != nil {
+		return nil, fmt.Errorf("read work of follows of %s: %w", host, convErr)
 	}
 	return items, nil
 }
