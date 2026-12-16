@@ -37,15 +37,19 @@ func (a *ownedAttempt) admitLaunch(installed Installed, policy Policy) (launchFu
 		inner = wrapper.Spool
 	}
 	spool, guarded := inner.(*guardedSpool)
-	if !ok || !guarded || spool.reviewed == nil || !sameReviewed(policy, installed.Workspace) {
+	if !ok || !guarded || spool.reviewed == nil {
 		return nil, ErrReviewed
+	}
+	binding, err := admittedBinding(installed.Workspace, policy)
+	if err != nil {
+		return nil, err
 	}
 	return func(ctx context.Context, scope Scope, env Environment) error {
 		// Progress and diagnostics keep the outer notifying streams; stdout stays private to the guarded sink.
 		streams := outer.Streams()
 		streams.Stdout = nil
 		return launcher.StartReviewed(ctx, scope, installed, env, streams, reviewedAttempt{
-			Binding:    policy.Reviewed,
+			Binding:    binding,
 			Permission: policy.ReviewedPermission,
 			Result:     reviewedWriter{spool},
 		})
