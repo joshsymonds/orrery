@@ -137,6 +137,27 @@ func TestFleetR9_ReviewedPreinstallAuthorize(t *testing.T) {
 			t.Fatal("permission without released outputs was admitted")
 		}
 	})
+
+	// Malformed evidence with every link intact but no grant request must be
+	// refused by the authority, never panic while checking the request's pins.
+	t.Run("evidence-grant-request-nil-refused", func(t *testing.T) {
+		c := localReleaseCase(t, kit)
+		c.auth.Evidence = withEvidence(c.controllerSource(), func(ev *OwnerEvidence) {
+			ev.Intent.Grant.Request = nil
+		})
+		var err error
+		var panicked any
+		func() {
+			defer func() { panicked = recover() }()
+			_, err = c.auth.Authorize(c.p.t.Context(), ownerInspect(c.fence))
+		}()
+		if panicked != nil {
+			t.Fatalf("authorize panicked on nil grant request: %v", panicked)
+		}
+		if err == nil {
+			t.Fatal("evidence with nil grant request was admitted")
+		}
+	})
 }
 
 // connected is a Continuity capture whose link stays up while held is true.

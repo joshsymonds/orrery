@@ -168,6 +168,9 @@ func (x *exchange) authorize(ctx context.Context) (Access, error) {
 }
 
 func supportedRequest(request *fv.FleetRequest) bool {
+	if request == nil || request.Pins == nil {
+		return false
+	}
 	pins := request.Pins
 	return pins.GetDeclarationVersion() == fleet.Version &&
 		(pins.Source == fv.FleetSource_FLEET_SOURCE_PROJECT || pins.Source == fv.FleetSource_FLEET_SOURCE_INSTALLED) &&

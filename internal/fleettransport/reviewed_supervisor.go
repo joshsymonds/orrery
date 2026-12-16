@@ -57,12 +57,16 @@ func (a *ownedAttempt) admitLaunch(installed Installed, policy Policy) (launchFu
 }
 
 // ordinaryAttempt reports whether ordinary Runtime.Start may run. Any reviewed
-// trace refuses it: the manifest's reviewed descriptor, a bound installed
-// binding, or any reviewed field or verified grant of the fresh policy. A
-// dropped or empty policy never makes reviewed work ordinary.
+// trace refuses it: the manifest's reviewed descriptor, the installed workspace's
+// binding, permission or verified install, the installed reviewed layout and
+// reviewer paths, or any reviewed binding, permission or verified grant of the
+// fresh policy. A dropped or empty policy never makes reviewed work ordinary.
 func ordinaryAttempt(installed Installed, policy Policy) bool {
-	return installed.Workspace.Plan.Manifest.GetReviewed() == nil &&
-		installed.Workspace.Policy.Reviewed == nil &&
+	ws := installed.Workspace
+	return ws.Plan.Manifest.GetReviewed() == nil &&
+		ws.Reviewed == nil && ws.Policy.Reviewed == nil && ws.Policy.ReviewedPermission == nil &&
+		ws.Policy.reviewedInstall == nil &&
+		installed.Reviewed == nil && installed.ReviewerRoot == "" && installed.RequestFile == "" &&
 		policy.Reviewed == nil && policy.ReviewedPermission == nil && policy.reviewedInstall == nil
 }
 
