@@ -77,6 +77,13 @@ func (r releaseReader) read(ctx context.Context, name, repo string) (releasedOri
 		return releasedOrigin{}, err
 	}
 	origin := authorizedOrigin(authority, project, policy, catalog, runtime.Pins.Runner)
+	if project.Release.Commit != "" {
+		// Reviewed roles exist only in the release verified above, never in an unverified project's rules.
+		origin.ReviewedOutputs, err = reviewedOutputs(project.Rules)
+		if err != nil {
+			return releasedOrigin{}, err
+		}
+	}
 	// Resolve verifies the running generation, complete stored step and
 	// release wrapper before consulting this additional privilege.
 	if r.operation != nil {
@@ -127,6 +134,26 @@ func (r releaseReader) shipped(ctx context.Context, project fleetinstall.Project
 		}
 	}
 	return false
+}
+
+// reviewedOutputs maps each profile whose release rule declares reviewed roles to its approved outputs. The mapping is
+// keyed by profile alone, so two rules for one profile must agree exactly or the origin is refused.
+func reviewedOutputs(rules []fleetinstall.Rule) (map[string][]fleettransport.ReviewedOutput, error) {
+	outputs := make(map[string][]fleettransport.ReviewedOutput)
+	for _, rule := range rules {
+		if rule.Transfer == nil || rule.Transfer.Reviewed == nil {
+			continue
+		}
+		approved, err := rule.Transfer.ReviewedOutputs()
+		if err != nil {
+			return nil, fmt.Errorf("reviewed outputs of %s: %w", rule.Profile, err)
+		}
+		if prior, ok := outputs[rule.Profile]; ok && !reflect.DeepEqual(prior, approved) {
+			return nil, fmt.Errorf("ambiguous reviewed outputs of %s", rule.Profile)
+		}
+		outputs[rule.Profile] = approved
+	}
+	return outputs, nil
 }
 
 func authorizedOrigin(

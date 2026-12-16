@@ -40,6 +40,9 @@ type FleetOrigin struct {
 	// Authorize checks the exact command and independently deployed declaration.
 	Authorize func(*fleetv1.FleetRequest) error
 	Reports   map[string]string
+	// ReviewedOutputs maps each profile of the verified installed release that declares reviewed roles to its approved
+	// private outputs. It is nil for an unverified project, and a profile absent from it has no reviewed mapping.
+	ReviewedOutputs map[string][]fleettransport.ReviewedOutput
 	// Privileged identifies independently approved non-controller deployment
 	// acts by the complete verified release step, never by executable name.
 	Privileged                   func(store.EpicReleaseStep) bool

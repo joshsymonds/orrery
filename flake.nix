@@ -174,11 +174,15 @@
             add("devenv-env", 0o600, snapshot.encode())
             # Reviewed release ceilings, independent of requesting worktrees.
             # Preserve Go struct order and compact encoding for the canonical section.
-            def rule(profile, argv, report="", extra=()):
+            def rule(profile, argv, report="", extra=(), reviewed=None):
                 paths = ([report] if report else []) + list(extra) + ["test-artifacts/diagnostic.dump"]
                 outputs = dict(Paths=paths, MaxBytes=268435456, Return="return", Dump="return")
-                return dict(Argv=argv, Outputs=outputs, Profile=profile, Redaction="local",
-                            Report=report, Uses=["code", "comparison", "tool"])
+                value = dict(Argv=argv, Outputs=outputs, Profile=profile, Redaction="local",
+                             Report=report, Uses=["code", "comparison", "tool"])
+                # Reviewed roles are optional and added last, so legacy rules keep their exact encoding.
+                if reviewed is not None:
+                    value["Reviewed"] = reviewed
+                return value
             shell = ["scripts/in-devenv", "-c"]
             transfer = dict(Rules=[
                 rule("check", shell + ["just check"], "test-artifacts/check.json"),
@@ -186,10 +190,14 @@
                 rule("capture", shell + ["go test -count=1 -v -run 'TestFleetR9_' ./internal/... ./cmd/..."]),
                 rule("command", ["just", "check-changed"]),
                 # Reviewed recipe: its separate result and the serial stdout, stderr and command records of its two members.
+                # The result and members return to the reviewer; the diagnostic dump stays local.
                 rule("repository", ["go", "run", "./scripts/proofproject", "run", "repository"], extra=[
                     "test-artifacts/repository.json", "000001-stdout", "000002-stderr", "000003-command",
                     "000004-stdout", "000005-stderr", "000006-command",
-                ]),
+                ], reviewed=dict(Result="test-artifacts/repository.json", Members=[
+                    "000001-stdout", "000002-stderr", "000003-command",
+                    "000004-stdout", "000005-stderr", "000006-command",
+                ], Diagnostic="test-artifacts/diagnostic.dump")),
             ], Version="orrery-transfer/1")
             deployment = json.loads(Path("${./nix/deployment.json}").read_text())
             disclosure = dict(spec, Members=members, Transfer=transfer, Deployment=deployment)
