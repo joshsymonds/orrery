@@ -201,9 +201,9 @@ func (o *offers) launch(ctx context.Context, group []int) {
 }
 
 // groupRuns partitions idxs, clean runs newly filed by one Drive, into groups that may share one
-// physical execution. A member joins a group only when it is clean, batchable as a task gate, and its
-// requested and measured manifests equal the group's, its members are disjoint from the group's, and it
-// names the same task gate as the group. Anything else is a group of one.
+// physical execution. A member joins a group only when it is clean, batchable, and its requested and measured
+// manifests equal the group's, its members are disjoint from the group's, and it names the same gate as the group.
+// Anything else is a group of one.
 func groupRuns(
 	auth proof.RunAuthority,
 	key proof.StageKey,
@@ -213,13 +213,13 @@ func groupRuns(
 ) [][]int {
 	var singles, shared [][]int
 	for _, i := range idxs {
-		if !in.clean(auth, key, out, i) || !in.taskBatchable(key, i) {
+		if !in.clean(auth, key, out, i) || !in.batchable(key, i) {
 			singles = append(singles, []int{i})
 			continue
 		}
 		placed := false
 		for g := range shared {
-			if in.shares(shared[g][0], i) && in.disjoint(shared[g], i) && in.sharesTaskGate(shared[g], i) {
+			if in.shares(shared[g][0], i) && in.disjoint(shared[g], i) && in.sharesGate(shared[g], i) {
 				shared[g] = append(shared[g], i)
 				placed = true
 				break
@@ -260,18 +260,19 @@ func (in StageInventory) disjoint(group []int, j int) bool {
 	return true
 }
 
-// taskBatchable reports whether member i may share an execution at all. Only a task gate may share, and only a
-// candidate that names one member and one consumer, whose consumer carries a task. Any other stage keeps its
-// own singleton execution, because the store binds a shared task-gate execution to its task identity only.
-func (in StageInventory) taskBatchable(key proof.StageKey, i int) bool {
+// batchable reports whether member i may share an execution at all. A candidate must name one member and one consumer,
+// and its consumer's task identity must fit the stage: a task gate's consumer carries a task, and any other stage's
+// consumer carries none. Anything else keeps its own singleton execution.
+func (in StageInventory) batchable(key proof.StageKey, i int) bool {
 	ex := in.Members[i].Set.Execution
-	return key.Stage == TaskGate && len(ex.GetMembers()) == 1 && len(ex.GetConsumers()) == 1 &&
-		ex.GetConsumers()[0].GetTask() != ""
+	return len(ex.GetMembers()) == 1 && len(ex.GetConsumers()) == 1 &&
+		(ex.GetConsumers()[0].GetTask() != "") == (key.Stage == TaskGate)
 }
 
-// sharesTaskGate reports whether member j names the same task gate as every member of group, with an obligation
-// distinct from theirs. It mirrors the store's rule for one shared task-gate execution, so the store accepts it.
-func (in StageInventory) sharesTaskGate(group []int, j int) bool {
+// sharesGate reports whether member j names the same gate as every member of group, with an obligation distinct from
+// theirs. The gate is the task gate, or for a plain stage the stage invocation's requirement and phase. It mirrors the
+// store's rule for one grouped execution, so the store accepts it.
+func (in StageInventory) sharesGate(group []int, j int) bool {
 	b := in.Members[j].Set.Execution.GetConsumers()[0]
 	for _, i := range group {
 		a := in.Members[i].Set.Execution.GetConsumers()[0]

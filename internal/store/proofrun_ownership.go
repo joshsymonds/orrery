@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -64,32 +65,32 @@ func (mutation *runMutation) admit(ctx context.Context, set proof.MemberSet) err
 	return mutation.attach(ctx, set)
 }
 
-// minGroupedGates is the fewest task gates that make one shared execution a grouped set.
+// groupMarker sits between a stage key and the request record of a grouped execution the engine built for that stage
+// invocation: "<stage key>/group/<member requests>".
+const groupMarker = "/group/"
+
+// minGroupedGates is the fewest consumers that make one shared execution a grouped set.
 const minGroupedGates = 2
 
-// groupedTaskGates reports whether one execution serves two or more task gates. Such a set binds each gate only to
-// its own witness member. Any other set keeps the cross product of its consumers and members.
-func groupedTaskGates(ex *v1.ProofRecord_Execution) bool {
-	if len(ex.GetConsumers()) < minGroupedGates {
-		return false
-	}
-	for _, consumer := range ex.Consumers {
-		if consumer.GetTask() == "" {
-			return false
-		}
-	}
-	return true
+// grouped reports whether set is a grouped execution of this stage invocation. Such a set has at least two consumers
+// and a request that names this stage's group marker, and binds each consumer only to its own witness member. Any other
+// set keeps the cross product of its consumers and members, as every other caller's does.
+func (mutation *runMutation) grouped(set proof.MemberSet) bool {
+	stage := mutation.auth.Access.Stage.Key()
+	return stage != "" && len(set.Execution.GetConsumers()) >= minGroupedGates &&
+		strings.HasPrefix(set.RequestID, stage+groupMarker)
 }
 
-// checkGroup admits a grouped set only as one clean shared execution inside a stage. It never coalesces fresh,
-// independent or unresolved work.
+// checkGroup admits a grouped set only as one clean shared execution inside its stage. It never coalesces fresh,
+// independent or unresolved work. A multi-consumer set that claims a group it is not in, of another stage or of no
+// stage, is refused rather than run as a cross product.
 func (mutation *runMutation) checkGroup(set proof.MemberSet) error {
 	ex := set.Execution
-	if !groupedTaskGates(ex) {
+	if !mutation.grouped(set) {
+		if len(ex.GetConsumers()) >= minGroupedGates && strings.Contains(set.RequestID, groupMarker) {
+			return proof.ErrForbidden
+		}
 		return nil
-	}
-	if mutation.auth.Access.Stage.Key() == "" {
-		return proof.ErrForbidden
 	}
 	fresh, err := mutation.freshWork(ex)
 	if err != nil {
@@ -102,8 +103,8 @@ func (mutation *runMutation) checkGroup(set proof.MemberSet) error {
 	return mutation.checkWitnesses(ex)
 }
 
-// checkWitnesses requires distinct obligations that share one task gate identity, and whose witness members are
-// exactly the members the execution names.
+// checkWitnesses requires distinct obligations that share one gate identity, and whose witness members are exactly
+// the members the execution names, each witnessed by one receiver alone.
 func (mutation *runMutation) checkWitnesses(ex *v1.ProofRecord_Execution) error {
 	first := ex.Consumers[0]
 	obligations := make(map[string]bool, len(ex.Consumers))
@@ -119,13 +120,14 @@ func (mutation *runMutation) checkWitnesses(ex *v1.ProofRecord_Execution) error 
 		}
 		witnesses = append(witnesses, witness.Member)
 	}
-	if !slices.Equal(sortedSet(witnesses), sortedSet(ex.Members)) {
+	if len(sortedSet(witnesses)) != len(witnesses) || !slices.Equal(sortedSet(witnesses), sortedSet(ex.Members)) {
 		return proof.ErrInvalid
 	}
 	return nil
 }
 
-// sameGate reports whether two consumers name one task gate: the same task, try, version, requirement and phase.
+// sameGate reports whether two consumers name one gate: the same task, try, version, requirement and phase. A plain
+// stage's consumers carry no task, so for them it compares the requirement and phase alone.
 func sameGate(a, b *proofConsumer) bool {
 	return a.Task == b.Task && a.TaskVersion == b.TaskVersion && a.TaskTry == b.TaskTry &&
 		a.Requirement == b.Requirement && a.Phase == b.Phase
@@ -139,7 +141,7 @@ func sortedSet(names []string) []string {
 // sits in a live grouped run. Detached rows and other stages never block. Singleton runs still share receivers with
 // each other, as they always have. The check reads committed rows, so it also holds across restart.
 func (mutation *runMutation) overlap(ctx context.Context, set proof.MemberSet) error {
-	grouped := groupedTaskGates(set.Execution)
+	grouped := mutation.grouped(set)
 	for _, consumer := range set.Execution.Consumers {
 		widths, err := mutation.liveWidths(ctx, consumer)
 		if err != nil {
@@ -225,7 +227,7 @@ func (mutation *runMutation) insertRun(ctx context.Context, set proof.MemberSet,
 }
 
 func (mutation *runMutation) attach(ctx context.Context, set proof.MemberSet) error {
-	grouped := groupedTaskGates(set.Execution)
+	grouped := mutation.grouped(set)
 	for _, consumer := range set.Execution.Consumers {
 		key, err := proof.RunConsumerKey(consumer)
 		if err != nil {

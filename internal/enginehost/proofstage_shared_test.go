@@ -179,16 +179,62 @@ func TestCleanSiblingsWithIdenticalManifestsShareOneExecution(t *testing.T) {
 	}
 }
 
-// TestIdenticalNonTaskSiblingsKeepSingletonOffers is the red test for the task gate: identical clean siblings
-// judged in a plain stage carry no task identity, so each keeps its own singleton offer.
-func TestIdenticalNonTaskSiblingsKeepSingletonOffers(t *testing.T) {
+// TestIdenticalNonTaskSiblingsShareOneExecution is the positive guard for plain stages: identical clean siblings
+// judged in one integration, take_main or other non-task stage invocation share one execution, as task-gate
+// siblings do. Each keeps its own witness member and its own consumer.
+func TestIdenticalNonTaskSiblingsShareOneExecution(t *testing.T) {
 	t.Parallel()
 	manifest := sharedManifest("shared-digest")
-	rec := driveSiblings(t, siblingCase{stage: "sync", first: manifest, second: manifest})
-	if len(rec.sets) != 2 {
-		t.Fatalf("want two singleton offers for identical non-task siblings, got %d offers", len(rec.sets))
+	for _, stage := range []string{"integration", "take_main", "sync"} {
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+			rec := driveSiblings(t, siblingCase{stage: stage, first: manifest, second: manifest})
+			if len(rec.sets) != 1 {
+				t.Fatalf("want one shared execution for identical %s siblings, got %d offers", stage, len(rec.sets))
+			}
+			ex := rec.sets[0].Execution
+			if len(ex.GetMembers()) != 2 || len(ex.GetConsumers()) != 2 {
+				t.Fatalf("shared execution must carry both members and both consumers: %v", ex)
+			}
+		})
 	}
-	assertSingletons(t, rec.sets)
+}
+
+// TestNonTaskSiblingsOnlyShareCompatibleSingleMembers guards the plain-stage rule: a candidate joins a shared
+// execution only as a single-member, single-consumer run with no task, whose requirement and phase match. Anything
+// else keeps its own singleton offer, so no two siblings merge.
+func TestNonTaskSiblingsOnlyShareCompatibleSingleMembers(t *testing.T) {
+	t.Parallel()
+	manifest := sharedManifest("shared-digest")
+	cases := map[string]func(*StageMember){
+		"with task": func(m *StageMember) {
+			editConsumer(m, func(c *v1.ProofRecord_Consumer) { c.Task, c.TaskVersion, c.TaskTry = "lint-task", 1, 1 })
+		},
+		"other requirement": func(m *StageMember) {
+			editConsumer(m, func(c *v1.ProofRecord_Consumer) { c.Requirement = "other-requirement" })
+		},
+		"other phase": func(m *StageMember) {
+			editConsumer(m, func(c *v1.ProofRecord_Consumer) { c.Phase = "red" })
+		},
+		"two members": func(m *StageMember) {
+			m.Set.Execution.Members = append(m.Set.Execution.Members, "beta-extra")
+		},
+	}
+	for name, edit := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rec := driveSiblings(t, siblingCase{stage: "integration", first: manifest, second: manifest, edit: edit})
+			if len(rec.sets) != 2 {
+				t.Fatalf("want two offers that never merge alpha and beta, got %d", len(rec.sets))
+			}
+			for _, set := range rec.sets {
+				if slices.Contains(set.Execution.GetMembers(), "alpha-member") &&
+					slices.Contains(set.Execution.GetMembers(), "beta-member") {
+					t.Fatalf("alpha and beta members share an execution: %v", set.Execution)
+				}
+			}
+		})
+	}
 }
 
 // TestTaskGateSiblingsOnlyShareCompatibleSingleMembers guards the store's grouping rule: a candidate joins a
