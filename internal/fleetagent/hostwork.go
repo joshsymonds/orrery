@@ -53,8 +53,8 @@ type hostRun struct {
 
 // hostRuns holds the host-work items of the node process, which every Take stream of the process shares. runs holds the
 // items that are live, by the id of their Work: a run that is carried out, and one whose Result is being reported. acked holds
-// the ids of the Works whose Result the controller has stored (see ackedIDs). A copy of such a Work is suppressed: it is
-// neither answered nor carried out again, since the controller settled it and sends nothing for a settled item (see isAcked).
+// the ids of the Works whose Result the controller has stored (see ackedIDs). A copy of such a Work is answered as already
+// settled and is not carried out again, since the controller settled it (see isAcked).
 // settled holds, by follow, the write ids of the writes whose Result has been reported for that follow, so a copy of such a
 // write, under any item, is answered as a duplicate and not carried out again (see settledWrite). A run returns on its own
 // goroutine, so mu guards the maps and the fields of each hostRun. wg counts the runs, so that Take returns only once each has
@@ -84,7 +84,8 @@ func (r *hostRuns) live(id string) bool {
 }
 
 // isAcked reports whether the controller has stored the Result of the Work id. Such a Work is settled on the controller, which
-// sends nothing for it again, so a copy of it that is delivered is suppressed: it needs no answer, no run and no second Report.
+// ignores a second Result for it, so a copy of it that is delivered is answered already settled (see settledResult) and runs
+// nothing.
 func (r *hostRuns) isAcked(id string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -238,6 +239,19 @@ func (r *hostRuns) cancel(ctx context.Context, cfg Config, id string) error {
 	_, err = settle(ctx, cfg, r, id, result)
 	r.end(id)
 	return err
+}
+
+// settledResult returns the Result that answers a copy of the host-work item id, delivered after the controller stored the
+// item's Result. Nothing is carried out for the copy, and the controller ignores a second Result for an item it has settled, so
+// the answer is not ok, its result_code is already exists, and it carries no answer of its own. It sends none of the Result
+// that was stored.
+func settledResult(id, build string) *fleetv1.Result {
+	return &fleetv1.Result{
+		Id:         id,
+		Build:      build,
+		ResultCode: fleetv1.ResultCode_RESULT_CODE_ALREADY_EXISTS,
+		Detail:     fmt.Sprintf("fleetagent: work %s was settled already, so it was not carried out again", id),
+	}
 }
 
 // canceledResult returns the Result that answers the host-work item id as the controller cancelled it. It is not ok, its
