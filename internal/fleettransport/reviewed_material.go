@@ -2,6 +2,7 @@ package fleettransport
 
 import (
 	"bytes"
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -54,16 +55,8 @@ func verifyReviewedMaterial(ws Workspace, blobs sourceBlobs) (*reviewedMaterial,
 	if ws.Reviewed.Attempt == "" || ws.Plan.Fence.GetAttemptId() != ws.Reviewed.Attempt {
 		return nil, errSource
 	}
-	derived, err := reviewedSourceOf(manifest)
+	source, err := reviewedSourceBlob(manifest, blobs)
 	if err != nil {
-		return nil, errSource
-	}
-	want, err := derived.Encode()
-	if err != nil {
-		return nil, errSource
-	}
-	source, err := receivedBlob(blobs, descriptor.GetSource())
-	if err != nil || !bytes.Equal(source, want) {
 		return nil, errSource
 	}
 	request, err := receivedBlob(blobs, descriptor.GetRequest())
@@ -71,6 +64,29 @@ func verifyReviewedMaterial(ws Workspace, blobs sourceBlobs) (*reviewedMaterial,
 		return nil, errSource
 	}
 	return &reviewedMaterial{source: source, request: request}, nil
+}
+
+// reviewedSourceBlob is the descriptor's source blob, verified on receipt. The
+// blob names its own revision, and only the authenticated tree under that
+// revision may match it: the candidate, or the earlier comparison base.
+func reviewedSourceBlob(manifest *wire.Manifest, blobs sourceBlobs) ([]byte, error) {
+	source, err := receivedBlob(blobs, manifest.GetReviewed().GetSource())
+	if err != nil {
+		return nil, errSource
+	}
+	var named ReviewedSource
+	if json.Unmarshal(source, &named) != nil {
+		return nil, errSource
+	}
+	derived, err := authenticReviewedSource(manifest, named.Revision)
+	if err != nil {
+		return nil, errSource
+	}
+	want, err := derived.Encode()
+	if err != nil || !bytes.Equal(source, want) {
+		return nil, errSource
+	}
+	return source, nil
 }
 
 // receivedBlob returns a blob only when its exact size and digest match.
@@ -106,8 +122,26 @@ func (d *destination) installReviewed(material *reviewedMaterial) error {
 // tree that this build resolved. Only regular files qualify: a mode outside the
 // two canonical regular modes refuses the whole reviewed source.
 func reviewedSourceOf(manifest *wire.Manifest) (ReviewedSource, error) {
-	source := ReviewedSource{Revision: manifest.GetPins().GetCodeRevision().GetCommit()}
-	for _, file := range manifest.GetCode() {
+	return reviewedSourceAt(manifest.GetPins().GetCodeRevision().GetCommit(), manifest.GetCode())
+}
+
+// authenticReviewedSource is the reviewed tree that the manifest authenticates
+// under the given revision: the candidate code tree, or the earlier comparison
+// base whose files the manifest already carries. No other revision qualifies.
+func authenticReviewedSource(manifest *wire.Manifest, revision string) (ReviewedSource, error) {
+	if revision == manifest.GetPins().GetCodeRevision().GetCommit() {
+		return reviewedSourceOf(manifest)
+	}
+	if cmp := manifest.GetComparison(); cmp != nil && revision == cmp.GetBase().GetCommit() {
+		return reviewedSourceAt(revision, cmp.GetBaseFiles())
+	}
+	return ReviewedSource{}, errSource
+}
+
+// reviewedSourceAt is the reviewed representation of one tree at a revision.
+func reviewedSourceAt(revision string, files []*wire.File) (ReviewedSource, error) {
+	source := ReviewedSource{Revision: revision}
+	for _, file := range files {
 		if mode := file.GetMode(); mode != regularMode && mode != executableMode {
 			return ReviewedSource{}, errSource
 		}
@@ -143,7 +177,7 @@ func attachReviewed(manifest *wire.Manifest, binding *ReviewedBinding) error {
 	if binding == nil {
 		return nil
 	}
-	derived, err := reviewedSourceOf(manifest)
+	derived, err := authenticReviewedSource(manifest, binding.Source.Revision)
 	if err != nil || derived.Revision != binding.Source.Revision || !slices.Equal(derived.Files, binding.Source.Files) {
 		return errSource
 	}

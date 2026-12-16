@@ -3,6 +3,7 @@ package fleettransport
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -339,6 +340,109 @@ func TestFleetR9_ReviewedSourceGrant(t *testing.T) {
 		}
 		if plan.Manifest != nil {
 			t.Fatal("builder returned an ordinary plan for reviewed work it refused")
+		}
+	})
+}
+
+// comparisonInstall is an approved earlier base transferred for installation,
+// with the candidate's own approved binding for swap checks.
+type comparisonInstall struct {
+	ws        Workspace
+	blobs     sourceBlobs
+	binding   *ReviewedBinding
+	candidate *ReviewedBinding
+}
+
+func comparisonInstallFixture(t *testing.T) comparisonInstall {
+	t.Helper()
+	fx, ordinary := comparisonFixture(t)
+	binding := comparisonBinding(t, fx, ordinary)
+	approved := withApproval(t, fx, binding)
+	ws, blobs := approved.transfer(t)
+	_, exact, err := binding.Encoded()
+	sourceOK(t, err)
+	for digest, data := range exact {
+		blobs[digest] = data
+	}
+	ws.Reviewed = permissionPtr(reviewedPermissionOf(t, binding))
+	return comparisonInstall{ws: ws, blobs: blobs, binding: binding, candidate: approvedSourceBinding(t, fx, ordinary)}
+}
+
+func TestFleetR10_ReviewedComparisonInstall(t *testing.T) {
+	t.Run("installs-independently-approved-base", func(t *testing.T) {
+		fixture := comparisonInstallFixture(t)
+		installed, err := NewInstaller().Install(t.Context(), fixture.ws, fixture.blobs)
+		sourceOK(t, err)
+		exchange, exact, err := fixture.binding.Encoded()
+		sourceOK(t, err)
+		sourceBytes := exact[exchange.GetSource().GetSha256()]
+		requireFile(t, filepath.Join(installed.ReviewerRoot, "source.json"), sourceBytes, 0o400)
+		requireFile(t, installed.RequestFile, exact[exchange.GetRequest().GetSha256()], 0o400)
+
+		var named ReviewedSource
+		sourceOK(t, json.Unmarshal(sourceBytes, &named))
+		base := fixture.ws.Plan.Manifest.GetComparison().GetBase().GetCommit()
+		if named.Revision != base || named.Revision == fixture.ws.Plan.Manifest.GetPins().GetCodeRevision().GetCommit() {
+			t.Fatalf("installed source names revision %q, want the earlier base %q", named.Revision, base)
+		}
+		if !slices.Equal(named.Files, reviewedFilesOf(fixture.ws.Plan.Manifest.GetComparison().GetBaseFiles())) {
+			t.Fatal("installed source does not carry the approved base files")
+		}
+	})
+
+	t.Run("refuses-swapped-candidate-descriptor-under-base-permission", func(t *testing.T) {
+		fixture := comparisonInstallFixture(t)
+		// The candidate's whole approved descriptor, internally consistent with its own
+		// commitment, replaces the base's. Only the base permission can refuse it.
+		candidate, candidateExact, err := fixture.candidate.Encoded()
+		sourceOK(t, err)
+		base, _, err := fixture.binding.Encoded()
+		sourceOK(t, err)
+		// Deliver only what the candidate descriptor names: the base source blob is no longer referenced.
+		delete(fixture.blobs, base.GetSource().GetSha256())
+		fixture.ws.Plan.Manifest.Reviewed = candidate
+		// The fence binds the swapped manifest, so only the permission can refuse the material.
+		digest, err := ManifestSHA256(fixture.ws.Plan.Manifest)
+		sourceOK(t, err)
+		fixture.ws.Plan.Fence = proto.CloneOf(fixture.ws.Plan.Fence)
+		fixture.ws.Plan.Fence.ManifestSha256 = digest
+		for digest, data := range candidateExact {
+			fixture.blobs[digest] = data
+		}
+		if _, err := NewInstaller().Install(t.Context(), fixture.ws, fixture.blobs); !errors.Is(err, errSource) {
+			t.Fatalf("installer error %v, want refusal of candidate material under the base permission", err)
+		}
+	})
+
+	t.Run("refuses-candidate-bytes-under-base-digest", func(t *testing.T) {
+		fixture := comparisonInstallFixture(t)
+		candidate, candidateExact, err := fixture.candidate.Encoded()
+		sourceOK(t, err)
+		base, _, err := fixture.binding.Encoded()
+		sourceOK(t, err)
+		// The candidate's bytes are stored under the digest the base descriptor names.
+		fixture.blobs[base.GetSource().GetSha256()] = candidateExact[candidate.GetSource().GetSha256()]
+		if _, err := NewInstaller().Install(t.Context(), fixture.ws, fixture.blobs); !errors.Is(err, errSource) {
+			t.Fatalf("installer error %v, want refusal of candidate bytes under the base digest", err)
+		}
+	})
+
+	t.Run("refuses-private-request-for-another-fence", func(t *testing.T) {
+		fixture := comparisonInstallFixture(t)
+		fixture.ws.Plan.Fence = proto.CloneOf(fixture.ws.Plan.Fence)
+		fixture.ws.Plan.Fence.RequestId = "other-request"
+		if _, err := NewInstaller().Install(t.Context(), fixture.ws, fixture.blobs); !errors.Is(err, errSource) {
+			t.Fatalf("installer error %v, want refusal of the base for a different fence request", err)
+		}
+	})
+
+	t.Run("refuses-permission-for-another-request", func(t *testing.T) {
+		fixture := comparisonInstallFixture(t)
+		permission := *fixture.ws.Reviewed
+		permission.Request = "other-request"
+		fixture.ws.Reviewed = permissionPtr(permission)
+		if _, err := NewInstaller().Install(t.Context(), fixture.ws, fixture.blobs); !errors.Is(err, errSource) {
+			t.Fatalf("installer error %v, want refusal of a base permission for another Warden request", err)
 		}
 	})
 }
