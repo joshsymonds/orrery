@@ -129,7 +129,15 @@ func (fx *batchFixture) outputs(cmd Command) error {
 	return os.WriteFile(filepath.Join(fx.dir, cpuRecord), []byte("internal/hostexec 10.0\n"), 0600)
 }
 
+// run is one attempt, with its own Artifacts root, as each attempt has in production.
 func (fx *batchFixture) run(t *testing.T) *v1.ProofRecord_Observation {
+	t.Helper()
+	fx.req.Artifacts = t.TempDir()
+	return fx.attempt(t)
+}
+
+// attempt runs the attempt whose Artifacts root fx.req already holds.
+func (fx *batchFixture) attempt(t *testing.T) *v1.ProofRecord_Observation {
 	t.Helper()
 	result, err := goBatch(t.Context(), fx.req, fx.recipe, fx.execute, nil)
 	if err != nil {
@@ -268,11 +276,12 @@ func TestCoverageGoBatch(t *testing.T) {
 	t.Run("isolated_outputs", func(t *testing.T) {
 		fx := newBatchFixture(t, "go-selected", "selected-race")
 		first := fx.run(t)
+		artifacts := fx.req.Artifacts
 		dir, sockets := fx.dir, fx.sockets
 		fx.events = ""
 		wantGo(t, fx.run(t), "selected-race", goMissing)
 		ref := wantGo(t, first, "selected-race", goOK).Outputs[0]
-		data, err := os.ReadFile(filepath.Join(fx.req.Artifacts, ref.Name))
+		data, err := os.ReadFile(filepath.Join(artifacts, ref.Name))
 		if err != nil || dir == fx.dir || sockets == fx.sockets || string(data) != passedHost ||
 			ref.Sha256 != fmt.Sprintf("%x", sha256.Sum256(data)) {
 			t.Fatalf("sibling %v %v", ref, err)

@@ -89,7 +89,8 @@ func TestManagedRecoveryGoOutputsAreFlatAndPresent(t *testing.T) {
 			if err != nil {
 				t.Fatalf("referenced bytes missing: %v", err)
 			}
-			if ref.Size == nil || *ref.Size != int64(len(data)) || ref.Sha256 != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			if ref.Size == nil || *ref.Size != int64(len(data)) ||
+				ref.Sha256 != fmt.Sprintf("%x", sha256.Sum256(data)) {
 				t.Fatalf("referenced bytes do not match the recorded size and digest")
 			}
 		})

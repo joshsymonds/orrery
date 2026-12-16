@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,6 +44,7 @@ type goRun struct {
 	exec       Execute
 	obs        *v1.ProofRecord_Observation
 	files      *os.Root
+	published  *os.Root
 	sockets    string
 	raceResult *raceMeasurement
 	scans      *scanMeasurement
@@ -70,6 +72,11 @@ func goBatch(
 		return result, fmt.Errorf("open outputs: %w", err)
 	}
 	defer func() { err = errors.Join(err, files.Close()) }()
+	artifacts, err := os.OpenRoot(req.Artifacts)
+	if err != nil {
+		return result, fmt.Errorf("open artifacts: %w", err)
+	}
+	defer func() { err = errors.Join(err, artifacts.Close()) }()
 	sockets, err := os.MkdirTemp(goScratch, "orrery-tmux.")
 	if err != nil {
 		return result, fmt.Errorf("private sockets: %w", err)
@@ -86,7 +93,15 @@ func goBatch(
 			Gaps:  slices.Clone(req.Manifest.GetCoverage().GetGaps()),
 		},
 	}
-	b := goRun{req: req, exec: execute, obs: obs, files: files, sockets: sockets, whole: recipe.ID == goWhole}
+	b := goRun{
+		req:       req,
+		exec:      execute,
+		obs:       obs,
+		files:     files,
+		published: artifacts,
+		sockets:   sockets,
+		whole:     recipe.ID == goWhole,
+	}
 	if err = files.WriteFile(cpuRecord, nil, privateMode); err != nil {
 		return result, fmt.Errorf("create CPU record: %w", err)
 	}
@@ -129,11 +144,13 @@ func (b *goRun) add(id string, state v1.ProofRecord_Outcome, reason string, star
 	}
 }
 
+// retain publishes one private file of this batch under the attempt's Artifacts root, by its logical name, and records
+// a reference to the published bytes. The private copy stays where the batch wrote it, for the batch's own reads.
 func (b *goRun) retain(name, kind string) error {
 	ref := &v1.ProofRecord_Output{
 		Run:       b.req.AttemptID,
 		Kind:      kind,
-		Name:      filepath.Join(filepath.Base(b.files.Name()), name),
+		Name:      name,
 		MediaType: "text/plain",
 		Integrity: goMissing,
 	}
@@ -141,19 +158,46 @@ func (b *goRun) retain(name, kind string) error {
 		ref.MediaType = "application/x-ndjson"
 	}
 	b.obs.Outputs = append(b.obs.Outputs, ref)
-	file, err := b.files.Open(name)
+	size, digest, err := b.publish(name)
 	if err != nil {
-		return fmt.Errorf("open %s: %w", name, err)
+		return err
 	}
-	h := sha256.New()
-	size, err := io.Copy(h, file)
-	if err = errors.Join(err, file.Close()); err != nil {
-		return fmt.Errorf("hash %s: %w", name, err)
-	}
-	ref.Sha256 = fmt.Sprintf("%x", h.Sum(nil))
+	ref.Sha256 = digest
 	ref.Size = &size
 	ref.Integrity = goOK
 	return nil
+}
+
+// publish copies a private file into the Artifacts root under the same single-element name. The create is exclusive,
+// so an entry already there, a symbolic link included, is refused and never followed or overwritten. A copy that fails
+// after its create removes that partial file, so no truncated bytes stay under the name.
+func (b *goRun) publish(name string) (int64, string, error) {
+	if !safeName(name) {
+		return 0, "", fmt.Errorf("output name %q is not one file name", name)
+	}
+	src, err := b.files.Open(name)
+	if err != nil {
+		return 0, "", fmt.Errorf("open %s: %w", name, err)
+	}
+	info, err := src.Stat()
+	if err != nil {
+		return 0, "", errors.Join(fmt.Errorf("stat %s: %w", name, err), src.Close())
+	}
+	dst, err := b.published.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+	if err != nil {
+		return 0, "", errors.Join(fmt.Errorf("publish %s: %w", name, err), src.Close())
+	}
+	h := sha256.New()
+	size, err := io.Copy(io.MultiWriter(dst, h), src)
+	if err = errors.Join(err, dst.Close(), src.Close()); err != nil {
+		return 0, "", errors.Join(fmt.Errorf("publish %s: %w", name, err), b.published.Remove(name))
+	}
+	return size, fmt.Sprintf("%x", h.Sum(nil)), nil
+}
+
+// safeName reports whether name is one clean file name with no separator.
+func safeName(name string) bool {
+	return name != "." && fs.ValidPath(name) && !strings.Contains(name, "/")
 }
 
 func (b *goRun) command(ctx context.Context, name string, argv ...string) error {
