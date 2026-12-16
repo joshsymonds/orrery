@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 	"tailscale.com/client/tailscale/apitype"
@@ -346,4 +348,74 @@ func TestFleetR9_DeploymentPublication(t *testing.T) {
 		eligible,
 		refused,
 	)
+}
+
+// A blocked peer must not hold back another peer's valid answer, and the
+// blocked peer's answer must still arrive once the caller cancels.
+func TestFleetPeerDiscovery_ValidAnswerNotHeldByBlockedPeer(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	entered := make(chan string, 1)
+	probe := func(ctx context.Context, host hosts.Host) peerDiscovery {
+		if host.Name == "silent" {
+			entered <- host.Name
+			<-ctx.Done()
+			return peerDiscovery{name: host.Name, err: ctx.Err()}
+		}
+		return peerDiscovery{name: host.Name}
+	}
+	answers := discoverPeers(ctx, []hosts.Host{{Name: "silent"}, {Name: "valid"}}, probe)
+
+	var valid peerDiscovery
+	select {
+	case valid = <-answers:
+	case <-time.After(10 * time.Second):
+		t.Fatal("valid answer held by a blocked peer")
+	}
+	if valid.name != "valid" || valid.index != 1 || valid.err != nil {
+		t.Fatalf("valid answer = %+v", valid)
+	}
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("blocked peer never entered its probe")
+	}
+	select {
+	case early := <-answers:
+		t.Fatalf("blocked peer answered before cancellation: %+v", early)
+	default:
+	}
+
+	cancel()
+	var blocked peerDiscovery
+	select {
+	case blocked = <-answers:
+	case <-time.After(10 * time.Second):
+		t.Fatal("blocked peer ignored cancellation")
+	}
+	if blocked.name != "silent" || blocked.index != 0 || !errors.Is(blocked.err, context.Canceled) {
+		t.Fatalf("blocked answer = %+v", blocked)
+	}
+	if _, open := <-answers; open {
+		t.Fatal("discovery did not close after every probe finished")
+	}
+}
+
+// Assembly follows target order even when a later target answers first.
+func TestFleetPeerDiscovery_AssemblyFollowsTargetOrder(t *testing.T) {
+	second := make(chan struct{})
+	probe := func(_ context.Context, host hosts.Host) peerDiscovery {
+		if host.Name == "first" {
+			<-second
+		} else {
+			close(second)
+		}
+		return peerDiscovery{name: host.Name}
+	}
+	answers := collectPeers(t.Context(), []hosts.Host{{Name: "first"}, {Name: "second"}}, probe)
+	for i, want := range []string{"first", "second"} {
+		if answers[i].name != want || answers[i].index != i {
+			t.Fatalf("answer %d = %+v, want %s in target order", i, answers[i], want)
+		}
+	}
 }
