@@ -150,12 +150,18 @@ func inventory(run query, req Request, result *manifest) checkout {
 	if err = root.Close(); err != nil {
 		tree.unknown = true
 	}
-	result.SelectionBases = append(
-		result.SelectionBases,
-		record("changed paths", strings.Join(tree.changes, "\x00"), "git diff base + untracked", !tree.unknown),
-	)
+	changedPaths := record("changed paths", strings.Join(tree.changes, "\x00"), "git diff base + untracked", !tree.unknown)
+	if changedPaths.State == v1.ProofRecord_OUTCOME_SUCCEEDED && len(tree.changes) == 0 {
+		changedPaths.Identity = noChangedPaths
+	}
+	result.SelectionBases = append(result.SelectionBases, changedPaths)
 	return tree
 }
+
+// noChangedPaths identifies a measured empty set of changed paths. It starts
+// with "/", which fs.ValidPath rejects, so no legal path and no NUL-separated
+// list of legal paths can equal it. The digest stays the digest of "".
+const noChangedPaths = "/no changed paths"
 
 func (tree *checkout) observe(in *input) {
 	if in.State == v1.ProofRecord_OUTCOME_UNAVAILABLE {
