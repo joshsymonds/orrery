@@ -69,28 +69,53 @@ func (mutation *runMutation) admit(ctx context.Context, set proof.MemberSet) err
 // invocation: "<stage key>/group/<member requests>".
 const groupMarker = "/group/"
 
+// stageKeyPrefix opens every stage key, as proof.StageKey.Key renders one.
+const stageKeyPrefix = "stage-v1-"
+
 // minGroupedGates is the fewest consumers that make one shared execution a grouped set.
 const minGroupedGates = 2
 
-// grouped reports whether set is a grouped execution of this stage invocation. Such a set has at least two consumers
-// and a request that names this stage's group marker, and binds each consumer only to its own witness member. Any other
-// set keeps the cross product of its consumers and members, as every other caller's does.
+// claimsGroup reports whether a request names a stage group: a stage key, then the group marker, then the member
+// requests. The engine builds such an ID. An ID that merely contains the marker's text claims nothing.
+func claimsGroup(requestID string) bool {
+	head, _, found := strings.Cut(requestID, groupMarker)
+	return found && strings.HasPrefix(head, stageKeyPrefix)
+}
+
+// grouped reports whether set binds each consumer only to its own witness member. A set that claims a stage group is
+// grouped only in that stage. Any other set of at least two consumers is grouped when every consumer carries a task,
+// as it always was. A plain unmarked set keeps the cross product of its consumers and members.
 func (mutation *runMutation) grouped(set proof.MemberSet) bool {
-	stage := mutation.auth.Access.Stage.Key()
-	return stage != "" && len(set.Execution.GetConsumers()) >= minGroupedGates &&
-		strings.HasPrefix(set.RequestID, stage+groupMarker)
+	consumers := set.Execution.GetConsumers()
+	if len(consumers) < minGroupedGates {
+		return false
+	}
+	if claimsGroup(set.RequestID) {
+		stage := mutation.auth.Access.Stage.Key()
+		return stage != "" && strings.HasPrefix(set.RequestID, stage+groupMarker)
+	}
+	for _, consumer := range consumers {
+		if consumer.GetTask() == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // checkGroup admits a grouped set only as one clean shared execution inside its stage. It never coalesces fresh,
-// independent or unresolved work. A multi-consumer set that claims a group it is not in, of another stage or of no
-// stage, is refused rather than run as a cross product.
+// independent or unresolved work. A multi-consumer set that claims a stage group it is not in, of another stage or of
+// no stage, is refused rather than run as a cross product.
 func (mutation *runMutation) checkGroup(set proof.MemberSet) error {
 	ex := set.Execution
+	claimed := claimsGroup(set.RequestID)
 	if !mutation.grouped(set) {
-		if len(ex.GetConsumers()) >= minGroupedGates && strings.Contains(set.RequestID, groupMarker) {
+		if claimed && len(ex.GetConsumers()) >= minGroupedGates {
 			return proof.ErrForbidden
 		}
 		return nil
+	}
+	if mutation.auth.Access.Stage.Key() == "" {
+		return proof.ErrForbidden
 	}
 	fresh, err := mutation.freshWork(ex)
 	if err != nil {
@@ -100,12 +125,13 @@ func (mutation *runMutation) checkGroup(set proof.MemberSet) error {
 		!resolvedManifest(set.Inputs.Actual, ex.Members) {
 		return proof.ErrForbidden
 	}
-	return mutation.checkWitnesses(ex)
+	return mutation.checkWitnesses(ex, claimed)
 }
 
 // checkWitnesses requires distinct obligations that share one gate identity, and whose witness members are exactly
-// the members the execution names, each witnessed by one receiver alone.
-func (mutation *runMutation) checkWitnesses(ex *v1.ProofRecord_Execution) error {
+// the members the execution names. A claimed stage group also requires each witness member to serve one receiver
+// alone.
+func (mutation *runMutation) checkWitnesses(ex *v1.ProofRecord_Execution, claimed bool) error {
 	first := ex.Consumers[0]
 	obligations := make(map[string]bool, len(ex.Consumers))
 	witnesses := make([]string, 0, len(ex.Consumers))
@@ -120,7 +146,8 @@ func (mutation *runMutation) checkWitnesses(ex *v1.ProofRecord_Execution) error 
 		}
 		witnesses = append(witnesses, witness.Member)
 	}
-	if len(sortedSet(witnesses)) != len(witnesses) || !slices.Equal(sortedSet(witnesses), sortedSet(ex.Members)) {
+	witnessed := sortedSet(witnesses)
+	if claimed && len(witnessed) != len(witnesses) || !slices.Equal(witnessed, sortedSet(ex.Members)) {
 		return proof.ErrInvalid
 	}
 	return nil
