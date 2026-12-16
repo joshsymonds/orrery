@@ -3415,12 +3415,12 @@ function LiveApp({
   const readerStep =
     pageDrawn && !noticesPage && shownProject === null && !accountsOpen && !hostsOpen ? cursorStep : null;
   const ready = !desktop || readyReader(desktop, readerRow);
+  const currentComposer = () => readerStep !== null
+    ? stepInputs.current.get(readerStep.key)
+    : readerRow !== null ? composerInputs.current.get(readerRow.key) : undefined;
   useLayoutEffect(() => {
-    const current = readerStep !== null
-      ? stepInputs.current.get(readerStep.key)
-      : readerRow !== null ? composerInputs.current.get(readerRow.key) : undefined;
     const pinnedOpen = boxOpened?.column === "pinned";
-    const box = pinnedOpen ? pinnedInputs.current.get(boxOpened.key) : current;
+    const box = pinnedOpen ? pinnedInputs.current.get(boxOpened.key) : currentComposer();
     if (boxOpened && (box || boxOpened.key !== middleKey || !owner)) setBoxOpened(null);
     const target = desktop?.pane.target;
     const reader = target?.kind === "session" || target?.kind === "pane"
@@ -3439,14 +3439,22 @@ function LiveApp({
     return () => window.removeEventListener("focus", apply);
   });
 
-  // Route plain paging keys to the selected conversation, including while drafting.
+  // Route plain keys only to the selected conversation. Paging also works while drafting.
   handler.current = (event: KeyboardEvent) => {
     if (!owner || (desktop && !document.hasFocus())) return;
-    if (event.key === "PageUp" || event.key === "PageDown" || event.key === "End") {
+    if (event.key === "i" || event.key === "PageUp" || event.key === "PageDown" || event.key === "End") {
       if (!ready || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
           event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
           pickerOpen || starter || noticesOpen || openMenu || flyout || renaming || overlayOpen()) return;
       const active = document.activeElement;
+      if (event.key === "i") {
+        if (event.repeat || active?.closest("input, textarea, select, [contenteditable], [role=textbox]")) return;
+        const box = pinned && active?.closest(".read.pinned") ? pinnedInputs.current.get(pinned.key) : currentComposer();
+        if (!box || !writable(box)) return;
+        box.focus({ preventScroll: true });
+        if (document.activeElement === box) event.preventDefault();
+        return;
+      }
       if (active && active !== document.body && active !== document.documentElement) {
         if (!visible(active) || !active.closest(".read, .worker-session")) return;
         if (active.closest("input, textarea, select, [contenteditable]") &&
