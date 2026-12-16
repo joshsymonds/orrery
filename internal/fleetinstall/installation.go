@@ -382,6 +382,15 @@ func (s Site) Current(
 		return fleettransport.Access{}, err
 	}
 	access := fleettransport.Access{Candidate: site.Candidate, Endpoint: site.Endpoint, Policy: policy}
+	if site.reviewed != nil {
+		// A bound fixed permission and independent ReviewedSources would be two sources of permission.
+		if s.Reviewed != nil {
+			return fleettransport.Access{}, fleettransport.ErrReviewedPermission
+		}
+		permission := *site.reviewed
+		access.Reviewed = &permission
+		return access, nil
+	}
 	if s.Reviewed == nil {
 		return access, nil
 	}
