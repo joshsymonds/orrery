@@ -60,14 +60,30 @@ func activateFleet(
 	if err != nil {
 		return nil, err
 	}
-	services, err := open(ctx, state, connections)
+	// The discovery that open starts outlives this call, so open receives a child context. The daemon ends it at shutdown
+	// (see stopFleetDiscovery), and a failed activation ends it here.
+	discovery, stop := context.WithCancel(ctx)
+	services, err := open(discovery, state, connections)
 	if err != nil {
+		stop()
 		return nil, fmt.Errorf("construct fleet services: %w", err)
 	}
 	if err := services.Configure(ctx, &cfg); err != nil {
-		return nil, fmt.Errorf("configure fleet services: %w", err)
+		return nil, abandonFleet(ctx, stop, services, fmt.Errorf("configure fleet services: %w", err))
 	}
-	return h.OpenFleetRuntime(ctx, cfg, fixedPeers(services)...)
+	controller, err := h.OpenFleetRuntime(ctx, cfg, fixedPeers(services)...)
+	if err != nil {
+		return nil, abandonFleet(ctx, stop, services, err)
+	}
+	h.fixedServices, h.fixedStop = services, stop
+	return controller, nil
+}
+
+// abandonFleet ends the discovery of services that a failed activation does not keep, and waits for its pass to end, so
+// no discovery outlives the failure. It returns err.
+func abandonFleet(ctx context.Context, stop context.CancelFunc, services ControllerServices, err error) error {
+	stop()
+	return errors.Join(err, services.Join(context.WithoutCancel(ctx)))
 }
 
 // fleetCutoverInputs derives the cutover config from the daemon's own values

@@ -12,9 +12,13 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // daemonWhoIs names the relay's own address as an untagged device of the owner at 127.0.0.1, which both the relay's
@@ -186,5 +190,51 @@ func TestFleetDaemon_SharedMachines(t *testing.T) {
 	if daemon.machines == nil || daemon.lost == nil || reflect.ValueOf(daemon.signals).IsZero() {
 		t.Fatalf("wired machines=%v signals=%v lost=%v, want all three",
 			daemon.machines != nil, !reflect.ValueOf(daemon.signals).IsZero(), daemon.lost != nil)
+	}
+}
+
+// stubHosts is a non-nil hosts resolver for activation guards. Activation refuses before it resolves a host.
+type stubHosts struct{ hostexec.Hosts }
+
+// TestActivateFleetFailureEndsDiscovery checks that an activation which fails after its services are opened ends their
+// discovery pass and waits for it, so no discovery outlives a failed start. The pass ends only when its context is
+// cancelled, so the activation returns only after that cancellation reached it.
+func TestActivateFleetFailureEndsDiscovery(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	var live *controllerLive
+	open := func(ctx context.Context, _ ControllerState, _ ProductionConnections) (ControllerServices, error) {
+		live = newControllerLive(ControllerServices{})
+		go live.discover(ctx, func(call context.Context) (ControllerServices, error) {
+			<-call.Done()
+			return ControllerServices{}, call.Err()
+		})
+		return live.load(), nil
+	}
+	state := ControllerState{
+		FleetInstallation: enginehost.FleetInstallation{
+			Store:      &store.Store{},
+			Clock:      clock.System{},
+			Controller: "lab",
+			StateDir:   t.TempDir(),
+			Getenv:     func(string) string { return "" },
+			Hosts:      stubHosts{},
+		},
+		Relay: &hostrelay.Relay{},
+	}
+	h := &sessionHost{}
+	_, err := activateFleet(t.Context(), h, open, state, ProductionConnections{}, fleetStartupRuled(logger))
+	if err == nil {
+		t.Fatal("activation with an unconfigured service set succeeded, want a configure failure")
+	}
+	if live == nil {
+		t.Fatal("activation never opened the fleet services")
+	}
+	select {
+	case <-live.stopped:
+	default:
+		t.Fatalf("discovery pass still running after the failed activation returned: %v", err)
+	}
+	if h.fixedStop != nil || h.fixedServices.live != nil || h.broker != nil {
+		t.Fatal("failed activation left fleet state on the host")
 	}
 }
