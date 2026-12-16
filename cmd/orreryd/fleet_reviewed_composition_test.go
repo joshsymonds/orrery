@@ -140,7 +140,13 @@ func TestReviewedSourceForwardsReclaimAndBindExactly(t *testing.T) {
 	if err := captured.VerifyReclaim(ctx, sel, placement); !errors.Is(err, enginehost.ErrReviewedAuthority) {
 		t.Fatalf("reclaim before install: %v", err)
 	}
-	if err := captured.Bind(ctx, enginehost.ReviewedCommit{Selector: sel}); !errors.Is(err, enginehost.ErrReviewedAuthority) {
+	if err := captured.Bind(
+		ctx,
+		enginehost.ReviewedCommit{Selector: sel},
+	); !errors.Is(
+		err,
+		enginehost.ErrReviewedAuthority,
+	) {
 		t.Fatalf("bind before install: %v", err)
 	}
 	composer := &syntheticReviewed{}
@@ -149,7 +155,12 @@ func TestReviewedSourceForwardsReclaimAndBindExactly(t *testing.T) {
 		t.Fatalf("reclaim after install: %v", err)
 	}
 	if composer.reclaimed != 1 || composer.seenSel.Identity != sel.Identity || composer.seenPlace != placement {
-		t.Fatalf("reclaim forwarded reclaimed=%d selector=%+v placement=%+v", composer.reclaimed, composer.seenSel.Identity, composer.seenPlace)
+		t.Fatalf(
+			"reclaim forwarded reclaimed=%d selector=%+v placement=%+v",
+			composer.reclaimed,
+			composer.seenSel.Identity,
+			composer.seenPlace,
+		)
 	}
 	if err := captured.VerifyReclaim(ctx, wrong, placement); !errors.Is(err, enginehost.ErrReviewedSubstitution) {
 		t.Fatalf("reclaim with wrong selector: %v", err)
@@ -163,7 +174,13 @@ func TestReviewedSourceForwardsReclaimAndBindExactly(t *testing.T) {
 	if composer.bound != 1 {
 		t.Fatalf("bind reached the composer %d times", composer.bound)
 	}
-	if err := captured.Bind(ctx, enginehost.ReviewedCommit{Selector: wrong}); !errors.Is(err, enginehost.ErrReviewedSubstitution) {
+	if err := captured.Bind(
+		ctx,
+		enginehost.ReviewedCommit{Selector: wrong},
+	); !errors.Is(
+		err,
+		enginehost.ErrReviewedSubstitution,
+	) {
 		t.Fatalf("bind with wrong selector: %v", err)
 	}
 }

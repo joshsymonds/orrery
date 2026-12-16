@@ -200,7 +200,14 @@ func testActivationRegular(t *testing.T) {
 		!enginehost.FleetRuled(daemon.pools) || len(daemon.fixedPeers) != 1 {
 		t.Fatal("daemon published inconsistent fleet ports")
 	}
-	if _, err := activateFleet(ctx, daemon, open, h.state, h.connections, enginehost.RuledControllerConfig{}); err == nil {
+	if _, err := activateFleet(
+		ctx,
+		daemon,
+		open,
+		h.state,
+		h.connections,
+		enginehost.RuledControllerConfig{},
+	); err == nil {
 		t.Fatal("second activation accepted after the broker was published")
 	}
 	t.Logf("activated fleet ports once with %d fixed peer(s); second activation refused", len(daemon.fixedPeers))
@@ -278,6 +285,10 @@ func TestFleetWardenHasDaemonHome(t *testing.T) {
 		t.Fatalf("warden controller = %q, want the daemon's controller %q", watch.Controller, h.state.Controller)
 	}
 	if watch.Hosts == nil || watch.Getenv == nil {
-		t.Fatalf("warden hosts=%v getenv=%v, want the daemon's host resolver and environment", watch.Hosts != nil, watch.Getenv != nil)
+		t.Fatalf(
+			"warden hosts=%v getenv=%v, want the daemon's host resolver and environment",
+			watch.Hosts != nil,
+			watch.Getenv != nil,
+		)
 	}
 }

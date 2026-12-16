@@ -815,7 +815,8 @@ func (s ControllerState) machineIdentity(ctx context.Context, host hostexec.Host
 
 func (s ControllerState) originMachine(ctx context.Context, host hostexec.Host, expected fleet.Authority) bool {
 	machine, boot, err := s.machineIdentity(ctx, host)
-	return err == nil && machine != "" && boot != "" && machine == expected.Machine.GetMachineId() && boot == expected.BootID
+	return err == nil && machine != "" && boot != "" && machine == expected.Machine.GetMachineId() &&
+		boot == expected.BootID
 }
 
 // probeCommand confines equipment measurements to the private service directory.
@@ -887,9 +888,14 @@ func (s ControllerState) originChannel(ctx context.Context, name string) (fleeti
 		return nil, fleetinstall.ErrApprovalStale
 	}
 	authority := fleet.Authority{
-		Name: name, OriginPC: true, BootID: facts.Boot,
-		Machine: &fv.FleetMachine{MachineId: facts.Machine, Incarnation: pair.Worker.Principal},
-		Mapping: fmt.Sprintf("%x", sha256.Sum256([]byte(pair.Worker.Principal+"\x00"+pair.Worker.Address+"\x00"+facts.Boot))),
+		Name:     name,
+		OriginPC: true,
+		BootID:   facts.Boot,
+		Machine:  &fv.FleetMachine{MachineId: facts.Machine, Incarnation: pair.Worker.Principal},
+		Mapping: fmt.Sprintf(
+			"%x",
+			sha256.Sum256([]byte(pair.Worker.Principal+"\x00"+pair.Worker.Address+"\x00"+facts.Boot)),
+		),
 	}
 	return originChannel{state: s, authority: authority}, nil
 }

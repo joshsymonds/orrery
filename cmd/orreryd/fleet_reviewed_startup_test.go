@@ -30,7 +30,8 @@ func TestDaemonReviewedSourceJoinsProofCoordinatorAtInstall(t *testing.T) {
 		t.Fatalf("daemon's reviewed source was not joined to the host's proof coordinator: binding=%+v", binding)
 	}
 	real := binding.composer.ReviewedPorts(marked("a"))
-	if real.Reopen == nil || real.Compare == nil || real.Checkpoint == nil || real.VerifyReclaim == nil || real.Bind == nil ||
+	if real.Reopen == nil || real.Compare == nil || real.Checkpoint == nil || real.VerifyReclaim == nil ||
+		real.Bind == nil ||
 		real.Consume == nil {
 		t.Fatal("the host's proof coordinator supplies incomplete reviewed ports")
 	}
