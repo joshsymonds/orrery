@@ -19,7 +19,10 @@ import (
 // installed attempt was approved under. Provision retains it for recovery.
 func originalDigest(t *testing.T, installed Installed) string {
 	t.Helper()
-	evidence, err := newReviewedEvidence(*installed.Workspace.Reviewed, installed.Workspace.Policy.reviewedInstall.revision)
+	evidence, err := newReviewedEvidence(
+		*installed.Workspace.Reviewed,
+		installed.Workspace.Policy.reviewedInstall.revision,
+	)
 	isoMust(t, err)
 	return evidence.Digest
 }

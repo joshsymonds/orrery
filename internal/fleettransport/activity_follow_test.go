@@ -212,7 +212,12 @@ func TestFleetR12_LiveObserveNeverLoadsUnloadedAttempt(t *testing.T) {
 			cursor := &wire.Cursor{}
 			deferred, err := fresh.observe(t.Context(), fence, cursor, reply)
 			if err != nil || deferred {
-				t.Fatalf("observe of a %s attempt returned deferred=%v err=%v, want a refusal frame", name, deferred, err)
+				t.Fatalf(
+					"observe of a %s attempt returned deferred=%v err=%v, want a refusal frame",
+					name,
+					deferred,
+					err,
+				)
 			}
 			if !refusedUnresolved(sent) {
 				t.Fatalf("observe of a %s attempt sent %v, want only an unresolved refusal", name, sent)
