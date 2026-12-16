@@ -90,30 +90,13 @@ func sameRequest(a, b *ReviewedBinding) bool {
 		proto.Equal(a.Request.Message, b.Request.Message) && slices.Equal(a.Outputs, b.Outputs)
 }
 
-// reconstructReviewedBinding rebuilds the complete approved binding on the
+// rebuildReviewedBinding rebuilds the complete approved binding on the
 // destination after receipt. It is built from verified material and authority
 // the destination already holds: the independently derived permission, the
 // locally released output mapping, the grant's request and the approved source
 // revision. No private binding bytes are received or preloaded. The rebuilt
 // binding must pass Authorize and reproduce the manifest descriptor exactly.
-func reconstructReviewedBinding(
-	ws Workspace, blobs sourceBlobs, grant Grant, revision string,
-) (*ReviewedBinding, error) {
-	if ws.Reviewed == nil {
-		return nil, ErrReviewedPermission
-	}
-	material, reviewed, err := verifyReviewedMaterial(ws, blobs)
-	if err != nil {
-		return nil, err
-	}
-	if !reviewed {
-		return nil, ErrReviewed
-	}
-	return rebuildReviewedBinding(ws, material, grant, revision)
-}
-
-// rebuildReviewedBinding is reconstructReviewedBinding over material that is
-// already verified, so each blob is checked and read once per install.
+// The material must already be verified, so each blob is checked and read once.
 func rebuildReviewedBinding(
 	ws Workspace, material reviewedMaterial, grant Grant, revision string,
 ) (*ReviewedBinding, error) {

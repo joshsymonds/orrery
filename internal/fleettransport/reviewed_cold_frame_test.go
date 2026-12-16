@@ -175,8 +175,11 @@ func TestFleetR9_ReviewedColdTransfer(t *testing.T) {
 	binding, perm := reviewedBindingOf(t, p)
 	p.exec.Reviewed = binding
 	p.access.Reviewed, p.access.Policy.Reviewed, p.access.Policy.ReviewedPermission = &perm, binding, &perm
+	// The Site releases the cold fixture's output ceiling, declared independently.
+	p.access.Policy.ReviewedOutputs = coldReleasedOutputs()
 	// The owner's Site answers from the run's policy, not from the access's.
 	p.policy.Reviewed, p.policy.ReviewedPermission = binding, &perm
+	p.policy.ReviewedOutputs = coldReleasedOutputs()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	p.config.Owner = gateOwner{p}
@@ -198,7 +201,7 @@ func TestFleetR9_ReviewedColdTransfer(t *testing.T) {
 		t.Fatal("missing scope runtime")
 	}
 	scopes.manager = reviewedServices{p.manager.runtimeServices}
-	runtime := &reviewedRecorder{ScopeRuntime: scopes}
+	runtime := &rebuiltLaunch{reviewedRecorder: &reviewedRecorder{ScopeRuntime: scopes}, want: binding}
 	p.destination.Runtime = runtime
 	builds, deliveries := 0, 0
 	p.config.Stage = func(ctx context.Context, in Intent, a Access) error {
@@ -243,6 +246,9 @@ func TestFleetR9_ReviewedColdTransfer(t *testing.T) {
 	if len(runtime.calls) != 1 || runtime.ordinary != 0 {
 		t.Fatalf("reviewed runtime entries=%d ordinary=%d, want 1 and 0", len(runtime.calls), runtime.ordinary)
 	}
+	if len(runtime.exact) != 1 || !runtime.exact[0] {
+		t.Fatalf("launched install did not carry the binding rebuilt from verified input: %v", runtime.exact)
+	}
 	if report.Reason != wire.Reason_REASON_UNSPECIFIED || report.ResultID == "" ||
 		report.Collection.GetCommittedResultId() != report.ResultID {
 		t.Fatalf("reviewed cold reporter not collected: reason=%v status=%v resultID=%q collection=%v",
@@ -268,6 +274,48 @@ func TestFleetR9_ReviewedColdTransfer(t *testing.T) {
 		sourceHash,
 		installed,
 	)
+}
+
+// coldReleasedOutputs is the output ceiling the Site releases for the cold
+// fixture's reporter: the released roles "report" and "core.dump", returned at
+// 4096 bytes each. It is declared here by hand from that release and is never
+// copied from the approved binding, so the destination's reconstruction is
+// checked against an independent statement of the ceiling.
+func coldReleasedOutputs() []ReviewedOutput {
+	return []ReviewedOutput{
+		{
+			Path:     "report",
+			Delivery: wire.Delivery_DELIVERY_RETURN,
+			Private:  "members/out-0",
+			MaxBytes: 4096,
+		},
+		{
+			Path:     "core.dump",
+			Delivery: wire.Delivery_DELIVERY_RETURN,
+			Private:  "members/out-1",
+			MaxBytes: 4096,
+		},
+	}
+}
+
+// rebuiltLaunch records, for each reviewed launch, whether the installed
+// workspace carries exactly the approved binding the destination rebuilt.
+type rebuiltLaunch struct {
+	*reviewedRecorder
+	want  *ReviewedBinding
+	exact []bool
+}
+
+func (r *rebuiltLaunch) StartReviewed(
+	ctx context.Context,
+	scope Scope,
+	installed Installed,
+	env Environment,
+	streams Streams,
+	attempt reviewedAttempt,
+) error {
+	r.exact = append(r.exact, reviewedBindingEqual(installed.Workspace.Policy.Reviewed, r.want))
+	return r.reviewedRecorder.StartReviewed(ctx, scope, installed, env, streams, attempt)
 }
 
 // reviewedHandoff is the transfer the controller uploads for the approved final

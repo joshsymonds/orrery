@@ -3,6 +3,7 @@ package fleettransport
 import (
 	"context"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -22,6 +23,25 @@ func rehydrateCase(t *testing.T) (Workspace, sourceBlobs, Grant, string, Reviewe
 	ws.Policy.ReviewedOutputs = slices.Clone(binding.Outputs)
 	ws.Reviewed = &permission
 	return ws, blobs, Grant{Request: proto.CloneOf(binding.Request.Message)}, binding.Source.Revision, permission
+}
+
+// reconstructReviewedBinding verifies the blobs and rebuilds the approved binding
+// from the destination's own authority. Only tests call it: production rebuilds
+// over material it has already verified during install.
+func reconstructReviewedBinding(
+	ws Workspace, blobs sourceBlobs, grant Grant, revision string,
+) (*ReviewedBinding, error) {
+	if ws.Reviewed == nil {
+		return nil, ErrReviewedPermission
+	}
+	material, reviewed, err := verifyReviewedMaterial(ws, blobs)
+	if err != nil {
+		return nil, err
+	}
+	if !reviewed {
+		return nil, ErrReviewed
+	}
+	return rebuildReviewedBinding(ws, material, grant, revision)
 }
 
 // TestFleetR9_ReviewedRehydrate proves the destination rebuilds the complete
@@ -183,14 +203,27 @@ func TestFleetR9_ReviewedInstallRebuild(t *testing.T) {
 		}
 	})
 
-	t.Run("no-rebuild-without-released-ceiling", func(t *testing.T) {
-		ws, blobs, grant, revision, _ := rehydrateCase(t)
-		ws.Policy.ReviewedOutputs = nil
-		ws.Policy.reviewedInstall = &verifiedReviewedInstall{grant: grant, revision: revision}
-		installed, err := NewInstaller().Install(t.Context(), ws, blobs)
-		isoMust(t, err)
-		if installed.Workspace.Policy.Reviewed != nil {
-			t.Fatal("binding rebuilt without the released ceiling that must exist")
+	// Reviewed material with verified install input must be refused before any
+	// workspace is materialized when the independent permission or the released
+	// output ceiling is missing. Nothing is installed silently without a binding.
+	t.Run("refuses-reviewed-install-without-permission-or-ceiling", func(t *testing.T) {
+		cases := map[string]func(ws *Workspace){
+			"no-released-ceiling":       func(ws *Workspace) { ws.Policy.ReviewedOutputs = nil },
+			"no-independent-permission": func(ws *Workspace) { ws.Reviewed = nil },
+		}
+		for name, mutate := range cases {
+			t.Run(name, func(t *testing.T) {
+				ws, blobs, grant, revision, _ := rehydrateCase(t)
+				mutate(&ws)
+				ws.Policy.reviewedInstall = &verifiedReviewedInstall{grant: grant, revision: revision}
+				if _, err := NewInstaller().Install(t.Context(), ws, blobs); err == nil {
+					t.Fatal("reviewed install proceeded without its permission and released ceiling")
+				}
+				entries, err := os.ReadDir(ws.Root)
+				if err != nil || len(entries) != 0 {
+					t.Fatalf("workspace materialized before refusal: entries=%d err=%v", len(entries), err)
+				}
+			})
 		}
 	})
 

@@ -91,10 +91,16 @@ func (SourceInstaller) Install(ctx context.Context, ws Workspace, in Blobs) (Ins
 // withInstalledBinding carries the approved binding into the workspace for
 // reviewed work the authority verified under this permission and a released
 // ceiling. The binding is rebuilt from the verified blobs, or matched exactly
-// against a preloaded one. Anything else leaves the workspace unchanged.
+// against a preloaded one. Verified install input without its independent
+// permission or its released ceiling is refused before anything is materialized;
+// it is never installed silently. Without verified install input the workspace
+// is unchanged.
 func withInstalledBinding(ws Workspace, material reviewedMaterial) (Workspace, error) {
-	if ws.Policy.reviewedInstall == nil || ws.Reviewed == nil || len(ws.Policy.ReviewedOutputs) == 0 {
+	if ws.Policy.reviewedInstall == nil {
 		return ws, nil
+	}
+	if ws.Reviewed == nil || len(ws.Policy.ReviewedOutputs) == 0 {
+		return ws, ErrReviewedPermission
 	}
 	binding, err := installedBinding(ws, material)
 	if err != nil {
