@@ -80,8 +80,12 @@ func (l *reviewedLedger) ports() ReviewedPorts {
 			}
 			return l.refuse
 		},
-		VerifyReclaim: func(context.Context, ReviewedPlacement) error { l.note("reclaim"); return nil },
-		Consume:       func(context.Context, ReviewedCommit) error { l.note("consume"); return nil },
+		VerifyReclaim: func(context.Context, ReviewedSelector, ReviewedPlacement) error { l.note("reclaim"); return nil },
+		Bind: func(_ context.Context, c ReviewedCommit) error {
+			_, err := reviewedBinding(c.Selector, c.Imported)
+			return err
+		},
+		Consume: func(context.Context, ReviewedCommit) error { l.note("consume"); return nil },
 	}
 }
 
@@ -137,6 +141,15 @@ func (c *countingTransport) Run(ctx context.Context, run FleetRun) (ft.Committed
 	c.runs++
 	c.mu.Unlock()
 	return c.FleetTransport.Run(ctx, run)
+}
+
+// bindReviewed forwards the verified return's binding, so the wrapped transport binds it as the executor would.
+func (c *countingTransport) bindReviewed(ctx context.Context, sel ReviewedSelector, imported ReviewedImported) error {
+	binder, ok := c.FleetTransport.(reviewedBinder)
+	if !ok {
+		return ErrReviewedAuthority
+	}
+	return binder.bindReviewed(ctx, sel, imported)
 }
 
 // resumeReviewed forwards the reattached comparison, so the wrapped transport admits it as the executor would.
@@ -453,4 +466,23 @@ func TestFleetR9_ReviewedCheckpoint(t *testing.T) {
 			t.Fatalf("control: result=%+v err=%v order=%v", result, err, l.order())
 		}
 	})
+}
+
+// TestFleetR9_ReviewedBindRefusesWithoutAuthority checks the production binding of a reviewed return: ordinary work has no
+// binding, and a reviewed return on a transport without the coordinator's ports, or without the binder, is refused before any
+// evidence is accepted.
+func TestFleetR9_ReviewedBindRefusesWithoutAuthority(t *testing.T) {
+	sel := reviewedSelector()
+	imported := ReviewedImported{Digest: "digest"}
+	if (&gateCourse{}).reviewedBind() != nil {
+		t.Fatal("ordinary work supplied a reviewed binding")
+	}
+	zero := &fleetDispatch{}
+	if err := zero.bindReviewed(t.Context(), sel, imported); !errors.Is(err, ErrReviewedAuthority) {
+		t.Fatalf("dispatch without reviewed ports bound a return: %v", err)
+	}
+	course := &gateCourse{run: gateRun{reviewed: &sel}, ingress: &FleetIngress{}}
+	if err := course.reviewedBind()(t.Context(), imported); !errors.Is(err, ErrReviewedAuthority) {
+		t.Fatalf("transport without a reviewed binder accepted evidence: %v", err)
+	}
 }

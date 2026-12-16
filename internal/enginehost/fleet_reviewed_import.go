@@ -48,10 +48,11 @@ type reviewedResults interface {
 	OpenResult(context.Context, ft.Key, string) (io.ReadCloser, error)
 }
 
-// importReviewed verifies one committed attempt, makes its exact bytes available to consume, and then consumes the receipt
-// exactly once through the ports. The selector must be reopened in this process and the attempt must be the one the
-// selector names. Nothing is consumed before every check passes. If consume or the commit fails, the import returns the
-// error and a replay verifies the same committed attempt again, so consume must accept one receipt more than once.
+// importReviewed verifies one committed attempt, binds it to the durable placement, makes its exact bytes available to consume,
+// and then commits the receipt exactly once through the ports. The selector must be reopened in this process and the attempt
+// must be the one the selector names. Nothing is accepted before every check and the binding pass, and the binding runs
+// before consume sees a byte. If consume or the commit fails, the import returns the error and a replay verifies the same
+// committed attempt again, so consume must accept one receipt more than once.
 func importReviewed(
 	ctx context.Context,
 	ports ReviewedPorts,
@@ -95,10 +96,13 @@ func importReviewed(
 		Readings: commit.Readings,
 		Files:    files,
 	}
+	if err := ports.Accept(ctx, sel, imported); err != nil {
+		return ReviewedImported{}, err
+	}
 	if err := consume(ctx, imported); err != nil {
 		return ReviewedImported{}, fmt.Errorf("consume verified return: %w", err)
 	}
-	if err := ports.Commit(ctx, sel, digest); err != nil {
+	if err := ports.Commit(ctx, sel, imported); err != nil {
 		return ReviewedImported{}, err
 	}
 	return imported, nil

@@ -86,25 +86,33 @@ type ReviewedGrant struct {
 	Placement ReviewedPlacement
 }
 
-// ReviewedCommit is a verified return to consume exactly once.
+// ReviewedCommit is a verified return. Receipt is its digest and Imported the whole verified return, so a binding can compare
+// the digest, the committed result and request, and the fence with the durable placement.
 type ReviewedCommit struct {
 	Selector ReviewedSelector
 	Receipt  string
+	Imported ReviewedImported
 }
 
 // ReviewedPorts are narrow callbacks supplied at composition. Origin's
 // ProofCheckStore and physicalCheck adapt to them there; this boundary does not
 // import the proof package. The zero value has no authority.
+//
+// Bind checks a verified return against the durable placement before its evidence is accepted. Consume runs after the
+// evidence is accepted and must record nothing new: it re-checks the same binding, so a placement that moved in between is
+// refused, and a replay of the same return is accepted again.
 type ReviewedPorts struct {
 	Reopen        func(context.Context, ReviewedSelector) (ReviewedReservation, error)
 	Compare       func(context.Context, ReviewedSelector, ReviewedPlacement) error
 	Checkpoint    func(context.Context, ReviewedGrant) error
-	VerifyReclaim func(context.Context, ReviewedPlacement) error
+	VerifyReclaim func(context.Context, ReviewedSelector, ReviewedPlacement) error
+	Bind          func(context.Context, ReviewedCommit) error
 	Consume       func(context.Context, ReviewedCommit) error
 }
 
 func (p ReviewedPorts) complete() bool {
-	return p.Reopen != nil && p.Compare != nil && p.Checkpoint != nil && p.VerifyReclaim != nil && p.Consume != nil
+	return p.Reopen != nil && p.Compare != nil && p.Checkpoint != nil && p.VerifyReclaim != nil && p.Bind != nil &&
+		p.Consume != nil
 }
 
 // authorized reports whether this selector was reopened in this process.
@@ -173,21 +181,37 @@ func (p ReviewedPorts) Reclaim(ctx context.Context, sel ReviewedSelector, placem
 	if placement.Generation != sel.Identity.Generation {
 		return ErrReviewedSubstitution
 	}
-	if err := p.VerifyReclaim(ctx, placement); err != nil {
+	if err := p.VerifyReclaim(ctx, sel, placement); err != nil {
 		return fmt.Errorf("verify reclaimed placement: %w", err)
 	}
 	return nil
 }
 
-// Commit consumes one verified return for the selector, exactly once.
-func (p ReviewedPorts) Commit(ctx context.Context, sel ReviewedSelector, receipt string) error {
+// Accept binds a verified return to the durable placement before any of its evidence is accepted. A refused binding means the
+// consumer never runs.
+func (p ReviewedPorts) Accept(ctx context.Context, sel ReviewedSelector, imported ReviewedImported) error {
 	if !p.complete() || !sel.authorized() {
 		return ErrReviewedAuthority
 	}
-	if receipt == "" {
+	if imported.Digest == "" {
 		return ErrReviewedSubstitution
 	}
-	if err := p.Consume(ctx, ReviewedCommit{Selector: sel, Receipt: receipt}); err != nil {
+	if err := p.Bind(ctx, ReviewedCommit{Selector: sel, Receipt: imported.Digest, Imported: imported}); err != nil {
+		return fmt.Errorf("bind verified return: %w", err)
+	}
+	return nil
+}
+
+// Commit consumes one verified return for the selector after its evidence was accepted. It is called once per import; a
+// replay of the same return reaches it again with the same digest.
+func (p ReviewedPorts) Commit(ctx context.Context, sel ReviewedSelector, imported ReviewedImported) error {
+	if !p.complete() || !sel.authorized() {
+		return ErrReviewedAuthority
+	}
+	if imported.Digest == "" {
+		return ErrReviewedSubstitution
+	}
+	if err := p.Consume(ctx, ReviewedCommit{Selector: sel, Receipt: imported.Digest, Imported: imported}); err != nil {
 		return fmt.Errorf("consume reviewed exchange: %w", err)
 	}
 	return nil
@@ -198,11 +222,15 @@ func sameLaunch(a, b ReviewedLaunch) bool {
 }
 
 // ReviewedPorts supplies the reviewed ports of this coordinator's durable ledger. Authority comes only from a durable stage
-// reservation that holds the selector's exact work and generation. Reopen delegates to the reviewed producer. Checkpoint and
-// Compare verify the placement the check's bind already made durable. A coordinator without the ledger, the physical
-// executor or the origins supplies zero ports, so no reviewed work is admitted. VerifyReclaim and Consume are not supplied
-// here yet, which leaves the ports incomplete and refuses reviewed work.
+// reservation that holds the selector's exact work and generation. Reopen delegates to the reviewed producer. Checkpoint,
+// Compare and VerifyReclaim verify the placement the check's bind already made durable. Bind and Consume verify the verified
+// return against that same durable placement, its committed attempt and request, and its digest; they record nothing. A nil
+// coordinator, or one without the ledger, the physical executor or the origins, supplies zero ports, so no reviewed work is
+// admitted.
 func (p *ProofCoordinator) ReviewedPorts(origins FleetOrigins) ReviewedPorts {
+	if p == nil {
+		return ReviewedPorts{}
+	}
 	physical, ok := p.Services.Executor.(*ProofPhysical)
 	st, stOK := p.Ledger.(*store.Store)
 	if !ok || physical == nil || physical.Store == nil || !stOK || st == nil || origins == nil {
@@ -215,6 +243,9 @@ func (p *ProofCoordinator) ReviewedPorts(origins FleetOrigins) ReviewedPorts {
 		}
 		return reviewedDurable(ctx, physical, held, sel, placement)
 	}
+	bound := func(ctx context.Context, c ReviewedCommit) error {
+		return reviewedBound(ctx, st, physical, c.Selector, c.Imported)
+	}
 	return ReviewedPorts{
 		Reopen: func(ctx context.Context, sel ReviewedSelector) (ReviewedReservation, error) {
 			held, err := reviewedStageOf(ctx, st, physical, sel.Identity)
@@ -226,6 +257,9 @@ func (p *ProofCoordinator) ReviewedPorts(origins FleetOrigins) ReviewedPorts {
 		Checkpoint: func(ctx context.Context, grant ReviewedGrant) error {
 			return verify(ctx, grant.Selector, grant.Placement)
 		},
-		Compare: verify,
+		Compare:       verify,
+		VerifyReclaim: verify,
+		Bind:          bound,
+		Consume:       bound,
 	}
 }

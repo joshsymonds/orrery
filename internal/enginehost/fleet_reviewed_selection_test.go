@@ -103,7 +103,8 @@ func (x *reopenFixture) authorityOver(t *testing.T) *workAuthority {
 		Reopen:        x.producer.Reopen,
 		Compare:       func(context.Context, ReviewedSelector, ReviewedPlacement) error { return unused },
 		Checkpoint:    func(context.Context, ReviewedGrant) error { return unused },
-		VerifyReclaim: func(context.Context, ReviewedPlacement) error { return unused },
+		VerifyReclaim: func(context.Context, ReviewedSelector, ReviewedPlacement) error { return unused },
+		Bind:          func(context.Context, ReviewedCommit) error { return unused },
 		Consume:       func(context.Context, ReviewedCommit) error { return unused },
 	}
 	factory := FleetWorkFactoryReviewed(

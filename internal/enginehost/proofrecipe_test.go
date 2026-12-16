@@ -565,7 +565,8 @@ func reviewedCheck(
 		},
 		Compare:       func(context.Context, ReviewedSelector, ReviewedPlacement) error { return nil },
 		Checkpoint:    func(context.Context, ReviewedGrant) error { return nil },
-		VerifyReclaim: func(context.Context, ReviewedPlacement) error { return nil },
+		VerifyReclaim: func(context.Context, ReviewedSelector, ReviewedPlacement) error { return nil },
+		Bind:          func(_ context.Context, c ReviewedCommit) error { _, err := reviewedBinding(c.Selector, c.Imported); return err },
 		Consume:       func(context.Context, ReviewedCommit) error { return nil },
 	}
 	opened, err := ports.Open(t.Context(), sel)

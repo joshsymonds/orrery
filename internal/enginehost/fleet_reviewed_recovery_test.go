@@ -42,6 +42,15 @@ func (a activeTransport) ReplayResult(ctx context.Context, key ft.Key, out ft.Ob
 	return replay.ReplayResult(ctx, key, out)
 }
 
+// bindReviewed forwards the verified return's binding to the real executor, which holds the reviewed ports.
+func (a activeTransport) bindReviewed(ctx context.Context, sel ReviewedSelector, imported ReviewedImported) error {
+	binder, ok := a.FleetTransport.(reviewedBinder)
+	if !ok {
+		return ErrReviewedAuthority
+	}
+	return binder.bindReviewed(ctx, sel, imported)
+}
+
 // resumeReviewed forwards the reviewed comparison to the real executor, which holds the reviewed ports.
 func (a activeTransport) resumeReviewed(
 	ctx context.Context, sel ReviewedSelector, use fleet.Use, argv []string,
