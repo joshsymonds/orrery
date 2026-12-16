@@ -181,7 +181,7 @@ func TestFleetR9_ReviewedDestinationPair(t *testing.T) {
 	t.Run("build-evidence-tampered-pair-refused", func(t *testing.T) {
 		c := newReviewedOwnerCase(t, kit)
 		c.buildSource(func(ev *OwnerEvidence) { ev.ReviewedRevision = strings.Repeat("d", 40) })
-		if err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent)); err == nil {
+		if _, err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent)); err == nil {
 			t.Fatal("build evidence with a tampered reviewed pair was accepted")
 		}
 	})
@@ -189,7 +189,7 @@ func TestFleetR9_ReviewedDestinationPair(t *testing.T) {
 	t.Run("build-evidence-matching-pair-accepted", func(t *testing.T) {
 		c := newReviewedOwnerCase(t, kit)
 		c.buildSource(nil)
-		if err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent)); err != nil {
+		if _, err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent)); err != nil {
 			t.Fatalf("build evidence with the matching reviewed pair refused: %v", err)
 		}
 	})

@@ -65,8 +65,20 @@ func TestFleetR9_ReviewedColdPreparation(t *testing.T) {
 		c := newReviewedOwnerCase(t, kit)
 		coldPreparation(t, c)
 		c.buildSource(nil)
-		if err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent)); err != nil {
+		got, err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent))
+		if err != nil {
 			t.Fatalf("build evidence for the approved cold preparation refused: %v", err)
+		}
+		if !proto.Equal(got.Intent.Plan.Fence, c.intent.Plan.Fence) || got.Intent.Plan.Manifest.GetTool() != nil ||
+			got.Intent.Plan.Manifest.GetInstalledTreeSha256() != coldInput() {
+			t.Fatal("build evidence does not carry the fresh cold preparation identity")
+		}
+		want, err := (OwnerConnection{c.access.Endpoint, c.intent.Plan.Fence, c.intent.Grant}).digest()
+		if err != nil || got.Binding != want {
+			t.Fatalf("build evidence binding is not the cold preparation binding: %v", err)
+		}
+		if got.Reviewed == nil || *got.Reviewed != c.perm || got.ReviewedRevision != c.binding.Source.Revision {
+			t.Fatal("build evidence does not carry the approved permission and revision")
 		}
 	})
 
@@ -149,7 +161,7 @@ func TestFleetR9_ReviewedColdPreparation(t *testing.T) {
 		c.buildSource(func(ev *OwnerEvidence) {
 			ev.Reviewed, ev.ReviewedRevision = &perm, c.binding.Source.Revision
 		})
-		if err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent)); err == nil {
+		if _, err := c.auth.BuildEvidence(c.p.t.Context(), keyOf(c.intent)); err == nil {
 			t.Fatal("forged reviewed pair accepted for ordinary cold preparation")
 		}
 	})
