@@ -202,6 +202,31 @@ func insertProofCapture(ctx context.Context, db sqlcgen.DBTX, capture Capture, r
 	return nil
 }
 
+// MarkProofCleaned records a finished cleanup in the exact placement it followed. The run and capture name the placement
+// the check compares, and a retired run is refused.
+func (s *Store) MarkProofCleaned(
+	ctx context.Context,
+	fence proof.Fence,
+	run, capture string,
+	prior, next []byte,
+) error {
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		if err := checkProofPlacement(ctx, db, fence, run, capture, prior); err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(
+			ctx,
+			`UPDATE proof_placements SET checkpoint=? WHERE work_id=? AND generation=?`,
+			next,
+			fence.WorkID,
+			fence.Generation,
+		); err != nil {
+			return fmt.Errorf("save cleanup: %w", err)
+		}
+		return nil
+	})
+}
+
 // KeepProofCapture commits the exact placement’s measurements and artifact references.
 func (s *Store) KeepProofCapture(
 	ctx context.Context,

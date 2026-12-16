@@ -52,6 +52,12 @@ func (h *ProofCoordinator) Detach(
 				Relation: "detached",
 			},
 		}
+		// The last receiver retires the run, so a retained attempt is cleaned before that commit.
+		if len(driver.work.Owners) == 1 {
+			if cleanErr := driver.cleanBefore(ctx, "detach", driver.reports()); cleanErr != nil {
+				return cleanErr
+			}
+		}
 		event, eventErr := driver.event(ctx, rec)
 		if eventErr != nil {
 			return eventErr
@@ -136,6 +142,9 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 	if action.GetPriorAttemptId() != rec.AttemptId || action.ExpectedGeneration != rec.Generation {
 		return proof.ErrStale
 	}
+	if cleanErr := driver.cleanBefore(ctx, action.Action, rec.ObservationIds); cleanErr != nil {
+		return cleanErr
+	}
 	result := driver.result(choice)
 	result.GetResult().Operation = &v1.ProofRecord_Result_Recovery{
 		Recovery: &v1.ProofRecord_Recovered{PriorAttemptId: rec.AttemptId, ObservationIds: rec.ObservationIds},
@@ -172,12 +181,24 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 			action.Instructions,
 			proof.ErrUnavailable,
 		)
-	case "resume":
+	case recoveryResume:
 		driver.work = updated
 		return driver.observe(ctx)
 	default:
 		return nil
 	}
+}
+
+// cleanBefore cleans a retained observation before an action other than resume retires the attempt. Resume keeps the
+// checkout in use. If cleanup fails, the action is not committed, and the planner judges again on the next pass.
+func (driver *runDriver) cleanBefore(ctx context.Context, action string, observed []string) error {
+	if action == recoveryResume || len(observed) == 0 {
+		return nil
+	}
+	if err := driver.clean(ctx); err != nil {
+		return fmt.Errorf("clean proof before %s: %w", action, err)
+	}
+	return nil
 }
 
 func (driver *runDriver) deliver(ctx context.Context) error {

@@ -583,6 +583,11 @@ func activationJudgment(request *proof.Record) *proof.Record {
 	return answer
 }
 
+// Clean has nothing to remove: Observe keeps only the report in the store, with no holder or checkout.
+func (f *activationPlacement) Clean(context.Context, proof.RunAuthority, proof.RunWork) error {
+	return nil
+}
+
 func (f *activationPlacement) Observe(
 	ctx context.Context,
 	_ proof.RunAuthority,
@@ -698,6 +703,8 @@ func completeProductionProof(
 	placement := &activationPlacement{productionStages: p}
 	runs := enginehost.NewProofCoordinator(p.st, p.host.captures, p.check, placement, placement)
 	runs.Services.Executor = placement
+	// The stub launched this work, so the production coordinator that detaches it must clean with the same stub.
+	p.host.proofRuns.Services.Executor = placement
 	driver := enginehost.ProofStageDriver{StageService: placement, Runs: runs}
 	err := driver.RunBinding(ctx, a, plan.Spec, b, *pin, "", []string{"whole-lint"}, nil)
 	if !errors.Is(err, proof.ErrUnavailable) || placement.decisions != 1 || placement.launches != 1 {
