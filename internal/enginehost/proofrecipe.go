@@ -625,32 +625,19 @@ type reviewedReturn struct {
 func (check *physicalCheck) projectObservation(ctx context.Context, obs *v1.ProofRecord_Observation) error {
 	exchange := check.spec.exchange
 	var (
-		report   *v1.ProofRecord_Observation
-		artifact store.EvidenceArtifact
-		returned *reviewedReturn
-		err      error
+		read projectReport
+		err  error
 	)
 	if check.managed() {
-		if returned, err = check.managedReturn(); err != nil {
-			return err
-		}
-		if report, err = exchange.reviewedReport(bytes.NewReader(returned.result), obs); err != nil {
-			return err
-		}
-		if artifact, err = check.capture.keepReturnedFile("result", returned.result, nil); err != nil {
-			return fmt.Errorf("retain report: %w", err)
-		}
+		read, err = check.readReturnedReport(exchange, obs)
 	} else {
-		artifact, err = check.capture.keepProjectFile(ctx, check.exchangeDir, "result", nil, func(reader io.Reader) error {
-			var decodeErr error
-			report, decodeErr = exchange.reviewedReport(reader, obs)
-			return decodeErr
-		})
-		if err != nil {
-			return err
-		}
+		read, err = check.readLocalReport(ctx, exchange, obs)
 	}
-	if keepErr := check.keepProjectOutputs(ctx, report, obs, artifact, returned); keepErr != nil {
+	if err != nil {
+		return err
+	}
+	report := read.report
+	if keepErr := check.keepProjectOutputs(ctx, report, obs, read.artifact, read.returned); keepErr != nil {
 		return keepErr
 	}
 	exchange.bindMembers(report, obs, check.saved.Current.Run)
@@ -667,6 +654,58 @@ func (check *physicalCheck) projectObservation(ctx context.Context, obs *v1.Proo
 	}
 	obs.Truncated = obs.Truncated || report.Truncated
 	return nil
+}
+
+// projectReport is one check's reviewed report, the artifact it is retained as, and for a managed return the return it came from.
+type projectReport struct {
+	report   *v1.ProofRecord_Observation
+	artifact store.EvidenceArtifact
+	returned *reviewedReturn
+}
+
+// readReturnedReport reads a managed return's report from its returned bytes and retains it. The report is never read from the
+// exchange directory on the host, so a missing or corrupt exchange cannot change it.
+func (check *physicalCheck) readReturnedReport(
+	exchange *projectExchange,
+	obs *v1.ProofRecord_Observation,
+) (projectReport, error) {
+	returned, err := check.managedReturn()
+	if err != nil {
+		return projectReport{}, err
+	}
+	report, err := exchange.reviewedReport(bytes.NewReader(returned.result), obs)
+	if err != nil {
+		return projectReport{}, err
+	}
+	artifact, err := check.capture.keepReturnedFile("result", returned.result, nil)
+	if err != nil {
+		return projectReport{}, fmt.Errorf("retain report: %w", err)
+	}
+	return projectReport{report: report, artifact: artifact, returned: returned}, nil
+}
+
+// readLocalReport reads the report from the local exchange, as ordinary work always has.
+func (check *physicalCheck) readLocalReport(
+	ctx context.Context,
+	exchange *projectExchange,
+	obs *v1.ProofRecord_Observation,
+) (projectReport, error) {
+	var report *v1.ProofRecord_Observation
+	artifact, err := check.capture.keepProjectFile(
+		ctx,
+		check.exchangeDir,
+		"result",
+		nil,
+		func(reader io.Reader) error {
+			var decodeErr error
+			report, decodeErr = exchange.reviewedReport(reader, obs)
+			return decodeErr
+		},
+	)
+	if err != nil {
+		return projectReport{}, err
+	}
+	return projectReport{report: report, artifact: artifact}, nil
 }
 
 func (exchange *projectExchange) acceptedEvidence(out *v1.ProofRecord_Output) bool {
@@ -752,53 +791,90 @@ func (check *physicalCheck) managedReturn() (*reviewedReturn, error) {
 // required output the return does not carry is an integrity failure even when the report omits it; an optional one that is
 // absent is a missing state, which the report carries.
 func mapReviewedReturn(approved []fleettransport.ReviewedOutput, files map[string][]byte) (*reviewedReturn, error) {
-	paths, privates, returnPaths := make(map[string]bool), make(map[string]bool), make(map[string]bool)
-	returned := &reviewedReturn{members: make(map[string][]byte)}
-	haveResult := false
-	approvedMembers := 0
+	mapping := newReviewedMapping()
 	for _, out := range approved {
-		if out.Path == "" || paths[out.Path] || privates[out.Private] {
-			return nil, ErrReviewedAuthority
+		if err := mapping.claim(out); err != nil {
+			return nil, err
 		}
-		paths[out.Path], privates[out.Private] = true, true
 		if out.Delivery != wire.Delivery_DELIVERY_RETURN {
 			continue
 		}
-		name, isMember := reviewedReturnMember(out.Private)
-		if out.Private != reviewedResultPrivate && !isMember {
-			return nil, ErrReviewedAuthority
-		}
-		returnPaths[out.Path] = true
-		if isMember {
-			approvedMembers++
-		}
-		if out.Private == reviewedRecordsPrivate {
-			returned.records = true
-		}
-		data, present := files[out.Path]
-		if err := checkReturnedBytes(out, data, present); err != nil {
+		if err := mapping.take(out, files); err != nil {
 			return nil, err
 		}
-		switch {
-		case out.Private == reviewedResultPrivate:
-			returned.result, haveResult = data, true
-		case present:
-			returned.members[name] = data
-		}
 	}
-	if !haveResult {
+	return mapping.finish(files)
+}
+
+// reviewedMapping builds a managed return's mapping one approved output at a time, so each refusal is judged in the order the
+// outputs are approved.
+type reviewedMapping struct {
+	paths, privates, returnPaths map[string]bool
+	approvedMembers              int
+	haveResult                   bool
+	returned                     *reviewedReturn
+}
+
+func newReviewedMapping() *reviewedMapping {
+	return &reviewedMapping{
+		paths:       make(map[string]bool),
+		privates:    make(map[string]bool),
+		returnPaths: make(map[string]bool),
+		returned:    &reviewedReturn{members: make(map[string][]byte)},
+	}
+}
+
+// claim refuses an output with an empty or repeated path or private, and marks its path and private as used.
+func (m *reviewedMapping) claim(out fleettransport.ReviewedOutput) error {
+	if out.Path == "" || m.paths[out.Path] || m.privates[out.Private] {
+		return ErrReviewedAuthority
+	}
+	m.paths[out.Path], m.privates[out.Private] = true, true
+	return nil
+}
+
+// take maps one approved return output to the report or a member, and checks its returned bytes.
+func (m *reviewedMapping) take(out fleettransport.ReviewedOutput, files map[string][]byte) error {
+	name, isMember := reviewedReturnMember(out.Private)
+	if out.Private != reviewedResultPrivate && !isMember {
+		return ErrReviewedAuthority
+	}
+	m.returnPaths[out.Path] = true
+	if isMember {
+		m.approvedMembers++
+	}
+	if out.Private == reviewedRecordsPrivate {
+		m.returned.records = true
+	}
+	data, present := files[out.Path]
+	if err := checkReturnedBytes(out, data, present); err != nil {
+		return err
+	}
+	switch {
+	case out.Private == reviewedResultPrivate:
+		m.returned.result, m.haveResult = data, true
+	case present:
+		m.returned.members[name] = data
+	}
+	return nil
+}
+
+// finish refuses a mapping with no report, or a records stream approved beside another member, and a returned file that no
+// approved output names.
+func (m *reviewedMapping) finish(files map[string][]byte) (*reviewedReturn, error) {
+	if !m.haveResult {
 		return nil, ErrReviewedAuthority
 	}
 	// A records return's stream is its only approved member, so no other member may be approved beside it.
-	if returned.records && approvedMembers != 1 {
+	if m.returned.records && m.approvedMembers != 1 {
 		return nil, ErrReviewedAuthority
 	}
 	for path := range files {
-		if !returnPaths[path] {
+		if !m.returnPaths[path] {
 			return nil, proof.ErrIntegrity
 		}
 	}
-	return returned, nil
+	return m.returned, nil
 }
 
 // reviewedReturnMember names the member a returned output's private path stores, and reports whether the path names one: a

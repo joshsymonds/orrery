@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/fleettransport"
@@ -63,10 +64,35 @@ func recordStream(t *testing.T, records []recordOutput) []byte {
 
 // rawRecord frames one record by hand, so a test can build framing and names that Append refuses.
 func rawRecord(name string, payload []byte) []byte {
-	header := make([]byte, 10)
-	binary.BigEndian.PutUint16(header[0:2], uint16(len(name)))
-	binary.BigEndian.PutUint64(header[2:10], uint64(len(payload)))
-	return append(append(header, name...), payload...)
+	out := make([]byte, 0, 10+len(name)+len(payload))
+	out = binary.BigEndian.AppendUint16(out, uint16(len(name)))
+	out = binary.BigEndian.AppendUint64(out, uint64(len(payload)))
+	out = append(out, name...)
+	return append(out, payload...)
+}
+
+// reportOutputsFor is the report's output list for logical: each output with its exact size and digest, or marked missing.
+func reportOutputsFor(logical []recordOutput) []*v1.ProofRecord_Output {
+	var outputs []*v1.ProofRecord_Output
+	for _, item := range logical {
+		if item.missing {
+			outputs = append(outputs, &v1.ProofRecord_Output{
+				Run:       reviewedAttempt,
+				Name:      item.name,
+				Integrity: proofMissing,
+			})
+			continue
+		}
+		size := int64(len(item.data))
+		outputs = append(outputs, &v1.ProofRecord_Output{
+			Run:       reviewedAttempt,
+			Name:      item.name,
+			Sha256:    digestHex(item.data),
+			Size:      &size,
+			Integrity: proofIntact,
+		})
+	}
+	return outputs
 }
 
 // recordsReturn is a managed return whose report names each logical output by its exact bytes, and whose only returned
@@ -87,25 +113,8 @@ func recordsReturn(
 			ManifestId: "manifest-1",
 			Integrity:  proofIntact,
 			Coverage:   &v1.ProofRecord_Coverage{Kind: "green", Basis: "base-1"},
+			Outputs:    reportOutputsFor(logical),
 		},
-	}
-	for _, item := range logical {
-		if item.missing {
-			result.Observation.Outputs = append(result.Observation.Outputs, &v1.ProofRecord_Output{
-				Run:       reviewedAttempt,
-				Name:      item.name,
-				Integrity: proofMissing,
-			})
-			continue
-		}
-		size := int64(len(item.data))
-		result.Observation.Outputs = append(result.Observation.Outputs, &v1.ProofRecord_Output{
-			Run:       reviewedAttempt,
-			Name:      item.name,
-			Sha256:    digestHex(item.data),
-			Size:      &size,
-			Integrity: proofIntact,
-		})
 	}
 	data, err := json.Marshal(result)
 	if err != nil {
@@ -132,11 +141,53 @@ func recordsReturn(
 }
 
 // checkRecords runs the managed observation over one return.
-func checkRecords(t *testing.T, outputs []fleettransport.ReviewedOutput, files map[string][]byte) (*physicalCheck, *v1.ProofRecord_Observation, error) {
+func checkRecords(
+	t *testing.T,
+	outputs []fleettransport.ReviewedOutput,
+	files map[string][]byte,
+) (*physicalCheck, *v1.ProofRecord_Observation, error) {
 	t.Helper()
 	check := reviewedCheck(t, "green", outputs, files)
 	obs := reviewedObservation()
-	return check, obs, check.projectObservation(t.Context(), obs)
+	err := check.projectObservation(t.Context(), obs)
+	return check, obs, err
+}
+
+// TestRawRecordFramesLikeAppend pins the hand-framed record to the codec's framing, so a test that builds framing by hand
+// tests the same bytes the producer writes.
+func TestRawRecordFramesLikeAppend(t *testing.T) {
+	payload := []byte("payload bytes")
+	want := recordStream(t, []recordOutput{{name: "alpha.xml", data: payload}})
+	if got := rawRecord("alpha.xml", payload); !bytes.Equal(got, want) {
+		t.Fatalf("rawRecord = %x, want the codec's framing %x", got, want)
+	}
+}
+
+// TestRecordsWalkFailureNamesStream pins that a visit failure inside the records stream names the stream and stays an
+// integrity failure.
+func TestRecordsWalkFailureNamesStream(t *testing.T) {
+	logical := sampleRecordOutputs()
+	stream := recordStream(t, append(presentRecords(logical), recordOutput{name: "extra.txt", data: []byte("x")}))
+	_, err := reviewedRecordsOutputs(reportOutputsFor(logical), map[string][]byte{reviewedrecords.Name: stream})
+	if !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("err = %v, want ErrIntegrity", err)
+	}
+	if !strings.Contains(err.Error(), reviewedrecords.Name) {
+		t.Fatalf("err = %q, want the failing stream %q named", err, reviewedrecords.Name)
+	}
+}
+
+// TestReviewedReturnRefusalOrder pins which refusal wins when a return is both over its bound and carries an approved
+// output that repeats an earlier path: outputs are judged in order, so the bound refusal comes first.
+func TestReviewedReturnRefusalOrder(t *testing.T) {
+	logical := sampleRecordOutputs()
+	outputs, files := recordsReturn(t, logical, recordStream(t, presentRecords(logical)))
+	outputs[0].MaxBytes = 1
+	outputs = append(outputs, outputs[0])
+	_, err := mapReviewedReturn(outputs, files)
+	if !errors.Is(err, proof.ErrIntegrity) || errors.Is(err, ErrReviewedAuthority) {
+		t.Fatalf("err = %v, want the bound refusal ErrIntegrity before the repeated output", err)
+	}
 }
 
 func TestReviewedRecordsReturn(t *testing.T) {
@@ -228,14 +279,20 @@ func TestReviewedRecordsReturn(t *testing.T) {
 				want:   proof.ErrIntegrity,
 			},
 			{
-				name:   "unexpected-record",
-				stream: append(append([]recordOutput{}, present...), recordOutput{name: "extra.txt", data: []byte("x")}),
-				want:   proof.ErrIntegrity,
+				name: "unexpected-record",
+				stream: append(
+					append([]recordOutput{}, present...),
+					recordOutput{name: "extra.txt", data: []byte("x")},
+				),
+				want: proof.ErrIntegrity,
 			},
 			{
-				name:   "record-for-output-marked-missing",
-				stream: append(append([]recordOutput{}, present...), recordOutput{name: "skipped.log", data: []byte("x")}),
-				want:   proof.ErrIntegrity,
+				name: "record-for-output-marked-missing",
+				stream: append(
+					append([]recordOutput{}, present...),
+					recordOutput{name: "skipped.log", data: []byte("x")},
+				),
+				want: proof.ErrIntegrity,
 			},
 			{
 				name:   "duplicate-record",
@@ -243,9 +300,12 @@ func TestReviewedRecordsReturn(t *testing.T) {
 				want:   proof.ErrIntegrity,
 			},
 			{
-				name:   "conflicting-duplicate-record",
-				stream: append(append([]recordOutput{}, present...), recordOutput{name: "alpha.xml", data: []byte("<b/>")}),
-				want:   proof.ErrIntegrity,
+				name: "conflicting-duplicate-record",
+				stream: append(
+					append([]recordOutput{}, present...),
+					recordOutput{name: "alpha.xml", data: []byte("<b/>")},
+				),
+				want: proof.ErrIntegrity,
 			},
 			{
 				name:   "reserved-result-record",
