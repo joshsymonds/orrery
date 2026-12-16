@@ -77,6 +77,7 @@ type reviewedTestRig struct {
 	history    fleet.History
 	trusted    fleet.Binding
 	deployErr  error
+	readErr    error
 	reopenErr  error
 	reopened   *ft.ReviewedBinding
 	reopens    int
@@ -115,6 +116,9 @@ func (r *reviewedTestRig) origin() *reviewedOrigin {
 			}, nil
 		},
 		approved: func(context.Context, fi.DeploymentID, string) (originalJob, fleet.History, error) {
+			if r.readErr != nil {
+				return originalJob{}, fleet.History{}, r.readErr
+			}
 			return originalJob{Original: r.original, Job: r.job}, r.history, nil
 		},
 		binding: func(context.Context, string) (fleet.Binding, error) { return r.trusted, nil },
@@ -230,6 +234,43 @@ func TestReviewedOriginRefusesBeforeAccessLeaves(t *testing.T) {
 				err, rig.reopens, got)
 		}
 	})
+}
+
+// An original that cannot be read stays ordinary: the delegate's access passes unchanged and no reviewed edge is reached.
+func TestReviewedOriginReadFailureStaysOrdinary(t *testing.T) {
+	grant := reviewedTestGrant()
+	rig := reviewedTestRigFor(reviewedOriginal(), grant)
+	rig.readErr = errors.New("saved original unreadable")
+	access := ft.Access{Policy: ft.Policy{Tool: ft.ToolConfig{Entry: "tool"}}}
+
+	got, err := rig.origin().authorize(t.Context(), grant, fleet.Route{Name: "route"}, access)
+	if err != nil {
+		t.Fatalf("unreadable original refused the grant: %v", err)
+	}
+	if got.Reviewed != nil || got.Policy.Reviewed != nil || got.Policy.ReviewedPermission != nil {
+		t.Fatalf("unreadable original carries reviewed authority: %+v", got)
+	}
+	if got.Policy.Tool.Entry != access.Policy.Tool.Entry {
+		t.Fatalf("access changed: %+v", got.Policy)
+	}
+	if rig.reopens != 0 {
+		t.Fatalf("unreadable original reached reopen %d times", rig.reopens)
+	}
+}
+
+// An inventory refusal reaches the caller with its cause intact, and the reviewed origin is never consulted.
+func TestVerifiedWorkSiteKeepsInventoryRefusal(t *testing.T) {
+	grant := reviewedTestGrant()
+	rig := reviewedTestRigFor(reviewedOriginal(), grant)
+	site := verifiedWorkSite{reviewed: rig.origin()}
+
+	_, err := site.Current(t.Context(), grant, fleet.Route{Name: "route"})
+	if !errors.Is(err, fleet.ErrRulingsUnavailable) {
+		t.Fatalf("inventory refusal lost its cause: %v", err)
+	}
+	if rig.reopens != 0 || rig.gotBinding.RequestID != "" {
+		t.Fatalf("refused inventory reached reviewed edges: reopens=%d binding=%+v", rig.reopens, rig.gotBinding)
+	}
 }
 
 // wantReviewedPermission spells out each permission field from the binding it authorizes.
