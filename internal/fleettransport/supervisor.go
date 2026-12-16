@@ -171,11 +171,13 @@ func (s *Destination) Handle(ctx context.Context, request *wire.Frame, send func
 }
 
 // observe replays a running attempt's redacted output and pulses to one live
-// follower. It is read-only: it takes no activity custody, collects nothing and
-// changes no state, so an exclusion cannot turn it into an unresolved refusal.
-// Authority, reopening and the exact fence are checked as for any request. A
-// completion that races the check defers the replay: nothing is sent and the
-// cursor stays put, so the caller reads a fresh snapshot.
+// follower. It is read-only: it takes no activity custody, prepares no root,
+// loads and restores no state, and changes nothing, so an exclusion cannot turn
+// it into an unresolved refusal. It reads only an attempt this destination has
+// already loaded; an unloaded or missing attempt is refused, and reopening stays
+// with the ordinary Resume and Inspect. Authority and the exact fence are checked
+// as for any request. A completion that races the check defers the replay:
+// nothing is sent and the cursor stays put, so the caller reads a fresh snapshot.
 func (s *Destination) observe(
 	ctx context.Context,
 	fence *wire.Fence,
@@ -189,10 +191,11 @@ func (s *Destination) observe(
 	if _, err := s.authorize(ctx, request, nil); err != nil {
 		return false, reply.refuse(wire.Reason_REASON_AUTHORITY)
 	}
-	if err := s.prepareRoot(); err != nil {
+	attempt := s.loaded(ownerKey(fence))
+	if attempt == nil {
 		return false, reply.refuse(wire.Reason_REASON_UNRESOLVED)
 	}
-	pin := s.attempt(ownerKey(fence)).pinRunning(ctx, fence)
+	pin := attempt.pinRunning(fence)
 	if pin.deferred {
 		return true, nil
 	}
@@ -214,21 +217,31 @@ type livePin struct {
 	refuse   wire.Reason
 }
 
-// pinRunning checks under the attempt's lock that exactly this attempt is still
+// loaded returns the attempt this destination already holds for key, without
+// creating one. Nil means nothing is loaded for it, so a live observation has
+// nothing to read and must not load or restore it.
+func (s *Destination) loaded(key Key) *ownedAttempt {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.attempts[key]
+}
+
+// pinRunning checks under the attempt's lock that this loaded attempt is still
 // running, with no receipt, collection or cleanup, and pins its spool for one
-// replay. The pin keeps cleanup from disposing the spool while the replay runs
+// replay. It never reopens: a revision of zero means nothing was loaded, and is
+// refused. The pin keeps cleanup from disposing the spool while the replay runs
 // outside the lock, as it does for a Resume.
-func (a *ownedAttempt) pinRunning(ctx context.Context, fence *wire.Fence) livePin {
+func (a *ownedAttempt) pinRunning(fence *wire.Fence) livePin {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if err := a.reopen(ctx); err != nil || a.fault != nil {
+	if a.revision == 0 || a.fault != nil {
 		return livePin{refuse: wire.Reason_REASON_UNRESOLVED}
 	}
-	if a.revision != 0 && !proto.Equal(fence, a.owner.Plan.Fence) {
+	if !proto.Equal(fence, a.owner.Plan.Fence) {
 		return livePin{refuse: wire.Reason_REASON_STALE}
 	}
 	recorded := a.owner
-	if a.revision == 0 || recorded.Status == nil {
+	if recorded.Status == nil {
 		return livePin{refuse: wire.Reason_REASON_UNRESOLVED}
 	}
 	if recorded.Status.Phase != wire.Phase_PHASE_RUNNING ||

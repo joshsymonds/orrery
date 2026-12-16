@@ -174,3 +174,85 @@ func TestFleetR12_LiveFollowSubstitutedIdentityReplaysNothing(t *testing.T) {
 	checkReturn(t, owner.Release(t.Context(), lease))
 	followedRunning(t, liveSubscription(r), r.fence)
 }
+
+// loadCounter counts the state loads a destination makes through its port.
+type loadCounter struct {
+	State[Ownership]
+	loads int
+}
+
+func (c *loadCounter) Load(ctx context.Context, key Key) (Ownership, uint64, error) {
+	c.loads++
+	return c.State.Load(ctx, key)
+}
+
+// A live observation reads only an attempt already loaded in this destination.
+// A fresh destination over the same durable running attempt, or over a fence with
+// no attempt at all, loads nothing, prepares nothing, and takes no custody: it
+// refuses as unresolved, and the root and the durable attempt stay unchanged.
+func TestFleetR12_LiveObserveNeverLoadsUnloadedAttempt(t *testing.T) {
+	r := runningRig(t)
+	missing, ok := proto.Clone(r.fence).(*wire.Fence)
+	if !ok {
+		t.Fatal("fence clone is not a fence")
+	}
+	missing.AttemptId = "never-recorded-attempt"
+	for name, fence := range map[string]*wire.Fence{"unloaded": r.fence, "missing": missing} {
+		t.Run(name, func(t *testing.T) {
+			counter := &loadCounter{State: r.cfg.State}
+			cfg := r.cfg
+			cfg.State = counter
+			fresh := NewSupervisor(cfg)
+			before := rootNames(t, r.cfg.PrivateRoot)
+			var sent []*wire.Frame
+			reply := workerReply{fence: fence, send: func(f *wire.Frame) error {
+				sent = append(sent, f)
+				return nil
+			}}
+			cursor := &wire.Cursor{}
+			deferred, err := fresh.observe(t.Context(), fence, cursor, reply)
+			if err != nil || deferred {
+				t.Fatalf("observe of a %s attempt returned deferred=%v err=%v, want a refusal frame", name, deferred, err)
+			}
+			if !refusedUnresolved(sent) {
+				t.Fatalf("observe of a %s attempt sent %v, want only an unresolved refusal", name, sent)
+			}
+			if counter.loads != 0 {
+				t.Fatalf("observe of a %s attempt loaded state %d times, want none", name, counter.loads)
+			}
+			if got := rootNames(t, r.cfg.PrivateRoot); !slices.Equal(got, before) {
+				t.Fatalf("observe of a %s attempt changed the private root: %v, want %v", name, got, before)
+			}
+			if cursor.StdoutOffset != 0 || cursor.StderrOffset != 0 || cursor.DiagnosticOffset != 0 {
+				t.Fatalf("observe of a %s attempt moved the cursor: %v", name, cursor)
+			}
+		})
+	}
+}
+
+// A completion that races a live observation defers it. The loaded attempt has
+// moved past running, so nothing is replayed and the cursor stays where it was.
+func TestFleetR12_LiveObserveDeferredCompletionKeepsCursor(t *testing.T) {
+	r := runningRig(t)
+	a := r.supervisor.attempt(ownerKey(r.fence))
+	a.mu.Lock()
+	a.owner.Status = &wire.Status{Phase: wire.Phase_PHASE_COLLECTING}
+	a.mu.Unlock()
+
+	var sent []*wire.Frame
+	reply := workerReply{fence: r.fence, send: func(f *wire.Frame) error {
+		sent = append(sent, f)
+		return nil
+	}}
+	cursor := &wire.Cursor{}
+	deferred, err := r.supervisor.observe(t.Context(), r.fence, cursor, reply)
+	if err != nil || !deferred {
+		t.Fatalf("observe after completion returned deferred=%v err=%v, want deferred", deferred, err)
+	}
+	if len(sent) != 0 {
+		t.Fatalf("deferred observation sent %v, want nothing", sent)
+	}
+	if cursor.StdoutOffset != 0 || cursor.StderrOffset != 0 || cursor.DiagnosticOffset != 0 {
+		t.Fatalf("deferred observation moved the cursor: %v", cursor)
+	}
+}
