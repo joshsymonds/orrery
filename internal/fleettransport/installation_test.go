@@ -1,6 +1,10 @@
 package fleettransport
 
-import "testing"
+import (
+	"encoding/json"
+	"reflect"
+	"testing"
+)
 
 // The journal pair commitment is saved in receipts as a digest, so its bytes are
 // pinned here. Both expected encodings are the legacy untagged struct's bytes.
@@ -45,5 +49,20 @@ func TestJournalPairCommitmentIsPinned(t *testing.T) {
 	}
 	if string(got) != journalPairEscapedCommitment {
 		t.Fatalf("escaped commitment bytes changed:\n got %s\nwant %s", got, journalPairEscapedCommitment)
+	}
+}
+
+// JournalPair is a plain value: its commitment bytes come from Commitment alone,
+// so it has no MarshalJSON method and no struct tags that would suggest another
+// encoding.
+func TestJournalPairIsPlainValue(t *testing.T) {
+	typ := reflect.TypeOf(JournalPair{})
+	if typ.Implements(reflect.TypeOf((*json.Marshaler)(nil)).Elem()) {
+		t.Fatalf("JournalPair must not implement json.Marshaler")
+	}
+	for i := range typ.NumField() {
+		if tag := typ.Field(i).Tag; tag != "" {
+			t.Fatalf("JournalPair field %s must have no struct tag, has %q", typ.Field(i).Name, tag)
+		}
 	}
 }
