@@ -172,8 +172,7 @@ func (s occurrenceStore) reviewedOrigins(deployment fi.DeploymentID, req *fv.Fle
 			return enginehost.FleetOrigin{}, fmt.Errorf("reopen project: %w", err)
 		}
 		fleetOrigin := authorizedOrigin(origin, project, req.Pins.Policy, req.Pins.Capabilities, req.Pins.Runner)
-		fleetOrigin.ReviewedOutputs, err = reviewedRelease(ctx, project, deployment.Commit, s.readers.transfers)
-		if err != nil {
+		if err := reviewedRelease(ctx, project, deployment.Commit, s.readers.transfers, &fleetOrigin); err != nil {
 			return enginehost.FleetOrigin{}, err
 		}
 		return fleetOrigin, nil

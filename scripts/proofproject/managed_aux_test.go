@@ -16,13 +16,17 @@ import (
 
 // auxRecipes are the four bounded auxiliary recipes whose release declarations are reviewed here. Each runs one command
 // per member, and each command publishes its stdout, stderr and command record under serial names.
-var auxRecipes = []string{"cleanup", "alerts", "scripts", "changed-scripts"}
+func auxRecipes() []string {
+	return []string{"cleanup", "alerts", "scripts", "changed-scripts"}
+}
 
 // auxPhase is the phase the auxiliary regression schedules. Every witness of these recipes is scheduled at it.
 const auxPhase = "check-changed"
 
 // auxKinds are the records one command publishes, in the order the reporter saves them.
-var auxKinds = []string{"stdout", "stderr", "command"}
+func auxKinds() []string {
+	return []string{"stdout", "stderr", "command"}
+}
 
 // auxRelease is the compact release declaration that flake.nix reads for the auxiliary recipes. It approves each
 // recipe's result and command count. The serial names of the records follow from that count.
@@ -42,9 +46,9 @@ type auxRole struct{ Name, Kind string }
 // approvedAux returns the serial names and kinds the release approves for one recipe, in publication order. Each
 // command takes three serials: stdout, stderr, then its command record.
 func approvedAux(recipe auxReleaseRecipe) []auxRole {
-	var roles []auxRole
+	roles := make([]auxRole, 0, len(auxKinds())*max(recipe.Commands, 0))
 	for c := range recipe.Commands {
-		for k, kind := range auxKinds {
+		for k, kind := range auxKinds() {
 			roles = append(roles, auxRole{Name: fmt.Sprintf("%06d-%s", 3*c+k+1, kind), Kind: kind})
 		}
 	}
@@ -66,7 +70,7 @@ func readAuxRelease(t *testing.T) auxRelease {
 	if release.Version != 1 {
 		t.Fatalf("release version %d, want 1", release.Version)
 	}
-	for _, id := range auxRecipes {
+	for _, id := range auxRecipes() {
 		if _, ok := release.Recipes[id]; !ok {
 			t.Fatalf("release declares no %s", id)
 		}
@@ -162,7 +166,7 @@ func TestManagedRecoveryAuxOutputsMatchReleaseAndProfiles(t *testing.T) {
 	pin := readPin(t)
 	declared := readFleet(t)
 	release := readAuxRelease(t)
-	for _, id := range auxRecipes {
+	for _, id := range auxRecipes() {
 		t.Run(id, func(t *testing.T) {
 			recipe := auxRecipeFrom(t, pin, id)
 			entry := release.Recipes[id]
@@ -223,7 +227,7 @@ func TestManagedRecoveryAuxProfilesMatchReleaseRules(t *testing.T) {
 	if !ok {
 		t.Fatal("fleet declares no repository profile")
 	}
-	for _, id := range auxRecipes {
+	for _, id := range auxRecipes() {
 		t.Run(id, func(t *testing.T) {
 			profile, ok := declared.Profiles[id]
 			if !ok {
@@ -233,8 +237,9 @@ func TestManagedRecoveryAuxProfilesMatchReleaseRules(t *testing.T) {
 				t.Fatalf("profile argv %v, want reporter argv %v", profile.Argv, reporterArgv(id))
 			}
 			entry := release.Recipes[id]
-			var names []string
-			for _, role := range approvedAux(entry) {
+			roles := approvedAux(entry)
+			names := make([]string, 0, len(roles))
+			for _, role := range roles {
 				names = append(names, role.Name)
 			}
 			want := slices.Concat([]string{entry.Result}, names, []string{releaseDiagnostic})
