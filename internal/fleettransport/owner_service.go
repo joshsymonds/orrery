@@ -233,6 +233,11 @@ func StartOwner(
 	service.auth = &local
 	cfg.Authority = &local
 	cfg.Busy = service.busy
+	// One runtime serves both the worker and the activity inventory it reads.
+	if cfg.Runtime == nil {
+		cfg.Runtime = NewRuntime(cfg.Hooks)
+	}
+	service.wireActivity(cfg)
 	lifetime, cancel := context.WithCancel(ctx)
 	service.done = lifetime.Done()
 	handoff, err := NewOwnerFactory()(lifetime, cfg)
