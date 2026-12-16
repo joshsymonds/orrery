@@ -462,3 +462,26 @@ func (f proofFixture) testEvidence(t *testing.T) {
 		t.Fatalf("only permitted bytes may reach evidence: %v", calls)
 	}
 }
+
+// A write may ask proofService once for a scope in place of every output of an observation. That is safe only if its
+// answer for the scope is the answer it gives for any one output.
+func TestProofServiceScopeAnswerIgnoresOutput(t *testing.T) {
+	f := newProofFixture(t)
+	service := newProofService(ServeConfig{Delivery: f.store})
+	var _ proof.ScopeAuthorizer = service
+	out := &v1.ProofRecord_Output{Run: "run", Kind: "artifact", Name: "out.json"}
+	for _, principal := range []proof.Principal{
+		{Kind: store.MakerOwner, ID: "owner"},
+		{Kind: "session", ID: "writer"},
+		{Kind: "session", ID: "stranger"},
+	} {
+		scoped := service.AuthorizeProofScope(t.Context(), principal, f.index.first)
+		perOutput := service.AuthorizeProof(t.Context(), principal, f.index.first, out)
+		if (scoped == nil) != (perOutput == nil) {
+			t.Fatalf("%s %s: scope answer %v, output answer %v", principal.Kind, principal.ID, scoped, perOutput)
+		}
+		if principal.Kind == store.MakerOwner && scoped != nil {
+			t.Fatalf("owner refused its own scope: %v", scoped)
+		}
+	}
+}

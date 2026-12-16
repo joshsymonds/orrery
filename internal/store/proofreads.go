@@ -60,6 +60,23 @@ func checkProofAccess(ctx context.Context, access proof.Access, scope *proofScop
 	return nil
 }
 
+// checkProofScope is checkProofAccess for a ScopeAuthorizer, asked for the scope alone. The caller passes the same
+// authorizer as access.Authorizer.
+func checkProofScope(
+	ctx context.Context,
+	access proof.Access,
+	scope *proofScope,
+	auth proof.ScopeAuthorizer,
+) error {
+	if auth == nil || access.Principal.Kind == "" || access.Principal.ID == "" || scope == nil {
+		return proof.ErrForbidden
+	}
+	if err := auth.AuthorizeProofScope(ctx, access.Principal, scope); err != nil {
+		return fmt.Errorf("%w: %w", proof.ErrForbidden, err)
+	}
+	return nil
+}
+
 // ReadProofs authorizes and resolves a page in one read transaction. When the
 // page needs Git, release the reader before calling the fleet (dispatch itself
 // needs a reader), then rebuild the page with fresh authority at the same fence.
@@ -730,6 +747,18 @@ func (v *proofView) copyLinked(
 	if checkProofAccessErr := checkProofAccess(ctx, v.access, record.Scope, out); checkProofAccessErr != nil {
 		return checkProofAccessErr
 	}
+	return v.copyVerified(ctx, record, out, run, dst)
+}
+
+// copyVerified is copyLinked after the caller has authorized out. It checks the content alone: the output's run, its
+// blob's name, size and digest, and the bytes it copies.
+func (v *proofView) copyVerified(
+	ctx context.Context,
+	record *proof.Record,
+	out *proofOutput,
+	run *EvidenceRun,
+	dst io.Writer,
+) error {
 	if run == nil {
 		loaded, err := taskRunOf(ctx, v.q, out.Run)
 		if err != nil {

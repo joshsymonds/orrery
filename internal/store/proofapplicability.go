@@ -358,6 +358,24 @@ func (graph *proofGraph) verifyObservation(
 	if measurementErr := physical.measurement(observation); measurementErr != nil {
 		return measurementErr
 	}
+	// The policy is asked inside this write's transaction, as authorize asks it, so it never waits on a reader connection.
+	ctx, release := graph.policyContext(ctx)
+	defer release()
+	// measurement refused any output whose run is not physical.run, so every output reads that run. It was loaded
+	// in this transaction, so the bytes are checked against the same snapshot without another read.
+	return graph.verifyOutputs(ctx, chain.Observation, &physical.run)
+}
+
+// verifyOutputs checks every output the observation record cites. A policy whose answer ignores the output is asked once
+// for the record's scope; any other policy is asked for each output. Each output's content is checked either way.
+func (graph *proofGraph) verifyOutputs(ctx context.Context, record *proof.Record, run *EvidenceRun) error {
+	observation := record.GetObservation()
+	scoped, isScoped := graph.access.Authorizer.(proof.ScopeAuthorizer)
+	if isScoped {
+		if scopeErr := checkProofScope(ctx, graph.access, record.Scope, scoped); scopeErr != nil {
+			return scopeErr
+		}
+	}
 	view := proofView{proofReadConfig: graph.reads, q: graph.q, access: graph.access}
 	outputs := observationOutputs(observation)
 	index := indexOutputs(outputs)
@@ -366,9 +384,12 @@ func (graph *proofGraph) verifyObservation(
 		if linkErr != nil {
 			return linkErr
 		}
-		// measurement refused any output whose run is not physical.run, so every output reads that run. It was loaded
-		// in this transaction, so the bytes are checked against the same snapshot without another read.
-		if copyErr := view.copyLinked(ctx, chain.Observation, linked, &physical.run, io.Discard); copyErr != nil {
+		if !isScoped {
+			if authErr := checkProofAccess(ctx, graph.access, record.Scope, linked); authErr != nil {
+				return authErr
+			}
+		}
+		if copyErr := view.copyVerified(ctx, record, linked, run, io.Discard); copyErr != nil {
 			return copyErr
 		}
 	}
