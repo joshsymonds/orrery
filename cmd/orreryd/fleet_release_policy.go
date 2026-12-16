@@ -72,13 +72,9 @@ func (r releaseReader) read(ctx context.Context, name, repo string) (releasedOri
 			return releasedOrigin{}, fmt.Errorf("verify installation: %w", err)
 		}
 	}
-	runtime, err := r.runtime(ctx, commit)
-	if err != nil || runtime.Commit != commit || runtime.Pins.Runner == nil {
-		return releasedOrigin{}, errors.New("changed installation runtime")
-	}
-	policy, catalog, err := deployment.Pins()
-	if err != nil || !proto.Equal(policy, runtime.Pins.Policy) || !proto.Equal(catalog, runtime.Pins.Capabilities) {
-		return releasedOrigin{}, errors.New("changed policy or capability catalog")
+	runtime, policy, catalog, err := r.installedPins(ctx, deployment, commit)
+	if err != nil {
+		return releasedOrigin{}, err
 	}
 	origin := authorizedOrigin(authority, project, policy, catalog, runtime.Pins.Runner)
 	// Resolve verifies the running generation, complete stored step and
@@ -92,6 +88,24 @@ func (r releaseReader) read(ctx context.Context, name, repo string) (releasedOri
 	origin.Host = host
 	origin.Publish = r.Publish
 	return releasedOrigin{origin, deployment, runtime, fleet.OnOrigin(host)}, nil
+}
+
+// installedPins returns the runtime of the deployment's commit, with the policy
+// and capability catalog the deployment pins, when both are the runtime's own.
+func (r releaseReader) installedPins(
+	ctx context.Context,
+	deployment fleetinstall.PolicyDeployment,
+	commit string,
+) (fleetinstall.Runtime, *fleetv1.FleetComponent, *fleetv1.FleetComponent, error) {
+	runtime, err := r.runtime(ctx, commit)
+	if err != nil || runtime.Commit != commit || runtime.Pins.Runner == nil {
+		return fleetinstall.Runtime{}, nil, nil, errors.New("changed installation runtime")
+	}
+	policy, catalog, err := deployment.Pins()
+	if err != nil || !proto.Equal(policy, runtime.Pins.Policy) || !proto.Equal(catalog, runtime.Pins.Capabilities) {
+		return fleetinstall.Runtime{}, nil, nil, errors.New("changed policy or capability catalog")
+	}
+	return runtime, policy, catalog, nil
 }
 
 // The executable identifies the release. Only the authenticated location
