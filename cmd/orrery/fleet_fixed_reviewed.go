@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -21,12 +20,12 @@ func pairDigest(read ft.OwnerEvidence) (string, error) {
 	}
 	selection := *read.Selection
 	selection.Freshness = fleet.Freshness{}
-	data, err := json.Marshal(struct {
-		Selection        ft.FixedSelection
-		ApprovalDigest   string
-		Reviewed         *ft.ReviewedPermission
-		ReviewedRevision string
-	}{selection, read.ApprovalDigest, read.Reviewed, read.ReviewedRevision})
+	data, err := ft.JournalPair{
+		Selection:        selection,
+		ApprovalDigest:   read.ApprovalDigest,
+		Reviewed:         read.Reviewed,
+		ReviewedRevision: read.ReviewedRevision,
+	}.Commitment()
 	if err != nil {
 		return "", fmt.Errorf("encode journal pair: %w", err)
 	}
