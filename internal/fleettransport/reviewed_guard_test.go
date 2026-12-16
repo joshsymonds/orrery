@@ -95,21 +95,25 @@ func TestFleetR10_ReviewedExecutionGate(t *testing.T) {
 	})
 	refused := map[string]func(t *testing.T) *controllerRig{
 		"binding-without-permission": func(t *testing.T) *controllerRig {
+			t.Helper()
 			probe := newControllerRig(t)
 			return reviewedRigFor(t, reviewedFixture(t, probe), nil, honestDescriptor)
 		},
 		"permission-without-binding": func(t *testing.T) *controllerRig {
+			t.Helper()
 			probe := newControllerRig(t)
 			permission := reviewedPermissionOf(t, reviewedFixture(t, probe))
 			return reviewedRigFor(t, nil, &permission, honestDescriptor)
 		},
 		"dropped-descriptor": func(t *testing.T) *controllerRig {
+			t.Helper()
 			probe := newControllerRig(t)
 			b := reviewedFixture(t, probe)
 			permission := reviewedPermissionOf(t, b)
 			return reviewedRigFor(t, b, &permission, func(Execution) *wire.ReviewedExchange { return nil })
 		},
 		"injected-descriptor": func(t *testing.T) *controllerRig {
+			t.Helper()
 			probe := newControllerRig(t)
 			return reviewedRigFor(t, nil, nil, func(Execution) *wire.ReviewedExchange {
 				b := reviewedFixture(t, probe)
@@ -121,10 +125,11 @@ func TestFleetR10_ReviewedExecutionGate(t *testing.T) {
 			})
 		},
 		"descriptor-of-other-outputs": func(t *testing.T) *controllerRig {
+			t.Helper()
 			probe := newControllerRig(t)
 			b := reviewedFixture(t, probe)
 			permission := reviewedPermissionOf(t, b)
-			return reviewedRigFor(t, b, &permission, func(in Execution) *wire.ReviewedExchange {
+			return reviewedRigFor(t, b, &permission, func(_ Execution) *wire.ReviewedExchange {
 				other := reviewedFixture(t, probe)
 				other.Outputs[0].Path = "out/other.xml"
 				exchange, _, err := other.Encoded()
@@ -135,6 +140,7 @@ func TestFleetR10_ReviewedExecutionGate(t *testing.T) {
 			})
 		},
 		"recipe-mutated-binding": func(t *testing.T) *controllerRig {
+			t.Helper()
 			probe := newControllerRig(t)
 			permission := reviewedPermissionOf(t, reviewedFixture(t, probe))
 			mutated := reviewedFixture(t, probe)
@@ -142,6 +148,7 @@ func TestFleetR10_ReviewedExecutionGate(t *testing.T) {
 			return reviewedRigFor(t, mutated, &permission, honestDescriptor)
 		},
 		"recipe-mutated-descriptor": func(t *testing.T) *controllerRig {
+			t.Helper()
 			probe := newControllerRig(t)
 			b := reviewedFixture(t, probe)
 			permission := reviewedPermissionOf(t, b)
@@ -156,6 +163,7 @@ func TestFleetR10_ReviewedExecutionGate(t *testing.T) {
 			})
 		},
 		"permission-for-other-proof": func(t *testing.T) *controllerRig {
+			t.Helper()
 			probe := newControllerRig(t)
 			b := reviewedFixture(t, probe)
 			permission := reviewedPermissionOf(t, b)

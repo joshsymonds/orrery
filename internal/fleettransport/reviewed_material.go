@@ -32,38 +32,39 @@ type reviewedMaterial struct {
 // descriptor names. The descriptor must attest to the independent permission;
 // the source must be the canonical encoding of the tree the manifest declares;
 // the request must be the exact canonical private recipe JSON the reporter
-// reads, and the fence must name the attempt the permission approved. Ordinary
-// work returns nil.
-func verifyReviewedMaterial(ws Workspace, blobs sourceBlobs) (*reviewedMaterial, error) {
+// reads, and the fence must name the attempt the permission approved. The bool
+// is true only for reviewed work; ordinary work returns no material and no error
+// once the permission and the manifest agree that there is no reviewed descriptor.
+func verifyReviewedMaterial(ws Workspace, blobs sourceBlobs) (reviewedMaterial, bool, error) {
 	manifest := ws.Plan.Manifest
 	if attestReviewed(manifest, ws.Reviewed) != nil {
-		return nil, errSource
+		return reviewedMaterial{}, false, errSource
 	}
 	descriptor := manifest.GetReviewed()
 	if descriptor == nil {
-		return nil, nil
+		return reviewedMaterial{}, false, nil
 	}
 	// The destination knows its own tool policy; proof and deployment are
 	// checked by the Authority that derived the permission, not here.
 	tool := ws.Policy.Tool
 	if ws.Reviewed.Tool != (ReviewedTool{Entry: tool.Entry, LockSHA256: tool.LockSHA256, ClosureSHA256: tool.ClosureSHA256}) {
-		return nil, errSource
+		return reviewedMaterial{}, false, errSource
 	}
 	if ws.Reviewed.Request == "" || ws.Plan.Fence.GetRequestId() != ws.Reviewed.Request {
-		return nil, errSource
+		return reviewedMaterial{}, false, errSource
 	}
 	if ws.Reviewed.Attempt == "" || ws.Plan.Fence.GetAttemptId() != ws.Reviewed.Attempt {
-		return nil, errSource
+		return reviewedMaterial{}, false, errSource
 	}
 	source, err := reviewedSourceBlob(manifest, blobs)
 	if err != nil {
-		return nil, errSource
+		return reviewedMaterial{}, false, errSource
 	}
 	request, err := receivedBlob(blobs, descriptor.GetRequest())
 	if err != nil || !validRecipe(request) {
-		return nil, errSource
+		return reviewedMaterial{}, false, errSource
 	}
-	return &reviewedMaterial{source: source, request: request}, nil
+	return reviewedMaterial{source: source, request: request}, true, nil
 }
 
 // reviewedSourceBlob is the descriptor's source blob, verified on receipt. The
