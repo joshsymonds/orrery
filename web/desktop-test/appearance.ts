@@ -147,7 +147,26 @@ const scenario: Scenario = {
     if (await retainedMenu.isVisible()) throw Error("Hidden Inbox painted More over the conversation");
     await page.screenshot({ path:join(process.env.ARTIFACTS!, "retained-inbox.png") });
     await page.getByRole("tab", {name:/Inbox/}).click();
-    await inbox.click({button:"middle"});
+    // Start through the real form. The service publishes the new session after Control.Start answers.
+    await page.route("**/orrery.v1.Picker/Propose", route => route.fulfill({json:{proposals:[]}}));
+    await page.route("**/orrery.v1.Control/Start", route => route.fulfill({json:{id:"fresh"}}));
+    await page.locator('.inbox-head:visible button[title="Start a session, or find one"]').click();
+    const prompt = page.getByLabel("Prompt", {exact:true});
+    await prompt.fill("Check the new session layout");
+    await prompt.press("Enter");
+    await page.getByLabel("Folder", {exact:true}).fill("/work/orrery");
+    await button("Start the session").click();
+    await prompt.waitFor({state:"detached"});
+    await service.seed([...rows, {...rows[0], id:"fresh", archiveId:"fresh", key:"session:fresh", label:"Session layout"}]);
+    await service.stream("fresh", "The new conversation is open.");
+    await page.locator(".reader:visible").getByText("The new conversation is open.").waitFor();
+    const fresh = page.getByRole("tab", {name:/Session layout/, selected:true});
+    await fresh.waitFor();
+    if (await page.locator(".list:visible").count() || await page.getByRole("tab").count() !== 2)
+      throw Error("Starting a session left an Inbox beside it");
+    await page.screenshot({path:join(process.env.ARTIFACTS!, "started-session.png"), animations:"disabled"});
+    await fresh.click({button:"middle"});
+    await service.seed(rows);
     await page.locator(".reader:visible").waitFor();
     await resize(540,680);
     await shot("narrow");
