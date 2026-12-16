@@ -1198,6 +1198,10 @@ type sessionHost struct {
 	// once the controller's journal reads are installed. Both are nil until startFleet sets them.
 	fixedController *enginehost.RuledController
 	fixedPeers      []hostrelay.FixedPeer
+	// fixedServices is the activated fleet's services, whose publications serveFixed follows (see fixedSource), and
+	// fixedStop cancels their discovery pass at shutdown (see stopFleetDiscovery). Both stay zero without an activation.
+	fixedServices ControllerServices
+	fixedStop     context.CancelFunc
 	// prepared is the relay of the hosts.toml agents that startSessions allocates before the fleet is activated. Its relay
 	// is nil when no relay is configured. startRelay hands it its handler once (see allocateRelay).
 	prepared preparedRelay
@@ -3403,6 +3407,7 @@ func (h *sessionHost) abortStart(err error) error {
 // waited on in serve. Without a broker, manager and writer it does nothing.
 func (h *sessionHost) shutdown() {
 	h.stopBroker()
+	h.phase("fleet discovery", h.stopFleetDiscovery)
 	if h.clientSender != nil {
 		h.phase("client sender", h.clientSender.Close)
 	}
