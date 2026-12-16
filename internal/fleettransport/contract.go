@@ -166,6 +166,8 @@ type Policy struct {
 	Reviewed *ReviewedBinding
 	// ReviewedPermission must match Reviewed independently of the manifest.
 	ReviewedPermission *ReviewedPermission
+	// ReviewedOutputs is the local ceiling of the released rule for this exact selection. Nil means no reviewed rule.
+	ReviewedOutputs []ReviewedOutput
 }
 
 // LocalInput maps a protected local file to an approved in-sandbox target.

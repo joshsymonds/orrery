@@ -74,3 +74,24 @@ func (r TransferRule) ReviewedOutputs() ([]ft.ReviewedOutput, error) {
 		Private: reviewedMembersPrefix + path.Base(r.Reviewed.Diagnostic), MaxBytes: limit,
 	}), nil
 }
+
+// ReviewedWithin is the local ceiling check. Every approved output must be one the released rule's own mapping already
+// allows for the exact selection: the same path, required flag, delivery and private member, with no more bytes. An
+// absent ceiling, an empty approval or a repeated path is never within it.
+func ReviewedWithin(ceiling, approved []ft.ReviewedOutput) error {
+	if len(ceiling) == 0 || len(approved) == 0 {
+		return ErrApprovalAbsent
+	}
+	for i, out := range approved {
+		if slices.ContainsFunc(approved[:i], func(o ft.ReviewedOutput) bool { return o.Path == out.Path }) {
+			return ErrApprovalStale
+		}
+		if !slices.ContainsFunc(ceiling, func(c ft.ReviewedOutput) bool {
+			return c.Path == out.Path && c.Required == out.Required && c.Delivery == out.Delivery &&
+				c.Private == out.Private && out.MaxBytes > 0 && out.MaxBytes <= c.MaxBytes
+		}) {
+			return ErrApprovalStale
+		}
+	}
+	return nil
+}
