@@ -735,6 +735,12 @@ func (p *releasePlacement) Launch(
 	}, nil
 }
 
+// Clean has nothing to remove: Observe writes the retained blobs from the dispatcher report and keeps no holder or
+// checkout of its own.
+func (p *releasePlacement) Clean(context.Context, proof.RunAuthority, proof.RunWork) error {
+	return nil
+}
+
 func (p *releasePlacement) Observe(
 	ctx context.Context,
 	_ proof.RunAuthority,
