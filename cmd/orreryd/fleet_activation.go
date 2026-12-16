@@ -133,21 +133,8 @@ func abandonFleet(ctx context.Context, stop context.CancelFunc, services Control
 func fleetCutoverInputs(
 	state ControllerState, ruled enginehost.RuledControllerConfig,
 ) (enginehost.FleetCutoverConfig, error) {
-	switch {
-	case state.Store == nil:
-		return enginehost.FleetCutoverConfig{}, errors.New("missing daemon store")
-	case fi.Missing(state.Clock):
-		return enginehost.FleetCutoverConfig{}, errors.New("missing daemon clock")
-	case state.Controller == "":
-		return enginehost.FleetCutoverConfig{}, errors.New("missing controller host")
-	case !filepath.IsAbs(state.StateDir) || state.Getenv == nil:
-		return enginehost.FleetCutoverConfig{}, errors.New("missing daemon home")
-	case fi.Missing(state.Hosts):
-		return enginehost.FleetCutoverConfig{}, errors.New("missing daemon host resolver")
-	case state.Relay == nil:
-		return enginehost.FleetCutoverConfig{}, errors.New("missing controller relay")
-	case ruled.Broker.Store != nil || ruled.Broker.Clock != nil || ruled.Broker.Host != "":
-		return enginehost.FleetCutoverConfig{}, errors.New("broker store, clock and host come from the daemon")
+	if err := checkFleetCutoverInputs(state, ruled); err != nil {
+		return enginehost.FleetCutoverConfig{}, err
 	}
 	cfg := enginehost.FleetCutoverConfig{StateDir: state.StateDir, Getenv: state.Getenv, Controller: ruled}
 	cfg.Controller.Broker.Store = state.Store
@@ -172,6 +159,28 @@ func fleetCutoverInputs(
 		watch.Home = wardenHome(state.Hosts, state.Controller, filepath.Join(state.StateDir, "warden"))
 	}
 	return cfg, nil
+}
+
+// checkFleetCutoverInputs refuses the daemon values the cutover cannot derive, and the broker values it must not take
+// from the ruled config.
+func checkFleetCutoverInputs(state ControllerState, ruled enginehost.RuledControllerConfig) error {
+	switch {
+	case state.Store == nil:
+		return errors.New("missing daemon store")
+	case fi.Missing(state.Clock):
+		return errors.New("missing daemon clock")
+	case state.Controller == "":
+		return errors.New("missing controller host")
+	case !filepath.IsAbs(state.StateDir) || state.Getenv == nil:
+		return errors.New("missing daemon home")
+	case fi.Missing(state.Hosts):
+		return errors.New("missing daemon host resolver")
+	case state.Relay == nil:
+		return errors.New("missing controller relay")
+	case ruled.Broker.Store != nil || ruled.Broker.Clock != nil || ruled.Broker.Host != "":
+		return errors.New("broker store, clock and host come from the daemon")
+	}
+	return nil
 }
 
 // fleetSessions is the part of the manager of sessions the fleet's steps stop their sessions through. *enginehost.Manager
@@ -215,7 +224,10 @@ func (e *lateEvidence) Cancel(ctx context.Context, capture, reason string) error
 	if captures == nil {
 		return errEvidenceUnbound
 	}
-	return captures.Cancel(ctx, capture, reason)
+	if err := captures.Cancel(ctx, capture, reason); err != nil {
+		return fmt.Errorf("cancel capture: %w", err)
+	}
+	return nil
 }
 
 // Ask asks the epic's gatherer through the bound gatherers, or is refused while none are bound.
@@ -224,7 +236,10 @@ func (e *lateEvidence) Ask(ctx context.Context, epic string, briefs []string, te
 	if gatherers == nil {
 		return errEvidenceUnbound
 	}
-	return gatherers.Ask(ctx, epic, briefs, text)
+	if err := gatherers.Ask(ctx, epic, briefs, text); err != nil {
+		return fmt.Errorf("ask gatherer: %w", err)
+	}
+	return nil
 }
 
 // bind publishes the captures and gatherers that startEvidence built. A nil runner stays unbound.
@@ -442,7 +457,11 @@ func (h controllerOwnHosts) Host(name string) (hostexec.Host, error) {
 	if name == h.controller {
 		return h.local, nil
 	}
-	return h.hosts.Host(name)
+	host, err := h.hosts.Host(name)
+	if err != nil {
+		return host, fmt.Errorf("resolve host: %w", err)
+	}
+	return host, nil
 }
 
 // fixedPeers lists the fixed services' peers in name order, so the daemon

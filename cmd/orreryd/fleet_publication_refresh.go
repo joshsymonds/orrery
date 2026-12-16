@@ -43,26 +43,25 @@ func progressivePeers(
 	}
 	pass := newProgressivePass(ctx, targets, probe, publish, wakes)
 	for i := range targets {
-		pass.launch(i)
+		pass.launch(ctx, i)
 	}
 	for pass.running > 0 || (wakes != nil && !pass.stopping) {
 		select {
 		case result := <-pass.results:
-			pass.handleResult(result)
+			pass.handleResult(ctx, result)
 		case <-pass.wakeSignal:
-			pass.handleWakes()
+			pass.handleWakes(ctx)
 		case <-pass.ctxDone:
 			pass.stop()
 			pass.ctxDone = nil
 		}
 	}
-	return pass.finish()
+	return pass.finish(ctx)
 }
 
 // progressivePass is the state of one progressivePeers call. Only the goroutine that runs the pass reads and writes
 // it; probes touch only their own result and the results channel.
 type progressivePass struct {
-	ctx        context.Context
 	probe      func(context.Context, hosts.Host) peerDiscovery
 	publish    func(answers []peerDiscovery, complete bool) error
 	wakes      *peerWakes
@@ -89,7 +88,6 @@ func newProgressivePass(
 	wakes *peerWakes,
 ) *progressivePass {
 	p := &progressivePass{
-		ctx:        ctx,
 		probe:      probe,
 		publish:    publish,
 		wakes:      wakes,
@@ -114,14 +112,14 @@ func newProgressivePass(
 }
 
 // launch starts a probe of target i, and marks it in flight under a new generation.
-func (p *progressivePass) launch(i int) {
+func (p *progressivePass) launch(ctx context.Context, i int) {
 	p.generation[i]++
 	p.inflight[i] = true
 	p.running++
 	gen := p.generation[i]
 	target := p.targets[i]
 	go func() {
-		answer := p.probe(p.ctx, target)
+		answer := p.probe(ctx, target)
 		answer.index = i
 		p.results <- probeResult{answer: answer, generation: gen}
 	}()
@@ -135,11 +133,11 @@ func (p *progressivePass) stop() {
 
 // handleResult takes one probe's answer. A result is published only while it is the newest probe of its target and
 // the pass has not ended. A wake that arrived while this probe ran starts one more probe, once this one is handled.
-func (p *progressivePass) handleResult(result probeResult) {
+func (p *progressivePass) handleResult(ctx context.Context, result probeResult) {
 	i := result.answer.index
 	p.running--
 	p.inflight[i] = false
-	if p.ctx.Err() != nil {
+	if ctx.Err() != nil {
 		p.stop()
 	}
 	if !p.stopping && result.generation == p.generation[i] {
@@ -150,7 +148,7 @@ func (p *progressivePass) handleResult(result probeResult) {
 	if p.rerun[i] {
 		p.rerun[i] = false
 		if !p.stopping {
-			p.launch(i)
+			p.launch(ctx, i)
 		}
 	}
 }
@@ -170,7 +168,7 @@ func (p *progressivePass) publishRound() {
 }
 
 // handleWakes re-probes each named target alone: a target with a probe in flight is marked to run once more.
-func (p *progressivePass) handleWakes() {
+func (p *progressivePass) handleWakes(ctx context.Context) {
 	for _, name := range p.wakes.take() {
 		i, ok := p.index[name]
 		if !ok {
@@ -180,14 +178,14 @@ func (p *progressivePass) handleWakes() {
 			p.rerun[i] = true
 			continue
 		}
-		p.launch(i)
+		p.launch(ctx, i)
 	}
 }
 
 // finish returns the answers and the error of the pass: the context's error when it was cancelled, else the error of
 // the last failed publish.
-func (p *progressivePass) finish() ([]peerDiscovery, error) {
-	if err := p.ctx.Err(); err != nil {
+func (p *progressivePass) finish(ctx context.Context) ([]peerDiscovery, error) {
+	if err := ctx.Err(); err != nil {
 		return p.answers, fmt.Errorf("publication refresh: %w", err)
 	}
 	return p.answers, p.publishErr

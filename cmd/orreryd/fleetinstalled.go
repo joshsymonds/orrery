@@ -161,21 +161,9 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 	if !ok {
 		return errors.New("missing checked fleet routes")
 	}
-	exec := fleettransport.ExecutorConfig{
-		PrivateRoot:      s.PrivateRoot,
-		Stage:            s.stageTools,
-		HelperExecutable: runtime.Helper,
-		SSHExecutable:    s.SSHExecutable,
-		BootstrapBusy:    routes,
-	}
-	if in.capacity.unavailable == "" {
-		exec.SpotPin = s.pin
-	}
+	exec := s.executorConfig(runtime, routes, in.capacity.unavailable == "")
 	// The provider reads the published measurement when it observes, not now.
 	in.capacity.measure = s.premeasure
-	if s.Proof != nil {
-		exec.Work = s.Proof.Work
-	}
 	cfg.Owner = routes
 	s.bindClients(cfg, verify)
 	// The reviewed source is late-bound: its callbacks ask the composer installed after startup. Work reads it per use and
@@ -195,6 +183,27 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 		BindFleetProof(cfg, *s.Proof)
 	}
 	return nil
+}
+
+// executorConfig is the transport's executor over the installed runtime and routes. Its spot pin is set only when the
+// spot capacity is available, and its work only when the proof services are installed.
+func (s InstalledServices) executorConfig(
+	runtime fleetinstall.Runtime, routes *fleetinstall.Routes, spotAvailable bool,
+) fleettransport.ExecutorConfig {
+	exec := fleettransport.ExecutorConfig{
+		PrivateRoot:      s.PrivateRoot,
+		Stage:            s.stageTools,
+		HelperExecutable: runtime.Helper,
+		SSHExecutable:    s.SSHExecutable,
+		BootstrapBusy:    routes,
+	}
+	if spotAvailable {
+		exec.SpotPin = s.pin
+	}
+	if s.Proof != nil {
+		exec.Work = s.Proof.Work
+	}
+	return exec
 }
 
 // FixedService pairs the relay registration with measurements from that service.
