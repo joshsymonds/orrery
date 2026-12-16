@@ -3285,6 +3285,18 @@ SELECT * FROM host_inbox WHERE host = ? AND settled IS NULL ORDER BY id;
 -- name: ListInboxOfKind :many
 SELECT * FROM host_inbox WHERE host = ? AND kind = ? ORDER BY id;
 
+-- name: ListSettledInboxOfKindBefore :many
+SELECT * FROM host_inbox WHERE host = sqlc.arg(host) AND kind = sqlc.arg(kind) AND id < sqlc.arg(before)
+    AND settled IS NOT NULL ORDER BY id DESC LIMIT sqlc.arg(page);
+
+-- name: ListInboxOfKindBetween :many
+SELECT * FROM host_inbox INDEXED BY host_inbox_host_kind_id WHERE host = sqlc.arg(host) AND kind = sqlc.arg(kind)
+    AND id >= sqlc.arg(from_id) AND id <= sqlc.arg(to_id) ORDER BY id;
+
+-- name: ListInboxItemsOfFollows :many
+SELECT * FROM host_inbox INDEXED BY host_inbox_follow WHERE host = sqlc.arg(host)
+    AND follow IN (SELECT value FROM json_each(sqlc.arg(follows))) ORDER BY id;
+
 -- name: MarkInboxTaken :exec
 UPDATE host_inbox SET taken = ? WHERE host = ? AND id = ?;
 

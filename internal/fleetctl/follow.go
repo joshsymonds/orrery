@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -470,40 +471,51 @@ func (k *Keeper) Written(ctx context.Context, host, follow string) ([]string, er
 	return k.appliedWrites(ctx, host, sessionFollows)
 }
 
-// holderLaunch finds the successful launch preceding a follow, in inbox order.
-// A refusal (including HOLDER_LIVE) starts no new process. Directory-only follows
-// are gate holders, not sessions, and have no session launch.
+// launchPage is how many settled launches holderLaunch reads from the store at a time, newest first. The search reads further
+// pages until it finds its launch or the launches run out, so a page bounds one read, not the answer.
+const launchPage = 64
+
+// holderLaunch finds the successful launch of the session that held names, which precedes the item before, in inbox order.
+// It reads the settled launches of host newest first, a page at a time below before, and stops at the first one that is ok
+// for that session, so a host with many launches of other sessions is not read whole. A refusal (including HOLDER_LIVE) starts
+// no new process. Directory-only follows are gate holders, not sessions, and have no session launch.
 func (k *Keeper) holderLaunch(ctx context.Context, host string, held *fleetv1.Follow, before int64) (int64, error) {
 	if held.GetSession() == "" {
 		return 0, nil
 	}
-	launches, err := k.cfg.Store.InboxItemsOfKind(ctx, host, fleetv1.WorkKind_WORK_KIND_LAUNCH)
-	if err != nil {
-		return 0, fmt.Errorf("list launches of %s: %w", host, err)
+	next := before
+	for {
+		page, err := k.cfg.Store.SettledInboxOfKindBefore(
+			ctx, host, fleetv1.WorkKind_WORK_KIND_LAUNCH, next, launchPage,
+		)
+		if err != nil {
+			return 0, fmt.Errorf("list launches of %s: %w", host, err)
+		}
+		for _, item := range page {
+			work, workErr := workOf(item)
+			if workErr != nil {
+				return 0, workErr
+			}
+			if work.GetLaunch().GetSession() != held.GetSession() {
+				continue
+			}
+			result := &fleetv1.Result{}
+			if err = proto.Unmarshal(item.Result, result); err != nil {
+				return 0, fmt.Errorf("decode the result of launch %d of %s: %w", item.ID, host, err)
+			}
+			if result.GetOk() {
+				return item.ID, nil
+			}
+		}
+		if len(page) < launchPage {
+			return 0, nil
+		}
+		next = page[len(page)-1].ID
 	}
-	for _, item := range slices.Backward(launches) {
-		if item.ID >= before || item.Settled.IsZero() {
-			continue
-		}
-		work, workErr := workOf(item)
-		if workErr != nil {
-			return 0, workErr
-		}
-		if work.GetLaunch().GetSession() != held.GetSession() {
-			continue
-		}
-		result := &fleetv1.Result{}
-		if err = proto.Unmarshal(item.Result, result); err != nil {
-			return 0, fmt.Errorf("decode the result of launch %d of %s: %w", item.ID, host, err)
-		}
-		if result.GetOk() {
-			return item.ID, nil
-		}
-	}
-	return 0, nil
 }
 
-// followIDsOf returns the ids, in decimal, of this holder's follows through the requested follow.
+// followIDsOf returns the ids, in decimal, of this holder's follows through the requested follow. They are the follows from the
+// holder's launch on, which holderLaunch finds, through id, so the read covers that range of the follow kind and no other.
 func (k *Keeper) followIDsOf(
 	ctx context.Context, host string, held *fleetv1.Follow, id int64,
 ) (map[string]bool, error) {
@@ -511,15 +523,12 @@ func (k *Keeper) followIDsOf(
 	if err != nil {
 		return nil, err
 	}
-	follows, err := k.cfg.Store.InboxItemsOfKind(ctx, host, fleetv1.WorkKind_WORK_KIND_FOLLOW)
+	follows, err := k.cfg.Store.InboxItemsOfKindBetween(ctx, host, fleetv1.WorkKind_WORK_KIND_FOLLOW, launch, id)
 	if err != nil {
 		return nil, fmt.Errorf("list follows of %s: %w", host, err)
 	}
 	ids := make(map[string]bool)
 	for _, item := range follows {
-		if item.ID < launch || item.ID > id {
-			continue
-		}
 		fw, workErr := workOf(item)
 		if workErr != nil {
 			return nil, workErr
@@ -532,26 +541,27 @@ func (k *Keeper) followIDsOf(
 }
 
 // appliedWrites returns the write ids of the settled writes of the follows named in follows that host answered ok, a duplicate
-// included, each id once, in the order its first write was queued.
+// included, each id once, in the order its first write was queued. It reads only the items that name one of those follows, of
+// any kind, and keeps the writes among them.
 func (k *Keeper) appliedWrites(ctx context.Context, host string, follows map[string]bool) ([]string, error) {
-	writes, err := k.cfg.Store.InboxItemsOfKind(ctx, host, fleetv1.WorkKind_WORK_KIND_WRITE)
+	items, err := k.cfg.Store.InboxItemsOfFollows(ctx, host, slices.Sorted(maps.Keys(follows)))
 	if err != nil {
 		return nil, fmt.Errorf("list writes of %s: %w", host, err)
 	}
 	var ids []string
 	listed := make(map[string]bool)
-	for _, write := range writes {
-		if write.Settled.IsZero() || !follows[write.Follow] {
+	for _, item := range items {
+		if item.Kind != fleetv1.WorkKind_WORK_KIND_WRITE || item.Settled.IsZero() {
 			continue
 		}
 		result := &fleetv1.Result{}
-		if err = proto.Unmarshal(write.Result, result); err != nil {
-			return nil, fmt.Errorf("decode the result of write %d of %s: %w", write.ID, host, err)
+		if err = proto.Unmarshal(item.Result, result); err != nil {
+			return nil, fmt.Errorf("decode the result of write %d of %s: %w", item.ID, host, err)
 		}
 		if !result.GetOk() {
 			continue
 		}
-		ww, workErr := workOf(write)
+		ww, workErr := workOf(item)
 		if workErr != nil {
 			return nil, workErr
 		}
