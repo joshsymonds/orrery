@@ -194,6 +194,7 @@ func (f *nohostFixture) start(t *testing.T) (func(), <-chan error) {
 	opts.nodeClock = f.clock
 	opts.notifySocket = f.notify
 	opts.relayWhoIs = routingWhoIs{}
+	opts.fleetRuntime = syntheticFleetRuntime(t)
 	opts.grantAfter = nohostNoTimer{}.After
 	opts.startAwait = f.refuse
 	ctx, cancel := context.WithCancel(context.Background())

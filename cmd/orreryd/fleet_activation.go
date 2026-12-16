@@ -24,6 +24,41 @@ import (
 // productionController with a test executable, the only other route in.
 type controllerOpener func(context.Context, ControllerState, ProductionConnections) (ControllerServices, error)
 
+// fleetRuntimeSeam is the test seam of the installed runtime an activated fleet verifies (see options.fleetRuntime). Its
+// opener is NewProductionController's wiring with the seam's executable and release in place of the running binary's
+// and the installed profile's, so the controller verifies the runtime the test installed.
+type fleetRuntimeSeam struct {
+	executable func() (string, error)
+	release    func(context.Context) (fi.RuntimeRelease, error)
+}
+
+// open wires the controller as NewProductionController does, and verifies the seam's runtime.
+func (s *fleetRuntimeSeam) open(
+	ctx context.Context, state ControllerState, connections ProductionConnections,
+) (ControllerServices, error) {
+	if connections.Channel == nil && state.Relay != nil {
+		connections.Channel = state.originChannel
+	}
+	if state.Relay != nil && connections.ClientRelay == nil && connections.Clients.Consume == nil {
+		clients, err := installedClients(state, nil)
+		if err != nil {
+			return ControllerServices{}, err
+		}
+		connections.Clients = clients
+	}
+	connections.Release = s.release
+	return productionController(ctx, state, connections, s.executable)
+}
+
+// controllerOpenerOf is the opener a fleet activation calls: NewProductionController, which verifies the running binary's
+// output and the installed profile, or with a test seam, the seam's opener.
+func controllerOpenerOf(opts options) controllerOpener {
+	if opts.fleetRuntime == nil {
+		return NewProductionController
+	}
+	return opts.fleetRuntime.open
+}
+
 // ActivateFleet is the single daemon path that brings fleet services up:
 // NewProductionController, then ControllerServices.Configure, then
 // OpenFleetRuntime. It must run before the legacy broker is published.
@@ -159,7 +194,7 @@ func (h *sessionHost) startFleetService(
 	if h.prepared.relay != nil {
 		connections := ProductionConnections{Keeper: fleetKeeper(opts.fleet)}
 		return h.startActivatedFleet(
-			ctx, NewProductionController, st, hostName, stateDir, getenv, hosts, connections, logger,
+			ctx, controllerOpenerOf(opts), st, hostName, stateDir, getenv, hosts, connections, logger,
 		)
 	}
 	h.startFleet(ctx, hostName, st, stateDir, getenv, productionFleetInputs(), logger)

@@ -369,6 +369,7 @@ func (f *restartFixture) startController(t *testing.T) {
 	opts.orrery = routingController
 	opts.environ = f.env.environ
 	opts.relayWhoIs = routingWhoIs{}
+	opts.fleetRuntime = syntheticFleetRuntime(t)
 	opts.nodeClock = f.clock
 	keeper := newTestKeeper(st, []string{routingHostB, routingController}, f.now, f.clock.After)
 	opts.fleet = &enginehost.Fleet{Router: &recordingRouter{}, Keeper: keeper, Work: keeper}
