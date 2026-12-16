@@ -38,7 +38,7 @@ var (
 )
 
 // coldSource is the publication's view of the slot. Head is the local journal
-// read; Probe is the remote read for one identity and must honour its context.
+// read; Probe is the remote read for one identity and must honor its context.
 type coldSource struct {
 	Head  func(context.Context) (fleetinstall.PremeasureIdentity, error)
 	Probe func(context.Context, fleetinstall.PremeasureIdentity) error

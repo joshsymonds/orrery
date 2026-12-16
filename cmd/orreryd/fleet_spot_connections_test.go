@@ -658,6 +658,7 @@ func TestFleetSpotPremeasureBeforeOwnership(t *testing.T) {
 		t.Fatalf("measuring connection refused without ownership: %v", err)
 	}
 	t.Run("transfer-refused", func(t *testing.T) {
+		t.Parallel()
 		if _, _, _, err := pre.attempt(ctx); !errors.Is(err, fi.ErrApprovalAbsent) {
 			t.Fatalf("attempt = %v, want approval absent", err)
 		}
@@ -669,6 +670,7 @@ func TestFleetSpotPremeasureBeforeOwnership(t *testing.T) {
 		}
 	})
 	t.Run("reach-resolved-on-use", func(t *testing.T) {
+		t.Parallel()
 		// No origin is published yet, so the startup snapshot is empty. The
 		// measurement must still exist and resolve its origin when it is used.
 		if premeasure := pre.premeasure(state); premeasure == nil || premeasure.Measure == nil {
@@ -676,6 +678,7 @@ func TestFleetSpotPremeasureBeforeOwnership(t *testing.T) {
 		}
 	})
 	t.Run("installed-when-ownership-refuses", func(t *testing.T) {
+		t.Parallel()
 		readers := &productionReaders{measuring: pre}
 		if connections := withServiceDefaults(readers, ProductionConnections{}); connections.Spot == nil {
 			t.Fatal("refused ownership left the guest without a premeasure installation")

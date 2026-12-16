@@ -356,7 +356,7 @@ func TestFleetR9_PremeasureOrigins(t *testing.T) {
 
 	t.Run("two-launch-states-yield-the-same-pin", func(t *testing.T) {
 		key := premeasureKey(t)
-		var pins []fleetinstall.LaunchPin
+		pins := make([]fleetinstall.LaunchPin, 0, 2)
 		for range 2 {
 			f := newPremeasureFixture(t)
 			writeLaunch(t, f.state, want, key)

@@ -171,7 +171,9 @@ func TestServeFixedPeersServesAuthenticatedPeersOnly(t *testing.T) {
 	reg := newRegistrar()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
-	source := func() ([]hostrelay.FixedPeer, <-chan struct{}) { return peers, nil }
+	// The snapshot never changes, so its change signal is a channel nothing ever closes.
+	unchanged := make(chan struct{})
+	source := func() ([]hostrelay.FixedPeer, <-chan struct{}) { return peers, unchanged }
 	go func() {
 		defer close(done)
 		serveFixedPeers(ctx, source, testController, reg.register, slog.New(slog.DiscardHandler))

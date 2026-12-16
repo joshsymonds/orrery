@@ -24,11 +24,11 @@ const (
 	coldR9Region   = "us-east-1"
 )
 
-var coldR9Epoch = time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+func coldR9Epoch() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
 
 // coldR9Now is after every recorded observation and before its validity ends,
 // so a fresh reading is usable at this instant.
-func coldR9Now() time.Time { return coldR9Epoch.Add(10 * time.Minute) }
+func coldR9Now() time.Time { return coldR9Epoch().Add(10 * time.Minute) }
 
 // coldR9Measurable is a launcher and origin that agree with the present guest:
 // the pin names its operation, region, instance and name, and origin reports
@@ -84,7 +84,7 @@ func (r *coldR9Remote) remote() coldRemote {
 		Origin: func(
 			_ context.Context,
 			_ fleetinstall.PremeasureIdentity,
-			pin fleetinstall.LaunchPin,
+			_ fleetinstall.LaunchPin,
 		) (coldOrigin, error) {
 			r.origins++
 			return r.origin, nil
@@ -139,7 +139,7 @@ func coldCommitOn(t *testing.T, st *store.Store, slot fleet.CapacitySlot, class,
 		Occupancy:        history.Occupancy,
 		Entry: fleet.CapacityEntry{
 			EntryID:  id,
-			Recorded: coldR9Epoch.Add(time.Duration(after.Revision) * time.Minute),
+			Recorded: coldR9Epoch().Add(time.Duration(after.Revision) * time.Minute),
 			After:    after,
 		},
 	}
@@ -312,6 +312,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	}
 
 	t.Run("empty-journal-refused", func(t *testing.T) {
+		t.Parallel()
 		st := open(t)
 		remote := &coldR9Remote{}
 		ev := &coldR9Events{}
@@ -326,6 +327,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	})
 
 	t.Run("pending-launch-without-identity-refused", func(t *testing.T) {
+		t.Parallel()
 		st := open(t)
 		coldR9Commit(t, st, "launch-1", coldR9Launch)
 		remote := &coldR9Remote{}
@@ -341,6 +343,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	})
 
 	t.Run("verified-guest-measured", func(t *testing.T) {
+		t.Parallel()
 		st := open(t)
 		coldR9Commit(t, st, "launch-1", coldR9Launch)
 		coldR9Commit(t, st, "present-1", coldR9Present)
@@ -367,6 +370,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	})
 
 	t.Run("launcher-verified-pending-launch-measured", func(t *testing.T) {
+		t.Parallel()
 		// The launch operation's launcher event is the evidence. Its pending
 		// occupancy stays on the head: measurement neither clears nor commits it.
 		st := open(t)
@@ -399,6 +403,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	})
 
 	t.Run("bound-machine-mismatch-refused", func(t *testing.T) {
+		t.Parallel()
 		st := open(t)
 		coldR9Commit(t, st, "launch-1", coldR9Launch)
 		coldR9Commit(t, st, "present-1", coldR9Present)
@@ -413,6 +418,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	})
 
 	t.Run("reconnect-boot-change-refused", func(t *testing.T) {
+		t.Parallel()
 		st := open(t)
 		coldR9Commit(t, st, "launch-1", coldR9Launch)
 		coldR9Commit(t, st, "seen-1", coldR9Seen)
@@ -435,6 +441,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	})
 
 	t.Run("settlement-rechecks-journal", func(t *testing.T) {
+		t.Parallel()
 		st := open(t)
 		coldR9Commit(t, st, "launch-1", coldR9Launch)
 		coldR9Commit(t, st, "seen-1", coldR9Seen)
@@ -453,6 +460,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	})
 
 	t.Run("guest-doubts-stay-protected", func(t *testing.T) {
+		t.Parallel()
 		st := open(t)
 		coldR9Commit(t, st, "launch-1", coldR9Launch)
 		coldR9Commit(t, st, "present-1", coldR9Present)
@@ -519,6 +527,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	})
 
 	t.Run("resolved-empty-launch-is-vacant", func(t *testing.T) {
+		t.Parallel()
 		st := open(t)
 		coldR9Commit(t, st, "launch-1", coldR9Launch)
 		coldR9Commit(t, st, "resolve-1", coldR9ResolveEmpty)
@@ -549,6 +558,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	})
 
 	t.Run("pending-retire-is-protected", func(t *testing.T) {
+		t.Parallel()
 		st := open(t)
 		coldR9Commit(t, st, "launch-1", coldR9Launch)
 		coldR9Commit(t, st, "present-1", coldR9Present)
@@ -576,6 +586,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	})
 
 	t.Run("exact-ownership", func(t *testing.T) {
+		t.Parallel()
 		st := open(t)
 		coldR9Commit(t, st, "launch-1", coldR9Launch)
 		coldR9Commit(t, st, "present-1", coldR9Present)
@@ -603,6 +614,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	})
 
 	t.Run("replay-of-stale-revision-refused", func(t *testing.T) {
+		t.Parallel()
 		st := open(t)
 		coldR9Commit(t, st, "launch-1", coldR9Launch)
 		coldR9Commit(t, st, "present-1", coldR9Present)
@@ -622,6 +634,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	})
 
 	t.Run("class-binding-refused", func(t *testing.T) {
+		t.Parallel()
 		st := open(t)
 		coldR9Commit(t, st, "launch-1", coldR9Launch)
 		coldR9Commit(t, st, "present-1", coldR9Present)
@@ -641,6 +654,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	})
 
 	t.Run("construction-is-passive", func(t *testing.T) {
+		t.Parallel()
 		st := open(t)
 		coldR9Commit(t, st, "launch-1", coldR9Launch)
 		remote := &coldR9Remote{}
@@ -652,6 +666,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	})
 
 	t.Run("absent-seams-refused", func(t *testing.T) {
+		t.Parallel()
 		st := open(t)
 		binding := coldBinding{Slot: coldR9Slot, Class: coldR9Class, Launcher: coldR9Launcher}
 		ev := &coldR9Events{}
@@ -695,6 +710,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 	})
 
 	t.Run("vacancy-needs-proof", func(t *testing.T) {
+		t.Parallel()
 		// Synthetic head: the store zeroes the target after an affirmatively empty
 		// launch, so no real journal state reaches a complete vacant identity yet.
 		// This checks the rule itself: each unproven fact keeps the slot occupied.
@@ -708,7 +724,7 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 		absent.Observation = coldR9Facts(
 			fleet.CapacityCommit{
 				ExpectedRevision: base.Revision,
-				Entry:            fleet.CapacityEntry{Recorded: coldR9Epoch, After: absent},
+				Entry:            fleet.CapacityEntry{Recorded: coldR9Epoch(), After: absent},
 			},
 			absent.Target,
 			fleet.CapacityAbsent,

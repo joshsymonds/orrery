@@ -58,26 +58,6 @@ type ControllerServices struct {
 	live *controllerLive
 }
 
-// Current returns the newest published snapshot. A value's own fields are the
-// snapshot it was returned as, so a caller reads a coherent generation.
-func (out ControllerServices) Current() ControllerServices {
-	if out.live == nil {
-		return out
-	}
-	return out.live.load()
-}
-
-// Settled closes once the first background discovery pass has published its
-// snapshot. It stays open if the constructor's context ends first.
-func (out ControllerServices) Settled() <-chan struct{} {
-	if out.live == nil {
-		settled := make(chan struct{})
-		close(settled)
-		return settled
-	}
-	return out.live.settled
-}
-
 // NewControllerServices constructs passive adapters only. Route-specific
 // failures stay visible without suppressing other routes or relay traffic.
 func NewControllerServices(
@@ -117,6 +97,26 @@ func NewControllerServices(
 		return ControllerServices{}, fmt.Errorf("construct services: %w", err)
 	}
 	return out, nil
+}
+
+// Current returns the newest published snapshot. A value's own fields are the
+// snapshot it was returned as, so a caller reads a coherent generation.
+func (out ControllerServices) Current() ControllerServices {
+	if out.live == nil {
+		return out
+	}
+	return out.live.load()
+}
+
+// Settled closes once the first background discovery pass has published its
+// snapshot. It stays open if the constructor's context ends first.
+func (out ControllerServices) Settled() <-chan struct{} {
+	if out.live == nil {
+		settled := make(chan struct{})
+		close(settled)
+		return settled
+	}
+	return out.live.settled
 }
 
 func (sources ControllerSources) tools(
