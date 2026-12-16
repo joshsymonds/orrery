@@ -277,20 +277,24 @@ func TestFleetR9_ReviewedColdTransfer(t *testing.T) {
 }
 
 // coldReleasedOutputs is the output ceiling the Site releases for the cold
-// fixture's reporter: the released roles "report" and "core.dump", returned at
-// 4096 bytes each. It is declared here by hand from that release and is never
-// copied from the approved binding, so the destination's reconstruction is
-// checked against an independent statement of the ceiling.
+// fixture, declared from the fixture's own profile, not from any binding. The
+// profile in source_test.go declares paths ["report"], max_bytes 4096, and the
+// fixture's replacement adds "core.dump" to the paths and sets return="return"
+// and dump="return". The profile names no required output, so none is required.
+// Members are numbered in the declared path order, report first. The approved
+// binding must be reconstructed to match this independent statement exactly.
 func coldReleasedOutputs() []ReviewedOutput {
 	return []ReviewedOutput{
 		{
 			Path:     "report",
+			Required: false,
 			Delivery: wire.Delivery_DELIVERY_RETURN,
 			Private:  "members/out-0",
 			MaxBytes: 4096,
 		},
 		{
 			Path:     "core.dump",
+			Required: false,
 			Delivery: wire.Delivery_DELIVERY_RETURN,
 			Private:  "members/out-1",
 			MaxBytes: 4096,
