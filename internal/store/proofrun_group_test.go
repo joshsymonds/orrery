@@ -95,8 +95,11 @@ func newGateStage(t *testing.T) *gateStage {
 func (g *gateStage) next(t *testing.T) int64 {
 	t.Helper()
 	var seq int64
-	if err := g.runs.Ledger.read.QueryRowContext(t.Context(), "SELECT COALESCE(max(seq),0) FROM proof_writes WHERE change_id=?", g.f.scope.Change).
-		Scan(&seq); err != nil {
+	if err := g.runs.Ledger.read.QueryRowContext(
+		t.Context(),
+		"SELECT COALESCE(max(seq),0) FROM proof_writes WHERE change_id=?",
+		g.f.scope.Change,
+	).Scan(&seq); err != nil {
 		t.Fatal(err)
 	}
 	return seq
@@ -153,14 +156,14 @@ func (g *gateStage) reserve(
 	return event, res, err
 }
 
-func (g *gateStage) grouped(t *testing.T, id string) (proof.RunEvent, proof.Reservation, error) {
+func (g *gateStage) grouped(t *testing.T) (proof.RunEvent, proof.Reservation, error) {
 	t.Helper()
-	return g.reserve(t, id, g.auth, g.manual, []*proofConsumer{g.manual, g.review}, []string{"docs", "notes"})
+	return g.reserve(t, "group", g.auth, g.manual, []*proofConsumer{g.manual, g.review}, []string{"docs", "notes"})
 }
 
-func (g *gateStage) single(t *testing.T, id string, consumer *proofConsumer, member string) (proof.Reservation, error) {
+func (g *gateStage) single(t *testing.T, consumer *proofConsumer, member string) (proof.Reservation, error) {
 	t.Helper()
-	_, res, err := g.reserve(t, id, g.auth, consumer, []*proofConsumer{consumer}, []string{member})
+	_, res, err := g.reserve(t, "single", g.auth, consumer, []*proofConsumer{consumer}, []string{member})
 	return res, err
 }
 
@@ -252,25 +255,32 @@ func TestGroupedTaskGateBindsOwnWitness(t *testing.T) {
 func TestGroupedTaskGateRejectsOverlap(t *testing.T) {
 	t.Run("singleton_after_group", func(t *testing.T) {
 		g := newGateStage(t)
-		if _, res, err := g.grouped(t, "group"); err != nil || !res.Created {
+		if _, res, err := g.grouped(t); err != nil || !res.Created {
 			t.Fatalf("grouped reservation %+v: %v", res, err)
 		}
-		if _, err := g.single(t, "single", g.manual, "docs"); !errors.Is(err, proof.ErrConflict) {
+		if _, err := g.single(t, g.manual, "docs"); !errors.Is(err, proof.ErrConflict) {
 			t.Fatalf("singleton overlapping grouped receiver: %v, want conflict", err)
 		}
 	})
 	t.Run("group_after_singleton", func(t *testing.T) {
 		g := newGateStage(t)
-		if res, err := g.single(t, "single", g.manual, "docs"); err != nil || !res.Created {
+		if res, err := g.single(t, g.manual, "docs"); err != nil || !res.Created {
 			t.Fatalf("singleton reservation %+v: %v", res, err)
 		}
-		if _, _, err := g.grouped(t, "group"); !errors.Is(err, proof.ErrConflict) {
+		if _, _, err := g.grouped(t); !errors.Is(err, proof.ErrConflict) {
 			t.Fatalf("grouped overlapping singleton receiver: %v, want conflict", err)
 		}
 	})
 	t.Run("restart_keeps_guard", func(t *testing.T) {
 		g := newGateStage(t)
-		event, set := g.set(t, "group", g.auth, g.manual, []*proofConsumer{g.manual, g.review}, []string{"docs", "notes"})
+		event, set := g.set(
+			t,
+			"group",
+			g.auth,
+			g.manual,
+			[]*proofConsumer{g.manual, g.review},
+			[]string{"docs", "notes"},
+		)
 		res, err := g.runs.ReserveOrJoin(t.Context(), event, set)
 		if err != nil || !res.Created {
 			t.Fatalf("grouped reservation %+v: %v", res, err)
@@ -280,7 +290,7 @@ func TestGroupedTaskGateRejectsOverlap(t *testing.T) {
 			replay.Work.Fence != res.Work.Fence {
 			t.Fatalf("replay after restart %+v: %v", replay.Work.Fence, replayErr)
 		}
-		if _, err = g.single(t, "single", g.review, "notes"); !errors.Is(err, proof.ErrConflict) {
+		if _, err = g.single(t, g.review, "notes"); !errors.Is(err, proof.ErrConflict) {
 			t.Fatalf("singleton overlapping grouped receiver after restart: %v, want conflict", err)
 		}
 	})
@@ -288,7 +298,14 @@ func TestGroupedTaskGateRejectsOverlap(t *testing.T) {
 		g := newGateStage(t)
 		fresh := g.auth
 		fresh.Fresh, fresh.FreshnessID = true, "invocation"
-		_, _, err := g.reserve(t, "group", fresh, g.manual, []*proofConsumer{g.manual, g.review}, []string{"docs", "notes"})
+		_, _, err := g.reserve(
+			t,
+			"group",
+			fresh,
+			g.manual,
+			[]*proofConsumer{g.manual, g.review},
+			[]string{"docs", "notes"},
+		)
 		if !errors.Is(err, proof.ErrForbidden) {
 			t.Fatalf("fresh grouped reservation: %v, want forbidden", err)
 		}
@@ -299,7 +316,7 @@ func TestGroupedTaskGateRejectsOverlap(t *testing.T) {
 func TestGroupedTaskGateOverlapIgnoresDetachedAndOtherStages(t *testing.T) {
 	t.Run("detached_receiver", func(t *testing.T) {
 		g := newGateStage(t)
-		_, res, err := g.grouped(t, "group")
+		_, res, err := g.grouped(t)
 		if err != nil || !res.Created {
 			t.Fatalf("grouped reservation %+v: %v", res, err)
 		}
@@ -315,18 +332,19 @@ func TestGroupedTaskGateOverlapIgnoresDetachedAndOtherStages(t *testing.T) {
 			res.Work.WorkID,
 			[]byte(key),
 		)
-		if _, err = g.single(t, "single", g.manual, "docs"); err != nil {
+		if _, err = g.single(t, g.manual, "docs"); err != nil {
 			t.Fatalf("singleton after detached receiver: %v", err)
 		}
 	})
 	t.Run("other_stage", func(t *testing.T) {
 		g := newGateStage(t)
-		if _, res, err := g.grouped(t, "group"); err != nil || !res.Created {
+		if _, res, err := g.grouped(t); err != nil || !res.Created {
 			t.Fatalf("grouped reservation %+v: %v", res, err)
 		}
 		ordinary := g.auth
 		ordinary.Access.Stage = proof.StageKey{}
-		if _, _, err := g.reserve(t, "ordinary", ordinary, g.manual, []*proofConsumer{g.manual}, []string{"docs"}); err != nil {
+		_, _, err := g.reserve(t, "ordinary", ordinary, g.manual, []*proofConsumer{g.manual}, []string{"docs"})
+		if err != nil {
 			t.Fatalf("ordinary singleton beside stage group: %v", err)
 		}
 	})

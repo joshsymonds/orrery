@@ -49,8 +49,148 @@ func (s *ProofRunStore) ReserveOrJoin(
 				return proof.ErrStale
 			}
 		}
-		return mutation.attach(ctx, set)
+		return mutation.admit(ctx, set)
 	})
+}
+
+// admit checks a set against the grouping rules and the stage's live runs, then binds its receivers.
+func (mutation *runMutation) admit(ctx context.Context, set proof.MemberSet) error {
+	if err := mutation.checkGroup(set); err != nil {
+		return err
+	}
+	if err := mutation.overlap(ctx, set); err != nil {
+		return err
+	}
+	return mutation.attach(ctx, set)
+}
+
+// minGroupedGates is the fewest task gates that make one shared execution a grouped set.
+const minGroupedGates = 2
+
+// groupedTaskGates reports whether one execution serves two or more task gates. Such a set binds each gate only to
+// its own witness member. Any other set keeps the cross product of its consumers and members.
+func groupedTaskGates(ex *v1.ProofRecord_Execution) bool {
+	if len(ex.GetConsumers()) < minGroupedGates {
+		return false
+	}
+	for _, consumer := range ex.Consumers {
+		if consumer.GetTask() == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// checkGroup admits a grouped set only as one clean shared execution inside a stage. It never coalesces fresh,
+// independent or unresolved work.
+func (mutation *runMutation) checkGroup(set proof.MemberSet) error {
+	ex := set.Execution
+	if !groupedTaskGates(ex) {
+		return nil
+	}
+	if mutation.auth.Access.Stage.Key() == "" {
+		return proof.ErrForbidden
+	}
+	fresh, err := mutation.freshWork(ex)
+	if err != nil {
+		return err
+	}
+	if fresh || mutation.auth.Fresh || mutation.auth.Independent || len(set.Inputs.Unknowns) > 0 ||
+		!resolvedManifest(set.Inputs.Actual, ex.Members) {
+		return proof.ErrForbidden
+	}
+	return mutation.checkWitnesses(ex)
+}
+
+// checkWitnesses requires distinct obligations that share one task gate identity, and whose witness members are
+// exactly the members the execution names.
+func (mutation *runMutation) checkWitnesses(ex *v1.ProofRecord_Execution) error {
+	first := ex.Consumers[0]
+	obligations := make(map[string]bool, len(ex.Consumers))
+	witnesses := make([]string, 0, len(ex.Consumers))
+	for _, consumer := range ex.Consumers {
+		if obligations[consumer.Obligation] || !sameGate(first, consumer) {
+			return proof.ErrInvalid
+		}
+		obligations[consumer.Obligation] = true
+		_, witness, err := mutation.obligation(consumer)
+		if err != nil {
+			return err
+		}
+		witnesses = append(witnesses, witness.Member)
+	}
+	if !slices.Equal(sortedSet(witnesses), sortedSet(ex.Members)) {
+		return proof.ErrInvalid
+	}
+	return nil
+}
+
+// sameGate reports whether two consumers name one task gate: the same task, try, version, requirement and phase.
+func sameGate(a, b *proofConsumer) bool {
+	return a.Task == b.Task && a.TaskVersion == b.TaskVersion && a.TaskTry == b.TaskTry &&
+		a.Requirement == b.Requirement && a.Phase == b.Phase
+}
+
+func sortedSet(names []string) []string {
+	return slices.Compact(slices.Sorted(slices.Values(names)))
+}
+
+// overlap refuses a grouped set whose receiver already holds live work in this stage, and a singleton whose receiver
+// sits in a live grouped run. Detached rows and other stages never block. Singleton runs still share receivers with
+// each other, as they always have. The check reads committed rows, so it also holds across restart.
+func (mutation *runMutation) overlap(ctx context.Context, set proof.MemberSet) error {
+	grouped := groupedTaskGates(set.Execution)
+	for _, consumer := range set.Execution.Consumers {
+		widths, err := mutation.liveWidths(ctx, consumer)
+		if err != nil {
+			return err
+		}
+		for _, width := range widths {
+			if grouped || width > 1 {
+				return proof.ErrConflict
+			}
+		}
+	}
+	return nil
+}
+
+// liveWidths returns, for each live run of this stage and isolation that holds consumer, how many distinct receivers
+// that run serves. Detached rows are not live.
+func (mutation *runMutation) liveWidths(
+	ctx context.Context,
+	consumer *proofConsumer,
+) (widths []int64, err error) {
+	key, err := proof.RunConsumerKey(consumer)
+	if err != nil {
+		return nil, fmt.Errorf("consumer identity: %w", err)
+	}
+	rows, err := mutation.tx.QueryContext(
+		ctx,
+		`SELECT (SELECT count(DISTINCT x.consumer_key) FROM proof_run_consumers x
+  WHERE x.work_id=c.work_id AND x.generation=c.generation)
+ FROM proof_run_consumers c JOIN proof_runs r ON r.work_id=c.work_id AND r.generation=c.generation
+ WHERE c.consumer_key=? AND c.detached=0 AND c.work_id<>? AND r.isolation=? AND r.state<>'retired'
+ AND COALESCE(json_extract(r.reservation,'$.stage'),'')=?`,
+		[]byte(key),
+		mutation.fence.WorkID,
+		mutation.auth.Isolation,
+		mutation.auth.Access.Stage.Key(),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("find overlapping run: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var width int64
+		if err = rows.Scan(&width); err != nil {
+			return nil, fmt.Errorf("read overlapping run: %w", err)
+		}
+		widths = append(widths, width)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("read overlapping run: %w", err)
+	}
+	return widths, nil
 }
 
 func (mutation *runMutation) insertRun(ctx context.Context, set proof.MemberSet, key string, members []string) error {
@@ -85,12 +225,21 @@ func (mutation *runMutation) insertRun(ctx context.Context, set proof.MemberSet,
 }
 
 func (mutation *runMutation) attach(ctx context.Context, set proof.MemberSet) error {
+	grouped := groupedTaskGates(set.Execution)
 	for _, consumer := range set.Execution.Consumers {
 		key, err := proof.RunConsumerKey(consumer)
 		if err != nil {
 			return fmt.Errorf("consumer identity: %w", err)
 		}
-		for _, member := range set.Execution.Members {
+		members := set.Execution.Members
+		if grouped {
+			_, witness, obErr := mutation.obligation(consumer)
+			if obErr != nil {
+				return obErr
+			}
+			members = []string{witness.Member}
+		}
+		for _, member := range members {
 			if opErr := mutation.exec(
 				ctx,
 				`INSERT INTO proof_run_consumers(work_id,generation,member,consumer_key,request_record)
