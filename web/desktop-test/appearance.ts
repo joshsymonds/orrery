@@ -137,6 +137,16 @@ const scenario: Scenario = {
     await page.locator('.list:visible [data-key="session:demo0"]').waitFor();
     if (await page.locator(".dt-popup").count()) throw Error("New tab opened a picker");
     await shot("new-inbox");
+    // A retained Inbox keeps its current row. Its More button must stay hidden with the tab.
+    await row.evaluate(node => node.classList.add("cur"));
+    await more.waitFor();
+    await page.getByRole("tab", {name:/Desktop workspace/}).click();
+    await page.locator(".reader:visible").waitFor();
+    const retainedMenu = page.locator(".dt-view[hidden] .row.cur .row-menu .more").first();
+    await retainedMenu.waitFor({state:"attached"});
+    if (await retainedMenu.isVisible()) throw Error("Hidden Inbox painted More over the conversation");
+    await page.screenshot({ path:join(process.env.ARTIFACTS!, "retained-inbox.png") });
+    await page.getByRole("tab", {name:/Inbox/}).click();
     await inbox.click({button:"middle"});
     await page.locator(".reader:visible").waitFor();
     await resize(540,680);
