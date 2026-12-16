@@ -104,6 +104,9 @@ func (b SourceBuilder[B]) prepare(ctx context.Context, exec Execution, access Ac
 	if checkErr := blobs.explicit(manifest, exec.Source, exec.Binding.Selection.Edits, snap.Profile); checkErr != nil {
 		return Plan{}, nil, checkErr
 	}
+	if checkErr := attachReviewed(manifest, exec.Reviewed); checkErr != nil {
+		return Plan{}, nil, checkErr
+	}
 	if _, envErr := sandboxVariables(access.Policy.Tool.Environment, manifest); envErr != nil {
 		return Plan{}, nil, errSource
 	}
