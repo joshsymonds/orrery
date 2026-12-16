@@ -153,15 +153,16 @@ func routeWorks(ctx context.Context, incoming <-chan *fleetv1.Work, ordered chan
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("route host work: %w", ctx.Err())
 		case work, ok := <-incoming:
-			if !ok {
+			switch {
+			case !ok:
 				incoming = nil
-			} else if work.GetCheckFolder() != nil {
+			case work.GetCheckFolder() != nil:
 				if err := check(work); err != nil {
 					return err
 				}
-			} else {
+			default:
 				pending = append(pending, work)
 			}
 		case send <- next:
