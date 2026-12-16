@@ -137,7 +137,9 @@ func TestFleetR9_ReviewedProfile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		protoCommand, err := in.Command(store.CommandRun{ID: 3, Created: arrived, Repository: protoRepository, Argv: protoArgv, Run: protoRun})
+		protoCommand, err := in.Command(
+			store.CommandRun{ID: 3, Created: arrived, Repository: protoRepository, Argv: protoArgv, Run: protoRun},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
