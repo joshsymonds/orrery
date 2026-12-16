@@ -451,7 +451,7 @@ func (p *productionReaders) publishController(ctx context.Context) (map[string]e
 	if err != nil {
 		return nil, err
 	}
-	p.registerAll(ctx, func() *productionReaders { return p }, failures)
+	p.registerVerified(ctx, func() *productionReaders { return p }, make(map[string]error), failures)
 	return failures, nil
 }
 
@@ -490,15 +490,23 @@ func (p *productionReaders) publishPolicy(
 	return nil
 }
 
-// registerAll registers each fixed peer of this reader. latest names the reader
-// that commits for a peer, which is the reader whose generation is in force.
-func (p *productionReaders) registerAll(
+// registerVerified registers each fixed peer of this reader that outcomes does not
+// yet name, and records each registration's result there. A peer is registered
+// once, when its first verified answer is published, so its installation is usable
+// while another peer is still silent. Later publications of the pass keep that one
+// registration, which commits through latest. Every failed registration is recorded
+// in failures.
+func (p *productionReaders) registerVerified(
 	ctx context.Context,
 	latest func() *productionReaders,
+	outcomes map[string]error,
 	failures map[string]error,
 ) {
 	for name, registration := range p.registrations {
-		if err := p.registerInstallation(ctx, name, registration, latest); err != nil {
+		if _, done := outcomes[name]; !done {
+			outcomes[name] = p.registerInstallation(ctx, name, registration, latest)
+		}
+		if err := outcomes[name]; err != nil {
 			failures["fixed/"+name] = err
 		}
 	}

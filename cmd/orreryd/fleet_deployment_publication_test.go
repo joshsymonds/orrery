@@ -354,6 +354,135 @@ func TestFleetR9_DeploymentPublication(t *testing.T) {
 	)
 }
 
+// TestFleetR9_VerifiedPeerRegisteredBeforeSilentWorker checks that a verified fixed peer completes its installation
+// handshake as soon as its own answer is published, while another worker in the same pass never answers. The silent
+// worker must not hold back the registration of the verified peer.
+func TestFleetR9_VerifiedPeerRegisteredBeforeSilentWorker(t *testing.T) {
+	ctx := t.Context()
+	h := inventorytest.New(t)
+	publicationProjects(t, h)
+	h.Files["hosts.toml"] = strings.ReplaceAll(h.Files["hosts.toml"], "lab.invalid", "127.0.0.2") +
+		"\n[[hosts]]\nname=\"quiet\"\naddress=\"127.0.0.3:7443\"\n"
+	h.Files["classes.toml"] = strings.ReplaceAll(h.Files["classes.toml"], `hosts=["lab"]`, `hosts=["lab","quiet"]`)
+	for _, name := range []string{"hosts.toml", "classes.toml"} {
+		if err := os.WriteFile(filepath.Join(h.Config, name), []byte(h.Files[name]), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	machines, err := hosts.Load(h.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, commit := installedArtifacts(t)
+	accepted, err := runtime.Release(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe := func() (string, error) { return filepath.Join(accepted.Output, "bin/orreryd"), nil }
+	release := func(call context.Context) (fi.RuntimeRelease, error) {
+		return fi.ReleaseOutput(call, accepted.Output, commit)
+	}
+	worker := publicationHost{&productionOrigin{Host: hostexec.NewLocal(), machine: "lab", boot: "boot-lab"}, h}
+	state := ControllerState{
+		Machines: machines,
+		FleetInstallation: enginehost.FleetInstallation{
+			Store:      h.Store,
+			Controller: "control",
+			Clock:      heldClock{at: h.At},
+			StateDir:   h.State,
+			Getenv:     h.Getenv,
+			Hosts: hostexec.Map{
+				"lab": worker,
+				"quiet": &productionOrigin{
+					Host: silentHost{
+						Host:    hostexec.NewLocal(),
+						entered: make(chan struct{}, 16),
+						ended:   make(chan struct{}, 16),
+					},
+					machine: "quiet",
+					boot:    "quiet-boot",
+				},
+				"desk": &productionOrigin{
+					Host:    hostexec.NewLocal(),
+					machine: h.Origin.Binding.Machine.MachineId,
+					boot:    h.Origin.Binding.BootID,
+				},
+				"control": &productionOrigin{Host: hostexec.NewLocal(), machine: "control", boot: "controller-boot"},
+			},
+		},
+	}
+	connections := ProductionConnections{
+		Release: release,
+		Channel: func(_ context.Context, name string) (fleetinventory.Channel, error) {
+			if name == "desk" {
+				return h.Origin, nil
+			}
+			return nil, fi.ErrApprovalAbsent
+		},
+	}
+	const secret = "synthetic-service-secret"
+	live, cancel := context.WithCancel(ctx)
+	t.Cleanup(cancel)
+	who := new(publicationWho)
+	relay, err := hostrelay.Listen(live, hostrelay.Config{
+		WhoIs:   who,
+		Secret:  secret,
+		Address: "127.0.0.1:0",
+		Hosts:   machines.Hosts,
+		Handler: http.NotFoundHandler(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Relay = relay
+	who.address = relay.Addr().String()
+	go func() { _ = relay.Serve(live) }()
+
+	out, err := productionController(live, state, connections, exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The verified peer's publication arrives while quiet still never answers.
+	for {
+		current, changed := out.Watch()
+		if _, ok := current.Fixed["lab"]; ok {
+			break
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			t.Fatal("verified peer was never published")
+		}
+	}
+	local, err := relay.InstallationPair(ctx, "control", "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	verified, err := runtime.Verify(ctx, commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep := fi.FixedEquipment("lab", "worker", accepted, verified.Pins)
+	local.Observe = func(call context.Context) (fleet.Authority, fi.ServiceIdentity, fi.RuntimeRelease, error) {
+		machine, e := dep.EquipmentBinding(call, h.Now, worker.Command)
+		return machine, dep.Expected.ServiceIdentity, accepted, e
+	}
+	publish := func(context.Context, fi.FixedBinding, hostrelay.InstallCommit) error { return nil }
+	if err := hostrelay.InstallFixed(
+		ctx,
+		hostrelay.ForwardConfig{Address: who.address, Secret: secret},
+		who,
+		hostrelay.InstallWorker{InstallLocal: local, Publish: publish},
+	); err != nil {
+		t.Fatalf("verified peer not registered while quiet was silent: %v", err)
+	}
+	select {
+	case <-out.Settled():
+		t.Fatal("discovery settled although quiet never answered")
+	default:
+	}
+}
+
 // A blocked peer must not hold back another peer's valid answer, and the
 // blocked peer's answer must still arrive once the caller cancels.
 func TestFleetPeerDiscovery_ValidAnswerNotHeldByBlockedPeer(t *testing.T) {
