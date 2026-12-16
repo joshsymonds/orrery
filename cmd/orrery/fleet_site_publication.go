@@ -48,8 +48,10 @@ type sitePublication struct {
 
 type siteReceipt struct {
 	Selection *ft.FixedSelection `json:"selection,omitempty"`
-	Evidence  fi.OccurrenceEvidence
-	Fence     *wire.Fence
+	// Comparison is the non-authorizing digest of the journal pair accepted with this receipt.
+	Comparison string `json:"comparison,omitempty"`
+	Evidence   fi.OccurrenceEvidence
+	Fence      *wire.Fence
 }
 
 func (s sitePublication) record(deployment fi.DeploymentID, id, attempt, manifest string) fi.ApprovalRecord {
@@ -68,7 +70,7 @@ func (s sitePublication) accept(
 	fence *wire.Fence,
 ) error {
 	receipt := siteReceipt{Evidence: evidence, Fence: fence}
-	work, grant, err := s.reconstruct(ctx, peer, &receipt)
+	work, grant, err := s.reconstruct(ctx, peer, &receipt, true)
 	if err != nil {
 		return err
 	}
@@ -116,7 +118,7 @@ func (s sitePublication) current(ctx context.Context, grant ft.Grant, route flee
 	if err != nil || receipt.Evidence.Route != route || !ft.MatchesGrant(receipt.Fence, grant) {
 		return fi.SiteWork{}, fi.ErrApprovalStale
 	}
-	work, live, err := s.reconstruct(ctx, record.Binding, &receipt)
+	work, live, err := s.reconstruct(ctx, record.Binding, &receipt, false)
 	if err != nil {
 		return fi.SiteWork{}, fmt.Errorf("read site approval: %w", err)
 	}
@@ -130,8 +132,11 @@ func (s sitePublication) reconstruct(
 	ctx context.Context,
 	peer fi.FixedBinding,
 	receipt *siteReceipt,
+	initial bool,
 ) (fi.SiteWork, ft.Grant, error) {
 	var intent ft.Intent
+	// owner is the fresh journal read of this reconstruction, kept for the reviewed binding below.
+	var owner ft.OwnerEvidence
 	record, err := s.read()
 	if err != nil || !record.Binding.Matches(peer) || !record.Deployment.Eligible || s.journal == nil {
 		return fi.SiteWork{}, ft.Grant{}, fi.ErrApprovalAbsent
@@ -139,8 +144,8 @@ func (s sitePublication) reconstruct(
 	ports := fi.SiteApprovals{Worker: &record, Startup: s.startup, Binding: record.Binding,
 		Current: func(call context.Context, fence *wire.Fence) (ft.Grant, string, error) {
 			read, readErr := s.journal(call, ft.Key{RequestID: fence.GetRequestId(), AttemptID: fence.GetAttemptId()})
-			intent = read.Intent
-			if readErr != nil || !receipt.accepts(record, read, fence) {
+			intent, owner = read.Intent, read
+			if readErr != nil || !receipt.accepts(record, read, fence, initial) {
 				return ft.Grant{}, "", fi.ErrApprovalStale
 			}
 			return intent.Grant, read.ApprovalDigest, nil
@@ -156,6 +161,13 @@ func (s sitePublication) reconstruct(
 	deployment, err := s.startup.Current(ctx)
 	if err != nil || deployment != receipt.Evidence.Deployment {
 		return fi.SiteWork{}, ft.Grant{}, fi.ErrApprovalStale
+	}
+	// A scoped reviewed final plan binds its approved permission to the verified command. Any
+	// mismatch refuses both the initial accept and every later use.
+	if record.Deployment.Scoped && reviewedFinal(owner) {
+		if err = work.BindFixedReviewed(owner, deployment); err != nil {
+			return fi.SiteWork{}, ft.Grant{}, fi.ErrApprovalStale
+		}
 	}
 	return work, intent.Grant, nil
 }
@@ -523,9 +535,13 @@ func (local localDeployment) selectedProject(record workerRecord, req *fv.FleetR
 	return project, nil
 }
 
-func (saved *siteReceipt) accepts(record workerRecord, read ft.OwnerEvidence, fence *wire.Fence) bool {
+func (saved *siteReceipt) accepts(record workerRecord, read ft.OwnerEvidence, fence *wire.Fence, initial bool) bool {
 	if record.Deployment.Scoped {
 		if _, err := read.ActiveGrant(fence, saved.Evidence.Route); err != nil || read.Selection == nil {
+			return false
+		}
+		// The journal pair must match the one accepted with this receipt on every use.
+		if !saved.bound(read, initial) {
 			return false
 		}
 		saved.Selection = read.Selection
