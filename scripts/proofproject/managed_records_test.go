@@ -16,30 +16,21 @@ import (
 	"github.com/joshsymonds/orrery/internal/reviewedrecords"
 )
 
-// managedMountAt points the managed mode at dir for the rest of the test. The seam keeps the real reviewed mount out of
-// the tests, so no sandbox directory is ever created on the host.
-func managedMountAt(t *testing.T, dir string) {
-	t.Helper()
-	previous := managedMount
-	managedMount = dir
-	t.Cleanup(func() { managedMount = previous })
-}
-
-// managedFixture is a fixture whose artifacts directory is the managed mount, scheduled with the given members.
+// managedFixture is a fixture scheduled with the given members. Its artifacts directory is a temporary one; a test that
+// wants the managed stream runs it with runAux at that directory as the mount, so the real reviewed mount is never named.
 func managedFixture(t *testing.T, members ...string) *fixture {
 	t.Helper()
 	f := newFixture(t)
-	managedMountAt(t, f.Artifacts)
 	for _, m := range members {
 		f.Expected = append(f.Expected, Expected{Member: m, Witness: m, Obligation: m})
 	}
 	return f
 }
 
-// runAux runs one recipe through the auxiliary reporter with the fixture's command stub.
-func runAux(t *testing.T, f *fixture, id string) (Result, error) {
+// runAux runs one recipe through the auxiliary reporter with the fixture's command stub, publishing at mount.
+func runAux(t *testing.T, f *fixture, mount, id string) (Result, error) {
 	t.Helper()
-	return auxiliary(f.Context(), f.Request, proof.Recipe{ID: id}, f.exec)
+	return auxiliaryAt(f.Context(), f.Request, proof.Recipe{ID: id}, f.exec, mount)
 }
 
 // storiesResponder writes the two story catalogs web-stories publishes, so that step is observed.
@@ -95,7 +86,7 @@ func requireOnlyStream(t *testing.T, dir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
+	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		names = append(names, entry.Name())
 	}
@@ -152,13 +143,13 @@ func requireStreamMode(t *testing.T, dir string) {
 // TestManagedModeNeedsTheExactMountAndAnExplicitRecipe checks that the mode is chosen only from the exact managed mount
 // and the five explicit variable recipes. Near misses of either keep the local layout.
 func TestManagedModeNeedsTheExactMountAndAnExplicitRecipe(t *testing.T) {
-	if managedMount != "/reports/members" {
-		t.Fatalf("managed mount %q, want the sandbox members directory", managedMount)
+	if reportsMembers != "/reports/members" {
+		t.Fatalf("managed mount %q, want the sandbox members directory", reportsMembers)
 	}
-	managedMountAt(t, "/managed/mount")
-	mounted := Request{Artifacts: "/managed/mount"}
+	const mount = "/managed/mount"
+	mounted := Request{Artifacts: mount}
 	for _, id := range []string{"proto", "generated", "web", "android", "claims"} {
-		if !managedMode(mounted, proof.Recipe{ID: id}) {
+		if !managedMode(mounted, proof.Recipe{ID: id}, mount) {
 			t.Fatalf("%s at the managed mount is not managed", id)
 		}
 	}
@@ -166,14 +157,45 @@ func TestManagedModeNeedsTheExactMountAndAnExplicitRecipe(t *testing.T) {
 		"cleanup", "alerts", "scripts", "changed-scripts", "repository",
 		"go-whole", "go-selected", "go-scans", "variable-unknown", "proto-lint", "Proto", "claim",
 	} {
-		if managedMode(mounted, proof.Recipe{ID: id}) {
+		if managedMode(mounted, proof.Recipe{ID: id}, mount) {
 			t.Fatalf("%s is managed without being an explicit variable recipe", id)
 		}
 	}
 	for _, artifacts := range []string{"/managed/mount/", "/managed/mount/sub", "/managed", "/managed/mountx", "/elsewhere"} {
-		if managedMode(Request{Artifacts: artifacts}, proof.Recipe{ID: "proto"}) {
+		if managedMode(Request{Artifacts: artifacts}, proof.Recipe{ID: "proto"}, mount) {
 			t.Fatalf("artifacts %q is managed; only the exact mount is", artifacts)
 		}
+	}
+}
+
+// TestManagedPublishNamesItsFailure checks that a failed publish names what failed: the reviewed records stream for a
+// managed batch, and the output's serial name for a local one.
+func TestManagedPublishNamesItsFailure(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	file, err := openRecords(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	managed := &batch{records: file}
+	err = managed.publish("000001-proto", []byte("x"))
+	if err == nil || !strings.Contains(err.Error(), "reviewed records") {
+		t.Fatalf("managed publish error %v, want one naming the reviewed records", err)
+	}
+	local := &batch{artifacts: root}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	err = local.publish("000002-stdout", []byte("x"))
+	if err == nil || !strings.Contains(err.Error(), "000002-stdout") {
+		t.Fatalf("local publish error %v, want one naming the output", err)
 	}
 }
 
@@ -197,7 +219,7 @@ func TestManagedVariableRecipesPublishOneStream(t *testing.T) {
 			if tc.respond != nil {
 				f.respond = tc.respond(f)
 			}
-			result, err := runAux(t, f, tc.id)
+			result, err := runAux(t, f, f.Artifacts, tc.id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -227,7 +249,7 @@ func TestManagedPartialRunKeepsEveryRecordItWrote(t *testing.T) {
 		}
 		return stories(cmd)
 	}
-	result, err := runAux(t, f, "web")
+	result, err := runAux(t, f, f.Artifacts, "web")
 	if err != nil {
 		t.Fatalf("a failed command is a recorded result, not an error: %v", err)
 	}
@@ -262,7 +284,7 @@ func TestManagedMixedGeneratedCountsStayOneStream(t *testing.T) {
 		}
 		return nil
 	}
-	result, err := runAux(t, f, "generated")
+	result, err := runAux(t, f, f.Artifacts, "generated")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +294,11 @@ func TestManagedMixedGeneratedCountsStayOneStream(t *testing.T) {
 		counts[out.Kind]++
 	}
 	if counts["generated"] != 6 || counts["path"] != 6 {
-		t.Fatalf("generated and path records %d and %d, want 6 and 6 for 4 Go and 2 web files", counts["generated"], counts["path"])
+		t.Fatalf(
+			"generated and path records %d and %d, want 6 and 6 for 4 Go and 2 web files",
+			counts["generated"],
+			counts["path"],
+		)
 	}
 	requireOnlyStream(t, f.Artifacts)
 	requireStream(t, f.Artifacts, obs.Outputs)
@@ -288,7 +314,7 @@ func TestManagedRefusesAnExistingRecordsFile(t *testing.T) {
 		if err := os.WriteFile(existing, []byte("kept"), privateFile); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := runAux(t, f, "proto"); err == nil {
+		if _, err := runAux(t, f, f.Artifacts, "proto"); err == nil {
 			t.Fatal("existing reviewed records file accepted")
 		}
 		if data, err := os.ReadFile(existing); err != nil || string(data) != "kept" {
@@ -307,7 +333,7 @@ func TestManagedRefusesAnExistingRecordsFile(t *testing.T) {
 		if err := os.Symlink(target, filepath.Join(f.Artifacts, reviewedrecords.Name)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := runAux(t, f, "proto"); err == nil {
+		if _, err := runAux(t, f, f.Artifacts, "proto"); err == nil {
 			t.Fatal("symbolic link to the stream accepted")
 		}
 		if data, err := os.ReadFile(target); err != nil || string(data) != "outside" {
@@ -320,7 +346,7 @@ func TestManagedRefusesAnExistingRecordsFile(t *testing.T) {
 // nothing else.
 func TestManagedEmptyRunPublishesAnEmptyStream(t *testing.T) {
 	f := managedFixture(t)
-	result, err := runAux(t, f, "web")
+	result, err := runAux(t, f, f.Artifacts, "web")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +394,7 @@ func TestManagedBreakingScratchStaysOutsideMembersAndIsRemoved(t *testing.T) {
 			f := managedFixture(t, "proto-breaking")
 			var archives []string
 			f.respond = breakingResponder(&archives, tarFails)
-			result, err := runAux(t, f, "proto")
+			result, err := runAux(t, f, f.Artifacts, "proto")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -392,7 +418,6 @@ func TestManagedBreakingScratchStaysOutsideMembersAndIsRemoved(t *testing.T) {
 // is not copied into the stream; the new records of this run do go into the stream.
 func TestManagedClaimsKeepInheritedEvidenceReferences(t *testing.T) {
 	f := newFixture(t)
-	managedMountAt(t, f.Artifacts)
 	prior := []byte("prior proof")
 	size := int64(len(prior))
 	inherited := &v1.ProofRecord_Output{
@@ -427,7 +452,7 @@ func TestManagedClaimsKeepInheritedEvidenceReferences(t *testing.T) {
 		}
 		return nil
 	}
-	result, err := runAux(t, f, "claims")
+	result, err := runAux(t, f, f.Artifacts, "claims")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,13 +483,12 @@ func TestManagedClaimsKeepInheritedEvidenceReferences(t *testing.T) {
 // each output as its own file, creates no stream, and leaves no breaking scratch behind.
 func TestLocalRunKeepsOneFilePerOutput(t *testing.T) {
 	f := newFixture(t)
-	managedMountAt(t, "/elsewhere/members")
 	var archives []string
 	f.respond = breakingResponder(&archives, false)
 	for _, name := range []string{"proto-lint", "proto-breaking"} {
 		f.Expected = append(f.Expected, Expected{Member: name, Witness: name, Obligation: name})
 	}
-	result, err := runAux(t, f, "proto")
+	result, err := runAux(t, f, "/elsewhere/members", "proto")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -495,7 +519,7 @@ func TestLocalRunKeepsOneFilePerOutput(t *testing.T) {
 // the managed mount.
 func TestManagedMountLeavesOtherRecipesLocal(t *testing.T) {
 	f := managedFixture(t, "reap-test-tmux")
-	result, err := runAux(t, f, "cleanup")
+	result, err := runAux(t, f, f.Artifacts, "cleanup")
 	if err != nil {
 		t.Fatal(err)
 	}
