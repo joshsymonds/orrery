@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"math"
 	"testing"
 )
 
@@ -162,7 +163,12 @@ func TestNameAtTheLimitIsAccepted(t *testing.T) {
 }
 
 func TestDuplicateNamesAreRefused(t *testing.T) {
-	data := appendAll(t, visited{name: "a", payload: "1"}, visited{name: "b", payload: "2"}, visited{name: "a", payload: "3"})
+	data := appendAll(
+		t,
+		visited{name: "a", payload: "1"},
+		visited{name: "b", payload: "2"},
+		visited{name: "a", payload: "3"},
+	)
 	if _, err := collect(t, data); err == nil {
 		t.Fatal("duplicate name accepted")
 	}
@@ -264,6 +270,60 @@ func TestAppendReturnsWriterError(t *testing.T) {
 	sentinel := errors.New("disk full")
 	if err := Append(failingWriter{sentinel}, "a", []byte("x")); !errors.Is(err, sentinel) {
 		t.Fatalf("writer error not returned: %v", err)
+	}
+}
+
+func TestAppendRefusesNameBeyondTheWireFieldWithoutWriting(t *testing.T) {
+	var buf bytes.Buffer
+	name := string(bytes.Repeat([]byte("a"), math.MaxUint16+1))
+	err := Append(&buf, name, []byte("x"))
+	if !errors.Is(err, ErrMalformed) {
+		t.Fatalf("oversize name error = %v, want ErrMalformed", err)
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("Append wrote %d bytes for an oversize name", buf.Len())
+	}
+}
+
+func TestNextRecordSplitsOneFrameAndRefusesTruncation(t *testing.T) {
+	data := appendAll(t, visited{name: "a", payload: "xy"}, visited{name: "b", payload: "z"})
+	name, payload, rest, err := nextRecord(data)
+	if err != nil || string(name) != "a" || string(payload) != "xy" {
+		t.Fatalf("first frame = %q %q, err %v", name, payload, err)
+	}
+	name, payload, rest, err = nextRecord(rest)
+	if err != nil || string(name) != "b" || string(payload) != "z" || len(rest) != 0 {
+		t.Fatalf("second frame = %q %q rest %d, err %v", name, payload, len(rest), err)
+	}
+	truncated := map[string][]byte{
+		"short-header":    {0, 1, 'a'},
+		"short-name":      frame("abc", 3, 0, nil)[:12],
+		"short-payload":   frame("ab", 2, 9, []byte("x")),
+		"header-overflow": frame("a", 1, 1<<63, []byte("x")),
+	}
+	for label, bad := range truncated {
+		if _, _, _, err := nextRecord(bad); !errors.Is(err, ErrMalformed) {
+			t.Fatalf("%s: nextRecord error = %v, want ErrMalformed", label, err)
+		}
+	}
+}
+
+func TestWalkPayloadsAliasTheStreamWithoutCopying(t *testing.T) {
+	data := appendAll(t, visited{name: "a", payload: "first"}, visited{name: "b", payload: "second"})
+	// Each payload starts after its 10-byte header and its name.
+	wantStarts := []int{10 + 1, 16 + 10 + 1}
+	var starts []*byte
+	err := Walk(data, func(_ string, payload []byte) error {
+		starts = append(starts, &payload[0])
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, offset := range wantStarts {
+		if starts[i] != &data[offset] {
+			t.Fatalf("payload %d is a copy, not a view of the stream", i)
+		}
 	}
 }
 

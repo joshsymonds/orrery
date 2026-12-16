@@ -262,28 +262,9 @@ func collectReviewed(
 	}
 	defer members.Close()
 	remaining := installed.Workspace.Plan.Manifest.GetOutputs().GetMaxBytes()
-	recordsPrivate := layout.Members + "/" + reviewedrecords.Name
-	declared := make(map[string]bool)
-	files := make(map[string][]byte, len(binding.Outputs))
-	for _, out := range binding.Outputs {
-		data, present, readErr := readReviewedOutput(members, layout, out, result)
-		if readErr != nil {
-			return nil, readErr
-		}
-		if out.Private != layout.Result {
-			declared[strings.TrimPrefix(out.Private, layout.Members+"/")] = true
-		}
-		if !present {
-			continue
-		}
-		if int64(len(data)) > remaining || dumpContent(data) || containsAny(data, secrets) {
-			return nil, errReturn
-		}
-		if out.Private == recordsPrivate && checkRecords(data, secrets) != nil {
-			return nil, errReturn
-		}
-		remaining -= int64(len(data))
-		files[out.Path] = data
+	files, declared, err := collectOutputs(members, layout, binding, result, secrets, remaining)
+	if err != nil {
+		return nil, err
 	}
 	names, err := members.Readdirnames(-1)
 	if err != nil {
@@ -295,6 +276,43 @@ func collectReviewed(
 		}
 	}
 	return files, nil
+}
+
+// collectOutputs reads and checks every approved output against its own limit and
+// the remaining aggregate. It returns the present files and the member names the
+// binding declares, which the caller compares with the directory's entries.
+func collectOutputs(
+	members outputDir,
+	layout ReviewedLayout,
+	binding *ReviewedBinding,
+	result []byte,
+	secrets [][]byte,
+	remaining int64,
+) (map[string][]byte, map[string]bool, error) {
+	recordsPrivate := layout.Members + "/" + reviewedrecords.Name
+	declared := make(map[string]bool)
+	files := make(map[string][]byte, len(binding.Outputs))
+	for _, out := range binding.Outputs {
+		data, present, err := readReviewedOutput(members, layout, out, result)
+		if err != nil {
+			return nil, nil, err
+		}
+		if out.Private != layout.Result {
+			declared[strings.TrimPrefix(out.Private, layout.Members+"/")] = true
+		}
+		if !present {
+			continue
+		}
+		if int64(len(data)) > remaining || dumpContent(data) || containsAny(data, secrets) {
+			return nil, nil, errReturn
+		}
+		if out.Private == recordsPrivate && checkRecords(data, secrets) != nil {
+			return nil, nil, errReturn
+		}
+		remaining -= int64(len(data))
+		files[out.Path] = data
+	}
+	return files, declared, nil
 }
 
 // readReviewedOutput returns one approved output's exact bytes. An optional
