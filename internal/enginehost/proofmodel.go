@@ -56,6 +56,7 @@ type proofAnswer struct {
 }
 
 const actionField = "action"
+const recoveryResume = "resume"
 const recoveryReplace = "replace"
 
 // Keep executable data and recipient identities out of the return schema.
@@ -95,7 +96,7 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 		if fields == actionField {
 			properties[name] = map[string]any{
 				nodeType: schemaString,
-				enumKey:  []string{"resume", "lost", "cancel", recoveryReplace},
+				enumKey:  []string{recoveryResume, "lost", "cancel", recoveryReplace},
 			}
 		}
 		if name == "choices" {

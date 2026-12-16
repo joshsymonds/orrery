@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -40,6 +42,36 @@ type physicalFixture struct {
 	partial   bool
 	spec      ProofCheck
 	kept      map[string]store.EvidenceCapture
+	clearFail atomic.Int32
+	clears    atomic.Int32
+	checks    atomic.Int32
+}
+
+// Clear refuses clearFail times, leaving the holder in place, and then clears for real.
+func (f *physicalFixture) Clear(ctx context.Context, dir string) error {
+	f.clears.Add(1)
+	if f.clearFail.Add(-1) >= 0 {
+		return errors.New("clear refused")
+	}
+	return f.managedHost.Host.Clear(ctx, dir)
+}
+
+// SavedPlacement returns the checkpoint kept for a fence, as the store returns it.
+func (f *physicalFixture) SavedPlacement(_ context.Context, key proof.Fence) (ProofPlacement, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.saved[key], nil
+}
+
+// MarkCleaned replaces the checkpoint only when it is still the one the cleanup started from.
+func (f *physicalFixture) MarkCleaned(_ context.Context, key proof.Fence, prev, next ProofPlacement) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.saved[key].Fence.AttemptID != prev.Fence.AttemptID || f.saved[key].Cleaned {
+		return proof.ErrStale
+	}
+	f.saved[key] = next
+	return nil
 }
 
 func (f *physicalFixture) Epic(context.Context, string) (store.ChangeRow, error) {
@@ -67,6 +99,7 @@ func (f *physicalFixture) ProofCheck(
 	_ proof.RunAuthority,
 	w proof.RunWork,
 ) (ProofCheck, ProofPlacement, error) {
+	f.checks.Add(1)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	spec := f.spec
@@ -200,6 +233,8 @@ func TestProofPhysicalChecks(t *testing.T) {
 	t.Run("partial_report", physicalPartial)
 	t.Run("stale_attempt", physicalStale)
 	t.Run("selected_subset", physicalSubset)
+	t.Run("cleanup_retry", physicalCleanup)
+	t.Run("cleanup_live", physicalCleanupLive)
 }
 
 func physicalPair(t *testing.T) ([]hostexec.Launch, []physicalResult) {
@@ -413,6 +448,77 @@ func physicalSubset(t *testing.T) {
 		t.Fatal("incomplete placement provenance")
 	}
 	t.Logf("selected two, observed %v in %s", obs.Coverage.Members, launch.Dir)
+}
+
+// A holder clear refused after retention does not fail the observation: Observe returns the report and keeps the checkout
+// for Clean. Clean finishes the cleanup from the checkpoint, without the recipe, and records it. A repeat does no I/O and
+// launches nothing.
+func physicalCleanup(t *testing.T) {
+	f := newPhysicalFixture(t)
+	w := f.work("cleanup")
+	f.clearFail.Store(1)
+	var r physicalResult
+	f.port.judge(t, func() error { r = f.execute(t.Context(), w); return nil }, 0)
+	saved := f.saved[w.Fence]
+	if r.err != nil || r.record == nil || f.calls.Load() != 1 {
+		t.Fatalf(
+			"retained observation failed: err=%v record=%t calls=%d",
+			r.err,
+			r.record != nil,
+			f.calls.Load(),
+		)
+	}
+	if _, err := os.Stat(saved.Directory); err != nil {
+		t.Fatal("observe removed the checkout before Clean", err)
+	}
+	w.Attempt = saved.Initial
+	f.checks.Store(0)
+	if err := f.executor.Clean(t.Context(), f.auth, w); err == nil {
+		t.Fatal("refused clear reported as cleaned")
+	}
+	if _, err := os.Stat(saved.Directory); err != nil || f.saved[w.Fence].Cleaned {
+		t.Fatal("refused clear removed the checkout or was recorded as cleaned", err)
+	}
+	if err := f.executor.Clean(t.Context(), f.auth, w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(saved.Directory); !errors.Is(err, fs.ErrNotExist) || !f.saved[w.Fence].Cleaned {
+		t.Fatal("checkout survived cleanup", err)
+	}
+	clears := f.clears.Load()
+	if err := f.executor.Clean(t.Context(), f.auth, w); err != nil || f.clears.Load() != clears {
+		t.Fatal("repeat cleanup after success did I/O", err, f.clears.Load()-clears)
+	}
+	if f.calls.Load() != 1 || f.checks.Load() != 0 {
+		t.Fatalf("cleanup launched or reran the recipe: launches=%d recipe=%d", f.calls.Load(), f.checks.Load())
+	}
+	t.Logf("cleanup retried after refused clear; launches=%d clears=%d", f.calls.Load(), f.clears.Load())
+}
+
+// Clean refuses an attempt whose holder is still running, and the command it runs is left alone.
+func physicalCleanupLive(t *testing.T) {
+	f := newPhysicalFixture(t)
+	f.release = make(chan struct{})
+	w := f.work("live")
+	f.port.judge(t, func() error {
+		attempt, err := f.executor.Launch(t.Context(), f.auth, w)
+		w.Attempt = attempt
+		return err
+	}, 0)
+	<-f.started
+	if err := f.executor.Clean(t.Context(), f.auth, w); !errors.Is(err, proof.ErrConflict) || f.clears.Load() != 0 {
+		t.Fatal("running attempt was cleaned", err, f.clears.Load())
+	}
+	close(f.release)
+	var r physicalResult
+	r.end, r.err = f.executor.Observe(t.Context(), f.auth, w, func(o *proof.Record) error { r.record = o; return nil })
+	if r.err != nil || r.record == nil {
+		t.Fatal("observation after refused cleanup failed", r.err)
+	}
+	if err := f.executor.Clean(t.Context(), f.auth, w); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("live attempt refused with %v and cleaned after it ended", proof.ErrConflict)
 }
 
 func (f *physicalFixture) RecoverableRun(
