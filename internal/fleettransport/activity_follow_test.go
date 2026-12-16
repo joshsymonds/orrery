@@ -212,7 +212,8 @@ func TestFleetR12_LiveObserveNeverLoadsUnloadedAttempt(t *testing.T) {
 			cursor := &wire.Cursor{}
 			deferred, err := fresh.observe(t.Context(), fence, cursor, reply)
 			if err != nil || deferred {
-				t.Fatalf("observe of a %s attempt returned deferred=%v err=%v, want a refusal frame", name, deferred, err)
+				t.Fatalf("observe of a %s attempt returned deferred=%v err=%v, want a refusal frame",
+					name, deferred, err)
 			}
 			if !refusedUnresolved(sent) {
 				t.Fatalf("observe of a %s attempt sent %v, want only an unresolved refusal", name, sent)
@@ -254,5 +255,112 @@ func TestFleetR12_LiveObserveDeferredCompletionKeepsCursor(t *testing.T) {
 	}
 	if cursor.StdoutOffset != 0 || cursor.StderrOffset != 0 || cursor.DiagnosticOffset != 0 {
 		t.Fatalf("deferred observation moved the cursor: %v", cursor)
+	}
+}
+
+// A live follow of an attempt this destination has not loaded loads nothing: its
+// status read refuses as unresolved, so no restore or custody can start, and the
+// durable attempt and the private root stay unchanged.
+func TestFleetR12_LiveFollowNeverLoadsUnloadedAttempt(t *testing.T) {
+	r := runningRig(t)
+	counter := &loadCounter{State: r.cfg.State}
+	cfg := r.cfg
+	cfg.State = counter
+	fresh := NewSupervisor(cfg)
+	before := rootNames(t, r.cfg.PrivateRoot)
+	sub := &subscription{Destination: fresh, changes: &notifications{changed: make(chan struct{})}, live: true}
+	replies, _ := liveFollow(t, sub, r.fence, &wire.Cursor{})
+	if counter.loads != 0 {
+		t.Fatalf("live follow of an unloaded attempt loaded state %d times, want none", counter.loads)
+	}
+	for _, f := range replies {
+		if f.GetProgress() != nil || f.GetPulse() != nil {
+			t.Fatalf("live follow of an unloaded attempt replayed output: %v", f)
+		}
+	}
+	if !refusedUnresolved(replies) {
+		t.Fatalf("live follow of an unloaded attempt sent %v, want an unresolved refusal", replies)
+	}
+	if got := rootNames(t, r.cfg.PrivateRoot); !slices.Equal(got, before) {
+		t.Fatalf("live follow of an unloaded attempt changed the private root: %v, want %v", got, before)
+	}
+}
+
+// A live follow of a loaded attempt that went unknown, with no drive running, must
+// not reconcile it. Reconcile observes, saves and drives custody, which only an
+// ordinary Resume or Inspect may do under the activity exclusion. The live read
+// refuses as unresolved, and the loaded and durable revisions stay where they were.
+func TestFleetR12_LiveFollowLoadedUnknownNeverReconciles(t *testing.T) {
+	r := runningRig(t)
+	a := r.supervisor.attempt(ownerKey(r.fence))
+	a.mu.Lock()
+	done := a.done
+	a.mu.Unlock()
+	if done == nil {
+		t.Fatal("running rig has no drive to stop")
+	}
+	// The child dies, as a crashed worker would, and the drive ends on its own.
+	checkReturn(t, r.Stop(t.Context(), Scope{}))
+	<-done
+	a.mu.Lock()
+	if a.done != nil || a.fault != nil {
+		a.mu.Unlock()
+		t.Fatalf("stopped drive left done=%v fault=%v", a.done != nil, a.fault)
+	}
+	err := a.phase(t.Context(), wire.Phase_PHASE_UNKNOWN)
+	before := a.revision
+	a.mu.Unlock()
+	checkReturn(t, err)
+
+	replies, err := liveFollow(t, liveSubscription(r), r.fence, &wire.Cursor{})
+	checkReturn(t, err)
+	a.mu.Lock()
+	after, phase, fault := a.revision, a.owner.Status.Phase, a.fault
+	a.mu.Unlock()
+	_, durable, err := r.Load(t.Context(), ownerKey(r.fence))
+	checkReturn(t, err)
+	if after != before || durable != before || phase != wire.Phase_PHASE_UNKNOWN || fault != nil {
+		t.Fatalf("live follow of a loaded unknown attempt moved it: revision %d->%d durable %d phase %v fault %v",
+			before, after, durable, phase, fault)
+	}
+	if !refusedUnresolved(replies) {
+		t.Fatalf("live follow of a loaded unknown attempt sent %v, want an unresolved refusal", replies)
+	}
+}
+
+// authorizeCounter counts the authority checks a destination makes.
+type authorizeCounter struct {
+	WorkerAuthority
+	calls int
+}
+
+func (c *authorizeCounter) Authorize(ctx context.Context, frame *wire.Frame) (Policy, error) {
+	c.calls++
+	return c.WorkerAuthority.Authorize(ctx, frame)
+}
+
+// One live status read checks authority once, then reads the loaded attempt under its
+// lock without a second authorization in the ordinary request path.
+func TestFleetR12_LiveStatusAuthorizesOnce(t *testing.T) {
+	r := runningRig(t)
+	counter := &authorizeCounter{WorkerAuthority: r.cfg.Authority}
+	r.supervisor.WorkerConfig.Authority = counter
+	sub := &subscription{Destination: r.supervisor, changes: &notifications{changed: make(chan struct{})}, live: true}
+	inspect := &wire.Frame{
+		Version:   ProtocolVersion,
+		Fence:     r.fence,
+		Operation: &wire.Frame_Inspect{Inspect: &wire.Inspect{}},
+	}
+	var replies []*wire.Frame
+	err := sub.inspectLoaded(t.Context(), inspect, func(f *wire.Frame) error {
+		replies = append(replies, f)
+		return nil
+	})
+	checkReturn(t, err)
+	if counter.calls != 1 {
+		t.Fatalf("live status read authorized %d times, want once", counter.calls)
+	}
+	if len(replies) == 0 || replies[0].GetStatus() == nil {
+		t.Fatalf("live status read of a loaded running attempt sent %v, want a status", replies)
 	}
 }

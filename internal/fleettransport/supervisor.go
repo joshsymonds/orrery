@@ -170,6 +170,56 @@ func (s *Destination) Handle(ctx context.Context, request *wire.Frame, send func
 	return reply.respond(request, recorded, err)
 }
 
+// inspectLoaded is the status read of a live follow. It is read-only: it never
+// reopens, restores, reconciles, saves or takes custody, so an exclusion cannot be
+// bypassed by a live follower. It checks the frame and authority once, then
+// snapshots the loaded attempt under its lock and replies outside the lock. An
+// attempt that is unloaded, faulted, stale, unknown or unverifiable is refused as
+// unresolved or stale with no state transition.
+func (s *Destination) inspectLoaded(ctx context.Context, request *wire.Frame, send func(*wire.Frame) error) error {
+	if err := checkFrame(request); err != nil {
+		return err
+	}
+	if request.GetInspect() == nil || send == nil {
+		return ErrFrame
+	}
+	reply := workerReply{fence: request.Fence, send: send}
+	if _, err := s.authorize(ctx, request, nil); err != nil {
+		return reply.refuse(wire.Reason_REASON_AUTHORITY)
+	}
+	attempt := s.loaded(ownerKey(request.Fence))
+	if attempt == nil {
+		return reply.refuse(wire.Reason_REASON_UNRESOLVED)
+	}
+	recorded, refused := attempt.liveStatus(request.Fence)
+	if refused != wire.Reason_REASON_UNSPECIFIED {
+		return reply.refuse(refused)
+	}
+	return reply.inspect(recorded)
+}
+
+// liveStatus snapshots a loaded attempt's recorded ownership for a live status read.
+// It takes the attempt's lock only to read: it refuses an unloaded, faulted or
+// unknown attempt, a fence other than the loaded one, and an attempt whose lock
+// no longer matches its directory, as an ordinary Inspect would. Nothing changes.
+func (a *ownedAttempt) liveStatus(fence *wire.Fence) (Ownership, wire.Reason) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch {
+	case a.revision == 0 || a.fault != nil:
+		return Ownership{}, wire.Reason_REASON_UNRESOLVED
+	case !proto.Equal(fence, a.owner.Plan.Fence):
+		return Ownership{}, wire.Reason_REASON_STALE
+	case a.owner.Status == nil || a.owner.Status.Phase == wire.Phase_PHASE_UNKNOWN:
+		return Ownership{}, wire.Reason_REASON_UNRESOLVED
+	case a.owner.Cleanup == nil && !a.matches():
+		return Ownership{}, wire.Reason_REASON_UNRESOLVED
+	}
+	recorded := a.owner
+	recorded.Status = proto.CloneOf(recorded.Status)
+	return recorded, wire.Reason_REASON_UNSPECIFIED
+}
+
 // observe replays a running attempt's redacted output and pulses to one live
 // follower. It is read-only: it takes no activity custody, prepares no root,
 // loads and restores no state, and changes nothing, so an exclusion cannot turn
