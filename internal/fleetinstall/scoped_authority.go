@@ -211,7 +211,7 @@ func (record WorkerRecord) RestorePreparation(
 }
 
 // PolicyPins supplies build recovery with the same verified installation.
-func (site SiteWork) PolicyPins() (*fv.FleetComponent, *fv.FleetComponent, error) {
+func (site *SiteWork) PolicyPins() (*fv.FleetComponent, *fv.FleetComponent, error) {
 	if site.fixed == nil {
 		return site.Deployment.Pins()
 	}
@@ -226,7 +226,7 @@ func (site SiteWork) PolicyPins() (*fv.FleetComponent, *fv.FleetComponent, error
 	return proto.CloneOf(projection.Installation.WorkPolicy), catalog, nil
 }
 
-func (site SiteWork) fixedWork(req *fv.FleetRequest) (Work, error) {
+func (site *SiteWork) fixedWork(req *fv.FleetRequest) (Work, error) {
 	projection := *site.fixed
 	binding := site.Job.Binding
 	digest, digestErr := RequestSHA256(req)
@@ -251,7 +251,7 @@ func (site SiteWork) fixedWork(req *fv.FleetRequest) (Work, error) {
 	)
 }
 
-func (site SiteWork) matchesSelection(projection CommandProjection) bool {
+func (site *SiteWork) matchesSelection(projection CommandProjection) bool {
 	binding := site.Job.Binding
 	if !proto.Equal(projection.Origin, site.Origin.Machine) || !site.Origin.OriginPC ||
 		!slices.Equal(binding.Argv, projection.Argv) ||
@@ -266,7 +266,7 @@ func (site SiteWork) matchesSelection(projection CommandProjection) bool {
 	return site.matchesCheckout(projection)
 }
 
-func (site SiteWork) matchesCheckout(projection CommandProjection) bool {
+func (site *SiteWork) matchesCheckout(projection CommandProjection) bool {
 	checkout := site.Job.Binding.Checkout
 	comparison := checkout.Comparison
 	if comparison == "" {
@@ -279,7 +279,7 @@ func (site SiteWork) matchesCheckout(projection CommandProjection) bool {
 
 // Publication adds independently verified tool members to preparation,
 // and may reorder them relative to source pins during execution recovery.
-func (site SiteWork) matchesScope(approved Scope) bool {
+func (site *SiteWork) matchesScope(approved Scope) bool {
 	actual := site.Job.Scope
 	if site.Job.Production == nil {
 		return reflect.DeepEqual(actual, approved)

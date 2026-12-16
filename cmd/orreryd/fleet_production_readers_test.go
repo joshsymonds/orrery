@@ -154,9 +154,16 @@ func (h *productionHome) tools(
 
 func productionFixture(t *testing.T) *productionHome {
 	t.Helper()
+	return productionFixtureOn(t, newInstalledHome(t))
+}
+
+// productionFixtureOn is productionFixture over the given installed home, so a test can choose the profile its
+// noncontroller project declares before the policy is published.
+func productionFixtureOn(t *testing.T, installed *installedHome) *productionHome {
+	t.Helper()
 	ctx := t.Context()
 	h := &productionHome{
-		installedHome: newInstalledHome(t),
+		installedHome: installed,
 		receipts:      make(map[string]fleetinstall.BuildReceipt),
 		protected:     make(map[string]string),
 	}
