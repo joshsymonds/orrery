@@ -68,9 +68,11 @@ func reviewedLayoutHolds(base string, material reviewedMaterial) bool {
 	if err != nil {
 		return false
 	}
-	defer func() { _ = root.Close() }()
 	source, sourceErr := root.ReadFile(filepath.Join(reviewerDir, reviewedSourceFile))
 	request, requestErr := root.ReadFile(filepath.Join(requestDir, reviewedRequestFile))
+	if root.Close() != nil {
+		return false
+	}
 	return sourceErr == nil && requestErr == nil &&
 		bytes.Equal(source, material.source) && bytes.Equal(request, material.request)
 }
