@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -636,4 +637,48 @@ func (w *connectionWho) WhoIs(ctx context.Context, addr string) (*apitype.WhoIsR
 		r.Node.StableID = "lab"
 	}
 	return r, err
+}
+
+// A launched guest is measured before its slot is owned. The measuring
+// connection takes the journal's one slot, the verified class and launcher, and
+// the launcher's budget, but never ownership. It has no worker, attempt or serve,
+// so it can measure and can never transfer.
+func TestFleetSpotPremeasureBeforeOwnership(t *testing.T) {
+	t.Parallel()
+	state, _, _, _, _ := connectionBoundary(t, "vermissian")
+	// The relay is the one simulated edge: it is non-nil and is never opened here.
+	state.Relay = &hostrelay.Relay{}
+	ctx := t.Context()
+	classes, err := hosts.LoadClasses(state.Getenv, state.Machines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pre, err := state.measuringSpot(ctx, classes, nil, fi.LocalPolicy{})
+	if err != nil {
+		t.Fatalf("measuring connection refused without ownership: %v", err)
+	}
+	t.Run("transfer-refused", func(t *testing.T) {
+		if _, _, _, err := pre.attempt(ctx); !errors.Is(err, fi.ErrApprovalAbsent) {
+			t.Fatalf("attempt = %v, want approval absent", err)
+		}
+		if _, err := pre.journal(ctx, ft.SpotBinding{}); err == nil {
+			t.Fatal("measuring connection opened a journal session")
+		}
+		if _, _, err := pre.deployment(ctx, fleet.Authority{}); err == nil {
+			t.Fatal("measuring connection issued a deployment")
+		}
+	})
+	t.Run("reach-resolved-on-use", func(t *testing.T) {
+		// No origin is published yet, so the startup snapshot is empty. The
+		// measurement must still exist and resolve its origin when it is used.
+		if premeasure := pre.premeasure(state); premeasure == nil || premeasure.Measure == nil {
+			t.Fatal("premeasure is nil before any origin is published")
+		}
+	})
+	t.Run("installed-when-ownership-refuses", func(t *testing.T) {
+		readers := &productionReaders{measuring: pre}
+		if connections := withServiceDefaults(readers, ProductionConnections{}); connections.Spot == nil {
+			t.Fatal("refused ownership left the guest without a premeasure installation")
+		}
+	})
 }

@@ -57,7 +57,10 @@ type servicePolicy fleetinstall.ServicePolicy
 type approvedOccurrence = fleetinstall.ApprovedOccurrence
 
 type productionReaders struct {
-	connection    *spotConnection
+	connection *spotConnection
+	// measuring is set when ownership refuses. It measures a launched guest
+	// and never transfers (see measuringSpot).
+	measuring     *spotConnection
 	sessions      spotSessions
 	state         ControllerState
 	connections   ProductionConnections
@@ -659,8 +662,13 @@ func withServiceDefaults(readers *productionReaders, connections ProductionConne
 	if connections.Tools == nil {
 		connections.Tools = readers.fixedTools
 	}
-	if connections.Spot == nil && connections.Protected == nil && readers.connection != nil {
-		connections.Spot = readers.connection.install
+	if connections.Spot == nil && connections.Protected == nil {
+		switch {
+		case readers.connection != nil:
+			connections.Spot = readers.connection.install
+		case readers.measuring != nil:
+			connections.Spot = readers.measuring.install
+		}
 	}
 	if connections.Spot == nil && connections.Protected != nil {
 		connections.Spot = func(call context.Context, state ControllerState) (SpotInstallation, error) {

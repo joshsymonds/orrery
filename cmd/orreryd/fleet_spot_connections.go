@@ -228,6 +228,9 @@ func (conn *spotConnection) originSSH(origin fleet.Authority, login string) *ft.
 }
 
 func (conn *spotConnection) origin(ctx context.Context, binding ft.SpotBinding) (*ft.OriginSSH, error) {
+	if conn.readers == nil {
+		return nil, fi.ErrApprovalPeer
+	}
 	policy, err := conn.readers.policy(ctx, conn.readers.accepted.Runtime.Commit)
 	if err != nil || !fleetinventory.SameBinding(binding.Worker, conn.worker) {
 		return nil, fi.ErrApprovalPeer
@@ -255,6 +258,11 @@ func (reader *productionReaders) publishSpot(
 ) error {
 	conn, err := reader.state.discoverSpot(ctx, classes)
 	if err != nil {
+		// Ownership is refused, but a launched guest may still need measuring
+		// to reach it. The measuring connection never transfers.
+		if pre, preErr := reader.state.measuringSpot(ctx, classes, projects, local); preErr == nil {
+			reader.measuring = pre
+		}
 		return err
 	}
 	class := conn.provider.Class
@@ -360,11 +368,107 @@ func (conn *spotConnection) install(ctx context.Context, state ControllerState) 
 	})
 }
 
+// measuringSpot is the connection a launched guest is measured through before
+// its slot is owned. It takes the one controlled slot from the journal, the
+// class and launcher verified against the hosts files, and the launcher's
+// budget observation. It never reads ownership, so a pending launch and a
+// guest with no machine yet can still be measured. It has no worker, attempt
+// or serve, so no deployment, journal or origin session can open through it.
+func (state ControllerState) measuringSpot(
+	ctx context.Context,
+	classes []hosts.Class,
+	projects []verifiedProject,
+	local fi.LocalPolicy,
+) (*spotConnection, error) {
+	if state.Relay == nil {
+		return nil, errors.New("premeasure requires the controller relay")
+	}
+	histories, err := state.Store.ReclaimCapacity(ctx)
+	if err != nil || len(histories) != 1 || len(histories[0].Entries) == 0 ||
+		len(histories[0].Occupancy.Unresolved) != 0 {
+		return nil, errors.New("premeasure requires one resolved controlled capacity journal")
+	}
+	head := histories[0].Entries[len(histories[0].Entries)-1].After
+	if head.Slot != histories[0].Slot || head.Class == "" || head.Launcher == "" {
+		return nil, errors.New("premeasure requires the journal's slot identity")
+	}
+	class, ok := classNamed(classes, head.Class)
+	if !ok || !enginehost.OperationLauncher(class) || class.Most != 1 || class.Launcher != head.Launcher ||
+		class.Launcher == state.Controller || !strings.HasSuffix(class.Address, "@{name}") {
+		return nil, errors.New("premeasure requires the matching single-slot private launcher class")
+	}
+	host, err := state.Hosts.Host(class.Launcher)
+	if err != nil || fi.Missing(host) {
+		return nil, errors.New("premeasure requires authenticated launcher command reach")
+	}
+	if _, isLocal := host.(*hostexec.Local); isLocal {
+		return nil, fleet.ErrCapacityUnavailable
+	}
+	launcher := launcherHost{host, state.StateDir}
+	source := spotAuthority{
+		Host:       launcher,
+		Now:        state.Clock.Now,
+		spotSource: spotSource{Class: class, MaxAge: time.Minute},
+	}
+	sample, _, err := source.sample(ctx)
+	limit, parseErr := strconv.ParseFloat(sample.Limit, 64)
+	if err != nil || parseErr != nil || !(limit > 0) || math.IsInf(limit, 0) {
+		return nil, errors.New("premeasure requires the launcher's existing monthly USD budget observation")
+	}
+	conn := &spotConnection{
+		state:       state,
+		launcher:    launcher,
+		witness:     &coldWitness{first: map[fi.PremeasureIdentity]coldWitnessed{}},
+		authorities: allowedOrigins(class, projects, local),
+		provider: fi.Provider{
+			Slot: head.Slot, Class: class, MaxAge: source.MaxAge, BudgetUSD: limit,
+		},
+		// The one transfer gate. Without an attempt no evidence, deployment,
+		// approval or journal session can be built before ownership.
+		attempt: func(context.Context) (ft.Intent, fi.Work, fi.ApprovalPorts, error) {
+			return ft.Intent{}, fi.Work{}, fi.ApprovalPorts{}, fi.ErrApprovalAbsent
+		},
+	}
+	worker := fleet.Authority{
+		Name:          head.Target.Name,
+		Machine:       head.Target.Machine,
+		Worker:        true,
+		LaunchedClass: class.Name,
+	}
+	conn.provider.Inventory = conn.inventory(worker)
+	return conn, nil
+}
+
+// allowedOrigins are the origins a verified project lets the class reach. The
+// test matches selectProfiles: the origin is an equipment origin the class
+// reaches, not the controller, and one of its profiles routes to the class on
+// the local toolchain.
+func allowedOrigins(class hosts.Class, projects []verifiedProject, local fi.LocalPolicy) map[string]fleet.Authority {
+	out := make(map[string]fleet.Authority)
+	for _, project := range projects {
+		origin := project.project.Origin
+		if !slices.Contains(class.Reach, origin.Name) || !origin.OriginPC || origin.Controller {
+			continue
+		}
+		for _, profile := range project.profiles {
+			if slices.ContainsFunc(profile.Routes, func(r fleet.Route) bool { return r.Class == class.Name }) &&
+				profile.Toolchain.Entry == local.Tool.Entry && profile.Toolchain.LockSHA256 == local.Tool.LockSHA256 &&
+				profile.Toolchain.Cache == fleet.CacheAttempt {
+				out[origin.Name] = origin
+				break
+			}
+		}
+	}
+	return out
+}
+
 // premeasure is the production reach to a launched guest before its machine is
-// known. It needs the controller relay and one origin the class reaches whose
-// host the original state holds. Without them it is nil, and the guest stays
-// unmeasured. The launcher supplies only the pin. The origin opens the exchange
-// and must prove its own machine and boot first.
+// known. It needs the controller relay and the class's launcher, the authorized
+// origin's host, and the state directory. Without them it is nil, and the guest
+// stays unmeasured. The origin is resolved on each use from the verified reach,
+// not from a snapshot taken at construction, so a later publication is the one
+// measured through. The launcher supplies only the pin. The origin opens the
+// exchange and must prove its own machine and boot first.
 func (conn *spotConnection) premeasure(state ControllerState) *spotPremeasure {
 	class := conn.provider.Class
 	if state.Relay == nil || fi.Missing(conn.launcher) || state.StateDir == "" || fi.Missing(state.Hosts) {
@@ -376,18 +480,17 @@ func (conn *spotConnection) premeasure(state ControllerState) *spotPremeasure {
 	}
 	witness := conn.witness
 	conn.mu.Unlock()
-	for _, name := range slices.Sorted(maps.Keys(conn.authorities)) {
-		origin := conn.authorities[name]
-		if !slices.Contains(class.Reach, name) {
-			continue
-		}
-		host, err := state.Hosts.Host(name)
-		if err != nil || fi.Missing(host) {
-			continue
-		}
-		relay := state.Relay
-		return &spotPremeasure{
-			Measure: guestMeasure(
+	relay := state.Relay
+	open := func(ctx context.Context, originHost hostexec.Host, o fleet.Authority, dir string, req ft.SSHRequest) (io.ReadWriteCloser, error) {
+		return relay.OpenSpotEquipment(ctx, state.Controller, o.Name, originHost, dir, req)
+	}
+	return &spotPremeasure{
+		Measure: func(ctx context.Context, id fi.PremeasureIdentity) (coldOrigin, error) {
+			origin, host, ok := conn.measuringOrigin(state)
+			if !ok {
+				return coldOrigin{}, fi.ErrApprovalPeer
+			}
+			return guestMeasure(
 				conn.launcher,
 				state.StateDir,
 				class.Address,
@@ -395,15 +498,28 @@ func (conn *spotConnection) premeasure(state ControllerState) *spotPremeasure {
 				origin,
 				host,
 				state.originMachine,
-				func(ctx context.Context, originHost hostexec.Host, o fleet.Authority, dir string, req ft.SSHRequest) (io.ReadWriteCloser, error) {
-					return relay.OpenSpotEquipment(ctx, state.Controller, o.Name, originHost, dir, req)
-				},
+				open,
 				witness,
-			),
-			Workers: func(worker fleet.Authority) fleet.InventoryReader { return conn.inventory(worker) },
-		}
+			)(ctx, id)
+		},
+		Workers: func(worker fleet.Authority) fleet.InventoryReader { return conn.inventory(worker) },
 	}
-	return nil
+}
+
+// measuringOrigin is the first verified origin the class reaches that the
+// original hosts still hold, read at the moment of use.
+func (conn *spotConnection) measuringOrigin(state ControllerState) (fleet.Authority, hostexec.Host, bool) {
+	for _, name := range slices.Sorted(maps.Keys(conn.authorities)) {
+		if !slices.Contains(conn.provider.Class.Reach, name) {
+			continue
+		}
+		host, err := state.Hosts.Host(name)
+		if err != nil || fi.Missing(host) {
+			continue
+		}
+		return conn.authorities[name], host, true
+	}
+	return fleet.Authority{}, nil, false
 }
 
 func (conn *spotConnection) bind(serve func(context.Context, *ft.SpotSigner, ft.SpotSession) error) {
