@@ -94,6 +94,10 @@ func decideStagedProof(view View) Action {
 		}
 		return Action{Kind: ActMove, Next: afterGreen(view.Task, &store.EvidenceRun{})}
 	}
+	if build.Stage == StageRed && view.proofFailure != "" {
+		build.Held = HeldParked
+		return Action{Kind: ActPark, Next: build, Reason: view.proofFailure}
+	}
 	if build.Stage == StageGreen {
 		if view.proofFailure != "" {
 			return spend(view, greenFailure(view.Task, view.proofFailure))

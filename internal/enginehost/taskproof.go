@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -123,6 +124,56 @@ func (req TaskProofRequest) activation(spec proof.ActivationSpec) (proof.Activat
 	return spec, nil
 }
 
+// ErrBaselineRefused identifies a completed applicability refusal that still
+// lacks a verdict for this exact baseline after all deliveries have settled.
+const ErrBaselineRefused proof.ProtocolError = "baseline proof refused"
+
+type baselineRefusalError struct {
+	key                        proof.StageKey
+	obligation, result, reason string
+}
+
+func (r *baselineRefusalError) Error() string {
+	return fmt.Sprintf("%s application %s: %s", r.obligation, r.result, r.reason)
+}
+
+// Delivery joins errors from independent runs and receivers. A transport or
+// authority failure must never become a planner decision about a refusal.
+func collectBaselineRefusals(err error, key proof.StageKey, out *[]*baselineRefusalError) bool {
+	var joined interface{ Unwrap() []error }
+	if errors.As(err, &joined) {
+		children := joined.Unwrap()
+		for _, child := range children {
+			if !collectBaselineRefusals(child, key, out) {
+				return false
+			}
+		}
+		return len(children) > 0
+	}
+	gap, ok := errors.AsType[*baselineRefusalError](err)
+	if !ok || key.Stage != TaskBaseline || gap.key != key {
+		return false
+	}
+	*out = append(*out, gap)
+	return true
+}
+
+// A sibling or replacement can supply a verdict after the first refusal.
+func unresolvedBaseline(
+	refusals []*baselineRefusalError,
+	due []string,
+	rows []proof.StageProgress,
+) *baselineRefusalError {
+	for _, gap := range refusals {
+		if slices.Contains(due, gap.obligation) && !slices.ContainsFunc(rows, func(row proof.StageProgress) bool {
+			return row.Key == gap.key && row.Obligation == gap.obligation && row.Resolved()
+		}) {
+			return gap
+		}
+	}
+	return nil
+}
+
 // RequireTaskProof re-enters the same durable stage after a restart. Only
 // exact receiver progress counts. Missing work cannot be inferred from exit 0.
 func (s ProofStages) RequireTaskProof(ctx context.Context, req TaskProofRequest, plan *TaskProofPlan) (string, error) {
@@ -141,23 +192,36 @@ func (s ProofStages) RequireTaskProof(ctx context.Context, req TaskProofRequest,
 		return "", fmt.Errorf("freeze %s: %w", req.Stage, err)
 	}
 	key, err := s.PrepareStage(ctx, plan.Authority, spec, plan.Binding)
-	if err != nil {
+	var refusals []*baselineRefusalError
+	if err != nil && !collectBaselineRefusals(err, key, &refusals) {
 		return "", fmt.Errorf("prepare %s: %w", req.Stage, err)
 	}
-	if key.Activation != activation || key.Gate != req.Gate || key.Stage != req.Stage {
+	if key != (proof.StageKey{Activation: activation, Gate: req.Gate, Stage: req.Stage}) {
 		return "", proof.ErrStale
 	}
 	rows, err := s.InspectDelivery(ctx, plan.Authority, activation)
 	if err != nil {
 		return "", fmt.Errorf("inspect %s: %w", req.Stage, err)
 	}
-	if checkErr := req.check(key, plan.Obligations, rows); checkErr != nil {
+	if checkErr := req.checkDelivery(key, plan.Obligations, rows, refusals); checkErr != nil {
 		return key.Key(), checkErr
 	}
 	if req.Stage == TaskWitness {
 		return proof.WitnessIdentity(key, rows), nil
 	}
 	return key.Key(), nil
+}
+
+func (req TaskProofRequest) checkDelivery(
+	key proof.StageKey, due []string, rows []proof.StageProgress, refusals []*baselineRefusalError,
+) error {
+	err := req.check(key, due, rows)
+	if errors.Is(err, proof.ErrUnavailable) {
+		if gap := unresolvedBaseline(refusals, due, rows); gap != nil {
+			return fmt.Errorf("%w: %w", ErrBaselineRefused, gap)
+		}
+	}
+	return err
 }
 
 func (req TaskProofRequest) check(key proof.StageKey, due []string, rows []proof.StageProgress) error {
