@@ -68,12 +68,8 @@ func (r *reviewedOrigin) authorize(
 			return access, nil
 		}
 	}
-	deployment, err := r.deployment(ctx)
-	if err != nil {
-		return access, nil
-	}
-	saved, history, err := r.approved(ctx, deployment, id)
-	if err != nil || !reviewedJSON(saved.Original) {
+	deployment, saved, history, reviewed := r.readReviewed(ctx, id)
+	if !reviewed {
 		return access, nil
 	}
 	// The original is reviewed: from here every failure refuses the grant.
@@ -112,6 +108,23 @@ func (r *reviewedOrigin) authorize(
 	access.Policy.Reviewed = reopened
 	access.Policy.ReviewedPermission = &bound
 	return access, nil
+}
+
+// readReviewed reads the saved original of id under the current deployment. It reports false when the deployment or the
+// original cannot be read, or when the original is ordinary; the caller then leaves the access unchanged.
+func (r *reviewedOrigin) readReviewed(
+	ctx context.Context,
+	id string,
+) (fi.DeploymentID, originalJob, fleet.History, bool) {
+	deployment, err := r.deployment(ctx)
+	if err != nil {
+		return fi.DeploymentID{}, originalJob{}, fleet.History{}, false
+	}
+	saved, history, err := r.approved(ctx, deployment, id)
+	if err != nil || !reviewedJSON(saved.Original) {
+		return fi.DeploymentID{}, originalJob{}, fleet.History{}, false
+	}
+	return deployment, saved, history, true
 }
 
 // reviewedPermissionOf derives the permission the destination-independent controller side may present for binding. Each

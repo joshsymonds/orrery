@@ -28,9 +28,7 @@ func (s sitePublication) fixedLocal(
 	selected *ft.FixedSelection,
 ) (localDeployment, error) {
 	var empty localDeployment
-	if selected == nil || !record.MatchesCommitment(evidence.Deployment) || !proto.Equal(selected.Origin, req.Origin) ||
-		req.OriginOnly ||
-		proto.Equal(req.Origin, record.Binding.Worker.Machine) {
+	if !fixedSelectionHeld(record, req, selected, evidence) {
 		return empty, fi.ErrApprovalStale
 	}
 	tools, err := s.tools.ReleasedTools(ctx, evidence.Deployment.Commit, req.Pins)
@@ -103,6 +101,19 @@ func (s sitePublication) fixedLocal(
 			LockSHA256: map[string]string{req.Pins.LockPath: req.Pins.LockSha256},
 		},
 	}, nil
+}
+
+// fixedSelectionHeld reports whether the selection is the request's own: it names the origin of the request, the request is
+// not origin-only, the origin is not the worker's machine, and the worker record matches the evidence's deployment.
+func fixedSelectionHeld(
+	record workerRecord,
+	req *fv.FleetRequest,
+	selected *ft.FixedSelection,
+	evidence fi.OccurrenceEvidence,
+) bool {
+	return selected != nil && record.MatchesCommitment(evidence.Deployment) &&
+		proto.Equal(selected.Origin, req.Origin) && !req.OriginOnly &&
+		!proto.Equal(req.Origin, record.Binding.Worker.Machine)
 }
 
 // Select only the objects already checked against the release use list.

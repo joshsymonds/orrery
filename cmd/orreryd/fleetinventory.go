@@ -65,7 +65,7 @@ func (s verifiedWorkSite) Current(
 ) (fleettransport.Access, error) {
 	access, err := s.FleetInventory.Current(ctx, grant, route)
 	if err != nil {
-		return fleettransport.Access{}, err
+		return fleettransport.Access{}, fmt.Errorf("read inventory access: %w", err)
 	}
 	return s.reviewed.authorize(ctx, grant, route, access)
 }

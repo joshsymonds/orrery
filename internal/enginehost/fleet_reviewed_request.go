@@ -47,27 +47,9 @@ func ReopenReviewedBinding(
 	if !ok {
 		return nil, ErrReviewedAuthority
 	}
-	work, err := reviewedAuthority(install, origins, ports)
+	sel, owner, err := reopenSelector(ctx, install, origins, ports, data, history, exec)
 	if err != nil {
 		return nil, err
-	}
-	prov, err := work.verifyReviewed(ctx, data, history)
-	if err != nil {
-		return nil, err
-	}
-	sel := prov.reviewed
-	if sel == nil || !sel.authorized() {
-		return nil, ErrReviewedAuthority
-	}
-	owner, _ := store.FleetOwner(history)
-	if owner.GrantID == "" || owner.AttemptID == "" {
-		return nil, ErrReviewedAuthority
-	}
-	if err = reviewedGrantMatches(history, owner, exec.Grant); err != nil {
-		return nil, err
-	}
-	if !slices.Equal(exec.Binding.Argv, sel.Launch.Argv) {
-		return nil, ErrReviewedSubstitution
 	}
 	recipe, err := sel.reservation.Recipe(owner.AttemptID)
 	if err != nil {
@@ -98,13 +80,65 @@ func ReopenReviewedBinding(
 		Tool:    ft.ReviewedTool{Entry: tool.Entry, LockSHA256: tool.LockSHA256, ClosureSHA256: tool.ClosureSHA256},
 		Outputs: slices.Clone(sel.reservation.Outputs),
 	}
-	if _, err = binding.Commitment(); err != nil {
-		return nil, err
+	return reviewedCheckedBinding(install, binding)
+}
+
+// reviewedCheckedBinding refuses a binding that has no commitment or that would disclose a host path, and otherwise returns it.
+func reviewedCheckedBinding(install FleetInstallation, binding *ft.ReviewedBinding) (*ft.ReviewedBinding, error) {
+	if _, err := binding.Commitment(); err != nil {
+		return nil, fmt.Errorf("commit reviewed binding: %w", err)
 	}
-	if err = reviewedHostFree(install, binding); err != nil {
+	if err := reviewedHostFree(install, binding); err != nil {
 		return nil, err
 	}
 	return binding, nil
+}
+
+// reopenSelector verifies a reviewed original against the durable occurrence and returns its authorized selector with the
+// owner of history. It requires an owner, the execution's grant to be the history's own records, and the execution's argv to
+// be the released one.
+func reopenSelector(
+	ctx context.Context,
+	install FleetInstallation,
+	origins FleetOrigins,
+	ports ReviewedPorts,
+	data []byte,
+	history fleet.History,
+	exec ft.Execution,
+) (*ReviewedSelector, fleet.AttemptFence, error) {
+	work, err := reviewedAuthority(install, origins, ports)
+	if err != nil {
+		return nil, fleet.AttemptFence{}, err
+	}
+	prov, err := work.verifyReviewed(ctx, data, history)
+	if err != nil {
+		return nil, fleet.AttemptFence{}, err
+	}
+	sel := prov.reviewed
+	if sel == nil || !sel.authorized() {
+		return nil, fleet.AttemptFence{}, ErrReviewedAuthority
+	}
+	owner, err := reviewedOwner(history, exec, sel)
+	if err != nil {
+		return nil, fleet.AttemptFence{}, err
+	}
+	return sel, owner, nil
+}
+
+// reviewedOwner returns the active owner of history when the execution's grant and argv are the owner's own and the
+// released ones. Anything else is refused before a binding exists.
+func reviewedOwner(history fleet.History, exec ft.Execution, sel *ReviewedSelector) (fleet.AttemptFence, error) {
+	owner, _ := store.FleetOwner(history)
+	if owner.GrantID == "" || owner.AttemptID == "" {
+		return fleet.AttemptFence{}, ErrReviewedAuthority
+	}
+	if err := reviewedGrantMatches(history, owner, exec.Grant); err != nil {
+		return fleet.AttemptFence{}, err
+	}
+	if !slices.Equal(exec.Binding.Argv, sel.Launch.Argv) {
+		return fleet.AttemptFence{}, ErrReviewedSubstitution
+	}
+	return owner, nil
 }
 
 // reviewedGrantMatches requires the execution's grant to be the history's own records: the request, the board, ruling, lease
