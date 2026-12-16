@@ -858,14 +858,13 @@ func needsIdentification(req enginehost.TaskProofRequest, links []string) bool {
 // Wake every reservation for the binding, including fresh and independent
 // occurrences whose invocation identities differ from the stage default.
 func (p *productionStages) resumeBinding(ctx context.Context, auth proof.RunAuthority) error {
-	authorities, err := p.st.StageRunAuthorities(ctx)
+	authorities, err := p.st.StageRunAuthoritiesFor(ctx, auth.Access.Stage, auth.Isolation)
 	if err != nil {
 		return fmt.Errorf("list reservations: %w", err)
 	}
 	var pending []error
 	for _, held := range authorities {
-		if held.Access.Stage != auth.Access.Stage || held.Access.Principal.ID != auth.Access.Principal.ID ||
-			held.Isolation != auth.Isolation {
+		if held.Access.Principal.ID != auth.Access.Principal.ID {
 			continue
 		}
 		held.Access = auth.Access
@@ -885,13 +884,13 @@ func (p *productionStages) InvalidateStage(
 	if strings.TrimSpace(reason) == "" {
 		return proof.ErrInvalid
 	}
-	authorities, err := p.st.StageRunAuthorities(ctx)
+	authorities, err := p.st.ActivationRunAuthorities(ctx, activation)
 	if err != nil {
 		return fmt.Errorf("list retiring memberships: %w", err)
 	}
 	for _, held := range authorities {
 		key := held.Access.Stage
-		if key.Activation != activation || held.Access.Principal.ID != auth.Access.Principal.ID {
+		if held.Access.Principal.ID != auth.Access.Principal.ID {
 			continue
 		}
 		held.Access = auth.Access
