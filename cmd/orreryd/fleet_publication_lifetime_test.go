@@ -52,8 +52,8 @@ func (s silentHost) Command(ctx context.Context, _ hostexec.CommandCall) ([]byte
 // silentPeerFixture is a controller whose fixed peer "lab" never answers. The
 // relay and the installation stop with ctx.
 func silentPeerFixture(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 ) (ControllerState, ProductionConnections, func() (string, error), silentHost) {
 	t.Helper()
 	h := inventorytest.New(t)
@@ -126,7 +126,7 @@ func silentPeerFixture(
 func TestFleetPublication_SilentPeerDoesNotHoldConstructor(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	state, connections, exe, peer := silentPeerFixture(t, ctx)
+	state, connections, exe, peer := silentPeerFixture(ctx, t)
 	type result struct {
 		out ControllerServices
 		err error
@@ -156,7 +156,7 @@ func TestFleetPublication_SilentPeerDoesNotHoldConstructor(t *testing.T) {
 func TestFleetPublication_CancelStopsDiscovery(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	state, connections, exe, peer := silentPeerFixture(t, ctx)
+	state, connections, exe, peer := silentPeerFixture(ctx, t)
 	out, err := productionController(ctx, state, connections, exe)
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +180,11 @@ func TestFleetPublication_CancelStopsDiscovery(t *testing.T) {
 	default:
 	}
 	if current := out.Current(); len(current.Fixed) != 0 || current.Unavailable["discovery"] != nil {
-		t.Fatalf("cancelled discovery changed the snapshot: fixed=%d unavailable=%v", len(current.Fixed), current.Unavailable)
+		t.Fatalf(
+			"cancelled discovery changed the snapshot: fixed=%d unavailable=%v",
+			len(current.Fixed),
+			current.Unavailable,
+		)
 	}
 }
 
@@ -454,7 +458,7 @@ func TestControllerLiveFailedPassSignalsWatcher(t *testing.T) {
 func TestFleetPublication_WatchHoldsUntilCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	state, connections, exe, peer := silentPeerFixture(t, ctx)
+	state, connections, exe, peer := silentPeerFixture(ctx, t)
 	out, err := productionController(ctx, state, connections, exe)
 	if err != nil {
 		t.Fatal(err)
@@ -480,7 +484,7 @@ func TestFleetPublication_WatchHoldsUntilCancelled(t *testing.T) {
 	}
 	select {
 	case <-changed:
-		t.Fatal("a cancelled pass signalled a publication")
+		t.Fatal("a cancelled pass signaled a publication")
 	default:
 	}
 }

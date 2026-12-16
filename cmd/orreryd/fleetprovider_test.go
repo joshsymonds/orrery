@@ -476,9 +476,17 @@ func TestFleetSpotPremeasureThroughConfigure(t *testing.T) {
 			{phaseLaunched, "us-west-2", name, "i-1", "tok"},
 			{phaseReady, "us-west-2", name, "i-1", ""},
 		}},
-		sample: spotSample{Limit: "5", Spent: "2", Boxes: []spotBox{{
-			Region: "us-west-2", Name: name, Instance: "i-1", Token: "tok", State: stateRunning, Market: "spot", Price: "1.5",
-		}}},
+		sample: spotSample{Limit: "5", Spent: "2", Boxes: []spotBox{
+			{
+				Region:   "us-west-2",
+				Name:     name,
+				Instance: "i-1",
+				Token:    "tok",
+				State:    stateRunning,
+				Market:   "spot",
+				Price:    "1.5",
+			},
+		}},
 	}
 	install.Hosts = hostexec.Map{class.Launcher: launcher}
 
@@ -542,7 +550,8 @@ func TestFleetSpotPremeasureThroughConfigure(t *testing.T) {
 			obs.Target.Name != name || obs.Target.Machine.GetIncarnation() != "us-west-2/i-1" {
 			t.Fatalf("published measurement did not bind the guest: %+v", obs)
 		}
-		if len(guest.probes) != 2 || guest.probes[0] != guest.probes[1] || guest.probes[0].JournalRevision != head.Revision ||
+		if len(guest.probes) != 2 || guest.probes[0] != guest.probes[1] ||
+			guest.probes[0].JournalRevision != head.Revision ||
 			guest.probes[0].LaunchOperation != head.Pending.OperationID {
 			t.Fatalf("probe identity %+v", guest.probes)
 		}

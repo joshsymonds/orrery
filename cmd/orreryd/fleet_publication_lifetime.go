@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"sync"
 )
 
@@ -140,6 +141,6 @@ func (out ControllerServices) Join(ctx context.Context) error {
 	case <-out.live.stopped:
 		return nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("publication lifetime: %w", ctx.Err())
 	}
 }

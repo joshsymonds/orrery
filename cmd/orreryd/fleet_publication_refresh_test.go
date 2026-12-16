@@ -66,6 +66,62 @@ func TestFleetPublication_VerifiedPeerPublishedBeforeSilentPeer(t *testing.T) {
 	}
 }
 
+// Cancelling a finite pass returns only after its silent probe has ended, and the silent peer's late answer is not
+// published, while the verified peer's publication made before cancellation stands.
+func TestFleetPublication_CancelWaitsForSilentProbeInFinitePass(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	silentEnded := make(chan struct{})
+	probe := func(call context.Context, host hosts.Host) peerDiscovery {
+		if host.Name == "silent" {
+			defer close(silentEnded)
+			<-call.Done()
+			return peerDiscovery{name: host.Name, err: errors.New("late")}
+		}
+		return peerDiscovery{name: host.Name}
+	}
+	rounds := make(chan []peerDiscovery, 4)
+	done := make(chan error, 1)
+	go func() {
+		_, err := progressivePeers(
+			ctx,
+			[]hosts.Host{{Name: "reachable"}, {Name: "silent"}},
+			probe,
+			func(answers []peerDiscovery, _ bool) error {
+				rounds <- answers
+				return nil
+			},
+			nil,
+		)
+		done <- err
+	}()
+	select {
+	case <-rounds:
+	case <-time.After(10 * time.Second):
+		t.Fatal("verified peer was not published while the other was silent")
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("finite pass after cancel = %v, want context.Canceled", err)
+		}
+		select {
+		case <-silentEnded:
+		default:
+			t.Fatal("finite pass returned while its silent probe was still running")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("finite pass ignored cancellation")
+	}
+	select {
+	case extra := <-rounds:
+		t.Fatalf("publication after cancellation: %+v", extra)
+	default:
+	}
+}
+
 // Each publication lists the answers received so far in target order, and the last one is complete.
 func TestFleetPublication_RoundsFollowTargetOrder(t *testing.T) {
 	second := make(chan struct{})
@@ -399,13 +455,13 @@ func TestPeerWakes_NamesConfiguredPeersAndCoalesces(t *testing.T) {
 }
 
 // pinnedSite is an answer for a fixed peer whose identity is pinned, under the owner identity owner.
-func pinnedSite(name, machine string, owner string) deployedSite {
+func pinnedSite(machine string) deployedSite {
 	var site deployedSite
-	site.Endpoint.Host.Name = name
+	site.Endpoint.Host.Name = "lab"
 	site.Endpoint.Host.Mapping = "mapping"
 	site.Endpoint.Host.BootID = "boot-" + machine
 	site.Endpoint.Host.Machine = &fleetv1.FleetMachine{MachineId: machine, Incarnation: "inc"}
-	site.Measurement.Expected.ServiceIdentity = fi.ServiceIdentity{Principal: owner}
+	site.Measurement.Expected.ServiceIdentity = fi.ServiceIdentity{Principal: "owner"}
 	return site
 }
 
@@ -414,7 +470,7 @@ func pinnedSite(name, machine string, owner string) deployedSite {
 func TestRegistrationLedger_ReusesRegistrationForUnchangedIdentity(t *testing.T) {
 	ledger := newRegistrationLedger()
 	first := &fixedRegistration{}
-	site := pinnedSite("lab", "lab-id", "owner")
+	site := pinnedSite("lab-id")
 	answers := []peerDiscovery{{name: "lab", site: site, registration: first}}
 	ledger.carry(answers)
 	ledger.remember(answers, map[string]error{"lab": nil})
@@ -432,7 +488,7 @@ func TestRegistrationLedger_FailedPeerInvalidatesThenReusesHeldRegistration(t *t
 	ledger := newRegistrationLedger()
 	held := &fixedRegistration{}
 	held.ready.Store(true)
-	site := pinnedSite("lab", "lab-id", "owner")
+	site := pinnedSite("lab-id")
 	ledger.remember([]peerDiscovery{{name: "lab", site: site, registration: held}}, map[string]error{"lab": nil})
 
 	failed := []peerDiscovery{{name: "lab", err: errors.New("silent")}}
@@ -457,10 +513,12 @@ func TestRegistrationLedger_IdentityChangeInvalidatesAndFails(t *testing.T) {
 	ledger := newRegistrationLedger()
 	held := &fixedRegistration{}
 	held.ready.Store(true)
-	site := pinnedSite("lab", "lab-id", "owner")
+	site := pinnedSite("lab-id")
 	ledger.remember([]peerDiscovery{{name: "lab", site: site, registration: held}}, map[string]error{"lab": nil})
 
-	changed := []peerDiscovery{{name: "lab", site: pinnedSite("lab", "other-id", "owner"), registration: &fixedRegistration{}}}
+	changed := []peerDiscovery{
+		{name: "lab", site: pinnedSite("other-id"), registration: &fixedRegistration{}},
+	}
 	ledger.carry(changed)
 	if held.ready.Load() {
 		t.Fatal("an identity change left the held registration ready")
@@ -475,8 +533,11 @@ func TestRegistrationLedger_IdentityChangeInvalidatesAndFails(t *testing.T) {
 func TestRegistrationLedger_RefusedRegistrationNotRemembered(t *testing.T) {
 	ledger := newRegistrationLedger()
 	refused := &fixedRegistration{}
-	site := pinnedSite("lab", "lab-id", "owner")
-	ledger.remember([]peerDiscovery{{name: "lab", site: site, registration: refused}}, map[string]error{"lab": errors.New("duplicate")})
+	site := pinnedSite("lab-id")
+	ledger.remember(
+		[]peerDiscovery{{name: "lab", site: site, registration: refused}},
+		map[string]error{"lab": errors.New("duplicate")},
+	)
 
 	next := &fixedRegistration{}
 	answers := []peerDiscovery{{name: "lab", site: site, registration: next}}

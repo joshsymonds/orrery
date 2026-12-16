@@ -268,7 +268,7 @@ func (p *productionReaders) deploymentPolicy(
 	release fleetinstall.RuntimeRelease,
 	policy servicePolicy,
 	pins fleet.ExecutionPins,
-	pools []fleet.Pool,
+	_ []fleet.Pool,
 	classes []hosts.Class,
 	answers []peerDiscovery,
 	final bool,
@@ -854,7 +854,11 @@ func (p *productionReaders) priorPublished() (fleetinstall.DeploymentID, error) 
 	if p.published != nil {
 		return p.published()
 	}
-	return fleetinstall.Published(p.root, "policy.json")
+	id, err := fleetinstall.Published(p.root, "policy.json")
+	if err != nil {
+		return id, fmt.Errorf("published policy: %w", err)
+	}
+	return id, nil
 }
 
 func (p *productionReaders) beginInstallation(ctx context.Context) (fleetinstall.DeploymentID, error) {
