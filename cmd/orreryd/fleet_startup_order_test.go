@@ -68,6 +68,7 @@ func TestFleetR9_StartupOrder(t *testing.T) {
 		host := newSessionHost(slog.New(slog.DiscardHandler))
 		host.controllerHosts = h.state.Hosts
 		install, err := productionController(ctx, h.state, h.connections, h.executable)
+		install = awaitControllerSettled(t, install)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -86,6 +86,7 @@ func clientFixture(t *testing.T, home *productionHome, name string) (enginehost.
 		},
 	}
 	out, err := productionController(ctx, home.state, home.connections, home.executable)
+	out = awaitControllerSettled(t, out)
 	if err != nil {
 		t.Fatal(err)
 	}

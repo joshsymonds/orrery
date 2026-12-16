@@ -152,6 +152,7 @@ func (n *custodyNode) open(t *testing.T) *custodyRuntime {
 	ctx := t.Context()
 	h.connections.ClientRelay = n.install
 	services, err := productionController(ctx, h.state, h.connections, h.executable)
+	services = awaitControllerSettled(t, services)
 	if err != nil {
 		t.Fatal(err)
 	}

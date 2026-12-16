@@ -40,6 +40,7 @@ func TestFleetR9_DaemonRestart(t *testing.T) {
 	open := func() *sessionHost {
 		t.Helper()
 		services, err := productionController(ctx, h.state, h.connections, h.executable)
+		services = awaitControllerSettled(t, services)
 		stagingCheck(t, err)
 		cfg := enginehost.FleetCutoverConfig{StateDir: h.State, Getenv: h.Getenv}
 		cfg.Controller.Broker = grants.Config{Store: h.Store, Host: h.state.Controller, Clock: h.state.Clock, Hosts: map[string]grants.HostProcesses{"desk": peer}}

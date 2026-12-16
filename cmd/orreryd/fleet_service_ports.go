@@ -50,6 +50,29 @@ type ControllerServices struct {
 	spotServe     func(context.Context, fleet.Authority) error
 	spotReady     func(context.Context, func(context.Context) (fleetinstall.SpotRecord, error)) (fleetinstall.RouteBinding, error)
 	Unavailable   map[string]error
+	// live is the handle of the snapshots this value belongs to. Nil means the
+	// value is its own only snapshot.
+	live *controllerLive
+}
+
+// Current returns the newest published snapshot. A value's own fields are the
+// snapshot it was returned as, so a caller reads a coherent generation.
+func (out ControllerServices) Current() ControllerServices {
+	if out.live == nil {
+		return out
+	}
+	return out.live.load()
+}
+
+// Settled closes once the first background discovery pass has published its
+// snapshot. It stays open if the constructor's context ends first.
+func (out ControllerServices) Settled() <-chan struct{} {
+	if out.live == nil {
+		settled := make(chan struct{})
+		close(settled)
+		return settled
+	}
+	return out.live.settled
 }
 
 // NewControllerServices constructs passive adapters only. Route-specific
@@ -130,11 +153,11 @@ func (sources ControllerSources) spot(ctx context.Context, state ControllerState
 	ports, err := sources.Spot(ctx, state)
 	if err != nil || ports.Current == nil || ports.Exchange == nil || ports.SSHExecutable == "" {
 		return SpotInstallation{
-			Provider: ports.Provider,
-		}, errors.Join(
-			errors.New("missing protected spot custody"),
-			err,
-		)
+				Provider: ports.Provider,
+			}, errors.Join(
+				errors.New("missing protected spot custody"),
+				err,
+			)
 	}
 	return ports, nil
 }

@@ -195,6 +195,10 @@ func TestFleetR9_DeploymentPublication(t *testing.T) {
 		t.Cleanup(func() { cancel(); check(<-stopped) })
 		out, openErr := productionController(live, state, connections, exe)
 		check(openErr)
+		out = awaitControllerSettled(t, out)
+		if len(out.Fixed) == 0 {
+			t.Fatalf("settled snapshot lacks the verified peer: unavailable=%v", out.Unavailable)
+		}
 		id, readErr := fi.Published(root, "policy.json")
 		check(readErr)
 		if id.DescriptorSHA256 != accepted.DescriptorSHA256 || (id.Generation == prior.Generation) != (iteration == 1) {

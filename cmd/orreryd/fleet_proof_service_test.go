@@ -387,6 +387,7 @@ func TestFleetR12_InstalledProofService(t *testing.T) {
 		l.missing.Store(true)
 		defer l.missing.Store(false)
 		blocked, err := productionController(ctx, l.state, l.connections, l.executable)
+		blocked = awaitControllerSettled(t, blocked)
 		proofCheck(t, err)
 		if blocked.Proof != nil || blocked.Unavailable["proof"] == nil {
 			t.Fatal("missing operator enabled proof")
@@ -400,6 +401,7 @@ func TestFleetR12_InstalledProofService(t *testing.T) {
 		l.empty(t)
 	})
 	out, err := productionController(ctx, l.state, l.connections, l.executable)
+	out = awaitControllerSettled(t, out)
 	proofCheck(t, err)
 	if out.Proof == nil {
 		t.Fatal(out.Unavailable)
@@ -629,6 +631,7 @@ func TestFleetR12_InstalledProofService(t *testing.T) {
 	closed = true
 	t.Run("restart", func(t *testing.T) {
 		restored, err := productionController(ctx, l.state, l.connections, l.executable)
+		restored = awaitControllerSettled(t, restored)
 		proofCheck(t, err)
 		if restored.Proof == nil {
 			t.Fatal(restored.Unavailable)

@@ -70,6 +70,9 @@ type productionReaders struct {
 	fixed         map[string]FixedService
 	builders      map[string]fleetinstall.DeploymentPorts
 	spot          SpotInstallation
+	// published, when set, is the generation this open continues. Nil reads the
+	// installed policy from disk.
+	published func() (fleetinstall.DeploymentID, error)
 }
 
 func protectedRecord(root, name string, dst any) (string, error) {
@@ -513,6 +516,14 @@ func (connections *ProductionConnections) installClients(state ControllerState) 
 	return nil
 }
 
+// productionController returns the controller's services as soon as the
+// controller itself is verified and published. Peer discovery runs in the
+// background, and each finished pass publishes a new snapshot: Current returns
+// the newest one and Settled closes once the first pass has finished. A peer
+// that never answers holds only its own probe, never this constructor.
+//
+// Synchronous validation and the controller publication return their errors
+// here. The legacy release branch has no discovery and settles at once.
 func productionController(
 	ctx context.Context,
 	state ControllerState,
@@ -525,6 +536,42 @@ func productionController(
 	if err := connections.installClients(state); err != nil {
 		return ControllerServices{}, err
 	}
+	readers := newProductionReaders(state, connections, executable)
+	legacy := readers.legacyInstallation()
+	prior, priorErr := readers.priorPublished()
+	readers.published = publishedAs(prior, priorErr)
+	unavailable, err := readers.openInstallation(ctx)
+	if err != nil {
+		return ControllerServices{}, err
+	}
+	first, err := readers.assemble(ctx, unavailable)
+	if err != nil {
+		return ControllerServices{}, err
+	}
+	live := newControllerLive(first)
+	if legacy {
+		live.settle()
+		return live.load(), nil
+	}
+	go live.discover(ctx, func(call context.Context) (ControllerServices, error) {
+		return discoverController(call, state, connections, executable, publishedAs(prior, priorErr))
+	})
+	return live.load(), nil
+}
+
+// publishedAs is the published generation a pass of one open continues from.
+func publishedAs(id fleetinstall.DeploymentID, err error) func() (fleetinstall.DeploymentID, error) {
+	return func() (fleetinstall.DeploymentID, error) { return id, err }
+}
+
+// newProductionReaders binds a reader to the daemon state and the connections
+// it was given. Each generation gets its own reader, so no map a snapshot read
+// is ever written again.
+func newProductionReaders(
+	state ControllerState,
+	connections ProductionConnections,
+	executable func() (string, error),
+) *productionReaders {
 	readers := &productionReaders{
 		state:       state,
 		connections: connections,
@@ -540,18 +587,39 @@ func productionController(
 			return filepath.Dir(filepath.Dir(path)), nil
 		},
 	}
-	unavailable, err := readers.openInstallation(ctx)
+	return readers
+}
+
+// discoverController is one background discovery pass. It begins a fresh
+// generation with every peer and returns the services that generation supports.
+func discoverController(
+	ctx context.Context,
+	state ControllerState,
+	connections ProductionConnections,
+	executable func() (string, error),
+	published func() (fleetinstall.DeploymentID, error),
+) (ControllerServices, error) {
+	readers := newProductionReaders(state, connections, executable)
+	readers.published = published
+	readers.installedDefaults()
+	failures, err := readers.publishController(ctx)
 	if err != nil {
 		return ControllerServices{}, err
 	}
-	readers.sessions.lifetime = func() context.Context { return ctx }
-	connections = withServiceDefaults(readers, readers.connections)
+	return readers.assemble(ctx, failures)
+}
+
+// assemble builds the services one published generation supports. It returns
+// fresh maps and reads only this reader's generation.
+func (p *productionReaders) assemble(ctx context.Context, unavailable map[string]error) (ControllerServices, error) {
+	p.sessions.lifetime = func() context.Context { return ctx }
+	connections := withServiceDefaults(p, p.connections)
 	out, err := NewControllerServices(
 		ctx,
-		state,
+		p.state,
 		ControllerSources{
-			Readers:  readers.readers,
-			Register: readers.register,
+			Readers:  p.readers,
+			Register: p.register,
 			Tools:    connections.Tools,
 			Spot:     connections.Spot,
 		},
@@ -562,9 +630,9 @@ func productionController(
 	for key, failure := range unavailable {
 		out.Unavailable[key] = failure
 	}
-	out.connection = readers.connection
-	readers.fixed = out.Fixed
-	readers.builders = out.Tools
+	out.connection = p.connection
+	p.fixed = out.Fixed
+	p.builders = out.Tools
 	if connections.Channel == nil {
 		out.Unavailable["origin"] = errors.New("missing authenticated origin channels")
 	}
@@ -572,9 +640,9 @@ func productionController(
 		out.Unavailable["heartbeat"] = errors.New("missing fixed host heartbeat keeper")
 	}
 	if out.Spot != nil && connections.SpotObservation == nil {
-		readers.connections.SpotObservation = readers.observeSpot
+		p.connections.SpotObservation = p.observeSpot
 	}
-	readers.spot = SpotInstallation{
+	p.spot = SpotInstallation{
 		Ready:     out.spotReady,
 		Bootstrap: out.spotBootstrap, Serve: out.spotServe,
 		Provider:      out.Provider,
@@ -582,8 +650,8 @@ func productionController(
 		SSHExecutable: out.SSHExecutable,
 		Exchange:      out.SpotExchange,
 	}
-	out.proofApproval = readers.privateApproval
-	installProof(ctx, state, &out, connections)
+	out.proofApproval = p.privateApproval
+	installProof(ctx, p.state, &out, p.connections)
 	return out, nil
 }
 
@@ -602,22 +670,39 @@ func withServiceDefaults(readers *productionReaders, connections ProductionConne
 	return connections
 }
 
-func (p *productionReaders) openInstallation(ctx context.Context) (map[string]error, error) {
+// legacyInstallation reports the installation that predates generations: a
+// verified release record with no generation seal and no injected release.
+func (p *productionReaders) legacyInstallation() bool {
 	_, sealErr := os.Lstat(filepath.Join(p.root, "generation.json"))
 	_, legacyErr := os.Lstat(filepath.Join(p.root, "release.json"))
-	if p.connections.Release == nil && os.IsNotExist(sealErr) && legacyErr == nil {
-		if _, err := protectedRecord(p.root, "release.json", &p.accepted); err != nil {
-			return nil, fmt.Errorf("read verified fleet release: %w", err)
-		}
-		return map[string]error{}, nil
-	}
+	return p.connections.Release == nil && os.IsNotExist(sealErr) && legacyErr == nil
+}
+
+// installedDefaults binds the release and fixed-client seams a publishing
+// reader needs when the caller supplied none.
+func (p *productionReaders) installedDefaults() {
 	if p.connections.Release == nil {
 		p.connections.Release = fleetinstall.InstalledRelease
 	}
 	if p.connections.Register == nil {
 		p.connections.Register = p.fixedClient
 	}
-	return p.publishController(ctx)
+}
+
+// openInstallation publishes the verified controller and returns no failures.
+// Peers are discovered after it returns, so it reaches no peer.
+func (p *productionReaders) openInstallation(ctx context.Context) (map[string]error, error) {
+	if p.legacyInstallation() {
+		if _, err := protectedRecord(p.root, "release.json", &p.accepted); err != nil {
+			return nil, fmt.Errorf("read verified fleet release: %w", err)
+		}
+		return map[string]error{}, nil
+	}
+	p.installedDefaults()
+	if err := p.publishControllerOnly(ctx); err != nil {
+		return nil, err
+	}
+	return map[string]error{}, nil
 }
 
 // A remote node's file service is confined to its roots. Use its existing
