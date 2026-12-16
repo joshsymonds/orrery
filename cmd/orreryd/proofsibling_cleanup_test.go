@@ -26,6 +26,11 @@ type siblingPlacement struct {
 	hold     string
 	held     bool
 	key      proof.StageKey
+	// discovered counts inventory discoveries per obligation, and offered counts launches per obligation.
+	discovered map[string]int
+	offered    map[string]int
+	// drift, when set, changes the manifest discovered for that obligation, so a rediscovery would reserve anew.
+	drift string
 }
 
 func (f *siblingPlacement) Launch(
@@ -35,6 +40,9 @@ func (f *siblingPlacement) Launch(
 ) (*v1.ProofRecord_Attempt, error) {
 	f.key = a.Access.Stage
 	f.launched[w.Fence]++
+	for _, owner := range w.Owners {
+		f.offered[owner.Receiver.GetObligation()]++
+	}
 	if f.failNew != nil {
 		f.failing[w.Fence] = f.failNew
 	}
@@ -51,14 +59,43 @@ func (f *siblingPlacement) Clean(ctx context.Context, a proof.RunAuthority, w pr
 func (f *siblingPlacement) DiscoverStage(
 	ctx context.Context,
 	a proof.RunAuthority,
-	key proof.StageKey,
+	_ proof.StageKey,
 	in proof.InputRequest,
 ) (proof.ResolvedInputs, error) {
-	if f.hold != "" && !f.held && in.Receiver.GetObligation() == f.hold {
+	obligation := in.Receiver.GetObligation()
+	f.discovered[obligation]++
+	if f.hold != "" && !f.held && obligation == f.hold {
 		f.held = true
 		return proof.ResolvedInputs{}, proof.ErrUnavailable
 	}
-	return f.activationPlacement.DiscoverStage(ctx, a, key, in)
+	return f.Resolve(ctx, a, in)
+}
+
+// Resolve is the run's resolver as well as the discovery's. A drifted obligation resolves to a manifest that differs
+// from the one it reserved, so a rediscovery reserves and launches anew.
+func (f *siblingPlacement) Resolve(
+	ctx context.Context,
+	a proof.RunAuthority,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
+	resolved, err := f.activationPlacement.Resolve(ctx, a, in)
+	if err != nil || in.Receiver.GetObligation() != f.drift {
+		return resolved, err
+	}
+	m := resolved.Actual
+	m.Sources = append(slices.Clone(m.Sources), &v1.ProofRecord_Input{
+		Name:       "drifted source",
+		Identity:   m.Coverage.Basis,
+		Sha256:     "drifted",
+		Provenance: "isolated checkout",
+		State:      v1.ProofRecord_OUTCOME_SUCCEEDED,
+	})
+	digest, err := proof.ManifestDigest(m)
+	if err != nil {
+		return proof.ResolvedInputs{}, err
+	}
+	m.Digest = digest
+	return resolved, nil
 }
 
 // writerTaskGate registers a live task gate the way the writer does, with the reviewed obligations of two phases due.
@@ -124,8 +161,11 @@ scope = {required=true, phases=["check", "check-changed", "shared-input", "green
 		failing:             map[proof.Fence]error{},
 		failNew:             failure,
 		hold:                plan.Obligations[1],
+		discovered:          map[string]int{},
+		offered:             map[string]int{},
 	}
 	b.driver.Runs.Services.Executor = sibling
+	b.driver.Runs.Services.Resolver = sibling
 	b.driver.StageService = sibling
 	return b, gate, plan, sibling
 }
@@ -160,6 +200,54 @@ func TestTaskGateSiblingCleanupKeepsIndependentObligations(t *testing.T) {
 	}
 	if len(sibling.launched) != len(before)+1 {
 		t.Fatalf("held obligation did not progress: launches %v before %v", sibling.launched, before)
+	}
+}
+
+// A sibling whose cleanup failed stays attached to its reservation. Its obligation must not be discovered or offered
+// again, even when rediscovery would produce a different manifest and so a new reservation.
+func TestTaskGateSiblingCleanupDoesNotRediscoverAttachedObligation(t *testing.T) {
+	cleanup := enginehost.ProofCleanupError{Err: errors.New("clear holder timed out")}
+	b, gate, plan, sibling := writerTaskGate(t, cleanup)
+	firstPass(t, b, gate, plan)
+	attached := plan.Obligations[0]
+	if sibling.offered[attached] == 0 {
+		t.Fatalf("first pass did not launch %s: %v", attached, sibling.offered)
+	}
+	sibling.failNew = nil
+	sibling.drift = attached
+	sibling.discovered = map[string]int{}
+	sibling.offered = map[string]int{}
+	before := copyLaunches(sibling.launched)
+	err := continueTaskGate(t, b, sibling, plan)
+	var typed enginehost.ProofCleanupError
+	if !errors.As(err, &typed) {
+		t.Fatalf("sibling cleanup failure was not returned: %v", err)
+	}
+	if n, offers := sibling.discovered[attached], sibling.offered[attached]; n != 0 || offers != 0 {
+		t.Fatalf("attached %s was rediscovered %d times and offered %d times", attached, n, offers)
+	}
+	if len(sibling.launched) != len(before)+1 {
+		t.Fatalf("held obligation did not progress: launches %v before %v", sibling.launched, before)
+	}
+}
+
+// When the only obligation due is one still attached to a failed sibling, nothing independent remains. The drive
+// returns the cleanup failure without running the binding, so nothing is discovered or offered.
+func TestTaskGateSiblingCleanupWithNothingIndependentSkipsBinding(t *testing.T) {
+	cleanup := enginehost.ProofCleanupError{Err: errors.New("clear holder timed out")}
+	b, gate, plan, sibling := writerTaskGate(t, cleanup)
+	firstPass(t, b, gate, plan)
+	sibling.failNew = nil
+	sibling.discovered = map[string]int{}
+	sibling.offered = map[string]int{}
+	before := copyLaunches(sibling.launched)
+	err := continueTaskGateDue(t, b, sibling, plan, plan.Obligations[:1])
+	var typed enginehost.ProofCleanupError
+	if !errors.As(err, &typed) {
+		t.Fatalf("sibling cleanup failure was not returned: %v", err)
+	}
+	if len(sibling.discovered) != 0 || len(sibling.offered) != 0 || len(sibling.launched) != len(before) {
+		t.Fatalf("binding ran for an attached obligation: discovered %v, offered %v", sibling.discovered, sibling.offered)
 	}
 }
 
@@ -211,6 +299,18 @@ func continueTaskGate(
 	plan *enginehost.TaskProofPlan,
 ) error {
 	t.Helper()
+	return continueTaskGateDue(t, b, sibling, plan, plan.Obligations)
+}
+
+// continueTaskGateDue is continueTaskGate with the due obligations given.
+func continueTaskGateDue(
+	t *testing.T,
+	b *baselineFixture,
+	sibling *siblingPlacement,
+	plan *enginehost.TaskProofPlan,
+	due []string,
+) error {
+	t.Helper()
 	if sibling.key.Key() == "" {
 		t.Fatal("first pass launched nothing")
 	}
@@ -220,7 +320,7 @@ func continueTaskGate(
 	}
 	auth := plan.Authority
 	auth.Access.Stage = sibling.key
-	return b.productionStages.drive(t.Context(), auth, sibling.key, spec, plan.Binding, plan.Obligations)
+	return b.productionStages.drive(t.Context(), auth, sibling.key, spec, plan.Binding, due)
 }
 
 func copyLaunches(launched map[proof.Fence]int) map[proof.Fence]int {
