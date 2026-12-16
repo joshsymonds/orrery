@@ -128,7 +128,8 @@ func isoFixture(ctx context.Context, t *testing.T) isoCase {
 		Reporter: runtimeHash("reporter"), Selection: runtimeHash("selection"),
 		Request: ReviewedRequest{
 			RequestID: "request-a", AttemptID: "attempt-g",
-			Message: &fleetv1.FleetRequest{RequestId: "request-a"}, Recipe: []byte(isoRecipe),
+			Message: &fleetv1.FleetRequest{RequestId: "request-a", Argv: []string{"reporter"}},
+				Recipe: []byte(isoRecipe),
 		},
 		Tool: ReviewedTool{Entry: cfg.Entry, LockSHA256: cfg.LockSHA256, ClosureSHA256: cfg.ClosureSHA256},
 		Outputs: []ReviewedOutput{
@@ -260,7 +261,12 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 				rc.installed.Workspace.Plan.Manifest.Argv = []string{"./reporter"}
 				runtimeSeal(t, rc.installed.Workspace.Plan)
 			},
-			"supplied-prefix-as-program": func(t *testing.T, rc *isoCase) {
+			"argv-widened-beyond-message": func(t *testing.T, rc *isoCase) {
+					t.Helper()
+					rc.installed.Workspace.Plan.Manifest.Argv = []string{"reporter", "--write-anywhere"}
+					runtimeSeal(t, rc.installed.Workspace.Plan)
+				},
+				"supplied-prefix-as-program": func(t *testing.T, rc *isoCase) {
 				t.Helper()
 				rc.installed.Workspace.Plan.Manifest.Argv = []string{"/bin/sh", "-c", "exec reporter"}
 				runtimeSeal(t, rc.installed.Workspace.Plan)

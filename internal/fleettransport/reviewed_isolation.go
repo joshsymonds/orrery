@@ -70,6 +70,10 @@ func verifyReviewed(fence *wire.Fence, installed Installed, env Environment, att
 	if !sameTool(env, manifest, binding.Tool) {
 		return ErrReviewed
 	}
+	// The launched argv is exactly the authenticated message argv, never a superset.
+	if !slices.Equal(manifest.GetArgv(), binding.Request.Message.GetArgv()) {
+		return ErrReviewedSubstitution
+	}
 	return checkReviewedArgv(manifest.GetArgv())
 }
 
