@@ -10,7 +10,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
 
@@ -52,7 +51,7 @@ func newReviewedOwnerCase(t *testing.T, kit paperKit) *reviewedOwnerCase {
 	grant := p.exec.Grant
 	source, err := reviewedSourceOf(ordinary.Manifest)
 	p.check(err)
-	var outputs []ReviewedOutput
+	outputs := make([]ReviewedOutput, 0, len(ordinary.Manifest.GetOutputs().GetOutputs()))
 	for i, out := range ordinary.Manifest.GetOutputs().GetOutputs() {
 		outputs = append(outputs, ReviewedOutput{
 			Path:     out.GetPath(),
@@ -74,7 +73,7 @@ func newReviewedOwnerCase(t *testing.T, kit paperKit) *reviewedOwnerCase {
 		Request: ReviewedRequest{
 			RequestID: grant.Request.GetRequestId(),
 			AttemptID: grant.Attempt.GetRecordId(),
-			Message:   proto.Clone(grant.Request).(*fleetv1.FleetRequest),
+			Message:   proto.CloneOf(grant.Request),
 			Recipe:    reviewedRecipe(),
 		},
 		Tool:    ReviewedTool{Entry: tool.Entry, LockSHA256: tool.LockSHA256, ClosureSHA256: tool.ClosureSHA256},
