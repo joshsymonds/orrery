@@ -2450,6 +2450,8 @@ CREATE INDEX proof_runs_recovery ON proof_runs(
 );
 CREATE INDEX proof_run_events_generation ON proof_run_events(work_id, generation, write_seq);
 CREATE INDEX host_inbox_host_kind_id ON host_inbox (host, kind, id);
+CREATE INDEX host_inbox_host_kind_follow_untaken ON host_inbox (host, kind, follow)
+    WHERE taken IS NULL AND settled IS NULL;
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -2607,6 +2609,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (237,25
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (238,252,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (239,253,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (240,254,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (25,24,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (26,25,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (27,26,1);
