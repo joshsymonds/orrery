@@ -96,6 +96,33 @@ func cutoverFixture(t *testing.T) (FleetCutoverConfig, *cutoverRecovery) {
 	return FleetCutoverConfig{Controller: lab.cfg, Owner: &cutoverOwner{}, Factories: factories}, r
 }
 
+// TestFleetR9_CutoverCarriesReviewedPorts proves the config's reviewed ports reach the adapters every consumer copies, and that
+// the copied callbacks are the composition's own, not zero values or a rebuilt set.
+func TestFleetR9_CutoverCarriesReviewedPorts(t *testing.T) {
+	cfg, _ := cutoverFixture(t)
+	sentinel := errors.New("composition reviewed source")
+	cfg.Reviewed = ReviewedPorts{Reopen: func(context.Context, ReviewedSelector) (ReviewedReservation, error) {
+		return ReviewedReservation{}, sentinel
+	}}
+	var carried ReviewedPorts
+	completion := cfg.Factories.Completion
+	cfg.Factories.Completion = func(ctx context.Context, ports FleetAdapters, broker *grants.Broker) (FleetRecovery, error) {
+		carried = ports.Reviewed
+		return completion(ctx, ports, broker)
+	}
+	controller, err := OpenFleetCutover(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	if carried.Reopen == nil {
+		t.Fatal("reviewed ports were not carried to the fleet adapters")
+	}
+	if _, err = carried.Reopen(t.Context(), ReviewedSelector{}); !errors.Is(err, sentinel) {
+		t.Fatalf("carried reviewed ports are not the configured ones: %v", err)
+	}
+}
+
 func TestFleetR9_CutoverPorts(t *testing.T) {
 	t.Run("incomplete-authority", func(t *testing.T) {
 		cfg, recovery := cutoverFixture(t)
