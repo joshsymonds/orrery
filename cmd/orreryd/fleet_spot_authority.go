@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -35,6 +36,12 @@ type spotAuthority struct {
 	slot      fleet.CapacitySlot
 	inventory fleet.InventoryReader
 	budget    float64
+	// measure is the pinned, equipment-only probe of a launched guest's
+	// machine, and workers supplies the inventory for that measured machine.
+	// Both are set together by a caller that can reach the guest. Otherwise the
+	// journal's own worker binding is corroborated as before.
+	measure func(context.Context, fleetinstall.PremeasureIdentity) (coldOrigin, error)
+	workers func(fleet.Authority) fleet.InventoryReader
 }
 
 const (
@@ -288,15 +295,93 @@ func (a spotAuthority) ObserveCapacity(
 		head.Pending != nil && head.Pending.Action == fleet.CapacityRetire {
 		return obs, nil
 	}
-	return a.bindWorker(ctx, obs, box)
+	if head.Target.Machine == nil && head.Pending != nil && a.measure != nil && a.workers != nil {
+		return a.measureWorker(ctx, head, id, obs, box)
+	}
+	return a.bindWorker(ctx, obs, box, a.inventory)
+}
+
+// measureWorker names the launched guest from the correlated box, because the
+// pending launch's own observation is the only place its identity exists before
+// a machine is known. Ownership then waits for a pinned measurement that agrees
+// twice and for the journal, operation and fresh sample to show the same guest
+// afterwards. Any doubt holds the occupant as uncertain.
+func (a spotAuthority) measureWorker(
+	ctx context.Context,
+	head fleet.CapacitySnapshot,
+	id string,
+	obs fleet.CapacityObservation,
+	box spotBox,
+) (fleet.CapacityObservation, error) {
+	obs.Target.Region, obs.Target.ProviderID, obs.Target.Name = box.Region, box.Instance, box.Name
+	held := func() (fleet.CapacityObservation, error) {
+		obs.Provider.Uncertain = true
+		return obs, nil
+	}
+	identity := fleetinstall.PremeasureIdentity{
+		Slot:            string(a.slot),
+		Class:           a.Class.Name,
+		Launcher:        a.Class.Launcher,
+		JournalRevision: head.Revision,
+		Generation:      head.Target.Generation,
+		LaunchOperation: id,
+		Region:          box.Region,
+		Instance:        box.Instance,
+		Name:            box.Name,
+	}
+	if !identity.Valid() {
+		return held()
+	}
+	first, err := a.measure(ctx, identity)
+	if err != nil || first.Incarnation != box.Region+"/"+box.Instance {
+		return held()
+	}
+	second, err := a.measure(ctx, identity)
+	if err != nil || second != first || !a.stillLaunched(ctx, head, id, box) {
+		return held()
+	}
+	worker := fleet.Authority{
+		Name:          box.Name,
+		Machine:       &fleetv1.FleetMachine{MachineId: first.Machine, Incarnation: first.Incarnation},
+		Worker:        true,
+		LaunchedClass: a.Class.Name,
+	}
+	return a.bindWorker(ctx, obs, box, a.workers(worker))
+}
+
+// stillLaunched rechecks, after a probe, that the journal head has not moved,
+// the same operation still covers the launch, and a fresh sample shows exactly
+// the one correlated guest. A probe is evidence only for that unchanged guest.
+func (a spotAuthority) stillLaunched(ctx context.Context, head fleet.CapacitySnapshot, id string, box spotBox) bool {
+	history, err := a.Journal.ReadCapacity(ctx, a.slot)
+	if err != nil || len(history.Entries) == 0 || history.Entries[len(history.Entries)-1].After.Revision != head.Revision {
+		return false
+	}
+	attempts, covered, err := a.coverage(ctx, head)
+	if err != nil || covered != id {
+		return false
+	}
+	sample, _, err := a.sample(ctx)
+	if err != nil {
+		return false
+	}
+	live := 0
+	for _, candidate := range sample.Boxes {
+		if candidate.State != phaseTerminated {
+			live++
+		}
+	}
+	again, ok := sample.correlate(attempts)
+	return ok && live == 1 && again == box
 }
 
 func (a spotAuthority) bindWorker(
 	ctx context.Context,
 	obs fleet.CapacityObservation,
 	box spotBox,
+	inventory fleet.InventoryReader,
 ) (fleet.CapacityObservation, error) {
-	inv, err := a.inventory.ReadInventory(ctx, fleet.Facts{AsOf: a.Now(), Providers: []fleet.Provider{obs.Provider}})
+	inv, err := inventory.ReadInventory(ctx, fleet.Facts{AsOf: a.Now(), Providers: []fleet.Provider{obs.Provider}})
 	if err != nil {
 		return fleet.CapacityObservation{}, fleet.ErrCapacityUnavailable
 	}
