@@ -61,6 +61,7 @@ func TestFleetR9_CleanupReviewedEntries(t *testing.T) {
 
 	refusals := map[string]func(t *testing.T, path string){
 		"symlinked-seal": func(t *testing.T, path string) {
+			t.Helper()
 			target := filepath.Join(t.TempDir(), "elsewhere")
 			if err := os.WriteFile(target, []byte("outside"), 0o600); err != nil {
 				t.Fatal(err)
@@ -71,17 +72,20 @@ func TestFleetR9_CleanupReviewedEntries(t *testing.T) {
 			}
 		},
 		"hard-linked-sink": func(t *testing.T, path string) {
+			t.Helper()
 			outside := filepath.Join(t.TempDir(), "alias")
 			if err := os.Link(filepath.Join(path, reviewedSinkFile), outside); err != nil {
 				t.Fatal(err)
 			}
 		},
 		"unknown-entry-beside-sink": func(t *testing.T, path string) {
+			t.Helper()
 			if err := os.WriteFile(filepath.Join(path, "unexpected"), []byte("x"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		},
 		"sink-replaced-by-directory": func(t *testing.T, path string) {
+			t.Helper()
 			mustRemove(t, filepath.Join(path, reviewedSinkFile))
 			if err := os.Mkdir(filepath.Join(path, reviewedSinkFile), 0o700); err != nil {
 				t.Fatal(err)

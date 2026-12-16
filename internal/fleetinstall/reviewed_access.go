@@ -95,7 +95,8 @@ func (r ReviewedSources) permission(
 	if err != nil {
 		return fleettransport.ReviewedPermission{}, nil, err
 	}
-	if err := bindLive(projection, grant, route, access); err != nil {
+	err = bindLive(projection, grant, route, access)
+	if err != nil {
 		return fleettransport.ReviewedPermission{}, nil, err
 	}
 	transfer, err := r.Transfers.Verify(ctx, approval.Transfer)

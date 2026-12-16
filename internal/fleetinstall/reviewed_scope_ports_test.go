@@ -20,7 +20,9 @@ import (
 // reviewedScopeFixture builds one approved reviewed projection over the real
 // transfer fixture. The journal and the derivation return bytes the destination
 // computes itself; the incoming projection never supplies them.
-func reviewedScopeFixture(t *testing.T) (fi.ReviewedScope, fi.ReviewedScopeVerifier, fi.TransferVerifier, []byte, []byte) {
+func reviewedScopeFixture(
+	t *testing.T,
+) (fi.ReviewedScope, fi.ReviewedScopeVerifier, fi.TransferVerifier, []byte, []byte) {
 	t.Helper()
 	o, tv, _, _ := transferFixture(t)
 	grant, _, err := tv.Scope.Journal(t.Context(), ft.Key{})
@@ -78,6 +80,7 @@ func TestFleetR9_ReviewedScopePorts(t *testing.T) {
 }
 
 func reviewedCanonical(t *testing.T) {
+	t.Helper()
 	scope, verifier, tv, data, transferData := reviewedScopeFixture(t)
 	decoded, err := fi.DecodeReviewedScope(data)
 	if err != nil {
@@ -150,6 +153,7 @@ func reviewedCanonical(t *testing.T) {
 }
 
 func reviewedMutations(t *testing.T) {
+	t.Helper()
 	scope, verifier, _, data, _ := reviewedScopeFixture(t)
 	refused := map[string]func(*fi.ReviewedScope){
 		"protocol":         func(r *fi.ReviewedScope) { r.Protocol = fi.ScopeProtocol },
@@ -198,7 +202,8 @@ func reviewedMutations(t *testing.T) {
 			t.Fatalf("%s: independent derivation accepted a changed projection: %v", name, err)
 		}
 	}
-	if _, err := verifier.Verify(t.Context(), bytes.Replace(data, []byte("deploy-7"), []byte("deploy-9"), 1)); err == nil {
+	tampered := bytes.Replace(data, []byte("deploy-7"), []byte("deploy-9"), 1)
+	if _, err := verifier.Verify(t.Context(), tampered); err == nil {
 		t.Fatal("accepted changed bytes")
 	}
 	// A command the journal does not hold is structurally valid but never verified.
@@ -214,6 +219,7 @@ func reviewedMutations(t *testing.T) {
 }
 
 func reviewedPrivacy(t *testing.T) {
+	t.Helper()
 	_, _, _, data, _ := reviewedScopeFixture(t)
 	for _, private := range []string{"private-", "/private", "secret", "Redactions", "Limits", "Catalog", "Checkout", "/nix/store", "/home"} {
 		if bytes.Contains(data, []byte(private)) {
@@ -223,6 +229,7 @@ func reviewedPrivacy(t *testing.T) {
 }
 
 func reviewedAbsent(t *testing.T) {
+	t.Helper()
 	_, verifier, _, data, _ := reviewedScopeFixture(t)
 	if _, err := (fi.ReviewedScopeVerifier{}).Verify(t.Context(), data); !errors.Is(err, fi.ErrApprovalAbsent) {
 		t.Fatalf("zero verifier: %v", err)

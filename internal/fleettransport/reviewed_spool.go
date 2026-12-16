@@ -3,6 +3,7 @@ package fleettransport
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -48,11 +49,39 @@ func openReviewedSink(dir string, limit int64) (*reviewedSink, error) {
 	if err != nil || info.Mode().Perm()&0o077 != 0 {
 		return nil, errIsolation
 	}
-	file, err := os.OpenFile(filepath.Join(dir, reviewedSinkFile), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	file, err := openInRoot(dir, reviewedSinkFile, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, errIsolation
 	}
 	return &reviewedSink{dir: dir, file: file, limit: limit}, nil
+}
+
+// openInRoot opens name inside dir through an os.Root, so a symlink that leads
+// out of dir is refused. The root is closed here; the file outlives it.
+func openInRoot(dir, name string, flag int, perm fs.FileMode) (*os.File, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	file, err := root.OpenFile(name, flag, perm)
+	if err != nil {
+		return nil, errors.Join(err, root.Close())
+	}
+	if err := root.Close(); err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return file, nil
+}
+
+// readInRoot reads name inside dir through an os.Root, refusing any symlink
+// that leads out of dir.
+func readInRoot(dir, name string) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	data, err := root.ReadFile(name)
+	return data, errors.Join(err, root.Close())
 }
 
 // Write appends to the private file. Bytes past the limit are refused before
@@ -63,22 +92,37 @@ func (s *reviewedSink) Write(p []byte) (int, error) {
 	}
 	n, err := s.file.Write(p)
 	s.size += int64(n)
-	return n, err
+	if err != nil {
+		return n, fmt.Errorf("write reviewed result: %w", err)
+	}
+	return n, nil
 }
 
 // result returns the bytes written so far, read through the open descriptor.
 func (s *reviewedSink) result() ([]byte, error) {
-	return io.ReadAll(io.NewSectionReader(s.file, 0, s.size))
+	data, err := io.ReadAll(io.NewSectionReader(s.file, 0, s.size))
+	if err != nil {
+		return nil, fmt.Errorf("read reviewed result: %w", err)
+	}
+	return data, nil
 }
 
 // Close drops the handle. The file stays until fenced cleanup removes the directory.
 func (s *reviewedSink) Close() error {
-	return s.file.Close()
+	if err := s.file.Close(); err != nil {
+		return fmt.Errorf("close reviewed result: %w", err)
+	}
+	return nil
 }
 
 // finishReviewed makes the result durable, verifies every output with the
 // approved layout and limits, and seals their digests before returning.
-func finishReviewed(installed Installed, binding *ReviewedBinding, sink *reviewedSink, secrets [][]byte) (map[string][]byte, error) {
+func finishReviewed(
+	installed Installed,
+	binding *ReviewedBinding,
+	sink *reviewedSink,
+	secrets [][]byte,
+) (map[string][]byte, error) {
 	result, err := sink.result()
 	if err != nil {
 		return nil, errReturn
@@ -90,7 +134,7 @@ func finishReviewed(installed Installed, binding *ReviewedBinding, sink *reviewe
 	if err != nil {
 		return nil, err
 	}
-	if err = writeReviewedSeal(sink.dir, digestOutputs(files)); err != nil {
+	if err := writeReviewedSeal(sink.dir, digestOutputs(files)); err != nil {
 		return nil, err
 	}
 	return files, nil
@@ -103,7 +147,7 @@ func reopenReviewed(installed Installed, binding *ReviewedBinding, dir string, s
 	if err != nil {
 		return nil, err
 	}
-	result, err := os.ReadFile(filepath.Join(dir, reviewedSinkFile))
+	result, err := readInRoot(dir, reviewedSinkFile)
 	if err != nil {
 		return nil, errReturn
 	}
@@ -147,20 +191,30 @@ func writeReviewedSeal(dir string, outputs map[string]sealDigest) error {
 // publishDurable writes name beside its temporary file, fsyncs it, renames it
 // into place, and fsyncs the directory so the publication survives a crash.
 func publishDurable(dir, name string, data []byte) error {
-	tmp := filepath.Join(dir, name+".tmp")
-	file, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return errReturn
+	}
+	return errors.Join(writeDurable(root, name, data), root.Close())
+}
+
+// writeDurable is publishDurable inside an open root, so the temporary file,
+// the rename and the directory fsync all stay within the sink directory.
+func writeDurable(root *os.Root, name string, data []byte) error {
+	tmp := name + ".tmp"
+	file, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return errReturn
 	}
 	_, err = file.Write(data)
 	err = errors.Join(err, file.Sync(), file.Close())
 	if err == nil {
-		err = os.Rename(tmp, filepath.Join(dir, name))
+		err = root.Rename(tmp, name)
 	}
 	if err != nil {
-		return errors.Join(errReturn, os.Remove(tmp))
+		return errors.Join(errReturn, root.Remove(tmp))
 	}
-	parent, err := os.Open(dir)
+	parent, err := root.Open(".")
 	if err != nil {
 		return errReturn
 	}
@@ -173,7 +227,7 @@ func readReviewedSeal(dir string) (sealRecord, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return sealRecord{}, errReturn
 	}
-	data, err := os.ReadFile(filepath.Join(dir, reviewedSealFile))
+	data, err := readInRoot(dir, reviewedSealFile)
 	if err != nil {
 		return sealRecord{}, errReturn
 	}

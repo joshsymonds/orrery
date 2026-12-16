@@ -111,7 +111,8 @@ func TestFleetR9_ReviewedFixed(t *testing.T) {
 	})
 
 	t.Run("absent-approval-source-refused", func(t *testing.T) {
-		if _, err := apply(fi.ReviewedSources{Scope: verifier, Transfers: tv}, grant, route, base); !errors.Is(err, fi.ErrApprovalAbsent) {
+		_, err := apply(fi.ReviewedSources{Scope: verifier, Transfers: tv}, grant, route, base)
+		if !errors.Is(err, fi.ErrApprovalAbsent) {
 			t.Fatalf("approval verified without a source: %v", err)
 		}
 	})
@@ -122,7 +123,8 @@ func TestFleetR9_ReviewedFixed(t *testing.T) {
 		if _, err := apply(sources(nil, verifier), grant, route, preset); !errors.Is(err, ft.ErrReviewedPermission) {
 			t.Fatalf("ordinary approval accepted a site permission: %v", err)
 		}
-		if _, err := apply(sources(matching, verifier), grant, route, preset); !errors.Is(err, ft.ErrReviewedPermission) {
+		_, err := apply(sources(matching, verifier), grant, route, preset)
+		if !errors.Is(err, ft.ErrReviewedPermission) {
 			t.Fatalf("site permission replaced the verified one: %v", err)
 		}
 	})
@@ -171,7 +173,8 @@ func TestFleetR9_ReviewedFixed(t *testing.T) {
 	})
 
 	t.Run("absent-verifier-refused", func(t *testing.T) {
-		if _, err := apply(sources(matching, fi.ReviewedScopeVerifier{}), grant, route, base); !errors.Is(err, fi.ErrApprovalAbsent) {
+		_, err := apply(sources(matching, fi.ReviewedScopeVerifier{}), grant, route, base)
+		if !errors.Is(err, fi.ErrApprovalAbsent) {
 			t.Fatalf("approval verified without sources: %v", err)
 		}
 	})

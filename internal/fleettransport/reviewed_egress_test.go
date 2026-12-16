@@ -2,7 +2,9 @@ package fleettransport
 
 import (
 	"bytes"
+	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -16,9 +18,9 @@ import (
 // names both approved outputs, so the production spool will accept it. The
 // policy carries the approved binding, its independent permission and the
 // redactions under test.
-func reviewedSpoolCase(t *testing.T, redactions [][]byte) (isoCase, Workspace) {
+func reviewedSpoolCase(ctx context.Context, t *testing.T, redactions [][]byte) (isoCase, Workspace) {
 	t.Helper()
-	rc := isoFixture(t.Context(), t)
+	rc := isoFixture(ctx, t)
 	manifest := rc.installed.Workspace.Plan.Manifest
 	manifest.Pins.CodeRevision = &fleetv1.FleetRevision{Commit: "source"}
 	manifest.Outputs = &wire.OutputPolicy{
@@ -49,9 +51,8 @@ func reviewedSpoolCase(t *testing.T, redactions [][]byte) (isoCase, Workspace) {
 
 // reviewedRun launches the approved reporter with the spool's own private
 // sink as its stdout and its diagnostics stream as stderr, then waits for it.
-func reviewedRun(t *testing.T, rc isoCase, spool Spool) (Scope, Observation) {
+func reviewedRun(ctx context.Context, t *testing.T, rc isoCase, spool Spool) (Scope, Observation) {
 	t.Helper()
-	ctx := t.Context()
 	streams := spool.Streams()
 	scope, err := rc.runner.Reserve(ctx, rc.installed.Workspace.Plan.Fence)
 	isoMust(t, err)
@@ -65,12 +66,19 @@ func reviewedRun(t *testing.T, rc isoCase, spool Spool) (Scope, Observation) {
 }
 
 // reviewedCollect reads one returned blob through the production Collect.
-func reviewedCollect(t *testing.T, spool Spool, scope Scope, receipt *wire.Receipt, sha string) []byte {
+func reviewedCollect(
+	ctx context.Context,
+	t *testing.T,
+	spool Spool,
+	scope Scope,
+	receipt *wire.Receipt,
+	sha string,
+) []byte {
 	t.Helper()
 	digest, err := ReceiptSHA256(scope.Fence, receipt)
 	isoMust(t, err)
 	var out bytes.Buffer
-	err = spool.Collect(t.Context(), &wire.Collect{ReceiptSha256: digest, Sha256: sha}, func(c *wire.Chunk) error {
+	err = spool.Collect(ctx, &wire.Collect{ReceiptSha256: digest, Sha256: sha}, func(c *wire.Chunk) error {
 		out.Write(c.Data)
 		return nil
 	})
@@ -103,11 +111,11 @@ func TestFleetR9_ReviewedEgress(t *testing.T) {
 	ctx := t.Context()
 
 	t.Run("valid-return-through-real-spool", func(t *testing.T) {
-		rc, ws := reviewedSpoolCase(t, nil)
+		rc, ws := reviewedSpoolCase(ctx, t, nil)
 		root := reviewedRoot(t)
 		spool, err := NewEgress().Open(ctx, ws, root)
 		isoMust(t, err)
-		scope, obs := reviewedRun(t, rc, spool)
+		scope, obs := reviewedRun(ctx, t, rc, spool)
 		receipt, err := spool.Finish(ctx, rc.installed, obs)
 		isoMust(t, err)
 		if len(receipt.Artifacts) != 3 {
@@ -121,11 +129,13 @@ func TestFleetR9_ReviewedEgress(t *testing.T) {
 			byPath[artifact.Output.GetPath()] = artifact
 		}
 		result := byPath["out/result.json"]
-		if result == nil || string(reviewedCollect(t, spool, scope, receipt, result.Evidence.Sha256)) != isoRecipeAt {
+		if result == nil ||
+			string(reviewedCollect(ctx, t, spool, scope, receipt, result.Evidence.Sha256)) != isoRecipeAt {
 			t.Fatalf("returned result is not the sealed reporter output")
 		}
 		member := byPath["out/member.txt"]
-		if member == nil || string(reviewedCollect(t, spool, scope, receipt, member.Evidence.Sha256)) != "member-bytes" {
+		if member == nil ||
+			string(reviewedCollect(ctx, t, spool, scope, receipt, member.Evidence.Sha256)) != "member-bytes" {
 			t.Fatalf("returned member is not the sealed reporter output")
 		}
 		isoMust(t, spool.Close())
@@ -137,29 +147,29 @@ func TestFleetR9_ReviewedEgress(t *testing.T) {
 		if !proto.Equal(again, receipt) {
 			t.Fatal("reopened spool sealed a different receipt")
 		}
-		if string(reviewedCollect(t, reopened, scope, again, result.Evidence.Sha256)) != isoRecipeAt {
+		if string(reviewedCollect(ctx, t, reopened, scope, again, result.Evidence.Sha256)) != isoRecipeAt {
 			t.Fatal("reopened spool does not return the sealed result")
 		}
 		isoMust(t, reopened.Close())
 	})
 
 	t.Run("secret-output-refused-on-finish", func(t *testing.T) {
-		rc, ws := reviewedSpoolCase(t, [][]byte{[]byte("member-bytes")})
+		rc, ws := reviewedSpoolCase(ctx, t, [][]byte{[]byte("member-bytes")})
 		spool, err := NewEgress().Open(ctx, ws, reviewedRoot(t))
 		isoMust(t, err)
 		defer spool.Close()
-		_, obs := reviewedRun(t, rc, spool)
+		_, obs := reviewedRun(ctx, t, rc, spool)
 		if receipt, err := spool.Finish(ctx, rc.installed, obs); err == nil {
 			t.Fatalf("secret-bearing output was returned: %v", receipt)
 		}
 	})
 
 	t.Run("secret-output-refused-on-reopen", func(t *testing.T) {
-		rc, ws := reviewedSpoolCase(t, nil)
+		rc, ws := reviewedSpoolCase(ctx, t, nil)
 		root := reviewedRoot(t)
 		spool, err := NewEgress().Open(ctx, ws, root)
 		isoMust(t, err)
-		_, obs := reviewedRun(t, rc, spool)
+		_, obs := reviewedRun(ctx, t, rc, spool)
 		_, err = spool.Finish(ctx, rc.installed, obs)
 		isoMust(t, err)
 		isoMust(t, spool.Close())
@@ -170,6 +180,37 @@ func TestFleetR9_ReviewedEgress(t *testing.T) {
 		if reopened, err := NewEgress().Open(ctx, ws, root); err == nil {
 			isoMust(t, reopened.Close())
 			t.Fatal("reopened spool returned a secret-bearing output")
+		}
+	})
+
+	t.Run("symlinked-result-refused-on-reopen", func(t *testing.T) {
+		rc, ws := reviewedSpoolCase(ctx, t, nil)
+		root := reviewedRoot(t)
+		spool, err := NewEgress().Open(ctx, ws, root)
+		isoMust(t, err)
+		_, obs := reviewedRun(ctx, t, rc, spool)
+		_, err = spool.Finish(ctx, rc.installed, obs)
+		isoMust(t, err)
+		isoMust(t, spool.Close())
+
+		names, err := readDirNames(root)
+		isoMust(t, err)
+		if len(names) != 1 {
+			t.Fatalf("sealed attempt storage: %v", names)
+		}
+		dir := filepath.Join(root, names[0])
+		sink := filepath.Join(dir, reviewedSinkFile)
+		if _, err := reopenReviewed(rc.installed, rc.binding, dir, nil); err != nil {
+			t.Fatalf("untampered sealed sink refused: %v", err)
+		}
+		data, err := os.ReadFile(sink)
+		isoMust(t, err)
+		outside := filepath.Join(t.TempDir(), "result")
+		isoMust(t, os.WriteFile(outside, data, 0o600))
+		isoMust(t, os.Remove(sink))
+		isoMust(t, os.Symlink(outside, sink))
+		if files, err := reopenReviewed(rc.installed, rc.binding, dir, nil); err == nil {
+			t.Fatalf("reopen followed a symlinked result out of its sink: %v", files)
 		}
 	})
 
@@ -198,7 +239,7 @@ func TestFleetR9_ReviewedEgress(t *testing.T) {
 		}
 		for name, mutate := range cases {
 			t.Run(name, func(t *testing.T) {
-				rc, ws := reviewedSpoolCase(t, nil)
+				rc, ws := reviewedSpoolCase(ctx, t, nil)
 				mutate(t, &rc, &ws)
 				root := reviewedRoot(t)
 				if spool, err := NewEgress().Open(ctx, ws, root); err == nil {
