@@ -167,6 +167,10 @@ func (c *gateCourse) invocation(grant string) FleetInvocation {
 	if run.work.original != nil {
 		inv.Reproduces = run.work.original.ID
 	}
+	if run.work.proof != nil {
+		// A proof-owned occurrence names the request its reserved ledger row records, the one the selector carries.
+		inv.proofRequest = run.work.proof.work.WardenRequest
+	}
 	switch work := run.work; {
 	case work.command != nil:
 		inv.Step, inv.Arrived = work.command.Caller, work.command.Created
