@@ -273,12 +273,16 @@ func localPolicy(in Intent, access Access) bool {
 	return localToolPolicy(in, access)
 }
 
-// localPreparationPolicy admits a preparation plan only when it is never reviewed: no descriptor, binding or
-// permission.
+// localPreparationPolicy admits a preparation plan with no descriptor. Ordinary work carries no reviewed
+// pair at all. Reviewed work is admitted only through admittedPreparation: the Site's exact permission, the
+// approved binding for this grant and attempt, and the build input reproducing this preparation.
 func localPreparationPolicy(in Intent, access Access) bool {
 	manifest := in.Plan.Manifest
-	if manifest.GetReviewed() != nil || access.Reviewed != nil || access.Policy.Reviewed != nil ||
-		access.Policy.ReviewedPermission != nil {
+	if manifest.GetReviewed() != nil {
+		return false
+	}
+	reviewed := access.Reviewed != nil || access.Policy.Reviewed != nil || access.Policy.ReviewedPermission != nil
+	if reviewed && !admittedPreparation(in, access) {
 		return false
 	}
 	plan, planErr := PreparationPlan(in.Grant, access.Policy.BuildInput)
