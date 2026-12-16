@@ -368,9 +368,10 @@ class UsageDroidBandTest {
         serveInbox()
         serveUsage()
         launch()
-        awaitNode(hasText(SPEND_LINE))
+        awaitNode(hasTestTag(USAGE_BAND_TAG))
 
         composeRule.onNodeWithTag(USAGE_BAND_TAG).performClick()
+        awaitNode(hasText(SPEND_LINE))
         awaitNode(hasTestTag(USAGE_SHEET_ACCOUNTS_TAG))
         composeRule.onNodeWithTag(USAGE_SHEET_ACCOUNTS_TAG).performClick()
 

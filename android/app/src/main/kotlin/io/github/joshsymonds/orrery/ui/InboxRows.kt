@@ -201,7 +201,7 @@ private fun ConvoLine(
                 style = OrreryTokens.Type.body.copy(
                     fontWeight = if (unseen) OrreryTokens.Font.Weight.bold else OrreryTokens.Font.Weight.regular,
                 ),
-                color = if (unseen) OrreryTokens.Ink.one else OrreryTokens.Ink.two,
+                color = LocalWorkspace.current?.tabs?.find { it.target == pane.destination }?.color ?: if (unseen) OrreryTokens.Ink.one else OrreryTokens.Ink.two,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

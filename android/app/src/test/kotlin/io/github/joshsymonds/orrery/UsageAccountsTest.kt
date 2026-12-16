@@ -315,7 +315,7 @@ class UsageAccountsTest {
                     val windowTag = quotaWindowTag(surface, row.identity, window.key.claim)
                     expectedTags += windowTag
                     val view = card.tree().single { it.tag == windowTag }
-                    val windowWords = listOfNotNull(window.label, window.percent?.let { "$it%" }, window.note())
+                    val windowWords = listOfNotNull(if (window.key.claim == "7d_oi") "Fable" else window.label, window.percent?.let { "$it%" }, window.note())
                     assertEquals("$here $windowTag", windowWords, view.texts)
                     cardWords += windowWords
                     val meters = view.tree().mapNotNull { it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current }
@@ -350,7 +350,7 @@ class UsageAccountsTest {
             is QuotaReset.Remaining -> add("Resets in ${time(remaining.seconds)}")
         }
         status?.let { add(it) }
-        limited?.let { add(if (it) "Limited" else "Not limited") }
+        if (limited == true) add("Limited")
     }.joinToString(" · ")
 
     @Test
@@ -449,7 +449,7 @@ class UsageAccountsTest {
                             assertTrue(tag, value.left >= 0.dp && value.right <= 320.dp)
                             continue
                         }
-                        val label = visible(window.label)
+                        val label = visible(if (window.key.claim == "7d_oi") "Fable" else window.label)
                         val percent = visible("${window.percent}%")
                         assertTrue(tag, label.left >= 0.dp && label.right <= percent.left && percent.right <= 320.dp)
                         val note = visible(window.note())

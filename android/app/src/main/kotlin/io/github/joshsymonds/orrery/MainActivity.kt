@@ -55,6 +55,10 @@ import io.github.joshsymonds.orrery.push.PushNotifier
 import io.github.joshsymonds.orrery.push.PushSetup
 import io.github.joshsymonds.orrery.push.ackAlertSeen
 import io.github.joshsymonds.orrery.ui.AccountsScreen
+import io.github.joshsymonds.orrery.ui.TreeView
+import io.github.joshsymonds.orrery.ui.Destination
+import io.github.joshsymonds.orrery.ui.Workspace
+import io.github.joshsymonds.orrery.ui.WorkspaceBook
 import io.github.joshsymonds.orrery.ui.AskedQuestion
 import io.github.joshsymonds.orrery.ui.ContractScreen
 import io.github.joshsymonds.orrery.ui.DesignLanding
@@ -144,6 +148,11 @@ class MainActivity : ComponentActivity() {
         }
         val settings = ServerSettings(this)
         registerDevice(settings)
+        val initialController = settings.serverUrl.removeSuffix("/")
+        val initialBook = WorkspaceBook(this, initialController)
+        if (savedInstanceState == null && screen == Screen.Panes && designOpening == null && settings.hasServer) {
+            screen = tabScreen(initialBook.selected)
+        }
         setContent {
             OrreryTheme {
                 val ground = MaterialTheme.colorScheme.background
@@ -155,6 +164,9 @@ class MainActivity : ComponentActivity() {
                     color = ground,
                 ) {
                     var client by remember { mutableStateOf(OrreryClient(settings.serverUrl, device = settings.device, cacheDir = cacheDir)) }
+                    val book = remember(client) {
+                        if (client.controllerKey == initialController) initialBook else WorkspaceBook(this, client.controllerKey)
+                    }
                     val paneListState = remember(client) { PaneListState() }
                     // With no server saved or built in, Welcome is the only page; the screen asked for (a
                     // notification's, say) shows once an address answers.
@@ -479,7 +491,21 @@ class MainActivity : ComponentActivity() {
                                         settings = settings,
                                         startPushSetup = pushSetup::start,
                                     )
-                                } else if (animated) {
+                                } else if (screen == Screen.Panes || screen is Screen.Pane || screen is Screen.Session) {
+                                val current = screen
+                                val target = when (current) {
+                                    is Screen.Session -> Destination(current.id)
+                                    is Screen.Pane -> Destination(current.id, current.host)
+                                    else -> null
+                                }
+                                Workspace(book, client, paneListState, target, navigate = { next ->
+                                    if (next == null) {
+                                        paneListState.view = TreeView.INBOX
+                                        paneListState.search = null
+                                    }
+                                    screen = tabScreen(next)
+                                }, accounts = { screen = Screen.Accounts }) { screenContent(current) }
+                            } else if (animated) {
                                     AnimatedContent(
                                         targetState = screen,
                                         modifier = Modifier.fillMaxSize(),
@@ -521,6 +547,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun tabScreen(target: Destination?): Screen = when {
+        target == null -> Screen.Panes
+        target.host == null -> Screen.Session(target.id)
+        else -> Screen.Pane(target.id, target.host)
     }
 
     override fun onNewIntent(intent: Intent) {

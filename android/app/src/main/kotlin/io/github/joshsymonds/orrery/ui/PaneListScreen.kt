@@ -46,8 +46,6 @@ import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.HostStatus
 import io.github.joshsymonds.orrery.api.ListChange
 import io.github.joshsymonds.orrery.api.LiveStreams
-import io.github.joshsymonds.orrery.api.LlmAccount
-import io.github.joshsymonds.orrery.api.LlmRoutes
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
@@ -196,16 +194,7 @@ internal fun PaneListScreen(
     now: () -> Long = LocalUsageReadEnvironment.current.now,
     state: PaneListState = rememberPaneListState(),
 ) {
-    val usage = rememberUsageReads(client, now)
-    var usageOpen by remember(client) { mutableStateOf(false) }
-    val quota by usage.quota.presentation
-    val accounts = usage.accounts
-    val eligible = usage.eligibleUse
-    // A confirmation belongs to this controller, stored selection and verified links, not a display name.
-    val links = quota.storedLinks()
-    val defaults = quota.rows.filter { it.isDefault == true }.map { it.identity }.toSet()
-    var useTarget by remember(client, accounts?.defaultAccount, eligible, links, defaults) { mutableStateOf<LlmAccount?>(null) }
-    var useRefusal by remember(client, accounts?.defaultAccount, eligible, links, defaults) { mutableStateOf<String?>(null) }
+    val workspace = LocalWorkspace.current
     val scope = rememberCoroutineScope()
     var data by remember(client) { mutableStateOf(state.held) }
     var failed by remember(client) { mutableStateOf(false) }
@@ -253,6 +242,7 @@ internal fun PaneListScreen(
         }
     }
 
+    LaunchedEffect(workspace, data) { data?.let { workspace?.refresh(it) } }
     val archived = state.view == TreeView.ARCHIVED
     LaunchedEffect(client, generation, archived) {
         val read = reads.withLock {
@@ -318,143 +308,93 @@ internal fun PaneListScreen(
     BackHandler(enabled = archived) { state.view = TreeView.INBOX }
     BackHandler(enabled = state.search != null) { state.search = null }
 
-    // Once a snapshot has arrived, even a complete empty inventory supersedes field 1.
-    val at = now()
-    val legacy = accounts?.takeIf { quota.revision == null && it.accounts.isNotEmpty() }
-        ?.let { usageRows(it.accounts, it.defaultAccount, usage.readings.orEmpty(), at) }
-    val showQuota = quota.revision != null || (quota.readFailed && legacy == null)
-    val spend = usage.spend?.let { spendTotals(it, accounts?.routes ?: LlmRoutes("", emptyList(), emptyList())) }
-
-    Box(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            InboxHead(
-                unread = unread,
-                onSearch = { state.search = state.search ?: "" },
-                onNotices = onOpenNotices,
-                onHosts = onOpenHosts,
-                onPools = onOpenPools,
-                onSettings = onOpenSettings,
-                onNew = { picking = true },
-            )
-            if (showQuota) {
-                SnapshotQuotaViews.Band(quota, spend, onOpen = { usageOpen = true })
-            } else if (legacy != null) {
-                UsageBand(legacy, spend, at, onOpen = { usageOpen = true }, unavailable = quota.readFailed)
-            }
-            state.search?.let { words ->
-                SearchField(
-                    words = words,
-                    onWords = { state.search = it },
-                    onClear = { state.search = null },
-                    modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.four),
-                )
-            }
-            if (picking) {
-                PickerPanel(
-                    client = client,
-                    onStarted = { sessionId ->
-                        picking = false
-                        onStartedSession(sessionId)
-                    },
-                    onClose = { picking = false },
-                )
-            }
-            sheet?.let { row ->
-                val rowKey = (row as? SheetRow.Conversation)?.let { convoKeyOf(it.pane) }.orEmpty()
-                InboxSheet(
-                    row = row,
-                    client = client,
-                    onArchived = { title, kind, id -> toast.showArchive(title, kind, id, rowKey) },
-                    onLanded = {
-                        // A row the owner archived or marked here is not a move: the next answer leaves it out.
-                        (row as? SheetRow.Conversation)?.let { state.handMoved = state.handMoved + convoKeyOf(it.pane) }
-                        sheet = null
-                        generation++
-                    },
-                    onRenamed = { title ->
-                        // The row draws the new title at once; the read after it takes the title the server holds.
-                        data = data?.renamed(rowKey, title)
-                        sheet = null
-                        generation++
-                    },
-                    onClose = { sheet = null },
-                )
-            }
-            val loaded = data?.takeIf { !archived || it.workLoaded }
-            if (archived && loaded == null) ViewFoot(state.view) { state.view = it }
-            if (loaded != null && failed) {
-                Text("Inbox refresh failed · retrying…", modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen))
-            }
-            when {
-                failed && loaded == null -> DidNotAnswer(onTryNow = { generation++ })
-                loaded == null -> Text(
-                    "loading…",
-                    color = OrreryTokens.Ink.three,
-                    modifier = Modifier.padding(OrreryTokens.Space.sixteen),
-                )
-                else -> InboxBody(
-                    data = loaded,
-                    state = state,
-                    marking = marking,
-                    now = now(),
-                    opener = TreeOpener(onOpenPane, onOpenSheet, onOpenEpic, onOpenContract, onOpenDesign),
-                    onOpenProject = onOpenProject,
+    val body: @Composable (@Composable () -> Unit) -> Unit = { band ->
+        Box(modifier = modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                InboxHead(
+                    unread = unread,
+                    onSearch = { state.search = state.search ?: "" },
+                    onNotices = onOpenNotices,
+                    onHosts = onOpenHosts,
+                    onPools = onOpenPools,
+                    onSettings = onOpenSettings,
                     onNew = { picking = true },
-                    onLongPress = { sheet = it },
                 )
+                band()
+                state.search?.let { words ->
+                    SearchField(
+                        words = words,
+                        onWords = { state.search = it },
+                        onClear = { state.search = null },
+                        modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.four),
+                    )
+                }
+                if (picking) {
+                    PickerPanel(
+                        client = client,
+                        onStarted = { sessionId ->
+                            picking = false
+                            onStartedSession(sessionId)
+                        },
+                        onClose = { picking = false },
+                    )
+                }
+                sheet?.let { row ->
+                    val rowKey = (row as? SheetRow.Conversation)?.let { convoKeyOf(it.pane) }.orEmpty()
+                    InboxSheet(
+                        row = row,
+                        client = client,
+                        onArchived = { title, kind, id -> toast.showArchive(title, kind, id, rowKey) },
+                        onLanded = {
+                            // A row the owner archived or marked here is not a move: the next answer leaves it out.
+                            (row as? SheetRow.Conversation)?.let { state.handMoved = state.handMoved + convoKeyOf(it.pane) }
+                            sheet = null
+                            generation++
+                        },
+                        onRenamed = { title ->
+                            // The row draws the new title at once; the read after it takes the title the server holds.
+                            data = data?.renamed(rowKey, title)
+                            sheet = null
+                            generation++
+                        },
+                        onClose = { sheet = null },
+                    )
+                }
+                val loaded = data?.takeIf { !archived || it.workLoaded }
+                if (archived && loaded == null) ViewFoot(state.view) { state.view = it }
+                if (loaded != null && failed) {
+                    Text("Inbox refresh failed · retrying…", modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen))
+                }
+                when {
+                    failed && loaded == null -> DidNotAnswer(onTryNow = { generation++ })
+                    loaded == null -> Text(
+                        "loading…",
+                        color = OrreryTokens.Ink.three,
+                        modifier = Modifier.padding(OrreryTokens.Space.sixteen),
+                    )
+                    else -> InboxBody(
+                        data = loaded,
+                        state = state,
+                        marking = marking,
+                        now = now(),
+                        opener = TreeOpener(onOpenPane, onOpenSheet, onOpenEpic, onOpenContract, onOpenDesign),
+                        onOpenProject = onOpenProject,
+                        onNew = { picking = true },
+                        onLongPress = { sheet = it },
+                    )
+                }
             }
-        }
-        if (usageOpen) {
-            val close = { usageOpen = false }
-            val openAccounts = {
-                close()
-                onOpenAccounts()
-            }
-            val confirm: (LlmAccount) -> Unit = { account ->
-                close()
-                useRefusal = null
-                useTarget = eligible[account.id]
-            }
-            if (showQuota) {
-                SnapshotQuotaViews.Sheet(quota, eligible, close, openAccounts, confirm, accounts)
-            } else if (legacy != null) {
-                UsageSheet(legacy, at, close, openAccounts, { confirm(it.account) }, unavailable = quota.readFailed)
-            } else {
-                LaunchedEffect(Unit) { close() }
-            }
-        }
-        val target = useTarget
-        if (target != null) {
-            UsageConfirmSheet(
-                target = target,
-                refusal = useRefusal,
-                onCancel = {
-                    useTarget = null
-                    useRefusal = null
-                },
-                onMakeDefault = {
-                    scope.launch {
-                        val refusal = withContext(Dispatchers.IO) { useAccount(client, target.id) }
-                        if (refusal == null) {
-                            useTarget = null
-                            useRefusal = null
-                        } else {
-                            useRefusal = refusal
-                        }
-                        usage.read()
-                    }
-                },
+            ArchiveToast(
+                state = toast,
+                client = client,
+                onUndone = { generation++ },
+                modifier = Modifier.align(Alignment.BottomCenter),
+                // The rows an Undo brings back are the owner's doing, not moves: the read after the Undo does not notice them.
+                onRowsBack = { keys -> state.handMoved = state.handMoved + keys },
             )
         }
-        ArchiveToast(
-            state = toast,
-            client = client,
-            onUndone = { generation++ },
-            modifier = Modifier.align(Alignment.BottomCenter),
-            // The rows an Undo brings back are the owner's doing, not moves: the read after the Undo does not notice them.
-            onRowsBack = { keys -> state.handMoved = state.handMoved + keys },
-        )
     }
+    if (workspace == null) UsagePanel(client, onOpenAccounts, now, content = body) else body {}
 }
 
 /**
@@ -509,7 +449,7 @@ internal suspend fun readTree(
 }
 
 /** The inbox needs only conversation data. Keep any work already loaded for Archived. */
-private suspend fun readRows(
+internal suspend fun readRows(
     client: OrreryClient,
     held: TreeData?,
     live: LiveStreams?,
@@ -615,6 +555,8 @@ private suspend fun readRowLists(client: OrreryClient, live: LiveStreams?): RowL
     live?.sessionsListed(rows.sessions.seq)
     return rows.asRowLists()
 }
+
+internal fun OrreryClient.InboxRows.workspaceRows() = asRowLists().asTree()
 
 private fun OrreryClient.InboxRows.asRowLists(): RowLists {
     val tmux = panes

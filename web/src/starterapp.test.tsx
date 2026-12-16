@@ -7,6 +7,9 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
+import { fixture } from "./desktop/fixture";
+import { newTab } from "./desktop/tabs";
+import { renderWorkspace } from "./desktop/workspace";
 import { createClients, createTransport } from "./client";
 import { HostStatusResponseSchema, type HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
 import type { Row } from "./rows";
@@ -116,7 +119,7 @@ interface Mounted {
 // withApp mounts App over a fake server, with the serving host status and the api conversation, in a window of width
 // (the default when none is given), and runs check. App is unmounted and the DOM removed when the test ends, or as soon
 // as signal aborts first.
-async function withApp(signal: AbortSignal, check: (mounted: Mounted) => Promise<void>, width?: number): Promise<void> {
+async function withApp(signal: AbortSignal, check: (mounted: Mounted) => Promise<void>, width?: number, desktop = false): Promise<void> {
   const window = installTestDom();
   if (width !== undefined) {
     window.innerWidth = width;
@@ -124,9 +127,23 @@ async function withApp(signal: AbortSignal, check: (mounted: Mounted) => Promise
   const container = document.createElement("div");
   document.body.append(container);
   const server = new FakeServer();
+  const workspace = desktop ? fixture() : undefined;
+  let listAtHandoff: string | undefined;
+  if (workspace) {
+    const invoke = workspace.bridge.invoke;
+    workspace.bridge.invoke = command => {
+      if (command.kind === "update" && command.next.tabs[0]?.panes[0].target.kind === "session") {
+        listAtHandoff ??= container.querySelector<HTMLElement>(".panes")?.dataset.inbox;
+      }
+      return invoke(command);
+    };
+    const tab = newTab({kind:"inbox"}, []);
+    Object.assign(workspace.state.windows[0], {tabs:[tab], selected:tab.id});
+  }
   const show = (rows: Row[]) =>
     act(() => {
-      render(<App rows={rows} now={now} clients={server.clients} answered={true} host={status} />, container);
+      const props = {rows, now, clients:server.clients, answered:true, host:status};
+      render(workspace ? renderWorkspace(props, {bridge:workspace.bridge}) : <App {...props} />, container);
     });
   const teardown = teardownOnce(signal, async () => {
     await act(() => {
@@ -138,6 +155,7 @@ async function withApp(signal: AbortSignal, check: (mounted: Mounted) => Promise
   try {
     await show(apiRows());
     await check({ container, server, show });
+    if (desktop) assert.equal(listAtHandoff, "list", "the Inbox stays full width until the tab changes target");
   } finally {
     await teardown();
   }
@@ -300,38 +318,51 @@ test("HostsWebStarter app: New session here opens the Starter with the project's
     assert.equal(hostChoice(container).value, "dock", "the project's host is chosen, not the serving host");
   }));
 
-test("HostsWebStarter app: Start sends the chosen host and folder to Control.Start, and opens the started session", (t) =>
-  withApp(t.signal, async ({ container, server, show }) => {
-    server.replies.set(proposePath, { proposals: [{ host: "dock", dir: webDir }] });
-    server.replies.set(startPath, { id: "sess-new" });
-    await nav.control('.inbox-head button[title="Start a session, or find one"]');
-    await proposeFor(t.signal, container, "build the web page", 1);
-    await click(buttonIn(container, '[role="dialog"][aria-label="Start a session"]', "Start the session"));
-    await untilTurn(t.signal, () => dialogNamed(container, "Start a session") === null, "the start closes the Starter");
+for (const desktop of [false, true]) {
+  test(`HostsWebStarter ${desktop ? "desktop" : "browser"}: Start sends the chosen host and folder to Control.Start, and opens the started session`, (t) =>
+    withApp(t.signal, async ({ container, server, show }) => {
+      if (desktop) await untilTurn(t.signal, () => !!container.querySelector(".inbox-head"), "Inbox mounted");
+      const tab = container.querySelector("[data-tab]")?.getAttribute("data-tab");
+      if (desktop) assert.ok(tab);
+      server.replies.set(proposePath, { proposals: [{ host: "dock", dir: webDir }] });
+      server.replies.set(startPath, { id: "sess-new" });
+      await nav.control('.inbox-head button[title="Start a session, or find one"]');
+      await proposeFor(t.signal, container, "build the web page", 1);
+      await click(buttonIn(container, '[role="dialog"][aria-label="Start a session"]', "Start the session"));
+      await untilTurn(t.signal, () => dialogNamed(container, "Start a session") === null, "the start closes the Starter");
 
-    const [start] = server.callsTo(startPath);
-    assert.ok(start, "Control.Start is called once");
-    assert.equal(start.body.dir, webDir, "the folder is sent");
-    assert.equal(start.body.host, "dock", "the host is sent");
-    assert.equal(start.body.prompt, "build the web page", "the prompt is sent");
-    assert.match(String(start.body.id), /^[0-9a-f]{32}$/, "the start id is 32 lowercase hex digits");
-    assert.equal(cursorKey(container), "a", "the started session's row is not in the list yet");
+      const [start] = server.callsTo(startPath);
+      assert.ok(start, "Control.Start is called once");
+      assert.equal(start.body.dir, webDir, "the folder is sent");
+      assert.equal(start.body.host, "dock", "the host is sent");
+      assert.equal(start.body.prompt, "build the web page", "the prompt is sent");
+      assert.match(String(start.body.id), /^[0-9a-f]{32}$/, "the start id is 32 lowercase hex digits");
+      if (!desktop) assert.equal(cursorKey(container), "a", "the started session's row is not in the list yet");
 
-    const started = row({
-      key: "session:sess-new",
-      id: "sess-new",
-      archiveId: "sess-new",
-      kind: "session",
-      label: "web",
-      host: "dock",
-      project: webDir,
-      state: "working",
-      changed: 500,
-      seen: 500,
-    });
-    await show([...apiRows(), started]);
-    assert.equal(cursorKey(container), "session:sess-new", "the started session takes the cursor");
-  }));
+      const started = row({
+        key: "session:sess-new",
+        id: "sess-new",
+        archiveId: "sess-new",
+        kind: "session",
+        label: "web",
+        host: "dock",
+        project: webDir,
+        state: "working",
+        changed: 500,
+        seen: 500,
+      });
+      await show([...apiRows(), started]);
+      if (desktop) {
+        await untilTurn(t.signal, () => !!container.querySelector('.dt-view:not([hidden]) [data-desktop-list="hidden"]'),
+          "the conversation fills the tab without an Inbox sidebar");
+        assert.equal(container.querySelectorAll("[data-tab]").length, 1);
+        assert.equal(container.querySelector("[data-tab]")?.getAttribute("data-tab"), tab);
+        assert.match(container.querySelector("[data-tab]")!.textContent!, /web/);
+      } else {
+        assert.equal(cursorKey(container), "session:sess-new", "the started session takes the cursor");
+      }
+    }, undefined, desktop));
+}
 
 test("HostsWebStarter app: a host that does not answer is in neither the proposals nor the host choice", (t) =>
   withApp(t.signal, async ({ container, server }) => {

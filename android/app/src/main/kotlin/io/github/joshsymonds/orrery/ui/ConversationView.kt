@@ -31,6 +31,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -153,7 +154,10 @@ internal fun ConversationView(
     val toggle: (String) -> Unit = { id ->
         expanded = if (id in expanded) expanded - id else expanded + id
     }
-    var followBottom by remember { mutableStateOf(true) }
+    val book = LocalWorkspace.current
+    val target = LocalOpenTab.current?.target
+    val start = remember(target, history) { target?.let { book?.place(it) } }
+    var followBottom by remember { mutableStateOf(start == null) }
     // Whether the view follows the newest line: the reader's place, which a change of the padding or the content
     // never moves, unlike the list's momentary can-scroll-forward.
     LaunchedEffect(followBottom) { onFollowing?.invoke(followBottom) }
@@ -204,10 +208,46 @@ internal fun ConversationView(
             }
         }
     }
-    LaunchedEffect(entries, lastIndex) {
+    // A stable entry key survives prepends and incoming replies. Preview content may restore a
+    // position, but only the live reader owns the bookmark.
+    if (book != null && target != null && history != null) {
+        fun savePlace() {
+            if (!landed || find != null || listState.layoutInfo.visibleItemsInfo.isEmpty()) return
+            val key = listState.layoutInfo.visibleItemsInfo.first().key as? String ?: return
+            val stream = history.current ?: return
+            val place = if (followBottom || listState.layoutInfo.isAtEnd()) null else
+                ReadingPlace(key, listState.firstVisibleItemScrollOffset, stream.transcript, stream.oldest)
+            book.bookmark(target, place)
+        }
+        val save by rememberUpdatedState(::savePlace)
+        DisposableEffect(target, listState) { onDispose { save() } }
+        LaunchedEffect(target, listState) {
+            snapshotFlow {
+                if (listState.isScrollInProgress || !landed) null else listState.anchor() to followBottom
+            }.collect { if (it != null) save() }
+        }
+    }
+    LaunchedEffect(entries, lastIndex, history?.current?.oldest) {
         // The first entries land on the divider, when one is drawn; the view follows on only if the end
         // is then in view. Without a divider the view follows the end as before.
         if (!landed && entries.isNotEmpty()) {
+            if (start != null && revealEntry == null && find == null) {
+                val index = keys.indexOf(start.key)
+                if (index >= 0) {
+                    ownScroll.around(listState) { listState.scrollToItem(index, start.offset) }
+                    landed = true
+                    followBottom = listState.layoutInfo.isAtEnd()
+                    return@LaunchedEffect
+                }
+                // On cold reopen the saved item can precede the initial page. EarlierMessages
+                // already owns paging and retry. Keep the list near the start until it arrives.
+                val stream = history?.current
+                if (stream != null && stream.transcript == start.transcript &&
+                    stream.oldest > start.oldest && start.oldest > 0 && listState.firstVisibleItemIndex == 0) {
+                    return@LaunchedEffect
+                }
+                followBottom = true
+            }
             landed = true
             if (currentNewer >= 0) {
                 ownScroll.around(listState) { listState.scrollToItem(currentNewer) }

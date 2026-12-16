@@ -1,0 +1,180 @@
+package io.github.joshsymonds.orrery.ui
+
+import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.ui.test.*
+import io.github.joshsymonds.orrery.api.ConversationDelta
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.test.core.app.ApplicationProvider
+import io.github.joshsymonds.orrery.api.Pane
+import io.github.joshsymonds.orrery.mainThreadComposeRule
+import io.github.joshsymonds.orrery.push.KeptReplies
+import io.github.joshsymonds.orrery.ui.theme.OrreryTheme
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w390dp-h800dp")
+class WorkspaceTest {
+    @get:Rule val rule = mainThreadComposeRule()
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+    private val first = Destination("one")
+    private val second = Destination("two")
+
+    private fun conversation(id: String, label: String, waiting: Boolean = false) = Pane(
+        id, "host", "", 0, 0, "/work/orrery", "codex", if (waiting) "waiting" else "idle",
+        "", label, 0, 0, if (waiting) "Should we publish?" else "", "", headless = true, orreryId = id,
+    )
+
+    private fun rows(vararg panes: Pane) = TreeData(panes.toList(), emptySet(), emptyList(), emptyMap(), emptyList(), "host")
+
+    private fun open(): WorkspaceBook = WorkspaceBook(context, "server").apply {
+        refresh(rows(conversation("one", "Review"), conversation("two", "Release", true)))
+        select(first)
+        select(second)
+        select(first)
+    }
+
+    @Test fun restartRestoresOpenOrderSelectionColorDraftAndAnchorPerController() {
+        val book = open()
+        book.resize(1.2f)
+        val place = ReadingPlace("reply:42", 23, "stream", 20)
+        book.bookmark(first, place)
+        book.draft(first).change("unfinished")
+        book.draft(second).change("different")
+        val again = WorkspaceBook(context, "server")
+        assertEquals(listOf(first, second), again.tabs.map { it.target })
+        assertEquals(2, again.tabs.map { it.color }.distinct().size)
+        assertEquals(book.tabs, again.tabs)
+        assertEquals(first, again.selected)
+        assertEquals(1.2f, again.scale)
+        assertEquals(place, again.place(first))
+        assertEquals("unfinished", again.draft(first).text)
+        assertEquals("different", again.draft(second).text)
+        assertNull(again.place(second))
+        val other = WorkspaceBook(context, "elsewhere")
+        assertTrue(other.tabs.isEmpty())
+        assertTrue(other.draft(first).text.isEmpty())
+        again.close(first)
+        assertEquals(second, again.selected)
+        again.close(second)
+        assertNull(WorkspaceBook(context, "server").selected)
+        assertTrue(WorkspaceBook(context, "server").tabs.isEmpty())
+    }
+
+    @Test fun restoredNotificationReplyIsNotAppendedAgainAndSendingClearsIt() {
+        val kept = KeptReplies(context)
+        val from = KeptFor(kept, "host", "session", "one")
+        kept.keep("host", "session", "one", "initial")
+        val draft = open().draft(first)
+        draft.joinKept(from, kept.kept("host", "session", "one"))
+        draft.change("edited")
+        val restored = WorkspaceBook(context, "server").draft(first)
+        restored.joinKept(from, kept.kept("host", "session", "one"))
+        assertEquals("edited", restored.text)
+        restored.landed("edited", restored.heldNow())
+        assertTrue(kept.kept("host", "session", "one").isEmpty())
+        assertTrue(WorkspaceBook(context, "server").draft(first).text.isEmpty())
+    }
+
+    @Test fun waitingOmitsArchivedAndDeferredAndOpensTheQuestion() {
+        val book = open()
+        val pending = conversation("two", "Release", true)
+        book.refresh(rows(pending, pending.copy(id = "closed", archived = true), pending.copy(id = "later", putOff = true)))
+        rule.setContent { OrreryTheme { WorkspaceBar(book, book.selected, book::select) } }
+        rule.onNodeWithContentDescription("Waiting for you, 1").performClick()
+        rule.onNodeWithText("Should we publish?", substring = true).performSemanticsAction(SemanticsActions.OnClick)
+        rule.runOnIdle { assertEquals(second, book.selected) }
+        rule.onNodeWithContentDescription("Open tabs, 2").performClick()
+        rule.onNodeWithText("Review").performSemanticsAction(SemanticsActions.OnClick)
+        rule.runOnIdle { assertEquals(first, book.selected) }
+        rule.onNodeWithContentDescription("Open tabs, 2").performClick()
+        rule.onNodeWithContentDescription("Close tab Review").performSemanticsAction(SemanticsActions.OnClick)
+        rule.runOnIdle {
+            assertEquals(second, book.selected)
+            assertEquals(1, book.tabs.size)
+            assertEquals(3, book.rows!!.panes.size)
+        }
+    }
+
+    @Test fun switchingBackRestoresTheReadingAnchorEvenWhenMessagesWerePrepended() {
+        val book = open()
+        val history = ConversationHistory(first.key, null) { error("No older page") }
+        history.accept(ConversationDelta("thread", 80, true, emptyList(), null))
+        val messages = (1..80).map { ConvoEntry.Reply("Message $it") }
+        var reopen = false
+        rule.setContent {
+            val target = book.selected
+            val current = book.tabs.first { it.target == target }
+            key(target) {
+                CompositionLocalProvider(LocalWorkspace provides book, LocalOpenTab provides current) {
+                    if (target == first) {
+                        val entries = if (reopen) listOf(ConvoEntry.Reply("Earlier message")) + messages else messages
+                        ConversationView(entries = entries, history = history)
+                    }
+                }
+            }
+        }
+        rule.onNodeWithTag("conversation-list").performScrollToIndex(11)
+        rule.onNodeWithText("Message 12").assertIsDisplayed()
+        rule.runOnIdle { book.select(second) }
+        rule.runOnIdle {
+            assertEquals(entryKeys(messages)[11], book.place(first)?.key)
+            reopen = true
+            book.select(first)
+        }
+        rule.onNodeWithText("Message 12").assertIsDisplayed()
+        rule.onNodeWithText("Message 11").assertIsNotDisplayed()
+        rule.onNodeWithText("Message 80").assertIsNotDisplayed()
+    }
+
+    @Test fun swipeTraversesInOrderIncludingInbox() {
+        val book = open()
+        rule.setContent { OrreryTheme { WorkspaceBar(book, book.selected, book::select) } }
+        rule.onNodeWithTag("workspace-bar").performTouchInput { swipeLeft() }
+        rule.runOnIdle { assertEquals(second, book.selected) }
+        repeat(2) { rule.onNodeWithTag("workspace-bar").performTouchInput { swipeRight() } }
+        rule.runOnIdle { assertNull(book.selected) }
+    }
+
+    @Test @Config(qualifiers = "w920dp-h650dp")
+    fun expandedWindowShowsDirectoryAndCanChangeSelectionWithoutASheet() {
+        val book = open()
+        rule.setContent { OrreryTheme { WorkspaceBar(book, book.selected, book::select) } }
+        rule.onAllNodesWithText("orrery", useUnmergedTree = true).assertCountEquals(2)
+        rule.onNodeWithText("Review").assertIsSelected()
+        rule.onNodeWithText("Release").performClick().assertIsSelected()
+        rule.runOnIdle { assertEquals(second, book.selected) }
+    }
+
+    @Test fun compactLimitsUseTheNextReportedResetAndOpenDetails() {
+        val quota = workspaceQuota()
+        assertEquals(listOf(417600L, 5580L), quota.providerLimits().map { it.next })
+        var opened = false
+        rule.setContent { OrreryTheme { LimitStrip(quota, emptyList(), 0) { opened = true } } }
+        rule.onNodeWithText("4d 20h").assertIsDisplayed()
+        rule.onNodeWithText("1h 33m").assertIsDisplayed()
+        rule.onNodeWithTag(USAGE_BAND_TAG).performClick()
+        rule.runOnIdle { assertTrue(opened) }
+    }
+}
+
+internal fun workspaceQuota(): QuotaPresentation {
+    fun period(name: String, percent: Int, seconds: Long?) = QuotaWindow(
+        QuotaClaim(name, null), if (name == "7d_oi") "Fable" else name, if (name == "5h") 18000L else 604800L, percent, 32,
+        seconds?.let { QuotaReset.Remaining(it) } ?: QuotaReset.Unknown, QuotaFreshness.Fresh, null, false,
+    )
+    fun row(provider: String, windows: List<QuotaWindow>) = QuotaRow(
+        QuotaIdentity(provider, QuotaKeyKind.Account, provider), "Work", emptyList(), null, emptyList(),
+        true, false, false, windows,
+    )
+    return QuotaPresentation(QuotaMode.Complete, revision = 1uL, rows = listOf(
+        row("claude", listOf(period("7d", 32, 417600), period("7d_oi", 18, null))),
+        row("codex", listOf(period("7d", 48, 334000), period("5h", 31, 5580))),
+    ))
+}

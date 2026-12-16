@@ -206,7 +206,7 @@ private fun blockerWordsOf(listed: EpicRow, detail: EpicDetail?, now: Long): Str
 // The question led by a question mark when a pane waits on you; a waiting pane with no question waits on you.
 // What a waiting row asks: its question's title led by "?", else a headless session's last words, else that it waits on
 // you. A tmux pane's summary is its title, so a pane never repeats it here.
-private fun waitingLine(pane: Pane): String = when {
+internal fun waitingLine(pane: Pane): String = when {
     pane.question.isNotEmpty() -> "? ${parseQuestion(pane.question).title}"
     pane.headless && pane.summary.isNotEmpty() -> pane.summary
     else -> WAITS_ON_YOU

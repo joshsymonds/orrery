@@ -132,7 +132,7 @@ class UsageQuotaViewsTest {
             for (row in rows) {
                 for (window in row.windows) {
                     val tag = quotaWindowTag(surface, row.identity, window.key.claim)
-                    val label = visible(tag, window.label).getBoundsInRoot()
+                    val label = visible(tag, if (window.key.claim == "7d_oi") "Fable" else window.label).getBoundsInRoot()
                     val value = visible(tag, "${window.percent}%").getBoundsInRoot()
                     assertTrue(label.left >= 0.dp && label.right <= value.left && value.right <= 320.dp)
                     val info = ProgressBarRangeInfo(requireNotNull(window.percent) / 100f, 0f..1f)
@@ -176,7 +176,7 @@ class UsageQuotaViewsTest {
             fun tag(claim: String) = quotaWindowTag(surface, row.identity, claim)
             visible(tag("5h"), "0%")
             if (sheet.value) {
-                visible(tag("5h"), "5s ago · Fresh · Resets in 45s · Not limited")
+                visible(tag("5h"), "5s ago · Fresh · Resets in 45s")
                 visible(tag("7d"), "No reading yet · Reset unknown")
                 visible(tag("7d_oi"), "2m ago · Expired")
                 visible(tag("status"), "40s ago · Stale · Resets in 10s · rejected · Limited")

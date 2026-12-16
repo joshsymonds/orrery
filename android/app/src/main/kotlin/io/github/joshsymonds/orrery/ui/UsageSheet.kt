@@ -85,9 +85,11 @@ internal fun UsageSheet(
     onUse: (UsageRow) -> Unit,
     modifier: Modifier = Modifier,
     unavailable: Boolean = false,
+    spend: SpendTotals? = null,
 ) {
     UsageAccountsFrame("Claude accounts", onClose, onOpenAccounts, modifier) {
         rows.forEach { row -> AccountCard(row, now, onUse, unavailable) }
+        spend?.let { Text(billedLine(it), Modifier.padding(horizontal = OrreryTokens.Space.sixteen), style = OrreryTokens.Type.small) }
     }
 }
 

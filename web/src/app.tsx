@@ -232,6 +232,7 @@ interface OpenedRunning {
 
 // The row the palette answered: the pane Picker.Run answered, or the session Control.Start started, by its kind and id.
 interface PendingTarget {
+  started?: boolean;
   kind: Row["kind"];
   id: string;
 }
@@ -1865,11 +1866,17 @@ function LiveApp({
       return;
     }
     setPending(null);
+    // An Inbox cursor would mount the browser's split view while the tab update is in flight.
+    // Use the same handoff as a row click, including when the new row is filtered out.
+    if (desktop?.openConversation && (desktop.pane.target.kind === "inbox" || pending.started)) {
+      desktop.openConversation(found);
+      return;
+    }
     const target = flat.findIndex((item) => item.key === found.key);
     if (target >= 0) {
       navigated(moveTo)(target);
     }
-  }, [pending, rows, flat]);
+  }, [pending, rows, flat, desktop]);
 
   // revealKey opens what hides the entry under key: its project's card when the card is folded, its ended line when the
   // entry sits behind that line, and its conversation's ended fold when the entry is one of its folded epics. Then the
@@ -4097,7 +4104,7 @@ function LiveApp({
           sheet={!wide}
           onRun={(pane) => {
             setPickerOpen(false);
-            setPending({ kind: "pane", id: pane });
+            setPending({ kind: "pane", id: pane, started: true });
           }}
           onStartIn={(dir) => openStarter({ folder: dir, host: host?.host ?? "" })}
           onClose={() => setPickerOpen(false)}
@@ -4112,7 +4119,7 @@ function LiveApp({
           sheet={!wide}
           onStarted={(session) => {
             setStarter(null);
-            setPending({ kind: "session", id: session });
+            setPending({ kind: "session", id: session, started: true });
           }}
           onClose={() => setStarter(null)}
         />

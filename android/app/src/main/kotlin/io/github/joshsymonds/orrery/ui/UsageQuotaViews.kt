@@ -50,6 +50,7 @@ internal interface UsageQuotaViews {
         onOpenAccounts: () -> Unit,
         onUse: (LlmAccount) -> Unit,
         stored: LlmAccounts? = null,
+        spend: SpendTotals? = null,
     )
 }
 
@@ -77,8 +78,11 @@ internal object SnapshotQuotaViews : UsageQuotaViews {
         onOpenAccounts: () -> Unit,
         onUse: (LlmAccount) -> Unit,
         stored: LlmAccounts?,
+        spend: SpendTotals?,
     ) {
         UsageAccountsFrame("Account usage", onClose, onOpenAccounts) {
+            spend?.let { Text(billedLine(it), Modifier.padding(horizontal = OrreryTokens.Space.sixteen),
+                color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small) }
             val links = quota.storedLinks()
             QuotaRows(quota) { row ->
                 links[row.identity]?.let { id ->
@@ -202,7 +206,8 @@ private fun AccountBand(quota: QuotaPresentation) {
                         if (window?.freshness == QuotaFreshness.Stale) QuotaNote("Stale")
                     }
                 }
-                val reset = row.windows.find { it.key.claim == if (codex) "primary" else "7d" }?.reset
+                val reset = row.windows.mapNotNull { it.reset as? QuotaReset.Remaining }.minByOrNull { it.seconds }
+                    ?: row.windows.firstOrNull { it.reset == QuotaReset.Expired }?.reset
                 val time = when (reset) {
                     is QuotaReset.Remaining -> interval(reset.seconds)
                     QuotaReset.Expired -> "Expired"
@@ -247,7 +252,7 @@ private fun QuotaRows(
         rows.forEach { row ->
             key(row.identity) {
                 val card = inset.padding(vertical = OrreryTokens.Space.four)
-                    .background(OrreryTokens.Surface.well, RoundedCornerShape(OrreryTokens.Radius.three))
+                    .background(OrreryTokens.Surface.page, RoundedCornerShape(OrreryTokens.Radius.three))
                     .padding(OrreryTokens.Space.twelve)
                 Column(
                     modifier = card.fillMaxWidth().testTag(quotaRowTag(surface, row.identity)),
@@ -305,14 +310,14 @@ private fun WindowReading(window: QuotaWindow, tag: String) {
     val level = if (window.limited == true) UsageLevel.CRIT else window.percent?.let(::levelOf)
     val hue = levelColorOf(level) ?: series
     Column(
-        modifier = Modifier.fillMaxWidth().testTag(tag),
+        modifier = Modifier.fillMaxWidth().padding(top = OrreryTokens.Space.four).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
         ) {
-            Text(window.label, Modifier.weight(1f), style = OrreryTokens.Type.label, color = hue)
+            Text(if (window.key.claim == "7d_oi") "Fable" else window.label, Modifier.weight(1f), style = OrreryTokens.Type.label, color = hue)
             if (window.limited == true) LimitedMark()
             window.percent?.let {
                 Text("$it%", style = OrreryTokens.Type.small, color = levelColorOf(level) ?: OrreryTokens.Ink.one)
@@ -332,12 +337,12 @@ private fun WindowReading(window: QuotaWindow, tag: String) {
                 QuotaFreshness.Expired -> "Expired"
             })
             when (val reset = window.reset) {
-                is QuotaReset.Remaining -> add("Resets in ${interval(reset.seconds)}")
+                is QuotaReset.Remaining -> add("Resets in ${if (reset.seconds < 60) interval(reset.seconds) else countdown(reset.seconds)}")
                 QuotaReset.Unknown -> add("Reset unknown")
                 QuotaReset.Expired -> Unit // Already the freshness label.
             }
             window.status?.let { add(it) }
-            window.limited?.let { add(if (it) "Limited" else "Not limited") }
+            if (window.limited == true) add("Limited")
         }
         QuotaNote(details.joinToString(" · "))
     }

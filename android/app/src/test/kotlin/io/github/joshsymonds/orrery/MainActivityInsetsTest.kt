@@ -399,6 +399,39 @@ class MainActivityInsetsTest {
     }
 
     @Test
+    @Config(qualifiers = "w390dp-h844dp-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun captureLayout() {
+        val controller = openHeadlessSession()
+        fun capture(label: String) {
+            composeRule.waitForIdle()
+            val root = controller.get().window.decorView
+            val bitmap = android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
+            root.draw(android.graphics.Canvas(bitmap))
+            val output = java.io.File("build/outputs/workspace/$label.png")
+            output.parentFile.mkdirs()
+            output.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+        }
+        capture("session")
+        composeRule.onNodeWithTag("usage-band").performClick()
+        capture("no-readings")
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        composeRule.waitForIdle()
+        dispatchInsets(controller, true)
+        composeRule.onNodeWithTag("workspace-bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("usage-band").assertDoesNotExist()
+        setDraft(controller, "Can we ship this to Gnomon?")
+        capture("keyboard")
+        dispatchInsets(controller, false)
+        composeRule.onNodeWithTag("workspace-bar").assertExists()
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        capture("inbox")
+        composeRule.onNodeWithTag(SESSION_ROW_TAG).performClick()
+        composeRule.awaitUntil { findEditText(controller.get().window.decorView)?.text?.toString() == "Can we ship this to Gnomon?" }
+        capture("draft")
+    }
+
+    @Test
     fun keyboardUpFoldsHeaderAndKeepsStatusAboveDraft() {
         assertKeyboardFoldsHeader(openClaudePane(), OPEN_HEADER)
     }
