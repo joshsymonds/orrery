@@ -134,13 +134,22 @@ func TestReviewedSourceLeavesOrdinaryOriginalsUntouched(t *testing.T) {
 	src.install(composer)
 	ordinary := []byte(`{"request":"ordinary"}`)
 	err := enginehost.VerifyFleetOriginalReviewed(
-		t.Context(), enginehost.FleetInstallation{}, marked("a"), src.readyPorts(marked("a")), ordinary, fleet.History{},
+		t.Context(),
+		enginehost.FleetInstallation{},
+		marked("a"),
+		src.readyPorts(marked("a")),
+		ordinary,
+		fleet.History{},
 	)
 	if !errors.Is(err, fleet.ErrStaleRuling) {
 		t.Fatalf("ordinary original verification: %v", err)
 	}
 	if composer.composed != 0 || composer.reopened != 0 {
-		t.Fatalf("ordinary original reached reviewed authority: composed=%d reopened=%d", composer.composed, composer.reopened)
+		t.Fatalf(
+			"ordinary original reached reviewed authority: composed=%d reopened=%d",
+			composer.composed,
+			composer.reopened,
+		)
 	}
 }
 
@@ -149,7 +158,12 @@ func TestReviewedSourceRefusesReviewedOriginalBeforeInstall(t *testing.T) {
 	src := new(reviewedSource)
 	reviewed := []byte(`{"identity":{"work":"work"}}`)
 	err := enginehost.VerifyFleetOriginalReviewed(
-		t.Context(), enginehost.FleetInstallation{}, marked("a"), src.readyPorts(marked("a")), reviewed, fleet.History{},
+		t.Context(),
+		enginehost.FleetInstallation{},
+		marked("a"),
+		src.readyPorts(marked("a")),
+		reviewed,
+		fleet.History{},
 	)
 	if !errors.Is(err, enginehost.ErrReviewedAuthority) {
 		t.Fatalf("reviewed original before install: %v", err)
@@ -171,7 +185,7 @@ func TestActivatedFleetCarriesReviewedSource(t *testing.T) {
 	src := new(reviewedSource)
 	var seen *reviewedSource
 	installedAtActivation := true
-	open := func(call context.Context, s ControllerState, _ ProductionConnections) (ControllerServices, error) {
+	open := func(_ context.Context, s ControllerState, _ ProductionConnections) (ControllerServices, error) {
 		seen = s.Reviewed
 		installedAtActivation = s.Reviewed.installed()
 		return ControllerServices{}, errors.New("stop after the reviewed check")
