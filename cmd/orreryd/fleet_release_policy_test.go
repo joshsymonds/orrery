@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -547,4 +548,81 @@ func checkDiagnostic(t *testing.T, f *policyFixture, in fleetinventory.Installat
 	if _, err = f.d.Resolve(t.Context(), project.Origin, f.job, git, req); err == nil {
 		t.Fatal("missing required profile became a diagnostic")
 	}
+}
+
+// TestFleetR9_ReviewedOriginOutputs reads the origin through the verified installed release. Only that release's reviewed
+// rule maps its profile, an unverified project maps none, and conflicting rules for one profile are refused.
+func TestFleetR9_ReviewedOriginOutputs(t *testing.T) {
+	reviewed := fleetinstall.TransferRule{
+		Profile:   "print",
+		Argv:      []string{"print", "proof"},
+		Redaction: fleetinstall.RedactionLocal,
+		Outputs: fleet.Outputs{
+			Paths:    []string{"proof/result.json", "proof/member.txt", "proof/diagnostic.dump"},
+			MaxBytes: 32,
+			Return:   fleet.DeliveryReturn,
+			Dump:     fleet.DeliveryReturn,
+		},
+		Uses: []ft.MaterialUse{ft.Code},
+		Reviewed: &fleetinstall.ReviewedRoles{
+			Result:     "proof/result.json",
+			Members:    []string{"proof/member.txt"},
+			Diagnostic: "proof/diagnostic.dump",
+		},
+	}
+	want, err := reviewed.ReviewedOutputs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// repin rebuilds the deployment's policy pins after its rules change, as an installed release would carry them.
+	repin := func(t *testing.T, f *policyFixture) {
+		t.Helper()
+		policy, caps, pinErr := f.d.Pins()
+		if pinErr != nil {
+			t.Fatal(pinErr)
+		}
+		f.runtime.Pins.Policy, f.runtime.Pins.Capabilities = policy, caps
+	}
+	t.Run("verified-release", func(t *testing.T) {
+		f := newPolicyFixture(t, true)
+		f.d.Projects[0].Rules[0].Transfer = &reviewed
+		repin(t, f)
+		origin, readErr := f.services.origins(t.Context(), "press", f.repo)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if !reflect.DeepEqual(origin.ReviewedOutputs, map[string][]ft.ReviewedOutput{"print": want}) {
+			t.Fatalf("origin reviewed outputs: %+v", origin.ReviewedOutputs)
+		}
+	})
+	t.Run("unverified-project", func(t *testing.T) {
+		f := newPolicyFixture(t, false)
+		f.d.Projects[0].Rules[0].Transfer = &reviewed
+		repin(t, f)
+		origin, readErr := f.services.origins(t.Context(), "press", f.repo)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if origin.ReviewedOutputs != nil {
+			t.Fatalf("unverified project mapped reviewed outputs: %+v", origin.ReviewedOutputs)
+		}
+	})
+	t.Run("ambiguous-profile", func(t *testing.T) {
+		f := newPolicyFixture(t, true)
+		other := reviewed
+		other.Argv = []string{"print", "other"}
+		other.Reviewed = &fleetinstall.ReviewedRoles{
+			Result:     "proof/result.json",
+			Members:    []string{"proof/diagnostic.dump"},
+			Diagnostic: "proof/member.txt",
+		}
+		f.d.Projects[0].Rules[0].Transfer = &reviewed
+		f.d.Projects[0].Rules = append(f.d.Projects[0].Rules, fleetinstall.Rule{
+			Argv: other.Argv, Profile: "print", Limits: f.d.Projects[0].Rules[0].Limits, Transfer: &other,
+		})
+		repin(t, f)
+		if _, readErr := f.services.origins(t.Context(), "press", f.repo); readErr == nil {
+			t.Fatal("ambiguous reviewed outputs accepted")
+		}
+	})
 }
