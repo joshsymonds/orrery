@@ -28,9 +28,7 @@ func (s sitePublication) fixedLocal(
 	selected *ft.FixedSelection,
 ) (localDeployment, error) {
 	var empty localDeployment
-	if selected == nil || !record.MatchesCommitment(evidence.Deployment) || !proto.Equal(selected.Origin, req.Origin) ||
-		req.OriginOnly ||
-		proto.Equal(req.Origin, record.Binding.Worker.Machine) {
+	if !fixedSelectionHeld(record, req, selected, evidence) {
 		return empty, fi.ErrApprovalStale
 	}
 	tools, err := s.tools.ReleasedTools(ctx, evidence.Deployment.Commit, req.Pins)
@@ -55,6 +53,15 @@ func (s sitePublication) fixedLocal(
 	if !fixedLimits(&local.Limits, evidence.Scope, req.Pins) {
 		return empty, fi.ErrApprovalStale
 	}
+	// Reopen the released rule for the approved selection. A rule without a reviewed section yields no ceiling.
+	rule, err := tools.SelectTransfer(req.Pins, profile.Argv, facts.Report)
+	if err != nil {
+		return empty, fi.ErrApprovalStale
+	}
+	reviewed, err := rule.ReviewedOutputs()
+	if err != nil {
+		return empty, fi.ErrApprovalStale
+	}
 	worker := record.Binding.Worker
 	// Use logical identities for the authenticated origin. No origin path or
 	// controller host mapping is required to rebind the selected declaration.
@@ -67,6 +74,7 @@ func (s sitePublication) fixedLocal(
 	}
 	return localDeployment{
 		artifacts: fixedOutputs(profile.Outputs, facts.Report),
+		Reviewed:  reviewed,
 		Local:     local,
 		Authority: origin,
 		Builder:   worker.Name,
@@ -93,6 +101,19 @@ func (s sitePublication) fixedLocal(
 			LockSHA256: map[string]string{req.Pins.LockPath: req.Pins.LockSha256},
 		},
 	}, nil
+}
+
+// fixedSelectionHeld reports whether the selection is the request's own: it names the origin of the request, the request is
+// not origin-only, the origin is not the worker's machine, and the worker record matches the evidence's deployment.
+func fixedSelectionHeld(
+	record workerRecord,
+	req *fv.FleetRequest,
+	selected *ft.FixedSelection,
+	evidence fi.OccurrenceEvidence,
+) bool {
+	return selected != nil && record.MatchesCommitment(evidence.Deployment) &&
+		proto.Equal(selected.Origin, req.Origin) && !req.OriginOnly &&
+		!proto.Equal(req.Origin, record.Binding.Worker.Machine)
 }
 
 // Select only the objects already checked against the release use list.

@@ -19,6 +19,7 @@ import {
   type QueuedMessage,
   type WaitingMessage,
 } from "./gen/orrery/v1/orrery_pb";
+import { pendingSays } from "./pendingsay";
 import { outcomeOf } from "./refusal";
 import type { SentText } from "./sending";
 import { clock } from "./reader";
@@ -2342,4 +2343,47 @@ test("DockState: a step's Interrupt draws no Escape key hint", async () => {
     assert.ok(interrupt, "the running step draws Interrupt");
     assertNone(interrupt.querySelector("kbd"), "the step's Interrupt draws no key hint");
   });
+});
+
+test("An unanswered Say cannot reuse an id after the About changed", async () => {
+  const messages: SentText[] = [];
+  await withRerenderableDock(
+    {
+      aboutId: "R1",
+      about: "first",
+      newPromptId: () => "id-" + messages.length,
+      send: async (text, promptId) => {
+        messages.push({ text, promptId });
+        throw new Error("no answer");
+      },
+    },
+    async (box, _container, rerender) => {
+      await type(box, "same draft");
+      await press(box, "Enter");
+      await rerender({ about: "second" });
+      await press(box, "Enter");
+      assert.notEqual(messages[1].text, messages[0].text);
+      assert.notEqual(messages[1].promptId, messages[0].promptId);
+    },
+  );
+});
+
+test("A prompt confirms an unanswered Say only by its message id", async () => {
+  await withRerenderableDock(
+    {
+      session: { id: "session", says: pendingSays(null) },
+      send: async () => {
+        throw new Error("reply lost");
+      },
+    },
+    async (box, _container, rerender) => {
+      await type(box, "same words");
+      await press(box, "Enter");
+      const prompt = { kind: "prompt", text: "same words" };
+      await rerender({ items: [create(ConversationItemSchema, { ...prompt, message: "other" })] });
+      assert.equal(box.value, "same words");
+      await rerender({ items: [create(ConversationItemSchema, { ...prompt, message: "prompt-1" })] });
+      assert.equal(box.value, "");
+    },
+  );
 });

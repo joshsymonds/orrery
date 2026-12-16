@@ -6,7 +6,7 @@ import { DeviceKind, Devices } from "./gen/orrery/v1/inbox_pb";
 export const deviceStorageKey = "orrery.device";
 
 // The storage a device id is kept in: the part of local storage the page reads and writes.
-export type DeviceStorage = Pick<Storage, "getItem" | "setItem">;
+export type DeviceStorage = Pick<Storage, "getItem" | "setItem"> & Partial<Pick<Storage, "key" | "length" | "removeItem">>;
 
 // DeviceIdentity is a device as the page is: the id every call names it by, and the name it registers under.
 export interface DeviceIdentity {

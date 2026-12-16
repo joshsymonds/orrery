@@ -53,7 +53,7 @@ func reviewedProofRun(
 ) handoffRun {
 	t.Helper()
 	x.dispatch.ports.Reviewed = l.ports()
-	x.dispatch.ports.Work.(*dispatchWork).source.reviewed = resolved
+	castTo[*dispatchWork](t, x.dispatch.ports.Work).source.reviewed = resolved
 	// The attempt's committed result is replayed to the observer, as the managed control does, so a run that finishes is judged.
 	use := x.work.Reservation.Use
 	x.observe = func(ctx context.Context, o ft.Observer) error {
@@ -126,7 +126,7 @@ func TestReviewedHandoff(t *testing.T) {
 		{
 			name: "substituted-argv-refused-before-bind",
 			want: ErrReviewedSubstitution,
-			resolved: func(x *dispatchFixture, sel ReviewedSelector) *ReviewedSelector {
+			resolved: func(_ *dispatchFixture, sel ReviewedSelector) *ReviewedSelector {
 				sel.Launch.Argv = []string{"other"}
 				return &sel
 			},
@@ -135,7 +135,7 @@ func TestReviewedHandoff(t *testing.T) {
 		{
 			name: "substituted-request-refused-before-bind",
 			want: ErrReviewedSubstitution,
-			resolved: func(x *dispatchFixture, sel ReviewedSelector) *ReviewedSelector {
+			resolved: func(_ *dispatchFixture, sel ReviewedSelector) *ReviewedSelector {
 				sel.Identity.Request = "other-request"
 				return &sel
 			},

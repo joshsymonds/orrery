@@ -155,7 +155,7 @@ func (g *proofGraph) checkStage(ctx context.Context, prepare bool) error {
 		!proto.Equal(g.in.Scope, owner.scope()) {
 		return proof.ErrForbidden
 	}
-	if err := checkProofAccess(ctx, g.access, g.in.Scope, nil); err != nil {
+	if err := g.authorize(ctx, g.access, g.in.Scope, nil); err != nil {
 		return fmt.Errorf("stage access: %w", err)
 	}
 	if err := g.authority(ctx); err != nil {
@@ -603,6 +603,9 @@ func (s *Store) stageTransaction(
 	if err != nil {
 		return err
 	}
+	if prepErr := s.prepareProofHistory(ctx, owner.scope()); prepErr != nil {
+		return prepErr
+	}
 	if binding != nil {
 		owner.binding = *binding
 	}
@@ -913,7 +916,7 @@ func (g *proofGraph) validateProgress(
 	progress *proof.StageProgress,
 	receiver *proofConsumer,
 ) error {
-	if err := g.progressLinks(progress); err != nil {
+	if err := g.progressLinks(ctx, progress); err != nil {
 		return err
 	}
 	if progress.Disposition == proof.Settled {
@@ -928,7 +931,7 @@ func (g *proofGraph) validateProgress(
 	return nil
 }
 
-func (g *proofGraph) progressLinks(progress *proof.StageProgress) error {
+func (g *proofGraph) progressLinks(ctx context.Context, progress *proof.StageProgress) error {
 	request := g.nodes[progress.RequestID].GetRequest()
 	decision := g.nodes[progress.DecisionID].GetDecision()
 	app := g.nodes[progress.ApplicationID].GetResult()
@@ -939,10 +942,10 @@ func (g *proofGraph) progressLinks(progress *proof.StageProgress) error {
 		progress.RevalidationID != "" && (app == nil || app.DecisionId != progress.RevalidationID) {
 		return proof.ErrInvalid
 	}
-	return g.disposition(progress)
+	return g.disposition(ctx, progress)
 }
 
-func (g *proofGraph) disposition(progress *proof.StageProgress) error {
+func (g *proofGraph) disposition(ctx context.Context, progress *proof.StageProgress) error {
 	request := g.nodes[progress.RequestID].GetRequest()
 	decision := g.nodes[progress.DecisionID].GetDecision()
 	app := g.nodes[progress.ApplicationID].GetResult()
@@ -957,7 +960,7 @@ func (g *proofGraph) disposition(progress *proof.StageProgress) error {
 	case proof.Inapplicable:
 		progress.Exclusion = nil
 		if decision.GetSelection() != nil {
-			return g.readerExclusion(progress)
+			return g.readerExclusion(ctx, progress)
 		}
 		if !progress.Resolved() ||
 			decision.GetApplicability().GetApplicable() != v1.ProofRecord_OUTCOME_NOT_APPLICABLE {
@@ -1045,7 +1048,7 @@ func (s *Store) RevalidateStage(
 	return proof.StageProgress{}, proof.ErrUnavailable
 }
 
-func (g *proofGraph) readerExclusion(progress *proof.StageProgress) error {
+func (g *proofGraph) readerExclusion(ctx context.Context, progress *proof.StageProgress) error {
 	req := g.nodes[progress.RequestID].GetRequest()
 	sel := req.GetSelection()
 	if len(sel.GetManifestIds()) != 1 || len(sel.GetObligationIds()) != 1 {
@@ -1068,10 +1071,14 @@ func (g *proofGraph) readerExclusion(progress *proof.StageProgress) error {
 			ob.Recipe || g.manifest(g.nodes[manifestID].GetManifest()) != nil {
 		return proof.ErrInvalid
 	}
+	manifest, err := g.fullManifest(ctx, manifestID)
+	if err != nil {
+		return err
+	}
 	progress.Exclusion = &proof.ReaderExclusion{
 		Request:  g.nodes[progress.RequestID],
 		Decision: g.nodes[progress.DecisionID],
-		Manifest: g.nodes[manifestID],
+		Manifest: manifest,
 		Member:   witness.Member,
 	}
 	if !progress.AllowsExclusion(ob.Scope, g.owner.binding.Scope) {

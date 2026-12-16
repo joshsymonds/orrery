@@ -40,7 +40,29 @@ type TransferRule struct {
 	Report    string
 	Uses      []ft.MaterialUse
 	// Reviewed is absent from every legacy encoding. Present, it assigns each declared path to one reviewed role.
-	Reviewed *ReviewedRoles `json:",omitempty"`
+	Reviewed *ReviewedRoles
+}
+
+// transferRuleFields is TransferRule without its methods, so encoding it cannot recurse into MarshalJSON.
+type transferRuleFields TransferRule
+
+// transferLegacyFields is the six-field rule encoding that predates Reviewed.
+type transferLegacyFields struct {
+	Argv      []string
+	Outputs   fleet.Outputs
+	Profile   string
+	Redaction string
+	Report    string
+	Uses      []ft.MaterialUse
+}
+
+// MarshalJSON keeps the signed bytes exact: a legacy rule omits Reviewed entirely, and a reviewed rule writes it
+// last under the same PascalCase key. Without the omitempty tag, a nil pointer would be written as null.
+func (r TransferRule) MarshalJSON() ([]byte, error) {
+	if r.Reviewed != nil {
+		return encodeScope(transferRuleFields(r))
+	}
+	return encodeScope(transferLegacyFields{r.Argv, r.Outputs, r.Profile, r.Redaction, r.Report, r.Uses})
 }
 
 func (r TransferRule) valid() bool {

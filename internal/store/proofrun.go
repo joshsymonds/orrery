@@ -71,6 +71,9 @@ func (s *ProofRunStore) mutate(
 	if err != nil {
 		return proof.Reservation{}, fmt.Errorf("encode run event: %w", err)
 	}
+	if prepErr := s.Ledger.prepareProofHistory(ctx, event.Write.Scope); prepErr != nil {
+		return proof.Reservation{}, prepErr
+	}
 	var result proof.Reservation
 	err = s.Ledger.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		mutation := &runMutation{proofGraph: runGraph(db, event.Write), auth: auth, fence: event.Fence}
@@ -149,7 +152,7 @@ func (mutation *runMutation) exec(ctx context.Context, query string, args ...any
 }
 
 func (mutation *runMutation) endpoint(ctx context.Context, consumer *proofConsumer) error {
-	if err := checkProofAccess(ctx, mutation.auth.Access, consumer.GetScope(), nil); err != nil {
+	if err := mutation.authorize(ctx, mutation.auth.Access, consumer.GetScope(), nil); err != nil {
 		return err
 	}
 	graph := *mutation.proofGraph
@@ -214,9 +217,9 @@ func resolvedManifest(manifest *v1.ProofRecord_Manifest, members []string) bool 
 	return true
 }
 
-func (mutation *runMutation) identity(set proof.MemberSet) (string, error) {
+func (mutation *runMutation) identity(ctx context.Context, set proof.MemberSet) (string, error) {
 	in, ex := set.Inputs, set.Execution
-	if err := mutation.checkSet(set); err != nil {
+	if err := mutation.checkSet(ctx, set); err != nil {
 		return "", err
 	}
 	members := slices.Sorted(slices.Values(ex.Members))
@@ -304,7 +307,7 @@ const (
 	proofLost    = "lost"
 )
 
-func (mutation *runMutation) checkSet(set proof.MemberSet) error {
+func (mutation *runMutation) checkSet(ctx context.Context, set proof.MemberSet) error {
 	in, ex := set.Inputs, set.Execution
 	if ex.GetGeneration() != 1 || len(ex.Members) == 0 || in.Requested == nil {
 		return proof.ErrInvalid
@@ -317,7 +320,11 @@ func (mutation *runMutation) checkSet(set proof.MemberSet) error {
 	if manifest.GetDigest() == "" {
 		manifest = in.Requested
 	}
-	if !proto.Equal(mutation.nodes[ex.ManifestId].GetManifest(), manifest) {
+	stored, err := mutation.fullManifest(ctx, ex.ManifestId)
+	if err != nil {
+		return err
+	}
+	if !proto.Equal(stored.GetManifest(), manifest) {
 		return proof.ErrIntegrity
 	}
 	return mutation.manifest(in.Requested)

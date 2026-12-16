@@ -25,7 +25,7 @@ func (s *Store) Delivery(ctx context.Context, req *v1.DeliveryGetRequest) (*v1.D
 	if err != nil {
 		return nil, fmt.Errorf("begin delivery read: %w", err)
 	}
-	record, err := readDelivery(ctx, tx, req)
+	record, err := readDelivery(ctx, proofReader{tx, s.proofReads.history}, req)
 	if err != nil {
 		return nil, errors.Join(err, tx.Rollback())
 	}

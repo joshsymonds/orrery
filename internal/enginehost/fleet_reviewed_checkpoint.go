@@ -104,7 +104,7 @@ func reviewedStageOf(
 			return reviewedStage{}, fmt.Errorf("recover stage work: %w", recoverErr)
 		}
 		for _, work := range works {
-			if work.WorkID == id.Work && uint64(work.Generation) == id.Generation {
+			if reviewedWorkNamed(work, id) {
 				return reviewedStage{auth: auth, work: work}, nil
 			}
 		}

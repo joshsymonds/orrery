@@ -58,7 +58,7 @@ const invHex = "ab00000000000000000000000000000000000000000000000000000000000000
 
 func newInvRig(t *testing.T) *invRig {
 	t.Helper()
-	now := activityNow
+	now := activityNow()
 	component := &fleetv1.FleetComponent{Version: "1", Sha256: invHex}
 	return &invRig{
 		t:    t,
@@ -85,7 +85,7 @@ func newInvRig(t *testing.T) *invRig {
 	}
 }
 
-// invFence is the complete fence of the exact target identity in activityWant.
+// invFence is the complete fence of the exact target identity in activityWant().
 func invFence(attempt string) *wire.Fence {
 	return &wire.Fence{
 		RequestId: "request", BoardId: "board", BoardGeneration: invUint(1), RulingId: "ruling",
@@ -119,7 +119,10 @@ func (r *invRig) record(fence *wire.Fence, phase wire.Phase, cleanup *wire.Clean
 func (r *invRig) live(fence *wire.Fence) {
 	r.t.Helper()
 	scope := r.record(fence, wire.Phase_PHASE_RUNNING, nil)
-	r.scopes.observed[scope.ID] = Observation{Scope: Scope{ID: scope.ID, Incarnation: scope.Incarnation, Fence: fence}, State: ScopeLive}
+	r.scopes.observed[scope.ID] = Observation{
+		Scope: Scope{ID: scope.ID, Incarnation: scope.Incarnation, Fence: fence},
+		State: ScopeLive,
+	}
 }
 
 func (r *invRig) proof(_ context.Context, key Key) (ActivityProof, error) {
@@ -161,11 +164,11 @@ func TestActivityInventoryReadsExactLiveTargetFromRealRecords(t *testing.T) {
 		!view.ObservedAt.Equal(r.now) || !view.ValidUntil.Equal(r.now.Add(time.Minute)) {
 		t.Fatalf("view = %+v; want authenticated, complete, clear, with worker freshness", view)
 	}
-	if len(view.Running) != 1 || view.Running[0] != activityWant {
-		t.Fatalf("running = %+v; want exactly the target identity %+v", view.Running, activityWant)
+	if len(view.Running) != 1 || view.Running[0] != activityWant() {
+		t.Fatalf("running = %+v; want exactly the target identity %+v", view.Running, activityWant())
 	}
-	lease, err := r.owner(t, inv).Acquire(ctx, activityWant)
-	if err != nil || lease.Identity != activityWant {
+	lease, err := r.owner(t, inv).Acquire(ctx, activityWant())
+	if err != nil || lease.Identity != activityWant() {
 		t.Fatalf("acquire through real inventory = %+v, %v", lease, err)
 	}
 }
@@ -178,16 +181,26 @@ func TestActivityInventoryRefusesWhenTargetIsNotTheSoleCleanOccupant(t *testing.
 		"uncollected other work": func(r *invRig) {
 			fence := invFence("other")
 			scope := r.record(fence, wire.Phase_PHASE_AWAITING_ACK, nil)
-			r.scopes.observed[scope.ID] = Observation{Scope: Scope{ID: scope.ID, Incarnation: scope.Incarnation, Fence: fence}, State: ScopeExited, Empty: true}
+			r.scopes.observed[scope.ID] = Observation{
+				Scope: Scope{ID: scope.ID, Incarnation: scope.Incarnation, Fence: fence},
+				State: ScopeExited,
+				Empty: true,
+			}
 		},
 		"target scope unknown": func(r *invRig) {
 			r.live(invFence("attempt"))
-			r.scopes.observed["scope-attempt"] = Observation{Scope: Scope{ID: "scope-attempt", Incarnation: "inc-attempt", Fence: invFence("attempt")}, State: ScopeUnknown}
+			r.scopes.observed["scope-attempt"] = Observation{
+				Scope: Scope{ID: "scope-attempt", Incarnation: "inc-attempt", Fence: invFence("attempt")},
+				State: ScopeUnknown,
+			}
 		},
 		"target scope not started": func(r *invRig) {
 			fence := invFence("attempt")
 			scope := r.record(fence, wire.Phase_PHASE_NOT_STARTED, nil)
-			r.scopes.observed[scope.ID] = Observation{Scope: Scope{ID: scope.ID, Incarnation: scope.Incarnation, Fence: fence}, State: ScopeNotStarted}
+			r.scopes.observed[scope.ID] = Observation{
+				Scope: Scope{ID: scope.ID, Incarnation: scope.Incarnation, Fence: fence},
+				State: ScopeNotStarted,
+			}
 		},
 		"runtime inspect fails": func(r *invRig) {
 			r.live(invFence("attempt"))
@@ -195,13 +208,19 @@ func TestActivityInventoryRefusesWhenTargetIsNotTheSoleCleanOccupant(t *testing.
 		},
 		"runtime reports another scope": func(r *invRig) {
 			r.live(invFence("attempt"))
-			r.scopes.observed["scope-attempt"] = Observation{Scope: Scope{ID: "scope-x", Incarnation: "inc-attempt", Fence: invFence("attempt")}, State: ScopeLive}
+			r.scopes.observed["scope-attempt"] = Observation{
+				Scope: Scope{ID: "scope-x", Incarnation: "inc-attempt", Fence: invFence("attempt")},
+				State: ScopeLive,
+			}
 		},
 		"live scope on another machine": func(r *invRig) {
 			fence := invFence("attempt")
 			fence.Machine = &fleetv1.FleetMachine{MachineId: "elsewhere", Incarnation: "incarnation"}
 			scope := r.record(fence, wire.Phase_PHASE_RUNNING, nil)
-			r.scopes.observed[scope.ID] = Observation{Scope: Scope{ID: scope.ID, Incarnation: scope.Incarnation, Fence: fence}, State: ScopeLive}
+			r.scopes.observed[scope.ID] = Observation{
+				Scope: Scope{ID: scope.ID, Incarnation: scope.Incarnation, Fence: fence},
+				State: ScopeLive,
+			}
 		},
 		"proof read fails": func(r *invRig) {
 			r.live(invFence("attempt"))
@@ -232,7 +251,7 @@ func TestActivityInventoryRefusesWhenTargetIsNotTheSoleCleanOccupant(t *testing.
 			r := newInvRig(t)
 			setup(r)
 			inv := r.inventory(t)
-			if _, err := r.owner(t, inv).Acquire(ctx, activityWant); !errors.Is(err, ErrActivityRefused) {
+			if _, err := r.owner(t, inv).Acquire(ctx, activityWant()); !errors.Is(err, ErrActivityRefused) {
 				t.Fatalf("acquire = %v; want refused", err)
 			}
 		})
@@ -250,7 +269,7 @@ func TestActivityInventoryTerminalRecordsDoNotBlockTheTarget(t *testing.T) {
 	r.record(invFence("other"), wire.Phase_PHASE_CLEANED, cleaned)
 
 	view, err := r.inventory(t).Inventory(ctx)
-	if err != nil || !view.CollectionClear || len(view.Running) != 1 || view.Running[0] != activityWant {
+	if err != nil || !view.CollectionClear || len(view.Running) != 1 || view.Running[0] != activityWant() {
 		t.Fatalf("view = %+v, %v; want the finished record ignored", view, err)
 	}
 }
@@ -289,7 +308,7 @@ func TestActivityInventoryConcurrentAcquireYieldsOneLease(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := owner.Acquire(ctx, activityWant); err == nil {
+			if _, err := owner.Acquire(ctx, activityWant()); err == nil {
 				mu.Lock()
 				granted++
 				mu.Unlock()

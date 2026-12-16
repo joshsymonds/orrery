@@ -144,7 +144,7 @@ func newActivityRig(t *testing.T) *activityRig {
 		t.TempDir(),
 		"boot",
 		7,
-		&fixedInventory{view: soleView(activityWant)},
+		&fixedInventory{view: soleView(activityWant())},
 	)
 	service := &OwnerService{session: activitySession, host: host, activity: owner}
 	edge := &activityEdge{service: service}
@@ -193,11 +193,11 @@ func TestActivityControlExchangeHoldsExactLeaseUntilRelease(t *testing.T) {
 	rig := newActivityRig(t)
 	exclusion := rig.controller(t, approvedDecision)
 
-	lease, err := exclusion.Acquire(ctx, activityWant)
-	if err != nil || !lease.Complete() || lease.Identity != activityWant {
+	lease, err := exclusion.Acquire(ctx, activityWant())
+	if err != nil || !lease.Complete() || lease.Identity != activityWant() {
 		t.Fatalf("acquire = %+v, %v", lease, err)
 	}
-	recovered, held, err := exclusion.Recover(ctx, activityWant)
+	recovered, held, err := exclusion.Recover(ctx, activityWant())
 	if err != nil || !held || recovered != lease {
 		t.Fatalf("recover = %+v, %v, %v; want %+v", recovered, held, err, lease)
 	}
@@ -205,7 +205,7 @@ func TestActivityControlExchangeHoldsExactLeaseUntilRelease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	if err := reading.Check(lease, activityNow); err != nil {
+	if err := reading.Check(lease, activityNow()); err != nil {
 		t.Fatalf("reading under the held lease must check: %v", err)
 	}
 	if reading.Decision.ApprovalID != "approval" || !reading.Decision.Ready {
@@ -214,7 +214,7 @@ func TestActivityControlExchangeHoldsExactLeaseUntilRelease(t *testing.T) {
 	if err := exclusion.Release(ctx, lease); err != nil {
 		t.Fatalf("release: %v", err)
 	}
-	if _, held, err := exclusion.Recover(ctx, activityWant); err != nil || held {
+	if _, held, err := exclusion.Recover(ctx, activityWant()); err != nil || held {
 		t.Fatalf("after release recover = %v, %v; want not held", held, err)
 	}
 }
@@ -227,16 +227,16 @@ func TestActivityControlExchangeRecoversAfterLostReply(t *testing.T) {
 	exclusion := rig.controller(t, approvedDecision)
 	rig.edge.lose.Store(true)
 
-	lease, err := exclusion.Acquire(ctx, activityWant)
+	lease, err := exclusion.Acquire(ctx, activityWant())
 	if !errors.Is(err, ErrActivityLost) || lease.Complete() {
 		t.Fatalf("lost acquire = %+v, %v; want ErrActivityLost and no lease", lease, err)
 	}
-	durable, held, err := rig.owner.Recover(ctx, activityWant)
+	durable, held, err := rig.owner.Recover(ctx, activityWant())
 	if err != nil || !held {
 		t.Fatalf("destination must still hold the exclusion: %v, %v", held, err)
 	}
 	rig.edge.lose.Store(false)
-	recovered, held, err := exclusion.Recover(ctx, activityWant)
+	recovered, held, err := exclusion.Recover(ctx, activityWant())
 	if err != nil || !held || recovered != durable {
 		t.Fatalf("recover after lost reply = %+v, %v, %v; want %+v", recovered, held, err, durable)
 	}
@@ -252,14 +252,14 @@ func TestActivityControlExchangeRefusesChangedPeer(t *testing.T) {
 	exclusion := rig.controller(t, approvedDecision)
 	rig.edge.served = func() { rig.peer.set(activityHost("boot-b")) }
 
-	lease, err := exclusion.Acquire(ctx, activityWant)
+	lease, err := exclusion.Acquire(ctx, activityWant())
 	if !errors.Is(err, ErrActivityLost) || lease.Complete() {
 		t.Fatalf("changed-peer acquire = %+v, %v; want ErrActivityLost and no lease", lease, err)
 	}
 	rig.edge.served = nil
 	rig.peer.set(rig.host)
-	recovered, held, err := exclusion.Recover(ctx, activityWant)
-	if err != nil || !held || recovered.Identity != activityWant {
+	recovered, held, err := exclusion.Recover(ctx, activityWant())
+	if err != nil || !held || recovered.Identity != activityWant() {
 		t.Fatalf("recover with the original peer = %+v, %v, %v", recovered, held, err)
 	}
 	checkReturn(t, exclusion.Release(ctx, recovered))
@@ -274,7 +274,7 @@ func TestActivityControllerAdapterRefusesMissingOrFailingDecision(t *testing.T) 
 		t.Fatalf("missing decision source = %v; want refused", err)
 	}
 	exclusion := rig.controller(t, approvedDecision)
-	lease, err := exclusion.Acquire(ctx, activityWant)
+	lease, err := exclusion.Acquire(ctx, activityWant())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,11 +305,11 @@ func TestActivityControllerAdapterRefusesMissingOrFailingDecision(t *testing.T) 
 func TestActivityControlRefusesOutsideExactVocabulary(t *testing.T) {
 	ctx := t.Context()
 	rig := newActivityRig(t)
-	lease, err := rig.owner.Acquire(ctx, activityWant)
+	lease, err := rig.owner.Acquire(ctx, activityWant())
 	checkReturn(t, err)
 	foreign := lease
 	foreign.Identity.AttemptID = "other"
-	acquire := &activityCall{Op: activityOpAcquire, Identity: wireIdent(activityWant)}
+	acquire := &activityCall{Op: activityOpAcquire, Identity: wireIdent(activityWant())}
 	read := &activityCall{Op: activityOpRead, Lease: wireOf(lease)}
 	cases := map[string]ownerCall{
 		"session mismatch":   {Session: "other", Activity: read},
@@ -324,7 +324,7 @@ func TestActivityControlRefusesOutsideExactVocabulary(t *testing.T) {
 			Session: activitySession,
 			Activity: &activityCall{
 				Op:       activityOpRead,
-				Identity: wireIdent(activityWant),
+				Identity: wireIdent(activityWant()),
 				Lease:    wireOf(lease),
 			},
 		},
@@ -336,7 +336,7 @@ func TestActivityControlRefusesOutsideExactVocabulary(t *testing.T) {
 			Session: activitySession,
 			Activity: &activityCall{
 				Op:       activityOpAcquire,
-				Identity: wireIdent(activityWant),
+				Identity: wireIdent(activityWant()),
 				Lease:    wireOf(lease),
 			},
 		},
@@ -380,7 +380,7 @@ func TestActivityControlWithoutOwnerRefuses(t *testing.T) {
 	rig := newActivityRig(t)
 	rig.edge.service.activity = nil
 	body, err := json.Marshal(ownerCall{Session: activitySession,
-		Activity: &activityCall{Op: activityOpRecover, Identity: wireIdent(activityWant)}})
+		Activity: &activityCall{Op: activityOpRecover, Identity: wireIdent(activityWant())}})
 	checkReturn(t, err)
 	if reply := runControl(t, rig.edge.service, body); len(reply) != 0 {
 		t.Fatalf("destination without activity replied %q; want refusal", reply)
@@ -393,9 +393,9 @@ func TestActivityControlExchangeKeepsCollectionStateApart(t *testing.T) {
 	ctx := t.Context()
 	rig := newActivityRig(t)
 	exclusion := rig.controller(t, approvedDecision)
-	lease, err := exclusion.Acquire(ctx, activityWant)
+	lease, err := exclusion.Acquire(ctx, activityWant())
 	checkReturn(t, err)
-	busy := soleView(activityWant)
+	busy := soleView(activityWant())
 	busy.CollectionClear = false
 	rig.owner.inventory = &fixedInventory{view: busy}
 	reading, err := exclusion.Read(ctx, lease)
@@ -421,7 +421,7 @@ func TestActivityControllerAdapterRefusesDecisionForOtherLease(t *testing.T) {
 	ctx := t.Context()
 	rig := newActivityRig(t)
 	exclusion := rig.controller(t, approvedDecision)
-	lease, err := exclusion.Acquire(ctx, activityWant)
+	lease, err := exclusion.Acquire(ctx, activityWant())
 	checkReturn(t, err)
 	before := rig.edge.opened.Load()
 	other := rig.controller(t, func(_ context.Context, l ActivityLease) (ScopedDecision, error) {

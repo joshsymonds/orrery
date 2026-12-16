@@ -1,10 +1,15 @@
 package io.github.joshsymonds.orrery.ui
 
+import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -13,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
 import com.google.protobuf.MessageLite
 import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.MessageReceipt
@@ -32,7 +38,9 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageRecei
 import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,6 +65,141 @@ private const val NOT_NOW = "synthetic: not now"
 class SessionSendAtOnceTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun restartKeepsTheExactSayUntilExplicitRetryAndAllowsAnIntentionalRepeat() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            val context = composeRule.activity
+            val snapshot = AtomicReference<WorkspaceBook>()
+            inbox.replySends { message ->
+                // A process can disappear before even the failure handler runs.
+                val book = WorkspaceBook(context, server.baseUrl)
+                book.draft(Destination(message.say.id))
+                snapshot.set(book)
+                Reply.Drop
+            }
+            val restart = openWorkspace(server, snapshot = snapshot)
+            val text = "  first line\nsecond line  "
+            setDraft(text)
+            composeRule.onNodeWithText("Send").performClick()
+            composeRule.awaitExactlyOne(hasText(DockLines.sendUnknown))
+
+            restart()
+            assertEquals(text, editField().text.toString())
+            assertEquals(1, inbox.sent.size)
+            inbox.answerSends { receipt(it, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
+            composeRule.onNodeWithText("Send").performClick()
+            composeRule.awaitUntil("the retry landed") { editField().text.isEmpty() }
+            val (first, retry) = inbox.sent
+            assertEquals(SESSION_ID, first.say.id)
+            assertEquals(text, first.say.text)
+            assertEquals(first, retry)
+
+            restart()
+            assertEquals("", editField().text.toString())
+            setDraft(text)
+            composeRule.onNodeWithText("Send").performClick()
+            composeRule.awaitUntil("the repeat landed") { editField().text.isEmpty() }
+            assertNotEquals(first.id, inbox.sent.last().id)
+            assertEquals(first.deviceSeq + 1, inbox.sent.last().deviceSeq)
+        }
+    }
+
+    @Test
+    fun retryShowsTheWholeAboutMessageAndOnlyItsOwnReceiptCanSettleIt() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            inbox.answerSends {
+                when (inbox.sent.size) {
+                    1 -> receipt(it, ReceiptStateProto.RECEIPT_STATE_DELIVERED).toBuilder().setId("another").build()
+                    2 -> receipt(it, ReceiptStateProto.RECEIPT_STATE_FAILED)
+                    else -> receipt(it, ReceiptStateProto.RECEIPT_STATE_SENT)
+                }
+            }
+            val restart = openWorkspace(server, RowAbout("row", "context"))
+            setDraft(SYNTHETIC_DRAFT)
+            composeRule.onNodeWithText("Send").performClick()
+            composeRule.awaitExactlyOne(hasText(DockLines.sendUnknown))
+            restart()
+            val original = inbox.sent.single()
+            assertEquals(aboutMessage("row", "context", SYNTHETIC_DRAFT), original.say.text)
+            assertEquals(original.say.text, editField().text.toString())
+            composeRule.onNodeWithText("Send").performClick()
+            composeRule.awaitExactlyOne(hasText(DockLines.sendRefused))
+            assertEquals(original, inbox.sent.last())
+            restart()
+            composeRule.onNodeWithText("Send").performClick()
+            composeRule.awaitUntil("the new send landed") { editField().text.isEmpty() }
+            assertNotEquals(original.id, inbox.sent.last().id)
+        }
+    }
+
+    @Test
+    fun clearingAnUnconfirmedDraftAndRetypingItStartsANewSend() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            inbox.replySends { if (inbox.sent.size == 1) Reply.Drop else sentReply(it) }
+            openWorkspace(server)
+            setDraft(SYNTHETIC_DRAFT)
+            composeRule.onNodeWithText("Send").performClick()
+            composeRule.awaitExactlyOne(hasText(DockLines.sendUnknown))
+            setDraft("")
+            setDraft(SYNTHETIC_DRAFT)
+            composeRule.onNodeWithText("Send").performClick()
+            composeRule.awaitUntil("the new send landed") { editField().text.isEmpty() }
+            val (first, fresh) = inbox.sent
+            assertNotEquals(first.id, fresh.id)
+            assertNotEquals(first.deviceSeq, fresh.deviceSeq)
+        }
+    }
+
+    @Test
+    fun anUnconfirmedDraftBelongsToOneControllerDeviceAndSession() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            inbox.replySends { Reply.Drop }
+            val restart = openWorkspace(server)
+            setDraft(SYNTHETIC_DRAFT)
+            composeRule.onNodeWithText("Send").performClick()
+            composeRule.awaitExactlyOne(hasText(DockLines.sendUnknown))
+            val context = composeRule.activity
+            assertEquals("", WorkspaceBook(context, "elsewhere").draft(Destination(SESSION_ID)).text)
+            assertEquals("", WorkspaceBook(context, server.baseUrl).draft(Destination("another")).text)
+            context.getSharedPreferences("orrery-device", Context.MODE_PRIVATE).edit().clear().commit()
+            restart()
+            assertEquals("", editField().text.toString())
+            assertEquals(1, inbox.sent.size)
+        }
+    }
+
+    // Recreate every holder of the send, sharing only the phone's persistent stores.
+    private fun openWorkspace(
+        server: FakeOrreryServer,
+        about: RowAbout? = null,
+        snapshot: AtomicReference<WorkspaceBook> = AtomicReference(),
+    ): () -> Unit {
+        val context = composeRule.activity
+        val state = streamOf(delta(seq = 1L, state = stateOf("done")))
+        server.route(WATCH_PATH) { state }
+        val generation = mutableStateOf(0)
+        composeRule.setContent {
+            key(generation.value) {
+                val client = remember { OrreryClient(server.baseUrl, device = DeviceIdentity(context)) }
+                val book = remember { snapshot.getAndSet(null) ?: WorkspaceBook(context, client.controllerKey) }
+                val tab = OpenTab(Destination(SESSION_ID), 0)
+                CompositionLocalProvider(LocalWorkspace provides book, LocalOpenTab provides tab) {
+                    MaterialTheme { SessionScreen(SESSION_ID, client, about = about.takeIf { generation.value == 0 }) }
+                }
+            }
+        }
+        composeRule.awaitExactlyOne(hasTestTag("head"))
+        return {
+            composeRule.runOnIdle { generation.value++ }
+            composeRule.waitForIdle()
+            composeRule.awaitExactlyOne(hasTestTag("head"))
+        }
+    }
 
     @Test
     fun aRepeatAfterADroppedSendCarriesTheFirstId() {

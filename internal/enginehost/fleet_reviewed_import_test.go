@@ -41,7 +41,7 @@ func (s *importStore) ports() ReviewedPorts {
 		Checkpoint:    func(context.Context, ReviewedGrant) error { return nil },
 		VerifyReclaim: func(context.Context, ReviewedSelector, ReviewedPlacement) error { return nil },
 		// Bind runs the real identity check before any byte is accepted. The durable placement is the store's concern and
-		// is not modelled here, so Bind records only what the return itself names.
+		// is not modeled here, so Bind records only what the return itself names.
 		Bind: func(_ context.Context, c ReviewedCommit) error {
 			if _, err := reviewedBinding(c.Selector, c.Imported); err != nil {
 				return err
@@ -70,10 +70,10 @@ type importTransport struct {
 
 func cloneCommitted(c ft.Committed) ft.Committed {
 	return ft.Committed{
-		Fence:    proto.Clone(c.Fence).(*wire.Fence),
-		Result:   proto.Clone(c.Result).(*fv.FleetRecord),
-		Readings: proto.Clone(c.Readings).(*fv.FleetRecord),
-		Receipt:  proto.Clone(c.Receipt).(*wire.Receipt),
+		Fence:    proto.CloneOf(c.Fence),
+		Result:   proto.CloneOf(c.Result),
+		Readings: proto.CloneOf(c.Readings),
+		Receipt:  proto.CloneOf(c.Receipt),
 	}
 }
 
@@ -134,7 +134,7 @@ func newImportFixture(t *testing.T) *importFixture {
 		evidence = append(evidence, ref)
 		artifacts = append(artifacts, &wire.Artifact{
 			Output:   &wire.Output{Delivery: wire.Delivery_DELIVERY_RETURN, Path: m.path},
-			Evidence: proto.Clone(ref).(*fv.FleetEvidence),
+			Evidence: proto.CloneOf(ref),
 		})
 		expected = append(
 			expected,
@@ -162,7 +162,7 @@ func newImportFixture(t *testing.T) *importFixture {
 		ManifestSha256:  returnBlob("manifest").Sha256,
 	}
 	receipt := &wire.Receipt{
-		Result:     proto.Clone(inner).(*fv.FleetResult),
+		Result:     proto.CloneOf(inner),
 		Readings:   &fv.FleetReadings{},
 		Artifacts:  artifacts,
 		Stdout:     returnBlob("tail-out"),
@@ -303,9 +303,9 @@ func TestFleetR9_ReviewedImport(t *testing.T) {
 				x.expected = append(x.expected, x.expected[0])
 			},
 			"result-attempt-substituted": func(x *importFixture) {
-				x.tr.committed.Receipt.Result = proto.Clone(x.tr.committed.Receipt.Result).(*fv.FleetResult)
+				x.tr.committed.Receipt.Result = proto.CloneOf(x.tr.committed.Receipt.Result)
 				x.tr.committed.Receipt.Result.AttemptId = "attempt-0"
-				x.tr.committed.Result = proto.Clone(x.tr.committed.Result).(*fv.FleetRecord)
+				x.tr.committed.Result = proto.CloneOf(x.tr.committed.Result)
 				x.tr.committed.Result.GetResult().AttemptId = "attempt-0"
 			},
 			"read-result-absent": func(x *importFixture) {

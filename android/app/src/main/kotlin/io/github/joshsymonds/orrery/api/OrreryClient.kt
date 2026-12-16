@@ -2282,10 +2282,14 @@ class OrreryClient(
      * final receipt is not waited for; a caller watches the receipts the message gets after it.
      */
     fun say(sessionId: String, text: String, promptId: String): Boolean {
-        val request = SayRequest.newBuilder().setId(sessionId).setText(text).setPromptId(promptId).build()
-        val receipt = receipts.send(ClientMessageProto.newBuilder().setSay(request).build(), id = promptId)
+        val receipt = receipts.send(sayMessage(sessionId, text, promptId), id = promptId)
         if (receipt.state == ReceiptState.FAILED) throw failure(receipt)
         return receipt.queued
+    }
+
+    internal fun sayMessage(sessionId: String, text: String, promptId: String): ClientMessageProto {
+        val request = SayRequest.newBuilder().setId(sessionId).setText(text).setPromptId(promptId).build()
+        return ClientMessageProto.newBuilder().setSay(request).build()
     }
 
     /**

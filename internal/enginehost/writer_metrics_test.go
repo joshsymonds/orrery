@@ -88,7 +88,7 @@ func newMetrics(t *testing.T, start time.Time) (*telemetry.Provider, *telemetry.
 	return provider, daemon
 }
 
-// scrapeSample returns the value of the unlabeled series of the named counter or gauge on provider's exposition.
+// scrapeSample returns the value of the unlabeled series of the named counter, histogram sum or gauge on provider's exposition.
 func scrapeSample(t *testing.T, provider *telemetry.Provider, name string) float64 {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -104,12 +104,14 @@ func scrapeSample(t *testing.T, provider *telemetry.Provider, name string) float
 	}
 	m := family.GetMetric()[0]
 	switch family.GetType() {
+	case dto.MetricType_HISTOGRAM:
+		return m.GetHistogram().GetSampleSum()
 	case dto.MetricType_COUNTER:
 		return m.GetCounter().GetValue()
 	case dto.MetricType_GAUGE:
 		return m.GetGauge().GetValue()
 	default:
-		t.Fatalf("%s type = %v, want counter or gauge", name, family.GetType())
+		t.Fatalf("%s type = %v, want counter, histogram or gauge", name, family.GetType())
 		return 0
 	}
 }
@@ -133,6 +135,9 @@ func TestCommitWaitIsRecordedAsWriterWait(t *testing.T) {
 
 	if err := receive(t, doneResult); err != nil {
 		t.Fatalf("Commit: %v", err)
+	}
+	if got := scrapeSample(t, provider, "orrery_session_persistence_seconds"); got != 3 {
+		t.Fatalf("persistence = %v seconds, want 3", got)
 	}
 	if got := scrapeSample(t, provider, "orrery_writer_wait_seconds_total"); got != 3 {
 		t.Fatalf("orrery_writer_wait_seconds_total = %v, want 3 (the clock advanced 3 s while Commit waited)", got)

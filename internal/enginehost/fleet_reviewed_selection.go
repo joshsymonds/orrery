@@ -35,11 +35,5 @@ func (p ReviewedProducer) selection(ctx context.Context, check *physicalCheck) (
 	if err != nil {
 		return ReviewedSelector{}, err
 	}
-	observed.Identity.Work = live.WorkID
-	observed.Identity.Generation = uint64(live.Generation)
-	observed.Identity.Request = live.WardenRequest
-	observed.Identity.Capture = capture
-	observed.Identity.Manifest = manifest
-	observed.Identity.Reviewed = exchange.req.Pin.Base
-	return observed, nil
+	return reviewedStamp(observed, live, capture, manifest, exchange.req.Pin.Base)
 }

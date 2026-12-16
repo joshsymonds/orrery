@@ -11,6 +11,7 @@ import {
   type MessageReceipt,
   ReceiptState,
 } from "./gen/orrery/v1/inbox_pb";
+import { pendingSays, type SayDraft } from "./pendingsay";
 import type { SeenClock } from "./seen";
 
 // The local storage key the last device_seq the device took is kept under, beside its device id.
@@ -40,9 +41,10 @@ export interface DeliverOptions {
 
 // Outbox sends the page's messages through Inbox.Send and follows their receipts.
 export interface Outbox {
+  says: ReturnType<typeof pendingSays>;
   coordinate(locks: LockManager): void;
   // send sends one message with body, under id when given. It resolves the id and the receipt Send answered.
-  send(body: OutboxBody, id?: string): Promise<SendResult>;
+  send(body: OutboxBody, id?: string, draft?: SayDraft): Promise<SendResult>;
   // settled resolves the first delivered or failed receipt of id.
   settled(id: string): Promise<MessageReceipt>;
   // deliver sends body and resolves on its delivered receipt, or rejects with the failure of its failed one.
@@ -101,7 +103,10 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
   // absent.
   let lastSeq = 0n;
   let locks: LockManager | undefined;
-  const coordinate = (manager: LockManager) => { locks = manager; };
+  const coordinate = (manager: LockManager) => {
+    locks = manager;
+  };
+  const says = pendingSays(storage);
   const sent = new Map<string, Sent>();
   // finals is the first delivered or failed receipt of each id taken or answered.
   const finals = new Map<string, MessageReceipt>();
@@ -111,9 +116,13 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
   // counter is the last device_seq the device took: the one storage keeps, or the one this outbox took when that is
   // later.
   function counter(): bigint {
-    const kept = storage?.getItem(seqStorageKey) ?? "";
-    const stored = /^\d+$/.test(kept) ? BigInt(kept) : 0n;
-    return stored > lastSeq ? stored : lastSeq;
+    try {
+      const kept = storage?.getItem(seqStorageKey) ?? "";
+      const stored = /^\d+$/.test(kept) ? BigInt(kept) : 0n;
+      return stored > lastSeq ? stored : lastSeq;
+    } catch {
+      return lastSeq;
+    }
   }
 
   // takeSeq takes the seq after the counter, keeps it as the counter, and returns it.
@@ -138,6 +147,7 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
       return;
     }
     finals.set(receipt.id, receipt);
+    says.finish(receipt);
     const resolvers = waiting.get(receipt.id) ?? [];
     waiting.delete(receipt.id);
     for (const resolve of resolvers) {
@@ -149,39 +159,63 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
   // one, and under a fresh id otherwise. A Send refused already_exists after the counter moved takes the next seq and
   // sends again under the same id.
   const sending = new Map<string, Promise<SendResult>>();
-  function send(body: OutboxBody, id?: string): Promise<SendResult> {
-    if (!locks || !id) return transmit(body, id);
+  function send(body: OutboxBody, id?: string, draft?: SayDraft): Promise<SendResult> {
+    if (!id || (!draft && !locks)) return transmit(body, id, draft);
     const existing = sending.get(id);
     if (existing) return existing;
-    const pending = transmit(body, id).finally(() => sending.delete(id));
+    // A final receipt can arrive over Take while the Send response is stalled.
+    const request = transmit(body, id, draft);
+    const result = draft ? Promise.race([request, settled(id).then((receipt) => ({ id, receipt }))]) : request;
+    const pending = result.finally(() => sending.delete(id));
     sending.set(id, pending);
     return pending;
   }
 
-  async function transmit(body: OutboxBody, id?: string): Promise<SendResult> {
+  async function transmit(body: OutboxBody, id?: string, draft?: SayDraft): Promise<SendResult> {
     const key = bodyKey(body);
     let messageId: string | undefined = id;
     if (messageId === undefined) {
       const repeat = [...sent].find(([, record]) => record.unanswered && record.body === key);
       messageId = repeat?.[0] ?? crypto.randomUUID();
     }
+    const say = draft && body.case === "say" ? body.value : undefined;
+    const saved = say && says.read(messageId);
+    if (
+      saved &&
+      (saved.session !== say?.id ||
+        saved.pane !== draft?.pane ||
+        (saved.digest ? saved.digest !== draft?.digest : saved.text !== say?.text))
+    ) {
+      throw new ConnectError("The message changed since it was first sent", Code.InvalidArgument);
+    }
     let record = sent.get(messageId);
     if (record === undefined) {
-      record = { deviceSeq: locks ? await locks.request(seqStorageKey, takeSeq) : takeSeq(), body: key, unanswered: false };
+      const deviceSeq = saved ? BigInt(saved.seq) : locks ? await locks.request(seqStorageKey, takeSeq) : takeSeq();
+      record = { deviceSeq, body: key, unanswered: false };
       sent.set(messageId, record);
     }
     let carried = record.deviceSeq;
+    const composed = saved ? BigInt(saved.composed) : BigInt(Math.floor(clock.now() / 1000));
     for (;;) {
-      const composed = BigInt(Math.floor(clock.now() / 1000));
+      if (say && draft && !saved?.accepted && !finals.has(messageId)) {
+        says.save({
+          ...draft,
+          id: messageId,
+          session: say.id,
+          seq: String(carried),
+          composed: String(composed),
+          accepted: false,
+        });
+      }
       let answer: InboxSendResponse;
       try {
         answer = await inbox.send({
           message: create(ClientMessageSchema, { id: messageId, deviceSeq: carried, composed, body }),
         });
       } catch (error) {
-        if (ConnectError.from(error).code === Code.AlreadyExists && counter() !== carried) {
+        if (!finals.has(messageId) && ConnectError.from(error).code === Code.AlreadyExists && counter() !== carried) {
           carried = locks ? await locks.request(seqStorageKey, takeSeq) : takeSeq();
-          if (locks) record.deviceSeq = carried;
+          record.deviceSeq = carried;
           continue;
         }
         record.unanswered = true;
@@ -191,7 +225,14 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
       if (answer.receipt === undefined) {
         throw new ConnectError("the Send answer carries no receipt", Code.Internal);
       }
+      if (say && (answer.receipt.id !== messageId || answer.receipt.state === ReceiptState.UNSPECIFIED)) {
+        throw new ConnectError("No matching receipt for the message", Code.Internal);
+      }
       settle(answer.receipt);
+      if (say && answer.receipt.state === ReceiptState.SENT && !finals.has(messageId)) {
+        const entry = says.read(messageId);
+        if (entry) says.save({ ...entry, accepted: true, text: say.text, digest: undefined });
+      }
       return { id: messageId, receipt: answer.receipt };
     }
   }
@@ -247,5 +288,5 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
     };
   }
 
-  return { coordinate, send, settled, deliver, take, listen };
+  return { says, coordinate, send, settled, deliver, take, listen };
 }

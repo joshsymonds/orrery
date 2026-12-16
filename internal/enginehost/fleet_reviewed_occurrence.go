@@ -44,12 +44,13 @@ func reviewedObserved(inv FleetInvocation, in FleetInputs, arrived time.Time) (R
 // reviewedSelection digests the scope, the resolved selection, the overlays, the declaration, the proof run, the limit,
 // the origin and the exact checkout inputs. Each list is preceded by its length, so the encoding is unambiguous.
 func reviewedSelection(inv FleetInvocation, in FleetInputs) string {
-	parts := []string{
+	parts := make([]string, 0, 17+len(inv.Argv)+len(inv.Material.Files)+3*len(in.Selection.Edits))
+	parts = append(parts,
 		"selection", inv.Repository, in.Selection.CommonDir, in.Selection.CodeCommit, in.Selection.InstalledCommit,
 		in.Selection.RequiredProfile, in.Selection.RequiredSource.String(), inv.Host, inv.Workspace, inv.ID,
 		strconv.FormatInt(int64(inv.Limit), 10), in.Checkout.StepBase, in.Checkout.Comparison, in.Checkout.Material,
 		strconv.Itoa(len(inv.Argv)),
-	}
+	)
 	parts = append(parts, inv.Argv...)
 	parts = append(parts, strconv.Itoa(len(inv.Material.Files)))
 	parts = append(parts, inv.Material.Files...)
@@ -100,7 +101,8 @@ func (w *workAuthority) authorizeReviewed(
 	if err != nil {
 		return nil, err
 	}
-	if err = matchReviewed(opened, observed); err != nil {
+	err = matchReviewed(opened, observed)
+	if err != nil {
 		return nil, err
 	}
 	return &opened, nil
@@ -289,8 +291,8 @@ func (w *workAuthority) verifyReviewed(
 	owner, _ := store.FleetOwner(history)
 	active := owner.GrantID != ""
 	if active {
-		if err = reviewedFence(history, owner); err != nil {
-			return FleetProvenance{}, err
+		if fenceErr := reviewedFence(history, owner); fenceErr != nil {
+			return FleetProvenance{}, fenceErr
 		}
 		inv.GrantID = owner.GrantID
 	}
@@ -306,7 +308,8 @@ func (w *workAuthority) verifyReviewed(
 			Host:       owner.Machine.GetMachineId(),
 			Attempt:    owner.AttemptID,
 		}
-		if err = w.reviewedPorts().Resume(ctx, *prov.reviewed, placement); err != nil {
+		err = w.reviewedPorts().Resume(ctx, *prov.reviewed, placement)
+		if err != nil {
 			return FleetProvenance{}, err
 		}
 	}

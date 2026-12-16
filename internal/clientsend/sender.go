@@ -1,6 +1,7 @@
 package clientsend
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -35,9 +36,10 @@ const (
 // carries each target's messages out one at a time, in stored order. Its methods are safe for concurrent use.
 type Sender struct {
 	cfg Config
-	// mu serializes the sender's writes to the store and to the queue, so messages are carried in the order they are
-	// stored, and a change of state is written and queued once.
-	mu sync.Mutex
+	// mu guards the writes in progress. Each write closes its channel when it releases both keys.
+	mu            sync.Mutex
+	writingTarget map[string]chan struct{}
+	writingID     map[string]chan struct{}
 	// dmu guards targets, closed and the sender's wait for its dispatchers.
 	dmu     sync.Mutex
 	targets map[string]*dispatcher
@@ -55,7 +57,12 @@ func New(cfg Config) *Sender {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	return &Sender{cfg: cfg, targets: map[string]*dispatcher{}}
+	return &Sender{
+		cfg:           cfg,
+		targets:       map[string]*dispatcher{},
+		writingTarget: make(map[string]chan struct{}),
+		writingID:     make(map[string]chan struct{}),
+	}
 }
 
 // Part returns the part of Inbox.Send: it stores the message its caller sends, answers its receipt, and carries it out.
@@ -146,7 +153,32 @@ func (s *Sender) checkDevice(ctx context.Context, caller clientinbox.Caller) err
 	return nil
 }
 
-// storeMessage stores row in one write, under mu, and hands it to its target's dispatcher when the write stores it. It
+// lockMessage keeps storage and dispatch in order per target, and serializes settlement with retries of the same
+// id, even when a retry names another target. Wait without holding either key so unrelated messages can proceed.
+func (s *Sender) lockMessage(target, id string) func() {
+	s.mu.Lock()
+	for {
+		wait := cmp.Or(s.writingTarget[target], s.writingID[id])
+		if wait == nil {
+			break
+		}
+		s.mu.Unlock()
+		<-wait
+		s.mu.Lock()
+	}
+	done := make(chan struct{})
+	s.writingTarget[target], s.writingID[id] = done, done
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		delete(s.writingTarget, target)
+		delete(s.writingID, id)
+		close(done)
+		s.mu.Unlock()
+	}
+}
+
+// storeMessage stores row in one write and hands it to its target's dispatcher when the write stores it. It
 // refuses with already_exists a message whose id another device stored, or whose device_seq another message of its
 // device holds, and stores nothing then. It stores nothing for a repeat of an id its own device stored either: that
 // repeat answers the stored message and is carried by nothing.
@@ -154,8 +186,7 @@ func (s *Sender) storeMessage(
 	ctx context.Context,
 	row store.ClientMessage,
 ) (store.ClientMessage, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockMessage(row.Target, row.ID)()
 	stored, existed, err := s.cfg.Store.StoreClientMessage(ctx, row)
 	switch {
 	case errors.Is(err, store.ErrClientMessageTaken):
@@ -210,13 +241,13 @@ func (s *Sender) resume(ctx context.Context, msg store.ClientMessage) error {
 		if err != nil {
 			return fmt.Errorf("settle message %s from its stored result: %w", msg.ID, err)
 		}
-		return s.settle(ctx, msg.ID, out)
+		return s.settle(ctx, msg, out)
 	}
 	if Repeatable(Kind(msg.Kind)) || !msg.Begun {
 		s.dispatch(ctx, msg)
 		return nil
 	}
-	return s.settle(ctx, msg.ID, Outcome{
+	return s.settle(ctx, msg, Outcome{
 		State:  orreryv1.ReceiptState_RECEIPT_STATE_FAILED,
 		Code:   abortedCode,
 		Reason: abortedReason,
@@ -231,13 +262,13 @@ func (s *Sender) Settled(ctx context.Context, work int64, out Outcome) error {
 	if err != nil {
 		return fmt.Errorf("read the message of work %d: %w", work, err)
 	}
-	return s.settle(ctx, msg.ID, out)
+	return s.settle(ctx, msg, out)
 }
 
-// settle writes out as the change of state of the message id when out is delivered or failed, then queues the message's
+// settle writes out as the change of state of msg when out is delivered or failed, then queues the message's
 // receipt to its device and marks the change told. A message that already changed, or an outcome of any other state,
 // changes nothing.
-func (s *Sender) settle(ctx context.Context, id string, out Outcome) error {
+func (s *Sender) settle(ctx context.Context, msg store.ClientMessage, out Outcome) error {
 	var state string
 	switch out.State {
 	case orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED:
@@ -247,8 +278,8 @@ func (s *Sender) settle(ctx context.Context, id string, out Outcome) error {
 	default:
 		return nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	id := msg.ID
+	defer s.lockMessage(msg.Target, id)()
 	msg, err := s.cfg.Store.ClientMessage(ctx, id)
 	if err != nil {
 		return fmt.Errorf("read message %s: %w", id, err)
@@ -266,15 +297,14 @@ func (s *Sender) settle(ctx context.Context, id string, out Outcome) error {
 	return s.queueReceiptLocked(ctx, msg)
 }
 
-// queueReceipt queues the receipt of msg to its device and marks it told, under mu.
+// queueReceipt queues the receipt of msg to its device and marks it told.
 func (s *Sender) queueReceipt(ctx context.Context, msg store.ClientMessage) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockMessage(msg.Target, msg.ID)()
 	return s.queueReceiptLocked(ctx, msg)
 }
 
 // queueReceiptLocked queues the receipt item of msg to the device that sent it alone, and then marks msg told. The
-// caller holds mu.
+// caller holds the message's target and id.
 func (s *Sender) queueReceiptLocked(ctx context.Context, msg store.ClientMessage) error {
 	if _, err := s.cfg.Queue.Queue(ctx, msg.Device, clientinbox.ItemReceipt, msg.ID); err != nil {
 		return fmt.Errorf("queue the receipt of message %s: %w", msg.ID, err)

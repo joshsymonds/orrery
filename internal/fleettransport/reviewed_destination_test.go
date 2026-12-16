@@ -13,7 +13,7 @@ import (
 // by the production rule and bound to this destination's pin. mutate, when set,
 // tampers with the read the way a substituted or stale controller reply would.
 func (c *reviewedOwnerCase) source(mutate func(*OwnerEvidence)) EvidenceSource {
-	return func(ctx context.Context, _ Key) (OwnerEvidence, error) {
+	return func(_ context.Context, _ Key) (OwnerEvidence, error) {
 		intent := c.intent
 		binding, err := (OwnerConnection{c.access.Endpoint, intent.Plan.Fence, intent.Grant}).digest()
 		if err != nil {
@@ -24,8 +24,11 @@ func (c *reviewedOwnerCase) source(mutate func(*OwnerEvidence)) EvidenceSource {
 			return OwnerEvidence{}, err
 		}
 		read := OwnerEvidence{
-			Intent:           intent,
-			History:          fleet.History{Request: intent.Grant.Request, Records: []*fv.FleetRecord{intent.Grant.Attempt}},
+			Intent: intent,
+			History: fleet.History{
+				Request: intent.Grant.Request,
+				Records: []*fv.FleetRecord{intent.Grant.Attempt},
+			},
 			Binding:          binding,
 			Reviewed:         permission,
 			ReviewedRevision: revision,

@@ -129,8 +129,8 @@ func authorize(t *testing.T, x *dispatchFixture, l *reviewedLedger, sel Reviewed
 	if err != nil {
 		t.Fatalf("reopen reviewed selector: %v", err)
 	}
-	permitReviewed(x.dispatch.ports.Site.(*dispatchSite), reviewedBindingFor(x, got, got.reservation.Outputs))
-	x.dispatch.ports.Work.(*dispatchWork).source.reviewed = &got
+	permitReviewed(castTo[*dispatchSite](t, x.dispatch.ports.Site), reviewedBindingFor(x, got, got.reservation.Outputs))
+	castTo[*dispatchWork](t, x.dispatch.ports.Work).source.reviewed = &got
 	return &got
 }
 
@@ -378,7 +378,7 @@ func TestFleetR9_ReviewedCheckpoint(t *testing.T) {
 		l := newReviewedLedger()
 		authorize(t, x, l, reviewedSelectorFor(x))
 		// Ordinary work carries no reviewed selector on either side: its fresh provenance and invocation are both nil.
-		x.dispatch.ports.Work.(*dispatchWork).source.reviewed = nil
+		castTo[*dispatchWork](t, x.dispatch.ports.Work).source.reviewed = nil
 		l.instrument(x)
 		l.reset()
 		if _, err := x.dispatch.Run(t.Context(), x.work); err != nil {

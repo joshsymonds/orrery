@@ -102,6 +102,10 @@ type ControllerConfig struct {
 	Builder     Builder
 	Links       Linker
 	Returns     ResultStore
+	// Approvals is optional. When set, it supplies the controller's trusted,
+	// currently approved identity for an exact local key, and only spot
+	// replies may project its proof. Nil projects nothing.
+	Approvals ActivityApprovals
 }
 
 // Hooks are local synchronization points. A barrier returns on a signal or
@@ -166,6 +170,8 @@ type Policy struct {
 	Reviewed *ReviewedBinding
 	// ReviewedPermission must match Reviewed independently of the manifest.
 	ReviewedPermission *ReviewedPermission
+	// ReviewedOutputs is the local ceiling of the released rule for this exact selection. Nil means no reviewed rule.
+	ReviewedOutputs []ReviewedOutput
 }
 
 // LocalInput maps a protected local file to an approved in-sandbox target.

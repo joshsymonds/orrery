@@ -89,14 +89,17 @@ func TestReviewedOriginColdConfigureThenPublish(t *testing.T) {
 	// The approved reviewed original is stored under the published generation, as the occurrence store keeps it.
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(req)
 	stagingCheck(t, err)
-	job, err := warm.Work.jobs.derive(ctx, d, b, req, reviewedOriginal)
+	job, err := warm.Work.jobs.derive(ctx, d, b, req, reviewedOriginal())
 	stagingCheck(t, err)
 	if fmt.Sprintf("%x", sha256.Sum256(data)) != job.RequestSHA256 {
 		t.Fatal("derived occurrence does not name the saved request")
 	}
 	record, err := warm.Work.jobs.record(d, req.RequestId)
 	stagingCheck(t, err)
-	stagingCheck(t, record.Publish(ctx, originalJob{Deployment: d, Request: data, Original: reviewedOriginal, Job: job}))
+	stagingCheck(
+		t,
+		record.Publish(ctx, originalJob{Deployment: d, Request: data, Original: reviewedOriginal(), Job: job}),
+	)
 
 	if wired == nil {
 		t.Fatal("reviewed origin wired at Configure is nil after a verified generation was published: " +

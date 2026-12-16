@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 	fi "github.com/joshsymonds/orrery/internal/fleetinstall"
 	ft "github.com/joshsymonds/orrery/internal/fleettransport"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
 
 func TestFleetR9_ReviewedFixed(t *testing.T) {
@@ -211,6 +213,87 @@ func TestFleetR9_ReviewedFixed(t *testing.T) {
 		}
 		if _, err := site.Current(t.Context(), grant, route); err == nil || asked != 0 {
 			t.Fatalf("approval consulted before destination checks (asked %d): %v", asked, err)
+		}
+	})
+}
+
+// TestFleetR9_ReviewedCeilingBinding pins the released ceiling on a reviewed binding. The ceiling travels in the
+// access policy from the current release. It only restricts a binding: it never grants permission on its own, and a
+// release that declares no reviewed outputs leaves ordinary work unchanged.
+func TestFleetR9_ReviewedCeilingBinding(t *testing.T) {
+	rig := bindingFixture(t)
+	route := rig.selection.Command.Route
+	base := ft.Access{
+		ReleaseCommit: strings.Repeat("9", 40),
+		Candidate:     fleet.Candidate{Destination: rig.selection.Command.Installation.Destination},
+	}
+	full := &fi.ReviewedApproval{Projection: rig.projected, Transfer: rig.transfer, Binding: rig.binding}
+	permissionOnly := &fi.ReviewedApproval{Projection: rig.projected, Transfer: rig.transfer}
+	apply := func(approved *fi.ReviewedApproval, ceiling []ft.ReviewedOutput) (ft.Access, error) {
+		access := base
+		access.Policy.ReviewedOutputs = ceiling
+		sources := fi.ReviewedSources{
+			Approvals: func(context.Context, ft.Grant, fleet.Route) (*fi.ReviewedApproval, error) {
+				return approved, nil
+			},
+			Scope:     rig.scope,
+			Transfers: rig.transfers,
+		}
+		return sources.Apply(t.Context(), rig.grant, route, access)
+	}
+	own := func() []ft.ReviewedOutput { return slices.Clone(rig.binding.Outputs) }
+
+	t.Run("released-ceiling-authorizes", func(t *testing.T) {
+		access, err := apply(full, own())
+		if err != nil {
+			t.Fatalf("binding within the released ceiling refused: %v", err)
+		}
+		if access.Reviewed == nil || access.Policy.Reviewed == nil || access.Policy.ReviewedPermission == nil {
+			t.Fatalf("binding not carried within the ceiling: %+v", access)
+		}
+	})
+
+	refused := map[string]func() ([]ft.ReviewedOutput, *fi.ReviewedApproval){
+		"absent-ceiling": func() ([]ft.ReviewedOutput, *fi.ReviewedApproval) { return nil, full },
+		"wider-than-released-bytes": func() ([]ft.ReviewedOutput, *fi.ReviewedApproval) {
+			ceiling := own()
+			ceiling[1].MaxBytes = 64
+			return ceiling, full
+		},
+		"released-rule-requires-omitted-output": func() ([]ft.ReviewedOutput, *fi.ReviewedApproval) {
+			// The release requires an output the approval never maps, so the approval is a tampered subset.
+			ceiling := append(own(), ft.ReviewedOutput{
+				Path: "extra", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN,
+				Private: "members/extra", MaxBytes: 128,
+			})
+			return ceiling, full
+		},
+	}
+	for name, call := range refused {
+		t.Run(name, func(t *testing.T) {
+			ceiling, approved := call()
+			access, err := apply(approved, ceiling)
+			if err == nil || access.Reviewed != nil || access.Policy.Reviewed != nil {
+				t.Fatalf("binding accepted beyond the released ceiling: %v (%+v)", err, access.Policy)
+			}
+		})
+	}
+
+	t.Run("ceiling-never-grants", func(t *testing.T) {
+		// Without a binding the ceiling is only a restriction; permission-only work stays exactly as it was.
+		access, err := apply(permissionOnly, own())
+		if err != nil {
+			t.Fatalf("permission-only approval refused under a ceiling: %v", err)
+		}
+		if access.Reviewed == nil || access.Policy.Reviewed != nil || access.Policy.ReviewedPermission != nil {
+			t.Fatalf("ceiling changed permission-only access: %+v", access)
+		}
+	})
+
+	t.Run("legacy-without-ceiling-ordinary", func(t *testing.T) {
+		access, err := apply(nil, nil)
+		if err != nil || access.Reviewed != nil || access.Policy.Reviewed != nil {
+			t.Fatalf("legacy ordinary work changed: %v (%+v)", err, access)
 		}
 	})
 }

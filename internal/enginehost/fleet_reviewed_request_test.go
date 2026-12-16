@@ -30,7 +30,12 @@ func (f *fakeReviewedSource) Build(context.Context, ft.Execution, ft.Access) (ft
 	return ft.Plan{}, nil, errors.New("binding producer does not build transfers")
 }
 
-func (f *fakeReviewedSource) ReviewedSource(_ context.Context, _ ft.Execution, _ ft.Access, revision string) (ft.ReviewedSource, error) {
+func (f *fakeReviewedSource) ReviewedSource(
+	_ context.Context,
+	_ ft.Execution,
+	_ ft.Access,
+	revision string,
+) (ft.ReviewedSource, error) {
 	f.revisions = append(f.revisions, revision)
 	if f.err != nil {
 		return ft.ReviewedSource{}, f.err
@@ -86,12 +91,23 @@ func newBindingFixture(t *testing.T) *bindingFixture {
 		Phase:     "check",
 		Root:      filepath.Join(x.stateDir, "root"),
 		Artifacts: filepath.Join(x.stateDir, "artifacts"),
-		Expected: []proof.RecipeExpected{{
-			Obligation: "obligation-1", Member: "unit", Witness: "witness-1", Packages: []string{"./pkg"}, Tests: []string{"TestOne"},
-		}},
+		Expected: []proof.RecipeExpected{
+			{
+				Obligation: "obligation-1",
+				Member:     "unit",
+				Witness:    "witness-1",
+				Packages:   []string{"./pkg"},
+				Tests:      []string{"TestOne"},
+			},
+		},
 		Manifest: &v1.ProofRecord_Manifest{},
 	}}
-	reservation := ReviewedReservation{Selector: expected, Source: x.reviewed, Outputs: reviewedOutputs(), exchange: exchange}
+	reservation := ReviewedReservation{
+		Selector: expected,
+		Source:   x.reviewed,
+		Outputs:  reviewedOutputs(),
+		exchange: exchange,
+	}
 	producer := &occurrenceProducer{expected: expected, source: x.reviewed}
 	ports := producer.ports()
 	ports.Reopen = func(context.Context, ReviewedSelector) (ReviewedReservation, error) { return reservation, nil }
@@ -144,10 +160,18 @@ func newBindingFixture(t *testing.T) *bindingFixture {
 		binding: binding,
 		data:    data,
 		exec: ft.Execution{
-			Grant:   ft.Grant{Request: req, Board: records[0], Ruling: records[1], Lease: records[2], Attempt: records[3]},
+			Grant: ft.Grant{
+				Request: req,
+				Board:   records[0],
+				Ruling:  records[1],
+				Lease:   records[2],
+				Attempt: records[3],
+			},
 			Binding: binding,
 		},
-		access: ft.Access{Policy: ft.Policy{Tool: ft.ToolConfig{Entry: "tool", LockSHA256: digest, ClosureSHA256: digest}}},
+		access: ft.Access{
+			Policy: ft.Policy{Tool: ft.ToolConfig{Entry: "tool", LockSHA256: digest, ClosureSHA256: digest}},
+		},
 	}
 }
 
@@ -174,7 +198,18 @@ func (b *bindingFixture) args() reopenArgs {
 }
 
 func reopenBinding(ctx context.Context, a reopenArgs) (*ft.ReviewedBinding, error) {
-	return ReopenReviewedBinding(ctx, a.install, a.origins, a.ports, a.data, a.history, a.exec, a.access, a.generation, a.builder)
+	return ReopenReviewedBinding(
+		ctx,
+		a.install,
+		a.origins,
+		a.ports,
+		a.data,
+		a.history,
+		a.exec,
+		a.access,
+		a.generation,
+		a.builder,
+	)
 }
 
 func TestFleetR9_ReviewedBindingProducer(t *testing.T) {
@@ -183,7 +218,10 @@ func TestFleetR9_ReviewedBindingProducer(t *testing.T) {
 
 	t.Run("binds-the-approved-occurrence", func(t *testing.T) {
 		a := b.args()
-		builder := a.builder.(*fakeReviewedSource)
+		builder, ok := a.builder.(*fakeReviewedSource)
+		if !ok {
+			t.Fatalf("builder %T is not the fake reviewed source", a.builder)
+		}
 		binding, err := reopenBinding(ctx, a)
 		if err != nil {
 			t.Fatalf("reopen reviewed binding: %v", err)
@@ -197,7 +235,8 @@ func TestFleetR9_ReviewedBindingProducer(t *testing.T) {
 		if binding.Reporter != b.expected.Launch.Launch || binding.Selection != b.expected.Identity.Selection {
 			t.Fatalf("reporter %q selection %q", binding.Reporter, binding.Selection)
 		}
-		if binding.Source.Revision != b.expected.Identity.Reviewed || !slices.Equal(builder.revisions, []string{b.expected.Identity.Reviewed}) {
+		if binding.Source.Revision != b.expected.Identity.Reviewed ||
+			!slices.Equal(builder.revisions, []string{b.expected.Identity.Reviewed}) {
 			t.Fatalf("source revision %q, builder asked %v", binding.Source.Revision, builder.revisions)
 		}
 		if binding.Request.RequestID != b.history.Request.GetRequestId() || binding.Request.AttemptID != "attempt-1" ||
@@ -266,7 +305,9 @@ func TestFleetR9_ReviewedBindingProducer(t *testing.T) {
 			a.builder = &fakeReviewedSource{err: errors.New("source refused")}
 		}, nil},
 		"builder-other-revision": {func(a *reopenArgs) {
-			a.builder = &fakeReviewedSource{source: ft.ReviewedSource{Revision: "5555555555555555555555555555555555555555"}}
+			a.builder = &fakeReviewedSource{
+				source: ft.ReviewedSource{Revision: "5555555555555555555555555555555555555555"},
+			}
 		}, ErrReviewedSubstitution},
 		"empty-tool-entry": {func(a *reopenArgs) {
 			a.access.Policy.Tool.Entry = ""

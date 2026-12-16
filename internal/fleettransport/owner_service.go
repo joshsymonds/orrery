@@ -40,6 +40,10 @@ type OwnerEvidence struct {
 	// for ordinary work.
 	Reviewed         *ReviewedPermission
 	ReviewedRevision string
+	// Proof is the controller's trusted approval projection, present only for
+	// a signed spot reply with a current matching approval. Nil leaves ordinary
+	// evidence fully usable.
+	Proof *ActivityProof
 }
 
 // EvidenceSource is bound to one authenticated destination by the installation.
@@ -188,7 +192,7 @@ type OwnerService struct {
 
 // activityExclusion offers the exclusion owner only when one is wired for this
 // service's own private root. Nil, or an owner for any other root, is closed.
-func (s *OwnerService) activityExclusion() (ActivityExclusion, error) {
+func (s *OwnerService) activityExclusion() (*ActivityOwner, error) {
 	if s == nil || s.activity == nil || s.busy == nil || s.activity.root != s.busy.root {
 		return nil, ErrActivityRefused
 	}

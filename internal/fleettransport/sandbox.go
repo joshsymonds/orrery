@@ -25,6 +25,7 @@ const (
 	gateBase     = "ORRERY_GATE_BASE"
 	gateReport   = "ORRERY_GATE_REPORT"
 	workMount    = "/work"
+	reportsMount = "/reports"
 )
 
 func withinRuntime(root, name string) bool {
@@ -65,7 +66,7 @@ func checkWorkspace(installed Installed) error {
 func sandboxVariables(approved map[string]string, manifest *wire.Manifest) (map[string]string, error) {
 	vars := map[string]string{
 		"PATH": "/tool/bin", "HOME": "/home/attempt", "TMPDIR": "/tmp", "XDG_CACHE_HOME": "/cache",
-		"ORRERY_REPORTS": "/reports", "PWD": workMount,
+		"ORRERY_REPORTS": reportsMount, "PWD": workMount,
 	}
 	if err := gateVariables(vars, manifest); err != nil {
 		return nil, err
@@ -214,10 +215,10 @@ func buildIsolated(
 		installed.Temp,
 		"/tmp",
 	}
-	reportBinds, chdir := []string{writableBind, installed.Reports, "/reports"}, workMount
+	reportBinds, chdir := []string{writableBind, installed.Reports, reportsMount}, workMount
 	if reviewed != nil {
 		reportBinds = []string{
-			"--dir", "/reports",
+			"--dir", reportsMount,
 			writableBind, reviewed.members, reviewedReports,
 			readOnlyBind, reviewed.tree, reviewedMount,
 		}

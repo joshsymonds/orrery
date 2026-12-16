@@ -230,7 +230,6 @@ internal fun SessionScreen(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val streams = LocalLiveStreams.current
     val scope = rememberCoroutineScope()
-    val sender = remember(sessionId) { SessionSender(client, sessionId) }
     val stepCalls = remember(sessionId) { StepCalls(client, sessionId) }
 
     LaunchedEffect(Unit) {
@@ -380,6 +379,7 @@ internal fun SessionScreen(
         content
     }
     val draft = rememberDockDraft(sessionId)
+    val sender = remember(client, sessionId, draft) { SessionSender(client, sessionId, draft) }
     JoinKeptReplies(draft = draft, host = pane?.host.orEmpty().ifEmpty { servingHost }, kind = "session", id = sessionId)
 
     val headHidden = rememberHeadHidden()

@@ -73,7 +73,11 @@ func (s *Store) AppliedInputs(
 			}
 			decision := graph.nodes[graph.nodes[id].GetResult().DecisionId].GetDecision()
 			app := graph.nodes[decision.RequestRecordId].GetRequest().GetApplicability()
-			input = proof.InputRequest{Receiver: receiver, Requested: graph.nodes[app.ReceiverManifestId].GetManifest()}
+			record, err := graph.fullManifest(ctx, app.ReceiverManifestId)
+			if err != nil {
+				return err
+			}
+			input = proof.InputRequest{Receiver: receiver, Requested: record.GetManifest()}
 			return nil
 		},
 	)
@@ -96,7 +100,7 @@ func (s *Store) withApplication(
 	ctx, release := s.bindProofTx(ctx, tx)
 	defer release()
 	graph := proofGraph{
-		tx:      tx,
+		tx:      proofReader{tx, s.proofReads.history},
 		q:       sqlcgen.New(tx),
 		in:      in,
 		nodes:   make(map[string]*proof.Record),
@@ -171,18 +175,18 @@ func (graph *proofGraph) applicationEvidence(
 	if err := graph.applicationReceiver(ctx, req); err != nil {
 		return chain, err
 	}
-	if err := checkProofAccess(ctx, graph.access, graph.in.Scope, nil); err != nil {
+	if err := graph.authorize(ctx, graph.access, graph.in.Scope, nil); err != nil {
 		return chain, err
 	}
 	source, err := graph.applicationSource(ctx, app)
 	if err != nil {
 		return chain, err
 	}
-	chain.Source, err = source.applicationSide(app.Source, app.SourceManifestId)
+	chain.Source, err = source.applicationSide(ctx, app.Source, app.SourceManifestId)
 	if err != nil {
 		return chain, err
 	}
-	chain.Receiver, err = graph.applicationSide(req.Receiver, app.ReceiverManifestId)
+	chain.Receiver, err = graph.applicationSide(ctx, req.Receiver, app.ReceiverManifestId)
 	if err != nil {
 		return chain, err
 	}
@@ -222,7 +226,7 @@ func (graph *proofGraph) historical(ctx context.Context, scope *proofScope) (*pr
 	if err := graph.actor(ctx, scope.Change); err != nil {
 		return nil, err
 	}
-	if err := checkProofAccess(ctx, graph.access, scope, nil); err != nil {
+	if err := graph.authorize(ctx, graph.access, scope, nil); err != nil {
 		return nil, err
 	}
 	var host string
@@ -262,7 +266,11 @@ func (graph *proofGraph) historicalPolicy(ctx context.Context, host string) erro
 	return graph.loadPolicy(ctx, host)
 }
 
-func (graph *proofGraph) applicationSide(consumer *proofConsumer, id string) (proof.ApplicationSide, error) {
+func (graph *proofGraph) applicationSide(
+	ctx context.Context,
+	consumer *proofConsumer,
+	id string,
+) (proof.ApplicationSide, error) {
 	var side proof.ApplicationSide
 	if !graph.local(id, "manifest") || !proto.Equal(consumer.GetScope(), graph.in.Scope) {
 		return side, proof.ErrStale
@@ -270,7 +278,11 @@ func (graph *proofGraph) applicationSide(consumer *proofConsumer, id string) (pr
 	if err := graph.pin.Validate(); err != nil {
 		return side, fmt.Errorf("%w: %w", proof.ErrIntegrity, err)
 	}
-	side.Manifest = graph.nodes[id]
+	record, readErr := graph.fullManifest(ctx, id)
+	if readErr != nil {
+		return side, readErr
+	}
+	side.Manifest = record
 	manifest := side.Manifest.GetManifest()
 	digest, err := proof.ManifestDigest(manifest)
 	if err != nil || manifest.Digest != digest {
@@ -446,11 +458,12 @@ func (s *Store) StageReport(
 				return proof.ErrIntegrity
 			}
 			run.Attempt = graph.nodes[obs.AttemptId]
-			run.Manifest = graph.nodes[obs.ManifestId]
-			side, err := graph.applicationSide(consumer, obs.ManifestId)
+
+			side, err := graph.applicationSide(ctx, consumer, obs.ManifestId)
 			if err != nil {
 				return err
 			}
+			run.Manifest = side.Manifest
 			run.Expectation = side.Expectation
 			return graph.readCommand(ctx, auth, &run)
 		},

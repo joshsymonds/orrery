@@ -1001,25 +1001,12 @@ func (c *gateCourse) gateAttempt(ctx context.Context, pools PoolCommands) (gateR
 	// A physical proof on the managed transport is refused before it starts or dispatches, unless bind checkpointed the
 	// attempt this grant holds. Dispatch below is the only launch there, and it skips gateHeld's fenceGateLaunch.
 	if c.managedTransport() {
-		if err = unauthenticatedExchange(run); err != nil {
-			return gateResult{}, nil, errors.Join(err, call.release())
-		}
-		if err = c.checkpointManaged(ctx, held, plan, run); err != nil {
-			return gateResult{}, nil, errors.Join(err, call.release())
-		}
-		if err = proofUnbound(run, held.Fleet); err != nil {
+		if err = c.managedLaunchCheck(ctx, held, plan, run); err != nil {
 			return gateResult{}, nil, errors.Join(err, call.release())
 		}
 	}
-	if run.Started != nil {
-		if err = run.Started(ctx, held.ID, plan.dir); err != nil {
-			return gateResult{}, nil, errors.Join(fmt.Errorf("enginehost: start gate: %w", err), call.release())
-		}
-	}
-	if run.signals != nil {
-		if err = run.signals.begin(ctx, held, run.Ledger.clock()); err != nil {
-			return gateResult{}, nil, errors.Join(err, call.release())
-		}
+	if err = announceGate(ctx, run, held, plan); err != nil {
+		return gateResult{}, nil, errors.Join(err, call.release())
 	}
 	if c.managedTransport() {
 		plan.started, plan.report = run.Ledger.clock(), c.declaration
@@ -1034,6 +1021,32 @@ func (c *gateCourse) gateAttempt(ctx context.Context, pools PoolCommands) (gateR
 		run.Lost.incident(ctx, held.Placed, held.ID, "capacity link or holder failure")
 	}
 	return result, stop, err
+}
+
+// managedLaunchCheck runs the checks a physical proof on the managed transport passes before it starts or dispatches: its
+// exchange is authenticated, the checkpoint of the attempt holds, and the proof is bound to the grant's reservation.
+func (c *gateCourse) managedLaunchCheck(ctx context.Context, held grants.Grant, plan gatePlan, run gateRun) error {
+	if err := unauthenticatedExchange(run); err != nil {
+		return err
+	}
+	if err := c.checkpointManaged(ctx, held, plan, run); err != nil {
+		return err
+	}
+	return proofUnbound(run, held.Fleet)
+}
+
+// announceGate tells the run's observers that the gate has started on its held grant: the Started hook, then the signal
+// stream, each of which may refuse the start.
+func announceGate(ctx context.Context, run gateRun, held grants.Grant, plan gatePlan) error {
+	if run.Started != nil {
+		if err := run.Started(ctx, held.ID, plan.dir); err != nil {
+			return fmt.Errorf("enginehost: start gate: %w", err)
+		}
+	}
+	if run.signals != nil {
+		return run.signals.begin(ctx, held, run.Ledger.clock())
+	}
+	return nil
 }
 
 // placedGateRun returns run as it runs on the place its grant held, placed. A place with a runner runs run's argv behind

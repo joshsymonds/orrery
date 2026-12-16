@@ -482,8 +482,16 @@ func (a *ownedAttempt) reattach(ctx context.Context, policy Policy, revision uin
 	return a.reconcile(ctx, policy)
 }
 
+// workspace carries the Authority's permission as an independent copy. The
+// permission comes only from the policy, never from the manifest, and the
+// installer and attestation still refuse anything that does not match.
 func (a *ownedAttempt) workspace(policy Policy) Workspace {
-	return Workspace{Plan: a.owner.Plan, Root: a.owner.Root, Policy: policy}
+	ws := Workspace{Plan: a.owner.Plan, Root: a.owner.Root, Policy: policy}
+	if policy.ReviewedPermission != nil {
+		permission := *policy.ReviewedPermission
+		ws.Reviewed = &permission
+	}
+	return ws
 }
 
 func (a *ownedAttempt) reconcile(ctx context.Context, policy Policy) error {

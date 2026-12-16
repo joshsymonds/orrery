@@ -6,8 +6,12 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import io.github.joshsymonds.orrery.ui.theme.tabPalette
+import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.Pane
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
+import io.github.joshsymonds.orrery.ui.theme.tabPalette
+import java.io.IOException
+import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -43,9 +47,10 @@ internal val LocalWorkspace = compositionLocalOf<WorkspaceBook?> { null }
 internal val LocalOpenTab = compositionLocalOf<OpenTab?> { null }
 
 /** The selected tab and its neighbors belong to this phone and controller. Closing never sends a server command. */
-internal class WorkspaceBook(context: Context, controller: String) {
+internal class WorkspaceBook(context: Context, private val controller: String) {
     private val store: SharedPreferences = context.getSharedPreferences("orrery-workspace", Context.MODE_PRIVATE)
     private val prefix = "${controller.length}:$controller:"
+    private val device = DeviceIdentity(context).id
     private val drafts = mutableMapOf<Destination, DockDraft>()
     private val saved = json("tabs")
     var tabs by mutableStateOf(readTabs(saved?.optJSONArray("open")))
@@ -123,14 +128,40 @@ internal class WorkspaceBook(context: Context, controller: String) {
 
     fun draft(target: Destination): DockDraft = drafts.getOrPut(target) {
         val key = "draft:" + target.key
-        val value = json(key)
+        val value = json(key)?.takeIf { it.optString("device", device) == device }
+        val pending = value?.optString("say")?.takeIf { it.isNotEmpty() }?.let { readSay(target, it) }
         val ids = value?.optJSONArray("held")
+        val held = List(ids?.length() ?: 0) { ids!!.getString(it) }.toSet()
         DockDraft().also { draft ->
-            draft.restore(value?.optString("text").orEmpty(), List(ids?.length() ?: 0) { ids!!.getString(it) }.toSet()) { text, held ->
-                val updated = if (text.isEmpty()) null else JSONObject().put("text", text).put("held", JSONArray(held)).toString()
-                store.edit().putString(prefix + key, updated).apply()
+            draft.restore(value?.optString("text").orEmpty(), held, pending) { text, replies, say ->
+                val editor = store.edit()
+                val updated = JSONObject().put("held", JSONArray(replies)).put("device", device)
+                if (say == null) {
+                    val saved = if (text.isEmpty()) null else updated.put("text", text).toString()
+                    editor.putString(prefix + key, saved).apply()
+                } else {
+                    if (say.device != device || say.controller != controller || target != Destination(say.message.say.id)) {
+                        throw IOException("session draft changed target")
+                    }
+                    // Commit on the send's IO thread before Inbox.Send can reach the server.
+                    updated.put("say", Base64.getEncoder().encodeToString(say.message.toByteArray()))
+                    if (!editor.putString(prefix + key, updated.toString()).commit()) throw IOException("cannot save send")
+                }
             }
         }
+    }
+
+    private fun readSay(target: Destination, encoded: String): PendingSay? {
+        val message = try {
+            ClientMessage.parseFrom(Base64.getDecoder().decode(encoded))
+        } catch (_: IllegalArgumentException) {
+            return null
+        } catch (_: IOException) {
+            return null
+        }
+        if (!message.hasSay() || target != Destination(message.say.id) || message.id.isEmpty() ||
+            message.id != message.say.promptId || message.deviceSeq < 1) return null
+        return PendingSay(controller, device, message)
     }
 
     fun place(target: Destination): ReadingPlace? = json("place:" + target.key)?.let {

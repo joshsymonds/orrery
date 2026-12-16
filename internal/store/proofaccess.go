@@ -13,21 +13,33 @@ import (
 )
 
 type proofTxKey struct{ store *Store }
+type proofTransaction struct{ sqlcgen.DBTX }
 
-// The synchronous policy can call back into this Store while the reader holds a
+// The synchronous policy can call back into this Store while the proof graph holds a
 // connection. Lend it that transaction, not another slot in the same pool. Clear
 // the binding on return even if a policy keeps a copy of the context.
-func (s *Store) bindProofTx(ctx context.Context, tx *sql.Tx) (context.Context, func()) {
-	var active atomic.Pointer[sql.Tx]
-	active.Store(tx)
+func (s *Store) bindProofTx(ctx context.Context, tx sqlcgen.DBTX) (context.Context, func()) {
+	var active atomic.Pointer[proofTransaction]
+	active.Store(&proofTransaction{tx})
 	return context.WithValue(ctx, proofTxKey{s}, &active), func() { active.Store(nil) }
 }
 
-func (s *Store) proofTx(ctx context.Context) *sql.Tx {
-	if active, ok := ctx.Value(proofTxKey{s}).(*atomic.Pointer[sql.Tx]); ok {
+func (s *Store) proofTx(ctx context.Context) *proofTransaction {
+	if active, ok := ctx.Value(proofTxKey{s}).(*atomic.Pointer[proofTransaction]); ok {
 		return active.Load()
 	}
 	return nil
+}
+
+// A writer already has the authoritative snapshot. A policy query waiting
+// on the client read pool here would stall every unrelated write behind it.
+func (g *proofGraph) authorize(ctx context.Context, access proof.Access, scope *proofScope, out *proofOutput) error {
+	if w, ok := g.tx.(*writeConn); ok {
+		bound, release := w.store.bindProofTx(ctx, w)
+		defer release()
+		return checkProofAccess(bound, access, scope, out)
+	}
+	return checkProofAccess(ctx, access, scope, out)
 }
 
 func (s *Store) accessQueries(ctx context.Context) *sqlcgen.Queries {

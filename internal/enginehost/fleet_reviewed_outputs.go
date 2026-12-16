@@ -11,6 +11,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // outputs derives the approved outputs of a reserved managed projectExchange check. The approved layout is the mapping the
@@ -24,21 +25,7 @@ func (p ReviewedProducer) outputs(ctx context.Context, check *physicalCheck) ([]
 	if row == nil || check.spec.exchange == nil {
 		return nil, ErrReviewedAuthority
 	}
-	scope := check.work.Source.Inputs.Receiver.GetScope()
-	captures := p.Physical.Captures
-	field, err := recordHost(check.spec.AfterRelease, captures.controller)
-	if err != nil {
-		return nil, err
-	}
-	_, name, _, err := captures.captureOn(ctx, scope.GetChange(), field)
-	if err != nil {
-		return nil, err
-	}
-	trusted := &workAuthority{
-		FleetInstallation: FleetInstallation{Hosts: captures.hosts, Controller: captures.controller},
-		origins:           p.Origins,
-	}
-	origin, host, err := trusted.origin(ctx, name, row.Repository)
+	origin, host, name, err := p.approvedOrigin(ctx, check, row.Repository)
 	if err != nil {
 		return nil, err
 	}
@@ -66,35 +53,83 @@ func (p ReviewedProducer) outputs(ctx context.Context, check *physicalCheck) ([]
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrReviewedAuthority, err)
 	}
-	result, err := reviewedLayout(mapping, profile)
+	err = reviewedApproved(check, mapping, profile)
 	if err != nil {
 		return nil, err
 	}
+	return slices.Clone(mapping), nil
+}
+
+// approvedOrigin reads the origin the reserved check runs on, through the host its capture names. The trusted installation
+// gives the origin, its host and the name of the captured host.
+func (p ReviewedProducer) approvedOrigin(
+	ctx context.Context,
+	check *physicalCheck,
+	repo string,
+) (FleetOrigin, hostexec.Host, string, error) {
+	scope := check.work.Source.Inputs.Receiver.GetScope()
+	captures := p.Physical.Captures
+	field, err := recordHost(check.spec.AfterRelease, captures.controller)
+	if err != nil {
+		return FleetOrigin{}, nil, "", err
+	}
+	_, name, _, err := captures.captureOn(ctx, scope.GetChange(), field)
+	if err != nil {
+		return FleetOrigin{}, nil, "", err
+	}
+	trusted := &workAuthority{
+		FleetInstallation: FleetInstallation{Hosts: captures.hosts, Controller: captures.controller},
+		origins:           p.Origins,
+	}
+	origin, host, err := trusted.origin(ctx, name, repo)
+	if err != nil {
+		return FleetOrigin{}, nil, "", err
+	}
+	return origin, host, name, nil
+}
+
+// reviewedApproved checks that the reviewed mapping agrees with the pinned profile: the layout is exactly the reviewed one, the
+// report the check names is the result, and every file the check keeps, for the members the ledger selected, is an approved
+// output.
+func reviewedApproved(check *physicalCheck, mapping []fleettransport.ReviewedOutput, profile fleet.Profile) error {
+	result, err := reviewedLayout(mapping, profile)
+	if err != nil {
+		return err
+	}
 	if check.spec.Report.Path != "" && check.spec.Report.Path != path.Join(profile.Tree, result) {
-		return nil, ErrReviewedAuthority
+		return ErrReviewedAuthority
 	}
 	kept := make(map[string]bool, len(mapping))
 	for _, out := range mapping {
 		kept[path.Join(profile.Tree, out.Path)] = true
 	}
 	selected := check.work.Source.Execution.GetMembers()
-	seen := make(map[string]bool, len(selected))
-	for _, id := range selected {
-		if !validReviewedMember(id) || seen[id] {
-			return nil, ErrReviewedAuthority
-		}
-		seen[id] = true
+	err = reviewedMembers(selected)
+	if err != nil {
+		return err
 	}
 	requested, err := check.spec.outputs(selected)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, file := range requested {
 		if !kept[file] {
-			return nil, ErrReviewedAuthority
+			return ErrReviewedAuthority
 		}
 	}
-	return slices.Clone(mapping), nil
+	return nil
+}
+
+// reviewedMembers checks the ledger's selected members: each must be a valid member name, and no name is selected twice.
+func reviewedMembers(selected []string) error {
+	seen := make(map[string]bool, len(selected))
+	for _, id := range selected {
+		if !validReviewedMember(id) || seen[id] {
+			return ErrReviewedAuthority
+		}
+		seen[id] = true
+	}
+	return nil
 }
 
 // reviewedLayout checks that the release's mapping for a profile is exactly the reviewed layout the profile declares. The
@@ -110,18 +145,16 @@ func reviewedLayout(mapping []fleettransport.ReviewedOutput, profile fleet.Profi
 	paths, privates := make(map[string]bool, len(mapping)), make(map[string]bool, len(mapping))
 	result, results, diagnostics := "", 0, 0
 	for _, out := range mapping {
-		if out.Path == "" || paths[out.Path] || privates[out.Private] || !slices.Contains(policy.Paths, out.Path) ||
-			out.MaxBytes != policy.MaxBytes {
+		if !reviewedEntryFresh(out, policy, paths, privates) {
 			return "", ErrReviewedAuthority
 		}
 		paths[out.Path], privates[out.Private] = true, true
-		name, isMember := strings.CutPrefix(out.Private, reviewedMembersPrefix)
-		switch {
-		case out.Private == reviewedResultPrivate && out.Delivery == wire.Delivery_DELIVERY_RETURN:
+		switch reviewedRoleOf(out) {
+		case outputResult:
 			result, results = out.Path, results+1
-		case isMember && validReviewedMember(name) && out.Delivery == wire.Delivery_DELIVERY_RETURN:
-		case isMember && validReviewedMember(name) && out.Delivery == wire.Delivery_DELIVERY_LOCAL:
+		case outputDiagnostic:
 			diagnostics++
+		case outputMember:
 		default:
 			return "", ErrReviewedAuthority
 		}
@@ -130,6 +163,38 @@ func reviewedLayout(mapping []fleettransport.ReviewedOutput, profile fleet.Profi
 		return "", ErrReviewedAuthority
 	}
 	return result, nil
+}
+
+// reviewedEntryFresh reports whether out names a path the profile declares at its limit, and whose path and private name no
+// earlier output of the mapping has used.
+func reviewedEntryFresh(out fleettransport.ReviewedOutput, policy fleet.Outputs, paths, privates map[string]bool) bool {
+	return out.Path != "" && !paths[out.Path] && !privates[out.Private] &&
+		slices.Contains(policy.Paths, out.Path) && out.MaxBytes == policy.MaxBytes
+}
+
+// outputRole is the part an approved output plays in a reviewed return.
+type outputRole int
+
+const (
+	outputNone outputRole = iota
+	outputResult
+	outputMember
+	outputDiagnostic
+)
+
+// reviewedRoleOf classifies an output by its private name and delivery: the result is returned to the reviewer, a member is a
+// returned artifact beneath the members directory, and the diagnostic is that directory's local artifact.
+func reviewedRoleOf(out fleettransport.ReviewedOutput) outputRole {
+	name, isMember := strings.CutPrefix(out.Private, reviewedMembersPrefix)
+	switch {
+	case out.Private == reviewedResultPrivate && out.Delivery == wire.Delivery_DELIVERY_RETURN:
+		return outputResult
+	case isMember && validReviewedMember(name) && out.Delivery == wire.Delivery_DELIVERY_RETURN:
+		return outputMember
+	case isMember && validReviewedMember(name) && out.Delivery == wire.Delivery_DELIVERY_LOCAL:
+		return outputDiagnostic
+	}
+	return outputNone
 }
 
 // validReviewedMember reports whether id can name one private member file beneath the members directory.

@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	ft "github.com/joshsymonds/orrery/internal/fleettransport"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
@@ -23,6 +24,18 @@ type reviewedDispatch struct {
 	binding     *ft.ReviewedBinding
 	permission  *ft.ReviewedPermission
 	checkpoints int
+	work        *dispatchWork
+}
+
+// castTo returns v as T. A value of another type fails the test, naming both types.
+func castTo[T any](t *testing.T, v any) T {
+	t.Helper()
+	got, ok := v.(T)
+	if !ok {
+		var want T
+		t.Fatalf("%T is not %T", v, want)
+	}
+	return got
 }
 
 const (
@@ -39,7 +52,7 @@ func newReviewedDispatch(t *testing.T) *reviewedDispatch {
 	x := newDispatchFixture(t)
 	attempt := x.work.Reservation.Use.Attempt
 	argv := x.work.Binding.Argv
-	rd := &reviewedDispatch{x: x, site: x.dispatch.ports.Site.(*dispatchSite)}
+	rd := &reviewedDispatch{x: x, site: castTo[*dispatchSite](t, x.dispatch.ports.Site)}
 	rd.outputs = reviewedOutputs()
 	rd.sel = ReviewedSelector{
 		Identity: ReviewedIdentity{
@@ -78,7 +91,8 @@ func newReviewedDispatch(t *testing.T) *reviewedDispatch {
 	rd.permit()
 
 	x.dispatch.ports.Reviewed = ports
-	work := x.dispatch.ports.Work.(*dispatchWork)
+	work := castTo[*dispatchWork](t, x.dispatch.ports.Work)
+	rd.work = work
 	work.source.reviewed = &rd.authorized
 	x.work.Invocation.reviewed = &rd.authorized
 	return rd
@@ -183,10 +197,20 @@ func TestFleetReviewedDispatch_CarriesVerifiedBindingIntoExecution(t *testing.T)
 	}
 }
 
+// Ordinary work has no reviewed selector: the reopen reports no binding and no presence, with no error, and touches no port.
+// A reviewed run reports presence with the verified binding, which the execution test above already checks.
+func TestFleetReviewedDispatch_OrdinaryReopenIsAbsentWithoutEffect(t *testing.T) {
+	d := &fleetDispatch{}
+	binding, present, err := d.reviewedBinding(t.Context(), FleetRun{}, ft.Grant{}, FleetProvenance{}, fleet.Route{})
+	if err != nil || present || binding != nil {
+		t.Fatalf("ordinary reopen = (%v, %t, %v); want (nil, false, nil)", binding, present, err)
+	}
+}
+
 func TestFleetReviewedDispatch_OrdinaryWorkKeepsNilReviewed(t *testing.T) {
 	rd := newReviewedDispatch(t)
 	rd.x.work.Invocation.reviewed = nil
-	rd.x.dispatch.ports.Work.(*dispatchWork).source.reviewed = nil
+	rd.work.source.reviewed = nil
 	if _, err := rd.x.dispatch.Run(t.Context(), rd.x.work); err != nil {
 		t.Fatalf("ordinary dispatch failed: %v", err)
 	}
@@ -203,11 +227,11 @@ func TestFleetReviewedDispatch_RefusesMissingOrSubstitutedMaterialWithoutEffect(
 		mutate func(*reviewedDispatch)
 	}{
 		{"fresh selection missing", func(rd *reviewedDispatch) {
-			rd.x.dispatch.ports.Work.(*dispatchWork).source.reviewed = nil
+			rd.work.source.reviewed = nil
 		}},
 		{"fresh selection unauthorized", func(rd *reviewedDispatch) {
 			unauthorized := rd.sel
-			rd.x.dispatch.ports.Work.(*dispatchWork).source.reviewed = &unauthorized
+			rd.work.source.reviewed = &unauthorized
 			rd.x.work.Invocation.reviewed = &unauthorized
 		}},
 		{"invocation identity substituted", func(rd *reviewedDispatch) {

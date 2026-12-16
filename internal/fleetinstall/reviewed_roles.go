@@ -32,13 +32,26 @@ func (r ReviewedRoles) valid(out fleet.Outputs) bool {
 		len(out.Paths) != len(r.Members)+2 {
 		return false
 	}
-	// Each private member name is the path's base, which must be unique among the members and the diagnostic.
-	privates := []string{path.Base(r.Diagnostic)}
+	return r.validMembers(out) && r.distinctPrivates()
+}
+
+// validMembers requires every member to be a declared, logical path of its own: neither the result nor the diagnostic, and
+// named once.
+func (r ReviewedRoles) validMembers(out fleet.Outputs) bool {
 	for i, member := range r.Members {
 		if !logicalPath(member) || member == r.Result || member == r.Diagnostic ||
 			!slices.Contains(out.Paths, member) || slices.Contains(r.Members[:i], member) {
 			return false
 		}
+	}
+	return true
+}
+
+// distinctPrivates requires each private member name, the path's base, to be unique among the members and the diagnostic.
+func (r ReviewedRoles) distinctPrivates() bool {
+	privates := make([]string, 0, 1+len(r.Members))
+	privates = append(privates, path.Base(r.Diagnostic))
+	for _, member := range r.Members {
 		privates = append(privates, path.Base(member))
 	}
 	for i, name := range privates {
@@ -73,4 +86,31 @@ func (r TransferRule) ReviewedOutputs() ([]ft.ReviewedOutput, error) {
 		Path: r.Reviewed.Diagnostic, Delivery: wire.Delivery_DELIVERY_LOCAL,
 		Private: reviewedMembersPrefix + path.Base(r.Reviewed.Diagnostic), MaxBytes: limit,
 	}), nil
+}
+
+// ReviewedWithin is the local ceiling check. Every approved output must be one the released rule's own mapping already
+// allows for the exact selection: the same path, required flag, delivery and private member, with no more bytes. Every
+// output the released rule requires must also be approved, so a mapping cannot drop the result. An absent ceiling, an
+// empty approval or a repeated path is never within it.
+func ReviewedWithin(ceiling, approved []ft.ReviewedOutput) error {
+	if len(ceiling) == 0 || len(approved) == 0 {
+		return ErrApprovalAbsent
+	}
+	for i, out := range approved {
+		if slices.ContainsFunc(approved[:i], func(o ft.ReviewedOutput) bool { return o.Path == out.Path }) {
+			return ErrApprovalStale
+		}
+		if !slices.ContainsFunc(ceiling, func(c ft.ReviewedOutput) bool {
+			return c.Path == out.Path && c.Required == out.Required && c.Delivery == out.Delivery &&
+				c.Private == out.Private && out.MaxBytes > 0 && out.MaxBytes <= c.MaxBytes
+		}) {
+			return ErrApprovalStale
+		}
+	}
+	for _, c := range ceiling {
+		if c.Required && !slices.ContainsFunc(approved, func(o ft.ReviewedOutput) bool { return o.Path == c.Path }) {
+			return ErrApprovalStale
+		}
+	}
+	return nil
 }

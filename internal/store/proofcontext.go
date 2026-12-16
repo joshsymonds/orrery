@@ -284,7 +284,11 @@ func (f *contextFacts) project(
 ) error {
 	graph := &f.graph
 	graph.in.Scope = consumer.Scope
-	delivery, err := readDelivery(ctx, view.tx, &v1.DeliveryGetRequest{Change: consumer.Scope.Change})
+	delivery, err := readDelivery(
+		ctx,
+		proofReader{view.tx, view.proofReadConfig.history},
+		&v1.DeliveryGetRequest{Change: consumer.Scope.Change},
+	)
 	if err != nil {
 		return err
 	}
@@ -556,7 +560,7 @@ func (view *proofView) deliveryPage(ctx context.Context, page *v1.ProofsGetRespo
 	key := view.root.Effective
 	delivery, err := readDelivery(
 		ctx,
-		view.tx,
+		proofReader{view.tx, view.proofReadConfig.history},
 		&v1.DeliveryGetRequest{
 			Contract:    key.Contract,
 			Version:     key.Version,

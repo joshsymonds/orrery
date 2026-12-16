@@ -1,6 +1,6 @@
 import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, createRouterTransport, type HandlerContext, type Interceptor } from "@connectrpc/connect";
@@ -9,6 +9,7 @@ import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients } from "./client";
+import { deviceStorageKey } from "./device";
 import { dockLines } from "./dockwords";
 import { FakeInbox } from "./fakeinbox";
 import {
@@ -53,7 +54,7 @@ async function* quiet(_request: unknown, context: HandlerContext): AsyncGenerato
 // serve makes the fake server. Its router serves Inbox.Send through the fake inbox, or through answer when a test gives
 // one, and the streams the App reads, and no other call. The server carries each say and send-text in process, as it
 // carries them to its own Say and SendText, so the inbox answers them at once.
-function serve(answer?: (message: ClientMessage) => InboxSendResponse): Served {
+function serve(answer?: (message: ClientMessage) => InboxSendResponse | Promise<InboxSendResponse>, storage: Storage | null = null): Served {
   const inbox = new FakeInbox({ control: { say: () => ({}) }, panes: { sendText: () => ({}) } });
   const procedures: string[] = [];
   const record: Interceptor = (next) => (request) => {
@@ -80,7 +81,7 @@ function serve(answer?: (message: ClientMessage) => InboxSendResponse): Served {
     },
     { transport: { interceptors: [record] } },
   );
-  const clients = createClients(transport, { storage: null, clock: { now: () => 0 } });
+  const clients = createClients(transport, { storage, clock: { now: () => 0 } });
   inbox.attach(clients.outbox);
   return { clients, inbox, procedures };
 }
@@ -268,3 +269,142 @@ test("InboxSendWeb: a Send that answers its message failed shows the refusal lin
         }),
       }),
   ));
+
+const words = "  keep going\nexactly  ";
+
+// Each load creates a new App and outbox. Only the device's browser storage survives.
+function restartable(t: TestContext) {
+  const win = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(async () => {
+    await act(() => render(null, root));
+    await removeTestDom(win);
+  });
+  const messages: ClientMessage[] = [];
+  async function load(device = "first", row = sessionRow, answer?: Parameters<typeof serve>[0]) {
+    await act(() => render(null, root));
+    window.localStorage.setItem(deviceStorageKey, device);
+    const { clients } = serve((message) => {
+      messages.push(message);
+      if (answer) return answer(message);
+      throw new ConnectError("response lost", Code.DeadlineExceeded);
+    }, window.localStorage);
+    await act(() => render(<App rows={[row]} now={now} clients={clients} />, root));
+    return clients;
+  }
+  const box = () => composer(root);
+  const send = async (text?: string) => {
+    if (text !== undefined) await typeInto(box(), text);
+    await pressIn(box(), "Enter");
+    await act(turn);
+  };
+  return { load, messages, box, send, root };
+}
+
+test("Say restart while Send is in flight restores only its device and session and retries explicitly", async (t) => {
+  const { load, messages, box, send } = restartable(t);
+  await load("first", sessionRow, () => new Promise(() => {}));
+  await send(words);
+  assert.equal(messages.length, 1);
+  await load("second");
+  assert.equal(box().value, "");
+  await load("first", { ...sessionRow, id: "other", key: "other" });
+  assert.equal(box().value, "");
+  await load("first", sessionRow, ({ id }) =>
+    create(InboxSendResponseSchema, { receipt: { id, state: ReceiptState.DELIVERED } }),
+  );
+  assert.equal(messages.length, 1, "no load sends a message");
+  assert.equal(box().value, words);
+  await send();
+  assert.deepEqual(messages[1], messages[0]);
+  assert.equal(box().value, "");
+  await load();
+  assert.equal(box().value, "");
+  await send(words);
+  assert.notEqual(messages[2].id, messages[0].id);
+  assert.equal(messages[2].deviceSeq, 2n);
+});
+
+test("Say restart after timeout keeps identity until a matching final receipt", async (t) => {
+  const { load, messages, box, send } = restartable(t);
+  await load();
+  await send(words);
+  const clients = await load();
+  await send(words);
+  assert.deepEqual(messages[1], messages[0]);
+  const receipts = new FakeInbox();
+  receipts.attach(clients.outbox);
+  await act(async () => receipts.deliver("unrelated"));
+  assert.equal(box().value, words);
+  await act(async () => receipts.deliver(messages[0].id));
+  await act(turn);
+  assert.equal(box().value, "");
+  await send(words);
+  assert.notEqual(messages[2].id, messages[0].id);
+});
+
+test("Say restart forgets a canceled draft and a changed body gets its own id", async (t) => {
+  const { load, messages, box, send } = restartable(t);
+  await load();
+  await send(words);
+  await load();
+  assert.equal(box().value, words);
+  await send(words.trim());
+  assert.notEqual(messages[1].id, messages[0].id);
+  await typeInto(box(), "");
+  await load();
+  assert.equal(box().value, "");
+  assert.equal(messages.length, 2);
+  await send(words.trim());
+  assert.notEqual(messages[2].id, messages[1].id);
+});
+
+test("Say restart keeps a SENT message through its failed receipt without overwriting new input", async (t) => {
+  const { load, messages, box, send, root } = restartable(t);
+  await load("first", sessionRow, ({ id }) =>
+    create(InboxSendResponseSchema, { receipt: { id, state: ReceiptState.SENT } }),
+  );
+  await send(words);
+  assert.equal(box().value, "");
+  const clients = await load();
+  assert.equal(messages.length, 1);
+  assert.equal(box().value, "");
+  await typeInto(box(), "next");
+  const receipts = new FakeInbox();
+  receipts.attach(clients.outbox);
+  await act(async () => receipts.fail(messages[0].id, Code.FailedPrecondition, "refused"));
+  assert.equal(box().value, "next\n\n" + words);
+  assert.equal(root.querySelector(".dock .inote")?.textContent, dockLines.sendRefused);
+  await send(words);
+  assert.notEqual(messages[1].id, messages[0].id);
+});
+
+test("Say restart checks a still SENT message under its original id until delivery", async (t) => {
+  const { load, messages, send, box } = restartable(t);
+  await load("first", sessionRow, ({ id }) =>
+    create(InboxSendResponseSchema, { receipt: { id, state: ReceiptState.SENT } }),
+  );
+  await send(words);
+  await load("first", sessionRow, ({ id }) =>
+    create(InboxSendResponseSchema, { receipt: { id, state: ReceiptState.DELIVERED } }),
+  );
+  await send(words);
+  assert.deepEqual(messages[1], messages[0]);
+  assert.equal(box().value, "");
+  await send(words);
+  assert.notEqual(messages[2].id, messages[0].id);
+});
+
+test("Say delivery before Send answers clears only the unchanged draft", async (t) => {
+  const { load, messages, send, box } = restartable(t);
+  const clients = await load("first", sessionRow, () => new Promise(() => {}));
+  await send(words);
+  const receipts = new FakeInbox();
+  receipts.attach(clients.outbox);
+  await act(async () => receipts.deliver(messages[0].id));
+  await act(turn);
+  assert.equal(box().value, "");
+  await load();
+  assert.equal(box().value, "");
+});
