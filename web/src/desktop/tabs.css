@@ -36,10 +36,17 @@
 .dt-bar :is(.dt-pins,.dt-flow) { display:flex; gap:3px; align-items:center; overflow-x:auto; scrollbar-width:thin; min-width:0; height:100%; }
 .dt-bar .dt-pins { flex:none; max-width:32%; }
 .dt-bar .dt-pins:not(:empty) { padding-right:8px; border-right:1px solid var(--o-line-firm); }
-.dt-bar .dt-space { flex:1; }
+/* Reserve room for history and waiting even when they disappear. The tab viewport
+   must not resize or lose its scroll offset as the selected conversation changes. */
+.dt-bar .dt-actions {
+  display:flex; align-items:center; justify-content:flex-end; gap:inherit;
+  font:var(--o-type-small); flex:1 0 calc(118px + 9em); min-width:0;
+}
+.dt-actions > button { white-space:nowrap; flex:none; }
+.dt-actions:has([aria-label="Go back"]:disabled):has([aria-label="Go forward"]:disabled) > :disabled { display:none; }
 .dt-bar .dt-tab {
   position:relative; display:flex; align-items:center; border-radius:8px;
-  flex:0 1 auto; min-width:153px; width:clamp(220px,21vw,270px); height:calc(100% - 9px);
+  flex:none; width:clamp(200px,8vw,270px); height:calc(100% - 9px);
   color:#c3c6da; border-left:3px solid var(--tab-color,transparent);
   background:color-mix(in srgb,var(--tab-color,transparent) 8%,transparent);
 }
@@ -114,13 +121,14 @@
 .dt-bar .dt-size button[aria-label="Reset text size"] { min-width:5em; }
 @media(max-width:940px) {
   .dt-bar { gap:1px; padding-inline:5px; }
-  .dt-bar .dt-tab { min-width:141px; }
+  .dt-bar .dt-tab { width:185px; }
+  .dt-bar .dt-actions { flex-basis:136px; }
 }
-@media(max-width:700px) { .dt-bar .dt-tab { min-width:136px; } }
+@media(max-width:700px) { .dt-bar .dt-tab { width:165px; } }
 .dt-bar [data-pinned] [role=tab] { justify-content:center; }
 @media (max-width:660px) {
   .dt-bar button { min-width:27px; }
-  .dt-bar .dt-tab { min-width:120px; }
+  .dt-bar .dt-tab { width:144px; }
   .dt-bar .dt-tab [role=tab] { min-width:0; }
 }
 
@@ -134,8 +142,7 @@
 .dt-bar button.dt-undo:hover:not(:disabled) { background:var(--o-surface-pressed); }
 
 .dt-bar > button { flex:none; white-space:nowrap; }
-.dt-bar > button[aria-label="Search open tabs"] { gap:4px; padding-inline:5px; font:var(--o-type-small); }
-.dt-bar:has(> [aria-label="Go back"]:disabled):has(> [aria-label="Go forward"]:disabled) > :is([aria-label="Go back"],[aria-label="Go forward"]) { display:none; }
+.dt-bar > button[aria-label="Search open tabs"] { gap:4px; padding-inline:5px; min-width:calc(30px + 3ch); font:var(--o-type-small); font-variant-numeric:tabular-nums; }
 @media(max-width:580px) {
   .dt-bar .dt-tab .dt-lines b { font-size:14px; }
   .dt-bar .dt-tab [role=tab] { gap:5px; padding-left:5px; }
