@@ -181,5 +181,11 @@ func TestFleetR9_ReviewedColdTransfer(t *testing.T) {
 	if sourceHash != installed || installed != kit.tool.ClosureSHA256 || kit.tool.LockedSource == owner.LockedSource {
 		t.Fatal("delivered tool is not the approved closure")
 	}
-	t.Logf("preparations=%d deliveries=%d owned residue=0 source=%s installed=%s", builds, deliveries, sourceHash, installed)
+	t.Logf(
+		"preparations=%d deliveries=%d owned residue=0 source=%s installed=%s",
+		builds,
+		deliveries,
+		sourceHash,
+		installed,
+	)
 }

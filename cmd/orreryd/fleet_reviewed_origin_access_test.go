@@ -38,8 +38,11 @@ func reviewedTestGrant() ft.Grant {
 // the derivation under test only reads its commitment, outputs and identities.
 func reviewedTestBinding(grant ft.Grant, attempt string) *ft.ReviewedBinding {
 	return &ft.ReviewedBinding{
-		Version:    ft.ReviewedVersion,
-		Source:     ft.ReviewedSource{Revision: reviewedTestCommit, Files: []ft.ReviewedFile{{Path: "main.go", Mode: 0o644, SHA256: reviewedTestDigest, SizeBytes: 12}}},
+		Version: ft.ReviewedVersion,
+		Source: ft.ReviewedSource{
+			Revision: reviewedTestCommit,
+			Files:    []ft.ReviewedFile{{Path: "main.go", Mode: 0o644, SHA256: reviewedTestDigest, SizeBytes: 12}},
+		},
 		Candidate:  reviewedTestCommit,
 		Proof:      7,
 		Deployment: reviewedTestGen,
@@ -51,8 +54,16 @@ func reviewedTestBinding(grant ft.Grant, attempt string) *ft.ReviewedBinding {
 			Message:   proto.CloneOf(grant.Request),
 			Recipe:    []byte(`{"artifacts":"artifacts","pin":{"repository":"repo"},"root":"root"}`),
 		},
-		Tool:    ft.ReviewedTool{Entry: "tool", LockSHA256: reviewedTestDigest, ClosureSHA256: reviewedTestDigest},
-		Outputs: []ft.ReviewedOutput{{Path: "result.json", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "result.json", MaxBytes: 4096}},
+		Tool: ft.ReviewedTool{Entry: "tool", LockSHA256: reviewedTestDigest, ClosureSHA256: reviewedTestDigest},
+		Outputs: []ft.ReviewedOutput{
+			{
+				Path:     "result.json",
+				Required: true,
+				Delivery: wire.Delivery_DELIVERY_RETURN,
+				Private:  "result.json",
+				MaxBytes: 4096,
+			},
+		},
 	}
 }
 
@@ -96,7 +107,11 @@ func (r *reviewedTestRig) origin() *reviewedOrigin {
 			if r.deployErr != nil {
 				return fi.DeploymentID{}, r.deployErr
 			}
-			return fi.DeploymentID{Commit: reviewedTestCommit, PolicySHA256: reviewedTestDigest, Generation: reviewedTestGen}, nil
+			return fi.DeploymentID{
+				Commit:       reviewedTestCommit,
+				PolicySHA256: reviewedTestDigest,
+				Generation:   reviewedTestGen,
+			}, nil
 		},
 		approved: func(context.Context, fi.DeploymentID, string) (originalJob, fleet.History, error) {
 			return originalJob{Original: r.original, Job: r.job}, r.history, nil

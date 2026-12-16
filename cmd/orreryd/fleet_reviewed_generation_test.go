@@ -96,7 +96,10 @@ func TestReviewedOriginColdConfigureThenPublish(t *testing.T) {
 	}
 	record, err := warm.Work.jobs.record(d, req.RequestId)
 	stagingCheck(t, err)
-	stagingCheck(t, record.Publish(ctx, originalJob{Deployment: d, Request: data, Original: reviewedOriginal, Job: job}))
+	stagingCheck(
+		t,
+		record.Publish(ctx, originalJob{Deployment: d, Request: data, Original: reviewedOriginal, Job: job}),
+	)
 
 	if wired == nil {
 		t.Fatal("reviewed origin wired at Configure is nil after a verified generation was published: " +

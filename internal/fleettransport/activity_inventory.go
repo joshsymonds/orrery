@@ -26,7 +26,12 @@ type activityInventory struct {
 // NewActivityInventory reads this destination's own activity from the private
 // root's ownership records and from the runtime's inspection of each scope.
 // Every argument is required. It is meant to run under ActivityOwner's locks.
-func NewActivityInventory(root string, runtime Runtime, worker WorkerAuthority, proof ProofIntent) (ActivityInventory, error) {
+func NewActivityInventory(
+	root string,
+	runtime Runtime,
+	worker WorkerAuthority,
+	proof ProofIntent,
+) (ActivityInventory, error) {
 	if root == "" || runtime == nil || worker == nil || proof == nil {
 		return nil, ErrActivityRefused
 	}
@@ -112,7 +117,11 @@ func (a *activityInventory) fold(ctx context.Context, view *ActivityView, id Wor
 // identity assembles the exact target identity. The fence supplies the request,
 // grant, lease, holder, attempt and machine; the worker supplies the instance,
 // which is its name. Exercise and operation come only from the proof intent.
-func (a *activityInventory) identity(ctx context.Context, id WorkerIdentity, recorded Ownership) (ActivityIdentity, error) {
+func (a *activityInventory) identity(
+	ctx context.Context,
+	id WorkerIdentity,
+	recorded Ownership,
+) (ActivityIdentity, error) {
 	fence := recorded.Plan.Fence
 	proof, err := a.proof(ctx, ownerKey(fence))
 	if err != nil {
