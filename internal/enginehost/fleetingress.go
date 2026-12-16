@@ -533,6 +533,22 @@ func (c *gateCourse) resumeReviewed(ctx context.Context, use fleet.Use) error {
 	return nil
 }
 
+// reviewedBind is the binding of a reviewed occurrence's verified return, which the observer runs before accepting any of its
+// evidence. Ordinary work has none. A reviewed return on a transport without the binder is refused.
+func (c *gateCourse) reviewedBind() func(context.Context, ReviewedImported) error {
+	sel := c.run.reviewed
+	if sel == nil {
+		return nil
+	}
+	return func(ctx context.Context, imported ReviewedImported) error {
+		binder, ok := c.ingress.Transport.(reviewedBinder)
+		if !ok {
+			return ErrReviewedAuthority
+		}
+		return binder.bindReviewed(ctx, *sel, imported)
+	}
+}
+
 func (c *gateCourse) managedTransport() bool {
 	return c.ingress != nil && !c.background && !c.historical && c.ingress.Transport != nil
 }
@@ -552,6 +568,7 @@ func (c *gateCourse) dispatch(
 	run := c.run
 	run.Run.Host = c.req.Host
 	observer := observeFleet(run, owner, plan.tail)
+	observer.bind = c.reviewedBind()
 	defer observer.close()
 	if signals := run.signals; signals != nil {
 		signals.transportAttempt, signals.transportGrant = owner.AttemptID, owner.GrantID

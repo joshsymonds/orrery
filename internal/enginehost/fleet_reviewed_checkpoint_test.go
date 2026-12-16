@@ -60,9 +60,11 @@ func (l *reviewedLedger) ports() ReviewedPorts {
 	return ReviewedPorts{
 		Reopen: func(_ context.Context, sel ReviewedSelector) (ReviewedReservation, error) {
 			if l.durable != nil {
-				return ReviewedReservation{Selector: *l.durable, Source: l.durable.Identity.Reviewed}, nil
+				return ReviewedReservation{
+					Selector: *l.durable, Source: l.durable.Identity.Reviewed, Outputs: reviewedOutputs(),
+				}, nil
 			}
-			return ReviewedReservation{Selector: sel, Source: sel.Identity.Reviewed}, nil
+			return ReviewedReservation{Selector: sel, Source: sel.Identity.Reviewed, Outputs: reviewedOutputs()}, nil
 		},
 		Compare: func(_ context.Context, _ ReviewedSelector, _ ReviewedPlacement) error {
 			l.note("compare")
@@ -80,8 +82,12 @@ func (l *reviewedLedger) ports() ReviewedPorts {
 			}
 			return l.refuse
 		},
-		VerifyReclaim: func(context.Context, ReviewedPlacement) error { l.note("reclaim"); return nil },
-		Consume:       func(context.Context, ReviewedCommit) error { l.note("consume"); return nil },
+		VerifyReclaim: func(context.Context, ReviewedSelector, ReviewedPlacement) error { l.note("reclaim"); return nil },
+		Bind: func(_ context.Context, c ReviewedCommit) error {
+			_, err := reviewedBinding(c.Selector, c.Imported)
+			return err
+		},
+		Consume: func(context.Context, ReviewedCommit) error { l.note("consume"); return nil },
 	}
 }
 
@@ -107,13 +113,15 @@ func reviewedSelectorFor(x *dispatchFixture) ReviewedSelector {
 	return ReviewedSelector{
 		Identity: ReviewedIdentity{
 			Work: "work", Generation: 1, Request: "request", Capture: "capture", Manifest: "manifest",
-			Selection: "selection", Arrival: "arrival", Reviewed: "reviewed", Environment: "environment",
+			Selection: "selection", Arrival: "arrival", Reviewed: reviewedSourceRevision, Environment: "environment",
 		},
-		Launch: ReviewedLaunch{Candidate: "candidate", Argv: slices.Clone(x.work.Binding.Argv), Launch: "launch"},
+		Launch: ReviewedLaunch{Candidate: reviewedCandidate, Argv: slices.Clone(x.work.Binding.Argv), Launch: "launch"},
 	}
 }
 
-// authorize installs the ledger's complete ports on x and reopens sel, so the selector carries authority.
+// authorize installs the ledger's complete ports on x and reopens sel, so the selector carries authority. The occurrence's
+// fresh provenance and the Site's approved binding for sel are installed as the dispatch fixture installs them, so a
+// reviewed run reaches its checkpoint and the ledger's ordering is what the test observes.
 func authorize(t *testing.T, x *dispatchFixture, l *reviewedLedger, sel ReviewedSelector) *ReviewedSelector {
 	t.Helper()
 	x.dispatch.ports.Reviewed = l.ports()
@@ -121,6 +129,8 @@ func authorize(t *testing.T, x *dispatchFixture, l *reviewedLedger, sel Reviewed
 	if err != nil {
 		t.Fatalf("reopen reviewed selector: %v", err)
 	}
+	permitReviewed(x.dispatch.ports.Site.(*dispatchSite), reviewedBindingFor(x, got, got.reservation.Outputs))
+	x.dispatch.ports.Work.(*dispatchWork).source.reviewed = &got
 	return &got
 }
 
@@ -137,6 +147,15 @@ func (c *countingTransport) Run(ctx context.Context, run FleetRun) (ft.Committed
 	c.runs++
 	c.mu.Unlock()
 	return c.FleetTransport.Run(ctx, run)
+}
+
+// bindReviewed forwards the verified return's binding, so the wrapped transport binds it as the executor would.
+func (c *countingTransport) bindReviewed(ctx context.Context, sel ReviewedSelector, imported ReviewedImported) error {
+	binder, ok := c.FleetTransport.(reviewedBinder)
+	if !ok {
+		return ErrReviewedAuthority
+	}
+	return binder.bindReviewed(ctx, sel, imported)
 }
 
 // resumeReviewed forwards the reattached comparison, so the wrapped transport admits it as the executor would.
@@ -266,7 +285,13 @@ func TestFleetR9_ReviewedCheckpoint(t *testing.T) {
 		x.work.Invocation.reviewed = sel
 		done := make(chan error, 1)
 		go func() { _, err := x.dispatch.Run(t.Context(), x.work); done <- err }()
-		<-l.reached
+		// Either the checkpoint is reached, or the run returns first. An early return is a refusal, so it fails here and is
+		// never taken as success.
+		select {
+		case <-l.reached:
+		case err := <-done:
+			t.Fatalf("run returned before its checkpoint was reached: err=%v checks=%d starts=%d", err, x.checks, x.starts)
+		}
 		// The checkpoint is pending: no grant has been consumed and nothing has been staged or launched.
 		if x.checks != 0 || x.starts != 0 {
 			t.Fatalf("start withheld failed: checks=%d starts=%d", x.checks, x.starts)
@@ -347,6 +372,8 @@ func TestFleetR9_ReviewedCheckpoint(t *testing.T) {
 		x := newDispatchFixture(t)
 		l := newReviewedLedger()
 		authorize(t, x, l, reviewedSelectorFor(x))
+		// Ordinary work carries no reviewed selector on either side: its fresh provenance and invocation are both nil.
+		x.dispatch.ports.Work.(*dispatchWork).source.reviewed = nil
 		l.instrument(x)
 		l.reset()
 		if _, err := x.dispatch.Run(t.Context(), x.work); err != nil {
@@ -453,4 +480,23 @@ func TestFleetR9_ReviewedCheckpoint(t *testing.T) {
 			t.Fatalf("control: result=%+v err=%v order=%v", result, err, l.order())
 		}
 	})
+}
+
+// TestFleetR9_ReviewedBindRefusesWithoutAuthority checks the production binding of a reviewed return: ordinary work has no
+// binding, and a reviewed return on a transport without the coordinator's ports, or without the binder, is refused before any
+// evidence is accepted.
+func TestFleetR9_ReviewedBindRefusesWithoutAuthority(t *testing.T) {
+	sel := reviewedSelector()
+	imported := ReviewedImported{Digest: "digest"}
+	if (&gateCourse{}).reviewedBind() != nil {
+		t.Fatal("ordinary work supplied a reviewed binding")
+	}
+	zero := &fleetDispatch{}
+	if err := zero.bindReviewed(t.Context(), sel, imported); !errors.Is(err, ErrReviewedAuthority) {
+		t.Fatalf("dispatch without reviewed ports bound a return: %v", err)
+	}
+	course := &gateCourse{run: gateRun{reviewed: &sel}, ingress: &FleetIngress{}}
+	if err := course.reviewedBind()(t.Context(), imported); !errors.Is(err, ErrReviewedAuthority) {
+		t.Fatalf("transport without a reviewed binder accepted evidence: %v", err)
+	}
 }

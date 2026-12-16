@@ -54,6 +54,18 @@ func (d *fleetDispatch) checkpointReviewed(ctx context.Context, run FleetRun) er
 	return d.ports.Reviewed.Record(ctx, *sel, reviewedPlacement(*sel, use))
 }
 
+// reviewedBinder is the managed transport's binding of a verified reviewed return. Only fleetDispatch holds the reviewed ports,
+// so a transport without them cannot bind a return, and the return's evidence is never accepted.
+type reviewedBinder interface {
+	bindReviewed(ctx context.Context, sel ReviewedSelector, imported ReviewedImported) error
+}
+
+// bindReviewed checks a verified return against the durable placement of the selector's occurrence before its evidence is
+// accepted. Zero ports refuse, and nothing is recorded.
+func (d *fleetDispatch) bindReviewed(ctx context.Context, sel ReviewedSelector, imported ReviewedImported) error {
+	return d.ports.Reviewed.Accept(ctx, sel, imported)
+}
+
 // resumeReviewed compares a reattached attempt's durable identity with the selector. It observes the existing attempt without
 // a second checkpoint, a second grant consumption or a start.
 func (d *fleetDispatch) resumeReviewed(ctx context.Context, sel ReviewedSelector, use fleet.Use, argv []string) error {

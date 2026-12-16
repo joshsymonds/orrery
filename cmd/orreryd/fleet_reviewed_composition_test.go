@@ -11,12 +11,25 @@ import (
 )
 
 // syntheticReviewed is a narrow composer. It counts each ReviewedPorts call and each callback its ports reach, and it
-// remembers the origins it was given.
+// remembers the origins it was given. It holds authority only for reviewedSelectorOf, and it records the exact selector
+// and placement or commit each VerifyReclaim and Bind call carried.
 type syntheticReviewed struct {
 	composed   int
 	reopened   int
+	reclaimed  int
+	bound      int
+	seenSel    enginehost.ReviewedSelector
+	seenPlace  enginehost.ReviewedPlacement
 	origins    enginehost.FleetOrigins
 	incomplete bool
+}
+
+// authorize accepts only the selector this composer holds authority for.
+func (s *syntheticReviewed) authorize(sel enginehost.ReviewedSelector) error {
+	if sel.Identity != reviewedSelectorOf().Identity {
+		return enginehost.ErrReviewedSubstitution
+	}
+	return nil
 }
 
 func (s *syntheticReviewed) ReviewedPorts(origins enginehost.FleetOrigins) enginehost.ReviewedPorts {
@@ -30,10 +43,19 @@ func (s *syntheticReviewed) ReviewedPorts(origins enginehost.FleetOrigins) engin
 			s.reopened++
 			return enginehost.ReviewedReservation{Selector: sel, Source: sel.Identity.Reviewed}, nil
 		},
-		Compare:       func(context.Context, enginehost.ReviewedSelector, enginehost.ReviewedPlacement) error { return nil },
-		Checkpoint:    func(context.Context, enginehost.ReviewedGrant) error { return nil },
-		VerifyReclaim: func(context.Context, enginehost.ReviewedPlacement) error { return nil },
-		Consume:       func(context.Context, enginehost.ReviewedCommit) error { return nil },
+		Compare:    func(context.Context, enginehost.ReviewedSelector, enginehost.ReviewedPlacement) error { return nil },
+		Checkpoint: func(context.Context, enginehost.ReviewedGrant) error { return nil },
+		VerifyReclaim: func(_ context.Context, sel enginehost.ReviewedSelector, placement enginehost.ReviewedPlacement) error {
+			s.reclaimed++
+			s.seenSel, s.seenPlace = sel, placement
+			return s.authorize(sel)
+		},
+		Bind: func(_ context.Context, c enginehost.ReviewedCommit) error {
+			s.bound++
+			s.seenSel = c.Selector
+			return s.authorize(c.Selector)
+		},
+		Consume: func(context.Context, enginehost.ReviewedCommit) error { return nil },
 	}
 }
 
@@ -101,6 +123,48 @@ func TestReviewedSourceDelegatesAfterInstall(t *testing.T) {
 	}
 	if _, err = src.readyPorts(marked("marker")).Open(ctx, sel); err != nil || composer.reopened != 2 {
 		t.Fatalf("ready ports after install: reopened=%d err=%v", composer.reopened, err)
+	}
+}
+
+// VerifyReclaim and Bind reach the installed composer with the exact selector and placement or commit they were given. Before
+// installation both refuse without asking any composer. After installation the composer's own authority decides, so a
+// different selector is refused by the composer and not replaced by the source.
+func TestReviewedSourceForwardsReclaimAndBindExactly(t *testing.T) {
+	ctx := t.Context()
+	sel := reviewedSelectorOf()
+	placement := enginehost.ReviewedPlacement{Generation: 1, Grant: "grant", Host: "host", Attempt: "attempt"}
+	wrong := reviewedSelectorOf()
+	wrong.Identity.Work = "other work"
+	src := new(reviewedSource)
+	captured := src.ports(marked("a"))
+	if err := captured.VerifyReclaim(ctx, sel, placement); !errors.Is(err, enginehost.ErrReviewedAuthority) {
+		t.Fatalf("reclaim before install: %v", err)
+	}
+	if err := captured.Bind(ctx, enginehost.ReviewedCommit{Selector: sel}); !errors.Is(err, enginehost.ErrReviewedAuthority) {
+		t.Fatalf("bind before install: %v", err)
+	}
+	composer := &syntheticReviewed{}
+	src.install(composer)
+	if err := captured.VerifyReclaim(ctx, sel, placement); err != nil {
+		t.Fatalf("reclaim after install: %v", err)
+	}
+	if composer.reclaimed != 1 || composer.seenSel.Identity != sel.Identity || composer.seenPlace != placement {
+		t.Fatalf("reclaim forwarded reclaimed=%d selector=%+v placement=%+v", composer.reclaimed, composer.seenSel.Identity, composer.seenPlace)
+	}
+	if err := captured.VerifyReclaim(ctx, wrong, placement); !errors.Is(err, enginehost.ErrReviewedSubstitution) {
+		t.Fatalf("reclaim with wrong selector: %v", err)
+	}
+	if composer.seenSel.Identity.Work != "other work" {
+		t.Fatalf("reclaim replaced the selector before the composer saw it: %q", composer.seenSel.Identity.Work)
+	}
+	if err := captured.Bind(ctx, enginehost.ReviewedCommit{Selector: sel, Receipt: "receipt"}); err != nil {
+		t.Fatalf("bind after install: %v", err)
+	}
+	if composer.bound != 1 {
+		t.Fatalf("bind reached the composer %d times", composer.bound)
+	}
+	if err := captured.Bind(ctx, enginehost.ReviewedCommit{Selector: wrong}); !errors.Is(err, enginehost.ErrReviewedSubstitution) {
+		t.Fatalf("bind with wrong selector: %v", err)
 	}
 }
 

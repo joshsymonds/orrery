@@ -64,7 +64,8 @@ func (s *reviewedSource) ports(origins enginehost.FleetOrigins) enginehost.Revie
 			return enginehost.ReviewedPorts{}, enginehost.ErrReviewedAuthority
 		}
 		p := binding.composer.ReviewedPorts(origins)
-		if p.Reopen == nil || p.Compare == nil || p.Checkpoint == nil || p.VerifyReclaim == nil || p.Consume == nil {
+		if p.Reopen == nil || p.Compare == nil || p.Checkpoint == nil || p.VerifyReclaim == nil || p.Bind == nil ||
+			p.Consume == nil {
 			return enginehost.ReviewedPorts{}, enginehost.ErrReviewedAuthority
 		}
 		return p, nil
@@ -91,12 +92,19 @@ func (s *reviewedSource) ports(origins enginehost.FleetOrigins) enginehost.Revie
 			}
 			return p.Checkpoint(ctx, grant)
 		},
-		VerifyReclaim: func(ctx context.Context, placement enginehost.ReviewedPlacement) error {
+		VerifyReclaim: func(ctx context.Context, sel enginehost.ReviewedSelector, placement enginehost.ReviewedPlacement) error {
 			p, err := current()
 			if err != nil {
 				return err
 			}
-			return p.VerifyReclaim(ctx, placement)
+			return p.VerifyReclaim(ctx, sel, placement)
+		},
+		Bind: func(ctx context.Context, commit enginehost.ReviewedCommit) error {
+			p, err := current()
+			if err != nil {
+				return err
+			}
+			return p.Bind(ctx, commit)
 		},
 		Consume: func(ctx context.Context, commit enginehost.ReviewedCommit) error {
 			p, err := current()

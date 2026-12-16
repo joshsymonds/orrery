@@ -21,6 +21,7 @@ import (
 // after uncertainty accepts the same receipt once.
 type importStore struct {
 	reopened   ReviewedReservation
+	binds      []string
 	events     []string
 	consumed   map[string]int
 	consumeErr error
@@ -38,7 +39,16 @@ func (s *importStore) ports() ReviewedPorts {
 		Reopen:        func(context.Context, ReviewedSelector) (ReviewedReservation, error) { return s.reopened, nil },
 		Compare:       func(context.Context, ReviewedSelector, ReviewedPlacement) error { return nil },
 		Checkpoint:    func(context.Context, ReviewedGrant) error { return nil },
-		VerifyReclaim: func(context.Context, ReviewedPlacement) error { return nil },
+		VerifyReclaim: func(context.Context, ReviewedSelector, ReviewedPlacement) error { return nil },
+		// Bind runs the real identity check before any byte is accepted. The durable placement is the store's concern and
+		// is not modelled here, so Bind records only what the return itself names.
+		Bind: func(_ context.Context, c ReviewedCommit) error {
+			if _, err := reviewedBinding(c.Selector, c.Imported); err != nil {
+				return err
+			}
+			s.binds = append(s.binds, c.Receipt)
+			return nil
+		},
 		Consume: func(_ context.Context, c ReviewedCommit) error {
 			s.events = append(s.events, "commit")
 			if s.consumeErr != nil {
@@ -156,6 +166,11 @@ func newImportFixture(t *testing.T) *importFixture {
 		Stderr:     returnBlob(""),
 		Diagnostic: returnBlob(""),
 	}
+	// The committed record IDs are sealed to the receipt digest, as the production transport seals them.
+	digest, err := ft.ReceiptSHA256(fence, receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return &importFixture{
 		attempt:  attempt,
 		sel:      sel,
@@ -169,13 +184,13 @@ func newImportFixture(t *testing.T) *importFixture {
 				Receipt: receipt,
 				Result: &fv.FleetRecord{
 					RequestId: attempt.RequestID,
-					RecordId:  "result-1",
+					RecordId:  "result-" + digest,
 					Body:      &fv.FleetRecord_Result{Result: inner},
 					Evidence:  evidence,
 				},
 				Readings: &fv.FleetRecord{
 					RequestId: attempt.RequestID,
-					RecordId:  "readings-1",
+					RecordId:  "readings-" + digest,
 					Body:      &fv.FleetRecord_Readings{Readings: &fv.FleetReadings{}},
 				},
 			},
@@ -205,16 +220,19 @@ func TestFleetR9_ReviewedImport(t *testing.T) {
 		x := newImportFixture(t)
 		var seen ReviewedImported
 		var eventsAtConsume []string
+		var bindsAtConsume int
 		got, err := x.run(t, func(_ context.Context, imported ReviewedImported) error {
 			seen = imported
 			eventsAtConsume = append(eventsAtConsume, x.store.events...)
+			bindsAtConsume = len(x.store.binds)
 			return nil
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(eventsAtConsume) != 0 || len(x.store.events) != 1 {
-			t.Fatalf("bytes must be consumed before commit: at consume %v, after %v", eventsAtConsume, x.store.events)
+		if bindsAtConsume != 1 || len(eventsAtConsume) != 0 || len(x.store.events) != 1 {
+			t.Fatalf("bytes must be bound, then consumed, before commit: binds at consume %d, events at consume %v, after %v",
+				bindsAtConsume, eventsAtConsume, x.store.events)
 		}
 		if string(seen.Files["report.json"]) != `{"Action":"pass"}`+"\n" || string(seen.Files["build.log"]) != "exit 1\n" {
 			t.Fatalf("authorized bytes differ: %q", seen.Files)
@@ -272,6 +290,12 @@ func TestFleetR9_ReviewedImport(t *testing.T) {
 			"duplicate-expected": func(x *importFixture) {
 				x.expected = append(x.expected, x.expected[0])
 			},
+			"result-attempt-substituted": func(x *importFixture) {
+				x.tr.committed.Receipt.Result = proto.Clone(x.tr.committed.Receipt.Result).(*fv.FleetResult)
+				x.tr.committed.Receipt.Result.AttemptId = "attempt-0"
+				x.tr.committed.Result = proto.Clone(x.tr.committed.Result).(*fv.FleetRecord)
+				x.tr.committed.Result.GetResult().AttemptId = "attempt-0"
+			},
 			"read-result-absent": func(x *importFixture) {
 				x.tr.readErr = errors.New("no committed result")
 			},
@@ -288,8 +312,9 @@ func TestFleetR9_ReviewedImport(t *testing.T) {
 				if err == nil {
 					t.Fatal("accepted a result that does not verify")
 				}
-				if consumed || len(x.store.events) != 0 {
-					t.Fatalf("refusal consumed bytes or proof: consumer %v, commits %v", consumed, x.store.events)
+				if consumed || len(x.store.events) != 0 || len(x.store.binds) != 0 {
+					t.Fatalf("refusal consumed bytes or proof: consumer %v, binds %v, commits %v",
+						consumed, x.store.binds, x.store.events)
 				}
 			})
 		}
@@ -373,7 +398,7 @@ func TestFleetR9_ReviewedImportRereadSubstitution(t *testing.T) {
 	if !errors.Is(err, ErrReviewedReturn) {
 		t.Fatalf("whole substituted return on reread: %v, want ErrReviewedReturn", err)
 	}
-	if consumed || len(x.store.events) != 0 {
-		t.Fatalf("substituted return consumed: consumer %v, commits %v", consumed, x.store.events)
+	if consumed || len(x.store.events) != 0 || len(x.store.binds) != 0 {
+		t.Fatalf("substituted return consumed: consumer %v, binds %v, commits %v", consumed, x.store.binds, x.store.events)
 	}
 }

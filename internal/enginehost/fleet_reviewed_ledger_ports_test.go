@@ -60,6 +60,15 @@ func TestReviewedLedgerPortsRefuseUnstagedReservation(t *testing.T) {
 	if err = ports.Compare(t.Context(), sel, placement); !errors.Is(err, ErrReviewedAuthority) {
 		t.Fatalf("compare without a durable stage: %v, want ErrReviewedAuthority", err)
 	}
+	if err = ports.VerifyReclaim(t.Context(), sel, placement); !errors.Is(err, ErrReviewedAuthority) {
+		t.Fatalf("reclaim without a durable stage: %v, want ErrReviewedAuthority", err)
+	}
+	if err = ports.Accept(t.Context(), sel, ReviewedImported{Digest: "digest"}); !errors.Is(err, ErrReviewedAuthority) {
+		t.Fatalf("accept without a durable stage: %v, want ErrReviewedAuthority", err)
+	}
+	if err = ports.Commit(t.Context(), sel, ReviewedImported{Digest: "digest"}); !errors.Is(err, ErrReviewedAuthority) {
+		t.Fatalf("commit without a durable stage: %v, want ErrReviewedAuthority", err)
+	}
 	if consulted != 0 {
 		t.Fatalf("origins consulted %d times for an unauthorized selector", consulted)
 	}
@@ -75,5 +84,10 @@ func TestReviewedLedgerPortsNeedPhysicalExecutor(t *testing.T) {
 	}
 	if ports := (&ProofCoordinator{Services: ProofRunServices{Executor: &ProofPhysical{}}}).ReviewedPorts(nil); ports.complete() {
 		t.Fatal("ports without origins are complete")
+	}
+	// A nil coordinator is the composition without a ledger. It supplies zero ports rather than dereferencing nil.
+	var absent *ProofCoordinator
+	if ports := absent.ReviewedPorts(origins); ports.complete() || ports.Reopen != nil || ports.Bind != nil || ports.Consume != nil {
+		t.Fatal("nil coordinator supplied reviewed ports")
 	}
 }
