@@ -276,6 +276,57 @@ func TestStageRunAuthoritiesSweepRejectsCorruptTarget(t *testing.T) {
 	}
 }
 
+// attachStageRun adds a run of the fixture's Change in isolation, holding reservation, with an attached receiver.
+func attachStageRun(t *testing.T, f traceFixture, isolation, work, reservation string) {
+	t.Helper()
+	var source, manifest string
+	if err := f.store.read.QueryRowContext(t.Context(),
+		"SELECT source_id,manifest_id FROM proof_runs LIMIT 1").Scan(&source, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	proofExec(t, f.store,
+		`INSERT INTO proof_runs(work_id,generation,isolation,reservation,source_id,manifest_id,state)
+ VALUES (?,1,?,?,?,?,'reserved')`, work, isolation, reservation, source, manifest)
+	proofExec(t, f.store, "INSERT INTO proof_run_members VALUES (?,1,'docs')", work)
+	proofExec(t, f.store, "INSERT INTO proof_run_consumers VALUES (?,1,'docs',?,?,0)", work, []byte("consumer"), source)
+}
+
+// TestStageRunAuthoritiesSweepRejectsMalformedRun holds the sweep to the field checks it has always made on every run
+// that names a stage, bound to an active activation or not: an explicit empty stage is still a stage, and a malformed
+// field fails the sweep.
+func TestStageRunAuthoritiesSweepRejectsMalformedRun(t *testing.T) {
+	t.Run("explicit empty stage still checks its Change's activations", func(t *testing.T) {
+		ctx := t.Context()
+		f, key, _ := reservedStageRun(t)
+		// Detach the fixture's own run, so the explicit empty stage is the Change's only attached run.
+		proofExec(t, f.store, "UPDATE proof_run_consumers SET detached=1")
+		attachStageRun(t, f, "elsewhere", "empty-stage", `{"stage":"","freshness":"","fresh":false,"private":""}`)
+		proofExec(t, f.store,
+			"UPDATE proof_activations SET identity_json='{' WHERE activation_key=?", key.Activation.Key())
+		if _, err := f.store.StageRunAuthorities(ctx); !errors.Is(err, proof.ErrIntegrity) {
+			t.Fatalf("sweep over a corrupt activation with an explicit empty stage: %v", err)
+		}
+	})
+	t.Run("explicit empty stage with a sound activation is not an error", func(t *testing.T) {
+		ctx := t.Context()
+		f, _, _ := reservedStageRun(t)
+		proofExec(t, f.store, "UPDATE proof_run_consumers SET detached=1")
+		attachStageRun(t, f, "elsewhere", "empty-stage", `{"stage":"","freshness":"","fresh":false,"private":""}`)
+		if sweep, err := f.store.StageRunAuthorities(ctx); err != nil || len(sweep) != 0 {
+			t.Fatalf("sweep with an explicit empty stage: %v, %v", authorityIDs(sweep), err)
+		}
+	})
+	t.Run("malformed field of an unbound stage fails the sweep", func(t *testing.T) {
+		ctx := t.Context()
+		f, _, spec := reservedStageRun(t)
+		attachStageRun(t, f, spec.Repository, "unbound-fresh",
+			`{"stage":"stage-v1-unbound","freshness":"","fresh":"yes","private":""}`)
+		if _, err := f.store.StageRunAuthorities(ctx); err == nil {
+			t.Fatal("sweep accepted a run whose fresh field is not a boolean")
+		}
+	})
+}
+
 func mustActivationRuns(t *testing.T, f traceFixture, key proof.StageKey) []proof.RunAuthority {
 	t.Helper()
 	list, err := f.store.ActivationRunAuthorities(t.Context(), key.Activation)
