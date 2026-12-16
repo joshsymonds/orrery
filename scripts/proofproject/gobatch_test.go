@@ -196,7 +196,7 @@ func TestCoverageGoBatch(t *testing.T) {
 		if races != 1 {
 			t.Fatalf("expected one shared race prerequisite, got %d", races)
 		}
-		got, err := os.ReadFile(filepath.Join(fx.dir, filteredProfile))
+		got, err := os.ReadFile(filepath.Join(fx.req.Artifacts, filteredProfile))
 		if err != nil || string(got) != "mode: atomic\nmod/x.go:1.1,1.2 5 1\n" {
 			t.Fatalf("filtered %q %v", got, err)
 		}

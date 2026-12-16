@@ -67,6 +67,9 @@ func goBatch(
 	if err != nil {
 		return result, fmt.Errorf("private outputs: %w", err)
 	}
+	// The scratch directory is never part of the attempt's outputs. It is removed on every return path, after the
+	// root that holds it is closed below, and os.RemoveAll never follows a symbolic link inside it.
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 	files, err := os.OpenRoot(dir)
 	if err != nil {
 		return result, fmt.Errorf("open outputs: %w", err)
@@ -168,9 +171,9 @@ func (b *goRun) retain(name, kind string) error {
 	return nil
 }
 
-// publish copies a private file into the Artifacts root under the same single-element name. The create is exclusive,
-// so an entry already there, a symbolic link included, is refused and never followed or overwritten. A copy that fails
-// after its create removes that partial file, so no truncated bytes stay under the name.
+// publish copies a private file into the Artifacts root under the same single-element name, with private mode. The
+// create is exclusive, so an entry already there, a symbolic link included, is refused and never followed or
+// overwritten. A copy that fails after its create removes that partial file, so no truncated bytes stay under the name.
 func (b *goRun) publish(name string) (int64, string, error) {
 	if !safeName(name) {
 		return 0, "", fmt.Errorf("output name %q is not one file name", name)
@@ -179,11 +182,7 @@ func (b *goRun) publish(name string) (int64, string, error) {
 	if err != nil {
 		return 0, "", fmt.Errorf("open %s: %w", name, err)
 	}
-	info, err := src.Stat()
-	if err != nil {
-		return 0, "", errors.Join(fmt.Errorf("stat %s: %w", name, err), src.Close())
-	}
-	dst, err := b.published.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+	dst, err := b.published.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, privateMode)
 	if err != nil {
 		return 0, "", errors.Join(fmt.Errorf("publish %s: %w", name, err), src.Close())
 	}

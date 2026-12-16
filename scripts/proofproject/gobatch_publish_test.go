@@ -64,6 +64,44 @@ func TestGoOutputsPublishFlatNames(t *testing.T) {
 	}
 }
 
+// TestGoBatchLeavesOnlyRetainedOutputs: after a batch, whether its command passed or failed, the attempt's Artifacts
+// root holds only the flat files its observation references, each private, and no scratch directory. The fleet
+// reads that root as a closed set, so anything else there is refused.
+func TestGoBatchLeavesOnlyRetainedOutputs(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		fx := newBatchFixture(t, selectedRecipe, "selected-race", "selected-budget", "selected-sockets")
+		fx.fail = fail
+		obs := fx.run(t)
+		referenced := map[string]bool{}
+		for _, ref := range obs.Outputs {
+			referenced[ref.Name] = true
+		}
+		entries, err := os.ReadDir(fx.req.Artifacts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			info, err := entry.Info()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !entry.Type().IsRegular() || !referenced[entry.Name()] {
+				t.Fatalf("fail=%v: %s left in the artifacts root", fail, entry.Name())
+			}
+			if info.Mode().Perm() != privateMode {
+				t.Errorf(
+					"fail=%v: %s published with mode %o, want %o",
+					fail, entry.Name(), info.Mode().Perm(), privateMode,
+				)
+			}
+			delete(referenced, entry.Name())
+		}
+		if len(referenced) != 0 {
+			t.Fatalf("fail=%v: referenced outputs missing: %v", fail, referenced)
+		}
+	}
+}
+
 // TestGoOutputsRefuseExistingFile: an output name already held under the Artifacts root is never overwritten. The
 // retained stream is refused as an error, its reference is not recorded as present, and the earlier bytes stay.
 func TestGoOutputsRefuseExistingFile(t *testing.T) {

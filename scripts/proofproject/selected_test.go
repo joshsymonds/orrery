@@ -69,7 +69,7 @@ func TestSelectedPrerequisites(t *testing.T) {
 				t.Fatal("unrequested race received credit")
 			}
 			if count > 0 {
-				raw, err := os.ReadFile(filepath.Join(fx.dir, "selected-race.jsonl"))
+				raw, err := os.ReadFile(filepath.Join(fx.req.Artifacts, "selected-race.jsonl"))
 				if err != nil || string(raw) != fx.events {
 					t.Fatal("lost raw event stream", err)
 				}
