@@ -188,8 +188,11 @@ func TestFleetR9_ReviewedCeilingWithin(t *testing.T) {
 			return ceiling, out
 		},
 		"foreign-path": func() ([]ft.ReviewedOutput, []ft.ReviewedOutput) {
-			return ceiling, append(clone(), ft.ReviewedOutput{Path: "000007-stdout", Delivery: wire.Delivery_DELIVERY_RETURN,
-				Private: "members/000007-stdout", MaxBytes: 1024})
+			return ceiling, append(
+				clone(),
+				ft.ReviewedOutput{Path: "000007-stdout", Delivery: wire.Delivery_DELIVERY_RETURN,
+					Private: "members/000007-stdout", MaxBytes: 1024},
+			)
 		},
 		"changed-private": func() ([]ft.ReviewedOutput, []ft.ReviewedOutput) {
 			out := clone()

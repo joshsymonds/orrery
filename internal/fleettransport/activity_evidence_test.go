@@ -115,7 +115,10 @@ func TestActivityProofRidesSignedEvidence(t *testing.T) {
 		{name: "missing approval", missing: true},
 		{name: "mismatched grant", edit: func(a *ActivityApproval) { a.Identity.GrantID = "other" }},
 		{name: "mismatched holder", edit: func(a *ActivityApproval) { a.Identity.HolderID = "other" }},
-		{name: "mismatched incarnation", edit: func(a *ActivityApproval) { a.Identity.ProviderIncarnation = "successor" }},
+		{
+			name: "mismatched incarnation",
+			edit: func(a *ActivityApproval) { a.Identity.ProviderIncarnation = "successor" },
+		},
 		{name: "mismatched provider instance", edit: func(a *ActivityApproval) { a.Identity.InstanceID = "other-box" }},
 		{name: "incomplete identity", edit: func(a *ActivityApproval) { a.Identity.OperationID = "" }},
 		{name: "expired approval", edit: func(a *ActivityApproval) { a.ValidUntil = a.ValidUntil.Add(-2 * time.Hour) }},
@@ -192,9 +195,11 @@ func TestProjectionFiltersIntentCancellation(t *testing.T) {
 		ValidUntil: time.Unix(2000, 0),
 	}
 	now := time.Unix(1000, 0)
-	c := &JournalController{cfg: ControllerConfig{Approvals: func(context.Context, Key) (ActivityApproval, bool, error) {
-		return approval, true, nil
-	}}}
+	c := &JournalController{
+		cfg: ControllerConfig{Approvals: func(context.Context, Key) (ActivityApproval, bool, error) {
+			return approval, true, nil
+		}},
+	}
 	key := Key{RequestID: "request", AttemptID: "attempt"}
 	got, err := c.projectProof(t.Context(), key, binding, Intent{}, now)
 	if err != nil || got == nil || got.ExerciseID != "exercise" || got.OperationID != "operation" {
@@ -212,7 +217,11 @@ func TestUnsignedProjectionNeverAuthorizes(t *testing.T) {
 	local, remote := net.Pipe()
 	t.Cleanup(func() { _ = local.Close(); _ = remote.Close() })
 	reply := evidenceReply{Proof: &activityProofReply{ExerciseID: "exercise", OperationID: "operation"}}
-	if _, err := reply.accept(t.Context(), evidencePipe{Conn: local}, Key{RequestID: "request", AttemptID: "attempt"}); err == nil {
+	if _, err := reply.accept(
+		t.Context(),
+		evidencePipe{Conn: local},
+		Key{RequestID: "request", AttemptID: "attempt"},
+	); err == nil {
 		t.Fatal("unsigned proof projection was accepted")
 	}
 }

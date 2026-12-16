@@ -24,8 +24,11 @@ func (c *reviewedOwnerCase) source(mutate func(*OwnerEvidence)) EvidenceSource {
 			return OwnerEvidence{}, err
 		}
 		read := OwnerEvidence{
-			Intent:           intent,
-			History:          fleet.History{Request: intent.Grant.Request, Records: []*fv.FleetRecord{intent.Grant.Attempt}},
+			Intent: intent,
+			History: fleet.History{
+				Request: intent.Grant.Request,
+				Records: []*fv.FleetRecord{intent.Grant.Attempt},
+			},
 			Binding:          binding,
 			Reviewed:         permission,
 			ReviewedRevision: revision,

@@ -22,8 +22,11 @@ func reviewedRead(t *testing.T, c *reviewedOwnerCase) OwnerEvidence {
 		t.Fatalf("project reviewed evidence: %v", err)
 	}
 	return OwnerEvidence{
-		Intent:           c.intent,
-		History:          fleet.History{Request: c.intent.Grant.Request, Records: []*fv.FleetRecord{c.intent.Grant.Attempt}},
+		Intent: c.intent,
+		History: fleet.History{
+			Request: c.intent.Grant.Request,
+			Records: []*fv.FleetRecord{c.intent.Grant.Attempt},
+		},
 		Binding:          "pin",
 		Reviewed:         permission,
 		ReviewedRevision: revision,
