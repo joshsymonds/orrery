@@ -136,7 +136,10 @@ func newImportFixture(t *testing.T) *importFixture {
 			Output:   &wire.Output{Delivery: wire.Delivery_DELIVERY_RETURN, Path: m.path},
 			Evidence: proto.Clone(ref).(*fv.FleetEvidence),
 		})
-		expected = append(expected, ReviewedExpectedFile{Path: m.path, ArtifactID: m.id, Size: int64(len(m.data)), Sha256: sum})
+		expected = append(
+			expected,
+			ReviewedExpectedFile{Path: m.path, ArtifactID: m.id, Size: int64(len(m.data)), Sha256: sum},
+		)
 	}
 	exit := int32(1)
 	inner := &fv.FleetResult{
@@ -208,7 +211,10 @@ func (x *importFixture) authorized(t *testing.T) ReviewedSelector {
 	return sel
 }
 
-func (x *importFixture) run(t *testing.T, consume func(context.Context, ReviewedImported) error) (ReviewedImported, error) {
+func (x *importFixture) run(
+	t *testing.T,
+	consume func(context.Context, ReviewedImported) error,
+) (ReviewedImported, error) {
 	t.Helper()
 	return importReviewed(t.Context(), x.store.ports(), x.tr, x.authorized(t), x.attempt, x.expected, consume)
 }
@@ -231,13 +237,19 @@ func TestFleetR9_ReviewedImport(t *testing.T) {
 			t.Fatal(err)
 		}
 		if bindsAtConsume != 1 || len(eventsAtConsume) != 0 || len(x.store.events) != 1 {
-			t.Fatalf("bytes must be bound, then consumed, before commit: binds at consume %d, events at consume %v, after %v",
-				bindsAtConsume, eventsAtConsume, x.store.events)
+			t.Fatalf(
+				"bytes must be bound, then consumed, before commit: binds at consume %d, events at consume %v, after %v",
+				bindsAtConsume,
+				eventsAtConsume,
+				x.store.events,
+			)
 		}
-		if string(seen.Files["report.json"]) != `{"Action":"pass"}`+"\n" || string(seen.Files["build.log"]) != "exit 1\n" {
+		if string(seen.Files["report.json"]) != `{"Action":"pass"}`+"\n" ||
+			string(seen.Files["build.log"]) != "exit 1\n" {
 			t.Fatalf("authorized bytes differ: %q", seen.Files)
 		}
-		if got.Result.GetResult().GetOutcome() != fv.FleetOutcome_FLEET_OUTCOME_FAILED || got.Result.GetResult().GetExitStatus() != 1 {
+		if got.Result.GetResult().GetOutcome() != fv.FleetOutcome_FLEET_OUTCOME_FAILED ||
+			got.Result.GetResult().GetExitStatus() != 1 {
 			t.Fatalf("inner failure must survive under a whole transport: %v", got.Result)
 		}
 		digest, err := ft.ReceiptSHA256(x.tr.committed.Fence, x.tr.committed.Receipt)
@@ -330,7 +342,10 @@ func TestFleetR9_ReviewedImport(t *testing.T) {
 
 	t.Run("consumer-refusal-then-replay", func(t *testing.T) {
 		x := newImportFixture(t)
-		if _, err := x.run(t, func(context.Context, ReviewedImported) error { return errors.New("consumer down") }); err == nil {
+		if _, err := x.run(
+			t,
+			func(context.Context, ReviewedImported) error { return errors.New("consumer down") },
+		); err == nil {
 			t.Fatal("consumer failure must fail the import")
 		}
 		if len(x.store.events) != 0 {
@@ -399,6 +414,11 @@ func TestFleetR9_ReviewedImportRereadSubstitution(t *testing.T) {
 		t.Fatalf("whole substituted return on reread: %v, want ErrReviewedReturn", err)
 	}
 	if consumed || len(x.store.events) != 0 || len(x.store.binds) != 0 {
-		t.Fatalf("substituted return consumed: consumer %v, binds %v, commits %v", consumed, x.store.binds, x.store.events)
+		t.Fatalf(
+			"substituted return consumed: consumer %v, binds %v, commits %v",
+			consumed,
+			x.store.binds,
+			x.store.events,
+		)
 	}
 }

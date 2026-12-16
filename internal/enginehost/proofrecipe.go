@@ -700,7 +700,12 @@ func (check *physicalCheck) keepProjectOutputs(
 		if returned != nil {
 			artifact, keepErr = check.keepReturned(out.Name, returned.members)
 		} else {
-			artifact, keepErr = check.capture.keepArtifact(ctx, exchange.req.Artifacts, exchange.req.Artifacts, out.Name)
+			artifact, keepErr = check.capture.keepArtifact(
+				ctx,
+				exchange.req.Artifacts,
+				exchange.req.Artifacts,
+				out.Name,
+			)
 		}
 		if keepErr != nil {
 			return fmt.Errorf("project artifact: %w", keepErr)

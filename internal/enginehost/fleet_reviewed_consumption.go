@@ -47,7 +47,13 @@ func reviewedBinding(sel ReviewedSelector, imported ReviewedImported) (ReviewedP
 // reviewedBound refuses a verified return unless the durable stage holds the selector's exact occurrence and the placement
 // the return names is the placement the ledger recorded for that occurrence. Only the durable record decides the placement;
 // the return can only name it.
-func reviewedBound(ctx context.Context, st *store.Store, physical *ProofPhysical, sel ReviewedSelector, imported ReviewedImported) error {
+func reviewedBound(
+	ctx context.Context,
+	st *store.Store,
+	physical *ProofPhysical,
+	sel ReviewedSelector,
+	imported ReviewedImported,
+) error {
 	if st == nil || physical == nil || physical.Store == nil {
 		return ErrReviewedAuthority
 	}

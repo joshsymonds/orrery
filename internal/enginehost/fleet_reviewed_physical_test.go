@@ -76,7 +76,8 @@ func TestReviewedPhysicalAdmission(t *testing.T) {
 
 		tampered := expected
 		tampered.Identity.Capture = "another-row"
-		_, err := x.authority(t.Context(), t, producer.ports).Resolve(t.Context(), physicalProofInvocation(x, &tampered))
+		_, err := x.authority(t.Context(), t, producer.ports).
+			Resolve(t.Context(), physicalProofInvocation(x, &tampered))
 		if !errors.Is(err, ErrReviewedSubstitution) || producer.checkpoints != 0 {
 			t.Fatalf("tampered capture: err=%v checkpoints=%d", err, producer.checkpoints)
 		}

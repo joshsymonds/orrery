@@ -34,17 +34,55 @@ type outputsConfig struct {
 // physical fixture declares that report on every check; a reportless recipe declares none and skips that consistency check.
 func defaultReviewed(maxBytes int64) []fleettransport.ReviewedOutput {
 	return []fleettransport.ReviewedOutput{
-		{Path: physicalReport, Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "result.json", MaxBytes: maxBytes},
-		{Path: "alpha/one.txt", Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/one.txt", MaxBytes: maxBytes},
-		{Path: "alpha/two.txt", Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/two.txt", MaxBytes: maxBytes},
-		{Path: "beta/three.txt", Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/three.txt", MaxBytes: maxBytes},
-		{Path: "beta/four.txt", Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/four.txt", MaxBytes: maxBytes},
-		{Path: "diagnostic/run.dump", Delivery: wire.Delivery_DELIVERY_LOCAL, Private: "members/run.dump", MaxBytes: maxBytes},
+		{
+			Path:     physicalReport,
+			Required: true,
+			Delivery: wire.Delivery_DELIVERY_RETURN,
+			Private:  "result.json",
+			MaxBytes: maxBytes,
+		},
+		{
+			Path:     "alpha/one.txt",
+			Delivery: wire.Delivery_DELIVERY_RETURN,
+			Private:  "members/one.txt",
+			MaxBytes: maxBytes,
+		},
+		{
+			Path:     "alpha/two.txt",
+			Delivery: wire.Delivery_DELIVERY_RETURN,
+			Private:  "members/two.txt",
+			MaxBytes: maxBytes,
+		},
+		{
+			Path:     "beta/three.txt",
+			Delivery: wire.Delivery_DELIVERY_RETURN,
+			Private:  "members/three.txt",
+			MaxBytes: maxBytes,
+		},
+		{
+			Path:     "beta/four.txt",
+			Delivery: wire.Delivery_DELIVERY_RETURN,
+			Private:  "members/four.txt",
+			MaxBytes: maxBytes,
+		},
+		{
+			Path:     "diagnostic/run.dump",
+			Delivery: wire.Delivery_DELIVERY_LOCAL,
+			Private:  "members/run.dump",
+			MaxBytes: maxBytes,
+		},
 	}
 }
 
 func defaultOutputsConfig() outputsConfig {
-	paths := []string{physicalReport, "alpha/one.txt", "alpha/two.txt", "beta/three.txt", "beta/four.txt", "diagnostic/run.dump"}
+	paths := []string{
+		physicalReport,
+		"alpha/one.txt",
+		"alpha/two.txt",
+		"beta/three.txt",
+		"beta/four.txt",
+		"diagnostic/run.dump",
+	}
 	return outputsConfig{
 		paths:    paths,
 		ret:      "return",
@@ -153,7 +191,13 @@ func TestReviewedOutputsDerivedOnReopen(t *testing.T) {
 				t.Fatalf("outputs = %+v, want %+v", got.Outputs, want)
 			}
 			if got.Source != x.base || got.Selector.Identity != reserved.Identity {
-				t.Fatalf("reopened source %q identity %+v, want %q %+v", got.Source, got.Selector.Identity, x.base, reserved.Identity)
+				t.Fatalf(
+					"reopened source %q identity %+v, want %q %+v",
+					got.Source,
+					got.Selector.Identity,
+					x.base,
+					reserved.Identity,
+				)
 			}
 			returned, err := mapReviewedReturn(got.Outputs, returnedFiles())
 			if err != nil {
@@ -198,7 +242,13 @@ func TestReviewedOutputsWithoutProfile(t *testing.T) {
 	if len(got.Outputs) != 0 {
 		t.Fatalf("outputs without profile = %+v, want none", got.Outputs)
 	}
-	if _, err := mapReviewedReturn(got.Outputs, map[string][]byte{physicalReport: []byte("{}")}); !errors.Is(err, ErrReviewedAuthority) {
+	if _, err := mapReviewedReturn(
+		got.Outputs,
+		map[string][]byte{physicalReport: []byte("{}")},
+	); !errors.Is(
+		err,
+		ErrReviewedAuthority,
+	) {
 		t.Fatalf("return without approved outputs: err=%v, want ErrReviewedAuthority", err)
 	}
 }

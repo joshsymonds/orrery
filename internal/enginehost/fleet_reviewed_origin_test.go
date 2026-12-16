@@ -40,7 +40,10 @@ func TestReviewedOriginsFromCoordinator(t *testing.T) {
 		}
 	})
 	t.Run("unruled-pools-refused", func(t *testing.T) {
-		if executor := executorOf(t, &Captures{captures: evidenceCapture{pools: &fakeGatePools{}}}); executor.Origins != nil {
+		if executor := executorOf(
+			t,
+			&Captures{captures: evidenceCapture{pools: &fakeGatePools{}}},
+		); executor.Origins != nil {
 			t.Fatal("unruled pools supplied origins")
 		}
 	})

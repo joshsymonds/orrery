@@ -111,10 +111,14 @@ func importReviewed(
 // verifyReviewedRecords checks the fence against the attempt, then the result and readings records against the fence and
 // against the receipt that carries the same records. It does not read the outcome: that is proof, not transport.
 func verifyReviewedRecords(commit ft.Committed, attempt fleet.AttemptFence) error {
-	if !matchingFence(commit.Fence, attempt) || commit.Receipt == nil || commit.Result == nil || commit.Readings == nil ||
-		commit.Result.GetResult() == nil || commit.Readings.GetReadings() == nil ||
-		commit.Result.RequestId != attempt.RequestID || commit.Readings.RequestId != attempt.RequestID ||
-		commit.Result.RecordId == "" || commit.Readings.RecordId == "" ||
+	if !matchingFence(commit.Fence, attempt) || commit.Receipt == nil || commit.Result == nil ||
+		commit.Readings == nil ||
+		commit.Result.GetResult() == nil ||
+		commit.Readings.GetReadings() == nil ||
+		commit.Result.RequestId != attempt.RequestID ||
+		commit.Readings.RequestId != attempt.RequestID ||
+		commit.Result.RecordId == "" ||
+		commit.Readings.RecordId == "" ||
 		!proto.Equal(commit.Receipt.Result, commit.Result.GetResult()) ||
 		!proto.Equal(commit.Receipt.Readings, commit.Readings.GetReadings()) {
 		return ErrReviewedReturn
@@ -166,7 +170,8 @@ func verifyReviewedMembers(
 			return nil, ErrReviewedReturn
 		}
 		ref := artifact.GetEvidence()
-		if ref.GetArtifactId() != want.ArtifactID || ref.GetSha256() != want.Sha256 || ref.GetSizeBytes() != want.Size ||
+		if ref.GetArtifactId() != want.ArtifactID || ref.GetSha256() != want.Sha256 ||
+			ref.GetSizeBytes() != want.Size ||
 			!proto.Equal(byID[want.ArtifactID], ref) {
 			return nil, ErrReviewedReturn
 		}
@@ -180,7 +185,12 @@ func verifyReviewedMembers(
 }
 
 // openReviewedMember reopens one member by its committed artifact ID and checks it against the expected identity.
-func openReviewedMember(ctx context.Context, results reviewedResults, key ft.Key, want ReviewedExpectedFile) ([]byte, error) {
+func openReviewedMember(
+	ctx context.Context,
+	results reviewedResults,
+	key ft.Key,
+	want ReviewedExpectedFile,
+) ([]byte, error) {
 	data, err := readCommittedMember(ctx, results, key, want.ArtifactID, want.Size, want.Sha256)
 	if err != nil {
 		return nil, errors.Join(ErrReviewedReturn, err)
@@ -194,7 +204,14 @@ var errCommittedMember = errors.New("committed member does not match its identit
 // readCommittedMember reopens one member by its committed artifact ID once. It reads at most one byte past the size, so a
 // longer member fails the size check instead of being truncated silently. Open and read failures are returned as they are;
 // a member that cannot be read completely or whose bytes differ wraps errCommittedMember.
-func readCommittedMember(ctx context.Context, results reviewedResults, key ft.Key, id string, size int64, sum string) ([]byte, error) {
+func readCommittedMember(
+	ctx context.Context,
+	results reviewedResults,
+	key ft.Key,
+	id string,
+	size int64,
+	sum string,
+) ([]byte, error) {
 	reader, err := results.OpenResult(ctx, key, id)
 	if err != nil {
 		return nil, fmt.Errorf("open committed member: %w", err)

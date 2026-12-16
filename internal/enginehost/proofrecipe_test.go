@@ -501,7 +501,11 @@ var reviewedMember = []byte("member bytes")
 
 // reviewedReturnFixture is one managed reviewed return: the approved outputs, the returned files keyed by approved path, and the
 // result bytes. mutate edits the report before it is encoded, so a test can change what the result claims.
-func reviewedReturnFixture(t *testing.T, phase string, mutate func(*proof.RecipeResult)) ([]byte, []fleettransport.ReviewedOutput, map[string][]byte) {
+func reviewedReturnFixture(
+	t *testing.T,
+	phase string,
+	mutate func(*proof.RecipeResult),
+) ([]byte, []fleettransport.ReviewedOutput, map[string][]byte) {
 	t.Helper()
 	size := int64(len(reviewedMember))
 	result := proof.RecipeResult{
@@ -514,9 +518,15 @@ func reviewedReturnFixture(t *testing.T, phase string, mutate func(*proof.Recipe
 			ManifestId: "manifest-1",
 			Integrity:  proofIntact,
 			Coverage:   &v1.ProofRecord_Coverage{Kind: phase, Basis: "base-1"},
-			Outputs: []*v1.ProofRecord_Output{{
-				Run: reviewedAttempt, Name: "out.xml", Sha256: digestHex(reviewedMember), Size: &size, Integrity: proofIntact,
-			}},
+			Outputs: []*v1.ProofRecord_Output{
+				{
+					Run:       reviewedAttempt,
+					Name:      "out.xml",
+					Sha256:    digestHex(reviewedMember),
+					Size:      &size,
+					Integrity: proofIntact,
+				},
+			},
 		},
 	}
 	if mutate != nil {
@@ -527,7 +537,13 @@ func reviewedReturnFixture(t *testing.T, phase string, mutate func(*proof.Recipe
 		t.Fatal(err)
 	}
 	outputs := []fleettransport.ReviewedOutput{
-		{Path: "out/result.json", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "result.json", MaxBytes: 1 << 20},
+		{
+			Path:     "out/result.json",
+			Required: true,
+			Delivery: wire.Delivery_DELIVERY_RETURN,
+			Private:  "result.json",
+			MaxBytes: 1 << 20,
+		},
 		{Path: "out/out.xml", Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/out.xml", MaxBytes: 1 << 20},
 	}
 	files := map[string][]byte{"out/result.json": data, "out/out.xml": reviewedMember}
@@ -535,7 +551,10 @@ func reviewedReturnFixture(t *testing.T, phase string, mutate func(*proof.Recipe
 }
 
 func reviewedManifest(phase string) *v1.ProofRecord_Manifest {
-	return &v1.ProofRecord_Manifest{Digest: "manifest-1", Coverage: &v1.ProofRecord_Coverage{Kind: phase, Basis: "base-1"}}
+	return &v1.ProofRecord_Manifest{
+		Digest:   "manifest-1",
+		Coverage: &v1.ProofRecord_Coverage{Kind: phase, Basis: "base-1"},
+	}
 }
 
 func digestHex(data []byte) string {
@@ -566,8 +585,11 @@ func reviewedCheck(
 		Compare:       func(context.Context, ReviewedSelector, ReviewedPlacement) error { return nil },
 		Checkpoint:    func(context.Context, ReviewedGrant) error { return nil },
 		VerifyReclaim: func(context.Context, ReviewedSelector, ReviewedPlacement) error { return nil },
-		Bind:          func(_ context.Context, c ReviewedCommit) error { _, err := reviewedBinding(c.Selector, c.Imported); return err },
-		Consume:       func(context.Context, ReviewedCommit) error { return nil },
+		Bind: func(_ context.Context, c ReviewedCommit) error {
+			_, err := reviewedBinding(c.Selector, c.Imported)
+			return err
+		},
+		Consume: func(context.Context, ReviewedCommit) error { return nil },
 	}
 	opened, err := ports.Open(t.Context(), sel)
 	if err != nil {
@@ -593,7 +615,11 @@ func reviewedCheck(
 }
 
 func reviewedObservation() *v1.ProofRecord_Observation {
-	return &v1.ProofRecord_Observation{AttemptId: reviewedAttempt, ManifestId: "manifest-1", Coverage: &v1.ProofRecord_Coverage{}}
+	return &v1.ProofRecord_Observation{
+		AttemptId:  reviewedAttempt,
+		ManifestId: "manifest-1",
+		Coverage:   &v1.ProofRecord_Coverage{},
+	}
 }
 
 // keptByPath maps each kept artifact's path to its hash and state.
@@ -671,12 +697,24 @@ func TestManagedProjectObservation(t *testing.T) {
 			{"missing-member", func(f *reviewedReturnCase) { delete(f.files, "out/out.xml") }, proof.ErrIntegrity},
 			{"substituted-member-bytes", func(f *reviewedReturnCase) { f.files["out/out.xml"] = []byte("other") },
 				proof.ErrIntegrity},
-			{"unknown-returned-path", func(f *reviewedReturnCase) { f.files["out/extra.xml"] = []byte("x") }, proof.ErrIntegrity},
+			{
+				"unknown-returned-path",
+				func(f *reviewedReturnCase) { f.files["out/extra.xml"] = []byte("x") },
+				proof.ErrIntegrity,
+			},
 			{"excess-member-size", func(f *reviewedReturnCase) { f.outputs[1].MaxBytes = 3 }, proof.ErrIntegrity},
 			{"duplicate-approved-path", func(f *reviewedReturnCase) { f.outputs[1].Path = "out/result.json" },
 				ErrReviewedAuthority},
-			{"duplicate-private", func(f *reviewedReturnCase) { f.outputs[1].Private = "result.json" }, ErrReviewedAuthority},
-			{"unknown-private", func(f *reviewedReturnCase) { f.outputs[1].Private = "elsewhere/out.xml" }, ErrReviewedAuthority},
+			{
+				"duplicate-private",
+				func(f *reviewedReturnCase) { f.outputs[1].Private = "result.json" },
+				ErrReviewedAuthority,
+			},
+			{
+				"unknown-private",
+				func(f *reviewedReturnCase) { f.outputs[1].Private = "elsewhere/out.xml" },
+				ErrReviewedAuthority,
+			},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -833,7 +871,8 @@ func TestManagedCollectReports(t *testing.T) {
 		if err := check.collectReports(t.Context(), obs); err != nil {
 			t.Fatalf("managed collect over cap: %v", err)
 		}
-		if got := keptByPath(check)["out/big.bin"]; got != "/"+artifactOverCap || !obs.Truncated || obs.Integrity != proofMixed {
+		if got := keptByPath(check)["out/big.bin"]; got != "/"+artifactOverCap || !obs.Truncated ||
+			obs.Integrity != proofMixed {
 			t.Fatalf("over-cap return: kept=%s truncated=%v integrity=%v", got, obs.Truncated, obs.Integrity)
 		}
 	})

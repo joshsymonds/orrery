@@ -48,7 +48,10 @@ func selectRun(t *testing.T, x *reopenFixture) []FleetInvocation {
 func TestReviewedPhysicalRunSelects(t *testing.T) {
 	t.Run("earlier-revision-base", func(t *testing.T) {
 		// The reviewed base is the candidate's earlier revision: a real commit the run materializes, distinct from the candidate.
-		x := newReopenFixtureAt(t, func(f *physicalFixture) string { return stepGitTestRun(t, f.repo, "rev-parse", "HEAD~1") })
+		x := newReopenFixtureAt(
+			t,
+			func(f *physicalFixture) string { return stepGitTestRun(t, f.repo, "rev-parse", "HEAD~1") },
+		)
 		want := x.reserved(t)
 		if want.Identity.Reviewed == x.f.rev {
 			t.Fatal("fixture base must be an earlier revision, not the candidate")
@@ -58,7 +61,8 @@ func TestReviewedPhysicalRunSelects(t *testing.T) {
 			t.Fatalf("selections=%d, want one", len(seen))
 		}
 		inv := seen[0]
-		if inv.reviewed == nil || inv.reviewed.Identity != want.Identity || !sameLaunch(inv.reviewed.Launch, want.Launch) {
+		if inv.reviewed == nil || inv.reviewed.Identity != want.Identity ||
+			!sameLaunch(inv.reviewed.Launch, want.Launch) {
 			t.Fatalf("selected reviewed %+v, want %+v", inv.reviewed, want)
 		}
 		if inv.proofRequest != x.f.works[0].WardenRequest {
@@ -79,7 +83,10 @@ func TestReviewedPhysicalRunSelects(t *testing.T) {
 // TestReviewedPhysicalSwappedIdentity refuses a selector whose reviewed base and candidate are swapped, as the reopen
 // compares them, and admits the reserved selector unchanged.
 func TestReviewedPhysicalSwappedIdentity(t *testing.T) {
-	x := newReopenFixtureAt(t, func(f *physicalFixture) string { return stepGitTestRun(t, f.repo, "rev-parse", "HEAD~1") })
+	x := newReopenFixtureAt(
+		t,
+		func(f *physicalFixture) string { return stepGitTestRun(t, f.repo, "rev-parse", "HEAD~1") },
+	)
 	want := x.reserved(t)
 	if _, err := x.producer.Reopen(t.Context(), want); err != nil {
 		t.Fatalf("reserved selector: %v", err)
@@ -157,7 +164,8 @@ func TestReviewedAuthorityAgreesWithProducer(t *testing.T) {
 		if err != nil {
 			t.Fatalf("production authority refused the reserved selector: %v", err)
 		}
-		if got.reviewed == nil || got.reviewed.Identity != want.Identity || !sameLaunch(got.reviewed.Launch, want.Launch) {
+		if got.reviewed == nil || got.reviewed.Identity != want.Identity ||
+			!sameLaunch(got.reviewed.Launch, want.Launch) {
 			t.Fatalf("authority admitted %+v, want the reserved %+v", got.reviewed, want)
 		}
 	})

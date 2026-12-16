@@ -121,7 +121,10 @@ func (x *dispatchFixture) read(t *testing.T) (gateResult, error) {
 
 // readBound imports the committed return through the production path. A non-nil bind is the reviewed binding that runs before
 // any evidence is accepted.
-func (x *dispatchFixture) readBound(t *testing.T, bind func(context.Context, ReviewedImported) error) (gateResult, error) {
+func (x *dispatchFixture) readBound(
+	t *testing.T,
+	bind func(context.Context, ReviewedImported) error,
+) (gateResult, error) {
 	t.Helper()
 	f := x.work.Reservation.Use.Attempt
 	o := observeFleet(gateRun{}, f, 4)
@@ -265,7 +268,13 @@ func TestFleetR9_VerifiedReturnBindsBeforeEvidence(t *testing.T) {
 			return refused
 		})
 		if !errors.Is(err, refused) || calls != 1 || got.fleetFiles != nil || got.committedResult != "" {
-			t.Fatalf("refused binding: err=%v calls=%d files=%v result=%q", err, calls, got.fleetFiles, got.committedResult)
+			t.Fatalf(
+				"refused binding: err=%v calls=%d files=%v result=%q",
+				err,
+				calls,
+				got.fleetFiles,
+				got.committedResult,
+			)
 		}
 	})
 	t.Run("accepted-binding-sees-verified-return", func(t *testing.T) {
@@ -283,7 +292,13 @@ func TestFleetR9_VerifiedReturnBindsBeforeEvidence(t *testing.T) {
 		digest, err := ft.ReceiptSHA256(x.committed.Fence, x.committed.Receipt)
 		if err != nil || seen.Digest != digest || got.committedResult != x.committed.Result.GetRecordId() ||
 			string(seen.Files[reportPath]) != reportGoTestJSON || len(got.fleetFiles) != len(seen.Files) {
-			t.Fatalf("bound return differs: digest=%q err=%v files=%d committed=%q", seen.Digest, err, len(seen.Files), got.committedResult)
+			t.Fatalf(
+				"bound return differs: digest=%q err=%v files=%d committed=%q",
+				seen.Digest,
+				err,
+				len(seen.Files),
+				got.committedResult,
+			)
 		}
 	})
 }
