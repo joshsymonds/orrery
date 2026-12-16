@@ -490,8 +490,8 @@ func (s *guardedSpool) Finish(
 	if err != nil {
 		return nil, err
 	}
-	if err := s.publish(files, receipt); err != nil {
-		return nil, err
+	if publishErr := s.publish(files, receipt); publishErr != nil {
+		return nil, publishErr
 	}
 	return proto.CloneOf(receipt), nil
 }
