@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -178,6 +179,37 @@ func TestFleetR9_ReviewedEgress(t *testing.T) {
 		if reopened, err := NewEgress().Open(ctx, ws, root); err == nil {
 			isoMust(t, reopened.Close())
 			t.Fatal("reopened spool returned a secret-bearing output")
+		}
+	})
+
+	t.Run("symlinked-result-refused-on-reopen", func(t *testing.T) {
+		rc, ws := reviewedSpoolCase(ctx, t, nil)
+		root := reviewedRoot(t)
+		spool, err := NewEgress().Open(ctx, ws, root)
+		isoMust(t, err)
+		_, obs := reviewedRun(ctx, t, rc, spool)
+		_, err = spool.Finish(ctx, rc.installed, obs)
+		isoMust(t, err)
+		isoMust(t, spool.Close())
+
+		names, err := readDirNames(root)
+		isoMust(t, err)
+		if len(names) != 1 {
+			t.Fatalf("sealed attempt storage: %v", names)
+		}
+		dir := filepath.Join(root, names[0])
+		sink := filepath.Join(dir, reviewedSinkFile)
+		if _, err := reopenReviewed(rc.installed, rc.binding, dir, nil); err != nil {
+			t.Fatalf("untampered sealed sink refused: %v", err)
+		}
+		data, err := os.ReadFile(sink)
+		isoMust(t, err)
+		outside := filepath.Join(t.TempDir(), "result")
+		isoMust(t, os.WriteFile(outside, data, 0o600))
+		isoMust(t, os.Remove(sink))
+		isoMust(t, os.Symlink(outside, sink))
+		if files, err := reopenReviewed(rc.installed, rc.binding, dir, nil); err == nil {
+			t.Fatalf("reopen followed a symlinked result out of its sink: %v", files)
 		}
 	})
 
