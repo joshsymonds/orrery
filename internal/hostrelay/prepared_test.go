@@ -5,7 +5,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
+
+	"tailscale.com/client/tailscale/apitype"
+	"tailscale.com/tailcfg"
 )
 
 // preparedConfig is the Config that these tests prepare: an ephemeral loopback address, the agents of hosts.toml, and a
@@ -181,5 +185,77 @@ func TestPreparedRelayHandedOffSurvivesAbort(t *testing.T) {
 	cancel()
 	if err := <-served; err != nil {
 		t.Fatalf("Serve of the handed-off relay: %v", err)
+	}
+}
+
+// journalWho answers every WhoIs with one node signed in as testLogin, so that Listen admits its own address and
+// JournalEndpoint resolves the relay's address to the node that the test names.
+type journalWho struct {
+	node *tailcfg.Node
+}
+
+func (w journalWho) WhoIs(context.Context, string) (*apitype.WhoIsResponse, error) {
+	return &apitype.WhoIsResponse{
+		Node:        w.node,
+		UserProfile: &tailcfg.UserProfile{LoginName: testLogin},
+	}, nil
+}
+
+// TestPreparedRelayJournalEndpointVerifiesController checks that JournalEndpoint, called on a prepared relay before its
+// Serve or BindHandler, names the controller only when WhoIs of the relay's own loopback address gives a node with a
+// stable identity that matches the address. A missing identity or a node that names another address is refused.
+func TestPreparedRelayJournalEndpointVerifiesController(t *testing.T) {
+	const controller = "control"
+	cases := []struct {
+		name    string
+		node    *tailcfg.Node
+		wantErr bool
+	}{
+		{
+			name: "verified identity matches the loopback address",
+			node: &tailcfg.Node{StableID: "controller-stable", Name: "127.0.0.1."},
+		},
+		{
+			name:    "missing stable identity is refused",
+			node:    &tailcfg.Node{Name: "127.0.0.1."},
+			wantErr: true,
+		},
+		{
+			name:    "node naming another address is refused",
+			node:    &tailcfg.Node{StableID: "controller-stable", Name: "other-box", Addresses: []netip.Prefix{netip.MustParsePrefix("100.64.0.9/32")}},
+			wantErr: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := preparedConfig()
+			cfg.WhoIs = journalWho{node: tc.node}
+			p, err := Prepare(t.Context(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p == nil {
+				t.Fatal("Prepare with hosts returned no relay")
+			}
+			t.Cleanup(func() {
+				if err := p.Abort(); err != nil {
+					t.Error(err)
+				}
+			})
+			endpoint, err := p.Relay().JournalEndpoint(t.Context(), controller)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("JournalEndpoint accepted %+v as %+v", tc.node, endpoint)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := InstallEndpoint{Name: controller, Address: p.Relay().Addr().String(), Principal: string(tc.node.StableID)}
+			if endpoint != want {
+				t.Fatalf("JournalEndpoint = %+v, want %+v", endpoint, want)
+			}
+		})
 	}
 }
