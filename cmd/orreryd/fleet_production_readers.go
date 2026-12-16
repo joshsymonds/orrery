@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -620,6 +621,11 @@ func discoverController(
 		return err
 	}
 	targets := relevantPeers(state.Machines.Hosts, state.Controller, classes)
+	// latest is the reader whose generation is in force. Each registration commits through it, so a
+	// registration made under an earlier generation reads the newest one and a stale generation fails.
+	var latest atomic.Pointer[productionReaders]
+	// outcomes records, per fixed peer, the result of its one registration in this pass.
+	outcomes := make(map[string]error)
 	_, err = progressivePeers(
 		ctx,
 		targets,
@@ -638,10 +644,8 @@ func discoverController(
 			if err != nil {
 				return err
 			}
-
-			if complete {
-				round.registerAll(ctx, func() *productionReaders { return round }, failures)
-			}
+			latest.Store(round)
+			round.registerVerified(ctx, latest.Load, outcomes, failures)
 			snapshot, err := round.assemble(ctx, failures)
 			if err != nil {
 				return err
