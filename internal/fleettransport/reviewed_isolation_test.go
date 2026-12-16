@@ -65,7 +65,7 @@ func (m isoServices) open(ref groupRef) (processGroup, error) {
 				cmd.Args[i+2] = m.reports
 			}
 		}
-		// The fake honours only the /work bind; the working directory is the
+		// The fake honors only the /work bind; the working directory is the
 		// host source of whichever bind the --chdir names.
 		dir := chdirSource(cmd.Args)
 		attach(cmd)
