@@ -144,6 +144,11 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 	if !session.workerGrant(ctx, frame, access, evidence) || ctx.Err() != nil || current != nil && !current() {
 		return Access{}, Grant{}, errWorkerAuthority
 	}
+	// Every gate above has passed for the rechecked evidence. Only then does the
+	// policy carry the grant and approved revision it verified, for Install.
+	if access.Policy.Reviewed != nil {
+		access.Policy.reviewedInstall = verifiedInstallOf(evidence.Intent.Grant, evidence.ReviewedRevision)
+	}
 	return access, intent.Grant, nil
 }
 

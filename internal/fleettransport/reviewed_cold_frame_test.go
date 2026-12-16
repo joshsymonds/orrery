@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -174,8 +175,11 @@ func TestFleetR9_ReviewedColdTransfer(t *testing.T) {
 	binding, perm := reviewedBindingOf(t, p)
 	p.exec.Reviewed = binding
 	p.access.Reviewed, p.access.Policy.Reviewed, p.access.Policy.ReviewedPermission = &perm, binding, &perm
+	// The Site releases the cold fixture's output ceiling, declared independently.
+	p.access.Policy.ReviewedOutputs = coldReleasedOutputs()
 	// The owner's Site answers from the run's policy, not from the access's.
 	p.policy.Reviewed, p.policy.ReviewedPermission = binding, &perm
+	p.policy.ReviewedOutputs = coldReleasedOutputs()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	p.config.Owner = gateOwner{p}
@@ -197,7 +201,7 @@ func TestFleetR9_ReviewedColdTransfer(t *testing.T) {
 		t.Fatal("missing scope runtime")
 	}
 	scopes.manager = reviewedServices{p.manager.runtimeServices}
-	runtime := &reviewedRecorder{ScopeRuntime: scopes}
+	runtime := &rebuiltLaunch{reviewedRecorder: &reviewedRecorder{ScopeRuntime: scopes}, want: binding}
 	p.destination.Runtime = runtime
 	builds, deliveries := 0, 0
 	p.config.Stage = func(ctx context.Context, in Intent, a Access) error {
@@ -242,6 +246,9 @@ func TestFleetR9_ReviewedColdTransfer(t *testing.T) {
 	if len(runtime.calls) != 1 || runtime.ordinary != 0 {
 		t.Fatalf("reviewed runtime entries=%d ordinary=%d, want 1 and 0", len(runtime.calls), runtime.ordinary)
 	}
+	if len(runtime.exact) != 1 || !runtime.exact[0] {
+		t.Fatalf("launched install did not carry the binding rebuilt from verified input: %v", runtime.exact)
+	}
 	if report.Reason != wire.Reason_REASON_UNSPECIFIED || report.ResultID == "" ||
 		report.Collection.GetCommittedResultId() != report.ResultID {
 		t.Fatalf("reviewed cold reporter not collected: reason=%v status=%v resultID=%q collection=%v",
@@ -267,4 +274,195 @@ func TestFleetR9_ReviewedColdTransfer(t *testing.T) {
 		sourceHash,
 		installed,
 	)
+}
+
+// coldReleasedOutputs is the output ceiling the Site releases for the cold
+// fixture, declared from the fixture's own profile, not from any binding. The
+// profile in source_test.go declares paths ["report"], max_bytes 4096, and the
+// fixture's replacement adds "core.dump" to the paths and sets return="return"
+// and dump="return". The profile names no required output, so none is required.
+// Members are numbered in the declared path order, report first. The approved
+// binding must be reconstructed to match this independent statement exactly.
+func coldReleasedOutputs() []ReviewedOutput {
+	return []ReviewedOutput{
+		{
+			Path:     "report",
+			Required: false,
+			Delivery: wire.Delivery_DELIVERY_RETURN,
+			Private:  "members/out-0",
+			MaxBytes: 4096,
+		},
+		{
+			Path:     "core.dump",
+			Required: false,
+			Delivery: wire.Delivery_DELIVERY_RETURN,
+			Private:  "members/out-1",
+			MaxBytes: 4096,
+		},
+	}
+}
+
+// rebuiltLaunch records, for each reviewed launch, whether the installed
+// workspace carries exactly the approved binding the destination rebuilt.
+type rebuiltLaunch struct {
+	*reviewedRecorder
+	want  *ReviewedBinding
+	exact []bool
+}
+
+func (r *rebuiltLaunch) StartReviewed(
+	ctx context.Context,
+	scope Scope,
+	installed Installed,
+	env Environment,
+	streams Streams,
+	attempt reviewedAttempt,
+) error {
+	r.exact = append(r.exact, reviewedBindingEqual(installed.Workspace.Policy.Reviewed, r.want))
+	return r.reviewedRecorder.StartReviewed(ctx, scope, installed, env, streams, attempt)
+}
+
+// reviewedHandoff is the transfer the controller uploads for the approved final
+// plan: the real builder's blobs, plus the exact reviewed blobs the approval names.
+func reviewedHandoff(t *testing.T, c *reviewedOwnerCase, policy Policy) (Workspace, sourceBlobs) {
+	t.Helper()
+	exec := c.p.exec
+	exec.Reviewed = c.binding
+	plan, blobs, err := c.p.controller.cfg.Builder.Build(t.Context(), exec, c.access)
+	c.p.check(err)
+	all, ok := blobs.(sourceBlobs)
+	if !ok {
+		t.Fatal("builder returned blobs that cannot be audited")
+	}
+	_, exact, err := c.binding.Encoded()
+	c.p.check(err)
+	for digest, data := range exact {
+		all[digest] = data
+	}
+	perm := c.perm
+	return Workspace{Plan: plan, Root: t.TempDir(), Policy: policy, Reviewed: &perm}, all
+}
+
+// TestFleetR9_ReviewedInstallHandoff drives the real DestinationAuthority with
+// the approved final plan, then hands the policy it authorized to the installer.
+// The live handoff must rebuild the approved binding from the verified input and
+// the blobs, and refuse every misbinding the recheck or the installer can see.
+func TestFleetR9_ReviewedInstallHandoff(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	kit := makePaper(t)
+
+	// The Site releases the output ceiling of this selection with its permission.
+	released := func(c *reviewedOwnerCase) {
+		c.access.Policy.ReviewedOutputs = slices.Clone(c.binding.Outputs)
+	}
+
+	t.Run("authorized-input-rebuilds-binding-at-install", func(t *testing.T) {
+		c := newReviewedOwnerCase(t, kit)
+		released(c)
+		policy, err := c.auth.Authorize(t.Context(), ownerInspect(c.fence))
+		if err != nil {
+			t.Fatalf("approved attempt refused by owner: %v", err)
+		}
+		if policy.reviewedInstall == nil {
+			t.Fatal("authorized policy carries no verified install input")
+		}
+		// The destination holds no preloaded binding at install: it must rebuild it.
+		policy.Reviewed = nil
+		ws, blobs := reviewedHandoff(t, c, policy)
+		installed, err := NewInstaller().Install(t.Context(), ws, blobs)
+		if err != nil {
+			t.Fatalf("installer refused the authorized handoff: %v", err)
+		}
+		if !reviewedBindingEqual(installed.Workspace.Policy.Reviewed, c.binding) {
+			t.Fatal("rebuilt binding does not equal the approved binding")
+		}
+	})
+
+	t.Run("authorized-exact-preloaded-binding-kept", func(t *testing.T) {
+		c := newReviewedOwnerCase(t, kit)
+		released(c)
+		policy, err := c.auth.Authorize(t.Context(), ownerInspect(c.fence))
+		if err != nil {
+			t.Fatalf("approved attempt refused by owner: %v", err)
+		}
+		preloaded := policy.Reviewed
+		ws, blobs := reviewedHandoff(t, c, policy)
+		installed, err := NewInstaller().Install(t.Context(), ws, blobs)
+		if err != nil {
+			t.Fatalf("installer refused the exact preloaded binding: %v", err)
+		}
+		if installed.Workspace.Policy.Reviewed != preloaded {
+			t.Fatal("exact preloaded binding was replaced at install")
+		}
+	})
+
+	t.Run("recheck-refuses-same-id-changed-request", func(t *testing.T) {
+		c := newReviewedOwnerCase(t, kit)
+		released(c)
+		c.auth.Continuity = func() func() bool { return func() bool { return true } }
+		first := c.source(nil)
+		reads := 0
+		c.auth.Evidence = func(ctx context.Context, key Key) (OwnerEvidence, error) {
+			read, err := first(ctx, key)
+			reads++
+			if reads > 1 && err == nil {
+				read.Intent.Grant.Request = proto.CloneOf(read.Intent.Grant.Request)
+				read.Intent.Grant.Request.Argv = append(slices.Clone(read.Intent.Grant.Request.Argv), "--changed")
+			}
+			return read, err
+		}
+		if _, err := c.auth.Authorize(t.Context(), ownerInspect(c.fence)); err == nil {
+			t.Fatal("authorized a grant whose same-ID request changed between reads")
+		}
+	})
+
+	t.Run("recheck-refuses-changed-approved-revision", func(t *testing.T) {
+		c := newReviewedOwnerCase(t, kit)
+		released(c)
+		c.auth.Continuity = func() func() bool { return func() bool { return true } }
+		first := c.source(nil)
+		reads := 0
+		c.auth.Evidence = func(ctx context.Context, key Key) (OwnerEvidence, error) {
+			read, err := first(ctx, key)
+			reads++
+			if reads > 1 && err == nil {
+				read.ReviewedRevision = strings.Repeat("9", 40)
+			}
+			return read, err
+		}
+		if _, err := c.auth.Authorize(t.Context(), ownerInspect(c.fence)); err == nil {
+			t.Fatal("authorized a grant whose approved revision changed between reads")
+		}
+	})
+
+	t.Run("install-refuses-mapping-mismatch", func(t *testing.T) {
+		c := newReviewedOwnerCase(t, kit)
+		released(c)
+		policy, err := c.auth.Authorize(t.Context(), ownerInspect(c.fence))
+		if err != nil {
+			t.Fatalf("approved attempt refused by owner: %v", err)
+		}
+		policy.Reviewed = nil
+		outputs := slices.Clone(policy.ReviewedOutputs)
+		outputs[0].MaxBytes++
+		policy.ReviewedOutputs = outputs
+		ws, blobs := reviewedHandoff(t, c, policy)
+		if _, err := NewInstaller().Install(t.Context(), ws, blobs); err == nil {
+			t.Fatal("installer accepted a released mapping that differs from the approved one")
+		}
+	})
+
+	t.Run("install-refuses-preloaded-mismatch", func(t *testing.T) {
+		c := newReviewedOwnerCase(t, kit)
+		released(c)
+		policy, err := c.auth.Authorize(t.Context(), ownerInspect(c.fence))
+		if err != nil {
+			t.Fatalf("approved attempt refused by owner: %v", err)
+		}
+		policy.Reviewed = substituted(c.binding, func(b *ReviewedBinding) { b.Deployment = "other-deployment" })
+		ws, blobs := reviewedHandoff(t, c, policy)
+		if _, err := NewInstaller().Install(t.Context(), ws, blobs); err == nil {
+			t.Fatal("installer accepted a preloaded binding that disagrees with the verified input")
+		}
+	})
 }

@@ -57,6 +57,9 @@ func (SourceInstaller) Install(ctx context.Context, ws Workspace, in Blobs) (Ins
 	var reviewed *reviewedMaterial
 	if reviewedPresent {
 		reviewed = &material
+		if ws, err = withInstalledBinding(ws, material); err != nil {
+			return Installed{}, err
+		}
 	}
 	files, err := sourceLayout(ctx, ws.Plan.Manifest, ws.Policy, blobs)
 	if err != nil || files.digest() != ws.Plan.Manifest.InstalledTreeSha256 {
@@ -83,6 +86,28 @@ func (SourceInstaller) Install(ctx context.Context, ws Workspace, in Blobs) (Ins
 		return Installed{}, errors.Join(installErr, errors.New("source workspace close failed"))
 	}
 	return result, installErr
+}
+
+// withInstalledBinding carries the approved binding into the workspace for
+// reviewed work the authority verified under this permission and a released
+// ceiling. The binding is rebuilt from the verified blobs, or matched exactly
+// against a preloaded one. Verified install input without its independent
+// permission or its released ceiling is refused before anything is materialized;
+// it is never installed silently. Without verified install input the workspace
+// is unchanged.
+func withInstalledBinding(ws Workspace, material reviewedMaterial) (Workspace, error) {
+	if ws.Policy.reviewedInstall == nil {
+		return ws, nil
+	}
+	if ws.Reviewed == nil || len(ws.Policy.ReviewedOutputs) == 0 {
+		return ws, ErrReviewedPermission
+	}
+	binding, err := installedBinding(ws, material)
+	if err != nil {
+		return ws, err
+	}
+	ws.Policy.Reviewed = binding
+	return ws, nil
 }
 
 func sourcePlanValid(ws Workspace) bool {
