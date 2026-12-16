@@ -875,12 +875,17 @@ func (check *physicalCheck) logs(obs *v1.ProofRecord_Observation) error {
 
 func (check *physicalCheck) artifacts(ctx context.Context, obs *v1.ProofRecord_Observation) error {
 	capture := check.capture
-	root, err := capture.host.EvalSymlinks(ctx, check.dir)
-	if err != nil {
-		return fmt.Errorf("resolve directory: %w", err)
-	}
-	if root != check.dir {
-		return proof.ErrForbidden
+	// A managed run's checkout is never resolved or read (see keepRunFile), so only ordinary work resolves it.
+	var root string
+	if !check.managed() {
+		var err error
+		root, err = capture.host.EvalSymlinks(ctx, check.dir)
+		if err != nil {
+			return fmt.Errorf("resolve directory: %w", err)
+		}
+		if root != check.dir {
+			return proof.ErrForbidden
+		}
 	}
 	for _, path := range capture.row.Files {
 		out := &v1.ProofRecord_Output{
@@ -889,7 +894,7 @@ func (check *physicalCheck) artifacts(ctx context.Context, obs *v1.ProofRecord_O
 			Name:      path,
 			Integrity: proofMissing,
 		}
-		artifact, keepErr := capture.keepArtifact(ctx, check.dir, root, path)
+		artifact, keepErr := check.keepRunFile(ctx, root, path)
 		switch {
 		case keepErr != nil:
 			artifact = store.EvidenceArtifact{Path: path, State: artifactMissing}
@@ -914,7 +919,7 @@ func (check *physicalCheck) artifacts(ctx context.Context, obs *v1.ProofRecord_O
 				}
 			}
 		}
-		check.kept.Artifacts = append(check.kept.Artifacts, artifact)
+		check.retain(artifact)
 		if out.Integrity != proofIntact {
 			obs.Coverage.Gaps = append(obs.Coverage.Gaps, path+": "+out.Integrity.String())
 		}

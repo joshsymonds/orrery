@@ -480,7 +480,7 @@ func (check *physicalCheck) projectObservation(ctx context.Context, obs *v1.Proo
 		returned *reviewedReturn
 		err      error
 	)
-	if check.result.fleetFiles != nil {
+	if check.managed() {
 		if returned, err = check.managedReturn(); err != nil {
 			return err
 		}
@@ -601,7 +601,9 @@ func (check *physicalCheck) managedReturn() (*reviewedReturn, error) {
 
 // mapReviewedReturn maps each approved Delivery_RETURN output to the report or a member, and returns exactly the files those
 // outputs approve. Malformed authority (a duplicate path or private, an unknown private path, no report) is refused as missing
-// authority. A returned file that no approved output names, or that exceeds its bound, is an integrity failure.
+// authority. A returned file that no approved output names, or that exceeds its bound, is an integrity failure. An approved
+// required output the return does not carry is an integrity failure even when the report omits it; an optional one that is
+// absent is a missing state, which the report carries.
 func mapReviewedReturn(approved []fleettransport.ReviewedOutput, files map[string][]byte) (*reviewedReturn, error) {
 	paths, privates, returnPaths := make(map[string]bool), make(map[string]bool), make(map[string]bool)
 	returned := &reviewedReturn{members: make(map[string][]byte)}
@@ -624,11 +626,11 @@ func mapReviewedReturn(approved []fleettransport.ReviewedOutput, files map[strin
 		if present && int64(len(data)) > out.MaxBytes {
 			return nil, proof.ErrIntegrity
 		}
+		if !present && (out.Required || out.Private == reviewedResultPrivate) {
+			return nil, proof.ErrIntegrity
+		}
 		switch {
 		case out.Private == reviewedResultPrivate:
-			if !present {
-				return nil, proof.ErrIntegrity
-			}
 			returned.result, haveResult = data, true
 		case present:
 			returned.members[name] = data
@@ -645,14 +647,37 @@ func mapReviewedReturn(approved []fleettransport.ReviewedOutput, files map[strin
 	return returned, nil
 }
 
-// keepReturned keeps one member of a managed return from its returned bytes. A member the return does not carry is missing,
+// managed reports whether the check's result is a reviewed return. An explicit reviewed selector makes a check managed even
+// when it has no returned files, so a missing return fails closed and never falls back to the local exchange or checkout.
+func (check *physicalCheck) managed() bool {
+	return check.spec.reviewed != nil || check.result.fleetFiles != nil
+}
+
+// keepReturned keeps one file of a managed return from its returned bytes. A file the return does not carry is missing,
 // as an absent local file is.
-func (check *physicalCheck) keepReturned(name string, members map[string][]byte) (store.EvidenceArtifact, error) {
-	data, ok := members[name]
+func (check *physicalCheck) keepReturned(name string, files map[string][]byte) (store.EvidenceArtifact, error) {
+	data, ok := files[name]
 	if !ok {
 		return store.EvidenceArtifact{Path: name, State: artifactMissing}, nil
 	}
 	return check.capture.keepArtifactBytes(name, data)
+}
+
+// keepRunFile keeps one file the run left at path, whose resolved checkout is root. A managed run keeps the returned file
+// and never reads its checkout. Ordinary work keeps the file from its checkout.
+func (check *physicalCheck) keepRunFile(ctx context.Context, root, path string) (store.EvidenceArtifact, error) {
+	if check.managed() {
+		return check.keepReturned(path, check.result.fleetFiles)
+	}
+	return check.capture.keepArtifact(ctx, check.dir, root, path)
+}
+
+// retain records an artifact the check kept. A file kept both from the run's files and from the report is one retained
+// artifact, never two.
+func (check *physicalCheck) retain(artifact store.EvidenceArtifact) {
+	if !slices.Contains(check.kept.Artifacts, artifact) {
+		check.kept.Artifacts = append(check.kept.Artifacts, artifact)
+	}
 }
 
 // keepProjectOutputs keeps each reported output and the report. A managed return keeps them from its returned bytes, and
@@ -684,7 +709,7 @@ func (check *physicalCheck) keepProjectOutputs(
 			artifact.Size != *out.Size {
 			return proof.ErrIntegrity
 		}
-		check.kept.Artifacts = append(check.kept.Artifacts, artifact)
+		check.retain(artifact)
 	}
 	// Preserve the full report (including supplemental tests and prerequisites)
 	// separately. The ownership ledger only accepts selected members.
@@ -703,7 +728,7 @@ func (check *physicalCheck) keepProjectOutputs(
 	if artifact.State != artifactKept {
 		return proof.ErrIntegrity
 	}
-	check.kept.Artifacts = append(check.kept.Artifacts, artifact)
+	check.retain(artifact)
 	obs.Outputs = append(
 		obs.Outputs,
 		&v1.ProofRecord_Output{
