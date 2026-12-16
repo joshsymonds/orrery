@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
+	"github.com/joshsymonds/orrery/internal/reviewedrecords"
 )
 
 const (
@@ -261,6 +262,7 @@ func collectReviewed(
 	}
 	defer members.Close()
 	remaining := installed.Workspace.Plan.Manifest.GetOutputs().GetMaxBytes()
+	recordsPrivate := layout.Members + "/" + reviewedrecords.Name
 	declared := make(map[string]bool)
 	files := make(map[string][]byte, len(binding.Outputs))
 	for _, out := range binding.Outputs {
@@ -275,6 +277,9 @@ func collectReviewed(
 			continue
 		}
 		if int64(len(data)) > remaining || dumpContent(data) || containsAny(data, secrets) {
+			return nil, errReturn
+		}
+		if out.Private == recordsPrivate && checkRecords(data, secrets) != nil {
 			return nil, errReturn
 		}
 		remaining -= int64(len(data))
@@ -316,6 +321,23 @@ func readReviewedOutput(
 		return nil, false, errReturn
 	}
 	return data, true, nil
+}
+
+// checkRecords validates the authorized records stream before it can leave: the
+// framing and names through the codec, then every payload on its own. A dump
+// nested in one record does not look like a dump as a whole file, so each
+// payload is checked for dump content and secrets independently.
+func checkRecords(data []byte, secrets [][]byte) error {
+	err := reviewedrecords.Walk(data, func(_ string, payload []byte) error {
+		if dumpContent(payload) || containsAny(payload, secrets) {
+			return errReturn
+		}
+		return nil
+	})
+	if err != nil {
+		return errReturn
+	}
+	return nil
 }
 
 func containsAny(data []byte, secrets [][]byte) bool {
