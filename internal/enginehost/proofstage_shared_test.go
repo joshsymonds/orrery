@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 
@@ -28,11 +29,21 @@ func (r *setRecorder) Offer(_ context.Context, _ proof.RunAuthority, sets []proo
 }
 
 // cleanSharedMember is a newly selectable sibling whose measured manifest is the one manifest every
-// sibling shares. Its own witness member is the only member it executes.
-func cleanSharedMember(id, member string, p *proofReplay, manifest *v1.ProofRecord_Manifest) StageMember {
+// sibling shares. Its own witness member is the only member it executes. In a task gate it carries
+// the task identity that siblings must share to join one execution.
+func cleanSharedMember(
+	id, member string,
+	p *proofReplay,
+	manifest *v1.ProofRecord_Manifest,
+	taskGate bool,
+) StageMember {
 	c := proto.CloneOf(p.work.Owners[0].Receiver)
 	c.ConsumerId = id
+	c.Obligation = id
 	c.Phase = "green"
+	if taskGate {
+		c.Task, c.TaskVersion, c.TaskTry, c.Requirement = "lint-task", 1, 1, "lint-requirement"
+	}
 	exp := &proof.Record{
 		Id: id + "-exp",
 		Payload: &v1.ProofRecord_Expectation_{Expectation: &v1.ProofRecord_Expectation{
@@ -58,11 +69,32 @@ func cleanSharedMember(id, member string, p *proofReplay, manifest *v1.ProofReco
 	return StageMember{Set: set, Obligation: obligation, Expectation: exp}
 }
 
-// driveSiblings drives two newly selected siblings, alpha and beta, whose measured manifests are first
-// and second. Each decides to run with its own reason. When unmeasuredFirst is set, alpha also has an
-// unresolved input and is no longer clean. It returns every set offered to the scheduler.
-func driveSiblings(t *testing.T, first, second *v1.ProofRecord_Manifest, unmeasuredFirst bool) *setRecorder {
+// siblingCase describes two newly selected siblings, alpha and beta, whose measured manifests are first and
+// second. stage is where they are judged: only TaskGate gives siblings a task identity. When unmeasuredFirst
+// is set, alpha also has an unresolved input. edit, when set, changes beta before the drive.
+type siblingCase struct {
+	stage           string
+	first, second   *v1.ProofRecord_Manifest
+	unmeasuredFirst bool
+	edit            func(*StageMember)
+}
+
+// editConsumer applies edit to a copy of the member's one consumer and installs the copy in every place the
+// member names it: its execution, its receiver, its obligation and its expectation.
+func editConsumer(m *StageMember, edit func(*v1.ProofRecord_Consumer)) {
+	c := proto.CloneOf(m.Set.Execution.Consumers[0])
+	edit(c)
+	m.Set.Execution.Consumers = []*v1.ProofRecord_Consumer{c}
+	m.Set.Inputs.Receiver = c
+	m.Obligation.GetObligation().Consumer = c
+	m.Expectation.GetExpectation().Consumer = c
+}
+
+// driveSiblings drives the siblings of sc. Each decides to run with its own reason. It returns every set
+// offered to the scheduler.
+func driveSiblings(t *testing.T, sc siblingCase) *setRecorder {
 	t.Helper()
+	taskGate := sc.stage == TaskGate
 	replay := newProofReplay()
 	probe := &inventoryProbe{stageProbe: &stageProbe{offers: map[string]proof.RunAuthority{}}}
 	probe.answerJSON = `{"status":"done","reason":"reviewed inventory","uncertainties":[],"choices":[` +
@@ -80,14 +112,23 @@ func driveSiblings(t *testing.T, first, second *v1.ProofRecord_Manifest, unmeasu
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := proof.StageKey{Activation: activation, Stage: "sync"}
-	alpha := cleanSharedMember("alpha", "alpha-member", replay, first)
-	if unmeasuredFirst {
+	key := proof.StageKey{Activation: activation, Stage: sc.stage}
+	if taskGate {
+		key.Gate = "lint"
+	}
+	alpha := cleanSharedMember("alpha", "alpha-member", replay, sc.first, taskGate)
+	if sc.unmeasuredFirst {
 		alpha.Set.Inputs.Unknowns = []string{"unmeasured toolchain"}
 	}
+	beta := cleanSharedMember("beta", "beta-member", replay, sc.second, taskGate)
+	if sc.edit != nil {
+		sc.edit(&beta)
+	}
 	in := StageInventory{
-		Binding: proof.StageBinding{Stage: key.Stage, Scope: proof.Scope{Phases: []string{"green"}}},
-		Members: []StageMember{alpha, cleanSharedMember("beta", "beta-member", replay, second)},
+		Binding: proof.StageBinding{
+			Stage: key.Stage, Gate: key.Gate, Scope: proof.Scope{Phases: []string{"green", "red"}},
+		},
+		Members: []StageMember{alpha, beta},
 	}
 	rec := &setRecorder{}
 	driver := ProofStageDriver{Runs: replay.host, Scheduler: rec}
@@ -113,13 +154,22 @@ func sharedManifest(digest string) *v1.ProofRecord_Manifest {
 	}
 }
 
-// TestCleanSiblingsWithIdenticalManifestsShareOneExecution is the red test for duplicate execution:
-// two newly selected clean siblings with the same measured manifest and distinct members are offered
-// as two singleton executions, so the same manifest runs once per member.
+// assertSingletons fails unless every offer carries one member and one consumer.
+func assertSingletons(t *testing.T, sets []proof.MemberSet) {
+	t.Helper()
+	for _, set := range sets {
+		if len(set.Execution.GetMembers()) != 1 || len(set.Execution.GetConsumers()) != 1 {
+			t.Fatalf("offer must carry one member and one consumer: %v", set.Execution)
+		}
+	}
+}
+
+// TestCleanSiblingsWithIdenticalManifestsShareOneExecution is the positive guard for sharing: two newly
+// selected clean task-gate siblings with the same measured manifest and distinct members share one execution.
 func TestCleanSiblingsWithIdenticalManifestsShareOneExecution(t *testing.T) {
 	t.Parallel()
 	manifest := sharedManifest("shared-digest")
-	rec := driveSiblings(t, manifest, manifest, false)
+	rec := driveSiblings(t, siblingCase{stage: TaskGate, first: manifest, second: manifest})
 	if len(rec.sets) != 1 {
 		t.Fatalf("want one shared execution for identical manifests, got %d offers", len(rec.sets))
 	}
@@ -129,19 +179,75 @@ func TestCleanSiblingsWithIdenticalManifestsShareOneExecution(t *testing.T) {
 	}
 }
 
-// TestCleanSiblingsWithDifferentManifestsStaySeparate guards the other side: siblings that measured
-// different manifests have nothing to share, so each keeps its own execution.
-func TestCleanSiblingsWithDifferentManifestsStaySeparate(t *testing.T) {
+// TestIdenticalNonTaskSiblingsKeepSingletonOffers is the red test for the task gate: identical clean siblings
+// judged in a plain stage carry no task identity, so each keeps its own singleton offer.
+func TestIdenticalNonTaskSiblingsKeepSingletonOffers(t *testing.T) {
 	t.Parallel()
-	rec := driveSiblings(t, sharedManifest("alpha-digest"), sharedManifest("beta-digest"), false)
+	manifest := sharedManifest("shared-digest")
+	rec := driveSiblings(t, siblingCase{stage: "sync", first: manifest, second: manifest})
+	if len(rec.sets) != 2 {
+		t.Fatalf("want two singleton offers for identical non-task siblings, got %d offers", len(rec.sets))
+	}
+	assertSingletons(t, rec.sets)
+}
+
+// TestTaskGateSiblingsOnlyShareCompatibleSingleMembers guards the store's grouping rule: a candidate joins a
+// shared execution only as a single-member, single-consumer task-gate run with a task, and only when its gate
+// matches. Anything else keeps its own singleton offer, so no two siblings merge.
+func TestTaskGateSiblingsOnlyShareCompatibleSingleMembers(t *testing.T) {
+	t.Parallel()
+	manifest := sharedManifest("shared-digest")
+	cases := map[string]func(*StageMember){
+		"without task": func(m *StageMember) {
+			editConsumer(m, func(c *v1.ProofRecord_Consumer) { c.Task = "" })
+		},
+		"other task": func(m *StageMember) {
+			editConsumer(m, func(c *v1.ProofRecord_Consumer) { c.Task = "other-task" })
+		},
+		"other try": func(m *StageMember) {
+			editConsumer(m, func(c *v1.ProofRecord_Consumer) { c.TaskTry = 2 })
+		},
+		"other version": func(m *StageMember) {
+			editConsumer(m, func(c *v1.ProofRecord_Consumer) { c.TaskVersion = 2 })
+		},
+		"other requirement": func(m *StageMember) {
+			editConsumer(m, func(c *v1.ProofRecord_Consumer) { c.Requirement = "other-requirement" })
+		},
+		"other phase": func(m *StageMember) {
+			editConsumer(m, func(c *v1.ProofRecord_Consumer) { c.Phase = "red" })
+		},
+		"two members": func(m *StageMember) {
+			m.Set.Execution.Members = append(m.Set.Execution.Members, "beta-extra")
+		},
+	}
+	for name, edit := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rec := driveSiblings(t, siblingCase{stage: TaskGate, first: manifest, second: manifest, edit: edit})
+			if len(rec.sets) != 2 {
+				t.Fatalf("want two offers that never merge alpha and beta, got %d", len(rec.sets))
+			}
+			for _, set := range rec.sets {
+				if slices.Contains(set.Execution.GetMembers(), "alpha-member") &&
+					slices.Contains(set.Execution.GetMembers(), "beta-member") {
+					t.Fatalf("alpha and beta members share an execution: %v", set.Execution)
+				}
+			}
+		})
+	}
+}
+
+// TestTaskGateSiblingsWithDifferentManifestsStaySeparate guards the other side: siblings that measured
+// different manifests have nothing to share, so each keeps its own execution.
+func TestTaskGateSiblingsWithDifferentManifestsStaySeparate(t *testing.T) {
+	t.Parallel()
+	rec := driveSiblings(t, siblingCase{
+		stage: TaskGate, first: sharedManifest("alpha-digest"), second: sharedManifest("beta-digest"),
+	})
 	if len(rec.sets) != 2 {
 		t.Fatalf("want separate executions for different manifests, got %d offers", len(rec.sets))
 	}
-	for _, set := range rec.sets {
-		if len(set.Execution.GetMembers()) != 1 || len(set.Execution.GetConsumers()) != 1 {
-			t.Fatalf("separate execution must carry one member and one consumer: %v", set.Execution)
-		}
-	}
+	assertSingletons(t, rec.sets)
 }
 
 // TestUnmeasuredSiblingNeverJoinsACleanExecution guards the clean gate: an unmeasured sibling runs
@@ -149,13 +255,9 @@ func TestCleanSiblingsWithDifferentManifestsStaySeparate(t *testing.T) {
 func TestUnmeasuredSiblingNeverJoinsACleanExecution(t *testing.T) {
 	t.Parallel()
 	manifest := sharedManifest("shared-digest")
-	rec := driveSiblings(t, manifest, manifest, true)
+	rec := driveSiblings(t, siblingCase{stage: TaskGate, first: manifest, second: manifest, unmeasuredFirst: true})
 	if len(rec.sets) != 2 {
 		t.Fatalf("want the unmeasured sibling alone, got %d offers", len(rec.sets))
 	}
-	for _, set := range rec.sets {
-		if len(set.Execution.GetMembers()) != 1 || len(set.Execution.GetConsumers()) != 1 {
-			t.Fatalf("unmeasured sibling must not share an execution: %v", set.Execution)
-		}
-	}
+	assertSingletons(t, rec.sets)
 }
