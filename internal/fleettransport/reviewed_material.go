@@ -30,6 +30,17 @@ func reviewedSourceOf(manifest *wire.Manifest) (ReviewedSource, error) {
 	return source, nil
 }
 
+// reviewedGrant checks an approved binding against this grant, its fence and the
+// independently derived permission. Ordinary work passes untouched. Reviewed work
+// with no permission, or one for different material, is refused before any
+// source object is read.
+func reviewedGrant(exec Execution, access Access, fence *wire.Fence) error {
+	if exec.Reviewed == nil {
+		return nil
+	}
+	return exec.Reviewed.Authorize(exec.Grant, fence, access.Reviewed)
+}
+
 // attachReviewed sets the manifest's descriptor to the exact exchange of an
 // approved binding, but only when that binding names the authenticated code
 // tree this build resolved, file for file. Ordinary work carries no descriptor.

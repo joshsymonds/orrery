@@ -2,6 +2,8 @@ package fleettransport
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +12,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
 
@@ -70,6 +73,8 @@ func TestFleetR9_ReviewedMaterial(t *testing.T) {
 
 		exec := fx.execution
 		exec.Reviewed = binding
+		permission := reviewedPermissionOf(t, binding)
+		fx.access.Reviewed = &permission
 		plan, _, err := sourceTestBuilder().Build(t.Context(), exec, fx.access)
 		sourceOK(t, err)
 		if !proto.Equal(plan.Manifest.GetReviewed(), exchange) {
@@ -92,8 +97,11 @@ func TestFleetR9_ReviewedMaterial(t *testing.T) {
 		binding.Source.Files[0].SHA256 = fixtureHash("substituted")
 		exec := fx.execution
 		exec.Reviewed = binding
-		if _, _, err := sourceTestBuilder().Build(t.Context(), exec, fx.access); err == nil {
-			t.Fatal("builder accepted a reviewed tree that differs from the authenticated code tree")
+		// The permission is derived from the substituted binding, so only the tree check can refuse it.
+		permission := reviewedPermissionOf(t, binding)
+		fx.access.Reviewed = &permission
+		if _, _, err := sourceTestBuilder().Build(t.Context(), exec, fx.access); !errors.Is(err, errSource) {
+			t.Fatalf("builder error %v, want tree refusal", err)
 		}
 	})
 
@@ -142,6 +150,80 @@ func TestFleetR9_ReviewedMaterial(t *testing.T) {
 		}
 		if _, err := receiveSource(t.Context(), manifest, memBlobs{}); err == nil {
 			t.Fatal("workspace accepted a reviewed descriptor without its blobs")
+		}
+	})
+}
+
+// countingSnapshots counts every read of source objects through the snapshot port.
+type countingSnapshots struct {
+	fleet.LocalResolver
+	reads int
+}
+
+func (c *countingSnapshots) Snapshot(ctx context.Context, req fleet.SnapshotRequest) (fleet.Snapshot, error) {
+	c.reads++
+	return c.LocalResolver.Snapshot(ctx, req)
+}
+
+func countingBuilder() (Builder, *countingSnapshots) {
+	snaps := &countingSnapshots{}
+	return NewBuilder(SourceConfig{Binder: fleet.LocalBinder{}, Snapshots: snaps}), snaps
+}
+
+func TestFleetR9_ReviewedSourceGrant(t *testing.T) {
+	// reviewedFixture builds the ordinary manifest and returns the approved binding for it.
+	reviewedFixture := func(t *testing.T) (sourceFixture, *ReviewedBinding) {
+		t.Helper()
+		fx := fixtureSource(t, "")
+		bindSource(t, &fx)
+		ordinary, _, err := sourceTestBuilder().Build(t.Context(), fx.execution, fx.access)
+		sourceOK(t, err)
+		return fx, approvedSourceBinding(t, fx, ordinary.Manifest)
+	}
+
+	t.Run("absent-permission-reads-nothing", func(t *testing.T) {
+		fx, binding := reviewedFixture(t)
+		exec := fx.execution
+		exec.Reviewed = binding
+		builder, snaps := countingBuilder()
+		if _, _, err := builder.Build(t.Context(), exec, fx.access); err == nil {
+			t.Fatal("builder accepted reviewed work without a permission")
+		}
+		if snaps.reads != 0 {
+			t.Fatalf("builder read %d source snapshots before the permission was checked", snaps.reads)
+		}
+	})
+
+	t.Run("different-permission-reads-nothing", func(t *testing.T) {
+		fx, binding := reviewedFixture(t)
+		exec := fx.execution
+		exec.Reviewed = binding
+		permission := reviewedPermissionOf(t, binding)
+		permission.Proof++
+		fx.access.Reviewed = &permission
+		builder, snaps := countingBuilder()
+		if _, _, err := builder.Build(t.Context(), exec, fx.access); !errors.Is(err, ErrReviewedPermission) {
+			t.Fatalf("builder error %v, want reviewed permission refusal", err)
+		}
+		if snaps.reads != 0 {
+			t.Fatalf("builder read %d source snapshots before the permission was checked", snaps.reads)
+		}
+	})
+
+	t.Run("earlier-reviewed-commit-never-falls-back-to-candidate", func(t *testing.T) {
+		fx, binding := reviewedFixture(t)
+		// The reviewed commit is pinned separately and is an earlier commit than the candidate.
+		binding.Source.Revision = fx.middle
+		exec := fx.execution
+		exec.Reviewed = binding
+		permission := reviewedPermissionOf(t, binding)
+		fx.access.Reviewed = &permission
+		plan, _, err := sourceTestBuilder().Build(t.Context(), exec, fx.access)
+		if !errors.Is(err, errSource) {
+			t.Fatalf("builder error %v, want refusal of a reviewed commit other than the candidate", err)
+		}
+		if plan.Manifest != nil {
+			t.Fatal("builder returned an ordinary plan for reviewed work it refused")
 		}
 	})
 }

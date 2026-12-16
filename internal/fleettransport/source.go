@@ -89,6 +89,10 @@ func (b SourceBuilder[B]) prepare(ctx context.Context, exec Execution, access Ac
 	if err != nil {
 		return Plan{}, nil, err
 	}
+	// Reviewed material is refused before any source object is read.
+	if checkErr := reviewedGrant(exec, access, fence); checkErr != nil {
+		return Plan{}, nil, checkErr
+	}
 	snap, err := b.resolve(ctx, exec, access)
 	if err != nil {
 		return Plan{}, nil, err
