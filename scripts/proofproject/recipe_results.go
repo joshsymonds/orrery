@@ -24,6 +24,7 @@ const (
 
 type batch struct {
 	artifacts *os.Root
+	records   *os.File
 	req       Request
 	root      *os.Root
 	exec      Execute
@@ -54,7 +55,7 @@ func (s *step) stop(state v1.ProofRecord_Outcome, reason string) {
 func (s *step) save(kind, media string, data []byte) {
 	s.serial++
 	name := fmt.Sprintf("%06d-%s", s.serial, kind)
-	if err := s.artifacts.WriteFile(name, data, privateFile); err != nil {
+	if err := s.publish(name, data); err != nil {
 		s.err = errors.Join(s.err, err)
 		return
 	}
