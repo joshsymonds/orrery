@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"google.golang.org/protobuf/proto"
 
@@ -570,4 +571,28 @@ func TestProofReceiverReassess(t *testing.T) {
 			t.Errorf("missing %q in %q", want, r.requests[0].Reason)
 		}
 	}
+}
+
+// The startup sweep and a restored gate can find the same unfinished
+// delivery. The writer must not inspect progress before the sweep files it.
+func TestProofRunRecoveryWriterJoin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newProofReplay()
+		p.auth.Access.Stage.Stage = TaskGate
+		p.entered, p.leave = make(chan struct{}), make(chan struct{})
+		sweep, writer := make(chan error, 1), make(chan error, 1)
+		go func() { sweep <- p.host.Resume(t.Context(), p.auth) }()
+		<-p.entered
+		go func() { writer <- p.host.Resume(t.Context(), p.auth) }()
+		synctest.Wait()
+		early := len(writer) > 0
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		cancelled := p.host.Resume(ctx, p.auth)
+		close(p.leave)
+		err := errors.Join(<-sweep, <-writer)
+		if early || err != nil || !errors.Is(cancelled, context.Canceled) || p.calls != 2 || len(p.filed) != 4 {
+			t.Fatalf("early %v, error %v, cancellation %v, judgments %d, records %d", early, err, cancelled, p.calls, len(p.filed))
+		}
+	})
 }
