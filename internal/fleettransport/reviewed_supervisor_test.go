@@ -277,6 +277,56 @@ func TestFleetR9_ReviewedLaunch(t *testing.T) {
 			t.Fatal("ordinary launch streams changed")
 		}
 	})
+
+	// An installed workspace that still carries one reviewed trace is not
+	// ordinary, even when the fresh policy is dropped. None may reach ordinary Start.
+	// Every trace is checked directly against ordinaryAttempt. The spool's own
+	// Open refuses a workspace whose permission has no binding before start runs,
+	// so only the traces that Open admits are driven through the start path.
+	t.Run("inconsistent-install-never-ordinary", func(t *testing.T) {
+		traces := map[string]struct {
+			mutate func(*Installed, *isoCase)
+			opens  bool
+		}{
+			"workspace-reviewed-permission": {func(i *Installed, rc *isoCase) {
+				i.Workspace.Reviewed = rc.permission
+			}, true},
+			"workspace-policy-permission": {func(i *Installed, rc *isoCase) {
+				i.Workspace.Policy.ReviewedPermission = rc.permission
+			}, false},
+			"workspace-verified-install": {func(i *Installed, _ *isoCase) {
+				i.Workspace.Policy.reviewedInstall = verifiedInstallOf(Grant{}, "revision")
+			}, true},
+			"layout-without-descriptor": {func(i *Installed, _ *isoCase) {
+				i.Reviewed = &ReviewedLayout{Root: "reviewed", Result: "reviewed/result", Members: "reviewed/members"}
+				i.ReviewerRoot, i.RequestFile = "reviewer", "request"
+			}, true},
+		}
+		for name, trace := range traces {
+			t.Run(name, func(t *testing.T) {
+				rc, _ := reviewedSpoolCase(ctx, t, nil)
+				installed := ordinaryInstall(t, rc.installed)
+				trace.mutate(&installed, &rc)
+				if ordinaryAttempt(installed, Policy{}) {
+					t.Fatal("inconsistent installed workspace is ordinary")
+				}
+				if !trace.opens {
+					return
+				}
+				runtime := &reviewedRecorder{ScopeRuntime: rc.runner}
+				if _, err := startAttempt(ctx, t, installed, rc.env, Policy{}, runtime); err == nil {
+					t.Fatal("inconsistent installed workspace launched")
+				}
+				if runtime.ordinary != 0 || len(runtime.calls) != 0 {
+					t.Fatalf(
+						"inconsistent install reached a launch: ordinary %d, reviewed %d",
+						runtime.ordinary,
+						len(runtime.calls),
+					)
+				}
+			})
+		}
+	})
 }
 
 // ordinaryInstall installs the same attempt as ordinary work: no reviewed
@@ -295,5 +345,8 @@ func ordinaryInstall(t *testing.T, installed Installed) Installed {
 		Tool:    installed.Workspace.Policy.Tool,
 		Outputs: installed.Workspace.Policy.Outputs,
 	}
+	installed.Workspace.Reviewed = nil
+	installed.Reviewed = nil
+	installed.ReviewerRoot, installed.RequestFile = "", ""
 	return installed
 }

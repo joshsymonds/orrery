@@ -21,7 +21,7 @@ type launchFunc func(context.Context, Scope, Environment) error
 // spooled privately, and run by a runtime with the reviewed launch. Anything
 // else is refused; ordinary launch is never a fallback for reviewed work.
 func (a *ownedAttempt) admitLaunch(installed Installed, policy Policy) (launchFunc, error) {
-	if installed.Workspace.Policy.Reviewed == nil && policy.Reviewed == nil && policy.ReviewedPermission == nil {
+	if ordinaryAttempt(installed, policy) {
 		return func(ctx context.Context, scope Scope, env Environment) error {
 			return a.Runtime.Start(ctx, scope, installed, env, a.spool.Streams())
 		}, nil
@@ -54,6 +54,20 @@ func (a *ownedAttempt) admitLaunch(installed Installed, policy Policy) (launchFu
 			Result:     reviewedWriter{spool},
 		})
 	}, nil
+}
+
+// ordinaryAttempt reports whether ordinary Runtime.Start may run. Any reviewed
+// trace refuses it: the manifest's reviewed descriptor, the installed workspace's
+// binding, permission or verified install, the installed reviewed layout and
+// reviewer paths, or any reviewed binding, permission or verified grant of the
+// fresh policy. A dropped or empty policy never makes reviewed work ordinary.
+func ordinaryAttempt(installed Installed, policy Policy) bool {
+	ws := installed.Workspace
+	return ws.Plan.Manifest.GetReviewed() == nil &&
+		ws.Reviewed == nil && ws.Policy.Reviewed == nil && ws.Policy.ReviewedPermission == nil &&
+		ws.Policy.reviewedInstall == nil &&
+		installed.Reviewed == nil && installed.ReviewerRoot == "" && installed.RequestFile == "" &&
+		policy.Reviewed == nil && policy.ReviewedPermission == nil && policy.reviewedInstall == nil
 }
 
 // sameReviewed requires the authority's current reviewed policy to name the

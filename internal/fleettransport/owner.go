@@ -124,7 +124,7 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 	}
 	intent := evidence.Intent
 	access, err := a.Site.Current(ctx, intent.Grant, intent.Route)
-	if err != nil || !a.localAdmitted(id, access, evidence) {
+	if err != nil || !a.localAdmitted(id, access, evidence) || !a.preinstallLive(access, current) {
 		return Access{}, Grant{}, errWorkerAuthority
 	}
 	if current != nil {
@@ -147,6 +147,11 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 	// Every gate above has passed for the rechecked evidence. Only then does the
 	// policy carry the grant and approved revision it verified, for Install.
 	if access.Policy.Reviewed != nil {
+		access.Policy.reviewedInstall = verifiedInstallOf(evidence.Intent.Grant, evidence.ReviewedRevision)
+	} else if access.Reviewed != nil {
+		// Pre-install reviewed work: the Site's permission is what Install must reproduce.
+		permission := *access.Reviewed
+		access.Policy.ReviewedPermission = &permission
 		access.Policy.reviewedInstall = verifiedInstallOf(evidence.Intent.Grant, evidence.ReviewedRevision)
 	}
 	return access, intent.Grant, nil
@@ -173,7 +178,7 @@ func (a *DestinationAuthority) linkCheck() func() bool {
 }
 
 func (a *DestinationAuthority) matchesEvidence(access Access, evidence OwnerEvidence) bool {
-	if !reviewedPairMatches(access, evidence) {
+	if !approvedPairMatches(evidence.Intent, access, evidence) {
 		return false
 	}
 	if a.Evidence == nil {
@@ -193,7 +198,7 @@ func (a *DestinationAuthority) recheckEvidence(
 	intent := evidence.Intent
 	latest, err := a.readEvidence(ctx, intent.Plan.Fence)
 	if err != nil || latest.Binding != evidence.Binding || !sameDecision(intent, latest.Intent) ||
-		!unchangedReviewedPair(evidence, latest) || !reviewedPairMatches(access, latest) {
+		!unchangedReviewedPair(evidence, latest) || !approvedPairMatches(latest.Intent, access, latest) {
 		return OwnerEvidence{}, errWorkerAuthority
 	}
 	live, err := identifyWorker(ctx, a)
@@ -214,7 +219,7 @@ func (x *exchange) workerGrant(ctx context.Context, frame *wire.Frame, access Ac
 		// A cold intent permits only inspection for bootstrap protection.
 		return frame.GetInspect() != nil && x.workerPins(ctx, evidence) && x.workerLaunch(head, access)
 	}
-	if !x.boundPlan(access) {
+	if !x.workerBoundPlan(access) {
 		return false
 	}
 	if ack := frame.GetAcknowledge(); ack != nil {
@@ -305,7 +310,7 @@ func localToolPolicy(in Intent, access Access) bool {
 		!matchingTool(access.Policy.Tool, manifest) || access.Policy.AllowSource == nil {
 		return false
 	}
-	if !admittedReviewed(in, access) {
+	if !workerReviewed(in, access) {
 		return false
 	}
 	_, err = outputRules(in.Plan, access.Policy)
