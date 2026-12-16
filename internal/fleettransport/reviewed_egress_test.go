@@ -28,6 +28,7 @@ func reviewedSpoolCase(t *testing.T, redactions [][]byte) (isoCase, Workspace) {
 		Outputs: []*wire.Output{
 			{Path: "out/result.json", Required: true, Delivery: returnFiles},
 			{Path: "out/member.txt", Required: true, Delivery: returnFiles},
+			{Path: "out/probe.txt", Required: true, Delivery: returnFiles},
 		},
 	}
 	runtimeSeal(t, rc.installed.Workspace.Plan)
@@ -36,7 +37,7 @@ func reviewedSpoolCase(t *testing.T, redactions [][]byte) (isoCase, Workspace) {
 		Tool:       rc.installed.Workspace.Policy.Tool,
 		Outputs: fleet.Outputs{
 			MaxBytes: 4096,
-			Paths:    []string{"out/result.json", "out/member.txt"},
+			Paths:    []string{"out/result.json", "out/member.txt", "out/probe.txt"},
 			Return:   fleet.DeliveryReturn,
 			Dump:     fleet.DeliveryDeny,
 		},
@@ -109,7 +110,7 @@ func TestFleetR9_ReviewedEgress(t *testing.T) {
 		scope, obs := reviewedRun(t, rc, spool)
 		receipt, err := spool.Finish(ctx, rc.installed, obs)
 		isoMust(t, err)
-		if len(receipt.Artifacts) != 2 {
+		if len(receipt.Artifacts) != 3 {
 			t.Fatalf("returned artifacts: %v", receipt.Artifacts)
 		}
 		if receipt.Stdout.GetSizeBytes() != 0 {
@@ -120,7 +121,7 @@ func TestFleetR9_ReviewedEgress(t *testing.T) {
 			byPath[artifact.Output.GetPath()] = artifact
 		}
 		result := byPath["out/result.json"]
-		if result == nil || string(reviewedCollect(t, spool, scope, receipt, result.Evidence.Sha256)) != isoRecipe {
+		if result == nil || string(reviewedCollect(t, spool, scope, receipt, result.Evidence.Sha256)) != isoRecipeAt {
 			t.Fatalf("returned result is not the sealed reporter output")
 		}
 		member := byPath["out/member.txt"]
@@ -136,7 +137,7 @@ func TestFleetR9_ReviewedEgress(t *testing.T) {
 		if !proto.Equal(again, receipt) {
 			t.Fatal("reopened spool sealed a different receipt")
 		}
-		if string(reviewedCollect(t, reopened, scope, again, result.Evidence.Sha256)) != isoRecipe {
+		if string(reviewedCollect(t, reopened, scope, again, result.Evidence.Sha256)) != isoRecipeAt {
 			t.Fatal("reopened spool does not return the sealed result")
 		}
 		isoMust(t, reopened.Close())

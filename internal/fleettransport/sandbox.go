@@ -142,12 +142,28 @@ func sandboxArgv(manifest *wire.Manifest) ([]string, error) {
 type sandboxCommand struct {
 	program string
 	args    []string
+	// stdin is private reporter input, never part of argv or the environment.
+	stdin []byte
 }
 
 // Build from an empty mount namespace rather than trying to enumerate
 // everything private on a worker. No host /, /proc, /sys, /run, home, Git
 // common directory, sockets or resolver. All namespace options are mandatory.
 func isolatedCommand(ctx context.Context, installed Installed, env Environment) (sandboxCommand, error) {
+	return buildIsolated(ctx, installed, env, nil)
+}
+
+// reviewedMounts is the reviewed layout of one attempt. The approved tree is the
+// reporter's read-only working directory; the candidate stays at /work; and the
+// member directory alone is writable at /reports/members.
+type reviewedMounts struct {
+	tree    string
+	members string
+}
+
+func buildIsolated(
+	ctx context.Context, installed Installed, env Environment, reviewed *reviewedMounts,
+) (sandboxCommand, error) {
 	verified, err := resolveTools(ctx, installed, false)
 	if err != nil || verified.ClosureSHA256 != env.ClosureSHA256 || verified.Cache != env.Cache ||
 		!maps.Equal(verified.Variables, env.Variables) || !slices.Equal(verified.Mounts, env.Mounts) {
@@ -197,13 +213,18 @@ func isolatedCommand(ctx context.Context, installed Installed, env Environment) 
 		writableBind,
 		installed.Temp,
 		"/tmp",
-		writableBind,
-		installed.Reports,
-		"/reports",
-		writableBind,
-		verified.Cache,
-		"/cache",
 	}
+	reportBinds, chdir := []string{writableBind, installed.Reports, "/reports"}, workMount
+	if reviewed != nil {
+		reportBinds = []string{
+			"--dir", "/reports",
+			writableBind, reviewed.members, reviewedReports,
+			readOnlyBind, reviewed.tree, reviewedMount,
+		}
+		chdir = reviewedMount
+	}
+	args = append(args, reportBinds...)
+	args = append(args, writableBind, verified.Cache, "/cache")
 	if len(verified.Mounts) > 1 {
 		args = append(args, readOnlyBind, verified.Mounts[1], "/nix/store")
 	}
@@ -215,14 +236,19 @@ func isolatedCommand(ctx context.Context, installed Installed, env Environment) 
 		return sandboxCommand{}, err
 	}
 	args = append(args, bindings...)
-	return finishSandbox(ctx, installed, verified, args, argv)
+	return finishSandbox(ctx, installed, verified, args, argv, chdir)
 }
 
 func finishSandbox(
-	ctx context.Context, installed Installed, verified Environment, args, argv []string,
+	ctx context.Context, installed Installed, verified Environment, args, argv []string, chdir string,
 ) (sandboxCommand, error) {
 	for _, key := range slices.Sorted(maps.Keys(verified.Variables)) {
-		args = append(args, "--setenv", key, verified.Variables[key])
+		value := verified.Variables[key]
+		if key == "PWD" {
+			// PWD names the directory the reporter starts in, whichever mount that is.
+			value = chdir
+		}
+		args = append(args, "--setenv", key, value)
 	}
 	if view := installed.Workspace.Policy.Tool.ReceiptView; view != "" {
 		mounts, mountErr := ReceiptMounts(ctx, view)
@@ -231,7 +257,7 @@ func finishSandbox(
 		}
 		args = append(args, mounts...)
 	}
-	args = append(args, "--chdir", workMount, "--")
+	args = append(args, "--chdir", chdir, "--")
 	return sandboxCommand{program: installed.Workspace.Policy.Tool.Provisioner, args: append(args, argv...)}, nil
 }
 
