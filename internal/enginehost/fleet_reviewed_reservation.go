@@ -3,7 +3,6 @@ package enginehost
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"google.golang.org/protobuf/proto"
 
@@ -34,37 +33,14 @@ func (p ReviewedProducer) Reopen(ctx context.Context, sel ReviewedSelector) (Rev
 	if err != nil {
 		return ReviewedReservation{}, fmt.Errorf("resolve reserved proof: %w", err)
 	}
-	live := check.work
-	exchange := check.spec.exchange
-	if exchange == nil || check.capture.row == nil || exchange.req.Pin.Validate() != nil {
-		return ReviewedReservation{}, ErrReviewedAuthority
-	}
-	if !reviewedOwned(live) {
-		return ReviewedReservation{}, ErrReviewedAuthority
-	}
-	capture := check.capture.row.ID
-	if capture != reviewedCapture(p.Run, check) ||
-		!slices.Equal(exchange.req.Manifest.GetArgv(), live.Source.Inputs.Actual.GetArgv()) {
-		return ReviewedReservation{}, ErrReviewedSubstitution
-	}
-	manifest, err := reviewedManifest(live)
+	observed, err := p.selection(ctx, check)
 	if err != nil {
 		return ReviewedReservation{}, err
 	}
-	observed, err := p.observe(ctx, check)
-	if err != nil {
-		return ReviewedReservation{}, err
-	}
-	observed.Identity.Work = live.WorkID
-	observed.Identity.Generation = uint64(live.Generation)
-	observed.Identity.Request = live.WardenRequest
-	observed.Identity.Capture = capture
-	observed.Identity.Manifest = manifest
-	observed.Identity.Reviewed = exchange.req.Pin.Base
 	if observed.Identity != sel.Identity || !sameLaunch(observed.Launch, sel.Launch) {
 		return ReviewedReservation{}, ErrReviewedSubstitution
 	}
-	return ReviewedReservation{Selector: observed, Source: exchange.req.Pin.Base}, nil
+	return ReviewedReservation{Selector: observed, Source: observed.Identity.Reviewed}, nil
 }
 
 // reserved finds the live work the selector names. Its generation must be the one the ledger currently holds, so a stale
