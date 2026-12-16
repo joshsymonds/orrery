@@ -263,6 +263,9 @@ func TestFleetR9_ReviewedImport(t *testing.T) {
 			"substituted-expected-id": func(x *importFixture) {
 				x.expected[1].ArtifactID = "artifact-report"
 			},
+			"duplicate-expected-replaces-output": func(x *importFixture) {
+				x.expected[1] = x.expected[0]
+			},
 			"missing-expected": func(x *importFixture) {
 				x.expected = x.expected[:1]
 			},
@@ -339,4 +342,38 @@ func TestFleetR9_ReviewedImport(t *testing.T) {
 			t.Fatalf("replay committed %d receipts, want one", len(x.store.consumed))
 		}
 	})
+}
+
+// rereadTransport serves the first committed read as is and substitutes a self-consistent whole return on every later read.
+type rereadTransport struct {
+	*importTransport
+	reads int
+}
+
+func (r *rereadTransport) ReadResult(ctx context.Context, key ft.Key) (ft.Committed, error) {
+	r.reads++
+	commit, err := r.importTransport.ReadResult(ctx, key)
+	if err != nil || r.reads == 1 {
+		return commit, err
+	}
+	commit.Fence.BoardGeneration = proto.Uint64(8)
+	commit.Receipt.Stdout = returnBlob("substituted-out")
+	return commit, nil
+}
+
+func TestFleetR9_ReviewedImportRereadSubstitution(t *testing.T) {
+	x := newImportFixture(t)
+	tr := &rereadTransport{importTransport: x.tr}
+	consumed := false
+	_, err := importReviewed(t.Context(), x.store.ports(), tr, x.authorized(t), x.attempt, x.expected,
+		func(context.Context, ReviewedImported) error {
+			consumed = true
+			return nil
+		})
+	if !errors.Is(err, ErrReviewedReturn) {
+		t.Fatalf("whole substituted return on reread: %v, want ErrReviewedReturn", err)
+	}
+	if consumed || len(x.store.events) != 0 {
+		t.Fatalf("substituted return consumed: consumer %v, commits %v", consumed, x.store.events)
+	}
 }

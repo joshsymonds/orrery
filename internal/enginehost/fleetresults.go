@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"hash"
-	"io"
 
 	"time"
 
@@ -287,17 +286,12 @@ func verifiedFiles(ctx context.Context, transport FleetTransport, commit ft.Comm
 		if _, dup := files[artifact.Output.Path]; dup {
 			return nil, fleet.ErrStaleRuling
 		}
-		reader, err := transport.OpenResult(ctx, key, ref.ArtifactId)
+		data, err := readCommittedMember(ctx, transport, key, ref.ArtifactId, ref.SizeBytes, ref.Sha256)
+		if errors.Is(err, errCommittedMember) {
+			return nil, errors.Join(err, fleet.ErrStaleRuling)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("open fleet evidence: %w", err)
-		}
-		data, readErr := io.ReadAll(io.LimitReader(reader, ref.SizeBytes+1))
-		if err = errors.Join(
-			readErr,
-			reader.Close(),
-		); err != nil || int64(len(data)) != ref.SizeBytes ||
-			fmt.Sprintf("%x", sha256.Sum256(data)) != ref.Sha256 {
-			return nil, errors.Join(err, fleet.ErrStaleRuling)
 		}
 		files[artifact.Output.Path] = data
 	}

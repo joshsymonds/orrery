@@ -79,6 +79,10 @@ func importReviewed(
 	if err != nil {
 		return ReviewedImported{}, err
 	}
+	// The members were read after the first commit, so the whole return must still be the same one before anything is consumed.
+	if reread, err := results.ReadResult(ctx, key); err != nil || !sameReviewedCommit(commit, reread) {
+		return ReviewedImported{}, errors.Join(ErrReviewedReturn, err)
+	}
 	digest, err := ft.ReceiptSHA256(commit.Fence, commit.Receipt)
 	if err != nil {
 		return ReviewedImported{}, errors.Join(ErrReviewedReturn, err)
@@ -123,6 +127,15 @@ func verifyReviewedMembers(
 	commit ft.Committed,
 	expected []ReviewedExpectedFile,
 ) (map[string][]byte, error) {
+	seenPath := make(map[string]bool, len(expected))
+	seenID := make(map[string]bool, len(expected))
+	for _, want := range expected {
+		// Equal counts do not make a bijection: a repeated expectation would stand in for a missing output.
+		if seenPath[want.Path] || seenID[want.ArtifactID] {
+			return nil, ErrReviewedReturn
+		}
+		seenPath[want.Path], seenID[want.ArtifactID] = true, true
+	}
 	byPath := make(map[string]*wire.Artifact, len(commit.Receipt.Artifacts))
 	for _, artifact := range commit.Receipt.Artifacts {
 		path := artifact.GetOutput().GetPath()
@@ -162,20 +175,39 @@ func verifyReviewedMembers(
 	return files, nil
 }
 
-// openReviewedMember reopens one member by its committed artifact ID. It reads at most one byte past the expected size, so
-// a longer member fails the size check instead of being truncated silently.
+// openReviewedMember reopens one member by its committed artifact ID and checks it against the expected identity.
 func openReviewedMember(ctx context.Context, results reviewedResults, key ft.Key, want ReviewedExpectedFile) ([]byte, error) {
-	reader, err := results.OpenResult(ctx, key, want.ArtifactID)
+	data, err := readCommittedMember(ctx, results, key, want.ArtifactID, want.Size, want.Sha256)
 	if err != nil {
-		return nil, errors.Join(ErrReviewedReturn, fmt.Errorf("open committed member: %w", err))
-	}
-	data, readErr := io.ReadAll(io.LimitReader(reader, want.Size+1))
-	closeErr := reader.Close()
-	if err := errors.Join(readErr, closeErr); err != nil {
 		return nil, errors.Join(ErrReviewedReturn, err)
 	}
-	if int64(len(data)) != want.Size || fmt.Sprintf("%x", sha256.Sum256(data)) != want.Sha256 {
-		return nil, ErrReviewedReturn
+	return data, nil
+}
+
+// errCommittedMember means a reopened member's exact size or SHA-256 differs from its committed identity.
+var errCommittedMember = errors.New("committed member does not match its identity")
+
+// readCommittedMember reopens one member by its committed artifact ID once. It reads at most one byte past the size, so a
+// longer member fails the size check instead of being truncated silently. Open and read failures are returned as they are;
+// a member that cannot be read completely or whose bytes differ wraps errCommittedMember.
+func readCommittedMember(ctx context.Context, results reviewedResults, key ft.Key, id string, size int64, sum string) ([]byte, error) {
+	reader, err := results.OpenResult(ctx, key, id)
+	if err != nil {
+		return nil, fmt.Errorf("open committed member: %w", err)
+	}
+	data, readErr := io.ReadAll(io.LimitReader(reader, size+1))
+	closeErr := reader.Close()
+	if err := errors.Join(readErr, closeErr); err != nil {
+		return nil, errors.Join(errCommittedMember, err)
+	}
+	if int64(len(data)) != size || fmt.Sprintf("%x", sha256.Sum256(data)) != sum {
+		return nil, errCommittedMember
 	}
 	return data, nil
+}
+
+// sameReviewedCommit reports whether a reread names the same fence, receipt and records as the first read.
+func sameReviewedCommit(first, reread ft.Committed) bool {
+	return proto.Equal(first.Fence, reread.Fence) && proto.Equal(first.Receipt, reread.Receipt) &&
+		proto.Equal(first.Result, reread.Result) && proto.Equal(first.Readings, reread.Readings)
 }
