@@ -209,6 +209,10 @@ func TestFleetR9_ReviewedCeilingWithin(t *testing.T) {
 		"duplicate-path": func() ([]ft.ReviewedOutput, []ft.ReviewedOutput) {
 			return ceiling, append(clone(), clone()[1])
 		},
+		"dropped-required": func() ([]ft.ReviewedOutput, []ft.ReviewedOutput) {
+			// The released rule requires the result; a mapping that omits it is not within the ceiling.
+			return ceiling, clone()[1:]
+		},
 	}
 	for name, call := range refused {
 		c, approved := call()

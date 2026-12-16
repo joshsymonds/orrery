@@ -45,7 +45,8 @@ type ReviewedSources struct {
 // the permission derived from both verified artifacts, bound to this grant,
 // route and destination, and refuses any approval that does not verify. With an
 // approval binding, the binding must also authorize against that permission and
-// the live grant and fence; only then does Access carry it with its permission.
+// the live grant and fence and lie within the released ceiling in
+// access.Policy.ReviewedOutputs; only then does Access carry it with its permission.
 func (r ReviewedSources) Apply(
 	ctx context.Context, grant fleettransport.Grant, route fleet.Route, access fleettransport.Access,
 ) (fleettransport.Access, error) {
@@ -69,6 +70,10 @@ func (r ReviewedSources) Apply(
 	if approval.Binding != nil {
 		if err = approval.Binding.Authorize(grant, fence, &permission); err != nil {
 			return fleettransport.Access{}, fmt.Errorf("authorize reviewed binding: %w", err)
+		}
+		// The released ceiling is read from the current release on every use. It only restricts this binding.
+		if err = ReviewedWithin(access.Policy.ReviewedOutputs, approval.Binding.Outputs); err != nil {
+			return fleettransport.Access{}, fmt.Errorf("reviewed binding beyond released ceiling: %w", err)
 		}
 		bound := permission
 		access.Policy.Reviewed = cloneBinding(approval.Binding)

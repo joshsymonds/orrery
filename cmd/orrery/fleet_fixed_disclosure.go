@@ -55,6 +55,15 @@ func (s sitePublication) fixedLocal(
 	if !fixedLimits(&local.Limits, evidence.Scope, req.Pins) {
 		return empty, fi.ErrApprovalStale
 	}
+	// Reopen the released rule for the approved selection. A rule without a reviewed section yields no ceiling.
+	rule, err := tools.SelectTransfer(req.Pins, profile.Argv, facts.Report)
+	if err != nil {
+		return empty, fi.ErrApprovalStale
+	}
+	reviewed, err := rule.ReviewedOutputs()
+	if err != nil {
+		return empty, fi.ErrApprovalStale
+	}
 	worker := record.Binding.Worker
 	// Use logical identities for the authenticated origin. No origin path or
 	// controller host mapping is required to rebind the selected declaration.
@@ -67,6 +76,7 @@ func (s sitePublication) fixedLocal(
 	}
 	return localDeployment{
 		artifacts: fixedOutputs(profile.Outputs, facts.Report),
+		Reviewed:  reviewed,
 		Local:     local,
 		Authority: origin,
 		Builder:   worker.Name,
