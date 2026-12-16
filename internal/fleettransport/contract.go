@@ -172,6 +172,10 @@ type Policy struct {
 	ReviewedPermission *ReviewedPermission
 	// ReviewedOutputs is the local ceiling of the released rule for this exact selection. Nil means no reviewed rule.
 	ReviewedOutputs []ReviewedOutput
+	// reviewedInstall is the in-memory input Authorize verified for this grant.
+	// It is only ever set by DestinationAuthority after every gate, never from a
+	// frame or manifest, and it is never persisted or serialized.
+	reviewedInstall *verifiedReviewedInstall
 }
 
 // LocalInput maps a protected local file to an approved in-sandbox target.

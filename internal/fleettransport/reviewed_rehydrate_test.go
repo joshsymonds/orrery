@@ -1,6 +1,8 @@
 package fleettransport
 
 import (
+	"context"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -95,6 +97,113 @@ func TestFleetR9_ReviewedRehydrate(t *testing.T) {
 					t.Fatal("reviewed binding rebuilt without valid authority")
 				}
 			})
+		}
+	})
+}
+
+// openCounts records every blob open, so a test can prove each digest is read once.
+type openCounts struct {
+	sourceBlobs
+	opens map[string]int
+}
+
+func (c *openCounts) Open(ctx context.Context, digest string) (io.ReadCloser, error) {
+	c.opens[digest]++
+	return c.sourceBlobs.Open(ctx, digest)
+}
+
+// TestFleetR9_ReviewedInstallRebuild proves the installer rebuilds the approved
+// binding from the verified input Authorize captured, compares any preloaded
+// binding for exact agreement without replacing it, and refuses input or
+// mappings that do not reproduce the approved binding.
+func TestFleetR9_ReviewedInstallRebuild(t *testing.T) {
+	t.Run("installer-rebuilds-from-verified-input", func(t *testing.T) {
+		ws, blobs, grant, revision, _ := rehydrateCase(t)
+		ws.Policy.reviewedInstall = &verifiedReviewedInstall{grant: grant, revision: revision}
+		installed, err := NewInstaller().Install(t.Context(), ws, blobs)
+		isoMust(t, err)
+		got := installed.Workspace.Policy.Reviewed
+		if got == nil {
+			t.Fatal("installed workspace carries no rebuilt approved binding")
+		}
+		exchange, _, err := got.Encoded()
+		isoMust(t, err)
+		if !proto.Equal(exchange, ws.Plan.Manifest.GetReviewed()) {
+			t.Fatal("rebuilt binding does not reproduce the manifest descriptor")
+		}
+	})
+
+	t.Run("exact-preloaded-binding-kept", func(t *testing.T) {
+		ws, blobs, grant, revision, _ := rehydrateCase(t)
+		preloaded, err := reconstructReviewedBinding(ws, blobs, grant, revision)
+		isoMust(t, err)
+		ws.Policy.Reviewed = preloaded
+		ws.Policy.reviewedInstall = &verifiedReviewedInstall{grant: grant, revision: revision}
+		installed, err := NewInstaller().Install(t.Context(), ws, blobs)
+		isoMust(t, err)
+		if installed.Workspace.Policy.Reviewed != preloaded {
+			t.Fatal("exact preloaded binding was replaced")
+		}
+	})
+
+	t.Run("mismatched-preloaded-binding-refused", func(t *testing.T) {
+		ws, blobs, grant, revision, _ := rehydrateCase(t)
+		rebuilt, err := reconstructReviewedBinding(ws, blobs, grant, revision)
+		isoMust(t, err)
+		ws.Policy.Reviewed = substituted(rebuilt, func(b *ReviewedBinding) { b.Deployment = "other-deployment" })
+		ws.Policy.reviewedInstall = &verifiedReviewedInstall{grant: grant, revision: revision}
+		if _, err := NewInstaller().Install(t.Context(), ws, blobs); err == nil {
+			t.Fatal("installer accepted a preloaded binding that disagrees with the verified input")
+		}
+	})
+
+	t.Run("refuses-unverified-input", func(t *testing.T) {
+		cases := map[string]func(ws *Workspace, grant *Grant, revision *string){
+			"changed-approved-revision": func(_ *Workspace, _ *Grant, revision *string) {
+				*revision = strings.Repeat("9", 40)
+			},
+			"missing-approved-revision": func(_ *Workspace, _ *Grant, revision *string) { *revision = "" },
+			"missing-grant-request":     func(_ *Workspace, grant *Grant, _ *string) { grant.Request = nil },
+			"mapping-digest-mismatch": func(ws *Workspace, _ *Grant, _ *string) {
+				outputs := slices.Clone(ws.Policy.ReviewedOutputs)
+				outputs[0].MaxBytes++
+				ws.Policy.ReviewedOutputs = outputs
+			},
+			"missing-permission": func(ws *Workspace, _ *Grant, _ *string) { ws.Reviewed = nil },
+		}
+		for name, mutate := range cases {
+			t.Run(name, func(t *testing.T) {
+				ws, blobs, grant, revision, _ := rehydrateCase(t)
+				mutate(&ws, &grant, &revision)
+				ws.Policy.reviewedInstall = &verifiedReviewedInstall{grant: grant, revision: revision}
+				if _, err := NewInstaller().Install(t.Context(), ws, blobs); err == nil {
+					t.Fatal("installer accepted a binding rebuilt from unverified input")
+				}
+			})
+		}
+	})
+
+	t.Run("no-rebuild-without-released-ceiling", func(t *testing.T) {
+		ws, blobs, grant, revision, _ := rehydrateCase(t)
+		ws.Policy.ReviewedOutputs = nil
+		ws.Policy.reviewedInstall = &verifiedReviewedInstall{grant: grant, revision: revision}
+		installed, err := NewInstaller().Install(t.Context(), ws, blobs)
+		isoMust(t, err)
+		if installed.Workspace.Policy.Reviewed != nil {
+			t.Fatal("binding rebuilt without the released ceiling that must exist")
+		}
+	})
+
+	t.Run("installer-opens-each-blob-once", func(t *testing.T) {
+		ws, blobs, grant, revision, _ := rehydrateCase(t)
+		ws.Policy.reviewedInstall = &verifiedReviewedInstall{grant: grant, revision: revision}
+		counted := &openCounts{sourceBlobs: blobs, opens: map[string]int{}}
+		_, err := NewInstaller().Install(t.Context(), ws, counted)
+		isoMust(t, err)
+		for digest, n := range counted.opens {
+			if n > 1 {
+				t.Fatalf("blob %s opened %d times", digest, n)
+			}
 		}
 	})
 }
