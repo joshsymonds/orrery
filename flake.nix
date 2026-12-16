@@ -172,6 +172,7 @@
             add("bin/devenv", 0o700, b'#!/bin/sh\n[ "$#" = 1 ] && [ "$1" = print-dev-env ] || exit 1\nexec /tool/bin/cat /tool/devenv-env\n')
             snapshot = "".join(f"{k}='{v}'\nexport {k}\n" for k, v in sorted(inputs["Environment"].items()))
             add("devenv-env", 0o600, snapshot.encode())
+            runtimeRecords = [dict(m) for m in members]
             # Reviewed release ceilings, independent of requesting worktrees.
             # Preserve Go struct order and compact encoding for the canonical section.
             def rule(profile, argv, report="", extra=(), reviewed=None):
@@ -194,10 +195,10 @@
             auxReviewed = json.loads(Path("${./nix/reviewed-aux.json}").read_text())
             auxRules = []
             for name, r in auxReviewed["recipes"].items():
-                members = [f"{3 * c + k:06d}-{kind}" for c in range(r["commands"])
-                           for k, kind in enumerate(["stdout", "stderr", "command"], start=1)]
-                auxRules.append(rule(name, ["go", "run", "./scripts/proofproject", "run", name], extra=[r["result"], *members],
-                                     reviewed=dict(Result=r["result"], Members=members, Diagnostic="test-artifacts/diagnostic.dump")))
+                auxMembers = [f"{3 * c + k:06d}-{kind}" for c in range(r["commands"])
+                              for k, kind in enumerate(["stdout", "stderr", "command"], start=1)]
+                auxRules.append(rule(name, ["go", "run", "./scripts/proofproject", "run", name], extra=[r["result"], *auxMembers],
+                                     reviewed=dict(Result=r["result"], Members=auxMembers, Diagnostic="test-artifacts/diagnostic.dump")))
             # Each variable recipe's approved result and single member are explicit in nix/reviewed-variable.json, never derived
             # from project declarations.
             variableReviewed = json.loads(Path("${./nix/reviewed-variable.json}").read_text())
@@ -219,6 +220,8 @@
                     "000004-stdout", "000005-stderr", "000006-command",
                 ], Diagnostic="test-artifacts/diagnostic.dump")),
             ] + goRules + auxRules + variableRules, Version="orrery-transfer/1")
+            # The runtime records are the release's Members. Building the transfer section must leave them exactly as built.
+            assert all(isinstance(m, dict) for m in members) and members == runtimeRecords, "transfer section overwrote runtime records"
             deployment = json.loads(Path("${./nix/deployment.json}").read_text())
             disclosure = dict(spec, Members=members, Transfer=transfer, Deployment=deployment)
             (root / "fleet-disclosure").write_text(json.dumps(disclosure, separators=(",", ":")))
