@@ -239,3 +239,25 @@ func TestFleetPrivateRootEnsuredPrivate(t *testing.T) {
 		t.Fatalf("existing root %s mode = %v, %v; want it left at 0755", existing, info, err)
 	}
 }
+
+// TestFleetEvidenceBindsLate checks that the activated warden's captures and gatherers, which startEvidence builds after the
+// fleet is activated, are reached through lateEvidence safely: a ruling that asks before they are bound is refused with an
+// error and calls no nil runner, and once they are bound a ruling reaches the captures.
+func TestFleetEvidenceBindsLate(t *testing.T) {
+	ctx := t.Context()
+	var late lateEvidence
+	if err := late.Cancel(ctx, "capture-1", "reason"); !errors.Is(err, errEvidenceUnbound) {
+		t.Fatalf("cancel before binding = %v, want the unbound refusal", err)
+	}
+	if err := late.Ask(ctx, "epic-1", []string{"brief-1"}, "question"); !errors.Is(err, errEvidenceUnbound) {
+		t.Fatalf("ask before binding = %v, want the unbound refusal", err)
+	}
+	captures := enginehost.NewCaptures(enginehost.CapturesConfig{})
+	late.bind(captures, nil)
+	if err := late.Cancel(ctx, "capture-1", "reason"); !errors.Is(err, enginehost.ErrCaptureNotUnderWay) {
+		t.Fatalf("cancel after binding = %v, want the bound captures' answer", err)
+	}
+	if err := late.Ask(ctx, "epic-1", []string{"brief-1"}, "question"); !errors.Is(err, errEvidenceUnbound) {
+		t.Fatalf("ask with unbound gatherers = %v, want the unbound refusal", err)
+	}
+}

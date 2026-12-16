@@ -1247,6 +1247,9 @@ type sessionHost struct {
 	// wardenAlerts is the alert inbox the wardens' standing notices are read and changed through (see wardenOwner). It
 	// is nil without an alert inbox, as in a start that does not come through serve, and then no notice stands.
 	wardenAlerts wardenAlerts
+	// fleetEvidence is the late-bound captures and gatherers of an activated fleet's warden, which startEvidence binds once it
+	// builds them (see lateEvidence). It is nil without an activated fleet.
+	fleetEvidence *lateEvidence
 
 	checks     *enginehost.NodeChecks
 	stopWriter context.CancelFunc
@@ -1469,7 +1472,7 @@ func startSessions(
 		// A configured relay activates the fleet in place of the legacy broker, which builds its own checks and steps. A
 		// failed activation fails the start, and nothing falls back to the legacy broker (see startFleetService).
 		if err := host.startFleetService(
-			ctx, opts, hostName, st, stateDir, childEnviron, getenv, hosts, remotes, placement, haiku, logger,
+			ctx, opts, hostName, st, stateDir, childEnviron, getenv, hosts, remotes, placement, haiku, router, logger,
 		); err != nil {
 			return nil, err
 		}
@@ -2219,6 +2222,10 @@ func (h *sessionHost) startEvidence(
 	// The capture runner is built before the evidence runs resume, since a resumed run may wake a gatherer, and that gatherer's
 	// runners run their state argvs in the capture runner's worktrees.
 	h.buildCaptures(st, stateDir, opts, environ, hosts, hostName, hostLoadOf(remotes), rootListers(remotes), logger)
+	// The activated fleet's warden asks and cancels through these runners, which it can reach only once they are bound.
+	if h.fleetEvidence != nil {
+		h.fleetEvidence.bind(h.captures, h.gatherers)
+	}
 	// An activated fleet supplies its own command runs, so they are built and resumed for the legacy broker only.
 	if h.fixedController == nil {
 		h.buildCommandRuns(st, stateDir, opts, environ, hosts, logger)
