@@ -103,16 +103,29 @@ func connectProofLab(t *testing.T, h *productionHome, local fleetproof.ReceiptRe
 	}}
 	ready := make(chan struct{}, 1)
 	relay.Worker(pin).OnReceiptConnect(func(context.Context) error { ready <- struct{}{}; return nil })
-	_, err = service.Open(
+	sessionCtx, endSession := context.WithCancel(ctx)
+	link, err := service.Open(
 		hostrelay.ForwardConfig{Address: who.address, Secret: secret},
 		who,
 		pin,
 	)(
-		ctx,
+		sessionCtx,
 		pin.Binding.Journal,
 	)
 	proofCheck(t, err)
+	if _, live := link.Peer(); !live {
+		t.Fatal("proof lab session not live after open")
+	}
 	<-ready
+	// The session's teardown retires its verification pins, and nothing joins it. Ending the
+	// session and waiting for the retirement here keeps that teardown ahead of the removal of
+	// the state directory, which the test's temp cleanup performs later.
+	t.Cleanup(func() {
+		endSession()
+		if retireErr := awaitLivePinsRetired(local.StateDir); retireErr != nil {
+			t.Error(retireErr)
+		}
+	})
 }
 
 type proofLab struct {
