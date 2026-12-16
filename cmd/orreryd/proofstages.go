@@ -65,7 +65,14 @@ func (h *sessionHost) installProofStages(st *store.Store, hosts hostexec.Hosts, 
 	h.proofStages = service
 	h.proofRuns = enginehost.NewProofCoordinator(st, h.captures, service.check, service, service)
 	driver := enginehost.ProofStageDriver{StageService: service, Runs: h.proofRuns}
-	driver.Inventory = func() proof.StageDiscovery { return &enginehost.RecipeInventory{Prepare: service.prepareProject} }
+	driver.Inventory = func() proof.StageDiscovery {
+		read := inventoryOwner(st.Epic)
+		return &enginehost.RecipeInventory{
+			Prepare: func(ctx context.Context, auth proof.RunAuthority, key proof.StageKey, in proof.InputRequest) (enginehost.ProjectRecipes, error) {
+				return service.loadProject(ctx, auth, key, in, read)
+			},
+		}
+	}
 	service.driver = driver
 	service.StageDecisions, service.StageScheduling = driver, driver
 	// The fleet's reviewed source gets the coordinator only once the stages are complete. A nil source installs nothing.
@@ -325,7 +332,9 @@ func (p *productionStages) Decide(ctx context.Context, j proof.Judgment) (*proof
 		}
 		m.Start.Purpose = "Decide how to recover interrupted proof work."
 	}
+	start := time.Now()
 	result, opErr := m.Decide(ctx, j)
+	p.driver.Runs.LogProofTime(j.Request.Scope.Change, "judgment", j.Request.Id, start)
 	if opErr != nil {
 		return result, fmt.Errorf("proof Decide: %w", opErr)
 	}
@@ -338,6 +347,15 @@ func (p *productionStages) prepareProject(
 	key proof.StageKey,
 	in proof.InputRequest,
 ) (enginehost.ProjectRecipes, error) {
+	return p.loadProject(ctx, auth, key, in, p.st.Epic)
+}
+
+func (p *productionStages) loadProject(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	in proof.InputRequest, read proofOwnerReader,
+) (enginehost.ProjectRecipes, error) {
 	var project enginehost.ProjectRecipes
 	var spec proof.ActivationSpec
 	if key.Key() == "" || json.Unmarshal([]byte(key.Activation.Identity()), &spec) != nil ||
@@ -346,7 +364,7 @@ func (p *productionStages) prepareProject(
 		spec.Candidate != in.Receiver.Scope.Candidate {
 		return project, proof.ErrForbidden
 	}
-	epic, err := p.st.Epic(ctx, spec.Change)
+	epic, err := read(ctx, spec.Change)
 	if err != nil {
 		return project, fmt.Errorf("recipe owner: %w", err)
 	}
@@ -937,7 +955,9 @@ func (p *productionStages) DecideSelections(ctx context.Context, js []proof.Judg
 	if err != nil {
 		return nil, err
 	}
+	start := time.Now()
 	records, err := m.DecideSelections(ctx, js)
+	p.driver.Runs.LogProofTime(js[0].Request.Scope.Change, "selection", js[0].Request.Id, start)
 	if err != nil {
 		return nil, fmt.Errorf("proof selection: %w", err)
 	}
@@ -1013,4 +1033,26 @@ func taskStageBinding(policy proof.StagePolicy, req enginehost.TaskProofRequest)
 		}
 	}
 	return proof.StageBinding{}
+}
+
+type proofOwnerReader func(context.Context, string) (store.ChangeRow, error)
+
+// One serial inventory belongs to one immutable stage. Keep the owner
+// snapshot local to that inventory. Execution, reinspection and the store's
+// write-time authority checks always use live state.
+func inventoryOwner(read proofOwnerReader) proofOwnerReader {
+	var owner store.ChangeRow
+	return func(ctx context.Context, id string) (store.ChangeRow, error) {
+		if owner.ID == "" {
+			row, err := read(ctx, id)
+			if err != nil {
+				return store.ChangeRow{}, err
+			}
+			owner = row
+		}
+		if owner.ID != id {
+			return store.ChangeRow{}, proof.ErrStale
+		}
+		return owner, nil
+	}
 }

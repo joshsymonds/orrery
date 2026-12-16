@@ -1536,6 +1536,7 @@ func (h *sessionHost) startStoreLoops(
 	)
 	h.startWarden(ctx, st, h.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
 	h.installProofStages(st, h.passHosts, getenv)
+	h.proofRuns.Logger = logger
 	close(h.proofReady)
 	h.startFlow(
 		ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,

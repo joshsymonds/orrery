@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -52,7 +54,9 @@ type ProofRunLedger interface {
 type ProofCoordinator struct {
 	Services ProofRunServices
 	Ledger   ProofRunLedger
+	Logger   *slog.Logger
 	writes   sync.Mutex
+	writing  map[string]chan struct{}
 	drivers  sync.Mutex
 	active   map[proof.Fence]*proofDrive
 }
@@ -68,11 +72,58 @@ func NewProofCoordinator(
 	model proof.Responder,
 ) *ProofCoordinator {
 	checks := &proofChecks{&store.ProofRunStore{Ledger: st}, recipe}
-	return &ProofCoordinator{Ledger: st, Services: ProofRunServices{
+	h := &ProofCoordinator{Ledger: st, Services: ProofRunServices{
 		Ownership: checks, Resolver: resolver, Model: model,
-		Executor:    &ProofPhysical{Store: checks, Captures: captures, Origins: reviewedOrigins(captures)},
-		Application: ProofApplicability{Store: st, Resolver: resolver, Model: model},
+		Executor: &ProofPhysical{Store: checks, Captures: captures, Origins: reviewedOrigins(captures)},
 	}}
+	h.Services.Application = ProofApplicability{Store: st, Resolver: resolver, Model: model, coordinator: h}
+	return h
+}
+
+// LogProofTime records wall time without sending proof content to the log.
+func (h *ProofCoordinator) LogProofTime(change, phase, id string, start time.Time) {
+	if h != nil && h.Logger != nil {
+		h.Logger.Info("proof timing", "change", change, "phase", phase, "id", id, "elapsed", time.Since(start))
+	}
+}
+
+// Proof predecessors are local to a Change. Queue only the read of the
+// predecessor and its fenced write. A waiter never holds the queue mutex.
+func (h *ProofCoordinator) lockChange(change string) func() {
+	queued := time.Now()
+	done := make(chan struct{})
+	h.writes.Lock()
+	if h.writing == nil {
+		h.writing = make(map[string]chan struct{})
+	}
+	prev := h.writing[change]
+	h.writing[change] = done
+	h.writes.Unlock()
+	if prev != nil {
+		<-prev
+	}
+	acquired := time.Now()
+	return func() {
+		h.writes.Lock()
+		if h.writing[change] == done {
+			delete(h.writing, change)
+		}
+		close(done)
+		h.writes.Unlock()
+		if h.Logger != nil {
+			h.Logger.Info(
+				"proof timing",
+				"change",
+				change,
+				"phase",
+				"commit",
+				"wait",
+				acquired.Sub(queued),
+				"elapsed",
+				time.Since(acquired),
+			)
+		}
+	}
 }
 
 type runDriver struct {
@@ -142,8 +193,7 @@ func (driver *runDriver) reserve(ctx context.Context, set proof.MemberSet) (proo
 		!slices.Equal(in.Unknowns, set.Inputs.Unknowns) {
 		return proof.Reservation{}, proof.ErrStale
 	}
-	driver.host.writes.Lock()
-	defer driver.host.writes.Unlock()
+	defer driver.host.lockChange(set.Inputs.Receiver.Scope.Change)()
 	e, err := driver.event(ctx, driver.execution(set))
 	if err != nil {
 		return proof.Reservation{}, err
@@ -261,17 +311,15 @@ func (h *ProofCoordinator) drive(ctx context.Context, auth proof.RunAuthority, f
 }
 
 func (driver *runDriver) refresh(ctx context.Context) error {
-	works, err := driver.host.Services.Ownership.Recoverable(ctx, driver.auth)
+	work, err := driver.host.Services.Ownership.RecoverableRun(ctx, driver.auth, driver.work.Fence)
 	if err != nil {
 		return fmt.Errorf("refresh ownership: %w", err)
 	}
-	for _, work := range works {
-		if work.Fence == driver.work.Fence {
-			driver.work = work
-			return nil
-		}
+	if work.Fence != driver.work.Fence {
+		return proof.ErrStale
 	}
-	return proof.ErrStale
+	driver.work = work
+	return nil
 }
 
 func (driver *runDriver) start(ctx context.Context) error {
@@ -292,8 +340,7 @@ func (driver *runDriver) start(ctx context.Context) error {
 	if driver.work.PriorAttemptID != "" {
 		rec.SupersedesIds = []string{driver.work.PriorAttemptID}
 	}
-	driver.host.writes.Lock()
-	defer driver.host.writes.Unlock()
+	defer driver.host.lockChange(rec.Scope.Change)()
 	e, err := driver.event(ctx, rec)
 	if err != nil {
 		return err
@@ -312,8 +359,7 @@ func (driver *runDriver) retain(ctx context.Context, record *proof.Record) error
 	}
 	rec := proto.CloneOf(record)
 	rec.Actor = driver.auth.Access.Principal.ID
-	driver.host.writes.Lock()
-	defer driver.host.writes.Unlock()
+	defer driver.host.lockChange(rec.Scope.Change)()
 	e, err := driver.event(ctx, rec)
 	if err != nil {
 		return err
@@ -327,11 +373,18 @@ func (driver *runDriver) retain(ctx context.Context, record *proof.Record) error
 func (driver *runDriver) observe(ctx context.Context) error {
 	ids := driver.reports()
 	if len(ids) == 0 {
+		start := time.Now()
 		done, err := driver.host.Services.Executor.Observe(
 			ctx,
 			driver.auth,
 			driver.work,
 			func(rec *proof.Record) error { return driver.retain(ctx, rec) },
+		)
+		driver.host.LogProofTime(
+			driver.work.Source.Inputs.Receiver.GetScope().GetChange(),
+			"observe",
+			driver.work.WorkID,
+			start,
 		)
 		if ctx.Err() != nil {
 			return fmt.Errorf("observe proof: %w", ctx.Err())
@@ -393,12 +446,12 @@ func (driver *runDriver) complete(ctx context.Context, ids []string) error {
 	}
 	result := driver.result(choice)
 	result.GetResult().Operation = &v1.ProofRecord_Result_Execution{Execution: done}
-	driver.host.writes.Lock()
+	unlock := driver.host.lockChange(choice.Scope.Change)
 	e, err := driver.event(ctx, choice, result)
 	if err == nil {
 		err = driver.host.Services.Ownership.Complete(ctx, e, done)
 	}
-	driver.host.writes.Unlock()
+	unlock()
 	if err != nil {
 		return fmt.Errorf("complete proof: %w", err)
 	}

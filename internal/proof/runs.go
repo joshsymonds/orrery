@@ -127,6 +127,7 @@ type OwnershipStore interface {
 	Complete(context.Context, RunEvent, *v1.ProofRecord_Executed) error
 	DetachConsumer(context.Context, RunEvent, *v1.ProofRecord_Consumer) error
 	Recoverable(context.Context, RunAuthority) ([]RunWork, error)
+	RecoverableRun(context.Context, RunAuthority, Fence) (RunWork, error)
 	Recover(context.Context, RunEvent, *v1.ProofRecord_RecoveryDecision) (RunWork, error)
 }
 
@@ -277,4 +278,9 @@ func (UnavailableRuns) Check(context.Context, RunAuthority, string, string, *v1.
 // Apply issues no result or receipt.
 func (UnavailableRuns) Apply(context.Context, RunAuthority, Application) (*Record, Receipt, error) {
 	return nil, Receipt{}, ErrUnavailable
+}
+
+// RecoverableRun has no live ownership.
+func (UnavailableRuns) RecoverableRun(context.Context, RunAuthority, Fence) (RunWork, error) {
+	return RunWork{}, ErrUnavailable
 }

@@ -505,3 +505,25 @@ func TestPlannerHandoff(t *testing.T) {
 		t.Fatal(triggers)
 	}
 }
+
+func TestProofRunRefreshFence(t *testing.T) {
+	f, _ := runFixtures(t)
+	fence := f.reserve(t).Work.Fence
+	auth := f.event.Authority
+	w, err := f.runs.RecoverableRun(t.Context(), auth, fence)
+	if err != nil || w.Fence != fence || w.Source.RequestID != f.set.RequestID || len(w.Owners) != 1 {
+		t.Fatalf("authorized refresh: %v, %v", w, err)
+	}
+	stale := fence
+	stale.Generation++
+	foreign := auth
+	foreign.FreshnessID = "different"
+	for _, tc := range []struct {
+		auth  proof.RunAuthority
+		fence proof.Fence
+	}{{auth, stale}, {foreign, fence}} {
+		if _, err = f.runs.RecoverableRun(t.Context(), tc.auth, tc.fence); !errors.Is(err, proof.ErrStale) {
+			t.Fatalf("refresh accepted stale or foreign run: %v", err)
+		}
+	}
+}
