@@ -566,3 +566,171 @@ func TestFleetR8_ExternalArrivalRestart(t *testing.T) {
 	}
 	b.check(1, 0, "list operation describe")
 }
+
+// measuredSpot stubs only the remote reads: the launcher's operation and
+// describe commands, the journal head, and the pinned equipment probe.
+type measuredSpot struct {
+	hostexec.Host
+	fleet.CapacityJournal
+	revision  int64
+	head      fleet.CapacitySnapshot
+	box       spotBox
+	operation spotRecord
+	readings  []coldOrigin
+	onProbe   func(*measuredSpot)
+	probes    []fleetinstall.PremeasureIdentity
+	workers   []fleet.Authority
+}
+
+func (m *measuredSpot) Command(_ context.Context, c hostexec.CommandCall) ([]byte, error) {
+	switch {
+	case len(c.Argv) == 3 && c.Argv[1] == "operation" && c.Argv[2] == m.operation.Operation:
+		return json.Marshal(m.operation)
+	case len(c.Argv) > 0 && c.Argv[0] == "bash":
+		return json.Marshal(spotSample{Limit: "10", Spent: "1", Boxes: []spotBox{m.box}})
+	}
+	return nil, fleet.ErrCapacityUnavailable
+}
+
+func (m *measuredSpot) ReadCapacity(context.Context, fleet.CapacitySlot) (fleet.CapacityHistory, error) {
+	head := m.head
+	head.Revision = m.revision
+	return fleet.CapacityHistory{Entries: []fleet.CapacityEntry{{After: head}}}, nil
+}
+
+func (m *measuredSpot) measure(_ context.Context, id fleetinstall.PremeasureIdentity) (coldOrigin, error) {
+	m.probes = append(m.probes, id)
+	if len(m.probes) > len(m.readings) {
+		return coldOrigin{}, fleet.ErrCapacityUnavailable
+	}
+	reading := m.readings[len(m.probes)-1]
+	if m.onProbe != nil {
+		m.onProbe(m)
+	}
+	return reading, nil
+}
+
+// spotWorkerInventory supplies exactly the worker it was given.
+type spotWorkerInventory struct{ worker *fleet.Authority }
+
+func (r spotWorkerInventory) ReadInventory(_ context.Context, facts fleet.Facts) (fleet.Inventory, error) {
+	inv := fleet.Inventory{Facts: facts}
+	if r.worker != nil {
+		inv.Hosts = []fleet.Authority{*r.worker}
+	}
+	return inv, nil
+}
+
+func (m *measuredSpot) worker(w fleet.Authority) fleet.InventoryReader {
+	m.workers = append(m.workers, w)
+	return spotWorkerInventory{&w}
+}
+
+func pendingGuest(readings ...coldOrigin) *measuredSpot {
+	return &measuredSpot{
+		revision: 7,
+		head: fleet.CapacitySnapshot{
+			Slot: "slot", Revision: 7, Class: "gates", Launcher: "launcher",
+			Target:  fleet.CapacityIdentity{Generation: 1, LaunchID: "op1", Name: "route"},
+			Pending: &fleet.CapacityOperation{Slot: "slot", Class: "gates", Launcher: "launcher", OperationID: "op1", Action: fleet.CapacityLaunch},
+		},
+		box: spotBox{Region: "us-west-2", Name: "route", Instance: "i-1", Token: "tok", State: "running", Market: "spot", Price: "1.5"},
+		operation: spotRecord{Operation: "op1", Action: "launch", Events: []spotEvent{
+			{phaseIssuing, "us-west-2", "route", "", "tok"},
+			{phaseLaunched, "us-west-2", "route", "i-1", "tok"},
+			{phaseReady, "us-west-2", "route", "i-1", ""},
+		}},
+		readings: readings,
+	}
+}
+
+func (m *measuredSpot) authority(now time.Time) spotAuthority {
+	return spotAuthority{
+		Host: m, Now: func() time.Time { return now }, Journal: m,
+		spotSource: spotSource{Class: hosts.Class{Name: "gates", Launcher: "launcher", Launch: []string{"adapter"}}, MaxAge: time.Minute},
+		slot:       "slot",
+		budget:     10,
+		inventory:  spotWorkerInventory{},
+		measure:    m.measure,
+		workers:    m.worker,
+	}
+}
+
+func TestFleetWarden_PendingGuestMeasuredBeforeBinding(t *testing.T) {
+	const machine = "0123456789abcdef0123456789abcdef"
+	const boot = "11111111-2222-3333-4444-555555555555"
+	good := coldOrigin{Machine: machine, KernelBoot: boot, Incarnation: "us-west-2/i-1"}
+	now := time.Unix(1_800_000_000, 0)
+
+	t.Run("measured-owned", func(t *testing.T) {
+		m := pendingGuest(good, good)
+		obs, err := m.authority(now).ObserveCapacity(t.Context(), m.head)
+		if err != nil || !obs.OwnershipVerified || obs.Provider.Uncertain || obs.ThroughRevision != 7 ||
+			obs.Target.Region != "us-west-2" || obs.Target.ProviderID != "i-1" || obs.Target.Name != "route" ||
+			obs.Target.Machine.GetMachineId() != machine || obs.Target.Machine.GetIncarnation() != "us-west-2/i-1" {
+			t.Fatalf("pending guest not owned after measurement: %v %+v", err, obs)
+		}
+		if len(m.probes) != 2 || m.probes[0] != m.probes[1] || m.probes[0].JournalRevision != 7 ||
+			m.probes[0].LaunchOperation != "op1" || m.probes[0].Instance != "i-1" || m.probes[0].Name != "route" ||
+			m.probes[0].Region != "us-west-2" {
+			t.Fatalf("probe identity %+v", m.probes)
+		}
+		if len(m.workers) != 1 || m.workers[0].Name != "route" || m.workers[0].LaunchedClass != "gates" ||
+			m.workers[0].Machine.GetMachineId() != machine {
+			t.Fatalf("inventory not supplied with the measured machine: %+v", m.workers)
+		}
+		t.Log("pending launch named from the correlated box, measured twice, then bound to its measured machine")
+	})
+
+	refused := map[string]struct {
+		readings []coldOrigin
+		onProbe  func(*measuredSpot)
+		head     func(*measuredSpot)
+		probes   int
+	}{
+		"measurement-refused": {readings: nil, probes: 1},
+		"boot-changed": {readings: []coldOrigin{good, {Machine: machine, KernelBoot: "99999999-2222-3333-4444-555555555555",
+			Incarnation: "us-west-2/i-1"}}, probes: 2},
+		"incarnation-mismatch": {readings: []coldOrigin{{Machine: machine, KernelBoot: boot,
+			Incarnation: "us-west-2/other"}}, probes: 1},
+		"journal-moved": {readings: []coldOrigin{good, good},
+			onProbe: func(m *measuredSpot) {
+				if len(m.probes) == 2 {
+					m.revision++
+				}
+			}, probes: 2},
+		"box-changed": {readings: []coldOrigin{good, good},
+			onProbe: func(m *measuredSpot) {
+				if len(m.probes) == 2 {
+					m.box.State = "shutting-down"
+				}
+			}, probes: 2},
+	}
+	for name, tc := range refused {
+		t.Run(name, func(t *testing.T) {
+			m := pendingGuest(tc.readings...)
+			m.onProbe = tc.onProbe
+			obs, err := m.authority(now).ObserveCapacity(t.Context(), m.head)
+			if err != nil || obs.OwnershipVerified || obs.Target.ProviderID == "" {
+				// The occupant stays visible and named, but ownership is not claimed.
+				if err != nil {
+					t.Fatalf("observation failed: %v", err)
+				}
+				t.Fatalf("unverified guest claimed ownership: %+v", obs)
+			}
+			if len(m.probes) != tc.probes || len(m.workers) != 0 || !obs.Provider.Uncertain {
+				t.Fatalf("expected %d probes, held uncertain, no inventory: probes=%d workers=%d obs=%+v",
+					tc.probes, len(m.probes), len(m.workers), obs)
+			}
+		})
+	}
+
+	t.Run("no-pending-no-probe", func(t *testing.T) {
+		m := pendingGuest(good, good)
+		m.head.Pending = nil
+		obs, err := m.authority(now).ObserveCapacity(t.Context(), m.head)
+		if err != nil || obs.OwnershipVerified || len(m.probes) != 0 || obs.Target.ProviderID != "" {
+			t.Fatalf("unpending guest probed or named: %v %+v probes=%d", err, obs, len(m.probes))
+		}
+	})
+}

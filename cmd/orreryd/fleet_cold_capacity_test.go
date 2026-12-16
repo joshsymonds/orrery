@@ -209,6 +209,31 @@ func coldR9Present(c *fleet.CapacityCommit) {
 	head.Target, head.Pending, head.Observation = target, nil, obs
 }
 
+// coldR9Seen records what the launcher event and provider show before any
+// machine is measured: the launch operation's ready token resolves to one
+// running spot instance, so the observation names its region and instance. No
+// worker inventory names it, so ownership and the journal machine stay empty.
+// The store accepts this only on the observation: the journal target and the
+// launch stay pending until a verified presence.
+func coldR9Seen(c *fleet.CapacityCommit) {
+	head := &c.Entry.After
+	target := head.Target
+	target.Region = coldR9Region
+	target.ProviderID = "i-0abc"
+	obs := coldR9Facts(*c, target, fleet.CapacityPresent)
+	obs.CoveredOperation = head.Pending.OperationID
+	obs.Provider.Instances = []fleet.Instance{{ID: target.ProviderID, Spot: true}}
+	head.Observation = obs
+}
+
+// coldR9WantSeen is the identity of a launcher-verified guest that the journal
+// target does not yet name: its region and instance come from the observation.
+func coldR9WantSeen(head fleet.CapacitySnapshot) fleetinstall.PremeasureIdentity {
+	want := coldR9Want(head)
+	want.Region, want.Instance = coldR9Region, "i-0abc"
+	return want
+}
+
 // coldR9Want is the identity the caller holds for the head. It is computed
 // from the snapshot directly, not from the code under test.
 func coldR9Want(head fleet.CapacitySnapshot) fleetinstall.PremeasureIdentity {
@@ -319,6 +344,92 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 		}
 		if ev.stages != 1 || ev.settles != 1 || ev.notifies != 1 {
 			t.Fatalf("handoff stages %d settles %d notifies %d, want one each", ev.stages, ev.settles, ev.notifies)
+		}
+	})
+
+	t.Run("launcher-verified-pending-launch-measured", func(t *testing.T) {
+		// The launch operation's launcher event is the evidence. Its pending
+		// occupancy stays on the head: measurement neither clears nor commits it.
+		st := open(t)
+		coldR9Commit(t, st, "launch-1", coldR9Launch)
+		coldR9Commit(t, st, "seen-1", coldR9Seen)
+		head := coldR9Head(t, st)
+		if head.Pending == nil || head.Target.Machine != nil || head.Target.ProviderID != "" ||
+			head.Observation.Target.ProviderID == "" {
+			t.Fatalf("fixture is not an unmeasured pending launch: %+v", head)
+		}
+		remote := coldR9Measurable()
+		ev := &coldR9Events{}
+		ports := coldR9Ports(t, st, remote, ev)
+		reading, err := ports.Measure(t.Context(), coldR9WantSeen(head))
+		if err != nil || reading.Disposition != coldUsable {
+			t.Fatalf("launcher-verified guest not measured: disposition %v err %v", reading.Disposition, err)
+		}
+		if remote.pins != 1 || remote.origins != 1 {
+			t.Fatalf("measurement read pins %d origins %d, want one each", remote.pins, remote.origins)
+		}
+		if after := coldR9Head(t, st); after.Revision != head.Revision || after.Pending == nil {
+			t.Fatal("measurement changed the pending occupancy before a conditional commit")
+		}
+		if err := ports.Deliver(t.Context(), reading); err != nil {
+			t.Fatalf("deliver usable reading: %v", err)
+		}
+		if ev.total() != 3 {
+			t.Fatalf("handoff ran %d stages, want one each", ev.total())
+		}
+	})
+
+	t.Run("bound-machine-mismatch-refused", func(t *testing.T) {
+		st := open(t)
+		coldR9Commit(t, st, "launch-1", coldR9Launch)
+		coldR9Commit(t, st, "present-1", coldR9Present)
+		head := coldR9Head(t, st)
+		remote := coldR9Measurable()
+		remote.origin.Machine = "m-other"
+		ev := &coldR9Events{}
+		reading, err := coldR9Ports(t, st, remote, ev).Measure(t.Context(), coldR9Want(head))
+		if err == nil || reading.Disposition == coldUsable {
+			t.Fatalf("machine differing from the journal was usable: %v %v", reading.Disposition, err)
+		}
+	})
+
+	t.Run("reconnect-boot-change-refused", func(t *testing.T) {
+		st := open(t)
+		coldR9Commit(t, st, "launch-1", coldR9Launch)
+		coldR9Commit(t, st, "seen-1", coldR9Seen)
+		head := coldR9Head(t, st)
+		remote := coldR9Measurable()
+		ev := &coldR9Events{}
+		ports := coldR9Ports(t, st, remote, ev)
+		first, err := ports.Measure(t.Context(), coldR9WantSeen(head))
+		if err != nil || first.Disposition != coldUsable {
+			t.Fatalf("first reading not usable: %v %v", first.Disposition, err)
+		}
+		remote.origin.KernelBoot = "boot-2"
+		second, err := ports.Measure(t.Context(), coldR9WantSeen(head))
+		if err == nil || second.Disposition == coldUsable {
+			t.Fatalf("reconnect with a new boot was usable: %v %v", second.Disposition, err)
+		}
+		if ports.Deliver(t.Context(), first) == nil || ev.total() != 0 {
+			t.Fatal("reading from before the boot change reached installation")
+		}
+	})
+
+	t.Run("settlement-rechecks-journal", func(t *testing.T) {
+		st := open(t)
+		coldR9Commit(t, st, "launch-1", coldR9Launch)
+		coldR9Commit(t, st, "seen-1", coldR9Seen)
+		head := coldR9Head(t, st)
+		remote := coldR9Measurable()
+		ev := &coldR9Events{}
+		ports := coldR9Ports(t, st, remote, ev)
+		reading, err := ports.Measure(t.Context(), coldR9WantSeen(head))
+		if err != nil || reading.Disposition != coldUsable {
+			t.Fatalf("reading not usable: %v %v", reading.Disposition, err)
+		}
+		coldR9Commit(t, st, "resolve-1", coldR9ResolveEmpty)
+		if ports.Deliver(t.Context(), reading) == nil || ev.total() != 0 {
+			t.Fatal("reading settled after the journal moved past its identity")
 		}
 	})
 
