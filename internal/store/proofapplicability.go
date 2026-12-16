@@ -359,8 +359,16 @@ func (graph *proofGraph) verifyObservation(
 		return measurementErr
 	}
 	view := proofView{proofReadConfig: graph.reads, q: graph.q, access: graph.access}
-	for _, out := range observationOutputs(observation) {
-		if copyErr := view.copyOutput(ctx, chain.Observation, out, io.Discard); copyErr != nil {
+	outputs := observationOutputs(observation)
+	index := indexOutputs(outputs)
+	for _, out := range outputs {
+		linked, linkErr := index.linked(observation, out)
+		if linkErr != nil {
+			return linkErr
+		}
+		// measurement refused any output whose run is not physical.run, so every output reads that run. It was loaded
+		// in this transaction, so the bytes are checked against the same snapshot without another read.
+		if copyErr := view.copyLinked(ctx, chain.Observation, linked, &physical.run, io.Discard); copyErr != nil {
 			return copyErr
 		}
 	}
