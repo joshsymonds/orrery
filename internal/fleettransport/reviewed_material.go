@@ -3,6 +3,7 @@ package fleettransport
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,6 +21,10 @@ const (
 	reviewedRequestFile = "request.json"
 	reviewedResult      = "result.json"
 	reviewedMembers     = "members"
+	// reviewedFileMode is the read-only mode of the installed reviewed source and request.
+	reviewedFileMode os.FileMode = 0o400
+	// permissionBits keeps the permission bits of a source file mode.
+	permissionBits = 0o777
 )
 
 // reviewedMaterial is the verified reviewed content the destination installs.
@@ -112,8 +117,8 @@ func (d *destination) installReviewed(material *reviewedMaterial) error {
 	if d.root.Mkdir(filepath.Join("reports", reviewedMembers), sourceDirMode) != nil {
 		return errSource
 	}
-	if d.write(filepath.Join(reviewerDir, reviewedSourceFile), material.source, 0o400) != nil ||
-		d.write(filepath.Join(requestDir, reviewedRequestFile), material.request, 0o400) != nil {
+	if d.write(filepath.Join(reviewerDir, reviewedSourceFile), material.source, reviewedFileMode) != nil ||
+		d.write(filepath.Join(requestDir, reviewedRequestFile), material.request, reviewedFileMode) != nil {
 		return errSource
 	}
 	return nil
@@ -148,7 +153,7 @@ func reviewedSourceAt(revision string, files []*wire.File) (ReviewedSource, erro
 		}
 		source.Files = append(source.Files, ReviewedFile{
 			Path:      file.GetPath(),
-			Mode:      file.GetMode() & 0o777,
+			Mode:      file.GetMode() & permissionBits,
 			SHA256:    file.GetContent().GetSha256(),
 			SizeBytes: file.GetContent().GetSizeBytes(),
 		})
