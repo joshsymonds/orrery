@@ -1334,6 +1334,11 @@ func routingLocalSites() []routingSite {
 			snippet: "fetchOriginHead(ctx, hostexec.NewLocal(), repository)",
 			work:    "the contract stage's fetch of origin, which runs on the controller",
 		},
+		{
+			file:    "cmd/orreryd/fleet_activation.go",
+			snippet: "opts.wrapHost(controller, hostexec.NewLocal())",
+			work:    "the controller's own Local, wrapped by the options, which resolves only the controller's name for administrative operations and the interpreter's pass; other names resolve through the supplied hosts",
+		},
 	}
 }
 
@@ -1541,30 +1546,32 @@ func TestRemoteRouting(t *testing.T) {
 			t.Errorf("epic %s stores host %q, want %q", routingLocalEpic, row.Host, routingController)
 		}
 	})
-	t.Run("NewLocal grep prints only the lines the test names", func(t *testing.T) {
-		// The last subtest: the subtests above share f and run in order, and this one reads only the source tree.
-		files, texts := routingNewLocalLines(t)
-		sites := routingLocalSites()
-		printed := make([]bool, len(sites))
-		for i, file := range files {
-			matched := false
-			for j, site := range sites {
-				if file == site.file && strings.Contains(texts[i], site.snippet) {
-					matched, printed[j] = true, true
-				}
-			}
-			if !matched {
-				t.Errorf("the NewLocal grep prints %s: %s, which the test does not name",
-					file, strings.TrimSpace(texts[i]))
-			}
-		}
+}
+
+// TestRoutingLocalSites checks that the NewLocal grep prints only the lines routingLocalSites names. It reads only the
+// source tree and starts no fixture, so it runs on its own.
+func TestRoutingLocalSites(t *testing.T) {
+	files, texts := routingNewLocalLines(t)
+	sites := routingLocalSites()
+	printed := make([]bool, len(sites))
+	for i, file := range files {
+		matched := false
 		for j, site := range sites {
-			if !printed[j] {
-				t.Errorf("the test names %s: %s (%s), which the grep no longer prints",
-					site.file, site.snippet, site.work)
+			if file == site.file && strings.Contains(texts[i], site.snippet) {
+				matched, printed[j] = true, true
 			}
 		}
-	})
+		if !matched {
+			t.Errorf("the NewLocal grep prints %s: %s, which the test does not name",
+				file, strings.TrimSpace(texts[i]))
+		}
+	}
+	for j, site := range sites {
+		if !printed[j] {
+			t.Errorf("the test names %s: %s (%s), which the grep no longer prints",
+				site.file, site.snippet, site.work)
+		}
+	}
 }
 
 // routingTouches reports whether any call in calls has a path under dir.
