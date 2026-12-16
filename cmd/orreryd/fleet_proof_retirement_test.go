@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -89,11 +90,20 @@ func retirementSession(t *testing.T, service hostrelay.WorkerService) (hostrelay
 	select {
 	case <-reg.ready:
 	case err = <-done:
+		// The cleanup waits for both completions, so the one received here goes back.
+		done <- err
 		t.Fatal(err)
 	}
 	sessionCtx, end := context.WithCancel(ctx)
 	t.Cleanup(end)
-	link, err := service.Open(hostrelay.ForwardConfig{Address: who.address, Secret: secret}, who, pin)(sessionCtx, b.Journal)
+	link, err := service.Open(
+		hostrelay.ForwardConfig{Address: who.address, Secret: secret},
+		who,
+		pin,
+	)(
+		sessionCtx,
+		b.Journal,
+	)
 	proofCheck(t, err)
 	if _, live := link.Peer(); !live {
 		t.Fatal("worker session not live after open")
@@ -111,9 +121,9 @@ func awaitLivePinsRetired(stateDir string) error {
 	ticker := time.NewTicker(time.Millisecond)
 	defer ticker.Stop()
 	for {
-		published, err := filepath.Glob(filepath.Join(stateDir, "deployed-*.pb"))
+		published, err := publishedProjections(stateDir)
 		if err != nil {
-			return fmt.Errorf("list published projections: %w", err)
+			return err
 		}
 		if len(published) == 0 {
 			return nil
@@ -126,6 +136,30 @@ func awaitLivePinsRetired(stateDir string) error {
 	}
 }
 
+// publishedProjections lists the projections in stateDir that match the
+// published pattern. An absent directory holds none. Any other listing failure
+// is returned, so the wait never reads a failed listing as a retired state.
+func publishedProjections(stateDir string) ([]string, error) {
+	entries, err := os.ReadDir(stateDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list published projections: %w", err)
+	}
+	var published []string
+	for _, e := range entries {
+		ok, matchErr := filepath.Match("deployed-*.pb", e.Name())
+		if matchErr != nil {
+			return nil, fmt.Errorf("match published projection pattern: %w", matchErr)
+		}
+		if ok {
+			published = append(published, filepath.Join(stateDir, e.Name()))
+		}
+	}
+	return published, nil
+}
+
 // Live pins are served while the session is up. After the session ends, with
 // the state still present, the pins are refused and the immutable receipt stays.
 func TestFleetR12_SessionEndRetiresLivePins(t *testing.T) {
@@ -136,9 +170,12 @@ func TestFleetR12_SessionEndRetiresLivePins(t *testing.T) {
 		AliasKey: sha256.Sum256([]byte("retirement alias key")),
 	}
 	local := fleetproof.ReceiptReader{StateDir: viewHome(t, true)}
-	client, end := retirementSession(t, hostrelay.WorkerService{Receipts: func(fleetinstall.FixedBinding) *fleetproof.ReceiptReceiver {
-		return &fleetproof.ReceiptReceiver{StateDir: local.StateDir}
-	}})
+	client, end := retirementSession(
+		t,
+		hostrelay.WorkerService{Receipts: func(fleetinstall.FixedBinding) *fleetproof.ReceiptReceiver {
+			return &fleetproof.ReceiptReceiver{StateDir: local.StateDir}
+		}},
+	)
 	x := prooftest.FourSlots(t)
 	x.Provenance = v1.ProofProvenance_PROOF_PROVENANCE_LIVE
 	for _, o := range x.Observations {

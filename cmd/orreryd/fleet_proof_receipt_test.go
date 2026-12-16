@@ -153,6 +153,7 @@ func viewHome(t *testing.T, xdg bool) string {
 }
 
 func TestFleetR12_ProofReceiptView(t *testing.T) {
+	isolateTempRoot(t)
 	ctx := t.Context()
 	writer := fleetproof.ReceiptWriter{
 		StateDir: viewHome(t, false),
