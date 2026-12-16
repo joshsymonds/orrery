@@ -653,7 +653,12 @@ func (a *ownedAttempt) start(ctx context.Context, installed Installed, env Envir
 		Fence:     recorded.Plan.Fence,
 		Operation: &wire.Frame_Launch{Launch: &wire.Launch{}},
 	}
-	if _, err = a.authorize(ctx, frame, recorded.Plan.Manifest); err != nil {
+	policy, err := a.authorize(ctx, frame, recorded.Plan.Manifest)
+	if err != nil {
+		return err
+	}
+	launch, err := a.admitLaunch(installed, policy)
+	if err != nil {
 		return err
 	}
 	recorded.Scope, err = a.Runtime.Reserve(ctx, recorded.Plan.Fence)
@@ -663,13 +668,7 @@ func (a *ownedAttempt) start(ctx context.Context, installed Installed, env Envir
 	if opErr := a.save(ctx, recorded); opErr != nil {
 		return opErr
 	}
-	if opErr := a.Runtime.Start(
-		context.WithoutCancel(ctx),
-		recorded.Scope,
-		installed,
-		env,
-		a.spool.Streams(),
-	); opErr != nil {
+	if opErr := launch(context.WithoutCancel(ctx), recorded.Scope, env); opErr != nil {
 		obs, inspectErr := a.observe(ctx)
 		if inspectErr != nil || obs.State == ScopeNotStarted {
 			return errResidue
