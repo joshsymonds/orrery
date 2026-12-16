@@ -203,7 +203,9 @@ type spotSample struct {
 // Use the launcher's existing read permissions. Restrict stdout to the
 // fields the controller needs. In particular never return credential data,
 // command diagnostics, user data or arbitrary tags.
-const describeSpot = `set -euo pipefail
+// spotPrelude is the launcher-side credential boundary shared by every
+// read-only spot script. It exports only the two credentials and the region.
+const spotPrelude = `set -euo pipefail
 unset AWS_SESSION_TOKEN AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 while IFS='=' read -r key value || [ -n "$key" ]; do
  case "$key" in
@@ -212,7 +214,9 @@ while IFS='=' read -r key value || [ -n "$key" ]; do
 done < "${EC2_FLEET_AWS_ENV_FILE:-${XDG_RUNTIME_DIR:?}/agenix/ec2-fleet-aws}"
 : "${AWS_ACCESS_KEY_ID:?}" "${AWS_SECRET_ACCESS_KEY:?}"
 export AWS_PAGER="" AWS_REGION=us-east-1
-account=$(aws sts get-caller-identity --query Account --output text)
+`
+
+const describeSpot = spotPrelude + `account=$(aws sts get-caller-identity --query Account --output text)
 budget=$(aws budgets describe-budget --account-id "$account" --budget-name ec2-fleet --output json)
 boxes='[]'
 for region in us-west-2 eu-west-1; do
