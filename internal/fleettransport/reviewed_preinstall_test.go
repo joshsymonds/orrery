@@ -269,3 +269,20 @@ func TestFleetR9_PreinstallInstall(t *testing.T) {
 		}
 	})
 }
+
+// TestFleetR9_PreinstallFixedWorkerOnly proves the destination's live gate for
+// pre-install work admits only a fixed worker. A spot worker, even one pinned by
+// boot and mapping with a live Continuity, is never live-admitted for it.
+func TestFleetR9_PreinstallFixedWorkerOnly(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	kit := makePaper(t)
+	c := localReleaseCase(t, kit)
+	live := func() bool { return true }
+	if !c.auth.preinstallLive(c.access, live) {
+		t.Fatal("fixed pinned worker refused by the pre-install live gate")
+	}
+	c.access.Endpoint.Worker.LaunchedClass = "spot"
+	if c.auth.preinstallLive(c.access, live) {
+		t.Fatal("spot worker admitted for pre-install work")
+	}
+}

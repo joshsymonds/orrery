@@ -203,3 +203,45 @@ func TestFleetR9_ReviewedPostinstallLaunch(t *testing.T) {
 		}
 	})
 }
+
+// TestFleetR9_ReviewedPostinstallMissingGrant proves that an attempt installed
+// without its verified grant never reaches an ordinary launch. The standalone
+// install may materialize the reviewed bytes with no binding; executable admission
+// must refuse them whatever the fresh policy carries, including no policy at all.
+func TestFleetR9_ReviewedPostinstallMissingGrant(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	pristine, policy := postinstallCase(t)
+	ws, blobs, _, _, permission := rehydrateCase(t)
+	held := permission
+	ws.Policy.ReviewedPermission = &held
+	materialized, err := NewInstaller().Install(t.Context(), ws, blobs)
+	isoMust(t, err)
+	if materialized.Workspace.Policy.Reviewed != nil || materialized.Workspace.Plan.Manifest.GetReviewed() == nil {
+		t.Fatal("standalone install without a verified grant did not materialize an unbound reviewed attempt")
+	}
+	installed := pristine
+	installed.Workspace.Policy.Reviewed = nil
+	permissionOnly := Policy{
+		ReviewedPermission: policy.ReviewedPermission,
+		ReviewedOutputs:    policy.ReviewedOutputs,
+	}
+	policies := map[string]Policy{
+		"dropped-policy":           {},
+		"permission-without-grant": permissionOnly,
+	}
+	for name, fresh := range policies {
+		t.Run(name, func(t *testing.T) {
+			runtime := &postinstallRuntime{launchFake: &launchFake{}}
+			if _, err := startInstalled(t.Context(), t, pristine, installed, fresh, runtime); err == nil {
+				t.Fatal("attempt installed without its verified grant launched")
+			}
+			if len(runtime.calls) != 0 || len(runtime.streams) != 0 {
+				t.Fatalf(
+					"refused attempt reached a launch: reviewed %d, ordinary %d",
+					len(runtime.calls),
+					len(runtime.streams),
+				)
+			}
+		})
+	}
+}

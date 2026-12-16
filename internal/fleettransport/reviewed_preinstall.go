@@ -118,14 +118,16 @@ func workerReviewed(in Intent, access Access) bool {
 }
 
 // preinstallLive is the destination's live gate for pre-install work. It needs
-// the actual Evidence source, a captured Continuity that holds now, and a worker
-// pinned by both boot and mapping. Ordinary and preloaded work are unaffected.
+// the actual Evidence source, a captured Continuity that holds now, and a fixed
+// worker (no LaunchedClass) pinned by both boot and mapping. Spot workers are
+// never admitted for pre-install work. Ordinary and preloaded work are unaffected.
 func (a *DestinationAuthority) preinstallLive(access Access, current func() bool) bool {
 	if access.Policy.Reviewed != nil || access.Reviewed == nil {
 		return true
 	}
 	worker := access.Endpoint.Worker
-	return a.Evidence != nil && current != nil && current() && worker.BootID != "" && worker.Mapping != ""
+	return worker.LaunchedClass == "" && a.Evidence != nil && current != nil && current() &&
+		worker.BootID != "" && worker.Mapping != ""
 }
 
 // approvedPairMatches joins the authenticated evidence pair to the Site's current
