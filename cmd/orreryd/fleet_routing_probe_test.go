@@ -85,6 +85,9 @@ func TestFleetRoutingProbe(t *testing.T) {
 	if _, err := own.Git(ctx, hostexec.GitCall{}); err != nil || ownCalls != 1 {
 		t.Fatalf("pass hosts controller reached its wrapped host %d times, want 1: err=%v", ownCalls, err)
 	}
+	if _, err := daemon.passHosts.Host("nowhere"); !errors.Is(err, hostexec.ErrUnknownHost) {
+		t.Fatalf("pass hosts resolve a name no host has: err=%v, want ErrUnknownHost", err)
+	}
 
 	ruled := fleetActivationRuled(logger, fleetPorts{}, controller, stateDir, hosts)
 	if ruled.Steps.Host != controller {
@@ -99,5 +102,8 @@ func TestFleetRoutingProbe(t *testing.T) {
 	}
 	if _, err := stepHost.Git(ctx, hostexec.GitCall{}); err != nil || bCalls != 2 {
 		t.Fatalf("ruled steps b reached the supplied host %d times in total, want 2: err=%v", bCalls, err)
+	}
+	if _, err := ruled.Steps.Hosts.Host("nowhere"); !errors.Is(err, hostexec.ErrUnknownHost) {
+		t.Fatalf("ruled steps resolve a name no host has: err=%v, want ErrUnknownHost", err)
 	}
 }
