@@ -77,6 +77,7 @@ const (
 // unit names, read when the run ended with no verdict and names one. Now is the Runner's clock when the view was read.
 type View struct {
 	staged       bool
+	proofWaiting bool
 	proofFailure string
 	Epic         string
 	Paused       bool

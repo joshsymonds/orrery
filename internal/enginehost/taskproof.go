@@ -216,7 +216,7 @@ func (req TaskProofRequest) checkDelivery(
 	key proof.StageKey, due []string, rows []proof.StageProgress, refusals []*baselineRefusalError,
 ) error {
 	err := req.check(key, due, rows)
-	if errors.Is(err, proof.ErrUnavailable) {
+	if errors.Is(err, proof.ErrUnavailable) || errors.Is(err, proof.ErrMissingProgress) {
 		if gap := unresolvedBaseline(refusals, due, rows); gap != nil {
 			return fmt.Errorf("%w: %w", ErrBaselineRefused, gap)
 		}
@@ -224,11 +224,34 @@ func (req TaskProofRequest) checkDelivery(
 	return err
 }
 
+func outstandingTaskProof(progress proof.StageProgress) error {
+	if progress.Key.Stage == TaskBaseline {
+		gap := &baselineRefusalError{
+			key:        progress.Key,
+			obligation: progress.Obligation,
+			result:     progress.ApplicationID,
+			reason:     progress.Explanation,
+		}
+		return fmt.Errorf("%w: %w", ErrBaselineRefused, gap)
+	}
+	return fmt.Errorf(
+		"%s %s application %s: %s: %w",
+		progress.Key.Stage,
+		progress.Obligation,
+		progress.ApplicationID,
+		progress.Explanation,
+		proof.ErrOutstanding,
+	)
+}
+
 func (req TaskProofRequest) check(key proof.StageKey, due []string, rows []proof.StageProgress) error {
 	seen := make(map[string]bool)
 	for _, progress := range rows {
 		if progress.Key != key {
 			continue
+		}
+		if progress.Disposition == proof.Outstanding && slices.Contains(due, progress.Obligation) {
+			return outstandingTaskProof(progress)
 		}
 		if seen[progress.Obligation] || !progress.Resolved() {
 			return fmt.Errorf(
@@ -253,7 +276,7 @@ func (req TaskProofRequest) check(key proof.StageKey, due []string, rows []proof
 	}
 	for _, id := range due {
 		if !seen[id] {
-			return fmt.Errorf("%s missing %s: %w", req.Stage, id, proof.ErrUnavailable)
+			return fmt.Errorf("%s missing %s: %w", req.Stage, id, proof.ErrMissingProgress)
 		}
 	}
 	return nil

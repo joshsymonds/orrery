@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -720,6 +721,72 @@ func progressOf(activation proof.Activation, record sqlcgen.ProofStageProgress) 
 	}
 }
 
+// RecordProofReceiver advances one live receiver. A completed physical run
+// can be delivered again after any restart.
+func (s *Store) RecordProofReceiver(ctx context.Context, auth proof.RunAuthority, p proof.StageProgress) error {
+	if p.Key.Key() == "" || p.Key != auth.Access.Stage || p.ApplicationID == "" ||
+		(p.Disposition != proof.Outstanding && p.Disposition != proof.Settled) {
+		return proof.ErrInvalid
+	}
+	return s.stageTransaction(ctx, auth, p.Key, nil, func(g *proofGraph) error {
+		last, err := g.lastProgress(ctx, p)
+		if err != nil {
+			return err
+		}
+		p.Revision = last.Revision + 1
+		if last.ApplicationID == p.ApplicationID {
+			p.Revision = last.Revision
+		}
+		if verifyErr := g.verifyProgress(ctx, &p); verifyErr != nil {
+			return verifyErr
+		}
+		if last.Disposition == proof.Settled && last.ApplicationID != p.ApplicationID {
+			// A late negative delivery cannot undo a receiver's settlement.
+			if p.Disposition == proof.Outstanding {
+				return nil
+			}
+			return proof.ErrStale
+		}
+		if appendErr := g.appendProgress(ctx, last, p); appendErr != nil {
+			return appendErr
+		}
+		if last.Revision == p.Revision || p.Disposition != proof.Outstanding {
+			return nil
+		}
+		return g.returnReceiver(ctx, p)
+	})
+}
+
+func (g *proofGraph) returnReceiver(ctx context.Context, p proof.StageProgress) error {
+	result := g.nodes[p.ApplicationID]
+	applied := result.GetResult().GetApplicability()
+	if result.GetResult().GetDecisionId() != p.DecisionID ||
+		g.nodes[p.DecisionID].GetDecision().GetRequestRecordId() != p.RequestID ||
+		len(applied.GetRemainingObligationIds()) == 0 || result.State == v1.ProofRecord_OUTCOME_SUCCEEDED {
+		return proof.ErrIntegrity
+	}
+	if p.Key.Stage == baselineStage {
+		// The build consumes the latest disposition after the whole delivery
+		// and parks just this task with the ordinary retryable planner wake.
+		return nil
+	}
+	if g.owner.fulfillment {
+		g.in.Records = []*proof.Record{result}
+		return g.wakeDelivery(ctx)
+	}
+	spec := g.owner.spec
+	cause := fmt.Sprintf(
+		"Proof %s %s %s remains outstanding (%s). %s Inspect application %s and its observation. Correct the evidence or approach in place if needed. Preserve the agreed claim and prior runs.",
+		spec.Task,
+		p.Key.Stage,
+		p.Obligation,
+		spec.Requirement,
+		CapTurnText(result.Reason),
+		p.ApplicationID,
+	)
+	return insertTriggerOnce(ctx, g.q, spec.Change, "proof-receiver/"+p.ApplicationID, cause, time.Now())
+}
+
 // CompleteStage compares the predecessor and resolves references inside the writer transaction.
 func (s *Store) CompleteStage(ctx context.Context, auth proof.RunAuthority, progress proof.StageProgress) error {
 	if progress.Key.Key() == "" || progress.Revision < 1 {
@@ -740,10 +807,10 @@ func (s *Store) CompleteStage(ctx context.Context, auth proof.RunAuthority, prog
 	})
 }
 
-func (g *proofGraph) advanceProgress(ctx context.Context, progress proof.StageProgress) error {
+func (g *proofGraph) lastProgress(ctx context.Context, progress proof.StageProgress) (proof.StageProgress, error) {
 	history, err := g.q.StageHistory(ctx, progress.Key.Key())
 	if err != nil {
-		return proofLookupError(err)
+		return proof.StageProgress{}, proofLookupError(err)
 	}
 	var last proof.StageProgress
 	for _, record := range history {
@@ -751,6 +818,18 @@ func (g *proofGraph) advanceProgress(ctx context.Context, progress proof.StagePr
 			last = progressOf(progress.Key.Activation, record)
 		}
 	}
+	return last, nil
+}
+
+func (g *proofGraph) advanceProgress(ctx context.Context, progress proof.StageProgress) error {
+	last, err := g.lastProgress(ctx, progress)
+	if err != nil {
+		return err
+	}
+	return g.appendProgress(ctx, last, progress)
+}
+
+func (g *proofGraph) appendProgress(ctx context.Context, last, progress proof.StageProgress) error {
 	row := progressRow(progress)
 	if last.Revision == progress.Revision && progressRow(last) == row {
 		return nil

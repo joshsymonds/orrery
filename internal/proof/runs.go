@@ -162,8 +162,9 @@ func (f RespondFunc) Decide(ctx context.Context, j Judgment) (*Record, error) {
 // Application binds a receiving decision to its original evidence and trusted append.
 type Application struct {
 	Judgment
-	Decision *Record
-	Write    Append
+	Reassesses string // Prior receiving result, preserved as history.
+	Decision   *Record
+	Write      Append
 }
 
 // ApplicationService commits and validates receiving results.

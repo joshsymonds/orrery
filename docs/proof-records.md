@@ -416,6 +416,26 @@ execution and assertion verdicts, which may be negative. Reuse requires explicit
 revalidation for the receiving key with a link to its decision. Neither a matching
 digest nor a prior settlement confers credit.
 
+Physical completion and receiver progress are independent. A retained member
+can finish the run while its application still lists an outstanding obligation.
+After physical completion the controller records that disposition with the
+application ID. For an unresolved task baseline the build parks the affected
+task and wakes its planner atomically, without spending a writer try. Replay
+resumes an interrupted handoff and preserves an existing park. The planner
+can use `retry_task` to request a fresh measurement. A new approach
+that changes evidence runs the revised evidence at the task base.
+
+For a task baseline the agreement base anchors policy and comparison. The
+execution base identifies the tree under test. Applicability asks if the
+measurement faithfully describes that starting condition. Review separately
+judges execution and the assertion. A missing package or an unmatched test
+cannot establish a discriminating witness or candidate success. When resuming
+an outstanding application made before the judge received this distinction,
+the controller rechecks authority and inputs, then asks the revised question
+under a distinct digest. A reassesses link preserves the earlier result.
+A replay uses the same receipt. Settlement advances the receiver revision
+and leaves other receivers of a shared report alone.
+
 New executions opt in only when both files are regular blobs at the reviewed
 base on the placed host. The controller checks the effective declaration after
 contract overrides, phase coverage and the installed service's support for each

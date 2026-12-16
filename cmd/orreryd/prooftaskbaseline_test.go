@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -327,6 +330,12 @@ func missingBaseline(t *testing.T, moved bool) {
 	if err != nil || result.GetState() != v1.ProofRecord_OUTCOME_MISSING || result.GetReason() != baselineGap {
 		t.Fatalf("expected persisted verifier refusal, got %v, error %v", result, err)
 	}
+	rows, inspectErr := b.st.InspectDelivery(ctx, refusal.auth, refusal.auth.Access.Stage.Activation)
+	if inspectErr != nil || len(rows) != 1 || rows[0].Disposition != proof.Outstanding ||
+		rows[0].ApplicationID != result.Id ||
+		rows[0].Revision != 1 {
+		t.Fatalf("expected one durable outstanding application, got %v, error %v", rows, inspectErr)
+	}
 	receiver := result.GetResult().GetApplicability().GetReceiver()
 	scope := receiver.GetScope()
 	if scope.GetCandidate() != task.Build.Base || scope.GetBase() == "" ||
@@ -482,5 +491,110 @@ func checkBaselineAuthority(
 		if _, err = taskLinks(row, stale); !errors.Is(err, proof.ErrStale) {
 			t.Fatalf("accepted stale or wrong-stage request %+v: %v", stale, err)
 		}
+	}
+}
+
+// File the exact pre-context identity, then interrupt delivery before progress.
+// On restart the new request must link to the original receipt in the real store.
+type interruptedReceipt struct {
+	proof.ApplicationService
+	first   proof.ApplicationService
+	receipt *proof.Record
+	auth    proof.RunAuthority
+	linked  string
+}
+
+func (r *interruptedReceipt) Apply(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	app proof.Application,
+) (*proof.Record, proof.Receipt, error) {
+	if r.receipt != nil {
+		if app.Reassesses != "" {
+			r.linked = app.Reassesses
+		}
+		return r.ApplicationService.Apply(ctx, auth, app)
+	}
+	req := proto.CloneOf(app.Request)
+	receiver := req.GetRequest().Receiver
+	key, err := proof.RunConsumerKey(receiver)
+	if err != nil {
+		return nil, proof.Receipt{}, err
+	}
+	ids := []string{
+		key,
+		req.GetRequest().GetApplicability().ObservationId,
+		receiver.ConsumerId + "/expectation",
+		receiver.ConsumerId + "/execute",
+	}
+	req.Id = fmt.Sprintf("apply-%x", sha256.Sum256(fmt.Appendf(nil, "%q", ids)))
+	req.Reason = "Judge this member independently for the receiving obligation."
+	req.RequestId = req.Id
+	app.Request = req
+	app.Write.Records = []*proof.Record{req}
+	app.Write.WriteID = req.Id
+	r.auth = auth
+	r.receipt, _, err = r.first.Apply(ctx, auth, app)
+	if err != nil {
+		return nil, proof.Receipt{}, err
+	}
+	return nil, proof.Receipt{}, context.Canceled
+}
+
+// Replay a previously handed-back receipt. The corrected question must
+// advance the same receiver without rewriting its first disposition.
+func (r *interruptedReceipt) checkAdvance(
+	t *testing.T,
+	p *productionStages,
+	pass func() store.ChangeTask,
+	cfg *build.Config,
+) {
+	t.Helper()
+	ctx := t.Context()
+	key := r.auth.Access.Stage
+	result := r.receipt.GetResult()
+	outstanding := proof.StageProgress{Key: key, Obligation: result.GetApplicability().Receiver.Obligation,
+		Disposition: proof.Outstanding, RequestID: r.receipt.RequestId, DecisionID: result.DecisionId,
+		ApplicationID: r.receipt.Id, Explanation: r.receipt.Reason}
+	if err := p.st.RecordProofReceiver(ctx, r.auth, outstanding); err != nil {
+		t.Fatal(err)
+	}
+	cfg.ProofStages = &baselineRestart{productionStages: p}
+	pass()
+	cfg.ProofStages = p
+	rows, err := p.st.InspectDelivery(ctx, r.auth, key.Activation)
+	if err != nil || len(rows) != 1 || !rows[0].Resolved() || rows[0].Revision != 2 ||
+		rows[0].ApplicationID == r.receipt.Id {
+		t.Fatalf("recovered revision %v, err %v", rows, err)
+	}
+}
+
+func TestProofReceiverRestartAfterReceipt(t *testing.T) {
+	b := newBaselineFixture(t, baselineSetup{moveBase: true})
+	services := &b.driver.Runs.Services
+	r := &interruptedReceipt{
+		ApplicationService: services.Application,
+		first: enginehost.ProofApplicability{
+			Store:    b.st,
+			Resolver: b.activationPlacement,
+			Model:    &baselineRefusal{activationPlacement: b.activationPlacement},
+		},
+	}
+	services.Application = r
+	task := b.pass(t)
+	id := build.RunID(b.change, task, build.StageRed, 0, 0)
+	b.finishCapture(t, id)
+	current := b.pass(t)
+	if r.receipt == nil || current.Build.RedRun != "" || b.launches != 1 || len(b.build.steps) != 0 {
+		t.Fatalf("interrupted %v build %+v", r.receipt, current.Build)
+	}
+	pass := func() store.ChangeTask { return b.pass(t) }
+	r.checkAdvance(t, b.productionStages, pass, &b.cfg)
+	current = pass()
+	if len(b.build.steps) == 0 {
+		current = pass()
+	}
+	if r.linked != r.receipt.Id || current.Build.RedRun != id || b.launches != 1 || len(b.build.steps) != 1 {
+		t.Fatalf("receipt %v link %s launches %d build %+v", r.receipt, r.linked, b.launches, current.Build)
 	}
 }

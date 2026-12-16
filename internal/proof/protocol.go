@@ -34,6 +34,8 @@ const (
 	ErrForbidden          ProtocolError = "proof access denied"
 	ErrStale              ProtocolError = "stale proof snapshot or generation"
 	ErrConflict           ProtocolError = "conflicting proof identity"
+	ErrOutstanding        ProtocolError = "proof outstanding for planner"
+	ErrMissingProgress    ProtocolError = "proof progress missing"
 	ErrUnavailable        ProtocolError = "proof service unavailable"
 	ErrIntegrity          ProtocolError = "proof integrity failure"
 )

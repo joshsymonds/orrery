@@ -260,6 +260,8 @@ func proofError(err error) error {
 		proof.ErrStale:              connect.CodeAborted,
 		proof.ErrConflict:           connect.CodeAlreadyExists,
 		proof.ErrUnavailable:        connect.CodeUnavailable,
+		proof.ErrOutstanding:        connect.CodeFailedPrecondition,
+		proof.ErrMissingProgress:    connect.CodeFailedPrecondition,
 		proof.ErrIntegrity:          connect.CodeDataLoss,
 	}
 	if code, ok := codes[category]; ok {
