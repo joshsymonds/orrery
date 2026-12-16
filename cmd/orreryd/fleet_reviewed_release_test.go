@@ -1,0 +1,112 @@
+package main
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
+	ft "github.com/joshsymonds/orrery/internal/fleettransport"
+)
+
+// reviewedTransfer is the reviewed transfer the verified installed release grants for the policy fixture's print profile.
+func reviewedTransfer() fleetinstall.TransferRule {
+	return fleetinstall.TransferRule{
+		Profile:   "print",
+		Argv:      []string{"print", "proof"},
+		Redaction: fleetinstall.RedactionLocal,
+		Outputs: fleet.Outputs{
+			Paths:    []string{"proof/result.json", "proof/member.txt", "proof/diagnostic.dump"},
+			MaxBytes: 32,
+			Return:   fleet.DeliveryReturn,
+			Dump:     fleet.DeliveryReturn,
+		},
+		Uses: []ft.MaterialUse{ft.Code},
+		Reviewed: &fleetinstall.ReviewedRoles{
+			Result:     "proof/result.json",
+			Members:    []string{"proof/member.txt"},
+			Diagnostic: "proof/diagnostic.dump",
+		},
+	}
+}
+
+// TestFleetR9_ReviewedProjectRelease checks that a project-source origin maps reviewed outputs only when the
+// independently verified installed release grants the identical transfer. The project's own rule never grants it alone.
+func TestFleetR9_ReviewedProjectRelease(t *testing.T) {
+	reviewed := reviewedTransfer()
+	want, err := reviewed.ReviewedOutputs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// project declares the reviewed rule in the working tree and repins the policy it carries.
+	project := func(t *testing.T, granted []fleetinstall.TransferRule, grantErr error) *policyFixture {
+		t.Helper()
+		f := newPolicyFixture(t, false)
+		declared := reviewedTransfer()
+		f.d.Projects[0].Rules[0].Transfer = &declared
+		policy, caps, pinErr := f.d.Pins()
+		if pinErr != nil {
+			t.Fatal(pinErr)
+		}
+		f.runtime.Pins.Policy, f.runtime.Pins.Capabilities = policy, caps
+		f.granted, f.grantErr = granted, grantErr
+		return f
+	}
+	t.Run("granted-by-verified-release", func(t *testing.T) {
+		f := project(t, []fleetinstall.TransferRule{reviewed}, nil)
+		origin, readErr := f.services.origins(t.Context(), "press", f.repo)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if !reflect.DeepEqual(origin.ReviewedOutputs, map[string][]ft.ReviewedOutput{"print": want}) {
+			t.Fatalf("project reviewed outputs: %+v", origin.ReviewedOutputs)
+		}
+	})
+	t.Run("missing-from-release", func(t *testing.T) {
+		f := project(t, nil, nil)
+		origin, readErr := f.services.origins(t.Context(), "press", f.repo)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if origin.ReviewedOutputs != nil {
+			t.Fatalf("ungranted project mapped reviewed outputs: %+v", origin.ReviewedOutputs)
+		}
+	})
+	t.Run("unverified-release", func(t *testing.T) {
+		unverified := errors.New("installed release unverified")
+		f := project(t, []fleetinstall.TransferRule{reviewed}, unverified)
+		_, readErr := f.services.origins(t.Context(), "press", f.repo)
+		if !errors.Is(readErr, unverified) {
+			t.Fatalf("unverified release read: %v", readErr)
+		}
+	})
+	t.Run("stale-argv", func(t *testing.T) {
+		stale := reviewedTransfer()
+		stale.Argv = []string{"print", "other"}
+		f := project(t, []fleetinstall.TransferRule{stale}, nil)
+		origin, readErr := f.services.origins(t.Context(), "press", f.repo)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if origin.ReviewedOutputs != nil {
+			t.Fatalf("stale argv mapped reviewed outputs: %+v", origin.ReviewedOutputs)
+		}
+	})
+	t.Run("mismatched-roles", func(t *testing.T) {
+		swapped := reviewedTransfer()
+		swapped.Reviewed = &fleetinstall.ReviewedRoles{
+			Result:     "proof/result.json",
+			Members:    []string{"proof/diagnostic.dump"},
+			Diagnostic: "proof/member.txt",
+		}
+		f := project(t, []fleetinstall.TransferRule{swapped}, nil)
+		origin, readErr := f.services.origins(t.Context(), "press", f.repo)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if origin.ReviewedOutputs != nil {
+			t.Fatalf("mismatched roles mapped reviewed outputs: %+v", origin.ReviewedOutputs)
+		}
+	})
+}

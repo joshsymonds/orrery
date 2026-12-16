@@ -33,6 +33,9 @@ type ReleasePolicy struct {
 	Job        func(context.Context, string) (fleetinstall.Job, error)
 	Topology   func(context.Context, string) ([]fleetinventory.Path, []PolicyEndpoint, error)
 	Intent     func(context.Context, *wire.Fence) (fleettransport.Intent, error)
+	// Ceiling reads the transfer rules the verified installed release at commit grants. It is the only source of reviewed
+	// authority for a project-source origin. Nil grants none.
+	Ceiling func(context.Context, string) ([]fleetinstall.TransferRule, error)
 }
 
 // PolicyEndpoint keeps connection authentication and site limits private.
@@ -80,6 +83,12 @@ func (r releaseReader) read(ctx context.Context, name, repo string) (releasedOri
 	if project.Release.Commit != "" {
 		// Reviewed roles exist only in the release verified above, never in an unverified project's rules.
 		origin.ReviewedOutputs, err = reviewedOutputs(project.Rules)
+		if err != nil {
+			return releasedOrigin{}, err
+		}
+	} else {
+		// A project-source origin takes reviewed roles only from the verified installed release, never its own rules.
+		origin.ReviewedOutputs, err = reviewedRelease(ctx, project, commit, r.Ceiling)
 		if err != nil {
 			return releasedOrigin{}, err
 		}

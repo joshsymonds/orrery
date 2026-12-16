@@ -132,6 +132,9 @@ type policyFixture struct {
 	site                      PolicyEndpoint
 	services                  workServices
 	reads, prepares, contacts int
+	// granted and grantErr are what the synthetic verified installed release answers for its transfer rules.
+	granted  []fleetinstall.TransferRule
+	grantErr error
 }
 
 func (f *policyFixture) git(t *testing.T, args ...string) string {
@@ -361,6 +364,9 @@ func newPolicyFixture(t *testing.T, installed bool) *policyFixture {
 		Intent: func(context.Context, *wire.Fence) (ft.Intent, error) {
 			f.contacts++
 			return ft.Intent{}, errors.New("unexpected route")
+		},
+		Ceiling: func(context.Context, string) ([]fleetinstall.TransferRule, error) {
+			return f.granted, f.grantErr
 		},
 	}
 	f.services, err = r.Derive(func(context.Context, string) (fleetinstall.Runtime, error) { return f.runtime, nil }, f)
