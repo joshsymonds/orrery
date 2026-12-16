@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // ActivityView is the destination's own independent reading of what it runs
@@ -161,6 +163,14 @@ func (o *ActivityOwner) Acquire(ctx context.Context, want ActivityIdentity) (Act
 	if !want.Complete() {
 		return ActivityLease{}, ErrActivityRefused
 	}
+	// The exclusive activity lock refuses any competing collection or custody
+	// in this root, and any other owner, from the held check through the
+	// durable publication below.
+	lock, err := lockActivity(o.root, true)
+	if err != nil {
+		return ActivityLease{}, errors.Join(ErrActivityRefused, err)
+	}
+	defer func() { _ = lock.Close() }()
 	if _, held, err := o.load(); err != nil || held {
 		return ActivityLease{}, errors.Join(ErrActivityRefused, err)
 	}
@@ -260,4 +270,28 @@ func activityExclusionHeld(root string) (bool, error) {
 	owner := ActivityOwner{root: root}
 	_, held, err := owner.load()
 	return held, err
+}
+
+// activityLock is the durable file in a private root that every competing
+// activity and the exclusion share. Its flock is held only for the duration of
+// one check and publication, or one collection's life. The kernel releases it
+// when its holder dies, so no crashed holder blocks the root.
+const activityLock = "activity-lock"
+
+// lockActivity takes the root's activity lock. Exclusive refuses while any
+// holder exists, and shared refuses only while an exclusive holder does. The
+// caller closes the file to release the lock.
+func lockActivity(root string, exclusive bool) (*os.File, error) {
+	file, err := os.OpenFile(filepath.Join(root, activityLock), os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	how := unix.LOCK_SH
+	if exclusive {
+		how = unix.LOCK_EX
+	}
+	if err := unix.Flock(int(file.Fd()), how|unix.LOCK_NB); err != nil {
+		return nil, errors.Join(ErrActivityRefused, err, file.Close())
+	}
+	return file, nil
 }

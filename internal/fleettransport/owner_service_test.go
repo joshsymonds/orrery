@@ -401,3 +401,33 @@ func TestFleetR12_ActivityExclusionRefusesCompetingWork(t *testing.T) {
 	s.check(s.service.Acquire(ctx, fence, id))
 	s.check(s.service.busy.Release(ctx, fence, id))
 }
+
+// Custody decided while an exclusion is being decided on the same root would
+// start a bootstrap under a lease that is about to be published. It is refused.
+func TestFleetR12_CustodyCannotStartWhileExclusionIsDecided(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	kit := makePaper(t)
+	s := installedRun(t, kit, false)
+	s.start(t)
+	ctx := t.Context()
+	fence := s.authorizeLaunch(t).Fence
+	digest, err := messageDigest(fence)
+	s.check(err)
+	id := bootstrapID(digest)
+	root := s.destination.PrivateRoot
+	var custody error
+	inv := &hookInventory{view: soleView(activityWant), hook: func() {
+		custody = s.service.Acquire(ctx, fence, id)
+	}}
+	owner, err := NewActivityOwner(root, s.service.host.BootID, 1, inv, func() time.Time { return activityNow })
+	s.check(err)
+	lease, err := owner.Acquire(ctx, activityWant)
+	s.check(err)
+	if custody == nil || s.service.busy.bootstrapHeld(fence) {
+		s.check(s.service.busy.Release(ctx, fence, id))
+		t.Fatalf("custody admitted while an exclusion was being decided: %v", custody)
+	}
+	s.check(owner.Release(ctx, lease))
+	s.check(s.service.Acquire(ctx, fence, id))
+	s.check(s.service.busy.Release(ctx, fence, id))
+}

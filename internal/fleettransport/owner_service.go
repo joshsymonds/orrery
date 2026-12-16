@@ -306,6 +306,17 @@ func (s *OwnerService) checkBusy(ctx context.Context, fence *wire.Fence, id stri
 
 // Acquire verifies independent custody before even the helper transfer.
 func (s *OwnerService) Acquire(ctx context.Context, fence *wire.Fence, id string) error {
+	// The shared activity lock is held through the held check and the start of
+	// custody, so an exclusion cannot be published between them. A root that
+	// does not exist holds no exclusion yet.
+	lock, err := lockActivity(s.busy.root, false)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return errors.Join(ErrActivityRefused, err)
+	default:
+		defer func() { _ = lock.Close() }()
+	}
 	// A held activity exclusion in this root admits no competing custody. Its
 	// exact lease is the only way to end it.
 	if held, err := activityExclusionHeld(s.busy.root); err != nil || held {
