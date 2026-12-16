@@ -19,7 +19,9 @@ import (
 // fields. In particular, a tool in the runtime closure is not permission to
 // disclose it to a job.
 type localDeployment struct {
-	artifacts  []fleet.Artifact
+	artifacts []fleet.Artifact
+	// Reviewed is the released rule's reviewed ceiling for the selection, nil for ordinary or legacy rules.
+	Reviewed   []ft.ReviewedOutput
 	Local      fi.LocalPolicy
 	Resolution fleet.Resolution
 	Origin     fleet.Observation
@@ -275,11 +277,12 @@ func (s sitePublication) projection(
 	return fi.SiteWork{
 		Deployment: record.Policy, BuildLimits: limits,
 		Job: fi.Job{Binding: binding}, BuildBinding: evidence.BindingSHA256,
-		Origin:     project.Origin,
-		Resolution: local.Resolution,
-		Local:      local.Local,
-		Candidate:  candidate,
-		Endpoint:   endpoint,
+		Origin:          project.Origin,
+		Resolution:      local.Resolution,
+		Local:           local.Local,
+		Candidate:       candidate,
+		Endpoint:        endpoint,
+		ReviewedOutputs: local.Reviewed,
 	}, nil
 }
 

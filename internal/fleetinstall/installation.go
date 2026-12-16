@@ -288,6 +288,9 @@ type SiteWork struct {
 	Local        LocalPolicy
 	Candidate    fleet.Candidate
 	Endpoint     fleettransport.Endpoint
+	// ReviewedOutputs is the released rule's reviewed ceiling for this selection. Nil is ordinary work. It only
+	// restricts a reviewed binding and never grants permission.
+	ReviewedOutputs []fleettransport.ReviewedOutput
 }
 
 type siteGrantKey struct{}
@@ -392,6 +395,7 @@ func (site SiteWork) grantedPolicy(work Work, grant fleettransport.Grant) (fleet
 		// common directory. The owner cannot recompute it from logical paths.
 		policy.Tool.Project = work.Binding.Selection.Repository
 	}
+	policy.ReviewedOutputs = slices.Clone(site.ReviewedOutputs)
 	if toolErr := work.localTools(grant, &policy); toolErr != nil {
 		return fleettransport.Policy{}, toolErr
 	}

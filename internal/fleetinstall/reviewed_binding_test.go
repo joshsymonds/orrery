@@ -124,6 +124,27 @@ func tamperedCopy(b *ft.ReviewedBinding) *ft.ReviewedBinding {
 	return &c
 }
 
+// releasedCeiling is the released rule's reviewed mapping for the fixture selection, written out as its own literal.
+// It is deliberately not copied from the approval's binding: the ceiling is the independent side that bounds it.
+func releasedCeiling() []ft.ReviewedOutput {
+	return []ft.ReviewedOutput{
+		{
+			Path:     "report",
+			Required: true,
+			Delivery: wire.Delivery_DELIVERY_RETURN,
+			Private:  "members/report",
+			MaxBytes: 128,
+		},
+		{
+			Path:     "dump",
+			Required: true,
+			Delivery: wire.Delivery_DELIVERY_RETURN,
+			Private:  "result.json",
+			MaxBytes: 128,
+		},
+	}
+}
+
 func TestFleetR9_ReviewedBindingAuthority(t *testing.T) {
 	rig := bindingFixture(t)
 	cmd := rig.selection.Command
@@ -131,6 +152,7 @@ func TestFleetR9_ReviewedBindingAuthority(t *testing.T) {
 	base := ft.Access{
 		ReleaseCommit: strings.Repeat("9", 40),
 		Candidate:     fleet.Candidate{Destination: cmd.Installation.Destination},
+		Policy:        ft.Policy{ReviewedOutputs: releasedCeiling()},
 	}
 	sources := func(approved *fi.ReviewedApproval) fi.ReviewedSources {
 		return fi.ReviewedSources{
@@ -263,6 +285,41 @@ func TestFleetR9_ReviewedBindingAuthority(t *testing.T) {
 			if err == nil || access.Reviewed != nil || access.Policy.Reviewed != nil ||
 				access.Policy.ReviewedPermission != nil {
 				t.Fatalf("%s tamper accepted: %v", name, err)
+			}
+			// The released ceiling is present here, so the refusal must come from the binding itself.
+			if !strings.Contains(err.Error(), "authorize reviewed binding") {
+				t.Fatalf("%s tamper refused for another reason than the binding: %v", name, err)
+			}
+		}
+	})
+
+	t.Run("absent-released-ceiling-refused", func(t *testing.T) {
+		// The same otherwise-valid approval, with no released ceiling in the access policy.
+		unceiled := base
+		unceiled.Policy.ReviewedOutputs = nil
+		access, err := sources(full).Apply(t.Context(), rig.grant, route, unceiled)
+		if !errors.Is(err, fi.ErrApprovalAbsent) || access.Reviewed != nil || access.Policy.Reviewed != nil ||
+			access.Policy.ReviewedPermission != nil {
+			t.Fatalf("binding accepted without a released ceiling: %v", err)
+		}
+	})
+
+	t.Run("changed-released-ceiling-refused", func(t *testing.T) {
+		// The same otherwise-valid approval, against a released rule that differs from it in one fact each.
+		changes := map[string]func([]ft.ReviewedOutput){
+			"narrower-bytes": func(c []ft.ReviewedOutput) { c[1].MaxBytes = 64 },
+			"moved-private":  func(c []ft.ReviewedOutput) { c[0].Private = "members/other-report" },
+			"required-flag":  func(c []ft.ReviewedOutput) { c[1].Required = false },
+		}
+		for name, mutate := range changes {
+			ceiling := releasedCeiling()
+			mutate(ceiling)
+			changed := base
+			changed.Policy.ReviewedOutputs = ceiling
+			access, err := sources(full).Apply(t.Context(), rig.grant, route, changed)
+			if err == nil || !strings.Contains(err.Error(), "beyond released ceiling") ||
+				access.Reviewed != nil || access.Policy.Reviewed != nil || access.Policy.ReviewedPermission != nil {
+				t.Fatalf("%s: binding accepted beyond the changed ceiling: %v", name, err)
 			}
 		}
 	})
