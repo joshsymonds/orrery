@@ -504,6 +504,15 @@ func (exchange *projectExchange) reportedGaps(gaps []string) []string {
 	return slices.Delete(slices.Clone(gaps), i, i+1)
 }
 
+// errExpectedMemberMissing marks a reserved member that the reviewed project has no expectation for.
+var errExpectedMemberMissing = errors.New("expected member missing")
+
+// missingExpectedMember is the refusal of a selected member that the reviewed project does not expect. It wraps
+// ErrInvalid, so every caller that matches the general refusal still does.
+func missingExpectedMember(member string) error {
+	return fmt.Errorf("%w: %s: %w", errExpectedMemberMissing, member, proof.ErrInvalid)
+}
+
 // Check is the ProofRecipe passed to NewProofCoordinator alongside project as resolver.
 func (project *ProjectRecipes) Check(
 	ctx context.Context,
@@ -523,7 +532,17 @@ func (project *ProjectRecipes) Check(
 		exchange.req.Expected,
 		func(item proof.RecipeExpected) bool { return !slices.Contains(selected, item.Member) },
 	)
-	if len(selected) == 0 || len(exchange.req.Expected) != len(selected) {
+	if len(selected) == 0 {
+		return ProofCheck{}, proof.ErrInvalid
+	}
+	// Rediscovery has matched the reserved inputs exactly, so a selected member without an expectation is a
+	// measured fact about the reviewed project, not a stale request.
+	for _, member := range selected {
+		if !slices.ContainsFunc(exchange.req.Expected, func(item proof.RecipeExpected) bool { return item.Member == member }) {
+			return ProofCheck{}, missingExpectedMember(member)
+		}
+	}
+	if len(exchange.req.Expected) != len(selected) {
 		return ProofCheck{}, proof.ErrInvalid
 	}
 	exchange.req.AttemptID = proofCaptureID(auth, work)
