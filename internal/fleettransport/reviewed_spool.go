@@ -78,7 +78,7 @@ func (s *reviewedSink) Close() error {
 
 // finishReviewed makes the result durable, verifies every output with the
 // approved layout and limits, and seals their digests before returning.
-func finishReviewed(installed Installed, binding *ReviewedBinding, sink *reviewedSink) (map[string][]byte, error) {
+func finishReviewed(installed Installed, binding *ReviewedBinding, sink *reviewedSink, secrets [][]byte) (map[string][]byte, error) {
 	result, err := sink.result()
 	if err != nil {
 		return nil, errReturn
@@ -86,7 +86,7 @@ func finishReviewed(installed Installed, binding *ReviewedBinding, sink *reviewe
 	if err = sink.file.Sync(); err != nil {
 		return nil, errReturn
 	}
-	files, err := collectReviewed(installed, binding, result, nil)
+	files, err := collectReviewed(installed, binding, result, secrets)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +98,7 @@ func finishReviewed(installed Installed, binding *ReviewedBinding, sink *reviewe
 
 // reopenReviewed verifies a sealed sink without any launch. Missing, unsealed,
 // or mismatched outputs are refused, never reconstructed.
-func reopenReviewed(installed Installed, binding *ReviewedBinding, dir string) (map[string][]byte, error) {
+func reopenReviewed(installed Installed, binding *ReviewedBinding, dir string, secrets [][]byte) (map[string][]byte, error) {
 	seal, err := readReviewedSeal(dir)
 	if err != nil {
 		return nil, err
@@ -107,7 +107,7 @@ func reopenReviewed(installed Installed, binding *ReviewedBinding, dir string) (
 	if err != nil {
 		return nil, errReturn
 	}
-	files, err := collectReviewed(installed, binding, result, nil)
+	files, err := collectReviewed(installed, binding, result, secrets)
 	if err != nil {
 		return nil, err
 	}

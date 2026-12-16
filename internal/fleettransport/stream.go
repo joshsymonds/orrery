@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io"
 	"math"
 	"os"
 	"regexp"
@@ -234,6 +236,7 @@ type guardedSpool struct {
 	dumpBytes    []byte
 	dumpOverflow bool
 	dumpArmed    bool
+	reviewed     *reviewedState
 }
 
 // Some runtimes produce a named report on QUIT, others write a stack to
@@ -294,11 +297,20 @@ func (s *guardedSpool) includeDump(files map[string][]byte) {
 }
 
 func (destinationEgress) Open(ctx context.Context, workspace Workspace, root string) (Spool, error) {
+	if err := authorizeReviewed(workspace.Plan, workspace.Policy); err != nil {
+		return nil, err
+	}
 	set, err := openReturn(ctx, root, workspace.Plan, workspace.Policy)
 	if err != nil {
 		return nil, err
 	}
-	return &guardedSpool{returnSet: set, workspace: workspace.Root}, nil
+	spool := &guardedSpool{returnSet: set, workspace: workspace.Root}
+	if workspace.Policy.Reviewed != nil {
+		if spool.reviewed, err = openReviewedSpool(set, root, workspace); err != nil {
+			return nil, errors.Join(err, set.Close())
+		}
+	}
+	return spool, nil
 }
 
 type spoolWriter struct {
@@ -331,9 +343,26 @@ func (w spoolWriter) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
+// Close releases the private sink before the receipt store, so no reviewed
+// write can land after the attempt is closed.
+func (s *guardedSpool) Close() error {
+	s.mu.Lock()
+	var sinkErr error
+	if s.reviewed != nil && s.reviewed.sink != nil {
+		sinkErr = s.reviewed.sink.Close()
+		s.reviewed.sink = nil
+	}
+	s.mu.Unlock()
+	return errors.Join(sinkErr, s.returnSet.Close())
+}
+
 func (s *guardedSpool) Streams() Streams {
+	var stdout io.Writer = spoolWriter{s, s.channels[0]}
+	if s.reviewed != nil {
+		stdout = reviewedWriter{s}
+	}
 	return Streams{
-		Stdout:     spoolWriter{s, s.channels[0]},
+		Stdout:     stdout,
 		Stderr:     spoolWriter{s, s.channels[1]},
 		Diagnostic: spoolWriter{s, s.channels[2]},
 		Pulse: func(ctx context.Context, sample *fleetv1.FleetReadings) error {
@@ -457,11 +486,18 @@ func (s *guardedSpool) Finish(
 		Stderr:              blobs[1],
 		Diagnostic:          blobs[2],
 	}
-	files, err := s.inspect(ctx, installed.Reports)
+	var files map[string][]byte
+	if s.reviewed != nil {
+		files, err = s.reviewedFiles(installed)
+	} else {
+		files, err = s.inspect(ctx, installed.Reports)
+		if err == nil {
+			s.includeDump(files)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
-	s.includeDump(files)
 	if stageFilesErr := s.stageFiles(files, receipt); stageFilesErr != nil {
 		return nil, stageFilesErr
 	}
