@@ -443,11 +443,27 @@ func (s *subscription) snapshot(
 	return status, terminal, err
 }
 
+// liveSnapshot is the status read of a live follow; see Destination.inspectLoaded.
+func (s *subscription) liveSnapshot(
+	ctx context.Context,
+	req *wire.Frame,
+) (status *wire.Status, terminal *wire.Frame, err error) {
+	err = s.Destination.inspectLoaded(ctx, req, func(frame *wire.Frame) error {
+		if frame.GetStatus() != nil {
+			status = frame.GetStatus()
+		} else {
+			terminal = frame
+		}
+		return nil
+	})
+	return status, terminal, err
+}
+
 func (s *subscription) Handle(ctx context.Context, req *wire.Frame, send func(*wire.Frame) error) error {
 	if cursor := req.GetResume(); cursor != nil {
 		if s.live {
 			s.live = false
-			return s.follow(ctx, req.Fence, cursor, send)
+			return s.followLive(ctx, req.Fence, cursor, send)
 		}
 		return s.replay(ctx, req.Fence, cursor, false, send)
 	}
@@ -497,6 +513,27 @@ func (s *subscription) follow(
 	cursor *wire.Cursor,
 	send func(*wire.Frame) error,
 ) error {
+	return s.track(ctx, fence, cursor, send, s.snapshot)
+}
+
+// followLive follows an attempt live. Its status is read only from a loaded
+// attempt, so a live follow never reopens, restores or takes custody of one.
+func (s *subscription) followLive(
+	ctx context.Context,
+	fence *wire.Fence,
+	cursor *wire.Cursor,
+	send func(*wire.Frame) error,
+) error {
+	return s.track(ctx, fence, cursor, send, s.liveSnapshot)
+}
+
+func (s *subscription) track(
+	ctx context.Context,
+	fence *wire.Fence,
+	cursor *wire.Cursor,
+	send func(*wire.Frame) error,
+	read func(context.Context, *wire.Frame) (*wire.Status, *wire.Frame, error),
+) error {
 	reply := workerReply{fence, send}
 	inspect := &wire.Frame{
 		Version:   ProtocolVersion,
@@ -506,7 +543,7 @@ func (s *subscription) follow(
 	var previous wire.Phase
 	for {
 		changed := s.changes.watch()
-		status, terminal, err := s.snapshot(ctx, inspect)
+		status, terminal, err := read(ctx, inspect)
 		if err != nil {
 			return err
 		}
