@@ -315,6 +315,27 @@ function Diagram({ text, source }: { text: string; source: ComponentChildren }) 
   );
 }
 
+// Electron denies the async clipboard permission. A user-initiated Copy command
+// can still supply plain text through the synchronous copy event. No clipboard
+// reads, hidden textareas, or changes to the user's selection are needed.
+function copyCommand(text: string): boolean {
+  let supplied = false;
+  const supply = (event: ClipboardEvent) => {
+    if (!event.clipboardData) return;
+    event.clipboardData.setData("text/plain", text);
+    event.preventDefault();
+    supplied = true;
+  };
+  document.addEventListener("copy", supply, {once:true});
+  try {
+    return document.execCommand("copy") && supplied;
+  } catch {
+    return false;
+  } finally {
+    document.removeEventListener("copy", supply);
+  }
+}
+
 export function CopyButton({ text, label }: { text: string; label: string }) {
   const [feedback, setFeedback] = useState("");
   useEffect(() => {
@@ -327,12 +348,13 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
       await window.navigator.clipboard.writeText(text);
       setFeedback("Copied");
     } catch {
-      setFeedback("Copy failed");
+      setFeedback(copyCommand(text) ? "Copied" : "Copy failed");
     }
   }
   return (
     <button class="copy-source" type="button" title={feedback || label} aria-label={feedback || label} onClick={copy}>
       <Icon name={feedback === "Copied" ? "check" : feedback ? "warn" : "clipboard"} />
+      {feedback === "Copy failed" && <span role="status">{feedback}</span>}
     </button>
   );
 }

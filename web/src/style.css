@@ -810,9 +810,14 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
 /* A reply runs the column's whole width, as a tool's line does: the owner reads the chat across the pane, held or not. */
 .reader .reply { display: flow-root; overflow-wrap: anywhere; }
 .copy-source {
-  float: right; display: grid; place-items: center; margin-left: var(--o-space-4);
+  position: relative; float: right; display: grid; place-items: center; margin-left: var(--o-space-4);
   width: var(--o-size-control-desk); height: var(--o-size-control-desk);
   background: transparent; color: var(--o-ink-3); border: 0; border-radius: var(--o-radius-2); cursor: pointer;
+}
+.copy-source [role="status"] {
+  position: absolute; right: 100%; white-space: nowrap; pointer-events: none;
+  background: var(--o-surface-raised); color: var(--o-role-bad); font: var(--o-type-small);
+  padding: var(--o-space-4) var(--o-space-8); border-radius: var(--o-radius-2);
 }
 .copy-source:hover, .copy-source:focus-visible { color: var(--o-ink-1); background: var(--o-surface-raised); }
 @media (max-width: 759px) {
