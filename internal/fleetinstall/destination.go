@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 
 	"google.golang.org/protobuf/proto"
 
@@ -108,7 +109,12 @@ func (w WorkerInstallation) Recover(ctx context.Context) (Destination, error) {
 	}
 	service, err := fleettransport.StartOwner(
 		ctx,
-		fleettransport.WorkerConfig{Spot: w.spot, PrivateRoot: w.Root, Authority: &auth},
+		fleettransport.WorkerConfig{
+			Spot:        w.spot,
+			PrivateRoot: w.Root,
+			Authority:   &auth,
+			Proof:       w.activityProof(ctx, controller, host, auth),
+		},
 		host,
 		pins,
 	)
@@ -117,6 +123,72 @@ func (w WorkerInstallation) Recover(ctx context.Context) (Destination, error) {
 	}
 	owner := &channel{service, binding{w.Probe, host}, auth.Continuity}
 	return Destination{Authority: auth, Installed: w.Installed, Owner: owner}, nil
+}
+
+// activityProof is the exclusion proof for a spot-bound worker. It exists only
+// for a spot site whose binding names this host, and it reads the checked
+// evidence for the binding's exact fence only while the same controller holds
+// and the host keeps its identity, both before and after the read. A proof that
+// is incomplete or differs from the one already read for its key is refused.
+// Fixed workers, ordinary sites and missing authority get no intent.
+func (w WorkerInstallation) activityProof(
+	ctx context.Context,
+	controller, host fleet.Authority,
+	auth fleettransport.DestinationAuthority,
+) fleettransport.ProofIntent {
+	_, spot := auth.Site.(spotSite)
+	if !spot || w.spot == nil || w.spot.Fence == nil || auth.Evidence == nil ||
+		!fleetinventory.SameBinding(host, w.spot.Worker) {
+		return nil
+	}
+	evidence := w.boundEvidence(ctx, controller, host, auth.Evidence)
+	return consistentProof(fleettransport.ProofFromEvidence(evidence))
+}
+
+// boundEvidence reads the checked evidence only for the binding's exact fence
+// and key, and only while the same controller and host identity hold both
+// before and after the read.
+func (w WorkerInstallation) boundEvidence(
+	ctx context.Context,
+	controller, host fleet.Authority,
+	evidence fleettransport.EvidenceSource,
+) fleettransport.EvidenceSource {
+	fence := w.spot.Fence
+	same := w.continuity(ctx, controller)
+	current := func(call context.Context) bool {
+		now, _, err := w.Installed(call)
+		return err == nil && same() && fleetinventory.SameBinding(host, now)
+	}
+	return func(call context.Context, key fleettransport.Key) (fleettransport.OwnerEvidence, error) {
+		if !current(call) || key.RequestID != fence.GetRequestId() || key.AttemptID != fence.GetAttemptId() {
+			return fleettransport.OwnerEvidence{}, fleettransport.ErrActivityRefused
+		}
+		read, err := evidence(call, key)
+		if err != nil || !current(call) || !proto.Equal(read.Intent.Plan.Fence, fence) {
+			return fleettransport.OwnerEvidence{}, fleettransport.ErrActivityRefused
+		}
+		return read, nil
+	}
+}
+
+// consistentProof refuses a proof that differs from the one already read for
+// the same attempt, so a changed approval never replaces an earlier reading.
+func consistentProof(read fleettransport.ProofIntent) fleettransport.ProofIntent {
+	var mu sync.Mutex
+	seen := map[fleettransport.Key]fleettransport.ActivityProof{}
+	return func(call context.Context, key fleettransport.Key) (fleettransport.ActivityProof, error) {
+		proof, err := read(call, key)
+		if err != nil {
+			return fleettransport.ActivityProof{}, fleettransport.ErrActivityRefused
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if prior, known := seen[key]; known && prior != proof {
+			return fleettransport.ActivityProof{}, fleettransport.ErrActivityRefused
+		}
+		seen[key] = proof
+		return proof, nil
+	}
 }
 
 func (w WorkerInstallation) continuity(ctx context.Context, controller fleet.Authority) func() bool {
