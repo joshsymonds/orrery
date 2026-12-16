@@ -1156,6 +1156,33 @@ phase barriers. Never treat a barrier, clock reading or timeout as proof of prog
 - Composition: origin's proof store supplies `ReviewedPorts` through `FleetAdapters.Reviewed`, and sets `gateRun.reviewed`
   for reviewed proof work. The pre-main base has no reviewed producer, so reviewed refusal is exercised by tests alone.
 
+### Reviewed material layout and ownership
+
+- The wire carries only `ReviewedExchange`: the source blob, the request blob, the approved outputs and the transfer
+  commitment, through the existing manifest digest and chunk protocol. Nothing new is serialized. An absent exchange is
+  a legacy manifest and unchanged.
+- The source is a canonical JSON tree: a reviewed revision and regular files in strictly ascending path order, each with
+  mode, digest and size. The request blob is the deterministic protobuf of the exact `FleetRequest`. The transfer
+  commitment hashes only the version, both blobs and the approved outputs. Candidate, proof, deployment and tool never
+  enter it.
+- The origin owns the reviewed source, the approved request and the private approval projection (`ReviewedScope`,
+  `orrery-reviewed-scope/1`). The projection holds digests, logical identities, the reviewed and candidate revisions as
+  separate commits, the proof and deployment generations, the closure and the approved output paths. It holds no raw
+  request bytes, local paths, secrets or callbacks. Its command is the ordinary authenticated scope.
+- Each destination derives its own projection and permission. `ReviewedScopeVerifier` accepts bytes only when they equal
+  its independent derivation. `VerifiedReviewedScope.Permission` refuses any transfer transcript other than the one
+  approved. The `ReviewedPermission` (transfer, proof, deployment, tool) is produced locally and never trusted from the
+  peer.
+- The destination owns the installed layout. `Installed.Reports` is the reporter root. `ReviewedLayout` names a result
+  file and a member directory beneath it, and must not overlap. Each approved output maps to a private member inside the
+  layout. Only the approved output paths leave the destination.
+- The binding gate is `Authorize`: a complete binding, a grant request byte-identical to the approved request, a fence
+  naming the approved request and attempt, and a permission that matches. Any failure refuses before a blob is read or a
+  launch is attempted. `ReadReviewedBlob` verifies size and digest before any byte is used.
+- Zero values are ordinary work. `Execution.Reviewed`, `Access.Reviewed` and `Installed.Reviewed` are nil for ordinary
+  work, and `PermitReviewed` and `CheckReviewedInstall` return nil for it. A nil permitter, a nil permission or an
+  incomplete binding never authorizes anything. Production execution is left to the consumers that own the launch.
+
 ## Private service installation
 
 The daemon receives authorized host and repository bindings, installed component pins, an authenticated source
