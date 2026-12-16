@@ -106,7 +106,8 @@ func (r releaseReader) shipped(ctx context.Context, project fleetinstall.Project
 			continue
 		}
 		for _, pin := range agreement.Shipments {
-			if pin.Commit == commit && pin.Repository == project.Repository && r.Store.VerifyFleetRelease(ctx, pin) == nil {
+			if pin.Commit == commit && pin.Repository == project.Repository &&
+				r.Store.VerifyFleetRelease(ctx, pin) == nil {
 				return true
 			}
 		}

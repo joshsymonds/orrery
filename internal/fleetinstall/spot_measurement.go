@@ -81,12 +81,14 @@ func PremeasureRead(
 		!bound.Identity.Valid() || !bound.Pin.Binds(bound.Identity) {
 		return nil, errSpot
 	}
-	origin := &fleettransport.OriginSSH{Open: func(ctx context.Context, req fleettransport.SSHRequest) (io.ReadWriteCloser, error) {
-		if req.Host != login || req.Key != bound.Pin.Key || req.Session != "" {
-			return nil, errSpot
-		}
-		return open(ctx, req)
-	}}
+	origin := &fleettransport.OriginSSH{
+		Open: func(ctx context.Context, req fleettransport.SSHRequest) (io.ReadWriteCloser, error) {
+			if req.Host != login || req.Key != bound.Pin.Key || req.Session != "" {
+				return nil, errSpot
+			}
+			return open(ctx, req)
+		},
+	}
 	key, err := bound.KeyFile(root, origin)
 	if err != nil {
 		return nil, err

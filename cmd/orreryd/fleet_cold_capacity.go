@@ -95,7 +95,10 @@ func (b coldBinding) derive(history fleet.CapacityHistory) (coldJournalState, er
 // guestIdentity names the guest in the slot's target. It is complete only when
 // every field of the exact identity is present, so a partial target is never
 // used as a destination or a measurement key.
-func guestIdentity(slot fleetinstall.PremeasureIdentity, target fleet.CapacityIdentity) (fleetinstall.PremeasureIdentity, bool) {
+func guestIdentity(
+	slot fleetinstall.PremeasureIdentity,
+	target fleet.CapacityIdentity,
+) (fleetinstall.PremeasureIdentity, bool) {
 	id := slot
 	id.Generation = target.Generation
 	id.LaunchOperation = target.LaunchID
@@ -180,7 +183,11 @@ func coldVerifiedGuest(history fleet.CapacityHistory, head fleet.CapacitySnapsho
 // guest's own instance, which the store keeps as external until ownership is
 // verified. Only an unbound target can be matched this way: the instance is the
 // one the launcher observation names, and reading it grants no work.
-func unboundInstance(reservation fleet.CapacityReservation, obs *fleet.CapacityObservation, target fleet.CapacityIdentity) bool {
+func unboundInstance(
+	reservation fleet.CapacityReservation,
+	obs *fleet.CapacityObservation,
+	target fleet.CapacityIdentity,
+) bool {
 	return target.ProviderID != "" && reservation.State == "external" &&
 		reservation.Name == target.ProviderID && reservation.Class == obs.Provider.Class
 }

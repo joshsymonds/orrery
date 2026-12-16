@@ -630,11 +630,28 @@ func pendingGuest(readings ...coldOrigin) *measuredSpot {
 	return &measuredSpot{
 		revision: 7,
 		head: fleet.CapacitySnapshot{
-			Slot: "slot", Revision: 7, Class: "gates", Launcher: "launcher",
-			Target:  fleet.CapacityIdentity{Generation: 1, LaunchID: "op1", Name: "route"},
-			Pending: &fleet.CapacityOperation{Slot: "slot", Class: "gates", Launcher: "launcher", OperationID: "op1", Action: fleet.CapacityLaunch},
+			Slot:     "slot",
+			Revision: 7,
+			Class:    "gates",
+			Launcher: "launcher",
+			Target:   fleet.CapacityIdentity{Generation: 1, LaunchID: "op1", Name: "route"},
+			Pending: &fleet.CapacityOperation{
+				Slot:        "slot",
+				Class:       "gates",
+				Launcher:    "launcher",
+				OperationID: "op1",
+				Action:      fleet.CapacityLaunch,
+			},
 		},
-		box: spotBox{Region: "us-west-2", Name: "route", Instance: "i-1", Token: "tok", State: "running", Market: "spot", Price: "1.5"},
+		box: spotBox{
+			Region:   "us-west-2",
+			Name:     "route",
+			Instance: "i-1",
+			Token:    "tok",
+			State:    "running",
+			Market:   "spot",
+			Price:    "1.5",
+		},
 		operation: spotRecord{Operation: "op1", Action: "launch", Events: []spotEvent{
 			{phaseIssuing, "us-west-2", "route", "", "tok"},
 			{phaseLaunched, "us-west-2", "route", "i-1", "tok"},
@@ -646,13 +663,18 @@ func pendingGuest(readings ...coldOrigin) *measuredSpot {
 
 func (m *measuredSpot) authority(now time.Time) spotAuthority {
 	return spotAuthority{
-		Host: m, Now: func() time.Time { return now }, Journal: m,
-		spotSource: spotSource{Class: hosts.Class{Name: "gates", Launcher: "launcher", Launch: []string{"adapter"}}, MaxAge: time.Minute},
-		slot:       "slot",
-		budget:     10,
-		inventory:  spotWorkerInventory{},
-		measure:    m.measure,
-		workers:    m.worker,
+		Host:    m,
+		Now:     func() time.Time { return now },
+		Journal: m,
+		spotSource: spotSource{
+			Class:  hosts.Class{Name: "gates", Launcher: "launcher", Launch: []string{"adapter"}},
+			MaxAge: time.Minute,
+		},
+		slot:      "slot",
+		budget:    10,
+		inventory: spotWorkerInventory{},
+		measure:   m.measure,
+		workers:   m.worker,
 	}
 }
 
@@ -689,8 +711,11 @@ func TestFleetWarden_PendingGuestMeasuredBeforeBinding(t *testing.T) {
 		probes   int
 	}{
 		"measurement-refused": {readings: nil, probes: 1},
-		"boot-changed": {readings: []coldOrigin{good, {Machine: machine, KernelBoot: "99999999-2222-3333-4444-555555555555",
-			Incarnation: "us-west-2/i-1"}}, probes: 2},
+		"boot-changed": {
+			readings: []coldOrigin{good, {Machine: machine, KernelBoot: "99999999-2222-3333-4444-555555555555",
+				Incarnation: "us-west-2/i-1"}},
+			probes: 2,
+		},
 		"incarnation-mismatch": {readings: []coldOrigin{{Machine: machine, KernelBoot: boot,
 			Incarnation: "us-west-2/other"}}, probes: 1},
 		"journal-moved": {readings: []coldOrigin{good, good},

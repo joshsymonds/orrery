@@ -170,7 +170,11 @@ func coldR9Rule(c *fleet.CapacityCommit, action fleet.CapacityAction) {
 
 // coldR9Facts is the provider observation a commit carries. It is authenticated
 // at the commit's own recorded time, so the store's corroboration accepts it.
-func coldR9Facts(c fleet.CapacityCommit, target fleet.CapacityIdentity, presence fleet.CapacityPresence) *fleet.CapacityObservation {
+func coldR9Facts(
+	c fleet.CapacityCommit,
+	target fleet.CapacityIdentity,
+	presence fleet.CapacityPresence,
+) *fleet.CapacityObservation {
 	head := c.Entry.After
 	budget := 5.0
 	obs := &fleet.CapacityObservation{
@@ -274,7 +278,13 @@ func coldR9Ports(t *testing.T, st *store.Store, remote *coldR9Remote, ev *coldR9
 
 // assertHeld checks the protection that every held state must show: protected,
 // no remote read, and no installation handoff.
-func assertHeld(t *testing.T, ports coldPorts, want fleetinstall.PremeasureIdentity, remote *coldR9Remote, ev *coldR9Events) {
+func assertHeld(
+	t *testing.T,
+	ports coldPorts,
+	want fleetinstall.PremeasureIdentity,
+	remote *coldR9Remote,
+	ev *coldR9Events,
+) {
 	t.Helper()
 	reading, err := ports.Measure(t.Context(), want)
 	if err != nil || reading.Disposition != coldProtected {
@@ -447,7 +457,12 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 		coldR9Commit(t, st, "launch-1", coldR9Launch)
 		coldR9Commit(t, st, "present-1", coldR9Present)
 		base := coldR9Head(t, st)
-		if d, err := coldR9DeriveHold(t, base, fleet.CapacityOccupancy{Complete: true}); err != nil || d.head.Hold != coldNoHold {
+		if d, err := coldR9DeriveHold(
+			t,
+			base,
+			fleet.CapacityOccupancy{Complete: true},
+		); err != nil ||
+			d.head.Hold != coldNoHold {
 			t.Fatalf("fixture not measurable: hold %v err %v", d.head.Hold, err)
 		}
 		doubts := map[string]func(*fleet.CapacitySnapshot, *fleet.CapacityOccupancy){
@@ -641,13 +656,40 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 		binding := coldBinding{Slot: coldR9Slot, Class: coldR9Class, Launcher: coldR9Launcher}
 		ev := &coldR9Events{}
 		remote := &coldR9Remote{}
-		if _, err := newColdCapacityPorts(nil, binding, remote.remote(), time.Now, ev.handoff()); !errors.Is(err, errColdPort) {
+		if _, err := newColdCapacityPorts(
+			nil,
+			binding,
+			remote.remote(),
+			time.Now,
+			ev.handoff(),
+		); !errors.Is(
+			err,
+			errColdPort,
+		) {
 			t.Fatalf("nil journal accepted: %v", err)
 		}
-		if _, err := newColdCapacityPorts(st, binding, coldRemote{Origin: remote.remote().Origin}, time.Now, ev.handoff()); !errors.Is(err, errColdPort) {
+		if _, err := newColdCapacityPorts(
+			st,
+			binding,
+			coldRemote{Origin: remote.remote().Origin},
+			time.Now,
+			ev.handoff(),
+		); !errors.Is(
+			err,
+			errColdPort,
+		) {
 			t.Fatalf("absent pin accepted: %v", err)
 		}
-		if _, err := newColdCapacityPorts(st, coldBinding{Class: coldR9Class}, remote.remote(), time.Now, ev.handoff()); !errors.Is(err, errColdPort) {
+		if _, err := newColdCapacityPorts(
+			st,
+			coldBinding{Class: coldR9Class},
+			remote.remote(),
+			time.Now,
+			ev.handoff(),
+		); !errors.Is(
+			err,
+			errColdPort,
+		) {
 			t.Fatalf("unnamed slot accepted: %v", err)
 		}
 	})
@@ -663,7 +705,14 @@ func TestFleetR9_ColdCapacity(t *testing.T) {
 		absent := base
 		absent.Target.Machine = nil
 		absent.Fenced = nil
-		absent.Observation = coldR9Facts(fleet.CapacityCommit{ExpectedRevision: base.Revision, Entry: fleet.CapacityEntry{Recorded: coldR9Epoch, After: absent}}, absent.Target, fleet.CapacityAbsent)
+		absent.Observation = coldR9Facts(
+			fleet.CapacityCommit{
+				ExpectedRevision: base.Revision,
+				Entry:            fleet.CapacityEntry{Recorded: coldR9Epoch, After: absent},
+			},
+			absent.Target,
+			fleet.CapacityAbsent,
+		)
 		history := fleet.CapacityHistory{Slot: coldR9Slot, Occupancy: fleet.CapacityOccupancy{Complete: true}}
 		if !coldProvablyVacant(history, absent) {
 			t.Fatal("proven empty slot not vacant")

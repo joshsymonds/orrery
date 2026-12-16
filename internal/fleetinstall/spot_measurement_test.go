@@ -95,8 +95,15 @@ func (r premeasureRig) requestJSON(t *testing.T, id fleetinstall.PremeasureIdent
 	t.Helper()
 	return fmt.Sprintf(
 		`{"Slot":%q,"Class":%q,"Launcher":%q,"JournalRevision":%d,"Generation":%d,"LaunchOperation":%q,"Region":%q,"Instance":%q,"Name":%q}`,
-		id.Slot, id.Class, id.Launcher, id.JournalRevision, id.Generation, id.LaunchOperation,
-		id.Region, id.Instance, id.Name,
+		id.Slot,
+		id.Class,
+		id.Launcher,
+		id.JournalRevision,
+		id.Generation,
+		id.LaunchOperation,
+		id.Region,
+		id.Instance,
+		id.Name,
 	)
 }
 

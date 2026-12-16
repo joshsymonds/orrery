@@ -372,7 +372,8 @@ func (a spotAuthority) measureWorker(
 // the one correlated guest. A probe is evidence only for that unchanged guest.
 func (a spotAuthority) stillLaunched(ctx context.Context, head fleet.CapacitySnapshot, id string, box spotBox) bool {
 	history, err := a.Journal.ReadCapacity(ctx, a.slot)
-	if err != nil || len(history.Entries) == 0 || history.Entries[len(history.Entries)-1].After.Revision != head.Revision {
+	if err != nil || len(history.Entries) == 0 ||
+		history.Entries[len(history.Entries)-1].After.Revision != head.Revision {
 		return false
 	}
 	attempts, covered, err := a.coverage(ctx, head)

@@ -825,7 +825,13 @@ func TestProvisionalLaunchPin(t *testing.T) {
 		Slot: "slot", Class: "spot", Launcher: "launcher", JournalRevision: 1, Generation: 1,
 		LaunchOperation: operation, Region: "west", Instance: "i-p", Name: "worker-p",
 	}
-	target := fleet.CapacityIdentity{LaunchID: operation, Generation: 1, Name: "worker-p", ProviderID: "i-p", Region: "west"}
+	target := fleet.CapacityIdentity{
+		LaunchID:   operation,
+		Generation: 1,
+		Name:       "worker-p",
+		ProviderID: "i-p",
+		Region:     "west",
+	}
 
 	bound, err := fleetinstall.ProvisionalLaunchPin(state, root, id)
 	custodyOK(t, err)

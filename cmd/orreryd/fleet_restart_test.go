@@ -43,13 +43,24 @@ func TestFleetR9_DaemonRestart(t *testing.T) {
 		services = awaitControllerSettled(t, services)
 		stagingCheck(t, err)
 		cfg := enginehost.FleetCutoverConfig{StateDir: h.State, Getenv: h.Getenv}
-		cfg.Controller.Broker = grants.Config{Store: h.Store, Host: h.state.Controller, Clock: h.state.Clock, Hosts: map[string]grants.HostProcesses{"desk": peer}}
+		cfg.Controller.Broker = grants.Config{
+			Store: h.Store,
+			Host:  h.state.Controller,
+			Clock: h.state.Clock,
+			Hosts: map[string]grants.HostProcesses{"desk": peer},
+		}
 		stagingCheck(t, services.Configure(ctx, &cfg))
 		daemon := newSessionHost(slog.New(slog.DiscardHandler))
 		daemon.controllerHosts = h.state.Hosts
 		c, err := daemon.OpenFleetRuntime(ctx, cfg, services.Fixed["lab"].Peer)
 		stagingCheck(t, err)
-		if daemon.shellPools() != c.Shell || daemon.pools != c.Managed || daemon.commandRuns != c.Commands || daemon.live != c.Live || daemon.checks != c.Checks || daemon.steps != c.Steps || daemon.warden != c.Watchdog || daemon.fleetWarden != c.Fleet || !enginehost.FleetRuled(daemon.pools) {
+		if daemon.shellPools() != c.Shell || daemon.pools != c.Managed || daemon.commandRuns != c.Commands ||
+			daemon.live != c.Live ||
+			daemon.checks != c.Checks ||
+			daemon.steps != c.Steps ||
+			daemon.warden != c.Watchdog ||
+			daemon.fleetWarden != c.Fleet ||
+			!enginehost.FleetRuled(daemon.pools) {
 			c.Close()
 			t.Fatal("daemon published inconsistent fleet ports")
 		}
@@ -59,20 +70,42 @@ func TestFleetR9_DaemonRestart(t *testing.T) {
 	err := first.shellPools().Hold(ctx, "", "part1")
 	first.fixedController.Close()
 	stagingCheck(t, err)
-	row := store.GrantRow{ID: "existing", Project: "original", Holder: peer.holder, Host: "desk", Granted: h.At, Kind: string(grants.KindNodeCheck), ClientHost: "control", Command: []string{"old-runner"}, Pools: `[{"name":"kit","host":"desk","cap":1,"members":["part2"]}]`, Members: []store.GrantMember{{Pool: "kit", Host: "desk", Member: "part2"}}}
+	row := store.GrantRow{
+		ID:         "existing",
+		Project:    "original",
+		Holder:     peer.holder,
+		Host:       "desk",
+		Granted:    h.At,
+		Kind:       string(grants.KindNodeCheck),
+		ClientHost: "control",
+		Command:    []string{"old-runner"},
+		Pools:      `[{"name":"kit","host":"desk","cap":1,"members":["part2"]}]`,
+		Members:    []store.GrantMember{{Pool: "kit", Host: "desk", Member: "part2"}},
+	}
 	stagingCheck(t, h.Store.AddGrant(ctx, row))
 	second := open()
 	defer second.fixedController.Close()
 	status := second.shellPools().Status()
-	if len(status.Holds) != 1 || status.Holds[0].Member != "part1" || status.Holds[0].Host != h.state.Controller || !status.Holds[0].Since.Equal(h.At) {
+	if len(status.Holds) != 1 || status.Holds[0].Member != "part1" || status.Holds[0].Host != h.state.Controller ||
+		!status.Holds[0].Since.Equal(h.At) {
 		t.Fatalf("lost operator hold %+v", status.Holds)
 	}
 	stagingCheck(t, second.shellPools().Free(ctx, "", "part1"))
 	if len(second.pools.Status().Holds) != 0 {
 		t.Fatal("owner free failed to reach managed broker")
 	}
-	t.Logf("restored operator hold %s on %s, free visible to managed work", status.Holds[0].Member, status.Holds[0].Host)
-	req := grants.Request{GrantID: row.ID, Holder: row.Holder, Host: row.Host, Project: row.Project, Kind: grants.KindNodeCheck}
+	t.Logf(
+		"restored operator hold %s on %s, free visible to managed work",
+		status.Holds[0].Member,
+		status.Holds[0].Host,
+	)
+	req := grants.Request{
+		GrantID: row.ID,
+		Holder:  row.Holder,
+		Host:    row.Host,
+		Project: row.Project,
+		Kind:    grants.KindNodeCheck,
+	}
 	err = second.pools.Acquire(ctx, req, func(grants.Event) error { return errors.New("unexpected delivery") })
 	if !errors.Is(err, grants.ErrNoGrant) {
 		t.Fatal("uncertain owner accepted", err)
@@ -87,7 +120,9 @@ func TestFleetR9_DaemonRestart(t *testing.T) {
 	defer finish()
 	var delivered string
 	err = second.pools.Acquire(life, req, func(event grants.Event) error {
-		if event.Grant == nil || event.Grant.Fleet == nil || !event.Grant.Fleet.Reattached || event.Grant.Fleet.Use.Attempt.AttemptID != "" || !errors.Is(event.Grant.Fleet.BeforeStart(ctx), fleet.ErrRulingsUnavailable) {
+		if event.Grant == nil || event.Grant.Fleet == nil || !event.Grant.Fleet.Reattached ||
+			event.Grant.Fleet.Use.Attempt.AttemptID != "" ||
+			!errors.Is(event.Grant.Fleet.BeforeStart(ctx), fleet.ErrRulingsUnavailable) {
 			return errors.New("legacy reattachment changed ownership")
 		}
 		delivered = event.Grant.ID
@@ -102,7 +137,13 @@ func TestFleetR9_DaemonRestart(t *testing.T) {
 	if len(left) != 0 {
 		t.Fatal("legacy occupancy retained after confirmed finish")
 	}
-	t.Logf("uncertain holder kept %d grant, reattached pinned holder=%s grant=%s remaining=%d", len(rows), row.Holder, delivered, len(left))
+	t.Logf(
+		"uncertain holder kept %d grant, reattached pinned holder=%s grant=%s remaining=%d",
+		len(rows),
+		row.Holder,
+		delivered,
+		len(left),
+	)
 	t.Run("origin", testOriginChannel)
 }
 

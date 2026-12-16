@@ -207,7 +207,8 @@ func TestFleetR9_EquipmentOnly(t *testing.T) {
 			t.Fatalf("origin requests = %d, want exactly the fixed probe", len(f.origin.requests))
 		}
 		req := f.origin.requests[0]
-		if req.Command != premeasureInstallCommand(t) || req.Host != premeasureLogin || req.Key != f.key || req.Session != "" {
+		if req.Command != premeasureInstallCommand(t) || req.Host != premeasureLogin || req.Key != f.key ||
+			req.Session != "" {
 			t.Fatalf("origin request = %+v, want the fixed installation probe on the pinned key", req)
 		}
 	})
@@ -255,7 +256,11 @@ func TestFleetR9_EquipmentOnly(t *testing.T) {
 	t.Run("launcher-key-for-another-host-is-refused", func(t *testing.T) {
 		f := newPremeasureFixture(t)
 		other := premeasureKey(t)
-		if err := os.WriteFile(filepath.Join(f.state, "known_hosts"), []byte("other-spot "+other+"\n"), 0600); err != nil {
+		if err := os.WriteFile(
+			filepath.Join(f.state, "known_hosts"),
+			[]byte("other-spot "+other+"\n"),
+			0600,
+		); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := f.ports(t).Measure(context.Background(), want); err == nil {
@@ -396,7 +401,11 @@ func TestFleetR9_PremeasureOrigins(t *testing.T) {
 		}
 		// A reconnect must not accept a rotated key: the provisional binding names the first one.
 		rotated := premeasureKey(t)
-		if err := os.WriteFile(filepath.Join(f.state, "known_hosts"), []byte(want.Name+" "+rotated+"\n"), 0600); err != nil {
+		if err := os.WriteFile(
+			filepath.Join(f.state, "known_hosts"),
+			[]byte(want.Name+" "+rotated+"\n"),
+			0600,
+		); err != nil {
 			t.Fatal(err)
 		}
 		reading, err := ports.Measure(context.Background(), want)
@@ -492,7 +501,17 @@ func TestGuestMeasureAuthenticatesTheOriginNotTheGuest(t *testing.T) {
 	trusted := true
 	authenticate := func(context.Context, hostexec.Host, fleet.Authority) bool { return trusted }
 	witness := &coldWitness{first: map[fleetinstall.PremeasureIdentity]coldWitnessed{}}
-	measure := guestMeasure(launcher, stateDir, "ec2-user@{name}", root, origin, originHost, authenticate, open, witness)
+	measure := guestMeasure(
+		launcher,
+		stateDir,
+		"ec2-user@{name}",
+		root,
+		origin,
+		originHost,
+		authenticate,
+		open,
+		witness,
+	)
 
 	got, err := measure(t.Context(), want)
 	if err != nil {
@@ -573,7 +592,13 @@ func TestPremeasureReachNeedsRelayAndAuthorizedOrigin(t *testing.T) {
 		if seams == nil || seams.Measure == nil {
 			t.Fatalf("%s: measurement seams missing, want refusal at use", name)
 		}
-		if _, err := seams.Measure(t.Context(), fleetinstall.PremeasureIdentity{}); !errors.Is(err, fleetinstall.ErrApprovalPeer) {
+		if _, err := seams.Measure(
+			t.Context(),
+			fleetinstall.PremeasureIdentity{},
+		); !errors.Is(
+			err,
+			fleetinstall.ErrApprovalPeer,
+		) {
 			t.Fatalf("%s: measure = %v, want refusal before any probe", name, err)
 		}
 	}
