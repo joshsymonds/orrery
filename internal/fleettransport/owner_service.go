@@ -2,6 +2,7 @@ package fleettransport
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 
@@ -305,6 +306,11 @@ func (s *OwnerService) checkBusy(ctx context.Context, fence *wire.Fence, id stri
 
 // Acquire verifies independent custody before even the helper transfer.
 func (s *OwnerService) Acquire(ctx context.Context, fence *wire.Fence, id string) error {
+	// A held activity exclusion in this root admits no competing custody. Its
+	// exact lease is the only way to end it.
+	if held, err := activityExclusionHeld(s.busy.root); err != nil || held {
+		return errors.Join(ErrActivityRefused, err)
+	}
 	prior, err := s.checkBusy(ctx, fence, id)
 	if err != nil {
 		return err

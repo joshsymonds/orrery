@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
@@ -372,4 +373,31 @@ func TestFleetR9_FixedRecovery(t *testing.T) {
 			t.Fatal("accepted stale grant", reads)
 		}
 	})
+}
+
+// A held exclusion is durable in the owner's private root. The real owner
+// refuses competing custody for that root until its exact lease is released.
+func TestFleetR12_ActivityExclusionRefusesCompetingWork(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	kit := makePaper(t)
+	s := installedRun(t, kit, false)
+	s.start(t)
+	ctx := t.Context()
+	fence := s.authorizeLaunch(t).Fence
+	digest, err := messageDigest(fence)
+	s.check(err)
+	id := bootstrapID(digest)
+	root := s.destination.PrivateRoot
+	owner, err := NewActivityOwner(root, s.service.host.BootID, 1,
+		&fixedInventory{view: soleView(activityWant)}, func() time.Time { return activityNow })
+	s.check(err)
+	lease, err := owner.Acquire(ctx, activityWant)
+	s.check(err)
+
+	if err := s.service.Acquire(ctx, fence, id); err == nil || s.service.busy.bootstrapHeld(fence) {
+		t.Fatalf("competing custody admitted under a held exclusion: %v", err)
+	}
+	s.check(owner.Release(ctx, lease))
+	s.check(s.service.Acquire(ctx, fence, id))
+	s.check(s.service.busy.Release(ctx, fence, id))
 }

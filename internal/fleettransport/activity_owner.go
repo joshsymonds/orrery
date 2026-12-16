@@ -254,11 +254,10 @@ func (o *ActivityOwner) Release(_ context.Context, lease ActivityLease) error {
 	return o.syncRoot()
 }
 
-// Holding reports whether any exclusion is durable in this root. Competing
-// work consults it before it is admitted.
-func (o *ActivityOwner) Holding() (bool, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	_, held, err := o.load()
+// activityExclusionHeld reports whether an exclusion is durable in root. Work
+// that competes with a held exclusion is refused from the same custody.
+func activityExclusionHeld(root string) (bool, error) {
+	owner := ActivityOwner{root: root}
+	_, held, err := owner.load()
 	return held, err
 }
