@@ -261,3 +261,23 @@ func TestFleetEvidenceBindsLate(t *testing.T) {
 		t.Fatalf("ask with unbound gatherers = %v, want the unbound refusal", err)
 	}
 }
+
+// TestFleetWardenHasDaemonHome checks that the activated warden is built with the daemon's controller, host resolver,
+// environment and a home under the state directory, so its steps can start. Without a home every warden step is refused.
+func TestFleetWardenHasDaemonHome(t *testing.T) {
+	h := productionFixture(t)
+	cfg, err := fleetCutoverInputs(h.state, fleetStartupRuled(slog.New(slog.DiscardHandler), fleetPorts{}))
+	if err != nil {
+		t.Fatalf("cutover inputs: %v", err)
+	}
+	watch := cfg.Controller.Watchdog
+	if watch.Home == nil {
+		t.Fatal("activated warden has no home, so every warden step would be refused")
+	}
+	if watch.Controller != h.state.Controller {
+		t.Fatalf("warden controller = %q, want the daemon's controller %q", watch.Controller, h.state.Controller)
+	}
+	if watch.Hosts == nil || watch.Getenv == nil {
+		t.Fatalf("warden hosts=%v getenv=%v, want the daemon's host resolver and environment", watch.Hosts != nil, watch.Getenv != nil)
+	}
+}

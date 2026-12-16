@@ -156,6 +156,21 @@ func fleetCutoverInputs(
 	if fi.Missing(cfg.Controller.Driver.Hosts) {
 		cfg.Controller.Driver.Hosts = state.Hosts
 	}
+	// The warden runs its steps on the controller, in a home under the state directory, through the daemon's host resolver
+	// and environment. Without a home each of its steps is refused.
+	watch := &cfg.Controller.Watchdog
+	if fi.Missing(watch.Hosts) {
+		watch.Hosts = state.Hosts
+	}
+	if watch.Controller == "" {
+		watch.Controller = state.Controller
+	}
+	if watch.Getenv == nil {
+		watch.Getenv = state.Getenv
+	}
+	if watch.Home == nil {
+		watch.Home = wardenHome(state.Hosts, state.Controller, filepath.Join(state.StateDir, "warden"))
+	}
 	return cfg, nil
 }
 
