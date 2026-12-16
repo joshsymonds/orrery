@@ -207,30 +207,27 @@ func proofCaptureID(auth proof.RunAuthority, work proof.RunWork) string {
 // Compare the caller's immutable source with the live ownership generation.
 // Owners and retained observations may change while an admission is held.
 func (p *ProofPhysical) live(ctx context.Context, auth proof.RunAuthority, work proof.RunWork) error {
-	works, err := p.Store.Recoverable(ctx, auth)
+	live, err := p.Store.RecoverableRun(ctx, auth, work.Fence)
 	if err != nil {
 		return fmt.Errorf("recover ownership: %w", err)
 	}
-	for _, live := range works {
-		if live.Fence != work.Fence {
-			continue
-		}
-		stored, source := live.Source, work.Source
-		if stored.RequestID != source.RequestID || !proto.Equal(stored.Execution, source.Execution) ||
-			!proto.Equal(
-				stored.Inputs.Receiver,
-				source.Inputs.Receiver,
-			) || !proto.Equal(stored.Inputs.Requested, source.Inputs.Requested) ||
-			!proto.Equal(
-				stored.Inputs.Actual,
-				source.Inputs.Actual,
-			) || !slices.Equal(stored.Inputs.Unknowns, source.Inputs.Unknowns) ||
-			live.Attempt != nil && !proto.Equal(live.Attempt, work.Attempt) {
-			return proof.ErrStale
-		}
-		return nil
+	if live.Fence != work.Fence {
+		return proof.ErrStale
 	}
-	return proof.ErrStale
+	stored, source := live.Source, work.Source
+	if stored.RequestID != source.RequestID || !proto.Equal(stored.Execution, source.Execution) ||
+		!proto.Equal(
+			stored.Inputs.Receiver,
+			source.Inputs.Receiver,
+		) || !proto.Equal(stored.Inputs.Requested, source.Inputs.Requested) ||
+		!proto.Equal(
+			stored.Inputs.Actual,
+			source.Inputs.Actual,
+		) || !slices.Equal(stored.Inputs.Unknowns, source.Inputs.Unknowns) ||
+		live.Attempt != nil && !proto.Equal(live.Attempt, work.Attempt) {
+		return proof.ErrStale
+	}
+	return nil
 }
 
 func validateProofSource(ctx context.Context, auth proof.RunAuthority, work proof.RunWork) error {

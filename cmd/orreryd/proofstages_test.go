@@ -1297,3 +1297,25 @@ func readoptWriter(t *testing.T, steps *enginehost.Steps, id, head string) store
 		return store.StepRow{}
 	}
 }
+
+func TestProofInventoryOwner(t *testing.T) {
+	var reads int
+	load := func(_ context.Context, id string) (store.ChangeRow, error) {
+		reads++
+		return store.ChangeRow{ID: id}, nil
+	}
+	for round := 1; round <= 2; round++ {
+		read := inventoryOwner(load)
+		for range 64 {
+			if row, err := read(t.Context(), "current"); err != nil || row.ID != "current" {
+				t.Fatal(row, err)
+			}
+		}
+		if reads != round {
+			t.Fatalf("inventory %d: %d reads of change", round, reads)
+		}
+		if _, err := read(t.Context(), "foreign"); !errors.Is(err, proof.ErrStale) {
+			t.Fatal("mixed inventory", err)
+		}
+	}
+}

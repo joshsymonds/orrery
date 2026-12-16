@@ -1477,6 +1477,7 @@ func startSessions(
 		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
 		evidence = host.evidence
 		host.installProofStages(st, host.passHosts, getenv)
+		host.proofRuns.Logger = logger
 		close(host.proofReady)
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,

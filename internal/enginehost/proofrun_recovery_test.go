@@ -603,3 +603,20 @@ func TestProofRunRecoveryWriterJoin(t *testing.T) {
 		}
 	})
 }
+
+func (r *proofReplay) RecoverableRun(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	fence proof.Fence,
+) (proof.RunWork, error) {
+	works, err := r.Recoverable(ctx, auth)
+	if err != nil {
+		return proof.RunWork{}, err
+	}
+	for _, w := range works {
+		if w.Fence == fence {
+			return w, nil
+		}
+	}
+	return proof.RunWork{}, proof.ErrStale
+}

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -546,8 +547,7 @@ func (driver *runDriver) fileSelection(
 	if member.Supersedes != "" {
 		result.SupersedesIds = []string{member.Supersedes}
 	}
-	driver.host.writes.Lock()
-	defer driver.host.writes.Unlock()
+	defer driver.host.lockChange(req.Scope.Change)()
 	event, err := driver.event(ctx, req, decision, result)
 	if err != nil {
 		return err
@@ -692,6 +692,7 @@ func (d ProofStageDriver) RunBinding(
 	if d.Inventory != nil {
 		discovery = d.Inventory()
 	}
+	started := time.Now()
 	for _, ob := range pin.Effective.Obligations {
 		phase := slices.IndexFunc(
 			ob.Scope.Phases,
@@ -724,6 +725,7 @@ func (d ProofStageDriver) RunBinding(
 		}
 		inventory.Members = append(inventory.Members, m)
 	}
+	d.Runs.LogProofTime(spec.Change, "inventory", key.Key(), started)
 	if len(inventory.Members) > 0 {
 		_, err = d.Drive(ctx, auth, key, inventory)
 		pending = append(pending, err)
@@ -811,8 +813,7 @@ func (d ProofStageDriver) prepareMember(
 			ExpectationIds: []string{exp.Id},
 		},
 	}
-	driver.host.writes.Lock()
-	defer driver.host.writes.Unlock()
+	defer driver.host.lockChange(scope.Change)()
 	e, err := driver.event(ctx, declaration, manifest, exp, obligation)
 	if err != nil {
 		return member, err

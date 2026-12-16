@@ -31,8 +31,7 @@ func (h *ProofCoordinator) Detach(
 		return fmt.Errorf("detach consumer: %w", err)
 	}
 	driver := runDriver{host: h, auth: auth, work: proof.RunWork{Fence: fence}}
-	h.writes.Lock()
-	defer h.writes.Unlock()
+	defer h.lockChange(consumer.Scope.Change)()
 	if refreshErr := driver.refresh(ctx); refreshErr != nil {
 		return refreshErr
 	}
@@ -153,13 +152,13 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 		next.Execution.Members = slices.Clone(work.Remaining)
 		records = append(records, driver.execution(next))
 	}
-	driver.host.writes.Lock()
+	unlock := driver.host.lockChange(req.Scope.Change)
 	event, err := driver.event(ctx, records...)
 	var updated proof.RunWork
 	if err == nil {
 		updated, err = driver.host.Services.Ownership.Recover(ctx, event, action)
 	}
-	driver.host.writes.Unlock()
+	unlock()
 	if err != nil {
 		return fmt.Errorf("recover proof: %w", err)
 	}
@@ -318,8 +317,7 @@ func (driver *runDriver) baselineRequest(req *proof.Record, previous string) err
 }
 
 func (driver *runDriver) apply(ctx context.Context, req *proof.Record) (*proof.Record, error) {
-	driver.host.writes.Lock()
-	defer driver.host.writes.Unlock()
+
 	prior, err := driver.priorApplication(ctx, req)
 	if err != nil || prior.GetState() == proofIntact {
 		return prior, err
@@ -408,8 +406,10 @@ func (driver *runDriver) fileReview(
 	owner proof.Ownership,
 	req, choice, result *proof.Record,
 ) error {
-	driver.host.writes.Lock()
-	defer driver.host.writes.Unlock()
+	if checkErr := driver.checkApplication(ctx, owner, req.GetRequest().GetReview().ApplicabilityId); checkErr != nil {
+		return checkErr
+	}
+	defer driver.host.lockChange(req.Scope.Change)()
 	if driver.work.WorkID != "" {
 		// A detach may have committed while the model was reviewing.
 		current := *driver
@@ -426,9 +426,7 @@ func (driver *runDriver) fileReview(
 	if err != nil {
 		return err
 	}
-	if checkErr := driver.checkApplication(ctx, owner, req.GetRequest().GetReview().ApplicabilityId); checkErr != nil {
-		return checkErr
-	}
+
 	_, err = driver.host.Ledger.AppendAuthorizedProofs(ctx, driver.auth.Access, event.Write)
 	if err != nil {
 		return fmt.Errorf("file verdict: %w", err)

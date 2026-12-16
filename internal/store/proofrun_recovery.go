@@ -177,16 +177,43 @@ func (mutation *runMutation) restoreReports(ctx context.Context, work *proof.Run
 
 // Recoverable includes physically completed work for idempotent receiver delivery.
 func (s *ProofRunStore) Recoverable(ctx context.Context, auth proof.RunAuthority) ([]proof.RunWork, error) {
-	var out []proof.RunWork
-	err := readEngineDBTx(ctx, s.Ledger.recoveryRead, func(db sqlcgen.DBTX) (readErr error) {
-		rows, err := db.QueryContext(
-			ctx,
-			`SELECT work_id,generation,record_pb FROM proof_runs r JOIN proof_records p ON p.id=r.source_id
+	return s.recoverable(ctx, auth, nil)
+}
+
+// RecoverableRun applies the same authorization and ownership checks as the
+// startup sweep, restricted to the requested generation before decoding.
+func (s *ProofRunStore) RecoverableRun(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	fence proof.Fence,
+) (proof.RunWork, error) {
+	works, err := s.recoverable(ctx, auth, &fence)
+	if err != nil {
+		return proof.RunWork{}, err
+	}
+	if len(works) != 1 {
+		return proof.RunWork{}, proof.ErrStale
+	}
+	return works[0], nil
+}
+
+func (s *ProofRunStore) recoverable(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	target *proof.Fence,
+) ([]proof.RunWork, error) {
+	query := `SELECT work_id,generation,record_pb FROM proof_runs r JOIN proof_records p ON p.id=r.source_id
  WHERE isolation=? AND COALESCE(json_extract(r.reservation,'$.stage'),'')=?
  AND json_extract(r.reservation,'$.freshness')=? AND (state<>'retired' OR EXISTS(SELECT 1 FROM proof_run_events e
- WHERE e.work_id=r.work_id AND e.generation=r.generation AND event_id LIKE 'complete:%')) ORDER BY work_id`,
-			auth.Isolation, auth.Access.Stage.Key(), auth.FreshnessID,
-		)
+ WHERE e.work_id=r.work_id AND e.generation=r.generation AND event_id LIKE 'complete:%'))`
+	args := []any{auth.Isolation, auth.Access.Stage.Key(), auth.FreshnessID}
+	if target != nil {
+		query += " AND r.work_id=? AND r.generation=?"
+		args = append(args, target.WorkID, target.Generation)
+	}
+	var out []proof.RunWork
+	err := readEngineDBTx(ctx, s.Ledger.recoveryRead, func(db sqlcgen.DBTX) (readErr error) {
+		rows, err := db.QueryContext(ctx, query+" ORDER BY work_id", args...)
 		if err != nil {
 			return fmt.Errorf("list proof work: %w", err)
 		}

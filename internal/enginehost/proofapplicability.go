@@ -15,9 +15,10 @@ import (
 // ProofApplicability is installed independently of Serve. Only the host
 // supplies identities, the input inspector and the authenticated principal.
 type ProofApplicability struct {
-	Store    *store.Store
-	Resolver proof.InputResolver
-	Model    proof.Responder
+	Store       *store.Store
+	Resolver    proof.InputResolver
+	Model       proof.Responder
+	coordinator *ProofCoordinator
 }
 
 var _ proof.ApplicationService = ProofApplicability{}
@@ -59,6 +60,19 @@ func (p ProofApplicability) Apply(
 	}
 	result := applicationResult(req, decision, chain)
 	in.Records = applicationRecords(req, decision, result, chain.Observation.Id, app.Reassesses)
+	// Other writes may have committed during discovery or judgment. Obtain
+	// the current predecessor only for the coordinator's own append. Direct
+	// callers retain their explicit fence. The store validates the evidence,
+	// receiver and authority again in the write transaction.
+	if p.coordinator != nil {
+		defer p.coordinator.lockChange(in.Scope.Change)()
+		driver := runDriver{host: p.coordinator, auth: auth}
+		event, eventErr := driver.event(ctx, in.Records...)
+		if eventErr != nil {
+			return nil, zero, eventErr
+		}
+		in.Previous = event.Write.Previous
+	}
 	receipt, err := p.Store.AppendAuthorizedProofs(ctx, auth.Access, in)
 	if err != nil {
 		return nil, zero, fmt.Errorf("apply proof: %w", err)

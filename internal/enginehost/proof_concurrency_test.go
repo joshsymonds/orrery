@@ -13,7 +13,12 @@ import (
 
 type inventoryDiscovery struct{}
 
-func (inventoryDiscovery) DiscoverStage(_ context.Context, _ proof.RunAuthority, _ proof.StageKey, in proof.InputRequest) (proof.ResolvedInputs, error) {
+func (inventoryDiscovery) DiscoverStage(
+	_ context.Context,
+	_ proof.RunAuthority,
+	_ proof.StageKey,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
 	return proof.ResolvedInputs{InputRequest: in, Actual: in.Requested}, nil
 }
 
@@ -26,7 +31,18 @@ func registerInventory(ctx context.Context, host *ProofCoordinator, change strin
 	for i := range count {
 		id := fmt.Sprintf("%s-%d", change, i)
 		ob := proof.Obligation{ID: id, Recipe: "check", Witnesses: []proof.Witness{{ID: id, Member: id}}}
-		_, err := stage.prepareMember(ctx, inventoryDiscovery{}, &d, proof.ActivationSpec{}, scope, pin, ob, "claim", "claim", &v1.ProofRecord_Declaration{})
+		_, err := stage.prepareMember(
+			ctx,
+			inventoryDiscovery{},
+			&d,
+			proof.ActivationSpec{},
+			scope,
+			pin,
+			ob,
+			"claim",
+			"claim",
+			&v1.ProofRecord_Declaration{},
+		)
 		if err != nil {
 			return err
 		}
@@ -77,7 +93,11 @@ type pausedProofLedger struct {
 	enteredWrite, finishWrite chan struct{}
 }
 
-func (l *pausedProofLedger) AppendAuthorizedProofs(ctx context.Context, access proof.Access, in proof.Append) (proof.Receipt, error) {
+func (l *pausedProofLedger) AppendAuthorizedProofs(
+	ctx context.Context,
+	access proof.Access,
+	in proof.Append,
+) (proof.Receipt, error) {
 	if in.Scope.Change == "first" {
 		close(l.enteredWrite)
 		<-l.finishWrite
@@ -115,7 +135,11 @@ func (*singleRunReader) Recoverable(context.Context, proof.RunAuthority) ([]proo
 	return nil, errors.New("scanned all reservations to refresh a single run")
 }
 
-func (r *singleRunReader) RecoverableRun(_ context.Context, _ proof.RunAuthority, fence proof.Fence) (proof.RunWork, error) {
+func (r *singleRunReader) RecoverableRun(
+	_ context.Context,
+	_ proof.RunAuthority,
+	fence proof.Fence,
+) (proof.RunWork, error) {
 	if fence != r.work.Fence {
 		return proof.RunWork{}, proof.ErrStale
 	}
