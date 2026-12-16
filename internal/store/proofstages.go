@@ -478,10 +478,14 @@ func (g *proofGraph) writerGate(ctx context.Context, row sqlcgen.EpicTask, spec 
 	if err != nil {
 		return proofLookupError(err)
 	}
+	// enterChecks persists the checks stage before the writer calls its task
+	// gate. commitReturn advances LoopRound only after that gate finishes.
+	// A restart can therefore see either side of the same return.
+	inFlight := step.LoopStage == StepStageChecks && spec.Round == step.LoopRound+1
 	key := g.owner.key
 	if !spec.Provisional || row.Step != step.ID || step.ReadOnly || step.EndValue != "" ||
 		step.Epic != spec.Change || step.Task != spec.Task || step.Revision != spec.ExecutionBase ||
-		step.LoopRound != spec.Round || step.Host != spec.Host || step.GateName == "" ||
+		(!inFlight && step.LoopRound != spec.Round) || step.Host != spec.Host || step.GateName == "" ||
 		key.Stage != "" && (key.Stage != writerGateStage || key.Gate != step.GateName) {
 		return proof.ErrStale
 	}
