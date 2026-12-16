@@ -235,9 +235,17 @@ type SSHActivity struct {
 
 var _ ActivityExclusion = SSHActivity{}
 
+// ScopedDecision is the controller's operator decision together with the exact
+// lease it was taken for. The controller refuses it unless Lease equals the
+// lease it holds, so a decision for another lease can never be attached.
+type ScopedDecision struct {
+	Lease    ActivityLease
+	Decision ActivityDecision
+}
+
 // ActivityDecisionSource returns the controller's own current operator decision
-// for exactly the held lease. The destination never supplies it.
-type ActivityDecisionSource func(context.Context, ActivityLease) (ActivityDecision, error)
+// for the lease asked for. The destination never supplies it.
+type ActivityDecisionSource func(context.Context, ActivityLease) (ScopedDecision, error)
 
 // ControllerActivity joins the controller's independent decision to the
 // readings of an exclusion. Build it with NewControllerActivity.
@@ -301,8 +309,9 @@ func (c ControllerActivity) Release(ctx context.Context, lease ActivityLease) er
 	return nil
 }
 
-// Read attaches the controller's decision for exactly lease to the destination's
-// reading. A decision that is missing or unnamed refuses before any exchange.
+// Read attaches the controller's decision to the destination's reading. The
+// decision must name exactly lease and carry an operator and approval; anything
+// else refuses before any exchange.
 func (c ControllerActivity) Read(
 	ctx context.Context,
 	lease ActivityLease,
@@ -312,15 +321,16 @@ func (c ControllerActivity) Read(
 	}
 	// The controller's decision comes first, so a missing or failed decision
 	// never reaches the destination.
-	decision, err := c.decision(ctx, lease)
-	if err != nil || decision.OperatorID == "" || decision.ApprovalID == "" {
+	scoped, err := c.decision(ctx, lease)
+	if err != nil || scoped.Lease != lease ||
+		scoped.Decision.OperatorID == "" || scoped.Decision.ApprovalID == "" {
 		return ActivityReading{}, errors.Join(ErrActivityRefused, err)
 	}
 	reading, err := c.exclusion.Read(ctx, lease)
 	if err != nil {
 		return ActivityReading{}, fmt.Errorf("activity read: %w", err)
 	}
-	reading.Decision = decision
+	reading.Decision = scoped.Decision
 	return reading, nil
 }
 

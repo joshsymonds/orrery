@@ -177,13 +177,13 @@ func (r *activityRig) controller(t *testing.T, decision ActivityDecisionSource) 
 	return exclusion
 }
 
-func approvedDecision(context.Context, ActivityLease) (ActivityDecision, error) {
-	return ActivityDecision{
+func approvedDecision(_ context.Context, lease ActivityLease) (ScopedDecision, error) {
+	return ScopedDecision{Lease: lease, Decision: ActivityDecision{
 		OperatorID: "operator",
 		ApprovalID: "approval",
 		Ready:      true,
 		Generation: 3,
-	}, nil
+	}}, nil
 }
 
 // The exact acquire, recover, read and release exchange runs through the real
@@ -279,14 +279,14 @@ func TestActivityControllerAdapterRefusesMissingOrFailingDecision(t *testing.T) 
 		t.Fatal(err)
 	}
 	before := rig.edge.opened.Load()
-	failing := rig.controller(t, func(context.Context, ActivityLease) (ActivityDecision, error) {
-		return ActivityDecision{}, errors.New("decision unavailable")
+	failing := rig.controller(t, func(context.Context, ActivityLease) (ScopedDecision, error) {
+		return ScopedDecision{}, errors.New("decision unavailable")
 	})
 	if _, err := failing.Read(ctx, lease); !errors.Is(err, ErrActivityRefused) {
 		t.Fatalf("failing decision read = %v; want refused", err)
 	}
-	empty := rig.controller(t, func(context.Context, ActivityLease) (ActivityDecision, error) {
-		return ActivityDecision{}, nil
+	empty := rig.controller(t, func(context.Context, ActivityLease) (ScopedDecision, error) {
+		return ScopedDecision{}, nil
 	})
 	if _, err := empty.Read(ctx, lease); !errors.Is(err, ErrActivityRefused) {
 		t.Fatalf("empty decision read = %v; want refused", err)
@@ -413,4 +413,26 @@ func wireIdent(id ActivityIdentity) *wireIdentity {
 func wireOf(l ActivityLease) *wireLease {
 	w := toWireLease(l)
 	return &w
+}
+
+// A decision taken for another lease, even one differing only in generation, is
+// never attached to the held lease. The refusal happens before any exchange.
+func TestActivityControllerAdapterRefusesDecisionForOtherLease(t *testing.T) {
+	ctx := t.Context()
+	rig := newActivityRig(t)
+	exclusion := rig.controller(t, approvedDecision)
+	lease, err := exclusion.Acquire(ctx, activityWant)
+	checkReturn(t, err)
+	before := rig.edge.opened.Load()
+	other := rig.controller(t, func(_ context.Context, l ActivityLease) (ScopedDecision, error) {
+		l.Generation++
+		return approvedDecision(ctx, l)
+	})
+	if _, err := other.Read(ctx, lease); !errors.Is(err, ErrActivityRefused) {
+		t.Fatalf("decision for another lease = %v; want refused", err)
+	}
+	if rig.edge.opened.Load() != before {
+		t.Fatalf("a decision for another lease reached the destination")
+	}
+	checkReturn(t, exclusion.Release(ctx, lease))
 }
