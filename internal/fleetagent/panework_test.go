@@ -254,7 +254,7 @@ func startPaneHost(
 		Host:     testHost,
 		Fleet:    newTakeClient(t, controller),
 		Panes:    panes,
-		Folders:  func() ([]string, []string) { return nil, roots },
+		Roots:    roots,
 		Build:    testBuild,
 		StateDir: stateDir,
 		Clock:    clock,
@@ -672,9 +672,9 @@ func TestStartFolderCheckDoesNotWalkProjects(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	controller := newPaneController(nil, takeStream{works: []*fleetv1.Work{checkFolderWork("1", root)}, hold: true})
-	cfg := fleetagent.Config{StateDir: t.TempDir(), Folders: func() ([]string, []string) {
+	cfg := fleetagent.Config{StateDir: t.TempDir(), Roots: []string{root}, Folders: func([]string) []string {
 		t.Error("start enumerated every project on the host")
-		return nil, []string{root}
+		return nil
 	}}
 	cancel, done := startRecordTake(t, cfg, controller)
 	got := (<-controller.reports).GetResult()

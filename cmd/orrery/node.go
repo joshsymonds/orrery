@@ -313,12 +313,10 @@ func nodeReports(
 		hostStatus = hoststatus.New(cfg.hostStatusCmd, now, hoststatus.CommandLimit).Stats
 	}
 	return fleetagent.Config{
-		Host:  name,
-		Fleet: fleet,
-		Panes: panes,
-		Folders: func() ([]string, []string) {
-			return node.FoldersUnder(cfg.roots), cfg.roots
-		},
+		Host:       name,
+		Fleet:      fleet,
+		Panes:      panes,
+		Roots:      cfg.roots,
 		Build:      build,
 		StateDir:   stateDir,
 		RunUnit:    runUnit,

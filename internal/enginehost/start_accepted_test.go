@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -53,4 +54,31 @@ func TestStartAcceptsOpeningPromptBeforeHostReplies(t *testing.T) {
 		fakeStdinUserLines(t, req.Dir) != 1 {
 		t.Fatal("retry repeated the launch or the prompt")
 	}
+}
+
+func TestStartAcceptedOpeningPromptOnLaunchFailure(t *testing.T) {
+	t.Parallel()
+	const reason = "host refused launch"
+	m, path := newHolderManager(t, fakeSystemdRunPath(t), holderRoot(t), "FAKE_SYSTEMD_RUN_FAIL="+reason)
+	id, err := m.Start(t.Context(), StartRequest{ID: chosenID, Dir: t.TempDir(), Prompt: "hello"})
+	if err != nil || id != chosenID {
+		t.Fatalf("Start: %q, %v", id, err)
+	}
+	history := waitHistory(
+		t,
+		engineOf(m),
+		path,
+		id,
+		"the failed state",
+		func(h store.EngineHistory) bool { return h.State == "failed" },
+	)
+	if countKind(history, store.EventEnginePrompt) != 1 || promptStateNow(t, path, id, "") != store.PromptDiscarded {
+		t.Fatal("expected a single undelivered opener")
+	}
+	for _, fields := range changedFields(t, history) {
+		if strings.Contains(fields["reason"], reason) {
+			return
+		}
+	}
+	t.Fatal("session did not explain the launch failure")
 }

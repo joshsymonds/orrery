@@ -2,15 +2,14 @@ package server
 
 import (
 	"context"
+	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-
-	"testing"
-	"time"
 )
 
 // TestControlZeroTimeoutIsTheDefault checks that a Control service given no timeout bounds each forward by
@@ -34,7 +33,10 @@ type startDeadlineFleet struct {
 	deadline time.Time
 }
 
-func (f *startDeadlineFleet) Call(ctx context.Context, _ *connect.Request[fleetv1.HostsCallRequest]) (*connect.Response[fleetv1.HostsCallResponse], error) {
+func (f *startDeadlineFleet) Call(
+	ctx context.Context,
+	_ *connect.Request[fleetv1.HostsCallRequest],
+) (*connect.Response[fleetv1.HostsCallResponse], error) {
 	f.deadline, _ = ctx.Deadline()
 	return nil, connect.NewError(connect.CodeDeadlineExceeded, context.DeadlineExceeded)
 }

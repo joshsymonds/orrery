@@ -405,8 +405,7 @@ func carryOut(
 	case *fleetv1.Work_UpdateOrrery:
 		return updateOrrery(ctx, cfg, id, kind.UpdateOrrery, path, started)
 	case *fleetv1.Work_CheckFolder:
-		_, roots := cfg.Folders()
-		return checkFolderResult(id, cfg.Build, roots, kind.CheckFolder.GetDir()), true, nil
+		return checkFolderResult(id, cfg.Build, cfg.Roots, kind.CheckFolder.GetDir()), true, nil
 	case *fleetv1.Work_Screen:
 		return callPane(ctx, cfg, run, id, kind.Screen, orreryv1connect.PanesClient.Screen, setScreen), true, nil
 	case *fleetv1.Work_Conversation:
