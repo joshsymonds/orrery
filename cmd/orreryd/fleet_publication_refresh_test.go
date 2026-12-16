@@ -399,13 +399,13 @@ func TestPeerWakes_NamesConfiguredPeersAndCoalesces(t *testing.T) {
 }
 
 // pinnedSite is an answer for a fixed peer whose identity is pinned, under the owner identity owner.
-func pinnedSite(name, machine string, owner string) deployedSite {
+func pinnedSite(machine string) deployedSite {
 	var site deployedSite
-	site.Endpoint.Host.Name = name
+	site.Endpoint.Host.Name = "lab"
 	site.Endpoint.Host.Mapping = "mapping"
 	site.Endpoint.Host.BootID = "boot-" + machine
 	site.Endpoint.Host.Machine = &fleetv1.FleetMachine{MachineId: machine, Incarnation: "inc"}
-	site.Measurement.Expected.ServiceIdentity = fi.ServiceIdentity{Principal: owner}
+	site.Measurement.Expected.ServiceIdentity = fi.ServiceIdentity{Principal: "owner"}
 	return site
 }
 
@@ -414,7 +414,7 @@ func pinnedSite(name, machine string, owner string) deployedSite {
 func TestRegistrationLedger_ReusesRegistrationForUnchangedIdentity(t *testing.T) {
 	ledger := newRegistrationLedger()
 	first := &fixedRegistration{}
-	site := pinnedSite("lab", "lab-id", "owner")
+	site := pinnedSite("lab-id")
 	answers := []peerDiscovery{{name: "lab", site: site, registration: first}}
 	ledger.carry(answers)
 	ledger.remember(answers, map[string]error{"lab": nil})
@@ -432,7 +432,7 @@ func TestRegistrationLedger_FailedPeerInvalidatesThenReusesHeldRegistration(t *t
 	ledger := newRegistrationLedger()
 	held := &fixedRegistration{}
 	held.ready.Store(true)
-	site := pinnedSite("lab", "lab-id", "owner")
+	site := pinnedSite("lab-id")
 	ledger.remember([]peerDiscovery{{name: "lab", site: site, registration: held}}, map[string]error{"lab": nil})
 
 	failed := []peerDiscovery{{name: "lab", err: errors.New("silent")}}
@@ -457,11 +457,11 @@ func TestRegistrationLedger_IdentityChangeInvalidatesAndFails(t *testing.T) {
 	ledger := newRegistrationLedger()
 	held := &fixedRegistration{}
 	held.ready.Store(true)
-	site := pinnedSite("lab", "lab-id", "owner")
+	site := pinnedSite("lab-id")
 	ledger.remember([]peerDiscovery{{name: "lab", site: site, registration: held}}, map[string]error{"lab": nil})
 
 	changed := []peerDiscovery{
-		{name: "lab", site: pinnedSite("lab", "other-id", "owner"), registration: &fixedRegistration{}},
+		{name: "lab", site: pinnedSite("other-id"), registration: &fixedRegistration{}},
 	}
 	ledger.carry(changed)
 	if held.ready.Load() {
@@ -477,7 +477,7 @@ func TestRegistrationLedger_IdentityChangeInvalidatesAndFails(t *testing.T) {
 func TestRegistrationLedger_RefusedRegistrationNotRemembered(t *testing.T) {
 	ledger := newRegistrationLedger()
 	refused := &fixedRegistration{}
-	site := pinnedSite("lab", "lab-id", "owner")
+	site := pinnedSite("lab-id")
 	ledger.remember(
 		[]peerDiscovery{{name: "lab", site: site, registration: refused}},
 		map[string]error{"lab": errors.New("duplicate")},

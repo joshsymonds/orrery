@@ -82,7 +82,7 @@ func installProof(
 	var err error
 	out.Proof, err = productionProof(ctx, state, out.InstalledServices, connections)
 	if err != nil {
-		var cause error = fleetproof.ErrUnavailable
+		cause := fleetproof.ErrUnavailable
 		if gap != nil {
 			cause = gap
 		}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -125,7 +126,7 @@ func progressivePeers(
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return answers, err
+		return answers, fmt.Errorf("publication refresh: %w", err)
 	}
 	return answers, publishErr
 }
