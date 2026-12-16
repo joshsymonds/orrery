@@ -163,10 +163,9 @@ func activationChange(
 	p *productionStages,
 	pin *proof.Pin,
 	stages *proof.StagePin,
-	peers ...string,
 ) store.ChangeRow {
 	t.Helper()
-	return activationDelivery(t, p, pin, stages, nil, peers...)
+	return activationDelivery(t, p, pin, stages, nil)
 }
 
 func activationDelivery(
