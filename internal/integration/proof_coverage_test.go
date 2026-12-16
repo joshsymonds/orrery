@@ -394,7 +394,7 @@ func inspectReplay(t *testing.T, o *v1.ProofRecord_Observation, d replayResult, 
 		t.Fatal(o)
 	}
 	files, details, commands, evidence := replayArtifacts(t, o, d.Manifest.Recipe, attempt, dir, name)
-	var results, observedDetails []string
+	var results, observedDetails, diagnostics []string
 	seen := map[string]int{}
 	bad := map[string]string{"coverage_drop": "coverage-floor", "missed_reader": "scan-TestOrreryReleaseStepsProjectFileAccepted", "script_failure": "lint-test", "missing_witness": "accepted-claim"}[name]
 	for _, m := range o.Members {
@@ -402,8 +402,13 @@ func inspectReplay(t *testing.T, o *v1.ProofRecord_Observation, d replayResult, 
 		expected := v1.ProofRecord_OUTCOME_SUCCEEDED
 		if m.Name == bad && seen[m.Name] == 1 {
 			expected = v1.ProofRecord_OUTCOME_FAILED
-			if name == "missed_reader" || name == "missing_witness" {
+			if name == "missed_reader" {
 				expected = v1.ProofRecord_OUTCOME_MISSING
+			}
+			if name == "missing_witness" {
+				// The claim aggregate carries the batch integrity: one missing witness and one
+				// recorded claim make it mixed. Its reason names the missing witness.
+				expected = v1.ProofRecord_OUTCOME_MIXED
 			}
 			t.Logf("control %s %s %s %s", name, m.Name, m.State, m.Reason)
 		}
@@ -420,6 +425,15 @@ func inspectReplay(t *testing.T, o *v1.ProofRecord_Observation, d replayResult, 
 		}
 		if strings.HasPrefix(m.Name, "package:") || strings.HasPrefix(m.Name, "test:") {
 			observedDetails = append(observedDetails, m.Name)
+			continue
+		}
+		if !slices.ContainsFunc(d.Expected, func(item replayItem) bool { return item.Member == m.Name }) {
+			// A prerequisite that a Go run records before its tests, such as the
+			// pre-test cleanup, is diagnostic evidence: it carries no witness and no coverage.
+			if m.Witness != "" || len(m.Outputs) == 0 {
+				t.Fatal(m.Name, m.Witness)
+			}
+			diagnostics = append(diagnostics, m.Name)
 			continue
 		}
 		if m.Witness != m.Name || len(m.Outputs) == 0 && !strings.HasSuffix(m.Name, "-sockets") {
@@ -478,8 +492,11 @@ func inspectReplay(t *testing.T, o *v1.ProofRecord_Observation, d replayResult, 
 			}
 			t.Logf("android-test SharedInputs actually read %s sha256=%.12s", diff, hash)
 		case "accepted-claim":
-			if !strings.Contains(raw.String(), "--- PASS:") || !strings.Contains(m.Reason, "local v1 plan 1 R4 task") ||
-				expected == v1.ProofRecord_OUTCOME_MISSING && !strings.Contains(m.Reason, "TestAbsent") {
+			// One aggregate member keeps every claim's reason and outputs.
+			if !strings.Contains(raw.String(), "--- PASS:") ||
+				strings.Count(m.Reason, "local v1 plan 1 R4 task") != 2 ||
+				name == "missing_witness" &&
+					!strings.Contains(m.Reason, "required witnesses TestAbsent OUTCOME_MISSING") {
 				t.Error(m.Reason)
 			}
 		case "lint-test":
@@ -489,16 +506,17 @@ func inspectReplay(t *testing.T, o *v1.ProofRecord_Observation, d replayResult, 
 		}
 	}
 	checkCoverageMembers(t, "raw package and test events", observedDetails, strings.Join(details, " "))
+	for _, member := range diagnostics {
+		if slices.Contains(o.Coverage.Members, member) {
+			t.Error("diagnostic-only member counted as coverage", member, o.Coverage.Members)
+		}
+	}
 	if len(commands) > 0 &&
 		(name == "whole" || name == "script" || name == "report" || name == "claims" || name == "fixture") {
 		t.Logf("verified commands %v", commands)
 	}
 	for _, item := range d.Expected {
-		n := 1
-		if item.Member == "accepted-claim" {
-			n = 2
-		}
-		if seen[item.Member] != n {
+		if seen[item.Member] != 1 {
 			t.Error(item.Member, seen)
 		}
 		if strings.HasPrefix(item.Member, "scan-") && item.Member != "scan-budget" && item.Member != "scan-sockets" {
