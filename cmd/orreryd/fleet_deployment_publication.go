@@ -347,37 +347,85 @@ func deploymentTools(
 	return tools, nil
 }
 
-func (p *productionReaders) publishController(ctx context.Context) (map[string]error, error) {
+// controllerGeneration is the controller-only part of a generation: the begun
+// generation, the verified controller and the release it runs.
+type controllerGeneration struct {
+	previous fleetinstall.DeploymentID
+	policy   servicePolicy
+	release  fleetinstall.RuntimeRelease
+	pins     fleet.ExecutionPins
+}
+
+// beginController starts a generation and reads the verified controller. It
+// reaches no peer.
+func (p *productionReaders) beginController(ctx context.Context) (controllerGeneration, error) {
+	var gen controllerGeneration
 	if p.state.Store == nil || fleetinstall.Missing(p.state.Clock) {
-		return nil, fleetinstall.ErrApprovalAbsent
+		return gen, fleetinstall.ErrApprovalAbsent
 	}
 	p.registrations = make(map[string]*fixedRegistration)
 	previous, err := p.beginInstallation(ctx)
 	if err != nil {
-		return nil, err
+		return gen, err
 	}
 	controller, journal, release, err := p.controller(ctx)
 	if err != nil {
-		return nil, err
+		return gen, err
 	}
 	reader := p.runtime
 	reader.Release = p.connections.Release
 	installed, err := reader.Verify(ctx, release.Commit)
 	if err != nil {
-		return nil, fmt.Errorf("verify installed release: %w", err)
+		return gen, fmt.Errorf("verify installed release: %w", err)
 	}
-	policy, failures, err := p.deploymentPolicy(
-		ctx,
-		release,
-		servicePolicy{Controller: controller, Journal: journal},
-		installed.Pins,
-	)
+	gen = controllerGeneration{
+		previous: previous,
+		policy:   servicePolicy{Controller: controller, Journal: journal},
+		release:  release,
+		pins:     installed.Pins,
+	}
+	return gen, nil
+}
+
+// publishControllerOnly publishes the verified controller with no peer, spot
+// or project. Discovery of those is a separate pass, so this reaches no peer.
+func (p *productionReaders) publishControllerOnly(ctx context.Context) error {
+	gen, err := p.beginController(ctx)
+	if err != nil {
+		return err
+	}
+	return p.publishPolicy(ctx, gen.previous, gen.release, gen.policy)
+}
+
+// publishController runs the full discovery pass and publishes the resulting
+// generation, then registers its fixed peers.
+func (p *productionReaders) publishController(ctx context.Context) (map[string]error, error) {
+	gen, err := p.beginController(ctx)
 	if err != nil {
 		return nil, err
 	}
+	policy, failures, err := p.deploymentPolicy(ctx, gen.release, gen.policy, gen.pins)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.publishPolicy(ctx, gen.previous, gen.release, policy); err != nil {
+		return nil, err
+	}
+	p.registerAll(ctx, failures)
+	return failures, nil
+}
+
+// publishPolicy writes policy as the installed generation and makes it the one
+// this reader serves.
+func (p *productionReaders) publishPolicy(
+	ctx context.Context,
+	previous fleetinstall.DeploymentID,
+	release fleetinstall.RuntimeRelease,
+	policy servicePolicy,
+) error {
 	id, err := p.policyGeneration(&policy, release, previous)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	sources := fleetinstall.StartupSources{
 		Release:    p.connections.Release,
@@ -390,7 +438,7 @@ func (p *productionReaders) publishController(ctx context.Context) (map[string]e
 	publisher := fleetinstall.Publication{Root: p.root, Sources: sources, Running: p.runtime.Deployment}
 	p.accepted = acceptedRelease{Runtime: release, PolicySHA256: id.PolicySHA256}
 	if err = publisher.Controller(ctx, id, p.accepted, fleetinstall.ServicePolicy(policy)); err != nil {
-		return nil, fmt.Errorf("publish installation: %w", err)
+		return fmt.Errorf("publish installation: %w", err)
 	}
 	p.generation = id
 	p.connections.Deployment = func(call context.Context) (fleetinstall.DeploymentID, error) {
@@ -399,8 +447,7 @@ func (p *productionReaders) publishController(ctx context.Context) (map[string]e
 		}
 		return id, nil
 	}
-	p.registerAll(ctx, failures)
-	return failures, nil
+	return nil
 }
 
 func (p *productionReaders) registerAll(ctx context.Context, failures map[string]error) {
@@ -755,10 +802,20 @@ func addToolchain(policy *servicePolicy, profile fleet.Profile, local fleetinsta
 	}
 }
 
+// priorPublished is the generation this open continues. Every pass of one open
+// reads the same one, so the controller-only pass cannot change the identity
+// the full pass would have kept.
+func (p *productionReaders) priorPublished() (fleetinstall.DeploymentID, error) {
+	if p.published != nil {
+		return p.published()
+	}
+	return fleetinstall.Published(p.root, "policy.json")
+}
+
 func (p *productionReaders) beginInstallation(ctx context.Context) (fleetinstall.DeploymentID, error) {
 	// Reuse a nonce only if independent reconstruction yields the same
 	// full service policy. A pending or mixed publication always rotates.
-	previous, priorErr := fleetinstall.Published(p.root, "policy.json")
+	previous, priorErr := p.priorPublished()
 	p.generation.Generation = rand.Text()
 	if priorErr == nil {
 		p.generation.Generation = previous.Generation

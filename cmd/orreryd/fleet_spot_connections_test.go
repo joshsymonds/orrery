@@ -134,6 +134,10 @@ func connectionBoundary(
 	getenv := install.Getenv
 	home := t.TempDir()
 	install.StateDir = filepath.Join(home, "orrery")
+	// The daemon's state directory exists before fleet publication writes its private installation.
+	if err := os.MkdirAll(install.StateDir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	install.Getenv = func(k string) string {
 		if k == "XDG_STATE_HOME" {
 			return home
@@ -474,6 +478,7 @@ func connectionWork(
 		func() (string, error) { return filepath.Join(release.Output, "bin/orreryd"), nil },
 	)
 	connectionCheck(t, err)
+	out = awaitControllerSettled(t, out)
 	c := out.connection
 	if c == nil || out.Spot == nil {
 		t.Fatalf("no discovery: %v", out.Unavailable)

@@ -261,6 +261,7 @@ func (h *productionHome) open(t *testing.T) enginehost.FleetSite {
 	t.Helper()
 	ctx := t.Context()
 	out, err := productionController(ctx, h.state, h.connections, h.executable)
+	out = awaitControllerSettled(t, out)
 	if err != nil || out.Unavailable["spot"] == nil || len(out.Tools) != 1 || out.Proof != nil {
 		t.Fatalf("installation: %v unavailable=%v", err, out.Unavailable)
 	}
@@ -311,6 +312,7 @@ func (h *productionHome) missingOperations(t *testing.T) {
 	connections := h.connections
 	connections.Tools = nil
 	out, err := productionController(t.Context(), h.state, connections, h.executable)
+	out = awaitControllerSettled(t, out)
 	if err != nil || len(out.Fixed) != 1 || out.Unavailable["tools/lab"] == nil || out.Unavailable["spot"] == nil ||
 		len(out.Tools) != 0 {
 		t.Fatalf("missing tools disabled registration or opened route: %v", err)

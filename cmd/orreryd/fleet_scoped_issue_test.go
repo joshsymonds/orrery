@@ -31,6 +31,7 @@ func TestFleetR9_ScopedIssue(t *testing.T) {
 	h.connections.Deployment = func(context.Context) (fi.DeploymentID, error) { return d, nil }
 	const id = "later"
 	service, err := productionController(ctx, h.state, h.connections, h.executable)
+	service = awaitControllerSettled(t, service)
 	stagingCheck(t, err)
 	cfg := enginehost.FleetCutoverConfig{Getenv: h.Getenv, StateDir: h.State}
 	cfg.Controller.Broker.Store = h.Store
@@ -90,6 +91,7 @@ func TestFleetR9_ScopedIssue(t *testing.T) {
 	stagingCheck(t, source.Publish(ctx, &b, req))
 	stagingCheck(t, h.Store.SaveFleetRequest(ctx, req))
 	service, err = productionController(ctx, h.state, h.connections, h.executable)
+	service = awaitControllerSettled(t, service)
 	stagingCheck(t, err)
 	jobs := service.Work.jobs
 	installed := service.InstalledServices

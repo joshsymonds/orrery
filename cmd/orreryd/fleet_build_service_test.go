@@ -66,6 +66,7 @@ func TestFleetR9_BuildService(t *testing.T) {
 	}
 	open := func() InstalledServices {
 		out, openErr := productionController(ctx, h.state, h.connections, h.executable)
+		out = awaitControllerSettled(t, out)
 		if openErr != nil || out.Evaluate != nil || len(out.Tools) != 1 {
 			t.Fatalf("controller construction: %v", openErr)
 		}

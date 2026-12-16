@@ -102,6 +102,7 @@ func testMissingRoute(t *testing.T) {
 	hm[d.origin.Name] = host
 	d.originHost.boot = "different"
 	services, err := productionController(ctx, d.state, d.connections, d.executable)
+	services = awaitControllerSettled(t, services)
 	stagingCheck(t, err)
 	cfg := enginehost.FleetCutoverConfig{StateDir: d.State, Getenv: d.Getenv}
 	cfg.Controller.Broker = grants.Config{Store: d.Store, Host: d.state.Controller, Clock: d.state.Clock}

@@ -58,6 +58,7 @@ func TestFleetR9_OccurrencePublication(t *testing.T) {
 	for _, id := range []string{"original", "later"} {
 		t.Run(id, func(t *testing.T) {
 			service, err := productionController(ctx, h.state, h.connections, h.executable)
+			service = awaitControllerSettled(t, service)
 			stagingCheck(t, err)
 			cfg := enginehost.FleetCutoverConfig{Getenv: h.Getenv, StateDir: h.State}
 			cfg.Controller.Broker.Store = h.Store
