@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -180,5 +181,177 @@ func TestFleetPublication_CancelStopsDiscovery(t *testing.T) {
 	}
 	if current := out.Current(); len(current.Fixed) != 0 || current.Unavailable["discovery"] != nil {
 		t.Fatalf("cancelled discovery changed the snapshot: fixed=%d unavailable=%v", len(current.Fixed), current.Unavailable)
+	}
+}
+
+// blockingPass is a discovery pass that answers nothing until its context ends.
+func blockingPass(call context.Context) (ControllerServices, error) {
+	<-call.Done()
+	return ControllerServices{}, call.Err()
+}
+
+func TestControllerLiveWatchSignalsNextPublication(t *testing.T) {
+	l := newControllerLive(ControllerServices{Unavailable: map[string]error{}})
+	out := l.load()
+	snap, changed := out.Watch()
+	if changed == nil {
+		t.Fatal("a live snapshot has no publication signal")
+	}
+	select {
+	case <-changed:
+		t.Fatal("signal fired before any publication")
+	default:
+	}
+
+	next := ControllerServices{Unavailable: map[string]error{"lab": errors.New("late")}}
+	l.publish(next)
+	select {
+	case <-changed:
+	default:
+		t.Fatal("publication did not signal the watcher")
+	}
+	if len(snap.Unavailable) != 0 {
+		t.Fatalf("watched snapshot changed: %v", snap.Unavailable)
+	}
+
+	again, nextChanged := out.Watch()
+	if nextChanged == changed {
+		t.Fatal("a publication reused the signal it already closed")
+	}
+	if again.Unavailable["lab"] == nil {
+		t.Fatalf("watch did not return the newest snapshot: %v", again.Unavailable)
+	}
+	select {
+	case <-nextChanged:
+		t.Fatal("signal for the next publication fired early")
+	default:
+	}
+}
+
+func TestControllerServicesWatchStaticHasNoSignal(t *testing.T) {
+	static := ControllerServices{Unavailable: map[string]error{"x": errors.New("y")}}
+	snap, changed := static.Watch()
+	if changed != nil {
+		t.Fatal("a static snapshot has a publication signal")
+	}
+	if snap.Unavailable["x"] == nil {
+		t.Fatal("static watch did not return its own snapshot")
+	}
+}
+
+func TestControllerServicesJoinStaticReturnsAtOnce(t *testing.T) {
+	if err := (ControllerServices{}).Join(t.Context()); err != nil {
+		t.Fatalf("static join: %v", err)
+	}
+}
+
+func TestControllerLiveJoinWaitsForDiscoveryEnd(t *testing.T) {
+	l := newControllerLive(ControllerServices{})
+	out := l.load()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go l.discover(ctx, blockingPass)
+
+	joined := make(chan error, 1)
+	go func() { joined <- out.Join(t.Context()) }()
+	select {
+	case err := <-joined:
+		t.Fatalf("join returned before discovery ended: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case err := <-joined:
+		if err != nil {
+			t.Fatalf("join after cancel: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("join did not return after discovery was cancelled")
+	}
+}
+
+func TestControllerLiveJoinHonoursItsOwnContext(t *testing.T) {
+	l := newControllerLive(ControllerServices{})
+	out := l.load()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go l.discover(ctx, blockingPass)
+
+	joinCtx, end := context.WithCancel(t.Context())
+	end()
+	if err := out.Join(joinCtx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("join with a finished context returned %v, want context.Canceled", err)
+	}
+}
+
+func TestControllerLiveIdleJoinReturnsAtOnce(t *testing.T) {
+	l := newControllerLive(ControllerServices{})
+	l.idle()
+	out := l.load()
+	select {
+	case <-out.Settled():
+	default:
+		t.Fatal("an idle lifetime is not settled")
+	}
+	if err := out.Join(t.Context()); err != nil {
+		t.Fatalf("join of an idle lifetime: %v", err)
+	}
+}
+
+func TestControllerLiveFailedPassSignalsWatcher(t *testing.T) {
+	l := newControllerLive(ControllerServices{Unavailable: map[string]error{"lab": errors.New("slow")}})
+	out := l.load()
+	_, changed := out.Watch()
+	gate := make(chan struct{})
+	go l.discover(t.Context(), func(context.Context) (ControllerServices, error) {
+		<-gate
+		return ControllerServices{}, errors.New("pass failed")
+	})
+	close(gate)
+	select {
+	case <-changed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a finished pass did not signal the watcher")
+	}
+	current := out.Current()
+	if current.Unavailable["discovery"] == nil || current.Unavailable["lab"] == nil {
+		t.Fatalf("failed pass did not publish its failure beside the old failures: %v", current.Unavailable)
+	}
+	if err := out.Join(t.Context()); err != nil {
+		t.Fatalf("join after a finished pass: %v", err)
+	}
+}
+
+func TestFleetPublication_WatchHoldsUntilCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	state, connections, exe, peer := silentPeerFixture(t, ctx)
+	out, err := productionController(ctx, state, connections, exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, changed := out.Watch()
+	if changed == nil {
+		t.Fatal("a live controller has no publication signal")
+	}
+	select {
+	case <-peer.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("background discovery never reached the silent peer")
+	}
+	select {
+	case <-changed:
+		t.Fatal("a silent peer published a snapshot")
+	default:
+	}
+
+	cancel()
+	if err := out.Join(t.Context()); err != nil {
+		t.Fatalf("join after cancel: %v", err)
+	}
+	select {
+	case <-changed:
+		t.Fatal("a cancelled pass signalled a publication")
+	default:
 	}
 }

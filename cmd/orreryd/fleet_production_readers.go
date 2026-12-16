@@ -550,7 +550,7 @@ func productionController(
 	}
 	live := newControllerLive(first)
 	if legacy {
-		live.settle()
+		live.idle()
 		return live.load(), nil
 	}
 	go live.discover(ctx, func(call context.Context) (ControllerServices, error) {
