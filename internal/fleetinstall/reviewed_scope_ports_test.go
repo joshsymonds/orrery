@@ -42,7 +42,11 @@ func reviewedScopeFixture(t *testing.T) (fi.ReviewedScope, fi.ReviewedScopeVerif
 		Reviewed:   strings.Repeat("1", 40),
 		Candidate:  cmd.Pins.CodeRevision.Commit,
 		Source:     strings.Repeat("2", 64),
+		Recipe:     strings.Repeat("a", 64),
 		Request:    cmd.RequestSHA256,
+		Reporter:   strings.Repeat("c", 64),
+		Selection:  strings.Repeat("e", 64),
+		Mapping:    strings.Repeat("b", 64),
 		Transfer:   strings.Repeat("3", 64),
 		Occurrence: sha256Hex(transferData),
 		Outputs:    slices.Clone(cmd.Scope.Outputs.Paths),
@@ -122,6 +126,11 @@ func reviewedCanonical(t *testing.T) {
 			LockSHA256:    scope.Command.Pins.LockSha256,
 			ClosureSHA256: scope.Closure,
 		},
+		Candidate: scope.Candidate,
+		Attempt:   scope.Command.Fence.GetAttemptId(),
+		Reporter:  scope.Reporter,
+		Selection: scope.Selection,
+		Outputs:   scope.Mapping,
 	}
 	if permission != want {
 		t.Fatalf("permission %+v, want %+v", permission, want)
@@ -153,6 +162,10 @@ func reviewedMutations(t *testing.T) {
 		"duplicate-output": func(r *fi.ReviewedScope) { r.Outputs = []string{"report", "report"} },
 		"bad-closure":      func(r *fi.ReviewedScope) { r.Closure = "closure" },
 		"bad-occurrence":   func(r *fi.ReviewedScope) { r.Occurrence = "" },
+		"bad-recipe":       func(r *fi.ReviewedScope) { r.Recipe = "abc" },
+		"bad-reporter":     func(r *fi.ReviewedScope) { r.Reporter = "" },
+		"bad-selection":    func(r *fi.ReviewedScope) { r.Selection = "selection" },
+		"bad-mapping":      func(r *fi.ReviewedScope) { r.Mapping = "" },
 	}
 	for name, change := range refused {
 		changed := scope
@@ -168,6 +181,10 @@ func reviewedMutations(t *testing.T) {
 		"deployment": func(r *fi.ReviewedScope) { r.Deployment = "deploy-8" },
 		"proof":      func(r *fi.ReviewedScope) { r.Proof = 4 },
 		"reviewed":   func(r *fi.ReviewedScope) { r.Reviewed = strings.Repeat("7", 40) },
+		"recipe":     func(r *fi.ReviewedScope) { r.Recipe = strings.Repeat("1", 64) },
+		"reporter":   func(r *fi.ReviewedScope) { r.Reporter = strings.Repeat("1", 64) },
+		"selection":  func(r *fi.ReviewedScope) { r.Selection = strings.Repeat("1", 64) },
+		"mapping":    func(r *fi.ReviewedScope) { r.Mapping = strings.Repeat("1", 64) },
 	}
 	for name, change := range stale {
 		changed := scope

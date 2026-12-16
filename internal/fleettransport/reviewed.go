@@ -62,19 +62,25 @@ func positiveBlob(blob *wire.Blob) bool {
 // It is never serialized as is: Encoded derives the wire exchange and the blobs
 // that the existing chunk protocol carries. The zero value has no authority.
 //
-// The reviewed source, the broker candidate, the proof generation and the
-// deployment generation are separate facts. Only the source, the exact request
-// and the approved outputs enter the transfer commitment. Candidate, proof,
-// deployment and tool are checked by the independently derived permission.
+// The reviewed source, the broker candidate, the proof generation, the deployment
+// generation, the reporter and the selection are separate facts. Only the source,
+// the reporter's recipe and the approved outputs enter the transfer commitment.
+// Candidate, attempt, proof, deployment, reporter, selection, tool, output
+// mappings and bounds are checked by the independently derived permission, which
+// is never an input to the commitment it authorizes.
 type ReviewedBinding struct {
 	Version    uint32
 	Source     ReviewedSource
 	Candidate  string
 	Proof      uint64
 	Deployment string
-	Request    ReviewedRequest
-	Tool       ReviewedTool
-	Outputs    []ReviewedOutput
+	// Reporter is the digest of the reporter launcher identity the recipe runs under.
+	Reporter string
+	// Selection is the digest of the selected reviewed tree the recipe was derived from.
+	Selection string
+	Request   ReviewedRequest
+	Tool      ReviewedTool
+	Outputs   []ReviewedOutput
 }
 
 // ReviewedSource is the approved reviewed tree at one revision. Its canonical
@@ -94,12 +100,15 @@ type ReviewedFile struct {
 	SizeBytes int64  `json:"size"`
 }
 
-// ReviewedRequest is the exact approved Warden request and its attempt. The
-// message is held locally and compared byte for byte; it is never a route.
+// ReviewedRequest separates the two requests. Message is the exact approved
+// Warden FleetRequest: authority, compared byte for byte at Authorize and never
+// sent to the reporter. Recipe is the canonical private recipe JSON the reporter
+// reads as its request blob. Its paths are destination sandbox paths only.
 type ReviewedRequest struct {
 	RequestID string
 	AttemptID string
 	Message   *fleetv1.FleetRequest
+	Recipe    []byte
 }
 
 // ReviewedTool is the reviewed environment and tool identity. The lock and the
@@ -112,21 +121,29 @@ type ReviewedTool struct {
 
 // ReviewedOutput maps one approved output path to its private member. Private
 // is relative to the reviewed layout: either its result file or a member under
-// its member directory. Private never crosses the wire.
+// its member directory. Private never crosses the wire. MaxBytes bounds the
+// returned output and is bound by the permission, not the transfer.
 type ReviewedOutput struct {
 	Path     string
 	Required bool
 	Delivery wire.Delivery
 	Private  string
+	MaxBytes int64
 }
 
 // ReviewedPermission is derived independently by the Authority from approval
 // facts. Matches compares it against the binding it is asked to authorize.
+// Outputs is ReviewedOutputsDigest over the private mappings and bounds.
 type ReviewedPermission struct {
 	Transfer   string
 	Proof      uint64
 	Deployment string
 	Tool       ReviewedTool
+	Candidate  string
+	Attempt    string
+	Reporter   string
+	Selection  string
+	Outputs    string
 }
 
 // ReviewedLayout is the installed private stream layout for reviewed work.
@@ -176,7 +193,41 @@ func (s ReviewedSource) validate() error {
 	return nil
 }
 
-// encode is the deterministic protobuf encoding of the exact request.
+// recipeBlob is the reporter's request blob. It is the recipe exactly as approved.
+func (r ReviewedRequest) recipeBlob() ([]byte, error) {
+	if !validRecipe(r.Recipe) {
+		return nil, ErrReviewed
+	}
+	return r.Recipe, nil
+}
+
+// validRecipe requires one canonical JSON object (no insignificant whitespace)
+// whose root, artifacts and repository are destination sandbox paths, never
+// absolute or escaping host paths. The shape is checked; the producer's contents
+// are not interpreted here.
+func validRecipe(recipe []byte) bool {
+	if len(recipe) == 0 || recipe[0] != '{' {
+		return false
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, recipe); err != nil || !bytes.Equal(compact.Bytes(), recipe) {
+		return false
+	}
+	var shape struct {
+		Root      string `json:"root"`
+		Artifacts string `json:"artifacts"`
+		Pin       struct {
+			Repository string `json:"repository"`
+		} `json:"pin"`
+	}
+	if err := json.Unmarshal(recipe, &shape); err != nil {
+		return false
+	}
+	return logicalPath(shape.Root) && logicalPath(shape.Artifacts) && logicalPath(shape.Pin.Repository)
+}
+
+// encode is the deterministic protobuf encoding of the exact Warden request.
+// It is compared at Authorize and is never a reporter input.
 func (r ReviewedRequest) encode() ([]byte, error) {
 	if r.RequestID == "" || r.AttemptID == "" || r.Message == nil || r.Message.GetRequestId() != r.RequestID {
 		return nil, ErrReviewed
@@ -198,13 +249,17 @@ func (t ReviewedTool) validate() error {
 
 func (b *ReviewedBinding) validate() error {
 	if b == nil || b.Version != ReviewedVersion || !validCommit(b.Candidate) || b.Proof == 0 ||
-		b.Deployment == "" || strings.TrimSpace(b.Deployment) != b.Deployment {
+		b.Deployment == "" || strings.TrimSpace(b.Deployment) != b.Deployment ||
+		!validSHA256(b.Reporter) || !validSHA256(b.Selection) {
 		return ErrReviewed
 	}
 	if err := b.Source.validate(); err != nil {
 		return err
 	}
 	if _, err := b.Request.encode(); err != nil {
+		return err
+	}
+	if _, err := b.Request.recipeBlob(); err != nil {
 		return err
 	}
 	if err := b.Tool.validate(); err != nil {
@@ -217,7 +272,7 @@ func (b *ReviewedBinding) validate() error {
 	privates := make(map[string]bool, len(b.Outputs))
 	for _, out := range b.Outputs {
 		if !logicalPath(out.Path) || !logicalPath(out.Private) || out.Delivery == wire.Delivery_DELIVERY_UNSPECIFIED ||
-			paths[out.Path] || privates[out.Private] {
+			out.MaxBytes <= 0 || paths[out.Path] || privates[out.Private] {
 			return ErrReviewed
 		}
 		paths[out.Path], privates[out.Private] = true, true
@@ -226,8 +281,9 @@ func (b *ReviewedBinding) validate() error {
 }
 
 // Encoded derives the private exchange for the manifest and the blobs it
-// names, keyed by digest. The transfer commitment covers the version, both
-// blobs and the approved outputs; it is the exchange's TransferSha256.
+// names, keyed by digest. The transfer commitment covers the version, the source
+// blob, the reporter's recipe blob and the approved outputs; it is the
+// exchange's TransferSha256. The Warden request is never a blob.
 func (b *ReviewedBinding) Encoded() (*wire.ReviewedExchange, map[string][]byte, error) {
 	if err := b.validate(); err != nil {
 		return nil, nil, err
@@ -236,7 +292,7 @@ func (b *ReviewedBinding) Encoded() (*wire.ReviewedExchange, map[string][]byte, 
 	if err != nil {
 		return nil, nil, err
 	}
-	request, err := b.Request.encode()
+	request, err := b.Request.recipeBlob()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -273,10 +329,40 @@ func (b *ReviewedBinding) Commitment() (string, error) {
 	return exchange.GetTransferSha256(), nil
 }
 
-// Matches reports whether the permission covers exactly this binding.
+// ReviewedOutputsDigest commits to each output's private member and bound. The
+// digest is local to the destination; it never crosses the wire or the transfer.
+func ReviewedOutputsDigest(outputs []ReviewedOutput) (string, error) {
+	type bound struct {
+		Path     string `json:"path"`
+		Required bool   `json:"required"`
+		Delivery int32  `json:"delivery"`
+		Private  string `json:"private"`
+		MaxBytes int64  `json:"maxBytes"`
+	}
+	list := make([]bound, 0, len(outputs))
+	for _, out := range outputs {
+		list = append(list, bound{out.Path, out.Required, int32(out.Delivery), out.Private, out.MaxBytes})
+	}
+	data, err := json.Marshal(list)
+	if err != nil {
+		return "", ErrReviewed
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// Matches reports whether the permission covers exactly this binding. Every
+// binding fact the transfer does not carry must be equal here; a mismatch on any
+// of them refuses the grant.
 func (p ReviewedPermission) Matches(b *ReviewedBinding) bool {
 	commitment, err := b.Commitment()
-	return err == nil && p.Transfer == commitment && p.Proof == b.Proof && p.Deployment == b.Deployment && p.Tool == b.Tool
+	if err != nil {
+		return false
+	}
+	outputs, err := ReviewedOutputsDigest(b.Outputs)
+	return err == nil && p.Transfer == commitment && p.Proof == b.Proof && p.Deployment == b.Deployment &&
+		p.Tool == b.Tool && p.Candidate == b.Candidate && p.Attempt == b.Request.AttemptID &&
+		p.Reporter == b.Reporter && p.Selection == b.Selection && p.Outputs == outputs
 }
 
 // CheckLayout requires every approved output to map into the result file or

@@ -1158,30 +1158,46 @@ phase barriers. Never treat a barrier, clock reading or timeout as proof of prog
 
 ### Reviewed material layout and ownership
 
-- The wire carries only `ReviewedExchange`: the source blob, the request blob, the approved outputs and the transfer
-  commitment, through the existing manifest digest and chunk protocol. Nothing new is serialized. An absent exchange is
-  a legacy manifest and unchanged.
+- The wire carries only `ReviewedExchange`: the source blob, the reporter's request blob, the approved outputs and the
+  transfer commitment, through the existing manifest digest and chunk protocol. Nothing new is serialized. An absent
+  exchange is a legacy manifest and unchanged.
+- Two requests, never one. The **Warden request** is the exact approved `FleetRequest` (`ReviewedRequest.Message`). It is
+  authority: `Authorize` compares it byte for byte with the grant and checks the fence's request and attempt. It is never
+  written to a blob and never reaches the reporter. The **reporter request** is the canonical private recipe JSON
+  (`ReviewedRequest.Recipe`, the `proof.RecipeRequest` the reporter reads from stdin). It is the exchange's request blob,
+  and the reporter reads only that blob.
+- The recipe must be canonical JSON (no insignificant whitespace) and name destination sandbox paths only: `root`,
+  `artifacts` and `pin.repository` are logical relative paths. Absolute or escaping host paths are refused before any
+  blob is built. The shape is checked; the recipe's contents are never interpreted by the transport.
 - The source is a canonical JSON tree: a reviewed revision and regular files in strictly ascending path order, each with
-  mode, digest and size. The request blob is the deterministic protobuf of the exact `FleetRequest`. The transfer
-  commitment hashes only the version, both blobs and the approved outputs. Candidate, proof, deployment and tool never
-  enter it.
-- The origin owns the reviewed source, the approved request and the private approval projection (`ReviewedScope`,
-  `orrery-reviewed-scope/1`). The projection holds digests, logical identities, the reviewed and candidate revisions as
-  separate commits, the proof and deployment generations, the closure and the approved output paths. It holds no raw
-  request bytes, local paths, secrets or callbacks. Its command is the ordinary authenticated scope.
+  mode, digest and size. The transfer commitment hashes only the version, the source blob, the recipe blob and the
+  approved outputs (wire fields). The Warden request, candidate, proof, deployment, tool, reporter, selection, attempt,
+  output mappings and bounds never enter it, so the permission cannot circularly feed the commitment it authorizes.
+- The independently derived `ReviewedPermission` binds the transfer commitment, proof, deployment, tool, candidate,
+  attempt ID, reporter digest, selection digest, and `ReviewedOutputsDigest`. That digest commits to each output's
+  private member and its `MaxBytes` bound; private members and bounds never cross the wire. `Matches` requires equality
+  on all of them.
+- The origin owns the reviewed source, the approved recipe, the Warden request and the private approval projection
+  (`ReviewedScope`, `orrery-reviewed-scope/1`). The projection holds digests, logical identities, the reviewed and
+  candidate revisions as separate commits, the proof and deployment generations, the closure, the reporter, selection and
+  mapping digests and the approved output paths. It holds no raw request or recipe bytes, local paths, secrets or
+  callbacks. Its command is the ordinary authenticated scope.
 - Each destination derives its own projection and permission. `ReviewedScopeVerifier` accepts bytes only when they equal
   its independent derivation. `VerifiedReviewedScope.Permission` refuses any transfer transcript other than the one
-  approved. The `ReviewedPermission` (transfer, proof, deployment, tool) is produced locally and never trusted from the
-  peer.
+  approved, and takes the attempt from the authenticated command fence. The `ReviewedPermission` is produced locally and
+  never trusted from the peer.
 - The destination owns the installed layout. `Installed.Reports` is the reporter root. `ReviewedLayout` names a result
   file and a member directory beneath it, and must not overlap. Each approved output maps to a private member inside the
   layout. Only the approved output paths leave the destination.
-- The binding gate is `Authorize`: a complete binding, a grant request byte-identical to the approved request, a fence
-  naming the approved request and attempt, and a permission that matches. Any failure refuses before a blob is read or a
-  launch is attempted. `ReadReviewedBlob` verifies size and digest before any byte is used.
+- The binding gate is `Authorize`: a complete binding, a grant request byte-identical to the approved Warden request, a
+  fence naming the approved request and attempt, and a permission that matches. Any failure refuses before a blob is read
+  or a launch is attempted. `ReadReviewedBlob` verifies size and digest before any byte is used.
 - Zero values are ordinary work. `Execution.Reviewed`, `Access.Reviewed` and `Installed.Reviewed` are nil for ordinary
   work, and `PermitReviewed` and `CheckReviewedInstall` return nil for it. A nil permitter, a nil permission or an
   incomplete binding never authorizes anything. Production execution is left to the consumers that own the launch.
+- Known limits: the recipe's shape is checked, not its meaning, so the producer must map host paths to sandbox paths
+  before the blob is built. The reporter digest and selection digest are checked for shape only. Nothing here starts a
+  launch or reads a live authority.
 
 ## Private service installation
 

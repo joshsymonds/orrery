@@ -20,15 +20,23 @@ const ReviewedScopeProtocol = "orrery-reviewed-scope/1"
 // Command is the ordinary authenticated scope, so every existing scope check
 // still applies. Reviewed is the reviewed source revision, Candidate is the
 // broker revision that runs it, and Proof and Deployment are separate
-// generations. Transfer is the ReviewedExchange commitment and Occurrence
-// digests the verified TransferOccurrence transcript it was selected under.
+// generations. Request is the Warden FleetRequest digest (authority). Recipe is
+// the reporter's request blob digest, which the reporter alone reads. Reporter,
+// Selection and Mapping are the reporter identity, the selected tree and the
+// private output mapping with bounds. Transfer is the ReviewedExchange commitment
+// and Occurrence digests the verified TransferOccurrence transcript it was
+// selected under.
 type ReviewedScope struct {
 	Protocol   string            `json:"protocol"`
 	Command    CommandProjection `json:"command"`
 	Reviewed   string            `json:"reviewed"`
 	Candidate  string            `json:"candidate"`
 	Source     string            `json:"source"`
+	Recipe     string            `json:"recipe"`
 	Request    string            `json:"request"`
+	Reporter   string            `json:"reporter"`
+	Selection  string            `json:"selection"`
+	Mapping    string            `json:"mapping"`
 	Transfer   string            `json:"transfer"`
 	Occurrence string            `json:"occurrence"`
 	Outputs    []string          `json:"outputs"`
@@ -49,6 +57,8 @@ func (r ReviewedScope) Canonical() ([]byte, error) {
 	}
 	if !lowerHex(r.Reviewed, commitLength) || !lowerHex(r.Candidate, commitLength) ||
 		r.Candidate != r.Command.Pins.CodeRevision.Commit || !lowerHex(r.Source, digestLength) ||
+		!lowerHex(r.Recipe, digestLength) || !lowerHex(r.Reporter, digestLength) ||
+		!lowerHex(r.Selection, digestLength) || !lowerHex(r.Mapping, digestLength) ||
 		r.Request != r.Command.RequestSHA256 || !lowerHex(r.Transfer, digestLength) ||
 		!lowerHex(r.Occurrence, digestLength) || !lowerHex(r.Closure, digestLength) ||
 		r.Proof == 0 || r.Deployment == "" || len(r.Outputs) == 0 ||
@@ -109,6 +119,11 @@ func (v VerifiedReviewedScope) Permission(transfer VerifiedTransfer) (fleettrans
 			LockSHA256:    pins.LockSha256,
 			ClosureSHA256: scope.Closure,
 		},
+		Candidate: scope.Candidate,
+		Attempt:   scope.Command.Fence.GetAttemptId(),
+		Reporter:  scope.Reporter,
+		Selection: scope.Selection,
+		Outputs:   scope.Mapping,
 	}, nil
 }
 

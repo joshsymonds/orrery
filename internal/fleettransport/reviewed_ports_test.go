@@ -22,6 +22,8 @@ func TestFleetR9_ReviewedTransferPorts(t *testing.T) {
 	t.Run("permit-absent", reviewedPermitAbsent)
 	t.Run("ordinary-compatibility", reviewedOrdinary)
 	t.Run("blob-reads", reviewedBlobReads)
+	t.Run("recipe-authority", reviewedRecipeAuthority)
+	t.Run("output-bounds", reviewedOutputBounds)
 }
 
 func reviewedBinding() *ReviewedBinding {
@@ -37,17 +39,25 @@ func reviewedBinding() *ReviewedBinding {
 		Candidate:  strings.Repeat("4", 40),
 		Proof:      3,
 		Deployment: "deploy-7",
+		Reporter:   strings.Repeat("c", 64),
+		Selection:  strings.Repeat("e", 64),
 		Request: ReviewedRequest{
 			RequestID: "request-1",
 			AttemptID: "attempt-1",
 			Message:   &fleetv1.FleetRequest{RequestId: "request-1", Argv: []string{"check"}},
+			Recipe:    reviewedRecipe(),
 		},
 		Tool: ReviewedTool{Entry: "devenv", LockSHA256: strings.Repeat("5", 64), ClosureSHA256: strings.Repeat("6", 64)},
 		Outputs: []ReviewedOutput{
-			{Path: "out/report.xml", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/report.xml"},
-			{Path: "out/result.json", Required: true, Delivery: wire.Delivery_DELIVERY_LOCAL, Private: "result.json"},
+			{Path: "out/report.xml", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/report.xml", MaxBytes: 1 << 20},
+			{Path: "out/result.json", Required: true, Delivery: wire.Delivery_DELIVERY_LOCAL, Private: "result.json", MaxBytes: 4096},
 		},
 	}
+}
+
+// reviewedRecipe is the reporter's private recipe: canonical JSON whose paths are destination sandbox paths.
+func reviewedRecipe() []byte {
+	return []byte(`{"version":1,"root":"reviewed","artifacts":"outputs","pin":{"repository":"repo"}}`)
 }
 
 func reviewedLayout() ReviewedLayout {
@@ -64,7 +74,21 @@ func reviewedPermissionOf(t *testing.T, b *ReviewedBinding) ReviewedPermission {
 	if err != nil {
 		t.Fatalf("commitment: %v", err)
 	}
-	return ReviewedPermission{Transfer: commitment, Proof: b.Proof, Deployment: b.Deployment, Tool: b.Tool}
+	outputs, err := ReviewedOutputsDigest(b.Outputs)
+	if err != nil {
+		t.Fatalf("outputs digest: %v", err)
+	}
+	return ReviewedPermission{
+		Transfer:   commitment,
+		Proof:      b.Proof,
+		Deployment: b.Deployment,
+		Tool:       b.Tool,
+		Candidate:  b.Candidate,
+		Attempt:    b.Request.AttemptID,
+		Reporter:   b.Reporter,
+		Selection:  b.Selection,
+		Outputs:    outputs,
+	}
 }
 
 func reviewedValidBinding(t *testing.T) {
@@ -115,11 +139,14 @@ func reviewedIndependentDigests(t *testing.T) {
 	}
 	basePermission := reviewedPermissionOf(t, base)
 
-	// These change the exact material or the approved outputs, so the transfer commitment must move.
+	// These change the reporter's exact private recipe, the reviewed source or the approved wire outputs,
+	// so the transfer commitment must move.
 	moves := map[string]func(*ReviewedBinding){
 		"source-revision": func(b *ReviewedBinding) { b.Source.Revision = strings.Repeat("7", 40) },
 		"source-file":     func(b *ReviewedBinding) { b.Source.Files[1].SHA256 = strings.Repeat("8", 64) },
-		"request-argv":    func(b *ReviewedBinding) { b.Request.Message.Argv = []string{"check", "all"} },
+		"recipe": func(b *ReviewedBinding) {
+			b.Request.Recipe = []byte(`{"version":1,"root":"reviewed","artifacts":"outputs","pin":{"repository":"other"}}`)
+		},
 		"output-path":     func(b *ReviewedBinding) { b.Outputs[0].Path = "out/other.xml" },
 		"output-delivery": func(b *ReviewedBinding) { b.Outputs[1].Delivery = wire.Delivery_DELIVERY_RETURN },
 	}
@@ -132,13 +159,19 @@ func reviewedIndependentDigests(t *testing.T) {
 		}
 	}
 
-	// These are authority facts outside the transfer. They must not move the commitment, yet the permission must refuse them.
+	// These are Warden authority or permission facts outside the transfer. They must not move the commitment
+	// (the permission never feeds the transfer it authorizes), yet the separately derived permission must refuse them.
 	authority := map[string]func(*ReviewedBinding){
-		"candidate":  func(b *ReviewedBinding) { b.Candidate = strings.Repeat("9", 40) },
-		"proof":      func(b *ReviewedBinding) { b.Proof = 4 },
-		"deployment": func(b *ReviewedBinding) { b.Deployment = "deploy-8" },
-		"closure":    func(b *ReviewedBinding) { b.Tool.ClosureSHA256 = strings.Repeat("a", 64) },
-		"entry":      func(b *ReviewedBinding) { b.Tool.Entry = "other" },
+		"candidate":    func(b *ReviewedBinding) { b.Candidate = strings.Repeat("9", 40) },
+		"proof":        func(b *ReviewedBinding) { b.Proof = 4 },
+		"deployment":   func(b *ReviewedBinding) { b.Deployment = "deploy-8" },
+		"closure":      func(b *ReviewedBinding) { b.Tool.ClosureSHA256 = strings.Repeat("a", 64) },
+		"entry":        func(b *ReviewedBinding) { b.Tool.Entry = "other" },
+		"reporter":     func(b *ReviewedBinding) { b.Reporter = strings.Repeat("d", 64) },
+		"selection":    func(b *ReviewedBinding) { b.Selection = strings.Repeat("f", 64) },
+		"attempt":      func(b *ReviewedBinding) { b.Request.AttemptID = "attempt-2" },
+		"output-bound": func(b *ReviewedBinding) { b.Outputs[0].MaxBytes = 2 },
+		"private-map":  func(b *ReviewedBinding) { b.Outputs[0].Private = "members/other.xml" },
 	}
 	for name, change := range authority {
 		changed := reviewedBinding()
@@ -150,19 +183,78 @@ func reviewedIndependentDigests(t *testing.T) {
 		if got != baseCommitment {
 			t.Fatalf("%s moved the transfer commitment", name)
 		}
-		// The broker candidate is not proof authority; every other fact must revoke the permission.
-		if name == "candidate" {
-			if !basePermission.Matches(changed) {
-				t.Fatal("broker revision invalidated the proof permission")
-			}
-			continue
-		}
 		if basePermission.Matches(changed) {
 			t.Fatalf("%s did not invalidate the separately derived permission", name)
 		}
 	}
 	if !basePermission.Matches(reviewedBinding()) {
 		t.Fatal("unchanged binding is refused")
+	}
+}
+
+// reviewedRecipeAuthority distinguishes the two requests. The reporter reads only the recipe blob; the Warden
+// FleetRequest is authority compared at Authorize and never enters the blob the reporter receives.
+func reviewedRecipeAuthority(t *testing.T) {
+	b := reviewedBinding()
+	exchange, blobs, err := b.Encoded()
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	reporterInput := blobs[exchange.GetRequest().GetSha256()]
+	if !bytes.Equal(reporterInput, reviewedRecipe()) {
+		t.Fatal("reporter input is not the exact approved recipe")
+	}
+	warden, err := proto.MarshalOptions{Deterministic: true}.Marshal(b.Request.Message)
+	if err != nil || bytes.Equal(reporterInput, warden) {
+		t.Fatal("Warden request bytes reached the reporter input")
+	}
+
+	// Changing only the Warden authority moves no transfer; the grant comparison alone refuses it.
+	base, _ := b.Commitment()
+	alt := reviewedBinding()
+	alt.Request.Message.Argv = []string{"check", "all"}
+	if got, err := alt.Commitment(); err != nil || got != base {
+		t.Fatalf("warden request moved the transfer: %v", err)
+	}
+	if err := b.Authorize(Grant{Request: alt.Request.Message}, reviewedFence(), ptr(reviewedPermissionOf(t, b))); !errors.Is(err, ErrReviewedSubstitution) {
+		t.Fatalf("substituted warden request: %v", err)
+	}
+
+	// The recipe must be canonical and name only destination sandbox paths, never host paths.
+	bad := map[string][]byte{
+		"non-canonical":   []byte(`{"version": 1, "root":"reviewed","artifacts":"outputs","pin":{"repository":"repo"}}`),
+		"not-object":      []byte(`["reviewed"]`),
+		"host-root":       []byte(`{"root":"/srv/reports","artifacts":"outputs","pin":{"repository":"repo"}}`),
+		"host-artifacts":  []byte(`{"root":"reviewed","artifacts":"/var/tmp/out","pin":{"repository":"repo"}}`),
+		"host-repository": []byte(`{"root":"reviewed","artifacts":"outputs","pin":{"repository":"/home/josh/repo"}}`),
+		"not-json":        []byte(`{"root":`),
+		"absent":          nil,
+	}
+	for name, recipe := range bad {
+		changed := reviewedBinding()
+		changed.Request.Recipe = recipe
+		if _, _, err := changed.Encoded(); !errors.Is(err, ErrReviewed) {
+			t.Fatalf("%s: recipe accepted: %v", name, err)
+		}
+	}
+}
+
+// reviewedOutputBounds requires every output to carry a positive bound, and the bound is part of the permission.
+func reviewedOutputBounds(t *testing.T) {
+	b := reviewedBinding()
+	b.Outputs[1].MaxBytes = 0
+	if _, _, err := b.Encoded(); !errors.Is(err, ErrReviewed) {
+		t.Fatalf("unbounded output encoded: %v", err)
+	}
+	bad := reviewedBinding()
+	bad.Reporter = "not-a-digest"
+	if _, err := bad.Commitment(); !errors.Is(err, ErrReviewed) {
+		t.Fatalf("malformed reporter committed: %v", err)
+	}
+	bad = reviewedBinding()
+	bad.Selection = ""
+	if _, err := bad.Commitment(); !errors.Is(err, ErrReviewed) {
+		t.Fatalf("absent selection committed: %v", err)
 	}
 }
 
@@ -190,6 +282,10 @@ func reviewedInvalidBindings(t *testing.T) {
 		"empty-output-path":   func(b *ReviewedBinding) { b.Outputs[0].Path = "" },
 		"undelivered-output":  func(b *ReviewedBinding) { b.Outputs[0].Delivery = wire.Delivery_DELIVERY_UNSPECIFIED },
 		"no-private-member":   func(b *ReviewedBinding) { b.Outputs[0].Private = "" },
+		"unbounded-output":    func(b *ReviewedBinding) { b.Outputs[0].MaxBytes = 0 },
+		"no-recipe":           func(b *ReviewedBinding) { b.Request.Recipe = nil },
+		"no-reporter":         func(b *ReviewedBinding) { b.Reporter = "" },
+		"bad-selection":       func(b *ReviewedBinding) { b.Selection = "not-hex" },
 		"duplicate-private":   func(b *ReviewedBinding) { b.Outputs[1].Private = b.Outputs[0].Private },
 	}
 	for name, fail := range invalid {
@@ -241,6 +337,11 @@ func reviewedAuthorization(t *testing.T) {
 		"deployment": func(p *ReviewedPermission) { p.Deployment = "other" },
 		"transfer":   func(p *ReviewedPermission) { p.Transfer = strings.Repeat("0", 64) },
 		"closure":    func(p *ReviewedPermission) { p.Tool.ClosureSHA256 = strings.Repeat("0", 64) },
+		"candidate":  func(p *ReviewedPermission) { p.Candidate = strings.Repeat("0", 40) },
+		"attempt":    func(p *ReviewedPermission) { p.Attempt = "attempt-2" },
+		"reporter":   func(p *ReviewedPermission) { p.Reporter = strings.Repeat("0", 64) },
+		"selection":  func(p *ReviewedPermission) { p.Selection = strings.Repeat("0", 64) },
+		"outputs":    func(p *ReviewedPermission) { p.Outputs = strings.Repeat("0", 64) },
 	}
 	for name, change := range stale {
 		copied := permission
