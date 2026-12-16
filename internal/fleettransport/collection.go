@@ -301,6 +301,10 @@ type receiving struct {
 }
 
 func (p privateResults) Begin(ctx context.Context, plan Plan, policy Policy, out Observer) (Import, error) {
+	// Collection waits while an activity exclusion holds this root.
+	if held, err := activityExclusionHeld(p.root); err != nil || held {
+		return nil, errors.Join(ErrActivityRefused, err)
+	}
 	set, err := openReturn(ctx, p.root, plan, policy)
 	if err != nil {
 		return nil, err

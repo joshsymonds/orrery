@@ -219,3 +219,29 @@ func TestActivityOwnerGenerationNeverRepeats(t *testing.T) {
 		t.Fatalf("durable record missing: %v", err)
 	}
 }
+
+// Collection into the destination's private root waits for the same exact
+// exclusion that refuses competing custody.
+func TestFleetR12_ActivityExclusionRefusesCollection(t *testing.T) {
+	ctx := t.Context()
+	fixture := returnCase(t, 1<<20)
+	root := fixture.caller
+	checkReturn(t, os.MkdirAll(root, 0o700))
+	owner := newActivityOwner(t, root, "boot", 7, &fixedInventory{view: soleView(activityWant)})
+	lease, err := owner.Acquire(ctx, activityWant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in, err := NewResultStore(root).Begin(ctx, fixture.Workspace.Plan, fixture.Workspace.Policy, nil); err == nil {
+		_ = in.Close()
+		t.Fatal("collection began under a held exclusion")
+	}
+	if err := owner.Release(ctx, lease); err != nil {
+		t.Fatal(err)
+	}
+	in, err := NewResultStore(root).Begin(ctx, fixture.Workspace.Plan, fixture.Workspace.Policy, nil)
+	if err != nil {
+		t.Fatalf("collection after exact release: %v", err)
+	}
+	checkReturn(t, in.Close())
+}
