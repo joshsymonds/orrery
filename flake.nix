@@ -189,6 +189,15 @@
             goRules = [rule(name, ["go", "run", "./scripts/proofproject", "run", name], extra=[r["result"], *r["members"]],
                             reviewed=dict(Result=r["result"], Members=r["members"], Diagnostic="test-artifacts/diagnostic.dump"))
                        for name, r in goReviewed["recipes"].items()]
+            # Each auxiliary recipe's approved command count is in nix/reviewed-aux.json. Each command publishes three serial
+            # records in order: stdout, stderr, then its command record. The reviewed names are generated from that count.
+            auxReviewed = json.loads(Path("${./nix/reviewed-aux.json}").read_text())
+            auxRules = []
+            for name, r in auxReviewed["recipes"].items():
+                members = [f"{3 * c + k:06d}-{kind}" for c in range(r["commands"])
+                           for k, kind in enumerate(["stdout", "stderr", "command"], start=1)]
+                auxRules.append(rule(name, ["go", "run", "./scripts/proofproject", "run", name], extra=[r["result"], *members],
+                                     reviewed=dict(Result=r["result"], Members=members, Diagnostic="test-artifacts/diagnostic.dump")))
             transfer = dict(Rules=[
                 rule("check", shell + ["just check"], "test-artifacts/check.json"),
                 rule("check_changed", shell + ["just check-changed"], "test-artifacts/check-changed.json"),
@@ -203,7 +212,7 @@
                     "000001-stdout", "000002-stderr", "000003-command",
                     "000004-stdout", "000005-stderr", "000006-command",
                 ], Diagnostic="test-artifacts/diagnostic.dump")),
-            ] + goRules, Version="orrery-transfer/1")
+            ] + goRules + auxRules, Version="orrery-transfer/1")
             deployment = json.loads(Path("${./nix/deployment.json}").read_text())
             disclosure = dict(spec, Members=members, Transfer=transfer, Deployment=deployment)
             (root / "fleet-disclosure").write_text(json.dumps(disclosure, separators=(",", ":")))

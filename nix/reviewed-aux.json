@@ -1,0 +1,6 @@
+{"version":1,"recipes":{
+"cleanup":{"result":"test-artifacts/cleanup.json","commands":2},
+"alerts":{"result":"test-artifacts/alerts.json","commands":1},
+"scripts":{"result":"test-artifacts/scripts.json","commands":8},
+"changed-scripts":{"result":"test-artifacts/changed-scripts.json","commands":2}
+}}
