@@ -228,7 +228,8 @@ func (d *fleetDispatch) revalidate(ctx context.Context, run FleetRun, grant ft.G
 		!reflect.DeepEqual(fresh.Inputs.Selection, run.Binding.Selection) {
 		return FleetProvenance{}, fleet.ErrStaleRuling
 	}
-	if err = reviewedFresh(inv, fresh); err != nil {
+	err = reviewedFresh(inv, fresh)
+	if err != nil {
 		return FleetProvenance{}, err
 	}
 	return fresh, nil
@@ -256,18 +257,21 @@ func (d *fleetDispatch) execution(ctx context.Context, run FleetRun) (ft.Executi
 	if err != nil {
 		return ft.Execution{}, false, err
 	}
-	reviewed, err := d.reviewedBinding(ctx, run, grant, fresh, candidate.Route)
+	reviewed, managed, err := d.reviewedBinding(ctx, run, grant, fresh, candidate.Route)
 	if err != nil {
 		return ft.Execution{}, false, err
 	}
-	return ft.Execution{
-		Grant:    grant,
-		Route:    candidate.Route,
-		Source:   source,
-		Binding:  run.Binding,
-		Observe:  run.Observer,
-		Reviewed: reviewed,
-	}, fresh.Restartable, nil
+	exec := ft.Execution{
+		Grant:   grant,
+		Route:   candidate.Route,
+		Source:  source,
+		Binding: run.Binding,
+		Observe: run.Observer,
+	}
+	if managed {
+		exec.Reviewed = reviewed
+	}
+	return exec, fresh.Restartable, nil
 }
 
 func authorizedAdapter(reservation grants.Reservation, candidate fleet.Candidate, request *fv.FleetRequest) bool {

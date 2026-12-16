@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	ft "github.com/joshsymonds/orrery/internal/fleettransport"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
@@ -193,6 +194,16 @@ func TestFleetReviewedDispatch_CarriesVerifiedBindingIntoExecution(t *testing.T)
 			rd.site.current,
 			rd.site.route,
 		)
+	}
+}
+
+// Ordinary work has no reviewed selector: the reopen reports no binding and no presence, with no error, and touches no port.
+// A reviewed run reports presence with the verified binding, which the execution test above already checks.
+func TestFleetReviewedDispatch_OrdinaryReopenIsAbsentWithoutEffect(t *testing.T) {
+	d := &fleetDispatch{}
+	binding, present, err := d.reviewedBinding(t.Context(), FleetRun{}, ft.Grant{}, FleetProvenance{}, fleet.Route{})
+	if err != nil || present || binding != nil {
+		t.Fatalf("ordinary reopen = (%v, %t, %v); want (nil, false, nil)", binding, present, err)
 	}
 }
 

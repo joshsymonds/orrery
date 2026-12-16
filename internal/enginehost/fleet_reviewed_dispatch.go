@@ -29,39 +29,41 @@ func reviewedFresh(inv FleetInvocation, fresh FleetProvenance) error {
 
 // reviewedBinding reopens the grant and route through the independently approved Site and returns the binding it carries,
 // only when that binding is exactly the approved one for this grant, attempt, reviewed revision, candidate, approved outputs,
-// proof generation and request. It builds neither the binding nor the permission. Ordinary work never reaches it.
+// proof generation and request. It builds neither the binding nor the permission. The flag reports whether the invocation
+// is reviewed: ordinary work returns no binding, a false flag and no error, and never reaches the Site.
 func (d *fleetDispatch) reviewedBinding(
 	ctx context.Context,
 	run FleetRun,
 	grant ft.Grant,
 	fresh FleetProvenance,
 	route fleet.Route,
-) (*ft.ReviewedBinding, error) {
+) (*ft.ReviewedBinding, bool, error) {
 	sel := fresh.reviewed
 	if sel == nil {
-		return nil, nil
+		return nil, false, nil
 	}
 	use := run.Reservation.Use
 	if err := reviewedMatches(*sel, use, run.Binding.Argv); err != nil {
-		return nil, err
+		return nil, true, err
 	}
 	access, err := d.ports.Site.Current(ctx, grant, route)
 	if err != nil {
-		return nil, fmt.Errorf("reopen reviewed access: %w", err)
+		return nil, true, fmt.Errorf("reopen reviewed access: %w", err)
 	}
 	binding, permission := access.Policy.Reviewed, access.Reviewed
 	if binding == nil || permission == nil || access.Policy.ReviewedPermission == nil ||
 		*access.Policy.ReviewedPermission != *permission {
-		return nil, ft.ErrReviewedPermission
+		return nil, true, ft.ErrReviewedPermission
 	}
 	fence := &wire.Fence{RequestId: use.Attempt.RequestID, AttemptId: use.Attempt.AttemptID}
 	if err = binding.Authorize(grant, fence, permission); err != nil {
-		return nil, fmt.Errorf("authorize reviewed binding: %w", err)
+		return nil, true, fmt.Errorf("authorize reviewed binding: %w", err)
 	}
-	if err = matchReviewedBinding(*sel, binding); err != nil {
-		return nil, err
+	err = matchReviewedBinding(*sel, binding)
+	if err != nil {
+		return nil, true, err
 	}
-	return binding, nil
+	return binding, true, nil
 }
 
 // matchReviewedBinding compares the approved binding with the reopened reservation. The permission's own match is not
