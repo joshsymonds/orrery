@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 
 	"google.golang.org/protobuf/proto"
 
@@ -17,12 +16,14 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Configure keeps even an empty deployment distinct from legacy readers.
+// Configure keeps even an empty deployment distinct from legacy readers. The
+// factories resolve tools, exchange and fixed registrations from the newest
+// published snapshot on each use, so a verified generation published after
+// Configure reaches later work without reopening the broker.
 func (c ControllerServices) Configure(ctx context.Context, cfg *enginehost.FleetCutoverConfig) error {
 	service := c.InstalledServices
 	service.deployments = make(map[string]fi.DeploymentPorts)
-	maps.Copy(service.deployments, c.Tools)
-	service.spotExchange = c.SpotExchange
+	service.current = c.Current
 	if service.Evaluate != nil {
 		return errors.New("controller evaluator forbidden")
 	}
@@ -46,15 +47,21 @@ func (service InstalledServices) readTools(
 	approved approvedOccurrence,
 	history fleet.History,
 ) (fi.Job, error) {
+	service = service.generation()
 	job := work.Job
+	tools := service.tools()
 	if service.Records.Approval != nil {
 		if approved.Builder == "" || approved.Route.Name == "" || approved.Route.Class == "" {
+			return fi.Job{}, errTools
+		}
+		// Fail closed: an approval names a builder the newest generation must still publish.
+		if _, ok := tools[approved.Builder]; !ok {
 			return fi.Job{}, errTools
 		}
 		job.PreparationRoute = approved.Route
 	}
 	job.ColdBuilders = make(map[string]string)
-	for name, ports := range service.deployments {
+	for name, ports := range tools {
 		if service.Records.Approval != nil && name != approved.Builder {
 			continue
 		}
@@ -203,6 +210,7 @@ func (e installedExports) Ready(
 }
 
 func (service InstalledServices) stageTools(ctx context.Context, in ft.Intent, access ft.Access) error {
+	service = service.generation()
 	reader := releaseReader{
 		ReleasePolicy: service.Work,
 		runtime:       service.verify,
@@ -240,7 +248,7 @@ func (service InstalledServices) produceTools(
 	origin releasedOrigin,
 	work fi.Work,
 ) error {
-	ports, ok := service.deployments[access.Endpoint.Worker.Name]
+	ports, ok := service.tools()[access.Endpoint.Worker.Name]
 	if work.PreparationRoute.Name != "" && in.Route != work.PreparationRoute {
 		return fleet.ErrStaleRuling
 	}
@@ -272,10 +280,15 @@ func (service InstalledServices) deliverTools(
 	reader releaseReader,
 	work fi.Work,
 ) error {
-	ports := service.deployments[work.Production.Evidence.Builder.Worker.Name]
+	// The pinned work keeps the builder its receipt was produced by. A newer
+	// generation that rebinds the same worker is refused, not substituted.
+	ports := service.tools()[work.Production.Evidence.Builder.Worker.Name]
+	if !ports.Builder.Matches(work.Production.Evidence.Builder) {
+		return errTools
+	}
 	exchange := ports.Exchange
 	if access.Endpoint.Worker.LaunchedClass != "" {
-		exchange = service.spotExchange
+		exchange = service.exchange()
 	}
 	if exchange == nil {
 		return errTools
