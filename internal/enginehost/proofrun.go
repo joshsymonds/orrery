@@ -70,7 +70,7 @@ func NewProofCoordinator(
 	checks := &proofChecks{&store.ProofRunStore{Ledger: st}, recipe}
 	return &ProofCoordinator{Ledger: st, Services: ProofRunServices{
 		Ownership: checks, Resolver: resolver, Model: model,
-		Executor:    &ProofPhysical{Store: checks, Captures: captures},
+		Executor:    &ProofPhysical{Store: checks, Captures: captures, Origins: reviewedOrigins(captures)},
 		Application: ProofApplicability{Store: st, Resolver: resolver, Model: model},
 	}}
 }

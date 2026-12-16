@@ -18,6 +18,24 @@ type reopenFixture struct {
 	f        *physicalFixture
 	producer ReviewedProducer
 	base     string
+	check    *physicalCheck
+}
+
+// prepared resolves the reserved check and prepares its workspace once, as the run does before it selects. Every selector
+// the producer observes from the check is computed from that prepared workspace, never from a partial one.
+func (x *reopenFixture) prepared(t *testing.T) *physicalCheck {
+	t.Helper()
+	if x.check == nil {
+		check, err := x.f.executor.resolve(t.Context(), x.f.auth, x.f.works[0])
+		if err != nil {
+			t.Fatalf("resolve reserved proof: %v", err)
+		}
+		if err = check.prepare(t.Context()); err != nil {
+			t.Fatalf("prepare reserved workspace: %v", err)
+		}
+		x.check = check
+	}
+	return x.check
 }
 
 func newReopenFixture(t *testing.T) *reopenFixture {
@@ -60,11 +78,7 @@ func newReopenFixtureAt(t *testing.T, baseOf func(*physicalFixture) string) *reo
 func (x *reopenFixture) reserved(t *testing.T) ReviewedSelector {
 	t.Helper()
 	work := x.f.works[0]
-	check, err := x.f.executor.resolve(t.Context(), x.f.auth, work)
-	if err != nil {
-		t.Fatalf("resolve reserved proof: %v", err)
-	}
-	sel, err := x.producer.observe(t.Context(), check)
+	sel, err := x.producer.observe(t.Context(), x.prepared(t))
 	if err != nil {
 		t.Fatalf("observe reserved proof: %v", err)
 	}
@@ -93,12 +107,24 @@ func TestReviewedReopenRebuildsReservation(t *testing.T) {
 		if x.f.calls.Load() != 0 || len(x.f.started) != 0 {
 			t.Fatalf("reopen launched: calls=%d started=%d", x.f.calls.Load(), len(x.f.started))
 		}
-		check, err := x.f.executor.resolve(t.Context(), x.f.auth, x.f.works[0])
-		if err != nil {
+		// Reopen reads the workspace the run prepared. It must leave that workspace exactly as it found it.
+		check := x.prepared(t)
+		if head := stepGitTestRun(t, check.dir, "rev-parse", "HEAD"); head != x.f.rev {
+			t.Fatalf("reopen moved the prepared workspace to %s, want %s", head, x.f.rev)
+		}
+	})
+	t.Run("unprepared-workspace-refused-without-preparing", func(t *testing.T) {
+		x := newReopenFixture(t)
+		want := x.reserved(t)
+		check := x.prepared(t)
+		if err := os.RemoveAll(check.dir); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := x.producer.Reopen(t.Context(), want); err == nil {
+			t.Fatal("reopen without a workspace succeeded")
+		}
 		if _, statErr := os.Stat(check.dir); !errors.Is(statErr, os.ErrNotExist) {
-			t.Fatalf("reopen prepared the workspace %q: %v", check.dir, statErr)
+			t.Fatalf("reopen prepared the missing workspace %q: %v", check.dir, statErr)
 		}
 	})
 	t.Run("stale-generation-denied", func(t *testing.T) {
