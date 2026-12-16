@@ -19,7 +19,8 @@ import (
 // Interrupt the first pass after durable judgment but before Decide can retain it.
 type baselineRestart struct {
 	*productionStages
-	prepared proof.StageKey
+	prepared          proof.StageKey
+	interruptDelivery bool
 }
 
 func (r *baselineRestart) PrepareStage(
@@ -29,6 +30,11 @@ func (r *baselineRestart) PrepareStage(
 	binding proof.StageBinding,
 ) (proof.StageKey, error) {
 	key, err := r.productionStages.PrepareStage(ctx, auth, spec, binding)
+	if r.interruptDelivery {
+		// Simulate a daemon loss after filing the application, before the
+		// runner receives any result from this call.
+		return key, proof.ErrUnavailable
+	}
 	if err != nil {
 		return key, fmt.Errorf("baseline: %w", err)
 	}
@@ -308,6 +314,14 @@ func missingBaseline(t *testing.T, moved bool) {
 	task := b.pass(t)
 	id := build.RunID(b.change, task, build.StageRed, 0, 0)
 	b.finishCapture(t, id)
+	if moved {
+		b.cfg.ProofStages = &baselineRestart{productionStages: b.productionStages, interruptDelivery: true}
+		b.pass(t)
+		b.cfg.ProofStages = b.productionStages
+		if _, err := b.st.ClaimTurn(ctx, b.change, routingNow()); !errors.Is(err, store.ErrNotClaimable) {
+			t.Fatalf("unexpected planner turn before replay: %v", err)
+		}
+	}
 	b.pass(t)
 	result, err := b.st.ProofDelivery(ctx, refusal.auth, b.change, refusal.request)
 	if err != nil || result.GetState() != v1.ProofRecord_OUTCOME_MISSING || result.GetReason() != baselineGap {
@@ -332,7 +346,7 @@ func missingBaseline(t *testing.T, moved bool) {
 	}
 	triggers, err := b.st.TurnTriggers(ctx, b.change, turn.Seq)
 	if err != nil || len(triggers) != 1 || !strings.Contains(triggers[0].Cause, "T1") ||
-		!strings.Contains(triggers[0].Cause, baselineGap) {
+		!strings.Contains(triggers[0].Cause, baselineGap) || !strings.Contains(triggers[0].Cause, result.Id) {
 		t.Fatalf("want one actionable planner handoff, got %+v, error %v", triggers, err)
 	}
 	b.resumeWriter(t, turn.Seq, task)
@@ -393,6 +407,7 @@ func TestProductionTaskBaselineCheckingVersion(t *testing.T) {
 	if !ok || checking.Build.Stage != build.StageRed || checking.Version != before.Version || len(b.build.steps) != 0 {
 		t.Fatalf("expected pending red before writer: %+v", checking.Build)
 	}
+	checkBaselineAuthority(t, b, checking, version.Version, item)
 	if len(b.build.starts) != 2 {
 		t.Fatalf("checking version %d never started its baseline, starts %v", version.Version, b.build.starts)
 	}
@@ -403,5 +418,34 @@ func TestProductionTaskBaselineCheckingVersion(t *testing.T) {
 		!evidence.Current(after.Evidence, item) || len(b.build.steps) != 1 || b.build.gate == nil ||
 		b.build.gate.Version != version.Version {
 		t.Fatalf("expected revised proof and writer, got version %d build %+v", after.Version, after.Build)
+	}
+}
+
+func checkBaselineAuthority(t *testing.T, b *baselineFixture, task store.ChangeTask, version int64, item evidence.Item) {
+	t.Helper()
+	row, err := b.st.Epic(t.Context(), b.change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := enginehost.TaskProofRequest{
+		Task: "T1", Version: version, Item: item, Stage: enginehost.TaskBaseline, Slot: new(uint32),
+		Generation: task.Generation, Base: task.Build.Base, Candidate: task.Build.Base,
+	}
+	if _, err = taskLinks(row, req); err != nil {
+		t.Fatalf("exact checking version refused: %v", err)
+	}
+	for _, mutate := range []func(*enginehost.TaskProofRequest){
+		func(r *enginehost.TaskProofRequest) { r.Version = task.Version },
+		func(r *enginehost.TaskProofRequest) { r.Item = task.Evidence },
+		func(r *enginehost.TaskProofRequest) { r.Generation++ },
+		func(r *enginehost.TaskProofRequest) { r.Stage = enginehost.TaskCandidate },
+		func(r *enginehost.TaskProofRequest) { r.Stage = enginehost.TaskGate },
+		func(r *enginehost.TaskProofRequest) { r.Stage = enginehost.TaskWitness },
+	} {
+		stale := req
+		mutate(&stale)
+		if _, err = taskLinks(row, stale); !errors.Is(err, proof.ErrStale) {
+			t.Fatalf("accepted stale or wrong-stage request %+v: %v", stale, err)
+		}
 	}
 }
