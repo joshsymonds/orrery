@@ -6,9 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"google.golang.org/protobuf/proto"
-
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
 
@@ -19,7 +16,7 @@ const (
 	reviewerDir         = "reviewer"
 	requestDir          = "request"
 	reviewedSourceFile  = "source.json"
-	reviewedRequestFile = "request.pb"
+	reviewedRequestFile = "request.json"
 	reviewedResult      = "result.json"
 	reviewedMembers     = "members"
 )
@@ -30,12 +27,13 @@ type reviewedMaterial struct {
 	request []byte
 }
 
-// verifyReviewed checks, on receipt and for each use separately, the blobs the
+// verifyReviewedMaterial checks, on receipt and for each use separately, the blobs the
 // descriptor names. The descriptor must attest to the independent permission;
 // the source must be the canonical encoding of the tree the manifest declares;
-// the request must be the canonical encoding of a FleetRequest for this fence.
-// Ordinary work returns nil.
-func verifyReviewed(ws Workspace, blobs sourceBlobs) (*reviewedMaterial, error) {
+// the request must be the exact canonical private recipe JSON the reporter
+// reads, and the fence must name the attempt the permission approved. Ordinary
+// work returns nil.
+func verifyReviewedMaterial(ws Workspace, blobs sourceBlobs) (*reviewedMaterial, error) {
 	manifest := ws.Plan.Manifest
 	if attestReviewed(manifest, ws.Reviewed) != nil {
 		return nil, errSource
@@ -48,6 +46,12 @@ func verifyReviewed(ws Workspace, blobs sourceBlobs) (*reviewedMaterial, error) 
 	// checked by the Authority that derived the permission, not here.
 	tool := ws.Policy.Tool
 	if ws.Reviewed.Tool != (ReviewedTool{Entry: tool.Entry, LockSHA256: tool.LockSHA256, ClosureSHA256: tool.ClosureSHA256}) {
+		return nil, errSource
+	}
+	if ws.Reviewed.Request == "" || ws.Plan.Fence.GetRequestId() != ws.Reviewed.Request {
+		return nil, errSource
+	}
+	if ws.Reviewed.Attempt == "" || ws.Plan.Fence.GetAttemptId() != ws.Reviewed.Attempt {
 		return nil, errSource
 	}
 	derived, err := reviewedSourceOf(manifest)
@@ -63,16 +67,7 @@ func verifyReviewed(ws Workspace, blobs sourceBlobs) (*reviewedMaterial, error) 
 		return nil, errSource
 	}
 	request, err := receivedBlob(blobs, descriptor.GetRequest())
-	if err != nil {
-		return nil, errSource
-	}
-	var message fleetv1.FleetRequest
-	if proto.Unmarshal(request, &message) != nil || message.GetRequestId() != ws.Plan.Fence.GetRequestId() ||
-		message.GetRequestId() == "" {
-		return nil, errSource
-	}
-	if canonical, marshalErr := (proto.MarshalOptions{Deterministic: true}).Marshal(&message); marshalErr != nil ||
-		!bytes.Equal(canonical, request) {
+	if err != nil || !validRecipe(request) {
 		return nil, errSource
 	}
 	return &reviewedMaterial{source: source, request: request}, nil

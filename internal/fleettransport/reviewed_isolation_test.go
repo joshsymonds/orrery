@@ -81,7 +81,8 @@ func (c *isoCase) reissue(t *testing.T) {
 	b := c.binding
 	c.permission = &ReviewedPermission{
 		Transfer: commitment, Proof: b.Proof, Deployment: b.Deployment, Tool: b.Tool, Candidate: b.Candidate,
-		Attempt: b.Request.AttemptID, Reporter: b.Reporter, Selection: b.Selection, Outputs: outputs,
+		Request: b.Request.RequestID, Attempt: b.Request.AttemptID, Reporter: b.Reporter, Selection: b.Selection,
+		Outputs: outputs,
 	}
 }
 

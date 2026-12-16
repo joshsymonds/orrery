@@ -189,11 +189,11 @@ func TestFleetR9_ReviewedMaterial(t *testing.T) {
 	t.Run("installer-refuses-tree-that-differs-from-descriptor", func(t *testing.T) {
 		ws, blobs, binding := reviewedTransfer(t)
 		ws.Reviewed = permissionPtr(reviewedPermissionOf(t, binding))
-		if _, err := verifyReviewed(ws, blobs); err != nil {
+		if _, err := verifyReviewedMaterial(ws, blobs); err != nil {
 			t.Fatalf("approved material refused before tampering: %v", err)
 		}
 		ws.Plan.Manifest.Code[0].Path = "renamed.go"
-		if _, err := verifyReviewed(ws, blobs); err == nil {
+		if _, err := verifyReviewedMaterial(ws, blobs); err == nil {
 			t.Fatal("installer accepted a reviewed descriptor over a renamed file")
 		}
 	})
@@ -201,13 +201,33 @@ func TestFleetR9_ReviewedMaterial(t *testing.T) {
 	t.Run("installer-refuses-request-for-another-fence", func(t *testing.T) {
 		ws, blobs, binding := reviewedTransfer(t)
 		ws.Reviewed = permissionPtr(reviewedPermissionOf(t, binding))
-		if _, err := verifyReviewed(ws, blobs); err != nil {
+		if _, err := verifyReviewedMaterial(ws, blobs); err != nil {
 			t.Fatalf("approved material refused for its own fence: %v", err)
 		}
 		ws.Plan.Fence = proto.CloneOf(ws.Plan.Fence)
 		ws.Plan.Fence.RequestId = "other-request"
-		if _, err := verifyReviewed(ws, blobs); err == nil {
+		if _, err := verifyReviewedMaterial(ws, blobs); err == nil {
 			t.Fatal("installer accepted a private request for a different fence")
+		}
+	})
+
+	t.Run("installer-refuses-permission-without-request", func(t *testing.T) {
+		ws, blobs, binding := reviewedTransfer(t)
+		permission := reviewedPermissionOf(t, binding)
+		permission.Request = ""
+		ws.Reviewed = permissionPtr(permission)
+		if _, err := verifyReviewedMaterial(ws, blobs); err == nil {
+			t.Fatal("installer accepted a permission that names no Warden request")
+		}
+	})
+
+	t.Run("installer-refuses-permission-for-another-request", func(t *testing.T) {
+		ws, blobs, binding := reviewedTransfer(t)
+		permission := reviewedPermissionOf(t, binding)
+		permission.Request = "other-request"
+		ws.Reviewed = permissionPtr(permission)
+		if _, err := verifyReviewedMaterial(ws, blobs); err == nil {
+			t.Fatal("installer accepted a permission for another Warden request")
 		}
 	})
 }
@@ -224,6 +244,8 @@ func reviewedTransfer(t *testing.T) (Workspace, sourceBlobs, *ReviewedBinding) {
 	sourceOK(t, err)
 	binding := approvedSourceBinding(t, fx, ordinary.Manifest)
 	fx.execution.Reviewed = binding
+	permission := reviewedPermissionOf(t, binding)
+	fx.access.Reviewed = &permission
 	ws, blobs := fx.transfer(t)
 	_, exact, err := binding.Encoded()
 	sourceOK(t, err)

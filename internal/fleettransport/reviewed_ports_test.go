@@ -84,6 +84,7 @@ func reviewedPermissionOf(t *testing.T, b *ReviewedBinding) ReviewedPermission {
 		Deployment: b.Deployment,
 		Tool:       b.Tool,
 		Candidate:  b.Candidate,
+		Request:    b.Request.RequestID,
 		Attempt:    b.Request.AttemptID,
 		Reporter:   b.Reporter,
 		Selection:  b.Selection,
@@ -189,6 +190,13 @@ func reviewedIndependentDigests(t *testing.T) {
 	}
 	if !basePermission.Matches(reviewedBinding()) {
 		t.Fatal("unchanged binding is refused")
+	}
+	for name, id := range map[string]string{"missing-request": "", "substituted-request": "request-2"} {
+		permission := basePermission
+		permission.Request = id
+		if permission.Matches(reviewedBinding()) {
+			t.Fatalf("%s permission matched the approved binding", name)
+		}
 	}
 }
 

@@ -50,7 +50,7 @@ func (SourceInstaller) Install(ctx context.Context, ws Workspace, in Blobs) (Ins
 	if err != nil {
 		return Installed{}, err
 	}
-	reviewed, err := verifyReviewed(ws, blobs)
+	reviewed, err := verifyReviewedMaterial(ws, blobs)
 	if err != nil {
 		return Installed{}, err
 	}
