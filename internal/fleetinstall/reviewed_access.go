@@ -2,12 +2,14 @@ package fleetinstall
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
 
 // ReviewedApproval carries the two approval artifacts of one reviewed grant as
@@ -15,9 +17,15 @@ import (
 // the canonical TransferOccurrence transcript. Both are untrusted bytes. They
 // yield permission only after ReviewedScopeVerifier and TransferVerifier check
 // them against this destination's own sources.
+//
+// Binding is optional. A nil binding yields the permission alone. A present
+// binding is authorized against that verified permission and the live grant and
+// fence before Access carries it as Policy.Reviewed. A binding never yields
+// permission by itself.
 type ReviewedApproval struct {
 	Projection []byte
 	Transfer   []byte
+	Binding    *fleettransport.ReviewedBinding
 }
 
 // ReviewedApprovals reports the approval for one grant on one route. A nil
@@ -35,14 +43,16 @@ type ReviewedSources struct {
 
 // Apply returns access unchanged for ordinary work. With an approval, it adds
 // the permission derived from both verified artifacts, bound to this grant,
-// route and destination, and refuses any approval that does not verify.
+// route and destination, and refuses any approval that does not verify. With an
+// approval binding, the binding must also authorize against that permission and
+// the live grant and fence; only then does Access carry it with its permission.
 func (r ReviewedSources) Apply(
 	ctx context.Context, grant fleettransport.Grant, route fleet.Route, access fleettransport.Access,
 ) (fleettransport.Access, error) {
 	if r.Approvals == nil {
 		return fleettransport.Access{}, ErrApprovalAbsent
 	}
-	if access.Reviewed != nil {
+	if access.Reviewed != nil || access.Policy.Reviewed != nil || access.Policy.ReviewedPermission != nil {
 		return fleettransport.Access{}, fleettransport.ErrReviewedPermission
 	}
 	approval, err := r.Approvals(ctx, grant, route)
@@ -52,37 +62,51 @@ func (r ReviewedSources) Apply(
 	if approval == nil {
 		return access, nil
 	}
-	permission, err := r.permission(ctx, *approval, grant, route, access)
+	permission, fence, err := r.permission(ctx, *approval, grant, route, access)
 	if err != nil {
 		return fleettransport.Access{}, err
+	}
+	if approval.Binding != nil {
+		if err := approval.Binding.Authorize(grant, fence, &permission); err != nil {
+			return fleettransport.Access{}, fmt.Errorf("authorize reviewed binding: %w", err)
+		}
+		bound := permission
+		access.Policy.Reviewed = cloneBinding(approval.Binding)
+		access.Policy.ReviewedPermission = &bound
 	}
 	access.Reviewed = &permission
 	return access, nil
 }
 
+// permission derives the permission and returns the live fence it is bound to.
+// The fence is the command's, already matched to the grant by bindLive.
 func (r ReviewedSources) permission(
 	ctx context.Context,
 	approval ReviewedApproval,
 	grant fleettransport.Grant,
 	route fleet.Route,
 	access fleettransport.Access,
-) (fleettransport.ReviewedPermission, error) {
+) (fleettransport.ReviewedPermission, *wire.Fence, error) {
 	scope, err := r.Scope.Verify(ctx, approval.Projection)
 	if err != nil {
-		return fleettransport.ReviewedPermission{}, err
+		return fleettransport.ReviewedPermission{}, nil, err
 	}
 	projection, err := scope.Projection()
 	if err != nil {
-		return fleettransport.ReviewedPermission{}, err
+		return fleettransport.ReviewedPermission{}, nil, err
 	}
 	if err := bindLive(projection, grant, route, access); err != nil {
-		return fleettransport.ReviewedPermission{}, err
+		return fleettransport.ReviewedPermission{}, nil, err
 	}
 	transfer, err := r.Transfers.Verify(ctx, approval.Transfer)
 	if err != nil {
-		return fleettransport.ReviewedPermission{}, err
+		return fleettransport.ReviewedPermission{}, nil, err
 	}
-	return scope.Permission(transfer)
+	permission, err := scope.Permission(transfer)
+	if err != nil {
+		return fleettransport.ReviewedPermission{}, nil, err
+	}
+	return permission, projection.Command.Fence, nil
 }
 
 // bindLive refuses an approval that names another grant, route, request, pins,
