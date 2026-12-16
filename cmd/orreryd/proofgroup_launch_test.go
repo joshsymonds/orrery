@@ -343,17 +343,15 @@ func groupOwners(work proof.RunWork) []string {
 	return out
 }
 
-// TestWholeLintAndSocketsShareOneLaunch measures whole-lint and whole-sockets of one reviewed recipe on the same clean
-// manifest. The group must reach one physical launch that carries both members, file one verdict for each, and launch
-// nothing again on a repeated binding. Today each member is offered alone, so each gets its own reservation and launch.
-func TestWholeLintAndSocketsShareOneLaunch(t *testing.T) {
+// assertOneGroupLaunch offers due to the stage's driver and checks the one physical launch it makes. The launch must
+// carry every member, stop at the controlled observation and save one consumer per member. label names the stage in
+// the launch-count message.
+func assertOneGroupLaunch(t *testing.T, s *groupStage, label string, due []string) {
+	t.Helper()
 	ctx := t.Context()
-	s := newGroupStage(t)
-	due := groupObligations()
-
 	err := s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, nil)
 	if got := s.placement.launches.Load(); got != 1 {
-		t.Fatalf("one reviewed group made %d physical launches, want 1 carrying both members: %v", got, err)
+		t.Fatalf("one %s made %d physical launches, want 1 carrying both members: %v", label, got, err)
 	}
 	if !errors.Is(err, proof.ErrUnavailable) {
 		t.Fatalf("launch did not stop at the controlled observation: %v", err)
@@ -372,10 +370,21 @@ func TestWholeLintAndSocketsShareOneLaunch(t *testing.T) {
 	if owners := groupOwners(work); !slices.Equal(owners, due) {
 		t.Fatalf("saved consumers %v, want one per member %v", owners, due)
 	}
+}
+
+// TestWholeLintAndSocketsShareOneLaunch measures whole-lint and whole-sockets of one reviewed recipe on the same clean
+// manifest. The group must reach one physical launch that carries both members, file one verdict for each, and launch
+// nothing again on a repeated binding. Today each member is offered alone, so each gets its own reservation and launch.
+func TestWholeLintAndSocketsShareOneLaunch(t *testing.T) {
+	ctx := t.Context()
+	s := newGroupStage(t)
+	due := groupObligations()
+
+	assertOneGroupLaunch(t, s, "reviewed group", due)
 
 	// The controlled run now reports. One resume settles the launch; each member then carries its own verdict.
 	s.placement.finish = true
-	if err = s.runs.Resume(ctx, s.a); err != nil {
+	if err := s.runs.Resume(ctx, s.a); err != nil {
 		t.Fatalf("settle the grouped launch: %v", err)
 	}
 	if got := s.placement.launches.Load(); got != 1 {
@@ -473,30 +482,10 @@ func TestIntegrationSiblingsShareOneLaunch(t *testing.T) {
 	s := newIntegrationGroupStage(t)
 	due := groupObligations()
 
-	err := s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, nil)
-	if got := s.placement.launches.Load(); got != 1 {
-		t.Fatalf("one integration group made %d physical launches, want 1 carrying both members: %v", got, err)
-	}
-	if !errors.Is(err, proof.ErrUnavailable) {
-		t.Fatalf("launch did not stop at the controlled observation: %v", err)
-	}
-	works, err := s.runs.Services.Ownership.Recoverable(ctx, s.a)
-	if err != nil {
-		t.Fatalf("recoverable work: %v", err)
-	}
-	if len(works) != 1 {
-		t.Fatalf("%d physical work items, want 1 for the group", len(works))
-	}
-	work := works[0]
-	if members := slices.Sorted(slices.Values(work.Source.Execution.Members)); !slices.Equal(members, due) {
-		t.Fatalf("launch members %v, want %v", members, due)
-	}
-	if owners := groupOwners(work); !slices.Equal(owners, due) {
-		t.Fatalf("saved consumers %v, want one per member %v", owners, due)
-	}
+	assertOneGroupLaunch(t, s, "integration group", due)
 
 	s.placement.finish = true
-	if err = s.runs.Resume(ctx, s.a); err != nil {
+	if err := s.runs.Resume(ctx, s.a); err != nil {
 		t.Fatalf("settle the grouped launch: %v", err)
 	}
 	if got := s.placement.launches.Load(); got != 1 {
