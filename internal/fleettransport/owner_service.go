@@ -40,6 +40,10 @@ type OwnerEvidence struct {
 	// for ordinary work.
 	Reviewed         *ReviewedPermission
 	ReviewedRevision string
+	// Proof is the controller's trusted approval projection, present only for
+	// a signed spot reply with a current matching approval. Nil leaves ordinary
+	// evidence fully usable.
+	Proof *ActivityProof
 }
 
 // EvidenceSource is bound to one authenticated destination by the installation.
