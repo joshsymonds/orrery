@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net"
 	"os"
@@ -39,12 +40,15 @@ type spotConnection struct {
 	signer    *ft.SpotSigner
 	candidate fleet.Candidate
 	origins   map[string]*ft.OriginSSH
-	worker    fleet.Authority
-	readers   *productionReaders
-	state     ControllerState
-	provider  fi.Provider
-	target    fleet.CapacityIdentity
-	launcher  hostexec.Host
+	// authorities are the origins the class reaches, by name, as the project
+	// policy states them. They authenticate equipment exchanges, never a guest.
+	authorities map[string]fleet.Authority
+	worker      fleet.Authority
+	readers     *productionReaders
+	state       ControllerState
+	provider    fi.Provider
+	target      fleet.CapacityIdentity
+	launcher    hostexec.Host
 }
 
 func (state ControllerState) ownedSlot(ctx context.Context) (fleet.CapacitySnapshot, error) {
@@ -342,13 +346,54 @@ func (conn *spotConnection) addPaths(policy *servicePolicy, projects []verifiedP
 
 func (conn *spotConnection) install(ctx context.Context, state ControllerState) (SpotInstallation, error) {
 	// Every pin carries an authenticated origin opener. There is no local
-	// fallback executable on the controller.
+	// fallback executable on the controller. The premeasurement reach needs the
+	// original hosts, so it is built before they narrow to the launcher.
+	premeasure := conn.premeasure(state)
 	state.Hosts = hostexec.Map{conn.provider.Class.Launcher: conn.launcher}
 	return NewSpotInstallation(ctx, state, SpotServices{
-		connection: conn,
-		Provider:   conn.provider, SSHExecutable: "ssh", Launcher: conn.pin, Origin: conn.origin,
+		connection: conn, premeasure: premeasure,
+		Provider: conn.provider, SSHExecutable: "ssh", Launcher: conn.pin, Origin: conn.origin,
 		Deployment: conn.deployment, Approval: conn.approval, Journal: conn.journal, Authenticate: conn.authenticate,
 	})
+}
+
+// premeasure is the production reach to a launched guest before its machine is
+// known. It needs the controller relay and one origin the class reaches whose
+// host the original state holds. Without them it is nil, and the guest stays
+// unmeasured. The launcher supplies only the pin. The origin opens the exchange
+// and must prove its own machine and boot first.
+func (conn *spotConnection) premeasure(state ControllerState) *spotPremeasure {
+	class := conn.provider.Class
+	if state.Relay == nil || fi.Missing(conn.launcher) || state.StateDir == "" || fi.Missing(state.Hosts) {
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(conn.authorities)) {
+		origin := conn.authorities[name]
+		if !slices.Contains(class.Reach, name) {
+			continue
+		}
+		host, err := state.Hosts.Host(name)
+		if err != nil || fi.Missing(host) {
+			continue
+		}
+		relay := state.Relay
+		return &spotPremeasure{
+			Measure: guestMeasure(
+				conn.launcher,
+				state.StateDir,
+				class.Address,
+				filepath.Join(state.StateDir, "fleet-premeasure-origin"),
+				origin,
+				host,
+				state.originMachine,
+				func(ctx context.Context, originHost hostexec.Host, o fleet.Authority, dir string, req ft.SSHRequest) (io.ReadWriteCloser, error) {
+					return relay.OpenSpotEquipment(ctx, state.Controller, o.Name, originHost, dir, req)
+				},
+			),
+			Workers: func(worker fleet.Authority) fleet.InventoryReader { return conn.inventory(worker) },
+		}
+	}
+	return nil
 }
 
 func (conn *spotConnection) bind(serve func(context.Context, *ft.SpotSigner, ft.SpotSession) error) {
@@ -608,6 +653,7 @@ func (conn *spotConnection) selectProfiles(
 ) ([]fleet.Profile, *ft.OriginSSH) {
 	class := conn.provider.Class
 	conn.origins = make(map[string]*ft.OriginSSH)
+	conn.authorities = make(map[string]fleet.Authority)
 	var profiles []fleet.Profile
 	var first *ft.OriginSSH
 	for _, project := range projects {
@@ -623,6 +669,7 @@ func (conn *spotConnection) selectProfiles(
 			profiles = append(profiles, profile)
 			if conn.origins[origin.Name] == nil {
 				conn.origins[origin.Name] = conn.originSSH(origin, login)
+				conn.authorities[origin.Name] = origin
 			}
 			if first == nil {
 				first = conn.origins[origin.Name]

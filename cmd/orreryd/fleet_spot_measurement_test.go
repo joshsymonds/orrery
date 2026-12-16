@@ -14,13 +14,19 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/hosts"
 )
 
 const (
@@ -413,4 +419,192 @@ func TestFleetR9_PremeasureOrigins(t *testing.T) {
 			t.Fatal("remote reads happened for an identity the journal no longer names")
 		}
 	})
+}
+
+// premeasureLauncherHost is the launcher's authenticated host. Its only command
+// is the strict premeasurement query, served from the launcher state under xdg.
+type premeasureLauncherHost struct {
+	hostexec.Host
+	xdg   string
+	calls int
+}
+
+func (l *premeasureLauncherHost) Command(_ context.Context, call hostexec.CommandCall) ([]byte, error) {
+	l.calls++
+	if len(call.Argv) != 4 || !slices.Equal(call.Argv[:3], []string{"orrery", "fleet", "launcher-premeasure-pin"}) {
+		return nil, errPremeasureRefused
+	}
+	var reply bytes.Buffer
+	err := fleetinstall.ServeLauncherPremeasurePin(func(k string) string {
+		if k == "XDG_STATE_HOME" {
+			return l.xdg
+		}
+		return ""
+	}, call.Argv[3], &reply)
+	return reply.Bytes(), err
+}
+
+// opaqueHost stands for an authorized origin's host. Its identity is all the
+// measurement needs, so it never runs a command.
+type opaqueHost struct{ hostexec.Host }
+
+// newLaunchedLauncher writes one ready launch under the launcher's ec2-fleet
+// state and returns the launcher host that serves its premeasurement query.
+func newLaunchedLauncher(t *testing.T, id fleetinstall.PremeasureIdentity, key string) *premeasureLauncherHost {
+	t.Helper()
+	xdg := privateTempDir(t)
+	ec2 := filepath.Join(xdg, "ec2-fleet")
+	if err := os.MkdirAll(ec2, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeLaunch(t, ec2, id, key)
+	return &premeasureLauncherHost{xdg: xdg}
+}
+
+// The guest is named by the request but never authenticates. An authorized
+// origin opens the exchange, and the origin must first prove its own identity.
+func TestGuestMeasureAuthenticatesTheOriginNotTheGuest(t *testing.T) {
+	want := coldWant()
+	key := premeasureKey(t)
+	launcher := newLaunchedLauncher(t, want, key)
+	stateDir, root := privateTempDir(t), privateTempDir(t)
+	origin := fleet.Authority{Name: "origin-a", OriginPC: true}
+	originHost := &opaqueHost{}
+	fake := &fakeOrigin{reply: premeasureReply(premeasureMachine, premeasureBoot)}
+	var hostsSeen []hostexec.Host
+	var names []string
+	var requests []fleettransport.SSHRequest
+	open := func(
+		ctx context.Context,
+		host hostexec.Host,
+		authority fleet.Authority,
+		dir string,
+		req fleettransport.SSHRequest,
+	) (io.ReadWriteCloser, error) {
+		if dir != stateDir {
+			t.Fatalf("origin exchange ran in %q, want %q", dir, stateDir)
+		}
+		hostsSeen = append(hostsSeen, host)
+		names = append(names, authority.Name)
+		requests = append(requests, req)
+		return fake.open(ctx, req)
+	}
+	trusted := true
+	authenticate := func(context.Context, hostexec.Host, fleet.Authority) bool { return trusted }
+	measure := guestMeasure(launcher, stateDir, "ec2-user@{name}", root, origin, originHost, authenticate, open)
+
+	got, err := measure(t.Context(), want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantOrigin := coldOrigin{
+		Machine:     premeasureMachine,
+		KernelBoot:  premeasureBoot,
+		Incarnation: want.Region + "/" + want.Instance,
+	}
+	if got != wantOrigin {
+		t.Fatalf("measured %+v, want %+v", got, wantOrigin)
+	}
+	if len(requests) != 1 || hostsSeen[0] != originHost || names[0] != "origin-a" {
+		t.Fatalf("exchange opened via %v for %v, want the origin's host only", names, hostsSeen)
+	}
+	if requests[0].Host != "ec2-user@lab-spot" || requests[0].Key != key {
+		t.Fatalf("exchange request = %+v, want the guest login and the pinned key", requests[0])
+	}
+
+	// An origin that cannot prove its machine opens nothing, even with a valid pin.
+	trusted = false
+	if _, err := measure(t.Context(), want); err == nil || len(requests) != 1 {
+		t.Fatalf("unauthenticated origin measured: err=%v exchanges=%d", err, len(requests))
+	}
+	trusted = true
+
+	// A pin query for another launch is refused before any exchange opens.
+	other := want
+	other.LaunchOperation = "launch-other"
+	if _, err := measure(t.Context(), other); err == nil || len(requests) != 1 {
+		t.Fatalf("launch without a ready record measured: err=%v exchanges=%d", err, len(requests))
+	}
+
+	// An origin exchange failure holds the reading.
+	fake.fail = errPremeasureRefused
+	if _, err := measure(t.Context(), want); err == nil {
+		t.Fatal("failed origin exchange produced a reading")
+	}
+}
+
+// The production reach is built from the original state, before the connection
+// narrows its hosts to the launcher. It needs a relay and an origin in reach
+// whose host the original state holds.
+func TestPremeasureReachNeedsRelayAndAuthorizedOrigin(t *testing.T) {
+	class := hosts.Class{Name: "spot", Address: "ec2-user@{name}", Launcher: "launcher", Reach: []string{"origin-a"}}
+	conn := &spotConnection{
+		launcher:    &premeasureLauncherHost{},
+		provider:    fleetinstall.Provider{Class: class},
+		authorities: map[string]fleet.Authority{"origin-a": {Name: "origin-a", OriginPC: true}},
+	}
+	state := ControllerState{StateDir: privateTempDir(t), Hosts: hostexec.Map{"origin-a": &opaqueHost{}}}
+	if conn.premeasure(state) != nil {
+		t.Fatal("measurement reach without a relay")
+	}
+	state.Relay = &hostrelay.Relay{}
+	reach := conn.premeasure(state)
+	if reach == nil || reach.Measure == nil || reach.Workers == nil {
+		t.Fatalf("measurement reach = %+v, want both seams with a relay and an origin", reach)
+	}
+	state.Hosts = hostexec.Map{}
+	if conn.premeasure(state) != nil {
+		t.Fatal("measurement reach without the origin's host in the original state")
+	}
+	state.Hosts = hostexec.Map{"origin-a": &opaqueHost{}}
+	conn.provider.Class.Reach = []string{"origin-b"}
+	if conn.premeasure(state) != nil {
+		t.Fatal("measurement reach through an origin outside the class's reach")
+	}
+}
+
+// Only a caller that supplies both seams reaches the guest. Without them the
+// reader keeps the journal's own binding, and that stays unmeasured.
+func TestBindSpotReaderNeedsBothPremeasureSeams(t *testing.T) {
+	class := hosts.Class{Name: "spot", Address: "ec2-user@{name}", Launcher: "launcher", Reach: []string{"origin-a"}}
+	budget := 100.0
+	authority := enginehost.CapacityAuthority{
+		Slot:  "slot",
+		Class: fleet.Class{Name: "spot", Launcher: "launcher", BudgetUSD: &budget},
+	}
+	guard := enginehost.CapacityGuard(func(context.Context, fleet.CapacityOperation, func() error) error { return nil })
+	install := enginehost.FleetInstallation{Clock: clock.System{}, Hosts: hostexec.Map{"launcher": &opaqueHost{}}}
+	build := func() capacityInputs {
+		return capacityInputs{
+			source:    &spotSource{Class: class, MaxAge: time.Minute},
+			guard:     guard,
+			authority: authority,
+		}
+	}
+	measure := func(context.Context, fleetinstall.PremeasureIdentity) (coldOrigin, error) {
+		return coldOrigin{}, errPremeasureRefused
+	}
+	workers := func(fleet.Authority) fleet.InventoryReader { return nil }
+
+	inputs := build()
+	bindSpotReader(&inputs, install, class, nil)
+	reader, ok := inputs.facts.(*spotAuthority)
+	if !ok || reader.measure != nil || reader.workers != nil {
+		t.Fatalf("prepare-time reader = %+v, want no measurement", reader)
+	}
+	inputs = build()
+	bindSpotReader(&inputs, install, class, &spotPremeasure{Measure: measure})
+	if reader, ok = inputs.facts.(*spotAuthority); !ok || reader.measure != nil || reader.workers != nil {
+		t.Fatal("reader measured with only the measurement seam")
+	}
+	inputs = build()
+	bindSpotReader(&inputs, install, class, &spotPremeasure{Workers: workers})
+	if reader, ok = inputs.facts.(*spotAuthority); !ok || reader.measure != nil || reader.workers != nil {
+		t.Fatal("reader measured with only the inventory seam")
+	}
+	inputs = build()
+	bindSpotReader(&inputs, install, class, &spotPremeasure{Measure: measure, Workers: workers})
+	if reader, ok = inputs.facts.(*spotAuthority); !ok || reader.measure == nil || reader.workers == nil {
+		t.Fatal("reader without both seams")
+	}
 }

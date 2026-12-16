@@ -10,6 +10,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
@@ -85,7 +86,10 @@ func (inputs capacityInputs) prepare(ctx context.Context, install enginehost.Fle
 		head = fleet.CapacitySnapshot{}
 	}
 	class, _ := classNamed(classes, head.Class)
-	bindSpotReader(&inputs, install, class)
+	// Preparation has no controller relay, so no authorized origin can open the
+	// equipment exchange here. The guest stays unmeasured and held, never probed
+	// through an unauthenticated route.
+	bindSpotReader(&inputs, install, class, nil)
 	binding := &privateCapacity{install: install, inputs: inputs, class: class}
 	provider := enginehost.FleetProvider{
 		Signals: enginehost.CapacitySignals{Now: install.Clock.Now, Publish: binding.publish},
@@ -210,7 +214,24 @@ func (p *privateCapacity) fenced(ctx context.Context, machine *fleetv1.FleetMach
 		func(id fleet.CapacityIdentity) bool { return id.ProviderID != "" && proto.Equal(id.Machine, machine) })
 }
 
-func bindSpotReader(inputs *capacityInputs, install enginehost.FleetInstallation, class hosts.Class) {
+// spotPremeasure is the production reach to a launched guest whose machine is
+// not yet known. Measure reads the guest through an authorized origin, and
+// Workers supplies the inventory for the machine it measured. Both are set
+// together, or neither is used.
+type spotPremeasure struct {
+	Measure func(context.Context, fleetinstall.PremeasureIdentity) (coldOrigin, error)
+	Workers func(fleet.Authority) fleet.InventoryReader
+}
+
+// bindSpotReader installs the spot reader for the class. Premeasure is nil
+// unless the caller holds a controller relay and an authorized origin, in which
+// case the reader keeps its journal-only binding and stays unmeasured.
+func bindSpotReader(
+	inputs *capacityInputs,
+	install enginehost.FleetInstallation,
+	class hosts.Class,
+	premeasure *spotPremeasure,
+) {
 	if source := inputs.source; source != nil && inputs.guard != nil && inputs.authority.Class.BudgetUSD != nil &&
 		reflect.DeepEqual(source.Class, class) && install.Hosts != nil {
 		host, hostErr := install.Hosts.Host(class.Launcher)
@@ -223,6 +244,9 @@ func bindSpotReader(inputs *capacityInputs, install enginehost.FleetInstallation
 				inventory:  inputs.authority.Inventory,
 				slot:       inputs.authority.Slot,
 				budget:     *inputs.authority.Class.BudgetUSD,
+			}
+			if premeasure != nil && premeasure.Measure != nil && premeasure.Workers != nil {
+				reader.measure, reader.workers = premeasure.Measure, premeasure.Workers
 			}
 			inputs.facts, inputs.destruction = reader, reader
 		}

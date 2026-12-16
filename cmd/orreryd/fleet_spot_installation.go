@@ -38,6 +38,8 @@ type SpotServices struct {
 	Approval      func(context.Context, ft.SpotBinding) (fleetinstall.SpotRecord, fleetinstall.SpotApproval, error)
 	Journal       func(context.Context, ft.SpotBinding) (ft.SpotSession, error)
 	Authenticate  func(context.Context, *os.Process) (ft.SpotProof, error)
+	// premeasure is optional. Nil leaves a launched guest unmeasured.
+	premeasure *spotPremeasure
 }
 
 type protectedSpot struct {
@@ -63,7 +65,7 @@ func NewSpotInstallation(ctx context.Context, state ControllerState, services Sp
 	}
 	provider.Class = inputs.source.Class
 	services.Provider = provider
-	bindSpotReader(&inputs, state.FleetInstallation, provider.Class)
+	bindSpotReader(&inputs, state.FleetInstallation, provider.Class, services.premeasure)
 	observer := &enginehost.CapacityLauncher{
 		Authority: inputs.authority,
 		Class:     provider.Class,
