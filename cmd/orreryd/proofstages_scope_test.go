@@ -10,7 +10,7 @@ import (
 // TestProductionStageScopedRecovery drives the resume and retirement paths over a real reservation. Resume and
 // retirement read only the stage or activation they were given, and an invalid target is still refused.
 func TestProductionStageScopedRecovery(t *testing.T) {
-	p, pin, stages, policy := productionFixture(t)
+	p, pin, stages, policy := proofProductionFixture(t)
 	ctx := t.Context()
 	row := activationChange(t, p, pin, stages)
 	req := selectProductionHead(t, p, row, row.Base, row.Base, row.StoredBase)
