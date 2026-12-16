@@ -99,7 +99,7 @@ internal fun HeadTitleRow(
                 Text(
                     text = title,
                     modifier = Modifier.testTag("head-text"),
-                    color = OrreryTokens.Ink.one,
+                    color = LocalOpenTab.current?.color ?: OrreryTokens.Ink.one,
                     style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,

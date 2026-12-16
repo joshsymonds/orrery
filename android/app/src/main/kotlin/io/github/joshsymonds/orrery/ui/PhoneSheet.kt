@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -268,7 +269,12 @@ internal fun PhoneSheet(
     }
     // Drawn while it is open, and while a close with animations on has not yet folded it away.
     val drawn = hold.view != null && (open || (animated && present))
+    val covering = LocalWorkSheetOpen.current
     SideEffect { onDrawn(drawn) }
+    if (drawn && covering != null) DisposableEffect(covering) {
+        covering.value = true
+        onDispose { covering.value = false }
+    }
     val shown = hold.view ?: return
     // With animations off a close removes the sheet at once; with them on it stays until it has folded away.
     if (!drawn) return

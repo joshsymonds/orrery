@@ -77,7 +77,6 @@ private const val KEPT_BREAK = "\n"
 /** The field grows with its draft up to this many lines, then scrolls inside itself. */
 const val COMPOSE_MAX_LINES = 5
 
-private val FIELD_TEXT_SP = OrreryTokens.Type.body.fontSize.value
 private val FIELD_MIN_HEIGHT = OrreryTokens.Size.controlTouch
 private val FIELD_PAD_H = OrreryTokens.Space.twelve
 private val FIELD_PAD_V = OrreryTokens.Space.eight + OrreryTokens.Space.two
@@ -138,9 +137,26 @@ class DockDraft {
     private val held = mutableListOf<KeptReply>()
     private var keptFor: KeptFor? = null
 
+    private var restoredIds = emptySet<String>()
+    private var save: ((String, Set<String>) -> Unit)? = null
+
+    internal fun restore(saved: String, ids: Set<String>, persist: (String, Set<String>) -> Unit) {
+        text = saved
+        restoredIds = ids
+        save = persist
+    }
+
+    private fun persist() {
+        save?.invoke(text, restoredIds + held.map { it.id })
+    }
+
     internal fun change(text: String) {
         this.text = text
-        if (text.isEmpty()) letGo(held.toList())
+        if (text.isEmpty()) {
+            restoredIds = emptySet()
+            letGo(held.toList())
+        }
+        persist()
     }
 
     /** Puts [texts] after the draft, joined by blank lines. No texts leave the draft as it is. */
@@ -148,16 +164,24 @@ class DockDraft {
         if (texts.isEmpty()) return
         val added = texts.joinToString(DRAFT_BREAK)
         text = if (text.isEmpty()) added else "$text$DRAFT_BREAK$added"
+        persist()
     }
 
     /** Joins the replies this draft does not hold yet, each on a new line after the draft, and holds them. */
     internal fun joinKept(from: KeptFor, replies: List<KeptReply>) {
+        // A restored draft already contains these replies, possibly with edits.
+        if (restoredIds.isNotEmpty()) {
+            keptFor = from
+            held += replies.filter { it.id in restoredIds }
+            restoredIds = emptySet()
+        }
         val fresh = replies.filter { reply -> held.none { it.id == reply.id } }
         if (fresh.isEmpty()) return
         keptFor = from
         held += fresh
         val added = fresh.joinToString(KEPT_BREAK) { it.text }
         text = if (text.isEmpty()) added else "$text$KEPT_BREAK$added"
+        persist()
     }
 
     /** The kept replies the draft holds now, which a send of the draft as it is now takes. */
@@ -182,7 +206,13 @@ internal class KeptFor(val store: KeptReplies, val host: String, val kind: Strin
 
 /** The draft for [key]; it starts empty again when [key] changes. */
 @Composable
-fun rememberDockDraft(key: Any): DockDraft = remember(key) { DockDraft() }
+fun rememberDockDraft(key: Any): DockDraft {
+    val book = LocalWorkspace.current
+    val target = LocalOpenTab.current?.target
+    return remember(book, target, key) {
+        if (target != null && book != null) book.draft(target) else DockDraft()
+    }
+}
 
 /**
  * Joins the shade replies kept for one conversation into [draft]: when the page opens, and each time the app returns to
@@ -330,8 +360,6 @@ private fun DockField(
                         isVerticalScrollBarEnabled = true
                         background = null
                         typeface = ResourcesCompat.getFont(context, R.font.inter_regular)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, FIELD_TEXT_SP)
-                        with(density) { setLineHeight(OrreryTokens.Type.body.lineHeight.roundToPx()) }
                         setTextColor(OrreryTokens.Ink.one.toArgb())
                         setHintTextColor(OrreryTokens.Ink.four.toArgb())
                         setOnFocusChangeListener { _, hasFocus -> focused = hasFocus }
@@ -363,6 +391,13 @@ private fun DockField(
                     }
                 },
                 update = { view ->
+                    with(density) {
+                        val size = OrreryTokens.Type.body.fontSize.toPx()
+                        if (view.textSize != size) {
+                            view.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
+                            view.setLineHeight(OrreryTokens.Type.body.lineHeight.roundToPx())
+                        }
+                    }
                     // The enabled change is posted, not made here: update runs inside Compose's apply, and enabling a
                     // focused field restarts the keyboard's input, whose focus search measures the list above the dock
                     // mid-apply and crashes ("pending composition has not been applied").

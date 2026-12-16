@@ -1,0 +1,269 @@
+package io.github.joshsymonds.orrery.ui
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.joshsymonds.orrery.api.ListChange
+import io.github.joshsymonds.orrery.api.LocalLiveStreams
+import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.Pane
+import io.github.joshsymonds.orrery.ui.theme.OrreryTokens as T
+import io.github.joshsymonds.orrery.ui.theme.animationsOn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.withContext
+
+// A full-screen work sheet owns the viewport, including its own actions and Back behavior.
+internal val LocalWorkSheetOpen = compositionLocalOf<MutableState<Boolean>?> { null }
+
+/** Only the foreground screen subscribes to the transcript. Reuse Inbox's list and its live change feed. */
+@Composable
+internal fun Workspace(
+    book: WorkspaceBook,
+    client: OrreryClient,
+    state: PaneListState,
+    target: Destination?,
+    navigate: (Destination?) -> Unit,
+    accounts: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val live = LocalLiveStreams.current
+    LaunchedEffect(book, target) { book.select(target) }
+    LaunchedEffect(book, target != null, lifecycle, live) {
+        if (target == null || live == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (book.rows == null) {
+                withContext(Dispatchers.IO) { client.cachedInbox()?.workspaceRows() }?.let(book::refresh)
+            }
+            live.listChanges.conflate().onStart { emit(ListChange.Refresh) }.collect {
+                readRows(client, state.held, live)?.let {
+                    state.held = it
+                    book.refresh(it)
+                }
+            }
+        }
+    }
+    val density = LocalDensity.current
+    val overlay = remember(target) { mutableStateOf(false) }
+    val collapsed = WindowInsets.ime.getBottom(density) > 0 || overlay.value
+    val active = target?.let { book.tabs.find { tab -> tab.target == it } ?: OpenTab(it, 0) }
+    CompositionLocalProvider(
+        LocalDensity provides Density(density.density, density.fontScale * book.scale),
+        LocalWorkspace provides book,
+        LocalWorkSheetOpen provides overlay,
+        LocalOpenTab provides active,
+    ) {
+        UsagePanel(client, accounts, compact = true, collapsed = collapsed) { band ->
+            Column(Modifier.fillMaxSize()) {
+                band()
+                Box(Modifier.weight(1f).fillMaxWidth()) { key(target) { content() } }
+                if (!collapsed) WorkspaceBar(book, target, navigate) {
+                    navigate(null)
+                    state.narrow = Narrow.NONE
+                    state.search = ""
+                }
+            }
+        }
+    }
+}
+
+private enum class Drawer { Tabs, Waiting }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun WorkspaceBar(
+    book: WorkspaceBook,
+    active: Destination?,
+    navigate: (Destination?) -> Unit,
+    newTab: () -> Unit = { navigate(null) },
+) {
+    var drawer by remember(book) { mutableStateOf<Drawer?>(null) }
+    val tabs = book.tabs
+    val waiting = remember(book.rows) { book.rows?.pendingConversations().orEmpty() }
+    val waitingKeys = waiting.mapTo(mutableSetOf()) { it.destination }
+    val go: (Destination?) -> Unit = {
+        drawer = null
+        navigate(it)
+    }
+    val close: (Destination) -> Unit = {
+        book.close(it)
+        if (it == active) navigate(book.selected)
+        if (book.tabs.isEmpty()) drawer = null
+    }
+    val latestGo by rememberUpdatedState(go)
+    BoxWithConstraints(Modifier.fillMaxWidth().background(T.Surface.side).testTag("workspace-bar")) {
+        val wide = maxWidth >= T.Layout.breakpointPhone
+        val compact = maxWidth.value / LocalDensity.current.fontScale < 320
+        val swipe = if (wide) Modifier else Modifier.pointerInput(tabs, active) {
+            var distance = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { distance = 0f },
+                onHorizontalDrag = { change, dx -> change.consume(); distance += dx },
+                onDragEnd = {
+                    val pages = listOf(null) + tabs.map { it.target }
+                    val next = pages.indexOf(active) + if (distance < 0) 1 else -1
+                    if (kotlin.math.abs(distance) >= 48.dp.toPx() && next in pages.indices) latestGo(pages[next])
+                },
+            )
+        }
+        Row(Modifier.fillMaxWidth().then(swipe).padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceAround) {
+            BarButton("Inbox", active == null, { go(null) }) {
+                GlyphIcon(Glyph.CHAT, if (active == null) T.Role.primary else T.Ink.two, Modifier.size(18.dp))
+                if (!wide && !compact) Text("Inbox", style = T.Type.small, color = T.Ink.one)
+            }
+            if (wide) {
+                val list = rememberLazyListState()
+                val index = tabs.indexOfFirst { it.target == active }
+                LaunchedEffect(index, tabs.size) {
+                    if (index >= 0 && list.layoutInfo.visibleItemsInfo.none {
+                        it.index == index && it.offset >= 0 && it.offset + it.size <= list.layoutInfo.viewportEndOffset
+                    }) list.scrollToItem(index)
+                }
+                BoxWithConstraints(Modifier.weight(1f).padding(horizontal = 5.dp)) {
+                    val visible = minOf(tabs.size, (maxWidth / 172.dp).toInt()).coerceAtLeast(1)
+                    val width = ((maxWidth + 6.dp) / visible - 6.dp).coerceAtMost(252.dp)
+                    LazyRow(Modifier.fillMaxWidth(), state = list, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(tabs, key = { it.target.key }) { tab ->
+                            TabLine(tab, tab.target == active, tab.target in waitingKeys, go, close, Modifier.width(width))
+                        }
+                    }
+                }
+            }
+            BarButton("Waiting for you, ${waiting.size}", false, { drawer = Drawer.Waiting }) {
+                if (waiting.isNotEmpty()) Pulse() else GlyphIcon(Glyph.QUESTION, T.Ink.two, Modifier.size(17.dp))
+                Text(if (wide || compact) waiting.size.toString() else "Waiting ${waiting.size}", style = T.Type.small,
+                    color = if (waiting.isEmpty()) T.Ink.two else T.Role.attention)
+            }
+            BarButton("Open tabs, ${tabs.size}", false, { drawer = Drawer.Tabs }) {
+                val tint = book.tabs.find { it.target == active }?.color ?: T.Ink.two
+                Text(tabs.size.toString(), style = T.Type.label, color = tint,
+                    modifier = Modifier.border(1.dp, tint, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 3.dp))
+            }
+            IconButton(Glyph.PLUS, "Open conversation from Inbox", newTab, Modifier.testTag("workspace-new"))
+        }
+    }
+    drawer?.let { mode ->
+        ModalBottomSheet(
+            onDismissRequest = { drawer = null }, containerColor = T.Surface.page,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (mode == Drawer.Waiting) "Waiting for you" else "Open conversations",
+                        style = T.Type.title, color = T.Ink.one, modifier = Modifier.weight(1f))
+                    IconButton(Glyph.CLOSE, "Dismiss", { drawer = null })
+                }
+                LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (mode == Drawer.Waiting) {
+                        if (waiting.isEmpty()) item { Text("Nothing waiting for you", style = T.Type.body, color = T.Ink.two) }
+                        items(waiting, key = { it.destination.key }) { pane ->
+                            QuestionLine(pane, tabs.find { it.target == pane.destination }?.color, go)
+                        }
+                    } else {
+                        items(tabs, key = { it.target.key }) { tab ->
+                            TabLine(tab, tab.target == active, tab.target in waitingKeys, go, close, Modifier.fillMaxWidth())
+                        }
+                    }
+                    item { TextButton(onClick = { drawer = null; newTab() }) { Text("Open from Inbox") } }
+                    if (mode == Drawer.Tabs) item { TextSize(book) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BarButton(description: String, current: Boolean, click: () -> Unit, body: @Composable RowScope.() -> Unit) {
+    Row(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+        .background(if (current) T.Role.primaryFill else Color.Transparent)
+        .semantics { contentDescription = description; selected = current }
+        .clickable(role = Role.Button, onClick = click).padding(horizontal = 7.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        content = body)
+}
+
+@Composable
+private fun QuestionLine(pane: Pane, color: Color?, go: (Destination?) -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(T.Surface.well)
+        .clickable { go(pane.destination) }.padding(12.dp)) {
+        Text(pane.label.ifBlank { pane.command }, color = color ?: T.Ink.one, style = T.Type.body, fontWeight = FontWeight.Bold)
+        if (pane.cwd.isNotBlank()) Text(lastPathElement(pane.cwd), style = T.Type.code, color = T.Ink.two)
+        Text(if (pane.question.isNotBlank()) parseQuestion(pane.question).title else waitingLine(pane), color = T.Ink.one, style = T.Type.body,
+            modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+@Composable
+private fun TabLine(tab: OpenTab, current: Boolean, waiting: Boolean, go: (Destination?) -> Unit,
+                    close: (Destination) -> Unit, modifier: Modifier) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(modifier.clip(shape).background(if (current) tab.color.copy(alpha = .17f) else T.Surface.well)
+        .then(if (current) Modifier.border(1.dp, tab.color, shape) else Modifier),
+        verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).heightIn(min = 48.dp).semantics { selected = current }
+            .clickable(role = Role.Tab) { go(tab.target) }.padding(start = 12.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 5.dp)) {
+                Text(tab.title, color = tab.color, style = T.Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (current) FontWeight.Bold else FontWeight.Medium)
+                if (tab.directory.isNotBlank()) Text(lastPathElement(tab.directory), color = T.Ink.two,
+                    style = T.Type.code, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (waiting) Pulse()
+        }
+        IconButton(Glyph.CLOSE, "Close tab ${tab.title}", { close(tab.target) })
+    }
+}
+
+@Composable
+private fun Pulse() {
+    val opacity = if (animationsOn()) rememberInfiniteTransition(label = "Waiting").animateFloat(
+        .68f, 1f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "Breathe",
+    ) else null
+    Box(Modifier.size(10.dp).graphicsLayer { alpha = opacity?.value ?: 1f }
+        .background(T.Role.attention, CircleShape).semantics { contentDescription = "Waiting for you" })
+}
+
+@Composable
+private fun TextSize(book: WorkspaceBook) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Text size", style = T.Type.body, color = T.Ink.one, modifier = Modifier.weight(1f))
+        TextButton({ book.resize(book.scale - .1f) }, enabled = book.scale > .85f) { Text("A−") }
+        TextButton({ book.resize(1f) }) { Text("${(book.scale * 100 + .5f).toInt()}%") }
+        TextButton({ book.resize(book.scale + .1f) }, enabled = book.scale < 1.35f) { Text("A+") }
+    }
+}
