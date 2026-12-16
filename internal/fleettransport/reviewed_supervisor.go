@@ -30,13 +30,19 @@ func (a *ownedAttempt) admitLaunch(installed Installed, policy Policy) (launchFu
 		return nil, err
 	}
 	launcher, ok := a.Runtime.(reviewedLauncher)
-	spool, guarded := a.spool.(*guardedSpool)
+	// The worker's own notifying wrapper is the only one admitted, and only one layer deep.
+	outer := a.spool
+	inner := outer
+	if wrapper, wrapped := inner.(notifyingSpool); wrapped {
+		inner = wrapper.Spool
+	}
+	spool, guarded := inner.(*guardedSpool)
 	if !ok || !guarded || spool.reviewed == nil || !sameReviewed(policy, installed.Workspace) {
 		return nil, ErrReviewed
 	}
 	return func(ctx context.Context, scope Scope, env Environment) error {
-		// Reporter stdout reaches only the private sink. Diagnostics stay on the guarded stderr.
-		streams := spool.Streams()
+		// Progress and diagnostics keep the outer notifying streams; stdout stays private to the guarded sink.
+		streams := outer.Streams()
 		streams.Stdout = nil
 		return launcher.StartReviewed(ctx, scope, installed, env, streams, reviewedAttempt{
 			Binding:    policy.Reviewed,
