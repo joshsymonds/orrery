@@ -21,22 +21,7 @@ import (
 type reviewedAttempt struct {
 	Binding    *ReviewedBinding
 	Permission *ReviewedPermission
-	Result     io.Writer
-}
-
-// boundedCapture keeps one private result and refuses anything beyond its limit.
-type boundedCapture struct {
-	limit int64
-	data  []byte
-}
-
-// Write refuses to keep bytes past the limit. The copy loop then drains the pipe.
-func (c *boundedCapture) Write(p []byte) (int, error) {
-	if int64(len(c.data)+len(p)) > c.limit {
-		return 0, errReturn
-	}
-	c.data = append(c.data, p...)
-	return len(p), nil
+	Result     io.Writer // supervisor-owned durable sink, never public progress
 }
 
 // verifyReviewed checks, immediately before launch, the installed tool closure,
@@ -69,6 +54,10 @@ func verifyReviewed(fence *wire.Fence, installed Installed, env Environment, att
 	}
 	if !sameTool(env, manifest, binding.Tool) {
 		return ErrReviewed
+	}
+	// The launched argv is exactly the authenticated message argv, never a superset.
+	if !slices.Equal(manifest.GetArgv(), binding.Request.Message.GetArgv()) {
+		return ErrReviewedSubstitution
 	}
 	return checkReviewedArgv(manifest.GetArgv())
 }

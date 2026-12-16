@@ -333,6 +333,7 @@ type RuledControllerConfig struct {
 // capture and evidence services. The caller owns the store and sessions.
 type RuledController struct {
 	closeRecovery func()
+	transportOnce sync.Once
 	Broker        *grants.Broker
 	Managed       *FleetIngress
 	Shell         *ShellPools
@@ -511,14 +512,23 @@ func (c *RuledController) Close() {
 }
 
 func (c *RuledController) closeBroker() {
-	if binding := c.Managed.proof; binding != nil {
-		binding.stop()
-	}
-	if c.closeRecovery != nil {
-		c.closeRecovery()
-	}
-	if c.Managed.Transport != nil {
-		c.Managed.Transport.Close()
-	}
+	c.CloseTransport()
 	c.Broker.Close()
+}
+
+// CloseTransport ends the proof binding, the recovery's local subscriptions and the transport's local observers. It
+// never cancels or releases a remote attempt, and it runs once however often it is called, so a shutdown that runs
+// again closes nothing twice. It leaves the broker open, which its owner closes.
+func (c *RuledController) CloseTransport() {
+	c.transportOnce.Do(func() {
+		if binding := c.Managed.proof; binding != nil {
+			binding.stop()
+		}
+		if c.closeRecovery != nil {
+			c.closeRecovery()
+		}
+		if c.Managed.Transport != nil {
+			c.Managed.Transport.Close()
+		}
+	})
 }

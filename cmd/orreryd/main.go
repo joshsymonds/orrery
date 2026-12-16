@@ -3407,7 +3407,8 @@ func (h *sessionHost) abortStart(err error) error {
 // limit prober when one runs, the cron fires, the epic summaries, the session titles, the session headlines, the session closures and the
 // epic reports to return, stops the caller-event delivery and waits for it to return, closes the warden and waits for its
 // drives, closes the captures and waits for their drives, closes the node checks, the evidence runner and the gatherers
-// and waits for their drives, ends every step loop, stops every live session, and ends the writer after its last flush. The notices the sessions started are
+// and waits for their drives, ends every step loop, stops every live session, closes an activated fleet's transport
+// watchers once, and ends the writer after its last flush. The notices the sessions started are
 // waited on in serve. Without a broker, manager and writer it does nothing.
 func (h *sessionHost) shutdown() {
 	h.stopBroker()
@@ -3482,6 +3483,11 @@ func (h *sessionHost) shutdown() {
 		h.phase("captures", h.captures.Close)
 		h.phase("steps", h.steps.Close)
 		h.phase("sessions", h.manager.Close)
+	}
+	// An activated fleet's proof, recovery and transport watchers end after the work above, which may still use the
+	// transport. CloseTransport closes them once, and it never cancels remote work.
+	if h.fixedController != nil {
+		h.phase("fleet transport", h.fixedController.CloseTransport)
 	}
 	if h.nativeUsage != nil {
 		if err := h.nativeUsage.Close(); err != nil {

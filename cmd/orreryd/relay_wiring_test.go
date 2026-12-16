@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -27,7 +28,11 @@ const (
 	relayAgentName  = "b"
 	relayAgentFQDN  = "synthetic-host-b.example"
 	relayOwnerLogin = "synthetic-owner@example.com"
-	relayHostsFile  = `[[hosts]]
+	// relayHostsFile names the controller as the --sessions --host seam does, since the activation refuses a hosts file
+	// whose top-level name is not the controller's name.
+	relayHostsFile = `name = "` + hostMigrationName + `"
+
+[[hosts]]
 name = "` + relayAgentName + `"
 address = "` + relayAgentFQDN + `:7443"
 `
@@ -70,7 +75,13 @@ func (w *relayWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsRespon
 	// Listen looks up the bound listener before it can accept any peers.
 	w.own.CompareAndSwap(nil, &addr)
 	if addr == *w.own.Load() {
-		peerNode = &tailcfg.Node{ComputedName: "synthetic-controller"}
+		// The controller's own node: a distinct synthetic StableID, and the loopback address the relay listens on, so
+		// the journal endpoint names it as the controller's principal.
+		peerNode = &tailcfg.Node{
+			ComputedName: "synthetic-controller",
+			StableID:     "synthetic-controller-stable",
+			Addresses:    []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")},
+		}
 	}
 	return &apitype.WhoIsResponse{
 		Node:        peerNode,
@@ -114,7 +125,7 @@ func startTestRelay(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
 	}
-	who := &relayWhoIs{peer: &tailcfg.Node{Name: relayAgentFQDN + "."}}
+	who := &relayWhoIs{peer: &tailcfg.Node{Name: relayAgentFQDN + ".", StableID: "synthetic-host-b-stable"}}
 	opts.relayWhoIs = who
 	opts.fleetRuntime = syntheticFleetRuntime(t)
 	startHostMigrationServe(t, getenv, opts)

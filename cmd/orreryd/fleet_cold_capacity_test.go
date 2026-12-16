@@ -110,11 +110,20 @@ func (e *coldR9Events) total() int { return e.stages + e.settles + e.notifies }
 // store accepts for a launch, a present observation, a drain and a retire.
 func coldR9Commit(t *testing.T, st *store.Store, id string, step func(*fleet.CapacityCommit)) {
 	t.Helper()
-	history, err := st.ReadCapacity(t.Context(), coldR9Slot)
+	coldCommitOn(t, st, coldR9Slot, coldR9Class, coldR9Launcher, id, step)
+}
+
+// coldCommitOn is coldR9Commit for any slot, class and launcher. The first
+// revision takes its identity from the arguments; later revisions from the journal.
+func coldCommitOn(t *testing.T, st *store.Store, slot fleet.CapacitySlot, class, launcher, id string,
+	step func(*fleet.CapacityCommit),
+) {
+	t.Helper()
+	history, err := st.ReadCapacity(t.Context(), slot)
 	if err != nil {
 		t.Fatalf("read journal before %s: %v", id, err)
 	}
-	head := fleet.CapacitySnapshot{Slot: coldR9Slot, Class: coldR9Class, Launcher: coldR9Launcher}
+	head := fleet.CapacitySnapshot{Slot: slot, Class: class, Launcher: launcher}
 	if n := len(history.Entries); n > 0 {
 		head = history.Entries[n-1].After
 	}

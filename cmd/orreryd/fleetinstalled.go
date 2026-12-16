@@ -164,6 +164,8 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 	if in.capacity.unavailable == "" {
 		exec.SpotPin = s.pin
 	}
+	// The provider reads the published measurement when it observes, not now.
+	in.capacity.measure = s.premeasure
 	if s.Proof != nil {
 		exec.Work = s.Proof.Work
 	}

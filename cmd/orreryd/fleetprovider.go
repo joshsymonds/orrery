@@ -248,6 +248,7 @@ func bindSpotReader(
 			if premeasure != nil && premeasure.Measure != nil && premeasure.Workers != nil {
 				reader.measure, reader.workers = premeasure.Measure, premeasure.Workers
 			}
+			reader.measureNow = inputs.measure
 			inputs.facts, inputs.destruction = reader, reader
 		}
 	}
