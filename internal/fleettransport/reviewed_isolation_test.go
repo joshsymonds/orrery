@@ -85,7 +85,7 @@ func (c *isoCase) reissue(t *testing.T) {
 	}
 }
 
-func (c *isoCase) attempt(result *boundedCapture) reviewedAttempt {
+func (c *isoCase) attempt(result *reviewedSink) reviewedAttempt {
 	return reviewedAttempt{Binding: c.binding, Permission: c.permission, Result: result}
 }
 
@@ -128,7 +128,8 @@ func isoFixture(ctx context.Context, t *testing.T) isoCase {
 		Reporter: runtimeHash("reporter"), Selection: runtimeHash("selection"),
 		Request: ReviewedRequest{
 			RequestID: "request-a", AttemptID: "attempt-g",
-			Message: &fleetv1.FleetRequest{RequestId: "request-a"}, Recipe: []byte(isoRecipe),
+			Message: &fleetv1.FleetRequest{RequestId: "request-a", Argv: []string{"reporter"}},
+			Recipe:  []byte(isoRecipe),
 		},
 		Tool: ReviewedTool{Entry: cfg.Entry, LockSHA256: cfg.LockSHA256, ClosureSHA256: cfg.ClosureSHA256},
 		Outputs: []ReviewedOutput{
@@ -212,7 +213,7 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 
 	t.Run("launch-keeps-streams-private", func(t *testing.T) {
 		rc := isoFixture(ctx, t)
-		capture := &boundedCapture{limit: 256}
+		capture := isoSink(t, 256)
 		var stderr bytes.Buffer
 		scope, err := rc.runner.Reserve(ctx, rc.installed.Workspace.Plan.Fence)
 		if err != nil {
@@ -228,13 +229,13 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 			obs.Result.Outcome != fleetv1.FleetOutcome_FLEET_OUTCOME_SUCCEEDED {
 			t.Fatalf("reviewed exit: %v %v", obs, err)
 		}
-		if string(capture.data) != isoRecipe {
-			t.Fatalf("stdout is not the exact private result: %q", capture.data)
+		if string(isoResult(t, capture)) != isoRecipe {
+			t.Fatalf("stdout is not the exact private result: %q", isoResult(t, capture))
 		}
 		if stderr.String() != "diagnostic-only" {
 			t.Fatalf("diagnostics carry more than the reporter's diagnostic: %q", stderr.String())
 		}
-		files, err := collectReviewed(rc.installed, rc.binding, capture.data, nil)
+		files, err := collectReviewed(rc.installed, rc.binding, isoResult(t, capture), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -258,6 +259,11 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 			"reporter-by-relative-path": func(t *testing.T, rc *isoCase) {
 				t.Helper()
 				rc.installed.Workspace.Plan.Manifest.Argv = []string{"./reporter"}
+				runtimeSeal(t, rc.installed.Workspace.Plan)
+			},
+			"argv-widened-beyond-message": func(t *testing.T, rc *isoCase) {
+				t.Helper()
+				rc.installed.Workspace.Plan.Manifest.Argv = []string{"reporter", "--write-anywhere"}
 				runtimeSeal(t, rc.installed.Workspace.Plan)
 			},
 			"supplied-prefix-as-program": func(t *testing.T, rc *isoCase) {
@@ -297,7 +303,7 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 					rc.installed,
 					rc.env,
 					Streams{Stderr: &bytes.Buffer{}},
-					rc.attempt(&boundedCapture{limit: 256}),
+					rc.attempt(isoSink(t, 256)),
 				)
 				if err == nil || len(rc.manager.groups) != before {
 					t.Fatalf("substitution reached process creation: %v", err)
@@ -314,7 +320,7 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 		}
 		streams := Streams{Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}}
 		if err = rc.runner.StartReviewed(
-			ctx, scope, rc.installed, rc.env, streams, rc.attempt(&boundedCapture{limit: 256}),
+			ctx, scope, rc.installed, rc.env, streams, rc.attempt(isoSink(t, 256)),
 		); err == nil {
 			t.Fatal("reviewed result reached a public stdout")
 		}
@@ -322,7 +328,7 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 
 	t.Run("collection-refuses-protected-or-oversize", func(t *testing.T) {
 		rc := isoFixture(ctx, t)
-		capture := &boundedCapture{limit: 256}
+		capture := isoSink(t, 256)
 		scope, err := rc.runner.Reserve(ctx, rc.installed.Workspace.Plan.Fence)
 		if err != nil {
 			t.Fatal(err)
@@ -377,15 +383,15 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				defer restore()
 				tc.edit()
-				if _, err := collectReviewed(rc.installed, rc.binding, capture.data, tc.secrets); err == nil {
+				if _, err := collectReviewed(rc.installed, rc.binding, isoResult(t, capture), tc.secrets); err == nil {
 					t.Fatal("protected or oversize member collected")
 				}
 			})
 		}
-		if _, err := collectReviewed(rc.installed, rc.binding, capture.data, nil); err != nil {
+		if _, err := collectReviewed(rc.installed, rc.binding, isoResult(t, capture), nil); err != nil {
 			t.Fatalf("clean collection refused: %v", err)
 		}
-		if _, err := (&boundedCapture{limit: 4}).Write([]byte("12345")); err == nil {
+		if _, err := isoSink(t, 4).Write([]byte("12345")); err == nil {
 			t.Fatal("oversize result accepted")
 		}
 	})
@@ -396,4 +402,33 @@ func isoMust(t *testing.T, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// isoSink opens the durable private result sink for one attempt, removed with the test.
+func isoSink(t *testing.T, limit int64) *reviewedSink {
+	t.Helper()
+	sink, err := openReviewedSink(isoPrivateDir(t), limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sink.Close() })
+	return sink
+}
+
+// isoResult returns the sink's verified bytes so far for comparison.
+func isoResult(t *testing.T, sink *reviewedSink) []byte {
+	t.Helper()
+	data, err := sink.result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// isoPrivateDir is a sink directory as the supervisor creates it: owner-only.
+func isoPrivateDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	isoMust(t, os.Chmod(dir, 0o700))
+	return dir
 }
