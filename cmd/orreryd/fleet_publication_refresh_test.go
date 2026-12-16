@@ -66,6 +66,62 @@ func TestFleetPublication_VerifiedPeerPublishedBeforeSilentPeer(t *testing.T) {
 	}
 }
 
+// Cancelling a finite pass returns only after its silent probe has ended, and the silent peer's late answer is not
+// published, while the verified peer's publication made before cancellation stands.
+func TestFleetPublication_CancelWaitsForSilentProbeInFinitePass(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	silentEnded := make(chan struct{})
+	probe := func(call context.Context, host hosts.Host) peerDiscovery {
+		if host.Name == "silent" {
+			defer close(silentEnded)
+			<-call.Done()
+			return peerDiscovery{name: host.Name, err: errors.New("late")}
+		}
+		return peerDiscovery{name: host.Name}
+	}
+	rounds := make(chan []peerDiscovery, 4)
+	done := make(chan error, 1)
+	go func() {
+		_, err := progressivePeers(
+			ctx,
+			[]hosts.Host{{Name: "reachable"}, {Name: "silent"}},
+			probe,
+			func(answers []peerDiscovery, _ bool) error {
+				rounds <- answers
+				return nil
+			},
+			nil,
+		)
+		done <- err
+	}()
+	select {
+	case <-rounds:
+	case <-time.After(10 * time.Second):
+		t.Fatal("verified peer was not published while the other was silent")
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("finite pass after cancel = %v, want context.Canceled", err)
+		}
+		select {
+		case <-silentEnded:
+		default:
+			t.Fatal("finite pass returned while its silent probe was still running")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("finite pass ignored cancellation")
+	}
+	select {
+	case extra := <-rounds:
+		t.Fatalf("publication after cancellation: %+v", extra)
+	default:
+	}
+}
+
 // Each publication lists the answers received so far in target order, and the last one is complete.
 func TestFleetPublication_RoundsFollowTargetOrder(t *testing.T) {
 	second := make(chan struct{})
