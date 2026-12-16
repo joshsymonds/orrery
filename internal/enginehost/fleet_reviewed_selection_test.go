@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // errSelectionProbe ends a run at the selection the test records, before any placement is made.
@@ -87,4 +89,105 @@ func TestReviewedPhysicalSwappedIdentity(t *testing.T) {
 	if _, err := x.producer.Reopen(t.Context(), swapped); !errors.Is(err, ErrReviewedSubstitution) {
 		t.Fatalf("swapped base and candidate: err=%v, want ErrReviewedSubstitution", err)
 	}
+}
+
+// authorityOver is the production work authority over the reopen fixture. Its store holds the epic the capture names, its
+// origins are the trusted origins the producer reopens with, and its reviewed port is the producer's Reopen. Its other
+// ports refuse, so Resolve can reach the reservation only through the reopen.
+func (x *reopenFixture) authorityOver(t *testing.T) *workAuthority {
+	t.Helper()
+	st := epicTestStore(t)
+	gathererTestEpicIn(t, st, x.f.repo, x.base)
+	unused := errors.New("reviewed port called outside the reopen")
+	ports := ReviewedPorts{
+		Reopen:        x.producer.Reopen,
+		Compare:       func(context.Context, ReviewedSelector, ReviewedPlacement) error { return unused },
+		Checkpoint:    func(context.Context, ReviewedGrant) error { return unused },
+		VerifyReclaim: func(context.Context, ReviewedPlacement) error { return unused },
+		Consume:       func(context.Context, ReviewedCommit) error { return unused },
+	}
+	factory := FleetWorkFactoryReviewed(
+		func() ReviewedPorts { return ports },
+		x.producer.Origins,
+	)
+	work, err := factory(t.Context(), FleetInstallation{
+		Store: st, Controller: "origin", Hosts: hostexec.Map{"origin": x.f}, StateDir: t.TempDir(),
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return work.(*workAuthority)
+}
+
+// occurrenceOf is the invocation the gate hands the production authority for the reserved check: the row the check captures,
+// under the reserved request, carrying the selector the test claims.
+func (x *reopenFixture) occurrenceOf(t *testing.T, sel *ReviewedSelector) FleetInvocation {
+	t.Helper()
+	check := x.prepared(t)
+	row := check.capture.row
+	return FleetInvocation{
+		Kind:         grants.KindCapture,
+		ID:           row.ID,
+		Epic:         gathererTestEpic,
+		Host:         "origin",
+		Repository:   row.Repository,
+		Workspace:    check.dir,
+		Revision:     row.Commit,
+		Argv:         row.Argv,
+		Launch:       row.Argv,
+		Arrived:      row.Created,
+		Limit:        time.Duration(row.Limit) * time.Second,
+		Briefs:       row.Briefs,
+		Material:     FleetMaterial{Files: row.Files},
+		proofRequest: x.f.works[0].WardenRequest,
+		reviewed:     sel,
+	}
+}
+
+// TestReviewedAuthorityAgreesWithProducer resolves the reserved selector through the production work authority over the real
+// origins and the real store. The authority must observe exactly the occurrence the producer reserved, for an earlier and an
+// equal reviewed base, and refuse any substitution of the reserved identity or launch.
+func TestReviewedAuthorityAgreesWithProducer(t *testing.T) {
+	earlier := func(f *physicalFixture) string { return stepGitTestRun(t, f.repo, "rev-parse", "HEAD~1") }
+	t.Run("earlier-revision-base", func(t *testing.T) {
+		x := newReopenFixtureAt(t, earlier)
+		want := x.reserved(t)
+		got, err := x.authorityOver(t).Resolve(t.Context(), x.occurrenceOf(t, &want))
+		if err != nil {
+			t.Fatalf("production authority refused the reserved selector: %v", err)
+		}
+		if got.reviewed == nil || got.reviewed.Identity != want.Identity || !sameLaunch(got.reviewed.Launch, want.Launch) {
+			t.Fatalf("authority admitted %+v, want the reserved %+v", got.reviewed, want)
+		}
+	})
+	t.Run("coinciding-base", func(t *testing.T) {
+		x := newReopenFixtureAt(t, func(f *physicalFixture) string { return f.rev })
+		want := x.reserved(t)
+		got, err := x.authorityOver(t).Resolve(t.Context(), x.occurrenceOf(t, &want))
+		if err != nil {
+			t.Fatalf("production authority refused the reserved selector: %v", err)
+		}
+		if got.reviewed == nil || got.reviewed.Identity != want.Identity {
+			t.Fatalf("authority admitted %+v, want the reserved %+v", got.reviewed, want)
+		}
+	})
+	t.Run("substituted-selector-refused", func(t *testing.T) {
+		cases := map[string]func(*ReviewedSelector){
+			"reviewed-base": func(s *ReviewedSelector) { s.Identity.Reviewed = "candidate-other" },
+			"argv":          func(s *ReviewedSelector) { s.Launch.Argv = []string{"/bin/check", "other"} },
+			"candidate":     func(s *ReviewedSelector) { s.Launch.Candidate = "candidate-other" },
+			"request":       func(s *ReviewedSelector) { s.Identity.Request = "warden-other" },
+		}
+		for name, mutate := range cases {
+			t.Run(name, func(t *testing.T) {
+				x := newReopenFixtureAt(t, earlier)
+				want := x.reserved(t)
+				mutate(&want)
+				_, err := x.authorityOver(t).Resolve(t.Context(), x.occurrenceOf(t, &want))
+				if !errors.Is(err, ErrReviewedSubstitution) {
+					t.Fatalf("%s substituted: err=%v, want ErrReviewedSubstitution", name, err)
+				}
+			})
+		}
+	})
 }
