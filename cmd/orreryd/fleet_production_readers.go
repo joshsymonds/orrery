@@ -462,6 +462,7 @@ func (p *productionReaders) readers(ctx context.Context, state ControllerState) 
 		Runtime:     p.runtime,
 		Keeper:      p.connections.Keeper,
 		PrivateRoot: filepath.Join(state.StateDir, "fleet"),
+		reviewed:    state.Reviewed,
 		Work:        ReleasePolicy{Store: state.Store, Origin: p.origin, Topology: p.topology},
 		Records: InstallationRecords{
 			Agreements: p.agreements,
