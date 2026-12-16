@@ -154,6 +154,8 @@ type FleetCutoverConfig struct {
 	Owner      fleettransport.OwnerHandoff
 	Barrier    func(context.Context, fleettransport.Key, fleettransport.Boundary) error
 	Factories  FleetFactories
+	// Reviewed is copied to FleetAdapters.Reviewed. Its callbacks must be safe before composition completes their authority.
+	Reviewed ReviewedPorts
 }
 
 type fleetCutover struct {
@@ -210,7 +212,7 @@ func OpenFleetCutover(ctx context.Context, input FleetCutoverConfig) (*RuledCont
 	}
 	cfg.cutover = &fleetCutover{factories: factories, ports: FleetAdapters{
 		FleetInstallation: install, Site: site, Work: work, Provider: provider, Owner: input.Owner,
-		Hooks: fleettransport.Hooks{Clock: install.Clock, Barrier: input.Barrier},
+		Hooks: fleettransport.Hooks{Clock: install.Clock, Barrier: input.Barrier}, Reviewed: input.Reviewed,
 	}}
 	cfg.Ingress = FleetIngress{Binder: work, Resolve: work.Resolve, Background: cfg.Ingress.Background}
 	cfg.Shell.configureCutover(&input.Clients)

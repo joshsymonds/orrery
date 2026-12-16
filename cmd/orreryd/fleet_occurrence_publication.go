@@ -91,9 +91,12 @@ func (s occurrenceStore) Read(
 	if !saved.matches(req, deployment) {
 		return nil, approvedOccurrence{}, fi.ErrApprovalStale
 	}
-	if err = enginehost.VerifyFleetOriginal(
+	origins := s.reviewedOrigins(deployment, req)
+	if err = enginehost.VerifyFleetOriginalReviewed(
 		ctx,
 		s.readers.state.FleetInstallation,
+		origins,
+		s.readers.state.Reviewed.readyPorts(origins),
 		saved.Original,
 		history,
 	); err != nil {
@@ -137,6 +140,26 @@ func (s occurrenceStore) reopen(ctx context.Context, req *fv.FleetRequest, saved
 	return nil
 }
 
+// reviewedOrigins resolves the origin of a reviewed original the way reopen derives it: the accepted policy of the deployment,
+// pinned by the request. The reviewed verification reads it for each host and project it names.
+func (s occurrenceStore) reviewedOrigins(deployment fi.DeploymentID, req *fv.FleetRequest) enginehost.FleetOrigins {
+	return func(ctx context.Context, name, repo string) (enginehost.FleetOrigin, error) {
+		origin, _, err := s.readers.origin(ctx, name)
+		if err != nil {
+			return enginehost.FleetOrigin{}, err
+		}
+		policy, err := s.readers.policy(ctx, deployment.Commit)
+		if err != nil {
+			return enginehost.FleetOrigin{}, err
+		}
+		project, err := policy.Project(origin, repo)
+		if err != nil {
+			return enginehost.FleetOrigin{}, fmt.Errorf("reopen project: %w", err)
+		}
+		return authorizedOrigin(origin, project, req.Pins.Policy, req.Pins.Capabilities, req.Pins.Runner), nil
+	}
+}
+
 func (s occurrenceStore) issue(
 	ctx context.Context,
 	binding fleet.Binding,
@@ -147,9 +170,12 @@ func (s occurrenceStore) issue(
 	if err != nil {
 		return fmt.Errorf("read job generation: %w", err)
 	}
-	if err = enginehost.VerifyFleetOriginal(
+	origins := s.reviewedOrigins(deployment, req)
+	if err = enginehost.VerifyFleetOriginalReviewed(
 		ctx,
 		s.readers.state.FleetInstallation,
+		origins,
+		s.readers.state.Reviewed.readyPorts(origins),
 		original,
 		fleet.History{Request: req},
 	); err != nil {

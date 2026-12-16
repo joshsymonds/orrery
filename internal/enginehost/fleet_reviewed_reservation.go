@@ -40,7 +40,11 @@ func (p ReviewedProducer) Reopen(ctx context.Context, sel ReviewedSelector) (Rev
 	if observed.Identity != sel.Identity || !sameLaunch(observed.Launch, sel.Launch) {
 		return ReviewedReservation{}, ErrReviewedSubstitution
 	}
-	return ReviewedReservation{Selector: observed, Source: observed.Identity.Reviewed}, nil
+	outputs, err := p.outputs(ctx, check)
+	if err != nil {
+		return ReviewedReservation{}, err
+	}
+	return ReviewedReservation{Selector: observed, Source: observed.Identity.Reviewed, Outputs: outputs}, nil
 }
 
 // reserved finds the live work the selector names. Its generation must be the one the ledger currently holds, so a stale

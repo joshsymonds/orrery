@@ -194,6 +194,8 @@ type fleetPorts struct {
 	hostLoad func(context.Context, string) (node.Load, error)
 	owner    enginehost.WardenOwner
 	evidence *lateEvidence
+	// reviewed is the late-bound reviewed authority the activated fleet is built over (see reviewedSource).
+	reviewed *reviewedSource
 }
 
 // lateEvidence hands the activated warden its captures and gatherers before startEvidence builds them. The fleet's warden
@@ -337,6 +339,7 @@ func (h *sessionHost) startActivatedFleet(
 		},
 		Machines: h.prepared.file,
 		Relay:    h.prepared.relay.Relay(),
+		Reviewed: ports.reviewed,
 	}
 	if _, err := activateFleet(ctx, h, open, state, connections, fleetStartupRuled(logger, ports)); err != nil {
 		return fmt.Errorf("activate fleet: %w", err)
@@ -357,11 +360,13 @@ func (h *sessionHost) daemonFleetPorts(
 		hostLoad: hostLoadOf(remotes),
 		owner:    wardenOwner{router: router, alerts: h.wardenAlerts, logger: logger},
 		evidence: new(lateEvidence),
+		reviewed: new(reviewedSource),
 	}
 	if h.manager != nil {
 		ports.sessions = h.manager
 	}
 	h.fleetEvidence = ports.evidence
+	h.reviewed = ports.reviewed
 	return ports
 }
 

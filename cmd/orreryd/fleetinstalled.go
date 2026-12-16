@@ -44,6 +44,8 @@ type InstalledServices struct {
 	SSHExecutable string
 	PrivateRoot   string
 	Proof         *enginehost.ProofInstallation
+	// reviewed is the composition's late-bound reviewed authority. Nil refuses reviewed work.
+	reviewed *reviewedSource
 }
 
 func (s InstalledServices) verify(ctx context.Context, commit string) (fleetinstall.Runtime, error) {
@@ -176,10 +178,15 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 	}
 	cfg.Owner = routes
 	s.bindClients(cfg, verify)
+	// The reviewed source is late-bound: its callbacks ask the composer installed after startup. Work reads it per use and
+	// refuses until it is installed, and the adapters keep ports that delegate once it is.
+	cfg.Reviewed = s.reviewed.ports(in.origins)
 	cfg.Factories = enginehost.FleetFactories{
-		Provider:   in.capacity.Provider,
-		Inventory:  serviceInventory(s.Keeper, in.lookup, in.source),
-		Work:       enginehost.FleetWorkFactory(in.origins, in.source),
+		Provider:  in.capacity.Provider,
+		Inventory: serviceInventory(s.Keeper, in.lookup, in.source),
+		Work: enginehost.FleetWorkFactoryReviewed(
+			func() enginehost.ReviewedPorts { return s.reviewed.readyPorts(in.origins) }, in.origins, in.source,
+		),
 		Completion: enginehost.FleetCompletionFactory(),
 		Transport:  enginehost.FleetTransportFactory(exec),
 	}

@@ -1160,6 +1160,9 @@ type sessionHost struct {
 	proofRuns   *enginehost.ProofCoordinator
 	proofStages *productionStages
 	proofReady  chan struct{}
+	// reviewed is the late-bound reviewed source the daemon's fleet is built over (see daemonFleetPorts). installProofStages
+	// installs proofRuns into it once the proof stages are complete, before proofReady closes.
+	reviewed *reviewedSource
 	// intervals is the clock the grants broker reads its intervals from (see startBroker), nil for the wall clock.
 	intervals clock.Clock
 	// environ is the base environment the grants broker's member commands start from (see startBroker), nil for the
