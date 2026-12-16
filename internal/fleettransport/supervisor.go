@@ -242,7 +242,7 @@ func (a *ownedAttempt) command(ctx context.Context, request *wire.Frame, policy 
 			if err := a.phase(ctx, wire.Phase_PHASE_PROVISIONING); err != nil {
 				return err
 			}
-			a.drive(ctx, policy, true)
+			a.drive(ctx, a.workspace(policy), true)
 		}
 	case request.GetCancel() != nil:
 		return a.stop(ctx, policy)
@@ -518,8 +518,12 @@ func (a *ownedAttempt) reconcile(ctx context.Context, policy Policy) error {
 func (a *ownedAttempt) resumeScope(ctx context.Context, policy Policy, obs Observation) error {
 	recorded := a.owner
 	var err error
+	ws := a.workspace(policy)
 	if a.spool == nil {
-		a.spool, err = a.Egress.Open(ctx, a.workspace(policy), recorded.SpoolRoot)
+		if ws, err = a.restartWorkspace(ctx, policy); err != nil {
+			return a.phase(ctx, wire.Phase_PHASE_UNKNOWN)
+		}
+		a.spool, err = a.Egress.Open(ctx, ws, recorded.SpoolRoot)
 		if err != nil {
 			return a.phase(ctx, wire.Phase_PHASE_UNKNOWN)
 		}
@@ -538,7 +542,7 @@ func (a *ownedAttempt) resumeScope(ctx context.Context, policy Policy, obs Obser
 			return phaseErr
 		}
 	}
-	a.drive(ctx, policy, false)
+	a.drive(ctx, ws, false)
 	return nil
 }
 
@@ -558,11 +562,10 @@ func (a *ownedAttempt) observe(ctx context.Context) (Observation, error) {
 	return obs, nil
 }
 
-func (a *ownedAttempt) drive(ctx context.Context, policy Policy, launch bool) {
+func (a *ownedAttempt) drive(ctx context.Context, ws Workspace, launch bool) {
 	work, cancel := context.WithCancel(ctx)
 	a.cancel = cancel
 	a.done = make(chan struct{})
-	ws := a.workspace(policy)
 	go func() {
 		defer cancel()
 		err := a.run(work, ws, launch)
@@ -606,17 +609,7 @@ func (a *ownedAttempt) run(ctx context.Context, ws Workspace, launch bool) error
 			saved.TreeSHA256 != ws.Plan.Manifest.InstalledTreeSha256 {
 			return errResidue
 		}
-		return a.wait(
-			context.WithoutCancel(ctx),
-			Installed{
-				Workspace:  ws,
-				Tree:       saved.Tree,
-				Home:       saved.Home,
-				Temp:       saved.Temp,
-				Reports:    saved.Reports,
-				TreeSHA256: saved.TreeSHA256,
-			},
-		)
+		return a.wait(context.WithoutCancel(ctx), restoredInstall(ws, saved))
 	}
 	a.mu.Lock()
 	recorded := a.owner
