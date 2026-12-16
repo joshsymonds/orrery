@@ -77,6 +77,66 @@ func (s *Store) ProofOwnsCapture(ctx context.Context, id string) (bool, error) {
 	return owned, nil
 }
 
+// ProofCaptureRetired reports whether id is the capture of a proof attempt that retired. Retirement is final: no driver resumes a
+// retired attempt, so the capture it still holds has no owner left to end it.
+func (s *Store) ProofCaptureRetired(ctx context.Context, id string) (bool, error) {
+	var retired bool
+	err := s.read.QueryRowContext(ctx, retiredCaptureQuery, id).Scan(&retired)
+	if err != nil {
+		return false, fmt.Errorf("capture retirement: %w", err)
+	}
+	return retired, nil
+}
+
+const retiredCaptureQuery = `SELECT EXISTS(SELECT 1 FROM proof_placements p JOIN proof_runs r USING(work_id,generation)
+ WHERE p.capture=? AND r.state='retired')`
+
+// EndRetiredProofCapture records end as the end of the running capture id, whose proof attempt retired, and ends each of its open
+// briefs as not captured with that reason. Unlike SettleCaptureBriefs it does not release a brief to waiting, so no gatherer runs
+// the retired gate again. The attempt is checked in the same write, so a live attempt's capture is refused.
+func (s *Store) EndRetiredProofCapture(ctx context.Context, id string, end EvidenceCapture) ([]EvidenceRun, error) {
+	if end.NotCaptured == "" {
+		return nil, proof.ErrInvalid
+	}
+	var moved []EvidenceRun
+	err := s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		var retired bool
+		if err := db.QueryRowContext(ctx, retiredCaptureQuery, id).Scan(&retired); err != nil {
+			return fmt.Errorf("capture retirement: %w", err)
+		}
+		if !retired {
+			return proof.ErrStale
+		}
+		queries := sqlcgen.New(db)
+		if err := recordCaptureEnd(ctx, queries, id, end); err != nil {
+			return err
+		}
+		ended, err := endedCapture(ctx, queries, id)
+		if err != nil {
+			return err
+		}
+		if err = queries.MarkEvidenceCaptureSettled(ctx, id); err != nil {
+			return fmt.Errorf("mark capture %s settled: %w", id, err)
+		}
+		open, err := queries.ListOpenBriefsOfCapture(ctx, id)
+		if err != nil {
+			return fmt.Errorf("list open briefs of capture %s: %w", id, err)
+		}
+		for _, brief := range open {
+			run, attachErr := attachRun(ctx, queries, ended, brief.ID, attachNotCaptured(ended), end.At)
+			if attachErr != nil {
+				return attachErr
+			}
+			moved = append(moved, run)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return moved, nil
+}
+
 func checkProofPlacement(
 	ctx context.Context,
 	db sqlcgen.DBTX,

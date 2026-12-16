@@ -325,6 +325,9 @@ func (c *Captures) Resume(ctx context.Context) error {
 	var errs []error
 	for _, capture := range running {
 		if c.proofOwned(ctx, capture.ID, &errs) {
+			if err = c.endRetiredProof(ctx, capture); err != nil {
+				errs = append(errs, fmt.Errorf("end retired proof capture %s: %w", capture.ID, err))
+			}
 			continue
 		}
 		if err = c.resumeRunning(ctx, capture); err != nil {
@@ -1059,4 +1062,48 @@ func (c *Captures) proofOwned(ctx context.Context, id string, errs *[]error) boo
 		return true
 	}
 	return owned
+}
+
+// proofCaptureLedger is the part of the store a proof capture whose attempt retired is ended through (see endRetiredProof).
+type proofCaptureLedger interface {
+	ProofCaptureRetired(context.Context, string) (bool, error)
+	EndRetiredProofCapture(context.Context, string, store.EvidenceCapture) ([]store.EvidenceRun, error)
+}
+
+// captureRetiredProof is the reason a running capture gives when its proof attempt retired before the capture ended.
+const captureRetiredProof = "proof attempt retired before its capture ended: " +
+	"nothing resumes that attempt, so its capture was not run to its end"
+
+// endRetiredProof ends a running proof capture whose attempt retired, as a restart's Resume finds it. A retired attempt is final, so
+// the capture is not driven again. A capture with a grant has its gate's holder stopped first, and a holder that cannot be stopped
+// leaves the capture unended for the next restart. The capture ends not captured with captureRetiredProof, and its briefs end with
+// it rather than going back to a gatherer, so the retired gate is not run again. A capture whose attempt is live is left alone.
+func (c *Captures) endRetiredProof(ctx context.Context, capture store.Capture) error {
+	ledger, ok := c.store.(proofCaptureLedger)
+	if !ok {
+		return nil
+	}
+	retired, err := ledger.ProofCaptureRetired(ctx, capture.ID)
+	if err != nil || !retired {
+		return err
+	}
+	if capture.Grant != "" {
+		row, name, host, holderErr := c.captureOn(ctx, capture.Epic, capture.Host)
+		if holderErr != nil {
+			return fmt.Errorf("holder of retired capture: %w", holderErr)
+		}
+		key := captureTurnKey{host: name, repository: row.Repository, commit: capture.Commit}
+		if stopErr := c.stopGate(ctx, host, key, capture); stopErr != nil {
+			return fmt.Errorf("stop holder of retired capture: %w", stopErr)
+		}
+	}
+	end := store.EvidenceCapture{NotCaptured: captureRetiredProof, At: c.now()}
+	if _, err = ledger.EndRetiredProofCapture(ctx, capture.ID, end); err != nil {
+		return fmt.Errorf("record retired capture end: %w", err)
+	}
+	ended := endedCapture(capture, end)
+	c.retireWorktree(ctx, ended)
+	return c.retry(ctx, "capture work end", capture.ID, func(storeCtx context.Context) error {
+		return c.store.RecordWorkEnd(storeCtx, captureKindName, capture.ID, ended.Ended)
+	})
 }
