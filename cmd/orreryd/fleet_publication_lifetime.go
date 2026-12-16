@@ -77,29 +77,37 @@ func (l *controllerLive) idle() {
 	l.finish()
 }
 
-// discover runs one background discovery pass and publishes its snapshot. A
-// pass that fails publishes the current snapshot with the failure recorded
-// under "discovery". Ending ctx stops the pass: nothing is published and the
-// settled signal stays open, so a consumer waits with its own context.
+// discover runs one background discovery pass. The pass publishes each snapshot
+// it builds through emit, as soon as it has one, so a verified peer is watched
+// while another is still silent. A pass that fails publishes the current
+// snapshot with the failure recorded under "discovery". Ending ctx stops the
+// pass: emit publishes nothing once ctx has ended, and the settled signal stays
+// open, so a consumer waits with its own context. The settled signal closes
+// when the pass has ended.
 func (l *controllerLive) discover(
 	ctx context.Context,
-	pass func(context.Context) (ControllerServices, error),
+	pass func(context.Context, func(ControllerServices)) error,
 ) {
 	defer l.finish()
-	next, err := pass(ctx)
+	emit := func(next ControllerServices) {
+		if ctx.Err() == nil {
+			l.publish(next)
+		}
+	}
+	err := pass(ctx, emit)
 	if ctx.Err() != nil {
 		return
 	}
 	if err != nil {
-		next = l.load()
+		next := l.load()
 		failures := make(map[string]error, len(next.Unavailable)+1)
 		for key, failure := range next.Unavailable {
 			failures[key] = failure
 		}
 		failures["discovery"] = err
 		next.Unavailable = failures
+		l.publish(next)
 	}
-	l.publish(next)
 	l.settle()
 }
 

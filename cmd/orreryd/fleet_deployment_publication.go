@@ -260,23 +260,22 @@ func (p *productionReaders) fixedSite(
 	return site, &fixedRegistration{local: pair}, nil
 }
 
+// deploymentPolicy assembles the policy from the peer answers it is given, and
+// from the accepted work. Spot capacity is discovered only when final is set, so
+// a partial publication never launches it.
 func (p *productionReaders) deploymentPolicy(
 	ctx context.Context,
 	release fleetinstall.RuntimeRelease,
 	policy servicePolicy,
 	pins fleet.ExecutionPins,
+	pools []fleet.Pool,
+	classes []hosts.Class,
+	answers []peerDiscovery,
+	final bool,
 ) (servicePolicy, map[string]error, error) {
 	work, failures, err := p.state.Store.FleetAgreements(ctx)
 	if err != nil {
 		return policy, nil, fmt.Errorf("accepted fleet work: %w", err)
-	}
-	inventory, err := (fleetinventory.Reader{Getenv: p.state.Getenv}).ReadInventory(ctx, fleet.Facts{})
-	if err != nil {
-		return policy, nil, fmt.Errorf("installation topology: %w", err)
-	}
-	classes, err := hosts.LoadClasses(p.state.Getenv, p.state.Machines)
-	if err != nil {
-		return policy, nil, fmt.Errorf("installation classes: %w", err)
 	}
 	reader := p.runtime
 	reader.Release = p.connections.Release
@@ -288,9 +287,11 @@ func (p *productionReaders) deploymentPolicy(
 	if err != nil {
 		return policy, nil, err
 	}
-	origins := p.collectSites(ctx, release, &policy, pins, inventory.Pools, classes, failures)
+	origins := assembleSites(&policy, answers, p.registrations, failures)
 	projects := p.verifiedProjects(ctx, work, origins, failures, tools)
-	p.discoverSite(ctx, &policy, classes, projects, release, pins, restrictions, failures)
+	if final {
+		p.discoverSite(ctx, &policy, classes, projects, release, pins, restrictions, failures)
+	}
 	for _, verified := range projects {
 		project, profiles := verified.project, verified.profiles
 		for i := range project.Rules {
@@ -397,21 +398,60 @@ func (p *productionReaders) publishControllerOnly(ctx context.Context) error {
 	return p.publishPolicy(ctx, gen.previous, gen.release, gen.policy)
 }
 
-// publishController runs the full discovery pass and publishes the resulting
-// generation, then registers its fixed peers.
-func (p *productionReaders) publishController(ctx context.Context) (map[string]error, error) {
-	gen, err := p.beginController(ctx)
+// discoveryInputs reads the pools and classes that a discovery pass probes with.
+func (p *productionReaders) discoveryInputs(ctx context.Context) ([]fleet.Pool, []hosts.Class, error) {
+	inventory, err := (fleetinventory.Reader{Getenv: p.state.Getenv}).ReadInventory(ctx, fleet.Facts{})
 	if err != nil {
-		return nil, err
+		return nil, nil, fmt.Errorf("installation topology: %w", err)
 	}
-	policy, failures, err := p.deploymentPolicy(ctx, gen.release, gen.policy, gen.pins)
+	classes, err := hosts.LoadClasses(p.state.Getenv, p.state.Machines)
+	if err != nil {
+		return nil, nil, fmt.Errorf("installation classes: %w", err)
+	}
+	return inventory.Pools, classes, nil
+}
+
+// publishRound publishes the generation that gen begins, built from the peer
+// answers given. It publishes no spot capacity unless final is set. It does not
+// register the peers; the caller does, once it can name the reader to commit with.
+func (p *productionReaders) publishRound(
+	ctx context.Context,
+	gen controllerGeneration,
+	pools []fleet.Pool,
+	classes []hosts.Class,
+	answers []peerDiscovery,
+	final bool,
+) (map[string]error, error) {
+	policy, failures, err := p.deploymentPolicy(ctx, gen.release, gen.policy, gen.pins, pools, classes, answers, final)
 	if err != nil {
 		return nil, err
 	}
 	if err := p.publishPolicy(ctx, gen.previous, gen.release, policy); err != nil {
 		return nil, err
 	}
-	p.registerAll(ctx, failures)
+	return failures, nil
+}
+
+// publishController runs the full discovery pass and publishes the resulting
+// generation, then registers its fixed peers. It waits for every peer.
+func (p *productionReaders) publishController(ctx context.Context) (map[string]error, error) {
+	gen, err := p.beginController(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pools, classes, err := p.discoveryInputs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	targets := relevantPeers(p.state.Machines.Hosts, p.state.Controller, classes)
+	answers := collectPeers(ctx, targets, func(call context.Context, machine hosts.Host) peerDiscovery {
+		return p.probePeer(call, machine, gen.release, gen.pins, pools, classes)
+	})
+	failures, err := p.publishRound(ctx, gen, pools, classes, answers, true)
+	if err != nil {
+		return nil, err
+	}
+	p.registerAll(ctx, func() *productionReaders { return p }, failures)
 	return failures, nil
 }
 
@@ -450,9 +490,15 @@ func (p *productionReaders) publishPolicy(
 	return nil
 }
 
-func (p *productionReaders) registerAll(ctx context.Context, failures map[string]error) {
+// registerAll registers each fixed peer of this reader. latest names the reader
+// that commits for a peer, which is the reader whose generation is in force.
+func (p *productionReaders) registerAll(
+	ctx context.Context,
+	latest func() *productionReaders,
+	failures map[string]error,
+) {
 	for name, registration := range p.registrations {
-		if err := p.registerInstallation(ctx, name, registration); err != nil {
+		if err := p.registerInstallation(ctx, name, registration, latest); err != nil {
 			failures["fixed/"+name] = err
 		}
 	}
@@ -503,12 +549,13 @@ func (p *productionReaders) registerInstallation(
 	ctx context.Context,
 	name string,
 	registration *fixedRegistration,
+	latest func() *productionReaders,
 ) error {
 	current := func(call context.Context, binding fleetinstall.FixedBinding) (fleetinstall.DeploymentCommitment, error) {
 		if binding.Worker.Name != name {
 			return fleetinstall.DeploymentCommitment{}, fleetinstall.ErrApprovalPeer
 		}
-		return p.commitment(call, binding)
+		return latest().commitment(call, binding)
 	}
 	complete := func(call context.Context, binding fleetinstall.FixedBinding, c hostrelay.InstallCommit, agreement hostrelay.InstallAck) error {
 		commitment, err := current(call, binding)
@@ -521,9 +568,15 @@ func (p *productionReaders) registerInstallation(
 		registration.ready.Store(true)
 		return nil
 	}
+	// The worker reads the controller's identity through Observe. It is the
+	// reader that commits that must answer, not the one that probed the peer.
+	local := registration.local
+	local.Observe = func(call context.Context) (fleet.Authority, fleetinstall.ServiceIdentity, fleetinstall.RuntimeRelease, error) {
+		return latest().controller(call)
+	}
 	if err := p.state.Relay.RegisterInstallation(
 		ctx,
-		hostrelay.InstallController{InstallLocal: registration.local, Current: current, Complete: complete},
+		hostrelay.InstallController{InstallLocal: local, Current: current, Complete: complete},
 	); err != nil {
 		return fmt.Errorf("register installation: %w", err)
 	}
@@ -660,23 +713,6 @@ func (p *productionReaders) probePeer(
 	}
 	site, err := p.originSite(ctx, machine, pools, pins)
 	return peerDiscovery{name: machine.Name, origin: true, site: site, err: err}
-}
-
-// collectSites probes the peers independently and assembles their answers.
-func (p *productionReaders) collectSites(
-	ctx context.Context,
-	release fleetinstall.RuntimeRelease,
-	policy *servicePolicy,
-	pins fleet.ExecutionPins,
-	pools []fleet.Pool,
-	classes []hosts.Class,
-	failures map[string]error,
-) map[string]fleet.Authority {
-	targets := relevantPeers(p.state.Machines.Hosts, p.state.Controller, classes)
-	answers := collectPeers(ctx, targets, func(call context.Context, machine hosts.Host) peerDiscovery {
-		return p.probePeer(call, machine, release, pins, pools, classes)
-	})
-	return assembleSites(policy, answers, p.registrations, failures)
 }
 
 // assembleSites is the only writer of the policy's sites, the origin map, the
