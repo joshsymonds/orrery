@@ -103,7 +103,8 @@ func newReviewedOwnerCase(t *testing.T, kit paperKit) *reviewedOwnerCase {
 		Site:    c,
 		Journal: p.Store,
 		Sample:  p.Identify,
-		Lookup:  func(context.Context, Key) (Intent, error) { return c.intent, nil },
+		// The production evidence path, which carries the controller's projected pair.
+		Evidence: c.source(nil),
 	}
 	return c
 }

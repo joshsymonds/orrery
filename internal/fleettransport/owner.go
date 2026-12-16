@@ -168,6 +168,9 @@ func (a *DestinationAuthority) linkCheck() func() bool {
 }
 
 func (a *DestinationAuthority) matchesEvidence(access Access, evidence OwnerEvidence) bool {
+	if !reviewedPairMatches(access, evidence) {
+		return false
+	}
 	if a.Evidence == nil {
 		return true
 	}
@@ -184,7 +187,8 @@ func (a *DestinationAuthority) recheckEvidence(
 ) (OwnerEvidence, error) {
 	intent := evidence.Intent
 	latest, err := a.readEvidence(ctx, intent.Plan.Fence)
-	if err != nil || latest.Binding != evidence.Binding || !sameDecision(intent, latest.Intent) {
+	if err != nil || latest.Binding != evidence.Binding || !sameDecision(intent, latest.Intent) ||
+		!unchangedReviewedPair(evidence, latest) || !reviewedPairMatches(access, latest) {
 		return OwnerEvidence{}, errWorkerAuthority
 	}
 	live, err := identifyWorker(ctx, a)
