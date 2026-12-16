@@ -128,6 +128,9 @@ func receiveSource(ctx context.Context, manifest *wire.Manifest, in Blobs) (sour
 	for _, obj := range manifest.Comparison.GetObjects() {
 		contents = append(contents, obj.GetContent())
 	}
+	if reviewed := manifest.GetReviewed(); reviewed != nil {
+		contents = append(contents, reviewed.GetSource(), reviewed.GetRequest())
+	}
 	blobs := make(sourceBlobs)
 	for _, blob := range contents {
 		if !validSHA256(blob.GetSha256()) || blob.SizeBytes < 0 || ctx.Err() != nil {
