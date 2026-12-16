@@ -25,6 +25,9 @@ type capacityInputs struct {
 	facts       enginehost.CapacityObserver
 	guard       enginehost.CapacityGuard
 	destruction fleettransport.DestructionVerifier
+	// measure reads the newest published measurement port. Nil means a launched
+	// guest is observed without measurement.
+	measure     func() *spotPremeasure
 	unavailable string
 }
 
@@ -108,6 +111,7 @@ func restoreBinding(
 			class, _ := classNamed(classes, head.Class)
 			*inputs = capacityInputs{
 				unavailable: inputs.unavailable,
+				measure:     inputs.measure,
 				authority: enginehost.CapacityAuthority{Slot: head.Slot,
 					Class: fleet.Class{Name: head.Class, Launcher: head.Launcher, Reach: class.Reach}},
 			}

@@ -32,6 +32,15 @@ func (s InstalledServices) exchange() fleetinstall.ExportStream {
 	return s.spotExchange
 }
 
+// premeasure returns the measurement port of the newest published snapshot. A
+// service without a live handle has none, so a pending guest stays unmeasured.
+func (s InstalledServices) premeasure() *spotPremeasure {
+	if s.current == nil {
+		return nil
+	}
+	return s.current().measure
+}
+
 // fixed returns the fixed-service registrations of the newest published
 // snapshot. Tools are built from the same registrations, so both are read
 // from one generation.
