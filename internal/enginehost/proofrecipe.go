@@ -17,9 +17,12 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleettransport"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 const (
@@ -353,15 +356,21 @@ func recipePrefix(dir string) []string {
 	}
 }
 
+// read decodes the reviewed result a local exchange directory holds. A managed return never reads it (see projectObservation).
 func (exchange *projectExchange) read(ctx context.Context, host hostexec.Host, dir string) (proof.RecipeResult, error) {
-	var result proof.RecipeResult
 	data, err := host.ReadRooted(ctx, dir, "result")
 	if err != nil {
-		return result, fmt.Errorf("result: %w", err)
+		return proof.RecipeResult{}, fmt.Errorf("result: %w", err)
 	}
+	return exchange.decode(data)
+}
+
+// decode is the strict decoder of a reviewed result's bytes. The local exchange and a managed return share it.
+func (exchange *projectExchange) decode(data []byte) (proof.RecipeResult, error) {
+	var result proof.RecipeResult
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	if err = dec.Decode(&result); err != nil {
+	if err := dec.Decode(&result); err != nil {
 		return result, fmt.Errorf("recipe response: %w", err)
 	}
 	if !errors.Is(dec.Decode(new(any)), io.EOF) || result.Version != proof.Version ||
@@ -448,9 +457,37 @@ func (check *physicalCheck) projectPrefix(ctx context.Context) error {
 	return err
 }
 
+// reviewedResultPrivate and reviewedMembersPrefix are the private paths of an approved output: the reviewed report, and a member
+// beneath the members directory.
+const (
+	reviewedResultPrivate = "result.json"
+	reviewedMembersPrefix = "members/"
+)
+
+// reviewedReturn is a managed return's bytes mapped onto the reviewed exchange: the report and each member by name.
+type reviewedReturn struct {
+	result  []byte
+	members map[string][]byte
+}
+
+// projectObservation reads the reviewed report and keeps what it reports. A managed return (one with returned files) is
+// read only from those files, never from the exchange directory on the host, so a missing or corrupt exchange cannot
+// change it. Ordinary work reads its local exchange, as before.
 func (check *physicalCheck) projectObservation(ctx context.Context, obs *v1.ProofRecord_Observation) error {
 	exchange := check.spec.exchange
-	result, err := exchange.read(ctx, check.capture.host, check.exchangeDir)
+	var (
+		result   proof.RecipeResult
+		returned *reviewedReturn
+		err      error
+	)
+	if check.result.fleetFiles != nil {
+		if returned, err = check.managedReturn(); err != nil {
+			return err
+		}
+		result, err = exchange.decode(returned.result)
+	} else {
+		result, err = exchange.read(ctx, check.capture.host, check.exchangeDir)
+	}
 	if err != nil {
 		return err
 	}
@@ -466,7 +503,7 @@ func (check *physicalCheck) projectObservation(ctx context.Context, obs *v1.Proo
 	if verifyErr := exchange.verifyReport(report); verifyErr != nil {
 		return verifyErr
 	}
-	if keepErr := check.keepProjectOutputs(ctx, report, obs); keepErr != nil {
+	if keepErr := check.keepProjectOutputs(ctx, report, obs, returned); keepErr != nil {
 		return keepErr
 	}
 	exchange.bindMembers(report, obs, check.saved.Current.Run)
@@ -552,14 +589,94 @@ func (exchange *projectExchange) verifyMembers(
 	return nil
 }
 
-func (check *physicalCheck) keepProjectOutputs(ctx context.Context, report, obs *v1.ProofRecord_Observation) error {
+// managedReturn maps the check's managed return onto the reviewed exchange. The approved outputs come only from the opened
+// reservation, never from the return, and a check whose selector was not reopened has none.
+func (check *physicalCheck) managedReturn() (*reviewedReturn, error) {
+	sel := check.spec.reviewed
+	if sel == nil || !sel.authorized() {
+		return nil, ErrReviewedAuthority
+	}
+	return mapReviewedReturn(sel.reservation.Outputs, check.result.fleetFiles)
+}
+
+// mapReviewedReturn maps each approved Delivery_RETURN output to the report or a member, and returns exactly the files those
+// outputs approve. Malformed authority (a duplicate path or private, an unknown private path, no report) is refused as missing
+// authority. A returned file that no approved output names, or that exceeds its bound, is an integrity failure.
+func mapReviewedReturn(approved []fleettransport.ReviewedOutput, files map[string][]byte) (*reviewedReturn, error) {
+	paths, privates, returnPaths := make(map[string]bool), make(map[string]bool), make(map[string]bool)
+	returned := &reviewedReturn{members: make(map[string][]byte)}
+	haveResult := false
+	for _, out := range approved {
+		if out.Path == "" || paths[out.Path] || privates[out.Private] {
+			return nil, ErrReviewedAuthority
+		}
+		paths[out.Path], privates[out.Private] = true, true
+		if out.Delivery != wire.Delivery_DELIVERY_RETURN {
+			continue
+		}
+		name, isMember := strings.CutPrefix(out.Private, reviewedMembersPrefix)
+		isMember = isMember && fs.ValidPath(name) && name != "." && !strings.Contains(name, "/")
+		if out.Private != reviewedResultPrivate && !isMember {
+			return nil, ErrReviewedAuthority
+		}
+		returnPaths[out.Path] = true
+		data, present := files[out.Path]
+		if present && int64(len(data)) > out.MaxBytes {
+			return nil, proof.ErrIntegrity
+		}
+		switch {
+		case out.Private == reviewedResultPrivate:
+			if !present {
+				return nil, proof.ErrIntegrity
+			}
+			returned.result, haveResult = data, true
+		case present:
+			returned.members[name] = data
+		}
+	}
+	if !haveResult {
+		return nil, ErrReviewedAuthority
+	}
+	for path := range files {
+		if !returnPaths[path] {
+			return nil, proof.ErrIntegrity
+		}
+	}
+	return returned, nil
+}
+
+// keepReturned keeps one member of a managed return from its returned bytes. A member the return does not carry is missing,
+// as an absent local file is.
+func (check *physicalCheck) keepReturned(name string, members map[string][]byte) (store.EvidenceArtifact, error) {
+	data, ok := members[name]
+	if !ok {
+		return store.EvidenceArtifact{Path: name, State: artifactMissing}, nil
+	}
+	return check.capture.keepArtifactBytes(name, data)
+}
+
+// keepProjectOutputs keeps each reported output and the report. A managed return keeps them from its returned bytes, and
+// ordinary work from its local exchange; returned is nil for ordinary work.
+func (check *physicalCheck) keepProjectOutputs(
+	ctx context.Context,
+	report, obs *v1.ProofRecord_Observation,
+	returned *reviewedReturn,
+) error {
 	exchange := check.spec.exchange
 	for _, out := range report.Outputs {
 		if out.Integrity == proofMissing && out.Sha256 == "" {
 			obs.Coverage.Gaps = append(obs.Coverage.Gaps, "missing artifact: "+out.Name)
 			continue
 		}
-		artifact, keepErr := check.capture.keepArtifact(ctx, exchange.req.Artifacts, exchange.req.Artifacts, out.Name)
+		var (
+			artifact store.EvidenceArtifact
+			keepErr  error
+		)
+		if returned != nil {
+			artifact, keepErr = check.keepReturned(out.Name, returned.members)
+		} else {
+			artifact, keepErr = check.capture.keepArtifact(ctx, exchange.req.Artifacts, exchange.req.Artifacts, out.Name)
+		}
 		if keepErr != nil {
 			return fmt.Errorf("project artifact: %w", keepErr)
 		}
@@ -571,7 +688,15 @@ func (check *physicalCheck) keepProjectOutputs(ctx context.Context, report, obs 
 	}
 	// Preserve the full report (including supplemental tests and prerequisites)
 	// separately. The ownership ledger only accepts selected members.
-	artifact, err := check.capture.keepArtifact(ctx, check.exchangeDir, check.exchangeDir, "result")
+	var (
+		artifact store.EvidenceArtifact
+		err      error
+	)
+	if returned != nil {
+		artifact, err = check.capture.keepArtifactBytes("result", returned.result)
+	} else {
+		artifact, err = check.capture.keepArtifact(ctx, check.exchangeDir, check.exchangeDir, "result")
+	}
 	if err != nil {
 		return fmt.Errorf("retain report: %w", err)
 	}

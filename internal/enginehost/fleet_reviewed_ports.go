@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+
+	"github.com/joshsymonds/orrery/internal/fleettransport"
 )
 
 // ErrReviewedAuthority means reviewed proof authority is absent or incomplete.
@@ -60,10 +62,13 @@ type ReviewedSelector struct {
 	reservation *ReviewedReservation
 }
 
-// ReviewedReservation is the authenticated reservation and its exact source.
+// ReviewedReservation is the authenticated reservation and its exact source. Outputs are the approved outputs the
+// reservation authorizes, with their private members and bounds. They are authority, never serialized, and only Open's
+// reopened reservation carries them into the selector.
 type ReviewedReservation struct {
 	Selector ReviewedSelector
 	Source   string
+	Outputs  []fleettransport.ReviewedOutput
 }
 
 // ReviewedPlacement is the checkpointed placement of one generation.

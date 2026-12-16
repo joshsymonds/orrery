@@ -1,16 +1,21 @@
 package enginehost
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
-
 	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleettransport"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -478,5 +483,261 @@ func TestReviewedRecipeUsesHostEnvironment(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(dir, "result")); err != nil || string(got) != "inherited request" {
 		t.Fatalf("reporter output %q: %v", got, err)
+	}
+}
+
+// reviewedReturnCase is the returned outputs and files one refusal case edits before its check is built.
+type reviewedReturnCase struct {
+	outputs []fleettransport.ReviewedOutput
+	files   map[string][]byte
+}
+
+// reviewedAttempt is the attempt a managed reviewed exchange's result reports.
+const reviewedAttempt = "attempt-1"
+
+// reviewedMember is the approved member's exact bytes in a managed return.
+var reviewedMember = []byte("member bytes")
+
+// reviewedReturnFixture is one managed reviewed return: the approved outputs, the returned files keyed by approved path, and the
+// result bytes. mutate edits the report before it is encoded, so a test can change what the result claims.
+func reviewedReturnFixture(t *testing.T, phase string, mutate func(*proof.RecipeResult)) ([]byte, []fleettransport.ReviewedOutput, map[string][]byte) {
+	t.Helper()
+	size := int64(len(reviewedMember))
+	result := proof.RecipeResult{
+		Version:           proof.Version,
+		DeclarationSHA256: "decl",
+		Phase:             phase,
+		Manifest:          reviewedManifest(phase),
+		Observation: &v1.ProofRecord_Observation{
+			AttemptId:  reviewedAttempt,
+			ManifestId: "manifest-1",
+			Integrity:  proofIntact,
+			Coverage:   &v1.ProofRecord_Coverage{Kind: phase, Basis: "base-1"},
+			Outputs: []*v1.ProofRecord_Output{{
+				Run: reviewedAttempt, Name: "out.xml", Sha256: digestHex(reviewedMember), Size: &size, Integrity: proofIntact,
+			}},
+		},
+	}
+	if mutate != nil {
+		mutate(&result)
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outputs := []fleettransport.ReviewedOutput{
+		{Path: "out/result.json", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "result.json", MaxBytes: 1 << 20},
+		{Path: "out/out.xml", Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/out.xml", MaxBytes: 1 << 20},
+	}
+	files := map[string][]byte{"out/result.json": data, "out/out.xml": reviewedMember}
+	return data, outputs, files
+}
+
+func reviewedManifest(phase string) *v1.ProofRecord_Manifest {
+	return &v1.ProofRecord_Manifest{Digest: "manifest-1", Coverage: &v1.ProofRecord_Coverage{Kind: phase, Basis: "base-1"}}
+}
+
+func digestHex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// reviewedCheck is a physical check whose reviewed exchange was reopened through ReviewedPorts.Open with outputs. Its
+// exchange directory is a path that does not exist, so any read of local exchange files fails.
+func reviewedCheck(
+	t *testing.T,
+	phase string,
+	outputs []fleettransport.ReviewedOutput,
+	files map[string][]byte,
+) *physicalCheck {
+	t.Helper()
+	sel := ReviewedSelector{
+		Identity: ReviewedIdentity{
+			Work: "work-1", Generation: 1, Request: "request-1", Capture: "capture-1", Manifest: "manifest-1",
+			Selection: "selection-1", Arrival: "arrival-1", Reviewed: "reviewed-1", Environment: "environment-1",
+		},
+		Launch: ReviewedLaunch{Candidate: "candidate-1", Argv: []string{"recipe"}, Launch: "launch-1"},
+	}
+	ports := ReviewedPorts{
+		Reopen: func(_ context.Context, s ReviewedSelector) (ReviewedReservation, error) {
+			return ReviewedReservation{Selector: s, Source: s.Identity.Reviewed, Outputs: outputs}, nil
+		},
+		Compare:       func(context.Context, ReviewedSelector, ReviewedPlacement) error { return nil },
+		Checkpoint:    func(context.Context, ReviewedGrant) error { return nil },
+		VerifyReclaim: func(context.Context, ReviewedPlacement) error { return nil },
+		Consume:       func(context.Context, ReviewedCommit) error { return nil },
+	}
+	opened, err := ports.Open(t.Context(), sel)
+	if err != nil {
+		t.Fatalf("reopen reviewed selector: %v", err)
+	}
+	exchange := &projectExchange{req: proof.RecipeRequest{
+		Version:           proof.Version,
+		DeclarationSHA256: "decl",
+		AttemptID:         reviewedAttempt,
+		Phase:             phase,
+		Base:              "base-1",
+		Manifest:          reviewedManifest(phase),
+		Artifacts:         "/nonexistent-artifacts",
+	}}
+	return &physicalCheck{
+		spec:        ProofCheck{exchange: exchange, reviewed: &opened},
+		saved:       ProofPlacement{Current: &v1.ProofRecord_Attempt{Run: "run-1"}},
+		result:      gateResult{fleetFiles: files},
+		capture:     evidenceCapture{blobs: evidenceBlobs{dir: t.TempDir()}, host: hostexec.NewLocal()},
+		exchangeDir: "/nonexistent-exchange",
+	}
+}
+
+func reviewedObservation() *v1.ProofRecord_Observation {
+	return &v1.ProofRecord_Observation{AttemptId: reviewedAttempt, ManifestId: "manifest-1", Coverage: &v1.ProofRecord_Coverage{}}
+}
+
+// keptByPath maps each kept artifact's path to its hash and state.
+func keptByPath(check *physicalCheck) map[string]string {
+	kept := make(map[string]string)
+	for _, artifact := range check.kept.Artifacts {
+		kept[artifact.Path] = artifact.Hash + "/" + artifact.State
+	}
+	return kept
+}
+
+// TestManagedProjectObservation exercises projectObservation on a managed reviewed return. A managed return's bytes come
+// only from its returned files, so a missing or corrupt exchange directory on the host cannot change the outcome.
+func TestManagedProjectObservation(t *testing.T) {
+	t.Run("returned-files-keep-result-and-member", func(t *testing.T) {
+		_, outputs, files := reviewedReturnFixture(t, "green", nil)
+		check := reviewedCheck(t, "green", outputs, files)
+		obs := reviewedObservation()
+		if err := check.projectObservation(t.Context(), obs); err != nil {
+			t.Fatalf("managed observation: %v", err)
+		}
+		got := keptByPath(check)
+		if got["result"] != digestHex(files["out/result.json"])+"/"+artifactKept ||
+			got["out.xml"] != digestHex(reviewedMember)+"/"+artifactKept || len(got) != 2 {
+			t.Fatalf("kept artifacts = %v", got)
+		}
+		if len(obs.Outputs) != 2 {
+			t.Fatalf("observation outputs = %d, want the member and the result", len(obs.Outputs))
+		}
+	})
+
+	t.Run("corrupt-exchange-files-are-never-read", func(t *testing.T) {
+		exchangeDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(exchangeDir, "result"), []byte("{corrupt"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, outputs, files := reviewedReturnFixture(t, "green", nil)
+		check := reviewedCheck(t, "green", outputs, files)
+		check.exchangeDir = exchangeDir
+		if err := check.projectObservation(t.Context(), reviewedObservation()); err != nil {
+			t.Fatalf("managed observation read the local exchange: %v", err)
+		}
+	})
+
+	t.Run("negative-outcome-is-kept", func(t *testing.T) {
+		mutate := func(result *proof.RecipeResult) {
+			exit := int32(1)
+			result.Observation.ExitCode = &exit
+			result.Observation.Integrity = v1.ProofRecord_OUTCOME_FAILED
+			result.Observation.Members = []*v1.ProofRecord_Member{{
+				Name: "pkg", State: v1.ProofRecord_OUTCOME_FAILED, Reason: "boom",
+			}}
+			result.Observation.Coverage.Gaps = []string{"pkg: boom"}
+			result.Observation.Outputs = nil
+		}
+		_, outputs, files := reviewedReturnFixture(t, "red", mutate)
+		check := reviewedCheck(t, "red", outputs, files)
+		check.spec.exchange.req.Claims = []proof.RecipeClaim{{Task: "task-1"}}
+		obs := reviewedObservation()
+		if err := check.projectObservation(t.Context(), obs); err != nil {
+			t.Fatalf("negative outcome: %v", err)
+		}
+		if len(obs.Coverage.Gaps) != 0 || keptByPath(check)["result"] == "" {
+			t.Fatalf("negative outcome: gaps=%v kept=%v", obs.Coverage.Gaps, keptByPath(check))
+		}
+	})
+
+	t.Run("refused", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			mutate func(*reviewedReturnCase)
+			want   error
+		}{
+			{"missing-result", func(f *reviewedReturnCase) { delete(f.files, "out/result.json") }, proof.ErrIntegrity},
+			{"missing-member", func(f *reviewedReturnCase) { delete(f.files, "out/out.xml") }, proof.ErrIntegrity},
+			{"substituted-member-bytes", func(f *reviewedReturnCase) { f.files["out/out.xml"] = []byte("other") },
+				proof.ErrIntegrity},
+			{"unknown-returned-path", func(f *reviewedReturnCase) { f.files["out/extra.xml"] = []byte("x") }, proof.ErrIntegrity},
+			{"excess-member-size", func(f *reviewedReturnCase) { f.outputs[1].MaxBytes = 3 }, proof.ErrIntegrity},
+			{"duplicate-approved-path", func(f *reviewedReturnCase) { f.outputs[1].Path = "out/result.json" },
+				ErrReviewedAuthority},
+			{"duplicate-private", func(f *reviewedReturnCase) { f.outputs[1].Private = "result.json" }, ErrReviewedAuthority},
+			{"unknown-private", func(f *reviewedReturnCase) { f.outputs[1].Private = "elsewhere/out.xml" }, ErrReviewedAuthority},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				_, outputs, files := reviewedReturnFixture(t, "green", nil)
+				fixture := &reviewedReturnCase{outputs: outputs, files: files}
+				tc.mutate(fixture)
+				check := reviewedCheck(t, "green", fixture.outputs, fixture.files)
+				if err := check.projectObservation(t.Context(), reviewedObservation()); !errors.Is(err, tc.want) {
+					t.Fatalf("err = %v, want %v", err, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("substituted-report-refused", func(t *testing.T) {
+		// The report names a member whose returned bytes are not the ones it hashes.
+		mutate := func(result *proof.RecipeResult) {
+			result.Observation.Outputs[0].Sha256 = digestHex([]byte("another member"))
+		}
+		_, outputs, files := reviewedReturnFixture(t, "green", mutate)
+		check := reviewedCheck(t, "green", outputs, files)
+		if err := check.projectObservation(t.Context(), reviewedObservation()); !errors.Is(err, proof.ErrIntegrity) {
+			t.Fatalf("err = %v, want integrity", err)
+		}
+	})
+
+	t.Run("missing-authority-refused", func(t *testing.T) {
+		_, outputs, files := reviewedReturnFixture(t, "green", nil)
+		check := reviewedCheck(t, "green", outputs, files)
+		check.spec.reviewed = nil
+		if err := check.projectObservation(t.Context(), reviewedObservation()); !errors.Is(err, ErrReviewedAuthority) {
+			t.Fatalf("no reservation: err = %v, want reviewed authority", err)
+		}
+		check.spec.reviewed = &ReviewedSelector{}
+		if err := check.projectObservation(t.Context(), reviewedObservation()); !errors.Is(err, ErrReviewedAuthority) {
+			t.Fatalf("unopened selector: err = %v, want reviewed authority", err)
+		}
+	})
+}
+
+// TestLegacyProjectObservation keeps ordinary exchange reads for work that has no returned files.
+func TestLegacyProjectObservation(t *testing.T) {
+	result, _, _ := reviewedReturnFixture(t, "green", nil)
+	exchangeDir := t.TempDir()
+	artifacts := filepath.Join(exchangeDir, "outputs")
+	if err := os.MkdirAll(artifacts, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(exchangeDir, "result"), result, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(artifacts, "out.xml"), reviewedMember, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check := reviewedCheck(t, "green", nil, nil)
+	check.result = gateResult{}
+	check.exchangeDir = exchangeDir
+	check.spec.exchange.req.Artifacts = artifacts
+	check.spec.reviewed = nil
+	obs := reviewedObservation()
+	if err := check.projectObservation(t.Context(), obs); err != nil {
+		t.Fatalf("legacy observation: %v", err)
+	}
+	if got := keptByPath(check); got["out.xml"] != digestHex(reviewedMember)+"/"+artifactKept || len(got) != 2 {
+		t.Fatalf("legacy kept artifacts = %v", got)
 	}
 }
