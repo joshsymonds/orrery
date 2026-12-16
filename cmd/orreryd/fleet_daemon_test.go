@@ -126,7 +126,7 @@ func TestFleetDaemon_ActivationJournalAndKeeper(t *testing.T) {
 	}
 	err = daemon.startActivatedFleet(
 		ctx, open, fixture.state.Store, fixture.state.Controller, fixture.state.StateDir, fixture.state.Getenv,
-		fixture.state.Hosts, connections, logger,
+		fixture.state.Hosts, connections, fleetPorts{}, logger,
 	)
 	if err == nil || !opened {
 		t.Fatalf("activation with a failing opener: opened=%v err=%v", opened, err)
@@ -166,7 +166,7 @@ func TestFleetDaemon_ActivationFailureHasNoFallback(t *testing.T) {
 	daemon.prepared = prepared
 	// No hosts resolver is a refusal the activation makes before any service is built, so the start fails there.
 	err = daemon.startActivatedFleet(ctx, NewProductionController, fixture.state.Store, fixture.state.Controller,
-		fixture.state.StateDir, fixture.state.Getenv, nil, ProductionConnections{}, logger)
+		fixture.state.StateDir, fixture.state.Getenv, nil, ProductionConnections{}, fleetPorts{}, logger)
 	if err == nil {
 		t.Fatal("fleet activation without a host resolver started")
 	}
@@ -222,7 +222,7 @@ func TestActivateFleetFailureEndsDiscovery(t *testing.T) {
 		Relay: &hostrelay.Relay{},
 	}
 	h := &sessionHost{}
-	_, err := activateFleet(t.Context(), h, open, state, ProductionConnections{}, fleetStartupRuled(logger))
+	_, err := activateFleet(t.Context(), h, open, state, ProductionConnections{}, fleetStartupRuled(logger, fleetPorts{}))
 	if err == nil {
 		t.Fatal("activation with an unconfigured service set succeeded, want a configure failure")
 	}

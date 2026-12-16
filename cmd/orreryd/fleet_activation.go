@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 
 	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -17,6 +18,7 @@ import (
 	fi "github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -154,14 +156,103 @@ func fleetCutoverInputs(
 	if fi.Missing(cfg.Controller.Driver.Hosts) {
 		cfg.Controller.Driver.Hosts = state.Hosts
 	}
+	// The warden runs its steps on the controller, in a home under the state directory, through the daemon's host resolver
+	// and environment. Without a home each of its steps is refused.
+	watch := &cfg.Controller.Watchdog
+	if fi.Missing(watch.Hosts) {
+		watch.Hosts = state.Hosts
+	}
+	if watch.Controller == "" {
+		watch.Controller = state.Controller
+	}
+	if watch.Getenv == nil {
+		watch.Getenv = state.Getenv
+	}
+	if watch.Home == nil {
+		watch.Home = wardenHome(state.Hosts, state.Controller, filepath.Join(state.StateDir, "warden"))
+	}
 	return cfg, nil
 }
 
-// fleetStartupRuled is the ruled config of the daemon's fleet start. It carries only the driver's logger. The judge is
-// left unset, so the fleet's Steps judge the rulings (see enginehost.FleetRulingConfig.Judge), and the broker, steps,
-// checks and commands come from the daemon's state and the cutover.
-func fleetStartupRuled(logger *slog.Logger) enginehost.RuledControllerConfig {
-	return enginehost.RuledControllerConfig{Driver: enginehost.FleetWardenConfig{Logger: logger}}
+// fleetSessions is the part of the manager of sessions the fleet's steps stop their sessions through. *enginehost.Manager
+// satisfies it, as the legacy steps' sessions do.
+type fleetSessions interface {
+	StartStep(ctx context.Context, step enginehost.StepSession) error
+	Interrupt(ctx context.Context, id string) error
+	Continue(ctx context.Context, id string, prompt enginehost.StepPrompt) error
+	Release(ctx context.Context, id string) error
+	Stop(ctx context.Context, id string) error
+}
+
+// fleetPorts are the daemon's own ports, which the activated controller is built with before its service begins. The
+// writer stores the ends of the fleet's steps, and the sessions stop the steps' sessions. hostLoad reads each host's load
+// for the fleet's steps, checks and warden. owner is the warden's owner, which its notices go through, and evidence is the
+// late-bound captures and gatherers the warden asks through (see lateEvidence). A nil port is left unset.
+type fleetPorts struct {
+	writer   *enginehost.Writer
+	sessions fleetSessions
+	hostLoad func(context.Context, string) (node.Load, error)
+	owner    enginehost.WardenOwner
+	evidence *lateEvidence
+}
+
+// lateEvidence hands the activated warden its captures and gatherers before startEvidence builds them. The fleet's warden
+// is activated and resumed before the evidence runners exist, so a ruling that reaches a runner not yet bound is refused
+// with errEvidenceUnbound instead of calling a nil runner. bind publishes the runners once they are built.
+type lateEvidence struct {
+	captures  atomic.Pointer[enginehost.Captures]
+	gatherers atomic.Pointer[enginehost.Gatherers]
+}
+
+// errEvidenceUnbound refuses a warden ruling that needs a capture or gatherer before the evidence runners are built.
+var errEvidenceUnbound = errors.New("evidence runners not built yet")
+
+// Cancel ends the capture through the bound captures, or is refused while none are bound.
+func (e *lateEvidence) Cancel(ctx context.Context, capture, reason string) error {
+	captures := e.captures.Load()
+	if captures == nil {
+		return errEvidenceUnbound
+	}
+	return captures.Cancel(ctx, capture, reason)
+}
+
+// Ask asks the epic's gatherer through the bound gatherers, or is refused while none are bound.
+func (e *lateEvidence) Ask(ctx context.Context, epic string, briefs []string, text string) error {
+	gatherers := e.gatherers.Load()
+	if gatherers == nil {
+		return errEvidenceUnbound
+	}
+	return gatherers.Ask(ctx, epic, briefs, text)
+}
+
+// bind publishes the captures and gatherers that startEvidence built. A nil runner stays unbound.
+func (e *lateEvidence) bind(captures *enginehost.Captures, gatherers *enginehost.Gatherers) {
+	e.captures.Store(captures)
+	e.gatherers.Store(gatherers)
+}
+
+// fleetStartupRuled is the ruled config of the daemon's fleet start. It carries the driver's logger and the daemon's ports
+// (see fleetPorts), so the fleet's steps, checks and warden are built over the same ports as the legacy ones. The judge is
+// left unset, so the fleet's Steps judge the rulings (see enginehost.FleetRulingConfig.Judge), and the broker and commands
+// come from the daemon's state and the cutover.
+func fleetStartupRuled(logger *slog.Logger, ports fleetPorts) enginehost.RuledControllerConfig {
+	ruled := enginehost.RuledControllerConfig{Driver: enginehost.FleetWardenConfig{Logger: logger}}
+	if ports.writer != nil {
+		ruled.Steps.Writer = ports.writer
+	}
+	if ports.sessions != nil {
+		ruled.Steps.Sessions = ports.sessions
+	}
+	if ports.hostLoad != nil {
+		ruled.Steps.HostLoad, ruled.Checks.HostLoad, ruled.Watchdog.HostLoad = ports.hostLoad, ports.hostLoad, ports.hostLoad
+	}
+	if ports.owner != nil {
+		ruled.Watchdog.Owner = ports.owner
+	}
+	if ports.evidence != nil {
+		ruled.Watchdog.Captures, ruled.Watchdog.Gatherers = ports.evidence, ports.evidence
+	}
+	return ruled
 }
 
 // fleetKeeper returns the fleetctl.Keeper that fleet holds, which attachHostKeeper sets, or nil when fleet is nil or holds
@@ -193,12 +284,14 @@ func (h *sessionHost) startFleetService(
 	remotes map[string]*fleethost.Host,
 	placement *enginehost.Placement,
 	haiku *enginehost.Haiku,
+	router enginehost.Router,
 	logger *slog.Logger,
 ) error {
 	if h.prepared.relay != nil {
 		connections := ProductionConnections{Keeper: fleetKeeper(opts.fleet)}
+		ports := h.daemonFleetPorts(router, remotes, logger)
 		return h.startActivatedFleet(
-			ctx, controllerOpenerOf(opts), st, hostName, stateDir, getenv, hosts, connections, logger,
+			ctx, controllerOpenerOf(opts), st, hostName, stateDir, getenv, hosts, connections, ports, logger,
 		)
 	}
 	h.startFleet(ctx, hostName, st, stateDir, getenv, productionFleetInputs(), logger)
@@ -225,6 +318,7 @@ func (h *sessionHost) startActivatedFleet(
 	getenv func(string) string,
 	hosts hostexec.Hosts,
 	connections ProductionConnections,
+	ports fleetPorts,
 	logger *slog.Logger,
 ) error {
 	if h.prepared.relay == nil {
@@ -244,11 +338,31 @@ func (h *sessionHost) startActivatedFleet(
 		Machines: h.prepared.file,
 		Relay:    h.prepared.relay.Relay(),
 	}
-	if _, err := activateFleet(ctx, h, open, state, connections, fleetStartupRuled(logger)); err != nil {
+	if _, err := activateFleet(ctx, h, open, state, connections, fleetStartupRuled(logger, ports)); err != nil {
 		return fmt.Errorf("activate fleet: %w", err)
 	}
 	h.wireMachines(st, logger)
 	return nil
+}
+
+// daemonFleetPorts returns the daemon's ports for the activated fleet. The writer, the manager, the router and the remote
+// hosts are all set before the fleet starts (see startSessions), so the fleet's steps, checks and warden receive the ones
+// the legacy ones are built over. The warden's captures and gatherers are bound later, by startEvidence, through the
+// evidence port this returns and records on h (see lateEvidence).
+func (h *sessionHost) daemonFleetPorts(
+	router enginehost.Router, remotes map[string]*fleethost.Host, logger *slog.Logger,
+) fleetPorts {
+	ports := fleetPorts{
+		writer:   h.writer,
+		hostLoad: hostLoadOf(remotes),
+		owner:    wardenOwner{router: router, alerts: h.wardenAlerts, logger: logger},
+		evidence: new(lateEvidence),
+	}
+	if h.manager != nil {
+		ports.sessions = h.manager
+	}
+	h.fleetEvidence = ports.evidence
+	return ports
 }
 
 // ensureFleetPrivateRoot creates the fleet's private root under stateDir, mode 0700, before the managed executor binds it.
