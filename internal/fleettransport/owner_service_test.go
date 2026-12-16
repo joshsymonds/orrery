@@ -431,3 +431,55 @@ func TestFleetR12_CustodyCannotStartWhileExclusionIsDecided(t *testing.T) {
 	s.check(s.service.Acquire(ctx, fence, id))
 	s.check(s.service.busy.Release(ctx, fence, id))
 }
+
+// The destination's exclusion owner is nil and closed by default. Only an owner
+// bound to this service's own private root is ever offered to the SSH branch.
+func TestFleetR12_ActivityExclusionIsClosedByDefault(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	kit := makePaper(t)
+	s := installedRun(t, kit, false)
+	s.start(t)
+	if s.service.activity != nil {
+		t.Fatal("an exclusion owner was wired by default")
+	}
+	if _, err := s.service.activityExclusion(); !errors.Is(err, ErrActivityRefused) {
+		t.Fatalf("closed service offered an exclusion: %v", err)
+	}
+	foreign, err := NewActivityOwner(t.TempDir(), s.service.host.BootID, 1,
+		&fixedInventory{view: soleView(activityWant)}, func() time.Time { return activityNow })
+	s.check(err)
+	s.service.activity = foreign
+	if _, err := s.service.activityExclusion(); !errors.Is(err, ErrActivityRefused) {
+		t.Fatalf("exclusion owner for a foreign root was offered: %v", err)
+	}
+	own, err := NewActivityOwner(s.destination.PrivateRoot, s.service.host.BootID, 1,
+		&fixedInventory{view: soleView(activityWant)}, func() time.Time { return activityNow })
+	s.check(err)
+	s.service.activity = own
+	if got, err := s.service.activityExclusion(); err != nil || got != own {
+		t.Fatalf("own exclusion owner not offered: %v", err)
+	}
+}
+
+// An absent private root is created by the existing secure initialization before
+// custody takes the activity lock. It is never admitted without that lock.
+func TestFleetR12_MissingRootIsInitializedBeforeCustodyLock(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	kit := makePaper(t)
+	s := installedRun(t, kit, false)
+	s.start(t)
+	ctx := t.Context()
+	fence := s.authorizeLaunch(t).Fence
+	digest, err := messageDigest(fence)
+	s.check(err)
+	id := bootstrapID(digest)
+	absent := filepath.Join(t.TempDir(), "absent")
+	original := s.service.busy.root
+	s.service.busy.root = absent
+	defer func() { s.service.busy.root = original }()
+	_ = s.service.Acquire(ctx, fence, id)
+	info, err := os.Stat(absent)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Fatalf("absent root was not initialized before custody: %v", err)
+	}
+}

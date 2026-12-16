@@ -21,60 +21,24 @@ func (h *hookInventory) Inventory(context.Context) (ActivityView, error) {
 	return h.view, nil
 }
 
-// A collection that starts while an exclusion is being decided on the same
-// root would race the exclusion's publication. It must be refused.
-func TestFleetR12_CollectionCannotStartWhileExclusionIsDecided(t *testing.T) {
+// The controller's own result collection lives in its own root. An exclusion
+// held in the destination's root neither refuses it nor is touched by it.
+func TestFleetR12_ControllerCollectionIsNotGatedByDestinationExclusion(t *testing.T) {
 	ctx := t.Context()
 	fixture := returnCase(t, 1<<20)
-	root := fixture.caller
-	checkReturn(t, os.MkdirAll(root, 0o700))
-	store := NewResultStore(root)
-	admitted := false
-	inv := &hookInventory{view: soleView(activityWant)}
-	inv.hook = func() {
-		in, err := store.Begin(ctx, fixture.Workspace.Plan, fixture.Workspace.Policy, nil)
-		if err == nil {
-			admitted = true
-			checkReturn(t, in.Close())
-		}
-	}
-	owner := newActivityOwner(t, root, "boot", 7, inv)
+	checkReturn(t, os.MkdirAll(fixture.caller, 0o700))
+	destination := t.TempDir()
+	owner := newActivityOwner(t, destination, "boot", 7, &fixedInventory{view: soleView(activityWant)})
 	lease, err := owner.Acquire(ctx, activityWant)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if admitted {
-		t.Fatal("collection began while an exclusion was being decided")
-	}
-	checkReturn(t, owner.Release(ctx, lease))
-}
-
-// An active collection refuses a competing exclusion without publishing it.
-// Once the collection closes, the exclusion is admitted again.
-func TestFleetR12_ActiveCollectionRefusesExclusion(t *testing.T) {
-	ctx := t.Context()
-	fixture := returnCase(t, 1<<20)
-	root := fixture.caller
-	checkReturn(t, os.MkdirAll(root, 0o700))
-	owner := newActivityOwner(t, root, "boot", 7, &fixedInventory{view: soleView(activityWant)})
-	in, err := NewResultStore(root).Begin(ctx, fixture.Workspace.Plan, fixture.Workspace.Policy, nil)
 	checkReturn(t, err)
-	if _, err := owner.Acquire(ctx, activityWant); !errors.Is(err, ErrActivityRefused) {
-		t.Fatalf("exclusion under an active collection: %v", err)
-	}
-	if _, held, err := owner.Recover(ctx, activityWant); held || err != nil {
-		t.Fatalf("refused exclusion was published: held=%v err=%v", held, err)
-	}
+	in, err := NewResultStore(fixture.caller).Begin(ctx, fixture.Workspace.Plan, fixture.Workspace.Policy, nil)
+	checkReturn(t, err)
 	checkReturn(t, in.Close())
-	lease, err := owner.Acquire(ctx, activityWant)
-	if err != nil {
-		t.Fatalf("exclusion after collection closed: %v", err)
-	}
 	checkReturn(t, owner.Release(ctx, lease))
 }
 
-// Two independent owners on one root: a second owner asked while the first is
-// deciding must be refused, and the first must still be admitted.
+// Two independent owner instances on one root: a second owner asked while the
+// first is deciding must be refused, and the first must still be admitted.
 func TestFleetR12_IndependentOwnersSharingRootNeverInterleave(t *testing.T) {
 	ctx := t.Context()
 	root := t.TempDir()
@@ -100,11 +64,44 @@ func TestFleetR12_IndependentOwnersSharingRootNeverInterleave(t *testing.T) {
 	checkReturn(t, first.Release(ctx, lease))
 }
 
-// First use with the collection root absent is ordinary work, not refused.
-func TestFleetR12_FirstCollectionAdmittedWhenRootAbsent(t *testing.T) {
-	fixture := returnCase(t, 1<<20)
-	root := fixture.caller + "-absent"
-	in, err := NewResultStore(root).Begin(t.Context(), fixture.Workspace.Plan, fixture.Workspace.Policy, nil)
+// An exact Release is serialized with the root's activity custody, which an
+// independent owner instance may hold. While that custody is held, the Release
+// is refused and the lease remains; once it is released, the exact Release applies.
+func TestFleetR12_ExactReleaseWaitsForIndependentCustody(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	first := newActivityOwner(t, root, "boot", 7, &fixedInventory{view: soleView(activityWant)})
+	second := newActivityOwner(t, root, "boot", 8, &fixedInventory{view: soleView(activityWant)})
+	lease, err := first.Acquire(ctx, activityWant)
 	checkReturn(t, err)
-	checkReturn(t, in.Close())
+	custody, err := lockActivity(root, true)
+	checkReturn(t, err)
+	if err := second.Release(ctx, lease); !errors.Is(err, ErrActivityRefused) {
+		t.Fatalf("release under independent custody = %v; want refused", err)
+	}
+	if _, held, err := first.Recover(ctx, activityWant); !held || err != nil {
+		t.Fatalf("refused release removed the lease: held=%v err=%v", held, err)
+	}
+	checkReturn(t, custody.Close())
+	checkReturn(t, second.Release(ctx, lease))
+}
+
+// A stale lease from another owner instance cannot end a newer exclusion.
+func TestFleetR12_StaleLeaseReleaseCannotEndNewerExclusion(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	first := newActivityOwner(t, root, "boot", 7, &fixedInventory{view: soleView(activityWant)})
+	second := newActivityOwner(t, root, "boot", 8, &fixedInventory{view: soleView(activityWant)})
+	old, err := first.Acquire(ctx, activityWant)
+	checkReturn(t, err)
+	checkReturn(t, second.Release(ctx, old))
+	newer, err := second.Acquire(ctx, activityWant)
+	checkReturn(t, err)
+	if err := first.Release(ctx, old); err == nil {
+		t.Fatal("stale lease ended a newer exclusion")
+	}
+	if recovered, held, err := second.Recover(ctx, activityWant); !held || err != nil || recovered != newer {
+		t.Fatalf("newer exclusion lost: %+v held=%v err=%v", recovered, held, err)
+	}
+	checkReturn(t, second.Release(ctx, newer))
 }

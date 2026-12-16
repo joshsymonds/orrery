@@ -10,7 +10,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"golang.org/x/sys/unix"
@@ -299,47 +298,15 @@ type receiving struct {
 	accepted *wire.Receipt
 	partial  map[string][]byte
 	complete map[string]bool
-	// activity is the shared activity lock held for this collection's life.
-	activity *os.File
-	release  sync.Once
-}
-
-// Close ends the collection and then releases the shared activity lock.
-func (i *receiving) Close() error {
-	err := i.returnSet.Close()
-	i.release.Do(func() {
-		if i.activity != nil {
-			err = errors.Join(err, i.activity.Close())
-		}
-	})
-	return err
 }
 
 func (p privateResults) Begin(ctx context.Context, plan Plan, policy Policy, out Observer) (Import, error) {
-	// The root must exist before the activity lock can be taken. Creating it
-	// here is exactly the creation openReturn would perform.
-	root, err := outputRoot(p.root, true)
-	if err != nil {
-		return nil, err
-	}
-	if err := root.Close(); err != nil {
-		return nil, errReturn
-	}
-	// The shared lock lasts for the whole collection. An exclusion cannot be
-	// decided while it runs, and it refuses while an exclusion holds the root.
-	lock, err := lockActivity(p.root, false)
-	if err != nil {
-		return nil, err
-	}
-	if held, err := activityExclusionHeld(p.root); err != nil || held {
-		return nil, errors.Join(ErrActivityRefused, err, lock.Close())
-	}
 	set, err := openReturn(ctx, p.root, plan, policy)
 	if err != nil {
-		return nil, errors.Join(err, lock.Close())
+		return nil, err
 	}
 	in := &receiving{returnSet: set, observer: out, accepted: set.receipt,
-		partial: make(map[string][]byte), complete: make(map[string]bool), activity: lock}
+		partial: make(map[string][]byte), complete: make(map[string]bool)}
 	in.durable.Store(set.cursor())
 	return in, nil
 }

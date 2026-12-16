@@ -252,9 +252,17 @@ func (o *ActivityOwner) Read(ctx context.Context, lease ActivityLease) (Activity
 // Release ends exclusion only for the exact durable lease. It is never applied
 // to a foreign, stale or uncertain lease, and it does not check the connection
 // so that a restarted controller can end what this destination still holds.
+// The exact check and removal run under the root's exclusive custody, so no
+// independent owner instance can interleave between them; a contended Release
+// is refused and may be asked again.
 func (o *ActivityOwner) Release(_ context.Context, lease ActivityLease) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	lock, err := lockActivity(o.root, true)
+	if err != nil {
+		return errors.Join(ErrActivityRefused, err)
+	}
+	defer func() { _ = lock.Close() }()
 	if err := o.held(lease); err != nil {
 		return err
 	}
@@ -272,19 +280,41 @@ func activityExclusionHeld(root string) (bool, error) {
 	return held, err
 }
 
-// activityLock is the durable file in a private root that every competing
-// activity and the exclusion share. Its flock is held only for the duration of
-// one check and publication, or one collection's life. The kernel releases it
-// when its holder dies, so no crashed holder blocks the root.
-const activityLock = "activity-lock"
-
-// lockActivity takes the root's activity lock. Exclusive refuses while any
-// holder exists, and shared refuses only while an exclusive holder does. The
-// caller closes the file to release the lock.
-func lockActivity(root string, exclusive bool) (*os.File, error) {
-	file, err := os.OpenFile(filepath.Join(root, activityLock), os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW, 0o600)
+// shareActivity takes the root's shared custody for one effect that competes
+// with an exclusion: collection, acknowledgement, cleanup and admission. It is
+// refused while an exclusion is held or being decided, and an unreadable record
+// refuses too. The caller holds the custody until the effect and its reply are
+// delivered, then calls release. Live follow never holds it, so an interrupt
+// stays possible.
+func shareActivity(root string) (release func(), err error) {
+	lock, err := lockActivity(root, false)
 	if err != nil {
 		return nil, err
+	}
+	if held, err := activityExclusionHeld(root); err != nil || held {
+		return nil, errors.Join(ErrActivityRefused, err, lock.Close())
+	}
+	return func() { _ = lock.Close() }, nil
+}
+
+// activityLockSuffix names the activity lock beside a private root.
+const activityLockSuffix = ".activity-lock"
+
+// lockActivity takes the root's activity lock: an advisory flock on a file that
+// sits beside the private root and is named for it. Every competing activity and
+// the exclusion share that one lock. It is not inside the root, so the root holds
+// no extra residue, and it is not the root directory, which the ownership store
+// locks exclusively for each save. The lock is held only for one check and
+// publication, or one collection's life. The kernel releases it when its holder
+// dies, so no crashed holder blocks the root. Exclusive refuses while any holder
+// exists, and shared refuses only while an exclusive holder does. The root's
+// parent must already exist; the caller initializes the root. The caller closes
+// the returned file to release the lock.
+func lockActivity(root string, exclusive bool) (*os.File, error) {
+	file, err := os.OpenFile(filepath.Clean(root)+activityLockSuffix,
+		os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, errors.Join(ErrActivityRefused, err)
 	}
 	how := unix.LOCK_SH
 	if exclusive {

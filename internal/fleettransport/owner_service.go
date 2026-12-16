@@ -11,6 +11,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
@@ -171,6 +172,18 @@ type OwnerService struct {
 	host    fleet.Authority
 	pins    fleet.ExecutionPins
 	busy    *gateBusy
+	// activity is the destination's exclusion owner for this private root. It is
+	// nil until the SSH branch wires it, and the service stays closed while nil.
+	activity *ActivityOwner
+}
+
+// activityExclusion offers the exclusion owner only when one is wired for this
+// service's own private root. Nil, or an owner for any other root, is closed.
+func (s *OwnerService) activityExclusion() (ActivityExclusion, error) {
+	if s == nil || s.activity == nil || s.busy == nil || s.activity.root != s.busy.root {
+		return nil, ErrActivityRefused
+	}
+	return s.activity, nil
 }
 
 func copyPins(pins fleet.ExecutionPins) fleet.ExecutionPins {
@@ -306,22 +319,19 @@ func (s *OwnerService) checkBusy(ctx context.Context, fence *wire.Fence, id stri
 
 // Acquire verifies independent custody before even the helper transfer.
 func (s *OwnerService) Acquire(ctx context.Context, fence *wire.Fence, id string) error {
-	// The shared activity lock is held through the held check and the start of
-	// custody, so an exclusion cannot be published between them. A root that
-	// does not exist holds no exclusion yet.
-	lock, err := lockActivity(s.busy.root, false)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-	case err != nil:
-		return errors.Join(ErrActivityRefused, err)
-	default:
-		defer func() { _ = lock.Close() }()
-	}
-	// A held activity exclusion in this root admits no competing custody. Its
-	// exact lease is the only way to end it.
-	if held, err := activityExclusionHeld(s.busy.root); err != nil || held {
+	// The private root is initialized exactly as the destination initializes it,
+	// so the activity lock is always taken and never skipped for an absent root.
+	if err := holder.PrepareDir(s.busy.root); err != nil {
 		return errors.Join(ErrActivityRefused, err)
 	}
+	// The shared custody lasts through the held check and the start of custody,
+	// so an exclusion cannot be published between them. A held exclusion in this
+	// root admits no competing custody; its exact lease is the only way to end it.
+	release, err := shareActivity(s.busy.root)
+	if err != nil {
+		return err
+	}
+	defer release()
 	prior, err := s.checkBusy(ctx, fence, id)
 	if err != nil {
 		return err
