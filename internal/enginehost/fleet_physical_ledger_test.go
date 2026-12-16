@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -84,6 +85,54 @@ func TestPhysicalLedgerCheckpoint(t *testing.T) {
 		if !errors.Is(err, proof.ErrForbidden) || g.started != 0 || x.starts != 0 || x.reconnects != 0 {
 			t.Fatalf("run not the warden request: err=%v started=%d starts=%d reconnects=%d",
 				err, g.started, x.starts, x.reconnects)
+		}
+	})
+	t.Run("reserved-proof-bound-before-single-start", func(t *testing.T) {
+		st := reservedStore(t)
+		run := reservedRunFor(t, st)
+		durable := &proofChecks{ProofRunStore: &store.ProofRunStore{Ledger: st}, recipe: reservedRecipe}
+		res, err := durable.ReserveOrJoin(t.Context(), run.event, run.set)
+		if err != nil {
+			t.Fatalf("reserve: %v", err)
+		}
+		spec, saved, err := durable.ProofCheck(t.Context(), run.event.Authority, res.Work)
+		if err != nil {
+			t.Fatalf("proof check: %v", err)
+		}
+		x := newDispatchFixture(t)
+		// The ledger's warden request is the proof's own identity, so the fleet ruling the gate holds must be issued under it.
+		// The dispatch fixture is issued under its own request; until it is built from the reserved request, the gate refuses.
+		if got := x.work.Reservation.Use.Attempt.RequestID; got != res.Work.WardenRequest {
+			t.Fatalf("fleet ruling issued for request %q, want the ledger's warden request %q", got, res.Work.WardenRequest)
+		}
+		check := &physicalCheck{
+			store:   durable,
+			spec:    spec,
+			saved:   saved,
+			work:    res.Work,
+			capture: evidenceCapture{row: &store.Capture{ID: "row"}},
+			dir:     "/work/proof",
+			ready:   make(chan *v1.ProofRecord_Attempt, 1),
+			done:    make(chan struct{}),
+		}
+		g := newPhysFenceGate(t, x, check)
+		placed := 0
+		started := g.run.Started
+		g.run.Started = func(ctx context.Context, grant, holder string) error {
+			data, readErr := st.ProofPlacement(ctx, res.Work.Fence)
+			if readErr != nil || len(data) == 0 {
+				t.Fatalf("start before a durable placement: data=%d err=%v", len(data), readErr)
+			}
+			placed = len(data)
+			return started(ctx, grant, holder)
+		}
+		ingress, _ := physFenceIngress(x, x.dispatch)
+		if _, err = runGrantedGate(t.Context(), ingress, g.req, g.run); err != nil {
+			t.Fatalf("reserved proof: %v", err)
+		}
+		if placed == 0 || x.starts != 1 || g.started != 1 {
+			t.Fatalf("launches: placed=%d starts=%d started=%d, want one start after a durable placement",
+				placed, x.starts, g.started)
 		}
 	})
 }
