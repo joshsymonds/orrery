@@ -78,7 +78,12 @@ func (s *reviewedSink) Close() error {
 
 // finishReviewed makes the result durable, verifies every output with the
 // approved layout and limits, and seals their digests before returning.
-func finishReviewed(installed Installed, binding *ReviewedBinding, sink *reviewedSink, secrets [][]byte) (map[string][]byte, error) {
+func finishReviewed(
+	installed Installed,
+	binding *ReviewedBinding,
+	sink *reviewedSink,
+	secrets [][]byte,
+) (map[string][]byte, error) {
 	result, err := sink.result()
 	if err != nil {
 		return nil, errReturn
@@ -90,7 +95,7 @@ func finishReviewed(installed Installed, binding *ReviewedBinding, sink *reviewe
 	if err != nil {
 		return nil, err
 	}
-	if err = writeReviewedSeal(sink.dir, digestOutputs(files)); err != nil {
+	if err := writeReviewedSeal(sink.dir, digestOutputs(files)); err != nil {
 		return nil, err
 	}
 	return files, nil
