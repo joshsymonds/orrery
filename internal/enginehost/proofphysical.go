@@ -41,6 +41,9 @@ type ProofCheck struct {
 	Witnesses                  map[string]string
 	Report                     testreport.Declaration
 	Apply                      func(context.Context, hostexec.Host, string, []*v1.ProofRecord_Overlay) ([]*v1.ProofRecord_Overlay, error)
+	// reviewed is the reviewed selector the store reopened for this check. Its approved outputs authorize a managed
+	// return; nil, or a selector Open did not reopen, authorizes none.
+	reviewed *ReviewedSelector
 }
 
 // ProofPlacement is the private restart checkpoint. Keep the initial identity
