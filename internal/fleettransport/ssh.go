@@ -299,10 +299,11 @@ func statusReply(status fleet.OwnerStatus) ownerReply {
 }
 
 type ownerCall struct {
-	Session string      `json:"session,omitempty"`
-	Fence   *wire.Fence `json:"fence"`
-	Acquire string      `json:"acquire"`
-	Release string      `json:"release"`
+	Session  string        `json:"session,omitempty"`
+	Fence    *wire.Fence   `json:"fence"`
+	Acquire  string        `json:"acquire"`
+	Release  string        `json:"release"`
+	Activity *activityCall `json:"activity,omitempty"`
 }
 
 func (s *OwnerService) control(ctx context.Context, file *os.File) {
@@ -312,6 +313,10 @@ func (s *OwnerService) control(ctx context.Context, file *os.File) {
 	}
 	var call ownerCall
 	if json.NewDecoder(io.LimitReader(file, MaxFrameBytes)).Decode(&call) != nil || call.Session != s.session {
+		return
+	}
+	if call.Activity != nil {
+		s.controlActivity(ctx, file, call)
 		return
 	}
 	if s.applyOwnerCall(ctx, call) != nil {
@@ -341,12 +346,22 @@ func (s *OwnerService) applyOwnerCall(ctx context.Context, call ownerCall) error
 }
 
 func (s SSHOwner) call(ctx context.Context, call ownerCall) (fleet.OwnerStatus, error) {
+	host, out, err := s.exchange(ctx, call)
+	if err != nil {
+		return fleet.OwnerStatus{}, err
+	}
+	return s.response(host, out)
+}
+
+// exchange performs one authenticated control request and returns the peer it
+// was addressed to together with the raw reply. Callers authenticate the reply.
+func (s SSHOwner) exchange(ctx context.Context, call ownerCall) (fleet.Authority, []byte, error) {
 	if s.AuthenticatedPeer == nil || !sshBinding.MatchString(s.Host) {
-		return fleet.OwnerStatus{}, errRoute
+		return fleet.Authority{}, nil, errRoute
 	}
 	host, ok := s.AuthenticatedPeer()
 	if !ok || !host.Worker || host.Controller || host.Mapping == "" || host.BootID == "" {
-		return fleet.OwnerStatus{}, errRoute
+		return fleet.Authority{}, nil, errRoute
 	}
 	resolve := func(ctx context.Context, host string, worker fleet.Authority) (SSHKey, error) {
 		if s.SpotPin == nil {
@@ -360,18 +375,18 @@ func (s SSHOwner) call(ctx context.Context, call ownerCall) (fleet.OwnerStatus, 
 	routes := workerRoutes{LinkConfig{SSHExecutable: s.Executable, SpotPin: resolve}}
 	cmd, err := routes.ssh(ctx, s.Host, host)
 	if err != nil {
-		return fleet.OwnerStatus{}, errRoute
+		return fleet.Authority{}, nil, errRoute
 	}
 
 	buf.WriteString(ownerPrefix)
 	if json.NewEncoder(&buf).Encode(call) != nil {
-		return fleet.OwnerStatus{}, errRoute
+		return fleet.Authority{}, nil, errRoute
 	}
 	out, err := cmd.output(ctx, remoteControl, &buf)
 	if err != nil {
-		return fleet.OwnerStatus{}, errRoute
+		return fleet.Authority{}, nil, errRoute
 	}
-	return s.response(host, out)
+	return host, out, nil
 }
 
 func (s SSHOwner) response(host fleet.Authority, out []byte) (fleet.OwnerStatus, error) {
