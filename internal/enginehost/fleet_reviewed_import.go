@@ -73,7 +73,8 @@ func importReviewed(
 	if err != nil {
 		return ReviewedImported{}, errors.Join(ErrReviewedReturn, fmt.Errorf("read committed result: %w", err))
 	}
-	if err := verifyReviewedRecords(commit, attempt); err != nil {
+	err = verifyReviewedRecords(commit, attempt)
+	if err != nil {
 		return ReviewedImported{}, err
 	}
 	files, err := verifyReviewedMembers(ctx, results, key, commit, expected)
@@ -81,7 +82,8 @@ func importReviewed(
 		return ReviewedImported{}, err
 	}
 	// The members were read after the first commit, so the whole return must still be the same one before anything is consumed.
-	if reread, err := results.ReadResult(ctx, key); err != nil || !sameReviewedCommit(commit, reread) {
+	reread, err := results.ReadResult(ctx, key)
+	if err != nil || !sameReviewedCommit(commit, reread) {
 		return ReviewedImported{}, errors.Join(ErrReviewedReturn, err)
 	}
 	digest, err := ft.ReceiptSHA256(commit.Fence, commit.Receipt)
@@ -96,13 +98,15 @@ func importReviewed(
 		Readings: commit.Readings,
 		Files:    files,
 	}
-	if err := ports.Accept(ctx, sel, imported); err != nil {
+	err = ports.Accept(ctx, sel, imported)
+	if err != nil {
 		return ReviewedImported{}, err
 	}
-	if err := consume(ctx, imported); err != nil {
+	if err = consume(ctx, imported); err != nil {
 		return ReviewedImported{}, fmt.Errorf("consume verified return: %w", err)
 	}
-	if err := ports.Commit(ctx, sel, imported); err != nil {
+	err = ports.Commit(ctx, sel, imported)
+	if err != nil {
 		return ReviewedImported{}, err
 	}
 	return imported, nil
@@ -218,7 +222,7 @@ func readCommittedMember(
 	}
 	data, readErr := io.ReadAll(io.LimitReader(reader, size+1))
 	closeErr := reader.Close()
-	if err := errors.Join(readErr, closeErr); err != nil {
+	if err = errors.Join(readErr, closeErr); err != nil {
 		return nil, errors.Join(errCommittedMember, err)
 	}
 	if int64(len(data)) != size || fmt.Sprintf("%x", sha256.Sum256(data)) != sum {
