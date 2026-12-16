@@ -3,6 +3,7 @@ package fleettransport
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 
 	"google.golang.org/protobuf/proto"
@@ -81,5 +82,9 @@ func (b reviewedBlobs) Open(ctx context.Context, digest string) (io.ReadCloser, 
 	if data, ok := b.exact[digest]; ok {
 		return io.NopCloser(bytes.NewReader(data)), nil
 	}
-	return b.Blobs.Open(ctx, digest)
+	reader, err := b.Blobs.Open(ctx, digest)
+	if err != nil {
+		return reader, fmt.Errorf("open blob: %w", err)
+	}
+	return reader, nil
 }

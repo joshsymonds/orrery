@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -25,16 +26,16 @@ import (
 type productionOrigin struct {
 	hostexec.Host
 	machine, boot string
-	reads         int
+	reads         atomic.Int64
 }
 
 func (o *productionOrigin) ReadFile(ctx context.Context, path string) ([]byte, error) {
 	switch path {
 	case "/etc/machine-id":
-		o.reads++
+		o.reads.Add(1)
 		return []byte(o.machine), nil
 	case "/proc/sys/kernel/random/boot_id":
-		o.reads++
+		o.reads.Add(1)
 		return []byte(o.boot), nil
 	default:
 		return o.Host.ReadFile(ctx, path)
@@ -285,12 +286,12 @@ func (h *productionHome) open(t *testing.T) enginehost.FleetSite {
 func (h *productionHome) check(t *testing.T, site enginehost.FleetSite, id string, want bool) {
 	t.Helper()
 	before := h.Worker.Owners + h.Worker.Reads + h.reads
-	origin, deployed, reads, proofs := h.originHost.reads, h.deployments, h.reads, h.proofs
+	origin, deployed, reads, proofs := h.originHost.reads.Load(), h.deployments, h.reads, h.proofs
 	b := h.jobs[id].Binding
 	inv, err := site.Inventory(t.Context(), b, h.At)
 	contacts := h.Worker.Owners + h.Worker.Reads + h.reads - before
 	if want &&
-		(err != nil || len(inv.Routes) != 1 || h.originHost.reads <= origin || h.deployments <= deployed || h.reads <= reads || h.reads-reads != h.proofs-proofs || contacts <= h.reads-reads) {
+		(err != nil || len(inv.Routes) != 1 || h.originHost.reads.Load() <= origin || h.deployments <= deployed || h.reads <= reads || h.reads-reads != h.proofs-proofs || contacts <= h.reads-reads) {
 		t.Fatalf("routes=%d contacts=%d err=%v findings=%v", len(inv.Routes), contacts, err, inv.Findings)
 	}
 	if !want && (err == nil || len(inv.Routes) != 0 || contacts != 0 || proofs != h.proofs) {
@@ -300,7 +301,7 @@ func (h *productionHome) check(t *testing.T, site enginehost.FleetSite, id strin
 		"eligible=%t deployment reads=%d origin reads=%d readiness reads=%d verified receipts=%d worker contacts=%d",
 		want,
 		h.deployments-deployed,
-		h.originHost.reads-origin,
+		h.originHost.reads.Load()-origin,
 		h.reads-reads,
 		h.proofs-proofs,
 		contacts,

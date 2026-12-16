@@ -124,17 +124,7 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 	}
 	intent := evidence.Intent
 	access, err := a.Site.Current(ctx, intent.Grant, intent.Route)
-	if err != nil || !localBinding(id, access, intent) || !freshRoute(access, a.Clock.Now()) ||
-		!localPolicy(intent, access) {
-		return Access{}, Grant{}, errWorkerAuthority
-	}
-	if !a.matchesEvidence(access, evidence) {
-		return Access{}, Grant{}, errWorkerAuthority
-	}
-	// Reviewed work is refused on every frame, reattach included, even when its
-	// permission matches: this destination has no reviewed install, layout or
-	// launch yet, so attestation alone must never let a descriptor run as ordinary work.
-	if attestReviewed(intent.Plan.Manifest, access.Reviewed) != nil || intent.Plan.Manifest.GetReviewed() != nil {
+	if err != nil || !a.localAdmitted(id, access, evidence) {
 		return Access{}, Grant{}, errWorkerAuthority
 	}
 	if current != nil {
@@ -150,6 +140,22 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 		return Access{}, Grant{}, errWorkerAuthority
 	}
 	return access, intent.Grant, nil
+}
+
+// localAdmitted checks the Site's current access against this worker, the fresh
+// route and local policy, then against the evidence. Reviewed work is refused on
+// every frame, reattach included, even when its permission matches: this
+// destination has no reviewed install, layout or launch yet, so attestation alone
+// must never let a descriptor run as ordinary work.
+func (a *DestinationAuthority) localAdmitted(id WorkerIdentity, access Access, evidence OwnerEvidence) bool {
+	intent := evidence.Intent
+	if !localBinding(id, access, intent) || !freshRoute(access, a.Clock.Now()) || !localPolicy(intent, access) {
+		return false
+	}
+	if !a.matchesEvidence(access, evidence) {
+		return false
+	}
+	return attestReviewed(intent.Plan.Manifest, access.Reviewed) == nil && intent.Plan.Manifest.GetReviewed() == nil
 }
 
 func (a *DestinationAuthority) linkCheck() func() bool {

@@ -582,27 +582,7 @@ func bridgeSSH(stream io.ReadWriteCloser, link *sessionLink, unary, equipment bo
 		return errRoute
 	}
 	if unary {
-		input := httputil.NewChunkedReader(stream)
-		if equipment {
-			// Probes take no input. Refuse any byte before it reaches the remote command.
-			var probe [1]byte
-			if n, err := input.Read(probe[:]); n != 0 || err != io.EOF {
-				return errRoute
-			}
-		}
-		if _, err := io.Copy(link.in, input); err != nil || link.in.Close() != nil {
-			return errRoute
-		}
-		writer := httputil.NewChunkedWriter(stream)
-		if _, err := io.Copy(writer, link.out); err != nil {
-			return errRoute
-		}
-		err := link.cmd.Wait()
-		link.closeOnce.Do(func() { link.closeErr = err })
-		if err != nil || writer.Close() != nil {
-			return errRoute
-		}
-		return nil
+		return bridgeUnary(stream, link, equipment)
 	}
 	done := make(chan error, 1)
 	go func() {
@@ -612,4 +592,30 @@ func bridgeSSH(stream io.ReadWriteCloser, link *sessionLink, unary, equipment bo
 	_, err := io.Copy(stream, link.out)
 	closeErr := stream.Close()
 	return errors.Join(err, closeErr, <-done)
+}
+
+// bridgeUnary carries one chunked request to the remote command and its chunked
+// reply back. Equipment probes take no input, so any byte before the end refuses.
+func bridgeUnary(stream io.ReadWriteCloser, link *sessionLink, equipment bool) error {
+	input := httputil.NewChunkedReader(stream)
+	if equipment {
+		// Probes take no input. Refuse any byte before it reaches the remote command.
+		var probe [1]byte
+		if n, err := input.Read(probe[:]); n != 0 || err != io.EOF {
+			return errRoute
+		}
+	}
+	if _, err := io.Copy(link.in, input); err != nil || link.in.Close() != nil {
+		return errRoute
+	}
+	writer := httputil.NewChunkedWriter(stream)
+	if _, err := io.Copy(writer, link.out); err != nil {
+		return errRoute
+	}
+	err := link.cmd.Wait()
+	link.closeOnce.Do(func() { link.closeErr = err })
+	if err != nil || writer.Close() != nil {
+		return errRoute
+	}
+	return nil
 }

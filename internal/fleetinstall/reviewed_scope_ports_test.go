@@ -127,6 +127,7 @@ func reviewedCanonical(t *testing.T) {
 			ClosureSHA256: scope.Closure,
 		},
 		Candidate: scope.Candidate,
+		Request:   scope.Command.Fence.GetRequestId(),
 		Attempt:   scope.Command.Fence.GetAttemptId(),
 		Reporter:  scope.Reporter,
 		Selection: scope.Selection,

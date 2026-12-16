@@ -79,19 +79,26 @@ func (l *controllerLive) idle() {
 
 // discover runs one background discovery pass. The pass publishes each snapshot
 // it builds through emit, as soon as it has one, so a verified peer is watched
-// while another is still silent. A pass that fails publishes the current
-// snapshot with the failure recorded under "discovery". Ending ctx stops the
-// pass: emit publishes nothing once ctx has ended, and the settled signal stays
-// open, so a consumer waits with its own context. The settled signal closes
-// when the pass has ended.
+// while another is still silent. emit's complete is true for the snapshot that
+// holds every peer's first answer: the first such snapshot settles the lifetime,
+// whether or not the pass is still running, so a pass that stays up for later
+// revalidation does not hold Settled back. The pass itself ends the lifetime, and
+// Join waits for it. A pass that fails publishes the current snapshot with the
+// failure recorded under "discovery", and settles the lifetime if it has not
+// already. Ending ctx stops the pass: emit publishes nothing once ctx has ended,
+// and the settled signal stays open for a consumer that waits with its own context.
 func (l *controllerLive) discover(
 	ctx context.Context,
-	pass func(context.Context, func(ControllerServices)) error,
+	pass func(context.Context, func(next ControllerServices, complete bool)) error,
 ) {
 	defer l.finish()
-	emit := func(next ControllerServices) {
-		if ctx.Err() == nil {
-			l.publish(next)
+	emit := func(next ControllerServices, complete bool) {
+		if ctx.Err() != nil {
+			return
+		}
+		l.publish(next)
+		if complete {
+			l.settle()
 		}
 	}
 	err := pass(ctx, emit)

@@ -133,13 +133,16 @@ type ReviewedOutput struct {
 
 // ReviewedPermission is derived independently by the Authority from approval
 // facts. Matches compares it against the binding it is asked to authorize.
-// Outputs is ReviewedOutputsDigest over the private mappings and bounds.
+// Request is the Warden FleetRequest id the approval names; Attempt is the
+// attempt it names. Outputs is ReviewedOutputsDigest over the private mappings
+// and bounds.
 type ReviewedPermission struct {
 	Transfer   string
 	Proof      uint64
 	Deployment string
 	Tool       ReviewedTool
 	Candidate  string
+	Request    string
 	Attempt    string
 	Reporter   string
 	Selection  string
@@ -248,9 +251,7 @@ func (t ReviewedTool) validate() error {
 }
 
 func (b *ReviewedBinding) validate() error {
-	if b == nil || b.Version != ReviewedVersion || !validCommit(b.Candidate) || b.Proof == 0 ||
-		b.Deployment == "" || strings.TrimSpace(b.Deployment) != b.Deployment ||
-		!validSHA256(b.Reporter) || !validSHA256(b.Selection) {
+	if b == nil || !b.headerValid() {
 		return ErrReviewed
 	}
 	if err := b.Source.validate(); err != nil {
@@ -265,6 +266,20 @@ func (b *ReviewedBinding) validate() error {
 	if err := b.Tool.validate(); err != nil {
 		return err
 	}
+	return b.validateOutputs()
+}
+
+// headerValid checks the version, candidate, proof, deployment, reporter and
+// selection of a non-nil binding.
+func (b *ReviewedBinding) headerValid() bool {
+	return b.Version == ReviewedVersion && validCommit(b.Candidate) && b.Proof != 0 &&
+		b.Deployment != "" && strings.TrimSpace(b.Deployment) == b.Deployment &&
+		validSHA256(b.Reporter) && validSHA256(b.Selection)
+}
+
+// validateOutputs requires at least one output, each with distinct logical paths,
+// a delivery and a positive bound.
+func (b *ReviewedBinding) validateOutputs() error {
 	if len(b.Outputs) == 0 {
 		return ErrReviewed
 	}
@@ -313,8 +328,8 @@ func (b *ReviewedBinding) Encoded() (*wire.ReviewedExchange, map[string][]byte, 
 		return nil, nil, ErrReviewed
 	}
 	exchange.TransferSha256 = commitment
-	if err := checkReviewed(exchange); err != nil {
-		return nil, nil, err
+	if checkErr := checkReviewed(exchange); checkErr != nil {
+		return nil, nil, checkErr
 	}
 	blobs := map[string][]byte{exchange.GetSource().GetSha256(): source, exchange.GetRequest().GetSha256(): request}
 	return exchange, blobs, nil
@@ -361,7 +376,8 @@ func (p ReviewedPermission) Matches(b *ReviewedBinding) bool {
 	}
 	outputs, err := ReviewedOutputsDigest(b.Outputs)
 	return err == nil && p.Transfer == commitment && p.Proof == b.Proof && p.Deployment == b.Deployment &&
-		p.Tool == b.Tool && p.Candidate == b.Candidate && p.Attempt == b.Request.AttemptID &&
+		p.Tool == b.Tool && p.Candidate == b.Candidate && p.Request == b.Request.RequestID &&
+		p.Attempt == b.Request.AttemptID &&
 		p.Reporter == b.Reporter && p.Selection == b.Selection && p.Outputs == outputs
 }
 
