@@ -256,6 +256,7 @@ type stepRunConfig struct {
 
 // stepHostState is what a re-adopted step's run rebuilds from its host: its named gate's grant and its return check.
 type stepHostState struct {
+	taskStages  ProofStages
 	grant       grants.Request
 	returnCheck func(ctx context.Context, value json.RawMessage) []string
 }
@@ -1738,7 +1739,7 @@ func (r *stepRun) restoreHostState(ctx context.Context) bool {
 		return false
 	}
 	r.hostState = nil
-	r.grant, r.returnCheck = state.grant, state.returnCheck
+	r.grant, r.returnCheck, r.taskStages = state.grant, state.returnCheck, state.taskStages
 	r.implementers.setProject(ctx, state.grant.Project)
 	return true
 }

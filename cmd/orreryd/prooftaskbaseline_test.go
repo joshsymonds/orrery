@@ -54,6 +54,7 @@ type baselineBuild struct {
 	st     *store.Store
 	starts []string
 	steps  []string
+	stages enginehost.ProofStages
 	gate   *enginehost.TaskProofRequest
 	stale  bool
 }
@@ -61,6 +62,7 @@ type baselineBuild struct {
 func (f *baselineBuild) Start(_ context.Context, start enginehost.StepStart) (string, error) {
 	f.steps = append(f.steps, start.ID)
 	f.gate = start.ProofGate
+	f.stages = start.TaskStages
 	return start.ID, nil
 }
 

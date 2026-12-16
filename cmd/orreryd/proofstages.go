@@ -42,6 +42,17 @@ type productionStages struct {
 	getenv func(string) string
 }
 
+// Reconciliation can restart a writer before captures and the warden are
+// installed. Only that writer's checks wait for the complete proof service.
+func (h *sessionHost) writerStages(ctx context.Context) (enginehost.ProofStages, error) {
+	select {
+	case <-ctx.Done():
+		return enginehost.ProofStages{}, fmt.Errorf("restore writer proof service: %w", ctx.Err())
+	case <-h.proofReady:
+		return enginehost.NewProofStages(h.proofStages), nil
+	}
+}
+
 func (h *sessionHost) installProofStages(st *store.Store, hosts hostexec.Hosts, getenv func(string) string) {
 	service := &productionStages{
 		st:                 st,

@@ -1155,6 +1155,7 @@ func shutdownServe(
 type sessionHost struct {
 	proofRuns   *enginehost.ProofCoordinator
 	proofStages *productionStages
+	proofReady  chan struct{}
 	// intervals is the clock the grants broker reads its intervals from (see startBroker), nil for the wall clock.
 	intervals clock.Clock
 	// environ is the base environment the grants broker's member commands start from (see startBroker), nil for the
@@ -1449,6 +1450,7 @@ func startSessions(
 			st, stateDir, opts, childEnviron, host.passHostsOf(ctx, logger, hosts), hostName,
 			hostLoadOf(remotes), rootListers(remotes), logger,
 		)
+		host.proofReady = make(chan struct{})
 		host.steps = host.newSteps(
 			st, opts, stateDir, childEnviron, haiku, hostName, host.passHosts, placement, remotes, getenv,
 			logger,
@@ -1475,6 +1477,7 @@ func startSessions(
 		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
 		evidence = host.evidence
 		host.installProofStages(st, host.passHosts, getenv)
+		close(host.proofReady)
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
 			planner.NewResolver(baseEnviron(opts.environ), host.passHosts),
@@ -2361,6 +2364,7 @@ func (h *sessionHost) newSteps(
 		Haiku:        haiku,
 		GateStateDir: filepath.Join(stateDir, "gates"),
 		GateScope:    opts.holderScope,
+		TaskStages:   h.writerStages,
 		ReadoptCheck: readoptCheck(st, resolver, hosts),
 		ReadoptGate:  readoptGate(st),
 		JudgeBar:     enginehost.GathererJudgeBar(st),

@@ -62,8 +62,8 @@ func (h *ProofCoordinator) Detach(
 		}
 		if len(driver.work.Owners) == 1 {
 			h.drivers.Lock()
-			if cancel := h.active[fence]; cancel != nil {
-				cancel()
+			if running := h.active[fence]; running != nil {
+				running.cancel()
 			}
 			h.drivers.Unlock()
 		}

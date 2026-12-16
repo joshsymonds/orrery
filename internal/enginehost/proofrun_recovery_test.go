@@ -228,7 +228,7 @@ func TestProofRunRecovery(t *testing.T) {
 		p.work.Completed = nil
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		p.host.active = map[proof.Fence]context.CancelFunc{p.work.Fence: cancel}
+		p.host.active = map[proof.Fence]*proofDrive{p.work.Fence: {cancel: cancel}}
 		for remaining := 1; remaining >= 0; remaining-- {
 			if err := p.host.Detach(t.Context(), p.auth, p.work.Fence, p.work.Owners[0].Receiver); err != nil {
 				t.Fatal(err)
@@ -592,7 +592,14 @@ func TestProofRunRecoveryWriterJoin(t *testing.T) {
 		close(p.leave)
 		err := errors.Join(<-sweep, <-writer)
 		if early || err != nil || !errors.Is(cancelled, context.Canceled) || p.calls != 2 || len(p.filed) != 4 {
-			t.Fatalf("early %v, error %v, cancellation %v, judgments %d, records %d", early, err, cancelled, p.calls, len(p.filed))
+			t.Fatalf(
+				"early %v, error %v, cancellation %v, judgments %d, records %d",
+				early,
+				err,
+				cancelled,
+				p.calls,
+				len(p.filed),
+			)
 		}
 	})
 }

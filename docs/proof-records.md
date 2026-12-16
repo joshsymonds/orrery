@@ -263,6 +263,15 @@ Use `dependencies` for input identities and provenance, `gates` for versioned de
 and obligations, and `coverage` for basis, members and gaps. Use `observations` and
 `applicability` for exact records, `invalidation` for changed inputs and reasons, and
 `history` for failures and costs keyed to the observation, manifest and gate version.
+A history read checks the recorded run and measurement even after a task changes versions
+or advances its execution base. Each physical attempt contributes cost once. A missing or
+inconsistent measurement leaves that cost unknown. Reading history grants no proof credit.
+Selection and delivery still require the current receiver and its authorized inputs.
+
+On restart a restored writer waits for the daemon to install its proof service before
+checking the gate. If recovery is already delivering the same stage and attempt for that
+actor, the writer waits for that result before inspecting progress. Cancelling the wait
+leaves the original delivery running.
 An absent measurement stays unknown even when another dimension has a measured zero.
 
 ## Internal judgments

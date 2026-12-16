@@ -142,7 +142,7 @@ func (f *contextFacts) projectRecord(ctx context.Context, view *proofView, row p
 		return nil
 	}
 	if record.GetObligation() != nil && slices.Contains([]string{"comparisons", contextGates}, section) {
-		if err := f.project(ctx, view, consumer, section, record.Id); err != nil {
+		if err := f.project(ctx, view, consumer, record.Id); err != nil {
 			if !errors.Is(err, errPastReceiver) {
 				return err
 			}
@@ -161,46 +161,48 @@ func (f *contextFacts) projectRecord(ctx context.Context, view *proofView, row p
 		f.liveProject = true
 	}
 	if section == contextHistory && record.GetObservation() != nil {
-		if err := f.measure(ctx, view, record, attempt); err != nil {
-			return err
-		}
+		return f.history(ctx, record, consumer, attempt)
 	}
 	f.add(section, record, consumer)
 	return nil
 }
 
-func (f *contextFacts) measure(
+// A history read checks the recorded run and instruments against the observation.
+// It produces only a cost. It cannot assign an old attempt to a live task slot.
+func (f *contextFacts) measuredCost(
 	ctx context.Context,
-	view *proofView,
 	record *proof.Record,
 	attempt *v1.ProofRecord_Attempt,
-) error {
-	if len(attempt.GetConsumers()) == 0 {
-		return proof.ErrIntegrity
+) (*v1.ProofRecord_Cost, error) {
+	obs := record.GetObservation()
+	if len(attempt.GetConsumers()) == 0 || attempt.Host == "" || attempt.ManifestId != obs.ManifestId ||
+		attempt.AttemptId != obs.AttemptId || attempt.Run == "" && attempt.Capture == "" && attempt.Check == "" {
+		return nil, proof.ErrIntegrity
 	}
 	for _, consumer := range attempt.Consumers {
 		if !proto.Equal(consumer.Scope, record.Scope) {
-			return proof.ErrForbidden
-		}
-		if err := f.project(ctx, view, consumer, contextHistory, record.Id); err != nil {
-			return err
+			return nil, proof.ErrForbidden
 		}
 	}
-	physical, err := f.graph.physical(ctx, attempt)
-	if err != nil {
-		return err
+	graph := f.graph
+	graph.in.Scope = record.Scope
+	var physical physicalProof
+	if err := graph.recordedRun(ctx, attempt, &physical); err != nil {
+		return nil, err
 	}
-	obs := record.GetObservation()
-	if measurementErr := physical.measurement(obs); measurementErr != nil {
-		return measurementErr
+	if err := graph.checkInstruments(ctx, attempt, &physical); err != nil {
+		return nil, err
+	}
+	if err := physical.measurement(obs); err != nil {
+		return nil, err
 	}
 	if obs.Cost == nil && physical.cpu.Valid {
-		obs.Cost = &v1.ProofRecord_Cost{
+		return &v1.ProofRecord_Cost{
 			MeasuredBy: "physical attempt " + attempt.AttemptId,
 			CpuMicros:  proto.Int64(physical.cpu.Int64),
-		}
+		}, nil
 	}
-	return nil
+	return obs.Cost, nil
 }
 
 // Bind changing project facts (including the stored base and conflict rounds) in addition
@@ -278,7 +280,7 @@ func (f *contextFacts) project(
 	ctx context.Context,
 	view *proofView,
 	consumer *proofConsumer,
-	section, recordID string,
+	recordID string,
 ) error {
 	graph := &f.graph
 	graph.in.Scope = consumer.Scope
@@ -289,7 +291,7 @@ func (f *contextFacts) project(
 	graph.delivery = delivery
 	graph.owner = nil
 	if authErr := graph.contextAuthority(ctx, consumer, recordID); authErr != nil {
-		if section != contextHistory && errors.Is(authErr, proof.ErrStale) {
+		if errors.Is(authErr, proof.ErrStale) {
 			return errPastReceiver
 		}
 		return authErr
@@ -298,11 +300,10 @@ func (f *contextFacts) project(
 	if err != nil {
 		return err
 	}
-	if epic.Repository != consumer.Scope.Repository || epic.Base != consumer.Scope.Base || epic.Host != graph.pin.Host {
+	// contextAuthority checks Scope.Base against the agreement and pin.
+	// MoveEpicBase can advance the checkout used for live comparisons.
+	if epic.Repository != consumer.Scope.Repository || epic.Host != graph.pin.Host {
 		return proof.ErrStale
-	}
-	if section == contextHistory {
-		return nil
 	}
 	reader, ok := view.access.Authorizer.(projectReader)
 	if !ok {
@@ -437,11 +438,6 @@ func (f *contextFacts) evidence(section string, record *proof.Record, entry *con
 			return
 		}
 		entry.Fact = &v1.ProofsGetResponse_Entry_Record{Record: record}
-	case contextHistory:
-		if record.GetObservation() == nil {
-			return
-		}
-		f.history(entry, record)
 	case "applicability":
 		if record.GetDecision().GetApplicability() == nil && record.GetResult().GetApplicability() == nil &&
 			record.GetRequest().GetApplicability() == nil {
@@ -468,9 +464,19 @@ func (f *contextFacts) evidence(section string, record *proof.Record, entry *con
 	f.entries = append(f.entries, entry)
 }
 
-func (f *contextFacts) history(entry *contextEntry, record *proof.Record) {
+func (f *contextFacts) history(
+	ctx context.Context, record *proof.Record, consumer *proofConsumer, attempt *v1.ProofRecord_Attempt,
+) error {
 	obs := record.GetObservation()
-	attempt := f.graph.nodes[obs.AttemptId].GetAttempt()
+	entry := &contextEntry{Consumer: consumer, RelatedKeys: []string{record.Id}}
+	cost, err := f.measuredCost(ctx, record, attempt)
+	if err != nil {
+		if !errors.Is(err, proof.ErrStale) && !errors.Is(err, proof.ErrNotFound) &&
+			!errors.Is(err, proof.ErrIntegrity) {
+			return err
+		}
+		entry.Availability = v1.ProofRecord_OUTCOME_UNAVAILABLE
+	}
 
 	entry.RelatedKeys = append(entry.RelatedKeys, obs.AttemptId, obs.ManifestId)
 	history := &v1.ProofsGetResponse_History{
@@ -497,15 +503,24 @@ func (f *contextFacts) history(entry *contextEntry, record *proof.Record) {
 		attempt.GetHost(),
 	)
 	switch {
-	case obs.Cost == nil || obs.Cost.MeasuredBy == "":
+	case err != nil:
+		entry.Reason += "; cost unavailable: " + err.Error()
+	case cost == nil || cost.MeasuredBy == "":
 		entry.Reason += "; cost unavailable"
 	case f.charged[obs.AttemptId]:
 		entry.Reason += "; already counted"
 	default:
-		history.Cost = obs.Cost
+		history.Cost = cost
 		f.charged[obs.AttemptId] = true
 	}
+	entry.Reason += "; recorded measurement at " + record.Scope.Candidate
+	if consumer.Task != "" {
+		entry.Reason += fmt.Sprintf(" for %s v%d try %d", consumer.Task, consumer.TaskVersion, consumer.TaskTry)
+	}
+	entry.Reason += "; check applicability before reuse"
 	entry.Fact = &v1.ProofsGetResponse_Entry_History{History: history}
+	f.entries = append(f.entries, entry)
+	return nil
 }
 
 func attemptConsumer(attempt *v1.ProofRecord_Attempt, requirement string) *proofConsumer {
