@@ -19,16 +19,16 @@ func sealedReturn(
 	mutate func(*wire.Fence, *wire.Receipt, *fv.FleetResult),
 ) ReviewedImported {
 	t.Helper()
-	fence := proto.Clone(imported.Fence).(*wire.Fence)
-	receipt := proto.Clone(imported.Receipt).(*wire.Receipt)
-	result := proto.Clone(imported.Result.GetResult()).(*fv.FleetResult)
+	fence := proto.CloneOf(imported.Fence)
+	receipt := proto.CloneOf(imported.Receipt)
+	result := proto.CloneOf(imported.Result.GetResult())
 	mutate(fence, receipt, result)
-	receipt.Result = proto.Clone(result).(*fv.FleetResult)
+	receipt.Result = proto.CloneOf(result)
 	digest, err := ft.ReceiptSHA256(fence, receipt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := proto.Clone(imported.Result).(*fv.FleetRecord)
+	record := proto.CloneOf(imported.Result)
 	record.RecordId = "result-" + digest
 	record.RequestId = fence.RequestId
 	record.Body = &fv.FleetRecord_Result{Result: result}
@@ -106,17 +106,17 @@ func TestReviewedBindingNamesExactPlacement(t *testing.T) {
 			return r
 		},
 		"stale-receipt-bytes": func(r ReviewedImported) ReviewedImported {
-			r.Receipt = proto.Clone(r.Receipt).(*wire.Receipt)
+			r.Receipt = proto.CloneOf(r.Receipt)
 			r.Receipt.Stdout = returnBlob("tail-changed")
 			return r
 		},
 		"record-not-sealed-to-digest": func(r ReviewedImported) ReviewedImported {
-			r.Result = proto.Clone(r.Result).(*fv.FleetRecord)
+			r.Result = proto.CloneOf(r.Result)
 			r.Result.RecordId = "result-other"
 			return r
 		},
 		"empty-grant-unsealed": func(r ReviewedImported) ReviewedImported {
-			r.Fence = proto.Clone(r.Fence).(*wire.Fence)
+			r.Fence = proto.CloneOf(r.Fence)
 			r.Fence.GrantId = ""
 			return r
 		},

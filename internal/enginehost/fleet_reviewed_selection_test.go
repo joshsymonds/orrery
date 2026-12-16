@@ -124,7 +124,7 @@ func (x *reopenFixture) authorityOver(t *testing.T) *workAuthority {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return work.(*workAuthority)
+	return castTo[*workAuthority](t, work)
 }
 
 // occurrenceOf is the invocation the gate hands the production authority for the reserved check: the row the check captures,
