@@ -13,21 +13,20 @@ import (
 )
 
 type proofTxKey struct{ store *Store }
+type proofTransaction struct{ sqlcgen.DBTX }
 
 // The synchronous policy can call back into this Store while the proof graph holds a
 // connection. Lend it that transaction, not another slot in the same pool. Clear
 // the binding on return even if a policy keeps a copy of the context.
 func (s *Store) bindProofTx(ctx context.Context, tx sqlcgen.DBTX) (context.Context, func()) {
-	var active atomic.Pointer[sqlcgen.DBTX]
-	active.Store(&tx)
+	var active atomic.Pointer[proofTransaction]
+	active.Store(&proofTransaction{tx})
 	return context.WithValue(ctx, proofTxKey{s}, &active), func() { active.Store(nil) }
 }
 
-func (s *Store) proofTx(ctx context.Context) sqlcgen.DBTX {
-	if active, ok := ctx.Value(proofTxKey{s}).(*atomic.Pointer[sqlcgen.DBTX]); ok {
-		if db := active.Load(); db != nil {
-			return *db
-		}
+func (s *Store) proofTx(ctx context.Context) *proofTransaction {
+	if active, ok := ctx.Value(proofTxKey{s}).(*atomic.Pointer[proofTransaction]); ok {
+		return active.Load()
 	}
 	return nil
 }
