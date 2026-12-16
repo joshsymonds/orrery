@@ -379,12 +379,17 @@ const scenario: Scenario = {
       throw Error("Opening an Inbox changed the order or width of existing tabs");
     }
     await page.setViewportSize({width:540,height:680});
-    const fullyVisible = () => page.locator(".dt-flow").evaluate(el => {
-      const strip = el.getBoundingClientRect();
-      const tab = el.querySelector("[data-tab]:has([aria-selected=true])")!.getBoundingClientRect();
-      return tab.left >= strip.left - 1 && tab.right <= strip.right + 1 && el.scrollHeight <= el.clientHeight;
-    });
+    const fullyVisible = async () => {
+      const bounds = await page.locator(".dt-flow").evaluate(el => {
+        const strip = el.getBoundingClientRect();
+        const tab = el.querySelector("[data-tab]:has([aria-selected=true])")!.getBoundingClientRect();
+        return {left:tab.left-strip.left, right:strip.right-tab.right, height:el.clientHeight, content:el.scrollHeight};
+      });
+      console.log("Overflow selection", bounds);
+      return bounds.left >= -1 && bounds.right >= -1 && bounds.content <= bounds.height;
+    };
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.screenshot({path:join(process.env.ARTIFACTS!, "resized-tabs.png"), animations:"disabled"});
     if (!await fullyVisible()) throw Error("Selected tab clipped after resizing");
     await page.keyboard.press("Control+Tab");
     await page.locator(".dt-flow [data-tab]:first-child [aria-selected=true]").waitFor();
