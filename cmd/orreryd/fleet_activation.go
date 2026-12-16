@@ -4,13 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
+	"github.com/joshsymonds/orrery/internal/fleethost"
 	fi "github.com/joshsymonds/orrery/internal/fleetinstall"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // controllerOpener builds the controller's services from the daemon's state
@@ -67,7 +73,9 @@ func activateFleet(
 // fleetCutoverInputs derives the cutover config from the daemon's own values
 // and refuses anything it cannot derive. It does not guess a store, clock or
 // host, and it does not accept a broker identity that differs from the daemon.
-func fleetCutoverInputs(state ControllerState, ruled enginehost.RuledControllerConfig) (enginehost.FleetCutoverConfig, error) {
+func fleetCutoverInputs(
+	state ControllerState, ruled enginehost.RuledControllerConfig,
+) (enginehost.FleetCutoverConfig, error) {
 	switch {
 	case state.Store == nil:
 		return enginehost.FleetCutoverConfig{}, errors.New("missing daemon store")
@@ -92,6 +100,97 @@ func fleetCutoverInputs(state ControllerState, ruled enginehost.RuledControllerC
 		cfg.Controller.Driver.Hosts = state.Hosts
 	}
 	return cfg, nil
+}
+
+// fleetStartupRuled is the ruled config of the daemon's fleet start. It carries only the driver's logger. The judge is
+// left unset, so the fleet's Steps judge the rulings (see enginehost.FleetRulingConfig.Judge), and the broker, steps,
+// checks and commands come from the daemon's state and the cutover.
+func fleetStartupRuled(logger *slog.Logger) enginehost.RuledControllerConfig {
+	return enginehost.RuledControllerConfig{Driver: enginehost.FleetWardenConfig{Logger: logger}}
+}
+
+// fleetKeeper returns the fleetctl.Keeper that fleet holds, which attachHostKeeper sets, or nil when fleet is nil or holds
+// no fleetctl.Keeper. The activation's connections take it, so the fleet's services reach the same Keeper as the Fleet
+// service does.
+func fleetKeeper(fleet *enginehost.Fleet) *fleetctl.Keeper {
+	if fleet == nil {
+		return nil
+	}
+	keeper, _ := fleet.Keeper.(*fleetctl.Keeper)
+	return keeper
+}
+
+// startFleetService starts the fleet of the daemon's start. With a configured relay it activates the fleet in place of the
+// legacy broker (see startActivatedFleet), with the Keeper of opts.fleet as its connection, and builds none of the legacy
+// broker's node checks or steps, which the activated fleet supplies itself. With no relay it starts the legacy broker
+// through startFleet, then builds its node checks and steps. host.pools is nil when the broker's restore failed, which
+// leaves the gates no pools to run under. The node checks are the first component the pass reaches, so they are given the
+// one value every such component gets. A failed activation is an error, and nothing falls back to the legacy broker.
+func (h *sessionHost) startFleetService(
+	ctx context.Context,
+	opts options,
+	hostName string,
+	st *store.Store,
+	stateDir string,
+	environ []string,
+	getenv func(string) string,
+	hosts hostexec.Hosts,
+	remotes map[string]*fleethost.Host,
+	placement *enginehost.Placement,
+	haiku *enginehost.Haiku,
+	logger *slog.Logger,
+) error {
+	if h.prepared.relay != nil {
+		connections := ProductionConnections{Keeper: fleetKeeper(opts.fleet)}
+		return h.startActivatedFleet(
+			ctx, NewProductionController, st, hostName, stateDir, getenv, hosts, connections, logger,
+		)
+	}
+	h.startFleet(ctx, hostName, st, stateDir, getenv, productionFleetInputs(), logger)
+	h.newNodeChecks(
+		st, stateDir, opts, environ, h.passHostsOf(ctx, logger, hosts), hostName,
+		hostLoadOf(remotes), rootListers(remotes), logger,
+	)
+	h.steps = h.newSteps(
+		st, opts, stateDir, environ, haiku, hostName, h.passHosts, placement, remotes, getenv, logger,
+	)
+	return nil
+}
+
+// startActivatedFleet starts the fleet in place of startFleet, through the relay that startSessions prepared (see
+// allocateRelay). It activates the fleet through open, which is NewProductionController as ActivateFleet passes it, with
+// connections, and then wires the machines of the broker and live runs that the activation published (see wireMachines).
+// The fleet's services register on the prepared relay before it binds, and startRelay binds it afterwards. A failed
+// activation is an error that fails the start. Nothing falls back to the legacy broker.
+func (h *sessionHost) startActivatedFleet(
+	ctx context.Context,
+	open controllerOpener,
+	st *store.Store,
+	controller, stateDir string,
+	getenv func(string) string,
+	hosts hostexec.Hosts,
+	connections ProductionConnections,
+	logger *slog.Logger,
+) error {
+	if h.prepared.relay == nil {
+		return errors.New("activate fleet: no relay of the hosts.toml agents is prepared")
+	}
+	clk := h.intervals
+	if clk == nil {
+		clk = clock.System{}
+	}
+	state := ControllerState{
+		FleetInstallation: enginehost.FleetInstallation{
+			Store: st, Clock: clk, Controller: controller, StateDir: stateDir, Getenv: getenv, Hosts: hosts,
+		},
+		Machines: h.prepared.file,
+		Relay:    h.prepared.relay.Relay(),
+	}
+	if _, err := activateFleet(ctx, h, open, state, connections, fleetStartupRuled(logger)); err != nil {
+		return fmt.Errorf("activate fleet: %w", err)
+	}
+	h.wireMachines(st, logger)
+	return nil
 }
 
 // fixedPeers lists the fixed services' peers in name order, so the daemon
