@@ -50,9 +50,13 @@ func (SourceInstaller) Install(ctx context.Context, ws Workspace, in Blobs) (Ins
 	if err != nil {
 		return Installed{}, err
 	}
-	reviewed, err := verifyReviewedMaterial(ws, blobs)
+	material, reviewedPresent, err := verifyReviewedMaterial(ws, blobs)
 	if err != nil {
 		return Installed{}, err
+	}
+	var reviewed *reviewedMaterial
+	if reviewedPresent {
+		reviewed = &material
 	}
 	files, err := sourceLayout(ctx, ws.Plan.Manifest, ws.Policy, blobs)
 	if err != nil || files.digest() != ws.Plan.Manifest.InstalledTreeSha256 {

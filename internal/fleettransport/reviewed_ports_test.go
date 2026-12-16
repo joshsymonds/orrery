@@ -423,45 +423,57 @@ func reviewedAuthorization(t *testing.T) {
 func reviewedPermitAbsent(t *testing.T) {
 	b := reviewedBinding()
 	grant := Grant{Request: b.Request.Message}
-	if got, err := PermitReviewed(t.Context(), nil, grant, nil); got != nil || err != nil {
-		t.Fatalf("ordinary work was refused: %v", err)
+	got, present, err := PermitReviewed(t.Context(), nil, grant, nil)
+	if present || err != nil || got != (ReviewedPermission{}) {
+		t.Fatalf("ordinary work carried a permission: present=%t err=%v", present, err)
 	}
-	if _, err := PermitReviewed(t.Context(), nil, grant, b); !errors.Is(err, ErrReviewedPermission) {
-		t.Fatalf("absent permitter: %v", err)
+	if got, present, err := PermitReviewed(t.Context(), nil, grant, b); !errors.Is(err, ErrReviewedPermission) ||
+		present || got != (ReviewedPermission{}) {
+		t.Fatalf("absent permitter: present=%t err=%v", present, err)
 	}
 	calls := 0
-	counting := permitterFunc(func(context.Context, Grant, *ReviewedBinding) (*ReviewedPermission, error) {
+	counting := permitterFunc(func(context.Context, Grant, *ReviewedBinding) (ReviewedPermission, bool, error) {
 		calls++
-		return nil, nil
+		return ReviewedPermission{}, false, nil
 	})
-	if _, err := PermitReviewed(t.Context(), counting, grant, b); !errors.Is(err, ErrReviewedPermission) {
-		t.Fatalf("nil permission: %v", err)
+	if got, present, err := PermitReviewed(t.Context(), counting, grant, b); !errors.Is(err, ErrReviewedPermission) ||
+		present || got != (ReviewedPermission{}) {
+		t.Fatalf("absent permission: present=%t err=%v", present, err)
 	}
 	refused := errors.New("authority refused")
-	failing := permitterFunc(func(context.Context, Grant, *ReviewedBinding) (*ReviewedPermission, error) {
-		return nil, refused
+	failing := permitterFunc(func(context.Context, Grant, *ReviewedBinding) (ReviewedPermission, bool, error) {
+		return ReviewedPermission{}, false, refused
 	})
-	if _, err := PermitReviewed(t.Context(), failing, grant, b); !errors.Is(err, refused) {
-		t.Fatalf("permitter error lost: %v", err)
+	if got, present, err := PermitReviewed(t.Context(), failing, grant, b); !errors.Is(err, refused) ||
+		present || got != (ReviewedPermission{}) {
+		t.Fatalf("permitter error lost: present=%t err=%v", present, err)
 	}
 	incomplete := reviewedBinding()
 	incomplete.Version = 0
-	if _, err := PermitReviewed(t.Context(), counting, grant, incomplete); !errors.Is(err, ErrReviewed) || calls != 1 {
-		t.Fatalf("incomplete binding reached the permitter: %v (%d calls)", err, calls)
+	if got, present, err := PermitReviewed(t.Context(), counting, grant, incomplete); !errors.Is(err, ErrReviewed) ||
+		present || got != (ReviewedPermission{}) || calls != 1 {
+		t.Fatalf("incomplete binding reached the permitter: present=%t err=%v (%d calls)", present, err, calls)
+	}
+	zero := permitterFunc(func(context.Context, Grant, *ReviewedBinding) (ReviewedPermission, bool, error) {
+		return ReviewedPermission{}, true, nil
+	})
+	if got, present, err := PermitReviewed(t.Context(), zero, grant, b); !errors.Is(err, ErrReviewedPermission) ||
+		present || got != (ReviewedPermission{}) {
+		t.Fatalf("zero permission was usable: present=%t err=%v", present, err)
 	}
 	permission := reviewedPermissionOf(t, b)
-	granted := permitterFunc(func(context.Context, Grant, *ReviewedBinding) (*ReviewedPermission, error) {
-		return &permission, nil
+	granted := permitterFunc(func(context.Context, Grant, *ReviewedBinding) (ReviewedPermission, bool, error) {
+		return permission, true, nil
 	})
-	got, err := PermitReviewed(t.Context(), granted, grant, b)
-	if err != nil || got == nil || *got != permission {
-		t.Fatalf("permission not returned: %v", err)
+	got, present, err = PermitReviewed(t.Context(), granted, grant, b)
+	if err != nil || !present || got != permission {
+		t.Fatalf("permission not returned: present=%t err=%v", present, err)
 	}
 }
 
-type permitterFunc func(context.Context, Grant, *ReviewedBinding) (*ReviewedPermission, error)
+type permitterFunc func(context.Context, Grant, *ReviewedBinding) (ReviewedPermission, bool, error)
 
-func (f permitterFunc) Permit(ctx context.Context, g Grant, b *ReviewedBinding) (*ReviewedPermission, error) {
+func (f permitterFunc) Permit(ctx context.Context, g Grant, b *ReviewedBinding) (ReviewedPermission, bool, error) {
 	return f(ctx, g, b)
 }
 
@@ -475,8 +487,9 @@ func reviewedOrdinary(t *testing.T) {
 	if err := CheckReviewedInstall(installed, nil); err != nil {
 		t.Fatalf("ordinary install refused: %v", err)
 	}
-	if got, err := PermitReviewed(t.Context(), nil, Grant{}, nil); got != nil || err != nil {
-		t.Fatalf("ordinary permission: %v", err)
+	got, present, err := PermitReviewed(t.Context(), nil, Grant{}, nil)
+	if present || err != nil || got != (ReviewedPermission{}) {
+		t.Fatalf("ordinary permission: present=%t err=%v", present, err)
 	}
 	if err := checkReviewed(nil); err != nil {
 		t.Fatalf("legacy exchange refused: %v", err)
