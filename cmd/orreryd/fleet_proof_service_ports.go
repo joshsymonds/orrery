@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -63,21 +65,52 @@ type ProofEffect func(context.Context, fleetproof.Intervention) (*v1.ProofObserv
 
 // installProof is optional. An explicitly requested but incomplete composition
 // cannot fall back to an unrelated installation or disable ordinary services.
+// A composition without exercise ports is refused in Unavailable with the
+// inputs it lacks, so the refusal is visible without blocking ordinary work.
 func installProof(
 	ctx context.Context,
 	state ControllerState,
 	out *ControllerServices,
 	connections ProductionConnections,
 ) {
+	gap := proofCompositionGap(connections)
 	if connections.Exercise == nil {
+		out.Unavailable["proof"] = gap
 		return
 	}
 	out.Proof = nil
 	var err error
 	out.Proof, err = productionProof(ctx, state, out.InstalledServices, connections)
 	if err != nil {
-		out.Unavailable["proof"] = fleetproof.ErrUnavailable
+		var cause error = fleetproof.ErrUnavailable
+		if gap != nil {
+			cause = gap
+		}
+		out.Unavailable["proof"] = cause
 	}
+}
+
+// proofCompositionGap names every production input the proof installation
+// lacks, or returns nil when none is missing. Each error wraps ErrUnavailable.
+func proofCompositionGap(connections ProductionConnections) error {
+	var missing []string
+	if connections.Exercise == nil {
+		missing = append(missing, "Exercise (ProofServicePorts: the private exercise selection, operation journal, operator fence, plans and alias key)")
+	}
+	in := connections.Authority
+	if in.Session == nil {
+		missing = append(missing, "Authority.Session (authenticated operator session lineage)")
+	}
+	if in.Installed == nil {
+		missing = append(missing, "Authority.Installed (deployment generation custody)")
+	}
+	if in.Safety == nil {
+		missing = append(missing, "Authority.Safety (live price and permission for each occurrence)")
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: production connections do not supply %s", fleetproof.ErrUnavailable, strings.Join(missing, "; "))
 }
 
 func (p ProofServicePorts) install(ctx context.Context, state ControllerState) (*enginehost.ProofInstallation, error) {
