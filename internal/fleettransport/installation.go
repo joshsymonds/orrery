@@ -487,11 +487,11 @@ func selectionFor(selection FixedSelection) (*selectionMessage, error) {
 	if !selection.Freshness.Authenticated {
 		return nil, errWorkerAuthority
 	}
-	profile, err := encodeSelection(selection.Profile)
+	profile, err := encodeCommitment(selection.Profile)
 	if err != nil {
 		return nil, err
 	}
-	catalog, err := encodeSelection(selection.Catalog)
+	catalog, err := encodeCommitment(selection.Catalog)
 	if err != nil {
 		return nil, err
 	}
@@ -523,9 +523,10 @@ func (msg selectionMessage) read() (FixedSelection, error) {
 	}, nil
 }
 
-// Preserve the exact field order and nil slices used by the profile and
-// catalog commitments, rejecting additional or duplicated selection fields.
-func encodeSelection[T fleet.Profile | fleet.Catalog](value T) ([]byte, error) {
+// encodeCommitment returns the canonical bytes of a profile, catalog, or journal
+// pair commitment. Each shape keeps its exact field order and nil slices, so the
+// saved digests do not change.
+func encodeCommitment[T fleet.Profile | fleet.Catalog | JournalPair](value T) ([]byte, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return nil, errWorkerAuthority
@@ -533,12 +534,14 @@ func encodeSelection[T fleet.Profile | fleet.Catalog](value T) ([]byte, error) {
 	return data, nil
 }
 
+// readSelection decodes a profile or catalog and refuses any bytes that are not
+// its canonical encoding, rejecting additional or duplicated selection fields.
 func readSelection[T fleet.Profile | fleet.Catalog](data []byte) (T, error) {
 	var selection T
 	if err := json.Unmarshal(data, &selection); err != nil {
 		return selection, errWorkerAuthority
 	}
-	canonical, err := encodeSelection(selection)
+	canonical, err := encodeCommitment(selection)
 	if err != nil || !bytes.Equal(data, canonical) {
 		return selection, errWorkerAuthority
 	}
