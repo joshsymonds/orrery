@@ -124,7 +124,7 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 	}
 	intent := evidence.Intent
 	access, err := a.Site.Current(ctx, intent.Grant, intent.Route)
-	if err != nil || !a.localAdmitted(id, access, evidence) {
+	if err != nil || !a.localAdmitted(id, access, evidence) || !a.preinstallLive(access, current) {
 		return Access{}, Grant{}, errWorkerAuthority
 	}
 	if current != nil {
@@ -219,7 +219,7 @@ func (x *exchange) workerGrant(ctx context.Context, frame *wire.Frame, access Ac
 		// A cold intent permits only inspection for bootstrap protection.
 		return frame.GetInspect() != nil && x.workerPins(ctx, evidence) && x.workerLaunch(head, access)
 	}
-	if !x.boundPlan(access) {
+	if !x.workerBoundPlan(access) {
 		return false
 	}
 	if ack := frame.GetAcknowledge(); ack != nil {
@@ -310,7 +310,7 @@ func localToolPolicy(in Intent, access Access) bool {
 		!matchingTool(access.Policy.Tool, manifest) || access.Policy.AllowSource == nil {
 		return false
 	}
-	if !admittedReviewed(in, access) {
+	if !workerReviewed(in, access) {
 		return false
 	}
 	_, err = outputRules(in.Plan, access.Policy)

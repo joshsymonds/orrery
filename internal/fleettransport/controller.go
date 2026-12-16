@@ -214,13 +214,18 @@ func (x *exchange) eligible(candidate fleet.Candidate) bool {
 	return x.cfg.Checker.Check(candidate).Satisfied
 }
 
+// boundPlan is the shared gate of the controller and the destination's ordinary
+// and preloaded work. Reviewed work passes only with its full binding.
 func (x *exchange) boundPlan(access Access) bool {
-	manifest, fence := x.Plan.Manifest, x.Plan.Fence
-	digest, err := ManifestSHA256(manifest)
-	if err != nil || !completeFence(fence) || !proto.Equal(fence, controllerFence(x.Grant, digest)) {
-		return false
-	}
-	return x.reviewedBound(access) && x.boundManifest(access, manifest)
+	return x.reviewedAccess(access) == nil && x.boundFence() && x.boundManifest(access, x.Plan.Manifest)
+}
+
+// boundFence requires the plan's fence to be the grant's complete fence over
+// exactly this manifest digest.
+func (x *exchange) boundFence() bool {
+	fence := x.Plan.Fence
+	digest, err := ManifestSHA256(x.Plan.Manifest)
+	return err == nil && completeFence(fence) && proto.Equal(fence, controllerFence(x.Grant, digest))
 }
 
 func (x *exchange) boundManifest(access Access, manifest *wire.Manifest) bool {
