@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,12 +21,18 @@ import (
 // isoPolicySecrets is the policy redaction list every reviewed test runs under.
 var isoPolicySecrets = [][]byte{[]byte("ambient-credential-canary")}
 
-// isoRecipe is the reporter's exact request. The reporter echoes stdin to
-// stdout, so the result must equal these bytes and never reach public progress.
-const isoRecipe = `{"root":"work","artifacts":"out","pin":{"repository":"repo"}}`
+// isoRecipe is the approved logical recipe on the wire. isoRecipeAt is the
+// same recipe as the reporter reads it on private stdin: absolute sandbox paths.
+// The reporter echoes stdin to stdout, so the result must equal isoRecipeAt and
+// never reach public progress.
+const (
+	isoRecipe   = `{"artifacts":"reports/members","pin":{"repository":"reviewed"},"root":"work"}`
+	isoRecipeAt = `{"artifacts":"/reports/members","pin":{"repository":"/reviewed"},"root":"/work"}`
+)
 
 // isoReporter reads its request from stdin, writes its result to stdout,
-// writes one member into its own directory and only diagnostics to stderr.
+// probes the file its working directory holds, writes members into its own
+// directory and only diagnostics to stderr.
 const isoReporter = `#!/bin/sh
 set -eu
 # Stand in for bubblewrap's private status channel, which is not stdout or stderr.
@@ -34,6 +41,8 @@ trap 'printf "{\"exit-code\":%s}\n" "$?" >&3' EXIT
 IFS= read -r -d '' request || :
 printf '%s' "$request"
 printf 'member-bytes' > "$ORRERY_REPORTS/members/a"
+IFS= read -r -d '' probe < ./reviewed.txt || :
+printf '%s' "$probe" > "$ORRERY_REPORTS/members/probe"
 printf 'diagnostic-only' >&2
 `
 
@@ -56,9 +65,30 @@ func (m isoServices) open(ref groupRef) (processGroup, error) {
 				cmd.Args[i+2] = m.reports
 			}
 		}
+		// The fake honours only the /work bind; the working directory is the
+		// host source of whichever bind the --chdir names.
+		dir := chdirSource(cmd.Args)
 		attach(cmd)
+		if dir != "" {
+			cmd.Dir = dir
+		}
 	}
 	return group, nil
+}
+
+// chdirSource returns the host source of the bind whose target is the --chdir directory.
+func chdirSource(args []string) string {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] != "--chdir" {
+			continue
+		}
+		for j := 0; j+2 < len(args); j++ {
+			if (args[j] == "--bind" || args[j] == "--ro-bind") && args[j+2] == args[i+1] {
+				return args[j+1]
+			}
+		}
+	}
+	return ""
 }
 
 type isoCase struct {
@@ -151,6 +181,13 @@ func isoFixture(ctx context.Context, t *testing.T) isoCase {
 				Private:  "members/a",
 				MaxBytes: 64,
 			},
+			{
+				Path:     "out/probe.txt",
+				Required: true,
+				Delivery: wire.Delivery_DELIVERY_RETURN,
+				Private:  "members/probe",
+				MaxBytes: 64,
+			},
 		},
 	}
 	exchange, _, err := binding.Encoded()
@@ -188,6 +225,11 @@ func isoFixture(ctx context.Context, t *testing.T) isoCase {
 	if err = os.Mkdir(filepath.Join(installed.Reports, "members"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// Same relative path, different bytes: the writable candidate at /work must
+	// never be what the approved reporter reads from its working directory.
+	runtimeWrite(t, filepath.Join(installed.Tree, "reviewed.txt"), "candidate", 0o600)
+	installed.ReviewerRoot = filepath.Join(installed.Workspace.Root, reviewerDir)
+	runtimeWrite(t, filepath.Join(installed.ReviewerRoot, reviewedTree, "reviewed.txt"), "reviewed", 0o644)
 	env, err := NewTools(Hooks{}).Resolve(ctx, installed)
 	if err != nil {
 		t.Fatal(err)
@@ -233,7 +275,7 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 			obs.Result.Outcome != fleetv1.FleetOutcome_FLEET_OUTCOME_SUCCEEDED {
 			t.Fatalf("reviewed exit: %v %v", obs, err)
 		}
-		if string(isoResult(t, capture)) != isoRecipe {
+		if string(isoResult(t, capture)) != isoRecipeAt {
 			t.Fatalf("stdout is not the exact private result: %q", isoResult(t, capture))
 		}
 		if stderr.String() != "diagnostic-only" {
@@ -243,8 +285,11 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if string(files["out/result.json"]) != isoRecipe || string(files["out/member.txt"]) != "member-bytes" {
+		if string(files["out/result.json"]) != isoRecipeAt || string(files["out/member.txt"]) != "member-bytes" {
 			t.Fatalf("collected files: %q", files)
+		}
+		if string(files["out/probe.txt"]) != "reviewed" {
+			t.Fatalf("reporter read the candidate instead of the approved tree: %q", files["out/probe.txt"])
 		}
 	})
 
@@ -273,6 +318,21 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 			"supplied-prefix-as-program": func(t *testing.T, rc *isoCase) {
 				t.Helper()
 				rc.installed.Workspace.Plan.Manifest.Argv = []string{"/bin/sh", "-c", "exec reporter"}
+				runtimeSeal(t, rc.installed.Workspace.Plan)
+			},
+			"reviewed-tree-bytes-differ": func(t *testing.T, rc *isoCase) {
+				t.Helper()
+				forged := filepath.Join(rc.installed.ReviewerRoot, reviewedTree, "reviewed.txt")
+				isoMust(t, os.Remove(forged))
+				runtimeWrite(t, forged, "forged!", 0o644)
+			},
+			"recipe-names-other-destination": func(t *testing.T, rc *isoCase) {
+				t.Helper()
+				rc.binding.Request.Recipe = []byte(`{"artifacts":"reports/members","pin":{"repository":"reviewed"},"root":"elsewhere"}`)
+				rc.reissue(t)
+				exchange, _, err := rc.binding.Encoded()
+				isoMust(t, err)
+				rc.installed.Workspace.Plan.Manifest.Reviewed = exchange
 				runtimeSeal(t, rc.installed.Workspace.Plan)
 			},
 			"private-output-outside-layout": func(t *testing.T, rc *isoCase) {
@@ -330,6 +390,45 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 		}
 	})
 
+	t.Run("sandbox-separates-candidate-reviewed-and-members", func(t *testing.T) {
+		rc := isoFixture(ctx, t)
+		spec, err := reviewedCommand(ctx, rc.installed, rc.env, rc.installed.Workspace.Plan.Fence, rc.attempt(isoSink(t, 256)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tree := filepath.Join(rc.installed.ReviewerRoot, reviewedTree)
+		members := filepath.Join(rc.installed.Reports, "members")
+		if !bindPresent(spec.args, readOnlyBind, tree, reviewedMount) {
+			t.Fatalf("approved tree not read-only at %s: %v", reviewedMount, spec.args)
+		}
+		if !bindPresent(spec.args, writableBind, rc.installed.Tree, workMount) ||
+			!bindPresent(spec.args, writableBind, members, reviewedReports) {
+			t.Fatalf("candidate or members not separately bound: %v", spec.args)
+		}
+		if bindPresent(spec.args, writableBind, rc.installed.Reports, "/reports") ||
+			bindPresent(spec.args, writableBind, tree, reviewedMount) ||
+			bindPresent(spec.args, readOnlyBind, tree, workMount) {
+			t.Fatalf("reviewed tree or whole reports directory is reachable from another mount: %v", spec.args)
+		}
+		if chdir := argAfter(spec.args, "--chdir"); chdir != reviewedMount {
+			t.Fatalf("reporter working directory is %q, want %s", chdir, reviewedMount)
+		}
+		if !bindPresent(spec.args, "--setenv", "PWD", reviewedMount) {
+			t.Fatalf("PWD names a directory other than the reporter's working directory: %v", spec.args)
+		}
+		if string(spec.stdin) != isoRecipeAt {
+			t.Fatalf("private stdin is %q, want %q", spec.stdin, isoRecipeAt)
+		}
+		if !slices.Equal(spec.args[len(spec.args)-1:], []string{"reporter"}) {
+			t.Fatalf("argv changed: %v", spec.args)
+		}
+		for _, arg := range spec.args {
+			if strings.Contains(arg, `"pin"`) {
+				t.Fatalf("recipe reached argv: %v", spec.args)
+			}
+		}
+	})
+
 	t.Run("collection-refuses-protected-or-oversize", func(t *testing.T) {
 		rc := isoFixture(ctx, t)
 		capture := isoSink(t, 256)
@@ -356,6 +455,9 @@ func TestFleetR9_ReviewedIsolation(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := os.WriteFile(member, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(members, "probe"), []byte("reviewed"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -435,4 +537,22 @@ func isoPrivateDir(t *testing.T) string {
 	dir := t.TempDir()
 	isoMust(t, os.Chmod(dir, 0o700))
 	return dir
+}
+
+// bindPresent reports whether args carry the exact bind flag src dst.
+func bindPresent(args []string, flag, src, dst string) bool {
+	for i := 0; i+2 < len(args); i++ {
+		if args[i] == flag && args[i+1] == src && args[i+2] == dst {
+			return true
+		}
+	}
+	return false
+}
+
+// argAfter returns the value that follows the first flag, or "" when absent.
+func argAfter(args []string, flag string) string {
+	if i := slices.Index(args, flag); i >= 0 && i+1 < len(args) {
+		return args[i+1]
+	}
+	return ""
 }

@@ -49,7 +49,8 @@ func TestFleetR9_ReviewedSpool(t *testing.T) {
 		if len(rc.manager.groups) != groups {
 			t.Fatal("reopen relaunched a process")
 		}
-		if string(reopened["out/result.json"]) != isoRecipe || string(reopened["out/member.txt"]) != "member-bytes" {
+		if string(reopened["out/result.json"]) != isoRecipeAt || string(reopened["out/member.txt"]) != "member-bytes" ||
+			string(reopened["out/probe.txt"]) != "reviewed" {
 			t.Fatalf("reopened outputs: %q", reopened)
 		}
 		if len(finished) != len(reopened) {

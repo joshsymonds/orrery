@@ -21,6 +21,8 @@ const (
 	reviewedRequestFile = "request.json"
 	reviewedResult      = "result.json"
 	reviewedMembers     = "members"
+	// reviewedTree is the materialized approved source, read-only at the reporter's /reviewed.
+	reviewedTree = "tree"
 	// reviewedFileMode is the read-only mode of the installed reviewed source and request.
 	reviewedFileMode os.FileMode = 0o400
 	// permissionBits keeps the permission bits of a source file mode.
@@ -120,6 +122,32 @@ func (d *destination) installReviewed(material *reviewedMaterial) error {
 	if d.write(filepath.Join(reviewerDir, reviewedSourceFile), material.source, reviewedFileMode) != nil ||
 		d.write(filepath.Join(requestDir, reviewedRequestFile), material.request, reviewedFileMode) != nil {
 		return errSource
+	}
+	return d.installReviewedTree(material.source)
+}
+
+// installReviewedTree materializes the approved tree from its verified blobs,
+// so the reporter reads the reviewed bytes at /reviewed, never the candidate
+// tree that holds the same relative paths at /work.
+func (d *destination) installReviewedTree(source []byte) error {
+	var approved ReviewedSource
+	if json.Unmarshal(source, &approved) != nil {
+		return errSource
+	}
+	tree := filepath.Join(reviewerDir, reviewedTree)
+	if d.root.Mkdir(tree, sourceDirMode) != nil {
+		return errSource
+	}
+	for _, file := range approved.Files {
+		data, ok := d.blobs[file.SHA256]
+		if !ok || int64(len(data)) != file.SizeBytes {
+			return errSource
+		}
+		target := filepath.Join(tree, file.Path)
+		if d.root.MkdirAll(filepath.Dir(target), sourceDirMode) != nil ||
+			d.write(target, data, os.FileMode(file.Mode)) != nil {
+			return errSource
+		}
 	}
 	return nil
 }

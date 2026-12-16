@@ -323,7 +323,7 @@ func (r *ScopeRuntime) launch(
 	stdout := streams.Stdout
 	if reviewed != nil {
 		stdout = reviewed.Result
-		go func() { feedDone <- feedRecipe(feed, reviewed.Binding.Request.Recipe) }()
+		go func() { feedDone <- feedRecipe(feed, spec.stdin) }()
 	} else {
 		close(feedDone)
 	}

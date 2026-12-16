@@ -182,12 +182,14 @@ func TestFleetR9_ReviewedLaunch(t *testing.T) {
 		}
 		receipt, err := a.spool.Finish(ctx, rc.installed, obs)
 		isoMust(t, err)
-		if receipt.Stdout.GetSizeBytes() != 0 || len(receipt.Artifacts) != 2 {
+		if receipt.Stdout.GetSizeBytes() != 0 || len(receipt.Artifacts) != 3 {
 			t.Fatalf("receipt: %v", receipt)
 		}
 		for _, artifact := range receipt.Artifacts {
 			data := reviewedCollect(t, a.spool, a.owner.Scope, receipt, artifact.Evidence.Sha256)
-			want := map[string]string{"out/result.json": isoRecipe, "out/member.txt": "member-bytes"}[artifact.Output.GetPath()]
+			want := map[string]string{
+				"out/result.json": isoRecipeAt, "out/member.txt": "member-bytes", "out/probe.txt": "reviewed",
+			}[artifact.Output.GetPath()]
 			if string(data) != want {
 				t.Fatalf("collected %s: %q", artifact.Output.GetPath(), data)
 			}

@@ -3,6 +3,7 @@ package fleettransport
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -14,6 +15,13 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
+)
+
+const (
+	// reviewedMount is the approved source the reporter runs in. It is read-only.
+	reviewedMount = "/reviewed"
+	// reviewedReports is the member directory alone, never the whole reports tree.
+	reviewedReports = "/reports/members"
 )
 
 // reviewedAttempt is the approved local occurrence one supervised reviewed
@@ -94,6 +102,17 @@ func reviewedCommand(
 	if err := verifyReviewed(fence, installed, env, attempt); err != nil {
 		return sandboxCommand{}, err
 	}
+	if installed.ReviewerRoot == "" {
+		return sandboxCommand{}, errIsolation
+	}
+	tree := filepath.Join(installed.ReviewerRoot, reviewedTree)
+	if err := verifyReviewedTree(tree, attempt.Binding.Source.Files); err != nil {
+		return sandboxCommand{}, err
+	}
+	stdin, err := reviewedStdin(attempt.Binding.Request.Recipe)
+	if err != nil {
+		return sandboxCommand{}, err
+	}
 	members := filepath.Join(installed.Reports, installed.Reviewed.Members)
 	if err := os.Mkdir(members, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return sandboxCommand{}, errIsolation
@@ -105,7 +124,120 @@ func reviewedCommand(
 	if err != nil || len(entries) != 0 {
 		return sandboxCommand{}, errIsolation
 	}
-	return isolatedCommand(ctx, installed, env)
+	spec, err := buildIsolated(ctx, installed, env, &reviewedMounts{tree: tree, members: members})
+	if err != nil {
+		return sandboxCommand{}, err
+	}
+	spec.stdin = stdin
+	return spec, nil
+}
+
+// reviewedStdin translates the approved logical recipe into the absolute sandbox
+// paths the reporter requires. Each approved logical name translates only under
+// its own key; any other value is refused. The result is private stdin only.
+func reviewedStdin(recipe []byte) ([]byte, error) {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(recipe, &top) != nil {
+		return nil, ErrReviewed
+	}
+	var pin map[string]json.RawMessage
+	if json.Unmarshal(top["pin"], &pin) != nil {
+		return nil, ErrReviewed
+	}
+	if err := rewriteLogical(top, "root", "work", workMount); err != nil {
+		return nil, err
+	}
+	if err := rewriteLogical(top, "artifacts", "reports/members", reviewedReports); err != nil {
+		return nil, err
+	}
+	if err := rewriteLogical(pin, "repository", "reviewed", reviewedMount); err != nil {
+		return nil, err
+	}
+	pinned, err := json.Marshal(pin)
+	if err != nil {
+		return nil, ErrReviewed
+	}
+	top["pin"] = pinned
+	stdin, err := json.Marshal(top)
+	if err != nil {
+		return nil, ErrReviewed
+	}
+	return stdin, nil
+}
+
+// rewriteLogical replaces fields[key] with the destination path when it names
+// exactly the approved logical path, and refuses anything else.
+func rewriteLogical(fields map[string]json.RawMessage, key, logical, destination string) error {
+	var value string
+	if json.Unmarshal(fields[key], &value) != nil || value != logical {
+		return ErrReviewed
+	}
+	data, err := json.Marshal(destination)
+	if err != nil {
+		return ErrReviewed
+	}
+	fields[key] = data
+	return nil
+}
+
+// verifyReviewedTree requires the materialized approved tree to hold exactly the
+// approved files: the same paths, modes, sizes and digests, with no link, device
+// or extra entry. Only directories that lead to approved files may exist.
+func verifyReviewedTree(tree string, files []ReviewedFile) error {
+	if !physicalDirectory(tree) {
+		return errIsolation
+	}
+	expected := make(map[string]ReviewedFile, len(files))
+	dirs := map[string]bool{}
+	for _, file := range files {
+		expected[file.Path] = file
+		for dir := filepath.Dir(file.Path); dir != "." && !dirs[dir]; dir = filepath.Dir(dir) {
+			dirs[dir] = true
+		}
+	}
+	seen := 0
+	err := filepath.WalkDir(tree, func(name string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, relErr := filepath.Rel(tree, name)
+		if relErr != nil {
+			return relErr
+		}
+		if rel == "." {
+			return nil
+		}
+		if entry.IsDir() {
+			if dirs[rel] {
+				return nil
+			}
+			return ErrReviewed
+		}
+		file, ok := expected[rel]
+		if !ok {
+			return ErrReviewed
+		}
+		seen++
+		return matchReviewedFile(name, file)
+	})
+	if err != nil || seen != len(files) {
+		return ErrReviewed
+	}
+	return nil
+}
+
+// matchReviewedFile checks one materialized file against its approved bytes.
+func matchReviewedFile(name string, file ReviewedFile) error {
+	info, err := os.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != os.FileMode(file.Mode) ||
+		info.Size() != file.SizeBytes {
+		return ErrReviewed
+	}
+	data, err := os.ReadFile(name)
+	if err != nil || sourceHash(data) != file.SHA256 {
+		return ErrReviewed
+	}
+	return nil
 }
 
 // collectReviewed reads the approved members as exact bytes and returns the
