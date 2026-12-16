@@ -623,13 +623,6 @@ func (p *ProofPhysical) Launch(
 	return attempt, nil
 }
 
-// proofOpBound bounds each host op of a proof cleanup: the clear of the holder, and each removal of the checkout and of the
-// exchange. Each op has its own bound. An op whose host does not answer within it is unconfirmed, and the cleanup is not
-// recorded as done. It is fleetctl.OfflineAfter, the silence after which a host counts as offline. The live evidence has a
-// host acknowledging a clear in up to 42 s (24.3 s on average), past the 10 s clearTimeout, and no shorter existing bound
-// covers that.
-const proofOpBound = fleetctl.OfflineAfter
-
 // proofCleanup is what one reservation leaves on its capture host: the holder and the checkout. It is found from the
 // checkpoint, so cleanup needs no launched check.
 type proofCleanup struct {
@@ -639,82 +632,45 @@ type proofCleanup struct {
 	root        string
 	exchangeDir string
 	holder      string
-	// after is the timer seam each host op is bounded by, time.After when nil.
-	after func(time.Duration) <-chan time.Time
 }
 
 // run clears the holder, then removes the checkout and exchange. A holder that is still present keeps its checkout, so
-// removal waits for a clear that succeeded. The clear and each removal wait on ctx, the caller's, and each is bounded by
-// proofOpBound on its own.
+// removal waits for a clear that succeeded. The clear follows ctx, the caller's, and waits no longer than
+// fleetctl.OfflineAfter, the silence after which a host counts as offline. Both steps are idempotent, and the removal is
+// bounded by clearTimeout.
 func (c proofCleanup) run(ctx context.Context) error {
-	if err := c.clearHolder(ctx); err != nil {
-		return err
+	if c.holder != "" {
+		clearCtx, cancel := context.WithTimeout(ctx, fleetctl.OfflineAfter)
+		err := c.host.Clear(clearCtx, c.holder)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("enginehost: clear gate holder: %w", err)
+		}
 	}
 	return c.remove(ctx)
 }
 
-// clearHolder clears the holder, as gateClear does, but waits on the caller's ctx rather than a context of its own, so the
-// caller's cancellation reaches the host. An empty holder is left alone.
-func (c proofCleanup) clearHolder(ctx context.Context) error {
-	if c.holder == "" {
-		return nil
-	}
-	return c.op(ctx, func(op context.Context) error {
-		if err := c.host.Clear(op, c.holder); err != nil {
-			return fmt.Errorf("enginehost: clear gate holder: %w", err)
-		}
-		return nil
-	})
-}
-
-// remove removes the checkout, and then the exchange's reviewed worktree and the exchange, each under a bound of its own.
-// A removal that runs out of bound does not use up the next one's.
 func (c proofCleanup) remove(ctx context.Context) error {
 	c.turns.mu.Lock()
 	defer c.turns.mu.Unlock()
-	err := c.op(ctx, func(op context.Context) error {
-		return removeStepWorktree(op, c.host, c.repo, c.root)
-	})
+	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
+	defer cancel()
+	err := removeStepWorktree(clean, c.host, c.repo, c.root)
 	if c.exchangeDir != "" {
-		err = errors.Join(err, c.op(ctx, func(op context.Context) error {
-			return removeStepWorktree(op, c.host, c.repo, filepath.Join(c.exchangeDir, "reviewed"))
-		}))
-		err = errors.Join(err, c.op(ctx, func(op context.Context) error {
-			return c.host.RemoveAll(op, c.exchangeDir)
-		}))
+		err = errors.Join(err, removeExchange(clean, c.host, c.repo, c.exchangeDir))
 	}
 	return err
 }
 
-// op runs fn on a context that ends when ctx ends, or when proofOpBound has passed on the cleanup's timer, whichever is first.
-func (c proofCleanup) op(ctx context.Context, fn func(context.Context) error) error {
-	after := c.after
-	if after == nil {
-		after = time.After
-	}
-	op, cancel := context.WithCancel(ctx)
-	defer cancel()
-	timer := after(proofOpBound)
-	go func() {
-		select {
-		case <-timer:
-			cancel()
-		case <-op.Done():
-		}
-	}()
-	return fn(op)
-}
-
 func (check *physicalCheck) remove(ctx context.Context) error {
 	capture := check.capture
-	// A launch that failed is removed whatever ctx its caller has: each op stays bounded by proofOpBound.
 	return proofCleanup{
 		host:        capture.host,
 		turns:       capture.turns,
 		repo:        capture.row.Repository,
 		root:        check.root,
 		exchangeDir: check.exchangeDir,
-	}.remove(context.WithoutCancel(ctx))
+	}.remove(ctx)
 }
 
 func (p *ProofPhysical) forget(id string) {
