@@ -82,7 +82,10 @@ func TestFleetR9_ReviewedSpool(t *testing.T) {
 				isoMust(t, os.WriteFile(filepath.Join(dir, reviewedSinkFile), []byte("tampered-result!!!!"), 0o600))
 			},
 			"member-bytes-changed": func(t *testing.T, rc isoCase, _ string) {
-				isoMust(t, os.WriteFile(filepath.Join(rc.installed.Reports, "members", "a"), []byte("member-BYTES"), 0o600))
+				isoMust(
+					t,
+					os.WriteFile(filepath.Join(rc.installed.Reports, "members", "a"), []byte("member-BYTES"), 0o600),
+				)
 			},
 			"seal-removed": func(t *testing.T, _ isoCase, dir string) {
 				isoMust(t, os.Remove(filepath.Join(dir, reviewedSealFile)))

@@ -48,7 +48,9 @@ func bindingFixture(t *testing.T) bindingRig {
 		Version: ft.ReviewedVersion,
 		Source: ft.ReviewedSource{
 			Revision: commit,
-			Files:    []ft.ReviewedFile{{Path: "src/main.go", Mode: 0o644, SHA256: strings.Repeat("3", 64), SizeBytes: 21}},
+			Files: []ft.ReviewedFile{
+				{Path: "src/main.go", Mode: 0o644, SHA256: strings.Repeat("3", 64), SizeBytes: 21},
+			},
 		},
 		Candidate:  commit,
 		Proof:      3,
@@ -67,8 +69,20 @@ func bindingFixture(t *testing.T) bindingRig {
 			ClosureSHA256: strings.Repeat("6", 64),
 		},
 		Outputs: []ft.ReviewedOutput{
-			{Path: "report", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/report", MaxBytes: 128},
-			{Path: "dump", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "result.json", MaxBytes: 128},
+			{
+				Path:     "report",
+				Required: true,
+				Delivery: wire.Delivery_DELIVERY_RETURN,
+				Private:  "members/report",
+				MaxBytes: 128,
+			},
+			{
+				Path:     "dump",
+				Required: true,
+				Delivery: wire.Delivery_DELIVERY_RETURN,
+				Private:  "result.json",
+				MaxBytes: 128,
+			},
 		},
 	}
 	selection := fi.ReviewedSelection{Command: cmd, Binding: binding, Transfer: transfer}
@@ -200,8 +214,12 @@ func TestFleetR9_ReviewedBindingAuthority(t *testing.T) {
 			access.Reviewed != nil || access.Policy.Reviewed != nil {
 			t.Fatalf("binding granted permission without a verified projection: %v", err)
 		}
-		if access, err := apply(&fi.ReviewedApproval{Projection: rig.projected, Binding: rig.binding}, base); err == nil ||
-			access.Reviewed != nil || access.Policy.Reviewed != nil {
+		if access, err := apply(
+			&fi.ReviewedApproval{Projection: rig.projected, Binding: rig.binding},
+			base,
+		); err == nil ||
+			access.Reviewed != nil ||
+			access.Policy.Reviewed != nil {
 			t.Fatalf("binding granted permission without a verified transfer: %v", err)
 		}
 	})
@@ -238,8 +256,12 @@ func TestFleetR9_ReviewedBindingAuthority(t *testing.T) {
 		for name, mutate := range mutations {
 			tampered := tamperedCopy(rig.binding)
 			mutate(tampered)
-			access, err := apply(&fi.ReviewedApproval{Projection: rig.projected, Transfer: rig.transfer, Binding: tampered}, base)
-			if err == nil || access.Reviewed != nil || access.Policy.Reviewed != nil || access.Policy.ReviewedPermission != nil {
+			access, err := apply(
+				&fi.ReviewedApproval{Projection: rig.projected, Transfer: rig.transfer, Binding: tampered},
+				base,
+			)
+			if err == nil || access.Reviewed != nil || access.Policy.Reviewed != nil ||
+				access.Policy.ReviewedPermission != nil {
 				t.Fatalf("%s tamper accepted: %v", name, err)
 			}
 		}
