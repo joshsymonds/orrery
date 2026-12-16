@@ -490,6 +490,8 @@ const (
 type reviewedReturn struct {
 	result  []byte
 	members map[string][]byte
+	// records reports that the mapping approves the reviewed records stream, whose returned bytes hold every member's records.
+	records bool
 }
 
 // projectObservation reads the reviewed report and keeps what it reports. A managed return (one with returned files) is
@@ -628,6 +630,7 @@ func mapReviewedReturn(approved []fleettransport.ReviewedOutput, files map[strin
 	paths, privates, returnPaths := make(map[string]bool), make(map[string]bool), make(map[string]bool)
 	returned := &reviewedReturn{members: make(map[string][]byte)}
 	haveResult := false
+	approvedMembers := 0
 	for _, out := range approved {
 		if out.Path == "" || paths[out.Path] || privates[out.Private] {
 			return nil, ErrReviewedAuthority
@@ -641,6 +644,12 @@ func mapReviewedReturn(approved []fleettransport.ReviewedOutput, files map[strin
 			return nil, ErrReviewedAuthority
 		}
 		returnPaths[out.Path] = true
+		if isMember {
+			approvedMembers++
+		}
+		if out.Private == reviewedRecordsPrivate {
+			returned.records = true
+		}
 		data, present := files[out.Path]
 		if err := checkReturnedBytes(out, data, present); err != nil {
 			return nil, err
@@ -653,6 +662,10 @@ func mapReviewedReturn(approved []fleettransport.ReviewedOutput, files map[strin
 		}
 	}
 	if !haveResult {
+		return nil, ErrReviewedAuthority
+	}
+	// A records return's stream is its only approved member, so no other member may be approved beside it.
+	if returned.records && approvedMembers != 1 {
 		return nil, ErrReviewedAuthority
 	}
 	for path := range files {
@@ -772,8 +785,19 @@ func (check *physicalCheck) keepProjectOutputs(
 	returned *reviewedReturn,
 ) error {
 	exchange := check.spec.exchange
+	// A records return is unpacked and fully matched against the report before anything is retained.
+	var members map[string][]byte
+	if returned != nil {
+		members = returned.members
+		if returned.records {
+			var recordsErr error
+			if members, recordsErr = reviewedRecordsOutputs(report.Outputs, returned.members); recordsErr != nil {
+				return recordsErr
+			}
+		}
+	}
 	for _, out := range report.Outputs {
-		if out.Integrity == proofMissing && out.Sha256 == "" {
+		if reportOutputMissing(out) {
 			obs.Coverage.Gaps = append(obs.Coverage.Gaps, "missing artifact: "+out.Name)
 			continue
 		}
@@ -782,7 +806,7 @@ func (check *physicalCheck) keepProjectOutputs(
 			keepErr error
 		)
 		if returned != nil {
-			kept, keepErr = check.keepReturnedOutput(out, returned.members)
+			kept, keepErr = check.keepReturnedOutput(out, members)
 		} else {
 			kept, keepErr = check.capture.keepProjectFile(ctx, exchange.req.Artifacts, out.Name, out, nil)
 		}
