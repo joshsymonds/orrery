@@ -50,7 +50,22 @@ type projectExchange struct {
 	project ProjectRecipes
 	req     proof.RecipeRequest
 	recipe  proof.Recipe
+	// emptySelection is set when the measured manifest is a reporter's empty
+	// changed-paths basis. Its wire form carries one synthetic gap, which the
+	// verified report echoes and the observation must not count.
+	emptySelection bool
 }
+
+const (
+	// changedPathsInput names the reporter's selection row for the checkout diff.
+	changedPathsInput = "changed paths"
+	// syntheticSelectionGap is the exact gap SealRecipe gives that row when it has no identity.
+	syntheticSelectionGap = "selection_bases: changed paths"
+	// emptyChangedPaths identifies the measured empty diff in the engine's view.
+	emptyChangedPaths = "no changed paths"
+)
+
+var emptySHA256 = fmt.Sprintf("%x", sha256.Sum256(nil))
 
 func (project *ProjectRecipes) exchange(in proof.InputRequest) (projectExchange, error) {
 	var exchange projectExchange
@@ -90,7 +105,7 @@ func (project *ProjectRecipes) exchange(in proof.InputRequest) (projectExchange,
 		if len(req.Expected) == 0 {
 			return exchange, proof.ErrInvalid
 		}
-		return projectExchange{*project, req, recipe}, nil
+		return projectExchange{project: *project, req: req, recipe: recipe}, nil
 	}
 	return exchange, proof.ErrInvalid
 }
@@ -296,13 +311,16 @@ func (exchange *projectExchange) measure(ctx context.Context) (manifest *v1.Proo
 	}) || len(applied) != len(exchange.req.Manifest.RequestedOverlays) {
 		return nil, proof.ErrIntegrity
 	}
-	if selectErr := exchange.selection(result, tree); selectErr != nil {
+	actual, selectErr := exchange.selection(result, tree)
+	if selectErr != nil {
 		return nil, selectErr
 	}
+	// The request keeps the reporter's sealed wire form, which the runtime
+	// recheck compares exactly. Only the engine's own view may differ.
 	exchange.req.Recheck = exchange.req.Expected
 	exchange.req.Expected = result.Expected
 	exchange.req.Manifest = result.Manifest
-	return result.Manifest, nil
+	return actual, nil
 }
 
 func (exchange *projectExchange) prepare(ctx context.Context, host hostexec.Host, root, dir string) ([]string, error) {
@@ -379,7 +397,10 @@ func (exchange *projectExchange) decode(reader io.Reader) (proof.RecipeResult, e
 	return result, nil
 }
 
-func (exchange *projectExchange) selection(result proof.RecipeResult, tree string) error {
+// selection seals the reporter's manifest in place, as the wire form that the
+// request and the runtime recheck carry. It returns the manifest the engine
+// records and compares, which differs only for an unambiguous empty selection.
+func (exchange *projectExchange) selection(result proof.RecipeResult, tree string) (*v1.ProofRecord_Manifest, error) {
 	manifest := result.Manifest
 	if result.Observation != nil || manifest.GetTree() != tree || tree == "" ||
 		manifest.GetCoverage().GetBasis() != exchange.req.Base ||
@@ -390,15 +411,78 @@ func (exchange *projectExchange) selection(result proof.RecipeResult, tree strin
 			exchange.req.Manifest.RequestedOverlays,
 			func(a, b *v1.ProofRecord_Overlay) bool { return proto.Equal(a, b) },
 		) {
-		return proof.ErrIntegrity
+		return nil, proof.ErrIntegrity
 	}
 	if err := exchange.verifySelection(result); err != nil {
-		return err
+		return nil, err
 	}
+	// SealRecipe folds the reporter's own gaps into the sealed set, so whether
+	// the reporter reported any must be read before it runs.
+	reported := len(manifest.GetCoverage().GetGaps()) == 0
 	if err := proof.SealRecipe(manifest); err != nil {
-		return fmt.Errorf("seal recipe: %w", err)
+		return nil, fmt.Errorf("seal recipe: %w", err)
 	}
-	return nil
+	exchange.emptySelection = false
+	if canonical, ok := exchange.canonicalSelection(manifest, reported); ok {
+		exchange.emptySelection = true
+		return canonical, nil
+	}
+	return manifest, nil
+}
+
+// canonicalSelection gives the engine's view of a sealed wire manifest whose
+// only gap is the synthetic empty changed-paths row. The wire manifest is left
+// untouched. Any other gap, state or shape keeps the wire manifest as is.
+func (exchange *projectExchange) canonicalSelection(
+	wire *v1.ProofRecord_Manifest,
+	reported bool,
+) (*v1.ProofRecord_Manifest, bool) {
+	if !reported || exchange.req.Base != exchange.req.Candidate ||
+		len(wire.RequestedOverlays) > 0 || len(wire.ActualOverlays) > 0 ||
+		!slices.Equal(wire.GetCoverage().GetGaps(), []string{syntheticSelectionGap}) {
+		return nil, false
+	}
+	var rows []*v1.ProofRecord_Input
+	canonical := proto.CloneOf(wire)
+	for _, in := range canonical.SelectionBases {
+		if in.GetName() == changedPathsInput {
+			rows = append(rows, in)
+		}
+	}
+	if len(rows) != 1 {
+		return nil, false
+	}
+	row := rows[0]
+	if row.State != v1.ProofRecord_OUTCOME_SUCCEEDED || row.Identity != "" || row.Provenance == "" ||
+		row.Sha256 != emptySHA256 {
+		return nil, false
+	}
+	row.Identity = emptyChangedPaths
+	// InputGaps reports every non-succeeded row in every inventory, including
+	// unknown or contradictory observations, so this checks the whole view.
+	canonical.Coverage.Gaps = nil
+	if len(proof.InputGaps(canonical)) != 0 {
+		return nil, false
+	}
+	digest, err := proof.ManifestDigest(canonical)
+	if err != nil {
+		return nil, false
+	}
+	canonical.Digest = digest
+	return canonical, true
+}
+
+// reportedGaps keeps every gap in a verified report. Only for an empty
+// selection does it drop the one synthetic gap that the wire manifest echoes.
+func (exchange *projectExchange) reportedGaps(gaps []string) []string {
+	if !exchange.emptySelection {
+		return gaps
+	}
+	i := slices.Index(gaps, syntheticSelectionGap)
+	if i < 0 {
+		return gaps
+	}
+	return slices.Delete(slices.Clone(gaps), i, i+1)
 }
 
 // Check is the ProofRecipe passed to NewProofCoordinator alongside project as resolver.
@@ -485,7 +569,7 @@ func (check *physicalCheck) projectObservation(ctx context.Context, obs *v1.Proo
 	if exchange.measuredFailure(report) {
 		return nil
 	}
-	obs.Coverage.Gaps = append(obs.Coverage.Gaps, report.Coverage.Gaps...)
+	obs.Coverage.Gaps = append(obs.Coverage.Gaps, exchange.reportedGaps(report.Coverage.Gaps)...)
 	obs.Integrity = report.Integrity
 	// ExitCode belongs to the Warden process. The inner status stays in the report.
 	if report.GetExitCode() != 0 {
