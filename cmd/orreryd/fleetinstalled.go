@@ -47,6 +47,7 @@ type InstalledServices struct {
 }
 
 func (s InstalledServices) verify(ctx context.Context, commit string) (fleetinstall.Runtime, error) {
+	s = s.generation()
 	installed, err := s.Runtime.Verify(ctx, commit)
 	if err != nil {
 		return fleetinstall.Runtime{}, fmt.Errorf("verify deployed release: %w", err)
@@ -129,6 +130,7 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 	s.Work.operation = s.Runtime.DeploymentOperation
 	s.Work.Deployment = s.deployment
 	s.Work.Job = s.job
+	s.Work.Origin = s.origin
 	s.Work.Topology = s.topology
 	s.Work.Intent = fleettransport.ManagedIntent(s.PrivateRoot)
 	_, commit, err := s.deployment(ctx)
@@ -190,6 +192,7 @@ type FixedService struct {
 }
 
 func (s InstalledServices) topology(ctx context.Context, id string) ([]fleetinventory.Path, []PolicyEndpoint, error) {
+	s = s.generation()
 	paths, sites, err := s.Work.Topology(ctx, id)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read service topology: %w", err)
@@ -274,6 +277,7 @@ type InstallationRecords struct {
 }
 
 func (s InstalledServices) deployment(ctx context.Context) (fleetinstall.PolicyDeployment, string, error) {
+	s = s.generation()
 	var deployment fleetinstall.PolicyDeployment
 	release, err := s.Runtime.Release(ctx)
 	if err != nil || release.Commit == "" {
@@ -311,6 +315,7 @@ func (r InstallationRecords) evidence(
 }
 
 func (s InstalledServices) job(ctx context.Context, id string) (fleetinstall.Job, error) {
+	s = s.generation()
 	history, err := s.Work.Store.ReadFleetHistory(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) && s.proofApproval != nil {
 		if prepared := enginehost.ProofInventoryRequest(ctx, id); prepared != nil {
@@ -405,7 +410,7 @@ type installedExports struct {
 }
 
 func (e installedExports) open(ctx context.Context, binding fleet.Binding) (*fleetinstall.Exporter, error) {
-	service := e.service
+	service := e.service.generation()
 	if service.deployments != nil {
 		return nil, errTools
 	}
