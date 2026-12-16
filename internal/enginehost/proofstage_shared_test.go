@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -11,13 +12,17 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// setRecorder is the scheduler seam: it records every offered set and reserves nothing.
+// setRecorder is the scheduler seam: it records every offered set and reserves nothing. Offers
+// arrive concurrently, so the record is guarded.
 type setRecorder struct {
 	proof.UnavailableRuns
+	mu   sync.Mutex
 	sets []proof.MemberSet
 }
 
 func (r *setRecorder) Offer(_ context.Context, _ proof.RunAuthority, sets []proof.MemberSet) ([]proof.RunWork, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.sets = append(r.sets, sets...)
 	return make([]proof.RunWork, len(sets)), nil
 }
@@ -53,11 +58,11 @@ func cleanSharedMember(id, member string, p *proofReplay, manifest *v1.ProofReco
 	return StageMember{Set: set, Obligation: obligation, Expectation: exp}
 }
 
-// TestCleanSiblingsWithIdenticalManifestsShareOneExecution is the red test for duplicate execution:
-// two newly selected clean siblings with the same measured manifest and distinct members are offered
-// as two singleton executions, so the same manifest runs once per member.
-func TestCleanSiblingsWithIdenticalManifestsShareOneExecution(t *testing.T) {
-	t.Parallel()
+// driveSiblings drives two newly selected siblings, alpha and beta, whose measured manifests are first
+// and second. Each decides to run with its own reason. When unmeasuredFirst is set, alpha also has an
+// unresolved input and is no longer clean. It returns every set offered to the scheduler.
+func driveSiblings(t *testing.T, first, second *v1.ProofRecord_Manifest, unmeasuredFirst bool) *setRecorder {
+	t.Helper()
 	replay := newProofReplay()
 	probe := &inventoryProbe{stageProbe: &stageProbe{offers: map[string]proof.RunAuthority{}}}
 	probe.answerJSON = `{"status":"done","reason":"reviewed inventory","uncertainties":[],"choices":[` +
@@ -76,21 +81,13 @@ func TestCleanSiblingsWithIdenticalManifestsShareOneExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := proof.StageKey{Activation: activation, Stage: "sync"}
-	manifest := &v1.ProofRecord_Manifest{
-		Digest: "shared-digest",
-		Tree:   "shared-tree",
-		Coverage: &v1.ProofRecord_Coverage{
-			Kind:    "green",
-			Basis:   "base",
-			Members: []string{"alpha-member", "beta-member"},
-		},
+	alpha := cleanSharedMember("alpha", "alpha-member", replay, first)
+	if unmeasuredFirst {
+		alpha.Set.Inputs.Unknowns = []string{"unmeasured toolchain"}
 	}
 	in := StageInventory{
 		Binding: proof.StageBinding{Stage: key.Stage, Scope: proof.Scope{Phases: []string{"green"}}},
-		Members: []StageMember{
-			cleanSharedMember("alpha", "alpha-member", replay, manifest),
-			cleanSharedMember("beta", "beta-member", replay, manifest),
-		},
+		Members: []StageMember{alpha, cleanSharedMember("beta", "beta-member", replay, second)},
 	}
 	rec := &setRecorder{}
 	driver := ProofStageDriver{Runs: replay.host, Scheduler: rec}
@@ -101,11 +98,64 @@ func TestCleanSiblingsWithIdenticalManifestsShareOneExecution(t *testing.T) {
 	if out[0].Choice.GetReason() != "alpha reason" || out[1].Choice.GetReason() != "beta reason" {
 		t.Fatalf("siblings lost their own decisions: %v", out)
 	}
+	return rec
+}
+
+func sharedManifest(digest string) *v1.ProofRecord_Manifest {
+	return &v1.ProofRecord_Manifest{
+		Digest: digest,
+		Tree:   "shared-tree",
+		Coverage: &v1.ProofRecord_Coverage{
+			Kind:    "green",
+			Basis:   "base",
+			Members: []string{"alpha-member", "beta-member"},
+		},
+	}
+}
+
+// TestCleanSiblingsWithIdenticalManifestsShareOneExecution is the red test for duplicate execution:
+// two newly selected clean siblings with the same measured manifest and distinct members are offered
+// as two singleton executions, so the same manifest runs once per member.
+func TestCleanSiblingsWithIdenticalManifestsShareOneExecution(t *testing.T) {
+	t.Parallel()
+	manifest := sharedManifest("shared-digest")
+	rec := driveSiblings(t, manifest, manifest, false)
 	if len(rec.sets) != 1 {
 		t.Fatalf("want one shared execution for identical manifests, got %d offers", len(rec.sets))
 	}
 	ex := rec.sets[0].Execution
 	if len(ex.GetMembers()) != 2 || len(ex.GetConsumers()) != 2 {
 		t.Fatalf("shared execution must carry both members and both consumers: %v", ex)
+	}
+}
+
+// TestCleanSiblingsWithDifferentManifestsStaySeparate guards the other side: siblings that measured
+// different manifests have nothing to share, so each keeps its own execution.
+func TestCleanSiblingsWithDifferentManifestsStaySeparate(t *testing.T) {
+	t.Parallel()
+	rec := driveSiblings(t, sharedManifest("alpha-digest"), sharedManifest("beta-digest"), false)
+	if len(rec.sets) != 2 {
+		t.Fatalf("want separate executions for different manifests, got %d offers", len(rec.sets))
+	}
+	for _, set := range rec.sets {
+		if len(set.Execution.GetMembers()) != 1 || len(set.Execution.GetConsumers()) != 1 {
+			t.Fatalf("separate execution must carry one member and one consumer: %v", set.Execution)
+		}
+	}
+}
+
+// TestUnmeasuredSiblingNeverJoinsACleanExecution guards the clean gate: an unmeasured sibling runs
+// alone even when it comes first and shares its manifest with a clean sibling that follows it.
+func TestUnmeasuredSiblingNeverJoinsACleanExecution(t *testing.T) {
+	t.Parallel()
+	manifest := sharedManifest("shared-digest")
+	rec := driveSiblings(t, manifest, manifest, true)
+	if len(rec.sets) != 2 {
+		t.Fatalf("want the unmeasured sibling alone, got %d offers", len(rec.sets))
+	}
+	for _, set := range rec.sets {
+		if len(set.Execution.GetMembers()) != 1 || len(set.Execution.GetConsumers()) != 1 {
+			t.Fatalf("unmeasured sibling must not share an execution: %v", set.Execution)
+		}
 	}
 }
