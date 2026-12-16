@@ -355,3 +355,29 @@ func TestFleetR1_ExplainRefusals(t *testing.T) {
 	}
 	t.Log("canaries intact: zero execution, mutation or fallback; no store or linked declaration created")
 }
+
+// The launcher's premeasurement query is its own subcommand. A refused request
+// reaches the strict handler and writes nothing, so the controller reads no key.
+func TestFleetLauncherPremeasureQueryIsStrict(t *testing.T) {
+	xdg := t.TempDir()
+	if err := os.Chmod(xdg, 0700); err != nil {
+		t.Fatal(err)
+	}
+	getenv := func(k string) string {
+		if k == "XDG_STATE_HOME" {
+			return xdg
+		}
+		return ""
+	}
+	var out bytes.Buffer
+	err := fleetCommand(t.Context(), []string{"launcher-premeasure-pin", `{"Slot":"slot"}`}, &out, getenv)
+	if err == nil || !strings.Contains(err.Error(), "launcher premeasure pin") {
+		t.Fatalf("incomplete premeasure request err = %v, want the premeasure query refusal", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("refused premeasure query wrote %q", out.String())
+	}
+	if err := fleetCommand(t.Context(), []string{"launcher-premeasure-pin"}, &out, getenv); err == nil {
+		t.Fatal("premeasure query accepted no request")
+	}
+}
