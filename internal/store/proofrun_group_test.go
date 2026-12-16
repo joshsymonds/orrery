@@ -50,16 +50,37 @@ type gateStage struct {
 
 func newGateStage(t *testing.T) *gateStage {
 	t.Helper()
+	return newStage(t, false)
+}
+
+// newPlainGateStage is the same stage with no task: its spec binds no task and its receivers carry none, so they are
+// two plain receivers of one stage invocation, each still claiming R7 and witnessing its own member.
+func newPlainGateStage(t *testing.T) *gateStage {
+	t.Helper()
+	return newStage(t, true)
+}
+
+func newStage(t *testing.T, plain bool) *gateStage {
+	t.Helper()
 	ctx := t.Context()
 	f, auth, spec, binding := phaseStageFixture(t, "integration", evidence.PhaseGreen, gatePins{})
 	proofExec(t, f.store, "INSERT INTO epic_task_contributes VALUES (?,1,1,'R7')", spec.Change)
+	if plain {
+		// A plain stage runs on a live node, as an integration does, not on a task's try.
+		spec.Task, spec.Slot, spec.TaskVersion, spec.Try = "", nil, 0, 0
+		spec.Node, spec.Attempt, spec.Round, spec.Generation, spec.Provisional = "merge", 2, 3, 4, true
+		spec.Candidate = "composition"
+		f.scope.Candidate = spec.Candidate
+		proofExec(t, f.store, `INSERT INTO epic_node_runs(epic,path,id,node,kind,state,attempt,round,mark,revision)
+ VALUES (?,'merge','id','integrate','merge','running',2,3,4,?)`, spec.Change, spec.Candidate)
+	}
 	key, err := f.store.PrepareStage(ctx, auth, spec, binding)
 	if err != nil {
 		t.Fatal(err)
 	}
 	auth.Access.Stage, auth.Isolation = key, spec.Repository
 	gate := func(slot uint32, obligation, expectation string) *proofConsumer {
-		return &proofConsumer{
+		c := &proofConsumer{
 			Scope:       f.scope,
 			Task:        spec.Task,
 			TaskVersion: 1,
@@ -71,6 +92,10 @@ func newGateStage(t *testing.T) *gateStage {
 			Phase:       "green",
 			ConsumerId:  key.Key() + "/" + obligation,
 		}
+		if plain {
+			c.Task, c.TaskVersion, c.TaskTry = "", 0, 0
+		}
+		return c
 	}
 	recipe := f.pin.Effective.Recipes[0]
 	m := &v1.ProofRecord_Manifest{
@@ -90,6 +115,11 @@ func newGateStage(t *testing.T) *gateStage {
 		review: gate(0, "review", "reviewed"),
 		m:      m,
 	}
+}
+
+// groupID names a grouped execution of this stage invocation as the engine does: the stage key, then "/group/".
+func (g *gateStage) groupID() string {
+	return g.auth.Access.Stage.Key() + "/group/group"
 }
 
 func (g *gateStage) next(t *testing.T) int64 {
@@ -158,7 +188,7 @@ func (g *gateStage) reserve(
 
 func (g *gateStage) grouped(t *testing.T) (proof.RunEvent, proof.Reservation, error) {
 	t.Helper()
-	return g.reserve(t, "group", g.auth, g.manual, []*proofConsumer{g.manual, g.review}, []string{"docs", "notes"})
+	return g.reserve(t, g.groupID(), g.auth, g.manual, []*proofConsumer{g.manual, g.review}, []string{"docs", "notes"})
 }
 
 func (g *gateStage) single(t *testing.T, consumer *proofConsumer, member string) (proof.Reservation, error) {
@@ -234,7 +264,14 @@ func wantBindings(t *testing.T, got map[string][]string, want map[string][]strin
 // Each task gate in one shared execution binds only to its own witness member.
 func TestGroupedTaskGateBindsOwnWitness(t *testing.T) {
 	g := newGateStage(t)
-	event, set := g.set(t, "group", g.auth, g.manual, []*proofConsumer{g.manual, g.review}, []string{"docs", "notes"})
+	event, set := g.set(
+		t,
+		g.groupID(),
+		g.auth,
+		g.manual,
+		[]*proofConsumer{g.manual, g.review},
+		[]string{"docs", "notes"},
+	)
 	res, err := g.runs.ReserveOrJoin(t.Context(), event, set)
 	if err != nil || !res.Created {
 		t.Fatalf("grouped reservation %+v: %v", res, err)
@@ -275,7 +312,7 @@ func TestGroupedTaskGateRejectsOverlap(t *testing.T) {
 		g := newGateStage(t)
 		event, set := g.set(
 			t,
-			"group",
+			g.groupID(),
 			g.auth,
 			g.manual,
 			[]*proofConsumer{g.manual, g.review},
@@ -300,7 +337,7 @@ func TestGroupedTaskGateRejectsOverlap(t *testing.T) {
 		fresh.Fresh, fresh.FreshnessID = true, "invocation"
 		_, _, err := g.reserve(
 			t,
-			"group",
+			g.groupID(),
 			fresh,
 			g.manual,
 			[]*proofConsumer{g.manual, g.review},
@@ -353,7 +390,14 @@ func TestGroupedTaskGateOverlapIgnoresDetachedAndOtherStages(t *testing.T) {
 // After restart a grouped run recovers with each receiver owning only its own witness member.
 func TestGroupedTaskGateRestoresIndependentReceivers(t *testing.T) {
 	g := newGateStage(t)
-	event, set := g.set(t, "group", g.auth, g.manual, []*proofConsumer{g.manual, g.review}, []string{"docs", "notes"})
+	event, set := g.set(
+		t,
+		g.groupID(),
+		g.auth,
+		g.manual,
+		[]*proofConsumer{g.manual, g.review},
+		[]string{"docs", "notes"},
+	)
 	res, err := g.runs.ReserveOrJoin(t.Context(), event, set)
 	if err != nil || !res.Created {
 		t.Fatalf("grouped reservation %+v: %v", res, err)
