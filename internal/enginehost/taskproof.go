@@ -196,7 +196,7 @@ func (s ProofStages) RequireTaskProof(ctx context.Context, req TaskProofRequest,
 	if err != nil && !collectBaselineRefusals(err, key, &refusals) {
 		return "", fmt.Errorf("prepare %s: %w", req.Stage, err)
 	}
-	if key.Activation != activation || key.Gate != req.Gate || key.Stage != req.Stage {
+	if key != (proof.StageKey{Activation: activation, Gate: req.Gate, Stage: req.Stage}) {
 		return "", proof.ErrStale
 	}
 	rows, err := s.InspectDelivery(ctx, plan.Authority, activation)
