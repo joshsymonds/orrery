@@ -1001,6 +1001,9 @@ func (c *gateCourse) gateAttempt(ctx context.Context, pools PoolCommands) (gateR
 	// A physical proof on the managed transport is refused before it starts or dispatches, unless bind checkpointed the
 	// attempt this grant holds. Dispatch below is the only launch there, and it skips gateHeld's fenceGateLaunch.
 	if c.managedTransport() {
+		if err = c.checkpointManaged(ctx, held, plan, run); err != nil {
+			return gateResult{}, nil, errors.Join(err, call.release())
+		}
 		if err = proofUnbound(run, held.Fleet); err != nil {
 			return gateResult{}, nil, errors.Join(err, call.release())
 		}
@@ -1120,6 +1123,20 @@ func fenceGateLaunch(
 	return env, nil
 }
 
+// gateLaunchEnviron is the environment the gate launches under on held's place, for reservation: its run environment and
+// report, its execution scope, and the holder the reservation names. It starts nothing, so a checkpoint can read the same
+// environment a launch would take.
+func gateLaunchEnviron(run gateRun, held grants.Grant, plan gatePlan, reservation *grants.Reservation) []string {
+	runInfo := filepath.Join(plan.dir, gateRunInfoName)
+	pulse := hostexec.PulseFilePath(plan.dir)
+	env := gateReportEnviron(gateEnviron(run.Environ, run.Base, runInfo, pulse), plan.report)
+	env = executionEnviron(env, run.Scope, held.Placed)
+	if reservation != nil {
+		env = append(env, GateHolderIDEnv+"="+reservation.Use.Attempt.HolderID)
+	}
+	return env
+}
+
 // gateHeld launches the gate under its holder on plan's Host, in plan's directory, for the grant held, and waits for the
 // gate to end. It ends the grant as the gate's outcome requires. A detach returns with the gate left running under its
 // holder.
@@ -1141,10 +1158,7 @@ func gateHeld(
 	})
 	defer stopLaunch()
 	plan.started = run.Ledger.clock()
-	runInfo := filepath.Join(plan.dir, gateRunInfoName)
-	pulse := hostexec.PulseFilePath(plan.dir)
-	env := gateReportEnviron(gateEnviron(run.Environ, run.Base, runInfo, pulse), plan.report)
-	env = executionEnviron(env, run.Scope, held.Placed)
+	env := gateLaunchEnviron(run, held, plan, reservation)
 	if reservation != nil {
 		if err := reservation.BeforeStart(ctx); err != nil {
 			return gateResult{}, nil, failedFleetStart(call, err)
@@ -1152,7 +1166,6 @@ func gateHeld(
 		if err := gateGrantGone(ctx, call); err != nil {
 			return gateResult{}, nil, errors.Join(err, call.release())
 		}
-		env = append(env, GateHolderIDEnv+"="+reservation.Use.Attempt.HolderID)
 	}
 	env, err := fenceGateLaunch(ctx, held, reservation, plan, &run, env)
 	if err != nil {
