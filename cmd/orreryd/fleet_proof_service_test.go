@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -210,6 +211,7 @@ func (l *proofLab) installSpot(t *testing.T) {
 
 func newProofLab(t *testing.T) *proofLab {
 	t.Helper()
+	isolateTempRoot(t)
 	h := productionFixture(t)
 	l := &proofLab{
 		productionHome: h,
@@ -1085,4 +1087,59 @@ func (l *proofLab) publish(
 		local.Ref.Sha256,
 		proofHash(data),
 	)
+}
+
+// A git checkout among the ancestors of the state path makes the installation
+// refuse the path by design. A stray .git in the shared temp directory is an
+// environment fault, so the lab must not depend on it. Without that isolation
+// the proof is unavailable on whichever run finds the stray entry.
+func TestFleetR12_ProofLabIgnoresStrayGitInTempRoot(t *testing.T) {
+	// os.MkdirTemp, not t.TempDir: the testing package fixes a test's temp base on its first call,
+	// so that call must come after the lab has chosen its root.
+	poisoned, err := os.MkdirTemp("", "orrery-proof-poison-")
+	proofCheck(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(poisoned) })
+	proofCheck(t, os.Mkdir(filepath.Join(poisoned, ".git"), 0700))
+	t.Setenv("TMPDIR", poisoned)
+	l := newProofLab(t)
+	out, err := productionController(t.Context(), l.state, l.connections, l.executable)
+	out = awaitControllerSettled(t, out)
+	proofCheck(t, err)
+	if out.Proof == nil {
+		t.Fatal(out.Unavailable)
+	}
+}
+
+// isolateTempRoot points the fixture's temp root at a directory no ancestor of
+// which is a git checkout. The installation refuses such an ancestor by design,
+// so the shared temp directory must not decide whether the lab can install.
+func isolateTempRoot(t *testing.T) {
+	t.Helper()
+	if !gitAncestor(os.TempDir()) {
+		return
+	}
+	home, err := os.UserHomeDir()
+	proofCheck(t, err)
+	dir, err := os.MkdirTemp(home, ".orrery-proof-lab-")
+	proofCheck(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	if gitAncestor(dir) {
+		t.Fatal("no temp root outside a git checkout for the proof lab")
+	}
+	t.Setenv("TMPDIR", dir)
+}
+
+// gitAncestor reports whether dir or one of its ancestors holds a .git entry.
+// Any entry, or a lookup that is not a plain absence, counts.
+func gitAncestor(dir string) bool {
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); !errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
 }
