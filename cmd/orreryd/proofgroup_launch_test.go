@@ -344,8 +344,9 @@ func groupOwners(work proof.RunWork) []string {
 }
 
 // assertOneGroupLaunch offers due to the stage's driver and checks the one physical launch it makes. The launch must
-// carry every member, stop at the controlled observation and save one consumer per member. label names the stage in
-// the launch-count message.
+// carry every member, stop at the controlled observation and save one consumer per member. It then settles that launch
+// with one resume, checks each member's own verdict, and checks that a repeated binding of settled members launches
+// nothing. label names the stage in the launch-count message.
 func assertOneGroupLaunch(t *testing.T, s *groupStage, label string, due []string) {
 	t.Helper()
 	ctx := t.Context()
@@ -370,18 +371,6 @@ func assertOneGroupLaunch(t *testing.T, s *groupStage, label string, due []strin
 	if owners := groupOwners(work); !slices.Equal(owners, due) {
 		t.Fatalf("saved consumers %v, want one per member %v", owners, due)
 	}
-}
-
-// TestWholeLintAndSocketsShareOneLaunch measures whole-lint and whole-sockets of one reviewed recipe on the same clean
-// manifest. The group must reach one physical launch that carries both members, file one verdict for each, and launch
-// nothing again on a repeated binding. Today each member is offered alone, so each gets its own reservation and launch.
-func TestWholeLintAndSocketsShareOneLaunch(t *testing.T) {
-	ctx := t.Context()
-	s := newGroupStage(t)
-	due := groupObligations()
-
-	assertOneGroupLaunch(t, s, "reviewed group", due)
-
 	// The controlled run now reports. One resume settles the launch; each member then carries its own verdict.
 	s.placement.finish = true
 	if err := s.runs.Resume(ctx, s.a); err != nil {
@@ -418,6 +407,14 @@ func TestWholeLintAndSocketsShareOneLaunch(t *testing.T) {
 	if got := s.placement.launches.Load(); got != 1 {
 		t.Fatalf("repeated binding launched again: %d launches", got)
 	}
+}
+
+// TestWholeLintAndSocketsShareOneLaunch measures whole-lint and whole-sockets of one reviewed recipe on the same clean
+// manifest. The group must reach one physical launch that carries both members, file one verdict for each, and launch
+// nothing again on a repeated binding.
+func TestWholeLintAndSocketsShareOneLaunch(t *testing.T) {
+	s := newGroupStage(t)
+	assertOneGroupLaunch(t, s, "reviewed group", groupObligations())
 }
 
 // newIntegrationGroupStage prepares the non-task integration stage of one activation: the reviewed policy's
@@ -478,46 +475,8 @@ func newIntegrationGroupStage(t *testing.T) *groupStage {
 // siblings of the reviewed "integration" stage, which has no gate and no task, measure the same manifest. The stage must
 // reach one physical launch that carries both members, settle that launch with one resume, and file one verdict for each.
 func TestIntegrationSiblingsShareOneLaunch(t *testing.T) {
-	ctx := t.Context()
 	s := newIntegrationGroupStage(t)
-	due := groupObligations()
-
-	assertOneGroupLaunch(t, s, "integration group", due)
-
-	s.placement.finish = true
-	if err := s.runs.Resume(ctx, s.a); err != nil {
-		t.Fatalf("settle the grouped launch: %v", err)
-	}
-	if got := s.placement.launches.Load(); got != 1 {
-		t.Fatalf("settling the launch started another: %d launches", got)
-	}
-	rows, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
-	if err != nil {
-		t.Fatalf("inspect: %v", err)
-	}
-	verdicts := make(map[string]string, len(due))
-	for _, ob := range due {
-		progress := groupRow(rows, ob)
-		if progress == nil || !progress.Resolved() {
-			t.Fatalf("%s is not resolved: %+v", ob, progress)
-		}
-		assertion := progress.Verdicts.GetAssertion()
-		if assertion.GetOutcome() != v1.ProofRecord_OUTCOME_SUCCEEDED ||
-			!slices.Equal(assertion.GetMembers(), []string{ob}) {
-			t.Fatalf("%s verdict %v, want its own success", ob, assertion)
-		}
-		verdicts[ob] = progress.VerdictID
-	}
-	if verdicts[due[0]] == verdicts[due[1]] {
-		t.Fatalf("both members share verdict %q", verdicts[due[0]])
-	}
-
-	if err = s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, rows); err != nil {
-		t.Fatalf("repeated binding of settled members: %v", err)
-	}
-	if got := s.placement.launches.Load(); got != 1 {
-		t.Fatalf("repeated binding launched again: %d launches", got)
-	}
+	assertOneGroupLaunch(t, s, "integration group", groupObligations())
 }
 
 func groupRow(rows []proof.StageProgress, obligation string) *proof.StageProgress {
