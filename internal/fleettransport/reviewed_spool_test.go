@@ -34,7 +34,7 @@ func TestFleetR9_ReviewedSpool(t *testing.T) {
 		if _, err = rc.runner.Wait(ctx, scope); err != nil {
 			t.Fatal(err)
 		}
-		finished, err := finishReviewed(rc.installed, rc.binding, sink)
+		finished, err := finishReviewed(rc.installed, rc.binding, sink, isoPolicySecrets)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -42,7 +42,7 @@ func TestFleetR9_ReviewedSpool(t *testing.T) {
 			t.Fatal(err)
 		}
 		groups := len(rc.manager.groups)
-		reopened, err := reopenReviewed(rc.installed, rc.binding, dir)
+		reopened, err := reopenReviewed(rc.installed, rc.binding, dir, isoPolicySecrets)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +70,7 @@ func TestFleetR9_ReviewedSpool(t *testing.T) {
 		if err = sink.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = reopenReviewed(rc.installed, rc.binding, dir); err == nil {
+		if _, err = reopenReviewed(rc.installed, rc.binding, dir, isoPolicySecrets); err == nil {
 			t.Fatal("unsealed result was returned")
 		}
 	})
@@ -93,7 +93,7 @@ func TestFleetR9_ReviewedSpool(t *testing.T) {
 				dir, sink := isoFinishedSink(ctx, t, rc)
 				isoMust(t, sink.Close())
 				mutate(t, rc, dir)
-				if _, err := reopenReviewed(rc.installed, rc.binding, dir); err == nil {
+				if _, err := reopenReviewed(rc.installed, rc.binding, dir, isoPolicySecrets); err == nil {
 					t.Fatal("tampered sealed output was returned")
 				}
 			})
@@ -153,7 +153,7 @@ func isoFinishedSink(ctx context.Context, t *testing.T, rc isoCase) (string, *re
 	if _, err = rc.runner.Wait(ctx, scope); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = finishReviewed(rc.installed, rc.binding, sink); err != nil {
+	if _, err = finishReviewed(rc.installed, rc.binding, sink, isoPolicySecrets); err != nil {
 		t.Fatal(err)
 	}
 	return dir, sink

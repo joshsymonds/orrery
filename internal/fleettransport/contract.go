@@ -162,6 +162,10 @@ type Policy struct {
 	SiteInputs  map[string]LocalInput // opaque ID -> private origin binding
 	Devices     map[string][]string   // selected device incarnation -> local device nodes
 	Redactions  [][]byte
+	// Reviewed is the approved binding of this attempt; nil means ordinary work.
+	Reviewed *ReviewedBinding
+	// ReviewedPermission must match Reviewed independently of the manifest.
+	ReviewedPermission *ReviewedPermission
 }
 
 // LocalInput maps a protected local file to an approved in-sandbox target.
