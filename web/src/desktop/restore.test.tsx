@@ -162,6 +162,7 @@ test("DesktopRestore drafts and anchors", async t => {
   const item = reader.querySelector<HTMLElement>("[data-entry]")!;
   assert.ok(item, reader.innerHTML);
   Object.defineProperty(reader, "scrollHeight", { value: 1500 });
+  reader.scrollTop = 23;
   item.getBoundingClientRect = () => new window.DOMRect(0, -23, 100, 90);
   act(() => { reader.dispatchEvent(new Event("scroll")); });
   assert.deepEqual(tabs[0].panes[0].anchor, { entry: item.dataset.entry, offset: -23 });

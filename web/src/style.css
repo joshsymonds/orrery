@@ -882,8 +882,8 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
 .reader .line > .more { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--o-ink-4); }
 .reader .line > .end { flex: none; margin-left: auto; color: var(--o-ink-3); }
 /* A tool line's counts: the lines its call added and removed, +N in the ok tone and −N in the bad tone, as the facts draw them. */
-.reader .line > .more .plus { color: var(--o-role-ok); }
-.reader .line > .more .minus { color: var(--o-role-bad); }
+.reader .line > .more .plus, .reader .changes .plus { color: var(--o-role-ok); }
+.reader .line > .more .minus, .reader .changes .minus { color: var(--o-role-bad); }
 .reader button.line {
   width: 100%; min-height: var(--o-space-24); margin: 0; border-top: 0; border-right: 0; border-bottom: 0;
   background: none; text-align: left; cursor: pointer; appearance: none; -webkit-appearance: none;
@@ -1024,7 +1024,14 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
 }
 .reader .call .in.invocation { white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
 .reader .call:has(.invocation) { height: auto; align-items: baseline; }
-.reader .result.err { color: var(--o-role-bad); }
+.reader .opened.result {
+  --result: var(--o-role-ok);
+  --result-fill: var(--o-role-ok-fill);
+  border-inline-start: var(--o-size-rail) solid var(--result);
+  background: linear-gradient(var(--result-fill), var(--result-fill)), var(--o-surface-well);
+  color: var(--o-ink-1);
+}
+.reader .result.err { --result: var(--o-role-bad); --result-fill: var(--o-role-bad-fill); }
 .reader .notice { font: var(--o-type-small); color: var(--o-ink-3); white-space: pre-wrap; overflow-wrap: anywhere; }
 .reader .notice-kind { flex: none; margin-right: var(--o-space-8); font: var(--o-type-label); letter-spacing: var(--o-type-label-tracking); text-transform: uppercase; color: var(--o-ink-3); }
 .reader .notice.err .notice-kind { color: var(--o-role-bad); }
@@ -1045,10 +1052,57 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
    failed, yellow for one still running, grey for one with no result that is not running. */
 .reader .fold .trail { display: inline-flex; flex: none; align-items: center; gap: var(--o-space-4); margin-left: auto; }
 .reader .fold .dot { width: var(--o-size-dot); height: var(--o-size-dot); border-radius: var(--o-radius-round); }
-.reader .fold .dot.ok { background: var(--o-line-glyph); }
+.reader .fold .dot.ok { background: var(--o-role-ok); }
 .reader .fold .dot.failed { background: var(--o-role-bad); }
 .reader .fold .dot.running { background: var(--o-role-live); }
 .reader .fold .dot.none { background: var(--o-ink-3); }
+/* The action title is the agent's. Counts and clocks are recorded facts. */
+/* The rail summarizes the calls, while each result keeps its own status. */
+.reader .line.run { container-type: inline-size; }
+.reader .run[data-outcome="live"] { --outcome: var(--o-role-live); --outcome-fill: var(--o-role-live-fill); }
+.reader .run[data-outcome="ok"] { --outcome: var(--o-role-ok); --outcome-fill: var(--o-role-ok-fill); }
+.reader .run[data-outcome="flagged"] { --outcome: var(--o-role-attention); --outcome-fill: var(--o-role-attention-fill); }
+.reader .line.run[data-outcome] {
+  border-left-color: var(--outcome);
+  background: linear-gradient(to right, var(--outcome-fill), transparent 75%);
+}
+.reader .run[data-outcome] > .fold.calls::before { color: var(--outcome); }
+.reader .tool-ok, .reader .tool-ok ~ .activity-time { color: var(--o-role-ok); }
+.reader .call .fail ~ .activity-time { color: var(--o-role-bad); }
+.reader .call .tool-ok { align-self: center; }
+.reader .run .fold.calls .flagged {
+  padding: 0 var(--o-space-4); border-radius: var(--o-radius-1);
+  background: var(--o-role-attention-fill); color: var(--o-role-attention);
+}
+.reader .changes { display: inline-flex; gap: var(--o-space-4); }
+.reader .fold.calls { flex-wrap: wrap; row-gap: var(--o-space-2); }
+.reader .fold.calls[aria-expanded="true"]::before { content: "▾"; }
+.reader .fold.calls b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--o-ink-1); }
+.reader .fold.calls .names { flex: 1 1 6ch; color: var(--o-ink-3); }
+.reader .fold.calls .changes, .reader .flagged, .reader .activity-time {
+  flex: none; color: var(--o-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.reader .fold.earlier { color: var(--o-ink-3); margin-left: var(--o-space-8); width: auto; }
+.reader .fold.earlier::before { content: "▸"; }
+.reader .run .call .in { flex: 1 1 auto; }
+.reader .run .call b { min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 36rem) {
+  .reader .fold.calls { padding-left: var(--o-space-8); padding-right: var(--o-space-8); }
+  .reader .fold.calls b { flex-basis: calc(100% - var(--o-space-24)); white-space: normal; overflow-wrap: anywhere; }
+  .reader .fold.calls .names { margin-left: var(--o-space-16); flex-basis: auto; }
+  .reader .run .call { gap: var(--o-space-4); padding-left: var(--o-space-8); padding-right: var(--o-space-8); }
+}
+.reader .run .call .more { flex: none; }
+.reader .run .call.running .in { color: var(--o-ink-1); }
+.reader .run .running .activity-time { color: var(--o-role-live); }
+.reader .run .running-mark { color: var(--o-role-live); }
+.reader .run .call.running .running-mark {
+  width: var(--o-size-dot); height: var(--o-size-dot); overflow: hidden;
+  background: currentColor; border-radius: var(--o-radius-round);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reader .run .call.running .running-mark { animation: pulse var(--o-loop-pulse) ease-in-out infinite; }
+}
 /* A step end's chip is the chip's neutral base with its tone: ok for a done or returned end, quiet for a stopped one, bad
    (the base .chip.bad) for the rest. */
 .reader .chip.ok { color: var(--o-role-ok); background: var(--o-role-ok-fill); }

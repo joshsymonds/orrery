@@ -33,6 +33,7 @@ export interface HeadProps {
   fold: Fold;
   narrow: boolean;
   onFind: () => void;
+  toolView?: { detailed: boolean; toggle: () => void };
   onHide: () => void;
   onShow: () => void;
   menu: HeadMenu;
@@ -104,6 +105,7 @@ export function Head({
   fold,
   narrow,
   onFind,
+  toolView,
   onHide,
   onShow,
   menu,
@@ -164,6 +166,7 @@ export function Head({
     ...(menu.rename ? [{ label: "Rename conversation", run: menu.rename }] : []),
     ...(menu.archive === null ? [] : [{ label: "Archive", run: menu.archive }]),
     ...(menu.pin ? [{ label: "Pin beside conversation", run: menu.pin }] : []),
+    ...(toolView ? [{ label: toolView.detailed ? "Compact tool activity" : "Detailed tool activity", run: toolView.toggle }] : []),
     ...(narrow && !desktop ? [fold === "open" ? { label: "Hide the header", run: onHide } : { label: "Show the header", run: onShow }] : []),
   ];
   // The machine band is the strip's host and its meters, a row of its own under the title row led by the word machine,

@@ -3,6 +3,7 @@ import { DesktopContext } from "./desktop/context";
 import { ownsRow } from "./desktop/restore";
 import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 
+import { currentIntent } from "./activity";
 import * as actions from "./actions";
 import type { Clients, SendOutcome } from "./actions";
 import { Ask, AskLine } from "./ask";
@@ -256,6 +257,8 @@ export function ReaderColumn({
   // the same way, from the pane's state.
   const shellPane = row !== null && rowFacts(row, conversation, false).kind === "shell";
   const [atNewest, setAtNewest] = useState(true);
+  const [detailed, setDetailed] = useState(false);
+  const intent = useMemo(() => currentIntent(shown?.items ?? []), [shown?.items]);
   const [tapped, setTapped] = useState(false);
   // A tap on the folded line holds for its row alone, so another row's head starts folded again.
   useEffect(() => {
@@ -297,6 +300,7 @@ export function ReaderColumn({
           now={now}
           narrow={narrow}
           onBack={onBack}
+          toolView={{ detailed, toggle: () => setDetailed(value => !value) }}
           onFind={() => openFind({ key: row.key, query: "", current: 0 })}
           onHide={onHide}
           onShow={() => {
@@ -333,6 +337,8 @@ export function ReaderColumn({
         <Reader
           conversation={shown}
           desktop={view}
+          working={row.state === "working"}
+          detailed={detailed}
           seenAt={row.seen}
           now={now}
           open={open}
@@ -387,6 +393,8 @@ export function ReaderColumn({
             {ended?.(entry) ?? (
               <Dock
                 desktop={entry.key === rowKey ? view : undefined}
+                reading={entry.key === rowKey && !atNewest}
+                intent={entry.key === rowKey ? intent : ""}
                 facts={rowFacts(entry, entry.key === rowKey ? conversation : null, interrupts.has(entry.key))}
                 now={now}
                 session={entry.kind === "session" ? { id: entry.id, says: clients.outbox.says } : undefined}

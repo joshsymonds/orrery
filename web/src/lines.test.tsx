@@ -280,3 +280,31 @@ test("Codex rows hide the quoted launcher until expanded and keep the exact invo
     assert.equal(line.querySelector(".in")?.textContent, command);
   });
 });
+
+test("activity distinguishes returned, flagged, running and missing results without relying on color", async () => {
+  const edit = runCall("a", "Edit", "app.tsx", editResult("a", 8n, 2n));
+  const flagged = runCall("b", "Bash", "check", resultOf("b", "failed", true));
+  const pending = runCall("c", "Bash", "retry");
+  const running = { ...pending, running: true };
+  const finished = runCall("c", "Bash", "retry", resultOf("c", "done"));
+  for (const [calls, outcome] of [
+    [[edit, finished], "ok"],
+    [[edit, flagged, finished], "flagged"],
+    [[edit, flagged, running], "live"],
+    [[edit, pending], null],
+  ] as const) {
+    await withDom(<ToolRun calls={[...calls]} query="" title="Verifying focus" detailed />, container => {
+      const fold = container.querySelector(".fold.calls");
+      assert.ok(fold);
+      assert.equal(container.querySelector(".line.run")?.getAttribute("data-outcome"), outcome);
+      assert.equal(!!fold.querySelector('[aria-label="All tool calls succeeded"]'), outcome === "ok");
+      assert.equal(fold.querySelector(".plus")?.textContent, "+8");
+      assert.equal(fold.querySelector(".minus")?.textContent, "−2");
+      assert.equal(container.querySelectorAll(".call .tool-ok").length, outcome === "ok" || outcome === "flagged" ? 2 : 1);
+      if (outcome === "flagged" || outcome === "live") {
+        assert.equal(fold.querySelector(".flagged")?.textContent, "1 flagged");
+        assert.equal(container.querySelector(".call .fail")?.getAttribute("aria-label"), "Tool flagged an error");
+      }
+    });
+  }
+});

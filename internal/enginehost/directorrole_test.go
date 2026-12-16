@@ -239,9 +239,9 @@ func (o *launchSignal) Return(session.TurnEnded) {}
 // Exited is a no-op: the test does not read the step's exit.
 func (o *launchSignal) Exited(string) {}
 
-// TestDirectorRoleEmptyRoleKeepsStartAndRespawnArgv runs a director role that sets nothing. A start and its respawn take the
-// argv the base commit builds for the same requests, both with no start model and with a start model.
-func TestDirectorRoleEmptyRoleKeepsStartAndRespawnArgv(t *testing.T) {
+// TestDirectorRoleEmptyRoleAddsOnlyActivityHint runs a director role that sets nothing. A start and its respawn take the
+// base argv plus the shared activity instruction, with and without a start model.
+func TestDirectorRoleEmptyRoleAddsOnlyActivityHint(t *testing.T) {
 	t.Parallel()
 	base := loadDirectorArgvBase(t)
 	configHome := t.TempDir()
@@ -257,11 +257,12 @@ func TestDirectorRoleEmptyRoleKeepsStartAndRespawnArgv(t *testing.T) {
 			sink := newDirectorSink()
 			m := newDirectorManager(t, directorEnviron(t, configHome), sink, "", nil)
 			id, dir, start := startDirectorSession(t, m, sink, "", tc.model)
-			if start != tc.start {
-				t.Fatalf("start argv = %q, want the base commit's %q", start, tc.start)
+			const hint = " --append-system-prompt " + activityHint
+			if start != tc.start+hint {
+				t.Fatalf("start argv = %q, want %q", start, tc.start+hint)
 			}
-			if respawn := respawnDirectorSession(t, m, sink, id, dir); respawn != tc.respawn {
-				t.Fatalf("respawn argv = %q, want the base commit's %q", respawn, tc.respawn)
+			if respawn := respawnDirectorSession(t, m, sink, id, dir); respawn != tc.respawn+hint {
+				t.Fatalf("respawn argv = %q, want %q", respawn, tc.respawn+hint)
 			}
 		})
 	}

@@ -3,9 +3,10 @@
 // a button, and what it opens follows it in an opened element.
 
 import { isShell, toolName, toolSummary } from "./shell";
-import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useState } from "preact/hooks";
+import { createContext, type ComponentChildren } from "preact";
+import { useContext, useLayoutEffect, useState } from "preact/hooks";
 
+import { elapsed } from "./dockwords";
 import { designToolLine } from "./designtools";
 import { useFlash } from "./flash";
 import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
@@ -49,6 +50,15 @@ export function toolIcon(tool: string): IconName {
   return isShell(tool) ? "shell" : toolIcons.get(tool) ?? "gear";
 }
 
+function ChangeCounts({ added, removed }: { added: bigint; removed: bigint }) {
+  return (
+    <span class="changes">
+      {added > 0n && <span class="plus">{`+${added}`}</span>}
+      {removed > 0n && <span class="minus">{`−${removed}`}</span>}
+    </span>
+  );
+}
+
 // ToolLine draws a tool or question item as one line of its tool's icon, its tool and its input or question. A call with a
 // result is a button: a click shows the result under the line, as an opened element, and a second click folds it again.
 // A failed result marks the line with a cross. A running call's line carries the running class and the running mark. The
@@ -64,6 +74,7 @@ export function ToolLine({
   query,
   current,
   tail,
+  onOpen,
 }: {
   item: ConversationItem;
   result: ConversationItem | undefined;
@@ -71,6 +82,7 @@ export function ToolLine({
   query: string;
   current: number;
   tail?: ComponentChildren;
+  onOpen?: () => void;
 }) {
   const [shown, setShown] = useState(false);
   const [flashing, flash] = useFlash();
@@ -94,11 +106,11 @@ export function ToolLine({
         )}
       </span>
       {result !== undefined && (result.added > 0n || result.removed > 0n) && (
-        <span class="more">
-          <span class="plus">{`+${result.added}`}</span> <span class="minus">{`−${result.removed}`}</span>
-        </span>
+        <span class="more"><ChangeCounts added={result.added} removed={result.removed} /></span>
       )}
-      {result?.error && <span class="fail">✗</span>}
+      {result && (result.error
+        ? <span class="fail" role="img" aria-label="Tool flagged an error">✗</span>
+        : <Icon name="check" mark="tool-ok" label="Tool succeeded" />)}
       {running && <span class="running-mark">running</span>}
       {tail}
     </>
@@ -118,6 +130,7 @@ export function ToolLine({
         aria-expanded={shown}
         data-shape="line"
         onClick={() => {
+          if (!shown) onOpen?.();
           flash();
           setShown((value) => !value);
         }}
@@ -143,49 +156,110 @@ export type RunCall = {
   current: number;
 };
 
-// ToolRun draws a run of three or more tool calls as one line: its count, the tools with their counts, and a trail of
-// one dot per call in call order. Each dot carries its call's status: ok, failed, running, or none for a call with no
-// result that is not running. A run holding a running call carries the running class and mark too. A click shows a
-// line per call under it, as an opened element, each folding its own result, and a second click folds them again. The run
-// opens when the current match moves into one of its calls. tailOf, when given, is each call's line's tail, as ToolLine
-// draws it.
+// Only running clocks subscribe to ticks. A result's timestamp fixes the
+// elapsed time, even when the user opens a conversation days later.
+export const readerNowContext = createContext<number | undefined>(undefined);
+
+function LiveClock({ start }: { start: bigint }) {
+  const now = useContext(readerNowContext);
+  return now === undefined || start <= 0n ? null : <span class="activity-time">{elapsed(now - Number(start))}</span>;
+}
+
+function duration(start: bigint, end?: bigint) {
+  if (start <= 0n || end === undefined || end < start) return null;
+  return <span class="activity-time">{elapsed(Number(end - start))}</span>;
+}
+
+// Keep the latest four operations in view while following, plus all open
+// calls (parallel execution can leave older calls running). Opening a result
+// pins the group open so the next event cannot take it away.
+const recentCalls = 4;
+
 export function ToolRun({
   calls,
   query,
   tailOf,
+  title,
+  live = false,
+  detailed = false,
+  entry,
 }: {
   calls: RunCall[];
   query: string;
   tailOf?: (call: RunCall) => ComponentChildren;
+  title?: string;
+  live?: boolean;
+  detailed?: boolean;
+  entry?: string;
 }) {
-  const [shown, setShown] = useState(false);
-  const running = calls.some((call) => call.running);
-  useReveal(
-    calls.some((call) => call.current >= 0),
-    setShown,
-  );
+  // A live group starts in preview. Explicitly opened groups remain open
+  // when the next reply arrives. Switching views resets the local choice.
+  const [choice, choose] = useState<{ detailed: boolean; open?: boolean }>({ detailed });
+  const override = choice.detailed === detailed ? choice.open : undefined;
+  const setShown = (open: boolean) => choose({ detailed, open });
+  useLayoutEffect(() => {
+    if (choice.detailed !== detailed) choose({ detailed });
+  }, [detailed]);
+  useReveal(calls.some(call => call.current >= 0), setShown);
+  const running = calls.some(call => call.running);
+  const shown = override ?? (live || detailed);
+  const preview = live && !detailed && override === undefined;
+  const visible = !shown ? [] : preview
+    ? calls.filter((call, i) => call.running || i >= calls.length - recentCalls)
+    : calls;
+  const earlier = calls.length - visible.length;
+  const start = calls[0].item.time;
+  let end = 0n;
+  let flags = 0;
+  let returned = 0;
+  let added = 0n;
+  let removed = 0n;
+  for (const { result } of calls) {
+    if (!result) continue;
+    returned++;
+    if (result.error) flags++;
+    if (result.time > end) end = result.time;
+    added += result.added;
+    removed += result.removed;
+  }
+  // Count a clean run only when every tool has returned. A missing result
+  // after an interruption says nothing about whether the operation worked.
+  const complete = returned === calls.length;
+  const tone = running ? "live" : flags ? "flagged" : complete ? "ok" : undefined;
+  const count = calls.length === 1 ? "1 tool call" : `${calls.length} tool calls`;
+  const names = title ? count : toolCounts(calls);
   return (
-    <div class="t">
+    <div class="t" data-entry={entry}>
       <span class="gut" />
       <div class="body">
-        <div class="line run" data-shape="line">
+        <div class="line run" data-shape="line" data-outcome={tone}>
           <button
             type="button"
             class={running ? "fold calls running" : "fold calls"}
-            onClick={() => setShown((value) => !value)}
+            aria-expanded={shown}
+            onClick={() => setShown(!shown)}
           >
-            <b>{`${calls.length} tool calls`}</b>
-            <span class="names">{toolCounts(calls)}</span>
+            <b title={title}>{title || count}</b>
+            <span class="names">{names}</span>
+            {(added > 0n || removed > 0n) && <ChangeCounts added={added} removed={removed} />}
+            {flags > 0 && <span class="flagged">{flags} flagged</span>}
             {running && <span class="running-mark">running</span>}
-            <span class="trail">
-              {calls.map((call) => (
-                <span key={call.key} class={dotClass(call)} />
-              ))}
-            </span>
+            {!live && !title && calls.length <= recentCalls && (
+              <span class="trail">
+                {calls.map(call => <span key={call.key} class={dotClass(call)} />)}
+              </span>
+            )}
+            {tone === "ok" && <Icon name="check" mark="tool-ok" label="All tool calls succeeded" />}
+            {running ? <LiveClock start={start} /> : complete && duration(start, end)}
           </button>
-          {shown && (
+          {visible.length > 0 && (
             <div class="opened calls">
-              {calls.map((call) => (
+              {earlier > 0 && (
+                <button type="button" class="fold earlier" onClick={() => setShown(true)}>
+                  {earlier === 1 ? "1 earlier operation" : `${earlier} earlier operations`}
+                </button>
+              )}
+              {visible.map(call => (
                 <ToolLine
                   key={call.key}
                   item={call.item}
@@ -193,7 +267,11 @@ export function ToolRun({
                   running={call.running}
                   query={query}
                   current={call.current}
-                  tail={tailOf?.(call)}
+                  onOpen={() => setShown(true)}
+                  tail={<>
+                    {tailOf?.(call)}
+                    {call.running ? <LiveClock start={call.item.time} /> : duration(call.item.time, call.result?.time)}
+                  </>}
                 />
               ))}
             </div>

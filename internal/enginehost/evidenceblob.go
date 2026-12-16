@@ -5,10 +5,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/joshsymonds/orrery/internal/proof"
 )
 
 // evidenceDirMode is the mode of the blob directory when put creates it.
@@ -154,4 +157,64 @@ func checkBlobName(name string) error {
 func isLowerHex(s string) bool {
 	_, err := hex.DecodeString(s)
 	return err == nil && strings.ToLower(s) == s
+}
+
+// putStream stages the bytes privately. The callback returns the digest
+// only after it has verified the staged contents against the report.
+func (b evidenceBlobs) putStream(
+	ext string,
+	size int64,
+	stage func(io.ReadWriteSeeker) (string, error),
+) (hash, name string, err error) {
+	if err = os.MkdirAll(b.dir, evidenceDirMode); err != nil {
+		return "", "", fmt.Errorf("proof blob directory: %w", err)
+	}
+	tmp, err := os.CreateTemp(b.dir, ".blob-*")
+	if err != nil {
+		return "", "", fmt.Errorf("stage blob: %w", err)
+	}
+	defer func() { err = errors.Join(err, os.Remove(tmp.Name())) }()
+	hash, stageErr := stage(tmp)
+	if finishErr := errors.Join(stageErr, tmp.Close()); finishErr != nil {
+		return "", "", finishErr
+	}
+	name = hash + ext
+	if publishErr := b.publish(tmp.Name(), name, hash, size); publishErr != nil {
+		return "", "", publishErr
+	}
+	return hash, name, nil
+}
+
+// Reattachment can encounter a previously published blob. Never overwrite
+// existing evidence, even when its content no longer matches the name.
+func (b evidenceBlobs) publish(staged, name, digest string, size int64) error {
+	dest, err := b.path(name)
+	if err != nil {
+		return err
+	}
+	if linkErr := os.Link(staged, dest); linkErr == nil {
+		return nil
+	} else if !errors.Is(linkErr, fs.ErrExist) {
+		return fmt.Errorf("publish: %w", linkErr)
+	}
+	info, err := os.Lstat(dest)
+	if err != nil {
+		return fmt.Errorf("verify existing blob: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() != size {
+		return proof.ErrIntegrity
+	}
+	file, err := os.OpenInRoot(b.dir, name)
+	if err != nil {
+		return fmt.Errorf("verify existing blob: %w", err)
+	}
+	hash := sha256.New()
+	n, readErr := io.Copy(hash, file)
+	if verifyErr := errors.Join(readErr, file.Close()); verifyErr != nil {
+		return fmt.Errorf("verify existing blob: %w", verifyErr)
+	}
+	if n != size || fmt.Sprintf("%x", hash.Sum(nil)) != digest {
+		return proof.ErrIntegrity
+	}
+	return nil
 }

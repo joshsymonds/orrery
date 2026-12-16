@@ -99,6 +99,13 @@ func (r *Recorder) ReadRooted(ctx context.Context, root, name string) ([]byte, e
 	return data, failure("ReadRooted", err)
 }
 
+// ReadRootedChunk records the call and delegates it to the base Host.
+func (r *Recorder) ReadRootedChunk(ctx context.Context, root, name string, offset, size int64) ([]byte, error) {
+	r.record(Call{Op: "ReadRootedChunk", Path: filepath.Join(root, name)})
+	data, err := r.base.ReadRootedChunk(ctx, root, name, offset, size)
+	return data, failure("ReadRootedChunk", err)
+}
+
 // Stat records the call and delegates it to the base Host.
 func (r *Recorder) Stat(ctx context.Context, path string) (fs.FileInfo, error) {
 	r.record(Call{Op: "Stat", Path: path})

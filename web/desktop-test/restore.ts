@@ -81,6 +81,17 @@ async function checkPaging(page: Page) {
       !await input.evaluate(el => document.activeElement === el && (el as HTMLTextAreaElement).selectionStart === 2)) {
     throw Error("End did not follow the transcript with the draft and caret intact");
   }
+  // Grow a reply between the jump and delivery of its scroll event.
+  await page.keyboard.press("PageUp");
+  await jump.evaluate(button => {
+    const row = button.closest(".read")!.querySelector<HTMLElement>(".reader .t:last-child")!;
+    (button as HTMLButtonElement).click();
+    row.style.paddingBottom = "170px";
+  });
+  await paint(page);
+  if (Math.abs(await gap()) > 1 || await jump.isVisible()) throw Error("Late layout broke follow after jumping");
+  await reader(page).evaluate(el => el.querySelector<HTMLElement>(".t:last-child")!.style.removeProperty("padding-bottom"));
+  await paint(page);
   await input.fill("");
 }
 
@@ -119,6 +130,24 @@ async function run(capture: Capture) {
   await first.waitForFunction(s => s.tabs[0]?.panes[0].draft === "first copy" && s.tabs[0].panes[0].anchor, state);
   await duplicate(first);
   await reader(first).getByText(/Reading position 149/).waitFor();
+  // Leave one copy reading history and the other at the live end while hidden.
+  await first.keyboard.press("End");
+  await paint(first);
+  await first.getByRole("tab").nth(0).click();
+  await service.stream(target.id, Array.from({ length: 30 }, (_, i) => "While away " + i).join("\n\n"));
+  await reader(first).getByText(/While away 29/).waitFor();
+  await paint(first);
+  if (await reader(first).evaluate(el => el.scrollTop) !== position) throw Error("Live replies moved backscroll");
+  // Background tabs buffer updates until selection.
+  await first.getByRole("tab").nth(1).click();
+  await reader(first).getByText(/While away 29/).waitFor();
+  await paint(first);
+  const gap = () => reader(first).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
+  if (Math.abs(await gap()) > 1) throw Error("Revealed tab lost the live end");
+  await service.stream(target.id, "After switching back");
+  await reader(first).getByText("After switching back", { exact: true }).waitFor();
+  await paint(first);
+  if (Math.abs(await gap()) > 1) throw Error("Revealed tab stopped following updates");
   await box(first).fill("second copy");
   const second = await reader(first).evaluate(el => el.scrollTop = 360);
   await first.waitForFunction(s => {

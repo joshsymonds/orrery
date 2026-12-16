@@ -134,6 +134,25 @@ func (e *Exec) ReadRooted(ctx context.Context, root, name string) ([]byte, error
 	return answer.GetData(), nil
 }
 
+// ReadRootedChunk reads the regular file name inside root on the host. A file that is not regular fails with an error matching
+// hostexec.ErrNotRegular.
+func (e *Exec) ReadRootedChunk(ctx context.Context, root, name string, offset, size int64) ([]byte, error) {
+	spec := &fleetv1.FileSpec{
+		Operation: fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED_CHUNK, Offset: offset, FileSize: size,
+		Root: root,
+		Name: name,
+	}
+	answer, err := e.host.file(ctx, "read", spec, filepath.Join(root, name))
+	if err != nil {
+		return nil, err
+	}
+	if offset < 0 || size < offset ||
+		int64(len(answer.GetData())) != min(int64(hostexec.RootedChunkSize), size-offset) {
+		return nil, fmt.Errorf("fleethost: invalid file chunk at offset %d of %d", offset, size)
+	}
+	return answer.GetData(), nil
+}
+
 // Stat describes the file at path on the host, following symlinks.
 func (e *Exec) Stat(ctx context.Context, path string) (fs.FileInfo, error) {
 	return e.host.info(ctx, "stat", &fleetv1.FileSpec{

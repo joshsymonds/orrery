@@ -11,6 +11,8 @@ export interface SyntheticService {
   hold(method: string): Promise<() => Promise<void>>;
   failNext(method: string, reason: string): Promise<void>;
   calls(method: string): Promise<readonly unknown[]>;
+  items(session: string, items: { kind: string; time: number; tool?: string; id?: string; input?: string;
+    text?: string; error?: boolean; added?: number; removed?: number }[]): Promise<void>;
   stream(session: string, text: string): Promise<void>;
 }
 export interface InstalledWindow {

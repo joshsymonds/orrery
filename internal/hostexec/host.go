@@ -139,6 +139,9 @@ func (e *GitError) Unwrap() error {
 	return e.Err
 }
 
+// RootedChunkSize bounds a single fleet file reply, independently of file size.
+const RootedChunkSize = 2 << 20
+
 // Files is the file system on a Host. Every method takes ctx first. Its errors keep the fs semantics of the os function
 // each names, so errors.Is(err, fs.ErrNotExist) holds for a missing path.
 type Files interface {
@@ -147,6 +150,9 @@ type Files interface {
 	// ReadRooted reads the regular file name inside root. It opens name through an os.Root and follows no symlink. A
 	// file that is not regular fails with an error matching ErrNotRegular.
 	ReadRooted(ctx context.Context, root, name string) ([]byte, error)
+	// ReadRootedChunk reads min(RootedChunkSize, size-offset) bytes from a
+	// regular file of exactly size bytes. The caller verifies the assembled digest.
+	ReadRootedChunk(ctx context.Context, root, name string, offset, size int64) ([]byte, error)
 	// Stat describes the file at path, following symlinks.
 	Stat(ctx context.Context, path string) (fs.FileInfo, error)
 	// Lstat describes the file at path without following a final symlink.
