@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"io"
+	"strings"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // These are the production Pin and Origin seams of coldSeams. They only read
@@ -54,5 +57,43 @@ func premeasureOrigin(
 			KernelBoot:  machine.KernelBoot,
 			Incarnation: machine.Incarnation,
 		}, nil
+	}
+}
+
+// guestMeasure measures a launched guest before any machine is known. The pin
+// comes from the authenticated launcher host through the strict premeasurement
+// query, never from the controller's files. The exchange is opened by an
+// authorized origin, and the origin proves its own machine and boot before each
+// open. The guest is named only in the request. It never authenticates, so any
+// refusal leaves the guest unmeasured. The witness keeps the guest's first
+// machine and boot, so a later reconnect that differs is refused.
+func guestMeasure(
+	launcher hostexec.Host,
+	dir, address, root string,
+	origin fleet.Authority,
+	originHost hostexec.Host,
+	authenticate func(context.Context, hostexec.Host, fleet.Authority) bool,
+	open func(context.Context, hostexec.Host, fleet.Authority, string, fleettransport.SSHRequest) (io.ReadWriteCloser, error),
+	witness *coldWitness,
+) func(context.Context, fleetinstall.PremeasureIdentity) (coldOrigin, error) {
+	return func(ctx context.Context, id fleetinstall.PremeasureIdentity) (coldOrigin, error) {
+		pin, err := fleetinstall.ReadLauncherPremeasurePin(ctx, launcher, dir, id)
+		if err != nil {
+			return coldOrigin{}, err
+		}
+		login := strings.ReplaceAll(address, "{name}", id.Name)
+		exchange := func(ctx context.Context, req fleettransport.SSHRequest) (io.ReadWriteCloser, error) {
+			if !authenticate(ctx, originHost, origin) {
+				return nil, fleetinstall.ErrApprovalPeer
+			}
+			return open(ctx, originHost, origin, dir, req)
+		}
+		origin, err := premeasureOrigin(exchange, login, root)(ctx, id, pin)
+		if err != nil {
+			return coldOrigin{}, err
+		}
+		// The first machine and boot read for the guest are witnessed, and a
+		// later reading that differs is refused for this process.
+		return origin, witness.admit(id, origin)
 	}
 }
