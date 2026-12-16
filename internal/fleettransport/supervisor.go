@@ -482,8 +482,10 @@ func (a *ownedAttempt) reattach(ctx context.Context, policy Policy, revision uin
 	return a.reconcile(ctx, policy)
 }
 
+// workspace carries the permission the Authority derived for this request into
+// the installer. The installer refuses reviewed material without it.
 func (a *ownedAttempt) workspace(policy Policy) Workspace {
-	return Workspace{Plan: a.owner.Plan, Root: a.owner.Root, Policy: policy}
+	return Workspace{Plan: a.owner.Plan, Root: a.owner.Root, Policy: policy, Reviewed: policy.ReviewedPermission}
 }
 
 func (a *ownedAttempt) reconcile(ctx context.Context, policy Policy) error {

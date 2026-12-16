@@ -30,20 +30,33 @@ func (a *ownedAttempt) admitLaunch(installed Installed, policy Policy) (launchFu
 		return nil, err
 	}
 	launcher, ok := a.Runtime.(reviewedLauncher)
-	spool, guarded := a.spool.(*guardedSpool)
-	if !ok || !guarded || spool.reviewed == nil || !sameReviewed(policy, installed.Workspace) {
+	wrapped := a.spool
+	guarded, isGuarded := guardedSpoolOf(wrapped)
+	if !ok || !isGuarded || guarded.reviewed == nil || !sameReviewed(policy, installed.Workspace) {
 		return nil, ErrReviewed
 	}
 	return func(ctx context.Context, scope Scope, env Environment) error {
-		// Reporter stdout reaches only the private sink. Diagnostics stay on the guarded stderr.
-		streams := spool.Streams()
+		// Reporter stdout reaches only the private sink. Diagnostics keep the
+		// destination's progress notifications over the guarded stderr.
+		streams := wrapped.Streams()
 		streams.Stdout = nil
 		return launcher.StartReviewed(ctx, scope, installed, env, streams, reviewedAttempt{
 			Binding:    policy.Reviewed,
 			Permission: policy.ReviewedPermission,
-			Result:     reviewedWriter{spool},
+			Result:     reviewedWriter{guarded},
 		})
 	}, nil
+}
+
+// guardedSpoolOf finds the guarded spool under the destination's notifying
+// wrapper, which only signals progress on its streams and forwards everything
+// else. Reviewed state lives on the guarded spool itself.
+func guardedSpoolOf(spool Spool) (*guardedSpool, bool) {
+	if wrapped, ok := spool.(notifyingSpool); ok {
+		spool = wrapped.Spool
+	}
+	guarded, ok := spool.(*guardedSpool)
+	return guarded, ok
 }
 
 // sameReviewed requires the authority's current reviewed policy to name the
