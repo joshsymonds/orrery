@@ -163,7 +163,8 @@ func TestUncertainReaderExclusionIsNotScheduledOrCredited(t *testing.T) {
 	if rig.replay.filed["excluded/select"] != nil {
 		t.Fatal("filed an unsettled selection that a later reassessment would have to reconcile")
 	}
-	if _, offered := rig.model.offers["sibling"]; !offered || out[1].Choice.GetAction() != "run" || len(out[1].Work) != 1 {
+	if _, offered := rig.model.offers["sibling"]; !offered || out[1].Choice.GetAction() != "run" ||
+		len(out[1].Work) != 1 {
 		t.Fatalf("sibling progress lost: %+v", out[1])
 	}
 	if len(rig.model.prompts) != 2 || !strings.Contains(rig.model.prompts[1], "Focused reassessment") {
@@ -176,7 +177,15 @@ func TestUncertainReaderExclusionIsNotScheduledOrCredited(t *testing.T) {
 func TestUncertainReaderExclusionSettlesOnFreshReassessment(t *testing.T) {
 	t.Parallel()
 	rig := newExclusionRig(t, []string{exclusionBatch}, []string{exclusionFocusedUncertain})
-	if _, err := rig.driver.Drive(t.Context(), rig.replay.auth, rig.key, rig.in); !errors.Is(err, proof.ErrOutstanding) {
+	if _, err := rig.driver.Drive(
+		t.Context(),
+		rig.replay.auth,
+		rig.key,
+		rig.in,
+	); !errors.Is(
+		err,
+		proof.ErrOutstanding,
+	) {
 		t.Fatalf("first pass: %v", err)
 	}
 	rig.model.single = append(rig.model.single, exclusionFocusedClean)

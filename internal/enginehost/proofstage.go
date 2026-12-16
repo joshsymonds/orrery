@@ -144,12 +144,102 @@ func (d ProofStageDriver) Drive(
 	}
 	d.decidePending(ctx, key, pending, func(p pendingSelection, answer *proof.Record, err error) {
 		i := p.index
-		d.choose(ctx, &p.driver, in.Floor, p.member, answer, err, &out[i], in.Binding.Scope.Fresh, p.excluded)
-		errs[i] = d.commitSelection(ctx, key, p, &out[i])
+		errs[i] = d.applySelection(ctx, key, in, p, answer, err, &out[i])
 		offer(i)
 	})
 	wg.Wait()
 	return out, errors.Join(errs...)
+}
+
+// applySelection settles one judged selection. An uncertain proposal for a reader
+// the manifest excludes gets one focused reassessment. If it is still uncertain, the
+// selection is neither filed nor offered, and the planner is told the gap.
+func (d ProofStageDriver) applySelection(
+	ctx context.Context,
+	key proof.StageKey,
+	in StageInventory,
+	p pendingSelection,
+	answer *proof.Record,
+	err error,
+	out *StageOutcome,
+) error {
+	if p.excluded && uncertainExclusion(p.member, answer, err) {
+		answer, err = d.reassessExclusion(ctx, key, p, answer)
+		if !settledExclusion(p.member, answer, err) {
+			// No run can satisfy a reader the manifest excludes, so nothing is
+			// scheduled, filed or credited. The planner receives the gap instead.
+			out.Gap = unsettledExclusion(p.member, answer, err)
+			return fmt.Errorf(
+				"reader exclusion of %s unsettled: %s. Nothing was scheduled or credited. Resolve the named uncertainty or re-measure, then run the stage again to reassess: %w",
+				p.member.Expectation.GetExpectation().GetMember(),
+				out.Gap,
+				proof.ErrOutstanding,
+			)
+		}
+	}
+	d.choose(ctx, &p.driver, in.Floor, p.member, answer, err, out, in.Binding.Scope.Fresh, p.excluded)
+	return d.commitSelection(ctx, key, p, out)
+}
+
+// exclusionProposal returns the one disposition the answer makes for member, when
+// that disposition chooses inapplicable.
+func exclusionProposal(member StageMember, answer *proof.Record) *v1.ProofRecord_Disposition {
+	choices := answer.GetDecision().GetSelection().GetDispositions()
+	if len(choices) != 1 || choices[0].GetObligationId() != member.Obligation.Id ||
+		choices[0].GetAction() != string(proof.Inapplicable) {
+		return nil
+	}
+	return choices[0]
+}
+
+// uncertainExclusion reports an inapplicable proposal for an excluded reader that
+// carries uncertainty or a coverage gap. Only a clean proposal may be credited.
+func uncertainExclusion(member StageMember, answer *proof.Record, err error) bool {
+	choice := exclusionProposal(member, answer)
+	return err == nil && choice != nil && !cleanExclusion(answer, choice)
+}
+
+func settledExclusion(member StageMember, answer *proof.Record, err error) bool {
+	choice := exclusionProposal(member, answer)
+	return err == nil && choice != nil && cleanExclusion(answer, choice)
+}
+
+func cleanExclusion(answer *proof.Record, choice *v1.ProofRecord_Disposition) bool {
+	return len(answer.GetUncertainties()) == 0 && len(choice.GetUncertainties()) == 0 &&
+		len(choice.GetCoverage().GetGaps()) == 0
+}
+
+// reassessExclusion asks the same model channel once more, focused on the
+// exclusion the first answer left uncertain. The model rules on it; code does not.
+func (d ProofStageDriver) reassessExclusion(
+	ctx context.Context,
+	key proof.StageKey,
+	p pendingSelection,
+	first *proof.Record,
+) (*proof.Record, error) {
+	choice := exclusionProposal(p.member, first)
+	doubt := slices.Concat(first.GetUncertainties(), choice.GetUncertainties())
+	if gaps := choice.GetCoverage().GetGaps(); len(gaps) > 0 {
+		doubt = append(doubt, gaps...)
+	}
+	req := proto.CloneOf(p.judgment.Request)
+	req.Reason += ". Focused reassessment: the first answer proposed inapplicable as \"" + choice.GetReason() +
+		"\" and left uncertainty: " + strings.Join(doubt, "; ") +
+		". Choose inapplicable only if the measured manifest establishes this exact exclusion with no remaining uncertainty. Otherwise explain what evidence is missing."
+	return d.DecideStage(ctx, p.driver.auth, key, proof.Judgment{Request: req, Citations: p.judgment.Citations})
+}
+
+func unsettledExclusion(member StageMember, answer *proof.Record, err error) string {
+	if err != nil {
+		return "reassessment failed: " + err.Error()
+	}
+	choice := exclusionProposal(member, answer)
+	if choice == nil {
+		return "reassessment did not choose inapplicable"
+	}
+	return "reassessment left uncertainty: " + strings.Join(
+		slices.Concat(answer.GetUncertainties(), choice.GetUncertainties()), "; ",
+	)
 }
 
 const selectionReuse = "reuse"
