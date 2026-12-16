@@ -3,6 +3,7 @@ package fleettransport
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -91,17 +92,27 @@ func (s *reviewedSink) Write(p []byte) (int, error) {
 	}
 	n, err := s.file.Write(p)
 	s.size += int64(n)
-	return n, err
+	if err != nil {
+		return n, fmt.Errorf("write reviewed result: %w", err)
+	}
+	return n, nil
 }
 
 // result returns the bytes written so far, read through the open descriptor.
 func (s *reviewedSink) result() ([]byte, error) {
-	return io.ReadAll(io.NewSectionReader(s.file, 0, s.size))
+	data, err := io.ReadAll(io.NewSectionReader(s.file, 0, s.size))
+	if err != nil {
+		return nil, fmt.Errorf("read reviewed result: %w", err)
+	}
+	return data, nil
 }
 
 // Close drops the handle. The file stays until fenced cleanup removes the directory.
 func (s *reviewedSink) Close() error {
-	return s.file.Close()
+	if err := s.file.Close(); err != nil {
+		return fmt.Errorf("close reviewed result: %w", err)
+	}
+	return nil
 }
 
 // finishReviewed makes the result durable, verifies every output with the
