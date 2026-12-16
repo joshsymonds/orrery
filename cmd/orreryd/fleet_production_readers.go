@@ -553,8 +553,8 @@ func productionController(
 		live.idle()
 		return live.load(), nil
 	}
-	go live.discover(ctx, func(call context.Context) (ControllerServices, error) {
-		return discoverController(call, state, connections, executable, publishedAs(prior, priorErr))
+	go live.discover(ctx, func(call context.Context, emit func(ControllerServices)) error {
+		return discoverController(call, state, connections, executable, publishedAs(prior, priorErr), emit)
 	})
 	return live.load(), nil
 }
@@ -590,23 +590,64 @@ func newProductionReaders(
 	return readers
 }
 
-// discoverController is one background discovery pass. It begins a fresh
-// generation with every peer and returns the services that generation supports.
+// discoverController is one background discovery pass. It probes the peers
+// concurrently and publishes a generation as each verified answer arrives. Each
+// publication is built on a reader of its own, from the answers so far, and is
+// decided against the same published generation as the pass's first.
+// Only the complete publication registers the fixed peers: a registration binds
+// to the generation it was made under, so it must be the final one. emit
+// receives every snapshot, the last of which holds every answer.
 func discoverController(
 	ctx context.Context,
 	state ControllerState,
 	connections ProductionConnections,
 	executable func() (string, error),
 	published func() (fleetinstall.DeploymentID, error),
-) (ControllerServices, error) {
-	readers := newProductionReaders(state, connections, executable)
-	readers.published = published
-	readers.installedDefaults()
-	failures, err := readers.publishController(ctx)
+	emit func(ControllerServices),
+) error {
+	probes := newProductionReaders(state, connections, executable)
+	probes.installedDefaults()
+	probes.published = published
+	gen, err := probes.beginController(ctx)
 	if err != nil {
-		return ControllerServices{}, err
+		return err
 	}
-	return readers.assemble(ctx, failures)
+	pools, classes, err := probes.discoveryInputs(ctx)
+	if err != nil {
+		return err
+	}
+	targets := relevantPeers(state.Machines.Hosts, state.Controller, classes)
+	_, err = progressivePeers(
+		ctx,
+		targets,
+		func(call context.Context, machine hosts.Host) peerDiscovery {
+			return probes.probePeer(call, machine, gen.release, gen.pins, pools, classes)
+		},
+		func(answers []peerDiscovery, complete bool) error {
+			round := newProductionReaders(state, connections, executable)
+			round.installedDefaults()
+			round.published = published
+			roundGen, err := round.beginController(ctx)
+			if err != nil {
+				return err
+			}
+			failures, err := round.publishRound(ctx, roundGen, pools, classes, answers, complete)
+			if err != nil {
+				return err
+			}
+
+			if complete {
+				round.registerAll(ctx, func() *productionReaders { return round }, failures)
+			}
+			snapshot, err := round.assemble(ctx, failures)
+			if err != nil {
+				return err
+			}
+			emit(snapshot)
+			return nil
+		},
+	)
+	return err
 }
 
 // assemble builds the services one published generation supports. It returns

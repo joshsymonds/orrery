@@ -185,9 +185,69 @@ func TestFleetPublication_CancelStopsDiscovery(t *testing.T) {
 }
 
 // blockingPass is a discovery pass that answers nothing until its context ends.
-func blockingPass(call context.Context) (ControllerServices, error) {
+func blockingPass(call context.Context, _ func(ControllerServices)) error {
 	<-call.Done()
-	return ControllerServices{}, call.Err()
+	return call.Err()
+}
+
+// A verified peer reaches Watch while another peer is silent, and the silent peer holds the lifetime until cancellation.
+func TestFleetPublication_ReachablePeerWatchedBeforeSilentPeer(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	l := newControllerLive(ControllerServices{Unavailable: map[string]error{}})
+	_, changed := l.load().Watch()
+	probe := func(call context.Context, host hosts.Host) peerDiscovery {
+		if host.Name == "silent" {
+			<-call.Done()
+			return peerDiscovery{name: host.Name}
+		}
+		return peerDiscovery{name: host.Name}
+	}
+	pass := func(call context.Context, emit func(ControllerServices)) error {
+		_, err := progressivePeers(
+			call,
+			[]hosts.Host{{Name: "reachable"}, {Name: "silent"}},
+			probe,
+			func(answers []peerDiscovery, _ bool) error {
+				next := ControllerServices{Fixed: make(map[string]FixedService), Unavailable: map[string]error{}}
+				for _, answer := range answers {
+					next.Fixed[answer.name] = FixedService{}
+				}
+				emit(next)
+				return nil
+			},
+		)
+		return err
+	}
+	go l.discover(ctx, pass)
+
+	select {
+	case <-changed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("verified peer was not published while the other was silent")
+	}
+	current := l.load()
+	if _, ok := current.Fixed["reachable"]; !ok {
+		t.Fatalf("published snapshot lacks the reachable peer: %v", current.Fixed)
+	}
+	if _, ok := current.Fixed["silent"]; ok {
+		t.Fatal("published snapshot includes the silent peer before it answered")
+	}
+	select {
+	case <-l.stopped:
+		t.Fatal("discovery ended while a peer is silent")
+	default:
+	}
+	select {
+	case <-current.Settled():
+		t.Fatal("snapshot settled before every peer answered")
+	default:
+	}
+
+	cancel()
+	if err := current.Join(t.Context()); err != nil {
+		t.Fatalf("join after cancel: %v", err)
+	}
 }
 
 func TestControllerLiveWatchSignalsNextPublication(t *testing.T) {
@@ -303,9 +363,9 @@ func TestControllerLiveFailedPassSignalsWatcher(t *testing.T) {
 	out := l.load()
 	_, changed := out.Watch()
 	gate := make(chan struct{})
-	go l.discover(t.Context(), func(context.Context) (ControllerServices, error) {
+	go l.discover(t.Context(), func(context.Context, func(ControllerServices)) error {
 		<-gate
-		return ControllerServices{}, errors.New("pass failed")
+		return errors.New("pass failed")
 	})
 	close(gate)
 	select {
