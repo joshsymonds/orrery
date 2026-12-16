@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -114,7 +115,7 @@ func reviewedCommand(
 		return sandboxCommand{}, err
 	}
 	members := filepath.Join(installed.Reports, installed.Reviewed.Members)
-	if err := os.Mkdir(members, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+	if mkErr := os.Mkdir(members, 0o700); mkErr != nil && !errors.Is(mkErr, fs.ErrExist) {
 		return sandboxCommand{}, errIsolation
 	}
 	if !physicalDirectory(members) {
@@ -202,7 +203,7 @@ func verifyReviewedTree(tree string, files []ReviewedFile) error {
 		}
 		rel, relErr := filepath.Rel(tree, name)
 		if relErr != nil {
-			return relErr
+			return fmt.Errorf("relative path of %s: %w", name, relErr)
 		}
 		if rel == "." {
 			return nil
@@ -233,7 +234,7 @@ func matchReviewedFile(name string, file ReviewedFile) error {
 		info.Size() != file.SizeBytes {
 		return ErrReviewed
 	}
-	data, err := os.ReadFile(name)
+	data, err := readRooted(filepath.Dir(name), filepath.Base(name))
 	if err != nil || sourceHash(data) != file.SHA256 {
 		return ErrReviewed
 	}
