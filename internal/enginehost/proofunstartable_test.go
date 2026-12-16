@@ -196,18 +196,29 @@ func retireHost(
 	return &ProofCoordinator{Ledger: ledger, Services: ProofRunServices{Ownership: ownership, Executor: executor}}
 }
 
+// takeMainStage is the proof stage of the take_main binding, the same value as the take_main run kind.
+const takeMainStage = "take_main"
+
+// retirableStages are the stages whose reserved, never-started member may be retired.
+func retirableStages() []string { return []string{TaskGate, takeMainStage} }
+
 func TestUnstartableMemberRetired(t *testing.T) {
 	const member = "selected-absent"
-	f := newRetireFixture(t, member)
-	h := retireHost(f, f, f)
-	if err := h.drive(t.Context(), f.auth, f.work.Fence); err != nil {
-		t.Fatalf("typed unstartable member was not retired: %v", err)
-	}
-	if f.launches != 1 || len(f.detached) != 1 || len(f.work.Owners) != 0 {
-		t.Fatalf("launches %d detached %d owners %d", f.launches, len(f.detached), len(f.work.Owners))
-	}
-	if f.links[0].FromId != "request" || f.links[0].Relation != "detached" {
-		t.Fatalf("detach did not audit the membership: %v", f.links[0])
+	for _, stage := range retirableStages() {
+		t.Run(stage, func(t *testing.T) {
+			f := newRetireFixture(t, member)
+			f.auth = retireAuth(stage)
+			h := retireHost(f, f, f)
+			if err := h.drive(t.Context(), f.auth, f.work.Fence); err != nil {
+				t.Fatalf("typed unstartable member was not retired: %v", err)
+			}
+			if f.launches != 1 || len(f.detached) != 1 || len(f.work.Owners) != 0 {
+				t.Fatalf("launches %d detached %d owners %d", f.launches, len(f.detached), len(f.work.Owners))
+			}
+			if f.links[0].FromId != "request" || f.links[0].Relation != "detached" {
+				t.Fatalf("detach did not audit the membership: %v", f.links[0])
+			}
+		})
 	}
 }
 
@@ -255,35 +266,38 @@ func TestUnstartableMemberRefusals(t *testing.T) {
 		{name: "untyped_invalid", launch: proof.ErrInvalid},
 		{name: "stale", launch: proof.ErrStale},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newRetireFixture(t, member)
-			if tc.stage != "" {
-				f.auth = retireAuth(tc.stage)
-			}
-			if tc.change != nil {
-				tc.change(f)
-			}
-			if tc.launch != nil {
-				f.launchErr = tc.launch
-			}
-			var ownership proof.OwnershipStore = f
-			if tc.ownership != nil {
-				ownership = tc.ownership(f)
-			}
-			h := retireHost(f, ownership, f)
-			err := h.drive(t.Context(), f.auth, f.work.Fence)
-			want := f.launchErr
-			if tc.want != nil {
-				want = tc.want
-			}
-			if !errors.Is(err, want) {
-				t.Fatalf("drive returned %v, want %v", err, want)
-			}
-			if len(f.detached) != 0 || f.launches != 1 {
-				t.Fatalf("refused membership was detached %d times after %d launches", len(f.detached), f.launches)
-			}
-		})
+	for _, stage := range retirableStages() {
+		for _, tc := range cases {
+			t.Run(stage+"/"+tc.name, func(t *testing.T) {
+				f := newRetireFixture(t, member)
+				f.auth = retireAuth(stage)
+				if tc.stage != "" {
+					f.auth = retireAuth(tc.stage)
+				}
+				if tc.change != nil {
+					tc.change(f)
+				}
+				if tc.launch != nil {
+					f.launchErr = tc.launch
+				}
+				var ownership proof.OwnershipStore = f
+				if tc.ownership != nil {
+					ownership = tc.ownership(f)
+				}
+				h := retireHost(f, ownership, f)
+				err := h.drive(t.Context(), f.auth, f.work.Fence)
+				want := f.launchErr
+				if tc.want != nil {
+					want = tc.want
+				}
+				if !errors.Is(err, want) {
+					t.Fatalf("drive returned %v, want %v", err, want)
+				}
+				if len(f.detached) != 0 || f.launches != 1 {
+					t.Fatalf("refused membership was detached %d times after %d launches", len(f.detached), f.launches)
+				}
+			})
+		}
 	}
 }
 
@@ -447,24 +461,28 @@ func TestLaunchPropagatesMissingMemberWithoutRetirement(t *testing.T) {
 // Through the production executor, the controlled typed refusal and an excluded reader retire the membership with a
 // detach. The recipe check is controlled because a live rediscovery does not exclude the reader.
 func TestLaunchRetiresExcludedMemberThroughExecutor(t *testing.T) {
-	ctx := t.Context()
 	const member = "selected-absent"
-	base := unstartableWork(t, member)
-	executor, store, f := productionExecutor(
-		t,
-		func(context.Context, proof.RunAuthority, proof.RunWork) (ProofCheck, error) {
-			return ProofCheck{}, missingExpectedMember(member)
-		},
-	)
-	f.works = []proof.RunWork{base}
-	auth := retireAuth(TaskGate)
-	auth.Access.Authorizer = f
+	for _, stage := range retirableStages() {
+		t.Run(stage, func(t *testing.T) {
+			ctx := t.Context()
+			base := unstartableWork(t, member)
+			executor, store, f := productionExecutor(
+				t,
+				func(context.Context, proof.RunAuthority, proof.RunWork) (ProofCheck, error) {
+					return ProofCheck{}, missingExpectedMember(member)
+				},
+			)
+			f.works = []proof.RunWork{base}
+			auth := retireAuth(stage)
+			auth.Access.Authorizer = f
 
-	h := retireHost(&retireFixture{}, store, executor)
-	if err := h.drive(ctx, auth, base.Fence); err != nil {
-		t.Fatalf("excluded member was not retired through the executor: %v", err)
-	}
-	if len(store.detached) != 1 || !proto.Equal(store.detached[0], base.Owners[0].Receiver) {
-		t.Fatalf("detached %v, want the owner's receiver", store.detached)
+			h := retireHost(&retireFixture{}, store, executor)
+			if err := h.drive(ctx, auth, base.Fence); err != nil {
+				t.Fatalf("excluded member was not retired through the executor: %v", err)
+			}
+			if len(store.detached) != 1 || !proto.Equal(store.detached[0], base.Owners[0].Receiver) {
+				t.Fatalf("detached %v, want the owner's receiver", store.detached)
+			}
+		})
 	}
 }
