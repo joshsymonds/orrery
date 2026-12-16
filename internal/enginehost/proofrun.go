@@ -216,7 +216,7 @@ func (d *proofDrive) join(ctx context.Context, auth proof.RunAuthority) error {
 	}
 }
 
-func (h *ProofCoordinator) drive(ctx context.Context, auth proof.RunAuthority, fence proof.Fence) (err error) {
+func (h *ProofCoordinator) drive(ctx context.Context, auth proof.RunAuthority, fence proof.Fence) (driveErr error) {
 	h.drivers.Lock()
 	if h.active == nil {
 		h.active = make(map[proof.Fence]*proofDrive)
@@ -238,12 +238,12 @@ func (h *ProofCoordinator) drive(ctx context.Context, auth proof.RunAuthority, f
 		cancel()
 		h.drivers.Lock()
 		delete(h.active, fence)
-		current.err = err
+		current.err = driveErr
 		close(current.done)
 		h.drivers.Unlock()
 	}()
 	driver := runDriver{host: h, auth: auth, work: proof.RunWork{Fence: fence}}
-	if err = driver.refresh(ctx); err != nil {
+	if err := driver.refresh(ctx); err != nil {
 		return err
 	}
 	if driver.work.Completed != nil {
@@ -253,7 +253,7 @@ func (h *ProofCoordinator) drive(ctx context.Context, auth proof.RunAuthority, f
 		return driver.recover(ctx, "lost")
 	}
 	if driver.work.Attempt == nil {
-		if err = driver.start(ctx); err != nil {
+		if err := driver.start(ctx); err != nil {
 			return err
 		}
 	}
