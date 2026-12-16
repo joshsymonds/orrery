@@ -248,6 +248,28 @@ func TestFleetR9_ReviewedMaterial(t *testing.T) {
 			t.Fatal("ordinary work accepted a reviewed permission")
 		}
 	})
+
+	t.Run("installer-refuses-present-zero-permission-for-reviewed-work", func(t *testing.T) {
+		ws, blobs, _ := reviewedTransfer(t)
+		ws.Reviewed = permissionPtr(ReviewedPermission{})
+		material, present, err := verifyReviewedMaterial(ws, blobs)
+		if present || err == nil || material.source != nil || material.request != nil {
+			t.Fatalf("installer accepted a zero permission: present=%t err=%v", present, err)
+		}
+	})
+
+	t.Run("installer-refuses-present-zero-permission-for-ordinary-work", func(t *testing.T) {
+		fx := fixtureSource(t, "")
+		bindSource(t, &fx)
+		_, _, err := sourceTestBuilder().Build(t.Context(), fx.execution, fx.access)
+		sourceOK(t, err)
+		ws, blobs := fx.transfer(t)
+		ws.Reviewed = permissionPtr(ReviewedPermission{})
+		material, present, err := verifyReviewedMaterial(ws, blobs)
+		if present || err == nil || material.source != nil || material.request != nil {
+			t.Fatalf("ordinary work accepted a zero permission: present=%t err=%v", present, err)
+		}
+	})
 }
 
 func permissionPtr(p ReviewedPermission) *ReviewedPermission { return &p }
