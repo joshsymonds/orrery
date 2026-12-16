@@ -39,6 +39,8 @@ type TransferRule struct {
 	Redaction string
 	Report    string
 	Uses      []ft.MaterialUse
+	// Reviewed is absent from every legacy encoding. Present, it assigns each declared path to one reviewed role.
+	Reviewed *ReviewedRoles `json:",omitempty"`
 }
 
 func (r TransferRule) valid() bool {
@@ -48,6 +50,9 @@ func (r TransferRule) valid() bool {
 		!withinOutputs(out, out) || !allows(out.Return, out.Dump) ||
 		(r.Report != "" && !slices.Contains(out.Paths, r.Report)) ||
 		len(r.Uses) == 0 {
+		return false
+	}
+	if r.Reviewed != nil && (r.Report != "" || !r.Reviewed.valid(out)) {
 		return false
 	}
 	return r.validMembers()
