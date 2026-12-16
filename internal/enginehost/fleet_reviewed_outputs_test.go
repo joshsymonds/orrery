@@ -22,21 +22,36 @@ type outputsConfig struct {
 	ret      string   // the pinned profile's outputs.return
 	maxBytes int64    // the pinned profile's outputs.max_bytes
 	required string   // the origin's authenticated required profile; empty means none
-	reports  map[string]string
-	members  []proof.Member // the proof declaration's members
-	selected []string       // the ledger's selected members
-	files    []string       // files the check itself keeps
+	// reviewed is the installed release's mapping for the required profile. Nil means the release declares no reviewed roles.
+	reviewed []fleettransport.ReviewedOutput
+	selected []string // the ledger's selected members
+	files    []string // files the check itself keeps
+}
+
+// defaultReviewed is the reviewed layout the installed release maps for a two-member profile with six artifacts: one result,
+// four member artifacts returned to the reviewer, and one diagnostic that stays local. Member artifacts carry their base name
+// as their private name, as the release writes them, so the names are unique. The result is physicalReport because the shared
+// physical fixture declares that report on every check; a reportless recipe declares none and skips that consistency check.
+func defaultReviewed(maxBytes int64) []fleettransport.ReviewedOutput {
+	return []fleettransport.ReviewedOutput{
+		{Path: physicalReport, Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "result.json", MaxBytes: maxBytes},
+		{Path: "alpha/one.txt", Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/one.txt", MaxBytes: maxBytes},
+		{Path: "alpha/two.txt", Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/two.txt", MaxBytes: maxBytes},
+		{Path: "beta/three.txt", Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/three.txt", MaxBytes: maxBytes},
+		{Path: "beta/four.txt", Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/four.txt", MaxBytes: maxBytes},
+		{Path: "diagnostic/run.dump", Delivery: wire.Delivery_DELIVERY_LOCAL, Private: "members/run.dump", MaxBytes: maxBytes},
+	}
 }
 
 func defaultOutputsConfig() outputsConfig {
+	paths := []string{physicalReport, "alpha/one.txt", "alpha/two.txt", "beta/three.txt", "beta/four.txt", "diagnostic/run.dump"}
 	return outputsConfig{
-		paths:    []string{physicalReport, "member.txt", "diagnostic.dump", "extra.txt"},
+		paths:    paths,
 		ret:      "return",
 		maxBytes: 1024,
 		required: "check",
-		reports:  map[string]string{"check": physicalReport},
-		members:  []proof.Member{{ID: "check", Artifacts: []string{"member.txt"}}},
-		selected: []string{"check"},
+		reviewed: defaultReviewed(1024),
+		selected: []string{"alpha", "beta"},
 	}
 }
 
@@ -84,8 +99,7 @@ func newOutputsFixture(t *testing.T, cfg outputsConfig, earlier bool) *reopenFix
 			Pin: *pin, DeclarationSHA256: pin.SHA256, Base: base, Candidate: f.rev,
 			Manifest: &v1.ProofRecord_Manifest{Argv: []string{"/bin/check", "check"}, Directory: "."},
 		}},
-		Members: cfg.members,
-		Files:   cfg.files,
+		Files: cfg.files,
 	}
 	f.work("check")
 	f.mu.Lock()
@@ -96,9 +110,9 @@ func newOutputsFixture(t *testing.T, cfg outputsConfig, earlier bool) *reopenFix
 	origins := func(_ context.Context, name, repo string) (FleetOrigin, error) {
 		origin := bindingOrigin(repo)
 		origin.Authority.Name = name
-		origin.Reports = cfg.reports
 		if cfg.required != "" {
 			origin.Required = func([]string) string { return cfg.required }
+			origin.ReviewedOutputs = map[string][]fleettransport.ReviewedOutput{cfg.required: cfg.reviewed}
 		}
 		return origin, nil
 	}
@@ -110,11 +124,19 @@ func newOutputsFixture(t *testing.T, cfg outputsConfig, earlier bool) *reopenFix
 	}
 }
 
-func TestReviewedOutputsDerivedOnReopen(t *testing.T) {
-	want := []fleettransport.ReviewedOutput{
-		{Path: physicalReport, Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "result.json", MaxBytes: 1024},
-		{Path: "member.txt", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/check", MaxBytes: 1024},
+// returnedFiles is the realistic return of the default layout: the result and each member artifact, never the diagnostic.
+func returnedFiles() map[string][]byte {
+	return map[string][]byte{
+		physicalReport:   []byte(`{"ok":true}`),
+		"alpha/one.txt":  []byte("one"),
+		"alpha/two.txt":  []byte("two"),
+		"beta/three.txt": []byte("three"),
+		"beta/four.txt":  []byte("four"),
 	}
+}
+
+func TestReviewedOutputsDerivedOnReopen(t *testing.T) {
+	want := defaultReviewed(1024)
 	for _, earlier := range []bool{false, true} {
 		name := "coinciding-base"
 		if earlier {
@@ -133,36 +155,31 @@ func TestReviewedOutputsDerivedOnReopen(t *testing.T) {
 			if got.Source != x.base || got.Selector.Identity != reserved.Identity {
 				t.Fatalf("reopened source %q identity %+v, want %q %+v", got.Source, got.Selector.Identity, x.base, reserved.Identity)
 			}
-			returned, err := mapReviewedReturn(got.Outputs, map[string][]byte{
-				physicalReport: []byte(`{"ok":true}`),
-				"member.txt":   []byte("member bytes"),
-			})
+			returned, err := mapReviewedReturn(got.Outputs, returnedFiles())
 			if err != nil {
 				t.Fatalf("map reopened return: %v", err)
 			}
-			if string(returned.result) != `{"ok":true}` || string(returned.members["check"]) != "member bytes" ||
-				len(returned.members) != 1 {
+			if string(returned.result) != `{"ok":true}` || len(returned.members) != 4 ||
+				string(returned.members["one.txt"]) != "one" || string(returned.members["four.txt"]) != "four" {
 				t.Fatalf("mapped return = %q members %v", returned.result, returned.members)
 			}
+			// The diagnostic is declared but local: a return that carries it is an integrity failure.
+			withDiagnostic := returnedFiles()
+			withDiagnostic["diagnostic/run.dump"] = []byte("d")
+			if _, err := mapReviewedReturn(got.Outputs, withDiagnostic); !errors.Is(err, proof.ErrIntegrity) {
+				t.Fatalf("returned diagnostic: err=%v, want ErrIntegrity", err)
+			}
 			// A returned file no approved output names is an integrity failure, even one the profile declares.
-			if _, err := mapReviewedReturn(got.Outputs, map[string][]byte{
-				physicalReport: []byte("{}"),
-				"member.txt":   []byte("m"),
-				"extra.txt":    []byte("x"),
-			}); !errors.Is(err, proof.ErrIntegrity) {
+			withExtra := returnedFiles()
+			withExtra["extra.txt"] = []byte("x")
+			if _, err := mapReviewedReturn(got.Outputs, withExtra); !errors.Is(err, proof.ErrIntegrity) {
 				t.Fatalf("unapproved extra file: err=%v, want ErrIntegrity", err)
 			}
-			// A dump the profile declares is never a member, so it cannot come back under a member name.
-			if _, err := mapReviewedReturn(got.Outputs, map[string][]byte{
-				physicalReport:    []byte("{}"),
-				"member.txt":      []byte("m"),
-				"diagnostic.dump": []byte("d"),
-			}); !errors.Is(err, proof.ErrIntegrity) {
-				t.Fatalf("undeclared dump: err=%v, want ErrIntegrity", err)
-			}
-			// The approved member is required: a return that omits it is an integrity failure.
-			if _, err := mapReviewedReturn(got.Outputs, map[string][]byte{physicalReport: []byte("{}")}); !errors.Is(err, proof.ErrIntegrity) {
-				t.Fatalf("missing member: err=%v, want ErrIntegrity", err)
+			// The result is required: a return that omits it is an integrity failure.
+			withoutReport := returnedFiles()
+			delete(withoutReport, physicalReport)
+			if _, err := mapReviewedReturn(got.Outputs, withoutReport); !errors.Is(err, proof.ErrIntegrity) {
+				t.Fatalf("missing report: err=%v, want ErrIntegrity", err)
 			}
 		})
 	}
@@ -188,18 +205,36 @@ func TestReviewedOutputsWithoutProfile(t *testing.T) {
 
 func TestReviewedOutputsRefuseUnsupportedMappings(t *testing.T) {
 	cases := map[string]func(*outputsConfig){
-		"report-unmapped":     func(c *outputsConfig) { c.reports = map[string]string{} },
-		"report-not-declared": func(c *outputsConfig) { c.reports = map[string]string{"check": "missing.json"} },
+		// The release declares no reviewed mapping for the authenticated profile.
+		"mapping-absent": func(c *outputsConfig) { c.reviewed = nil },
+		// The result is missing, so the layout has no report role.
+		"report-missing": func(c *outputsConfig) { c.reviewed = c.reviewed[1:] },
+		// A member private name takes the result's place, so no output is the result.
+		"report-substituted": func(c *outputsConfig) { c.reviewed[0].Private = "members/one.txt" },
+		// The result is not returned to the reviewer.
+		"report-local": func(c *outputsConfig) { c.reviewed[0].Delivery = wire.Delivery_DELIVERY_LOCAL },
+		// The diagnostic is returned, so it is a member rather than the local diagnostic.
+		"diagnostic-returned": func(c *outputsConfig) { c.reviewed[5].Delivery = wire.Delivery_DELIVERY_RETURN },
+		// Two outputs share one private name, so one return file could map to two roles.
+		"private-duplicate": func(c *outputsConfig) { c.reviewed[2].Private = "members/one.txt" },
+		// A member private name nests beneath the members directory.
+		"member-name-nested": func(c *outputsConfig) { c.reviewed[1].Private = "members/a/one.txt" },
+		// The result is not the profile's declared report.
+		"report-not-declared": func(c *outputsConfig) { c.paths = c.paths[1:] },
+		// The profile does not return its outputs, so nothing can be approved for return.
 		"report-not-returned": func(c *outputsConfig) { c.ret = "deny" },
-		"zero-ceiling":        func(c *outputsConfig) { c.maxBytes = 0 },
-		"member-not-declared": func(c *outputsConfig) { c.members = nil },
-		"member-two-artifacts": func(c *outputsConfig) {
-			c.members[0].Artifacts = []string{"member.txt", "extra.txt"}
+		"zero-ceiling": func(c *outputsConfig) {
+			c.maxBytes = 0
+			c.reviewed = defaultReviewed(0)
 		},
-		"member-artifact-undeclared": func(c *outputsConfig) { c.members[0].Artifacts = []string{"secret.txt"} },
-		"member-name-nested":         func(c *outputsConfig) { c.members[0].ID, c.selected = "a/check", []string{"a/check"} },
-		"member-selected-twice":      func(c *outputsConfig) { c.selected = []string{"check", "check"} },
-		"check-file-unmapped":        func(c *outputsConfig) { c.files = []string{"extra.txt"} },
+		// The release's limit differs from the pinned declaration's limit.
+		"limit-differs": func(c *outputsConfig) { c.reviewed = defaultReviewed(2048) },
+		// A member artifact the profile does not declare.
+		"member-undeclared":      func(c *outputsConfig) { c.paths = slicesWithout(c.paths, "beta/four.txt") },
+		"member-selected-twice":  func(c *outputsConfig) { c.selected = []string{"alpha", "alpha"} },
+		"member-selected-nested": func(c *outputsConfig) { c.selected = []string{"a/alpha", "beta"} },
+		// A file the check keeps that no approved output names.
+		"check-file-unmapped": func(c *outputsConfig) { c.files = []string{"extra.txt"} },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -216,4 +251,9 @@ func TestReviewedOutputsRefuseUnsupportedMappings(t *testing.T) {
 			}
 		})
 	}
+}
+
+// slicesWithout returns a copy of items without name.
+func slicesWithout(items []string, name string) []string {
+	return slices.DeleteFunc(slices.Clone(items), func(item string) bool { return item == name })
 }
