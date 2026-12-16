@@ -213,6 +213,45 @@ func TestFleetR9_ReviewedEgress(t *testing.T) {
 		}
 	})
 
+	t.Run("unsealable-attempt-refused-on-finish", func(t *testing.T) {
+		rc, ws := reviewedSpoolCase(ctx, t, nil)
+		root := reviewedRoot(t)
+		spool, err := NewEgress().Open(ctx, ws, root)
+		isoMust(t, err)
+		defer spool.Close()
+		_, obs := reviewedRun(ctx, t, rc, spool)
+		names, err := readDirNames(root)
+		isoMust(t, err)
+		if len(names) != 1 {
+			t.Fatalf("attempt storage: %v", names)
+		}
+		// A directory where the seal's temporary file belongs keeps the seal
+		// from being written, so Finish must refuse rather than return a receipt.
+		isoMust(t, os.Mkdir(filepath.Join(root, names[0], reviewedSealFile+".tmp"), 0o700))
+		if receipt, err := spool.Finish(ctx, rc.installed, obs); err == nil {
+			t.Fatalf("attempt returned a receipt with no seal on disk: %v", receipt)
+		}
+	})
+
+	t.Run("sealed-attempt-not-sealed-again", func(t *testing.T) {
+		rc, ws := reviewedSpoolCase(ctx, t, nil)
+		spool, err := NewEgress().Open(ctx, ws, reviewedRoot(t))
+		isoMust(t, err)
+		defer spool.Close()
+		_, obs := reviewedRun(ctx, t, rc, spool)
+		_, err = spool.Finish(ctx, rc.installed, obs)
+		isoMust(t, err)
+		// The seal is on disk now; sealing the same sink again must fail, and
+		// the failure must reach the caller rather than returning the outputs.
+		guarded, ok := spool.(*guardedSpool)
+		if !ok {
+			t.Fatalf("spool is %T, not the guarded spool", spool)
+		}
+		if files, err := finishReviewed(rc.installed, rc.binding, guarded.reviewed.sink, nil); err == nil {
+			t.Fatalf("sealed attempt was sealed again: %v", files)
+		}
+	})
+
 	t.Run("unauthorized-attempt-refused-before-disk", func(t *testing.T) {
 		cases := map[string]func(*testing.T, *isoCase, *Workspace){
 			"no-permission": func(_ *testing.T, _ *isoCase, ws *Workspace) {
