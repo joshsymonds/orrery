@@ -368,7 +368,11 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     edit(win => closeTab(win, id));
   };
   useLayoutEffect(() => {
-    bar.current?.querySelector('.dt-tab:has([aria-selected="true"])')?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+    const reveal = () => bar.current?.querySelector('.dt-tab:has([aria-selected="true"])')
+      ?.scrollIntoView?.({inline:"nearest", block:"nearest"});
+    reveal();
+    window.addEventListener("resize", reveal);
+    return () => window.removeEventListener("resize", reveal);
   }, [w.selected, w.pins.join()]);
   useLayoutEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;

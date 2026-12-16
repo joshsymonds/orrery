@@ -22,7 +22,7 @@ const scenario: Scenario = {
     const page = win.page;
     const positions = () => page.locator(".dt-bar [data-tab]").evaluateAll(nodes => nodes.map(node => {
       const {left, width} = node.getBoundingClientRect();
-      return [node.getAttribute("data-tab"), left, width];
+      return [node.getAttribute("data-tab"), left, width, node.querySelector(".dt-lines")?.getBoundingClientRect().width];
     }));
     const button = (name: string) => page.getByRole("button", { name, exact:true });
     const resize = async (width: number, height: number) => {
@@ -379,14 +379,16 @@ const scenario: Scenario = {
       throw Error("Opening an Inbox changed the order or width of existing tabs");
     }
     await page.setViewportSize({width:540,height:680});
-    await page.keyboard.press("Control+Tab");
-    await page.locator(".dt-flow [data-tab]:first-child [aria-selected=true]").waitFor();
-    const visible = await page.locator(".dt-flow").evaluate(el => {
+    const fullyVisible = () => page.locator(".dt-flow").evaluate(el => {
       const strip = el.getBoundingClientRect();
       const tab = el.querySelector("[data-tab]:has([aria-selected=true])")!.getBoundingClientRect();
-      return tab.left >= strip.left - 1 && tab.right <= strip.right + 1;
+      return tab.left >= strip.left - 1 && tab.right <= strip.right + 1 && el.scrollHeight <= el.clientHeight;
     });
-    if (!visible) throw Error("Selected tab clipped on a narrow display");
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    if (!await fullyVisible()) throw Error("Selected tab clipped after resizing");
+    await page.keyboard.press("Control+Tab");
+    await page.locator(".dt-flow [data-tab]:first-child [aria-selected=true]").waitFor();
+    if (!await fullyVisible()) throw Error("Selected tab clipped on a narrow display");
     await page.screenshot({path:join(process.env.ARTIFACTS!, "overflow-tabs.png"), animations:"disabled"});
   },
 };
