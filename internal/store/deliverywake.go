@@ -213,50 +213,59 @@ func deliveryEvents(ctx context.Context, queries *sqlcgen.Queries) ([]DesignEven
 	}
 	var events []DesignEvent
 	for _, row := range rows {
-		working, readErr := readDesignConversation(ctx, queries, row.Design)
-		if readErr != nil {
-			return nil, readErr
-		}
-		session, readErr := queries.GetSession(ctx, working)
-		if errors.Is(readErr, sql.ErrNoRows) {
-			continue
-		}
-		if readErr != nil {
-			return nil, fmt.Errorf("read delivery recipient: %w", readErr)
-		}
 		id := fmt.Sprintf("delivery:%s:%d", row.Contract, row.Generation)
 		ids := []string{row.Contract}
 		if row.Held != "" {
 			id += fmt.Sprintf(":%s:%x", row.Held, sha256.Sum256([]byte(row.Words)))
 			ids = append(ids, row.Held)
 		}
-		marked, markErr := callerEventMarkedIn(ctx, queries, id, working)
-		if markErr != nil {
-			return nil, markErr
+		events, err = appendDeliveryEvent(ctx, queries, events, id, DesignLogLine{
+			Design: row.Design, Maker: LogMakerOrreryd, What: deliveryKey, IDs: ids, Words: row.Words, At: row.At,
+		})
+		if err != nil {
+			return nil, err
 		}
-		if !marked {
-			events = append(
-				events,
-				DesignEvent{
-					ID: id,
-					Recipient: CallerSession{
-						ID:     session.ID,
-						Kind:   session.Kind,
-						Server: session.Server,
-						Pane:   session.Pane,
-						State:  session.State,
-					},
-					Line: DesignLogLine{
-						Design: row.Design,
-						Maker:  LogMakerOrreryd,
-						What:   deliveryKey,
-						IDs:    ids,
-						Words:  row.Words,
-						At:     row.At,
-					},
+	}
+	return buildEvents(ctx, queries, events)
+}
+
+func appendDeliveryEvent(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	events []DesignEvent,
+	id string,
+	line DesignLogLine,
+) ([]DesignEvent, error) {
+	working, readErr := readDesignConversation(ctx, queries, line.Design)
+	if readErr != nil {
+		return nil, readErr
+	}
+	session, readErr := queries.GetSession(ctx, working)
+	if errors.Is(readErr, sql.ErrNoRows) {
+		return events, nil
+	}
+	if readErr != nil {
+		return nil, fmt.Errorf("read delivery recipient: %w", readErr)
+	}
+	marked, markErr := callerEventMarkedIn(ctx, queries, id, working)
+	if markErr != nil {
+		return nil, markErr
+	}
+	if !marked {
+		events = append(
+			events,
+			DesignEvent{
+				ID: id,
+				Recipient: CallerSession{
+					ID:     session.ID,
+					Kind:   session.Kind,
+					Server: session.Server,
+					Pane:   session.Pane,
+					State:  session.State,
 				},
-			)
-		}
+				Line: line,
+			},
+		)
 	}
 	return events, nil
 }

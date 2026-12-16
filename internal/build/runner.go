@@ -26,10 +26,9 @@ const taskOpen = "open"
 // maxActions is the most actions a pass takes for one task, so a build whose actions keep changing it ends the pass.
 const maxActions = 8
 
-// PassTasks ensures the branch of epic id, then carries out the actions of each open task of the epic among seqs, as
-// a pass does for each open task of the epic. A seq that is not an open task of the epic moves nothing. It reports
-// whether the pass moved the build: it carried out an action or parked the epic, and reports false when it did neither.
-func (r *Runner) PassTasks(ctx context.Context, id string, seqs []int64) bool {
+// PassTasks ensures the branch and drives the open tasks among seqs. It reports
+// movement and the last wait or obstacle for each task that reached one.
+func (r *Runner) PassTasks(ctx context.Context, id string, seqs []int64) store.BuildPass {
 	return r.passEpic(ctx, id, func(epic store.ChangeRow) []int64 {
 		return slices.DeleteFunc(openSeqs(epic), func(seq int64) bool { return !slices.Contains(seqs, seq) })
 	})
@@ -47,71 +46,78 @@ func (r *Runner) pass(ctx context.Context) {
 	}
 }
 
-// passEpic ensures the branch of epic id, then carries out the actions of each task seqs picks from the epic, in the
-// order it picks them. It reports whether the pass moved the epic: it created or adopted the branch, parked the epic,
-// or carried out an action of a task. A read that fails after a write may have moved the epic, so it reports true too.
-func (r *Runner) passEpic(ctx context.Context, id string, seqs func(store.ChangeRow) []int64) bool {
+// passEpic reports the final observation of every task handed to the builder,
+// including errors while constructing the view, before any action is available.
+func (r *Runner) passEpic(ctx context.Context, id string, seqs func(store.ChangeRow) []int64) store.BuildPass {
 	epic, err := r.store.Epic(ctx, id)
 	if err != nil {
-		r.logger.ErrorContext(ctx, "read build epic", "epic", id, "err", err)
-		return false
+		return store.BuildPass{Problem: err.Error()}
 	}
-	tip := r.ensureBranch(ctx, epic)
-	// ensureBranch may park the epic, so the tasks read the epic as the store holds it now: a task of a parked epic
-	// starts no unit in this pass.
+	tip, tipErr := r.branchTip(ctx, epic)
+	if tipErr != nil {
+		r.logger.ErrorContext(ctx, "ensure epic branch", "epic", id, "err", tipErr)
+	}
 	after, err := r.store.Epic(ctx, id)
 	if err != nil {
-		r.logger.ErrorContext(ctx, "read build epic", "epic", id, "err", err)
-		return true
+		return store.BuildPass{Problem: err.Error()}
 	}
-	moved := after.Branch != epic.Branch || after.Parked != epic.Parked
+	pass := store.BuildPass{Moved: after.Branch != epic.Branch || after.Parked != epic.Parked}
 	epic = after
 	for _, seq := range seqs(epic) {
+		var o store.BuildObservation
 		var acted bool
-		epic, acted, err = r.passTask(ctx, epic, seq, tip)
-		moved = moved || acted
+		epic, o, acted, err = r.passTask(ctx, epic, seq, tip)
+		pass.Moved = pass.Moved || acted
 		if err != nil {
-			r.logger.ErrorContext(ctx, "read build epic", "epic", id, "err", err)
-			return true
+			pass.Problem = err.Error()
+			break
+		}
+		if o.Task != 0 {
+			if tipErr != nil && o.Problem != "" && o.From.Stage == "" {
+				o.Problem = tipErr.Error()
+			}
+			pass.Tasks = append(pass.Tasks, o)
 		}
 	}
-	return moved
+	return pass
 }
 
-// passTask carries out the actions Decide gives open task seq of epic at tip, one at a time, up to maxActions. An
-// action that changed anything is followed by a read of the epic, so the next action sees what the last one stored.
-// It reports whether any action changed anything. A failed read of the epic is returned, since the epic may have
-// changed in a way the pass cannot see. A task whose view cannot be read is logged and waits for the next pass. An
-// action that changed nothing is followed by afterAction, which parks a task whose action failed again with nothing
-// changed.
 func (r *Runner) passTask(
 	ctx context.Context,
 	epic store.ChangeRow,
 	seq int64,
 	tip string,
-) (store.ChangeRow, bool, error) {
+) (store.ChangeRow, store.BuildObservation, bool, error) {
 	var acted bool
+	var o store.BuildObservation
 	for range maxActions {
-		task, found := taskOf(epic, seq)
-		if !found || task.Status != taskOpen {
-			return epic, acted, nil
+		task, ok := taskOf(epic, seq)
+		if !ok || task.Status != taskOpen {
+			return epic, o, acted, nil
 		}
 		view, err := r.view(ctx, epic, task, tip)
 		if err != nil {
 			r.logger.ErrorContext(ctx, "read task build", "epic", epic.ID, "task", seq, "err", err)
-			return epic, acted, nil
+			return epic, Observation(task, epic.Base, err.Error(), ""), acted, nil
 		}
-		if !r.execute(ctx, epic, view, Decide(view)) {
-			r.afterAction(ctx, epic, view)
-			return epic, acted, nil
+		action := Decide(view)
+		if !r.execute(ctx, epic, view, action) {
+			problem := r.afterAction(ctx, epic, view)
+			wait := waitingFor(view, action)
+			if wait == "" && problem == "" {
+				problem = fmt.Sprintf("%s left the build unchanged without a wake", action.Kind)
+			}
+			return epic, Observation(task, epic.Base, problem, wait), acted, nil
 		}
 		acted = true
 		r.stuck.forget(epic.ID, seq)
-		if epic, err = r.store.Epic(ctx, epic.ID); err != nil {
-			return epic, acted, fmt.Errorf("read epic %s: %w", epic.ID, err)
+		next, readErr := r.store.Epic(ctx, epic.ID)
+		if readErr != nil {
+			return epic, o, acted, fmt.Errorf("read epic %s: %w", epic.ID, readErr)
 		}
+		epic = next
 	}
-	return epic, acted, nil
+	return epic, o, acted, nil
 }
 
 // openSeqs returns the seqs of the open tasks of epic, in order.
@@ -135,19 +141,6 @@ func taskOf(epic store.ChangeRow, seq int64) (store.ChangeTask, bool) {
 	return store.ChangeTask{}, false
 }
 
-// ensureBranch returns the tip of BranchRef(epic.ID), or "" when there is none to use. It creates the branch at the
-// epic's base when the epic has none. A paused or parked epic creates nothing: it reads the tip of a created branch and
-// returns "" for any other state. A failure is logged and returns "", so a task that needs the branch waits for the
-// next pass.
-func (r *Runner) ensureBranch(ctx context.Context, epic store.ChangeRow) string {
-	tip, err := r.branchTip(ctx, epic)
-	if err != nil {
-		r.logger.ErrorContext(ctx, "ensure epic branch", "epic", epic.ID, "err", err)
-		return ""
-	}
-	return tip
-}
-
 // hostOf returns the Host epic lives on, which the Runner's hosts resolves by the epic's Host. A name that resolves to
 // no Host is an error that names the epic.
 func (r *Runner) hostOf(epic store.ChangeRow) (hostexec.Host, error) {
@@ -158,7 +151,7 @@ func (r *Runner) hostOf(epic store.ChangeRow) (hostexec.Host, error) {
 	return host, nil
 }
 
-// branchTip is ensureBranch's work: it returns the tip of epic's branch, creating or adopting the branch as the epic's
+// branchTip returns the tip of epic's branch, creating or adopting the branch as the epic's
 // state allows, and "" with no error when the epic is paused or parked and has no created branch.
 func (r *Runner) branchTip(ctx context.Context, epic store.ChangeRow) (string, error) {
 	host, err := r.hostOf(epic)

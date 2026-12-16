@@ -284,6 +284,17 @@ type BlueprintVerdictFinding struct {
 	Material int64
 }
 
+type BuildBlockage struct {
+	ChangeID  string
+	Task      int64
+	Position  string
+	Episode   string
+	Problem   string
+	Since     int64
+	Observed  int64
+	Attention string
+}
+
 type CallerEvent struct {
 	Event   string
 	Session string

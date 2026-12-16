@@ -193,11 +193,33 @@ func newBaselineFixture(t *testing.T, setup baselineSetup) *baselineFixture {
 	return &baselineFixture{activationPlacement: placement, change: row.ID, build: f, cfg: cfg}
 }
 
+// recordedPass includes the interpreter's end-of-drive write. A task park
+// already owns its wake, including on replay after a controller restart.
+func (b *baselineFixture) recordedPass(t *testing.T) store.ChangeTask {
+	t.Helper()
+	ctx := t.Context()
+	seq, err := b.st.StartHostCall(ctx, store.HostCall{Epic: b.change, Call: "run build"}, routingNow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := build.New(b.cfg).PassTasks(ctx, b.change, []int64{1})
+	end := store.HostCallEnd{Outcome: store.HostCallDone, Build: &report, Detail: report.Detail()}
+	if err = b.st.EndHostCall(ctx, b.change, seq, end, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	return b.currentTask(t)
+}
+
 func (b *baselineFixture) pass(t *testing.T) store.ChangeTask {
 	t.Helper()
 	ctx := t.Context()
 	build.New(b.cfg).PassTasks(ctx, b.change, []int64{1})
-	epic, err := b.st.Epic(ctx, b.change)
+	return b.currentTask(t)
+}
+
+func (b *baselineFixture) currentTask(t *testing.T) store.ChangeTask {
+	t.Helper()
+	epic, err := b.st.Epic(t.Context(), b.change)
 	if err != nil || epic.Parked != "" {
 		t.Fatalf("read %v park %s", err, epic.Parked)
 	}
@@ -325,7 +347,7 @@ func missingBaseline(t *testing.T, moved bool) {
 			t.Fatalf("unexpected planner turn before replay: %v", err)
 		}
 	}
-	b.pass(t)
+	b.recordedPass(t)
 	result, err := b.st.ProofDelivery(ctx, refusal.auth, b.change, refusal.request)
 	if err != nil || result.GetState() != v1.ProofRecord_OUTCOME_MISSING || result.GetReason() != baselineGap {
 		t.Fatalf("expected persisted verifier refusal, got %v, error %v", result, err)
@@ -344,7 +366,7 @@ func missingBaseline(t *testing.T, moved bool) {
 	}
 
 	// Re-enter from the store with a fresh runner. No kick or clock advance.
-	replayed := b.pass(t)
+	replayed := b.recordedPass(t)
 	if replayed.Build.Held != build.HeldParked || replayed.Park.Class != store.ParkClassTask {
 		t.Fatalf("expected a task-local planner park on replay, got %+v", replayed.Build)
 	}
@@ -556,8 +578,16 @@ func (r *interruptedReceipt) checkAdvance(
 	outstanding := proof.StageProgress{Key: key, Obligation: result.GetApplicability().Receiver.Obligation,
 		Disposition: proof.Outstanding, RequestID: r.receipt.RequestId, DecisionID: result.DecisionId,
 		ApplicationID: r.receipt.Id, Explanation: r.receipt.Reason}
-	if err := p.st.RecordProofReceiver(ctx, r.auth, outstanding); err != nil {
-		t.Fatal(err)
+	var wakes []string
+	stop := p.st.ListenEpicsChanged(func(ids []string) { wakes = append(wakes, ids...) })
+	for range 2 {
+		if err := p.st.RecordProofReceiver(ctx, r.auth, outstanding); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stop()
+	if len(wakes) != 1 || wakes[0] != result.GetApplicability().GetReceiver().GetScope().GetChange() {
+		t.Fatalf("a late baseline receipt and its replay should wake the owning build once, got %v", wakes)
 	}
 	cfg.ProofStages = &baselineRestart{productionStages: p}
 	pass()

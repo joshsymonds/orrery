@@ -93,15 +93,16 @@ const stageWritePrefix = "proof-stage/"
 const fulfillmentStage = "fulfillment"
 
 type stageOwner struct {
-	pendingRed  *EvidenceRun // validated under the current transaction before KeepProof
-	fulfillment bool
-	item        evidence.Item
-	writes      map[string]string
-	key         proof.StageKey
-	spec        proof.ActivationSpec
-	snapshot    string
-	release     bool
-	binding     proof.StageBinding
+	taskProgress bool         // a new task receipt was appended in this transaction
+	pendingRed   *EvidenceRun // validated under the current transaction before KeepProof
+	fulfillment  bool
+	item         evidence.Item
+	writes       map[string]string
+	key          proof.StageKey
+	spec         proof.ActivationSpec
+	snapshot     string
+	release      bool
+	binding      proof.StageBinding
 }
 
 func (owner *stageOwner) owns(id string) bool {
@@ -605,7 +606,7 @@ func (s *Store) stageTransaction(
 	if binding != nil {
 		owner.binding = *binding
 	}
-	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+	err = s.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		delivery, readErr := readDelivery(ctx, db, &v1.DeliveryGetRequest{Change: owner.spec.Change})
 		if readErr != nil {
 			return proofLookupError(readErr)
@@ -632,6 +633,12 @@ func (s *Store) stageTransaction(
 		}
 		return fn(graph)
 	})
+	// Stage rows are keyed by activation and do not move the Change revision.
+	// Wake the owning build after commit, never on rollback or receipt replay.
+	if err == nil && owner.taskProgress {
+		s.fireEpicsChanged([]string{owner.spec.Change})
+	}
+	return err
 }
 
 // AppendStageProofs is the private lifecycle submission path. The key never
@@ -844,6 +851,7 @@ func (g *proofGraph) appendProgress(ctx context.Context, last, progress proof.St
 	if n != 1 {
 		return proof.ErrStale
 	}
+	g.owner.taskProgress = g.owner.spec.Task != ""
 	return nil
 }
 

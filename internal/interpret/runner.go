@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -212,9 +213,9 @@ type Planner interface {
 }
 
 // Builder is the build the interpreter passes build runs to. PassTasks carries out the build's actions for the open
-// tasks among seqs of epic, and reports whether it moved the build: an action carried out, or the epic parked.
+// tasks among seqs of epic, and reports movement, deliberate waits and obstacles to the interpreter.
 type Builder interface {
-	PassTasks(ctx context.Context, id string, seqs []int64) bool
+	PassTasks(ctx context.Context, id string, seqs []int64) store.BuildPass
 }
 
 // Reviewers reads the epic-stage reviewers enabled for an epic, and starts the step of one reviewer, verifier or closure
@@ -1134,14 +1135,29 @@ func (r *Runner) deliver(ctx context.Context, read store.EpicFlow, acts []Action
 		return planTurn, false, nil
 	}
 	epic := read.Epic.ID
-	started, err = r.driveHost(
-		ctx, read, hostCallName(Action{Kind: ActRun, NodeKind: kindBuild}), func(ctx context.Context) error {
-			if r.builder.PassTasks(ctx, epic, seqs) {
-				r.Wake([]string{epic})
+	var report store.BuildPass
+	started, err = r.startDrive(ctx, drive{
+		epic:    epic,
+		host:    read.Epic.Host,
+		decided: read.Epic.Revision,
+		call:    hostCallName(Action{Kind: ActRun, NodeKind: kindBuild}),
+		build:   &report,
+		work: func(ctx context.Context) ([]byte, error) {
+			report = r.builder.PassTasks(ctx, epic, seqs)
+			if report.Problem != "" {
+				for _, task := range read.Epic.Tasks {
+					if slices.Contains(seqs, task.Seq) &&
+						!slices.ContainsFunc(
+							report.Tasks,
+							func(o store.BuildObservation) bool { return o.Task == task.Seq },
+						) {
+						report.Tasks = append(report.Tasks, build.Observation(task, read.Epic.Base, report.Problem, ""))
+					}
+				}
 			}
-			return nil
+			return nil, nil
 		},
-	)
+	})
 	return planTurn, started, err
 }
 

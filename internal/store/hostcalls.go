@@ -39,6 +39,7 @@ type HostCall struct {
 // HostCallEnd is how a host call ends: Outcome is HostCallDone or HostCallFailed, Detail its reason, and Result what a
 // read returned.
 type HostCallEnd struct {
+	Build   *BuildPass
 	Outcome string
 	Detail  string
 	Result  []byte
@@ -84,6 +85,9 @@ func (s *Store) EndHostCall(ctx context.Context, epic string, seq int64, end Hos
 		}
 		if ended != 1 {
 			return fmt.Errorf("end host call %d of epic %s: no call under way has that seq", seq, epic)
+		}
+		if end.Build != nil && end.Outcome == HostCallDone {
+			return recordBuild(ctx, queries, epic, seq, *end.Build, at)
 		}
 		return nil
 	})

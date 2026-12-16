@@ -62,6 +62,7 @@ type DriveEvent struct {
 // work), the revision of the epic's flow the walk decided on, and its work. The work returns the result of a read, which
 // the drive stores with its call, and nil for work.
 type drive struct {
+	build                 *store.BuildPass
 	epic, host, call, key string
 	// decided is the revision the drive's flow was decided on, which a drive that ends done wakes its epic past (see
 	// runDrive). It is unused when wakeDone is set.
@@ -163,6 +164,11 @@ func (r *Runner) runDrive(ctx context.Context, spec drive, seq int64) {
 	case err != nil:
 		end = store.HostCallEnd{Outcome: store.HostCallFailed, Detail: err.Error()}
 		r.logger.ErrorContext(stores, "host call failed", "epic", spec.epic, "call", spec.call, "err", err)
+	}
+	if spec.build != nil && end.Outcome == store.HostCallDone {
+		end.Build = spec.build
+		end.Detail = spec.build.Detail()
+		spec.wakeDone = spec.build.Moved
 	}
 	wake := end.Outcome == store.HostCallDone && (spec.wakeDone || r.movedSince(stores, spec.epic, spec.decided))
 	if err = r.store.EndHostCall(stores, spec.epic, seq, end, r.now()); err != nil {

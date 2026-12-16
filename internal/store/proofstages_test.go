@@ -229,12 +229,17 @@ func stageSlots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var woken []string
+	defer f.store.ListenEpicsChanged(func(ids []string) { woken = append(woken, ids...) })()
 	p := proof.StageProgress{Key: key, Obligation: "manual", Revision: 1, Disposition: proof.Outstanding}
 	if err = f.store.CompleteStage(ctx, auth, p); err != nil {
 		t.Fatal(err)
 	}
 	if err = f.store.CompleteStage(ctx, auth, p); err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(woken, []string{s.Change}) {
+		t.Fatalf("proof progress must wake its Change once, got %v", woken)
 	}
 	rows, err := f.store.InspectDelivery(ctx, auth, key.Activation)
 	if err != nil || len(rows) != 1 || rows[0].Key != key {
