@@ -679,6 +679,7 @@ func (p *productionReaders) assemble(ctx context.Context, unavailable map[string
 		out.Unavailable[key] = failure
 	}
 	out.connection = p.connection
+	out.measure = p.measurementPort()
 	p.fixed = out.Fixed
 	p.builders = out.Tools
 	if connections.Channel == nil {
@@ -729,6 +730,19 @@ func (p *productionReaders) legacyInstallation() bool {
 	_, sealErr := os.Lstat(filepath.Join(p.root, "generation.json"))
 	_, legacyErr := os.Lstat(filepath.Join(p.root, "release.json"))
 	return p.connections.Release == nil && os.IsNotExist(sealErr) && legacyErr == nil
+}
+
+// measurementPort carries only the measurement of this generation, never the
+// connection. The owned connection measures when ownership holds; otherwise the
+// measuring connection that ownership refusal left measures a pending guest.
+func (p *productionReaders) measurementPort() *spotPremeasure {
+	switch {
+	case p.connection != nil:
+		return p.connection.premeasure(p.state)
+	case p.measuring != nil:
+		return p.measuring.premeasure(p.state)
+	}
+	return nil
 }
 
 // installedDefaults binds the release and fixed-client seams a publishing
