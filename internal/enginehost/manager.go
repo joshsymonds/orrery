@@ -2262,17 +2262,9 @@ func (m *Manager) register(
 		cancel()
 		return nil, errStepRunning
 	}
-	// Submit the opener before publishing the session. A Say sent from the
-	// newly opened conversation must follow it even during a slow handshake.
-	if sp.opening != nil {
-		if err := m.checkOpen(); err != nil {
-			cancel()
-			return nil, errors.Join(err, sess.Stop())
-		}
-		if err := m.sendUnwritten(ctx, live, []store.HolderPrompt{*sp.opening}); err != nil {
-			cancel()
-			return nil, errors.Join(err, sess.Stop())
-		}
+	if err := m.submitOpening(ctx, live, sp.opening); err != nil {
+		cancel()
+		return nil, errors.Join(err, sess.Stop())
 	}
 	reply := ""
 	if re != nil {
@@ -2305,6 +2297,18 @@ func (m *Manager) register(
 	go m.pump(pumpCtx, live, rec, reply)
 	m.wakeEvent()
 	return live, nil
+}
+
+// submitOpening sends the opener before publishing the session, so that a Say from
+// the newly opened conversation follows it even during a slow handshake.
+func (m *Manager) submitOpening(ctx context.Context, live *liveSession, opening *store.HolderPrompt) error {
+	if opening == nil {
+		return nil
+	}
+	if err := m.checkOpen(); err != nil {
+		return err
+	}
+	return m.sendUnwritten(ctx, live, []store.HolderPrompt{*opening})
 }
 
 // endClosed ends the process of live, a session that started after the manager closed, and returns the error of ending it. A re-adopted
