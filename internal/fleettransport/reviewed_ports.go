@@ -64,7 +64,7 @@ func ReadReviewedBlob(ctx context.Context, blobs Blobs, blob *wire.Blob) ([]byte
 		return nil, ErrReviewed
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read reviewed blob: %w", err)
 	}
 	reader, err := blobs.Open(ctx, blob.GetSha256())
 	if err != nil {
