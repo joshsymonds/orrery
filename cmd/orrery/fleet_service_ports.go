@@ -23,6 +23,9 @@ type WorkerSources struct {
 	Read  func(context.Context, WorkerState) (hostrelay.FixedPeer, fleetinstall.ServiceReader, fleetinstall.Site, error)
 	Open  func(hostrelay.FixedPeer) fleetinstall.OpenController
 	Build fleetinstall.ProduceTools
+	// Reviewed is nil until an approval producer is installed. The protected
+	// Site then answers ordinary work only and reviewed work stays denied.
+	Reviewed *fleetinstall.ReviewedSources
 }
 
 type WorkerServices struct {
@@ -43,6 +46,11 @@ func NewWorkerServices(ctx context.Context, state WorkerState, sources WorkerSou
 	peer, reader, site, err := sources.Read(ctx, state)
 	if err != nil {
 		return WorkerServices{}, fmt.Errorf("read worker installation: %w", err)
+	}
+	// Approvals reach the fixed worker only through the protected Site, so the
+	// receiver and local services consult the same verified check.
+	if sources.Reviewed != nil {
+		site.Reviewed = sources.Reviewed
 	}
 	if peer.Current == nil || !peer.Binding.Valid() || peer.Binding.Worker.Name != state.Name ||
 		peer.Binding.Controller.Name != state.Controller {

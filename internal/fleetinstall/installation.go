@@ -308,6 +308,10 @@ func GrantSite(read func(context.Context, fleettransport.Grant, fleet.Route) (Si
 type Site struct {
 	Publication func(context.Context, *fleetv1.FleetRequest, *SiteWork) error
 	Read        func(context.Context, string, fleet.Route) (SiteWork, error)
+	// Reviewed is nil for ordinary work. When set, Current consults it after
+	// the local destination, work and policy checks, so reviewed permission is
+	// only ever derived from this Site's own protected reads.
+	Reviewed *ReviewedSources
 }
 
 func (site SiteWork) work(req *fleetv1.FleetRequest) (Work, error) {
@@ -371,7 +375,11 @@ func (s Site) Current(
 	if err != nil {
 		return fleettransport.Access{}, err
 	}
-	return fleettransport.Access{Candidate: site.Candidate, Endpoint: site.Endpoint, Policy: policy}, nil
+	access := fleettransport.Access{Candidate: site.Candidate, Endpoint: site.Endpoint, Policy: policy}
+	if s.Reviewed == nil {
+		return access, nil
+	}
+	return s.Reviewed.Apply(ctx, grant, route, access)
 }
 
 func (site SiteWork) grantedPolicy(work Work, grant fleettransport.Grant) (fleettransport.Policy, error) {

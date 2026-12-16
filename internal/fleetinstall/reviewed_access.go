@@ -2,6 +2,9 @@ package fleetinstall
 
 import (
 	"context"
+	"slices"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
@@ -21,43 +24,35 @@ type ReviewedApproval struct {
 // approval with a nil error means ordinary work.
 type ReviewedApprovals func(context.Context, fleettransport.Grant, fleet.Route) (*ReviewedApproval, error)
 
-// ReviewedAuthority exposes a verified reviewed permission through the
-// destination's Site.Current, the Authority that DestinationAuthority.current
-// consults. Site answers for the installation and route only; it never derives
-// reviewed permission, so a permission it reports is refused.
-type ReviewedAuthority struct {
-	Site      fleettransport.Authority
+// ReviewedSources are the independent inputs Site.Current consults after its own
+// destination, local work and policy checks. A Site without ReviewedSources does
+// ordinary work only; the owner's final reviewed deny is unaffected.
+type ReviewedSources struct {
 	Approvals ReviewedApprovals
 	Scope     ReviewedScopeVerifier
 	Transfers TransferVerifier
 }
 
-var _ fleettransport.Authority = ReviewedAuthority{}
-
-// Current returns Site's access unchanged for ordinary work. With an approval,
-// it adds the permission derived from both verified artifacts, and refuses any
-// approval that does not verify. The owner's final reviewed deny is unaffected.
-func (a ReviewedAuthority) Current(
-	ctx context.Context, grant fleettransport.Grant, route fleet.Route,
+// Apply returns access unchanged for ordinary work. With an approval, it adds
+// the permission derived from both verified artifacts, bound to this grant,
+// route and destination, and refuses any approval that does not verify.
+func (r ReviewedSources) Apply(
+	ctx context.Context, grant fleettransport.Grant, route fleet.Route, access fleettransport.Access,
 ) (fleettransport.Access, error) {
-	if Missing(a.Site) || a.Approvals == nil {
+	if r.Approvals == nil {
 		return fleettransport.Access{}, ErrApprovalAbsent
-	}
-	access, err := a.Site.Current(ctx, grant, route)
-	if err != nil {
-		return fleettransport.Access{}, err
 	}
 	if access.Reviewed != nil {
 		return fleettransport.Access{}, fleettransport.ErrReviewedPermission
 	}
-	approval, err := a.Approvals(ctx, grant, route)
+	approval, err := r.Approvals(ctx, grant, route)
 	if err != nil {
 		return fleettransport.Access{}, err
 	}
 	if approval == nil {
 		return access, nil
 	}
-	permission, err := a.permission(ctx, *approval)
+	permission, err := r.permission(ctx, *approval, grant, route, access)
 	if err != nil {
 		return fleettransport.Access{}, err
 	}
@@ -65,16 +60,51 @@ func (a ReviewedAuthority) Current(
 	return access, nil
 }
 
-func (a ReviewedAuthority) permission(
-	ctx context.Context, approval ReviewedApproval,
+func (r ReviewedSources) permission(
+	ctx context.Context,
+	approval ReviewedApproval,
+	grant fleettransport.Grant,
+	route fleet.Route,
+	access fleettransport.Access,
 ) (fleettransport.ReviewedPermission, error) {
-	scope, err := a.Scope.Verify(ctx, approval.Projection)
+	scope, err := r.Scope.Verify(ctx, approval.Projection)
 	if err != nil {
 		return fleettransport.ReviewedPermission{}, err
 	}
-	transfer, err := a.Transfers.Verify(ctx, approval.Transfer)
+	projection, err := scope.Projection()
+	if err != nil {
+		return fleettransport.ReviewedPermission{}, err
+	}
+	if err := bindLive(projection, grant, route, access); err != nil {
+		return fleettransport.ReviewedPermission{}, err
+	}
+	transfer, err := r.Transfers.Verify(ctx, approval.Transfer)
 	if err != nil {
 		return fleettransport.ReviewedPermission{}, err
 	}
 	return scope.Permission(transfer)
+}
+
+// bindLive refuses an approval that names another grant, route, request, pins,
+// origin, argv, attempt or destination than the live Access serves. Scope
+// verification proves only that the approval matches its own journal row, so
+// an approval valid for another grant would otherwise be accepted here.
+func bindLive(
+	scope ReviewedScope,
+	grant fleettransport.Grant,
+	route fleet.Route,
+	access fleettransport.Access,
+) error {
+	digest, err := RequestSHA256(grant.Request)
+	if err != nil {
+		return ErrApprovalStale
+	}
+	cmd := scope.Command
+	if cmd.Route != route || digest != cmd.RequestSHA256 || !fleettransport.MatchesGrant(cmd.Fence, grant) ||
+		!proto.Equal(grant.Request.Pins, cmd.Pins) || !proto.Equal(grant.Request.Origin, cmd.Origin) ||
+		!slices.Equal(grant.Request.Argv, cmd.Argv) ||
+		!proto.Equal(cmd.Installation.Destination, access.Candidate.Destination) {
+		return ErrApprovalStale
+	}
+	return nil
 }
