@@ -70,14 +70,9 @@ func Take(ctx context.Context, cfg Config) error {
 	}
 }
 
-// takeStream holds one Take stream open and answers each Work it delivers, in order, until the stream ends, a Work
-// cannot be answered, or ctx ends. Before the stream opens, it recovers the records that an earlier run left, and sends each
-// Result they hold, so that the controller settles those Works before it can deliver them again. It returns the error that
-// ended the attempt, or nil when the controller ended the stream. The stream is received on its own goroutine, so that while
-// it waits for its next Work, the started installs the stream delivered are checked every unitWatch and answered once their
-// units have ended. Every Work is answered on the goroutine that serves the stream, so a Work is never answered twice at
-// once, and a record is never written by two answers at once. runs holds the host-work items of the process, which outlive
-// the stream.
+// takeStream resends recorded results before accepting new work. Folder checks
+// can pass unrelated work. Other deliveries keep their order, including a
+// launch and its cancellation. Host runs outlive the stream.
 func takeStream(ctx context.Context, cfg Config, run *runner, runs *hostRuns) error {
 	if err := recoverRecords(cfg, runs); err != nil {
 		return err
@@ -91,7 +86,9 @@ func takeStream(ctx context.Context, cfg Config, run *runner, runs *hostRuns) er
 	if err != nil {
 		return fmt.Errorf("fleetagent: open the take stream: %w", err)
 	}
-	recv := receiveStream(stream)
+	recv := receiveStream(streamCtx, stream, func(work *fleetv1.Work) error {
+		return answerDelivered(streamCtx, cfg, run, runs, work, nil, nil)
+	})
 	defer func() {
 		cancel()
 		recv.halt()
@@ -102,37 +99,82 @@ func takeStream(ctx context.Context, cfg Config, run *runner, runs *hostRuns) er
 	return serveWorks(ctx, cfg, run, runs, recv)
 }
 
-// streamReceiver receives one Take stream on its own goroutine. Each Work the stream delivers is sent on works.
-// finished closes once the receive has ended, and err is then the error that ended the stream, or nil when the
-// controller ended it.
+// streamReceiver hands ordered deliveries to serveWorks. Both the reader and
+// the folder checks stop before the next stream can recover their records.
 type streamReceiver struct {
 	works    chan *fleetv1.Work
-	stop     chan struct{}
+	readDone chan struct{}
 	finished chan struct{}
 	err      error
 }
 
-// receiveStream starts receiving stream on its own goroutine, and returns the receiver of its Works.
-func receiveStream(stream *connect.ServerStreamForClient[fleetv1.TakeResponse]) *streamReceiver {
-	recv := &streamReceiver{works: make(chan *fleetv1.Work), stop: make(chan struct{}), finished: make(chan struct{})}
+func receiveStream(ctx context.Context, stream *connect.ServerStreamForClient[fleetv1.TakeResponse],
+	check func(*fleetv1.Work) error,
+) *streamReceiver {
+	recv := &streamReceiver{
+		works:    make(chan *fleetv1.Work),
+		readDone: make(chan struct{}),
+		finished: make(chan struct{}),
+	}
+	incoming := make(chan *fleetv1.Work)
 	go func() {
-		defer close(recv.finished)
+		defer close(recv.readDone)
+		defer close(incoming)
 		for stream.Receive() {
 			select {
-			case recv.works <- stream.Msg().GetWork():
-			case <-recv.stop:
+			case incoming <- stream.Msg().GetWork():
+			case <-ctx.Done():
 				return
 			}
 		}
-		recv.err = stream.Err()
+	}()
+	go func() {
+		defer close(recv.finished)
+		recv.err = routeWorks(ctx, incoming, recv.works, check)
+		if recv.err == nil && ctx.Err() == nil {
+			recv.err = stream.Err()
+		}
 	}()
 	return recv
 }
 
-// halt stops the receiver and waits for its goroutine to return. The stream must be cancelled first, so that a Receive
-// that waits on the controller returns.
+// routeWorks checks folders independently of the ordered worker, which can
+// block on a previous Report. Only the reader of this stream handles these
+// checks, so a redelivery still observes the previous check's records.
+func routeWorks(ctx context.Context, incoming <-chan *fleetv1.Work, ordered chan<- *fleetv1.Work,
+	check func(*fleetv1.Work) error,
+) error {
+	var pending []*fleetv1.Work
+	for incoming != nil || len(pending) != 0 {
+		var send chan<- *fleetv1.Work
+		var next *fleetv1.Work
+		if len(pending) != 0 {
+			send, next = ordered, pending[0]
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case work, ok := <-incoming:
+			if !ok {
+				incoming = nil
+			} else if work.GetCheckFolder() != nil {
+				if err := check(work); err != nil {
+					return err
+				}
+			} else {
+				pending = append(pending, work)
+			}
+		case send <- next:
+			pending[0] = nil
+			pending = pending[1:]
+		}
+	}
+	return nil
+}
+
+// halt waits for both goroutines after the caller cancels the stream.
 func (r *streamReceiver) halt() {
-	close(r.stop)
+	<-r.readDone
 	<-r.finished
 }
 
