@@ -600,9 +600,14 @@ func TestFleetR12_InstalledProofService(t *testing.T) {
 		t.Fatal(pos)
 	}
 	turn := <-turns
-	t.Run("withheld", func(t *testing.T) {
+	if !t.Run("withheld", func(t *testing.T) {
 		if len(turn.Waiting) != 1 || len(turn.Waiting[0].Eligible) == 0 || len(turn.Leases) != 0 {
-			t.Fatal("expected one eligible waiter without a lease")
+			eligible := 0
+			if len(turn.Waiting) > 0 {
+				eligible = len(turn.Waiting[0].Eligible)
+			}
+			t.Fatalf("expected one eligible waiter without a lease: waiting=%d eligible=%d leases=%d",
+				len(turn.Waiting), eligible, len(turn.Leases))
 		}
 		history, err := l.Store.ReadFleetHistory(ctx, binding.RequestID)
 		proofCheck(t, err)
@@ -610,7 +615,10 @@ func TestFleetR12_InstalledProofService(t *testing.T) {
 			t.Fatal("intake mismatch or premature effect")
 		}
 		t.Log("waiting=1 grants=0 interventions=0")
-	})
+	}) {
+		// A failed withheld check must not wait on a grant that the judge will never issue.
+		t.FailNow()
+	}
 	close(allow)
 	select {
 	case e := <-events:
@@ -680,9 +688,25 @@ func (h proofLabLauncher) Launch(ctx context.Context, c hostexec.Launch) (hostex
 	return h.spotBoundary.Launch(ctx, c)
 }
 
+// worker adds the synthetic spot worker to the topology a controller reads. The
+// installed services read topology from the published generation on every
+// refresh (InstalledServices.generation), so the fixture is applied to that
+// generation as well as to the copy out holds. A later publication is a
+// production refresh and reads the real topology again.
 func (l *proofLab) worker(out *ControllerServices) {
-	topology := out.Work.Topology
-	out.Work.Topology = func(ctx context.Context, id string) ([]fleetinventory.Path, []PolicyEndpoint, error) {
+	out.Work.Topology = l.syntheticSpot(out.Work.Topology)
+	if out.live == nil {
+		return
+	}
+	out.live.mu.Lock()
+	defer out.live.mu.Unlock()
+	out.live.current.Work.Topology = l.syntheticSpot(out.live.current.Work.Topology)
+}
+
+func (l *proofLab) syntheticSpot(
+	topology func(context.Context, string) ([]fleetinventory.Path, []PolicyEndpoint, error),
+) func(context.Context, string) ([]fleetinventory.Path, []PolicyEndpoint, error) {
+	return func(ctx context.Context, id string) ([]fleetinventory.Path, []PolicyEndpoint, error) {
 		paths, sites, err := topology(ctx, id)
 		b := l.boundary
 		if err != nil || id != "req-third" || b.box.Machine == nil {
