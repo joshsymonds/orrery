@@ -3491,7 +3491,9 @@ function LiveApp({
     }
     event.preventDefault();
   };
-  useEffect(() => {
+  // Transfer keyboard ownership in the same commit as composer focus. A passive effect
+  // leaves the previous split pane listening during the first keystroke after a switch.
+  useLayoutEffect(() => {
     if (!activeView) return;
     const listener = (event: KeyboardEvent) => handler.current?.(event);
     document.addEventListener("keydown", listener);

@@ -96,9 +96,14 @@ async function readers(page: Page, capture: Capture, mode: string) {
   const typed = await input.inputValue() === value.slice(0, 1) + keys + value.slice(2);
   await input.evaluate(el => (el as HTMLElement).blur());
   await page.keyboard.type(keys);
+  if (await input.count()) throw Error("Unrelated keys focused the composer");
   await page.keyboard.press("i");
   if (await input.inputValue() !== value.slice(0, 1) + keys + value.slice(2)) {
     throw Error("Refocusing with i changed the draft");
+  }
+  await page.keyboard.press("i");
+  if (await input.inputValue() !== value.slice(0, 1) + keys + "i" + value.slice(2)) {
+    throw Error("Typing i in the focused draft did not insert text at the caret");
   }
   await input.blur();
   if (mode === "installed") {
