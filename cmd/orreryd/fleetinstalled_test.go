@@ -105,17 +105,34 @@ type installedHome struct {
 	substituted, unauthorized, replayed bool
 }
 
+// installedProfile is the fleet declaration a noncontroller project records and the argv of the one profile it
+// declares.
+type installedProfile struct {
+	declaration string
+	argv        []string
+}
+
+// defaultProfile is the profile every installed fixture declares, with the bare name run-test.
+func defaultProfile() installedProfile {
+	return installedProfile{declaration: installedDeclaration, argv: []string{"run-test"}}
+}
+
 func (h *installedHome) add(t *testing.T, id string, installed bool) {
+	t.Helper()
+	h.addProfile(t, id, installed, defaultProfile())
+}
+
+func (h *installedHome) addProfile(t *testing.T, id string, installed bool, profile installedProfile) {
 	t.Helper()
 	f := policyFixture{repo: t.TempDir(), host: hostexec.NewLocal()}
 	f.git(t, "init", "-q", "-b", "main")
 	code := f.commit(t, "env.lock", "locked")
-	release := f.commit(t, fleet.DeclarationPath, installedDeclaration)
+	release := f.commit(t, fleet.DeclarationPath, profile.declaration)
 	p := fleetinstall.Project{
 		Origin:            h.origin,
 		Repository:        f.repo,
 		CommonDir:         filepath.Join(f.repo, ".git"),
-		DeclarationSHA256: policyHash(installedDeclaration),
+		DeclarationSHA256: policyHash(profile.declaration),
 		Source:            fv.FleetSource_FLEET_SOURCE_PROJECT,
 	}
 	if installed {
@@ -149,7 +166,7 @@ func (h *installedHome) add(t *testing.T, id string, installed bool) {
 		Code:    []string{"env.lock", fleet.DeclarationPath},
 		Outputs: h.Installed.Outputs,
 	}
-	argv := []string{"run-test"}
+	argv := profile.argv
 	p.Rules = []fleetinstall.Rule{{Argv: argv, Profile: "test", Limits: limits}}
 	h.deployment.Projects = append(h.deployment.Projects, p)
 	b := fleet.Binding{
@@ -295,12 +312,19 @@ func (h *installedHome) records() InstallationRecords {
 
 func newInstalledHome(t *testing.T) *installedHome {
 	t.Helper()
+	return newInstalledHomeWith(t, defaultProfile())
+}
+
+// newInstalledHomeWith is newInstalledHome whose noncontroller project declares the given profile. The installed
+// project keeps the default profile, so only the noncontroller origin's project differs.
+func newInstalledHomeWith(t *testing.T, later installedProfile) *installedHome {
+	t.Helper()
 	h := &installedHome{Home: inventorytest.New(t), jobs: make(map[string]fleetinstall.Job)}
 	h.origin = h.Origin.Binding.Snapshot()
 	h.deployment.Catalog = h.Installed.Catalog
 	h.deployment.Catalog.Entries = []string{"devenv"}
 	h.add(t, "original", true)
-	h.add(t, "later", false)
+	h.addProfile(t, "later", false, later)
 	reader, commit := installedArtifacts(t)
 	h.services = InstalledServices{
 		Runtime: reader,

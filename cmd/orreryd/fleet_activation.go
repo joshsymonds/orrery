@@ -33,6 +33,18 @@ type controllerOpener func(context.Context, ControllerState, ProductionConnectio
 type fleetRuntimeSeam struct {
 	executable func() (string, error)
 	release    func(context.Context) (fi.RuntimeRelease, error)
+	// judge, when set, rules the activated fleet's reasons and waiting requests in place of the fleet's Steps judge. Nil
+	// is the production default, which leaves the ruled config's judge unset.
+	judge fleet.Judge
+}
+
+// fleetRulingsOf is the ruling config a test seam sets on the activated fleet's driver, or nil when the seam sets no
+// judge, which leaves the driver's rulings to the production default.
+func fleetRulingsOf(opts options) *enginehost.FleetRulingConfig {
+	if opts.fleetRuntime == nil || opts.fleetRuntime.judge == nil {
+		return nil
+	}
+	return &enginehost.FleetRulingConfig{Judge: opts.fleetRuntime.judge}
 }
 
 // open wires the controller as NewProductionController does, and verifies the seam's runtime.
@@ -325,7 +337,8 @@ func (h *sessionHost) startFleetService(
 		own := controllerOwnHostsOf(hostName, controllerLocal(opts, hostName), hosts)
 		h.passHostsOf(ctx, logger, own)
 		return h.startActivatedFleetOn(
-			ctx, controllerOpenerOf(opts), st, hostName, stateDir, getenv, own, connections, ports, logger,
+			ctx, controllerOpenerOf(opts), st, hostName, stateDir, getenv, own, connections, ports,
+			fleetRulingsOf(opts), logger,
 		)
 	}
 	h.startFleet(ctx, hostName, st, stateDir, getenv, productionFleetInputs(), logger)
@@ -356,11 +369,12 @@ func (h *sessionHost) startActivatedFleet(
 	logger *slog.Logger,
 ) error {
 	own := controllerOwnHostsOf(controller, controllerLocal(options{}, controller), hosts)
-	return h.startActivatedFleetOn(ctx, open, st, controller, stateDir, getenv, own, connections, ports, logger)
+	return h.startActivatedFleetOn(ctx, open, st, controller, stateDir, getenv, own, connections, ports, nil, logger)
 }
 
 // startActivatedFleetOn is startActivatedFleet with hosts already resolving the controller's own name (see
 // controllerOwnHostsOf), which startFleetService passes so the interpreter's pass and the fleet share one resolution.
+// rulings, when set, replaces the driver's rulings (see fleetRulingsOf); nil leaves the driver's production default.
 func (h *sessionHost) startActivatedFleetOn(
 	ctx context.Context,
 	open controllerOpener,
@@ -370,6 +384,7 @@ func (h *sessionHost) startActivatedFleetOn(
 	hosts hostexec.Hosts,
 	connections ProductionConnections,
 	ports fleetPorts,
+	rulings *enginehost.FleetRulingConfig,
 	logger *slog.Logger,
 ) error {
 	if h.prepared.relay == nil {
@@ -388,6 +403,9 @@ func (h *sessionHost) startActivatedFleetOn(
 		Reviewed: ports.reviewed,
 	}
 	ruled := fleetActivationRuled(logger, ports, controller, stateDir, hosts)
+	if rulings != nil {
+		ruled.Driver.Rulings = rulings
+	}
 	if _, err := activateFleet(ctx, h, open, state, connections, ruled); err != nil {
 		return fmt.Errorf("activate fleet: %w", err)
 	}

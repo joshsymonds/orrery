@@ -278,6 +278,9 @@ type SiteWork struct {
 	passive bool
 	fixed   *CommandProjection
 	spot    *SpotRecord
+	// reviewed is the immutable copy BindFixedReviewed verified for a fixed final reviewed occurrence. Only that binding
+	// writes it, and it is never set from a caller's value.
+	reviewed *fleettransport.ReviewedPermission
 	// BuildBinding commits to private origin selectors omitted from the wire.
 	BuildBinding string
 	BuildLimits  Limits // private job disclosure approval, independent of local limits
@@ -317,7 +320,7 @@ type Site struct {
 	Reviewed *ReviewedSources
 }
 
-func (site SiteWork) work(req *fleetv1.FleetRequest) (Work, error) {
+func (site *SiteWork) work(req *fleetv1.FleetRequest) (Work, error) {
 	if site.fixed != nil {
 		return site.fixedWork(req)
 	}
@@ -333,7 +336,7 @@ func (site SiteWork) work(req *fleetv1.FleetRequest) (Work, error) {
 	return site.Deployment.resolveProfile(site.Job, project, rule, site.Resolution, req)
 }
 
-func (site SiteWork) matches(grant fleettransport.Grant, route fleet.Route) bool {
+func (site *SiteWork) matches(grant fleettransport.Grant, route fleet.Route) bool {
 	if site.fixed != nil && !fleettransport.MatchesGrant(site.fixed.Fence, grant) {
 		return false
 	}
@@ -345,9 +348,9 @@ func (site SiteWork) matches(grant fleettransport.Grant, route fleet.Route) bool
 		proto.Equal(lease.GetMachine(), host.Machine) && slices.Equal(candidate.DeviceIDs, lease.GetDeviceIds())
 }
 
-func (site SiteWork) grantedWork(ctx context.Context, grant fleettransport.Grant) (Work, error) {
+func (site *SiteWork) grantedWork(ctx context.Context, grant fleettransport.Grant) (Work, error) {
 	if site.spot != nil {
-		return site.spot.verifiedWork(ctx, grant, site)
+		return site.spot.verifiedWork(ctx, grant, *site)
 	}
 	return site.work(grant.Request)
 }
@@ -385,7 +388,7 @@ func (s Site) Current(
 	return s.Reviewed.Apply(ctx, grant, route, access)
 }
 
-func (site SiteWork) grantedPolicy(work Work, grant fleettransport.Grant) (fleettransport.Policy, error) {
+func (site *SiteWork) grantedPolicy(work Work, grant fleettransport.Grant) (fleettransport.Policy, error) {
 	policy, err := work.Policy(site.Endpoint.Worker, site.Local)
 	if err != nil {
 		return fleettransport.Policy{}, err

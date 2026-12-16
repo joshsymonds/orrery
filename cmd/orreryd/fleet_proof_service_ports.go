@@ -47,6 +47,10 @@ type ProofServicePorts struct {
 	// Operator is the authenticated installation fence for production. It
 	// excludes the separate transaction/effect pair used by injected services.
 	Operator enginehost.ProofOperatorFence
+	// Decision is the controller's own operator decision for each destination
+	// lease. It is distinct from Operator and is never derived from readiness,
+	// a lease or a target. A nil Decision refuses the exercise fence.
+	Decision fleettransport.ActivityDecisionSource
 
 	// Transaction owns the durable intent, final ownership check and exact
 	// read-only lookup. Only the fenced first attempt may call Effect. An
