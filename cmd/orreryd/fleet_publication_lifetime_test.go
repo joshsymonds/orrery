@@ -284,6 +284,7 @@ func TestFleetPublication_ReachablePeerWatchedBeforeSilentPeer(t *testing.T) {
 				emit(next, complete)
 				return nil
 			},
+			nil,
 		)
 		return err
 	}
