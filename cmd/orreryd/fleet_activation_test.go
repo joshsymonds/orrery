@@ -2,15 +2,35 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+// TestFleetR9_ActivationTakesInjectedRuntime checks that the test seam of the daemon's fleet opener hands its release to
+// the controller, which then verifies that release and not the installed profile's. The state is one that is not legacy,
+// so the controller reads the release before anything else, and the injected failure is what the opener returns.
+func TestFleetR9_ActivationTakesInjectedRuntime(t *testing.T) {
+	h := productionFixture(t)
+	failed := errors.New("injected release")
+	opts := options{fleetRuntime: &fleetRuntimeSeam{
+		executable: h.executable,
+		release: func(context.Context) (fleetinstall.RuntimeRelease, error) {
+			return fleetinstall.RuntimeRelease{}, failed
+		},
+	}}
+	_, err := controllerOpenerOf(opts)(t.Context(), h.state, ProductionConnections{})
+	if !errors.Is(err, failed) {
+		t.Fatalf("opener with an injected release = %v, want the injected release's failure", err)
+	}
+}
 
 func TestFleetR9_Activation(t *testing.T) {
 	t.Run("refuses missing inputs before construction", testActivationRefusals)

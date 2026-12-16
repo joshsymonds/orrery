@@ -283,6 +283,10 @@ type options struct {
 	// relayWhoIs is a test seam: the WhoIs the relay of --relay-listen admits its connections by, in place of
 	// node.Tailnet(). Production leaves it nil.
 	relayWhoIs node.WhoIs
+	// fleetRuntime is a test seam: the installed runtime the activated fleet verifies, the executable its controller
+	// derives the running output from and the release it accepts, in place of the running binary and the installed
+	// profile (see controllerOpenerOf). Production leaves it nil.
+	fleetRuntime *fleetRuntimeSeam
 	// intervals is the clock orreryd reads its intervals from, which run builds with clock.FromEnv: the wall clock unless
 	// ORRERY_CLOCK names a driven clock. startSessions hands it to the sessionHost, and the grants broker reads it there.
 	intervals clock.Clock
