@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/joshsymonds/orrery/internal/fleettransport"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // ErrReviewedAuthority means reviewed proof authority is absent or incomplete.
@@ -194,4 +195,37 @@ func (p ReviewedPorts) Commit(ctx context.Context, sel ReviewedSelector, receipt
 
 func sameLaunch(a, b ReviewedLaunch) bool {
 	return a.Candidate == b.Candidate && a.Launch == b.Launch && slices.Equal(a.Argv, b.Argv)
+}
+
+// ReviewedPorts supplies the reviewed ports of this coordinator's durable ledger. Authority comes only from a durable stage
+// reservation that holds the selector's exact work and generation. Reopen delegates to the reviewed producer. Checkpoint and
+// Compare verify the placement the check's bind already made durable. A coordinator without the ledger, the physical
+// executor or the origins supplies zero ports, so no reviewed work is admitted. VerifyReclaim and Consume are not supplied
+// here yet, which leaves the ports incomplete and refuses reviewed work.
+func (p *ProofCoordinator) ReviewedPorts(origins FleetOrigins) ReviewedPorts {
+	physical, ok := p.Services.Executor.(*ProofPhysical)
+	st, stOK := p.Ledger.(*store.Store)
+	if !ok || physical == nil || physical.Store == nil || !stOK || st == nil || origins == nil {
+		return ReviewedPorts{}
+	}
+	verify := func(ctx context.Context, sel ReviewedSelector, placement ReviewedPlacement) error {
+		held, err := reviewedStageOf(ctx, st, physical, sel.Identity)
+		if err != nil {
+			return err
+		}
+		return reviewedDurable(ctx, physical, held, sel, placement)
+	}
+	return ReviewedPorts{
+		Reopen: func(ctx context.Context, sel ReviewedSelector) (ReviewedReservation, error) {
+			held, err := reviewedStageOf(ctx, st, physical, sel.Identity)
+			if err != nil {
+				return ReviewedReservation{}, err
+			}
+			return ReviewedProducer{Physical: physical, Run: held.auth, Origins: origins}.Reopen(ctx, sel)
+		},
+		Checkpoint: func(ctx context.Context, grant ReviewedGrant) error {
+			return verify(ctx, grant.Selector, grant.Placement)
+		},
+		Compare: verify,
+	}
 }
