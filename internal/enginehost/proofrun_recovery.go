@@ -187,14 +187,12 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 		ObservationIds: driver.reports(),
 		Interruption:   cause,
 	}
-	id := "recover-" + signalIdentity(work.Source.RequestID, work.State, cause, fmt.Sprint(rec.ObservationIds))
 	req := driver.record(
-		id,
+		recoveryIdentity(work, cause, rec.ObservationIds),
 		proofPriority+fmt.Sprintf(
-			"Choose resume, lost, cancel or replace. Unresolved members %q. Preserve retained evidence and explain uncertainty. %s",
+			"Choose resume, lost, cancel or replace. Unresolved members %q. Preserve retained evidence and explain uncertainty. ",
 			work.Remaining,
-			recoveryHistory(work),
-		),
+		)+priorJudgment(work)+recoveryHistory(work),
 		work.Source.Inputs.Receiver,
 	)
 	req.Payload = &v1.ProofRecord_Request_{
@@ -204,6 +202,9 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 		},
 	}
 	cites := slices.Clone(work.Observations)
+	if work.Judgment != nil {
+		cites = append(cites, work.Judgment)
+	}
 	for _, owner := range work.Owners {
 		cites = append(cites, owner.Request, owner.Obligation, owner.Expectation)
 	}
@@ -606,6 +607,32 @@ func (driver *runDriver) reviewDecision(
 		},
 	}
 	return choice, nil
+}
+
+// recoveryIdentity names one judgment. The first judgment on an attempt keeps the identity it always had. A judgment
+// after a committed resume or lost names that judgment, so the same cause, state and observations file as a new
+// request instead of colliding with the earlier one. The earlier ledger is never rewritten.
+func recoveryIdentity(work proof.RunWork, cause string, observed []string) string {
+	parts := []string{work.Source.RequestID, work.State, cause, fmt.Sprint(observed)}
+	if work.Judgment != nil {
+		parts = append(parts, work.Judgment.Id)
+	}
+	return "recover-" + signalIdentity(parts...)
+}
+
+// priorJudgment tells the model what it committed earlier on this attempt, in its own words. Nothing is added when no
+// judgment has been committed, so a first judgment's request is unchanged.
+func priorJudgment(work proof.RunWork) string {
+	prior := work.Judgment
+	if prior == nil {
+		return ""
+	}
+	return fmt.Sprintf(
+		"Earlier judgment %s on this attempt committed %s: %s ",
+		prior.Id,
+		prior.GetDecision().GetRecovery().GetAction(),
+		prior.Reason,
+	)
 }
 
 // Keep recovery local to this run. Observation IDs in the recovery operation
