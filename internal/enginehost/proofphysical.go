@@ -599,8 +599,12 @@ func (check *physicalCheck) run(ctx context.Context) (gateResult, error) {
 	gate := capture.captureRunGate(row.Repository, row.Commit, check.dir, row.ID, item, nil)
 	gate.work.proof = check
 	// A managed projectExchange check admits only through the selector its resolved check derives, never a caller's.
-	if gate.reviewed, err = check.reviewedSelector(ctx); err != nil {
+	sel, managed, err := check.reviewedSelector(ctx)
+	if err != nil {
 		return gateResult{}, err
+	}
+	if managed {
+		gate.reviewed = &sel
 	}
 	if row.Grant != "" {
 		return readoptGrantedGate(ctx, capture.pools, req, gate, row.Grant)
