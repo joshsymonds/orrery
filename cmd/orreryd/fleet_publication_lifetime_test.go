@@ -184,8 +184,76 @@ func TestFleetPublication_CancelStopsDiscovery(t *testing.T) {
 	}
 }
 
+// TestControllerLiveSettlesOnInitialRoundBeforePassEnds checks that the first complete publication settles the lifetime
+// while its pass is still running: a pass that stays up for OnReady revalidation does not hold Settled back, and Join
+// waits for the pass to end, which here is cancellation.
+func TestControllerLiveSettlesOnInitialRoundBeforePassEnds(t *testing.T) {
+	l := newControllerLive(ControllerServices{Unavailable: map[string]error{}})
+	out := l.load()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	complete := make(chan struct{})
+	go l.discover(ctx, func(call context.Context, emit func(ControllerServices, bool)) error {
+		emit(ControllerServices{Unavailable: map[string]error{}}, false)
+		select {
+		case <-complete:
+		case <-call.Done():
+			return call.Err()
+		}
+		emit(ControllerServices{Unavailable: map[string]error{}}, true)
+		<-call.Done()
+		return call.Err()
+	})
+	select {
+	case <-out.Settled():
+		t.Fatal("an incomplete round settled the lifetime")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(complete)
+	select {
+	case <-out.Settled():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the initial round did not settle the lifetime")
+	}
+	joined := make(chan error, 1)
+	go func() { joined <- out.Join(t.Context()) }()
+	select {
+	case err := <-joined:
+		t.Fatalf("join returned while the pass still runs: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case err := <-joined:
+		if err != nil {
+			t.Fatalf("join after cancel: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("join did not return after the pass was cancelled")
+	}
+}
+
+// TestControllerLiveFinitePassSettlesAndEnds checks the legacy finite pass, which has no Keeper: it emits its complete
+// round and returns, so Settled and Join both finish without any cancellation.
+func TestControllerLiveFinitePassSettlesAndEnds(t *testing.T) {
+	l := newControllerLive(ControllerServices{Unavailable: map[string]error{}})
+	out := l.load()
+	go l.discover(t.Context(), func(_ context.Context, emit func(ControllerServices, bool)) error {
+		emit(ControllerServices{Unavailable: map[string]error{}}, true)
+		return nil
+	})
+	select {
+	case <-out.Settled():
+	case <-time.After(10 * time.Second):
+		t.Fatal("a finite pass did not settle")
+	}
+	if err := out.Join(t.Context()); err != nil {
+		t.Fatalf("join after a finite pass: %v", err)
+	}
+}
+
 // blockingPass is a discovery pass that answers nothing until its context ends.
-func blockingPass(call context.Context, _ func(ControllerServices)) error {
+func blockingPass(call context.Context, _ func(ControllerServices, bool)) error {
 	<-call.Done()
 	return call.Err()
 }
@@ -203,17 +271,17 @@ func TestFleetPublication_ReachablePeerWatchedBeforeSilentPeer(t *testing.T) {
 		}
 		return peerDiscovery{name: host.Name}
 	}
-	pass := func(call context.Context, emit func(ControllerServices)) error {
+	pass := func(call context.Context, emit func(ControllerServices, bool)) error {
 		_, err := progressivePeers(
 			call,
 			[]hosts.Host{{Name: "reachable"}, {Name: "silent"}},
 			probe,
-			func(answers []peerDiscovery, _ bool) error {
+			func(answers []peerDiscovery, complete bool) error {
 				next := ControllerServices{Fixed: make(map[string]FixedService), Unavailable: map[string]error{}}
 				for _, answer := range answers {
 					next.Fixed[answer.name] = FixedService{}
 				}
-				emit(next)
+				emit(next, complete)
 				return nil
 			},
 		)
@@ -363,7 +431,7 @@ func TestControllerLiveFailedPassSignalsWatcher(t *testing.T) {
 	out := l.load()
 	_, changed := out.Watch()
 	gate := make(chan struct{})
-	go l.discover(t.Context(), func(context.Context, func(ControllerServices)) error {
+	go l.discover(t.Context(), func(context.Context, func(ControllerServices, bool)) error {
 		<-gate
 		return errors.New("pass failed")
 	})

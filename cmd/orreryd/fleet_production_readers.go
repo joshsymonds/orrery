@@ -554,7 +554,7 @@ func productionController(
 		live.idle()
 		return live.load(), nil
 	}
-	go live.discover(ctx, func(call context.Context, emit func(ControllerServices)) error {
+	go live.discover(ctx, func(call context.Context, emit func(ControllerServices, bool)) error {
 		return discoverController(call, state, connections, executable, publishedAs(prior, priorErr), emit)
 	})
 	return live.load(), nil
@@ -604,7 +604,7 @@ func discoverController(
 	connections ProductionConnections,
 	executable func() (string, error),
 	published func() (fleetinstall.DeploymentID, error),
-	emit func(ControllerServices),
+	emit func(next ControllerServices, complete bool),
 ) error {
 	probes := newProductionReaders(state, connections, executable)
 	probes.installedDefaults()
@@ -647,7 +647,7 @@ func discoverController(
 			if err != nil {
 				return err
 			}
-			emit(snapshot)
+			emit(snapshot, complete)
 			return nil
 		},
 	)
