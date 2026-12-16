@@ -54,11 +54,24 @@ type workAuthority struct {
 	FleetInstallation
 	origins FleetOrigins
 	source  fleettransport.BindingBuilder
+	// reviewed is read on each use. Nil, or a closure that returns incomplete ports, refuses reviewed work.
+	reviewed func() ReviewedPorts
 }
 
 // FleetWorkFactory supplies FleetFactories.Work without opening a second
 // broker, taking a discovery snapshot at startup, or caching authority.
+// Its work has no reviewed ports, so reviewed occurrences are refused.
 func FleetWorkFactory(
+	origins FleetOrigins,
+	source ...fleettransport.BindingBuilder,
+) func(context.Context, FleetInstallation, FleetSite) (FleetWorkAuthority, error) {
+	return FleetWorkFactoryReviewed(nil, origins, source...)
+}
+
+// FleetWorkFactoryReviewed is FleetWorkFactory with the reviewed proof ports of composition. Pass the same closure that
+// supplies FleetAdapters.Reviewed. A nil closure supplies zero ports.
+func FleetWorkFactoryReviewed(
+	reviewed func() ReviewedPorts,
 	origins FleetOrigins,
 	source ...fleettransport.BindingBuilder,
 ) func(context.Context, FleetInstallation, FleetSite) (FleetWorkAuthority, error) {
@@ -66,7 +79,7 @@ func FleetWorkFactory(
 		if origins == nil || install.Store == nil || install.Hosts == nil {
 			return nil, ErrFleetRoute
 		}
-		work := &workAuthority{FleetInstallation: install, origins: origins}
+		work := &workAuthority{FleetInstallation: install, origins: origins, reviewed: reviewed}
 		if len(source) != 0 {
 			if len(source) != 1 || source[0] == nil {
 				return nil, ErrFleetRoute
@@ -77,8 +90,16 @@ func FleetWorkFactory(
 	}
 }
 
+// reviewedPorts returns the composition's ports, or zero ports when none were supplied.
+func (w *workAuthority) reviewedPorts() ReviewedPorts {
+	if w.reviewed == nil {
+		return ReviewedPorts{}
+	}
+	return w.reviewed()
+}
+
 func (w *workAuthority) origin(ctx context.Context, name, repo string) (FleetOrigin, hostexec.Host, error) {
-	if !filepath.IsAbs(repo) || name == "" {
+	if !filepath.IsAbs(repo) || name == "" || w.origins == nil {
 		return FleetOrigin{}, nil, ErrFleetRoute
 	}
 	origin, err := w.origins(ctx, name, repo)
@@ -220,6 +241,11 @@ func (w *workAuthority) Resolve(ctx context.Context, inv FleetInvocation) (Fleet
 	if !inv.hasWork() {
 		return out, ErrFleetRoute
 	}
+	// An explicitly reviewed occurrence is a capture only, and it is refused before any row is read unless the composition's
+	// ports are complete. Nothing here treats an empty step or a broker row as authority.
+	if inv.reviewed != nil && (inv.Kind != grants.KindCapture || !w.reviewedPorts().complete()) {
+		return out, ErrReviewedAuthority
+	}
 	if inv.Host == "" {
 		inv.Host = w.Controller
 	}
@@ -263,6 +289,14 @@ func (w *workAuthority) Resolve(ctx context.Context, inv FleetInvocation) (Fleet
 	if materialErr := resolveMaterial(ctx, host, origin, &in, &out, inv); materialErr != nil {
 		return FleetProvenance{}, materialErr
 	}
+	if inv.reviewed != nil {
+		// Open reopens the producer before any use, then the candidate compares what it observes of this occurrence.
+		sel, authErr := w.authorizeReviewed(ctx, inv, in, out.Arrived)
+		if authErr != nil {
+			return FleetProvenance{}, authErr
+		}
+		out.reviewed = sel
+	}
 	out.Inputs = in
 	out.bindPublisher(origin, inv)
 	return out, nil
@@ -272,6 +306,7 @@ func (out *FleetProvenance) bindPublisher(origin FleetOrigin, inv FleetInvocatio
 	if origin.Publish != nil {
 		in := out.Inputs
 		inv.Arrived = out.Arrived
+		reviewed := out.reviewed
 
 		out.Publish = func(call context.Context, binding *fleet.Binding, request *fleetv1.FleetRequest) error {
 			// Keep the revalidation selectors private. Never persist workspace
@@ -283,7 +318,14 @@ func (out *FleetProvenance) bindPublisher(origin FleetOrigin, inv FleetInvocatio
 				!slices.Equal(binding.Files, inv.Material.Files) {
 				return fleet.ErrStaleRuling
 			}
-			original, encodeErr := json.Marshal(originalSelectors(inv))
+			// A reviewed occurrence publishes exactly its selector. Ordinary work keeps its original encoding.
+			var original []byte
+			var encodeErr error
+			if reviewed != nil {
+				original, encodeErr = json.Marshal(*reviewed)
+			} else {
+				original, encodeErr = json.Marshal(originalSelectors(inv))
+			}
 			if encodeErr != nil {
 				return fmt.Errorf("encode original occurrence: %w", encodeErr)
 			}
@@ -1002,8 +1044,14 @@ func (saved originalInvocation) invocation() FleetInvocation {
 
 // VerifyFleetOriginal reopens the producer independently of the broker row.
 // During grant handoff the producer can still be pending, or own the exact
-// current grant. A different grant is never adopted.
+// current grant. A different grant is never adopted. Without reviewed ports a
+// reviewed original is refused.
 func VerifyFleetOriginal(ctx context.Context, install FleetInstallation, data []byte, history fleet.History) error {
+	return VerifyFleetOriginalReviewed(ctx, install, nil, ReviewedPorts{}, data, history)
+}
+
+// verifyFleetOriginal is the ordinary original's verification, which reads no reviewed authority.
+func verifyFleetOriginal(ctx context.Context, install FleetInstallation, data []byte, history fleet.History) error {
 	var original originalInvocation
 	req := history.Request
 	if json.Unmarshal(data, &original) != nil || len(req.GetKeys()) == 0 || install.Store == nil {
