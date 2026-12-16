@@ -306,3 +306,48 @@ func TestFleetR9_ReviewedOccurrence(t *testing.T) {
 		}
 	})
 }
+
+// TestFleetR9_ReviewedLedgerRequest pins the request a reviewed occurrence observes to the durable proof ledger. The gate
+// binds its Warden request, proof:"<work>":<generation>, from the reserved proof run, so the selector the producer retained
+// must carry that request, never a hash of the invocation. An ordinary invocation without the ledger request is refused.
+func TestFleetR9_ReviewedLedgerRequest(t *testing.T) {
+	x := newOccurrenceFixture(t)
+	ctx := t.Context()
+	const ledger = `proof:"brief":1`
+
+	withLedger := x.invocation(nil)
+	withLedger.proofRequest = ledger
+	source, err := x.authority(t, nil).Resolve(ctx, withLedger)
+	if err != nil {
+		t.Fatalf("ordinary resolution with the ledger request: %v", err)
+	}
+	if source.Inputs.RequestID != ledger {
+		t.Fatalf("ordinary resolution bound request %q, want the ledger's %q", source.Inputs.RequestID, ledger)
+	}
+	observed, err := reviewedObserved(withLedger, source.Inputs, source.Arrived)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := observed.Identity
+	id.Work, id.Generation = x.run.ID, 1
+	id.Manifest = signalIdentity("manifest", "requested-declaration", "actual-declaration")
+	id.Reviewed = x.reviewed
+	expected := ReviewedSelector{Identity: id, Launch: observed.Launch}
+	if expected.Identity.Request != ledger {
+		t.Fatalf("selector request %q, want the ledger's %q", expected.Identity.Request, ledger)
+	}
+	producer := &occurrenceProducer{expected: expected, source: x.reviewed}
+
+	sel := expected
+	inv := x.invocation(&sel)
+	inv.proofRequest = ledger
+	authorized, err := x.authority(t, producer.ports).Resolve(ctx, inv)
+	if err != nil || authorized.reviewed == nil || authorized.reviewed.Identity.Request != ledger {
+		t.Fatalf("reviewed resolution under the ledger request: err=%v", err)
+	}
+
+	bare := expected
+	if _, err = x.authority(t, producer.ports).Resolve(ctx, x.invocation(&bare)); !errors.Is(err, ErrReviewedSubstitution) {
+		t.Fatalf("reviewed selector without the ledger request: err=%v, want ErrReviewedSubstitution", err)
+	}
+}
