@@ -79,6 +79,8 @@ type FleetProvenance struct {
 	Arrived                 time.Time
 	Restartable, Privileged bool
 	Verified                FleetMaterial // re-resolved against the stored occurrence, not caller assertions
+	// reviewed is the selector Open reopened for this occurrence. Nil for ordinary work.
+	reviewed *ReviewedSelector
 }
 
 // FleetRetry asks the shared fence owner for proof of a safe reoffer, not a
