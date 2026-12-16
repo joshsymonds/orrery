@@ -486,25 +486,36 @@ func (s *guardedSpool) Finish(
 		Stderr:              blobs[1],
 		Diagnostic:          blobs[2],
 	}
-	var files map[string][]byte
-	if s.reviewed != nil {
-		files, err = s.reviewedFiles(installed)
-	} else {
-		files, err = s.inspect(ctx, installed.Reports)
-		if err == nil {
-			s.includeDump(files)
-		}
-	}
+	files, err := s.gatherFiles(ctx, installed)
 	if err != nil {
 		return nil, err
 	}
-	if stageFilesErr := s.stageFiles(files, receipt); stageFilesErr != nil {
-		return nil, stageFilesErr
-	}
-	if sealErr := s.seal(receipt); sealErr != nil {
-		return nil, sealErr
+	if err := s.publish(files, receipt); err != nil {
+		return nil, err
 	}
 	return proto.CloneOf(receipt), nil
+}
+
+// gatherFiles returns the outputs a finished attempt returns: the sealed
+// approved files of a reviewed attempt, or the inspected reports otherwise.
+func (s *guardedSpool) gatherFiles(ctx context.Context, installed Installed) (map[string][]byte, error) {
+	if s.reviewed != nil {
+		return s.reviewedFiles(installed)
+	}
+	files, err := s.inspect(ctx, installed.Reports)
+	if err != nil {
+		return nil, err
+	}
+	s.includeDump(files)
+	return files, nil
+}
+
+// publish stages the outputs into the receipt and seals it.
+func (s *guardedSpool) publish(files map[string][]byte, receipt *wire.Receipt) error {
+	if err := s.stageFiles(files, receipt); err != nil {
+		return err
+	}
+	return s.seal(receipt)
 }
 
 func (s *guardedSpool) Collect(ctx context.Context, request *wire.Collect, send func(*wire.Chunk) error) error {
