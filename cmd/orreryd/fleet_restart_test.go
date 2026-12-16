@@ -54,7 +54,7 @@ func TestFleetR9_DaemonRestart(t *testing.T) {
 		daemon.controllerHosts = h.state.Hosts
 		c, err := daemon.OpenFleetRuntime(ctx, cfg, services.Fixed["lab"].Peer)
 		stagingCheck(t, err)
-		if daemon.shellPools() != c.Shell || daemon.pools != c.Managed || daemon.commandRuns != c.Commands ||
+		if shellConfig(daemon).Pools != c.Shell || daemon.pools != c.Managed || daemon.commandRuns != c.Commands ||
 			daemon.live != c.Live ||
 			daemon.checks != c.Checks ||
 			daemon.steps != c.Steps ||
@@ -67,7 +67,7 @@ func TestFleetR9_DaemonRestart(t *testing.T) {
 		return daemon
 	}
 	first := open()
-	err := first.shellPools().Hold(ctx, "", "part1")
+	err := shellConfig(first).Pools.Hold(ctx, "", "part1")
 	first.fixedController.Close()
 	stagingCheck(t, err)
 	row := store.GrantRow{
@@ -85,12 +85,12 @@ func TestFleetR9_DaemonRestart(t *testing.T) {
 	stagingCheck(t, h.Store.AddGrant(ctx, row))
 	second := open()
 	defer second.fixedController.Close()
-	status := second.shellPools().Status()
+	status := shellConfig(second).Pools.Status()
 	if len(status.Holds) != 1 || status.Holds[0].Member != "part1" || status.Holds[0].Host != h.state.Controller ||
 		!status.Holds[0].Since.Equal(h.At) {
 		t.Fatalf("lost operator hold %+v", status.Holds)
 	}
-	stagingCheck(t, second.shellPools().Free(ctx, "", "part1"))
+	stagingCheck(t, shellConfig(second).Pools.Free(ctx, "", "part1"))
 	if len(second.pools.Status().Holds) != 0 {
 		t.Fatal("owner free failed to reach managed broker")
 	}
@@ -159,6 +159,14 @@ func (p confinedProbe) Command(ctx context.Context, call hostexec.CommandCall) (
 	return p.publicationHost.Command(ctx, call)
 }
 
+// shellConfig returns the ServeConfig the daemon's public Acquire endpoint is served with, with the pools that
+// selection gives it.
+func shellConfig(h *sessionHost) enginehost.ServeConfig {
+	var cfg enginehost.ServeConfig
+	h.setShellPools(&cfg)
+	return cfg
+}
+
 func testOriginChannel(t *testing.T) {
 	h := productionFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -177,6 +185,14 @@ func testOriginChannel(t *testing.T) {
 	h.state.Hosts = hostexec.Map{"desk": confinedProbe{publicationHost{h.originHost, h.Home}, h.State}}
 	channel, err := h.state.originChannel(ctx, "desk")
 	stagingCheck(t, err)
+	bound, err := originPort(h.state)(ctx, "desk")
+	stagingCheck(t, err)
+	if _, ok := bound.Peer(); !ok {
+		t.Fatal("port bound an unpinned origin")
+	}
+	if unbound, err := originPort(h.state)(ctx, h.state.Controller); err == nil || unbound != nil {
+		t.Fatal("port bound a channel for the controller itself")
+	}
 	authority, ok := channel.Peer()
 	if !ok || authority.Worker || !authority.OriginPC || authority.Machine.Incarnation != "worker" {
 		t.Fatal("unverified origin identity")

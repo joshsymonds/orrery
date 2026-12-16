@@ -40,7 +40,7 @@ func (s *fleetRuntimeSeam) open(
 	ctx context.Context, state ControllerState, connections ProductionConnections,
 ) (ControllerServices, error) {
 	if connections.Channel == nil && state.Relay != nil {
-		connections.Channel = state.originChannel
+		connections.Channel = originPort(state)
 	}
 	if state.Relay != nil && connections.ClientRelay == nil && connections.Clients.Consume == nil {
 		clients, err := installedClients(state, nil)
