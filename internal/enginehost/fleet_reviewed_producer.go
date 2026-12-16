@@ -1,0 +1,80 @@
+package enginehost
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/proof"
+)
+
+// observe rebuilds what the candidate observes of a managed projectExchange occurrence. Its inputs are the verified physical
+// row, the actual launch and the trusted origin, never the selector. The workspace is named but not prepared, so no file is
+// written and nothing launches. Ordinary resolution cannot supply these inputs: it reads the stored row, which exists only
+// once the check starts.
+func (p ReviewedProducer) observe(ctx context.Context, check *physicalCheck) (ReviewedSelector, error) {
+	row := check.capture.row
+	if row == nil || check.spec.exchange == nil {
+		return ReviewedSelector{}, ErrReviewedAuthority
+	}
+	scope := check.work.Source.Inputs.Receiver.GetScope()
+	captures := p.Physical.Captures
+	field, err := recordHost(check.spec.AfterRelease, captures.controller)
+	if err != nil {
+		return ReviewedSelector{}, err
+	}
+	_, name, _, err := captures.captureOn(ctx, scope.GetChange(), field)
+	if err != nil {
+		return ReviewedSelector{}, err
+	}
+	trusted := &workAuthority{
+		FleetInstallation: FleetInstallation{Hosts: captures.hosts, Controller: captures.controller},
+		origins:           p.Origins,
+	}
+	origin, _, err := trusted.origin(ctx, name, row.Repository)
+	if err != nil {
+		return ReviewedSelector{}, err
+	}
+	in := origin.inputs(row.Repository, row.Commit, fleet.Checkout{Host: name, Directory: check.dir})
+	if origin.Required != nil {
+		in.Selection.RequiredProfile = origin.Required(row.Argv)
+	}
+	inv := FleetInvocation{
+		Kind:         grants.KindCapture,
+		ID:           row.ID,
+		Epic:         row.Epic,
+		Host:         name,
+		Repository:   row.Repository,
+		Workspace:    check.dir,
+		Revision:     row.Commit,
+		Argv:         row.Argv,
+		Launch:       row.Argv,
+		Arrived:      row.Created,
+		Limit:        time.Duration(row.Limit) * time.Second,
+		Briefs:       row.Briefs,
+		Material:     FleetMaterial{Files: row.Files},
+		proofRequest: check.work.WardenRequest,
+	}
+	return reviewedObserved(inv, in, row.Created)
+}
+
+// reviewedManifest digests the ledger's execution identity with the actual manifest it resolved. Both are proof-only facts.
+func reviewedManifest(work proof.RunWork) (string, error) {
+	digest, err := proof.ManifestDigest(work.Source.Inputs.Actual)
+	if err != nil {
+		return "", fmt.Errorf("digest reviewed manifest: %w", err)
+	}
+	return signalIdentity("manifest", work.Source.Execution.GetManifestId(), digest), nil
+}
+
+// reviewedCapture is the capture ID the check runs under: proofCaptureID over the work resolve set up. A checkpointed first
+// attempt replaces the work's attempt before setup, so the ID follows that attempt exactly as resolve does.
+func reviewedCapture(auth proof.RunAuthority, check *physicalCheck) string {
+	work := check.work
+	if check.saved.Initial != nil {
+		work.Attempt = check.saved.Initial
+	}
+	return proofCaptureID(auth, work)
+}
