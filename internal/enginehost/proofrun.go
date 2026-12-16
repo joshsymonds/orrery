@@ -304,7 +304,7 @@ func (h *ProofCoordinator) drive(ctx context.Context, auth proof.RunAuthority, f
 	}
 	if driver.work.Attempt == nil {
 		if err := driver.start(ctx); err != nil {
-			return err
+			return driver.retireUnstartable(ctx, err)
 		}
 	}
 	return driver.observe(ctx)
