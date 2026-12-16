@@ -19,6 +19,7 @@ func (s InstalledServices) generation() InstalledServices {
 	s.Work.operation = snapshot.Runtime.DeploymentOperation
 	s.Work.Origin = snapshot.Work.Origin
 	s.Work.Topology = snapshot.Work.Topology
+	s.Work.Ceiling = snapshot.Work.Ceiling
 	s.Work.Publish = snapshot.Work.Publish
 	s.Work.jobs = snapshot.Work.jobs
 	return s

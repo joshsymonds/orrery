@@ -188,3 +188,51 @@ func TestFleetLiveConfigureFollowsPublishedGeneration(t *testing.T) {
 		t.Fatal("superseded generation still authorizes the configured work")
 	}
 }
+
+// TestFleetR9_CeilingFollowsGeneration publishes two successive snapshots, each with its own transfer ceiling. The
+// configured service was bound to the first generation's ceiling. After the release rotates, reads of the newest generation
+// must see the second ceiling, not the stale first one.
+func TestFleetR9_CeilingFollowsGeneration(t *testing.T) {
+	ctx := t.Context()
+	const commit = "installed-commit"
+	ceiling := func(profile string) func(context.Context, string) ([]fi.TransferRule, error) {
+		return func(context.Context, string) ([]fi.TransferRule, error) {
+			return []fi.TransferRule{{Profile: profile}}, nil
+		}
+	}
+	snapshot := func(c func(context.Context, string) ([]fi.TransferRule, error)) ControllerServices {
+		return ControllerServices{InstalledServices: InstalledServices{Work: ReleasePolicy{Ceiling: c}}}
+	}
+	first := ceiling("first")
+	live := newControllerLive(snapshot(first))
+	s := InstalledServices{
+		current: func() ControllerServices { return live.load() },
+		Work:    ReleasePolicy{Ceiling: first},
+	}
+	live.publish(snapshot(ceiling("second")))
+
+	got, err := s.generation().Work.Ceiling(ctx, commit)
+	if err != nil || len(got) != 1 || got[0].Profile != "second" {
+		t.Fatalf("newest generation read stale ceiling: rules=%+v err=%v", got, err)
+	}
+
+	// Configure binds the method, as it binds origin: the bound copy keeps the first reader and reads the newest one.
+	configured := s
+	configured.Work.Ceiling = configured.ceiling
+	got, err = configured.Work.Ceiling(ctx, commit)
+	if err != nil || len(got) != 1 || got[0].Profile != "second" {
+		t.Fatalf("configured ceiling read stale generation: rules=%+v err=%v", got, err)
+	}
+	live.publish(ControllerServices{InstalledServices: InstalledServices{Work: ReleasePolicy{}}})
+	if got, err = configured.Work.Ceiling(ctx, commit); err == nil || got != nil {
+		t.Fatalf("rotated generation without a ceiling granted rules=%+v err=%v", got, err)
+	}
+
+	// Without a live handle the bound method reads its own configured reader and does not recurse into itself.
+	solo := InstalledServices{Work: ReleasePolicy{Ceiling: first}}
+	solo.Work.Ceiling = solo.ceiling
+	got, err = solo.Work.Ceiling(ctx, commit)
+	if err != nil || len(got) != 1 || got[0].Profile != "first" {
+		t.Fatalf("no-live ceiling read: rules=%+v err=%v", got, err)
+	}
+}
