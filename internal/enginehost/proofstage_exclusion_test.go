@@ -207,3 +207,173 @@ func TestUncertainReaderExclusionSettlesOnFreshReassessment(t *testing.T) {
 		t.Fatalf("sibling judged again: %d prompts", len(rig.model.prompts))
 	}
 }
+
+const (
+	// The verifier chooses run for the excluded reader itself. No run can satisfy it.
+	exclusionBatchRun = `{"status":"done","reason":"inventory","uncertainties":[],"choices":[` +
+		`{"index":1,"action":"run","reason":"measured reader must run","observation":"","basis":"","uncertainties":[]},` +
+		`{"index":2,"action":"run","reason":"sibling reader is measured and must run","observation":"","basis":"","uncertainties":[]}]}`
+	// The answer for the excluded reader has no explained choice, so it is malformed.
+	exclusionBatchMalformed = `{"status":"done","reason":"inventory","uncertainties":[],"choices":[` +
+		`{"index":1,"action":"inapplicable","reason":"","observation":"","basis":"measured manifest","uncertainties":[]},` +
+		`{"index":2,"action":"run","reason":"sibling reader is measured and must run","observation":"","basis":"","uncertainties":[]}]}`
+)
+
+// seedLegacyRun files the run an earlier build saved for the excluded reader, the
+// state a replay meets for an impossible selection.
+func seedLegacyRun(t *testing.T, rig exclusionRig, doubt string) *proof.Record {
+	t.Helper()
+	member := rig.in.Members[0]
+	var out StageOutcome
+	p, err := rig.driver.prepareSelection(t.Context(), rig.replay.auth, rig.key, rig.in, member, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Choice = &v1.ProofRecord_Disposition{
+		ObligationId:  member.Obligation.Id,
+		Action:        "run",
+		State:         v1.ProofRecord_OUTCOME_PENDING,
+		Reason:        "legacy run",
+		Uncertainties: []string{doubt},
+	}
+	out.Gap = doubt
+	if err := p.driver.fileSelection(t.Context(), member, p.judgment.Request, out); err != nil {
+		t.Fatal(err)
+	}
+	return rig.replay.filed[p.judgment.Request.Id]
+}
+
+// An explicit run for a reader the manifest excludes is reassessed, not scheduled.
+func TestExplicitRunReaderExclusionIsReassessedNotScheduled(t *testing.T) {
+	t.Parallel()
+	rig := newExclusionRig(t, []string{exclusionBatchRun}, []string{exclusionFocusedClean})
+	out, err := rig.driver.Drive(t.Context(), rig.replay.auth, rig.key, rig.in)
+	if err != nil {
+		t.Fatalf("clean reassessment did not settle: %v", err)
+	}
+	if _, scheduled := rig.model.offers["excluded"]; scheduled {
+		t.Fatal("scheduled a run for a reader the manifest excludes")
+	}
+	if out[0].Choice.GetAction() != string(proof.Inapplicable) || len(rig.filing.done) != 1 {
+		t.Fatalf("exclusion not settled and credited once: %+v credited=%v", out[0].Choice, rig.filing.done)
+	}
+	if _, offered := rig.model.offers["sibling"]; !offered {
+		t.Fatal("sibling run lost")
+	}
+	if len(rig.model.prompts) != 2 || !strings.Contains(rig.model.prompts[1], "Focused reassessment") {
+		t.Fatalf("want one batch judgment and one focused reassessment, got %d prompts", len(rig.model.prompts))
+	}
+}
+
+// A malformed answer for an excluded reader is never scheduled or credited on its
+// own. A clean focused reassessment may still settle it.
+func TestMalformedReaderExclusionAnswerIsReassessed(t *testing.T) {
+	t.Parallel()
+	rig := newExclusionRig(t, []string{exclusionBatchMalformed}, []string{exclusionFocusedClean})
+	out, err := rig.driver.Drive(t.Context(), rig.replay.auth, rig.key, rig.in)
+	if err != nil {
+		t.Fatalf("clean reassessment did not settle: %v", err)
+	}
+	if _, scheduled := rig.model.offers["excluded"]; scheduled {
+		t.Fatal("scheduled a run for a malformed exclusion answer")
+	}
+	if out[0].Choice.GetAction() != string(proof.Inapplicable) || len(rig.filing.done) != 1 {
+		t.Fatalf("exclusion not settled and credited once: %+v credited=%v", out[0].Choice, rig.filing.done)
+	}
+}
+
+// When the reassessment fails, a malformed exclusion answer is neither run nor credited.
+func TestMalformedReaderExclusionWithoutReassessmentIsOutstanding(t *testing.T) {
+	t.Parallel()
+	rig := newExclusionRig(t, []string{exclusionBatchMalformed}, nil)
+	out, err := rig.driver.Drive(t.Context(), rig.replay.auth, rig.key, rig.in)
+	if !errors.Is(err, proof.ErrOutstanding) || out[0].Choice != nil || out[0].Gap == "" {
+		t.Fatalf("failed reassessment not surfaced as a gap: err=%v outcome=%+v", err, out[0])
+	}
+	if _, scheduled := rig.model.offers["excluded"]; scheduled {
+		t.Fatal("scheduled a run after a failed reassessment")
+	}
+	if len(rig.filing.done) != 0 || rig.replay.filed["excluded/select"] != nil {
+		t.Fatalf("credited or filed an unsettled exclusion: done=%v", rig.filing.done)
+	}
+}
+
+// A run saved for an excluded reader is never offered again. The reader is judged
+// under a new ID derived from the saved selection, which stays unchanged.
+func TestSavedRunForExcludedReaderIsRejudgedNotOffered(t *testing.T) {
+	t.Parallel()
+	rig := newExclusionRig(t, nil, []string{exclusionFocusedClean})
+	rig.in.Members = rig.in.Members[:1]
+	legacy := seedLegacyRun(t, rig, "legacy doubt")
+	before := proto.CloneOf(legacy)
+	out, err := rig.driver.Drive(t.Context(), rig.replay.auth, rig.key, rig.in)
+	if err != nil {
+		t.Fatalf("rejudgement did not settle: %v", err)
+	}
+	if _, offered := rig.model.offers["excluded"]; offered {
+		t.Fatal("offered the saved run for a reader the manifest excludes")
+	}
+	if out[0].Choice.GetAction() != string(proof.Inapplicable) || len(rig.filing.done) != 1 {
+		t.Fatalf("rejudged exclusion not credited once: %+v credited=%v", out[0].Choice, rig.filing.done)
+	}
+	if !proto.Equal(rig.replay.filed["excluded/select"], before) {
+		t.Fatal("the saved selection was changed")
+	}
+	fresh := rig.replay.filed["excluded/select/exclusion"]
+	if fresh == nil || fresh.Id != "excluded/select/exclusion/decision/result" ||
+		fresh.RequestId != "excluded/select/exclusion" || len(fresh.SupersedesIds) != 0 {
+		t.Fatalf("fresh selection not linked to its own request: %v", fresh)
+	}
+	if len(rig.model.prompts) != 1 || !strings.Contains(rig.model.prompts[0], "legacy doubt") {
+		t.Fatalf("prior doubt not given to the rejudgement: %d prompts", len(rig.model.prompts))
+	}
+}
+
+// Replaying a settled rejudgement reuses its saved decision: no new judgment, no
+// second selection and no offer.
+func TestRejudgedExclusionIsNotDuplicatedOnReplay(t *testing.T) {
+	t.Parallel()
+	rig := newExclusionRig(t, nil, []string{exclusionFocusedClean})
+	rig.in.Members = rig.in.Members[:1]
+	seedLegacyRun(t, rig, "legacy doubt")
+	if _, err := rig.driver.Drive(t.Context(), rig.replay.auth, rig.key, rig.in); err != nil {
+		t.Fatalf("first pass: %v", err)
+	}
+	prompts := len(rig.model.prompts)
+	out, err := rig.driver.Drive(t.Context(), rig.replay.auth, rig.key, rig.in)
+	if err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	if len(rig.model.prompts) != prompts {
+		t.Fatalf("replay judged again: %d prompts, want %d", len(rig.model.prompts), prompts)
+	}
+	if out[0].Choice.GetAction() != string(proof.Inapplicable) {
+		t.Fatalf("replay lost the settled exclusion: %+v", out[0].Choice)
+	}
+	if _, offered := rig.model.offers["excluded"]; offered {
+		t.Fatal("replay offered a run for the excluded reader")
+	}
+}
+
+// A rejudgement that stays uncertain keeps its gap, files nothing and leaves the
+// saved run unoffered.
+func TestSavedRunForExcludedReaderKeepsGapWhenUnsettled(t *testing.T) {
+	t.Parallel()
+	rig := newExclusionRig(t, nil, []string{exclusionFocusedUncertain})
+	rig.in.Members = rig.in.Members[:1]
+	legacy := seedLegacyRun(t, rig, "legacy doubt")
+	before := proto.CloneOf(legacy)
+	out, err := rig.driver.Drive(t.Context(), rig.replay.auth, rig.key, rig.in)
+	if !errors.Is(err, proof.ErrOutstanding) || out[0].Choice != nil || out[0].Gap == "" {
+		t.Fatalf("unsettled rejudgement not surfaced as a gap: err=%v outcome=%+v", err, out[0])
+	}
+	if _, offered := rig.model.offers["excluded"]; offered {
+		t.Fatal("offered the saved run after an unsettled rejudgement")
+	}
+	if len(rig.filing.done) != 0 || rig.replay.filed["excluded/select/exclusion"] != nil {
+		t.Fatalf("filed or credited an unsettled rejudgement: %v", rig.filing.done)
+	}
+	if !proto.Equal(rig.replay.filed["excluded/select"], before) {
+		t.Fatal("the saved selection was changed")
+	}
+}
