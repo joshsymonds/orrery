@@ -476,9 +476,14 @@ func TestFleetR9_VerifiedPeerRegisteredBeforeSilentWorker(t *testing.T) {
 	); err != nil {
 		t.Fatalf("verified peer not registered while quiet was silent: %v", err)
 	}
+	// quiet's probe fails fast here (its installation pair is not found), so it does answer, and the initial round may
+	// complete at any point after the verified peer is registered. Discovery may settle only once quiet's answer is in
+	// the snapshot it settles on.
 	select {
 	case <-out.Settled():
-		t.Fatal("discovery settled although quiet never answered")
+		if _, answered := out.Current().Unavailable["fixed/quiet"]; !answered {
+			t.Fatal("discovery settled before quiet answered")
+		}
 	default:
 	}
 }

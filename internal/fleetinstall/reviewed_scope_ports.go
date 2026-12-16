@@ -110,6 +110,9 @@ func (v VerifiedReviewedScope) Permission(transfer VerifiedTransfer) (fleettrans
 		return fleettransport.ReviewedPermission{}, ErrApprovalStale
 	}
 	pins := scope.Command.Pins
+	if scope.Command.Fence.GetRequestId() == "" {
+		return fleettransport.ReviewedPermission{}, ErrApprovalStale
+	}
 	return fleettransport.ReviewedPermission{
 		Transfer:   scope.Transfer,
 		Proof:      scope.Proof,
@@ -120,6 +123,7 @@ func (v VerifiedReviewedScope) Permission(transfer VerifiedTransfer) (fleettrans
 			ClosureSHA256: scope.Closure,
 		},
 		Candidate: scope.Candidate,
+		Request:   scope.Command.Fence.GetRequestId(),
 		Attempt:   scope.Command.Fence.GetAttemptId(),
 		Reporter:  scope.Reporter,
 		Selection: scope.Selection,

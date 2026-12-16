@@ -3,15 +3,24 @@ package main
 import "github.com/joshsymonds/orrery/internal/fleetinstall"
 
 // generation returns a copy whose reads all come from the snapshot that is
-// current now. One production step calls it once, so its tools, exchange and
-// fixed registrations come from a single generation even if a newer snapshot
-// is published while the step runs.
+// current now. One production step calls it once, so its runtime, records,
+// work readers, tools, exchange and fixed registrations come from a single
+// generation even if a newer snapshot is published while the step runs. The
+// Configure-time wiring (store, intent, factories) is kept as configured.
 func (s InstalledServices) generation() InstalledServices {
 	if s.current == nil {
 		return s
 	}
 	snapshot := s.current()
 	s.current = func() ControllerServices { return snapshot }
+	s.Runtime = snapshot.Runtime
+	s.Records = snapshot.Records
+	s.proofApproval = snapshot.proofApproval
+	s.Work.operation = snapshot.Runtime.DeploymentOperation
+	s.Work.Origin = snapshot.Work.Origin
+	s.Work.Topology = snapshot.Work.Topology
+	s.Work.Publish = snapshot.Work.Publish
+	s.Work.jobs = snapshot.Work.jobs
 	return s
 }
 
@@ -30,6 +39,15 @@ func (s InstalledServices) exchange() fleetinstall.ExportStream {
 		return s.current().SpotExchange
 	}
 	return s.spotExchange
+}
+
+// premeasure returns the measurement port of the newest published snapshot. A
+// service without a live handle has none, so a pending guest stays unmeasured.
+func (s InstalledServices) premeasure() *spotPremeasure {
+	if s.current == nil {
+		return nil
+	}
+	return s.current().measure
 }
 
 // fixed returns the fixed-service registrations of the newest published

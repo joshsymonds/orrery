@@ -557,7 +557,7 @@ func productionController(
 		live.idle()
 		return live.load(), nil
 	}
-	go live.discover(ctx, func(call context.Context, emit func(ControllerServices)) error {
+	go live.discover(ctx, func(call context.Context, emit func(ControllerServices, bool)) error {
 		return discoverController(call, state, connections, executable, publishedAs(prior, priorErr), emit)
 	})
 	return live.load(), nil
@@ -598,16 +598,22 @@ func newProductionReaders(
 // concurrently and publishes a generation as each verified answer arrives. Each
 // publication is built on a reader of its own, from the answers so far, and is
 // decided against the same published generation as the pass's first.
-// Only the complete publication registers the fixed peers: a registration binds
-// to the generation it was made under, so it must be the final one. emit
-// receives every snapshot, the last of which holds every answer.
+// Each publication registers the fixed peers whose answers it carries and that
+// the relay does not yet hold for their identity, so a peer is usable as soon as
+// its answer is verified. A registration commits through the newest generation,
+// so it binds to no single publication. With a Keeper the pass stays up after its
+// first complete publication: the Keeper's OnReady names a configured peer to
+// re-probe, and that peer alone is probed again, without waiting for the silent
+// probes of other peers. Without a Keeper the pass is finite and ends once every
+// peer has answered. emit receives every snapshot, and the first with complete
+// set holds every peer's first answer.
 func discoverController(
 	ctx context.Context,
 	state ControllerState,
 	connections ProductionConnections,
 	executable func() (string, error),
 	published func() (fleetinstall.DeploymentID, error),
-	emit func(ControllerServices),
+	emit func(next ControllerServices, complete bool),
 ) error {
 	probes := newProductionReaders(state, connections, executable)
 	probes.installedDefaults()
@@ -624,8 +630,20 @@ func discoverController(
 	// latest is the reader whose generation is in force. Each registration commits through it, so a
 	// registration made under an earlier generation reads the newest one and a stale generation fails.
 	var latest atomic.Pointer[productionReaders]
-	// outcomes records, per fixed peer, the result of its one registration in this pass.
+	// outcomes records, per fixed peer, the result of its latest registration attempt in this pass.
 	outcomes := make(map[string]error)
+	// ledger holds the registration the relay serves for each fixed peer, so a re-probe reuses it.
+	ledger := newRegistrationLedger()
+	// wakes carries the Keeper's OnReady notices for the configured peers. Without a Keeper the pass is finite.
+	var wakes *peerWakes
+	if connections.Keeper != nil {
+		names := make([]string, 0, len(targets))
+		for _, target := range targets {
+			names = append(names, target.Name)
+		}
+		wakes = newPeerWakes(names)
+		connections.Keeper.OnReady(wakes.notify)
+	}
 	_, err = progressivePeers(
 		ctx,
 		targets,
@@ -640,19 +658,22 @@ func discoverController(
 			if err != nil {
 				return err
 			}
+			ledger.carry(answers)
 			failures, err := round.publishRound(ctx, roundGen, pools, classes, answers, complete)
 			if err != nil {
 				return err
 			}
 			latest.Store(round)
 			round.registerVerified(ctx, latest.Load, outcomes, failures)
+			ledger.remember(answers, outcomes)
 			snapshot, err := round.assemble(ctx, failures)
 			if err != nil {
 				return err
 			}
-			emit(snapshot)
+			emit(snapshot, complete)
 			return nil
 		},
+		wakes,
 	)
 	return err
 }
@@ -679,6 +700,7 @@ func (p *productionReaders) assemble(ctx context.Context, unavailable map[string
 		out.Unavailable[key] = failure
 	}
 	out.connection = p.connection
+	out.measure = p.measurementPort()
 	p.fixed = out.Fixed
 	p.builders = out.Tools
 	if connections.Channel == nil {
@@ -729,6 +751,19 @@ func (p *productionReaders) legacyInstallation() bool {
 	_, sealErr := os.Lstat(filepath.Join(p.root, "generation.json"))
 	_, legacyErr := os.Lstat(filepath.Join(p.root, "release.json"))
 	return p.connections.Release == nil && os.IsNotExist(sealErr) && legacyErr == nil
+}
+
+// measurementPort carries only the measurement of this generation, never the
+// connection. The owned connection measures when ownership holds; otherwise the
+// measuring connection that ownership refusal left measures a pending guest.
+func (p *productionReaders) measurementPort() *spotPremeasure {
+	switch {
+	case p.connection != nil:
+		return p.connection.premeasure(p.state)
+	case p.measuring != nil:
+		return p.measuring.premeasure(p.state)
+	}
+	return nil
 }
 
 // installedDefaults binds the release and fixed-client seams a publishing

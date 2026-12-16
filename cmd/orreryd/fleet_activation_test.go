@@ -117,3 +117,37 @@ func testActivationRegular(t *testing.T) {
 	}
 	t.Logf("activated fleet ports once with %d fixed peer(s); second activation refused", len(daemon.fixedPeers))
 }
+
+// TestFleetPrivateRootEnsuredPrivate checks that the start creates the fleet's private root under the state directory,
+// mode 0700, before the managed executor binds it, and that an existing root is never chmodded: an insecure root is left
+// as it is, so the executor's own check refuses it.
+func TestFleetPrivateRootEnsuredPrivate(t *testing.T) {
+	state := t.TempDir()
+	if err := os.Chmod(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureFleetPrivateRoot(state); err != nil {
+		t.Fatalf("ensure the private root of a new state directory: %v", err)
+	}
+	root := filepath.Join(state, "fleet")
+	info, err := os.Stat(root)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Fatalf("private root %s = %v, %v; want a 0700 directory", root, info, err)
+	}
+
+	insecure := t.TempDir()
+	if err := os.Chmod(insecure, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	existing := filepath.Join(insecure, "fleet")
+	if err := os.Mkdir(existing, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureFleetPrivateRoot(insecure); err != nil {
+		t.Fatalf("ensure over an existing root: %v", err)
+	}
+	info, err = os.Stat(existing)
+	if err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("existing root %s mode = %v, %v; want it left at 0755", existing, info, err)
+	}
+}

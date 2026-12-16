@@ -96,6 +96,16 @@ async function readers(page: Page, capture: Capture, mode: string) {
   const typed = await input.inputValue() === value.slice(0, 1) + keys + value.slice(2);
   await input.evaluate(el => (el as HTMLElement).blur());
   await page.keyboard.type(keys);
+  if (await input.count()) throw Error("Unrelated keys focused the composer");
+  await page.keyboard.press("i");
+  if (await input.inputValue() !== value.slice(0, 1) + keys + value.slice(2)) {
+    throw Error("Refocusing with i changed the draft");
+  }
+  await page.keyboard.press("i");
+  if (await input.inputValue() !== value.slice(0, 1) + keys + "i" + value.slice(2)) {
+    throw Error("Typing i in the focused draft did not insert text at the caret");
+  }
+  await input.blur();
   if (mode === "installed") {
     await page.keyboard.press("Control+1");
     await page.keyboard.press("Control+t");
@@ -256,6 +266,11 @@ export const focus: Scenario = {
       await page.locator(".read:visible").nth(index).click();
       if (!await panes.nth(index).evaluate(el => document.activeElement === el)) {
         throw new Error("Wrong paired pane focused");
+      }
+      await panes.nth(index).blur();
+      await page.keyboard.press("i");
+      if (!await panes.nth(index).evaluate(el => document.activeElement === el)) {
+        throw Error("i did not return to the selected pane");
       }
       // The original pane has a past. The new pane starts with just its own reader.
       // Empty navigation controls are hidden. The new pane must have

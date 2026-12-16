@@ -5,10 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -66,6 +69,8 @@ type occurrenceFixture struct {
 	argv      []string
 	run       store.EvidenceRun
 	published []byte
+	stateDir  string
+	worktree  string
 }
 
 func newOccurrenceFixture(t *testing.T) *occurrenceFixture {
@@ -92,6 +97,7 @@ func newOccurrenceFixture(t *testing.T) *occurrenceFixture {
 	}
 	x := &occurrenceFixture{
 		st: st, host: hostexec.NewLocal(), repo: repo, reviewed: reviewed, candidate: candidate, argv: argv, run: run,
+		stateDir: t.TempDir(),
 	}
 	x.origin = bindingOrigin(repo)
 	x.origin.Publish = func(ctx context.Context, _ fleet.Binding, req *fleetv1.FleetRequest, original []byte) error {
@@ -104,11 +110,12 @@ func newOccurrenceFixture(t *testing.T) *occurrenceFixture {
 func (x *occurrenceFixture) installation() FleetInstallation {
 	return FleetInstallation{
 		Store: x.st, Controller: x.origin.Authority.Name, Hosts: hostexec.Map{x.origin.Authority.Name: x.host},
+		StateDir: x.stateDir,
 	}
 }
 
 // authority is the production work authority, with the reviewed ports supplied through the additive closure.
-func (x *occurrenceFixture) authority(t *testing.T, ports func() ReviewedPorts) *workAuthority {
+func (x *occurrenceFixture) authority(ctx context.Context, t *testing.T, ports func() ReviewedPorts) *workAuthority {
 	t.Helper()
 	factory := FleetWorkFactoryReviewed(ports, func(_ context.Context, name, repo string) (FleetOrigin, error) {
 		if name != x.origin.Authority.Name || repo != x.repo {
@@ -116,7 +123,7 @@ func (x *occurrenceFixture) authority(t *testing.T, ports func() ReviewedPorts) 
 		}
 		return x.origin, nil
 	})
-	work, err := factory(t.Context(), x.installation(), nil)
+	work, err := factory(ctx, x.installation(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +143,7 @@ func (x *occurrenceFixture) invocation(sel *ReviewedSelector) FleetInvocation {
 func (x *occurrenceFixture) produce(t *testing.T) ReviewedSelector {
 	t.Helper()
 	inv := x.invocation(nil)
-	source, err := x.authority(t, nil).Resolve(t.Context(), inv)
+	source, err := x.authority(t.Context(), t, nil).Resolve(t.Context(), inv)
 	if err != nil {
 		t.Fatalf("ordinary resolution: %v", err)
 	}
@@ -193,7 +200,7 @@ func TestFleetR9_ReviewedOccurrence(t *testing.T) {
 			"zero-struct": func() ReviewedPorts { return ReviewedPorts{} },
 		} {
 			sel := expected
-			_, err := x.authority(t, ports).Resolve(ctx, x.invocation(&sel))
+			_, err := x.authority(ctx, t, ports).Resolve(ctx, x.invocation(&sel))
 			if !errors.Is(err, ErrReviewedAuthority) || producer.reopens != 0 || producer.checkpoints != 0 {
 				t.Fatalf("%s: err=%v reopens=%d checkpoints=%d", name, err, producer.reopens, producer.checkpoints)
 			}
@@ -202,7 +209,7 @@ func TestFleetR9_ReviewedOccurrence(t *testing.T) {
 
 	t.Run("resolved-before-physical-insertion", func(t *testing.T) {
 		sel := expected
-		authorized, err := x.authority(t, producer.ports).Resolve(ctx, x.invocation(&sel))
+		authorized, err := x.authority(ctx, t, producer.ports).Resolve(ctx, x.invocation(&sel))
 		if err != nil || producer.reopens != 1 || producer.checkpoints != 0 || authorized.reviewed == nil ||
 			!authorized.reviewed.authorized() || authorized.reviewed.Identity != expected.Identity {
 			t.Fatalf("resolve: err=%v reopens=%d checkpoints=%d", err, producer.reopens, producer.checkpoints)
@@ -213,7 +220,7 @@ func TestFleetR9_ReviewedOccurrence(t *testing.T) {
 	t.Run("substituted-selector-refused", func(t *testing.T) {
 		tampered := expected
 		tampered.Identity.Environment = "another-environment"
-		_, err := x.authority(t, producer.ports).Resolve(ctx, x.invocation(&tampered))
+		_, err := x.authority(ctx, t, producer.ports).Resolve(ctx, x.invocation(&tampered))
 		if !errors.Is(err, ErrReviewedSubstitution) || producer.checkpoints != 0 {
 			t.Fatalf("tampered selector: err=%v checkpoints=%d", err, producer.checkpoints)
 		}
@@ -221,14 +228,14 @@ func TestFleetR9_ReviewedOccurrence(t *testing.T) {
 		stale := &occurrenceProducer{expected: expected, source: x.reviewed}
 		stale.expected.Identity.Selection = "stale-selection"
 		staleSel := stale.expected
-		_, err = x.authority(t, stale.ports).Resolve(ctx, x.invocation(&staleSel))
+		_, err = x.authority(ctx, t, stale.ports).Resolve(ctx, x.invocation(&staleSel))
 		if !errors.Is(err, ErrReviewedSubstitution) || stale.reopens != 1 || stale.checkpoints != 0 {
 			t.Fatalf("stale producer: err=%v reopens=%d", err, stale.reopens)
 		}
 	})
 
 	t.Run("publication-carries-only-the-selector", func(t *testing.T) {
-		work := x.authority(t, producer.ports)
+		work := x.authority(ctx, t, producer.ports)
 		binding, err := prov.Inputs.Evidence(x.run)
 		if err != nil {
 			t.Fatal(err)
@@ -268,7 +275,7 @@ func TestFleetR9_ReviewedOccurrence(t *testing.T) {
 			t.Fatal(err)
 		}
 		compares, reopens := producer.compares, producer.reopens
-		restarted, err := x.authority(t, producer.ports).verifyReviewed(ctx, x.published, history)
+		restarted, err := x.authority(ctx, t, producer.ports).verifyReviewed(ctx, x.published, history)
 		if err != nil || producer.compares != compares+1 || producer.reopens != reopens+1 ||
 			restarted.Inputs.RequestID != req.RequestId || !restarted.Arrived.Equal(x.run.Created) ||
 			restarted.Inputs.Selection.CodeCommit != x.candidate || restarted.reviewed.Launch.Candidate != x.candidate ||
@@ -278,7 +285,7 @@ func TestFleetR9_ReviewedOccurrence(t *testing.T) {
 	})
 
 	t.Run("restart-refuses-missing-or-conflicting-ownership", func(t *testing.T) {
-		work := x.authority(t, producer.ports)
+		work := x.authority(ctx, t, producer.ports)
 		compares := producer.compares
 		records := func(attemptID, attemptGrant string) fleet.History {
 			return fleet.History{
@@ -317,7 +324,7 @@ func TestFleetR9_ReviewedLedgerRequest(t *testing.T) {
 
 	withLedger := x.invocation(nil)
 	withLedger.proofRequest = ledger
-	source, err := x.authority(t, nil).Resolve(ctx, withLedger)
+	source, err := x.authority(ctx, t, nil).Resolve(ctx, withLedger)
 	if err != nil {
 		t.Fatalf("ordinary resolution with the ledger request: %v", err)
 	}
@@ -341,13 +348,205 @@ func TestFleetR9_ReviewedLedgerRequest(t *testing.T) {
 	sel := expected
 	inv := x.invocation(&sel)
 	inv.proofRequest = ledger
-	authorized, err := x.authority(t, producer.ports).Resolve(ctx, inv)
+	authorized, err := x.authority(ctx, t, producer.ports).Resolve(ctx, inv)
 	if err != nil || authorized.reviewed == nil || authorized.reviewed.Identity.Request != ledger {
 		t.Fatalf("reviewed resolution under the ledger request: err=%v", err)
 	}
 
 	bare := expected
-	if _, err = x.authority(t, producer.ports).Resolve(ctx, x.invocation(&bare)); !errors.Is(err, ErrReviewedSubstitution) {
+	if _, err = x.authority(ctx, t, producer.ports).Resolve(ctx, x.invocation(&bare)); !errors.Is(err, ErrReviewedSubstitution) {
 		t.Fatalf("reviewed selector without the ledger request: err=%v, want ErrReviewedSubstitution", err)
 	}
+}
+
+// persistCapture stores one real associated capture through the public store API, in the worktree the capture service runs
+// it in. The capture names the brief the fixture's evidence run is, so the Warden request carries it as an EVIDENCE_RUN key.
+func (x *occurrenceFixture) persistCapture(t *testing.T) store.Capture {
+	t.Helper()
+	x.worktree = captureWorktreePath(filepath.Join(x.stateDir, reviewedCaptureWorktrees), x.repo, x.candidate)
+	if err := os.MkdirAll(filepath.Dir(x.worktree), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stepGitTestRun(t, x.repo, "worktree", "add", "--detach", x.worktree, x.candidate)
+	if err := x.st.AddCapture(t.Context(), store.Capture{
+		ID: "capture-1", Epic: gathererTestEpic, Repository: x.repo, Step: "writer", Role: captureRoleStep,
+		Runner: localRunnerName, Commit: x.candidate, Argv: x.argv, Briefs: []string{"brief"}, Files: []string{"report"},
+		Limit: 60, Created: time.Unix(1700000100, 0),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	row, err := x.st.Capture(t.Context(), "capture-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row
+}
+
+// captureInvocation is the ordinary invocation of the persisted capture, with the selector when it is reviewed.
+func (x *occurrenceFixture) captureInvocation(row store.Capture, sel *ReviewedSelector) FleetInvocation {
+	return FleetInvocation{
+		Kind: grants.KindCapture, ID: row.ID, Epic: row.Epic, Step: row.Step, Runner: row.Runner,
+		Host: x.origin.Authority.Name, Workspace: x.worktree, Repository: x.repo, Revision: row.Commit,
+		Argv: row.Argv, Launch: row.Argv, Limit: time.Duration(row.Limit) * time.Second, Briefs: row.Briefs,
+		Material: FleetMaterial{Files: slices.Clone(row.Files)}, reviewed: sel,
+	}
+}
+
+// produceCapture is the producer's record of the capture occurrence, observed the same way as the candidate observes it.
+func (x *occurrenceFixture) produceCapture(t *testing.T, row store.Capture) ReviewedSelector {
+	t.Helper()
+	inv := x.captureInvocation(row, nil)
+	source, err := x.authority(t.Context(), t, nil).Resolve(t.Context(), inv)
+	if err != nil {
+		t.Fatalf("ordinary capture resolution: %v", err)
+	}
+	observed, err := reviewedObserved(inv, source.Inputs, source.Arrived)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := observed.Identity
+	id.Work, id.Generation = x.run.ID, 1
+	id.Manifest = signalIdentity("manifest", "requested-declaration", "actual-declaration")
+	id.Reviewed = x.reviewed
+	return ReviewedSelector{Identity: id, Launch: observed.Launch}
+}
+
+// TestFleetR9_ReviewedCaptureRestart reopens a reviewed real capture at restart. Its Warden request leads with the CAPTURE
+// key and follows with one EVIDENCE_RUN key per brief. The rebuilt occurrence comes from the persisted capture, and the
+// reopened proof must match the request, the capture, the briefs and the generation the producer recorded.
+func TestFleetR9_ReviewedCaptureRestart(t *testing.T) {
+	x := newOccurrenceFixture(t)
+	ctx := t.Context()
+	row := x.persistCapture(t)
+	expected := x.produceCapture(t, row)
+	producer := &occurrenceProducer{expected: expected, source: x.reviewed}
+
+	sel := expected
+	prov, err := x.authority(ctx, t, producer.ports).Resolve(ctx, x.captureInvocation(row, &sel))
+	if err != nil || producer.reopens != 1 || producer.checkpoints != 0 || prov.reviewed == nil || !prov.reviewed.authorized() {
+		t.Fatalf("reviewed capture resolve: err=%v reopens=%d", err, producer.reopens)
+	}
+	binding, err := prov.Inputs.Capture(row, CaptureArgs{Commit: row.Commit, Argv: row.Argv, Briefs: row.Briefs, Files: row.Files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := x.authority(ctx, t, producer.ports).Bind(ctx, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := req.GetKeys(); len(got) != 2 || got[0].GetKind() != fleetv1.FleetWorkKind_FLEET_WORK_KIND_CAPTURE ||
+		got[0].GetWorkId() != row.ID || got[1].GetKind() != fleetv1.FleetWorkKind_FLEET_WORK_KIND_EVIDENCE_RUN ||
+		got[1].GetWorkId() != "brief" {
+		t.Fatalf("capture request keys: %v", got)
+	}
+	if err = prov.Publish(ctx, &binding, req); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	want, err := json.Marshal(expected)
+	if err != nil || !bytes.Equal(x.published, want) {
+		t.Fatalf("published original %s, want %s: %v", x.published, want, err)
+	}
+	placement := ReviewedPlacement{Generation: 1, Grant: "grant-1", Host: "worker-1", Attempt: "attempt-1"}
+	if err = producer.ports().Record(ctx, *prov.reviewed, placement); err != nil {
+		t.Fatalf("record placement: %v", err)
+	}
+	if err = x.st.SetCaptureGrant(ctx, row.ID, "grant-1", "holder-1", row.Created); err != nil {
+		t.Fatal(err)
+	}
+	if err = x.st.AppendFleetRecords(ctx, fleet.Append{
+		RequestID: req.RequestId,
+		Records:   x.ownershipRecords(req.RequestId, "attempt-1", "grant-1"),
+	}); err != nil {
+		t.Fatalf("append ownership: %v", err)
+	}
+	history, err := x.st.ReadFleetHistory(ctx, req.RequestId)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("restart-reopens-the-capture-with-its-request", func(t *testing.T) {
+		compares, reopens := producer.compares, producer.reopens
+		restarted, err := x.authority(ctx, t, producer.ports).verifyReviewed(ctx, x.published, history)
+		if err != nil || producer.compares != compares+1 || producer.reopens != reopens+1 ||
+			restarted.Inputs.RequestID != req.RequestId || !restarted.Arrived.Equal(row.Created) ||
+			restarted.Inputs.Selection.CodeCommit != row.Commit || restarted.reviewed.Launch.Candidate != row.Commit ||
+			restarted.reviewed.Identity.Capture != row.ID || restarted.reviewed.Identity.Reviewed != x.reviewed {
+			t.Fatalf("restart: err=%v compares=%d reopens=%d", err, producer.compares-compares, producer.reopens-reopens)
+		}
+	})
+
+	t.Run("queue-revision-moves-without-moving-generation", func(t *testing.T) {
+		// The broker's board generation advances and its ruling follows it. The occurrence's generation does not move.
+		moved := x.ownershipRecords(req.RequestId, "attempt-1", "grant-1")
+		moved[0].GetBoard().Generation = 2
+		moved[1].GetRuling().BoardGeneration = 2
+		restarted, err := x.authority(ctx, t, producer.ports).verifyReviewed(
+			ctx, x.published, fleet.History{Request: req, Records: moved},
+		)
+		if err != nil || restarted.reviewed.Identity.Generation != 1 {
+			t.Fatalf("queue revision moved: err=%v", err)
+		}
+	})
+
+	t.Run("substitution-refused-before-any-callback", func(t *testing.T) {
+		cases := map[string]func(fleet.History) fleet.History{
+			"other-capture": func(h fleet.History) fleet.History {
+				h.Request = proto.CloneOf(h.Request)
+				h.Request.Keys[0].WorkId = "capture-2"
+				return h
+			},
+			"other-brief": func(h fleet.History) fleet.History {
+				h.Request = proto.CloneOf(h.Request)
+				h.Request.Keys[1].WorkId = "another"
+				return h
+			},
+			"missing-brief": func(h fleet.History) fleet.History {
+				h.Request = proto.CloneOf(h.Request)
+				h.Request.Keys = h.Request.Keys[:1]
+				return h
+			},
+			"extra-brief": func(h fleet.History) fleet.History {
+				h.Request = proto.CloneOf(h.Request)
+				h.Request.Keys = append(h.Request.Keys, &fleetv1.FleetWorkKey{
+					Repository: x.repo, Kind: fleetv1.FleetWorkKind_FLEET_WORK_KIND_EVIDENCE_RUN, WorkId: "brief",
+				})
+				return h
+			},
+			"other-request": func(h fleet.History) fleet.History {
+				h.Request = proto.CloneOf(h.Request)
+				h.Request.RequestId = "other-request"
+				return h
+			},
+		}
+		for name, change := range cases {
+			reopens := producer.reopens
+			_, err := x.authority(ctx, t, producer.ports).verifyReviewed(ctx, x.published, change(history))
+			if !errors.Is(err, ErrReviewedSubstitution) || producer.reopens != reopens {
+				t.Fatalf("%s: err=%v reopens=%d, want ErrReviewedSubstitution with no reopen", name, err, producer.reopens-reopens)
+			}
+		}
+	})
+
+	t.Run("substituted-generation-refused", func(t *testing.T) {
+		var published ReviewedSelector
+		if err := json.Unmarshal(x.published, &published); err != nil {
+			t.Fatal(err)
+		}
+		published.Identity.Generation = 2
+		data, err := json.Marshal(published)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = x.authority(ctx, t, producer.ports).verifyReviewed(ctx, data, history); !errors.Is(err, ErrReviewedSubstitution) {
+			t.Fatalf("generation 2 against durable generation 1: err=%v", err)
+		}
+	})
+
+	t.Run("no-workspace-state-refused", func(t *testing.T) {
+		work := x.authority(ctx, t, producer.ports)
+		work.StateDir = ""
+		if _, err := work.verifyReviewed(ctx, x.published, history); !errors.Is(err, ErrReviewedAuthority) {
+			t.Fatalf("no state directory: err=%v", err)
+		}
+	})
 }

@@ -50,6 +50,9 @@ type ControllerServices struct {
 	spotServe     func(context.Context, fleet.Authority) error
 	spotReady     func(context.Context, func(context.Context) (fleetinstall.SpotRecord, error)) (fleetinstall.RouteBinding, error)
 	Unavailable   map[string]error
+	// measure is the measurement-only port of the newest connection. It reads a
+	// launched guest before ownership and carries no transfer.
+	measure *spotPremeasure
 	// live is the handle of the snapshots this value belongs to. Nil means the
 	// value is its own only snapshot.
 	live *controllerLive

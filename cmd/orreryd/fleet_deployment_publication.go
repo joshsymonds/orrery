@@ -492,10 +492,11 @@ func (p *productionReaders) publishPolicy(
 
 // registerVerified registers each fixed peer of this reader that outcomes does not
 // yet name, and records each registration's result there. A peer is registered
-// once, when its first verified answer is published, so its installation is usable
-// while another peer is still silent. Later publications of the pass keep that one
-// registration, which commits through latest. Every failed registration is recorded
-// in failures.
+// when its first verified answer is published, so its installation is usable while
+// another peer is still silent. A registration that already succeeded in the pass
+// is kept: the relay holds it, and it commits through latest. A registration that
+// was refused is tried again with the peer's next answer, since the relay holds
+// nothing for that name. Every failed registration is recorded in failures.
 func (p *productionReaders) registerVerified(
 	ctx context.Context,
 	latest func() *productionReaders,
@@ -503,7 +504,7 @@ func (p *productionReaders) registerVerified(
 	failures map[string]error,
 ) {
 	for name, registration := range p.registrations {
-		if _, done := outcomes[name]; !done {
+		if err, done := outcomes[name]; !done || err != nil {
 			outcomes[name] = p.registerInstallation(ctx, name, registration, latest)
 		}
 		if err := outcomes[name]; err != nil {

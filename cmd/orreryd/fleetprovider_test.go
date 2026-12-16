@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -14,11 +15,13 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -411,4 +414,141 @@ reach = ["ultraviolet"]
 		status.Classes[1].Hosts,
 		len(s.calls),
 	)
+}
+
+// guestLauncher is the synthetic launcher host for one pending launch. It answers
+// the class list, the operation record and the box sample, and nothing else.
+type guestLauncher struct {
+	hostexec.Host
+	listArgv []string
+	names    string
+	record   spotRecord
+	sample   spotSample
+}
+
+func (g *guestLauncher) Command(_ context.Context, c hostexec.CommandCall) ([]byte, error) {
+	switch {
+	case slices.Equal(c.Argv, g.listArgv):
+		return []byte(g.names + "\n"), nil
+	case len(c.Argv) == 3 && c.Argv[1] == "operation" && c.Argv[2] == g.record.Operation:
+		return json.Marshal(g.record)
+	case len(c.Argv) > 0 && c.Argv[0] == "bash":
+		return json.Marshal(g.sample)
+	}
+	return nil, fleet.ErrCapacityUnavailable
+}
+
+// A pending guest is measured only through the measurement the installed services
+// publish. It is read when the launcher observes, not when the provider is built.
+func TestFleetSpotPremeasureThroughConfigure(t *testing.T) {
+	const machine = "0123456789abcdef0123456789abcdef"
+	const boot = "11111111-2222-3333-4444-555555555555"
+	good := coldOrigin{Machine: machine, KernelBoot: boot, Incarnation: "us-west-2/i-1"}
+	ctx := t.Context()
+
+	b := newSpotBoundary(t)
+	install := providerInstallation(b.spotTest)
+	file, err := hosts.Load(install.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	classes, err := hosts.LoadClasses(install.Getenv, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	class := classes[0]
+	// A real pending launch: the operation names the guest, but no machine is bound yet.
+	coldCommitOn(t, b.st, spotKey, class.Name, class.Launcher, "launch-1", coldR9Launch)
+	history, err := b.st.ReadCapacity(ctx, spotKey)
+	if err != nil || len(history.Entries) != 1 {
+		t.Fatalf("journal: %v entries=%d", err, len(history.Entries))
+	}
+	head := history.Entries[0].After
+	if head.Pending == nil || head.Target.Machine != nil {
+		t.Fatalf("journal head is not a pending unbound launch: %+v", head)
+	}
+	name := head.Target.Name
+	guest := pendingGuest(good, good)
+	launcher := &guestLauncher{
+		listArgv: class.List, names: name,
+		record: spotRecord{Operation: head.Pending.OperationID, Action: "launch", Events: []spotEvent{
+			{phaseIssuing, "us-west-2", name, "", "tok"},
+			{phaseLaunched, "us-west-2", name, "i-1", "tok"},
+			{phaseReady, "us-west-2", name, "i-1", ""},
+		}},
+		sample: spotSample{Limit: "5", Spent: "2", Boxes: []spotBox{{
+			Region: "us-west-2", Name: name, Instance: "i-1", Token: "tok", State: stateRunning, Market: "spot", Price: "1.5",
+		}}},
+	}
+	install.Hosts = hostexec.Map{class.Launcher: launcher}
+
+	// Configure the installed services, build the provider as the daemon does,
+	// then publish the snapshot and observe. snapshot stands in for ControllerServices.
+	observe := func(t *testing.T, publish func(*ControllerServices)) fleet.CapacityObservation {
+		t.Helper()
+		h := newInstalledHome(t)
+		s := h.services
+		s.Provider = fleetinstall.Provider{Slot: spotKey, Class: class, Inventory: b.spotProvider,
+			BudgetUSD: 5, MaxAge: time.Minute}
+		s.SSHExecutable = "/service/ssh"
+		s.Spot = func(context.Context, fleet.Authority) (*fleetinstall.SpotRoute, error) {
+			return nil, fleet.ErrCapacityUnavailable
+		}
+		// The first generation is the installed services as production publishes
+		// them. Only the measurement is withheld until publish adds it.
+		var snapshot ControllerServices
+		snapshot.InstalledServices = s
+		s.current = func() ControllerServices { return snapshot }
+		cfg := enginehost.FleetCutoverConfig{}
+		cfg.Controller.Broker.Store = b.st
+		cfg.Controller.Broker.Clock = install.Clock
+		if err := s.Configure(ctx, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		provider, err := cfg.Factories.Provider(ctx, install)
+		if err != nil || provider.Launcher == nil {
+			t.Fatalf("provider: %v", err)
+		}
+		broker := grants.NewBroker(grants.Config{Host: install.Controller, Clock: b.clock, Store: b.st,
+			Rulings: &grants.RulingConfig{Journal: b.st}})
+		t.Cleanup(broker.Close)
+		if err := broker.Restore(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := provider.Protect(ctx, broker); err != nil {
+			t.Fatalf("protect: %v", err)
+		}
+		publish(&snapshot)
+		obs, err := provider.Launcher.ObserveCapacity(ctx, head)
+		if err != nil {
+			t.Fatalf("observe: %v", err)
+		}
+		return obs
+	}
+
+	t.Run("unpublished-stays-held", func(t *testing.T) {
+		obs := observe(t, func(*ControllerServices) {})
+		if obs.OwnershipVerified || obs.Target.Machine != nil ||
+			len(guest.probes) != 0 || len(guest.workers) != 0 {
+			t.Fatalf("guest owned without a published measurement: %+v probes=%d", obs, len(guest.probes))
+		}
+	})
+	t.Run("published-after-provider-is-measured", func(t *testing.T) {
+		guest = pendingGuest(good, good)
+		obs := observe(t, func(snapshot *ControllerServices) {
+			snapshot.measure = &spotPremeasure{Measure: guest.measure, Workers: guest.worker}
+		})
+		if !obs.OwnershipVerified || obs.Provider.Uncertain || obs.Target.Machine.GetMachineId() != machine ||
+			obs.Target.Name != name || obs.Target.Machine.GetIncarnation() != "us-west-2/i-1" {
+			t.Fatalf("published measurement did not bind the guest: %+v", obs)
+		}
+		if len(guest.probes) != 2 || guest.probes[0] != guest.probes[1] || guest.probes[0].JournalRevision != head.Revision ||
+			guest.probes[0].LaunchOperation != head.Pending.OperationID {
+			t.Fatalf("probe identity %+v", guest.probes)
+		}
+		if len(guest.workers) != 1 || guest.workers[0].Name != name || guest.workers[0].LaunchedClass != class.Name ||
+			guest.workers[0].Machine.GetMachineId() != machine {
+			t.Fatalf("inventory not supplied with the measured machine: %+v", guest.workers)
+		}
+	})
 }

@@ -159,6 +159,7 @@ func (c *gateCourse) invocation(grant string) FleetInvocation {
 		Release:    run.work.release,
 		Submitted:  req.Submitted,
 		Material:   FleetMaterial{StepBase: run.Base, Files: run.work.item.Artifacts},
+		reviewed:   run.reviewed,
 	}
 	if run.work.verified != nil {
 		inv.Material = *run.work.verified

@@ -1521,7 +1521,7 @@ test("a failed send keeps its draft and prompt id through a poll that lists no s
     assert.equal(second.promptId, first.promptId, "the retry reused the prompt id");
   }));
 
-test("Page commands are inert with and without a focused composer", (t) =>
+test("Page commands other than i are inert with and without a focused composer", (t) =>
   withApp(t.signal, {}, async (container, fake) => {
     const box = composer(container);
     assert.equal(document.activeElement === box, true);
@@ -1531,7 +1531,7 @@ test("Page commands are inert with and without a focused composer", (t) =>
       assert.equal(document.activeElement === box, true, key);
     }
     box.blur();
-    await pressEach(["j", "k", "G", "g", "g", "n", "N", "v", "h", "p", "o", "m", "b", "w", "e", "x", "i",
+    await pressEach(["j", "k", "G", "g", "g", "n", "N", "v", "h", "p", "o", "m", "b", "w", "e", "x",
       "1", "2", "9", "?", "|", "]", "/", "ArrowUp", "ArrowDown", "ArrowLeft", "Enter"]);
     await press("k", { ctrlKey: true });
     await press("k", { metaKey: true });
@@ -1541,6 +1541,41 @@ test("Page commands are inert with and without a focused composer", (t) =>
     assert.equal(fake.callsTo(pullPath).length, 0);
     assert.equal(fake.callsTo(markPanePath).length, 0);
     assert.equal(fake.inbox.messages.length, 0);
+  }));
+
+test("InsertFocus: plain i resumes a draft at its caret and typing i remains normal", (t) =>
+  withApp(t.signal, {}, async (container) => {
+    const box = composer(container);
+    await typeInto(box, "a draft");
+    box.setSelectionRange(2, 2);
+    box.blur();
+    for (const modifier of ["ctrlKey", "metaKey", "altKey", "shiftKey", "isComposing", "repeat"]) {
+      assert.equal((await press("i", { [modifier]: true })).defaultPrevented, false, modifier);
+    }
+    assert.ok(document.activeElement !== box);
+    assert.equal((await press("i")).defaultPrevented, true);
+    assert.ok(document.activeElement === box);
+    assert.equal(box.value, "a draft");
+    assert.equal(box.selectionStart, 2);
+    assert.equal((await pressIn(box, "i")).defaultPrevented, false);
+    await nav.control('button[aria-label="Search conversations"]');
+    const search = filterInput(container);
+    assert.equal((await pressIn(search, "i")).defaultPrevented, false);
+    assert.ok(document.activeElement === search);
+  }));
+
+test("InsertFocus: i leaves dialogs and unavailable composers alone", (t) =>
+  withApp(t.signal, {}, async (container) => {
+    const box = composer(container);
+    box.blur();
+    const dialog = document.createElement("dialog");
+    dialog.open = true;
+    container.append(dialog);
+    assert.equal((await press("i")).defaultPrevented, false);
+    dialog.remove();
+    box.readOnly = true;
+    assert.equal((await press("i")).defaultPrevented, false);
+    assert.ok(document.activeElement !== box);
   }));
 
 test("Opening and switching conversations focuses the visible composer without stealing focus on refresh", (t) =>

@@ -275,6 +275,9 @@ type Workspace struct {
 	Plan   Plan
 	Root   string
 	Policy Policy
+	// Reviewed is the permission the Authority derived independently for this
+	// grant. Reviewed material is installed only when it attests the descriptor.
+	Reviewed *ReviewedPermission
 }
 
 // Installed names only verified local bindings under supervisor custody.
@@ -285,6 +288,9 @@ type Installed struct {
 	TreeSHA256                string
 	// Reviewed is the private stream layout under Reports for reviewed work only.
 	Reviewed *ReviewedLayout
+	// ReviewerRoot holds the verified canonical reviewed source, and RequestFile
+	// the approved private request. Both are empty for ordinary work.
+	ReviewerRoot, RequestFile string
 }
 
 // ToolConfig is trusted local provisioning information, never a project

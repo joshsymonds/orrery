@@ -42,6 +42,21 @@ type spotAuthority struct {
 	// journal's own worker binding is corroborated as before.
 	measure func(context.Context, fleetinstall.PremeasureIdentity) (coldOrigin, error)
 	workers func(fleet.Authority) fleet.InventoryReader
+	// measureNow reads the newest published measurement port. It is consulted
+	// each time a pending launch is observed, when measure is not set directly.
+	measureNow func() *spotPremeasure
+}
+
+// measurement is the port a pending launch is measured through right now. A
+// port set directly on the authority is used as it is; otherwise the newest
+// published port is read at this observation.
+func (a spotAuthority) measurement() spotPremeasure {
+	if a.measure == nil && a.measureNow != nil {
+		if port := a.measureNow(); port != nil {
+			return *port
+		}
+	}
+	return spotPremeasure{Measure: a.measure, Workers: a.workers}
 }
 
 const (
@@ -295,8 +310,11 @@ func (a spotAuthority) ObserveCapacity(
 		head.Pending != nil && head.Pending.Action == fleet.CapacityRetire {
 		return obs, nil
 	}
-	if head.Target.Machine == nil && head.Pending != nil && a.measure != nil && a.workers != nil {
-		return a.measureWorker(ctx, head, id, obs, box)
+	if head.Target.Machine == nil && head.Pending != nil {
+		if port := a.measurement(); port.Measure != nil && port.Workers != nil {
+			a.measure, a.workers = port.Measure, port.Workers
+			return a.measureWorker(ctx, head, id, obs, box)
+		}
 	}
 	return a.bindWorker(ctx, obs, box, a.inventory)
 }
