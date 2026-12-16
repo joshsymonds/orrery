@@ -497,7 +497,7 @@ type reviewedReturnCase struct {
 const reviewedAttempt = "attempt-1"
 
 // reviewedMember is the approved member's exact bytes in a managed return.
-var reviewedMember = []byte("member bytes")
+func reviewedMember() []byte { return []byte("member bytes") }
 
 // reviewedReturnFixture is one managed reviewed return: the approved outputs, the returned files keyed by approved path, and the
 // result bytes. mutate edits the report before it is encoded, so a test can change what the result claims.
@@ -507,7 +507,7 @@ func reviewedReturnFixture(
 	mutate func(*proof.RecipeResult),
 ) ([]byte, []fleettransport.ReviewedOutput, map[string][]byte) {
 	t.Helper()
-	size := int64(len(reviewedMember))
+	size := int64(len(reviewedMember()))
 	result := proof.RecipeResult{
 		Version:           proof.Version,
 		DeclarationSHA256: "decl",
@@ -522,7 +522,7 @@ func reviewedReturnFixture(
 				{
 					Run:       reviewedAttempt,
 					Name:      "out.xml",
-					Sha256:    digestHex(reviewedMember),
+					Sha256:    digestHex(reviewedMember()),
 					Size:      &size,
 					Integrity: proofIntact,
 				},
@@ -546,7 +546,7 @@ func reviewedReturnFixture(
 		},
 		{Path: "out/out.xml", Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/out.xml", MaxBytes: 1 << 20},
 	}
-	files := map[string][]byte{"out/result.json": data, "out/out.xml": reviewedMember}
+	files := map[string][]byte{"out/result.json": data, "out/out.xml": reviewedMember()}
 	return data, outputs, files
 }
 
@@ -643,7 +643,7 @@ func TestManagedProjectObservation(t *testing.T) {
 		}
 		got := keptByPath(check)
 		if got["result"] != digestHex(files["out/result.json"])+"/"+artifactKept ||
-			got["out.xml"] != digestHex(reviewedMember)+"/"+artifactKept || len(got) != 2 {
+			got["out.xml"] != digestHex(reviewedMember())+"/"+artifactKept || len(got) != 2 {
 			t.Fatalf("kept artifacts = %v", got)
 		}
 		if len(obs.Outputs) != 2 {
@@ -766,7 +766,7 @@ func TestLegacyProjectObservation(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(exchangeDir, "result"), result, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(artifacts, "out.xml"), reviewedMember, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(artifacts, "out.xml"), reviewedMember(), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	check := reviewedCheck(t, "green", nil, nil)
@@ -778,7 +778,7 @@ func TestLegacyProjectObservation(t *testing.T) {
 	if err := check.projectObservation(t.Context(), obs); err != nil {
 		t.Fatalf("legacy observation: %v", err)
 	}
-	if got := keptByPath(check); got["out.xml"] != digestHex(reviewedMember)+"/"+artifactKept || len(got) != 2 {
+	if got := keptByPath(check); got["out.xml"] != digestHex(reviewedMember())+"/"+artifactKept || len(got) != 2 {
 		t.Fatalf("legacy kept artifacts = %v", got)
 	}
 }
@@ -829,7 +829,7 @@ func TestManagedCollectReports(t *testing.T) {
 		if err := check.collectReports(t.Context(), reviewedObservation()); err != nil {
 			t.Fatalf("managed collect: %v", err)
 		}
-		if got := keptByPath(check)["out/out.xml"]; got != digestHex(reviewedMember)+"/"+artifactKept {
+		if got := keptByPath(check)["out/out.xml"]; got != digestHex(reviewedMember())+"/"+artifactKept {
 			t.Fatalf("artifact kept from local checkout: %s", got)
 		}
 	})
@@ -840,7 +840,7 @@ func TestManagedCollectReports(t *testing.T) {
 		if err := check.collectReports(t.Context(), reviewedObservation()); err != nil {
 			t.Fatalf("managed collect without local files: %v", err)
 		}
-		if got := keptByPath(check)["out/out.xml"]; got != digestHex(reviewedMember)+"/"+artifactKept {
+		if got := keptByPath(check)["out/out.xml"]; got != digestHex(reviewedMember())+"/"+artifactKept {
 			t.Fatalf("returned artifact not kept: %s", got)
 		}
 	})
@@ -880,7 +880,7 @@ func TestManagedCollectReports(t *testing.T) {
 	t.Run("duplicate-path-retained-once", func(t *testing.T) {
 		_, outputs, files := reviewedReturnFixture(t, "green", nil)
 		outputs[1].Path = "out.xml"
-		files["out.xml"] = reviewedMember
+		files["out.xml"] = reviewedMember()
 		delete(files, "out/out.xml")
 		check := managedRunCheck(t, outputs, files, nil, []string{"out.xml"})
 		if err := check.collectReports(t.Context(), reviewedObservation()); err != nil {

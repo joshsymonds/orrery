@@ -145,7 +145,7 @@ func (x *occurrenceFixture) authority(ctx context.Context, t *testing.T, ports f
 	if err != nil {
 		t.Fatal(err)
 	}
-	return work.(*workAuthority)
+	return castTo[*workAuthority](t, work)
 }
 
 func (x *occurrenceFixture) invocation(sel *ReviewedSelector) FleetInvocation {

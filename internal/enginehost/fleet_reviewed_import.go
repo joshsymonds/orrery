@@ -62,18 +62,16 @@ func importReviewed(
 	expected []ReviewedExpectedFile,
 	consume func(context.Context, ReviewedImported) error,
 ) (ReviewedImported, error) {
-	if !ports.complete() || !sel.authorized() || !sel.Identity.complete() || consume == nil {
-		return ReviewedImported{}, ErrReviewedAuthority
-	}
-	if !completeFence(attempt) || attempt.RequestID != sel.Identity.Request {
-		return ReviewedImported{}, ErrReviewedSubstitution
+	if err := checkReviewedImport(ports, sel, attempt, consume); err != nil {
+		return ReviewedImported{}, err
 	}
 	key := transportKey(attempt)
 	commit, err := results.ReadResult(ctx, key)
 	if err != nil {
 		return ReviewedImported{}, errors.Join(ErrReviewedReturn, fmt.Errorf("read committed result: %w", err))
 	}
-	if err := verifyReviewedRecords(commit, attempt); err != nil {
+	err = verifyReviewedRecords(commit, attempt)
+	if err != nil {
 		return ReviewedImported{}, err
 	}
 	files, err := verifyReviewedMembers(ctx, results, key, commit, expected)
@@ -81,7 +79,8 @@ func importReviewed(
 		return ReviewedImported{}, err
 	}
 	// The members were read after the first commit, so the whole return must still be the same one before anything is consumed.
-	if reread, err := results.ReadResult(ctx, key); err != nil || !sameReviewedCommit(commit, reread) {
+	reread, err := results.ReadResult(ctx, key)
+	if err != nil || !sameReviewedCommit(commit, reread) {
 		return ReviewedImported{}, errors.Join(ErrReviewedReturn, err)
 	}
 	digest, err := ft.ReceiptSHA256(commit.Fence, commit.Receipt)
@@ -96,13 +95,15 @@ func importReviewed(
 		Readings: commit.Readings,
 		Files:    files,
 	}
-	if err := ports.Accept(ctx, sel, imported); err != nil {
+	err = ports.Accept(ctx, sel, imported)
+	if err != nil {
 		return ReviewedImported{}, err
 	}
-	if err := consume(ctx, imported); err != nil {
+	if err = consume(ctx, imported); err != nil {
 		return ReviewedImported{}, fmt.Errorf("consume verified return: %w", err)
 	}
-	if err := ports.Commit(ctx, sel, imported); err != nil {
+	err = ports.Commit(ctx, sel, imported)
+	if err != nil {
 		return ReviewedImported{}, err
 	}
 	return imported, nil
@@ -135,45 +136,27 @@ func verifyReviewedMembers(
 	commit ft.Committed,
 	expected []ReviewedExpectedFile,
 ) (map[string][]byte, error) {
-	seenPath := make(map[string]bool, len(expected))
-	seenID := make(map[string]bool, len(expected))
-	for _, want := range expected {
-		// Equal counts do not make a bijection: a repeated expectation would stand in for a missing output.
-		if seenPath[want.Path] || seenID[want.ArtifactID] {
-			return nil, ErrReviewedReturn
-		}
-		seenPath[want.Path], seenID[want.ArtifactID] = true, true
+	byPath, byID, err := indexReviewedReturn(commit, expected)
+	if err != nil {
+		return nil, err
 	}
-	byPath := make(map[string]*wire.Artifact, len(commit.Receipt.Artifacts))
-	for _, artifact := range commit.Receipt.Artifacts {
-		path := artifact.GetOutput().GetPath()
-		if _, dup := byPath[path]; dup {
-			return nil, ErrReviewedReturn
-		}
-		byPath[path] = artifact
-	}
-	byID := make(map[string]*fv.FleetEvidence, len(commit.Result.Evidence))
-	for _, ref := range commit.Result.Evidence {
-		if _, dup := byID[ref.GetArtifactId()]; dup {
-			return nil, ErrReviewedReturn
-		}
-		byID[ref.GetArtifactId()] = ref
-	}
-	if len(byPath) != len(expected) || len(byID) != len(expected) {
-		return nil, ErrReviewedReturn
-	}
+	return openReviewedFiles(ctx, results, key, expected, byPath, byID)
+}
+
+// openReviewedFiles matches each expected file to its indexed artifact and evidence, then reopens each member and checks its
+// exact bytes.
+func openReviewedFiles(
+	ctx context.Context,
+	results reviewedResults,
+	key ft.Key,
+	expected []ReviewedExpectedFile,
+	byPath map[string]*wire.Artifact,
+	byID map[string]*fv.FleetEvidence,
+) (map[string][]byte, error) {
 	files := make(map[string][]byte, len(expected))
 	for _, want := range expected {
-		artifact := byPath[want.Path]
-		if artifact == nil || artifact.GetOutput().GetDelivery() != wire.Delivery_DELIVERY_RETURN ||
-			!fleet.ValidSnapshotPath(want.Path) || want.Size < 0 {
-			return nil, ErrReviewedReturn
-		}
-		ref := artifact.GetEvidence()
-		if ref.GetArtifactId() != want.ArtifactID || ref.GetSha256() != want.Sha256 ||
-			ref.GetSizeBytes() != want.Size ||
-			!proto.Equal(byID[want.ArtifactID], ref) {
-			return nil, ErrReviewedReturn
+		if err := matchReviewedArtifact(byPath[want.Path], byID, want); err != nil {
+			return nil, err
 		}
 		data, err := openReviewedMember(ctx, results, key, want)
 		if err != nil {
@@ -182,6 +165,79 @@ func verifyReviewedMembers(
 		files[want.Path] = data
 	}
 	return files, nil
+}
+
+// checkReviewedImport refuses an import whose ports, selector or consumer are incomplete, or whose attempt does not name the
+// selector's request.
+func checkReviewedImport(
+	ports ReviewedPorts,
+	sel ReviewedSelector,
+	attempt fleet.AttemptFence,
+	consume func(context.Context, ReviewedImported) error,
+) error {
+	if !ports.complete() || !sel.authorized() || !sel.Identity.complete() || consume == nil {
+		return ErrReviewedAuthority
+	}
+	if !completeFence(attempt) || attempt.RequestID != sel.Identity.Request {
+		return ErrReviewedSubstitution
+	}
+	return nil
+}
+
+// indexReviewedReturn indexes the receipt's artifacts by output path and the result's evidence by artifact ID. Each key must
+// be unique, and both indexes must hold exactly as many entries as there are expected files.
+func indexReviewedReturn(
+	commit ft.Committed,
+	expected []ReviewedExpectedFile,
+) (map[string]*wire.Artifact, map[string]*fv.FleetEvidence, error) {
+	seenPath := make(map[string]bool, len(expected))
+	seenID := make(map[string]bool, len(expected))
+	for _, want := range expected {
+		// Equal counts do not make a bijection: a repeated expectation would stand in for a missing output.
+		if seenPath[want.Path] || seenID[want.ArtifactID] {
+			return nil, nil, ErrReviewedReturn
+		}
+		seenPath[want.Path], seenID[want.ArtifactID] = true, true
+	}
+	byPath := make(map[string]*wire.Artifact, len(commit.Receipt.Artifacts))
+	for _, artifact := range commit.Receipt.Artifacts {
+		path := artifact.GetOutput().GetPath()
+		if _, dup := byPath[path]; dup {
+			return nil, nil, ErrReviewedReturn
+		}
+		byPath[path] = artifact
+	}
+	byID := make(map[string]*fv.FleetEvidence, len(commit.Result.Evidence))
+	for _, ref := range commit.Result.Evidence {
+		if _, dup := byID[ref.GetArtifactId()]; dup {
+			return nil, nil, ErrReviewedReturn
+		}
+		byID[ref.GetArtifactId()] = ref
+	}
+	if len(byPath) != len(expected) || len(byID) != len(expected) {
+		return nil, nil, ErrReviewedReturn
+	}
+	return byPath, byID, nil
+}
+
+// matchReviewedArtifact checks that the artifact the receipt holds for an expected file is a returned output of the approved
+// path, and that its evidence is the result's evidence for the same artifact, with the expected size and hash.
+func matchReviewedArtifact(
+	artifact *wire.Artifact,
+	byID map[string]*fv.FleetEvidence,
+	want ReviewedExpectedFile,
+) error {
+	if artifact == nil || artifact.GetOutput().GetDelivery() != wire.Delivery_DELIVERY_RETURN ||
+		!fleet.ValidSnapshotPath(want.Path) || want.Size < 0 {
+		return ErrReviewedReturn
+	}
+	ref := artifact.GetEvidence()
+	if ref.GetArtifactId() != want.ArtifactID || ref.GetSha256() != want.Sha256 ||
+		ref.GetSizeBytes() != want.Size ||
+		!proto.Equal(byID[want.ArtifactID], ref) {
+		return ErrReviewedReturn
+	}
+	return nil
 }
 
 // openReviewedMember reopens one member by its committed artifact ID and checks it against the expected identity.
@@ -218,7 +274,7 @@ func readCommittedMember(
 	}
 	data, readErr := io.ReadAll(io.LimitReader(reader, size+1))
 	closeErr := reader.Close()
-	if err := errors.Join(readErr, closeErr); err != nil {
+	if err = errors.Join(readErr, closeErr); err != nil {
 		return nil, errors.Join(errCommittedMember, err)
 	}
 	if int64(len(data)) != size || fmt.Sprintf("%x", sha256.Sum256(data)) != sum {

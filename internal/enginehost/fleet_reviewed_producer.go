@@ -59,7 +59,8 @@ func (p ReviewedProducer) observe(ctx context.Context, check *physicalCheck) (Re
 	}
 	in := origin.inputs(row.Repository, row.Commit, fleet.Checkout{Host: name, Directory: check.dir})
 	var out FleetProvenance
-	if err = resolveMaterial(ctx, host, origin, &in, &out, inv); err != nil {
+	err = resolveMaterial(ctx, host, origin, &in, &out, inv)
+	if err != nil {
 		return ReviewedSelector{}, err
 	}
 	return reviewedObserved(inv, in, row.Created)

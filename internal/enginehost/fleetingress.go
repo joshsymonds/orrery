@@ -262,34 +262,47 @@ func newGateCourse(ctx context.Context, pools PoolCommands, req grants.Request, 
 	if !source.Arrived.IsZero() {
 		inv.Arrived = source.Arrived
 	}
-	if check := run.work.proof; check != nil && check.work.WardenRequest != "" {
-		source.Inputs.RequestID = check.work.WardenRequest
-	}
-	if source.Inputs.RequestID == "" {
-		source.Inputs.RequestID = inv.requestID()
-	}
+	source.Inputs.RequestID = occurrenceRequestID(run, source.Inputs.RequestID, inv)
 	// Even an unavailable resolver leaves a keyed, display-only occurrence.
 	if err != nil {
 		source.Inputs.Selection = fleet.Selection{Repository: inv.Repository, CodeCommit: inv.Revision}
 	}
-	binding, bindErr := course.binding(source.Inputs, inv)
+	course.bindSource(ctx, inv, source, err)
+	return course
+}
+
+// occurrenceRequestID is the request the occurrence is keyed by: the proof check's Warden request when the run has one, else
+// the source's own request, else the invocation's.
+func occurrenceRequestID(run gateRun, current string, inv FleetInvocation) string {
+	if check := run.work.proof; check != nil && check.work.WardenRequest != "" {
+		return check.work.WardenRequest
+	}
+	if current == "" {
+		return inv.requestID()
+	}
+	return current
+}
+
+// bindSource binds the resolved source to the invocation. When it cannot be bound, the course keeps the diagnostic occurrence
+// for the error instead.
+func (c *gateCourse) bindSource(ctx context.Context, inv FleetInvocation, source FleetProvenance, err error) {
+	binding, bindErr := c.binding(source.Inputs, inv)
 	if err == nil {
 		err = bindErr
 	}
 	if err == nil {
 		binding.Arrived = inv.Arrived
-		err = course.validateBinding(ctx, &binding, source)
+		err = c.validateBinding(ctx, &binding, source)
 	}
 	if err == nil {
 		// Bind project work, not the release/sandbox launch envelope retained in run.
-		course.invocationPin, course.material = inv, source.Verified
-		course.req.Command = binding.Argv
-		course.req.Routes = source.Routes
-		course.req.Fleet = &grants.Occurrence{Binding: &binding, Restartable: source.Restartable}
+		c.invocationPin, c.material = inv, source.Verified
+		c.req.Command = binding.Argv
+		c.req.Routes = source.Routes
+		c.req.Fleet = &grants.Occurrence{Binding: &binding, Restartable: source.Restartable}
 	} else {
-		course.req.Fleet = course.diagnosticOccurrence(source.Inputs.RequestID, inv, err)
+		c.req.Fleet = c.diagnosticOccurrence(source.Inputs.RequestID, inv, err)
 	}
-	return course
 }
 
 func (c *gateCourse) provenance(ctx context.Context, inv FleetInvocation) (FleetProvenance, error) {
@@ -463,7 +476,13 @@ func (c *gateCourse) place(held grants.Grant) (gateRun, error) {
 	if r == nil {
 		return placedGateRun(c.run, c.req.Routes, held.Placed)
 	}
-	place, route, dest := held.Placed, r.Route, r.Use.Placement.Destination
+	return c.placeReserved(r, held.Placed)
+}
+
+// placeReserved places the run on the route its reservation names, once the placement is the reserved destination and the
+// route admits it.
+func (c *gateCourse) placeReserved(r *grants.Reservation, place grants.Candidate) (gateRun, error) {
+	route, dest := r.Route, r.Use.Placement.Destination
 	if place.Machine != dest.MachineId || place.Runner != route.Runner {
 		return gateRun{}, fleet.ErrStaleRuling
 	}
