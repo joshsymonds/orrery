@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"strings"
@@ -135,7 +136,11 @@ func retireAuth(stage string) proof.RunAuthority {
 	return auth
 }
 
-func (f *retireFixture) RecoverableRun(_ context.Context, _ proof.RunAuthority, fence proof.Fence) (proof.RunWork, error) {
+func (f *retireFixture) RecoverableRun(
+	_ context.Context,
+	_ proof.RunAuthority,
+	fence proof.Fence,
+) (proof.RunWork, error) {
 	if f.work.Fence != fence {
 		return proof.RunWork{}, proof.ErrStale
 	}
@@ -171,8 +176,9 @@ func (f *retireFixture) DetachConsumer(_ context.Context, e proof.RunEvent, c *v
 
 func (*retireFixture) ProofPredecessor(context.Context, string, string) (int64, error) { return 0, nil }
 
+// ProofDelivery reports no prior delivery as the store does, with sql.ErrNoRows.
 func (*retireFixture) ProofDelivery(context.Context, proof.RunAuthority, string, string) (*proof.Record, error) {
-	return nil, nil
+	return nil, sql.ErrNoRows
 }
 
 func (*retireFixture) AppendAuthorizedProofs(context.Context, proof.Access, proof.Append) (proof.Receipt, error) {
@@ -182,7 +188,11 @@ func (*retireFixture) AppendAuthorizedProofs(context.Context, proof.Access, proo
 // noPlacementReader hides SavedPlacement, so the coordinator cannot verify that nothing was placed.
 type noPlacementReader struct{ proof.OwnershipStore }
 
-func retireHost(ledger ProofRunLedger, ownership proof.OwnershipStore, executor proof.PhysicalExecutor) *ProofCoordinator {
+func retireHost(
+	ledger ProofRunLedger,
+	ownership proof.OwnershipStore,
+	executor proof.PhysicalExecutor,
+) *ProofCoordinator {
 	return &ProofCoordinator{Ledger: ledger, Services: ProofRunServices{Ownership: ownership, Executor: executor}}
 }
 
@@ -231,7 +241,10 @@ func TestUnstartableMemberRefusals(t *testing.T) {
 		{name: "two_owners", change: func(f *retireFixture) {
 			second := proto.CloneOf(f.work.Owners[0].Receiver)
 			second.ConsumerId = "gate/other"
-			f.work.Owners = append(f.work.Owners, proof.Ownership{Receiver: second, Request: f.work.Owners[0].Request, Members: []string{member}})
+			f.work.Owners = append(
+				f.work.Owners,
+				proof.Ownership{Receiver: second, Request: f.work.Owners[0].Request, Members: []string{member}},
+			)
 		}},
 		{name: "two_members", change: func(f *retireFixture) {
 			f.work.Owners[0].Members = []string{member, "other"}
@@ -362,7 +375,10 @@ func (s *checkingStore) DetachConsumer(_ context.Context, _ proof.RunEvent, c *v
 }
 
 // productionExecutor runs the real ProofPhysical.Launch against a store whose recipe check is the given function.
-func productionExecutor(t *testing.T, check func(context.Context, proof.RunAuthority, proof.RunWork) (ProofCheck, error)) (*ProofPhysical, *checkingStore, *physicalFixture) {
+func productionExecutor(
+	t *testing.T,
+	check func(context.Context, proof.RunAuthority, proof.RunWork) (ProofCheck, error),
+) (*ProofPhysical, *checkingStore, *physicalFixture) {
 	t.Helper()
 	f := newPhysicalFixture(t)
 	store := &checkingStore{physicalFixture: f, check: check}
@@ -378,7 +394,10 @@ func TestLaunchPropagatesMissingMemberWithoutRetirement(t *testing.T) {
 	scope := req.Receiver.Scope
 	auth := proof.RunAuthority{
 		Isolation: scope.Repository,
-		Access:    proof.Access{Principal: proof.Principal{Kind: "session", ID: "reader"}, Authorizer: &physicalFixture{}},
+		Access: proof.Access{
+			Principal:  proof.Principal{Kind: "session", ID: "reader"},
+			Authorizer: &physicalFixture{},
+		},
 	}
 	resolved, err := project.Resolve(ctx, auth, req)
 	if err != nil {
@@ -407,9 +426,7 @@ func TestLaunchPropagatesMissingMemberWithoutRetirement(t *testing.T) {
 			Members:     []string{member},
 		}},
 	}
-	executor, store, f := productionExecutor(t, func(ctx context.Context, auth proof.RunAuthority, w proof.RunWork) (ProofCheck, error) {
-		return project.Check(ctx, auth, w)
-	})
+	executor, store, f := productionExecutor(t, project.Check)
 	f.works = []proof.RunWork{work}
 	auth.Access.Stage = proof.StageKey{Stage: TaskGate, Gate: "gate"}
 	auth.Access.Authorizer = f
@@ -433,9 +450,12 @@ func TestLaunchRetiresExcludedMemberThroughExecutor(t *testing.T) {
 	ctx := t.Context()
 	const member = "selected-absent"
 	base := unstartableWork(t, member)
-	executor, store, f := productionExecutor(t, func(context.Context, proof.RunAuthority, proof.RunWork) (ProofCheck, error) {
-		return ProofCheck{}, missingExpectedMember(member)
-	})
+	executor, store, f := productionExecutor(
+		t,
+		func(context.Context, proof.RunAuthority, proof.RunWork) (ProofCheck, error) {
+			return ProofCheck{}, missingExpectedMember(member)
+		},
+	)
 	f.works = []proof.RunWork{base}
 	auth := retireAuth(TaskGate)
 	auth.Access.Authorizer = f
