@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -349,6 +350,66 @@ func (repo discoveryRepo) execute(ctx context.Context, cmd Command) error {
 		return fmt.Errorf("fixture: %w", err)
 	}
 	return nil
+}
+
+// The changed-paths selection base is a measured inventory. An empty diff
+// between identical trees is a measurement, so it needs a nonempty identity
+// that no legal path or NUL-separated list of paths can equal.
+func TestChangedPathsInventory(t *testing.T) {
+	changed := func(t *testing.T, m *v1.ProofRecord_Manifest) *v1.ProofRecord_Input {
+		t.Helper()
+		for _, in := range m.SelectionBases {
+			if in.Name == "changed paths" {
+				return in
+			}
+		}
+		t.Fatal("changed paths selection base missing")
+		return nil
+	}
+	gapped := func(m *v1.ProofRecord_Manifest) bool {
+		return slices.Contains(proof.InputGaps(m), "selection_bases: changed paths")
+	}
+	t.Run("empty diff between identical trees", func(t *testing.T) {
+		m := fixtureRepo(t).discover(t, selectedRecipe).Manifest
+		in := changed(t, m)
+		// internal/proof excludesCandidate accepts a selection basis only when its
+		// Sha256 is the digest of its Identity, so the measured empty set must
+		// hash its nonempty identity.
+		if in.State != v1.ProofRecord_OUTCOME_SUCCEEDED || in.Sha256 != digest(in.Identity) ||
+			in.Identity == "" || fs.ValidPath(in.Identity) {
+			t.Fatalf("empty changed paths: %+v", in)
+		}
+		if gapped(m) {
+			t.Fatalf("measured empty diff reported as a gap: %v", proof.InputGaps(m))
+		}
+	})
+	t.Run("nonempty diff keeps its paths", func(t *testing.T) {
+		repo := fixtureRepo(t)
+		repo.write(t, "a/a.go", "package a\nconst Changed = 1\n")
+		repo.write(t, "no-changed-paths", "untracked")
+		m := repo.discover(t, selectedRecipe).Manifest
+		in := changed(t, m)
+		want := "a/a.go\x00no-changed-paths"
+		if in.State != v1.ProofRecord_OUTCOME_SUCCEEDED || in.Identity != want ||
+			in.Sha256 != digest(want) {
+			t.Fatalf("nonempty changed paths: %+v", in)
+		}
+		if gapped(m) {
+			t.Fatalf("nonempty diff reported as a gap: %v", proof.InputGaps(m))
+		}
+	})
+	t.Run("unavailable diff stays a gap", func(t *testing.T) {
+		repo := fixtureRepo(t)
+		repo.Base = "refs/heads/no-such-base"
+		m := repo.discover(t, selectedRecipe).Manifest
+		in := changed(t, m)
+		if in.State == v1.ProofRecord_OUTCOME_SUCCEEDED || in.Identity != "" {
+			t.Fatalf("unavailable changed paths: %+v", in)
+		}
+		if !gapped(m) {
+			t.Fatalf("unavailable diff not reported: %v", proof.InputGaps(m))
+		}
+	})
 }
 
 func TestProofInteractionManifest(t *testing.T) {

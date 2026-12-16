@@ -107,6 +107,18 @@ An optional input manifest can supply `requested_overlays` and must include
 the requested members in coverage. Actual overlays are ordered by path,
 with operation `write` or `delete` and Go file mode strings for writes.
 
+A selection basis has an identity and a `sha256` that is the SHA-256 of that
+identity's exact string. `internal/proof` checks this for every selection basis
+when it excludes a reader, so a basis that breaks it cannot exclude anything.
+Revisions use the commit ID. The changed paths identity is the NUL-joined list
+of paths. A measured empty set uses the marker `/no changed paths`, which
+starts with `/` and so is not a legal path. Discovery hashes the marker like
+any other identity, so an identical tree passes the check. An unavailable
+diff leaves identity and hash empty and stays a gap. `not applicable` is
+hashed the same way when a reader is excluded. Sources and environment entries
+are not selection bases. A source's identity is its mode and content hash, so
+its `sha256` is the content hash alone and not the hash of its identity.
+
 The digest covers deterministic protobuf bytes with digest unset. Inputs
 include the reviewed pin and resolved expectations by hash, candidate files
 including the declaration, configuration and locks, tool versions, selected
@@ -164,7 +176,12 @@ when two expressions select tests in the same package.
 
 Each Go batch checks that `/var/tmp` is outside a checkout before using it
 as the stable scratch parent for both reapers and the commands they inspect.
-The tmux directory is private to the batch. The runner needs a writable,
+The tmux directory is private to the batch. The batch also makes a run-scoped
+holder build directory under the same scratch parent and passes it to every
+command as `ORRERY_TEST_HOLDER_DIR`, so the packages of one run share one
+`orrery` build, published only after a successful build. The directory is
+removed when the run ends, including after a failure. A value the parent
+environment carries is replaced, never passed to the tests. The runner needs a writable,
 executable scratch filesystem with trusted ancestry. A private subdirectory
 inside a checkout still inherits the checkout's Git marker. Use an isolated
 runner where these test-process cleanup commands are appropriate.
