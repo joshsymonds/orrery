@@ -109,3 +109,64 @@ func TestPhysicalFenceManagedCheckpoint(t *testing.T) {
 		}
 	})
 }
+
+// refusingStore is a durable proof-check store whose ledger refuses every checkpoint with refused.
+type refusingStore struct {
+	ProofCheckStore
+	refused error
+	calls   int
+}
+
+func (s *refusingStore) BindProofCheck(context.Context, proof.Fence, ProofPlacement, ProofPlacement) error {
+	s.calls++
+	return s.refused
+}
+
+// TestPhysicalExchangeManagedAuthority refuses a projectExchange physical proof on the managed transport that holds no
+// reviewed authority, before any checkpoint, start, launch or reconnect. A ledger that refuses a checkpoint stops the gate
+// before any start.
+func TestPhysicalExchangeManagedAuthority(t *testing.T) {
+	t.Run("fresh-unauthenticated-exchange-refused-before-bind", func(t *testing.T) {
+		x := newDispatchFixture(t)
+		durable := &checkpointStore{x: x}
+		check := checkpointCheck(durable)
+		check.spec.exchange = &projectExchange{}
+		g := newPhysFenceGate(t, x, check)
+		durable.g = g
+		ingress, _ := physFenceIngress(x, x.dispatch)
+		_, err := runGrantedGate(t.Context(), ingress, g.req, g.run)
+		if !errors.Is(err, ErrReviewedAuthority) || len(durable.bound) != 0 || g.started != 0 || x.starts != 0 ||
+			x.reconnects != 0 {
+			t.Fatalf("unauthenticated exchange: err=%v bound=%d started=%d starts=%d reconnects=%d",
+				err, len(durable.bound), g.started, x.starts, x.reconnects)
+		}
+	})
+	t.Run("reattach-unauthenticated-exchange-refused", func(t *testing.T) {
+		x := newDispatchFixture(t)
+		use := x.work.Reservation.Use
+		durable := &checkpointStore{x: x}
+		check := checkpointCheck(durable)
+		check.saved = boundPhysicalCheck(use).saved
+		durable.saved = check.saved
+		check.spec.exchange = &projectExchange{}
+		g := newPhysFenceGate(t, x, check)
+		ingress, held := physFenceIngress(x, activeTransport{FleetTransport: x.dispatch, use: use})
+		_, err := readoptGrantedGate(t.Context(), ingress, g.req, g.run, held.ID)
+		if !errors.Is(err, ErrReviewedAuthority) || len(durable.bound) != 0 || g.started != 0 || x.starts != 0 ||
+			x.reconnects != 0 {
+			t.Fatalf("unauthenticated exchange reattach: err=%v bound=%d started=%d starts=%d reconnects=%d",
+				err, len(durable.bound), g.started, x.starts, x.reconnects)
+		}
+	})
+	t.Run("refused-checkpoint-starts-nothing", func(t *testing.T) {
+		x := newDispatchFixture(t)
+		refuse := &refusingStore{refused: proof.ErrStale}
+		g := newPhysFenceGate(t, x, checkpointCheck(refuse))
+		ingress, _ := physFenceIngress(x, x.dispatch)
+		_, err := runGrantedGate(t.Context(), ingress, g.req, g.run)
+		if !errors.Is(err, proof.ErrStale) || refuse.calls != 1 || g.started != 0 || x.starts != 0 || x.reconnects != 0 {
+			t.Fatalf("refused checkpoint: err=%v calls=%d started=%d starts=%d reconnects=%d",
+				err, refuse.calls, g.started, x.starts, x.reconnects)
+		}
+	})
+}
