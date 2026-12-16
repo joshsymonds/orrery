@@ -252,43 +252,73 @@ func (o *fleetObserver) importResult(
 	// A full live stream is usable once its sizes and hashes match. Only
 	// reconnects and incomplete local observations need sealed replay.
 	if !o.verified(commit.Receipt) {
-		replay, ok := transport.(resultReplay)
-		if !ok {
-			return gateResult{}, fleet.ErrStaleRuling
-		}
-		o = observeFleet(gateRun{}, o.attempt, o.limit)
-		o.fence = commit.Fence
-		if err = replay.ReplayResult(ctx, key, o); err != nil {
-			return gateResult{}, fmt.Errorf("recover fleet output: %w", err)
-		}
-		if !o.verified(commit.Receipt) {
-			return gateResult{}, fleet.ErrStaleRuling
+		if o, err = o.recovered(ctx, transport, key, commit); err != nil {
+			return gateResult{}, err
 		}
 	}
 	files, err := verifiedFiles(ctx, transport, commit)
 	if err != nil {
 		return gateResult{}, err
 	}
-	if bind != nil {
-		digest, digestErr := ft.ReceiptSHA256(commit.Fence, commit.Receipt)
-		if digestErr != nil {
-			return gateResult{}, errors.Join(ErrReviewedReturn, digestErr)
-		}
-		imported := ReviewedImported{
-			Digest:   digest,
-			Fence:    commit.Fence,
-			Receipt:  commit.Receipt,
-			Result:   commit.Result,
-			Readings: commit.Readings,
-			Files:    files,
-		}
-		if err = bind(ctx, imported); err != nil {
-			return gateResult{}, fmt.Errorf("bind reviewed return: %w", err)
-		}
+	err = bindReturn(ctx, bind, commit, files)
+	if err != nil {
+		return gateResult{}, err
 	}
 	result, err := o.gateResult(commit.Receipt, held, plan, files)
 	result.committedResult = commit.Result.RecordId
 	return result, err
+}
+
+// recovered replays the sealed streams into a fresh observer when the live observation is incomplete. A transport that cannot
+// replay, or a replay that still does not verify against the receipt, is a stale ruling.
+func (o *fleetObserver) recovered(
+	ctx context.Context,
+	transport FleetTransport,
+	key ft.Key,
+	commit ft.Committed,
+) (*fleetObserver, error) {
+	replay, ok := transport.(resultReplay)
+	if !ok {
+		return nil, fleet.ErrStaleRuling
+	}
+	next := observeFleet(gateRun{}, o.attempt, o.limit)
+	next.fence = commit.Fence
+	if err := replay.ReplayResult(ctx, key, next); err != nil {
+		return nil, fmt.Errorf("recover fleet output: %w", err)
+	}
+	if !next.verified(commit.Receipt) {
+		return nil, fleet.ErrStaleRuling
+	}
+	return next, nil
+}
+
+// bindReturn runs the occurrence's reviewed binding on the verified return before any of its evidence is accepted. Ordinary
+// work has no binding, so a nil bind accepts the return unchanged.
+func bindReturn(
+	ctx context.Context,
+	bind func(context.Context, ReviewedImported) error,
+	commit ft.Committed,
+	files map[string][]byte,
+) error {
+	if bind == nil {
+		return nil
+	}
+	digest, err := ft.ReceiptSHA256(commit.Fence, commit.Receipt)
+	if err != nil {
+		return errors.Join(ErrReviewedReturn, err)
+	}
+	imported := ReviewedImported{
+		Digest:   digest,
+		Fence:    commit.Fence,
+		Receipt:  commit.Receipt,
+		Result:   commit.Result,
+		Readings: commit.Readings,
+		Files:    files,
+	}
+	if err = bind(ctx, imported); err != nil {
+		return fmt.Errorf("bind reviewed return: %w", err)
+	}
+	return nil
 }
 
 func verifiedFiles(ctx context.Context, transport FleetTransport, commit ft.Committed) (map[string][]byte, error) {
