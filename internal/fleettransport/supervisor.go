@@ -141,6 +141,16 @@ func (s *Destination) Handle(ctx context.Context, request *wire.Frame, send func
 	if err := s.prepareRoot(); err != nil {
 		return reply.refuse(wire.Reason_REASON_UNRESOLVED)
 	}
+	// Custody requests hold this root's shared activity custody until their
+	// reply is delivered, so no exclusion is decided between the check and the
+	// delivery. Inspect and Cancel are never gated: an interrupt must stay possible.
+	if custodyRequest(request) {
+		release, err := shareActivity(s.PrivateRoot)
+		if err != nil {
+			return reply.refuse(wire.Reason_REASON_UNRESOLVED)
+		}
+		defer release()
+	}
 	attempt := s.attempt(ownerKey(request.Fence))
 	attempt.mu.Lock()
 	if err := attempt.reopen(ctx); err != nil || attempt.fault != nil {
@@ -158,6 +168,14 @@ func (s *Destination) Handle(ctx context.Context, request *wire.Frame, send func
 	recorded := attempt.owner
 	attempt.mu.Unlock()
 	return reply.respond(request, recorded, err)
+}
+
+// custodyRequest reports whether request admits, stages, streams, acknowledges or
+// disposes of an attempt, the effects an activity exclusion must refuse.
+func custodyRequest(request *wire.Frame) bool {
+	return request.GetPrepare() != nil || request.GetUpload() != nil || request.GetLaunch() != nil ||
+		request.GetCollect() != nil || request.GetResume() != nil ||
+		request.GetAcknowledge() != nil || request.GetCleanup() != nil
 }
 
 func (receipt workerReply) respond(request *wire.Frame, recorded Ownership, err error) error {

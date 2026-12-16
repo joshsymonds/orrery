@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
@@ -372,4 +373,113 @@ func TestFleetR9_FixedRecovery(t *testing.T) {
 			t.Fatal("accepted stale grant", reads)
 		}
 	})
+}
+
+// A held exclusion is durable in the owner's private root. The real owner
+// refuses competing custody for that root until its exact lease is released.
+func TestFleetR12_ActivityExclusionRefusesCompetingWork(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	kit := makePaper(t)
+	s := installedRun(t, kit, false)
+	s.start(t)
+	ctx := t.Context()
+	fence := s.authorizeLaunch(t).Fence
+	digest, err := messageDigest(fence)
+	s.check(err)
+	id := bootstrapID(digest)
+	root := s.destination.PrivateRoot
+	owner, err := NewActivityOwner(root, s.service.host.BootID, 1,
+		&fixedInventory{view: soleView(activityWant)}, func() time.Time { return activityNow })
+	s.check(err)
+	lease, err := owner.Acquire(ctx, activityWant)
+	s.check(err)
+
+	if err := s.service.Acquire(ctx, fence, id); err == nil || s.service.busy.bootstrapHeld(fence) {
+		t.Fatalf("competing custody admitted under a held exclusion: %v", err)
+	}
+	s.check(owner.Release(ctx, lease))
+	s.check(s.service.Acquire(ctx, fence, id))
+	s.check(s.service.busy.Release(ctx, fence, id))
+}
+
+// Custody decided while an exclusion is being decided on the same root would
+// start a bootstrap under a lease that is about to be published. It is refused.
+func TestFleetR12_CustodyCannotStartWhileExclusionIsDecided(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	kit := makePaper(t)
+	s := installedRun(t, kit, false)
+	s.start(t)
+	ctx := t.Context()
+	fence := s.authorizeLaunch(t).Fence
+	digest, err := messageDigest(fence)
+	s.check(err)
+	id := bootstrapID(digest)
+	root := s.destination.PrivateRoot
+	var custody error
+	inv := &hookInventory{view: soleView(activityWant), hook: func() {
+		custody = s.service.Acquire(ctx, fence, id)
+	}}
+	owner, err := NewActivityOwner(root, s.service.host.BootID, 1, inv, func() time.Time { return activityNow })
+	s.check(err)
+	lease, err := owner.Acquire(ctx, activityWant)
+	s.check(err)
+	if custody == nil || s.service.busy.bootstrapHeld(fence) {
+		s.check(s.service.busy.Release(ctx, fence, id))
+		t.Fatalf("custody admitted while an exclusion was being decided: %v", custody)
+	}
+	s.check(owner.Release(ctx, lease))
+	s.check(s.service.Acquire(ctx, fence, id))
+	s.check(s.service.busy.Release(ctx, fence, id))
+}
+
+// The destination's exclusion owner is nil and closed by default. Only an owner
+// bound to this service's own private root is ever offered to the SSH branch.
+func TestFleetR12_ActivityExclusionIsClosedByDefault(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	kit := makePaper(t)
+	s := installedRun(t, kit, false)
+	s.start(t)
+	if s.service.activity != nil {
+		t.Fatal("an exclusion owner was wired by default")
+	}
+	if _, err := s.service.activityExclusion(); !errors.Is(err, ErrActivityRefused) {
+		t.Fatalf("closed service offered an exclusion: %v", err)
+	}
+	foreign, err := NewActivityOwner(t.TempDir(), s.service.host.BootID, 1,
+		&fixedInventory{view: soleView(activityWant)}, func() time.Time { return activityNow })
+	s.check(err)
+	s.service.activity = foreign
+	if _, err := s.service.activityExclusion(); !errors.Is(err, ErrActivityRefused) {
+		t.Fatalf("exclusion owner for a foreign root was offered: %v", err)
+	}
+	own, err := NewActivityOwner(s.destination.PrivateRoot, s.service.host.BootID, 1,
+		&fixedInventory{view: soleView(activityWant)}, func() time.Time { return activityNow })
+	s.check(err)
+	s.service.activity = own
+	if got, err := s.service.activityExclusion(); err != nil || got != own {
+		t.Fatalf("own exclusion owner not offered: %v", err)
+	}
+}
+
+// An absent private root is created by the existing secure initialization before
+// custody takes the activity lock. It is never admitted without that lock.
+func TestFleetR12_MissingRootIsInitializedBeforeCustodyLock(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	kit := makePaper(t)
+	s := installedRun(t, kit, false)
+	s.start(t)
+	ctx := t.Context()
+	fence := s.authorizeLaunch(t).Fence
+	digest, err := messageDigest(fence)
+	s.check(err)
+	id := bootstrapID(digest)
+	absent := filepath.Join(t.TempDir(), "absent")
+	original := s.service.busy.root
+	s.service.busy.root = absent
+	defer func() { s.service.busy.root = original }()
+	_ = s.service.Acquire(ctx, fence, id)
+	info, err := os.Stat(absent)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Fatalf("absent root was not initialized before custody: %v", err)
+	}
 }
