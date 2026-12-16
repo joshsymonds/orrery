@@ -27,7 +27,7 @@ func physicalProofInvocation(x *occurrenceFixture, sel *ReviewedSelector) FleetI
 // observed facts are the ones the candidate observes for the same occurrence, from the real workspace inputs.
 func physicalProofExpected(t *testing.T, x *occurrenceFixture) ReviewedSelector {
 	t.Helper()
-	source, err := x.authority(t, nil).Resolve(t.Context(), x.invocation(nil))
+	source, err := x.authority(t.Context(), t, nil).Resolve(t.Context(), x.invocation(nil))
 	if err != nil {
 		t.Fatalf("ordinary resolution: %v", err)
 	}
@@ -51,7 +51,8 @@ func TestReviewedPhysicalAdmission(t *testing.T) {
 		expected := physicalProofExpected(t, x)
 		producer := &occurrenceProducer{expected: expected, source: x.reviewed}
 		sel := expected
-		authorized, err := x.authority(t, producer.ports).Resolve(t.Context(), physicalProofInvocation(x, &sel))
+		ctx := t.Context()
+		authorized, err := x.authority(ctx, t, producer.ports).Resolve(ctx, physicalProofInvocation(x, &sel))
 		if err != nil || producer.reopens != 1 || producer.checkpoints != 0 || authorized.reviewed == nil ||
 			!authorized.reviewed.authorized() || authorized.reviewed.Identity != expected.Identity {
 			t.Fatalf("physical proof: err=%v reopens=%d checkpoints=%d", err, producer.reopens, producer.checkpoints)
@@ -62,7 +63,7 @@ func TestReviewedPhysicalAdmission(t *testing.T) {
 		x := newOccurrenceFixture(t)
 		expected := physicalProofExpected(t, x)
 		producer := &occurrenceProducer{expected: expected, source: x.reviewed}
-		_, err := x.authority(t, producer.ports).Resolve(t.Context(), physicalProofInvocation(x, nil))
+		_, err := x.authority(t.Context(), t, producer.ports).Resolve(t.Context(), physicalProofInvocation(x, nil))
 		if err == nil || producer.reopens != 0 || producer.checkpoints != 0 {
 			t.Fatalf("ordinary physical proof: err=%v reopens=%d", err, producer.reopens)
 		}
@@ -75,7 +76,7 @@ func TestReviewedPhysicalAdmission(t *testing.T) {
 
 		tampered := expected
 		tampered.Identity.Capture = "another-row"
-		_, err := x.authority(t, producer.ports).Resolve(t.Context(), physicalProofInvocation(x, &tampered))
+		_, err := x.authority(t.Context(), t, producer.ports).Resolve(t.Context(), physicalProofInvocation(x, &tampered))
 		if !errors.Is(err, ErrReviewedSubstitution) || producer.checkpoints != 0 {
 			t.Fatalf("tampered capture: err=%v checkpoints=%d", err, producer.checkpoints)
 		}
@@ -84,7 +85,7 @@ func TestReviewedPhysicalAdmission(t *testing.T) {
 		stale := &occurrenceProducer{expected: expected, source: x.reviewed}
 		stale.expected.Identity.Selection = "stale-selection"
 		staleSel := stale.expected
-		_, err = x.authority(t, stale.ports).Resolve(t.Context(), physicalProofInvocation(x, &staleSel))
+		_, err = x.authority(t.Context(), t, stale.ports).Resolve(t.Context(), physicalProofInvocation(x, &staleSel))
 		if !errors.Is(err, ErrReviewedSubstitution) || stale.reopens != 1 || stale.checkpoints != 0 {
 			t.Fatalf("stale producer: err=%v reopens=%d", err, stale.reopens)
 		}
@@ -97,7 +98,7 @@ func TestReviewedPhysicalAdmission(t *testing.T) {
 		withoutConsume := producer.ports()
 		withoutConsume.Consume = nil
 		sel := expected
-		_, err := x.authority(t, func() ReviewedPorts { return withoutConsume }).Resolve(
+		_, err := x.authority(t.Context(), t, func() ReviewedPorts { return withoutConsume }).Resolve(
 			t.Context(), physicalProofInvocation(x, &sel))
 		if !errors.Is(err, ErrReviewedAuthority) || producer.reopens != 0 {
 			t.Fatalf("incomplete ports: err=%v reopens=%d", err, producer.reopens)
@@ -109,10 +110,8 @@ func TestReviewedPhysicalAdmission(t *testing.T) {
 // it the invocation drops the reservation, and a reviewed proof is judged as an ordinary one.
 func TestReviewedPhysicalSelectorCarried(t *testing.T) {
 	sel := &ReviewedSelector{Identity: ReviewedIdentity{Work: "proof-work", Generation: 1, Request: "request-proof"}}
-	c := &gateCourse{run: gateRun{
-		reviewed: sel,
-		work:     managedWork{capture: &store.Capture{ID: physicalProofRow, Step: "", Created: time.Unix(1700000000, 0)}},
-	}}
+	row := &store.Capture{ID: physicalProofRow, Created: time.Unix(1700000000, 0)}
+	c := &gateCourse{run: gateRun{reviewed: sel, work: managedWork{capture: row}}}
 	if inv := c.invocation("grant-1"); inv.reviewed != sel {
 		t.Fatalf("invocation dropped the reviewed selector: got %v", inv.reviewed)
 	}

@@ -115,7 +115,7 @@ func (x *occurrenceFixture) installation() FleetInstallation {
 }
 
 // authority is the production work authority, with the reviewed ports supplied through the additive closure.
-func (x *occurrenceFixture) authority(t *testing.T, ports func() ReviewedPorts) *workAuthority {
+func (x *occurrenceFixture) authority(ctx context.Context, t *testing.T, ports func() ReviewedPorts) *workAuthority {
 	t.Helper()
 	factory := FleetWorkFactoryReviewed(ports, func(_ context.Context, name, repo string) (FleetOrigin, error) {
 		if name != x.origin.Authority.Name || repo != x.repo {
@@ -123,7 +123,7 @@ func (x *occurrenceFixture) authority(t *testing.T, ports func() ReviewedPorts) 
 		}
 		return x.origin, nil
 	})
-	work, err := factory(t.Context(), x.installation(), nil)
+	work, err := factory(ctx, x.installation(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func (x *occurrenceFixture) invocation(sel *ReviewedSelector) FleetInvocation {
 func (x *occurrenceFixture) produce(t *testing.T) ReviewedSelector {
 	t.Helper()
 	inv := x.invocation(nil)
-	source, err := x.authority(t, nil).Resolve(t.Context(), inv)
+	source, err := x.authority(t.Context(), t, nil).Resolve(t.Context(), inv)
 	if err != nil {
 		t.Fatalf("ordinary resolution: %v", err)
 	}
@@ -200,7 +200,7 @@ func TestFleetR9_ReviewedOccurrence(t *testing.T) {
 			"zero-struct": func() ReviewedPorts { return ReviewedPorts{} },
 		} {
 			sel := expected
-			_, err := x.authority(t, ports).Resolve(ctx, x.invocation(&sel))
+			_, err := x.authority(ctx, t, ports).Resolve(ctx, x.invocation(&sel))
 			if !errors.Is(err, ErrReviewedAuthority) || producer.reopens != 0 || producer.checkpoints != 0 {
 				t.Fatalf("%s: err=%v reopens=%d checkpoints=%d", name, err, producer.reopens, producer.checkpoints)
 			}
@@ -209,7 +209,7 @@ func TestFleetR9_ReviewedOccurrence(t *testing.T) {
 
 	t.Run("resolved-before-physical-insertion", func(t *testing.T) {
 		sel := expected
-		authorized, err := x.authority(t, producer.ports).Resolve(ctx, x.invocation(&sel))
+		authorized, err := x.authority(ctx, t, producer.ports).Resolve(ctx, x.invocation(&sel))
 		if err != nil || producer.reopens != 1 || producer.checkpoints != 0 || authorized.reviewed == nil ||
 			!authorized.reviewed.authorized() || authorized.reviewed.Identity != expected.Identity {
 			t.Fatalf("resolve: err=%v reopens=%d checkpoints=%d", err, producer.reopens, producer.checkpoints)
@@ -220,7 +220,7 @@ func TestFleetR9_ReviewedOccurrence(t *testing.T) {
 	t.Run("substituted-selector-refused", func(t *testing.T) {
 		tampered := expected
 		tampered.Identity.Environment = "another-environment"
-		_, err := x.authority(t, producer.ports).Resolve(ctx, x.invocation(&tampered))
+		_, err := x.authority(ctx, t, producer.ports).Resolve(ctx, x.invocation(&tampered))
 		if !errors.Is(err, ErrReviewedSubstitution) || producer.checkpoints != 0 {
 			t.Fatalf("tampered selector: err=%v checkpoints=%d", err, producer.checkpoints)
 		}
@@ -228,14 +228,14 @@ func TestFleetR9_ReviewedOccurrence(t *testing.T) {
 		stale := &occurrenceProducer{expected: expected, source: x.reviewed}
 		stale.expected.Identity.Selection = "stale-selection"
 		staleSel := stale.expected
-		_, err = x.authority(t, stale.ports).Resolve(ctx, x.invocation(&staleSel))
+		_, err = x.authority(ctx, t, stale.ports).Resolve(ctx, x.invocation(&staleSel))
 		if !errors.Is(err, ErrReviewedSubstitution) || stale.reopens != 1 || stale.checkpoints != 0 {
 			t.Fatalf("stale producer: err=%v reopens=%d", err, stale.reopens)
 		}
 	})
 
 	t.Run("publication-carries-only-the-selector", func(t *testing.T) {
-		work := x.authority(t, producer.ports)
+		work := x.authority(ctx, t, producer.ports)
 		binding, err := prov.Inputs.Evidence(x.run)
 		if err != nil {
 			t.Fatal(err)
@@ -275,7 +275,7 @@ func TestFleetR9_ReviewedOccurrence(t *testing.T) {
 			t.Fatal(err)
 		}
 		compares, reopens := producer.compares, producer.reopens
-		restarted, err := x.authority(t, producer.ports).verifyReviewed(ctx, x.published, history)
+		restarted, err := x.authority(ctx, t, producer.ports).verifyReviewed(ctx, x.published, history)
 		if err != nil || producer.compares != compares+1 || producer.reopens != reopens+1 ||
 			restarted.Inputs.RequestID != req.RequestId || !restarted.Arrived.Equal(x.run.Created) ||
 			restarted.Inputs.Selection.CodeCommit != x.candidate || restarted.reviewed.Launch.Candidate != x.candidate ||
@@ -285,7 +285,7 @@ func TestFleetR9_ReviewedOccurrence(t *testing.T) {
 	})
 
 	t.Run("restart-refuses-missing-or-conflicting-ownership", func(t *testing.T) {
-		work := x.authority(t, producer.ports)
+		work := x.authority(ctx, t, producer.ports)
 		compares := producer.compares
 		records := func(attemptID, attemptGrant string) fleet.History {
 			return fleet.History{
@@ -324,7 +324,7 @@ func TestFleetR9_ReviewedLedgerRequest(t *testing.T) {
 
 	withLedger := x.invocation(nil)
 	withLedger.proofRequest = ledger
-	source, err := x.authority(t, nil).Resolve(ctx, withLedger)
+	source, err := x.authority(ctx, t, nil).Resolve(ctx, withLedger)
 	if err != nil {
 		t.Fatalf("ordinary resolution with the ledger request: %v", err)
 	}
@@ -348,13 +348,13 @@ func TestFleetR9_ReviewedLedgerRequest(t *testing.T) {
 	sel := expected
 	inv := x.invocation(&sel)
 	inv.proofRequest = ledger
-	authorized, err := x.authority(t, producer.ports).Resolve(ctx, inv)
+	authorized, err := x.authority(ctx, t, producer.ports).Resolve(ctx, inv)
 	if err != nil || authorized.reviewed == nil || authorized.reviewed.Identity.Request != ledger {
 		t.Fatalf("reviewed resolution under the ledger request: err=%v", err)
 	}
 
 	bare := expected
-	if _, err = x.authority(t, producer.ports).Resolve(ctx, x.invocation(&bare)); !errors.Is(err, ErrReviewedSubstitution) {
+	if _, err = x.authority(ctx, t, producer.ports).Resolve(ctx, x.invocation(&bare)); !errors.Is(err, ErrReviewedSubstitution) {
 		t.Fatalf("reviewed selector without the ledger request: err=%v, want ErrReviewedSubstitution", err)
 	}
 }
@@ -396,7 +396,7 @@ func (x *occurrenceFixture) captureInvocation(row store.Capture, sel *ReviewedSe
 func (x *occurrenceFixture) produceCapture(t *testing.T, row store.Capture) ReviewedSelector {
 	t.Helper()
 	inv := x.captureInvocation(row, nil)
-	source, err := x.authority(t, nil).Resolve(t.Context(), inv)
+	source, err := x.authority(t.Context(), t, nil).Resolve(t.Context(), inv)
 	if err != nil {
 		t.Fatalf("ordinary capture resolution: %v", err)
 	}
@@ -422,7 +422,7 @@ func TestFleetR9_ReviewedCaptureRestart(t *testing.T) {
 	producer := &occurrenceProducer{expected: expected, source: x.reviewed}
 
 	sel := expected
-	prov, err := x.authority(t, producer.ports).Resolve(ctx, x.captureInvocation(row, &sel))
+	prov, err := x.authority(ctx, t, producer.ports).Resolve(ctx, x.captureInvocation(row, &sel))
 	if err != nil || producer.reopens != 1 || producer.checkpoints != 0 || prov.reviewed == nil || !prov.reviewed.authorized() {
 		t.Fatalf("reviewed capture resolve: err=%v reopens=%d", err, producer.reopens)
 	}
@@ -430,7 +430,7 @@ func TestFleetR9_ReviewedCaptureRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := x.authority(t, producer.ports).Bind(ctx, binding)
+	req, err := x.authority(ctx, t, producer.ports).Bind(ctx, binding)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,7 +466,7 @@ func TestFleetR9_ReviewedCaptureRestart(t *testing.T) {
 
 	t.Run("restart-reopens-the-capture-with-its-request", func(t *testing.T) {
 		compares, reopens := producer.compares, producer.reopens
-		restarted, err := x.authority(t, producer.ports).verifyReviewed(ctx, x.published, history)
+		restarted, err := x.authority(ctx, t, producer.ports).verifyReviewed(ctx, x.published, history)
 		if err != nil || producer.compares != compares+1 || producer.reopens != reopens+1 ||
 			restarted.Inputs.RequestID != req.RequestId || !restarted.Arrived.Equal(row.Created) ||
 			restarted.Inputs.Selection.CodeCommit != row.Commit || restarted.reviewed.Launch.Candidate != row.Commit ||
@@ -480,7 +480,7 @@ func TestFleetR9_ReviewedCaptureRestart(t *testing.T) {
 		moved := x.ownershipRecords(req.RequestId, "attempt-1", "grant-1")
 		moved[0].GetBoard().Generation = 2
 		moved[1].GetRuling().BoardGeneration = 2
-		restarted, err := x.authority(t, producer.ports).verifyReviewed(
+		restarted, err := x.authority(ctx, t, producer.ports).verifyReviewed(
 			ctx, x.published, fleet.History{Request: req, Records: moved},
 		)
 		if err != nil || restarted.reviewed.Identity.Generation != 1 {
@@ -520,7 +520,7 @@ func TestFleetR9_ReviewedCaptureRestart(t *testing.T) {
 		}
 		for name, change := range cases {
 			reopens := producer.reopens
-			_, err := x.authority(t, producer.ports).verifyReviewed(ctx, x.published, change(history))
+			_, err := x.authority(ctx, t, producer.ports).verifyReviewed(ctx, x.published, change(history))
 			if !errors.Is(err, ErrReviewedSubstitution) || producer.reopens != reopens {
 				t.Fatalf("%s: err=%v reopens=%d, want ErrReviewedSubstitution with no reopen", name, err, producer.reopens-reopens)
 			}
@@ -537,13 +537,13 @@ func TestFleetR9_ReviewedCaptureRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = x.authority(t, producer.ports).verifyReviewed(ctx, data, history); !errors.Is(err, ErrReviewedSubstitution) {
+		if _, err = x.authority(ctx, t, producer.ports).verifyReviewed(ctx, data, history); !errors.Is(err, ErrReviewedSubstitution) {
 			t.Fatalf("generation 2 against durable generation 1: err=%v", err)
 		}
 	})
 
 	t.Run("no-workspace-state-refused", func(t *testing.T) {
-		work := x.authority(t, producer.ports)
+		work := x.authority(ctx, t, producer.ports)
 		work.StateDir = ""
 		if _, err := work.verifyReviewed(ctx, x.published, history); !errors.Is(err, ErrReviewedAuthority) {
 			t.Fatalf("no state directory: err=%v", err)
