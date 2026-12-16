@@ -133,7 +133,7 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 			return Access{}, Grant{}, err
 		}
 	}
-	session := exchange{key: key, Intent: intent, JournalController: NewController(ControllerConfig{
+	session := exchange{key: key, Intent: intent, reviewed: access.Policy.Reviewed, JournalController: NewController(ControllerConfig{
 		Journal: a.Journal, Hooks: Hooks{Clock: a.Clock}, Checker: fleet.Constraints{},
 	})}
 	if !session.workerGrant(ctx, frame, access, evidence) || ctx.Err() != nil || current != nil && !current() {
@@ -143,19 +143,16 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 }
 
 // localAdmitted checks the Site's current access against this worker, the fresh
-// route and local policy, then against the evidence. Reviewed work is refused on
-// every frame, reattach included, even when its permission matches: this
-// destination has no reviewed install, layout or launch yet, so attestation alone
-// must never let a descriptor run as ordinary work.
+// route and local policy, then against the evidence. Reviewed work is admitted
+// on every frame, reattach included, only by localPolicy's reviewed gate, which
+// needs the Site's approved binding and its exact permission to reproduce the
+// transferred descriptor. A descriptor or permission alone is never admitted.
 func (a *DestinationAuthority) localAdmitted(id WorkerIdentity, access Access, evidence OwnerEvidence) bool {
 	intent := evidence.Intent
 	if !localBinding(id, access, intent) || !freshRoute(access, a.Clock.Now()) || !localPolicy(intent, access) {
 		return false
 	}
-	if !a.matchesEvidence(access, evidence) {
-		return false
-	}
-	return attestReviewed(intent.Plan.Manifest, access.Reviewed) == nil && intent.Plan.Manifest.GetReviewed() == nil
+	return a.matchesEvidence(access, evidence)
 }
 
 func (a *DestinationAuthority) linkCheck() func() bool {
@@ -263,6 +260,11 @@ func localBinding(id WorkerIdentity, access Access, intent Intent) bool {
 func localPolicy(in Intent, access Access) bool {
 	manifest := in.Plan.Manifest
 	if manifest.GetTool() == nil {
+		// Preparation is never reviewed: no descriptor, binding or permission.
+		if manifest.GetReviewed() != nil || access.Reviewed != nil || access.Policy.Reviewed != nil ||
+			access.Policy.ReviewedPermission != nil {
+			return false
+		}
 		plan, planErr := PreparationPlan(in.Grant, access.Policy.BuildInput)
 		return planErr == nil && access.Endpoint.Worker.LaunchedClass == "" && access.Policy.AllowSource != nil &&
 			proto.Equal(plan.Fence, in.Plan.Fence) && proto.Equal(plan.Manifest, manifest)
@@ -271,6 +273,9 @@ func localPolicy(in Intent, access Access) bool {
 	if err != nil || manifest == nil || !proto.Equal(want.Outputs, manifest.Outputs) ||
 		!proto.Equal(want.Tool, manifest.Tool) || !slices.Equal(want.SiteInputIds, manifest.SiteInputIds) ||
 		!matchingTool(access.Policy.Tool, manifest) || access.Policy.AllowSource == nil {
+		return false
+	}
+	if !admittedReviewed(in, access) {
 		return false
 	}
 	_, err = outputRules(in.Plan, access.Policy)
