@@ -772,9 +772,31 @@ func (w *workAuthority) capture(ctx context.Context, inv FleetInvocation, out *F
 		return fleet.ErrStaleRuling
 	}
 	if inv.Step == "" {
+		if inv.reviewed != nil && inv.proofRequest != "" {
+			return w.physical(ctx, inv, out, epic.Host)
+		}
 		return w.direct(ctx, inv, out, epic.Host)
 	}
 	return w.associated(ctx, inv, out, epic.Host)
+}
+
+// physical admits a reviewed physical proof whose capture row is not stored yet. A stored evidence run is verified exactly as
+// a direct capture is. Without one, the row exists only in memory until placement is checkpointed, so the store cannot
+// confirm it. The occurrence then rests on the reopened reservation alone: Resolve compares every observed field with it
+// before any placement, so an unreserved or substituted row is refused there, not here.
+func (w *workAuthority) physical(ctx context.Context, inv FleetInvocation, out *FleetProvenance, name string) error {
+	_, readErr := w.Store.EvidenceRun(ctx, inv.ID)
+	switch {
+	case readErr == nil:
+		return w.direct(ctx, inv, out, name)
+	case !errors.Is(readErr, store.ErrNoEvidenceRun):
+		return fleet.ErrStaleRuling
+	}
+	if inv.Arrived.IsZero() || inv.Host == "" {
+		return fleet.ErrStaleRuling
+	}
+	out.Arrived = inv.Arrived
+	return nil
 }
 
 func (w *workAuthority) direct(ctx context.Context, inv FleetInvocation, out *FleetProvenance, name string) error {
