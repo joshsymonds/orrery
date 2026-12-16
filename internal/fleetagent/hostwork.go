@@ -53,8 +53,9 @@ type hostRun struct {
 
 // hostRuns holds the host-work items of the node process, which every Take stream of the process shares. runs holds the
 // items that are live, by the id of their Work: a run that is carried out, and one whose Result is being reported. given
-// holds, by id, the Result that has been reported for each item whose run has ended, so a copy of the item delivered again is
-// answered with that Result and never carried out again (see givenResult). settled holds, by follow, the write ids of the writes
+// holds, by id, the settled record of each item whose run has ended with its Result reported and stored by the controller:
+// the item's id, ok, code and build, without the Result's payload (see settledRecord). A copy of the item delivered again is
+// answered with that record and never carried out again (see givenResult). settled holds, by follow, the write ids of the writes
 // whose Result has been reported for that follow, so a copy of such a write, under any item, is answered as a duplicate and not
 // carried out again (see settledWrite). A run returns on its own goroutine, so mu guards the maps and the fields of each hostRun.
 // wg counts the runs, so that Take returns only once each has settled its item.
@@ -82,8 +83,8 @@ func (r *hostRuns) live(id string) bool {
 	return r.runs[id] != nil
 }
 
-// givenResult returns the Result that the item id was given, or nil when its run has not reported one. Its Result is what the
-// controller stored, so a copy of the item that is delivered again is answered with it.
+// givenResult returns the settled record of the item id, or nil when its run has not reported one. The controller stored that
+// Result, so a copy of the item that is delivered again is answered with the record, which the controller ignores as settled.
 func (r *hostRuns) givenResult(id string) *fleetv1.Result {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -185,14 +186,27 @@ func (r *hostRuns) finish(ctx context.Context, cfg Config, work *fleetv1.Work, r
 	}
 }
 
-// end removes the live run of the item id. result is the Result the item was given, which is recorded in given, or nil when
-// the item was not given one.
+// end removes the live run of the item id. result is the Result the item was given, which is recorded in given as its settled
+// record, or nil when the item was not given one. The payload of result is not kept: a Result can carry megabytes of file or
+// command output, and nothing reads it again.
 func (r *hostRuns) end(id string, result *fleetv1.Result) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.runs, id)
 	if result != nil {
-		r.given[id] = result
+		r.given[id] = settledRecord(result)
+	}
+}
+
+// settledRecord returns what is kept of result once the controller has stored it: its id, ok, code and build. Its detail and
+// its answer are dropped. A copy of the item is answered with this record, and the controller ignores a Result for an item it
+// has settled (see store.SettleInboxItem, which settles only an unsettled item), so the payload is never sent again.
+func settledRecord(result *fleetv1.Result) *fleetv1.Result {
+	return &fleetv1.Result{
+		Id:         result.GetId(),
+		Ok:         result.GetOk(),
+		Build:      result.GetBuild(),
+		ResultCode: result.GetResultCode(),
 	}
 }
 

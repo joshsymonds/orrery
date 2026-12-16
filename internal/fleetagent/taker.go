@@ -285,8 +285,8 @@ func answerDelivered(
 // resends after a restart is then stored as settled, since the write it copies is applied. This is checked before the live run,
 // since a run that has reported its write's Result stays live until it ends, a moment after its records are removed; a copy
 // delivered in that moment would join a run that answers nothing. A host-work item whose run is live is otherwise joined to that
-// run, which settles it. A host-work item whose run has ended with its Result is answered with that Result and is not carried out
-// again: a Take may deliver an item it claimed before the Result was stored (see Keeper.Take), and carrying out a follow again
+// run, which settles it. A host-work item whose run has ended with its Result is answered with its settled record, which keeps no
+// payload (see hostRuns.givenResult), and is not carried out again: a Take may deliver an item it claimed before the Result was stored (see Keeper.Take), and carrying out a follow again
 // would start a second tender on its holder, which cuts the tender that runs. It reports whether the Work was handled here.
 func joinOrAnswerSettled(ctx context.Context, cfg Config, runs *hostRuns, work *fleetv1.Work) (bool, error) {
 	id := work.GetId()
