@@ -538,7 +538,10 @@ func (project *ProjectRecipes) Check(
 	// Rediscovery has matched the reserved inputs exactly, so a selected member without an expectation is a
 	// measured fact about the reviewed project, not a stale request.
 	for _, member := range selected {
-		if !slices.ContainsFunc(exchange.req.Expected, func(item proof.RecipeExpected) bool { return item.Member == member }) {
+		if !slices.ContainsFunc(
+			exchange.req.Expected,
+			func(item proof.RecipeExpected) bool { return item.Member == member },
+		) {
 			return ProofCheck{}, missingExpectedMember(member)
 		}
 	}

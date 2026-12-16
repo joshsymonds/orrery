@@ -103,28 +103,19 @@ type proofPlacementReader interface {
 	SavedPlacement(context.Context, proof.Fence) (ProofPlacement, error)
 }
 
-// unstartable reports the consumer of a reserved, never-submitted, unattempted and unplaced run that has one owner and
-// one member, when the measured manifest excludes that member's reader. A store that cannot show its placement fails
+// unstartable reports the consumer of a sole-owner, one-member run that was never started and whose measured manifest
+// excludes that member's reader, and whose store shows no placement. A store that cannot show its placement fails
 // closed.
 func (driver *runDriver) unstartable(ctx context.Context) (*v1.ProofRecord_Consumer, bool, error) {
-	work := driver.work
-	if driver.auth.Access.Stage.Stage != TaskGate || work.State != "reserved" || work.Attempt != nil ||
-		work.PriorAttemptID != "" || work.Completed != nil || len(work.Observations) > 0 ||
-		len(work.Owners) != 1 || len(work.Owners[0].Members) != 1 {
-		return nil, false, nil
-	}
-	owner := work.Owners[0]
-	member := owner.Members[0]
-	if owner.Receiver == nil || work.Source.Inputs.Actual == nil ||
-		!slices.Equal(work.Source.Execution.GetMembers(), []string{member}) ||
-		!proof.ExcludesReader(work.Source.Inputs.Actual, owner.Receiver, member) {
+	owner, ok := driver.unstartableOwner()
+	if !ok {
 		return nil, false, nil
 	}
 	reader, ok := driver.host.Services.Ownership.(proofPlacementReader)
 	if !ok {
 		return nil, false, nil
 	}
-	saved, err := reader.SavedPlacement(ctx, work.Fence)
+	saved, err := reader.SavedPlacement(ctx, driver.work.Fence)
 	if err != nil {
 		return nil, false, fmt.Errorf("read placement: %w", err)
 	}
@@ -132,6 +123,31 @@ func (driver *runDriver) unstartable(ctx context.Context) (*v1.ProofRecord_Consu
 		return nil, false, nil
 	}
 	return owner.Receiver, true, nil
+}
+
+// unstartableOwner returns the owner of a reserved task-gate run with one owner for one member, when the measured
+// manifest excludes that member's reader.
+func (driver *runDriver) unstartableOwner() (proof.Ownership, bool) {
+	work := driver.work
+	if driver.auth.Access.Stage.Stage != TaskGate || !neverStarted(work) || len(work.Owners) != 1 {
+		return proof.Ownership{}, false
+	}
+	owner := work.Owners[0]
+	if len(owner.Members) != 1 || owner.Receiver == nil || work.Source.Inputs.Actual == nil {
+		return proof.Ownership{}, false
+	}
+	member := owner.Members[0]
+	if !slices.Equal(work.Source.Execution.GetMembers(), []string{member}) ||
+		!proof.ExcludesReader(work.Source.Inputs.Actual, owner.Receiver, member) {
+		return proof.Ownership{}, false
+	}
+	return owner, true
+}
+
+// neverStarted reports a run that was reserved and never submitted, attempted, completed or observed.
+func neverStarted(work proof.RunWork) bool {
+	return work.State == "reserved" && work.Attempt == nil && work.PriorAttemptID == "" &&
+		work.Completed == nil && len(work.Observations) == 0
 }
 
 func (driver *runDriver) decide(
