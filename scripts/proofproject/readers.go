@@ -9,15 +9,16 @@ import (
 )
 
 const (
-	webName        = "web"
-	sqlcDiff       = "sqlc-diff"
-	protoRecipe    = "proto"
-	allPackages    = "./..."
-	cliPackage     = "./cmd/orrery"
-	holderPackage  = "./internal/holdertest"
-	usageFixture   = "testdata/usage/replay.json"
-	scanRecipe     = "go-scans"
-	selectedRecipe = "go-selected"
+	webName         = "web"
+	sqlcDiff        = "sqlc-diff"
+	protoRecipe     = "proto"
+	generatedRecipe = "generated"
+	allPackages     = "./..."
+	cliPackage      = "./cmd/orrery"
+	holderPackage   = "./internal/holdertest"
+	usageFixture    = "testdata/usage/replay.json"
+	scanRecipe      = "go-scans"
+	selectedRecipe  = "go-selected"
 )
 
 // Keys are either catalog members or recipes whose members share a trigger.
@@ -42,7 +43,7 @@ func readerPatterns() map[string]*regexp.Regexp {
 		"lint-cache-test":                                          `^(scripts/(lint-cache-test|box-cache)\.sh|devenv-base\.nix|internal/store/sqlitestats\.go)$`,
 		"check-changed-test":                                       `^scripts/(check-changed(-test)?|go-test-report)\.sh$`,
 		"lint-moved-checkout-test":                                 `^scripts/lint(-moved-checkout-test)?\.sh$`,
-		"android":                                                  `^(android/|proto/|flake\.(lock|nix)$|testdata/(magnum/binpb/|usage/replay\.json$)|internal/push/testdata/(epic|design)_payloads\.json$)`,
+		androidName:                                                `^(android/|proto/|flake\.(lock|nix)$|testdata/(magnum/binpb/|usage/replay\.json$)|internal/push/testdata/(epic|design)_payloads\.json$)`,
 	}
 	for _, name := range strings.Fields("gate-remote lint box-cache test-deadline test-budget verify/gate-tail") {
 		patterns[path.Base(name)+"-test"] = "^scripts/" + name + `(-test)?\.sh$`
@@ -213,7 +214,7 @@ func (scope *impact) applies(recipe, member string, pkgs []string) bool {
 		if member == "scan-sockets" || member == "scan-budget" {
 			return scope.scans
 		}
-	case "generated":
+	case generatedRecipe:
 		if member != sqlcDiff {
 			return scope.hits[protoRecipe]
 		}

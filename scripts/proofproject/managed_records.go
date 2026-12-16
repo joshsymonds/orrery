@@ -9,24 +9,24 @@ import (
 	"github.com/joshsymonds/orrery/internal/reviewedrecords"
 )
 
-// managedMount is the sandbox's reviewed members directory. It is a variable only so tests can point the managed mode
-// at a temporary directory instead of the real mount.
-var managedMount = "/reports/members"
+// reportsMembers is the sandbox's reviewed members directory. Only a batch whose artifacts are this exact directory can
+// take the managed mode; tests pass their own directory explicitly instead.
+const reportsMembers = "/reports/members"
 
-// managedRecipes are the explicit variable recipes that publish through the reviewed records stream when they run at
-// managedMount. Nothing else grants the mode: a profile never does.
-var managedRecipes = map[string]bool{
-	"proto":     true,
-	"generated": true,
-	"web":       true,
-	"android":   true,
-	"claims":    true,
+// managedRecipe reports whether id is one of the explicit variable recipes that publish through the reviewed records
+// stream when they run at the managed mount. Nothing else grants the mode: a profile never does.
+func managedRecipe(id string) bool {
+	switch id {
+	case protoRecipe, generatedRecipe, webName, androidName, "claims":
+		return true
+	}
+	return false
 }
 
 // managedMode reports whether one batch publishes its outputs as the single reviewed records stream. It needs both the
-// exact managed mount and one of the explicit recipes. Anything else keeps the local one-file-per-output layout.
-func managedMode(req Request, recipe proof.Recipe) bool {
-	return req.Artifacts == managedMount && managedRecipes[recipe.ID]
+// exact mount and one of the explicit recipes. Anything else keeps the local one-file-per-output layout.
+func managedMode(req Request, recipe proof.Recipe, mount string) bool {
+	return req.Artifacts == mount && managedRecipe(recipe.ID)
 }
 
 // openRecords creates the one reviewed records file of a managed batch. The file is exclusive: an existing file, or a
@@ -43,9 +43,15 @@ func openRecords(artifacts *os.Root) (*os.File, error) {
 // batch writes it as its own file.
 func (b *batch) publish(name string, data []byte) error {
 	if b.records != nil {
-		return reviewedrecords.Append(b.records, name, data)
+		if err := reviewedrecords.Append(b.records, name, data); err != nil {
+			return fmt.Errorf("reviewed records %s: %w", name, err)
+		}
+		return nil
 	}
-	return b.artifacts.WriteFile(name, data, privateFile)
+	if err := b.artifacts.WriteFile(name, data, privateFile); err != nil {
+		return fmt.Errorf("output %s: %w", name, err)
+	}
+	return nil
 }
 
 // scratchDir is where a batch makes its temporary work trees. A managed batch never makes them beside its members, so the
@@ -59,12 +65,12 @@ func (s *step) scratchDir() string {
 
 // closeRecords closes a batch's stream. A batch that failed removes the stream, because a stream cut short mid-record is
 // not evidence. The removal happens only for a stream this batch created.
-func (runner *batch) closeRecords(artifacts *os.Root) error {
-	if runner.records == nil {
+func (b *batch) closeRecords(artifacts *os.Root) error {
+	if b.records == nil {
 		return nil
 	}
-	err := runner.records.Close()
-	if runner.err != nil || err != nil {
+	err := b.records.Close()
+	if b.err != nil || err != nil {
 		err = errors.Join(err, artifacts.Remove(reviewedrecords.Name))
 	}
 	return err

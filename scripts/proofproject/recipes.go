@@ -16,6 +16,12 @@ import (
 )
 
 func auxiliary(ctx context.Context, req Request, recipe proof.Recipe, execute Execute) (Result, error) {
+	return auxiliaryAt(ctx, req, recipe, execute, reportsMembers)
+}
+
+// auxiliaryAt runs one auxiliary recipe. mount is the one artifacts directory that takes the managed mode; the
+// production entry point passes the sandbox members directory, and a test passes its own.
+func auxiliaryAt(ctx context.Context, req Request, recipe proof.Recipe, execute Execute, mount string) (Result, error) {
 	root, err := os.OpenRoot(req.Root)
 	if err != nil {
 		return Result{}, fmt.Errorf("recipe root: %w", err)
@@ -34,7 +40,7 @@ func auxiliary(ctx context.Context, req Request, recipe proof.Recipe, execute Ex
 		},
 	}
 	runner := &batch{req: req, artifacts: artifacts, root: root, exec: execute, obs: obs, steps: make(map[string]*step)}
-	if managedMode(req, recipe) {
+	if managedMode(req, recipe, mount) {
 		records, openErr := openRecords(artifacts)
 		if openErr != nil {
 			return Result{}, errors.Join(openErr, root.Close(), artifacts.Close())
@@ -168,21 +174,27 @@ func (s *step) breaking(ctx context.Context) {
 		if ref == head {
 			continue
 		}
-		dir, err := os.MkdirTemp(s.scratchDir(), "breaking-")
-		if err != nil {
-			s.stop(unavailableState, err.Error())
-			return
-		}
-		defer func() { s.err = errors.Join(s.err, os.RemoveAll(dir)) }()
-		archive := filepath.Join(dir, "base.tar")
-		if s.run(ctx, "git", "archive", "--output="+archive, ref, "proto") &&
-			s.run(ctx, "tar", "-xf", archive, "-C", dir) {
-			s.buf(ctx, "breaking", "--against", filepath.Join(dir, "proto"))
-		}
-		s.Reason += fmt.Sprintf(" against %s (%s), HEAD %s", tag, ref, head)
+		s.breakingAgainst(ctx, tag, ref, head)
 		return
 	}
 	s.stop(missing, "fetch a merged tag other than HEAD "+head)
+}
+
+// breakingAgainst compares proto with one merged tag's archive. The scratch tree is removed before it returns, whether
+// or not the comparison succeeds, so it never outlives the one comparison it served.
+func (s *step) breakingAgainst(ctx context.Context, tag, ref, head string) {
+	dir, err := os.MkdirTemp(s.scratchDir(), "breaking-")
+	if err != nil {
+		s.stop(unavailableState, err.Error())
+		return
+	}
+	defer func() { s.err = errors.Join(s.err, os.RemoveAll(dir)) }()
+	archive := filepath.Join(dir, "base.tar")
+	if s.run(ctx, "git", "archive", "--output="+archive, ref, "proto") &&
+		s.run(ctx, "tar", "-xf", archive, "-C", dir) {
+		s.buf(ctx, "breaking", "--against", filepath.Join(dir, "proto"))
+	}
+	s.Reason += fmt.Sprintf(" against %s (%s), HEAD %s", tag, ref, head)
 }
 
 func (s *step) generated(ctx context.Context) {

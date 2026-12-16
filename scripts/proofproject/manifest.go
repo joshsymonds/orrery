@@ -261,13 +261,13 @@ func runtimeInputs(run query, req Request, result *manifest) error {
 		result.Environment = append(result.Environment, in)
 	}
 	tools := map[string]string{
-		protoRecipe:   "buf",
-		"generated":   "buf sqlc",
-		webName:       "node esbuild tsc",
-		"alerts":      "promtool",
-		"android":     "nix",
-		"go-whole":    "golangci-lint",
-		"go-selected": "golangci-lint",
+		protoRecipe:     "buf",
+		generatedRecipe: "buf sqlc",
+		webName:         "node esbuild tsc",
+		"alerts":        "promtool",
+		androidName:     "nix",
+		"go-whole":      "golangci-lint",
+		"go-selected":   "golangci-lint",
 	}
 	for _, tool := range strings.Fields("go devenv just " + tools[result.Recipe]) {
 		arg := "--version"
