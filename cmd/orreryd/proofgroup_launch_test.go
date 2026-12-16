@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -237,7 +238,7 @@ func (g *groupPlacement) Observe(
 	return &v1.ProofRecord_Executed{Attempt: attempt, ObservationIds: []string{record.Id}}, nil
 }
 
-// groupStage is the release stage of one activation, driven by the production driver on the real store.
+// groupStage is the task-gate stage of one writer's check gate, driven by the production driver on the real store.
 type groupStage struct {
 	p         *productionStages
 	pin       *proof.Pin
@@ -250,35 +251,79 @@ type groupStage struct {
 	driver    enginehost.ProofStageDriver
 }
 
+// newGroupStage prepares the task gate "check" of a writer's commit. missingBaseline runs the production build to the
+// writer's live step, and the gate it records is the one the reviewed policy binds. The step and loop are real store
+// rows, built as TestProductionWriterGateReadoption builds them. The stage is registered at store level: the production
+// PrepareStage would also drive the gate's whole check inventory, and this test offers its two members alone.
 func newGroupStage(t *testing.T) *groupStage {
 	t.Helper()
 	ctx := t.Context()
-	p, pin, stages, policy := productionFixture(t)
-	row := activationChange(t, p, pin, stages)
-	req := selectProductionHead(t, p, row, row.Base, row.Base, row.StoredBase)
-	plan, err := p.ResolveRelease(ctx, req)
+	b := missingBaseline(t, baselineSetup{})
+	gate := *b.build.gate
+	epic, err := b.st.Epic(ctx, b.change)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var binding proof.StageBinding
-	for _, b := range policy.Bindings {
-		if b.Stage == "release" {
-			binding = b
-		}
+	repo := epic.Repository
+	writeRoutingFile(t, filepath.Join(repo, "solution"), "changed")
+	buildWiringGit(t, repo, "add", "solution")
+	buildWiringGit(t, repo, "commit", "-qm", "writer")
+	head := buildWiringGit(t, repo, "rev-parse", "HEAD")
+	data, err := json.Marshal(gate)
+	if err != nil {
+		t.Fatal(err)
 	}
+	step := store.StepAdd{
+		ID:         gate.Step,
+		Epic:       gate.Change,
+		Task:       gate.Task,
+		Revision:   gate.Base,
+		Host:       epic.Host,
+		Workspace:  repo,
+		Unjudged:   true,
+		Owned:      []string{"solution"},
+		DoneValue:  "done",
+		Schema:     `{"type":"object","properties":{"status":{"type":"string"},"commit":{"type":"string"}},"required":["status","commit"]}`,
+		GateName:   gate.Gate,
+		GateSource: "task-proof-v1:" + string(data),
+	}
+	loop := store.StepLoop{ID: gate.Step, Stage: store.StepStageChecks, StageFrom: routingNow()}
+	if err = b.st.ApplyEngine(ctx, []store.EngineOp{step, loop}, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	gate.Candidate, gate.Round = head, 1
+	plan, err := b.ResolveTaskProof(ctx, gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Unbound || plan.Binding.Stage != enginehost.TaskGate || plan.Binding.Gate != gate.Gate {
+		t.Fatalf("task gate not bound by the reviewed policy: %+v", plan)
+	}
+	// The activation fields of this gate, as TaskProofRequest.activation sets them for a production gate.
+	current, err := json.Marshal(gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := plan.Spec
+	spec.InputDigest = fmt.Sprintf("%x", sha256.Sum256(append(current, spec.InputDigest...)))
+	spec.Change, spec.ExecutionBase, spec.Candidate = gate.Change, gate.Base, gate.Candidate
+	spec.Task, spec.TaskVersion, spec.Try, spec.Slot = gate.Task, gate.Version, gate.Try, gate.Slot
+	spec.Attempt, spec.Generation, spec.Round = gate.Rerun, gate.Generation, gate.Round
+	spec.WriterStep, spec.Provisional = gate.Step, true
+	binding := plan.Binding
 	a := plan.Authority
-	key, err := p.PrepareStage(ctx, a, plan.Spec, binding)
+	key, err := b.st.PrepareStage(ctx, a, spec, binding)
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.Access.Stage = key
-	placement := &groupPlacement{productionStages: p}
-	runs := enginehost.NewProofCoordinator(p.st, p.host.captures, p.check, placement, placement)
+	placement := &groupPlacement{productionStages: b.productionStages}
+	runs := enginehost.NewProofCoordinator(b.st, b.host.captures, b.check, placement, placement)
 	runs.Services.Executor = placement
 	return &groupStage{
-		p:         p,
-		pin:       pin,
-		spec:      plan.Spec,
+		p:         b.productionStages,
+		pin:       epic.ProofPin,
+		spec:      spec,
 		binding:   binding,
 		a:         a,
 		key:       key,
