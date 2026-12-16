@@ -41,8 +41,29 @@ func TestGateSliceGateScopeArgvNamesTheSliceWithoutWeight(t *testing.T) {
 		t.Errorf("gate scope argv %q, want --slice %s", argv, GateSlice)
 	}
 	for _, arg := range argv {
-		if strings.Contains(arg, "CPUWeight") {
-			t.Errorf("gate scope argv %q takes a CPU weight, want the gate slice's alone", argv)
+		if strings.Contains(arg, "CPUWeight") || strings.Contains(arg, "IOWeight") {
+			t.Errorf("gate scope argv %q takes a weight, want the gate slice's alone", argv)
+		}
+	}
+}
+
+// TestSessionScopeArgvStaysOutOfGateSlice checks the classification the slice's weights rely on: a conversation's
+// scope, which is not a gate, names no slice and takes no weight, so it stays in the default slice at the default
+// weights, beside the gate slice and never under it.
+func TestSessionScopeArgvStaysOutOfGateSlice(t *testing.T) {
+	const scope = "/synthetic/systemd-run"
+	cfg := LaunchConfig{
+		Scope:   scope,
+		Session: testSession,
+		Child:   proc.Config{Path: "/synthetic/child"},
+	}
+	_, argv := holderCommand(cfg, "/synthetic/orrery", "/synthetic/state", scopeUnit(testSession, testScopeNonce))
+	if slices.Contains(argv, "--slice") {
+		t.Errorf("session scope argv %q names a slice, want the default one", argv)
+	}
+	for _, arg := range argv {
+		if strings.Contains(arg, GateSlice) || strings.Contains(arg, "Weight") {
+			t.Errorf("session scope argv %q names the gate slice or a weight, want neither", argv)
 		}
 	}
 }
