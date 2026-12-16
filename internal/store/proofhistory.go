@@ -162,7 +162,7 @@ func (g *proofGraph) load(ctx context.Context) error {
 	h := g.reads.history
 	writer, writing := g.tx.(*writeConn)
 	if writing {
-		h = writer.history
+		h = writer.store.proofReads.history
 	} else if r, ok := g.tx.(proofReader); ok {
 		h = r.history
 	}

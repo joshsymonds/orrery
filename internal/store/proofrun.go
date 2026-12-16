@@ -152,7 +152,7 @@ func (mutation *runMutation) exec(ctx context.Context, query string, args ...any
 }
 
 func (mutation *runMutation) endpoint(ctx context.Context, consumer *proofConsumer) error {
-	if err := checkProofAccess(ctx, mutation.auth.Access, consumer.GetScope(), nil); err != nil {
+	if err := mutation.authorize(ctx, mutation.auth.Access, consumer.GetScope(), nil); err != nil {
 		return err
 	}
 	graph := *mutation.proofGraph

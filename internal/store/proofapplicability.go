@@ -175,7 +175,7 @@ func (graph *proofGraph) applicationEvidence(
 	if err := graph.applicationReceiver(ctx, req); err != nil {
 		return chain, err
 	}
-	if err := checkProofAccess(ctx, graph.access, graph.in.Scope, nil); err != nil {
+	if err := graph.authorize(ctx, graph.access, graph.in.Scope, nil); err != nil {
 		return chain, err
 	}
 	source, err := graph.applicationSource(ctx, app)
@@ -226,7 +226,7 @@ func (graph *proofGraph) historical(ctx context.Context, scope *proofScope) (*pr
 	if err := graph.actor(ctx, scope.Change); err != nil {
 		return nil, err
 	}
-	if err := checkProofAccess(ctx, graph.access, scope, nil); err != nil {
+	if err := graph.authorize(ctx, graph.access, scope, nil); err != nil {
 		return nil, err
 	}
 	var host string

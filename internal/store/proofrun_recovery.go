@@ -191,13 +191,15 @@ func (s *ProofRunStore) Recoverable(ctx context.Context, auth proof.RunAuthority
 			return fmt.Errorf("list proof work: %w", err)
 		}
 		defer func() { readErr = errors.Join(readErr, rows.Close()) }()
+		bound, release := s.Ledger.bindProofTx(ctx, db)
+		defer release()
 		for rows.Next() {
 			var fence proof.Fence
 			var data []byte
 			if opErr := rows.Scan(&fence.WorkID, &fence.Generation, &data); opErr != nil {
 				return fmt.Errorf("read proof work: %w", opErr)
 			}
-			work, workErr := recoverRun(ctx, proofReader{db, s.Ledger.proofReads.history}, auth, fence, data)
+			work, workErr := recoverRun(bound, proofReader{db, s.Ledger.proofReads.history}, auth, fence, data)
 			if errors.Is(workErr, proof.ErrForbidden) || errors.Is(workErr, proof.ErrStale) {
 				continue
 			}
@@ -450,7 +452,7 @@ func reportedMember(obs *v1.ProofRecord_Observation, name string) bool {
 
 func (mutation *runMutation) reportAccess(ctx context.Context, record *proof.Record) error {
 	for _, out := range observationOutputs(record.GetObservation()) {
-		if opErr := checkProofAccess(ctx, mutation.auth.Access, record.Scope, out); opErr != nil {
+		if opErr := mutation.authorize(ctx, mutation.auth.Access, record.Scope, out); opErr != nil {
 			return opErr
 		}
 	}

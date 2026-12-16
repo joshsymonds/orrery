@@ -116,3 +116,52 @@ func checkManifestInventory(t *testing.T, g *proofGraph, original *proof.Record)
 		t.Fatalf("repeated read failed to reuse graph-local manifest: %v", err)
 	}
 }
+
+// A busy reader pool must never turn a synchronous policy read into a wait
+// inside the writer or on the dedicated recovery connection.
+func TestProofAuthorizationDoesNotBorrowReader(t *testing.T) {
+	t.Run("stage", func(t *testing.T) {
+		f, auth, spec, binding := stageFixture(t)
+		policy := &poolPolicy{store: f.store}
+		auth.Access.Authorizer = policy
+		withBusyReaders(t, f.store, func(ctx context.Context) error {
+			_, err := f.store.PrepareStage(ctx, auth, spec, binding)
+			return err
+		})
+		if len(policy.members) == 0 {
+			t.Fatal("stage skipped authorization")
+		}
+	})
+	t.Run("recovery", func(t *testing.T) {
+		f, _ := runFixtures(t)
+		f.reserve(t)
+		policy := &poolPolicy{store: f.store}
+		auth := f.event.Authority
+		auth.Access.Authorizer = policy
+		withBusyReaders(t, f.store, func(ctx context.Context) error {
+			works, err := f.runs.Recoverable(ctx, auth)
+			if err == nil && len(works) != 1 {
+				return errors.New("missing recovered work")
+			}
+			return err
+		})
+		if len(policy.members) == 0 {
+			t.Fatal("recovery skipped authorization")
+		}
+	})
+}
+
+func withBusyReaders(t *testing.T, s *Store, run func(context.Context) error) {
+	t.Helper()
+	s.read.SetMaxOpenConns(1)
+	held, err := s.read.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	before := s.read.Stats().WaitCount
+	_, err = poolRead(t, func(ctx context.Context) (*v1.ProofsGetResponse, error) { return nil, run(ctx) })
+	if err != nil || s.read.Stats().WaitCount != before {
+		t.Fatalf("proof operation waited for general pool: %v", err)
+	}
+}

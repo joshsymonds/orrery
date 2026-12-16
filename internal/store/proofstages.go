@@ -155,7 +155,7 @@ func (g *proofGraph) checkStage(ctx context.Context, prepare bool) error {
 		!proto.Equal(g.in.Scope, owner.scope()) {
 		return proof.ErrForbidden
 	}
-	if err := checkProofAccess(ctx, g.access, g.in.Scope, nil); err != nil {
+	if err := g.authorize(ctx, g.access, g.in.Scope, nil); err != nil {
 		return fmt.Errorf("stage access: %w", err)
 	}
 	if err := g.authority(ctx); err != nil {

@@ -473,7 +473,7 @@ func (s *Store) runWrite(
 		return writeDone{}, fmt.Errorf("begin store write: %w", err)
 	}
 	moves.arm()
-	statements := &writeConn{history: s.proofReads.history, conn: conn, observer: observer}
+	statements := &writeConn{store: s, conn: conn, observer: observer}
 	defer func() { err = errors.Join(err, statements.close()) }()
 	if err = fn(statements); err != nil {
 		moves.disarm()
@@ -548,7 +548,7 @@ func withHousekeepMark(ctx context.Context, hook housekeepHook, id string) conte
 // same few queries once per op, so a batch of many ops would otherwise have sqlite parse each query again for every op.
 // The statements are closed when the write ends.
 type writeConn struct {
-	history    *proofHistoryCache
+	store      *Store
 	conn       *sql.Conn
 	statements map[string]writeStatement
 	// epicEvent is set once a statement run with a context from withEpicEvent succeeds in this write.
