@@ -42,10 +42,20 @@ func (p *dispatchPool) Acquire(ctx context.Context, req grants.Request, send fun
 type dispatchSite struct {
 	FleetSite
 	candidate fleet.Candidate
+	// access is the independently derived answer Current returns; current counts the calls.
+	access  ft.Access
+	current int
+	route   fleet.Route
 }
 
 func (s *dispatchSite) Inventory(context.Context, fleet.Binding, time.Time) (fleet.InventoryVersion, error) {
 	return fleet.InventoryVersion{Routes: map[string]fleet.Candidate{"route": s.candidate}}, nil
+}
+
+func (s *dispatchSite) Current(_ context.Context, _ ft.Grant, route fleet.Route) (ft.Access, error) {
+	s.current++
+	s.route = route
+	return s.access, nil
 }
 
 type dispatchWork struct {
