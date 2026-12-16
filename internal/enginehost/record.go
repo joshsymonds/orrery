@@ -318,10 +318,9 @@ func (r *recorder) taskEnded(ev session.TaskEnded) []store.EngineOp {
 	return []store.EngineOp{task.op(r.id, ev.TaskID, taskEndStatus(ev.Status), "", ev.Summary)}
 }
 
-// promptState returns the store op that records the state claude reports for the prompt whose uuid is the write id, or
-// nil when the report carries no uuid or names a state the store does not keep. A discarded report is recorded as
-// store.EngineReportedDiscard, which leaves an owner message of a session that is not a step owed; only the owner's Stop
-// discards such a message.
+// promptState records a lifecycle report for a known state and write id. Claude can discard
+// an owner message on exit while the next launch still owes it. Codex reports discard when
+// it refuses the write itself. Record that rejection so the owner can recover the text.
 func (r *recorder) promptState(ev session.Lifecycle) []store.EngineOp {
 	if ev.CommandUUID == "" {
 		return nil
@@ -330,7 +329,7 @@ func (r *recorder) promptState(ev session.Lifecycle) []store.EngineOp {
 	if !ok {
 		return nil
 	}
-	if state == store.PromptDiscarded {
+	if state == store.PromptDiscarded && r.harness != roles.HarnessCodex {
 		return []store.EngineOp{store.EngineReportedDiscard{ID: r.id, WriteID: ev.CommandUUID}}
 	}
 	return []store.EngineOp{store.EnginePromptState{ID: r.id, WriteID: ev.CommandUUID, State: state}}
