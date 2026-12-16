@@ -23,6 +23,12 @@ func fleetCommand(ctx context.Context, args []string, out io.Writer, getenv func
 		}
 		return nil
 	}
+	if len(args) == 2 && args[0] == "launcher-premeasure-pin" {
+		if err := fleetinstall.ServeLauncherPremeasurePin(getenv, args[1], out); err != nil {
+			return fmt.Errorf("launcher premeasure pin: %w", err)
+		}
+		return nil
+	}
 	if len(args) > 0 && args[0] == "verify" {
 		return verifyFleet(ctx, args[1:], out, getenv)
 	}

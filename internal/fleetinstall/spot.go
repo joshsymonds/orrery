@@ -649,6 +649,32 @@ type launcherQuery struct {
 	Name       string `json:"name"`
 }
 
+// launcherRoots resolves the launcher's state directory and its private pin
+// store. Both are absolute and created with private permissions.
+func launcherRoots(getenv func(string) string) (state, root string, err error) {
+	state = getenv("XDG_STATE_HOME")
+	if state == "" {
+		state = filepath.Join(getenv("HOME"), ".local", "state")
+	}
+	if !filepath.IsAbs(state) {
+		return "", "", errSpot
+	}
+	root = filepath.Join(state, "orrery", "fleet-launcher-pins")
+	if os.MkdirAll(root, 0700) != nil {
+		return "", "", errSpot
+	}
+	return state, root, nil
+}
+
+// checkLauncherKey accepts exactly one authorized key in its canonical form.
+func checkLauncherKey(key string) error {
+	parsed, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(key))
+	if err != nil || len(rest) != 0 || key != strings.TrimSpace(string(ssh.MarshalAuthorizedKey(parsed))) {
+		return errSpot
+	}
+	return nil
+}
+
 // ServeLauncherPin runs under the launcher node's own service account. The
 // controller names a single journal identity, never a path or a key.
 func ServeLauncherPin(getenv func(string) string, request string, out io.Writer) error {
@@ -667,18 +693,40 @@ func ServeLauncherPin(getenv func(string) string, request string, out io.Writer)
 	if !validTarget(target) || target.Region == "" {
 		return errSpot
 	}
-	state := getenv("XDG_STATE_HOME")
-	if state == "" {
-		state = filepath.Join(getenv("HOME"), ".local", "state")
-	}
-	if !filepath.IsAbs(state) {
-		return errSpot
-	}
-	root := filepath.Join(state, "orrery", "fleet-launcher-pins")
-	if os.MkdirAll(root, 0700) != nil {
+	state, root, err := launcherRoots(getenv)
+	if err != nil {
 		return errSpot
 	}
 	pin, err := LauncherPin(filepath.Join(state, "ec2-fleet"), root, target, target.Region)
+	if err != nil || json.NewEncoder(out).Encode(pin.Key) != nil {
+		return errSpot
+	}
+	return nil
+}
+
+// ServeLauncherPremeasurePin is the strict launcher query for a protected slot
+// before any machine is measured. The request is one complete premeasure
+// identity: unknown fields and trailing data are refused. It binds the ready
+// launch record and key through ReadPremeasurePin in the same private directories
+// as ServeLauncherPin. A changed key or launch record is refused by that binding.
+func ServeLauncherPremeasurePin(getenv func(string) string, request string, out io.Writer) error {
+	dec := json.NewDecoder(strings.NewReader(request))
+	dec.DisallowUnknownFields()
+	var id PremeasureIdentity
+	if dec.Decode(&id) != nil {
+		return errSpot
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errSpot
+	}
+	if !id.Valid() {
+		return errSpot
+	}
+	state, root, err := launcherRoots(getenv)
+	if err != nil {
+		return errSpot
+	}
+	pin, err := ReadPremeasurePin(filepath.Join(state, "ec2-fleet"), root, id)
 	if err != nil || json.NewEncoder(out).Encode(pin.Key) != nil {
 		return errSpot
 	}
@@ -716,11 +764,39 @@ func ReadLauncherPin(
 		hostexec.CommandCall{Dir: dir, Argv: []string{"orrery", "fleet", "launcher-pin", string(data)}},
 	)
 	pin := LaunchPin{target.LaunchID, region, target.ProviderID, target.Name, ""}
-	if err != nil || ctx.Err() != nil || json.Unmarshal(reply, &pin.Key) != nil {
+	if err != nil || ctx.Err() != nil || json.Unmarshal(reply, &pin.Key) != nil || checkLauncherKey(pin.Key) != nil {
 		return LaunchPin{}, errSpot
 	}
-	key, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(pin.Key))
-	if err != nil || len(rest) != 0 || pin.Key != strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))) {
+	return pin, nil
+}
+
+// ReadLauncherPremeasurePin reads the premeasurement pin through the
+// authenticated launcher host, before any machine is known. The query carries
+// only the complete identity. The reply must be exactly one canonical key, and
+// the pin it yields binds the identity's own operation, region, instance and name.
+func ReadLauncherPremeasurePin(
+	ctx context.Context,
+	host hostexec.Host,
+	dir string,
+	id PremeasureIdentity,
+) (LaunchPin, error) {
+	if ctx.Err() != nil || Missing(host) || !id.Valid() || !filepath.IsAbs(dir) {
+		return LaunchPin{}, errSpot
+	}
+	data, err := json.Marshal(id)
+	if err != nil {
+		return LaunchPin{}, errSpot
+	}
+	reply, err := host.Command(
+		ctx,
+		hostexec.CommandCall{Dir: dir, Argv: []string{"orrery", "fleet", "launcher-premeasure-pin", string(data)}},
+	)
+	var key string
+	if err != nil || ctx.Err() != nil || json.Unmarshal(reply, &key) != nil || checkLauncherKey(key) != nil {
+		return LaunchPin{}, errSpot
+	}
+	pin := LaunchPin{id.LaunchOperation, id.Region, id.Instance, id.Name, key}
+	if !pin.Binds(id) {
 		return LaunchPin{}, errSpot
 	}
 	return pin, nil
