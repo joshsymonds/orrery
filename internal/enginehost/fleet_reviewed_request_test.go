@@ -218,7 +218,10 @@ func TestFleetR9_ReviewedBindingProducer(t *testing.T) {
 
 	t.Run("binds-the-approved-occurrence", func(t *testing.T) {
 		a := b.args()
-		builder := a.builder.(*fakeReviewedSource)
+		builder, ok := a.builder.(*fakeReviewedSource)
+		if !ok {
+			t.Fatalf("builder %T is not the fake reviewed source", a.builder)
+		}
 		binding, err := reopenBinding(ctx, a)
 		if err != nil {
 			t.Fatalf("reopen reviewed binding: %v", err)

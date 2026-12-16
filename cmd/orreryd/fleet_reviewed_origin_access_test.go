@@ -21,10 +21,11 @@ const (
 	reviewedTestGen    = "deployment-generation-1"
 )
 
-var (
-	ordinaryOriginal = []byte(`{"request":"ordinary"}`)
-	reviewedOriginal = []byte(`{"identity":{"request":"req-1"}}`)
-)
+// ordinaryOriginal is an original the producer wrote for ordinary work: it carries no identity member.
+func ordinaryOriginal() []byte { return []byte(`{"request":"ordinary"}`) }
+
+// reviewedOriginal is an original the producer wrote for reviewed work: it carries the identity member.
+func reviewedOriginal() []byte { return []byte(`{"identity":{"request":"req-1"}}`) }
 
 // reviewedTestGrant is the grant the dispatch presents: the request and the attempt record the broker owns.
 func reviewedTestGrant() ft.Grant {
@@ -149,7 +150,7 @@ func (r *reviewedTestRig) origin() *reviewedOrigin {
 // Ordinary work reaches no reviewed edge: its access is the delegate's, and nothing is reopened.
 func TestReviewedOriginLeavesOrdinaryAccessUnchanged(t *testing.T) {
 	grant := reviewedTestGrant()
-	rig := reviewedTestRigFor(ordinaryOriginal, grant)
+	rig := reviewedTestRigFor(ordinaryOriginal(), grant)
 	access := ft.Access{Policy: ft.Policy{Tool: ft.ToolConfig{Entry: "tool"}}}
 
 	got, err := rig.origin().authorize(t.Context(), grant, fleet.Route{Name: "route"}, access)
@@ -171,7 +172,7 @@ func TestReviewedOriginLeavesOrdinaryAccessUnchanged(t *testing.T) {
 // receives the full grant, the route, the trusted work binding, the saved source and the current deployment generation.
 func TestReviewedOriginDerivesPermissionForMatchingGrant(t *testing.T) {
 	grant := reviewedTestGrant()
-	rig := reviewedTestRigFor(reviewedOriginal, grant)
+	rig := reviewedTestRigFor(reviewedOriginal(), grant)
 	rig.reopened = reviewedTestBinding(grant, "attempt-1")
 	route := fleet.Route{Name: "route"}
 
@@ -187,7 +188,7 @@ func TestReviewedOriginDerivesPermissionForMatchingGrant(t *testing.T) {
 	if *got.Reviewed != want {
 		t.Fatalf("permission %+v, want %+v", *got.Reviewed, want)
 	}
-	if rig.gotGen != reviewedTestGen || string(rig.gotData) != string(reviewedOriginal) {
+	if rig.gotGen != reviewedTestGen || string(rig.gotData) != string(reviewedOriginal()) {
 		t.Fatalf("reopen got generation %q data %q", rig.gotGen, rig.gotData)
 	}
 	if rig.gotExec.Grant.Attempt.GetRecordId() != "attempt-1" || rig.gotExec.Route != route ||
@@ -209,7 +210,7 @@ func TestReviewedOriginRefusesBeforeAccessLeaves(t *testing.T) {
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
-			rig := reviewedTestRigFor(reviewedOriginal, grant)
+			rig := reviewedTestRigFor(reviewedOriginal(), grant)
 			rig.reopened = reviewedTestBinding(grant, "attempt-1")
 			mutate(rig)
 			got, err := rig.origin().authorize(t.Context(), grant, fleet.Route{Name: "route"}, ft.Access{})
@@ -220,7 +221,7 @@ func TestReviewedOriginRefusesBeforeAccessLeaves(t *testing.T) {
 	}
 
 	t.Run("stale deployment carries no authority", func(t *testing.T) {
-		rig := reviewedTestRigFor(reviewedOriginal, grant)
+		rig := reviewedTestRigFor(reviewedOriginal(), grant)
 		rig.reopened = reviewedTestBinding(grant, "attempt-1")
 		rig.deployErr = fi.ErrApprovalStale
 		got, err := rig.origin().authorize(t.Context(), grant, fleet.Route{Name: "route"}, ft.Access{})
