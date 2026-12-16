@@ -631,6 +631,8 @@ type proofCleanup struct {
 	root        string
 	exchangeDir string
 	holder      string
+	// after is the timer seam each host op is bounded by, time.After when nil.
+	after func(time.Duration) <-chan time.Time
 }
 
 // run clears the holder, then removes the checkout and exchange. A holder that is still present keeps its checkout, so
