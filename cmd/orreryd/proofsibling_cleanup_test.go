@@ -1,0 +1,373 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// siblingPlacement is the controlled executor. A run launched while failNew is set keeps that cleanup failure, so its
+// retained attempt cannot be cleaned by a later resume either. Every other run cleans normally. The obligation hold
+// fails its first inventory, as a selection the first pass could not measure.
+type siblingPlacement struct {
+	*activationPlacement
+	launched map[proof.Fence]int
+	failing  map[proof.Fence]error
+	failNew  error
+	hold     string
+	held     bool
+	key      proof.StageKey
+	// discovered counts inventory discoveries per obligation, and offered counts launches per obligation.
+	discovered map[string]int
+	offered    map[string]int
+	// drift, when set, changes the manifest discovered for that obligation, so a rediscovery would reserve anew.
+	drift string
+}
+
+func (f *siblingPlacement) Launch(
+	ctx context.Context,
+	a proof.RunAuthority,
+	w proof.RunWork,
+) (*v1.ProofRecord_Attempt, error) {
+	f.key = a.Access.Stage
+	f.launched[w.Fence]++
+	for _, owner := range w.Owners {
+		f.offered[owner.Receiver.GetObligation()]++
+	}
+	if f.failNew != nil {
+		f.failing[w.Fence] = f.failNew
+	}
+	return f.activationPlacement.Launch(ctx, a, w)
+}
+
+func (f *siblingPlacement) Clean(ctx context.Context, a proof.RunAuthority, w proof.RunWork) error {
+	if err := f.failing[w.Fence]; err != nil {
+		return err
+	}
+	return f.activationPlacement.Clean(ctx, a, w)
+}
+
+func (f *siblingPlacement) DiscoverStage(
+	ctx context.Context,
+	a proof.RunAuthority,
+	_ proof.StageKey,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
+	obligation := in.Receiver.GetObligation()
+	f.discovered[obligation]++
+	if f.hold != "" && !f.held && obligation == f.hold {
+		f.held = true
+		return proof.ResolvedInputs{}, proof.ErrUnavailable
+	}
+	return f.Resolve(ctx, a, in)
+}
+
+// Resolve is the run's resolver as well as the discovery's. A drifted obligation resolves to a manifest that differs
+// from the one it reserved, so a rediscovery reserves and launches anew.
+func (f *siblingPlacement) Resolve(
+	ctx context.Context,
+	a proof.RunAuthority,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
+	resolved, err := f.activationPlacement.Resolve(ctx, a, in)
+	if err != nil || in.Receiver.GetObligation() != f.drift {
+		return resolved, err
+	}
+	m := resolved.Actual
+	m.Sources = append(slices.Clone(m.Sources), &v1.ProofRecord_Input{
+		Name:       "drifted source",
+		Identity:   m.Coverage.Basis,
+		Sha256:     "drifted",
+		Provenance: "isolated checkout",
+		State:      v1.ProofRecord_OUTCOME_SUCCEEDED,
+	})
+	digest, err := proof.ManifestDigest(m)
+	if err != nil {
+		return proof.ResolvedInputs{}, err
+	}
+	m.Digest = digest
+	return resolved, nil
+}
+
+// writerTaskGate registers a live task gate the way the writer does, with the reviewed obligations of two phases due.
+// It returns the fixture, the gate request with its candidate, and the gate's plan.
+func writerTaskGate(
+	t *testing.T,
+	failure error,
+) (*baselineFixture, enginehost.TaskProofRequest, *enginehost.TaskProofPlan, *siblingPlacement) {
+	t.Helper()
+	ctx := t.Context()
+	b := missingBaseline(t, baselineSetup{moveBase: true, writerPolicy: `version = 1
+[[bindings]]
+stage = "task-baseline"
+scope = {required=true, phases=["red"]}
+[[bindings]]
+stage = "task-gate"
+gate = "check"
+scope = {required=true, phases=["check", "claim"]}
+[[bindings]]
+stage = "release"
+scope = {required=true, phases=["check", "check-changed", "shared-input", "green"]}
+`})
+	gate := *b.build.gate
+	plan, err := b.ResolveTaskProof(ctx, gate)
+	if err != nil || plan.Unbound || len(plan.Obligations) < 2 {
+		t.Fatalf("writer plan %+v: %v", plan, err)
+	}
+	repo := plan.Spec.Repository
+	writeRoutingFile(t, filepath.Join(repo, "solution"), "changed")
+	buildWiringGit(t, repo, "add", "solution")
+	buildWiringGit(t, repo, "commit", "-qm", "writer")
+	head := buildWiringGit(t, repo, "rev-parse", "HEAD")
+	data, err := json.Marshal(gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := store.StepAdd{
+		ID:         gate.Step,
+		Epic:       gate.Change,
+		Task:       gate.Task,
+		Revision:   gate.Base,
+		Host:       plan.Spec.Host,
+		Workspace:  repo,
+		Unjudged:   true,
+		Owned:      []string{"solution"},
+		DoneValue:  "done",
+		Schema:     `{"type":"object","properties":{"status":{"type":"string"},"commit":{"type":"string"}},"required":["status","commit"]}`,
+		GateName:   gate.Gate,
+		GateSource: "task-proof-v1:" + string(data),
+	}
+	loop := store.StepLoop{ID: gate.Step, Stage: store.StepStageChecks, StageFrom: routingNow()}
+	if err = b.st.ApplyEngine(ctx, []store.EngineOp{step, loop}, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	gate.Candidate, gate.Round = head, 1
+	plan, err = b.build.stages.TaskPlan(ctx, gate)
+	if err != nil || plan.Unbound {
+		t.Fatalf("task gate plan %+v: %v", plan, err)
+	}
+	sibling := &siblingPlacement{
+		activationPlacement: b.activationPlacement,
+		launched:            map[proof.Fence]int{},
+		failing:             map[proof.Fence]error{},
+		failNew:             failure,
+		hold:                plan.Obligations[1],
+		discovered:          map[string]int{},
+		offered:             map[string]int{},
+	}
+	b.driver.Runs.Services.Executor = sibling
+	b.driver.Runs.Services.Resolver = sibling
+	b.driver.StageService = sibling
+	return b, gate, plan, sibling
+}
+
+// firstPass runs the gate once, as the writer does. Every run it launches keeps the cleanup failure, and one
+// obligation is held back at inventory. The pass must fail.
+func firstPass(t *testing.T, b *baselineFixture, gate enginehost.TaskProofRequest, plan *enginehost.TaskProofPlan) {
+	t.Helper()
+	if _, err := b.build.stages.RequireTaskProof(t.Context(), gate, plan); err == nil {
+		t.Fatal("first pass reported no failure")
+	}
+}
+
+func TestTaskGateSiblingCleanupKeepsIndependentObligations(t *testing.T) {
+	cleanup := enginehost.ProofCleanupError{Err: errors.New("clear holder timed out")}
+	b, gate, plan, sibling := writerTaskGate(t, cleanup)
+	firstPass(t, b, gate, plan)
+	before := copyLaunches(sibling.launched)
+	if len(before) == 0 || sibling.held != true || !slices.Contains(plan.Obligations, sibling.hold) {
+		t.Fatalf("first pass launched %v, held %v", before, sibling.held)
+	}
+	sibling.failNew = nil
+	err := continueTaskGate(t, b, sibling, plan)
+	var typed enginehost.ProofCleanupError
+	if !errors.As(err, &typed) {
+		t.Fatalf("sibling cleanup failure was not returned: %v", err)
+	}
+	for fence, n := range before {
+		if sibling.launched[fence] != n {
+			t.Fatalf("sibling %v was resubmitted: launches %v", fence, sibling.launched)
+		}
+	}
+	if len(sibling.launched) != len(before)+1 {
+		t.Fatalf("held obligation did not progress: launches %v before %v", sibling.launched, before)
+	}
+}
+
+// A sibling whose cleanup failed stays attached to its reservation. Its obligation must not be discovered or offered
+// again, even when rediscovery would produce a different manifest and so a new reservation.
+func TestTaskGateSiblingCleanupDoesNotRediscoverAttachedObligation(t *testing.T) {
+	cleanup := enginehost.ProofCleanupError{Err: errors.New("clear holder timed out")}
+	b, gate, plan, sibling := writerTaskGate(t, cleanup)
+	firstPass(t, b, gate, plan)
+	attached := plan.Obligations[0]
+	if sibling.offered[attached] == 0 {
+		t.Fatalf("first pass did not launch %s: %v", attached, sibling.offered)
+	}
+	sibling.failNew = nil
+	sibling.drift = attached
+	sibling.discovered = map[string]int{}
+	sibling.offered = map[string]int{}
+	before := copyLaunches(sibling.launched)
+	err := continueTaskGate(t, b, sibling, plan)
+	var typed enginehost.ProofCleanupError
+	if !errors.As(err, &typed) {
+		t.Fatalf("sibling cleanup failure was not returned: %v", err)
+	}
+	if n, offers := sibling.discovered[attached], sibling.offered[attached]; n != 0 || offers != 0 {
+		t.Fatalf("attached %s was rediscovered %d times and offered %d times", attached, n, offers)
+	}
+	if len(sibling.launched) != len(before)+1 {
+		t.Fatalf("held obligation did not progress: launches %v before %v", sibling.launched, before)
+	}
+}
+
+// When the only obligation due is one still attached to a failed sibling, nothing independent remains. The drive
+// returns the cleanup failure without running the binding, so nothing is discovered or offered.
+func TestTaskGateSiblingCleanupWithNothingIndependentSkipsBinding(t *testing.T) {
+	cleanup := enginehost.ProofCleanupError{Err: errors.New("clear holder timed out")}
+	b, gate, plan, sibling := writerTaskGate(t, cleanup)
+	firstPass(t, b, gate, plan)
+	sibling.failNew = nil
+	sibling.discovered = map[string]int{}
+	sibling.offered = map[string]int{}
+	before := copyLaunches(sibling.launched)
+	err := continueTaskGateDue(t, b, sibling, plan, plan.Obligations[:1])
+	var typed enginehost.ProofCleanupError
+	if !errors.As(err, &typed) {
+		t.Fatalf("sibling cleanup failure was not returned: %v", err)
+	}
+	if len(sibling.discovered) != 0 || len(sibling.offered) != 0 || len(sibling.launched) != len(before) {
+		t.Fatalf(
+			"binding ran for an attached obligation: discovered %v, offered %v",
+			sibling.discovered,
+			sibling.offered,
+		)
+	}
+}
+
+func TestTaskGateSiblingFailuresThatMustStopStillStop(t *testing.T) {
+	cases := []struct {
+		name    string
+		failure error
+		want    error
+		typed   bool
+	}{
+		{
+			name:    "stale cleanup",
+			failure: enginehost.ProofCleanupError{Err: proof.ErrStale},
+			want:    proof.ErrStale,
+		},
+		{
+			name:    "unknown cleanup",
+			failure: errors.New("unknown"),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b, gate, plan, sibling := writerTaskGate(t, tc.failure)
+			firstPass(t, b, gate, plan)
+			before := copyLaunches(sibling.launched)
+			sibling.failNew = nil
+			err := continueTaskGate(t, b, sibling, plan)
+			if err == nil {
+				t.Fatal("sibling failure was not returned")
+			}
+			if tc.want != nil && !errors.Is(err, tc.want) {
+				t.Fatalf("returned %v, want %v", err, tc.want)
+			}
+			if tc.want == nil && !errors.Is(err, tc.failure) {
+				t.Fatalf("returned %v, want %v", err, tc.failure)
+			}
+			if len(sibling.launched) != len(before) {
+				t.Fatalf("stage progressed past the failure: launches %v before %v", sibling.launched, before)
+			}
+		})
+	}
+}
+
+// continueTaskGate is the production drive of the gate after the first pass, with the stage the first launch recorded.
+func continueTaskGate(
+	t *testing.T,
+	b *baselineFixture,
+	sibling *siblingPlacement,
+	plan *enginehost.TaskProofPlan,
+) error {
+	t.Helper()
+	return continueTaskGateDue(t, b, sibling, plan, plan.Obligations)
+}
+
+// continueTaskGateDue is continueTaskGate with the due obligations given.
+func continueTaskGateDue(
+	t *testing.T,
+	b *baselineFixture,
+	sibling *siblingPlacement,
+	plan *enginehost.TaskProofPlan,
+	due []string,
+) error {
+	t.Helper()
+	if sibling.key.Key() == "" {
+		t.Fatal("first pass launched nothing")
+	}
+	var spec proof.ActivationSpec
+	if err := json.Unmarshal([]byte(sibling.key.Activation.Identity()), &spec); err != nil {
+		t.Fatal(err)
+	}
+	auth := plan.Authority
+	auth.Access.Stage = sibling.key
+	return b.productionStages.drive(t.Context(), auth, sibling.key, spec, plan.Binding, due)
+}
+
+func copyLaunches(launched map[proof.Fence]int) map[proof.Fence]int {
+	out := make(map[proof.Fence]int, len(launched))
+	for fence, n := range launched {
+		out[fence] = n
+	}
+	return out
+}
+
+func TestPhysicalCleanupOnly(t *testing.T) {
+	cleanup := enginehost.ProofCleanupError{Err: errors.New("clear holder timed out")}
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "cleanup", err: cleanup, want: true},
+		{name: "joined cleanups", err: errors.Join(cleanup, fmt.Errorf("x: %w", cleanup)), want: true},
+		{name: "wrapped join of cleanups", err: fmt.Errorf("recover: %w", errors.Join(cleanup)), want: true},
+		{name: "cleanup with unknown", err: errors.Join(cleanup, errors.New("unknown")), want: false},
+		{name: "stale cleanup", err: enginehost.ProofCleanupError{Err: proof.ErrStale}, want: false},
+		{name: "forbidden cleanup", err: enginehost.ProofCleanupError{Err: proof.ErrForbidden}, want: false},
+		{name: "stale", err: proof.ErrStale, want: false},
+		{name: "unknown", err: errors.New("unknown"), want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := physicalCleanupOnly(tc.err); got != tc.want {
+				t.Fatalf("physicalCleanupOnly(%v) = %v, want %v", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestContinuesPastCleanupIsTaskGateOnly(t *testing.T) {
+	cleanup := enginehost.ProofCleanupError{Err: errors.New("clear holder timed out")}
+	if !continuesPastCleanup(proof.StageKey{Stage: enginehost.TaskGate, Gate: "check"}, cleanup) {
+		t.Fatal("task gate did not continue past its sibling's cleanup failure")
+	}
+	for _, stage := range []string{"release", enginehost.TaskBaseline, enginehost.TaskWitness} {
+		if continuesPastCleanup(proof.StageKey{Stage: stage}, cleanup) {
+			t.Fatalf("%s continued past a cleanup failure", stage)
+		}
+	}
+}

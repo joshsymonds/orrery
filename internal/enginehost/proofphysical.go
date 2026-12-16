@@ -760,6 +760,14 @@ func (p *ProofPhysical) finish(
 	return &v1.ProofRecord_Executed{Attempt: check.saved.Initial, ObservationIds: []string{record.Id}}, nil
 }
 
+// ProofCleanupError is a physical cleanup of a retained attempt that failed, such as a holder that did not clear in time.
+// The attempt stays open for a later resume to clean again, and nothing else about the run was decided.
+type ProofCleanupError struct{ Err error }
+
+func (e ProofCleanupError) Error() string { return e.Err.Error() }
+
+func (e ProofCleanupError) Unwrap() error { return e.Err }
+
 // Clean finishes the cleanup of an attempt whose observation is retained. It reads the checkpoint and the capture host
 // without resolving the recipe, so it reruns no discovery, and it never launches or observes the command. An attempt
 // whose launch or observation is still running is refused. A finished cleanup is recorded, and a repeat returns at once.
@@ -792,7 +800,7 @@ func (p *ProofPhysical) Clean(ctx context.Context, auth proof.RunAuthority, work
 		return err
 	}
 	if cleanErr := cleanup.run(ctx); cleanErr != nil {
-		return cleanErr
+		return ProofCleanupError{Err: cleanErr}
 	}
 	done := saved
 	done.Cleaned = true
