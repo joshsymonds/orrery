@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { type JSX, render } from "preact";
+import { act } from "preact/test-utils";
 
 import { Reply } from "./reply";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
@@ -71,6 +72,41 @@ test("Copy buttons write the whole Markdown response and each block's own source
     }
     await Promise.resolve();
     assert.deepEqual(copied, [message, flow, "  a < b"]);
+  } finally {
+    render(null, container);
+    await removeTestDom(window);
+  }
+});
+
+test("Copy uses just the requested source on denial and leaves later copy events alone", async () => {
+  const window = installTestDom();
+  const container = document.createElement("div");
+  const writes: string[][] = [];
+  Object.defineProperty(window.navigator, "clipboard", {
+    value: { writeText: async () => { throw Error("denied"); } },
+  });
+  const copy = () => {
+    const event = new Event("copy", {cancelable: true});
+    Object.defineProperty(event, "clipboardData", {
+      value: { setData: (type: string, text: string) => writes.push([type, text]) },
+    });
+    document.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  try {
+    render(<Reply text={message} />, container);
+    const button = container.querySelector<HTMLButtonElement>('[aria-label="Copy diagram"]')!;
+    document.execCommand = command => command === "copy" && copy();
+    await act(async () => { button.click(); });
+    assert.equal(button.getAttribute("aria-label"), "Copied");
+    assert.deepEqual(writes, [["text/plain", flow]]);
+    assert.equal(copy(), false);
+
+    document.execCommand = () => false;
+    await act(async () => { button.click(); });
+    assert.equal(button.querySelector('[role="status"]')?.textContent, "Copy failed");
+    assert.equal(copy(), false);
+    assert.equal(writes.length, 1);
   } finally {
     render(null, container);
     await removeTestDom(window);
