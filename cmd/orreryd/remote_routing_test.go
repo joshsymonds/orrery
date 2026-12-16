@@ -833,6 +833,7 @@ writer_guide = "Write a bounded change."
 	opts.orrery = routingController
 	opts.environ = env.environ
 	opts.relayWhoIs = routingWhoIs{}
+	opts.fleetRuntime = syntheticFleetRuntime(t)
 	opts.fleet = &enginehost.Fleet{Router: &recordingRouter{}, Keeper: keeper, Work: keeper}
 	opts.hostWrap = func(name string, host hostexec.Host) hostexec.Host {
 		f.routed[name] = host

@@ -116,6 +116,7 @@ func startTestRelay(t *testing.T) string {
 	}
 	who := &relayWhoIs{peer: &tailcfg.Node{Name: relayAgentFQDN + "."}}
 	opts.relayWhoIs = who
+	opts.fleetRuntime = syntheticFleetRuntime(t)
 	startHostMigrationServe(t, getenv, opts)
 	addr := who.own.Load()
 	if addr == nil {

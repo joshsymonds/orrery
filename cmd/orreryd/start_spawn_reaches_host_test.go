@@ -143,6 +143,7 @@ func (f *spawnFixture) start(t *testing.T) (func(), <-chan error) {
 	opts.nodeClock = idleClock{}
 	opts.notifySocket = f.notify
 	opts.relayWhoIs = routingWhoIs{}
+	opts.fleetRuntime = syntheticFleetRuntime(t)
 	opts.grantAfter = f.clock.After
 	opts.startAwait = func(host, kind string) { f.refused <- host + " " + kind }
 	ctx, cancel := context.WithCancel(context.Background())
