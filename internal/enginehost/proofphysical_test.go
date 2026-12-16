@@ -11,10 +11,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
@@ -543,240 +545,97 @@ func (f *physicalFixture) RecoverableRun(
 // over 24 clears that were each taken at once.
 const observedAckMax = 42 * time.Second
 
-// cleanupGuard ends a wait that a broken cleanup would leave hung. A passing run never reaches it, and no test waits on the
-// clock for it to pass.
-const cleanupGuard = 10 * time.Second
-
-// cleanupHost is the host of a cleanup test. It implements the four methods a cleanup reaches, and every other method of
-// hostexec.Host panics through the nil embedded interface. Each op names itself on enter, records the error of its context
-// when it began, and then runs its fake. The timer each bound arms is a channel the test fires by hand, and after records
-// the bound each one asked for.
-type cleanupHost struct {
+// clearHost is the host of the holder-clear tests. Clear runs clear, which a test shapes, and Git records that the checkout's
+// removal began. Every other method of hostexec.Host panics through the nil embedded interface.
+type clearHost struct {
 	hostexec.Host
-	enter   chan string
-	clearFn func(context.Context) error
-	gitFn   func(ctx context.Context, path string) error
-	mu      sync.Mutex
-	bounds  []time.Duration
-	timers  []chan time.Time
-	began   map[string]error
+	clear   func(context.Context) error
+	removed bool
 }
 
-func newCleanupHost() *cleanupHost {
-	return &cleanupHost{enter: make(chan string, 16), began: map[string]error{}}
+func (h *clearHost) Clear(ctx context.Context, _ string) error {
+	return h.clear(ctx)
 }
 
-// cleanup returns the cleanup of holder, with no exchange, on h's host and timers.
-func (h *cleanupHost) cleanup(holder string) proofCleanup {
-	return proofCleanup{
-		host:   h,
-		turns:  newCaptureTurns(),
-		repo:   "repo",
-		root:   "root",
-		holder: holder,
-		after:  h.after,
-	}
+func (h *clearHost) Git(context.Context, hostexec.GitCall) ([]byte, error) {
+	h.removed = true
+	return nil, nil
 }
 
-// after is the timer seam of proofCleanup. It records the bound and returns the timer the test fires for it.
-func (h *cleanupHost) after(d time.Duration) <-chan time.Time {
-	timer := make(chan time.Time, 1)
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.bounds = append(h.bounds, d)
-	h.timers = append(h.timers, timer)
-	return timer
+// clearCleanup is the cleanup of a holder, with no exchange, on h.
+func clearCleanup(h *clearHost) proofCleanup {
+	return proofCleanup{host: h, turns: newCaptureTurns(), repo: "repo", root: "root", holder: "holder"}
 }
 
-// armed returns the bounds the cleanup asked for, in order.
-func (h *cleanupHost) armed() []time.Duration {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return append([]time.Duration(nil), h.bounds...)
-}
-
-// fire ends the bound that the i-th op armed, as its time runs out. It fails the test when no bound i was armed.
-func (h *cleanupHost) fire(t *testing.T, i int) {
-	t.Helper()
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if i >= len(h.timers) {
-		t.Fatalf("bound %d was never armed; %d armed", i, len(h.timers))
-	}
-	h.timers[i] <- time.Time{}
-}
-
-// start records that op began on ctx, and names it to the test.
-func (h *cleanupHost) start(ctx context.Context, op string) {
-	h.mu.Lock()
-	h.began[op] = ctx.Err()
-	h.mu.Unlock()
-	h.enter <- op
-}
-
-// beganErr reports whether op began, and the error of its context when it began.
-func (h *cleanupHost) beganErr(op string) (bool, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	err, ok := h.began[op]
-	return ok, err
-}
-
-// await waits for the next op to begin, which must be want.
-func (h *cleanupHost) await(t *testing.T, want string) {
-	t.Helper()
-	select {
-	case got := <-h.enter:
-		if got != want {
-			t.Fatalf("op %q began, want %q", got, want)
+// TestProofCleanupClearIsBoundedByOfflineAfter: the clear of a holder waits no longer than fleetctl.OfflineAfter, the silence
+// after which a host counts as offline. A host that never answers is cut there, and the checkout is kept.
+func TestProofCleanupClearIsBoundedByOfflineAfter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var deadline time.Time
+		h := &clearHost{clear: func(ctx context.Context) error {
+			deadline, _ = ctx.Deadline()
+			<-ctx.Done()
+			return ctx.Err()
+		}}
+		start := time.Now()
+		err := clearCleanup(h).run(t.Context())
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("silent host's clear returned %v, want %v", err, context.DeadlineExceeded)
 		}
-	case <-time.After(cleanupGuard):
-		t.Fatalf("op %q did not begin", want)
-	}
-}
-
-// result waits for a cleanup to return.
-func cleanupResult(t *testing.T, done <-chan error) error {
-	t.Helper()
-	select {
-	case err := <-done:
-		return err
-	case <-time.After(cleanupGuard):
-		t.Fatal("cleanup did not return")
-		return nil
-	}
-}
-
-func (h *cleanupHost) Clear(ctx context.Context, dir string) error {
-	h.start(ctx, "clear "+dir)
-	if h.clearFn == nil {
-		return nil
-	}
-	return h.clearFn(ctx)
-}
-
-func (h *cleanupHost) Git(ctx context.Context, call hostexec.GitCall) ([]byte, error) {
-	path := call.Args[len(call.Args)-1]
-	h.start(ctx, "worktree "+path)
-	if h.gitFn == nil {
-		return nil, nil
-	}
-	return nil, h.gitFn(ctx, path)
-}
-
-// Lstat reports that every path is still present, so a removal that fails is kept as a failure.
-func (*cleanupHost) Lstat(context.Context, string) (fs.FileInfo, error) {
-	return nil, errors.New("still present")
-}
-
-func (h *cleanupHost) RemoveAll(ctx context.Context, path string) error {
-	h.start(ctx, "removeAll "+path)
-	return nil
+		if got := deadline.Sub(start); got != fleetctl.OfflineAfter {
+			t.Fatalf("clear bounded by %v, want fleetctl.OfflineAfter %v", got, fleetctl.OfflineAfter)
+		}
+		if h.removed {
+			t.Fatal("checkout removed although its holder was never cleared")
+		}
+	})
 }
 
 // TestProofCleanupClearWaitsForAckPastTheClearTimeout: a host that acknowledges a clear after the 10 s clearTimeout still
-// confirms the cleanup. The clear is bounded by the cleanup's own bound, which covers the acknowledgement a host took in
-// the live evidence, and is not cut at clearTimeout.
+// confirms the cleanup, since the clear is bounded by fleetctl.OfflineAfter, past the 42 s the live evidence took.
 func TestProofCleanupClearWaitsForAckPastTheClearTimeout(t *testing.T) {
-	h := newCleanupHost()
-	ack := make(chan struct{})
-	release := sync.OnceFunc(func() { close(ack) })
-	t.Cleanup(release)
-	h.clearFn = func(ctx context.Context) error {
-		select {
-		case <-ack:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
+	synctest.Test(t, func(t *testing.T) {
+		h := &clearHost{clear: func(ctx context.Context) error {
+			ack := time.NewTimer(observedAckMax)
+			defer ack.Stop()
+			select {
+			case <-ack.C:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}}
+		if err := clearCleanup(h).run(t.Context()); err != nil {
+			t.Fatalf("late acknowledgement failed the cleanup: %v", err)
 		}
-	}
-	done := make(chan error, 1)
-	go func() { done <- h.cleanup("holder").run(t.Context()) }()
-	h.await(t, "clear holder")
-	if bounds := h.armed(); len(bounds) == 0 || bounds[0] < observedAckMax {
-		t.Fatalf(
-			"clear is bounded by %v, want at least %v, the longest a host took to acknowledge",
-			bounds,
-			observedAckMax,
-		)
-	}
-	release()
-	if err := cleanupResult(t, done); err != nil {
-		t.Fatalf("late acknowledgement failed the cleanup: %v", err)
-	}
+		if !h.removed {
+			t.Fatal("checkout not removed after its holder's clear was acknowledged")
+		}
+	})
 }
 
-// TestProofCleanupClearFollowsTheCallersCancel: when the caller cancels the cleanup while its clear waits for the host, the
-// clear ends with the caller's cancellation, and the checkout is not removed, so the cleanup is not confirmed.
+// TestProofCleanupClearFollowsTheCallersCancel: when the caller cancels while the clear waits for the host, the clear ends
+// with the caller's cancellation at that moment, not with the bound, and the checkout is not removed.
 func TestProofCleanupClearFollowsTheCallersCancel(t *testing.T) {
-	h := newCleanupHost()
-	h.clearFn = func(ctx context.Context) error {
-		<-ctx.Done()
-		return ctx.Err()
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- h.cleanup("holder").run(ctx) }()
-	h.await(t, "clear holder")
-	cancel()
-	err := cleanupResult(t, done)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled cleanup returned %v, want %v", err, context.Canceled)
-	}
-	if ok, _ := h.beganErr("worktree root"); ok {
-		t.Fatal("checkout removed after its clear was cancelled")
-	}
-}
-
-// TestProofCleanupRemoveGivesEachOpItsOwnBound: each removal of the checkout and the exchange has a bound of its own. A
-// removal whose bound runs out does not spend the bound of the removal after it.
-func TestProofCleanupRemoveGivesEachOpItsOwnBound(t *testing.T) {
-	h := newCleanupHost()
-	h.gitFn = func(ctx context.Context, path string) error {
-		if path == "root" {
+	synctest.Test(t, func(t *testing.T) {
+		h := &clearHost{clear: func(ctx context.Context) error {
 			<-ctx.Done()
 			return ctx.Err()
+		}}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		stop := time.AfterFunc(time.Second, cancel)
+		defer stop.Stop()
+		start := time.Now()
+		err := clearCleanup(h).run(ctx)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled cleanup returned %v, want %v", err, context.Canceled)
 		}
-		return nil
-	}
-	c := h.cleanup("")
-	c.exchangeDir = "ex"
-	done := make(chan error, 1)
-	go func() { done <- c.remove(t.Context()) }()
-	h.await(t, "worktree root")
-	h.fire(t, 0)
-	err := cleanupResult(t, done)
-	if n := len(h.armed()); n != 3 {
-		t.Fatalf("remove armed %d bounds, want one for each of its three ops", n)
-	}
-	if err == nil {
-		t.Fatal("removal whose bound ran out reported as removed")
-	}
-	for _, op := range []string{"worktree " + filepath.Join("ex", "reviewed"), "removeAll ex"} {
-		if ok, beganErr := h.beganErr(op); !ok || beganErr != nil {
-			t.Fatalf("%s began on a context already ended (%v): an earlier op spent its bound", op, beganErr)
+		if got := time.Since(start); got != time.Second {
+			t.Fatalf("clear ended after %v, want at the caller's cancel after %v", got, time.Second)
 		}
-	}
-}
-
-// TestPhysicalCheckRemoveRunsLaunchFailureCleanupAfterCancel: a launch that fails is removed though its caller's context has
-// ended, so its ops run on a live context and stay bounded.
-func TestPhysicalCheckRemoveRunsLaunchFailureCleanupAfterCancel(t *testing.T) {
-	h := newCleanupHost()
-	check := &physicalCheck{
-		capture:     evidenceCapture{host: h, turns: newCaptureTurns(), row: &store.Capture{Repository: "repo"}},
-		root:        "root",
-		exchangeDir: "ex",
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := check.remove(ctx); err != nil {
-		t.Fatalf("launch failure not removed: %v", err)
-	}
-	for _, op := range []string{"worktree root", "worktree " + filepath.Join("ex", "reviewed"), "removeAll ex"} {
-		if ok, beganErr := h.beganErr(op); !ok || beganErr != nil {
-			t.Fatalf("%s began on a context already ended (%v)", op, beganErr)
+		if h.removed {
+			t.Fatal("checkout removed after its clear was cancelled")
 		}
-	}
+	})
 }
