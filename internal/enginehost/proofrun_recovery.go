@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -214,11 +215,42 @@ func (driver *runDriver) receive(ctx context.Context, owner proof.Ownership, rec
 		return err
 	}
 	applied, err := driver.apply(ctx, req)
-	if err != nil || applied.GetState() != proofIntact {
+	if err != nil {
 		return err
 	}
-	if !proto.Equal(applied.GetResult().GetApplicability().GetReceiver(), owner.Receiver) ||
-		!slices.Equal(applied.GetResult().GetApplicability().ObservationIds, []string{rec.Id}) {
+	application := applied.GetResult().GetApplicability()
+	if !proto.Equal(application.GetReceiver(), owner.Receiver) {
+		return proof.ErrIntegrity
+	}
+	if applied.GetState() != proofIntact {
+		if applied.RequestId != req.Id ||
+			!slices.Equal(application.RemainingObligationIds, []string{owner.Obligation.GetId()}) {
+			return proof.ErrIntegrity
+		}
+		// A replacement can still supply a report. The coordinator delivers
+		// again after durable completion and on every subsequent resume.
+		if driver.work.Completed == nil {
+			return nil
+		}
+		// A caller without a durable stage still consumes the delivery
+		// error directly. Bound tasks read the final revision after all
+		// replacements have had an opportunity to supply a verdict.
+		key := driver.auth.Access.Stage
+		if key.Stage == TaskBaseline && (key.Key() == "" || driver.work.WorkID == "") {
+			return &baselineRefusalError{
+				key:        key,
+				obligation: owner.Receiver.Obligation,
+				result:     applied.Id,
+				reason:     applied.Reason,
+			}
+		}
+		return driver.recordReceiver(ctx, proof.StageProgress{
+			Obligation: owner.Receiver.Obligation, Disposition: proof.Outstanding,
+			RequestID: req.Id, DecisionID: applied.GetResult().DecisionId, ApplicationID: applied.Id,
+			Explanation: applied.Reason,
+		})
+	}
+	if !slices.Equal(application.ObservationIds, []string{rec.Id}) {
 		return proof.ErrIntegrity
 	}
 	return driver.review(ctx, owner, rec, applied)
@@ -252,15 +284,58 @@ func (driver *runDriver) applicationRequest(owner proof.Ownership, rec *proof.Re
 	return req, nil
 }
 
+func (driver *runDriver) priorApplication(ctx context.Context, req *proof.Record) (*proof.Record, error) {
+	prior, err := driver.host.Ledger.ProofDelivery(ctx, driver.auth, req.Scope.Change, req.Id)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read application: %w", err)
+	}
+	return prior, nil
+}
+
+// The old request omitted the distinction between the agreement base and the
+// tree selected for this task. Keep its receipt and key a new assessment by
+// the actual question. Replaying that question cannot get a different answer.
+func (driver *runDriver) baselineRequest(req *proof.Record, previous string) error {
+	var spec proof.ActivationSpec
+	if err := json.Unmarshal([]byte(driver.auth.Access.Stage.Activation.Identity()), &spec); err != nil {
+		return fmt.Errorf("baseline identity: %w", err)
+	}
+	req.Reason += fmt.Sprintf(
+		" Stage %s. Agreement base %s is the policy and comparison anchor. Execution base %s is the selected pre-implementation tree (scope candidate). Check the measured tree, command, inputs and output against that task. Reported coverage identifies a physical attempt. Required coverage identifies the member and assertion. Judge whether this observation faithfully records the starting condition. A missing test or package can document absence but cannot prove a defect or fulfillment. Explain the actual failure or absence. Leave unrelated, incomplete or ambiguous measurements outstanding. Independent witness and solution review follow implementation.",
+		TaskBaseline,
+		spec.AgreementBase,
+		spec.ExecutionBase,
+	)
+	if previous != "" {
+		req.Reason += " Reassess " + previous + " with this lifecycle context. Preserve the prior finding and explain any disagreement."
+	}
+	req.Id = "apply-" + signalIdentity(req.Id, req.Reason)
+	req.RequestId = req.Id
+	return nil
+}
+
 func (driver *runDriver) apply(ctx context.Context, req *proof.Record) (*proof.Record, error) {
 	driver.host.writes.Lock()
 	defer driver.host.writes.Unlock()
-	prior, err := driver.host.Ledger.ProofDelivery(ctx, driver.auth, req.Scope.Change, req.Id)
-	if !errors.Is(err, sql.ErrNoRows) && (err != nil || prior != nil) {
-		if err != nil {
-			return nil, fmt.Errorf("read application: %w", err)
+	prior, err := driver.priorApplication(ctx, req)
+	if err != nil || prior.GetState() == proofIntact {
+		return prior, err
+	}
+	var previous string
+	if driver.auth.Access.Stage.Stage == TaskBaseline && driver.auth.Access.Stage.Key() != "" {
+		if prior != nil {
+			previous = prior.Id
 		}
-		return prior, nil
+		if requestErr := driver.baselineRequest(req, previous); requestErr != nil {
+			return nil, requestErr
+		}
+		prior, err = driver.priorApplication(ctx, req)
+	}
+	if err != nil || prior != nil {
+		return prior, err
 	}
 	event, err := driver.event(ctx, req)
 	if err != nil {
@@ -269,7 +344,7 @@ func (driver *runDriver) apply(ctx context.Context, req *proof.Record) (*proof.R
 	result, _, err := driver.host.Services.Application.Apply(
 		ctx,
 		driver.auth,
-		proof.Application{Judgment: proof.Judgment{Request: req}, Write: event.Write},
+		proof.Application{Judgment: proof.Judgment{Request: req}, Write: event.Write, Reassesses: previous},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("apply report: %w", err)
@@ -368,30 +443,34 @@ func (driver *runDriver) stageVerdict(
 	request, application string,
 	result *proof.Record,
 ) error {
-	key := driver.auth.Access.Stage
-	if key.Key() == "" || driver.work.WorkID == "" {
-		return nil
-	}
-	stages, ok := driver.host.Ledger.(proof.StageCompletion)
-	if !ok {
-		return proof.ErrUnavailable
-	}
 	if !proto.Equal(result.GetResult().GetReview().GetReceiver(), owner.Receiver) {
 		return proof.ErrIntegrity
 	}
-	progress := proof.StageProgress{
-		Key:           key,
+	return driver.recordReceiver(ctx, proof.StageProgress{
 		Obligation:    owner.Receiver.Obligation,
-		Revision:      1,
 		Disposition:   proof.Settled,
 		RequestID:     request,
 		DecisionID:    result.GetResult().DecisionId,
 		ApplicationID: application,
 		VerdictID:     result.Id,
 		Explanation:   result.Reason,
+	})
+}
+
+func (driver *runDriver) recordReceiver(ctx context.Context, progress proof.StageProgress) error {
+	progress.Key = driver.auth.Access.Stage
+	if progress.Key.Key() == "" || driver.work.WorkID == "" {
+		// Unbound consumers inspect their own application receipts directly.
+		return nil
 	}
-	if err := stages.CompleteStage(ctx, driver.auth, progress); err != nil {
-		return fmt.Errorf("record stage review: %w", err)
+	ledger, ok := driver.host.Ledger.(interface {
+		RecordProofReceiver(context.Context, proof.RunAuthority, proof.StageProgress) error
+	})
+	if !ok {
+		return proof.ErrUnavailable
+	}
+	if err := ledger.RecordProofReceiver(ctx, driver.auth, progress); err != nil {
+		return fmt.Errorf("record proof receiver: %w", err)
 	}
 	return nil
 }

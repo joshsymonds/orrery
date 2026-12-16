@@ -58,31 +58,37 @@ func (p ProofApplicability) Apply(
 		return nil, zero, verifyInputsErr
 	}
 	result := applicationResult(req, decision, chain)
-	in.Records = []*proof.Record{req, decision, result}
-	if result.State == v1.ProofRecord_OUTCOME_SUCCEEDED {
-		link := &proof.Record{
-			Version: proof.Version,
-			Id:      req.Id + "/citation",
-			Actor:   req.Actor,
-			Scope:   req.Scope,
-			State:   result.State,
-			Reason:  result.Reason,
-		}
-		link.Payload = &v1.ProofRecord_Link_{
-			Link: &v1.ProofRecord_Link{
-				FromId:   result.Id,
-				ToId:     chain.Observation.Id,
-				Receiver: req.GetRequest().Receiver,
-				Relation: "applies",
-			},
-		}
-		in.Records = append(in.Records, link)
-	}
+	in.Records = applicationRecords(req, decision, result, chain.Observation.Id, app.Reassesses)
 	receipt, err := p.Store.AppendAuthorizedProofs(ctx, auth.Access, in)
 	if err != nil {
 		return nil, zero, fmt.Errorf("apply proof: %w", err)
 	}
 	return result, receipt, nil
+}
+
+func applicationRecords(req, decision, result *proof.Record, observation, previous string) []*proof.Record {
+	records := []*proof.Record{req, decision, result}
+	link := func(suffix, relation, target string) {
+		entry := &proof.Record{
+			Version: proof.Version,
+			Id:      req.Id + suffix,
+			Actor:   req.Actor,
+			Scope:   req.Scope,
+			State:   result.State,
+			Reason:  result.Reason,
+		}
+		entry.Payload = &v1.ProofRecord_Link_{Link: &v1.ProofRecord_Link{
+			FromId: result.Id, ToId: target, Receiver: req.GetRequest().Receiver, Relation: relation,
+		}}
+		records = append(records, entry)
+	}
+	if result.State == v1.ProofRecord_OUTCOME_SUCCEEDED {
+		link("/citation", "applies", observation)
+	}
+	if previous != "" {
+		link("/reassessment", "reassesses", previous)
+	}
+	return records
 }
 
 // Check re-inspects live inputs and fences use of a receiving result after restart.

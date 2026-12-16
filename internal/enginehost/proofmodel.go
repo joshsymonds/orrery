@@ -297,7 +297,7 @@ func (m ProofModel) Decide(ctx context.Context, judgment proof.Judgment) (*proof
 		instruction = selectionInstruction
 		fields = "action observation basis"
 	case req.GetApplicability() != nil:
-		instruction = "Compare both exact manifests, overlays, claims and witnesses. action SUCCEEDED only with demonstrated equivalence in basis, otherwise MISSING."
+		instruction = "Compare both exact manifests, overlays, claims and witnesses for the requested stage. Judge whether the observation applies to this receiver. Review separately judges whether the assertion holds. Choose SUCCEEDED only for demonstrated coverage with no unresolved uncertainty about applicability. Otherwise choose MISSING and state the gap. Explain limits on what the observation proves in the reason."
 		fields = "action basis"
 	case req.GetRecovery() != nil:
 		instruction = "Choose one action. resume observes the same attempt again. lost records a lost attempt for later recovery. replace reruns unresolved members against the same manifest. No prose changes tools, environment or placement. Warden owns placement. cancel retires this shared run for all consumers and sends the unresolved work to each affected planner for correction. Retained observations survive. Explain the cause, uncertainty and what can change the outcome. When unchanged work cannot make progress, hand back with cancel and a concrete remedy. Never invent a successful result."

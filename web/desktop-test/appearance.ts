@@ -20,6 +20,10 @@ const scenario: Scenario = {
       "Next I’ll check the larger text size and the way long titles wrap.");
     const win = await installed.launch("appearance");
     const page = win.page;
+    const positions = () => page.locator(".dt-bar [data-tab]").evaluateAll(nodes => nodes.map(node => {
+      const {left, width} = node.getBoundingClientRect();
+      return [node.getAttribute("data-tab"), left, width, node.querySelector(".dt-lines")?.getBoundingClientRect().width];
+    }));
     const button = (name: string) => page.getByRole("button", { name, exact:true });
     const resize = async (width: number, height: number) => {
       ipc("action", "set-window-width", "--id", win.id, String(width));
@@ -269,6 +273,7 @@ const scenario: Scenario = {
     // A waiting tab can be pinned, in the background or already being read.
     const waiting = rows.map((row,i) => i === 0 || i === 3 ?
       {...row, state:"waiting", question:"Continue?"} : row);
+    const resting = await positions();
     await service.seed(waiting);
     const glowing = page.locator(".dt-tab[data-waiting]");
     await glowing.nth(1).waitFor();
@@ -278,6 +283,7 @@ const scenario: Scenario = {
       .filter(a => a instanceof CSSAnimation && a.animationName === "dt-breathe").length);
     if (await glowing.count() !== 2 || await motion() !== 3) throw Error("Unexpected waiting effects");
     await shot("waiting");
+    if (JSON.stringify(await positions()) !== JSON.stringify(resting)) throw Error("Waiting moved the tabs");
     await page.emulateMedia({reducedMotion:"reduce"});
     await page.waitForFunction(() => getComputedStyle(document.querySelector(".dt-tab[data-waiting]")!, "::before").animationName === "none");
     if (await motion() || !await panel.evaluate(el => Number(getComputedStyle(el,"::after").opacity) > 0)) {
@@ -291,6 +297,7 @@ const scenario: Scenario = {
     if (await motion() || JSON.stringify(colors) !== JSON.stringify(await page.locator("[data-tab]").evaluateAll(
       tabs => tabs.map(tab => getComputedStyle(tab).borderLeftColor)))) throw Error("Accent changed after waiting");
     await shot("resumed");
+    if (JSON.stringify(await positions()) !== JSON.stringify(resting)) throw Error("Resuming moved the tabs");
     await page.locator(".dt-waiting").waitFor({state:"detached"});
     const outside = {...rows[0], id:"outside", archiveId:"outside", key:"session:outside",
       label:"Draft release notes for the Linux desktop app and check the changes since the previous release", state:"waiting", question:"Which changes should I include?"};
@@ -345,6 +352,56 @@ const scenario: Scenario = {
     await page.locator(".list:visible [data-row]").first().waitFor({state:"detached"});
     await page.screenshot({path:join(process.env.ARTIFACTS!, "archive-inbox.png")});
     assert("archive-inbox", await page.getByRole("tab").count() === 0 && await page.locator(".reader:visible").count() === 0);
+
+    // Reproduce the ten-tab workspace without relying on the test compositor's output size.
+    await page.setViewportSize({width:2560, height:1440});
+    await service.seed(rows);
+    await item.click();
+    const tabs = page.locator(".dt-flow [role=tab]");
+    await tabs.first().waitFor();
+    for (let i = 1; i < 10; i++) {
+      await button("Window menu").click();
+      await button("Duplicate tab").click();
+      await tabs.nth(i).waitFor();
+    }
+    const ten = await positions();
+    if (await page.locator(".dt-flow").evaluate(el => el.scrollWidth > el.clientWidth)) {
+      throw Error("Ten tabs should fit at desktop width");
+    }
+    await tabs.nth(2).click();
+    await page.locator(".dt-flow [data-tab]:nth-child(3) [aria-selected=true]").waitFor();
+    if (JSON.stringify(await positions()) !== JSON.stringify(ten)) throw Error("Selection moved the tabs");
+    await page.screenshot({path:join(process.env.ARTIFACTS!, "ten-tabs.png"), animations:"disabled"});
+    await button("New tab").click();
+    await inbox.waitFor();
+    const next = await positions();
+    if (next.length !== 11 || next.some(([id,,width],i) => i < 10 && (id !== ten[i][0] || width !== ten[i][2]))) {
+      throw Error("Opening an Inbox changed the order or width of existing tabs");
+    }
+    await page.setViewportSize({width:540,height:680});
+    const fullyVisible = async () => {
+      const bounds = await page.locator(".dt-flow").evaluate(el => {
+        const strip = el.getBoundingClientRect();
+        const tab = el.querySelector("[data-tab]:has([aria-selected=true])")!.getBoundingClientRect();
+        const labels = [...el.querySelectorAll(".dt-lines")].map(line => line.getBoundingClientRect());
+        return {
+          left:tab.left-strip.left, right:strip.right-tab.right,
+          top:Math.min(...labels.map(label => label.top)) - strip.top,
+          bottom:strip.top + el.clientHeight - Math.max(...labels.map(label => label.bottom)),
+          verticalScrollbar:strip.width - el.clientWidth,
+        };
+      });
+      console.log("Overflow selection", bounds);
+      return bounds.left >= -1 && bounds.right >= -1 && bounds.top >= 0 && bounds.bottom >= 0 &&
+        bounds.verticalScrollbar < 1;
+    };
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.screenshot({path:join(process.env.ARTIFACTS!, "resized-tabs.png"), animations:"disabled"});
+    if (!await fullyVisible()) throw Error("Selected tab clipped after resizing");
+    await page.keyboard.press("Control+Tab");
+    await page.locator(".dt-flow [data-tab]:first-child [aria-selected=true]").waitFor();
+    if (!await fullyVisible()) throw Error("Selected tab clipped on a narrow display");
+    await page.screenshot({path:join(process.env.ARTIFACTS!, "overflow-tabs.png"), animations:"disabled"});
   },
 };
 export default scenario;

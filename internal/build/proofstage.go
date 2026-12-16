@@ -86,7 +86,13 @@ func (r *Runner) readTaskProof(ctx context.Context, view *View, id string) error
 	if !currentProofRun(run, req, view.Task.Build.Stage) {
 		return fmt.Errorf("task proof run %s: %w", id, proof.ErrStale)
 	}
-	return r.assessTaskProof(ctx, view, req, plan)
+	err = r.assessTaskProof(ctx, view, req, plan)
+	if errors.Is(err, proof.ErrOutstanding) && ctx.Err() == nil {
+		// The receiver transaction has already handed the gap to its planner.
+		view.proofWaiting = true
+		return nil
+	}
+	return err
 }
 
 func (r *Runner) assessTaskProof(
@@ -102,6 +108,12 @@ func (r *Runner) assessTaskProof(
 	}
 	if req.Stage == enginehost.TaskBaseline {
 		if _, err := r.proofStages.RequireTaskProof(ctx, req, plan); err != nil {
+			if errors.Is(err, enginehost.ErrBaselineRefused) && ctx.Err() == nil {
+				view.proofFailure = fmt.Sprintf("%s red run %s at %s: %v. "+
+					"retry_task takes a fresh measurement. change_approach can revise the proof. "+
+					"send_back reopens implementation and retains the earlier observations.", req.Task, id, req.Base, err)
+				return nil
+			}
 			return fmt.Errorf("baseline %s: %w", id, err)
 		}
 		return nil
@@ -113,7 +125,9 @@ func (r *Runner) assessTaskProof(
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, proof.ErrUnavailable) || ctx.Err() != nil {
+	if errors.Is(err, proof.ErrOutstanding) || errors.Is(err, proof.ErrMissingProgress) ||
+		errors.Is(err, proof.ErrUnavailable) ||
+		ctx.Err() != nil {
 		return fmt.Errorf("solution %s: %w", id, err)
 	}
 	view.proofFailure = err.Error()

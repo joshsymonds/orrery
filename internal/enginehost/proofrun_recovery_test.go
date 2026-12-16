@@ -419,3 +419,155 @@ func TestRecoveryHistory(t *testing.T) {
 		t.Fatal("repeated identical diagnostics", history)
 	}
 }
+
+func TestBaselineRefusalDelivery(t *testing.T) {
+	t.Parallel()
+	p := newProofReplay()
+	p.auth.Access.Stage.Stage = TaskBaseline
+	driver := runDriver{host: p.host, work: p.work, auth: p.auth}
+	owner := p.work.Owners[0]
+	owner.Receiver.Obligation = "tests"
+	req, err := driver.applicationRequest(owner, p.work.Observations[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &v1.ProofRecord_Applied{Receiver: owner.Receiver, RemainingObligationIds: []string{owner.Obligation.Id}}
+	result := &proof.Record{
+		Id: req.Id + "/applied", RequestId: req.Id, State: proofMissing, Reason: "absent member",
+		Payload: &v1.ProofRecord_Result_{Result: &v1.ProofRecord_Result{
+			Operation: &v1.ProofRecord_Result_Applicability{Applicability: app},
+		}},
+	}
+	p.filed[req.Id] = result
+	// The first delivery still has to let the run settle and review its sibling.
+	driver.work.Completed = nil
+	if err = driver.deliver(t.Context()); err != nil || len(p.filed) != 3 {
+		t.Fatalf("refusal interrupted delivery before completion: %v, records %d", err, len(p.filed))
+	}
+	driver.work.Completed = p.work.Completed
+	var gap *baselineRefusalError
+	if err = driver.deliver(t.Context()); !errors.As(err, &gap) || gap.result != result.Id {
+		t.Fatalf("completed refusal lost: %v", err)
+	}
+	app.Receiver = p.work.Owners[1].Receiver
+	if err = driver.deliver(t.Context()); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("accepted another receiver's refusal: %v", err)
+	}
+	app.Receiver = owner.Receiver
+	app.RemainingObligationIds = []string{"other"}
+	if err = driver.deliver(t.Context()); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("accepted a different obligation: %v", err)
+	}
+}
+
+func TestBaselineRefusalAfterReplacement(t *testing.T) {
+	t.Parallel()
+	activation, err := proof.FreezeActivation(proof.ActivationSpec{
+		Actor: "driver", Authority: "pin", Change: "change", Candidate: "base", Task: "T1", Slot: new(uint32),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := proof.StageKey{Activation: activation, Stage: TaskBaseline}
+	first := &baselineRefusalError{key: key, obligation: "first"}
+	second := &baselineRefusalError{key: key, obligation: "second"}
+	var gaps []*baselineRefusalError
+	if !collectBaselineRefusals(errors.Join(first, second), key, &gaps) {
+		t.Fatal("lost joined refusals")
+	}
+	verdict := &v1.ProofRecord_Verdict{Outcome: proofIntact}
+	rows := []proof.StageProgress{{
+		Key: key, Obligation: "first", Revision: 1, Disposition: proof.Settled,
+		RequestID: "replacement", ApplicationID: "applies", VerdictID: "review",
+		Verdicts: &v1.ProofRecord_Verdicts{Execution: verdict, Assertion: verdict},
+	}}
+	if unresolvedBaseline(gaps, []string{"first"}, rows) != nil ||
+		unresolvedBaseline(gaps, []string{"first", "second"}, rows) != second {
+		t.Fatal("the replacement should settle only its own obligation")
+	}
+	for _, cause := range []error{proof.ErrStale, proof.ErrUnavailable, context.Canceled} {
+		if collectBaselineRefusals(errors.Join(first, cause), key, &gaps) {
+			t.Fatalf("masked %v with a refusal", cause)
+		}
+	}
+}
+
+type receiverReplay struct {
+	*proofReplay
+	progress map[string]proof.StageProgress
+	requests []*proof.Record
+}
+
+func (r *receiverReplay) RecordProofReceiver(ctx context.Context, _ proof.RunAuthority, p proof.StageProgress) error {
+	r.progress[p.Obligation] = p
+	return ctx.Err()
+}
+
+func (r *receiverReplay) Apply(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	app proof.Application,
+) (*proof.Record, proof.Receipt, error) {
+	r.requests = append(r.requests, app.Request)
+	result, receipt, err := r.proofReplay.Apply(ctx, auth, app)
+	if err == nil && app.Request.GetRequest().Receiver.ConsumerId == "no" {
+		result.RequestId = app.Request.Id
+		result.State = proofMissing
+		applied := result.GetResult().GetApplicability()
+		applied.ObservationIds = nil
+		applied.RemainingObligationIds = []string{"no-claim"}
+	}
+	return result, receipt, err
+}
+
+func TestProofReceiverReassess(t *testing.T) {
+	p := newProofReplay()
+	activation, err := proof.FreezeActivation(proof.ActivationSpec{
+		Actor: "session", Authority: "pin", Change: "yes", Task: "T1", Slot: proto.Uint32(0),
+		Candidate: "new-tip", ExecutionBase: "new-tip", AgreementBase: "agreed", TaskStage: TaskBaseline,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.auth.Access.Stage = proof.StageKey{Stage: TaskBaseline, Activation: activation}
+	r := &receiverReplay{proofReplay: p, progress: map[string]proof.StageProgress{}}
+	p.host.Ledger = r
+	p.host.Services.Application = r
+	d := runDriver{host: p.host, auth: p.auth, work: p.work}
+	for _, o := range p.work.Owners {
+		o.Receiver.Obligation = o.Receiver.ConsumerId
+	}
+	owner := p.work.Owners[0]
+	req, err := d.applicationRequest(owner, p.work.Observations[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	prior, _, err := p.Apply(
+		t.Context(),
+		p.auth,
+		proof.Application{Judgment: proof.Judgment{Request: req}, Write: proof.Append{WriteID: req.Id}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prior.State = proofMissing
+	a := prior.GetResult().GetApplicability()
+	a.ObservationIds = nil
+	a.RemainingObligationIds = []string{owner.Obligation.Id}
+	before := proto.CloneOf(prior)
+	for range 2 {
+		if err = p.host.Resume(t.Context(), p.auth); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.requests) != 2 || !proto.Equal(p.filed[req.Id], before) ||
+			r.progress["yes"].Disposition != proof.Settled ||
+			r.progress["no"].Disposition != proof.Outstanding {
+			t.Fatalf("replayed receipt: %d new judgments, progress %+v", len(r.requests), r.progress)
+		}
+	}
+	for _, want := range []string{TaskBaseline, "agreed", "new-tip", prior.Id} {
+		if !strings.Contains(r.requests[0].Reason, want) {
+			t.Errorf("missing %q in %q", want, r.requests[0].Reason)
+		}
+	}
+}

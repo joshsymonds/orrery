@@ -248,8 +248,8 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
           w.selected = inbox.id;
         }
         const tab = newTab(target, all, options.original, w.tabs);
-        const after = w.tabs.findIndex(t => t.id === w.selected) + 1;
-        w.tabs.splice(after, 0, tab);
+        // Selection never determines placement. Only an existing Inbox can change in place.
+        w.tabs.push(tab);
         id = tab.id;
         if (where === "here" || where === "select" || !w.selected) w.selected = id;
       });
@@ -368,7 +368,11 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     edit(win => closeTab(win, id));
   };
   useLayoutEffect(() => {
-    bar.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+    const reveal = () => bar.current?.querySelector('.dt-tab:has([aria-selected="true"])')
+      ?.scrollIntoView?.({inline:"nearest", block:"nearest"});
+    reveal();
+    window.addEventListener("resize", reveal);
+    return () => window.removeEventListener("resize", reveal);
   }, [w.selected, w.pins.join()]);
   useLayoutEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
@@ -462,19 +466,20 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
       win.tabs.splice(target < 0 ? win.tabs.length : target, 0, moving);
     });
   }}>
-    {navigation && <button aria-label="Go back" disabled={!navigation.back} onClick={navigation.back}>←</button>}
-    {navigation && <button aria-label="Go forward" disabled={!navigation.forward} onClick={navigation.forward}>→</button>}
     <div class="dt-pins" role="tablist" aria-label="Pinned tabs">{groups.pinned.map(item)}</div>
     <div class="dt-flow" role="tablist" aria-label="Open tabs">{groups.open.map(item)}</div>
     <button aria-label="New tab" title="New Inbox tab" onClick={() => {
       open("");
       void controls.open({kind:"inbox"}, "here");
     }}><Icon name="plus" /></button>
-    <span class="dt-space" />
-    {!inInbox && waiting.length > 0 && <button class="dt-waiting" aria-label={waitingTitle} title={waitingTitle}
-      aria-expanded={popup === "waiting"} onClick={() => open(popup === "waiting" ? "" : "waiting")}>
-      <Icon name="question" />{waiting.length}<span>waiting for you</span>
-    </button>}
+    <div class="dt-actions">
+      {navigation && <button aria-label="Go back" disabled={!navigation.back} onClick={navigation.back}>←</button>}
+      {navigation && <button aria-label="Go forward" disabled={!navigation.forward} onClick={navigation.forward}>→</button>}
+      {!inInbox && waiting.length > 0 && <button class="dt-waiting" aria-label={waitingTitle} title={waitingTitle}
+        aria-expanded={popup === "waiting"} onClick={() => open(popup === "waiting" ? "" : "waiting")}>
+        <Icon name="question" />{waiting.length}<span>waiting for you</span>
+      </button>}
+    </div>
     <button aria-label="Recently closed" onClick={() => open("recent")}><Icon name="clock" /></button>
     {!!w.tabs.length && <button aria-label="Search open tabs" onClick={() => open("all")}>{w.tabs.length}<Icon name="chevronUp" /></button>}
     <button aria-label="Window menu" onClick={() => open(w.selected ?? "window")}><Icon name="more" /></button>

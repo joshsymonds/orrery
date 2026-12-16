@@ -64,7 +64,7 @@ test("Empty windows show the live Inbox without writing a tab, including after c
   assert.deepEqual(source.recent,win.recent);
 });
 
-test("Plus immediately selects a fresh Inbox, even when another Inbox is open", async t => {
+test("Plus appends a fresh Inbox from any selection without moving other tabs", async t => {
   const dom = installTestDom();
   const root = document.createElement("div");
   document.body.append(root);
@@ -77,16 +77,43 @@ test("Plus immediately selects a fresh Inbox, even when another Inbox is open", 
     await flushBridge();
   });
   const plus = root.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!;
-  for (const index of [1,2]) {
-    await act(async () => { plus.click(); await flushBridge(); });
+  for (const index of [0, 1]) {
+    const before = state.windows[0].tabs.map(tab => tab.id);
+    await act(async () => {
+      root.querySelectorAll<HTMLButtonElement>("[role=tab]")[index].click();
+      await flushBridge();
+      plus.click();
+      await flushBridge();
+    });
     const win = state.windows[0];
-    assert.equal(win.tabs.length,3 + index);
-    assert.equal(win.selected,win.tabs[index].id);
-    assert.deepEqual(win.tabs[index].panes[0].target,{kind:"inbox"});
+    assert.deepEqual(win.tabs.map(tab => tab.id), [...before, win.selected]);
+    assert.deepEqual(win.tabs.at(-1)!.panes[0].target,{kind:"inbox"});
     assert.deepEqual(win.tabs[0],original);
     assertNone(root.querySelector("[data-home] .dt-lines small"));
     assertNone(root.querySelector(".dt-popup"));
   }
+});
+
+test("Background opens keep click order, and duplicates and reopened tabs append", async t => {
+  const {state, bridge, app} = fixture();
+  const controls = connectTabs(bridge, () => {}, assert.fail, () => {});
+  t.after(controls.start());
+  const win = () => state.windows[0];
+  const ids = () => win().tabs.map(tab => tab.id);
+  const original = ids();
+  const first = win().tabs[0];
+  const targets = app.rows.slice(0, 2).map(rowTarget);
+  for (const target of targets) await controls.open(target, "background");
+  assert.deepEqual(ids().slice(0, original.length), original);
+  assert.deepEqual(win().tabs.slice(-2).map(tab => tab.panes[0].target), targets);
+  assert.equal(win().selected, first.id);
+  const before = ids();
+  await controls.open(targets[0], "here", {original:first});
+  assert.deepEqual(ids(), [...before, win().selected]);
+  const duplicate = win().selected;
+  await controls.edit(w => closeTab(w, first.id));
+  await controls.edit(w => reopen(w, first.id));
+  assert.deepEqual(ids(), [...before.slice(1), duplicate, first.id]);
 });
 
 test("DesktopTabs equal titles and copies", async () => {

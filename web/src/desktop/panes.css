@@ -156,10 +156,10 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 .dt-divider::before,.dt-divider::after { content:""; position:absolute; inset:0 5px; background:var(--o-line-firm); }
 .dt-divider::after { inset:calc(50% - 26px) 4px; background:#9999bc; border-radius:4px; }
 .dt-divider:is(:hover,:active)::after { background:#d1baff; }
-.dt-workspace :is(.reader,.inbox-rows,.dt-popup,.dt-flow) {
+.dt-workspace :is(.reader,.inbox-rows,.dt-popup) {
   scrollbar-width:thin; scrollbar-color:transparent transparent;
 }
-.dt-workspace :is(.reader,.inbox-rows,.dt-popup,.dt-flow)[data-scrolling] {
+.dt-workspace :is(.reader,.inbox-rows,.dt-popup)[data-scrolling] {
   scrollbar-color:#abaece91 transparent;
 }
 
