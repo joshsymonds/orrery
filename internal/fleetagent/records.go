@@ -385,11 +385,13 @@ func resendRecord(ctx context.Context, cfg Config, runs *hostRuns, id string) er
 // error, the controller has stored result: the follow of a successful write is told the write is settled, and the Work's
 // started and done files are removed, and then cfg.RecordsRemoved, when it is set, is called with id. Every path that
 // settles a write comes through here, so runs has the write's follow mark raised before its holder forgets the write
-// (see settleRecordedWrite).
+// (see settleRecordedWrite). Once Report returns without error the controller has stored result, so id is acked on runs (see
+// hostRuns.isAcked): a copy of the Work is then answered as already settled. An unsent result acks nothing.
 func sendRecorded(ctx context.Context, cfg Config, runs *hostRuns, id string, result *fleetv1.Result) error {
 	if err := sendResult(ctx, cfg, result); err != nil {
 		return err
 	}
+	runs.ack(id)
 	// A failed Work item is complete, but its write was never acknowledged.
 	// In particular a write sent before Follow attaches comes back under a
 	// new Work id with the same write id. It must still reach the holder.

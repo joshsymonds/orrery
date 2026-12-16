@@ -234,6 +234,162 @@ func TestHostWorkRunEnds(t *testing.T) {
 	})
 }
 
+// answerCounter is a HostWork that signals the id of each work it answers on answered, before it answers the work through the
+// HostWork it wraps. The test counts on answered how many works the host carried out.
+type answerCounter struct {
+	fleetagent.HostWork
+	answered chan string
+}
+
+// Answer signals the id of work on answered, and answers work through the HostWork it wraps.
+func (h answerCounter) Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result {
+	h.answered <- work.GetId()
+	return h.HostWork.Answer(ctx, work)
+}
+
+// requireSettledCopy checks that got is the already-settled answer to a copy of the Work id, which the controller had settled
+// already: it is not ok, its result_code is already exists, it names the build the host runs, and it carries no answer of its
+// own. So it sends nothing of the Result the controller stored.
+func requireSettledCopy(t *testing.T, got *fleetv1.Result, id string) {
+	t.Helper()
+	if got.GetId() != id || got.GetOk() || got.GetAnswer() != nil ||
+		got.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_ALREADY_EXISTS || got.GetBuild() != testBuild {
+		t.Fatalf(
+			"report = %v, want the already-settled Result of work %s: not ok, result_code already exists, no answer",
+			got,
+			id,
+		)
+	}
+}
+
+// TestAckedItemIsNotAnsweredAgain checks what a copy of a host-work item whose Result the controller has stored does. The
+// controller settled the item and ignores a second Result for it, so a copy is answered with a compact already-settled Result,
+// which is not ok and carries no answer of its own: the stored Result is not sent again. The copy is not carried out again, so
+// the item runs once. A copy of an item the node has not acked, under another id, or under a spelling of an acked id that is
+// not canonical, is a different item and is carried out.
+func TestAckedItemIsNotAnsweredAgain(t *testing.T) {
+	t.Parallel()
+	// startAcked runs a Take whose first stream delivers the item h1 and whose second delivers second. It returns the Take's
+	// cancel and its return value, the server, the channel that signals each id whose records are removed, the clock, and the
+	// channel that signals each id the host carries out (see answerCounter).
+	startAcked := func(t *testing.T, second []*fleetv1.Work) (
+		context.CancelFunc, <-chan error, *takeServer, <-chan string, *fakeClock, <-chan string,
+	) {
+		t.Helper()
+		quick := &fleetv1.Work{Id: "h1", Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
+		server := &takeServer{streams: make(chan takeStream, 2), reports: make(chan *fleetv1.ReportRequest, 16)}
+		server.streams <- takeStream{works: []*fleetv1.Work{quick}}
+		server.streams <- takeStream{works: second, hold: true}
+		removed := make(chan string, 16)
+		answered := make(chan string, 16)
+		clock := newFakeClock()
+		cfg := fleetagent.Config{
+			Host:     testHost,
+			Fleet:    newTakeClient(t, server),
+			Build:    testBuild,
+			StateDir: t.TempDir(),
+			Clock:    clock,
+			HostWork: answerCounter{
+				HostWork: endingHostWork{ended: make(chan string, 1)}, answered: answered,
+			},
+			RecordsRemoved: func(id string) { removed <- id },
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- fleetagent.Take(ctx, cfg) }()
+		return cancel, done, server, removed, clock, answered
+	}
+	t.Run("repeated_copies_are_answered_settled", func(t *testing.T) {
+		t.Parallel()
+		quick := &fleetv1.Work{Id: "h1", Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
+		probe := &fleetv1.Work{Id: "h3", Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
+		cancel, done, server, removed, clock, answered := startAcked(t, []*fleetv1.Work{quick, quick, probe})
+		defer cancel()
+		if got := (<-server.reports).GetResult(); !proto.Equal(got, hostWorkResult("h1")) {
+			t.Fatalf("first report = %v, want the Result of work h1", got)
+		}
+		// The records of h1 are removed once its Result is stored, so the copies below follow the stored Result.
+		if id := <-removed; id != "h1" {
+			t.Fatalf("records removed for %s, want h1", id)
+		}
+		// The reconnect delivers two copies of h1, then h3. Each copy is answered already settled, and h3 is then reported.
+		(<-clock.waits).ch <- time.Time{}
+		requireSettledCopy(t, (<-server.reports).GetResult(), "h1")
+		requireSettledCopy(t, (<-server.reports).GetResult(), "h1")
+		if got := (<-server.reports).GetResult(); !proto.Equal(got, hostWorkResult("h3")) {
+			t.Fatalf("report after the copies of h1 = %v, want the Result of h3", got)
+		}
+		// h1 was carried out once, before the copies, and h3 once: a copy of h1 runs nothing.
+		if n := len(answered); n != 2 {
+			t.Fatalf("the host carried out %d works, want 2: h1 once and h3 once", n)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatalf("Take: %v", err)
+		}
+	})
+	t.Run("repeated_copies_of_acked_cancel_are_answered_settled", func(t *testing.T) {
+		t.Parallel()
+		cancelWork := &fleetv1.Work{Id: "h2", Kind: &fleetv1.Work_Cancel{Cancel: &fleetv1.Cancel{Work: "h1"}}}
+		probe := &fleetv1.Work{Id: "h3", Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
+		cancel, done, server, removed, clock, answered := startAcked(t, []*fleetv1.Work{cancelWork, cancelWork, probe})
+		defer cancel()
+		if got := (<-server.reports).GetResult(); !proto.Equal(got, hostWorkResult("h1")) {
+			t.Fatalf("first report = %v, want the Result of work h1", got)
+		}
+		if id := <-removed; id != "h1" {
+			t.Fatalf("records removed for %s, want h1", id)
+		}
+		(<-clock.waits).ch <- time.Time{}
+		// The cancel of h1 is answered ok once. Its copy is answered already settled, and not canceled h1 again: then h3.
+		if got := (<-server.reports).GetResult(); got.GetId() != "h2" || !got.GetOk() {
+			t.Fatalf("report after the cancel = %v, want the ok Result of the cancel h2", got)
+		}
+		requireSettledCopy(t, (<-server.reports).GetResult(), "h2")
+		if got := (<-server.reports).GetResult(); !proto.Equal(got, hostWorkResult("h3")) {
+			t.Fatalf("report after the copy of h2 = %v, want the Result of h3", got)
+		}
+		if n := len(answered); n != 2 {
+			t.Fatalf("the host carried out %d works, want 2: h1 once and h3 once", n)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatalf("Take: %v", err)
+		}
+	})
+	t.Run("noncanonical_and_unseen_ids_are_carried_out", func(t *testing.T) {
+		t.Parallel()
+		// h01 spells the number of the acked h1 without canonical digits, so it is another item. h9 was never seen.
+		spelled := &fleetv1.Work{Id: "h01", Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
+		unseen := &fleetv1.Work{Id: "h9", Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
+		cancel, done, server, removed, clock, _ := startAcked(t, []*fleetv1.Work{spelled, unseen})
+		defer cancel()
+		if got := (<-server.reports).GetResult(); !proto.Equal(got, hostWorkResult("h1")) {
+			t.Fatalf("first report = %v, want the Result of work h1", got)
+		}
+		if id := <-removed; id != "h1" {
+			t.Fatalf("records removed for %s, want h1", id)
+		}
+		(<-clock.waits).ch <- time.Time{}
+		// The two items run on their own goroutines, so their reports may come in either order.
+		got := map[string]bool{}
+		for range 2 {
+			r := (<-server.reports).GetResult()
+			if !r.GetOk() {
+				t.Fatalf("report = %v, want the ok Result of its item", r)
+			}
+			got[r.GetId()] = true
+		}
+		if !got["h01"] || !got["h9"] {
+			t.Fatalf("reports for %v, want h01 and h9 each carried out once", got)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatalf("Take: %v", err)
+		}
+	})
+}
+
 // appliedWrites is the HostWork of the write-copy test. Its Answer of a write records the write's id on applied, which is how the
 // test counts the applications of a write, and answers the write ok. Follow and SettleWrite are not used here, so the embedded nil
 // HostWork supplies them.

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 const decisionSuffix = "/decision"
@@ -52,6 +54,12 @@ func (h *ProofCoordinator) Detach(
 				Relation: "detached",
 			},
 		}
+		// The last receiver retires the run, so a retained attempt is cleaned before that commit.
+		if len(driver.work.Owners) == 1 {
+			if cleanErr := driver.cleanBefore(ctx, "detach", driver.reports()); cleanErr != nil {
+				return cleanErr
+			}
+		}
 		event, eventErr := driver.event(ctx, rec)
 		if eventErr != nil {
 			return eventErr
@@ -69,6 +77,79 @@ func (h *ProofCoordinator) Detach(
 		return nil
 	}
 	return proof.ErrForbidden
+}
+
+// retireUnstartable detaches the one reserved membership that the reviewed project cannot start. Only the typed
+// missing-expectation refusal qualifies, and only when unstartable confirms it. The detach is the ordinary fenced
+// Detach, so it is audited. Any other start failure is returned as it was.
+func (driver *runDriver) retireUnstartable(ctx context.Context, startErr error) error {
+	if !errors.Is(startErr, errExpectedMemberMissing) || !errors.Is(startErr, proof.ErrInvalid) {
+		return startErr
+	}
+	consumer, ok, err := driver.unstartable(ctx)
+	if err != nil {
+		return errors.Join(startErr, err)
+	}
+	if !ok {
+		return startErr
+	}
+	if detachErr := driver.host.Detach(ctx, driver.auth, driver.work.Fence, consumer); detachErr != nil {
+		return errors.Join(startErr, fmt.Errorf("retire unstartable member: %w", detachErr))
+	}
+	return nil
+}
+
+// proofPlacementReader is the store's checkpoint lookup. The coordinator needs it to confirm that nothing was placed.
+type proofPlacementReader interface {
+	SavedPlacement(context.Context, proof.Fence) (ProofPlacement, error)
+}
+
+// unstartable reports the consumer of a sole-owner, one-member run that was never started and whose measured manifest
+// excludes that member's reader, and whose store shows no placement. A store that cannot show its placement fails
+// closed.
+func (driver *runDriver) unstartable(ctx context.Context) (*v1.ProofRecord_Consumer, bool, error) {
+	owner, ok := driver.unstartableOwner()
+	if !ok {
+		return nil, false, nil
+	}
+	reader, ok := driver.host.Services.Ownership.(proofPlacementReader)
+	if !ok {
+		return nil, false, nil
+	}
+	saved, err := reader.SavedPlacement(ctx, driver.work.Fence)
+	if err != nil {
+		return nil, false, fmt.Errorf("read placement: %w", err)
+	}
+	if !reflect.ValueOf(saved).IsZero() {
+		return nil, false, nil
+	}
+	return owner.Receiver, true, nil
+}
+
+// unstartableOwner returns the owner of a reserved task-gate or take_main run with one owner for one member, when the
+// measured manifest excludes that member's reader.
+func (driver *runDriver) unstartableOwner() (proof.Ownership, bool) {
+	work := driver.work
+	stage := driver.auth.Access.Stage.Stage
+	if (stage != TaskGate && stage != store.TakeMainKind) || !neverStarted(work) || len(work.Owners) != 1 {
+		return proof.Ownership{}, false
+	}
+	owner := work.Owners[0]
+	if len(owner.Members) != 1 || owner.Receiver == nil || work.Source.Inputs.Actual == nil {
+		return proof.Ownership{}, false
+	}
+	member := owner.Members[0]
+	if !slices.Equal(work.Source.Execution.GetMembers(), []string{member}) ||
+		!proof.ExcludesReader(work.Source.Inputs.Actual, owner.Receiver, member) {
+		return proof.Ownership{}, false
+	}
+	return owner, true
+}
+
+// neverStarted reports a run that was reserved and never submitted, attempted, completed or observed.
+func neverStarted(work proof.RunWork) bool {
+	return work.State == "reserved" && work.Attempt == nil && work.PriorAttemptID == "" &&
+		work.Completed == nil && len(work.Observations) == 0
 }
 
 func (driver *runDriver) decide(
@@ -108,14 +189,12 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 		ObservationIds: driver.reports(),
 		Interruption:   cause,
 	}
-	id := "recover-" + signalIdentity(work.Source.RequestID, work.State, cause, fmt.Sprint(rec.ObservationIds))
 	req := driver.record(
-		id,
+		recoveryIdentity(work, cause, rec.ObservationIds),
 		proofPriority+fmt.Sprintf(
-			"Choose resume, lost, cancel or replace. Unresolved members %q. Preserve retained evidence and explain uncertainty. %s",
+			"Choose resume, lost, cancel or replace. Unresolved members %q. Preserve retained evidence and explain uncertainty. ",
 			work.Remaining,
-			recoveryHistory(work),
-		),
+		)+priorJudgment(work)+recoveryHistory(work),
 		work.Source.Inputs.Receiver,
 	)
 	req.Payload = &v1.ProofRecord_Request_{
@@ -125,6 +204,9 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 		},
 	}
 	cites := slices.Clone(work.Observations)
+	if work.Judgment != nil {
+		cites = append(cites, work.Judgment)
+	}
 	for _, owner := range work.Owners {
 		cites = append(cites, owner.Request, owner.Obligation, owner.Expectation)
 	}
@@ -135,6 +217,9 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 	action := choice.GetDecision().GetRecovery()
 	if action.GetPriorAttemptId() != rec.AttemptId || action.ExpectedGeneration != rec.Generation {
 		return proof.ErrStale
+	}
+	if cleanErr := driver.cleanBefore(ctx, action.Action, rec.ObservationIds); cleanErr != nil {
+		return cleanErr
 	}
 	result := driver.result(choice)
 	result.GetResult().Operation = &v1.ProofRecord_Result_Recovery{
@@ -172,12 +257,24 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 			action.Instructions,
 			proof.ErrUnavailable,
 		)
-	case "resume":
+	case recoveryResume:
 		driver.work = updated
 		return driver.observe(ctx)
 	default:
 		return nil
 	}
+}
+
+// cleanBefore cleans a retained observation before an action other than resume retires the attempt. Resume keeps the
+// checkout in use. If cleanup fails, the action is not committed, and the planner judges again on the next pass.
+func (driver *runDriver) cleanBefore(ctx context.Context, action string, observed []string) error {
+	if action == recoveryResume || len(observed) == 0 {
+		return nil
+	}
+	if err := driver.clean(ctx); err != nil {
+		return fmt.Errorf("clean proof before %s: %w", action, err)
+	}
+	return nil
 }
 
 func (driver *runDriver) deliver(ctx context.Context) error {
@@ -512,6 +609,32 @@ func (driver *runDriver) reviewDecision(
 		},
 	}
 	return choice, nil
+}
+
+// recoveryIdentity names one judgment. The first judgment on an attempt keeps the identity it always had. A judgment
+// after a committed resume or lost names that judgment, so the same cause, state and observations file as a new
+// request instead of colliding with the earlier one. The earlier ledger is never rewritten.
+func recoveryIdentity(work proof.RunWork, cause string, observed []string) string {
+	parts := []string{work.Source.RequestID, work.State, cause, fmt.Sprint(observed)}
+	if work.Judgment != nil {
+		parts = append(parts, work.Judgment.Id)
+	}
+	return "recover-" + signalIdentity(parts...)
+}
+
+// priorJudgment tells the model what it committed earlier on this attempt, in its own words. Nothing is added when no
+// judgment has been committed, so a first judgment's request is unchanged.
+func priorJudgment(work proof.RunWork) string {
+	prior := work.Judgment
+	if prior == nil {
+		return ""
+	}
+	return fmt.Sprintf(
+		"Earlier judgment %s on this attempt committed %s: %s ",
+		prior.Id,
+		prior.GetDecision().GetRecovery().GetAction(),
+		prior.Reason,
+	)
 }
 
 // Keep recovery local to this run. Observation IDs in the recovery operation

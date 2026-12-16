@@ -64,6 +64,8 @@ func (c controlServer) Start(
 	ctx context.Context,
 	req *connect.Request[orreryv1.StartRequest],
 ) (*connect.Response[orreryv1.StartResponse], error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
 	dir, dirErr := c.startDir(ctx, req.Msg.GetHost(), req.Msg.GetDir())
 	if dirErr != nil {
 		return nil, dirErr
@@ -95,8 +97,8 @@ func (c controlServer) Start(
 // home as resolveSessionDir does. A host that one of hosts.toml names checks dir as one check_folder Work of that host,
 // which the Hosts service carries out on the host: an ok Result answers the folder the host resolved, and a failed
 // Result answers invalid_argument. A refused call answers unavailable with the refusal's message, which names the host
-// and when it was last heard, and nothing is started. The call is bounded by the Hosts service's own call timeout, not
-// by the control timeout, so that a host that does not answer is refused with when it was last heard. A host that no
+// and when it was last heard, and nothing is started. The check shares the Start deadline with the forward.
+// A host that no
 // hosts.toml host names answers invalid_argument, and a nil fleet answers unavailable for a host that one names.
 func (c controlServer) startDir(ctx context.Context, host, dir string) (string, error) {
 	if host == "" || host == c.controller {
@@ -113,6 +115,9 @@ func (c controlServer) startDir(ctx context.Context, host, dir string) (string, 
 		Work: &fleetv1.Work{Kind: &fleetv1.Work_CheckFolder{CheckFolder: &fleetv1.CheckFolder{Dir: dir}}},
 	}))
 	if err != nil {
+		if connect.CodeOf(err) == connect.CodeDeadlineExceeded || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", listError(connect.CodeDeadlineExceeded, controlTimedOut)
+		}
 		return "", callRefused(host, err)
 	}
 	result := resp.Msg.GetResult()

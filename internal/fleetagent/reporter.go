@@ -257,11 +257,14 @@ func (r *reporter) buildHeartbeat(ctx context.Context) (*fleetv1.Heartbeat, erro
 	if err != nil {
 		return nil, err
 	}
-	folders, roots := r.cfg.Folders()
+	list := r.cfg.Folders
+	if list == nil {
+		list = node.FoldersUnder
+	}
 	return &fleetv1.Heartbeat{
 		Panes:         r.hostPanes(ctx, listed),
-		Folders:       folders,
-		Roots:         roots,
+		Folders:       list(r.cfg.Roots),
+		Roots:         r.cfg.Roots,
 		Build:         r.cfg.Build,
 		Protocol:      fleetctl.ProtocolVersion,
 		FleetFeatures: r.cfg.features(ctx),

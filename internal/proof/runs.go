@@ -96,6 +96,9 @@ type RunWork struct {
 	Attempt      *v1.ProofRecord_Attempt
 	Owners       []Ownership
 	Observations []*Record
+	// Judgment is the committed recovery decision (resume or lost) that the latest such judgment on this generation
+	// filed, nil when there is none. Its identity is the predecessor of the next judgment.
+	Judgment *Record
 }
 
 // Coordinator schedules independent sets and reconciles live work after restart.
@@ -136,6 +139,10 @@ type OwnershipStore interface {
 type PhysicalExecutor interface {
 	Launch(context.Context, RunAuthority, RunWork) (*v1.ProofRecord_Attempt, error)
 	Observe(context.Context, RunAuthority, RunWork, func(*Record) error) (*v1.ProofRecord_Executed, error)
+	// Clean removes the physical holder and checkout of an attempt whose observation is retained. It never runs the
+	// command. A failure leaves the cleanup owed, and a later Clean retries it. A finished cleanup is recorded, so a
+	// repeat does no I/O.
+	Clean(context.Context, RunAuthority, RunWork) error
 }
 
 // Judgment supplies an R1 request and the exact authorized records it cites.
@@ -261,6 +268,11 @@ func (UnavailableRuns) Observe(
 	func(*Record) error,
 ) (*v1.ProofRecord_Executed, error) {
 	return nil, ErrUnavailable
+}
+
+// Clean removes nothing.
+func (UnavailableRuns) Clean(context.Context, RunAuthority, RunWork) error {
+	return ErrUnavailable
 }
 
 var _ Responder = UnavailableRuns{}

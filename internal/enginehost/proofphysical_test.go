@@ -4,14 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
@@ -40,6 +45,36 @@ type physicalFixture struct {
 	partial   bool
 	spec      ProofCheck
 	kept      map[string]store.EvidenceCapture
+	clearFail atomic.Int32
+	clears    atomic.Int32
+	checks    atomic.Int32
+}
+
+// Clear refuses clearFail times, leaving the holder in place, and then clears for real.
+func (f *physicalFixture) Clear(ctx context.Context, dir string) error {
+	f.clears.Add(1)
+	if f.clearFail.Add(-1) >= 0 {
+		return errors.New("clear refused")
+	}
+	return f.managedHost.Host.Clear(ctx, dir)
+}
+
+// SavedPlacement returns the checkpoint kept for a fence, as the store returns it.
+func (f *physicalFixture) SavedPlacement(_ context.Context, key proof.Fence) (ProofPlacement, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.saved[key], nil
+}
+
+// MarkCleaned replaces the checkpoint only when it is still the one the cleanup started from.
+func (f *physicalFixture) MarkCleaned(_ context.Context, key proof.Fence, prev, next ProofPlacement) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.saved[key].Fence.AttemptID != prev.Fence.AttemptID || f.saved[key].Cleaned {
+		return proof.ErrStale
+	}
+	f.saved[key] = next
+	return nil
 }
 
 func (f *physicalFixture) Epic(context.Context, string) (store.ChangeRow, error) {
@@ -67,6 +102,7 @@ func (f *physicalFixture) ProofCheck(
 	_ proof.RunAuthority,
 	w proof.RunWork,
 ) (ProofCheck, ProofPlacement, error) {
+	f.checks.Add(1)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	spec := f.spec
@@ -200,6 +236,8 @@ func TestProofPhysicalChecks(t *testing.T) {
 	t.Run("partial_report", physicalPartial)
 	t.Run("stale_attempt", physicalStale)
 	t.Run("selected_subset", physicalSubset)
+	t.Run("cleanup_retry", physicalCleanup)
+	t.Run("cleanup_live", physicalCleanupLive)
 }
 
 func physicalPair(t *testing.T) ([]hostexec.Launch, []physicalResult) {
@@ -415,6 +453,77 @@ func physicalSubset(t *testing.T) {
 	t.Logf("selected two, observed %v in %s", obs.Coverage.Members, launch.Dir)
 }
 
+// A holder clear refused after retention does not fail the observation: Observe returns the report and keeps the checkout
+// for Clean. Clean finishes the cleanup from the checkpoint, without the recipe, and records it. A repeat does no I/O and
+// launches nothing.
+func physicalCleanup(t *testing.T) {
+	f := newPhysicalFixture(t)
+	w := f.work("cleanup")
+	f.clearFail.Store(1)
+	var r physicalResult
+	f.port.judge(t, func() error { r = f.execute(t.Context(), w); return nil }, 0)
+	saved := f.saved[w.Fence]
+	if r.err != nil || r.record == nil || f.calls.Load() != 1 {
+		t.Fatalf(
+			"retained observation failed: err=%v record=%t calls=%d",
+			r.err,
+			r.record != nil,
+			f.calls.Load(),
+		)
+	}
+	if _, err := os.Stat(saved.Directory); err != nil {
+		t.Fatal("observe removed the checkout before Clean", err)
+	}
+	w.Attempt = saved.Initial
+	f.checks.Store(0)
+	if err := f.executor.Clean(t.Context(), f.auth, w); err == nil {
+		t.Fatal("refused clear reported as cleaned")
+	}
+	if _, err := os.Stat(saved.Directory); err != nil || f.saved[w.Fence].Cleaned {
+		t.Fatal("refused clear removed the checkout or was recorded as cleaned", err)
+	}
+	if err := f.executor.Clean(t.Context(), f.auth, w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(saved.Directory); !errors.Is(err, fs.ErrNotExist) || !f.saved[w.Fence].Cleaned {
+		t.Fatal("checkout survived cleanup", err)
+	}
+	clears := f.clears.Load()
+	if err := f.executor.Clean(t.Context(), f.auth, w); err != nil || f.clears.Load() != clears {
+		t.Fatal("repeat cleanup after success did I/O", err, f.clears.Load()-clears)
+	}
+	if f.calls.Load() != 1 || f.checks.Load() != 0 {
+		t.Fatalf("cleanup launched or reran the recipe: launches=%d recipe=%d", f.calls.Load(), f.checks.Load())
+	}
+	t.Logf("cleanup retried after refused clear; launches=%d clears=%d", f.calls.Load(), f.clears.Load())
+}
+
+// Clean refuses an attempt whose holder is still running, and the command it runs is left alone.
+func physicalCleanupLive(t *testing.T) {
+	f := newPhysicalFixture(t)
+	f.release = make(chan struct{})
+	w := f.work("live")
+	f.port.judge(t, func() error {
+		attempt, err := f.executor.Launch(t.Context(), f.auth, w)
+		w.Attempt = attempt
+		return err
+	}, 0)
+	<-f.started
+	if err := f.executor.Clean(t.Context(), f.auth, w); !errors.Is(err, proof.ErrConflict) || f.clears.Load() != 0 {
+		t.Fatal("running attempt was cleaned", err, f.clears.Load())
+	}
+	close(f.release)
+	var r physicalResult
+	r.end, r.err = f.executor.Observe(t.Context(), f.auth, w, func(o *proof.Record) error { r.record = o; return nil })
+	if r.err != nil || r.record == nil {
+		t.Fatal("observation after refused cleanup failed", r.err)
+	}
+	if err := f.executor.Clean(t.Context(), f.auth, w); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("live attempt refused with %v and cleaned after it ended", proof.ErrConflict)
+}
+
 func (f *physicalFixture) RecoverableRun(
 	ctx context.Context,
 	auth proof.RunAuthority,
@@ -430,4 +539,103 @@ func (f *physicalFixture) RecoverableRun(
 		}
 	}
 	return proof.RunWork{}, proof.ErrStale
+}
+
+// observedAckMax is the longest a host took to acknowledge a gate clear in the live evidence: 42 s, and 24.3 s on average,
+// over 24 clears that were each taken at once.
+const observedAckMax = 42 * time.Second
+
+// clearHost is the host of the holder-clear tests. Clear runs clear, which a test shapes, and Git records that the checkout's
+// removal began. Every other method of hostexec.Host panics through the nil embedded interface.
+type clearHost struct {
+	hostexec.Host
+	clear   func(context.Context) error
+	removed bool
+}
+
+func (h *clearHost) Clear(ctx context.Context, _ string) error {
+	return h.clear(ctx)
+}
+
+func (h *clearHost) Git(context.Context, hostexec.GitCall) ([]byte, error) {
+	h.removed = true
+	return nil, nil
+}
+
+// clearCleanup is the cleanup of a holder, with no exchange, on h.
+func clearCleanup(h *clearHost) proofCleanup {
+	return proofCleanup{host: h, turns: newCaptureTurns(), repo: "repo", root: "root", holder: "holder"}
+}
+
+// TestProofCleanupClearIsBoundedByOfflineAfter: the clear of a holder waits no longer than fleetctl.OfflineAfter, the silence
+// after which a host counts as offline. A host that never answers is cut there, and the checkout is kept.
+func TestProofCleanupClearIsBoundedByOfflineAfter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var deadline time.Time
+		h := &clearHost{clear: func(ctx context.Context) error {
+			deadline, _ = ctx.Deadline()
+			<-ctx.Done()
+			return ctx.Err()
+		}}
+		start := time.Now()
+		err := clearCleanup(h).run(t.Context())
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("silent host's clear returned %v, want %v", err, context.DeadlineExceeded)
+		}
+		if got := deadline.Sub(start); got != fleetctl.OfflineAfter {
+			t.Fatalf("clear bounded by %v, want fleetctl.OfflineAfter %v", got, fleetctl.OfflineAfter)
+		}
+		if h.removed {
+			t.Fatal("checkout removed although its holder was never cleared")
+		}
+	})
+}
+
+// TestProofCleanupClearWaitsForAckPastTheClearTimeout: a host that acknowledges a clear after the 10 s clearTimeout still
+// confirms the cleanup, since the clear is bounded by fleetctl.OfflineAfter, past the 42 s the live evidence took.
+func TestProofCleanupClearWaitsForAckPastTheClearTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &clearHost{clear: func(ctx context.Context) error {
+			ack := time.NewTimer(observedAckMax)
+			defer ack.Stop()
+			select {
+			case <-ack.C:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}}
+		if err := clearCleanup(h).run(t.Context()); err != nil {
+			t.Fatalf("late acknowledgement failed the cleanup: %v", err)
+		}
+		if !h.removed {
+			t.Fatal("checkout not removed after its holder's clear was acknowledged")
+		}
+	})
+}
+
+// TestProofCleanupClearFollowsTheCallersCancel: when the caller cancels while the clear waits for the host, the clear ends
+// with the caller's cancellation at that moment, not with the bound, and the checkout is not removed.
+func TestProofCleanupClearFollowsTheCallersCancel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &clearHost{clear: func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		stop := time.AfterFunc(time.Second, cancel)
+		defer stop.Stop()
+		start := time.Now()
+		err := clearCleanup(h).run(ctx)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled cleanup returned %v, want %v", err, context.Canceled)
+		}
+		if got := time.Since(start); got != time.Second {
+			t.Fatalf("clear ended after %v, want at the caller's cancel after %v", got, time.Second)
+		}
+		if h.removed {
+			t.Fatal("checkout removed after its clear was cancelled")
+		}
+	})
 }

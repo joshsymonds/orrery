@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -34,6 +35,9 @@ type batchFixture struct {
 	events, profile, total  string
 	calls                   [][]string
 	dir, sockets            string
+	holders                 []string
+	holderMode              fs.FileMode
+	holderErr               error
 	fail, leak, emptyBudget bool
 }
 
@@ -87,6 +91,7 @@ func (fx *batchFixture) execute(_ context.Context, cmd Command) error {
 				fx.sockets = path
 			}
 		}
+		fx.recordHolders(cmd.Env)
 		if err := fx.outputs(cmd); err != nil {
 			return err
 		}
@@ -98,6 +103,32 @@ func (fx *batchFixture) execute(_ context.Context, cmd Command) error {
 	default:
 		return fmt.Errorf("unexpected argv %v", args)
 	}
+}
+
+// recordHolders keeps every holder directory a go test call was given, and
+// whether it existed as a private directory when the call ran.
+func (fx *batchFixture) recordHolders(env []string) {
+	for _, dir := range envValues(env, "ORRERY_TEST_HOLDER_DIR") {
+		fx.holders = append(fx.holders, dir)
+		info, err := os.Stat(dir)
+		if err == nil && !info.IsDir() {
+			err = errors.New("not a directory")
+		}
+		fx.holderErr = err
+		if err == nil {
+			fx.holderMode = info.Mode().Perm()
+		}
+	}
+}
+
+func envValues(env []string, key string) []string {
+	var values []string
+	for _, item := range env {
+		if value, ok := strings.CutPrefix(item, key+"="); ok {
+			values = append(values, value)
+		}
+	}
+	return values
 }
 
 func (fx *batchFixture) outputs(cmd Command) error {
@@ -348,6 +379,53 @@ func testGoBudget(t *testing.T) {
 	}
 	fx.emptyBudget = true
 	wantGo(t, fx.run(t), "selected-budget", goMissing)
+}
+
+// A batch run gives each go test call one private holder build directory,
+// shared by the packages of the run. The directory is removed when the run
+// ends, even after a failure, and a value the parent environment carries is
+// never the one the tests receive.
+func TestGoBatchHolderDirectory(t *testing.T) {
+	inherited := t.TempDir()
+	t.Setenv("ORRERY_TEST_HOLDER_DIR", inherited)
+	for _, tc := range []struct{ recipe, id string }{
+		{"go-selected", "selected-race"},
+		{goWhole, "whole-race"},
+		{goScans, hostScan},
+	} {
+		t.Run(tc.recipe, func(t *testing.T) {
+			fx := newBatchFixture(t, tc.recipe, tc.id)
+			wantGo(t, fx.run(t), tc.id, goOK)
+			if len(fx.holders) == 0 {
+				t.Fatal("go test ran without ORRERY_TEST_HOLDER_DIR")
+			}
+			dir := fx.holders[0]
+			for _, got := range fx.holders {
+				if got != dir {
+					t.Fatalf("packages of one run got different holder directories: %v", fx.holders)
+				}
+			}
+			if dir == inherited || filepath.Dir(dir) != goScratch {
+				t.Fatalf("holder directory %q is inherited or outside %s", dir, goScratch)
+			}
+			if fx.holderErr != nil || fx.holderMode != fs.FileMode(0o700) {
+				t.Fatalf("holder directory during the run: mode %v, %v", fx.holderMode, fx.holderErr)
+			}
+			if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("holder directory left after the run: %v", err)
+			}
+
+			fx.holders = nil
+			fx.fail = true
+			wantGo(t, fx.run(t), tc.id, goFailed)
+			if len(fx.holders) == 0 || fx.holders[0] == dir {
+				t.Fatalf("failed run reused holder directory %v", fx.holders)
+			}
+			if _, err := os.Stat(fx.holders[0]); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("holder directory left after a failed run: %v", err)
+			}
+		})
+	}
 }
 
 func TestRequiredGoWitness(t *testing.T) {

@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -69,7 +70,7 @@ func (p *stageProbe) Start(_ context.Context, start StepStart) (string, error) {
 	case strings.Contains(start.Prompt, "literal observed"):
 		p.answer = `{"status":"done","reason":"conflicting reports","execution":"FAILED","assertion":"CONTRADICTORY","executionReason":"exit 1","assertionReason":"unclear","recovery":"rerun this member","observed":"count=1","relevant":true,"unweakened":true,"resolved":false,"testOnly":true,"uncertainties":[]}`
 	case strings.Contains(start.Prompt, "Compare both exact manifests"):
-		p.answer = `{"status":"done","reason":"matching sources","action":"SUCCEEDED","basis":"same measured inputs","uncertainties":[]}`
+		p.answer = `{"status":"done","reason":"matching sources","action":"SUCCEEDED","basis":"same measured inputs"}`
 	case strings.Contains(start.Prompt, "recover-"):
 		p.answer = `{"status":"done","reason":"retain measured member","action":"replace","uncertainties":[]}`
 	case strings.Contains(start.Prompt, "/review"):
@@ -245,4 +246,225 @@ func TestProofStageDecisions(t *testing.T) {
 			t.Fatal(reply, err)
 		}
 	})
+}
+
+// A verifier put a caveat about host placement in uncertainties while ruling
+// SUCCEEDED. CheckDecision must reject that combination. Catch it while the
+// verifier can still correct its answer, before the proof driver loses a turn.
+func TestApplicabilityReturnContract(t *testing.T) {
+	req := &proof.Record{Payload: &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
+		Operation: &v1.ProofRecord_Request_Applicability{Applicability: new(v1.ProofRecord_Applicability)},
+	}}}
+	schema, err := proofSchema("action basis", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Uncertainties = []string{"missing witness"}
+	gapped, err := proofSchema("action basis", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		answer string
+		want   bool
+	}{
+		{"contradictory success", `{"status":"done","action":"SUCCEEDED","basis":"same inputs","reason":"applies","uncertainties":["different host"]}`, false},
+		{"unknown action", `{"status":"done","action":"OK","basis":"same inputs","reason":"applies"}`, false},
+		{"explained success", `{"status":"done","action":"SUCCEEDED","basis":"same inputs","reason":"different host has no bearing on this clock test"}`, true},
+		{"outstanding", `{"status":"done","action":"MISSING","basis":"different inputs","reason":"host matters for this test"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateReturn(schema, []byte(tc.answer)); (err == nil) != tc.want {
+				t.Fatalf("want accepted=%t, got %v", tc.want, err)
+			}
+			if err := validateReturn(gapped, []byte(tc.answer)); (err == nil) != (tc.name == "outstanding") {
+				t.Fatalf("request with unresolved gap: %v", err)
+			}
+		})
+	}
+}
+
+// TestSelectionJudgePromptFollowsPages drives a selection judgment through the real stage driver and checks that the
+// prompt tells the judge how to follow the index and history pages it embeds: the page size, the context sections and
+// the continuation.
+func TestSelectionJudgePromptFollowsPages(t *testing.T) {
+	replay := newProofReplay()
+	probe := &inventoryProbe{
+		stageProbe: &stageProbe{offers: map[string]proof.RunAuthority{}},
+		answerJSON: `{"status":"done","reason":"reviewed inventory","uncertainties":[],"choices":[{"index":2,"action":"run","reason":"second reason","uncertainties":[],"basis":"","observation":""},{"index":1,"action":"run","reason":"first reason","uncertainties":[],"basis":"","observation":""}]}`,
+	}
+	replay.host.Services.Model = ProofModel{
+		Steps:  probe,
+		Reader: probe,
+		Access: replay.auth.Access,
+		Start:  StepStart{Epic: "yes", Caller: store.EpicCaller{Session: "session"}},
+	}
+	activation, err := proof.FreezeActivation(
+		proof.ActivationSpec{Actor: "session", Authority: "pin", Change: "yes", Node: "sync", Candidate: "tip"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := proof.StageKey{Activation: activation, Stage: "sync"}
+	in := StageInventory{
+		Binding: proof.StageBinding{Stage: key.Stage, Scope: proof.Scope{Phases: []string{"green"}}},
+		Members: []StageMember{stageFixture("first", replay), stageFixture("second", replay)},
+	}
+	driver := ProofStageDriver{Runs: replay.host, Scheduler: probe}
+	if _, err = driver.Drive(t.Context(), replay.auth, key, in); err != nil || len(probe.prompts) != 1 {
+		t.Fatalf("want one selection judgment: prompts=%d err=%v", len(probe.prompts), err)
+	}
+	for _, want := range []string{"pageSize=5", "context=history page below", "continuation"} {
+		if !strings.Contains(probe.prompts[0], want) {
+			t.Fatalf("selection judge prompt lacks %q to follow its embedded pages: %s", want, probe.prompts[0])
+		}
+	}
+}
+
+// selectionRequest is a selection request carrying one obligation, the shape DecideSelections judges.
+func selectionRequest(id string) proof.Judgment {
+	return proof.Judgment{Request: &proof.Record{
+		Id: id,
+		Payload: &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
+			Operation: &v1.ProofRecord_Request_Selection{Selection: &v1.ProofRecord_Selection{
+				ObligationIds: []string{"ob-" + id},
+			}},
+		}},
+	}}
+}
+
+// TestSelectionChoicesSchemaHasNoBatchUncertainties checks that a choices answer asks for doubts on each row only. A
+// batch-level uncertainties field would spread one row's doubt to every selection, so the schema must reject it, while
+// the single-selection schema keeps its own verdict field.
+func TestSelectionChoicesSchemaHasNoBatchUncertainties(t *testing.T) {
+	req := &proof.Record{Payload: &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
+		Operation: &v1.ProofRecord_Request_Selection{Selection: &v1.ProofRecord_Selection{}},
+	}}}
+	schema, err := proofSchema("choices", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+		Required   []string                   `json:"required"`
+	}
+	if err = json.Unmarshal([]byte(schema), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := parsed.Properties["uncertainties"]; ok || slices.Contains(parsed.Required, "uncertainties") {
+		t.Fatalf("choices schema still asks for batch uncertainties: %s", schema)
+	}
+	rowDoubt := `{"index":1,"action":"run","reason":"r","observation":"","basis":"","uncertainties":["cost unknown"]}`
+	clean := `{"index":2,"action":"reuse","reason":"r","observation":"o","basis":"b","uncertainties":[]}`
+	for _, tc := range []struct {
+		name   string
+		answer string
+		want   bool
+	}{
+		{"row-specific doubts", `{"status":"done","reason":"inventory","choices":[` + rowDoubt + `,` + clean + `]}`, true},
+		{"batch doubt", `{"status":"done","reason":"inventory","uncertainties":["cost unknown"],"choices":[` + rowDoubt + `,` + clean + `]}`, false},
+		{"row without doubts", `{"status":"done","reason":"inventory","choices":[{"index":1,"action":"run","reason":"r","observation":"","basis":""}]}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateReturn(schema, []byte(tc.answer)); (err == nil) != tc.want {
+				t.Fatalf("want accepted=%t, got %v", tc.want, err)
+			}
+		})
+	}
+
+	single, err := proofSchema(actionField+" observation basis", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal([]byte(single), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(parsed.Required, "uncertainties") {
+		t.Fatalf("single selection lost its verdict uncertainties: %s", single)
+	}
+}
+
+// TestSelectionRowDoubtsStayOnTheirRow decodes a row-specific answer and checks that each doubt lands only on the row
+// that holds it.
+func TestSelectionRowDoubtsStayOnTheirRow(t *testing.T) {
+	js := []proof.Judgment{selectionRequest("a"), selectionRequest("b")}
+	var answer proofAnswer
+	raw := `{"status":"done","reason":"inventory","choices":[` +
+		`{"index":1,"action":"run","reason":"first","observation":"","basis":"","uncertainties":["cost unknown"]},` +
+		`{"index":2,"action":"reuse","reason":"second","observation":"o","basis":"b","uncertainties":[]}]}`
+	if err := json.Unmarshal([]byte(raw), &answer); err != nil {
+		t.Fatal(err)
+	}
+	out := answer.selections(js)
+	first := out[0].GetDecision().GetSelection().GetDispositions()
+	second := out[1].GetDecision().GetSelection().GetDispositions()
+	if len(first) != 1 || len(second) != 1 ||
+		!slices.Equal(first[0].Uncertainties, []string{"cost unknown"}) || len(second[0].Uncertainties) != 0 {
+		t.Fatalf("doubts leaked across rows: %v", out)
+	}
+}
+
+// TestSelectionLegacyGlobalDoubtStillPropagates keeps the conservative path: an answer that actually carries a
+// batch-level doubt still reaches every row that answers it, next to that row's own doubts.
+func TestSelectionLegacyGlobalDoubtStillPropagates(t *testing.T) {
+	js := []proof.Judgment{selectionRequest("a"), selectionRequest("b")}
+	var answer proofAnswer
+	raw := `{"status":"done","reason":"inventory","uncertainties":["sharing unverified"],"choices":[` +
+		`{"index":1,"action":"run","reason":"first","observation":"","basis":"","uncertainties":["cost unknown"]},` +
+		`{"index":2,"action":"reuse","reason":"second","observation":"o","basis":"b","uncertainties":[]}]}`
+	if err := json.Unmarshal([]byte(raw), &answer); err != nil {
+		t.Fatal(err)
+	}
+	out := answer.selections(js)
+	first := out[0].GetDecision().GetSelection().GetDispositions()[0].Uncertainties
+	second := out[1].GetDecision().GetSelection().GetDispositions()[0].Uncertainties
+	if !slices.Equal(first, []string{"cost unknown", "sharing unverified"}) ||
+		!slices.Equal(second, []string{"sharing unverified"}) {
+		t.Fatalf("legacy global doubt not propagated: first=%v second=%v", first, second)
+	}
+}
+
+// TestSelectionPromptPlacesDoubtsPerRow checks that the batch judge is told where doubts go, what forces an independent
+// run, when evidence may be shared, and that the fresh, independent and hidden readers and hard floors stay in force.
+func TestSelectionPromptPlacesDoubtsPerRow(t *testing.T) {
+	replay := newProofReplay()
+	probe := &inventoryProbe{
+		stageProbe: &stageProbe{offers: map[string]proof.RunAuthority{}},
+		answerJSON: `{"status":"done","reason":"reviewed inventory","choices":[{"index":1,"action":"run","reason":"first","observation":"","basis":"","uncertainties":[]},{"index":2,"action":"run","reason":"second","observation":"","basis":"","uncertainties":[]}]}`,
+	}
+	replay.host.Services.Model = ProofModel{
+		Steps:  probe,
+		Reader: probe,
+		Access: replay.auth.Access,
+		Start:  StepStart{Epic: "yes", Caller: store.EpicCaller{Session: "session"}},
+	}
+	activation, err := proof.FreezeActivation(
+		proof.ActivationSpec{Actor: "session", Authority: "pin", Change: "yes", Node: "sync", Candidate: "tip"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := proof.StageKey{Activation: activation, Stage: "sync"}
+	in := StageInventory{
+		Binding: proof.StageBinding{Stage: key.Stage, Scope: proof.Scope{Phases: []string{"green"}}},
+		Members: []StageMember{stageFixture("first", replay), stageFixture("second", replay)},
+	}
+	driver := ProofStageDriver{Runs: replay.host, Scheduler: probe}
+	if _, err = driver.Drive(t.Context(), replay.auth, key, in); err != nil || len(probe.prompts) != 1 {
+		t.Fatalf("want one selection judgment: prompts=%d err=%v", len(probe.prompts), err)
+	}
+	for _, want := range []string{
+		"Uncertainties are per row",
+		"Put every substantive unresolved risk on each row it affects",
+		"a risk shared by several rows goes on all of them",
+		"Give a cost you cannot know and other non-blocking context in reason, not in uncertainties",
+		"forces an independent run",
+		"Where the evidence is compatible, you may share one observation",
+		"Fresh, independent and hidden readers and the hard floors of the request stay in force",
+	} {
+		if !strings.Contains(probe.prompts[0], want) {
+			t.Fatalf("selection judge prompt lacks %q: %s", want, probe.prompts[0])
+		}
+	}
 }

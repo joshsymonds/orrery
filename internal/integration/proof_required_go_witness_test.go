@@ -173,13 +173,22 @@ func replayWitness(
 		*o.ExitCode,
 		o.Coverage.Gaps,
 	)
-	inspectWitness(t, o, dir, member, pkg, tc)
+	inspectWitness(t, o, dir, member, pkg, tc, !released)
 	if released {
 		t.Log("released f1bd88f48 false success: TestRequired lost, successful Go command and batch")
 	}
 }
 
-func inspectWitness(t *testing.T, o *v1.ProofRecord_Observation, dir, member, pkg string, tc witnessCase) {
+// reviewed is false for the historic released reporter, whose coverage
+// expectations are kept as they were. The reviewed reporter covers only the
+// requested member, and only that member carries its authorized witness.
+func inspectWitness(
+	t *testing.T,
+	o *v1.ProofRecord_Observation,
+	dir, member, pkg string,
+	tc witnessCase,
+	reviewed bool,
+) {
 	t.Helper()
 	members := map[string]*v1.ProofRecord_Member{}
 	for _, m := range o.Members {
@@ -214,13 +223,21 @@ func inspectWitness(t *testing.T, o *v1.ProofRecord_Observation, dir, member, pk
 		if m.Name == member || m.Name == witnessScan || m.Name == "reap-test-tmux" {
 			t.Logf("%s %s reason=%q", m.Name, m.State, m.Reason)
 		}
-		if want == witnessOK {
-			covered = append(covered, m.Name)
-		} else {
+		if want != witnessOK {
 			gaps = append(gaps, m.Name+": "+m.Reason)
+		} else if !reviewed || m.Name == member {
+			covered = append(covered, m.Name)
 		}
 		if m.State != want || (want != witnessOK && m.Reason == "") {
 			t.Fatal(m, o.Coverage)
+		}
+		if reviewed {
+			if m.Name != member && m.Witness != "" {
+				t.Fatal("unauthorized diagnostic witness", m)
+			}
+			if m.Name == member && m.State == witnessOK && m.Witness != member {
+				t.Fatal("missing requested witness", m)
+			}
 		}
 	}
 	m := members[member]

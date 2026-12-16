@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strconv"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -221,4 +222,87 @@ func TestHistorySurvivesReplacedTaskSlot(t *testing.T) {
 	f.deny(t, (&traceAccess{deny: f.scope.Change}).access(), req, proof.ErrForbidden)
 	req.GetContext().Section = "gates"
 	f.deny(t, new(traceAccess).access(), req, proof.ErrStale)
+}
+
+// TestJudgeIndexContinuationFollowsGuide pins a judge to the index through the real store, follows the index
+// continuation exactly as the guide states it, and rejects each change the guide forbids.
+func TestJudgeIndexContinuationFollowsGuide(t *testing.T) {
+	f, foreign := traceStore(t)
+	f.append(t, f.submission("inventory", 0, f.definitions(t)...))
+	foreign.append(t, foreign.submission("other", 0, foreign.definitions(t)...))
+	access := new(traceAccess).access()
+	access.PromptSession = "judge"
+	role, err := proof.BuildContext(t.Context(), f.store, access, "proof judge", f.root())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if role.Index.GetContinuation() == "" {
+		t.Fatalf("the index holds one page, so there is no continuation to follow: %v", role.Index)
+	}
+	next := proto.CloneOf(role.Query)
+	next.Selector = &v1.ProofsGetRequest_Context{Context: &v1.ProofsGetRequest_ContextSelector{Section: "index"}}
+	next.PageSize = 5
+	next.Continuation = role.Index.Continuation
+	page, err := f.store.ReadProofs(t.Context(), access, next)
+	if err != nil || page.GetSnapshot() != role.Query.Snapshot || len(page.GetContext().GetEntries()) == 0 {
+		t.Fatalf("following the continuation as the guide states failed: %v %v", page, err)
+	}
+	for _, size := range []uint32{0, 4, 6} {
+		wrong := proto.CloneOf(next)
+		wrong.PageSize = size
+		f.deny(t, access, wrong, proof.ErrStale)
+	}
+	claims := proto.CloneOf(next)
+	claims.GetContext().Section = "claims"
+	f.deny(t, access, claims, proof.ErrStale)
+	root := proto.CloneOf(next)
+	root.Root = foreign.root().Root
+	f.deny(t, access, root, proof.ErrStale)
+	unpinned := proto.CloneOf(next)
+	unpinned.Snapshot = ""
+	f.deny(t, access, unpinned, proof.ErrInvalid)
+}
+
+// TestJudgeHistoryContinuationFollowsGuide pins a selection judge to the history of six attempts and follows the
+// continuation of that page as the guide states it, rejecting each change the guide forbids.
+func TestJudgeHistoryContinuationFollowsGuide(t *testing.T) {
+	f, foreign := traceStore(t)
+	seq := f.append(t, f.submission("defs", 0, f.definitions(t)...)).Sequence
+	for i := range 6 {
+		consumer := f.primary
+		if i%2 == 1 {
+			consumer = f.extra
+		}
+		seq = f.append(t, f.submission("h"+strconv.Itoa(i), seq, f.physical(t, strconv.Itoa(i), consumer)...)).Sequence
+	}
+	foreign.append(t, foreign.submission("other", 0, foreign.definitions(t)...))
+	access := new(traceAccess).access()
+	access.PromptSession = "judge"
+	role, err := proof.BuildContext(t.Context(), f.store, access, "proof judge", f.root())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := role.Page(t.Context(), "history", "", "")
+	if err != nil || first.GetContinuation() == "" {
+		t.Fatalf("history holds one page, so there is no continuation to follow: %v %v", first, err)
+	}
+	next := proto.CloneOf(role.Query)
+	next.Selector = &v1.ProofsGetRequest_Context{Context: &v1.ProofsGetRequest_ContextSelector{Section: "history"}}
+	next.PageSize = 5
+	next.Continuation = first.GetContinuation()
+	page, err := f.store.ReadProofs(t.Context(), access, next)
+	if err != nil || page.GetSnapshot() != role.Query.Snapshot || len(page.GetContext().GetEntries()) == 0 {
+		t.Fatalf("following the history continuation as the guide states failed: %v %v", page, err)
+	}
+	for _, size := range []uint32{0, 4, 6} {
+		wrong := proto.CloneOf(next)
+		wrong.PageSize = size
+		f.deny(t, access, wrong, proof.ErrStale)
+	}
+	gates := proto.CloneOf(next)
+	gates.GetContext().Section = "gates"
+	f.deny(t, access, gates, proof.ErrStale)
+	root := proto.CloneOf(next)
+	root.Root = foreign.root().Root
+	f.deny(t, access, root, proof.ErrStale)
 }

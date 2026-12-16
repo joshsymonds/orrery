@@ -177,6 +177,21 @@ The observation links outputs to their run and members and records measured
 cost once. The process exit describes physical completion. It grants no
 assertion verdict or consumer credit. Retain the observation before cleanup.
 
+Cleanup clears the holder, then removes the checkout and exchange. Each step
+is idempotent and bounded by a 10 second timeout. `Observe` does not clean.
+`Clean` reads the checkpoint under the current fence and resolves the capture
+host from it, so it reruns no recipe or discovery after a restart. It never
+launches or observes the command, and it refuses an attempt whose launch or
+observation is still running. A finished cleanup is recorded in the checkpoint,
+and a later `Clean` returns at once.
+
+A run with retained reports runs `Clean`, then delivers the reports, whatever
+`Clean` returned. A failed cleanup is returned as an error and never goes to
+recovery. The run stays open, so the next resume or restart cleans again and
+completes only after that succeeds. Any recovery action other than resume, and
+the last receiver's detach, runs `Clean` before committing. A replacement or
+retirement therefore cannot leave a checkout that is still present.
+
 ## Receiving an observation
 
 `enginehost.ProofApplicability` can run independently of activation. Install
@@ -256,7 +271,7 @@ recipe, resolver, responder and run authority. The host needs a ruled pool.
 Ordinary and pinned evidence keep their existing entry points. The coordinator
 offers independent selections concurrently and gives each live generation one
 driver. Joining adds a receiver to the reservation. Detaching the last receiver
-retires it and cancels its driver.
+cleans any retained attempt, then retires the reservation and cancels its driver.
 
 Migration 248 adds proof_placements. The first placement commits the capture,
 run, brief and private checkpoint together. Later placements compare the
@@ -264,8 +279,9 @@ generation and previous checkpoint before updating the grant. A Warden reoffer
 preserves the initial proof identity and records the new physical attempt.
 Legacy capture resume leaves these rows for the coordinator. Resume reads the
 authorized source, live receivers, earlier attempt and retained observations.
-A running holder can be reclaimed. An already retained report goes straight
-to delivery. A filed review completes that receiver's delivery. For a pending
+A running holder can be reclaimed. An already retained report is cleaned, then
+delivered, and a failed cleanup keeps the run open for the next resume. A filed
+review completes that receiver's delivery. For a pending
 review, the coordinator checks the successful application against live receiving
 inputs before judgment and again after judgment, just before filing. A failed
 check leaves the application intact and the claim unresolved, reports the error

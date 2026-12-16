@@ -60,6 +60,23 @@ func checkProofAccess(ctx context.Context, access proof.Access, scope *proofScop
 	return nil
 }
 
+// checkProofScope is checkProofAccess for a ScopeAuthorizer, asked for the scope alone. The caller passes the same
+// authorizer as access.Authorizer.
+func checkProofScope(
+	ctx context.Context,
+	access proof.Access,
+	scope *proofScope,
+	auth proof.ScopeAuthorizer,
+) error {
+	if auth == nil || access.Principal.Kind == "" || access.Principal.ID == "" || scope == nil {
+		return proof.ErrForbidden
+	}
+	if err := auth.AuthorizeProofScope(ctx, access.Principal, scope); err != nil {
+		return fmt.Errorf("%w: %w", proof.ErrForbidden, err)
+	}
+	return nil
+}
+
 // ReadProofs authorizes and resolves a page in one read transaction. When the
 // page needs Git, release the reader before calling the fleet (dispatch itself
 // needs a reader), then rebuild the page with fresh authority at the same fence.
@@ -648,21 +665,43 @@ func resolveOutput(run EvidenceRun, out *proofOutput) (proofBlob, error) {
 	return blob, nil
 }
 
-func linkedOutput(obs *v1.ProofRecord_Observation, key *proofOutput) (*proofOutput, error) {
-	for _, out := range observationOutputs(obs) {
-		if out.Run != key.Run || out.Kind != key.Kind || out.Name != key.Name {
-			continue
+// outputKey is the identity an output is linked by: the run, kind and name it names.
+type outputKey struct{ run, kind, name string }
+
+// outputIndex maps each outputKey to the first output of an observation that carries it.
+type outputIndex map[outputKey]*proofOutput
+
+// indexOutputs indexes the outputs of one observation, as observationOutputs lists them, once for every link checked
+// against it.
+func indexOutputs(outputs []*proofOutput) outputIndex {
+	index := make(outputIndex, len(outputs))
+	for _, out := range outputs {
+		key := outputKey{out.Run, out.Kind, out.Name}
+		if _, seen := index[key]; !seen {
+			index[key] = out
 		}
-		if key.Sha256 != "" && key.Sha256 != out.Sha256 || key.Size != nil && key.GetSize() != out.GetSize() {
-			return nil, proof.ErrIntegrity
-		}
-		if out.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED ||
-			(obs.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED && obs.Integrity != v1.ProofRecord_OUTCOME_MIXED) {
-			return nil, proof.ErrIntegrity
-		}
-		return out, nil
 	}
-	return nil, proof.ErrForbidden
+	return index
+}
+
+// linked returns the output of obs that key names, checked against key and obs. It is linkedOutput over an index.
+func (index outputIndex) linked(obs *v1.ProofRecord_Observation, key *proofOutput) (*proofOutput, error) {
+	out, found := index[outputKey{key.Run, key.Kind, key.Name}]
+	if !found {
+		return nil, proof.ErrForbidden
+	}
+	if key.Sha256 != "" && key.Sha256 != out.Sha256 || key.Size != nil && key.GetSize() != out.GetSize() {
+		return nil, proof.ErrIntegrity
+	}
+	if out.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED ||
+		(obs.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED && obs.Integrity != v1.ProofRecord_OUTCOME_MIXED) {
+		return nil, proof.ErrIntegrity
+	}
+	return out, nil
+}
+
+func linkedOutput(obs *v1.ProofRecord_Observation, key *proofOutput) (*proofOutput, error) {
+	return indexOutputs(observationOutputs(obs)).linked(obs, key)
 }
 
 func (v *proofView) artifact(ctx context.Context, selector *v1.ProofsGetRequest_ArtifactSelector) ([]byte, error) {
@@ -692,17 +731,45 @@ func (v *proofView) copyOutput(ctx context.Context, record *proof.Record, key *p
 	if err != nil {
 		return err
 	}
+	return v.copyLinked(ctx, record, out, nil, dst)
+}
+
+// copyLinked is copyOutput for out, the output linkedOutput returned for its key. run is the evidence run out names when
+// the caller already loaded it in this read transaction, and nil to load it here. Every output is authorized, checked
+// against its run and blob, and hashed on its own; only the run read is shared.
+func (v *proofView) copyLinked(
+	ctx context.Context,
+	record *proof.Record,
+	out *proofOutput,
+	run *EvidenceRun,
+	dst io.Writer,
+) error {
 	if checkProofAccessErr := checkProofAccess(ctx, v.access, record.Scope, out); checkProofAccessErr != nil {
 		return checkProofAccessErr
 	}
-	run, err := taskRunOf(ctx, v.q, out.Run)
-	if err != nil {
-		return proofLookupError(err)
+	return v.copyVerified(ctx, record, out, run, dst)
+}
+
+// copyVerified is copyLinked after the caller has authorized out. It checks the content alone: the output's run, its
+// blob's name, size and digest, and the bytes it copies.
+func (v *proofView) copyVerified(
+	ctx context.Context,
+	record *proof.Record,
+	out *proofOutput,
+	run *EvidenceRun,
+	dst io.Writer,
+) error {
+	if run == nil {
+		loaded, err := taskRunOf(ctx, v.q, out.Run)
+		if err != nil {
+			return proofLookupError(err)
+		}
+		run = &loaded
 	}
 	if run.Epic != record.Scope.Change || run.Revision != record.Scope.Candidate {
 		return proof.ErrIntegrity
 	}
-	blob, err := resolveOutput(run, out)
+	blob, err := resolveOutput(*run, out)
 	if err != nil {
 		return err
 	}

@@ -513,24 +513,111 @@ func (p *productionStages) drive(
 	if epic.ProofPin == nil || epic.ProofPin.SHA256 != spec.DeclarationDigest {
 		return proof.ErrStale
 	}
-	if err = p.resumeBinding(ctx, auth); err != nil {
-		return fmt.Errorf("recover %s: %w", key.Stage, err)
+	// A sibling whose physical cleanup failed keeps its own run open for a later resume. A task gate still judges its
+	// independent obligations, and the cleanup failure is returned with whatever the stage then reports.
+	var recovery error
+	if resumeErr := p.resumeBinding(ctx, auth); resumeErr != nil {
+		if !continuesPastCleanup(key, resumeErr) {
+			return fmt.Errorf("recover %s: %w", key.Stage, resumeErr)
+		}
+		recovery = fmt.Errorf("recover %s: %w", key.Stage, resumeErr)
 	}
 	rows, err := p.InspectDelivery(ctx, auth, key.Activation)
 	if err != nil {
-		return fmt.Errorf("stage progress: %w", err)
+		return errors.Join(recovery, fmt.Errorf("stage progress: %w", err))
 	}
 	claim, claimErr := p.stageClaim(ctx, epic, spec)
 	if claimErr != nil {
-		return claimErr
+		return errors.Join(recovery, claimErr)
+	}
+	if recovery != nil {
+		remaining, filterErr := p.dueAfterCleanup(ctx, auth, key, epic, binding, due)
+		if filterErr != nil {
+			return errors.Join(recovery, filterErr)
+		}
+		if len(remaining) == 0 {
+			return recovery
+		}
+		due = remaining
 	}
 	if runErr := p.driver.RunBinding(ctx, auth, spec, binding, *epic.ProofPin, claim, due, rows); runErr != nil {
-		return fmt.Errorf("drive binding: %w", runErr)
+		return errors.Join(recovery, fmt.Errorf("drive binding: %w", runErr))
+	}
+	return recovery
+}
+
+// continuesPastCleanup reports whether a task gate may judge its independent obligations after a sibling's resume
+// failed. It holds only when every failure is a physical cleanup. Stale, forbidden and unknown failures stop the drive.
+func continuesPastCleanup(key proof.StageKey, err error) bool {
+	return key.Stage == enginehost.TaskGate && physicalCleanupOnly(err)
+}
+
+// physicalCleanupOnly reports whether every failure in err is a physical cleanup of a retained attempt, and none of
+// them is a stale or forbidden refusal. It walks the tree node by node, so a joined or wrapped failure is judged by
+// each of its leaves, and any leaf that is not a cleanup fails the walk.
+func physicalCleanupOnly(err error) bool {
+	if err == nil {
+		return true
+	}
+	if cleanup, ok := any(err).(enginehost.ProofCleanupError); ok {
+		return !errors.Is(cleanup, proof.ErrStale) && !errors.Is(cleanup, proof.ErrForbidden)
+	}
+	children := unwrapped(err)
+	if len(children) == 0 {
+		return false
+	}
+	for _, child := range children {
+		if !physicalCleanupOnly(child) {
+			return false
+		}
+	}
+	return true
+}
+
+// unwrapped returns the errors that err directly wraps: several for a join, one for a wrapper, none for a leaf.
+func unwrapped(err error) []error {
+	if many, ok := any(err).(interface{ Unwrap() []error }); ok {
+		return many.Unwrap()
+	}
+	if one := errors.Unwrap(err); one != nil {
+		return []error{one}
 	}
 	return nil
 }
 
+// dueAfterCleanup keeps the due obligations that no attached reservation of the stage holds. After a sibling's cleanup
+// failed, its obligations stay attached to their own reservation. Rediscovering one could reserve it a second time under
+// a changed manifest, so each is excluded whatever its manifest now is. The result is never nil, because nil due means
+// every obligation.
+func (p *productionStages) dueAfterCleanup(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	epic store.ChangeRow,
+	binding proof.StageBinding,
+	due []string,
+) ([]string, error) {
+	attached, err := p.st.AttachedStageObligations(ctx, key, auth.Isolation)
+	if err != nil {
+		return nil, fmt.Errorf("attached obligations: %w", err)
+	}
+	remaining := []string{}
+	for _, id := range dueObligations(epic, binding) {
+		if (due == nil || slices.Contains(due, id)) && !slices.Contains(attached, id) {
+			remaining = append(remaining, id)
+		}
+	}
+	return remaining, nil
+}
+
 func (p *productionStages) recover(ctx context.Context, logger *slog.Logger) {
+	// The captures of retired attempts are reconciled here as well as at a restart's Resume: a sweep ends each that is still
+	// running, without waiting on any stop, and it runs alongside Resume safely.
+	if captures := p.host.captures; captures != nil {
+		if err := captures.SweepRetiredProofs(ctx); err != nil {
+			logger.ErrorContext(ctx, "sweep retired proof captures", "error", err)
+		}
+	}
 	authorities, err := p.st.StageRunAuthorities(ctx)
 	if err != nil {
 		logger.ErrorContext(ctx, "recover proof authorities", "error", err)
@@ -853,14 +940,13 @@ func needsIdentification(req enginehost.TaskProofRequest, links []string) bool {
 // Wake every reservation for the binding, including fresh and independent
 // occurrences whose invocation identities differ from the stage default.
 func (p *productionStages) resumeBinding(ctx context.Context, auth proof.RunAuthority) error {
-	authorities, err := p.st.StageRunAuthorities(ctx)
+	authorities, err := p.st.StageRunAuthoritiesFor(ctx, auth.Access.Stage, auth.Isolation)
 	if err != nil {
 		return fmt.Errorf("list reservations: %w", err)
 	}
 	var pending []error
 	for _, held := range authorities {
-		if held.Access.Stage != auth.Access.Stage || held.Access.Principal.ID != auth.Access.Principal.ID ||
-			held.Isolation != auth.Isolation {
+		if held.Access.Principal.ID != auth.Access.Principal.ID {
 			continue
 		}
 		held.Access = auth.Access
@@ -880,13 +966,13 @@ func (p *productionStages) InvalidateStage(
 	if strings.TrimSpace(reason) == "" {
 		return proof.ErrInvalid
 	}
-	authorities, err := p.st.StageRunAuthorities(ctx)
+	authorities, err := p.st.ActivationRunAuthorities(ctx, activation)
 	if err != nil {
 		return fmt.Errorf("list retiring memberships: %w", err)
 	}
 	for _, held := range authorities {
 		key := held.Access.Stage
-		if key.Activation != activation || held.Access.Principal.ID != auth.Access.Principal.ID {
+		if held.Access.Principal.ID != auth.Access.Principal.ID {
 			continue
 		}
 		held.Access = auth.Access

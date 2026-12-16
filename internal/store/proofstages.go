@@ -1202,12 +1202,20 @@ func (g *proofGraph) stageSlotRun(
 	if err != nil {
 		return nil, proof.ErrStale
 	}
-	if phase != evidence.PhaseRed || linked != nil && row.Attempt != 0 {
+	if phase != evidence.PhaseRed {
+		return linked, nil
+	}
+	_, checking := task.Checking()
+	// After the first attempt a link is the accepted run of the planner's version. A checking version reruns the
+	// red unit under its own evidence while that link stays in place, so its run is reconstructed below instead.
+	// The link is replaced only by the decision.
+	if linked != nil && row.Attempt != 0 && !checking {
 		return linked, nil
 	}
 	// Decide publishes the slot only after judgment. Reconstruct the runner's
 	// exact unit from the same task snapshot, without writing a provisional link.
-	if linked != nil && linked.ID != spec.EvidenceRun || !activeBaseline(row, spec) || g.owner.item.AfterRelease ||
+	if linked != nil && row.Attempt == 0 && linked.ID != spec.EvidenceRun || !activeBaseline(row, spec) ||
+		g.owner.item.AfterRelease ||
 		task.ProofRunID(task.UnitScope(row.Epic), row.Stage, row.Attempt, row.Rerun) != spec.EvidenceRun {
 		return nil, proof.ErrStale
 	}

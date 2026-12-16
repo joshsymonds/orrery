@@ -102,27 +102,32 @@ func TestResultWakesOwnerPlaceAcceptsUnheardHost(t *testing.T) {
 }
 
 // TestResultWakesOwnerStartOnUnheardHostQueues starts a session on host b while b has been unheard past fleetctl.OfflineAfter.
-// The start is not refused: its spawn's host work waits in b's inbox until b returns. Then the start completes, and the
-// session's first reply is stored.
+// A keyed start returns its id while b is away. Its launch waits in b's inbox and the first prompt
+// reaches the child once when b returns.
 func TestResultWakesOwnerStartOnUnheardHostQueues(t *testing.T) {
 	t.Parallel()
 	r := newWakeRig(t)
 	r.stopUnheard(t)
 
 	const id = "0123456789abcdef0123456789abcdef"
-	answer := queuedCall(t, r.fleet, reachTestRemote, func() error {
-		_, err := r.m.Start(t.Context(), StartRequest{
-			ID: id, Dir: t.TempDir(), Prompt: nodePrompt, Host: reachTestRemote,
-		})
-		return err
+	dir := t.TempDir()
+	before := r.fleet.RoundTrips(t, reachTestRemote)
+	got, err := r.m.Start(t.Context(), StartRequest{
+		ID: id, Dir: dir, Prompt: nodePrompt, Host: reachTestRemote,
+	})
+	if err != nil || got != id {
+		t.Fatalf("Start while host %s is away: %q, %v", reachTestRemote, got, err)
+	}
+	waittest.Until(t, nil, "the launch reaches the offline host's inbox", func() bool {
+		return r.fleet.RoundTrips(t, reachTestRemote) > before
 	})
 	r.fleet.RestartAgent(t, reachTestRemote)
-	if err := <-answer; err != nil {
-		t.Fatalf("Start on host %s after the host returned: %v", reachTestRemote, err)
-	}
 	waitHistory(t, engineOf(r.m), r.path, id, "the first reply block", func(h store.EngineHistory) bool {
 		return hasBlock(t, h, "fake reply 1")
 	})
+	if n := stdinLinesWith(t, dir, nodePrompt); n != 1 {
+		t.Fatalf("the child read the opening prompt %d times, want once", n)
+	}
 }
 
 // TestResultWakesOwnerSayOnUnheardHostQueues says a message to a session on host b while b has been unheard past

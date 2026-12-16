@@ -246,3 +246,52 @@ func recordSteerLines(t *testing.T, m *Manager, rec *recorder, path string, line
 		}
 	}
 }
+
+// The turn finished just before Codex received the owner's steer. Its rejection
+// answered the write, so the queue must offer the text as undelivered instead
+// of waiting forever for a start that can no longer arrive.
+func TestNativeSteerRejectedAfterTurnCompletion(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	m, path := newTestManager(t, fakeClaudePath(t))
+	err := m.writer.Commit(
+		ctx,
+		stepA,
+		store.EngineAdd{ID: stepA, Dir: t.TempDir(), State: "working", Harness: roles.HarnessCodex},
+		store.EngineLaunch{ID: stepA},
+		store.EnginePrompt{
+			ID:       stepA,
+			WriteID:  "p2",
+			PromptID: "follow-up",
+			Sender:   store.PromptSenderOwner,
+			Text:     "follow up",
+		},
+		store.EnginePromptState{ID: stepA, WriteID: "p2", State: store.PromptQueued},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := m.engineRow(ctx, stepA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const output = nativeInit + `{"id":"start:p1","result":{"turn":{"id":"t"}}}
+{"method":"turn/completed","params":{"threadId":"native-id","turn":{"id":"t","status":"completed"}}}
+{"error":{"code":-32600,"message":"no active turn to steer"},"id":"steer:p2"}
+`
+	spool := &resumedSpool{output: output}
+	opts := session.ReadoptOptions{Consumed: int64(len(output))}
+	attached, lines, err := savedSelection(row).readopt(ctx, spool, row, opts, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer attached.Detach()
+	recordSteerLines(t, m, savedRecorder(row), path, lines, 0)
+	if owed := owedOf(t, path, stepA); len(owed) != 0 {
+		t.Fatalf("rejected steer still owed: %+v", owed)
+	}
+	states := promptStatesOf(t, path, stepA)
+	if len(states) != 1 || states[0].PromptID != "follow-up" || states[0].State != store.PromptDiscarded {
+		t.Fatalf("rejected steer should be undelivered, got %+v", states)
+	}
+}

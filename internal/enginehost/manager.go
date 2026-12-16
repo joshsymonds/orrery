@@ -597,9 +597,9 @@ type StartRequest struct {
 // error. With no attempt running, a req.ID that already has an engine row returns that id and does nothing else. An
 // attempt that fails after it stores the row keeps its error, and a later Start with that id returns the error and does
 // nothing else.
-// An attempt that fails before it stores the row frees the id. Start records the session as working before it spawns
-// the process. A spawn or prompt failure is recorded as the session's failed state with the reason, and Start returns
-// the id with no error.
+// An attempt that fails before it stores the row frees the id. Client-chosen starts return once the
+// working row, launch and opener are durable. A caller that asks us to mint an id waits for launch.
+// A spawn or prompt failure is recorded on the session with its reason.
 func (m *Manager) Start(ctx context.Context, req StartRequest) (string, error) {
 	defer m.calls.enter()()
 	if req.ID == "" {
@@ -690,11 +690,9 @@ func (m *Manager) execute(
 	close(at.done)
 }
 
-// start starts the session id as req describes. It checks req, the host req names and that the manager is open, then records
-// the row with the name of its host, then spawns the process on that host and sends the first prompt. The directory of req
-// is checked to be an absolute path only, since no host's directory is stat'ed on this machine (see checkStart). A host that
-// reads unreachable does not refuse the start: the spawn's host work waits in the host's inbox until the host answers. The first
-// prompt is stored queued in the write that records it (see record).
+// start records the session, launch and queued opener together before starting the host process.
+// checkStart checks the absolute path without accessing another host's filesystem. A launch
+// for an unreachable host waits in its inbox until the host answers.
 func (m *Manager) start(ctx context.Context, id string, req StartRequest) (string, error) {
 	place, hostErr := m.resolveHost(req.Host)
 	if err := checkStart(req); err != nil {
@@ -711,37 +709,43 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 		return "", err
 	}
 	sp.host, sp.hostName = place.host, place.name
-	// The session lock is held from the row to the registered process, so a reconcile of the host (see
-	// reconcileSessionOnReach) never reads the new holder before its session is live.
+	writeID, err := newWriteID()
+	if err != nil {
+		return "", err
+	}
+	// Record the launch boundary before its first prompt in the same transaction.
+	// Re-adoption can then send the original write if the holder missed it.
 	lock := m.lockSession(id)
 	add := store.EngineAdd{ID: id, Dir: req.Dir, State: string(protocol.StateWorking), Host: place.name,
 		Harness: sp.harness, Model: sp.model, Effort: sp.effort}
-	if err = m.writer.Commit(ctx, id, add); err != nil {
+	launch := store.EngineLaunch{ID: id, Model: sp.model, Effort: sp.effort}
+	prompt := store.EnginePrompt{ID: id, Text: req.Prompt, WriteID: writeID, Client: req.Client}
+	queued := store.EnginePromptState{ID: id, WriteID: writeID, State: store.PromptQueued}
+	if err = m.writer.Commit(ctx, id, add, launch, prompt, queued); err != nil {
 		m.unlockSession(id, lock)
 		return "", fmt.Errorf("record session %s: %w", id, err)
 	}
-	live, err := m.spawnLive(ctx, id, req.Dir, sp)
-	m.unlockSession(id, lock)
-	if err != nil {
-		return id, m.recordFailed(ctx, id, req.Dir, err)
+	sp.opening = &store.HolderPrompt{WriteID: writeID, Text: req.Prompt}
+	// Keep the per-session lock through registration. Stop, resume and host
+	// reconciliation must not get ahead of the launch that owns this row.
+	finish := func() error {
+		defer m.unlockSession(id, lock)
+		if _, spawnErr := m.launchLive(ctx, id, req.Dir, sp); spawnErr != nil {
+			return m.recordFailed(ctx, id, req.Dir, spawnErr, store.EngineUnstartedDiscard{ID: id})
+		}
+		return nil
 	}
-	writeID, err := newWriteID()
-	if err != nil {
-		return id, m.abandon(ctx, live, err)
+	if req.ID == "" {
+		return id, finish()
 	}
-	live.sess.ExpectPrompt(writeID)
-	prompt := store.EnginePrompt{ID: id, Text: req.Prompt, WriteID: writeID, Client: req.Client}
-	queued := store.EnginePromptState{ID: id, WriteID: writeID, State: store.PromptQueued}
-	if err = m.writer.Commit(ctx, id, prompt, queued); err != nil {
-		live.sess.DropPrompt(writeID)
-		return id, m.abandon(ctx, live, err)
-	}
-	m.setTurning(live, true)
-	m.metrics.PromptSent(ctx, promptRoleConversation, "", int64(len(req.Prompt)))
-	if err = live.sess.Prompt(writeID, req.Prompt); err != nil {
-		m.setTurning(live, false)
-		return id, m.abandon(ctx, live, err)
-	}
+	// keyed already detached this attempt from the request's cancellation.
+	leave := m.calls.enter()
+	go func() {
+		defer leave()
+		if finishErr := finish(); finishErr != nil {
+			m.logger.ErrorContext(ctx, "record session start failure", "session", id, "err", finishErr)
+		}
+	}()
 	return id, nil
 }
 
@@ -2180,9 +2184,17 @@ func (m *Manager) engineRow(ctx context.Context, id string) (store.EngineRow, er
 // spawnLive starts the process for id in dir as sp describes, and registers it as live under a pump that records its
 // events. An error that returns here leaves nothing registered.
 func (m *Manager) spawnLive(ctx context.Context, id, dir string, sp spawnSpec) (*liveSession, error) {
-	sess, err := m.spawn(ctx, id, dir, sp)
-	if err != nil {
+	if err := m.recordLaunch(ctx, id, sp); err != nil {
 		return nil, err
+	}
+	return m.launchLive(ctx, id, dir, sp)
+}
+
+// launchLive starts a recorded launch and registers its process.
+func (m *Manager) launchLive(ctx context.Context, id, dir string, sp spawnSpec) (*liveSession, error) {
+	sess, err := sp.host.Launch(ctx, sp.launchSpec(id, dir))
+	if err != nil {
+		return nil, fmt.Errorf("spawn session %s: %w", id, err)
 	}
 	rec := newRecorder(id)
 	rec.harness, rec.threadID, rec.model = sp.harness, sp.threadID, sp.model
@@ -2250,6 +2262,10 @@ func (m *Manager) register(
 		cancel()
 		return nil, errStepRunning
 	}
+	if err := m.submitOpening(ctx, live, sp.opening); err != nil {
+		cancel()
+		return nil, errors.Join(err, sess.Stop())
+	}
 	reply := ""
 	if re != nil {
 		live.process = re.process
@@ -2281,6 +2297,18 @@ func (m *Manager) register(
 	go m.pump(pumpCtx, live, rec, reply)
 	m.wakeEvent()
 	return live, nil
+}
+
+// submitOpening sends the opener before publishing the session, so that a Say from
+// the newly opened conversation follows it even during a slow handshake.
+func (m *Manager) submitOpening(ctx context.Context, live *liveSession, opening *store.HolderPrompt) error {
+	if opening == nil {
+		return nil
+	}
+	if err := m.checkOpen(); err != nil {
+		return err
+	}
+	return m.sendUnwritten(ctx, live, []store.HolderPrompt{*opening})
 }
 
 // endClosed ends the process of live, a session that started after the manager closed, and returns the error of ending it. A re-adopted
@@ -3068,6 +3096,7 @@ type spawnSpec struct {
 	tools              []string
 	disallowedTools    []string
 	host               holderhost.Host
+	opening            *store.HolderPrompt
 	carried            []store.HolderPrompt
 }
 
@@ -3137,11 +3166,8 @@ func (m *Manager) getenv(name string) string {
 	return value
 }
 
-// spawn starts the session process for id in dir as sp describes, ctx bounding its launch. The prompt is not sent here.
-// The launch of id, which records the write ids sp carries, is committed before the holder starts, so a commit that fails
-// fails the spawn too. The host sp names starts the process (see holderhost.Local.Launch), which resolves claude and builds
-// the process's settings, so settings that cannot be read fail the spawn before claude runs.
-func (m *Manager) spawn(ctx context.Context, id, dir string, sp spawnSpec) (*session.Attached, error) {
+// recordLaunch starts tracking a new process for an existing session.
+func (m *Manager) recordLaunch(ctx context.Context, id string, sp spawnSpec) error {
 	carried := make([]string, 0, len(sp.carried))
 	for _, prompt := range sp.carried {
 		carried = append(carried, prompt.WriteID)
@@ -3151,13 +3177,9 @@ func (m *Manager) spawn(ctx context.Context, id, dir string, sp spawnSpec) (*ses
 		id,
 		store.EngineLaunch{ID: id, Carried: carried, Model: sp.model, Effort: sp.effort},
 	); err != nil {
-		return nil, fmt.Errorf("launch session %s: %w", id, err)
+		return fmt.Errorf("launch session %s: %w", id, err)
 	}
-	sess, err := sp.host.Launch(ctx, sp.launchSpec(id, dir))
-	if err != nil {
-		return nil, fmt.Errorf("spawn session %s: %w", id, err)
-	}
-	return sess, nil
+	return nil
 }
 
 func (sp spawnSpec) launchSpec(id, dir string) holderhost.Spec {
@@ -3522,8 +3544,9 @@ type noted struct {
 	turn *callTurn
 }
 
-// opensTurn reports whether event is one only a running turn gives: its init, its streamed or finished content, a tool
-// call, an assistant error or a request of the host. A report of background tasks, a rate limit, a notice or an exit can
+// opensTurn reports whether event is one only a running turn gives: its init, its streamed or finished text or thinking,
+// a tool call, an assistant error or a request of the host. A tool result can arrive after its turn ends, as when a
+// Codex background command finishes. A report of background tasks, a rate limit, a notice or an exit can
 // come between turns, so it opens none. Content or a tool call of a subagent, one with a ParentToolUseID, opens none
 // either: a subagent launched in the background streams after the turn that launched it has ended, and the turn claude
 // starts when its task ends opens on that turn's own main-conversation events.
@@ -3536,7 +3559,7 @@ func opensTurn(event session.Event) bool {
 	case session.ToolCallStarted:
 		return ev.ParentToolUseID == ""
 	case session.Block:
-		return ev.ParentToolUseID == ""
+		return ev.ParentToolUseID == "" && ev.Kind != session.BlockToolResult
 	case session.Started, session.AssistantError, session.Request:
 		return true
 	}
