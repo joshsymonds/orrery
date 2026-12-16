@@ -156,3 +156,64 @@ func TestFleetR9_ReviewedOutputsMapping(t *testing.T) {
 		t.Fatalf("legacy rule produced reviewed outputs: %+v", none)
 	}
 }
+
+// TestFleetR9_ReviewedCeilingWithin pins the local ceiling. An approved mapping passes only when every output is one the
+// released rule's own mapping already allows for the exact selection: same path, required flag, delivery and private
+// member, with no more bytes. Absent ceilings and widened or foreign outputs are refused.
+func TestFleetR9_ReviewedCeilingWithin(t *testing.T) {
+	ceiling, err := reviewedRepositoryRule().ReviewedOutputs()
+	exportOK(t, err)
+	clone := func() []ft.ReviewedOutput { return append([]ft.ReviewedOutput(nil), ceiling...) }
+
+	for name, approved := range map[string][]ft.ReviewedOutput{
+		"identical": clone(),
+		"subset":    clone()[:1],
+		"narrower": func() []ft.ReviewedOutput {
+			out := clone()
+			out[1].MaxBytes = 1024
+			return out
+		}(),
+	} {
+		if err := ReviewedWithin(ceiling, approved); err != nil {
+			t.Fatalf("%s mapping refused: %v", name, err)
+		}
+	}
+
+	refused := map[string]func() ([]ft.ReviewedOutput, []ft.ReviewedOutput){
+		"absent-ceiling": func() ([]ft.ReviewedOutput, []ft.ReviewedOutput) { return nil, clone() },
+		"empty-approval": func() ([]ft.ReviewedOutput, []ft.ReviewedOutput) { return ceiling, nil },
+		"wider-bytes": func() ([]ft.ReviewedOutput, []ft.ReviewedOutput) {
+			out := clone()
+			out[0].MaxBytes++
+			return ceiling, out
+		},
+		"foreign-path": func() ([]ft.ReviewedOutput, []ft.ReviewedOutput) {
+			return ceiling, append(clone(), ft.ReviewedOutput{Path: "000007-stdout", Delivery: wire.Delivery_DELIVERY_RETURN,
+				Private: "members/000007-stdout", MaxBytes: 1024})
+		},
+		"changed-private": func() ([]ft.ReviewedOutput, []ft.ReviewedOutput) {
+			out := clone()
+			out[1].Private = "members/other"
+			return ceiling, out
+		},
+		"diagnostic-returned": func() ([]ft.ReviewedOutput, []ft.ReviewedOutput) {
+			out := clone()
+			out[7].Delivery = wire.Delivery_DELIVERY_RETURN
+			return ceiling, out
+		},
+		"changed-required": func() ([]ft.ReviewedOutput, []ft.ReviewedOutput) {
+			out := clone()
+			out[1].Required = true
+			return ceiling, out
+		},
+		"duplicate-path": func() ([]ft.ReviewedOutput, []ft.ReviewedOutput) {
+			return ceiling, append(clone(), clone()[1])
+		},
+	}
+	for name, call := range refused {
+		c, approved := call()
+		if err := ReviewedWithin(c, approved); err == nil {
+			t.Fatalf("%s mapping passed the local ceiling", name)
+		}
+	}
+}
