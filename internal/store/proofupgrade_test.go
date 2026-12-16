@@ -69,6 +69,56 @@ scope={required=true,phases=["green"]}
 // A later origin supplies the reporter while proof still cites the original
 // agreement. A step prepared before adoption cannot claim writer credit.
 func TestWriterUpgradeStageAuthority(t *testing.T) {
+	_, spec, bind := writerGateFixture(t)
+	if err := bind(spec); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProductionWriterGateRound(t *testing.T) {
+	st, spec, bind := writerGateFixture(t)
+	save := func(round int, stage string) {
+		t.Helper()
+		loop := StepLoop{ID: spec.WriterStep, Round: round, Stage: stage, StageFrom: epicCreated()}
+		if err := st.ApplyEngine(t.Context(), []EngineOp{loop}, epicCreated()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	spec.Round = 1
+	if bind(spec) == nil {
+		t.Fatal("authorized a future round before checks")
+	}
+	save(0, StepStageChecks)
+	if err := bind(spec); err != nil {
+		t.Fatalf("first gate before return: %v", err)
+	}
+	bad := spec
+	bad.WriterStep = "another-writer"
+	if bind(bad) == nil {
+		t.Fatal("authorized a different writer")
+	}
+	bad = spec
+	bad.Round = 2
+	if bind(bad) == nil {
+		t.Fatal("skipped a round")
+	}
+	save(1, StepStageChecks)
+	if err := bind(spec); err != nil {
+		t.Fatalf("re-adopt recorded return: %v", err)
+	}
+	spec.Round = 2
+	if err := bind(spec); err != nil {
+		t.Fatalf("next gate before return: %v", err)
+	}
+	save(2, StepStageChecks)
+	spec.Round = 1
+	if bind(spec) == nil {
+		t.Fatal("authorized obsolete round")
+	}
+}
+
+func writerGateFixture(t *testing.T) (*Store, proof.ActivationSpec, func(proof.ActivationSpec) error) {
+	t.Helper()
 	ctx := t.Context()
 	st := graphStore(t)
 	member := beginGraph(t, st).Plan.Changes[0]
@@ -187,7 +237,5 @@ scope={required=true,phases=["green"]}
 	if bind(bad) == nil {
 		t.Fatal("substituted agreement base")
 	}
-	if err = bind(spec); err != nil {
-		t.Fatal(err)
-	}
+	return st, spec, bind
 }
