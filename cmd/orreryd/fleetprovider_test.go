@@ -494,7 +494,10 @@ func TestFleetSpotPremeasureThroughConfigure(t *testing.T) {
 		s.Spot = func(context.Context, fleet.Authority) (*fleetinstall.SpotRoute, error) {
 			return nil, fleet.ErrCapacityUnavailable
 		}
+		// The first generation is the installed services as production publishes
+		// them. Only the measurement is withheld until publish adds it.
 		var snapshot ControllerServices
+		snapshot.InstalledServices = s
 		s.current = func() ControllerServices { return snapshot }
 		cfg := enginehost.FleetCutoverConfig{}
 		cfg.Controller.Broker.Store = b.st

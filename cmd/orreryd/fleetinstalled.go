@@ -119,8 +119,11 @@ func (s InstalledServices) bindClients(cfg *enginehost.FleetCutoverConfig, verif
 
 // Configure builds passive factories. OpenFleetRuntime still owns recovery and publication.
 func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetCutoverConfig) error {
+	// The newest snapshot must be complete too: a withdrawn runtime or origin
+	// there fails closed here instead of panicking, and is never replaced by
+	// the configured authority.
 	if cfg == nil || cfg.Controller.Broker.Store == nil || fleetinstall.Missing(cfg.Controller.Broker.Clock) ||
-		!s.complete() {
+		!s.complete() || !s.generation().complete() {
 		return errors.New("missing private service or work authority")
 	}
 	if s.deployments == nil && (s.Evaluate == nil || s.Records.Approval != nil) {
