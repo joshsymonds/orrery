@@ -665,3 +665,21 @@ func TestStartFolderCheckedHostRefusesAFolderOutsideTheRoots(t *testing.T) {
 		t.Errorf("result = %v, want %v", got, want)
 	}
 }
+
+// Folder validation precedes every remote Start. A check should only resolve
+// the requested path, even if a heartbeat's folder listing is unavailable.
+func TestStartFolderCheckDoesNotWalkProjects(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	controller := newPaneController(nil, takeStream{works: []*fleetv1.Work{checkFolderWork("1", root)}, hold: true})
+	cfg := fleetagent.Config{StateDir: t.TempDir(), Folders: func() ([]string, []string) {
+		t.Error("start enumerated every project on the host")
+		return nil, []string{root}
+	}}
+	cancel, done := startRecordTake(t, cfg, controller)
+	got := (<-controller.reports).GetResult()
+	stopRecordTake(t, cancel, done)
+	if !got.GetOk() || got.GetFolder() != root {
+		t.Fatalf("check folder = %v", got)
+	}
+}
