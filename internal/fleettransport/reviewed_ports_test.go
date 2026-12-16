@@ -47,10 +47,26 @@ func reviewedBinding() *ReviewedBinding {
 			Message:   &fleetv1.FleetRequest{RequestId: "request-1", Argv: []string{"check"}},
 			Recipe:    reviewedRecipe(),
 		},
-		Tool: ReviewedTool{Entry: "devenv", LockSHA256: strings.Repeat("5", 64), ClosureSHA256: strings.Repeat("6", 64)},
+		Tool: ReviewedTool{
+			Entry:         "devenv",
+			LockSHA256:    strings.Repeat("5", 64),
+			ClosureSHA256: strings.Repeat("6", 64),
+		},
 		Outputs: []ReviewedOutput{
-			{Path: "out/report.xml", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/report.xml", MaxBytes: 1 << 20},
-			{Path: "out/result.json", Required: true, Delivery: wire.Delivery_DELIVERY_LOCAL, Private: "result.json", MaxBytes: 4096},
+			{
+				Path:     "out/report.xml",
+				Required: true,
+				Delivery: wire.Delivery_DELIVERY_RETURN,
+				Private:  "members/report.xml",
+				MaxBytes: 1 << 20,
+			},
+			{
+				Path:     "out/result.json",
+				Required: true,
+				Delivery: wire.Delivery_DELIVERY_LOCAL,
+				Private:  "result.json",
+				MaxBytes: 4096,
+			},
 		},
 	}
 }
@@ -121,7 +137,11 @@ func reviewedValidBinding(t *testing.T) {
 	if err := b.CheckLayout(reviewedLayout()); err != nil {
 		t.Fatalf("layout: %v", err)
 	}
-	if err := b.Authorize(Grant{Request: b.Request.Message}, reviewedFence(), ptr(reviewedPermissionOf(t, b))); err != nil {
+	if err := b.Authorize(
+		Grant{Request: b.Request.Message},
+		reviewedFence(),
+		ptr(reviewedPermissionOf(t, b)),
+	); err != nil {
 		t.Fatalf("authorize: %v", err)
 	}
 	manifest := reviewedManifest(exchange)
@@ -146,7 +166,9 @@ func reviewedIndependentDigests(t *testing.T) {
 		"source-revision": func(b *ReviewedBinding) { b.Source.Revision = strings.Repeat("7", 40) },
 		"source-file":     func(b *ReviewedBinding) { b.Source.Files[1].SHA256 = strings.Repeat("8", 64) },
 		"recipe": func(b *ReviewedBinding) {
-			b.Request.Recipe = []byte(`{"version":1,"root":"reviewed","artifacts":"outputs","pin":{"repository":"other"}}`)
+			b.Request.Recipe = []byte(
+				`{"version":1,"root":"reviewed","artifacts":"outputs","pin":{"repository":"other"}}`,
+			)
 		},
 		"output-path":     func(b *ReviewedBinding) { b.Outputs[0].Path = "out/other.xml" },
 		"output-delivery": func(b *ReviewedBinding) { b.Outputs[1].Delivery = wire.Delivery_DELIVERY_RETURN },
@@ -224,13 +246,22 @@ func reviewedRecipeAuthority(t *testing.T) {
 	if got, err := alt.Commitment(); err != nil || got != base {
 		t.Fatalf("warden request moved the transfer: %v", err)
 	}
-	if err := b.Authorize(Grant{Request: alt.Request.Message}, reviewedFence(), ptr(reviewedPermissionOf(t, b))); !errors.Is(err, ErrReviewedSubstitution) {
+	if err := b.Authorize(
+		Grant{Request: alt.Request.Message},
+		reviewedFence(),
+		ptr(reviewedPermissionOf(t, b)),
+	); !errors.Is(
+		err,
+		ErrReviewedSubstitution,
+	) {
 		t.Fatalf("substituted warden request: %v", err)
 	}
 
 	// The recipe must be canonical and name only destination sandbox paths, never host paths.
 	bad := map[string][]byte{
-		"non-canonical":   []byte(`{"version": 1, "root":"reviewed","artifacts":"outputs","pin":{"repository":"repo"}}`),
+		"non-canonical": []byte(
+			`{"version": 1, "root":"reviewed","artifacts":"outputs","pin":{"repository":"repo"}}`,
+		),
 		"not-object":      []byte(`["reviewed"]`),
 		"host-root":       []byte(`{"root":"/srv/reports","artifacts":"outputs","pin":{"repository":"repo"}}`),
 		"host-artifacts":  []byte(`{"root":"reviewed","artifacts":"/var/tmp/out","pin":{"repository":"repo"}}`),
@@ -305,7 +336,14 @@ func reviewedInvalidBindings(t *testing.T) {
 		if _, err := b.Commitment(); !errors.Is(err, ErrReviewed) {
 			t.Fatalf("%s: committed an invalid binding: %v", name, err)
 		}
-		if err := b.Authorize(Grant{Request: b.Request.Message}, reviewedFence(), ptr(ReviewedPermission{})); !errors.Is(err, ErrReviewed) {
+		if err := b.Authorize(
+			Grant{Request: b.Request.Message},
+			reviewedFence(),
+			ptr(ReviewedPermission{}),
+		); !errors.Is(
+			err,
+			ErrReviewed,
+		) {
 			t.Fatalf("%s: authorized an invalid binding: %v", name, err)
 		}
 	}
@@ -360,7 +398,14 @@ func reviewedAuthorization(t *testing.T) {
 	}
 	substituted := proto.CloneOf(b.Request.Message)
 	substituted.Argv = []string{"check", "other"}
-	if err := b.Authorize(Grant{Request: substituted}, reviewedFence(), &permission); !errors.Is(err, ErrReviewedSubstitution) {
+	if err := b.Authorize(
+		Grant{Request: substituted},
+		reviewedFence(),
+		&permission,
+	); !errors.Is(
+		err,
+		ErrReviewedSubstitution,
+	) {
 		t.Fatalf("substituted request: %v", err)
 	}
 	if err := b.Authorize(Grant{}, reviewedFence(), &permission); !errors.Is(err, ErrReviewedSubstitution) {
@@ -464,11 +509,16 @@ func reviewedBlobReads(t *testing.T) {
 	if _, err := ReadReviewedBlob(t.Context(), nil, exchange.GetSource()); !errors.Is(err, ErrReviewed) {
 		t.Fatalf("absent blobs: %v", err)
 	}
-	wrongSize := &wire.Blob{Sha256: exchange.GetSource().GetSha256(), SizeBytes: exchange.GetSource().GetSizeBytes() + 1}
+	wrongSize := &wire.Blob{
+		Sha256:    exchange.GetSource().GetSha256(),
+		SizeBytes: exchange.GetSource().GetSizeBytes() + 1,
+	}
 	if _, err := ReadReviewedBlob(t.Context(), store, wrongSize); err == nil {
 		t.Fatal("accepted a blob of the wrong size")
 	}
-	corrupt := memBlobs{exchange.GetRequest().GetSha256(): bytes.Repeat([]byte("x"), int(exchange.GetRequest().GetSizeBytes()))}
+	corrupt := memBlobs{
+		exchange.GetRequest().GetSha256(): bytes.Repeat([]byte("x"), int(exchange.GetRequest().GetSizeBytes())),
+	}
 	if _, err := ReadReviewedBlob(t.Context(), corrupt, exchange.GetRequest()); err == nil {
 		t.Fatal("accepted content that does not match its digest")
 	}
