@@ -368,6 +368,32 @@ func (conn *spotConnection) install(ctx context.Context, state ControllerState) 
 	})
 }
 
+// measuringHead returns the head of the state's one resolved controlled capacity
+// journal, and refuses a journal whose slot identity is incomplete.
+func (state ControllerState) measuringHead(ctx context.Context) (fleet.CapacitySnapshot, error) {
+	histories, err := state.Store.ReclaimCapacity(ctx)
+	if err != nil || len(histories) != 1 || len(histories[0].Entries) == 0 ||
+		len(histories[0].Occupancy.Unresolved) != 0 {
+		return fleet.CapacitySnapshot{}, errors.New("premeasure requires one resolved controlled capacity journal")
+	}
+	head := histories[0].Entries[len(histories[0].Entries)-1].After
+	if head.Slot != histories[0].Slot || head.Class == "" || head.Launcher == "" {
+		return fleet.CapacitySnapshot{}, errors.New("premeasure requires the journal's slot identity")
+	}
+	return head, nil
+}
+
+// measuringBudget reads the launcher's monthly USD budget, which must be a
+// positive finite number for a measurement to be bounded.
+func measuringBudget(ctx context.Context, source spotAuthority) (float64, error) {
+	sample, _, err := source.sample(ctx)
+	limit, parseErr := strconv.ParseFloat(sample.Limit, 64)
+	if err != nil || parseErr != nil || !(limit > 0) || math.IsInf(limit, 0) {
+		return 0, errors.New("premeasure requires the launcher's existing monthly USD budget observation")
+	}
+	return limit, nil
+}
+
 // measuringSpot is the connection a launched guest is measured through before
 // its slot is owned. It takes the one controlled slot from the journal, the
 // class and launcher verified against the hosts files, and the launcher's
@@ -383,14 +409,9 @@ func (state ControllerState) measuringSpot(
 	if state.Relay == nil {
 		return nil, errors.New("premeasure requires the controller relay")
 	}
-	histories, err := state.Store.ReclaimCapacity(ctx)
-	if err != nil || len(histories) != 1 || len(histories[0].Entries) == 0 ||
-		len(histories[0].Occupancy.Unresolved) != 0 {
-		return nil, errors.New("premeasure requires one resolved controlled capacity journal")
-	}
-	head := histories[0].Entries[len(histories[0].Entries)-1].After
-	if head.Slot != histories[0].Slot || head.Class == "" || head.Launcher == "" {
-		return nil, errors.New("premeasure requires the journal's slot identity")
+	head, err := state.measuringHead(ctx)
+	if err != nil {
+		return nil, err
 	}
 	class, ok := classNamed(classes, head.Class)
 	if !ok || !enginehost.OperationLauncher(class) || class.Most != 1 || class.Launcher != head.Launcher ||
@@ -410,10 +431,9 @@ func (state ControllerState) measuringSpot(
 		Now:        state.Clock.Now,
 		spotSource: spotSource{Class: class, MaxAge: time.Minute},
 	}
-	sample, _, err := source.sample(ctx)
-	limit, parseErr := strconv.ParseFloat(sample.Limit, 64)
-	if err != nil || parseErr != nil || !(limit > 0) || math.IsInf(limit, 0) {
-		return nil, errors.New("premeasure requires the launcher's existing monthly USD budget observation")
+	limit, err := measuringBudget(ctx, source)
+	if err != nil {
+		return nil, err
 	}
 	conn := &spotConnection{
 		state:       state,

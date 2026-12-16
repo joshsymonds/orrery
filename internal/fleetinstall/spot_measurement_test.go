@@ -80,23 +80,29 @@ func newPremeasureRig(t *testing.T) premeasureRig {
 	}
 }
 
-func (r premeasureRig) serve(request string) (string, error) {
+func (r premeasureRig) serve(request string) error {
 	var out bytes.Buffer
-	err := fleetinstall.ServeLauncherPremeasurePin(func(k string) string {
+	return fleetinstall.ServeLauncherPremeasurePin(func(k string) string {
 		if k == "XDG_STATE_HOME" {
 			return r.xdg
 		}
 		return ""
 	}, request, &out)
-	return out.String(), err
 }
 
 func (r premeasureRig) requestJSON(t *testing.T, id fleetinstall.PremeasureIdentity) string {
 	t.Helper()
 	return fmt.Sprintf(
 		`{"Slot":%q,"Class":%q,"Launcher":%q,"JournalRevision":%d,"Generation":%d,"LaunchOperation":%q,"Region":%q,"Instance":%q,"Name":%q}`,
-		id.Slot, id.Class, id.Launcher, id.JournalRevision, id.Generation, id.LaunchOperation,
-		id.Region, id.Instance, id.Name,
+		id.Slot,
+		id.Class,
+		id.Launcher,
+		id.JournalRevision,
+		id.Generation,
+		id.LaunchOperation,
+		id.Region,
+		id.Instance,
+		id.Name,
 	)
 }
 
@@ -190,7 +196,7 @@ func TestLauncherPremeasureRefusesBeforeQuery(t *testing.T) {
 func TestServeLauncherPremeasurePinIsStrict(t *testing.T) {
 	rig := newPremeasureRig(t)
 	valid := rig.requestJSON(t, rig.id)
-	if _, err := rig.serve(valid); err != nil {
+	if err := rig.serve(valid); err != nil {
 		t.Fatalf("valid premeasure request refused: %v", err)
 	}
 	refused := map[string]string{
@@ -201,7 +207,7 @@ func TestServeLauncherPremeasurePinIsStrict(t *testing.T) {
 	}
 	for name, request := range refused {
 		t.Run(name, func(t *testing.T) {
-			if _, err := rig.serve(request); err == nil {
+			if err := rig.serve(request); err == nil {
 				t.Fatal("launcher served a refused premeasure request")
 			}
 		})

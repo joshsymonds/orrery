@@ -194,20 +194,31 @@ func (p ProvisionalPin) remember(root string) error {
 	return err
 }
 
-// LoadProvisional returns the stored binding for the identity after restart.
-// A missing, torn or conflicting record is refused, never rebuilt.
-func LoadProvisional(root string, id PremeasureIdentity) (ProvisionalPin, error) {
+// readProvisionalRecord reads the stored provisional record of the identity from
+// a private, absolute root. Any other root, or a record that cannot be read
+// whole, is refused.
+func readProvisionalRecord(root string, id PremeasureIdentity) ([]byte, error) {
 	info, err := os.Lstat(root)
 	if !id.Valid() || !filepath.IsAbs(root) || err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return ProvisionalPin{}, errSpot
+		return nil, errSpot
 	}
 	dir, err := os.OpenRoot(root)
 	if err != nil {
-		return ProvisionalPin{}, errSpot
+		return nil, errSpot
 	}
 	data, readErr := dir.ReadFile(pinName(provisionalID(id.LaunchOperation)))
 	if errors.Join(readErr, dir.Close()) != nil {
-		return ProvisionalPin{}, errSpot
+		return nil, errSpot
+	}
+	return data, nil
+}
+
+// LoadProvisional returns the stored binding for the identity after restart.
+// A missing, torn or conflicting record is refused, never rebuilt.
+func LoadProvisional(root string, id PremeasureIdentity) (ProvisionalPin, error) {
+	data, err := readProvisionalRecord(root, id)
+	if err != nil {
+		return ProvisionalPin{}, err
 	}
 	var stored ProvisionalPin
 	if json.Unmarshal(data, &stored) != nil || stored.Identity != id ||

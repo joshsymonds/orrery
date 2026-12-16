@@ -77,19 +77,41 @@ func TestFleetR9_DaemonIngress(t *testing.T) {
 		file := filepath.Join(t.TempDir(), "controller.db")
 		st := openPaneStore(t, file)
 		at := time.Unix(100, 0)
-		epic := store.ChangeRow{ID: "ship", Host: project.Origin.Name, Repository: f.repo, Created: at, Changed: at, Phase: store.PhaseReleasing, Candidate: code, ReleaseSteps: steps}
+		epic := store.ChangeRow{
+			ID:           "ship",
+			Host:         project.Origin.Name,
+			Repository:   f.repo,
+			Created:      at,
+			Changed:      at,
+			Phase:        store.PhaseReleasing,
+			Candidate:    code,
+			ReleaseSteps: steps,
+		}
 		stagingCheck(t, st.CreateEpic(ctx, epic))
 		run := store.NodeRun{ID: "release", Path: "ship", Kind: "release", Attempt: 1}
 		stagingCheck(t, st.StartNodes(ctx, epic.ID, []store.NodeRun{run}, nil, at))
-		stagingCheck(t, st.RecordCandidate(ctx, epic.ID, store.ReleaseRun{Attempt: 1, Head: code, Passed: true, At: at}))
-		check := store.NodeCheck{ID: store.ReleaseStepWorkID(run, nil, 3), Epic: epic.ID, Path: run.Path, Revision: code, Limit: step.Params.Limit, Argv: releasestep.Argv(step.Kind, step.Params, code, "")}
+		stagingCheck(
+			t,
+			st.RecordCandidate(ctx, epic.ID, store.ReleaseRun{Attempt: 1, Head: code, Passed: true, At: at}),
+		)
+		check := store.NodeCheck{
+			ID:       store.ReleaseStepWorkID(run, nil, 3),
+			Epic:     epic.ID,
+			Path:     run.Path,
+			Revision: code,
+			Limit:    step.Params.Limit,
+			Argv:     releasestep.Argv(step.Kind, step.Params, code, ""),
+		}
 		stagingCheck(t, st.AddNodeCheck(ctx, check, at))
 		host := installedOrigin{f.host}
-		reader := releaseReader{ReleasePolicy: ReleasePolicy{Store: st, operation: runtime.DeploymentOperation,
+		reader := releaseReader{ReleasePolicy: ReleasePolicy{
+			Store:      st,
+			operation:  runtime.DeploymentOperation,
 			Deployment: func(context.Context) (fleetinstall.PolicyDeployment, string, error) { return f.d, commit, nil },
 			Origin: func(context.Context, string) (fleet.Authority, hostexec.Host, error) {
 				return project.Origin, host, nil
-			}},
+			},
+		},
 			runtime: func(ctx context.Context, c string) (fleetinstall.Runtime, error) {
 				r, e := runtime.Verify(ctx, c)
 				r.Pins.Policy, r.Pins.Capabilities = f.runtime.Pins.Policy, f.runtime.Pins.Capabilities
@@ -99,15 +121,47 @@ func TestFleetR9_DaemonIngress(t *testing.T) {
 			o, e := reader.read(ctx, name, repo)
 			return o.FleetOrigin, e
 		}
-		auth, err := enginehost.FleetWorkFactory(origins)(ctx, enginehost.FleetInstallation{Store: st, Controller: "control", Hosts: hostexec.Map{epic.Host: host}}, nil)
+		auth, err := enginehost.FleetWorkFactory(
+			origins,
+		)(
+			ctx,
+			enginehost.FleetInstallation{Store: st, Controller: "control", Hosts: hostexec.Map{epic.Host: host}},
+			nil,
+		)
 		stagingCheck(t, err)
-		inv := enginehost.FleetInvocation{Kind: grants.KindNodeCheck, Host: epic.Host, Repository: f.repo, Workspace: f.repo, Revision: code, ID: check.ID, Epic: epic.ID, Argv: step.Params.Run, Launch: check.Argv, Limit: time.Duration(check.Limit) * time.Second, Release: &step}
+		inv := enginehost.FleetInvocation{
+			Kind:       grants.KindNodeCheck,
+			Host:       epic.Host,
+			Repository: f.repo,
+			Workspace:  f.repo,
+			Revision:   code,
+			ID:         check.ID,
+			Epic:       epic.ID,
+			Argv:       step.Params.Run,
+			Launch:     check.Argv,
+			Limit:      time.Duration(check.Limit) * time.Second,
+			Release:    &step,
+		}
 		unshipped, err := origins(ctx, epic.Host, f.repo)
 		stagingCheck(t, err)
 		if unshipped.Privileged(step) {
 			t.Fatal("installation alone conferred deployment authority")
 		}
-		policyDelivery(t, st, file, store.FleetRelease{Contract: "unit", Change: "unit/print", Repository: f.repo, Commit: commit, Command: "Install", Position: 1, Version: 1, Plan: 1})
+		policyDelivery(
+			t,
+			st,
+			file,
+			store.FleetRelease{
+				Contract:   "unit",
+				Change:     "unit/print",
+				Repository: f.repo,
+				Commit:     commit,
+				Command:    "Install",
+				Position:   1,
+				Version:    1,
+				Plan:       1,
+			},
+		)
 		stagingCheck(t, st.AdoptHost(ctx, project.Origin.Name))
 		other := project
 		other.Origin.Name = "another-origin"
@@ -143,7 +197,11 @@ func TestFleetR9_DaemonIngress(t *testing.T) {
 				t.Fatal("accepted substituted release")
 			}
 		}
-		t.Logf("verified stored release position=%d limit=%d, refused run, postcondition, location, limit and target substitutions", source.Verified.Release.Position, check.Limit)
+		t.Logf(
+			"verified stored release position=%d limit=%d, refused run, postcondition, location, limit and target substitutions",
+			source.Verified.Release.Position,
+			check.Limit,
+		)
 	})
 }
 
@@ -184,7 +242,16 @@ func testClientOrigin(t *testing.T) {
 	stagingCheck(t, os.Mkdir(filepath.Join(h.State, "fleet"), 0700))
 	who := new(publicationWho)
 	mux := http.NewServeMux()
-	relay, err := hostrelay.Listen(ctx, hostrelay.Config{WhoIs: who, Secret: "synthetic", Address: "127.0.0.1:0", Hosts: []hosts.Host{{Name: "desk", Address: "127.0.0.2:7443"}}, Handler: mux})
+	relay, err := hostrelay.Listen(
+		ctx,
+		hostrelay.Config{
+			WhoIs:   who,
+			Secret:  "synthetic",
+			Address: "127.0.0.1:0",
+			Hosts:   []hosts.Host{{Name: "desk", Address: "127.0.0.2:7443"}},
+			Handler: mux,
+		},
+	)
 	stagingCheck(t, err)
 	who.address = relay.Addr().String()
 	h.state.Relay = relay
@@ -217,7 +284,14 @@ func testClientOrigin(t *testing.T) {
 	})
 	stagingCheck(t, err)
 	dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP("127.0.0.2")}}
-	fwd := hostrelay.ForwardConfig{Address: who.address, Secret: "synthetic", Dial: dialer.DialContext, Observer: observer, ClientLocal: observer, After: h.state.Clock.After}
+	fwd := hostrelay.ForwardConfig{
+		Address:     who.address,
+		Secret:      "synthetic",
+		Dial:        dialer.DialContext,
+		Observer:    observer,
+		ClientLocal: observer,
+		After:       h.state.Clock.After,
+	}
 	observe, err := hostrelay.ObserveClients(&fwd, "desk", who)
 	stagingCheck(t, err)
 	ended := make(chan error, 3)
@@ -237,31 +311,38 @@ func testClientOrigin(t *testing.T) {
 	services = awaitControllerSettled(t, services)
 	stagingCheck(t, err)
 	cfg := enginehost.FleetCutoverConfig{StateDir: h.State, Getenv: h.Getenv}
-	cfg.Controller.Broker = grants.Config{Store: h.Store, Host: h.state.Controller, Clock: h.state.Clock, Hosts: map[string]grants.HostProcesses{"desk": new(custodyNode)}}
+	cfg.Controller.Broker = grants.Config{
+		Store: h.Store,
+		Host:  h.state.Controller,
+		Clock: h.state.Clock,
+		Hosts: map[string]grants.HostProcesses{"desk": new(custodyNode)},
+	}
 	boards := make(chan fleet.BoardPage)
 	grant := make(chan fleet.Action)
-	cfg.Controller.Driver.Rulings = &enginehost.FleetRulingConfig{Judge: func(call context.Context, page fleet.BoardPage, _ fleet.PageReader) (fleet.Batch, error) {
-		b := fleet.Batch{Snapshot: page.Snapshot}
-		for _, reason := range page.Reasons {
-			if !reason.Due.After(page.AsOf) {
-				b.Ack = append(b.Ack, reason.ID)
+	cfg.Controller.Driver.Rulings = &enginehost.FleetRulingConfig{
+		Judge: func(call context.Context, page fleet.BoardPage, _ fleet.PageReader) (fleet.Batch, error) {
+			b := fleet.Batch{Snapshot: page.Snapshot}
+			for _, reason := range page.Reasons {
+				if !reason.Due.After(page.AsOf) {
+					b.Ack = append(b.Ack, reason.ID)
+				}
 			}
-		}
-		if len(page.Waiting) > 0 {
-			select {
-			case boards <- page:
-			case <-call.Done():
-				return fleet.Batch{}, call.Err()
+			if len(page.Waiting) > 0 {
+				select {
+				case boards <- page:
+				case <-call.Done():
+					return fleet.Batch{}, call.Err()
+				}
+				select {
+				case action := <-grant:
+					b.Actions = append(b.Actions, action)
+				case <-call.Done():
+					return fleet.Batch{}, call.Err()
+				}
 			}
-			select {
-			case action := <-grant:
-				b.Actions = append(b.Actions, action)
-			case <-call.Done():
-				return fleet.Batch{}, call.Err()
-			}
-		}
-		return b, nil
-	}}
+			return b, nil
+		},
+	}
 	stagingCheck(t, services.Configure(ctx, &cfg))
 	daemon := newSessionHost(slog.New(slog.DiscardHandler))
 	daemon.controllerHosts = h.state.Hosts
@@ -269,7 +350,10 @@ func testClientOrigin(t *testing.T) {
 	stagingCheck(t, err)
 	defer c.Close()
 	defer cancel()
-	mux.Handle("/", enginehost.NewRelayHandler(enginehost.ServeConfig{Pools: daemon.shellPools(), CallerHost: h.state.Controller}))
+	mux.Handle(
+		"/",
+		enginehost.NewRelayHandler(enginehost.ServeConfig{Pools: daemon.shellPools(), CallerHost: h.state.Controller}),
+	)
 	path := filepath.Join(t.TempDir(), "s")
 	ln, err := net.Listen("unix", path)
 	stagingCheck(t, err)
@@ -303,8 +387,15 @@ func testClientOrigin(t *testing.T) {
 	id := stream.Msg().GetGranted().GetGrantId()
 	mu.Lock()
 	defer mu.Unlock()
-	if id == "" || saved.State != hostrelay.ClientStarted || saved.Attempt.Use.Attempt.GrantID != id || saved.Attempt.Lease.Process.Host != "desk" || h.origin.Worker {
+	if id == "" || saved.State != hostrelay.ClientStarted || saved.Attempt.Use.Attempt.GrantID != id ||
+		saved.Attempt.Lease.Process.Host != "desk" ||
+		h.origin.Worker {
 		t.Fatal("missing confirmed origin custody")
 	}
-	t.Logf("kindless Acquire on %s worker=%v withheld then confirmed grant=%s", saved.Attempt.Lease.Process.Host, h.origin.Worker, id)
+	t.Logf(
+		"kindless Acquire on %s worker=%v withheld then confirmed grant=%s",
+		saved.Attempt.Lease.Process.Host,
+		h.origin.Worker,
+		id,
+	)
 }

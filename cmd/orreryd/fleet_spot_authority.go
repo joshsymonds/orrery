@@ -292,10 +292,7 @@ func (a spotAuthority) ObserveCapacity(
 	// Keep independently observed occupants visible even when the claim
 	// cannot yet establish ownership or release the reservation.
 	if len(attempts) == 0 {
-		if coverageErr != nil || head.Target.Generation != 0 || head.Pending != nil {
-			obs.Provider.Uncertain = true
-		}
-		return obs, nil
+		return unattributedObservation(head, obs, coverageErr), nil
 	}
 	box, ok := sample.correlate(attempts)
 	if !ok || head.Target.Machine != nil && !box.owns(head.Target) {
@@ -306,8 +303,7 @@ func (a spotAuthority) ObserveCapacity(
 		obs.OwnershipVerified = true
 		return obs, nil
 	}
-	if box.State != stateRunning || len(obs.Provider.Instances) != 1 ||
-		head.Pending != nil && head.Pending.Action == fleet.CapacityRetire {
+	if capacityUnsettled(head, obs, box) {
 		return obs, nil
 	}
 	if head.Target.Machine == nil && head.Pending != nil {
@@ -317,6 +313,26 @@ func (a spotAuthority) ObserveCapacity(
 		}
 	}
 	return a.bindWorker(ctx, obs, box, a.inventory)
+}
+
+// capacityUnsettled reports whether the correlated box is not one running
+// instance the observation shows, or whether a retire is pending for the head.
+func capacityUnsettled(head fleet.CapacitySnapshot, obs fleet.CapacityObservation, box spotBox) bool {
+	return box.State != stateRunning || len(obs.Provider.Instances) != 1 ||
+		head.Pending != nil && head.Pending.Action == fleet.CapacityRetire
+}
+
+// unattributedObservation holds the occupant as uncertain when no attempt can be
+// attributed to it and the coverage is incomplete, or the head is not settled.
+func unattributedObservation(
+	head fleet.CapacitySnapshot,
+	obs fleet.CapacityObservation,
+	coverageErr error,
+) fleet.CapacityObservation {
+	if coverageErr != nil || head.Target.Generation != 0 || head.Pending != nil {
+		obs.Provider.Uncertain = true
+	}
+	return obs
 }
 
 // measureWorker names the launched guest from the correlated box, because the
@@ -372,7 +388,8 @@ func (a spotAuthority) measureWorker(
 // the one correlated guest. A probe is evidence only for that unchanged guest.
 func (a spotAuthority) stillLaunched(ctx context.Context, head fleet.CapacitySnapshot, id string, box spotBox) bool {
 	history, err := a.Journal.ReadCapacity(ctx, a.slot)
-	if err != nil || len(history.Entries) == 0 || history.Entries[len(history.Entries)-1].After.Revision != head.Revision {
+	if err != nil || len(history.Entries) == 0 ||
+		history.Entries[len(history.Entries)-1].After.Revision != head.Revision {
 		return false
 	}
 	attempts, covered, err := a.coverage(ctx, head)

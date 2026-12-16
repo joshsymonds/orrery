@@ -110,7 +110,11 @@ func (s *clientService) association(
 	// The relay already consumed the nonce and bound the admission to
 	// the request lifetime. Re-read it on each transition, including reclaim.
 	if s.live {
-		return s.exchange.Association(ctx, assertion)
+		link, err := s.exchange.Association(ctx, assertion)
+		if err != nil {
+			return link, fmt.Errorf("associate client: %w", err)
+		}
+		return link, nil
 	}
 	raw, _ := s.links.Load(assertion)
 	link, ok := raw.(hostrelay.ClientAssociation)

@@ -38,7 +38,7 @@ var (
 )
 
 // coldSource is the publication's view of the slot. Head is the local journal
-// read; Probe is the remote read for one identity and must honour its context.
+// read; Probe is the remote read for one identity and must honor its context.
 type coldSource struct {
 	Head  func(context.Context) (fleetinstall.PremeasureIdentity, error)
 	Probe func(context.Context, fleetinstall.PremeasureIdentity) error
@@ -51,7 +51,7 @@ func (s coldSource) complete() bool { return s.Head != nil && s.Probe != nil }
 // added once Cancel has set it.
 type coldPublication struct {
 	source    coldSource
-	lifetime  context.Context
+	lifetime  func() context.Context
 	stopLife  context.CancelFunc
 	mu        sync.Mutex
 	started   bool
@@ -71,7 +71,11 @@ func newColdPublication(source coldSource) (coldLifecycle, error) {
 		return coldLifecycle{}, errColdPort
 	}
 	lifetime, stopLife := context.WithCancel(context.Background())
-	p := &coldPublication{source: source, lifetime: lifetime, stopLife: stopLife}
+	p := &coldPublication{
+		source:   source,
+		lifetime: func() context.Context { return lifetime },
+		stopLife: stopLife,
+	}
 	return coldLifecycle{
 		Start:   p.start,
 		Refresh: p.refresh,
@@ -99,7 +103,7 @@ func (p *coldPublication) start(ctx context.Context) error {
 		defer p.worker.Done()
 		// The first refresh's error is intentionally not surfaced: the held
 		// generation stays empty, Acquire refuses, and the route stays closed.
-		_ = p.refresh(p.lifetime)
+		_ = p.refresh(p.lifetime())
 	}()
 	return nil
 }
@@ -108,7 +112,7 @@ func (p *coldPublication) start(ctx context.Context) error {
 // remote read. The returned stop releases both bindings.
 func (p *coldPublication) refreshBind(ctx context.Context) (context.Context, context.CancelFunc) {
 	bound, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(p.lifetime, cancel)
+	stop := context.AfterFunc(p.lifetime(), cancel)
 	return bound, func() {
 		stop()
 		cancel()

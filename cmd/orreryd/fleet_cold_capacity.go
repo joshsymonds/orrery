@@ -95,7 +95,10 @@ func (b coldBinding) derive(history fleet.CapacityHistory) (coldJournalState, er
 // guestIdentity names the guest in the slot's target. It is complete only when
 // every field of the exact identity is present, so a partial target is never
 // used as a destination or a measurement key.
-func guestIdentity(slot fleetinstall.PremeasureIdentity, target fleet.CapacityIdentity) (fleetinstall.PremeasureIdentity, bool) {
+func guestIdentity(
+	slot fleetinstall.PremeasureIdentity,
+	target fleet.CapacityIdentity,
+) (fleetinstall.PremeasureIdentity, bool) {
 	id := slot
 	id.Generation = target.Generation
 	id.LaunchOperation = target.LaunchID
@@ -126,6 +129,15 @@ func launcherNamed(head fleet.CapacitySnapshot) bool {
 // journal and is checked by Measure before any reading is usable. A verified
 // guest is only measured; the slot stays protected from work.
 func coldVerifiedGuest(history fleet.CapacityHistory, head fleet.CapacitySnapshot, target fleet.CapacityIdentity) bool {
+	return coldVerifiedHead(head, target) &&
+		coldVerifiedObservation(head.Observation, target) &&
+		coldVerifiedOccupancy(history, head.Observation, target)
+}
+
+// coldVerifiedHead refuses a head that is not settled on the guest: an open
+// intervention, placement, drain or fence, an unlaunched pending state, or a
+// bound target whose machine and ownership are not verified.
+func coldVerifiedHead(head fleet.CapacitySnapshot, target fleet.CapacityIdentity) bool {
 	obs := head.Observation
 	if obs == nil || head.Intervention != "" || head.EffectUncertain ||
 		head.PlacementOpen || head.Draining || len(head.Fenced) != 0 {
@@ -139,6 +151,13 @@ func coldVerifiedGuest(history fleet.CapacityHistory, head fleet.CapacitySnapsho
 			return false
 		}
 	}
+	return true
+}
+
+// coldVerifiedObservation refuses an observation that does not show the guest
+// present under its own operation, authenticated, with exactly the one provider
+// instance the target names and no other occupant.
+func coldVerifiedObservation(obs *fleet.CapacityObservation, target fleet.CapacityIdentity) bool {
 	if obs.SafetyShutdown || obs.Presence != fleet.CapacityPresent ||
 		obs.CoveredOperation != target.LaunchID || !sameCapacityTarget(obs.Target, target) {
 		return false
@@ -146,6 +165,12 @@ func coldVerifiedGuest(history fleet.CapacityHistory, head fleet.CapacitySnapsho
 	if obs.Provider.ListFailed || obs.Provider.Uncertain || !obs.Provider.Freshness.Authenticated {
 		return false
 	}
+	return coldVerifiedInstance(obs, target)
+}
+
+// coldVerifiedInstance refuses a provider listing that is not exactly the one
+// spot instance the target names, or that shows any other occupant.
+func coldVerifiedInstance(obs *fleet.CapacityObservation, target fleet.CapacityIdentity) bool {
 	if len(obs.Provider.Instances) != 1 {
 		return false
 	}
@@ -160,6 +185,17 @@ func coldVerifiedGuest(history fleet.CapacityHistory, head fleet.CapacitySnapsho
 			return false
 		}
 	}
+	return true
+}
+
+// coldVerifiedOccupancy refuses a history that is not complete, or that holds a
+// use or an unresolved reservation the target does not own. An unbound target
+// may keep only its own external instance.
+func coldVerifiedOccupancy(
+	history fleet.CapacityHistory,
+	obs *fleet.CapacityObservation,
+	target fleet.CapacityIdentity,
+) bool {
 	if !history.Occupancy.Complete {
 		return false
 	}
@@ -180,7 +216,11 @@ func coldVerifiedGuest(history fleet.CapacityHistory, head fleet.CapacitySnapsho
 // guest's own instance, which the store keeps as external until ownership is
 // verified. Only an unbound target can be matched this way: the instance is the
 // one the launcher observation names, and reading it grants no work.
-func unboundInstance(reservation fleet.CapacityReservation, obs *fleet.CapacityObservation, target fleet.CapacityIdentity) bool {
+func unboundInstance(
+	reservation fleet.CapacityReservation,
+	obs *fleet.CapacityObservation,
+	target fleet.CapacityIdentity,
+) bool {
 	return target.ProviderID != "" && reservation.State == "external" &&
 		reservation.Name == target.ProviderID && reservation.Class == obs.Provider.Class
 }
@@ -197,14 +237,26 @@ func sameCapacityTarget(a, b fleet.CapacityIdentity) bool {
 // occupied. A vacant hold is still protected: the ports never make it a
 // destination.
 func coldProvablyVacant(history fleet.CapacityHistory, head fleet.CapacitySnapshot) bool {
-	obs := head.Observation
-	if head.Pending != nil || head.Intervention != "" || head.EffectUncertain || head.PlacementOpen ||
-		head.Target.Machine != nil || len(head.Fenced) != 0 {
-		return false
-	}
-	if !history.Occupancy.Complete || len(history.Occupancy.Uses) != 0 || len(history.Occupancy.Unresolved) != 0 {
-		return false
-	}
+	return coldVacantHead(head) && coldVacantOccupancy(history) && coldVacantProvider(head.Observation)
+}
+
+// coldVacantHead refuses a head with a pending launch, an open intervention,
+// placement, fence or machine binding, or an uncertain effect.
+func coldVacantHead(head fleet.CapacitySnapshot) bool {
+	return head.Pending == nil && head.Intervention == "" && !head.EffectUncertain && !head.PlacementOpen &&
+		head.Target.Machine == nil && len(head.Fenced) == 0
+}
+
+// coldVacantOccupancy refuses a history that is not complete or that records
+// any use or unresolved reservation.
+func coldVacantOccupancy(history fleet.CapacityHistory) bool {
+	return history.Occupancy.Complete && len(history.Occupancy.Uses) == 0 && len(history.Occupancy.Unresolved) == 0
+}
+
+// coldVacantProvider refuses an observation that is not an absent slot with no
+// occupant, no provider instance, no safety shutdown, and a provider list that
+// is complete, and it needs a known positive budget remaining.
+func coldVacantProvider(obs *fleet.CapacityObservation) bool {
 	if obs == nil || obs.Presence != fleet.CapacityAbsent || obs.SafetyShutdown ||
 		len(obs.Occupants) != 0 || len(obs.Provider.Instances) != 0 ||
 		obs.Provider.ListFailed || obs.Provider.Uncertain {
@@ -227,18 +279,47 @@ func newColdCapacityPorts(
 		remote.Pin == nil || remote.Origin == nil {
 		return coldPorts{}, errColdPort
 	}
-	read := func(ctx context.Context) (coldJournalState, error) {
+	read := coldJournalRead(journal, binding)
+	witness := &coldWitness{first: map[fleetinstall.PremeasureIdentity]coldWitnessed{}}
+	recheck := coldRecheck(read, witness)
+	handoff.Stage = guardStage(recheck, handoff.Stage)
+	handoff.Settle = guardStage(recheck, handoff.Settle)
+	seams := coldSeams{
+		Head: func(ctx context.Context) (coldHead, error) {
+			state, err := read(ctx)
+			return state.head, err
+		},
+		Fresh:  coldFresh(read),
+		Pin:    remote.Pin,
+		Origin: coldOriginSeam(read, remote, witness),
+		Now:    now,
+	}
+	return newColdPorts(seams, handoff)
+}
+
+// coldJournalRead reads the slot's capacity journal and derives the binding's
+// cold state from it.
+func coldJournalRead(
+	journal fleet.CapacityJournal,
+	binding coldBinding,
+) func(context.Context) (coldJournalState, error) {
+	return func(ctx context.Context) (coldJournalState, error) {
 		history, err := journal.ReadCapacity(ctx, binding.Slot)
 		if err != nil {
 			return coldJournalState{}, fmt.Errorf("read capacity journal: %w", err)
 		}
 		return binding.derive(history)
 	}
-	witness := &coldWitness{first: map[fleetinstall.PremeasureIdentity]coldWitnessed{}}
-	// recheck runs before any stage or settlement. It re-reads the journal, so
-	// a head that moved past the identity, or a machine or boot that changed
-	// since the first reading, refuses the reading.
-	recheck := func(ctx context.Context, obs fleetinstall.PremeasureObservation) error {
+}
+
+// coldRecheck runs before any stage or settlement. It re-reads the journal, so
+// a head that moved past the identity, or a machine or boot that changed since
+// the first reading, refuses the reading.
+func coldRecheck(
+	read func(context.Context) (coldJournalState, error),
+	witness *coldWitness,
+) func(context.Context, fleetinstall.PremeasureObservation) error {
+	return func(ctx context.Context, obs fleetinstall.PremeasureObservation) error {
 		state, err := read(ctx)
 		if err != nil {
 			return err
@@ -255,48 +336,53 @@ func newColdCapacityPorts(
 		}
 		return witness.matches(obs.Identity, origin)
 	}
-	handoff.Stage = guardStage(recheck, handoff.Stage)
-	handoff.Settle = guardStage(recheck, handoff.Settle)
-	seams := coldSeams{
-		Head: func(ctx context.Context) (coldHead, error) {
-			state, err := read(ctx)
-			return state.head, err
-		},
-		Fresh: func(ctx context.Context, want fleetinstall.PremeasureIdentity) (fleet.Freshness, error) {
-			state, err := read(ctx)
-			if err != nil {
-				return fleet.Freshness{}, err
-			}
-			if err := coldHeadMatches(state.head, want); err != nil {
-				return fleet.Freshness{}, err
-			}
-			if !state.freshness.Authenticated {
-				return fleet.Freshness{}, errColdMeasurement
-			}
-			return state.freshness, nil
-		},
-		Pin: remote.Pin,
-		Origin: func(
-			ctx context.Context,
-			id fleetinstall.PremeasureIdentity,
-			pin fleetinstall.LaunchPin,
-		) (coldOrigin, error) {
-			state, err := read(ctx)
-			if err != nil {
-				return coldOrigin{}, err
-			}
-			origin, err := remote.Origin(ctx, id, pin)
-			if err != nil {
-				return coldOrigin{}, err
-			}
-			if err := boundTo(state.target, origin); err != nil {
-				return coldOrigin{}, err
-			}
-			return origin, witness.admit(id, origin)
-		},
-		Now: now,
+}
+
+// coldFresh reports the journal's freshness for an identity the head matches,
+// and refuses one that is not authenticated.
+func coldFresh(
+	read func(context.Context) (coldJournalState, error),
+) func(context.Context, fleetinstall.PremeasureIdentity) (fleet.Freshness, error) {
+	return func(ctx context.Context, want fleetinstall.PremeasureIdentity) (fleet.Freshness, error) {
+		state, err := read(ctx)
+		if err != nil {
+			return fleet.Freshness{}, err
+		}
+		if err := coldHeadMatches(state.head, want); err != nil {
+			return fleet.Freshness{}, err
+		}
+		if !state.freshness.Authenticated {
+			return fleet.Freshness{}, errColdMeasurement
+		}
+		return state.freshness, nil
 	}
-	return newColdPorts(seams, handoff)
+}
+
+// coldOriginSeam reads the remote origin for a pin and refuses it unless the
+// journal's bound machine agrees and the first reading of the guest still holds.
+func coldOriginSeam(
+	read func(context.Context) (coldJournalState, error),
+	remote coldRemote,
+	witness *coldWitness,
+) func(context.Context, fleetinstall.PremeasureIdentity, fleetinstall.LaunchPin) (coldOrigin, error) {
+	return func(
+		ctx context.Context,
+		id fleetinstall.PremeasureIdentity,
+		pin fleetinstall.LaunchPin,
+	) (coldOrigin, error) {
+		state, err := read(ctx)
+		if err != nil {
+			return coldOrigin{}, err
+		}
+		origin, err := remote.Origin(ctx, id, pin)
+		if err != nil {
+			return coldOrigin{}, err
+		}
+		if err := boundTo(state.target, origin); err != nil {
+			return coldOrigin{}, err
+		}
+		return origin, witness.admit(id, origin)
+	}
 }
 
 // boundTo refuses a reading whose machine differs from the journal's bound

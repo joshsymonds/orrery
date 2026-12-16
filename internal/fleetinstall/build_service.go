@@ -36,7 +36,11 @@ type toolSelector struct{ System, Lock, Entry string }
 
 // DeploymentOperation reads the reviewed operation independently of any
 // checkout or tool selection. Older outputs authorize no operation.
-func (r RuntimeReader) DeploymentOperation(ctx context.Context, commit string, project Project) (store.EpicReleaseStep, error) {
+func (r RuntimeReader) DeploymentOperation(
+	ctx context.Context,
+	commit string,
+	project Project,
+) (store.EpicReleaseStep, error) {
 	root, hashes, _, err := r.toolHashes(ctx, commit)
 	if err != nil {
 		return store.EpicReleaseStep{}, err

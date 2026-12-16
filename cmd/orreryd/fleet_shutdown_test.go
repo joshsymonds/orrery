@@ -7,7 +7,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 )
 
-// shutdownCountingTransport counts the Close calls of an activated fleet's transport and otherwise has no behaviour.
+// shutdownCountingTransport counts the Close calls of an activated fleet's transport and otherwise has no behavior.
 type shutdownCountingTransport struct {
 	enginehost.FleetTransport
 	closes int
