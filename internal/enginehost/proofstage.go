@@ -144,22 +144,107 @@ func (d ProofStageDriver) Drive(
 	}
 	d.decidePending(ctx, key, pending, func(p pendingSelection, answer *proof.Record, err error) {
 		i := p.index
-		d.choose(ctx, &p.driver, in.Floor, p.member, answer, err, &out[i], in.Binding.Scope.Fresh, p.excluded)
-		errs[i] = d.commitSelection(ctx, key, p, &out[i])
+		errs[i] = d.applySelection(ctx, key, in, p, answer, err, &out[i])
 		offer(i)
 	})
 	wg.Wait()
 	return out, errors.Join(errs...)
 }
 
+// applySelection settles one judged selection. No run can satisfy a reader the
+// manifest excludes, so any outcome that would schedule one, whether an explicit run,
+// a malformed answer or an uncertain exclusion, gets one focused reassessment on the
+// same model channel. If that still does not settle it, the selection is neither
+// filed nor offered, and the planner is told the gap.
+func (d ProofStageDriver) applySelection(
+	ctx context.Context,
+	key proof.StageKey,
+	in StageInventory,
+	p pendingSelection,
+	answer *proof.Record,
+	err error,
+	out *StageOutcome,
+) error {
+	d.choose(ctx, &p.driver, in.Floor, p.member, answer, err, out, in.Binding.Scope.Fresh, p.excluded)
+	if !p.excluded || out.Choice.GetAction() != string(kinds.ActRun) {
+		return d.commitSelection(ctx, key, p, out)
+	}
+	answer, err = d.reassessExclusion(ctx, key, p, answer, out)
+	*out = StageOutcome{}
+	d.choose(ctx, &p.driver, in.Floor, p.member, answer, err, out, in.Binding.Scope.Fresh, p.excluded)
+	if out.Choice.GetAction() == string(kinds.ActRun) {
+		// Nothing was scheduled or credited. The planner receives the gap instead.
+		out.Choice = nil
+		out.Gap = unsettledExclusion(p.member, answer, err)
+		return fmt.Errorf(
+			"reader exclusion of %s unsettled: %s. Nothing was scheduled or credited. Resolve the named uncertainty or re-measure, then run the stage again to reassess: %w",
+			p.member.Expectation.GetExpectation().GetMember(),
+			out.Gap,
+			proof.ErrOutstanding,
+		)
+	}
+	return d.commitSelection(ctx, key, p, out)
+}
+
+// exclusionProposal returns the one disposition the answer makes for member, when
+// that disposition chooses inapplicable.
+func exclusionProposal(member StageMember, answer *proof.Record) *v1.ProofRecord_Disposition {
+	choices := answer.GetDecision().GetSelection().GetDispositions()
+	if len(choices) != 1 || choices[0].GetObligationId() != member.Obligation.Id ||
+		choices[0].GetAction() != string(proof.Inapplicable) {
+		return nil
+	}
+	return choices[0]
+}
+
+// reassessExclusion asks the same model channel once more, focused on the exclusion
+// the first answer did not settle and carrying its doubts. The model rules on it;
+// code does not. out holds the first outcome, as chosen from that answer.
+func (d ProofStageDriver) reassessExclusion(
+	ctx context.Context,
+	key proof.StageKey,
+	p pendingSelection,
+	first *proof.Record,
+	out *StageOutcome,
+) (*proof.Record, error) {
+	req := proto.CloneOf(p.judgment.Request)
+	req.Reason += ". Focused reassessment: the first answer did not settle this exclusion"
+	if reason := out.Choice.GetReason(); reason != "" {
+		req.Reason += ": " + reason
+	}
+	doubt := slices.Concat(
+		first.GetUncertainties(),
+		out.Choice.GetUncertainties(),
+		out.Choice.GetCoverage().GetGaps(),
+	)
+	if len(doubt) > 0 {
+		req.Reason += ". Doubts: " + strings.Join(doubt, "; ")
+	}
+	req.Reason += ". Choose inapplicable only if the measured manifest establishes this exact exclusion with no remaining uncertainty. Otherwise explain what evidence is missing."
+	return d.DecideStage(ctx, p.driver.auth, key, proof.Judgment{Request: req, Citations: p.judgment.Citations})
+}
+
+func unsettledExclusion(member StageMember, answer *proof.Record, err error) string {
+	if err != nil {
+		return "reassessment failed: " + err.Error()
+	}
+	choice := exclusionProposal(member, answer)
+	if choice == nil {
+		return "reassessment did not choose inapplicable"
+	}
+	return "reassessment left uncertainty: " + strings.Join(
+		slices.Concat(answer.GetUncertainties(), choice.GetUncertainties()), "; ",
+	)
+}
+
 const selectionReuse = "reuse"
 
 type pendingSelection struct {
-	index           int
-	driver          runDriver
-	member          StageMember
-	judgment        proof.Judgment
-	excluded, saved bool
+	index                    int
+	driver                   runDriver
+	member                   StageMember
+	judgment                 proof.Judgment
+	excluded, saved, focused bool
 }
 
 type selectionModel interface {
@@ -169,9 +254,20 @@ type selectionModel interface {
 func (d ProofStageDriver) decidePending(
 	ctx context.Context,
 	key proof.StageKey,
-	pending []pendingSelection,
+	all []pendingSelection,
 	apply func(pendingSelection, *proof.Record, error),
 ) {
+	// A focused reassessment carries the doubts of the selection it replaces. Batch
+	// rows hold only the inventory, so such a selection is judged alone.
+	var pending []pendingSelection
+	for _, p := range all {
+		if p.focused {
+			answer, err := d.DecideStage(ctx, p.driver.auth, key, p.judgment)
+			apply(p, answer, err)
+			continue
+		}
+		pending = append(pending, p)
+	}
 	model, ok := d.Runs.Services.Model.(selectionModel)
 	if len(pending) < 2 || !ok {
 		for _, p := range pending {
@@ -224,15 +320,27 @@ func (d ProofStageDriver) prepareSelection(
 	member StageMember,
 	out *StageOutcome,
 ) (pendingSelection, error) {
-	var p pendingSelection
+	if err := member.validate(); err != nil {
+		return pendingSelection{}, err
+	}
+	p := d.selection(auth, key, in, member, member.Set.RequestID+"/select", "", out)
+	return d.restoreSelection(ctx, auth, key, in, p, out)
+}
+
+// selection judges member's evidence under request id. focus is appended to its reason.
+func (d ProofStageDriver) selection(
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	in StageInventory,
+	member StageMember,
+	id, focus string,
+	out *StageOutcome,
+) pendingSelection {
 	receiver := member.Set.Inputs.Receiver
 	ob := member.Obligation.GetObligation()
 	ex := member.Set.Execution
-	if err := member.validate(); err != nil {
-		return p, err
-	}
 	driver := runDriver{host: d.Runs, auth: auth, work: proof.RunWork{Source: member.Set}}
-	req := driver.record(member.Set.RequestID+"/select", "Choose evidence for "+key.Key(), receiver)
+	req := driver.record(id, "Choose evidence for "+key.Key()+focus, receiver)
 	sel := &v1.ProofRecord_Selection{
 		ObligationIds: []string{member.Obligation.Id},
 		ManifestIds:   []string{ex.ManifestId},
@@ -275,17 +383,92 @@ func (d ProofStageDriver) prepareSelection(
 	for _, prior := range member.Prior {
 		j.Citations = append(j.Citations, prior.Observation)
 	}
-	p = pendingSelection{driver: driver, member: member, judgment: j, excluded: excluded}
-	result, err := d.Runs.Ledger.ProofDelivery(ctx, auth, req.Scope.Change, req.Id)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && result == nil {
-		return p, nil
-	}
-	if err != nil {
-		return p, fmt.Errorf("read saved selection: %w", err)
+	return pendingSelection{driver: driver, member: member, judgment: j, excluded: excluded}
+}
+
+// restoreSelection reads what is already saved for p's request. A saved run for a
+// reader the manifest excludes is never restored as a run. It is reassessed instead.
+func (d ProofStageDriver) restoreSelection(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	in StageInventory,
+	p pendingSelection,
+	out *StageOutcome,
+) (pendingSelection, error) {
+	result, saved, err := d.savedSelection(ctx, auth, p.judgment.Request)
+	if !saved || err != nil {
+		return p, err
 	}
 	p.saved = true
+	if p.excluded && savedRun(result) {
+		return d.reassessRun(ctx, auth, key, in, p, result, out)
+	}
 	err = p.restore(ctx, in, result, out)
 	return p, err
+}
+
+func (d ProofStageDriver) savedSelection(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	req *proof.Record,
+) (*proof.Record, bool, error) {
+	result, err := d.Runs.Ledger.ProofDelivery(ctx, auth, req.Scope.Change, req.Id)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && result == nil {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("read saved selection: %w", err)
+	}
+	return result, true, nil
+}
+
+func savedRun(result *proof.Record) bool {
+	choices := result.GetResult().GetSelection().GetDispositions()
+	return len(choices) == 1 && choices[0].GetAction() == string(kinds.ActRun)
+}
+
+// reassessRun issues a fresh focused selection for an excluded reader whose saved
+// selection chose run. The new request ID derives from the saved one, which stays as
+// it was. The saved doubts travel with it, and a decision already saved under the new
+// ID is restored, so a replay does not judge again.
+func (d ProofStageDriver) reassessRun(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	in StageInventory,
+	old pendingSelection,
+	saved *proof.Record,
+	out *StageOutcome,
+) (pendingSelection, error) {
+	if !old.matches(saved) {
+		return old, proof.ErrStale
+	}
+	prior := saved.GetResult().GetSelection().GetDispositions()[0]
+	focus := ". Focused reassessment of saved selection " + old.judgment.Request.Id +
+		": it chose run for a reader the manifest excludes, with reason \"" + prior.GetReason() + "\""
+	doubt := slices.Clone(saved.GetUncertainties())
+	for _, u := range prior.GetUncertainties() {
+		if !slices.Contains(doubt, u) {
+			doubt = append(doubt, u)
+		}
+	}
+	if len(doubt) > 0 {
+		focus += ", doubts: " + strings.Join(doubt, "; ")
+	}
+	next := d.selection(auth, key, in, old.member, old.judgment.Request.Id+"/exclusion", focus, out)
+	next.focused = true
+	result, found, err := d.savedSelection(ctx, auth, next.judgment.Request)
+	if !found || err != nil {
+		return next, err
+	}
+	if savedRun(result) {
+		// A run is never restored for an excluded reader, even one saved under the new ID.
+		return next, proof.ErrStale
+	}
+	next.saved = true
+	err = next.restore(ctx, in, result, out)
+	return next, err
 }
 
 func (p *pendingSelection) matches(result *proof.Record) bool {
