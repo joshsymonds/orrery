@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/build"
@@ -43,11 +45,13 @@ type baselineBuild struct {
 	st     *store.Store
 	starts []string
 	steps  []string
+	gate   *enginehost.TaskProofRequest
 	stale  bool
 }
 
 func (f *baselineBuild) Start(_ context.Context, start enginehost.StepStart) (string, error) {
 	f.steps = append(f.steps, start.ID)
+	f.gate = start.ProofGate
 	return start.ID, nil
 }
 
@@ -95,7 +99,19 @@ func TestProductionTaskBaseline(t *testing.T) {
 	t.Run("stale evidence cannot advance", func(t *testing.T) { productionBaseline(t, true) })
 }
 
-func productionBaseline(t *testing.T, stale bool) {
+type baselineFixture struct {
+	*activationPlacement
+	change string
+	build  *baselineBuild
+	cfg    build.Config
+}
+
+type baselineSetup struct {
+	moveBase        bool
+	additionalProof bool
+}
+
+func newBaselineFixture(t *testing.T, setup baselineSetup) *baselineFixture {
 	t.Helper()
 	ctx := t.Context()
 	p, pin, stages, _ := productionFixture(t)
@@ -114,6 +130,14 @@ func productionBaseline(t *testing.T, stale bool) {
 		Needs: []store.EpicGateNeed{{Pool: "gate", Count: 1}},
 	}
 	row := activationDelivery(t, p, pin, stages, []store.EpicGate{gate})
+	if setup.moveBase {
+		buildWiringGit(t, pin.Repository, "commit", "--allow-empty", "-qm", "advance main")
+		head := buildWiringGit(t, pin.Repository, "rev-parse", "HEAD")
+		moved, err := p.st.MoveEpicBase(ctx, row.ID, pin.Base, head, routingNow())
+		if err != nil || !moved {
+			t.Fatalf("move execution base: moved %v, error %v", moved, err)
+		}
+	}
 	turn, err := p.st.ClaimTurn(ctx, row.ID, routingNow())
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +147,9 @@ func productionBaseline(t *testing.T, stale bool) {
 	task.Requirements = nil
 	task.Contributes = []string{"R1"}
 	task.Evidence.Capture = []string{"/bin/true"}
-	task.AdditionalEvidence = []evidence.Item{task.Evidence}
+	if setup.additionalProof {
+		task.AdditionalEvidence = []evidence.Item{task.Evidence}
+	}
 	if err = p.st.CompleteTurn(ctx, row.ID, turn.Seq, plan, routingNow()); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +170,7 @@ func productionBaseline(t *testing.T, stale bool) {
 	runs.Services.Executor = placement
 	p.driver = enginehost.ProofStageDriver{StageService: placement, Runs: runs}
 	p.StageDecisions, p.StageScheduling = p.driver, p.driver
-	f := &baselineBuild{st: p.st, stale: stale}
+	f := &baselineBuild{st: p.st}
 	cfg := build.Config{
 		Store:       p.st,
 		Steps:       f,
@@ -154,45 +180,63 @@ func productionBaseline(t *testing.T, stale bool) {
 		Getenv:      p.getenv,
 		Now:         routingNow,
 	}
-	pass := func() store.ChangeTask {
-		build.New(cfg).PassTasks(ctx, row.ID, []int64{1})
-		epic, readErr := p.st.Epic(ctx, row.ID)
-		if readErr != nil || epic.Parked != "" {
-			t.Fatalf("read %v park %s", readErr, epic.Parked)
-		}
-		return epic.Tasks[0]
+	return &baselineFixture{activationPlacement: placement, change: row.ID, build: f, cfg: cfg}
+}
+
+func (b *baselineFixture) pass(t *testing.T) store.ChangeTask {
+	t.Helper()
+	ctx := t.Context()
+	build.New(b.cfg).PassTasks(ctx, b.change, []int64{1})
+	epic, err := b.st.Epic(ctx, b.change)
+	if err != nil || epic.Parked != "" {
+		t.Fatalf("read %v park %s", err, epic.Parked)
 	}
-	current := pass()
+	return epic.Tasks[0]
+}
+
+func (b *baselineFixture) finishCapture(t *testing.T, id string) {
+	t.Helper()
+	ctx := t.Context()
+	if err := b.st.RecordEvidenceCapture(ctx, id, store.EvidenceCapture{At: routingNow()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.st.RecordEvidenceVerdict(
+		ctx, id, store.EvidenceVerdict{Verdict: "holds", Reason: "controlled", Passed: true, At: routingNow()},
+	); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func productionBaseline(t *testing.T, stale bool) {
+	t.Helper()
+	b := newBaselineFixture(t, baselineSetup{additionalProof: true})
+	f := b.build
+	f.stale = stale
+	current := b.pass(t)
 	for slot := range 2 {
-		id := build.RunID(row.ID, current, build.StageRed, 0, 0)
+		id := build.RunID(b.change, current, build.StageRed, 0, 0)
 		if len(f.starts) != slot+1 || f.starts[slot] != id || current.Build.Attempt != 0 ||
 			current.Build.Stage != build.StageRed ||
 			current.Build.ProofPos != int64(slot) ||
 			current.ProofRed() != nil {
 			t.Fatalf("slot %d starts %v build %+v", slot, f.starts, current.Build)
 		}
-		if err = p.st.RecordEvidenceCapture(ctx, id, store.EvidenceCapture{At: routingNow()}); err != nil {
-			t.Fatal(err)
-		}
-		if err = p.st.RecordEvidenceVerdict(
-			ctx,
-			id,
-			store.EvidenceVerdict{Verdict: "holds", Reason: "controlled", Passed: true, At: routingNow()},
-		); err != nil {
-			t.Fatal(err)
-		}
+		b.finishCapture(t, id)
 		if slot == 0 && !stale {
-			restart := &baselineRestart{productionStages: p}
-			cfg.ProofStages = restart
-			interrupted := pass()
+			restart := &baselineRestart{productionStages: b.productionStages}
+			b.cfg.ProofStages = restart
+			interrupted := b.pass(t)
 			if restart.prepared.Key() == "" || interrupted.Build.RedRun != "" || interrupted.Build.Attempt != 0 ||
-				placement.launches != 1 ||
+				b.launches != 1 ||
 				len(f.starts) != 1 {
 				t.Fatalf("before retention: %+v", interrupted.Build)
 			}
-			cfg.ProofStages = p
+			if _, err := b.st.ClaimTurn(t.Context(), b.change, routingNow()); !errors.Is(err, store.ErrNotClaimable) {
+				t.Fatalf("interrupted service should leave the baseline resumable without a planner turn: %v", err)
+			}
+			b.cfg.ProofStages = b.productionStages
 		}
-		current = pass()
+		current = b.pass(t)
 		if stale {
 			if current.Build.RedRun != "" || current.Build.Stage != build.StageRed || len(f.steps) != 0 ||
 				len(f.starts) != 1 {
@@ -200,11 +244,11 @@ func productionBaseline(t *testing.T, stale bool) {
 			}
 			return
 		}
-		if current.Build.RedRun != f.starts[0] || placement.launches != slot+1 {
-			t.Fatalf("launches %d build %+v", placement.launches, current.Build)
+		if current.Build.RedRun != f.starts[0] || b.launches != slot+1 {
+			t.Fatalf("launches %d build %+v", b.launches, current.Build)
 		}
 	}
-	current = pass()
+	current = b.pass(t)
 	if current.Build.Stage != build.StageImplement || current.Build.Attempt != 1 ||
 		current.Build.ProofRuns != f.starts[1] ||
 		current.Build.GreenRun != "" ||
@@ -212,5 +256,111 @@ func productionBaseline(t *testing.T, stale bool) {
 		len(f.steps) != 1 ||
 		current.Build.Step != f.steps[0] {
 		t.Fatalf("starts %v steps %v build %+v", f.starts, f.steps, current.Build)
+	}
+}
+
+// Script only the verifier's applicability answer. The real coordinator must
+// file it and the build must distinguish a refusal from a pending verifier.
+type baselineRefusal struct {
+	*activationPlacement
+	auth    proof.RunAuthority
+	request string
+}
+
+const baselineGap = "named test absent from the observed baseline"
+
+func (r *baselineRefusal) Decide(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+	if j.Request.GetRequest().GetApplicability() == nil {
+		return r.activationPlacement.Decide(ctx, j)
+	}
+	r.request = j.Request.Id
+	answer := activationJudgment(j.Request)
+	answer.State = v1.ProofRecord_OUTCOME_MISSING
+	answer.Reason = baselineGap
+	app := answer.GetDecision().GetApplicability()
+	app.Applicable = answer.State
+	app.Coverage.Gaps = []string{baselineGap}
+	return answer, nil
+}
+
+func (r *baselineRefusal) Launch(
+	ctx context.Context, auth proof.RunAuthority, work proof.RunWork,
+) (*v1.ProofRecord_Attempt, error) {
+	r.auth = auth
+	return r.activationPlacement.Launch(ctx, auth, work)
+}
+
+func TestProductionTaskBaselineMissingApplicabilityWakesPlanner(t *testing.T) {
+	t.Run("same base", func(t *testing.T) { missingBaseline(t, false) })
+	t.Run("moved base", func(t *testing.T) { missingBaseline(t, true) })
+}
+
+func missingBaseline(t *testing.T, moved bool) {
+	t.Helper()
+	ctx := t.Context()
+	b := newBaselineFixture(t, baselineSetup{moveBase: moved})
+	refusal := &baselineRefusal{activationPlacement: b.activationPlacement}
+	services := &b.driver.Runs.Services
+	services.Executor = refusal
+	services.Application = enginehost.ProofApplicability{Store: b.st, Resolver: b.activationPlacement, Model: refusal}
+
+	task := b.pass(t)
+	id := build.RunID(b.change, task, build.StageRed, 0, 0)
+	b.finishCapture(t, id)
+	b.pass(t)
+	result, err := b.st.ProofDelivery(ctx, refusal.auth, b.change, refusal.request)
+	if err != nil || result.GetState() != v1.ProofRecord_OUTCOME_MISSING || result.GetReason() != baselineGap {
+		t.Fatalf("expected persisted verifier refusal, got %v, error %v", result, err)
+	}
+	receiver := result.GetResult().GetApplicability().GetReceiver()
+	scope := receiver.GetScope()
+	if scope.GetCandidate() != task.Build.Base || scope.GetBase() == "" ||
+		(scope.GetBase() != task.Build.Base) != moved {
+		t.Fatalf("wrong baseline identity for moved=%v: %v", moved, receiver)
+	}
+
+	// Re-enter from the store with a fresh runner. No kick or clock advance.
+	replayed := b.pass(t)
+	if b.launches != 1 || len(b.build.starts) != 1 || len(b.build.steps) != 0 || replayed.ProofRed() != nil {
+		t.Fatalf("refusal replay launched work or credited proof: launches %d, starts %v, steps %v, build %+v",
+			b.launches, b.build.starts, b.build.steps, replayed.Build)
+	}
+	turn, err := b.st.ClaimTurn(ctx, b.change, routingNow())
+	if err != nil {
+		t.Fatalf("completed baseline refusal left T1 in %s without planner recovery: %v", replayed.Build.Stage, err)
+	}
+	triggers, err := b.st.TurnTriggers(ctx, b.change, turn.Seq)
+	if err != nil || len(triggers) != 1 || !strings.Contains(triggers[0].Cause, "T1") ||
+		!strings.Contains(triggers[0].Cause, baselineGap) {
+		t.Fatalf("want one actionable planner handoff, got %+v, error %v", triggers, err)
+	}
+	b.resumeWriter(t, turn.Seq, task)
+}
+
+// The planner decides how to recover. Script the supported send_back action
+// and check the new generation still binds the reviewed writer gate.
+func (b *baselineFixture) resumeWriter(t *testing.T, turn int64, before store.ChangeTask) {
+	t.Helper()
+	ctx := t.Context()
+	plan := store.PlannerTurnResult{
+		Outcome: "Implement the missing behavior and prove it against the pre-fix base",
+		Actions: []store.EpicActionInput{{Kind: store.ActionSendBack, Task: before.Seq, Reason: baselineGap}},
+	}
+	if err := b.st.CompleteTurn(ctx, b.change, turn, plan, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	actions, err := b.st.PendingActions(ctx)
+	if err != nil || len(actions) != 1 {
+		t.Fatalf("pending recovery actions %v, error %v", actions, err)
+	}
+	if _, err = b.st.CarryOutAction(ctx, actions[0], routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	after := b.pass(t)
+	gate := b.build.gate
+	if after.Build.Stage != build.StageImplement || after.Generation <= before.Generation ||
+		len(b.build.steps) != 1 || gate == nil || gate.Gate != before.Gate || gate.Generation != after.Generation ||
+		!evidence.Current(before.Evidence, after.Evidence) || after.ProofRed() != nil {
+		t.Fatalf("expected one writer with unchanged evidence and a fresh gate, got %+v, gate %+v", after.Build, gate)
 	}
 }
