@@ -188,7 +188,7 @@ func (g *gateStage) reserve(
 
 func (g *gateStage) grouped(t *testing.T) (proof.RunEvent, proof.Reservation, error) {
 	t.Helper()
-	return g.reserve(t, g.groupID(), g.auth, g.manual, []*proofConsumer{g.manual, g.review}, []string{"docs", "notes"})
+	return g.reserve(t, "group", g.auth, g.manual, []*proofConsumer{g.manual, g.review}, []string{"docs", "notes"})
 }
 
 func (g *gateStage) single(t *testing.T, consumer *proofConsumer, member string) (proof.Reservation, error) {
@@ -264,14 +264,7 @@ func wantBindings(t *testing.T, got map[string][]string, want map[string][]strin
 // Each task gate in one shared execution binds only to its own witness member.
 func TestGroupedTaskGateBindsOwnWitness(t *testing.T) {
 	g := newGateStage(t)
-	event, set := g.set(
-		t,
-		g.groupID(),
-		g.auth,
-		g.manual,
-		[]*proofConsumer{g.manual, g.review},
-		[]string{"docs", "notes"},
-	)
+	event, set := g.set(t, "group", g.auth, g.manual, []*proofConsumer{g.manual, g.review}, []string{"docs", "notes"})
 	res, err := g.runs.ReserveOrJoin(t.Context(), event, set)
 	if err != nil || !res.Created {
 		t.Fatalf("grouped reservation %+v: %v", res, err)
@@ -312,7 +305,7 @@ func TestGroupedTaskGateRejectsOverlap(t *testing.T) {
 		g := newGateStage(t)
 		event, set := g.set(
 			t,
-			g.groupID(),
+			"group",
 			g.auth,
 			g.manual,
 			[]*proofConsumer{g.manual, g.review},
@@ -337,7 +330,7 @@ func TestGroupedTaskGateRejectsOverlap(t *testing.T) {
 		fresh.Fresh, fresh.FreshnessID = true, "invocation"
 		_, _, err := g.reserve(
 			t,
-			g.groupID(),
+			"group",
 			fresh,
 			g.manual,
 			[]*proofConsumer{g.manual, g.review},
@@ -390,14 +383,7 @@ func TestGroupedTaskGateOverlapIgnoresDetachedAndOtherStages(t *testing.T) {
 // After restart a grouped run recovers with each receiver owning only its own witness member.
 func TestGroupedTaskGateRestoresIndependentReceivers(t *testing.T) {
 	g := newGateStage(t)
-	event, set := g.set(
-		t,
-		g.groupID(),
-		g.auth,
-		g.manual,
-		[]*proofConsumer{g.manual, g.review},
-		[]string{"docs", "notes"},
-	)
+	event, set := g.set(t, "group", g.auth, g.manual, []*proofConsumer{g.manual, g.review}, []string{"docs", "notes"})
 	res, err := g.runs.ReserveOrJoin(t.Context(), event, set)
 	if err != nil || !res.Created {
 		t.Fatalf("grouped reservation %+v: %v", res, err)

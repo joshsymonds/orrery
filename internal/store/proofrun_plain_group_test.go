@@ -82,31 +82,51 @@ func TestGroupedPlainStageRejectsOverlap(t *testing.T) {
 	})
 }
 
-// A multi-consumer set that names no stage group keeps the cross product of its consumers and members, as every
-// other caller's set does, whether its consumers carry tasks or not.
+// An unmarked multi-consumer set keeps the semantics it had before the group marker. Task consumers still bind each
+// receiver to its own witness, and are refused when fresh. Plain consumers keep the cross product of consumers and
+// members, as every other caller's set does.
 func TestUnmarkedMultiConsumerSetKeepsCrossProduct(t *testing.T) {
-	stages := map[string]func(*testing.T) *gateStage{"task": newGateStage, "plain": newPlainGateStage}
-	for name, build := range stages {
-		t.Run(name, func(t *testing.T) {
-			g := build(t)
-			event, set := g.set(
-				t,
-				"unmarked",
-				g.auth,
-				g.manual,
-				[]*proofConsumer{g.manual, g.review},
-				[]string{"docs", "notes"},
-			)
-			res, err := g.runs.ReserveOrJoin(t.Context(), event, set)
-			if err != nil || !res.Created {
-				t.Fatalf("unmarked reservation %+v: %v", res, err)
-			}
-			wantBindings(t, g.bindings(t, res.Work.WorkID), map[string][]string{
-				"manual": {"docs", "notes"},
-				"review": {"docs", "notes"},
-			})
+	t.Run("plain", func(t *testing.T) {
+		g := newPlainGateStage(t)
+		event, set := g.set(
+			t,
+			"unmarked",
+			g.auth,
+			g.manual,
+			[]*proofConsumer{g.manual, g.review},
+			[]string{"docs", "notes"},
+		)
+		res, err := g.runs.ReserveOrJoin(t.Context(), event, set)
+		if err != nil || !res.Created {
+			t.Fatalf("unmarked reservation %+v: %v", res, err)
+		}
+		wantBindings(t, g.bindings(t, res.Work.WorkID), map[string][]string{
+			"manual": {"docs", "notes"},
+			"review": {"docs", "notes"},
 		})
-	}
+	})
+	t.Run("task", func(t *testing.T) {
+		g := newGateStage(t)
+		_, res, err := g.reserve(
+			t,
+			"unmarked",
+			g.auth,
+			g.manual,
+			[]*proofConsumer{g.manual, g.review},
+			[]string{"docs", "notes"},
+		)
+		if err != nil || !res.Created {
+			t.Fatalf("unmarked task reservation %+v: %v", res, err)
+		}
+		wantBindings(t, g.bindings(t, res.Work.WorkID), map[string][]string{
+			"manual": {"docs"},
+			"review": {"notes"},
+		})
+		fresh := newGateStage(t)
+		freshAuth := fresh.auth
+		freshAuth.Fresh, freshAuth.FreshnessID = true, "invocation"
+		fresh.refuse(t, "unmarked", freshAuth, fresh.review, []string{"docs", "notes"}, nil, proof.ErrForbidden)
+	})
 }
 
 // A plain group is refused, and creates nothing, when it names another stage's group, names no stage, is fresh or
@@ -115,7 +135,9 @@ func TestGroupedPlainStageRefusesMismatches(t *testing.T) {
 	members := []string{"docs", "notes"}
 	t.Run("other_stage_group", func(t *testing.T) {
 		g := newPlainGateStage(t)
-		g.refuse(t, "other-stage/group/group", g.auth, g.review, members, nil, proof.ErrForbidden)
+		other := g.auth.Access.Stage
+		other.Stage = "other-stage"
+		g.refuse(t, other.Key()+"/group/group", g.auth, g.review, members, nil, proof.ErrForbidden)
 	})
 	t.Run("no_stage", func(t *testing.T) {
 		g := newPlainGateStage(t)
