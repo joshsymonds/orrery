@@ -46,6 +46,51 @@ func (mutation *runMutation) readWork(ctx context.Context) error {
 	if attempt.Valid && work.Attempt == nil {
 		return proof.ErrIntegrity
 	}
+	if opErr := mutation.restoreEvent(ctx, &work, event, seq); opErr != nil {
+		return opErr
+	}
+	if opErr := mutation.restoreFleet(ctx, &work); opErr != nil {
+		return opErr
+	}
+	if opErr := mutation.restoreOwners(ctx, &work); opErr != nil {
+		return opErr
+	}
+	if opErr := mutation.restoreReports(ctx, &work); opErr != nil {
+		return opErr
+	}
+	if opErr := mutation.restoreJudgment(ctx, &work); opErr != nil {
+		return opErr
+	}
+	mutation.work = work
+	return nil
+}
+
+// restoreJudgment finds the committed resume or lost judgment that most recently ended on this generation. Its decision
+// is the predecessor of any later judgment, so the engine can give that judgment its own identity in the ledger.
+func (mutation *runMutation) restoreJudgment(ctx context.Context, work *proof.RunWork) error {
+	var seq int64
+	if err := mutation.tx.QueryRowContext(ctx, `SELECT COALESCE(max(write_seq),0) FROM proof_run_events e
+ WHERE e.work_id=? AND e.generation=? AND (event_id LIKE 'lost:%' OR event_id LIKE 'resume:%')`,
+		work.WorkID, work.Generation).Scan(&seq); err != nil {
+		return fmt.Errorf("read judgment: %w", err)
+	}
+	if seq == 0 {
+		return nil
+	}
+	var id string
+	if err := mutation.tx.QueryRowContext(ctx, "SELECT id FROM proof_records WHERE write_seq=? AND kind='decision'", seq).
+		Scan(&id); err != nil {
+		return fmt.Errorf("read judgment decision: %w", err)
+	}
+	work.Judgment = mutation.nodes[id]
+	if work.Judgment == nil {
+		return proof.ErrIntegrity
+	}
+	return nil
+}
+
+// restoreEvent applies the latest completion or loss on this generation to the work it reads.
+func (mutation *runMutation) restoreEvent(ctx context.Context, work *proof.RunWork, event string, seq int64) error {
 	if strings.HasPrefix(event, "complete:") {
 		var id string
 		if opErr := mutation.tx.QueryRowContext(ctx, "SELECT id FROM proof_records WHERE write_seq=? AND kind='result'", seq).
@@ -60,16 +105,6 @@ func (mutation *runMutation) readWork(ctx context.Context) error {
 	} else if strings.HasPrefix(event, "lost:") && work.State != "retired" {
 		work.State = proofLost
 	}
-	if opErr := mutation.restoreFleet(ctx, &work); opErr != nil {
-		return opErr
-	}
-	if opErr := mutation.restoreOwners(ctx, &work); opErr != nil {
-		return opErr
-	}
-	if opErr := mutation.restoreReports(ctx, &work); opErr != nil {
-		return opErr
-	}
-	mutation.work = work
 	return nil
 }
 

@@ -96,6 +96,9 @@ type RunWork struct {
 	Attempt      *v1.ProofRecord_Attempt
 	Owners       []Ownership
 	Observations []*Record
+	// Judgment is the committed recovery decision (resume or lost) that the latest such judgment on this generation
+	// filed, nil when there is none. Its identity is the predecessor of the next judgment.
+	Judgment *Record
 }
 
 // Coordinator schedules independent sets and reconciles live work after restart.
