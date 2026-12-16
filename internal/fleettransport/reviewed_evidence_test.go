@@ -1,6 +1,7 @@
 package fleettransport
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net"
@@ -325,5 +326,91 @@ func TestReviewedEvidenceWireBytesArePinned(t *testing.T) {
 	digest := outputSHA([]byte(`["orrery-reviewed-evidence-v1",` + encodedPermission + `,"revision"]`))
 	if evidence.Digest != digest {
 		t.Fatalf("reviewed digest changed: got %s want %s", evidence.Digest, digest)
+	}
+}
+
+// TestReviewedEvidenceEscapedRoundTrip carries a nonzero reply whose strings need
+// JSON escapes through the wire. The decoded block re-encodes to the same bytes
+// and admits exactly as sealed. A byte changed inside an escape, without a new
+// digest, is refused.
+func TestReviewedEvidenceEscapedRoundTrip(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	c := newReviewedOwnerCase(t, makePaper(t))
+	permission := c.perm
+	permission.Tool.Entry = "tool \"entry\"\\<&>\n\u2028\u00e9"
+	permission.Outputs = "outputs\t\"quoted\"\\"
+	evidence, err := newReviewedEvidence(permission, c.binding.Source.Revision)
+	if err != nil {
+		t.Fatalf("seal escaped reviewed evidence: %v", err)
+	}
+	reply := evidenceReply{
+		Challenge:   []byte{1, 2, 3},
+		Binding:     "pin",
+		Class:       "class\"",
+		Route:       "route\\",
+		Files:       []string{"a\"b", "c\nd"},
+		ReceiptHash: "receipt<&>",
+		StagedHash:  "staged",
+		Reviewed:    evidence,
+	}
+	wire, err := json.Marshal(reply)
+	if err != nil {
+		t.Fatalf("encode escaped reply: %v", err)
+	}
+	var decoded evidenceReply
+	if err := json.Unmarshal(wire, &decoded); err != nil {
+		t.Fatalf("decode escaped reply: %v", err)
+	}
+	again, err := json.Marshal(decoded)
+	if err != nil || !bytes.Equal(wire, again) {
+		t.Fatalf("escaped reply re-encodes differently: %v\n got %s\nwant %s", err, again, wire)
+	}
+	if decoded.Reviewed == nil || decoded.Reviewed.Permission != permission ||
+		decoded.Reviewed.Digest != evidence.Digest {
+		t.Fatal("escaped reviewed evidence lost in the wire round trip")
+	}
+	if _, _, err := decoded.Reviewed.admit(c.intent); err != nil {
+		t.Fatalf("sealed escaped evidence refused after the round trip: %v", err)
+	}
+
+	escaped := []byte(`\u2028`)
+	if bytes.Count(wire, escaped) != 1 {
+		t.Fatalf("wire does not carry exactly one escaped separator: %s", wire)
+	}
+	tampered := bytes.Replace(wire, escaped, []byte(`\u2029`), 1)
+	var refused evidenceReply
+	if err := json.Unmarshal(tampered, &refused); err != nil {
+		t.Fatalf("decode tampered reply: %v", err)
+	}
+	if _, _, err := refused.Reviewed.admit(c.intent); err == nil {
+		t.Fatal("escaped reviewed evidence tampered without a new digest was accepted")
+	}
+}
+
+// TestReviewedZeroValuesKeepWireNames pins that a zero permission, including
+// proof zero and empty tool fields, still encodes every name and zero value and
+// decodes back to the same struct.
+func TestReviewedZeroValuesKeepWireNames(t *testing.T) {
+	const zeroPermission = `{"Transfer":"","Proof":0,"Deployment":"",` +
+		`"Tool":{"Entry":"","LockSHA256":"","ClosureSHA256":""},` +
+		`"Candidate":"","Request":"","Attempt":"","Reporter":"","Selection":"","Outputs":""}`
+	evidence, err := newReviewedEvidence(ReviewedPermission{}, "")
+	if err != nil {
+		t.Fatalf("seal zero reviewed evidence: %v", err)
+	}
+	wire, err := json.Marshal(evidence)
+	if err != nil {
+		t.Fatalf("encode zero reviewed evidence: %v", err)
+	}
+	want := `{"permission":` + zeroPermission + `,"revision":"","digest":"` + evidence.Digest + `"}`
+	if string(wire) != want {
+		t.Fatalf("zero reviewed block wire bytes changed:\n got %s\nwant %s", wire, want)
+	}
+	var decoded reviewedEvidence
+	if err := json.Unmarshal(wire, &decoded); err != nil {
+		t.Fatalf("decode zero reviewed evidence: %v", err)
+	}
+	if decoded.Permission != (ReviewedPermission{}) || decoded.Digest != evidence.Digest {
+		t.Fatal("zero reviewed evidence lost in the wire round trip")
 	}
 }

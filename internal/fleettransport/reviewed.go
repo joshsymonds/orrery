@@ -114,9 +114,9 @@ type ReviewedRequest struct {
 // ReviewedTool is the reviewed environment and tool identity. The lock and the
 // closure are measured digests; the entry names the trusted tool only.
 type ReviewedTool struct {
-	Entry         string
-	LockSHA256    string
-	ClosureSHA256 string
+	Entry         string `json:"entry"`
+	LockSHA256    string `json:"lockSha256"`
+	ClosureSHA256 string `json:"closureSha256"`
 }
 
 // ReviewedOutput maps one approved output path to its private member. Private
@@ -137,16 +137,16 @@ type ReviewedOutput struct {
 // attempt it names. Outputs is ReviewedOutputsDigest over the private mappings
 // and bounds.
 type ReviewedPermission struct {
-	Transfer   string
-	Proof      uint64
-	Deployment string
-	Tool       ReviewedTool
-	Candidate  string
-	Request    string
-	Attempt    string
-	Reporter   string
-	Selection  string
-	Outputs    string
+	Transfer   string       `json:"transfer"`
+	Proof      uint64       `json:"proof"`
+	Deployment string       `json:"deployment"`
+	Tool       ReviewedTool `json:"tool"`
+	Candidate  string       `json:"candidate"`
+	Request    string       `json:"request"`
+	Attempt    string       `json:"attempt"`
+	Reporter   string       `json:"reporter"`
+	Selection  string       `json:"selection"`
+	Outputs    string       `json:"outputs"`
 }
 
 // ReviewedLayout is the installed private stream layout for reviewed work.
