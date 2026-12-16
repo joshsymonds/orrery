@@ -114,7 +114,11 @@ func (routingWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsRespons
 	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", host, err)
 	}
-	peer := &tailcfg.Node{Addresses: []netip.Prefix{netip.PrefixFrom(ip, ip.BitLen())}}
+	// Each node has its own synthetic StableID, which the journal endpoint and the host principals are keyed by.
+	peer := &tailcfg.Node{
+		StableID:  tailcfg.StableNodeID("synthetic-node-" + host),
+		Addresses: []netip.Prefix{netip.PrefixFrom(ip, ip.BitLen())},
+	}
 	if host == routingControllerIP {
 		peer.ComputedName = routingNode
 	}

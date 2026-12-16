@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -93,6 +94,9 @@ func activateFleet(
 	}
 	cfg, err := fleetCutoverInputs(state, ruled)
 	if err != nil {
+		return nil, err
+	}
+	if err := ensureFleetPrivateRoot(state.StateDir); err != nil {
 		return nil, err
 	}
 	// The discovery that open starts outlives this call, so open receives a child context. The daemon ends it at shutdown
@@ -230,6 +234,9 @@ func (h *sessionHost) startActivatedFleet(
 	if clk == nil {
 		clk = clock.System{}
 	}
+	if hosts != nil {
+		hosts = controllerOwnHosts{controller: controller, local: hostexec.NewLocal(), hosts: hosts}
+	}
 	state := ControllerState{
 		FleetInstallation: enginehost.FleetInstallation{
 			Store: st, Clock: clk, Controller: controller, StateDir: stateDir, Getenv: getenv, Hosts: hosts,
@@ -242,6 +249,34 @@ func (h *sessionHost) startActivatedFleet(
 	}
 	h.wireMachines(st, logger)
 	return nil
+}
+
+// ensureFleetPrivateRoot creates the fleet's private root under stateDir, mode 0700, before the managed executor binds it.
+// It never chmods an existing root: an insecure root stays as it is, and the executor's own check refuses it.
+func ensureFleetPrivateRoot(stateDir string) error {
+	if !filepath.IsAbs(stateDir) {
+		return errors.New("create fleet private root: state directory is not absolute")
+	}
+	if err := os.MkdirAll(filepath.Join(stateDir, "fleet"), 0o700); err != nil {
+		return fmt.Errorf("create fleet private root: %w", err)
+	}
+	return nil
+}
+
+// controllerOwnHosts resolves the controller's own name to this machine's Local, which is the host the controller runs on
+// (see startSessions), and every other name through hosts, the routed hosts of the hosts file.
+type controllerOwnHosts struct {
+	controller string
+	local      *hostexec.Local
+	hosts      hostexec.Hosts
+}
+
+// Host returns this machine for the controller's name, and otherwise the Host that hosts gives the name.
+func (h controllerOwnHosts) Host(name string) (hostexec.Host, error) {
+	if name == h.controller {
+		return h.local, nil
+	}
+	return h.hosts.Host(name)
 }
 
 // fixedPeers lists the fixed services' peers in name order, so the daemon
