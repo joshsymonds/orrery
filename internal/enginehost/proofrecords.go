@@ -58,7 +58,7 @@ func reviewedRecordsOutputs(outputs []*v1.ProofRecord_Output, members map[string
 		return nil, fmt.Errorf("%w: %w", proof.ErrIntegrity, err)
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("walk %s: %w", reviewedrecords.Name, err)
 	}
 	for _, name := range slices.Sorted(maps.Keys(want)) {
 		if _, ok := payloads[name]; !ok {
