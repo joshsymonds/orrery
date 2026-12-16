@@ -35,6 +35,9 @@ type Execution struct {
 	Route   fleet.Route
 	Source  SourceInputs
 	Observe Observer
+	// Reviewed is nil for ordinary work. A present binding is used only with
+	// the permission the Authority derives for this grant (see Access.Reviewed).
+	Reviewed *ReviewedBinding
 }
 
 // Controller reads only committed results. Cancel records intent even if
@@ -137,6 +140,9 @@ type Access struct {
 	Candidate     fleet.Candidate
 	Endpoint      Endpoint
 	Policy        Policy
+	// Reviewed is derived by the Authority from independent approval facts.
+	// It is nil unless this grant may use reviewed material.
+	Reviewed *ReviewedPermission
 }
 
 // Policy is independently supplied at each end. AllowSource covers every
@@ -273,6 +279,8 @@ type Installed struct {
 	Tree, Home, Temp, Reports string
 	Inputs                    []LocalInput
 	TreeSHA256                string
+	// Reviewed is the private stream layout under Reports for reviewed work only.
+	Reviewed *ReviewedLayout
 }
 
 // ToolConfig is trusted local provisioning information, never a project

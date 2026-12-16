@@ -37,6 +37,8 @@ type exchange struct {
 	rev            uint64
 	link           Link
 	dispatchCancel bool
+	// reviewed is the approved binding of this execution; nil means ordinary work.
+	reviewed *ReviewedBinding
 }
 
 // Adapter errors can contain paths, arguments or unredacted diagnostics.
@@ -80,6 +82,7 @@ func (c *JournalController) Execute(ctx context.Context, in Execution) (report R
 		JournalController: c,
 		key:               key,
 		Intent:            Intent{Grant: grant, Binding: in.Binding, Route: in.Route},
+		reviewed:          in.Reviewed,
 	}
 	access, err := session.authorize(ctx)
 	if err != nil {
@@ -105,6 +108,14 @@ func (c *JournalController) Execute(ctx context.Context, in Execution) (report R
 	}()
 	if err != nil {
 		return controllerDenied(errWorkAuthority)
+	}
+	if in.Reviewed != nil {
+		// The reviewed source and request are served from the approved binding only.
+		_, exact, encodeErr := in.Reviewed.Encoded()
+		if encodeErr != nil {
+			return controllerDenied(errWorkAuthority)
+		}
+		blobs = reviewedBlobs{Blobs: blobs, exact: exact}
 	}
 	session.Plan = plan
 	if !session.boundPlan(access) {
@@ -143,7 +154,7 @@ func (x *exchange) authorize(ctx context.Context) (Access, error) {
 		return Access{}, errWorkAuthority
 	}
 	access, err := x.cfg.Authority.Current(ctx, x.Grant, x.Route)
-	if err != nil || !x.eligible(access.Candidate) {
+	if err != nil || !x.eligible(access.Candidate) || x.reviewedAccess(access) != nil {
 		return Access{}, errWorkAuthority
 	}
 	if expiry := x.Grant.Lease.GetLease().Expires; expiry != nil &&
@@ -209,7 +220,7 @@ func (x *exchange) boundPlan(access Access) bool {
 	if err != nil || !completeFence(fence) || !proto.Equal(fence, controllerFence(x.Grant, digest)) {
 		return false
 	}
-	return x.boundManifest(access, manifest)
+	return x.reviewedAccess(access) == nil && x.boundManifest(access, manifest)
 }
 
 func (x *exchange) boundManifest(access Access, manifest *wire.Manifest) bool {
@@ -327,6 +338,9 @@ func controllerUploads(manifest *wire.Manifest) []*wire.Blob {
 		if write := edit.GetWrite(); write != nil {
 			set = append(set, write.Content)
 		}
+	}
+	if reviewed := manifest.GetReviewed(); reviewed != nil {
+		set = append(set, reviewed.GetSource(), reviewed.GetRequest())
 	}
 	return set
 }
