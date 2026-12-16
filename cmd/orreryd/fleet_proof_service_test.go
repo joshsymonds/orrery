@@ -1094,39 +1094,45 @@ func (l *proofLab) publish(
 // environment fault, so the lab must not depend on it. Without that isolation
 // the proof is unavailable on whichever run finds the stray entry.
 func TestFleetR12_ProofLabIgnoresStrayGitInTempRoot(t *testing.T) {
-	// os.MkdirTemp, not t.TempDir: the testing package fixes a test's temp base on its first call,
-	// so that call must come after the lab has chosen its root.
-	poisoned, err := os.MkdirTemp("", "orrery-proof-poison-")
-	proofCheck(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(poisoned) })
+	poisoned := t.TempDir()
 	proofCheck(t, os.Mkdir(filepath.Join(poisoned, ".git"), 0700))
 	t.Setenv("TMPDIR", poisoned)
-	l := newProofLab(t)
-	out, err := productionController(t.Context(), l.state, l.connections, l.executable)
-	out = awaitControllerSettled(t, out)
-	proofCheck(t, err)
-	if out.Proof == nil {
-		t.Fatal(out.Unavailable)
-	}
+	// The child is a fresh test with its own temp base, so the lab's choice of root is
+	// what decides whether its first t.TempDir lands under the poisoned directory.
+	t.Run("poisoned-root", func(t *testing.T) {
+		if os.Getenv("TMPDIR") != poisoned || !gitAncestor(poisoned) {
+			t.Fatal("poisoned temp root not in place before the lab")
+		}
+		l := newProofLab(t)
+		out, err := productionController(t.Context(), l.state, l.connections, l.executable)
+		out = awaitControllerSettled(t, out)
+		proofCheck(t, err)
+		if out.Proof == nil {
+			t.Fatal(out.Unavailable)
+		}
+	})
 }
 
-// isolateTempRoot points the fixture's temp root at a directory no ancestor of
-// which is a git checkout. The installation refuses such an ancestor by design,
-// so the shared temp directory must not decide whether the lab can install.
+// isolateTempRoot keeps the fixture's temp root free of git ancestors. The
+// installation refuses such an ancestor by design, so the shared temp directory
+// must not decide whether the lab can install. It must run before the test's
+// first t.TempDir, which fixes the temp base, so the testing package owns the
+// unique subdirectory and removes it.
 func isolateTempRoot(t *testing.T) {
 	t.Helper()
-	if !gitAncestor(os.TempDir()) {
+	root := os.Getenv("TMPDIR")
+	if root == "" {
+		root = "/tmp"
+	}
+	if !gitAncestor(root) {
 		return
 	}
 	home, err := os.UserHomeDir()
 	proofCheck(t, err)
-	dir, err := os.MkdirTemp(home, ".orrery-proof-lab-")
-	proofCheck(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	if gitAncestor(dir) {
+	if gitAncestor(home) {
 		t.Fatal("no temp root outside a git checkout for the proof lab")
 	}
-	t.Setenv("TMPDIR", dir)
+	t.Setenv("TMPDIR", home)
 }
 
 // gitAncestor reports whether dir or one of its ancestors holds a .git entry.
