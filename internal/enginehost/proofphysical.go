@@ -170,14 +170,17 @@ type ProofCheckStore interface {
 type ProofPhysical struct {
 	Captures *Captures
 	Store    ProofCheckStore
-	mu       sync.Mutex
-	active   map[string]*physicalCheck
+	// Origins supplies the trusted origin of a managed projectExchange check's reviewed selector. Nil refuses those checks.
+	Origins FleetOrigins
+	mu      sync.Mutex
+	active  map[string]*physicalCheck
 }
 
 var _ proof.PhysicalExecutor = (*ProofPhysical)(nil)
 
 type physicalCheck struct {
 	store       ProofCheckStore
+	producer    ReviewedProducer
 	spec        ProofCheck
 	saved       ProofPlacement
 	work        proof.RunWork
@@ -273,6 +276,7 @@ func (p *ProofPhysical) resolve(
 	}
 	check := &physicalCheck{
 		store:       p.Store,
+		producer:    ReviewedProducer{Physical: p, Run: auth, Origins: p.Origins},
 		spec:        spec,
 		exchangeDir: saved.ExchangeDir,
 		saved:       saved,
@@ -591,6 +595,10 @@ func (check *physicalCheck) run(ctx context.Context) (gateResult, error) {
 	}
 	gate := capture.captureRunGate(row.Repository, row.Commit, check.dir, row.ID, item, nil)
 	gate.work.proof = check
+	// A managed projectExchange check admits only through the selector its resolved check derives, never a caller's.
+	if gate.reviewed, err = check.reviewedSelector(ctx); err != nil {
+		return gateResult{}, err
+	}
 	if row.Grant != "" {
 		return readoptGrantedGate(ctx, capture.pools, req, gate, row.Grant)
 	}

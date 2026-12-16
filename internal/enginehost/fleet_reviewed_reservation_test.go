@@ -22,8 +22,15 @@ type reopenFixture struct {
 
 func newReopenFixture(t *testing.T) *reopenFixture {
 	t.Helper()
+	return newReopenFixtureAt(t, func(*physicalFixture) string { return strings.Repeat("a", 40) })
+}
+
+// newReopenFixtureAt is newReopenFixture with the reviewed base chosen from the fixture. A run materializes the base in
+// the repository, so a run needs a base that exists there.
+func newReopenFixtureAt(t *testing.T, baseOf func(*physicalFixture) string) *reopenFixture {
+	t.Helper()
 	f := newPhysicalFixture(t)
-	base := strings.Repeat("a", 40)
+	base := baseOf(f)
 	pin := reservedPin(t, &v1.DeliveryChange{Repository: f.repo, Host: "origin", Base: base})
 	f.spec = ProofCheck{exchange: &projectExchange{req: proof.RecipeRequest{
 		Pin: *pin, DeclarationSHA256: pin.SHA256, Base: base, Candidate: f.rev,
@@ -39,6 +46,8 @@ func newReopenFixture(t *testing.T) *reopenFixture {
 		origin.Authority.Name = name
 		return origin, nil
 	}
+	// The executor resolves each check with the same trusted origins the producer reopens it with.
+	f.executor.Origins = origins
 	return &reopenFixture{
 		f:        f,
 		producer: ReviewedProducer{Physical: f.executor, Run: f.auth, Origins: origins},
