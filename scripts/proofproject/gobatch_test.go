@@ -101,7 +101,7 @@ func (fx *batchFixture) execute(_ context.Context, cmd Command) error {
 }
 
 func (fx *batchFixture) outputs(cmd Command) error {
-	if fx.sockets == "" || !slices.Contains(cmd.Env, "TMPDIR=/tmp") ||
+	if fx.sockets == "" || !slices.Contains(cmd.Env, "TMPDIR="+goScratch) ||
 		!slices.Contains(cmd.Env, "ORRERY_TEST_CPU_FILE="+filepath.Join(fx.dir, cpuRecord)) {
 		return fmt.Errorf("missing environment")
 	}
@@ -131,7 +131,7 @@ func (fx *batchFixture) outputs(cmd Command) error {
 
 func (fx *batchFixture) run(t *testing.T) *v1.ProofRecord_Observation {
 	t.Helper()
-	result, err := goBatch(t.Context(), fx.req, fx.recipe, fx.execute)
+	result, err := goBatch(t.Context(), fx.req, fx.recipe, fx.execute, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,16 @@ func wantGo(
 
 func TestCoverageGoBatch(t *testing.T) {
 	t.Run("whole_profile", func(t *testing.T) {
-		fx := newBatchFixture(t, goWhole, "whole-lint", "whole-race", profileID, floorID, "whole-sockets")
+		fx := newBatchFixture(
+			t,
+			goWhole,
+			"whole-lint",
+			"whole-race",
+			profileID,
+			floorID,
+			"whole-sockets",
+			"whole-budget",
+		)
 		fx.events += `{"Package":"other","Action":"output","Output":"\tother\t\tcoverage: 0.0% of statements\n"}
 {"Package":"other","Action":"pass"}
 `
@@ -169,6 +178,16 @@ func TestCoverageGoBatch(t *testing.T) {
 		wantGo(t, obs, profileID, goOK)
 		wantGo(t, obs, floorID, goOK)
 		wantGo(t, obs, "whole-sockets", goOK)
+		wantGo(t, obs, "whole-budget", goOK)
+		races := 0
+		for _, argv := range fx.calls {
+			if slices.Contains(argv, "-race") {
+				races++
+			}
+		}
+		if races != 1 {
+			t.Fatalf("expected one shared race prerequisite, got %d", races)
+		}
 		got, err := os.ReadFile(filepath.Join(fx.dir, filteredProfile))
 		if err != nil || string(got) != "mode: atomic\nmod/x.go:1.1,1.2 5 1\n" {
 			t.Fatalf("filtered %q %v", got, err)

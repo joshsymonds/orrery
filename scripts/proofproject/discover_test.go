@@ -409,11 +409,11 @@ func TestProofInteractionManifest(t *testing.T) {
 	t.Log("measured same-repository peer contribution", measured)
 	req.Recheck = req.Expected
 	req.Expected = result.Expected
-	if err = verifyRuntime(ctx, req, recipe); err != nil {
+	if _, err = verifyRuntime(ctx, req, recipe); err != nil {
 		t.Fatal(err)
 	}
 	slices.Reverse(req.Delivery)
-	if err = verifyRuntime(ctx, req, recipe); err == nil {
+	if _, err = verifyRuntime(ctx, req, recipe); err == nil {
 		t.Fatal("reordered delivery accepted")
 	}
 	slices.Reverse(req.Delivery)
@@ -426,7 +426,7 @@ func TestProofInteractionManifest(t *testing.T) {
 	if err = req.verifyDelivery(ctx, req.Manifest); err == nil {
 		t.Fatal("report accepted substituted contribution")
 	}
-	if err = verifyRuntime(ctx, req, recipe); err == nil {
+	if _, err = verifyRuntime(ctx, req, recipe); err == nil {
 		t.Fatal("launch accepted substituted contribution")
 	}
 	req.Delivery[0].Change = "a/a.go"

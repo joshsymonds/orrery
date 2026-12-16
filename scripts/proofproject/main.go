@@ -17,7 +17,12 @@ const runAction = "run"
 
 type handler func(context.Context, Request, proof.Recipe, Execute) (Result, error)
 
-type stages struct{ discover, goBatch, auxiliary handler }
+type goHandler func(context.Context, Request, proof.Recipe, Execute, []Expected) (Result, error)
+type stages struct {
+	discover  handler
+	goBatch   goHandler
+	auxiliary handler
+}
 
 func (s stages) dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
 	if len(args) != 2 || (args[0] != "discover" && args[0] != runAction) {
@@ -36,23 +41,12 @@ func (s stages) dispatch(ctx context.Context, args []string, in io.Reader, out i
 	if err != nil {
 		return err
 	}
-	stage := s.discover
+	var result Result
 	if args[0] == runAction {
-		if len(req.Recheck) > 0 || len(req.Delivery) > 0 {
-			if runtimeErr := verifyRuntime(ctx, req, recipe); runtimeErr != nil {
-				return runtimeErr
-			}
-		}
-		switch recipe.Discovery[0].Kind {
-		case "go":
-			stage = s.goBatch
-		case "aux", "claim":
-			stage = s.auxiliary
-		default:
-			return fmt.Errorf("unsupported batch kind")
-		}
+		result, err = s.run(ctx, req, recipe)
+	} else {
+		result, err = s.discover(ctx, req, recipe, local(req.Root))
 	}
-	result, err := stage(ctx, req, recipe, local(req.Root))
 	if err != nil {
 		return err
 	}
@@ -61,6 +55,26 @@ func (s stages) dispatch(ctx context.Context, args []string, in io.Reader, out i
 	}
 	return writeResult(out, args[0], req, result)
 }
+
+func (s stages) run(ctx context.Context, req Request, recipe proof.Recipe) (Result, error) {
+	var scope []Expected
+	if len(req.Recheck) > 0 || len(req.Delivery) > 0 {
+		verified, err := verifyRuntime(ctx, req, recipe)
+		if err != nil {
+			return Result{}, err
+		}
+		scope = verified
+	}
+	switch recipe.Discovery[0].Kind {
+	case "go":
+		return s.goBatch(ctx, req, recipe, local(req.Root), scope)
+	case "aux", "claim":
+		return s.auxiliary(ctx, req, recipe, local(req.Root))
+	default:
+		return Result{}, fmt.Errorf("unsupported batch kind")
+	}
+}
+
 func writeResult(out io.Writer, action string, req Request, result Result) error {
 	if action == runAction && len(req.Claims) > 1 {
 		if aggregateErr := aggregateClaims(&result, len(req.Claims)); aggregateErr != nil {

@@ -98,7 +98,9 @@ func (report *goReport) consume(event goEvent) error {
 
 func (report *goReport) action(event goEvent, member *v1.ProofRecord_Member) error {
 	switch event.Action {
-	case "start", "run", "pause", "cont", "bench":
+	case "start", "run", "pause", "cont", "bench", "artifacts":
+		// A test can announce an artifact directory before its terminal event.
+		// Preserve the raw event, never follow its path or infer an outcome.
 	case "output":
 		if event.Test == "" &&
 			strings.Join(strings.Fields(event.Output), " ") == "? "+event.Package+" [no test files]" {

@@ -239,6 +239,9 @@ const (
 	FileOperation_FILE_OPERATION_REMOVE_ALL FileOperation = 11
 	// EvalSymlinks on the path, as the op eval-symlinks names it.
 	FileOperation_FILE_OPERATION_EVAL_SYMLINKS FileOperation = 12
+	// A bounded read of a regular file inside root. Older agents refuse this
+	// operation instead of interpreting a range request as a whole-file read.
+	FileOperation_FILE_OPERATION_READ_ROOTED_CHUNK FileOperation = 13
 )
 
 // Enum value maps for FileOperation.
@@ -257,21 +260,23 @@ var (
 		10: "FILE_OPERATION_REMOVE",
 		11: "FILE_OPERATION_REMOVE_ALL",
 		12: "FILE_OPERATION_EVAL_SYMLINKS",
+		13: "FILE_OPERATION_READ_ROOTED_CHUNK",
 	}
 	FileOperation_value = map[string]int32{
-		"FILE_OPERATION_UNSPECIFIED":   0,
-		"FILE_OPERATION_READ":          1,
-		"FILE_OPERATION_READ_ROOTED":   2,
-		"FILE_OPERATION_STAT":          3,
-		"FILE_OPERATION_LSTAT":         4,
-		"FILE_OPERATION_READ_DIR":      5,
-		"FILE_OPERATION_WRITE":         6,
-		"FILE_OPERATION_SYMLINK":       7,
-		"FILE_OPERATION_MKDIR_TEMP":    8,
-		"FILE_OPERATION_MKDIR_ALL":     9,
-		"FILE_OPERATION_REMOVE":        10,
-		"FILE_OPERATION_REMOVE_ALL":    11,
-		"FILE_OPERATION_EVAL_SYMLINKS": 12,
+		"FILE_OPERATION_UNSPECIFIED":       0,
+		"FILE_OPERATION_READ":              1,
+		"FILE_OPERATION_READ_ROOTED":       2,
+		"FILE_OPERATION_STAT":              3,
+		"FILE_OPERATION_LSTAT":             4,
+		"FILE_OPERATION_READ_DIR":          5,
+		"FILE_OPERATION_WRITE":             6,
+		"FILE_OPERATION_SYMLINK":           7,
+		"FILE_OPERATION_MKDIR_TEMP":        8,
+		"FILE_OPERATION_MKDIR_ALL":         9,
+		"FILE_OPERATION_REMOVE":            10,
+		"FILE_OPERATION_REMOVE_ALL":        11,
+		"FILE_OPERATION_EVAL_SYMLINKS":     12,
+		"FILE_OPERATION_READ_ROOTED_CHUNK": 13,
 	}
 )
 
@@ -2774,7 +2779,10 @@ type FileSpec struct {
 	// The method to call, as the node protocol's FileOp names it.
 	Operation FileOperation `protobuf:"varint,9,opt,name=operation,proto3,enum=orrery.fleet.v1.FileOperation" json:"operation,omitempty"`
 	// A rooted read with a byte limit fails before returning a larger file. Zero reads the whole file.
-	MaxBytes      uint32 `protobuf:"varint,10,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
+	MaxBytes uint32 `protobuf:"varint,10,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
+	// Starting offset and exact file length for read_rooted_chunk.
+	Offset        int64 `protobuf:"varint,11,opt,name=offset,proto3" json:"offset,omitempty"`
+	FileSize      int64 `protobuf:"varint,12,opt,name=file_size,json=fileSize,proto3" json:"file_size,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2868,6 +2876,20 @@ func (x *FileSpec) GetOperation() FileOperation {
 func (x *FileSpec) GetMaxBytes() uint32 {
 	if x != nil {
 		return x.MaxBytes
+	}
+	return 0
+}
+
+func (x *FileSpec) GetOffset() int64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *FileSpec) GetFileSize() int64 {
+	if x != nil {
+		return x.FileSize
 	}
 	return 0
 }
@@ -10558,7 +10580,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x12\n" +
 	"\x04argv\x18\x02 \x03(\tR\x04argv\"5\n" +
 	"\x04File\x12-\n" +
-	"\x04file\x18\x01 \x01(\v2\x19.orrery.fleet.v1.FileSpecR\x04file\"\x85\x02\n" +
+	"\x04file\x18\x01 \x01(\v2\x19.orrery.fleet.v1.FileSpecR\x04file\"\xba\x02\n" +
 	"\bFileSpec\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12\n" +
 	"\x04root\x18\x03 \x01(\tR\x04root\x12\x12\n" +
@@ -10569,7 +10591,9 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x04perm\x18\b \x01(\rR\x04perm\x12<\n" +
 	"\toperation\x18\t \x01(\x0e2\x1e.orrery.fleet.v1.FileOperationR\toperation\x12\x1b\n" +
 	"\tmax_bytes\x18\n" +
-	" \x01(\rR\bmaxBytesJ\x04\b\x01\x10\x02R\x02op\";\n" +
+	" \x01(\rR\bmaxBytes\x12\x16\n" +
+	"\x06offset\x18\v \x01(\x03R\x06offset\x12\x1b\n" +
+	"\tfile_size\x18\f \x01(\x03R\bfileSizeJ\x04\b\x01\x10\x02R\x02op\";\n" +
 	"\n" +
 	"GateLaunch\x12-\n" +
 	"\x04gate\x18\x01 \x01(\v2\x19.orrery.fleet.v1.GateSpecR\x04gate\"\xa1\x02\n" +
@@ -11287,7 +11311,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x0fWORK_KIND_WRITE\x10'\x12\x14\n" +
 	"\x10WORK_KIND_CURSOR\x10(\x12\x17\n" +
 	"\x13WORK_KIND_OPEN_PANE\x10)\x12\x1a\n" +
-	"\x16WORK_KIND_AGENT_FOLDER\x10*\"\x04\b\x0e\x10\x0e\"\x04\b\x13\x10\x13\"\x04\b\x15\x10\x15\"\x04\b\x1a\x10\x1a\"\x04\b$\x10$\"\x04\b!\x10!*\x10WORK_KIND_ATTACH*\x0eWORK_KIND_GONE*\rWORK_KIND_END*\x15WORK_KIND_GATE_ATTACH*\x12WORK_KIND_WITHDRAW*\x14WORK_KIND_HOST_STATE*\x87\x03\n" +
+	"\x16WORK_KIND_AGENT_FOLDER\x10*\"\x04\b\x0e\x10\x0e\"\x04\b\x13\x10\x13\"\x04\b\x15\x10\x15\"\x04\b\x1a\x10\x1a\"\x04\b$\x10$\"\x04\b!\x10!*\x10WORK_KIND_ATTACH*\x0eWORK_KIND_GONE*\rWORK_KIND_END*\x15WORK_KIND_GATE_ATTACH*\x12WORK_KIND_WITHDRAW*\x14WORK_KIND_HOST_STATE*\xad\x03\n" +
 	"\rFileOperation\x12\x1e\n" +
 	"\x1aFILE_OPERATION_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13FILE_OPERATION_READ\x10\x01\x12\x1e\n" +
@@ -11302,7 +11326,8 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x15FILE_OPERATION_REMOVE\x10\n" +
 	"\x12\x1d\n" +
 	"\x19FILE_OPERATION_REMOVE_ALL\x10\v\x12 \n" +
-	"\x1cFILE_OPERATION_EVAL_SYMLINKS\x10\f*\x90\x01\n" +
+	"\x1cFILE_OPERATION_EVAL_SYMLINKS\x10\f\x12$\n" +
+	" FILE_OPERATION_READ_ROOTED_CHUNK\x10\r*\x90\x01\n" +
 	"\bOpenKind\x12\x19\n" +
 	"\x15OPEN_KIND_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eOPEN_KIND_JUMP\x10\x01\x12\x12\n" +

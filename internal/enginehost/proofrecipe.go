@@ -20,6 +20,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 const (
@@ -359,9 +360,14 @@ func (exchange *projectExchange) read(ctx context.Context, host hostexec.Host, d
 	if err != nil {
 		return result, fmt.Errorf("result: %w", err)
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
+	return exchange.decode(bytes.NewReader(data))
+}
+
+func (exchange *projectExchange) decode(reader io.Reader) (proof.RecipeResult, error) {
+	var result proof.RecipeResult
+	dec := json.NewDecoder(reader)
 	dec.DisallowUnknownFields()
-	if err = dec.Decode(&result); err != nil {
+	if err := dec.Decode(&result); err != nil {
 		return result, fmt.Errorf("recipe response: %w", err)
 	}
 	if !errors.Is(dec.Decode(new(any)), io.EOF) || result.Version != proof.Version ||
@@ -450,23 +456,27 @@ func (check *physicalCheck) projectPrefix(ctx context.Context) error {
 
 func (check *physicalCheck) projectObservation(ctx context.Context, obs *v1.ProofRecord_Observation) error {
 	exchange := check.spec.exchange
-	result, err := exchange.read(ctx, check.capture.host, check.exchangeDir)
+	var report *v1.ProofRecord_Observation
+	artifact, err := check.capture.keepProjectFile(ctx, check.exchangeDir, "result", nil, func(reader io.Reader) error {
+		result, decodeErr := exchange.decode(reader)
+		if decodeErr != nil {
+			return decodeErr
+		}
+		report = result.Observation
+		if !proto.Equal(result.Manifest, exchange.req.Manifest) ||
+			!reflect.DeepEqual(result.Expected, exchange.req.Expected) ||
+			report.GetAttemptId() != obs.AttemptId ||
+			report.GetManifestId() != exchange.req.Manifest.Digest ||
+			report.GetCoverage().GetKind() != exchange.req.Phase ||
+			report.Coverage.Basis != exchange.req.Base {
+			return proof.ErrIntegrity
+		}
+		return exchange.verifyReport(report)
+	})
 	if err != nil {
 		return err
 	}
-	report := result.Observation
-	if !proto.Equal(result.Manifest, exchange.req.Manifest) ||
-		!reflect.DeepEqual(result.Expected, exchange.req.Expected) ||
-		report.GetAttemptId() != obs.AttemptId ||
-		report.GetManifestId() != exchange.req.Manifest.Digest ||
-		report.GetCoverage().GetKind() != exchange.req.Phase ||
-		report.Coverage.Basis != exchange.req.Base {
-		return proof.ErrIntegrity
-	}
-	if verifyErr := exchange.verifyReport(report); verifyErr != nil {
-		return verifyErr
-	}
-	if keepErr := check.keepProjectOutputs(ctx, report, obs); keepErr != nil {
+	if keepErr := check.keepProjectOutputs(ctx, report, obs, artifact); keepErr != nil {
 		return keepErr
 	}
 	exchange.bindMembers(report, obs, check.saved.Current.Run)
@@ -552,32 +562,25 @@ func (exchange *projectExchange) verifyMembers(
 	return nil
 }
 
-func (check *physicalCheck) keepProjectOutputs(ctx context.Context, report, obs *v1.ProofRecord_Observation) error {
+func (check *physicalCheck) keepProjectOutputs(
+	ctx context.Context,
+	report, obs *v1.ProofRecord_Observation,
+	artifact store.EvidenceArtifact,
+) error {
 	exchange := check.spec.exchange
 	for _, out := range report.Outputs {
 		if out.Integrity == proofMissing && out.Sha256 == "" {
 			obs.Coverage.Gaps = append(obs.Coverage.Gaps, "missing artifact: "+out.Name)
 			continue
 		}
-		artifact, keepErr := check.capture.keepArtifact(ctx, exchange.req.Artifacts, exchange.req.Artifacts, out.Name)
+		kept, keepErr := check.capture.keepProjectFile(ctx, exchange.req.Artifacts, out.Name, out, nil)
 		if keepErr != nil {
 			return fmt.Errorf("project artifact: %w", keepErr)
 		}
-		if artifact.State != artifactKept || artifact.Hash != out.Sha256 || out.Size == nil ||
-			artifact.Size != *out.Size {
-			return proof.ErrIntegrity
-		}
-		check.kept.Artifacts = append(check.kept.Artifacts, artifact)
+		check.kept.Artifacts = append(check.kept.Artifacts, kept)
 	}
-	// Preserve the full report (including supplemental tests and prerequisites)
-	// separately. The ownership ledger only accepts selected members.
-	artifact, err := check.capture.keepArtifact(ctx, check.exchangeDir, check.exchangeDir, "result")
-	if err != nil {
-		return fmt.Errorf("retain report: %w", err)
-	}
-	if artifact.State != artifactKept {
-		return proof.ErrIntegrity
-	}
+	// The ledger accepts only selected members. Preserve the complete report
+	// with supplemental tests and prerequisite results in the same capture.
 	check.kept.Artifacts = append(check.kept.Artifacts, artifact)
 	obs.Outputs = append(
 		obs.Outputs,

@@ -140,6 +140,13 @@ func (g guardedHost) ReadRooted(ctx context.Context, root, name string) ([]byte,
 	return data, g.wrap("ReadRooted", err)
 }
 
+// ReadRootedChunk reports ReadRootedChunk when ctx is the pass's, then delegates to the host.
+func (g guardedHost) ReadRootedChunk(ctx context.Context, root, name string, offset, size int64) ([]byte, error) {
+	g.note(ctx, "ReadRootedChunk")
+	data, err := g.host.ReadRootedChunk(ctx, root, name, offset, size)
+	return data, g.wrap("ReadRootedChunk", err)
+}
+
 // Stat reports Stat when ctx is the pass's, then delegates to the host.
 func (g guardedHost) Stat(ctx context.Context, path string) (fs.FileInfo, error) {
 	g.note(ctx, "Stat")

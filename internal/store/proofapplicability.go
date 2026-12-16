@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -359,8 +360,8 @@ func (graph *proofGraph) verifyObservation(
 	}
 	view := proofView{proofReadConfig: graph.reads, q: graph.q, access: graph.access}
 	for _, out := range observationOutputs(observation) {
-		if _, err = view.bytes(ctx, chain.Observation, out); err != nil {
-			return err
+		if copyErr := view.copyOutput(ctx, chain.Observation, out, io.Discard); copyErr != nil {
+			return copyErr
 		}
 	}
 	return nil

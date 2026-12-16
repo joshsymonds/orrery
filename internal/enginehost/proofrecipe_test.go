@@ -480,3 +480,29 @@ func TestReviewedRecipeUsesHostEnvironment(t *testing.T) {
 		t.Fatalf("reporter output %q: %v", got, err)
 	}
 }
+
+// A controller update or a candidate edit cannot substitute a new reporter
+// for a Change whose original execution still names the old reviewed base.
+func TestReviewedOutputPinnedReporter(t *testing.T) {
+	ctx := t.Context()
+	host := hostexec.NewLocal()
+	repo := stepGitTestRepo(t)
+	base := stepGitTestCommit(t, repo, map[string]string{
+		projectFileRel: commandEnvProjectWith(`["/usr/bin/env","PROJECT_RECIPE_ENV=reviewed"]`),
+		"reporter":     "pinned",
+	})
+	stepGitTestCommit(t, repo, map[string]string{"reporter": "candidate"})
+	x := projectExchange{req: proof.RecipeRequest{Pin: proof.Pin{Base: base, Repository: repo}}}
+	dir := t.TempDir()
+	prefix, err := x.prepare(ctx, host, repo, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := slices.Concat(prefix, []string{"cat", "reporter"})
+	if _, err = host.Command(ctx, hostexec.CommandCall{Dir: repo, Argv: argv}); err != nil {
+		t.Fatal(err)
+	}
+	if got, readErr := os.ReadFile(filepath.Join(dir, "result")); readErr != nil || string(got) != "pinned" {
+		t.Fatalf("reviewed reporter: %q %v", got, readErr)
+	}
+}

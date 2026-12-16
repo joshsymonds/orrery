@@ -143,10 +143,31 @@ must match exactly and pass in the computed scope. The race still runs
 the entire package set. Named scans retain their reviewed package and
 Go `-run` expression once. Additional names are literal requirements on
 that scan's output and cannot widen the expression. A passing test or scan
-can coexist with a missing race witness in the same report. Request sockets and
-budget alongside the tests they inspect. Each invocation records the two
-`just` reapers before running the checks. Use an isolated runner where
-these test-process cleanup commands are appropriate.
+can coexist with a missing race witness in the same report.
+
+A standalone `selected-sockets` or `selected-budget` request runs the race
+over its own resolved packages. The full report retains the prerequisite and
+the raw test stream. Only requested witnesses enter the execution ledger.
+Compatible members requested together use one race. Each member still needs
+its own named tests and check result. A different package selection cannot
+borrow the measurement.
+
+For `go-scans`, sockets and budget inspect every applicable reader from
+the rechecked discovery. A batch runs each reviewed package and expression
+once, including explicitly scheduled readers. A reader requested without
+diagnostics runs on its own. Missing or ambiguous scope cannot establish
+either diagnostic. A partial test stream leaves the measurement incomplete.
+Inspect the raw events for supplemental readers. Only scheduled members
+receive witness credit. A socket leak and a missing CPU record have
+independent outcomes. Each test binary contributes a CPU line, including
+when two expressions select tests in the same package.
+
+Each Go batch checks that `/var/tmp` is outside a checkout before using it
+as the stable scratch parent for both reapers and the commands they inspect.
+The tmux directory is private to the batch. The runner needs a writable,
+executable scratch filesystem with trusted ancestry. A private subdirectory
+inside a checkout still inherits the checkout's Git marker. Use an isolated
+runner where these test-process cleanup commands are appropriate.
 
 ```sh
 jq '.observation | {exit_code, integrity, truncated, coverage}' observation.json
@@ -160,6 +181,11 @@ Read the batch exit code (0 or 1) alongside the member states. In
 `test:` entries beside the recipe IDs. Broader races also report the
 catalog scans for the packages in scope. A no-test package cannot
 supply a named match. Check the gaps even if other members passed.
+
+Go can emit an `artifacts` event before either a passing or a failing
+test finishes. Keep it in the JSONL as metadata. The reader never follows
+its path or uses it as a terminal result. Missing terminals, failed tests
+and unknown actions still affect the report.
 
 Resolve each output name under the request's `artifacts` directory.
 The private `go-*` directory holds per-command stdout and stderr,
@@ -311,6 +337,26 @@ The host checks occurrence, manifest, witnesses and rooted output bytes before
 retaining artifacts with the evidence run. Unknown inputs stay visible and
 force private work through the reservation ledger. The applicability service
 re-resolves the receiving manifest before and after judgment.
+
+### Retaining a reviewed run
+
+The controller reads the completed run report and its declared files in
+bounded chunks through the worker's rooted file interface. Both ends
+must support the chunk operation. The ordinary artifact limit still
+applies to ordinary captures. The controller decodes the staged report,
+checks its identity and verifies the size and SHA-256 of each supplied
+file before linking that file into the evidence store. A digest identifies
+bytes. It gives no credit for a failed or incomplete measurement.
+
+An interrupted transfer can restart from the original exchange during
+authorized recovery of the same live attempt. Keep the holder and exchange
+until the capture and observation are durable. A retired generation stays
+retired. Preserve its files for diagnosis. The reviewed checkout for an
+existing execution remains at the original pin, including its report reader.
+Adopting a corrected reporter under the current pin policy requires a new
+reviewed execution.
+
+### Inspecting a selection
 
 For an unaffected reader, inspect the exact discovery manifest and the
 explained decision together. Check the base, HEAD, candidate, phase and

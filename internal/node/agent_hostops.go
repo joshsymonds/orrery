@@ -117,7 +117,7 @@ func (a *Agent) file(ctx context.Context, spec *fleetv1.FileSpec, result *fleetv
 // symlink. A symlink names its link, and the path its target points at.
 func (a *Agent) checkFile(spec *fleetv1.FileSpec) error {
 	switch op := spec.GetOperation(); op {
-	case fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED:
+	case fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED, fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED_CHUNK:
 		return a.checkRead(op, spec.GetRoot())
 	case fleetv1.FileOperation_FILE_OPERATION_READ, fleetv1.FileOperation_FILE_OPERATION_STAT,
 		fleetv1.FileOperation_FILE_OPERATION_LSTAT, fleetv1.FileOperation_FILE_OPERATION_READ_DIR,
@@ -159,9 +159,13 @@ func linkTarget(link, target string) (string, error) {
 // that names no method this agent serves is an error.
 func (a *Agent) runFile(ctx context.Context, spec *fleetv1.FileSpec) (*fleetv1.FileAnswer, error) {
 	switch spec.GetOperation() {
-	case fleetv1.FileOperation_FILE_OPERATION_READ, fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED,
-		fleetv1.FileOperation_FILE_OPERATION_STAT, fleetv1.FileOperation_FILE_OPERATION_LSTAT,
-		fleetv1.FileOperation_FILE_OPERATION_READ_DIR, fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS:
+	case fleetv1.FileOperation_FILE_OPERATION_READ,
+		fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED,
+		fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED_CHUNK,
+		fleetv1.FileOperation_FILE_OPERATION_STAT,
+		fleetv1.FileOperation_FILE_OPERATION_LSTAT,
+		fleetv1.FileOperation_FILE_OPERATION_READ_DIR,
+		fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS:
 		return a.readFile(ctx, spec)
 	case fleetv1.FileOperation_FILE_OPERATION_WRITE, fleetv1.FileOperation_FILE_OPERATION_SYMLINK,
 		fleetv1.FileOperation_FILE_OPERATION_MKDIR_TEMP, fleetv1.FileOperation_FILE_OPERATION_MKDIR_ALL,
@@ -179,6 +183,9 @@ func (a *Agent) readFile(ctx context.Context, spec *fleetv1.FileSpec) (*fleetv1.
 	switch spec.GetOperation() {
 	case fleetv1.FileOperation_FILE_OPERATION_READ:
 		data, err := files.ReadFile(ctx, spec.GetPath())
+		return &fleetv1.FileAnswer{Data: data}, fileErr(err)
+	case fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED_CHUNK:
+		data, err := files.ReadRootedChunk(ctx, spec.GetRoot(), spec.GetName(), spec.GetOffset(), spec.GetFileSize())
 		return &fleetv1.FileAnswer{Data: data}, fileErr(err)
 	case fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED:
 		data, err := files.ReadRootedLimit(spec.GetRoot(), spec.GetName(), spec.GetMaxBytes())
