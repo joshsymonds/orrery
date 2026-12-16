@@ -560,6 +560,10 @@ message FileSpec {
   // A rooted read with a byte limit fails before returning a larger file. Zero reads the whole file.
   uint32 max_bytes = 10;
 
+  // Starting offset and exact file length for read_rooted_chunk.
+  int64 offset = 11;
+  int64 file_size = 12;
+
   // Field 1 and the name op were the method to call as the node protocol's FileOp string, which operation replaces.
   reserved 1;
   reserved "op";
@@ -605,6 +609,10 @@ enum FileOperation {
 
   // EvalSymlinks on the path, as the op eval-symlinks names it.
   FILE_OPERATION_EVAL_SYMLINKS = 12;
+
+  // A bounded read of a regular file inside root. Older agents refuse this
+  // operation instead of interpreting a range request as a whole-file read.
+  FILE_OPERATION_READ_ROOTED_CHUNK = 13;
 }
 
 // GateLaunch names the gate child a gate_launch Work starts under a holder on the host.

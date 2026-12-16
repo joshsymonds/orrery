@@ -27,6 +27,7 @@ export async function service(trace:(name:string,data:unknown)=>void) {
     seed:rows=>control("seed",{rows}),
     authorize:(key,enabled)=>control("authorize",{key,enabled}),
     online:enabled=>control("online",{enabled}),
+    items:(key,items)=>control("items",{key,items}),
     stream:(key,text)=>control("stream",{key,text}),
     calls:async method=>(await control("calls",{method}))??[],
     failNext:(method,text)=>control("fail",{method,text}),

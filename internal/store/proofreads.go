@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -9,6 +10,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -676,39 +678,50 @@ func (v *proofView) artifact(ctx context.Context, selector *v1.ProofsGetRequest_
 }
 
 func (v *proofView) bytes(ctx context.Context, record *proof.Record, key *proofOutput) ([]byte, error) {
-	out, err := linkedOutput(record.GetObservation(), key)
-	if err != nil {
+	var data bytes.Buffer
+	if err := v.copyOutput(ctx, record, key, &data); err != nil {
 		return nil, err
 	}
+	return data.Bytes(), nil
+}
+
+// Authorization verifies the bytes without materializing large profiles.
+// Artifact responses and command witnesses still receive their exact bytes.
+func (v *proofView) copyOutput(ctx context.Context, record *proof.Record, key *proofOutput, dst io.Writer) error {
+	out, err := linkedOutput(record.GetObservation(), key)
+	if err != nil {
+		return err
+	}
 	if checkProofAccessErr := checkProofAccess(ctx, v.access, record.Scope, out); checkProofAccessErr != nil {
-		return nil, checkProofAccessErr
+		return checkProofAccessErr
 	}
 	run, err := taskRunOf(ctx, v.q, out.Run)
 	if err != nil {
-		return nil, proofLookupError(err)
+		return proofLookupError(err)
 	}
 	if run.Epic != record.Scope.Change || run.Revision != record.Scope.Candidate {
-		return nil, proof.ErrIntegrity
+		return proof.ErrIntegrity
 	}
 	blob, err := resolveOutput(run, out)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if filepath.Base(blob.name) != blob.name || !strings.HasPrefix(blob.name, blob.hash) {
-		return nil, proof.ErrIntegrity
+		return proof.ErrIntegrity
 	}
-	root, err := os.OpenRoot(v.blobs)
+	file, err := os.OpenInRoot(v.blobs, blob.name)
 	if err != nil {
-		return nil, proof.ErrUnavailable
+		return proof.ErrUnavailable
 	}
-	data, readErr := root.ReadFile(blob.name)
-	if err = errors.Join(readErr, root.Close()); err != nil {
-		return nil, proof.ErrUnavailable
+	hash := sha256.New()
+	n, readErr := io.Copy(io.MultiWriter(dst, hash), file)
+	if errors.Join(readErr, file.Close()) != nil {
+		return proof.ErrUnavailable
 	}
-	if proofHash(data) != blob.hash || int64(len(data)) != blob.size {
-		return nil, proof.ErrIntegrity
+	if n != blob.size || fmt.Sprintf("%x", hash.Sum(nil)) != blob.hash {
+		return proof.ErrIntegrity
 	}
-	return data, nil
+	return nil
 }
 
 // AuthorizeProofArtifact also guards unnamed stdout and stderr through the original run endpoint.
@@ -788,8 +801,7 @@ func (v *proofView) guard(ctx context.Context, key *proofOutput) error {
 		if readErr != nil {
 			return readErr
 		}
-		_, readErr = v.bytes(ctx, record, key)
-		return readErr
+		return v.copyOutput(ctx, record, key, io.Discard)
 	}
 	return proof.ErrForbidden
 }

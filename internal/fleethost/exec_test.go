@@ -322,6 +322,9 @@ func (k *localKeeper) fileAnswer(ctx context.Context, spec *fleetv1.FileSpec) (*
 	case fleetv1.FileOperation_FILE_OPERATION_READ:
 		data, err := k.local.ReadFile(ctx, path)
 		return &fleetv1.FileAnswer{Data: data}, err
+	case fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED_CHUNK:
+		data, err := k.local.ReadRootedChunk(ctx, spec.GetRoot(), spec.GetName(), spec.GetOffset(), spec.GetFileSize())
+		return &fleetv1.FileAnswer{Data: data}, err
 	case fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED:
 		data, err := k.local.ReadRooted(ctx, spec.GetRoot(), spec.GetName())
 		return &fleetv1.FileAnswer{Data: data}, err
@@ -1316,5 +1319,26 @@ func TestExecWaitsOnAnOfflineHost(t *testing.T) {
 	if keeper.calls != 1 {
 		t.Fatalf("the op asked the host %d times, want 1: the Keeper holds the call until the host answers",
 			keeper.calls)
+	}
+}
+
+func TestExecRootedChunk(t *testing.T) {
+	exec := newHost(&localKeeper{local: hostexec.NewLocal()}).Exec()
+	root := t.TempDir()
+	data := make([]byte, hostexec.RootedChunkSize+3)
+	copy(data[hostexec.RootedChunkSize:], "end")
+	if err := os.WriteFile(filepath.Join(root, "profile"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, pos := range []int64{0, hostexec.RootedChunkSize, int64(len(data))} {
+		chunk, err := exec.ReadRootedChunk(t.Context(), root, "profile", pos, int64(len(data)))
+		if err != nil || !bytes.Equal(chunk, data[pos:min(int64(len(data)), pos+hostexec.RootedChunkSize)]) {
+			t.Fatalf("offset %d: %d bytes, %v", pos, len(chunk), err)
+		}
+	}
+	for _, pos := range []int64{-1, int64(len(data) + 1)} {
+		if _, err := exec.ReadRootedChunk(t.Context(), root, "profile", pos, int64(len(data))); err == nil {
+			t.Errorf("accepted offset %d", pos)
+		}
 	}
 }

@@ -197,6 +197,12 @@ func encoded(t *testing.T, r Request) *bytes.Buffer {
 	return &b
 }
 
+func goDispatch(h handler) goHandler {
+	return func(ctx context.Context, r Request, recipe proof.Recipe, exec Execute, _ []Expected) (Result, error) {
+		return h(ctx, r, recipe, exec)
+	}
+}
+
 func reject(t *testing.T, r Request, argv []string) {
 	t.Helper()
 	args := argv[3:]
@@ -204,7 +210,7 @@ func reject(t *testing.T, r Request, argv []string) {
 		t.Fatal("invalid request reached batch")
 		return Result{}, nil
 	}
-	if err := (stages{unexpected, unexpected, unexpected}).dispatch(
+	if err := (stages{unexpected, goDispatch(unexpected), unexpected}).dispatch(
 		t.Context(),
 		args,
 		encoded(t, r),
@@ -226,7 +232,7 @@ func checkDispatch(t *testing.T, r Request, argv []string, want string) {
 			return Result{Expected: q.Expected}, nil
 		}
 	}
-	s := stages{record("discover"), record("go"), record("aux")}
+	s := stages{record("discover"), goDispatch(record("go")), record("aux")}
 	var out bytes.Buffer
 	if err := s.dispatch(t.Context(), argv[3:], encoded(t, r), &out); err != nil {
 		t.Fatal(err)

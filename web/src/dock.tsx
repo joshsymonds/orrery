@@ -12,6 +12,7 @@ import {
   type DockFacts,
   type TrayRowFacts,
   dockLines,
+  elapsed,
   placeholder,
   stateLine,
   trayLabel,
@@ -128,6 +129,8 @@ export interface DockHandle {
 export function Dock(props: {
   desktop?: ViewContext;
   facts: DockFacts; // the row's facts, which the state line and the placeholder read
+  reading?: boolean;
+  intent?: string;
   now: number; // unix seconds, for the state line's ages and clocks
   session?: { id: string; says: Outbox["says"] };
   send: (text: string, promptId: string, draft?: SayDraft) => Promise<SendOutcome | void>; // a step's nudge resolves nothing
@@ -183,6 +186,15 @@ export function Dock(props: {
   } = props;
   const { state } = facts;
   const line = stateLine(facts, now);
+  // While reading history the dock remains in view. Keep the operation's
+  // intent and clock there, leaving the interrupt control in its usual place.
+  if (line.tone === "working" && facts.kind !== "step") {
+    if (props.intent && (props.reading || facts.tool)) {
+      line.tool = "";
+      line.what = props.reading ? props.intent : "";
+    }
+    if (props.reading && facts.tool?.start) line.clock = elapsed(now - facts.tool.start);
+  }
   const narrow = !window.matchMedia(deskQuery).matches;
   const { desktop, session } = props;
   // Native input already updates the textarea. Keep its current value for

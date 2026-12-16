@@ -198,11 +198,28 @@ func (l *Local) ReadRooted(_ context.Context, root, name string) ([]byte, error)
 
 // ReadRootedLimit reads as ReadRooted does, refusing a file that exceeds a nonzero limit.
 func (*Local) ReadRootedLimit(root, name string, limit uint32) ([]byte, error) {
+	return readRooted(root, name, limit, nil)
+}
+
+type rootedChunk struct{ offset, size int64 }
+
+// ReadRootedChunk uses the same rooted open and identity checks as ReadRooted.
+func (*Local) ReadRootedChunk(ctx context.Context, root, name string, offset, size int64) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("hostexec: read file range: %w", err)
+	}
+	if offset < 0 || size < offset {
+		return nil, errors.New("hostexec: invalid file range")
+	}
+	return readRooted(root, name, 0, &rootedChunk{offset, size})
+}
+
+func readRooted(root, name string, limit uint32, chunk *rootedChunk) ([]byte, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: open root: %w", err)
 	}
-	data, err := readRegularIn(dir, name, limit)
+	data, err := readRegularIn(dir, name, limit, chunk)
 	if closeErr := dir.Close(); closeErr != nil {
 		return nil, errors.Join(err, fmt.Errorf("hostexec: close root: %w", closeErr))
 	}
@@ -211,7 +228,7 @@ func (*Local) ReadRootedLimit(root, name string, limit uint32) ([]byte, error) {
 
 // readRegularIn reads the regular file name in root. It checks the name with Lstat, so a symlink is refused, then opens
 // it and checks that the open file is the one it checked, so a name swapped for a symlink in between is refused too.
-func readRegularIn(root *os.Root, name string, limit uint32) ([]byte, error) {
+func readRegularIn(root *os.Root, name string, limit uint32, chunk *rootedChunk) ([]byte, error) {
 	before, err := root.Lstat(name)
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: stat %s: %w", name, err)
@@ -223,7 +240,7 @@ func readRegularIn(root *os.Root, name string, limit uint32) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: open %s: %w", name, err)
 	}
-	data, err := readOpened(file, before, limit)
+	data, err := readOpened(file, before, limit, chunk)
 	if closeErr := file.Close(); closeErr != nil {
 		return nil, errors.Join(err, fmt.Errorf("hostexec: close %s: %w", name, closeErr))
 	}
@@ -231,13 +248,23 @@ func readRegularIn(root *os.Root, name string, limit uint32) ([]byte, error) {
 }
 
 // readOpened reads the open file that must be the file before describes, and is regular.
-func readOpened(file *os.File, before fs.FileInfo, limit uint32) ([]byte, error) {
+func readOpened(file *os.File, before fs.FileInfo, limit uint32, chunk *rootedChunk) ([]byte, error) {
 	after, err := file.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: stat open file: %w", err)
 	}
 	if !os.SameFile(before, after) || !after.Mode().IsRegular() {
 		return nil, fmt.Errorf("%w: %s changed as it was opened", ErrNotRegular, file.Name())
+	}
+	if chunk != nil {
+		if after.Size() != chunk.size {
+			return nil, fmt.Errorf("hostexec: file size changed from %d to %d", chunk.size, after.Size())
+		}
+		data := make([]byte, min(int64(RootedChunkSize), chunk.size-chunk.offset))
+		if _, err = file.ReadAt(data, chunk.offset); err != nil {
+			return nil, fmt.Errorf("hostexec: read file range: %w", err)
+		}
+		return data, nil
 	}
 	var reader io.Reader = file
 	if limit != 0 {

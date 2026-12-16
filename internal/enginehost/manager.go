@@ -3071,6 +3071,12 @@ type spawnSpec struct {
 	carried            []store.HolderPrompt
 }
 
+// activityHint makes the intent available in the ordinary progress text, even on clients
+// without activity folds. Both harnesses keep their original message and tool events.
+const activityHint = "When you already give a progress update before a group of tool calls, end it with a " +
+	"separate Markdown paragraph like **Activity · Checking keyboard focus**. Give the short intent in the " +
+	"conversation's language. Omit this from final answers. Never send an extra message solely to label activity."
+
 // directorSpawn reads the Director's instructions and policy on each launch. Only a matching
 // harness supplies a default model: a Claude gateway selector is not a Codex model id.
 func (m *Manager) directorSpawn(ctx context.Context, id, dir, harness, model string) (spawnSpec, error) {
@@ -3095,6 +3101,9 @@ func (m *Manager) directorSpawn(ctx context.Context, id, dir, harness, model str
 		role.Model = ""
 	}
 	cfg := session.DirectorConfig(session.Config{}, role, model)
+	if role.Name != "" {
+		cfg.AppendSystemPrompt = strings.TrimSpace(cfg.AppendSystemPrompt + " " + activityHint)
+	}
 	return spawnSpec{
 		harness:            harness,
 		crossHarness:       harness != role.Harness,

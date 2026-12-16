@@ -350,6 +350,25 @@ func (h agentHost) ReadRooted(ctx context.Context, root, name string) ([]byte, e
 	return res.GetData(), nil
 }
 
+// ReadRootedChunk reads the regular file name inside root on the agent.
+func (h agentHost) ReadRootedChunk(ctx context.Context, root, name string, offset, size int64) ([]byte, error) {
+	where := filepath.Join(root, name)
+	res, err := h.file(
+		ctx,
+		"read",
+		&fleetv1.FileSpec{
+			Operation: fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED_CHUNK, Offset: offset, FileSize: size,
+			Root: root,
+			Name: name,
+		},
+		where,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return res.GetData(), nil
+}
+
 // Stat describes the file at path on the agent, following symlinks.
 func (h agentHost) Stat(ctx context.Context, path string) (fs.FileInfo, error) {
 	return h.info(
@@ -908,6 +927,18 @@ func caseReadRooted(t *testing.T, env conformanceEnv) {
 	}
 	if err := os.Mkdir(filepath.Join(root, "dir"), 0o700); err != nil {
 		t.Fatalf("mkdir: %v", err)
+	}
+	chunk, err := env.host.ReadRootedChunk(ctx, root, "file", 3, 8)
+	if err != nil || string(chunk) != "tents" {
+		t.Fatalf("rooted chunk %q: %v", chunk, err)
+	}
+	for _, name := range []string{"link", "dir", "../rooted/file"} {
+		if _, readErr := env.host.ReadRootedChunk(ctx, root, name, 0, 8); readErr == nil {
+			t.Fatalf("read %q", name)
+		}
+	}
+	if _, readErr := env.host.ReadRootedChunk(ctx, root, "file", 0, 7); readErr == nil {
+		t.Fatal("accepted a changed size")
 	}
 	got, err := env.host.ReadRooted(ctx, root, "file")
 	if err != nil {

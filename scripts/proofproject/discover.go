@@ -189,18 +189,18 @@ func seal(req Request, expected []Expected, result *manifest) error {
 
 // Re-run the original selection inside the actual execution envelope. The
 // scheduled subset must still be part of that exact discovery.
-func verifyRuntime(ctx context.Context, req Request, recipe proof.Recipe) error {
+func verifyRuntime(ctx context.Context, req Request, recipe proof.Recipe) ([]Expected, error) {
 	original := req
 	original.Expected = req.Recheck
 	current, err := discover(ctx, original, recipe, local(req.Root))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err = proof.SealRecipe(current.Manifest); err != nil {
-		return fmt.Errorf("runtime manifest: %w", err)
+		return nil, fmt.Errorf("runtime manifest: %w", err)
 	}
 	if !proto.Equal(current.Manifest, req.Manifest) {
-		return proof.ErrStale
+		return nil, proof.ErrStale
 	}
 	for _, e := range req.Expected {
 		if !slices.ContainsFunc(current.Expected, func(item Expected) bool {
@@ -208,10 +208,10 @@ func verifyRuntime(ctx context.Context, req Request, recipe proof.Recipe) error 
 				slices.Equal(item.Tests, e.Tests) &&
 				slices.Equal(item.Packages, e.Packages)
 		}) {
-			return proof.ErrIntegrity
+			return nil, proof.ErrIntegrity
 		}
 	}
-	return nil
+	return current.Expected, nil
 }
 
 func requiresGoWitness(item Expected, recipe string) bool {

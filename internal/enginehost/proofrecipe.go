@@ -362,13 +362,13 @@ func (exchange *projectExchange) read(ctx context.Context, host hostexec.Host, d
 	if err != nil {
 		return proof.RecipeResult{}, fmt.Errorf("result: %w", err)
 	}
-	return exchange.decode(data)
+	return exchange.decode(bytes.NewReader(data))
 }
 
 // decode is the strict decoder of a reviewed result's bytes. The local exchange and a managed return share it.
-func (exchange *projectExchange) decode(data []byte) (proof.RecipeResult, error) {
+func (exchange *projectExchange) decode(reader io.Reader) (proof.RecipeResult, error) {
 	var result proof.RecipeResult
-	dec := json.NewDecoder(bytes.NewReader(data))
+	dec := json.NewDecoder(reader)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&result); err != nil {
 		return result, fmt.Errorf("recipe response: %w", err)
@@ -380,6 +380,28 @@ func (exchange *projectExchange) decode(data []byte) (proof.RecipeResult, error)
 		return result, proof.ErrIntegrity
 	}
 	return result, nil
+}
+
+// reviewedReport decodes a reviewed result from reader and checks it against the exchange and the observation it reports on.
+// It returns the report the result carries, once its outputs and members are verified.
+func (exchange *projectExchange) reviewedReport(
+	reader io.Reader,
+	obs *v1.ProofRecord_Observation,
+) (*v1.ProofRecord_Observation, error) {
+	result, err := exchange.decode(reader)
+	if err != nil {
+		return nil, err
+	}
+	report := result.Observation
+	if !proto.Equal(result.Manifest, exchange.req.Manifest) ||
+		!reflect.DeepEqual(result.Expected, exchange.req.Expected) ||
+		report.GetAttemptId() != obs.AttemptId ||
+		report.GetManifestId() != exchange.req.Manifest.Digest ||
+		report.GetCoverage().GetKind() != exchange.req.Phase ||
+		report.Coverage.Basis != exchange.req.Base {
+		return nil, proof.ErrIntegrity
+	}
+	return report, exchange.verifyReport(report)
 }
 
 func (exchange *projectExchange) selection(result proof.RecipeResult, tree string) error {
@@ -476,7 +498,8 @@ type reviewedReturn struct {
 func (check *physicalCheck) projectObservation(ctx context.Context, obs *v1.ProofRecord_Observation) error {
 	exchange := check.spec.exchange
 	var (
-		result   proof.RecipeResult
+		report   *v1.ProofRecord_Observation
+		artifact store.EvidenceArtifact
 		returned *reviewedReturn
 		err      error
 	)
@@ -484,26 +507,23 @@ func (check *physicalCheck) projectObservation(ctx context.Context, obs *v1.Proo
 		if returned, err = check.managedReturn(); err != nil {
 			return err
 		}
-		result, err = exchange.decode(returned.result)
+		if report, err = exchange.reviewedReport(bytes.NewReader(returned.result), obs); err != nil {
+			return err
+		}
+		if artifact, err = check.capture.keepReturnedFile("result", returned.result, nil); err != nil {
+			return fmt.Errorf("retain report: %w", err)
+		}
 	} else {
-		result, err = exchange.read(ctx, check.capture.host, check.exchangeDir)
+		artifact, err = check.capture.keepProjectFile(ctx, check.exchangeDir, "result", nil, func(reader io.Reader) error {
+			var decodeErr error
+			report, decodeErr = exchange.reviewedReport(reader, obs)
+			return decodeErr
+		})
+		if err != nil {
+			return err
+		}
 	}
-	if err != nil {
-		return err
-	}
-	report := result.Observation
-	if !proto.Equal(result.Manifest, exchange.req.Manifest) ||
-		!reflect.DeepEqual(result.Expected, exchange.req.Expected) ||
-		report.GetAttemptId() != obs.AttemptId ||
-		report.GetManifestId() != exchange.req.Manifest.Digest ||
-		report.GetCoverage().GetKind() != exchange.req.Phase ||
-		report.Coverage.Basis != exchange.req.Base {
-		return proof.ErrIntegrity
-	}
-	if verifyErr := exchange.verifyReport(report); verifyErr != nil {
-		return verifyErr
-	}
-	if keepErr := check.keepProjectOutputs(ctx, report, obs, returned); keepErr != nil {
+	if keepErr := check.keepProjectOutputs(ctx, report, obs, artifact, returned); keepErr != nil {
 		return keepErr
 	}
 	exchange.bindMembers(report, obs, check.saved.Current.Run)
@@ -678,6 +698,54 @@ func (check *physicalCheck) keepReturned(name string, files map[string][]byte) (
 	return check.capture.keepArtifactBytes(name, data)
 }
 
+// keepReturnedOutput keeps one approved report output from a managed return's bytes, exactly as a local exchange keeps it. A
+// return that does not carry the output is missing, as an absent local file is.
+func (check *physicalCheck) keepReturnedOutput(
+	out *v1.ProofRecord_Output,
+	files map[string][]byte,
+) (store.EvidenceArtifact, error) {
+	data, ok := files[out.Name]
+	if !ok {
+		return store.EvidenceArtifact{Path: out.Name, State: artifactMissing}, nil
+	}
+	return check.capture.keepReturnedFile(out.Name, data, out)
+}
+
+// keepReturnedFile keeps a validated returned file in full, streamed into the blob store as a local exchange file is. When
+// want is given, the file's size and digest must match it exactly. The bytes come from the managed return, never the host.
+func (c evidenceCapture) keepReturnedFile(
+	path string,
+	data []byte,
+	want *v1.ProofRecord_Output,
+) (store.EvidenceArtifact, error) {
+	var zero store.EvidenceArtifact
+	size := int64(len(data))
+	if want != nil && (want.Size == nil || want.GetSize() != size || want.Sha256 == "") {
+		return zero, fmt.Errorf(
+			"%w: %s has %d bytes, declared %d, expected a size and digest",
+			proof.ErrIntegrity,
+			path,
+			size,
+			want.GetSize(),
+		)
+	}
+	hash, name, err := c.blobs.putStream(evidenceExt(path), size, func(tmp io.ReadWriteSeeker) (string, error) {
+		h := sha256.New()
+		if _, copyErr := io.Copy(io.MultiWriter(tmp, h), bytes.NewReader(data)); copyErr != nil {
+			return "", fmt.Errorf("write %s: %w", path, copyErr)
+		}
+		digest := fmt.Sprintf("%x", h.Sum(nil))
+		if want != nil && digest != want.Sha256 {
+			return "", fmt.Errorf("%w: SHA-256 %s, expected %s", proof.ErrIntegrity, digest, want.Sha256)
+		}
+		return digest, nil
+	})
+	if err != nil {
+		return zero, fmt.Errorf("stage %s (%d bytes): %w", path, size, err)
+	}
+	return store.EvidenceArtifact{Path: path, State: artifactKept, Hash: hash, Blob: name, Size: size}, nil
+}
+
 // keepRunFile keeps one file the run left at path, whose resolved checkout is root. A managed run keeps the returned file
 // and never reads its checkout. Ordinary work keeps the file from its checkout.
 func (check *physicalCheck) keepRunFile(ctx context.Context, root, path string) (store.EvidenceArtifact, error) {
@@ -700,6 +768,7 @@ func (check *physicalCheck) retain(artifact store.EvidenceArtifact) {
 func (check *physicalCheck) keepProjectOutputs(
 	ctx context.Context,
 	report, obs *v1.ProofRecord_Observation,
+	artifact store.EvidenceArtifact,
 	returned *reviewedReturn,
 ) error {
 	exchange := check.spec.exchange
@@ -709,45 +778,24 @@ func (check *physicalCheck) keepProjectOutputs(
 			continue
 		}
 		var (
-			artifact store.EvidenceArtifact
-			keepErr  error
+			kept    store.EvidenceArtifact
+			keepErr error
 		)
 		if returned != nil {
-			artifact, keepErr = check.keepReturned(out.Name, returned.members)
+			kept, keepErr = check.keepReturnedOutput(out, returned.members)
 		} else {
-			artifact, keepErr = check.capture.keepArtifact(
-				ctx,
-				exchange.req.Artifacts,
-				exchange.req.Artifacts,
-				out.Name,
-			)
+			kept, keepErr = check.capture.keepProjectFile(ctx, exchange.req.Artifacts, out.Name, out, nil)
 		}
 		if keepErr != nil {
 			return fmt.Errorf("project artifact: %w", keepErr)
 		}
-		if artifact.State != artifactKept || artifact.Hash != out.Sha256 || out.Size == nil ||
-			artifact.Size != *out.Size {
+		if kept.State != artifactKept || kept.Hash != out.Sha256 || out.Size == nil || kept.Size != *out.Size {
 			return proof.ErrIntegrity
 		}
-		check.retain(artifact)
+		check.retain(kept)
 	}
-	// Preserve the full report (including supplemental tests and prerequisites)
-	// separately. The ownership ledger only accepts selected members.
-	var (
-		artifact store.EvidenceArtifact
-		err      error
-	)
-	if returned != nil {
-		artifact, err = check.capture.keepArtifactBytes("result", returned.result)
-	} else {
-		artifact, err = check.capture.keepArtifact(ctx, check.exchangeDir, check.exchangeDir, "result")
-	}
-	if err != nil {
-		return fmt.Errorf("retain report: %w", err)
-	}
-	if artifact.State != artifactKept {
-		return proof.ErrIntegrity
-	}
+	// The ledger accepts only selected members. The complete report, with supplemental tests and prerequisite
+	// results, is retained in the same capture.
 	check.retain(artifact)
 	obs.Outputs = append(
 		obs.Outputs,

@@ -1113,6 +1113,38 @@ test("PinnedScroll: a reader at its bottom stays at its bottom as items arrive a
     assert.equal(distanceFromBottom(container), 0, "a sending row that goes keeps the reader at its bottom");
   }));
 
+test("PinnedScroll: a delayed scroll from following the end survives growth before resize delivery", () => {
+  const newest = newestReports();
+  return withScrollingReader({ ...readerProps(heldItems(1, 20)), onNewest: newest.onNewest }, async (container, rerender, layout) => {
+    layout.resizeBox(200);
+    readerOf(container).dispatchEvent(new Event("scroll"));
+    layout.report();
+    assert.equal(distanceFromBottom(container), 0);
+    assert.deepEqual(newest.reports, [true]);
+    await rerender(readerProps(heldItems(1, 21)));
+    assert.equal(distanceFromBottom(container), 0);
+  });
+});
+
+test("PinnedScroll: returning to a window or browser tab follows the end and respects backscroll", () =>
+  withScrollingReader(readerProps(heldItems(1, 20)), (container, _rerender, layout) => {
+    const reader = readerOf(container);
+    layout.resizeBox(200);
+    window.dispatchEvent(new Event("focus"));
+    assert.equal(distanceFromBottom(container), 0);
+    layout.resizeBox(150);
+    document.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(distanceFromBottom(container), 0);
+
+    reader.scrollTop = 500;
+    reader.dispatchEvent(new Event("scroll"));
+    layout.resizeBox(100);
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+    layout.report();
+    assert.equal(reader.scrollTop, 500);
+  }));
+
 test("PinnedScroll: a reader at its bottom stays at its bottom when the composer area above it grows", () =>
   withScrollingReader(readerProps(heldItems(1, 20)), (container, _rerender, layout) => {
     const reader = readerOf(container);
@@ -3725,4 +3757,87 @@ test("finding text beyond the shell preview opens the running invocation", () =>
   const items = [call];
   return withReader({ conversation: conversation({ items }), seenAt: 100, open: false, find: findProps(items, "needle", 0) },
     (container) => assert.equal(container.querySelector(".invocation mark.current")?.textContent, "needle"));
+});
+
+function watchingTools(items: ConversationItem[], state = "working"): Props {
+  return {
+    ...readerProps(items),
+    now: 190,
+    conversation: conversation({
+      items,
+      state: create(ConversationStateSchema, { session: { state }, turnSince: 90n }),
+    }),
+  };
+}
+
+test("live activity uses the progress label, previews recent operations and retains exact results after completion", () => {
+  const note = item({ kind: "reply", time: 98n, text: "Testing the change.\n\n**Activity · Checking focus**" });
+  const first = toolItem("commandExecution", "one", "/bin/zsh -lc 'go test ./...'", 100n);
+  return withRerenderableReader(watchingTools([note, first]), async (container, draw) => {
+    assert.equal(foldOf(container).querySelector("b")?.textContent, "Checking focus");
+    assert.equal(container.textContent?.match(/Checking focus/g)?.length, 1);
+    assert.ok(container.textContent?.includes("Testing the change."));
+    assert.equal(container.querySelector(".call.running .in")?.textContent, "go test ./...");
+    assert.equal(container.querySelector(".call.running .activity-time")?.textContent, "1:30");
+    const history = [note, first, resultItem("one", "earliest failure", true, 110n)];
+    for (let n = 2; n <= 6; n++) {
+      history.push(callItem(String(n), "check " + n, 111n), resultItem(String(n), "ok", false, 112n));
+    }
+    const active = [...history, callItem("last", "browser checks", 161n)];
+    await draw(watchingTools(active));
+    assert.equal(container.querySelectorAll(".call").length, 4);
+    assert.equal(container.querySelector(".earlier")?.textContent, "3 earlier operations");
+    assert.equal(container.querySelector(".flagged")?.textContent, "1 flagged");
+    assert.equal(container.querySelector(".call.running .activity-time")?.textContent, "0:29");
+    await draw({ ...watchingTools(active), now: 191 });
+    assert.equal(container.querySelector(".call.running .activity-time")?.textContent, "0:30");
+    const closed = [...active, resultItem("last", "done", false, 192n), item({kind:"reply", text:"Verified.", time:193n})];
+    await draw(watchingTools(closed, "idle"));
+    assertNone(container.querySelector(".call"));
+    assertNone(container.querySelector(".running"));
+    assert.equal(foldOf(container).querySelector(".activity-time")?.textContent, "1:32");
+    const query = "earliest failure";
+    await draw({ ...watchingTools(closed, "idle"), find: { query, matches: findMatches(closed, query), current: 0 } });
+    assert.equal(container.querySelector(".result.err")?.textContent, query);
+    assert.equal(container.querySelector(".call .invocation")?.textContent, first.input);
+  });
+});
+
+test("parallel calls stay visible until answered and an inspected result stays mounted as the tail grows", () => {
+  const items = [callItem("long", "build")];
+  for (let n = 1; n <= 6; n++) items.push(callItem(String(n), "test " + n), resultItem(String(n), "result " + n));
+  return withRerenderableReader(watchingTools(items), async (container, draw) => {
+    assert.equal(container.querySelectorAll(".call").length, 5);
+    assert.equal(container.querySelector(".call.running .in")?.textContent, "build");
+    const result = container.querySelector<HTMLElement>(".call:not(.running)");
+    assert.ok(result);
+    await clickControl(result);
+    await draw(watchingTools([...items, callItem("new", "deploy")]));
+    assert.equal(container.querySelector(".result")?.textContent, "result 3");
+    assert.equal(container.querySelectorAll(".call").length, 8);
+    await draw(watchingTools(items, "waiting"));
+    assertNone(container.querySelector(".running"));
+    await draw(watchingTools(items, "failed"));
+    assertNone(container.querySelector(".running"));
+  });
+});
+
+test("an owner message and ordinary bold text cannot set an activity title", () =>
+  withReader(watchingTools([
+    item({kind:"prompt", text:"**Activity · Owner text**"}),
+    item({kind:"reply", text:"**Ordinary bold text**"}),
+    callItem("one", "make"),
+  ]), container => {
+    assert.equal(foldOf(container).querySelector("b")?.textContent, "1 tool call");
+    assert.ok(container.textContent?.includes("Ordinary bold text"));
+  }));
+
+test("a standalone Claude activity label keeps the unread boundary and never repeats as an extra reply", () => {
+  const note = item({kind:"reply", time:100n, text:"**Activity · Reading both files**"});
+  const props = watchingTools([note, toolItem("Read", "a", "first.txt"), toolItem("Read", "b", "second.txt")]);
+  return withReader({...props, seenAt:99}, container => {
+    assert.ok(container.textContent?.includes("New since you looked"));
+    assert.equal(container.textContent?.match(/Reading both files/g)?.length, 1);
+    assert.equal(container.querySelectorAll(".call.running").length, 2);
+  });
 });

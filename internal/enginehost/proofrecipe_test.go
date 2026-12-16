@@ -687,6 +687,48 @@ func TestManagedProjectObservation(t *testing.T) {
 		}
 	})
 
+	t.Run("large-validated-return-kept-streamed", func(t *testing.T) {
+		// A managed return whose member and result exceed the evidence cap is kept in full, as a local exchange is, when its
+		// size and digest match the approved report exactly.
+		big := make([]byte, evidenceCaptureArtifactCap+17)
+		big[len(big)-1] = 42
+		size := int64(len(big))
+		mutate := func(result *proof.RecipeResult) {
+			result.Observation.Outputs[0].Sha256 = digestHex(big)
+			result.Observation.Outputs[0].Size = &size
+		}
+		_, outputs, files := reviewedReturnFixture(t, "green", mutate)
+		outputs[1].MaxBytes = size
+		files["out/out.xml"] = big
+		check := reviewedCheck(t, "green", outputs, files)
+		obs := reviewedObservation()
+		if err := check.projectObservation(t.Context(), obs); err != nil {
+			t.Fatalf("large validated member: %v", err)
+		}
+		if got := keptByPath(check)["out.xml"]; got != digestHex(big)+"/"+artifactKept {
+			t.Fatalf("large member kept as %s, want kept in full", got)
+		}
+	})
+
+	t.Run("large-validated-result-kept-streamed", func(t *testing.T) {
+		// A result larger than the evidence cap is kept whole. Trailing whitespace pads it past the cap, which the strict
+		// decoder accepts.
+		_, outputs, files := reviewedReturnFixture(t, "green", nil)
+		padded := append(append([]byte{}, files["out/result.json"]...), make([]byte, evidenceCaptureArtifactCap+1)...)
+		for i := len(files["out/result.json"]); i < len(padded); i++ {
+			padded[i] = ' '
+		}
+		outputs[0].MaxBytes = int64(len(padded))
+		files["out/result.json"] = padded
+		check := reviewedCheck(t, "green", outputs, files)
+		if err := check.projectObservation(t.Context(), reviewedObservation()); err != nil {
+			t.Fatalf("large validated result: %v", err)
+		}
+		if got := keptByPath(check)["result"]; got != digestHex(padded)+"/"+artifactKept {
+			t.Fatalf("large result kept as %s, want kept in full", got)
+		}
+	})
+
 	t.Run("refused", func(t *testing.T) {
 		cases := []struct {
 			name   string
@@ -954,4 +996,30 @@ func TestManagedRequiredReturns(t *testing.T) {
 			t.Fatalf("optional member missing state not a gap: %v", obs.Coverage.Gaps)
 		}
 	})
+}
+
+// A controller update or a candidate edit cannot substitute a new reporter
+// for a Change whose original execution still names the old reviewed base.
+func TestReviewedOutputPinnedReporter(t *testing.T) {
+	ctx := t.Context()
+	host := hostexec.NewLocal()
+	repo := stepGitTestRepo(t)
+	base := stepGitTestCommit(t, repo, map[string]string{
+		projectFileRel: commandEnvProjectWith(`["/usr/bin/env","PROJECT_RECIPE_ENV=reviewed"]`),
+		"reporter":     "pinned",
+	})
+	stepGitTestCommit(t, repo, map[string]string{"reporter": "candidate"})
+	x := projectExchange{req: proof.RecipeRequest{Pin: proof.Pin{Base: base, Repository: repo}}}
+	dir := t.TempDir()
+	prefix, err := x.prepare(ctx, host, repo, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := slices.Concat(prefix, []string{"cat", "reporter"})
+	if _, err = host.Command(ctx, hostexec.CommandCall{Dir: repo, Argv: argv}); err != nil {
+		t.Fatal(err)
+	}
+	if got, readErr := os.ReadFile(filepath.Join(dir, "result")); readErr != nil || string(got) != "pinned" {
+		t.Fatalf("reviewed reporter: %q %v", got, readErr)
+	}
 }

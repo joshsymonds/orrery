@@ -37,12 +37,13 @@ type row struct {
 	Archived    bool   `json:"archived"`
 }
 type command struct {
-	Op      string `json:"op"`
-	Method  string `json:"method"`
-	Key     string `json:"key"`
-	Text    string `json:"text"`
-	Enabled bool   `json:"enabled"`
-	Rows    []row  `json:"rows"`
+	Op      string                 `json:"op"`
+	Method  string                 `json:"method"`
+	Key     string                 `json:"key"`
+	Text    string                 `json:"text"`
+	Enabled bool                   `json:"enabled"`
+	Rows    []row                  `json:"rows"`
+	Items   []*v1.ConversationItem `json:"items"`
 }
 type fixture struct {
 	delivered map[string]bool
@@ -100,6 +101,9 @@ func (f *fixture) control(cmd command) (any, bool) {
 		}
 	case "online":
 		f.offline = !cmd.Enabled
+		f.notify()
+	case "items":
+		f.messages[cmd.Key] = append(f.messages[cmd.Key], cmd.Items...)
 		f.notify()
 	case "stream":
 		f.messages[cmd.Key] = append(f.messages[cmd.Key], &v1.ConversationItem{Kind: "reply", Text: cmd.Text})

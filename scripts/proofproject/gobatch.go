@@ -11,38 +11,56 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/engine/capture"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
 const (
-	privateMode = 0600
-	goOK        = v1.ProofRecord_OUTCOME_SUCCEEDED
-	goFailed    = v1.ProofRecord_OUTCOME_FAILED
-	goMissing   = v1.ProofRecord_OUTCOME_MISSING
-	goMixed     = v1.ProofRecord_OUTCOME_MIXED
-	goSkipped   = v1.ProofRecord_OUTCOME_SKIPPED
-	goConflict  = v1.ProofRecord_OUTCOME_CONTRADICTORY
-	allGo       = "./..."
-	goWhole     = "go-whole"
-	goScans     = "go-scans"
-	goTestCmd   = "test"
-	cpuRecord   = "test-budget.record"
-	budgetLines = "test-budget.lines"
+	// A stable, short parent keeps Unix socket paths short and lets the
+	// holder reaper find builds left behind by an interrupted invocation.
+	goScratch       = "/var/tmp"
+	selectedRace    = "selected-race"
+	selectedBudget  = "selected-budget"
+	selectedSockets = "selected-sockets"
+	privateMode     = 0600
+	goOK            = v1.ProofRecord_OUTCOME_SUCCEEDED
+	goFailed        = v1.ProofRecord_OUTCOME_FAILED
+	goMissing       = v1.ProofRecord_OUTCOME_MISSING
+	goMixed         = v1.ProofRecord_OUTCOME_MIXED
+	goSkipped       = v1.ProofRecord_OUTCOME_SKIPPED
+	goConflict      = v1.ProofRecord_OUTCOME_CONTRADICTORY
+	allGo           = "./..."
+	goWhole         = "go-whole"
+	goScans         = "go-scans"
+	goTestCmd       = "test"
+	cpuRecord       = "test-budget.record"
+	budgetLines     = "test-budget.lines"
 )
 
 type goRun struct {
-	req       Request
-	exec      Execute
-	obs       *v1.ProofRecord_Observation
-	files     *os.Root
-	sockets   string
-	whole     bool
-	tested    bool
-	ranBinary bool
+	req        Request
+	exec       Execute
+	obs        *v1.ProofRecord_Observation
+	files      *os.Root
+	sockets    string
+	raceResult *raceMeasurement
+	scans      *scanMeasurement
+	whole      bool
+	tested     bool
+	ranBinary  bool
 }
 
-func goBatch(ctx context.Context, req Request, recipe proof.Recipe, execute Execute) (result Result, err error) {
+func goBatch(
+	ctx context.Context,
+	req Request,
+	recipe proof.Recipe,
+	execute Execute,
+	scope []Expected,
+) (result Result, err error) {
+	if scratchErr := capture.OutsideRepository(goScratch); scratchErr != nil {
+		return result, fmt.Errorf("go batch scratch directory: %w", scratchErr)
+	}
 	dir, err := os.MkdirTemp(req.Artifacts, "go-")
 	if err != nil {
 		return result, fmt.Errorf("private outputs: %w", err)
@@ -52,7 +70,7 @@ func goBatch(ctx context.Context, req Request, recipe proof.Recipe, execute Exec
 		return result, fmt.Errorf("open outputs: %w", err)
 	}
 	defer func() { err = errors.Join(err, files.Close()) }()
-	sockets, err := os.MkdirTemp("/tmp", "orrery-tmux.")
+	sockets, err := os.MkdirTemp(goScratch, "orrery-tmux.")
 	if err != nil {
 		return result, fmt.Errorf("private sockets: %w", err)
 	}
@@ -72,17 +90,24 @@ func goBatch(ctx context.Context, req Request, recipe proof.Recipe, execute Exec
 	if err = files.WriteFile(cpuRecord, nil, privateMode); err != nil {
 		return result, fmt.Errorf("create CPU record: %w", err)
 	}
-	b.run(ctx, recipe)
+	b.run(ctx, recipe, scope)
 	return Result{Manifest: req.Manifest, Expected: req.Expected, Observation: obs}, nil
 }
 
 func (b *goRun) add(id string, state v1.ProofRecord_Outcome, reason string, start int) {
 	member := &v1.ProofRecord_Member{
 		Name:    id,
-		Witness: id,
 		State:   state,
 		Reason:  reason,
 		Outputs: b.obs.Outputs[start:],
+	}
+	// Cleanup and other prerequisite records remain diagnostic evidence.
+	// Only the requested member can carry its authorized witness.
+	for _, item := range b.req.Expected {
+		if item.Member == id {
+			member.Witness = item.Witness
+			break
+		}
 	}
 	b.obs.Members = append(b.obs.Members, member)
 	if state != goOK {
@@ -94,10 +119,12 @@ func (b *goRun) add(id string, state v1.ProofRecord_Outcome, reason string, star
 			b.obs.Integrity = goMixed
 		}
 		b.obs.Coverage.Gaps = append(b.obs.Coverage.Gaps, id+": "+reason)
-	} else {
-		if b.obs.Integrity != goOK {
-			b.obs.Integrity = goMixed
-		}
+		return
+	}
+	if b.obs.Integrity != goOK {
+		b.obs.Integrity = goMixed
+	}
+	if member.Witness != "" {
 		b.obs.Coverage.Members = append(b.obs.Coverage.Members, id)
 	}
 }
@@ -140,7 +167,7 @@ func (b *goRun) command(ctx context.Context, name string, argv ...string) error 
 	}
 	env := []string{
 		"ORRERY_GATE_REPORT=",
-		"TMPDIR=/tmp",
+		"TMPDIR=" + goScratch,
 		"TMUX_TMPDIR=" + b.sockets,
 		"ORRERY_TEST_CPU_FILE=" + filepath.Join(b.files.Name(), cpuRecord),
 	}
@@ -153,13 +180,66 @@ func (b *goRun) record(id string, start int, err error) {
 		b.add(id, goFailed, err.Error(), start)
 		return
 	}
+	if b.scans != nil && (id == scanBudget || id == scanSockets) {
+		if state, reason := b.scans.witness(id); state != goOK {
+			b.add(id, state, reason, start)
+			return
+		}
+	}
+	if b.raceResult != nil &&
+		(id == selectedBudget || id == selectedSockets || id == "whole-budget" || id == "whole-sockets") {
+		state, reason := b.raceResult.witness(b.req.Expected, id)
+		if state != goOK {
+			b.add(id, state, "race prerequisite: "+reason, start)
+			return
+		}
+	}
 	b.add(id, goOK, "", start)
 }
 
-func (b *goRun) run(ctx context.Context, recipe proof.Recipe) {
+// Each consumer checks its own named tests against the same complete
+// stream. A missing name on one consumer cannot invalidate another.
+type raceMeasurement struct {
+	start    int
+	packages []string
+	report   *goReport
+	err      error
+}
+
+func (m *raceMeasurement) witness(expected []Expected, id string) (v1.ProofRecord_Outcome, string) {
+	for _, item := range expected {
+		if item.Member != id {
+			continue
+		}
+		if id == "whole-sockets" || id == "whole-budget" {
+			item.Packages = m.packages
+		}
+		if slices.Equal(m.packages, item.Packages) {
+			return m.report.result(item, "", m.err)
+		}
+	}
+	return goMissing, "different package selection"
+}
+
+// Use only the scheduled scope. A standalone diagnostic never defaults
+// to all packages or borrows a result from another attempt.
+func (b *goRun) selectedPrerequisite() *Expected {
+	for _, item := range b.req.Expected {
+		if (item.Member == selectedBudget || item.Member == selectedSockets) && validPackages(item.Packages) {
+			return &Expected{Member: selectedRace, Packages: item.Packages}
+		}
+	}
+	return nil
+}
+
+func (b *goRun) run(ctx context.Context, recipe proof.Recipe, scope []Expected) {
 	for _, id := range []string{"reap-test-tmux", "reap-test-holders"} {
 		start := len(b.obs.Outputs)
 		b.record(id, start, b.command(ctx, id, "just", id))
+	}
+	if recipe.ID == goScans {
+		b.runScans(ctx, recipe, scope)
+		return
 	}
 	var race *Expected
 	var budget, sockets string
@@ -171,11 +251,12 @@ func (b *goRun) run(ctx context.Context, recipe proof.Recipe) {
 			budget = expected.Member
 		case strings.HasSuffix(expected.Member, "-sockets"):
 			sockets = expected.Member
-		case recipe.ID == goScans:
-			b.scan(ctx, recipe, expected)
 		case strings.HasSuffix(expected.Member, "-race"):
 			race = &b.req.Expected[i]
 		}
+	}
+	if recipe.ID == selectedRecipe && race == nil {
+		race = b.selectedPrerequisite()
 	}
 	if b.whole && race == nil && b.needsWhole() {
 		race = &Expected{Member: "whole-race"}
@@ -196,7 +277,13 @@ func (b *goRun) finish(ctx context.Context, budget, sockets string) {
 		return
 	}
 	if sockets != "" {
-		b.record(sockets, len(b.obs.Outputs), b.checkSockets())
+		start := len(b.obs.Outputs)
+		if b.raceResult != nil {
+			start = b.raceResult.start
+		} else if b.scans != nil {
+			start = b.scans.start
+		}
+		b.record(sockets, start, b.checkSockets())
 	}
 	b.budget(ctx, budget)
 }
@@ -325,11 +412,20 @@ func (b *goRun) race(ctx context.Context, expected Expected) {
 		return
 	}
 	report, err := b.test(ctx, expected.Member, pkgs...)
+	if b.whole || expected.Member == selectedRace {
+		b.raceResult = &raceMeasurement{start: start, packages: pkgs, report: report, err: err}
+	}
 	if len(expected.Packages) == 0 {
 		expected.Packages = pkgs
 	}
 	state, reason := report.result(expected, "", err)
-	b.add(expected.Member, state, reason, start)
+	id := expected.Member
+	if id == selectedRace && !b.wants(id) {
+		// The run is evidence for the requested checks. Never claim that
+		// the independently authorized race witness was discharged.
+		id = "selected-race-prerequisite"
+	}
+	b.add(id, state, reason, start)
 	b.broadScans(report, pkgs, start)
 	if b.whole {
 		b.coverage(ctx, state == goOK)
