@@ -131,6 +131,12 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 	if !a.matchesEvidence(access, evidence) {
 		return Access{}, Grant{}, errWorkerAuthority
 	}
+	// Reviewed work is refused on every frame, reattach included, even when its
+	// permission matches: this destination has no reviewed install, layout or
+	// launch yet, so attestation alone must never let a descriptor run as ordinary work.
+	if attestReviewed(intent.Plan.Manifest, access.Reviewed) != nil || intent.Plan.Manifest.GetReviewed() != nil {
+		return Access{}, Grant{}, errWorkerAuthority
+	}
 	if current != nil {
 		evidence, err = a.recheckEvidence(ctx, access, evidence, current)
 		if err != nil {

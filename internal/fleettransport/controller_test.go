@@ -388,7 +388,7 @@ func (l *rigLink) Send(_ context.Context, f *wire.Frame) error {
 	case f.GetPrepare() != nil:
 		reply.Operation = &wire.Frame_Status{Status: &wire.Status{Phase: wire.Phase_PHASE_STAGING}}
 	case f.GetUpload() != nil:
-		l.uploaded = string(f.GetUpload().Data) == "src"
+		l.uploaded = l.uploaded || string(f.GetUpload().Data) == "src"
 		return nil
 	case f.GetLaunch() != nil:
 		if !l.uploaded {
