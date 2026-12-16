@@ -199,10 +199,10 @@ func (k *Keeper) SendMessage(
 	return id, k.takes[host] != nil, nil
 }
 
-// OpenTake reports whether host holds an open Take. It takes only the Keeper's lock and does no I/O.
+// OpenTake reports whether host holds an open Take without waiting for inbox writes.
 func (k *Keeper) OpenTake(host string) bool {
-	k.mu.Lock()
-	defer k.mu.Unlock()
+	k.takesMu.RLock()
+	defer k.takesMu.RUnlock()
 	return k.takes[host] != nil
 }
 

@@ -47,11 +47,14 @@ type Store struct {
 	// db is the writer: the one connection every write runs on, in turn (writeDB).
 	db        *pool
 	connector *trackedConnector
+	writers   writerQueue
 	// read is the read pool every read runs on. Its connections open the file read-only, so a read sees each committed
 	// write and never waits for the writer's lock.
 	read          *pool
 	readConnector *trackedConnector
-	// recoveryRead keeps expensive proof-run recovery off both the writer and the read pool serving clients.
+	// Dedicated readers let history preparation and recovery progress independently of each other and of clients.
+	historyRead       *pool
+	historyConnector  *trackedConnector
 	recoveryRead      *pool
 	recoveryConnector *trackedConnector
 
@@ -374,8 +377,11 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	if cfg.observer != nil {
 		readReport = cfg.observer.Read
 	}
-	recoveryRead, recoveryConnector := openRecoveryRead(clean, cfg.busyTimeout, slow, readReport)
+	recoveryRead, recoveryConnector := openProofReader(clean, cfg.busyTimeout, slow, readReport)
+	historyRead, historyConnector := openProofReader(clean, cfg.busyTimeout, slow, readReport)
 	opened := &Store{
+		historyRead:       historyRead,
+		historyConnector:  historyConnector,
 		proofReads:        newProofReadConfig(filepath.Dir(clean)),
 		deliveryWake:      make(chan struct{}, 1),
 		db:                &pool{DB: db, slow: slow},
@@ -398,8 +404,8 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	return opened, nil
 }
 
-// openRecoveryRead reserves one read-only connection for proof-run recovery.
-func openRecoveryRead(
+// openProofReader reserves one read-only connection for a proof workload.
+func openProofReader(
 	path string, busyTimeout time.Duration, slow *slowCalls, report func(Call),
 ) (*pool, *trackedConnector) {
 	dsn := readOnlyDSNBusy(path, busyTimeout.Milliseconds())
@@ -422,9 +428,12 @@ func (s *Store) Close() error {
 	outside := s.outsideWrites()
 	s.readConnector.beginClose()
 	s.recoveryConnector.beginClose()
+	s.historyConnector.beginClose()
 	s.connector.beginClose()
 	recoveryErr := s.recoveryRead.Close()
 	s.recoveryConnector.wait()
+	historyErr := s.historyRead.Close()
+	s.historyConnector.wait()
 	readErr := s.read.Close()
 	s.readConnector.wait()
 	err := s.db.Close()
@@ -438,7 +447,7 @@ func (s *Store) Close() error {
 	if err != nil {
 		err = fmt.Errorf("close store: %w", err)
 	}
-	err = errors.Join(recoveryErr, readErr, err)
+	err = errors.Join(historyErr, recoveryErr, readErr, err)
 	if outside != "" {
 		err = errors.Join(err, fmt.Errorf("%w: %s", ErrEpicWriteOutsideWrite, outside))
 	}

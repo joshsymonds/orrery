@@ -21,6 +21,7 @@ import { foldOf } from "./headfold";
 import type { HeldMove } from "./held";
 import type { HostSight } from "./hostreach";
 import { type ContractCalls, JumpToLatest, Reader, type ReaderHandle } from "./reader";
+import type { SayDraft } from "./pendingsay";
 import type { Row } from "./rows";
 import type { Sending, SentText } from "./sending";
 import { TitleRow } from "./titlerow";
@@ -270,9 +271,9 @@ export function ReaderColumn({
     ask === undefined || model === null || key === null ? null : askFor(ask, model, key, now, narrow);
   // sendRow sends a dock's message to its row; the Dock leads it with the shown row's About, which is cleared once the
   // message is sent.
-  const sendRow = async (entry: Row, text: string, promptId: string): Promise<SendOutcome> => {
+  const sendRow = async (entry: Row, text: string, promptId: string, draft?: SayDraft): Promise<SendOutcome> => {
     const aboutOf = entry.key === rowKey ? about : null;
-    const outcome = await actions.send(clients, entry, text, promptId);
+    const outcome = await actions.send(clients, entry, text, promptId, draft);
     if (aboutOf !== null) {
       onClearAbout?.();
     }
@@ -388,7 +389,8 @@ export function ReaderColumn({
                 desktop={entry.key === rowKey ? view : undefined}
                 facts={rowFacts(entry, entry.key === rowKey ? conversation : null, interrupts.has(entry.key))}
                 now={now}
-                send={(text, promptId) => sendRow(entry, text, promptId)}
+                session={entry.kind === "session" ? { id: entry.id, says: clients.outbox.says } : undefined}
+                send={(text, promptId, draft) => sendRow(entry, text, promptId, draft)}
                 host={entry.host}
                 hostEntry={sight.get(entry.host)}
                 pull={entry.kind === "pane" ? () => actions.pullQueued(clients, entry) : null}

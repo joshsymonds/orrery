@@ -138,19 +138,45 @@ class DockDraft {
     private var keptFor: KeptFor? = null
 
     private var restoredIds = emptySet<String>()
-    private var save: ((String, Set<String>) -> Unit)? = null
+    private var save: ((String, Set<String>, PendingSay?) -> Unit)? = null
+    @Volatile internal var pendingSay: PendingSay? = null
+        private set
 
-    internal fun restore(saved: String, ids: Set<String>, persist: (String, Set<String>) -> Unit) {
-        text = saved
+    internal fun restore(
+        saved: String,
+        ids: Set<String>,
+        pending: PendingSay?,
+        persist: (String, Set<String>, PendingSay?) -> Unit,
+    ) {
+        // The original About row may no longer be open. Show every word that a retry would send.
+        text = pending?.message?.say?.text ?: saved
+        pendingSay = pending
         restoredIds = ids
         save = persist
     }
 
     private fun persist() {
-        save?.invoke(text, restoredIds + held.map { it.id })
+        save?.invoke(text, restoredIds + held.map { it.id }, pendingSay)
     }
 
+    // Send runs on IO. Serialize the snapshot with edits and replies that can arrive while sending.
+    @Synchronized
+    internal fun keepSay(pending: PendingSay) {
+        pendingSay = pending
+        persist()
+    }
+
+    @Synchronized
+    internal fun settleSay(id: String, failed: Boolean) {
+        if (pendingSay?.message?.id != id) return
+        pendingSay = null
+        if (failed) persist() else save?.invoke("", emptySet(), null)
+    }
+
+    @Synchronized
     internal fun change(text: String) {
+        if (this.text == text) return
+        pendingSay = null
         this.text = text
         if (text.isEmpty()) {
             restoredIds = emptySet()
@@ -160,14 +186,17 @@ class DockDraft {
     }
 
     /** Puts [texts] after the draft, joined by blank lines. No texts leave the draft as it is. */
+    @Synchronized
     fun append(texts: List<String>) {
         if (texts.isEmpty()) return
+        pendingSay = null
         val added = texts.joinToString(DRAFT_BREAK)
         text = if (text.isEmpty()) added else "$text$DRAFT_BREAK$added"
         persist()
     }
 
     /** Joins the replies this draft does not hold yet, each on a new line after the draft, and holds them. */
+    @Synchronized
     internal fun joinKept(from: KeptFor, replies: List<KeptReply>) {
         // A restored draft already contains these replies, possibly with edits.
         if (restoredIds.isNotEmpty()) {
@@ -177,6 +206,7 @@ class DockDraft {
         }
         val fresh = replies.filter { reply -> held.none { it.id == reply.id } }
         if (fresh.isEmpty()) return
+        pendingSay = null
         keptFor = from
         held += fresh
         val added = fresh.joinToString(KEPT_BREAK) { it.text }
@@ -307,7 +337,7 @@ private fun DockField(
     sendWithId: (String, String) -> SentMessage,
 ) {
     var sending by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<SendFailure?>(null) }
+    var failure by remember(draft) { mutableStateOf<SendFailure?>(draft.pendingSay?.let { SendFailure.NoAnswer }) }
     var queued by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()

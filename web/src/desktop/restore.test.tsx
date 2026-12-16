@@ -15,6 +15,7 @@ import { InboxSendResponseSchema, InboxTakeResponseSchema, ReceiptState } from "
 import { SessionsWatchConversationResponseSchema, SayRequestSchema } from "../gen/orrery/v1/orrery_pb";
 import type { Row } from "../rows";
 import { mockTimers } from "../testclock";
+import { turn, until } from "../testwait";
 import { installTestDom, removeTestDom } from "../testdom";
 import { DesktopContext, type ViewContext } from "./context";
 import { appId, rowTarget, type Tab, type Workspace } from "./contracts";
@@ -299,4 +300,45 @@ test("DesktopRestore one device reader forwards receipts and hands off on close"
   second.stop();
   await pending;
   assert.equal(channels.size, 0);
+});
+
+test("DesktopRestore retries an unanswered Say from its saved pane without another copy of the draft", async (t) => {
+  const { app, tabs, root, input, draw } = fixture(t);
+  window.localStorage.setItem("orrery.device", "desktop");
+  const messages: unknown[] = [];
+  const restart = async (index: number) => {
+    act(() => render(null, root));
+    const clients = createClients(createRouterTransport(() => {}));
+    clients.sessions.watchConversation = app.clients.sessions.watchConversation;
+    clients.inbox.send = async ({ message }) => {
+      messages.push([message?.id, message?.deviceSeq, message?.body]);
+      throw new Error("lost reply");
+    };
+    app.clients = clients;
+    await draw(index);
+  };
+  const send = async () => {
+    const before = messages.length;
+    await act(async () => {
+      input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await until(t.signal, () => messages.length > before, "Say request", { step: () => act(turn) });
+  };
+  tabs[1].panes[0].draft = "draft-one";
+  await restart(0);
+  await send();
+  const storage = window.localStorage;
+  const values = Array.from({ length: storage.length }, (_, i) => storage.getItem(storage.key(i)!)!);
+  assert.ok(values.every((value) => !value.includes("draft-one")));
+  await restart(1);
+  assert.equal(messages.length, 1);
+  await send();
+  assert.notDeepEqual(messages[1], messages[0]);
+  await restart(0);
+  await send();
+  assert.deepEqual(messages[2], messages[0]);
+  tabs[0].panes[0].draft = "draft-one ";
+  await restart(0);
+  await send();
+  assert.notDeepEqual(messages[3], messages[0]);
 });

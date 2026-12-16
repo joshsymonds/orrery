@@ -113,10 +113,10 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     return pending;
   }
   function flush() {
-    if (!saves.size) return;
+    if (!saves.size) return pending;
     const edits = Array.from(saves.values());
     saves.clear();
-    void queue(() => update((win, current) => {
+    return queue(() => update((win, current) => {
       for (const edit of edits) edit(win, current);
     }));
   }

@@ -145,14 +145,15 @@ func (p *Provider) serve(ctx context.Context, ln net.Listener, alerts http.Handl
 
 // Daemon records the orreryd series. Every method on a nil Daemon does nothing.
 type Daemon struct {
-	ready            metric.Float64Gauge
-	pushFailures     metric.Int64Counter
-	holderLosses     metric.Int64Counter
-	writerWait       metric.Float64Counter
-	writerBacklogAge metric.Float64Gauge
-	storeSlowCalls   metric.Int64Counter
-	promptBytes      metric.Int64Histogram
-	promptRefused    metric.Int64Counter
+	sessionPersistence metric.Float64Histogram
+	ready              metric.Float64Gauge
+	pushFailures       metric.Int64Counter
+	holderLosses       metric.Int64Counter
+	writerWait         metric.Float64Counter
+	writerBacklogAge   metric.Float64Gauge
+	storeSlowCalls     metric.Int64Counter
+	promptBytes        metric.Int64Histogram
+	promptRefused      metric.Int64Counter
 }
 
 // DaemonOption adds to the series NewDaemon registers.
@@ -173,9 +174,8 @@ func WithInbox(reader *store.Reader, now func() time.Time) DaemonOption {
 	}
 }
 
-// NewDaemon registers the orreryd series on p and records start as the start timestamp. Every other series is present
-// at 0 until its method moves it. The prompt series have open labels, so neither is recorded here: each is absent until
-// its first observation. The options add the series they name.
+// NewDaemon registers the orreryd series on p and records start as the start timestamp. The prompt and session
+// persistence series appear on their first observations. The options add the series they name.
 func NewDaemon(ctx context.Context, p *Provider, start time.Time, opts ...DaemonOption) (*Daemon, error) {
 	var cfg daemonConfig
 	for _, opt := range opts {
@@ -210,27 +210,6 @@ func NewDaemon(ctx context.Context, p *Provider, start time.Time, opts ...Daemon
 	if err != nil {
 		return nil, fmt.Errorf("create holder losses counter: %w", err)
 	}
-	writerWait, err := meter.Float64Counter(
-		"orrery_writer_wait_seconds_total",
-		metric.WithDescription("Seconds spent waiting on the writer."),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("create writer wait counter: %w", err)
-	}
-	writerBacklogAge, err := meter.Float64Gauge(
-		"orrery_writer_backlog_age_seconds",
-		metric.WithDescription("Age in seconds of the oldest write in the writer backlog."),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("create writer backlog age gauge: %w", err)
-	}
-	storeSlowCalls, err := meter.Int64Counter(
-		"orrery_store_slow_calls_total",
-		metric.WithDescription("Store calls that took longer than 100 ms."),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("create store slow calls counter: %w", err)
-	}
 	promptBytes, err := meter.Int64Histogram(
 		"orrery_prompt_bytes",
 		metric.WithDescription("Bytes of each prompt sent, by role and section."),
@@ -258,23 +237,65 @@ func NewDaemon(ctx context.Context, p *Provider, start time.Time, opts ...Daemon
 
 	startGauge.Record(ctx, unixSeconds(start))
 	ready.Record(ctx, 0)
-	writerBacklogAge.Record(ctx, 0)
 	holderLosses.Add(ctx, 0)
-	writerWait.Add(ctx, 0)
-	storeSlowCalls.Add(ctx, 0)
 	for _, class := range []string{classTransport, class4xx, class5xx, classOther} {
 		pushFailures.Add(ctx, 0, metric.WithAttributes(attribute.String("class", class)))
 	}
-	return &Daemon{
-		ready:            ready,
-		pushFailures:     pushFailures,
-		holderLosses:     holderLosses,
-		writerWait:       writerWait,
-		writerBacklogAge: writerBacklogAge,
-		storeSlowCalls:   storeSlowCalls,
-		promptBytes:      promptBytes,
-		promptRefused:    promptRefused,
-	}, nil
+	d := &Daemon{
+		ready:         ready,
+		pushFailures:  pushFailures,
+		holderLosses:  holderLosses,
+		promptBytes:   promptBytes,
+		promptRefused: promptRefused,
+	}
+	if writerErr := d.registerWriter(ctx, meter); writerErr != nil {
+		return nil, writerErr
+	}
+	return d, nil
+}
+
+func (d *Daemon) registerWriter(ctx context.Context, meter metric.Meter) error {
+	writerWait, err := meter.Float64Counter(
+		"orrery_writer_wait_seconds_total",
+		metric.WithDescription("Seconds spent waiting on the writer."),
+	)
+	if err != nil {
+		return fmt.Errorf("create writer wait counter: %w", err)
+	}
+	writerBacklogAge, err := meter.Float64Gauge(
+		"orrery_writer_backlog_age_seconds",
+		metric.WithDescription("Age in seconds of the oldest write in the writer backlog."),
+	)
+	if err != nil {
+		return fmt.Errorf("create writer backlog age gauge: %w", err)
+	}
+	storeSlowCalls, err := meter.Int64Counter(
+		"orrery_store_slow_calls_total",
+		metric.WithDescription("Store calls that took longer than 100 ms."),
+	)
+	if err != nil {
+		return fmt.Errorf("create store slow calls counter: %w", err)
+	}
+	// Include the receipt and persistence targets and cover long stalls.
+	seconds := []float64{0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 300, 600}
+	sessionPersistence, err := meter.Float64Histogram(
+		"orrery_session_persistence_seconds",
+		metric.WithDescription(
+			"Seconds from enqueue of the oldest operation in a committed session batch through persistence.",
+		),
+		metric.WithExplicitBucketBoundaries(seconds...),
+	)
+	if err != nil {
+		return fmt.Errorf("create session persistence histogram: %w", err)
+	}
+	writerWait.Add(ctx, 0)
+	writerBacklogAge.Record(ctx, 0)
+	storeSlowCalls.Add(ctx, 0)
+	d.writerWait = writerWait
+	d.writerBacklogAge = writerBacklogAge
+	d.storeSlowCalls = storeSlowCalls
+	d.sessionPersistence = sessionPersistence
+	return nil
 }
 
 // Ready records at as the time the daemon became ready.
@@ -300,6 +321,13 @@ func (d *Daemon) HolderLost(ctx context.Context) {
 		return
 	}
 	d.holderLosses.Add(ctx, 1)
+}
+
+// SessionPersisted records the age of the oldest operation in a successful flush.
+func (d *Daemon) SessionPersisted(ctx context.Context, age time.Duration) {
+	if d != nil {
+		d.sessionPersistence.Record(ctx, age.Seconds())
+	}
 }
 
 // WriterWaited adds wait to the time spent waiting on the writer.

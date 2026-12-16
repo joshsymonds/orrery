@@ -1,36 +1,36 @@
 package io.github.joshsymonds.orrery.ui
 
 import io.github.joshsymonds.orrery.api.OrreryClient
-import java.io.IOException
+import io.github.joshsymonds.orrery.api.ReceiptState
+import io.github.joshsymonds.orrery.api.failure
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import java.util.UUID
 
-/**
- * Sends composed text to one headless session. A send goes as [id] when the caller names one, as a kept reply does. Else
- * a retry of the text whose send failed reuses that send's prompt id, so the session records the prompt once; any other
- * send takes a fresh id. A failed send is rethrown unchanged, so the composer keeps its draft. A send answers the message
- * it went as, whose id is the prompt id it was sent under.
- */
+/** The device and controller are request context, outside the serialized message. */
+internal class PendingSay(val controller: String, val device: String, val message: ClientMessage)
+
+/** Only an explicit send of the unchanged draft retries the message saved before the first attempt. */
 class SessionSender(
     private val client: OrreryClient,
     private val sessionId: String,
+    private val draft: DockDraft = DockDraft(),
     private val newPromptId: () -> String = { UUID.randomUUID().toString() },
 ) {
-    private var failed: FailedSend? = null
-
-    /** Sends [text] as [id] when one is given, and [announce] hears its prompt id before the send goes out. */
+    /** A kept notification reply names its own [id]. [announce] hears the id before the send goes out. */
     fun send(text: String, id: String? = null, announce: (String) -> Unit = {}): SentMessage {
-        val pending = failed
-        val promptId = id ?: if (pending != null && pending.text == text) pending.promptId else newPromptId()
-        announce(promptId)
-        val queued = try {
-            client.say(sessionId, text, promptId)
-        } catch (error: IOException) {
-            failed = FailedSend(text, promptId)
-            throw error
+        val device = checkNotNull(client.device).id
+        val retry = draft.pendingSay?.takeIf {
+            it.controller == client.controllerKey && it.device == device &&
+                it.message.say.id == sessionId && it.message.say.text == text && (id == null || it.message.id == id)
         }
-        failed = null
-        return SentMessage(id = promptId, queued = queued)
+        val promptId = retry?.message?.id ?: id ?: newPromptId()
+        announce(promptId)
+        val message = retry?.message ?: client.receipts.prepare(client.sayMessage(sessionId, text, promptId), promptId)
+        draft.keepSay(PendingSay(client.controllerKey, device, message))
+        val receipt = client.receipts.sendPrepared(message)
+        val failed = receipt.state == ReceiptState.FAILED
+        draft.settleSay(promptId, failed)
+        if (failed) throw failure(receipt)
+        return SentMessage(id = promptId, queued = receipt.queued)
     }
-
-    private class FailedSend(val text: String, val promptId: String)
 }

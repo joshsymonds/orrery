@@ -8,7 +8,42 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
+
+func TestOpenTakeDuringBlockedQueue(t *testing.T) {
+	t.Parallel()
+	keeper, _, counter := batchKeeper(t, io.Discard)
+	cancel, _, done := startOpenTake(t, keeper)
+	defer endTake(t, cancel, done)
+
+	const other = "other"
+	held := counter.Hold(func(call store.Call) bool { return batchCount(call, "InsertInboxItem") > 0 })
+	defer held.Release()
+	queued := make(chan error, 1)
+	go func() {
+		_, _, _, err := keeper.Send(t.Context(), other, sendTextWork("hello"))
+		queued <- err
+	}()
+	<-held.Reached()
+
+	checked := make(chan bool, 1)
+	go func() { checked <- keeper.OpenTake(paneHost) && !keeper.OpenTake(other) }()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case ok := <-checked:
+		if !ok {
+			t.Error("only the pane host should have an open Take")
+		}
+	case <-guard:
+		t.Error("OpenTake waited for a blocked fleet queue write")
+	}
+	held.Release()
+	if err := <-queued; err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+}
 
 // pushAndRead answers the two pushes of the follow named follow on followHost that split data in half, the first at offset from and
 // the second after it, and then reads feed, which must give data once each. A push that is not taken, because it is answered hold

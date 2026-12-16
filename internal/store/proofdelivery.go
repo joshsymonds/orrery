@@ -175,7 +175,7 @@ func (g *proofGraph) deliveryObservation(
 	key string,
 ) (*v1.DeliveryProof, error) {
 	obs := record.GetObservation()
-	manifest := g.nodes[obs.ManifestId].GetManifest()
+
 	item := &v1.DeliveryProof{
 		Run:           record.Id,
 		Change:        change.Id,
@@ -200,7 +200,11 @@ func (g *proofGraph) deliveryObservation(
 	case !matchesCombination(record.Scope, key):
 		item.InapplicableReason = "different delivered combination"
 	default:
-		return g.measureDelivery(ctx, record, consumer, item, manifest, key)
+		manifest, err := g.fullManifest(ctx, obs.ManifestId)
+		if err != nil {
+			return nil, err
+		}
+		return g.measureDelivery(ctx, record, consumer, item, manifest.GetManifest(), key)
 	}
 	return item, nil
 }

@@ -197,7 +197,7 @@ func (s *ProofRunStore) Recoverable(ctx context.Context, auth proof.RunAuthority
 			if opErr := rows.Scan(&fence.WorkID, &fence.Generation, &data); opErr != nil {
 				return fmt.Errorf("read proof work: %w", opErr)
 			}
-			work, workErr := recoverRun(ctx, db, auth, fence, data)
+			work, workErr := recoverRun(ctx, proofReader{db, s.Ledger.proofReads.history}, auth, fence, data)
 			if errors.Is(workErr, proof.ErrForbidden) || errors.Is(workErr, proof.ErrStale) {
 				continue
 			}
