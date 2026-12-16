@@ -68,6 +68,8 @@ type FleetInvocation struct {
 	Briefs                                             []string
 	Reproduces                                         string
 	Submitted                                          *fleetv1.FleetDimensions
+	// proofRequest is the Warden request of the reserved proof run that owns this occurrence, from the durable ledger.
+	proofRequest string
 }
 
 // FleetProvenance is trusted installation data, not supplied by an RPC. For
@@ -227,6 +229,9 @@ func newGateCourse(ctx context.Context, pools PoolCommands, req grants.Request, 
 	}
 	course.ingress = ingressOf(pools)
 	inv := course.invocation(grant)
+	if check := run.work.proof; check != nil && check.work.WardenRequest != "" {
+		inv.proofRequest = check.work.WardenRequest
+	}
 	if course.ingress != nil && course.ingress.Transport != nil {
 		course.declaration = gateDeclared(ctx, run)
 		inv.Material.Report = course.declaration.Path
@@ -487,7 +492,12 @@ func failedFleetStart(call *gateCall, cause error) error {
 	return errors.Join(errFleetStart, cause)
 }
 
+// requestID is the occurrence's Warden request. A proof-owned occurrence has the request its reserved ledger row records,
+// so every resolution, reviewed or not, names the same request the gate binds. Ordinary work keeps its invocation hash.
 func (inv FleetInvocation) requestID() string {
+	if inv.proofRequest != "" {
+		return inv.proofRequest
+	}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(string(inv.Kind)+"\x00"+inv.Repository+"\x00"+inv.ID)))
 }
 
