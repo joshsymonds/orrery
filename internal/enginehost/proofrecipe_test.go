@@ -19,6 +19,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 func reducedProject(t *testing.T) (ProjectRecipes, proof.InputRequest) {
@@ -583,6 +584,7 @@ func reviewedCheck(
 	return &physicalCheck{
 		spec:        ProofCheck{exchange: exchange, reviewed: &opened},
 		saved:       ProofPlacement{Current: &v1.ProofRecord_Attempt{Run: "run-1"}},
+		work:        proof.RunWork{Source: proof.MemberSet{Execution: &v1.ProofRecord_Execution{}}},
 		result:      gateResult{fleetFiles: files},
 		capture:     evidenceCapture{blobs: evidenceBlobs{dir: t.TempDir()}, host: hostexec.NewLocal()},
 		exchangeDir: "/nonexistent-exchange",
@@ -740,4 +742,176 @@ func TestLegacyProjectObservation(t *testing.T) {
 	if got := keptByPath(check); got["out.xml"] != digestHex(reviewedMember)+"/"+artifactKept || len(got) != 2 {
 		t.Fatalf("legacy kept artifacts = %v", got)
 	}
+}
+
+// managedRunCheck is a managed reviewed check whose local checkout holds local. Those bytes differ from the return's, so a read
+// of the local checkout would keep different artifacts than the return carries.
+func managedRunCheck(
+	t *testing.T,
+	outputs []fleettransport.ReviewedOutput,
+	files, local map[string][]byte,
+	paths []string,
+) *physicalCheck {
+	t.Helper()
+	check := reviewedCheck(t, "green", outputs, files)
+	check.dir = t.TempDir()
+	for path, data := range local {
+		full := filepath.Join(check.dir, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check.capture.row = &store.Capture{Files: paths}
+	return check
+}
+
+// retainedCount counts the kept artifacts a check retained under path.
+func retainedCount(check *physicalCheck, path string) int {
+	count := 0
+	for _, artifact := range check.kept.Artifacts {
+		if artifact.Path == path {
+			count++
+		}
+	}
+	return count
+}
+
+// TestManagedCollectReports runs the run's artifacts and report through collectReports. A managed return keeps its files from
+// the returned bytes only, never from the local checkout, and retains each file once.
+func TestManagedCollectReports(t *testing.T) {
+	local := map[string][]byte{"out/out.xml": []byte("local bytes"), "out/extra.txt": []byte("local extra")}
+
+	t.Run("returned-bytes-replace-local-files", func(t *testing.T) {
+		_, outputs, files := reviewedReturnFixture(t, "green", nil)
+		check := managedRunCheck(t, outputs, files, local, []string{"out/out.xml"})
+		if err := check.collectReports(t.Context(), reviewedObservation()); err != nil {
+			t.Fatalf("managed collect: %v", err)
+		}
+		if got := keptByPath(check)["out/out.xml"]; got != digestHex(reviewedMember)+"/"+artifactKept {
+			t.Fatalf("artifact kept from local checkout: %s", got)
+		}
+	})
+
+	t.Run("local-file-absent-returned-file-kept", func(t *testing.T) {
+		_, outputs, files := reviewedReturnFixture(t, "green", nil)
+		check := managedRunCheck(t, outputs, files, nil, []string{"out/out.xml"})
+		if err := check.collectReports(t.Context(), reviewedObservation()); err != nil {
+			t.Fatalf("managed collect without local files: %v", err)
+		}
+		if got := keptByPath(check)["out/out.xml"]; got != digestHex(reviewedMember)+"/"+artifactKept {
+			t.Fatalf("returned artifact not kept: %s", got)
+		}
+	})
+
+	t.Run("returned-file-absent-local-file-not-kept", func(t *testing.T) {
+		_, outputs, files := reviewedReturnFixture(t, "green", nil)
+		check := managedRunCheck(t, outputs, files, local, []string{"out/extra.txt"})
+		obs := reviewedObservation()
+		if err := check.collectReports(t.Context(), obs); err != nil {
+			t.Fatalf("managed collect with absent return: %v", err)
+		}
+		if got := keptByPath(check)["out/extra.txt"]; got != "/"+artifactMissing {
+			t.Fatalf("local file kept for an absent return: %s", got)
+		}
+		if len(obs.Coverage.Gaps) == 0 || obs.Integrity != proofMixed {
+			t.Fatalf("missing run artifact not a gap: gaps=%v integrity=%v", obs.Coverage.Gaps, obs.Integrity)
+		}
+	})
+
+	t.Run("returned-over-cap-kept-as-over-cap", func(t *testing.T) {
+		_, outputs, files := reviewedReturnFixture(t, "green", nil)
+		outputs = append(outputs, fleettransport.ReviewedOutput{
+			Path: "out/big.bin", Delivery: wire.Delivery_DELIVERY_RETURN, Private: "members/big.bin", MaxBytes: 1 << 30,
+		})
+		files["out/big.bin"] = make([]byte, evidenceCaptureArtifactCap+1)
+		check := managedRunCheck(t, outputs, files, local, []string{"out/big.bin"})
+		obs := reviewedObservation()
+		if err := check.collectReports(t.Context(), obs); err != nil {
+			t.Fatalf("managed collect over cap: %v", err)
+		}
+		if got := keptByPath(check)["out/big.bin"]; got != "/"+artifactOverCap || !obs.Truncated || obs.Integrity != proofMixed {
+			t.Fatalf("over-cap return: kept=%s truncated=%v integrity=%v", got, obs.Truncated, obs.Integrity)
+		}
+	})
+
+	t.Run("duplicate-path-retained-once", func(t *testing.T) {
+		_, outputs, files := reviewedReturnFixture(t, "green", nil)
+		outputs[1].Path = "out.xml"
+		files["out.xml"] = reviewedMember
+		delete(files, "out/out.xml")
+		check := managedRunCheck(t, outputs, files, nil, []string{"out.xml"})
+		if err := check.collectReports(t.Context(), reviewedObservation()); err != nil {
+			t.Fatalf("managed collect with shared path: %v", err)
+		}
+		if n := retainedCount(check, "out.xml"); n != 1 {
+			t.Fatalf("out.xml retained %d times, want once", n)
+		}
+	})
+
+	t.Run("explicit-reviewed-without-returned-files-fails-closed", func(t *testing.T) {
+		result, outputs, _ := reviewedReturnFixture(t, "green", nil)
+		check := managedRunCheck(t, outputs, nil, local, []string{"out/out.xml"})
+		exchangeDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(exchangeDir, "result"), result, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		check.exchangeDir = exchangeDir
+		if err := check.collectReports(t.Context(), reviewedObservation()); !errors.Is(err, proof.ErrIntegrity) {
+			t.Fatalf("reviewed check without returned files: err = %v, want integrity", err)
+		}
+		for _, artifact := range check.kept.Artifacts {
+			if artifact.Hash != "" {
+				t.Fatalf("reviewed check kept local bytes for %s", artifact.Path)
+			}
+		}
+	})
+
+	t.Run("legacy-keeps-local-artifacts", func(t *testing.T) {
+		check := managedRunCheck(t, nil, nil, local, []string{"out/out.xml"})
+		check.spec.reviewed = nil
+		check.spec.exchange = nil
+		check.result.Exit = 1
+		if err := check.collectReports(t.Context(), reviewedObservation()); err != nil {
+			t.Fatalf("legacy collect: %v", err)
+		}
+		if got := keptByPath(check)["out/out.xml"]; got != digestHex(local["out/out.xml"])+"/"+artifactKept {
+			t.Fatalf("legacy artifact not kept from the local checkout: %s", got)
+		}
+	})
+}
+
+// TestManagedRequiredReturns validates approved required returns even when the report omits them, and keeps an optional
+// output's missing state as a gap.
+func TestManagedRequiredReturns(t *testing.T) {
+	t.Run("required-member-omitted-from-report-refused", func(t *testing.T) {
+		_, outputs, files := reviewedReturnFixture(t, "green", func(result *proof.RecipeResult) {
+			result.Observation.Outputs = nil
+		})
+		outputs[1].Required = true
+		delete(files, "out/out.xml")
+		check := reviewedCheck(t, "green", outputs, files)
+		if err := check.projectObservation(t.Context(), reviewedObservation()); !errors.Is(err, proof.ErrIntegrity) {
+			t.Fatalf("required member absent: err = %v, want integrity", err)
+		}
+	})
+
+	t.Run("optional-member-missing-state-is-gap", func(t *testing.T) {
+		_, outputs, files := reviewedReturnFixture(t, "green", func(result *proof.RecipeResult) {
+			result.Observation.Outputs = []*v1.ProofRecord_Output{{
+				Run: reviewedAttempt, Name: "out.xml", Integrity: proofMissing,
+			}}
+		})
+		delete(files, "out/out.xml")
+		check := reviewedCheck(t, "green", outputs, files)
+		obs := reviewedObservation()
+		if err := check.projectObservation(t.Context(), obs); err != nil {
+			t.Fatalf("optional member missing: %v", err)
+		}
+		if !slices.Contains(obs.Coverage.Gaps, "missing artifact: out.xml") {
+			t.Fatalf("optional member missing state not a gap: %v", obs.Coverage.Gaps)
+		}
+	})
 }
