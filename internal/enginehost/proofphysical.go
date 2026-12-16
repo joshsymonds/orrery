@@ -912,19 +912,8 @@ func (check *physicalCheck) artifacts(ctx context.Context, obs *v1.ProofRecord_O
 			out.Integrity = proofMixed
 			out.Size = &artifact.Size
 		case artifact.State == artifactKept:
-			obs.Outputs = append(obs.Outputs, out)
-			out.Size = &artifact.Size
-			out.Sha256 = artifact.Hash
-			out.Integrity = proofIntact
-			if path == check.spec.Report.Path {
-				if check.spec.Report.Format == testreport.FormatJUnit {
-					out.MediaType = "application/xml"
-				} else {
-					out.MediaType = "application/x-ndjson"
-				}
-				if checkErr := check.report(obs, out, artifact.Blob); checkErr != nil {
-					return checkErr
-				}
+			if err := check.keptOutput(obs, out, path, artifact); err != nil {
+				return err
 			}
 		}
 		check.retain(artifact)
@@ -933,6 +922,29 @@ func (check *physicalCheck) artifacts(ctx context.Context, obs *v1.ProofRecord_O
 		}
 	}
 	return nil
+}
+
+// keptOutput records a kept artifact as an observed output. The report path also takes its media type from the report
+// format, and the report is then checked against the observation.
+func (check *physicalCheck) keptOutput(
+	obs *v1.ProofRecord_Observation,
+	out *v1.ProofRecord_Output,
+	path string,
+	artifact store.EvidenceArtifact,
+) error {
+	obs.Outputs = append(obs.Outputs, out)
+	out.Size = &artifact.Size
+	out.Sha256 = artifact.Hash
+	out.Integrity = proofIntact
+	if path != check.spec.Report.Path {
+		return nil
+	}
+	if check.spec.Report.Format == testreport.FormatJUnit {
+		out.MediaType = "application/xml"
+	} else {
+		out.MediaType = "application/x-ndjson"
+	}
+	return check.report(obs, out, artifact.Blob)
 }
 
 func (check *physicalCheck) report(obs *v1.ProofRecord_Observation, out *v1.ProofRecord_Output, blob string) error {

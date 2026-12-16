@@ -616,18 +616,14 @@ func mapReviewedReturn(approved []fleettransport.ReviewedOutput, files map[strin
 		if out.Delivery != wire.Delivery_DELIVERY_RETURN {
 			continue
 		}
-		name, isMember := strings.CutPrefix(out.Private, reviewedMembersPrefix)
-		isMember = isMember && fs.ValidPath(name) && name != "." && !strings.Contains(name, "/")
+		name, isMember := reviewedReturnMember(out.Private)
 		if out.Private != reviewedResultPrivate && !isMember {
 			return nil, ErrReviewedAuthority
 		}
 		returnPaths[out.Path] = true
 		data, present := files[out.Path]
-		if present && int64(len(data)) > out.MaxBytes {
-			return nil, proof.ErrIntegrity
-		}
-		if !present && (out.Required || out.Private == reviewedResultPrivate) {
-			return nil, proof.ErrIntegrity
+		if err := checkReturnedBytes(out, data, present); err != nil {
+			return nil, err
 		}
 		switch {
 		case out.Private == reviewedResultPrivate:
@@ -645,6 +641,25 @@ func mapReviewedReturn(approved []fleettransport.ReviewedOutput, files map[strin
 		}
 	}
 	return returned, nil
+}
+
+// reviewedReturnMember names the member a returned output's private path stores, and reports whether the path names one: a
+// single valid path element under the members prefix.
+func reviewedReturnMember(private string) (string, bool) {
+	name, isMember := strings.CutPrefix(private, reviewedMembersPrefix)
+	return name, isMember && fs.ValidPath(name) && name != "." && !strings.Contains(name, "/")
+}
+
+// checkReturnedBytes refuses a returned file that exceeds its bound, and an approved output the return does not carry when
+// the output is required or is the result.
+func checkReturnedBytes(out fleettransport.ReviewedOutput, data []byte, present bool) error {
+	if present && int64(len(data)) > out.MaxBytes {
+		return proof.ErrIntegrity
+	}
+	if !present && (out.Required || out.Private == reviewedResultPrivate) {
+		return proof.ErrIntegrity
+	}
+	return nil
 }
 
 // managed reports whether the check's result is a reviewed return. An explicit reviewed selector makes a check managed even
