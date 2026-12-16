@@ -289,6 +289,9 @@ func uploadsFor(recorded Ownership) (uploadSet, error) {
 			blobs = append(blobs, edit.GetWrite().GetContent())
 		}
 	}
+	if reviewed := manifest.GetReviewed(); reviewed != nil {
+		blobs = append(blobs, reviewed.GetSource(), reviewed.GetRequest())
+	}
 	for _, blob := range blobs {
 		if !validSHA256(blob.GetSha256()) || blob.SizeBytes < 0 {
 			return uploadSet{}, ErrFrame
