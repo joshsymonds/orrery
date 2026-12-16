@@ -229,7 +229,7 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
         # shellcheck disable=SC2086 # word splitting is the package list
         scripts/lint.sh $pkgs
     fi
-    dir=$(mktemp -d /tmp/orrery-tmux.XXXXXX)
+    dir=$(mktemp -d /var/tmp/orrery-tmux.XXXXXX)
     export ORRERY_TEST_HOLDER_DIR="$dir"
     trap 'rm -rf "$dir"' EXIT
     # Each test's artifact directory, which holds the logs of the processes it starts, is kept under test-artifacts,
@@ -251,11 +251,11 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
     fi
     go_test() {
         if [ -n "${ORRERY_GATE_REPORT:-}" ]; then
-            env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
+            env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
                 go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
                 -outputdir "$artifacts" "$@" | scripts/go-test-report.sh "$ORRERY_GATE_REPORT"
         else
-            env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
+            env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
                 go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
                 -outputdir "$artifacts" "$@"
         fi

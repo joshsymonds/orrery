@@ -34,9 +34,8 @@ type Orphan struct {
 type Reaper struct {
 	// ProcRoot is the process table, /proc in production.
 	ProcRoot string
-	// TempDirs are the directories Main's build directories may be made in: in production /tmp, where the check recipes
-	// run tests with TMPDIR=/tmp, and the reaper's own os.TempDir(), where a test run by hand under the same TMPDIR makes
-	// them.
+	// TempDirs includes the current gate scratch parent, the former one for interrupted runs,
+	// and the caller's temporary directory for standalone tests.
 	TempDirs []string
 	// Kill kills the holder at pid with its process group when still reports that pid is still that holder,
 	// killHolder in production.
@@ -45,10 +44,10 @@ type Reaper struct {
 	RemoveAll func(path string) error
 }
 
-// DefaultReaper returns the Reaper over /proc, /tmp and os.TempDir() that kills with killHolder.
+// DefaultReaper returns the Reaper over /proc and the test scratch directories that kills with killHolder.
 func DefaultReaper() Reaper {
-	dirs := []string{"/tmp"}
-	if temp := filepath.Clean(os.TempDir()); temp != "/tmp" {
+	dirs := []string{"/tmp", "/var/tmp"}
+	if temp := filepath.Clean(os.TempDir()); !slices.Contains(dirs, temp) {
 		dirs = append(dirs, temp)
 	}
 	return Reaper{ProcRoot: procRoot, TempDirs: dirs, Kill: killHolder, RemoveAll: os.RemoveAll}

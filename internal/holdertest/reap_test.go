@@ -84,7 +84,19 @@ func TestMainBuildsIntoADirectoryThatNamesItsTestBinary(t *testing.T) {
 func TestDefaultReaperLooksInTmpWhateverItsOwnTMPDIR(t *testing.T) {
 	t.Parallel()
 	if dirs := DefaultReaper().TempDirs; len(dirs) == 0 || dirs[0] != "/tmp" {
-		t.Errorf("DefaultReaper().TempDirs = %q, want /tmp first: the check recipes run tests with TMPDIR=/tmp", dirs)
+		t.Errorf("DefaultReaper().TempDirs = %q, want /tmp first for older test runs", dirs)
+	}
+}
+
+func TestDefaultReaperIncludesGateAndStandaloneBuilds(t *testing.T) {
+	standalone := t.TempDir()
+	t.Setenv("TMPDIR", standalone)
+	if dirs := DefaultReaper().TempDirs; !reflect.DeepEqual(dirs, []string{"/tmp", "/var/tmp", standalone}) {
+		t.Errorf("unexpected holder build directories %q", dirs)
+	}
+	t.Setenv("TMPDIR", "/var/tmp")
+	if dirs := DefaultReaper().TempDirs; !reflect.DeepEqual(dirs, []string{"/tmp", "/var/tmp"}) {
+		t.Errorf("unexpected gate directories %q", dirs)
 	}
 }
 

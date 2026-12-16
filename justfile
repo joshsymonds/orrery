@@ -44,7 +44,7 @@ alert-check:
 # -coverpkg=./... attributes coverage across package boundaries.
 [script]
 cover:
-    dir=$(mktemp -d /tmp/orrery-tmux.XXXXXX)
+    dir=$(mktemp -d /var/tmp/orrery-tmux.XXXXXX)
     export ORRERY_TEST_HOLDER_DIR="$dir"
     trap 'rm -rf "$dir"' EXIT
     rc=0
@@ -66,9 +66,9 @@ cover:
     if [ -n "${ORRERY_GATE_REPORT:-}" ]; then
         mkdir -p -- "$(dirname -- "$ORRERY_GATE_REPORT")"
         : >"$ORRERY_GATE_REPORT"
-        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... | scripts/go-test-report.sh "$ORRERY_GATE_REPORT" || rc=$?
+        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... | scripts/go-test-report.sh "$ORRERY_GATE_REPORT" || rc=$?
     else
-        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... || rc=$?
+        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... || rc=$?
     fi
     if [ "$rc" -ne 0 ]; then
         exit "$rc"
@@ -300,7 +300,7 @@ reap-test-tmux:
 
 # Kill the orrery holders tests started and outlived: a test binary that is killed, times out or panics runs neither
 # its cleanup nor holdertest.Main's leak check, and a holder detaches and runs on until its idle timeout. Only a holder
-# run from orrery in a build directory /tmp/orrery-holder-bin-<pid>-<digits> whose test binary <pid> is gone is killed
+# run from orrery in a test scratch directory orrery-holder-bin-<pid>-<digits> whose test binary <pid> is gone is killed
 # (internal/holdertest.Reaper). check and check-changed run it first.
 reap-test-holders:
     go run ./internal/holdertest/cmd/holderreap
@@ -353,13 +353,13 @@ lint-moved-checkout-test:
 # Re-measure every package's test CPU seconds and rewrite the baseline, testdata/test-budget.json.
 [script]
 test-budget-update: reap-test-tmux reap-test-holders
-    dir=$(mktemp -d /tmp/orrery-budget.XXXXXX)
+    dir=$(mktemp -d /var/tmp/orrery-budget.XXXXXX)
     trap 'rm -rf "$dir"' EXIT
     for run in 1 2; do
         mkdir "$dir/tmux$run"
         : >"$dir/run$run"
         rc=0
-        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_HOLDER_DIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
+        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_HOLDER_DIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
         if [ "$rc" -ne 0 ]; then
             echo "test-budget-update: run $run failed (exit $rc); testdata/test-budget.json is unchanged" >&2
             exit "$rc"
