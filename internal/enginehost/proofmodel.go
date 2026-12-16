@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
@@ -64,17 +65,19 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 	const uncertaintyKey, additionalKey, observationKey = "uncertainties", "additionalProperties", "observation"
 	const reasonKey = "reason"
 	const enumKey, itemsKey, propertiesKey, requiredKey = "enum", "items", "properties", "required"
+	uncertainty := map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaString}}
 	properties := map[string]any{"status": map[string]any{nodeType: schemaString, enumKey: []string{"done"}},
-		reasonKey:      map[string]string{nodeType: schemaString},
-		uncertaintyKey: map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaString}}}
+		reasonKey: map[string]string{nodeType: schemaString}}
 	required := make([]string, 0, len(properties)+len(strings.Fields(fields)))
 	required = append(required, "status", reasonKey)
 	// Applicability has one verdict. A second free-form uncertainties field
 	// allowed a completed step to contradict SUCCEEDED after schema validation.
 	application := req.GetRequest().GetApplicability() != nil
-	if application {
-		delete(properties, uncertaintyKey)
-	} else {
+	// A selection batch takes its doubts per row. A batch-level field would
+	// spread one row's doubt to every selection.
+	selection := slices.Contains(strings.Fields(fields), "choices")
+	if !application && !selection {
+		properties[uncertaintyKey] = uncertainty
 		required = append(required, uncertaintyKey)
 	}
 	for _, name := range strings.Fields(fields) {
@@ -111,12 +114,12 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 					reasonKey:      text,
 					observationKey: text,
 					"basis":        text,
-					uncertaintyKey: properties[uncertaintyKey],
+					uncertaintyKey: uncertainty,
 				},
 			}}
 		}
 		if name == "tests" {
-			properties[name] = properties[uncertaintyKey]
+			properties[name] = uncertainty
 		}
 	}
 	data, err := json.Marshal(
@@ -464,6 +467,10 @@ func (m ProofModel) IdentifyClaim(
 
 const selectionInstruction = "Choose the least costly sufficient evidence for this obligation. action run or reuse. Only when the request identifies a measured reader exclusion may you choose inapplicable. Inspect its manifest and explain the exclusion. For reuse cite the observation and explain coverage in basis. Inspect history, failures, unique obligations, edits and resolutions. Surface uncovered risks."
 
+// selectionRowDoubts tells a batch judge where doubts belong. Doubts are per row, so one row's doubt cannot reach the
+// others, and every real doubt still lands on the rows it affects.
+const selectionRowDoubts = " Uncertainties are per row and carry the doubts that bear on that row's choice. Put every substantive unresolved risk on each row it affects; a risk shared by several rows goes on all of them. Do not drop a doubt because another row shows it. Give a cost you cannot know and other non-blocking context in reason, not in uncertainties, unless the gap is material to the choice. Any uncertainty on a row rules out a measured exclusion. A doubt that another row's evidence may not apply to this row forces an independent run for this row. Where the evidence is compatible, you may share one observation across rows and explain the compatibility in basis. Fresh, independent and hidden readers and the hard floors of the request stay in force; sharing never removes them."
+
 type selectionIndex struct {
 	Index                                                    int
 	Obligation, Expectation, Manifest, Recipe, Member, Phase string
@@ -520,7 +527,7 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 	answer, err := m.ask(
 		ctx,
 		proof.Judgment{Request: summary},
-		selectionInstruction+" Return exactly one independently explained choice per index. Exclusion=true identifies measured exclusions. Inspect shared material once. For Obligation, Expectation and Manifest record IDs prepend "+prefix,
+		selectionInstruction+" Return exactly one independently explained choice per index. Exclusion=true identifies measured exclusions. Inspect shared material once. For Obligation, Expectation and Manifest record IDs prepend "+prefix+selectionRowDoubts,
 		"choices",
 		rows,
 	)
@@ -546,6 +553,8 @@ func (answer proofAnswer) selections(js []proof.Judgment) []*proof.Record {
 		if strings.TrimSpace(c.Reason) == "" || c.Uncertainties == nil {
 			continue
 		}
+		// The schema no longer asks for batch doubts. A legacy or malformed answer that still carries
+		// them keeps the conservative path: every row it answers inherits them.
 		a := proofAnswer{
 			Action:        c.Action,
 			Reason:        c.Reason,
