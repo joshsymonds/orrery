@@ -172,7 +172,7 @@ type exclusionStage struct {
 func newExclusionStage(t *testing.T) *exclusionStage {
 	t.Helper()
 	ctx := t.Context()
-	p, pin, stages, policy := productionFixture(t)
+	p, pin, stages, policy := proofProductionFixture(t)
 	row := activationChange(t, p, pin, stages)
 	req := selectProductionHead(t, p, row, row.Base, row.Base, row.StoredBase)
 	plan, err := p.ResolveRelease(ctx, req)
