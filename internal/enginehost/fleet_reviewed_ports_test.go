@@ -231,7 +231,12 @@ func reviewedReclaimSelector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	placement := ReviewedPlacement{Generation: sel.Identity.Generation, Grant: "grant", Host: "host", Attempt: "attempt"}
+	placement := ReviewedPlacement{
+		Generation: sel.Identity.Generation,
+		Grant:      "grant",
+		Host:       "host",
+		Attempt:    "attempt",
+	}
 	if err = ports.Reclaim(ctx, opened, placement); err != nil {
 		t.Fatalf("reclaim of the reopened occurrence: %v", err)
 	}

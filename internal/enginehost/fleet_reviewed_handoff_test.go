@@ -92,7 +92,8 @@ func TestReviewedHandoff(t *testing.T) {
 			t.Fatalf("handoff: err=%v bound=%d starts=%d started=%d order=%v runs=%d",
 				r.err, len(r.durable.bound), x.starts, r.g.started, l.order(), len(r.transport.runs))
 		}
-		if got := r.transport.runs[0].Invocation.reviewed; got == nil || !got.authorized() || got.Identity != resolved.Identity {
+		if got := r.transport.runs[0].Invocation.reviewed; got == nil || !got.authorized() ||
+			got.Identity != resolved.Identity {
 			t.Fatalf("transport invocation carries %+v, want the reopened selector", got)
 		}
 		if got := r.check.spec.reviewed; got == nil || !got.authorized() || got.Identity != resolved.Identity {
@@ -157,8 +158,17 @@ func TestReviewedHandoff(t *testing.T) {
 			r := reviewedProofRun(t, x, l, resolved, tc.claim(x))
 			if !errors.Is(r.err, tc.want) || len(r.durable.bound) != 0 || r.g.started != 0 || x.starts != 0 ||
 				x.checks != 0 || len(r.transport.runs) != 0 || len(l.order()) != 0 {
-				t.Fatalf("refusal: err=%v want=%v bound=%d started=%d starts=%d checks=%d runs=%d order=%v",
-					r.err, tc.want, len(r.durable.bound), r.g.started, x.starts, x.checks, len(r.transport.runs), l.order())
+				t.Fatalf(
+					"refusal: err=%v want=%v bound=%d started=%d starts=%d checks=%d runs=%d order=%v",
+					r.err,
+					tc.want,
+					len(r.durable.bound),
+					r.g.started,
+					x.starts,
+					x.checks,
+					len(r.transport.runs),
+					l.order(),
+				)
 			}
 		})
 	}

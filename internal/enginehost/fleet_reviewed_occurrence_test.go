@@ -53,8 +53,11 @@ func (p *occurrenceProducer) ports() ReviewedPorts {
 			return nil
 		},
 		VerifyReclaim: func(context.Context, ReviewedSelector, ReviewedPlacement) error { return nil },
-		Bind:          func(_ context.Context, c ReviewedCommit) error { _, err := reviewedBinding(c.Selector, c.Imported); return err },
-		Consume:       func(context.Context, ReviewedCommit) error { return nil },
+		Bind: func(_ context.Context, c ReviewedCommit) error {
+			_, err := reviewedBinding(c.Selector, c.Imported)
+			return err
+		},
+		Consume: func(context.Context, ReviewedCommit) error { return nil },
 	}
 }
 
@@ -79,15 +82,29 @@ func newOccurrenceFixture(t *testing.T) *occurrenceFixture {
 	repo := stepGitTestRepo(t)
 	reviewed := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	argv := []string{"/bin/sh", "check.sh"}
-	candidate := stepGitTestCommit(t, repo, map[string]string{fleet.DeclarationPath: paperProfile, "paper.lock": "lock"})
+	candidate := stepGitTestCommit(
+		t,
+		repo,
+		map[string]string{fleet.DeclarationPath: paperProfile, "paper.lock": "lock"},
+	)
 	st := epicTestStore(t)
 	gathererTestEpicIn(t, st, repo, reviewed)
 	// The artifact is the profile's declared output, so the occurrence binds as the candidate's own captured run.
 	created := time.Unix(1700000000, 0)
 	if err := st.AddEvidenceRun(t.Context(), store.EvidenceRun{
-		ID: "brief", Epic: gathererTestEpic, Item: "R1", Revision: candidate, Phase: evidence.PhaseRed,
-		Source: evidence.SourceCaptured, State: store.RunWaiting,
-		Spec:    evidence.Item{Capture: argv, Limit: 60, Artifacts: []string{"report"}, Conclusion: "the report says head"},
+		ID:       "brief",
+		Epic:     gathererTestEpic,
+		Item:     "R1",
+		Revision: candidate,
+		Phase:    evidence.PhaseRed,
+		Source:   evidence.SourceCaptured,
+		State:    store.RunWaiting,
+		Spec: evidence.Item{
+			Capture:    argv,
+			Limit:      60,
+			Artifacts:  []string{"report"},
+			Conclusion: "the report says head",
+		},
 		Created: created,
 	}); err != nil {
 		t.Fatal(err)
@@ -281,7 +298,12 @@ func TestFleetR9_ReviewedOccurrence(t *testing.T) {
 			restarted.Inputs.RequestID != req.RequestId || !restarted.Arrived.Equal(x.run.Created) ||
 			restarted.Inputs.Selection.CodeCommit != x.candidate || restarted.reviewed.Launch.Candidate != x.candidate ||
 			restarted.reviewed.Identity.Reviewed != x.reviewed {
-			t.Fatalf("restart: err=%v compares=%d reopens=%d", err, producer.compares-compares, producer.reopens-reopens)
+			t.Fatalf(
+				"restart: err=%v compares=%d reopens=%d",
+				err,
+				producer.compares-compares,
+				producer.reopens-reopens,
+			)
 		}
 	})
 
@@ -309,7 +331,15 @@ func TestFleetR9_ReviewedOccurrence(t *testing.T) {
 			t.Fatalf("retained checkpoint differs: %v compares=%d", err, producer.compares-compares)
 		}
 		history := fleet.History{Request: req, Records: records("attempt-1", "grant-1").Records}
-		if err := VerifyFleetOriginal(ctx, x.installation(), x.published, history); !errors.Is(err, ErrReviewedAuthority) {
+		if err := VerifyFleetOriginal(
+			ctx,
+			x.installation(),
+			x.published,
+			history,
+		); !errors.Is(
+			err,
+			ErrReviewedAuthority,
+		) {
 			t.Fatalf("zero ports must refuse reviewed original: %v", err)
 		}
 	})
@@ -355,7 +385,11 @@ func TestFleetR9_ReviewedLedgerRequest(t *testing.T) {
 	}
 
 	bare := expected
-	if _, err = x.authority(ctx, t, producer.ports).Resolve(ctx, x.invocation(&bare)); !errors.Is(err, ErrReviewedSubstitution) {
+	if _, err = x.authority(ctx, t, producer.ports).
+		Resolve(ctx, x.invocation(&bare)); !errors.Is(
+		err,
+		ErrReviewedSubstitution,
+	) {
 		t.Fatalf("reviewed selector without the ledger request: err=%v, want ErrReviewedSubstitution", err)
 	}
 }
@@ -370,9 +404,18 @@ func (x *occurrenceFixture) persistCapture(t *testing.T) store.Capture {
 	}
 	stepGitTestRun(t, x.repo, "worktree", "add", "--detach", x.worktree, x.candidate)
 	if err := x.st.AddCapture(t.Context(), store.Capture{
-		ID: "capture-1", Epic: gathererTestEpic, Repository: x.repo, Step: "writer", Role: captureRoleStep,
-		Runner: localRunnerName, Commit: x.candidate, Argv: x.argv, Briefs: []string{"brief"}, Files: []string{"report"},
-		Limit: 60, Created: time.Unix(1700000100, 0),
+		ID:         "capture-1",
+		Epic:       gathererTestEpic,
+		Repository: x.repo,
+		Step:       "writer",
+		Role:       captureRoleStep,
+		Runner:     localRunnerName,
+		Commit:     x.candidate,
+		Argv:       x.argv,
+		Briefs:     []string{"brief"},
+		Files:      []string{"report"},
+		Limit:      60,
+		Created:    time.Unix(1700000100, 0),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -424,10 +467,14 @@ func TestFleetR9_ReviewedCaptureRestart(t *testing.T) {
 
 	sel := expected
 	prov, err := x.authority(ctx, t, producer.ports).Resolve(ctx, x.captureInvocation(row, &sel))
-	if err != nil || producer.reopens != 1 || producer.checkpoints != 0 || prov.reviewed == nil || !prov.reviewed.authorized() {
+	if err != nil || producer.reopens != 1 || producer.checkpoints != 0 || prov.reviewed == nil ||
+		!prov.reviewed.authorized() {
 		t.Fatalf("reviewed capture resolve: err=%v reopens=%d", err, producer.reopens)
 	}
-	binding, err := prov.Inputs.Capture(row, CaptureArgs{Commit: row.Commit, Argv: row.Argv, Briefs: row.Briefs, Files: row.Files})
+	binding, err := prov.Inputs.Capture(
+		row,
+		CaptureArgs{Commit: row.Commit, Argv: row.Argv, Briefs: row.Briefs, Files: row.Files},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +519,12 @@ func TestFleetR9_ReviewedCaptureRestart(t *testing.T) {
 			restarted.Inputs.RequestID != req.RequestId || !restarted.Arrived.Equal(row.Created) ||
 			restarted.Inputs.Selection.CodeCommit != row.Commit || restarted.reviewed.Launch.Candidate != row.Commit ||
 			restarted.reviewed.Identity.Capture != row.ID || restarted.reviewed.Identity.Reviewed != x.reviewed {
-			t.Fatalf("restart: err=%v compares=%d reopens=%d", err, producer.compares-compares, producer.reopens-reopens)
+			t.Fatalf(
+				"restart: err=%v compares=%d reopens=%d",
+				err,
+				producer.compares-compares,
+				producer.reopens-reopens,
+			)
 		}
 	})
 
@@ -523,7 +575,12 @@ func TestFleetR9_ReviewedCaptureRestart(t *testing.T) {
 			reopens := producer.reopens
 			_, err := x.authority(ctx, t, producer.ports).verifyReviewed(ctx, x.published, change(history))
 			if !errors.Is(err, ErrReviewedSubstitution) || producer.reopens != reopens {
-				t.Fatalf("%s: err=%v reopens=%d, want ErrReviewedSubstitution with no reopen", name, err, producer.reopens-reopens)
+				t.Fatalf(
+					"%s: err=%v reopens=%d, want ErrReviewedSubstitution with no reopen",
+					name,
+					err,
+					producer.reopens-reopens,
+				)
 			}
 		}
 	})
@@ -538,7 +595,11 @@ func TestFleetR9_ReviewedCaptureRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = x.authority(ctx, t, producer.ports).verifyReviewed(ctx, data, history); !errors.Is(err, ErrReviewedSubstitution) {
+		if _, err = x.authority(ctx, t, producer.ports).
+			verifyReviewed(ctx, data, history); !errors.Is(
+			err,
+			ErrReviewedSubstitution,
+		) {
 			t.Fatalf("generation 2 against durable generation 1: err=%v", err)
 		}
 	})

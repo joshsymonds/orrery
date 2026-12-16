@@ -73,18 +73,32 @@ func TestReviewedRecipeFromReopenedReservation(t *testing.T) {
 		if err := req.Pin.Validate(); err != nil {
 			t.Fatalf("reporter pin validation: %v", err)
 		}
-		if req.DeclarationSHA256 != req.Pin.SHA256 || req.Base != x.base || req.Candidate != x.f.rev || req.Phase == "" {
-			t.Fatalf("selection = declaration %q base %q candidate %q phase %q", req.DeclarationSHA256, req.Base, req.Candidate, req.Phase)
+		if req.DeclarationSHA256 != req.Pin.SHA256 || req.Base != x.base || req.Candidate != x.f.rev ||
+			req.Phase == "" {
+			t.Fatalf(
+				"selection = declaration %q base %q candidate %q phase %q",
+				req.DeclarationSHA256,
+				req.Base,
+				req.Candidate,
+				req.Phase,
+			)
 		}
 		if req.AttemptID != "attempt-recipe" {
 			t.Fatalf("attempt = %q, want the caller's attempt", req.AttemptID)
 		}
-		if req.Root != reviewedRecipeRoot || req.Artifacts != reviewedRecipeArtifacts || req.Pin.Repository != reviewedRecipeRepository {
+		if req.Root != reviewedRecipeRoot || req.Artifacts != reviewedRecipeArtifacts ||
+			req.Pin.Repository != reviewedRecipeRepository {
 			t.Fatalf("logical paths = root %q artifacts %q repository %q", req.Root, req.Artifacts, req.Pin.Repository)
 		}
 		carried := got.exchange.req
 		if !reflect.DeepEqual(req.Expected, carried.Expected) || !reflect.DeepEqual(req.Recheck, carried.Recheck) {
-			t.Fatalf("expected %+v recheck %+v, want carried %+v %+v", req.Expected, req.Recheck, carried.Expected, carried.Recheck)
+			t.Fatalf(
+				"expected %+v recheck %+v, want carried %+v %+v",
+				req.Expected,
+				req.Recheck,
+				carried.Expected,
+				carried.Recheck,
+			)
 		}
 		if !proto.Equal(req.Manifest, carried.Manifest) {
 			t.Fatalf("manifest = %v, want carried %v", req.Manifest, carried.Manifest)

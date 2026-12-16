@@ -132,7 +132,8 @@ func reviewedDurable(
 		return ErrReviewedAuthority
 	}
 	fence := saved.Fence
-	if fence.GrantID != placement.Grant || fence.AttemptID != placement.Attempt || fence.Machine.MachineId != placement.Host {
+	if fence.GrantID != placement.Grant || fence.AttemptID != placement.Attempt ||
+		fence.Machine.MachineId != placement.Host {
 		return ErrReviewedSubstitution
 	}
 	return nil

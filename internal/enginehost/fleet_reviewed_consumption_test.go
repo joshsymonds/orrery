@@ -13,7 +13,11 @@ import (
 
 // sealedReturn clones a verified return and reseals it: the receipt digest and the committed result's record ID are recomputed,
 // so a mutation is a self-consistent return whose identity differs, not a torn one.
-func sealedReturn(t *testing.T, imported ReviewedImported, mutate func(*wire.Fence, *wire.Receipt, *fv.FleetResult)) ReviewedImported {
+func sealedReturn(
+	t *testing.T,
+	imported ReviewedImported,
+	mutate func(*wire.Fence, *wire.Receipt, *fv.FleetResult),
+) ReviewedImported {
 	t.Helper()
 	fence := proto.Clone(imported.Fence).(*wire.Fence)
 	receipt := proto.Clone(imported.Receipt).(*wire.Receipt)
@@ -28,7 +32,14 @@ func sealedReturn(t *testing.T, imported ReviewedImported, mutate func(*wire.Fen
 	record.RecordId = "result-" + digest
 	record.RequestId = fence.RequestId
 	record.Body = &fv.FleetRecord_Result{Result: result}
-	return ReviewedImported{Digest: digest, Fence: fence, Receipt: receipt, Result: record, Readings: imported.Readings, Files: imported.Files}
+	return ReviewedImported{
+		Digest:   digest,
+		Fence:    fence,
+		Receipt:  receipt,
+		Result:   record,
+		Readings: imported.Readings,
+		Files:    imported.Files,
+	}
 }
 
 // TestReviewedBindingNamesExactPlacement checks that a verified return binds to the durable placement it names, and that every
@@ -53,7 +64,12 @@ func TestReviewedBindingNamesExactPlacement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("positive return refused: %v", err)
 	}
-	want := ReviewedPlacement{Generation: sel.Identity.Generation, Grant: "grant-1", Host: "machine-1", Attempt: "attempt-1"}
+	want := ReviewedPlacement{
+		Generation: sel.Identity.Generation,
+		Grant:      "grant-1",
+		Host:       "machine-1",
+		Attempt:    "attempt-1",
+	}
 	if got != want {
 		t.Fatalf("placement %+v, want %+v", got, want)
 	}

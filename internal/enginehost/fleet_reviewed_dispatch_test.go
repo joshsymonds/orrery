@@ -87,9 +87,15 @@ func newReviewedDispatch(t *testing.T) *reviewedDispatch {
 // reviewedOutputs is the approved output set of a reviewed occurrence. The reservation authorizes it and the Site's binding
 // returns exactly it.
 func reviewedOutputs() []ft.ReviewedOutput {
-	return []ft.ReviewedOutput{{
-		Path: "report.json", Required: true, Delivery: wire.Delivery_DELIVERY_RETURN, Private: "result.json", MaxBytes: 4096,
-	}}
+	return []ft.ReviewedOutput{
+		{
+			Path:     "report.json",
+			Required: true,
+			Delivery: wire.Delivery_DELIVERY_RETURN,
+			Private:  "result.json",
+			MaxBytes: 4096,
+		},
+	}
 }
 
 // reviewedBindingFor is the binding the Site returns for the occurrence sel names in x. It names x's attempt and request,
@@ -168,8 +174,12 @@ func TestFleetReviewedDispatch_CarriesVerifiedBindingIntoExecution(t *testing.T)
 			rd.x.execution.Reviewed, rd.binding, rd.x.starts)
 	}
 	if rd.checkpoints != 1 || rd.site.current != 1 || rd.site.route != rd.site.candidate.Route {
-		t.Fatalf("checkpoints %d, current %d on route %+v; want one checkpoint and one current reopen on the candidate route",
-			rd.checkpoints, rd.site.current, rd.site.route)
+		t.Fatalf(
+			"checkpoints %d, current %d on route %+v; want one checkpoint and one current reopen on the candidate route",
+			rd.checkpoints,
+			rd.site.current,
+			rd.site.route,
+		)
 	}
 }
 
@@ -248,7 +258,12 @@ func TestFleetReviewedDispatch_RefusesMissingOrSubstitutedMaterialWithoutEffect(
 				t.Fatal("reviewed dispatch with refused material succeeded")
 			}
 			if rd.x.starts != 0 || rd.x.checks != 0 || rd.checkpoints != 0 {
-				t.Fatalf("refusal had effect: starts %d, checks %d, checkpoints %d", rd.x.starts, rd.x.checks, rd.checkpoints)
+				t.Fatalf(
+					"refusal had effect: starts %d, checks %d, checkpoints %d",
+					rd.x.starts,
+					rd.x.checks,
+					rd.checkpoints,
+				)
 			}
 		})
 	}

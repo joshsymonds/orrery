@@ -48,7 +48,12 @@ func TestReviewedLedgerPortsRefuseUnstagedReservation(t *testing.T) {
 		},
 		Launch: ReviewedLaunch{Candidate: "candidate", Argv: []string{"go", "test"}, Launch: "launch"},
 	}
-	placement := ReviewedPlacement{Generation: sel.Identity.Generation, Grant: "grant", Host: "host", Attempt: "attempt"}
+	placement := ReviewedPlacement{
+		Generation: sel.Identity.Generation,
+		Grant:      "grant",
+		Host:       "host",
+		Attempt:    "attempt",
+	}
 	grant := ReviewedGrant{Selector: sel, Placement: placement}
 
 	if _, err = ports.Reopen(t.Context(), sel); !errors.Is(err, ErrReviewedAuthority) {
@@ -79,15 +84,23 @@ func TestReviewedLedgerPortsRefuseUnstagedReservation(t *testing.T) {
 func TestReviewedLedgerPortsNeedPhysicalExecutor(t *testing.T) {
 	origins := FleetOrigins(func(context.Context, string, string) (FleetOrigin, error) { return FleetOrigin{}, nil })
 	coordinator := &ProofCoordinator{}
-	if ports := coordinator.ReviewedPorts(origins); ports.Reopen != nil || ports.Checkpoint != nil || ports.Compare != nil {
+	if ports := coordinator.ReviewedPorts(
+		origins,
+	); ports.Reopen != nil || ports.Checkpoint != nil ||
+		ports.Compare != nil {
 		t.Fatal("coordinator without a physical executor supplied reviewed ports")
 	}
-	if ports := (&ProofCoordinator{Services: ProofRunServices{Executor: &ProofPhysical{}}}).ReviewedPorts(nil); ports.complete() {
+	if ports := (&ProofCoordinator{Services: ProofRunServices{Executor: &ProofPhysical{}}}).ReviewedPorts(
+		nil,
+	); ports.complete() {
 		t.Fatal("ports without origins are complete")
 	}
 	// A nil coordinator is the composition without a ledger. It supplies zero ports rather than dereferencing nil.
 	var absent *ProofCoordinator
-	if ports := absent.ReviewedPorts(origins); ports.complete() || ports.Reopen != nil || ports.Bind != nil || ports.Consume != nil {
+	if ports := absent.ReviewedPorts(
+		origins,
+	); ports.complete() || ports.Reopen != nil || ports.Bind != nil ||
+		ports.Consume != nil {
 		t.Fatal("nil coordinator supplied reviewed ports")
 	}
 }

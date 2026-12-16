@@ -290,7 +290,12 @@ func TestFleetR9_ReviewedCheckpoint(t *testing.T) {
 		select {
 		case <-l.reached:
 		case err := <-done:
-			t.Fatalf("run returned before its checkpoint was reached: err=%v checks=%d starts=%d", err, x.checks, x.starts)
+			t.Fatalf(
+				"run returned before its checkpoint was reached: err=%v checks=%d starts=%d",
+				err,
+				x.checks,
+				x.starts,
+			)
 		}
 		// The checkpoint is pending: no grant has been consumed and nothing has been staged or launched.
 		if x.checks != 0 || x.starts != 0 {
