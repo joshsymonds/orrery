@@ -34,6 +34,13 @@ func auxiliary(ctx context.Context, req Request, recipe proof.Recipe, execute Ex
 		},
 	}
 	runner := &batch{req: req, artifacts: artifacts, root: root, exec: execute, obs: obs, steps: make(map[string]*step)}
+	if managedMode(req, recipe) {
+		records, openErr := openRecords(artifacts)
+		if openErr != nil {
+			return Result{}, errors.Join(openErr, root.Close(), artifacts.Close())
+		}
+		runner.records = records
+	}
 	if recipe.ID == "claims" {
 		for _, c := range req.Claims {
 			runner.claim(ctx, c)
@@ -45,7 +52,7 @@ func auxiliary(ctx context.Context, req Request, recipe proof.Recipe, execute Ex
 			runner.add(current)
 		}
 	}
-	if err = errors.Join(runner.err, root.Close(), artifacts.Close()); err != nil {
+	if err = errors.Join(runner.err, runner.closeRecords(artifacts), root.Close(), artifacts.Close()); err != nil {
 		return Result{}, fmt.Errorf("recipe artifacts: %w", err)
 	}
 	return Result{Manifest: req.Manifest, Expected: req.Expected, Observation: obs}, nil
@@ -161,11 +168,12 @@ func (s *step) breaking(ctx context.Context) {
 		if ref == head {
 			continue
 		}
-		dir, err := os.MkdirTemp(s.req.Artifacts, "breaking-")
+		dir, err := os.MkdirTemp(s.scratchDir(), "breaking-")
 		if err != nil {
 			s.stop(unavailableState, err.Error())
 			return
 		}
+		defer func() { s.err = errors.Join(s.err, os.RemoveAll(dir)) }()
 		archive := filepath.Join(dir, "base.tar")
 		if s.run(ctx, "git", "archive", "--output="+archive, ref, "proto") &&
 			s.run(ctx, "tar", "-xf", archive, "-C", dir) {
