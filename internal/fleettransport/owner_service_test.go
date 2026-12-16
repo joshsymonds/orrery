@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
@@ -389,9 +388,9 @@ func TestFleetR12_ActivityExclusionRefusesCompetingWork(t *testing.T) {
 	id := bootstrapID(digest)
 	root := s.destination.PrivateRoot
 	owner, err := NewActivityOwner(root, s.service.host.BootID, 1,
-		&fixedInventory{view: soleView(activityWant)}, func() time.Time { return activityNow })
+		&fixedInventory{view: soleView(activityWant())}, activityNow)
 	s.check(err)
-	lease, err := owner.Acquire(ctx, activityWant)
+	lease, err := owner.Acquire(ctx, activityWant())
 	s.check(err)
 
 	if err := s.service.Acquire(ctx, fence, id); err == nil || s.service.busy.bootstrapHeld(fence) {
@@ -416,12 +415,12 @@ func TestFleetR12_CustodyCannotStartWhileExclusionIsDecided(t *testing.T) {
 	id := bootstrapID(digest)
 	root := s.destination.PrivateRoot
 	var custody error
-	inv := &hookInventory{view: soleView(activityWant), hook: func() {
+	inv := &hookInventory{view: soleView(activityWant()), hook: func() {
 		custody = s.service.Acquire(ctx, fence, id)
 	}}
-	owner, err := NewActivityOwner(root, s.service.host.BootID, 1, inv, func() time.Time { return activityNow })
+	owner, err := NewActivityOwner(root, s.service.host.BootID, 1, inv, activityNow)
 	s.check(err)
-	lease, err := owner.Acquire(ctx, activityWant)
+	lease, err := owner.Acquire(ctx, activityWant())
 	s.check(err)
 	if custody == nil || s.service.busy.bootstrapHeld(fence) {
 		s.check(s.service.busy.Release(ctx, fence, id))
@@ -446,14 +445,14 @@ func TestFleetR12_ActivityExclusionIsClosedByDefault(t *testing.T) {
 		t.Fatalf("closed service offered an exclusion: %v", err)
 	}
 	foreign, err := NewActivityOwner(t.TempDir(), s.service.host.BootID, 1,
-		&fixedInventory{view: soleView(activityWant)}, func() time.Time { return activityNow })
+		&fixedInventory{view: soleView(activityWant())}, activityNow)
 	s.check(err)
 	s.service.activity = foreign
 	if _, err := s.service.activityExclusion(); !errors.Is(err, ErrActivityRefused) {
 		t.Fatalf("exclusion owner for a foreign root was offered: %v", err)
 	}
 	own, err := NewActivityOwner(s.destination.PrivateRoot, s.service.host.BootID, 1,
-		&fixedInventory{view: soleView(activityWant)}, func() time.Time { return activityNow })
+		&fixedInventory{view: soleView(activityWant())}, activityNow)
 	s.check(err)
 	s.service.activity = own
 	if got, err := s.service.activityExclusion(); err != nil || got != own {
