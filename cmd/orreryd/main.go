@@ -1198,6 +1198,9 @@ type sessionHost struct {
 	// once the controller's journal reads are installed. Both are nil until startFleet sets them.
 	fixedController *enginehost.RuledController
 	fixedPeers      []hostrelay.FixedPeer
+	// prepared is the relay of the hosts.toml agents that startSessions allocates before the fleet is activated. Its relay
+	// is nil when no relay is configured. startRelay hands it its handler once (see allocateRelay).
+	prepared preparedRelay
 	// wardenSteps is the test seam of options.wardenSteps, which startWarden wraps its steps with. Production leaves it
 	// nil.
 	wardenSteps func(enginehost.EvidenceSteps) enginehost.EvidenceSteps
@@ -1400,8 +1403,10 @@ func startSessions(
 	router enginehost.Router,
 	logger *slog.Logger,
 	getenv func(string) string,
-) (*sessionHost, error) {
+) (_ *sessionHost, err error) {
 	host := newSessionHostFor(opts, logger)
+	// A start that fails after the relay is allocated frees its address (see abortRelayOnFailure).
+	defer host.abortRelayOnFailure(&err)
 	// hostName is the controller's own name, as serve names it, so the session manager, the pane wakes and the pane
 	// questions name the controller by it, the key its host has under hostName.
 	opts.orrery = hostName
@@ -1417,6 +1422,13 @@ func startSessions(
 	hosts, remotes := routedHosts(ctx, opts, hostName, getenv, logger)
 	host.controllerHosts = hosts
 	placement, err := hostPlacement(hostName, getenv, remotes)
+	if err != nil {
+		return nil, err
+	}
+	// The relay of the hosts.toml agents is allocated before the fleet is activated, so the fleet's services register on it
+	// before it binds (see startRelay). Its startup guards run here, before anything is activated. Nil when no relay is
+	// configured, and then the start is the ordinary one. A start that fails after this frees the relay's address.
+	host.prepared, err = allocateRelay(ctx, opts, st, getenv, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -1446,17 +1458,13 @@ func startSessions(
 			EventWake: host.callerEvents.Wake, Hosts: holderHosts(remotes),
 			LossJudge: enginehost.NewLossJudge(haiku), HostLoad: hostLoadOf(remotes),
 		})
-		host.startFleet(ctx, hostName, st, stateDir, getenv, productionFleetInputs(), logger)
-		// host.pools is nil when the broker's restore failed, which leaves the gates no pools to run under. The node
-		// checks are the first component the pass reaches, so they are given the one value every such component gets.
-		host.newNodeChecks(
-			st, stateDir, opts, childEnviron, host.passHostsOf(ctx, logger, hosts), hostName,
-			hostLoadOf(remotes), rootListers(remotes), logger,
-		)
-		host.steps = host.newSteps(
-			st, opts, stateDir, childEnviron, haiku, hostName, host.passHosts, placement, remotes, getenv,
-			logger,
-		)
+		// A configured relay activates the fleet in place of the legacy broker, which builds its own checks and steps. A
+		// failed activation fails the start, and nothing falls back to the legacy broker (see startFleetService).
+		if err := host.startFleetService(
+			ctx, opts, hostName, st, stateDir, childEnviron, getenv, hosts, remotes, placement, haiku, logger,
+		); err != nil {
+			return nil, err
+		}
 		stageService := host.wireStage(st, host.steps, host.manager, getenv, hosts, hostName, remotes)
 		host.wireStore(st, opts.clientParts)
 		commands, stepCommands = host.manager, host.steps
@@ -1588,7 +1596,7 @@ func (h *sessionHost) startSessionSocket(
 ) error {
 	// The relay and the session socket serve the same cfg, so the Fleet service is served on both.
 	cfg.Fleet = opts.fleet
-	if err := h.startRelay(ctx, opts, st, cfg, getenv, logger); err != nil {
+	if err := h.startRelay(ctx, cfg, logger); err != nil {
 		h.shutdown()
 		return errors.Join(err, ln.Close())
 	}
@@ -1607,38 +1615,46 @@ func (h *sessionHost) startSessionSocket(
 // relayUnusedMessage is the message of the log line that says --relay-listen opens nothing.
 const relayUnusedMessage = "--relay-listen is unused"
 
-// startRelay opens the relay of the hosts.toml agents on opts.relayListen and serves it in the background until the
-// session service stops, with cfg's services but Hosts as its handler, and st, when it is not nil, as the store that
-// names each session's host. The relay admits connections by opts.relayWhoIs, or node.Tailnet() when that is nil, and
-// admits each call by the fleet secret that opts.fleetSecret's file holds. With the flag unset it does nothing. With no
-// hosts file, or one that lists no host, it opens nothing and logs that the flag is unused. A hosts file that does not
-// load is an error, and so is a relay that opens with no fleet secret: an unset --fleet-secret or a file that
-// node.ReadSecret refuses. A relay that fails to open is an error too, which names its address.
-func (h *sessionHost) startRelay(
+// preparedRelay is the relay of the hosts.toml agents that startSessions allocates before the fleet is activated: the
+// hostrelay.PreparedRelay that is bound but serves nothing until startRelay hands it its handler, and the hosts file it
+// was allocated for. Its relay is nil when no relay is configured.
+type preparedRelay struct {
+	relay *hostrelay.PreparedRelay
+	file  hosts.File
+}
+
+// allocateRelay prepares the relay of the hosts.toml agents that opts configures, binding its address without serving it,
+// so that the fleet's services can register on it before it serves (see startActivatedFleet and startRelay). It returns
+// nil with no --relay-listen, and with a hosts file that lists no host, which logs that the flag is unused. It fails
+// before anything is activated when the hosts file does not load, when --fleet-secret is unset, when the file it names
+// does not read, or when the relay does not bind: the startup guards of the relay. st, when it is not nil, is the store
+// that names each session's host.
+func allocateRelay(
 	ctx context.Context,
 	opts options,
 	st *store.Store,
-	cfg enginehost.ServeConfig,
 	getenv func(string) string,
 	logger *slog.Logger,
-) error {
+) (preparedRelay, error) {
 	if opts.relayListen == "" {
-		return nil
+		return preparedRelay{}, nil
 	}
 	file, err := loadHostsFile(getenv)
 	if err != nil {
-		return fmt.Errorf("relay hosts: %w", err)
+		return preparedRelay{}, fmt.Errorf("relay hosts: %w", err)
 	}
 	if len(file.Hosts) == 0 {
 		logger.WarnContext(ctx, relayUnusedMessage, "addr", opts.relayListen, "reason", "hosts.toml lists no host")
-		return nil
+		return preparedRelay{}, nil
 	}
 	if opts.fleetSecret == "" {
-		return errors.New("relay listener: --relay-listen needs --fleet-secret, the file that holds the fleet secret")
+		return preparedRelay{}, errors.New(
+			"relay listener: --relay-listen needs --fleet-secret, the file that holds the fleet secret",
+		)
 	}
 	secret, err := node.ReadSecret(opts.fleetSecret)
 	if err != nil {
-		return fmt.Errorf("relay listener: --fleet-secret: %w", err)
+		return preparedRelay{}, fmt.Errorf("relay listener: --fleet-secret: %w", err)
 	}
 	whoIs := opts.relayWhoIs
 	if whoIs == nil {
@@ -1648,7 +1664,6 @@ func (h *sessionHost) startRelay(
 		Address: opts.relayListen,
 		Hosts:   file.Hosts,
 		WhoIs:   whoIs,
-		Handler: drainingRelay(enginehost.NewRelayHandler(cfg), &h.draining),
 		Secret:  secret,
 		Logger:  logger,
 	}
@@ -1656,18 +1671,51 @@ func (h *sessionHost) startRelay(
 	if st != nil {
 		config.Sessions = st
 	}
-	relay, err := hostrelay.Listen(ctx, config)
+	prepared, err := hostrelay.Prepare(ctx, config)
 	if err != nil {
+		return preparedRelay{}, fmt.Errorf("relay listener: %w", err)
+	}
+	return preparedRelay{relay: prepared, file: file}, nil
+}
+
+// startRelay hands the relay that startSessions prepared (see allocateRelay) its final handler, cfg's services with
+// Hosts, and serves it in the background until the session service stops. With no prepared relay it does nothing. The
+// handler is bound once, here, so a start that fails before this point leaves the relay unserved (see
+// abortRelayOnFailure). A relay that has already been handed its handler is an error.
+func (h *sessionHost) startRelay(
+	ctx context.Context,
+	cfg enginehost.ServeConfig,
+	logger *slog.Logger,
+) error {
+	prepared := h.prepared
+	if prepared.relay == nil {
+		return nil
+	}
+	handler := drainingRelay(enginehost.NewRelayHandler(cfg), &h.draining)
+	if err := prepared.relay.BindHandler(handler); err != nil {
 		return fmt.Errorf("relay listener: %w", err)
 	}
+	relay := prepared.relay.Relay()
 	// The relay outlives ctx, which a signal ends: stop ends it once the shutdown's phases are done, so the hosts can still
 	// answer the host work those phases send them (see stop).
 	relayCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	h.stopRelay = cancel
 	h.relayAddr = relay.Addr().String()
 	h.relayDone = make(chan error, 1)
-	go func() { h.relayDone <- h.serveFixed(relayCtx, relay, file.Name, logger) }()
+	go func() { h.relayDone <- h.serveFixed(relayCtx, relay, prepared.file.Name, logger) }()
 	return nil
+}
+
+// abortRelayOnFailure frees the address of the prepared relay when the start fails, which *err reports, before startRelay
+// hands the relay its handler, so a failed start leaves no listener behind. Abort does nothing once the handler is bound,
+// which leaves the relay to its shutdown, and nothing happens when no relay is prepared.
+func (h *sessionHost) abortRelayOnFailure(err *error) {
+	if *err == nil || h.prepared.relay == nil {
+		return
+	}
+	if abortErr := h.prepared.relay.Abort(); abortErr != nil {
+		*err = errors.Join(*err, fmt.Errorf("abort the prepared relay: %w", abortErr))
+	}
 }
 
 // adoptSessionState returns sessionState's state directory and child environ, after st adopts hostName for the rows
@@ -1903,6 +1951,23 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 	}
 	h.live = enginehost.NewLiveRuns(h.broker.ReportMachine)
 	h.live.ReportStalls(h.broker.ReportStall)
+	h.wireMachines(st, logger)
+	h.wireListing(ctx, h.controllerHosts, st, logger)
+	// The fleet wakes go to h.fleetWake, which holds them until startFleetWarden sets the warden they reach.
+	h.broker.OnFleetWake(func(wake grants.FleetWake) { h.fleetWake.Wake(ctx, wake) })
+	context.AfterFunc(ctx, h.broker.Close)
+	if restoreErr := h.broker.Restore(ctx); restoreErr != nil {
+		logger.ErrorContext(ctx, "restore grants, serving without pools", "error", restoreErr)
+		return false
+	}
+	h.pools = h.broker
+	return err == nil
+}
+
+// wireMachines sets the machine reads, the signals and the machine loss judge over h.broker and h.live. The legacy broker
+// (see startBroker) and an activated fleet (see startActivatedFleet) both wire the machines here, so each reads its machines
+// the same way. The loss judge reads h.controllerHosts and fleetHostHeard, which the start has set before either runs.
+func (h *sessionHost) wireMachines(st *store.Store, logger *slog.Logger) {
 	h.machines = &enginehost.MachineReads{
 		Broker: h.broker,
 		Store:  st,
@@ -1913,20 +1978,10 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 		},
 	}
 	h.signals = h.machines.SignalAccess(st)
-	h.wireListing(ctx, h.controllerHosts, st, logger)
 	h.lost = &enginehost.MachineLoss{
 		Lister: enginehost.LauncherLister{Hosts: h.controllerHosts}, Heard: h.fleetHostHeard, Store: st,
 		Broker: h.broker, Logger: logger,
 	}
-	// The fleet wakes go to h.fleetWake, which holds them until startFleetWarden sets the warden they reach.
-	h.broker.OnFleetWake(func(wake grants.FleetWake) { h.fleetWake.Wake(ctx, wake) })
-	context.AfterFunc(ctx, h.broker.Close)
-	if restoreErr := h.broker.Restore(ctx); restoreErr != nil {
-		logger.ErrorContext(ctx, "restore grants, serving without pools", "error", restoreErr)
-		return false
-	}
-	h.pools = h.broker
-	return err == nil
 }
 
 // wireListing sets the broker's OnList to list the launched class it names: the class's machines are listed on its
@@ -2156,12 +2211,17 @@ func (h *sessionHost) startEvidence(
 	// The capture runner is built before the evidence runs resume, since a resumed run may wake a gatherer, and that gatherer's
 	// runners run their state argvs in the capture runner's worktrees.
 	h.buildCaptures(st, stateDir, opts, environ, hosts, hostName, hostLoadOf(remotes), rootListers(remotes), logger)
-	h.buildCommandRuns(st, stateDir, opts, environ, hosts, logger)
+	// An activated fleet supplies its own command runs, so they are built and resumed for the legacy broker only.
+	if h.fixedController == nil {
+		h.buildCommandRuns(st, stateDir, opts, environ, hosts, logger)
+	}
 	if err := h.evidence.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume evidence runs, serving anyway", "error", err)
 	}
 	h.resumeCaptures(ctx, logger)
-	h.resumeCommandRuns(ctx, logger)
+	if h.fixedController == nil {
+		h.resumeCommandRuns(ctx, logger)
+	}
 	if err := h.gatherers.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume gatherers, serving anyway", "error", err)
 	}
@@ -2270,6 +2330,11 @@ func (h *sessionHost) startWarden(
 	controller, stateDir string,
 	logger *slog.Logger,
 ) {
+	// An activated fleet's watchdog and fleet warden are resumed and woken by its own cutover, so the legacy warden is
+	// built for the legacy broker only.
+	if h.fixedController != nil {
+		return
+	}
 	if h.wardenSteps != nil {
 		steps = h.wardenSteps(steps)
 	}
