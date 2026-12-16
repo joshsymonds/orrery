@@ -67,7 +67,7 @@ func (r ReviewedSources) Apply(
 		return fleettransport.Access{}, err
 	}
 	if approval.Binding != nil {
-		if err := approval.Binding.Authorize(grant, fence, &permission); err != nil {
+		if err = approval.Binding.Authorize(grant, fence, &permission); err != nil {
 			return fleettransport.Access{}, fmt.Errorf("authorize reviewed binding: %w", err)
 		}
 		bound := permission

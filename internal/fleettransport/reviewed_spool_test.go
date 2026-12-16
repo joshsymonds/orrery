@@ -34,7 +34,7 @@ func TestFleetR9_ReviewedSpool(t *testing.T) {
 		if _, err = rc.runner.Wait(ctx, scope); err != nil {
 			t.Fatal(err)
 		}
-		finished, err := finishReviewed(rc.installed, rc.binding, sink, isoPolicySecrets)
+		finished, err := finishReviewed(rc.installed, rc.binding, sink, isoPolicySecrets())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -42,7 +42,7 @@ func TestFleetR9_ReviewedSpool(t *testing.T) {
 			t.Fatal(err)
 		}
 		groups := len(rc.manager.groups)
-		reopened, err := reopenReviewed(rc.installed, rc.binding, dir, isoPolicySecrets)
+		reopened, err := reopenReviewed(rc.installed, rc.binding, dir, isoPolicySecrets())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +71,7 @@ func TestFleetR9_ReviewedSpool(t *testing.T) {
 		if err = sink.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = reopenReviewed(rc.installed, rc.binding, dir, isoPolicySecrets); err == nil {
+		if _, err = reopenReviewed(rc.installed, rc.binding, dir, isoPolicySecrets()); err == nil {
 			t.Fatal("unsealed result was returned")
 		}
 	})
@@ -79,15 +79,18 @@ func TestFleetR9_ReviewedSpool(t *testing.T) {
 	t.Run("tampered-result-or-member-refused", func(t *testing.T) {
 		mutations := map[string]func(t *testing.T, rc isoCase, dir string){
 			"result-bytes-changed": func(t *testing.T, _ isoCase, dir string) {
+				t.Helper()
 				isoMust(t, os.WriteFile(filepath.Join(dir, reviewedSinkFile), []byte("tampered-result!!!!"), 0o600))
 			},
 			"member-bytes-changed": func(t *testing.T, rc isoCase, _ string) {
+				t.Helper()
 				isoMust(
 					t,
 					os.WriteFile(filepath.Join(rc.installed.Reports, "members", "a"), []byte("member-BYTES"), 0o600),
 				)
 			},
 			"seal-removed": func(t *testing.T, _ isoCase, dir string) {
+				t.Helper()
 				isoMust(t, os.Remove(filepath.Join(dir, reviewedSealFile)))
 			},
 		}
@@ -97,7 +100,7 @@ func TestFleetR9_ReviewedSpool(t *testing.T) {
 				dir, sink := isoFinishedSink(ctx, t, rc)
 				isoMust(t, sink.Close())
 				mutate(t, rc, dir)
-				if _, err := reopenReviewed(rc.installed, rc.binding, dir, isoPolicySecrets); err == nil {
+				if _, err := reopenReviewed(rc.installed, rc.binding, dir, isoPolicySecrets()); err == nil {
 					t.Fatal("tampered sealed output was returned")
 				}
 			})
@@ -157,7 +160,7 @@ func isoFinishedSink(ctx context.Context, t *testing.T, rc isoCase) (string, *re
 	if _, err = rc.runner.Wait(ctx, scope); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = finishReviewed(rc.installed, rc.binding, sink, isoPolicySecrets); err != nil {
+	if _, err = finishReviewed(rc.installed, rc.binding, sink, isoPolicySecrets()); err != nil {
 		t.Fatal(err)
 	}
 	return dir, sink
