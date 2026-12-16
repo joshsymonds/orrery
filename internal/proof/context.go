@@ -23,11 +23,28 @@ const Priorities = "Owner (2026-12-11) “Intelligence over deterministic decisi
 	"duration and prior success alone never establish equivalence. Count each physical attempt " +
 	"once. Missing cost is unknown."
 
+// ContextPageSize is the page size of every context read a judge makes. BuildContext pins the index with it, and a
+// continuation token is bound to the page size it was issued for.
+const ContextPageSize = 5
+
+// PageRule tells a judge how to follow a page of a context read. A continuation is bound to the exact request that
+// issued it, so the follow-up must repeat its root, section, focus, snapshot and page size.
+func PageRule(change string) string {
+	return fmt.Sprintf(
+		"Send pageSize=%d with every context read, so each page holds %d entries. To follow a continuation, "+
+			"send proof_get with change=%s, the same context (the section it was read from, such as "+
+			"context=index or context=history), the same focus, the snapshot and pageSize=%d, and add only the "+
+			"continuation. An omitted pageSize means 25 entries, not %d, and any other change makes the "+
+			"continuation stale.",
+		ContextPageSize, ContextPageSize, change, ContextPageSize, ContextPageSize,
+	)
+}
+
 // Guide identifies the exact read route without granting access.
 func Guide(change string) string {
-	return Priorities + " For recorded proofs use proof_get with change=" + change + " and context=index. Set context to claims, comparisons, dependencies, gates, coverage, " +
-		"observations, history, applicability or invalidation at that snapshot. Keep selector and " +
-		"continuation together. Use relatedKeys as recordId for exact detail. Check both bases, " +
+	return Priorities + " For recorded proofs use proof_get with change=" + change + " and context=index. " +
+		PageRule(change) + " Set context to claims, comparisons, dependencies, gates, coverage, " +
+		"observations, history, applicability or invalidation at that snapshot. Use relatedKeys as recordId for exact detail. Check both bases, " +
 		"resolutions, selection inputs, shared and unique obligations, and gaps such as build risks " +
 		"outside configured gates. Separate pinned work from new decisions and the active task " +
 		"version's primary slot 0 from each additional slot. Missing facts leave gaps."
@@ -47,7 +64,7 @@ func BuildContext(
 	query := proto.CloneOf(root)
 	query.Selector = &v1.ProofsGetRequest_Context{Context: &v1.ProofsGetRequest_ContextSelector{Section: "index"}}
 	query.Continuation = ""
-	query.PageSize = 5
+	query.PageSize = ContextPageSize
 	page, err := reader.ReadProofs(ctx, access, query)
 	if err != nil {
 		return nil, fmt.Errorf("proof index: %w", err)
