@@ -52,17 +52,17 @@ type hostRun struct {
 }
 
 // hostRuns holds the host-work items of the node process, which every Take stream of the process shares. runs holds the
-// items that are live, by the id of their Work: a run that is carried out, and one whose Result is being reported. given
-// holds, by id, the settled record of each item whose run has ended with its Result reported and stored by the controller:
-// the item's id, ok, code and build, without the Result's payload (see settledRecord). A copy of the item delivered again is
-// answered with that record and never carried out again (see givenResult). settled holds, by follow, the write ids of the writes
-// whose Result has been reported for that follow, so a copy of such a write, under any item, is answered as a duplicate and not
-// carried out again (see settledWrite). A run returns on its own goroutine, so mu guards the maps and the fields of each hostRun.
-// wg counts the runs, so that Take returns only once each has settled its item.
+// items that are live, by the id of their Work: a run that is carried out, and one whose Result is being reported. acked holds
+// the ids of the Works whose Result the controller has stored (see ackedIDs). A copy of such a Work is suppressed: it is
+// neither answered nor carried out again, since the controller settled it and sends nothing for a settled item (see isAcked).
+// settled holds, by follow, the write ids of the writes whose Result has been reported for that follow, so a copy of such a
+// write, under any item, is answered as a duplicate and not carried out again (see settledWrite). A run returns on its own
+// goroutine, so mu guards the maps and the fields of each hostRun. wg counts the runs, so that Take returns only once each has
+// settled its item.
 type hostRuns struct {
 	mu      sync.Mutex
 	runs    map[string]*hostRun
-	given   map[string]*fleetv1.Result
+	acked   *ackedIDs
 	settled map[string]map[string]bool
 	wg      sync.WaitGroup
 }
@@ -71,7 +71,7 @@ type hostRuns struct {
 func newHostRuns() *hostRuns {
 	return &hostRuns{
 		runs:    map[string]*hostRun{},
-		given:   map[string]*fleetv1.Result{},
+		acked:   newAckedIDs(),
 		settled: map[string]map[string]bool{},
 	}
 }
@@ -83,12 +83,20 @@ func (r *hostRuns) live(id string) bool {
 	return r.runs[id] != nil
 }
 
-// givenResult returns the settled record of the item id, or nil when its run has not reported one. The controller stored that
-// Result, so a copy of the item that is delivered again is answered with the record, which the controller ignores as settled.
-func (r *hostRuns) givenResult(id string) *fleetv1.Result {
+// isAcked reports whether the controller has stored the Result of the Work id. Such a Work is settled on the controller, which
+// sends nothing for it again, so a copy of it that is delivered is suppressed: it needs no answer, no run and no second Report.
+func (r *hostRuns) isAcked(id string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.given[id]
+	return r.acked.has(id)
+}
+
+// ack records that the controller has stored the Result of the Work id. sendRecorded calls it once Report returns without
+// error, and nothing else does, so an id is never acknowledged before the controller has its Result.
+func (r *hostRuns) ack(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.acked.add(id)
 }
 
 // settledWrite reports whether the write id of the follow named follow has had its Result reported. A write id is the controller's
@@ -171,10 +179,10 @@ func (r *hostRuns) finish(ctx context.Context, cfg Config, work *fleetv1.Work, r
 	switch {
 	case err != nil:
 		cfg.Logger.WarnContext(ctx, "fleetagent: host-work result not sent", "id", id, "error", err)
-		r.end(id, nil)
+		r.end(id)
 	case !sent:
 		cfg.Logger.InfoContext(ctx, "fleetagent: host work stopped, no result sent", "id", id)
-		r.end(id, nil)
+		r.end(id)
 	default:
 		if run.followRun {
 			r.forgetFollow(id)
@@ -182,37 +190,21 @@ func (r *hostRuns) finish(ctx context.Context, cfg Config, work *fleetv1.Work, r
 		if cfg.AfterSettle != nil {
 			cfg.AfterSettle(work)
 		}
-		r.end(id, result)
+		r.end(id)
 	}
 }
 
-// end removes the live run of the item id. result is the Result the item was given, which is recorded in given as its settled
-// record, or nil when the item was not given one. The payload of result is not kept: a Result can carry megabytes of file or
-// command output, and nothing reads it again.
-func (r *hostRuns) end(id string, result *fleetv1.Result) {
+// end removes the live run of the item id. The item's Result is kept by no run: once the controller has stored it, its id is
+// acked (see sendRecorded), and a Result that was not stored is kept by its done file, so nothing is held here.
+func (r *hostRuns) end(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.runs, id)
-	if result != nil {
-		r.given[id] = settledRecord(result)
-	}
-}
-
-// settledRecord returns what is kept of result once the controller has stored it: its id, ok, code and build. Its detail and
-// its answer are dropped. A copy of the item is answered with this record, and the controller ignores a Result for an item it
-// has settled (see store.SettleInboxItem, which settles only an unsettled item), so the payload is never sent again.
-func settledRecord(result *fleetv1.Result) *fleetv1.Result {
-	return &fleetv1.Result{
-		Id:         result.GetId(),
-		Ok:         result.GetOk(),
-		Build:      result.GetBuild(),
-		ResultCode: result.GetResultCode(),
-	}
 }
 
 // cancel settles the item that a cancel Work names, id, as the controller cancelled it. A live run is stopped, and its finish
-// settles the item canceled. A run whose Answer has returned has its Result on its way, and an item that has been given its
-// Result is settled already, so neither is answered again. An item whose Result its records hold is answered when that Result
+// settles the item canceled. A run whose Answer has returned has its Result on its way, and an item whose Result the controller
+// has stored is acked, so neither is answered again. An item whose Result its records hold is answered when that Result
 // is sent. Any other item is one the node has not run, and it is answered canceled here, through settle on ctx. While that
 // Result is sent, a Work delivered for the item joins the placeholder run, as it would join a live run, and starts nothing. A
 // Result that cannot be sent is returned, and the item is answered again when the controller sends the cancel again.
@@ -226,9 +218,9 @@ func (r *hostRuns) cancel(ctx context.Context, cfg Config, id string) error {
 		r.mu.Unlock()
 		return nil
 	}
-	given := r.given[id]
+	acked := r.acked.has(id)
 	r.mu.Unlock()
-	if given != nil {
+	if acked {
 		return nil
 	}
 	prior, err := doneOf(cfg.StateDir, id)
@@ -243,13 +235,9 @@ func (r *hostRuns) cancel(ctx context.Context, cfg Config, id string) error {
 	r.mu.Unlock()
 	result := canceledResult(id)
 	result.Build = cfg.Build
-	sent, err := settle(ctx, cfg, r, id, result)
-	if err != nil || !sent {
-		r.end(id, nil)
-		return err
-	}
-	r.end(id, result)
-	return nil
+	_, err = settle(ctx, cfg, r, id, result)
+	r.end(id)
+	return err
 }
 
 // canceledResult returns the Result that answers the host-work item id as the controller cancelled it. It is not ok, its
