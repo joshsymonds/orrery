@@ -79,7 +79,11 @@ func TestPhysicalFenceManagedCheckpoint(t *testing.T) {
 				durable.bound, checkpointGeneration)
 		}
 		if durable.startsAtBind[0] != 0 || durable.startedAtBind[0] != 0 {
-			t.Fatalf("checkpoint bound after a start: starts=%d started=%d", durable.startsAtBind[0], durable.startedAtBind[0])
+			t.Fatalf(
+				"checkpoint bound after a start: starts=%d started=%d",
+				durable.startsAtBind[0],
+				durable.startedAtBind[0],
+			)
 		}
 		if x.starts != 1 || g.started != 1 {
 			t.Fatalf("launches: starts=%d started=%d, want one each", x.starts, g.started)
@@ -164,7 +168,8 @@ func TestPhysicalExchangeManagedAuthority(t *testing.T) {
 		g := newPhysFenceGate(t, x, checkpointCheck(refuse))
 		ingress, _ := physFenceIngress(x, x.dispatch)
 		_, err := runGrantedGate(t.Context(), ingress, g.req, g.run)
-		if !errors.Is(err, proof.ErrStale) || refuse.calls != 1 || g.started != 0 || x.starts != 0 || x.reconnects != 0 {
+		if !errors.Is(err, proof.ErrStale) || refuse.calls != 1 || g.started != 0 || x.starts != 0 ||
+			x.reconnects != 0 {
 			t.Fatalf("refused checkpoint: err=%v calls=%d started=%d starts=%d reconnects=%d",
 				err, refuse.calls, g.started, x.starts, x.reconnects)
 		}

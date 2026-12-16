@@ -243,7 +243,7 @@ func (w *workAuthority) Resolve(ctx context.Context, inv FleetInvocation) (Fleet
 	}
 	// An explicitly reviewed occurrence is a capture only, and it is refused before any row is read unless the composition's
 	// ports are complete. Nothing here treats an empty step or a broker row as authority.
-	if inv.reviewed != nil && (inv.Kind != grants.KindCapture || !w.reviewedPorts().complete()) {
+	if w.refusesReviewed(inv) {
 		return out, ErrReviewedAuthority
 	}
 	if inv.Host == "" {
@@ -280,11 +280,8 @@ func (w *workAuthority) Resolve(ctx context.Context, inv FleetInvocation) (Fleet
 	if restoreErr := w.restore(ctx, &in, &out, inv); restoreErr != nil {
 		return FleetProvenance{}, restoreErr
 	}
-	if in.Selection.CodeCommit == "" {
-		in.Selection.CodeCommit, err = fleetRevision(ctx, host, inv.Workspace, "HEAD")
-		if err != nil {
-			return FleetProvenance{}, err
-		}
+	if codeErr := resolveCodeCommit(ctx, host, inv, &in); codeErr != nil {
+		return FleetProvenance{}, codeErr
 	}
 	if materialErr := resolveMaterial(ctx, host, origin, &in, &out, inv); materialErr != nil {
 		return FleetProvenance{}, materialErr
@@ -300,6 +297,25 @@ func (w *workAuthority) Resolve(ctx context.Context, inv FleetInvocation) (Fleet
 	out.Inputs = in
 	out.bindPublisher(origin, inv)
 	return out, nil
+}
+
+// resolveCodeCommit names the workspace's HEAD as the code commit when the selection does not name one already.
+func resolveCodeCommit(ctx context.Context, host hostexec.Host, inv FleetInvocation, in *FleetInputs) error {
+	if in.Selection.CodeCommit != "" {
+		return nil
+	}
+	commit, err := fleetRevision(ctx, host, inv.Workspace, "HEAD")
+	if err != nil {
+		return err
+	}
+	in.Selection.CodeCommit = commit
+	return nil
+}
+
+// refusesReviewed reports whether inv is a reviewed occurrence that may not resolve: only a capture may be reviewed, and
+// only when the composition's reviewed ports are complete.
+func (w *workAuthority) refusesReviewed(inv FleetInvocation) bool {
+	return inv.reviewed != nil && (inv.Kind != grants.KindCapture || !w.reviewedPorts().complete())
 }
 
 func (out *FleetProvenance) bindPublisher(origin FleetOrigin, inv FleetInvocation) {
@@ -513,7 +529,7 @@ func matchingProfile(manifest *fleet.Declaration, sel *fleet.Selection, argv []s
 }
 
 func fleetGit(ctx context.Context, host hostexec.Host, dir string, args ...string) (string, error) {
-	prefix := []string{"--no-lazy-fetch", "--no-replace-objects", "--literal-pathspecs", "-c", "core.fsmonitor=false"}
+	prefix := []string{"--no-lazy-fetch", gitNoReplaceObjects, "--literal-pathspecs", "-c", "core.fsmonitor=false"}
 	data, err := host.Git(
 		ctx,
 		hostexec.GitCall{

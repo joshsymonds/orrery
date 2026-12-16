@@ -221,8 +221,12 @@ func TestPreparedRelayJournalEndpointVerifiesController(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "node naming another address is refused",
-			node:    &tailcfg.Node{StableID: "controller-stable", Name: "other-box", Addresses: []netip.Prefix{netip.MustParsePrefix("100.64.0.9/32")}},
+			name: "node naming another address is refused",
+			node: &tailcfg.Node{
+				StableID:  "controller-stable",
+				Name:      "other-box",
+				Addresses: []netip.Prefix{netip.MustParsePrefix("100.64.0.9/32")},
+			},
 			wantErr: true,
 		},
 	}
@@ -252,7 +256,11 @@ func TestPreparedRelayJournalEndpointVerifiesController(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := InstallEndpoint{Name: controller, Address: p.Relay().Addr().String(), Principal: string(tc.node.StableID)}
+			want := InstallEndpoint{
+				Name:      controller,
+				Address:   p.Relay().Addr().String(),
+				Principal: string(tc.node.StableID),
+			}
 			if endpoint != want {
 				t.Fatalf("JournalEndpoint = %+v, want %+v", endpoint, want)
 			}

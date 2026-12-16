@@ -251,7 +251,8 @@ func TestFleetR9_ReviewedCheckpoint(t *testing.T) {
 		if _, err := x.dispatch.Run(t.Context(), x.work); err != nil {
 			t.Fatalf("generation 3 at queue revision 7 refused: %v", err)
 		}
-		if !slices.Equal(l.order(), []string{"checkpoint", "start", "execute"}) || x.starts != 1 || l.placement.Generation != 3 {
+		if !slices.Equal(l.order(), []string{"checkpoint", "start", "execute"}) || x.starts != 1 ||
+			l.placement.Generation != 3 {
 			t.Fatalf("order=%v starts=%d placement=%+v", l.order(), x.starts, l.placement)
 		}
 	})

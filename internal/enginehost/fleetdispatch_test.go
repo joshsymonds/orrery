@@ -667,13 +667,14 @@ func TestFleetR9_RemoteOnlyTransport(t *testing.T) {
 	})
 	refused := []struct {
 		name  string
-		alter func(x *dispatchFixture, held *grants.Grant)
+		alter func(t *testing.T, x *dispatchFixture, held *grants.Grant)
 		// want names the refusal the case must hit, when the case's own check is the one that refuses it.
 		want string
 	}{
 		// The lease, attempt, site, reservation and inputs all name the origin as the requesting host, so the grant,
 		// lease and adapter checks pass and only checkManagedDestination refuses the same-machine grant before launch.
-		{"same-machine grant", func(x *dispatchFixture, held *grants.Grant) {
+		{"same-machine grant", func(t *testing.T, x *dispatchFixture, held *grants.Grant) {
+			t.Helper()
 			origin := &fv.FleetMachine{MachineId: "origin", Incarnation: "boot-a"}
 			for _, r := range x.state.Histories[0].Records {
 				if l := r.GetLease(); l != nil {
@@ -690,8 +691,16 @@ func TestFleetR9_RemoteOnlyTransport(t *testing.T) {
 			}
 			x.work.Reservation.Use.Attempt.Machine = origin
 			x.work.Reservation.Use.Placement.Destination = origin
-			x.dispatch.ports.Site.(*dispatchSite).candidate.Destination = origin
-			x.dispatch.ports.Work.(*dispatchWork).source.Inputs.Origin = origin
+			site, ok := x.dispatch.ports.Site.(*dispatchSite)
+			if !ok {
+				t.Fatal("missing site")
+			}
+			site.candidate.Destination = origin
+			work, ok := x.dispatch.ports.Work.(*dispatchWork)
+			if !ok {
+				t.Fatal("missing work")
+			}
+			work.source.Inputs.Origin = origin
 			// The reservation now holds the altered use, so its exact-use check must judge that use.
 			use := x.work.Reservation.Use
 			x.work.Reservation.Check = func(_ context.Context, got fleet.Use) error {
@@ -703,13 +712,13 @@ func TestFleetR9_RemoteOnlyTransport(t *testing.T) {
 			}
 			held.Placed.Machine = "origin"
 		}, "cannot run on its origin"},
-		{"substituted destination", func(_ *dispatchFixture, held *grants.Grant) {
+		{"substituted destination", func(_ *testing.T, _ *dispatchFixture, held *grants.Grant) {
 			held.Placed.Machine = "other"
 		}, ""},
-		{"substituted adapter", func(_ *dispatchFixture, held *grants.Grant) {
+		{"substituted adapter", func(_ *testing.T, _ *dispatchFixture, held *grants.Grant) {
 			held.Placed.Runner = "other"
 		}, ""},
-		{"missing route", func(x *dispatchFixture, _ *grants.Grant) {
+		{"missing route", func(_ *testing.T, x *dispatchFixture, _ *grants.Grant) {
 			x.work.Reservation.Route = grants.Route{Runner: "owner", Argv: []string{"/exact/adapter"}}
 		}, ""},
 	}
@@ -721,7 +730,7 @@ func TestFleetR9_RemoteOnlyTransport(t *testing.T) {
 				Placed: grants.Candidate{Machine: "worker", Runner: "owner", Class: "pc"},
 				Fleet:  &x.work.Reservation,
 			}
-			tc.alter(x, &held)
+			tc.alter(t, x, &held)
 			_, host, err := managedRemoteStart(t, x, held)
 			refusedElsewhere := tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want))
 			if err == nil || host.calls.Load() != 0 || x.starts != 0 || refusedElsewhere {
@@ -758,7 +767,11 @@ func TestFleetR9_RemoteOnlyTransport(t *testing.T) {
 		use := x.work.Reservation.Use
 		var retries []FleetRetry
 		c := &gateCourse{
-			req: grants.Request{Epic: placeEpic, Kind: grants.KindStepGate, Fleet: &grants.Occurrence{Binding: &x.work.Binding}},
+			req: grants.Request{
+				Epic:  placeEpic,
+				Kind:  grants.KindStepGate,
+				Fleet: &grants.Occurrence{Binding: &x.work.Binding},
+			},
 			ingress: &FleetIngress{Reoffer: func(_ context.Context, r FleetRetry) (fleet.AttemptFence, error) {
 				retries = append(retries, r)
 				return r.Attempt, nil
@@ -787,7 +800,12 @@ func TestFleetR9_RemoteOnlyTransport(t *testing.T) {
 		}
 		// Only a failure that is not a start failure is passed through without a reoffer.
 		plain := &gateCourse{req: c.req, ingress: c.ingress}
-		if requeued, err := plain.afterAttempt(t.Context(), result, errors.New("launch refused")); requeued || err == nil ||
+		if requeued, err := plain.afterAttempt(
+			t.Context(),
+			result,
+			errors.New("launch refused"),
+		); requeued ||
+			err == nil ||
 			len(retries) != 1 {
 			t.Fatalf("non-start failure reoffered: requeued=%v err=%v retries=%d", requeued, err, len(retries))
 		}

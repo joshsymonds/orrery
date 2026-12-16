@@ -102,7 +102,11 @@ func TestPhysicalLedgerCheckpoint(t *testing.T) {
 		// The ledger's warden request is the proof's own identity, so the fleet ruling the gate holds is issued under it.
 		x := newDispatchFixtureFor(t, res.Work.WardenRequest)
 		if got := x.work.Reservation.Use.Attempt.RequestID; got != res.Work.WardenRequest {
-			t.Fatalf("fleet ruling issued for request %q, want the ledger's warden request %q", got, res.Work.WardenRequest)
+			t.Fatalf(
+				"fleet ruling issued for request %q, want the ledger's warden request %q",
+				got,
+				res.Work.WardenRequest,
+			)
 		}
 		check := &physicalCheck{
 			store:   durable,

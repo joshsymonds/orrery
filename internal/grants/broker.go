@@ -154,7 +154,7 @@ const holdScopePrefix = "orrery-hold-"
 // the request names them, and is empty for a request with no places to choose from. Starting is what the request needs
 // free on a machine to start there: it sizes the request until a run of its command is measured (see startingOf).
 type Request struct {
-	SignalID   string                  `json:"signalId,omitempty"`
+	SignalID   string                   `json:"signalId,omitempty"`
 	Prior      []*fleetv1.FleetFeedback `json:"prior,omitempty"`
 	Submitted  *fleetv1.FleetDimensions `json:"submitted,omitempty"`
 	Provenance *fleetv1.FleetProvenance `json:"provenance,omitempty"`

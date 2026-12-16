@@ -456,10 +456,15 @@ func ObserveClients(cfg *ForwardConfig, host string, who node.WhoIs) (func(conte
 		return nil, fleet.ErrRulingsUnavailable
 	}
 	observer := cfg.Observer
-	channel, err := OpenClientOrigin(cfg, host, who, func(ctx context.Context, cmd ClientCommand) (ClientRecord, error) {
-		reply, err := observer.Dispatch(ctx, cmd)
-		return reply.Record, err
-	})
+	channel, err := OpenClientOrigin(
+		cfg,
+		host,
+		who,
+		func(ctx context.Context, cmd ClientCommand) (ClientRecord, error) {
+			reply, dispatchErr := observer.Dispatch(ctx, cmd)
+			return reply.Record, dispatchErr
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -471,12 +476,12 @@ func ObserveClients(cfg *ForwardConfig, host string, who node.WhoIs) (func(conte
 	return func(ctx context.Context) {
 		wait := firstRedial
 		for ctx.Err() == nil {
-			conn, err := channel.Dial(ctx)
-			if err == nil {
-				err = channel.Serve(ctx, conn, observer)
+			conn, sessionErr := channel.Dial(ctx)
+			if sessionErr == nil {
+				sessionErr = channel.Serve(ctx, conn, observer)
 			}
-			if err != nil && ctx.Err() == nil && cfg.Logger != nil {
-				cfg.Logger.WarnContext(ctx, "client observation disconnected", "error", err)
+			if sessionErr != nil && ctx.Err() == nil && cfg.Logger != nil {
+				cfg.Logger.WarnContext(ctx, "client observation disconnected", "error", sessionErr)
 			}
 			select {
 			case <-ctx.Done():
@@ -711,14 +716,7 @@ func (live *originSession) execute(ctx context.Context, cmd ClientCommand,
 			return nil
 		}
 		if cmd.Operation == ClientAssociate || cmd.Operation == ClientCurrent {
-			if live.local != nil {
-				current, err := live.local.Dispatch(ctx, cmd)
-				if err != nil || current.Reading != binding.reading {
-					return nil
-				}
-			}
-			reply.Reading = binding.reading
-			return reply
+			return live.answerReading(ctx, cmd, binding, reply)
 		}
 		if !binding.authorizes(cmd) {
 			return nil
@@ -732,6 +730,21 @@ func (live *originSession) execute(ctx context.Context, cmd ClientCommand,
 	if cmd.Operation == ClientRegister {
 		binding.reserved = cmd.Attempt
 	}
+	return reply
+}
+
+// answerReading answers an associate or current command from the sampled peer. When the local observer is attached it
+// must still report the same reading, and otherwise the command gets no reply.
+func (live *originSession) answerReading(
+	ctx context.Context, cmd ClientCommand, binding *originPeer, reply *ClientReply,
+) *ClientReply {
+	if live.local != nil {
+		current, err := live.local.Dispatch(ctx, cmd)
+		if err != nil || current.Reading != binding.reading {
+			return nil
+		}
+	}
+	reply.Reading = binding.reading
 	return reply
 }
 
