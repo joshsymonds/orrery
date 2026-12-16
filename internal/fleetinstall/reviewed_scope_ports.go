@@ -55,17 +55,29 @@ func (r ReviewedScope) Canonical() ([]byte, error) {
 	if _, err := r.Command.Canonical(); err != nil {
 		return nil, err
 	}
-	if !lowerHex(r.Reviewed, commitLength) || !lowerHex(r.Candidate, commitLength) ||
-		r.Candidate != r.Command.Pins.CodeRevision.Commit || !lowerHex(r.Source, digestLength) ||
-		!lowerHex(r.Recipe, digestLength) || !lowerHex(r.Reporter, digestLength) ||
-		!lowerHex(r.Selection, digestLength) || !lowerHex(r.Mapping, digestLength) ||
-		r.Request != r.Command.RequestSHA256 || !lowerHex(r.Transfer, digestLength) ||
-		!lowerHex(r.Occurrence, digestLength) || !lowerHex(r.Closure, digestLength) ||
-		r.Proof == 0 || r.Deployment == "" || len(r.Outputs) == 0 ||
-		!slices.Equal(r.Outputs, r.Command.Scope.Outputs.Paths) || !distinctLogicalPaths(r.Outputs) {
+	if !r.digestsCanonical() || !r.outputsCanonical() {
 		return nil, ErrApprovalStale
 	}
 	return encodeScope(r)
+}
+
+// digestsCanonical requires every commitment and identity of the projection to be
+// lower-case hex of its exact length, bound to the command's pinned revision and
+// request digest.
+func (r ReviewedScope) digestsCanonical() bool {
+	return lowerHex(r.Reviewed, commitLength) && lowerHex(r.Candidate, commitLength) &&
+		r.Candidate == r.Command.Pins.CodeRevision.Commit && lowerHex(r.Source, digestLength) &&
+		lowerHex(r.Recipe, digestLength) && lowerHex(r.Reporter, digestLength) &&
+		lowerHex(r.Selection, digestLength) && lowerHex(r.Mapping, digestLength) &&
+		r.Request == r.Command.RequestSHA256 && lowerHex(r.Transfer, digestLength) &&
+		lowerHex(r.Occurrence, digestLength) && lowerHex(r.Closure, digestLength)
+}
+
+// outputsCanonical requires a nonzero proof and a deployment, and approved outputs
+// that are distinct logical paths equal to the command's scope outputs.
+func (r ReviewedScope) outputsCanonical() bool {
+	return r.Proof != 0 && r.Deployment != "" && len(r.Outputs) != 0 &&
+		slices.Equal(r.Outputs, r.Command.Scope.Outputs.Paths) && distinctLogicalPaths(r.Outputs)
 }
 
 func distinctLogicalPaths(paths []string) bool {
@@ -149,7 +161,7 @@ func (s ReviewedScopeVerifier) Verify(ctx context.Context, data []byte) (Verifie
 	if err != nil {
 		return VerifiedReviewedScope{}, err
 	}
-	if _, err := s.Scope.Verify(ctx, scope.Command); err != nil {
+	if _, err = s.Scope.Verify(ctx, scope.Command); err != nil {
 		return VerifiedReviewedScope{}, err
 	}
 	key := fleettransport.Key{
