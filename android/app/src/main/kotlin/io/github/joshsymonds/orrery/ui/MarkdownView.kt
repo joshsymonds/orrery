@@ -186,6 +186,7 @@ private fun CopyButton(text: String, label: String, modifier: Modifier = Modifie
 @Composable
 private fun CodeBlock(block: MdBlock.Code, live: Boolean) {
     val diagram = block.language.equals("mermaid", ignoreCase = true)
+    val math = block.language.lowercase() in setOf("math", "latex", "tex")
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -204,10 +205,10 @@ private fun CodeBlock(block: MdBlock.Code, live: Boolean) {
                     maxLines = 1,
                 )
             }
-            CopyButton(block.code, if (diagram) "Copy diagram" else "Copy code")
+            CopyButton(block.code, if (diagram) "Copy diagram" else if (math) "Copy equation" else "Copy code")
         }
-        if (diagram && !live && block.drawn.spanStyles.isEmpty()) {
-            Diagram(block.code) { CodeSource(block) }
+        if ((diagram || math) && !live && block.drawn.spanStyles.isEmpty()) {
+            Diagram(block.code, math = math) { CodeSource(block) }
         } else {
             CodeSource(block)
         }

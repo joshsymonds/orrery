@@ -41,7 +41,10 @@ import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens as T
 import io.github.joshsymonds.orrery.ui.theme.animationsOn
 import io.github.joshsymonds.orrery.ui.theme.pulseSpec
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
@@ -63,6 +66,25 @@ internal fun Workspace(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val live = LocalLiveStreams.current
     LaunchedEffect(book, target) { book.select(target) }
+    val currentNavigate by rememberUpdatedState(navigate)
+    val currentTarget by rememberUpdatedState(target)
+    LaunchedEffect(book, client, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                val sent = book.projection()
+                val request = book.request(sent)
+                try {
+                    val reply = withContext(Dispatchers.IO) { client.syncTabs(request) }
+                    val previous = book.selected
+                    book.receive(sent, reply)
+                    if (previous == currentTarget && previous != book.selected) currentNavigate(book.selected)
+                } catch (_: IOException) {
+                    // The local layout and checkpoint survive disconnection.
+                }
+                withTimeoutOrNull(2_000L) { book.edits.receive() }
+            }
+        }
+    }
     LaunchedEffect(book, target != null, lifecycle, live) {
         if (target == null || live == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -80,7 +102,7 @@ internal fun Workspace(
     val density = LocalDensity.current
     val overlay = remember(target) { mutableStateOf(false) }
     val collapsed = WindowInsets.ime.getBottom(density) > 0 || overlay.value
-    val active = target?.let { book.tabs.find { tab -> tab.target == it } ?: OpenTab(it, 0) }
+    val active = target?.let { book.active?.takeIf { tab -> tab.target == it } ?: OpenTab(it, 0) }
     CompositionLocalProvider(
         LocalDensity provides Density(density.density, density.fontScale * book.scale),
         LocalWorkspace provides book,
@@ -114,16 +136,23 @@ internal fun WorkspaceBar(
     var drawer by remember(book) { mutableStateOf<Drawer?>(null) }
     val tabs = book.tabs
     val waiting = remember(book.rows) { book.rows?.pendingConversations().orEmpty() }
+    val byTarget = remember(book.rows) { book.rows?.panes.orEmpty().associateBy { it.destination } }
     val waitingKeys = waiting.mapTo(mutableSetOf()) { it.destination }
     val go: (Destination?) -> Unit = {
         drawer = null
         navigate(it)
     }
-    val close: (Destination) -> Unit = {
+    val pick: (OpenTab) -> Unit = { tab ->
+        book.choose(tab)
+        go(book.selected)
+    }
+    val close: (OpenTab) -> Unit = {
+        val wasActive = it.id == book.selectedId
         book.close(it)
-        if (it == active) navigate(book.selected)
+        if (wasActive) navigate(book.selected)
         if (book.tabs.isEmpty()) drawer = null
     }
+    val latestPick by rememberUpdatedState(pick)
     val latestGo by rememberUpdatedState(go)
     BoxWithConstraints(Modifier.fillMaxWidth().background(T.Surface.side).testTag("workspace-bar")) {
         val wide = maxWidth >= T.Layout.breakpointPhone
@@ -134,9 +163,11 @@ internal fun WorkspaceBar(
                 onDragStart = { distance = 0f },
                 onHorizontalDrag = { change, dx -> change.consume(); distance += dx },
                 onDragEnd = {
-                    val pages = listOf(null) + tabs.map { it.target }
-                    val next = pages.indexOf(active) + if (distance < 0) 1 else -1
-                    if (kotlin.math.abs(distance) >= T.Size.controlTouch.toPx() && next in pages.indices) latestGo(pages[next])
+                    val next = tabs.indexOfFirst { it.id == book.selectedId } + if (distance < 0) 1 else -1
+                    if (kotlin.math.abs(distance) >= T.Size.controlTouch.toPx()) {
+                        if (next == -1) latestGo(null)
+                        else tabs.getOrNull(next)?.let(latestPick)
+                    }
                 },
             )
         }
@@ -148,7 +179,7 @@ internal fun WorkspaceBar(
             }
             if (wide) {
                 val list = rememberLazyListState()
-                val index = tabs.indexOfFirst { it.target == active }
+                val index = tabs.indexOfFirst { it.id == book.selectedId }
                 LaunchedEffect(index, tabs.size) {
                     if (index >= 0 && list.layoutInfo.visibleItemsInfo.none {
                         it.index == index && it.offset >= 0 && it.offset + it.size <= list.layoutInfo.viewportEndOffset
@@ -158,8 +189,10 @@ internal fun WorkspaceBar(
                     val visible = minOf(tabs.size, (maxWidth / (T.Layout.meterCell + T.Space.twelve)).toInt()).coerceAtLeast(1)
                     val width = ((maxWidth + T.Space.eight) / visible - T.Space.eight).coerceAtMost((T.Layout.meterCell * 1.5f))
                     LazyRow(Modifier.fillMaxWidth(), state = list, horizontalArrangement = Arrangement.spacedBy(T.Space.eight)) {
-                        items(tabs, key = { it.target.key }) { tab ->
-                            TabLine(tab, tab.target == active, tab.target in waitingKeys, go, close, Modifier.width(width))
+                        items(tabs, key = { it.id }) { tab ->
+                            val targets = tab.targets(book.rows)
+                            TabLine(tab, tab.id == book.selectedId, targets.any { it in waitingKeys },
+                                targets.mapNotNull(byTarget::get), pick, close, Modifier.width(width))
                         }
                     }
                 }
@@ -195,8 +228,16 @@ internal fun WorkspaceBar(
                             QuestionLine(pane, tabs.find { it.target == pane.destination }?.color, go)
                         }
                     } else {
-                        items(tabs, key = { it.target.key }) { tab ->
-                            TabLine(tab, tab.target == active, tab.target in waitingKeys, go, close, Modifier.fillMaxWidth())
+                        items(tabs, key = { it.id }) { tab ->
+                            val targets = tab.targets(book.rows)
+                            TabLine(tab, tab.id == book.selectedId, targets.any { it in waitingKeys },
+                                targets.mapNotNull(byTarget::get), pick, close, Modifier.fillMaxWidth())
+                            targets.filter { it != tab.target }.forEach { side ->
+                                TextButton(onClick = {
+                                    book.choose(tab, side)
+                                    go(book.selected)
+                                }) { Text("↳ " + (byTarget[side]?.label ?: "Other side of split")) }
+                            }
                         }
                     }
                     item { TextButton(onClick = { drawer = null; newTab() }) { Text("Open from Inbox") } }
@@ -229,14 +270,16 @@ private fun QuestionLine(pane: Pane, color: Color?, go: (Destination?) -> Unit) 
 }
 
 @Composable
-private fun TabLine(tab: OpenTab, current: Boolean, waiting: Boolean, go: (Destination?) -> Unit,
-                    close: (Destination) -> Unit, modifier: Modifier) {
+private fun TabLine(tab: OpenTab, current: Boolean, waiting: Boolean, panes: List<Pane>, go: (OpenTab) -> Unit,
+                    close: (OpenTab) -> Unit, modifier: Modifier) {
+    val unread = panes.any { it.unread() }
+    val stopped = panes.any { it.ended || it.state in setOf("stopped", "failed", "interrupted", "idle", "done") }
     val shape = RoundedCornerShape(T.Radius.two)
     Row(modifier.clip(shape).background(if (current) tab.color.copy(alpha = .17f) else T.Surface.well)
         .then(if (current) Modifier.border(T.Size.hairline, tab.color, shape) else Modifier),
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).heightIn(min = T.Size.controlTouch).semantics { selected = current }
-            .clickable(role = Role.Tab) { go(tab.target) }.padding(start = T.Space.twelve, top = T.Space.four, bottom = T.Space.four),
+            .clickable(role = Role.Tab) { go(tab) }.padding(start = T.Space.twelve, top = T.Space.four, bottom = T.Space.four),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = T.Space.four)) {
                 Text(tab.title, color = tab.color, style = T.Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -244,9 +287,21 @@ private fun TabLine(tab: OpenTab, current: Boolean, waiting: Boolean, go: (Desti
                 if (tab.directory.isNotBlank()) Text(lastPathElement(tab.directory), color = T.Ink.two,
                     style = T.Type.code, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (waiting) Pulse()
+            when {
+                waiting -> Pulse()
+                stopped || unread -> {
+                    val mark = if (stopped) RoundedCornerShape(T.Radius.one) else CircleShape
+                    val status = listOfNotNull("Stopped".takeIf { stopped }, "Unread activity".takeIf { unread })
+                        .joinToString(" · ")
+                    Box(Modifier.size(T.Space.twelve).semantics { contentDescription = status }.then(
+                        if (unread) Modifier.background(T.Role.ref, mark)
+                        else Modifier.border(T.Size.hairline, T.Ink.two, mark),
+                    ))
+                }
+            }
         }
-        IconButton(Glyph.CLOSE, "Close tab ${tab.title}", { close(tab.target) })
+        if (!tab.shared.pinned) IconButton(Glyph.CLOSE, "Close tab ${tab.title}", { close(tab) })
+        else Text("◆", color = tab.color, modifier = Modifier.padding(T.Space.twelve).semantics { contentDescription = "Pinned" })
     }
 }
 

@@ -1113,6 +1113,25 @@ test("PinnedScroll: a reader at its bottom stays at its bottom as items arrive a
     assert.equal(distanceFromBottom(container), 0, "a sending row that goes keeps the reader at its bottom");
   }));
 
+test("PinnedScroll: scrolling back within a few lines snaps, and a growing composer cannot release the lock", () => {
+  const newest = newestReports();
+  return withScrollingReader({ ...readerProps(heldItems(1, 20)), onNewest: newest.onNewest }, (container, _, layout) => {
+    const box = readerOf(container);
+    box.scrollTop -= 180;
+    box.dispatchEvent(new Event("scroll"));
+    assert.equal(distanceFromBottom(container), 180);
+    box.scrollTop += 110;
+    box.dispatchEvent(new Event("scroll"));
+    assert.equal(distanceFromBottom(container), 0);
+    layout.resizeBox(120);
+    box.scrollTop -= 10;
+    box.dispatchEvent(new Event("scroll"));
+    layout.report();
+    assert.equal(distanceFromBottom(container), 0);
+    assert.deepEqual(newest.reports, [true, false, true]);
+  });
+});
+
 test("PinnedScroll: a delayed scroll from following the end survives growth before resize delivery", () => {
   const newest = newestReports();
   return withScrollingReader({ ...readerProps(heldItems(1, 20)), onNewest: newest.onNewest }, async (container, rerender, layout) => {

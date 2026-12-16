@@ -162,6 +162,8 @@ var _ DeviceLookup = (*store.Reader)(nil)
 
 // Config holds the guard settings for New.
 type Config struct {
+	// TabDir stores the synced tab strips for admitted logins.
+	TabDir string
 	// Logins lists the Tailscale logins admitted by the guard, matched exactly.
 	Logins []string
 	// HostName is the controller's orrery name. Each pane call that names it is served by this controller's own panes,
@@ -320,10 +322,11 @@ func New(cfg Config) (http.Handler, error) {
 	if cfg.Web != nil {
 		mux.Handle("/", newPageHandler(cfg.Web))
 	}
+	tabsPath := mountTabs(mux, cfg)
 	connectPaths := []string{
 		imagePath, sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, panesPath,
 		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, pinsPath,
-		routesPath, blueprintsPath, projectsPath, fieldPath, devicesPath, inboxPath, deliveryPath, proofsPath,
+		routesPath, blueprintsPath, projectsPath, fieldPath, devicesPath, inboxPath, deliveryPath, proofsPath, tabsPath,
 	}
 	guard := deviceGuard{devices: cfg.Devices, logger: deviceLogger(cfg.Logger)}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -431,8 +434,12 @@ func newPageHandler(web fs.FS) http.Handler {
 			http.Error(w, "internal server error", http.StatusInternalServerError)
 			return
 		}
-		// Only the isolated Mermaid document can be framed by the reader. Its
+		// Only isolated diagrams and equations can be framed by the reader. The
 		// generated SVG needs inline styles, but no network data or app access.
+		if name == "math.html" {
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; "+
+				"style-src 'self' 'unsafe-inline'; font-src data:; frame-ancestors 'self'; sandbox allow-scripts")
+		}
 		if name == "diagram.html" {
 			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; "+
 				"style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox allow-scripts")

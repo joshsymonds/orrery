@@ -27,6 +27,7 @@ func pageFS() fstest.MapFS {
 	return fstest.MapFS{
 		"index.html":       {Data: []byte(syntheticIndex)},
 		"diagram.html":     {Data: []byte(syntheticIndex)},
+		"math.html":        {Data: []byte(syntheticIndex)},
 		"app.js":           {Data: []byte(syntheticApp)},
 		"assets/style.css": {Data: []byte("body{}")},
 	}
@@ -54,6 +55,9 @@ func newWebHandler(t *testing.T, web fs.FS) http.Handler {
 func assertPageHeaders(t *testing.T, path string, header http.Header) {
 	t.Helper()
 	want := pageCSP
+	if path == "/math.html" {
+		want = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src data:; frame-ancestors 'self'; sandbox allow-scripts"
+	}
 	if path == "/diagram.html" {
 		want = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox allow-scripts"
 	}
@@ -78,6 +82,7 @@ func TestPageServesIndexAndAssets(t *testing.T) {
 		contentType []string
 	}{
 		{"index at root", http.MethodGet, "/", syntheticIndex, []string{"text/html"}},
+		{"isolated equation", http.MethodGet, "/math.html", syntheticIndex, []string{"text/html"}},
 		{"isolated diagram", http.MethodGet, "/diagram.html", syntheticIndex, []string{"text/html"}},
 		{"index by name", http.MethodGet, "/index.html", syntheticIndex, []string{"text/html"}},
 		{"asset", http.MethodGet, "/app.js", syntheticApp, []string{"text/javascript", "application/javascript"}},

@@ -1,5 +1,6 @@
 package io.github.joshsymonds.orrery.ui
 
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -8,6 +9,11 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
 import io.github.joshsymonds.orrery.ui.theme.OrreryMono
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+
+internal const val MATH_TAG = "orrery.math"
+private val texNotation = Regex("""\\[a-zA-Z]+|\^|_\{""")
+private val inlineFormula = Regex("""\\\((.+?)\\\)|\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<!\s)\$(?![\d$])""")
+
 
 enum class ColumnAlign { Start, Center, End }
 
@@ -167,7 +173,38 @@ private class BlockParser(private val lines: List<String>, private val nesting: 
         out.add(Pending(MdBlock.Item(marker, parseInline(text.toString())), depth, isItem = true))
     }
 
+    // Treat a bare pair of brackets as math only on separate lines with
+    // TeX notation. Ordinary arrays, links and unterminated blocks stay prose.
+    private fun equation(start: Int): Pair<String, Int>? {
+        val first = lines[start].trim()
+        val open = when {
+            first.startsWith("\\[") -> "\\["
+            first.startsWith("$$") -> "$$"
+            first == "[" -> "["
+            else -> return null
+        }
+        val close = if (open == "\\[") "\\]" else if (open == "[") "]" else "$$"
+        val body = StringBuilder()
+        for (n in start until lines.size) {
+            val line = if (n == start) first.removePrefix(open) else lines[n].trim()
+            if (fenceOpening(line) != null) return null
+            if (line.endsWith(close) && (open != "[" || line == close)) {
+                val text = body.append(line.dropLast(close.length)).toString().trim()
+                if (text.isEmpty() || (open == "[" && !texNotation.containsMatchIn(text))) return null
+                return text to n + 1
+            }
+            body.appendLine(line)
+        }
+        return null
+    }
+
+
     private fun parseBlock(trimmed: String, indent: Int, depth: Int) {
+        equation(i)?.let { (tex, next) ->
+            out.add(Pending(MdBlock.Code("math", tex), depth, isItem = false))
+            i = next
+            return
+        }
         when {
             fenceOpening(trimmed) != null -> parseFence(trimmed, indent, depth)
             HEADING.matches(trimmed) -> {
@@ -189,7 +226,7 @@ private class BlockParser(private val lines: List<String>, private val nesting: 
     private fun isBlockStart(index: Int): Boolean {
         val line = lines[index]
         val trimmed = line.trimStart()
-        return itemMatch(line) != null ||
+        return itemMatch(line) != null || equation(index) != null ||
             fenceOpening(trimmed) != null ||
             HEADING.matches(trimmed) ||
             RULE.matches(trimmed.trimEnd()) ||
@@ -379,7 +416,8 @@ private class InlineParser(
         var i = start
         while (i < end) {
             i = when (s[i]) {
-                '\\' -> escape(i, end)
+                '\\' -> inlineMath(i, end) ?: escape(i, end)
+                '$' -> inlineMath(i, end) ?: run { builder.append('$'); i + 1 }
                 '`' -> codeSpan(i, end)
                 '*', '_', '~' -> emphasis(i, end, depth)
                 '!' -> if (i + 1 < end && s[i + 1] == '[') link(i + 1, end, depth, image = true) else {
@@ -396,6 +434,17 @@ private class InlineParser(
             }
         }
     }
+
+    private fun inlineMath(i: Int, end: Int): Int? {
+        val match = inlineFormula.matchAt(s, i) ?: return null
+        if (match.range.last >= end) return null
+        val tex = match.groupValues[1].ifEmpty { match.groupValues[2] }
+        val start = builder.length
+        builder.appendInlineContent("math-$start", match.value)
+        builder.addStringAnnotation(MATH_TAG, tex, start, builder.length)
+        return match.range.last + 1
+    }
+
 
     private fun escape(i: Int, end: Int): Int {
         val next = if (i + 1 < end) s[i + 1] else null

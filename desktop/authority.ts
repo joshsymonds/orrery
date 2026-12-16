@@ -24,6 +24,7 @@ export function allowedResource(service: string, input: string, type: string): b
   const url = new URL(input);
   if (url.origin !== service || url.username || url.password ||
       !["http:", "https:"].includes(url.protocol)) return false;
+  if (type === "subFrame") return !url.search && ["/diagram.html", "/math.html"].includes(url.pathname);
   if (type === "mainFrame") return url.pathname === "/" && !url.search;
   return ["script", "stylesheet", "image", "font", "xhr", "fetch"].includes(type);
 }

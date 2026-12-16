@@ -97,7 +97,7 @@ async function run() {
     const denied = d.statusCode === 401 || d.statusCode === 403;
     const cancel = redirect || (main && d.statusCode !== 200);
     if (main) {
-      headers["Content-Security-Policy"] = ["default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"];
+      headers["Content-Security-Policy"] = ["default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"];
       headers["Referrer-Policy"] = ["no-referrer"];
     }
     answer({ cancel, responseHeaders: headers });
@@ -206,6 +206,7 @@ async function run() {
     web.on("will-attach-webview", event => event.preventDefault());
     web.on("will-redirect", event => event.preventDefault());
     web.on("will-frame-navigate", event => {
+      if (!blocked && !event.isMainFrame && allowedResource(service, event.url, "subFrame")) return;
       if (!blocked && event.isMainFrame && event.url === web.getURL() &&
           allowedResource(service, event.url, "mainFrame")) return;
       event.preventDefault();

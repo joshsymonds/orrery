@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ToolWordsTest {
+    @Test fun codexCommandsUseTheShellLabelAndGlyph() {
+        for (name in listOf("commandExecution", "CommandExecution")) {
+            assertEquals("Shell", toolLabel(name))
+            assertEquals("shell", toolGlyphKindOf(name))
+            assertEquals(toolWords("Bash"), toolWords(name))
+        }
+    }
+
     @Test
     fun everyTableRowReadsInPlainWords() {
         val rows = listOf(

@@ -82,6 +82,12 @@ menu to start another window at Inbox. Saved tabs and drafts return on restart.
 The tab bar sits along the bottom of the window. A brighter fill, outline and
 thick top edge mark the selected tab, including when it’s pinned.
 
+Open the tab picker on Android with the same login and controller to see
+your conversation and Inbox tabs in order. Closing a tab on either device
+closes it on both, usually within two seconds. Each device remembers its
+own selection, reading position and drafts. Android lists a split once
+and lets you choose either conversation.
+
 Click **+** to open an Inbox tab. Conversations already open in this window
 use their tab color in Inbox. Select one to go straight to its pane, with
 its draft and reading position intact. The temporary Inbox goes away.
@@ -89,15 +95,17 @@ Pick any other conversation and the Inbox tab becomes its reader in place.
 Pin Inbox to keep it open, or middle-click a row to open a background copy.
 
 Archiving closes the conversation once the server confirms it. A split
-keeps the other conversation open. Closing the whole tab, even a pinned
-one, returns to the last tab you used or to Inbox if the window is empty.
+keeps the other conversation open. Archiving the last conversation in a
+tab closes even a pinned tab. To close a pinned tab manually, unpin it first.
 The **Recently closed** list keeps the closed tab and its draft.
 
 New tabs and duplicates use different colors until the window has used all
 six. The tab title and conversation header match the accent. Right-click
 a tab to change or clear its color, duplicate it, label it or pin it.
 
-A steady dot marks unread activity. When a conversation is waiting for you,
+A blue dot marks unread activity. A square means work has stopped.
+The square is blue and filled when there’s new activity to read and
+outlined once you’ve read it. When a conversation is waiting for you,
 its tab and the top edge of its pane glow slowly in peach. The glow stays
 steady with reduced motion. Putting off the conversation silences the glow.
 
@@ -130,7 +138,9 @@ Gnomon applies Kitty’s blur through niri to the desktop behind the window.
 **Set as default for new tabs** leaves existing tabs alone. **Use default**
 applies the saved choice to this pane. Duplicate tabs copy their source.
 
-Ctrl+Tab moves forward and Ctrl+Shift+Tab moves back in tab order.
+Ctrl+T opens a new Inbox tab, Ctrl+W closes the selected tab and
+Ctrl+Shift+T reopens the last tab you closed. Meta also works for these
+three shortcuts. Ctrl+Tab moves forward and Ctrl+Shift+Tab moves back in tab order.
 Meta+Shift+] and Meta+Shift+[ do the same. On Gnomon, keyd translates
 the Command keys to those Control shortcuts. Escape interrupts the active
 turn from its composer.
@@ -140,6 +150,14 @@ overlap, even while typing a reply. Scroll up to see **Jump to latest**
 above the composer. Click it or press End to follow new messages again.
 At the bottom, End keeps its normal text editing behavior. These controls
 also work in the browser and on Android with a physical keyboard.
+
+Scrolling back to within a few lines of the bottom resumes following.
+The latest message stays in view as the composer grows.
+
+Use `mermaid` code fences for diagrams. Write LaTeX math inline with
+`$…$` or `\(…\)`, or on its own with `$$…$$`, `\[…\]` or a
+`math`, `tex` or `latex` code fence. The reader renders equations locally
+with KaTeX. Unsupported expressions and invalid diagrams show their source.
 
 Open the **⋯** menu at the right of the tab bar and use **Text size** to
 adjust the reading size from 14 to 24 px. Click the number to reset to 18 px.

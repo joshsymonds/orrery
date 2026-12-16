@@ -1237,6 +1237,30 @@ class ConversationViewTest {
     }
 
     @Test
+    fun approachingTheEndSnapsAndAFollowingReaderSurvivesComposerGrowth() {
+        val height = mutableStateOf(480.dp)
+        val entries = replies(1, 40)
+        composeRule.setContent {
+            MaterialTheme {
+                list = rememberLazyListState()
+                scope = rememberCoroutineScope()
+                Box(Modifier.height(height.value)) {
+                    ConversationView(entries = entries, listState = list)
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        scrollListBy(-240f)
+        assertTrue(list.canScrollForward)
+        scrollListBy(165f)
+        assertFalse(list.canScrollForward)
+        composeRule.runOnIdle { height.value = 160.dp }
+        composeRule.waitForIdle()
+        assertFalse(list.canScrollForward)
+        composeRule.onAllNodesWithText("Jump to latest").assertCountEquals(0)
+    }
+
+    @Test
     fun aRowIsReadAtOneSecondOnScreenAndNotBefore() {
         val entries = mutableStateOf(listOf<ConvoEntry>(ConvoEntry.Reply("synthetic dwell reply", 500L)))
         val reads = mutableListOf<Long>()

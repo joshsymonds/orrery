@@ -204,7 +204,7 @@ private fun RunningReport(thing: RunningThing, now: Long) {
             val tool = thing.doing.substringBefore(' ')
             val rest = thing.doing.substringAfter(' ', "")
             Text(
-                tool,
+                toolLabel(tool),
                 style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
                 color = OrreryTokens.Ink.two,
             )

@@ -10,6 +10,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MarkdownTest {
+    @Test fun displayedAndInlineMathKeepTexSourceAndRespectCode() {
+        val tex = """d^2 = \min_{\theta,\phi} \left| \Sigma^{-1/2} \right|^2"""
+        for (source in listOf("[\n$tex\n]", "\\[$tex\\]", "$$\n$tex\n$$")) {
+            val blocks = parseMarkdown("Example\n$source\nNext")
+            assertEquals(MdBlock.Code("math", tex), blocks[1])
+        }
+        val plain = parseMarkdown("[\n1, 2\n]").single()
+        assertTrue(plain is MdBlock.Paragraph)
+        assertEquals(MdBlock.Code("txt", "[\n$tex\n]"), parseMarkdown("~~~txt\n[\n$tex\n]\n~~~").single())
+        val text = parseInline("Use \\(x_1\\) and \$y^2\$ with $5 and $8")
+        assertEquals(listOf("x_1", "y^2"), text.getStringAnnotations(MATH_TAG, 0, text.length).map { it.item })
+        val code = parseInline("`\$y^2\$`")
+        assertTrue(code.getStringAnnotations(MATH_TAG, 0, code.length).isEmpty())
+    }
+
     @Test
     fun inlineMarkupIsRemovedAndStyled() {
         val text = parseInline("run `make it` then **stop** and *rest* ~~not~~ here")

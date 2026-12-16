@@ -217,7 +217,7 @@ internal fun waitingLine(pane: Pane): String = when {
 private fun workingLine(pane: Pane, now: Long): String {
     val tool = pane.currentTool()
     if (tool == null || tool.name.isEmpty()) return lastWords(pane)
-    val call = listOf(tool.name.substringAfterLast("__"), tool.input).filter { it.isNotEmpty() }.joinToString(" ")
+    val call = listOf(toolLabel(tool.name.substringAfterLast("__")), tool.input).filter { it.isNotEmpty() }.joinToString(" ")
     val clock = if (tool.start > 0L) clockText((now - tool.start).coerceAtLeast(0L)) else ""
     return listOf(call, clock).filter { it.isNotEmpty() }.joinToString(" · ")
 }

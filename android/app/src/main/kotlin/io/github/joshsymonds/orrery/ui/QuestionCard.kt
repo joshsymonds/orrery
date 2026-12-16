@@ -53,6 +53,6 @@ internal fun parseQuestion(stored: String): ParsedQuestion {
     val input = json.optJSONObject("input")
     val detail = listOf("command", "file_path", "url")
         .firstNotNullOfOrNull { key -> input?.optString(key)?.takeIf { it.isNotEmpty() } }
-    val tool = json.optString("tool")
+    val tool = toolLabel(json.optString("tool"))
     return ParsedQuestion(if (detail == null) tool else "$tool: $detail", emptyList())
 }

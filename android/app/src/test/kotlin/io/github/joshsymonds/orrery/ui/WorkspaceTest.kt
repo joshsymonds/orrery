@@ -1,6 +1,7 @@
 package io.github.joshsymonds.orrery.ui
 
 import android.content.Context
+import io.github.joshsymonds.orrery.gen.orrery.v1.TabsSyncResponse
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.ui.test.*
@@ -38,6 +39,41 @@ class WorkspaceTest {
         select(first)
         select(second)
         select(first)
+    }
+
+    @Test fun desktopOrderCopiesAndCloseSurviveRestartWithoutSharingDrafts() {
+        val book = open()
+        book.draft(first).change("private draft")
+        val sent = book.projection()
+        val copy = sent.first().toBuilder().setId("copy").setLabel("Second reader").build()
+        val remote = listOf(sent.last(), copy, sent.first())
+        val reply = TabsSyncResponse.newBuilder().addAllTabs(remote).build()
+        book.receive(sent, reply)
+        assertEquals(remote, book.projection())
+        assertEquals("Second reader", book.tabs[1].title)
+        assertEquals(first, book.selected)
+        assertFalse(reply.toString().contains("private draft"))
+        book.close(book.tabs[1])
+        book.receive(remote, reply)
+        val restored = WorkspaceBook(context, "server")
+        assertEquals(sent.reversed(), restored.projection())
+        val request = restored.request(restored.projection())
+        assertEquals(remote, request.beforeList)
+        assertEquals(sent.reversed(), request.afterList)
+        assertEquals("private draft", restored.draft(first).text)
+        restored.receive(restored.projection(), reply.toBuilder().clearTabs().addTabs(sent.last()).build())
+        assertEquals(second, restored.selected)
+    }
+
+    @Test fun tabIndicatorsSeparateNewActivityStoppedAndWaiting() {
+        val book = open()
+        book.refresh(rows(conversation("one", "Review").copy(newestReply = 3L), conversation("two", "Release", true)))
+        rule.setContent { OrreryTheme { WorkspaceBar(book, book.selected, book::select) } }
+        rule.onNodeWithContentDescription("Open tabs, 2").performClick()
+        rule.onNodeWithContentDescription("Stopped · Unread activity", useUnmergedTree = true).assertExists()
+        rule.onAllNodesWithContentDescription("Waiting for you", useUnmergedTree = true).assertCountEquals(2)
+        rule.runOnIdle { book.refresh(rows(conversation("one", "Review").copy(state = "working", newestReply = 3L))) }
+        rule.onNodeWithContentDescription("Unread activity", useUnmergedTree = true).assertExists()
     }
 
     @Test fun restartRestoresOpenOrderSelectionColorDraftAndAnchorPerController() {

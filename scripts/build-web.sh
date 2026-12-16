@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Assemble the page, including the separate Mermaid document and the pinned
-# renderer from the Nix environment. Only a diagram loads the renderer.
-# Hash the entry script (with an empty build) and the diagram code together.
+# Assemble the page and its isolated Mermaid and KaTeX documents.
+# Hash the entry script (with an empty build) and both renderers together.
 # Host.Status reports build.txt so an older page can detect the change.
 set -euo pipefail
 
@@ -23,6 +22,6 @@ bundle() {
         "--loader:.ttf=file" "--asset-names=[name]" --log-level=warning "--define:ORRERY_PAGE_BUILD=\"$1\""
 }
 bundle ""
-build=$(cat "$out"/main.js "$out"/diagram.{html,js} "$out"/mermaid.min.js | sha256sum | cut -d' ' -f1)
+build=$(cat "$out"/main.js "$out"/diagram.{html,js} "$out"/mermaid.min.js "$out"/math.{html,js} "$out"/katex.min.{js,css} | sha256sum | cut -d' ' -f1)
 bundle "$build"
 printf '%s\n' "$build" >"$out/build.txt"
