@@ -47,9 +47,9 @@ func TestFixedSourceFollowsPublications(t *testing.T) {
 func TestStopFleetDiscoveryEndsPassAndWaits(t *testing.T) {
 	live := newControllerLive(ControllerServices{})
 	ctx, cancel := context.WithCancel(t.Context())
-	go live.discover(ctx, func(call context.Context) (ControllerServices, error) {
+	go live.discover(ctx, func(call context.Context, _ func(ControllerServices)) error {
 		<-call.Done()
-		return ControllerServices{}, call.Err()
+		return call.Err()
 	})
 	h := &sessionHost{fixedServices: live.load(), fixedStop: cancel}
 

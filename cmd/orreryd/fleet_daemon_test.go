@@ -204,9 +204,9 @@ func TestActivateFleetFailureEndsDiscovery(t *testing.T) {
 	var live *controllerLive
 	open := func(ctx context.Context, _ ControllerState, _ ProductionConnections) (ControllerServices, error) {
 		live = newControllerLive(ControllerServices{})
-		go live.discover(ctx, func(call context.Context) (ControllerServices, error) {
+		go live.discover(ctx, func(call context.Context, _ func(ControllerServices)) error {
 			<-call.Done()
-			return ControllerServices{}, call.Err()
+			return call.Err()
 		})
 		return live.load(), nil
 	}
