@@ -215,6 +215,38 @@ func (r *ScopeRuntime) Start(
 	if err != nil {
 		return err
 	}
+	return r.start(ctx, scope, installed, spec, streams, nil)
+}
+
+// StartReviewed launches the approved reviewed reporter. Its request is the
+// binding's recipe on stdin, its result is the private attempt.Result sink on
+// stdout, and only diagnostics reach streams.Stderr. Public stdout must be nil.
+func (r *ScopeRuntime) StartReviewed(
+	ctx context.Context,
+	scope Scope,
+	installed Installed,
+	env Environment,
+	streams Streams,
+	attempt reviewedAttempt,
+) error {
+	if !proto.Equal(scope.Fence, installed.Workspace.Plan.Fence) || streams.Stdout != nil || streams.Stderr == nil {
+		return errScope
+	}
+	spec, err := reviewedCommand(ctx, installed, env, scope.Fence, attempt)
+	if err != nil {
+		return err
+	}
+	return r.start(ctx, scope, installed, spec, streams, &attempt)
+}
+
+func (r *ScopeRuntime) start(
+	ctx context.Context,
+	scope Scope,
+	installed Installed,
+	spec sandboxCommand,
+	streams Streams,
+	reviewed *reviewedAttempt,
+) error {
 	return withScope(scope, func(record *scopeRecord) error {
 		if record.State != ScopeNotStarted || record.Prevented || ctx.Err() != nil {
 			return errScope
@@ -237,7 +269,7 @@ func (r *ScopeRuntime) Start(
 		}
 		// Only the supervisor can stop an accepted launch. Client lifetimes
 		// have no bearing on the service or on either stream.
-		launchErr := r.launch(context.WithoutCancel(ctx), record, group, spec, streams)
+		launchErr := r.launch(context.WithoutCancel(ctx), record, group, spec, streams, reviewed)
 		if launchErr != nil {
 			record.State, record.Empty, record.Prevented = ScopeNotStarted, true, true
 			return errors.Join(launchErr, record.finish(group), group.close())
@@ -252,6 +284,7 @@ func (r *ScopeRuntime) launch(
 	group processGroup,
 	spec sandboxCommand,
 	streams Streams,
+	reviewed *reviewedAttempt,
 ) error {
 	cmd := &exec.Cmd{Path: spec.program, Args: append([]string{spec.program}, spec.args...)}
 	cmd.Dir, cmd.Env = "/", []string{}
@@ -267,24 +300,61 @@ func (r *ScopeRuntime) launch(
 	}
 	defer diagW.Close()
 	cmd.Stdout, cmd.Stderr = outW, diagW
+	// Reviewed stdin is a pipe written by the supervisor, never a path the
+	// reporter could replace. Only the child holds the read end after launch.
+	var feed *os.File
+	feedDone := make(chan error, 1)
+	if reviewed != nil {
+		read, write, pipeErr := os.Pipe()
+		if pipeErr != nil {
+			return errors.Join(pipeErr, out.Close(), diag.Close())
+		}
+		defer read.Close()
+		cmd.Stdin, feed = read, write
+	}
 	owner, err := record.holdStreams()
 	if err != nil {
-		return errors.Join(err, out.Close(), diag.Close())
+		return errors.Join(err, out.Close(), diag.Close(), closeFile(feed))
 	}
 	status, err := startIsolated(cmd)
 	if err != nil {
-		return errors.Join(err, out.Close(), diag.Close(), owner.Close())
+		return errors.Join(err, out.Close(), diag.Close(), owner.Close(), closeFile(feed))
+	}
+	stdout := streams.Stdout
+	if reviewed != nil {
+		stdout = reviewed.Result
+		go func() { feedDone <- feedRecipe(feed, reviewed.Binding.Request.Recipe) }()
+	} else {
+		close(feedDone)
 	}
 	job := &flight{done: make(chan struct{})}
 	r.active.Store(record.ID, job)
 	drained := make(chan error, 2)
-	go drainPipe(out, streams.Stdout, drained)
+	go drainPipe(out, stdout, drained)
 	go drainPipe(diag, streams.Stderr, drained)
 	go func() {
-		job.err = errors.Join(r.supervise(ctx, record, group, cmd, drained, streams, status), owner.Close())
+		// Supervise first: a reporter that never reads stdin must still be stopped.
+		job.err = errors.Join(r.supervise(ctx, record, group, cmd, drained, streams, status), owner.Close(), <-feedDone)
 		close(job.done)
 		r.active.Delete(record.ID)
 	}()
+	return nil
+}
+
+// feedRecipe writes the whole request and closes the pipe so the reporter sees
+// EOF. A reporter that exits early fails the write, which fails the attempt.
+func feedRecipe(pipe *os.File, recipe []byte) error {
+	_, err := pipe.Write(recipe)
+	return errors.Join(err, pipe.Close())
+}
+
+func closeFile(file *os.File) error {
+	if file == nil {
+		return nil
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("close pipe: %w", err)
+	}
 	return nil
 }
 
