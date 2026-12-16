@@ -27,6 +27,21 @@ type PremeasureIdentity struct {
 	Name            string
 }
 
+// premeasureFields lists the identity's members in their canonical order.
+func premeasureFields(id *PremeasureIdentity) []jsonField {
+	return []jsonField{
+		{"Slot", &id.Slot}, {"Class", &id.Class}, {"Launcher", &id.Launcher},
+		{"JournalRevision", &id.JournalRevision}, {"Generation", &id.Generation},
+		{"LaunchOperation", &id.LaunchOperation}, {"Region", &id.Region},
+		{"Instance", &id.Instance}, {"Name", &id.Name},
+	}
+}
+
+// canonicalJSON is the identity's canonical encoding, the bytes a request carries.
+func (id PremeasureIdentity) canonicalJSON() ([]byte, error) {
+	return canonicalObject(premeasureFields(&id))
+}
+
 // Valid checks the identity's shape. It does not consult the journal or the
 // provider; the journal-validation seam refuses a shape-valid identity that
 // names another generation.

@@ -249,6 +249,16 @@ func newGateCourse(ctx context.Context, pools PoolCommands, req grants.Request, 
 		course.pools = course.ingress.Background
 		return course
 	}
+	// Resolve reopened the selector for this occurrence. That reopened selector is the authority the course carries to its
+	// managed checkpoint, the invocation the transport runs and the physical check's managed return. The incoming selector
+	// is never authority: when Resolve reopened none, the course keeps the incoming one, which is refused as unreopened.
+	if err == nil && source.reviewed != nil {
+		inv.reviewed = source.reviewed
+		course.run.reviewed = source.reviewed
+		if check := course.run.work.proof; check != nil {
+			check.spec.reviewed = source.reviewed
+		}
+	}
 	if !source.Arrived.IsZero() {
 		inv.Arrived = source.Arrived
 	}
