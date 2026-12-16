@@ -168,6 +168,7 @@ func newBaselineFixture(t *testing.T, setup baselineSetup) *baselineFixture {
 	}
 	runs := enginehost.NewProofCoordinator(p.st, p.host.captures, p.check, placement, placement)
 	runs.Services.Executor = placement
+	p.host.proofRuns = runs
 	p.driver = enginehost.ProofStageDriver{StageService: placement, Runs: runs}
 	p.StageDecisions, p.StageScheduling = p.driver, p.driver
 	f := &baselineBuild{st: p.st}
@@ -341,11 +342,20 @@ func missingBaseline(t *testing.T, moved bool) {
 // and check the new generation still binds the reviewed writer gate.
 func (b *baselineFixture) resumeWriter(t *testing.T, turn int64, before store.ChangeTask) {
 	t.Helper()
-	ctx := t.Context()
-	plan := store.PlannerTurnResult{
-		Outcome: "Implement the missing behavior and prove it against the pre-fix base",
-		Actions: []store.EpicActionInput{{Kind: store.ActionSendBack, Task: before.Seq, Reason: baselineGap}},
+	b.takeAction(t, turn, store.EpicActionInput{Kind: store.ActionSendBack, Task: before.Seq, Reason: baselineGap})
+	after := b.pass(t)
+	gate := b.build.gate
+	if after.Build.Stage != build.StageImplement || after.Generation <= before.Generation ||
+		len(b.build.steps) != 1 || gate == nil || gate.Gate != before.Gate || gate.Generation != after.Generation ||
+		!evidence.Current(before.Evidence, after.Evidence) || after.ProofRed() != nil {
+		t.Fatalf("expected one writer with unchanged evidence and a fresh gate, got %+v, gate %+v", after.Build, gate)
 	}
+}
+
+func (b *baselineFixture) takeAction(t *testing.T, turn int64, action store.EpicActionInput) {
+	t.Helper()
+	ctx := t.Context()
+	plan := store.PlannerTurnResult{Outcome: action.Reason, Actions: []store.EpicActionInput{action}}
 	if err := b.st.CompleteTurn(ctx, b.change, turn, plan, routingNow()); err != nil {
 		t.Fatal(err)
 	}
@@ -356,11 +366,42 @@ func (b *baselineFixture) resumeWriter(t *testing.T, turn int64, before store.Ch
 	if _, err = b.st.CarryOutAction(ctx, actions[0], routingNow()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A planner can also revise the capture. Only the proposed item may run red
+// while the previously applied version still governs the task.
+func TestProductionTaskBaselineCheckingVersion(t *testing.T) {
+	ctx := t.Context()
+	b := newBaselineFixture(t, baselineSetup{moveBase: true})
+	before := b.pass(t)
+	b.finishCapture(t, b.build.starts[0])
+	if err := b.st.KickEpic(ctx, b.change, "revise the proof", store.Maker{By: store.MakerOwner}, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	turn, err := b.st.ClaimTurn(ctx, b.change, routingNow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := before.Evidence
+	item.Conclusion = "The named test runs and confirms the new behavior"
+	b.takeAction(t, turn.Seq, store.EpicActionInput{
+		Kind: store.ActionChangeApproach, Task: before.Seq, Reason: baselineGap,
+		Deliverable: before.Deliverable, Item: item,
+	})
+	checking := b.pass(t)
+	version, ok := checking.Checking()
+	if !ok || checking.Build.Stage != build.StageRed || checking.Version != before.Version || len(b.build.steps) != 0 {
+		t.Fatalf("expected pending red before writer: %+v", checking.Build)
+	}
+	if len(b.build.starts) != 2 {
+		t.Fatalf("checking version %d never started its baseline, starts %v", version.Version, b.build.starts)
+	}
+	id := b.build.starts[1]
+	b.finishCapture(t, id)
 	after := b.pass(t)
-	gate := b.build.gate
-	if after.Build.Stage != build.StageImplement || after.Generation <= before.Generation ||
-		len(b.build.steps) != 1 || gate == nil || gate.Gate != before.Gate || gate.Generation != after.Generation ||
-		!evidence.Current(before.Evidence, after.Evidence) || after.ProofRed() != nil {
-		t.Fatalf("expected one writer with unchanged evidence and a fresh gate, got %+v, gate %+v", after.Build, gate)
+	if after.Version != version.Version || after.Build.RedRun != id || after.Build.Stage != build.StageImplement ||
+		!evidence.Current(after.Evidence, item) || len(b.build.steps) != 1 || b.build.gate == nil ||
+		b.build.gate.Version != version.Version {
+		t.Fatalf("expected revised proof and writer, got version %d build %+v", after.Version, after.Build)
 	}
 }
