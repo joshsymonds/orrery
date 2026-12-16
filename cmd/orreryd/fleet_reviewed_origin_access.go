@@ -33,6 +33,9 @@ type reviewedReopen func(
 // deployment at use, the approved original stored under that deployment, the trusted work binding and the saved job.
 // It never reads a transfer manifest or journal, so nothing it decides depends on a later stage.
 type reviewedOrigin struct {
+	// live, when set, resolves the origin of the generation current now. authorize calls it once per dispatch, so every
+	// read of that dispatch comes from one generation. A nil result means that generation has no occurrence store.
+	live func() *reviewedOrigin
 	// deployment is the full DeploymentID at use, refused unless its policy is the accepted one.
 	deployment func(context.Context) (fi.DeploymentID, error)
 	// approved reads the saved original and its verified history under the deployment.
@@ -59,6 +62,11 @@ func (r *reviewedOrigin) authorize(
 	id := grant.Request.GetRequestId()
 	if r == nil || id == "" {
 		return access, nil
+	}
+	if r.live != nil {
+		if r = r.live(); r == nil {
+			return access, nil
+		}
 	}
 	deployment, err := r.deployment(ctx)
 	if err != nil {
@@ -140,9 +148,20 @@ func reviewedJSON(data []byte) bool {
 	return json.Unmarshal(data, &probe) == nil && len(probe.Identity) > 0
 }
 
-// verifiedReviewedOrigin wires the production origin of the installed services. It is nil when no occurrence store is
-// wired, and then reviewed dispatch finds no permission and refuses.
+// verifiedReviewedOrigin wires the production origin of the installed services. The occurrence store is read from the
+// generation current at each dispatch, not from the one Configure saw: a cold start has none until a verified generation
+// is published. It is nil only when no builder is wired, and then reviewed dispatch finds no permission and refuses.
 func (s InstalledServices) verifiedReviewedOrigin(source ft.BindingBuilder) *reviewedOrigin {
+	if source == nil {
+		return nil
+	}
+	return &reviewedOrigin{
+		live: func() *reviewedOrigin { return s.generation().reviewedOriginOf(source) },
+	}
+}
+
+// reviewedOriginOf is the origin of this generation. It is nil when the generation has no occurrence store.
+func (s InstalledServices) reviewedOriginOf(source ft.BindingBuilder) *reviewedOrigin {
 	jobs := s.Work.jobs
 	if jobs == nil || source == nil {
 		return nil
