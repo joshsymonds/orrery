@@ -181,9 +181,10 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 	// The reviewed source is late-bound: its callbacks ask the composer installed after startup. Work reads it per use and
 	// refuses until it is installed, and the adapters keep ports that delegate once it is.
 	cfg.Reviewed = s.reviewed.ports(in.origins)
+	origin := s.verifiedReviewedOrigin(in.source)
 	cfg.Factories = enginehost.FleetFactories{
 		Provider:  in.capacity.Provider,
-		Inventory: serviceInventory(s.Keeper, in.lookup, in.source),
+		Inventory: verifiedServiceInventory(s.Keeper, in.lookup, origin, in.source),
 		Work: enginehost.FleetWorkFactoryReviewed(
 			func() enginehost.ReviewedPorts { return s.reviewed.readyPorts(in.origins) }, in.origins, in.source,
 		),
