@@ -1,4 +1,5 @@
 import { isShell, toolName, toolSummary } from "./shell";
+import { activityNote } from "./activity";
 import { Component, createContext, createElement, Fragment, type ComponentChildren, type JSX } from "preact";
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 
@@ -19,7 +20,7 @@ import { EventRing, epicEventOf, StepCard, stepEventOf } from "./eventring";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
 import type { EpicStep } from "./gen/orrery/v1/epics_pb";
 import type { ConversationItem, EngineText } from "./gen/orrery/v1/orrery_pb";
-import { EngineFold, NoticeLine, type RunCall, sameCalls, ThinkingLine, ToolLine, ToolRun, useReveal } from "./lines";
+import { EngineFold, NoticeLine, readerNowContext, type RunCall, sameCalls, ThinkingLine, ToolLine, ToolRun, useReveal } from "./lines";
 import { type QuestionAnswer, QuestionThread } from "./questionthread";
 import { imageContext } from "./markdown";
 import { Reply } from "./reply";
@@ -81,10 +82,6 @@ const designCallsContext = createContext<DesignCalls | null>(null);
 export function useDesignCalls(): DesignCalls | null {
   return useContext(designCallsContext);
 }
-
-// readerNowContext holds the reader's now, in unix seconds, for the few lines that read a clock: a design step's running
-// clock on the line of the call that started it. Only those lines draw again as now moves; the rows around them do not.
-const readerNowContext = createContext<number | undefined>(undefined);
 
 // StepClock draws the running clock of the step a design's tool call started (round 8, section 4: "design_steelman
 // discovery · 3:12"): the step its result names, found in its design's record, timed from its start to the reader's now.
@@ -172,6 +169,8 @@ export function Reader({
   conversation,
   seenAt,
   open,
+  detailed = false,
+  working,
   asking = false,
   ask = null,
   answered,
@@ -194,6 +193,8 @@ export function Reader({
   seenAt: number;
   now?: number; // unix seconds: the day a leading day rule is judged against; no now draws no leading day rule
   open: boolean;
+  detailed?: boolean;
+  working?: boolean;
   asking?: boolean; // whether an open question is drawn after the items, which ends the calls still running
   ask?: ComponentChildren; // the question's Ask, drawn after the items
   answered?: { after: string | null; line: ComponentChildren }; // the answered line, and the key of the item it follows
@@ -225,7 +226,7 @@ export function Reader({
     () =>
       conversationItems === undefined
         ? -1
-        : conversationItems.findIndex((item) => item.kind !== "result" && Number(item.time) > seenAt),
+        : conversationItems.findIndex((item) => item.kind !== "result" && item.kind !== "blocked" && Number(item.time) > seenAt),
     [conversationItems, seenAt],
   );
   // A contract line draws in place of its call row, so while the reader holds contract calls the call is never folded
@@ -234,10 +235,15 @@ export function Reader({
   // The answered line falls after the item its answer named, so a run of tool calls ends there. Without a line the index
   // is -1, which ends no run.
   const answeredAt = answered === undefined ? -1 : answeredIndexOf(answered.after, keys);
+  const status = conversation?.state?.session?.state || conversation?.state?.pane?.state;
+  const active = status ? status === "working" : working;
+  const replying = conversation?.unfinished.some(block => block.kind === "text" || block.kind === "thinking");
+  const waiting = asking || !!conversation?.state?.request || !!conversation?.state?.interrupting;
+  const callsEnded = waiting || active === false || !!replying || !visibleTurn(conversation);
+  const watching = active === true && !callsEnded;
   const groups = useMemo(
-    () =>
-      conversationItems === undefined ? [] : groupRows(conversationItems, newIndex, results, contracted, answeredAt),
-    [conversationItems, newIndex, results, contracted, answeredAt],
+    () => groupRows(conversationItems ?? [], newIndex, results, contracted, answeredAt, watching),
+    [conversationItems, newIndex, results, contracted, answeredAt, watching],
   );
   // The rows reach onToggleOpen through toggle, so the callback a row holds is the same function on every render, and a
   // caller's new callback does not make a row draw again. A row gets a toggle only when the caller passed one, since a
@@ -262,11 +268,19 @@ export function Reader({
   const focusItem = focus?.item ?? -1;
   const focusStart = focus?.start ?? -1;
   const currentAt = (index: number): number => (index === focusItem ? focusStart : -1);
-  // The position is read before this render changes the DOM, so it is where the reader sat before the new items. A size
-  // change the observer has not reported yet is not in that reading, so the observer follows it.
   const usesWindow = () => !desktop && !window.matchMedia(pagingQuery).matches;
   const scrollBox = () => root.current && (usesWindow() ? document.documentElement : root.current);
   const visible = !desktop || desktop.window.selected === desktop.tab.id;
+  // A scroll event from our own write can arrive after the next reply or reflow has
+  // moved the end, before ResizeObserver runs. Remember where the browser actually
+  // stopped so that the new gap alone cannot turn off following or save a false anchor.
+  const lastEnd = useRef<{ box: HTMLElement; top: number } | null>(null);
+  const scrollToEnd = (box: HTMLElement) => {
+    box.scrollTop = box.scrollHeight;
+    lastEnd.current = { box, top: box.scrollTop };
+  };
+  const stillFollowing = (box: HTMLElement) =>
+    pinned.current && lastEnd.current?.box === box && box.scrollTop === lastEnd.current.top;
   // Reading layout while a tab is being revealed forces the browser to lay
   // out the whole transcript mid-render. Measure changes to the transcript
   // and optimistic sends, which add a row before the stream responds.
@@ -274,8 +288,9 @@ export function Reader({
   const previousSending = useRef(0);
   const wasVisible = useRef(false);
   const changed = previousConversation.current !== conversation || previousSending.current !== sending.length;
-  const element = visible && changed ? scrollBox() : null;
-  const followRender = pinned.current && element !== null && distanceFromBottom(element) <= nearBottomPixels;
+  const element = visible && wasVisible.current && changed ? scrollBox() : null;
+  const followRender = pinned.current && element !== null &&
+    (stillFollowing(element) || distanceFromBottom(element) <= nearBottomPixels);
   const before = element === null ? null : { top: element.scrollTop, height: element.scrollHeight };
   const opening = conversation !== null && !drewConversation.current;
   const more = conversation?.more ?? false;
@@ -296,10 +311,16 @@ export function Reader({
   let entries: NodeListOf<HTMLElement> | undefined;
   const anchorRows = (reader: HTMLElement) => entries ??= reader.querySelectorAll<HTMLElement>(":scope > [data-entry]");
   const followScroll = (reader = scrollBox()): void => {
-    if (!visible || pendingAnchor.current) return;
+    if (!visible || pendingAnchor.current || document.hidden || root.current?.closest("[hidden], [inert]")) return;
     if (reader !== null) {
       const wasPinned = pinned.current;
-      pinned.current = distanceFromBottom(reader) <= nearBottomPixels;
+      const atEnd = distanceFromBottom(reader) <= nearBottomPixels;
+      if (!atEnd && stillFollowing(reader)) {
+        scrollToEnd(reader);
+        return;
+      }
+      pinned.current = atEnd;
+      lastEnd.current = atEnd ? { box: reader, top: reader.scrollTop } : null;
       if (desktop && pinned.current) {
         if (!wasPinned) desktop.onReading(null);
       } else if (desktop) {
@@ -329,7 +350,7 @@ export function Reader({
     // Sending or jumping supersedes an in-progress restore.
     pendingAnchor.current = null;
     pinned.current = true;
-    reader.scrollTop = reader.scrollHeight;
+    scrollToEnd(reader);
     desktop?.onReading(null);
     onNewest?.(true);
   };
@@ -384,29 +405,42 @@ export function Reader({
     const prepended = previous.length > 0 && keys.indexOf(previous[0]) > 0;
     if (before !== null && prepended && !followRender) {
       reader.scrollTop = before.top + (reader.scrollHeight - before.height);
-    } else if (opening || followRender) {
-      reader.scrollTop = reader.scrollHeight;
+    } else if (opening || followRender || (revealed && pinned.current)) {
+      scrollToEnd(reader);
     }
     if (changed || revealed) askOlder();
   });
+  // A background window can miss resize delivery entirely. Restore only readers
+  // that were following, leaving backscroll and saved positions alone.
+  const resumeFollowing = () => {
+    if (!pinned.current || pendingAnchor.current || document.hidden || root.current?.closest("[hidden], [inert]")) return;
+    const box = scrollBox();
+    if (box) scrollToEnd(box);
+  };
+  useLayoutEffect(() => {
+    if (!visible || !conversation) return;
+    window.addEventListener("focus", resumeFollowing);
+    window.addEventListener("pageshow", resumeFollowing);
+    document.addEventListener("visibilitychange", resumeFollowing);
+    return () => {
+      window.removeEventListener("focus", resumeFollowing);
+      window.removeEventListener("pageshow", resumeFollowing);
+      document.removeEventListener("visibilitychange", resumeFollowing);
+    };
+  }, [visible, !!conversation, !!desktop]);
   // A size change that no render reports moves the bottom too: the composer area above or below the reader changes the
   // reader's own box, and a row grows as its content does, when a fold opens in it. Observe a new set of rows
   // when the transcript changes. Clock ticks and unrelated workspace updates leave the observer intact.
   useLayoutEffect(() => {
     const reader = root.current;
     if (!reader || !visible) return;
-    const sizes = new ResizeObserver(() => {
-      if (pinned.current && visible && !reader.closest("[hidden], [inert]")) {
-        const box = scrollBox();
-        if (box) box.scrollTop = box.scrollHeight;
-      }
-    });
+    const sizes = new ResizeObserver(resumeFollowing);
     sizes.observe(reader);
     for (const row of reader.children) {
       sizes.observe(row);
     }
     return () => sizes.disconnect();
-  }, [visible, conversation, open, asking, answered?.after, sending.length, find?.query, trouble.older, trouble.failing]);
+  }, [visible, conversation, open, detailed, watching, asking, answered?.after, sending.length, find?.query, trouble.older, trouble.failing]);
   // The page holds the handle while the reader is mounted. It is made again on each render, so page asks with the
   // older-items flag and callback that render drew, and null is passed before each new handle and once unmounted.
   useLayoutEffect(() => {
@@ -416,7 +450,7 @@ export function Reader({
   useLayoutEffect(() => {
     if (!visible || desktop || !conversation) return;
     const followWindow = () => {
-      if (usesWindow() && !root.current?.closest("[hidden], [inert]")) followScroll();
+      if (usesWindow()) followScroll();
     };
     window.addEventListener("scroll", followWindow);
     return () => window.removeEventListener("scroll", followWindow);
@@ -440,12 +474,14 @@ export function Reader({
   const items = conversation.items;
   const liveBlocks = conversation.unfinished.filter((block) => block.kind === "text" || block.kind === "thinking");
   // An open question's Ask or live text drawn after the items ends the calls, so none of them is running.
-  const running = runningCalls(items, results, asking || liveBlocks.length > 0);
+  const running = runningCalls(items, results, callsEnded);
   const rows: JSX.Element[] = [];
   let answeredDrawn = false;
   const today = now === undefined ? undefined : new Date(now * secondsToMillis).toDateString();
   groups.forEach((group, rank) => {
-    const [first] = group;
+    const { indices, title, progress, live } = group;
+    const [first] = indices;
+    if (items[first].kind === "blocked" && !detailed) return;
     if (answered !== undefined && !answeredDrawn && first > answeredAt) {
       rows.push(<Fragment key="answered">{answered.line}</Fragment>);
       answeredDrawn = true;
@@ -456,15 +492,30 @@ export function Reader({
     if (first === newIndex) {
       rows.push(<NewRule key="new-rule" />);
     }
-    if (group.length >= toolRunMinimum) {
-      const calls = group.map((index) => ({
+    // Keep day and unread rules even if the agent sent only the label.
+    // When searching the marker use the original Markdown and offsets.
+    const prose = currentAt(first) < 0 ? progress : undefined;
+    if (prose === "") return;
+    if (indices.length >= toolRunMinimum || live || title) {
+      const calls = indices.map((index) => ({
         key: keys[index],
         item: items[index],
         result: results.get(index),
         running: running.has(index),
         current: currentAt(index),
       }));
-      rows.push(<MemoToolRun key={keys[first]} calls={calls} query={query} tailOf={runCallTail} />);
+      rows.push(
+        <MemoToolRun
+          key={keys[first]}
+          entry={desktop ? keys[first] : undefined}
+          title={title}
+          live={live}
+          detailed={detailed}
+          calls={calls}
+          query={query}
+          tailOf={runCallTail}
+        />,
+      );
       return;
     }
     // Only a compaction row draws the open state, so a toggle of it leaves every other row as it was.
@@ -473,6 +524,7 @@ export function Reader({
         key={keys[first]}
         entry={desktop ? keys[first] : undefined}
         item={items[first]}
+        prose={prose}
         result={results.get(first)}
         running={running.has(first)}
         open={open && items[first].kind === "compaction"}
@@ -595,6 +647,7 @@ function RuleRow({ children }: { children: ComponentChildren }) {
 // text where the current match starts, or -1 when the current match is not in this item.
 interface ItemRowProps {
   entry?: string;
+  prose?: string;
   item: ConversationItem;
   result: ConversationItem | undefined;
   running: boolean;
@@ -609,6 +662,7 @@ interface ItemRowProps {
 
 function ItemRow({
   entry,
+  prose,
   item,
   result,
   running,
@@ -622,7 +676,7 @@ function ItemRow({
 }: ItemRowProps) {
   // An item whose body draws nothing draws no row at all: no gutter time, and no owner's-turn gap.
   const body = itemBody({
-    item,
+    item: prose === undefined ? item : { ...item, text: prose },
     result,
     running,
     open,
@@ -655,6 +709,7 @@ const MemoItemRow = memo(ItemRow, sameItemRow);
 function sameItemRow(previous: ItemRowProps, next: ItemRowProps): boolean {
   return (
     previous.entry === next.entry &&
+    previous.prose === next.prose &&
     previous.item === next.item &&
     previous.result === next.result &&
     previous.running === next.running &&
@@ -965,13 +1020,13 @@ function RecordLine({ look, contractCalls }: { look: RecordLook; contractCalls?:
   return <DesignBlock look={look} onOpen={opens ? open : undefined} />;
 }
 
-// BlockedLine draws a turn that blocked the conversation as one line, with no press: the word blocked and the turn's blocked
+// Detailed view retains the long-call telemetry, including total wait, blocked
 // time, then the longest call's tool, its label in full (machine text for a Bash call) and the call's time. Both times are
 // the item's seconds, so the line reads the same at any clock.
 export function BlockedLine({ item }: { item: ConversationItem }): JSX.Element {
   return (
     <div class="line blocked" data-shape="line">
-      <b>blocked</b>
+      <b>Tool time</b>
       <span class="turn">{elapsed(Number(item.blockedSeconds))}</span>
       <span class="name">{toolName(item.tool)}</span>
       {isShell(item.tool) ? <code class="arg">{toolSummary(item.tool, item.input, "preview")}</code> : <span class="arg">{item.input}</span>}
@@ -995,7 +1050,8 @@ function foldsAsEngine(item: ConversationItem): boolean {
 // MemoToolRun draws a ToolRun again only when its find query or its calls change: sameCalls compares them by content.
 const MemoToolRun = memo(
   ToolRun,
-  (previous, next) => previous.query === next.query && sameCalls(previous.calls, next.calls),
+  (previous, next) => previous.query === next.query && previous.title === next.title &&
+    previous.live === next.live && previous.detailed === next.detailed && sameCalls(previous.calls, next.calls),
 );
 
 // LiveRow draws one unfinished block: a text block as a live Reply, which ends in its caret while it streams and marks
@@ -1081,26 +1137,45 @@ function resultsByCall(items: ConversationItem[]): Map<number, ConversationItem>
   return results;
 }
 
-// groupRows lists the rows a reader draws as the indices of their items, in order. A run of toolRunMinimum or more tool
-// calls with only results between them is one row; every other item is a row of its own, and a result is in none. A
-// question or any other item ends a run, and so does the since-you-looked rule, which starts the row at newIndex. A
-// tool call that creates an epic is never in a run: it is a row of its own, and the calls either side of it fold apart.
-// A tool call whose contract line draws, when contracted, is never in a run either, and neither is one a design refused
-// because another conversation works it, which draws the line that says so after it.
+// A resumed conversation can still have the previous turn's tools at its
+// tail before the new prompt arrives. Do not restart their clocks.
+function visibleTurn(conversation: Conversation | null): boolean {
+  const since = conversation?.state?.turnSince ?? 0n;
+  return !since || (conversation?.items.at(-1)?.time ?? 0n) >= since;
+}
+
+interface Group {
+  indices: number[];
+  title?: string;
+  progress?: string;
+  live?: boolean;
+}
+
+// Keep the original indices for search, results, receipts and scroll anchors.
+// A label belongs only to the run directly after it. Small unlabeled runs
+// stay inline in history. A live run is a group from its first call.
 function groupRows(
   items: ConversationItem[],
   newIndex: number,
   results: Map<number, ConversationItem>,
   contracted: boolean,
   answeredAt: number,
-): number[][] {
-  const rows: number[][] = [];
+  watching: boolean,
+): Group[] {
+  const rows: Group[] = [];
   let run: number[] = [];
-  const endRun = () => {
-    if (run.length >= toolRunMinimum) {
-      rows.push(run);
+  const endRun = (live = false) => {
+    if (!run.length) return;
+    const previous = rows.at(-1);
+    const before = run[0] - 1;
+    const note = activityNote(items[before]);
+    if (note && previous && previous.indices[0] === before && before !== answeredAt) {
+      previous.progress = note.text;
+      rows.push({ indices: run, title: note.title, live });
+    } else if (live || run.length >= toolRunMinimum) {
+      rows.push({ indices: run, live });
     } else {
-      run.forEach((index) => rows.push([index]));
+      run.forEach(index => rows.push({ indices: [index] }));
     }
     run = [];
   };
@@ -1123,10 +1198,10 @@ function groupRows(
     if (foldable(item, index)) {
       run.push(index);
     } else {
-      rows.push([index]);
+      rows.push({ indices: [index] });
     }
   });
-  endRun();
+  endRun(watching);
   return rows;
 }
 

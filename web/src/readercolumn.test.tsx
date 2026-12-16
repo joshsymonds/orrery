@@ -271,3 +271,29 @@ test("AppSplit: a step in the cursor column draws its title-row crumbs and its s
     );
   });
 });
+
+test("More switches between detailed and compact activity while preserving the draft", async () => {
+  const session = row({key:"session:review", kind:"session", state:"idle", seen:1000});
+  const items = [1, 2, 3].flatMap(n => [
+    item({kind:"tool", id:String(n), tool:"Bash", input:"test " + n, time:100n}),
+    item({kind:"result", id:String(n), text:"done", time:130n}),
+  ]);
+  await withColumn(columnProps({column:"cursor", row:session, rows:[session], conversation:conversation({items})}), async section => {
+    const box = section.querySelector("textarea");
+    assert.ok(box);
+    box.value = "draft";
+    box.dispatchEvent(new Event("input", {bubbles:true}));
+    const choose = async (label: string) => {
+      await act(() => section.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.click());
+      const button = [...section.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === label);
+      assert.ok(button);
+      await act(() => button.click());
+    };
+    assertNone(section.querySelector(".reader .call"));
+    await choose("Detailed tool activity");
+    assert.equal(section.querySelectorAll(".reader .call").length, 3);
+    await choose("Compact tool activity");
+    assertNone(section.querySelector(".reader .call"));
+    assert.equal(section.querySelector("textarea")?.value, "draft");
+  });
+});

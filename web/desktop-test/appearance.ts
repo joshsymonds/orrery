@@ -4,7 +4,7 @@ import { ipc } from "./compositor";
 
 // Capture only the isolated service's synthetic rows in a disposable profile.
 const scenario: Scenario = {
-  assertions: ["inbox", "hover", "conversation", "menu", "sidebar", "usage", "background", "new-inbox", "narrow", "large", "split", "glass", "restored", "compact", "reset", "single", "minimum", "pinned", "colored", "many", "waiting", "steady", "resumed", "waiting-list", "waiting-jump", "open-colors", "archive-return", "archive-inbox"],
+  assertions: ["inbox", "hover", "conversation", "live-activity", "finished-activity", "menu", "sidebar", "usage", "background", "new-inbox", "narrow", "large", "split", "glass", "restored", "compact", "reset", "single", "minimum", "pinned", "colored", "many", "waiting", "steady", "resumed", "waiting-list", "waiting-jump", "open-colors", "archive-return", "archive-inbox"],
   async run({ installed, service, assert }) {
     const now = Math.floor(Date.now() / 1000);
     const rows = ["Desktop workspace", "Verify release and restart recovery", "Conversation history", "Routing updates"]
@@ -115,6 +115,38 @@ const scenario: Scenario = {
     await page.locator(".dt-head:visible .meter").nth(1).waitFor();
     await page.locator(".dt-head:visible .ctx").waitFor();
     await shot("conversation");
+    // A live call remains visible with its clock while it runs. Only
+    // the work summary remains after the final reply. Reveal the exact result.
+    await service.seed(rows.map((r, i) => i === 0 ? {...r, state: "working"} : r));
+    const activity = "Checking split-pane focus";
+    await service.items("demo0", [
+      {kind:"reply", time:now-110, text:"I’ll check both sides of the split.\n\n**Activity · "+activity+"**"},
+      {kind:"tool", time:now-109, tool:"Read", id:"a", input:"web/src/reader.tsx"},
+      {kind:"result", time:now-107, id:"a", text:"Reader"},
+      {kind:"tool", time:now-106, tool:"Edit", id:"b", input:"web/src/app.tsx"},
+      {kind:"result", time:now-102, id:"b", text:"Moved listener", added:12, removed:4},
+      {kind:"tool", time:now-100, tool:"Bash", id:"c", input:"npm test -- focus"},
+      {kind:"result", time:now-90, id:"c", text:"Failed focus check", error:true},
+      {kind:"tool", time:now-85, tool:"Bash", id:"d", input:"git diff --check"},
+      {kind:"result", time:now-84, id:"d", text:""},
+      {kind:"tool", time:now-52, tool:"commandExecution", id:"e", input:"/bin/zsh -lc 'scripts/test-linux-desktop focus'"},
+    ]);
+    const run = page.locator(".reader:visible .line.run").filter({hasText:activity});
+    await run.locator(".call.running .activity-time").waitFor();
+    if (await run.locator(".call").count() !== 4 || await run.locator(".flagged").textContent() !== "1 flagged" ||
+        await run.locator(".running .in").textContent() !== "scripts/test-linux-desktop focus") throw Error("live activity");
+    await shot("live-activity");
+    await service.items("demo0", [
+      {kind:"result", time:now, id:"e", text:"28 checks passed"},
+      {kind:"reply", time:now, text:"Both sides kept focus."},
+    ]);
+    await service.seed(rows);
+    await run.locator(".call").first().waitFor({state:"detached"});
+    await shot("finished-activity");
+    await run.locator(".fold.calls").click();
+    await run.locator(".call").last().click();
+    await run.getByText("28 checks passed").waitFor();
+    await run.locator(".fold.calls").click();
     await button("Account usage").click();
     await page.locator(".dt-usage .upop").waitFor();
     const metrics = await page.locator(".u-strip .u-metric").allTextContents();
