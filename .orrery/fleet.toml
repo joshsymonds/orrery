@@ -156,3 +156,68 @@ inputs = {portable = [], site_bound = []}
 outputs = {paths = ["test-artifacts/changed-scripts.json", "000001-stdout", "000002-stderr", "000003-command", "000004-stdout", "000005-stderr", "000006-command", "test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
 capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
 exclusive = {host = false, device = false, resources = []}
+
+[profiles.proto]
+argv = ["go", "run", "./scripts/proofproject", "run", "proto"]
+tree = "."
+base = "commit"
+edits = []
+locality = "portable"
+routes = [{class = "home", name = "fixed"}, {class = "orrery-gate", name = "spot"}]
+toolchain = {lock = "devenv.lock", entry = "devenv", cache = "attempt"}
+inputs = {portable = [], site_bound = []}
+outputs = {paths = ["test-artifacts/proto.json", "reviewed-records-v1", "test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
+capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
+exclusive = {host = false, device = false, resources = []}
+
+[profiles.generated]
+argv = ["go", "run", "./scripts/proofproject", "run", "generated"]
+tree = "."
+base = "commit"
+edits = []
+locality = "portable"
+routes = [{class = "home", name = "fixed"}, {class = "orrery-gate", name = "spot"}]
+toolchain = {lock = "devenv.lock", entry = "devenv", cache = "attempt"}
+inputs = {portable = [], site_bound = []}
+outputs = {paths = ["test-artifacts/generated.json", "reviewed-records-v1", "test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
+capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
+exclusive = {host = false, device = false, resources = []}
+
+[profiles.web]
+argv = ["go", "run", "./scripts/proofproject", "run", "web"]
+tree = "."
+base = "commit"
+edits = []
+locality = "portable"
+routes = [{class = "home", name = "fixed"}, {class = "orrery-gate", name = "spot"}]
+toolchain = {lock = "devenv.lock", entry = "devenv", cache = "attempt"}
+inputs = {portable = [], site_bound = []}
+outputs = {paths = ["test-artifacts/web.json", "reviewed-records-v1", "test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
+capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
+exclusive = {host = false, device = false, resources = []}
+
+[profiles.android]
+argv = ["go", "run", "./scripts/proofproject", "run", "android"]
+tree = "."
+base = "commit"
+edits = []
+locality = "portable"
+routes = [{class = "home", name = "fixed"}, {class = "orrery-gate", name = "spot"}]
+toolchain = {lock = "devenv.lock", entry = "devenv", cache = "attempt"}
+inputs = {portable = [], site_bound = []}
+outputs = {paths = ["test-artifacts/android.json", "reviewed-records-v1", "test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
+capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
+exclusive = {host = false, device = false, resources = []}
+
+[profiles.claims]
+argv = ["go", "run", "./scripts/proofproject", "run", "claims"]
+tree = "."
+base = "commit"
+edits = []
+locality = "portable"
+routes = [{class = "home", name = "fixed"}, {class = "orrery-gate", name = "spot"}]
+toolchain = {lock = "devenv.lock", entry = "devenv", cache = "attempt"}
+inputs = {portable = [], site_bound = []}
+outputs = {paths = ["test-artifacts/claims.json", "reviewed-records-v1", "test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
+capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
+exclusive = {host = false, device = false, resources = []}

@@ -1,0 +1,7 @@
+{"version":1,"recipes":{
+"proto":{"result":"test-artifacts/proto.json","members":["reviewed-records-v1"]},
+"generated":{"result":"test-artifacts/generated.json","members":["reviewed-records-v1"]},
+"web":{"result":"test-artifacts/web.json","members":["reviewed-records-v1"]},
+"android":{"result":"test-artifacts/android.json","members":["reviewed-records-v1"]},
+"claims":{"result":"test-artifacts/claims.json","members":["reviewed-records-v1"]}
+}}

@@ -198,6 +198,12 @@
                            for k, kind in enumerate(["stdout", "stderr", "command"], start=1)]
                 auxRules.append(rule(name, ["go", "run", "./scripts/proofproject", "run", name], extra=[r["result"], *members],
                                      reviewed=dict(Result=r["result"], Members=members, Diagnostic="test-artifacts/diagnostic.dump")))
+            # Each variable recipe's approved result and single member are explicit in nix/reviewed-variable.json, never derived
+            # from project declarations.
+            variableReviewed = json.loads(Path("${./nix/reviewed-variable.json}").read_text())
+            variableRules = [rule(name, ["go", "run", "./scripts/proofproject", "run", name], extra=[r["result"], *r["members"]],
+                                  reviewed=dict(Result=r["result"], Members=r["members"], Diagnostic="test-artifacts/diagnostic.dump"))
+                             for name, r in variableReviewed["recipes"].items()]
             transfer = dict(Rules=[
                 rule("check", shell + ["just check"], "test-artifacts/check.json"),
                 rule("check_changed", shell + ["just check-changed"], "test-artifacts/check-changed.json"),
@@ -212,7 +218,7 @@
                     "000001-stdout", "000002-stderr", "000003-command",
                     "000004-stdout", "000005-stderr", "000006-command",
                 ], Diagnostic="test-artifacts/diagnostic.dump")),
-            ] + goRules + auxRules, Version="orrery-transfer/1")
+            ] + goRules + auxRules + variableRules, Version="orrery-transfer/1")
             deployment = json.loads(Path("${./nix/deployment.json}").read_text())
             disclosure = dict(spec, Members=members, Transfer=transfer, Deployment=deployment)
             (root / "fleet-disclosure").write_text(json.dumps(disclosure, separators=(",", ":")))
