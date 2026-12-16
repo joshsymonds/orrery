@@ -769,7 +769,8 @@ func (p *ProofPhysical) Clean(ctx context.Context, auth proof.RunAuthority, work
 	if err != nil {
 		return fmt.Errorf("load placement: %w", err)
 	}
-	if saved.Initial == nil || !saved.matchesSource(work) || (saved.Broker != nil) == FleetRuled(p.Captures.captures.pools) {
+	if saved.Initial == nil || !saved.matchesSource(work) ||
+		(saved.Broker != nil) == FleetRuled(p.Captures.captures.pools) {
 		return proof.ErrStale
 	}
 	if saved.Cleaned {
@@ -782,8 +783,8 @@ func (p *ProofPhysical) Clean(ctx context.Context, auth proof.RunAuthority, work
 	if err != nil {
 		return err
 	}
-	if err = cleanup.run(ctx); err != nil {
-		return err
+	if cleanErr := cleanup.run(ctx); cleanErr != nil {
+		return cleanErr
 	}
 	done := saved
 	done.Cleaned = true

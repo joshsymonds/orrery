@@ -467,7 +467,12 @@ func TestProofRunDetachCleanup(t *testing.T) {
 	p.cleanFail = 1
 	last := p.work.Owners[0].Receiver
 	if err := p.host.Detach(t.Context(), p.auth, p.work.Fence, last); err == nil || len(p.work.Owners) != 1 {
-		t.Fatalf("last receiver left retained attempt uncleaned: %v owners=%d events=%v", err, len(p.work.Owners), p.events)
+		t.Fatalf(
+			"last receiver left retained attempt uncleaned: %v owners=%d events=%v",
+			err,
+			len(p.work.Owners),
+			p.events,
+		)
 	}
 	if err := p.host.Detach(t.Context(), p.auth, p.work.Fence, last); err != nil || len(p.work.Owners) != 0 {
 		t.Fatal(err, len(p.work.Owners))
