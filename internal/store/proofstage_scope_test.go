@@ -237,6 +237,20 @@ func TestStageRunAuthoritiesScoped(t *testing.T) {
 	})
 }
 
+// TestStageRunAuthoritiesSweepKeepsDelivery holds the sweep to what recovery still owes: a run whose work is
+// physically complete while a receiver is attached and undelivered is still an authority, whatever its state.
+func TestStageRunAuthoritiesSweepKeepsDelivery(t *testing.T) {
+	ctx := t.Context()
+	f, key, _ := reservedStageRun(t)
+	want := authorityIDs(mustActivationRuns(t, f, key))
+	proofExec(t, f.store, "UPDATE proof_runs SET state='retired' WHERE state='reserved'")
+	sweep, err := f.store.StageRunAuthorities(ctx)
+	if err != nil || !slices.Equal(authorityIDs(ofActivation(sweep, key.Activation)), want) {
+		t.Fatalf("retired run with an attached receiver: %v, want %v: %v",
+			authorityIDs(ofActivation(sweep, key.Activation)), want, err)
+	}
+}
+
 func mustActivationRuns(t *testing.T, f traceFixture, key proof.StageKey) []proof.RunAuthority {
 	t.Helper()
 	list, err := f.store.ActivationRunAuthorities(t.Context(), key.Activation)
@@ -246,8 +260,9 @@ func mustActivationRuns(t *testing.T, f traceFixture, key proof.StageKey) []proo
 	return list
 }
 
-// TestStageRunAuthoritiesPlan pins how the scoped lookups reach the reservations. The isolation list is the only
-// scan allowed, and it is a covering scan of the recovery index, which holds no reservation text.
+// TestStageRunAuthoritiesPlan pins how the lookups reach the reservations. The scoped lookups seek the recovery index.
+// The startup sweep discovers its owners by a covering scan of that index, which holds no reservation text, and then
+// reads each owning change's activations by their change.
 func TestStageRunAuthoritiesPlan(t *testing.T) {
 	t.Parallel()
 	s := openWriterAt(t, t.TempDir()+"/plan.db")
@@ -261,6 +276,11 @@ func TestStageRunAuthoritiesPlan(t *testing.T) {
 		{"activation in every isolation", stageRunsQuery(false, 2), []string{
 			"SEARCH r USING INDEX proof_runs_recovery (isolation=? AND <expr>=?)",
 			"LIST SUBQUERY 1"}},
+		{"sweep owner groups", stageOwnerGroupsQuery, []string{
+			"SCAN r USING COVERING INDEX proof_runs_recovery"}},
+		{"sweep owners of a change", activeStageOwnersQuery, []string{
+			"SEARCH a USING INDEX proof_activation_change (change_id=?)",
+			"SEARCH p USING PRIMARY KEY (change_id=?)"}},
 	} {
 		details := planDetails(t, s.db.DB, tc.name, tc.query)
 		plan := strings.Join(details, "\n")
