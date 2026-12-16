@@ -20,6 +20,7 @@ import (
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // The answers that the fake Panes handler gives each pane call. Each returns a new message, so no test shares one.
@@ -681,5 +682,46 @@ func TestStartFolderCheckDoesNotWalkProjects(t *testing.T) {
 	stopRecordTake(t, cancel, done)
 	if !got.GetOk() || got.GetFolder() != root {
 		t.Fatalf("check folder = %v", got)
+	}
+}
+
+// A cancellation report can be held up while the controller continues delivering
+// new work. A Start must be able to check its folder through that backlog.
+func TestStartFolderCheckPassesBlockedReports(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	release := make(chan struct{})
+	open := sync.OnceFunc(func() { close(release) })
+	blocked := make(chan struct{})
+	controller := newPaneController(func(req *fleetv1.ReportRequest) error {
+		if req.GetResult().GetId() == "1" {
+			close(blocked)
+			<-release
+		}
+		return nil
+	}, takeStream{works: []*fleetv1.Work{screenWork("1"), screenWork("2"), screenWork("3"), checkFolderWork("4", root)}, hold: true})
+	_, cancel, done := startPaneHost(t, newPanesHost(newPanesService()), []string{root}, t.TempDir(), controller)
+	defer endPaneHost(t, cancel, done)
+	defer open()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case <-blocked:
+	case <-guard:
+		t.Fatal("the first report did not start")
+	}
+	select {
+	case rep := <-controller.reports:
+		if got := rep.GetResult(); got.GetId() != "4" || !got.GetOk() || got.GetFolder() != root {
+			t.Fatalf("expected folder result first, got %v", got)
+		}
+	case <-guard:
+		t.Fatal("Start waited behind blocked reports")
+	}
+	open()
+	for _, want := range []string{"1", "2", "3"} {
+		if got := (<-controller.reports).GetResult().GetId(); got != want {
+			t.Fatalf("ordered report %q, want %q", got, want)
+		}
 	}
 }
