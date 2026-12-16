@@ -170,6 +170,107 @@ func (s *Destination) Handle(ctx context.Context, request *wire.Frame, send func
 	return reply.respond(request, recorded, err)
 }
 
+// observe replays a running attempt's redacted output and pulses to one live
+// follower. It is read-only: it takes no activity custody, collects nothing and
+// changes no state, so an exclusion cannot turn it into an unresolved refusal.
+// Authority, reopening and the exact fence are checked as for any request. A
+// completion that races the check defers the replay: nothing is sent and the
+// cursor stays put, so the caller reads a fresh snapshot.
+func (s *Destination) observe(
+	ctx context.Context,
+	fence *wire.Fence,
+	cursor *wire.Cursor,
+	reply workerReply,
+) (bool, error) {
+	request := &wire.Frame{Version: ProtocolVersion, Fence: fence, Operation: &wire.Frame_Resume{Resume: cursor}}
+	if checkFrame(request) != nil || cursor.StdoutOffset < 0 || cursor.StderrOffset < 0 || cursor.DiagnosticOffset < 0 {
+		return false, reply.refuse(wire.Reason_REASON_INTEGRITY)
+	}
+	if _, err := s.authorize(ctx, request, nil); err != nil {
+		return false, reply.refuse(wire.Reason_REASON_AUTHORITY)
+	}
+	if err := s.prepareRoot(); err != nil {
+		return false, reply.refuse(wire.Reason_REASON_UNRESOLVED)
+	}
+	pin := s.attempt(ownerKey(fence)).pinRunning(ctx, fence)
+	if pin.deferred {
+		return true, nil
+	}
+	if pin.refuse != wire.Reason_REASON_UNSPECIFIED {
+		return false, reply.refuse(pin.refuse)
+	}
+	defer pin.release()
+	if err := pin.spool.Replay(ctx, cursor, replayObserver{workerReply: reply, cursor: cursor}); err != nil {
+		return false, errResidue
+	}
+	return false, nil
+}
+
+// livePin is the outcome of pinning a running attempt for one live replay.
+type livePin struct {
+	spool    Spool
+	release  func()
+	deferred bool
+	refuse   wire.Reason
+}
+
+// pinRunning checks under the attempt's lock that exactly this attempt is still
+// running, with no receipt, collection or cleanup, and pins its spool for one
+// replay. The pin keeps cleanup from disposing the spool while the replay runs
+// outside the lock, as it does for a Resume.
+func (a *ownedAttempt) pinRunning(ctx context.Context, fence *wire.Fence) livePin {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.reopen(ctx); err != nil || a.fault != nil {
+		return livePin{refuse: wire.Reason_REASON_UNRESOLVED}
+	}
+	if a.revision != 0 && !proto.Equal(fence, a.owner.Plan.Fence) {
+		return livePin{refuse: wire.Reason_REASON_STALE}
+	}
+	recorded := a.owner
+	if a.revision == 0 || recorded.Status == nil {
+		return livePin{refuse: wire.Reason_REASON_UNRESOLVED}
+	}
+	if recorded.Status.Phase != wire.Phase_PHASE_RUNNING ||
+		recorded.Receipt != nil || recorded.Collection != nil || recorded.Cleanup != nil {
+		return livePin{deferred: true}
+	}
+	if a.spool == nil || !a.matches() {
+		return livePin{refuse: wire.Reason_REASON_UNRESOLVED}
+	}
+	a.readers++
+	return livePin{spool: a.spool, release: func() { a.mu.Lock(); a.readers--; a.mu.Unlock() }}
+}
+
+// replayObserver sends a live follower's progress and pulses. The cursor moves
+// only over progress the follower has been sent, and never for an unknown channel.
+type replayObserver struct {
+	workerReply
+	cursor *wire.Cursor
+}
+
+func (o replayObserver) Progress(ctx context.Context, fence *wire.Fence, p *wire.Progress) error {
+	if p == nil {
+		return ErrFrame
+	}
+	var offset *int64
+	switch p.Channel {
+	case wire.Channel_CHANNEL_STDOUT:
+		offset = &o.cursor.StdoutOffset
+	case wire.Channel_CHANNEL_STDERR:
+		offset = &o.cursor.StderrOffset
+	case wire.Channel_CHANNEL_DIAGNOSTIC:
+		offset = &o.cursor.DiagnosticOffset
+	default:
+		return ErrFrame
+	}
+	if err := o.workerReply.Progress(ctx, fence, p); err != nil {
+		return err
+	}
+	*offset = p.Offset + int64(len(p.Redacted))
+	return nil
+}
+
 // custodyRequest reports whether request admits, stages, streams, acknowledges or
 // disposes of an attempt, the effects an activity exclusion must refuse.
 func custodyRequest(request *wire.Frame) bool {

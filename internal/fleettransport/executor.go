@@ -513,10 +513,13 @@ func (s *subscription) follow(
 		if status == nil {
 			return send(terminal)
 		}
-		if updateErr := s.update(ctx, reply, status, terminal, cursor, previous); updateErr != nil {
+		updateErr := s.update(ctx, reply, status, terminal, cursor, previous)
+		if updateErr != nil && !errors.Is(updateErr, errLiveDeferred) {
 			return updateErr
 		}
-		previous = status.Phase
+		if updateErr == nil {
+			previous = status.Phase
+		}
 		if terminal.GetReceipt() != nil {
 			return send(terminal)
 		}
@@ -531,6 +534,10 @@ func (s *subscription) follow(
 	}
 }
 
+// errLiveDeferred ends one live update without a status or replay, because the
+// attempt moved on after the snapshot. The follow waits for its next notification.
+var errLiveDeferred = errors.New("live update deferred to a fresh snapshot")
+
 func (s *subscription) update(
 	ctx context.Context,
 	reply workerReply,
@@ -540,8 +547,18 @@ func (s *subscription) update(
 	previous wire.Phase,
 ) error {
 	phase := status.Phase
-	if cursor != nil &&
-		(phase == wire.Phase_PHASE_RUNNING || phase == wire.Phase_PHASE_COLLECTING || terminal.GetReceipt() != nil) {
+	switch {
+	case cursor != nil && phase == wire.Phase_PHASE_RUNNING && terminal.GetReceipt() == nil:
+		// A running attempt's output is read-only, so a live follow never takes custody.
+		deferred, err := s.Destination.observe(ctx, reply.fence, cursor, reply)
+		if err != nil {
+			return err
+		}
+		if deferred {
+			return errLiveDeferred
+		}
+	case cursor != nil &&
+		(phase == wire.Phase_PHASE_RUNNING || phase == wire.Phase_PHASE_COLLECTING || terminal.GetReceipt() != nil):
 		if err := s.replay(ctx, reply.fence, cursor, true, reply.send); err != nil {
 			return err
 		}

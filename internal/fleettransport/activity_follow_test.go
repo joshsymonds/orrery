@@ -1,0 +1,176 @@
+package fleettransport
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
+)
+
+// runningRig drives the destination through launch until the child is running and
+// waiting, with its first output already durable. Nothing is finished or collected.
+func runningRig(t *testing.T) *supervisionRig {
+	t.Helper()
+	r := newSupervision(t)
+	r.stage(t)
+	if r.send(t, supervisionLaunch())[0].GetStatus().GetPhase() != wire.Phase_PHASE_PROVISIONING {
+		t.Fatal("launch did not start")
+	}
+	r.watch(t)
+	r.await(t, wire.Phase_PHASE_RUNNING)
+	r.await(t, "waiting for child")
+	return r
+}
+
+func resumeFrame(fence *wire.Fence, cursor *wire.Cursor) *wire.Frame {
+	return &wire.Frame{Version: ProtocolVersion, Fence: fence, Operation: &wire.Frame_Resume{Resume: cursor}}
+}
+
+// liveFollow follows the attempt live until its first pulse or refusal, then ends
+// the follow by canceling its context. Every frame sent is returned with the error.
+func liveFollow(t *testing.T, sub *subscription, fence *wire.Fence, cursor *wire.Cursor) ([]*wire.Frame, error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var replies []*wire.Frame
+	err := sub.Handle(ctx, resumeFrame(fence, cursor), func(f *wire.Frame) error {
+		replies = append(replies, f)
+		if f.GetPulse() != nil || f.GetRefused() != nil {
+			cancel()
+		}
+		return nil
+	})
+	return replies, err
+}
+
+// liveSubscription is a fresh live follower: a Resume on it follows the attempt
+// live and consumes the flag, so every follow takes its own.
+func liveSubscription(r *supervisionRig) *subscription {
+	return &subscription{Destination: r.supervisor, changes: &notifications{changed: make(chan struct{})}, live: true}
+}
+
+// followedRunning requires the live follow to end by its cancelled link after the
+// running replay, with no refusal, and the cursor advanced over the output.
+func followedRunning(t *testing.T, sub *subscription, fence *wire.Fence) {
+	t.Helper()
+	cursor := &wire.Cursor{}
+	replies, err := liveFollow(t, sub, fence, cursor)
+	if !errors.Is(err, ErrLinkLost) {
+		t.Fatalf("live follow ended with %v, not the link lost by the cancelled follow", err)
+	}
+	requireRunningReplay(t, replies, cursor)
+}
+
+// The running output and its pulse are replayed exactly once, with the cursor
+// advanced to the replayed end, and no refusal is sent.
+func requireRunningReplay(t *testing.T, replies []*wire.Frame, cursor *wire.Cursor) {
+	t.Helper()
+	var progress, pulse bool
+	for _, f := range replies {
+		if f.GetRefused() != nil {
+			t.Fatalf("live follow refused a running attempt: %v", f.GetRefused().GetReason())
+		}
+		if p := f.GetProgress(); p != nil {
+			progress = progress || string(p.Redacted) == "guarded"
+		}
+		pulse = pulse || f.GetPulse() != nil
+	}
+	if !progress || !pulse {
+		t.Fatalf("live follow replayed progress=%v pulse=%v, want both: %v", progress, pulse, replies)
+	}
+	if cursor.StdoutOffset != int64(len("guarded")) {
+		t.Fatalf("cursor stdout offset %d, want %d", cursor.StdoutOffset, len("guarded"))
+	}
+}
+
+func rootNames(t *testing.T, root string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	slices.Sort(names)
+	return names
+}
+
+// A live follow of a running attempt is not custody. While an exclusion is held,
+// its read-only progress and pulse still replay, and an ordinary Resume is still
+// refused. After the exact release, the live follow replays and leaves no residue.
+func TestFleetR12_LiveFollowReplaysRunningOutputUnderHeldExclusion(t *testing.T) {
+	r := runningRig(t)
+	owner := newActivityOwner(t, r.cfg.PrivateRoot, "boot", 7, &fixedInventory{view: soleView(activityWant())})
+	lease, err := owner.Acquire(t.Context(), activityWant())
+	checkReturn(t, err)
+	// The exclusion's durable generation counter persists by design. The live
+	// follows must add or remove nothing beyond it.
+	held := rootNames(t, r.cfg.PrivateRoot)
+
+	cursor := &wire.Cursor{}
+	replies, err := liveFollow(t, liveSubscription(r), r.fence, cursor)
+	if !errors.Is(err, ErrLinkLost) {
+		t.Fatalf("live follow ended with %v, not the link lost by the cancelled follow", err)
+	}
+	requireRunningReplay(t, replies, cursor)
+
+	// The ordinary Resume keeps its custody refusal under the same exclusion.
+	ordinary := &subscription{Destination: r.supervisor}
+	var refused []*wire.Frame
+	checkReturn(t, ordinary.Handle(t.Context(), resumeFrame(r.fence, &wire.Cursor{}), func(f *wire.Frame) error {
+		refused = append(refused, f)
+		return nil
+	}))
+	if !refusedUnresolved(refused) {
+		t.Fatalf("ordinary resume admitted under a held exclusion: %v", refused)
+	}
+	if r.load(t).Collection != nil || r.load(t).Cleanup != nil {
+		t.Fatal("live follow or refused resume changed the attempt")
+	}
+	if got := rootNames(t, r.cfg.PrivateRoot); !slices.Equal(got, held) {
+		t.Fatalf("held-exclusion follows left residue in the private root: %v, want %v", got, held)
+	}
+
+	checkReturn(t, owner.Release(t.Context(), lease))
+	if _, err := os.Lstat(filepath.Join(owner.root, activityRecord)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("exclusion record remained after exact release: %v", err)
+	}
+	released := rootNames(t, r.cfg.PrivateRoot)
+	followedRunning(t, liveSubscription(r), r.fence)
+	if got := rootNames(t, r.cfg.PrivateRoot); !slices.Equal(got, released) {
+		t.Fatalf("live follow after release left residue in the private root: %v, want %v", got, released)
+	}
+}
+
+// A substituted identity replays nothing while an exclusion is held, and the
+// substitute is refused rather than read. The exact identity still replays after
+// the exact release.
+func TestFleetR12_LiveFollowSubstitutedIdentityReplaysNothing(t *testing.T) {
+	r := runningRig(t)
+	owner := newActivityOwner(t, r.cfg.PrivateRoot, "boot", 7, &fixedInventory{view: soleView(activityWant())})
+	lease, err := owner.Acquire(t.Context(), activityWant())
+	checkReturn(t, err)
+
+	substitute, ok := proto.Clone(r.fence).(*wire.Fence)
+	if !ok {
+		t.Fatal("fence clone is not a fence")
+	}
+	substitute.AttemptId = "substitute-attempt"
+	replies, _ := liveFollow(t, liveSubscription(r), substitute, &wire.Cursor{})
+	for _, f := range replies {
+		if f.GetProgress() != nil || f.GetPulse() != nil {
+			t.Fatalf("substituted identity replayed the running attempt: %v", f)
+		}
+	}
+
+	checkReturn(t, owner.Release(t.Context(), lease))
+	followedRunning(t, liveSubscription(r), r.fence)
+}

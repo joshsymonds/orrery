@@ -473,6 +473,10 @@ type WorkerConfig struct {
 	Tools       Tools
 	Runtime     Runtime
 	Egress      Egress
+	// Proof is optional and supplied only by the trusted installation. Without
+	// it, or when it cannot prove an attempt, the destination offers no
+	// activity exclusion and startup proceeds unchanged.
+	Proof ProofIntent
 }
 
 // Ownership lives outside the transient root. Owner and BusyID name durable
