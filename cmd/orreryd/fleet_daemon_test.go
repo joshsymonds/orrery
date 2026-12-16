@@ -222,7 +222,14 @@ func TestActivateFleetFailureEndsDiscovery(t *testing.T) {
 		Relay: &hostrelay.Relay{},
 	}
 	h := &sessionHost{}
-	_, err := activateFleet(t.Context(), h, open, state, ProductionConnections{}, fleetStartupRuled(logger, fleetPorts{}))
+	_, err := activateFleet(
+		t.Context(),
+		h,
+		open,
+		state,
+		ProductionConnections{},
+		fleetStartupRuled(logger, fleetPorts{}),
+	)
 	if err == nil {
 		t.Fatal("activation with an unconfigured service set succeeded, want a configure failure")
 	}

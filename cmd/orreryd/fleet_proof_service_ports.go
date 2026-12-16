@@ -95,7 +95,10 @@ func installProof(
 func proofCompositionGap(connections ProductionConnections) error {
 	var missing []string
 	if connections.Exercise == nil {
-		missing = append(missing, "Exercise (ProofServicePorts: the private exercise selection, operation journal, operator fence, plans and alias key)")
+		missing = append(
+			missing,
+			"Exercise (ProofServicePorts: the private exercise selection, operation journal, operator fence, plans and alias key)",
+		)
 	}
 	in := connections.Authority
 	if in.Session == nil {
@@ -110,7 +113,11 @@ func proofCompositionGap(connections ProductionConnections) error {
 	if len(missing) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%w: production connections do not supply %s", fleetproof.ErrUnavailable, strings.Join(missing, "; "))
+	return fmt.Errorf(
+		"%w: production connections do not supply %s",
+		fleetproof.ErrUnavailable,
+		strings.Join(missing, "; "),
+	)
 }
 
 func (p ProofServicePorts) install(ctx context.Context, state ControllerState) (*enginehost.ProofInstallation, error) {

@@ -180,7 +180,11 @@ func TestFleetPublication_CancelStopsDiscovery(t *testing.T) {
 	default:
 	}
 	if current := out.Current(); len(current.Fixed) != 0 || current.Unavailable["discovery"] != nil {
-		t.Fatalf("cancelled discovery changed the snapshot: fixed=%d unavailable=%v", len(current.Fixed), current.Unavailable)
+		t.Fatalf(
+			"cancelled discovery changed the snapshot: fixed=%d unavailable=%v",
+			len(current.Fixed),
+			current.Unavailable,
+		)
 	}
 }
 

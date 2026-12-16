@@ -460,7 +460,9 @@ func TestRegistrationLedger_IdentityChangeInvalidatesAndFails(t *testing.T) {
 	site := pinnedSite("lab", "lab-id", "owner")
 	ledger.remember([]peerDiscovery{{name: "lab", site: site, registration: held}}, map[string]error{"lab": nil})
 
-	changed := []peerDiscovery{{name: "lab", site: pinnedSite("lab", "other-id", "owner"), registration: &fixedRegistration{}}}
+	changed := []peerDiscovery{
+		{name: "lab", site: pinnedSite("lab", "other-id", "owner"), registration: &fixedRegistration{}},
+	}
 	ledger.carry(changed)
 	if held.ready.Load() {
 		t.Fatal("an identity change left the held registration ready")
@@ -476,7 +478,10 @@ func TestRegistrationLedger_RefusedRegistrationNotRemembered(t *testing.T) {
 	ledger := newRegistrationLedger()
 	refused := &fixedRegistration{}
 	site := pinnedSite("lab", "lab-id", "owner")
-	ledger.remember([]peerDiscovery{{name: "lab", site: site, registration: refused}}, map[string]error{"lab": errors.New("duplicate")})
+	ledger.remember(
+		[]peerDiscovery{{name: "lab", site: site, registration: refused}},
+		map[string]error{"lab": errors.New("duplicate")},
+	)
 
 	next := &fixedRegistration{}
 	answers := []peerDiscovery{{name: "lab", site: site, registration: next}}
