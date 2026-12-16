@@ -383,10 +383,17 @@ const scenario: Scenario = {
       const bounds = await page.locator(".dt-flow").evaluate(el => {
         const strip = el.getBoundingClientRect();
         const tab = el.querySelector("[data-tab]:has([aria-selected=true])")!.getBoundingClientRect();
-        return {left:tab.left-strip.left, right:strip.right-tab.right, height:el.clientHeight, content:el.scrollHeight};
+        const labels = [...el.querySelectorAll(".dt-lines")].map(line => line.getBoundingClientRect());
+        return {
+          left:tab.left-strip.left, right:strip.right-tab.right,
+          top:Math.min(...labels.map(label => label.top)) - strip.top,
+          bottom:strip.top + el.clientHeight - Math.max(...labels.map(label => label.bottom)),
+          verticalScrollbar:strip.width - el.clientWidth,
+        };
       });
       console.log("Overflow selection", bounds);
-      return bounds.left >= -1 && bounds.right >= -1 && bounds.content <= bounds.height;
+      return bounds.left >= -1 && bounds.right >= -1 && bounds.top >= 0 && bounds.bottom >= 0 &&
+        bounds.verticalScrollbar < 1;
     };
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.screenshot({path:join(process.env.ARTIFACTS!, "resized-tabs.png"), animations:"disabled"});
