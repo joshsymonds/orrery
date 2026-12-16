@@ -80,18 +80,8 @@ func (r releaseReader) read(ctx context.Context, name, repo string) (releasedOri
 		return releasedOrigin{}, err
 	}
 	origin := authorizedOrigin(authority, project, policy, catalog, runtime.Pins.Runner)
-	if project.Release.Commit != "" {
-		// Reviewed roles exist only in the release verified above, never in an unverified project's rules.
-		origin.ReviewedOutputs, err = reviewedOutputs(project.Rules)
-		if err != nil {
-			return releasedOrigin{}, err
-		}
-	} else {
-		// A project-source origin takes reviewed roles only from the verified installed release, never its own rules.
-		origin.ReviewedOutputs, err = reviewedRelease(ctx, project, commit, r.Ceiling)
-		if err != nil {
-			return releasedOrigin{}, err
-		}
+	if err := populateReviewed(ctx, project, commit, r.Ceiling, &origin); err != nil {
+		return releasedOrigin{}, err
 	}
 	// Resolve verifies the running generation, complete stored step and
 	// release wrapper before consulting this additional privilege.
@@ -145,13 +135,40 @@ func (r releaseReader) shipped(ctx context.Context, project fleetinstall.Project
 	return false
 }
 
+// populateReviewed maps the reviewed roles of origin. An installed project maps the rules its verified release carries. Any
+// other project maps only what the verified installed release grants, and an origin without that authority keeps a nil
+// mapping.
+func populateReviewed(
+	ctx context.Context,
+	project fleetinstall.Project,
+	commit string,
+	ceiling func(context.Context, string) ([]fleetinstall.TransferRule, error),
+	origin *enginehost.FleetOrigin,
+) error {
+	if project.Release.Commit == "" {
+		// A project-source origin takes reviewed roles only from the verified installed release, never its own rules.
+		return reviewedRelease(ctx, project, commit, ceiling, origin)
+	}
+	// Reviewed roles exist only in the release verified above, never in an unverified project's rules.
+	outputs, err := reviewedOutputs(project.Rules)
+	if err != nil {
+		return err
+	}
+	origin.ReviewedOutputs = outputs
+	return nil
+}
+
 // reviewedOutputs maps each profile whose release rule declares reviewed roles to its approved outputs. The mapping is
-// keyed by profile alone, so two rules for one profile must agree exactly or the origin is refused.
+// keyed by profile alone, so two rules for one profile must agree exactly or the origin is refused. A rule whose transfer
+// names another profile, argv or report is refused as well, rather than mapped under its own profile.
 func reviewedOutputs(rules []fleetinstall.Rule) (map[string][]fleettransport.ReviewedOutput, error) {
 	outputs := make(map[string][]fleettransport.ReviewedOutput)
 	for _, rule := range rules {
 		if rule.Transfer == nil || rule.Transfer.Reviewed == nil {
 			continue
+		}
+		if !transferAgrees(rule) {
+			return nil, fmt.Errorf("reviewed transfer of %s disagrees with its rule", rule.Profile)
 		}
 		approved, err := rule.Transfer.ReviewedOutputs()
 		if err != nil {

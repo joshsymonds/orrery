@@ -24,13 +24,17 @@ func reporterArgv(id string) []string {
 }
 
 // goRecipes are the three Go recipes whose release declarations are reviewed here.
-var goRecipes = []string{"go-selected", "go-whole", "go-scans"}
+func goRecipes() []string {
+	return []string{"go-selected", "go-whole", "go-scans"}
+}
 
 // goPhases is the phase each Go recipe runs at, as the reviewed proofs declare it.
-var goPhases = map[string]string{
-	"go-selected": "check-changed",
-	"go-whole":    "check",
-	"go-scans":    "check-changed",
+func goPhases() map[string]string {
+	return map[string]string{
+		"go-selected": "check-changed",
+		"go-whole":    "check",
+		"go-scans":    "check-changed",
+	}
 }
 
 // releaseDiagnostic is the diagnostic each reviewed recipe produces. It stays local to the producing site.
@@ -89,7 +93,7 @@ func readGoRelease(t *testing.T) goRelease {
 	if release.Version != 1 {
 		t.Fatalf("release version %d, want 1", release.Version)
 	}
-	for _, id := range goRecipes {
+	for _, id := range goRecipes() {
 		if _, ok := release.Recipes[id]; !ok {
 			t.Fatalf("release declares no %s", id)
 		}
@@ -136,9 +140,9 @@ func goRealOutputs(t *testing.T, pin *proof.Pin, id string) []string {
 	if recipe.ID != id {
 		t.Fatalf("pin declares no recipe %s", id)
 	}
-	scheduled := fullSchedule(pin, recipe, goPhases[id])
+	scheduled := fullSchedule(pin, recipe, goPhases()[id])
 	if len(scheduled) == 0 {
-		t.Fatalf("no witnesses scheduled for %s at %s", id, goPhases[id])
+		t.Fatalf("no witnesses scheduled for %s at %s", id, goPhases()[id])
 	}
 	members := make([]string, len(scheduled))
 	for i, item := range scheduled {
@@ -147,7 +151,7 @@ func goRealOutputs(t *testing.T, pin *proof.Pin, id string) []string {
 	fx := newBatchFixture(t, id)
 	fx.recipe = recipe
 	fx.req.Pin = *pin
-	fx.req.Phase = goPhases[id]
+	fx.req.Phase = goPhases()[id]
 	fx.req.Expected = scheduled
 	fx.req.Manifest = &v1.ProofRecord_Manifest{Digest: "manifest", Coverage: &v1.ProofRecord_Coverage{Members: members}}
 	obs := fx.run(t)
@@ -165,7 +169,7 @@ func goRealOutputs(t *testing.T, pin *proof.Pin, id string) []string {
 func TestManagedRecoveryGoReleaseNamesMatchRealOutputs(t *testing.T) {
 	pin := readPin(t)
 	release := readGoRelease(t)
-	for _, id := range goRecipes {
+	for _, id := range goRecipes() {
 		t.Run(id, func(t *testing.T) {
 			got := goRealOutputs(t, pin, id)
 			want := slices.Clone(release.Recipes[id].Members)
@@ -193,7 +197,7 @@ func TestManagedRecoveryGoProfilesMatchReleaseRules(t *testing.T) {
 	if !ok {
 		t.Fatal("fleet declares no repository profile")
 	}
-	for _, id := range goRecipes {
+	for _, id := range goRecipes() {
 		t.Run(id, func(t *testing.T) {
 			profile, ok := declared.Profiles[id]
 			if !ok {
@@ -259,7 +263,7 @@ func TestManagedRecoveryProfilesMatchReporterRuns(t *testing.T) {
 			}
 		})
 	}
-	for _, id := range goRecipes {
+	for _, id := range goRecipes() {
 		if !seen[id] {
 			t.Fatalf("declared reporter recipe %s was not checked", id)
 		}

@@ -39,12 +39,19 @@ func TestFleetR9_ReviewedProjectRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// project declares the reviewed rule in the working tree and repins the policy it carries.
-	project := func(t *testing.T, granted []fleetinstall.TransferRule, grantErr error) *policyFixture {
+	// projectRule declares the reviewed rule in the working tree, lets enclose change the enclosing rule, and repins the
+	// policy it carries.
+	projectRule := func(
+		t *testing.T,
+		granted []fleetinstall.TransferRule,
+		grantErr error,
+		enclose func(*fleetinstall.Rule),
+	) *policyFixture {
 		t.Helper()
 		f := newPolicyFixture(t, false)
 		declared := reviewedTransfer()
 		f.d.Projects[0].Rules[0].Transfer = &declared
+		enclose(&f.d.Projects[0].Rules[0])
 		policy, caps, pinErr := f.d.Pins()
 		if pinErr != nil {
 			t.Fatal(pinErr)
@@ -52,6 +59,10 @@ func TestFleetR9_ReviewedProjectRelease(t *testing.T) {
 		f.runtime.Pins.Policy, f.runtime.Pins.Capabilities = policy, caps
 		f.granted, f.grantErr = granted, grantErr
 		return f
+	}
+	project := func(t *testing.T, granted []fleetinstall.TransferRule, grantErr error) *policyFixture {
+		t.Helper()
+		return projectRule(t, granted, grantErr, func(*fleetinstall.Rule) {})
 	}
 	t.Run("granted-by-verified-release", func(t *testing.T) {
 		f := project(t, []fleetinstall.TransferRule{reviewed}, nil)
@@ -109,4 +120,53 @@ func TestFleetR9_ReviewedProjectRelease(t *testing.T) {
 			t.Fatalf("mismatched roles mapped reviewed outputs: %+v", origin.ReviewedOutputs)
 		}
 	})
+	// The granted transfer matches, but the enclosing rule names another profile, argv or report. Its transfer's
+	// permission must not map, since the mapping is keyed by the rule's own profile.
+	for _, tc := range []struct {
+		name    string
+		enclose func(*fleetinstall.Rule)
+	}{
+		{"mismatched-enclosing-profile", func(r *fleetinstall.Rule) { r.Profile = "other" }},
+		{"mismatched-enclosing-argv", func(r *fleetinstall.Rule) { r.Argv = []string{"print", "other"} }},
+		{"mismatched-enclosing-report", func(r *fleetinstall.Rule) { r.Report = "proof/member.txt" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := projectRule(t, []fleetinstall.TransferRule{reviewed}, nil, tc.enclose)
+			origin, readErr := f.services.origins(t.Context(), "press", f.repo)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if origin.ReviewedOutputs != nil {
+				t.Fatalf("%s mapped reviewed outputs: %+v", tc.name, origin.ReviewedOutputs)
+			}
+		})
+	}
+}
+
+// TestFleetR9_ReviewedOutputsAgreeWithRule checks that an installed rule maps reviewed outputs only when its transfer names
+// the rule's own profile, argv and report. A disagreeing rule refuses the origin instead of mapping under the wrong profile.
+func TestFleetR9_ReviewedOutputsAgreeWithRule(t *testing.T) {
+	agreeing := func() fleetinstall.Rule {
+		transfer := reviewedTransfer()
+		return fleetinstall.Rule{Profile: "print", Argv: []string{"print", "proof"}, Transfer: &transfer}
+	}
+	if _, err := reviewedOutputs([]fleetinstall.Rule{agreeing()}); err != nil {
+		t.Fatalf("agreeing rule refused: %v", err)
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*fleetinstall.Rule)
+	}{
+		{"profile", func(r *fleetinstall.Rule) { r.Profile = "other" }},
+		{"argv", func(r *fleetinstall.Rule) { r.Argv = []string{"print", "other"} }},
+		{"report", func(r *fleetinstall.Rule) { r.Report = "proof/member.txt" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rule := agreeing()
+			tc.mutate(&rule)
+			if outputs, err := reviewedOutputs([]fleetinstall.Rule{rule}); err == nil {
+				t.Fatalf("disagreeing %s mapped reviewed outputs: %+v", tc.name, outputs)
+			}
+		})
+	}
 }

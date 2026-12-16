@@ -13,7 +13,9 @@ import (
 
 // variableRecipes are the five recipes whose release declarations are reviewed here. Each returns one result and one
 // approved member, the reviewed-records-v1 stream, which the per-record checks read separately.
-var variableRecipes = []string{"proto", "generated", "web", "android", "claims"}
+func variableRecipes() []string {
+	return []string{"proto", "generated", "web", "android", "claims"}
+}
 
 // variableMember is the one approved member each variable recipe returns.
 const variableMember = "reviewed-records-v1"
@@ -45,10 +47,10 @@ func readVariableRelease(t *testing.T) variableRelease {
 	if release.Version != 1 {
 		t.Fatalf("release version %d, want 1", release.Version)
 	}
-	if len(release.Recipes) != len(variableRecipes) {
-		t.Fatalf("release declares %d recipes, want exactly %v", len(release.Recipes), variableRecipes)
+	if len(release.Recipes) != len(variableRecipes()) {
+		t.Fatalf("release declares %d recipes, want exactly %v", len(release.Recipes), variableRecipes())
 	}
-	for _, id := range variableRecipes {
+	for _, id := range variableRecipes() {
 		recipe, ok := release.Recipes[id]
 		if !ok {
 			t.Fatalf("release declares no %s", id)
@@ -74,7 +76,7 @@ func TestManagedRecoveryVariableProfilesMatchReleaseRules(t *testing.T) {
 	if !ok {
 		t.Fatal("fleet declares no repository profile")
 	}
-	for _, id := range variableRecipes {
+	for _, id := range variableRecipes() {
 		t.Run(id, func(t *testing.T) {
 			profile, ok := declared.Profiles[id]
 			if !ok {
@@ -125,7 +127,7 @@ func nearMissArgvs(id string) [][]string {
 func TestManagedRecoveryVariableRejectsUnknownAndNearMisses(t *testing.T) {
 	declared := readFleet(t)
 	readVariableRelease(t)
-	for _, id := range variableRecipes {
+	for _, id := range variableRecipes() {
 		t.Run(id, func(t *testing.T) {
 			for _, argv := range nearMissArgvs(id) {
 				for name, profile := range declared.Profiles {
