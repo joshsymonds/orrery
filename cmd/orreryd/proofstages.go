@@ -511,19 +511,64 @@ func (p *productionStages) drive(
 	if epic.ProofPin == nil || epic.ProofPin.SHA256 != spec.DeclarationDigest {
 		return proof.ErrStale
 	}
-	if err = p.resumeBinding(ctx, auth); err != nil {
-		return fmt.Errorf("recover %s: %w", key.Stage, err)
+	// A sibling whose physical cleanup failed keeps its own run open for a later resume. A task gate still judges its
+	// independent obligations, and the cleanup failure is returned with whatever the stage then reports.
+	var recovery error
+	if resumeErr := p.resumeBinding(ctx, auth); resumeErr != nil {
+		if !continuesPastCleanup(key, resumeErr) {
+			return fmt.Errorf("recover %s: %w", key.Stage, resumeErr)
+		}
+		recovery = fmt.Errorf("recover %s: %w", key.Stage, resumeErr)
 	}
 	rows, err := p.InspectDelivery(ctx, auth, key.Activation)
 	if err != nil {
-		return fmt.Errorf("stage progress: %w", err)
+		return errors.Join(recovery, fmt.Errorf("stage progress: %w", err))
 	}
 	claim, claimErr := p.stageClaim(ctx, epic, spec)
 	if claimErr != nil {
-		return claimErr
+		return errors.Join(recovery, claimErr)
 	}
 	if runErr := p.driver.RunBinding(ctx, auth, spec, binding, *epic.ProofPin, claim, due, rows); runErr != nil {
-		return fmt.Errorf("drive binding: %w", runErr)
+		return errors.Join(recovery, fmt.Errorf("drive binding: %w", runErr))
+	}
+	return recovery
+}
+
+// continuesPastCleanup reports whether a task gate may judge its independent obligations after a sibling's resume
+// failed. It holds only when every failure is a physical cleanup. Stale, forbidden and unknown failures stop the drive.
+func continuesPastCleanup(key proof.StageKey, err error) bool {
+	return key.Stage == enginehost.TaskGate && physicalCleanupOnly(err)
+}
+
+// physicalCleanupOnly reports whether every failure in err is a physical cleanup of a retained attempt, and none of
+// them is a stale or forbidden refusal. It walks the tree node by node, so a joined or wrapped failure is judged by
+// each of its leaves, and any leaf that is not a cleanup fails the walk.
+func physicalCleanupOnly(err error) bool {
+	if err == nil {
+		return true
+	}
+	if cleanup, ok := any(err).(enginehost.ProofCleanupError); ok {
+		return !errors.Is(cleanup, proof.ErrStale) && !errors.Is(cleanup, proof.ErrForbidden)
+	}
+	children := unwrapped(err)
+	if len(children) == 0 {
+		return false
+	}
+	for _, child := range children {
+		if !physicalCleanupOnly(child) {
+			return false
+		}
+	}
+	return true
+}
+
+// unwrapped returns the errors that err directly wraps: several for a join, one for a wrapper, none for a leaf.
+func unwrapped(err error) []error {
+	if many, ok := any(err).(interface{ Unwrap() []error }); ok {
+		return many.Unwrap()
+	}
+	if one := errors.Unwrap(err); one != nil {
+		return []error{one}
 	}
 	return nil
 }
