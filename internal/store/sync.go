@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
+
+	"golang.org/x/sync/semaphore"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -400,16 +403,35 @@ func (s *Store) write(ctx context.Context, fn func(queries *sqlcgen.Queries) err
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error { return fn(sqlcgen.New(db)) })
 }
 
+// writerQueue admits one writer at a time in arrival order. Letting database/sql choose
+// among multiple waiters at random can starve an earlier write.
+type writerQueue struct {
+	once sync.Once
+	turn *semaphore.Weighted
+}
+
+func (q *writerQueue) gate() *semaphore.Weighted {
+	q.once.Do(func() { q.turn = semaphore.NewWeighted(1) })
+	return q.turn
+}
+
 // writeDB is write with fn given the write's statements as they run, rather than their queries.
 func (s *Store) writeDB(ctx context.Context, fn func(db sqlcgen.DBTX) error) error {
 	ctx, timer := s.db.slow.begin(ctx, endByCaller, "")
-	conn, err := s.db.Conn(ctx)
-	if err != nil {
+	gate := s.writers.gate()
+	if err := gate.Acquire(ctx, 1); err != nil {
 		timer.finish(ctx)
 		return fmt.Errorf("open store connection: %w", err)
 	}
-	done, runErr := runWrite(ctx, conn, s.observer, fn)
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		gate.Release(1)
+		timer.finish(ctx)
+		return fmt.Errorf("open store connection: %w", err)
+	}
+	done, runErr := s.runWrite(ctx, conn, s.observer, fn)
 	err = errors.Join(runErr, conn.Close())
+	gate.Release(1)
 	timer.finish(ctx)
 	if runErr == nil && done.epicEvent {
 		s.fireCallerEvent()
@@ -440,7 +462,7 @@ type writeDone struct {
 //
 // When observer is set, each statement of the write is reported to it before it runs, and the write is reported to its
 // Commit once the flushes ran, before COMMIT (see CallObserver).
-func runWrite(
+func (s *Store) runWrite(
 	ctx context.Context, conn *sql.Conn, observer CallObserver, fn func(db sqlcgen.DBTX) error,
 ) (done writeDone, err error) {
 	moves, err := movesOf(conn)
@@ -451,7 +473,7 @@ func runWrite(
 		return writeDone{}, fmt.Errorf("begin store write: %w", err)
 	}
 	moves.arm()
-	statements := &writeConn{conn: conn, observer: observer}
+	statements := &writeConn{history: s.proofReads.history, conn: conn, observer: observer}
 	defer func() { err = errors.Join(err, statements.close()) }()
 	if err = fn(statements); err != nil {
 		moves.disarm()
@@ -526,6 +548,7 @@ func withHousekeepMark(ctx context.Context, hook housekeepHook, id string) conte
 // same few queries once per op, so a batch of many ops would otherwise have sqlite parse each query again for every op.
 // The statements are closed when the write ends.
 type writeConn struct {
+	history    *proofHistoryCache
 	conn       *sql.Conn
 	statements map[string]writeStatement
 	// epicEvent is set once a statement run with a context from withEpicEvent succeeds in this write.

@@ -22,12 +22,17 @@ import (
 )
 
 type proofReadConfig struct {
-	key   []byte
-	blobs string
+	history *proofHistoryCache
+	key     []byte
+	blobs   string
 }
 
 func newProofReadConfig(dir string) proofReadConfig {
-	return proofReadConfig{key: []byte(rand.Text()), blobs: filepath.Join(dir, "evidence", "blobs")}
+	return proofReadConfig{
+		history: new(proofHistoryCache),
+		key:     []byte(rand.Text()),
+		blobs:   filepath.Join(dir, "evidence", "blobs"),
+	}
 }
 
 type proofView struct {

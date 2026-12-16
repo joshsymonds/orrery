@@ -108,7 +108,9 @@ func (k *Keeper) openTake(ctx context.Context, host string) (*take, bool, error)
 	if prev != nil {
 		close(prev.replaced)
 	}
+	k.takesMu.Lock()
 	k.takes[host] = open
+	k.takesMu.Unlock()
 	if ready := !behind; ready != wasReady {
 		k.turnReadyLocked(host)
 	}
@@ -121,7 +123,9 @@ func (k *Keeper) closeTake(host string, open *take) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.takes[host] == open {
+		k.takesMu.Lock()
 		delete(k.takes, host)
+		k.takesMu.Unlock()
 		if !open.behind {
 			k.turnReadyLocked(host)
 		}

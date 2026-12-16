@@ -21,7 +21,7 @@ func (s *ProofRunStore) ReserveOrJoin(
 	set proof.MemberSet,
 ) (proof.Reservation, error) {
 	return s.mutate(ctx, event, "reserve", set, func(mutation *runMutation) error {
-		key, err := mutation.identity(set)
+		key, err := mutation.identity(ctx, set)
 		if err != nil {
 			return err
 		}

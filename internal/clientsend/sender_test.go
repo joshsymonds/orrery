@@ -19,6 +19,7 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 const (
@@ -571,6 +572,76 @@ func TestSendTakenAnswersAlreadyExists(t *testing.T) {
 			t.Fatalf("stored messages = %d, want 1: the refused Send of m2 stores nothing", got)
 		}
 	})
+}
+
+type receiptQueue = clientinboxtest.Queue
+
+type heldReceiptQueue struct {
+	*receiptQueue
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (q heldReceiptQueue) Queue(
+	ctx context.Context,
+	device string,
+	kind clientinbox.ItemKind,
+	item string,
+) (int64, error) {
+	close(q.entered)
+	<-q.release
+	return q.receiptQueue.Queue(ctx, device, kind, item)
+}
+
+func TestSendDuringOtherTargetSettlement(t *testing.T) {
+	e := newEnv()
+	row := storedRow("m1", 1, clientsend.KindSendText, paneTarget)
+	row.Work = 9
+	row.Queued = true
+	if _, _, err := e.store.StoreClientMessage(t.Context(), row); err != nil {
+		t.Fatalf("store m1: %v", err)
+	}
+	q := heldReceiptQueue{e.queue, make(chan struct{}), make(chan struct{})}
+	s := clientsend.New(clientsend.Config{
+		Store: e.store, Registry: e.registry, Queue: q, Carrier: e.carrier, Now: fixedNow,
+	})
+	defer s.Close()
+	settled := make(chan error, 1)
+	go func() {
+		settled <- s.Settled(t.Context(), row.Work, clientsend.Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED})
+	}()
+	<-q.entered
+
+	accepted := make(chan error, 1)
+	go func() {
+		resp, err := s.Part()(t.Context(), aliceOn(devA), &orreryv1.InboxSendRequest{Message: say("m2", 2)})
+		if err == nil && resp.GetReceipt().GetState() != orreryv1.ReceiptState_RECEIPT_STATE_SENT {
+			err = fmt.Errorf("got receipt %v, want sent", resp.GetReceipt())
+		}
+		accepted <- err
+	}()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case err := <-accepted:
+		if err != nil {
+			t.Errorf("Send m2: %v", err)
+		}
+	case <-guard:
+		t.Error("Send to a session waited for a pane receipt to queue")
+	}
+	close(q.release)
+	if err := <-settled; err != nil {
+		t.Fatalf("Settled: %v", err)
+	}
+	// The id still identifies the original pane message even if the retry names a session.
+	retry := send(t, s, aliceOn(devA), say(row.ID, 1))
+	if retry.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED || !retry.GetQueued() {
+		t.Fatalf("retry answered %v, want the original queued, delivered receipt", retry)
+	}
+	if got := queuedOf(e.queue); !slices.Equal(got, []string{"dev-a receipt m1"}) {
+		t.Fatalf("queued %v, want only the pane receipt", got)
+	}
 }
 
 func TestSendSettlesWork(t *testing.T) {

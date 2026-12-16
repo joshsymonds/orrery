@@ -14,6 +14,7 @@ import {
   type StartProposal,
 } from "./gen/orrery/v1/orrery_pb";
 import { type OutboxBody, codeNamed } from "./outbox";
+import type { SayDraft } from "./pendingsay";
 import type { Row } from "./rows";
 
 export type Clients = ReturnType<typeof createClients>;
@@ -164,12 +165,18 @@ export function isReceiptFailure(error: unknown): boolean {
 // pane, and a say to a session that carries the prompt id too. It resolves queued from the receipt Send answers, and the
 // id the message went under. It rejects with the refusal Send answers, or with the failure a receipt Send answers as
 // failed names, which isReceiptFailure tells apart.
-export async function send(clients: Clients, row: Row, text: string, promptId: string): Promise<SendOutcome> {
+export async function send(
+  clients: Clients,
+  row: Row,
+  text: string,
+  promptId: string,
+  draft?: SayDraft,
+): Promise<SendOutcome> {
   const body: OutboxBody =
     row.kind === "pane"
       ? { case: "sendText", value: create(SendTextRequestSchema, { pane: row.id, host: row.host, text }) }
       : { case: "say", value: create(SayRequestSchema, { id: row.id, text, promptId }) };
-  const { id, receipt } = await clients.outbox.send(body, promptId);
+  const { id, receipt } = await clients.outbox.send(body, promptId, draft);
   if (receipt.state === ReceiptState.FAILED) {
     const failure = new ConnectError(receipt.reason, codeNamed(receipt.code));
     receiptFailures.add(failure);

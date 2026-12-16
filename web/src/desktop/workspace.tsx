@@ -313,6 +313,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
           if (event.phase === "accepted") update(p => { if (p.draft === sent) p.draft = ""; });
         },
         onReading: anchor => update(p => { p.anchor = anchor; }, "anchor"),
+        flushDraft: controls.flush,
         onDraft: draft => update(p => { p.draft = draft; }, "draft"),
       };
       views.push(view);

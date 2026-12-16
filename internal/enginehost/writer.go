@@ -466,6 +466,9 @@ func (w *Writer) flush(ctx context.Context) bool {
 		err = nil
 	}
 
+	if err == nil && len(batch) > 0 {
+		w.metrics.SessionPersisted(ctx, w.now().Sub(batch[0].queued))
+	}
 	w.mu.Lock()
 	w.inFlight = false
 	for _, queued := range dropped {

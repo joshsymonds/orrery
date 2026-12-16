@@ -629,3 +629,12 @@ test("DesktopTabs separate unread activity from waiting on either side of a spli
   assert.equal(status(), null);
   assertNone(root.querySelector("[data-waiting]"));
 });
+
+test("A desktop send can checkpoint the last edit before the burst timer fires", async t => {
+  const h = await historyFixture(t);
+  h.reader().onDraft("first");
+  await flushBridge();
+  h.reader().onDraft("complete");
+  await h.reader().flushDraft?.();
+  assert.equal(h.panes()[0].draft, "complete");
+});

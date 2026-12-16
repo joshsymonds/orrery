@@ -104,7 +104,7 @@ func (s *Sender) carry(ctx context.Context, msg store.ClientMessage) {
 	if ctx.Err() != nil {
 		return
 	}
-	if err := s.settle(ctx, msg.ID, out); err != nil {
+	if err := s.settle(ctx, msg, out); err != nil {
 		s.cfg.Logger.ErrorContext(ctx, "clientsend: record the outcome of a carry", "message", msg.ID, "error", err)
 	}
 }

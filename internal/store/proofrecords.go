@@ -58,6 +58,9 @@ func (s *Store) appendWithStage(
 	if err != nil {
 		return proof.Receipt{}, err
 	}
+	if prepErr := s.prepareProofHistory(ctx, in.Scope); prepErr != nil {
+		return proof.Receipt{}, prepErr
+	}
 	var receipt proof.Receipt
 	err = s.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		graph := proofGraph{
@@ -109,6 +112,7 @@ func submissionDigest(in *proof.Append) (string, error) {
 
 // Only a physical attempt owns a measurement. Consumers and judgments reference it by id.
 type proofGraph struct {
+	inventory     map[string]bool
 	owner         *stageOwner
 	policy        *proof.StagePin
 	runOp         string
@@ -223,42 +227,6 @@ func runHighWater(ctx context.Context, db sqlcgen.DBTX) (int64, error) {
 		return 0, fmt.Errorf("run watermark: %w", err)
 	}
 	return high, nil
-}
-
-// Supersession, physical ownership and cross-Change references span the contract, not just the new batch.
-func (g *proofGraph) load(ctx context.Context) (err error) {
-	query := `SELECT record_pb,'' FROM proof_records WHERE contract=?`
-	if g.owner != nil {
-		g.owner.writes = map[string]string{}
-		query = `SELECT r.record_pb,w.write_id FROM proof_records r JOIN proof_writes w ON w.seq=r.write_seq WHERE r.contract=?`
-	}
-	rows, err := g.tx.QueryContext(ctx, query, g.delivery.Contract)
-	if err != nil {
-		return fmt.Errorf("load history: %w", err)
-	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
-	for rows.Next() {
-		var data []byte
-		var write string
-		if err = rows.Scan(&data, &write); err != nil {
-			return fmt.Errorf("load proof: %w", err)
-		}
-		record, decodeErr := proof.Decode(data)
-		if decodeErr != nil {
-			return fmt.Errorf("stored proof: %w", decodeErr)
-		}
-		g.nodes[record.Id] = record
-		if g.owner != nil {
-			g.owner.writes[record.Id] = write
-		}
-		for _, id := range record.SupersedesIds {
-			g.retired[id] = true
-		}
-	}
-	if err = rows.Err(); err != nil {
-		return fmt.Errorf("load proofs: %w", err)
-	}
-	return nil
 }
 
 func proofArm(message proto.Message) string {

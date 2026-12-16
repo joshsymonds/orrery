@@ -70,7 +70,10 @@ type Keeper struct {
 	// an item's waiter is in place before any Take can send the item, and a Take's decision to send an item and a cancel of
 	// it cannot both happen. It also guards the behind state of each open Take, and readies, the channel that Ready returns
 	// for each host until that channel closes. A cursor write is not made under mu (see cursorMu).
-	mu      sync.Mutex
+	mu sync.Mutex
+	// OpenTake reads takes under takesMu alone. Writers hold mu and take takesMu only for the map change,
+	// so checking membership never waits for inbox I/O. Only mu guards the contents of a take.
+	takesMu sync.RWMutex
 	takes   map[string]*take
 	waiters map[int64]*waiter
 	readies map[string]chan struct{}

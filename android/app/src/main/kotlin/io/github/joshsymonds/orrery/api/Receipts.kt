@@ -2,6 +2,7 @@ package io.github.joshsymonds.orrery.api
 
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage as ClientMessageProto
+import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.UUID
 import kotlinx.coroutines.TimeoutCancellationException
@@ -64,26 +65,38 @@ class Receipts internal constructor(private val client: OrreryClient) {
      * Throws [NoAnswerException] when no answer came, and keeps the id for the next send of the body.
      */
     fun send(message: ClientMessageProto, id: String? = null): MessageReceipt {
-        val device = checkNotNull(client.device) { "this client names no device" }
         val body = message.toBuilder().clearId().clearDeviceSeq().clearComposed().build()
         val kept = synchronized(keptByBody) { keptByBody[body] }
         val messageId = id ?: kept?.id ?: UUID.randomUUID().toString()
-        val deviceSeq = if (kept != null && kept.id == messageId) kept.deviceSeq else device.nextDeviceSeq()
-        val sent = message.toBuilder()
-            .setId(messageId)
-            .setDeviceSeq(deviceSeq)
-            .setComposed(System.currentTimeMillis() / MILLIS_PER_SECOND)
-            .build()
+        val sent = prepare(body, messageId, kept?.takeIf { it.id == messageId }?.deviceSeq)
         val receipt = try {
-            client.sendInboxMessage(sent)
+            sendPrepared(sent)
         } catch (e: NoAnswerException) {
-            synchronized(keptByBody) { keptByBody[body] = KeptSend(messageId, deviceSeq) }
+            synchronized(keptByBody) { keptByBody[body] = KeptSend(messageId, sent.deviceSeq) }
             throw e
         } catch (e: OrreryCallException) {
             forget(body)
             throw e
         }
         forget(body)
+        return receipt
+    }
+
+    // A session draft saves the complete message before its first network call and owns its retries.
+    internal fun prepare(body: ClientMessageProto, id: String, seq: Long? = null): ClientMessageProto {
+        val device = checkNotNull(client.device) { "this client names no device" }
+        return body.toBuilder()
+            .setId(id)
+            .setDeviceSeq(seq ?: device.nextDeviceSeq())
+            .setComposed(System.currentTimeMillis() / MILLIS_PER_SECOND)
+            .build()
+    }
+
+    internal fun sendPrepared(sent: ClientMessageProto): MessageReceipt {
+        val receipt = client.sendInboxMessage(sent)
+        if (sent.hasSay() && (receipt.id != sent.id || receipt.state == ReceiptState.UNSPECIFIED)) {
+            throw NoAnswerException(IOException("no matching receipt for message ${sent.id}"))
+        }
         record(receipt)
         return receipt
     }
