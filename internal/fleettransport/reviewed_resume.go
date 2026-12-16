@@ -30,6 +30,18 @@ func (a *ownedAttempt) restartWorkspace(ctx context.Context, policy Policy) (Wor
 	if !restartRebuilds(ws.Plan.Manifest, policy) {
 		return ws, nil
 	}
+	// The transfer commits to source, request and output bounds only. The fresh
+	// permission's other facts and its revision must equal the approval this
+	// attempt launched under, as retained at provision. The digest is a comparison
+	// only: it authorizes nothing, and the checks below still apply.
+	saved, err := readInstalled(ws)
+	if err != nil {
+		return Workspace{}, err
+	}
+	fresh, err := evidenceDigest(*policy.ReviewedPermission, policy.reviewedInstall.revision)
+	if err != nil || saved.ReviewedDigest == "" || fresh != saved.ReviewedDigest {
+		return Workspace{}, ErrReviewedPermission
+	}
 	uploads, err := uploadsFor(a.owner)
 	if err != nil || uploads.verify(ctx) != nil {
 		return Workspace{}, errResidue
@@ -81,4 +93,27 @@ func restoredInstall(ws Workspace, saved localBindings) Installed {
 		installed.Reviewed = &ReviewedLayout{Root: installed.Reports, Result: reviewedResult, Members: reviewedMembers}
 	}
 	return installed
+}
+
+// evidenceDigest is the comparison digest of one permission and approved
+// revision, the reviewedEvidence digest the owner's reply already commits to. It
+// is retained only to recognize a different approval after restart, and it
+// authorizes nothing by itself.
+func evidenceDigest(permission ReviewedPermission, revision string) (string, error) {
+	evidence, err := newReviewedEvidence(permission, revision)
+	if err != nil {
+		return "", err
+	}
+	return evidence.Digest, nil
+}
+
+// installedEvidenceDigest is the digest provision retains with the installed
+// checkpoint. Only a reviewed install carrying its verified input and independent
+// permission retains one; ordinary and preloaded-only installs retain none.
+func installedEvidenceDigest(installed Installed) (string, error) {
+	in := installed.Workspace.Policy.reviewedInstall
+	if installed.Workspace.Plan.Manifest.GetReviewed() == nil || installed.Workspace.Reviewed == nil || in == nil {
+		return "", nil
+	}
+	return evidenceDigest(*installed.Workspace.Reviewed, in.revision)
 }

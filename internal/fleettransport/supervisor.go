@@ -517,12 +517,14 @@ func (a *ownedAttempt) reconcile(ctx context.Context, policy Policy) error {
 
 func (a *ownedAttempt) resumeScope(ctx context.Context, policy Policy, obs Observation) error {
 	recorded := a.owner
-	var err error
-	ws := a.workspace(policy)
+	// Every reconcile verifies the restart against the original approval, before
+	// the receipt branches, even when a spool is already open. The drive uses the
+	// rebuilt binding in both cases.
+	ws, err := a.restartWorkspace(ctx, policy)
+	if err != nil {
+		return a.phase(ctx, wire.Phase_PHASE_UNKNOWN)
+	}
 	if a.spool == nil {
-		if ws, err = a.restartWorkspace(ctx, policy); err != nil {
-			return a.phase(ctx, wire.Phase_PHASE_UNKNOWN)
-		}
 		a.spool, err = a.Egress.Open(ctx, ws, recorded.SpoolRoot)
 		if err != nil {
 			return a.phase(ctx, wire.Phase_PHASE_UNKNOWN)
@@ -599,15 +601,28 @@ type localBindings struct {
 	Temp       string `json:"temp"`
 	Reports    string `json:"reports"`
 	TreeSHA256 string `json:"treeSha256"`
+	// ReviewedDigest is the comparison digest of the approval a reviewed install
+	// launched under. It is never authority: restart only compares against it.
+	ReviewedDigest string `json:"reviewedDigest,omitempty"`
+}
+
+// readInstalled reads the private installed checkpoint beside the attempt's work
+// root. It must name the installed tree exactly, or the checkpoint is residue.
+func readInstalled(ws Workspace) (localBindings, error) {
+	var saved localBindings
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(ws.Root), "installed"))
+	if err != nil || json.Unmarshal(data, &saved) != nil ||
+		saved.TreeSHA256 != ws.Plan.Manifest.InstalledTreeSha256 {
+		return localBindings{}, errResidue
+	}
+	return saved, nil
 }
 
 func (a *ownedAttempt) run(ctx context.Context, ws Workspace, launch bool) error {
 	if !launch {
-		var saved localBindings
-		data, err := os.ReadFile(filepath.Join(filepath.Dir(ws.Root), "installed"))
-		if err != nil || json.Unmarshal(data, &saved) != nil ||
-			saved.TreeSHA256 != ws.Plan.Manifest.InstalledTreeSha256 {
-			return errResidue
+		saved, err := readInstalled(ws)
+		if err != nil {
+			return err
 		}
 		return a.wait(context.WithoutCancel(ctx), restoredInstall(ws, saved))
 	}
@@ -647,12 +662,17 @@ func (a *ownedAttempt) provision(ctx context.Context, installed Installed) error
 	}
 	// Keep the local bindings for recovery, never policy, credentials or
 	// provisioning environment. No launch can precede this durable checkpoint.
+	digest, digestErr := installedEvidenceDigest(installed)
+	if digestErr != nil {
+		return errResidue
+	}
 	bindings := localBindings{
-		Tree:       installed.Tree,
-		Home:       installed.Home,
-		Temp:       installed.Temp,
-		Reports:    installed.Reports,
-		TreeSHA256: installed.TreeSHA256,
+		Tree:           installed.Tree,
+		Home:           installed.Home,
+		Temp:           installed.Temp,
+		Reports:        installed.Reports,
+		TreeSHA256:     installed.TreeSHA256,
+		ReviewedDigest: digest,
 	}
 	if opErr := publishPrivate(a.lock, filepath.Join(a.dir(), "installed"), bindings); opErr != nil {
 		return opErr
