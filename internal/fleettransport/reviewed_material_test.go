@@ -1,6 +1,9 @@
 package fleettransport
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -87,6 +90,54 @@ func TestFleetR9_ReviewedMaterial(t *testing.T) {
 		exec.Reviewed = binding
 		if _, _, err := sourceTestBuilder().Build(t.Context(), exec, fx.access); err == nil {
 			t.Fatal("builder accepted a reviewed tree that differs from the authenticated code tree")
+		}
+	})
+
+	t.Run("receiver-accepts-reviewed-uploads", func(t *testing.T) {
+		binding := reviewedBinding()
+		exchange, blobs, err := binding.Encoded()
+		sourceOK(t, err)
+		root := filepath.Join(t.TempDir(), "install")
+		sourceOK(t, os.MkdirAll(filepath.Join(filepath.Dir(root), "upload"), 0o700))
+		uploads, err := uploadsFor(Ownership{Root: root, Plan: Plan{Manifest: &wire.Manifest{Reviewed: exchange}}})
+		sourceOK(t, err)
+		for digest, data := range blobs {
+			if err := uploads.put(&wire.Chunk{Sha256: digest, Data: data}); err != nil {
+				t.Fatalf("rooted receiver refused reviewed upload: %v", err)
+			}
+		}
+	})
+
+	t.Run("receiver-refuses-conflicting-reuse", func(t *testing.T) {
+		binding := reviewedBinding()
+		exchange, _, err := binding.Encoded()
+		sourceOK(t, err)
+		// The same digest used by an ordinary file with a different size is refused.
+		manifest := &wire.Manifest{
+			Reviewed: exchange,
+			Code: []*wire.File{{Path: "x", Content: &wire.Blob{
+				Sha256: exchange.GetSource().GetSha256(), SizeBytes: exchange.GetSource().GetSizeBytes() + 1,
+			}}},
+		}
+		if _, err := uploadsFor(Ownership{Root: filepath.Join(t.TempDir(), "install"), Plan: Plan{Manifest: manifest}}); err == nil {
+			t.Fatal("receiver accepted one digest with two sizes")
+		}
+	})
+
+	t.Run("workspace-receives-reviewed-blobs", func(t *testing.T) {
+		binding := reviewedBinding()
+		exchange, blobs, err := binding.Encoded()
+		sourceOK(t, err)
+		manifest := &wire.Manifest{Reviewed: exchange}
+		got, err := receiveSource(t.Context(), manifest, memBlobs(blobs))
+		sourceOK(t, err)
+		for digest, data := range blobs {
+			if !bytes.Equal(got[digest], data) {
+				t.Fatal("workspace did not receive the exact reviewed blob")
+			}
+		}
+		if _, err := receiveSource(t.Context(), manifest, memBlobs{}); err == nil {
+			t.Fatal("workspace accepted a reviewed descriptor without its blobs")
 		}
 	})
 }
