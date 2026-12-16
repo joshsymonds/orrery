@@ -140,23 +140,22 @@ func (r *baselineRefusalError) Error() string {
 // Delivery joins errors from independent runs and receivers. A transport or
 // authority failure must never become a planner decision about a refusal.
 func collectBaselineRefusals(err error, key proof.StageKey, out *[]*baselineRefusalError) bool {
-	switch e := err.(type) {
-	case *baselineRefusalError:
-		if key.Stage != TaskBaseline || e.key != key {
-			return false
-		}
-		*out = append(*out, e)
-		return true
-	case interface{ Unwrap() []error }:
-		for _, child := range e.Unwrap() {
+	var joined interface{ Unwrap() []error }
+	if errors.As(err, &joined) {
+		children := joined.Unwrap()
+		for _, child := range children {
 			if !collectBaselineRefusals(child, key, out) {
 				return false
 			}
 		}
-		return len(e.Unwrap()) > 0
-	default:
-		return errors.Unwrap(err) != nil && collectBaselineRefusals(errors.Unwrap(err), key, out)
+		return len(children) > 0
 	}
+	gap, ok := errors.AsType[*baselineRefusalError](err)
+	if !ok || key.Stage != TaskBaseline || gap.key != key {
+		return false
+	}
+	*out = append(*out, gap)
+	return true
 }
 
 // A sibling or replacement can supply a verdict after the first refusal.
@@ -204,18 +203,25 @@ func (s ProofStages) RequireTaskProof(ctx context.Context, req TaskProofRequest,
 	if err != nil {
 		return "", fmt.Errorf("inspect %s: %w", req.Stage, err)
 	}
-	if checkErr := req.check(key, plan.Obligations, rows); checkErr != nil {
-		if errors.Is(checkErr, proof.ErrUnavailable) {
-			if gap := unresolvedBaseline(refusals, plan.Obligations, rows); gap != nil {
-				return key.Key(), fmt.Errorf("%w: %w", ErrBaselineRefused, gap)
-			}
-		}
+	if checkErr := req.checkDelivery(key, plan.Obligations, rows, refusals); checkErr != nil {
 		return key.Key(), checkErr
 	}
 	if req.Stage == TaskWitness {
 		return proof.WitnessIdentity(key, rows), nil
 	}
 	return key.Key(), nil
+}
+
+func (req TaskProofRequest) checkDelivery(
+	key proof.StageKey, due []string, rows []proof.StageProgress, refusals []*baselineRefusalError,
+) error {
+	err := req.check(key, due, rows)
+	if errors.Is(err, proof.ErrUnavailable) {
+		if gap := unresolvedBaseline(refusals, due, rows); gap != nil {
+			return fmt.Errorf("%w: %w", ErrBaselineRefused, gap)
+		}
+	}
+	return err
 }
 
 func (req TaskProofRequest) check(key proof.StageKey, due []string, rows []proof.StageProgress) error {

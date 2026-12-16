@@ -462,7 +462,9 @@ func TestBaselineRefusalDelivery(t *testing.T) {
 
 func TestBaselineRefusalAfterReplacement(t *testing.T) {
 	t.Parallel()
-	activation, err := proof.FreezeActivation(proof.ActivationSpec{Actor: "driver", Authority: "pin"})
+	activation, err := proof.FreezeActivation(proof.ActivationSpec{
+		Actor: "driver", Authority: "pin", Change: "change", Candidate: "base", Task: "T1", Slot: new(uint32),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
