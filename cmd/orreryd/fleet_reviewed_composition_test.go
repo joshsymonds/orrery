@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -152,5 +153,42 @@ func TestReviewedSourceRefusesReviewedOriginalBeforeInstall(t *testing.T) {
 	)
 	if !errors.Is(err, enginehost.ErrReviewedAuthority) {
 		t.Fatalf("reviewed original before install: %v", err)
+	}
+}
+
+// The activated fleet's opener receives the same reviewed source the daemon's ports carry, and it is not yet installed at
+// activation. A nil source leaves the opener's state without reviewed authority.
+func TestActivatedFleetCarriesReviewedSource(t *testing.T) {
+	ctx := t.Context()
+	fixture := productionFixture(t)
+	logger := slog.New(slog.DiscardHandler)
+	getenv, _ := hostMigrationEnv(t, relayHostsFile)
+	opts := options{relayListen: "127.0.0.1:0", fleetSecret: relaySecretFile(t), relayWhoIs: daemonWhoIs{}}
+	prepared, err := allocateRelay(ctx, opts, fixture.state.Store, getenv, logger)
+	if err != nil || prepared.relay == nil {
+		t.Fatalf("allocate relay: prepared=%v err=%v", prepared, err)
+	}
+	src := new(reviewedSource)
+	var seen *reviewedSource
+	installedAtActivation := true
+	open := func(call context.Context, s ControllerState, _ ProductionConnections) (ControllerServices, error) {
+		seen = s.Reviewed
+		installedAtActivation = s.Reviewed.installed()
+		return ControllerServices{}, errors.New("stop after the reviewed check")
+	}
+	for _, source := range []*reviewedSource{src, nil} {
+		daemon := newSessionHost(logger)
+		daemon.prepared = prepared
+		seen, installedAtActivation = nil, true
+		_ = daemon.startActivatedFleet(
+			ctx, open, fixture.state.Store, fixture.state.Controller, fixture.state.StateDir, fixture.state.Getenv,
+			fixture.state.Hosts, ProductionConnections{}, fleetPorts{reviewed: source}, logger,
+		)
+		if seen != source {
+			t.Fatalf("opener got reviewed source %p, want %p", seen, source)
+		}
+		if installedAtActivation {
+			t.Fatal("reviewed authority was installed before activation")
+		}
 	}
 }

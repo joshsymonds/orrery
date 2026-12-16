@@ -18,6 +18,8 @@ type ControllerState struct {
 	enginehost.FleetInstallation
 	Machines hosts.File
 	Relay    *hostrelay.Relay
+	// Reviewed is the late-bound reviewed authority of the composition. Nil refuses reviewed work.
+	Reviewed *reviewedSource
 }
 
 // SpotInstallation owns a single protected slot. Current reopens custody
