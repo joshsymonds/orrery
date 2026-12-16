@@ -10,10 +10,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
-// observe rebuilds what the candidate observes of a managed projectExchange occurrence. Its inputs are the verified physical
-// row, the actual launch and the trusted origin, never the selector. The workspace is named but not prepared, so no file is
-// written and nothing launches. Ordinary resolution cannot supply these inputs: it reads the stored row, which exists only
-// once the check starts.
+// observe rebuilds what the candidate observes of a managed projectExchange occurrence. It follows the same steps Resolve
+// takes for a reviewed capture: the trusted origin, its mandatory profile for the approved argv, and the material resolveMaterial
+// reads from the prepared workspace. Its inputs are the verified physical row, the actual launch and the trusted origin, never
+// the selector. It reads the workspace the run prepared and never prepares one, so reopening starts nothing and writes no file.
+// Ordinary resolution cannot supply these inputs: it reads the stored row, which exists only once the check starts.
 func (p ReviewedProducer) observe(ctx context.Context, check *physicalCheck) (ReviewedSelector, error) {
 	row := check.capture.row
 	if row == nil || check.spec.exchange == nil {
@@ -33,13 +34,12 @@ func (p ReviewedProducer) observe(ctx context.Context, check *physicalCheck) (Re
 		FleetInstallation: FleetInstallation{Hosts: captures.hosts, Controller: captures.controller},
 		origins:           p.Origins,
 	}
-	origin, _, err := trusted.origin(ctx, name, row.Repository)
+	origin, host, err := trusted.origin(ctx, name, row.Repository)
 	if err != nil {
 		return ReviewedSelector{}, err
 	}
-	in := origin.inputs(row.Repository, row.Commit, fleet.Checkout{Host: name, Directory: check.dir})
-	if origin.Required != nil {
-		in.Selection.RequiredProfile = origin.Required(row.Argv)
+	if !origin.Authority.OriginPC {
+		return ReviewedSelector{}, ErrFleetRoute
 	}
 	inv := FleetInvocation{
 		Kind:         grants.KindCapture,
@@ -56,6 +56,11 @@ func (p ReviewedProducer) observe(ctx context.Context, check *physicalCheck) (Re
 		Briefs:       row.Briefs,
 		Material:     FleetMaterial{Files: row.Files},
 		proofRequest: check.work.WardenRequest,
+	}
+	in := origin.inputs(row.Repository, row.Commit, fleet.Checkout{Host: name, Directory: check.dir})
+	var out FleetProvenance
+	if err = resolveMaterial(ctx, host, origin, &in, &out, inv); err != nil {
+		return ReviewedSelector{}, err
 	}
 	return reviewedObserved(inv, in, row.Created)
 }
