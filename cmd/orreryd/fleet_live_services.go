@@ -1,0 +1,43 @@
+package main
+
+import "github.com/joshsymonds/orrery/internal/fleetinstall"
+
+// generation returns a copy whose reads all come from the snapshot that is
+// current now. One production step calls it once, so its tools, exchange and
+// fixed registrations come from a single generation even if a newer snapshot
+// is published while the step runs.
+func (s InstalledServices) generation() InstalledServices {
+	if s.current == nil {
+		return s
+	}
+	snapshot := s.current()
+	s.current = func() ControllerServices { return snapshot }
+	return s
+}
+
+// tools returns the fixed-builder ports of the newest published snapshot. A
+// service without a live handle reads the ports it was configured with.
+func (s InstalledServices) tools() map[string]fleetinstall.DeploymentPorts {
+	if s.current != nil {
+		return s.current().Tools
+	}
+	return s.deployments
+}
+
+// exchange returns the spot export stream of the newest published snapshot.
+func (s InstalledServices) exchange() fleetinstall.ExportStream {
+	if s.current != nil {
+		return s.current().SpotExchange
+	}
+	return s.spotExchange
+}
+
+// fixed returns the fixed-service registrations of the newest published
+// snapshot. Tools are built from the same registrations, so both are read
+// from one generation.
+func (s InstalledServices) fixed() map[string]FixedService {
+	if s.current != nil {
+		return s.current().Fixed
+	}
+	return s.Fixed
+}

@@ -29,6 +29,9 @@ type InstalledServices struct {
 	proofApproval func(context.Context, *fv.FleetRequest) (approvedOccurrence, error)
 	deployments   map[string]fleetinstall.DeploymentPorts
 	spotExchange  fleetinstall.ExportStream
+	// current resolves the newest published snapshot when the service was
+	// configured from a live handle. Nil means the service reads only its own fields.
+	current       func() ControllerServices
 	Work          ReleasePolicy
 	Fixed         map[string]FixedService
 	Runtime       fleetinstall.RuntimeReader
@@ -197,7 +200,7 @@ func (s InstalledServices) topology(ctx context.Context, id string) ([]fleetinve
 		if !host.Worker || host.LaunchedClass != "" {
 			continue
 		}
-		service, ok := s.Fixed[host.Name]
+		service, ok := s.fixed()[host.Name]
 		if !ok || service.bind(ctx, site) != nil {
 			return nil, nil, errors.New("fixed service authentication or measurement changed")
 		}
@@ -478,7 +481,7 @@ func (e installedExports) Deliver(
 }
 
 func (s InstalledServices) currentBuilder(ctx context.Context, expected fleetinstall.FixedBinding) bool {
-	fixed, ok := s.Fixed[expected.Worker.Name]
+	fixed, ok := s.fixed()[expected.Worker.Name]
 	if !ok || !expected.Matches(fixed.Peer.Binding) || fixed.Peer.Current == nil {
 		return false
 	}
