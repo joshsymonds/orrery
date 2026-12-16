@@ -327,3 +327,31 @@ func TestReviewedEvidenceWireBytesArePinned(t *testing.T) {
 		t.Fatalf("reviewed digest changed: got %s want %s", evidence.Digest, digest)
 	}
 }
+
+// TestReviewedZeroValuesKeepWireNames pins that a zero permission, including
+// proof zero and empty tool fields, still encodes every name and zero value and
+// decodes back to the same struct.
+func TestReviewedZeroValuesKeepWireNames(t *testing.T) {
+	const zeroPermission = `{"Transfer":"","Proof":0,"Deployment":"",` +
+		`"Tool":{"Entry":"","LockSHA256":"","ClosureSHA256":""},` +
+		`"Candidate":"","Request":"","Attempt":"","Reporter":"","Selection":"","Outputs":""}`
+	evidence, err := newReviewedEvidence(ReviewedPermission{}, "")
+	if err != nil {
+		t.Fatalf("seal zero reviewed evidence: %v", err)
+	}
+	wire, err := json.Marshal(evidence)
+	if err != nil {
+		t.Fatalf("encode zero reviewed evidence: %v", err)
+	}
+	want := `{"permission":` + zeroPermission + `,"revision":"","digest":"` + evidence.Digest + `"}`
+	if string(wire) != want {
+		t.Fatalf("zero reviewed block wire bytes changed:\n got %s\nwant %s", wire, want)
+	}
+	var decoded reviewedEvidence
+	if err := json.Unmarshal(wire, &decoded); err != nil {
+		t.Fatalf("decode zero reviewed evidence: %v", err)
+	}
+	if decoded.Permission != (ReviewedPermission{}) || decoded.Digest != evidence.Digest {
+		t.Fatal("zero reviewed evidence lost in the wire round trip")
+	}
+}
