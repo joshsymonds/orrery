@@ -39,8 +39,14 @@ func TestFleetR3_Pools(t *testing.T) {
 	tick := <-clock.timers
 	tick.fire <- time.Time{}
 	var health *fleetv1.Health
+	deadline := time.After(10 * time.Second)
 	for health == nil {
-		health = (<-keeper.reports).req.GetHealth()
+		select {
+		case got := <-keeper.reports:
+			health = got.req.GetHealth()
+		case <-deadline:
+			t.Fatal("no health report reached the controller within 10s")
+		}
 	}
 	node := health.GetReadings().GetSample()
 	if node.GetBootId() != "boot-node" || node.GetAvailableRamBytes() != 4096000 ||
