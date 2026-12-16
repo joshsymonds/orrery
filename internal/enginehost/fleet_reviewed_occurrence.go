@@ -334,14 +334,23 @@ func VerifyFleetOriginalReviewed(
 	if !isReviewedOriginal(data) {
 		return verifyFleetOriginal(ctx, install, data, history)
 	}
-	if !ports.complete() || origins == nil || install.Store == nil || install.Hosts == nil {
-		return ErrReviewedAuthority
+	work, err := reviewedAuthority(install, origins, ports)
+	if err != nil {
+		return err
 	}
-	work := &workAuthority{
+	_, err = work.verifyReviewed(ctx, data, history)
+	return err
+}
+
+// reviewedAuthority is the composition's work authority for reviewed occurrences. Complete ports, origins, a store and hosts
+// are required, so a missing one refuses before any callback runs.
+func reviewedAuthority(install FleetInstallation, origins FleetOrigins, ports ReviewedPorts) (*workAuthority, error) {
+	if !ports.complete() || origins == nil || install.Store == nil || install.Hosts == nil {
+		return nil, ErrReviewedAuthority
+	}
+	return &workAuthority{
 		FleetInstallation: install,
 		origins:           origins,
 		reviewed:          func() ReviewedPorts { return ports },
-	}
-	_, err := work.verifyReviewed(ctx, data, history)
-	return err
+	}, nil
 }
