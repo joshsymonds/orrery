@@ -34,10 +34,13 @@ func approvedSourceBinding(t *testing.T, fx sourceFixture, ordinary *wire.Manife
 		Candidate:  strings.Repeat("a", 40),
 		Proof:      3,
 		Deployment: "deploy-7",
+		Reporter:   strings.Repeat("c", 64),
+		Selection:  strings.Repeat("e", 64),
 		Request: ReviewedRequest{
 			RequestID: grant.Request.GetRequestId(),
 			AttemptID: grant.Attempt.GetRecordId(),
 			Message:   proto.CloneOf(grant.Request),
+			Recipe:    reviewedRecipe(),
 		},
 		Tool: ReviewedTool{
 			Entry:         fx.access.Policy.Tool.Entry,
@@ -49,6 +52,7 @@ func approvedSourceBinding(t *testing.T, fx sourceFixture, ordinary *wire.Manife
 			Required: true,
 			Delivery: wire.Delivery_DELIVERY_RETURN,
 			Private:  "members/report.xml",
+			MaxBytes: 1 << 20,
 		}},
 	}
 }
