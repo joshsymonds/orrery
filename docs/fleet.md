@@ -1193,8 +1193,12 @@ phase barriers. Never treat a barrier, clock reading or timeout as proof of prog
   fence naming the approved request and attempt, and a permission that matches. Any failure refuses before a blob is read
   or a launch is attempted. `ReadReviewedBlob` verifies size and digest before any byte is used.
 - Zero values are ordinary work. `Execution.Reviewed`, `Access.Reviewed` and `Installed.Reviewed` are nil for ordinary
-  work, and `PermitReviewed` and `CheckReviewedInstall` return nil for it. A nil permitter, a nil permission or an
-  incomplete binding never authorizes anything. Production execution is left to the consumers that own the launch.
+  work. `PermitReviewed` returns the zero permission, `present` false and no error for ordinary work, and
+  `CheckReviewedInstall` returns nil. Reviewed work with no permission (`present` false) or a present zero-value
+  permission is refused with `ErrReviewedPermission`, and the zero permission is returned with it. A nil permitter, a
+  nil permission or an incomplete binding never authorizes anything. `Matches` compares one present permission field by
+  field with one binding; `Authorize` is the gate that also requires the grant request and fence to match the approved
+  request and attempt before it calls `Matches`. Production execution is left to the consumers that own the launch.
 - Known limits: the recipe's shape is checked, not its meaning, so the producer must map host paths to sandbox paths
   before the blob is built. The reporter digest and selection digest are checked for shape only. Nothing here starts a
   launch or reads a live authority.

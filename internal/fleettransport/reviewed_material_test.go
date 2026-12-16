@@ -132,7 +132,8 @@ func TestFleetR9_ReviewedMaterial(t *testing.T) {
 				Sha256: exchange.GetSource().GetSha256(), SizeBytes: exchange.GetSource().GetSizeBytes() + 1,
 			}}},
 		}
-		if _, err := uploadsFor(Ownership{Root: filepath.Join(t.TempDir(), "install"), Plan: Plan{Manifest: manifest}}); err == nil {
+		ownership := Ownership{Root: filepath.Join(t.TempDir(), "install"), Plan: Plan{Manifest: manifest}}
+		if _, err := uploadsFor(ownership); err == nil {
 			t.Fatal("receiver accepted one digest with two sizes")
 		}
 	})
@@ -167,8 +168,8 @@ func TestFleetR9_ReviewedMaterial(t *testing.T) {
 		if err := binding.CheckLayout(*installed.Reviewed); err != nil {
 			t.Fatalf("installed layout does not hold every approved output: %v", err)
 		}
-		requireFile(t, filepath.Join(installed.ReviewerRoot, "source.json"), exact[exchange.GetSource().GetSha256()], 0o400)
-		requireFile(t, installed.RequestFile, exact[exchange.GetRequest().GetSha256()], 0o400)
+		requireFile(t, filepath.Join(installed.ReviewerRoot, "source.json"), exact[exchange.GetSource().GetSha256()])
+		requireFile(t, installed.RequestFile, exact[exchange.GetRequest().GetSha256()])
 		if filepath.Dir(installed.ReviewerRoot) == installed.Reports || installed.ReviewerRoot == installed.Tree {
 			t.Fatal("reviewer root is not separate from the reporter root or the candidate tree")
 		}
@@ -272,12 +273,12 @@ func reviewedTransfer(t *testing.T) (Workspace, sourceBlobs, *ReviewedBinding) {
 	return ws, blobs, binding
 }
 
-func requireFile(t *testing.T, name string, want []byte, mode os.FileMode) {
+func requireFile(t *testing.T, name string, want []byte) {
 	t.Helper()
 	info, err := os.Stat(name)
 	sourceOK(t, err)
-	if info.Mode().Perm() != mode {
-		t.Fatalf("%s has mode %v, want %v", filepath.Base(name), info.Mode().Perm(), mode)
+	if info.Mode().Perm() != reviewedFileMode {
+		t.Fatalf("%s has mode %v, want %v", filepath.Base(name), info.Mode().Perm(), reviewedFileMode)
 	}
 	got, err := os.ReadFile(name)
 	sourceOK(t, err)
@@ -392,14 +393,16 @@ func TestFleetR10_ReviewedComparisonInstall(t *testing.T) {
 		exchange, exact, err := fixture.binding.Encoded()
 		sourceOK(t, err)
 		sourceBytes := exact[exchange.GetSource().GetSha256()]
-		requireFile(t, filepath.Join(installed.ReviewerRoot, "source.json"), sourceBytes, 0o400)
-		requireFile(t, installed.RequestFile, exact[exchange.GetRequest().GetSha256()], 0o400)
+		requireFile(t, filepath.Join(installed.ReviewerRoot, "source.json"), sourceBytes)
+		requireFile(t, installed.RequestFile, exact[exchange.GetRequest().GetSha256()])
 
 		var named ReviewedSource
 		sourceOK(t, json.Unmarshal(sourceBytes, &named))
 		base := fixture.ws.Plan.Manifest.GetComparison().GetBase().GetCommit()
-		if named.Revision != base || named.Revision == fixture.ws.Plan.Manifest.GetPins().GetCodeRevision().GetCommit() {
-			t.Fatalf("installed source names revision %q, want the earlier base %q", named.Revision, base)
+		if named.Revision != base ||
+			named.Revision == fixture.ws.Plan.Manifest.GetPins().GetCodeRevision().GetCommit() {
+			t.Fatalf("installed source names revision %q, want the earlier base %q",
+				named.Revision, base)
 		}
 		if !slices.Equal(named.Files, reviewedFilesOf(fixture.ws.Plan.Manifest.GetComparison().GetBaseFiles())) {
 			t.Fatal("installed source does not carry the approved base files")
