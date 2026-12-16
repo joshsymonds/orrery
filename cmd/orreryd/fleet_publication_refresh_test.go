@@ -66,7 +66,7 @@ func TestFleetPublication_VerifiedPeerPublishedBeforeSilentPeer(t *testing.T) {
 	}
 }
 
-// Cancelling a finite pass returns only after its silent probe has ended, and the silent peer's late answer is not
+// Canceling a finite pass returns only after its silent probe has ended, and the silent peer's late answer is not
 // published, while the verified peer's publication made before cancellation stands.
 func TestFleetPublication_CancelWaitsForSilentProbeInFinitePass(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
