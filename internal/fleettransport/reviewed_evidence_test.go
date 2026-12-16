@@ -289,3 +289,41 @@ func TestFleetR9_ReviewedEvidenceStream(t *testing.T) {
 		t.Fatalf("ordinary read over the stream changed: %v", err)
 	}
 }
+
+// TestReviewedEvidenceWireBytesArePinned pins the exact signed encoding of the
+// reviewed block and its canonical digest. Each permission field keeps the name
+// the untagged permission has always encoded, so the bytes never change.
+func TestReviewedEvidenceWireBytesArePinned(t *testing.T) {
+	permission := ReviewedPermission{
+		Transfer:   "transfer",
+		Proof:      7,
+		Deployment: "deployment",
+		Tool:       ReviewedTool{Entry: "entry", LockSHA256: "lock", ClosureSHA256: "closure"},
+		Candidate:  "candidate",
+		Request:    "request",
+		Attempt:    "attempt",
+		Reporter:   "reporter",
+		Selection:  "selection",
+		Outputs:    "outputs",
+	}
+	const encodedPermission = `{"Transfer":"transfer","Proof":7,"Deployment":"deployment",` +
+		`"Tool":{"Entry":"entry","LockSHA256":"lock","ClosureSHA256":"closure"},` +
+		`"Candidate":"candidate","Request":"request","Attempt":"attempt","Reporter":"reporter",` +
+		`"Selection":"selection","Outputs":"outputs"}`
+	evidence, err := newReviewedEvidence(permission, "revision")
+	if err != nil {
+		t.Fatalf("seal reviewed evidence: %v", err)
+	}
+	wire, err := json.Marshal(evidence)
+	if err != nil {
+		t.Fatalf("encode reviewed evidence: %v", err)
+	}
+	want := `{"permission":` + encodedPermission + `,"revision":"revision","digest":"` + evidence.Digest + `"}`
+	if string(wire) != want {
+		t.Fatalf("reviewed block wire bytes changed:\n got %s\nwant %s", wire, want)
+	}
+	digest := outputSHA([]byte(`["orrery-reviewed-evidence-v1",` + encodedPermission + `,"revision"]`))
+	if evidence.Digest != digest {
+		t.Fatalf("reviewed digest changed: got %s want %s", evidence.Digest, digest)
+	}
+}
