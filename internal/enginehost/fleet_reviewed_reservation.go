@@ -63,7 +63,7 @@ func (p ReviewedProducer) reserved(ctx context.Context, id ReviewedIdentity) (pr
 		return proof.RunWork{}, fmt.Errorf("recover reserved proof: %w", err)
 	}
 	for _, work := range works {
-		if work.WorkID == id.Work && uint64(work.Generation) == id.Generation {
+		if reviewedWorkNamed(work, id) {
 			return work, nil
 		}
 	}
