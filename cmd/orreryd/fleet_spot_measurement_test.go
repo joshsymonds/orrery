@@ -491,7 +491,8 @@ func TestGuestMeasureAuthenticatesTheOriginNotTheGuest(t *testing.T) {
 	}
 	trusted := true
 	authenticate := func(context.Context, hostexec.Host, fleet.Authority) bool { return trusted }
-	measure := guestMeasure(launcher, stateDir, "ec2-user@{name}", root, origin, originHost, authenticate, open)
+	witness := &coldWitness{first: map[fleetinstall.PremeasureIdentity]coldWitnessed{}}
+	measure := guestMeasure(launcher, stateDir, "ec2-user@{name}", root, origin, originHost, authenticate, open, witness)
 
 	got, err := measure(t.Context(), want)
 	if err != nil {
@@ -530,6 +531,18 @@ func TestGuestMeasureAuthenticatesTheOriginNotTheGuest(t *testing.T) {
 	fake.fail = errPremeasureRefused
 	if _, err := measure(t.Context(), want); err == nil {
 		t.Fatal("failed origin exchange produced a reading")
+	}
+	fake.fail = nil
+
+	// A reconnect that reports another boot for the same guest contradicts the
+	// first reading, and the guest stays refused for this process.
+	fake.reply = premeasureReply(premeasureMachine, "11111111-2222-4333-8444-555555555555")
+	if _, err := measure(t.Context(), want); err == nil {
+		t.Fatal("changed boot was accepted")
+	}
+	fake.reply = premeasureReply(premeasureMachine, premeasureBoot)
+	if _, err := measure(t.Context(), want); err == nil {
+		t.Fatal("contradicted guest was measured again")
 	}
 }
 

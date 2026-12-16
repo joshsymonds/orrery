@@ -43,12 +43,15 @@ type spotConnection struct {
 	// authorities are the origins the class reaches, by name, as the project
 	// policy states them. They authenticate equipment exchanges, never a guest.
 	authorities map[string]fleet.Authority
-	worker      fleet.Authority
-	readers     *productionReaders
-	state       ControllerState
-	provider    fi.Provider
-	target      fleet.CapacityIdentity
-	launcher    hostexec.Host
+	// witness keeps each launched guest's first machine and boot for this
+	// process, so a reconnect that differs is refused.
+	witness  *coldWitness
+	worker   fleet.Authority
+	readers  *productionReaders
+	state    ControllerState
+	provider fi.Provider
+	target   fleet.CapacityIdentity
+	launcher hostexec.Host
 }
 
 func (state ControllerState) ownedSlot(ctx context.Context) (fleet.CapacitySnapshot, error) {
@@ -367,6 +370,12 @@ func (conn *spotConnection) premeasure(state ControllerState) *spotPremeasure {
 	if state.Relay == nil || fi.Missing(conn.launcher) || state.StateDir == "" || fi.Missing(state.Hosts) {
 		return nil
 	}
+	conn.mu.Lock()
+	if conn.witness == nil {
+		conn.witness = &coldWitness{first: map[fi.PremeasureIdentity]coldWitnessed{}}
+	}
+	witness := conn.witness
+	conn.mu.Unlock()
 	for _, name := range slices.Sorted(maps.Keys(conn.authorities)) {
 		origin := conn.authorities[name]
 		if !slices.Contains(class.Reach, name) {
@@ -389,6 +398,7 @@ func (conn *spotConnection) premeasure(state ControllerState) *spotPremeasure {
 				func(ctx context.Context, originHost hostexec.Host, o fleet.Authority, dir string, req ft.SSHRequest) (io.ReadWriteCloser, error) {
 					return relay.OpenSpotEquipment(ctx, state.Controller, o.Name, originHost, dir, req)
 				},
+				witness,
 			),
 			Workers: func(worker fleet.Authority) fleet.InventoryReader { return conn.inventory(worker) },
 		}
