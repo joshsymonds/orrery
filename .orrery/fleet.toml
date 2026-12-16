@@ -65,3 +65,42 @@ inputs = {portable = [], site_bound = []}
 outputs = {paths = ["test-artifacts/repository.json", "000001-stdout", "000002-stderr", "000003-command", "000004-stdout", "000005-stderr", "000006-command", "test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
 capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
 exclusive = {host = false, device = false, resources = []}
+
+[profiles.go-selected]
+argv = ["go", "run", "./scripts/proofproject", "run", "go-selected"]
+tree = "."
+base = "commit"
+edits = []
+locality = "portable"
+routes = [{class = "home", name = "fixed"}, {class = "orrery-gate", name = "spot"}]
+toolchain = {lock = "devenv.lock", entry = "devenv", cache = "attempt"}
+inputs = {portable = [], site_bound = []}
+outputs = {paths = ["test-artifacts/go-selected.json", "reap-test-tmux", "reap-test-tmux.stderr", "reap-test-holders", "reap-test-holders.stderr", "selected-lint", "selected-lint.stderr", "selected-race.jsonl", "selected-race.jsonl.stderr", "selected-budget", "selected-budget.stderr", "test-budget.record", "test-budget.lines", "test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
+capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
+exclusive = {host = false, device = false, resources = []}
+
+[profiles.go-whole]
+argv = ["go", "run", "./scripts/proofproject", "run", "go-whole"]
+tree = "."
+base = "commit"
+edits = []
+locality = "portable"
+routes = [{class = "home", name = "fixed"}, {class = "orrery-gate", name = "spot"}]
+toolchain = {lock = "devenv.lock", entry = "devenv", cache = "attempt"}
+inputs = {portable = [], site_bound = []}
+outputs = {paths = ["test-artifacts/go-whole.json", "reap-test-tmux", "reap-test-tmux.stderr", "reap-test-holders", "reap-test-holders.stderr", "whole-lint", "whole-lint.stderr", "whole-race.jsonl", "whole-race.jsonl.stderr", "coverage.out", "coverage.cov.out", "coverage-floor", "coverage-floor.stderr", "whole-budget", "whole-budget.stderr", "test-budget.record", "test-budget.lines", "test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
+capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
+exclusive = {host = false, device = false, resources = []}
+
+[profiles.go-scans]
+argv = ["go", "run", "./scripts/proofproject", "run", "go-scans"]
+tree = "."
+base = "commit"
+edits = []
+locality = "portable"
+routes = [{class = "home", name = "fixed"}, {class = "orrery-gate", name = "spot"}]
+toolchain = {lock = "devenv.lock", entry = "devenv", cache = "attempt"}
+inputs = {portable = [], site_bound = []}
+outputs = {paths = ["test-artifacts/go-scans.json", "reap-test-tmux", "reap-test-tmux.stderr", "reap-test-holders", "reap-test-holders.stderr", "scan-TestHostSeam.jsonl", "scan-TestHostSeam.jsonl.stderr", "scan-TestEngineHoldsNoPrivateDetail.jsonl", "scan-TestEngineHoldsNoPrivateDetail.jsonl.stderr", "scan-TestKotlinTestsReadAndroidSuite.jsonl", "scan-TestKotlinTestsReadAndroidSuite.jsonl.stderr", "scan-TestNodeTestsReadWebSuite.jsonl", "scan-TestNodeTestsReadWebSuite.jsonl.stderr", "scan-TestRetireNoGambitRecordsClientsCarryNoRecordFields.jsonl", "scan-TestRetireNoGambitRecordsClientsCarryNoRecordFields.jsonl.stderr", "scan-TestReadmeDailyUseMatchesCard.jsonl", "scan-TestReadmeDailyUseMatchesCard.jsonl.stderr", "scan-TestReaderPoolRestoreOrderIsStated.jsonl", "scan-TestReaderPoolRestoreOrderIsStated.jsonl.stderr", "scan-TestOrreryReleaseStepsProjectFileAccepted.jsonl", "scan-TestOrreryReleaseStepsProjectFileAccepted.jsonl.stderr", "scan-TestProjectMigrations_RepoDeclaresTheStoreMigrations.jsonl", "scan-TestProjectMigrations_RepoDeclaresTheStoreMigrations.jsonl.stderr", "scan-TestProjectRunner_RepoProjectFileParses.jsonl", "scan-TestProjectRunner_RepoProjectFileParses.jsonl.stderr", "scan-TestProjectReport_RepoDeclaresBothGates.jsonl", "scan-TestProjectReport_RepoDeclaresBothGates.jsonl.stderr", "scan-TestMetrics.jsonl", "scan-TestMetrics.jsonl.stderr", "scan-holder.jsonl", "scan-holder.jsonl.stderr", "scan-session.jsonl", "scan-session.jsonl.stderr", "scan-budget", "scan-budget.stderr", "test-budget.record", "test-budget.lines", "test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
+capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
+exclusive = {host = false, device = false, resources = []}
