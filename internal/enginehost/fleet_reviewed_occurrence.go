@@ -3,7 +3,9 @@ package enginehost
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -104,14 +106,113 @@ func (w *workAuthority) authorizeReviewed(
 	return &opened, nil
 }
 
-// reviewedInvocation rebuilds the capture the durable evidence run records for the reviewed key. The selector holds the
-// identity and launch only, so every other input comes from the stored run and its epic, never from the broker.
+// reviewedCaptureWorktrees is the directory under the state directory where the capture service runs its captures. A capture
+// row does not record its worktree, so the rebuilt occurrence derives it with the same rule as the capture service.
+const reviewedCaptureWorktrees = "evidence-worktrees"
+
+// reviewedWorkspace is the worktree a capture of repository at commit runs in, from the installation's state directory.
+func reviewedWorkspace(stateDir, repository, commit string) string {
+	return captureWorktreePath(filepath.Join(stateDir, reviewedCaptureWorktrees), repository, commit)
+}
+
+// reviewedInvocation rebuilds the occurrence a reviewed request names from its keys. A direct capture leads with one
+// EVIDENCE_RUN key. An associated capture leads with its CAPTURE key and follows with one EVIDENCE_RUN key per brief. Every
+// other input comes from the stored row and its epic, never from the broker or the selector.
 func (w *workAuthority) reviewedInvocation(
+	ctx context.Context,
+	sel ReviewedSelector,
+	keys []*fleetv1.FleetWorkKey,
+) (FleetInvocation, error) {
+	if len(keys) == 0 {
+		return FleetInvocation{}, ErrReviewedSubstitution
+	}
+	switch keys[0].GetKind() {
+	case fleetv1.FleetWorkKind_FLEET_WORK_KIND_EVIDENCE_RUN:
+		if len(keys) != 1 {
+			return FleetInvocation{}, ErrReviewedSubstitution
+		}
+		return w.reviewedDirect(ctx, sel, keys[0])
+	case fleetv1.FleetWorkKind_FLEET_WORK_KIND_CAPTURE:
+		return w.reviewedCapture(ctx, sel, keys)
+	default:
+		return FleetInvocation{}, ErrReviewedSubstitution
+	}
+}
+
+// reviewedBriefKeys reports whether keys, after the capture's own key, are exactly one EVIDENCE_RUN key per brief the row
+// names, in the row's order, each in the row's repository.
+func reviewedBriefKeys(row store.Capture, keys []*fleetv1.FleetWorkKey) bool {
+	if len(keys) != len(row.Briefs)+1 {
+		return false
+	}
+	for i, brief := range row.Briefs {
+		key := keys[i+1]
+		isBrief := key.GetKind() == fleetv1.FleetWorkKind_FLEET_WORK_KIND_EVIDENCE_RUN
+		if !isBrief || key.GetRepository() != row.Repository || key.GetWorkId() != brief {
+			return false
+		}
+	}
+	return true
+}
+
+// reviewedCapture rebuilds the associated capture the CAPTURE key names. The row must be the selector's capture, its briefs
+// must be exactly the EVIDENCE_RUN keys that follow in order, and the candidate must be the row's commit. The rebuilt
+// occurrence is then compared with the approved launch by Resolve, which refuses any difference.
+func (w *workAuthority) reviewedCapture(
+	ctx context.Context,
+	sel ReviewedSelector,
+	keys []*fleetv1.FleetWorkKey,
+) (FleetInvocation, error) {
+	if w.StateDir == "" {
+		return FleetInvocation{}, ErrReviewedAuthority
+	}
+	head := keys[0]
+	row, err := w.Store.Capture(ctx, head.GetWorkId())
+	if errors.Is(err, store.ErrNoCapture) {
+		return FleetInvocation{}, ErrReviewedSubstitution
+	}
+	if err != nil {
+		return FleetInvocation{}, fmt.Errorf("read reviewed capture: %w", err)
+	}
+	if row.ID != sel.Identity.Capture || row.Step == "" || row.Repository != head.GetRepository() ||
+		row.Commit != sel.Launch.Candidate || !reviewedBriefKeys(row, keys) {
+		return FleetInvocation{}, ErrReviewedSubstitution
+	}
+	epic, err := w.Store.Epic(ctx, row.Epic)
+	if err != nil || epic.Repository != row.Repository {
+		return FleetInvocation{}, ErrReviewedSubstitution
+	}
+	name := epic.Host
+	if row.Host != "" {
+		name = row.Host
+	}
+	return FleetInvocation{
+		Kind:       grants.KindCapture,
+		ID:         row.ID,
+		Epic:       row.Epic,
+		Step:       row.Step,
+		Runner:     row.Runner,
+		Host:       w.host(name),
+		Repository: row.Repository,
+		Workspace:  reviewedWorkspace(w.StateDir, row.Repository, row.Commit),
+		Revision:   row.Commit,
+		Argv:       row.Argv,
+		Launch:     row.Argv,
+		Arrived:    row.Created,
+		Limit:      time.Duration(row.Limit) * time.Second,
+		Briefs:     row.Briefs,
+		Material:   FleetMaterial{Files: row.Files},
+	}, nil
+}
+
+// reviewedDirect rebuilds the direct capture the durable evidence run records for the reviewed key. The selector holds the
+// identity and launch only, so every other input comes from the stored run and its epic, never from the broker.
+func (w *workAuthority) reviewedDirect(
 	ctx context.Context,
 	sel ReviewedSelector,
 	key *fleetv1.FleetWorkKey,
 ) (FleetInvocation, error) {
-	if key.GetKind() != fleetv1.FleetWorkKind_FLEET_WORK_KIND_EVIDENCE_RUN || key.GetWorkId() != sel.Identity.Capture {
+	if key.GetWorkId() != sel.Identity.Capture {
 		return FleetInvocation{}, ErrReviewedSubstitution
 	}
 	run, err := w.Store.EvidenceRun(ctx, key.GetWorkId())
@@ -181,7 +282,7 @@ func (w *workAuthority) verifyReviewed(
 	if len(req.GetKeys()) == 0 || req.GetRequestId() != sel.Identity.Request {
 		return FleetProvenance{}, ErrReviewedSubstitution
 	}
-	inv, err := w.reviewedInvocation(ctx, sel, req.GetKeys()[0])
+	inv, err := w.reviewedInvocation(ctx, sel, req.GetKeys())
 	if err != nil {
 		return FleetProvenance{}, err
 	}
