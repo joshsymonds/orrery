@@ -60,8 +60,8 @@ func (p ReviewedProducer) observe(ctx context.Context, check *physicalCheck) (Re
 	return reviewedObserved(inv, in, row.Created)
 }
 
-// reviewedManifest digests the ledger's execution identity with the actual manifest it resolved. Both are proof-only facts.
-func reviewedManifest(work proof.RunWork) (string, error) {
+// reviewedWorkManifestDigest digests the ledger's execution identity with the actual manifest it resolved. Both are proof-only facts.
+func reviewedWorkManifestDigest(work proof.RunWork) (string, error) {
 	digest, err := proof.ManifestDigest(work.Source.Inputs.Actual)
 	if err != nil {
 		return "", fmt.Errorf("digest reviewed manifest: %w", err)
