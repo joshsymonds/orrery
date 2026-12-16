@@ -35,6 +35,11 @@ type OwnerEvidence struct {
 	History        fleet.History
 	Binding        string
 	Pins           []*fv.FleetPins
+	// Reviewed is the independently approved permission of a reviewed attempt,
+	// and ReviewedRevision its approved source revision. Both are nil or empty
+	// for ordinary work.
+	Reviewed         *ReviewedPermission
+	ReviewedRevision string
 }
 
 // EvidenceSource is bound to one authenticated destination by the installation.
@@ -93,6 +98,10 @@ func (c *JournalController) boundEvidence(
 		return OwnerEvidence{}, errWorkerAuthority
 	}
 	out, err := c.ownerRead(ctx, key, in, rev)
+	if err != nil {
+		return OwnerEvidence{}, err
+	}
+	out.Reviewed, out.ReviewedRevision, err = projectReviewed(in, access)
 	if err != nil {
 		return OwnerEvidence{}, err
 	}
