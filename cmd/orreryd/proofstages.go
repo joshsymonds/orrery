@@ -528,6 +528,16 @@ func (p *productionStages) drive(
 	if claimErr != nil {
 		return errors.Join(recovery, claimErr)
 	}
+	if recovery != nil {
+		remaining, filterErr := p.dueAfterCleanup(ctx, auth, key, epic, binding, due)
+		if filterErr != nil {
+			return errors.Join(recovery, filterErr)
+		}
+		if len(remaining) == 0 {
+			return recovery
+		}
+		due = remaining
+	}
 	if runErr := p.driver.RunBinding(ctx, auth, spec, binding, *epic.ProofPin, claim, due, rows); runErr != nil {
 		return errors.Join(recovery, fmt.Errorf("drive binding: %w", runErr))
 	}
@@ -571,6 +581,31 @@ func unwrapped(err error) []error {
 		return []error{one}
 	}
 	return nil
+}
+
+// dueAfterCleanup keeps the due obligations that no attached reservation of the stage holds. After a sibling's cleanup
+// failed, its obligations stay attached to their own reservation. Rediscovering one could reserve it a second time under
+// a changed manifest, so each is excluded whatever its manifest now is. The result is never nil, because nil due means
+// every obligation.
+func (p *productionStages) dueAfterCleanup(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	epic store.ChangeRow,
+	binding proof.StageBinding,
+	due []string,
+) ([]string, error) {
+	attached, err := p.st.AttachedStageObligations(ctx, key, auth.Isolation)
+	if err != nil {
+		return nil, fmt.Errorf("attached obligations: %w", err)
+	}
+	remaining := []string{}
+	for _, id := range dueObligations(epic, binding) {
+		if (due == nil || slices.Contains(due, id)) && !slices.Contains(attached, id) {
+			remaining = append(remaining, id)
+		}
+	}
+	return remaining, nil
 }
 
 func (p *productionStages) recover(ctx context.Context, logger *slog.Logger) {

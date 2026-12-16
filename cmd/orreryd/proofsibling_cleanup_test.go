@@ -247,7 +247,11 @@ func TestTaskGateSiblingCleanupWithNothingIndependentSkipsBinding(t *testing.T) 
 		t.Fatalf("sibling cleanup failure was not returned: %v", err)
 	}
 	if len(sibling.discovered) != 0 || len(sibling.offered) != 0 || len(sibling.launched) != len(before) {
-		t.Fatalf("binding ran for an attached obligation: discovered %v, offered %v", sibling.discovered, sibling.offered)
+		t.Fatalf(
+			"binding ran for an attached obligation: discovered %v, offered %v",
+			sibling.discovered,
+			sibling.offered,
+		)
 	}
 }
 
