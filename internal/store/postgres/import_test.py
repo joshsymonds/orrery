@@ -65,6 +65,24 @@ class ImportTest(Cluster):
         with self.assertRaisesRegex(Refused, "client_messages"):
             verify(self.pg)
 
+    def test_restore_offline_import(self):
+        report = import_snapshot(self.path, self.pg)
+        archive = self.path.with_suffix(".dump")
+        self.run_pg("pg_dump", "-Fc", "-f", str(archive), "rehearsal")
+        self.sql("CREATE DATABASE restored")
+        self.addCleanup(self.sql, "DROP DATABASE restored")
+        self.run_pg("pg_restore", "--single-transaction", "-d", "restored", str(archive))
+        with psycopg.connect(host=self.env["PGHOST"], user="fixture",
+                             dbname="restored", autocommit=True) as restored:
+            self.assertEqual(verify(restored), report)
+            with restored.transaction():
+                restored.execute("SELECT orrery_internal.begin_write('prompt')")
+                restored.execute("""
+                    INSERT INTO events (session_id,kind,at,payload) VALUES ('s','test',2,'{}')
+                """)
+                delta = restored.execute("SELECT orrery_internal.finish_write()").fetchone()[0]
+            self.assertEqual(delta, {"seq": 9007199254740994, "sessions": ["s"], "epics": []})
+
     def test_verify_detects_target_drift(self):
         report = import_snapshot(self.path, self.pg)
         for ddl in (
