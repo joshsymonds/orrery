@@ -41,7 +41,9 @@ func TestMemberWardenStep(t *testing.T) {
 	f.wake(grants.FleetWakeMember)
 	id := <-f.steps.starts
 	start := f.steps.stepStarts()[0]
-	if !strings.Contains(start.Prompt, "123456") || !strings.Contains(start.Prompt, "req_X7V62L") || !start.ReadOnly {
+	if !strings.Contains(start.Prompt, "123456") || !strings.Contains(start.Prompt, "row 1 ") ||
+		strings.Contains(start.Prompt, "req_X7V62L") ||
+		!start.ReadOnly {
 		t.Fatal("missing member request on read-only step")
 	}
 	for _, want := range []string{"caller stays asleep", "broker wakes you", "Do not ask the caller to resubmit"} {
@@ -52,11 +54,11 @@ func TestMemberWardenStep(t *testing.T) {
 	if err := checkStepSchema(start.Schema); err != nil {
 		t.Fatal(err)
 	}
-	const result = `{"status":"done","decisions":[{"offerId":"req_X7V62L","choice":"approve","place":1,"seconds":0,"reason":"idle"}]}`
+	const result = `{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":1,"seconds":0,"reason":"idle"}]}`
 	if err := validateReturn(start.Schema, []byte(result)); err != nil {
 		t.Fatal(err)
 	}
-	if bad := start.ReturnCheck(t.Context(), []byte(strings.Replace(result, "req_X7V62L", "old", 1))); len(bad) == 0 {
+	if bad := start.ReturnCheck(t.Context(), []byte(strings.Replace(result, "[1]", "[2]", 1))); len(bad) == 0 {
 		t.Fatal("accepted wrong request")
 	}
 	f.steps.end(id, wardenDoneRow(result))
@@ -76,7 +78,7 @@ func TestMemberWardenDefersToBroker(t *testing.T) {
 	f.warden.cfg.Broker = lab
 	f.wake(grants.FleetWakeMember)
 	id := <-f.steps.starts
-	const result = `{"status":"done","decisions":[{"offerId":"req_X7V62L","choice":"wait","place":0,"seconds":17,"reason":"busy"}]}`
+	const result = `{"status":"done","decisions":[{"rows":[1],"choice":"wait","place":0,"seconds":17,"reason":"busy"}]}`
 	f.steps.end(id, wardenDoneRow(result))
 	select {
 	case got := <-lab.got:
