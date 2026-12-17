@@ -84,7 +84,7 @@ SELECT * FROM sessions WHERE id = $1 AND kind IN ('engine', 'step');
 
 -- name: GetEngineFirstPrompt :one
 SELECT CAST(COALESCE((
-    SELECT (orrery_internal.event_json(events.payload) #>> '{text}') FROM events
+    SELECT (orrery_internal.project_json(events.payload) #>> '{text}') FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_prompt'
     ORDER BY events.seq LIMIT 1
 ), '') AS TEXT) AS first_prompt
@@ -98,7 +98,7 @@ UPDATE sessions SET title = $1 WHERE id = $2 AND kind = 'engine';
 
 -- name: ListUntitledEngineSessions :many
 SELECT sessions.id, sessions.dir, CAST(COALESCE((
-    SELECT (orrery_internal.event_json(events.payload) #>> '{text}') FROM events
+    SELECT (orrery_internal.project_json(events.payload) #>> '{text}') FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_prompt'
     ORDER BY events.seq LIMIT 1
 ), '') AS TEXT) AS first_prompt
@@ -109,7 +109,7 @@ ORDER BY sessions.id;
 
 -- name: GetUntitledEngineSession :one
 SELECT sessions.id, sessions.dir, CAST(COALESCE((
-    SELECT (orrery_internal.event_json(events.payload) #>> '{text}') FROM events
+    SELECT (orrery_internal.project_json(events.payload) #>> '{text}') FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_prompt'
     ORDER BY events.seq LIMIT 1
 ), '') AS TEXT) AS first_prompt
@@ -129,7 +129,7 @@ SELECT sessions.id, sessions.dir, sessions.title, sessions.conversation_summary,
     SELECT MAX(events.at) FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_turn_ended'
 ), 0) AS BIGINT) AS turn_at, CAST(COALESCE((
-    SELECT (orrery_internal.event_json(events.payload) #>> '{text}') FROM events
+    SELECT (orrery_internal.project_json(events.payload) #>> '{text}') FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_prompt'
     ORDER BY events.seq LIMIT 1
 ), '') AS TEXT) AS first_prompt
@@ -146,7 +146,7 @@ SELECT sessions.id, sessions.dir, sessions.title, sessions.conversation_summary,
     SELECT MAX(events.at) FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_turn_ended'
 ), 0) AS BIGINT) AS turn_at, CAST(COALESCE((
-    SELECT (orrery_internal.event_json(events.payload) #>> '{text}') FROM events
+    SELECT (orrery_internal.project_json(events.payload) #>> '{text}') FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_prompt'
     ORDER BY events.seq LIMIT 1
 ), '') AS TEXT) AS first_prompt
@@ -160,14 +160,14 @@ WHERE sessions.kind = 'engine'
 
 -- name: ListRecentTurns :many
 SELECT CAST(CASE WHEN events.kind = 'engine_prompt' THEN 'user' ELSE 'assistant' END AS TEXT) AS role,
-       CAST((orrery_internal.event_json(events.payload) #>> '{text}') AS TEXT) AS text
+       CAST((orrery_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text
 FROM events
 WHERE events.session_id = sqlc.arg(id)
   AND (events.kind = 'engine_prompt' OR (
       events.kind = 'engine_block'
-      AND (orrery_internal.event_json(events.payload) #>> '{kind}') = 'text'
-      AND (orrery_internal.event_json(events.payload) #>> '{role}') = 'assistant'
-      AND COALESCE((orrery_internal.event_json(events.payload) #>> '{parentToolUseId}'), '') = ''
+      AND (orrery_internal.project_json(events.payload) #>> '{kind}') = 'text'
+      AND (orrery_internal.project_json(events.payload) #>> '{role}') = 'assistant'
+      AND COALESCE((orrery_internal.project_json(events.payload) #>> '{parentToolUseId}'), '') = ''
   ))
 ORDER BY events.seq DESC
 LIMIT sqlc.arg(items)::bigint;
@@ -298,15 +298,15 @@ ORDER BY seq;
 
 -- name: LastTurnEnds :many
 SELECT events.session_id, CAST(MAX(events.at) AS BIGINT) AS at FROM events
-WHERE events.kind = 'session_changed' AND (orrery_internal.event_json(events.payload) #>> '{fields,state}') = 'done'
+WHERE events.kind = 'session_changed' AND (orrery_internal.project_json(events.payload) #>> '{fields,state}') = 'done'
 GROUP BY events.session_id
 ORDER BY events.session_id;
 
 -- name: CountEnginePrompts :one
 SELECT COUNT(*) FROM events AS prompts
 WHERE prompts.session_id = sqlc.arg(session_id) AND prompts.kind = 'engine_prompt'
-  AND (orrery_internal.event_json(prompts.payload) #>> '{promptId}') = sqlc.arg(prompt_id)
-  AND NOT (COALESCE((orrery_internal.event_json(prompts.payload) #>> '{sender}'), '') = 'event' AND EXISTS (
+  AND (orrery_internal.project_json(prompts.payload) #>> '{promptId}') = sqlc.arg(prompt_id)
+  AND NOT (COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event' AND EXISTS (
       SELECT 1 FROM prompt_states AS states
       WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
         AND states.state IN ('canceled', 'discarded')
@@ -324,18 +324,18 @@ INSERT INTO events (session_id, kind, at, payload, write_id) VALUES ($1, 'engine
 INSERT INTO events (session_id, kind, at, payload, answered) VALUES ($1, 'engine_turn_ended', $2, $3, $4);
 
 -- name: ListHolderPrompts :many
-SELECT events.write_id, CAST((orrery_internal.event_json(events.payload) #>> '{text}') AS TEXT) AS text FROM events
+SELECT events.write_id, CAST((orrery_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text FROM events
 WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_prompt' AND events.write_id <> ''
   AND (events.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
        OR events.write_id IN (SELECT value FROM json_array_elements_text((SELECT sessions.carried FROM sessions WHERE sessions.id = sqlc.arg(id))::json) AS item(value)))
 ORDER BY events.seq;
 
 -- name: ListOwedPrompts :many
-SELECT prompts.write_id, CAST(COALESCE((orrery_internal.event_json(prompts.payload) #>> '{promptId}'), '') AS TEXT) AS prompt_id,
-       CAST((orrery_internal.event_json(prompts.payload) #>> '{text}') AS TEXT) AS text
+SELECT prompts.write_id, CAST(COALESCE((orrery_internal.project_json(prompts.payload) #>> '{promptId}'), '') AS TEXT) AS prompt_id,
+       CAST((orrery_internal.project_json(prompts.payload) #>> '{text}') AS TEXT) AS text
 FROM events AS prompts
 WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
-  AND COALESCE((orrery_internal.event_json(prompts.payload) #>> '{sender}'), '') = 'owner'
+  AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'owner'
   AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id = sqlc.arg(id) AND sessions.kind = 'step')
   AND EXISTS (
       SELECT 1 FROM prompt_states AS states
@@ -372,9 +372,9 @@ WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND p
   );
 
 -- name: ListTurnCallBlocks :many
-SELECT CAST((orrery_internal.event_json(events.payload) #>> '{toolUseId}') AS TEXT) AS tool_use_id, events.at FROM events
-WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_block' AND (orrery_internal.event_json(events.payload) #>> '{kind}') = 'tool_call'
-  AND COALESCE((orrery_internal.event_json(events.payload) #>> '{parentToolUseId}'), '') = ''
+SELECT CAST((orrery_internal.project_json(events.payload) #>> '{toolUseId}') AS TEXT) AS tool_use_id, events.at FROM events
+WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_block' AND (orrery_internal.project_json(events.payload) #>> '{kind}') = 'tool_call'
+  AND COALESCE((orrery_internal.project_json(events.payload) #>> '{parentToolUseId}'), '') = ''
   AND events.seq > (
       SELECT CAST(COALESCE(MAX(turns.seq), 0) AS BIGINT) FROM events AS turns
       WHERE turns.session_id = sqlc.arg(id) AND turns.kind = 'engine_turn_ended'
@@ -382,11 +382,11 @@ WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_block' AND (orr
 ORDER BY events.seq;
 
 -- name: ListTurnRequests :many
-SELECT CAST((orrery_internal.event_json(events.payload) #>> '{requestId}') AS TEXT) AS request_id,
-       CAST((orrery_internal.event_json(events.payload) #>> '{toolUseId}') AS TEXT) AS tool_use_id, events.at
+SELECT CAST((orrery_internal.project_json(events.payload) #>> '{requestId}') AS TEXT) AS request_id,
+       CAST((orrery_internal.project_json(events.payload) #>> '{toolUseId}') AS TEXT) AS tool_use_id, events.at
 FROM events
 WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_request'
-  AND COALESCE(((orrery_internal.event_json(events.payload) #>> '{refused}')::boolean::integer), 0) = 0
+  AND COALESCE(((orrery_internal.project_json(events.payload) #>> '{refused}')::boolean::integer), 0) = 0
   AND events.seq > (
       SELECT CAST(COALESCE(MAX(turns.seq), 0) AS BIGINT) FROM events AS turns
       WHERE turns.session_id = sqlc.arg(id) AND turns.kind = 'engine_turn_ended'
@@ -394,7 +394,7 @@ WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_request'
 ORDER BY events.seq;
 
 -- name: ListTurnCallLongs :many
-SELECT CAST((orrery_internal.event_json(events.payload) #>> '{toolUseId}') AS TEXT) AS tool_use_id FROM events
+SELECT CAST((orrery_internal.project_json(events.payload) #>> '{toolUseId}') AS TEXT) AS tool_use_id FROM events
 WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_call_long'
   AND events.seq > (
       SELECT CAST(COALESCE(MAX(turns.seq), 0) AS BIGINT) FROM events AS turns
@@ -410,7 +410,7 @@ WHERE sessions.kind = 'engine' AND EXISTS (
       AND interrupts.seq > COALESCE((
           SELECT MAX(owners.seq) FROM events AS owners
           WHERE owners.session_id = sessions.id AND owners.kind = 'engine_prompt'
-            AND COALESCE((orrery_internal.event_json(owners.payload) #>> '{sender}'), '') IN ('owner', 'engine')
+            AND COALESCE((orrery_internal.project_json(owners.payload) #>> '{sender}'), '') IN ('owner', 'engine')
       ), 0)
 )
 ORDER BY sessions.id;
@@ -521,10 +521,10 @@ WHERE id = $15;
 UPDATE steps SET gate_grant = $1, gate_holder = $2, gate_round = $3 WHERE id = $4;
 
 -- name: GetStepTurnEnd :one
-SELECT events.seq, CAST(((orrery_internal.event_json(events.payload) #>> '{isError}')::boolean::integer) AS BIGINT) AS is_error, sessions.turn_output,
+SELECT events.seq, CAST(((orrery_internal.project_json(events.payload) #>> '{isError}')::boolean::integer) AS BIGINT) AS is_error, sessions.turn_output,
        sessions.awaited, steps.loop_seq,
-       CAST(COALESCE((orrery_internal.event_json(events.payload) #>> '{terminalReason}'), '') AS TEXT) AS terminal_reason,
-       CAST(COALESCE((orrery_internal.event_json(events.payload) #>> '{result}'), '') AS TEXT) AS turn_result
+       CAST(COALESCE((orrery_internal.project_json(events.payload) #>> '{terminalReason}'), '') AS TEXT) AS terminal_reason,
+       CAST(COALESCE((orrery_internal.project_json(events.payload) #>> '{result}'), '') AS TEXT) AS turn_result
 FROM events
 JOIN sessions ON sessions.id = events.session_id
 JOIN steps ON steps.id = events.session_id
@@ -1944,7 +1944,7 @@ SELECT * FROM epics WHERE epics.steerer != '' AND epics.steerer = CAST(sqlc.arg(
 -- name: ListEpicSessions :many
 SELECT sessions.id AS session, sessions.kind, sessions.server, sessions.pane, sessions.label, sessions.dir,
        sessions.title, CAST(COALESCE((
-           SELECT (orrery_internal.event_json(events.payload) #>> '{text}') FROM events
+           SELECT (orrery_internal.project_json(events.payload) #>> '{text}') FROM events
            WHERE events.session_id = sessions.id AND events.kind = 'engine_prompt'
            ORDER BY events.seq LIMIT 1
        ), '') AS TEXT) AS first_prompt,
@@ -1996,11 +1996,11 @@ SELECT sqlc.arg(event), sqlc.arg(session), sqlc.arg(at)
 WHERE NOT EXISTS (
     SELECT 1 FROM events AS prompts
     WHERE prompts.session_id = sqlc.arg(session) AND prompts.kind = 'engine_prompt'
-      AND (orrery_internal.event_json(prompts.payload) #>> '{promptId}') = sqlc.arg(event)
+      AND (orrery_internal.project_json(prompts.payload) #>> '{promptId}') = sqlc.arg(event)
       AND prompts.seq = (SELECT MAX(newest.seq) FROM events AS newest
                          WHERE newest.session_id = prompts.session_id AND newest.kind = 'engine_prompt'
-                           AND (orrery_internal.event_json(newest.payload) #>> '{promptId}') = sqlc.arg(event))
-      AND COALESCE((orrery_internal.event_json(prompts.payload) #>> '{sender}'), '') = 'event'
+                           AND (orrery_internal.project_json(newest.payload) #>> '{promptId}') = sqlc.arg(event))
+      AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
       AND EXISTS (
           SELECT 1 FROM prompt_states AS states
           WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
@@ -2366,7 +2366,7 @@ INSERT INTO prompt_states (session_id, write_id, state)
 SELECT prompts.session_id, prompts.write_id, 'discarded' FROM events AS prompts
 WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
   AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
-  AND (COALESCE((orrery_internal.event_json(prompts.payload) #>> '{sender}'), '') <> 'owner'
+  AND (COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') <> 'owner'
        OR (SELECT sessions.kind FROM sessions WHERE sessions.id = sqlc.arg(id)) = 'step')
   AND NOT EXISTS (
       SELECT 1 FROM prompt_states AS states
@@ -2377,15 +2377,15 @@ WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND p
 -- name: CountOwnerPromptsOfWrite :one
 SELECT COUNT(*) FROM events
 WHERE session_id = sqlc.arg(session_id) AND kind = 'engine_prompt' AND write_id = sqlc.arg(write_id)
-  AND COALESCE((orrery_internal.event_json(payload) #>> '{sender}'), '') = 'owner';
+  AND COALESCE((orrery_internal.project_json(payload) #>> '{sender}'), '') = 'owner';
 
 -- name: RecordDiscardedPrompt :exec
 INSERT INTO prompt_states (session_id, write_id, state) VALUES (sqlc.arg(session_id), sqlc.arg(write_id), 'discarded');
 
 -- name: ListPromptStates :many
-SELECT CAST(COALESCE((orrery_internal.event_json(prompts.payload) #>> '{promptId}'), '') AS TEXT) AS prompt_id,
-       CAST((orrery_internal.event_json(prompts.payload) #>> '{text}') AS TEXT) AS text,
-       CAST(COALESCE((orrery_internal.event_json(prompts.payload) #>> '{sender}'), '') AS TEXT) AS sender,
+SELECT CAST(COALESCE((orrery_internal.project_json(prompts.payload) #>> '{promptId}'), '') AS TEXT) AS prompt_id,
+       CAST((orrery_internal.project_json(prompts.payload) #>> '{text}') AS TEXT) AS text,
+       CAST(COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') AS TEXT) AS sender,
        states.state
 FROM prompt_states AS states
 JOIN events AS prompts ON prompts.session_id = states.session_id AND prompts.kind = 'engine_prompt'
@@ -2396,18 +2396,18 @@ WHERE states.session_id = sqlc.arg(id)
 ORDER BY prompts.seq;
 
 -- name: GetPromptWrite :one
-SELECT events.write_id, CAST((orrery_internal.event_json(events.payload) #>> '{text}') AS TEXT) AS text,
-       CAST(COALESCE((orrery_internal.event_json(events.payload) #>> '{sender}'), '') AS TEXT) AS sender
+SELECT events.write_id, CAST((orrery_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text,
+       CAST(COALESCE((orrery_internal.project_json(events.payload) #>> '{sender}'), '') AS TEXT) AS sender
 FROM events
 WHERE events.session_id = sqlc.arg(session_id) AND events.kind = 'engine_prompt'
-  AND (orrery_internal.event_json(events.payload) #>> '{promptId}') = sqlc.arg(prompt_id)
+  AND (orrery_internal.project_json(events.payload) #>> '{promptId}') = sqlc.arg(prompt_id)
 ORDER BY events.seq
 LIMIT 1;
 
 -- name: ListPromptsOfWrites :many
-SELECT events.write_id, CAST(COALESCE((orrery_internal.event_json(events.payload) #>> '{promptId}'), '') AS TEXT) AS prompt_id,
-       CAST((orrery_internal.event_json(events.payload) #>> '{text}') AS TEXT) AS text,
-       CAST(COALESCE((orrery_internal.event_json(events.payload) #>> '{sender}'), '') AS TEXT) AS sender
+SELECT events.write_id, CAST(COALESCE((orrery_internal.project_json(events.payload) #>> '{promptId}'), '') AS TEXT) AS prompt_id,
+       CAST((orrery_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text,
+       CAST(COALESCE((orrery_internal.project_json(events.payload) #>> '{sender}'), '') AS TEXT) AS sender
 FROM events
 WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_prompt'
   AND events.write_id IN (SELECT value FROM json_array_elements_text(sqlc.arg(write_ids)::text::json) AS item(value))
@@ -2416,21 +2416,21 @@ ORDER BY events.seq;
 -- name: UnmarkEventOfWrite :exec
 DELETE FROM caller_events
 WHERE caller_events.session = sqlc.arg(session_id) AND caller_events.event IN (
-    SELECT (orrery_internal.event_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
+    SELECT (orrery_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
     WHERE prompts.session_id = sqlc.arg(session_id) AND prompts.kind = 'engine_prompt'
       AND prompts.write_id <> '' AND prompts.write_id = sqlc.arg(write_id)
-      AND COALESCE((orrery_internal.event_json(prompts.payload) #>> '{sender}'), '') = 'event'
-      AND COALESCE((orrery_internal.event_json(prompts.payload) #>> '{promptId}'), '') <> ''
+      AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
+      AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{promptId}'), '') <> ''
 );
 
 -- name: UnmarkUnstartedEvents :exec
 DELETE FROM caller_events
 WHERE caller_events.session = sqlc.arg(id) AND caller_events.event IN (
-    SELECT (orrery_internal.event_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
+    SELECT (orrery_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
     WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
       AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
-      AND COALESCE((orrery_internal.event_json(prompts.payload) #>> '{sender}'), '') = 'event'
-      AND COALESCE((orrery_internal.event_json(prompts.payload) #>> '{promptId}'), '') <> ''
+      AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
+      AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{promptId}'), '') <> ''
       AND NOT EXISTS (
           SELECT 1 FROM prompt_states AS states
           WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id

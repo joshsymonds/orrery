@@ -5,6 +5,6 @@
 SELECT CAST((EXISTS (
     SELECT 1 FROM events
     WHERE session_id = sqlc.arg(id) AND kind = 'engine_block'
-      AND ((orrery_internal.event_json(payload) #>> '{kind}') = 'tool_call'
-           OR ((orrery_internal.event_json(payload) #>> '{role}') = 'assistant' AND COALESCE((orrery_internal.event_json(payload) #>> '{apiError}'), '') = ''))
+      AND ((orrery_internal.project_json(payload) #>> '{kind}') = 'tool_call'
+           OR ((orrery_internal.project_json(payload) #>> '{role}') = 'assistant' AND COALESCE((orrery_internal.project_json(payload) #>> '{apiError}'), '') = ''))
 ))::integer AS BIGINT);

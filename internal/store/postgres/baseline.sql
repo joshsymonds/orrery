@@ -39,10 +39,10 @@ LANGUAGE sql VOLATILE AS $$
     RETURNING high
 $$;
 
--- Event payloads stay byte-for-byte intact. PostgreSQL cannot return a
+-- Stored JSON stays byte-for-byte intact. PostgreSQL cannot return a
 -- zero byte in a text projection. Substitute U+FFFD only in the decoded
 -- projection, preserving a literal "\u0000" preceded by an escaped slash.
-CREATE FUNCTION orrery_internal.event_json(payload TEXT) RETURNS JSON
+CREATE FUNCTION orrery_internal.project_json(payload TEXT) RETURNS JSON
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
     SELECT CASE WHEN strpos(payload, '\u0000') = 0 THEN payload
         ELSE regexp_replace(payload, '(?<!\\)((?:\\\\)*)\\u0000', '\1' || chr(65533), 'g')
@@ -477,7 +477,7 @@ CREATE TABLE epic_workflow_nodes (
     PRIMARY KEY (epic, position)
 );
 CREATE INDEX events_turn_end ON events (session_id, at)
-WHERE kind = 'session_changed' AND (orrery_internal.event_json(payload) #>> '{fields,state}') = 'done';
+WHERE kind = 'session_changed' AND (orrery_internal.project_json(payload) #>> '{fields,state}') = 'done';
 CREATE TABLE due_resumes (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL CHECK (kind IN ('step', 'epic')),
@@ -1385,8 +1385,8 @@ SELECT
     steps.loop_stage_from,
     steps.caller,
     CASE WHEN steps.result IS JSON OBJECT THEN
-        CASE WHEN json_typeof(steps.result::json -> 'summary') = 'string'
-             THEN steps.result::json ->> 'summary' ELSE '' END
+        CASE WHEN json_typeof(orrery_internal.project_json(steps.result) -> 'summary') = 'string'
+             THEN orrery_internal.project_json(steps.result) ->> 'summary' ELSE '' END
         ELSE '' END AS summary,
     steps.host
 FROM steps;
@@ -2688,7 +2688,7 @@ BEGIN
                    link.task, link.requirement, COALESCE(unit.value ->> 'target', '')
             FROM delivery_changes AS member
             JOIN delivery_plans AS p ON p.contract = member.contract AND p.revision = member.revision
-            JOIN LATERAL json_array_elements(p.body::json -> 'changes') AS unit ON unit.value ->> 'id' = member.change_id
+            JOIN LATERAL json_array_elements(orrery_internal.project_json(p.body) -> 'changes') AS unit ON unit.value ->> 'id' = member.change_id
             CROSS JOIN (
                 SELECT 0 AS task, id AS requirement FROM epic_requirements WHERE epic = NEW.epic AND id = NEW.item
                 UNION

@@ -45,7 +45,7 @@ Use the standalone scripts against a protected, staged backup of the exact
 source version. The source inspection sees committed WAL data. Import requires
 a consolidated copy with no journal, WAL or shared memory sidecar. Do not
 remove a live WAL.
-The target must be a dedicated empty UTF-8 database with C collation, accessible
+The target must be a dedicated empty UTF-8 database with libc or builtin C collation, accessible
 through the local socket. Give the operator permission to create schemas and
 objects. Pass `--role` to select a local peer role other than your operating system user.
 The CLI clears inherited PostgreSQL environment settings before connecting.

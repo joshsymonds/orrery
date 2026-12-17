@@ -87,7 +87,8 @@ def target_schema(pg):
               AND NOT (n.nspname='orrery_internal' AND c.relname='import_seal') AND c.relkind IN ('r','v')
         ), definitions AS (
             SELECT 'database' AS kind, 'locale' AS name, '' AS member,
-                json_build_array(datcollate,datctype,pg_encoding_to_char(encoding))::text AS body
+                json_build_array(datcollate,datctype,datlocprovider,datlocale,
+                    pg_encoding_to_char(encoding))::text AS body
             FROM pg_database WHERE datname=current_database()
             UNION ALL
             SELECT 'table',o.name,'',json_build_array(c.relpersistence,c.relrowsecurity,c.relforcerowsecurity)::text
@@ -187,11 +188,12 @@ def import_snapshot(path, pg):
         """).fetchone()[0]:
             raise Refused("target must be a fresh database")
         config = pg.execute("""
-            SELECT datcollate, pg_encoding_to_char(encoding)
+            SELECT datcollate='C' AND pg_encoding_to_char(encoding)='UTF8'
+                AND (datlocprovider='c' OR (datlocprovider='b' AND datlocale='C'))
             FROM pg_database WHERE datname=current_database()
         """).fetchone()
-        if config != ("C", "UTF8"):
-            raise Refused("target must use C collation and UTF-8")
+        if config != (True,):
+            raise Refused("target must use libc or builtin C collation and UTF-8")
         before = snapshot_hash(path)
         try:
             report = inspect_source(path)

@@ -32,7 +32,7 @@ class RoleTest(Cluster):
             """)
             self.assertEqual(writer.execute("SELECT orrery_internal.finish_write()").fetchone()[0]["seq"], 1)
         self.assertEqual(reader.execute("""
-            SELECT orrery_internal.event_json(payload)->>'text' FROM events""").fetchone(), ("hello",))
+            SELECT orrery_internal.project_json(payload)->>'text' FROM events""").fetchone(), ("hello",))
         for db in (reader, writer):
             db.execute("SELECT version,digest FROM orrery_internal.controller_schema")
             for statement in ("UPDATE orrery_internal.controller_schema SET version=4",

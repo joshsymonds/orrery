@@ -22,6 +22,10 @@ var changeCapture string
 
 const schemaVersion = 1
 
+// datcollate alone can say C when ICU actually supplies the sort order.
+const controllerLocale = `datcollate='C' AND pg_encoding_to_char(encoding)='UTF8'
+	AND (datlocprovider='c' OR (datlocprovider='b' AND datlocale='C'))`
+
 func schemaDigest() string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(baseline+"\x00"+changeCapture)))
 }
@@ -45,7 +49,7 @@ func checkController(ctx context.Context, conn *pgx.Conn) error {
 	const query = `SELECT EXISTS (
 		SELECT FROM orrery_internal.controller_schema
 		WHERE singleton AND version=$1 AND digest=$2
-	) AND datcollate='C' AND pg_encoding_to_char(encoding)='UTF8'
+	) AND ` + controllerLocale + `
 	FROM pg_database WHERE datname=current_database()`
 	if err := conn.QueryRow(ctx, query, schemaVersion, schemaDigest()).Scan(&valid); err != nil {
 		return fmt.Errorf("check controller schema: %w", err)
@@ -70,7 +74,7 @@ func Initialize(ctx context.Context, db *sql.DB) (retErr error) {
 		}
 	}()
 	var fresh bool
-	const empty = `SELECT datcollate='C' AND pg_encoding_to_char(encoding)='UTF8'
+	const empty = `SELECT ` + controllerLocale + `
 		AND NOT EXISTS (SELECT FROM pg_namespace WHERE nspname !~ '^pg_'
 			AND nspname NOT IN ('public','information_schema'))
 		AND NOT EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace)

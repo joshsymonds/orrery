@@ -73,7 +73,7 @@ class QueriesTest(Cluster):
             calls = pg.execute(self.queries["ListTurnCallBlocks"], ("tool",)).fetchall()
             self.assertEqual(calls, [(r"literal\u0000", 1)])
             self.assertEqual(pg.execute("SELECT payload FROM events WHERE session_id='tool'").fetchone(), (payload,))
-            projected = pg.execute("SELECT orrery_internal.event_json($1)->>'content'", (payload,)).fetchone()
+            projected = pg.execute("SELECT orrery_internal.project_json($1)->>'content'", (payload,)).fetchone()
             self.assertEqual(projected, ("a\ufffdb",))
 
     def test_step_summary_with_binary_output(self):
