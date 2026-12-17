@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"os"
@@ -9,12 +10,17 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Start a private local server, regardless of any service configured in the
 // environment. Use a short socket directory even in long gate worktrees.
-func cluster(t *testing.T) string {
+func cluster(t *testing.T, settings string) string {
 	t.Helper()
+	if len(os.TempDir())+len(t.Name())+len("/XXXXXXXXXX/001/.s.PGSQL.5432") >= 104 {
+		t.Setenv("TMPDIR", "/tmp")
+	}
 	root := t.TempDir()
 	data := filepath.Join(root, "data")
 	run := func(name string, args ...string) {
@@ -27,7 +33,7 @@ func cluster(t *testing.T) string {
 	}
 	run("initdb", "-D", data, "-U", "fixture", "--no-locale", "-E", "UTF8", "--auth-local=trust", "--auth-host=reject")
 	config := "listen_addresses=''\nunix_socket_directories='" + strings.ReplaceAll(root, "'", "''") + "'\n"
-	if err := os.WriteFile(filepath.Join(data, "postgresql.auto.conf"), []byte(config), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(data, "postgresql.auto.conf"), []byte(config+settings), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	run("pg_ctl", "-D", data, "-w", "-l", filepath.Join(root, "log"), "start")
@@ -35,9 +41,22 @@ func cluster(t *testing.T) string {
 	return root
 }
 
+func TestRejectUnsafeDurability(t *testing.T) {
+	cfg := Config{Socket: cluster(t, "fsync=off\n"), Database: "postgres", Role: "fixture", Connections: 1}
+	pool, err := cfg.OpenPool(t.Context())
+	if pool != nil {
+		if closeErr := pool.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	}
+	if !errors.Is(err, ErrConfig) {
+		t.Fatalf("expected refusal of non-durable database, got %v", err)
+	}
+}
+
 func TestWriteVisibility(t *testing.T) {
 	ctx := t.Context()
-	cfg := Config{Socket: cluster(t), Database: "postgres", Role: "fixture", Connections: 1}
+	cfg := Config{Socket: cluster(t, ""), Database: "postgres", Role: "fixture", Connections: 1}
 	pool, err := cfg.OpenPool(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -113,6 +132,42 @@ func TestWriteVisibility(t *testing.T) {
 	t.Run("independent receipt", func(t *testing.T) {
 		independentReceipt(t, cfg, pool)
 	})
+	t.Run("failed commit", func(t *testing.T) {
+		failedCommit(t, writer)
+	})
+	t.Run("canceled before commit", func(t *testing.T) {
+		writeCtx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		delta, writeErr := writer.Write(writeCtx, nil, func(tx *sql.Tx) error {
+			if insertErr := record(tx); insertErr != nil {
+				return insertErr
+			}
+			cancel()
+			return nil
+		})
+		if !errors.Is(writeErr, context.Canceled) || delta.Seq != 0 || pool.Stats().InUse != 0 {
+			t.Fatalf("canceled transaction returned %+v, %v", delta, writeErr)
+		}
+	})
+	if err = pool.QueryRowContext(ctx, "SELECT count(*) FROM events").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("lost or leaked a write after failed commits, got %d events, %v", count, err)
+	}
+}
+
+func failedCommit(t *testing.T, writer Writer) {
+	t.Helper()
+	ctx := t.Context()
+	delta, err := writer.Write(ctx, nil, func(tx *sql.Tx) error {
+		_, insertErr := tx.ExecContext(ctx, `
+			CREATE TEMP TABLE conflict(id integer UNIQUE DEFERRABLE INITIALLY DEFERRED);
+			INSERT INTO events(session_id,kind,at,payload) VALUES ('s','prompt',2,'{}');
+			INSERT INTO conflict VALUES (1),(1)`)
+		return insertErr
+	})
+	var failure *pgconn.PgError
+	if !errors.As(err, &failure) || failure.Code != "23505" || delta.Seq != 0 || len(delta.Sessions) != 0 {
+		t.Fatalf("deferred constraint failure returned %+v, %v", delta, err)
+	}
 }
 
 func independentReceipt(t *testing.T, cfg Config, background *sql.DB) {
