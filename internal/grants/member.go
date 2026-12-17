@@ -202,4 +202,4 @@ func (b *Broker) revisit(e *waiter, token string) {
 }
 
 // ErrMemberDenied distinguishes an explicit Warden decision from a lost grant.
-var ErrMemberDenied = errors.New("Warden denied the request")
+var ErrMemberDenied = errors.New("request denied by Warden")
