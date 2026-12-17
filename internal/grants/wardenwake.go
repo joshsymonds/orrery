@@ -284,7 +284,15 @@ func waitsForRoom(reason WaitReason) bool {
 	switch reason {
 	case WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitSettling:
 		return true
-	case WaitCap, WaitMembers, WaitHostUnread, WaitListing, WaitCapacity, WaitFreshReading, WaitNoReading, "":
+	case WaitWarden,
+		WaitCap,
+		WaitMembers,
+		WaitHostUnread,
+		WaitListing,
+		WaitCapacity,
+		WaitFreshReading,
+		WaitNoReading,
+		"":
 		return false
 	}
 	return false
@@ -667,7 +675,7 @@ func (b *Broker) wardenHostsLocked(granted []grantRun) []string {
 func (b *Broker) wardenViewLocked(host string, granted []grantRun) wardenView {
 	var view wardenView
 	for _, waiting := range b.waiting {
-		if waiting.req.Kind != "" && requestOn(waiting, host) {
+		if waiting.reason != WaitWarden && waiting.req.Kind != "" && requestOn(waiting, host) {
 			view.waits = append(view.waits, waiting)
 		}
 	}

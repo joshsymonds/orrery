@@ -50,7 +50,7 @@ func isAdmissionRefusal(reason WaitReason) bool {
 	switch reason {
 	case WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitSettling, WaitHostUnread:
 		return true
-	case WaitCap, WaitMembers, WaitListing, WaitCapacity, WaitFreshReading, WaitNoReading, "":
+	case WaitWarden, WaitCap, WaitMembers, WaitListing, WaitCapacity, WaitFreshReading, WaitNoReading, "":
 		return false
 	}
 	return false
@@ -78,6 +78,9 @@ func (b *Broker) OnFleetWake(wake func(FleetWake)) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.fleetWake.wake = wake
+	if !b.closed {
+		b.notifyMembersLocked()
+	}
 }
 
 // LaunchEnded records that a launch of class ended, ok or not, with lastLines the last lines its output gave, and wakes

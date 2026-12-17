@@ -76,17 +76,18 @@ type Need struct {
 // Unsampled lists the hosts the request is read on that no sample has read or failed on yet; the request is not
 // refused while any is listed (see refusal).
 type Waiting struct {
-	RemoteOnly bool
-	ID         string
-	Project    string
-	Needs      []Need
-	Kind       Kind
-	Host       string
-	Expected   Expectation
-	Admitted   bool
-	Candidates []Candidate
-	Unlisted   []string
-	Unsampled  []string
+	needsReview bool
+	RemoteOnly  bool
+	ID          string
+	Project     string
+	Needs       []Need
+	Kind        Kind
+	Host        string
+	Expected    Expectation
+	Admitted    bool
+	Candidates  []Candidate
+	Unlisted    []string
+	Unsampled   []string
 	// A managed route awaiting Warden is neither a local fallback nor a no-fit refusal.
 	capacityPending bool
 }
@@ -340,8 +341,8 @@ func Plan(
 	reservedFor := make(map[poolProject]int)
 	var decision Decision
 	for _, request := range waiting {
-		if request.awaitingCapacity() {
-			decision.Waits = append(decision.Waits, Wait{Request: request.ID, Reason: WaitCapacity})
+		if reason := request.pendingReason(); reason != "" {
+			decision.Waits = append(decision.Waits, Wait{Request: request.ID, Reason: reason})
 			continue
 		}
 		if reason := ledgers.refusal(request); reason != "" {
@@ -383,6 +384,16 @@ func Plan(
 		decision.Prepare = append(decision.Prepare, taken.prepare...)
 	}
 	return decision
+}
+
+func (w Waiting) pendingReason() WaitReason {
+	if w.awaitingCapacity() {
+		return WaitCapacity
+	}
+	if w.needsReview {
+		return WaitWarden
+	}
+	return ""
 }
 
 // waitFor records that request waits for reason, judged on machine, which is empty for a reason no one machine holds.

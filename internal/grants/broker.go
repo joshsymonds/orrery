@@ -98,24 +98,26 @@ type HostProcesses interface {
 // each request with a Kind: the largest longest stall among the newest passing runs of its command that recorded one, and
 // how many runs that is (see Expectation.StallPointUsec). A nil StallPoint gives no point.
 type Config struct {
-	Rulings     *RulingConfig // nil preserves the unselected broker
-	Host        string
-	Hosts       map[string]HostProcesses
-	Store       *store.Store
-	Environ     []string
-	Now         func() time.Time
-	Logger      *slog.Logger
-	Alive       func(pid int, start int64) bool
-	HolderAlive func(dir string) bool
-	WatchClient func(pid int, start int64) (exited <-chan struct{}, stop func())
-	WatchHolder func(dir string) (exited <-chan struct{}, stop func())
-	AfterFunc   func(d time.Duration, f func()) (stop func() bool)
-	Clock       clock.Clock
-	Expect      func(ctx context.Context, project, epic, task string, kind Kind, argv []string) (Expectation, error)
-	Sample      func(ctx context.Context, host string) (HostState, error)
-	Remote      RemoteSignals
-	Wake        func(WardenWake)
-	Normal      func(ctx context.Context, q NormalQuery) (median time.Duration, runs int, err error)
+	// MemberAdmission requires a Warden ruling for new requests from registered remote hosts.
+	MemberAdmission bool
+	Rulings         *RulingConfig // nil preserves the unselected broker
+	Host            string
+	Hosts           map[string]HostProcesses
+	Store           *store.Store
+	Environ         []string
+	Now             func() time.Time
+	Logger          *slog.Logger
+	Alive           func(pid int, start int64) bool
+	HolderAlive     func(dir string) bool
+	WatchClient     func(pid int, start int64) (exited <-chan struct{}, stop func())
+	WatchHolder     func(dir string) (exited <-chan struct{}, stop func())
+	AfterFunc       func(d time.Duration, f func()) (stop func() bool)
+	Clock           clock.Clock
+	Expect          func(ctx context.Context, project, epic, task string, kind Kind, argv []string) (Expectation, error)
+	Sample          func(ctx context.Context, host string) (HostState, error)
+	Remote          RemoteSignals
+	Wake            func(WardenWake)
+	Normal          func(ctx context.Context, q NormalQuery) (median time.Duration, runs int, err error)
 
 	StallPoint func(
 		ctx context.Context, project string, argv []string, workspace string,
@@ -212,15 +214,16 @@ type Event struct {
 // so the pools of two hosts are two pools, each with its own members, grants, holds, states and waiters, even when they
 // share a name and member names.
 type Broker struct {
-	rulings    *RulingConfig
-	ruledReady bool
-	host       string
-	hosts      map[string]HostProcesses
-	store      *store.Store
-	environ    []string
-	now        func() time.Time
-	logger     *slog.Logger
-	alive      func(pid int, start int64) bool
+	memberAdmission bool
+	rulings         *RulingConfig
+	ruledReady      bool
+	host            string
+	hosts           map[string]HostProcesses
+	store           *store.Store
+	environ         []string
+	now             func() time.Time
+	logger          *slog.Logger
+	alive           func(pid int, start int64) bool
 	// holderAlive reports whether a grant's holder directory lives, and is never nil.
 	holderAlive func(dir string) bool
 	// watchClient and watchHolder start the exit watches of detached grants and requeued requests, and are never nil.
@@ -386,6 +389,7 @@ type deadlineArm struct {
 // call ends, requeued closes, and a grant whose stop reruns it returns its request to the queue with unattached set and
 // req.GrantID naming the grant it was granted under, until its client reclaims it.
 type waiter struct {
+	review    memberReview
 	stopClaim *fleet.AttemptClaim // this stream won the durable process-stop fence
 	withdrawn <-chan struct{}     // ruled stream cancellation, including during probes
 	id        string
@@ -492,29 +496,30 @@ func NewBroker(cfg Config) *Broker {
 	broker := &Broker{
 		host: cfg.Host, store: cfg.Store, environ: cfg.Environ, now: cfg.Now, logger: cfg.Logger, alive: cfg.Alive,
 		holderAlive: cfg.HolderAlive, watchClient: cfg.WatchClient, watchHolder: cfg.WatchHolder,
-		rulings:    cfg.Rulings,
-		afterFunc:  cfg.AfterFunc,
-		clock:      cfg.Clock,
-		expect:     cfg.Expect,
-		normal:     cfg.Normal,
-		stallPoint: cfg.StallPoint,
-		sampleHost: cfg.Sample,
-		hosts:      cfg.Hosts,
-		done:       make(chan struct{}),
-		pools:      make(map[poolKey]*poolUse),
-		attached:   make(map[string]*waiter),
-		detached:   make(map[string]*waiter),
-		ending:     make(map[string]*Grant),
-		holds:      make(map[memberKey]time.Time),
-		cancels:    make(map[uint64]context.CancelFunc),
-		samples:    make(map[string]hostSample),
-		telemetry:  make(map[string]hostSample),
-		remote:     cfg.Remote,
-		stopReads:  make(map[string]context.CancelFunc),
-		sampling:   make(map[string]bool),
-		wake:       cfg.Wake,
-		warden:     newWardenState(),
-		fleetWake:  newFleetWakeState(),
+		memberAdmission: cfg.MemberAdmission,
+		rulings:         cfg.Rulings,
+		afterFunc:       cfg.AfterFunc,
+		clock:           cfg.Clock,
+		expect:          cfg.Expect,
+		normal:          cfg.Normal,
+		stallPoint:      cfg.StallPoint,
+		sampleHost:      cfg.Sample,
+		hosts:           cfg.Hosts,
+		done:            make(chan struct{}),
+		pools:           make(map[poolKey]*poolUse),
+		attached:        make(map[string]*waiter),
+		detached:        make(map[string]*waiter),
+		ending:          make(map[string]*Grant),
+		holds:           make(map[memberKey]time.Time),
+		cancels:         make(map[uint64]context.CancelFunc),
+		samples:         make(map[string]hostSample),
+		telemetry:       make(map[string]hostSample),
+		remote:          cfg.Remote,
+		stopReads:       make(map[string]context.CancelFunc),
+		sampling:        make(map[string]bool),
+		wake:            cfg.Wake,
+		warden:          newWardenState(),
+		fleetWake:       newFleetWakeState(),
 	}
 	if broker.Ruled() && cfg.Clock != nil && cfg.Now == nil {
 		broker.now = cfg.Clock.Now
@@ -1499,6 +1504,7 @@ func (b *Broker) Close() {
 		b.unwatchLocked(held)
 	}
 	for _, entry := range b.waiting {
+		entry.review.clear()
 		b.unwatchLocked(entry)
 	}
 	b.mu.Unlock()
@@ -1800,6 +1806,7 @@ func (b *Broker) settleLocked(ctx context.Context) {
 		b.judgedMachinesLocked(),
 	)
 	b.recordReasonsLocked(decision.Waits)
+	b.notifyMembersLocked()
 	for _, refusal := range decision.Refused {
 		b.failLocked(ctx, b.queuedLocked(refusal.Request),
 			fmt.Errorf("%w: %w: %s", ErrRefused, ErrNoFit, refusal.Reason))
@@ -1964,6 +1971,9 @@ func (b *Broker) sampleLocked(ctx context.Context) {
 // heard before it is a candidate.
 func (b *Broker) readHostsLocked(entry *waiter) []string {
 	hosts := hostsOf(entry.req.Needs)
+	if b.memberRequest(entry) && !slices.Contains(hosts, b.hostOr(entry.req.Host)) {
+		hosts = append(hosts, b.hostOr(entry.req.Host))
+	}
 	machine := entry.expected.Machine
 	if machine != "" && !slices.Contains(hosts, machine) {
 		if _, followed := b.hosts[machine]; followed || machine == b.host {
@@ -1989,7 +1999,7 @@ func (b *Broker) unsampledOfLocked(entry *waiter) []string {
 // settled grant or owner hold is not a reason to rerun Plan or wake a judge.
 func (b *Broker) admissionReadLocked(host string) bool {
 	for _, entry := range b.waiting {
-		if b.admitKind(entry.req) != "" && slices.Contains(b.readHostsLocked(entry), host) {
+		if (b.admitKind(entry.req) != "" || b.memberRequest(entry)) && slices.Contains(b.readHostsLocked(entry), host) {
 			return true
 		}
 	}
@@ -2338,6 +2348,7 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 			Expected: entry.expected, Admitted: entry.admit.Request != "", Candidates: candidates,
 			Unlisted: unlisted, Unsampled: unsampled,
 		})
+		b.memberViewLocked(&views[len(views)-1], entry)
 	}
 	return views
 }
@@ -2489,6 +2500,7 @@ func (b *Broker) failLocked(ctx context.Context, queued *waiter, err error) {
 // was queued also loses its fleet wait, since it is granted or leaves the queue for good. A removal the store refuses
 // is logged, and the wait it leaves stays until a later removal of its key.
 func (b *Broker) dequeueLocked(ctx context.Context, queued *waiter) {
+	queued.review.clear()
 	queuedNow := slices.Contains(b.waiting, queued)
 	b.waiting = slices.DeleteFunc(b.waiting, func(entry *waiter) bool { return entry == queued })
 	b.unwatchLocked(queued)
@@ -2593,6 +2605,7 @@ func (b *Broker) requeueLocked(ctx context.Context, queued *waiter) {
 	queued.req.GrantID = queued.grant.ID
 	queued.grant = nil
 	queued.restored = false
+	queued.review.clear()
 	queued.permits = nil
 	queued.stopping = false
 	queued.stopMembers = nil

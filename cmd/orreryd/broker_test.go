@@ -3,12 +3,15 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/pools"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -88,5 +91,109 @@ func TestShutdownKeepsLiveClientsGrant(t *testing.T) {
 	}
 	if len(rows) != 1 || rows[0].ID != grant.ID {
 		t.Fatalf("stored grants after shutdown = %+v, want only grant %s", rows, grant.ID)
+	}
+}
+
+type memberSteps struct {
+	*wardenWiringSteps
+}
+
+func (s memberSteps) Start(_ context.Context, start enginehost.StepStart) (string, error) {
+	s.starts <- start
+	return wardenWiringStep, nil
+}
+
+func TestMemberBrokerWiring(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	h := &sessionHost{grantHosts: map[string]grants.HostProcesses{"member": nil}}
+	h.startBroker(t.Context(), "controller", st, slog.New(slog.DiscardHandler))
+	t.Cleanup(h.stopBroker)
+	argv := []string{"sh", "-c", "exit 0"}
+	p := pools.Pool{
+		Name:        "p",
+		Host:        "controller",
+		Cap:         1,
+		Members:     []string{"m"},
+		Status:      argv,
+		Wake:        argv,
+		Admit:       argv,
+		StatusLimit: time.Minute,
+		WakeLimit:   time.Minute,
+		AdmitLimit:  time.Minute,
+	}
+	dir := t.TempDir()
+	writeRoutingFile(t, filepath.Join(dir, "orrery", "role-definitions.toml"), roleDefinitionsText("warden"))
+	getenv := func(key string) string {
+		if key == "XDG_CONFIG_HOME" {
+			return dir
+		}
+		return ""
+	}
+	steps := memberSteps{
+		&wardenWiringSteps{
+			starts: make(chan enginehost.StepStart, 1),
+			sub:    enginehost.NewStepSubscription([]string{wardenWiringStep}),
+		},
+	}
+	h.startFleetWarden(
+		t.Context(),
+		st,
+		steps,
+		nil,
+		"controller",
+		dir,
+		func(context.Context) (string, error) { return dir, nil },
+		getenv,
+		time.After,
+		slog.New(slog.DiscardHandler),
+	)
+	t.Cleanup(h.fleetWarden.Close)
+	result := make(chan error, 1)
+	granted := make(chan struct{}, 1)
+	go func() {
+		req := grants.Request{
+			Host: "member", Project: "demo", ClientPID: os.Getpid(),
+			Pools: []pools.Pool{p}, Needs: []grants.Need{{Pool: "p", Count: 1}},
+			Starting: grants.Requirement{Cores: 2},
+		}
+		result <- h.broker.Acquire(ctx, req, func(e grants.Event) error {
+			if e.Grant != nil {
+				granted <- struct{}{}
+			}
+			return nil
+		})
+	}()
+	select {
+	case <-granted:
+		t.Fatal("member granted without Warden")
+	case step := <-steps.starts:
+		if !step.ReadOnly || !strings.Contains(step.Prompt, "demo") || step.Host != "controller" {
+			t.Fatal("wrong Warden step")
+		}
+	case err := <-result:
+		t.Fatalf("member failed: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("member never woke Warden")
+	}
+	offers := h.broker.MemberOffers()
+	if len(offers) != 1 || offers[0].Origin != "member" || offers[0].Expected.Cores() != 2 {
+		t.Fatalf("offers: %+v", offers)
+	}
+	steps.sub.Offer(store.StepRow{ID: wardenWiringStep, End: wardenWiringEnd, Result: fmt.Sprintf(
+		`{"status":"done","decisions":[{"token":%q,"choice":"approve","place":1,"reason":"available","seconds":0}]}`,
+		offers[0].Token,
+	)})
+	select {
+	case <-granted:
+	case err := <-result:
+		t.Fatal(err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("caller never got approval")
+	}
+	cancel()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }

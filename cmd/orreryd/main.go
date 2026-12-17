@@ -1873,14 +1873,15 @@ func (h *sessionHost) reconcile(
 // The result says whether both stored instances and grants were restored.
 func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *store.Store, logger *slog.Logger) bool {
 	h.broker = grants.NewBroker(grants.Config{
-		Now:       h.fleetNow,
-		Host:      hostName,
-		AfterFunc: h.grantAfter,
-		Hosts:     h.grantHosts,
-		Store:     st,
-		Environ:   baseEnviron(h.environ),
-		Logger:    logger,
-		Clock:     h.intervals,
+		MemberAdmission: true,
+		Now:             h.fleetNow,
+		Host:            hostName,
+		AfterFunc:       h.grantAfter,
+		Hosts:           h.grantHosts,
+		Store:           st,
+		Environ:         baseEnviron(h.environ),
+		Logger:          logger,
+		Clock:           h.intervals,
 		Sample: func(ctx context.Context, host string) (grants.HostState, error) {
 			remote, ok := h.fleetHosts[host]
 			if !ok {

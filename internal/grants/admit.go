@@ -35,7 +35,7 @@ func AdmitWaives(reason WaitReason) bool {
 		return true
 	case WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitSettling, WaitHostUnread, WaitFreshReading, WaitNoReading:
 		return true
-	case WaitCap, WaitMembers, WaitListing, "":
+	case WaitWarden, WaitCap, WaitMembers, WaitListing, "":
 		return false
 	}
 	return false

@@ -1,9 +1,11 @@
 package grants
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/pools"
@@ -350,4 +352,49 @@ func TestRemoteOnlyNoDestination(t *testing.T) {
 	if len(got.Waits) != 1 || len(got.Grants) != 0 {
 		t.Fatalf("want a wait without local fallback, got %+v", got)
 	}
+}
+
+func TestMemberPinsSmallerWorker(t *testing.T) {
+	s := openStore(t)
+	states := newAdmitHosts()
+	states.set(testHost, placeState(32, 0))
+	states.set(placeFixed, placeState(8, 0))
+	sizes := newFitSizes()
+	sizes.set("sent", placeCores(2))
+	b, _ := fitBroker(t, s, states, sizes.expect, map[string]HostProcesses{testHost: nil, placeFixed: nil}, nil)
+	b.memberAdmission = true
+	b.SetClasses([]hosts.Class{placeFixedClass(placeFixed)}, "")
+	wake := make(chan struct{}, 8)
+	b.OnFleetWake(func(w FleetWake) {
+		if slices.Contains(w.Reasons, FleetWakeMember) {
+			wake <- struct{}{}
+		}
+	})
+	def := awakePool(t, "fleet", 4, "m1", "m2")
+	route := Route{Runner: "ssh-runner", Classes: []string{"fixed"}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	c := start(ctx, b, placeRun(def, testHost, "a", "sent", route))
+	c.next(t)
+	select {
+	case <-wake:
+	case <-time.After(3 * time.Second):
+		t.Fatal("no member wake")
+	}
+	offers := b.MemberOffers()
+	if len(offers) != 1 || len(offers[0].Places) != 2 {
+		t.Fatalf("first board missed a destination: %+v", offers)
+	}
+	d := MemberDecision{Token: offers[0].Token, Choice: "approve", Place: 2, Reason: "protect owner"}
+	if err := b.DecideMembers(ctx, []MemberDecision{d}); err != nil {
+		t.Fatal(err)
+	}
+	if g := c.next(
+		t,
+	).Grant; g == nil || g.Placed.Machine != placeFixed || g.Placed.Runner != route.Runner ||
+		g.Placed.Address == "" {
+		t.Fatalf("lost pin: %+v", g)
+	}
+	cancel()
+	c.finish(t)
 }

@@ -261,6 +261,21 @@ the member. Unreleased lease scopes stay occupied until resolved, not merely unt
 checks intersect private and declared paths, byte ceilings and delivery restrictions. A local artifact stays on its
 producer; a dump must satisfy both delivery rules. These are offline checks of typed facts, not filesystem inspection.
 
+## Member admission on the existing queue
+
+The sessions daemon sends member acquisitions to the fleet Warden before pool preparation.
+The Warden receives the eligible places in queue order, in pages, and chooses an existing runner
+or the origin when allowed. Only the existing caller starts work after receiving the grant.
+The broker checks the current candidates again, including the private endpoint. This adds no
+node registration mechanism, runner, launcher, credential or permission to transfer data.
+
+Look for the read-only `fleet-member-admission` step and the `awaiting Warden` wait reason.
+If the judge cannot answer, inspect the controller log for `member admission pending`.
+Requests stay queued while the daemon retries. Use the existing manual release procedure
+for a broken daemon. Waits belong to the acquisition stream. A disconnected caller must
+reacquire and cannot reuse a prior decision. This increment does not activate the durable
+R9 journal or generic transport.
+
 ## Controller rulings (dormant until R9)
 
 Migration `00242_fleet_rulings` adds controller state, not transport messages or authority. Applying it does **not** switch admission.

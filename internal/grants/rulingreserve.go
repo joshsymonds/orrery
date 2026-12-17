@@ -75,6 +75,11 @@ func (b *Broker) fresh(
 	return version, fleet.Diagnostic{}
 }
 
+func matchesPlacement(candidate fleet.Candidate, request *fleetv1.FleetRequest, place fleet.Placement) bool {
+	return place.RouteID != "" && proto.Equal(candidate.Origin, request.Origin) &&
+		proto.Equal(candidate.Destination, place.Destination) && slices.Equal(candidate.DeviceIDs, place.DeviceIDs)
+}
+
 func checkSelection(
 	view rulingView,
 	stream *waiter,
@@ -84,9 +89,7 @@ func checkSelection(
 ) selection {
 	request := historyFor(view.state, stream.id).Request
 	candidate, ok := inventory.Routes[place.RouteID]
-	if !ok || place.RouteID == "" || !proto.Equal(candidate.Origin, request.Origin) ||
-		!proto.Equal(candidate.Destination, place.Destination) ||
-		!slices.Equal(candidate.DeviceIDs, place.DeviceIDs) {
+	if !ok || !matchesPlacement(candidate, request, place) {
 		return blockedSelection("route", "exact destination, origin and devices required")
 	}
 	local := proto.Equal(request.Origin, place.Destination)

@@ -34,6 +34,7 @@ var (
 // is the faults the warden reported that the failure ledger still holds, under Home, the repository the warden's
 // steps run in, and Name is the warden's name, which those faults are kept under.
 type FleetWardenPromptInput struct {
+	Members  []grants.MemberOffer
 	Preview  *JudgePreview `json:"preview,omitempty"`
 	Board    grants.FleetBoard
 	Wake     grants.FleetWake

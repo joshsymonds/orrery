@@ -282,6 +282,9 @@ func mergeFleetWakes(wakes []grants.FleetWake, now time.Time) grants.FleetWake {
 
 // runWake keeps the observed capacity binding local to the step that saw it.
 func (f *FleetWarden) runWake(ctx context.Context, work fleetWork) {
+	if f.memberWake(ctx, work) {
+		return
+	}
 	var step string
 	var decision *capacityStep
 	var err error
@@ -371,21 +374,8 @@ func (f *FleetWarden) startBoundStep(
 		in.Preview = judgeCut(ctx, cut, "", "", f.cfg.Store)
 		start.Guidance = boardGuidance(grants.Board{Waiting: cut.Waiting, Running: cut.Running})
 	}
-	if decision == nil && f.cfg.ObserveOnly {
-		decision = &capacityStep{choices: []FleetChoice{FleetWait, FleetTell, FleetReport},
-			facts: "Observation only: private capacity authority and serialized provider guard not confirmed.\n"}
-	}
-	switch {
-	case view != nil:
-		if promptErr := f.rulingPrompt(&start, in, view); promptErr != nil {
-			return "", promptErr
-		}
-	case decision != nil:
-		start.Prompt = decision.prompt(in)
-		start.Schema, start.ReturnCheck = decision.schema(), decision.check
-	default:
-		start.Prompt = FleetWardenPrompt(in)
-		start.Schema, start.ReturnCheck = fleetWardenSchema, fleetReturnCheck(in.Board)
+	if promptErr := f.prepareFleetStep(&start, in, decision, view); promptErr != nil {
+		return "", promptErr
 	}
 	start.Guidance.Wake = in.Wake.Why
 	step, err := f.cfg.Steps.Start(ctx, start)
@@ -961,4 +951,31 @@ func lastNonEmptyLine(text string) string {
 		return ""
 	}
 	return lines[len(lines)-1]
+}
+
+func (f *FleetWarden) prepareFleetStep(
+	start *StepStart,
+	in FleetWardenPromptInput,
+	decision *capacityStep,
+	view *fleetView,
+) error {
+	if decision == nil && f.cfg.ObserveOnly {
+		decision = &capacityStep{choices: []FleetChoice{FleetWait, FleetTell, FleetReport},
+			facts: "Observation only: private capacity authority and serialized provider guard not confirmed.\n"}
+	}
+	switch {
+	case len(in.Members) > 0:
+		return memberStep(start, in)
+	case view != nil:
+		if promptErr := f.rulingPrompt(start, in, view); promptErr != nil {
+			return promptErr
+		}
+	case decision != nil:
+		start.Prompt = decision.prompt(in)
+		start.Schema, start.ReturnCheck = decision.schema(), decision.check
+	default:
+		start.Prompt = FleetWardenPrompt(in)
+		start.Schema, start.ReturnCheck = fleetWardenSchema, fleetReturnCheck(in.Board)
+	}
+	return nil
 }
