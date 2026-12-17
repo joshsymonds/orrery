@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"strings"
 	"testing"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -40,7 +39,8 @@ func (x *reopenFixture) prepared(t *testing.T) *physicalCheck {
 
 func newReopenFixture(t *testing.T) *reopenFixture {
 	t.Helper()
-	return newReopenFixtureAt(t, func(*physicalFixture) string { return strings.Repeat("a", 40) })
+	// The reviewed base is the candidate's earlier revision, a real commit the pinned recipe's environment is read from.
+	return newReopenFixtureAt(t, func(f *physicalFixture) string { return stepGitTestRun(t, f.repo, "rev-parse", "HEAD~1") })
 }
 
 // newReopenFixtureAt is newReopenFixture with the reviewed base chosen from the fixture. A run materializes the base in

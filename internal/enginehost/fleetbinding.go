@@ -787,11 +787,13 @@ func (w *workAuthority) stepGate(ctx context.Context, inv FleetInvocation) error
 
 func (w *workAuthority) capture(ctx context.Context, inv FleetInvocation, out *FleetProvenance) error {
 	epic, err := w.Store.Epic(ctx, inv.Epic)
-	if err != nil || epic.Repository != inv.Repository || !slices.Equal(inv.Launch, inv.Argv) {
+	physical := inv.Step == "" && inv.reviewed != nil && inv.proofRequest != ""
+	// A wrapped reviewed proof launches exactly its trusted envelope; every other capture launches exactly its argv.
+	if err != nil || epic.Repository != inv.Repository || !reviewedCaptureLaunched(inv) {
 		return fleet.ErrStaleRuling
 	}
 	if inv.Step == "" {
-		if inv.reviewed != nil && inv.proofRequest != "" {
+		if physical {
 			return w.physical(ctx, inv, out, epic.Host)
 		}
 		return w.direct(ctx, inv, out, epic.Host)

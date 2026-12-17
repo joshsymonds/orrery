@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -132,8 +133,18 @@ func (x *reopenFixture) authorityOver(t *testing.T) *workAuthority {
 func (x *reopenFixture) occurrenceOf(t *testing.T, sel *ReviewedSelector) FleetInvocation {
 	t.Helper()
 	check := x.prepared(t)
+	if check.exchangeDir == "" {
+		// The run derives the wrapper after it prepares the workspace, and the gate's occurrence carries that envelope and recipe.
+		if err := check.projectPrefix(t.Context()); err != nil {
+			t.Fatalf("derive reserved envelope: %v", err)
+		}
+	}
 	row := check.capture.row
+	envelope := slices.Concat(check.spec.Prefix, row.Argv)
 	return FleetInvocation{
+		proofWrapped: true,
+		proofLaunch:  envelope,
+		proofRecipe:  check.recipe,
 		Kind:         grants.KindCapture,
 		ID:           row.ID,
 		Epic:         gathererTestEpic,
@@ -142,7 +153,7 @@ func (x *reopenFixture) occurrenceOf(t *testing.T, sel *ReviewedSelector) FleetI
 		Workspace:    check.dir,
 		Revision:     row.Commit,
 		Argv:         row.Argv,
-		Launch:       row.Argv,
+		Launch:       envelope,
 		Arrived:      row.Created,
 		Limit:        time.Duration(row.Limit) * time.Second,
 		Briefs:       row.Briefs,

@@ -25,6 +25,10 @@ func reviewedObserved(inv FleetInvocation, in FleetInputs, arrived time.Time) (R
 	if err != nil {
 		return ReviewedSelector{}, err
 	}
+	launch, err := reviewedLaunchIdentity(inv)
+	if err != nil {
+		return ReviewedSelector{}, err
+	}
 	return ReviewedSelector{
 		Identity: ReviewedIdentity{
 			Request:     inv.requestID(),
@@ -36,7 +40,7 @@ func reviewedObserved(inv FleetInvocation, in FleetInputs, arrived time.Time) (R
 		Launch: ReviewedLaunch{
 			Candidate: in.Selection.CodeCommit,
 			Argv:      append([]string(nil), inv.Argv...),
-			Launch:    signalIdentity(append([]string{"launch"}, inv.Launch...)...),
+			Launch:    launch,
 		},
 	}, nil
 }

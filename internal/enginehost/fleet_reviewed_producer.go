@@ -41,6 +41,11 @@ func (p ReviewedProducer) observe(ctx context.Context, check *physicalCheck) (Re
 	if !origin.Authority.OriginPC {
 		return ReviewedSelector{}, ErrFleetRoute
 	}
+	// The recipe is read before any placement, from the pinned base alone, so the producer and the check name one identity.
+	recipe, err := check.spec.exchange.recipeLaunch(ctx, check.capture.host)
+	if err != nil {
+		return ReviewedSelector{}, err
+	}
 	inv := FleetInvocation{
 		Kind:         grants.KindCapture,
 		ID:           row.ID,
@@ -56,6 +61,8 @@ func (p ReviewedProducer) observe(ctx context.Context, check *physicalCheck) (Re
 		Briefs:       row.Briefs,
 		Material:     FleetMaterial{Files: row.Files},
 		proofRequest: check.work.WardenRequest,
+		proofWrapped: true,
+		proofRecipe:  recipe,
 	}
 	in := origin.inputs(row.Repository, row.Commit, fleet.Checkout{Host: name, Directory: check.dir})
 	var out FleetProvenance

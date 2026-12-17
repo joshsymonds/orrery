@@ -205,8 +205,10 @@ type physicalCheck struct {
 	kept        store.EvidenceCapture
 	err         error
 	exchangeDir string
-	prepared    bool
-	observing   bool
+	// recipe is the stable identity of the approved recipe the check derived at its pinned base. It names no exchange directory.
+	recipe    string
+	prepared  bool
+	observing bool
 }
 
 func proofCaptureID(auth proof.RunAuthority, work proof.RunWork) string {
@@ -562,6 +564,11 @@ func (check *physicalCheck) bind(
 	}
 	if next.Initial == nil {
 		next.Initial = attempt
+	}
+	// A reattach resumes the launch and exchange directory it checkpointed. A relaunch that would change either is refused
+	// before it is bound, so the saved checkpoint keeps the exact launch its holder runs under.
+	if check.saved.Initial != nil && (next.Launch != check.saved.Launch || next.ExchangeDir != check.saved.ExchangeDir) {
+		return proof.ErrStale
 	}
 	if err := check.store.BindProofCheck(ctx, check.work.Fence, check.saved, next); err != nil {
 		return fmt.Errorf("checkpoint placement: %w", err)

@@ -359,6 +359,16 @@ func (exchange *projectExchange) prepare(ctx context.Context, host hostexec.Host
 // Use the reviewed project's command environment for discovery and execution,
 // including reattachment. Candidate edits cannot change the reporter launcher.
 func (exchange *projectExchange) reporterPrefix(ctx context.Context, host hostexec.Host, dir string) ([]string, error) {
+	env, err := exchange.reviewedCommandEnv(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(recipePrefix(dir), env), nil
+}
+
+// reviewedCommandEnv is the reviewed command environment at the pinned base. The recipe identity and the reporter's envelope both
+// read it here, so they cannot diverge.
+func (exchange *projectExchange) reviewedCommandEnv(ctx context.Context, host hostexec.Host) ([]string, error) {
 	pin := exchange.req.Pin
 	env, err := projectEnvAt(ctx, host, pin.Repository, pin.Base)
 	if err != nil {
@@ -367,7 +377,7 @@ func (exchange *projectExchange) reporterPrefix(ctx context.Context, host hostex
 	if len(env) > 0 && !commandIsPath(env[0]) {
 		return nil, fmt.Errorf("%w: reviewed command environment must start with a path", ErrCommandRefused)
 	}
-	return slices.Concat(recipePrefix(dir), env), nil
+	return env, nil
 }
 
 func recipePrefix(dir string) []string {
@@ -593,6 +603,10 @@ func (check *physicalCheck) projectPrefix(ctx context.Context) error {
 		exchange.req.Artifacts = filepath.Join(check.exchangeDir, "outputs")
 		prefix, err := exchange.reporterPrefix(ctx, host, check.exchangeDir)
 		check.spec.Prefix = prefix
+		if err != nil {
+			return err
+		}
+		check.recipe, err = exchange.recipeLaunch(ctx, host)
 		return err
 	}
 	dir, err := host.MkdirTemp(ctx, "", "proof-run-")
@@ -601,6 +615,10 @@ func (check *physicalCheck) projectPrefix(ctx context.Context) error {
 	}
 	check.exchangeDir = dir
 	check.spec.Prefix, err = exchange.prepare(ctx, host, check.root, dir)
+	if err != nil {
+		return err
+	}
+	check.recipe, err = exchange.recipeLaunch(ctx, host)
 	return err
 }
 

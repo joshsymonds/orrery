@@ -524,3 +524,24 @@ func testBindingRows(t *testing.T) {
 		t.Fatal("replaced brief accepted")
 	}
 }
+
+// TestFleetR9_ReviewedLaunchRefusesInsertedEnvironment is the probe for launch authentication. The trusted envelope is the
+// reviewed wrapper, then the reviewed environment, then the approved argv. A launch that differs from that envelope by an
+// inserted executable or environment word must not match, even though its wrapper and argv are intact.
+func TestFleetR9_ReviewedLaunchRefusesInsertedEnvironment(t *testing.T) {
+	const dir = "/state/orrery/proof-run-1"
+	argv := []string{"go", "run", "./scripts/proofproject", "run", "go-whole"}
+	reviewed := []string{"/usr/bin/env", "PROJECT_RECIPE_ENV=reviewed"}
+	evil := []string{"/tmp/evil", "PROJECT_RECIPE_ENV=reviewed"}
+	trusted := slices.Concat(recipePrefix(dir), reviewed, argv)
+
+	if !reviewedLaunchMatches(trusted, trusted) {
+		t.Fatal("the reviewed launch must match its trusted envelope")
+	}
+	if got := reviewedLaunchMatches(slices.Concat(recipePrefix(dir), evil, argv), trusted); got {
+		t.Fatal("an inserted executable between the wrapper and argv matched the reviewed launch")
+	}
+	if got := reviewedLaunchMatches(slices.Concat(recipePrefix(dir), reviewed, []string{"-x"}, argv), trusted); got {
+		t.Fatal("an inserted environment word between the environment and argv matched the reviewed launch")
+	}
+}

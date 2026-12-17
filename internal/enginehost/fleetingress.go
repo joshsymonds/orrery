@@ -70,6 +70,12 @@ type FleetInvocation struct {
 	Submitted                                          *fleetv1.FleetDimensions
 	// proofRequest is the Warden request of the reserved proof run that owns this occurrence, from the durable ledger.
 	proofRequest string
+	// proofWrapped is set when the owning proof launches behind its managed exchange wrapper. proofLaunch is then the envelope its
+	// trusted check derived, the wrapper and reviewed environment over Argv, and is nil when the check derived none. proofRecipe is
+	// the stable recipe identity that check derived; it names no exchange directory and is what the candidate observes.
+	proofWrapped bool
+	proofLaunch  []string
+	proofRecipe  string
 }
 
 // FleetProvenance is trusted installation data, not supplied by an RPC. For
@@ -185,6 +191,15 @@ func (c *gateCourse) invocation(grant string) FleetInvocation {
 		}
 	case req.Kind == grants.KindStepGate:
 		inv.ID = fmt.Sprintf("%s:%d", run.Run.Step, run.Run.Round)
+	}
+	if check := run.work.proof; check != nil && check.spec.exchange != nil {
+		// The envelope comes from the check itself, which projectPrefix derived at the pinned base and its exchange directory.
+		// Without one the wrapped check has no approved launch, so nothing matches it.
+		inv.proofWrapped = true
+		inv.proofRecipe = check.recipe
+		if len(check.spec.Prefix) > 0 {
+			inv.proofLaunch = slices.Concat(check.spec.Prefix, inv.Argv)
+		}
 	}
 	if inv.Arrived.IsZero() {
 		inv.Arrived = run.Ledger.clock()
