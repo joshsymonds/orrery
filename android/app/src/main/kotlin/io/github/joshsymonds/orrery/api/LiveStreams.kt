@@ -111,10 +111,8 @@ class LiveStreams(
 
     /** Marks the alerts [ids] seen: each is acked seen and its notification cancelled, and the acks go in the next Ack. */
     fun alertSeen(ids: List<String>) {
-        for (id in ids) {
-            book.ack(id, AlertAckState.SEEN)
-            shade.cancel(id)
-        }
+        book.ackAll(ids, AlertAckState.SEEN)
+        for (id in ids) shade.cancel(id)
         ackWake.trySend(Unit)
     }
 
@@ -172,14 +170,25 @@ class LiveStreams(
      * alerts are read before each open.
      */
     private suspend fun takeLoop() {
+        var retryMillis = REOPEN_DELAY_MILLIS
         var reopened = false
         while (true) {
             if (reopened) refreshList()
             reopened = true
             listAlerts()
             when (openTake()) {
-                TakeEnd.ENDED -> delay(REOPEN_DELAY_MILLIS)
-                TakeEnd.SILENT -> watchRestart.trySend(Unit)
+                TakeEnd.EMPTY -> {
+                    delay(retryMillis)
+                    retryMillis = minOf(60_000L, retryMillis * 2)
+                }
+                TakeEnd.ENDED -> {
+                    retryMillis = REOPEN_DELAY_MILLIS
+                    delay(retryMillis)
+                }
+                TakeEnd.SILENT -> {
+                    retryMillis = REOPEN_DELAY_MILLIS
+                    watchRestart.trySend(Unit)
+                }
             }
         }
     }
@@ -191,12 +200,12 @@ class LiveStreams(
         } catch (e: IOException) {
             return
         }
-        book.listed(alerts)
+        withContext(Dispatchers.IO) { book.listed(alerts) }
     }
 
     /** Opens Inbox.Take from the cursor, and handles its items until it ends or goes silent. */
     private suspend fun openTake(): TakeEnd = coroutineScope {
-        val items = Channel<InboxItem>(Channel.UNLIMITED)
+        val items = Channel<InboxItem>(Channel.BUFFERED)
         val reader = readInto(items) { client.takeInbox(acks.through()) }
         try {
             awaitTakeEnd(items)
@@ -206,22 +215,24 @@ class LiveStreams(
     }
 
     private suspend fun awaitTakeEnd(items: ReceiveChannel<InboxItem>): TakeEnd {
+        var end = TakeEnd.EMPTY
         while (true) {
             // Each item restarts the wait, so the silence is the time since the last one, keepalives included.
             val received = withTimeoutOrNull(TAKE_SILENCE_MILLIS) { items.receiveCatching() } ?: return TakeEnd.SILENT
-            if (received.isClosed) return TakeEnd.ENDED
+            if (received.isClosed) return end
+            end = TakeEnd.ENDED
             handleTake(received.getOrThrow())
         }
     }
 
-    private fun handleTake(item: InboxItem) {
+    private suspend fun handleTake(item: InboxItem) {
         when (val entry = item.entry) {
             is InboxEntry.Alert -> {
-                takeAlert(entry.alert, item.seq)
+                withContext(Dispatchers.IO) { takeAlert(entry.alert, item.seq) }
                 taken(item.seq)
             }
             is InboxEntry.Cleared -> {
-                book.cleared(entry.id, entry.seen)
+                withContext(Dispatchers.IO) { book.cleared(entry.id, entry.seen) }
                 shade.cancel(entry.id)
                 taken(item.seq)
             }
@@ -238,8 +249,7 @@ class LiveStreams(
      * notification, and acks it seen when that posts while the app is started.
      */
     private fun takeAlert(alert: InboxAlert, seq: Long) {
-        book.taken(alert, seq)
-        book.ack(alert.id, AlertAckState.DELIVERED)
+        book.taken(alert, seq, delivered = true)
     }
 
     private fun taken(seq: Long) {
@@ -312,7 +322,7 @@ class LiveStreams(
             if (batch == null && alerts.isEmpty()) continue
             if (batch != null) identity.takeCursor = batch.through
             if (sendAck(batch?.through ?: 0L, batch?.places.orEmpty(), alerts)) {
-                book.acksSent(alerts)
+                if (alerts.isNotEmpty()) withContext(Dispatchers.IO) { book.acksSent(alerts) }
             } else {
                 // The batch goes again after a pause, with whatever is handed meanwhile.
                 batch?.let { acks.restore(it) }
@@ -332,7 +342,7 @@ class LiveStreams(
             }
         }
 
-    private enum class TakeEnd { ENDED, SILENT }
+    private enum class TakeEnd { EMPTY, ENDED, SILENT }
 
     private enum class WatchEnd { ENDED, RESTARTED }
 

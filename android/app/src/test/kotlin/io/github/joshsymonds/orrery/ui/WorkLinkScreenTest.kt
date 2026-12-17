@@ -236,6 +236,25 @@ class WorkLinkScreenTest {
     }
 
     @Test
+    fun idleSessionKeepsHostMetersLiveWithoutRereadingTheWorkListsEveryTick() {
+        FakeOrreryServer().use { server ->
+            serveSession(server, emptyList())
+            serveHeadLists(server, SESSION_ID)
+            serveDesign(server, SESSION_ID)
+            setSession(server)
+            awaitNode(hasTestTag(DESIGN_LINK_TAG))
+            val host = "/orrery.v1.Host/Status"
+            composeRule.awaitUntil { server.requests.any { it.rawPath == host } }
+            val before = server.requests.count { it.rawPath == host }
+            composeRule.mainClock.advanceTimeBy(6_000L)
+            composeRule.awaitUntil { server.requests.count { it.rawPath == host } > before }
+            for (path in listOf(EPICS_PATH, DESIGNS_PATH, CONTRACTS_PATH)) {
+                assertEquals(path, 1, server.requests.count { it.rawPath == path })
+            }
+        }
+    }
+
+    @Test
     fun theHeadNamesTheDesignAsAWorkLinkInItsTitleAndDrawsNoTileStrip() {
         FakeOrreryServer().use { server ->
             serveSession(server, background = listOf(backgroundTask("synthetic-agent", "agent", "running")))

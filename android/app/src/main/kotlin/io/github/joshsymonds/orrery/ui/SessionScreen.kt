@@ -34,9 +34,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import io.github.joshsymonds.orrery.api.ContractRow
 import io.github.joshsymonds.orrery.api.ConversationAck
-import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.EpicDetail
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.HostStat
@@ -60,7 +58,6 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "SessionScreen"
 private const val RECONNECT_DELAY_MILLIS = 1_000L
-private const val HEAD_POLL_MILLIS = 1_000L
 private const val CLOCK_TICK_MILLIS = 1_000L
 private val ENDED_STATES = setOf(STEER_STOPPED, STEER_FAILED)
 
@@ -200,8 +197,6 @@ internal fun SessionScreen(
     var seenAtOpen by remember(sessionId) { mutableStateOf<Long?>(null) }
     // The messages the screen sent, until the conversation holds each one.
     var sentTexts by remember(sessionId) { mutableStateOf<List<SentText>>(emptyList()) }
-    // The designs the conversation works, as Designs.List serves them while the screen is started: its work links name them.
-    var designs by remember(sessionId) { mutableStateOf<List<DesignRow>>(emptyList()) }
     // The phone sheet a work link opened: the thing it is open on, or All for the list "+N" opens. Null while it is closed.
     var sheet by remember(sessionId) { mutableStateOf(openSheet) }
     // Whether the phone sheet is drawn: it stays drawn while a close folds it away, and the chat returns after that.
@@ -212,13 +207,12 @@ internal fun SessionScreen(
     // The find bar while it is open: its query, and the current match of the matches the transcript holds.
     var finding by remember(sessionId) { mutableStateOf<FindSession?>(null) }
     val searchCache = remember { MarkdownCache() }
-    var headEpics by remember(sessionId) { mutableStateOf(HeadEpics(emptyList(), emptyMap())) }
+    val (headEpics, designs, contracts) = rememberHeadWork(client, sessionId)
     // A step's epic, read while the screen is started and again when the step's session changes state. [stepRead] is
     // whether the first read has finished, failed or not: the step's dock waits for it, so its label and state are the
     // epic's.
     var stepDetail by remember(sessionId) { mutableStateOf<EpicDetail?>(null) }
     var stepRead by remember(sessionId) { mutableStateOf(false) }
-    var contracts by remember(sessionId) { mutableStateOf<List<ContractRow>>(emptyList()) }
     var servingHost by remember(sessionId) { mutableStateOf("") }
     // The hosts the status lists with their reach, as the last Host.Status read gave them.
     var hosts by remember(sessionId) { mutableStateOf<List<HostEntry>>(emptyList()) }
@@ -275,20 +269,13 @@ internal fun SessionScreen(
                     }
                     headPoll = scope.launch {
                         while (true) {
-                            // The epics, designs and contracts reads are before the host read, as the pane screen's poll reads them.
-                            val epics = fetchHeadEpics(client, sessionId)
-                            val designList = fetchHeadDesigns(client)
-                            val listed = fetchHeadContracts(client)
                             val host = fetchHost(client)
-                            epics?.let { headEpics = it }
-                            designList?.let { designs = it }
-                            listed?.let { contracts = it }
                             host?.let {
                                 servingHost = it.host
                                 hosts = it.hosts
                                 hostStats = it.stats
                             }
-                            delay(HEAD_POLL_MILLIS)
+                            delay(TICK_MILLIS)
                         }
                     }
                 }

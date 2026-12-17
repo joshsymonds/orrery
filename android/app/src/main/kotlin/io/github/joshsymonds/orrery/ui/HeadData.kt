@@ -1,10 +1,22 @@
 package io.github.joshsymonds.orrery.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.joshsymonds.orrery.api.ContractRow
+import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.EpicDetail
 import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.OrreryClient
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -38,4 +50,32 @@ suspend fun fetchHeadEpics(client: OrreryClient, conversationId: String): HeadEp
             null
         }
     }
+}
+
+internal data class HeadWork(
+    val epics: HeadEpics = HeadEpics(emptyList(), emptyMap()),
+    val designs: List<DesignRow> = emptyList(),
+    val contracts: List<ContractRow> = emptyList(),
+)
+
+/** Global work lists change independently of the live transcript and the machine meters.
+ * Read them on entry and resume, then at the foreground presence cadence. */
+@Composable
+internal fun rememberHeadWork(client: OrreryClient, conversationId: String): HeadWork {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var work by remember(client, conversationId) { mutableStateOf(HeadWork()) }
+    LaunchedEffect(client, conversationId, lifecycle) {
+        if (conversationId.isEmpty()) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                work = HeadWork(
+                    fetchHeadEpics(client, conversationId) ?: work.epics,
+                    fetchHeadDesigns(client) ?: work.designs,
+                    fetchHeadContracts(client) ?: work.contracts,
+                )
+                delay(30_000L)
+            }
+        }
+    }
+    return work
 }

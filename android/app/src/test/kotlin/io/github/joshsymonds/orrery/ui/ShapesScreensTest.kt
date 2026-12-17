@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import com.google.protobuf.MessageLite
 import io.github.joshsymonds.orrery.api.ClientDevice
@@ -276,7 +277,8 @@ class ShapesScreensTest {
             composeRule.onNodeWithTag(SHEET_KIND_TAG).assertTextContains("RUNNING")
             composeRule.onNodeWithTag(RUNNING_STARTER_TAG, useUnmergedTree = true)
                 .assertTextContains("Started by this conversation’s turn", substring = true)
-            composeRule.onNodeWithText(RUNNING_NOTE, useUnmergedTree = true).assertIsDisplayed()
+            // The last note can be below the fold on a short display.
+            composeRule.onNodeWithText(RUNNING_NOTE, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         }
     }
 

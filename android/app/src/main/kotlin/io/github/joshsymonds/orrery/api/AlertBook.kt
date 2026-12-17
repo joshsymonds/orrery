@@ -2,7 +2,9 @@ package io.github.joshsymonds.orrery.api
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.core.content.edit
+import android.database.sqlite.SQLiteDatabase
+import androidx.core.database.sqlite.transaction
+import java.util.WeakHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,7 +13,7 @@ import org.json.JSONObject
 import java.io.IOException
 
 /**
- * The phone's record of the client inbox's alerts, in its own SharedPreferences file: each alert it has heard of, with the
+ * The phone's record of the client inbox's alerts, in its own database: each alert it has heard of, with the
  * Inbox.Take seq it came at, the earliest seen time the server holds for it, this device's own delivered and seen times, and
  * whether it is read; the delivered and seen times of alerts acked before the book holds their record, since a push can
  * come before the take; the ids whose notification the phone has posted; and the alert acks not yet sent. Every method is
@@ -22,18 +24,17 @@ class AlertBook(
     context: Context,
     private val now: () -> Long = { System.currentTimeMillis() / 1000L },
 ) {
-    private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-    private val current = MutableStateFlow(load().rowsAt(now() - HISTORY_SECONDS))
-
-    /** The alert rows, newest first, as the notice history shows them. A write by any [AlertBook] shows in every one. */
-    val rows: StateFlow<List<NoticeRow>> = current.asStateFlow()
-
-    // A write by any AlertBook in the process reaches every instance through the shared preferences' listener.
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
-
-    init {
-        preferences.registerOnSharedPreferenceChangeListener(listener)
+    // One snapshot per application. The push service, receivers and activity see each other's writes
+    // without parsing the entire history again or installing a listener for each new receiver.
+    private val shared = synchronized(LOCK) {
+        val legacy = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        stores.getOrPut(legacy) {
+            val db = context.applicationContext.openOrCreateDatabase(PREFERENCES_NAME, Context.MODE_PRIVATE, null)
+            Shared(db, open(db, legacy), now() - HISTORY_SECONDS)
+        }
     }
+
+    val rows: StateFlow<List<NoticeRow>> = shared.rows.asStateFlow()
 
     /** Inserts or updates each alert of [alerts], and marks read each unread row whose id [alerts] does not hold. */
     fun listed(alerts: List<InboxAlert>) {
@@ -50,9 +51,10 @@ class AlertBook(
     }
 
     /** Inserts or updates [alert], which came at the Inbox.Take seq [seq]. */
-    fun taken(alert: InboxAlert, seq: Long) {
-        write {
+    fun taken(alert: InboxAlert, seq: Long, delivered: Boolean = false) {
+        write { at ->
             hear(alert, seq)
+            if (delivered) acknowledge(alert.id, AlertAckState.DELIVERED, at)
         }
     }
 
@@ -73,7 +75,7 @@ class AlertBook(
      * returns true. Returns whether it posted.
      */
     fun showOnce(id: String, post: () -> Boolean): Boolean = synchronized(LOCK) {
-        val wasPosted = load().posted.contains(id)
+        val wasPosted = shared.book.posted.contains(id)
         val shown = !wasPosted && post()
         if (shown) write { posted.add(id) }
         shown
@@ -84,28 +86,20 @@ class AlertBook(
      * already recorded for the alert. An alert the book does not hold yet keeps the state until its record is written, so
      * the record that Inbox.List or Inbox.Take writes later has it.
      */
-    fun ack(id: String, state: AlertAckState) {
-        write { at ->
-            val record = records[id]
-            val recorded = record?.timeOf(state) ?: early[id]?.timeOf(state) ?: 0L
-            if (recorded == 0L) {
-                if (record != null) {
-                    records[id] = record.acked(state, at)
-                } else {
-                    early[id] = (early[id] ?: EarlyAck(id)).acked(state, at)
-                }
-                acks.add(AlertAck(id, state, at))
-            }
-        }
+    fun ack(id: String, state: AlertAckState) = ackAll(listOf(id), state)
+
+    /** Marking the entire inbox seen is a single transaction. */
+    fun ackAll(ids: List<String>, state: AlertAckState) {
+        write { at -> for (id in ids) acknowledge(id, state, at) }
     }
 
     /** The ids of the unread rows, newest first. */
     fun unseen(): List<String> = synchronized(LOCK) {
-        load().rowsAt(now() - HISTORY_SECONDS).filter { !it.read }.map { it.id }
+        shared.book.rowsAt(now() - HISTORY_SECONDS).filter { !it.read }.map { it.id }
     }
 
     /** The alert acks not yet sent, in the order they were queued. */
-    fun pendingAcks(): List<AlertAck> = synchronized(LOCK) { load().acks.toList() }
+    fun pendingAcks(): List<AlertAck> = synchronized(LOCK) { shared.book.acks.toList() }
 
     /** Drops [acks] from the queue of acks not yet sent: each one listed, and no other. */
     fun acksSent(acks: List<AlertAck>) {
@@ -114,25 +108,64 @@ class AlertBook(
         }
     }
 
-    private fun refresh() {
-        synchronized(LOCK) {
-            current.value = load().rowsAt(now() - HISTORY_SECONDS)
-        }
+    private class Shared(val db: SQLiteDatabase, var book: Book, cutoff: Long) {
+        val rows = MutableStateFlow(book.rowsAt(cutoff))
     }
 
-    /** Applies [change] to the stored book at now(), drops what is too old, and saves it. */
     private inline fun write(change: Book.(at: Long) -> Unit) {
         synchronized(LOCK) {
             val at = now()
-            val book = load()
-            book.change(at)
-            book.dropBefore(at - HISTORY_SECONDS)
-            save(book)
-            current.value = book.rowsAt(at - HISTORY_SECONDS)
+            val previous = shared.book
+            val next = previous.copyForWrite()
+            next.change(at)
+            next.dropBefore(at - HISTORY_SECONDS)
+            if (next == previous) return
+            shared.db.transaction { save(this, previous, next) }
+            shared.book = next
+            if (next.records != previous.records) shared.rows.value = next.rowsAt(at - HISTORY_SECONDS)
         }
     }
 
-    private fun load(): Book {
+    // Creating the table and importing the old preference file commit together. A process death
+    // before clearing preferences cannot reimport stale data over newer records.
+    private fun open(db: SQLiteDatabase, legacy: SharedPreferences): Book {
+        if (db.version == 0) {
+            db.transaction {
+                execSQL("CREATE TABLE book (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                save(this, Book(), loadLegacy(legacy))
+                version = 1
+            }
+        }
+        if (legacy.all.isNotEmpty()) legacy.edit().clear().apply()
+        val book = Book()
+        db.rawQuery("SELECT name, value FROM book ORDER BY rowid", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                val key = cursor.getString(0)
+                val value = cursor.getString(1)
+                when (key) {
+                    POSTED_KEY -> JSONArray(value).let { array ->
+                        for (i in 0 until array.length()) book.posted.add(array.getString(i))
+                    }
+                    ACKS_KEY -> JSONArray(value).let { array ->
+                        for (i in 0 until array.length()) book.acks.add(array.getJSONObject(i).toAck())
+                    }
+                    EARLY_KEY -> JSONArray(value).let { array ->
+                        for (i in 0 until array.length()) {
+                            val ack = array.getJSONObject(i).toEarly()
+                            book.early[ack.id] = ack
+                        }
+                    }
+                    else -> {
+                        val record = JSONObject(value).toRecord()
+                        book.records[record.alert.id] = record
+                    }
+                }
+            }
+        }
+        return book
+    }
+
+    private fun loadLegacy(preferences: SharedPreferences): Book {
         val records = LinkedHashMap<String, AlertRecord>()
         val recordArray = JSONArray(preferences.getString(RECORDS_KEY, null) ?: "[]")
         for (index in 0 until recordArray.length()) {
@@ -152,22 +185,45 @@ class AlertBook(
         return Book(records, posted, acks, early)
     }
 
-    private fun save(book: Book) {
-        preferences.edit {
-            putString(RECORDS_KEY, JSONArray(book.records.values.map { it.toJson() }).toString())
-            putString(POSTED_KEY, JSONArray(book.posted.toList()).toString())
-            putString(ACKS_KEY, JSONArray(book.acks.map { it.toJson() }).toString())
-            putString(EARLY_KEY, JSONArray(book.early.values.map { it.toJson() }).toString())
+    private fun save(db: SQLiteDatabase, before: Book, after: Book) {
+        fun put(key: String, value: String) {
+            db.execSQL(
+                "INSERT INTO book VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+                arrayOf(key, value),
+            )
         }
+        for ((id, record) in after.records) {
+            if (record != before.records[id]) put("alert:$id", record.toJson().toString())
+        }
+        for (id in before.records.keys) {
+            if (id !in after.records) db.execSQL("DELETE FROM book WHERE name = ?", arrayOf("alert:$id"))
+        }
+        if (after.posted != before.posted) put(POSTED_KEY, JSONArray(after.posted.toList()).toString())
+        if (after.acks != before.acks) put(ACKS_KEY, JSONArray(after.acks.map { it.toJson() }).toString())
+        if (after.early != before.early) put(EARLY_KEY, JSONArray(after.early.values.map { it.toJson() }).toString())
     }
 
-    /** The stored state of the alert book, as one write reads and saves it. */
-    private class Book(
-        val records: MutableMap<String, AlertRecord>,
-        val posted: MutableSet<String>,
-        val acks: MutableList<AlertAck>,
-        val early: MutableMap<String, EarlyAck>,
+    private data class Book(
+        val records: MutableMap<String, AlertRecord> = LinkedHashMap(),
+        val posted: MutableSet<String> = LinkedHashSet(),
+        val acks: MutableList<AlertAck> = ArrayList(),
+        val early: MutableMap<String, EarlyAck> = LinkedHashMap(),
     ) {
+        fun copyForWrite() = Book(LinkedHashMap(records), LinkedHashSet(posted), ArrayList(acks), LinkedHashMap(early))
+
+        fun acknowledge(id: String, state: AlertAckState, at: Long) {
+            val record = records[id]
+            val recorded = record?.timeOf(state) ?: early[id]?.timeOf(state) ?: 0L
+            if (recorded == 0L) {
+                if (record != null) {
+                    records[id] = record.acked(state, at)
+                } else {
+                    early[id] = (early[id] ?: EarlyAck(id)).acked(state, at)
+                }
+                acks.add(AlertAck(id, state, at))
+            }
+        }
+
         /** Stores [alert] at the Inbox.Take seq [seq], with the acks this device gave it before the book held its record. */
         fun hear(alert: InboxAlert, seq: Long) {
             records[alert.id] = heard(records[alert.id], alert, seq, early.remove(alert.id))
@@ -201,6 +257,7 @@ class AlertBook(
         // Every AlertBook reads and writes the one shared store, so the lock is shared too: two instances must not
         // interleave a read and a write of it.
         private val LOCK = Any()
+        private val stores = WeakHashMap<SharedPreferences, Shared>()
     }
 }
 

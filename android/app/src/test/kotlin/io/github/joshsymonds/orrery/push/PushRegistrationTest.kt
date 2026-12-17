@@ -45,6 +45,16 @@ class PushRegistrationTest {
     }
 
     @Test
+    fun rejectedEndpointDoesNotRepeatOrClaimRegistration() {
+        preferences.registeredAddress = server.baseUrl
+        server.fail(path, Code.INVALID_ARGUMENT)
+        PushRegistration(settings, preferences) { error("retried a rejected endpoint") }
+            .register(endpointUrl, publicKey, authSecret)
+        assertEquals(1, server.requests.size)
+        assertEquals("", preferences.registeredAddress)
+    }
+
+    @Test
     fun twoFailuresThenAcceptedRegistersAfterThreeIdenticalPosts() {
         val delays = mutableListOf<Long>()
         val registration = PushRegistration(settings, preferences) { millis ->

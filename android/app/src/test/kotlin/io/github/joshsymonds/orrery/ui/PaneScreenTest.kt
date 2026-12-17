@@ -403,12 +403,12 @@ class PaneScreenTest {
     fun paneRefreshesEverySecondWhileVisible() {
         FakeOrreryServer().use { server ->
             serve(server)
-            // The read's last call is the host's status; the main thread's first state write after that call arrives
+            // The fallback read ends with the conversation request; the main thread's first state write after that call arrives
             // is the read's result, and the refresh's one-second timer starts in that same main-thread step.
             val main = Looper.getMainLooper()
             val mainWrites = AtomicInteger()
             val writesWhenTheReadEnded = AtomicInteger(-1)
-            server.route(HOST_PATH) {
+            server.route(CONVERSATION_PATH) {
                 if (paneListRequests(server) == 1) writesWhenTheReadEnded.compareAndSet(-1, mainWrites.get())
                 Reply.Failure(Code.NOT_FOUND, "", 0L)
             }

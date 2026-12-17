@@ -64,6 +64,28 @@ class LiveStreamsHolderTest {
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
     @Test
+    fun repeatedEmptyTakeFailuresBackOffUntilTheStreamMakesProgress() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            // A finite error stream is tracked as work until the client observes its end.
+            server.route(TAKE_PATH) { Reply.Stream(emptyList(), StreamEnd.Error(Code.INTERNAL_ERROR, "bad item")) }
+            composeRule.mainClock.autoAdvance = false
+            val holder = start(streamsOf(server, identity(), RecordingShade()))
+            composeRule.awaitUntil("first take") { server.takeAfters().size == 1 }
+            settle()
+            composeRule.mainClock.advanceTimeBy(1_100L)
+            composeRule.awaitUntil("first retry") { server.takeAfters().size == 2 }
+            settle()
+            composeRule.mainClock.advanceTimeBy(1_100L)
+            settle()
+            assertEquals(2, server.takeAfters().size)
+            composeRule.mainClock.advanceTimeBy(1_000L)
+            composeRule.awaitUntil("later retry") { server.takeAfters().size == 3 }
+            stop(holder, inbox)
+        }
+    }
+
+    @Test
     fun takeOpensFromTheStoredCursorAndWatchOpensOnceASeqIsHanded() {
         FakeOrreryServer().use { server ->
             val inbox = FakeInbox(server)
