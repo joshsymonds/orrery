@@ -1804,11 +1804,20 @@ const taskGateSource = "task-proof-v1:"
 
 func isTaskGate(source string) bool { return strings.HasPrefix(source, taskGateSource) }
 
+func reviewedTaskGate(source, id, task, epic, gate, base string) (TaskProofRequest, bool) {
+	var req TaskProofRequest
+	data, ok := strings.CutPrefix(source, taskGateSource)
+	if !ok || json.Unmarshal([]byte(data), &req) != nil {
+		return req, false
+	}
+	return req, req.Stage == TaskGate && req.Step == id && req.Task == task && req.Change == epic && req.Gate == gate &&
+		req.Base == base
+}
+
 func (r *stepRun) taskGateCheck(ctx context.Context, round int, commit string) store.StepCheck {
 	check := store.StepCheck{Name: stepLoopGateName, Round: round}
-	var req TaskProofRequest
-	if err := json.Unmarshal([]byte(strings.TrimPrefix(r.gateSource, taskGateSource)), &req); err != nil ||
-		req.Stage != TaskGate || req.Step != r.id || req.Task != r.task || req.Change != r.epic || req.Gate != r.gateName || req.Base != r.start {
+	req, ok := reviewedTaskGate(r.gateSource, r.id, r.task, r.epic, r.gateName, r.start)
+	if !ok {
 		check.Detail = "missing or inconsistent reviewed task gate"
 		return check
 	}

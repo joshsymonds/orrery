@@ -122,7 +122,10 @@ func gateRuns(checks []store.NodeCheck) []reviewers.GateRun {
 		if len(check.Argv) > 0 {
 			label = strings.Join(check.Argv, " ")
 		}
-		runs = append(runs, reviewers.GateRun{Label: label, Stdout: check.Stdout, Stderr: check.Stderr})
+		runs = append(
+			runs,
+			reviewers.GateRun{Label: check.SampleLabel(label), Stdout: check.Stdout, Stderr: check.Stderr},
+		)
 	}
 	return runs
 }

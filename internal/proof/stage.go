@@ -88,7 +88,7 @@ type ActivationSpec struct {
 }
 
 // Activation freezes the full identity before it crosses an asynchronous boundary.
-type Activation struct{ encoded string }
+type Activation struct{ encoded, key string }
 
 // FreezeActivation takes a value snapshot including the primary slot and delivery vector.
 func FreezeActivation(spec ActivationSpec) (Activation, error) {
@@ -102,19 +102,14 @@ func FreezeActivation(spec ActivationSpec) (Activation, error) {
 	if err != nil {
 		return Activation{}, fmt.Errorf("freeze activation: %w", err)
 	}
-	return Activation{encoded: string(data)}, nil
+	return Activation{encoded: string(data), key: fmt.Sprintf("activation-v1-%x", sha256.Sum256(data))}, nil
 }
 
 // Identity returns the exact JSON stored with the activation.
 func (a Activation) Identity() string { return a.encoded }
 
 // Key returns a stable digest or an empty string for an absent identity.
-func (a Activation) Key() string {
-	if a.encoded == "" {
-		return ""
-	}
-	return fmt.Sprintf("activation-v1-%x", sha256.Sum256([]byte(a.encoded)))
-}
+func (a Activation) Key() string { return a.key }
 
 // StageKey separates lifecycle stages and project gates sharing an activation.
 type StageKey struct {
@@ -267,9 +262,37 @@ func (a Activation) SelectionBase(scope *v1.ProofRecord_Scope) string {
 	return spec.ExecutionBase
 }
 
+const takeMainStage = "take_main"
+
+// BlockedReader reports a reviewed exclusion whose only missing prerequisite
+// is complete coverage. It never authorizes a skip or supplies a verdict.
+func (k StageKey) BlockedReader(m *v1.ProofRecord_Manifest, c *v1.ProofRecord_Consumer, member string) []string {
+	if k.Stage != takeMainStage || m.GetCoverage() == nil || c.GetScope() == nil || k.ExcludesReader(m, c, member) {
+		return nil
+	}
+	gaps := InputGaps(m)
+	if len(gaps) == 0 || !k.Activation.measuredExclusion(m, c, member) {
+		return nil
+	}
+	return gaps
+}
+
 // ExcludesReader checks the sealed project inventory, including the case
 // where discovery ruled out every member and there is no execution coverage.
 func (a Activation) ExcludesReader(
+	manifest *v1.ProofRecord_Manifest,
+	consumer *v1.ProofRecord_Consumer,
+	member string,
+) bool {
+	if !a.measuredExclusion(manifest, consumer, member) {
+		return false
+	}
+	gaps := InputGaps(manifest)
+	return len(gaps) == 0 ||
+		len(manifest.Coverage.Members) == 0 && slices.Equal(gaps, []string{"incomplete tree or coverage"})
+}
+
+func (a Activation) measuredExclusion(
 	manifest *v1.ProofRecord_Manifest,
 	consumer *v1.ProofRecord_Consumer,
 	member string,
@@ -283,11 +306,6 @@ func (a Activation) ExcludesReader(
 		base == "" || manifest.Coverage.Basis != base ||
 		slices.Contains(manifest.Coverage.Members, member) ||
 		manifest.Tree == "" {
-		return false
-	}
-	gaps := InputGaps(manifest)
-	if len(gaps) > 0 &&
-		(len(manifest.Coverage.Members) != 0 || !slices.Equal(gaps, []string{"incomplete tree or coverage"})) {
 		return false
 	}
 	return excludesCandidate(manifest, consumer, member, base)
@@ -322,7 +340,7 @@ func (k StageKey) ExcludesReader(m *v1.ProofRecord_Manifest, c *v1.ProofRecord_C
 // PendingClaim never applies to an ordinary project check, an unmeasured
 // selector, a task, a release, or a merge that contains Change work.
 func (k StageKey) PendingClaim(m *v1.ProofRecord_Manifest, c *v1.ProofRecord_Consumer, member string) bool {
-	if k.Stage != "take_main" || !measuredClaim(m, c, member) {
+	if k.Stage != takeMainStage || !measuredClaim(m, c, member) {
 		return false
 	}
 	var spec ActivationSpec

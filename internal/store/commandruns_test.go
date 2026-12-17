@@ -197,14 +197,24 @@ func TestWriterCommandMigrationKeepsUnobservedRuns(t *testing.T) {
 	ctx := t.Context()
 	s, provider := storeAtVersion(t, 248)
 	run := queuedCommandRun()
-	id, err := s.AddCommandRun(ctx, run)
-	if err != nil {
+	// Seed the historical schema without invoking the current writer.
+	const id = 1
+	proofExec(t, s, `INSERT INTO command_runs(id,caller,host,dir,repository,argv,run,limit_seconds,state,created)
+ VALUES (?,?,?,?,?,?,?,?,?,?)`, id, run.Caller, run.Host, run.Dir, run.Repository, traceJSON(t, run.Argv), traceJSON(t, run.Run), int64(run.Limit/time.Second), run.State, run.Created.UnixMilli())
+	if _, err := provider.UpTo(ctx, 249); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = provider.UpTo(ctx, 249); err != nil {
+	var stamp string
+	if err := s.read.QueryRowContext(ctx, "SELECT source_stamp FROM command_runs WHERE id=?", id).
+		Scan(&stamp); err != nil ||
+		stamp != "" {
+		t.Fatalf("legacy source stamp %q: %v", stamp, err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
 	run.ID = id
+	run.LegacyWatch = true
 	got, err := s.CommandRunByID(ctx, id)
 	if err != nil || !reflect.DeepEqual(got, run) {
 		t.Fatalf("after migration got %+v, %v, want %+v", got, err, run)

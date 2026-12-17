@@ -471,6 +471,7 @@ func assertOneGroupLaunch(t *testing.T, s *groupStage, label string, due []strin
 // manifest. The group must reach one physical launch that carries both members, file one verdict for each, and launch
 // nothing again on a repeated binding.
 func TestWholeLintAndSocketsShareOneLaunch(t *testing.T) {
+	t.Parallel()
 	s := newGroupStage(t)
 	assertOneGroupLaunch(t, s, "reviewed group", groupObligations())
 }
@@ -537,6 +538,7 @@ func newIntegrationGroupStage(t *testing.T) *groupStage {
 // siblings of the reviewed "integration" stage, which has no gate and no task, measure the same manifest. The stage must
 // reach one physical launch that carries both members, settle that launch with one resume, and file one verdict for each.
 func TestIntegrationSiblingsShareOneLaunch(t *testing.T) {
+	t.Parallel()
 	s := newIntegrationGroupStage(t)
 	assertOneGroupLaunch(t, s, "integration group", groupObligations())
 }
@@ -552,6 +554,7 @@ func groupRow(rows []proof.StageProgress, obligation string) *proof.StageProgres
 
 // A per-row judge and a batch judge must produce identical work for these siblings.
 func TestReviewedGroupAcrossDecisions(t *testing.T) {
+	t.Parallel()
 	s := newGroupStage(t)
 	s.runs.Services.Model = proof.RespondFunc(s.placement.Decide)
 	assertOneGroupLaunch(t, s, "per-row selection", groupObligations())
@@ -564,6 +567,7 @@ func (interruptedOffers) Offer(context.Context, proof.RunAuthority, []proof.Memb
 }
 
 func TestReviewedGroupResumeBeforeAdmission(t *testing.T) {
+	t.Parallel()
 	s := newGroupStage(t)
 	before := s.driver
 	before.Scheduler = interruptedOffers{}
@@ -576,6 +580,7 @@ func TestReviewedGroupResumeBeforeAdmission(t *testing.T) {
 }
 
 func TestReviewedGroupSamplePolicy(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		sample *bool
@@ -586,6 +591,7 @@ func TestReviewedGroupSamplePolicy(t *testing.T) {
 		{"legacy doubt", nil, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			s := newGroupStage(t)
 			s.runs.Services.Model = proof.RespondFunc(
 				func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
@@ -606,6 +612,7 @@ func TestReviewedGroupSamplePolicy(t *testing.T) {
 }
 
 func TestReviewedGroupPartialAdmission(t *testing.T) {
+	t.Parallel()
 	s := newGroupStage(t)
 	due := groupObligations()
 	for i := 1; i <= len(due); i++ {
@@ -617,6 +624,7 @@ func TestReviewedGroupPartialAdmission(t *testing.T) {
 }
 
 func TestReviewedGroupDeclinedReuse(t *testing.T) {
+	t.Parallel()
 	s := newGroupStage(t)
 	s.runs.Services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
 		r, err := s.placement.Decide(ctx, j)
@@ -633,8 +641,12 @@ func TestReviewedGroupDeclinedReuse(t *testing.T) {
 }
 
 func TestReviewedGroupCompletedEvidence(t *testing.T) {
+	t.Parallel()
 	for _, test := range []string{"identical", "different tree", "independent", "fresh source"} {
-		t.Run(test, func(t *testing.T) { checkCompletedEvidence(t, test) })
+		t.Run(test, func(t *testing.T) {
+			t.Parallel()
+			checkCompletedEvidence(t, test)
+		})
 	}
 }
 
@@ -719,6 +731,7 @@ func checkCompletedEvidence(t *testing.T, test string) {
 }
 
 func TestReviewedGroupEightReceivers(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s := newGroupStage(t)
 	s.runs.Services.Model = proof.RespondFunc(s.placement.Decide)
@@ -757,8 +770,10 @@ func TestReviewedGroupEightReceivers(t *testing.T) {
 }
 
 func TestIndependentMemberVerdicts(t *testing.T) {
+	t.Parallel()
 	for _, failed := range groupObligations() {
 		t.Run(failed, func(t *testing.T) {
+			t.Parallel()
 			s := newIntegrationGroupStage(t)
 			s.placement.finish = true
 			s.placement.failed = failed

@@ -288,7 +288,11 @@ func (r *Runner) inspectComposition(
 		if binding.Scope.Fresh {
 			bound.Fresh, bound.FreshnessID = true, key.Key()
 		}
+		finish := r.observeComposition(key, binding, obs)
 		prepared, prepareErr := r.proofStages.PrepareStage(ctx, bound, spec, binding)
+		if prepareErr != nil || prepared != key {
+			finish(false)
+		}
 		if gap, ok := errors.AsType[*enginehost.UnstartableMergeError](
 			prepareErr,
 		); ok && binding.Stage == kindTakeMain &&
@@ -309,13 +313,46 @@ func (r *Runner) inspectComposition(
 		if prepared != key {
 			return report, proof.ErrStale
 		}
-		rows, inspectErr := r.proofStages.InspectDelivery(ctx, bound, activation)
-		if inspectErr != nil {
-			return report, fmt.Errorf("inspect %s proof: %w", binding.Stage, inspectErr)
+		if inspectErr := r.inspectBoundStage(ctx, bound, key, binding, obs, &report, finish); inspectErr != nil {
+			return report, inspectErr
 		}
-		report.addStage(key, binding, obs, rows)
 	}
 	return report, nil
+}
+
+func (r *Runner) inspectBoundStage(
+	ctx context.Context,
+	bound proof.RunAuthority,
+	key proof.StageKey,
+	binding proof.StageBinding,
+	obs []proof.Obligation,
+	report *compositionReport,
+	finish func(bool),
+) error {
+	rows, inspectErr := r.proofStages.InspectDelivery(ctx, bound, key.Activation)
+	if inspectErr != nil {
+		finish(false)
+		return fmt.Errorf("inspect %s proof: %w", binding.Stage, inspectErr)
+	}
+	var stage compositionReport
+	stage.addStage(key, binding, obs, rows)
+	finish(!stage.failed && !stage.waiting)
+	report.text += stage.text
+	report.failed = report.failed || stage.failed
+	report.waiting = report.waiting || stage.waiting
+	return nil
+}
+
+type compositionObserver interface {
+	BeginCompositionCheck(proof.StageKey, proof.StageBinding) func(bool)
+}
+
+func (r *Runner) observeComposition(key proof.StageKey, b proof.StageBinding, obs []proof.Obligation) func(bool) {
+	observer, ok := r.proofStages.StageService.(compositionObserver)
+	if !ok || len(b.Checks) == 0 || !b.AllowsCheckObservers(obs) {
+		return func(bool) {}
+	}
+	return observer.BeginCompositionCheck(key, b)
 }
 
 func (report *compositionReport) addStage(

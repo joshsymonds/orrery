@@ -9,6 +9,7 @@ import (
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -23,6 +24,8 @@ var ErrCommandNotFound = errors.New("command run not found")
 // they are placed and run on, the live run registry and machine-loss record they are tracked in, the gate state
 // directory and scope their holders use, the environment their commands run with, and the logger and clock.
 type CommandRunsConfig struct {
+	TaskStages   func(context.Context) (ProofStages, error)
+	Wake         func(context.Context, grants.WardenWake)
 	Store        *store.Store
 	Pools        PoolCommands
 	Hosts        hostexec.Hosts
@@ -46,6 +49,7 @@ type CommandRunsConfig struct {
 // CommandRuns runs the command runs of orrery command run: it queues each, places it on a machine, records it and
 // serves its events to watchers.
 type CommandRuns struct {
+	checks map[*liveCheck]struct{}
 	// tail is the stream limit for this runner. Tests can exercise truncation with short streams.
 	tail int
 	cfg  CommandRunsConfig

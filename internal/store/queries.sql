@@ -1860,15 +1860,15 @@ SELECT * FROM epic_node_checks WHERE epic = ? ORDER BY created, id;
 SELECT * FROM epic_node_checks WHERE step = ? AND step != '' ORDER BY created, id;
 
 -- name: ListOpenEpicNodeChecks :many
-SELECT * FROM epic_node_checks WHERE state = 'running' ORDER BY created, id;
+SELECT * FROM epic_node_checks WHERE state = 'running' AND sample = '' ORDER BY created, id;
 
 -- name: SetEpicNodeCheckGrant :exec
-UPDATE epic_node_checks SET grant_id = ?, holder = ? WHERE id = ? AND state = 'running';
+UPDATE epic_node_checks SET grant_id = ?, holder = ? WHERE id = ? AND state = 'running' AND sample='';
 
 -- name: EndEpicNodeCheck :exec
 UPDATE epic_node_checks SET state = 'ended', exit = ?, timed_out = ?, not_run = ?, stdout = ?, stderr = ?, key_lines = ?,
     cpu_usec = ?, peak_bytes = ?, module = ?, build = ?, stopped = ?, ended = ?
-WHERE id = ? AND state = 'running';
+WHERE id = ? AND state = 'running' AND sample='';
 
 -- name: InsertEpicReview :exec
 INSERT INTO epic_reviews (epic, frozen) VALUES (?, ?)
@@ -3146,7 +3146,9 @@ SELECT * FROM process_run_tests WHERE run = ? ORDER BY duration_usec DESC, name;
 -- name: GateHistory :many
 SELECT * FROM process_runs
 WHERE repository = sqlc.arg(repository) AND kind IN ('step gate', 'node check') AND exit = 0
-    AND COALESCE(killed, 0) = 0 AND epic <> sqlc.arg(epic) AND command_key = sqlc.arg(command_key)
+    AND COALESCE(killed, 0) = 0 AND process_runs.epic <> sqlc.arg(epic) AND command_key = sqlc.arg(command_key)
+    AND output NOT IN (SELECT 'node check ' || sample FROM epic_node_checks
+                       WHERE epic_node_checks.epic=sqlc.arg(epic) AND sample<>'')
     AND CASE WHEN machine <> '' THEN machine ELSE host END = sqlc.arg(machine)
 ORDER BY ended DESC, id DESC
 LIMIT sqlc.arg(max_runs);
@@ -3229,26 +3231,26 @@ ORDER BY started, id;
 
 -- name: AddCommandRun :one
 INSERT INTO command_runs (caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine,
-    launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, legacy_watch)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: RecordCommandLaunch :execrows
 UPDATE command_runs SET state = 'running', machine = sqlc.arg(machine), grant_id = sqlc.arg(grant_id),
     holder = sqlc.arg(holder), launched = sqlc.arg(launched), source_stamp = sqlc.arg(source_stamp)
-WHERE id = sqlc.arg(id);
+WHERE state <> 'ended' AND ((id = sqlc.arg(id) AND producer IS NULL) OR producer = sqlc.arg(id));
 
 -- name: RecordCommandEnd :execrows
 UPDATE command_runs SET state = 'ended', end_state = sqlc.arg(end_state), exit = sqlc.arg(exit),
     reason = sqlc.arg(reason), stdout = sqlc.arg(stdout), stderr = sqlc.arg(stderr),
     stdout_from = sqlc.arg(stdout_from), stderr_from = sqlc.arg(stderr_from), ended = sqlc.arg(ended)
-WHERE id = sqlc.arg(id);
+WHERE id = sqlc.arg(id) AND producer IS NULL AND state <> 'ended';
 
 -- name: CommandRunByID :one
 SELECT * FROM command_runs WHERE id = ?;
 
 -- name: OpenCommandRuns :many
-SELECT * FROM command_runs WHERE state <> 'ended' ORDER BY created, id;
+SELECT * FROM command_runs WHERE producer IS NULL AND state <> 'ended' ORDER BY created, id;
 
 -- name: UpsertHostReport :exec
 INSERT INTO host_reports (host, heard, heartbeat) VALUES (?, ?, ?)

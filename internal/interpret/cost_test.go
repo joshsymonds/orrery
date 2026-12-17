@@ -71,7 +71,7 @@ func TestCostCheckRunsFirstDoneGate(t *testing.T) {
 	runNodes(s, fakes).passSettled(ctx)
 
 	want := []store.NodeCheck{{
-		ID: workID(t, s, "cost", "check"), Epic: runEpic, Path: "cost", Revision: base,
+		MeasureBase: true, ID: workID(t, s, "cost", "check"), Epic: runEpic, Path: "cost", Revision: base,
 		Argv: []string{"./bin/tests", "-v"}, Limit: 120, Needs: []store.EpicGateNeed{{Pool: "tests", Count: 1}},
 		Gate: "tests",
 	}}
@@ -96,7 +96,7 @@ func TestReviewersHaveNoRepository_BaseGateRunsForAGateOutputReviewerAtAnyStage(
 	runNodes(s, fakes).passSettled(ctx)
 
 	want := []store.NodeCheck{{
-		ID: workID(t, s, "cost", "check"), Epic: runEpic, Path: "cost", Revision: base,
+		MeasureBase: true, ID: workID(t, s, "cost", "check"), Epic: runEpic, Path: "cost", Revision: base,
 		Argv: []string{"./bin/tests", "-v"}, Limit: 120, Needs: []store.EpicGateNeed{{Pool: "tests", Count: 1}},
 		Gate: "tests",
 	}}
@@ -132,7 +132,7 @@ func TestReviewersHaveNoRepository_BaseGateRecordsNotRunWithoutGateOutput(t *tes
 			runNodes(s, fakes).passSettled(ctx)
 
 			want := []store.NodeCheck{{
-				ID: workID(t, s, "cost", "check"), Epic: runEpic, Path: "cost", Revision: base,
+				MeasureBase: true, ID: workID(t, s, "cost", "check"), Epic: runEpic, Path: "cost", Revision: base,
 				NotRun: "no reviewer of the epic reads gate output",
 			}}
 			if !reflect.DeepEqual(fakes.checks.calls, want) {

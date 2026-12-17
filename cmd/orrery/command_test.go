@@ -76,6 +76,9 @@ func (f *fakeCommands) RunCommand(
 	_ context.Context,
 	req *connect.Request[v1.RunCommandRequest],
 ) (*connect.Response[v1.RunCommandResponse], error) {
+	if req.Header().Get(protocol.HeaderCommandWatch) != protocol.HeaderSession {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing session watch capability"))
+	}
 	call := fmt.Sprintf("argv=%q limit=%d dir=%q session=%q",
 		req.Msg.GetArgv(), req.Msg.GetLimit(), req.Msg.GetDir(), req.Header().Get(protocol.HeaderSession))
 	f.mu.Lock()
@@ -110,6 +113,9 @@ func (f *fakeCommands) WatchCommand(
 	req *connect.Request[v1.WatchCommandRequest],
 	stream *connect.ServerStream[v1.WatchCommandResponse],
 ) error {
+	if req.Header().Get(protocol.HeaderSession) != testSession {
+		return connect.NewError(connect.CodePermissionDenied, errors.New("watch missing caller"))
+	}
 	turn, err := f.nextWatch(req.Msg)
 	if err != nil {
 		return err

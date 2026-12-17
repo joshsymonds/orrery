@@ -134,6 +134,20 @@ func (in StageInventory) subscription(auth proof.RunAuthority, spec proof.Activa
 
 func (d ProofStageDriver) driveInventory(ctx context.Context, auth proof.RunAuthority, key proof.StageKey,
 	spec proof.ActivationSpec, in StageInventory, rows []proof.StageProgress) error {
+	// RunBinding has excluded outstanding reservations and resolved receivers.
+	// An explicit non-reader with incomplete inputs cannot execute or
+	// establish its exclusion. Return through the runner's retirement path
+	// before any sibling subscribes or reserves physical work.
+	for _, m := range in.Members {
+		if !m.Obligation.GetObligation().GetRequired() {
+			continue
+		}
+		input := m.Set.Inputs
+		member := m.Expectation.GetExpectation().GetMember()
+		if gaps := key.BlockedReader(input.Actual, input.Receiver, member); len(gaps) > 0 {
+			return &UnstartableMergeError{Member: member, Gaps: gaps}
+		}
+	}
 	for len(in.Members) > 0 {
 		ids := make([]string, len(in.Members))
 		for i := range in.Members {

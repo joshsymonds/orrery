@@ -23,6 +23,7 @@ const (
 	runsPart       = "runs"
 	peaksPart      = "peaks"
 	waitingState   = "waiting"
+	journalState   = "journal"
 	runningState   = "running"
 	completedState = "completed"
 	heldState      = "held"
@@ -240,14 +241,12 @@ func (view *signalView) bindAttempt(
 ) (*signalRow, error) {
 	row := view.existingRow(key, latest)
 	if row == nil {
-		state := waitingState
-		if key.AttemptID != "" {
-			state = runningState
-		}
+		// A durable request or unfinished attempt can outlive the broker
+		// entry. Keep it queryable for reconciliation, without inventing demand.
 		row = &signalRow{
 			entry: &v1.WardenEntry{
 				Grant:   key.GrantID,
-				State:   state,
+				State:   journalState,
 				Project: project,
 				SinceMs: req.GetArrived().AsTime().UnixMilli(),
 			},
@@ -384,7 +383,8 @@ func (row *signalRow) journal(records []*fleetv1.FleetRecord) {
 			if rec.GetRecorded().IsValid() {
 				entry.SinceMs = rec.GetRecorded().AsTime().UnixMilli()
 			}
-			entry.State = runningState
+			// Only a live broker grant establishes running state. The
+			// journal can supply timing and placement independently.
 		}
 		if result := rec.GetResult(); result != nil && result.GetAttemptId() == entry.Attempt {
 			entry.State = completedState

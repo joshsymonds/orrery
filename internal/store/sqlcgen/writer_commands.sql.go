@@ -11,12 +11,13 @@ import (
 )
 
 const openStepCommands = `-- name: OpenStepCommands :many
-SELECT id, state, machine, created, launched FROM command_runs
-WHERE caller = ? AND state <> 'ended' ORDER BY id
+SELECT id, producer, state, machine, created, launched FROM command_runs
+WHERE caller = ? AND action = '' AND state <> 'ended' ORDER BY id
 `
 
 type OpenStepCommandsRow struct {
 	ID       int64
+	Producer sql.NullInt64
 	State    string
 	Machine  string
 	Created  sql.NullInt64
@@ -35,6 +36,7 @@ func (q *Queries) OpenStepCommands(ctx context.Context, caller string) ([]OpenSt
 		var i OpenStepCommandsRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.Producer,
 			&i.State,
 			&i.Machine,
 			&i.Created,
@@ -57,7 +59,7 @@ const writerCommands = `-- name: WriterCommands :many
 SELECT c.id, c.argv, c.state, c.machine, c.source_stamp, c.created, c.launched, c.ended, c.end_state, c.exit
 FROM steps AS reader
 JOIN steps AS writer ON writer.epic = reader.epic AND writer.task = reader.task
-JOIN command_runs AS c ON c.caller = writer.id
+JOIN command_runs AS c ON c.caller = writer.id AND c.action = ''
 WHERE reader.id = ?1
   AND reader.epic <> '' AND reader.task <> '' AND writer.role = 'implementer'
   AND (reader.id = writer.id OR reader.role = 'orchestrator')

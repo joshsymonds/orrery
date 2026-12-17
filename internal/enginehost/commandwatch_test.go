@@ -360,7 +360,7 @@ func TestCommandWatchUnknownIDIsNotFound(t *testing.T) {
 func TestCommandWatchServedMapsEachEvent(t *testing.T) {
 	t.Parallel()
 	f := newCommandFixture(t, &placePools{}, "")
-	client := commandServedClient(t, NewHandler(ServeConfig{CommandRuns: f.runs}), "")
+	client := commandServedClient(t, NewHandler(ServeConfig{CommandRuns: f.runs}), commandCaller)
 
 	queuedRun := f.add([]string{"/bin/true"}, []string{"/bin/true"}, t.TempDir(), "")
 	f.runs.publish(queuedRun.ID, CommandEvent{Queued: &CommandQueued{

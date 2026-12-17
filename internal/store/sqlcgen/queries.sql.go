@@ -13,8 +13,8 @@ import (
 
 const addCommandRun = `-- name: AddCommandRun :one
 INSERT INTO command_runs (caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine,
-    launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, legacy_watch)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -40,6 +40,7 @@ type AddCommandRunParams struct {
 	StdoutFrom   int64
 	StderrFrom   int64
 	Ended        sql.NullInt64
+	LegacyWatch  int64
 }
 
 func (q *Queries) AddCommandRun(ctx context.Context, arg AddCommandRunParams) (int64, error) {
@@ -65,6 +66,7 @@ func (q *Queries) AddCommandRun(ctx context.Context, arg AddCommandRunParams) (i
 		arg.StdoutFrom,
 		arg.StderrFrom,
 		arg.Ended,
+		arg.LegacyWatch,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -533,7 +535,7 @@ func (q *Queries) CloseDueResumesOf(ctx context.Context, arg CloseDueResumesOfPa
 }
 
 const commandRunByID = `-- name: CommandRunByID :one
-SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, source_stamp FROM command_runs WHERE id = ?
+SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, source_stamp, producer, "action", fenced, admitted, legacy_watch FROM command_runs WHERE id = ?
 `
 
 func (q *Queries) CommandRunByID(ctx context.Context, id int64) (CommandRun, error) {
@@ -563,6 +565,11 @@ func (q *Queries) CommandRunByID(ctx context.Context, id int64) (CommandRun, err
 		&i.StderrFrom,
 		&i.Ended,
 		&i.SourceStamp,
+		&i.Producer,
+		&i.Action,
+		&i.Fenced,
+		&i.Admitted,
+		&i.LegacyWatch,
 	)
 	return i, err
 }
@@ -1799,7 +1806,7 @@ func (q *Queries) DiscardUnstartedUnlessOwned(ctx context.Context, id string) er
 const endEpicNodeCheck = `-- name: EndEpicNodeCheck :exec
 UPDATE epic_node_checks SET state = 'ended', exit = ?, timed_out = ?, not_run = ?, stdout = ?, stderr = ?, key_lines = ?,
     cpu_usec = ?, peak_bytes = ?, module = ?, build = ?, stopped = ?, ended = ?
-WHERE id = ? AND state = 'running'
+WHERE id = ? AND state = 'running' AND sample=''
 `
 
 type EndEpicNodeCheckParams struct {
@@ -2165,7 +2172,9 @@ func (q *Queries) FreezeEpicNodeRun(ctx context.Context, arg FreezeEpicNodeRunPa
 const gateHistory = `-- name: GateHistory :many
 SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant, stop_choice, stop_reason, no_output, key_lines, stdout, stderr FROM process_runs
 WHERE repository = ?1 AND kind IN ('step gate', 'node check') AND exit = 0
-    AND COALESCE(killed, 0) = 0 AND epic <> ?2 AND command_key = ?3
+    AND COALESCE(killed, 0) = 0 AND process_runs.epic <> ?2 AND command_key = ?3
+    AND output NOT IN (SELECT 'node check ' || sample FROM epic_node_checks
+                       WHERE epic_node_checks.epic=?2 AND sample<>'')
     AND CASE WHEN machine <> '' THEN machine ELSE host END = ?4
 ORDER BY ended DESC, id DESC
 LIMIT ?5
@@ -3195,7 +3204,7 @@ func (q *Queries) GetEpicHost(ctx context.Context, id string) (string, error) {
 }
 
 const getEpicNodeCheck = `-- name: GetEpicNodeCheck :one
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build, stopped FROM epic_node_checks WHERE id = ?
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build, stopped, sample, sample_key, sample_note FROM epic_node_checks WHERE id = ?
 `
 
 func (q *Queries) GetEpicNodeCheck(ctx context.Context, id string) (EpicNodeCheck, error) {
@@ -3228,6 +3237,9 @@ func (q *Queries) GetEpicNodeCheck(ctx context.Context, id string) (EpicNodeChec
 		&i.Module,
 		&i.Build,
 		&i.Stopped,
+		&i.Sample,
+		&i.SampleKey,
+		&i.SampleNote,
 	)
 	return i, err
 }
@@ -11828,7 +11840,7 @@ func (q *Queries) ListEpicMainTakes(ctx context.Context, epic string) ([]EpicMai
 }
 
 const listEpicNodeChecks = `-- name: ListEpicNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build, stopped FROM epic_node_checks WHERE epic = ? ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build, stopped, sample, sample_key, sample_note FROM epic_node_checks WHERE epic = ? ORDER BY created, id
 `
 
 func (q *Queries) ListEpicNodeChecks(ctx context.Context, epic string) ([]EpicNodeCheck, error) {
@@ -11867,6 +11879,9 @@ func (q *Queries) ListEpicNodeChecks(ctx context.Context, epic string) ([]EpicNo
 			&i.Module,
 			&i.Build,
 			&i.Stopped,
+			&i.Sample,
+			&i.SampleKey,
+			&i.SampleNote,
 		); err != nil {
 			return nil, err
 		}
@@ -15908,7 +15923,7 @@ func (q *Queries) ListOpenEpicAmendments(ctx context.Context) ([]EpicAmendment, 
 }
 
 const listOpenEpicNodeChecks = `-- name: ListOpenEpicNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build, stopped FROM epic_node_checks WHERE state = 'running' ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build, stopped, sample, sample_key, sample_note FROM epic_node_checks WHERE state = 'running' AND sample = '' ORDER BY created, id
 `
 
 func (q *Queries) ListOpenEpicNodeChecks(ctx context.Context) ([]EpicNodeCheck, error) {
@@ -15947,6 +15962,9 @@ func (q *Queries) ListOpenEpicNodeChecks(ctx context.Context) ([]EpicNodeCheck, 
 			&i.Module,
 			&i.Build,
 			&i.Stopped,
+			&i.Sample,
+			&i.SampleKey,
+			&i.SampleNote,
 		); err != nil {
 			return nil, err
 		}
@@ -18369,7 +18387,7 @@ func (q *Queries) ListStepFacts(ctx context.Context, ids []string) ([]ListStepFa
 }
 
 const listStepNodeChecks = `-- name: ListStepNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build, stopped FROM epic_node_checks WHERE step = ? AND step != '' ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build, stopped, sample, sample_key, sample_note FROM epic_node_checks WHERE step = ? AND step != '' ORDER BY created, id
 `
 
 func (q *Queries) ListStepNodeChecks(ctx context.Context, step string) ([]EpicNodeCheck, error) {
@@ -18408,6 +18426,9 @@ func (q *Queries) ListStepNodeChecks(ctx context.Context, step string) ([]EpicNo
 			&i.Module,
 			&i.Build,
 			&i.Stopped,
+			&i.Sample,
+			&i.SampleKey,
+			&i.SampleNote,
 		); err != nil {
 			return nil, err
 		}
@@ -20476,7 +20497,7 @@ func (q *Queries) OldestEventSeq(ctx context.Context) (int64, error) {
 }
 
 const openCommandRuns = `-- name: OpenCommandRuns :many
-SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, source_stamp FROM command_runs WHERE state <> 'ended' ORDER BY created, id
+SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, source_stamp, producer, "action", fenced, admitted, legacy_watch FROM command_runs WHERE producer IS NULL AND state <> 'ended' ORDER BY created, id
 `
 
 func (q *Queries) OpenCommandRuns(ctx context.Context) ([]CommandRun, error) {
@@ -20512,6 +20533,11 @@ func (q *Queries) OpenCommandRuns(ctx context.Context) ([]CommandRun, error) {
 			&i.StderrFrom,
 			&i.Ended,
 			&i.SourceStamp,
+			&i.Producer,
+			&i.Action,
+			&i.Fenced,
+			&i.Admitted,
+			&i.LegacyWatch,
 		); err != nil {
 			return nil, err
 		}
@@ -20754,7 +20780,7 @@ const recordCommandEnd = `-- name: RecordCommandEnd :execrows
 UPDATE command_runs SET state = 'ended', end_state = ?1, exit = ?2,
     reason = ?3, stdout = ?4, stderr = ?5,
     stdout_from = ?6, stderr_from = ?7, ended = ?8
-WHERE id = ?9
+WHERE id = ?9 AND producer IS NULL AND state <> 'ended'
 `
 
 type RecordCommandEndParams struct {
@@ -20790,7 +20816,7 @@ func (q *Queries) RecordCommandEnd(ctx context.Context, arg RecordCommandEndPara
 const recordCommandLaunch = `-- name: RecordCommandLaunch :execrows
 UPDATE command_runs SET state = 'running', machine = ?1, grant_id = ?2,
     holder = ?3, launched = ?4, source_stamp = ?5
-WHERE id = ?6
+WHERE state <> 'ended' AND ((id = ?6 AND producer IS NULL) OR producer = ?6)
 `
 
 type RecordCommandLaunchParams struct {
@@ -21984,7 +22010,7 @@ func (q *Queries) SetEpicClosed(ctx context.Context, arg SetEpicClosedParams) er
 }
 
 const setEpicNodeCheckGrant = `-- name: SetEpicNodeCheckGrant :exec
-UPDATE epic_node_checks SET grant_id = ?, holder = ? WHERE id = ? AND state = 'running'
+UPDATE epic_node_checks SET grant_id = ?, holder = ? WHERE id = ? AND state = 'running' AND sample=''
 `
 
 type SetEpicNodeCheckGrantParams struct {

@@ -157,6 +157,7 @@ func (n *NodeChecks) Run(ctx context.Context, check store.NodeCheck) (store.Node
 	if err := checkID(check.ID); err != nil {
 		return store.NodeCheck{}, fmt.Errorf("node check %q: %w", check.ID, err)
 	}
+	check.SampleKey, check.SampleNote = n.baseline(ctx, check)
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.closed {
@@ -183,7 +184,9 @@ func (n *NodeChecks) Run(ctx context.Context, check store.NodeCheck) (store.Node
 	if err != nil {
 		return store.NodeCheck{}, err
 	}
-	n.start(ctx, repo, stored)
+	if stored.Sample == "" && stored.State == store.NodeRunning {
+		n.start(ctx, repo, stored)
+	}
 	return stored, nil
 }
 
@@ -205,7 +208,17 @@ func (n *NodeChecks) Stored(ctx context.Context, id string) (store.NodeCheck, bo
 // checks running for a restart to take up.
 func (n *NodeChecks) Await(ctx context.Context, id string) (store.NodeCheck, error) {
 	n.mu.Lock()
-	end, driven := n.ends[id]
+	alreadyClosed := n.closed
+	n.mu.Unlock()
+	if alreadyClosed {
+		return store.NodeCheck{}, fmt.Errorf("await node check %s: %w", id, errNodeChecksClosed)
+	}
+	check, readErr := n.store.NodeCheck(ctx, id)
+	if readErr != nil {
+		return store.NodeCheck{}, fmt.Errorf("read check before await: %w", readErr)
+	}
+	n.mu.Lock()
+	end, driven := n.ends[check.SampleID()]
 	n.mu.Unlock()
 	if driven {
 		select {

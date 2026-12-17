@@ -360,7 +360,7 @@ func checkRuns(checks []store.NodeCheck) []reviewers.GateRun {
 		if len(check.Argv) > 0 {
 			label = shellWords(check.Argv)
 		}
-		runs[i] = reviewers.GateRun{Label: label, Stdout: check.Stdout, Stderr: check.Stderr}
+		runs[i] = reviewers.GateRun{Label: check.SampleLabel(label), Stdout: check.Stdout, Stderr: check.Stderr}
 	}
 	return runs
 }

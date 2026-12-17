@@ -52,7 +52,7 @@ func (n *NodeChecks) readoptStart(ctx context.Context, check store.NodeCheck) er
 	if err != nil {
 		return fmt.Errorf("read node check: %w", err)
 	}
-	if current.State != store.NodeRunning {
+	if current.State != store.NodeRunning || current.Sample != "" {
 		return nil
 	}
 	driveCtx, cancel := context.WithCancelCause(startctx.Leave(context.WithoutCancel(ctx)))

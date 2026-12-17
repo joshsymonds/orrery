@@ -56,15 +56,17 @@ type Requirement struct {
 // is never always, since it is never a Done gate. Starting is the amount of cores, memory, GPUs and video memory the gate
 // declares it starts with, zero in each amount it does not declare; an agent gate declares none.
 type Gate struct {
-	Name       string
-	Argv       []string
-	Limit      time.Duration
-	Needs      []Need
-	Agent      string
-	Assertions []Assertion
-	Always     bool
-	Note       string
-	Starting   Requirement
+	// PlanBaseline authorizes one measured cost run at this project revision across compatible Plan members.
+	PlanBaseline bool `json:"planBaseline,omitempty"`
+	Name         string
+	Argv         []string
+	Limit        time.Duration
+	Needs        []Need
+	Agent        string
+	Assertions   []Assertion
+	Always       bool
+	Note         string
+	Starting     Requirement
 }
 
 var namePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -119,18 +121,19 @@ func startingKeys() []string {
 // gateFile is one [gates.NAME] table as the file spells it. Whether a key is present is read from the metadata,
 // since a zero value cannot tell a missing key from one set to zero.
 type gateFile struct {
-	Argv    []string         `toml:"argv"`
-	Limit   int64            `toml:"limit"`
-	Needs   map[string]int64 `toml:"needs"`
-	Agent   string           `toml:"agent"`
-	Must    []string         `toml:"must"`
-	MustNot []string         `toml:"must_not"`
-	Always  bool             `toml:"always"`
-	Note    string           `toml:"note"`
-	Cores   float64          `toml:"cores"`
-	Memory  string           `toml:"memory"`
-	GPU     float64          `toml:"gpu"`
-	VRAM    string           `toml:"vram"`
+	PlanBaseline bool             `toml:"plan_baseline"`
+	Argv         []string         `toml:"argv"`
+	Limit        int64            `toml:"limit"`
+	Needs        map[string]int64 `toml:"needs"`
+	Agent        string           `toml:"agent"`
+	Must         []string         `toml:"must"`
+	MustNot      []string         `toml:"must_not"`
+	Always       bool             `toml:"always"`
+	Note         string           `toml:"note"`
+	Cores        float64          `toml:"cores"`
+	Memory       string           `toml:"memory"`
+	GPU          float64          `toml:"gpu"`
+	VRAM         string           `toml:"vram"`
 }
 
 type gateDocument struct {
@@ -138,11 +141,15 @@ type gateDocument struct {
 }
 
 // definedKeys lists the keys a [gates.NAME] table may hold.
-func definedKeys() []string {
-	return []string{
+func definedKeys(project bool) []string {
+	keys := []string{
 		"argv", keyAgent, "limit", keyNeeds, keyMust, keyMustNot, keyAlways, keyNote,
 		keyCores, keyMemory, keyGPU, keyVRAM,
 	}
+	if project {
+		keys = append(keys, "plan_baseline")
+	}
+	return keys
 }
 
 // ParseFile reads an epic gates file. path names the file in errors; data is its contents. The [gates] table must
@@ -203,6 +210,7 @@ func checkFile(md toml.MetaData, project bool) error {
 // internal/pools, internal/reviewers, internal/enginehost, internal/testreport and ParseBlueprints read them; a gates
 // file refuses them. The kinds and keys under blueprints are checked by checkBlueprintKeys.
 func checkKeys(md toml.MetaData, project bool) error {
+	keys := definedKeys(project)
 	for _, key := range md.Keys() {
 		switch {
 		case len(key) == 1 && key[0] == sectionGates:
@@ -210,7 +218,7 @@ func checkKeys(md toml.MetaData, project bool) error {
 			if !namePattern.MatchString(key[1]) {
 				return fmt.Errorf("gate %q: name must match [a-z][a-z0-9_]*", key[1])
 			}
-		case len(key) == 3 && key[0] == sectionGates && slices.Contains(definedKeys(), key[2]):
+		case len(key) == 3 && key[0] == sectionGates && slices.Contains(keys, key[2]):
 		case len(key) == 4 && key[0] == sectionGates && key[2] == keyNeeds:
 		case project && slices.Contains(
 			[]string{
@@ -250,6 +258,9 @@ func toGate(md toml.MetaData, name string, raw gateFile) (Gate, error) {
 
 // toArgvGate checks an argv gate's table and returns it as a Gate.
 func toArgvGate(md toml.MetaData, name string, raw gateFile) (Gate, error) {
+	if raw.PlanBaseline && raw.Always {
+		return Gate{}, fmt.Errorf("gate %q cannot combine always with plan_baseline", name)
+	}
 	if err := requireKeys(md, name, "argv", "limit"); err != nil {
 		return Gate{}, err
 	}
@@ -278,14 +289,21 @@ func toArgvGate(md toml.MetaData, name string, raw gateFile) (Gate, error) {
 		return Gate{}, err
 	}
 	return Gate{
-		Name: name, Argv: raw.Argv, Limit: limit, Needs: needs, Always: raw.Always, Note: note, Starting: starting,
+		PlanBaseline: raw.PlanBaseline,
+		Name:         name,
+		Argv:         raw.Argv,
+		Limit:        limit,
+		Needs:        needs,
+		Always:       raw.Always,
+		Note:         note,
+		Starting:     starting,
 	}, nil
 }
 
 // toAgentGate checks an agent gate's table and returns it as a Gate. It takes no argv, no needs, no always and no
 // starting requirement, since an agent gate is never a Done gate and so never runs on a verification.
 func toAgentGate(md toml.MetaData, name string, raw gateFile) (Gate, error) {
-	for _, key := range append([]string{"argv", keyNeeds, keyAlways}, startingKeys()...) {
+	for _, key := range append([]string{"argv", keyNeeds, keyAlways, "plan_baseline"}, startingKeys()...) {
 		if md.IsDefined(sectionGates, name, key) {
 			return Gate{}, fmt.Errorf("gate %q: %s cannot sit beside agent", name, key)
 		}

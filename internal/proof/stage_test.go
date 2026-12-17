@@ -287,3 +287,21 @@ func TestReviewedReaderExclusion(t *testing.T) {
 	m.SelectionBases = m.SelectionBases[:3]
 	check(false)
 }
+
+func TestFrozenActivationKey(t *testing.T) {
+	a, err := FreezeActivation(ActivationSpec{Actor: "a", Authority: "pin", Change: "A", Candidate: "tip", Node: "n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("activation-v1-%x", sha256.Sum256([]byte(a.Identity())))
+	if a.Key() != want || (Activation{}).Key() != "" {
+		t.Fatal("activation identity changed")
+	}
+	if n := testing.AllocsPerRun(10, func() {
+		if a.Key() != want {
+			t.Fatal("unstable key")
+		}
+	}); n != 0 {
+		t.Fatalf("reading frozen key allocated %v times", n)
+	}
+}

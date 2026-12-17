@@ -24,16 +24,18 @@ import (
 )
 
 type proofReadConfig struct {
-	history *proofHistoryCache
-	key     []byte
-	blobs   string
+	declarations *proof.DeclarationCache
+	history      *proofHistoryCache
+	key          []byte
+	blobs        string
 }
 
 func newProofReadConfig(dir string) proofReadConfig {
 	return proofReadConfig{
-		history: new(proofHistoryCache),
-		key:     []byte(rand.Text()),
-		blobs:   filepath.Join(dir, "evidence", "blobs"),
+		declarations: new(proof.DeclarationCache),
+		history:      new(proofHistoryCache),
+		key:          []byte(rand.Text()),
+		blobs:        filepath.Join(dir, "evidence", "blobs"),
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 )
 
 func TestMemberDecision(t *testing.T) {
+	t.Run("next page", memberNextPage)
 	b, s := newBroker(t)
 	var timers retryTimers
 	b.afterFunc = timers.arm
@@ -64,9 +65,17 @@ func TestMemberDecision(t *testing.T) {
 	if len(b.MemberOffers()) != 0 || len(storedGrants(t, s)) != 0 {
 		t.Fatal("deferred request became runnable")
 	}
+	// A new measurement cannot authorize a launch or shorten the wait.
+	b.mu.Lock()
+	b.waiting[0].expected.PeakBytes++
+	b.settleLocked(ctx)
+	b.mu.Unlock()
+	if len(b.MemberOffers()) != 0 {
+		t.Fatal("remeasurement canceled Warden deferral")
+	}
 	timers.fireAfter(t, 17*time.Second)
 	next := b.MemberOffers()
-	if len(next) != 1 || next[0].Token == offer.Token {
+	if len(next) != 1 || next[0].Token == offer.Token || next[0].Expected.PeakBytes != offer.Expected.PeakBytes+1 {
 		t.Fatal("deferral did not refresh the offer")
 	}
 	offer = next[0]
@@ -114,5 +123,30 @@ func TestMemberReconnectRefreshesOffer(t *testing.T) {
 	b.settleLocked(t.Context())
 	if entry.review.token == "" || entry.review.token == "prior" {
 		t.Fatal("no fresh offer on reconnect")
+	}
+}
+
+// The earlier request's timer expires before Warden takes its next
+// page. The unseen request must still get its turn.
+func memberNextPage(t *testing.T) {
+	b, _ := newBroker(t)
+	b.memberAdmission = true
+	b.OnFleetWake(func(FleetWake) {})
+	first := &waiter{id: "first", reason: WaitWarden}
+	second := &waiter{id: "second", reason: WaitWarden}
+	b.mu.Lock()
+	b.waiting = []*waiter{first, second}
+	b.notifyMembersLocked()
+	first.review.token = ""
+	first.review.deferred = "timer"
+	first.review.stop = func() bool { return true }
+	b.mu.Unlock()
+	b.revisit(first, "timer")
+	offers := b.MemberOffers()
+	b.mu.Lock()
+	b.waiting = nil
+	b.mu.Unlock()
+	if len(offers) != 2 || offers[0].RequestID != "second" || offers[1].RequestID != "first" {
+		t.Fatalf("deferred work jumped ahead of an outstanding offer: %v", offers)
 	}
 }

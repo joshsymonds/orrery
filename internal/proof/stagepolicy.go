@@ -100,13 +100,18 @@ func PinStages(pin *Pin, object string, data []byte) (*StagePin, error) {
 
 // Policy checks phase coverage against the effective, override-checked declaration.
 func (p StagePin) Policy(pin *Pin) (StagePolicy, error) {
+	return (*DeclarationCache)(nil).Policy(p, pin)
+}
+
+// Policy reuses declaration parsing while rechecking stage identity and phase coverage.
+func (c *DeclarationCache) Policy(p StagePin, pin *Pin) (StagePolicy, error) {
 	if pin == nil || p.Repository != pin.Repository || p.Base != pin.Base || p.Host != pin.Host ||
 		p.Declaration != pin.SHA256 ||
 		p.GitObject == "" ||
 		p.SHA256 != fmt.Sprintf("%x", sha256.Sum256(p.Original)) {
 		return StagePolicy{}, ErrIntegrity
 	}
-	if err := pin.Validate(); err != nil {
+	if err := c.Validate(pin); err != nil {
 		return StagePolicy{}, fmt.Errorf("declaration: %w", err)
 	}
 	policy, err := ParseStagePolicy(p.Original)
@@ -154,7 +159,7 @@ type BoundCheck struct {
 func (binding StageBinding) validateChecks() error {
 	seen := names{}
 	for _, check := range binding.Checks {
-		if binding.Stage != "take_main" && binding.Stage != "integrate" || binding.Gate != "" ||
+		if binding.Stage != takeMainStage && binding.Stage != "integrate" || binding.Gate != "" ||
 			!binding.Scope.Required || binding.Scope.AfterRelease || !seen.add(check.Name) ||
 			!slices.Contains(binding.Scope.Phases, check.Phase) || len(check.Argv) == 0 ||
 			check.Argv[0] == "" || check.Limit <= 0 {
@@ -183,4 +188,23 @@ func (binding StageBinding) checkPhase(decl Declaration, phase string) error {
 		}
 	}
 	return nil
+}
+
+// AllowsCheckObservers rejects a summary that would substitute for a
+// mandatory new sample. This grants neither access nor evidence.
+func (binding StageBinding) AllowsCheckObservers(obs []Obligation) bool {
+	if binding.Scope.Fresh || binding.Scope.Always || binding.Scope.AfterRelease {
+		return false
+	}
+	for _, ob := range obs {
+		if !ob.Scope.Fresh && !ob.Scope.Always {
+			continue
+		}
+		for _, phase := range ob.Scope.Phases {
+			if slices.Contains(binding.Scope.Phases, phase) {
+				return false
+			}
+		}
+	}
+	return true
 }

@@ -159,6 +159,8 @@ func epicTableColumns() map[string][]string {
 			"build",
 			// The reason of the ruling that ended the check, from 00229_ruling_memory.sql.
 			"stopped",
+			// Physical measurement and reader identity from 00256_plan_baselines.sql.
+			"sample", "sample_key", "sample_note",
 		},
 		"epic_release_runs": {
 			"epic", "part", "position", "attempt", "step", "start", "head", "finish", "commits", "evidence",
