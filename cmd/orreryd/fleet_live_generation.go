@@ -32,7 +32,12 @@ func (s InstalledServices) ceiling(ctx context.Context, commit string) ([]fi.Tra
 // publish publishes through the occurrence publisher of the generation current for this call, like origin. The receiver
 // is the copy bound before Configure replaced Work.Publish, so the call never returns to this method. A generation
 // without a publisher fails closed instead of dropping the publication silently.
-func (s InstalledServices) publish(ctx context.Context, binding fleet.Binding, req *fv.FleetRequest, original []byte) error {
+func (s InstalledServices) publish(
+	ctx context.Context,
+	binding fleet.Binding,
+	req *fv.FleetRequest,
+	original []byte,
+) error {
 	write := s.generation().Work.Publish
 	if write == nil {
 		return errors.New("missing occurrence publisher")
