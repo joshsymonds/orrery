@@ -30,6 +30,7 @@ scope = { required = true, phases = ["check", "check-changed", "shared-input", "
 
 [[bindings]]
 stage = "take_main"
+checks = [{ name="check", phase="check", argv=["scripts/in-devenv", "-c", "just check"], limit=1800 }]
 scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }
 
 [[bindings]]
