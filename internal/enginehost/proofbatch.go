@@ -52,8 +52,8 @@ func (check *physicalCheck) retainOutputs(
 				return fmt.Errorf("project artifacts: %w", err)
 			}
 			if batch != nil {
-				if err := check.retainBatch(ctx, window, batch); err != nil {
-					return err
+				if keepErr := check.retainBatch(ctx, window, batch); keepErr != nil {
+					return keepErr
 				}
 				continue
 			}

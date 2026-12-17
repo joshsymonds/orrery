@@ -20,7 +20,10 @@ func (b *burstBroker) MemberOffers() []grants.MemberOffer {
 	return b.offers
 }
 
-func (b *burstBroker) DecideMembers(_ context.Context, decisions []grants.MemberDecision) error {
+func (b *burstBroker) DecideMembers(ctx context.Context, decisions []grants.MemberDecision) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	b.offers = b.offers[len(decisions):]
 	b.got <- decisions
 	return nil
