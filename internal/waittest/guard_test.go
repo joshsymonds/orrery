@@ -2,6 +2,7 @@ package waittest
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -22,7 +23,7 @@ func TestHangGuardNoDeadlineNeverFires(t *testing.T) {
 	}
 }
 
-func TestHangGuardDelayIsReserveBeforeDeadline(t *testing.T) {
+func TestHangGuardSharesRemainingTime(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(1_000_000, 0)
 	tests := []struct {
@@ -31,8 +32,10 @@ func TestHangGuardDelayIsReserveBeforeDeadline(t *testing.T) {
 		want     time.Duration
 	}{
 		{"far deadline fires reserve before it", now.Add(time.Hour), time.Hour - GuardReserve},
-		{"deadline inside the reserve fires at once", now.Add(10 * time.Second), 0},
-		{"deadline just at the reserve fires at once", now.Add(GuardReserve), 0},
+		{"full reserve fits", now.Add(2 * GuardReserve), GuardReserve},
+		{"inside reserve", now.Add(10 * time.Second), 5 * time.Second},
+		{"exact reserve", now.Add(GuardReserve), GuardReserve / 2},
+		{"deadline now", now, 0},
 		{"deadline already past fires at once", now.Add(-time.Minute), 0},
 	}
 	for _, tc := range tests {
@@ -40,4 +43,28 @@ func TestHangGuardDelayIsReserveBeforeDeadline(t *testing.T) {
 			t.Errorf("%s: guardDelay = %v, want %v", tc.name, got, tc.want)
 		}
 	}
+}
+
+type lateDeadline struct{ at time.Time }
+
+func (d lateDeadline) Deadline() (time.Time, bool) { return d.at, true }
+
+// A new host probe can start after earlier tests spent most of the package
+// budget. Give its reply a chance, while leaving room to report a real hang.
+func TestHangGuardLateProbe(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		end := lateDeadline{time.Now().Add(GuardReserve / 3)}
+		guard, stop := Guard(end)
+		defer stop()
+		reply := time.After(time.Second)
+		select {
+		case <-guard:
+			t.Fatal("guard reported a stalled host before the healthy reply")
+		case <-reply:
+		}
+		<-guard
+		if !time.Now().Before(end.at) {
+			t.Fatal("hung probe left no time for diagnostics")
+		}
+	})
 }

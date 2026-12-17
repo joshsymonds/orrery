@@ -932,11 +932,7 @@ func (f *routingFixture) stopHost(t *testing.T, host *sessionHost) {
 		}
 		t.Log("orreryd shutdown completed")
 	case <-guard:
-		t.Errorf(
-			"orreryd's shutdown had not returned with the test binary's timeout %s away: a shutdown phase waits on "+
-				"host work",
-			waittest.GuardReserve,
-		)
+		t.Error("orreryd shutdown still waiting on host work at the hang guard")
 	}
 }
 
@@ -1197,12 +1193,7 @@ func (f *routingFixture) awaitRelease(t *testing.T) {
 	case <-f.host.flowDone:
 		t.Fatalf("the flow loop ended before epic %s was released\n%s", routingEpic, f.flowState(t))
 	case <-guard:
-		t.Fatalf(
-			"epic %s was not released with the test binary's timeout %s away\n%s",
-			routingEpic,
-			waittest.GuardReserve,
-			f.flowState(t),
-		)
+		t.Fatalf("epic %s was still awaiting release at the hang guard\n%s", routingEpic, f.flowState(t))
 	}
 }
 

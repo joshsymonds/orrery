@@ -1,5 +1,5 @@
 // Package waittest waits in tests for work another goroutine or process does. It is imported only by tests. The guard is
-// the one duration a test may hold: it fires GuardReserve before the test binary's own timeout, so a wait that never
+// the one duration a test may hold: it fires up to GuardReserve before the test binary's own timeout, so a wait that never
 // ends fails with what it waited on, and it never elapses in a passing run.
 package waittest
 
@@ -101,15 +101,12 @@ type Deadliner interface {
 	Deadline() (deadline time.Time, ok bool)
 }
 
-// GuardReserve is how long before the test binary's own timeout the guard fires. A release takes seconds on an idle
-// machine and more than two minutes at a load of nine times the cores, so a fixed bound of the test's own could end a
-// passing run; the guard leaves the timeout's margin instead.
+// GuardReserve is the most time a wait sets aside for failure diagnostics.
 const GuardReserve = 30 * time.Second
 
-// Guard returns the channel of a timer that fires GuardReserve before t's deadline, or at once when less than
-// GuardReserve remains, and the stop of that timer. A test selects on the channel in a wait that may never end, so the
-// wait fails with what it waited on before the binary's timeout panics. A test with no deadline gets a nil channel,
-// which never receives, and a stop that does nothing.
+// Guard returns a hang timer and its stop function. A wait starting near
+// the package deadline splits its remaining time between the work and
+// diagnostics. Without a deadline the timer channel is nil.
 func Guard(t Deadliner) (<-chan time.Time, func()) {
 	deadline, ok := t.Deadline()
 	if !ok {
@@ -119,8 +116,10 @@ func Guard(t Deadliner) (<-chan time.Time, func()) {
 	return timer.C, func() { timer.Stop() }
 }
 
-// guardDelay is how long after now the guard for deadline fires: the time left before the deadline less GuardReserve,
-// or none when that is already past.
+// Earlier tests share this deadline. Entering the diagnostic reserve
+// before a new wait starts is not evidence that its producer stalled.
 func guardDelay(deadline, now time.Time) time.Duration {
-	return max(deadline.Sub(now)-GuardReserve, 0)
+	const workAndDiagnosticShares = 2
+	remaining := max(deadline.Sub(now), 0)
+	return max(remaining-GuardReserve, remaining/workAndDiagnosticShares)
 }
