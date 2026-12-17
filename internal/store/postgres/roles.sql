@@ -14,7 +14,7 @@ REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA orrery_internal FROM PUBLIC;
 
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO :"reader", :"writer";
 GRANT SELECT ON orrery_internal.controller_schema TO :"reader", :"writer";
-GRANT EXECUTE ON FUNCTION orrery_internal.project_json(text) TO :"reader", :"writer";
+GRANT EXECUTE ON FUNCTION orrery_internal.reservation_hash(text), orrery_internal.project_json(text) TO :"reader", :"writer";
 
 GRANT INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"writer";
 GRANT SELECT, INSERT, UPDATE ON orrery_internal.stream_heads TO :"writer";

@@ -242,7 +242,7 @@ func (g *proofGraph) checkPriorRun(ctx context.Context, key proof.StageKey, id s
  WHERE x.observation_id=$1 AND r.state='retired' AND r.isolation=$2
  AND COALESCE((r.reservation::json #>> '{stage}'),'')=$3
  AND (r.reservation::json #>> '{freshness}')='' AND (r.reservation::json #>> '{fresh}')::boolean=FALSE
- AND (r.reservation::json #>> '{private}')='' AND json_array_length(r.reservation::json->'unknowns')=0)`, id, g.owner.spec.Repository, key.Key()).Scan(&ok)
+ AND (r.reservation::json #>> '{private}')='' AND r.reservation::json->'unknowns' IS NOT NULL AND json_array_length(COALESCE((r.reservation::json->>'unknowns')::json,'[]'::json))=0)`, id, g.owner.spec.Repository, key.Key()).Scan(&ok)
 	if err != nil {
 		return fmt.Errorf("check completed reservation: %w", err)
 	}

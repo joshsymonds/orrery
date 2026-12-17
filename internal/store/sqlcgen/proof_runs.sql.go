@@ -10,7 +10,9 @@ import (
 )
 
 const liveProofReservation = `-- name: LiveProofReservation :one
-SELECT work_id, generation, isolation, reservation, source_id, manifest_id, attempt_id, warden_request, warden_work, warden_attempt, run, state FROM proof_runs WHERE isolation = $1 AND reservation = $2 AND state <> 'retired'
+SELECT work_id, generation, isolation, reservation, source_id, manifest_id, attempt_id, warden_request, warden_work, warden_attempt, run, state FROM proof_runs WHERE isolation = $1 AND reservation = $2
+    AND orrery_internal.reservation_hash(reservation) = orrery_internal.reservation_hash($2::text)
+    AND state <> 'retired'
 `
 
 type LiveProofReservationParams struct {

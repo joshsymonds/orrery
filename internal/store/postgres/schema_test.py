@@ -60,6 +60,17 @@ class BaselineTest(Cluster):
             SELECT count(*) FROM client_messages;""")
         self.assertEqual(result, ["00ff", "0"])
 
+    def test_live_reservation_with_build_manifest(self):
+        self.assertEqual(self.sql("""
+            BEGIN;
+            WITH inputs AS (
+                SELECT string_agg(md5(n::text),'') AS manifest FROM generate_series(1,65536) AS n
+            )
+            INSERT INTO proof_runs (work_id,generation,isolation,reservation,source_id,manifest_id,state)
+            SELECT 'build',1,'repo',json_build_object('actual',manifest)::text,'src','id','reserved' FROM inputs;
+            SELECT length(reservation) > 2000000 FROM proof_runs WHERE work_id='build';
+            ROLLBACK;"""), ["t"])
+
     def test_wide_command(self):
         self.assertEqual(self.sql("""
             BEGIN;

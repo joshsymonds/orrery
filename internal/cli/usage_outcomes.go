@@ -361,7 +361,7 @@ func (row *outcomeRow) addStepCost(step outcomeStep, cost outcomeCost) {
 // Both spec and item are the canonical encoding written by store.encodeItem. A stale green
 // before an evidence amendment must not mark the current requirement as met.
 const outcomeEvidence = `SELECT r.epic, r.id,
-    CASE WHEN MAX(ev.phase = 'green') THEN 'green' WHEN MAX(ev.phase = 'red') THEN 'red' ELSE 'pending' END
+    CASE WHEN BOOL_OR(ev.phase = 'green') THEN 'green' WHEN BOOL_OR(ev.phase = 'red') THEN 'red' ELSE 'pending' END
 FROM epic_requirements r LEFT JOIN evidence_runs ev
     ON ev.epic = r.epic AND ev.item = r.id AND ev.spec = r.item AND ev.passed = 1
-WHERE $1::text = '' OR r.epic = $1::text GROUP BY r.epic, r.id ORDER BY r.epic, r.position`
+WHERE $1::text = '' OR r.epic = $1::text GROUP BY r.epic, r.id, r.position ORDER BY r.epic, r.position`

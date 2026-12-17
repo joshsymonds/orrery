@@ -26,6 +26,7 @@ BEGIN
         OR (scope = 'prompt' AND (
             (TG_OP = 'INSERT' AND TG_TABLE_NAME IN ('events','prompt_states'))
             OR (TG_OP = 'UPDATE' AND TG_TABLE_NAME = 'sessions')))
+        OR (scope = 'proof' AND TG_TABLE_NAME = 'delivery_attention' AND TG_OP IN ('INSERT','UPDATE'))
         OR (scope = 'proof' AND TG_OP = 'INSERT' AND TG_TABLE_NAME IN
             ('proof_writes','proof_records','proof_links','proof_outputs')) THEN
         RETURN NULL;

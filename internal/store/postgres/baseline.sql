@@ -2522,7 +2522,13 @@ CREATE TABLE proof_runs (
     state TEXT NOT NULL CHECK (state IN ('reserved','running','retired')),
     PRIMARY KEY (work_id, generation)
 );
-CREATE UNIQUE INDEX proof_runs_live ON proof_runs(isolation, reservation) WHERE state <> 'retired';
+-- The canonical reservation embeds the build manifest and may span megabytes.
+-- The database encoding is fixed at UTF8. Always confirm the original text on lookup.
+CREATE FUNCTION orrery_internal.reservation_hash(value TEXT) RETURNS BYTEA
+LANGUAGE SQL IMMUTABLE STRICT PARALLEL SAFE AS $$
+    SELECT sha256(convert_to(value,'UTF8'))
+$$;
+CREATE UNIQUE INDEX proof_runs_live ON proof_runs(isolation, orrery_internal.reservation_hash(reservation)) WHERE state <> 'retired';
 CREATE UNIQUE INDEX proof_runs_owner ON proof_runs(work_id) WHERE state <> 'retired';
 
 CREATE TABLE proof_run_members (

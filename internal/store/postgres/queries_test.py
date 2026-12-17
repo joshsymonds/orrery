@@ -106,6 +106,10 @@ class QueriesTest(Cluster):
         with proof.transaction(force_rollback=True):
             proof.execute("SELECT orrery_internal.begin_write('proof')")
             proof.execute(self.queries["InsertProofWrite"], ("change", "proof", "digest", 0, "{}"))
+            # Waking a verifying delivery updates attention in the same proof transaction.
+            proof.execute("""
+                INSERT INTO delivery_attention VALUES ('contract',1,'verifying','{}','',0)
+                ON CONFLICT (contract) DO UPDATE SET generation=EXCLUDED.generation""")
             client.execute("SET lock_timeout='250ms'")
             with client.transaction():
                 client.execute("SELECT orrery_internal.begin_write('receipt')")
