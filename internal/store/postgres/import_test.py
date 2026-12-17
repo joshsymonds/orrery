@@ -32,6 +32,10 @@ class ImportTest(Cluster):
             INSERT INTO process_run_tests VALUES (123,'name','pkg',1,'pass');
             INSERT INTO sessions (id, server, pane, question, background)
             VALUES ('id', 'server', 'pane', 'café' || char(10) || '中', 1);
+            INSERT INTO epic_node_checks
+                (rowid,id,epic,path,revision,argv,limit_seconds,needs,state,created,sample_key)
+            VALUES (501,'z','e','check','revision','[]',60,'[]','ended',1,'shared'),
+                   (503,'a','e','check','revision','[]',60,'[]','ended',1,'shared');
         """)
         self.db = db
         self.sql("CREATE DATABASE rehearsal")
@@ -50,6 +54,13 @@ class ImportTest(Cluster):
                          (bytes.fromhex("00ff09"), 701))
         self.assertEqual(self.pg.execute("SELECT question,background FROM sessions").fetchone(),
                          ("café\n中", True))
+        self.assertEqual(self.pg.execute("""
+            SELECT id,source_ordinal FROM epic_node_checks WHERE sample_key='shared'
+            ORDER BY state='running' DESC,created DESC,source_ordinal DESC LIMIT 1
+        """).fetchone(), ("a", 503))
+        with self.pg.transaction(force_rollback=True):
+            self.assertEqual(self.pg.execute(
+                "SELECT orrery_internal.next_cursor('epic_node_checks')").fetchone(), (504,))
         with self.assertRaises(Refused):
             import_snapshot(self.path, self.pg)
         with self.pg.transaction(force_rollback=True):

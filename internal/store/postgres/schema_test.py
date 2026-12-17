@@ -36,7 +36,7 @@ class BaselineTest(Cluster):
             SELECT table_name FROM information_schema.columns
             WHERE table_schema='public' AND column_name='source_ordinal' AND data_type='bigint'
             AND is_nullable='NO' ORDER BY table_name COLLATE "C" """),
-            ["client_messages", "cron_jobs", "delivery_changes", "epic_node_runs",
+            ["client_messages", "cron_jobs", "delivery_changes", "epic_node_checks", "epic_node_runs",
              "evidence_runs", "signal_attempts"])
         self.assertEqual(self.sql("SELECT count(*) FROM pg_constraint WHERE contype='f'"), ["0"])
 
