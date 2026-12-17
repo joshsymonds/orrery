@@ -44,6 +44,11 @@ func TestMemberWardenStep(t *testing.T) {
 	if !strings.Contains(start.Prompt, "123456") || !strings.Contains(start.Prompt, "req_X7V62L") || !start.ReadOnly {
 		t.Fatal("missing member request on read-only step")
 	}
+	for _, want := range []string{"caller stays asleep", "broker wakes you", "Do not ask the caller to resubmit"} {
+		if !strings.Contains(start.Prompt, want) {
+			t.Errorf("missing wait guidance %q", want)
+		}
+	}
 	if err := checkStepSchema(start.Schema); err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +67,25 @@ func TestMemberWardenStep(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("decision not delivered")
+	}
+}
+
+func TestMemberWardenDefersToBroker(t *testing.T) {
+	f := newFleetWardenTest(t, "")
+	lab := &memberLab{f.broker, make(chan []grants.MemberDecision, 1)}
+	f.warden.cfg.Broker = lab
+	f.wake(grants.FleetWakeMember)
+	id := <-f.steps.starts
+	const result = `{"status":"done","decisions":[{"offerId":"req_X7V62L","choice":"wait","place":0,"seconds":17,"reason":"busy"}]}`
+	f.steps.end(id, wardenDoneRow(result))
+	select {
+	case got := <-lab.got:
+		want := grants.MemberDecision{Token: "req_X7V62L", Choice: "wait", Seconds: 17, Reason: "busy"}
+		if len(got) != 1 || got[0] != want {
+			t.Fatalf("broker received %+v, want %+v", got, want)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("deferral did not reach broker")
 	}
 }
 
