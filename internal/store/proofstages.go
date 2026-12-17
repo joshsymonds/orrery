@@ -19,6 +19,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
+// ErrStageRegistrationConflict identifies a frozen registration slot.
+// Repeating the same registration cannot replace its existing identity.
+var ErrStageRegistrationConflict = fmt.Errorf("%w: proof registration already frozen or retired", proof.ErrStale)
+
 // stageLedger is private to the lifecycle transaction. The caller must verify
 // live actor, agreement, pin and task/node generation before registering or
 // using a composition. Public proofGraph.candidate never consults this ledger.
@@ -265,7 +269,7 @@ func (g *proofGraph) registerOwner(ctx context.Context) error {
 		return proofLookupError(err)
 	}
 	if exists {
-		return proof.ErrStale
+		return ErrStageRegistrationConflict
 	}
 	return (stageLedger{q: g.q, snapshot: owner.snapshot}).register(ctx, owner.key.Activation)
 }

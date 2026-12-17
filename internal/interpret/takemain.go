@@ -634,7 +634,7 @@ func (r *Runner) advanceTakeMain(ctx context.Context, epic store.ChangeRow, act 
 		return err
 	}
 	merge := act.Run.Revision
-	report, err := r.compositionProof(ctx, now, act, compositionTarget{stage: kindTakeMain, commit: merge})
+	report, err := r.takeMainProof(ctx, now, act, result.Base)
 	if err != nil || report.waiting {
 		return err
 	}
@@ -672,6 +672,29 @@ func (r *Runner) advanceTakeMain(ctx context.Context, epic store.ChangeRow, act 
 		return fmt.Errorf("end take main %s: %w", act.Path, err)
 	}
 	return nil
+}
+
+// A parallel task can finish evidence after this merge froze its inputs.
+// The same attempt cannot register the changed identity. Return the failed
+// merge to the planner only while both bases still show the original tip.
+// A branch already advanced before a restart still needs reconciliation.
+func (r *Runner) takeMainProof(
+	ctx context.Context, epic store.ChangeRow, act Action, base string,
+) (compositionReport, error) {
+	target := compositionTarget{stage: kindTakeMain, commit: act.Run.Revision}
+	report, err := r.compositionProof(ctx, epic, act, target)
+	if !errors.Is(err, store.ErrStageRegistrationConflict) || epic.StoredBase != base {
+		return report, err
+	}
+	tip, readErr := r.branchHead(ctx, epic)
+	if readErr != nil || tip != base || tip == target.commit {
+		return report, errors.Join(err, readErr)
+	}
+	return compositionReport{
+		failed: true,
+		text: fmt.Sprintf("Merge %s cannot register its current proof inputs against the frozen attempt. "+
+			"Review concurrent changes and evidence before requesting a fresh take_main.", target.commit),
+	}, nil
 }
 
 // takeMainHalt moves the branch of epic, as the store holds it now, from its stored base to merge, the merge of a take

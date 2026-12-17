@@ -2,6 +2,7 @@ package interpret
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -19,6 +21,7 @@ type compositionFixture struct {
 	epic              store.ChangeRow
 	spec              proof.ActivationSpec
 	key, prior        proof.StageKey
+	prepareErr        error
 	mode              string
 	batch             store.BatchEnd
 	syncEnd           store.TakeMainEnd
@@ -142,6 +145,9 @@ func (f *compositionFixture) PrepareStage(
 	spec proof.ActivationSpec,
 	b proof.StageBinding,
 ) (proof.StageKey, error) {
+	if f.prepareErr != nil {
+		return proof.StageKey{}, fmt.Errorf("register stage: %w", f.prepareErr)
+	}
 	a, err := proof.FreezeActivation(spec)
 	if err != nil {
 		return proof.StageKey{}, err
@@ -250,5 +256,39 @@ func TestProofIntegrationStages(t *testing.T) {
 			"application=run",
 		) || !strings.Contains(f.batch.Output, "published due after release") {
 		t.Fatalf("batch %+v", f.batch)
+	}
+}
+
+func TestTakeMainProofRegistration(t *testing.T) {
+	t.Parallel()
+	f, act := newComposition(t)
+	f.epic.Host = "origin"
+	r := New(Config{Store: f, ProofStages: f, Hosts: hostexec.Map{"origin": hostexec.NewLocal()}})
+	ctx := t.Context()
+	act.Run.Kind = kindTakeMain
+	act.Path, act.Run.Path = "M1/take_main", "M1/take_main"
+	f.prepareErr = proof.ErrStale
+	err := r.advanceTakeMain(ctx, f.epic, act, time.Time{})
+	if !errors.Is(err, proof.ErrStale) || f.syncEnd.Outcome != "" {
+		t.Fatalf("ordinary stale read closed the node: %v", err)
+	}
+	f.prepareErr = store.ErrStageRegistrationConflict
+	if err := r.advanceTakeMain(ctx, f.epic, act, time.Time{}); err != nil {
+		t.Fatalf("input drift left the same merge retrying: %v", err)
+	}
+	end := f.syncEnd
+	if end.Outcome != outcomeFailed || end.Merge != "" || end.Attempt != act.Run.Attempt || end.Path != act.Path {
+		t.Fatalf("unexpected merge outcome: %+v", end)
+	}
+	if end.Trigger == nil || !strings.Contains(end.Trigger.Cause, "proof") || end.Tell == "" {
+		t.Fatalf("missing planner handoff: %+v", end)
+	}
+	if got := nodeGit(t, f.epic.Repository, "rev-parse", nodeBranchName); got != f.epic.StoredBase {
+		t.Fatal("branch moved without proof")
+	}
+	f.syncEnd = store.TakeMainEnd{}
+	nodeGit(t, f.epic.Repository, "branch", "-f", nodeBranchName, act.Run.Revision)
+	if err := r.advanceTakeMain(ctx, f.epic, act, time.Time{}); err == nil || f.syncEnd.Outcome != "" {
+		t.Fatal("reported an unmoved branch after an interrupted advance")
 	}
 }

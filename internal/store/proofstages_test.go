@@ -158,6 +158,16 @@ func TestProofStageAuthority(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		changed := s
+		changed.InputDigest = "parallel task evidence completed"
+		if _, err := f.store.PrepareStage(ctx, auth, changed, b); !errors.Is(err, ErrStageRegistrationConflict) ||
+			!errors.Is(err, proof.ErrStale) {
+			t.Fatalf("changed inputs must report a frozen registration: %v", err)
+		}
+		replayed, err := f.store.PrepareStage(ctx, auth, s, b)
+		if err != nil || replayed != key {
+			t.Fatalf("original registration lost: %v", err)
+		}
 		record := f.node("declaration")
 		record.Payload = &v1.ProofRecord_Declaration_{
 			Declaration: &v1.ProofRecord_Declaration{
