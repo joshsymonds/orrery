@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -183,13 +182,14 @@ func TestMemberBrokerWiring(t *testing.T) {
 	if len(offers) != 1 || offers[0].Origin != "member" || offers[0].Expected.Cores() != 2 {
 		t.Fatalf("offers: %+v", offers)
 	}
-	if !strings.Contains(prompt, fmt.Sprintf(`"offerId":%q`, offers[0].Token)) {
-		t.Fatal("member offer ID missing from model input")
+	if !strings.Contains(prompt, "row 1 request=") || strings.Contains(prompt, offers[0].Token) {
+		t.Fatal("expected one indexed row without the private broker token")
 	}
-	steps.sub.Offer(store.StepRow{ID: wardenWiringStep, End: wardenWiringEnd, Result: fmt.Sprintf(
-		`{"status":"done","decisions":[{"offerId":%q,"choice":"approve","place":1,"reason":"available","seconds":0}]}`,
-		offers[0].Token,
-	)})
+	steps.sub.Offer(store.StepRow{
+		ID:     wardenWiringStep,
+		End:    wardenWiringEnd,
+		Result: `{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":1,"reason":"available","seconds":0}]}`,
+	})
 	select {
 	case <-granted:
 	case err := <-result:
