@@ -247,7 +247,7 @@ func (b *Broker) candidates(ctx context.Context, view rulingView, item *fleet.Wa
 				RouteID:     key,
 				DeviceIDs:   candidate.DeviceIDs,
 				Members:     members,
-				HolderID:    holderToken(snapshot, id, inventory.Version),
+				HolderID:    holderToken(snapshot, id, inventory, key),
 			}
 			checked := checkSelection(view, stream, inventory, place, "")
 			if len(checked.findings) > 0 {
@@ -262,8 +262,9 @@ func (b *Broker) candidates(ctx context.Context, view rulingView, item *fleet.Wa
 
 // This opaque selector also fences the per-occurrence private facts version;
 // neither the actual holder directory nor the private version goes on the board.
-func holderToken(snapshot, id, version string) string {
-	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q:%q:%q", snapshot, id, version)))
+func holderToken(snapshot, id string, inventory fleet.InventoryVersion, route string) string {
+	encoded := fmt.Appendf(nil, "%q:%q:%q:%q", snapshot, id, inventory.Version, inventory.Addresses[route])
+	return fmt.Sprintf("%x", sha256.Sum256(encoded))
 }
 
 // Enumerate alternatives, never pick the first available member.

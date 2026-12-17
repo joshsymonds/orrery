@@ -495,3 +495,29 @@ func checkRulingRelease(t *testing.T) {
 		rig.starts.Load(),
 	)
 }
+
+func TestRuledRemoteOnlyExcludesOrigin(t *testing.T) {
+	rig := newRulingRig(t)
+	req := rig.request("remote-check", 0)
+	req.Kind = KindStepGate
+	req.Host = testHost
+	req.RemoteOnly = true
+	req.Routes[0].Argv = []string{"runner"}
+	req.Routes[0].MachineEnv = "DEST"
+	rig.inventory.Addresses = map[string]string{"other": "worker.example"}
+	stream := rig.queue(t, req)
+	page := rig.board(t)
+	item := page.Waiting[0]
+	if len(item.Eligible) != 1 || item.Eligible[0].Placement.RouteID != "other" {
+		t.Fatalf("remote-only work offered %d routes, want just other", len(item.Eligible))
+	}
+	rig.apply(t, page, choose(t, page, "remote-check", "other"))
+	grant := stream.next(t).Grant
+	if grant.Placed.Address != "worker.example" || grant.Placed.Runner != "run" {
+		t.Fatalf("lost approved runner destination: %+v", grant.Placed)
+	}
+	rig.inventory.Addresses["other"] = "replacement.example"
+	if err := grant.Fleet.BeforeStart(t.Context()); !errors.Is(err, fleet.ErrStaleRuling) {
+		t.Fatalf("substituted destination: %v", err)
+	}
+}

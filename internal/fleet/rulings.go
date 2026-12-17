@@ -90,6 +90,8 @@ type FreshInventory func(context.Context, Binding, time.Time) (InventoryVersion,
 
 // InventoryVersion binds candidate routes to the same observed private facts.
 type InventoryVersion struct {
+	// Addresses holds private runner endpoints by route ID. Never expose these on the board.
+	Addresses map[string]string
 	Version   string
 	Inventory Inventory
 	Routes    map[string]Candidate

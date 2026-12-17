@@ -24,6 +24,7 @@ type selection struct {
 	charge    fleet.Allocation
 	exclusive fleet.Exclusive
 	host      string
+	address   string
 	route     Route
 }
 
@@ -89,12 +90,19 @@ func checkSelection(
 		return blockedSelection("route", "exact destination, origin and devices required")
 	}
 	local := proto.Equal(request.Origin, place.Destination)
+	if local && stream.req.RemoteOnly {
+		return blockedSelection("locality", "remote-only request")
+	}
 	if !local && request.OriginOnly {
 		return blockedSelection("locality", "origin-only request")
 	}
 	route, ok := executable(stream.req, candidate.Route, local)
 	if !ok {
 		return blockedSelection("route", "no unique executable route")
+	}
+	address := inventory.Addresses[place.RouteID]
+	if route.MachineEnv != "" && address == "" {
+		return blockedSelection("route", "missing runner destination")
 	}
 	candidate.Inventory = inventory.Inventory
 	for _, member := range place.Members {
@@ -115,6 +123,7 @@ func checkSelection(
 	return selection{
 		route:     route,
 		host:      sample.Host,
+		address:   address,
 		exclusive: candidate.Profile.Exclusive,
 		charge:    charge,
 		findings:  checked.Findings,
@@ -241,7 +250,7 @@ func (b *Broker) recheck(ctx context.Context, view rulingView, use fleet.Use, ba
 	if len(chosen.findings) > 0 {
 		return chosen
 	}
-	if use.Placement.HolderID != holderToken(use.Snapshot.ID, id, version.Version) {
+	if use.Placement.HolderID != holderToken(use.Snapshot.ID, id, version, use.Placement.RouteID) {
 		return blockedSelection("inventory", "private facts version changed")
 	}
 	for _, hold := range view.state.Holds {
@@ -666,7 +675,10 @@ func (b *Broker) deliverLocked(
 	checked selection,
 	row store.GrantRow,
 ) {
-	placed := Candidate{Machine: checked.host, Class: checked.eligible.Route.Class, Runner: checked.route.Runner}
+	placed := Candidate{
+		Machine: checked.host, Class: checked.eligible.Route.Class,
+		Runner: checked.route.Runner, Address: checked.address,
+	}
 	grant := &Grant{
 		ID:        row.ID,
 		Placed:    placed,
