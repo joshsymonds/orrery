@@ -288,7 +288,11 @@ func (r *Runner) inspectComposition(
 		if binding.Scope.Fresh {
 			bound.Fresh, bound.FreshnessID = true, key.Key()
 		}
+		finish := r.observeComposition(key, binding, obs)
 		prepared, prepareErr := r.proofStages.PrepareStage(ctx, bound, spec, binding)
+		if prepareErr != nil || prepared != key {
+			finish(false)
+		}
 		if gap, ok := errors.AsType[*enginehost.UnstartableMergeError](
 			prepareErr,
 		); ok && binding.Stage == kindTakeMain &&
@@ -311,11 +315,29 @@ func (r *Runner) inspectComposition(
 		}
 		rows, inspectErr := r.proofStages.InspectDelivery(ctx, bound, activation)
 		if inspectErr != nil {
+			finish(false)
 			return report, fmt.Errorf("inspect %s proof: %w", binding.Stage, inspectErr)
 		}
-		report.addStage(key, binding, obs, rows)
+		var stage compositionReport
+		stage.addStage(key, binding, obs, rows)
+		finish(!stage.failed && !stage.waiting)
+		report.text += stage.text
+		report.failed = report.failed || stage.failed
+		report.waiting = report.waiting || stage.waiting
 	}
 	return report, nil
+}
+
+type compositionObserver interface {
+	BeginCompositionCheck(proof.StageKey, proof.StageBinding) func(bool)
+}
+
+func (r *Runner) observeComposition(key proof.StageKey, b proof.StageBinding, obs []proof.Obligation) func(bool) {
+	observer, ok := r.proofStages.StageService.(compositionObserver)
+	if !ok || len(b.Checks) == 0 || !b.AllowsCheckObservers(obs) {
+		return func(bool) {}
+	}
+	return observer.BeginCompositionCheck(key, b)
 }
 
 func (report *compositionReport) addStage(

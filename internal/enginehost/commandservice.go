@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"time"
 
 	"connectrpc.com/connect"
@@ -60,7 +61,15 @@ func (s *commandService) RunCommand(
 	var err error
 	result := new(v1.RunCommandResponse)
 	estimate := req.Msg.GetEstimate()
-	if c, ok := s.runs.(*CommandRuns); ok && req.Header().Get(protocol.HeaderCommandWatch) != protocol.HeaderSession {
+	c, managed := s.runs.(*CommandRuns)
+	legacy := req.Header().Get(protocol.HeaderCommandWatch) != protocol.HeaderSession
+	reviewed := reviewedArgv(req.Msg.GetArgv())
+	if reviewed && (!managed || legacy || c.cfg.Store == nil) {
+		return nil, s.refuse()
+	}
+	if reviewed {
+		result, err = c.startCheck(ctx, req.Header(), req.Msg, false)
+	} else if managed && legacy {
 		result, err = c.submitCommand(ctx, caller, req.Msg, limit, false, true)
 	} else if runner, estimated := s.runs.(EstimatedStarter); estimated {
 		result, err = runner.StartEstimated(ctx, caller, req.Msg.GetArgv(), limit, req.Msg.GetDir(), estimate)
@@ -118,16 +127,22 @@ func (s *commandService) WatchCommand(
 	if s.runs == nil {
 		return s.refuse()
 	}
+	var checkAccess func() bool
 	if c, ok := s.runs.(*CommandRuns); ok {
-		if readErr := c.authorizeWatch(ctx, req.Header().Get(protocol.HeaderSession), req.Msg.GetId()); readErr != nil {
-			if errors.Is(readErr, ErrCommandNotFound) {
-				return commandRPCError(connect.CodeNotFound, readErr)
-			}
+		var readErr error
+		checkAccess, readErr = c.authorizeWatch(ctx, req.Header(), req.Msg.GetId())
+		if errors.Is(readErr, ErrCommandNotFound) {
+			return commandRPCError(connect.CodeNotFound, readErr)
+		}
+		if readErr != nil {
 			return commandRPCError(connect.CodeInternal, readErr)
 		}
 	}
 	from := CommandOffsets{Stdout: req.Msg.GetStdoutOffset(), Stderr: req.Msg.GetStderrOffset()}
 	err := s.runs.Watch(ctx, req.Msg.GetId(), from, func(ev CommandEvent) error {
+		if checkAccess != nil && !checkAccess() {
+			return ErrCommandNotFound
+		}
 		if pair := ev.Ended; pair != nil && pair.Feedback != nil &&
 			pair.Feedback.GetProvenance().GetSession() != req.Header().Get(protocol.HeaderSession) {
 			pair.Feedback = nil
@@ -245,18 +260,28 @@ func (c *CommandRuns) stopCaller(ctx context.Context, caller, id, reason string)
 
 // Old CLIs sent session identity on RunCommand but never on their stream.
 // Only those independent legacy requests support a headerless watch.
-func (c *CommandRuns) authorizeWatch(ctx context.Context, caller, id string) error {
-	if caller != "" {
-		_, err := ownCommand(ctx, c.cfg.Store, caller, id)
-		return err
+func (c *CommandRuns) authorizeWatch(ctx context.Context, h http.Header, id string) (func() bool, error) {
+	if caller := h.Get(protocol.HeaderSession); caller != "" {
+		run, err := ownCommand(ctx, c.cfg.Store, caller, id)
+		if err != nil {
+			return nil, err
+		}
+		if !reviewedRow(run) {
+			return func() bool { return true }, nil
+		}
+		allowed := func() bool { return c.authorizedCheck(ctx, h, run) }
+		if !allowed() {
+			return nil, ErrCommandNotFound
+		}
+		return allowed, nil
 	}
 	row, err := commandRunRow(id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	run, err := c.cfg.Store.CommandRunByID(ctx, row)
-	if err != nil || !run.LegacyWatch || run.Action != "" || run.Producer != 0 {
-		return ErrCommandNotFound
+	if err != nil || !run.LegacyWatch || run.Action != "" || run.Producer != 0 || reviewedRow(run) {
+		return nil, ErrCommandNotFound
 	}
-	return nil
+	return func() bool { return true }, nil
 }

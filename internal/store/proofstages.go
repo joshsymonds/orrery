@@ -496,9 +496,11 @@ func (g *proofGraph) writerGate(ctx context.Context, row sqlcgen.EpicTask, spec 
 
 // enterChecks persists the checks stage before the writer calls its task
 // gate. commitReturn advances LoopRound only after that gate finishes.
-// A restart can therefore see either side of the same return.
+// An explicit task-check during the writing turn uses that same next round.
+// The ordinary return still resolves and inspects its own exact activation.
 func writerGateRound(step sqlcgen.StepDetail, round int64) bool {
-	return round == step.LoopRound || (step.LoopStage == StepStageChecks && round == step.LoopRound+1)
+	early := step.LoopStage == StepStageTurn && !step.LoopHeld
+	return round == step.LoopRound || ((early || step.LoopStage == StepStageChecks) && round == step.LoopRound+1)
 }
 
 func validateWriterSource(step sqlcgen.StepDetail, spec proof.ActivationSpec) error {

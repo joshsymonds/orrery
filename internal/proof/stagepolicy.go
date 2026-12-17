@@ -184,3 +184,22 @@ func (binding StageBinding) checkPhase(decl Declaration, phase string) error {
 	}
 	return nil
 }
+
+// AllowsCheckObservers rejects a summary that would substitute for a
+// mandatory new sample. This grants neither access nor evidence.
+func (binding StageBinding) AllowsCheckObservers(obs []Obligation) bool {
+	if binding.Scope.Fresh || binding.Scope.Always || binding.Scope.AfterRelease {
+		return false
+	}
+	for _, ob := range obs {
+		if !ob.Scope.Fresh && !ob.Scope.Always {
+			continue
+		}
+		for _, phase := range ob.Scope.Phases {
+			if slices.Contains(binding.Scope.Phases, phase) {
+				return false
+			}
+		}
+	}
+	return true
+}

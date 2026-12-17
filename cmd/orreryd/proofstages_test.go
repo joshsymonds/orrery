@@ -1164,6 +1164,15 @@ func TestUpgradeWriterGateResolution(t *testing.T) {
 // Keep the real reviewed declaration and bind one writer obligation for the
 // scripted verifier. The earlier baseline was refused before send_back.
 func TestProductionWriterGateReadoption(t *testing.T) {
+	testWriterProofReturn(t, false)
+}
+
+func TestProductionEarlyWriterGate(t *testing.T) {
+	testWriterProofReturn(t, true)
+}
+
+func testWriterProofReturn(t *testing.T, early bool) {
+	t.Helper()
 	b := missingBaseline(t, baselineSetup{moveBase: true, writerPolicy: `version = 1
 [[bindings]]
 stage = "task-baseline"
@@ -1206,10 +1215,42 @@ scope = {required=true, phases=["check", "check-changed", "shared-input", "green
 		GateSource: "task-proof-v1:" + string(data),
 	}
 	loop := store.StepLoop{ID: gate.Step, Stage: store.StepStageChecks, StageFrom: routingNow()}
+	if early {
+		loop.Stage = store.StepStageTurn
+	}
 	if err = b.st.ApplyEngine(ctx, []store.EngineOp{step, loop}, routingNow()); err != nil {
 		t.Fatal(err)
 	}
 	gate.Candidate, gate.Round = head, 1
+	if early {
+		b.driver.Runs.Services.Executor = b.activationPlacement
+		b.driver.Runs.Services.Application = enginehost.ProofApplicability{
+			Store:    b.st,
+			Resolver: b.activationPlacement,
+			Model:    b.activationPlacement,
+		}
+		current, resolveErr := b.ResolveTaskProof(ctx, gate)
+		if resolveErr != nil {
+			t.Fatal(resolveErr)
+		}
+		earlyKey, gateErr := b.build.stages.RequireTaskProof(ctx, gate, current)
+		if gateErr != nil || earlyKey == "" || b.launches != 2 || current.Exclusive {
+			t.Fatal("early gate", gateErr)
+		}
+		before := b.launches
+		row := readoptWriter(t, b.host.steps, gate.Step, head)
+		if !enginehost.TaskGateProved(row, head) || b.launches != before ||
+			!strings.Contains(row.Checks[len(row.Checks)-1].Detail, earlyKey) {
+			t.Fatalf(
+				"return failed to reuse %s: before %d after %d, checks %+v",
+				earlyKey,
+				before,
+				b.launches,
+				row.Checks,
+			)
+		}
+		return
+	}
 	beforeRestart, interrupt := context.WithCancel(ctx)
 	defer interrupt()
 	services := &b.driver.Runs.Services

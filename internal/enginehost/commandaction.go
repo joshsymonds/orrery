@@ -12,8 +12,6 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -46,48 +44,6 @@ func (d sealedCommand) matches(run store.CommandRun) bool {
 }
 
 func sealedDigest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
-
-func sealedInput(name, value string) []*v1.ProofRecord_Input {
-	return []*v1.ProofRecord_Input{{Name: name, Identity: value, Sha256: sealedDigest([]byte(value)),
-		State: v1.ProofRecord_OUTCOME_SUCCEEDED, Provenance: "controller audited Nix store closure"}}
-}
-
-// The manifest is the same physical input representation used by proof.
-// There is no proof consumer, claim or verdict for a command subscription.
-func (d sealedCommand) manifest() (*v1.ProofRecord_Manifest, error) {
-	data, err := json.Marshal(d)
-	if err != nil {
-		return nil, fmt.Errorf("encode sealed declaration: %w", err)
-	}
-	pin := sealedDigest(data)
-	m := &v1.ProofRecord_Manifest{
-		Recipe:            d.Effects,
-		Argv:              d.Argv,
-		Directory:         d.Argv[3],
-		Tree:              d.Argv[3],
-		DeclarationSha256: pin,
-		Coverage: &v1.ProofRecord_Coverage{
-			Kind:    "command-streams",
-			Basis:   pin,
-			Members: []string{commandStdout, commandStderr, "exit"},
-		},
-		Sources:        sealedInput("store-tree", d.Argv[3]),
-		SelectionBases: sealedInput("comparison", "none"),
-		Dependencies:   sealedInput("closure", d.Argv[4]),
-		Toolchain:      sealedInput("env", d.Argv[0]),
-		Config:         sealedInput("policy", pin),
-		Environment:    sealedInput("env", "empty"),
-		External:       sealedInput("external", "none"),
-	}
-	if len(proof.InputGaps(m)) != 0 {
-		return nil, proof.ErrUnavailable
-	}
-	m.Digest, err = proof.ManifestDigest(m)
-	if err != nil {
-		return nil, fmt.Errorf("digest command: %w", err)
-	}
-	return m, nil
-}
 
 // Keep the full canonical bytes beside the digest. Host and directory are
 // the local permission boundary, even when the command changes directory.
@@ -125,21 +81,17 @@ func (c *CommandRuns) commandAction(ctx context.Context, r store.CommandRun) (st
 }
 
 func (d sealedCommand) actionKey(r store.CommandRun, epic string) (string, error) {
-	m, err := d.manifest()
+	body, err := json.Marshal(d)
 	if err != nil {
-		return "", fmt.Errorf("command manifest: %w", err)
+		return "", fmt.Errorf("encode command declaration: %w", err)
 	}
 	enc := proto.MarshalOptions{Deterministic: true}
-	body, err := enc.Marshal(m)
-	if err != nil {
-		return "", fmt.Errorf("encode command manifest: %w", err)
-	}
 	estimate, err := enc.Marshal(r.Signal.GetSubmitted())
 	if err != nil {
 		return "", fmt.Errorf("encode command estimate: %w", err)
 	}
 	scope, err := json.Marshal(
-		[]any{"command-v1", body, r.Host, r.Repository, r.Dir, r.Argv, int64(r.Limit), epic, estimate},
+		[]any{"command-v2", sealedDigest(body), r.Host, r.Repository, r.Dir, r.Argv, int64(r.Limit), epic, estimate},
 	)
 	if err != nil {
 		return "", fmt.Errorf("encode command scope: %w", err)

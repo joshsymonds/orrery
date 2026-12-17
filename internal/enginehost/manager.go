@@ -3187,6 +3187,8 @@ const commandHint = "When permitted, use the shell for quick inspection. For bui
 	"use command_start once with absolute dir, argv and limit in seconds. Estimate cores, memory, gpus and vram when known, omit unknowns. " +
 	"Continue independent work until command_end. If blocked, call command_wait with the id. Read command_result for output. " +
 	"A wait timeout leaves the job running. Never poll or resubmit. For shell pipelines or streaming use orrery command run --limit S -- COMMAND ARGS... instead. " +
+	"For your assigned reviewed return gate on clean HEAD, use command_start with argv [\"orrery\",\"task-check\",CHANGE,GATE,FULL_SHA] and no estimates. " +
+	"Use check instead of task-check only to observe an active merge gate on its exact commit. " +
 	"Never bypass a refusal, submit recursively or submit from a Warden decision."
 
 func (sp spawnSpec) launchSpec(id, dir string) holderhost.Spec {

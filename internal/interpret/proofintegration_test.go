@@ -455,3 +455,46 @@ func TestTakeMainUnstartableProof(t *testing.T) {
 		t.Fatal("branch moved without proof")
 	}
 }
+
+type observedComposition struct {
+	*compositionFixture
+	passed []bool
+}
+
+func (f *observedComposition) BeginCompositionCheck(_ proof.StageKey, _ proof.StageBinding) func(bool) {
+	return func(ok bool) { f.passed = append(f.passed, ok) }
+}
+
+func TestCompositionCheckResult(t *testing.T) {
+	t.Parallel()
+	f, a := newComposition(t)
+	observer := &observedComposition{compositionFixture: f}
+	r := New(Config{Store: f, ProofStages: observer})
+	binding := proof.StageBinding{
+		Stage:  "take_main",
+		Checks: []proof.BoundCheck{{Name: "check", Phase: "check"}},
+		Scope:  proof.Scope{Required: true, Phases: []string{"check"}},
+	}
+	spec := proof.ActivationSpec{
+		Node:      "compose",
+		Actor:     "director",
+		Change:    runEpic,
+		Candidate: a.Run.Revision,
+		Authority: "pin",
+	}
+	for _, mode := range []string{"", "stale"} {
+		f.mode = mode
+		report, err := r.inspectComposition(
+			t.Context(),
+			spec,
+			[]proof.StageBinding{binding},
+			f.epic.ProofPin.Effective.Obligations,
+		)
+		if err != nil || report.failed != (mode == "stale") {
+			t.Fatalf("%s: %+v %v", mode, report, err)
+		}
+	}
+	if len(observer.passed) != 2 || !observer.passed[0] || observer.passed[1] {
+		t.Fatalf("observed decisions: %v", observer.passed)
+	}
+}

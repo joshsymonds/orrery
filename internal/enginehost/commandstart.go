@@ -89,6 +89,9 @@ func (c *CommandRuns) submitCommand(
 	if dirRefusal := requireDirOn(ctx, hostName, host, dir); dirRefusal != nil {
 		return nil, dirRefusal
 	}
+	if reviewedArgv(argv) {
+		return nil, fmt.Errorf("%w: reviewed checks require an authenticated session", ErrCommandRefused)
+	}
 	if poolRefusal := requireGatePool(ctx, hostName, host, dir, c.cfg.Environ); poolRefusal != nil {
 		return nil, poolRefusal
 	}

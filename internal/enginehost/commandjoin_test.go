@@ -406,3 +406,40 @@ func TestCommandJoinDemandWake(t *testing.T) {
 		t.Fatal(open, err)
 	}
 }
+
+func TestCommandDeclarationKey(t *testing.T) {
+	t.Parallel()
+	f, argv := joinFixture(t)
+	d := sealedCommand{Host: commandStartHost, Directory: f.dir, Argv: argv, Effects: "pure-streams-v1"}
+	raw, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := store.CommandRun{Host: d.Host, Dir: d.Directory, Argv: argv, Limit: time.Minute}
+	a, err := d.actionKey(r, "one")
+	if err != nil || !strings.Contains(a, sealedDigest(raw)) || strings.Contains(a, "OUTCOME_SUCCEEDED") {
+		t.Fatalf("expected declaration digest, got %q %v", a, err)
+	}
+	r.Limit++
+	b, err := d.actionKey(r, "one")
+	if err != nil || a == b {
+		t.Fatal("different limits shared", err)
+	}
+}
+
+func TestCommandCheckCannotFallBack(t *testing.T) {
+	t.Parallel()
+	f, _ := joinFixture(t)
+	for _, name := range []string{"check", "task-check"} {
+		_, err := f.runs.Start(
+			t.Context(),
+			commandStartStep,
+			[]string{"orrery", name, "unknown", "check", strings.Repeat("a", 40)},
+			time.Minute,
+			f.dir,
+		)
+		if err == nil {
+			t.Fatal("unbound reviewed request dispatched as a shell command")
+		}
+	}
+}
