@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -461,6 +462,162 @@ func (h *installedHome) fixed(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.services.Keeper = keeper
+}
+
+const (
+	relayAddress = "127.0.0.2:7443"
+	relaySSHHost = "lab.invalid"
+)
+
+// relayWorker is the scoped fixed worker lab as the relay registers it. Its site carries the remote route the installed
+// policy gives it (protected address and SSH target, Node set, Local clear), and its registration retains that route. Its
+// live reading is the local FixedEquipment reading of the same worker: Address is the worker's name and Local is set. mutate
+// may change the local reading to model a substituted measurement.
+func (h *installedHome) relayWorker(t *testing.T, mutate func(*fleetinstall.ServicePeer)) (FixedService, PolicyEndpoint) {
+	t.Helper()
+	ep := h.Installed.Endpoints[1]
+	name := ep.Host.Name
+	identity := fleetinstall.ServiceIdentity{Principal: "worker", Protocol: fleetinstall.FixedOwner, Revision: "release"}
+	local := fleetinstall.ServicePeer{
+		ServiceIdentity: identity,
+		Name:            name,
+		Address:         name,
+		Node:            true,
+		Local:           true,
+		Worker:          true,
+		Incarnation:     ep.Host.Machine.Incarnation,
+	}
+	if mutate != nil {
+		mutate(&local)
+	}
+	reader := fleetinstall.ServiceReader{Root: t.TempDir(), Controller: "control", Now: h.Now,
+		Deployment: func(string) (fleetinstall.Deployment, error) {
+			return fleetinstall.Deployment{
+				Scoped:   true,
+				Expected: local,
+				Eligible: true,
+				Tools:    ep.Tools,
+				Pins:     h.pins,
+				MaxAge:   ep.MaxAge,
+			}, nil
+		},
+		Authenticate: func() (fleetinstall.ServicePeer, bool) { return local, true },
+		ServiceRead: func(context.Context, hostexec.CommandCall) ([]byte, error) {
+			return fmt.Appendf(
+				nil,
+				`{"machine":"lab","boot":"boot-lab","sample":"service","observed":%d}`,
+				h.At.UnixNano(),
+			), nil
+		},
+		Observe: h.Worker.Command,
+		Runtime: func(context.Context) (fleet.ExecutionPins, error) { return h.pins, nil }}
+	if err := os.Chmod(reader.Root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	measured, _, err := reader.Endpoint(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Worker.Binding = measured.Host.Snapshot()
+	h.Worker.Status.Authority = measured.Host.Snapshot()
+	remote := fleetinventory.Endpoint{
+		Host:    measured.Host,
+		Address: relayAddress,
+		SSHHost: relaySSHHost,
+		Node:    true,
+		MaxAge:  ep.MaxAge,
+		Tools:   ep.Tools,
+		Helper:  h.pins.Helper,
+		Channel: h.Worker,
+	}
+	binding := fleetinstall.FixedBinding{
+		Worker: measured.Host.Snapshot(),
+		Owner:  identity,
+		Journal: fleetinstall.ServiceIdentity{
+			Principal: "control",
+			Protocol:  fleetinstall.FixedJournal,
+			Revision:  "release",
+		},
+		Controller: fleet.Authority{
+			Name:       "control",
+			Mapping:    "private",
+			Controller: true,
+			BootID:     "boot",
+			Machine:    &fv.FleetMachine{MachineId: "control", Incarnation: "service"},
+		},
+	}
+	service := FixedService{
+		Reader: reader,
+		Peer: hostrelay.FixedPeer{
+			Binding: binding,
+			Current: func(context.Context) (fleetinstall.FixedBinding, error) { return binding, nil },
+		},
+		Route: &ServiceRoute{Address: relayAddress, SSHHost: relaySSHHost, Node: true},
+	}
+	return service, PolicyEndpoint{Route: fleetinstall.RouteBinding{Endpoint: remote, Pins: h.pins}}
+}
+
+// TestFleetR9_RelayRouteBinding binds a scoped registered worker whose installed route is remote while its live reading is the
+// local FixedEquipment reading. Only the route retained at registration, with the same identity, owner, peer, pins, node and
+// canonical local reading, binds, and the measured endpoint keeps that remote route. Every other change refuses.
+func TestFleetR9_RelayRouteBinding(t *testing.T) {
+	t.Run("retained route binds and keeps the remote route", func(t *testing.T) {
+		h := newInstalledHome(t)
+		service, site := h.relayWorker(t, nil)
+		if err := service.bind(t.Context(), &site); err != nil {
+			t.Fatalf("bind refused the retained route: %v", err)
+		}
+		ep := site.Route.Endpoint
+		if ep.Address != relayAddress || ep.SSHHost != relaySSHHost || ep.Local || !ep.Node || ep.Host.Name != "lab" {
+			t.Fatalf("measured endpoint address=%q ssh=%q local=%v node=%v name=%q; want the remote route %q %q",
+				ep.Address, ep.SSHHost, ep.Local, ep.Node, ep.Host.Name, relayAddress, relaySSHHost)
+		}
+	})
+	refused := []struct {
+		name   string
+		local  func(*fleetinstall.ServicePeer)
+		change func(*FixedService, *PolicyEndpoint)
+	}{
+		{name: "changed address", change: func(_ *FixedService, s *PolicyEndpoint) {
+			s.Route.Endpoint.Address = "127.0.0.3:7443"
+		}},
+		{name: "changed SSH host", change: func(_ *FixedService, s *PolicyEndpoint) {
+			s.Route.Endpoint.SSHHost = "other.invalid"
+		}},
+		{name: "local substitution of the site route", change: func(_ *FixedService, s *PolicyEndpoint) {
+			s.Route.Endpoint.Address, s.Route.Endpoint.SSHHost, s.Route.Endpoint.Local = "lab", "", true
+		}},
+		{name: "reading names the remote address", local: func(p *fleetinstall.ServicePeer) {
+			p.Address = relayAddress
+		}},
+		{name: "reading identity changed", local: func(p *fleetinstall.ServicePeer) {
+			p.Principal = "impostor"
+		}},
+		{name: "owner changed", change: func(f *FixedService, _ *PolicyEndpoint) {
+			f.Peer.Binding.Owner.Principal = "impostor"
+		}},
+		{name: "node changed", change: func(_ *FixedService, s *PolicyEndpoint) {
+			s.Route.Endpoint.Node = false
+		}},
+		{name: "pins changed", change: func(_ *FixedService, s *PolicyEndpoint) {
+			s.Route.Pins = fleet.ExecutionPins{}
+		}},
+		{name: "no retained route", change: func(f *FixedService, _ *PolicyEndpoint) {
+			f.Route = nil
+		}},
+	}
+	for _, tc := range refused {
+		t.Run("refuses "+tc.name, func(t *testing.T) {
+			h := newInstalledHome(t)
+			service, site := h.relayWorker(t, tc.local)
+			if tc.change != nil {
+				tc.change(&service, &site)
+			}
+			if err := service.bind(t.Context(), &site); !errors.Is(err, fleet.ErrStaleRuling) {
+				t.Fatalf("bind %s: err=%v, want the stale refusal", tc.name, err)
+			}
+		})
+	}
 }
 
 func TestFleetR9_InstalledAuthority(t *testing.T) {

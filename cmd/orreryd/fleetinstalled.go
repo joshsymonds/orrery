@@ -213,6 +213,14 @@ func (s InstalledServices) executorConfig(
 type FixedService struct {
 	Peer   hostrelay.FixedPeer
 	Reader fleetinstall.ServiceReader
+	// Route is the protected remote route retained at registration for a scoped registered worker. Nil for any other service.
+	Route *ServiceRoute
+}
+
+// ServiceRoute is the remote route (address, SSH target, node and local) that installed policy gave a scoped registered worker.
+type ServiceRoute struct {
+	Address, SSHHost string
+	Node, Local      bool
 }
 
 func (s InstalledServices) topology(ctx context.Context, id string) ([]fleetinventory.Path, []PolicyEndpoint, error) {
@@ -261,9 +269,11 @@ func (s FixedService) bind(ctx context.Context, site *PolicyEndpoint) error {
 	ep := site.Route.Endpoint
 	measured, owner, err := s.Reader.Endpoint(ctx, ep.Host.Name)
 	if err != nil || owner != expected.Owner || !fleetinventory.SameBinding(measured.Host, ep.Host) ||
-		measured.Address != ep.Address || measured.SSHHost != ep.SSHHost || measured.Local != ep.Local || measured.Node != ep.Node ||
-		!proto.Equal(measured.Helper, site.Route.Pins.Helper) {
+		measured.Node != ep.Node || !proto.Equal(measured.Helper, site.Route.Pins.Helper) {
 		return fleet.ErrStaleRuling
+	}
+	if err = s.locate(&measured, ep); err != nil {
+		return err
 	}
 	peer, ok := ep.Channel.Peer()
 	if !ok || !fleetinventory.SameBinding(peer, measured.Host) {
@@ -278,6 +288,30 @@ func (s FixedService) bind(ctx context.Context, site *PolicyEndpoint) error {
 		return live.ServiceIdentity, ok && live.Name == ep.Host.Name && live.ServiceIdentity == expected.Owner
 	}
 	return nil
+}
+
+// locate reconciles the measured endpoint with the site's route. A service without a retained route must measure exactly the
+// route it was given. A scoped registered worker is measured by its local FixedEquipment reading, so its endpoint takes the
+// remote route only when the site carries the route retained at registration and the reading is that worker's own local
+// equipment. A reading that names any other address, or a site that drifts to a local route, refuses.
+func (s FixedService) locate(measured *fleetinventory.Endpoint, ep fleetinventory.Endpoint) error {
+	if s.Route == nil {
+		if measured.Address != ep.Address || measured.SSHHost != ep.SSHHost || measured.Local != ep.Local {
+			return fleet.ErrStaleRuling
+		}
+		return nil
+	}
+	if !s.Route.matches(ep) || !measured.Local || measured.SSHHost != "" || measured.Address != ep.Host.Name {
+		return fleet.ErrStaleRuling
+	}
+	measured.Address, measured.SSHHost, measured.Local = ep.Address, ep.SSHHost, ep.Local
+	return nil
+}
+
+// matches reports whether the site's endpoint is exactly the route retained at registration, and that route is remote.
+func (r *ServiceRoute) matches(ep fleetinventory.Endpoint) bool {
+	return r != nil && !ep.Local && ep.SSHHost != "" && r.Address == ep.Address && r.SSHHost == ep.SSHHost &&
+		r.Node == ep.Node && r.Local == ep.Local
 }
 
 func sameExecutionPins(a, b fleet.ExecutionPins) bool {

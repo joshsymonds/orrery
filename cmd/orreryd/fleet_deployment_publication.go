@@ -618,9 +618,26 @@ func (p *productionReaders) fixedClient(
 				}
 				return status.Installed, nil
 			}}
-		return FixedService{Peer: peer, Reader: reader}, nil
+		service := FixedService{Peer: peer, Reader: reader}
+		if site.Measurement.Scoped {
+			route, routeErr := p.registeredRoute(site.Endpoint)
+			if routeErr != nil {
+				return FixedService{}, routeErr
+			}
+			service.Route = route
+		}
+		return service, nil
 	}
 	return FixedService{}, fleetinstall.ErrApprovalAbsent
+}
+
+// registeredRoute retains a scoped worker's remote route from the installed policy when it registers. The route is validated
+// against this controller's hosts configuration, and it must be remote: an unconfigured or local site refuses registration.
+func (p *productionReaders) registeredRoute(ep fleetinventory.Endpoint) (*ServiceRoute, error) {
+	if !p.configured(ep) || ep.Local || ep.SSHHost == "" || !ep.Node {
+		return nil, fleetinstall.ErrApprovalPeer
+	}
+	return &ServiceRoute{Address: ep.Address, SSHHost: ep.SSHHost, Node: ep.Node, Local: ep.Local}, nil
 }
 
 // peerDiscovery is one peer's private answer. A probe writes nothing shared;
