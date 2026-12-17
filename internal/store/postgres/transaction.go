@@ -49,13 +49,29 @@ func (c Config) OpenPool(ctx context.Context) (*sql.DB, error) {
 		"search_path":        "public",
 		"synchronous_commit": "on",
 	}
-	pool := stdlib.OpenDB(*cfg)
+	pool := stdlib.OpenDB(*cfg, stdlib.OptionAfterConnect(checkDurability))
 	pool.SetMaxOpenConns(c.Connections)
 	pool.SetMaxIdleConns(c.Connections)
 	if err = pool.PingContext(ctx); err != nil {
 		return nil, errors.Join(fmt.Errorf("connect to controller database: %w", err), pool.Close())
 	}
 	return pool, nil
+}
+
+// Recheck every physical connection, including replacements after a restart.
+func checkDurability(ctx context.Context, conn *pgx.Conn) error {
+	const query = `SELECT current_setting('fsync') = 'on'
+		AND current_setting('full_page_writes') = 'on'
+		AND current_setting('synchronous_commit') = 'on'`
+	var durable bool
+	if err := conn.QueryRow(ctx, query).Scan(&durable); err != nil {
+		return errors.Join(fmt.Errorf("check PostgreSQL durability: %w", err), conn.Close(ctx))
+	}
+	if !durable {
+		err := fmt.Errorf("%w: require fsync, full_page_writes and synchronous_commit", ErrConfig)
+		return errors.Join(err, conn.Close(ctx))
+	}
+	return nil
 }
 
 // Changes names the listeners to wake once Write has returned successfully.

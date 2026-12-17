@@ -24,9 +24,9 @@ class Refused(Exception):
 
 
 def snapshot_hash(path):
-    for suffix in ("-wal", "-journal"):
+    for suffix in ("-wal", "-journal", "-shm"):
         if Path(str(path) + suffix).exists():
-            raise Refused("staged copy has a WAL or journal, consolidate the backup first")
+            raise Refused("staged copy has a WAL, journal or shared-memory sidecar, consolidate the backup first")
     with path.open("rb") as snapshot:
         return file_digest(snapshot, "sha256").hexdigest()
 
@@ -66,7 +66,52 @@ def layout(ref, table):
     return columns, ", ".join(names), "ORDER BY " + ", ".join(keys or names)
 
 
+def target_schema(pg):
+    """Hash definitions, never installation-specific object IDs or owners.
+
+    Record the schema immediately after the reviewed DDL has run. A restored
+    target must still have the same constraints, cursor defaults, indexes and
+    change capture machinery before it can be handed to the controller.
+    """
+    rows = pg.execute("""
+        WITH objects AS (
+            SELECT c.oid, n.nspname || '.' || c.relname AS name, c.relkind
+            FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname IN ('public','orrery_internal')
+              AND NOT (n.nspname='orrery_internal' AND c.relname='import_seal') AND c.relkind IN ('r','v')
+        ), definitions AS (
+            SELECT 'column' AS kind, o.name, a.attname AS member,
+                json_build_array(a.attnum,format_type(a.atttypid,a.atttypmod),a.attnotnull,
+                    pg_get_expr(d.adbin,d.adrelid),c.collname)::text AS body
+            FROM objects o JOIN pg_attribute a ON a.attrelid=o.oid
+            LEFT JOIN pg_attrdef d ON d.adrelid=o.oid AND d.adnum=a.attnum
+            LEFT JOIN pg_collation c ON c.oid=a.attcollation
+            WHERE a.attnum>0 AND NOT a.attisdropped
+            UNION ALL
+            SELECT 'view',name,'',pg_get_viewdef(oid) FROM objects WHERE relkind='v'
+            UNION ALL
+            SELECT 'constraint',o.name,k.conname,pg_get_constraintdef(k.oid)
+            FROM objects o JOIN pg_constraint k ON k.conrelid=o.oid
+            UNION ALL
+            SELECT 'index',o.name,'',json_build_array(i.indisvalid,i.indisready,
+                pg_get_indexdef(i.indexrelid))::text
+            FROM objects o JOIN pg_index i ON i.indrelid=o.oid
+            UNION ALL
+            SELECT 'trigger',o.name,t.tgname,json_build_array(t.tgenabled,pg_get_triggerdef(t.oid))::text
+            FROM objects o JOIN pg_trigger t ON t.tgrelid=o.oid WHERE NOT t.tgisinternal
+            UNION ALL
+            SELECT 'function',n.nspname,p.proname,pg_get_functiondef(p.oid)
+            FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+            WHERE n.nspname IN ('public','orrery_internal') AND p.prokind IN ('f','p')
+        )
+        SELECT kind,name,member,body FROM definitions ORDER BY 1,2,3,4
+    """)
+    return digest(rows)[1]
+
+
 def verify_contents(pg, ref, report):
+    if report.get("target_schema") != target_schema(pg):
+        raise Refused("target schema differs from the import seal")
     expected = {row[0] for row in ref.execute("""
         SELECT name FROM sqlite_schema WHERE type='table'
         AND name NOT GLOB 'sqlite_*' AND name <> 'goose_db_version'""")}
@@ -93,6 +138,7 @@ def verify_contents(pg, ref, report):
 def verify(pg):
     with pg.transaction(), closing(sqlite3.connect(":memory:")) as ref:
         pg.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        pg.execute("SET LOCAL search_path = public")
         ref.executescript(SCHEMA.read_text())
         if pg.execute("SELECT to_regclass('orrery_internal.import_seal')").fetchone()[0] is None:
             raise Refused("no import seal")
@@ -155,6 +201,7 @@ def import_snapshot(path, pg):
                 cur.executemany("INSERT INTO orrery_internal.stream_heads VALUES (%s,%s)",
                                 [(key, report["tables"][key]["high"]) for key in sorted(GENERATED | ORDINALS)])
             pg.execute(BASELINE.with_name("changes.sql").read_text())
+            report["target_schema"] = target_schema(pg)
             verify_contents(pg, ref, report)
         if before != snapshot_hash(path):
             raise Refused("snapshot changed during import")

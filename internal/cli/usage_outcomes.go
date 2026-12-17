@@ -284,7 +284,9 @@ type outcomeOwner struct {
 	step outcomeStep
 }
 
-func readOutcomeCosts(ctx context.Context, tx, requests *sql.Tx, epic string, selected map[outcomeKey]*outcomeRow) error {
+func readOutcomeCosts(
+	ctx context.Context, tx, requests *sql.Tx, epic string, selected map[outcomeKey]*outcomeRow,
+) error {
 	var owners []outcomeOwner
 	sessions := make([]string, 0)
 	err := scanUsage(ctx, tx, outcomeOwners, epic, func(rows *sql.Rows) error {

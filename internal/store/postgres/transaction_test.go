@@ -18,7 +18,7 @@ import (
 // environment. Use a short socket directory even in long gate worktrees.
 func cluster(t *testing.T, settings string) string {
 	t.Helper()
-	if len(os.TempDir())+len(t.Name())+len("/XXXXXXXXXX/001/.s.PGSQL.5432") >= 104 {
+	if len(os.Getenv("TMPDIR"))+len(t.Name())+len("/XXXXXXXXXX/001/.s.PGSQL.5432") >= 104 {
 		t.Setenv("TMPDIR", "/tmp")
 	}
 	root := t.TempDir()

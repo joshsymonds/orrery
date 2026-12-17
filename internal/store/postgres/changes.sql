@@ -56,7 +56,9 @@ BEGIN
         PERFORM pg_advisory_xact_lock(3);
     END IF;
     IF to_regclass('pg_temp.orrery_pending') IS NULL THEN
-        CREATE TEMP TABLE orrery_pending (active BOOLEAN PRIMARY KEY);
+        -- A regular DELETE alone leaves dead tuples behind on a busy backend.
+        -- PostgreSQL fires the deferred check before truncating this table.
+        CREATE TEMP TABLE orrery_pending (active BOOLEAN PRIMARY KEY) ON COMMIT DELETE ROWS;
         CREATE CONSTRAINT TRIGGER check_store_write AFTER INSERT ON pg_temp.orrery_pending
             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
             EXECUTE FUNCTION orrery_internal.require_finish();
@@ -172,7 +174,7 @@ BEGIN
     IF current_setting('orrery.writing', true) IS DISTINCT FROM 'on' THEN
         RAISE EXCEPTION 'no active store write';
     END IF;
-    -- No feed changes means no temporary relations and no revision queries.
+    -- Skip the change table and revision queries when only the marker was written.
     IF current_setting('orrery.changed') = 'none' THEN
         RETURN '{"epics":[],"sessions":[],"seq":0}'::jsonb;
     END IF;
