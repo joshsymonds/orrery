@@ -217,7 +217,7 @@ func (d MemberDecision) Valid(n int) bool {
 		return false
 	}
 	switch d.Choice {
-	case "approve", memberFast, memberRequired, "pack":
+	case "approve", memberFast, memberRequired, memberPack:
 		return d.Place > 0 && d.Place <= n && d.Seconds == 0
 	case memberAfter:
 		return d.Place > 0 && d.Place <= n && d.Seconds > 0 && int64(d.Seconds) <= int64((1<<63-1)/time.Second)
@@ -293,9 +293,9 @@ func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) 
 		r := &e.review
 		r.token = ""
 		switch d.Choice {
-		case "approve", memberFast, memberRequired, "pack":
+		case "approve", memberFast, memberRequired, memberPack:
 			r.approved = d.Place
-			r.pack = d.Choice == memberFast || d.Choice == "pack"
+			r.pack = d.Choice == memberFast || d.Choice == memberPack
 		case "deny":
 			b.failLocked(ctx, e, fmt.Errorf("%w: %w: %s", ErrRefused, ErrMemberDenied, d.Reason))
 		case "wait", memberAfter:
@@ -390,6 +390,7 @@ func (b *Broker) memberReleasedLocked(g *Grant) {
 }
 
 const memberRequired = "local_required"
+const memberPack = "pack"
 const memberFast = "local_fast"
 const memberAfter = "after_release"
 
