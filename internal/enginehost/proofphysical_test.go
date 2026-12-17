@@ -688,3 +688,100 @@ func TestProofPhysicalConcurrentCleanup(t *testing.T) {
 		}
 	})
 }
+
+// A previous removal can have succeeded on the host before its reply was lost.
+// Git then refuses the missing worktree. Only Lstat can confirm its absence.
+type removalHost struct {
+	*clearHost
+	delay                        time.Duration
+	absent                       bool
+	gitCalls, lookups, exchanges int
+}
+
+func (h *removalHost) ack(ctx context.Context) error {
+	timer := time.NewTimer(h.delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func (h *removalHost) Git(ctx context.Context, _ hostexec.GitCall) ([]byte, error) {
+	h.gitCalls++
+	if err := h.ack(ctx); err != nil {
+		return nil, err
+	}
+	return nil, errors.New("unconfirmed removal")
+}
+
+func (h *removalHost) Lstat(ctx context.Context, _ string) (fs.FileInfo, error) {
+	h.lookups++
+	if err := h.ack(ctx); err != nil {
+		return nil, err
+	}
+	if h.absent {
+		return nil, fs.ErrNotExist
+	}
+	return nil, fs.ErrPermission
+}
+
+func (h *removalHost) RemoveAll(ctx context.Context, _ string) error {
+	h.exchanges++
+	return h.ack(ctx)
+}
+
+func TestProofCleanupRemoval(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		delay          time.Duration
+		absent, cancel bool
+	}{
+		{"late confirmation", 6 * time.Second, true, false},
+		{"unconfirmed", time.Second, false, false},
+		{"silent host", 2 * fleetctl.OfflineAfter, true, false},
+		{"shutdown", 2 * fleetctl.OfflineAfter, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				host := &removalHost{
+					clearHost: &clearHost{clear: func(context.Context) error { return nil }},
+					delay:     tc.delay,
+					absent:    tc.absent,
+				}
+				c := clearCleanup(host.clearHost)
+				c.host = host
+				c.exchangeDir = "exchange"
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if tc.cancel {
+					stop := time.AfterFunc(time.Second, cancel)
+					defer stop.Stop()
+				}
+				start := time.Now()
+				err := c.run(ctx)
+				elapsed := time.Since(start)
+				switch {
+				case tc.cancel:
+					if !errors.Is(err, context.Canceled) || elapsed != time.Second {
+						t.Fatalf("cancel after %s: %v", elapsed, err)
+					}
+				case tc.delay > fleetctl.OfflineAfter:
+					if !errors.Is(err, context.DeadlineExceeded) || elapsed != fleetctl.OfflineAfter {
+						t.Fatalf("silent host bounded at %s: %v", elapsed, err)
+					}
+				case !tc.absent:
+					if err == nil {
+						t.Fatal("unconfirmed cleanup was accepted")
+					}
+				default:
+					if err != nil || host.gitCalls != 2 || host.lookups != 2 || host.exchanges != 1 {
+						t.Fatalf("checkout and exchange confirmation failed after %s: %v", elapsed, err)
+					}
+				}
+			})
+		})
+	}
+}

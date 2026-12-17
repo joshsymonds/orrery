@@ -644,20 +644,22 @@ type proofCleanup struct {
 }
 
 // run clears the holder, then removes the checkout and exchange. A holder that is still present keeps its checkout, so
-// removal waits for a clear that succeeded. The clear follows ctx, the caller's, and waits no longer than
-// fleetctl.OfflineAfter, the silence after which a host counts as offline. Both steps are idempotent, and the removal is
-// bounded by clearTimeout.
+// removal waits for a clear that succeeded. Both operations follow the caller's cancellation and each gives the host
+// up to fleetctl.OfflineAfter to answer. The retained checkpoint lets a later owner finish an interrupted removal.
 func (c proofCleanup) run(ctx context.Context) error {
 	if err := gateClearWithin(ctx, c.host, c.holder, fleetctl.OfflineAfter); err != nil {
 		return err
 	}
-	return c.remove(ctx)
+	return c.remove(ctx, fleetctl.OfflineAfter)
 }
 
-func (c proofCleanup) remove(ctx context.Context) error {
+func (c proofCleanup) remove(ctx context.Context, bound time.Duration) error {
 	c.turns.mu.Lock()
 	defer c.turns.mu.Unlock()
-	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("waiting to remove proof checkout: %w", err)
+	}
+	clean, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	err := removeStepWorktree(clean, c.host, c.repo, c.root)
 	if c.exchangeDir != "" {
@@ -666,6 +668,8 @@ func (c proofCleanup) remove(ctx context.Context) error {
 	return err
 }
 
+// A failed launch may have no retained checkpoint to resume. Keep the
+// existing short cleanup window even when the launch itself was cancelled.
 func (check *physicalCheck) remove(ctx context.Context) error {
 	capture := check.capture
 	return proofCleanup{
@@ -674,7 +678,7 @@ func (check *physicalCheck) remove(ctx context.Context) error {
 		repo:        capture.row.Repository,
 		root:        check.root,
 		exchangeDir: check.exchangeDir,
-	}.remove(ctx)
+	}.remove(context.WithoutCancel(ctx), clearTimeout)
 }
 
 func (p *ProofPhysical) forget(id string) {
