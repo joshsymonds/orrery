@@ -373,3 +373,20 @@ func TestFleetSignals_CaptureSizing(t *testing.T) {
 		t.Fatalf("estimate lost optional dimensions: %v", estimate)
 	}
 }
+
+func TestAccountingWindowTool(t *testing.T) {
+	t.Parallel()
+	machines := &fakeMachines{estimatesReply: &v1.RunEstimatesResponse{Window: &v1.CommandWindow{Included: 2}}}
+	p := stepPeerWith(t, WithMachines(machines))
+	got := p.tool("run_estimates", `{"scope":"self","fromMs":0,"toMs":9000,"machine":"local"}`)
+	var reply v1.RunEstimatesResponse
+	if got.isError || protojson.Unmarshal([]byte(got.text), &reply) != nil || reply.GetWindow().GetIncluded() != 2 {
+		t.Fatal(got)
+	}
+	machines.mu.Lock()
+	defer machines.mu.Unlock()
+	if len(machines.estimates) != 1 || machines.estimates[0].FromMs == nil || machines.estimates[0].GetToMs() != 9000 ||
+		machines.estimates[0].Machine != "local" {
+		t.Fatal(machines.estimates)
+	}
+}
