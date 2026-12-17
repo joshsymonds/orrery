@@ -77,6 +77,13 @@ func (h *proofHistoryCache) snapshot(
 	if err != nil {
 		return nil, fmt.Errorf("read proof history watermark: %w", err)
 	}
+	return h.through(ctx, db, contract, high, publish)
+}
+
+// A context cursor can pin an earlier fence than the read transaction itself.
+func (h *proofHistoryCache) through(
+	ctx context.Context, db sqlcgen.DBTX, contract string, high int64, publish bool,
+) ([]historyProof, error) {
 	p := h.prefix(contract)
 	if high <= p.through {
 		// A longer lived reader can hold a snapshot older than the cached prefix.

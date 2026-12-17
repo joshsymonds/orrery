@@ -1,0 +1,130 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"testing/synctest"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+)
+
+type heldProofPolicy struct {
+	release chan struct{}
+}
+
+func (p heldProofPolicy) AuthorizeProof(
+	ctx context.Context, _ proof.Principal, _ *proofScope, _ *proofOutput,
+) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-p.release:
+		return nil
+	}
+}
+
+// Block inside the transaction so a fast machine cannot hide pool starvation.
+func TestProofContextSessionHost(t *testing.T) {
+	f, _ := traceStore(t)
+	f.append(t, f.submission("context", 0, f.definitions(t)...))
+	s := f.store
+	if err := s.SyncPane(
+		t.Context(),
+		"-L orrery",
+		Pane{Host: "ctl", ID: "ctl-1", Pane: "%1"},
+		epicCreated(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		policy := heldProofPolicy{release: make(chan struct{})}
+		access := new(traceAccess).access()
+		access.Authorizer = policy
+		done := make(chan error, readConns)
+		for range readConns {
+			go func() {
+				_, err := proof.BuildContext(ctx, s, access, "verification", f.root())
+				done <- err
+			}()
+		}
+		synctest.Wait()
+		if s.contextRead.Stats().InUse == 0 || s.read.Stats().InUse != 0 || len(done) != 0 {
+			t.Fatalf("context pool %+v, session pool %+v", s.contextRead.Stats(), s.read.Stats())
+		}
+		var delivered bool
+		go func() {
+			host, found, err := s.SessionHost(ctx, "ctl-1")
+			delivered = err == nil && found && host == "ctl"
+		}()
+		synctest.Wait()
+		if !delivered {
+			t.Fatal("session host lookup blocked behind proof reads")
+		}
+		close(policy.release)
+		for range readConns {
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}
+
+func TestProofContextScopeChecks(t *testing.T) {
+	f, _ := traceStore(t)
+	records := f.definitions(t)
+	for i := range 128 {
+		record := proto.CloneOf(records[1])
+		record.Id = fmt.Sprintf("inventory-%d", i)
+		records = append(records, record)
+	}
+	first := f.append(t, f.submission("context", 0, records...))
+	policy := &poolPolicy{store: f.store}
+	access := new(traceAccess).access()
+	access.Authorizer = policy
+	query := f.root()
+	query.PageSize = proof.ContextPageSize
+	query.Selector = &v1.ProofsGetRequest_Context{Context: &v1.ProofsGetRequest_ContextSelector{Section: "index"}}
+	read := func() *v1.ProofsGetResponse {
+		t.Helper()
+		policy.members = nil
+		page, err := f.store.ReadProofs(t.Context(), access, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(policy.members) != 2 {
+			t.Fatalf(
+				"got %d checks for %d records, want root and one distinct scope",
+				len(policy.members),
+				len(records),
+			)
+		}
+		return page
+	}
+	page := read()
+	if page.Continuation == "" {
+		t.Fatal("missing continuation")
+	}
+	original := proto.CloneOf(page)
+	page.Context.Entries[0].Consumer.Scope.Repository = "caller edit"
+	later := proto.CloneOf(records[1])
+	later.Id = "later"
+	f.append(t, f.submission("later", first.Sequence, later))
+	read() // Warm the shared prefix past the historical cursor.
+	query.Snapshot = original.Snapshot
+	if !proto.Equal(read(), original) {
+		t.Fatal("page changed after caller edit or newer write")
+	}
+	query.Continuation = original.Continuation
+	next := read()
+	query.Continuation = ""
+	query.GetContext().Focus = next.Context.Entries[0].Key
+	if !proto.Equal(read().Context.Entries[0], next.Context.Entries[0]) {
+		t.Fatal("focus did not select the same entry on the second page")
+	}
+}

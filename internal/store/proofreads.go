@@ -49,7 +49,11 @@ type proofView struct {
 	high, runs, offset      int64
 	snapshot, contextDigest string
 	projects                projectPlan
-	results                 map[projectKey][]*contextEntry
+	// Owned by a single context read transaction, never shared with a continuation
+	// or the second read after Git.
+	historyByID map[string]*proof.Record
+	authorized  map[string]bool
+	results     map[projectKey][]*contextEntry
 }
 
 func checkProofAccess(ctx context.Context, access proof.Access, scope *proofScope, out *proofOutput) error {
@@ -116,7 +120,11 @@ func (s *Store) ReadProofs(
 }
 
 func (s *Store) readProofPage(ctx context.Context, view *proofView) (*v1.ProofsGetResponse, error) {
-	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	reader := s.read
+	if view.req.GetContext() != nil {
+		reader = s.contextRead
+	}
+	tx, err := reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("begin proof read: %w", err)
 	}
@@ -413,20 +421,25 @@ func (v *proofView) receipt(ctx context.Context, snapshot string) error {
 	return nil
 }
 
-// The second branch is a read-only projection of the identity frozen at run insertion. No current task or Plan join.
-const proofIndexSQL = `SELECT id,seq,run,req FROM (
- SELECT r.id,w.seq,'' AS run,r.requirement AS req FROM proof_records r JOIN proof_writes w ON w.seq=r.write_seq
- WHERE w.seq<=?1 AND r.contract=?2 AND r.contract_version=?3 AND r.plan=?4 AND (?5='' OR w.change_id=?5)
+const proofRecordRoot = ` FROM proof_records r JOIN proof_writes w ON w.seq=r.write_seq
+ WHERE w.seq<=?1 AND r.contract=?2 AND r.contract_version=?3 AND r.plan=?4 AND (?5='' OR w.change_id=?5)`
+
+// The second branch projects the original run and its filing-time delivery link.
+const proofIndexSQL = `SELECT * FROM (
+ SELECT r.id,w.seq,'' AS run,r.requirement AS req,'','','','','',''` + proofRecordRoot + `
  UNION ALL
- SELECT 'legacy:'||hex(e.id)||':'||hex(COALESCE(d.requirement,'')),0,e.id,COALESCE(d.requirement,'')
- FROM evidence_runs e LEFT JOIN delivery_proofs d ON d.run=e.id AND d.change_id=e.epic
+ SELECT 'legacy:'||hex(e.id)||':'||hex(COALESCE(d.requirement,'')),0,e.id,COALESCE(d.requirement,''),
+ e.epic,p.repository,e.item,e.phase,e.revision,COALESCE(d.target,'')
+ FROM evidence_runs e JOIN epics p ON p.id=e.epic
+ LEFT JOIN delivery_proofs d ON d.run=e.id AND d.change_id=e.epic
  WHERE e.rowid<=?6 AND (?5='' OR e.epic=?5) AND
  ((d.contract=?2 AND d.version=?3 AND d.plan=?4) OR (d.run IS NULL AND e.epic=?5))
  ) WHERE (?7='' OR req=?7) AND (?8='' OR id=?8) ORDER BY seq,id LIMIT ?9 OFFSET ?10`
 
 type proofEntry struct {
-	id, run, requirement string
-	seq                  int64
+	id, run, requirement                               string
+	seq                                                int64
+	change, repository, item, phase, candidate, target string
 }
 
 func (v *proofView) entries(ctx context.Context, limit int64) (entries []proofEntry, err error) {
@@ -455,7 +468,8 @@ func (v *proofView) entries(ctx context.Context, limit int64) (entries []proofEn
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
 		var entry proofEntry
-		if err = rows.Scan(&entry.id, &entry.seq, &entry.run, &entry.requirement); err != nil {
+		if err = rows.Scan(&entry.id, &entry.seq, &entry.run, &entry.requirement,
+			&entry.change, &entry.repository, &entry.item, &entry.phase, &entry.candidate, &entry.target); err != nil {
 			return nil, fmt.Errorf("proof entry: %w", err)
 		}
 		entries = append(entries, entry)
@@ -547,26 +561,17 @@ func (v *proofView) entry(ctx context.Context, entry proofEntry) (*proof.Record,
 	if entry.run != "" {
 		return v.priorRun(ctx, entry)
 	}
-	return v.record(ctx, entry.id, make(map[string]bool))
+	return v.record(ctx, entry.id, make(map[string]*proof.Record))
 }
 
 func (v *proofView) priorRun(ctx context.Context, entry proofEntry) (*proof.Record, error) {
-	scope := new(proofScope)
-	var item, phase string
-	err := v.tx.QueryRowContext(ctx, `SELECT r.epic,e.repository,r.item,r.phase,r.revision FROM evidence_runs r JOIN epics e ON r.epic=e.id WHERE r.id=?`, entry.run).
-		Scan(&scope.Change, &scope.Repository, &item, &phase, &scope.Candidate)
-	if err != nil {
-		return nil, proofLookupError(err)
-	}
+	scope := &proofScope{Change: entry.change, Repository: entry.repository, Candidate: entry.candidate}
 	if entry.requirement != "" {
 		scope.Effective = v.root.Effective
 		scope.Design = v.root.Design
-		if err = v.tx.QueryRowContext(ctx, `SELECT target FROM delivery_proofs WHERE run=? AND requirement=?`, entry.run, entry.requirement).
-			Scan(&scope.Target); err != nil {
-			return nil, proofLookupError(err)
-		}
+		scope.Target = entry.target
 	}
-	if checkProofAccessErr := checkProofAccess(ctx, v.access, scope, nil); checkProofAccessErr != nil {
+	if checkProofAccessErr := v.authorizeRecord(ctx, scope); checkProofAccessErr != nil {
 		return nil, checkProofAccessErr
 	}
 	return &proof.Record{
@@ -578,13 +583,37 @@ func (v *proofView) priorRun(ctx context.Context, entry proofEntry) (*proof.Reco
 		Payload: &v1.ProofRecord_Summary_{
 			Summary: &v1.ProofRecord_Summary{
 				Kind:  "legacy_run",
-				Title: fmt.Sprintf("%s %s %s %s", entry.run, item, phase, entry.requirement),
+				Title: fmt.Sprintf("%s %s %s %s", entry.run, entry.item, entry.phase, entry.requirement),
 			},
 		},
 	}, nil
 }
 
-func (v *proofView) record(ctx context.Context, id string, seen map[string]bool) (*proof.Record, error) {
+// The principal and transaction are fixed. Reuse only an identical scope's
+// successful metadata check. Byte authorization always goes through the policy.
+func (v *proofView) authorizeRecord(ctx context.Context, scope *proofScope) error {
+	if v.authorized == nil || scope == nil {
+		return checkProofAccess(ctx, v.access, scope, nil)
+	}
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(scope)
+	if err != nil {
+		return fmt.Errorf("encode proof scope: %w", err)
+	}
+	if v.authorized[string(data)] {
+		return nil
+	}
+	if err := checkProofAccess(ctx, v.access, scope, nil); err != nil {
+		return err
+	}
+	v.authorized[string(data)] = true
+	return nil
+}
+
+func (v *proofView) lookupRecord(ctx context.Context, id string) (*proof.Record, error) {
+	if cached := v.historyByID[id]; cached != nil {
+		// Never expose shared history to a caller or a policy.
+		return proto.CloneOf(cached), nil
+	}
 	row, err := v.q.GetProofRecord(ctx, sqlcgen.GetProofRecordParams{ID: id, Snapshot: v.high})
 	if err != nil {
 		return nil, proofLookupError(err)
@@ -593,12 +622,23 @@ func (v *proofView) record(ctx context.Context, id string, seen map[string]bool)
 	if err != nil {
 		return nil, fmt.Errorf("stored record: %w", err)
 	}
-	if checkProofAccessErr := checkProofAccess(ctx, v.access, record.Scope, nil); checkProofAccessErr != nil {
+	return record, nil
+}
+
+func (v *proofView) record(ctx context.Context, id string, seen map[string]*proof.Record) (*proof.Record, error) {
+	if record := seen[id]; record != nil {
+		return record, nil
+	}
+	record, err := v.lookupRecord(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if checkProofAccessErr := v.authorizeRecord(ctx, record.Scope); checkProofAccessErr != nil {
 		return nil, checkProofAccessErr
 	}
-	seen[id] = true
+	seen[id] = record
 	for _, ref := range protectedReferences(record) {
-		if ref != "" && !seen[ref] {
+		if ref != "" {
 			if _, err = v.record(ctx, ref, seen); err != nil {
 				return nil, err
 			}
@@ -866,7 +906,7 @@ func (v *proofView) guard(ctx context.Context, key *proofOutput) error {
 		if output.Kind != key.Kind || output.Name != key.Name {
 			continue
 		}
-		record, readErr := v.record(ctx, output.ObservationID, make(map[string]bool))
+		record, readErr := v.record(ctx, output.ObservationID, make(map[string]*proof.Record))
 		if readErr != nil {
 			return readErr
 		}

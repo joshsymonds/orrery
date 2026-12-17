@@ -69,6 +69,80 @@ type contextFacts struct {
 	charged       map[string]bool
 }
 
+// Read the immutable prefix once. Only dependency and coverage pages need
+// manifest fields omitted from the compact history. The index still determines
+// membership and order, and a reference outside the prefix uses the fenced lookup.
+func (view *proofView) contextRecords(ctx context.Context, rows []proofEntry) (map[string]*proof.Record, error) {
+	nodes := make(map[string]*proof.Record, len(rows))
+	if len(rows) > 0 && rows[len(rows)-1].seq != 0 {
+		if err := view.contextHistory(ctx); err != nil {
+			return nil, err
+		}
+	}
+	view.authorized = make(map[string]bool)
+	// The walk also visits protected endpoints outside this root. Only index
+	// members enter nodes, so an external reference cannot become a local fact.
+	seen := make(map[string]*proof.Record, len(rows))
+	for _, row := range rows {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("read proof context: %w", err)
+		}
+		var err error
+		if row.run != "" {
+			nodes[row.id], err = view.priorRun(ctx, row)
+		} else {
+			nodes[row.id], err = view.record(ctx, row.id, seen)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return nodes, nil
+}
+
+func (view *proofView) contextHistory(ctx context.Context) error {
+	key := view.root.Effective
+	history, err := view.history.through(ctx, view.tx, key.GetContract(), view.high, true)
+	if err != nil {
+		return err
+	}
+	view.historyByID = make(map[string]*proof.Record, len(history))
+	for _, item := range history {
+		view.historyByID[item.record.Id] = item.record
+	}
+	switch view.req.GetContext().Section {
+	case "dependencies", "coverage":
+		return view.contextManifests(ctx)
+	default:
+		return nil
+	}
+}
+
+func (view *proofView) contextManifests(ctx context.Context) (err error) {
+	key := view.root.Effective
+	rows, err := view.tx.QueryContext(ctx, "SELECT r.record_pb"+proofRecordRoot+" AND r.kind='manifest'",
+		view.high, key.GetContract(), key.GetVersion(), key.GetPlan(), view.root.Change)
+	if err != nil {
+		return fmt.Errorf("load context manifests: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var data []byte
+		if err = rows.Scan(&data); err != nil {
+			return fmt.Errorf("read context manifest: %w", err)
+		}
+		record, decodeErr := proof.Decode(data)
+		if decodeErr != nil {
+			return fmt.Errorf("decode context manifest: %w", decodeErr)
+		}
+		view.historyByID[record.Id] = record
+	}
+	if err = rows.Err(); err != nil {
+		return fmt.Errorf("list context manifests: %w", err)
+	}
+	return nil
+}
+
 func (view *proofView) contextPage(ctx context.Context, page *v1.ProofsGetResponse) (*v1.ProofsGetResponse, error) {
 	selector := view.req.GetContext()
 	switch selector.Section {
@@ -95,16 +169,13 @@ func (view *proofView) contextPage(ctx context.Context, page *v1.ProofsGetRespon
 	if err != nil {
 		return nil, err
 	}
-	facts := contextFacts{
-		graph:   proofGraph{tx: view.tx, q: view.q, nodes: map[string]*proof.Record{}},
-		charged: map[string]bool{},
+	nodes, err := view.contextRecords(ctx, rows)
+	if err != nil {
+		return nil, err
 	}
-	for _, row := range rows {
-		record, readErr := view.entry(ctx, row)
-		if readErr != nil {
-			return nil, readErr
-		}
-		facts.graph.nodes[row.id] = record
+	facts := contextFacts{
+		graph:   proofGraph{tx: view.tx, q: view.q, nodes: nodes},
+		charged: map[string]bool{},
 	}
 	for _, row := range rows {
 		if projectErr := facts.projectRecord(ctx, view, row); projectErr != nil {
@@ -207,11 +278,7 @@ func (f *contextFacts) measuredCost(
 
 // Bind changing project facts (including the stored base and conflict rounds) in addition
 // to the immutable record and run watermarks in the snapshot.
-func (view *proofView) contextKeys(entries []*contextEntry) (string, error) {
-	query := *view
-	query.req = proto.CloneOf(view.req)
-	query.req.GetContext().Focus = ""
-	query.req.PageSize = 0
+func (view *proofView) sectionDigest(entries []*contextEntry) (string, error) {
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(&v1.ProofsGetResponse_ContextPage{Entries: entries})
 	if err != nil {
 		return "", fmt.Errorf("encode context: %w", err)
@@ -220,16 +287,6 @@ func (view *proofView) contextKeys(entries []*contextEntry) (string, error) {
 	if view.offset != 0 && view.contextDigest != digest {
 		return "", proof.ErrStale
 	}
-	for i, entry := range entries {
-		key, keyErr := query.token(fmt.Sprintf("%d:%s", i, digest), true)
-		if keyErr != nil {
-			return "", keyErr
-		}
-		entry.Key = key
-		if entry.Availability == 0 {
-			entry.Availability = v1.ProofRecord_OUTCOME_SUCCEEDED
-		}
-	}
 	return digest, nil
 }
 
@@ -237,15 +294,25 @@ func (view *proofView) contextSlice(
 	page *v1.ProofsGetResponse,
 	selected []*contextEntry,
 ) (*v1.ProofsGetResponse, error) {
-	digest, err := view.contextKeys(selected)
+	digest, err := view.sectionDigest(selected)
 	if err != nil {
 		return nil, err
 	}
+	// Only issue keys for returned entries. A focus carries its absolute index,
+	// authenticated against the same section, snapshot and digest as before.
+	query := *view
+	query.req = proto.CloneOf(view.req)
+	query.req.GetContext().Focus = ""
+	query.req.PageSize = 0
+	start := view.offset
 	if focus := view.req.GetContext().Focus; focus != "" {
-		i := slices.IndexFunc(selected, func(entry *contextEntry) bool { return entry.Key == focus })
-		if i < 0 {
+		value, verifyErr := query.verify(focus, true)
+		position, bound, _ := strings.Cut(value, ":")
+		i, parseErr := strconv.Atoi(position)
+		if verifyErr != nil || parseErr != nil || bound != digest || i < 0 || i >= len(selected) {
 			return nil, proof.ErrStale
 		}
+		start = int64(i)
 		selected = selected[i : i+1]
 	}
 	size := int64(view.req.PageSize)
@@ -263,6 +330,16 @@ func (view *proofView) contextSlice(
 		}
 		page.Continuation = next
 		selected = selected[:size]
+	}
+	for i, entry := range selected {
+		key, keyErr := query.token(fmt.Sprintf("%d:%s", start+int64(i), digest), true)
+		if keyErr != nil {
+			return nil, keyErr
+		}
+		entry.Key = key
+		if entry.Availability == 0 {
+			entry.Availability = v1.ProofRecord_OUTCOME_SUCCEEDED
+		}
 	}
 	page.Context = &v1.ProofsGetResponse_ContextPage{Availability: v1.ProofRecord_OUTCOME_SUCCEEDED, Entries: selected}
 	if len(selected) == 0 {

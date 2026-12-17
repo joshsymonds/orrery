@@ -48,11 +48,14 @@ type Store struct {
 	db        *pool
 	connector *trackedConnector
 	writers   writerQueue
-	// read is the read pool every read runs on. Its connections open the file read-only, so a read sees each committed
+	// read is the general read pool. Its connections open the file read-only, so a read sees each committed
 	// write and never waits for the writer's lock.
 	read          *pool
 	readConnector *trackedConnector
-	// Dedicated readers let history preparation and recovery progress independently of each other and of clients.
+	// A context scan can cover a whole proof graph. Keep it independent of session
+	// traffic, proof history preparation and recovery.
+	contextRead       *pool
+	contextConnector  *trackedConnector
 	historyRead       *pool
 	historyConnector  *trackedConnector
 	recoveryRead      *pool
@@ -380,9 +383,12 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	if cfg.observer != nil {
 		readReport = cfg.observer.Read
 	}
+	contextRead, contextConnector := openProofReader(clean, cfg.busyTimeout, slow, readReport)
 	recoveryRead, recoveryConnector := openProofReader(clean, cfg.busyTimeout, slow, readReport)
 	historyRead, historyConnector := openProofReader(clean, cfg.busyTimeout, slow, readReport)
 	opened := &Store{
+		contextRead:       contextRead,
+		contextConnector:  contextConnector,
 		historyRead:       historyRead,
 		historyConnector:  historyConnector,
 		proofReads:        newProofReadConfig(filepath.Dir(clean)),
@@ -430,9 +436,12 @@ func openProofReader(
 func (s *Store) Close() error {
 	outside := s.outsideWrites()
 	s.readConnector.beginClose()
+	s.contextConnector.beginClose()
 	s.recoveryConnector.beginClose()
 	s.historyConnector.beginClose()
 	s.connector.beginClose()
+	contextErr := s.contextRead.Close()
+	s.contextConnector.wait()
 	recoveryErr := s.recoveryRead.Close()
 	s.recoveryConnector.wait()
 	historyErr := s.historyRead.Close()
@@ -450,7 +459,7 @@ func (s *Store) Close() error {
 	if err != nil {
 		err = fmt.Errorf("close store: %w", err)
 	}
-	err = errors.Join(historyErr, recoveryErr, readErr, err)
+	err = errors.Join(contextErr, historyErr, recoveryErr, readErr, err)
 	if outside != "" {
 		err = errors.Join(err, fmt.Errorf("%w: %s", ErrEpicWriteOutsideWrite, outside))
 	}
