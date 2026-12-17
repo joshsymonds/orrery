@@ -91,6 +91,34 @@ shuts down. The result is a stopped `pgdata` directory with a sibling
 location unchanged. A rehearsal snapshot becomes stale as writes continue.
 Use a fresh snapshot after stopping writers for the final switchover.
 
+## Install the stopped cluster
+
+Disable automatic restarts and stop controller clients, writers and Litestream.
+Keep an independent protected backup. After a clean SQLite shutdown confirm
+there are no sidecars. Make a byte-for-byte copy of the stopped file on the
+controller filesystem and use that copy for final provisioning. A SQLite
+online backup may have a different file header even if its rows match.
+
+Keep services stopped. With the same PostgreSQL 18 tools and the same checkout
+that produced the verified stage, run the following as the controller user.
+
+```sh
+python3 -B internal/store/postgres/activate.py "$STORE" "$NEW_DIRECTORY" "$XDG_RUNTIME_DIR/orrery-postgres"
+```
+
+The installer checks the stopped source hash, both reports and the staged
+control file. It archives the original as `source.db` in the private stage,
+installs `pgdata` beside the old store, replaces the old name with a Goose
+version marker that older writers refuse, then publishes the private location.
+It starts no processes. If interrupted, keep services stopped, inspect those
+paths and complete the install from the verified stage. Never start a new
+import into a populated target.
+
+Start PostgreSQL with the specified Unix socket directory and no TCP listener.
+Use the matching release for all controller services. Check a read under the
+reader role and a rolled-back write under the writer role before starting the
+daemon. After the first controller write, repair forward on PostgreSQL.
+
 ## Access on a disposable target
 
 Use a dedicated database and two distinct, unprivileged login roles with

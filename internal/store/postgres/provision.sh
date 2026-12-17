@@ -47,4 +47,4 @@ cmp "$target/import.json" "$target/verified.json"
 pg_ctl -D "$PGDATA" -w -m fast stop
 trap - EXIT
 rmdir "$PGHOST"
-touch "$target/verified"
+sha256sum < "$PGDATA/global/pg_control" > "$target/verified"
