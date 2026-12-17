@@ -84,23 +84,26 @@ func EnvironmentRepeatedRun(run, earlier EvidenceRun) bool {
 // check, empty for a check ended with none and while the check runs. Stopped is the reason of the ruling that ended the
 // check, empty when none did.
 type NodeCheck struct {
-	ID, Epic, Step, Path   string
-	Revision               string
-	Argv                   []string
-	Limit                  int64
-	Needs                  []EpicGateNeed
-	State, Grant, Holder   string
-	Exit                   int
-	TimedOut               bool
-	NotRun, Stdout, Stderr string
-	KeyLines               []string
-	Created, Ended         time.Time
-	OnController           bool
-	Cost                   *GateCost
-	Gate                   string
-	Module                 string
-	Build                  string
-	Stopped                string
+	// MeasureBase is set only for an interpreter cost request. Sample is empty on the physical owner.
+	MeasureBase                   bool
+	Sample, SampleKey, SampleNote string
+	ID, Epic, Step, Path          string
+	Revision                      string
+	Argv                          []string
+	Limit                         int64
+	Needs                         []EpicGateNeed
+	State, Grant, Holder          string
+	Exit                          int
+	TimedOut                      bool
+	NotRun, Stdout, Stderr        string
+	KeyLines                      []string
+	Created, Ended                time.Time
+	OnController                  bool
+	Cost                          *GateCost
+	Gate                          string
+	Module                        string
+	Build                         string
+	Stopped                       string
 }
 
 // NodeCheckEnd is how a running check ended: its exit, whether it timed out, the reason it did not run, its stdout and
@@ -138,7 +141,8 @@ func (s *Store) AddNodeCheck(ctx context.Context, check NodeCheck, at time.Time)
 	if check.NotRun != "" {
 		state, ended = NodeEnded, at.Unix()
 	}
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		queries := sqlcgen.New(db)
 		if insertErr := queries.InsertEpicNodeCheck(ctx, sqlcgen.InsertEpicNodeCheckParams{
 			ID: check.ID, Epic: check.Epic, Step: check.Step, Path: check.Path, Revision: check.Revision, Argv: argv,
 			LimitSeconds: check.Limit, Needs: needs, State: state, NotRun: check.NotRun,
@@ -146,7 +150,7 @@ func (s *Store) AddNodeCheck(ctx context.Context, check NodeCheck, at time.Time)
 		}); insertErr != nil {
 			return fmt.Errorf("insert node check %s: %w", check.ID, insertErr)
 		}
-		return nil
+		return attachBaseline(ctx, db, check)
 	})
 }
 
@@ -173,7 +177,8 @@ func (s *Store) EndNodeCheck(ctx context.Context, id string, end NodeCheckEnd, a
 		return fmt.Errorf("key lines of node check %s: %w", id, err)
 	}
 	cpuUsec, peakBytes := costColumns(end.Cost)
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		queries := sqlcgen.New(db)
 		if endErr := queries.EndEpicNodeCheck(ctx, sqlcgen.EndEpicNodeCheckParams{
 			Exit: int64(end.Exit), TimedOut: boolInt(end.TimedOut), NotRun: end.NotRun,
 			Stdout: tailBytes(end.Stdout, NodeOutputMax), Stderr: tailBytes(end.Stderr, NodeOutputMax),
@@ -182,7 +187,7 @@ func (s *Store) EndNodeCheck(ctx context.Context, id string, end NodeCheckEnd, a
 		}); endErr != nil {
 			return fmt.Errorf("end node check %s: %w", id, endErr)
 		}
-		return nil
+		return finishBaseline(ctx, db, id)
 	})
 }
 
@@ -247,6 +252,7 @@ func nodeCheckOf(stored sqlcgen.EpicNodeCheck) (NodeCheck, error) {
 		return NodeCheck{}, fmt.Errorf("key lines of node check %s: %w", stored.ID, err)
 	}
 	check := NodeCheck{
+		Sample: stored.Sample, SampleKey: stored.SampleKey, SampleNote: stored.SampleNote,
 		ID: stored.ID, Epic: stored.Epic, Step: stored.Step, Path: stored.Path, Revision: stored.Revision, Argv: argv,
 		Limit: stored.LimitSeconds, Needs: needs, State: stored.State, Grant: stored.GrantID, Holder: stored.Holder,
 		Exit: int(stored.Exit), TimedOut: stored.TimedOut != 0, NotRun: stored.NotRun, Stdout: stored.Stdout,

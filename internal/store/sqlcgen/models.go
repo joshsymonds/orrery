@@ -993,6 +993,9 @@ type EpicNodeCheck struct {
 	Module       string
 	Build        string
 	Stopped      string
+	Sample       string
+	SampleKey    string
+	SampleNote   string
 }
 
 type EpicNodeRun struct {

@@ -217,6 +217,7 @@ func (r *Runner) startCheck(ctx context.Context, epic store.ChangeRow, act Actio
 	case kindGate:
 		check, err = r.withGate(ctx, epic, act.Def.Settings.Gate, check)
 	case kindCost:
+		check.MeasureBase = true
 		check, err = r.withCostGate(ctx, epic, check)
 	case kindIntegrate, kindTakeMain:
 		check, err = r.withGate(ctx, epic, act.Items[0], check)

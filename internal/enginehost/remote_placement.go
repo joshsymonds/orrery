@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -18,14 +17,7 @@ type placementReader interface {
 // Placement is opt-in, never inferred from examples or prose. A recorded
 // decision can tighten an existing Change without editing its signed-off text.
 func remoteOnly(row store.ChangeRow) bool {
-	for line := range strings.Lines(row.Checks) {
-		if strings.TrimSpace(line) == "placement: remote-only" {
-			return true
-		}
-	}
-	return slices.ContainsFunc(row.Decisions, func(d store.EpicDecision) bool {
-		return d.Question == 0 && d.ID == "placement-remote-only"
-	})
+	return row.RemoteOnly()
 }
 
 // Resolve at dispatch, including on restart. Deployment commands retain their

@@ -1,0 +1,69 @@
+package enginehost
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/gates"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// The project opts in to one historical measurement at the common base,
+// including the actual route chosen by Warden. This is never a proof claim.
+// Resolve before taking the drive mutex, without reading a mutable checkout.
+func (n *NodeChecks) baseline(ctx context.Context, c store.NodeCheck) (string, string) {
+	if !c.MeasureBase || c.Path != "cost" || c.OnController || c.Step != "" || c.Gate == "" || c.NotRun != "" {
+		return "", ""
+	}
+	row, err := n.store.Epic(ctx, c.Epic)
+	if err != nil || row.Host == "" || row.Base == "" || row.Base != c.Revision || row.Repository == "" ||
+		len(row.DoneGates) == 0 || row.DoneGates[0] != c.Gate {
+		return "", "private: missing base or gate identity"
+	}
+	if row.ProofPin != nil && row.ProofPin.Overrides != nil {
+		return "", "private: proof overrides"
+	}
+	host, err := n.hosts.Host(row.Host)
+	if err != nil {
+		return "", "private: host unavailable"
+	}
+	resolved, err := gates.ResolveAtBase(ctx, host, c.Gate, nil, row.Repository, row.Base)
+	gate := resolved.Gate
+	if err != nil || !gate.PlanBaseline || gate.Always {
+		return "", "private: no project opt-in"
+	}
+	if !slices.Equal(gate.Argv, c.Argv) || int64(gate.Limit/time.Second) != c.Limit {
+		return "", "private: command or limit differs"
+	}
+	for _, g := range row.Gates {
+		if g.Name == c.Gate && (g.Always || g.Agent != "") {
+			return "", "private: independent gate"
+		}
+	}
+	return n.baselineKey(row, c)
+}
+
+// The commit pins project routes, toolchain declarations, reports and
+// starting requirements. Include Change-local gate definitions as well.
+// Keep only a digest of the launch environment in the durable identity.
+func (n *NodeChecks) baselineKey(row store.ChangeRow, c store.NodeCheck) (string, string) {
+	var declaration, policy string
+	if row.ProofPin != nil {
+		declaration = row.ProofPin.SHA256
+	}
+	if row.ProofStages != nil {
+		policy = row.ProofStages.SHA256
+	}
+	data, err := json.Marshal(
+		[]any{"cost-v1", row.Repository, row.Host, row.Base, row.Gates, c.Gate, c.Argv, c.Limit, c.Needs,
+			declaration, policy, remoteOnly(row), n.build, n.environ, FleetRuled(n.pools)},
+	)
+	if err != nil {
+		return "", "private: unmeasured environment"
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data)), "plan baseline"
+}

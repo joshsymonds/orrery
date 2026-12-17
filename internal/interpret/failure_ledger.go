@@ -27,7 +27,7 @@ func baseCostFailures(rows kinds.Rows, path string) []store.FailureRecord {
 			continue
 		}
 		recs = append(recs, store.FailureRecord{
-			Epic: rows.Epic.ID, Source: check.ID, Commit: check.Revision, Ruling: store.FailureRulingBase,
+			Epic: rows.Epic.ID, Source: check.SampleID(), Commit: check.Revision, Ruling: store.FailureRulingBase,
 			KeyLines: strings.Join(check.KeyLines, "\n"), Identity: kinds.SignIdentity(check, rows.Epic.DoneGates[0]),
 			Module: check.Module,
 		})

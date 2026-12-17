@@ -1860,15 +1860,15 @@ SELECT * FROM epic_node_checks WHERE epic = ? ORDER BY created, id;
 SELECT * FROM epic_node_checks WHERE step = ? AND step != '' ORDER BY created, id;
 
 -- name: ListOpenEpicNodeChecks :many
-SELECT * FROM epic_node_checks WHERE state = 'running' ORDER BY created, id;
+SELECT * FROM epic_node_checks WHERE state = 'running' AND sample = '' ORDER BY created, id;
 
 -- name: SetEpicNodeCheckGrant :exec
-UPDATE epic_node_checks SET grant_id = ?, holder = ? WHERE id = ? AND state = 'running';
+UPDATE epic_node_checks SET grant_id = ?, holder = ? WHERE id = ? AND state = 'running' AND sample='';
 
 -- name: EndEpicNodeCheck :exec
 UPDATE epic_node_checks SET state = 'ended', exit = ?, timed_out = ?, not_run = ?, stdout = ?, stderr = ?, key_lines = ?,
     cpu_usec = ?, peak_bytes = ?, module = ?, build = ?, stopped = ?, ended = ?
-WHERE id = ? AND state = 'running';
+WHERE id = ? AND state = 'running' AND sample='';
 
 -- name: InsertEpicReview :exec
 INSERT INTO epic_reviews (epic, frozen) VALUES (?, ?)
@@ -3146,7 +3146,9 @@ SELECT * FROM process_run_tests WHERE run = ? ORDER BY duration_usec DESC, name;
 -- name: GateHistory :many
 SELECT * FROM process_runs
 WHERE repository = sqlc.arg(repository) AND kind IN ('step gate', 'node check') AND exit = 0
-    AND COALESCE(killed, 0) = 0 AND epic <> sqlc.arg(epic) AND command_key = sqlc.arg(command_key)
+    AND COALESCE(killed, 0) = 0 AND process_runs.epic <> sqlc.arg(epic) AND command_key = sqlc.arg(command_key)
+    AND output NOT IN (SELECT 'node check ' || sample FROM epic_node_checks
+                       WHERE epic_node_checks.epic=sqlc.arg(epic) AND sample<>'')
     AND CASE WHEN machine <> '' THEN machine ELSE host END = sqlc.arg(machine)
 ORDER BY ended DESC, id DESC
 LIMIT sqlc.arg(max_runs);

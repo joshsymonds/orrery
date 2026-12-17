@@ -328,7 +328,7 @@ CREATE TABLE epic_node_checks (
     stderr TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-, key_lines TEXT NOT NULL DEFAULT '[]', on_controller INTEGER NOT NULL DEFAULT 0, step TEXT NOT NULL DEFAULT '', cpu_usec INTEGER, peak_bytes INTEGER, gate TEXT NOT NULL DEFAULT '', module TEXT NOT NULL DEFAULT '', build TEXT NOT NULL DEFAULT '', stopped TEXT NOT NULL DEFAULT '');
+, key_lines TEXT NOT NULL DEFAULT '[]', on_controller INTEGER NOT NULL DEFAULT 0, step TEXT NOT NULL DEFAULT '', cpu_usec INTEGER, peak_bytes INTEGER, gate TEXT NOT NULL DEFAULT '', module TEXT NOT NULL DEFAULT '', build TEXT NOT NULL DEFAULT '', stopped TEXT NOT NULL DEFAULT '', sample TEXT NOT NULL DEFAULT '', sample_key TEXT NOT NULL DEFAULT '', sample_note TEXT NOT NULL DEFAULT '');
 CREATE INDEX epic_node_checks_epic_created ON epic_node_checks (epic, created);
 CREATE TABLE pushed_alert_notices (
     alert TEXT PRIMARY KEY,
@@ -2452,6 +2452,10 @@ CREATE INDEX proof_run_events_generation ON proof_run_events(work_id, generation
 CREATE INDEX host_inbox_host_kind_id ON host_inbox (host, kind, id);
 CREATE INDEX host_inbox_host_kind_follow_untaken ON host_inbox (host, kind, follow)
     WHERE taken IS NULL AND settled IS NULL;
+CREATE UNIQUE INDEX node_live_sample ON epic_node_checks(sample_key)
+    WHERE state='running' AND sample='' AND sample_key<>'';
+CREATE INDEX node_sample_readers ON epic_node_checks(sample) WHERE sample<>'';
+CREATE INDEX node_sample_history ON epic_node_checks(sample_key,created,id) WHERE sample_key<>'';
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -2610,6 +2614,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (238,25
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (239,253,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (240,254,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (241,255,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (25,24,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (26,25,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (27,26,1);
