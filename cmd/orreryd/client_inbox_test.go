@@ -144,6 +144,18 @@ func TestDeviceInboxTakeThroughSessionsSock(t *testing.T) {
 	if _, err := devices.Register(ctx, registerRequest(inboxLogin, inboxDevice)); err != nil {
 		t.Fatalf("Register of %s for %s: %v", inboxDevice, inboxLogin, err)
 	}
+	// An older delivery receipt must not strand the alert behind it on every reconnect.
+	msg := store.ClientMessage{
+		ID: "sent-message", Device: inboxDevice, DeviceSeq: 1, Kind: "say", Target: "session:test",
+		Body: []byte("{}"), Received: inboxStart().Unix(), State: "delivered", StateAt: inboxStart().Unix(),
+	}
+	if _, _, err := st.StoreClientMessage(ctx, msg); err != nil {
+		t.Fatal(err)
+	}
+	receiptSeq, err := queue.Queue(ctx, inboxDevice, clientinbox.ItemReceipt, msg.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	seq, err := queue.Queue(ctx, inboxDevice, clientinbox.ItemAlert, inboxItem)
 	if err != nil {
 		t.Fatalf("queue alert for %s: %v", inboxDevice, err)
@@ -159,6 +171,14 @@ func TestDeviceInboxTakeThroughSessionsSock(t *testing.T) {
 	}
 	if !take.Receive() {
 		t.Fatalf("Take sent no item: %v", take.Err())
+	}
+	first := take.Msg().GetResponse()
+	if first.GetSeq() != receiptSeq || first.GetReceipt().GetId() != msg.ID ||
+		first.GetReceipt().GetState() != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED {
+		t.Fatalf("first item = %v, want receipt at %d", first, receiptSeq)
+	}
+	if !take.Receive() {
+		t.Fatalf("missing alert after receipt: %v", take.Err())
 	}
 	sent := take.Msg().GetResponse()
 	if sent.GetSeq() != seq || sent.GetAlert().GetId() != inboxItem {

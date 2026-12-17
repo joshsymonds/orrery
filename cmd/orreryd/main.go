@@ -774,6 +774,7 @@ type clientInbox struct {
 // fills before a Take reads one. The registry takes the queue's streams, so a Take holds its device's stream open.
 // Send and the conversation acks are set by startClientSender, and List and AckAlerts by the alert inbox.
 func newClientInbox(st *store.Store, clock clientinbox.Clock, renderers clientinbox.Renderers) clientInbox {
+	renderers[clientinbox.ItemReceipt] = clientsend.ReceiptRenderer(st)
 	registry := clientinbox.NewRegistry(st, clock)
 	queue := clientinbox.NewQueue(st, registry, registry, clock, renderers)
 	handlers := clientinbox.NewHandlers()

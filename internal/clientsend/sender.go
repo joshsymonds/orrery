@@ -315,6 +315,25 @@ func (s *Sender) queueReceiptLocked(ctx context.Context, msg store.ClientMessage
 	return nil
 }
 
+// ReceiptRenderer reads the latest state at delivery, including for receipts queued before a restart.
+// A device can only receive the receipts of its own messages.
+func ReceiptRenderer(st Store) func(context.Context, clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
+	return func(ctx context.Context, item clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
+		msg, err := st.ClientMessage(ctx, item.Item)
+		if err != nil {
+			return nil, fmt.Errorf("read receipt message: %w", err)
+		}
+		if msg.Device != item.Device {
+			return nil, errors.New("receipt belongs to another device")
+		}
+		receipt, err := receiptOf(msg)
+		if err != nil {
+			return nil, err
+		}
+		return &orreryv1.InboxTakeResponse{Item: &orreryv1.InboxTakeResponse_Receipt{Receipt: receipt}}, nil
+	}
+}
+
 // Receipt returns the current receipt of the client message id.
 func (s *Sender) Receipt(ctx context.Context, id string) (*orreryv1.MessageReceipt, error) {
 	msg, err := s.cfg.Store.ClientMessage(ctx, id)
