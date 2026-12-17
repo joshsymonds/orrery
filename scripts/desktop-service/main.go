@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
@@ -33,7 +33,10 @@ func main() {
 }
 
 func run() (err error) {
-	path := os.Getenv("HOME") + "/capture.db"
+	path, err := pgtest.Temporary()
+	if err != nil {
+		return err
+	}
 	db, err := store.Open(context.Background(), path)
 	if err != nil {
 		return fmt.Errorf("open store: %w", err)

@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"connectrpc.com/connect"
 	"github.com/BurntSushi/toml"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -123,8 +125,7 @@ func traceFile(t *testing.T, path string) []byte {
 
 func traceDB(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path+"?mode=rw&_busy_timeout=5000")
-	traceCheck(t, err)
+	db := pgtest.Admin(t, path)
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() {
 		if err := db.Close(); err != nil {
@@ -136,6 +137,7 @@ func traceDB(t *testing.T, path string) *sql.DB {
 
 func traceStore(t *testing.T, path string) *store.Store {
 	t.Helper()
+	storetest.Seed(t, path)
 	s, err := store.Open(t.Context(), path, storetest.NoSync())
 	traceCheck(t, err)
 	return s
@@ -483,19 +485,16 @@ func (r *traceReplay) task(t *testing.T, p traceProject) {
 	for i := 1; i < len(p.pin.Effective.Obligations); i++ {
 		extra = append(extra, traceItem(p, i))
 	}
-	_, err := r.db.ExecContext(
-		t.Context(),
+	pgtest.Exec(t, r.db,
 		`INSERT INTO epic_tasks(epic,seq,turn,title,deliverable,evidence,additional_evidence,attempt,base,revision)
- VALUES (?,1,1,'T1','Document shutdown',?,?,1,?,?)`,
+ VALUES ($1,1,1,'T1','Document shutdown',$2,$3,1,$4,$5)`,
 		p.scope.Change,
 		traceJSON(t, traceItem(p, 0)),
 		traceJSON(t, extra),
 		p.scope.Base,
 		p.scope.Candidate,
 	)
-	traceCheck(t, err)
-	_, err = r.db.ExecContext(t.Context(), `INSERT INTO epic_task_requirements VALUES (?,1,1,'R1')`, p.scope.Change)
-	traceCheck(t, err)
+	pgtest.Exec(t, r.db, `INSERT INTO epic_task_requirements VALUES ($1,1,1,'R1')`, p.scope.Change)
 }
 
 func (r *traceReplay) capture(
@@ -573,13 +572,12 @@ func (r *traceReplay) capture(
 	build := store.TaskBuild{Stage: c.Phase, ProofPos: int64(c.GetSlot())}
 	traceCheck(
 		t,
-		r.db.QueryRowContext(ctx, `SELECT red_run,green_run,proof_runs FROM epic_tasks WHERE epic=? AND seq=1`, p.scope.Change).
+		r.db.QueryRowContext(ctx, `SELECT red_run,green_run,proof_runs FROM epic_tasks WHERE epic=$1 AND seq=1`, p.scope.Change).
 			Scan(&build.RedRun, &build.GreenRun, &build.ProofRuns),
 	)
 	build.KeepProof(run)
-	_, err := r.db.ExecContext(ctx, `UPDATE epic_tasks SET red_run=?,green_run=?,proof_runs=? WHERE epic=? AND seq=1`,
+	pgtest.Exec(t, r.db, `UPDATE epic_tasks SET red_run=$1,green_run=$2,proof_runs=$3 WHERE epic=$4 AND seq=1`,
 		build.RedRun, build.GreenRun, build.ProofRuns, p.scope.Change)
-	traceCheck(t, err)
 	attempt := r.node(p.scope, c.ConsumerId+"-attempt", "Executed pinned command in isolated worktree")
 	attempt.Payload = &v1.ProofRecord_Attempt_{
 		Attempt: &v1.ProofRecord_Attempt{AttemptId: attempt.Id, ManifestId: manifest, Generation: 1,

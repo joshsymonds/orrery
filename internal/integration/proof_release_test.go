@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -525,17 +527,16 @@ func (s *releaseService) taskAndBatch(runner *interpret.Runner) {
 	t, st, c := s.t, s.st, s.c
 	ctx := t.Context()
 	db := traceDB(t, s.path)
-	_, err := db.ExecContext(
-		ctx,
-		`INSERT INTO epic_tasks(epic,seq,turn,title,deliverable,evidence,attempt,base,revision) VALUES (?,1,1,'Version','Export version',?,1,?,?)`,
+	pgtest.Exec(
+		t,
+		db,
+		`INSERT INTO epic_tasks(epic,seq,turn,title,deliverable,evidence,attempt,base,revision) VALUES ($1,1,1,'Version','Export version',$2,1,$3,$4)`,
 		c.ID,
 		traceJSON(t, s.row.Requirements[0].Item),
 		c.Base,
 		c.Candidate,
 	)
-	traceCheck(t, err)
-	_, err = db.ExecContext(ctx, "INSERT INTO epic_task_requirements VALUES (?,1,1,'R1')", c.ID)
-	traceCheck(t, err)
+	pgtest.Exec(t, db, "INSERT INTO epic_task_requirements VALUES ($1,1,1,'R1')", c.ID)
 	e, err := st.Epic(ctx, c.ID)
 	traceCheck(t, err)
 	spec := s.spec

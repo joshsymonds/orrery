@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -28,10 +30,7 @@ func openClientMessageStore(ctx context.Context, t *testing.T) (*store.Store, *s
 			t.Errorf("Close: %v", err)
 		}
 	})
-	raw, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open raw handle: %v", err)
-	}
+	raw := pgtest.Admin(t, path)
 	t.Cleanup(func() {
 		if err := raw.Close(); err != nil {
 			t.Errorf("close raw handle: %v", err)
@@ -47,10 +46,10 @@ func countClientMessageWrites(t *testing.T, raw *sql.DB) func() int {
 	t.Helper()
 	for _, stmt := range []string{
 		`CREATE TABLE client_message_writes (id TEXT NOT NULL)`,
-		`CREATE TRIGGER client_message_inserted AFTER INSERT ON client_messages
-			BEGIN INSERT INTO client_message_writes (id) VALUES (NEW.id); END`,
-		`CREATE TRIGGER client_message_updated AFTER UPDATE ON client_messages
-			BEGIN INSERT INTO client_message_writes (id) VALUES (NEW.id); END`,
+		`CREATE FUNCTION record_client_write() RETURNS trigger LANGUAGE plpgsql AS $$
+   BEGIN INSERT INTO client_message_writes (id) VALUES (NEW.id); RETURN NEW; END $$`,
+		`CREATE TRIGGER client_message_changed AFTER INSERT OR UPDATE ON client_messages
+   FOR EACH ROW EXECUTE FUNCTION record_client_write()`,
 	} {
 		if _, err := raw.Exec(stmt); err != nil {
 			t.Fatalf("exec %s: %v", stmt, err)
@@ -308,7 +307,7 @@ func TestClientMessageStore(t *testing.T) {
 		if !begun.Begun {
 			t.Errorf("ClientMessage after BeginClientMessage: Begun = false, want true")
 		}
-		if got, want := rawRows(t, raw, `SELECT begun FROM client_messages WHERE id = ?`, "message-a"),
+		if got, want := rawRows(t, raw, `SELECT begun FROM client_messages WHERE id = $1`, "message-a"),
 			[][]any{{int64(1700000030)}}; !reflect.DeepEqual(got, want) {
 			t.Errorf("begun column = %v, want %v", got, want)
 		}

@@ -154,8 +154,8 @@ func traceLegacy(t *testing.T) {
 		traceCheck(
 			t,
 			db.QueryRowContext(ctx, `SELECT c.body,e.workflow,e.workflow_text,e.workflow_sha256,r.spec,r.judge_step
- FROM evidence_runs r JOIN epics e ON r.epic=e.id JOIN contract_versions c ON c.contract=? AND c.version=1
- WHERE r.id=? AND r.epic=? AND r.state=?`, evidenceKillAgreement, run, evidenceKillEpic, state).Scan(&i.body, &i.workflow, &i.text, &i.hash, &i.spec, &i.step),
+ FROM evidence_runs r JOIN epics e ON r.epic=e.id JOIN contract_versions c ON c.contract=$1 AND c.version=1
+ WHERE r.id=$2 AND r.epic=$3 AND r.state=$4`, evidenceKillAgreement, run, evidenceKillEpic, state).Scan(&i.body, &i.workflow, &i.text, &i.hash, &i.spec, &i.step),
 		)
 		return i
 	}
@@ -240,7 +240,7 @@ func (r *traceReplay) pin(t *testing.T, p traceProject) []byte {
 	var object, digest string
 	traceCheck(
 		t,
-		r.db.QueryRowContext(t.Context(), `SELECT git_object,sha256,pin_json FROM proof_pins WHERE change_id=? AND version=1`, p.scope.Change).
+		r.db.QueryRowContext(t.Context(), `SELECT git_object,sha256,pin_json FROM proof_pins WHERE change_id=$1 AND version=1`, p.scope.Change).
 			Scan(&object, &digest, &data),
 	)
 	var got proof.Pin
@@ -305,7 +305,7 @@ func (r *traceReplay) stored(t *testing.T, id string) *proof.Record {
 	var data []byte
 	traceCheck(
 		t,
-		r.db.QueryRowContext(t.Context(), `SELECT record_pb FROM proof_records WHERE id=? AND version=1 AND contract=? AND contract_version=1 AND plan=1`, id, evidenceKillAgreement).
+		r.db.QueryRowContext(t.Context(), `SELECT record_pb FROM proof_records WHERE id=$1 AND version=1 AND contract=$2 AND contract_version=1 AND plan=1`, id, evidenceKillAgreement).
 			Scan(&data),
 	)
 	row := new(proof.Record)
@@ -414,7 +414,7 @@ func (r *traceReplay) graph(t *testing.T) {
 		var slots [3]string
 		traceCheck(
 			t,
-			r.db.QueryRowContext(t.Context(), `SELECT red_run,green_run,proof_runs FROM epic_tasks WHERE epic=? AND seq=1`, change).
+			r.db.QueryRowContext(t.Context(), `SELECT red_run,green_run,proof_runs FROM epic_tasks WHERE epic=$1 AND seq=1`, change).
 				Scan(&slots[0], &slots[1], &slots[2]),
 		)
 		if slots != want {
@@ -428,7 +428,7 @@ func (r *traceReplay) graph(t *testing.T) {
 		traceCheck(
 			t,
 			r.db.QueryRowContext(t.Context(), `SELECT r.id,r.phase,d.change_id,d.target FROM evidence_runs r JOIN delivery_proofs d ON r.id=d.run
- JOIN proof_outputs o ON o.run=r.id WHERE o.observation_id=? AND r.epic=d.change_id AND r.item='T1' AND d.requirement='R1' AND d.task=1 AND r.revision=?`, id+"-obs", c.Scope.Candidate).
+ JOIN proof_outputs o ON o.run=r.id WHERE o.observation_id=$1 AND r.epic=d.change_id AND r.item='T1' AND d.requirement='R1' AND d.task=1 AND r.revision=$2`, id+"-obs", c.Scope.Candidate).
 				Scan(&run, &phase, &change, &target),
 		)
 		if run != a.Run || phase != c.Phase || change != c.Scope.Change || target != "main" || c.Slot == nil {

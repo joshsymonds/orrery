@@ -53,8 +53,8 @@ func (s *Store) CommandCharges(ctx context.Context, sel CommandSelection, visit 
 	args := []any{sel.Fleet, fleetv1.FleetWorkKind_FLEET_WORK_KIND_COMMAND, sel.Caller}
 	query := base + " AND a.started_usec<$5 AND (a.completed_usec IS NULL OR a.completed_usec>$4)"
 	if sel.Physical > 0 {
-		query = base + " AND a.request_id=$4 ORDER BY a.attempt_no"
-		args = append(args, fmt.Sprintf("c%d", sel.Physical))
+		query = base + " AND a.request_id=$4 AND c.id=$5 ORDER BY a.attempt_no"
+		args = append(args, fmt.Sprintf("c%d", sel.Physical), sel.Physical)
 	} else {
 		args = append(args, sel.From, sel.To)
 	}

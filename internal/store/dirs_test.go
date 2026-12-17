@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -131,22 +130,14 @@ func TestDirsReturnsUnavailableWhenStoreIsMissing(t *testing.T) {
 	}
 }
 
-func TestDirsLeavesDatabaseBytesUnchanged(t *testing.T) {
+func TestDirsLeavesSessionsAndEventsUnchanged(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openWriterAt(t, path)
 	applyDirsOps(t, s, -100, EngineAdd{ID: "e1", Dir: "/a", State: "idle"})
 	applyDirsOps(t, s, -50, stepWorkspaceOf("s1", "/ws/s1"))
-	// Checkpoint so every committed page is in the main file the comparison reads.
-	if _, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
-		t.Fatalf("checkpoint: %v", err)
-	}
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read store before: %v", err)
-	}
-
+	before := snapshotOf(t, NewReader(path))
 	r := NewReader(path)
 	for range 2 {
 		got, err := r.Dirs(ctx)
@@ -156,11 +147,5 @@ func TestDirsLeavesDatabaseBytesUnchanged(t *testing.T) {
 		assertDirs(t, got, []string{"/ws/s1", "/a"})
 	}
 
-	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read store after: %v", err)
-	}
-	if !bytes.Equal(before, after) {
-		t.Fatalf("store bytes changed by Dirs: %d bytes before, %d after", len(before), len(after))
-	}
+	assertSnapshot(t, snapshotOf(t, r), before.Sessions, before.Seq)
 }

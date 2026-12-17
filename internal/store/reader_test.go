@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -195,7 +195,7 @@ func TestSnapshotReturnsUnavailableWhenStoreIsMissing(t *testing.T) {
 	}
 }
 
-func TestSnapshotReturnsUnavailableWhileStoreIsWriteLocked(t *testing.T) {
+func TestSnapshotIgnoresUncommittedWrites(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	seedMigrated(t, path)
@@ -209,55 +209,19 @@ func TestSnapshotReturnsUnavailableWhileStoreIsWriteLocked(t *testing.T) {
 	}
 	events := eventsOf(t, s)
 	seq := events[len(events)-1].Seq
-	// The writer closes first: its idle connection would keep the file shared and block exclusive locking.
-	if err = s.Close(); err != nil {
-		t.Fatalf("Close writer: %v", err)
-	}
-
-	// An exclusive-locking connection holds the file against other connections, so readers cannot read it.
-	holder, err := sql.Open("sqlite3", path)
+	defer s.Close()
+	holder := pgtest.Admin(t, path)
+	defer holder.Close()
+	tx, err := holder.BeginTx(ctx, nil)
 	if err != nil {
-		t.Fatalf("open lock holder: %v", err)
+		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := holder.Close(); err != nil {
-			t.Errorf("close lock holder: %v", err)
-		}
-	})
-	conn, err := holder.Conn(ctx)
-	if err != nil {
-		t.Fatalf("lock holder connection: %v", err)
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `SELECT orrery_internal.begin_write('all');
+ INSERT INTO events (session_id, kind, at, payload) VALUES ('x','k',0,'{}')`); err != nil {
+		t.Fatal(err)
 	}
-	if _, err = conn.ExecContext(ctx, "PRAGMA locking_mode=EXCLUSIVE"); err != nil {
-		t.Fatalf("set exclusive locking: %v", err)
-	}
-	if _, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		t.Fatalf("take write lock: %v", err)
-	}
-	if _, err = conn.ExecContext(
-		ctx,
-		"INSERT INTO events (session_id, kind, at, payload) VALUES ('x', 'k', 0, '{}')",
-	); err != nil {
-		t.Fatalf("write while holding lock: %v", err)
-	}
-
 	r := NewReader(path)
-	_, err = r.Snapshot(ctx)
-	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("Snapshot while busy: got %v, want ErrUnavailable", err)
-	}
-
-	if _, err = conn.ExecContext(ctx, "ROLLBACK"); err != nil {
-		t.Fatalf("release write lock: %v", err)
-	}
-	if err = conn.Close(); err != nil {
-		t.Fatalf("close lock holder connection: %v", err)
-	}
-	// The exclusive connection keeps the file locked until its database handle closes, not when it returns to
-	// the pool.
-	if err = holder.Close(); err != nil {
-		t.Fatalf("close lock holder: %v", err)
-	}
 	assertSnapshot(t, snapshotOf(t, r), []Session{
 		{ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "working"}, Started: 1},
 	}, seq)
@@ -300,7 +264,7 @@ func TestSnapshotReopensReplacedStore(t *testing.T) {
 	if err = replacement.Close(); err != nil {
 		t.Fatalf("Close replacement: %v", err)
 	}
-	if err = os.Rename(replacementPath, path); err != nil {
+	if err = os.Rename(replacementPath+".postgres", path+".postgres"); err != nil {
 		t.Fatalf("rename replacement over store: %v", err)
 	}
 
@@ -348,7 +312,7 @@ func TestSnapshotReplacedWhileReaderHasReadAndWriterOpen(t *testing.T) {
 	if err = old.Close(); err != nil {
 		t.Fatalf("Close old: %v", err)
 	}
-	if err = os.Rename(replacementPath, path); err != nil {
+	if err = os.Rename(replacementPath+".postgres", path+".postgres"); err != nil {
 		t.Fatalf("rename replacement over store: %v", err)
 	}
 

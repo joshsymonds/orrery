@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
@@ -24,10 +25,7 @@ func openUsageStore(t *testing.T) (*sql.DB, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	storetest.Seed(t, path)
-	raw, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open raw handle: %v", err)
-	}
+	raw := pgtest.Admin(t, path)
 	t.Cleanup(func() {
 		if err := raw.Close(); err != nil {
 			t.Errorf("close raw handle: %v", err)
@@ -39,15 +37,13 @@ func openUsageStore(t *testing.T) (*sql.DB, string) {
 // execUsageRow runs one insert of an invented row on raw.
 func execUsageRow(t *testing.T, raw *sql.DB, query string, args ...any) {
 	t.Helper()
-	if _, err := raw.Exec(query, args...); err != nil {
-		t.Fatalf("insert row: %v", err)
-	}
+	pgtest.Exec(t, raw, query, args...)
 }
 
 // insertUsageSession inserts a sessions row with id, of kind, whose claude session is claude.
 func insertUsageSession(t *testing.T, raw *sql.DB, id, kind, claude string) {
 	t.Helper()
-	execUsageRow(t, raw, `INSERT INTO sessions (id, server, pane, kind, claude_session) VALUES (?, '', '', ?, ?)`,
+	execUsageRow(t, raw, `INSERT INTO sessions (id, server, pane, kind, claude_session) VALUES ($1, '', '', $2, $3)`,
 		id, kind, claude)
 }
 
@@ -57,8 +53,8 @@ func insertUsageStep(t *testing.T, raw *sql.DB, id, epic, caller string) {
 	execUsageRow(t, raw, `INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree,
 		done_value, read_only, owned, gate, gate_limit, started, checks, result, status, end_value, reason, ended,
 		epic, caller)
-		VALUES (?, 'haiku', 'Do the task', '{}', '/work/ws', 'abc1234', '/work/wt', 'done', 0, '[]', '[]', 0,
-		1700000000, '[]', '{}', 'passed', '', '', 1700000600, ?, ?)`, id, epic, caller)
+		VALUES ($1, 'haiku', 'Do the task', '{}', '/work/ws', 'abc1234', '/work/wt', 'done', 0, '[]', '[]', 0,
+		1700000000, '[]', '{}', 'passed', '', '', 1700000600, $2, $3)`, id, epic, caller)
 }
 
 // insertUsageEpic inserts an epics row with id whose steerer is steerer, which is "" for no steerer.
@@ -66,14 +62,14 @@ func insertUsageEpic(t *testing.T, raw *sql.DB, id, steerer string) {
 	t.Helper()
 	execUsageRow(t, raw, `INSERT INTO epics (id, repository, title, approved, intent, care, approach, release_then,
 		checks, phase, created, changed, steerer)
-		VALUES (?, '/work/repo', 'Epic', 'approved', 'intent', 'serious', 'approach', 'then', 'checks', 'design',
-		1700000000, 1700000000, ?)`, id, steerer)
+		VALUES ($1, '/work/repo', 'Epic', 'approved', 'intent', 'serious', 'approach', 'then', 'checks', 'design',
+		1700000000, 1700000000, $2)`, id, steerer)
 }
 
 // insertUsageCall inserts an epic_sessions row that links session to epic by a call of call.
 func insertUsageCall(t *testing.T, raw *sql.DB, epic, session, call string) {
 	t.Helper()
-	execUsageRow(t, raw, `INSERT INTO epic_sessions (epic, session, call, at) VALUES (?, ?, ?, 1700000100)`,
+	execUsageRow(t, raw, `INSERT INTO epic_sessions (epic, session, call, at) VALUES ($1, $2, $3, 1700000100)`,
 		epic, session, call)
 }
 

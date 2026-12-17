@@ -2,7 +2,6 @@ package store_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/llmroutes"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
@@ -34,20 +34,12 @@ func openLLMStore(t *testing.T, path string) *store.Store {
 // closes before it returns. The store has no writer of the default yet, so a test that needs one writes the row itself.
 func setDefaultRow(t *testing.T, path, account string) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open store file: %v", err)
-	}
-	defer func() {
-		if closeErr := db.Close(); closeErr != nil {
-			t.Errorf("close store file: %v", closeErr)
-		}
-	}()
-	_, err = db.ExecContext(context.Background(),
-		`INSERT OR REPLACE INTO account_default (id, account) VALUES (1, ?)`, account)
-	if err != nil {
-		t.Fatalf("set default account %s: %v", account, err)
-	}
+	pgtest.Populate(
+		t,
+		path,
+		"INSERT INTO account_default (id, account) VALUES (1,$1) ON CONFLICT (id) DO UPDATE SET account=excluded.account",
+		account,
+	)
 }
 
 // routeAccounts returns the accounts the route tests store. Their ids and tokens are invented.

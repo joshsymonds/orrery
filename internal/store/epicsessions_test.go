@@ -2,13 +2,13 @@ package store_test
 
 import (
 	"context"
-	"database/sql"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
@@ -44,10 +44,7 @@ func openEpicCallStore(t *testing.T) (*store.Store, string) {
 // epicSessionRowCount returns the number of rows of epic_sessions in the store file at path.
 func epicSessionRowCount(t *testing.T, path string) int {
 	t.Helper()
-	raw, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open raw handle: %v", err)
-	}
+	raw := pgtest.Admin(t, path)
 	defer func() {
 		if err := raw.Close(); err != nil {
 			t.Errorf("close raw handle: %v", err)

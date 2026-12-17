@@ -11,6 +11,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 )
 
 // buildEpic is the accepted epic, at base main, whose one task the build write tests write.
@@ -71,10 +72,7 @@ func openBuildStore(ctx context.Context, t *testing.T) (*store.Store, *sql.DB) {
 			t.Errorf("Close: %v", err)
 		}
 	})
-	raw, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open raw handle: %v", err)
-	}
+	raw := pgtest.Admin(t, path)
 	t.Cleanup(func() {
 		if err := raw.Close(); err != nil {
 			t.Errorf("close raw handle: %v", err)
@@ -161,7 +159,7 @@ func rawRows(t *testing.T, raw *sql.DB, query string, args ...any) [][]any {
 // tellRows returns the epic_tells rows of buildEpic: seq, text, at and told.
 func tellRows(t *testing.T, raw *sql.DB) [][]any {
 	t.Helper()
-	return rawRows(t, raw, `SELECT seq, text, at, told FROM epic_tells WHERE epic = ? ORDER BY seq`, buildEpic)
+	return rawRows(t, raw, `SELECT seq, text, at, told FROM epic_tells WHERE epic = $1 ORDER BY seq`, buildEpic)
 }
 
 // storedState returns every row of the tables a build write changes, so a test can compare the store before and after
@@ -400,10 +398,8 @@ func TestTaskWritesOnADoneOrFailedTaskReturnErrTaskMovedAndWriteNothing(t *testi
 		}},
 		{name: "failed", close: func(t *testing.T, _ *store.Store, raw *sql.DB) {
 			t.Helper()
-			if _, err := raw.ExecContext(ctx,
-				`UPDATE epic_tasks SET status = 'failed' WHERE epic = ? AND seq = 1`, buildEpic); err != nil {
-				t.Fatalf("set task 1 failed: %v", err)
-			}
+			pgtest.Exec(t, raw,
+				`UPDATE epic_tasks SET status = 'failed' WHERE epic = $1 AND seq = 1`, buildEpic)
 		}},
 	}
 	for _, closer := range closers {

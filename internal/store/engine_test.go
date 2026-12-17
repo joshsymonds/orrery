@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -330,10 +331,7 @@ func TestApplyEngineReturnsErrorWhileStoreIsWriteLocked(t *testing.T) {
 		}
 	})
 
-	other, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open second connection: %v", err)
-	}
+	other := pgtest.Admin(t, path)
 	t.Cleanup(func() {
 		if err := other.Close(); err != nil {
 			t.Errorf("close second connection: %v", err)
@@ -343,7 +341,7 @@ func TestApplyEngineReturnsErrorWhileStoreIsWriteLocked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second connection: %v", err)
 	}
-	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+	if _, err := conn.ExecContext(ctx, "BEGIN; SELECT orrery_internal.begin_write('all')"); err != nil {
 		t.Fatalf("take write lock: %v", err)
 	}
 

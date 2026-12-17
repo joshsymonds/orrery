@@ -196,11 +196,33 @@ func Admin(t *testing.T, path string) *sql.DB {
 func Populate(t *testing.T, path, statements string, args ...any) {
 	t.Helper()
 	db := Admin(t, path)
+	defer db.Close()
+	Exec(t, db, statements, args...)
+}
+
+// Exec runs fixture DML through the normal guarded write transaction.
+func Exec(t *testing.T, db *sql.DB, statements string, args ...any) {
+	t.Helper()
 	_, err := (postgres.Writer{Pool: db}).Write(t.Context(), nil, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(t.Context(), statements, args...)
 		return err
 	})
-	if err = errors.Join(err, db.Close()); err != nil {
+	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Temporary creates a disposable private controller for a standalone fixture.
+// The supervisor owns the cluster until the fixture process exits.
+func Temporary() (string, error) {
+	srv, err := start()
+	if err != nil {
+		return "", err
+	}
+	name := fmt.Sprintf("temporary_%d", srv.next.Add(1))
+	if err = srv.admin("CREATE DATABASE " + name + " TEMPLATE controller_template"); err != nil {
+		return "", err
+	}
+	path := filepath.Join(srv.socket, name)
+	return path, srv.locator(path+".postgres", name)
 }

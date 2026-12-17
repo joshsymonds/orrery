@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
@@ -33,10 +34,7 @@ func openDeviceStore(ctx context.Context, t *testing.T, path string) *store.Stor
 // when the test ends.
 func rawStore(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	raw, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open raw handle: %v", err)
-	}
+	raw := pgtest.Admin(t, path)
 	t.Cleanup(func() {
 		if err := raw.Close(); err != nil {
 			t.Errorf("close raw handle: %v", err)
@@ -157,7 +155,7 @@ func TestStoreDeviceRegister(t *testing.T) {
 		t.Fatalf("Device after the other login: %v", err)
 	}
 	assertDevice(t, held, renamed)
-	if n := scalarOf(t, raw, `SELECT count(*) FROM users WHERE login = ?`, "bob@example.com"); n != 0 {
+	if n := scalarOf(t, raw, `SELECT count(*) FROM users WHERE login = $1`, "bob@example.com"); n != 0 {
 		t.Errorf("users rows for the other login = %d, want 0", n)
 	}
 	if n := scalarOf(t, raw, `SELECT count(*) FROM users`); n != 1 {
@@ -243,7 +241,7 @@ func TestStoreDeviceItems(t *testing.T) {
 	if _, err := s.QueueDeviceItem(ctx, "missing", "alert", "a2", created); !errors.Is(err, store.ErrDeviceNotFound) {
 		t.Errorf("QueueDeviceItem for an unknown device error = %v, want ErrDeviceNotFound", err)
 	}
-	if n := scalarOf(t, raw, `SELECT count(*) FROM device_inbox WHERE device = ?`, "missing"); n != 0 {
+	if n := scalarOf(t, raw, `SELECT count(*) FROM device_inbox WHERE device = $1`, "missing"); n != 0 {
 		t.Errorf("items queued for an unknown device = %d, want 0", n)
 	}
 }
@@ -291,7 +289,7 @@ func TestStoreDeviceAck(t *testing.T) {
 	if !slices.Equal(seqsOf(rest), seqs[2:]) {
 		t.Errorf("unsettled items after the ack = %v, want %v", seqsOf(rest), seqs[2:])
 	}
-	if n := scalarOf(t, raw, `SELECT settled FROM device_inbox WHERE id = ?`, seqs[0]); n != firstSettled.Unix() {
+	if n := scalarOf(t, raw, `SELECT settled FROM device_inbox WHERE id = $1`, seqs[0]); n != firstSettled.Unix() {
 		t.Errorf("a1 settled = %d, want %d: an earlier settle must stand", n, firstSettled.Unix())
 	}
 	dev, err := s.Device(ctx, "dev-1")
@@ -352,14 +350,14 @@ func TestStoreDeviceForget(t *testing.T) {
 		keep := []string{"open-old"}
 
 		forget(keep, 2, 2)
-		if n := scalarOf(t, raw, `SELECT count(*) FROM device_inbox WHERE device = ?`, "gone-old"); n != 1 {
+		if n := scalarOf(t, raw, `SELECT count(*) FROM device_inbox WHERE device = $1`, "gone-old"); n != 1 {
 			t.Errorf("items of gone-old after the first call = %d, want 1", n)
 		}
-		if n := scalarOf(t, raw, `SELECT count(*) FROM devices WHERE id = ?`, "gone-old"); n != 1 {
+		if n := scalarOf(t, raw, `SELECT count(*) FROM devices WHERE id = $1`, "gone-old"); n != 1 {
 			t.Errorf("devices row of gone-old = %d rows while its items remain, want 1", n)
 		}
 		forget(keep, 2, 1)
-		if n := scalarOf(t, raw, `SELECT count(*) FROM device_inbox WHERE device = ?`, "gone-old"); n != 0 {
+		if n := scalarOf(t, raw, `SELECT count(*) FROM device_inbox WHERE device = $1`, "gone-old"); n != 0 {
 			t.Errorf("items of gone-old after the second call = %d, want 0", n)
 		}
 		forget(keep, 1, 1)

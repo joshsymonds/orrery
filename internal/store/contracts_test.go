@@ -2,13 +2,13 @@ package store_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 )
 
 // contractWriter is the sessions row id that proposes the contract tests' contracts.
@@ -45,18 +45,7 @@ func syntheticProposal(writer string, at int64) store.ContractVersion {
 // its row removed.
 func deleteSessionRow(t *testing.T, path, id string) {
 	t.Helper()
-	raw, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open raw handle: %v", err)
-	}
-	defer func() {
-		if err := raw.Close(); err != nil {
-			t.Errorf("close raw handle: %v", err)
-		}
-	}()
-	if _, err := raw.Exec(`DELETE FROM sessions WHERE id = ?`, id); err != nil {
-		t.Fatalf("delete sessions row %s: %v", id, err)
-	}
+	pgtest.Populate(t, path, "DELETE FROM sessions WHERE id=$1", id)
 }
 
 func TestContractRecordProposeStoresVersionOneAndProposedState(t *testing.T) {

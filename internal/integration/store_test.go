@@ -12,6 +12,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
@@ -55,6 +56,7 @@ func newStoreFixture(t *testing.T) *storeFixture {
 		stateHome:  stateHome,
 		dbPath:     filepath.Join(stateHome, "orrery", "orrery.db"),
 	}
+	pgtest.Seed(t, f.dbPath)
 	exectest.WriteFile(t, f.fakeClaude, []byte(fakeClaudeScript), 0o700)
 	if err := os.Mkdir(f.project, 0o700); err != nil {
 		t.Fatalf("make project: %v", err)
@@ -136,10 +138,7 @@ func (f *storeFixture) waitForRow(t *testing.T, db *sql.DB, pane string) {
 // openStoreForInspection opens the store file at path with its own connection, closed at cleanup.
 func openStoreForInspection(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open store for inspection: %v", err)
-	}
+	db := pgtest.Admin(t, path)
 	t.Cleanup(func() { db.Close() })
 	return db
 }
@@ -258,7 +257,7 @@ func TestStoreMirrorsHooksIntoRowsAndEvents(t *testing.T) {
 	f.waitForRow(t, db, f.pane)
 
 	wantExit(t, daemon.stop(t), 0)
-	if got := fileMode(t, f.dbPath); got != 0o600 {
+	if got := fileMode(t, f.dbPath+".postgres"); got != 0o600 {
 		t.Fatalf("store file mode = %o, want 600", got)
 	}
 

@@ -42,6 +42,15 @@ def migrations(db):
 
 def check_schema(source, reference):
     want, got = objects(reference), objects(source)
+    # Litestream creates these two coordination tables in the replicated file.
+    # Their lock and sequence describe SQLite replication, outside controller state.
+    for name, ddl in (
+        ("_litestream_lock", "CREATE TABLE _litestream_lock (id INTEGER)"),
+        ("_litestream_seq", "CREATE TABLE _litestream_seq (id INTEGER PRIMARY KEY, seq INTEGER)"),
+    ):
+        key = ("table", name)
+        if got.get(key) == ddl and key not in want:
+            del got[key]
     for key in sorted(want.keys() | got.keys()):
         if got.get(key) != want.get(key):
             raise IncompatibleSource(f"unexpected schema at {key[0]} {key[1]}")

@@ -26,7 +26,8 @@ func TestFleetR3_NodeSampleRetention(t *testing.T) {
 
 	// db is the single writer connection used by SaveHostHealth, not the read pool.
 	var foreignKeys int
-	if err := s.db.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM pg_constraint WHERE contype='f'").
+		Scan(&foreignKeys); err != nil {
 		t.Fatal(err)
 	}
 	if foreignKeys != 0 {

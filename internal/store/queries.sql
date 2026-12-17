@@ -177,7 +177,10 @@ SELECT * FROM sessions WHERE kind IN ('engine', 'step') ORDER BY id;
 
 -- name: ListKnownDirs :many
 SELECT known.dir FROM (
-    SELECT sessions.dir AS dir, CAST(COALESCE(NULLIF(sessions.changed, ''), '0') AS BIGINT) AS at FROM sessions
+    SELECT sessions.dir AS dir, CASE
+        WHEN pg_input_is_valid(substring(sessions.changed FROM '^\s*([+-]?[0-9]+)'), 'bigint')
+        THEN substring(sessions.changed FROM '^\s*([+-]?[0-9]+)')::bigint
+        ELSE 0 END AS at FROM sessions
     WHERE sessions.kind = 'engine'
     UNION ALL
     SELECT steps.workspace AS dir, steps.started AS at FROM steps

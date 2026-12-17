@@ -65,6 +65,19 @@ class PreflightTest(unittest.TestCase):
             inspect_source(path)
         self.assertFalse(path.exists())
 
+    def test_litestream_bookkeeping_is_source_only(self):
+        self.change("""
+            CREATE TABLE _litestream_seq (id INTEGER PRIMARY KEY, seq INTEGER);
+            CREATE TABLE _litestream_lock (id INTEGER);
+            INSERT INTO _litestream_seq VALUES (1, 912);
+        """)
+        report = inspect_source(self.db)
+        self.assertNotIn("_litestream_lock", report["tables"])
+        self.assertNotIn("_litestream_seq", report["tables"])
+        self.change("ALTER TABLE _litestream_lock ADD COLUMN unexpected TEXT;")
+        with self.assertRaisesRegex(IncompatibleSource, "_litestream_lock"):
+            inspect_source(self.db)
+
     def test_schema_drift(self):
         self.change("DROP TRIGGER proof_records_update;")
         with self.assertRaisesRegex(IncompatibleSource, "proof_records_update"):

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
@@ -42,10 +43,7 @@ func openNodeStore(t *testing.T) (*store.Store, *sql.DB) {
 			t.Errorf("Close: %v", err)
 		}
 	})
-	raw, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open raw handle: %v", err)
-	}
+	raw := pgtest.Admin(t, path)
 	t.Cleanup(func() {
 		if err := raw.Close(); err != nil {
 			t.Errorf("close raw handle: %v", err)
@@ -67,7 +65,7 @@ func triggerRowOf(t *testing.T, raw *sql.DB, epic, id string) epicTriggerRow {
 	t.Helper()
 	var row epicTriggerRow
 	if err := raw.QueryRow(
-		`SELECT state, turn, cause, created FROM epic_triggers WHERE epic = ? AND id = ?`, epic, id,
+		`SELECT state, turn, cause, created FROM epic_triggers WHERE epic = $1 AND id = $2`, epic, id,
 	).Scan(&row.state, &row.turn, &row.cause, &row.created); err != nil {
 		t.Fatalf("read trigger %s of epic %s: %v", id, epic, err)
 	}
@@ -77,11 +75,9 @@ func triggerRowOf(t *testing.T, raw *sql.DB, epic, id string) epicTriggerRow {
 // setTriggerState stores state and turn on trigger id of epic, as a turn that claims or consumes it does.
 func setTriggerState(t *testing.T, raw *sql.DB, epic, id, state string, turn int64) {
 	t.Helper()
-	if _, err := raw.Exec(
-		`UPDATE epic_triggers SET state = ?, turn = ? WHERE epic = ? AND id = ?`, state, turn, epic, id,
-	); err != nil {
-		t.Fatalf("set trigger %s of epic %s to %s: %v", id, epic, state, err)
-	}
+	pgtest.Exec(t, raw,
+		`UPDATE epic_triggers SET state = $1, turn = $2 WHERE epic = $3 AND id = $4`, state, turn, epic, id,
+	)
 }
 
 // pendingTriggersOf returns how many triggers of epic are stored pending, read from the table.
@@ -89,7 +85,7 @@ func pendingTriggersOf(t *testing.T, raw *sql.DB, epic string) int {
 	t.Helper()
 	var count int
 	if err := raw.QueryRow(
-		`SELECT COUNT(*) FROM epic_triggers WHERE epic = ? AND state = 'pending'`, epic,
+		`SELECT COUNT(*) FROM epic_triggers WHERE epic = $1 AND state = 'pending'`, epic,
 	).Scan(&count); err != nil {
 		t.Fatalf("count pending triggers of epic %s: %v", epic, err)
 	}
