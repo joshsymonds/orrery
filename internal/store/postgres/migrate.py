@@ -4,6 +4,7 @@ import argparse
 from contextlib import closing
 from hashlib import file_digest, sha256
 import json
+import os
 from pathlib import Path
 import sqlite3
 import struct
@@ -110,7 +111,9 @@ def import_snapshot(path, pg):
     with pg.transaction():
         if pg.info.dbname in ("postgres", "template0", "template1") or not pg.info.host.startswith("/"):
             raise Refused("use a dedicated target over a Unix socket")
-        pg.execute("SET LOCAL search_path = public, pg_catalog")
+        pg.execute("SET LOCAL search_path = public")
+        if pg.execute("SELECT current_setting('fsync'), current_setting('full_page_writes')").fetchone() != ("on", "on"):
+            raise Refused("target requires fsync and full_page_writes")
         pg.execute("SET LOCAL synchronous_commit = on")
         if pg.execute("""
             SELECT EXISTS (SELECT FROM pg_namespace WHERE nspname !~ '^pg_'
@@ -168,14 +171,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socket", required=True, type=Path)
     parser.add_argument("--database", required=True)
+    parser.add_argument("--role", help="local PostgreSQL peer role")
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--import-snapshot", type=Path)
     action.add_argument("--verify", action="store_true")
     args = parser.parse_args()
     if not args.socket.is_absolute() or "," in str(args.socket):
         parser.error("provide one absolute Unix socket directory")
+    for key in list(os.environ):
+        if key.startswith("PG"):
+            del os.environ[key]
     try:
-        with psycopg.connect(host=str(args.socket), dbname=args.database, autocommit=True) as pg:
+        with psycopg.connect(host=str(args.socket), dbname=args.database, user=args.role, autocommit=True) as pg:
             if pg.info.host != str(args.socket) or pg.execute("SELECT inet_server_addr()").fetchone() != (None,):
                 raise Refused("expected a local Unix socket")
             report = verify(pg) if args.verify else import_snapshot(args.import_snapshot, pg)

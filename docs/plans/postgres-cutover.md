@@ -59,9 +59,15 @@ until independent review, rehearsal and a coordinated stop.
   host_health, failure_items, failure_occurrences, host_inbox, device_inbox,
   field_events, proof_writes and implicit ordinals. Seed above both extant
   and deleted IDs. Test a held lower cursor and a simultaneous reader.
-- Default to an exclusive transaction advisory lock for unaudited writes.
-  Audited calls share that lock and take ordered domain locks on all keys
-  they touch. Start with AppendProofs, StoreClientMessage and ApplyEngine.
+- Serialize unaudited writes with three transaction advisory locks acquired
+  in order, proof, prompt and receipt. Reserve individual locks only for
+  audited append, single prompt and admission operations. An exclusive
+  waiter blocked by an open proof must not yet hold or request the prompt
+  or receipt locks. A new shared waiter on a single global lock could
+  queue behind it. Retain all locks for contract, design, agreement and
+  draft mutations, and multi-operation calls until separately audited.
+  Take multi-stream counter locks in sorted order after domain locks.
+  Insert generated keys through defaults, including proof_writes.seq.
   Audit nested pool reads in deliveryagreement, proofhistory and fleet_rulings.
   Test competing decisions, pool saturation and a receipt plus event while
   a proof is held. Reserve independent interactive pool capacity.

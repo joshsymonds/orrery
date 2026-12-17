@@ -2590,7 +2590,8 @@ INSERT INTO "fleet_ruling_head" ("singleton", "generation") VALUES (1,0);
 INSERT INTO "usage_account_revision" ("id", "revision") VALUES (1,1);
 
 -- Install triggers
-CREATE FUNCTION orrery_internal.epic_decisions_no_update() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.epic_decisions_no_update() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'epic decisions are append-only';
     RETURN NEW;
@@ -2599,7 +2600,8 @@ $$;
 CREATE TRIGGER epic_decisions_no_update BEFORE UPDATE ON epic_decisions
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.epic_decisions_no_update();
 
-CREATE FUNCTION orrery_internal.epic_decisions_no_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.epic_decisions_no_delete() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'epic decisions are append-only';
     RETURN OLD;
@@ -2608,7 +2610,8 @@ $$;
 CREATE TRIGGER epic_decisions_no_delete BEFORE DELETE ON epic_decisions
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.epic_decisions_no_delete();
 
-CREATE FUNCTION orrery_internal.delivery_contract_id() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.delivery_contract_id() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF EXISTS (SELECT 1 FROM delivery_changes WHERE change_id=NEW.id) THEN
         RAISE EXCEPTION 'id belongs to a planned Change; choose a new contract id';
@@ -2619,7 +2622,8 @@ $$;
 CREATE TRIGGER delivery_contract_id BEFORE INSERT ON contracts
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.delivery_contract_id();
 
-CREATE FUNCTION orrery_internal.delivery_design_id() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.delivery_design_id() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF EXISTS (SELECT 1 FROM delivery_changes WHERE change_id=NEW.id) THEN
         RAISE EXCEPTION 'id belongs to a planned Change; choose a new design id';
@@ -2630,7 +2634,8 @@ $$;
 CREATE TRIGGER delivery_design_id BEFORE INSERT ON designs
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.delivery_design_id();
 
-CREATE FUNCTION orrery_internal.delivery_bound_design() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.delivery_bound_design() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF EXISTS (SELECT 1 FROM delivery_agreements WHERE design=NEW.design AND contract<>NEW.contract) THEN
         RAISE EXCEPTION 'design already has a delivery agreement; revise its Plan or agreement';
@@ -2641,7 +2646,8 @@ $$;
 CREATE TRIGGER delivery_bound_design BEFORE INSERT ON design_contracts
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.delivery_bound_design();
 
-CREATE FUNCTION orrery_internal.delivery_proof_links() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.delivery_proof_links() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF EXISTS (SELECT 1 FROM delivery_changes WHERE change_id = NEW.epic) THEN
         INSERT INTO delivery_proofs (run, contract, version, plan, change_id, task, requirement, target)
@@ -2666,7 +2672,8 @@ $$;
 CREATE TRIGGER delivery_proof_links AFTER INSERT ON evidence_runs
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.delivery_proof_links();
 
-CREATE FUNCTION orrery_internal.delivery_judgments_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.delivery_judgments_append_only() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'delivery judgments are immutable';
     RETURN NEW;
@@ -2675,7 +2682,8 @@ $$;
 CREATE TRIGGER delivery_judgments_append_only BEFORE UPDATE ON delivery_judgments
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.delivery_judgments_append_only();
 
-CREATE FUNCTION orrery_internal.delivery_judgments_no_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.delivery_judgments_no_delete() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'delivery judgments are immutable';
     RETURN OLD;
@@ -2684,7 +2692,8 @@ $$;
 CREATE TRIGGER delivery_judgments_no_delete BEFORE DELETE ON delivery_judgments
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.delivery_judgments_no_delete();
 
-CREATE FUNCTION orrery_internal.delivery_single_agreement() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.delivery_single_agreement() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF EXISTS (SELECT 1 FROM delivery_designs WHERE design = NEW.design)
      AND (EXISTS (SELECT 1 FROM design_contracts WHERE design = NEW.design AND contract <> NEW.contract)
@@ -2697,7 +2706,8 @@ $$;
 CREATE TRIGGER delivery_single_agreement BEFORE INSERT ON design_contracts
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.delivery_single_agreement();
 
-CREATE FUNCTION orrery_internal.delivery_single_draft() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.delivery_single_draft() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF NEW.design <> ''
      AND NOT EXISTS (SELECT 1 FROM contract_drafts WHERE design = NEW.design AND id = NEW.id)
@@ -2713,7 +2723,8 @@ $$;
 CREATE TRIGGER delivery_single_draft BEFORE INSERT ON contract_drafts
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.delivery_single_draft();
 
-CREATE FUNCTION orrery_internal.fleet_capacity_head() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.fleet_capacity_head() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF NEW.revision <> 1 + coalesce((SELECT max(revision) FROM fleet_capacity_entries WHERE slot = NEW.slot), 0) THEN
         RAISE EXCEPTION 'stale fleet capacity head';
@@ -2724,7 +2735,8 @@ $$;
 CREATE TRIGGER fleet_capacity_head BEFORE INSERT ON fleet_capacity_entries
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.fleet_capacity_head();
 
-CREATE FUNCTION orrery_internal.fleet_capacity_no_update() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.fleet_capacity_no_update() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'immutable fleet capacity entry';
     RETURN NEW;
@@ -2733,7 +2745,8 @@ $$;
 CREATE TRIGGER fleet_capacity_no_update BEFORE UPDATE ON fleet_capacity_entries
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.fleet_capacity_no_update();
 
-CREATE FUNCTION orrery_internal.fleet_capacity_no_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.fleet_capacity_no_delete() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'immutable fleet capacity entry';
     RETURN OLD;
@@ -2742,7 +2755,8 @@ $$;
 CREATE TRIGGER fleet_capacity_no_delete BEFORE DELETE ON fleet_capacity_entries
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.fleet_capacity_no_delete();
 
-CREATE FUNCTION orrery_internal.fleet_capacity_account_no_update() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.fleet_capacity_account_no_update() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'immutable fleet capacity account';
     RETURN NEW;
@@ -2751,7 +2765,8 @@ $$;
 CREATE TRIGGER fleet_capacity_account_no_update BEFORE UPDATE ON fleet_capacity_accounts
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.fleet_capacity_account_no_update();
 
-CREATE FUNCTION orrery_internal.fleet_capacity_account_no_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.fleet_capacity_account_no_delete() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'immutable fleet capacity account';
     RETURN OLD;
@@ -2760,7 +2775,8 @@ $$;
 CREATE TRIGGER fleet_capacity_account_no_delete BEFORE DELETE ON fleet_capacity_accounts
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.fleet_capacity_account_no_delete();
 
-CREATE FUNCTION orrery_internal.usage_llm_accounts_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.usage_llm_accounts_insert() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
     RETURN NEW;
@@ -2769,7 +2785,8 @@ $$;
 CREATE TRIGGER usage_llm_accounts_insert AFTER INSERT ON llm_accounts
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.usage_llm_accounts_insert();
 
-CREATE FUNCTION orrery_internal.usage_llm_accounts_update() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.usage_llm_accounts_update() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF OLD.id IS DISTINCT FROM NEW.id OR OLD.name IS DISTINCT FROM NEW.name OR OLD.provider IS DISTINCT FROM NEW.provider
         OR OLD.kind IS DISTINCT FROM NEW.kind OR OLD.seat IS DISTINCT FROM NEW.seat THEN
@@ -2781,7 +2798,8 @@ $$;
 CREATE TRIGGER usage_llm_accounts_update AFTER UPDATE ON llm_accounts
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.usage_llm_accounts_update();
 
-CREATE FUNCTION orrery_internal.usage_llm_accounts_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.usage_llm_accounts_delete() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
     RETURN OLD;
@@ -2790,7 +2808,8 @@ $$;
 CREATE TRIGGER usage_llm_accounts_delete AFTER DELETE ON llm_accounts
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.usage_llm_accounts_delete();
 
-CREATE FUNCTION orrery_internal.usage_account_default_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.usage_account_default_insert() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF NEW.account != '' THEN
         UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
@@ -2801,7 +2820,8 @@ $$;
 CREATE TRIGGER usage_account_default_insert AFTER INSERT ON account_default
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.usage_account_default_insert();
 
-CREATE FUNCTION orrery_internal.usage_account_default_update() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.usage_account_default_update() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF OLD.account != NEW.account THEN
         UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
@@ -2812,7 +2832,8 @@ $$;
 CREATE TRIGGER usage_account_default_update AFTER UPDATE ON account_default
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.usage_account_default_update();
 
-CREATE FUNCTION orrery_internal.usage_account_default_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.usage_account_default_delete() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF OLD.account != '' THEN
         UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
@@ -2823,7 +2844,8 @@ $$;
 CREATE TRIGGER usage_account_default_delete AFTER DELETE ON account_default
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.usage_account_default_delete();
 
-CREATE FUNCTION orrery_internal.proof_pins_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_pins_insert() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF EXISTS (SELECT 1 FROM proof_pins WHERE change_id = NEW.change_id) THEN
         RAISE EXCEPTION 'proof pin already exists';
@@ -2834,7 +2856,8 @@ $$;
 CREATE TRIGGER proof_pins_insert BEFORE INSERT ON proof_pins
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_pins_insert();
 
-CREATE FUNCTION orrery_internal.proof_pins_update() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_pins_update() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'immutable proof pin';
     RETURN NEW;
@@ -2843,7 +2866,8 @@ $$;
 CREATE TRIGGER proof_pins_update BEFORE UPDATE ON proof_pins
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_pins_update();
 
-CREATE FUNCTION orrery_internal.proof_pins_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_pins_delete() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'immutable proof pin';
     RETURN OLD;
@@ -2852,7 +2876,8 @@ $$;
 CREATE TRIGGER proof_pins_delete BEFORE DELETE ON proof_pins
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_pins_delete();
 
-CREATE FUNCTION orrery_internal.proof_writes_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_writes_insert() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF NEW.previous <> COALESCE((SELECT MAX(seq) FROM proof_writes WHERE change_id = NEW.change_id), 0)
       OR EXISTS (SELECT 1 FROM proof_writes WHERE change_id = NEW.change_id AND write_id = NEW.write_id)
@@ -2865,7 +2890,8 @@ $$;
 CREATE TRIGGER proof_writes_insert BEFORE INSERT ON proof_writes
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_writes_insert();
 
-CREATE FUNCTION orrery_internal.proof_writes_update() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_writes_update() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'immutable proof write';
     RETURN NEW;
@@ -2874,7 +2900,8 @@ $$;
 CREATE TRIGGER proof_writes_update BEFORE UPDATE ON proof_writes
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_writes_update();
 
-CREATE FUNCTION orrery_internal.proof_writes_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_writes_delete() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'immutable proof write';
     RETURN OLD;
@@ -2883,7 +2910,8 @@ $$;
 CREATE TRIGGER proof_writes_delete BEFORE DELETE ON proof_writes
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_writes_delete();
 
-CREATE FUNCTION orrery_internal.proof_records_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_records_insert() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF EXISTS (SELECT 1 FROM proof_records WHERE id = NEW.id) THEN
         RAISE EXCEPTION 'proof record already exists';
@@ -2894,7 +2922,8 @@ $$;
 CREATE TRIGGER proof_records_insert BEFORE INSERT ON proof_records
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_records_insert();
 
-CREATE FUNCTION orrery_internal.proof_records_update() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_records_update() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'immutable proof record';
     RETURN NEW;
@@ -2903,7 +2932,8 @@ $$;
 CREATE TRIGGER proof_records_update BEFORE UPDATE ON proof_records
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_records_update();
 
-CREATE FUNCTION orrery_internal.proof_records_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_records_delete() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'immutable proof record';
     RETURN OLD;
@@ -2912,7 +2942,8 @@ $$;
 CREATE TRIGGER proof_records_delete BEFORE DELETE ON proof_records
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_records_delete();
 
-CREATE FUNCTION orrery_internal.proof_links_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_links_insert() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF EXISTS (SELECT 1 FROM proof_links WHERE id = NEW.id OR
         (from_id = NEW.from_id AND relation = NEW.relation AND to_id = NEW.to_id)) THEN
@@ -2924,7 +2955,8 @@ $$;
 CREATE TRIGGER proof_links_insert BEFORE INSERT ON proof_links
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_links_insert();
 
-CREATE FUNCTION orrery_internal.proof_links_update() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_links_update() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'immutable proof link';
     RETURN NEW;
@@ -2933,7 +2965,8 @@ $$;
 CREATE TRIGGER proof_links_update BEFORE UPDATE ON proof_links
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_links_update();
 
-CREATE FUNCTION orrery_internal.proof_links_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_links_delete() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'immutable proof link';
     RETURN OLD;
@@ -2942,7 +2975,8 @@ $$;
 CREATE TRIGGER proof_links_delete BEFORE DELETE ON proof_links
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_links_delete();
 
-CREATE FUNCTION orrery_internal.proof_outputs_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_outputs_insert() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF EXISTS (SELECT 1 FROM proof_outputs WHERE observation_id = NEW.observation_id
         AND run = NEW.run AND kind = NEW.kind AND name = NEW.name) THEN
@@ -2954,7 +2988,8 @@ $$;
 CREATE TRIGGER proof_outputs_insert BEFORE INSERT ON proof_outputs
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_outputs_insert();
 
-CREATE FUNCTION orrery_internal.proof_outputs_update() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_outputs_update() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'immutable proof output';
     RETURN NEW;
@@ -2963,7 +2998,8 @@ $$;
 CREATE TRIGGER proof_outputs_update BEFORE UPDATE ON proof_outputs
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_outputs_update();
 
-CREATE FUNCTION orrery_internal.proof_outputs_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_outputs_delete() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'immutable proof output';
     RETURN OLD;
@@ -2972,7 +3008,8 @@ $$;
 CREATE TRIGGER proof_outputs_delete BEFORE DELETE ON proof_outputs
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_outputs_delete();
 
-CREATE FUNCTION orrery_internal.proof_runs_generation() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_runs_generation() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF NEW.generation <> COALESCE((SELECT max(generation) FROM proof_runs WHERE work_id = NEW.work_id), 0) + 1 THEN
         RAISE EXCEPTION 'invalid proof generation';
@@ -2983,7 +3020,8 @@ $$;
 CREATE TRIGGER proof_runs_generation BEFORE INSERT ON proof_runs
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_runs_generation();
 
-CREATE FUNCTION orrery_internal.proof_runs_identity() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.proof_runs_identity() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF OLD.work_id <> NEW.work_id OR OLD.generation <> NEW.generation
         OR OLD.isolation <> NEW.isolation OR OLD.reservation <> NEW.reservation
@@ -2998,7 +3036,8 @@ $$;
 CREATE TRIGGER proof_runs_identity BEFORE UPDATE ON proof_runs
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.proof_runs_identity();
 
-CREATE FUNCTION orrery_internal.build_block_moved() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.build_block_moved() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF OLD.status <> NEW.status OR OLD.stage <> NEW.stage OR OLD.base <> NEW.base
       OR OLD.generation <> NEW.generation OR OLD.proof_pos <> NEW.proof_pos
@@ -3011,7 +3050,8 @@ $$;
 CREATE TRIGGER build_block_moved AFTER UPDATE ON epic_tasks
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.build_block_moved();
 
-CREATE FUNCTION orrery_internal.build_block_resolved() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION orrery_internal.build_block_resolved() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     UPDATE epic_triggers SET state='consumed'
         WHERE epic=OLD.change_id AND id=OLD.episode AND state='pending'
