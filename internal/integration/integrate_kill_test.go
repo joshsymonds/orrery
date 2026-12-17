@@ -11,6 +11,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 	"github.com/joshsymonds/orrery/internal/storetest"
 	"github.com/joshsymonds/orrery/internal/workflow"
@@ -268,6 +269,19 @@ func (r *buildRig) branchTip(t *testing.T) string {
 // the integrate node passes and moves the epic to the same candidate commit the first orreryd pinned.
 func TestIntegrateKillDoneGateReadoptedOnce(t *testing.T) {
 	t.Parallel()
+	checkGateReadoption(t, false)
+}
+
+// A cutover preserves the active Change, its node and host call journal, but
+// discards even undelivered work. The first pass must free the orphaned call
+// and adopt the live gate without starting it a second time.
+func TestIntegrateAfterInboxCutover(t *testing.T) {
+	t.Parallel()
+	checkGateReadoption(t, true)
+}
+
+func checkGateReadoption(t *testing.T, clearInbox bool) {
+	t.Helper()
 	r := newNodesRig(t)
 	lines := filepath.Join(r.f.root, "gate.lines")
 	release := filepath.Join(r.f.root, "gate.release")
@@ -285,6 +299,23 @@ func TestIntegrateKillDoneGateReadoptedOnce(t *testing.T) {
 	doneID := integrateKillCheckID(r.integrateRun(t))
 
 	killOrreryd(t, daemon)
+	if clearInbox {
+		db := pgtest.Admin(t, r.f.dbPath)
+		defer db.Close()
+		pgtest.Exec(t, db, `INSERT INTO epic_host_calls(epic,seq,call,host,started_at)
+            SELECT $1,coalesce(max(seq),0)+1,'stat','fixture-host',1700000000
+            FROM epic_host_calls WHERE epic=$1`, buildRigEpic)
+		pgtest.Exec(t, db, `INSERT INTO host_inbox(host,kind,work,queued,owner_epic,owner_seq)
+            SELECT host,1,''::bytea,started_at,epic,seq FROM epic_host_calls
+            WHERE epic=$1 AND outcome=''`, buildRigEpic)
+		result, err := pgtest.ExecContext(t.Context(), db, "DELETE FROM host_inbox")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := result.RowsAffected(); err != nil || n < 1 {
+			t.Fatalf("cleared %d items: %v", n, err)
+		}
+	}
 	restarted, restartedAck := r.startDrivenPassDaemon(t, "restarted", newClockDriver(t))
 	if n := gateRunCount(t, lines); n != 1 {
 		t.Fatalf("gate lines after the restart = %d, want 1", n)
@@ -314,6 +345,16 @@ func TestIntegrateKillDoneGateReadoptedOnce(t *testing.T) {
 	}
 	if tip := r.branchTip(t); tip != pinned[0] {
 		t.Fatalf("epic branch = %s, want the candidate %s", tip, pinned[0])
+	}
+	if clearInbox {
+		db := openStoreReadOnly(t, r.f.dbPath)
+		defer db.Close()
+		var outcome string
+		if err := db.QueryRowContext(t.Context(), `SELECT outcome FROM epic_host_calls WHERE epic=$1 AND call='stat' AND host='fixture-host' AND started_at=1700000000 ORDER BY seq DESC LIMIT 1`, buildRigEpic).
+			Scan(&outcome); err != nil ||
+			outcome != "failed" {
+			t.Fatalf("orphaned host call outcome=%q: %v", outcome, err)
+		}
 	}
 	wantExit(t, restarted.stop(t), 0)
 }
