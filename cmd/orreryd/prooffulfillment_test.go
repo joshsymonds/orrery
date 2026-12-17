@@ -156,6 +156,7 @@ func newDeliveryCase(t *testing.T, retained bool) *deliveryCase {
 }
 
 func TestProductionFulfillmentProof(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	var err error
 	fixture := newDeliveryCase(t, false)
@@ -256,6 +257,7 @@ func TestProductionFulfillmentProof(t *testing.T) {
 }
 
 func TestProductionRetainedFulfillment(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	var err error
 	fixture := newDeliveryCase(t, true)
