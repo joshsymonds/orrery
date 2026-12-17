@@ -203,7 +203,8 @@ func TestFlightStartTraceWhenReadyIsLate(t *testing.T) {
 // TestFlightRefusedStartServesOn checks that a recorder which cannot start, because one already runs in the
 // process, is logged, and that orreryd serves on until it is signaled.
 func TestFlightRefusedStartServesOn(t *testing.T) {
-	getenv, _, _ := flightWiringEnv(t)
+	getenv, path, _ := flightWiringEnv(t)
+	storetest.Seed(t, path)
 	held, err := telemetry.StartFlight(t.TempDir(), time.Hour)
 	if err != nil {
 		t.Fatalf("hold a flight recorder: %v", err)

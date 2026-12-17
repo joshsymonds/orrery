@@ -27,7 +27,7 @@ import (
 // storeRetryBusyLine and storeRetryOpenLine are the messages openStore logs for a busy open and for an open that
 // succeeded. The text handler writes each as msg followed by the quoted message.
 const (
-	storeRetryBusyLine = `msg="store busy, retrying open"`
+	storeRetryBusyLine = `msg="store unavailable, retrying open"`
 	storeRetryOpenLine = `msg="store open"`
 	storeRetryNoStore  = "serving without it"
 )
@@ -71,9 +71,8 @@ func storeRetryEpics(t *testing.T, path string) enginev1connect.EpicsClient {
 
 // TestStoreOpenRetryServesWithStoreAfterBusyOpen checks that a --sessions orreryd whose store is busy when it opens tries
 // the open again only when its retry timer fires, and then serves with the store: the store opens, the Epics service
-// answers ListEpics, and orreryd never logs that it serves without the store. The store file is empty, so its
-// migrations must write, and the write waits on the lock the test holds. The busy timeout is 0, so the refused write
-// waits out no timeout.
+// answers ListEpics, and orreryd never logs that it serves without the store. An exclusive lock on the
+// manifest prevents PostgreSQL from validating the first connection until the test releases it.
 func TestStoreOpenRetryServesWithStoreAfterBusyOpen(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
