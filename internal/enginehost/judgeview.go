@@ -297,9 +297,10 @@ func judgeAge(at, since time.Time) string {
 type addFact func(kind, text string)
 
 func pressureFacts(cut *grants.SignalSnapshot, host string, add addFact, members []grants.MemberOffer) {
-	if host != "" {
+	switch {
+	case host != "":
 		add("Machine", host+" "+sampleText(cut.Samples[host]))
-	} else if len(members) != 0 {
+	case len(members) != 0:
 		// Member decisions can place work only on the offered routes. An
 		// unknown sample there matters more than spare capacity elsewhere.
 		shown := map[string]bool{}
@@ -311,7 +312,7 @@ func pressureFacts(cut *grants.SignalSnapshot, host string, add addFact, members
 				}
 			}
 		}
-	} else {
+	default:
 		for _, m := range cut.Machines[:min(judgeActiveRows, len(cut.Machines))] {
 			add("Machine", m.Name+" "+sampleText(cut.Samples[m.Name]))
 		}
