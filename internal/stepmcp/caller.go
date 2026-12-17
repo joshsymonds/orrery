@@ -37,16 +37,17 @@ func stampCaller(header http.Header, getenv func(string) string) {
 
 // CommandCallerInterceptor carries the session on the streaming watch too,
 // including every reconnect. Other MCP services keep their unary contract.
-func CommandCallerInterceptor(getenv func(string) string) commandCaller {
-	return commandCaller{CallerInterceptor(getenv), getenv}
+func CommandCallerInterceptor(getenv func(string) string) CommandCaller {
+	return CommandCaller{CallerInterceptor(getenv), getenv}
 }
 
-type commandCaller struct {
+// CommandCaller stamps both unary command requests and streaming watches.
+type CommandCaller struct {
 	connect.UnaryInterceptorFunc
 	getenv func(string) string
 }
 
-func (c commandCaller) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
+func (c CommandCaller) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
 	return func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
 		conn := next(ctx, spec)
 		stampCaller(conn.RequestHeader(), c.getenv)

@@ -227,7 +227,13 @@ func TestCommandJoinScope(t *testing.T) {
 		}
 	}
 	for range 2 {
-		if _, err := f.runs.Start(ctx, commandStartStep, []string{"/bin/echo", "hello"}, time.Minute, f.dir); err != nil {
+		if _, err := f.runs.Start(
+			ctx,
+			commandStartStep,
+			[]string{"/bin/echo", "hello"},
+			time.Minute,
+			f.dir,
+		); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -279,5 +285,53 @@ func TestCommandJoinWithdrawal(t *testing.T) {
 	got, err = f.store.CommandRunByID(ctx, id)
 	if err != nil || got.End.State != commandStopped || !got.Fenced {
 		t.Fatal(got, err)
+	}
+}
+
+func TestCommandJoinRequiresLiteralSubmission(t *testing.T) {
+	t.Parallel()
+	f, argv := joinFixture(t)
+	r := store.CommandRun{Dir: f.dir, Host: commandStartHost, Caller: commandStartStep, Argv: argv[4:], Run: argv}
+	if key, err := f.runs.commandAction(t.Context(), r); err != nil || key != "" {
+		t.Fatal("project supplied the audited prefix", err)
+	}
+}
+
+func TestCommandJoinWatchOffsets(t *testing.T) {
+	t.Parallel()
+	f, argv := joinFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	id, err := f.runs.Start(ctx, commandStartStep, argv, time.Minute, f.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	physical := <-f.launched
+	if err := f.store.RecordCommandEnd(
+		ctx,
+		physical.ID,
+		store.CommandEnd{State: commandExited, Stdout: []byte("hello"), Ended: commandStartTime()},
+	); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(ServeConfig{CommandRuns: f.runs})
+	for _, caller := range []string{commandStartStep, "other", ""} {
+		client := commandServedClient(t, handler, caller)
+		stream, err := client.WatchCommand(ctx, connect.NewRequest(&v1.WatchCommandRequest{Id: id, StdoutOffset: 2}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if caller != commandStartStep {
+			if stream.Receive() || connect.CodeOf(stream.Err()) != connect.CodeNotFound {
+				t.Fatal("foreign stream", stream.Err())
+			}
+			continue
+		}
+		if !stream.Receive() || string(stream.Msg().GetOutput().GetData()) != "llo" || !stream.Receive() ||
+			stream.Msg().GetEnded() == nil ||
+			stream.Receive() ||
+			stream.Err() != nil {
+			t.Fatal("bad resumed stream", stream.Err())
+		}
 	}
 }

@@ -40,7 +40,8 @@ func storeTool(name string) bool {
 func (d sealedCommand) matches(run store.CommandRun) bool {
 	a := d.Argv
 	return d.Effects == "pure-streams-v1" && d.Host == run.Host && d.Directory == run.Dir &&
-		len(a) >= 5 && slices.Equal(a, run.Run) && storeTool(a[0]) && path.Base(a[0]) == "env" &&
+		len(a) >= 5 && slices.Equal(a, run.Argv) && slices.Equal(a, run.Run) &&
+		storeTool(a[0]) && path.Base(a[0]) == "env" &&
 		a[1] == "-i" && a[2] == "-C" && storeObject.MatchString(a[3]) && storeTool(a[4])
 }
 
@@ -74,12 +75,9 @@ func (d sealedCommand) manifest() (*v1.ProofRecord_Manifest, error) {
 		SelectionBases: sealedInput("comparison", "none"),
 		Dependencies:   sealedInput("closure", d.Argv[4]),
 		Toolchain:      sealedInput("env", d.Argv[0]),
-		Config: sealedInput(
-			"policy",
-			pin,
-		),
-		Environment: sealedInput("env", "empty"),
-		External:    sealedInput("external", "none"),
+		Config:         sealedInput("policy", pin),
+		Environment:    sealedInput("env", "empty"),
+		External:       sealedInput("external", "none"),
 	}
 	if len(proof.InputGaps(m)) != 0 {
 		return nil, proof.ErrUnavailable
@@ -101,7 +99,7 @@ func (c *CommandRuns) commandAction(ctx context.Context, r store.CommandRun) (st
 	var list []sealedCommand
 	if err := json.Unmarshal([]byte(raw), &list, json.RejectUnknownMembers(true)); err != nil {
 		c.cfg.Logger.WarnContext(ctx, "invalid sealed command configuration, running independently")
-		return "", nil
+		list = nil
 	}
 	i := slices.IndexFunc(list, func(d sealedCommand) bool { return d.matches(r) })
 	if i < 0 {
