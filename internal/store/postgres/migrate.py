@@ -210,6 +210,7 @@ def import_snapshot(path, pg, *, clear_proofs_and_inbox=False):
                 path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as source:
             ref.executescript(SCHEMA.read_text())
             source.execute("PRAGMA trusted_schema=OFF")
+            source.text_factory = lambda data: data.decode("utf-8", "surrogateescape")
             for table, meta in report["tables"].items():
                 if table in report.get("discarded", {}):
                     _, meta["digest"] = digest(())

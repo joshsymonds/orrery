@@ -44,6 +44,22 @@ class ImportTest(Cluster):
                                   dbname="rehearsal", autocommit=True)
         self.addCleanup(self.pg.close)
 
+    def test_display_text_repair_preserves_events_and_reports_counts(self):
+        self.db.executescript("""
+            UPDATE sessions SET first_prompt_text = 'before' || char(0) || 'after',
+                latest_reply = CAST(x'618062' AS TEXT), turn_output = x'610062';
+            INSERT INTO events(session_id,kind,at,payload) VALUES ('id','prompt',1,'{"text":"before\\u0000after"}');
+        """)
+        report = import_snapshot(self.path, self.pg, clear_proofs_and_inbox=True)
+        self.assertEqual(report, verify(self.pg))
+        self.assertEqual(report["tables"]["sessions"]["display_repairs"],
+                         {"first_prompt_text": 1, "turn_output": 1, "latest_reply": 1})
+        self.assertEqual(self.pg.execute(
+            "SELECT first_prompt_text,latest_reply,turn_output FROM sessions").fetchone(),
+            ("before\ufffdafter", "a\ufffdb", "a\ufffdb"))
+        self.assertEqual(self.pg.execute("SELECT payload FROM events").fetchone(),
+                         (r'{"text":"before\u0000after"}',))
+
     def test_clear_proof_history_and_inbox_keeps_transcripts_and_high_water(self):
         with sqlite3.connect(self.path) as db:
             db.executescript("""

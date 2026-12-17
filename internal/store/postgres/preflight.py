@@ -65,7 +65,18 @@ def table_columns(reference, table):
             in reference.execute("SELECT * FROM pragma_table_info(?) ORDER BY cid", (table,))]
 
 
-def checked_rows(db, table, columns, order=""):
+# These are display copies of prompts and process output. Apply the same
+# replacement as the live writer, never to keys, raw evidence or event JSON.
+DISPLAY_FIELDS = {
+    "sessions": {"first_prompt_text", "latest_reply", "turn_output"},
+    "engine_text": {"text"},
+    "epic_node_checks": {"stdout", "stderr"},
+    "epic_node_runs": {"output"},
+    "process_runs": {"stdout", "stderr"},
+}
+
+
+def checked_rows(db, table, columns, order="", repairs=None):
     # Names are from the verified reference. Read text without replacement so
     # malformed UTF-8 is attributed to the right column without leaking a value.
     fields = ", ".join(f'"{name}"' for name, _, _ in columns)
@@ -73,7 +84,7 @@ def checked_rows(db, table, columns, order=""):
         fields += ", rowid"
         columns = [*columns, ("source_ordinal", "INTEGER", True)]
     for row in db.execute(f'SELECT {fields} FROM "{table}" {order}'):
-        for (name, kind, required), value in zip(columns, row, strict=True):
+        for index, ((name, kind, required), value) in enumerate(zip(columns, row, strict=True)):
             if value is None and not required:
                 continue
             if kind == "TEXT" and isinstance(value, str):
@@ -86,6 +97,15 @@ def checked_rows(db, table, columns, order=""):
             elif kind == "REAL" and isinstance(value, float):
                 continue
             elif kind == "BLOB" and isinstance(value, bytes):
+                continue
+            if (kind == "TEXT" and isinstance(value, (str, bytes))
+                    and name in DISPLAY_FIELDS.get(table, ())):
+                if isinstance(value, bytes):
+                    value = value.decode("utf-8", "surrogateescape")
+                clean = re.sub(r"[\udc80-\udcff]+", "\ufffd", value).replace("\x00", "\ufffd")
+                row = (*row[:index], clean, *row[index + 1:])
+                if repairs is not None:
+                    repairs[name] += 1
                 continue
             raise IncompatibleSource(f"{table}.{name} cannot be copied as {kind}")
         yield row
@@ -105,13 +125,16 @@ def inspect_table(source, reference, table, sequence):
         if pk and kind.upper() == "INTEGER"), None)
     if table in ORDINALS:
         key = -1
-    for row in checked_rows(source, table, columns):
+    repairs = Counter()
+    for row in checked_rows(source, table, columns, repairs=repairs):
         count += 1
         if payload is not None and r"\u0000" in row[payload] and JSON_NUL.search(row[payload]):
             escaped_nuls += 1
         if key is not None and table in GENERATED | ORDINALS:
             high = max(high, row[key])
     result = {"count": count, "high": high}
+    if repairs:
+        result["display_repairs"] = dict(repairs)
     if payload is not None:
         result["escaped_nuls"] = escaped_nuls
     return result
