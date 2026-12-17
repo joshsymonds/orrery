@@ -521,3 +521,15 @@ func TestRuledRemoteOnlyExcludesOrigin(t *testing.T) {
 		t.Fatalf("substituted destination: %v", err)
 	}
 }
+
+func TestRuledSubmissionOnBoard(t *testing.T) {
+	rig := newRulingRig(t)
+	req := rig.request("sized", 12)
+	req.Submitted = &fleetv1.FleetDimensions{CpuCores: new(2.5), RamBytes: new(int64(5))}
+	rig.queue(t, req)
+	wait := rig.board(t).Waiting[0]
+	if wait.Estimate.CPUCores == nil || *wait.Estimate.CPUCores != 2.5 ||
+		wait.Estimate.RAMBytes == nil || *wait.Estimate.RAMBytes != 12 {
+		t.Fatalf("board lost submitted CPU or hard memory minimum: %+v", wait.Estimate.Wire())
+	}
+}

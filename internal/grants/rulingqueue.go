@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/fleet"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/pools"
@@ -139,6 +141,29 @@ func (view rulingView) running(page *fleet.BoardPage) {
 	}
 }
 
+// A gate's ledger can supply sizing after the occurrence was bound. Preserve
+// the pinned profile and apply the same per-dimension precedence as intake.
+func boardEstimate(request *fleetv1.FleetRequest, live Request) fleet.Dimensions {
+	if request == nil {
+		return fleet.Dimensions{}
+	}
+	sized := &fleetv1.FleetRequest{
+		Minimum: request.Minimum, Estimate: request.Estimate, Submitted: request.Submitted,
+		Prior: request.Prior, Provenance: proto.CloneOf(request.Provenance),
+	}
+	if live.Submitted != nil {
+		sized.Submitted = live.Submitted
+	}
+	if live.Provenance != nil {
+		sized.Provenance, sized.Prior = proto.CloneOf(live.Provenance), live.Prior
+	}
+	if sized.Provenance == nil {
+		sized.Provenance = &fleetv1.FleetProvenance{}
+	}
+	fleet.Size(sized)
+	return dimensions(sized.Provenance.Sizing)
+}
+
 func (view rulingView) waiting(entry store.FleetQueueEntry, now time.Time) fleet.WaitingRequest {
 	id := entry.Version.RequestID
 	request := historyFor(view.state, id).Request
@@ -151,7 +176,6 @@ func (view rulingView) waiting(entry store.FleetQueueEntry, now time.Time) fleet
 		Keys:           request.GetKeys(),
 		Origin:         request.GetOrigin(),
 		Minimum:        dimensions(request.GetMinimum()),
-		Estimate:       dimensions(request.GetEstimate()),
 	}
 	if entry.Diagnostic != nil {
 		item.Keys = entry.Diagnostic.Keys
@@ -161,10 +185,13 @@ func (view rulingView) waiting(entry store.FleetQueueEntry, now time.Time) fleet
 		item.Project = item.Keys[0].Repository
 		item.Kind = item.Keys[0].Kind.String()
 	}
+	var live Request
 	if stream := view.streams[id]; stream != nil {
 		item.Project = stream.req.Project
 		item.Kind = string(stream.req.Kind)
+		live = stream.req
 	}
+	item.Estimate = boardEstimate(request, live)
 	var revision int64
 	for _, decision := range view.state.Decisions {
 		for _, target := range decision.Targets {
