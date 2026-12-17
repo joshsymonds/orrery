@@ -371,7 +371,7 @@ func (f *FleetWarden) startBoundStep(
 		Unjudged: true, Role: fleetWardenStepRole, Guidance: fleetGuidance(in.Board),
 	}
 	if cut := snapshotOf(ctx, f.cfg.Broker); cut != nil {
-		in.Preview = judgeCut(ctx, cut, "", "", f.cfg.Store)
+		in.Preview = judgeCut(ctx, cut, "", "", f.cfg.Store, in.Members...)
 		start.Guidance = boardGuidance(grants.Board{Waiting: cut.Waiting, Running: cut.Running})
 	}
 	if promptErr := f.prepareFleetStep(&start, in, decision, view); promptErr != nil {

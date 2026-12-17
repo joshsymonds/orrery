@@ -61,6 +61,7 @@ type MemberDecision struct {
 // One offer belongs to one attached stream. It cannot survive requeue,
 // cancellation, a change of routes or size, or a daemon restart.
 type memberReview struct {
+	order    uint64
 	token    string
 	places   []Candidate
 	expected Expectation
@@ -88,7 +89,17 @@ func (b *Broker) memberViewLocked(w *Waiting, e *waiter) {
 	}
 	r := &e.review
 	if r.expected != w.Expected || !slices.Equal(r.places, w.Candidates) || w.awaitingCapacity() {
-		r.clear()
+		// A deferral grants no authority. Keep its wake and install the
+		// current facts for the next offer. An approval or outstanding
+		// token, in contrast, is bound to the exact facts offered.
+		if r.stop == nil {
+			if r.token != "" || r.approved != 0 {
+				b.logger.Info("Warden member review invalidated", "request", cmp.Or(e.req.SignalID, e.id),
+					"approved", r.approved != 0, "estimateChanged", r.expected != w.Expected,
+					"routesChanged", !slices.Equal(r.places, w.Candidates), "pendingCapacity", w.awaitingCapacity())
+			}
+			r.clear()
+		}
 		r.expected = w.Expected
 		r.places = slices.Clone(w.Candidates)
 	}
@@ -111,6 +122,8 @@ func (b *Broker) notifyMembersLocked() {
 		if b.sampleHost != nil && len(b.unsampledOfLocked(e)) > 0 {
 			continue
 		}
+		b.memberOfferSeq++
+		r.order = b.memberOfferSeq
 		r.token = rand.Text()
 		if len(facts.reasons) == 0 {
 			facts.add(FleetWakeMember, "Member work needs a ruling")
@@ -119,15 +132,21 @@ func (b *Broker) notifyMembersLocked() {
 	b.wakeFleetLocked(facts)
 }
 
-// MemberOffers snapshots outstanding decisions in queue order.
+// MemberOffers snapshots decisions in offer order. A deferred request
+// returning to Warden goes behind unreviewed offers. Resource ordering and
+// the original queue time shown to the judge stay unchanged.
 func (b *Broker) MemberOffers() []MemberOffer {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	var offers []MemberOffer
+	pending := make([]*waiter, 0, len(b.waiting))
 	for _, e := range b.waiting {
-		if e.review.token == "" || e.unattached {
-			continue
+		if e.review.token != "" && !e.unattached {
+			pending = append(pending, e)
 		}
+	}
+	slices.SortStableFunc(pending, func(a, c *waiter) int { return cmp.Compare(a.review.order, c.review.order) })
+	var offers []MemberOffer
+	for _, e := range pending {
 		origin := b.hostOr(e.req.Host)
 		offer := MemberOffer{
 			RequestID: cmp.Or(e.req.SignalID, e.id),
@@ -239,6 +258,8 @@ func (b *Broker) revisit(e *waiter, token string) {
 	defer b.mu.Unlock()
 	if !b.closed && e.review.stop != nil && e.review.deferred == token {
 		e.review.stop = nil
+		e.review.deferred = ""
+		b.logger.Info("Warden member deferral elapsed", "request", cmp.Or(e.req.SignalID, e.id), "offer", token)
 		b.notifyMembersLocked()
 	}
 }
