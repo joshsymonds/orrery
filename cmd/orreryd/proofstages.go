@@ -31,6 +31,8 @@ func (*sessionHost) NewProofStages(service proof.StageService) enginehost.ProofS
 }
 
 type productionStages struct {
+	writerMu     sync.Mutex
+	writerChecks map[string]*writerCheck
 	proof.StageCompletion
 	proof.DeliveryInspection
 	proof.StageDecisions
@@ -219,6 +221,8 @@ func (p *productionStages) ResolveTaskProof(
 		sha256.Sum256([]byte(req.Base+"\x00"+req.Candidate+"\x00"+req.GateDigest)),
 	)
 	plan.Obligations = dueObligations(epic, plan.Binding)
+	plan.Exclusive = epic.ProofPin.Overrides != nil ||
+		!plan.Binding.AllowsCheckObservers(epic.ProofPin.Effective.Obligations)
 	if needsIdentification(req, plan.Links) {
 		if checkErr := p.identify(ctx, epic, req, &plan); checkErr != nil {
 			return nil, checkErr
@@ -469,7 +473,24 @@ func (p *productionStages) PrepareStage(
 	if binding.Stage == "release" {
 		return key, nil
 	}
+	if key.Stage == enginehost.TaskGate && enginehost.ShareableTaskGate(auth, spec, binding) {
+		// Both callers registered above. Each independently inspects delivery after the drive.
+		driveErr := p.driveWriter(ctx, key.Key(), func(shared context.Context) error {
+			return p.drive(shared, auth, key, spec, binding, nil)
+		})
+		if driveErr != nil {
+			return key, fmt.Errorf("drive writer check: %w", driveErr)
+		}
+		return key, nil
+	}
 	return key, p.drive(ctx, auth, key, spec, binding, nil)
+}
+
+func (p *productionStages) BeginCompositionCheck(key proof.StageKey, binding proof.StageBinding) func(bool) {
+	if p.host == nil || p.host.commandRuns == nil {
+		return func(bool) {}
+	}
+	return p.host.commandRuns.BeginCompositionCheck(key, binding)
 }
 
 func (p *productionStages) ProveRelease(
@@ -1224,5 +1245,59 @@ func inventoryOwner(read proofOwnerReader) proofOwnerReader {
 			return store.ChangeRow{}, proof.ErrStale
 		}
 		return owner, nil
+	}
+}
+
+// The early command and the mandatory return can overlap. Neither caller
+// owns the other's deadline. Wait for cancellation cleanup before allowing
+// a new drive of the same activation.
+type writerCheck struct {
+	done    chan struct{}
+	cancel  context.CancelFunc
+	callers int
+	err     error
+}
+
+func (p *productionStages) driveWriter(ctx context.Context, key string, drive func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("start writer gate: %w", err)
+	}
+	p.writerMu.Lock()
+	if p.writerChecks == nil {
+		p.writerChecks = make(map[string]*writerCheck)
+	}
+	flight := p.writerChecks[key]
+	if flight != nil && flight.callers == 0 {
+		p.writerMu.Unlock()
+		return proof.ErrCheckRunning
+	}
+	if flight == nil {
+		shared, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		flight = &writerCheck{done: make(chan struct{}), cancel: cancel}
+		p.writerChecks[key] = flight
+		go func() {
+			defer cancel()
+			flight.err = drive(shared)
+			p.writerMu.Lock()
+			delete(p.writerChecks, key)
+			close(flight.done)
+			p.writerMu.Unlock()
+		}()
+	}
+	flight.callers++
+	p.writerMu.Unlock()
+	select {
+	case <-flight.done:
+		return flight.err
+	case <-ctx.Done():
+		p.writerMu.Lock()
+		flight.callers--
+		last := flight.callers == 0
+		p.writerMu.Unlock()
+		if last {
+			flight.cancel()
+			<-flight.done
+		}
+		return fmt.Errorf("leave writer gate: %w", ctx.Err())
 	}
 }

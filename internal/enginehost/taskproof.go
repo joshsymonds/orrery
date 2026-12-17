@@ -59,6 +59,7 @@ type TaskProofResolver interface {
 // TaskProofPlan supplies the trusted portion of the receiver and the complete
 // due inventory. Lifecycle fields are set by the caller.
 type TaskProofPlan struct {
+	Exclusive   bool // The declaration requires independent samples or has overrides.
 	Unbound     bool
 	Spec        proof.ActivationSpec
 	Authority   proof.RunAuthority

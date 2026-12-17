@@ -172,6 +172,14 @@ func (c *CommandRuns) execute(ctx context.Context, run store.CommandRun) (store.
 	}
 	launched := false
 	queue := c.queueOf(run.ID, req)
+	if run.Action != "" {
+		queue.admit = func(place grants.Candidate) error {
+			if place.Runner != "" || (place.Machine != "" && place.Machine != run.Host) {
+				return errors.New("shared command requires origin placement")
+			}
+			return c.cfg.Store.AdmitCommand(ctx, run.ID)
+		}
+	}
 	started := c.startOf(run, queue)
 	gate := c.gateOf(run, host, func(ctx context.Context, grant, holder string) error {
 		if startErr := started(ctx, grant, holder); startErr != nil {
@@ -267,7 +275,7 @@ func (c *CommandRuns) request(ctx context.Context, run store.CommandRun, host ho
 		return grants.Request{}, err
 	}
 	var routes []grants.Route
-	if !FleetRuled(c.cfg.Pools) {
+	if !FleetRuled(c.cfg.Pools) && run.Action == "" {
 		routes, err = commandRoutes(ctx, host, run.Repository)
 	}
 	if err != nil {
@@ -280,6 +288,11 @@ func (c *CommandRuns) request(ctx context.Context, run store.CommandRun, host ho
 			return grants.Request{}, fmt.Errorf("placement of command %s: %w", id, lookupErr)
 		}
 		req.Epic = step.Epic
+		if run.Action != "" {
+			if checkErr := c.checkCommandAction(ctx, run); checkErr != nil {
+				return grants.Request{}, checkErr
+			}
+		}
 	}
 	return req, nil
 }
@@ -372,6 +385,7 @@ func streamFrom(total int64, tail int) int64 {
 type commandQueue struct {
 	PoolCommands
 	// queued is called with the place each Acquire queues the request at, and again is set for an Acquire after the first.
+	admit    func(grants.Candidate) error
 	queued   func(position int, again bool)
 	acquires atomic.Int64
 
@@ -385,6 +399,11 @@ func (q *commandQueue) Acquire(ctx context.Context, req grants.Request, send fun
 	err := q.PoolCommands.Acquire(ctx, req, func(ev grants.Event) error {
 		switch {
 		case ev.Grant != nil:
+			if q.admit != nil {
+				if err := q.admit(ev.Grant.Placed); err != nil {
+					return err
+				}
+			}
 			q.mu.Lock()
 			if q.placed == nil {
 				q.placed = map[string]grants.Candidate{}
@@ -440,6 +459,9 @@ func (c *CommandRuns) Stop(ctx context.Context, id, reason string) error {
 	row, err := commandRunRow(id)
 	if err != nil {
 		return err
+	}
+	if fenceErr := c.cfg.Store.FenceCommand(ctx, row); fenceErr != nil {
+		return fmt.Errorf("fence command: %w", fenceErr)
 	}
 	c.mu.Lock()
 	entry := c.running[row]

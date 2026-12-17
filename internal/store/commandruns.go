@@ -31,8 +31,13 @@ var ErrCommandRunNotFound = errors.New("command run not found")
 // CommandRun is one command run as the store keeps it: what `orrery command run` asked orreryd to run, for whom and
 // where, and the grant and machine it was launched on. ID is the run's row id; the run's command id is "c" and ID.
 type CommandRun struct {
-	Notify bool                  // Register a durable command_end for an asynchronous caller on insertion.
-	Signal *fleetv1.FleetRequest // submission, inserted atomically with a new run
+	// Producer links a subscriber to physical work. Only physical rows have Action.
+	Producer    int64
+	LegacyWatch bool
+	Action      string
+	Fenced      bool
+	Notify      bool                  // Register a durable command_end for an asynchronous caller on insertion.
+	Signal      *fleetv1.FleetRequest // submission, inserted atomically with a new run
 	// ID is the run's row id, set by AddCommandRun.
 	ID int64
 	// Caller is the orrery name of the caller that asked for the run, and Host is the engine host it was asked of.
@@ -80,66 +85,111 @@ type CommandEnd struct {
 // kept as JSON arrays and Limit in whole seconds, so a Limit that is not a whole number of seconds is refused rather than
 // cut short. The times are kept in unix milliseconds, NULL when zero. The ID the run has is ignored: the store sets it.
 func (s *Store) AddCommandRun(ctx context.Context, run CommandRun) (int64, error) {
+	if run.Action != "" {
+		return 0, errors.New("shared command requires reservation")
+	}
+	r, err := s.ReserveCommand(ctx, run)
+	return r.ID, err
+}
+
+// CommandReservation separates the submitted command from its execution.
+type CommandReservation struct {
+	ID, Physical int64
+	Launch       bool
+}
+
+// ReserveCommand elects a single producer in the same transaction as its
+// Warden request. Each subscription has its own durable terminal event.
+func (s *Store) ReserveCommand(ctx context.Context, run CommandRun) (CommandReservation, error) {
 	argv, err := encodeList(run.Argv)
 	if err != nil {
-		return 0, fmt.Errorf("argv of command run in %s: %w", run.Repository, err)
+		return CommandReservation{}, fmt.Errorf("argv of command run in %s: %w", run.Repository, err)
 	}
 	runArgv, err := encodeList(run.Run)
 	if err != nil {
-		return 0, fmt.Errorf("run of command run in %s: %w", run.Repository, err)
+		return CommandReservation{}, fmt.Errorf("run of command run in %s: %w", run.Repository, err)
 	}
 	if run.Limit%time.Second != 0 {
-		return 0, fmt.Errorf(
+		return CommandReservation{}, fmt.Errorf(
 			"limit %v of command run in %s is not a whole number of seconds", run.Limit, run.Repository)
 	}
-	var id int64
-	err = s.write(ctx, func(queries *sqlcgen.Queries) error {
-		var insertErr error
-		id, insertErr = queries.AddCommandRun(ctx, sqlcgen.AddCommandRunParams{
-			Caller: run.Caller, Host: run.Host, Dir: run.Dir, Repository: run.Repository, Argv: argv, Run: runArgv,
-			LimitSeconds: int64(run.Limit / time.Second), State: run.State, GrantID: run.Grant, Holder: run.Holder,
-			Machine: run.Machine, Launched: unixMilli(run.Launched), Created: unixMilli(run.Created),
-			EndState: run.End.State, Exit: int64(run.End.Exit), Reason: run.End.Reason,
-			Stdout: tailColumn(run.End.Stdout), Stderr: tailColumn(run.End.Stderr),
-			StdoutFrom: run.End.StdoutFrom, StderrFrom: run.End.StderrFrom, Ended: unixMilli(run.End.Ended),
-		})
-		if insertErr != nil {
-			return fmt.Errorf("insert command run in %s: %w", run.Repository, insertErr)
-		}
-		if run.Notify {
-			work := "c" + strconv.FormatInt(id, 10)
-			if beginErr := BeginWork(
-				ctx,
-				queries,
-				PendingWork{
-					Session: run.Caller,
-					Kind:    CommandWork,
-					Work:    work,
-					Event:   CommandEventID(work),
-					Started: run.Created,
-				},
-			); beginErr != nil {
-				return beginErr
-			}
-		}
-		if request := run.Signal; request != nil {
-			work := strconv.FormatInt(id, 10)
-			request.RequestId = "c" + work
-			request.Keys = []*fleetv1.FleetWorkKey{
-				{
-					Repository: request.Provenance.Project,
-					Kind:       fleetv1.FleetWorkKind_FLEET_WORK_KIND_COMMAND,
-					WorkId:     work,
-				},
-			}
-			return submitSignal(ctx, queries, request)
-		}
-		return nil
-	})
-	if err != nil {
-		return 0, err
+
+	params := sqlcgen.AddCommandRunParams{
+		LegacyWatch: boolInt(
+			run.LegacyWatch,
+		),
+		Caller:       run.Caller,
+		Host:         run.Host,
+		Dir:          run.Dir,
+		Repository:   run.Repository,
+		Argv:         argv,
+		Run:          runArgv,
+		LimitSeconds: int64(run.Limit / time.Second),
+		State:        run.State,
+		GrantID:      run.Grant,
+		Holder:       run.Holder,
+		Machine:      run.Machine,
+		Launched:     unixMilli(run.Launched),
+		Created:      unixMilli(run.Created),
+		EndState:     run.End.State,
+		Exit:         int64(run.End.Exit),
+		Reason:       run.End.Reason,
+		Stdout:       tailColumn(run.End.Stdout),
+		Stderr:       tailColumn(run.End.Stderr),
+		StdoutFrom:   run.End.StdoutFrom,
+		StderrFrom:   run.End.StderrFrom,
+		Ended:        unixMilli(run.End.Ended),
 	}
-	return id, nil
+	var r CommandReservation
+	err = s.write(ctx, func(q *sqlcgen.Queries) error {
+		r, err = reserveCommand(ctx, q, params, run.Action)
+		if err != nil {
+			return err
+		}
+		if r.Launch {
+			if signalErr := submitCommandSignal(ctx, q, run, r.Physical); signalErr != nil {
+				return signalErr
+			}
+		}
+		return notifyCommand(ctx, q, run, r.ID)
+	})
+	return r, err
+}
+
+func notifyCommand(ctx context.Context, queries *sqlcgen.Queries, run CommandRun, id int64) error {
+	if run.Notify {
+		work := "c" + strconv.FormatInt(id, 10)
+		if beginErr := BeginWork(
+			ctx,
+			queries,
+			PendingWork{
+				Session: run.Caller,
+				Kind:    CommandWork,
+				Work:    work,
+				Event:   CommandEventID(work),
+				Started: run.Created,
+			},
+		); beginErr != nil {
+			return beginErr
+		}
+	}
+	return nil
+}
+
+func submitCommandSignal(ctx context.Context, queries *sqlcgen.Queries, run CommandRun, id int64) error {
+	if request := run.Signal; request != nil {
+		work := strconv.FormatInt(id, 10)
+		request.RequestId = "c" + work
+		request.Keys = []*fleetv1.FleetWorkKey{
+			{
+				Repository: request.Provenance.Project,
+				Kind:       fleetv1.FleetWorkKind_FLEET_WORK_KIND_COMMAND,
+				WorkId:     work,
+			},
+		}
+		return submitSignal(ctx, queries, request)
+	}
+	return nil
 }
 
 // RecordCommandLaunch records that the command run id was launched on machine under grant, by holder, at a time, and
@@ -184,7 +234,7 @@ func (s *Store) RecordCommandEnd(ctx context.Context, id int64, end CommandEnd) 
 		if writeErr := commandRunWritten(id, rows); writeErr != nil {
 			return writeErr
 		}
-		return EndWork(ctx, queries, CommandWork, "c"+strconv.FormatInt(id, 10), end.Ended)
+		return endSubscribers(ctx, queries, id, end)
 	})
 }
 
@@ -202,6 +252,14 @@ func (s *Store) CommandRunByID(ctx context.Context, id int64) (CommandRun, error
 	}
 	if err != nil {
 		return CommandRun{}, fmt.Errorf("read command run %d: %w", id, err)
+	}
+	if row.Producer.Valid && row.EndState != "" && row.Fenced == 0 {
+		parent, readErr := sqlcgen.New(s.read).CommandRunByID(ctx, row.Producer.Int64)
+		if readErr != nil {
+			return CommandRun{}, fmt.Errorf("read physical output: %w", readErr)
+		}
+		row.Stdout, row.Stderr = parent.Stdout, parent.Stderr
+		row.StdoutFrom, row.StderrFrom = parent.StdoutFrom, parent.StderrFrom
 	}
 	return commandRunOf(row)
 }
@@ -243,7 +301,11 @@ func commandRunOf(row sqlcgen.CommandRun) (CommandRun, error) {
 		return CommandRun{}, fmt.Errorf("run of command run %d: %w", row.ID, err)
 	}
 	return CommandRun{
+		LegacyWatch: row.LegacyWatch != 0,
 		ID:          row.ID,
+		Producer:    row.Producer.Int64,
+		Action:      row.Action,
+		Fenced:      row.Fenced != 0,
 		SourceStamp: row.SourceStamp,
 		Caller:      row.Caller,
 		Host:        row.Host,
@@ -318,7 +380,7 @@ func (s *Store) OpenStepCommands(ctx context.Context, caller string) ([]CommandR
 		runs = append(
 			runs,
 			CommandRun{
-				ID:       row.ID,
+				ID: row.ID, Producer: row.Producer.Int64,
 				State:    row.State,
 				Machine:  row.Machine,
 				Created:  timeOfMilli(row.Created),

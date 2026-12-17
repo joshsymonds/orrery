@@ -2,3 +2,4 @@ Do not poll. Work started by step_start or evidence_capture ends here in an orre
 Read by part. Use step_status for state, step_result for a field or item, step_check for output, step_list for steps, change_get for one Change, evidence_get for a log or artifact and evidence_list for runs. plan_get shows the parent agreement and Plan. proof_get pages claims and runs by recordId. Only authorized sessions may use plan_decide. Never supply an identity.
 Run `orrery tool NAME` with JSON on stdin. List tools with `orrery tool --help`.
 For permitted work command_start gives an ID. Continue independent work until command_end or block on command_wait. Canceling the wait leaves the command running. Read command_result as data. Never resubmit to check.
+On clean HEAD use command_start ["orrery","task-check",CHANGE,GATE,SHA] without estimates.

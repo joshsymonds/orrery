@@ -188,9 +188,10 @@ const EnvSession = "ORRERY_SESSION"
 // Request headers that name the session a client call runs in: HeaderSession carries EnvSession, and HeaderTmux and
 // HeaderTmuxPane carry the TMUX and TMUX_PANE of a session in tmux.
 const (
-	HeaderSession  = "Orrery-Session"
-	HeaderTmux     = "Orrery-Tmux"
-	HeaderTmuxPane = "Orrery-Tmux-Pane"
+	HeaderCommandWatch = "Orrery-Command-Watch"
+	HeaderSession      = "Orrery-Session"
+	HeaderTmux         = "Orrery-Tmux"
+	HeaderTmuxPane     = "Orrery-Tmux-Pane"
 )
 
 // HeaderHost is the orrery name of the host that a session-service call comes from. The listener that serves the call

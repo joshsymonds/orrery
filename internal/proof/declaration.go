@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/BurntSushi/toml"
 	"google.golang.org/protobuf/proto"
@@ -369,8 +370,40 @@ func applyOverride(obligation *Obligation, entry *enginev1.EpicContract_ProofOve
 	return nil
 }
 
+// Keep one private parse for repeated checks of the same reviewed bytes.
+// Never publish caller-owned slices or return the cached declaration to callers.
+// Overrides depend on the individual pin and always take the full path.
+type parsedDeclaration struct {
+	source string
+	value  Declaration
+}
+
+// DeclarationCache retains one immutable parse per proof reader.
+type DeclarationCache struct {
+	last atomic.Pointer[parsedDeclaration]
+}
+
+func (c *DeclarationCache) validationReference(pin *Pin) (Declaration, error) {
+	if c == nil || pin.Overrides != nil {
+		return pin.resolveDeclaration()
+	}
+	if last := c.last.Load(); last != nil && last.source == string(pin.Original) {
+		return last.value, nil
+	}
+	value, err := pin.resolveDeclaration()
+	if err == nil {
+		c.last.Store(&parsedDeclaration{source: string(pin.Original), value: value})
+	}
+	return value, err
+}
+
 // Validate checks the exact reviewed bytes and effective values before insertion, without another Git read.
 func (pin *Pin) Validate() error {
+	return (*DeclarationCache)(nil).Validate(pin)
+}
+
+// Validate checks every pin against its reviewed source. A nil cache disables reuse.
+func (c *DeclarationCache) Validate(pin *Pin) error {
 	if err := CheckVersion(pin.Version); err != nil {
 		return err
 	}
@@ -378,7 +411,7 @@ func (pin *Pin) Validate() error {
 		strings.TrimSpace(pin.Authority) == "" {
 		return fmt.Errorf("incomplete or mismatched declaration identity")
 	}
-	effective, err := pin.resolveDeclaration()
+	effective, err := c.validationReference(pin)
 	if err != nil {
 		return err
 	}

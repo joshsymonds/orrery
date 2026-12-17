@@ -16,7 +16,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gates"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
 // commandServedCall is one Start that a fakeServedRunner was called with.
@@ -85,14 +85,10 @@ func commandServedClient(t *testing.T, h http.Handler, session string) enginev1c
 	t.Cleanup(srv.Close)
 	var opts []connect.ClientOption
 	if session != "" {
-		opts = append(opts, connect.WithInterceptors(connect.UnaryInterceptorFunc(
-			func(next connect.UnaryFunc) connect.UnaryFunc {
-				return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-					req.Header().Set(protocol.HeaderSession, session)
-					return next(ctx, req)
-				}
-			},
-		)))
+		opts = append(
+			opts,
+			connect.WithInterceptors(stepmcp.CommandCallerInterceptor(func(string) string { return session })),
+		)
 	}
 	return enginev1connect.NewCommandsClient(srv.Client(), srv.URL, opts...)
 }

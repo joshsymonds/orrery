@@ -13,8 +13,8 @@ import (
 
 const addCommandRun = `-- name: AddCommandRun :one
 INSERT INTO command_runs (caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine,
-    launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, legacy_watch)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -40,6 +40,7 @@ type AddCommandRunParams struct {
 	StdoutFrom   int64
 	StderrFrom   int64
 	Ended        sql.NullInt64
+	LegacyWatch  int64
 }
 
 func (q *Queries) AddCommandRun(ctx context.Context, arg AddCommandRunParams) (int64, error) {
@@ -65,6 +66,7 @@ func (q *Queries) AddCommandRun(ctx context.Context, arg AddCommandRunParams) (i
 		arg.StdoutFrom,
 		arg.StderrFrom,
 		arg.Ended,
+		arg.LegacyWatch,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -533,7 +535,7 @@ func (q *Queries) CloseDueResumesOf(ctx context.Context, arg CloseDueResumesOfPa
 }
 
 const commandRunByID = `-- name: CommandRunByID :one
-SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, source_stamp FROM command_runs WHERE id = ?
+SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, source_stamp, producer, "action", fenced, admitted, legacy_watch FROM command_runs WHERE id = ?
 `
 
 func (q *Queries) CommandRunByID(ctx context.Context, id int64) (CommandRun, error) {
@@ -563,6 +565,11 @@ func (q *Queries) CommandRunByID(ctx context.Context, id int64) (CommandRun, err
 		&i.StderrFrom,
 		&i.Ended,
 		&i.SourceStamp,
+		&i.Producer,
+		&i.Action,
+		&i.Fenced,
+		&i.Admitted,
+		&i.LegacyWatch,
 	)
 	return i, err
 }
@@ -20490,7 +20497,7 @@ func (q *Queries) OldestEventSeq(ctx context.Context) (int64, error) {
 }
 
 const openCommandRuns = `-- name: OpenCommandRuns :many
-SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, source_stamp FROM command_runs WHERE state <> 'ended' ORDER BY created, id
+SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, source_stamp, producer, "action", fenced, admitted, legacy_watch FROM command_runs WHERE producer IS NULL AND state <> 'ended' ORDER BY created, id
 `
 
 func (q *Queries) OpenCommandRuns(ctx context.Context) ([]CommandRun, error) {
@@ -20526,6 +20533,11 @@ func (q *Queries) OpenCommandRuns(ctx context.Context) ([]CommandRun, error) {
 			&i.StderrFrom,
 			&i.Ended,
 			&i.SourceStamp,
+			&i.Producer,
+			&i.Action,
+			&i.Fenced,
+			&i.Admitted,
+			&i.LegacyWatch,
 		); err != nil {
 			return nil, err
 		}
@@ -20768,7 +20780,7 @@ const recordCommandEnd = `-- name: RecordCommandEnd :execrows
 UPDATE command_runs SET state = 'ended', end_state = ?1, exit = ?2,
     reason = ?3, stdout = ?4, stderr = ?5,
     stdout_from = ?6, stderr_from = ?7, ended = ?8
-WHERE id = ?9
+WHERE id = ?9 AND producer IS NULL AND state <> 'ended'
 `
 
 type RecordCommandEndParams struct {
@@ -20804,7 +20816,7 @@ func (q *Queries) RecordCommandEnd(ctx context.Context, arg RecordCommandEndPara
 const recordCommandLaunch = `-- name: RecordCommandLaunch :execrows
 UPDATE command_runs SET state = 'running', machine = ?1, grant_id = ?2,
     holder = ?3, launched = ?4, source_stamp = ?5
-WHERE id = ?6
+WHERE state <> 'ended' AND ((id = ?6 AND producer IS NULL) OR producer = ?6)
 `
 
 type RecordCommandLaunchParams struct {

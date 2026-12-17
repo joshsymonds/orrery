@@ -1164,6 +1164,15 @@ func TestUpgradeWriterGateResolution(t *testing.T) {
 // Keep the real reviewed declaration and bind one writer obligation for the
 // scripted verifier. The earlier baseline was refused before send_back.
 func TestProductionWriterGateReadoption(t *testing.T) {
+	testWriterProofReturn(t, false)
+}
+
+func TestProductionEarlyWriterGate(t *testing.T) {
+	testWriterProofReturn(t, true)
+}
+
+func testWriterProofReturn(t *testing.T, early bool) {
+	t.Helper()
 	b := missingBaseline(t, baselineSetup{moveBase: true, writerPolicy: `version = 1
 [[bindings]]
 stage = "task-baseline"
@@ -1206,10 +1215,17 @@ scope = {required=true, phases=["check", "check-changed", "shared-input", "green
 		GateSource: "task-proof-v1:" + string(data),
 	}
 	loop := store.StepLoop{ID: gate.Step, Stage: store.StepStageChecks, StageFrom: routingNow()}
+	if early {
+		loop.Stage = store.StepStageTurn
+	}
 	if err = b.st.ApplyEngine(ctx, []store.EngineOp{step, loop}, routingNow()); err != nil {
 		t.Fatal(err)
 	}
 	gate.Candidate, gate.Round = head, 1
+	if early {
+		verifyEarlyReturn(t, b, gate, step)
+		return
+	}
 	beforeRestart, interrupt := context.WithCancel(ctx)
 	defer interrupt()
 	services := &b.driver.Runs.Services
@@ -1341,5 +1357,69 @@ func TestProofInventoryOwner(t *testing.T) {
 		if _, err := read(t.Context(), "foreign"); !errors.Is(err, proof.ErrStale) {
 			t.Fatal("mixed inventory", err)
 		}
+	}
+}
+
+func verifyEarlyReturn(t *testing.T, b *baselineFixture, gate enginehost.TaskProofRequest, step store.StepAdd) {
+	t.Helper()
+	ctx := t.Context()
+	head, repo := gate.Candidate, step.Workspace
+	b.driver.Runs.Services.Executor = b.activationPlacement
+	b.driver.Runs.Services.Application = enginehost.ProofApplicability{
+		Store:    b.st,
+		Resolver: b.activationPlacement,
+		Model:    b.activationPlacement,
+	}
+	current, resolveErr := b.ResolveTaskProof(ctx, gate)
+	if resolveErr != nil {
+		t.Fatal(resolveErr)
+	}
+	key, keyErr := gate.WriterGateKey(current)
+	if keyErr != nil {
+		t.Fatal(keyErr)
+	}
+	sub := store.CommandRun{
+		Caller:     step.ID,
+		Host:       step.Host,
+		Dir:        step.Worktree,
+		Repository: repo,
+		Argv: []string{
+			"orrery",
+			"task-check",
+			step.Epic,
+			step.GateName,
+			head,
+		},
+		Run:     []string{"", key.Key()},
+		Limit:   time.Minute,
+		Created: routingNow(),
+		State:   store.CommandQueued,
+	}
+	id, addErr := b.st.AddCommandRun(ctx, sub)
+	if addErr != nil {
+		t.Fatal(addErr)
+	}
+	earlyKey, gateErr := b.build.stages.RequireTaskProof(ctx, gate, current)
+	if endErr := b.st.RecordCommandEnd(
+		ctx,
+		id,
+		store.CommandEnd{State: "exited", Ended: routingNow()},
+	); endErr != nil {
+		t.Fatal(endErr)
+	}
+	if gateErr != nil || earlyKey == "" || b.launches != 2 || current.Exclusive {
+		t.Fatal("early gate", gateErr)
+	}
+	before := b.launches
+	row := readoptWriter(t, b.host.steps, gate.Step, head)
+	if !enginehost.TaskGateProved(row, head) || b.launches != before ||
+		!strings.Contains(row.Checks[len(row.Checks)-1].Detail, earlyKey) {
+		t.Fatalf(
+			"return failed to reuse %s: before %d after %d, checks %+v",
+			earlyKey,
+			before,
+			b.launches,
+			row.Checks,
+		)
 	}
 }

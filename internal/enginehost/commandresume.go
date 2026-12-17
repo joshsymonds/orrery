@@ -37,6 +37,17 @@ func (c *CommandRuns) Resume(ctx context.Context) error {
 // re-adopted, and a launched run with neither ends lost at restart.
 func (c *CommandRuns) resumeRun(ctx context.Context, run store.CommandRun) error {
 	switch {
+	case reviewedRow(run):
+		// Proof recovery owns the actual attempt. Never replay a subscription as a command.
+		return c.settle(ctx, run, func(context.Context) (store.CommandEnd, bool) {
+			return store.CommandEnd{
+				State:  commandNotRun,
+				Exit:   -1,
+				Reason: "check observation interrupted by restart; request current status again",
+			}, false
+		})
+	case run.Fenced && run.State != store.CommandRunning:
+		return c.Stop(ctx, commandRunID(run.ID), "withdrawn before restart")
 	case run.State != store.CommandRunning:
 		return c.launchRun(ctx, run)
 	case run.Grant == "" || run.Holder == "":

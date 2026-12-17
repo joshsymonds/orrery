@@ -2232,6 +2232,8 @@ func (h *sessionHost) buildCommandRuns(
 	logger *slog.Logger,
 ) {
 	h.commandRuns = enginehost.NewCommandRuns(enginehost.CommandRunsConfig{
+		TaskStages:   h.writerStages,
+		Wake:         h.wardenWake.Wake,
 		Store:        st,
 		Pools:        h.pools,
 		Hosts:        hosts,
