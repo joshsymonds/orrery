@@ -11,6 +11,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
@@ -59,7 +60,9 @@ func (s *commandService) RunCommand(
 	var err error
 	result := new(v1.RunCommandResponse)
 	estimate := req.Msg.GetEstimate()
-	if runner, ok := s.runs.(EstimatedStarter); ok {
+	if c, ok := s.runs.(*CommandRuns); ok && req.Header().Get(protocol.HeaderCommandWatch) != protocol.HeaderSession {
+		result, err = c.submitCommand(ctx, caller, req.Msg, limit, false, true)
+	} else if runner, estimated := s.runs.(EstimatedStarter); estimated {
 		result, err = runner.StartEstimated(ctx, caller, req.Msg.GetArgv(), limit, req.Msg.GetDir(), estimate)
 	} else if estimate != nil {
 		return nil, commandRPCError(connect.CodeUnavailable, fleet.ErrSignalsUnavailable)
@@ -116,12 +119,7 @@ func (s *commandService) WatchCommand(
 		return s.refuse()
 	}
 	if c, ok := s.runs.(*CommandRuns); ok {
-		if _, readErr := ownCommand(
-			ctx,
-			c.cfg.Store,
-			req.Header().Get(protocol.HeaderSession),
-			req.Msg.GetId(),
-		); readErr != nil {
+		if readErr := c.authorizeWatch(ctx, req.Header().Get(protocol.HeaderSession), req.Msg.GetId()); readErr != nil {
 			if errors.Is(readErr, ErrCommandNotFound) {
 				return commandRPCError(connect.CodeNotFound, readErr)
 			}
@@ -215,15 +213,50 @@ func (c *CommandRuns) stopCaller(ctx context.Context, caller, id, reason string)
 	if r.Producer == 0 {
 		return c.Stop(ctx, id, reason)
 	}
-	stop, err := c.cfg.Store.DetachCommand(ctx, r.ID, reason, c.now())
+	reason = "subscription withdrawn, shared execution may continue. " + reason
+	withdrawal, err := c.cfg.Store.DetachCommand(ctx, r.ID, reason, c.now())
 	if err != nil {
 		return fmt.Errorf("withdraw command: %w", err)
 	}
 	// Waiters and CLI streams sleep on the physical run. Each re-reads its
 	// own row, so only this caller sees the detached terminal state.
 	c.publish(r.Producer, CommandEvent{Ended: &CommandEnded{State: commandStopped}})
-	if stop != 0 {
+	if withdrawal.Review != 0 && c.cfg.Wake != nil {
+		c.cfg.Wake(
+			ctx,
+			grants.WardenWake{
+				Host:    r.Host,
+				At:      c.now(),
+				Reasons: []grants.WakeReason{grants.WakeCheck},
+				Why: []string{
+					fmt.Sprintf(
+						"The last subscriber left admitted command %s. It may finish and new callers can join. Reassess current demand and pressure before stopping it.",
+						commandRunID(withdrawal.Review),
+					),
+				},
+			},
+		)
+	}
+	if stop := withdrawal.Stop; stop != 0 {
 		return c.Stop(context.WithoutCancel(ctx), commandRunID(stop), "last subscriber withdrew before admission")
+	}
+	return nil
+}
+
+// Old CLIs sent session identity on RunCommand but never on their stream.
+// Only those independent legacy requests support a headerless watch.
+func (c *CommandRuns) authorizeWatch(ctx context.Context, caller, id string) error {
+	if caller != "" {
+		_, err := ownCommand(ctx, c.cfg.Store, caller, id)
+		return err
+	}
+	row, err := commandRunRow(id)
+	if err != nil {
+		return err
+	}
+	run, err := c.cfg.Store.CommandRunByID(ctx, row)
+	if err != nil || !run.LegacyWatch || run.Action != "" || run.Producer != 0 {
+		return ErrCommandNotFound
 	}
 	return nil
 }

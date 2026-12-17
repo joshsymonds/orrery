@@ -355,6 +355,7 @@ type CommandRun struct {
 	Action       string
 	Fenced       int64
 	Admitted     int64
+	LegacyWatch  int64
 }
 
 type Contract struct {

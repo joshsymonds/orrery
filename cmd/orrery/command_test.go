@@ -76,6 +76,9 @@ func (f *fakeCommands) RunCommand(
 	_ context.Context,
 	req *connect.Request[v1.RunCommandRequest],
 ) (*connect.Response[v1.RunCommandResponse], error) {
+	if req.Header().Get(protocol.HeaderCommandWatch) != protocol.HeaderSession {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing session watch capability"))
+	}
 	call := fmt.Sprintf("argv=%q limit=%d dir=%q session=%q",
 		req.Msg.GetArgv(), req.Msg.GetLimit(), req.Msg.GetDir(), req.Header().Get(protocol.HeaderSession))
 	f.mu.Lock()

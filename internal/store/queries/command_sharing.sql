@@ -32,3 +32,8 @@ UPDATE command_runs SET fenced = 1 WHERE id = ? AND action <> '' AND state <> 'e
 
 -- name: AdmitCommand :execrows
 UPDATE command_runs SET admitted = 1 WHERE id = ? AND action <> '' AND fenced = 0 AND state <> 'ended';
+
+-- name: CommandDemand :one
+SELECT COUNT(*) OVER () AS subscribers, created
+FROM command_runs WHERE producer = ? AND state <> 'ended'
+ORDER BY created LIMIT 1;

@@ -49,7 +49,7 @@ func (c *CommandRuns) StartEstimated(
 		caller,
 		&v1.RunCommandRequest{Argv: argv, Limit: int64(limit / time.Second), Dir: dir, Estimate: estimate},
 		limit,
-		false,
+		false, false,
 	)
 }
 
@@ -58,7 +58,7 @@ func (c *CommandRuns) submitCommand(
 	caller string,
 	req *v1.RunCommandRequest,
 	limit time.Duration,
-	notify bool,
+	notify, legacyWatch bool,
 ) (*v1.RunCommandResponse, error) {
 	argv, dir, estimate := req.GetArgv(), req.GetDir(), req.GetEstimate()
 	if c.cfg.Store == nil {
@@ -97,7 +97,7 @@ func (c *CommandRuns) submitCommand(
 		return nil, err
 	}
 	stored := store.CommandRun{
-		Notify:     notify,
+		Notify: notify, LegacyWatch: legacyWatch,
 		Caller:     caller,
 		Host:       hostName,
 		Dir:        dir,

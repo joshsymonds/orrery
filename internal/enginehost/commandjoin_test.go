@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/gates"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -333,5 +335,74 @@ func TestCommandJoinWatchOffsets(t *testing.T) {
 			stream.Err() != nil {
 			t.Fatal("bad resumed stream", stream.Err())
 		}
+	}
+}
+
+func TestCommandJoinLegacyWatch(t *testing.T) {
+	t.Parallel()
+	f, argv := joinFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	client := commandServedClient(t, NewHandler(ServeConfig{CommandRuns: f.runs}), "")
+	req := connect.NewRequest(&v1.RunCommandRequest{Dir: f.dir, Limit: 10, Argv: argv})
+	req.Header().Set(protocol.HeaderSession, commandStartStep)
+	res, err := client.RunCommand(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	physical := <-f.launched
+	if err := f.store.RecordCommandEnd(
+		ctx,
+		physical.ID,
+		store.CommandEnd{State: commandExited, Ended: commandStartTime()},
+	); err != nil {
+		t.Fatal(err)
+	}
+	stream, err := client.WatchCommand(ctx, connect.NewRequest(&v1.WatchCommandRequest{Id: res.Msg.GetId()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stream.Receive() || stream.Msg().GetEnded() == nil {
+		t.Fatal("legacy watch rejected", stream.Err())
+	}
+	if physical.Action != "" {
+		t.Fatal("legacy request was shared")
+	}
+}
+
+func TestCommandJoinDemandWake(t *testing.T) {
+	t.Parallel()
+	f, argv := joinFixture(t)
+	ctx := t.Context()
+	var wakes []grants.WardenWake
+	f.runs.cfg.Wake = func(_ context.Context, w grants.WardenWake) { wakes = append(wakes, w) }
+	id, err := f.runs.Start(ctx, commandStartStep, argv, time.Minute, f.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := <-f.launched
+	w := FleetWarden{cfg: FleetWardenConfig{Store: f.store}}
+	offers := []grants.MemberOffer{{Kind: grants.KindCommand, RequestID: commandRunID(r.ID)}}
+	w.commandDemand(ctx, offers)
+	if offers[0].Subscribers != 1 || offers[0].DemandSince == nil {
+		t.Fatal(offers)
+	}
+	if err := f.store.AdmitCommand(ctx, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := f.runs.stopCaller(ctx, commandStartStep, id, "left"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	row, readErr := ownCommand(ctx, f.store, commandStartStep, id)
+	if readErr != nil || !strings.Contains(row.End.Reason, "shared execution may continue") {
+		t.Fatal(row.End.Reason, readErr)
+	}
+	if len(wakes) != 1 || wakes[0].Host != commandStartHost {
+		t.Fatal(wakes)
+	}
+	if open, err := f.store.OpenCommandRuns(ctx); err != nil || len(open) != 1 || open[0].Fenced {
+		t.Fatal(open, err)
 	}
 }

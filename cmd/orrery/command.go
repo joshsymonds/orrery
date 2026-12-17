@@ -195,9 +195,11 @@ func queueAndFollow(
 	var queued *connect.Response[v1.RunCommandResponse]
 	err := rpcretry.Do(ctx, clock, rpcretry.NeverConnected, func(callCtx context.Context) error {
 		var callErr error
-		queued, callErr = commands.RunCommand(callCtx, connect.NewRequest(&v1.RunCommandRequest{
+		req := connect.NewRequest(&v1.RunCommandRequest{
 			Argv: run.argv, Limit: run.limit, Dir: dir, Estimate: run.estimate,
-		}))
+		})
+		req.Header().Set(protocol.HeaderCommandWatch, protocol.HeaderSession)
+		queued, callErr = commands.RunCommand(callCtx, req)
 		return errors.Join(callErr)
 	})
 	if err != nil {

@@ -45,7 +45,7 @@ func (s *commandService) StartCommand(
 			fmt.Errorf("%w: this step cannot start shell work", ErrCommandRefused),
 		)
 	}
-	resp, err := c.submitCommand(ctx, caller, run, time.Duration(run.GetLimit())*time.Second, true)
+	resp, err := c.submitCommand(ctx, caller, run, time.Duration(run.GetLimit())*time.Second, true, false)
 	if err != nil {
 		return nil, commandRPCError(connect.CodeFailedPrecondition, err)
 	}

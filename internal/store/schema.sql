@@ -1792,7 +1792,7 @@ CREATE TABLE command_runs (
     stdout_from INTEGER NOT NULL DEFAULT 0,
     stderr_from INTEGER NOT NULL DEFAULT 0,
     ended INTEGER
-, source_stamp TEXT NOT NULL DEFAULT '', producer INTEGER REFERENCES command_runs(id), action TEXT NOT NULL DEFAULT '', fenced INTEGER NOT NULL DEFAULT 0, admitted INTEGER NOT NULL DEFAULT 0);
+, source_stamp TEXT NOT NULL DEFAULT '', producer INTEGER REFERENCES command_runs(id), action TEXT NOT NULL DEFAULT '', fenced INTEGER NOT NULL DEFAULT 0, admitted INTEGER NOT NULL DEFAULT 0, legacy_watch INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE "process_runs" (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL CHECK (kind IN ('step gate', 'node check', 'capture', 'release step', 'implementer command', 'command')),

@@ -36,6 +36,24 @@ func (q *Queries) BindCommandAction(ctx context.Context, arg BindCommandActionPa
 	return err
 }
 
+const commandDemand = `-- name: CommandDemand :one
+SELECT COUNT(*) OVER () AS subscribers, created
+FROM command_runs WHERE producer = ? AND state <> 'ended'
+ORDER BY created LIMIT 1
+`
+
+type CommandDemandRow struct {
+	Subscribers int64
+	Created     sql.NullInt64
+}
+
+func (q *Queries) CommandDemand(ctx context.Context, producer sql.NullInt64) (CommandDemandRow, error) {
+	row := q.db.QueryRowContext(ctx, commandDemand, producer)
+	var i CommandDemandRow
+	err := row.Scan(&i.Subscribers, &i.Created)
+	return i, err
+}
+
 const endCommandSubscribers = `-- name: EndCommandSubscribers :many
 UPDATE command_runs SET state = 'ended', end_state = ?1, exit = ?2,
     reason = ?3, ended = ?4

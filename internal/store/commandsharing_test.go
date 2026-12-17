@@ -27,7 +27,7 @@ func TestCommandSharingLifecycle(t *testing.T) {
 		t.Fatal(a, b)
 	}
 	at := run.Created.Add(time.Second)
-	if stop, err := st.DetachCommand(ctx, a.ID, "left", at); err != nil || stop != 0 {
+	if stop, err := st.DetachCommand(ctx, a.ID, "left", at); err != nil || stop.Stop != 0 {
 		t.Fatal(stop, err)
 	}
 	if err := st.AdmitCommand(ctx, b.Physical); err != nil {
@@ -36,7 +36,7 @@ func TestCommandSharingLifecycle(t *testing.T) {
 	if err := st.RecordCommandLaunch(ctx, b.Physical, "home", "grant", "holder", at); err != nil {
 		t.Fatal(err)
 	}
-	if stop, err := st.DetachCommand(ctx, b.ID, "left", at); err != nil || stop != 0 {
+	if stop, err := st.DetachCommand(ctx, b.ID, "left", at); err != nil || stop.Stop != 0 {
 		t.Fatal(stop, err)
 	}
 	c := submit("third")
@@ -78,7 +78,7 @@ func TestCommandSharingLifecycle(t *testing.T) {
 	if !d.Launch || d.Physical == a.Physical {
 		t.Fatal(d)
 	}
-	if stop, err := st.DetachCommand(ctx, d.ID, "left", at); err != nil || stop != d.Physical {
+	if stop, err := st.DetachCommand(ctx, d.ID, "left", at); err != nil || stop.Stop != d.Physical {
 		t.Fatal(stop, err)
 	}
 	if err := st.AdmitCommand(ctx, d.Physical); err == nil {
@@ -113,5 +113,29 @@ func TestCommandSharedStopOutput(t *testing.T) {
 	}
 	if err := st.RecordCommandLaunch(ctx, sub.Physical, "home", "grant", "holder", run.Created); err == nil {
 		t.Fatal("terminal work relaunched")
+	}
+}
+
+func TestCommandSharingDemand(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	st := openSyncStore(t)
+	run := queuedCommandRun()
+	run.Action = "verified"
+	a, err := st.ReserveCommand(ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Created = run.Created.Add(time.Minute)
+	b, err := st.ReserveCommand(ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DetachCommand(ctx, a.ID, "done", run.Created); err != nil {
+		t.Fatal(err)
+	}
+	n, since, err := st.CommandDemand(ctx, b.Physical)
+	if err != nil || n != 1 || since.UnixMilli() != run.Created.UnixMilli() {
+		t.Fatal(n, since, err)
 	}
 }

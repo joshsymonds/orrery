@@ -245,7 +245,11 @@ func (c *CommandRuns) sendEnd(
 	sent *CommandOffsets,
 	send func(CommandEvent) error,
 ) error {
-	_, pair, feedbackErr := c.cfg.Store.LastAttempt(ctx, commandRunID(stored.ID))
+	physical := stored.ID
+	if stored.Producer != 0 && !stored.Fenced {
+		physical = stored.Producer
+	}
+	_, pair, feedbackErr := c.cfg.Store.LastAttempt(ctx, commandRunID(physical))
 	if feedbackErr != nil {
 		return fmt.Errorf("watch feedback: %w", feedbackErr)
 	}

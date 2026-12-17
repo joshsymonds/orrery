@@ -93,7 +93,7 @@ func (d sealedCommand) manifest() (*v1.ProofRecord_Manifest, error) {
 // the local permission boundary, even when the command changes directory.
 func (c *CommandRuns) commandAction(ctx context.Context, r store.CommandRun) (string, error) {
 	raw := stepGetenv(c.cfg.Environ)(sealedCommandsEnv)
-	if raw == "" || FleetRuled(c.cfg.Pools) {
+	if r.LegacyWatch || raw == "" || FleetRuled(c.cfg.Pools) {
 		return "", nil
 	}
 	var list []sealedCommand
@@ -111,6 +111,9 @@ func (c *CommandRuns) commandAction(ctx context.Context, r store.CommandRun) (st
 	}
 	if step.Epic != "" {
 		row, lookupErr := c.cfg.Store.Epic(ctx, step.Epic)
+		if errors.Is(lookupErr, store.ErrNoEpic) {
+			return "", nil
+		}
 		if lookupErr != nil {
 			return "", fmt.Errorf("read command placement: %w", lookupErr)
 		}
@@ -118,7 +121,11 @@ func (c *CommandRuns) commandAction(ctx context.Context, r store.CommandRun) (st
 			return "", nil
 		}
 	}
-	m, err := list[i].manifest()
+	return list[i].actionKey(r, step.Epic)
+}
+
+func (d sealedCommand) actionKey(r store.CommandRun, epic string) (string, error) {
+	m, err := d.manifest()
 	if err != nil {
 		return "", fmt.Errorf("command manifest: %w", err)
 	}
@@ -132,7 +139,7 @@ func (c *CommandRuns) commandAction(ctx context.Context, r store.CommandRun) (st
 		return "", fmt.Errorf("encode command estimate: %w", err)
 	}
 	scope, err := json.Marshal(
-		[]any{"command-v1", body, r.Host, r.Repository, r.Dir, r.Argv, int64(r.Limit), step.Epic, estimate},
+		[]any{"command-v1", body, r.Host, r.Repository, r.Dir, r.Argv, int64(r.Limit), epic, estimate},
 	)
 	if err != nil {
 		return "", fmt.Errorf("encode command scope: %w", err)
@@ -158,7 +165,7 @@ func (c *CommandRuns) checkCommandAction(ctx context.Context, r store.CommandRun
 		return err
 	}
 	if key == "" || key != r.Action {
-		return errors.New("shared command authority changed")
+		return errors.New("shared command authority changed, submit again for a fresh placement check")
 	}
 	return nil
 }

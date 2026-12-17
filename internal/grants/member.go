@@ -30,9 +30,11 @@ type MemberPlace struct {
 
 // MemberOffer describes one live request and its authorized destinations.
 type MemberOffer struct {
-	RequestID string `json:"requestId"`
-	Workload  string `json:"workload,omitempty"`
-	Program   string `json:"program,omitempty"`
+	Subscribers int64      `json:"subscribers,omitempty"`
+	DemandSince *time.Time `json:"oldestSubscriber,omitempty"`
+	RequestID   string     `json:"requestId"`
+	Workload    string     `json:"workload,omitempty"`
+	Program     string     `json:"program,omitempty"`
 
 	Submitted   *fleetv1.FleetDimensions `json:"submitted,omitempty"`
 	PriorActual *fleetv1.FleetDimensions `json:"priorActual,omitempty"`

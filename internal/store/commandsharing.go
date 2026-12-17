@@ -70,10 +70,13 @@ func endSubscribers(ctx context.Context, q *sqlcgen.Queries, id int64, end Comma
 	return nil
 }
 
+// CommandWithdrawal identifies a producer to cancel or bring to Warden's attention.
+type CommandWithdrawal struct{ Stop, Review int64 }
+
 // DetachCommand withdraws only this subscriber. A final departure before
 // admission closes the reservation atomically and returns the run to cancel.
-func (s *Store) DetachCommand(ctx context.Context, id int64, reason string, at time.Time) (int64, error) {
-	var stop int64
+func (s *Store) DetachCommand(ctx context.Context, id int64, reason string, at time.Time) (CommandWithdrawal, error) {
+	var result CommandWithdrawal
 	err := s.write(ctx, func(q *sqlcgen.Queries) error {
 		row, err := q.CommandRunByID(ctx, id)
 		if err != nil {
@@ -100,11 +103,15 @@ func (s *Store) DetachCommand(ctx context.Context, id int64, reason string, at t
 			return fmt.Errorf("close idle command: %w", err)
 		}
 		if fenced > 0 {
-			stop = row.Producer.Int64
+			result.Stop = row.Producer.Int64
+		} else if _, readErr := q.CommandDemand(ctx, row.Producer); errors.Is(readErr, sql.ErrNoRows) {
+			result.Review = row.Producer.Int64
+		} else if readErr != nil {
+			return fmt.Errorf("read remaining subscribers: %w", readErr)
 		}
 		return nil
 	})
-	return stop, err
+	return result, err
 }
 
 // AdmitCommand orders a grant against the last withdrawal before launch.
@@ -129,4 +136,16 @@ func (s *Store) FenceCommand(ctx context.Context, id int64) error {
 		}
 		return nil
 	})
+}
+
+// CommandDemand returns the count and oldest submission still attached to a producer.
+func (s *Store) CommandDemand(ctx context.Context, id int64) (int64, time.Time, error) {
+	d, err := sqlcgen.New(s.read).CommandDemand(ctx, sql.NullInt64{Int64: id, Valid: true})
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, time.Time{}, nil
+	}
+	if err != nil {
+		return 0, time.Time{}, fmt.Errorf("command demand: %w", err)
+	}
+	return d.Subscribers, timeOfMilli(d.Created), nil
 }

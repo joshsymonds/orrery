@@ -32,11 +32,12 @@ var ErrCommandRunNotFound = errors.New("command run not found")
 // where, and the grant and machine it was launched on. ID is the run's row id; the run's command id is "c" and ID.
 type CommandRun struct {
 	// Producer links a subscriber to physical work. Only physical rows have Action.
-	Producer int64
-	Action   string
-	Fenced   bool
-	Notify   bool                  // Register a durable command_end for an asynchronous caller on insertion.
-	Signal   *fleetv1.FleetRequest // submission, inserted atomically with a new run
+	Producer    int64
+	LegacyWatch bool
+	Action      string
+	Fenced      bool
+	Notify      bool                  // Register a durable command_end for an asynchronous caller on insertion.
+	Signal      *fleetv1.FleetRequest // submission, inserted atomically with a new run
 	// ID is the run's row id, set by AddCommandRun.
 	ID int64
 	// Caller is the orrery name of the caller that asked for the run, and Host is the engine host it was asked of.
@@ -114,12 +115,30 @@ func (s *Store) ReserveCommand(ctx context.Context, run CommandRun) (CommandRese
 	}
 
 	params := sqlcgen.AddCommandRunParams{
-		Caller: run.Caller, Host: run.Host, Dir: run.Dir, Repository: run.Repository, Argv: argv, Run: runArgv,
-		LimitSeconds: int64(run.Limit / time.Second), State: run.State, GrantID: run.Grant, Holder: run.Holder,
-		Machine: run.Machine, Launched: unixMilli(run.Launched), Created: unixMilli(run.Created),
-		EndState: run.End.State, Exit: int64(run.End.Exit), Reason: run.End.Reason,
-		Stdout: tailColumn(run.End.Stdout), Stderr: tailColumn(run.End.Stderr),
-		StdoutFrom: run.End.StdoutFrom, StderrFrom: run.End.StderrFrom, Ended: unixMilli(run.End.Ended),
+		LegacyWatch: boolInt(
+			run.LegacyWatch,
+		),
+		Caller:       run.Caller,
+		Host:         run.Host,
+		Dir:          run.Dir,
+		Repository:   run.Repository,
+		Argv:         argv,
+		Run:          runArgv,
+		LimitSeconds: int64(run.Limit / time.Second),
+		State:        run.State,
+		GrantID:      run.Grant,
+		Holder:       run.Holder,
+		Machine:      run.Machine,
+		Launched:     unixMilli(run.Launched),
+		Created:      unixMilli(run.Created),
+		EndState:     run.End.State,
+		Exit:         int64(run.End.Exit),
+		Reason:       run.End.Reason,
+		Stdout:       tailColumn(run.End.Stdout),
+		Stderr:       tailColumn(run.End.Stderr),
+		StdoutFrom:   run.End.StdoutFrom,
+		StderrFrom:   run.End.StderrFrom,
+		Ended:        unixMilli(run.End.Ended),
 	}
 	var r CommandReservation
 	err = s.write(ctx, func(q *sqlcgen.Queries) error {
@@ -282,7 +301,11 @@ func commandRunOf(row sqlcgen.CommandRun) (CommandRun, error) {
 		return CommandRun{}, fmt.Errorf("run of command run %d: %w", row.ID, err)
 	}
 	return CommandRun{
-		ID: row.ID, Producer: row.Producer.Int64, Action: row.Action, Fenced: row.Fenced != 0,
+		LegacyWatch: row.LegacyWatch != 0,
+		ID:          row.ID,
+		Producer:    row.Producer.Int64,
+		Action:      row.Action,
+		Fenced:      row.Fenced != 0,
 		SourceStamp: row.SourceStamp,
 		Caller:      row.Caller,
 		Host:        row.Host,
