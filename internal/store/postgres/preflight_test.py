@@ -17,7 +17,7 @@ class PreflightTest(unittest.TestCase):
         self.db = Path(tmp.name) / "test ?#.db"
         self.source = sqlite3.connect(self.db)
         self.addCleanup(self.source.close)
-        self.source.executescript((HERE.parent / "schema.sql").read_text())
+        self.source.executescript("BEGIN;\n" + (HERE.parent / "schema.sql").read_text() + "\nCOMMIT;")
         self.source.execute("PRAGMA journal_mode=WAL")
 
     def change(self, statement):
@@ -87,8 +87,8 @@ class PreflightTest(unittest.TestCase):
             PRAGMA foreign_keys=OFF;
             INSERT INTO proof_links VALUES ('a','b','c','cite');
         """)
-        with self.assertRaisesRegex(IncompatibleSource, "proof_links"):
-            inspect_source(self.db)
+        report = inspect_source(self.db)
+        self.assertEqual(report["orphans"], {"proof_links": 3})
 
 
 if __name__ == "__main__":
