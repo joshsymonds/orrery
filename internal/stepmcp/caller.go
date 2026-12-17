@@ -47,6 +47,7 @@ type CommandCaller struct {
 	getenv func(string) string
 }
 
+// WrapStreamingClient adds the session headers before the first stream message.
 func (c CommandCaller) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
 	return func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
 		conn := next(ctx, spec)
