@@ -12,6 +12,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+const baselineProject = "[gates.check]\nargv=['scripts/check']\nlimit=60\nplan_baseline=true\n"
+
 // Seven real Changes, a disposable repository, the SQLite store and a counted gate.
 func TestPlanBaseline(t *testing.T) {
 	t.Parallel()
@@ -35,7 +37,7 @@ func runPlanBaseline(t *testing.T, exit int, restart bool) {
 	repo := f.proposal.Proposed.Changes[0].Repository
 	count := filepath.Join(t.TempDir(), "count")
 	stepGitTestCommit(t, repo, map[string]string{
-		".orrery/project.toml": "[gates.check]\nargv=['scripts/check']\nlimit=60\nplan_baseline=true\n",
+		".orrery/project.toml": baselineProject,
 		"scripts/check": "#!/bin/sh\necho run >> " + count + "\necho baseline; echo diagnostic >&2; exit " + fmt.Sprint(
 			exit,
 		) + "\n",
@@ -57,27 +59,7 @@ func runPlanBaseline(t *testing.T, exit int, restart bool) {
 	t.Cleanup(n.Close)
 	for i, c := range peers {
 		if i == 6 {
-			open, err := f.store.OpenNodeChecks(ctx)
-			if err != nil || len(open) != 1 {
-				t.Fatalf("physical drives %d: %v", len(open), err)
-			}
-			select {
-			case <-pools.firstRequest:
-			case <-time.After(15 * time.Second):
-				t.Fatal("no producer admission")
-			}
-			if restart {
-				n.Close()
-				n = NewNodeChecks(cfg)
-				t.Cleanup(n.Close)
-				if err = n.Resume(ctx); err != nil {
-					t.Fatal(err)
-				}
-			}
-			close(pools.queue)
-			if _, err := n.Await(ctx, fmt.Sprintf("%032x", 1)); err != nil {
-				t.Fatal(err)
-			}
+			n = releaseBaseline(t, f, n, cfg, pools, restart)
 		}
 		check := store.NodeCheck{
 			MeasureBase: true,
@@ -220,7 +202,7 @@ func TestPlanBaselineSplit(t *testing.T) {
 	f := newDeliveryFixture(t, false)
 	repo := f.proposal.Proposed.Changes[0].Repository
 	stepGitTestCommit(t, repo, map[string]string{
-		".orrery/project.toml": "[gates.check]\nargv=['scripts/check']\nlimit=60\nplan_baseline=true\n",
+		".orrery/project.toml": baselineProject,
 	})
 	peers := baselinePeers(t, f, repo)
 	ctx := t.Context()
@@ -297,5 +279,93 @@ func TestPlanBaselineSplit(t *testing.T) {
 	reader, err := f.store.NodeCheck(ctx, tightened)
 	if err != nil || reader.Stdout != "" || reader.NotRun == "" || reader.Sample != "" {
 		t.Fatalf("scope change leaked a result: %+v %v", reader, err)
+	}
+}
+
+func releaseBaseline(
+	t *testing.T,
+	f deliveryFixture,
+	n *NodeChecks,
+	cfg NodeChecksConfig,
+	pools *fakeGatePools,
+	restart bool,
+) *NodeChecks {
+	t.Helper()
+	ctx := t.Context()
+	open, err := f.store.OpenNodeChecks(ctx)
+	if err != nil || len(open) != 1 {
+		t.Fatalf("physical drives %d: %v", len(open), err)
+	}
+	select {
+	case <-pools.firstRequest:
+	case <-time.After(15 * time.Second):
+		t.Fatal("no producer admission")
+	}
+	if restart {
+		n.Close()
+		n = NewNodeChecks(cfg)
+		t.Cleanup(n.Close)
+		if err = n.Resume(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	close(pools.queue)
+	if _, err := n.Await(ctx, fmt.Sprintf("%032x", 1)); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// An interrupted producer must settle live readers, and a new wave must
+// start from the new attempt even if the interrupted exit looked green.
+func TestPlanBaselineInterrupted(t *testing.T) {
+	t.Parallel()
+	f := newDeliveryFixture(t, false)
+	repo := f.proposal.Proposed.Changes[0].Repository
+	stepGitTestCommit(t, repo, map[string]string{".orrery/project.toml": baselineProject})
+	peers := baselinePeers(t, f, repo)
+	n := NewNodeChecks(NodeChecksConfig{Store: f.store})
+	t.Cleanup(n.Close)
+	ctx := t.Context()
+	wave := func(index int) store.NodeCheck {
+		t.Helper()
+		c := peers[index%2]
+		check := store.NodeCheck{
+			MeasureBase: true,
+			ID:          fmt.Sprintf("%032x", index+100),
+			Epic:        c.Id,
+			Path:        "cost",
+			Revision:    c.Base,
+			Gate:        "check",
+			Argv:        []string{"scripts/check"},
+			Limit:       60,
+		}
+		check.SampleKey, check.SampleNote = n.baseline(ctx, check)
+		stored, err := n.add(ctx, check)
+		if err != nil || stored.SampleKey == "" {
+			t.Fatalf("wave %d: %+v %v", index, stored, err)
+		}
+		return stored
+	}
+	for i, end := range []store.NodeCheckEnd{{NotRun: store.LostAtRestart}, {Stopped: "stop the run"}, {TimedOut: true}, {Exit: 0}} {
+		src, reader := wave(i*2), wave(i*2+1)
+		if src.Sample != "" || reader.Sample != src.ID {
+			t.Fatalf("wrong owner after interruption: %+v %+v", src, reader)
+		}
+		if err := f.store.EndNodeCheck(ctx, reader.ID, store.NodeCheckEnd{Stdout: "forged"}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.store.EndNodeCheck(ctx, src.ID, end, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.store.NodeCheck(ctx, reader.ID)
+		if err != nil || got.State != store.NodeEnded || got.NotRun != end.NotRun || got.Stopped != end.Stopped ||
+			got.TimedOut != end.TimedOut ||
+			got.Stdout != "" {
+			t.Fatalf("interrupted: %+v %v", got, err)
+		}
+	}
+	if got := wave(8); got.Sample != "" {
+		t.Fatal("shared a late sample missing its process record")
 	}
 }

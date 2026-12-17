@@ -57,7 +57,7 @@ type Requirement struct {
 // declares it starts with, zero in each amount it does not declare; an agent gate declares none.
 type Gate struct {
 	// PlanBaseline authorizes one measured cost run at this project revision across compatible Plan members.
-	PlanBaseline bool
+	PlanBaseline bool `json:",omitempty"`
 	Name         string
 	Argv         []string
 	Limit        time.Duration
@@ -206,6 +206,10 @@ func checkFile(md toml.MetaData, project bool) error {
 // internal/pools, internal/reviewers, internal/enginehost, internal/testreport and ParseBlueprints read them; a gates
 // file refuses them. The kinds and keys under blueprints are checked by checkBlueprintKeys.
 func checkKeys(md toml.MetaData, project bool) error {
+	keys := definedKeys()
+	if project {
+		keys = append(keys, "plan_baseline")
+	}
 	for _, key := range md.Keys() {
 		switch {
 		case len(key) == 1 && key[0] == sectionGates:
@@ -213,8 +217,7 @@ func checkKeys(md toml.MetaData, project bool) error {
 			if !namePattern.MatchString(key[1]) {
 				return fmt.Errorf("gate %q: name must match [a-z][a-z0-9_]*", key[1])
 			}
-		case project && len(key) == 3 && key[0] == sectionGates && key[2] == "plan_baseline":
-		case len(key) == 3 && key[0] == sectionGates && slices.Contains(definedKeys(), key[2]):
+		case len(key) == 3 && key[0] == sectionGates && slices.Contains(keys, key[2]):
 		case len(key) == 4 && key[0] == sectionGates && key[2] == keyNeeds:
 		case project && slices.Contains(
 			[]string{

@@ -267,10 +267,12 @@ func (a Activation) SelectionBase(scope *v1.ProofRecord_Scope) string {
 	return spec.ExecutionBase
 }
 
+const takeMainStage = "take_main"
+
 // BlockedReader reports a reviewed exclusion whose only missing prerequisite
 // is complete coverage. It never authorizes a skip or supplies a verdict.
 func (k StageKey) BlockedReader(m *v1.ProofRecord_Manifest, c *v1.ProofRecord_Consumer, member string) []string {
-	if k.Stage != "take_main" || m.GetCoverage() == nil || c.GetScope() == nil || k.ExcludesReader(m, c, member) {
+	if k.Stage != takeMainStage || m.GetCoverage() == nil || c.GetScope() == nil || k.ExcludesReader(m, c, member) {
 		return nil
 	}
 	gaps := InputGaps(m)
@@ -343,7 +345,7 @@ func (k StageKey) ExcludesReader(m *v1.ProofRecord_Manifest, c *v1.ProofRecord_C
 // PendingClaim never applies to an ordinary project check, an unmeasured
 // selector, a task, a release, or a merge that contains Change work.
 func (k StageKey) PendingClaim(m *v1.ProofRecord_Manifest, c *v1.ProofRecord_Consumer, member string) bool {
-	if k.Stage != "take_main" || !measuredClaim(m, c, member) {
+	if k.Stage != takeMainStage || !measuredClaim(m, c, member) {
 		return false
 	}
 	var spec ActivationSpec

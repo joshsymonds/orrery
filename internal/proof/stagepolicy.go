@@ -154,7 +154,7 @@ type BoundCheck struct {
 func (binding StageBinding) validateChecks() error {
 	seen := names{}
 	for _, check := range binding.Checks {
-		if binding.Stage != "take_main" && binding.Stage != "integrate" || binding.Gate != "" ||
+		if binding.Stage != takeMainStage && binding.Stage != "integrate" || binding.Gate != "" ||
 			!binding.Scope.Required || binding.Scope.AfterRelease || !seen.add(check.Name) ||
 			!slices.Contains(binding.Scope.Phases, check.Phase) || len(check.Argv) == 0 ||
 			check.Argv[0] == "" || check.Limit <= 0 {

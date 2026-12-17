@@ -20,8 +20,7 @@ func (n *NodeChecks) baseline(ctx context.Context, c store.NodeCheck) (string, s
 		return "", ""
 	}
 	row, err := n.store.Epic(ctx, c.Epic)
-	if err != nil || row.Host == "" || row.Base == "" || row.Base != c.Revision || row.Repository == "" ||
-		len(row.DoneGates) == 0 || row.DoneGates[0] != c.Gate {
+	if err != nil || !baselineIdentity(row, c) {
 		return "", "private: missing base or gate identity"
 	}
 	if row.ProofPin != nil && row.ProofPin.Overrides != nil {
@@ -32,7 +31,20 @@ func (n *NodeChecks) baseline(ctx context.Context, c store.NodeCheck) (string, s
 		return "", "private: host unavailable"
 	}
 	resolved, err := gates.ResolveAtBase(ctx, host, c.Gate, nil, row.Repository, row.Base)
-	gate := resolved.Gate
+	return n.projectBaseline(row, c, resolved.Gate, err)
+}
+
+func baselineIdentity(row store.ChangeRow, c store.NodeCheck) bool {
+	return row.Host != "" && row.Base != "" && row.Base == c.Revision && row.Repository != "" &&
+		len(row.DoneGates) > 0 && row.DoneGates[0] == c.Gate
+}
+
+func (n *NodeChecks) projectBaseline(
+	row store.ChangeRow,
+	c store.NodeCheck,
+	gate gates.Gate,
+	err error,
+) (string, string) {
 	if err != nil || !gate.PlanBaseline || gate.Always {
 		return "", "private: no project opt-in"
 	}

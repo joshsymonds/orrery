@@ -228,13 +228,13 @@ func finishBaseline(ctx context.Context, db sqlcgen.DBTX, id string) error {
 	return nil
 }
 
-func baselineReaders(ctx context.Context, db sqlcgen.DBTX, id string) (map[string]string, error) {
+func baselineReaders(ctx context.Context, db sqlcgen.DBTX, id string) (result map[string]string, retErr error) {
 	rows, err := db.QueryContext(ctx, `SELECT id,epic FROM epic_node_checks
  WHERE sample=? AND sample<>'' AND state='running'`, id)
 	if err != nil {
 		return nil, fmt.Errorf("read baseline readers: %w", err)
 	}
-	defer rows.Close()
+	defer func() { retErr = errors.Join(retErr, rows.Close()) }()
 	readers := map[string]string{}
 	for rows.Next() {
 		var reader, epic string
