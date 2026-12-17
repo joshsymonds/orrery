@@ -716,7 +716,7 @@ wait_for_quit_release() {
 # Only echo the opaque IDs in the offered rows. The broker still checks each place.
 memberadmission() {
 	turn_open
-	offers=$(printf '%s\n' "$prompt" | tr -d '\\' | grep -o '{"offerId":"[A-Z2-7]*"' | cut -d '"' -f 4)
+	offers=$(printf '%s\n' "$prompt" | tr -d '\\' | grep -o '"offerId":"[A-Z2-7]*"' | cut -d '"' -f 4)
 	decisions=
 	for offer in $offers; do
 		decisions="$decisions${decisions:+,}"'{"offerId":"'"$offer"'","choice":"approve","place":1,"seconds":0,"reason":"fixture"}'
