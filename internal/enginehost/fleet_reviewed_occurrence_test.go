@@ -615,7 +615,10 @@ func TestFleetR9_ReviewedCaptureRestart(t *testing.T) {
 
 // physicalReviewedFixture is a wrapped reviewed proof whose capture row is not stored yet, as a physical reservation is before
 // placement. Its selector names the stable recipe the producer holds, and its occurrence is the producer's live rebuild.
-func physicalReviewedFixture(t *testing.T, x *occurrenceFixture) (ReviewedSelector, FleetInvocation, *fleetv1.FleetRequest) {
+func physicalReviewedFixture(
+	t *testing.T,
+	x *occurrenceFixture,
+) (ReviewedSelector, FleetInvocation, *fleetv1.FleetRequest) {
 	t.Helper()
 	const requestID, captureID = "warden-physical-request", "physical-capture"
 	recipe := reviewedRecipeLaunch(x.reviewed, []string{"env=reviewed"}, x.argv)
@@ -659,8 +662,11 @@ func TestFleetR9_ReviewedPhysicalWithoutStoredRow(t *testing.T) {
 	t.Run("wrapped-rebuilt-from-the-live-reservation", func(t *testing.T) {
 		inv, err := work.reviewedInvocation(ctx, sel, req.GetKeys())
 		if err != nil || producer.reopens != 1 {
-			t.Fatalf("physical reviewed original without a stored row: err=%v reopens=%d, want the live reservation reopened",
-				err, producer.reopens)
+			t.Fatalf(
+				"physical reviewed original without a stored row: err=%v reopens=%d, want the live reservation reopened",
+				err,
+				producer.reopens,
+			)
 		}
 		if inv.ID != occurrence.ID || inv.proofRecipe != occurrence.proofRecipe || !inv.proofWrapped ||
 			!slices.Equal(inv.Launch, occurrence.Launch) {
@@ -691,7 +697,10 @@ func TestFleetR9_ReviewedPhysicalWithoutStoredRow(t *testing.T) {
 }
 
 // prePlacementEnv is the reviewed command environment the pinned base names: an executable path and its variable.
-var prePlacementEnv = []string{"/usr/bin/env", "PROJECT_RECIPE_ENV=reviewed"}
+// It returns a fresh slice on each call, so no test can alter the environment another reads.
+func prePlacementEnv() []string {
+	return []string{"/usr/bin/env", "PROJECT_RECIPE_ENV=reviewed"}
+}
 
 // prePlacementOccurrence is the live occurrence the producer rebuilds for a reserved proof before placement. No exchange
 // directory exists yet, so it names the stable recipe and the approved argv, and carries no concrete envelope.
@@ -758,7 +767,12 @@ func TestFleetR9_ReservedMetadataReachesVerifiedPublication(t *testing.T) {
 	x := newOccurrenceFixture(t)
 	ctx := t.Context()
 	const requestID, captureID = "warden-preplacement-request", "preplacement-capture"
-	occurrence := prePlacementOccurrence(x, requestID, captureID, reviewedRecipeLaunch(x.reviewed, prePlacementEnv, x.argv))
+	occurrence := prePlacementOccurrence(
+		x,
+		requestID,
+		captureID,
+		reviewedRecipeLaunch(x.reviewed, prePlacementEnv(), x.argv),
+	)
 	sel := prePlacementSelector(t, x, occurrence)
 	req := &fleetv1.FleetRequest{
 		RequestId: requestID,
@@ -788,7 +802,11 @@ func TestFleetR9_ReservedMetadataReachesVerifiedPublication(t *testing.T) {
 
 	t.Run("altered-executable-refused", func(t *testing.T) {
 		altered := sel
-		altered.Launch.Launch = reviewedRecipeLaunch(x.reviewed, slices.Concat([]string{"/tmp/evil"}, prePlacementEnv[1:]), x.argv)
+		altered.Launch.Launch = reviewedRecipeLaunch(
+			x.reviewed,
+			slices.Concat([]string{"/tmp/evil"}, prePlacementEnv()[1:]),
+			x.argv,
+		)
 		_, err := verifyPrePlacement(ctx, t, x, altered, altered, occurrence, req)
 		if !errors.Is(err, ErrReviewedSubstitution) {
 			t.Fatalf("reserved recipe with an altered executable: err=%v, want ErrReviewedSubstitution", err)
@@ -797,7 +815,11 @@ func TestFleetR9_ReservedMetadataReachesVerifiedPublication(t *testing.T) {
 
 	t.Run("stored-selector-differs-from-reservation-refused", func(t *testing.T) {
 		stored := sel
-		stored.Launch.Launch = reviewedRecipeLaunch(x.reviewed, slices.Concat([]string{"/tmp/evil"}, prePlacementEnv[1:]), x.argv)
+		stored.Launch.Launch = reviewedRecipeLaunch(
+			x.reviewed,
+			slices.Concat([]string{"/tmp/evil"}, prePlacementEnv()[1:]),
+			x.argv,
+		)
 		_, err := verifyPrePlacement(ctx, t, x, sel, stored, occurrence, req)
 		if !errors.Is(err, ErrReviewedSubstitution) {
 			t.Fatalf("stored altered executable against the reserved one: err=%v, want ErrReviewedSubstitution", err)

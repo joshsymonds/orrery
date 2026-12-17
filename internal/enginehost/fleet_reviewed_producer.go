@@ -89,7 +89,8 @@ func (p ReviewedProducer) occurrence(ctx context.Context, check *physicalCheck) 
 		if check.saved.Initial == nil || check.saved.ExchangeDir != check.exchangeDir {
 			return FleetInvocation{}, FleetInputs{}, ErrReviewedAuthority
 		}
-		prefix, err := check.spec.exchange.reporterPrefix(ctx, check.capture.host, check.exchangeDir)
+		var prefix []string
+		prefix, err = check.spec.exchange.reporterPrefix(ctx, check.capture.host, check.exchangeDir)
 		if err != nil {
 			return FleetInvocation{}, FleetInputs{}, err
 		}
@@ -101,7 +102,8 @@ func (p ReviewedProducer) occurrence(ctx context.Context, check *physicalCheck) 
 	}
 	in := origin.inputs(row.Repository, row.Commit, fleet.Checkout{Host: name, Directory: check.dir})
 	var out FleetProvenance
-	if err = resolveMaterial(ctx, host, origin, &in, &out, inv); err != nil {
+	err = resolveMaterial(ctx, host, origin, &in, &out, inv)
+	if err != nil {
 		return FleetInvocation{}, FleetInputs{}, err
 	}
 	return inv, in, nil

@@ -227,9 +227,18 @@ func TestFleetR9_PreplacementMetadataIsNotAnExecutableLaunch(t *testing.T) {
 		{"reserved metadata with no recipe", FleetInvocation{
 			Argv: argv, Launch: argv, proofWrapped: true, proofMetadata: true,
 		}, false},
-		{"reserved metadata carrying an envelope", FleetInvocation{
-			Argv: argv, Launch: envelope, proofWrapped: true, proofRecipe: recipe, proofLaunch: envelope, proofMetadata: true,
-		}, false},
+		{
+			"reserved metadata carrying an envelope",
+			FleetInvocation{
+				Argv:          argv,
+				Launch:        envelope,
+				proofWrapped:  true,
+				proofRecipe:   recipe,
+				proofLaunch:   envelope,
+				proofMetadata: true,
+			},
+			false,
+		},
 		{"reserved metadata that is not wrapped", FleetInvocation{
 			Argv: argv, Launch: argv, proofRecipe: recipe, proofMetadata: true,
 		}, false},
