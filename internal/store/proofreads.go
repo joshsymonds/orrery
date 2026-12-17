@@ -602,8 +602,8 @@ func (v *proofView) authorizeRecord(ctx context.Context, scope *proofScope) erro
 	if v.authorized[string(data)] {
 		return nil
 	}
-	if err = checkProofAccess(ctx, v.access, scope, nil); err != nil {
-		return err
+	if accessErr := checkProofAccess(ctx, v.access, scope, nil); accessErr != nil {
+		return accessErr
 	}
 	v.authorized[string(data)] = true
 	return nil
