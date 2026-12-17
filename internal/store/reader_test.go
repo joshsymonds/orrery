@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -210,21 +209,22 @@ func TestSnapshotIgnoresUncommittedWrites(t *testing.T) {
 	events := eventsOf(t, s)
 	seq := events[len(events)-1].Seq
 	defer s.Close()
-	holder := pgtest.Admin(t, path)
-	defer holder.Close()
-	tx, err := holder.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
+	rollback := errors.New("rollback fixture")
+	err = s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		if _, writeErr := db.ExecContext(
+			ctx,
+			`INSERT INTO events (session_id, kind, at, payload) VALUES ('x','k',0,'{}')`,
+		); writeErr != nil {
+			return writeErr
+		}
+		assertSnapshot(t, snapshotOf(t, NewReader(path)), []Session{
+			{ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "working"}, Started: 1},
+		}, seq)
+		return rollback
+	})
+	if !errors.Is(err, rollback) {
+		t.Fatalf("uncommitted write: %v", err)
 	}
-	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `SELECT orrery_internal.begin_write('all');
- INSERT INTO events (session_id, kind, at, payload) VALUES ('x','k',0,'{}')`); err != nil {
-		t.Fatal(err)
-	}
-	r := NewReader(path)
-	assertSnapshot(t, snapshotOf(t, r), []Session{
-		{ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "working"}, Started: 1},
-	}, seq)
 }
 
 func TestSnapshotReopensReplacedStore(t *testing.T) {

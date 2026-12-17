@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"strings"
+
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -320,7 +320,7 @@ func TestBuildColumnsRefuseValuesOutsideTheirSets(t *testing.T) {
 	}
 	for _, r := range refused {
 		_, err := s.fixtureExec(ctx, r.stmt, r.args...)
-		if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
+		if !hasStoreSQLState(err, "23514") {
 			t.Errorf("%s: err = %v, want the CHECK refusal", r.name, err)
 		}
 	}

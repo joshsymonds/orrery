@@ -3,7 +3,7 @@ package store
 import (
 	"context"
 	"reflect"
-	"strings"
+
 	"testing"
 )
 
@@ -48,7 +48,7 @@ func TestGateTriageRefusesAnUnknownVerdict(t *testing.T) {
 	err := s.RecordGateTriage(context.Background(), integrateEpic, GateTriage{
 		Check: "check-1", Path: "plan/S1/integrate", Step: "step-1", Verdict: "maybe",
 	}, integrateStartedAt())
-	if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
+	if !hasStoreSQLState(err, "23514") {
 		t.Errorf("RecordGateTriage with verdict maybe = %v, want the CHECK constraint to refuse it", err)
 	}
 }

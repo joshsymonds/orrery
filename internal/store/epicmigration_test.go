@@ -432,7 +432,7 @@ func TestPushedEpicNoticesKeepOneRowPerEpic(t *testing.T) {
 		t.Fatalf("first pushed notice of %s: %v", epic, err)
 	}
 	err = insert(1700000100)
-	if err == nil || !strings.Contains(err.Error(), "UNIQUE constraint failed") {
+	if !hasStoreSQLState(err, "23505") {
 		t.Fatalf("second pushed notice of %s: err = %v, want the one-row-per-epic refusal", epic, err)
 	}
 	want := [][]any{{epic, int64(1700000000)}}
@@ -469,7 +469,7 @@ func TestEpicTriggerStateAcceptsOnlyPendingClaimedConsumed(t *testing.T) {
 	refused := []string{"", "open", "Pending", "free", "running"}
 	for i, state := range refused {
 		err := insert(fmt.Sprintf("refused-%d", i), state)
-		if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
+		if !hasStoreSQLState(err, "23514") {
 			t.Fatalf("insert trigger in state %q: err = %v, want the state CHECK refusal", state, err)
 		}
 	}
@@ -510,7 +510,7 @@ func TestEpicTurnsRefuseSecondRunningTurnPerEpic(t *testing.T) {
 		t.Fatalf("running turn of %s while %s runs: %v", second, first, err)
 	}
 	err = turn(first, 2, "running")
-	if err == nil || !strings.Contains(err.Error(), "UNIQUE constraint failed") {
+	if !hasStoreSQLState(err, "23505") {
 		t.Fatalf("second running turn of %s: err = %v, want the one-running-turn refusal", first, err)
 	}
 	for seq, state := range []string{"succeeded", "failed", "free"} {

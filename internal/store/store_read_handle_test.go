@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	sqlite3 "github.com/mattn/go-sqlite3"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -91,15 +91,14 @@ func TestStoreReadHandleReadsWhileAWriteHoldsTheWriter(t *testing.T) {
 }
 
 // TestStoreReadHandleRefusesAWrite runs an INSERT on the read pool. The pool's connections open the file read-only, so
-// SQLite fails the INSERT with its read-only error.
+// PostgreSQL fails the INSERT with its read-only error.
 func TestStoreReadHandleRefusesAWrite(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
 	_, err := s.read.ExecContext(t.Context(),
 		`INSERT INTO sessions (id, server, pane) VALUES ('read-handle', 'server', '%1')`)
-	var sqliteErr sqlite3.Error
-	if !errors.As(err, &sqliteErr) || sqliteErr.Code != sqlite3.ErrReadonly {
-		t.Fatalf("INSERT on the read pool: %v, want SQLite's read-only error", err)
+	if !hasStoreSQLState(err, "25006") {
+		t.Fatalf("INSERT on the read pool: %v, want PostgreSQL read-only error", err)
 	}
 	t.Logf("INSERT on the read pool failed as read-only: %v", err)
 }
@@ -129,7 +128,7 @@ func TestStoreReadHandleLogsASlowRead(t *testing.T) {
 }
 
 // TestStoreReadHandleWriterReferencedOnlyByWriteFunctions scans the package's non-test files for the writer's field,
-// db, and requires the functions that reference it to be writeDB, makeFresh, migrate and Close alone: every read runs on
+// db, and requires the functions that reference it to be Open, writeScoped and Close alone: every read runs on
 // the read pool.
 func TestStoreReadHandleWriterReferencedOnlyByWriteFunctions(t *testing.T) {
 	t.Parallel()
@@ -167,7 +166,12 @@ func TestStoreReadHandleWriterReferencedOnlyByWriteFunctions(t *testing.T) {
 	}
 	slices.Sort(got)
 	t.Logf("non-test functions referencing the writer handle: %s", strings.Join(got, ", "))
-	if want := []string{"Close", "makeFresh", "migrate", "writeDB"}; !slices.Equal(got, want) {
+	if want := []string{"Close", "Open", "writeScoped"}; !slices.Equal(got, want) {
 		t.Fatalf("functions referencing the writer handle = %v, want %v", got, want)
 	}
+}
+
+func hasStoreSQLState(err error, code string) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == code
 }
