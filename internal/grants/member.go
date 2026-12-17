@@ -95,8 +95,8 @@ func (b *Broker) memberViewLocked(w *Waiting, e *waiter) {
 		if r.stop == nil {
 			if r.token != "" || r.approved != 0 {
 				b.logger.Info("Warden member review invalidated", "request", cmp.Or(e.req.SignalID, e.id),
-					"approved", r.approved != 0, "estimateChanged", r.expected != w.Expected,
-					"routesChanged", !slices.Equal(r.places, w.Candidates), "pendingCapacity", w.awaitingCapacity())
+					"approved", r.approved != 0, "estimate_changed", r.expected != w.Expected,
+					"routes_changed", !slices.Equal(r.places, w.Candidates), "pending_capacity", w.awaitingCapacity())
 			}
 			r.clear()
 		}
@@ -145,7 +145,10 @@ func (b *Broker) MemberOffers() []MemberOffer {
 		}
 	}
 	slices.SortStableFunc(pending, func(a, c *waiter) int { return cmp.Compare(a.review.order, c.review.order) })
-	var offers []MemberOffer
+	if len(pending) == 0 {
+		return nil
+	}
+	offers := make([]MemberOffer, 0, len(pending))
 	for _, e := range pending {
 		origin := b.hostOr(e.req.Host)
 		offer := MemberOffer{
