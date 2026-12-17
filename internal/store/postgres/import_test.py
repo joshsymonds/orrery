@@ -1,0 +1,86 @@
+"""Rehearse an offline copy to a disposable cluster, including failure paths."""
+
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+
+import psycopg
+
+from cluster import Cluster, HERE
+from migrate import import_snapshot, verify, Refused
+
+
+class ImportTest(Cluster):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "snapshot.db"
+        db = sqlite3.connect(self.path)
+        self.addCleanup(db.close)
+        db.executescript("BEGIN;\n" + (HERE.parent / "schema.sql").read_text() + "\nCOMMIT;")
+        db.executescript("""
+            INSERT INTO client_messages
+                (rowid,id,device,device_seq,kind,target,body,received,state,state_at)
+            VALUES (701,'msg','web',1,'say','session:test',x'00ff09',1,'sent',1);
+            INSERT INTO events (seq,session_id,kind,at,payload)
+            VALUES (9007199254740993,'s','test',1,'{}');
+            DELETE FROM events;
+            INSERT INTO account_default VALUES (1, 'account');
+            INSERT INTO process_run_tests VALUES (123,'name','pkg',1,'pass');
+            INSERT INTO process_run_tests VALUES (123,'name','pkg',1,'pass');
+            INSERT INTO sessions (id, server, pane, question, background)
+            VALUES ('id', 'server', 'pane', 'café' || char(10) || '中', 1);
+        """)
+        self.db = db
+        self.sql("CREATE DATABASE rehearsal")
+        self.addCleanup(self.sql, "DROP DATABASE rehearsal")
+        self.pg = psycopg.connect(host=self.env["PGHOST"], user="fixture",
+                                  dbname="rehearsal", autocommit=True)
+        self.addCleanup(self.pg.close)
+
+    def test_copy_and_seal(self):
+        report = import_snapshot(self.path, self.pg)
+        self.assertEqual(report, verify(self.pg))
+        self.assertEqual(len(report["tables"]), 213)
+        self.assertEqual(report["orphans"], {"process_run_tests": 2})
+        self.assertEqual(self.pg.execute("SELECT revision FROM usage_account_revision").fetchone(), (2,))
+        self.assertEqual(self.pg.execute("SELECT body,source_ordinal FROM client_messages").fetchone(),
+                         (bytes.fromhex("00ff09"), 701))
+        self.assertEqual(self.pg.execute("SELECT question,background FROM sessions").fetchone(),
+                         ("café\n中", True))
+        with self.assertRaises(Refused):
+            import_snapshot(self.path, self.pg)
+        with self.pg.transaction(force_rollback=True):
+            row = self.pg.execute("""
+                INSERT INTO events (session_id,kind,at,payload) VALUES ('s','test',2,'{}') RETURNING seq
+            """).fetchone()
+            self.assertEqual(row, (9007199254740994,))
+        self.pg.execute("UPDATE client_messages SET body=decode('0000','hex')")
+        with self.assertRaisesRegex(Refused, "client_messages"):
+            verify(self.pg)
+
+    def test_atomic_failure(self):
+        self.db.executescript("UPDATE sessions SET question = char(0)")
+        with self.assertRaisesRegex(Refused, "sessions.question"):
+            import_snapshot(self.path, self.pg)
+        self.assertEqual(self.sql_count(), 0)
+
+    def test_refuse_partial_target(self):
+        self.pg.execute("CREATE TABLE existing(id bigint)")
+        with self.assertRaises(Refused):
+            import_snapshot(self.path, self.pg)
+        self.assertEqual(self.sql_count(), 1)
+
+    def test_refuse_wal(self):
+        self.db.executescript("PRAGMA journal_mode=WAL; DELETE FROM sessions;")
+        with self.assertRaisesRegex(Refused, "WAL"):
+            import_snapshot(self.path, self.pg)
+        self.assertEqual(self.sql_count(), 0)
+
+    def sql_count(self):
+        return self.pg.execute("SELECT count(*) FROM pg_tables WHERE schemaname='public'").fetchone()[0]
+
+
+if __name__ == "__main__":
+    unittest.main()
