@@ -25,7 +25,11 @@ func TestFleetR9_ReviewedLaunchIsTheStrictWrapperOfArgv(t *testing.T) {
 		out[i] = word
 		return out
 	}
-	substituted := slices.Concat(recipePrefix(dir), env, []string{"go", "run", "./scripts/proofproject", "run", "other"})
+	substituted := slices.Concat(
+		recipePrefix(dir),
+		env,
+		[]string{"go", "run", "./scripts/proofproject", "run", "other"},
+	)
 
 	cases := []struct {
 		name     string
@@ -65,11 +69,31 @@ func TestFleetR9_WrappedCaptureLaunchIsItsEnvelopeOnly(t *testing.T) {
 		inv  FleetInvocation
 		want bool
 	}{
-		{"wrapped launch is its trusted envelope", FleetInvocation{Argv: argv, Launch: envelope, proofWrapped: true, proofLaunch: envelope}, true},
-		{"wrapped launch is bare argv", FleetInvocation{Argv: argv, Launch: argv, proofWrapped: true, proofLaunch: envelope}, false},
-		{"wrapped launch has an inserted executable", FleetInvocation{Argv: argv, Launch: evil, proofWrapped: true, proofLaunch: envelope}, false},
-		{"wrapped check with no trusted envelope", FleetInvocation{Argv: argv, Launch: argv, proofWrapped: true}, false},
-		{"wrapped check with no trusted envelope and the envelope", FleetInvocation{Argv: argv, Launch: envelope, proofWrapped: true}, false},
+		{
+			"wrapped launch is its trusted envelope",
+			FleetInvocation{Argv: argv, Launch: envelope, proofWrapped: true, proofLaunch: envelope},
+			true,
+		},
+		{
+			"wrapped launch is bare argv",
+			FleetInvocation{Argv: argv, Launch: argv, proofWrapped: true, proofLaunch: envelope},
+			false,
+		},
+		{
+			"wrapped launch has an inserted executable",
+			FleetInvocation{Argv: argv, Launch: evil, proofWrapped: true, proofLaunch: envelope},
+			false,
+		},
+		{
+			"wrapped check with no trusted envelope",
+			FleetInvocation{Argv: argv, Launch: argv, proofWrapped: true},
+			false,
+		},
+		{
+			"wrapped check with no trusted envelope and the envelope",
+			FleetInvocation{Argv: argv, Launch: envelope, proofWrapped: true},
+			false,
+		},
 		{"unwrapped launch equals argv", FleetInvocation{Argv: argv, Launch: argv}, true},
 		{"unwrapped launch differs from argv", FleetInvocation{Argv: argv, Launch: envelope}, false},
 	}
@@ -96,11 +120,20 @@ func TestFleetR9_RecipeIdentityIsStableAcrossPlacement(t *testing.T) {
 		got  string
 	}{
 		{"other pinned base", reviewedRecipeLaunch("2222222222222222222222222222222222222222", env, argv)},
-		{"other environment word", reviewedRecipeLaunch(base, []string{"/usr/bin/env", "PROJECT_RECIPE_ENV=other"}, argv)},
+		{
+			"other environment word",
+			reviewedRecipeLaunch(base, []string{"/usr/bin/env", "PROJECT_RECIPE_ENV=other"}, argv),
+		},
 		{"environment absent", reviewedRecipeLaunch(base, nil, argv)},
-		{"substituted argv", reviewedRecipeLaunch(base, env, []string{"go", "run", "./scripts/proofproject", "run", "other"})},
+		{
+			"substituted argv",
+			reviewedRecipeLaunch(base, env, []string{"go", "run", "./scripts/proofproject", "run", "other"}),
+		},
 		{"inserted executable", reviewedRecipeLaunch(base, slices.Concat([]string{"/tmp/evil"}, env), argv)},
-		{"word moved across the environment and argv", reviewedRecipeLaunch(base, env[:1], slices.Concat(env[1:], argv))},
+		{
+			"word moved across the environment and argv",
+			reviewedRecipeLaunch(base, env[:1], slices.Concat(env[1:], argv)),
+		},
 	}
 	for _, tc := range cases {
 		if tc.got == want {

@@ -70,7 +70,12 @@ func TestProofPhysicalReattachPlacement(t *testing.T) {
 		plan  gatePlan
 		argv  []string
 	}{
-		{"changed-launch-program", reattachCheck(durable, saved, "/exchange/one"), gatePlan{program: "/bin/other"}, argv},
+		{
+			"changed-launch-program",
+			reattachCheck(durable, saved, "/exchange/one"),
+			gatePlan{program: "/bin/other"},
+			argv,
+		},
 		{"changed-launch-argv", reattachCheck(durable, saved, "/exchange/one"), plan, []string{"/bin/check", "other"}},
 		{"moved-exchange-dir", reattachCheck(durable, saved, "/exchange/two"), plan, argv},
 		{"dropped-exchange-dir", reattachCheck(durable, saved, ""), plan, argv},
@@ -81,7 +86,8 @@ func TestProofPhysicalReattachPlacement(t *testing.T) {
 			if !errors.Is(err, proof.ErrStale) {
 				t.Fatalf("reattach err = %v, want %v", err, proof.ErrStale)
 			}
-			if durable.binds != binds || durable.saved.Launch != saved.Launch || durable.saved.ExchangeDir != saved.ExchangeDir {
+			if durable.binds != binds || durable.saved.Launch != saved.Launch ||
+				durable.saved.ExchangeDir != saved.ExchangeDir {
 				t.Fatalf("refused reattach rebound the checkpoint: binds=%d launch=%q exchange=%q",
 					durable.binds, durable.saved.Launch, durable.saved.ExchangeDir)
 			}

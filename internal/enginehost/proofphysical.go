@@ -567,7 +567,8 @@ func (check *physicalCheck) bind(
 	}
 	// A reattach resumes the launch and exchange directory it checkpointed. A relaunch that would change either is refused
 	// before it is bound, so the saved checkpoint keeps the exact launch its holder runs under.
-	if check.saved.Initial != nil && (next.Launch != check.saved.Launch || next.ExchangeDir != check.saved.ExchangeDir) {
+	if check.saved.Initial != nil &&
+		(next.Launch != check.saved.Launch || next.ExchangeDir != check.saved.ExchangeDir) {
 		return proof.ErrStale
 	}
 	if err := check.store.BindProofCheck(ctx, check.work.Fence, check.saved, next); err != nil {

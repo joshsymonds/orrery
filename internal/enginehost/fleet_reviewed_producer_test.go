@@ -61,14 +61,25 @@ func TestFleetR9_ReattachKeepsTheRecipe(t *testing.T) {
 		t.Fatalf("producer recipe %q, want the pinned base, reviewed environment and approved argv %q", before, want)
 	}
 
-	check := &physicalCheck{spec: ProofCheck{exchange: &exchange}, exchangeDir: first, capture: evidenceCapture{host: host}}
+	check := &physicalCheck{
+		spec:        ProofCheck{exchange: &exchange},
+		exchangeDir: first,
+		capture:     evidenceCapture{host: host},
+	}
 	if err := check.projectPrefix(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if check.recipe != before {
 		t.Fatalf("check recipe %q at placement, want the producer's %q", check.recipe, before)
 	}
-	if want := slices.Concat(recipePrefix(first), env, argv); !slices.Equal(slices.Concat(check.spec.Prefix, argv), want) {
+	if want := slices.Concat(
+		recipePrefix(first),
+		env,
+		argv,
+	); !slices.Equal(
+		slices.Concat(check.spec.Prefix, argv),
+		want,
+	) {
 		t.Fatalf("concrete envelope %q, want %q", slices.Concat(check.spec.Prefix, argv), want)
 	}
 
@@ -80,7 +91,14 @@ func TestFleetR9_ReattachKeepsTheRecipe(t *testing.T) {
 	if check.recipe != before {
 		t.Fatalf("reattached recipe %q, want the same %q", check.recipe, before)
 	}
-	if want := slices.Concat(recipePrefix(second), env, argv); !slices.Equal(slices.Concat(check.spec.Prefix, argv), want) {
+	if want := slices.Concat(
+		recipePrefix(second),
+		env,
+		argv,
+	); !slices.Equal(
+		slices.Concat(check.spec.Prefix, argv),
+		want,
+	) {
 		t.Fatalf("reattached envelope %q, want %q", slices.Concat(check.spec.Prefix, argv), want)
 	}
 }
