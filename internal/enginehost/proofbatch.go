@@ -37,27 +37,43 @@ func (check *physicalCheck) retainOutputs(
 	outputs []*v1.ProofRecord_Output,
 	obs *v1.ProofRecord_Observation,
 ) error {
-	reader, _ := check.capture.host.(hostexec.RootedBatchReader)
+	reader, supported := check.capture.host.(hostexec.RootedBatchReader)
 	for len(outputs) > 0 {
-		if reader != nil {
-			files := outputBatch(outputs)
-			if len(files) > 1 {
-				batch, err := reader.ReadRootedBatch(ctx, root, files)
-				if err != nil {
-					return fmt.Errorf("project artifacts: %w", err)
+		var files []hostexec.RootedFile
+		if supported {
+			files = outputBatch(outputs)
+		}
+		n := max(1, len(files))
+		window := outputs[:n]
+		outputs = outputs[n:]
+		if len(files) > 1 {
+			batch, err := reader.ReadRootedBatch(ctx, root, files)
+			if err != nil {
+				return fmt.Errorf("project artifacts: %w", err)
+			}
+			if batch != nil {
+				if err := check.retainBatch(ctx, window, batch); err != nil {
+					return err
 				}
-				if batch != nil {
-					if err = check.retainBatch(ctx, outputs[:len(files)], batch); err != nil {
-						return err
-					}
-					outputs = outputs[len(files):]
-					continue
-				}
-				reader = nil
+				continue
 			}
 		}
-		out := outputs[0]
-		outputs = outputs[1:]
+		// An older agent can be replaced during collection. Fall back
+		// only for this window so the next one can use its replacement.
+		if err := check.retainIndividually(ctx, root, window, obs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (check *physicalCheck) retainIndividually(
+	ctx context.Context,
+	root string,
+	outputs []*v1.ProofRecord_Output,
+	obs *v1.ProofRecord_Observation,
+) error {
+	for _, out := range outputs {
 		if out.Integrity == proofMissing && out.Sha256 == "" {
 			obs.Coverage.Gaps = append(obs.Coverage.Gaps, "missing artifact: "+out.Name)
 			continue

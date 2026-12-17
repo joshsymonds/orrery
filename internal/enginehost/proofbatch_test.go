@@ -31,7 +31,7 @@ func (h *batchProofHost) ReadRootedBatch(
 	files []hostexec.RootedFile,
 ) ([][]byte, error) {
 	h.batches++
-	if h.legacy {
+	if h.legacy && h.batches == 1 {
 		return nil, nil
 	}
 	var result [][]byte
@@ -99,5 +99,30 @@ func TestProofBatchTransfer(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// An agent can update after an old reply while a large report is collected.
+// The next window should use its new capability without restarting the report.
+func TestProofBatchTransferUpgrade(t *testing.T) {
+	root := t.TempDir()
+	payload := make([]byte, hostexec.RootedChunkSize/3)
+	size := int64(len(payload))
+	var outputs []*v1.ProofRecord_Output
+	for _, name := range []string{"one", "two", "three", "four"} {
+		if err := os.WriteFile(filepath.Join(root, name), payload, 0600); err != nil {
+			t.Fatal(err)
+		}
+		outputs = append(outputs, &v1.ProofRecord_Output{
+			Name: name, Size: &size, Sha256: fmt.Sprintf("%x", sha256.Sum256(payload)), Integrity: proofIntact,
+		})
+	}
+	h := &batchProofHost{Host: hostexec.NewLocal(), legacy: true}
+	check := physicalCheck{capture: evidenceCapture{host: h, blobs: evidenceBlobs{dir: t.TempDir()}}}
+	if err := check.retainOutputs(t.Context(), root, outputs, new(v1.ProofRecord_Observation)); err != nil {
+		t.Fatal(err)
+	}
+	if h.batches != 2 || h.singles != 2 || len(check.kept.Artifacts) != 4 {
+		t.Fatalf("got %d batches, %d single reads and %d artifacts", h.batches, h.singles, len(check.kept.Artifacts))
 	}
 }

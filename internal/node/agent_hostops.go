@@ -457,7 +457,8 @@ func procStart(stat string) (int64, error) {
 // exactly the named sizes may share this read. Keep the same root check
 // as the individual collector, even when the caller is an older daemon.
 func (a *Agent) readRootedBatch(ctx context.Context, spec *fleetv1.FileSpec) (*fleetv1.FileAnswer, error) {
-	files := []hostexec.RootedFile{{Name: spec.GetName(), Size: spec.GetFileSize()}}
+	files := make([]hostexec.RootedFile, 1, 1+len(spec.GetAdditionalFiles()))
+	files[0] = hostexec.RootedFile{Name: spec.GetName(), Size: spec.GetFileSize()}
 	for _, f := range spec.GetAdditionalFiles() {
 		files = append(files, hostexec.RootedFile{Name: f.GetName(), Size: f.GetSize()})
 	}

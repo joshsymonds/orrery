@@ -25,7 +25,8 @@ func (f RootedFile) Charge() int64 {
 		strings.Contains(f.Name, "/") {
 		return RootedChunkSize + 1
 	}
-	return f.Size + int64(len(f.Name)) + 64
+	const framingBytes = 64
+	return f.Size + int64(len(f.Name)) + framingBytes
 }
 
 // FitsRootedBatch validates the complete request before opening a file.
@@ -37,5 +38,5 @@ func FitsRootedBatch(files []RootedFile) bool {
 			return false
 		}
 	}
-	return len(files) >= 2
+	return len(files) > 1
 }
