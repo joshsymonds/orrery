@@ -521,6 +521,7 @@ CREATE TABLE epic_node_runs (
 );
 CREATE UNIQUE INDEX epic_node_runs_id ON epic_node_runs (epic, id);
 CREATE TABLE epic_node_checks (
+    source_ordinal BIGINT NOT NULL UNIQUE DEFAULT orrery_internal.next_cursor('epic_node_checks'),
     id TEXT PRIMARY KEY,
     epic TEXT NOT NULL,
     path TEXT NOT NULL,

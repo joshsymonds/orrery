@@ -48,7 +48,7 @@ until independent review, rehearsal and a coordinated stop.
   indexed values and sqlc field types. Use pgx stdlib and its statement cache.
   Require REPEATABLE READ for multi-statement read snapshots.
 - Preserve SQLite rowid in an explicit BIGINT ordinal on evidence_runs,
-  signal_attempts, client_messages, epic_node_runs, cron_jobs and
+  signal_attempts, client_messages, epic_node_runs, epic_node_checks, cron_jobs and
   delivery_changes. Verify proof snapshot bounds and paged reads. Preserve
   generated pane_sends, process_runs, command_runs and run_rulings IDs.
   Keep pending_notice_ids and its high-water mark. Audit per-parent MAX+1

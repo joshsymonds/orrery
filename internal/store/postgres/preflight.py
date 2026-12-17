@@ -15,7 +15,7 @@ VERSION = 256
 INVALID = re.compile(r"[\udc80-\udcff]")
 JSON_NUL = re.compile(r"(?<!\\)(?:\\\\)*\\u0000")
 ORDINALS = frozenset({"evidence_runs", "signal_attempts", "client_messages",
-                      "epic_node_runs", "cron_jobs", "delivery_changes"})
+                      "epic_node_runs", "epic_node_checks", "cron_jobs", "delivery_changes"})
 
 
 GENERATED = frozenset({"events", "prompt_states", "notice_history", "pane_sends",
