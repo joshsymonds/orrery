@@ -64,11 +64,24 @@ The seal covers the definitions of columns, indexes, constraints, triggers,
 views and functions. Both a fresh installation and an import record a
 controller schema version and digest of the installed SQL files.
 OpenController checks those on every new physical connection. A read pool
-defaults to read-only, repeatable-read transactions. The configured database
-roles still need matching grants before deployment.
+defaults to read-only, repeatable-read transactions.
 The verifier compares the current target with that seal. Run it before any
 controller writes. It is expected to detect subsequent data changes. Keep
 the returned report and the source backup independently.
+
+## Access on a disposable target
+
+Use a dedicated database and two distinct, unprivileged login roles with
+no inherited privileges or object ownership. The provisioning owner stays
+separate. The following command removes the default public access to the
+database, grants the writer temporary table access for change capture and
+lets both roles read controller tables. Test it on the offline rehearsal
+after import. Restrict the socket and configure peer authentication on
+the server separately.
+
+```sh
+psql -X -v writer=orrery_writer -v reader=orrery_reader -f internal/store/postgres/roles.sql
+```
 
 A successful fixture run does not establish production readiness. A production
 rehearsal still needs the actual snapshot, blob and ledger checks, measured

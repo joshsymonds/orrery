@@ -121,6 +121,24 @@ detector, and lint for the CLI and PostgreSQL packages. In the same run,
 | SQLite | Receipt and event | 1.909 | 2.248 | 3.501 | 22.248 |
 | PostgreSQL | Receipt and event | 2.854 | 3.374 | 4.021 | 7.416 |
 
+## Go admission trial
+
+Run c5153 used a temporary Go overlay on a private server. The overlay
+substituted PostgreSQL bindings and the transaction wrapper, selected the
+receipt and prompt scopes from the test, and ran the existing
+StoreClientMessage and ApplyEngine methods. A proof transaction stayed
+open while two simultaneous submissions produced one receipt and one
+replay. A different ID using the same device sequence was refused. The
+session recorded the first prompt and both the first-prompt and session
+listeners fired once. The race detector passed. This used a held SQL proof
+write, without executing the complete proof graph. Normal dispatch and
+scope selection in the controller still need integration.
+
+The Linux Nix check included the Go database tests and 35 fixture tests
+in c5156. Preflight passed in c5149. Both checks predate the next query
+review. Run c5169 subsequently reproduced selection of a command with
+unknown end time and failure to project JSON containing an escaped NUL.
+
 ## Verification boundary
 
 The scratch sqlc generation retained all 1,025 queries. PostgreSQL prepared
