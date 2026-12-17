@@ -38,6 +38,24 @@ class ChangesTest(Cluster):
                 self.pg.execute("INSERT INTO epic_sessions (epic,session,call,at) VALUES ('unflushed','s','c',1)")
         self.assertEqual(self.pg.execute("SELECT count(*) FROM epic_sessions WHERE epic='unflushed'").fetchone(), (0,))
 
+    def test_reused_writer_storage(self):
+        # Keep the same writer backend while another backend pins an old snapshot.
+        # Each batch is larger than a heap page of single-boolean marker rows.
+        sizes = []
+        with psycopg.connect(host=self.env["PGHOST"], user="fixture", dbname="postgres") as reader:
+            reader.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            reader.execute("SELECT pg_current_snapshot()")
+            for _ in range(3):
+                for _ in range(512):
+                    self.pg.execute("""
+                        BEGIN;
+                        SELECT orrery_internal.begin_write('receipt');
+                        SELECT orrery_internal.finish_write();
+                        COMMIT;
+                    """)
+                sizes.append(self.pg.execute("SELECT pg_relation_size('pg_temp.orrery_pending')").fetchone()[0])
+        self.assertLessEqual(sizes[-1], sizes[0], sizes)
+
     def test_capture_and_rollback(self):
         with self.pg.transaction(force_rollback=True):
             self.begin()
