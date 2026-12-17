@@ -259,3 +259,14 @@ func (g guardedHost) KillLeftoversContext(ctx context.Context, dir string) error
 	g.note(ctx, "KillLeftovers")
 	return g.wrap("KillLeftovers", FinishGroup(ctx, g.host, dir))
 }
+
+// ReadRootedBatch preserves the optional transfer capability across the pass guard.
+func (g guardedHost) ReadRootedBatch(ctx context.Context, root string, files []RootedFile) ([][]byte, error) {
+	reader, ok := g.host.(RootedBatchReader)
+	if !ok {
+		return nil, nil
+	}
+	g.note(ctx, "ReadRootedBatch")
+	data, err := reader.ReadRootedBatch(ctx, root, files)
+	return data, g.wrap("ReadRootedBatch", err)
+}

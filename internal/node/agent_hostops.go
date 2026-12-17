@@ -185,6 +185,9 @@ func (a *Agent) readFile(ctx context.Context, spec *fleetv1.FileSpec) (*fleetv1.
 		data, err := files.ReadFile(ctx, spec.GetPath())
 		return &fleetv1.FileAnswer{Data: data}, fileErr(err)
 	case fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED_CHUNK:
+		if len(spec.GetAdditionalFiles()) != 0 {
+			return a.readRootedBatch(ctx, spec)
+		}
 		data, err := files.ReadRootedChunk(ctx, spec.GetRoot(), spec.GetName(), spec.GetOffset(), spec.GetFileSize())
 		return &fleetv1.FileAnswer{Data: data}, fileErr(err)
 	case fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED:
@@ -448,4 +451,34 @@ func procStart(stat string) (int64, error) {
 		return 0, fmt.Errorf("node: start time of stat: %w", err)
 	}
 	return start, nil
+}
+
+// One root has already passed checkFile. Only flat, regular files of
+// exactly the named sizes may share this read. Keep the same root check
+// as the individual collector, even when the caller is an older daemon.
+func (a *Agent) readRootedBatch(ctx context.Context, spec *fleetv1.FileSpec) (*fleetv1.FileAnswer, error) {
+	files := []hostexec.RootedFile{{Name: spec.GetName(), Size: spec.GetFileSize()}}
+	for _, f := range spec.GetAdditionalFiles() {
+		files = append(files, hostexec.RootedFile{Name: f.GetName(), Size: f.GetSize()})
+	}
+	if spec.GetOffset() != 0 || !hostexec.FitsRootedBatch(files) {
+		return nil, errors.New("node: invalid rooted batch")
+	}
+	root := spec.GetRoot()
+	resolved, err := a.cfg.Local.EvalSymlinks(ctx, root)
+	if err != nil {
+		return nil, fileErr(err)
+	}
+	if resolved != root {
+		return nil, errors.New("node: noncanonical batch root")
+	}
+	var data [][]byte
+	for _, f := range files {
+		b, readErr := a.cfg.Local.ReadRootedChunk(ctx, root, f.Name, 0, f.Size)
+		if readErr != nil {
+			return nil, fileErr(readErr)
+		}
+		data = append(data, b)
+	}
+	return &fleetv1.FileAnswer{Data: data[0], AdditionalData: data[1:]}, nil
 }

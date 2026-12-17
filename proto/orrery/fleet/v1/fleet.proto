@@ -564,9 +564,19 @@ message FileSpec {
   int64 offset = 11;
   int64 file_size = 12;
 
+  // Additional whole files in the same root for a bounded chunk read.
+  // Older nodes return only the first file.
+  repeated RootedFile additional_files = 13;
+
   // Field 1 and the name op were the method to call as the node protocol's FileOp string, which operation replaces.
   reserved 1;
   reserved "op";
+}
+
+// RootedFile names a direct child of the same root and its exact size.
+message RootedFile {
+  string name = 1;
+  int64 size = 2;
 }
 
 // FileOperation names one hostexec.Files method, as the node protocol's FileOp names it.
@@ -1788,6 +1798,9 @@ message FileAnswer {
 
   // The fs error the method returned, or FILE_ERRNO_UNSPECIFIED when it returned none of the kinds FileErrno names.
   FileErrno error = 6;
+
+  // Additional whole files in request order, including empty files.
+  repeated bytes additional_data = 7;
 
   // Field 5 and the name errno were the fs error the method returned as a string, which error replaces.
   reserved 5;
