@@ -30,9 +30,16 @@ class PreflightTest(unittest.TestCase):
               ('s','engine_block',1,'{"content":"a\u0000b"}'),
               ('s','engine_block',2,'{"content":"a\\u0000b"}'),
               ('s','engine_block',3,'{"content":"a\\\u0000b"}');
+            INSERT INTO delivery_plans(contract,revision,version,body)
+              VALUES ('c',1,1,'{"detail":"a\u0000b"}');
+            INSERT INTO steps(id,agent,prompt,output_schema,workspace,revision,worktree,done_value,
+              read_only,owned,gate,gate_limit,started,checks,result,status,end_value,reason,ended)
+            VALUES ('s','','','','','','','',0,'','',0,1,'','{"detail":"a\u0000b"}','','','',2);
         """)
         report = inspect_source(self.db)
         self.assertEqual(report["tables"]["events"]["escaped_nuls"], 2)
+        self.assertEqual(report["tables"]["steps"]["escaped_nuls"], 1)
+        self.assertEqual(report["tables"]["delivery_plans"]["escaped_nuls"], 1)
 
     def test_wal_snapshot_and_deleted_cursor(self):
         self.change("""

@@ -76,6 +76,34 @@ class QueriesTest(Cluster):
             projected = pg.execute("SELECT orrery_internal.event_json($1)->>'content'", (payload,)).fetchone()
             self.assertEqual(projected, ("a\ufffdb",))
 
+    def test_step_summary_with_binary_output(self):
+        pg = self.connect()
+        with pg.transaction(force_rollback=True):
+            pg.execute("SELECT orrery_internal.begin_write()")
+            pg.execute(r"""
+                INSERT INTO steps(id,agent,prompt,output_schema,workspace,revision,worktree,done_value,
+                    read_only,owned,gate,gate_limit,started,checks,result,status,end_value,reason,ended)
+                VALUES ('s','','','','','','','',false,'','',0,1,'',
+                    '{"summary":"ok","detail":"a\u0000b"}','','','',2)
+            """)
+            self.assertEqual(pg.execute("SELECT summary FROM step_listings WHERE id='s'").fetchone(), ("ok",))
+
+    def test_plan_evidence_link_with_binary_output(self):
+        pg = self.connect()
+        with pg.transaction(force_rollback=True):
+            pg.execute("SELECT orrery_internal.begin_write()")
+            pg.execute(r"""
+                INSERT INTO delivery_plans(contract,revision,version,body)
+                VALUES ('c',1,1,'{"changes":[{"id":"e","target":"test"}],"other":"a\u0000b"}');
+                INSERT INTO delivery_changes(change_id,contract,revision,version,number,colour_index,
+                    authorized_version,authorized_plan) VALUES ('e','c',1,1,1,0,1,1);
+                INSERT INTO epic_requirements(epic,position,id,text,evidence,kind) VALUES ('e',1,'R','','','');
+                INSERT INTO evidence_runs(id,epic,item,revision,phase,source,state,spec,created)
+                VALUES ('run','e','R','','green','captured','ended','{}',1)
+            """)
+            row = pg.execute("SELECT requirement,target FROM delivery_proofs WHERE run='run'").fetchone()
+            self.assertEqual(row, ("R", "test"))
+
     def test_receipt_prompt_and_recovery(self):
         proof, client = self.connect(), self.connect()
 
