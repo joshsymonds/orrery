@@ -233,6 +233,17 @@ func (h *ProofCoordinator) Offer(
 
 // Resume reclaims authorized work and finishes pending deliveries.
 func (h *ProofCoordinator) Resume(ctx context.Context, auth proof.RunAuthority) error {
+	return h.resume(ctx, auth, false)
+}
+
+// ResumeStartup runs alongside the first pass of all open Changes. The merge
+// runner owns new starts so it can reconcile or retire a refused take_main
+// before the sweep launches every outstanding reservation.
+func (h *ProofCoordinator) ResumeStartup(ctx context.Context, auth proof.RunAuthority) error {
+	return h.resume(ctx, auth, auth.Access.Stage.Stage == store.TakeMainKind)
+}
+
+func (h *ProofCoordinator) resume(ctx context.Context, auth proof.RunAuthority, placedOnly bool) error {
 	works, err := h.Services.Ownership.Recoverable(ctx, auth)
 	if err != nil {
 		return fmt.Errorf("resume ownership: %w", err)
@@ -240,7 +251,16 @@ func (h *ProofCoordinator) Resume(ctx context.Context, auth proof.RunAuthority) 
 	errs := make([]error, len(works))
 	var wg sync.WaitGroup
 	for i, work := range works {
-		wg.Go(func() { errs[i] = h.drive(ctx, auth, work.Fence) })
+		wg.Go(func() {
+			if placedOnly && neverStarted(work) {
+				unplaced, readErr := h.noPlacement(ctx, work.Fence)
+				if readErr != nil || unplaced {
+					errs[i] = readErr
+					return
+				}
+			}
+			errs[i] = h.drive(ctx, auth, work.Fence)
+		})
 	}
 	wg.Wait()
 	return errors.Join(errs...)

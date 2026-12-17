@@ -143,15 +143,20 @@ func (driver *runDriver) unstartable(ctx context.Context) (proof.Ownership, bool
 		!slices.Equal(work.Source.Execution.GetMembers(), owner.Members) {
 		return proof.Ownership{}, false, nil
 	}
-	reader, ok := driver.host.Services.Ownership.(proofPlacementReader)
+	unplaced, err := driver.host.noPlacement(ctx, work.Fence)
+	return owner, unplaced, err
+}
+
+func (h *ProofCoordinator) noPlacement(ctx context.Context, fence proof.Fence) (bool, error) {
+	reader, ok := h.Services.Ownership.(proofPlacementReader)
 	if !ok {
-		return proof.Ownership{}, false, nil
+		return false, proof.ErrUnavailable
 	}
-	saved, err := reader.SavedPlacement(ctx, work.Fence)
+	saved, err := reader.SavedPlacement(ctx, fence)
 	if err != nil {
-		return proof.Ownership{}, false, fmt.Errorf("read placement: %w", err)
+		return false, fmt.Errorf("read placement: %w", err)
 	}
-	return owner, reflect.ValueOf(saved).IsZero(), nil
+	return reflect.ValueOf(saved).IsZero(), nil
 }
 
 // neverStarted reports a run that was reserved and never submitted, attempted, completed or observed.

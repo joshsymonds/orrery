@@ -639,7 +639,7 @@ func (p *productionStages) recover(ctx context.Context, logger *slog.Logger) {
 			key := auth.Access.Stage
 			auth.Access = enginehost.ProofRunAccess(p.st, auth.Access.Principal.ID)
 			auth.Access.Stage = key
-			if resumeErr := p.host.proofRuns.Resume(ctx, auth); resumeErr != nil {
+			if resumeErr := p.host.proofRuns.ResumeStartup(ctx, auth); resumeErr != nil {
 				logger.ErrorContext(ctx, "resume proof stage", "stage", key.Key(), "error", resumeErr)
 			}
 		})

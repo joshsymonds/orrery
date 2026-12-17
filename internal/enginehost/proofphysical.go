@@ -181,6 +181,7 @@ type ProofPhysical struct {
 	Store    ProofCheckStore
 	mu       sync.Mutex
 	active   map[string]*physicalCheck
+	cleaning map[proof.Fence]chan struct{}
 }
 
 var _ proof.PhysicalExecutor = (*ProofPhysical)(nil)
@@ -771,6 +772,36 @@ func (e ProofCleanupError) Error() string { return e.Err.Error() }
 
 func (e ProofCleanupError) Unwrap() error { return e.Err }
 
+// claimCleanup serializes startup recovery and the last receiver's detach
+// for the same generation. A waiter rechecks ownership and placement after
+// the previous call, including when that call failed before committing.
+func (p *ProofPhysical) claimCleanup(ctx context.Context, fence proof.Fence) (func(), error) {
+	for {
+		p.mu.Lock()
+		done := p.cleaning[fence]
+		if done == nil {
+			if p.cleaning == nil {
+				p.cleaning = make(map[proof.Fence]chan struct{})
+			}
+			done = make(chan struct{})
+			p.cleaning[fence] = done
+			p.mu.Unlock()
+			return func() {
+				p.mu.Lock()
+				delete(p.cleaning, fence)
+				close(done)
+				p.mu.Unlock()
+			}, nil
+		}
+		p.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for proof cleanup: %w", ctx.Err())
+		}
+	}
+}
+
 // Clean finishes the cleanup of an attempt whose observation is retained. It reads the checkpoint and the capture host
 // without resolving the recipe, so it reruns no discovery, and it never launches or observes the command. An attempt
 // whose launch or observation is still running is refused. A finished cleanup is recorded, and a repeat returns at once.
@@ -781,6 +812,11 @@ func (p *ProofPhysical) Clean(ctx context.Context, auth proof.RunAuthority, work
 	if p.Store == nil || p.Captures == nil || !proofPools(p.Captures.captures.pools) {
 		return proof.ErrUnavailable
 	}
+	release, err := p.claimCleanup(ctx, work.Fence)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if err := p.live(ctx, auth, work); err != nil {
 		return err
 	}

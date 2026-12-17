@@ -523,3 +523,45 @@ func TestTakeMainUnstartableGap(t *testing.T) {
 		})
 	}
 }
+
+func (f *retireFixture) Recoverable(context.Context, proof.RunAuthority) ([]proof.RunWork, error) {
+	return []proof.RunWork{f.work}, nil
+}
+
+// Startup shares recovery with the normal pass of every open Change. The
+// runner owns fresh merge starts and can stop after a confirmed refusal.
+func TestStartupMergeReservations(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		mutate   func(*retireFixture)
+		launches int
+	}{
+		{"unplaced", func(*retireFixture) {}, 0},
+		{"placed", func(f *retireFixture) {
+			f.saved = ProofPlacement{Initial: &v1.ProofRecord_Attempt{AttemptId: "placed"}}
+		}, 1},
+		{"other gate", func(f *retireFixture) { f.auth = retireAuth(TaskGate) }, 1},
+		{"placement unknown", func(f *retireFixture) { f.savedErr = errors.New("cannot read placement") }, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRetireFixture(t, "restart")
+			f.auth = retireAuth(takeMainStage)
+			f.launchErr = proof.ErrUnavailable
+			tc.mutate(f)
+			h := retireHost(f, f, f)
+			err := h.ResumeStartup(t.Context(), f.auth)
+			want := f.savedErr
+			if tc.launches != 0 {
+				want = f.launchErr
+			}
+			if !errors.Is(err, want) || f.launches != tc.launches || len(f.detached) != 0 {
+				t.Fatalf("startup: launches=%d detached=%d err=%v", f.launches, len(f.detached), err)
+			}
+			if tc.name == "unplaced" {
+				if err := h.Resume(t.Context(), f.auth); !errors.Is(err, f.launchErr) || f.launches != 1 {
+					t.Fatalf("runner lost launch: %d err=%v", f.launches, err)
+				}
+			}
+		})
+	}
+}

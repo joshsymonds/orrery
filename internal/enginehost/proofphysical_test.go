@@ -639,3 +639,52 @@ func TestProofCleanupClearFollowsTheCallersCancel(t *testing.T) {
 		}
 	})
 }
+
+// Recovery and retirement can both reach a retained observation. Only one
+// may remove its checkout. The other must see the committed checkpoint.
+func TestProofPhysicalConcurrentCleanup(t *testing.T) {
+	f := newPhysicalFixture(t)
+	w := f.work("overlap")
+	var r physicalResult
+	f.port.judge(t, func() error { r = f.execute(t.Context(), w); return r.err }, 0)
+	if r.err != nil || r.record == nil {
+		t.Fatalf("missing observation: %v", r.err)
+	}
+	w.Attempt = f.saved[w.Fence].Initial
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		var clears atomic.Int32
+		host := &clearHost{Host: f, clear: func(context.Context) error {
+			clears.Add(1)
+			<-release
+			return nil
+		}}
+		f.executor.Captures.hosts = hostexec.Map{"origin": host}
+		done := make(chan error, 2)
+		for range 2 {
+			go func() { done <- f.executor.Clean(t.Context(), f.auth, w) }()
+			synctest.Wait()
+		}
+		cancelCtx, cancel := context.WithCancel(t.Context())
+		cancelled := make(chan error, 1)
+		go func() { cancelled <- f.executor.Clean(cancelCtx, f.auth, w) }()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		close(release)
+		if err := <-cancelled; !errors.Is(err, context.Canceled) {
+			t.Errorf("cancelled waiter: %v", err)
+		}
+		first, second := <-done, <-done
+		if first != nil || second != nil || clears.Load() != 1 || !host.removed || !f.saved[w.Fence].Cleaned {
+			t.Fatalf(
+				"concurrent cleanup: %v, %v, clears=%d, removed=%v, recorded=%v",
+				first,
+				second,
+				clears.Load(),
+				host.removed,
+				f.saved[w.Fence].Cleaned,
+			)
+		}
+	})
+}
