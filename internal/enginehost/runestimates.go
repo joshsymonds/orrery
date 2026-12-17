@@ -116,6 +116,9 @@ func (r estimateReader) read(
 	scope SignalScope,
 	query *v1.RunEstimatesRequest,
 ) (*v1.RunEstimatesResponse, error) {
+	if commandWindowRequested(query) {
+		return commandWindow(ctx, r.store, scope, query)
+	}
 	const defaultRows, maxRows = 8, 50
 	filter, err := estimateFilter(scope, query)
 	if err != nil {

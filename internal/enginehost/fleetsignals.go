@@ -144,6 +144,9 @@ func (r *MachineReads) SignalAccess(st *store.Store) SignalAccess {
 			return reader.signalMetrics(ctx, scope, q)
 		},
 		Estimates: func(ctx context.Context, scope SignalScope, query *v1.RunEstimatesRequest) (*v1.RunEstimatesResponse, error) {
+			if commandWindowRequested(query) {
+				return commandWindow(ctx, st, scope, query)
+			}
 			// Board links and fleet-wide reads share the board generation. Explicit
 			// requester and comparison pages use the completed-attempt index.
 			if query.Scope == "" && (scope.Fleet || query.Request != "" || query.Grant != "") {

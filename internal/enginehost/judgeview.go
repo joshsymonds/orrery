@@ -212,7 +212,7 @@ func feedbackText(feedback *fleetv1.FleetFeedback) string {
 			dimensions(feedback.Actual), dimensions(feedback.SignedError))
 	}
 	return fmt.Sprintf(
-		"attempt %s %s actual peaks %s signed error %s destination peak pressure %s",
+		"attempt %s %s actual (average cores, peak memory) %s signed error %s destination peak PSI some avg10 %s",
 		JudgeText(feedback.AttemptId, judgeIDBytes),
 		feedback.Outcome,
 		dimensions(feedback.Actual),

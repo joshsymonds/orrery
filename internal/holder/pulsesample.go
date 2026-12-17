@@ -715,16 +715,28 @@ func (w *executionWindow) add(signal *fleetv1.FleetPulse) {
 	readings.Scope.Source = scope.Source
 	readings.Scope.Observed, readings.Scope.Received = scope.Observed, scope.Received
 	readings.Scope.BootId, readings.Scope.Machine = scope.BootId, scope.Machine
-	readings.Scope.Missing = maps.Clone(scope.Missing)
-	for _, metric := range scope.Reset_ {
-		if !slices.Contains(readings.Scope.Reset_, metric) {
-			readings.Scope.Reset_ = append(readings.Scope.Reset_, metric)
-		}
+	if scope.Source == runinfo.Direct && signal.Progress != nil {
+		peak(&readings.SampledTreePssBytes, signal.GetProgress().MemoryBytes)
 	}
+	mergeGaps(readings.Scope, scope)
 	pressureMax(&readings.Scope.Cpu, scope.Cpu)
 	pressureMax(&readings.Scope.Memory, scope.Memory)
 	pressureMax(&readings.Scope.Io, scope.Io)
 	w.addDevices(scope.Devices)
+}
+
+func mergeGaps(dest, scope *fleetv1.FleetSample) {
+	if len(scope.Missing) > 0 {
+		if dest.Missing == nil {
+			dest.Missing = make(map[string]string)
+		}
+		maps.Copy(dest.Missing, scope.Missing)
+	}
+	for _, metric := range scope.Reset_ {
+		if !slices.Contains(dest.Reset_, metric) {
+			dest.Reset_ = append(dest.Reset_, metric)
+		}
+	}
 }
 
 func (w *executionWindow) addDevices(devices []*fleetv1.FleetDeviceUsage) {
@@ -778,7 +790,8 @@ func (w *executionWindow) finish(start, end time.Time, state *os.ProcessState) *
 	if state != nil {
 		peak(&readings.CpuUsec, proto.Int64((state.UserTime() + state.SystemTime()).Microseconds()))
 		if usage, ok := state.SysUsage().(*syscall.Rusage); ok && usage.Maxrss > 0 {
-			peak(&readings.Actual.RamBytes, proto.Int64(usage.Maxrss*bytesPerKiB))
+			readings.WaitMaxRssBytes = proto.Int64(usage.Maxrss * bytesPerKiB)
+			peak(&readings.Actual.RamBytes, readings.WaitMaxRssBytes)
 		}
 	}
 	readings.Progress.CpuUsec, readings.Progress.WallUsec = readings.CpuUsec, readings.WallUsec
@@ -799,6 +812,7 @@ func (w *executionWindow) complete(final *fleetv1.FleetReadings) {
 		pressureMax(&final.Scope.Cpu, readings.Scope.Cpu)
 		pressureMax(&final.Scope.Memory, readings.Scope.Memory)
 		pressureMax(&final.Scope.Io, readings.Scope.Io)
+		mergeGaps(final.Scope, readings.Scope)
 		readings.Scope = final.Scope
 	}
 	if a := final.Actual; a != nil {
@@ -809,6 +823,9 @@ func (w *executionWindow) complete(final *fleetv1.FleetReadings) {
 	}
 	peak(&readings.CpuUsec, final.CpuUsec)
 	peak(&readings.WallUsec, final.WallUsec)
+	readings.WaitMaxRssBytes = final.WaitMaxRssBytes
+	peak(&readings.SampledTreePssBytes, final.SampledTreePssBytes)
+	readings.ScopeBlockIo, readings.ScopeMemoryPeakBytes = final.ScopeBlockIo, final.ScopeMemoryPeakBytes
 	readings.Machine, readings.DestinationMax = final.Machine, final.DestinationMax
 	readings.ExecutionStart, readings.ExecutionEnd = final.ExecutionStart, final.ExecutionEnd
 	readings.DeviceIds, readings.GpuUtilization = final.DeviceIds, final.GpuUtilization

@@ -143,7 +143,7 @@ func TestCommandJoinSubscribers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if id == first && (r.Msg.GetState() != commandStopped || r.Msg.GetStdout() != "") {
+		if id == first && (r.Msg.GetState() != commandStopped || r.Msg.GetStdout() != "" || r.Msg.Accounting != nil) {
 			t.Fatal(r.Msg)
 		}
 		if id == second && (r.Msg.GetExit() != 7 || r.Msg.GetStdout() != "hi") {

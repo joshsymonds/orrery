@@ -162,6 +162,10 @@ func openHolder(cfg Config, lock *os.File) (*holder, error) {
 	}
 	// The scope's kills are counted from here, so only the kills of this child's run are reported.
 	killsBefore, _ := cfg.memory.kills()
+	var blocks scopeSnapshot
+	if cfg.Child.GateLimit > 0 && cfg.source != runinfo.Forwarded {
+		blocks = cfg.memory.blockSnapshot()
+	}
 	child, err := StartChild(cfg.Child, spool)
 	if err == nil {
 		err = recordChild(cfg.Dir, child)
@@ -178,6 +182,7 @@ func openHolder(cfg Config, lock *os.File) (*holder, error) {
 		spool:        spool,
 		child:        child,
 		killsBefore:  killsBefore,
+		blocks:       blocks,
 		ended:        make(chan struct{}),
 		conns:        make(map[*conn]struct{}),
 		stoppers:     make(map[*conn]struct{}),
@@ -201,6 +206,7 @@ type holder struct {
 	selfReported bool
 	// killsBefore is the scope's oom_kill count before the child started.
 	killsBefore int
+	blocks      scopeSnapshot
 
 	// serving counts the accept loop and every connection goroutine.
 	serving sync.WaitGroup
@@ -988,6 +994,7 @@ func (h *holder) executionExit(exit Exit) Exit {
 		tracker.flushDevices()
 		readings := tracker.window.finish(start, end, state)
 		readings.Scope.Source = runinfo.Direct
+		h.blocks.finish(h.cfg.memory, readings)
 		if scope, ok := h.cfg.memory.dir(); ok {
 			if held, known := readHeldUsec(filepath.Join(scope, "cpu.pressure")); known {
 				readings.Progress.HeldUsec = &held

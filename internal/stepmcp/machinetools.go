@@ -65,13 +65,16 @@ type wardenBoardArgs struct {
 }
 
 type runEstimatesArgs struct {
+	FromMs      *int64         `json:"fromMs,omitempty"      jsonschema:"Command window start in Unix milliseconds, inclusive"`
+	ToMs        *int64         `json:"toMs,omitempty"        jsonschema:"Command window end in Unix milliseconds, exclusive"`
+	Machine     string         `json:"machine,omitempty"     jsonschema:"Optional machine for a command window"`
 	Page        signalPageArgs `json:"page,omitempty"`
 	Request     string         `json:"request,omitempty"     jsonschema:"request id"`
 	Grant       string         `json:"grant,omitempty"       jsonschema:"grant id"`
 	Project     string         `json:"project,omitempty"     jsonschema:"authorized project filter"`
 	Workload    string         `json:"workload,omitempty"    jsonschema:"workload identity"`
 	Environment string         `json:"environment,omitempty" jsonschema:"environment identity"`
-	Scope       string         `json:"scope,omitempty"       jsonschema:"self or project; does not confer access"`
+	Scope       string         `json:"scope,omitempty"       jsonschema:"self or project for history, self or authorized fleet for command windows"`
 }
 
 // machineTools returns the machine tools, each calling machines. A nil machines answers each call with a tool error.
@@ -107,7 +110,7 @@ func machineTools(machines enginev1connect.MachinesClient) ([]Tool, error) {
 		{
 			Name:        "run_estimates",
 			Step:        true,
-			Description: "Page authorized attempts, submitted estimates, sizing sources, measured costs and signed actual-minus-submitted errors.",
+			Description: "Page authorized estimates and actuals. With fromMs and toMs, summarize whole command attempts and top CPU consumers once per physical attempt.",
 			InputSchema: estimates,
 			Handler:     signalHandler(machines, enginev1connect.MachinesClient.RunEstimates),
 		},

@@ -1491,7 +1491,7 @@ type CommandRun struct {
 	CpuUsec *int64 `protobuf:"varint,11,opt,name=cpu_usec,json=cpuUsec,proto3,oneof" json:"cpu_usec,omitempty"`
 	// The cores the run kept busy; absent when not measured.
 	Cores *float64 `protobuf:"fixed64,12,opt,name=cores,proto3,oneof" json:"cores,omitempty"`
-	// How long the run held its grant, in microseconds; absent when not measured.
+	// Scope CPU full pressure in microseconds, absent when not measured.
 	HeldUsec *int64 `protobuf:"varint,13,opt,name=held_usec,json=heldUsec,proto3,oneof" json:"held_usec,omitempty"`
 	// The peak memory the run used, in bytes; absent when not measured.
 	PeakBytes *int64 `protobuf:"varint,14,opt,name=peak_bytes,json=peakBytes,proto3,oneof" json:"peak_bytes,omitempty"`
@@ -2371,6 +2371,9 @@ type RunEstimatesRequest struct {
 	Environment string                 `protobuf:"bytes,6,opt,name=environment,proto3" json:"environment,omitempty"`
 	// Filter only: self or comparable project work. Never grants project access.
 	Scope         string `protobuf:"bytes,7,opt,name=scope,proto3" json:"scope,omitempty"`
+	FromMs        *int64 `protobuf:"varint,8,opt,name=from_ms,json=fromMs,proto3,oneof" json:"from_ms,omitempty"`
+	ToMs          *int64 `protobuf:"varint,9,opt,name=to_ms,json=toMs,proto3,oneof" json:"to_ms,omitempty"`
+	Machine       string `protobuf:"bytes,10,opt,name=machine,proto3" json:"machine,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2454,10 +2457,32 @@ func (x *RunEstimatesRequest) GetScope() string {
 	return ""
 }
 
+func (x *RunEstimatesRequest) GetFromMs() int64 {
+	if x != nil && x.FromMs != nil {
+		return *x.FromMs
+	}
+	return 0
+}
+
+func (x *RunEstimatesRequest) GetToMs() int64 {
+	if x != nil && x.ToMs != nil {
+		return *x.ToMs
+	}
+	return 0
+}
+
+func (x *RunEstimatesRequest) GetMachine() string {
+	if x != nil {
+		return x.Machine
+	}
+	return ""
+}
+
 type RunEstimatesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Page          *SignalPageResult      `protobuf:"bytes,1,opt,name=page,proto3" json:"page,omitempty"`
 	Attempts      []*v1.FleetFeedback    `protobuf:"bytes,2,rep,name=attempts,proto3" json:"attempts,omitempty"`
+	Window        *CommandWindow         `protobuf:"bytes,3,opt,name=window,proto3" json:"window,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2504,6 +2529,230 @@ func (x *RunEstimatesResponse) GetAttempts() []*v1.FleetFeedback {
 		return x.Attempts
 	}
 	return nil
+}
+
+func (x *RunEstimatesResponse) GetWindow() *CommandWindow {
+	if x != nil {
+		return x.Window
+	}
+	return nil
+}
+
+// Whole physical attempts only. Counts expose gaps in the totals.
+type CommandWindow struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	FromMs         int64                  `protobuf:"varint,1,opt,name=from_ms,json=fromMs,proto3" json:"from_ms,omitempty"`
+	ToMs           int64                  `protobuf:"varint,2,opt,name=to_ms,json=toMs,proto3" json:"to_ms,omitempty"`
+	Machine        string                 `protobuf:"bytes,3,opt,name=machine,proto3" json:"machine,omitempty"`
+	Included       int64                  `protobuf:"varint,4,opt,name=included,proto3" json:"included,omitempty"`
+	Open           int64                  `protobuf:"varint,5,opt,name=open,proto3" json:"open,omitempty"`
+	Crossing       int64                  `protobuf:"varint,6,opt,name=crossing,proto3" json:"crossing,omitempty"`
+	UnknownMachine int64                  `protobuf:"varint,7,opt,name=unknown_machine,json=unknownMachine,proto3" json:"unknown_machine,omitempty"`
+	CpuMeasured    int64                  `protobuf:"varint,8,opt,name=cpu_measured,json=cpuMeasured,proto3" json:"cpu_measured,omitempty"`
+	CpuUsec        *int64                 `protobuf:"varint,9,opt,name=cpu_usec,json=cpuUsec,proto3,oneof" json:"cpu_usec,omitempty"`
+	WallMeasured   int64                  `protobuf:"varint,10,opt,name=wall_measured,json=wallMeasured,proto3" json:"wall_measured,omitempty"`
+	WallUsec       *int64                 `protobuf:"varint,11,opt,name=wall_usec,json=wallUsec,proto3,oneof" json:"wall_usec,omitempty"`
+	TopCpu         []*CommandConsumer     `protobuf:"bytes,12,rep,name=top_cpu,json=topCpu,proto3" json:"top_cpu,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *CommandWindow) Reset() {
+	*x = CommandWindow{}
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CommandWindow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CommandWindow) ProtoMessage() {}
+
+func (x *CommandWindow) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CommandWindow.ProtoReflect.Descriptor instead.
+func (*CommandWindow) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_machine_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *CommandWindow) GetFromMs() int64 {
+	if x != nil {
+		return x.FromMs
+	}
+	return 0
+}
+
+func (x *CommandWindow) GetToMs() int64 {
+	if x != nil {
+		return x.ToMs
+	}
+	return 0
+}
+
+func (x *CommandWindow) GetMachine() string {
+	if x != nil {
+		return x.Machine
+	}
+	return ""
+}
+
+func (x *CommandWindow) GetIncluded() int64 {
+	if x != nil {
+		return x.Included
+	}
+	return 0
+}
+
+func (x *CommandWindow) GetOpen() int64 {
+	if x != nil {
+		return x.Open
+	}
+	return 0
+}
+
+func (x *CommandWindow) GetCrossing() int64 {
+	if x != nil {
+		return x.Crossing
+	}
+	return 0
+}
+
+func (x *CommandWindow) GetUnknownMachine() int64 {
+	if x != nil {
+		return x.UnknownMachine
+	}
+	return 0
+}
+
+func (x *CommandWindow) GetCpuMeasured() int64 {
+	if x != nil {
+		return x.CpuMeasured
+	}
+	return 0
+}
+
+func (x *CommandWindow) GetCpuUsec() int64 {
+	if x != nil && x.CpuUsec != nil {
+		return *x.CpuUsec
+	}
+	return 0
+}
+
+func (x *CommandWindow) GetWallMeasured() int64 {
+	if x != nil {
+		return x.WallMeasured
+	}
+	return 0
+}
+
+func (x *CommandWindow) GetWallUsec() int64 {
+	if x != nil && x.WallUsec != nil {
+		return *x.WallUsec
+	}
+	return 0
+}
+
+func (x *CommandWindow) GetTopCpu() []*CommandConsumer {
+	if x != nil {
+		return x.TopCpu
+	}
+	return nil
+}
+
+type CommandConsumer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AttemptId     string                 `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	CpuUsec       int64                  `protobuf:"varint,2,opt,name=cpu_usec,json=cpuUsec,proto3" json:"cpu_usec,omitempty"`
+	RamBytes      *int64                 `protobuf:"varint,3,opt,name=ram_bytes,json=ramBytes,proto3,oneof" json:"ram_bytes,omitempty"`
+	Machine       string                 `protobuf:"bytes,4,opt,name=machine,proto3" json:"machine,omitempty"`
+	Outcome       v1.FleetOutcome        `protobuf:"varint,5,opt,name=outcome,proto3,enum=orrery.fleet.v1.FleetOutcome" json:"outcome,omitempty"`
+	Subscriptions int64                  `protobuf:"varint,6,opt,name=subscriptions,proto3" json:"subscriptions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CommandConsumer) Reset() {
+	*x = CommandConsumer{}
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CommandConsumer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CommandConsumer) ProtoMessage() {}
+
+func (x *CommandConsumer) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CommandConsumer.ProtoReflect.Descriptor instead.
+func (*CommandConsumer) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_machine_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *CommandConsumer) GetAttemptId() string {
+	if x != nil {
+		return x.AttemptId
+	}
+	return ""
+}
+
+func (x *CommandConsumer) GetCpuUsec() int64 {
+	if x != nil {
+		return x.CpuUsec
+	}
+	return 0
+}
+
+func (x *CommandConsumer) GetRamBytes() int64 {
+	if x != nil && x.RamBytes != nil {
+		return *x.RamBytes
+	}
+	return 0
+}
+
+func (x *CommandConsumer) GetMachine() string {
+	if x != nil {
+		return x.Machine
+	}
+	return ""
+}
+
+func (x *CommandConsumer) GetOutcome() v1.FleetOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return v1.FleetOutcome(0)
+}
+
+func (x *CommandConsumer) GetSubscriptions() int64 {
+	if x != nil {
+		return x.Subscriptions
+	}
+	return 0
 }
 
 var File_orrery_engine_v1_machine_proto protoreflect.FileDescriptor
@@ -2755,7 +3004,7 @@ const file_orrery_engine_v1_machine_proto_rawDesc = "" +
 	"\bcost_usd\x18\x0f \x01(\x01H\x00R\acostUsd\x88\x01\x01\x12 \n" +
 	"\fnext_look_ms\x18\x10 \x01(\x03R\n" +
 	"nextLookMsB\v\n" +
-	"\t_cost_usd\"\xe5\x01\n" +
+	"\t_cost_usd\"\xcd\x02\n" +
 	"\x13RunEstimatesRequest\x120\n" +
 	"\x04page\x18\x01 \x01(\v2\x1c.orrery.engine.v1.SignalPageR\x04page\x12\x18\n" +
 	"\arequest\x18\x02 \x01(\tR\arequest\x12\x14\n" +
@@ -2763,10 +3012,45 @@ const file_orrery_engine_v1_machine_proto_rawDesc = "" +
 	"\aproject\x18\x04 \x01(\tR\aproject\x12\x1a\n" +
 	"\bworkload\x18\x05 \x01(\tR\bworkload\x12 \n" +
 	"\venvironment\x18\x06 \x01(\tR\venvironment\x12\x14\n" +
-	"\x05scope\x18\a \x01(\tR\x05scope\"\x8a\x01\n" +
+	"\x05scope\x18\a \x01(\tR\x05scope\x12\x1c\n" +
+	"\afrom_ms\x18\b \x01(\x03H\x00R\x06fromMs\x88\x01\x01\x12\x18\n" +
+	"\x05to_ms\x18\t \x01(\x03H\x01R\x04toMs\x88\x01\x01\x12\x18\n" +
+	"\amachine\x18\n" +
+	" \x01(\tR\amachineB\n" +
+	"\n" +
+	"\b_from_msB\b\n" +
+	"\x06_to_ms\"\xc3\x01\n" +
 	"\x14RunEstimatesResponse\x126\n" +
 	"\x04page\x18\x01 \x01(\v2\".orrery.engine.v1.SignalPageResultR\x04page\x12:\n" +
-	"\battempts\x18\x02 \x03(\v2\x1e.orrery.fleet.v1.FleetFeedbackR\battempts2\xe8\x03\n" +
+	"\battempts\x18\x02 \x03(\v2\x1e.orrery.fleet.v1.FleetFeedbackR\battempts\x127\n" +
+	"\x06window\x18\x03 \x01(\v2\x1f.orrery.engine.v1.CommandWindowR\x06window\"\xad\x03\n" +
+	"\rCommandWindow\x12\x17\n" +
+	"\afrom_ms\x18\x01 \x01(\x03R\x06fromMs\x12\x13\n" +
+	"\x05to_ms\x18\x02 \x01(\x03R\x04toMs\x12\x18\n" +
+	"\amachine\x18\x03 \x01(\tR\amachine\x12\x1a\n" +
+	"\bincluded\x18\x04 \x01(\x03R\bincluded\x12\x12\n" +
+	"\x04open\x18\x05 \x01(\x03R\x04open\x12\x1a\n" +
+	"\bcrossing\x18\x06 \x01(\x03R\bcrossing\x12'\n" +
+	"\x0funknown_machine\x18\a \x01(\x03R\x0eunknownMachine\x12!\n" +
+	"\fcpu_measured\x18\b \x01(\x03R\vcpuMeasured\x12\x1e\n" +
+	"\bcpu_usec\x18\t \x01(\x03H\x00R\acpuUsec\x88\x01\x01\x12#\n" +
+	"\rwall_measured\x18\n" +
+	" \x01(\x03R\fwallMeasured\x12 \n" +
+	"\twall_usec\x18\v \x01(\x03H\x01R\bwallUsec\x88\x01\x01\x12:\n" +
+	"\atop_cpu\x18\f \x03(\v2!.orrery.engine.v1.CommandConsumerR\x06topCpuB\v\n" +
+	"\t_cpu_usecB\f\n" +
+	"\n" +
+	"_wall_usec\"\xf4\x01\n" +
+	"\x0fCommandConsumer\x12\x1d\n" +
+	"\n" +
+	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x19\n" +
+	"\bcpu_usec\x18\x02 \x01(\x03R\acpuUsec\x12 \n" +
+	"\tram_bytes\x18\x03 \x01(\x03H\x00R\bramBytes\x88\x01\x01\x12\x18\n" +
+	"\amachine\x18\x04 \x01(\tR\amachine\x127\n" +
+	"\aoutcome\x18\x05 \x01(\x0e2\x1d.orrery.fleet.v1.FleetOutcomeR\aoutcome\x12$\n" +
+	"\rsubscriptions\x18\x06 \x01(\x03R\rsubscriptionsB\f\n" +
+	"\n" +
+	"_ram_bytes2\xe8\x03\n" +
 	"\bMachines\x12Z\n" +
 	"\vWardenBoard\x12$.orrery.engine.v1.WardenBoardRequest\x1a%.orrery.engine.v1.WardenBoardResponse\x12]\n" +
 	"\fRunEstimates\x12%.orrery.engine.v1.RunEstimatesRequest\x1a&.orrery.engine.v1.RunEstimatesResponse\x12W\n" +
@@ -2788,7 +3072,7 @@ func file_orrery_engine_v1_machine_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_machine_proto_rawDescData
 }
 
-var file_orrery_engine_v1_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_orrery_engine_v1_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_orrery_engine_v1_machine_proto_goTypes = []any{
 	(*MachineNowRequest)(nil),      // 0: orrery.engine.v1.MachineNowRequest
 	(*MachineNowResponse)(nil),     // 1: orrery.engine.v1.MachineNowResponse
@@ -2814,12 +3098,15 @@ var file_orrery_engine_v1_machine_proto_goTypes = []any{
 	(*WardenEntry)(nil),            // 21: orrery.engine.v1.WardenEntry
 	(*RunEstimatesRequest)(nil),    // 22: orrery.engine.v1.RunEstimatesRequest
 	(*RunEstimatesResponse)(nil),   // 23: orrery.engine.v1.RunEstimatesResponse
-	nil,                            // 24: orrery.engine.v1.WardenBoardResponse.CountsEntry
-	(*v1.FleetSample)(nil),         // 25: orrery.fleet.v1.FleetSample
-	(*v1.FleetPulse)(nil),          // 26: orrery.fleet.v1.FleetPulse
-	(*v1.FleetFeedback)(nil),       // 27: orrery.fleet.v1.FleetFeedback
-	(*v1.FleetEvidence)(nil),       // 28: orrery.fleet.v1.FleetEvidence
-	(*v1.FleetDimensions)(nil),     // 29: orrery.fleet.v1.FleetDimensions
+	(*CommandWindow)(nil),          // 24: orrery.engine.v1.CommandWindow
+	(*CommandConsumer)(nil),        // 25: orrery.engine.v1.CommandConsumer
+	nil,                            // 26: orrery.engine.v1.WardenBoardResponse.CountsEntry
+	(*v1.FleetSample)(nil),         // 27: orrery.fleet.v1.FleetSample
+	(*v1.FleetPulse)(nil),          // 28: orrery.fleet.v1.FleetPulse
+	(*v1.FleetFeedback)(nil),       // 29: orrery.fleet.v1.FleetFeedback
+	(*v1.FleetEvidence)(nil),       // 30: orrery.fleet.v1.FleetEvidence
+	(*v1.FleetDimensions)(nil),     // 31: orrery.fleet.v1.FleetDimensions
+	(v1.FleetOutcome)(0),           // 32: orrery.fleet.v1.FleetOutcome
 }
 var file_orrery_engine_v1_machine_proto_depIdxs = []int32{
 	16, // 0: orrery.engine.v1.MachineNowRequest.page:type_name -> orrery.engine.v1.SignalPage
@@ -2828,10 +3115,10 @@ var file_orrery_engine_v1_machine_proto_depIdxs = []int32{
 	4,  // 3: orrery.engine.v1.MachineNowResponse.runs:type_name -> orrery.engine.v1.MachineRun
 	17, // 4: orrery.engine.v1.MachineNowResponse.page:type_name -> orrery.engine.v1.SignalPageResult
 	18, // 5: orrery.engine.v1.MachineNowResponse.details:type_name -> orrery.engine.v1.SignalDetail
-	25, // 6: orrery.engine.v1.MachineReadings.sample:type_name -> orrery.fleet.v1.FleetSample
+	27, // 6: orrery.engine.v1.MachineReadings.sample:type_name -> orrery.fleet.v1.FleetSample
 	5,  // 7: orrery.engine.v1.MachineRun.pulse:type_name -> orrery.engine.v1.RunPulse
 	6,  // 8: orrery.engine.v1.RunPulse.processes:type_name -> orrery.engine.v1.PulseProcess
-	26, // 9: orrery.engine.v1.RunPulse.signal:type_name -> orrery.fleet.v1.FleetPulse
+	28, // 9: orrery.engine.v1.RunPulse.signal:type_name -> orrery.fleet.v1.FleetPulse
 	16, // 10: orrery.engine.v1.MachineHistoryRequest.page:type_name -> orrery.engine.v1.SignalPage
 	9,  // 11: orrery.engine.v1.MachineHistoryResponse.rows:type_name -> orrery.engine.v1.HistoryRow
 	11, // 12: orrery.engine.v1.MachineHistoryResponse.run_loads:type_name -> orrery.engine.v1.RunLoad
@@ -2840,44 +3127,47 @@ var file_orrery_engine_v1_machine_proto_depIdxs = []int32{
 	10, // 15: orrery.engine.v1.HistoryRow.busy_cpus:type_name -> orrery.engine.v1.Spread
 	10, // 16: orrery.engine.v1.HistoryRow.mem_used_bytes:type_name -> orrery.engine.v1.Spread
 	10, // 17: orrery.engine.v1.HistoryRow.gate_cpu_cores:type_name -> orrery.engine.v1.Spread
-	25, // 18: orrery.engine.v1.HistoryRow.samples_detail:type_name -> orrery.fleet.v1.FleetSample
+	27, // 18: orrery.engine.v1.HistoryRow.samples_detail:type_name -> orrery.fleet.v1.FleetSample
 	16, // 19: orrery.engine.v1.CommandMetricsRequest.page:type_name -> orrery.engine.v1.SignalPage
 	14, // 20: orrery.engine.v1.CommandMetricsResponse.runs:type_name -> orrery.engine.v1.CommandRun
 	15, // 21: orrery.engine.v1.CommandMetricsResponse.rulings:type_name -> orrery.engine.v1.RunRulingRecord
 	17, // 22: orrery.engine.v1.CommandMetricsResponse.page:type_name -> orrery.engine.v1.SignalPageResult
 	18, // 23: orrery.engine.v1.CommandMetricsResponse.details:type_name -> orrery.engine.v1.SignalDetail
 	15, // 24: orrery.engine.v1.CommandRun.last_ruling:type_name -> orrery.engine.v1.RunRulingRecord
-	27, // 25: orrery.engine.v1.CommandRun.feedback:type_name -> orrery.fleet.v1.FleetFeedback
-	28, // 26: orrery.engine.v1.SignalDetail.dump:type_name -> orrery.fleet.v1.FleetEvidence
+	29, // 25: orrery.engine.v1.CommandRun.feedback:type_name -> orrery.fleet.v1.FleetFeedback
+	30, // 26: orrery.engine.v1.SignalDetail.dump:type_name -> orrery.fleet.v1.FleetEvidence
 	15, // 27: orrery.engine.v1.SignalDetail.ruling:type_name -> orrery.engine.v1.RunRulingRecord
 	16, // 28: orrery.engine.v1.WardenBoardRequest.page:type_name -> orrery.engine.v1.SignalPage
 	17, // 29: orrery.engine.v1.WardenBoardResponse.page:type_name -> orrery.engine.v1.SignalPageResult
 	21, // 30: orrery.engine.v1.WardenBoardResponse.entries:type_name -> orrery.engine.v1.WardenEntry
 	18, // 31: orrery.engine.v1.WardenBoardResponse.details:type_name -> orrery.engine.v1.SignalDetail
-	24, // 32: orrery.engine.v1.WardenBoardResponse.counts:type_name -> orrery.engine.v1.WardenBoardResponse.CountsEntry
-	25, // 33: orrery.engine.v1.WardenEntry.sample:type_name -> orrery.fleet.v1.FleetSample
-	29, // 34: orrery.engine.v1.WardenEntry.available:type_name -> orrery.fleet.v1.FleetDimensions
-	29, // 35: orrery.engine.v1.WardenEntry.minimum:type_name -> orrery.fleet.v1.FleetDimensions
-	27, // 36: orrery.engine.v1.WardenEntry.feedback:type_name -> orrery.fleet.v1.FleetFeedback
+	26, // 32: orrery.engine.v1.WardenBoardResponse.counts:type_name -> orrery.engine.v1.WardenBoardResponse.CountsEntry
+	27, // 33: orrery.engine.v1.WardenEntry.sample:type_name -> orrery.fleet.v1.FleetSample
+	31, // 34: orrery.engine.v1.WardenEntry.available:type_name -> orrery.fleet.v1.FleetDimensions
+	31, // 35: orrery.engine.v1.WardenEntry.minimum:type_name -> orrery.fleet.v1.FleetDimensions
+	29, // 36: orrery.engine.v1.WardenEntry.feedback:type_name -> orrery.fleet.v1.FleetFeedback
 	5,  // 37: orrery.engine.v1.WardenEntry.pulse:type_name -> orrery.engine.v1.RunPulse
 	16, // 38: orrery.engine.v1.RunEstimatesRequest.page:type_name -> orrery.engine.v1.SignalPage
 	17, // 39: orrery.engine.v1.RunEstimatesResponse.page:type_name -> orrery.engine.v1.SignalPageResult
-	27, // 40: orrery.engine.v1.RunEstimatesResponse.attempts:type_name -> orrery.fleet.v1.FleetFeedback
-	19, // 41: orrery.engine.v1.Machines.WardenBoard:input_type -> orrery.engine.v1.WardenBoardRequest
-	22, // 42: orrery.engine.v1.Machines.RunEstimates:input_type -> orrery.engine.v1.RunEstimatesRequest
-	0,  // 43: orrery.engine.v1.Machines.MachineNow:input_type -> orrery.engine.v1.MachineNowRequest
-	7,  // 44: orrery.engine.v1.Machines.MachineHistory:input_type -> orrery.engine.v1.MachineHistoryRequest
-	12, // 45: orrery.engine.v1.Machines.CommandMetrics:input_type -> orrery.engine.v1.CommandMetricsRequest
-	20, // 46: orrery.engine.v1.Machines.WardenBoard:output_type -> orrery.engine.v1.WardenBoardResponse
-	23, // 47: orrery.engine.v1.Machines.RunEstimates:output_type -> orrery.engine.v1.RunEstimatesResponse
-	1,  // 48: orrery.engine.v1.Machines.MachineNow:output_type -> orrery.engine.v1.MachineNowResponse
-	8,  // 49: orrery.engine.v1.Machines.MachineHistory:output_type -> orrery.engine.v1.MachineHistoryResponse
-	13, // 50: orrery.engine.v1.Machines.CommandMetrics:output_type -> orrery.engine.v1.CommandMetricsResponse
-	46, // [46:51] is the sub-list for method output_type
-	41, // [41:46] is the sub-list for method input_type
-	41, // [41:41] is the sub-list for extension type_name
-	41, // [41:41] is the sub-list for extension extendee
-	0,  // [0:41] is the sub-list for field type_name
+	29, // 40: orrery.engine.v1.RunEstimatesResponse.attempts:type_name -> orrery.fleet.v1.FleetFeedback
+	24, // 41: orrery.engine.v1.RunEstimatesResponse.window:type_name -> orrery.engine.v1.CommandWindow
+	25, // 42: orrery.engine.v1.CommandWindow.top_cpu:type_name -> orrery.engine.v1.CommandConsumer
+	32, // 43: orrery.engine.v1.CommandConsumer.outcome:type_name -> orrery.fleet.v1.FleetOutcome
+	19, // 44: orrery.engine.v1.Machines.WardenBoard:input_type -> orrery.engine.v1.WardenBoardRequest
+	22, // 45: orrery.engine.v1.Machines.RunEstimates:input_type -> orrery.engine.v1.RunEstimatesRequest
+	0,  // 46: orrery.engine.v1.Machines.MachineNow:input_type -> orrery.engine.v1.MachineNowRequest
+	7,  // 47: orrery.engine.v1.Machines.MachineHistory:input_type -> orrery.engine.v1.MachineHistoryRequest
+	12, // 48: orrery.engine.v1.Machines.CommandMetrics:input_type -> orrery.engine.v1.CommandMetricsRequest
+	20, // 49: orrery.engine.v1.Machines.WardenBoard:output_type -> orrery.engine.v1.WardenBoardResponse
+	23, // 50: orrery.engine.v1.Machines.RunEstimates:output_type -> orrery.engine.v1.RunEstimatesResponse
+	1,  // 51: orrery.engine.v1.Machines.MachineNow:output_type -> orrery.engine.v1.MachineNowResponse
+	8,  // 52: orrery.engine.v1.Machines.MachineHistory:output_type -> orrery.engine.v1.MachineHistoryResponse
+	13, // 53: orrery.engine.v1.Machines.CommandMetrics:output_type -> orrery.engine.v1.CommandMetricsResponse
+	49, // [49:54] is the sub-list for method output_type
+	44, // [44:49] is the sub-list for method input_type
+	44, // [44:44] is the sub-list for extension type_name
+	44, // [44:44] is the sub-list for extension extendee
+	0,  // [0:44] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_machine_proto_init() }
@@ -2888,13 +3178,16 @@ func file_orrery_engine_v1_machine_proto_init() {
 	file_orrery_engine_v1_machine_proto_msgTypes[11].OneofWrappers = []any{}
 	file_orrery_engine_v1_machine_proto_msgTypes[14].OneofWrappers = []any{}
 	file_orrery_engine_v1_machine_proto_msgTypes[21].OneofWrappers = []any{}
+	file_orrery_engine_v1_machine_proto_msgTypes[22].OneofWrappers = []any{}
+	file_orrery_engine_v1_machine_proto_msgTypes[24].OneofWrappers = []any{}
+	file_orrery_engine_v1_machine_proto_msgTypes[25].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_machine_proto_rawDesc), len(file_orrery_engine_v1_machine_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   25,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -62,7 +62,7 @@ func commandTools(client enginev1connect.CommandsClient) ([]Tool, error) {
 			Name:        "command_result",
 			Step:        true,
 			InputSchema: result,
-			Description: "Read your command's status and retained output after command_end or command_wait. Returns immediately. Do not poll.",
+			Description: "Read your command's status, retained output and physical attempt accounting after command_end or command_wait. Returns immediately. Do not poll.",
 			Handler:     readCommand(client, false),
 		},
 	}, nil
