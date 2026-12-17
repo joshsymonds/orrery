@@ -275,15 +275,20 @@ func (r *Runner) inspectComposition(
 	}
 	for _, binding := range bindings {
 		key := proof.StageKey{Activation: activation, Stage: binding.Stage, Gate: binding.Gate}
-		auth.Fresh, auth.FreshnessID = binding.Scope.Fresh, key.Key()
-		prepared, prepareErr := r.proofStages.PrepareStage(ctx, auth, spec, binding)
+		// The stage key already scopes ownership. Only a fresh sample needs
+		// a separate execution identity, and it belongs to this binding alone.
+		bound := auth
+		if binding.Scope.Fresh {
+			bound.Fresh, bound.FreshnessID = true, key.Key()
+		}
+		prepared, prepareErr := r.proofStages.PrepareStage(ctx, bound, spec, binding)
 		if prepareErr != nil {
 			return report, fmt.Errorf("prepare %s proof: %w", binding.Stage, prepareErr)
 		}
 		if prepared != key {
 			return report, proof.ErrStale
 		}
-		rows, inspectErr := r.proofStages.InspectDelivery(ctx, auth, activation)
+		rows, inspectErr := r.proofStages.InspectDelivery(ctx, bound, activation)
 		if inspectErr != nil {
 			return report, fmt.Errorf("inspect %s proof: %w", binding.Stage, inspectErr)
 		}

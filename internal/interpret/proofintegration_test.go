@@ -18,6 +18,7 @@ import (
 type compositionFixture struct {
 	Store
 	proof.UnavailableStages
+	authorities       []proof.RunAuthority
 	epic              store.ChangeRow
 	spec              proof.ActivationSpec
 	key, prior        proof.StageKey
@@ -141,7 +142,7 @@ func (f *compositionFixture) FailIntegrateRound(
 
 func (f *compositionFixture) PrepareStage(
 	_ context.Context,
-	_ proof.RunAuthority,
+	auth proof.RunAuthority,
 	spec proof.ActivationSpec,
 	b proof.StageBinding,
 ) (proof.StageKey, error) {
@@ -152,6 +153,7 @@ func (f *compositionFixture) PrepareStage(
 	if err != nil {
 		return proof.StageKey{}, err
 	}
+	f.authorities = append(f.authorities, auth)
 	f.spec = spec
 	f.key = proof.StageKey{Activation: a, Stage: b.Stage, Gate: b.Gate}
 	return f.key, nil
@@ -338,4 +340,52 @@ func TestCompositionTasksUseActualAncestry(t *testing.T) {
 	check(act.Run.Revision, "[1]")
 	flow.Epic.Tasks[0].Versions = []store.TaskVersion{{Source: store.SourceSendBack, Created: time.Unix(13, 0)}}
 	check(act.Run.Revision, "[]")
+}
+
+func TestCompositionFreshnessIsPerBinding(t *testing.T) {
+	t.Parallel()
+	f, act := newComposition(t)
+	r := f.runner()
+	spec, err := r.compositionSpec(
+		t.Context(),
+		f.epic,
+		act,
+		compositionTarget{stage: kindIntegrate, commit: act.Run.Revision},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings := []proof.StageBinding{
+		{Stage: kindIntegrate, Gate: "ordinary", Scope: proof.Scope{Phases: []string{"check"}}},
+		{Stage: kindIntegrate, Gate: "independent", Scope: proof.Scope{Fresh: true, Phases: []string{"check"}}},
+		{Stage: kindIntegrate, Gate: "following", Scope: proof.Scope{Phases: []string{"check"}}},
+	}
+	if _, inspectErr := r.inspectComposition(
+		t.Context(),
+		spec,
+		bindings,
+		f.epic.ProofPin.Effective.Obligations,
+	); inspectErr != nil {
+		t.Fatal(inspectErr)
+	}
+	if len(f.authorities) != len(bindings) {
+		t.Fatalf("prepared %d bindings", len(f.authorities))
+	}
+	for i, b := range bindings {
+		auth := f.authorities[i]
+		var want string
+		if b.Scope.Fresh {
+			want = (proof.StageKey{Activation: f.key.Activation, Stage: b.Stage, Gate: b.Gate}).Key()
+		}
+		if auth.Fresh != b.Scope.Fresh || auth.FreshnessID != want {
+			t.Errorf(
+				"%s fresh=%t id=%q, want fresh=%t id=%q",
+				b.Gate,
+				auth.Fresh,
+				auth.FreshnessID,
+				b.Scope.Fresh,
+				want,
+			)
+		}
+	}
 }
