@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 from pathlib import Path
+import re
 import unittest
 
 STORE = Path(__file__).resolve().parent.parent
@@ -16,6 +17,9 @@ class SourceContractTest(unittest.TestCase):
             (list(STORE.glob("migrations/*.sql")), "f9c3cfb876f57a56d52f8a4c85a5380b3f4bb070e988d75ab72b74d877efbf3e"),
             ([STORE / "queries.sql", *STORE.glob("queries/*.sql")],
              "23ae54d0df332cb53703104362bc853c628156a1f436680b029f1d7aeedea788"),
+            ([file for file in STORE.glob("*.go") if not file.name.endswith("_test.go")
+              and re.search(r"\b(?:Exec|Query|QueryRow)(?:Context)?\(", file.read_text())],
+             "2c537f537398c30928734a7605595f2d685a93a289858aeae5896353ed99090c"),
         ]
         for files, pin in groups:
             digest = sha256()

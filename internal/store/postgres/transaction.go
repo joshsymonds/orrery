@@ -1,0 +1,169 @@
+// Package postgres owns the controller's local PostgreSQL connection and
+// transaction boundaries. Only the offline importer reads SQLite snapshots.
+package postgres
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+)
+
+var (
+	// ErrConfig marks a missing database, role, local socket or pool bound.
+	ErrConfig = errors.New("invalid controller database configuration")
+	// ErrCommitUnknown is never a retryable writer error. A disconnected
+	// transaction may have committed even though the reply was lost.
+	ErrCommitUnknown = errors.New("unknown PostgreSQL commit outcome")
+)
+
+// Config describes one bounded local pool. Reader and writer roles authenticate
+// through the Unix socket. No passwords or network fallback addresses are used.
+type Config struct {
+	Socket      string
+	Database    string
+	Role        string
+	Connections int
+}
+
+// OpenPool returns a connected pool owned by the caller.
+func (c Config) OpenPool(ctx context.Context) (*sql.DB, error) {
+	if !filepath.IsAbs(c.Socket) || strings.ContainsAny(c.Socket, ",\x00") ||
+		c.Database == "" || c.Role == "" || c.Connections < 1 {
+		return nil, ErrConfig
+	}
+	cfg, err := pgx.ParseConfig("host=/ port=5432 sslmode=disable")
+	if err != nil {
+		return nil, fmt.Errorf("%w: parse local PostgreSQL settings", ErrConfig)
+	}
+	cfg.Host, cfg.Database, cfg.User = c.Socket, c.Database, c.Role
+	cfg.Password, cfg.Fallbacks = "", nil
+	cfg.RuntimeParams = map[string]string{
+		"application_name":   "orrery",
+		"search_path":        "public",
+		"synchronous_commit": "on",
+	}
+	pool := stdlib.OpenDB(*cfg)
+	pool.SetMaxOpenConns(c.Connections)
+	pool.SetMaxIdleConns(c.Connections)
+	if err := pool.PingContext(ctx); err != nil {
+		return nil, errors.Join(fmt.Errorf("connect to controller database: %w", err), pool.Close())
+	}
+	return pool, nil
+}
+
+// Changes names the listeners to wake once Write has returned successfully.
+type Changes struct {
+	Epics    []string `json:"epics"`
+	Sessions []string `json:"sessions"`
+	Seq      int64    `json:"seq"`
+}
+
+// Scope identifies the independent locks a write needs. The zero value
+// takes every lock. A call that touches several domains uses the zero value.
+type Scope string
+
+const (
+	Proof   Scope = "proof"
+	Prompt  Scope = "prompt"
+	Receipt Scope = "receipt"
+)
+
+// Writer runs transactional work once. Background and interactive writers use
+// separate pools, so a blocked background writer cannot consume the last
+// connection needed for admission.
+type Writer struct {
+	Pool  *sql.DB
+	Scope Scope
+}
+
+// Write serializes general writes. A multi-stream transaction declares its
+// streams before the first append so they are locked in a consistent order.
+func (w Writer) Write(ctx context.Context, streams []string, fn func(*sql.Tx) error) (result Changes, retErr error) {
+	conn, err := w.Pool.Conn(ctx)
+	if err != nil {
+		return Changes{}, fmt.Errorf("acquire writer: %w", err)
+	}
+	// database/sql keeps the BeginTx context until commit. Keep cancellation
+	// for each statement, and check it again immediately before committing.
+	tx, err := conn.BeginTx(context.WithoutCancel(ctx), nil)
+	if err != nil {
+		return Changes{}, errors.Join(fmt.Errorf("begin write: %w", err), conn.Close())
+	}
+	var closed bool
+	defer func() {
+		if !closed {
+			retErr = errors.Join(retErr, tx.Rollback(), conn.Close())
+		}
+	}()
+	changed, xid, err := w.prepare(ctx, tx, streams, fn)
+	if err != nil {
+		return Changes{}, err
+	}
+	commitErr := tx.Commit()
+	// Release before resolving the outcome, even when the pool has one slot.
+	closeErr := conn.Close()
+	closed = true
+	if commitErr != nil {
+		if err := w.resolve(context.WithoutCancel(ctx), xid, commitErr); err != nil {
+			return Changes{}, errors.Join(err, closeErr)
+		}
+	}
+	// A confirmed commit must never be retried due to a closed connection.
+	return changed, nil
+}
+
+func (w Writer) prepare(
+	ctx context.Context, tx *sql.Tx, streams []string, fn func(*sql.Tx) error,
+) (Changes, string, error) {
+	scope := w.Scope
+	if scope == "" {
+		scope = "all"
+	}
+	if _, err := tx.ExecContext(ctx, "SELECT orrery_internal.begin_write($1)", string(scope)); err != nil {
+		return Changes{}, "", fmt.Errorf("arm change capture: %w", err)
+	}
+	if len(streams) > 1 {
+		if _, err := tx.ExecContext(ctx, "SELECT orrery_internal.lock_streams($1::text[])", streams); err != nil {
+			return Changes{}, "", fmt.Errorf("lock streams: %w", err)
+		}
+	}
+	if err := fn(tx); err != nil {
+		return Changes{}, "", err
+	}
+	var raw []byte
+	var xid string
+	err := tx.QueryRowContext(ctx, "SELECT pg_current_xact_id()::text, orrery_internal.finish_write()").Scan(&xid, &raw)
+	if err != nil {
+		return Changes{}, "", fmt.Errorf("finish write: %w", err)
+	}
+	var changed Changes
+	if err := json.Unmarshal(raw, &changed); err != nil {
+		return Changes{}, "", fmt.Errorf("decode committed changes: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return Changes{}, "", err
+	}
+	return changed, xid, nil
+}
+
+func (w Writer) resolve(ctx context.Context, xid string, cause error) error {
+	var status sql.NullString
+	err := w.Pool.QueryRowContext(ctx, "SELECT pg_xact_status($1::text::xid8)", xid).Scan(&status)
+	if err == nil {
+		switch status.String {
+		case "committed":
+			return nil
+		case "aborted":
+			return fmt.Errorf("commit aborted: %w", cause)
+		}
+	}
+	// Never expose a wrapped driver.ErrBadConn as permission to replay.
+	return fmt.Errorf("%w for transaction %s", ErrCommitUnknown, xid)
+}

@@ -118,6 +118,43 @@ func TestWriteVisibility(t *testing.T) {
 	if err := writer.resolve(ctx, "invalid", stop); !errors.Is(err, ErrCommitUnknown) || errors.Is(err, stop) {
 		t.Errorf("unresolved outcome should not expose a retryable error, got %v", err)
 	}
+	t.Run("independent receipt", func(t *testing.T) {
+		independentReceipt(t, cfg, pool)
+	})
+}
+
+func independentReceipt(t *testing.T, cfg Config, background *sql.DB) {
+	t.Helper()
+	ctx := t.Context()
+	client, err := cfg.OpenPool(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := client.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if _, err := client.ExecContext(ctx, "SET lock_timeout = '250ms'"); err != nil {
+		t.Fatal(err)
+	}
+	proof := Writer{Pool: background, Scope: Proof}
+	receipt := Writer{Pool: client, Scope: Receipt}
+	_, err = proof.Write(ctx, nil, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "SELECT orrery_internal.next_cursor('proof_writes')"); err != nil {
+			return err
+		}
+		_, err := receipt.Write(ctx, nil, func(admission *sql.Tx) error {
+			_, err := admission.ExecContext(ctx, `INSERT INTO client_messages
+				(id,device,device_seq,kind,target,body,received,state,state_at)
+				VALUES ('msg','web',1,'say','session:s','',1,'sent',1)`)
+			return err
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestConnectionBoundary(t *testing.T) {

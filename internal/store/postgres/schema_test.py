@@ -71,6 +71,22 @@ class BaselineTest(Cluster):
             SELECT length(command_key) FROM process_runs WHERE repository='repo';
             ROLLBACK;"""), ["32768"])
 
+    def test_inbox_indexes(self):
+        # The SQLite statements force an index. Check PostgreSQL's choice
+        # with many follows on one host and a small requested range.
+        plan = "\n".join(self.sql("""
+            BEGIN;
+            INSERT INTO host_inbox (id,host,kind,work,queued,follow)
+            SELECT n,'h' || n % 10, n % 3, '',n,'f' || n FROM generate_series(1,30000) AS n;
+            ANALYZE host_inbox;
+            EXPLAIN SELECT * FROM host_inbox
+                WHERE host='h1' AND kind=1 AND id BETWEEN 10000 AND 11000 ORDER BY id;
+            EXPLAIN SELECT * FROM host_inbox
+                WHERE host='h1' AND follow IN ('f10001','f10021') ORDER BY id;
+            ROLLBACK;"""))
+        self.assertIn("host_inbox_host_kind_id", plan)
+        self.assertIn("host_inbox_follow", plan)
+
     def test_revision_trigger(self):
         result = self.sql("""
             BEGIN;
