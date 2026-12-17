@@ -155,23 +155,23 @@ func (g *proofGraph) siblingSource(
 	return &source, nil
 }
 
-func (source *proofGraph) checkPrior(ctx context.Context, consumer *proofConsumer, id string) error {
-	progress, err := source.lastProgress(
+func (g *proofGraph) checkPrior(ctx context.Context, consumer *proofConsumer, id string) error {
+	progress, err := g.lastProgress(
 		ctx,
-		proof.StageProgress{Key: source.owner.key, Obligation: consumer.Obligation},
+		proof.StageProgress{Key: g.owner.key, Obligation: consumer.Obligation},
 	)
 	if err != nil {
 		return err
 	}
-	app := source.nodes[progress.ApplicationID].GetResult().GetApplicability()
+	app := g.nodes[progress.ApplicationID].GetResult().GetApplicability()
 	if progress.Disposition != proof.Settled || !proto.Equal(app.GetReceiver(), consumer) ||
 		!slices.Equal(app.GetObservationIds(), []string{id}) {
 		return proof.ErrStale
 	}
-	if creditErr := source.runCredit(ctx, id, consumer); creditErr != nil {
+	if creditErr := g.runCredit(ctx, id, consumer); creditErr != nil {
 		return creditErr
 	}
-	if verifyErr := source.verifyProgress(ctx, &progress); verifyErr != nil {
+	if verifyErr := g.verifyProgress(ctx, &progress); verifyErr != nil {
 		return verifyErr
 	}
 	if !successfulPrior(progress.Verdicts) {
@@ -206,8 +206,8 @@ func (g *proofGraph) priorSource(ctx context.Context, app *v1.ProofRecord_Applic
 	for _, binding := range policy.Bindings {
 		key := proof.StageKey{Activation: g.owner.key.Activation, Stage: binding.Stage, Gate: binding.Gate}
 		if key != g.owner.key && (&stageOwner{key: key, writes: g.owner.writes}).owns(app.ObservationId) {
-			if err := g.checkPriorRun(ctx, key, app.ObservationId); err != nil {
-				return nil, err
+			if runErr := g.checkPriorRun(ctx, key, app.ObservationId); runErr != nil {
+				return nil, runErr
 			}
 			return g.siblingSource(ctx, key, app.Source, app.ObservationId)
 		}
