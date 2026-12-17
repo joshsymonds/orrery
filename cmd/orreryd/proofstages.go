@@ -1013,13 +1013,28 @@ func (p *productionStages) resumeBinding(ctx context.Context, auth proof.RunAuth
 	if err != nil {
 		return fmt.Errorf("list reservations: %w", err)
 	}
+	return resumeReservations(ctx, auth, authorities, p.host.proofRuns.Resume)
+}
+
+func resumeReservations(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	authorities []proof.RunAuthority,
+	resume func(context.Context, proof.RunAuthority) error,
+) error {
 	var pending []error
 	for _, held := range authorities {
 		if held.Access.Principal.ID != auth.Access.Principal.ID {
 			continue
 		}
 		held.Access = auth.Access
-		pending = append(pending, p.host.proofRuns.Resume(ctx, held))
+		err := resume(ctx, held)
+		pending = append(pending, err)
+		// The runner must reconcile the branch and retire this activation.
+		// Do not start another reservation for the same refused merge.
+		if _, refused := errors.AsType[*enginehost.UnstartableMergeError](err); refused {
+			break
+		}
 	}
 	return errors.Join(pending...)
 }

@@ -81,21 +81,45 @@ func (h *ProofCoordinator) Detach(
 	return proof.ErrForbidden
 }
 
-// retireUnstartable detaches the one reserved membership that the reviewed project cannot start. Only the typed
-// missing-expectation refusal qualifies, and only when unstartable confirms it. The detach is the ordinary fenced
-// Detach, so it is audited. Any other start failure is returned as it was.
+// UnstartableMergeError identifies a selected member missing on exact rediscovery,
+// with incomplete coverage and no attempt or placement to reconcile.
+type UnstartableMergeError struct {
+	Member string
+	Gaps   []string
+}
+
+func (e *UnstartableMergeError) Error() string {
+	return fmt.Sprintf(
+		"reviewed proof cannot execute %s or establish its exclusion (%s)",
+		e.Member,
+		strings.Join(e.Gaps, ", "),
+	)
+}
+
+// retireUnstartable detaches a missing member only on a measured reader exclusion.
+// An uncovered merge instead returns the refusal for branch reconciliation.
+// Its membership stays attached until the runner retires the activation.
 func (driver *runDriver) retireUnstartable(ctx context.Context, startErr error) error {
 	if !errors.Is(startErr, errExpectedMemberMissing) || !errors.Is(startErr, proof.ErrInvalid) {
 		return startErr
 	}
-	consumer, ok, err := driver.unstartable(ctx)
+	owner, ok, err := driver.unstartable(ctx)
 	if err != nil {
 		return errors.Join(startErr, err)
 	}
 	if !ok {
 		return startErr
 	}
-	if detachErr := driver.host.Detach(ctx, driver.auth, driver.work.Fence, consumer); detachErr != nil {
+	stage := driver.auth.Access.Stage
+	actual := driver.work.Source.Inputs.Actual
+	member := owner.Members[0]
+	if !stage.ExcludesReader(actual, owner.Receiver, member) {
+		if gaps := proof.InputGaps(actual); stage.Stage == store.TakeMainKind && len(gaps) > 0 {
+			return errors.Join(startErr, &UnstartableMergeError{Member: member, Gaps: gaps})
+		}
+		return startErr
+	}
+	if detachErr := driver.host.Detach(ctx, driver.auth, driver.work.Fence, owner.Receiver); detachErr != nil {
 		return errors.Join(startErr, fmt.Errorf("retire unstartable member: %w", detachErr))
 	}
 	return nil
@@ -106,46 +130,28 @@ type proofPlacementReader interface {
 	SavedPlacement(context.Context, proof.Fence) (ProofPlacement, error)
 }
 
-// unstartable reports the consumer of a sole-owner, one-member run that was never started and whose measured manifest
-// excludes that member's reader, and whose store shows no placement. A store that cannot show its placement fails
-// closed.
-func (driver *runDriver) unstartable(ctx context.Context) (*v1.ProofRecord_Consumer, bool, error) {
-	owner, ok := driver.unstartableOwner()
-	if !ok {
-		return nil, false, nil
-	}
-	reader, ok := driver.host.Services.Ownership.(proofPlacementReader)
-	if !ok {
-		return nil, false, nil
-	}
-	saved, err := reader.SavedPlacement(ctx, driver.work.Fence)
-	if err != nil {
-		return nil, false, fmt.Errorf("read placement: %w", err)
-	}
-	if !reflect.ValueOf(saved).IsZero() {
-		return nil, false, nil
-	}
-	return owner.Receiver, true, nil
-}
-
-// unstartableOwner returns the owner of a reserved task-gate or take_main run with one owner for one member, when the
-// measured manifest excludes that member's reader.
-func (driver *runDriver) unstartableOwner() (proof.Ownership, bool) {
+// unstartable verifies a single, never-started membership with no saved placement.
+// An unavailable placement reader cannot establish that fact.
+func (driver *runDriver) unstartable(ctx context.Context) (proof.Ownership, bool, error) {
 	work := driver.work
 	stage := driver.auth.Access.Stage.Stage
 	if (stage != TaskGate && stage != store.TakeMainKind) || !neverStarted(work) || len(work.Owners) != 1 {
-		return proof.Ownership{}, false
+		return proof.Ownership{}, false, nil
 	}
 	owner := work.Owners[0]
-	if len(owner.Members) != 1 || owner.Receiver == nil || work.Source.Inputs.Actual == nil {
-		return proof.Ownership{}, false
+	if len(owner.Members) != 1 || owner.Receiver == nil || work.Source.Inputs.Actual == nil ||
+		!slices.Equal(work.Source.Execution.GetMembers(), owner.Members) {
+		return proof.Ownership{}, false, nil
 	}
-	member := owner.Members[0]
-	if !slices.Equal(work.Source.Execution.GetMembers(), []string{member}) ||
-		!driver.auth.Access.Stage.Activation.ExcludesReader(work.Source.Inputs.Actual, owner.Receiver, member) {
-		return proof.Ownership{}, false
+	reader, ok := driver.host.Services.Ownership.(proofPlacementReader)
+	if !ok {
+		return proof.Ownership{}, false, nil
 	}
-	return owner, true
+	saved, err := reader.SavedPlacement(ctx, work.Fence)
+	if err != nil {
+		return proof.Ownership{}, false, fmt.Errorf("read placement: %w", err)
+	}
+	return owner, reflect.ValueOf(saved).IsZero(), nil
 }
 
 // neverStarted reports a run that was reserved and never submitted, attempted, completed or observed.

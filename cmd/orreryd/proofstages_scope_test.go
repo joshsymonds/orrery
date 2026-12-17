@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
 
 	"github.com/joshsymonds/orrery/internal/proof"
 )
@@ -44,5 +47,31 @@ func TestProductionStageScopedRecovery(t *testing.T) {
 	remaining, err := p.st.StageRunAuthorities(ctx)
 	if err != nil || len(remaining) != 0 {
 		t.Fatalf("retired memberships %v: %v", remaining, err)
+	}
+}
+
+func TestResumeMergeReservations(t *testing.T) {
+	t.Parallel()
+	auth := proof.RunAuthority{}
+	auth.Access.Stage.Stage = "take_main"
+	auth.Access.Principal.ID = "director"
+	foreign := auth
+	foreign.Access.Principal.ID = "other"
+	gap := &enginehost.UnstartableMergeError{Member: "missing", Gaps: []string{"unknown input"}}
+	calls := 0
+	err := resumeReservations(
+		t.Context(),
+		auth,
+		[]proof.RunAuthority{foreign, auth, auth, auth},
+		func(context.Context, proof.RunAuthority) error {
+			calls++
+			if calls == 1 {
+				return proof.ErrUnavailable
+			}
+			return gap
+		},
+	)
+	if calls != 2 || !errors.Is(err, proof.ErrUnavailable) || !errors.Is(err, gap) {
+		t.Fatalf("resume passed a confirmed refusal or lost earlier errors: calls=%d err=%v", calls, err)
 	}
 }

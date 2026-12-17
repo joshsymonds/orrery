@@ -486,3 +486,40 @@ func TestLaunchRetiresExcludedMemberThroughExecutor(t *testing.T) {
 		})
 	}
 }
+
+func TestTakeMainUnstartableGap(t *testing.T) {
+	const member = "changed-script"
+	for _, tc := range []struct {
+		name   string
+		change func(*retireFixture)
+	}{
+		{"gap", func(*retireFixture) {}},
+		{"placed", func(f *retireFixture) {
+			f.saved = ProofPlacement{Initial: &v1.ProofRecord_Attempt{AttemptId: "placed"}}
+		}},
+		{"unreadable", func(f *retireFixture) { f.savedErr = errors.New("store unavailable") }},
+		{"prior", func(f *retireFixture) { f.work.PriorAttemptID = "prior" }},
+		{"stale", func(f *retireFixture) { f.launchErr = proof.ErrStale }},
+		{"other stage", func(f *retireFixture) { f.auth = retireAuth(TaskGate) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRetireFixture(t, member)
+			f.auth = retireAuth(takeMainStage)
+			in := &f.work.Source.Inputs
+			in.Unknowns = []string{"uncovered path: scripts/fixture"}
+			in.Actual.Coverage.Gaps = in.Unknowns
+			seal(t, in.Actual)
+			tc.change(f)
+			err := retireHost(f, f, f).drive(t.Context(), f.auth, f.work.Fence)
+			if !errors.Is(err, f.launchErr) || len(f.detached) != 0 {
+				t.Fatalf("unexpected retirement: %v", err)
+			}
+			if gap, ok := errors.AsType[*UnstartableMergeError](
+				err,
+			); ok != (tc.name == "gap") ||
+				ok && (gap.Member != member || !strings.Contains(gap.Error(), in.Unknowns[0])) {
+				t.Fatalf("planner needs the verified selection gap only on an unplaced merge: %v", err)
+			}
+		})
+	}
+}

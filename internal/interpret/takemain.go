@@ -683,12 +683,27 @@ func (r *Runner) takeMainProof(
 ) (compositionReport, error) {
 	target := compositionTarget{stage: kindTakeMain, commit: act.Run.Revision}
 	report, err := r.compositionProof(ctx, epic, act, target)
-	if !errors.Is(err, store.ErrStageRegistrationConflict) || epic.StoredBase != base {
+	if epic.StoredBase != base || (report.retireMerge == nil && !errors.Is(err, store.ErrStageRegistrationConflict)) {
 		return report, err
 	}
 	tip, readErr := r.branchHead(ctx, epic)
 	if readErr != nil || tip != base || tip == target.commit {
 		return report, errors.Join(err, readErr)
+	}
+	// Keep the failed merge recoverable until every membership is retired.
+	// An interrupted branch advance must never lose its proof.
+	if report.retireMerge != nil {
+		if retireErr := report.retireMerge(); retireErr != nil {
+			return report, fmt.Errorf("retire refused merge proof: %w", retireErr)
+		}
+		return compositionReport{
+			failed: true,
+			text: fmt.Sprintf(
+				"\nMerge %s failed proof: %s. Review the pinned selection and uncovered inputs with the Director before retrying.",
+				target.commit,
+				report.text,
+			),
+		}, nil
 	}
 	return compositionReport{
 		failed: true,

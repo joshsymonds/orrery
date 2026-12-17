@@ -25,6 +25,7 @@ type compositionTarget struct {
 type compositionReport struct {
 	text            string
 	failed, waiting bool
+	retireMerge     func() error
 }
 
 type compositionAuthority interface {
@@ -288,6 +289,16 @@ func (r *Runner) inspectComposition(
 			bound.Fresh, bound.FreshnessID = true, key.Key()
 		}
 		prepared, prepareErr := r.proofStages.PrepareStage(ctx, bound, spec, binding)
+		if gap, ok := errors.AsType[*enginehost.UnstartableMergeError](
+			prepareErr,
+		); ok && binding.Stage == kindTakeMain &&
+			prepared == key {
+			report.text = gap.Error()
+			report.retireMerge = func() error {
+				return r.proofStages.InvalidateStage(ctx, bound, activation, gap.Error())
+			}
+			return report, fmt.Errorf("prepare merge proof: %w", prepareErr)
+		}
 		if errors.Is(prepareErr, proof.ErrCheckRunning) {
 			report.waiting = true
 			continue

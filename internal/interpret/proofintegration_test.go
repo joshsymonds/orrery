@@ -23,6 +23,8 @@ type compositionFixture struct {
 	spec              proof.ActivationSpec
 	key, prior        proof.StageKey
 	prepareErr        error
+	retireErr         error
+	retired           string
 	mode              string
 	batch             store.BatchEnd
 	syncEnd           store.TakeMainEnd
@@ -146,9 +148,6 @@ func (f *compositionFixture) PrepareStage(
 	spec proof.ActivationSpec,
 	b proof.StageBinding,
 ) (proof.StageKey, error) {
-	if f.prepareErr != nil {
-		return proof.StageKey{}, fmt.Errorf("register stage: %w", f.prepareErr)
-	}
 	a, err := proof.FreezeActivation(spec)
 	if err != nil {
 		return proof.StageKey{}, err
@@ -156,7 +155,22 @@ func (f *compositionFixture) PrepareStage(
 	f.authorities = append(f.authorities, auth)
 	f.spec = spec
 	f.key = proof.StageKey{Activation: a, Stage: b.Stage, Gate: b.Gate}
-	return f.key, nil
+	return f.key, f.prepareErr
+}
+
+func (f *compositionFixture) InvalidateStage(
+	_ context.Context,
+	auth proof.RunAuthority,
+	a proof.Activation,
+	reason string,
+) error {
+	if a != f.key.Activation || auth.Access.Principal.ID != "actor" {
+		return proof.ErrStale
+	}
+	if f.retireErr == nil {
+		f.retired = reason
+	}
+	return f.retireErr
 }
 
 func (f *compositionFixture) InspectDelivery(
@@ -387,5 +401,57 @@ func TestCompositionFreshnessIsPerBinding(t *testing.T) {
 				want,
 			)
 		}
+	}
+}
+
+func TestTakeMainUnstartableProof(t *testing.T) {
+	t.Parallel()
+	f, act := newComposition(t)
+	f.epic.Host = "origin"
+	r := New(Config{Store: f, ProofStages: f, Hosts: hostexec.Map{"origin": hostexec.NewLocal()}})
+	act.Run.Kind = kindTakeMain
+	act.Path, act.Run.Path = "M1/take_main", "M1/take_main"
+	f.prepareErr = fmt.Errorf("expected member missing: fixture: %w", proof.ErrInvalid)
+	err := r.advanceTakeMain(t.Context(), f.epic, act, time.Time{})
+	if !errors.Is(err, proof.ErrInvalid) || f.syncEnd.Outcome != "" {
+		t.Fatalf("untyped failure settled the merge: %v", err)
+	}
+	f.prepareErr = errors.Join(
+		f.prepareErr,
+		&enginehost.UnstartableMergeError{Member: "fixture", Gaps: []string{"uncovered path: scripts/fixture"}},
+	)
+	nodeGit(t, f.epic.Repository, "branch", "-f", nodeBranchName, act.Run.Revision)
+	if err := r.advanceTakeMain(
+		t.Context(),
+		f.epic,
+		act,
+		time.Time{},
+	); err == nil || f.retired != "" ||
+		f.syncEnd.Outcome != "" {
+		t.Fatalf("lost an interrupted advance: %v", err)
+	}
+	nodeGit(t, f.epic.Repository, "branch", "-f", nodeBranchName, f.epic.StoredBase)
+	f.retireErr = errors.New("cleanup pending")
+	if err := r.advanceTakeMain(
+		t.Context(),
+		f.epic,
+		act,
+		time.Time{},
+	); !errors.Is(err, f.retireErr) ||
+		f.syncEnd.Outcome != "" {
+		t.Fatalf("lost cleanup: %v", err)
+	}
+	f.retireErr = nil
+	if err := r.advanceTakeMain(t.Context(), f.epic, act, time.Time{}); err != nil {
+		t.Fatalf("frozen proof stuck instead of waking planner: %v", err)
+	}
+	end := f.syncEnd
+	if end.Outcome != outcomeFailed || end.Merge != "" || end.Trigger == nil ||
+		!strings.Contains(f.retired, "fixture") ||
+		!strings.Contains(end.Tell, "uncovered path: scripts/fixture") {
+		t.Fatalf("no failure handoff: %+v", end)
+	}
+	if got := nodeGit(t, f.epic.Repository, "rev-parse", nodeBranchName); got != f.epic.StoredBase {
+		t.Fatal("branch moved without proof")
 	}
 }
