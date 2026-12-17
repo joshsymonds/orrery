@@ -736,6 +736,35 @@ func (p *productionStages) projectClaims(ctx context.Context,
 	if spec.TaskStage != "" {
 		return taskClaim(epic, spec, agreement, phase)
 	}
+	// A provisional writer can only establish its own contribution. The
+	// Change's capture may depend on work its consumers have yet to start.
+	if spec.Provisional && spec.WriterStep != "" {
+		item, err := stageItem(epic, spec)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !item.AfterRelease && len(item.Capture) > 0 {
+			claim := proof.RecipeClaim{
+				Agreement:  agreement,
+				Task:       spec.Task,
+				Run:        spec.WriterStep,
+				Phase:      phase,
+				Conclusion: item.Conclusion,
+				Argv:       item.Capture,
+			}
+			return []proof.RecipeClaim{claim}, item.Limit, nil
+		}
+	}
+	return p.changeClaims(ctx, epic, spec, in)
+}
+
+func (p *productionStages) changeClaims(
+	ctx context.Context,
+	epic store.ChangeRow,
+	spec proof.ActivationSpec,
+	in proof.InputRequest,
+) ([]proof.RecipeClaim, int64, error) {
+	agreement, phase := in.Receiver.Scope.Effective, in.Receiver.Phase
 	var claims []proof.RecipeClaim
 	var limit int64
 	for _, requirement := range epic.Requirements {
