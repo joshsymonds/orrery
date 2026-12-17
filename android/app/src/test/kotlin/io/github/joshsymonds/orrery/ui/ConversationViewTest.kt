@@ -1111,6 +1111,21 @@ class ConversationViewTest {
     }
 
     @Test
+    fun anEmptyQuestionFooterSettlesAtTheBottomWhenTheHeaderFolds() {
+        val padding = mutableStateOf(PaddingValues(top = 174.dp))
+        val entries = replies(1, 40)
+        composeRule.setContent {
+            MaterialTheme {
+                ConversationView(entries = entries, contentPadding = padding.value, footer = {})
+            }
+        }
+        composeRule.onNodeWithText("synthetic reply 40").assertIsDisplayed()
+        composeRule.runOnIdle { padding.value = PaddingValues(top = 84.dp) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("synthetic reply 40").assertIsDisplayed()
+    }
+
+    @Test
     fun shrinkingTheViewportAtTheBottomKeepsTheEndOfTheTallReplyInView() {
         val entries = mutableStateOf(replies(1, 39) + ConvoEntry.Reply(tallReply("synthetic tall A")))
         val height = mutableStateOf(300.dp)

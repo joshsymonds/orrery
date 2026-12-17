@@ -280,11 +280,14 @@ internal fun ConversationView(
         // short of the view, and the end is followed into view once the drag or its fling stops.
         snapshotFlow {
             val info = listState.layoutInfo
+            // An empty Ask footer at the bottom edge enters and leaves the
+            // visible list on remeasure. Its presence changes no geometry.
+            val lastHeight = info.visibleItemsInfo.lastOrNull { it.size > 0 }?.size
             Triple(info.viewportSize.height, Triple(info.beforeContentPadding, info.afterContentPadding,
-                info.visibleItemsInfo.lastOrNull()?.size), listState.isScrollInProgress || !followBottom)
+                lastHeight), listState.isScrollInProgress || !followBottom)
         }
             .collect { (height, _, scrolling) ->
-                if (height > 0 && followBottom && currentLast >= 0 && !scrolling) {
+                if (height > 0 && followBottom && currentLast >= 0 && !scrolling && listState.canScrollForward) {
                     ownScroll.around(listState) { listState.followEnd(currentLast) }
                 }
             }
