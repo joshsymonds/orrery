@@ -1,13 +1,19 @@
 package grants
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
 // FleetWakeMember signals new demand for an admission ruling.
@@ -24,13 +30,21 @@ type MemberPlace struct {
 
 // MemberOffer describes one live request and its authorized destinations.
 type MemberOffer struct {
-	Token    string        `json:"offerId"`
-	Project  string        `json:"project"`
-	Origin   string        `json:"origin"`
-	Kind     Kind          `json:"kind"`
-	Since    time.Time     `json:"since"`
-	Expected Expectation   `json:"expected"`
-	Places   []MemberPlace `json:"places"`
+	RequestID string `json:"requestId"`
+	Workload  string `json:"workload,omitempty"`
+	Program   string `json:"program,omitempty"`
+
+	Submitted   *fleetv1.FleetDimensions `json:"submitted,omitempty"`
+	PriorActual *fleetv1.FleetDimensions `json:"priorActual,omitempty"`
+	PriorWall   *int64                   `json:"priorWallUsec,omitempty"`
+	PriorCPU    *int64                   `json:"priorCpuUsec,omitempty"`
+	Token       string                   `json:"offerId"`
+	Project     string                   `json:"project"`
+	Origin      string                   `json:"origin"`
+	Kind        Kind                     `json:"kind"`
+	Since       time.Time                `json:"since"`
+	Expected    Expectation              `json:"expected"`
+	Places      []MemberPlace            `json:"places"`
 }
 
 // MemberDecision selects a one-based place or keeps the caller waiting or denied.
@@ -114,12 +128,21 @@ func (b *Broker) MemberOffers() []MemberOffer {
 		}
 		origin := b.hostOr(e.req.Host)
 		offer := MemberOffer{
-			Token:    e.review.token,
-			Project:  e.req.Project,
-			Origin:   origin,
-			Kind:     e.req.Kind,
-			Since:    e.queuedAt,
-			Expected: e.expected,
+			RequestID: cmp.Or(e.req.SignalID, e.id),
+			Workload:  e.req.Provenance.GetWorkload(),
+			Token:     e.review.token,
+			Project:   e.req.Project,
+			Origin:    origin,
+			Kind:      e.req.Kind,
+			Since:     e.queuedAt,
+			Expected:  e.expected,
+		}
+		offer.Submitted = proto.CloneOf(e.req.Submitted)
+		if len(e.req.Prior) > 0 {
+			offer.addPrior(e.req.Prior[0])
+		}
+		if len(e.req.Command) > 0 {
+			offer.Program = filepath.Base(e.req.Command[0])
 		}
 		for _, p := range e.review.places {
 			offer.Places = append(offer.Places, MemberPlace{Machine: p.Machine, Runner: p.Runner})
@@ -130,6 +153,20 @@ func (b *Broker) MemberOffers() []MemberOffer {
 		offers = append(offers, offer)
 	}
 	return offers
+}
+
+func (o *MemberOffer) addPrior(prior *fleetv1.FleetFeedback) {
+	o.PriorActual = proto.CloneOf(prior.GetActual())
+	readings := prior.GetReadings()
+	if readings == nil {
+		return
+	}
+	if readings.WallUsec != nil {
+		o.PriorWall = proto.Int64(readings.GetWallUsec())
+	}
+	if readings.CpuUsec != nil {
+		o.PriorCPU = proto.Int64(readings.GetCpuUsec())
+	}
 }
 
 // Valid checks the decision against the number of places offered.
@@ -173,6 +210,9 @@ func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) 
 			continue
 		}
 		delete(byToken, d.Token)
+		b.logger.InfoContext(ctx, "Warden member ruling applied",
+			"request", cmp.Or(e.req.SignalID, e.id), "offer", d.Token, "origin", b.hostOr(e.req.Host),
+			"choice", d.Choice, "place", d.Place, "seconds", d.Seconds)
 		r := &e.review
 		r.token = ""
 		switch d.Choice {

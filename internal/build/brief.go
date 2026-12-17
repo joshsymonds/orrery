@@ -45,10 +45,10 @@ const siblingHint = `Check change_get part tasks ({"part":"tasks"} with this Cha
 	"(otherwise stored base) using git diff and read the task and evidence. For a relevant fix, preserve your work and " +
 	"request a refresh via needs_context with the task number, commits and reason. Do not merge it yourself."
 
-// heavyCommandsRule is the brief's line on a build, a test suite or any other command longer than one shell call: it
+// heavyCommandsRule is the brief's line on a build, a test suite or any command of uncertain cost or duration: it
 // runs as `orrery command run`, which waits for a machine with room, prints the command's output and exits with the
 // command's exit status.
-const heavyCommandsRule = "Run a build, a test suite or any other command longer than one shell call as " +
+const heavyCommandsRule = "Run a build, a test suite or any command of uncertain cost or duration as " +
 	"`orrery command run --limit S -- COMMAND ARGS...` from this worktree, with the command written as it is in a " +
 	"shell there and S its limit in seconds, for example `orrery command run --limit 1800 -- " +
 	"scripts/in-devenv -c 'go test ./internal/build/'`. `orrery command run` waits for a machine with room, prints " +

@@ -188,7 +188,7 @@ func resolveSignal(ctx context.Context, st *store.Store, caller store.EpicCaller
 }
 
 func (s SignalScope) allows(project string) bool {
-	return s.Fleet || project != "" && project == s.Project
+	return s.Fleet || project != "" && project == s.Project || s.Session != "" && project == "session:"+s.Session
 }
 
 type signalView struct {

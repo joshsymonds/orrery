@@ -294,7 +294,9 @@ func TestStepRoleCodexReviewerLaunch(t *testing.T) {
 			}
 			got := host.spec
 			if got.Harness != role.Harness || got.Model != role.Model || got.Effort != role.Effort ||
-				got.AppendSystemPrompt != role.Prompt || got.Agent != role.Name || got.Agents != "" ||
+				got.AppendSystemPrompt != strings.TrimSpace(
+					role.Prompt+" "+commandHint,
+				) || got.Agent != role.Name || got.Agents != "" ||
 				!got.Step || !got.ReadOnly || got.Schema != step.Schema || got.Tools != nil {
 				t.Errorf("launch = %+v; want read-only native role %+v", got, role)
 			}

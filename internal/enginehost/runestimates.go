@@ -17,7 +17,18 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// EstimateAccess resolves the current step on every read, including page continuations.
+func activeConversation(ctx context.Context, st *store.Store, id string) (store.EngineRow, error) {
+	row, err := st.EngineSession(ctx, id)
+	if err != nil {
+		return store.EngineRow{}, fmt.Errorf("read conversation: %w", err)
+	}
+	if row.Kind != store.KindEngine || !turnRunning(row) || row.Held || row.Host == "" {
+		return store.EngineRow{}, errors.New("active conversation with a recorded host required")
+	}
+	return row, nil
+}
+
+// EstimateAccess resolves the current requester on every read, including page continuations.
 func EstimateAccess(st *store.Store, now func() time.Time) SignalAccess {
 	reader := estimateReader{store: st, now: now}
 	rand.Read(reader.key[:])
@@ -39,6 +50,13 @@ func estimateScope(ctx context.Context, st *store.Store, caller store.EpicCaller
 		session = id
 	}
 	step, err := st.Step(ctx, session)
+	if errors.Is(err, store.ErrNoStep) {
+		row, lookupErr := activeConversation(ctx, st, session)
+		if lookupErr != nil {
+			return SignalScope{}, lookupErr
+		}
+		return SignalScope{Session: row.ID, Role: row.Kind, Project: "session:" + row.ID}, nil
+	}
 	if err != nil || step.End != "" {
 		return SignalScope{}, errors.New("no active requester")
 	}

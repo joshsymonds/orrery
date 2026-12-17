@@ -17,19 +17,30 @@ const unknownCommandSource = "unknown"
 
 // Sample the caller's checkout after admission. A remote runner may copy it
 // later. This best-effort observation is never a proof or an execution key.
-func (c *CommandRuns) writerSource(ctx context.Context, run store.CommandRun) string {
+func (c *CommandRuns) launchSource(ctx context.Context, run store.CommandRun) string {
 	if run.Repository == "" || run.Caller == "" {
-		return ""
-	}
-	step, err := c.cfg.Store.Step(ctx, run.Caller)
-	if err != nil || step.Role != "implementer" {
 		return ""
 	}
 	host, err := c.cfg.Hosts.Host(run.Host)
 	if err != nil {
 		return ""
 	}
-	return commandSource(ctx, host, run.Repository)
+	step, err := c.cfg.Store.Step(ctx, run.Caller)
+	if err == nil && step.Role == "implementer" {
+		return commandSource(ctx, host, run.Repository)
+	}
+	// Avoid reading arbitrary untracked files from a conversation's checkout.
+	head, err := stepGitResolve(ctx, host, run.Repository, "HEAD")
+	if err != nil {
+		return ""
+	}
+	status, err := host.Git(ctx, hostexec.GitCall{Dir: run.Repository, Args: []string{
+		"--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=normal", "-z",
+	}})
+	if err != nil {
+		return "source HEAD=" + head + " dirty=unknown"
+	}
+	return fmt.Sprintf("source HEAD=%s dirty=%t", head, len(status) > 0)
 }
 
 func commandSource(ctx context.Context, host hostexec.Host, root string) string {

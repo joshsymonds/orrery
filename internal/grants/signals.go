@@ -120,7 +120,12 @@ func (b *Broker) signalCutLocked() SignalSnapshot {
 }
 
 func (w *waiter) signalRequest() *fleetv1.FleetRequest {
+	prior := make([]*fleetv1.FleetFeedback, 0, len(w.req.Prior))
+	for _, pair := range w.req.Prior {
+		prior = append(prior, proto.CloneOf(pair))
+	}
 	return &fleetv1.FleetRequest{
+		Prior:      prior,
 		RequestId:  cmp.Or(w.req.SignalID, w.id),
 		Minimum:    signalMinimum(w.req.Starting),
 		Arrived:    timestamppb.New(w.queuedAt),

@@ -136,3 +136,32 @@ func TestWriterHistoryRestart(t *testing.T) {
 		t.Fatal("accepted unrelated role")
 	}
 }
+
+func TestConversationCommandSource(t *testing.T) {
+	f := newCommandFixture(t, nil, "")
+	dir := stepGitTestRepo(t)
+	head := strings.TrimSpace(stepGitTestRun(t, dir, "rev-parse", "HEAD"))
+	err := f.st.ApplyEngine(
+		t.Context(),
+		[]store.EngineOp{store.EngineAdd{ID: commandCaller, Host: commandHostName, State: "working", Dir: dir}},
+		fixedClock(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample := func() string {
+		t.Helper()
+		run := f.add([]string{"/bin/true"}, []string{"/bin/true"}, dir, dir)
+		if err := f.runs.startOf(run, &commandQueue{})(t.Context(), "grant", "holder"); err != nil {
+			t.Fatal(err)
+		}
+		return f.stored(run).SourceStamp
+	}
+	if got := sample(); got != "source HEAD="+head+" dirty=false" {
+		t.Errorf("clean %q", got)
+	}
+	stepGitTestWrite(t, dir, "private-file", "private-content")
+	if got := sample(); got != "source HEAD="+head+" dirty=true" {
+		t.Errorf("untracked %q", got)
+	}
+}

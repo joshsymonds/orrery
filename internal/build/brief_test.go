@@ -105,7 +105,7 @@ const (
 func briefClose(base string) string {
 	return "This worktree keeps any earlier work on this task. Read `git status` and `git log --oneline " + base +
 		"..HEAD` first, and continue from what is there.\n" +
-		"Run a build, a test suite or any other command longer than one shell call as `orrery command run --limit S " +
+		"Run a build, a test suite or any command of uncertain cost or duration as `orrery command run --limit S " +
 		"-- COMMAND ARGS...` from this worktree, with the command written as it is in a shell there and S its limit in " +
 		"seconds, for example `orrery command run --limit 1800 -- scripts/in-devenv -c 'go test ./internal/build/'`. " +
 		"`orrery command run` waits for a machine with room, prints the command's output and exits with the command's " +

@@ -226,3 +226,53 @@ func TestCommandRunStartStoresRunAnswersIDAndLaunchesOnce(t *testing.T) {
 		t.Fatalf("launch was called %d times, want once", n)
 	}
 }
+
+func TestCommandRunDirector(t *testing.T) {
+	f := newCommandStartFixture(t, stepGatePoolsText(gates.DefaultPool))
+	ctx := t.Context()
+	err := f.store.ApplyEngine(ctx, []store.EngineOp{
+		store.EngineAdd{ID: "director", Host: commandStartHost, Dir: f.dir, State: "working"},
+		store.EngineAdd{ID: "idle", Host: commandStartHost, Dir: f.dir, State: "idle"},
+	}, commandStartTime())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(id string) (string, error) {
+		return f.runs.Start(ctx, id, []string{"/bin/true"}, time.Minute, f.dir)
+	}
+	if _, err = run("idle"); !errors.Is(err, ErrCommandRefused) {
+		t.Fatal("accepted inactive caller", err)
+	}
+	commandStartNothingStored(t, f)
+	id, err := run("director")
+	if err != nil {
+		t.Fatal(err)
+	}
+	launched := <-f.launched
+	if launched.Caller != "director" || launched.Host != commandStartHost {
+		t.Fatal(launched)
+	}
+	saved, err := f.store.SignalRequest(ctx, id)
+	if err != nil || saved.GetProvenance().GetSession() != "director" ||
+		saved.GetProvenance().GetProject() != "session:director" {
+		t.Fatal(saved, err)
+	}
+	scope, err := resolveSignal(ctx, f.store, store.EpicCaller{Session: "director"})
+	if err != nil || !scope.allows(saved.Provenance.Project) || scope.allows("session:other") || scope.Fleet {
+		t.Fatalf("director cannot inspect own request in isolation: %+v %v", scope, err)
+	}
+}
+
+func TestSessionCommandGuidance(t *testing.T) {
+	for _, step := range []bool{false, true} {
+		for _, h := range []string{"claude", "codex"} {
+			sp := spawnSpec{step: step, harness: h, appendSystemPrompt: "Existing instructions."}
+			got := sp.launchSpec("session", "dir").AppendSystemPrompt
+			for _, want := range []string{"Existing instructions.", "orrery command run --limit", "uncertain", "Warden", "omit unknown"} {
+				if !strings.Contains(got, want) {
+					t.Errorf("step %v %s missing %q", step, h, want)
+				}
+			}
+		}
+	}
+}

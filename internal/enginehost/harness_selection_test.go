@@ -55,7 +55,7 @@ func TestDirectorHarnessSelection(t *testing.T) {
 				t.Fatalf("Start = %q, %v", id, err)
 			}
 			if got := host.spec; got.Harness != tc.wantHarness || got.Model != tc.wantModel ||
-				got.AppendSystemPrompt != "owner instructions "+activityHint {
+				got.AppendSystemPrompt != "owner instructions "+activityHint+" "+commandHint {
 				t.Errorf("launch %+v, want %s / %q with Director instructions", got, tc.wantHarness, tc.wantModel)
 			}
 			row, err := m.engineRow(t.Context(), id)

@@ -6,6 +6,14 @@ Proposed delivery 3. See [command accounting](command-accounting.md) and [verifi
 
 A member requests one explicitly portable Orrery check. Warden sees the eligible registered routes, estimated compute and transfer costs, and current pressure. If Warden chooses another fixed worker, the caller follows the original command ID through one remote execution and gets verified output and exit status. A local-only command stays local. The controller never becomes a worker.
 
+## One command record, separate decisions
+
+Keep the request ID stable through admission and link every attempt to its actual grant, source observation, run measurements and result. Preserve the request even when it never launches. A workload label and historical measurements are useful for scheduling across revisions. They confer no result credit.
+
+For local reuse as well as transfer, resolve the same declared action before looking for a match. Bind the exact argv, relative working directory, immutable source tree and overlays, declared input digests, approved environment values, executable and transitive closure, platform, isolation and output policy. Identify the declaration and freshness requirements. Reuse the proof manifest and fleet pins where they already carry these facts. Store references to verified content, never ambient credentials or a dump of the caller's environment. Revalidate the bound inputs at execution. A changed checkout while waiting invalidates the match.
+
+Only share an execution when its effects permit sharing and the consumer can independently accept its result. Unknown inputs, mutable external dependencies or unclassified effects leave an ordinary command local and unshared. Preserve required fresh samples. A remote action additionally needs authorized transfer, a verified destination and a collected receipt. Test that identical argv with different edits, tools, effective environment or permissions never acquires the wrong result.
+
 ## Delivery sequence
 
 1. Inventory released fleettransport source, toolchain, sandbox, supervisor, receipt and collection code. Trace the production daemon and worker entry points. Prove the local path first with a synthetic external transport. Add one portable declaration using the generic interface. Every other command retains its existing placement.

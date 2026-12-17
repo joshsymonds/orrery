@@ -530,3 +530,86 @@ func r4JournalEntries(request *fleetv1.FleetRequest) fleet.Append {
 	}
 	return fleet.Append{RequestID: request.RequestId, Records: entries}
 }
+
+func TestReviewedCommandJournal(t *testing.T) {
+	ctx := t.Context()
+	f := newCommandStartFixture(t, stepGatePoolsText(gates.DefaultPool))
+	submit := func(id, dir, revision, base, recipe string) *gateCourse {
+		t.Helper()
+		exchange := &projectExchange{}
+		exchange.recipe.ID = recipe
+		exchange.req.Pin.Base = base
+		exchange.req.DeclarationSHA256 = "declaration"
+		check := &physicalCheck{exchangeDir: dir}
+		check.spec.exchange = exchange
+		argv := append(recipePrefix(dir), "/bin/tool", recipe, "private-argument")
+		course := &gateCourse{
+			req: grants.Request{Kind: grants.KindCapture, Project: "paper", Ref: id, Command: argv},
+			run: gateRun{
+				Ledger: gateLedger{ledger: f.store, now: commandStartTime},
+				work:   managedWork{proof: check},
+				Run:    store.ProcessRun{Revision: revision},
+			},
+		}
+		r4Check(t, course.prepareSignals(ctx, ""))
+		if course.req.Command[4] != dir {
+			t.Fatal("changed launch directory")
+		}
+		return course
+	}
+	first := submit("one", "/tmp/proof-run-1", "a", "base", "go-whole")
+	r4Check(t, first.run.signals.begin(ctx, grants.Grant{ID: "grant-one"}, commandStartTime()))
+	r4Record(t, first)
+	next := submit("two", "/tmp/proof-run-2", "b", "base", "go-whole")
+	saved, err := f.store.SignalRequest(ctx, next.req.SignalID)
+	r4Check(t, err)
+	if first.req.SignalID == next.req.SignalID || len(saved.Prior) != 1 ||
+		saved.Provenance.Sizing.GetCpuCores() != 1.5 ||
+		!strings.Contains(saved.Provenance.Workload, "go-whole") ||
+		strings.Contains(saved.Provenance.Workload, "private-argument") {
+		t.Errorf("missing isolated recipe cost history: %v", saved)
+	}
+	for _, other := range []*gateCourse{submit("three", "/tmp/3", "b", "base", "go-selected"), submit("four", "/tmp/4", "b", "other", "go-whole")} {
+		if len(other.req.Prior) > 0 {
+			t.Fatal("different recipe or reporter inherited cost")
+		}
+	}
+}
+
+func TestWardenCommandJournal(t *testing.T) {
+	cut := &grants.SignalSnapshot{
+		Machines: []grants.FleetBoardMachine{{Name: "worker"}},
+		Samples: map[string]*fleetv1.FleetSample{
+			"worker": {Io: &fleetv1.FleetPressure{SomeAvg10: proto.Float64(2), SomeAvg60: proto.Float64(44)}},
+		},
+		Running:  []grants.BoardRun{{Grant: "g", Machine: "worker"}},
+		Attempts: map[string]fleet.AttemptKey{"g": {RequestID: "r"}},
+		Requests: map[string]*fleetv1.FleetRequest{
+			"r": {
+				Provenance: &fleetv1.FleetProvenance{Workload: "recipe/whole/abc"},
+				Argv: []string{
+					"bash",
+					"sensitive-arg",
+				},
+				Prior: []*fleetv1.FleetFeedback{{Outcome: r4Pass, Readings: r4Measured()}},
+			},
+		},
+	}
+	var start StepStart
+	err := memberStep(
+		&start,
+		FleetWardenPromptInput{
+			Preview: judgeCut(t.Context(), cut, "", "", nil),
+			Members: []grants.MemberOffer{{Token: "offer"}},
+		},
+	)
+	r4Check(t, err)
+	for _, want := range []string{"recipe/whole", "wall_us=200", "cpu_us=300", "some60", "io=44"} {
+		if !strings.Contains(start.Prompt, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if strings.Contains(start.Prompt, "sensitive-arg") {
+		t.Error("leaked raw argument")
+	}
+}

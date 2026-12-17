@@ -167,6 +167,13 @@ func psi(p *fleetv1.FleetPressure) string {
 	return measured(p.SomeAvg10)
 }
 
+func sustainedPressure(p *fleetv1.FleetPressure) string {
+	if p == nil {
+		return judgeUnknown
+	}
+	return measured(p.SomeAvg60)
+}
+
 func sampleText(sample *fleetv1.FleetSample) string {
 	if sample == nil {
 		return "sample unknown"
@@ -176,7 +183,7 @@ func sampleText(sample *fleetv1.FleetSample) string {
 		observed = sample.Observed.AsTime().UTC().Format(time.RFC3339)
 	}
 	return fmt.Sprintf(
-		"source=%s observed=%s total %s available RAM=%s busy cores=%s pressure some10 %s missing=%d",
+		"source=%s observed=%s total %s available RAM=%s busy cores=%s pressure some10 %s some60 cpu=%s memory=%s io=%s missing=%d",
 		JudgeText(
 			sample.Source,
 			judgeNameBytes,
@@ -186,6 +193,9 @@ func sampleText(sample *fleetv1.FleetSample) string {
 		measured(sample.AvailableRamBytes),
 		measured(sample.BusyCores),
 		pressure(sample),
+		sustainedPressure(sample.Cpu),
+		sustainedPressure(sample.Memory),
+		sustainedPressure(sample.Io),
 		len(sample.Missing),
 	)
 }
@@ -193,6 +203,11 @@ func sampleText(sample *fleetv1.FleetSample) string {
 func feedbackText(feedback *fleetv1.FleetFeedback) string {
 	if feedback == nil {
 		return "comparable peaks and error unknown"
+	}
+	if feedback.AttemptId == "" && feedback.Readings != nil {
+		return fmt.Sprintf("Prior %s wall_us=%s cpu_us=%s actual %s signed error %s",
+			feedback.Outcome, measured(feedback.Readings.WallUsec), measured(feedback.Readings.CpuUsec),
+			dimensions(feedback.Actual), dimensions(feedback.SignedError))
 	}
 	return fmt.Sprintf(
 		"attempt %s %s actual peaks %s signed error %s destination peak pressure %s",
@@ -391,6 +406,7 @@ func runningFacts(
 			Machine: run.Machine,
 			SinceMs: run.Since.UnixMilli(),
 			State:   "active run",
+			Reason:  JudgeText(cut.Requests[id].GetProvenance().GetWorkload(), judgeLabelBytes),
 		}
 		if run.Task != "" && (run.Mark != "" || run.Stalled || grant != "") {
 			entry.State = "active task handoff " + run.Task

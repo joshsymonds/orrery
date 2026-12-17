@@ -59,6 +59,7 @@ func memberStep(start *StepStart, in FleetWardenPromptInput) error {
 	out.WriteString(
 		`You are Warden. Owner, 2026-12-12: “The work should always go to warden: warden should rule whether something is in or out.”
 Protect owner responsiveness and useful work. Pack compatible work and weigh queue age, demand, measured pressure and pending approvals together.
+Queue age informs who goes next. It does not create headroom. Idle cores can reflect blocked I/O. Weigh sustained CPU and I/O pressure, work already admitted and unknown costs before packing another run. A matching workload suggests comparable cost only, never permission to skip a request.
 Decide once per offerId. Give a reason. For approve, place is the 1-based position in places. For wait specify positive seconds to look again. For deny explain the remedy. Use zero for unused numbers.
 On wait the caller stays asleep on the same request. The broker wakes you after the seconds you choose to reconsider it. Do not ask the caller to resubmit.
 A grant wakes the executor. A denial ends the request and returns your reason to the caller.
@@ -68,6 +69,9 @@ Never start a step or capture. They would queue behind this decision. Only the o
 	out.WriteString(wardenOwnerRole)
 	out.WriteString(estimateAdvice)
 	for _, o := range in.Members {
+		o.RequestID = JudgeText(o.RequestID, judgeIDBytes)
+		o.Program = JudgeText(o.Program, judgeNameBytes)
+		o.Workload = JudgeText(o.Workload, judgeLabelBytes)
 		o.Project = JudgeText(o.Project, judgeLabelBytes)
 		data, err := json.Marshal(o)
 		if err != nil {

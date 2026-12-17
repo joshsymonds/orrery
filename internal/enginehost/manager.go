@@ -3182,6 +3182,14 @@ func (m *Manager) recordLaunch(ctx context.Context, id string, sp spawnSpec) err
 	return nil
 }
 
+// Both harnesses receive this on launch and resume, including sessions without a configured role.
+const commandHint = "When permitted to execute commands, use the shell directly for quick inspection. " +
+	"Submit builds, tests, resource-intensive work and commands of uncertain cost or duration through " +
+	"orrery command run --limit S -- COMMAND ARGS... from the working directory. S is a runtime ceiling in seconds. " +
+	"Before -- add known estimates (--cores N --memory BYTES --gpus N --vram BYTES), omit unknown values. " +
+	"Use bash -c for pipelines inside the submitted command. Wait for the result. Do not bypass a wait or refusal. " +
+	"Never submit from a Warden decision or recursively from scheduled work."
+
 func (sp spawnSpec) launchSpec(id, dir string) holderhost.Spec {
 	model := sp.model
 	if sp.step && sp.harness == roles.HarnessClaude {
@@ -3196,7 +3204,7 @@ func (sp spawnSpec) launchSpec(id, dir string) holderhost.Spec {
 		Resume:             sp.threadID,
 		Model:              model,
 		Effort:             sp.effort,
-		AppendSystemPrompt: sp.appendSystemPrompt,
+		AppendSystemPrompt: strings.TrimSpace(sp.appendSystemPrompt + " " + commandHint),
 		Tools:              sp.tools,
 		DisallowedTools:    sp.disallowedTools,
 		Agent:              sp.agent,

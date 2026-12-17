@@ -333,6 +333,7 @@ func (c *gateCourse) defaultSubmission(
 		c.run.Ledger.clock(),
 		req.Submitted,
 	)
+	c.describeRecipe(request)
 	request.RequestId = id
 	request.Keys = []*fleetv1.FleetWorkKey{{Repository: project, Kind: kind, WorkId: id}}
 	request.Minimum = startingDimensions(req.Starting)
@@ -343,6 +344,26 @@ func (c *gateCourse) defaultSubmission(
 		return nil, fmt.Errorf("record gate request: %w", err)
 	}
 	return request, nil
+}
+
+// describeRecipe groups cost samples across candidates under the same reviewed
+// reporter. Only the exchange directory is ephemeral. Never change the launch,
+// request ID, proof manifest or evidence equivalence key.
+func (c *gateCourse) describeRecipe(request *fleetv1.FleetRequest) {
+	check := c.run.work.proof
+	if check == nil || check.spec.exchange == nil || check.exchangeDir == "" {
+		return
+	}
+	prefix := recipePrefix(check.exchangeDir)
+	argv := c.req.Command
+	if len(argv) <= len(prefix) || !slices.Equal(argv[:len(prefix)], prefix) {
+		return
+	}
+	exchange := check.spec.exchange
+	pin := exchange.req.Pin
+	p := request.Provenance
+	p.Workload = "recipe/" + exchange.recipe.ID + "/" + signalIdentity(argv[len(prefix):]...)
+	p.Environment = signalIdentity(c.req.Host, pin.Base, exchange.req.DeclarationSHA256, fmt.Sprint(c.req.Routes))
 }
 
 func startingDimensions(start grants.Requirement) *fleetv1.FleetDimensions {

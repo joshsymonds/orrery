@@ -2,6 +2,7 @@ package grants
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -84,5 +85,42 @@ func TestFleetR5_CompleteSnapshot(t *testing.T) {
 			t.Fatal("mutation reached broker")
 		}
 		t.Logf("total=%d last=%s legacy=5 held=1 running=1 settling=1 immutable scope=37", n, last)
+	}
+}
+
+func TestAdmissionJournal(t *testing.T) {
+	b := NewBroker(Config{Host: "controller"})
+	t.Cleanup(b.Close)
+	prior := &fleetv1.FleetFeedback{Actual: &fleetv1.FleetDimensions{RamBytes: proto.Int64(937)}}
+	w := &waiter{
+		id: "local",
+		req: Request{
+			SignalID: "capture:one",
+			Host:     "worker",
+			Kind:     KindCapture,
+			Command:  []string{"tool", "private-argument"},
+			Provenance: &fleetv1.FleetProvenance{
+				Workload: "recipe/go-whole/abc",
+			},
+			Prior: []*fleetv1.FleetFeedback{prior},
+		},
+	}
+	w.review.token = "token"
+	b.waiting = append(b.waiting, w)
+	raw, err := json.Marshal(b.MemberOffers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "capture:one") || !strings.Contains(string(raw), "go-whole") ||
+		strings.Contains(string(raw), "private-argument") {
+		t.Errorf("unidentified offer %s", raw)
+	}
+	snap := w.signalRequest()
+	if len(snap.Prior) != 1 || snap.Prior[0].Actual.GetRamBytes() != 937 {
+		t.Fatal("snapshot lost history")
+	}
+	*snap.Prior[0].Actual.RamBytes = 0
+	if prior.Actual.GetRamBytes() != 937 {
+		t.Fatal("snapshot aliases broker history")
 	}
 }

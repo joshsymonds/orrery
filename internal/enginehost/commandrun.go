@@ -209,7 +209,7 @@ func (c *CommandRuns) startOf(
 		if placed := queue.placedOf(grant); placed.Machine != "" {
 			machine, runner = placed.Machine, placed.Runner
 		}
-		stamp := c.writerSource(ctx, run)
+		stamp := c.launchSource(ctx, run)
 		if launchErr := c.cfg.Store.RecordCommandSourceLaunch(
 			ctx,
 			run.ID,

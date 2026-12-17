@@ -745,6 +745,14 @@ A missing execution measurement is unknown, never queue or transfer time. A lega
 lease or result. Journal-backed feedback is indexed only after the actual attempt, readings and result links pass
 the journal's head and ownership checks. Replaying identical completion is harmless; conflicting data is refused.
 
+### Connecting admission to execution
+
+Match the request ID in a Warden member offer to the request in `run_estimates`. Each reconsideration has a fresh offer ID. The daemon logs the applied choice with both IDs. A wait or denial has no execution cost. For a grant, use its attempt record to compare submitted estimates with actuals. The member prompt includes the program basename, workload, previous measured costs when known, and short and sustained pressure readings. Raw arguments stay out of the offer.
+
+A reviewed recipe uses its declared ID and a digest of the command after the private exchange wrapper. The origin, reviewed base, declaration and routes distinguish environments. This lets a different candidate use past costs without sharing a result. Evidence still requires its own applicability decision. Existing records keep their original workload identity, so a new recipe key starts without history.
+
+A scheduled shell command records the requested argument vector and the expanded launch vector. At launch, an Orrery conversation or non-implementer step in a Git checkout records HEAD and the observed dirty state when available. Implementers retain the existing changes digest. These are checkout observations. They neither freeze the inputs nor identify the resolved tool closure. Missing or mutable inputs preclude treating these records as replay evidence.
+
 ### Execution evidence
 
 The gate selects the measurement source before launching its holder. A locally placed command uses

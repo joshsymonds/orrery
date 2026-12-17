@@ -257,7 +257,7 @@ func TestDirectorRoleEmptyRoleAddsOnlyActivityHint(t *testing.T) {
 			sink := newDirectorSink()
 			m := newDirectorManager(t, directorEnviron(t, configHome), sink, "", nil)
 			id, dir, start := startDirectorSession(t, m, sink, "", tc.model)
-			const hint = " --append-system-prompt " + activityHint
+			const hint = " --append-system-prompt " + activityHint + " " + commandHint
 			if start != tc.start+hint {
 				t.Fatalf("start argv = %q, want %q", start, tc.start+hint)
 			}
@@ -373,7 +373,10 @@ func TestDirectorRoleStepNeverGetsRole(t *testing.T) {
 	if !hasFlagValue(args, "--agent", "reviewer") || !hasArg(args, "--strict-mcp-config") {
 		t.Fatalf("step args = %q, want --agent reviewer and --strict-mcp-config", args)
 	}
-	for _, flag := range []string{"--model", "--effort", "--append-system-prompt", "--tools", "--disallowedTools"} {
+	if !strings.Contains(args, "--append-system-prompt "+commandHint+" --agents") {
+		t.Fatalf("expected only shared command guidance: %q", args)
+	}
+	for _, flag := range []string{"--model", "--effort", "--tools", "--disallowedTools"} {
 		if hasArg(args, flag) {
 			t.Fatalf("step args = %q, want no %s", args, flag)
 		}
@@ -402,11 +405,11 @@ func TestDirectorRoleMissingRoleStartsAsTodayAndNoticesOnce(t *testing.T) {
 			sink := newDirectorSink()
 			m := newDirectorManager(t, directorEnviron(t, configHome), sink, "", nil)
 			_, _, start := startDirectorSession(t, m, sink, "", "")
-			if start != base.Start {
+			if start != base.Start+" --append-system-prompt "+commandHint {
 				t.Fatalf("start argv = %q, want the base commit's %q", start, base.Start)
 			}
 			_, _, startModel := startDirectorSession(t, m, sink, "", "haiku")
-			if startModel != base.StartModel {
+			if startModel != base.StartModel+" --append-system-prompt "+commandHint {
 				t.Fatalf("start argv with a model = %q, want the base commit's %q", startModel, base.StartModel)
 			}
 			notices := directorRoleNotices(sink)

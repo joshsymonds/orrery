@@ -106,15 +106,22 @@ func (c *CommandRuns) StartEstimated(
 }
 
 // callerHost returns the orrery name and the Host of the host the session caller names runs on: the host its step row
-// names, or the host its epic is stored on when the row names none (see hostOfRecord). A caller that is no step has no
-// host of its own, and is refused.
+// names, or the host its epic is stored on when the row names none (see hostOfRecord). Active conversations run on their recorded host.
 func (c *CommandRuns) callerHost(ctx context.Context, caller string) (string, hostexec.Host, error) {
 	row, err := c.cfg.Store.Step(ctx, caller)
 	switch {
 	case errors.Is(err, store.ErrNoStep):
+		session, lookupErr := activeConversation(ctx, c.cfg.Store, caller)
+		if lookupErr == nil {
+			host, hostErr := c.cfg.Hosts.Host(session.Host)
+			if hostErr != nil {
+				return "", nil, fmt.Errorf("command host of session: %w", hostErr)
+			}
+			return session.Host, host, nil
+		}
 		return "", nil, fmt.Errorf(
-			"%w: %w: %s is no step orrery started, so no host is its own",
-			ErrCommandRefused, errCommandHostSide, caller,
+			"%w: %w: %s is no step orrery started and has no active conversation: %w",
+			ErrCommandRefused, errCommandHostSide, caller, lookupErr,
 		)
 	case err != nil:
 		return "", nil, fmt.Errorf("command run: read caller %s: %w", caller, err)
