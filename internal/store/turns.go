@@ -14,7 +14,7 @@ import (
 // and closes. It returns an error that matches ErrUnavailable when the file is missing or the database is busy.
 // It never creates the file and never writes the database.
 func (r *Reader) LastTurnEnds(ctx context.Context) (map[string]int64, error) {
-	db, closeDB, err := r.database()
+	db, closeDB, err := r.database(ctx)
 	if err != nil {
 		return nil, err
 	}

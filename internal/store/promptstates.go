@@ -198,7 +198,7 @@ func (s *Store) PromptStates(ctx context.Context, id string) ([]PromptState, err
 // reads the store file as Snapshot does, and returns an error matching ErrUnavailable when the file is missing or the
 // database is busy.
 func (r *Reader) PromptStates(ctx context.Context, id string) ([]PromptState, error) {
-	db, closeDB, err := r.database()
+	db, closeDB, err := r.database(ctx)
 	if err != nil {
 		return nil, err
 	}

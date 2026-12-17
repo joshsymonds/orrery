@@ -3446,7 +3446,7 @@ func (h *sessionHost) phase(name string, phase func()) {
 
 // openStore opens the store at its resolved path and logs "store open" once the store is open and migrated. A store
 // that is busy when it opens, as Litestream holds it during a checkpoint, is tried again each storeOpenRetry, waiting on
-// retryAfter (time.After when nil), until it opens or ctx ends; the wait is logged as "store busy, retrying open". When
+// retryAfter (time.After when nil), until it opens or ctx ends; the wait is logged as "store unavailable, retrying open". When
 // the path does not resolve or the store cannot be opened for another reason, it logs the error and returns nil, so
 // orreryd serves hooks and notifications without the store. The store warns on logger of each call over 100 ms and
 // counts it on metrics, and each of its writes waits at most busy for the write lock.
@@ -3473,11 +3473,11 @@ func openStore(
 			logger.InfoContext(ctx, "store open", "path", path)
 			return st
 		}
-		if !store.Busy(err) {
+		if !store.RetryOpen(err) {
 			logger.ErrorContext(ctx, "store unavailable, serving without it", "path", path, "error", err)
 			return nil
 		}
-		logger.WarnContext(ctx, "store busy, retrying open", "path", path, "error", err)
+		logger.WarnContext(ctx, "store unavailable, retrying open", "path", path, "error", err)
 		select {
 		case <-retryAfter(storeOpenRetry):
 		case <-ctx.Done():

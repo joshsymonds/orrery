@@ -368,7 +368,7 @@ func TestReaderOpenRejectsWrites(t *testing.T) {
 	}
 	eventsBefore := eventsOf(t, s)
 
-	db, err := NewReader(path).connect()
+	db, err := OpenReadPool(t.Context(), path)
 	if err != nil {
 		t.Fatalf("open reader database: %v", err)
 	}
@@ -427,4 +427,23 @@ func TestSnapshotLeavesRowsAndEventsUnchanged(t *testing.T) {
 
 	assertSessions(t, s, rowsBefore)
 	assertEvents(t, s, eventsBefore)
+}
+
+func TestReaderPoolRecoversAfterMissingLocation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	r := NewPooledReader(path)
+	closeReader(t, r)
+	if _, err := r.Snapshot(t.Context()); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("missing location: %v", err)
+	}
+	seedMigrated(t, path)
+	if _, err := r.Snapshot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Snapshot(t.Context()); err == nil {
+		t.Fatal("pool reopened after close")
+	}
 }

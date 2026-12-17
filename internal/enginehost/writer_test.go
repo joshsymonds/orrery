@@ -3,7 +3,6 @@ package enginehost
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,11 +15,9 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/storetest"
 	"github.com/joshsymonds/orrery/internal/waittest"
-
-	// The blank import registers the "sqlite3" driver the lock test opens a second connection with.
-	_ "github.com/mattn/go-sqlite3"
 )
 
 // recordingApplier forwards to a real store and records every ApplyEngine call, failed ones included.
@@ -138,15 +135,12 @@ func promptTexts(t *testing.T, path, id string) []string {
 // lockWrites holds the store's write lock from a second connection until the returned release is called.
 func lockWrites(t *testing.T, path string) (release func()) {
 	t.Helper()
-	other, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open second connection: %v", err)
-	}
+	other := pgtest.Admin(t, path)
 	conn, err := other.Conn(t.Context())
 	if err != nil {
 		t.Fatalf("second connection: %v", err)
 	}
-	if _, err := conn.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
+	if _, err := conn.ExecContext(t.Context(), "BEGIN; SELECT orrery_internal.begin_write('all')"); err != nil {
 		t.Fatalf("take write lock: %v", err)
 	}
 	var once sync.Once
@@ -852,5 +846,29 @@ func TestCommitAllWithNoOpsReturnsAtOnce(t *testing.T) {
 	}
 	if len(errs) != 2 || errs[0] != nil || errs[1] != nil {
 		t.Fatalf("CommitAll with groups that have no ops: got %v, want two nil errors", errs)
+	}
+}
+
+type unknownCommit struct{}
+
+func (unknownCommit) ApplyEngine(context.Context, []store.EngineOp, time.Time) error {
+	return fmt.Errorf("lost reply: %w", store.ErrCommitUnknown)
+}
+func TestWriterNeverReplaysUnknownCommit(t *testing.T) {
+	w := NewWriter(WriterConfig{Applier: unknownCommit{}})
+	results, err := w.putAll(t.Context(), []SessionOps{{ID: "a", Ops: []store.EngineOp{prompt("a", "only once")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.flush(t.Context()) || len(w.queue) != 0 || len(w.unstored) != 0 {
+		t.Fatal("ambiguous batch retained")
+	}
+	select {
+	case <-results[0][0].done:
+		if !errors.Is(results[0][0].err, store.ErrCommitUnknown) {
+			t.Fatalf("outcome: %v", results[0][0].err)
+		}
+	default:
+		t.Fatal("caller still waiting")
 	}
 }

@@ -284,6 +284,9 @@ type DatabaseLocation struct {
 	Writer   string
 }
 
+// ErrCommitUnknown means that retrying the operation could duplicate a committed write.
+var ErrCommitUnknown = postgres.ErrCommitUnknown
+
 func location(path string) (DatabaseLocation, error) {
 	var loc DatabaseLocation
 	data, err := os.ReadFile(path + ".postgres")

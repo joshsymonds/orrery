@@ -35,7 +35,7 @@ func (r *Reader) StepFacts(ctx context.Context, ids []string) (map[string]StepFa
 	if len(ids) == 0 {
 		return map[string]StepFacts{}, nil
 	}
-	db, closeDB, err := r.database()
+	db, closeDB, err := r.database(ctx)
 	if err != nil {
 		return nil, err
 	}

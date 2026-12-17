@@ -26,7 +26,7 @@ func (r *Reader) ClientMessagePrompts(
 	if len(promptIDs) == 0 {
 		return map[string]bool{}, nil
 	}
-	db, closeDB, err := r.database()
+	db, closeDB, err := r.database(ctx)
 	if err != nil {
 		return nil, err
 	}

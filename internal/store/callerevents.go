@@ -163,7 +163,7 @@ type PendingEvent struct {
 //
 // It returns an error matching ErrUnavailable when the store file is missing or the database is busy.
 func (r *Reader) PendingCallerEvents(ctx context.Context, session string) ([]PendingEvent, error) {
-	db, closeDB, err := r.database()
+	db, closeDB, err := r.database(ctx)
 	if err != nil {
 		return nil, err
 	}

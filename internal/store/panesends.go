@@ -53,7 +53,7 @@ func (s *Store) RecordPaneSend(ctx context.Context, host, pane, text, client str
 // on a connection it opens and closes. It returns an error that matches ErrUnavailable when the file is missing or the
 // database is busy. It never creates the file and never writes the database.
 func (r *Reader) PaneSends(ctx context.Context, host, pane string, from, to int64) ([]PaneSend, error) {
-	db, closeDB, err := r.database()
+	db, closeDB, err := r.database(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -89,7 +89,7 @@ func checkPutOffKey(kind, session, question string) error {
 // transaction on a connection it opens and closes. It returns an error that matches ErrUnavailable when the file is
 // missing or the database is busy. It never creates the file and never writes the database.
 func (r *Reader) PutOffQuestions(ctx context.Context) ([]PutOffMark, error) {
-	db, closeDB, err := r.database()
+	db, closeDB, err := r.database(ctx)
 	if err != nil {
 		return nil, err
 	}

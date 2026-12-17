@@ -103,7 +103,7 @@ func (r *Reader) Events(ctx context.Context, after int64, limit int) (EventPage,
 	if limit < 1 {
 		return EventPage{}, fmt.Errorf("event page limit %d: must be at least 1", limit)
 	}
-	db, closeDB, err := r.database()
+	db, closeDB, err := r.database(ctx)
 	if err != nil {
 		return EventPage{}, err
 	}

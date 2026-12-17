@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
+
+	"github.com/joshsymonds/orrery/internal/store/postgres"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -37,10 +40,11 @@ type Snapshot struct {
 // Start both after verifying the restored controller.
 // Reader opens a read-only PostgreSQL pool per call or shares it until Close.
 type Reader struct {
-	path string
-	pool *sql.DB
-	// poolErr is why NewPooledReader could not make its pool. Each read returns it.
-	poolErr error
+	path   string
+	pooled bool
+	mu     sync.Mutex
+	pool   *sql.DB
+	closed bool
 	// at, when set, runs at each point of a Snapshot or Events read (see readPoint). It is a test seam: production
 	// leaves it nil.
 	at func(readPoint)
@@ -65,11 +69,8 @@ func NewReader(path string) *Reader {
 
 // NewPooledReader shares read-only connections until Close.
 func NewPooledReader(path string) *Reader {
-	r := NewReader(path)
-	r.pool, r.poolErr = r.connect()
-	return r
+	return &Reader{path: path, pooled: true}
 }
-func (r *Reader) connect() (*sql.DB, error) { return OpenReadPool(context.Background(), r.path) }
 
 // OpenReadPool connects administrative readers to the same controller as
 // the daemon. Transactions use a read-only repeatable-read snapshot.
@@ -80,11 +81,17 @@ func OpenReadPool(ctx context.Context, path string) (*sql.DB, error) {
 	}
 	db, err := loc.open(ctx, true, readConns, 0)
 	if err != nil {
+		if !unavailable(err) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	return db, nil
 }
 func (r *Reader) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = true
 	if r.pool == nil {
 		return nil
 	}
@@ -94,16 +101,24 @@ func (r *Reader) Close() error {
 // database returns the database a read runs on, and closeDB, which the read calls once it has run. A pooled reader's
 // database is its pool, and its closeDB leaves the pool open for the next read. Any other reader opens a connection for
 // the read, and its closeDB closes that connection.
-func (r *Reader) database() (*sql.DB, func() error, error) {
-	if r.poolErr != nil {
-		return nil, nil, r.poolErr
+func (r *Reader) database(ctx context.Context) (*sql.DB, func() error, error) {
+	if r.pooled {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.closed {
+			return nil, nil, sql.ErrConnDone
+		}
+		if r.pool != nil {
+			return r.pool, func() error { return nil }, nil
+		}
 	}
-	if r.pool != nil {
-		return r.pool, func() error { return nil }, nil
-	}
-	db, err := r.connect()
+	db, err := OpenReadPool(ctx, r.path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open store reader: %w", err)
+	}
+	if r.pooled {
+		r.pool = db
+		return db, func() error { return nil }, nil
 	}
 	return db, db.Close, nil
 }
@@ -119,7 +134,7 @@ func (r *Reader) reach(point readPoint) {
 // matches ErrUnavailable when the file is missing or the database is busy. It never creates the file or its
 // directory, and it never writes the database.
 func (r *Reader) Snapshot(ctx context.Context) (Snapshot, error) {
-	db, closeDB, err := r.database()
+	db, closeDB, err := r.database(ctx)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -179,6 +194,9 @@ func Busy(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && (pg.Code == "55P03" || pg.Code == "40001" || pg.Code == "40P01")
 }
+
+// RetryOpen reports contention or an interrupted connection to a configured controller.
+func RetryOpen(err error) bool { return Busy(err) || postgres.Disconnected(err) }
 func unavailable(err error) bool {
-	return errors.Is(err, ErrUnavailable) || Busy(err)
+	return errors.Is(err, ErrUnavailable) || RetryOpen(err)
 }

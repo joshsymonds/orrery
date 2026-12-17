@@ -669,7 +669,7 @@ func (s *Store) WorkItem(ctx context.Context, host string, id int64) (InboxItem,
 // host with none is absent from the map. It reads on the store's read connection and returns an error that matches
 // ErrUnavailable when the store file is missing or the database is busy.
 func (r *Reader) InboxStats(ctx context.Context) (map[string]InboxStat, error) {
-	db, closeDB, err := r.database()
+	db, closeDB, err := r.database(ctx)
 	if err != nil {
 		return nil, err
 	}

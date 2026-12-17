@@ -24,7 +24,7 @@ type EpicUsageSession struct {
 // and no error, when no row has the id. It returns an error that matches ErrUnavailable when the file is missing or the
 // database is busy. It never creates the file and never writes the database.
 func (r *Reader) SessionClaude(ctx context.Context, id string) (string, bool, error) {
-	db, closeDB, err := r.database()
+	db, closeDB, err := r.database(ctx)
 	if err != nil {
 		return "", false, err
 	}
@@ -66,7 +66,7 @@ func readSessionClaude(ctx context.Context, db *sql.DB, id string) (string, bool
 // connection it opens and closes. It returns an error that matches ErrUnavailable when the file is missing or the
 // database is busy. It never creates the file and never writes the database.
 func (r *Reader) EpicUsageSessions(ctx context.Context, epic string) ([]EpicUsageSession, error) {
-	db, closeDB, err := r.database()
+	db, closeDB, err := r.database(ctx)
 	if err != nil {
 		return nil, err
 	}

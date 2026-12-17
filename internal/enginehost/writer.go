@@ -452,6 +452,16 @@ func (w *Writer) flush(ctx context.Context) bool {
 	var err error
 	for len(batch) > 0 {
 		err = w.applier.ApplyEngine(ctx, opsOf(batch), w.now())
+		if errors.Is(err, store.ErrCommitUnknown) {
+			w.logger.ErrorContext(ctx, "engine commit unresolved, cannot replay batch", "ops", len(batch), "err", err)
+			for _, queued := range batch {
+				queued.result.err = err
+			}
+			dropped = append(dropped, batch...)
+			batch = nil
+			err = nil
+			break
+		}
 		var opErr *store.EngineOpError
 		rowGone := errors.Is(err, store.ErrNoEngineSession) || errors.Is(err, store.ErrNoStep)
 		if err == nil || !rowGone || !errors.As(err, &opErr) {

@@ -119,7 +119,7 @@ func (r *Reader) readEngine(ctx context.Context, read func(queries *sqlcgen.Quer
 }
 
 func (r *Reader) readEngineDB(ctx context.Context, read func(sqlcgen.DBTX) error) error {
-	db, closeDB, err := r.database()
+	db, closeDB, err := r.database(ctx)
 	if err != nil {
 		return err
 	}

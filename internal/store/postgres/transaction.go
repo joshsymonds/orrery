@@ -9,9 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -159,7 +162,7 @@ func (w Writer) Write(ctx context.Context, streams []string, fn func(*sql.Tx) er
 	closeErr := conn.Close()
 	closed = true
 	if commitErr != nil {
-		if err = w.resolve(context.WithoutCancel(ctx), xid, commitErr); err != nil {
+		if err = w.resolve(ctx, xid, commitErr); err != nil {
 			return Changes{}, errors.Join(err, closeErr)
 		}
 	}
@@ -201,17 +204,37 @@ func (w Writer) prepare(
 	return changed, xid, nil
 }
 
-func (w Writer) resolve(ctx context.Context, xid string, cause error) error {
-	var status sql.NullString
-	err := w.Pool.QueryRowContext(ctx, "SELECT pg_xact_status($1::text::xid8)", xid).Scan(&status)
-	if err == nil {
-		switch status.String {
-		case "committed":
-			return nil
-		case "aborted":
-			return fmt.Errorf("commit aborted: %w", cause)
-		}
+// Disconnected separates an unavailable server from a bad role, database or manifest.
+func Disconnected(err error) bool {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return strings.HasPrefix(pg.Code, "08") || pg.Code == "57P01" || pg.Code == "57P02" || pg.Code == "57P03"
 	}
-	// Never expose a wrapped driver.ErrBadConn as permission to replay.
-	return fmt.Errorf("%w for transaction %s", ErrCommitUnknown, xid)
+	var conn *pgconn.ConnectError
+	return errors.As(err, &conn) || errors.Is(err, driver.ErrBadConn) || errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF)
+}
+
+func (w Writer) resolve(ctx context.Context, xid string, cause error) error {
+	// Even on caller cancellation, make one independent attempt to learn the outcome.
+	for {
+		check, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		var status sql.NullString
+		err := w.Pool.QueryRowContext(check, "SELECT pg_xact_status($1::text::xid8)", xid).Scan(&status)
+		cancel()
+		switch {
+		case err == nil && status.String == "committed":
+			return nil
+		case err == nil && status.String == "aborted":
+			return fmt.Errorf("commit aborted: %w", cause)
+		case (err == nil && status.String == "in progress") || Disconnected(err) || errors.Is(err, context.DeadlineExceeded):
+			select {
+			case <-time.After(100 * time.Millisecond):
+				continue
+			case <-ctx.Done():
+			}
+		}
+		// Never expose a wrapped driver.ErrBadConn as permission to replay.
+		return fmt.Errorf("%w for transaction %s", ErrCommitUnknown, xid)
+	}
 }
