@@ -84,8 +84,8 @@ internal fun activityOf(
 private fun callLineOf(call: BlockingCall): ActivityLine = ActivityLine(
     key = "$CALL_KEY_PREFIX${call.toolUseId}",
     kind = RunKind.CALL,
-    who = toolLabel(call.tool),
-    what = call.label,
+    who = transcriptToolName(call.tool),
+    what = commandPreview(call.tool, call.label, clipped = true),
     doing = "",
     started = call.start,
     mono = toolGlyphKindOf(call.tool) == "shell",
@@ -186,7 +186,7 @@ internal fun runningThingOf(
         emptyList()
     } else {
         items.filter { it.kind == "tool" && it.parent == line.toolUseId }
-            .map { ToolCall(id = it.id, name = it.tool, input = it.input, result = null, error = false, time = it.time) }
+            .map { ToolCall(id = it.id, name = it.tool, input = it.input, result = null, error = false, time = it.time, command = it.command) }
     }
     return RunningThing(
         key = "$RUNNING_KEY_PREFIX${line.key}",

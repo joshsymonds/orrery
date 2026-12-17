@@ -31,7 +31,7 @@ class RowSummaryLineTest {
         const val SUMMARY = "Plans the rota export and waits for the parser fix."
         const val LAST_WORDS = "Build broke on the rota parser."
         const val WAITS_ON_YOU = "waits on you"
-        const val TOOL_LINE = "Bash ls -la · 0:46"
+        const val TOOL_LINE = "Shell ls -la · 0:46"
 
         // Hard line breaks make the summary four lines whatever the font's widths.
         const val FOUR_LINES =

@@ -72,6 +72,7 @@ The nixpkgs revision is written as a literal in both `devenv.yaml` and `flake.ni
 
 ### Android
 
+- The web and Android conversation readers share `ActivityPresentation.kt`. After changing it run `scripts/in-devenv -c scripts/activity-js.sh` to regenerate `web/src/activity.gen.mjs` and its declarations. Commit both files. The web tests check their source hash and exercise the compiled code. Android compiles the same source directly.
 - `just android-test` assembles the debug APK, then runs Android lint and the JVM unit tests in `android/`. CI runs it when `android/`, `proto/`, `flake.nix` or `flake.lock` changed. `just check` does not run it.
 - `just android-install` builds the debug APK and installs it on a connected device with `adb install -r`. The phone must be paired and connected first.
 - `just android-font` regenerates the Orrery Mono font files (Regular, Bold and Italic) in `android/app/src/main/res/font/`. It subsets Maple Mono NF from the flake's pinned nixpkgs and renames it, because the OFL reserves the Maple Mono name.

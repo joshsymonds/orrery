@@ -196,7 +196,7 @@ class DockStateTest {
 
             composeRule.awaitExactlyOne(hasTestTag(DOCK_INTERRUPT))
             composeRule.onNodeWithTag(DOCK_WORD).assertTextEquals("working")
-            dockState(hasAnyDescendant(hasText("Bash"))).assertIsDisplayed()
+            dockState(hasAnyDescendant(hasText("Shell"))).assertIsDisplayed()
             dockState(hasAnyDescendant(hasText("go test ./internal/..."))).assertIsDisplayed()
             dockState(hasAnyDescendant(hasText("1:02:05"))).assertIsDisplayed()
             composeRule.onNodeWithTag(DOCK_INTERRUPT).performClick()
@@ -484,7 +484,7 @@ class DockStateTest {
 
             composeRule.awaitExactlyOne(hasTestTag(DOCK_INTERRUPT))
             composeRule.onNodeWithTag(DOCK_WORD).assertTextEquals("working")
-            composeRule.onNodeWithText("Bash").assertIsDisplayed()
+            composeRule.onNodeWithText("Shell").assertIsDisplayed()
             composeRule.onAllNodesWithText("working").assertCountEquals(1)
             dockState(hasAnyDescendant(hasText("working"))).assertIsDisplayed()
             composeRule.onNodeWithTag(DOCK_INTERRUPT).performClick()

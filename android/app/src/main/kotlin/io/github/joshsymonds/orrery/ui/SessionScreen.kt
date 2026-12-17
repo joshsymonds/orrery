@@ -325,8 +325,9 @@ internal fun SessionScreen(
     // say its words.
     val presence = presenceOf(hosts, screenHost, nowSeconds, flagged = pane?.unreachable == true)
     val unsent = held?.let { unsentTexts(sentTexts, it.conversation.items, it.queued) }.orEmpty()
-    val folded = remember(conversation?.items, held?.queued, held?.unsent) {
-        held?.let { foldConversation(it.shownItems(), now = nowSeconds) }.orEmpty()
+    val watching = held?.watchingCalls() == true
+    val folded = remember(conversation?.items, held?.queued, held?.unsent, watching) {
+        held?.let { foldConversation(it.shownItems(), now = nowSeconds, watching = watching) }.orEmpty()
     }
     val entries = remember(folded, held?.unfinished, unsent) {
         if (held == null || (held.unfinished.isEmpty() && unsent.isEmpty())) folded

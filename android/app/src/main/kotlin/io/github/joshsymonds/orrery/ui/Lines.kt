@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
@@ -43,6 +44,8 @@ internal val LineColourKey = SemanticsPropertyKey<Color>("LineColour")
 private fun LineFrame(
     kind: String,
     live: Boolean = false,
+    accent: Color? = null,
+    fill: Color? = null,
     onTap: (() -> Unit)? = null,
     opened: @Composable () -> Unit = {},
     head: @Composable RowScope.() -> Unit,
@@ -51,9 +54,10 @@ private fun LineFrame(
         modifier = Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
+            .let { if (fill == null) it else it.background(Brush.horizontalGradient(0f to fill, 0.75f to Color.Transparent)) }
             .padding(vertical = OrreryTokens.Space.four),
     ) {
-        val threadColour = if (live) OrreryTokens.Role.live else OrreryTokens.Line.firm
+        val threadColour = accent ?: if (live) OrreryTokens.Role.live else OrreryTokens.Line.firm
         Box(
             modifier = Modifier
                 .testTag("line-thread")
@@ -152,12 +156,16 @@ internal fun ToolLine(
     marks: EntryMarks? = null,
     base: Int = 0,
     tail: String? = null,
+    now: () -> Long = { 0L },
 ) {
     val isOpen = call.id in expanded
     val result = call.result
     val compact = compactToolOf(call.name, call.input)
-    val input = compact?.words ?: call.input
-    val tap: (() -> Unit)? = if (result != null) ({ onToggle(call.id) }) else null
+    val original = compact?.words ?: call.command.ifEmpty { call.input }
+    val shell = isShell(call.name)
+    val full = (shell && isOpen) || holdsMatch(marks, base, original.length)
+    val input = if (full) original else commandPreview(call.name, original, call.command.isEmpty())
+    val tap: (() -> Unit)? = if (result != null || shell) ({ onToggle(call.id) }) else null
     LineFrame(
         kind = "tool",
         live = running,
@@ -168,14 +176,14 @@ internal fun ToolLine(
                     result,
                     if (call.error) OrreryTokens.Role.bad else OrreryTokens.Ink.two,
                     marks,
-                    base + input.length + 1,
+                    base + original.length + 1,
                 )
             }
         },
     ) {
         ToolGlyph(toolGlyphKindOf(call.name))
         Text(
-            text = compact?.name ?: toolLabel(call.name),
+            text = compact?.name ?: transcriptToolName(call.name),
             color = OrreryTokens.Ink.two,
             style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
             maxLines = 1,
@@ -186,7 +194,7 @@ internal fun ToolLine(
             modifier = Modifier.weight(1f),
             color = OrreryTokens.Ink.three,
             style = if (compact == null) OrreryTokens.Type.code else OrreryTokens.Type.small,
-            maxLines = if (holdsMatch(marks, base, input.length)) Int.MAX_VALUE else 1,
+            maxLines = if (full) Int.MAX_VALUE else 1,
             overflow = TextOverflow.Ellipsis,
         )
         if (call.added > 0 || call.removed > 0) {
@@ -198,7 +206,13 @@ internal fun ToolLine(
             call.error -> LineMark("✗", OrreryTokens.Role.bad)
             result != null -> LineMark("✓", OrreryTokens.Role.ok)
         }
-        if (tail != null) {
+        if (tail == null) {
+            ActivityTime(call.time, if (running) now() else call.ended, when {
+                running -> OrreryTokens.Role.live
+                call.error -> OrreryTokens.Role.bad
+                else -> OrreryTokens.Role.ok
+            })
+        } else {
             Text(
                 text = tail,
                 modifier = Modifier.testTag("step-clock"),
@@ -210,11 +224,15 @@ internal fun ToolLine(
     }
 }
 
-/**
- * A run of tool calls as one line: its count, the tools with their counts, the word running while one of its calls
- * (named in [runningIds]) runs, and a trail of one dot per call in call order. A tap opens a line per call under it,
- * and a second tap folds them again. The run is keyed by its first call. Each call's line ends in what [tailOf] gives it.
- */
+@Composable
+private fun ActivityTime(start: Long, end: Long, colour: Color) {
+    if (start > 0 && end >= start) LineMark(elapsedText(end - start), colour)
+}
+
+// Group expansion and the first call's result must be independent, including during search.
+internal fun runFoldKey(calls: List<ToolCall>): String = "run:${calls.first().id}"
+
+/** Live runs preview recent and still-running calls. Opening a result pins the group across replies. */
 @Composable
 internal fun ToolRun(
     calls: List<ToolCall>,
@@ -223,27 +241,56 @@ internal fun ToolRun(
     runningIds: Set<String> = emptySet(),
     marks: EntryMarks? = null,
     tailOf: (ToolCall) -> String? = { null },
+    title: String = "",
+    live: Boolean = false,
+    now: () -> Long = { 0L },
 ) {
-    val key = calls.first().id
-    val isOpen = key in expanded
-    val running = calls.any { it.id in runningIds }
-    val bases = callBases(calls)
+    val key = runFoldKey(calls)
+    val pinned = key in expanded
+    val closed = "closed:$key"
+    val preview = live && !pinned && closed !in expanded
+    val isOpen = preview || pinned
+    fun running(call: ToolCall) = call.id in runningIds || (live && call.result == null)
+    val active = calls.any(::running)
+    val flags = calls.count { it.error }
+    val complete = calls.all { it.result != null }
+    val tone = activityTone(active, flags, complete)
+    val (accent, fill) = when (tone) {
+        "live" -> OrreryTokens.Role.live to OrreryTokens.Role.liveFill
+        "flagged" -> OrreryTokens.Role.attention to OrreryTokens.Role.attentionFill
+        "ok" -> OrreryTokens.Role.ok to OrreryTokens.Role.okFill
+        else -> null to null
+    }
     LineFrame(
         kind = "run",
-        live = running,
-        onTap = { onToggle(key) },
+        accent = accent,
+        fill = fill,
+        onTap = {
+            if (isOpen && live && closed !in expanded) onToggle(closed)
+            if (!preview) onToggle(key)
+        },
         opened = {
             if (isOpen) {
+                val bases = callBases(calls, title)
+                val visible = calls.indices.filter { !preview || previewCall(running(calls[it]), it, calls.size) }
+                val earlier = calls.size - visible.size
                 Column(modifier = Modifier.padding(top = OrreryTokens.Space.two)) {
-                    calls.forEachIndexed { index, call ->
+                    if (earlier > 0) {
+                        Text(
+                            if (earlier == 1) "1 earlier operation" else "$earlier earlier operations",
+                            modifier = Modifier.clickable { onToggle(key) }.padding(vertical = OrreryTokens.Space.four),
+                            color = OrreryTokens.Ink.three, style = OrreryTokens.Type.small,
+                        )
+                    }
+                    visible.forEach { index ->
+                        val call = calls[index]
                         ToolLine(
-                            call,
-                            running = call.id in runningIds,
-                            expanded = expanded,
-                            onToggle = onToggle,
-                            marks = marks,
-                            base = bases[index],
-                            tail = tailOf(call),
+                            call, running = running(call), expanded = expanded,
+                            onToggle = { id ->
+                                if (preview) onToggle(key)
+                                onToggle(id)
+                            },
+                            marks = marks, base = bases[index], tail = tailOf(call), now = now,
                         )
                     }
                 }
@@ -251,23 +298,38 @@ internal fun ToolRun(
         },
     ) {
         LineCaret(isOpen)
-        Text(
-            text = "${calls.size} tool calls",
-            color = OrreryTokens.Ink.two,
-            style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-            maxLines = 1,
-        )
-        Text(
-            text = toolCounts(calls),
-            modifier = Modifier.weight(1f),
-            color = OrreryTokens.Ink.three,
-            style = OrreryTokens.Type.small,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (running) LineMark("running", OrreryTokens.Role.live)
-        Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
-            calls.forEach { call -> CallDot(dotColourOf(call, runningIds)) }
+        Column(modifier = Modifier.weight(1f)) {
+            val count = activityCount(calls.size)
+            FindText(
+                text = markedText(AnnotatedString(title.ifEmpty { count }), 0, if (title.isEmpty()) null else marks),
+                color = OrreryTokens.Ink.two,
+                style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+            )
+            Text(
+                text = if (title.isEmpty()) toolCounts(calls) else count,
+                color = OrreryTokens.Ink.three,
+                style = OrreryTokens.Type.small,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
+                if (active) LineMark("running", OrreryTokens.Role.live)
+                if (tone == "ok") LineMark("✓", OrreryTokens.Role.ok)
+                if (flags > 0) LineMark("$flags flagged", OrreryTokens.Role.attention)
+                val end = if (active) now() else if (complete) calls.maxOf { it.ended } else 0L
+                ActivityTime(calls.first().time, end, accent ?: OrreryTokens.Ink.three)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
+                val added = calls.sumOf { it.added }
+                val removed = calls.sumOf { it.removed }
+                if (added > 0) LineMark("+$added", OrreryTokens.Role.ok)
+                if (removed > 0) LineMark("−$removed", OrreryTokens.Role.bad)
+                if (showActivityTrail(live, title.isNotEmpty(), calls.size)) {
+                    calls.forEach { call -> CallDot(dotColourOf(call, runningIds)) }
+                }
+            }
         }
     }
 }

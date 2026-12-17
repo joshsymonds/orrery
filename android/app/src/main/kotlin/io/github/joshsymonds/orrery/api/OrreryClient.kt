@@ -430,6 +430,8 @@ data class ConversationItem(
      * older server.
      */
     val blockedSeconds: Long = 0L,
+    /** Original invocation when [input] was clipped or flattened. */
+    val command: String = "",
 )
 
 /**
@@ -3358,6 +3360,7 @@ class OrreryClient(
             message = message,
             seconds = seconds,
             blockedSeconds = blockedSeconds,
+            command = command,
         )
 
     private fun StepFactsProto.toStepFacts(): StepFacts =

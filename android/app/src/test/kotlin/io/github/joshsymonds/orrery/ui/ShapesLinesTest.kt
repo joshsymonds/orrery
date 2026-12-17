@@ -41,6 +41,23 @@ class ShapesLinesTest {
     val composeRule = mainThreadComposeRule()
 
     @Test
+    fun shellPreviewUnwrapsCodexAndOpensTheOriginalInvocationEvenWithoutAResult() {
+        val raw = "/bin/zsh -lc 'git status'"
+        setLine { expanded, onToggle ->
+            ToolLine(RUNNING.copy(name = "commandExecution", input = raw), expanded = expanded, onToggle = onToggle)
+        }
+        composeRule.onNodeWithTag("line:tool").assertTextContains("git status").performClick()
+        composeRule.onNodeWithText(raw, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun aFlaggedRunUsesTheAttentionColourAndCountsFailedResults() {
+        setLine { expanded, onToggle -> ToolRun(listOf(READ, READ_TWO, FAILED), expanded = expanded, onToggle = onToggle) }
+        assertEquals(OrreryTokens.Role.attention, threadColour())
+        composeRule.onNodeWithTag("line:run").assertTextContains("1 flagged")
+    }
+
+    @Test
     fun toolLineDrawsItsGlyphNameInputAndDoneMarkAndFoldsItsResult() {
         setLine { expanded, onToggle -> ToolLine(READ, expanded = expanded, onToggle = onToggle) }
 
@@ -58,7 +75,7 @@ class ShapesLinesTest {
         setLine { expanded, onToggle -> ToolLine(FAILED, expanded = expanded, onToggle = onToggle) }
 
         composeRule.onNodeWithTag("line:tool")
-            .assertTextContains("Bash")
+            .assertTextContains("Shell")
             .assertTextContains("✗")
         composeRule.onNodeWithTag("line:tool").performClick()
         composeRule.onNodeWithText("vet: unused variable", useUnmergedTree = true).assertIsDisplayed()
@@ -108,7 +125,7 @@ class ShapesLinesTest {
         composeRule.onAllNodesWithTag("line:run", useUnmergedTree = true).assertCountEquals(1)
         composeRule.onNodeWithTag("line:run")
             .assertTextContains("3 tool calls")
-            .assertTextContains("Read ×2, Bash")
+            .assertTextContains("Read ×2, Shell")
         composeRule.onAllNodesWithTag("dot", useUnmergedTree = true).assertCountEquals(3)
         composeRule.onAllNodesWithTag("line:tool", useUnmergedTree = true).assertCountEquals(0)
 

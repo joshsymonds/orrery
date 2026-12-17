@@ -182,7 +182,7 @@ class ShapesTranscriptTest {
             item("result", id = "c-1", text = "synthetic failure", error = true),
         )
 
-        assertEquals(listOf(ConvoEntry.Tool(ToolCall("c-1", "change_create", "synthetic input", "synthetic failure", true, T1))), entries)
+        assertEquals(listOf(ConvoEntry.Tool(ToolCall("c-1", "change_create", "synthetic input", "synthetic failure", true, T1, ended = T1))), entries)
     }
 
     @Test

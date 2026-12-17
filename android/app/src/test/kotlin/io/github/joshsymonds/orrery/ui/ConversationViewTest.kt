@@ -193,7 +193,7 @@ class ConversationViewTest {
             ),
         )
 
-        composeRule.onNodeWithTag("line:tool").assertTextContains("Bash").assertTextContains("synthetic command")
+        composeRule.onNodeWithTag("line:tool").assertTextContains("Shell").assertTextContains("synthetic command")
         composeRule.onAllNodesWithText("synthetic output line", useUnmergedTree = true).assertCountEquals(0)
 
         composeRule.onNodeWithTag("line:tool").performClick()
@@ -214,6 +214,38 @@ class ConversationViewTest {
 
         composeRule.onAllNodesWithTag("line:tool")[0].assertTextContains("✓")
         composeRule.onAllNodesWithTag("line:tool")[1].assertTextContains("✗")
+    }
+
+    @Test
+    fun openingTheFirstResultPinsItsLiveGroupAndKeepsTheOriginalSearchable() {
+        val first = call("a", "commandExecution", "clipped", "line one", time = 10L)
+            .copy(command = "/bin/sh -c 'git status'", added = 3, removed = 1, ended = 15L)
+        val live = ConvoEntry.Group(listOf(first), title = "Checking the tree", live = true)
+        val entries = mutableStateOf<List<ConvoEntry>>(listOf(live))
+        composeRule.setContent { ConversationView(entries.value) }
+        composeRule.onNodeWithTag("line:run").assertTextContains(live.title).assertTextContains("1 tool call")
+            .assertTextContains("+3").assertTextContains("−1").assertTextContains("0:05")
+        composeRule.onNodeWithTag("line:tool").assertTextContains("git status").performClick()
+        composeRule.runOnIdle { entries.value = listOf(live.copy(live = false), ConvoEntry.Reply("Ready")) }
+        composeRule.onNodeWithText("line one", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText(first.command, useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(listOf(live.title, first.command, first.result), findParts(live, MarkdownCache()))
+        composeRule.onNodeWithTag("line:tool").performClick()
+        composeRule.onNodeWithTag("line:tool").assertTextContains("git status")
+        composeRule.onAllNodesWithText("line one", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun liveGroupPreviewsTheLastFourAndEarlierRunningCallsThenFolds() {
+        val calls = (1..6).map { call("a$it", input = "input$it", result = if (it == 1) null else "ok") }
+        val group = ConvoEntry.Group(calls, live = true)
+        val entries = mutableStateOf<List<ConvoEntry>>(listOf(group))
+        composeRule.setContent { ConversationView(entries.value) }
+        composeRule.onAllNodesWithTag("line:tool", useUnmergedTree = true).assertCountEquals(5)
+        composeRule.onNodeWithText("input1", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("1 earlier operation").assertIsDisplayed()
+        composeRule.runOnIdle { entries.value = listOf(group.copy(live = false), ConvoEntry.Reply("Done")) }
+        composeRule.onAllNodesWithTag("line:tool", useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test

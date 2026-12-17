@@ -460,7 +460,7 @@ class InboxTreeWordsTest {
         val tool = """{"id":"t1","name":"Bash","input":"go test ./...","start":${now - 46}}"""
         val line = convoLineOf(convo(pane("working", tool = tool)), now)
 
-        assertEquals("Bash go test ./... · 0:46", line)
+        assertEquals("Shell go test ./... · 0:46", line)
     }
 
     @Test
@@ -468,7 +468,7 @@ class InboxTreeWordsTest {
         val tool = """{"id":"t1","name":"Bash","input":"go test ./...","start":0}"""
         val line = convoLineOf(convo(pane("working", tool = tool, changed = now - 300)), now)
 
-        assertEquals("Bash go test ./...", line)
+        assertEquals("Shell go test ./...", line)
     }
 
     @Test
