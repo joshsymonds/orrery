@@ -32,6 +32,8 @@ in
     pkgs.just
     pkgs.nodejs
     pkgs.nixd
+    # The store migration tests create private, socket-only PostgreSQL clusters.
+    pkgs.postgresql_18
     pkgs.procps
     pkgs.prometheus.cli
     pkgs.protobuf
