@@ -62,10 +62,15 @@ class Measure(Cluster):
                         held = perf_counter_ns()
                         record(label + ".wait", before)
                         if not sqlite:
-                            query("SELECT orrery_internal.begin_write()")
+                            arm = perf_counter_ns()
+                            scope = {"event": "prompt", "fleet": "all"}.get(label, label)
+                            query("SELECT orrery_internal.begin_write(?)", (scope,))
+                            record(label + ".arm", arm)
                         yield
                         if not sqlite:
-                            query("SELECT orrery_internal.finish_write()")
+                            flush = perf_counter_ns()
+                            query("SELECT pg_current_xact_id()::text, orrery_internal.finish_write()")
+                            record(label + ".flush", flush)
                         query("COMMIT")
                         record(label + ".hold", held)
                     finally:
@@ -83,7 +88,13 @@ class Measure(Cluster):
             else:
                 self.assertEqual(query("SELECT current_setting('fsync'),current_setting('synchronous_commit')"),
                                  ("on", "on"))
+            if not sqlite:
+                query("BEGIN")
+                query("SELECT orrery_internal.begin_write()")
             query("INSERT INTO sessions (id,server,pane,kind) VALUES ('s','server','pane','engine')")
+            if not sqlite:
+                query("SELECT orrery_internal.finish_write()")
+                query("COMMIT")
 
         n = 200
 

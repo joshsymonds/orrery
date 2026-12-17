@@ -100,7 +100,14 @@ def inspect_table(source, reference, table, sequence):
 
 def inspect_source(path):
     try:
-        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as source, \
+        # A consolidated backup may retain its WAL header. Opening that copy
+        # with mode=ro alone can create an empty WAL and shared-memory file.
+        # Never ignore committed pages when the staged source has a WAL.
+        sidecars = ("-wal", "-journal", "-shm")
+        uri = path.resolve().as_uri() + "?mode=ro"
+        if not any(Path(str(path) + suffix).exists() for suffix in sidecars):
+            uri += "&immutable=1"
+        with closing(sqlite3.connect(uri, uri=True)) as source, \
                 closing(sqlite3.connect(":memory:")) as reference:
             reference.executescript(SCHEMA.read_text())
             source.execute("PRAGMA trusted_schema=OFF")
