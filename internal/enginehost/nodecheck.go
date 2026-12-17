@@ -207,6 +207,12 @@ func (n *NodeChecks) Stored(ctx context.Context, id string) (store.NodeCheck, bo
 // when ctx ends first, and errNodeChecksClosed once Close has been called, since the drives Close ends leave their
 // checks running for a restart to take up.
 func (n *NodeChecks) Await(ctx context.Context, id string) (store.NodeCheck, error) {
+	n.mu.Lock()
+	alreadyClosed := n.closed
+	n.mu.Unlock()
+	if alreadyClosed {
+		return store.NodeCheck{}, fmt.Errorf("await node check %s: %w", id, errNodeChecksClosed)
+	}
 	check, readErr := n.store.NodeCheck(ctx, id)
 	if readErr != nil {
 		return store.NodeCheck{}, fmt.Errorf("read check before await: %w", readErr)
