@@ -3,7 +3,9 @@ package interpret
 import (
 	"bytes"
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"io/fs"
 	"log/slog"
 	"os"
@@ -18,12 +20,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
-// worldImage is a copy of an integrate world at one point of its walk: its store file, its scratch repository, the
+// worldImage is a copy of an integrate world at one point of its walk: its controller database, its scratch repository, the
 // epic's base and the batch's candidate, and the calls its fakes recorded. A test restores it into directories of its
 // own and goes on from there, so the walk to that point runs once for the package. The runner keeps nothing between
 // passes, so a fresh runner over the restored store goes on as the world's own would.
 type worldImage struct {
-	db        []byte
+	db        func(*testing.T, string)
 	repo      fstest.MapFS
 	repoPath  string
 	base      string
@@ -115,34 +117,10 @@ func walkedImages(t *testing.T, w *integrateWorld) (worldImage, worldImage) {
 func imageOf(t *testing.T, w *integrateWorld, candidate string) worldImage {
 	t.Helper()
 	return worldImage{
-		db: checkpointed(t, w.path), repo: dirImage(t, w.repo), repoPath: w.repo, base: w.base, candidate: candidate,
+		db: pgtest.Snapshot(t, w.path), repo: dirImage(t, w.repo), repoPath: w.repo, base: w.base, candidate: candidate,
 		checks: slices.Clone(w.fakes.checks.calls), evidence: slices.Clone(w.fakes.evidence.calls),
 		steps: slices.Clone(w.fakes.steps.calls),
 	}
-}
-
-// checkpointed checkpoints the WAL of the open store at path into its file and returns the file's bytes, which then
-// hold every committed write.
-func checkpointed(t *testing.T, path string) []byte {
-	t.Helper()
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open %s: %v", path, err)
-	}
-	defer db.Close()
-	var busy, logged, moved int
-	if err = db.QueryRowContext(context.Background(), `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &logged,
-		&moved); err != nil {
-		t.Fatalf("checkpoint %s: %v", path, err)
-	}
-	if busy != 0 {
-		t.Fatalf("checkpoint %s: busy", path)
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	return raw
 }
 
 // dirImage returns the files and directories under dir, each with its mode.
@@ -187,9 +165,7 @@ func (image worldImage) restored(t *testing.T) *integrateWorld {
 	}
 
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	if err := os.WriteFile(path, image.db, 0o600); err != nil {
-		t.Fatalf("restore store: %v", err)
-	}
+	image.db(t, path)
 	moveRepository(t, path, image.repoPath, repo)
 	s, err := store.Open(context.Background(), path, storetest.NoSync())
 	if err != nil {
@@ -215,14 +191,13 @@ func (image worldImage) restored(t *testing.T) *integrateWorld {
 // moveRepository points the test epic of the store file at path from the repository from to the repository to.
 func moveRepository(t *testing.T, path, from, to string) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open %s: %v", path, err)
 	}
 	defer db.Close()
-	result, err := db.ExecContext(
-		context.Background(),
-		`UPDATE epics SET repository = ? WHERE id = ? AND repository = ?`,
+	result, err := pgtest.ExecContext(context.Background(), db,
+		`UPDATE epics SET repository = $1 WHERE id = $2 AND repository = $3`,
 		to,
 		runEpic,
 		from,

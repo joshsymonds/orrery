@@ -3,6 +3,7 @@ package pgtest
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -141,8 +142,13 @@ func SeedFilled(t *testing.T, path, key string, fill func(string) error) bool {
 			t.Fatalf("create snapshot %s: %v", key, err)
 		}
 	}
+	srv.clone(t, file, template)
+	return true
+}
+func (srv *server) clone(t *testing.T, file, template string) {
+	t.Helper()
 	name := fmt.Sprintf("fixture_%d", srv.next.Add(1))
-	if err = srv.admin("CREATE DATABASE " + name + " TEMPLATE " + template); err != nil {
+	if err := srv.admin("CREATE DATABASE " + name + " TEMPLATE " + template); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -150,10 +156,9 @@ func SeedFilled(t *testing.T, path, key string, fill func(string) error) bool {
 			t.Error(err)
 		}
 	})
-	if err = srv.locator(file, name); err != nil {
+	if err := srv.locator(file, name); err != nil {
 		t.Fatal(err)
 	}
-	return true
 }
 func (srv *server) locator(file, name string) error {
 	data, err := json.Marshal(
@@ -242,4 +247,50 @@ func Temporary() (string, error) {
 	}
 	path := filepath.Join(srv.socket, name)
 	return path, srv.locator(path+".postgres", name)
+}
+
+// Snapshot captures a committed fixture while its store remains open. Restore
+// the dump once into a private template, then only clone it for each subtest.
+func Snapshot(t *testing.T, path string) func(*testing.T, string) {
+	t.Helper()
+	srv, err := start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := Admin(t, path)
+	var name string
+	err = db.QueryRowContext(t.Context(), "SELECT current_database()").Scan(&name)
+	if err = errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	dump := exec.CommandContext(t.Context(), "pg_dump", "-h", srv.socket, "-U", "fixture", "-Fc", name)
+	dump.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "PG") })
+	image, err := dump.Output()
+	if err != nil {
+		t.Fatalf("dump world: %v", err)
+	}
+	template := fmt.Sprintf("image_%d", srv.next.Add(1))
+	if err = srv.admin("CREATE DATABASE " + template + " TEMPLATE template0"); err != nil {
+		t.Fatal(err)
+	}
+	restore := exec.CommandContext(
+		t.Context(),
+		"pg_restore",
+		"-h",
+		srv.socket,
+		"-U",
+		"fixture",
+		"--exit-on-error",
+		"-d",
+		template,
+	)
+	restore.Env = dump.Env
+	restore.Stdin = bytes.NewReader(image)
+	if output, err := restore.CombinedOutput(); err != nil {
+		t.Fatalf("restore world: %v: %s", err, output)
+	}
+	return func(t *testing.T, path string) {
+		t.Helper()
+		srv.clone(t, path+".postgres", template)
+	}
 }

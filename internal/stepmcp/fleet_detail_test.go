@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -176,7 +178,7 @@ func seedDetail(t *testing.T, st *store.Store, path string, cut *grants.SignalSn
 	t.Helper()
 	ctx := t.Context()
 	at := cut.At
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +187,15 @@ func seedDetail(t *testing.T, st *store.Store, path string, cut *grants.SignalSn
 			t.Error(err)
 		}
 	}()
-	q := sqlcgen.New(db)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "SELECT orrery_internal.begin_write('all')"); err != nil {
+		t.Fatal(err)
+	}
+	q := sqlcgen.New(tx)
 	marshal := func(m proto.Message) []byte {
 		b, e := proto.Marshal(m)
 		if e != nil {
@@ -273,6 +283,12 @@ func seedDetail(t *testing.T, st *store.Store, path string, cut *grants.SignalSn
 			t.Fatal(err)
 		}
 		cut.Samples = map[string]*fleetv1.FleetSample{"box": sample}
+	}
+	if _, err = tx.ExecContext(ctx, "SELECT orrery_internal.finish_write()"); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
 	}
 	if _, err = st.RecordProcessRun(
 		ctx,

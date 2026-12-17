@@ -8,6 +8,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
@@ -39,7 +41,7 @@ func openBusyStore(t *testing.T) (*store.Store, string) {
 // ends, which frees a lock the test still holds.
 func lockStore(t *testing.T, path string) *storeLock {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open lock connection: %v", err)
 	}
@@ -57,7 +59,7 @@ func lockStore(t *testing.T, path string) *storeLock {
 			t.Errorf("close lock connection: %v", err)
 		}
 	})
-	if _, err = conn.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
+	if _, err = conn.ExecContext(t.Context(), "BEGIN; SELECT orrery_internal.begin_write('all')"); err != nil {
 		t.Fatalf("take write lock: %v", err)
 	}
 	return &storeLock{conn: conn}
