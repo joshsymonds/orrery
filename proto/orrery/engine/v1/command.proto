@@ -197,4 +197,43 @@ message ReadCommandResponse {
   int64 stderr_from = 8;
   int64 stdout_total = 9;
   int64 stderr_total = 10;
+  CommandAccounting accounting = 11;
+}
+
+// A view of a physical command. This conveys no authority over the producer.
+message CommandAccounting {
+  string physical_request = 1;
+  bool subscriber = 2;
+  string source_stamp = 3;
+  int64 submitted_ms = 4;
+  optional int64 launched_ms = 5;
+  bool joined_after_launch = 6;
+  repeated CommandAttempt attempts = 7;
+  optional int64 ended_ms = 8;
+}
+
+message CommandAttempt {
+  string attempt_id = 1;
+  string machine = 2;
+  int64 granted_us = 3;
+  optional int64 completed_us = 4;
+  orrery.fleet.v1.FleetOutcome outcome = 5;
+  orrery.fleet.v1.FleetDimensions submitted = 6;
+  orrery.fleet.v1.FleetDimensions sizing = 7;
+  map<string, string> sizing_sources = 8;
+  orrery.fleet.v1.FleetDimensions actual = 9;
+  orrery.fleet.v1.FleetDimensions signed_error = 10;
+  optional int64 cpu_usec = 11;
+  optional int64 wall_usec = 12;
+  optional int64 sampled_tree_pss_bytes = 13;
+  optional int64 wait_max_rss_bytes = 14;
+  optional int64 scope_memory_peak_bytes = 15;
+  optional int64 logical_io_bytes = 16;
+  repeated orrery.fleet.v1.ScopeBlockIO scope_block_io = 17;
+  optional int64 cpu_pressure_full_usec = 18;
+  repeated string missing = 19;
+  repeated string resets = 20;
+  optional double gpu_utilization = 21;
+  optional int64 execution_start_us = 22;
+  optional int64 execution_end_us = 23;
 }

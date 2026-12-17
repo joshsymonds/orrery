@@ -48,7 +48,7 @@ func commandTools(client enginev1connect.CommandsClient) ([]Tool, error) {
 			Name:        "command_start",
 			Step:        true,
 			InputSchema: start,
-			Description: "Submit permitted builds, tests or uncertain work once. Returns an id immediately. Continue independent work or call command_wait.",
+			Description: "Schedule permitted builds, suites and substantial or uncertain loads once unless the owner explicitly authorizes direct execution. Use the shell for lightweight queries when permitted. Placement may vary. Estimates do not cap usage. Returns an id. Continue independent work or call command_wait.",
 			Handler:     startCommand(client),
 		},
 		{
@@ -62,7 +62,7 @@ func commandTools(client enginev1connect.CommandsClient) ([]Tool, error) {
 			Name:        "command_result",
 			Step:        true,
 			InputSchema: result,
-			Description: "Read your command's status and retained output after command_end or command_wait. Returns immediately. Do not poll.",
+			Description: "Read your command's status, retained output and physical attempt accounting after command_end or command_wait. Returns immediately. Do not poll.",
 			Handler:     readCommand(client, false),
 		},
 	}, nil

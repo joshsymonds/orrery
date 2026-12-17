@@ -374,7 +374,7 @@ message CommandRun {
   // The cores the run kept busy; absent when not measured.
   optional double cores = 12;
 
-  // How long the run held its grant, in microseconds; absent when not measured.
+  // Scope CPU full pressure in microseconds, absent when not measured.
   optional int64 held_usec = 13;
 
   // The peak memory the run used, in bytes; absent when not measured.
@@ -500,9 +500,38 @@ message RunEstimatesRequest {
   string environment = 6;
   // Filter only: self or comparable project work. Never grants project access.
   string scope = 7;
+  optional int64 from_ms = 8;
+  optional int64 to_ms = 9;
+  string machine = 10;
 }
 
 message RunEstimatesResponse {
   SignalPageResult page = 1;
   repeated orrery.fleet.v1.FleetFeedback attempts = 2;
+  CommandWindow window = 3;
+}
+
+// Whole physical attempts only. Counts expose gaps in the totals.
+message CommandWindow {
+  int64 from_ms = 1;
+  int64 to_ms = 2;
+  string machine = 3;
+  int64 included = 4;
+  int64 open = 5;
+  int64 crossing = 6;
+  int64 unknown_machine = 7;
+  int64 cpu_measured = 8;
+  optional int64 cpu_usec = 9;
+  int64 wall_measured = 10;
+  optional int64 wall_usec = 11;
+  repeated CommandConsumer top_cpu = 12;
+}
+
+message CommandConsumer {
+  string attempt_id = 1;
+  int64 cpu_usec = 2;
+  optional int64 ram_bytes = 3;
+  string machine = 4;
+  orrery.fleet.v1.FleetOutcome outcome = 5;
+  int64 subscriptions = 6;
 }

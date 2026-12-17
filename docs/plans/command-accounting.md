@@ -1,6 +1,12 @@
 # Command accounting for Warden
 
-Proposed delivery 2. This can ship independently of [verification sharing](verification-work.md) and [remote execution](remote-execution.md). This document grants no deployment, spending or monitoring privileges.
+Local accounting implementation. This can ship independently of [verification sharing](verification-work.md) and [remote execution](remote-execution.md). This document grants no deployment, spending or monitoring privileges.
+
+## First delivery
+
+Use the existing attempt ledger and holder readings for [command results and time windows](../contract.md). Filter by authorized subscription before aggregating. The fleet view stays with Warden. The report ranks attempts by CPU and shows measurement coverage. Preserve gaps across samples and retries. Test with shared commands, fenced subscribers, failure, restart and discontinuous counters.
+
+Leave interval splitting, additional network and GPU instrumentation, and broader owner access for later. Current terminal measurements cannot support exact partial-window attribution. Validate scope overhead and compare against a disposable workload before rollout.
 
 ## Question to answer
 

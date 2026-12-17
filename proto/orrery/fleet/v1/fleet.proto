@@ -564,9 +564,19 @@ message FileSpec {
   int64 offset = 11;
   int64 file_size = 12;
 
+  // Additional whole files in the same root for a bounded chunk read.
+  // Older nodes return only the first file.
+  repeated RootedFile additional_files = 13;
+
   // Field 1 and the name op were the method to call as the node protocol's FileOp string, which operation replaces.
   reserved 1;
   reserved "op";
+}
+
+// RootedFile names a direct child of the same root and its exact size.
+message RootedFile {
+  string name = 1;
+  int64 size = 2;
 }
 
 // FileOperation names one hostexec.Files method, as the node protocol's FileOp names it.
@@ -1138,6 +1148,10 @@ message FleetReadings {
   google.protobuf.Timestamp execution_start = 12;
   google.protobuf.Timestamp execution_end = 13;
   repeated FleetDeviceUsage devices = 14;
+  optional int64 sampled_tree_pss_bytes = 15;
+  optional int64 wait_max_rss_bytes = 16;
+  repeated ScopeBlockIO scope_block_io = 17;
+  optional int64 scope_memory_peak_bytes = 18;
 }
 
 message FleetFeedback {
@@ -1789,6 +1803,9 @@ message FileAnswer {
   // The fs error the method returned, or FILE_ERRNO_UNSPECIFIED when it returned none of the kinds FileErrno names.
   FileErrno error = 6;
 
+  // Additional whole files in request order, including empty files.
+  repeated bytes additional_data = 7;
+
   // Field 5 and the name errno were the fs error the method returned as a string, which error replaces.
   reserved 5;
   reserved "errno";
@@ -2118,4 +2135,11 @@ message HostsWatchRequest {
 message HostsWatchResponse {
   // The delta, as orrery.v1.Panes.WatchConversation streams it.
   orrery.v1.WatchConversationResponse delta = 1;
+}
+
+// Holder scope counters include holder overhead and exclude late writeback.
+message ScopeBlockIO {
+  string device = 1;
+  uint64 read_bytes = 2;
+  uint64 write_bytes = 3;
 }

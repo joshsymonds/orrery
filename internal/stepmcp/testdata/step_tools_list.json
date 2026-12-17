@@ -1,7 +1,7 @@
 [
   {
     "name": "command_result",
-    "description": "Read your command's status and retained output after command_end or command_wait. Returns immediately. Do not poll.",
+    "description": "Read your command's status, retained output and physical attempt accounting after command_end or command_wait. Returns immediately. Do not poll.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -21,7 +21,7 @@
   },
   {
     "name": "command_start",
-    "description": "Submit permitted builds, tests or uncertain work once. Returns an id immediately. Continue independent work or call command_wait.",
+    "description": "Schedule permitted builds, suites and substantial or uncertain loads once unless the owner explicitly authorizes direct execution. Use the shell for lightweight queries when permitted. Placement may vary. Estimates do not cap usage. Returns an id. Continue independent work or call command_wait.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -888,10 +888,22 @@
   },
   {
     "name": "run_estimates",
-    "description": "Page authorized attempts, submitted estimates, sizing sources, measured costs and signed actual-minus-submitted errors.",
+    "description": "Page authorized estimates and actuals. With fromMs and toMs, summarize whole command attempts and top CPU consumers once per physical attempt.",
     "inputSchema": {
       "type": "object",
       "properties": {
+        "fromMs": {
+          "type": "integer",
+          "description": "Command window start in Unix milliseconds, inclusive"
+        },
+        "toMs": {
+          "type": "integer",
+          "description": "Command window end in Unix milliseconds, exclusive"
+        },
+        "machine": {
+          "type": "string",
+          "description": "Optional machine for a command window"
+        },
         "page": {
           "type": "object",
           "properties": {
@@ -932,7 +944,7 @@
         },
         "scope": {
           "type": "string",
-          "description": "self or project; does not confer access"
+          "description": "self or project for history, self or authorized fleet for command windows"
         }
       },
       "required": [],

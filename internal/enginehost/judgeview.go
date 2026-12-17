@@ -33,6 +33,7 @@ const (
 	judgeFactBytes        = 360
 
 	judgeRows          = 5
+	judgePreviewBytes  = 4096
 	judgeBodyBytes     = 26 << 10
 	judgeGuidanceBytes = 6 << 10
 	judgeBoardBytes    = 5 << 10
@@ -211,7 +212,7 @@ func feedbackText(feedback *fleetv1.FleetFeedback) string {
 			dimensions(feedback.Actual), dimensions(feedback.SignedError))
 	}
 	return fmt.Sprintf(
-		"attempt %s %s actual peaks %s signed error %s destination peak pressure %s",
+		"attempt %s %s actual (average cores, peak memory) %s signed error %s destination peak PSI some avg10 %s",
 		JudgeText(feedback.AttemptId, judgeIDBytes),
 		feedback.Outcome,
 		dimensions(feedback.Actual),
@@ -529,7 +530,7 @@ func JudgeView(preview *JudgePreview) string {
 			}
 		}
 	}
-	return JudgeText(out.String(), 4096)
+	return JudgeText(out.String(), judgePreviewBytes)
 }
 
 // A dump in comparable feedback belongs to the earlier request, not the current one.

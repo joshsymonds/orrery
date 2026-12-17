@@ -143,6 +143,14 @@ func TestFleetR4_AttemptFeedback(t *testing.T) {
 		t.Fatal("restart lost attempt")
 	}
 	pair := r4Record(t, course)
+	service := commandService{runs: f.runs}
+	result, err := service.ReadCommand(ctx, commandRead(cold.Id, commandStartStep, false))
+	r4Check(t, err)
+	attempts := result.Msg.GetAccounting().GetAttempts()
+	if len(attempts) != 2 || attempts[0].AttemptId != first.AttemptID || attempts[1].AttemptId != second.AttemptID ||
+		attempts[0].CompletedUs == nil || attempts[1].Outcome != pair.Outcome || attempts[0].Machine != "" {
+		t.Fatalf("physical attempts after restart: %v", attempts)
+	}
 	want := &fleetv1.FleetDimensions{
 		CpuCores:  proto.Float64(-1),
 		RamBytes:  proto.Int64(400),

@@ -128,7 +128,7 @@ func (s *commandService) ReadCommand(
 			return nil, commandRPCError(connect.CodeNotFound, ErrCommandNotFound)
 		}
 	}
-	reply, err := commandSummary(run, req.Msg)
+	reply, err := commandResultSummary(ctx, c.cfg.Store, run, req.Msg)
 	if err != nil {
 		return nil, commandRPCError(connect.CodeInternal, err)
 	}

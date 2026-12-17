@@ -620,3 +620,37 @@ func holderReason(reason fleetv1.ExitReason) string {
 		return ""
 	}
 }
+
+// ReadRootedBatch extends a single rooted read. A peer predating the
+// extension only answers the first file. Never infer empty files from it.
+func (e *Exec) ReadRootedBatch(ctx context.Context, root string, files []hostexec.RootedFile) ([][]byte, error) {
+	if !hostexec.FitsRootedBatch(files) {
+		return nil, errors.New("fleethost: invalid rooted batch")
+	}
+	spec := &fleetv1.FileSpec{
+		Operation: fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED_CHUNK,
+		Root:      root,
+		Name:      files[0].Name,
+		FileSize:  files[0].Size,
+	}
+	for _, f := range files[1:] {
+		spec.AdditionalFiles = append(spec.AdditionalFiles, &fleetv1.RootedFile{Name: f.Name, Size: f.Size})
+	}
+	answer, err := e.host.file(ctx, "read", spec, root)
+	if err != nil {
+		return nil, err
+	}
+	if len(answer.GetAdditionalData()) == 0 {
+		return nil, nil
+	}
+	data := append([][]byte{answer.GetData()}, answer.GetAdditionalData()...)
+	if len(data) != len(files) {
+		return nil, errors.New("fleethost: incomplete rooted batch")
+	}
+	for i, d := range data {
+		if int64(len(d)) != files[i].Size {
+			return nil, fmt.Errorf("fleethost: invalid size for batch file %d", i)
+		}
+	}
+	return data, nil
+}

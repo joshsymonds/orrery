@@ -707,17 +707,8 @@ func (check *physicalCheck) keepProjectOutputs(
 	report, obs *v1.ProofRecord_Observation,
 	artifact store.EvidenceArtifact,
 ) error {
-	exchange := check.spec.exchange
-	for _, out := range report.Outputs {
-		if out.Integrity == proofMissing && out.Sha256 == "" {
-			obs.Coverage.Gaps = append(obs.Coverage.Gaps, "missing artifact: "+out.Name)
-			continue
-		}
-		kept, keepErr := check.capture.keepProjectFile(ctx, exchange.req.Artifacts, out.Name, out, nil)
-		if keepErr != nil {
-			return fmt.Errorf("project artifact: %w", keepErr)
-		}
-		check.kept.Artifacts = append(check.kept.Artifacts, kept)
+	if err := check.retainOutputs(ctx, check.spec.exchange.req.Artifacts, report.Outputs, obs); err != nil {
+		return err
 	}
 	// The ledger accepts only selected members. Preserve the complete report
 	// with supplemental tests and prerequisite results in the same capture.

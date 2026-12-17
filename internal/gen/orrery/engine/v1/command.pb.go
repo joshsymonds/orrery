@@ -984,6 +984,7 @@ type ReadCommandResponse struct {
 	StderrFrom    int64                  `protobuf:"varint,8,opt,name=stderr_from,json=stderrFrom,proto3" json:"stderr_from,omitempty"`
 	StdoutTotal   int64                  `protobuf:"varint,9,opt,name=stdout_total,json=stdoutTotal,proto3" json:"stdout_total,omitempty"`
 	StderrTotal   int64                  `protobuf:"varint,10,opt,name=stderr_total,json=stderrTotal,proto3" json:"stderr_total,omitempty"`
+	Accounting    *CommandAccounting     `protobuf:"bytes,11,opt,name=accounting,proto3" json:"accounting,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1088,6 +1089,334 @@ func (x *ReadCommandResponse) GetStderrTotal() int64 {
 	return 0
 }
 
+func (x *ReadCommandResponse) GetAccounting() *CommandAccounting {
+	if x != nil {
+		return x.Accounting
+	}
+	return nil
+}
+
+// A view of a physical command. This conveys no authority over the producer.
+type CommandAccounting struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	PhysicalRequest   string                 `protobuf:"bytes,1,opt,name=physical_request,json=physicalRequest,proto3" json:"physical_request,omitempty"`
+	Subscriber        bool                   `protobuf:"varint,2,opt,name=subscriber,proto3" json:"subscriber,omitempty"`
+	SourceStamp       string                 `protobuf:"bytes,3,opt,name=source_stamp,json=sourceStamp,proto3" json:"source_stamp,omitempty"`
+	SubmittedMs       int64                  `protobuf:"varint,4,opt,name=submitted_ms,json=submittedMs,proto3" json:"submitted_ms,omitempty"`
+	LaunchedMs        *int64                 `protobuf:"varint,5,opt,name=launched_ms,json=launchedMs,proto3,oneof" json:"launched_ms,omitempty"`
+	JoinedAfterLaunch bool                   `protobuf:"varint,6,opt,name=joined_after_launch,json=joinedAfterLaunch,proto3" json:"joined_after_launch,omitempty"`
+	Attempts          []*CommandAttempt      `protobuf:"bytes,7,rep,name=attempts,proto3" json:"attempts,omitempty"`
+	EndedMs           *int64                 `protobuf:"varint,8,opt,name=ended_ms,json=endedMs,proto3,oneof" json:"ended_ms,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *CommandAccounting) Reset() {
+	*x = CommandAccounting{}
+	mi := &file_orrery_engine_v1_command_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CommandAccounting) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CommandAccounting) ProtoMessage() {}
+
+func (x *CommandAccounting) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_command_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CommandAccounting.ProtoReflect.Descriptor instead.
+func (*CommandAccounting) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_command_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *CommandAccounting) GetPhysicalRequest() string {
+	if x != nil {
+		return x.PhysicalRequest
+	}
+	return ""
+}
+
+func (x *CommandAccounting) GetSubscriber() bool {
+	if x != nil {
+		return x.Subscriber
+	}
+	return false
+}
+
+func (x *CommandAccounting) GetSourceStamp() string {
+	if x != nil {
+		return x.SourceStamp
+	}
+	return ""
+}
+
+func (x *CommandAccounting) GetSubmittedMs() int64 {
+	if x != nil {
+		return x.SubmittedMs
+	}
+	return 0
+}
+
+func (x *CommandAccounting) GetLaunchedMs() int64 {
+	if x != nil && x.LaunchedMs != nil {
+		return *x.LaunchedMs
+	}
+	return 0
+}
+
+func (x *CommandAccounting) GetJoinedAfterLaunch() bool {
+	if x != nil {
+		return x.JoinedAfterLaunch
+	}
+	return false
+}
+
+func (x *CommandAccounting) GetAttempts() []*CommandAttempt {
+	if x != nil {
+		return x.Attempts
+	}
+	return nil
+}
+
+func (x *CommandAccounting) GetEndedMs() int64 {
+	if x != nil && x.EndedMs != nil {
+		return *x.EndedMs
+	}
+	return 0
+}
+
+type CommandAttempt struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	AttemptId            string                 `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	Machine              string                 `protobuf:"bytes,2,opt,name=machine,proto3" json:"machine,omitempty"`
+	GrantedUs            int64                  `protobuf:"varint,3,opt,name=granted_us,json=grantedUs,proto3" json:"granted_us,omitempty"`
+	CompletedUs          *int64                 `protobuf:"varint,4,opt,name=completed_us,json=completedUs,proto3,oneof" json:"completed_us,omitempty"`
+	Outcome              v1.FleetOutcome        `protobuf:"varint,5,opt,name=outcome,proto3,enum=orrery.fleet.v1.FleetOutcome" json:"outcome,omitempty"`
+	Submitted            *v1.FleetDimensions    `protobuf:"bytes,6,opt,name=submitted,proto3" json:"submitted,omitempty"`
+	Sizing               *v1.FleetDimensions    `protobuf:"bytes,7,opt,name=sizing,proto3" json:"sizing,omitempty"`
+	SizingSources        map[string]string      `protobuf:"bytes,8,rep,name=sizing_sources,json=sizingSources,proto3" json:"sizing_sources,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Actual               *v1.FleetDimensions    `protobuf:"bytes,9,opt,name=actual,proto3" json:"actual,omitempty"`
+	SignedError          *v1.FleetDimensions    `protobuf:"bytes,10,opt,name=signed_error,json=signedError,proto3" json:"signed_error,omitempty"`
+	CpuUsec              *int64                 `protobuf:"varint,11,opt,name=cpu_usec,json=cpuUsec,proto3,oneof" json:"cpu_usec,omitempty"`
+	WallUsec             *int64                 `protobuf:"varint,12,opt,name=wall_usec,json=wallUsec,proto3,oneof" json:"wall_usec,omitempty"`
+	SampledTreePssBytes  *int64                 `protobuf:"varint,13,opt,name=sampled_tree_pss_bytes,json=sampledTreePssBytes,proto3,oneof" json:"sampled_tree_pss_bytes,omitempty"`
+	WaitMaxRssBytes      *int64                 `protobuf:"varint,14,opt,name=wait_max_rss_bytes,json=waitMaxRssBytes,proto3,oneof" json:"wait_max_rss_bytes,omitempty"`
+	ScopeMemoryPeakBytes *int64                 `protobuf:"varint,15,opt,name=scope_memory_peak_bytes,json=scopeMemoryPeakBytes,proto3,oneof" json:"scope_memory_peak_bytes,omitempty"`
+	LogicalIoBytes       *int64                 `protobuf:"varint,16,opt,name=logical_io_bytes,json=logicalIoBytes,proto3,oneof" json:"logical_io_bytes,omitempty"`
+	ScopeBlockIo         []*v1.ScopeBlockIO     `protobuf:"bytes,17,rep,name=scope_block_io,json=scopeBlockIo,proto3" json:"scope_block_io,omitempty"`
+	CpuPressureFullUsec  *int64                 `protobuf:"varint,18,opt,name=cpu_pressure_full_usec,json=cpuPressureFullUsec,proto3,oneof" json:"cpu_pressure_full_usec,omitempty"`
+	Missing              []string               `protobuf:"bytes,19,rep,name=missing,proto3" json:"missing,omitempty"`
+	Resets               []string               `protobuf:"bytes,20,rep,name=resets,proto3" json:"resets,omitempty"`
+	GpuUtilization       *float64               `protobuf:"fixed64,21,opt,name=gpu_utilization,json=gpuUtilization,proto3,oneof" json:"gpu_utilization,omitempty"`
+	ExecutionStartUs     *int64                 `protobuf:"varint,22,opt,name=execution_start_us,json=executionStartUs,proto3,oneof" json:"execution_start_us,omitempty"`
+	ExecutionEndUs       *int64                 `protobuf:"varint,23,opt,name=execution_end_us,json=executionEndUs,proto3,oneof" json:"execution_end_us,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *CommandAttempt) Reset() {
+	*x = CommandAttempt{}
+	mi := &file_orrery_engine_v1_command_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CommandAttempt) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CommandAttempt) ProtoMessage() {}
+
+func (x *CommandAttempt) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_command_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CommandAttempt.ProtoReflect.Descriptor instead.
+func (*CommandAttempt) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_command_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *CommandAttempt) GetAttemptId() string {
+	if x != nil {
+		return x.AttemptId
+	}
+	return ""
+}
+
+func (x *CommandAttempt) GetMachine() string {
+	if x != nil {
+		return x.Machine
+	}
+	return ""
+}
+
+func (x *CommandAttempt) GetGrantedUs() int64 {
+	if x != nil {
+		return x.GrantedUs
+	}
+	return 0
+}
+
+func (x *CommandAttempt) GetCompletedUs() int64 {
+	if x != nil && x.CompletedUs != nil {
+		return *x.CompletedUs
+	}
+	return 0
+}
+
+func (x *CommandAttempt) GetOutcome() v1.FleetOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return v1.FleetOutcome(0)
+}
+
+func (x *CommandAttempt) GetSubmitted() *v1.FleetDimensions {
+	if x != nil {
+		return x.Submitted
+	}
+	return nil
+}
+
+func (x *CommandAttempt) GetSizing() *v1.FleetDimensions {
+	if x != nil {
+		return x.Sizing
+	}
+	return nil
+}
+
+func (x *CommandAttempt) GetSizingSources() map[string]string {
+	if x != nil {
+		return x.SizingSources
+	}
+	return nil
+}
+
+func (x *CommandAttempt) GetActual() *v1.FleetDimensions {
+	if x != nil {
+		return x.Actual
+	}
+	return nil
+}
+
+func (x *CommandAttempt) GetSignedError() *v1.FleetDimensions {
+	if x != nil {
+		return x.SignedError
+	}
+	return nil
+}
+
+func (x *CommandAttempt) GetCpuUsec() int64 {
+	if x != nil && x.CpuUsec != nil {
+		return *x.CpuUsec
+	}
+	return 0
+}
+
+func (x *CommandAttempt) GetWallUsec() int64 {
+	if x != nil && x.WallUsec != nil {
+		return *x.WallUsec
+	}
+	return 0
+}
+
+func (x *CommandAttempt) GetSampledTreePssBytes() int64 {
+	if x != nil && x.SampledTreePssBytes != nil {
+		return *x.SampledTreePssBytes
+	}
+	return 0
+}
+
+func (x *CommandAttempt) GetWaitMaxRssBytes() int64 {
+	if x != nil && x.WaitMaxRssBytes != nil {
+		return *x.WaitMaxRssBytes
+	}
+	return 0
+}
+
+func (x *CommandAttempt) GetScopeMemoryPeakBytes() int64 {
+	if x != nil && x.ScopeMemoryPeakBytes != nil {
+		return *x.ScopeMemoryPeakBytes
+	}
+	return 0
+}
+
+func (x *CommandAttempt) GetLogicalIoBytes() int64 {
+	if x != nil && x.LogicalIoBytes != nil {
+		return *x.LogicalIoBytes
+	}
+	return 0
+}
+
+func (x *CommandAttempt) GetScopeBlockIo() []*v1.ScopeBlockIO {
+	if x != nil {
+		return x.ScopeBlockIo
+	}
+	return nil
+}
+
+func (x *CommandAttempt) GetCpuPressureFullUsec() int64 {
+	if x != nil && x.CpuPressureFullUsec != nil {
+		return *x.CpuPressureFullUsec
+	}
+	return 0
+}
+
+func (x *CommandAttempt) GetMissing() []string {
+	if x != nil {
+		return x.Missing
+	}
+	return nil
+}
+
+func (x *CommandAttempt) GetResets() []string {
+	if x != nil {
+		return x.Resets
+	}
+	return nil
+}
+
+func (x *CommandAttempt) GetGpuUtilization() float64 {
+	if x != nil && x.GpuUtilization != nil {
+		return *x.GpuUtilization
+	}
+	return 0
+}
+
+func (x *CommandAttempt) GetExecutionStartUs() int64 {
+	if x != nil && x.ExecutionStartUs != nil {
+		return *x.ExecutionStartUs
+	}
+	return 0
+}
+
+func (x *CommandAttempt) GetExecutionEndUs() int64 {
+	if x != nil && x.ExecutionEndUs != nil {
+		return *x.ExecutionEndUs
+	}
+	return 0
+}
+
 var File_orrery_engine_v1_command_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_command_proto_rawDesc = "" +
@@ -1143,7 +1472,7 @@ const file_orrery_engine_v1_command_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04wait\x18\x02 \x01(\bR\x04wait\x12\x1b\n" +
 	"\x06offset\x18\x03 \x01(\x03H\x00R\x06offset\x88\x01\x01B\t\n" +
-	"\a_offset\"\xad\x02\n" +
+	"\a_offset\"\xf2\x02\n" +
 	"\x13ReadCommandResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x17\n" +
@@ -1157,8 +1486,68 @@ const file_orrery_engine_v1_command_proto_rawDesc = "" +
 	"stderrFrom\x12!\n" +
 	"\fstdout_total\x18\t \x01(\x03R\vstdoutTotal\x12!\n" +
 	"\fstderr_total\x18\n" +
-	" \x01(\x03R\vstderrTotalB\a\n" +
-	"\x05_exit*e\n" +
+	" \x01(\x03R\vstderrTotal\x12C\n" +
+	"\n" +
+	"accounting\x18\v \x01(\v2#.orrery.engine.v1.CommandAccountingR\n" +
+	"accountingB\a\n" +
+	"\x05_exit\"\xf5\x02\n" +
+	"\x11CommandAccounting\x12)\n" +
+	"\x10physical_request\x18\x01 \x01(\tR\x0fphysicalRequest\x12\x1e\n" +
+	"\n" +
+	"subscriber\x18\x02 \x01(\bR\n" +
+	"subscriber\x12!\n" +
+	"\fsource_stamp\x18\x03 \x01(\tR\vsourceStamp\x12!\n" +
+	"\fsubmitted_ms\x18\x04 \x01(\x03R\vsubmittedMs\x12$\n" +
+	"\vlaunched_ms\x18\x05 \x01(\x03H\x00R\n" +
+	"launchedMs\x88\x01\x01\x12.\n" +
+	"\x13joined_after_launch\x18\x06 \x01(\bR\x11joinedAfterLaunch\x12<\n" +
+	"\battempts\x18\a \x03(\v2 .orrery.engine.v1.CommandAttemptR\battempts\x12\x1e\n" +
+	"\bended_ms\x18\b \x01(\x03H\x01R\aendedMs\x88\x01\x01B\x0e\n" +
+	"\f_launched_msB\v\n" +
+	"\t_ended_ms\"\xa4\v\n" +
+	"\x0eCommandAttempt\x12\x1d\n" +
+	"\n" +
+	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x18\n" +
+	"\amachine\x18\x02 \x01(\tR\amachine\x12\x1d\n" +
+	"\n" +
+	"granted_us\x18\x03 \x01(\x03R\tgrantedUs\x12&\n" +
+	"\fcompleted_us\x18\x04 \x01(\x03H\x00R\vcompletedUs\x88\x01\x01\x127\n" +
+	"\aoutcome\x18\x05 \x01(\x0e2\x1d.orrery.fleet.v1.FleetOutcomeR\aoutcome\x12>\n" +
+	"\tsubmitted\x18\x06 \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\tsubmitted\x128\n" +
+	"\x06sizing\x18\a \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\x06sizing\x12Z\n" +
+	"\x0esizing_sources\x18\b \x03(\v23.orrery.engine.v1.CommandAttempt.SizingSourcesEntryR\rsizingSources\x128\n" +
+	"\x06actual\x18\t \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\x06actual\x12C\n" +
+	"\fsigned_error\x18\n" +
+	" \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\vsignedError\x12\x1e\n" +
+	"\bcpu_usec\x18\v \x01(\x03H\x01R\acpuUsec\x88\x01\x01\x12 \n" +
+	"\twall_usec\x18\f \x01(\x03H\x02R\bwallUsec\x88\x01\x01\x128\n" +
+	"\x16sampled_tree_pss_bytes\x18\r \x01(\x03H\x03R\x13sampledTreePssBytes\x88\x01\x01\x120\n" +
+	"\x12wait_max_rss_bytes\x18\x0e \x01(\x03H\x04R\x0fwaitMaxRssBytes\x88\x01\x01\x12:\n" +
+	"\x17scope_memory_peak_bytes\x18\x0f \x01(\x03H\x05R\x14scopeMemoryPeakBytes\x88\x01\x01\x12-\n" +
+	"\x10logical_io_bytes\x18\x10 \x01(\x03H\x06R\x0elogicalIoBytes\x88\x01\x01\x12C\n" +
+	"\x0escope_block_io\x18\x11 \x03(\v2\x1d.orrery.fleet.v1.ScopeBlockIOR\fscopeBlockIo\x128\n" +
+	"\x16cpu_pressure_full_usec\x18\x12 \x01(\x03H\aR\x13cpuPressureFullUsec\x88\x01\x01\x12\x18\n" +
+	"\amissing\x18\x13 \x03(\tR\amissing\x12\x16\n" +
+	"\x06resets\x18\x14 \x03(\tR\x06resets\x12,\n" +
+	"\x0fgpu_utilization\x18\x15 \x01(\x01H\bR\x0egpuUtilization\x88\x01\x01\x121\n" +
+	"\x12execution_start_us\x18\x16 \x01(\x03H\tR\x10executionStartUs\x88\x01\x01\x12-\n" +
+	"\x10execution_end_us\x18\x17 \x01(\x03H\n" +
+	"R\x0eexecutionEndUs\x88\x01\x01\x1a@\n" +
+	"\x12SizingSourcesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x0f\n" +
+	"\r_completed_usB\v\n" +
+	"\t_cpu_usecB\f\n" +
+	"\n" +
+	"_wall_usecB\x19\n" +
+	"\x17_sampled_tree_pss_bytesB\x15\n" +
+	"\x13_wait_max_rss_bytesB\x1a\n" +
+	"\x18_scope_memory_peak_bytesB\x13\n" +
+	"\x11_logical_io_bytesB\x19\n" +
+	"\x17_cpu_pressure_full_usecB\x12\n" +
+	"\x10_gpu_utilizationB\x15\n" +
+	"\x13_execution_start_usB\x13\n" +
+	"\x11_execution_end_us*e\n" +
 	"\rCommandStream\x12\x1e\n" +
 	"\x1aCOMMAND_STREAM_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15COMMAND_STREAM_STDOUT\x10\x01\x12\x19\n" +
@@ -1192,7 +1581,7 @@ func file_orrery_engine_v1_command_proto_rawDescGZIP() []byte {
 }
 
 var file_orrery_engine_v1_command_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_orrery_engine_v1_command_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_orrery_engine_v1_command_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_orrery_engine_v1_command_proto_goTypes = []any{
 	(CommandStream)(0),           // 0: orrery.engine.v1.CommandStream
 	(CommandEndState)(0),         // 1: orrery.engine.v1.CommandEndState
@@ -1210,35 +1599,49 @@ var file_orrery_engine_v1_command_proto_goTypes = []any{
 	(*StartCommandResponse)(nil), // 13: orrery.engine.v1.StartCommandResponse
 	(*ReadCommandRequest)(nil),   // 14: orrery.engine.v1.ReadCommandRequest
 	(*ReadCommandResponse)(nil),  // 15: orrery.engine.v1.ReadCommandResponse
-	(*v1.FleetDimensions)(nil),   // 16: orrery.fleet.v1.FleetDimensions
-	(*v1.FleetFeedback)(nil),     // 17: orrery.fleet.v1.FleetFeedback
+	(*CommandAccounting)(nil),    // 16: orrery.engine.v1.CommandAccounting
+	(*CommandAttempt)(nil),       // 17: orrery.engine.v1.CommandAttempt
+	nil,                          // 18: orrery.engine.v1.CommandAttempt.SizingSourcesEntry
+	(*v1.FleetDimensions)(nil),   // 19: orrery.fleet.v1.FleetDimensions
+	(*v1.FleetFeedback)(nil),     // 20: orrery.fleet.v1.FleetFeedback
+	(v1.FleetOutcome)(0),         // 21: orrery.fleet.v1.FleetOutcome
+	(*v1.ScopeBlockIO)(nil),      // 22: orrery.fleet.v1.ScopeBlockIO
 }
 var file_orrery_engine_v1_command_proto_depIdxs = []int32{
-	16, // 0: orrery.engine.v1.RunCommandRequest.estimate:type_name -> orrery.fleet.v1.FleetDimensions
-	17, // 1: orrery.engine.v1.RunCommandResponse.prior:type_name -> orrery.fleet.v1.FleetFeedback
+	19, // 0: orrery.engine.v1.RunCommandRequest.estimate:type_name -> orrery.fleet.v1.FleetDimensions
+	20, // 1: orrery.engine.v1.RunCommandResponse.prior:type_name -> orrery.fleet.v1.FleetFeedback
 	8,  // 2: orrery.engine.v1.WatchCommandResponse.queued:type_name -> orrery.engine.v1.CommandQueued
 	9,  // 3: orrery.engine.v1.WatchCommandResponse.running:type_name -> orrery.engine.v1.CommandRunning
 	10, // 4: orrery.engine.v1.WatchCommandResponse.output:type_name -> orrery.engine.v1.CommandOutput
 	11, // 5: orrery.engine.v1.WatchCommandResponse.ended:type_name -> orrery.engine.v1.CommandEnded
 	0,  // 6: orrery.engine.v1.CommandOutput.stream:type_name -> orrery.engine.v1.CommandStream
 	1,  // 7: orrery.engine.v1.CommandEnded.state:type_name -> orrery.engine.v1.CommandEndState
-	17, // 8: orrery.engine.v1.CommandEnded.feedback:type_name -> orrery.fleet.v1.FleetFeedback
+	20, // 8: orrery.engine.v1.CommandEnded.feedback:type_name -> orrery.fleet.v1.FleetFeedback
 	2,  // 9: orrery.engine.v1.StartCommandRequest.run:type_name -> orrery.engine.v1.RunCommandRequest
-	12, // 10: orrery.engine.v1.Commands.StartCommand:input_type -> orrery.engine.v1.StartCommandRequest
-	14, // 11: orrery.engine.v1.Commands.ReadCommand:input_type -> orrery.engine.v1.ReadCommandRequest
-	2,  // 12: orrery.engine.v1.Commands.RunCommand:input_type -> orrery.engine.v1.RunCommandRequest
-	4,  // 13: orrery.engine.v1.Commands.StopCommand:input_type -> orrery.engine.v1.StopCommandRequest
-	6,  // 14: orrery.engine.v1.Commands.WatchCommand:input_type -> orrery.engine.v1.WatchCommandRequest
-	13, // 15: orrery.engine.v1.Commands.StartCommand:output_type -> orrery.engine.v1.StartCommandResponse
-	15, // 16: orrery.engine.v1.Commands.ReadCommand:output_type -> orrery.engine.v1.ReadCommandResponse
-	3,  // 17: orrery.engine.v1.Commands.RunCommand:output_type -> orrery.engine.v1.RunCommandResponse
-	5,  // 18: orrery.engine.v1.Commands.StopCommand:output_type -> orrery.engine.v1.StopCommandResponse
-	7,  // 19: orrery.engine.v1.Commands.WatchCommand:output_type -> orrery.engine.v1.WatchCommandResponse
-	15, // [15:20] is the sub-list for method output_type
-	10, // [10:15] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	16, // 10: orrery.engine.v1.ReadCommandResponse.accounting:type_name -> orrery.engine.v1.CommandAccounting
+	17, // 11: orrery.engine.v1.CommandAccounting.attempts:type_name -> orrery.engine.v1.CommandAttempt
+	21, // 12: orrery.engine.v1.CommandAttempt.outcome:type_name -> orrery.fleet.v1.FleetOutcome
+	19, // 13: orrery.engine.v1.CommandAttempt.submitted:type_name -> orrery.fleet.v1.FleetDimensions
+	19, // 14: orrery.engine.v1.CommandAttempt.sizing:type_name -> orrery.fleet.v1.FleetDimensions
+	18, // 15: orrery.engine.v1.CommandAttempt.sizing_sources:type_name -> orrery.engine.v1.CommandAttempt.SizingSourcesEntry
+	19, // 16: orrery.engine.v1.CommandAttempt.actual:type_name -> orrery.fleet.v1.FleetDimensions
+	19, // 17: orrery.engine.v1.CommandAttempt.signed_error:type_name -> orrery.fleet.v1.FleetDimensions
+	22, // 18: orrery.engine.v1.CommandAttempt.scope_block_io:type_name -> orrery.fleet.v1.ScopeBlockIO
+	12, // 19: orrery.engine.v1.Commands.StartCommand:input_type -> orrery.engine.v1.StartCommandRequest
+	14, // 20: orrery.engine.v1.Commands.ReadCommand:input_type -> orrery.engine.v1.ReadCommandRequest
+	2,  // 21: orrery.engine.v1.Commands.RunCommand:input_type -> orrery.engine.v1.RunCommandRequest
+	4,  // 22: orrery.engine.v1.Commands.StopCommand:input_type -> orrery.engine.v1.StopCommandRequest
+	6,  // 23: orrery.engine.v1.Commands.WatchCommand:input_type -> orrery.engine.v1.WatchCommandRequest
+	13, // 24: orrery.engine.v1.Commands.StartCommand:output_type -> orrery.engine.v1.StartCommandResponse
+	15, // 25: orrery.engine.v1.Commands.ReadCommand:output_type -> orrery.engine.v1.ReadCommandResponse
+	3,  // 26: orrery.engine.v1.Commands.RunCommand:output_type -> orrery.engine.v1.RunCommandResponse
+	5,  // 27: orrery.engine.v1.Commands.StopCommand:output_type -> orrery.engine.v1.StopCommandResponse
+	7,  // 28: orrery.engine.v1.Commands.WatchCommand:output_type -> orrery.engine.v1.WatchCommandResponse
+	24, // [24:29] is the sub-list for method output_type
+	19, // [19:24] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_command_proto_init() }
@@ -1254,13 +1657,15 @@ func file_orrery_engine_v1_command_proto_init() {
 	}
 	file_orrery_engine_v1_command_proto_msgTypes[12].OneofWrappers = []any{}
 	file_orrery_engine_v1_command_proto_msgTypes[13].OneofWrappers = []any{}
+	file_orrery_engine_v1_command_proto_msgTypes[14].OneofWrappers = []any{}
+	file_orrery_engine_v1_command_proto_msgTypes[15].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_command_proto_rawDesc), len(file_orrery_engine_v1_command_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   14,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
