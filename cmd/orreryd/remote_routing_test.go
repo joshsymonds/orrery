@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -716,7 +715,7 @@ func (f *routingFixture) controllerWork(t *testing.T) []hostexectest.Call {
 // home under the controller's state directory.
 func (f *routingFixture) wardenWorktrees(t *testing.T) []string {
 	t.Helper()
-	db, err := sql.Open("sqlite3", f.storePath)
+	db, err := store.OpenReadPool(t.Context(), f.storePath)
 	if err != nil {
 		t.Fatalf("open store to read warden steps: %v", err)
 	}
@@ -725,7 +724,7 @@ func (f *routingFixture) wardenWorktrees(t *testing.T) []string {
 			t.Errorf("close store read: %v", err)
 		}
 	}()
-	rows, err := db.Query(`SELECT worktree FROM steps WHERE workspace = ?`, filepath.Join(f.stateDir, "warden"))
+	rows, err := db.Query(`SELECT worktree FROM steps WHERE workspace = $1`, filepath.Join(f.stateDir, "warden"))
 	if err != nil {
 		t.Fatalf("read warden steps: %v", err)
 	}
@@ -1248,7 +1247,7 @@ func routingStepState(step store.StepRow) string {
 // routingRows returns the host and kind of every session row of the store, by id, as the store holds them now.
 func (f *routingFixture) routingRows(t *testing.T) map[string][2]string {
 	t.Helper()
-	db, err := sql.Open("sqlite3", f.storePath)
+	db, err := store.OpenReadPool(t.Context(), f.storePath)
 	if err != nil {
 		t.Fatalf("open store to read rows: %v", err)
 	}

@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"database/sql"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 
 	"connectrpc.com/connect"
 
@@ -30,37 +32,26 @@ const (
 	storeRetryNoStore  = "serving without it"
 )
 
-// holdStoreWriteLock takes the write lock of the store file at path, on a connection of the test's own, and returns the
-// func that releases it. The lock is released by the first call or when the test ends, whichever comes first.
+// Hold the manifest lock so the first connection cannot validate its schema.
 func holdStoreWriteLock(t *testing.T, path string) func() {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	pgtest.Seed(t, path)
+	db := pgtest.Admin(t, path)
+	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
-		t.Fatalf("open lock database: %v", err)
+		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close lock database: %v", err)
+	if _, err = tx.ExecContext(
+		t.Context(),
+		"LOCK TABLE orrery_internal.controller_schema IN ACCESS EXCLUSIVE MODE",
+	); err != nil {
+		t.Fatal(err)
+	}
+	release := sync.OnceFunc(func() {
+		if err := errors.Join(tx.Rollback(), db.Close()); err != nil {
+			t.Error(err)
 		}
 	})
-	conn, err := db.Conn(t.Context())
-	if err != nil {
-		t.Fatalf("lock connection: %v", err)
-	}
-	if _, err = conn.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
-		t.Fatalf("take write lock: %v", err)
-	}
-	var once sync.Once
-	release := func() {
-		once.Do(func() {
-			if _, err := conn.ExecContext(context.Background(), "ROLLBACK"); err != nil {
-				t.Errorf("release write lock: %v", err)
-			}
-			if err := conn.Close(); err != nil {
-				t.Errorf("close lock connection: %v", err)
-			}
-		})
-	}
 	t.Cleanup(release)
 	return release
 }

@@ -168,9 +168,9 @@ func (srv *server) locator(file, name string) error {
 	return os.WriteFile(file, data, 0600)
 }
 
-// Populate executes fixture setup against a database created by this test
-// process, inside the same guarded transaction as ordinary controller writes.
-func Populate(t *testing.T, path, statements string) {
+// Admin opens a privileged connection to a fixture created by this test
+// process. The caller must close the returned pool.
+func Admin(t *testing.T, path string) *sql.DB {
 	t.Helper()
 	data, err := os.ReadFile(path + ".postgres")
 	if err != nil {
@@ -188,8 +188,16 @@ func Populate(t *testing.T, path, statements string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = (postgres.Writer{Pool: db}).Write(t.Context(), nil, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(t.Context(), statements)
+	return db
+}
+
+// Populate executes fixture setup against a database created by this test
+// process, inside the same guarded transaction as ordinary controller writes.
+func Populate(t *testing.T, path, statements string, args ...any) {
+	t.Helper()
+	db := Admin(t, path)
+	_, err := (postgres.Writer{Pool: db}).Write(t.Context(), nil, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(t.Context(), statements, args...)
 		return err
 	})
 	if err = errors.Join(err, db.Close()); err != nil {

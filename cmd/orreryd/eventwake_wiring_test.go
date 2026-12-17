@@ -2,11 +2,9 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/holdertest"
@@ -280,20 +280,7 @@ func recordWakeCreator(t *testing.T, st *store.Store, session string) {
 // store write of the host, as the store's own connections do.
 func steerWakeEpic(t *testing.T, path, session string) {
 	t.Helper()
-	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: "_busy_timeout=5000"}).String()
-	db, err := sql.Open("sqlite3", dsn)
-	if err != nil {
-		t.Fatalf("open %s: %v", path, err)
-	}
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close %s: %v", path, err)
-		}
-	})
-	if _, err = db.ExecContext(t.Context(), `UPDATE epics SET steerer = ? WHERE id = ?`,
-		session, attentionWiringEpic); err != nil {
-		t.Fatalf("steer epic %s by %s: %v", attentionWiringEpic, session, err)
-	}
+	pgtest.Populate(t, path, `UPDATE epics SET steerer=$1 WHERE id=$2`, session, attentionWiringEpic)
 }
 
 // pauseAttentionEpic pauses the synthetic epic, so the planner takes no action for it and the events under test are the

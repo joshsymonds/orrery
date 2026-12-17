@@ -435,7 +435,7 @@ func (rig *passRig) state(t *testing.T, id string) passState {
 // callOutcome returns the outcome of call seq of epic, or "" while the call is under way.
 func (rig *passRig) callOutcome(t *testing.T, epic string, seq int64) string {
 	t.Helper()
-	db, err := sql.Open("sqlite3", rig.storePath)
+	db, err := store.OpenReadPool(t.Context(), rig.storePath)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
@@ -445,7 +445,7 @@ func (rig *passRig) callOutcome(t *testing.T, epic string, seq int64) string {
 		}
 	}()
 	var outcome sql.NullString
-	const query = "SELECT outcome FROM epic_host_calls WHERE epic = ? AND seq = ?"
+	const query = "SELECT outcome FROM epic_host_calls WHERE epic = $1 AND seq = $2"
 	if err = db.QueryRowContext(t.Context(), query, epic, seq).Scan(&outcome); err != nil {
 		t.Fatalf("read call %d of %s: %v", seq, epic, err)
 	}

@@ -58,20 +58,15 @@
             version = "0.0.0";
             src = ./.;
             go = pkgs.go_1_27;
-            vendorHash = "sha256-my6Vr16ZH/1knbLfuG/s7IFm0RIKMkxOmTwg0XQoDkM=";
+            vendorHash = "sha256-6+kywA8smj8kdxoz7kUHdLd+m9jc5ZAsqreC56yAMgw=";
             # Only the package builds the page. Vendoring runs without Mermaid or the web toolchain.
             overrideModAttrs = _: { preBuild = ""; };
             subPackages = [
               "cmd/orrery"
               "cmd/orreryd"
             ];
-            # The store's SQLite driver builds the pre-update hook it records epic writes with only under
-            # sqlite_preupdate_hook (internal/store/needs_preupdate_hook.go), and libsqlite3 links nixpkgs' SQLite, which
-            # is built with that hook, in place of the amalgamation the driver bundles.
-            tags = [
-              "sqlite_preupdate_hook"
-              "libsqlite3"
-            ];
+            # SQLite remains the independent local request ledger.
+            tags = ["libsqlite3"];
             buildInputs = [ pkgs.sqlite ];
             nativeBuildInputs = [ pkgs.esbuild ];
             ORRERY_MERMAID = import ./mermaid.nix pkgs;
@@ -92,7 +87,7 @@
             # The tests build orrery themselves (cmd/orreryd's TestMain), and that go build reads the tag from GOFLAGS.
             preCheck = ''
               export TMUX_TMPDIR="$TMPDIR"
-              export GOFLAGS="$GOFLAGS -tags=sqlite_preupdate_hook,libsqlite3"
+              export GOFLAGS="$GOFLAGS -tags=libsqlite3"
             '';
             # Also exercise the embedded page and the private controller database.
             postCheck = ''

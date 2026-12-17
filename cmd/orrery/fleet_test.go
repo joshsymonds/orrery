@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -160,6 +162,13 @@ func (k kiln) snapshotDB(t *testing.T, current bool) (*sql.DB, string) {
 	}
 	if current {
 		storetest.Seed(t, path)
+		db := pgtest.Admin(t, path)
+		t.Cleanup(func() {
+			if err := db.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		return db, path
 	} else if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -245,13 +254,6 @@ func TestFleetR1_CurrentSnapshotFault(t *testing.T) {
 	}
 	t.Logf("damaged current schema: exit %d, empty stdout, no SQL or path in stderr: %s", exitFailure, refusal)
 
-	// With only the applied version changed, that same absence is expected.
-	if _, err := db.ExecContext(t.Context(), `DELETE FROM goose_db_version WHERE version_id>220`); err != nil {
-		t.Fatal(err)
-	}
-	prior := k.runInspection(t, exitOK, fleet.DeclarationPath)
-	requireFleetText(t, prior, "recorded observations unavailable", "never authorized")
-	t.Log("same missing table at version 220: unavailable observations, not a snapshot fault")
 }
 
 func TestFleetR1_ExplainBeforeActivation(t *testing.T) {

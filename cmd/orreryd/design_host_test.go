@@ -1,9 +1,10 @@
 package main
 
 import (
-	"database/sql"
 	"path/filepath"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 
 	"connectrpc.com/connect"
 
@@ -23,22 +24,13 @@ const preEpicDesignID = "synthetic-design-pre-epic"
 func seedPreEpicDesign(t *testing.T, path string) {
 	t.Helper()
 	storetest.Seed(t, path)
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open store to seed a design: %v", err)
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close seeded store: %v", err)
-		}
-	}()
-	if _, err := db.Exec(
-		`INSERT INTO designs (id, title, conversation, created) `+
-			`VALUES (?, 'Synthetic design', 'synthetic-session', 1700000000)`,
+	pgtest.Populate(
+		t,
+		path,
+		`INSERT INTO designs(id,title,conversation,created) VALUES ($1,'Synthetic design','synthetic-session',1700000000)`,
 		preEpicDesignID,
-	); err != nil {
-		t.Fatalf("seed design row: %v", err)
-	}
+	)
+
 }
 
 // TestDesignHostPreEpicDesignReadsController runs a --sessions orreryd with --host over a store holding a design row

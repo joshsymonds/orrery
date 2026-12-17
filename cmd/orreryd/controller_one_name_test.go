@@ -1,12 +1,13 @@
 package main
 
 import (
-	"database/sql"
 	"errors"
 	"log/slog"
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -27,26 +28,15 @@ type rowInsert struct {
 func insertRowsAt(t *testing.T, path string, inserts ...rowInsert) {
 	t.Helper()
 	storetest.Seed(t, path)
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open store to seed rows: %v", err)
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close seeded store: %v", err)
-		}
-	}()
 	for _, in := range inserts {
-		if _, err := db.Exec(in.stmt, in.args...); err != nil {
-			t.Fatalf("seed row: %v", err)
-		}
+		pgtest.Populate(t, path, in.stmt, in.args...)
 	}
 }
 
 // hostOfRow returns the host column of the one row query selects, which takes args. The store must be closed.
 func hostOfRow(t *testing.T, path, query string, args ...any) string {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := store.OpenReadPool(t.Context(), path)
 	if err != nil {
 		t.Fatalf("open store to read a host: %v", err)
 	}
@@ -110,7 +100,7 @@ func TestControllerOneNameEverywhere(t *testing.T) {
 	insertRowsAt(t, path, rowInsert{
 		stmt: `INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only,
 			owned, gate, gate_limit, started, checks, result, status, end_value, reason, ended)
-			VALUES ('step-unhosted', '', '', '', '', '', '', '', 0, '', '', 0, 0, '', '', '', '', '', 0)`,
+			VALUES ('step-unhosted', '', '', '', '', '', '', '', false, '', '', 0, 0, '', '', '', '', '', 0)`,
 	})
 	socket := filepath.Join(root, "orreryd.sock")
 	opts, err := parseFlags(hostMigrationSessionArgs(t, socket), getenv)
@@ -127,10 +117,10 @@ func TestControllerOneNameEverywhere(t *testing.T) {
 	if err := stop(); err != nil {
 		t.Fatalf("serve: %v", err)
 	}
-	if got := hostOfRow(t, path, `SELECT host FROM steps WHERE id = ?`, "step-unhosted"); got != name {
+	if got := hostOfRow(t, path, `SELECT host FROM steps WHERE id = $1`, "step-unhosted"); got != name {
 		t.Errorf("host of the step row = %q, want %q", got, name)
 	}
-	if got := hostOfRow(t, path, `SELECT host FROM sessions WHERE id = ?`, id); got != name {
+	if got := hostOfRow(t, path, `SELECT host FROM sessions WHERE id = $1`, id); got != name {
 		t.Errorf("host of the engine row = %q, want %q", got, name)
 	}
 
@@ -219,9 +209,9 @@ func TestControllerOneNameOldRows(t *testing.T) {
 	}
 	seedHostMigrationRows(t, path)
 	insertRowsAt(t, path,
-		rowInsert{`INSERT INTO sessions (id, server, pane, host) VALUES ('machine-row', '', '%7', ?)`,
+		rowInsert{`INSERT INTO sessions (id, server, pane, host) VALUES ('machine-row', '', '%7', $1)`,
 			[]any{hostMigrationName}},
-		rowInsert{`INSERT INTO sessions (id, server, pane, host) VALUES ('other-row', '', '%8', ?)`,
+		rowInsert{`INSERT INTO sessions (id, server, pane, host) VALUES ('other-row', '', '%8', $1)`,
 			[]any{oneNameOtherHost}},
 	)
 	opts, err := parseFlags([]string{"--host", hostMigrationName, "--socket", filepath.Join(root, "orreryd.sock")},

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"io"
 	"log/slog"
 	"net"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 
 	"connectrpc.com/connect"
 
@@ -75,30 +76,19 @@ func seedHostMigrationRows(t *testing.T, path string) {
 	t.Helper()
 	dir := t.TempDir()
 	storetest.Seed(t, path)
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open store to seed rows: %v", err)
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close seeded store: %v", err)
-		}
-	}()
 	seeds := []struct {
 		stmt string
 		args []any
 	}{
 		{`INSERT INTO sessions (id, server, pane) VALUES ('pane-row', '', '%1')`, nil},
 		{`INSERT INTO sessions (id, server, pane, kind, dir, state, changed)
-			VALUES ('engine-row', '', '', 'engine', ?, 'waiting', ?)`, []any{dir, hostMigrationActivity().Format(time.RFC3339)}},
+			VALUES ('engine-row', '', '', 'engine', $1, 'waiting', $2)`, []any{dir, hostMigrationActivity().Format(time.RFC3339)}},
 		{`INSERT INTO events (session_id, kind, at, payload)
-			SELECT id, ?, ?, json_object('dir', dir, 'state', state) FROM sessions WHERE id = 'engine-row'`,
+			SELECT id, $1, $2, json_build_object('dir', dir, 'state', state)::text FROM sessions WHERE id = 'engine-row'`,
 			[]any{store.EventEngineAdded, hostMigrationActivity().Unix()}},
 	}
 	for _, seed := range seeds {
-		if _, err := db.Exec(seed.stmt, seed.args...); err != nil {
-			t.Fatalf("seed row: %v", err)
-		}
+		pgtest.Populate(t, path, seed.stmt, seed.args...)
 	}
 }
 
@@ -134,7 +124,7 @@ func TestHostMigrationSeedSurvivesPrune(t *testing.T) {
 // sessionHostsAt returns the host of every sessions row of the store at path, by row id. The store must be closed.
 func sessionHostsAt(t *testing.T, path string) map[string]string {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := store.OpenReadPool(t.Context(), path)
 	if err != nil {
 		t.Fatalf("open store to read hosts: %v", err)
 	}
