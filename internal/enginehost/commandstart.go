@@ -111,6 +111,15 @@ func (c *CommandRuns) submitCommand(
 		State:      store.CommandQueued,
 		Created:    c.cfg.Now(),
 	}
+	return c.reserveAndLaunch(ctx, stored, estimate)
+}
+
+func (c *CommandRuns) reserveAndLaunch(
+	ctx context.Context,
+	stored store.CommandRun,
+	estimate *fleetv1.FleetDimensions,
+) (*v1.RunCommandResponse, error) {
+	var err error
 	stored.Signal, err = c.commandSignal(ctx, stored, estimate)
 	if err != nil {
 		return nil, err

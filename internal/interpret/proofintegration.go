@@ -313,19 +313,34 @@ func (r *Runner) inspectComposition(
 		if prepared != key {
 			return report, proof.ErrStale
 		}
-		rows, inspectErr := r.proofStages.InspectDelivery(ctx, bound, activation)
-		if inspectErr != nil {
-			finish(false)
-			return report, fmt.Errorf("inspect %s proof: %w", binding.Stage, inspectErr)
+		if inspectErr := r.inspectBoundStage(ctx, bound, key, binding, obs, &report, finish); inspectErr != nil {
+			return report, inspectErr
 		}
-		var stage compositionReport
-		stage.addStage(key, binding, obs, rows)
-		finish(!stage.failed && !stage.waiting)
-		report.text += stage.text
-		report.failed = report.failed || stage.failed
-		report.waiting = report.waiting || stage.waiting
 	}
 	return report, nil
+}
+
+func (r *Runner) inspectBoundStage(
+	ctx context.Context,
+	bound proof.RunAuthority,
+	key proof.StageKey,
+	binding proof.StageBinding,
+	obs []proof.Obligation,
+	report *compositionReport,
+	finish func(bool),
+) error {
+	rows, inspectErr := r.proofStages.InspectDelivery(ctx, bound, key.Activation)
+	if inspectErr != nil {
+		finish(false)
+		return fmt.Errorf("inspect %s proof: %w", binding.Stage, inspectErr)
+	}
+	var stage compositionReport
+	stage.addStage(key, binding, obs, rows)
+	finish(!stage.failed && !stage.waiting)
+	report.text += stage.text
+	report.failed = report.failed || stage.failed
+	report.waiting = report.waiting || stage.waiting
+	return nil
 }
 
 type compositionObserver interface {

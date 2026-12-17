@@ -78,6 +78,10 @@ func (s *commandService) RunCommand(
 	} else {
 		result.Id, err = s.runs.Start(ctx, caller, req.Msg.GetArgv(), limit, req.Msg.GetDir())
 	}
+	return commandStartResponse(result, err)
+}
+
+func commandStartResponse(result *v1.RunCommandResponse, err error) (*connect.Response[v1.RunCommandResponse], error) {
 	switch {
 	case errors.Is(err, fleet.ErrSignalsUnavailable):
 		return nil, commandRPCError(connect.CodeUnavailable, err)
