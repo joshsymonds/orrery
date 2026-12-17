@@ -108,8 +108,9 @@ func TestProofBatchTransferUpgrade(t *testing.T) {
 	root := t.TempDir()
 	payload := make([]byte, hostexec.RootedChunkSize/3)
 	size := int64(len(payload))
-	var outputs []*v1.ProofRecord_Output
-	for _, name := range []string{"one", "two", "three", "four"} {
+	names := []string{"one", "two", "three", "four"}
+	outputs := make([]*v1.ProofRecord_Output, 0, len(names))
+	for _, name := range names {
 		if err := os.WriteFile(filepath.Join(root, name), payload, 0600); err != nil {
 			t.Fatal(err)
 		}

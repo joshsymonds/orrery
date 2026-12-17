@@ -713,15 +713,11 @@ wait_for_quit_release() {
 }
 
 # Answer the actual admission step for synthetic remote routing fixtures.
-# Only echo the opaque IDs in the offered rows. The broker still checks each place.
+# Only approve the numbered rows in this prompt. The broker checks each place.
 memberadmission() {
 	turn_open
-	offers=$(printf '%s\n' "$prompt" | tr -d '\\' | grep -o '"offerId":"[A-Z2-7]*"' | cut -d '"' -f 4)
-	decisions=
-	for offer in $offers; do
-		decisions="$decisions${decisions:+,}"'{"offerId":"'"$offer"'","choice":"approve","place":1,"seconds":0,"reason":"fixture"}'
-	done
-	structured='{"status":"done","decisions":['"$decisions"']}'
+	rows=$(printf '%s\n' "$prompt" | grep -o 'row [0-9][0-9]* request=' | cut -d ' ' -f 2 | paste -sd, -)
+	structured='{"status":"done","decisions":[{"rows":['"$rows"'],"choice":"approve","place":1,"seconds":0,"reason":"fixture"}]}'
 	turn_close
 }
 
@@ -949,7 +945,7 @@ while next; do
 			result_text=redacted
 			terminal_reason=completed
 			case $prompt in
-				*"Decide once per offerId."*) mode=memberadmission ;;
+				*"Row numbers apply only to this step."*) mode=memberadmission ;;
 				*LEFTOVERHOLD:*) mode=leftoverhold ;;
 				*LEFTOVER:*) mode=leftover ;;
 				*TASKS*) mode=tasks ;;
