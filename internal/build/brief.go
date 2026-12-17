@@ -188,13 +188,7 @@ func BriefAfter(
 		lines = append(lines, previousTryLines(task, failure)...)
 	}
 	lines = append(lines, previousAttemptLines(previous)...)
-	lines = append(lines,
-		fmt.Sprintf("This worktree keeps any earlier work on this task. Read `git status` and "+
-			"`git log --oneline %s..HEAD` first, and continue from what is there.", task.Build.Base),
-		heavyCommandsRule, writerHistoryHint, siblingHint,
-		"Finish every command before returning. Use command_wait for outstanding IDs. Start no background shell or monitor. "+
-			"Ending your turn is your return.",
-	)
+	lines = append(lines, worktreeLines(task.Build.Base)...)
 	if !closure {
 		lines = append(lines, "Run the Capture, when Evidence names one, and wait for it to finish before committing.")
 	}
@@ -211,6 +205,18 @@ func BriefAfter(
 			"that file out of the commit, or declare it in declared_files with its reason.",
 	)
 	return strings.Join(lines, "\n")
+}
+
+func worktreeLines(base string) []string {
+	return []string{
+		fmt.Sprintf("This worktree keeps any earlier work on this task. Read `git status` and "+
+			"`git log --oneline %s..HEAD` first, and continue from what is there.", base),
+		heavyCommandsRule,
+		writerHistoryHint,
+		siblingHint,
+		"Finish every command before returning. Use command_wait for outstanding IDs. Start no background shell or monitor. " +
+			"Ending your turn is your return.",
+	}
 }
 
 // knownFailuresHeading heads the known failures block an implementer's prompt ends with.

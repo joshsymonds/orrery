@@ -119,16 +119,12 @@ func assembleTable(
 	if err != nil {
 		return nil, fmt.Errorf("new orrery server: %w", err)
 	}
-	trace, err := proofTool(set.proofs)
+	lookup, err := lookupTools(set)
 	if err != nil {
-		return nil, fmt.Errorf("new orrery server: %w", err)
-	}
-	receipt, err := fleetReceiptTool(set.receipts)
-	if err != nil {
-		return nil, fmt.Errorf("new orrery server: %w", err)
+		return nil, err
 	}
 	tools := slices.Concat(stepList, epicList, contractList, evidenceList, cronList, designList, stageList, recordList,
-		failureList, commands, machineList, planList, []Tool{receipt, trace})
+		failureList, commands, machineList, planList, lookup)
 	if set.delivery != nil {
 		tools = slices.DeleteFunc(tools, standaloneTool)
 	}
@@ -206,4 +202,16 @@ func (table *Table) Server() *Server {
 func (table *Table) StepServer() *Server {
 	tools := slices.DeleteFunc(slices.Clone(table.tools), func(tool Tool) bool { return !tool.Step })
 	return &Server{tools: tools, instructions: stepInstructions}
+}
+
+func lookupTools(set serverOptions) ([]Tool, error) {
+	trace, err := proofTool(set.proofs)
+	if err != nil {
+		return nil, fmt.Errorf("new orrery server: %w", err)
+	}
+	receipt, err := fleetReceiptTool(set.receipts)
+	if err != nil {
+		return nil, fmt.Errorf("new orrery server: %w", err)
+	}
+	return []Tool{receipt, trace}, nil
 }
