@@ -1,0 +1,90 @@
+"""Validate the native query set with sqlc and the server before changing callers."""
+
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+import psycopg
+
+from cluster import Cluster, HERE
+
+
+def statements(directory):
+    queries = {}
+    for file in directory.glob("*.sql.go"):
+        for name, sql in re.findall(r"`-- name: (\w+) :\w+\n([^`]+)`", file.read_text()):
+            if name in queries:
+                raise ValueError(f"duplicate query {name}")
+            queries[name] = sql
+    return queries
+
+
+class QueriesTest(Cluster):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.sql((HERE / "baseline.sql").read_text())
+        cls.sql((HERE / "changes.sql").read_text())
+        # Only generate in a scratch directory. No alternate serving code.
+        with tempfile.TemporaryDirectory() as root:
+            for file in ("baseline.sql", "sqlc.yaml", "queries.sql"):
+                shutil.copy(HERE / file, root)
+            shutil.copytree(HERE / "queries", Path(root) / "queries")
+            subprocess.run(["sqlc", "generate"], cwd=root, check=True)
+            cls.queries = statements(Path(root) / "sqlcgen")
+
+    def connect(self):
+        pg = psycopg.connect(host=self.env["PGHOST"], user="fixture", dbname="postgres",
+                             cursor_factory=psycopg.RawCursor, autocommit=True)
+        self.addCleanup(pg.close)
+        return pg
+
+    def test_inventory_and_parameter_types(self):
+        expected = statements(HERE.parent / "sqlcgen")
+        self.assertTrue(expected)
+        self.assertEqual(self.queries.keys(), expected.keys())
+        pg = self.connect()
+        for name, query in self.queries.items():
+            with self.subTest(name=name):
+                pg.execute("PREPARE check_query AS " + query)
+                pg.execute("DEALLOCATE check_query")
+
+    def test_receipt_prompt_and_recovery(self):
+        proof, client = self.connect(), self.connect()
+
+        def run(name, *args):
+            return client.execute(self.queries[name], args)
+
+        with proof.transaction(force_rollback=True):
+            proof.execute("SELECT orrery_internal.begin_write('proof')")
+            proof.execute(self.queries["InsertProofWrite"], ("change", "proof", "digest", 0, "{}"))
+            client.execute("SET lock_timeout='250ms'")
+            with client.transaction():
+                client.execute("SELECT orrery_internal.begin_write('receipt')")
+                for seq, key in enumerate(("z", "a"), 1):
+                    run("InsertClientMessage", key, "device", seq, "say", "session:s",
+                        b"\x00\xff", 1, "sent", 1, "", "", None, 0, 1)
+                client.execute("SELECT orrery_internal.finish_write()")
+            pending = run("ListPendingClientMessages")
+            rows = [dict(zip((c.name for c in pending.description), row)) for row in pending]
+            self.assertEqual([(r["id"], r["body"], r["result"]) for r in rows],
+                             [("z", b"\x00\xff", None), ("a", b"\x00\xff", None)])
+            with client.transaction():
+                client.execute("SELECT orrery_internal.begin_write('prompt')")
+                run("InsertEnginePromptEvent", "s", 1, '{"text":"hello","promptId":"z","sender":"owner"}', "w")
+                run("InsertPromptState", "s", "w", "queued")
+                delta = client.execute("SELECT orrery_internal.finish_write()").fetchone()[0]
+            self.assertEqual(delta, {"seq": 1, "sessions": ["s"], "epics": []})
+            self.assertEqual(run("ListOwedPrompts", "s").fetchall(), [("w", "z", "hello")])
+            with client.transaction():
+                client.execute("SELECT orrery_internal.begin_write('prompt')")
+                run("InsertEngineTurnEndedEvent", "s", 2, "{}", '["w"]')
+                client.execute("SELECT orrery_internal.finish_write()")
+            self.assertEqual(run("ListOwedPrompts", "s").fetchall(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

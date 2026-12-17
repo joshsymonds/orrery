@@ -79,6 +79,7 @@
               # TestNodeAgentServeCodexSocket runs a Python stub for the Codex app server.
               (pkgs.python3.withPackages (ps: [ ps.psycopg ]))
               pkgs.postgresql_18
+              pkgs.sqlc
               pkgs.git
               pkgs.tmux
               pkgs.util-linux
