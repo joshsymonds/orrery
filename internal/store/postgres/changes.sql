@@ -13,11 +13,24 @@ END
 $$;
 
 CREATE FUNCTION orrery_internal.require_write() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    scope TEXT := current_setting('orrery.scope', true);
 BEGIN
     IF current_setting('orrery.writing', true) IS DISTINCT FROM 'on' THEN
         RAISE EXCEPTION '% written outside a store write', TG_TABLE_NAME;
     END IF;
-    RETURN NULL;
+    -- Only the three independent transactions can omit any advisory locks.
+    -- Catch accidental cross-domain writes here, including indirect writes.
+    IF scope = 'all'
+        OR (scope = 'receipt' AND TG_OP = 'INSERT' AND TG_TABLE_NAME = 'client_messages')
+        OR (scope = 'prompt' AND (
+            (TG_OP = 'INSERT' AND TG_TABLE_NAME IN ('events','prompt_states'))
+            OR (TG_OP = 'UPDATE' AND TG_TABLE_NAME = 'sessions')))
+        OR (scope = 'proof' AND TG_OP = 'INSERT' AND TG_TABLE_NAME IN
+            ('proof_writes','proof_records','proof_links','proof_outputs')) THEN
+        RETURN NULL;
+    END IF;
+    RAISE EXCEPTION '% on % outside write scope %', TG_OP, TG_TABLE_NAME, scope;
 END
 $$;
 
@@ -64,6 +77,7 @@ BEGIN
             EXECUTE FUNCTION orrery_internal.require_finish();
     END IF;
     INSERT INTO pg_temp.orrery_pending VALUES (TRUE);
+    PERFORM set_config('orrery.scope', scope, true);
     PERFORM set_config('orrery.writing', 'on', true);
     PERFORM set_config('orrery.changed', 'none', true);
 END
