@@ -3186,7 +3186,7 @@ func (m *Manager) recordLaunch(ctx context.Context, id string, sp spawnSpec) err
 const commandHint = "When permitted, use the shell directly for lightweight queries, edits and bounded diagnostics, " +
 	"including pipelines and host-local probes. Elapsed time alone says little about load. " +
 	"Owner (2026-12-17) wants scheduling when “it could use a lot of system resources of some sort and could affect neighbors or its own running if unbound.” " +
-	"Schedule builds, test suites and other substantial or uncertain loads. Count inputs, fan-out, wrappers, remote and container work. " +
+	"Normally schedule builds, test suites and other substantial or uncertain loads through Orrery. If the owner explicitly authorizes direct execution, you may use the shell instead only within that scope. Preserve holds, budgets and mandatory checks. Reconcile pending jobs first. Count inputs, fan-out, wrappers, remote and container work. " +
 	"Time limits bound time only. Resource estimates guide admission and impose no caps. If work needs this host, " +
 	"verify placement before scheduling or narrow the query. For scheduled work use command_start once with absolute dir, argv and limit in seconds. " +
 	"Estimate cores, memory, gpus and vram when known, omit unknowns. " +

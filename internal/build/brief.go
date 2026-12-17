@@ -48,7 +48,7 @@ const siblingHint = `Check change_get part tasks ({"part":"tasks"} with this Cha
 // heavyCommandsRule is the brief's line on a build, a test suite or any substantial or uncertain load: it
 // runs as `orrery command run`, which waits for a machine with room, prints the command's output and exits with the
 // command's exit status.
-const heavyCommandsRule = "Use the shell directly for lightweight inspection when permitted. Use command_start for builds, suites and substantial or uncertain load. Continue independently until command_end or block with command_wait, " +
+const heavyCommandsRule = "Use the shell directly for lightweight inspection when permitted. Use command_start for builds, suites and substantial or uncertain load unless the owner explicitly authorizes direct execution within scope. Continue independently until command_end or block with command_wait, " +
 	"then read command_result. Estimates guide admission only.\n" +
 	"To stream scheduled work use " +
 	"`orrery command run --limit S -- COMMAND ARGS...` from this worktree, with the command written as it is in a " +

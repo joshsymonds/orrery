@@ -48,7 +48,7 @@ func commandTools(client enginev1connect.CommandsClient) ([]Tool, error) {
 			Name:        "command_start",
 			Step:        true,
 			InputSchema: start,
-			Description: "Schedule permitted builds, suites and substantial or uncertain loads once. Use the shell for lightweight queries when permitted. Placement may vary. Estimates do not cap usage. Returns an id. Continue independent work or call command_wait.",
+			Description: "Schedule permitted builds, suites and substantial or uncertain loads once unless the owner explicitly authorizes direct execution. Use the shell for lightweight queries when permitted. Placement may vary. Estimates do not cap usage. Returns an id. Continue independent work or call command_wait.",
 			Handler:     startCommand(client),
 		},
 		{
