@@ -292,3 +292,50 @@ func TestTakeMainProofRegistration(t *testing.T) {
 		t.Fatal("reported an unmoved branch after an interrupted advance")
 	}
 }
+
+func TestCompositionTasks(t *testing.T) {
+	t.Parallel()
+	f, act := newComposition(t)
+	r := f.runner()
+	ctx := t.Context()
+	kind := compositionTarget{stage: kindIntegrate, commit: act.Run.Revision}
+	spec, err := r.compositionSpec(ctx, f.epic, act, kind)
+	if err != nil || spec.Composition == nil || fmt.Sprint(spec.Composition.Tasks) != "[1]" {
+		t.Fatalf("batch lacks its actual contribution: %v %v", spec.Composition, err)
+	}
+	kind.stage = kindTakeMain
+	f.epic.ProofPin.Effective.Recipes = []proof.Recipe{
+		{ID: "claims", Discovery: []proof.Discovery{{Kind: "claim"}}},
+		{ID: "tests", Discovery: []proof.Discovery{{Kind: "probe"}}},
+	}
+	spec, err = r.compositionSpec(ctx, f.epic, act, kind)
+	if err != nil || spec.Composition == nil || len(spec.Composition.Tasks) != 0 ||
+		fmt.Sprint(spec.Composition.PendingRecipes) != "[claims]" {
+		t.Fatalf("first sync is not a release: %v %v", spec.Composition, err)
+	}
+	kind.stage, kind.task, kind.round = proofRound, 2, 1
+	spec, err = r.compositionSpec(ctx, f.epic, act, kind)
+	if err != nil || spec.Composition == nil || fmt.Sprint(spec.Composition.Tasks) != "[1 2]" {
+		t.Fatalf("resolution target missing: %v %v", spec.Composition, err)
+	}
+}
+
+func TestCompositionTasksUseActualAncestry(t *testing.T) {
+	t.Parallel()
+	f, act := newComposition(t)
+	f.epic.Host = "origin"
+	r := New(Config{Hosts: hostexec.Map{"origin": hostexec.NewLocal()}})
+	act.Run.Kind, act.Run.Started = kindIntegrate, time.Unix(12, 0)
+	flow := store.EpicFlow{Epic: f.epic, Runs: []store.NodeRun{act.Run}}
+	check := func(commit, want string) {
+		t.Helper()
+		scope, err := r.carriedTasks(t.Context(), flow, "sync", commit)
+		if err != nil || fmt.Sprint(scope.Tasks) != want {
+			t.Fatalf("expected tasks %s at %s, got %v %v", want, commit, scope, err)
+		}
+	}
+	check(f.epic.StoredBase, "[]")
+	check(act.Run.Revision, "[1]")
+	flow.Epic.Tasks[0].Versions = []store.TaskVersion{{Source: store.SourceSendBack, Created: time.Unix(13, 0)}}
+	check(act.Run.Revision, "[]")
+}

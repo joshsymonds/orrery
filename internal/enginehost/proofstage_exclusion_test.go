@@ -377,3 +377,81 @@ func TestSavedRunForExcludedReaderKeepsGapWhenUnsettled(t *testing.T) {
 		t.Fatal("the saved selection was changed")
 	}
 }
+
+// The project still reports a runnable selector. Its implementation is not
+// in the sync, so a reviewer must explicitly assess scope before any launch.
+func TestUnstartedClaim(t *testing.T) {
+	t.Parallel()
+	rig := newExclusionRig(t, nil, []string{exclusionFocusedClean})
+	r := rig.replay
+	m := stageFixture("claim", r)
+	c := m.Set.Inputs.Receiver
+	c.Phase, c.Task, c.Requirement = "claim", "", ""
+	c.Scope.Base, c.Scope.Candidate = exclusionCommit, exclusionCommit
+	ex, result := legacyEmptyReport(t, exclusionCommit)
+	view, err := ex.selection(result, result.Manifest.Tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view.Coverage.Kind = c.Phase
+	view.Coverage.Members = []string{m.Expectation.GetExpectation().Member}
+	seal(t, view)
+	m.Set.Inputs.Actual = view
+	m.Set.Inputs.Unknowns = nil
+	original := proto.CloneOf(view)
+	spec := proof.ActivationSpec{
+		Actor: "reader", Authority: "pin", Change: c.Scope.Change, Node: "sync",
+		Candidate: c.Scope.Candidate, Repository: c.Scope.Repository,
+		AgreementBase: c.Scope.Base, ExecutionBase: c.Scope.Base, InputDigest: "task inventory",
+		DeclarationDigest: view.DeclarationSha256,
+		Composition:       &proof.Composition{PendingRecipes: []string{view.Recipe}},
+	}
+	var inventory StageInventory
+	check := func(stage string, want bool) {
+		t.Helper()
+		activation, err := proof.FreezeActivation(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.auth.Access.Stage = proof.StageKey{Activation: activation, Stage: stage}
+		if readerExcluded(r.auth, inventory, m) != want {
+			t.Errorf(
+				"wrong scope for %s, composition %+v, member %s, gaps %q",
+				stage,
+				spec.Composition,
+				view.Coverage.Members,
+				proof.InputGaps(view),
+			)
+		}
+	}
+	check("take_main", true)
+	inventory.Binding = proof.StageBinding{
+		Stage: "take_main",
+		Scope: proof.Scope{Phases: []string{"claim"}, Required: true},
+	}
+	inventory.Members = []StageMember{m}
+	out, err := rig.driver.Drive(t.Context(), r.auth, r.auth.Access.Stage, inventory)
+	if err != nil || len(out) != 1 || out[0].Choice.GetAction() != string(proof.Inapplicable) ||
+		len(rig.model.offers) != 0 || len(rig.filing.done) != 1 || len(rig.model.prompts) != 1 ||
+		!strings.Contains(rig.model.prompts[0], "No final claim is discharged") {
+		t.Fatalf("expected a filed decision with no run, outcome %+v err %v", out, err)
+	}
+	if !proto.Equal(original, view) {
+		t.Fatal("altered the measured inventory")
+	}
+	check("release", false)
+	check("fulfillment", false)
+	inventory.Binding.Scope.Fresh = true
+	check("take_main", false)
+	inventory.Binding.Scope.Fresh = false
+	view.Coverage.Gaps = []string{"unknown input"}
+	m.Set.Inputs.Unknowns = view.Coverage.Gaps
+	seal(t, view)
+	check("take_main", false)
+	m.Set.Inputs.Unknowns = nil
+	m.Set.Inputs.Actual = original
+	spec.Composition.Tasks = []int64{1}
+	check("take_main", false)
+	spec.Composition = nil
+	check("take_main", false)
+}

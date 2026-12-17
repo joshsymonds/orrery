@@ -127,7 +127,68 @@ func (r *Runner) compositionSpec(
 	if err != nil {
 		return spec, fmt.Errorf("composition step returns: %w", err)
 	}
+	spec.Composition, err = r.compositionScope(ctx, flow, act.Path, target)
+	if err != nil {
+		return spec, err
+	}
 	return bindComposition(spec, flow, act, target)
+}
+
+func (r *Runner) compositionScope(
+	ctx context.Context, flow store.EpicFlow, path string, target compositionTarget,
+) (*proof.Composition, error) {
+	scope, err := r.carriedTasks(ctx, flow, path, target.commit)
+	if err != nil {
+		return nil, err
+	}
+	if target.stage == kindTakeMain && len(scope.Tasks) == 0 {
+		scope.PendingRecipes = pendingClaims(flow.Epic)
+	}
+	return scope, nil
+}
+
+// Before the first contribution the project can inventory the final
+// selectors, but the sync contains no Change work to judge yet.
+func pendingClaims(epic store.ChangeRow) []string {
+	if epic.Candidate != "" || len(epic.Tasks) == 0 {
+		return nil
+	}
+	var pending []string
+	for _, recipe := range epic.ProofPin.Effective.Recipes {
+		if len(recipe.Discovery) == 1 && recipe.Discovery[0].Kind == "claim" {
+			pending = append(pending, recipe.ID)
+		}
+	}
+	return pending
+}
+
+// A green sibling need not be in this tree. Check the actual commits of
+// earlier batches since the last send-back, including stranded work.
+func (r *Runner) carriedTasks(
+	ctx context.Context,
+	flow store.EpicFlow,
+	path, commit string,
+) (*proof.Composition, error) {
+	scope := new(proof.Composition)
+	b := readBatches(flow.Runs, path)
+	for _, task := range flow.Epic.Tasks {
+		commits := b.commitsSince(task)
+		if len(commits) == 0 {
+			continue
+		}
+		host, err := r.hostOf(flow.Epic)
+		if err != nil {
+			return nil, err
+		}
+		held, err := holdsAny(ctx, host, flow.Epic.Repository, commit, commits)
+		if err != nil {
+			return nil, err
+		}
+		if held {
+			scope.Tasks = append(scope.Tasks, task.Seq)
+		}
+	}
+	return scope, nil
 }
 
 // The run result carries the ordered commits, verification choices or sync
@@ -146,9 +207,18 @@ func bindComposition(
 			return spec, fmt.Errorf("composition base: %w", err)
 		}
 		resolution = append(resolution, batch.Base)
+		if spec.Composition == nil {
+			spec.Composition = new(proof.Composition)
+		}
+		for _, item := range batch.Composed {
+			spec.Composition.Tasks = append(spec.Composition.Tasks, item.Task)
+		}
 		if target.task != 0 {
 			spec.Round = target.round
+			spec.Composition.Tasks = append(spec.Composition.Tasks, target.task)
 		}
+		slices.Sort(spec.Composition.Tasks)
+		spec.Composition.Tasks = slices.Compact(spec.Composition.Tasks)
 	}
 	for _, step := range flow.Steps {
 		resolution = append(resolution, step.ID, step.Revision, step.Result)

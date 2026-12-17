@@ -425,6 +425,22 @@ execution and assertion verdicts, which may be negative. Reuse requires explicit
 revalidation for the receiving key with a link to its decision. Neither a matching
 digest nor a prior settlement confers credit.
 
+A provisional writer checks the capture authorized for its current task,
+version, generation and evidence slot. Its observation names the task and
+writer. An intermediate composition names the current batch contributions,
+the task under conflict resolution and the earlier contributions reachable
+from the tree after their last reopening. It checks the corresponding task
+witnesses and the requirement captures owned by those tasks. A contribution
+alone cannot discharge its requirement.
+
+On a sync before any task has joined the branch, discovery still measures
+the approved claim selectors. The original manifest stays intact. For this
+sync alone, the frozen task inventory and a complete measurement can support
+a reviewer's explicit, explained decision that the claim is not yet applicable.
+Missing data, uncertainty, mandatory fresh execution and independent controls
+cannot use this path. Other project checks remain due. Release and fulfillment
+keep their full claim inventories even when a release revision is provisional.
+
 Physical completion and receiver progress are independent. A retained member
 can finish the run while its application still lists an outstanding obligation.
 After physical completion the controller records that disposition with the

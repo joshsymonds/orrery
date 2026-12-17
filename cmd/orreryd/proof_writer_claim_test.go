@@ -57,3 +57,43 @@ func TestWriterGateClaimScope(t *testing.T) {
 		t.Errorf("lost Change claim: %+v limit %d, %v", claims, limit, err)
 	}
 }
+
+func TestCompositionClaimScope(t *testing.T) {
+	t.Parallel()
+	api := evidence.Item{Conclusion: "interface", Capture: []string{"prove-api"}, Limit: 17}
+	runtime := evidence.Item{Conclusion: "consumer", Capture: []string{"prove-runtime"}, Limit: 64}
+	epic := store.ChangeRow{
+		Requirements: []store.ChangeRequirement{{ID: "R1", Item: api}, {ID: "R2", Item: runtime}},
+		Tasks: []store.ChangeTask{
+			{Seq: 1, Requirements: []string{"R1"}, Contributes: []string{"R2"}},
+			{Seq: 2, Requirements: []string{"R2"}},
+		},
+	}
+	in := proof.InputRequest{Receiver: &v1.ProofRecord_Consumer{Phase: "claim", Scope: &v1.ProofRecord_Scope{}}}
+	p := new(productionStages)
+	spec := proof.ActivationSpec{Node: "batch", Provisional: true, Composition: &proof.Composition{Tasks: []int64{1}}}
+	claims, limit, err := p.projectClaims(t.Context(), epic, spec, in)
+	if err != nil || len(claims) != 1 || claims[0].Requirement != "R1" || limit != api.Limit {
+		t.Errorf("future owner mixed into current batch: %+v %d %v", claims, limit, err)
+	}
+	spec.Composition.Tasks = []int64{2}
+	claims, _, err = p.projectClaims(t.Context(), epic, spec, in)
+	if err != nil || len(claims) != 1 || claims[0].Requirement != "R2" {
+		t.Errorf("wrong task in second batch: %+v %v", claims, err)
+	}
+	spec.Composition.Tasks = nil
+	if claims, _, err = p.projectClaims(
+		t.Context(),
+		epic,
+		spec,
+		in,
+	); len(claims) != 0 ||
+		!errors.Is(err, proof.ErrUnavailable) {
+		t.Errorf("empty merge cannot execute a claim: %+v %v", claims, err)
+	}
+	spec.Composition = nil
+	claims, _, err = p.projectClaims(t.Context(), epic, spec, in)
+	if err != nil || len(claims) != 2 {
+		t.Errorf("a provisional release still requires both final claims: %+v %v", claims, err)
+	}
+}

@@ -576,7 +576,7 @@ func (d ProofStageDriver) selection(
 	} else {
 		excluded = readerExcluded(auth, in, member)
 		if excluded {
-			req.Reason += ". Reviewed discovery excludes " + member.Expectation.GetExpectation().Member + ". Choose inapplicable only if the measured manifest establishes this exact exclusion. Explain why."
+			req.Reason += exclusionReason(key, member)
 			sel.Risks = nil
 		}
 	}
@@ -585,6 +585,14 @@ func (d ProofStageDriver) selection(
 		j.Citations = append(j.Citations, prior.Observation)
 	}
 	return pendingSelection{driver: driver, member: member, judgment: j, excluded: excluded}
+}
+
+func exclusionReason(key proof.StageKey, member StageMember) string {
+	name := member.Expectation.GetExpectation().Member
+	if key.PendingClaim(member.Set.Inputs.Actual, member.Set.Inputs.Receiver, name) {
+		return ". This take_main precedes the first composed task. The project measured the final selector, but the frozen task inventory contains no contribution. Judge whether this claim is inapplicable to this sync alone. Explain the evidence and any uncertainty. No final claim is discharged."
+	}
+	return ". Reviewed discovery excludes " + name + ". Choose inapplicable only if the measured manifest establishes this exact exclusion. Explain why."
 }
 
 // restoreSelection reads what is already saved for p's request. A saved run for a
@@ -1031,7 +1039,7 @@ func readerExcluded(auth proof.RunAuthority, in StageInventory, member StageMemb
 		!ob.Always && !ob.Fresh && !ob.AfterRelease && !slices.Contains(in.Floor.Captures, id) &&
 		!slices.Contains(in.Floor.Unresolved, id) && !slices.Contains(in.Floor.Independent, id) &&
 		slices.Equal(inputs.Unknowns, inputs.Actual.GetCoverage().GetGaps()) &&
-		auth.Access.Stage.Activation.ExcludesReader(
+		auth.Access.Stage.ExcludesReader(
 			inputs.Actual,
 			inputs.Receiver,
 			member.Expectation.GetExpectation().Member,

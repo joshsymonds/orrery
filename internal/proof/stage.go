@@ -30,9 +30,23 @@ type DeliveryMember struct {
 	Authorized AgreementRevision `json:"authorized"`
 }
 
+// Composition records which tasks are present in a merge under review.
+// No composition means the ordinary claim inventory, including on release.
+type Composition struct {
+	PendingRecipes []string `json:"pendingRecipes,omitempty"`
+	Tasks          []int64  `json:"tasks"`
+}
+
+// Pending reports whether the lifecycle owner recorded this claim recipe
+// before the first contribution reached the branch.
+func (c *Composition) Pending(recipe string) bool {
+	return c != nil && len(c.Tasks) == 0 && slices.Contains(c.PendingRecipes, recipe)
+}
+
 // ActivationSpec comes from the lifecycle owner. Digest fields identify complete
 // reviewed or resolved inputs, including ordering in the delivery vector.
 type ActivationSpec struct {
+	Composition       *Composition              `json:"composition,omitempty"`
 	Claim             *ClaimExpectation         `json:"claim,omitempty"`
 	ClaimBasis        Basis                     `json:"claimBasis,omitempty"`
 	Overlay           []*v1.ProofRecord_Overlay `json:"overlay,omitempty"`
@@ -279,6 +293,13 @@ func (a Activation) ExcludesReader(
 	return excludesCandidate(manifest, consumer, member, base)
 }
 func excludesCandidate(m *v1.ProofRecord_Manifest, consumer *v1.ProofRecord_Consumer, member, base string) bool {
+	return measuredCandidate(m, consumer, base) &&
+		slices.ContainsFunc(m.SelectionBases, func(i *v1.ProofRecord_Input) bool {
+			return i.Name == member && i.Identity == "not applicable"
+		})
+}
+
+func measuredCandidate(m *v1.ProofRecord_Manifest, consumer *v1.ProofRecord_Consumer, base string) bool {
 	identities := map[string]string{}
 	for _, in := range m.SelectionBases {
 		if in.Sha256 != fmt.Sprintf("%x", sha256.Sum256([]byte(in.Identity))) ||
@@ -288,7 +309,41 @@ func excludesCandidate(m *v1.ProofRecord_Manifest, consumer *v1.ProofRecord_Cons
 		identities[in.Name] = in.Identity
 	}
 	return identities["base"] == base && consumer.Scope.Base != "" && consumer.Scope.Candidate != "" &&
-		identities["HEAD"] == consumer.Scope.Candidate && identities["candidate"] == consumer.Scope.Candidate && identities[member] == "not applicable"
+		identities["HEAD"] == consumer.Scope.Candidate && identities["candidate"] == consumer.Scope.Candidate
+}
+
+// ExcludesReader includes a sync whose frozen lifecycle inputs have no
+// contribution for a measured claim yet. Keep the project inventory intact.
+// The decision, uncertainties and mandatory scopes are checked separately.
+func (k StageKey) ExcludesReader(m *v1.ProofRecord_Manifest, c *v1.ProofRecord_Consumer, member string) bool {
+	return k.Activation.ExcludesReader(m, c, member) || k.PendingClaim(m, c, member)
+}
+
+// PendingClaim never applies to an ordinary project check, an unmeasured
+// selector, a task, a release, or a merge that contains Change work.
+func (k StageKey) PendingClaim(m *v1.ProofRecord_Manifest, c *v1.ProofRecord_Consumer, member string) bool {
+	if k.Stage != "take_main" || !measuredClaim(m, c, member) {
+		return false
+	}
+	var spec ActivationSpec
+	if json.Unmarshal([]byte(k.Activation.Identity()), &spec) != nil || !spec.Composition.Pending(m.Recipe) ||
+		spec.InputDigest == "" || spec.Task != "" || len(spec.Delivery) > 0 ||
+		spec.DeclarationDigest != m.DeclarationSha256 || !spec.matchesScope(c.Scope) ||
+		m.Coverage.Basis != spec.ExecutionBase {
+		return false
+	}
+	return measuredCandidate(m, c, spec.ExecutionBase)
+}
+
+func measuredClaim(m *v1.ProofRecord_Manifest, c *v1.ProofRecord_Consumer, member string) bool {
+	if c.GetPhase() != "claim" || c.Task != "" || c.Requirement != "" ||
+		c.GetScope().GetRepository() == "" || m.GetCoverage().GetKind() != c.Phase ||
+		!slices.Equal(m.Coverage.Members, []string{member}) || member == "" ||
+		len(m.Coverage.Gaps) != 0 || len(InputGaps(m)) != 0 {
+		return false
+	}
+	digest, err := ManifestDigest(m)
+	return err == nil && digest == m.Digest
 }
 
 // AllowsExclusion rechecks the receiving activation and ruling at each barrier.
@@ -336,7 +391,7 @@ func (p StageProgress) exclusionLinks(exclusion *ReaderExclusion) bool {
 	req, dec, manifest := exclusion.Request.GetRequest(), exclusion.Decision.GetDecision(), exclusion.Manifest.GetManifest()
 	consumer := req.GetReceiver()
 	choices := dec.GetSelection().GetDispositions()
-	if !p.Key.Activation.ExcludesReader(manifest, consumer, exclusion.Member) || len(choices) != 1 ||
+	if !p.Key.ExcludesReader(manifest, consumer, exclusion.Member) || len(choices) != 1 ||
 		!exclusion.clean() {
 		return false
 	}

@@ -755,6 +755,24 @@ func (p *productionStages) projectClaims(ctx context.Context,
 			return []proof.RecipeClaim{claim}, item.Limit, nil
 		}
 	}
+	if spec.Composition != nil {
+		if spec.Task != "" || len(spec.Delivery) > 0 || spec.Node == "" {
+			return nil, 0, proof.ErrForbidden
+		}
+		epic.Tasks = slices.DeleteFunc(slices.Clone(epic.Tasks), func(task store.ChangeTask) bool {
+			return !slices.Contains(spec.Composition.Tasks, task.Seq)
+		})
+		if len(epic.Tasks) != len(spec.Composition.Tasks) {
+			return nil, 0, proof.ErrStale
+		}
+		// Recheck contributing witnesses in the merged tree. Only the
+		// owner can make the Change-level capture due before release.
+		epic.Requirements = slices.DeleteFunc(slices.Clone(epic.Requirements), func(req store.ChangeRequirement) bool {
+			return !slices.ContainsFunc(epic.Tasks, func(task store.ChangeTask) bool {
+				return slices.Contains(task.Requirements, req.ID)
+			})
+		})
+	}
 	return p.changeClaims(ctx, epic, spec, in)
 }
 
@@ -936,7 +954,7 @@ func (p *productionStages) bindRecipes(ctx context.Context,
 		if recipe.ID != in.Requested.GetRecipe() || len(recipe.Discovery) != 1 || recipe.Discovery[0].Kind != "claim" {
 			continue
 		}
-		recipes.Claims, recipes.Limit, err = p.projectClaims(ctx, epic, spec, in)
+		recipes.Claims, recipes.Limit, err = p.inventoryClaims(ctx, epic, spec, key.Stage, in)
 		if err != nil {
 			return err
 		}
@@ -945,6 +963,21 @@ func (p *productionStages) bindRecipes(ctx context.Context,
 		}
 	}
 	return nil
+}
+
+func (p *productionStages) inventoryClaims(
+	ctx context.Context, epic store.ChangeRow, spec proof.ActivationSpec, stage string, in proof.InputRequest,
+) ([]proof.RecipeClaim, int64, error) {
+	if spec.Composition != nil && stage != "take_main" && stage != "integrate" && stage != "round" {
+		return nil, 0, proof.ErrForbidden
+	}
+	if stage == "take_main" && spec.Composition.Pending(in.Requested.GetRecipe()) {
+		// Discovery inventories the authorized commands as usual. Only
+		// the selection judge can decide the scope of this receiver.
+		epic.Tasks = nil
+		return p.changeClaims(ctx, epic, spec, in)
+	}
+	return p.projectClaims(ctx, epic, spec, in)
 }
 
 func dueObligations(epic store.ChangeRow, binding proof.StageBinding) []string {
