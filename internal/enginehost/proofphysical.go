@@ -1141,6 +1141,7 @@ func (check *physicalCheck) linkArtifacts(obs *v1.ProofRecord_Observation) {
 
 func (check *physicalCheck) measure(obs *v1.ProofRecord_Observation) {
 	result := check.result
+	obs.TimedOut = proto.Bool(result.TimedOut)
 	if result.Exit >= -1 && result.Exit <= math.MaxInt32 {
 		obs.ExitCode = proto.Int32(int32(result.Exit))
 	}

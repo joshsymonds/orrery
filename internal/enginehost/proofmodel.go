@@ -26,15 +26,17 @@ type ProofModel struct {
 }
 
 type indexedChoice struct {
-	Index         int      `json:"index"`
-	Action        string   `json:"action"`
-	Reason        string   `json:"reason"`
-	Basis         string   `json:"basis"`
-	Observation   string   `json:"observation"`
-	Uncertainties []string `json:"uncertainties"`
+	SeparateSample *bool    `json:"separateSample"`
+	Index          int      `json:"index"`
+	Action         string   `json:"action"`
+	Reason         string   `json:"reason"`
+	Basis          string   `json:"basis"`
+	Observation    string   `json:"observation"`
+	Uncertainties  []string `json:"uncertainties"`
 }
 
 type proofAnswer struct {
+	SeparateSample  *bool           `json:"separateSample"`
 	Choices         []indexedChoice `json:"choices"`
 	Tests           []string        `json:"tests"`
 	Literal         string          `json:"literal"`
@@ -56,6 +58,7 @@ type proofAnswer struct {
 	Resolved        bool            `json:"resolved"`
 }
 
+const sampleField = "separateSample"
 const actionField = "action"
 const recoveryResume = "resume"
 const recoveryReplace = "replace"
@@ -83,7 +86,7 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 	for _, name := range strings.Fields(fields) {
 		typ := schemaString
 		switch name {
-		case "relevant", "testOnly", "unweakened", "resolved":
+		case sampleField, "relevant", "testOnly", "unweakened", "resolved":
 			typ = schemaBoolean
 		}
 		required = append(required, name)
@@ -107,8 +110,17 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 			properties[name] = map[string]any{nodeType: schemaArray, itemsKey: map[string]any{
 				nodeType:      schemaObject,
 				additionalKey: false,
-				requiredKey:   []string{"index", "action", reasonKey, observationKey, "basis", uncertaintyKey},
+				requiredKey: []string{
+					"index",
+					"action",
+					reasonKey,
+					observationKey,
+					"basis",
+					uncertaintyKey,
+					sampleField,
+				},
 				propertiesKey: map[string]any{
+					sampleField:    map[string]string{nodeType: schemaBoolean},
 					"index":        map[string]string{nodeType: schemaInteger},
 					"action":       text,
 					reasonKey:      text,
@@ -316,7 +328,7 @@ func (m ProofModel) Decide(ctx context.Context, judgment proof.Judgment) (*proof
 	switch {
 	case req.GetSelection() != nil:
 		instruction = selectionInstruction
-		fields = "action observation basis"
+		fields = "action observation basis " + sampleField
 	case req.GetApplicability() != nil:
 		instruction = "Compare both exact manifests, overlays, claims and witnesses for the requested stage. Judge whether the observation applies to this receiver. Review separately judges whether the assertion holds. Choose SUCCEEDED only for demonstrated coverage with no unresolved uncertainty about applicability. If the request lists unresolved uncertainties or you find any gap, choose MISSING and explain the gap in reason. Put non-blocking caveats in reason. Give the evidence for your ruling in basis."
 		fields = "action basis"
@@ -349,7 +361,7 @@ func (answer proofAnswer) decision(judgment proof.Judgment) (*proof.Record, erro
 			return nil, proof.ErrInvalid
 		}
 		choice := &v1.ProofRecord_Disposition{
-			ObligationId:  ids[0],
+			ObligationId: ids[0], SeparateSample: answer.SeparateSample,
 			Action:        answer.Action,
 			Reason:        answer.Reason,
 			Uncertainties: answer.Uncertainties,
@@ -465,7 +477,7 @@ func (m ProofModel) IdentifyClaim(
 	), nil
 }
 
-const selectionInstruction = "Choose the least costly sufficient evidence for this obligation. action run or reuse. Only when the request identifies a measured reader exclusion may you choose inapplicable. Inspect its manifest and explain the exclusion. For reuse cite the observation and explain coverage in basis. Inspect history, failures, unique obligations, edits and resolutions. Surface uncovered risks."
+const selectionInstruction = "Choose the least costly sufficient evidence for this obligation. action run or reuse. Only when the request identifies a measured reader exclusion may you choose inapplicable. Inspect its manifest and explain the exclusion. For reuse cite the observation and explain coverage in basis. Inspect history, failures, unique obligations, edits and resolutions. Report doubts per row. Set separateSample true for independent or uncertain measurement compatibility and explain why in reason. A cost or failure forecast alone does not require a separate sample."
 
 // selectionRowDoubts tells a batch judge where doubts belong. Doubts are per row, so one row's doubt cannot reach the
 // others, and every real doubt still lands on the rows it affects.
@@ -556,11 +568,15 @@ func (answer proofAnswer) selections(js []proof.Judgment) []*proof.Record {
 		// The schema no longer asks for batch doubts. A legacy or malformed answer that still carries
 		// them keeps the conservative path: every row it answers inherits them.
 		a := proofAnswer{
-			Action:        c.Action,
-			Reason:        c.Reason,
-			Basis:         c.Basis,
-			Observation:   c.Observation,
-			Uncertainties: append(c.Uncertainties, answer.Uncertainties...),
+			SeparateSample: c.SeparateSample,
+			Action:         c.Action,
+			Reason:         c.Reason,
+			Basis:          c.Basis,
+			Observation:    c.Observation,
+			Uncertainties:  append(c.Uncertainties, answer.Uncertainties...),
+		}
+		if len(answer.Uncertainties) > 0 {
+			a.SeparateSample = nil
 		}
 		if rec, err := a.decision(js[i]); err == nil {
 			out[i] = rec

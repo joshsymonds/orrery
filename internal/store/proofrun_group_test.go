@@ -279,6 +279,15 @@ func TestGroupedTaskGateBindsOwnWitness(t *testing.T) {
 	if err != nil || replay.Work.Fence != res.Work.Fence {
 		t.Fatalf("replay %+v: %v, want fence %v", replay.Work.Fence, err, res.Work.Fence)
 	}
+	g.reopen(t)
+	recovered, err := g.runs.ReserveOrJoin(t.Context(), event, set)
+	if err != nil || recovered.Work.Fence != res.Work.Fence {
+		t.Fatalf("reopened ledger returned %v: %v, want fence %v", recovered.Work.Fence, err, res.Work.Fence)
+	}
+	wantBindings(t, g.bindings(t, res.Work.WorkID), map[string][]string{
+		"manual": {"docs"},
+		"review": {"notes"},
+	})
 }
 
 // A grouped receiver and a singleton receiver for the same consumer cannot both hold live work in one stage.

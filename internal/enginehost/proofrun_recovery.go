@@ -637,6 +637,13 @@ func priorJudgment(work proof.RunWork) string {
 	)
 }
 
+func observedValue[T int32 | bool](value *T) string {
+	if value == nil {
+		return "unreported"
+	}
+	return fmt.Sprint(*value)
+}
+
 // Keep recovery local to this run. Observation IDs in the recovery operation
 // itself refer only to the current attempt.
 func recoveryHistory(work proof.RunWork) string {
@@ -651,7 +658,16 @@ func recoveryHistory(work proof.RunWork) string {
 	seen := make(map[string]string)
 	for _, record := range work.Observations {
 		o := record.GetObservation()
-		fmt.Fprintf(&b, "\n%s attempt %s %s", record.Id, o.GetAttemptId(), o.GetIntegrity())
+		fmt.Fprintf(
+			&b,
+			"\n%s attempt %s %s exit=%s timeout=%s truncated=%t",
+			record.Id,
+			o.GetAttemptId(),
+			o.GetIntegrity(),
+			observedValue(o.ExitCode),
+			observedValue(o.TimedOut),
+			o.Truncated,
+		)
 		for _, m := range o.GetMembers() {
 			if m.State != v1.ProofRecord_OUTCOME_SUCCEEDED {
 				key := fmt.Sprintf("%q %s %q", m.Name, m.State, m.Reason)

@@ -15188,6 +15188,17 @@ public  final class ProofRecord extends
      * @return The truncated.
      */
     boolean getTruncated();
+
+    /**
+     * <code>optional bool timed_out = 11 [json_name = "timedOut"];</code>
+     * @return Whether the timedOut field is set.
+     */
+    boolean hasTimedOut();
+    /**
+     * <code>optional bool timed_out = 11 [json_name = "timedOut"];</code>
+     * @return The timedOut.
+     */
+    boolean getTimedOut();
   }
   /**
    * Protobuf type {@code orrery.v1.ProofRecord.Observation}
@@ -15729,6 +15740,40 @@ public  final class ProofRecord extends
     private void clearTruncated() {
 
       truncated_ = false;
+    }
+
+    public static final int TIMED_OUT_FIELD_NUMBER = 11;
+    private boolean timedOut_;
+    /**
+     * <code>optional bool timed_out = 11 [json_name = "timedOut"];</code>
+     * @return Whether the timedOut field is set.
+     */
+    @java.lang.Override
+    public boolean hasTimedOut() {
+      return ((bitField0_ & 0x00000008) != 0);
+    }
+    /**
+     * <code>optional bool timed_out = 11 [json_name = "timedOut"];</code>
+     * @return The timedOut.
+     */
+    @java.lang.Override
+    public boolean getTimedOut() {
+      return timedOut_;
+    }
+    /**
+     * <code>optional bool timed_out = 11 [json_name = "timedOut"];</code>
+     * @param value The timedOut to set.
+     */
+    private void setTimedOut(boolean value) {
+      bitField0_ |= 0x00000008;
+      timedOut_ = value;
+    }
+    /**
+     * <code>optional bool timed_out = 11 [json_name = "timedOut"];</code>
+     */
+    private void clearTimedOut() {
+      bitField0_ = (bitField0_ & ~0x00000008);
+      timedOut_ = false;
     }
 
     public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofRecord.Observation parseFrom(
@@ -16384,6 +16429,42 @@ public  final class ProofRecord extends
         return this;
       }
 
+      /**
+       * <code>optional bool timed_out = 11 [json_name = "timedOut"];</code>
+       * @return Whether the timedOut field is set.
+       */
+      @java.lang.Override
+      public boolean hasTimedOut() {
+        return instance.hasTimedOut();
+      }
+      /**
+       * <code>optional bool timed_out = 11 [json_name = "timedOut"];</code>
+       * @return The timedOut.
+       */
+      @java.lang.Override
+      public boolean getTimedOut() {
+        return instance.getTimedOut();
+      }
+      /**
+       * <code>optional bool timed_out = 11 [json_name = "timedOut"];</code>
+       * @param value The timedOut to set.
+       * @return This builder for chaining.
+       */
+      public Builder setTimedOut(boolean value) {
+        copyOnWrite();
+        instance.setTimedOut(value);
+        return this;
+      }
+      /**
+       * <code>optional bool timed_out = 11 [json_name = "timedOut"];</code>
+       * @return This builder for chaining.
+       */
+      public Builder clearTimedOut() {
+        copyOnWrite();
+        instance.clearTimedOut();
+        return this;
+      }
+
       // @@protoc_insertion_point(builder_scope:orrery.v1.ProofRecord.Observation)
     }
     @java.lang.Override
@@ -16413,11 +16494,12 @@ public  final class ProofRecord extends
               "cost_",
               "digest_",
               "truncated_",
+              "timedOut_",
             };
             java.lang.String info =
-                "\u0000\n\u0000\u0001\u0001\n\n\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\u1004" +
-                "\u0000\u0004\f\u0005\u001b\u0006\u001b\u0007\u1009\u0001\b\u1009\u0002\t\u0208\n" +
-                "\u0007";
+                "\u0000\u000b\u0000\u0001\u0001\u000b\u000b\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
+                "\u0003\u1004\u0000\u0004\f\u0005\u001b\u0006\u001b\u0007\u1009\u0001\b\u1009\u0002" +
+                "\t\u0208\n\u0007\u000b\u1007\u0003";
             return newMessageInfo(DEFAULT_INSTANCE, info, objects);
         }
         case GET_DEFAULT_INSTANCE: {
@@ -23170,6 +23252,25 @@ public  final class ProofRecord extends
      * @return The coverage.
      */
     io.github.joshsymonds.orrery.gen.orrery.v1.ProofRecord.Coverage getCoverage();
+
+    /**
+     * <pre>
+     * Absence preserves legacy isolation for uncertain selections.
+     * </pre>
+     *
+     * <code>optional bool separate_sample = 7 [json_name = "separateSample"];</code>
+     * @return Whether the separateSample field is set.
+     */
+    boolean hasSeparateSample();
+    /**
+     * <pre>
+     * Absence preserves legacy isolation for uncertain selections.
+     * </pre>
+     *
+     * <code>optional bool separate_sample = 7 [json_name = "separateSample"];</code>
+     * @return The separateSample.
+     */
+    boolean getSeparateSample();
   }
   /**
    * Protobuf type {@code orrery.v1.ProofRecord.Disposition}
@@ -23508,6 +23609,56 @@ public  final class ProofRecord extends
     private void clearCoverage() {
       coverage_ = null;
       bitField0_ = (bitField0_ & ~0x00000001);
+    }
+
+    public static final int SEPARATE_SAMPLE_FIELD_NUMBER = 7;
+    private boolean separateSample_;
+    /**
+     * <pre>
+     * Absence preserves legacy isolation for uncertain selections.
+     * </pre>
+     *
+     * <code>optional bool separate_sample = 7 [json_name = "separateSample"];</code>
+     * @return Whether the separateSample field is set.
+     */
+    @java.lang.Override
+    public boolean hasSeparateSample() {
+      return ((bitField0_ & 0x00000002) != 0);
+    }
+    /**
+     * <pre>
+     * Absence preserves legacy isolation for uncertain selections.
+     * </pre>
+     *
+     * <code>optional bool separate_sample = 7 [json_name = "separateSample"];</code>
+     * @return The separateSample.
+     */
+    @java.lang.Override
+    public boolean getSeparateSample() {
+      return separateSample_;
+    }
+    /**
+     * <pre>
+     * Absence preserves legacy isolation for uncertain selections.
+     * </pre>
+     *
+     * <code>optional bool separate_sample = 7 [json_name = "separateSample"];</code>
+     * @param value The separateSample to set.
+     */
+    private void setSeparateSample(boolean value) {
+      bitField0_ |= 0x00000002;
+      separateSample_ = value;
+    }
+    /**
+     * <pre>
+     * Absence preserves legacy isolation for uncertain selections.
+     * </pre>
+     *
+     * <code>optional bool separate_sample = 7 [json_name = "separateSample"];</code>
+     */
+    private void clearSeparateSample() {
+      bitField0_ = (bitField0_ & ~0x00000002);
+      separateSample_ = false;
     }
 
     public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofRecord.Disposition parseFrom(
@@ -23940,6 +24091,58 @@ public  final class ProofRecord extends
         return this;
       }
 
+      /**
+       * <pre>
+       * Absence preserves legacy isolation for uncertain selections.
+       * </pre>
+       *
+       * <code>optional bool separate_sample = 7 [json_name = "separateSample"];</code>
+       * @return Whether the separateSample field is set.
+       */
+      @java.lang.Override
+      public boolean hasSeparateSample() {
+        return instance.hasSeparateSample();
+      }
+      /**
+       * <pre>
+       * Absence preserves legacy isolation for uncertain selections.
+       * </pre>
+       *
+       * <code>optional bool separate_sample = 7 [json_name = "separateSample"];</code>
+       * @return The separateSample.
+       */
+      @java.lang.Override
+      public boolean getSeparateSample() {
+        return instance.getSeparateSample();
+      }
+      /**
+       * <pre>
+       * Absence preserves legacy isolation for uncertain selections.
+       * </pre>
+       *
+       * <code>optional bool separate_sample = 7 [json_name = "separateSample"];</code>
+       * @param value The separateSample to set.
+       * @return This builder for chaining.
+       */
+      public Builder setSeparateSample(boolean value) {
+        copyOnWrite();
+        instance.setSeparateSample(value);
+        return this;
+      }
+      /**
+       * <pre>
+       * Absence preserves legacy isolation for uncertain selections.
+       * </pre>
+       *
+       * <code>optional bool separate_sample = 7 [json_name = "separateSample"];</code>
+       * @return This builder for chaining.
+       */
+      public Builder clearSeparateSample() {
+        copyOnWrite();
+        instance.clearSeparateSample();
+        return this;
+      }
+
       // @@protoc_insertion_point(builder_scope:orrery.v1.ProofRecord.Disposition)
     }
     @java.lang.Override
@@ -23963,10 +24166,11 @@ public  final class ProofRecord extends
               "state_",
               "uncertainties_",
               "coverage_",
+              "separateSample_",
             };
             java.lang.String info =
-                "\u0000\u0006\u0000\u0001\u0001\u0006\u0006\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
-                "\u0003\u0208\u0004\f\u0005\u021a\u0006\u1009\u0000";
+                "\u0000\u0007\u0000\u0001\u0001\u0007\u0007\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
+                "\u0003\u0208\u0004\f\u0005\u021a\u0006\u1009\u0000\u0007\u1007\u0001";
             return newMessageInfo(DEFAULT_INSTANCE, info, objects);
         }
         case GET_DEFAULT_INSTANCE: {

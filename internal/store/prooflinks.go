@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
 
@@ -223,6 +224,9 @@ func (g *proofGraph) reported(member *v1.ProofRecord_Member, attempt *v1.ProofRe
 }
 
 func (p physicalProof) measurement(obs *v1.ProofRecord_Observation) error {
+	if obs.TimedOut != nil && p.timeout != (sql.NullBool{Valid: true, Bool: obs.GetTimedOut()}) {
+		return proof.ErrIntegrity
+	}
 	if obs.ExitCode != nil && (!p.captured || int64(obs.GetExitCode()) != p.exit) {
 		return proof.ErrIntegrity
 	}

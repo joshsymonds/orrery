@@ -1,0 +1,239 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+)
+
+// StagePriors offers observations only from settled siblings of this activation.
+// The caller's progress snapshot is a lookup hint. Read all candidates under
+// one authorized snapshot and never use a prior verdict as the new verdict.
+func (s *Store) StagePriors(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	inputs map[string]proof.ResolvedInputs,
+	rows []proof.StageProgress,
+) (map[string][]proof.RecordedObservation, error) {
+	key := auth.Access.Stage
+	var scope *proofScope
+	var candidates []proof.StageProgress
+	for _, row := range rows {
+		in, ok := inputs[row.Obligation]
+		if ok && row.Key.Activation == key.Activation && row.Key != key && row.Disposition == proof.Settled {
+			scope = in.Receiver.Scope
+			candidates = append(candidates, row)
+		}
+	}
+	if len(candidates) == 0 {
+		return map[string][]proof.RecordedObservation{}, nil
+	}
+	out := make(map[string][]proof.RecordedObservation)
+	err := s.withApplication(
+		ctx,
+		auth.Access,
+		proof.Append{Scope: scope, Actor: auth.Access.Principal.ID},
+		func(ctx context.Context, g *proofGraph) error {
+			for _, row := range candidates {
+				prior, err := g.priorCandidate(ctx, auth.Isolation, inputs[row.Obligation], row)
+				if err != nil {
+					return err
+				}
+				if prior.Observation != nil {
+					out[row.Obligation] = append(out[row.Obligation], prior)
+				}
+			}
+			return nil
+		},
+	)
+	return out, err
+}
+
+func (g *proofGraph) priorCandidate(
+	ctx context.Context,
+	isolation string,
+	in proof.ResolvedInputs,
+	row proof.StageProgress,
+) (proof.RecordedObservation, error) {
+	var none proof.RecordedObservation
+	app := g.nodes[row.ApplicationID].GetResult().GetApplicability()
+	if len(app.GetObservationIds()) != 1 || !samePriorReceiver(app.Receiver, in.Receiver) {
+		return none, nil
+	}
+	id := app.ObservationIds[0]
+	var data string
+	err := g.tx.QueryRowContext(ctx, `SELECT r.reservation FROM proof_runs r
+ JOIN proof_run_results x ON x.work_id=r.work_id AND x.generation=r.generation
+ WHERE x.observation_id=? AND r.state='retired' AND r.isolation=? AND COALESCE(json_extract(r.reservation,'$.stage'),'')=?`, id, isolation, row.Key.Key()).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return none, nil
+	}
+	if err != nil {
+		return none, fmt.Errorf("prior reservation: %w", err)
+	}
+	var identity reservationIdentity
+	if err = json.Unmarshal([]byte(data), &identity); err != nil {
+		return none, fmt.Errorf("prior identity: %w", err)
+	}
+	if !identity.matchesPrior(row.Key, in) {
+		return none, nil
+	}
+	source, err := g.siblingSource(ctx, row.Key, app.Receiver, id)
+	if err != nil {
+		if errors.Is(err, proof.ErrStale) || errors.Is(err, proof.ErrForbidden) || errors.Is(err, proof.ErrIntegrity) ||
+			errors.Is(err, proof.ErrUnavailable) {
+			return none, nil
+		}
+		return none, err
+	}
+	obs := source.nodes[id]
+	return proof.RecordedObservation{Observation: obs, Attempt: source.nodes[obs.GetObservation().AttemptId]}, nil
+}
+
+func (r reservationIdentity) matchesPrior(key proof.StageKey, in proof.ResolvedInputs) bool {
+	if r.Stage != key.Key() || r.Fresh || r.Freshness != "" || r.Private != "" || len(r.Unknowns)+len(in.Unknowns) > 0 {
+		return false
+	}
+	enc := proto.MarshalOptions{Deterministic: true}
+	requested, err := enc.Marshal(in.Requested)
+	if err != nil || !bytes.Equal(requested, r.Requested) {
+		return false
+	}
+	actual, err := enc.Marshal(in.Actual)
+	return err == nil && bytes.Equal(actual, r.Actual)
+}
+
+func samePriorReceiver(a, b *proofConsumer) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	c := proto.CloneOf(a)
+	c.ConsumerId = b.ConsumerId
+	return proto.Equal(c, b)
+}
+
+// Resolve the physical producer only, never a chain of reused reviews.
+// Recheck its live binding, attached ownership and settled application at use.
+func (g *proofGraph) siblingSource(
+	ctx context.Context,
+	key proof.StageKey,
+	consumer *proofConsumer,
+	id string,
+) (*proofGraph, error) {
+	if g.owner == nil || key.Activation != g.owner.key.Activation || key == g.owner.key {
+		return nil, proof.ErrForbidden
+	}
+	owner, err := decodeOwner(key)
+	if err != nil {
+		return nil, err
+	}
+	source := *g
+	source.owner = owner
+	source.access.Stage = key
+	owner.writes = g.owner.writes
+	if !source.local(id, "observation") {
+		return nil, proof.ErrStale
+	}
+	if stageErr := source.checkStage(ctx, false); stageErr != nil {
+		return nil, stageErr
+	}
+	if !shareableBinding(owner.binding) || !shareableBinding(g.owner.binding) {
+		return nil, proof.ErrForbidden
+	}
+	if priorErr := source.checkPrior(ctx, consumer, id); priorErr != nil {
+		return nil, priorErr
+	}
+	return &source, nil
+}
+
+func (g *proofGraph) checkPrior(ctx context.Context, consumer *proofConsumer, id string) error {
+	progress, err := g.lastProgress(
+		ctx,
+		proof.StageProgress{Key: g.owner.key, Obligation: consumer.Obligation},
+	)
+	if err != nil {
+		return err
+	}
+	app := g.nodes[progress.ApplicationID].GetResult().GetApplicability()
+	if progress.Disposition != proof.Settled || !proto.Equal(app.GetReceiver(), consumer) ||
+		!slices.Equal(app.GetObservationIds(), []string{id}) {
+		return proof.ErrStale
+	}
+	if creditErr := g.runCredit(ctx, id, consumer); creditErr != nil {
+		return creditErr
+	}
+	if verifyErr := g.verifyProgress(ctx, &progress); verifyErr != nil {
+		return verifyErr
+	}
+	if !successfulPrior(progress.Verdicts) {
+		return proof.ErrStale
+	}
+	return nil
+}
+
+func successfulPrior(pair *v1.ProofRecord_Verdicts) bool {
+	for _, v := range []*v1.ProofRecord_Verdict{pair.GetExecution(), pair.GetAssertion()} {
+		if v.GetOutcome() != v1.ProofRecord_OUTCOME_SUCCEEDED || len(v.Uncertainties) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *proofGraph) compatibleSource(source *proofGraph, chain proof.ApplicationEvidence) bool {
+	if source == g || source.owner == nil {
+		return true
+	}
+	return proof.ReusableCheck(chain.Receiver.Obligation.GetObligation()) &&
+		proof.ReusableCheck(chain.Source.Obligation.GetObligation()) &&
+		proto.Equal(chain.Source.Manifest.GetManifest(), chain.Receiver.Manifest.GetManifest())
+}
+
+func (g *proofGraph) priorSource(ctx context.Context, app *v1.ProofRecord_Applicability) (*proofGraph, error) {
+	policy, err := g.policy.Policy(&g.pin)
+	if err != nil {
+		return nil, fmt.Errorf("prior binding: %w", err)
+	}
+	for _, binding := range policy.Bindings {
+		key := proof.StageKey{Activation: g.owner.key.Activation, Stage: binding.Stage, Gate: binding.Gate}
+		if key != g.owner.key && (&stageOwner{key: key, writes: g.owner.writes}).owns(app.ObservationId) {
+			if runErr := g.checkPriorRun(ctx, key, app.ObservationId); runErr != nil {
+				return nil, runErr
+			}
+			return g.siblingSource(ctx, key, app.Source, app.ObservationId)
+		}
+	}
+	return nil, proof.ErrForbidden
+}
+
+func shareableBinding(binding proof.StageBinding) bool {
+	return !binding.Scope.Fresh && !binding.Scope.AfterRelease
+}
+
+// Check again during application. A citation alone cannot expose a private
+// attempt, an unfinished execution or a measurement from a different stage.
+func (g *proofGraph) checkPriorRun(ctx context.Context, key proof.StageKey, id string) error {
+	var ok bool
+	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proof_runs r
+ JOIN proof_run_results x ON x.work_id=r.work_id AND x.generation=r.generation
+ WHERE x.observation_id=? AND r.state='retired' AND r.isolation=?
+ AND COALESCE(json_extract(r.reservation,'$.stage'),'')=?
+ AND json_extract(r.reservation,'$.freshness')='' AND json_extract(r.reservation,'$.fresh')=0
+ AND json_extract(r.reservation,'$.private')='' AND json_array_length(r.reservation,'$.unknowns')=0)`, id, g.owner.spec.Repository, key.Key()).Scan(&ok)
+	if err != nil {
+		return fmt.Errorf("check completed reservation: %w", err)
+	}
+	if !ok {
+		return proof.ErrForbidden
+	}
+	return nil
+}

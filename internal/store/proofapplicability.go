@@ -179,7 +179,7 @@ func (graph *proofGraph) applicationEvidence(
 	if err := graph.authorize(ctx, graph.access, graph.in.Scope, nil); err != nil {
 		return chain, err
 	}
-	source, err := graph.applicationSource(ctx, app)
+	source, err := graph.applicationSource(ctx, app, req.Receiver)
 	if err != nil {
 		return chain, err
 	}
@@ -190,6 +190,9 @@ func (graph *proofGraph) applicationEvidence(
 	chain.Receiver, err = graph.applicationSide(ctx, req.Receiver, app.ReceiverManifestId)
 	if err != nil {
 		return chain, err
+	}
+	if !graph.compatibleSource(source, chain) {
+		return chain, proof.ErrForbidden
 	}
 	exp := chain.Receiver.Expectation.GetExpectation()
 	if !slices.Equal(app.Required.Members, []string{exp.Member}) || app.Required.Basis != exp.Assertion ||
@@ -447,10 +450,14 @@ func (graph *proofGraph) validateApplication(
 func (graph *proofGraph) applicationSource(
 	ctx context.Context,
 	app *v1.ProofRecord_Applicability,
+	receiver *proofConsumer,
 ) (*proofGraph, error) {
 	if graph.owner != nil && graph.local(app.ObservationId, "observation") &&
 		proto.Equal(graph.in.Scope, app.Source.GetScope()) {
 		return graph, nil
+	}
+	if graph.owner != nil && samePriorReceiver(app.Source, receiver) && !graph.owner.owns(app.ObservationId) {
+		return graph.priorSource(ctx, app)
 	}
 	return graph.historical(ctx, app.Source.GetScope())
 }

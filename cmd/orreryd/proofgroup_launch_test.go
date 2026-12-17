@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -32,7 +33,9 @@ type groupPlacement struct {
 	// launches counts physical attempts. Offers run concurrently, so the count is atomic.
 	launches atomic.Int64
 	// finish lets Observe report. Until then the attempt stays open.
-	finish bool
+	finish      bool
+	changedTree bool
+	coverage    map[string][]string
 }
 
 func (g *groupPlacement) DiscoverStage(
@@ -54,8 +57,23 @@ func (g *groupPlacement) Resolve(
 	m := proto.CloneOf(in.Requested)
 	m.Tree = "controlled-tree"
 	m.Coverage.Members = groupObligations()
-	inputs := make([]*v1.ProofRecord_Input, 0, 3)
-	for _, name := range []string{"base", "candidate", "devenv"} {
+	if g.changedTree {
+		m.Tree = "changed-tree"
+	}
+	if g.coverage != nil {
+		m.Coverage.Members = g.coverage[m.Recipe]
+	}
+	names := []string{"base", "candidate", "devenv"}
+	if m.Recipe == "go-selected" {
+		names = append(
+			names,
+			"production and test reverse imports",
+			"holdertest binary consumers",
+			"integration and tmuxconf binary readers",
+		)
+	}
+	inputs := make([]*v1.ProofRecord_Input, 0, len(names))
+	for _, name := range names {
 		inputs = append(inputs, &v1.ProofRecord_Input{
 			Name:       name,
 			Identity:   m.Coverage.Basis,
@@ -486,4 +504,211 @@ func groupRow(rows []proof.StageProgress, obligation string) *proof.StageProgres
 		}
 	}
 	return nil
+}
+
+// A per-row judge and a batch judge must produce identical work for these siblings.
+func TestReviewedGroupAcrossDecisions(t *testing.T) {
+	s := newGroupStage(t)
+	s.runs.Services.Model = proof.RespondFunc(s.placement.Decide)
+	assertOneGroupLaunch(t, s, "per-row selection", groupObligations())
+}
+
+type interruptedOffers struct{ proof.Coordinator }
+
+func (interruptedOffers) Offer(context.Context, proof.RunAuthority, []proof.MemberSet) ([]proof.RunWork, error) {
+	return nil, context.Canceled
+}
+
+func TestReviewedGroupResumeBeforeAdmission(t *testing.T) {
+	s := newGroupStage(t)
+	before := s.driver
+	before.Scheduler = interruptedOffers{}
+	due := groupObligations()
+	err := before.RunBinding(t.Context(), s.a, s.spec, s.binding, *s.pin, "", due, nil)
+	if !errors.Is(err, context.Canceled) || s.placement.launches.Load() != 0 {
+		t.Fatalf("expected interruption before admission: %v", err)
+	}
+	assertOneGroupLaunch(t, s, "recovered decisions", due)
+}
+
+func TestReviewedGroupSamplePolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		sample *bool
+		want   int64
+	}{
+		{"cost caveat", proto.Bool(false), 1},
+		{"independent control", proto.Bool(true), 2},
+		{"legacy doubt", nil, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newGroupStage(t)
+			s.runs.Services.Model = proof.RespondFunc(
+				func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+					r, err := s.placement.Decide(ctx, j)
+					if rows := r.GetDecision().GetSelection().GetDispositions(); len(rows) == 1 {
+						rows[0].Uncertainties = []string{"cost unknown"}
+						rows[0].SeparateSample = tc.sample
+					}
+					return r, err
+				},
+			)
+			err := s.driver.RunBinding(t.Context(), s.a, s.spec, s.binding, *s.pin, "", groupObligations(), nil)
+			if !errors.Is(err, proof.ErrUnavailable) || s.placement.launches.Load() != tc.want {
+				t.Fatalf("want %d launches, got %d: %v", tc.want, s.placement.launches.Load(), err)
+			}
+		})
+	}
+}
+
+func TestReviewedGroupPartialAdmission(t *testing.T) {
+	s := newGroupStage(t)
+	due := groupObligations()
+	for i := 1; i <= len(due); i++ {
+		err := s.driver.RunBinding(t.Context(), s.a, s.spec, s.binding, *s.pin, "", due[:i], nil)
+		if !errors.Is(err, proof.ErrUnavailable) || s.placement.launches.Load() != int64(i) {
+			t.Fatalf("after %d due: %d launches: %v", i, s.placement.launches.Load(), err)
+		}
+	}
+}
+
+func TestReviewedGroupDeclinedReuse(t *testing.T) {
+	s := newGroupStage(t)
+	s.runs.Services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+		r, err := s.placement.Decide(ctx, j)
+		if rows := r.GetDecision().GetSelection().GetDispositions(); len(rows) == 1 {
+			rows[0].SeparateSample = proto.Bool(false)
+			if strings.Contains(rows[0].ObligationId, "whole-lint") {
+				rows[0].Action = "reuse"
+				rows[0].Coverage = &v1.ProofRecord_Coverage{Basis: "prior claimed", Members: []string{"missing"}}
+			}
+		}
+		return r, err
+	})
+	assertOneGroupLaunch(t, s, "declined reuse", groupObligations())
+}
+
+func TestReviewedGroupCompletedEvidence(t *testing.T) {
+	for _, test := range []string{"identical", "different tree", "independent", "fresh source"} {
+		t.Run(test, func(t *testing.T) { checkCompletedEvidence(t, test) })
+	}
+}
+
+func checkCompletedEvidence(t *testing.T, test string) {
+	t.Helper()
+	ctx := t.Context()
+	s := newIntegrationGroupStage(t)
+	due := groupObligations()
+	if test == "fresh source" {
+		s.placement.finish = true
+		s.a.Fresh = true
+		s.a.FreshnessID = "sample"
+		err := s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, nil)
+		if err != nil || s.placement.launches.Load() != 2 {
+			t.Fatalf("fresh launches: %d %v", s.placement.launches.Load(), err)
+		}
+		s.a.Fresh = false
+		s.a.FreshnessID = ""
+	} else {
+		assertOneGroupLaunch(t, s, "first stage", due)
+	}
+	s.placement.changedTree = test == "different tree"
+	rows, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := s.binding
+	binding.Stage = "integrate"
+	auth := s.a
+	auth.Access.Stage = proof.StageKey{}
+	key, err := s.p.st.PrepareStage(ctx, auth, s.spec, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.Access.Stage = key
+	auth.Independent = test == "independent"
+	var offered atomic.Int64
+	s.runs.Services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+		r, err := s.placement.Decide(ctx, j)
+		if choices := r.GetDecision().GetSelection().GetDispositions(); len(choices) == 1 {
+			for _, rec := range j.Citations {
+				if rec.GetObservation() == nil {
+					continue
+				}
+				offered.Add(1)
+				choices[0].Action = "reuse"
+				choices[0].Reason = "Same measured inputs and witness"
+				choices[0].Coverage = &v1.ProofRecord_Coverage{Basis: "same check", Members: []string{rec.Id}}
+				break
+			}
+		}
+		return r, err
+	})
+	err = s.driver.RunBinding(ctx, auth, s.spec, binding, *s.pin, "", due, rows)
+	wantOffers, wantLaunches := int64(2), int64(1)
+	switch test {
+	case "different tree":
+		wantOffers, wantLaunches = 0, 2
+	case "independent", "fresh source":
+		wantOffers, wantLaunches = 0, 3
+	}
+	if err != nil || offered.Load() != wantOffers || s.placement.launches.Load() != wantLaunches {
+		t.Fatalf(
+			"offered %d prior observations, total launches %d: %v",
+			offered.Load(),
+			s.placement.launches.Load(),
+			err,
+		)
+	}
+	after, err := s.p.InspectDelivery(ctx, auth, key.Activation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range due {
+		old := groupRow(rows, id)
+		if !slices.ContainsFunc(after, func(r proof.StageProgress) bool {
+			return r.Key == key && r.Obligation == id && r.Resolved() && r.ApplicationID != old.ApplicationID &&
+				r.VerdictID != old.VerdictID
+		}) {
+			t.Fatalf("missing independent review for %s", id)
+		}
+	}
+}
+
+func TestReviewedGroupEightReceivers(t *testing.T) {
+	ctx := t.Context()
+	s := newGroupStage(t)
+	s.runs.Services.Model = proof.RespondFunc(s.placement.Decide)
+	whole := []string{"whole-race", "whole-sockets", "whole-budget", "coverage-profile", "coverage-floor"}
+	selected := []string{"selected-race", "selected-sockets", "selected-budget"}
+	s.placement.coverage = map[string][]string{"go-whole": whole, "go-selected": selected}
+	due := slices.Concat(whole, selected)
+	err := s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, nil)
+	if !errors.Is(err, proof.ErrUnavailable) || s.placement.launches.Load() != 2 {
+		t.Fatalf("want two launches, got %d: %v", s.placement.launches.Load(), err)
+	}
+	works, err := s.runs.Services.Ownership.Recoverable(ctx, s.a)
+	if err != nil || len(works) != 2 {
+		t.Fatalf("recover %d: %v", len(works), err)
+	}
+	for _, work := range works {
+		want := slices.Sorted(slices.Values(s.placement.coverage[work.Source.Inputs.Actual.Recipe]))
+		if !slices.Equal(groupOwners(work), want) {
+			t.Fatalf("owners %v want %v", groupOwners(work), want)
+		}
+	}
+	s.placement.finish = true
+	if err = s.runs.Resume(ctx, s.a); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range due {
+		r := groupRow(rows, id)
+		if r == nil || !r.Resolved() || !slices.Equal(r.Verdicts.GetAssertion().GetMembers(), []string{id}) {
+			t.Fatalf("missing verdict for %s", id)
+		}
+	}
 }
