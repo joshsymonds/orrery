@@ -267,9 +267,35 @@ func (a Activation) SelectionBase(scope *v1.ProofRecord_Scope) string {
 	return spec.ExecutionBase
 }
 
+// BlockedReader reports a reviewed exclusion whose only missing prerequisite
+// is complete coverage. It never authorizes a skip or supplies a verdict.
+func (k StageKey) BlockedReader(m *v1.ProofRecord_Manifest, c *v1.ProofRecord_Consumer, member string) []string {
+	if k.Stage != "take_main" || m.GetCoverage() == nil || c.GetScope() == nil || k.ExcludesReader(m, c, member) {
+		return nil
+	}
+	gaps := InputGaps(m)
+	if len(gaps) == 0 || !k.Activation.measuredExclusion(m, c, member) {
+		return nil
+	}
+	return gaps
+}
+
 // ExcludesReader checks the sealed project inventory, including the case
 // where discovery ruled out every member and there is no execution coverage.
 func (a Activation) ExcludesReader(
+	manifest *v1.ProofRecord_Manifest,
+	consumer *v1.ProofRecord_Consumer,
+	member string,
+) bool {
+	if !a.measuredExclusion(manifest, consumer, member) {
+		return false
+	}
+	gaps := InputGaps(manifest)
+	return len(gaps) == 0 ||
+		len(manifest.Coverage.Members) == 0 && slices.Equal(gaps, []string{"incomplete tree or coverage"})
+}
+
+func (a Activation) measuredExclusion(
 	manifest *v1.ProofRecord_Manifest,
 	consumer *v1.ProofRecord_Consumer,
 	member string,
@@ -283,11 +309,6 @@ func (a Activation) ExcludesReader(
 		base == "" || manifest.Coverage.Basis != base ||
 		slices.Contains(manifest.Coverage.Members, member) ||
 		manifest.Tree == "" {
-		return false
-	}
-	gaps := InputGaps(manifest)
-	if len(gaps) > 0 &&
-		(len(manifest.Coverage.Members) != 0 || !slices.Equal(gaps, []string{"incomplete tree or coverage"})) {
 		return false
 	}
 	return excludesCandidate(manifest, consumer, member, base)
