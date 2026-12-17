@@ -1233,7 +1233,39 @@ scope = {required=true, phases=["check", "check-changed", "shared-input", "green
 		if resolveErr != nil {
 			t.Fatal(resolveErr)
 		}
+		key, keyErr := gate.WriterGateKey(current)
+		if keyErr != nil {
+			t.Fatal(keyErr)
+		}
+		sub := store.CommandRun{
+			Caller:     step.ID,
+			Host:       step.Host,
+			Dir:        step.Worktree,
+			Repository: repo,
+			Argv: []string{
+				"orrery",
+				"task-check",
+				step.Epic,
+				step.GateName,
+				head,
+			},
+			Run:     []string{"", key.Key()},
+			Limit:   time.Minute,
+			Created: routingNow(),
+			State:   store.CommandQueued,
+		}
+		id, addErr := b.st.AddCommandRun(ctx, sub)
+		if addErr != nil {
+			t.Fatal(addErr)
+		}
 		earlyKey, gateErr := b.build.stages.RequireTaskProof(ctx, gate, current)
+		if endErr := b.st.RecordCommandEnd(
+			ctx,
+			id,
+			store.CommandEnd{State: "exited", Ended: routingNow()},
+		); endErr != nil {
+			t.Fatal(endErr)
+		}
 		if gateErr != nil || earlyKey == "" || b.launches != 2 || current.Exclusive {
 			t.Fatal("early gate", gateErr)
 		}

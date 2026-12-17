@@ -161,15 +161,10 @@ func (c *CommandRuns) writerWait(
 	if plan.Unbound || plan.Exclusive || !ShareableTaskGate(plan.Authority, plan.Spec, plan.Binding) {
 		return checkWait{}, proof.ErrUnavailable
 	}
-	spec, err := req.activation(plan.Spec)
+	key, err := req.WriterGateKey(plan)
 	if err != nil {
 		return checkWait{}, err
 	}
-	activation, err := proof.FreezeActivation(spec)
-	if err != nil {
-		return checkWait{}, fmt.Errorf("freeze writer check: %w", err)
-	}
-	key := proof.StageKey{Activation: activation, Stage: TaskGate, Gate: req.Gate}
 	return checkWait{key: key.Key(), wait: func(waitCtx context.Context) bool {
 		got, gateErr := stages.RequireTaskProof(waitCtx, req, plan)
 		return gateErr == nil && got == key.Key()
@@ -281,4 +276,21 @@ func checkEnd(ctx context.Context, passed bool, key string) store.CommandEnd {
 	default:
 		return store.CommandEnd{State: commandExited, Stdout: []byte("gate confirmed for " + key + "\n")}
 	}
+}
+
+// WriterGateKey identifies the exact activation an early command subscribes to.
+func (req TaskProofRequest) WriterGateKey(plan *TaskProofPlan) (proof.StageKey, error) {
+	if req.Stage != TaskGate || plan == nil || plan.Unbound {
+		return proof.StageKey{}, proof.ErrInvalid
+	}
+	spec, err := req.activation(plan.Spec)
+	if err != nil {
+		return proof.StageKey{}, err
+	}
+	activation, err := proof.FreezeActivation(spec)
+	if err != nil {
+		return proof.StageKey{}, fmt.Errorf("freeze writer check: %w", err)
+	}
+	key := proof.StageKey{Activation: activation, Stage: TaskGate, Gate: req.Gate}
+	return key, nil
 }

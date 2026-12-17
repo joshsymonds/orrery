@@ -484,14 +484,56 @@ func (g *proofGraph) writerGate(ctx context.Context, row sqlcgen.EpicTask, spec 
 	if err != nil {
 		return proofLookupError(err)
 	}
-	key := g.owner.key
-	if !spec.Provisional || row.Step != step.ID || step.ReadOnly || step.EndValue != "" ||
-		step.Epic != spec.Change || step.Task != spec.Task || step.Revision != spec.ExecutionBase ||
-		!writerGateRound(step, spec.Round) || step.Host != spec.Host || step.GateName == "" ||
-		key.Stage != "" && (key.Stage != writerGateStage || key.Gate != step.GateName) {
+	if !matchesWriterGate(step, row, spec, g.owner.key) {
 		return proof.ErrStale
 	}
+	if step.LoopStage == StepStageTurn && spec.Round > step.LoopRound {
+		if earlyErr := g.requireEarlyGate(ctx, step); earlyErr != nil {
+			return earlyErr
+		}
+	}
 	return validateWriterSource(step, spec)
+}
+
+func matchesWriterGate(
+	step sqlcgen.StepDetail,
+	row sqlcgen.EpicTask,
+	spec proof.ActivationSpec,
+	key proof.StageKey,
+) bool {
+	return spec.Provisional && row.Step == step.ID && !step.ReadOnly && step.EndValue == "" &&
+		step.Epic == spec.Change && step.Task == spec.Task && step.Revision == spec.ExecutionBase &&
+		writerGateRound(step, spec.Round) && step.Host == spec.Host && step.GateName != "" &&
+		(key.Stage == "" || key.Stage == writerGateStage && key.Gate == step.GateName)
+}
+
+// The stage and delivery reads use the same activation. Only a live
+// controller-created subscription can authorize the next round early.
+func (g *proofGraph) requireEarlyGate(ctx context.Context, step sqlcgen.StepDetail) error {
+	key := proof.StageKey{Activation: g.owner.key.Activation, Stage: writerGateStage, Gate: step.GateName}
+	open, err := g.q.OpenStepCommands(ctx, step.ID)
+	if err != nil {
+		return proofLookupError(err)
+	}
+	for _, item := range open {
+		row, readErr := g.q.CommandRunByID(ctx, item.ID)
+		if readErr != nil {
+			return proofLookupError(readErr)
+		}
+		if row.Fenced != 0 || row.Producer.Valid || row.LegacyWatch != 0 || row.Host != step.Host ||
+			row.Dir != step.Worktree {
+			continue
+		}
+		run, decodeErr := commandRunOf(row)
+		if decodeErr != nil {
+			return decodeErr
+		}
+		if slices.Equal(run.Run, []string{"", key.Key()}) &&
+			slices.Equal(run.Argv, []string{"orrery", "task-check", step.Epic, step.GateName, g.owner.spec.Candidate}) {
+			return nil
+		}
+	}
+	return proof.ErrStale
 }
 
 // enterChecks persists the checks stage before the writer calls its task
