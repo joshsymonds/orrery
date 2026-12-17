@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # role-parity-test.sh runs scripts/role-parity.sh against fixtures built in a temp dir: a deployed roles.toml, agent files,
-# a role-definitions.toml, a store built from internal/store/schema.sql and read through SQLite, a git checkout whose HEAD
+# a role-definitions.toml, a store built from internal/store/postgres/baseline.sql and read through PostgreSQL, a git checkout whose HEAD
 # is the released commit, and stub commands for `orrery roles` and journalctl. It prints PASS or FAIL for each case and
 # exits 1 when any case fails.
 set -uo pipefail
@@ -209,14 +209,14 @@ EOF
 # The same output with the planner's model changed, so the role no longer matches its agent file.
 sed 's/"model":"opus"/"model":"sonnet"/; s/^  model: opus$/  model: sonnet/' "$fix/roles-match.txt" > "$fix/roles-model.txt"
 
-# The store is built from the repository's own schema, internal/store/schema.sql, so the script's queries run against the
+# The store is built from the repository's own schema, internal/store/postgres/baseline.sql, so the script's queries run against the
 # real tables. The rows below fill every NOT NULL column that has no default; a column left out makes the load fail.
 #   Epic e1 is building. Its Requirement R1 has prose evidence and the judge in its item; its task 1 has the judge in its
 #   evidence item; its task 2 has a version with a NULL evidence and then one whose evidence item names the judge.
 #   Epic e2 is released and e3 is closed, so their judges are not in flight.
 #   Step s2 is a live inline reviewer defined by its own agents JSON. Step s5 failed with a reason that names its role,
 #   and s6 failed with one that does not.
-schema=$here/../internal/store/schema.sql
+schema=$here/../internal/store/postgres/baseline.sql
 [ -f "$schema" ] || { echo "role-parity-test: no schema at $schema" >&2; exit 1; }
 cat > "$fix/store-rows.sql" <<'EOF'
 INSERT INTO epics (id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed)
@@ -248,14 +248,14 @@ INSERT INTO epic_reviewers (epic, position, name, enabled, stage, must, must_not
 VALUES ('e1', 1, 'review', 1, 'review', '', '', '', 'orrery-reviewer-review', '', '', '', 600, 0);
 INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, gate,
     gate_limit, started, checks, result, status, end_value, reason, ended, agents)
-VALUES ('s1', 'planner', 'p', '', '', '', '', '', 1, '', '', 0, 1699999000, '[]', '', 'ended', 'done', '', 1699999100, ''),
-    ('s2', 'orrery-reviewer-review', 'p', '', '', '', '', '', 1, '', '', 0, 1700001000, '[]', '', 'running', '', '', 0,
+VALUES ('s1', 'planner', 'p', '', '', '', '', '', TRUE, '', '', 0, 1699999000, '[]', '', 'ended', 'done', '', 1699999100, ''),
+    ('s2', 'orrery-reviewer-review', 'p', '', '', '', '', '', TRUE, '', '', 0, 1700001000, '[]', '', 'running', '', '', 0,
         '{"orrery-reviewer-review":{"description":"orrery reviewer review","prompt":"Review."}}'),
-    ('s3', 'planner', 'p', '', '', '', '', '', 1, '', '', 0, 1700001500, '[]', '', 'ended', 'done', '', 1700001600, ''),
-    ('s4', 'planner', 'p', '', '', '', '', '', 1, '', '', 0, 1700001600, '[]', '', 'running', '', '', 0, ''),
-    ('s5', 'judge', 'p', '', '', '', '', '', 1, '', '', 0, 1700001700, '[]', '', 'ended', 'failed',
+    ('s3', 'planner', 'p', '', '', '', '', '', TRUE, '', '', 0, 1700001500, '[]', '', 'ended', 'done', '', 1700001600, ''),
+    ('s4', 'planner', 'p', '', '', '', '', '', TRUE, '', '', 0, 1700001600, '[]', '', 'running', '', '', 0, ''),
+    ('s5', 'judge', 'p', '', '', '', '', '', TRUE, '', '', 0, 1700001700, '[]', '', 'ended', 'failed',
         'judge: the return did not match its schema', 1700001750, ''),
-    ('s6', 'judge', 'p', '', '', '', '', '', 1, '', '', 0, 1700001800, '[]', '', 'ended', 'gate_failed',
+    ('s6', 'judge', 'p', '', '', '', '', '', TRUE, '', '', 0, 1700001800, '[]', '', 'ended', 'gate_failed',
         'the gate ran past its limit', 1700001850, '');
 EOF
 cat > "$fix/ghost-rows.sql" <<'EOF'
@@ -267,20 +267,19 @@ INSERT INTO epic_gates (epic, position, name, argv, limit_seconds, needs, agent,
 VALUES ('e1', 2, 'ghost-gate', '[]', 600, '[]', 'ghost', '', '');
 EOF
 
-# make_store DB ROWS... builds DB from the schema and then the row files, and fails the case run when any of them does not
-# load.
+socket=$(mktemp -d /tmp/orrery-roles.XXXXXXXX)
+export PGHOST="$socket" PGUSER=fixture PGDATA="$socket/data"
+trap 'pg_ctl -w -m immediate stop >/dev/null 2>&1 || true; rm -rf "$socket" "$fix"' EXIT
+initdb --no-locale -E UTF8 -U fixture --auth-local=trust --auth-host=reject >/dev/null
+pg_ctl -o "-k $socket -h ''" -l "$socket/log" -w start >/dev/null
+
 make_store() {
-    local db=$1
+    local db=$1 name
+    name=$(basename "$db" .db)
     shift
-    cat "$schema" "$@" > "$fix/fixture.sql"
-    "$python" -c 'import sqlite3, sys
-db = sqlite3.connect(sys.argv[1])
-db.executescript(open(sys.argv[2]).read())
-db.commit()
-db.close()' "$db" "$fix/fixture.sql" || {
-        echo "role-parity-test: cannot build the fixture store $db from $schema" >&2
-        exit 1
-    }
+    createdb "$name"
+    cat "$schema" "$@" | psql -Xq -v ON_ERROR_STOP=1 -d "$name"
+    printf '{"Socket":"%s","Database":"%s","Reader":"fixture"}\n' "$socket" "$name" > "$db.postgres"
 }
 make_store "$fix/store.db" "$fix/store-rows.sql"
 make_store "$fix/store-ghost.db" "$fix/store-rows.sql" "$fix/ghost-rows.sql"

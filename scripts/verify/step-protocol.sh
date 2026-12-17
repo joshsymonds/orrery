@@ -24,11 +24,7 @@
 #         a failed "schema" check with the detail "$: missing return value", which the step loop keeps in steps.checks
 #         each time it sends the round back or ends the step on it.
 #       - the pending_work rows of each step, joined by session.
-#     sqlite3 is found this way: the sqlite3 on PATH when there is one; otherwise the sqlite3 of the flake's nixpkgs,
-#     run as `nix shell --inputs-from <checkout> nixpkgs#sqlite --command sqlite3`, which uses the nixpkgs revision the
-#     checkout's flake.nix pins. The script stops with exit 2 when neither sqlite3 nor nix is on PATH, or when the
-#     chosen command does not run.
-#
+#     psql reads the controller through its private Unix socket using the reader role.
 # It prints the build and whether it contains the released commit, the tools the build lists against R4's fourteen,
 # the output of orrery tool --help, the pending_work rows started at or after the release (the release starts no
 # earlier than the released commit's committer time), each with its kind and whether its end is marked, and the steps
@@ -61,7 +57,8 @@ envOf() {
 
 # query runs the SQL in $1 against the store, read-only, and sets doc to its output, one JSON line.
 query() {
-	doc=$("${sqlite[@]}" -readonly "$db" "$1") || die "cannot read the store $db"
+	doc=$(PGOPTIONS="-c default_transaction_read_only=on" psql -XAtq -v ON_ERROR_STOP=1 \
+        -h "$(jq -er .Socket "$db")" -U "$(jq -er .Reader "$db")" -d "$(jq -er .Database "$db")" -c "$1") || die "cannot read the store $db"
 }
 
 # contains succeeds when $1 is one of the rest of its arguments.
@@ -95,15 +92,7 @@ for tool in git jq systemctl readlink tr sed; do
 done
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-if command -v sqlite3 >/dev/null 2>&1; then
-	sqlite=(sqlite3)
-elif command -v nix >/dev/null 2>&1; then
-	sqlite=(nix shell --inputs-from "$repo" nixpkgs#sqlite --command sqlite3)
-else
-	die "neither sqlite3 nor nix is on PATH: cannot read the store"
-fi
-sqliteVersion=$("${sqlite[@]}" --version 2>&1) || die "cannot run ${sqlite[*]}: $sqliteVersion"
-
+command -v psql >/dev/null || die "missing psql"
 released=$(git -C "$repo" rev-parse --verify HEAD) || die "$repo has no HEAD commit"
 since=$(git -C "$repo" show -s --format=%ct "$released") || die "cannot read the committer time of $released"
 [[ $since =~ ^[0-9]+$ ]] || die "the committer time of $released is '$since', not a unix time"
@@ -200,19 +189,20 @@ else
 	[[ -n $home ]] || die "orreryd (pid $pid) names neither XDG_STATE_HOME nor HOME: no store path"
 	db=$home/.local/state/orrery/orrery.db
 fi
+db=$db.postgres
 [[ -r $db ]] || die "cannot read the store $db"
 printf 'store: %s (read-only)\n' "$db"
 
-sql="SELECT json_object(
-  'pending', (SELECT json_group_array(json_object(
+sql="SELECT json_build_object(
+  'pending', (SELECT json_agg(json_build_object(
       'session', pw.session, 'kind', pw.kind, 'work', pw.work, 'started', pw.started, 'ended', pw.ended,
       'marked', EXISTS (SELECT 1 FROM caller_events ce WHERE ce.event = pw.event AND ce.session = pw.session)))
     FROM pending_work pw WHERE pw.started >= $since),
-  'steps', (SELECT json_group_array(json_object(
+  'steps', (SELECT json_agg(json_build_object(
       'id', st.id, 'agent', st.agent, 'started', st.started, 'ended', st.ended, 'status', st.status,
       'doneValue', st.done_value, 'checks', st.checks))
     FROM steps st WHERE st.started >= $since),
-  'stepWork', (SELECT json_group_array(json_object(
+  'stepWork', (SELECT json_agg(json_build_object(
       'session', pw.session, 'kind', pw.kind, 'work', pw.work, 'started', pw.started, 'ended', pw.ended))
     FROM pending_work pw WHERE pw.session IN (SELECT id FROM steps WHERE started >= $since)));"
 query "$sql"
@@ -220,7 +210,7 @@ query "$sql"
 read -r -d '' pendingFilter <<'JQ' || true
 def iso: if . > 0 then todate else "running" end;
 (.pending // []) | sort_by(.started, .kind, .work)[]
-| "  \(.kind) \(.work) for session \(.session): started \(.started | todate), ended \(.ended | iso), end marked \(if .marked == 1 then "yes" else "no" end)"
+| "  \(.kind) \(.work) for session \(.session): started \(.started | todate), ended \(.ended | iso), end marked \(if .marked then "yes" else "no" end)"
 JQ
 pendingCount=$(jq '(.pending // []) | length' <<<"$doc")
 printf 'pending work started at or after the release: %d row(s)\n' "$pendingCount"

@@ -23,11 +23,7 @@
 #
 # The registry is $XDG_CONFIG_HOME/orrery/role-definitions.toml, else ~/.config/orrery/role-definitions.toml.
 # AGENTS_DIR defaults to ~/.claude/agents. The store is the one orreryd opens:
-# $XDG_STATE_HOME/orrery/orrery.db, else ~/.local/state/orrery/orrery.db. It is read with SQLite's mode=ro, through
-# python3's sqlite3 module, which the controller has and the dev shell has. The check then compares the store's files
-# before and after the read, and fails when the read created or removed one. A running orreryd writes its own store
-# files, so that comparison cannot show that the reader itself wrote nothing into a file that already exists.
-#
+# Read the controller location beside the state path using a PostgreSQL reader role.
 # Every input and command is overridable for tests: ORRERY_BIN (the orrery binary; default is a build of ./cmd/orrery
 # from the checkout in a temp dir), ROLES_TOML, ROLE_DEFINITIONS, AGENTS_DIR, ORRERY_STORE, ORRERY_CHECKOUT (default this
 # script's checkout), RELEASED_COMMIT, ORRERYD_UNIT (default orreryd.service), ORRERYD_EXE (default: the executable of the
@@ -105,11 +101,10 @@ import datetime
 import json
 import os
 import re
-import sqlite3
+import psycopg
 import subprocess
 import sys
 import tomllib
-import urllib.parse
 
 FAILED_ENDS = ("failed", "checks_failed", "gate_failed")
 INLINE_PREFIX = "orrery-reviewer-"
@@ -328,27 +323,17 @@ def check_director(roles):
         say("director defined with nothing set")
 
 
-def store_files(path):
-    folder, base = os.path.split(os.path.abspath(path))
-    files = {}
-    for name in os.listdir(folder):
-        if name == base or name.startswith(base + "-"):
-            try:
-                files[name] = os.stat(os.path.join(folder, name)).st_ino
-            except FileNotFoundError:
-                continue
-    return files
-
-
 def open_store(path):
-    uri = "file:" + urllib.parse.quote(os.path.abspath(path)) + "?mode=ro"
-    try:
-        conn = sqlite3.connect(uri, uri=True, timeout=5)
-        conn.execute("PRAGMA query_only = ON")
-        conn.execute("BEGIN")
-    except sqlite3.Error as err:
-        fail_setup(f"open store {path} read-only: {err}")
-    return conn
+    with open(path + ".postgres") as f:
+        cfg = json.load(f)
+    if not os.path.isabs(cfg["Socket"]) or "," in cfg["Socket"]:
+        fail_setup("expected one local socket directory")
+    for key in list(os.environ):
+        if key.startswith("PG"):
+            del os.environ[key]
+    return psycopg.connect(host=cfg["Socket"], dbname=cfg["Database"], user=cfg["Reader"],
+                           connect_timeout=5, options="-c default_transaction_read_only=on "
+                           "-c default_transaction_isolation=repeatable\\ read")
 
 
 def judge_of(item_json, label):
@@ -385,8 +370,8 @@ def in_flight_owners(conn):
         if judge:
             owners.append((f"judge of task {seq} of epic {epic}", judge))
     for epic, seq, pos, proof in conn.execute(
-        "SELECT t.epic, t.seq, p.key, p.value FROM epic_tasks t JOIN epics e ON e.id = t.epic "
-        f"JOIN json_each(t.additional_evidence) p WHERE {OPEN_PHASE} ORDER BY t.epic, t.seq, p.key"
+        "SELECT t.epic, t.seq, p.ord - 1, p.value FROM epic_tasks t JOIN epics e ON e.id = t.epic "
+        f"CROSS JOIN LATERAL json_array_elements_text(t.additional_evidence::json) WITH ORDINALITY p(value, ord) WHERE {OPEN_PHASE} ORDER BY t.epic, t.seq, p.ord"
     ):
         label = f"task {seq} proof {pos + 2} of epic {epic}"
         judge = judge_of(proof, label)
@@ -417,7 +402,7 @@ def in_flight_owners(conn):
 def inline_defined(conn, name, cache):
     if name not in cache:
         found = False
-        for (agents,) in conn.execute("SELECT agents FROM steps WHERE agents LIKE ?", (f'%"{name}"%',)):
+        for (agents,) in conn.execute("SELECT agents FROM steps WHERE agents LIKE %s", (f'%"{name}"%',)):
             try:
                 defined = json.loads(agents)
             except ValueError:
@@ -510,7 +495,7 @@ def orreryd_build():
 
 def steps_since(conn, stamp, roles_of):
     rows = conn.execute(
-        "SELECT id, agent, end_value, reason, started FROM steps WHERE started >= ? ORDER BY started, id", (stamp,)
+        "SELECT id, agent, end_value, reason, started FROM steps WHERE started >= %s ORDER BY started, id", (stamp,)
     ).fetchall()
     for sid, agent, end, reason, started in rows:
         say(f"step {sid} role {agent} started {started} end {end or 'running'}")
@@ -548,9 +533,8 @@ def check_all():
     if mode == "since":
         released = release_facts()
     store = env["ORRERY_STORE"]
-    if not os.path.isfile(store):
+    if not os.path.isfile(store + ".postgres"):
         fail_setup(f"no store at {store}")
-    before = store_files(store)
     conn = open_store(store)
     try:
         check_in_flight(conn, roles)
@@ -559,9 +543,6 @@ def check_all():
             steps_since(conn, released[1], roles_of)
     finally:
         conn.close()
-    after = store_files(store)
-    if after != before:
-        flag(f"the store read created or removed a store file: before {before}, after {after}")
     if released is not None:
         role_file_errors(released[1])
 
@@ -569,7 +550,7 @@ def check_all():
 def main():
     try:
         check_all()
-    except (OSError, sqlite3.Error) as err:
+    except (OSError, psycopg.Error, ValueError, KeyError) as err:
         fail_setup(f"read store: {err}")
     sys.exit(1 if problems else 0)
 
