@@ -817,6 +817,10 @@ func (p *ProofPhysical) Clean(ctx context.Context, auth proof.RunAuthority, work
 		return err
 	}
 	defer release()
+	return p.cleanClaimed(ctx, auth, work)
+}
+
+func (p *ProofPhysical) cleanClaimed(ctx context.Context, auth proof.RunAuthority, work proof.RunWork) error {
 	if err := p.live(ctx, auth, work); err != nil {
 		return err
 	}
