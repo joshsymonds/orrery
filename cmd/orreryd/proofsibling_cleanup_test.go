@@ -130,15 +130,21 @@ scope = {required=true, phases=["red"]}
 [[bindings]]
 stage = "task-gate"
 gate = "check"
-scope = {required=true, phases=["check", "claim"]}
+scope = {required=true, phases=["shared-input", "claim"]}
 [[bindings]]
 stage = "release"
 scope = {required=true, phases=["check", "check-changed", "shared-input", "green"]}
 `})
 	gate := *b.build.gate
 	plan, err := b.ResolveTaskProof(ctx, gate)
-	if err != nil || plan.Unbound || len(plan.Obligations) < 2 {
+	if err != nil || plan.Unbound {
 		t.Fatalf("writer plan %+v: %v", plan, err)
+	}
+	// Exercise a shared recipe with independent members and an unrelated claim,
+	// without scheduling the repository-wide suite in every cleanup case.
+	want := []string{"assembleDebug", "lintDebug", "android-jvm-test", "accepted-claim"}
+	if !slices.Equal(plan.Obligations, want) {
+		t.Fatalf("cleanup inventory %v, want %v", plan.Obligations, want)
 	}
 	repo := plan.Spec.Repository
 	writeRoutingFile(t, filepath.Join(repo, "solution"), "changed")
@@ -201,7 +207,7 @@ func TestTaskGateSiblingCleanupKeepsIndependentObligations(t *testing.T) {
 	b, gate, plan, sibling := writerTaskGate(t, cleanup)
 	firstPass(t, b, gate, plan)
 	before := copyLaunches(sibling.launched)
-	if len(before) == 0 || sibling.held != true || !slices.Contains(plan.Obligations, sibling.hold) {
+	if len(before) < 2 || !sibling.held || sibling.offered[sibling.hold] != 0 {
 		t.Fatalf("first pass launched %v, held %v", before, sibling.held)
 	}
 	sibling.failNew = nil
