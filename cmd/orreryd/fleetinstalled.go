@@ -272,7 +272,7 @@ func (s FixedService) bind(ctx context.Context, site *PolicyEndpoint) error {
 		measured.Node != ep.Node || !proto.Equal(measured.Helper, site.Route.Pins.Helper) {
 		return fleet.ErrStaleRuling
 	}
-	if err = s.locate(&measured, ep); err != nil {
+	if err := s.locate(&measured, ep); err != nil {
 		return err
 	}
 	peer, ok := ep.Channel.Peer()

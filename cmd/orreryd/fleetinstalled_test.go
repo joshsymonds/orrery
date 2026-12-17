@@ -473,11 +473,18 @@ const (
 // policy gives it (protected address and SSH target, Node set, Local clear), and its registration retains that route. Its
 // live reading is the local FixedEquipment reading of the same worker: Address is the worker's name and Local is set. mutate
 // may change the local reading to model a substituted measurement.
-func (h *installedHome) relayWorker(t *testing.T, mutate func(*fleetinstall.ServicePeer)) (FixedService, PolicyEndpoint) {
+func (h *installedHome) relayWorker(
+	t *testing.T,
+	mutate func(*fleetinstall.ServicePeer),
+) (FixedService, PolicyEndpoint) {
 	t.Helper()
 	ep := h.Installed.Endpoints[1]
 	name := ep.Host.Name
-	identity := fleetinstall.ServiceIdentity{Principal: "worker", Protocol: fleetinstall.FixedOwner, Revision: "release"}
+	identity := fleetinstall.ServiceIdentity{
+		Principal: "worker",
+		Protocol:  fleetinstall.FixedOwner,
+		Revision:  "release",
+	}
 	local := fleetinstall.ServicePeer{
 		ServiceIdentity: identity,
 		Name:            name,
