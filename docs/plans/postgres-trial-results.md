@@ -139,6 +139,17 @@ in c5156. Preflight passed in c5149. Both checks predate the next query
 review. Run c5169 subsequently reproduced selection of a command with
 unknown end time and failure to project JSON containing an escaped NUL.
 
+Run c5201 restored a disposable import with pg_dump and pg_restore. The
+seal verified after restore, the event cursor stayed above a deleted ID
+larger than 2^53, and change notifications still worked.
+
+Run c5211 passed 42 Python tests, including the step summary and plan
+evidence cases with escaped NULs. The PostgreSQL Go package and the
+admission overlay passed under the race detector. PostgreSQL prepared
+133 translated handwritten SQL statements in a scratch database. This
+check excluded dynamic SQL and SQLite-specific introspection. The run
+did not record the exact checkout revision.
+
 ## Verification boundary
 
 The scratch sqlc generation retained all 1,025 queries. PostgreSQL prepared
@@ -147,4 +158,4 @@ the store tests (c5131). The fixture runs generated statements for a receipt,
 prompt, queued state, replay and answer during a held proof. Preparation
 alone cannot establish behavior for the other statements. The running store
 still uses SQLite. The complete controller workload, production snapshot,
-backup restore and supervised deployment remain separate checks.
+production-scale restore and supervised deployment remain separate checks.
