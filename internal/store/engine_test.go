@@ -377,3 +377,31 @@ func TestIsEngineKind(t *testing.T) {
 		}
 	}
 }
+
+func TestEngineProjectionsKeepBinaryTextOutOfPostgresText(t *testing.T) {
+	s := openSyncStore(t)
+	raw := "before\x00after\xff"
+	ops := []EngineOp{
+		EngineAdd{ID: "e1", Dir: "/a", State: "working"},
+		EnginePrompt{ID: "e1", Text: raw},
+		EngineConsumed{ID: "e1", Output: &raw},
+		EngineBlock{ID: "e1", Kind: "text", Role: "assistant", MessageID: "m", Text: raw},
+		EngineText{ID: "e1", Kind: "text", MessageID: "other", Text: raw},
+	}
+	if err := s.ApplyEngine(t.Context(), ops, engineNowAt()); err != nil {
+		t.Fatal(err)
+	}
+	row := engineRowOf(t, s, "e1")
+	const want = "before\ufffdafter\ufffd"
+	if row.FirstPromptText != want || row.LatestReply != want || row.TurnOutput != want {
+		t.Fatal("unexpected display projection")
+	}
+	var payload string
+	if err := s.read.QueryRowContext(t.Context(), "SELECT payload FROM events WHERE kind=$1", EventEnginePrompt).
+		Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(payload, `\u0000`) {
+		t.Fatal("lost escaped NUL in event")
+	}
+}

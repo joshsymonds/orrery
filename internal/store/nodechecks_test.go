@@ -196,7 +196,7 @@ func TestEndNodeCheckKeepsNewestOutputBytesAtRuneStart(t *testing.T) {
 		t.Fatalf("AddNodeCheck: %v", err)
 	}
 	if err := s.EndNodeCheck(ctx, id, store.NodeCheckEnd{
-		Exit: 1, Stdout: strings.Repeat("€", 1400), Stderr: strings.Repeat("a", 5000) + "END",
+		Exit: 1, Stdout: strings.Repeat("€", 1400), Stderr: strings.Repeat("a", 5000) + "\x00\xffEND",
 	}, checkTime(100)); err != nil {
 		t.Fatalf("EndNodeCheck: %v", err)
 	}
@@ -204,7 +204,7 @@ func TestEndNodeCheckKeepsNewestOutputBytesAtRuneStart(t *testing.T) {
 	want.State = "ended"
 	want.Exit = 1
 	want.Stdout = strings.Repeat("€", 1365)
-	want.Stderr = strings.Repeat("a", 4093) + "END"
+	want.Stderr = strings.Repeat("a", 4087) + "\ufffd\ufffdEND"
 	want.Ended = checkTime(100)
 	requireNodeCheck(t, s, id, want)
 }

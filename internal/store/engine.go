@@ -559,7 +559,7 @@ func (op EnginePrompt) applyEngine(ctx context.Context, queries *sqlcgen.Queries
 	// first_prompt_text is set only while it is empty, so a later prompt leaves it, and so does the prune of the event
 	// this prompt appended. An empty first prompt leaves it empty, and the next prompt fills it.
 	if err = queries.SetSessionFirstPrompt(ctx, sqlcgen.SetSessionFirstPromptParams{
-		Text: op.Text, ID: op.ID,
+		Text: displayText(op.Text), ID: op.ID,
 	}); err != nil {
 		return fmt.Errorf("set first prompt of session %s: %w", op.ID, err)
 	}
@@ -604,7 +604,7 @@ func (op EngineConsumed) applyEngine(ctx context.Context, queries *sqlcgen.Queri
 		params.ReplayFrom = sql.NullInt64{Int64: *op.ReplayFrom, Valid: true}
 	}
 	if op.Output != nil {
-		params.TurnOutput = sql.NullString{String: *op.Output, Valid: true}
+		params.TurnOutput = sql.NullString{String: displayText(*op.Output), Valid: true}
 	}
 	if op.Background != nil {
 		params.Background = sql.NullBool{Bool: *op.Background, Valid: true}
@@ -650,7 +650,7 @@ func (op EngineBlock) applyEngine(ctx context.Context, queries *sqlcgen.Queries,
 	// latest_reply is the text of the newest main-conversation reply block. A later such block replaces it, which is
 	// the listing's ORDER BY at DESC, seq DESC whenever at does not move backwards: blocks are written in seq order.
 	if err := queries.SetSessionLatestReply(ctx, sqlcgen.SetSessionLatestReplyParams{
-		LatestReply: text, At: now.Unix(), ID: op.ID,
+		LatestReply: displayText(text), At: now.Unix(), ID: op.ID,
 	}); err != nil {
 		return fmt.Errorf("set latest reply of session %s: %w", op.ID, err)
 	}
@@ -740,7 +740,7 @@ func (op EngineCallLong) applyEngine(ctx context.Context, queries *sqlcgen.Queri
 }
 
 func (op EngineText) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ time.Time) error {
-	text, _ := capEngineText(op.Text)
+	text, _ := capEngineText(displayText(op.Text))
 	if err := queries.UpsertEngineText(ctx, sqlcgen.UpsertEngineTextParams{
 		SessionID: op.ID, MessageID: op.MessageID, BlockIndex: int64(op.Index),
 		ParentToolUseID: op.ParentToolUseID, Kind: op.Kind, Text: text,
@@ -802,4 +802,10 @@ func appendEnginePayload(ctx context.Context, queries *sqlcgen.Queries, sessionI
 		return err
 	}
 	return appendEvent(ctx, queries, sessionID, kind, payload, now)
+}
+
+// displayText makes free-form display fields safe for PostgreSQL text. JSON
+// events keep their escaped NULs. Never transform IDs, keys or proof bytes.
+func displayText(text string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(text, "\ufffd"), "\x00", "\ufffd")
 }

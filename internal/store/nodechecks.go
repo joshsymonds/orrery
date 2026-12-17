@@ -184,10 +184,22 @@ func (s *Store) EndNodeCheck(ctx context.Context, id string, end NodeCheckEnd, a
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		queries := sqlcgen.New(db)
 		if endErr := queries.EndEpicNodeCheck(ctx, sqlcgen.EndEpicNodeCheckParams{
-			Exit: int64(end.Exit), TimedOut: boolInt(end.TimedOut), NotRun: end.NotRun,
-			Stdout: tailBytes(end.Stdout, NodeOutputMax), Stderr: tailBytes(end.Stderr, NodeOutputMax),
-			KeyLines: lines, CpuUsec: cpuUsec, PeakBytes: peakBytes, Module: end.Module, Build: end.Build,
-			Stopped: end.Stopped, Ended: at.Unix(), ID: id,
+			Exit:     int64(end.Exit),
+			TimedOut: boolInt(end.TimedOut),
+			NotRun:   end.NotRun,
+			Stdout: tailBytes(
+				displayText(end.Stdout),
+				NodeOutputMax,
+			),
+			Stderr:    tailBytes(displayText(end.Stderr), NodeOutputMax),
+			KeyLines:  lines,
+			CpuUsec:   cpuUsec,
+			PeakBytes: peakBytes,
+			Module:    end.Module,
+			Build:     end.Build,
+			Stopped:   end.Stopped,
+			Ended:     at.Unix(),
+			ID:        id,
 		}); endErr != nil {
 			return fmt.Errorf("end node check %s: %w", id, endErr)
 		}
