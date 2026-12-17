@@ -378,24 +378,32 @@ type parsedDeclaration struct {
 	value  Declaration
 }
 
-var lastDeclaration atomic.Pointer[parsedDeclaration]
+// DeclarationCache retains one immutable parse per proof reader.
+type DeclarationCache struct {
+	last atomic.Pointer[parsedDeclaration]
+}
 
-func (pin *Pin) validationReference() (Declaration, error) {
-	if pin.Overrides != nil {
+func (c *DeclarationCache) validationReference(pin *Pin) (Declaration, error) {
+	if c == nil || pin.Overrides != nil {
 		return pin.resolveDeclaration()
 	}
-	if last := lastDeclaration.Load(); last != nil && last.source == string(pin.Original) {
+	if last := c.last.Load(); last != nil && last.source == string(pin.Original) {
 		return last.value, nil
 	}
 	value, err := pin.resolveDeclaration()
 	if err == nil {
-		lastDeclaration.Store(&parsedDeclaration{source: string(pin.Original), value: value})
+		c.last.Store(&parsedDeclaration{source: string(pin.Original), value: value})
 	}
 	return value, err
 }
 
 // Validate checks the exact reviewed bytes and effective values before insertion, without another Git read.
 func (pin *Pin) Validate() error {
+	return (*DeclarationCache)(nil).Validate(pin)
+}
+
+// Validate checks every pin against its reviewed source. A nil cache disables reuse.
+func (c *DeclarationCache) Validate(pin *Pin) error {
 	if err := CheckVersion(pin.Version); err != nil {
 		return err
 	}
@@ -403,7 +411,7 @@ func (pin *Pin) Validate() error {
 		strings.TrimSpace(pin.Authority) == "" {
 		return fmt.Errorf("incomplete or mismatched declaration identity")
 	}
-	effective, err := pin.validationReference()
+	effective, err := c.validationReference(pin)
 	if err != nil {
 		return err
 	}

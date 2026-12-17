@@ -182,7 +182,7 @@ func (g *proofGraph) checkBinding(prepare bool) error {
 		g.policy.SHA256 != spec.PolicyDigest {
 		return proof.ErrForbidden
 	}
-	policy, err := g.policy.Policy(&g.pin)
+	policy, err := g.reads.declarations.Policy(*g.policy, &g.pin)
 	if err != nil {
 		return fmt.Errorf("stage policy: %w", err)
 	}
@@ -1034,7 +1034,7 @@ func (s *Store) InspectDelivery(
 ) ([]proof.StageProgress, error) {
 	var out []proof.StageProgress
 	err := s.stageTransaction(ctx, auth, proof.StageKey{Activation: activation}, nil, func(graph *proofGraph) error {
-		policy, policyErr := graph.policy.Policy(&graph.pin)
+		policy, policyErr := graph.reads.declarations.Policy(*graph.policy, &graph.pin)
 		if policyErr != nil {
 			return fmt.Errorf("inspect policy: %w", policyErr)
 		}

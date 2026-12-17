@@ -279,7 +279,7 @@ func (graph *proofGraph) applicationSide(
 	if !graph.local(id, "manifest") || !proto.Equal(consumer.GetScope(), graph.in.Scope) {
 		return side, proof.ErrStale
 	}
-	if err := graph.pin.Validate(); err != nil {
+	if err := graph.reads.declarations.Validate(&graph.pin); err != nil {
 		return side, fmt.Errorf("%w: %w", proof.ErrIntegrity, err)
 	}
 	record, readErr := graph.fullManifest(ctx, id)
