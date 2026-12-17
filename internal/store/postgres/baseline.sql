@@ -1,4 +1,4 @@
--- PostgreSQL 18, SQLite controller schema version 254.
+-- PostgreSQL 18, SQLite controller schema version 256.
 -- Run inside one transaction on an empty UTF-8 database with C collation.
 -- The source disables foreign keys and prunes explicitly.
 CREATE SCHEMA orrery_internal;
@@ -529,7 +529,10 @@ CREATE TABLE epic_node_checks (
     gate TEXT NOT NULL DEFAULT '',
     module TEXT NOT NULL DEFAULT '',
     build TEXT NOT NULL DEFAULT '',
-    stopped TEXT NOT NULL DEFAULT ''
+    stopped TEXT NOT NULL DEFAULT '',
+    sample TEXT NOT NULL DEFAULT '',
+    sample_key TEXT NOT NULL DEFAULT '',
+    sample_note TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX epic_node_checks_epic_created ON epic_node_checks (epic, created);
 CREATE TABLE pushed_alert_notices (
@@ -2102,7 +2105,12 @@ CREATE TABLE command_runs (
     stdout_from BIGINT NOT NULL DEFAULT 0,
     stderr_from BIGINT NOT NULL DEFAULT 0,
     ended BIGINT,
-    source_stamp TEXT NOT NULL DEFAULT ''
+    source_stamp TEXT NOT NULL DEFAULT '',
+    producer BIGINT,
+    action TEXT NOT NULL DEFAULT '',
+    fenced BIGINT NOT NULL DEFAULT 0,
+    admitted BIGINT NOT NULL DEFAULT 0,
+    legacy_watch BIGINT NOT NULL DEFAULT 1
 );
 CREATE TABLE process_runs (
     id BIGINT PRIMARY KEY DEFAULT orrery_internal.next_cursor('process_runs'),
@@ -2584,6 +2592,13 @@ CREATE INDEX proof_run_events_generation ON proof_run_events(work_id, generation
 CREATE INDEX host_inbox_host_kind_id ON host_inbox (host, kind, id);
 CREATE INDEX host_inbox_host_kind_follow_untaken ON host_inbox (host, kind, follow)
     WHERE taken IS NULL AND settled IS NULL;
+CREATE UNIQUE INDEX command_live_action ON command_runs(action)
+    WHERE action <> '' AND state <> 'ended' AND fenced = 0;
+CREATE INDEX command_subscribers ON command_runs(producer) WHERE producer IS NOT NULL;
+CREATE UNIQUE INDEX node_live_sample ON epic_node_checks(sample_key)
+    WHERE state='running' AND sample='' AND sample_key<>'';
+CREATE INDEX node_sample_readers ON epic_node_checks(sample) WHERE sample<>'';
+CREATE INDEX node_sample_history ON epic_node_checks(sample_key,created,id) WHERE sample_key<>'';
 -- Fresh database seeds
 INSERT INTO "pending_notice_ids" ("id", "high") VALUES (1,0);
 INSERT INTO "fleet_ruling_head" ("singleton", "generation") VALUES (1,0);

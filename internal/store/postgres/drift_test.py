@@ -9,13 +9,13 @@ STORE = Path(__file__).resolve().parent.parent
 
 class SourceContractTest(unittest.TestCase):
     def test_source_inventory(self):
-        # Reviewed inputs at 1644db9bc. On drift, port the changed statements
+        # Reviewed inputs at 513b517d7. On drift, port the changed statements
         # or schema and exercise the updated snapshot before moving the pin.
         groups = [
-            ([STORE / "schema.sql"], "0638e46e56d868de55cc3bb3295d4bb5843cfc3f2b0dfba1a2a999edcb256ddb"),
-            (list(STORE.glob("migrations/*.sql")), "e4c0f90be18315267f2f48e82aa730d1bfb4c3919a76a03b7c750370d3fb6b91"),
+            ([STORE / "schema.sql"], "bff904ac85d386bb4ba787f74a20c7b7470d4b7c213fb8b7267b25b5a24dd6a9"),
+            (list(STORE.glob("migrations/*.sql")), "f9c3cfb876f57a56d52f8a4c85a5380b3f4bb070e988d75ab72b74d877efbf3e"),
             ([STORE / "queries.sql", *STORE.glob("queries/*.sql")],
-             "59c9a8ae7c6067fc6263eaaef717a07c6b1f7503c8fb9473d6b7e99c30f9244d"),
+             "23ae54d0df332cb53703104362bc853c628156a1f436680b029f1d7aeedea788"),
         ]
         for files, pin in groups:
             digest = sha256()

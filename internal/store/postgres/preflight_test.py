@@ -35,7 +35,7 @@ class PreflightTest(unittest.TestCase):
         self.assertTrue(Path(str(self.db) + "-wal").is_file())
         version = self.source.execute("PRAGMA data_version").fetchone()
         report = inspect_source(self.db)
-        self.assertEqual(report["version"], 254)
+        self.assertEqual(report["version"], 256)
         self.assertEqual(len(report["tables"]), 213)
         self.assertEqual(report["tables"]["client_messages"]["count"], 1)
         self.assertEqual(report["tables"]["events"]["count"], 0)
@@ -59,7 +59,7 @@ class PreflightTest(unittest.TestCase):
             inspect_source(self.db)
 
     def test_future_migration(self):
-        self.change("INSERT INTO goose_db_version(version_id,is_applied) VALUES (255,1);")
+        self.change("INSERT INTO goose_db_version(version_id,is_applied) VALUES (257,1);")
         with self.assertRaisesRegex(IncompatibleSource, "migration"):
             inspect_source(self.db)
 

@@ -51,7 +51,7 @@ python3 -B internal/store/postgres/migrate.py --socket "$PGHOST" --database "$PG
 python3 -B internal/store/postgres/migrate.py --socket "$PGHOST" --database "$PGDATABASE" --verify
 ```
 
-The importer validates the SQLite schema against the version-254 reference,
+The importer validates the SQLite schema against the version-256 reference,
 loads explicit columns including six hidden row ordinals, preserves stream
 heads across deletes and installs triggers after loading. It verifies ordered
 row digests and counts, then records an import seal in the same transaction.

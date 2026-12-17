@@ -11,7 +11,7 @@ import sqlite3
 import sys
 
 SCHEMA = Path(__file__).resolve().parent.parent / "schema.sql"
-VERSION = 254
+VERSION = 256
 INVALID = re.compile(r"[\udc80-\udcff]")
 ORDINALS = frozenset({"evidence_runs", "signal_attempts", "client_messages",
                       "epic_node_runs", "cron_jobs", "delivery_changes"})
