@@ -43,6 +43,7 @@ const judgeDirection = `
 Owner (2026-12-12): “The work should always go to warden: warden should rule whether something is in or out.”
 Owner (2026-12-11): “Keeping prompts and context sizes small, with querying tools if the model wants to dig in further.”
 Weigh comparable measured runs, estimate errors (actual minus submitted), contention and uncertainty, not a fixed run maximum or threshold. Missing is unknown, not zero. Check active handoffs before acting.
+Count live waiting and running rows for demand. A journal row has no matching live waiter or grant. Check it for recovery before relying on it. Compare counts only within the same snapshot and scope.
 Read warden_board {} for rows and detail keys; keep filters and pass page.snapshot and page.cursor from snapshot and nextCursor. Use part argv, guidance, dump or ruling with its key. Read run_estimates by request or grant; machine_history accepts signals and fromMs/toMs.
 `
 
@@ -221,7 +222,13 @@ func feedbackText(feedback *fleetv1.FleetFeedback) string {
 
 // judgeCut projects only a small index. For a task ruling restrict named work to that grant and its request;
 // fleet totals still describe contention, without exporting another project's command, output or guidance.
-func judgeCut(ctx context.Context, cut *grants.SignalSnapshot, host, grant string, reader rulingReader) *JudgePreview {
+func judgeCut(
+	ctx context.Context,
+	cut *grants.SignalSnapshot,
+	host, grant string,
+	reader rulingReader,
+	members ...grants.MemberOffer,
+) *JudgePreview {
 	if cut == nil {
 		return nil
 	}
@@ -251,7 +258,7 @@ func judgeCut(ctx context.Context, cut *grants.SignalSnapshot, host, grant strin
 		first := cut.Waiting[0]
 		add("Queue head", fmt.Sprintf("%s for %s", first.Reason, judgeAge(cut.At, first.Since)))
 	}
-	machineFacts(cut, host, add)
+	machineFacts(cut, host, add, members)
 	pendingFacts(cut, focus, grant, add)
 	handoffFact(cut, host, grant, add)
 	runningFacts(ctx, cut, host, grant, reader, board, add)
@@ -289,14 +296,30 @@ func judgeAge(at, since time.Time) string {
 
 type addFact func(kind, text string)
 
-func machineFacts(cut *grants.SignalSnapshot, host string, add addFact) {
+func pressureFacts(cut *grants.SignalSnapshot, host string, add addFact, members []grants.MemberOffer) {
 	if host != "" {
 		add("Machine", host+" "+sampleText(cut.Samples[host]))
+	} else if len(members) != 0 {
+		// Member decisions can place work only on the offered routes. An
+		// unknown sample there matters more than spare capacity elsewhere.
+		shown := map[string]bool{}
+		for _, offer := range members {
+			for _, place := range offer.Places {
+				if !shown[place.Machine] {
+					shown[place.Machine] = true
+					add("Machine", place.Machine+" "+sampleText(cut.Samples[place.Machine]))
+				}
+			}
+		}
 	} else {
 		for _, m := range cut.Machines[:min(judgeActiveRows, len(cut.Machines))] {
 			add("Machine", m.Name+" "+sampleText(cut.Samples[m.Name]))
 		}
 	}
+}
+
+func machineFacts(cut *grants.SignalSnapshot, host string, add addFact, members []grants.MemberOffer) {
+	pressureFacts(cut, host, add, members)
 	cost := judgeUnknown
 	for _, provider := range cut.Providers {
 		for _, instance := range provider.Instances {

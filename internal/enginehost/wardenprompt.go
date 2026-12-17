@@ -122,7 +122,8 @@ alerts the owner once that it cleared, with your reason and this board.
   means the request is unsized and its machine has no reading the engine could judge it by, so nothing but an admit
   starts it. The engine admits each named request whatever room it counts, as soon as its pool members are ready, and
   records you as its maker with your reason. It waives no pool rule: a request that waits on cap, members or listing
-  is refused here, and runs when that wait ends.
+  is refused here, and runs when that wait ends. A request awaiting Warden needs a fleet member ruling. Host admit
+  cannot grant it. Only the fleet Warden can approve a destination or defer it for another look.
 `
 
 // WardenPrompt returns the prompt of one warden step, written from in. It holds the warden's role, who hears what

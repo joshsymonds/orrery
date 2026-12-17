@@ -215,6 +215,7 @@ type Event struct {
 // share a name and member names.
 type Broker struct {
 	memberAdmission bool
+	memberOfferSeq  uint64 // order of outstanding Warden offers, independent of resource queue order
 	rulings         *RulingConfig
 	ruledReady      bool
 	host            string
