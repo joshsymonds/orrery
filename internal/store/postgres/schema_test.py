@@ -73,16 +73,17 @@ class BaselineTest(Cluster):
 
     def test_inbox_indexes(self):
         # The SQLite statements force an index. Check PostgreSQL's choice
-        # with many follows on one host and a small requested range.
+        # with selective host and kind predicates over a wide range. A
+        # narrow contiguous range can be cheaper via the primary key.
         plan = "\n".join(self.sql("""
             BEGIN;
             INSERT INTO host_inbox (id,host,kind,work,queued,follow)
-            SELECT 1000000 + n,'h' || n % 10, n % 3, '',n,'f' || n FROM generate_series(1,30000) AS n;
+            SELECT 1000000 + n,'h' || n % 100, n % 13, '',n,'f' || n FROM generate_series(1,30000) AS n;
             ANALYZE host_inbox;
             EXPLAIN SELECT * FROM host_inbox
-                WHERE host='h1' AND kind=1 AND id BETWEEN 1010000 AND 1011000 ORDER BY id;
+                WHERE host='h1' AND kind=1 AND id BETWEEN 1000001 AND 1030000 ORDER BY id;
             EXPLAIN SELECT * FROM host_inbox
-                WHERE host='h1' AND follow IN ('f10001','f10021') ORDER BY id;
+                WHERE host='h1' AND follow IN ('f10001','f10101') ORDER BY id;
             ROLLBACK;"""))
         self.assertIn("host_inbox_host_kind_id", plan)
         self.assertIn("host_inbox_follow", plan)
