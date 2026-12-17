@@ -3499,7 +3499,7 @@ holder      out { data: "example output\n" }
 
 - `store.Open` checks the installed schema and connection durability. A missing location or incompatible database stops session startup. The offline importer alone reads the final SQLite snapshot. There is no fallback or dual write.
 - Reader transactions use read-only repeatable read. History and recovery have dedicated pools. Writers acquire transaction advisory locks in proof, prompt and receipt order. A proof append, single prompt or receipt can use its own connection and lock. Other writes take all three. The database rejects untracked and cross-scope modifications.
-- Commits require fsync, full page writes and synchronous commit. The controller acknowledges work, holder output and client messages after commit. An uncertain commit is reconciled by transaction ID. An unresolved outcome must not be replayed as a contention failure.
+- Commits require fsync, full page writes and synchronous commit. The controller acknowledges work, holder output and client messages after commit. Each write stores a unique receipt in the same transaction. If the commit reply is lost, the writer checks that receipt on a fresh connection before reporting the outcome. An unresolved outcome must not be replayed as a contention failure.
 - IDs used as cursors advance transactionally so a reader cannot skip a late commit. Notifications fire after commit and connection release.
 - Each open store indexes immutable proof records by Contract, across all sibling Changes. Proof appends, run mutations and stage writes warm the index on a separate reader before taking the writer. A transaction uses only records through its own snapshot and reads any missing suffix. Only committed reads advance the shared index. Full manifest inventories are read by id in the transaction that needs them. Synchronous proof authorization uses the open transaction during writes and recovery, so it cannot wait for a slot in the client read pool. Rollback, older snapshots and restart preserve the same evidence and ownership checks.
 
@@ -4741,13 +4741,13 @@ Two sessions can share `server` and `pane` for up to 10 s after a tmux server re
 
 `serve` reads the store for `List` at the path that the [Store](#store) section names:
 
-- It opens the file read-only on each call and holds no connection between calls. A file that was replaced, or one that has appeared since the last call, is read as it is now.
-- It never writes the database and never creates the file or its directory. SQLite may create the `-wal` and `-shm` files beside an existing store file.
-- When the file is missing, the database is busy, or the file is removed while it is read, `List` answers with the Connect code `unavailable`. Any other read failure answers `internal`.
+- It shares a read-only PostgreSQL pool across calls. Each new connection checks the controller schema. Restart the service when changing the location.
+- It never provisions a database or creates a location file.
+- A missing location, busy store or disconnected database produces the Connect code `unavailable`. Other read failures produce `internal`.
 
 | Connect code | When |
 |---|---|
-| `unavailable` | the store file is missing, the database is busy, or the file is removed while it is read |
+| `unavailable` | the location is missing, the database is busy or the connection is lost |
 | `internal` | any other read failure |
 
 `orrery.v1.Events.Watch` streams the events table (see [Store](#store)), and the `EngineText` messages described below. `orrery events` and `orrery session --url ... watch` (section 11) read this call, and so does the web page's events stream (`web/src/main.tsx`). Each reader resumes a stream that ends with `Unavailable` from the last seq it wrote:
@@ -4799,7 +4799,7 @@ Watch behavior:
 | Connect code | When |
 |---|---|
 | `out_of_range` | the cursor rule above |
-| `unavailable` | the store file is missing, the database is busy, or the file is removed while it is read; or serve shuts down while the stream waits for its next read or send |
+| `unavailable` | the location is missing, the database is busy or the connection is lost; or serve shuts down while the stream waits for its next read or send |
 | `internal` | any other store read failure, a row that does not decode, or an event kind the server does not know |
 
 A stream whose send fails, at the 10-second deadline or during a blocked send at shutdown, ends with an error outside this table.
@@ -5324,7 +5324,7 @@ Errors are Connect codes. The message column gives the text of each error exactl
 | `unavailable` | `Sessions.ListHeadless` or `Sessions.WatchConversation` with the store file missing, the database busy, the file removed while it is read, or no store reader | `store unavailable` |
 | `unavailable` | `Sessions.WatchConversation` while serve shuts down | `serve is shutting down` |
 | `internal` | `Sessions.ListHeadless` with a read failure, or a row whose `changed` or `seen` is not unix seconds | `read headless sessions` |
-| `unavailable` | `Epics.List`, `Sessions.List` or `Sessions.ListHeadless` when the archive marks cannot be read because the store file is missing, the database is busy, or the file is removed while it is read | `store unavailable` |
+| `unavailable` | `Epics.List`, `Sessions.List` or `Sessions.ListHeadless` when the archive marks cannot be read because the location is missing, the database is busy or the connection is lost | `store unavailable` |
 | `internal` | `Epics.List`, `Sessions.List` or `Sessions.ListHeadless` when an archive mark cannot be read for any other reason | `read archive marks` |
 | `internal` | `Panes.List`, `Sessions.ListHeadless` or `Sessions.WatchConversation` when a put-off mark cannot be read for any other reason, and a `Panes` call that finds its pane through the pane list (`server.panesServer.livePane`) | `read put-off marks` |
 | `internal` | `Sessions.WatchConversation` with a read failure, or a stored value that does not decode | `read sessions` |

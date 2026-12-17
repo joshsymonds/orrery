@@ -3451,8 +3451,8 @@ func (h *sessionHost) phase(name string, phase func()) {
 	shutdownPhase(logger, name, phase)
 }
 
-// openStore opens the store at its resolved path and logs "store open" once the store is open and migrated. A store
-// that is busy when it opens, as Litestream holds it during a checkpoint, is tried again each storeOpenRetry, waiting on
+// openStore logs "store open" once the PostgreSQL connection and schema checks succeed. It retries a busy or
+// disconnected database every storeOpenRetry, waiting on
 // retryAfter (time.After when nil), until it opens or ctx ends; the wait is logged as "store unavailable, retrying open". When
 // the path does not resolve or the store cannot be opened for another reason, it logs the error and returns nil, so
 // orreryd serves hooks and notifications without the store. The store warns on logger of each call over 100 ms and

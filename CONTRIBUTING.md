@@ -18,7 +18,7 @@ The Go toolchain comes from a devenv shell. `devenv.nix` imports `devenv-base.ni
 devenv shell
 ```
 
-The shell provides the Go 1.27 toolchain, golangci-lint, buf, sqlc, goose, just, tmux, rsync, Python 3, the protoc plugins for Go and Connect, and the web tools (node, esbuild, typescript).
+The shell provides the Go 1.27 toolchain, golangci-lint, buf, sqlc, goose, just, tmux, rsync, PostgreSQL 18, Python 3 with psycopg, the protoc plugins for Go and Connect, and the web tools (node, esbuild, typescript).
 
 - Go's module and build caches live under `$HOME/.cache/orrery`, shared by every checkout on the machine. `GOFLAGS` carries `-trimpath`, so a package compiled in one checkout is reused by every other at the same source. Without it Go keys each compiled package by its checkout's directory, and each new worktree rebuilds the module. File paths in stack traces and test output are module paths, such as `github.com/joshsymonds/orrery/internal/store/store.go`.
 - cgo writes each package's source path into its generated files' `//line` directives, and `-trimpath` keeps that path out of the build cache's keys, so without help one checkout's cached output names another checkout's files. A cgo package therefore names `${SRCDIR}` in a `#cgo CFLAGS` line, which keys its output by its directory, and `just lint-cache-test` checks that every cgo package does.
@@ -52,6 +52,7 @@ The nixpkgs revision is written as a literal in both `devenv.yaml` and `flake.ni
 - `just proto-breaking` runs `buf breaking` against the newest tag that does not point at `HEAD`. It fails when no such tag exists, so a clone without tags needs `git fetch --tags`. CI fetches tags.
 - `just sqlc-diff` runs `sqlc diff`. It fails when `internal/store/sqlcgen` does not match `internal/store/queries.sql` and the migrations.
 - `just gen-diff` regenerates everything, then fails when the output differs from what is committed. See [Generated code](#generated-code).
+- `just postgres-test` checks the controller schema, generated queries, permissions and offline import. Run it as an unprivileged user. The [controller tests](internal/store/postgres/README.md) use private, disposable PostgreSQL clusters.
 - `just pin-check` fails when `devenv.lock` and `flake.lock` resolve nixpkgs to different revisions.
 - `just doc-cites` fails when `docs/` cites code by `file:line`, and when a Go symbol a doc cites, such as `store.Store.ParkEpic` or `cmd/orreryd.startSessions`, is no longer declared (`internal/doccites`). Cite the enclosing symbol instead, and cite what a renamed symbol became. A doc's history section, from its Freeze heading on, is not checked, since it names removed symbols on purpose. `check-changed` runs it when `docs/` or a Go file changed.
 - To measure session persistence during a proof burst, run `go test -tags measure,sqlite_preupdate_hook,libsqlite3 ./internal/store -run '^TestMeasureSessionPersistence$' -v -count=3` in the dev shell. It uses a disposable store with full durability, 252 large manifests, a cold index and 91 proof appends across two Changes. Compare the reported p99 times for storing client messages and engine prompts with 250 ms and 500 ms respectively. These measure the store only. Run on representative storage and check disk pressure before comparing results.

@@ -23,11 +23,16 @@ orrery is built as two binaries from this tree. `orrery` is the Claude Code hook
 and the command-line client, and `orrery node` is the host agent that runs on every
 machine that runs work, the controller's own included. The node binds the machine's
 daemon socket and its `notices.sock`, applies hook frames to tmux, and runs the
-machine's sessions, gates and work. `orreryd` is the controller: it keeps a SQLite
-store, routes notices, and binds only `sessions.sock`, apart from the loopback
+machine's sessions, gates and work. The controller, `orreryd`, stores its state in
+PostgreSQL 18, routes notices and binds only `sessions.sock`, apart from the loopback
 listener that `--metrics-listen` adds. `orrery serve` reads the store and forwards
 control calls to `orreryd`, and the web page and the Android app reach it over
 Connect.
+
+The controller connects over a private local Unix socket. Provision the database
+before starting sessions. The [cutover guide](internal/store/postgres/README.md)
+covers staging, verifying and installing an existing controller's data.
+The independent request ledger stays in SQLite.
 
 ```mermaid
 flowchart LR
@@ -40,7 +45,7 @@ flowchart LR
   holder["orrery holder per session, on its host"]
   child["claude stream-json process"]
   sess["orreryd sessions.sock services"]
-  store[("SQLite store orrery.db")]
+  store[("PostgreSQL 18 on the controller")]
   router["notice router"]
   desk["desk stream notices.sock on each machine"]
   pushes["Web Push publisher"]
