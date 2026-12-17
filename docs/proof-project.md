@@ -415,3 +415,49 @@ checks the bytes again before returning the result, the host checks the
 sealed manifest, and applicability repeats discovery. A changed peer or
 vector invalidates the combined result. Independent stages keep their own
 manifests.
+
+## Using one run for a project check and proof
+
+A reviewed composition binding can name the project command implemented by
+a required phase. For example, this is the shape of a sync binding for
+a project with one phase.
+
+```toml
+[[bindings]]
+stage = "take_main"
+scope = { required = true, phases = ["suite"] }
+checks = [{ name="verify", phase="suite", argv=["./ci/test"], limit=120 }]
+```
+
+This mapping is a project commitment. Review the complete list of commands,
+side effects and evidence when changing either entry point. Orrery checks
+the gate definition at the pinned base. The named gate must use the default
+pool, with matching arguments and deadline and no additional conditions.
+Every obligation in that phase must require evidence before release. The
+composition report lists the check and each decision. A missing result,
+exclusion or failed assertion cannot satisfy the check.
+
+Deploy parser support before adding a binding. Keep the literal integration
+check where reviewers use its timing and budget output. The inventory
+test compares the dependencies of `just check` with the required obligations.
+`check_changed` still has its own comparison base. Explicit contract
+commands, unbound gates, outstanding literal attempts and earlier policy
+pins keep their execution paths.
+
+A project reporter may add a measurement digest before its receiver digest
+when the receiver identity has no effect on execution. Changing selection,
+command, toolchain, candidate, comparison base or environment must change
+the physical identity. A fresh sample or unresolved input prevents reuse.
+A peer in the same agreement and stage can wait for a matching run. The
+producer owns admission and cancellation. Each consumer checks access,
+reads retained evidence and makes its own applicability and review decisions.
+Concurrent notifications are local to a coordinator. After restart the
+ledger supplies settled evidence. The receiver records its choice and producer in its selection request.
+A live matching reservation survives a restart. The receiver can wait for
+the original owner to recover it or request an independent Warden admission.
+Only the reviewed whole Go suite offers this option in this project.
+
+The whole Go suite preserves the original report when a measured coverage
+floor fails or the independent budget record is missing. A failed floor
+cannot earn a passing assertion. A missing record remains due. Incomplete
+common evidence prevents this separation.

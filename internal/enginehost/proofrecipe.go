@@ -31,6 +31,7 @@ const (
 // ProjectRecipes is constructed by trusted preparation for a receiving stage.
 type ProjectRecipes struct {
 	inventory    discoveryResults
+	Discovery    *RecipeDiscovery
 	Hosts        hostexec.Hosts
 	Stage        proof.StageKey
 	Pin          proof.Pin
@@ -236,6 +237,16 @@ type discoveryResults map[[32]byte]*v1.ProofRecord_Manifest
 
 func (exchange *projectExchange) inspect(ctx context.Context) (*v1.ProofRecord_Manifest, error) {
 	cache := exchange.project.inventory
+	if cache == nil && exchange.project.Discovery != nil && len(exchange.req.Manifest.RequestedOverlays) == 0 &&
+		len(exchange.req.Claims) == 0 {
+		key, err := json.Marshal([]any{exchange.project.Stage.Key(), exchange.req})
+		if err != nil {
+			return nil, fmt.Errorf("encode discovery: %w", err)
+		}
+		// The first caller may leave while another still needs the probe.
+		private := *exchange
+		return exchange.project.Discovery.resolve(ctx, string(key), private.measure)
+	}
 	if cache == nil || len(exchange.req.Manifest.RequestedOverlays) > 0 {
 		return exchange.measure(ctx)
 	}
@@ -521,7 +532,10 @@ func (project *ProjectRecipes) Check(
 	work proof.RunWork,
 ) (ProofCheck, error) {
 	src := work.Source
-	actual, exchange, err := project.discover(ctx, auth, src.Inputs.InputRequest)
+	// Launch always performs its own live discovery and keeps its private wire response.
+	launch := *project
+	launch.inventory, launch.Discovery = nil, nil
+	actual, exchange, err := launch.discover(ctx, auth, src.Inputs.InputRequest)
 	if err != nil {
 		return ProofCheck{}, err
 	}
@@ -583,21 +597,15 @@ func (check *physicalCheck) projectPrefix(ctx context.Context) error {
 func (check *physicalCheck) projectObservation(ctx context.Context, obs *v1.ProofRecord_Observation) error {
 	exchange := check.spec.exchange
 	var report *v1.ProofRecord_Observation
+	var independent bool
 	artifact, err := check.capture.keepProjectFile(ctx, check.exchangeDir, "result", nil, func(reader io.Reader) error {
 		result, decodeErr := exchange.decode(reader)
 		if decodeErr != nil {
 			return decodeErr
 		}
 		report = result.Observation
-		if !proto.Equal(result.Manifest, exchange.req.Manifest) ||
-			!reflect.DeepEqual(result.Expected, exchange.req.Expected) ||
-			report.GetAttemptId() != obs.AttemptId ||
-			report.GetManifestId() != exchange.req.Manifest.Digest ||
-			report.GetCoverage().GetKind() != exchange.req.Phase ||
-			report.Coverage.Basis != exchange.req.Base {
-			return proof.ErrIntegrity
-		}
-		return exchange.verifyReport(report)
+		independent = result.MemberResults
+		return exchange.validateResult(result, obs.AttemptId)
 	})
 	if err != nil {
 		return err
@@ -606,6 +614,12 @@ func (check *physicalCheck) projectObservation(ctx context.Context, obs *v1.Proo
 		return keepErr
 	}
 	exchange.bindMembers(report, obs, check.saved.Current.Run)
+	if independent && len(exchange.req.Claims) == 0 && isolatedMembers(report, obs) {
+		// The original mixed report is retained byte for byte. The outer
+		// observation describes transport integrity, not assertion success.
+		obs.Coverage.Kind = proof.MemberReport
+		return nil
+	}
 	// A failed pre-fix command is a measured negative observation. Retain
 	// its exact state and linked inner exit separately from transport integrity.
 	if exchange.measuredFailure(report) {
@@ -992,4 +1006,57 @@ func (inv *RecipeInventory) DiscoverStage(
 		project.inventory = prev.inventory
 	}
 	return project.DiscoverStage(ctx, a, key, in)
+}
+
+// Only exact member gaps in a reviewed report may be isolated. A missing,
+// truncated or ambiguous common input must still block every dependent.
+func isolatedMembers(report, obs *v1.ProofRecord_Observation) bool {
+	if report.Integrity != proofMixed || report.Truncated || report.GetTimedOut() || report.GetExitCode() != 1 ||
+		obs.Truncated || len(obs.Coverage.Gaps) > 0 || len(obs.Members) == 0 {
+		return false
+	}
+	var gaps []string
+	for _, member := range obs.Members {
+		covered := slices.Contains(obs.Coverage.Members, member.Name)
+		if !validMember(member, covered) {
+			return false
+		}
+		if member.State != proofIntact {
+			gaps = append(gaps, member.Name+": "+member.Reason)
+		}
+	}
+	return len(gaps) > 0 && slices.Equal(gaps, report.Coverage.Gaps) &&
+		!slices.ContainsFunc(
+			obs.Outputs,
+			func(o *v1.ProofRecord_Output) bool { return o.GetIntegrity() != proofIntact },
+		)
+}
+
+func (exchange *projectExchange) validateResult(result proof.RecipeResult, id string) error {
+	report := result.Observation
+	if !proto.Equal(result.Manifest, exchange.req.Manifest) ||
+		!reflect.DeepEqual(result.Expected, exchange.req.Expected) ||
+		report.GetAttemptId() != id ||
+		report.GetManifestId() != exchange.req.Manifest.Digest ||
+		report.GetCoverage().GetKind() != exchange.req.Phase ||
+		report.Coverage.Basis != exchange.req.Base {
+		return proof.ErrIntegrity
+	}
+	return exchange.verifyReport(report)
+}
+
+func validMember(member *v1.ProofRecord_Member, covered bool) bool {
+	switch member.State {
+	case proofIntact, v1.ProofRecord_OUTCOME_FAILED:
+		if !covered || member.Witness == "" || len(member.Outputs) == 0 {
+			return false
+		}
+	case proofMissing:
+		if covered {
+			return false
+		}
+	default:
+		return false
+	}
+	return true
 }

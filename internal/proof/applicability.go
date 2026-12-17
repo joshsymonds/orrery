@@ -186,7 +186,7 @@ func (e ApplicationEvidence) Gaps() []string {
 			continue
 		}
 		count++
-		if member.State != verified && (!e.NegativeControl || member.State != v1.ProofRecord_OUTCOME_FAILED) ||
+		if !e.measured(member, obs) ||
 			member.Witness != witness.Witness ||
 			!hasOutput(member.Outputs, witness.Artifact) {
 			gaps = append(gaps, "unverified witness "+witness.Witness)
@@ -312,4 +312,10 @@ func overlayGaps(gaps []string, manifest *v1.ProofRecord_Manifest) []string {
 		gaps = append(gaps, "requested overlay differs from actual")
 	}
 	return gaps
+}
+
+func (e ApplicationEvidence) measured(m *v1.ProofRecord_Member, obs *v1.ProofRecord_Observation) bool {
+	return m.State == verified ||
+		m.State == v1.ProofRecord_OUTCOME_FAILED &&
+			(e.NegativeControl || e.OwnExecution && obs.Coverage.GetKind() == MemberReport)
 }

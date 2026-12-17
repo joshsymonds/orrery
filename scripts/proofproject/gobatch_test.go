@@ -494,3 +494,22 @@ func testRequiredSelectedScope(t *testing.T) {
 		}
 	}
 }
+
+func TestWholeMemberEvidence(t *testing.T) {
+	fx := newBatchFixture(t, goWhole, "whole-race", floorID, "whole-budget")
+	fx.total = "total: (statements) 79.0%\n"
+	fx.emptyBudget = true
+	result, err := goBatch(t.Context(), fx.req, fx.recipe, fx.execute, nil)
+	if err != nil || !result.MemberResults {
+		t.Fatalf("unreported independent members: %v %+v", err, result.Observation)
+	}
+	obs := result.Observation
+	wantGo(t, obs, "whole-race", goOK)
+	wantGo(t, obs, floorID, goFailed)
+	if !slices.Contains(obs.Coverage.Members, floorID) {
+		t.Error("lost measured failing floor")
+	}
+	if slices.Contains(obs.Coverage.Members, "whole-budget") {
+		t.Error("missing budget received credit")
+	}
+}

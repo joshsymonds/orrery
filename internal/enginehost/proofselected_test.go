@@ -1,11 +1,14 @@
 package enginehost
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/BurntSushi/toml"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -14,7 +17,8 @@ import (
 
 // The only package in this fixture is small. The fixture's justfile has
 // inert reapers. The selected runner, deadline wrapper and budget are real.
-func TestSelectedMeasuredRecipe(t *testing.T) {
+func measuredRecipe(t *testing.T, whole bool) (ProjectRecipes, proof.InputRequest, proof.RunAuthority) {
+	t.Helper()
 	project, req := reducedProject(t)
 	scope := req.Receiver.Scope
 	repo := scope.Repository
@@ -23,8 +27,9 @@ func TestSelectedMeasuredRecipe(t *testing.T) {
 		"go.mod":                    "module github.com/joshsymonds/orrery\n\ngo 1.27\n",
 	}
 	fixture := `package small
-import ("testing";"os";"path/filepath")
+import ("testing";"os";"path/filepath";"fmt")
 func TestPresent(t *testing.T){
+ if err:=os.MkdirAll(filepath.Join(os.Getenv("TMUX_TMPDIR"),fmt.Sprintf("tmux-%d",os.Getuid())),0700);err!=nil{t.Fatal(err)}
  if os.TempDir()=="/tmp" {t.Fatal("shared scratch")}
  if err:=os.WriteFile(filepath.Join(t.ArtifactDir(),"note"),[]byte("evidence"),0600);err!=nil{t.Fatal(err)}
  f,err:=os.OpenFile(os.Getenv("FIXTURE_RUNS"),os.O_CREATE|os.O_APPEND|os.O_WRONLY,0600)
@@ -46,7 +51,44 @@ func TestPresent(t *testing.T){
 	}
 	scope.Base = stepGitTestCommit(t, repo, files)
 	req.Requested.Coverage.Basis = scope.Base
-	scope.Candidate = stepGitTestCommit(t, repo, map[string]string{"small/a_test.go": fixture})
+	candidate := map[string]string{"small/a_test.go": fixture}
+	if whole {
+		// This disposable module has no Orrery integration packages. Review a
+		// catalog containing only its actual whole suite, before taking the diff.
+		decl := project.Pin.Effective
+		decl.Recipes = decl.Recipes[:1]
+		decl.Obligations = slices.DeleteFunc(
+			slices.Clone(decl.Obligations),
+			func(o proof.Obligation) bool { return o.Recipe != decl.Recipes[0].ID },
+		)
+		var catalog bytes.Buffer
+		if err := toml.NewEncoder(&catalog).Encode(decl); err != nil {
+			t.Fatal(err)
+		}
+		base := stepGitTestCommit(t, repo, map[string]string{
+			proof.DeclarationPath: catalog.String(),
+			projectFileRel:        commandEnvProjectWith(`["/usr/bin/env", "PROJECT_RECIPE_ENV=reviewed"]`),
+		})
+		pin, err := proof.Resolve(
+			t.Context(),
+			proofReader{project.Hosts},
+			proof.ResolveRequest{Host: "origin", Repository: repo, Base: base, Authority: "review"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		project.Pin = *pin
+		req.Requested.DeclarationSha256 = pin.SHA256
+		scope.Base, req.Requested.Coverage.Basis = base, base
+		candidate["small/a.go"] = "package small\nfunc missed() int{return 42}\n"
+		recipe := project.Pin.Effective.Recipes[0]
+		req.Requested.Recipe, req.Requested.Argv, req.Requested.Coverage.Kind = recipe.ID, recipe.Argv, "check"
+		project.Expected = nil
+		for _, id := range wholeMeasurements() {
+			project.Expected = append(project.Expected, proof.RecipeExpected{Member: id, Obligation: id, Witness: id})
+		}
+	}
+	scope.Candidate = stepGitTestCommit(t, repo, candidate)
 	auth := proof.RunAuthority{
 		Isolation: repo,
 		Access: proof.Access{
@@ -54,6 +96,12 @@ func TestPresent(t *testing.T){
 			Authorizer: &physicalFixture{},
 		},
 	}
+	return project, req, auth
+}
+
+func TestSelectedMeasuredRecipe(t *testing.T) {
+	project, req, auth := measuredRecipe(t, false)
+	scope := req.Receiver.Scope
 	resolved, err := project.Resolve(t.Context(), auth, req)
 	if err != nil {
 		t.Fatal(err)
@@ -76,6 +124,48 @@ func TestPresent(t *testing.T){
 }
 
 func checkSelectedMeasurement(t *testing.T, spec ProofCheck, scope *v1.ProofRecord_Scope, ids []string) {
+	t.Helper()
+	obs, check := executeMeasurement(t, spec, scope)
+	wantIntegrity := proofIntact
+	if slices.Contains(ids, "selected-race") {
+		wantIntegrity = proofMixed
+	}
+	if len(obs.Members) != len(ids) || obs.Truncated || obs.Integrity != wantIntegrity {
+		t.Fatalf("membership or truncation: %v", obs.Coverage.Gaps)
+	}
+	for _, id := range ids {
+		want := proofIntact
+		// The explicit race requires TestAbsent. Its siblings only require
+		// the measured package, which passed and produced real CPU lines.
+		if id == "selected-race" {
+			want = proofMissing
+		}
+		if !slices.ContainsFunc(
+			obs.Members,
+			func(m *v1.ProofRecord_Member) bool {
+				return m.Name == id && m.Witness == id && m.State == want && len(m.Outputs) > 0
+			},
+		) {
+			t.Fatalf("%s expected %v: %v, gaps %v", id, want, obs.Members, obs.Coverage.Gaps)
+		}
+	}
+	for _, a := range check.kept.Artifacts {
+		if filepath.Base(a.Path) == "selected-race.jsonl" {
+			raw, readErr := check.capture.blobs.read(a.Blob)
+			if readErr != nil || !strings.Contains(string(raw), `"Action":"artifacts"`) {
+				t.Fatalf("artifact event missing: %v", readErr)
+			}
+			return
+		}
+	}
+	t.Fatal("race JSONL missing from capture")
+}
+
+func executeMeasurement(
+	t *testing.T,
+	spec ProofCheck,
+	scope *v1.ProofRecord_Scope,
+) (*v1.ProofRecord_Observation, *physicalCheck) {
 	t.Helper()
 	ctx := t.Context()
 	host := hostexec.NewLocal()
@@ -110,37 +200,55 @@ func checkSelectedMeasurement(t *testing.T, spec ProofCheck, scope *v1.ProofReco
 	if data, readErr := os.ReadFile(count); readErr != nil || string(data) != "run" {
 		t.Fatalf("race calls %q: %v, gaps %v", data, readErr, obs.Coverage.Gaps)
 	}
-	wantIntegrity := proofIntact
-	if slices.Contains(ids, "selected-race") {
-		wantIntegrity = proofMixed
+	return obs, &check
+}
+func wholeMeasurements() []string {
+	return []string{"whole-race", "whole-sockets", "whole-budget", "coverage-profile", "coverage-floor"}
+}
+
+// Count starts inside the test binary. The unused function keeps the
+// measured floor red while the race and its other reports are intact.
+func TestWholeMeasuredRecipe(t *testing.T) {
+	project, req, auth := measuredRecipe(t, true)
+	ctx := t.Context()
+	resolved, err := project.Resolve(ctx, auth, req)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(obs.Members) != len(ids) || obs.Truncated || obs.Integrity != wantIntegrity {
-		t.Fatalf("membership or truncation: %v", obs.Coverage.Gaps)
+	work := proof.RunWork{
+		Fence:         proof.Fence{WorkID: t.Name(), Generation: 1},
+		WardenRequest: "run",
+		Source: proof.MemberSet{
+			Inputs:    resolved,
+			Execution: &v1.ProofRecord_Execution{Members: wholeMeasurements()},
+		},
 	}
-	for _, id := range ids {
+	spec, err := project.Check(ctx, auth, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obs, check := executeMeasurement(t, spec, req.Receiver.Scope)
+	for _, id := range wholeMeasurements() {
 		want := proofIntact
-		// The explicit race requires TestAbsent. Its siblings only require
-		// the measured package, which passed and produced real CPU lines.
-		if id == "selected-race" {
-			want = proofMissing
+		if id == "coverage-floor" {
+			want = v1.ProofRecord_OUTCOME_FAILED
 		}
-		if !slices.ContainsFunc(
-			obs.Members,
-			func(m *v1.ProofRecord_Member) bool {
-				return m.Name == id && m.Witness == id && m.State == want && len(m.Outputs) > 0
-			},
-		) {
-			t.Fatalf("%s expected %v: %v, gaps %v", id, want, obs.Members, obs.Coverage.Gaps)
+		if !slices.ContainsFunc(obs.Members, func(m *v1.ProofRecord_Member) bool {
+			return m.Name == id && m.State == want && m.Witness == id && len(m.Outputs) > 0
+		}) {
+			t.Errorf("%s missing %v", id, want)
 		}
 	}
-	for _, a := range check.kept.Artifacts {
-		if filepath.Base(a.Path) == "selected-race.jsonl" {
-			raw, readErr := check.capture.blobs.read(a.Blob)
-			if readErr != nil || !strings.Contains(string(raw), `"Action":"artifacts"`) {
-				t.Fatalf("artifact event missing: %v", readErr)
-			}
-			return
+	if obs.Coverage.Kind != proof.MemberReport || len(obs.Coverage.Gaps) > 0 || obs.Truncated {
+		t.Errorf("coverage %v manifest gaps %v", obs.Coverage, resolved.Actual.Coverage.Gaps)
+	}
+	for _, name := range []string{"whole-race.jsonl", "coverage.out"} {
+		found := false
+		for _, a := range check.kept.Artifacts {
+			found = found || filepath.Base(a.Path) == name
+		}
+		if !found {
+			t.Errorf("missing %s", name)
 		}
 	}
-	t.Fatal("race JSONL missing from capture")
 }

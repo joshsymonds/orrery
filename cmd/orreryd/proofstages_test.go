@@ -49,6 +49,14 @@ func productionFixtureWithPolicy(
 	policyText string,
 ) (*productionStages, *proof.Pin, *proof.StagePin, proof.StagePolicy) {
 	t.Helper()
+	return productionFixtureFiles(t, policyText, "")
+}
+
+func productionFixtureFiles(
+	t *testing.T,
+	policyText, decl string,
+) (*productionStages, *proof.Pin, *proof.StagePin, proof.StagePolicy) {
+	t.Helper()
 	st, getenv := openLimitStore(t)
 	writeRoutingFile(
 		t,
@@ -76,6 +84,9 @@ func productionFixtureWithPolicy(
 		data, err := os.ReadFile(filepath.Join("../..", path))
 		if err != nil {
 			t.Fatal(err)
+		}
+		if path == proof.DeclarationPath && decl != "" {
+			data = []byte(decl)
 		}
 		if path == proof.StagePolicyPath && policyText != "" {
 			data = []byte(policyText)

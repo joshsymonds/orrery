@@ -110,7 +110,7 @@ func (TakeMain) Decide(node Node, rows Rows) Action {
 	case run.Revision == "":
 		return resolve(run, rows)
 	}
-	gate, act, settled := doneGates(run, rows, Verification{})
+	gate, act, settled := doneGates(run, rows, Verification{}, kindTakeMain)
 	if !settled {
 		return pausable(act, rows)
 	}

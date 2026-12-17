@@ -58,6 +58,10 @@ func replayCheckoutWithDeclaration(t *testing.T, e coverageEdit, control, declar
 		write(file, `{"nodes":{"nixpkgs":{"locked":{"rev":"local"}}}}`+"\n")
 	}
 	write("docs/architecture.md", "See base.Value\n")
+	// Broad runs of the current catalog also execute the real guide reader.
+	// Keep the historical change list and inventory untouched.
+	write("CONTRIBUTING.md", "orrery plan trace, proof_get, Proofs.Get\n")
+	write("internal/integration/proof_guide_test.go", replayRead(t, "proof_guide_test.go"))
 	write(".orrery/project.toml", "kinds = [\"push-main\",\"tag\",\"command\",\"command\",\"command\"]\n")
 	release := "internal/enginehost/TestOrreryReleaseStepsProjectFileAccepted_test.go"
 	write(release, `package enginehost

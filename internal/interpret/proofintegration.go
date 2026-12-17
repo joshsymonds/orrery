@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -52,6 +53,11 @@ func (r *Runner) compositionProof(
 	bindings := slices.DeleteFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Stage != target.stage })
 	if len(bindings) == 0 {
 		return report, nil
+	}
+	for _, binding := range bindings {
+		if gateErr := r.checkCompositionGates(ctx, epic, binding); gateErr != nil {
+			return report, gateErr
+		}
 	}
 	spec, err := r.compositionSpec(ctx, epic, act, target)
 	if err != nil {
@@ -282,6 +288,10 @@ func (r *Runner) inspectComposition(
 			bound.Fresh, bound.FreshnessID = true, key.Key()
 		}
 		prepared, prepareErr := r.proofStages.PrepareStage(ctx, bound, spec, binding)
+		if errors.Is(prepareErr, proof.ErrCheckRunning) {
+			report.waiting = true
+			continue
+		}
 		if prepareErr != nil {
 			return report, fmt.Errorf("prepare %s proof: %w", binding.Stage, prepareErr)
 		}
@@ -310,6 +320,9 @@ func (report *compositionReport) addStage(
 		}
 	}
 	report.text += "\nProof " + key.Stage + " " + key.Key()
+	for _, check := range binding.Checks {
+		report.text += "\nProject check " + check.Name + " via required phase " + check.Phase
+	}
 	matched := false
 	for _, ob := range obs {
 		if !slices.ContainsFunc(
@@ -324,6 +337,15 @@ func (report *compositionReport) addStage(
 		delete(latest, ob.ID)
 		if ob.Scope.AfterRelease {
 			report.text += "\n" + ob.ID + " due after release"
+			continue
+		}
+		if progress.Disposition == proof.Inapplicable &&
+			slices.ContainsFunc(
+				binding.Checks,
+				func(c proof.BoundCheck) bool { return slices.Contains(ob.Scope.Phases, c.Phase) },
+			) {
+			report.failed = true
+			report.text += "\n" + ob.ID + " cannot exclude a required project check"
 			continue
 		}
 		report.addProgress(ob.ID, progress, binding.Scope, ob.Scope)
@@ -375,4 +397,29 @@ func (report *compositionReport) addProgress(id string, progress proof.StageProg
 			progress.RevalidationID,
 		),
 	)
+}
+
+// Recheck the binding against the actual gate at the pinned base before
+// accepting a phase in its place. No resource policy is silently discarded.
+func (r *Runner) checkCompositionGates(ctx context.Context, epic store.ChangeRow, binding proof.StageBinding) error {
+	if len(binding.Checks) == 0 {
+		return nil
+	}
+	if _, err := epic.ProofStages.Policy(epic.ProofPin); err != nil {
+		return fmt.Errorf("composition check policy: %w", err)
+	}
+	host, err := r.hostOf(epic)
+	if err != nil {
+		return err
+	}
+	if gateErr := enginehost.ValidateProjectChecks(
+		ctx,
+		host,
+		epic.Repository,
+		epic.ProofPin.Base,
+		binding.Checks,
+	); gateErr != nil {
+		return fmt.Errorf("composition gates: %w", gateErr)
+	}
+	return nil
 }

@@ -110,7 +110,12 @@ func goBatch(
 		return result, fmt.Errorf("create CPU record: %w", err)
 	}
 	b.run(ctx, recipe, scope)
-	return Result{Manifest: req.Manifest, Expected: req.Expected, Observation: obs}, nil
+	return Result{
+		Manifest:      req.Manifest,
+		Expected:      req.Expected,
+		Observation:   obs,
+		MemberResults: b.independentResults(),
+	}, nil
 }
 
 func (b *goRun) add(id string, state v1.ProofRecord_Outcome, reason string, start int) {
@@ -453,4 +458,31 @@ func (b *goRun) race(ctx context.Context, expected Expected) {
 	if b.whole {
 		b.coverage(ctx, state == goOK)
 	}
+}
+
+// Only the reporter knows which prerequisites are shared. An incomplete
+// suite, failed cleanup or unassigned gap invalidates this decomposition.
+func (b *goRun) independentResults() bool {
+	if !b.whole || b.obs.Integrity != goMixed || b.obs.Truncated || len(b.req.Manifest.Coverage.GetGaps()) != 0 {
+		return false
+	}
+	var race bool
+	for _, part := range b.obs.Members {
+		if part.Name == "whole-race" {
+			race = part.State == goOK
+		}
+		if part.State == goOK {
+			continue
+		}
+		if !b.wants(part.Name) {
+			return false
+		}
+		if part.State == goFailed && (part.Name != floorID || !slices.Contains(b.obs.Coverage.Members, floorID)) {
+			return false
+		}
+		if part.State != goFailed && part.State != goMissing {
+			return false
+		}
+	}
+	return race
 }

@@ -633,6 +633,9 @@ func (g *proofGraph) application(
 }
 
 func (g *proofGraph) verdicts(req *v1.ProofRecord_Review, pair *v1.ProofRecord_Verdicts, actor string) error {
+	if err := g.checkReportedMembers(req, pair); err != nil {
+		return err
+	}
 	for _, verdict := range []*v1.ProofRecord_Verdict{pair.Execution, pair.Assertion} {
 		if verdict == nil || !validOutcome(verdict.Outcome) || verdict.Reason == "" || verdict.Actor != actor {
 			return proof.ErrInvalid
@@ -728,6 +731,26 @@ func matchExpectation(exp *v1.ProofRecord_Expectation, witness proof.Witness) er
 	if exp.Witness != witness.ID || exp.Member != witness.Member || exp.Artifact != witness.Artifact ||
 		exp.Assertion != witness.Assertion {
 		return proof.ErrInvalid
+	}
+	return nil
+}
+
+func (g *proofGraph) checkReportedMembers(req *v1.ProofRecord_Review, pair *v1.ProofRecord_Verdicts) error {
+	if pair.Assertion.GetOutcome() == v1.ProofRecord_OUTCOME_SUCCEEDED {
+		for _, id := range req.ObservationIds {
+			obs := g.nodes[id].GetObservation()
+			if obs.GetCoverage().GetKind() != proof.MemberReport {
+				continue
+			}
+			for _, exp := range req.ExpectationIds {
+				name := g.nodes[exp].GetExpectation().GetMember()
+				if !slices.ContainsFunc(obs.Members, func(m *v1.ProofRecord_Member) bool {
+					return m.Name == name && m.State == v1.ProofRecord_OUTCOME_SUCCEEDED
+				}) {
+					return proof.ErrForbidden
+				}
+			}
+		}
 	}
 	return nil
 }

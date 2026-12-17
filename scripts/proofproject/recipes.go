@@ -107,7 +107,7 @@ func (s *step) execute(ctx context.Context) {
 		s.run(ctx, "scripts/check-doc-cites.sh")
 	case "alert-check":
 		s.run(ctx, "promtool", "test", "rules", "observability/orrery-rules.test.yml")
-	case "gate-remote-test",
+	case "web-proof-test", "gate-remote-test",
 		"lint-test",
 		"role-parity-test",
 		"box-cache-test",

@@ -635,7 +635,7 @@ func (r *Runner) advanceTakeMain(ctx context.Context, epic store.ChangeRow, act 
 	}
 	merge := act.Run.Revision
 	report, err := r.takeMainProof(ctx, now, act, result.Base)
-	if err != nil || report.waiting {
+	if err != nil || report.waiting && !report.failed {
 		return err
 	}
 	act.Output += report.text

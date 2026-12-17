@@ -3,7 +3,11 @@ package enginehost
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/gates"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -91,6 +95,18 @@ func (s *epicService) resolveStages(ctx context.Context, row store.ChangeRow) (*
 	if err != nil {
 		return nil, fmt.Errorf("policy: %w", err)
 	}
+	for _, binding := range policy.Bindings {
+		if len(binding.Checks) == 0 {
+			continue
+		}
+		host, hostErr := resolveHost(s.hosts, row.Host)
+		if hostErr != nil {
+			return nil, hostErr
+		}
+		if gateErr := ValidateProjectChecks(ctx, host, row.Repository, row.Base, binding.Checks); gateErr != nil {
+			return nil, gateErr
+		}
+	}
 	if s.stages == nil {
 		return nil, proof.ErrUnavailable
 	}
@@ -110,4 +126,36 @@ func ReadStagePolicy(ctx context.Context, hosts hostexec.Hosts, pin *proof.Pin) 
 		proof.StagePolicyPath,
 	)
 	return data, found, err
+}
+
+// ValidateProjectChecks verifies the command, deadline and resource policy
+// at the reviewed Git revision before accepting its phase as the gate.
+func ValidateProjectChecks(
+	ctx context.Context,
+	host hostexec.Host,
+	repo, base string,
+	checks []proof.BoundCheck,
+) error {
+	for _, check := range checks {
+		resolved, resolveErr := gates.ResolveAtBase(ctx, host, check.Name, nil, repo, base)
+		if resolveErr != nil {
+			return fmt.Errorf("composition check %s: %w", check.Name, resolveErr)
+		}
+		if !implementsCheck(resolved.Gate, check) {
+			return fmt.Errorf(
+				"%w: reviewed phase %s no longer implements project check %s",
+				proof.ErrStale,
+				check.Phase,
+				check.Name,
+			)
+		}
+	}
+	return nil
+}
+
+func implementsCheck(g gates.Gate, c proof.BoundCheck) bool {
+	return g.Name == c.Name && g.Agent == "" && len(g.Assertions) == 0 && !g.Always && slices.Equal(g.Argv, c.Argv) &&
+		int64(
+			g.Limit/time.Second,
+		) == c.Limit && g.Starting == (gates.Requirement{}) && slices.Equal(g.Needs, []gates.Need{{Pool: gates.DefaultPool, Count: 1}})
 }

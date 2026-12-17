@@ -426,8 +426,21 @@ func WitnessIdentity(key StageKey, rows []StageProgress) string {
 
 // ReusableCheck limits completed evidence to ordinary gate observations.
 // A required check still needs its own current applicability and review.
-func ReusableCheck(ob *v1.ProofRecord_Obligation) bool {
+func ReusableCheck(ob *v1.ProofRecord_Obligation, checks ...BoundCheck) bool {
 	phase := ob.GetConsumer().GetPhase()
-	return (phase == "check" || phase == "check-changed") && !ob.Fresh && !ob.Always && !ob.AfterRelease &&
+	// Legacy sibling reuse predates the project mapping.
+	mapped := slices.ContainsFunc(checks, func(c BoundCheck) bool { return c.Phase == phase })
+	return (mapped || phase == "check" || phase == "check-changed") && !ob.Fresh && !ob.Always && !ob.AfterRelease &&
 		ob.Claim == ""
 }
+
+// CheckProducer is a hint for a verifier. It grants no access to outputs,
+// admission, recovery or cancellation of the producer's attempt.
+type CheckProducer struct {
+	Stage, State string
+	Since        int64
+	Run          Fence
+}
+
+// ErrCheckRunning leaves a composition unresolved while its original owner recovers.
+const ErrCheckRunning ProtocolError = "matching project check is recovering"

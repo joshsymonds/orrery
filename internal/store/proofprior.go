@@ -15,7 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
-// StagePriors offers observations only from settled siblings of this activation.
+// StagePriors offers settled sibling observations and authorized project checks.
 // The caller's progress snapshot is a lookup hint. Read all candidates under
 // one authorized snapshot and never use a prior verdict as the new verdict.
 func (s *Store) StagePriors(
@@ -23,6 +23,7 @@ func (s *Store) StagePriors(
 	auth proof.RunAuthority,
 	inputs map[string]proof.ResolvedInputs,
 	rows []proof.StageProgress,
+	waiting map[string]proof.CheckProducer,
 ) (map[string][]proof.RecordedObservation, error) {
 	key := auth.Access.Stage
 	var scope *proofScope
@@ -34,7 +35,13 @@ func (s *Store) StagePriors(
 			candidates = append(candidates, row)
 		}
 	}
-	if len(candidates) == 0 {
+	if key.Stage == "integrate" || key.Stage == "take_main" {
+		for _, in := range inputs {
+			scope = in.Receiver.Scope
+			break
+		}
+	}
+	if scope == nil {
 		return map[string][]proof.RecordedObservation{}, nil
 	}
 	out := make(map[string][]proof.RecordedObservation)
@@ -52,7 +59,7 @@ func (s *Store) StagePriors(
 					out[row.Obligation] = append(out[row.Obligation], prior)
 				}
 			}
-			return nil
+			return g.completedChecks(ctx, auth, inputs, out, waiting)
 		},
 	)
 	return out, err
@@ -192,6 +199,13 @@ func successfulPrior(pair *v1.ProofRecord_Verdicts) bool {
 func (g *proofGraph) compatibleSource(source *proofGraph, chain proof.ApplicationEvidence) bool {
 	if source == g || source.owner == nil {
 		return true
+	}
+	if source.in.Scope.Change != g.in.Scope.Change {
+		measurement := proof.Measurement(chain.Source.Manifest.GetManifest())
+		return measurement != nil &&
+			bytes.Equal(measurement, proof.Measurement(chain.Receiver.Manifest.GetManifest())) &&
+			proof.ReusableCheck(chain.Receiver.Obligation.GetObligation(), g.owner.binding.Checks...) &&
+			proof.ReusableCheck(chain.Source.Obligation.GetObligation(), source.owner.binding.Checks...)
 	}
 	return proof.ReusableCheck(chain.Receiver.Obligation.GetObligation()) &&
 		proof.ReusableCheck(chain.Source.Obligation.GetObligation()) &&

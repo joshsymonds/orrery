@@ -94,6 +94,7 @@ has() { printf '%s\n' "$changed" | grep -qE "$1"; }
 # files, and an extended regex of the changed paths that run them. A scan runs when such a path changed and its package
 # is not selected, since a selected package runs every test it has.
 scans='
+./internal/integration ^TestProofTraceGuide$ ^CONTRIBUTING\.md$
 ./internal/hostexec ^TestHostSeam$ \.go$
 ./internal/engine ^TestEngineHoldsNoPrivateDetail$ ^internal/engine/
 ./internal/guard ^TestKotlinTestsReadAndroidSuite$ ^android/app/src/test/
@@ -288,13 +289,14 @@ fi
 if has '^docs/' || has '\.go$'; then just doc-cites; fi
 if has '^internal/store/.*\.sql$' || has '^sqlc\.yaml$'; then just sqlc-diff; fi
 if has '^proto/'; then just proto-lint proto-breaking gen-diff; fi
-if printf '%s\n' "$changed" | grep -E '^(web/|android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/)' | grep -vqE '^web/build/'; then just web-check web-page; fi
+if printf '%s\n' "$changed" | grep -E '^(scripts/(build-web|ensure-web-modules|gen-stories)\.sh$|web/|android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/)' | grep -vqE '^web/build/'; then just web-check web-page; fi
 if has '^observability/'; then just alert-check; fi
 if has '^scripts/gate-remote(-test)?\.sh$'; then just gate-remote-test; fi
 if has '^scripts/lint(-test)?\.sh$'; then just lint-test; fi
 if has '^(scripts/role-parity(-test)?\.sh|internal/store/schema\.sql)$'; then just role-parity-test; fi
 if has '^scripts/box-cache(-test)?\.sh$'; then just box-cache-test; fi
 if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix|scripts/box-cache\.sh|internal/store/sqlitestats\.go)$'; then just lint-cache-test; fi
+if has '^scripts/(build-web|ensure-web-modules|gen-stories|web-proof-test)\.sh$'; then scripts/web-proof-test.sh; fi
 if has '^scripts/test-deadline(-test)?\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi
 if has '^scripts/(check-changed(-test)?|go-test-report)\.sh$'; then bash scripts/check-changed-test.sh; fi

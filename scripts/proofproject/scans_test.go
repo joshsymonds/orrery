@@ -241,8 +241,17 @@ func TestScanDiagnosticScope(t *testing.T) {
 			f.req.Manifest.Coverage.Members = f.req.Manifest.Coverage.Members[4:]
 		}},
 		{"duplicate member", func(f *scanFixture) { f.applicable[1] = f.applicable[0]; f.req.Manifest.Coverage.Members[1] = hostScan }},
-		{"duplicate selector", func(f *scanFixture) { f.recipe.Members = append(f.recipe.Members, f.recipe.Members[0]) }},
-		{"reader missing", func(f *scanFixture) { f.recipe.Members = f.recipe.Members[1:] }},
+		{"duplicate selector", func(f *scanFixture) {
+			for _, member := range f.recipe.Members {
+				if member.ID == hostScan {
+					f.recipe.Members = append(f.recipe.Members, member)
+					return
+				}
+			}
+		}},
+		{"reader missing", func(f *scanFixture) {
+			f.recipe.Members = slices.DeleteFunc(f.recipe.Members, func(m proof.Member) bool { return m.ID == hostScan })
+		}},
 		{"missing pattern", func(f *scanFixture) { f.applicable[1].Tests = nil }},
 		{"different package", func(f *scanFixture) { f.applicable[0].Packages = []string{allGo} }},
 		{"different witness", func(f *scanFixture) { f.applicable[0].Witness = "not-approved" }},

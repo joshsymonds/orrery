@@ -24,9 +24,10 @@ type StagePolicy struct {
 // StageBinding selects declaration phases at one lifecycle boundary.
 // Gate is empty for a lifecycle boundary without a project gate.
 type StageBinding struct {
-	Gate  string `toml:"gate"`
-	Stage string `toml:"stage"`
-	Scope Scope  `toml:"scope"`
+	Checks []BoundCheck `toml:"checks" json:"checks,omitempty"`
+	Gate   string       `toml:"gate"`
+	Stage  string       `toml:"stage"`
+	Scope  Scope        `toml:"scope"`
 }
 
 // ParseStagePolicy rejects unknown versions and unmapped keys.
@@ -61,6 +62,9 @@ func (policy StagePolicy) validateBindings() error {
 			return ErrInvalid
 		}
 		seen[key] = true
+		if err := binding.validateChecks(); err != nil {
+			return err
+		}
 		phases := names{}
 		for _, phase := range binding.Scope.Phases {
 			if !phases.add(phase) {
@@ -123,12 +127,58 @@ func (policy StagePolicy) checkPhases(decl Declaration) error {
 				return fmt.Errorf("%w: unknown phase %q", ErrInvalid, phase)
 			}
 			covered[phase] = true
+			if err := binding.checkPhase(decl, phase); err != nil {
+				return err
+			}
 		}
 	}
 	for _, ob := range decl.Obligations {
 		for _, phase := range ob.Scope.Phases {
 			if ob.Scope.Required && !covered[phase] {
 				return fmt.Errorf("%w: missing required phase %q", ErrInvalid, phase)
+			}
+		}
+	}
+	return nil
+}
+
+// BoundCheck is a reviewed assertion by the project that every obligation in
+// Phase together implements the named project command at this boundary.
+type BoundCheck struct {
+	Name  string   `toml:"name"`
+	Phase string   `toml:"phase"`
+	Argv  []string `toml:"argv"`
+	Limit int64    `toml:"limit"`
+}
+
+func (binding StageBinding) validateChecks() error {
+	seen := names{}
+	for _, check := range binding.Checks {
+		if binding.Stage != "take_main" && binding.Stage != "integrate" || binding.Gate != "" ||
+			!binding.Scope.Required || binding.Scope.AfterRelease || !seen.add(check.Name) ||
+			!slices.Contains(binding.Scope.Phases, check.Phase) || len(check.Argv) == 0 ||
+			check.Argv[0] == "" || check.Limit <= 0 {
+			return fmt.Errorf("%w: invalid composition check %q", ErrInvalid, check.Name)
+		}
+	}
+	return nil
+}
+
+func (binding StageBinding) checkPhase(decl Declaration, phase string) error {
+	for _, check := range binding.Checks {
+		if check.Phase != phase {
+			continue
+		}
+		for _, ob := range decl.Obligations {
+			if slices.Contains(ob.Scope.Phases, phase) &&
+				(!ob.Scope.Required || ob.Scope.AfterRelease || ob.Scope.Phases[0] != phase) {
+				return fmt.Errorf(
+					"%w: check %s needs required first phase %s on %s",
+					ErrInvalid,
+					check.Name,
+					phase,
+					ob.ID,
+				)
 			}
 		}
 	}

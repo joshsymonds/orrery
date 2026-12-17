@@ -501,3 +501,42 @@ func TestProofInteractionManifest(t *testing.T) {
 	}
 	t.Log("recheck rejected reordered vector, substituted peer bytes at launch and report, and spoofed source name")
 }
+
+func TestSyncReaders(t *testing.T) {
+	t.Parallel()
+	for path, member := range map[string]string{
+		"CONTRIBUTING.md":               "scan-TestProofTraceGuide",
+		"scripts/build-web.sh":          "web-proof-test",
+		"scripts/gen-stories.sh":        "web-proof-test",
+		"scripts/ensure-web-modules.sh": "web-proof-test",
+		"scripts/web-proof-test.sh":     "web-proof-test",
+	} {
+		s := classify([]string{path}, nil)
+		if len(s.gaps) > 0 || !s.hits[member] {
+			t.Errorf("%s misses %s: %v", path, member, s.gaps)
+		}
+	}
+	if s := classify([]string{"scripts/unrecognized.sh"}, nil); len(s.gaps) != 1 {
+		t.Errorf("lost unknown input: %+v", s)
+	}
+}
+
+func TestPhysicalSelection(t *testing.T) {
+	t.Parallel()
+	measure := func(authority, pkg string) *manifest {
+		req := Request{Pin: proof.Pin{Authority: authority}, Phase: "check"}
+		m := &manifest{Recipe: goWhole, Coverage: &v1.ProofRecord_Coverage{}}
+		if err := seal(req, []Expected{{Member: "whole-race", Packages: []string{pkg}}}, m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	a, b := measure("first", "./x"), measure("second", "./x")
+	if a.Digest == b.Digest {
+		t.Fatal("lost authority seal")
+	}
+	if len(a.Config) < 2 || a.Config[0].Identity != b.Config[0].Identity ||
+		a.Config[0].Identity == measure("second", "./y").Config[0].Identity {
+		t.Error("missing distinct physical measurement of effective selection")
+	}
+}

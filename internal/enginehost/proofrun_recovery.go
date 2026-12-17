@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"google.golang.org/protobuf/proto"
 
@@ -278,6 +279,23 @@ func (driver *runDriver) cleanBefore(ctx context.Context, action string, observe
 }
 
 func (driver *runDriver) deliver(ctx context.Context) error {
+	// Each receiver takes its own live applicability and review decisions.
+	// The coordinator serializes only fenced appends, never the model calls.
+	if _, ok := driver.auth.Access.Authorizer.(*proofService); ok && len(driver.work.Owners) > 1 {
+		var wg sync.WaitGroup
+		errs := make([]error, len(driver.work.Owners))
+		for i, owner := range driver.work.Owners {
+			receiving := *driver
+			receiving.work.Owners = []proof.Ownership{owner}
+			wg.Go(func() { errs[i] = receiving.deliverOwners(ctx) })
+		}
+		wg.Wait()
+		return errors.Join(errs...)
+	}
+	return driver.deliverOwners(ctx)
+}
+
+func (driver *runDriver) deliverOwners(ctx context.Context) error {
 	var errs []error
 	for _, owner := range driver.work.Owners {
 		exp := owner.Expectation.GetExpectation()
@@ -290,7 +308,8 @@ func (driver *runDriver) deliver(ctx context.Context) error {
 		}
 		for _, rec := range driver.work.Observations {
 			obs := rec.GetObservation()
-			if obs.GetIntegrity() != proofIntact {
+			if obs.GetIntegrity() != proofIntact ||
+				obs.Coverage.GetKind() == proof.MemberReport && !slices.Contains(obs.Coverage.Members, exp.Member) {
 				continue
 			}
 			if obs.AttemptId != driver.work.Attempt.AttemptId ||
@@ -359,8 +378,17 @@ func (driver *runDriver) applicationRequest(owner proof.Ownership, rec *proof.Re
 	}
 	id := "apply-" + signalIdentity(key, rec.Id, owner.Expectation.Id, owner.Request.Id)
 	exp := owner.Expectation.GetExpectation()
+	source := driver.work.Source.Inputs.Receiver
+	// Each original consumer of a grouped attempt has its own expectation.
+	// A late subscriber instead needs the actual producing consumer.
+	if slices.ContainsFunc(
+		driver.work.Attempt.GetConsumers(),
+		func(c *v1.ProofRecord_Consumer) bool { return proto.Equal(c, owner.Receiver) },
+	) {
+		source = owner.Receiver
+	}
 	app := &v1.ProofRecord_Applicability{
-		Source:             driver.work.Source.Inputs.Receiver,
+		Source:             source,
 		ObservationId:      rec.Id,
 		SourceManifestId:   rec.GetObservation().ManifestId,
 		ReceiverManifestId: owner.Request.GetRequest().GetExecution().ManifestId,

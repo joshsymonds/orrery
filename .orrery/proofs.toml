@@ -50,6 +50,7 @@ inputs = [
   {kind="toolchain", name="devenv", required=true},
 ]
 members = [
+  {id="scan-TestProofTraceGuide", selector="./internal/integration ^TestProofTraceGuide$"},
   {id="scan-TestHostSeam", selector="./internal/hostexec ^TestHostSeam$"},
   {id="scan-TestEngineHoldsNoPrivateDetail", selector="./internal/engine ^TestEngineHoldsNoPrivateDetail$"},
   {id="scan-TestKotlinTestsReadAndroidSuite", selector="./internal/guard ^TestKotlinTestsReadAndroidSuite$"},
@@ -203,6 +204,7 @@ inputs = [
   {kind="toolchain", name="devenv", required=true},
 ]
 members = [
+  {id="web-proof-test", selector="web-proof-test"},
   {id="check-changed-test", selector="check-changed-test"},
   {id="lint-moved-checkout-test", selector="lint-moved-checkout-test"},
 ]
@@ -626,3 +628,15 @@ id = "scan-budget"
 recipe = "go-scans"
 scope = {required=true, phases=["check-changed"]}
 witnesses = [{id="scan-budget", member="scan-budget", assertion="test-budget CPU record and advisory lines"}]
+
+[[obligations]]
+id = "scan-TestProofTraceGuide"
+recipe = "go-scans"
+scope = {required=true, phases=["check-changed"]}
+witnesses = [{id="scan-TestProofTraceGuide", member="scan-TestProofTraceGuide", assertion="./internal/integration ^TestProofTraceGuide$"}]
+
+[[obligations]]
+id = "web-proof-test"
+recipe = "changed-scripts"
+scope = {required=true, phases=["check-changed"]}
+witnesses = [{id="web-proof-test", member="web-proof-test", assertion="web-proof-test"}]

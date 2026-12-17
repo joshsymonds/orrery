@@ -1,0 +1,335 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+)
+
+// The receiver is authenticated by withApplication. Search only the frozen
+// contract and candidate, never a global catalog of commands or results.
+func (g *proofGraph) completedChecks(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	inputs map[string]proof.ResolvedInputs,
+	out map[string][]proof.RecordedObservation,
+	waiting map[string]proof.CheckProducer,
+) error {
+	if g.owner == nil || !shareableBinding(g.owner.binding) || len(g.owner.binding.Checks) == 0 ||
+		auth.Isolation != g.in.Scope.Repository {
+		return nil
+	}
+	specs, err := g.peerSpecs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, spec := range specs {
+		source, sourceErr := g.peerGraph(ctx, spec)
+		if sourceErr != nil {
+			if !unavailablePeer(sourceErr) {
+				return sourceErr
+			}
+			continue
+		}
+		if waiting != nil {
+			if activeErr := source.activeChecks(
+				ctx,
+				auth.Isolation,
+				inputs,
+				waiting,
+			); activeErr != nil &&
+				!unavailablePeer(activeErr) {
+				return activeErr
+			}
+		}
+		if offerErr := source.offerChecks(ctx, auth.Isolation, inputs, out); offerErr != nil {
+			return offerErr
+		}
+	}
+	return nil
+}
+
+func (g *proofGraph) peerGraph(ctx context.Context, spec proof.ActivationSpec) (*proofGraph, error) {
+	want := g.owner.spec
+	if spec.Actor != g.access.Principal.ID || !matchingPeer(spec, want) ||
+		spec.Task != "" || spec.Requirement != "" || len(spec.Overlay)+len(spec.Delivery) > 0 {
+		return nil, proof.ErrForbidden
+	}
+	activation, err := proof.FreezeActivation(spec)
+	if err != nil {
+		return nil, fmt.Errorf("peer activation: %w", err)
+	}
+	key := proof.StageKey{Stage: g.owner.key.Stage, Activation: activation}
+	owner := &stageOwner{key: key, spec: spec, writes: g.owner.writes}
+	source, err := g.historical(ctx, owner.scope())
+	if err != nil {
+		return nil, err
+	}
+	source.owner = owner
+	source.access.Stage = key
+	if checkErr := source.checkBinding(false); checkErr != nil {
+		return nil, checkErr
+	}
+	return source, nil
+}
+
+// Only the physical producer may supply evidence. The producing verdict is
+// not transferred. Verify every output before exposing a citation to a model.
+func (g *proofGraph) completedCheck(
+	ctx context.Context,
+	isolation string,
+	in proof.ResolvedInputs,
+) (proof.RecordedObservation, error) {
+	var none proof.RecordedObservation
+	row, err := g.lastProgress(ctx, proof.StageProgress{Key: g.owner.key, Obligation: in.Receiver.Obligation})
+	if err != nil {
+		return none, err
+	}
+	app := g.nodes[row.ApplicationID].GetResult().GetApplicability()
+	if len(app.GetObservationIds()) != 1 || app.Receiver.GetExpectation() != in.Receiver.Expectation ||
+		app.Receiver.GetPhase() != in.Receiver.Phase {
+		return none, proof.ErrStale
+	}
+	id := app.ObservationIds[0]
+	if !g.local(id, "observation") {
+		return none, proof.ErrStale
+	}
+	var data string
+	err = g.tx.QueryRowContext(ctx, `SELECT r.reservation FROM proof_runs r JOIN proof_run_results x
+ ON x.work_id=r.work_id AND x.generation=r.generation
+ WHERE x.observation_id=? AND r.state='retired' AND r.isolation=?`, id, isolation).Scan(&data)
+	if err != nil {
+		return none, proofLookupError(err)
+	}
+	var r reservationIdentity
+	if json.Unmarshal([]byte(data), &r) != nil || !r.sameCheck(g.owner.key, in) {
+		return none, proof.ErrStale
+	}
+	if checkErr := g.checkPrior(ctx, app.Receiver, id); checkErr != nil {
+		return none, checkErr
+	}
+	obs := g.nodes[id]
+	attempt := g.nodes[obs.GetObservation().AttemptId]
+	if !g.local(attempt.GetId(), "attempt") ||
+		!slices.ContainsFunc(
+			attempt.GetAttempt().GetConsumers(),
+			func(c *v1.ProofRecord_Consumer) bool { return proto.Equal(c, app.Receiver) },
+		) {
+		return none, proof.ErrForbidden
+	}
+	ref := &v1.ProofRecord_Applicability{Source: app.Receiver, SourceManifestId: obs.GetObservation().ManifestId}
+	if checkErr := g.verifyObservation(
+		ctx,
+		ref,
+		proof.ApplicationEvidence{Attempt: attempt, Observation: obs},
+	); checkErr != nil {
+		return none, checkErr
+	}
+	return proof.RecordedObservation{Attempt: attempt, Observation: obs}, nil
+}
+
+func (r reservationIdentity) sameCheck(key proof.StageKey, in proof.ResolvedInputs) bool {
+	var measured v1.ProofRecord_Manifest
+	if proto.Unmarshal(r.Actual, &measured) != nil {
+		return false
+	}
+	physical := proof.Measurement(&measured)
+	if physical == nil || !bytes.Equal(physical, proof.Measurement(in.Actual)) {
+		return false
+	}
+	// Retain strict comparison of the requested command and all reservation
+	// fences. The two receiver seals are checked by their own stage graphs.
+	in.Actual = &measured
+	return r.matchesPrior(key, in)
+}
+
+// Reconstruct the original stage on every Apply and Check. A historical
+// Change by itself has no authority to supply a stage-only obligation.
+func (g *proofGraph) peerSource(
+	ctx context.Context,
+	app *v1.ProofRecord_Applicability,
+	receiver *proofConsumer,
+) (*proofGraph, error) {
+	if !shareableBinding(g.owner.binding) ||
+		!slices.ContainsFunc(
+			g.owner.binding.Checks,
+			func(c proof.BoundCheck) bool { return c.Phase == receiver.Phase },
+		) ||
+		app.Source.Obligation != receiver.Obligation ||
+		app.Source.Expectation != receiver.Expectation ||
+		app.Source.Phase != receiver.Phase {
+		return nil, proof.ErrForbidden
+	}
+	var raw []byte
+	var stage string
+	err := g.tx.QueryRowContext(ctx, `SELECT a.identity_json,p.stage_key FROM proof_run_results x
+ JOIN proof_runs r ON r.work_id=x.work_id AND r.generation=x.generation
+ JOIN proof_stage_progress p ON p.stage_key=json_extract(r.reservation,'$.stage')
+ JOIN proof_activations a ON a.activation_key=p.activation_key
+ WHERE x.observation_id=? AND r.state='retired' AND a.change_id=? AND a.candidate=?
+ AND a.retired_reason IS NULL AND p.stage=? AND p.obligation=?`, app.ObservationId, app.Source.Scope.Change, g.in.Scope.Candidate, g.owner.key.Stage, receiver.Obligation).Scan(&raw, &stage)
+	if err != nil {
+		return nil, proofLookupError(err)
+	}
+	var spec proof.ActivationSpec
+	if json.Unmarshal(raw, &spec) != nil {
+		return nil, proof.ErrIntegrity
+	}
+	source, err := g.peerGraph(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	if stage != source.owner.key.Key() || !source.local(app.ObservationId, "observation") {
+		return nil, proof.ErrForbidden
+	}
+	if checkErr := g.checkPriorRun(ctx, source.owner.key, app.ObservationId); checkErr != nil {
+		return nil, checkErr
+	}
+	if checkErr := source.checkPrior(ctx, app.Source, app.ObservationId); checkErr != nil {
+		return nil, checkErr
+	}
+	return source, nil
+}
+
+func (g *proofGraph) peerSpecs(ctx context.Context) (specs []proof.ActivationSpec, err error) {
+	rows, err := g.tx.QueryContext(ctx, `SELECT DISTINCT a.identity_json
+ FROM proof_activations a JOIN delivery_changes d ON d.change_id=a.change_id
+ WHERE d.contract=? AND d.version=? AND d.revision=? AND a.change_id<>? AND a.candidate=?
+ AND a.retired_reason IS NULL ORDER BY a.activation_key`, g.delivery.Contract, g.delivery.Version, g.delivery.Plan.Revision, g.in.Scope.Change, g.in.Scope.Candidate)
+	if err != nil {
+		return nil, fmt.Errorf("find completed checks: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var raw []byte
+		if err = rows.Scan(&raw); err != nil {
+			break
+		}
+		var spec proof.ActivationSpec
+		if json.Unmarshal(raw, &spec) == nil {
+			specs = append(specs, spec)
+		}
+	}
+	if err = errors.Join(err, rows.Err()); err != nil {
+		return nil, fmt.Errorf("read completed checks: %w", err)
+	}
+	return specs, nil
+}
+
+func matchingPeer(spec, want proof.ActivationSpec) bool {
+	return spec.Actor == want.Actor &&
+		spec.Repository == want.Repository &&
+		spec.Candidate == want.Candidate &&
+		spec.Design == want.Design &&
+		spec.Change != want.Change &&
+		spec.Original == want.Original &&
+		spec.Host == want.Host &&
+		spec.AgreementBase == want.AgreementBase &&
+		spec.ExecutionBase == want.ExecutionBase &&
+		spec.TargetRef == want.TargetRef &&
+		spec.Authorized == want.Authorized &&
+		spec.Effective == want.Effective &&
+		spec.Snapshot == want.Snapshot &&
+		spec.DeclarationDigest == want.DeclarationDigest &&
+		spec.PolicyDigest == want.PolicyDigest
+}
+
+func unavailablePeer(err error) bool {
+	return errors.Is(err, proof.ErrForbidden) || errors.Is(err, proof.ErrStale) || errors.Is(err, proof.ErrIntegrity) ||
+		errors.Is(err, proof.ErrUnavailable) ||
+		errors.Is(err, proof.ErrNotFound)
+}
+
+func (g *proofGraph) offerChecks(
+	ctx context.Context,
+	isolation string,
+	inputs map[string]proof.ResolvedInputs,
+	out map[string][]proof.RecordedObservation,
+) error {
+	for id, in := range inputs {
+		if len(out[id]) != 0 ||
+			!slices.ContainsFunc(
+				g.owner.binding.Checks,
+				func(c proof.BoundCheck) bool { return c.Phase == in.Receiver.Phase },
+			) {
+			continue
+		}
+		prior, priorErr := g.completedCheck(ctx, isolation, in)
+		if priorErr != nil && !unavailablePeer(priorErr) {
+			return priorErr
+		}
+		if priorErr == nil {
+			out[id] = []proof.RecordedObservation{prior}
+		}
+	}
+	return nil
+}
+
+// Look for an attached, live producer in the same authorized snapshot as
+// completed observations. A restarted receiver never takes over its run.
+func (g *proofGraph) activeChecks(
+	ctx context.Context,
+	isolation string,
+	inputs map[string]proof.ResolvedInputs,
+	waiting map[string]proof.CheckProducer,
+) (err error) {
+	if checkErr := g.liveOwner(ctx); checkErr != nil {
+		return checkErr
+	}
+	if checkErr := g.registration(ctx, false); checkErr != nil {
+		return checkErr
+	}
+	key := g.owner.key
+	rows, err := g.tx.QueryContext(
+		ctx,
+		`SELECT r.work_id,r.generation,r.state,r.reservation,c.member,coalesce(e.created,0)
+ FROM proof_runs r JOIN proof_run_consumers c USING(work_id,generation)
+ LEFT JOIN evidence_captures e ON e.id=r.attempt_id
+ WHERE r.isolation=? AND r.state IN ('reserved','running') AND c.detached=0
+ AND json_extract(r.reservation,'$.stage')=? ORDER BY r.work_id,r.generation`,
+		isolation,
+		key.Key(),
+	)
+	if err != nil {
+		return fmt.Errorf("active check: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		p := proof.CheckProducer{Stage: key.Key()}
+		var raw []byte
+		var member string
+		if err = rows.Scan(&p.Run.WorkID, &p.Run.Generation, &p.State, &raw, &member, &p.Since); err != nil {
+			return fmt.Errorf("producer: %w", err)
+		}
+		var r reservationIdentity
+		if json.Unmarshal(raw, &r) != nil {
+			return proof.ErrIntegrity
+		}
+		for id, in := range inputs {
+			if waiting[id].Stage == "" && g.measures(id, member) && r.sameCheck(key, in) {
+				waiting[id] = p
+			}
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return fmt.Errorf("read producers: %w", err)
+	}
+	return nil
+}
+
+func (g *proofGraph) measures(id, member string) bool {
+	for _, o := range g.pin.Effective.Obligations {
+		if o.ID == id && len(o.Witnesses) == 1 && o.Witnesses[0].Member == member {
+			return true
+		}
+	}
+	return false
+}

@@ -459,6 +459,15 @@ func (graph *proofGraph) applicationSource(
 	if graph.owner != nil && samePriorReceiver(app.Source, receiver) && !graph.owner.owns(app.ObservationId) {
 		return graph.priorSource(ctx, app)
 	}
+	if graph.owner != nil && app.Source.GetScope().GetChange() != graph.in.Scope.Change &&
+		app.Source.GetRequirement() == "" &&
+		receiver.GetRequirement() == "" &&
+		len(graph.owner.binding.Checks) > 0 {
+		if app.Source.GetScope() == nil {
+			return nil, proof.ErrForbidden
+		}
+		return graph.peerSource(ctx, app, receiver)
+	}
 	return graph.historical(ctx, app.Source.GetScope())
 }
 

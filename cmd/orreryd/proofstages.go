@@ -35,11 +35,12 @@ type productionStages struct {
 	proof.DeliveryInspection
 	proof.StageDecisions
 	proof.StageScheduling
-	driver enginehost.ProofStageDriver
-	st     *store.Store
-	host   *sessionHost
-	hosts  hostexec.Hosts
-	getenv func(string) string
+	driver    enginehost.ProofStageDriver
+	discovery *enginehost.RecipeDiscovery
+	st        *store.Store
+	host      *sessionHost
+	hosts     hostexec.Hosts
+	getenv    func(string) string
 }
 
 // Reconciliation can restart a writer before captures and the warden are
@@ -62,6 +63,7 @@ func (h *sessionHost) installProofStages(st *store.Store, hosts hostexec.Hosts, 
 		StageCompletion:    st,
 		DeliveryInspection: st,
 	}
+	service.discovery = new(enginehost.RecipeDiscovery)
 	h.proofStages = service
 	h.proofRuns = enginehost.NewProofCoordinator(st, h.captures, service.check, service, service)
 	driver := enginehost.ProofStageDriver{StageService: service, Runs: h.proofRuns}
@@ -390,6 +392,9 @@ func (p *productionStages) DiscoverStage(
 	if err != nil {
 		return proof.ResolvedInputs{}, err
 	}
+	if !auth.Fresh && !auth.Independent && auth.FreshnessID == "" {
+		r.Discovery = p.discovery
+	}
 	result, opErr := r.DiscoverStage(ctx, auth, key, in)
 	if opErr != nil {
 		return result, fmt.Errorf("proof DiscoverStage: %w", opErr)
@@ -539,6 +544,9 @@ func (p *productionStages) drive(
 		due = remaining
 	}
 	if runErr := p.driver.RunBinding(ctx, auth, spec, binding, *epic.ProofPin, claim, due, rows); runErr != nil {
+		if errors.Is(runErr, proof.ErrCheckRunning) && recovery == nil {
+			return proof.ErrCheckRunning
+		}
 		return errors.Join(recovery, fmt.Errorf("drive binding: %w", runErr))
 	}
 	return recovery

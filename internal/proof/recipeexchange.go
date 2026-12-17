@@ -93,8 +93,13 @@ type RecipeClaim struct {
 	Witnesses   []string                  `json:"witnesses"`
 }
 
+// MemberReport identifies reports whose common inputs were intact. Each
+// covered member independently records a measured positive or negative.
+const MemberReport = "reported-members-v1"
+
 // RecipeResult carries discovery or a batch observation.
 type RecipeResult struct {
+	MemberResults     bool                        `json:"memberResults,omitempty"`
 	Version           uint32                      `json:"version"`
 	DeclarationSHA256 string                      `json:"declarationSha256"`
 	Phase             string                      `json:"phase"`

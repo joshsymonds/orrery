@@ -33,7 +33,9 @@ type groupPlacement struct {
 	// launches counts physical attempts. Offers run concurrently, so the count is atomic.
 	launches atomic.Int64
 	// finish lets Observe report. Until then the attempt stays open.
+	failed      string
 	finish      bool
+	peer        bool
 	changedTree bool
 	coverage    map[string][]string
 }
@@ -84,11 +86,34 @@ func (g *groupPlacement) Resolve(
 	}
 	m.SelectionBases, m.Environment, m.Config = inputs, inputs, inputs
 	m.External, m.Toolchain, m.Sources, m.Dependencies = inputs, inputs, inputs, inputs
+	if g.peer {
+		for _, name := range []string{proof.MeasurementSeal, proof.ReceiverSeal} {
+			value := "same physical inputs"
+			if name == proof.ReceiverSeal {
+				value = in.Receiver.Scope.Change
+			}
+			m.Config = append(
+				m.Config,
+				&v1.ProofRecord_Input{
+					Name:       name,
+					Sha256:     m.DeclarationSha256,
+					Identity:   fmt.Sprintf("%x", sha256.Sum256([]byte(value))),
+					Provenance: "reviewed",
+					State:      v1.ProofRecord_OUTCOME_SUCCEEDED,
+				},
+			)
+		}
+	}
 	digest, err := proof.ManifestDigest(m)
 	if err != nil {
 		return proof.ResolvedInputs{}, err
 	}
 	m.Digest = digest
+	if g.peer {
+		in.Requested = proto.CloneOf(in.Requested)
+		in.Requested.Digest, err = proof.ManifestDigest(in.Requested)
+		return proof.ResolvedInputs{InputRequest: in, Actual: m}, err
+	}
 	return proof.ResolvedInputs{InputRequest: proof.InputRequest{Receiver: in.Receiver, Requested: m}, Actual: m}, nil
 }
 
@@ -96,7 +121,12 @@ func (g *groupPlacement) Resolve(
 func (g *groupPlacement) Decide(_ context.Context, j proof.Judgment) (*proof.Record, error) {
 	req := j.Request.GetRequest()
 	if req.GetApplicability() != nil || req.GetReview() != nil {
-		return activationJudgment(j.Request), nil
+		answer := activationJudgment(j.Request)
+		if req.GetReview() != nil && req.Receiver.Obligation == g.failed {
+			answer.GetDecision().GetReview().Assertion.Outcome = v1.ProofRecord_OUTCOME_FAILED
+			answer.GetDecision().GetReview().Assertion.Reason = "recorded negative result"
+		}
+		return answer, nil
 	}
 	sel := req.GetSelection()
 	if len(sel.GetObligationIds()) != 1 {
@@ -236,6 +266,15 @@ func (g *groupPlacement) Observe(
 		Members: parts,
 		Outputs: []*v1.ProofRecord_Output{out},
 	}
+	if g.failed != "" {
+		observation.Coverage.Kind = "reported-members-v1"
+		for _, part := range parts {
+			if part.Name == g.failed {
+				part.State = v1.ProofRecord_OUTCOME_FAILED
+				part.Reason = "controlled failure"
+			}
+		}
+	}
 	data, err := proto.Marshal(observation)
 	if err != nil {
 		return nil, fmt.Errorf("encode report: %w", err)
@@ -258,15 +297,16 @@ func (g *groupPlacement) Observe(
 
 // groupStage is the task-gate stage of one writer's check gate, driven by the production driver on the real store.
 type groupStage struct {
-	p         *productionStages
-	pin       *proof.Pin
-	spec      proof.ActivationSpec
-	binding   proof.StageBinding
-	a         proof.RunAuthority
-	key       proof.StageKey
-	placement *groupPlacement
-	runs      *enginehost.ProofCoordinator
-	driver    enginehost.ProofStageDriver
+	p           *productionStages
+	pin         *proof.Pin
+	spec        proof.ActivationSpec
+	binding     proof.StageBinding
+	composition proof.StageBinding
+	a           proof.RunAuthority
+	key         proof.StageKey
+	placement   *groupPlacement
+	runs        *enginehost.ProofCoordinator
+	driver      enginehost.ProofStageDriver
 }
 
 // newGroupStage prepares the task gate "check" of a writer's commit. missingBaseline runs the production build to the
@@ -448,8 +488,11 @@ func newIntegrationGroupStage(t *testing.T) *groupStage {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var binding proof.StageBinding
+	var binding, composition proof.StageBinding
 	for _, b := range policy.Bindings {
+		if b.Stage == "integrate" {
+			composition = b
+		}
 		if b.Stage == "integration" {
 			binding = b
 		}
@@ -477,15 +520,16 @@ func newIntegrationGroupStage(t *testing.T) *groupStage {
 	runs := enginehost.NewProofCoordinator(p.st, p.host.captures, p.check, placement, placement)
 	runs.Services.Executor = placement
 	return &groupStage{
-		p:         p,
-		pin:       pin,
-		spec:      spec,
-		binding:   binding,
-		a:         a,
-		key:       key,
-		placement: placement,
-		runs:      runs,
-		driver:    enginehost.ProofStageDriver{StageService: placement, Runs: runs},
+		p:           p,
+		pin:         pin,
+		spec:        spec,
+		binding:     binding,
+		composition: composition,
+		a:           a,
+		key:         key,
+		placement:   placement,
+		runs:        runs,
+		driver:      enginehost.ProofStageDriver{StageService: placement, Runs: runs},
 	}
 }
 
@@ -617,8 +661,7 @@ func checkCompletedEvidence(t *testing.T, test string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding := s.binding
-	binding.Stage = "integrate"
+	binding := s.composition
 	auth := s.a
 	auth.Access.Stage = proof.StageKey{}
 	key, err := s.p.st.PrepareStage(ctx, auth, s.spec, binding)
@@ -710,5 +753,37 @@ func TestReviewedGroupEightReceivers(t *testing.T) {
 		if r == nil || !r.Resolved() || !slices.Equal(r.Verdicts.GetAssertion().GetMembers(), []string{id}) {
 			t.Fatalf("missing verdict for %s", id)
 		}
+	}
+}
+
+func TestIndependentMemberVerdicts(t *testing.T) {
+	for _, failed := range groupObligations() {
+		t.Run(failed, func(t *testing.T) {
+			s := newIntegrationGroupStage(t)
+			s.placement.finish = true
+			s.placement.failed = failed
+			ctx := t.Context()
+			err := s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", groupObligations(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range groupObligations() {
+				row := groupRow(rows, id)
+				want := v1.ProofRecord_OUTCOME_SUCCEEDED
+				if id == failed {
+					want = v1.ProofRecord_OUTCOME_FAILED
+				}
+				if row == nil || !row.Resolved() || row.Verdicts.Assertion.Outcome != want {
+					t.Errorf("missing %s verdict for %s: %+v", want, id, row)
+				}
+			}
+			if got := s.placement.launches.Load(); got != 1 {
+				t.Fatalf("%d launches", got)
+			}
+		})
 	}
 }

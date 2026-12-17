@@ -23,6 +23,8 @@ const (
 // Keys are either catalog members or recipes whose members share a trigger.
 func readerPatterns() map[string]*regexp.Regexp {
 	patterns := map[string]string{
+		"scan-TestProofTraceGuide":                                 `^CONTRIBUTING\.md$`,
+		"web-proof-test":                                           `^scripts/(build-web|ensure-web-modules|gen-stories|web-proof-test)\.sh$`,
 		"scan-TestHostSeam":                                        `\.go$`,
 		"scan-TestEngineHoldsNoPrivateDetail":                      "^internal/engine/",
 		"scan-TestKotlinTestsReadAndroidSuite":                     "^android/app/src/test/",
@@ -36,7 +38,7 @@ func readerPatterns() map[string]*regexp.Regexp {
 		"doc-cites":                                                `^docs/|\.go$`,
 		sqlcDiff:                                                   `^internal/store/.*\.sql$|^sqlc\.yaml$`,
 		protoRecipe:                                                "^proto/",
-		webName:                                                    `^(android/app/src/main/(kotlin/io/github/joshsymonds/orrery/ui/|res/font/)|testdata/(usage/replay\.json$|magnum/json/))`,
+		webName:                                                    `^(scripts/(build-web|ensure-web-modules|gen-stories)\.sh$|android/app/src/main/(kotlin/io/github/joshsymonds/orrery/ui/|res/font/)|testdata/(usage/replay\.json$|magnum/json/))`,
 		"alerts":                                                   "^observability/",
 		"role-parity-test":                                         `^(scripts/role-parity(-test)?\.sh|internal/store/schema\.sql)$`,
 		"lint-cache-test":                                          `^(scripts/(lint-cache-test|box-cache)\.sh|devenv-base\.nix|internal/store/sqlitestats\.go)$`,

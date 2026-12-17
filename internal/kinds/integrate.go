@@ -108,7 +108,7 @@ func (Integrate) Decide(node Node, rows Rows) Action {
 		return act
 	}
 	leftOut = append(leftOut, VerificationLines(verified)...)
-	gate, act, settled := doneGates(run, rows, verified)
+	gate, act, settled := doneGates(run, rows, verified, kindIntegrate)
 	if !settled {
 		return act
 	}
@@ -380,7 +380,7 @@ func roundRun(run store.NodeRun, seq, round int64) store.NodeRun {
 func mergedChecks(
 	checked store.NodeRun, rows Rows, chosen Verification, requirements []store.ChangeRequirement,
 ) (roundFailure, Action, bool) {
-	gate, act, settled := doneGates(checked, rows, chosen)
+	gate, act, settled := doneGates(checked, rows, chosen, "")
 	if !settled {
 		return roundFailure{}, act, false
 	}
@@ -595,10 +595,17 @@ func (g failedGate) cause(triages []store.GateTriage) string {
 // starts no check. It returns the first gate whose check failed, and settled true once every gate that runs passed or
 // one failed. Until then it returns the action the gate that is not decided asks for. Gate i keeps the check part
 // donePart(i) whichever gates before it were skipped.
-func doneGates(run store.NodeRun, rows Rows, chosen Verification) (failedGate, Action, bool) {
+func doneGates(run store.NodeRun, rows Rows, chosen Verification, stage string) (failedGate, Action, bool) {
+	unified := compositionChecks(rows.Epic, stage)
 	for i, gate := range rows.Epic.DoneGates {
 		if chosen.Skips(gate) {
 			continue
+		}
+		if slices.Contains(unified, gate) {
+			// Never abandon a check already running or needing triage on recovery.
+			if _, ok := checkByID(rows.Checks, store.NodeWorkID(run.ID, run.Attempt, donePart(i))); !ok {
+				continue
+			}
 		}
 		check, end, act, decided := gateCheck(run, i, gate, rows)
 		if !decided {

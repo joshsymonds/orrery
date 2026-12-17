@@ -506,3 +506,39 @@ func TestReviewedOutputPinnedReporter(t *testing.T) {
 		t.Fatalf("reviewed reporter: %q %v", got, readErr)
 	}
 }
+
+func TestIsolatedMemberEvidence(t *testing.T) {
+	t.Parallel()
+	out := &v1.ProofRecord_Output{Integrity: proofIntact}
+	obs := &v1.ProofRecord_Observation{
+		Coverage: &v1.ProofRecord_Coverage{Members: []string{"ok", "floor"}},
+		Members: []*v1.ProofRecord_Member{
+			{Name: "ok", State: proofIntact, Witness: "a", Outputs: []*v1.ProofRecord_Output{out}},
+			{
+				Name:    "floor",
+				State:   v1.ProofRecord_OUTCOME_FAILED,
+				Reason:  "79%",
+				Witness: "b",
+				Outputs: []*v1.ProofRecord_Output{out},
+			},
+			{Name: "budget", State: proofMissing, Reason: "empty"},
+		},
+	}
+	report := &v1.ProofRecord_Observation{
+		Integrity: proofMixed,
+		ExitCode:  proto.Int32(1),
+		Coverage:  &v1.ProofRecord_Coverage{Gaps: []string{"floor: 79%", "budget: empty"}},
+	}
+	if !isolatedMembers(report, obs) {
+		t.Fatal("lost complete independent outputs")
+	}
+	report.Truncated = true
+	if isolatedMembers(report, obs) {
+		t.Error("accepted truncated common evidence")
+	}
+	report.Truncated = false
+	report.Coverage.Gaps = append(report.Coverage.Gaps, "missing: shared")
+	if isolatedMembers(report, obs) {
+		t.Error("accepted unassigned gap")
+	}
+}

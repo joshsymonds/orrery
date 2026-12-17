@@ -168,9 +168,24 @@ func seal(req Request, expected []Expected, result *manifest) error {
 	if err != nil {
 		return fmt.Errorf("encode discovery authority: %w", err)
 	}
+	// Opt in only the isolated suite. In particular cleanup changes host
+	// state and must execute locally for every owner.
+	if result.Recipe == goWhole && req.Phase == "check" && len(req.Claims) == 0 &&
+		len(req.Manifest.GetRequestedOverlays()) == 0 {
+		pin := req.Pin
+		pin.Authority = ""
+		physical, physicalErr := json.Marshal([]any{pin, expected})
+		if physicalErr != nil {
+			return fmt.Errorf("encode physical inputs: %w", physicalErr)
+		}
+		result.Config = append(
+			result.Config,
+			record(proof.MeasurementSeal, digest(string(physical)), "reviewed recipe and resolved expectations", true),
+		)
+	}
 	result.Config = append(
 		result.Config,
-		record("review and selection", digest(string(data)), "reviewed pin and resolved expectations", true),
+		record(proof.ReceiverSeal, digest(string(data)), "reviewed pin and resolved expectations", true),
 	)
 	for _, group := range [][]*input{result.Environment, result.Toolchain, result.External, result.Dependencies, result.SelectionBases, result.Sources} {
 		for _, in := range group {

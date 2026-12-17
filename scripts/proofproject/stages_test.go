@@ -127,3 +127,50 @@ func TestAndroidStageInputs(t *testing.T) {
 		}
 	}
 }
+
+// Check both directions so changes to either entry point need a review.
+func TestWholeCheckInventory(t *testing.T) {
+	t.Parallel()
+	body, err := os.ReadFile("../../justfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, deps, found := strings.Cut(string(body), "\ncheck: ")
+	if !found {
+		t.Fatal("missing check recipe")
+	}
+	deps, _, _ = strings.Cut(deps, "\n")
+	groups := map[string]string{
+		"cover":     "whole-race whole-sockets whole-budget coverage-profile coverage-floor",
+		"lint":      "whole-lint",
+		"sqlc-diff": "sqlc-diff sqlc-generate fresh-schema schema-diff",
+		"gen-diff":  "go-generate go-diff android-generate android-diff android-untracked web-generate web-diff web-untracked",
+		"web-check": "web-stories web-typecheck web-bundle web-tests",
+	}
+	var want, got []string
+	for _, name := range strings.Fields(deps) {
+		if group := groups[name]; group != "" {
+			want = append(want, strings.Fields(group)...)
+		} else {
+			want = append(want, name)
+		}
+	}
+	data, err := os.ReadFile("../../" + proof.DeclarationPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin, err := resolve(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ob := range pin.Effective.Obligations {
+		if slices.Contains(ob.Scope.Phases, "check") {
+			got = append(got, ob.ID)
+		}
+	}
+	slices.Sort(want)
+	slices.Sort(got)
+	if !slices.Equal(want, got) {
+		t.Fatalf("check needs %v, policy has %v", want, got)
+	}
+}

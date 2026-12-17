@@ -49,6 +49,9 @@ type StageInventory struct {
 
 // StageMember describes one authorized receiver and measured execution.
 type StageMember struct {
+	watchable               bool
+	producer                proof.CheckProducer
+	ready                   <-chan struct{}
 	Set                     proof.MemberSet
 	Obligation, Expectation *proof.Record
 	Prior                   []proof.RecordedObservation
@@ -57,6 +60,7 @@ type StageMember struct {
 
 // StageOutcome separates pending execution from receiving verdicts.
 type StageOutcome struct {
+	waiting       bool
 	Choice        *v1.ProofRecord_Disposition
 	applicationID string
 	Review        *proof.Record
@@ -161,6 +165,11 @@ type offers struct {
 // queue holds a run filed in this Drive until compatible siblings in this inventory have been judged.
 func (o *offers) queue(i int) {
 	if o.errs[i] == nil && o.out[i].Choice.GetAction() == string(kinds.ActRun) {
+		m := o.in.Members[i]
+		if m.producer.Stage != "" && !o.in.authority(o.auth, o.key, m, o.out[i].Choice).Independent {
+			o.out[i].waiting = true
+			return
+		}
 		o.batch = append(o.batch, i)
 	}
 }
@@ -543,7 +552,8 @@ func (d ProofStageDriver) prepareSelection(
 	if err := member.validate(); err != nil {
 		return pendingSelection{}, err
 	}
-	p := d.selection(auth, key, in, member, member.Set.RequestID+"/select", "", out)
+	id, focus := member.selectionID()
+	p := d.selection(auth, key, in, member, id, focus, out)
 	return d.restoreSelection(ctx, auth, key, in, p, out)
 }
 
@@ -565,6 +575,9 @@ func (d ProofStageDriver) selection(
 		ObligationIds: []string{member.Obligation.Id},
 		ManifestIds:   []string{ex.ManifestId},
 		Risks:         slices.Clone(member.Set.Inputs.Unknowns),
+	}
+	if member.producer.Stage != "" {
+		sel.Risks = append(sel.Risks, focus)
 	}
 	for _, other := range in.Members {
 		sel.Requested = appendCoverage(sel.Requested, other.Obligation.GetId())
@@ -1192,13 +1205,18 @@ func (d ProofStageDriver) RunBinding(
 	}
 	d.Runs.LogProofTime(spec.Change, "inventory", key.Key(), started)
 	if len(inventory.Members) > 0 {
-		if err = d.populatePriors(ctx, auth, inventory, rows); err != nil {
-			return fmt.Errorf("stage priors: %w", err)
-		}
-		_, err = d.Drive(ctx, auth, key, inventory)
-		pending = append(pending, err)
+		err = d.driveInventory(ctx, auth, key, spec, inventory, rows)
+		return inventoryResult(pending, err)
 	}
 	return errors.Join(pending...)
+}
+
+// Waiting for a peer must never hide an independent inventory failure.
+func inventoryResult(pending []error, err error) error {
+	if len(pending) != 0 && errors.Is(err, proof.ErrCheckRunning) {
+		return errors.Join(pending...)
+	}
+	return errors.Join(append(pending, err)...)
 }
 
 func stageInventoryID(key proof.StageKey, obligation, base, agreement string) string {
@@ -1356,7 +1374,7 @@ func (d ProofStageDriver) populatePriors(
 	rows []proof.StageProgress,
 ) error {
 	ledger, ok := d.Runs.Ledger.(interface {
-		StagePriors(context.Context, proof.RunAuthority, map[string]proof.ResolvedInputs, []proof.StageProgress) (map[string][]proof.RecordedObservation, error)
+		StagePriors(context.Context, proof.RunAuthority, map[string]proof.ResolvedInputs, []proof.StageProgress, map[string]proof.CheckProducer) (map[string][]proof.RecordedObservation, error)
 	})
 	if !ok || auth.Independent || auth.Fresh || auth.FreshnessID != "" || in.Binding.Scope.Fresh ||
 		in.Binding.Scope.AfterRelease {
@@ -1366,17 +1384,37 @@ func (d ProofStageDriver) populatePriors(
 	for _, m := range in.Members {
 		ob := m.Obligation.GetObligation()
 		c := m.Set.Inputs.Receiver
-		if !proof.ReusableCheck(ob) || independentMember(in.Floor, m) || readerExcluded(auth, in, m) {
+		if !proof.ReusableCheck(ob, in.Binding.Checks...) || independentMember(in.Floor, m) ||
+			readerExcluded(auth, in, m) {
 			continue
 		}
 		inputs[c.Obligation] = m.Set.Inputs
 	}
-	priors, err := ledger.StagePriors(ctx, auth, inputs, rows)
+	var waiting map[string]proof.CheckProducer
+	if subscribes(auth) && len(in.Binding.Checks) > 0 {
+		waiting = make(map[string]proof.CheckProducer)
+	}
+	priors, err := ledger.StagePriors(ctx, auth, inputs, rows, waiting)
 	if err != nil {
 		return fmt.Errorf("find prior observations: %w", err)
 	}
-	for i, m := range in.Members {
-		in.Members[i].Prior = priors[m.Set.Inputs.Receiver.Obligation]
-	}
+	in.attachPriors(priors, waiting)
 	return nil
+}
+
+func (in StageInventory) attachPriors(
+	priors map[string][]proof.RecordedObservation,
+	waiting map[string]proof.CheckProducer,
+) {
+	for i, m := range in.Members {
+		id := m.Set.Inputs.Receiver.Obligation
+		in.Members[i].Prior = priors[id]
+		if len(priors[id]) > 0 {
+			in.Members[i].producer = proof.CheckProducer{}
+			continue
+		}
+		if peer, active := waiting[id]; active && m.watchable {
+			in.Members[i].producer = peer
+		}
+	}
 }

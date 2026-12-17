@@ -62,6 +62,9 @@ func (b *goRun) coverage(ctx context.Context, complete bool) {
 	state := goOK
 	if pct < coverageMinimum {
 		state = goFailed
+		if b.wants(floorID) {
+			b.obs.Coverage.Members = append(b.obs.Coverage.Members, floorID)
+		}
 	}
 	b.add(floorID, state, fmt.Sprintf("total %s%%, minimum 80.0%%", totals[0][1]), start)
 }

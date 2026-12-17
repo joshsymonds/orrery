@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/gates"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -205,5 +207,32 @@ func testProofRollback(t *testing.T) {
 	}
 	if rows, err := fixture.store.Epics(t.Context()); err != nil || len(rows) != 0 {
 		t.Fatal("partial start", rows, err)
+	}
+}
+
+func TestCompositionGateParity(t *testing.T) {
+	t.Parallel()
+	project, err := os.ReadFile("../../.orrery/project.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	declared, err := gates.ParseProject("project.toml", project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("../../" + proof.StagePolicyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := proof.ParseStagePolicy(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, binding := range policy.Bindings {
+		for _, check := range binding.Checks {
+			if !slices.ContainsFunc(declared, func(g gates.Gate) bool { return implementsCheck(g, check) }) {
+				t.Errorf("%s mismatched gate %s", binding.Stage, check.Name)
+			}
+		}
 	}
 }

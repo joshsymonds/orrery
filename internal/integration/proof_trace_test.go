@@ -774,7 +774,7 @@ func (r *traceReplay) parity(t *testing.T) {
 		"supersedesIds",
 		"AuthorizeProofArtifact",
 	)
-	source("CONTRIBUTING.md", "orrery plan trace", "proof_get", "Proofs.Get")
+	checkTraceGuide(t)
 	t.Logf(
 		"generated Go descriptor %s %s -> %s; web and Android generated clients + scoped cursor/header/refusal fixtures match; docs designs/engine-protocol/contract/proof-records/CONTRIBUTING agree",
 		path,
