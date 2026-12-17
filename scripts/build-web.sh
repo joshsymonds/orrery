@@ -10,6 +10,7 @@ if [ "$#" -ne 1 ]; then
 fi
 
 cd "$(dirname "$0")/.."
+bash scripts/ensure-web-modules.sh
 out=$1
 
 rm -rf "$out"

@@ -6,6 +6,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+bash scripts/ensure-web-modules.sh
 out=web/src/catalog/registry.gen.ts
 tmp=$out.tmp
 
