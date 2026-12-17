@@ -18,9 +18,11 @@ import (
 )
 
 const (
-	contextGates   = "gates"
-	contextHistory = "history"
-	deliveryKey    = "delivery"
+	contextDependencies = "dependencies"
+	contextCoverage     = "coverage"
+	contextGates        = "gates"
+	contextHistory      = "history"
+	deliveryKey         = "delivery"
 )
 
 type contextEntry = v1.ProofsGetResponse_Entry
@@ -111,7 +113,7 @@ func (view *proofView) contextHistory(ctx context.Context) error {
 		view.historyByID[item.record.Id] = item.record
 	}
 	switch view.req.GetContext().Section {
-	case "dependencies", "coverage":
+	case contextDependencies, contextCoverage:
 		return view.contextManifests(ctx)
 	default:
 		return nil
@@ -151,9 +153,9 @@ func (view *proofView) contextPage(ctx context.Context, page *v1.ProofsGetRespon
 	case "index",
 		"claims",
 		"comparisons",
-		"dependencies",
+		contextDependencies,
 		contextGates,
-		"coverage",
+		contextCoverage,
 		"observations",
 		contextHistory,
 		"applicability",
@@ -290,6 +292,16 @@ func (view *proofView) sectionDigest(entries []*contextEntry) (string, error) {
 	return digest, nil
 }
 
+func (view *proofView) focusIndex(focus, digest string, count int) (int, error) {
+	value, err := view.verify(focus, true)
+	position, bound, _ := strings.Cut(value, ":")
+	i, parseErr := strconv.Atoi(position)
+	if err != nil || parseErr != nil || bound != digest || i < 0 || i >= count {
+		return 0, proof.ErrStale
+	}
+	return i, nil
+}
+
 func (view *proofView) contextSlice(
 	page *v1.ProofsGetResponse,
 	selected []*contextEntry,
@@ -306,11 +318,9 @@ func (view *proofView) contextSlice(
 	query.req.PageSize = 0
 	start := view.offset
 	if focus := view.req.GetContext().Focus; focus != "" {
-		value, verifyErr := query.verify(focus, true)
-		position, bound, _ := strings.Cut(value, ":")
-		i, parseErr := strconv.Atoi(position)
-		if verifyErr != nil || parseErr != nil || bound != digest || i < 0 || i >= len(selected) {
-			return nil, proof.ErrStale
+		i, focusErr := query.focusIndex(focus, digest, len(selected))
+		if focusErr != nil {
+			return nil, focusErr
 		}
 		start = int64(i)
 		selected = selected[i : i+1]
@@ -459,7 +469,7 @@ func (f *contextFacts) add(section string, record *proof.Record, consumer *proof
 				Source:    record.Id,
 			},
 		}
-	case "dependencies":
+	case contextDependencies:
 		f.inputs(entry, manifest)
 		return
 	case contextGates:
@@ -475,7 +485,7 @@ func (f *contextFacts) add(section string, record *proof.Record, consumer *proof
 				Obligations: []*v1.ProofRecord_Obligation{ob},
 			},
 		}
-	case "coverage":
+	case contextCoverage:
 		coverage := manifest.GetCoverage()
 		if obs != nil {
 			coverage = obs.Coverage

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"testing/synctest"
 
@@ -84,6 +85,8 @@ func TestProofContextScopeChecks(t *testing.T) {
 		records = append(records, record)
 	}
 	first := f.append(t, f.submission("context", 0, records...))
+	var statements []string
+	f.store.contextRead.report = func(call Call) { statements = call.Queries }
 	policy := &poolPolicy{store: f.store}
 	access := new(traceAccess).access()
 	access.Authorizer = policy
@@ -93,9 +96,13 @@ func TestProofContextScopeChecks(t *testing.T) {
 	read := func() *v1.ProofsGetResponse {
 		t.Helper()
 		policy.members = nil
+		statements = nil
 		page, err := f.store.ReadProofs(t.Context(), access, query)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if len(statements) == 0 || slices.Contains(statements, "GetProofRecord") {
+			t.Fatalf("expected bulk history read, got %v", statements)
 		}
 		if len(policy.members) != 2 {
 			t.Fatalf(
