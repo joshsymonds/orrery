@@ -16,7 +16,7 @@ import (
 )
 
 // Both file names are paths, never caller-provided SQLite URI parameters. In particular a missing
-// attached ledger must fail rather than open a new database beside a live store.
+// ledger must fail rather than open a new database beside a live store.
 func usageFile(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -53,10 +53,17 @@ func (q *outcomeQuery) read(ctx context.Context) (report outcomeReport, err erro
 		return report, fmt.Errorf("read controller %q: %w", q.store, err)
 	}
 	defer func() { err = errors.Join(err, tx.Rollback()) }()
-	if _, err = tx.ExecContext(ctx, "ATTACH DATABASE ? AS usage_ledger", requests); err != nil {
+	ledgerDB, err := sql.Open("sqlite3", requests)
+	if err != nil {
+		return report, fmt.Errorf("open ledger: %w", err)
+	}
+	defer func() { err = errors.Join(err, ledgerDB.Close()) }()
+	costs, err := ledgerDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
 		return report, fmt.Errorf("read ledger %q: %w", q.ledger, err)
 	}
-	return q.collect(ctx, tx)
+	defer func() { err = errors.Join(err, costs.Rollback()) }()
+	return q.collect(ctx, tx, costs)
 }
 
 const outcomeScope = "Lifetime, known costs of finalized step requests only. Ledger prices can be estimates. " +
@@ -67,7 +74,7 @@ const outcomeScope = "Lifetime, known costs of finalized step requests only. Led
 
 type outcomeKey struct{ epic, label string }
 
-func (q *outcomeQuery) collect(ctx context.Context, tx *sql.Tx) (outcomeReport, error) {
+func (q *outcomeQuery) collect(ctx context.Context, tx, costs *sql.Tx) (outcomeReport, error) {
 	report := outcomeReport{Scope: outcomeScope, Rows: []*outcomeRow{}, Requirements: []requirementOutcome{},
 		ByDesign: spendByID{}, ByContract: spendByID{}, ByChange: spendByID{}}
 	selected := make(map[outcomeKey]*outcomeRow)
@@ -95,7 +102,7 @@ func (q *outcomeQuery) collect(ctx context.Context, tx *sql.Tx) (outcomeReport, 
 	if err != nil {
 		return report, fmt.Errorf("read tasks: %w", err)
 	}
-	if err = readOutcomeCosts(ctx, tx, q.change, selected); err != nil {
+	if err = readOutcomeCosts(ctx, tx, costs, q.change, selected); err != nil {
 		return report, fmt.Errorf("read requests: %w", err)
 	}
 	for _, row := range report.Rows {
@@ -119,8 +126,8 @@ func (q *outcomeQuery) collect(ctx context.Context, tx *sql.Tx) (outcomeReport, 
 	return report, err
 }
 
-func scanUsage(ctx context.Context, tx *sql.Tx, query, epic string, scan func(*sql.Rows) error) (err error) {
-	rows, err := tx.QueryContext(ctx, query, epic)
+func scanUsage(ctx context.Context, tx *sql.Tx, query, arg string, scan func(*sql.Rows) error) (err error) {
+	rows, err := tx.QueryContext(ctx, query, arg)
 	if err != nil {
 		return fmt.Errorf("query usage: %w", err)
 	}
@@ -251,44 +258,80 @@ func scanSubject(rows *sql.Rows) (*outcomeRow, error) {
 	return row, nil
 }
 
-// Decide uniqueness across the whole controller before filtering. A left join with no finalized
-// request produces one missing step, not a zero-priced request. The ledger index is on claude_session.
-const outcomeRequests = outcomeSteps + `, owners AS (
+// Resolve ownership across the entire controller, even when reporting a single change.
+const outcomeOwners = outcomeSteps + `, owners AS (
     SELECT MIN(id) AS id, claude_session FROM sessions WHERE claude_session <> ''
     GROUP BY claude_session HAVING COUNT(*) = 1
 )
-SELECT w.epic, w.task, w.role, w.agent, COALESCE(r.resolved_model,''), `
+SELECT w.epic, w.task, w.role, w.agent, w.id, w.started, w.ended, w.end_value, COALESCE(o.claude_session,'')
+FROM work w LEFT JOIN owners o ON o.id = w.id
+ORDER BY w.epic,w.task,w.started,w.id`
 
-const outcomeSums = `, w.id, w.started, w.ended, w.end_value, COUNT(r.id),
+// Send just the selected session keys to the separate SQLite ledger in one query.
+// json_each preserves their positions. A missing or ambiguous owner has no key
+// and must never match requests recorded without a session.
+const outcomeRequests = `SELECT input.key, COALESCE(r.resolved_model,''), `
+
+const outcomeSums = `, COUNT(r.id),
     COALESCE(SUM(r.list_cost_nano_usd),0), COALESCE(SUM(r.billed_cost_nano_usd),0),
     COUNT(r.id) - COUNT(r.list_cost_nano_usd), COUNT(r.id) - COUNT(r.billed_cost_nano_usd)
-FROM work w LEFT JOIN owners o ON o.id = w.id
-LEFT JOIN usage_ledger.requests r ON r.claude_session = o.claude_session AND r.completed_at IS NOT NULL
-GROUP BY w.id,5,6 ORDER BY w.epic,w.task,w.started,w.id,5,6`
+FROM json_each(?) AS input
+LEFT JOIN requests r ON r.claude_session = NULLIF(input.value,'') AND r.completed_at IS NOT NULL
+GROUP BY input.key,2,3 ORDER BY input.key,2,3`
 
-func readOutcomeCosts(ctx context.Context, tx *sql.Tx, epic string, selected map[outcomeKey]*outcomeRow) error {
-	const effortColumn = `SELECT EXISTS(SELECT 1 FROM pragma_table_info('requests','usage_ledger')
+type outcomeOwner struct {
+	row  *outcomeRow
+	step outcomeStep
+}
+
+func readOutcomeCosts(ctx context.Context, tx, requests *sql.Tx, epic string, selected map[outcomeKey]*outcomeRow) error {
+	var owners []outcomeOwner
+	sessions := make([]string, 0)
+	err := scanUsage(ctx, tx, outcomeOwners, epic, func(rows *sql.Rows) error {
+		var key outcomeKey
+		var step outcomeStep
+		var session string
+		if scanErr := rows.Scan(&key.epic, &key.label, &step.Role, &step.Agent, &step.ID,
+			&step.Started, &step.Ended, &step.End, &session); scanErr != nil {
+			return fmt.Errorf("scan session owner: %w", scanErr)
+		}
+		if row := selected[key]; row != nil {
+			owners = append(owners, outcomeOwner{row, step})
+			sessions = append(sessions, session)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	keys, err := json.Marshal(sessions)
+	if err != nil {
+		return fmt.Errorf("encode usage sessions: %w", err)
+	}
+	return readLedgerCosts(ctx, requests, string(keys), owners)
+}
+
+func readLedgerCosts(ctx context.Context, requests *sql.Tx, keys string, owners []outcomeOwner) error {
+	const effortColumn = `SELECT EXISTS(SELECT 1 FROM pragma_table_info('requests')
         WHERE name = 'reasoning_effort')`
 	var hasEffort bool
-	if err := tx.QueryRowContext(ctx, effortColumn).Scan(&hasEffort); err != nil {
+	if err := requests.QueryRowContext(ctx, effortColumn).Scan(&hasEffort); err != nil {
 		return fmt.Errorf("read ledger columns: %w", err)
 	}
 	query := outcomeRequests + `''` + outcomeSums
 	if hasEffort {
 		query = outcomeRequests + `COALESCE(r.reasoning_effort,'')` + outcomeSums
 	}
-	return scanUsage(ctx, tx, query, epic, func(rows *sql.Rows) error {
-		var key outcomeKey
+	return scanUsage(ctx, requests, query, keys, func(rows *sql.Rows) error {
+		var index int
 		var cost outcomeCost
-		var step outcomeStep
-		if err := rows.Scan(&key.epic, &key.label, &cost.Role, &cost.Agent, &cost.Model, &cost.Effort,
-			&step.ID, &step.Started, &step.Ended, &step.End, &cost.Requests,
+		if err := rows.Scan(&index, &cost.Model, &cost.Effort, &cost.Requests,
 			&cost.ListNano, &cost.BilledNano, &cost.Unpriced, &cost.Unbilled); err != nil {
 			return fmt.Errorf("scan cost: %w", err)
 		}
-		if row := selected[key]; row != nil {
-			row.addStepCost(step, cost)
-		}
+		owner := owners[index]
+		cost.Role, cost.Agent = owner.step.Role, owner.step.Agent
+		owner.row.addStepCost(owner.step, cost)
 		return nil
 	})
 }
