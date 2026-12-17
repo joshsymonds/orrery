@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -32,7 +33,9 @@ func pendingCaptureAt(offset int64) time.Time {
 func storeAtVersion(t *testing.T, version int64) (*Store, *goose.Provider) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	seedMigrated(t, path)
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	migrations, err := fs.Sub(migrationFS, "migrations")
 	if err != nil {
 		t.Fatalf("sub migrations fs: %v", err)
@@ -43,6 +46,9 @@ func storeAtVersion(t *testing.T, version int64) (*Store, *goose.Provider) {
 	if err != nil {
 		t.Fatalf("goose provider: %v", err)
 	}
+	if _, err := steppedProvider.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := steppedProvider.DownTo(t.Context(), version); err != nil {
 		t.Fatalf("Down to %d: %v", version, err)
 	}
@@ -50,7 +56,7 @@ func storeAtVersion(t *testing.T, version int64) (*Store, *goose.Provider) {
 		t.Fatalf("close the stepping connection: %v", err)
 	}
 
-	connector := &trackedConnector{inner: newConnector(path + "?_synchronous=OFF")}
+	connector := newConnector(path + "?_synchronous=OFF")
 	db := sql.OpenDB(connector)
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() {
@@ -59,10 +65,7 @@ func storeAtVersion(t *testing.T, version int64) (*Store, *goose.Provider) {
 		}
 	})
 	// The read pool opens the file as Open's does, so a read of the store at version sees each committed write.
-	readConnector := &trackedConnector{
-		inner:    newConnector(readOnlyDSNBusy(path, BusyTimeout.Milliseconds())),
-		readPool: true,
-	}
+	readConnector := newConnector(path + "?mode=ro")
 	readDB := sql.OpenDB(readConnector)
 	readDB.SetMaxOpenConns(readConns)
 	readDB.SetMaxIdleConns(readConns)
@@ -73,10 +76,9 @@ func storeAtVersion(t *testing.T, version int64) (*Store, *goose.Provider) {
 	})
 	slow := &slowCalls{now: time.Now, logger: slog.New(slog.DiscardHandler)}
 	s := &Store{
-		db:            &pool{DB: db, slow: slow},
-		connector:     connector,
-		read:          &pool{DB: readDB, slow: slow},
-		readConnector: readConnector,
+		db: &pool{DB: db, slow: slow},
+
+		read: &pool{DB: readDB, slow: slow},
 	}
 	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
 	if err != nil {

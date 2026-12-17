@@ -11,12 +11,12 @@ import (
 
 const hasStepWork = `-- name: HasStepWork :one
 
-SELECT CAST(EXISTS (
+SELECT CAST((EXISTS (
     SELECT 1 FROM events
-    WHERE session_id = ?1 AND kind = 'engine_block'
-      AND (json_extract(payload, '$.kind') = 'tool_call'
-           OR (json_extract(payload, '$.role') = 'assistant' AND IFNULL(json_extract(payload, '$.apiError'), '') = ''))
-) AS INTEGER)
+    WHERE session_id = $1 AND kind = 'engine_block'
+      AND ((orrery_internal.project_json(payload) #>> '{kind}') = 'tool_call'
+           OR ((orrery_internal.project_json(payload) #>> '{role}') = 'assistant' AND COALESCE((orrery_internal.project_json(payload) #>> '{apiError}'), '') = ''))
+))::integer AS BIGINT)
 `
 
 // Whether a step's session did any work, read from the blocks it stored: a tool call, or an assistant block that carries

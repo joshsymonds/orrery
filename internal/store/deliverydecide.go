@@ -340,7 +340,7 @@ func appendDeliveryPlan(ctx context.Context, db sqlcgen.DBTX, current *v1.Delive
 		}
 		if _, err = db.ExecContext(
 			ctx,
-			`INSERT INTO delivery_agreements (design,contract) VALUES (?,?) ON CONFLICT(design) DO NOTHING`,
+			`INSERT INTO delivery_agreements (design,contract) VALUES ($1,$2) ON CONFLICT(design) DO NOTHING`,
 			current.GetDesign(),
 			contract,
 		); err != nil {
@@ -353,7 +353,7 @@ func appendDeliveryPlan(ctx context.Context, db sqlcgen.DBTX, current *v1.Delive
 	}
 	_, err = db.ExecContext(
 		ctx,
-		`INSERT INTO delivery_plans (contract,revision,version,body) VALUES (?,?,?,?)`,
+		`INSERT INTO delivery_plans (contract,revision,version,body) VALUES ($1,$2,$3,$4)`,
 		contract,
 		plan.Revision,
 		plan.Version,
@@ -365,7 +365,7 @@ func appendDeliveryPlan(ctx context.Context, db sqlcgen.DBTX, current *v1.Delive
 	for _, change := range plan.GetChanges() {
 		_, err = db.ExecContext(ctx, `INSERT INTO delivery_changes
 			(change_id,contract,revision,version,number,colour_index,authorized_version,authorized_plan)
-			VALUES (?,?,?,?,?,?,?,?)`, change.Id, contract, plan.Revision, plan.Version, change.Number, change.ColourIndex, change.AuthorizedVersion, change.AuthorizedPlan)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, change.Id, contract, plan.Revision, plan.Version, change.Number, change.ColourIndex, change.AuthorizedVersion, change.AuthorizedPlan)
 		if err != nil {
 			return fmt.Errorf("record plan membership of %s: %w", change.Id, err)
 		}
@@ -397,8 +397,8 @@ func appendDeliveryDecision(
 	}
 	const insert = `INSERT INTO delivery_decisions
 		(contract,seq,action,version,plan,actor,session,at,reason,quote,pending_body,pending_plan,snapshot)
-		SELECT ?1,COALESCE(MAX(seq),0)+1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12
-		FROM delivery_decisions WHERE contract=?1`
+		SELECT $1,COALESCE(MAX(seq),0)+1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12
+		FROM delivery_decisions WHERE contract=$1`
 	_, err := db.ExecContext(withEpicEvent(ctx), insert, req.GetContract(), req.GetAction(),
 		plan.GetVersion(), plan.GetRevision(), actor, session, at.Unix(), req.GetReason(), req.GetQuote(),
 		body, proposal, req.GetSnapshot())

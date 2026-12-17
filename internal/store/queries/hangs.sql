@@ -7,5 +7,5 @@ WHERE repository = sqlc.arg(repository) AND state = 'open' AND kind = sqlc.arg(k
 -- name: ListOpenHangItems :many
 SELECT * FROM failure_items
 WHERE repository = sqlc.arg(repository) AND state = 'open' AND kind = sqlc.arg(kind)
-ORDER BY (SELECT MAX(created) FROM failure_occurrences WHERE item = failure_items.id) DESC, id DESC
-LIMIT sqlc.arg(items);
+ORDER BY (SELECT MAX(created) FROM failure_occurrences WHERE item = failure_items.id) DESC NULLS LAST, id DESC
+LIMIT sqlc.arg(items)::bigint;

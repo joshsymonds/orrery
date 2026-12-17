@@ -10,7 +10,7 @@ import (
 )
 
 const liveProofReservation = `-- name: LiveProofReservation :one
-SELECT work_id, generation, isolation, reservation, source_id, manifest_id, attempt_id, warden_request, warden_work, warden_attempt, run, state FROM proof_runs WHERE isolation = ? AND reservation = ? AND state <> 'retired'
+SELECT work_id, generation, isolation, reservation, source_id, manifest_id, attempt_id, warden_request, warden_work, warden_attempt, run, state FROM proof_runs WHERE isolation = $1 AND reservation = $2 AND state <> 'retired'
 `
 
 type LiveProofReservationParams struct {
@@ -39,7 +39,7 @@ func (q *Queries) LiveProofReservation(ctx context.Context, arg LiveProofReserva
 }
 
 const proofRunOwners = `-- name: ProofRunOwners :many
-SELECT work_id, generation, member, consumer_key, request_record, detached FROM proof_run_consumers WHERE work_id = ? AND generation = ? AND detached = 0
+SELECT work_id, generation, member, consumer_key, request_record, detached FROM proof_run_consumers WHERE work_id = $1 AND generation = $2 AND detached = 0
 ORDER BY member, consumer_key
 `
 
@@ -79,7 +79,7 @@ func (q *Queries) ProofRunOwners(ctx context.Context, arg ProofRunOwnersParams) 
 }
 
 const proofRunResults = `-- name: ProofRunResults :many
-SELECT work_id, generation, member, observation_id FROM proof_run_results WHERE work_id = ? AND generation = ? ORDER BY member, observation_id
+SELECT work_id, generation, member, observation_id FROM proof_run_results WHERE work_id = $1 AND generation = $2 ORDER BY member, observation_id
 `
 
 type ProofRunResultsParams struct {
@@ -116,7 +116,7 @@ func (q *Queries) ProofRunResults(ctx context.Context, arg ProofRunResultsParams
 }
 
 const recoverableProofRuns = `-- name: RecoverableProofRuns :many
-SELECT work_id, generation, isolation, reservation, source_id, manifest_id, attempt_id, warden_request, warden_work, warden_attempt, run, state FROM proof_runs WHERE isolation = ? AND state <> 'retired' ORDER BY work_id
+SELECT work_id, generation, isolation, reservation, source_id, manifest_id, attempt_id, warden_request, warden_work, warden_attempt, run, state FROM proof_runs WHERE isolation = $1 AND state <> 'retired' ORDER BY work_id
 `
 
 func (q *Queries) RecoverableProofRuns(ctx context.Context, isolation string) ([]ProofRun, error) {

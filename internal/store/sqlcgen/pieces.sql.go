@@ -11,7 +11,7 @@ import (
 
 const getDesignPieces = `-- name: GetDesignPieces :one
 
-SELECT description, sigil, area_name, place FROM designs WHERE id = ?
+SELECT description, sigil, area_name, place FROM designs WHERE id = $1
 `
 
 type GetDesignPiecesRow struct {
@@ -39,7 +39,7 @@ func (q *Queries) GetDesignPieces(ctx context.Context, id string) (GetDesignPiec
 }
 
 const getEpicPieces = `-- name: GetEpicPieces :one
-SELECT short_title, description, sigil FROM epics WHERE id = ?
+SELECT short_title, description, sigil FROM epics WHERE id = $1
 `
 
 type GetEpicPiecesRow struct {
@@ -56,7 +56,7 @@ func (q *Queries) GetEpicPieces(ctx context.Context, id string) (GetEpicPiecesRo
 }
 
 const getEpicQuestionPieces = `-- name: GetEpicQuestionPieces :one
-SELECT difference, need_key, reversibility FROM epic_questions WHERE epic = ? AND seq = ?
+SELECT difference, need_key, reversibility FROM epic_questions WHERE epic = $1 AND seq = $2
 `
 
 type GetEpicQuestionPiecesParams struct {
@@ -78,7 +78,7 @@ func (q *Queries) GetEpicQuestionPieces(ctx context.Context, arg GetEpicQuestion
 }
 
 const getEvidenceCapturePieces = `-- name: GetEvidenceCapturePieces :one
-SELECT design, sheet, kind FROM evidence_captures WHERE id = ?
+SELECT design, sheet, kind FROM evidence_captures WHERE id = $1
 `
 
 type GetEvidenceCapturePiecesRow struct {
@@ -95,7 +95,7 @@ func (q *Queries) GetEvidenceCapturePieces(ctx context.Context, id string) (GetE
 }
 
 const getSessionPieces = `-- name: GetSessionPieces :one
-SELECT code, colour, symbol, place, description, title_by_owner FROM sessions WHERE id = ?
+SELECT code, colour, symbol, place, description, title_by_owner FROM sessions WHERE id = $1
 `
 
 type GetSessionPiecesRow struct {
@@ -122,7 +122,7 @@ func (q *Queries) GetSessionPieces(ctx context.Context, id string) (GetSessionPi
 }
 
 const setDesignAreaName = `-- name: SetDesignAreaName :execrows
-UPDATE designs SET area_name = ? WHERE id = ?
+UPDATE designs SET area_name = $1 WHERE id = $2
 `
 
 type SetDesignAreaNameParams struct {
@@ -139,7 +139,7 @@ func (q *Queries) SetDesignAreaName(ctx context.Context, arg SetDesignAreaNamePa
 }
 
 const setDesignDescription = `-- name: SetDesignDescription :execrows
-UPDATE designs SET description = ? WHERE id = ?
+UPDATE designs SET description = $1 WHERE id = $2
 `
 
 type SetDesignDescriptionParams struct {
@@ -156,7 +156,7 @@ func (q *Queries) SetDesignDescription(ctx context.Context, arg SetDesignDescrip
 }
 
 const setDesignPlace = `-- name: SetDesignPlace :execrows
-UPDATE designs SET place = ? WHERE id = ?
+UPDATE designs SET place = $1 WHERE id = $2
 `
 
 type SetDesignPlaceParams struct {
@@ -173,7 +173,7 @@ func (q *Queries) SetDesignPlace(ctx context.Context, arg SetDesignPlaceParams) 
 }
 
 const setDesignSigil = `-- name: SetDesignSigil :execrows
-UPDATE designs SET sigil = ? WHERE id = ?
+UPDATE designs SET sigil = $1 WHERE id = $2
 `
 
 type SetDesignSigilParams struct {
@@ -190,7 +190,7 @@ func (q *Queries) SetDesignSigil(ctx context.Context, arg SetDesignSigilParams) 
 }
 
 const setEpicDescription = `-- name: SetEpicDescription :execrows
-UPDATE epics SET description = ? WHERE id = ?
+UPDATE epics SET description = $1 WHERE id = $2
 `
 
 type SetEpicDescriptionParams struct {
@@ -207,7 +207,7 @@ func (q *Queries) SetEpicDescription(ctx context.Context, arg SetEpicDescription
 }
 
 const setEpicQuestionDifference = `-- name: SetEpicQuestionDifference :execrows
-UPDATE epic_questions SET difference = ? WHERE epic = ? AND seq = ?
+UPDATE epic_questions SET difference = $1 WHERE epic = $2 AND seq = $3
 `
 
 type SetEpicQuestionDifferenceParams struct {
@@ -225,7 +225,7 @@ func (q *Queries) SetEpicQuestionDifference(ctx context.Context, arg SetEpicQues
 }
 
 const setEpicQuestionNeedKey = `-- name: SetEpicQuestionNeedKey :execrows
-UPDATE epic_questions SET need_key = ? WHERE epic = ? AND seq = ?
+UPDATE epic_questions SET need_key = $1 WHERE epic = $2 AND seq = $3
 `
 
 type SetEpicQuestionNeedKeyParams struct {
@@ -243,7 +243,7 @@ func (q *Queries) SetEpicQuestionNeedKey(ctx context.Context, arg SetEpicQuestio
 }
 
 const setEpicQuestionReversibility = `-- name: SetEpicQuestionReversibility :execrows
-UPDATE epic_questions SET reversibility = ? WHERE epic = ? AND seq = ?
+UPDATE epic_questions SET reversibility = $1 WHERE epic = $2 AND seq = $3
 `
 
 type SetEpicQuestionReversibilityParams struct {
@@ -261,7 +261,7 @@ func (q *Queries) SetEpicQuestionReversibility(ctx context.Context, arg SetEpicQ
 }
 
 const setEpicShortTitle = `-- name: SetEpicShortTitle :execrows
-UPDATE epics SET short_title = ? WHERE id = ?
+UPDATE epics SET short_title = $1 WHERE id = $2
 `
 
 type SetEpicShortTitleParams struct {
@@ -278,7 +278,7 @@ func (q *Queries) SetEpicShortTitle(ctx context.Context, arg SetEpicShortTitlePa
 }
 
 const setEpicSigil = `-- name: SetEpicSigil :execrows
-UPDATE epics SET sigil = ? WHERE id = ?
+UPDATE epics SET sigil = $1 WHERE id = $2
 `
 
 type SetEpicSigilParams struct {
@@ -295,7 +295,7 @@ func (q *Queries) SetEpicSigil(ctx context.Context, arg SetEpicSigilParams) (int
 }
 
 const setEvidenceCaptureDesign = `-- name: SetEvidenceCaptureDesign :execrows
-UPDATE evidence_captures SET design = ? WHERE id = ?
+UPDATE evidence_captures SET design = $1 WHERE id = $2
 `
 
 type SetEvidenceCaptureDesignParams struct {
@@ -312,7 +312,7 @@ func (q *Queries) SetEvidenceCaptureDesign(ctx context.Context, arg SetEvidenceC
 }
 
 const setEvidenceCaptureKind = `-- name: SetEvidenceCaptureKind :execrows
-UPDATE evidence_captures SET kind = ? WHERE id = ?
+UPDATE evidence_captures SET kind = $1 WHERE id = $2
 `
 
 type SetEvidenceCaptureKindParams struct {
@@ -329,7 +329,7 @@ func (q *Queries) SetEvidenceCaptureKind(ctx context.Context, arg SetEvidenceCap
 }
 
 const setEvidenceCaptureSheet = `-- name: SetEvidenceCaptureSheet :execrows
-UPDATE evidence_captures SET sheet = ? WHERE id = ?
+UPDATE evidence_captures SET sheet = $1 WHERE id = $2
 `
 
 type SetEvidenceCaptureSheetParams struct {
@@ -346,7 +346,7 @@ func (q *Queries) SetEvidenceCaptureSheet(ctx context.Context, arg SetEvidenceCa
 }
 
 const setSessionCode = `-- name: SetSessionCode :execrows
-UPDATE sessions SET code = ? WHERE id = ?
+UPDATE sessions SET code = $1 WHERE id = $2
 `
 
 type SetSessionCodeParams struct {
@@ -363,7 +363,7 @@ func (q *Queries) SetSessionCode(ctx context.Context, arg SetSessionCodeParams) 
 }
 
 const setSessionColour = `-- name: SetSessionColour :execrows
-UPDATE sessions SET colour = ? WHERE id = ?
+UPDATE sessions SET colour = $1 WHERE id = $2
 `
 
 type SetSessionColourParams struct {
@@ -380,7 +380,7 @@ func (q *Queries) SetSessionColour(ctx context.Context, arg SetSessionColourPara
 }
 
 const setSessionDescription = `-- name: SetSessionDescription :execrows
-UPDATE sessions SET description = ? WHERE id = ?
+UPDATE sessions SET description = $1 WHERE id = $2
 `
 
 type SetSessionDescriptionParams struct {
@@ -397,7 +397,7 @@ func (q *Queries) SetSessionDescription(ctx context.Context, arg SetSessionDescr
 }
 
 const setSessionPlace = `-- name: SetSessionPlace :execrows
-UPDATE sessions SET place = ? WHERE id = ?
+UPDATE sessions SET place = $1 WHERE id = $2
 `
 
 type SetSessionPlaceParams struct {
@@ -414,7 +414,7 @@ func (q *Queries) SetSessionPlace(ctx context.Context, arg SetSessionPlaceParams
 }
 
 const setSessionSymbol = `-- name: SetSessionSymbol :execrows
-UPDATE sessions SET symbol = ? WHERE id = ?
+UPDATE sessions SET symbol = $1 WHERE id = $2
 `
 
 type SetSessionSymbolParams struct {
@@ -431,7 +431,7 @@ func (q *Queries) SetSessionSymbol(ctx context.Context, arg SetSessionSymbolPara
 }
 
 const setSessionTitleByOwner = `-- name: SetSessionTitleByOwner :execrows
-UPDATE sessions SET title_by_owner = ? WHERE id = ?
+UPDATE sessions SET title_by_owner = $1 WHERE id = $2
 `
 
 type SetSessionTitleByOwnerParams struct {

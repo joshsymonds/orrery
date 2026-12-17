@@ -33,8 +33,8 @@ func checkBeginMessage(
 	}
 	proposal := decisions[len(decisions)-1].GetAt()
 	rows, err := db.QueryContext(ctx, `SELECT m.id,m.body FROM client_messages m
- JOIN devices d ON d.id=m.device WHERE m.kind='say' AND m.target=? AND m.state='delivered' AND m.received>?
- ORDER BY m.received DESC,m.rowid DESC`, "session:"+session, proposal)
+ JOIN devices d ON d.id=m.device WHERE m.kind='say' AND m.target=$1 AND m.state='delivered' AND m.received>$2
+ ORDER BY m.received DESC,m.source_ordinal DESC`, "session:"+session, proposal)
 	if err != nil {
 		return fmt.Errorf("read owner messages: %w", err)
 	}
@@ -86,7 +86,7 @@ func (s *Store) DeliveryStartWake() <-chan struct{} { return s.deliveryWake }
 func (s *Store) PendingDeliveryStarts(ctx context.Context) (jobs []DeliveryStart, err error) {
 	rows, err := s.read.QueryContext(
 		ctx,
-		"SELECT contract,generation,(SELECT MAX(revision) FROM delivery_plans p WHERE p.contract=delivery_attention.contract) FROM delivery_attention WHERE state=? ORDER BY at,contract",
+		"SELECT contract,generation,(SELECT MAX(revision) FROM delivery_plans p WHERE p.contract=delivery_attention.contract) FROM delivery_attention WHERE state=$1 ORDER BY at,contract",
 		DeliveryPreparing,
 	)
 	if err != nil {
@@ -111,8 +111,8 @@ func readDeliveryStart(ctx context.Context, db sqlcgen.DBTX, record *v1.Delivery
 		return nil
 	}
 	var state, words string
-	err := db.QueryRowContext(ctx, `SELECT state,words FROM delivery_attention WHERE contract=? AND state IN (?,?)
- AND ?=(SELECT MAX(revision) FROM delivery_plans WHERE contract=?)`, record.Contract, DeliveryPreparing, DeliveryPreparationFailed, record.GetPlan().GetRevision(), record.Contract).Scan(&state, &words)
+	err := db.QueryRowContext(ctx, `SELECT state,words FROM delivery_attention WHERE contract=$1 AND state IN ($2,$3)
+ AND $4=(SELECT MAX(revision) FROM delivery_plans WHERE contract=$5)`, record.Contract, DeliveryPreparing, DeliveryPreparationFailed, record.GetPlan().GetRevision(), record.Contract).Scan(&state, &words)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -143,7 +143,7 @@ func (s *Store) FinishDeliveryStart(
 ) error {
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		var generation int64
-		err := db.QueryRowContext(ctx, "SELECT generation FROM delivery_attention WHERE contract=? AND state=? AND ?=(SELECT MAX(revision) FROM delivery_plans p WHERE p.contract=delivery_attention.contract)", job.Contract, DeliveryPreparing, job.Plan).
+		err := db.QueryRowContext(ctx, "SELECT generation FROM delivery_attention WHERE contract=$1 AND state=$2 AND $3=(SELECT MAX(revision) FROM delivery_plans p WHERE p.contract=delivery_attention.contract)", job.Contract, DeliveryPreparing, job.Plan).
 			Scan(&generation)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil

@@ -51,7 +51,7 @@ func readProofHistory(
 		return history, nil
 	}
 	rows, err := db.QueryContext(ctx, `SELECT version, body FROM contract_versions
-		WHERE contract = ? AND version BETWEEN ? AND ? ORDER BY version`, record.GetContract(), first, record.GetVersion())
+		WHERE contract = $1 AND version BETWEEN $2 AND $3 ORDER BY version`, record.GetContract(), first, record.GetVersion())
 	if err != nil {
 		return nil, fmt.Errorf("read proof history: %w", err)
 	}

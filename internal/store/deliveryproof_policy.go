@@ -96,7 +96,7 @@ func (a *deliveryAuthority) credit(
 	excluded bool,
 ) (err error) {
 	var data []byte
-	if err = db.QueryRowContext(ctx, "SELECT record_pb FROM proof_records WHERE id=?", p.Run).Scan(&data); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT record_pb FROM proof_records WHERE id=$1", p.Run).Scan(&data); err != nil {
 		return fmt.Errorf("delivery record: %w", err)
 	}
 	var record proof.Record
@@ -109,12 +109,12 @@ func (a *deliveryAuthority) credit(
 	rows, err := db.QueryContext(ctx, `SELECT p.gate,p.obligation,r.record_pb FROM proof_stage_progress p
  JOIN proof_activations a USING(activation_key)
  LEFT JOIN proof_records r ON r.id=p.verdict_id
- WHERE a.retired_reason IS NULL AND a.change_id=? AND json_extract(a.identity_json,'$.requirement')=?
+ WHERE a.retired_reason IS NULL AND a.change_id=$1 AND (convert_from(a.identity_json,'UTF8')::json #>> '{requirement}')=$2
  AND p.stage='fulfillment' AND NOT EXISTS(SELECT 1 FROM proof_stage_progress newer
  WHERE newer.stage_key=p.stage_key AND newer.obligation=p.obligation AND newer.revision>p.revision)
- AND ((? AND p.disposition='inapplicable' AND p.decision_id=?) OR
- (NOT ? AND p.disposition='settled' AND p.stage_key IN
- (SELECT json_extract(reservation,'$.stage') FROM proof_runs WHERE attempt_id=?)))`,
+ AND (($3 AND p.disposition='inapplicable' AND p.decision_id=$4) OR
+ (NOT $5 AND p.disposition='settled' AND p.stage_key IN
+ (SELECT (reservation::json #>> '{stage}') FROM proof_runs WHERE attempt_id=$6)))`,
 		p.Change, p.Requirement, excluded, p.Run, excluded, record.GetObservation().GetAttemptId())
 	if err != nil {
 		return fmt.Errorf("delivery progress: %w", err)

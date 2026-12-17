@@ -45,7 +45,7 @@ func judgeDelivery(
 		return fmt.Errorf("encode delivery judgment: %w", err)
 	}
 	_, err = db.ExecContext(ctx, `INSERT INTO delivery_judgments (contract, version, plan, snapshot, body, at)
-		VALUES (?, ?, ?, ?, ?, ?)`, current.GetContract(), current.GetVersion(), current.GetPlan().GetRevision(),
+		VALUES ($1, $2, $3, $4, $5, $6)`, current.GetContract(), current.GetVersion(), current.GetPlan().GetRevision(),
 		current.GetSnapshot(), string(body), at.Unix())
 	if err != nil {
 		return fmt.Errorf("record delivery judgment: %w", err)
@@ -184,7 +184,7 @@ func storedDeliveryJudgment(
 ) (*v1.DeliveryRecord, error) {
 	var body string
 	err := db.QueryRowContext(ctx, `SELECT body FROM delivery_judgments
-		WHERE contract = ? AND snapshot = ? AND (? = 0 OR version = ?) AND (? = 0 OR plan = ?)`,
+		WHERE contract = $1 AND snapshot = $2 AND ($3 = 0 OR version = $4) AND ($5 = 0 OR plan = $6)`,
 		id, snapshot, version, version, plan, plan).Scan(&body)
 	if err != nil {
 		return nil, fmt.Errorf("read delivery judgment: %w", err)

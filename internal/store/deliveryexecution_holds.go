@@ -19,8 +19,8 @@ var ErrHoldChanged = errors.New("the change's hold moved; read the plan again")
 // take a reserved Change id before the graph starts. Check inside the write.
 func refusePlannedExecution(ctx context.Context, db sqlcgen.DBTX, id string) error {
 	var planned bool
-	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM delivery_agreements WHERE contract=?)
-		OR EXISTS(SELECT 1 FROM delivery_changes WHERE change_id=?)`, id, id).Scan(&planned)
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM delivery_agreements WHERE contract=$1)
+		OR EXISTS(SELECT 1 FROM delivery_changes WHERE change_id=$2)`, id, id).Scan(&planned)
 	if err != nil {
 		return fmt.Errorf("look up plan of %s: %w", id, err)
 	}
@@ -32,7 +32,7 @@ func refusePlannedExecution(ctx context.Context, db sqlcgen.DBTX, id string) err
 
 func executionPhase(ctx context.Context, db sqlcgen.DBTX, id string) (string, error) {
 	var phase string
-	err := db.QueryRowContext(ctx, `SELECT phase FROM epics WHERE id=?`, id).Scan(&phase)
+	err := db.QueryRowContext(ctx, `SELECT phase FROM epics WHERE id=$1`, id).Scan(&phase)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -51,7 +51,7 @@ func writeDeliveryHold(ctx context.Context, db sqlcgen.DBTX, change *v1.Delivery
 	if err != nil {
 		return fmt.Errorf("encode dependencies of %s: %w", change.GetId(), err)
 	}
-	_, err = db.ExecContext(ctx, `INSERT INTO delivery_holds (epic, revision, predecessors) VALUES (?, ?, ?)
+	_, err = db.ExecContext(ctx, `INSERT INTO delivery_holds (epic, revision, predecessors) VALUES ($1, $2, $3)
 		ON CONFLICT(epic) DO UPDATE SET revision=excluded.revision, predecessors=excluded.predecessors, told=''`,
 		change.GetId(), revision, string(encoded))
 	if err != nil {
@@ -65,7 +65,7 @@ func writeDeliveryHold(ctx context.Context, db sqlcgen.DBTX, change *v1.Delivery
 func readDeliveryHold(ctx context.Context, db sqlcgen.DBTX, held *HeldEpic) error {
 	var raw string
 	err := db.QueryRowContext(ctx, `SELECT h.revision,h.predecessors,h.told,e.paused FROM delivery_holds h
-		JOIN epics e ON e.id=h.epic WHERE h.epic=?`, held.ID).Scan(&held.Plan, &raw, &held.Told, &held.Paused)
+		JOIN epics e ON e.id=h.epic WHERE h.epic=$1`, held.ID).Scan(&held.Plan, &raw, &held.Told, &held.Paused)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -79,7 +79,7 @@ func readDeliveryHold(ctx context.Context, db sqlcgen.DBTX, held *HeldEpic) erro
 	for _, id := range ids {
 		var phase string
 		var since int64
-		err = db.QueryRowContext(ctx, `SELECT phase, phase_at FROM epics WHERE id=?`, id).Scan(&phase, &since)
+		err = db.QueryRowContext(ctx, `SELECT phase, phase_at FROM epics WHERE id=$1`, id).Scan(&phase, &since)
 		if err != nil {
 			return fmt.Errorf("read change %s required by %s: %w", id, held.ID, err)
 		}
@@ -119,8 +119,8 @@ func (s *Store) TellDeliveryHold(ctx context.Context, read HeldEpic, text string
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		_, err := db.ExecContext(
 			withEpicEvent(ctx),
-			`UPDATE delivery_holds SET told=?,told_at=?,generation=generation+1 WHERE epic=? AND revision=?
-			AND told=? AND told<>? AND EXISTS (SELECT 1 FROM epics WHERE id=? AND phase='held' AND paused=0)`,
+			`UPDATE delivery_holds SET told=$1,told_at=$2,generation=generation+1 WHERE epic=$3 AND revision=$4
+			AND told=$5 AND told<>$6 AND EXISTS (SELECT 1 FROM epics WHERE id=$7 AND phase='held' AND paused=0)`,
 			text,
 			at.Unix(),
 			read.ID,

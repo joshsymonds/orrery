@@ -10,7 +10,7 @@ import (
 )
 
 const deleteBlueprintCaptureLists = `-- name: DeleteBlueprintCaptureLists :exec
-DELETE FROM blueprint_capture_lists WHERE design = ?
+DELETE FROM blueprint_capture_lists WHERE design = $1
 `
 
 func (q *Queries) DeleteBlueprintCaptureLists(ctx context.Context, design string) error {
@@ -19,7 +19,7 @@ func (q *Queries) DeleteBlueprintCaptureLists(ctx context.Context, design string
 }
 
 const deleteBlueprintJudgeNotes = `-- name: DeleteBlueprintJudgeNotes :exec
-DELETE FROM blueprint_judge_notes WHERE design = ?
+DELETE FROM blueprint_judge_notes WHERE design = $1
 `
 
 func (q *Queries) DeleteBlueprintJudgeNotes(ctx context.Context, design string) error {
@@ -28,7 +28,7 @@ func (q *Queries) DeleteBlueprintJudgeNotes(ctx context.Context, design string) 
 }
 
 const deleteBlueprintPins = `-- name: DeleteBlueprintPins :exec
-DELETE FROM blueprint_pins WHERE design = ?
+DELETE FROM blueprint_pins WHERE design = $1
 `
 
 func (q *Queries) DeleteBlueprintPins(ctx context.Context, design string) error {
@@ -38,7 +38,7 @@ func (q *Queries) DeleteBlueprintPins(ctx context.Context, design string) error 
 
 const deleteBlueprintRegionEpics = `-- name: DeleteBlueprintRegionEpics :exec
 
-DELETE FROM blueprint_region_epics WHERE design = ?
+DELETE FROM blueprint_region_epics WHERE design = $1
 `
 
 // The reads and writes of a design's blueprint sheets, their revisions and regions, and its pins, in the tables migration
@@ -51,7 +51,7 @@ func (q *Queries) DeleteBlueprintRegionEpics(ctx context.Context, design string)
 }
 
 const deleteBlueprintRegions = `-- name: DeleteBlueprintRegions :exec
-DELETE FROM blueprint_regions WHERE design = ?
+DELETE FROM blueprint_regions WHERE design = $1
 `
 
 func (q *Queries) DeleteBlueprintRegions(ctx context.Context, design string) error {
@@ -60,7 +60,7 @@ func (q *Queries) DeleteBlueprintRegions(ctx context.Context, design string) err
 }
 
 const deleteBlueprintRevisions = `-- name: DeleteBlueprintRevisions :exec
-DELETE FROM blueprint_revisions WHERE design = ?
+DELETE FROM blueprint_revisions WHERE design = $1
 `
 
 func (q *Queries) DeleteBlueprintRevisions(ctx context.Context, design string) error {
@@ -69,7 +69,7 @@ func (q *Queries) DeleteBlueprintRevisions(ctx context.Context, design string) e
 }
 
 const deleteBlueprintSheets = `-- name: DeleteBlueprintSheets :exec
-DELETE FROM blueprint_sheets WHERE design = ?
+DELETE FROM blueprint_sheets WHERE design = $1
 `
 
 func (q *Queries) DeleteBlueprintSheets(ctx context.Context, design string) error {
@@ -78,7 +78,7 @@ func (q *Queries) DeleteBlueprintSheets(ctx context.Context, design string) erro
 }
 
 const insertBlueprintCaptureList = `-- name: InsertBlueprintCaptureList :exec
-INSERT INTO blueprint_capture_lists (design, sheet, list, position, value) VALUES (?, ?, ?, ?, ?)
+INSERT INTO blueprint_capture_lists (design, sheet, list, position, value) VALUES ($1, $2, $3, $4, $5)
 `
 
 type InsertBlueprintCaptureListParams struct {
@@ -101,7 +101,7 @@ func (q *Queries) InsertBlueprintCaptureList(ctx context.Context, arg InsertBlue
 }
 
 const insertBlueprintJudgeNote = `-- name: InsertBlueprintJudgeNote :exec
-INSERT INTO blueprint_judge_notes (design, sheet, number, position, what, text) VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO blueprint_judge_notes (design, sheet, number, position, what, text) VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertBlueprintJudgeNoteParams struct {
@@ -128,7 +128,7 @@ func (q *Queries) InsertBlueprintJudgeNote(ctx context.Context, arg InsertBluepr
 const insertBlueprintPin = `-- name: InsertBlueprintPin :exec
 INSERT INTO blueprint_pins (design, number, sheet, region, words, requirement, epic, moved_at_revision,
     contract, contract_version, plan_revision)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 `
 
 type InsertBlueprintPinParams struct {
@@ -165,17 +165,17 @@ func (q *Queries) InsertBlueprintPin(ctx context.Context, arg InsertBlueprintPin
 const insertBlueprintRegion = `-- name: InsertBlueprintRegion :exec
 INSERT INTO blueprint_regions (design, sheet, region, place_x, place_y, place_width, place_height, text, disposition,
     wont_build_why, how_checked, unchecked)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 `
 
 type InsertBlueprintRegionParams struct {
 	Design       string
 	Sheet        string
 	Region       string
-	PlaceX       interface{}
-	PlaceY       interface{}
-	PlaceWidth   interface{}
-	PlaceHeight  interface{}
+	PlaceX       any
+	PlaceY       any
+	PlaceWidth   any
+	PlaceHeight  any
 	Text         string
 	Disposition  int64
 	WontBuildWhy string
@@ -202,7 +202,7 @@ func (q *Queries) InsertBlueprintRegion(ctx context.Context, arg InsertBlueprint
 }
 
 const insertBlueprintRegionEpic = `-- name: InsertBlueprintRegionEpic :exec
-INSERT INTO blueprint_region_epics (design, sheet, region, position, epic) VALUES (?, ?, ?, ?, ?)
+INSERT INTO blueprint_region_epics (design, sheet, region, position, epic) VALUES ($1, $2, $3, $4, $5)
 `
 
 type InsertBlueprintRegionEpicParams struct {
@@ -227,7 +227,7 @@ func (q *Queries) InsertBlueprintRegionEpic(ctx context.Context, arg InsertBluep
 const insertBlueprintRevision = `-- name: InsertBlueprintRevision :exec
 INSERT INTO blueprint_revisions (design, sheet, number, sentence, artifact_hash, first_picture_hash, final_picture_hash,
     what_changed, self_check)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type InsertBlueprintRevisionParams struct {
@@ -259,7 +259,7 @@ func (q *Queries) InsertBlueprintRevision(ctx context.Context, arg InsertBluepri
 
 const insertBlueprintSheet = `-- name: InsertBlueprintSheet :exec
 INSERT INTO blueprint_sheets (design, id, kind, family, name, side_effect, captured, capture_artifact_kind)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertBlueprintSheetParams struct {
@@ -270,7 +270,7 @@ type InsertBlueprintSheetParams struct {
 	Name                string
 	SideEffect          int64
 	Captured            int64
-	CaptureArtifactKind interface{}
+	CaptureArtifactKind any
 }
 
 func (q *Queries) InsertBlueprintSheet(ctx context.Context, arg InsertBlueprintSheetParams) error {
@@ -288,7 +288,7 @@ func (q *Queries) InsertBlueprintSheet(ctx context.Context, arg InsertBlueprintS
 }
 
 const listBlueprintCaptureLists = `-- name: ListBlueprintCaptureLists :many
-SELECT sheet, list, value FROM blueprint_capture_lists WHERE design = ? ORDER BY sheet, list, position
+SELECT sheet, list, value FROM blueprint_capture_lists WHERE design = $1 ORDER BY sheet, list, position
 `
 
 type ListBlueprintCaptureListsRow struct {
@@ -321,7 +321,7 @@ func (q *Queries) ListBlueprintCaptureLists(ctx context.Context, design string) 
 }
 
 const listBlueprintJudgeNotes = `-- name: ListBlueprintJudgeNotes :many
-SELECT sheet, number, what, text FROM blueprint_judge_notes WHERE design = ? ORDER BY sheet, number, position
+SELECT sheet, number, what, text FROM blueprint_judge_notes WHERE design = $1 ORDER BY sheet, number, position
 `
 
 type ListBlueprintJudgeNotesRow struct {
@@ -361,7 +361,7 @@ func (q *Queries) ListBlueprintJudgeNotes(ctx context.Context, design string) ([
 
 const listBlueprintPins = `-- name: ListBlueprintPins :many
 SELECT number, sheet, region, words, requirement, epic, moved_at_revision, contract, contract_version, plan_revision
-FROM blueprint_pins WHERE design = ? ORDER BY number
+FROM blueprint_pins WHERE design = $1 ORDER BY number
 `
 
 type ListBlueprintPinsRow struct {
@@ -412,7 +412,7 @@ func (q *Queries) ListBlueprintPins(ctx context.Context, design string) ([]ListB
 }
 
 const listBlueprintRegionEpics = `-- name: ListBlueprintRegionEpics :many
-SELECT sheet, region, epic FROM blueprint_region_epics WHERE design = ? ORDER BY sheet, region, position
+SELECT sheet, region, epic FROM blueprint_region_epics WHERE design = $1 ORDER BY sheet, region, position
 `
 
 type ListBlueprintRegionEpicsRow struct {
@@ -447,16 +447,16 @@ func (q *Queries) ListBlueprintRegionEpics(ctx context.Context, design string) (
 const listBlueprintRegions = `-- name: ListBlueprintRegions :many
 SELECT sheet, region, place_x, place_y, place_width, place_height, text, disposition, wont_build_why, how_checked,
     unchecked
-FROM blueprint_regions WHERE design = ? ORDER BY sheet, region
+FROM blueprint_regions WHERE design = $1 ORDER BY sheet, region
 `
 
 type ListBlueprintRegionsRow struct {
 	Sheet        string
 	Region       string
-	PlaceX       interface{}
-	PlaceY       interface{}
-	PlaceWidth   interface{}
-	PlaceHeight  interface{}
+	PlaceX       any
+	PlaceY       any
+	PlaceWidth   any
+	PlaceHeight  any
 	Text         string
 	Disposition  int64
 	WontBuildWhy string
@@ -501,7 +501,7 @@ func (q *Queries) ListBlueprintRegions(ctx context.Context, design string) ([]Li
 
 const listBlueprintRevisions = `-- name: ListBlueprintRevisions :many
 SELECT sheet, number, sentence, artifact_hash, first_picture_hash, final_picture_hash, what_changed, self_check
-FROM blueprint_revisions WHERE design = ? ORDER BY sheet, number
+FROM blueprint_revisions WHERE design = $1 ORDER BY sheet, number
 `
 
 type ListBlueprintRevisionsRow struct {
@@ -549,7 +549,7 @@ func (q *Queries) ListBlueprintRevisions(ctx context.Context, design string) ([]
 
 const listBlueprintSheets = `-- name: ListBlueprintSheets :many
 SELECT id, kind, family, name, side_effect, captured, capture_artifact_kind
-FROM blueprint_sheets WHERE design = ? ORDER BY id
+FROM blueprint_sheets WHERE design = $1 ORDER BY id
 `
 
 type ListBlueprintSheetsRow struct {
@@ -559,7 +559,7 @@ type ListBlueprintSheetsRow struct {
 	Name                string
 	SideEffect          int64
 	Captured            int64
-	CaptureArtifactKind interface{}
+	CaptureArtifactKind any
 }
 
 func (q *Queries) ListBlueprintSheets(ctx context.Context, design string) ([]ListBlueprintSheetsRow, error) {

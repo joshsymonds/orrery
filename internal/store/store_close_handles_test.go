@@ -22,7 +22,7 @@ func TestStoreCloseHandlesRefuseCallsAndLeaveNoConnectionOpen(t *testing.T) {
 	if err := s.read.PingContext(ctx); err != nil {
 		t.Fatalf("Ping the read pool: %v", err)
 	}
-	writer, reads := s.connector.open.Load(), s.readConnector.open.Load()
+	writer, reads := s.db.Stats().OpenConnections, s.read.Stats().OpenConnections
 	t.Logf("before Close: writer connections open %d, read connections open %d", writer, reads)
 	if writer == 0 || reads == 0 {
 		t.Fatalf("before Close: writer connections open = %d, read connections open = %d, want both open",
@@ -38,7 +38,7 @@ func TestStoreCloseHandlesRefuseCallsAndLeaveNoConnectionOpen(t *testing.T) {
 	if err := s.read.PingContext(ctx); err == nil {
 		t.Error("Ping the read pool after Close succeeded, want an error")
 	}
-	writer, reads = s.connector.open.Load(), s.readConnector.open.Load()
+	writer, reads = s.db.Stats().OpenConnections, s.read.Stats().OpenConnections
 	t.Logf("after Close: calls on both handles refused; writer connections open %d, read connections open %d",
 		writer, reads)
 	if writer != 0 {

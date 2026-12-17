@@ -11,7 +11,7 @@ import (
 
 const deleteBlueprintCaptures = `-- name: DeleteBlueprintCaptures :exec
 
-DELETE FROM blueprint_captures WHERE design = ?
+DELETE FROM blueprint_captures WHERE design = $1
 `
 
 // The reads and writes of a design's captures, diffs, verdicts, landing sentences and strays, in the tables migration 00211
@@ -25,7 +25,7 @@ func (q *Queries) DeleteBlueprintCaptures(ctx context.Context, design string) er
 }
 
 const deleteBlueprintDiffChangeEpics = `-- name: DeleteBlueprintDiffChangeEpics :exec
-DELETE FROM blueprint_diff_change_epics WHERE design = ?
+DELETE FROM blueprint_diff_change_epics WHERE design = $1
 `
 
 func (q *Queries) DeleteBlueprintDiffChangeEpics(ctx context.Context, design string) error {
@@ -34,7 +34,7 @@ func (q *Queries) DeleteBlueprintDiffChangeEpics(ctx context.Context, design str
 }
 
 const deleteBlueprintDiffChanges = `-- name: DeleteBlueprintDiffChanges :exec
-DELETE FROM blueprint_diff_changes WHERE design = ?
+DELETE FROM blueprint_diff_changes WHERE design = $1
 `
 
 func (q *Queries) DeleteBlueprintDiffChanges(ctx context.Context, design string) error {
@@ -43,7 +43,7 @@ func (q *Queries) DeleteBlueprintDiffChanges(ctx context.Context, design string)
 }
 
 const deleteBlueprintDiffs = `-- name: DeleteBlueprintDiffs :exec
-DELETE FROM blueprint_diffs WHERE design = ?
+DELETE FROM blueprint_diffs WHERE design = $1
 `
 
 func (q *Queries) DeleteBlueprintDiffs(ctx context.Context, design string) error {
@@ -52,7 +52,7 @@ func (q *Queries) DeleteBlueprintDiffs(ctx context.Context, design string) error
 }
 
 const deleteBlueprintLandingSentences = `-- name: DeleteBlueprintLandingSentences :exec
-DELETE FROM blueprint_landing_sentences WHERE design = ?
+DELETE FROM blueprint_landing_sentences WHERE design = $1
 `
 
 func (q *Queries) DeleteBlueprintLandingSentences(ctx context.Context, design string) error {
@@ -61,7 +61,7 @@ func (q *Queries) DeleteBlueprintLandingSentences(ctx context.Context, design st
 }
 
 const deleteBlueprintRestyled = `-- name: DeleteBlueprintRestyled :exec
-DELETE FROM blueprint_restyled WHERE design = ?
+DELETE FROM blueprint_restyled WHERE design = $1
 `
 
 func (q *Queries) DeleteBlueprintRestyled(ctx context.Context, design string) error {
@@ -70,7 +70,7 @@ func (q *Queries) DeleteBlueprintRestyled(ctx context.Context, design string) er
 }
 
 const deleteBlueprintStrays = `-- name: DeleteBlueprintStrays :exec
-DELETE FROM blueprint_strays WHERE design = ?
+DELETE FROM blueprint_strays WHERE design = $1
 `
 
 func (q *Queries) DeleteBlueprintStrays(ctx context.Context, design string) error {
@@ -79,7 +79,7 @@ func (q *Queries) DeleteBlueprintStrays(ctx context.Context, design string) erro
 }
 
 const deleteBlueprintVerdictFindings = `-- name: DeleteBlueprintVerdictFindings :exec
-DELETE FROM blueprint_verdict_findings WHERE design = ?
+DELETE FROM blueprint_verdict_findings WHERE design = $1
 `
 
 func (q *Queries) DeleteBlueprintVerdictFindings(ctx context.Context, design string) error {
@@ -88,7 +88,7 @@ func (q *Queries) DeleteBlueprintVerdictFindings(ctx context.Context, design str
 }
 
 const deleteBlueprintVerdicts = `-- name: DeleteBlueprintVerdicts :exec
-DELETE FROM blueprint_verdicts WHERE design = ?
+DELETE FROM blueprint_verdicts WHERE design = $1
 `
 
 func (q *Queries) DeleteBlueprintVerdicts(ctx context.Context, design string) error {
@@ -97,7 +97,7 @@ func (q *Queries) DeleteBlueprintVerdicts(ctx context.Context, design string) er
 }
 
 const insertBlueprintCapture = `-- name: InsertBlueprintCapture :exec
-INSERT INTO blueprint_captures (design, id, kind, epic, ordinal, commit_sha, time) VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO blueprint_captures (design, id, kind, epic, ordinal, commit_sha, time) VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type InsertBlueprintCaptureParams struct {
@@ -124,7 +124,7 @@ func (q *Queries) InsertBlueprintCapture(ctx context.Context, arg InsertBlueprin
 }
 
 const insertBlueprintDiff = `-- name: InsertBlueprintDiff :exec
-INSERT INTO blueprint_diffs (design, capture, sheet) VALUES (?, ?, ?)
+INSERT INTO blueprint_diffs (design, capture, sheet) VALUES ($1, $2, $3)
 `
 
 type InsertBlueprintDiffParams struct {
@@ -139,7 +139,7 @@ func (q *Queries) InsertBlueprintDiff(ctx context.Context, arg InsertBlueprintDi
 }
 
 const insertBlueprintDiffChange = `-- name: InsertBlueprintDiffChange :exec
-INSERT INTO blueprint_diff_changes (design, capture, sheet, region, merged) VALUES (?, ?, ?, ?, ?)
+INSERT INTO blueprint_diff_changes (design, capture, sheet, region, merged) VALUES ($1, $2, $3, $4, $5)
 `
 
 type InsertBlueprintDiffChangeParams struct {
@@ -162,7 +162,7 @@ func (q *Queries) InsertBlueprintDiffChange(ctx context.Context, arg InsertBluep
 }
 
 const insertBlueprintDiffChangeEpic = `-- name: InsertBlueprintDiffChangeEpic :exec
-INSERT INTO blueprint_diff_change_epics (design, capture, sheet, region, position, epic) VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO blueprint_diff_change_epics (design, capture, sheet, region, position, epic) VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertBlueprintDiffChangeEpicParams struct {
@@ -187,7 +187,7 @@ func (q *Queries) InsertBlueprintDiffChangeEpic(ctx context.Context, arg InsertB
 }
 
 const insertBlueprintLandingSentence = `-- name: InsertBlueprintLandingSentence :exec
-INSERT INTO blueprint_landing_sentences (design, epic, sheet, will, did) VALUES (?, ?, ?, ?, ?)
+INSERT INTO blueprint_landing_sentences (design, epic, sheet, will, did) VALUES ($1, $2, $3, $4, $5)
 `
 
 type InsertBlueprintLandingSentenceParams struct {
@@ -211,7 +211,7 @@ func (q *Queries) InsertBlueprintLandingSentence(ctx context.Context, arg Insert
 
 const insertBlueprintRestyled = `-- name: InsertBlueprintRestyled :exec
 INSERT INTO blueprint_restyled (design, capture, sheet, region, base_picture_hash, tip_picture_hash)
-VALUES (?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertBlueprintRestyledParams struct {
@@ -236,7 +236,7 @@ func (q *Queries) InsertBlueprintRestyled(ctx context.Context, arg InsertBluepri
 }
 
 const insertBlueprintStray = `-- name: InsertBlueprintStray :exec
-INSERT INTO blueprint_strays (design, position, what, epic, raised_to_owner, planner_reason) VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO blueprint_strays (design, position, what, epic, raised_to_owner, planner_reason) VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertBlueprintStrayParams struct {
@@ -261,7 +261,7 @@ func (q *Queries) InsertBlueprintStray(ctx context.Context, arg InsertBlueprintS
 }
 
 const insertBlueprintVerdict = `-- name: InsertBlueprintVerdict :exec
-INSERT INTO blueprint_verdicts (design, pin, capture, outcome) VALUES (?, ?, ?, ?)
+INSERT INTO blueprint_verdicts (design, pin, capture, outcome) VALUES ($1, $2, $3, $4)
 `
 
 type InsertBlueprintVerdictParams struct {
@@ -283,7 +283,7 @@ func (q *Queries) InsertBlueprintVerdict(ctx context.Context, arg InsertBlueprin
 
 const insertBlueprintVerdictFinding = `-- name: InsertBlueprintVerdictFinding :exec
 INSERT INTO blueprint_verdict_findings (design, pin, capture, position, claim, observed, material)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type InsertBlueprintVerdictFindingParams struct {
@@ -310,7 +310,7 @@ func (q *Queries) InsertBlueprintVerdictFinding(ctx context.Context, arg InsertB
 }
 
 const listBlueprintCaptures = `-- name: ListBlueprintCaptures :many
-SELECT id, kind, epic, ordinal, commit_sha, time FROM blueprint_captures WHERE design = ? ORDER BY ordinal, id
+SELECT id, kind, epic, ordinal, commit_sha, time FROM blueprint_captures WHERE design = $1 ORDER BY ordinal, id
 `
 
 type ListBlueprintCapturesRow struct {
@@ -353,7 +353,7 @@ func (q *Queries) ListBlueprintCaptures(ctx context.Context, design string) ([]L
 }
 
 const listBlueprintDiffChangeEpics = `-- name: ListBlueprintDiffChangeEpics :many
-SELECT capture, sheet, region, epic FROM blueprint_diff_change_epics WHERE design = ?
+SELECT capture, sheet, region, epic FROM blueprint_diff_change_epics WHERE design = $1
 ORDER BY capture, sheet, region, position
 `
 
@@ -393,7 +393,7 @@ func (q *Queries) ListBlueprintDiffChangeEpics(ctx context.Context, design strin
 }
 
 const listBlueprintDiffChanges = `-- name: ListBlueprintDiffChanges :many
-SELECT capture, sheet, region, merged FROM blueprint_diff_changes WHERE design = ? ORDER BY capture, sheet, region
+SELECT capture, sheet, region, merged FROM blueprint_diff_changes WHERE design = $1 ORDER BY capture, sheet, region
 `
 
 type ListBlueprintDiffChangesRow struct {
@@ -432,7 +432,7 @@ func (q *Queries) ListBlueprintDiffChanges(ctx context.Context, design string) (
 }
 
 const listBlueprintDiffs = `-- name: ListBlueprintDiffs :many
-SELECT capture, sheet FROM blueprint_diffs WHERE design = ? ORDER BY capture, sheet
+SELECT capture, sheet FROM blueprint_diffs WHERE design = $1 ORDER BY capture, sheet
 `
 
 type ListBlueprintDiffsRow struct {
@@ -464,7 +464,7 @@ func (q *Queries) ListBlueprintDiffs(ctx context.Context, design string) ([]List
 }
 
 const listBlueprintLandingSentences = `-- name: ListBlueprintLandingSentences :many
-SELECT epic, sheet, will, did FROM blueprint_landing_sentences WHERE design = ? ORDER BY epic, sheet
+SELECT epic, sheet, will, did FROM blueprint_landing_sentences WHERE design = $1 ORDER BY epic, sheet
 `
 
 type ListBlueprintLandingSentencesRow struct {
@@ -503,7 +503,7 @@ func (q *Queries) ListBlueprintLandingSentences(ctx context.Context, design stri
 }
 
 const listBlueprintRestyled = `-- name: ListBlueprintRestyled :many
-SELECT capture, sheet, region, base_picture_hash, tip_picture_hash FROM blueprint_restyled WHERE design = ?
+SELECT capture, sheet, region, base_picture_hash, tip_picture_hash FROM blueprint_restyled WHERE design = $1
 ORDER BY capture, sheet, region
 `
 
@@ -545,7 +545,7 @@ func (q *Queries) ListBlueprintRestyled(ctx context.Context, design string) ([]L
 }
 
 const listBlueprintStrays = `-- name: ListBlueprintStrays :many
-SELECT what, epic, raised_to_owner, planner_reason FROM blueprint_strays WHERE design = ? ORDER BY position
+SELECT what, epic, raised_to_owner, planner_reason FROM blueprint_strays WHERE design = $1 ORDER BY position
 `
 
 type ListBlueprintStraysRow struct {
@@ -584,7 +584,7 @@ func (q *Queries) ListBlueprintStrays(ctx context.Context, design string) ([]Lis
 }
 
 const listBlueprintVerdictFindings = `-- name: ListBlueprintVerdictFindings :many
-SELECT pin, capture, claim, observed, material FROM blueprint_verdict_findings WHERE design = ?
+SELECT pin, capture, claim, observed, material FROM blueprint_verdict_findings WHERE design = $1
 ORDER BY pin, capture, position
 `
 
@@ -626,7 +626,7 @@ func (q *Queries) ListBlueprintVerdictFindings(ctx context.Context, design strin
 }
 
 const listBlueprintVerdicts = `-- name: ListBlueprintVerdicts :many
-SELECT pin, capture, outcome FROM blueprint_verdicts WHERE design = ? ORDER BY pin, capture
+SELECT pin, capture, outcome FROM blueprint_verdicts WHERE design = $1 ORDER BY pin, capture
 `
 
 type ListBlueprintVerdictsRow struct {

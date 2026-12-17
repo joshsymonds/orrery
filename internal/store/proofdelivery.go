@@ -373,7 +373,7 @@ func (g *proofGraph) deliveryRegressions(
 	rows, err := g.tx.QueryContext(ctx, `SELECT a.identity_json,p.decision_id,p.obligation,p.explanation
  FROM proof_stage_progress p JOIN proof_activations a USING(activation_key)
  JOIN proof_records r ON r.id=p.decision_id
- WHERE r.contract=? AND r.contract_version=? AND r.plan=? AND a.retired_reason IS NULL
+ WHERE r.contract=$1 AND r.contract_version=$2 AND r.plan=$3 AND a.retired_reason IS NULL
  AND p.disposition='inapplicable' AND NOT EXISTS (SELECT 1 FROM proof_stage_progress n
  WHERE n.stage_key=p.stage_key AND n.obligation=p.obligation AND n.revision>p.revision)
  ORDER BY p.stage_key,p.obligation`, g.delivery.Contract, g.delivery.Version, g.delivery.Plan.Revision)
@@ -484,12 +484,12 @@ func (g *proofGraph) fulfillmentCredit(
 ) error {
 	var stage, gate, app, review string
 	var identity []byte
-	err := g.tx.QueryRowContext(ctx, `SELECT json_extract(run.reservation,'$.stage'),COALESCE(p.gate,''),
+	err := g.tx.QueryRowContext(ctx, `SELECT (run.reservation::json #>> '{stage}'),COALESCE(p.gate,''),
  COALESCE(p.application_id,''),COALESCE(p.verdict_id,''),a.identity_json
- FROM proof_runs run LEFT JOIN proof_stage_progress p ON p.stage_key=json_extract(run.reservation,'$.stage')
- AND p.obligation=? AND p.stage='fulfillment'
+ FROM proof_runs run LEFT JOIN proof_stage_progress p ON p.stage_key=(run.reservation::json #>> '{stage}')
+ AND p.obligation=$1 AND p.stage='fulfillment'
  LEFT JOIN proof_activations a ON a.activation_key=p.activation_key AND a.retired_reason IS NULL
- WHERE run.attempt_id=? AND json_extract(run.reservation,'$.stage')<>''
+ WHERE run.attempt_id=$2 AND (run.reservation::json #>> '{stage}')<>''
  ORDER BY p.revision DESC LIMIT 1`, consumer.Obligation, record.GetObservation().AttemptId).Scan(&stage, &gate, &app, &review, &identity)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil

@@ -352,7 +352,7 @@ func (s *Store) GateHistory(ctx context.Context, query GateHistoryQuery) ([]Reco
 func (s *Store) CheckRun(ctx context.Context, check string) (RecordedRun, bool, error) {
 	queries := sqlcgen.New(s.read)
 	var sample string
-	err := s.read.QueryRowContext(ctx, "SELECT sample FROM epic_node_checks WHERE id=? AND state='ended'", check).
+	err := s.read.QueryRowContext(ctx, "SELECT sample FROM epic_node_checks WHERE id=$1 AND state='ended'", check).
 		Scan(&sample)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return RecordedRun{}, false, fmt.Errorf("read check sample: %w", err)

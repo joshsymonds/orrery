@@ -1,10 +1,10 @@
 -- name: RegisterProofActivation :exec
 INSERT INTO proof_activations (activation_key, change_id, candidate, identity_json, provisional)
-VALUES (?, ?, ?, ?, ?);
+VALUES ($1, $2, $3, $4, $5);
 
 -- name: LiveProofActivation :one
 SELECT * FROM proof_activations
-WHERE activation_key = ? AND change_id = ? AND candidate = ? AND retired_reason IS NULL;
+WHERE activation_key = $1 AND change_id = $2 AND candidate = $3 AND retired_reason IS NULL;
 
 -- name: RetireProofActivation :execrows
 UPDATE proof_activations SET retired_reason = sqlc.arg(reason)
@@ -21,4 +21,4 @@ SELECT sqlc.arg(stage_key), activation_key, sqlc.arg(stage), sqlc.arg(gate), sql
 FROM proof_activations WHERE proof_activations.activation_key = sqlc.arg(activation_key) AND retired_reason IS NULL;
 
 -- name: StageHistory :many
-SELECT * FROM proof_stage_progress WHERE stage_key = ? ORDER BY obligation, revision;
+SELECT * FROM proof_stage_progress WHERE stage_key = $1 ORDER BY obligation, revision;

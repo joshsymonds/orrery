@@ -37,8 +37,8 @@ type AccountPin struct {
 type AlertAck struct {
 	Alert     string
 	Device    string
-	Delivered interface{}
-	Seen      interface{}
+	Delivered any
+	Seen      any
 }
 
 type AlertPush struct {
@@ -46,7 +46,7 @@ type AlertPush struct {
 	Device    string
 	Endpoint  string
 	Published int64
-	Accepted  interface{}
+	Accepted  any
 }
 
 type ArchivedMetAtBase struct {
@@ -207,10 +207,10 @@ type BlueprintRegion struct {
 	Design       string
 	Sheet        string
 	Region       string
-	PlaceX       interface{}
-	PlaceY       interface{}
-	PlaceWidth   interface{}
-	PlaceHeight  interface{}
+	PlaceX       any
+	PlaceY       any
+	PlaceWidth   any
+	PlaceHeight  any
 	Text         string
 	Disposition  int64
 	WontBuildWhy string
@@ -255,7 +255,7 @@ type BlueprintSheet struct {
 	Name                string
 	SideEffect          int64
 	Captured            int64
-	CaptureArtifactKind interface{}
+	CaptureArtifactKind any
 }
 
 type BlueprintStray struct {
@@ -302,21 +302,22 @@ type CallerEvent struct {
 }
 
 type ClientMessage struct {
-	ID        string
-	Device    string
-	DeviceSeq int64
-	Kind      string
-	Target    string
-	Body      []byte
-	Received  int64
-	State     string
-	StateAt   int64
-	Code      string
-	Reason    string
-	Work      interface{}
-	Queued    int64
-	Begun     interface{}
-	Told      int64
+	SourceOrdinal int64
+	ID            string
+	Device        string
+	DeviceSeq     int64
+	Kind          string
+	Target        string
+	Body          []byte
+	Received      int64
+	State         string
+	StateAt       int64
+	Code          string
+	Reason        string
+	Work          any
+	Queued        int64
+	Begun         any
+	Told          int64
 }
 
 type ClosureVerdict struct {
@@ -464,14 +465,15 @@ type ConversationAck struct {
 }
 
 type CronJob struct {
-	JobID      string
-	Session    string
-	ToolUseID  string
-	Cron       string
-	Prompt     string
-	Recurring  int64
-	CreatedAt  int64
-	LastFireAt int64
+	SourceOrdinal int64
+	JobID         string
+	Session       string
+	ToolUseID     string
+	Cron          string
+	Prompt        string
+	Recurring     int64
+	CreatedAt     int64
+	LastFireAt    int64
 }
 
 type DeliveryAgreement struct {
@@ -489,6 +491,7 @@ type DeliveryAttention struct {
 }
 
 type DeliveryChange struct {
+	SourceOrdinal     int64
 	ChangeID          string
 	Contract          string
 	Revision          int64
@@ -727,7 +730,7 @@ type DeviceInbox struct {
 	Kind    string
 	Item    string
 	Queued  int64
-	Settled interface{}
+	Settled any
 }
 
 type DueResume struct {
@@ -972,58 +975,60 @@ type EpicMainTake struct {
 }
 
 type EpicNodeCheck struct {
-	ID           string
-	Epic         string
-	Path         string
-	Revision     string
-	Argv         string
-	LimitSeconds int64
-	Needs        string
-	State        string
-	GrantID      string
-	Holder       string
-	Exit         int64
-	TimedOut     int64
-	NotRun       string
-	Stdout       string
-	Stderr       string
-	Created      int64
-	Ended        int64
-	KeyLines     string
-	OnController int64
-	Step         string
-	CpuUsec      sql.NullInt64
-	PeakBytes    sql.NullInt64
-	Gate         string
-	Module       string
-	Build        string
-	Stopped      string
-	Sample       string
-	SampleKey    string
-	SampleNote   string
+	SourceOrdinal int64
+	ID            string
+	Epic          string
+	Path          string
+	Revision      string
+	Argv          string
+	LimitSeconds  int64
+	Needs         string
+	State         string
+	GrantID       string
+	Holder        string
+	Exit          int64
+	TimedOut      int64
+	NotRun        string
+	Stdout        string
+	Stderr        string
+	Created       int64
+	Ended         int64
+	KeyLines      string
+	OnController  int64
+	Step          string
+	CpuUsec       sql.NullInt64
+	PeakBytes     sql.NullInt64
+	Gate          string
+	Module        string
+	Build         string
+	Stopped       string
+	Sample        string
+	SampleKey     string
+	SampleNote    string
 }
 
 type EpicNodeRun struct {
-	Epic        string
-	Path        string
-	ID          string
-	Node        string
-	Kind        string
-	Task        int64
-	Round       int64
-	State       string
-	Outcome     string
-	LoopRound   int64
-	Granted     int64
-	Mark        int64
-	Started     int64
-	Ended       int64
-	Attempt     int64
-	Revision    string
-	Refs        string
-	RefsChecked int64
-	Result      string
-	Output      string
+	SourceOrdinal int64
+	Epic          string
+	Path          string
+	ID            string
+	Node          string
+	Kind          string
+	Task          int64
+	Round         int64
+	State         string
+	Outcome       string
+	LoopRound     int64
+	Granted       int64
+	Mark          int64
+	Started       int64
+	Ended         int64
+	Attempt       int64
+	Revision      string
+	Refs          string
+	RefsChecked   int64
+	Result        string
+	Output        string
 }
 
 type EpicPark struct {
@@ -1546,33 +1551,34 @@ type EvidenceGathererFailure struct {
 }
 
 type EvidenceRun struct {
-	ID          string
-	Epic        string
-	Item        string
-	Revision    string
-	Phase       string
-	Source      string
-	State       string
-	Spec        string
-	GrantID     string
-	Holder      string
-	Exit        int64
-	TimedOut    int64
-	NotCaptured string
-	LogHash     string
-	LogBytes    int64
-	JudgeStep   string
-	Judges      int64
-	Verdict     string
-	JudgeReason string
-	Passed      int64
-	Created     int64
-	Ended       int64
-	StderrHash  string
-	StderrBytes int64
-	Capture     string
-	Gatherer    string
-	Retried     int64
+	SourceOrdinal int64
+	ID            string
+	Epic          string
+	Item          string
+	Revision      string
+	Phase         string
+	Source        string
+	State         string
+	Spec          string
+	GrantID       string
+	Holder        string
+	Exit          int64
+	TimedOut      int64
+	NotCaptured   string
+	LogHash       string
+	LogBytes      int64
+	JudgeStep     string
+	Judges        int64
+	Verdict       string
+	JudgeReason   string
+	Passed        int64
+	Created       int64
+	Ended         int64
+	StderrHash    string
+	StderrBytes   int64
+	Capture       string
+	Gatherer      string
+	Retried       int64
 }
 
 type FailureItem struct {
@@ -1656,7 +1662,7 @@ type FieldReorganize struct {
 	Name       string
 	Reason     string
 	Hue        string
-	Accepted   interface{}
+	Accepted   any
 }
 
 type FieldReorganizeMove struct {
@@ -1855,12 +1861,12 @@ type HostInbox struct {
 	Kind      int64
 	Work      []byte
 	Queued    int64
-	Taken     interface{}
-	Settled   interface{}
-	Result    interface{}
-	OwnerEpic interface{}
-	OwnerSeq  interface{}
-	Follow    interface{}
+	Taken     any
+	Settled   any
+	Result    any
+	OwnerEpic any
+	OwnerSeq  any
+	Follow    any
 }
 
 type HostReport struct {
@@ -1924,6 +1930,17 @@ type NoticeHistory struct {
 	Quiet          bool
 	Cleared        int64
 	ClearedReason  string
+}
+
+type OrreryInternalControllerSchema struct {
+	Singleton bool
+	Version   int64
+	Digest    string
+}
+
+type OrreryInternalStreamHead struct {
+	Stream string
+	High   int64
 }
 
 type PaneSend struct {
@@ -2355,6 +2372,7 @@ type SessionUsageKey struct {
 }
 
 type SignalAttempt struct {
+	SourceOrdinal int64
 	AttemptID     string
 	RequestID     string
 	AttemptNo     int64

@@ -20,7 +20,7 @@ func designWithDelivery(ctx context.Context, db sqlcgen.DBTX, id string) (Design
 		return DesignRecord{}, err
 	}
 	var design string
-	err = db.QueryRowContext(ctx, deliveryStates+` WHERE a.design=?`, id).Scan(&design, &record.DeliveryState)
+	err = db.QueryRowContext(ctx, deliveryStates+` WHERE a.design=$1`, id).Scan(&design, &record.DeliveryState)
 	if errors.Is(err, sql.ErrNoRows) {
 		return record, nil
 	}

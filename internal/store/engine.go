@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/joshsymonds/orrery/internal/store/postgres"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -386,7 +387,15 @@ func (e *EngineOpError) Unwrap() error {
 // whole batch back, so no session, event or unfinished-text row from the batch is kept. The error is an
 // *EngineOpError naming the failed op's index.
 func (s *Store) ApplyEngine(ctx context.Context, ops []EngineOp, now time.Time) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+	var scope postgres.Scope
+	if len(ops) == 1 {
+		switch ops[0].(type) {
+		case EnginePrompt, *EnginePrompt:
+			scope = postgres.Prompt
+		}
+	}
+	return s.writeScoped(ctx, scope, func(db sqlcgen.DBTX) error {
+		queries := sqlcgen.New(db)
 		for i, op := range ops {
 			if err := op.applyEngine(ctx, queries, now); err != nil {
 				return &EngineOpError{Index: i, Err: err}

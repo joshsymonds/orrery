@@ -10,7 +10,7 @@ import (
 )
 
 const getProofLink = `-- name: GetProofLink :one
-SELECT id, from_id, to_id, relation FROM proof_links WHERE id = ?
+SELECT id, from_id, to_id, relation FROM proof_links WHERE id = $1
 `
 
 func (q *Queries) GetProofLink(ctx context.Context, id string) (ProofLink, error) {
@@ -26,7 +26,7 @@ func (q *Queries) GetProofLink(ctx context.Context, id string) (ProofLink, error
 }
 
 const getProofPin = `-- name: GetProofPin :one
-SELECT change_id, version, git_object, sha256, pin_json FROM proof_pins WHERE change_id = ?
+SELECT change_id, version, git_object, sha256, pin_json FROM proof_pins WHERE change_id = $1
 `
 
 func (q *Queries) GetProofPin(ctx context.Context, changeID string) (ProofPin, error) {
@@ -43,8 +43,8 @@ func (q *Queries) GetProofPin(ctx context.Context, changeID string) (ProofPin, e
 }
 
 const getProofRecord = `-- name: GetProofRecord :one
-SELECT r.id, r.write_seq, r.version, r.kind, r.request_id, r.contract, r.contract_version, r."plan", r.requirement, r.record_pb, w.change_id FROM proof_records r JOIN proof_writes w ON r.write_seq = w.seq
-WHERE r.id = ? AND r.write_seq <= ?2
+SELECT r.id, r.write_seq, r.version, r.kind, r.request_id, r.contract, r.contract_version, r.plan, r.requirement, r.record_pb, w.change_id FROM proof_records r JOIN proof_writes w ON r.write_seq = w.seq
+WHERE r.id = $1 AND r.write_seq <= $2
 `
 
 type GetProofRecordParams struct {
@@ -86,7 +86,7 @@ func (q *Queries) GetProofRecord(ctx context.Context, arg GetProofRecordParams) 
 }
 
 const getProofWrite = `-- name: GetProofWrite :one
-SELECT seq, change_id, write_id, digest, previous, delivery_snapshot FROM proof_writes WHERE change_id = ? AND write_id = ?
+SELECT seq, change_id, write_id, digest, previous, delivery_snapshot FROM proof_writes WHERE change_id = $1 AND write_id = $2
 `
 
 type GetProofWriteParams struct {
@@ -110,8 +110,8 @@ func (q *Queries) GetProofWrite(ctx context.Context, arg GetProofWriteParams) (P
 
 const incomingProofLinks = `-- name: IncomingProofLinks :many
 SELECT l.id, l.from_id, l.to_id, l.relation FROM proof_links l JOIN proof_records r ON l.id = r.id
-WHERE l.to_id = ? AND r.write_seq <= ?2 AND l.id > ?3
-ORDER BY l.id LIMIT ?4
+WHERE l.to_id = $1 AND r.write_seq <= $2 AND l.id > $3
+ORDER BY l.id LIMIT $4::bigint
 `
 
 type IncomingProofLinksParams struct {
@@ -155,7 +155,7 @@ func (q *Queries) IncomingProofLinks(ctx context.Context, arg IncomingProofLinks
 }
 
 const insertProofLink = `-- name: InsertProofLink :exec
-INSERT INTO proof_links (id, from_id, to_id, relation) VALUES (?, ?, ?, ?)
+INSERT INTO proof_links (id, from_id, to_id, relation) VALUES ($1, $2, $3, $4)
 `
 
 type InsertProofLinkParams struct {
@@ -176,7 +176,7 @@ func (q *Queries) InsertProofLink(ctx context.Context, arg InsertProofLinkParams
 }
 
 const insertProofOutput = `-- name: InsertProofOutput :exec
-INSERT INTO proof_outputs (observation_id, run, kind, name) VALUES (?, ?, ?, ?)
+INSERT INTO proof_outputs (observation_id, run, kind, name) VALUES ($1, $2, $3, $4)
 `
 
 type InsertProofOutputParams struct {
@@ -197,7 +197,7 @@ func (q *Queries) InsertProofOutput(ctx context.Context, arg InsertProofOutputPa
 }
 
 const insertProofPin = `-- name: InsertProofPin :exec
-INSERT INTO proof_pins (change_id, version, git_object, sha256, pin_json) VALUES (?, ?, ?, ?, ?)
+INSERT INTO proof_pins (change_id, version, git_object, sha256, pin_json) VALUES ($1, $2, $3, $4, $5)
 `
 
 type InsertProofPinParams struct {
@@ -221,7 +221,7 @@ func (q *Queries) InsertProofPin(ctx context.Context, arg InsertProofPinParams) 
 
 const insertProofRecord = `-- name: InsertProofRecord :exec
 INSERT INTO proof_records (id, write_seq, version, kind, request_id, contract, contract_version, plan, requirement, record_pb)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 `
 
 type InsertProofRecordParams struct {
@@ -254,8 +254,8 @@ func (q *Queries) InsertProofRecord(ctx context.Context, arg InsertProofRecordPa
 }
 
 const insertProofWrite = `-- name: InsertProofWrite :one
-INSERT INTO proof_writes (seq, change_id, write_id, digest, previous, delivery_snapshot)
-VALUES ((SELECT COALESCE(MAX(seq), 0) + 1 FROM proof_writes), ?, ?, ?, ?, ?)
+INSERT INTO proof_writes (change_id, write_id, digest, previous, delivery_snapshot)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING seq
 `
 
@@ -281,7 +281,7 @@ func (q *Queries) InsertProofWrite(ctx context.Context, arg InsertProofWritePara
 }
 
 const latestProofWrite = `-- name: LatestProofWrite :one
-SELECT seq, change_id, write_id, digest, previous, delivery_snapshot FROM proof_writes WHERE change_id = ? ORDER BY seq DESC LIMIT 1
+SELECT seq, change_id, write_id, digest, previous, delivery_snapshot FROM proof_writes WHERE change_id = $1 ORDER BY seq DESC LIMIT 1
 `
 
 func (q *Queries) LatestProofWrite(ctx context.Context, changeID string) (ProofWrite, error) {
@@ -300,8 +300,8 @@ func (q *Queries) LatestProofWrite(ctx context.Context, changeID string) (ProofW
 
 const outgoingProofLinks = `-- name: OutgoingProofLinks :many
 SELECT l.id, l.from_id, l.to_id, l.relation FROM proof_links l JOIN proof_records r ON l.id = r.id
-WHERE l.from_id = ? AND r.write_seq <= ?2 AND l.id > ?3
-ORDER BY l.id LIMIT ?4
+WHERE l.from_id = $1 AND r.write_seq <= $2 AND l.id > $3
+ORDER BY l.id LIMIT $4::bigint
 `
 
 type OutgoingProofLinksParams struct {
@@ -345,10 +345,10 @@ func (q *Queries) OutgoingProofLinks(ctx context.Context, arg OutgoingProofLinks
 }
 
 const pageChangeProofs = `-- name: PageChangeProofs :many
-SELECT r.id, r.write_seq, r.version, r.kind, r.request_id, r.contract, r.contract_version, r."plan", r.requirement, r.record_pb FROM proof_records r JOIN proof_writes w ON r.write_seq = w.seq
-WHERE w.change_id = ? AND w.seq <= ?2
-  AND (w.seq > ?3 OR (w.seq = ?3 AND r.id > ?4))
-ORDER BY w.seq, r.id LIMIT ?5
+SELECT r.id, r.write_seq, r.version, r.kind, r.request_id, r.contract, r.contract_version, r.plan, r.requirement, r.record_pb FROM proof_records r JOIN proof_writes w ON r.write_seq = w.seq
+WHERE w.change_id = $1 AND w.seq <= $2
+  AND (w.seq > $3 OR (w.seq = $3 AND r.id > $4))
+ORDER BY w.seq, r.id LIMIT $5::bigint
 `
 
 type PageChangeProofsParams struct {
@@ -400,11 +400,11 @@ func (q *Queries) PageChangeProofs(ctx context.Context, arg PageChangeProofsPara
 }
 
 const pageContractProofs = `-- name: PageContractProofs :many
-SELECT r.id, r.write_seq, r.version, r.kind, r.request_id, r.contract, r.contract_version, r."plan", r.requirement, r.record_pb, w.change_id FROM proof_records r JOIN proof_writes w ON r.write_seq = w.seq
-WHERE r.contract = ? AND r.contract_version = ? AND r.plan = ? AND w.seq <= ?4
-  AND (?5 = '' OR r.requirement = ?5)
-  AND (w.seq > ?6 OR (w.seq = ?6 AND r.id > ?7))
-ORDER BY w.seq, r.id LIMIT ?8
+SELECT r.id, r.write_seq, r.version, r.kind, r.request_id, r.contract, r.contract_version, r.plan, r.requirement, r.record_pb, w.change_id FROM proof_records r JOIN proof_writes w ON r.write_seq = w.seq
+WHERE r.contract = $1 AND r.contract_version = $2 AND r.plan = $3 AND w.seq <= $4
+  AND ($5 = '' OR r.requirement = $5)
+  AND (w.seq > $6 OR (w.seq = $6 AND r.id > $7))
+ORDER BY w.seq, r.id LIMIT $8::bigint
 `
 
 type PageContractProofsParams struct {
@@ -477,7 +477,7 @@ func (q *Queries) PageContractProofs(ctx context.Context, arg PageContractProofs
 }
 
 const proofHighWater = `-- name: ProofHighWater :one
-SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM proof_writes
+SELECT CAST(COALESCE(MAX(seq), 0) AS BIGINT) FROM proof_writes
 `
 
 func (q *Queries) ProofHighWater(ctx context.Context) (int64, error) {
@@ -488,7 +488,7 @@ func (q *Queries) ProofHighWater(ctx context.Context) (int64, error) {
 }
 
 const proofOutputsForRun = `-- name: ProofOutputsForRun :many
-SELECT observation_id, run, kind, name FROM proof_outputs WHERE run = ? ORDER BY observation_id, kind, name
+SELECT observation_id, run, kind, name FROM proof_outputs WHERE run = $1 ORDER BY observation_id, kind, name
 `
 
 func (q *Queries) ProofOutputsForRun(ctx context.Context, run string) ([]ProofOutput, error) {

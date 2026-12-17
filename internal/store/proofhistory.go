@@ -107,15 +107,9 @@ func proofSuffix(
 	contract string,
 	after, high int64,
 ) (out []historyProof, err error) {
-	// Use the contract index for a cold load and the sequence index for a tail.
-	// Sorting lightweight entries in Go keeps large BLOBs out of SQLite's temporary sorter.
-	index := "proof_records_page"
-	if after == 0 {
-		index = "proof_records_claim"
-	}
-	query := `SELECT r.write_seq,w.write_id,r.record_pb FROM proof_records r INDEXED BY ` + index + `
+	query := `SELECT r.write_seq,w.write_id,r.record_pb FROM proof_records r
  JOIN proof_writes w ON w.seq=r.write_seq
- WHERE r.write_seq>? AND r.write_seq<=? AND r.contract=?`
+ WHERE r.write_seq>$1 AND r.write_seq<=$2 AND r.contract=$3`
 	rows, err := db.QueryContext(ctx, query, after, high, contract)
 	if err != nil {
 		return nil, fmt.Errorf("load proof suffix: %w", err)
@@ -199,7 +193,7 @@ func (g *proofGraph) fullManifest(ctx context.Context, id string) (*proof.Record
 		return g.nodes[id], nil
 	}
 	var data []byte
-	if err := g.tx.QueryRowContext(ctx, "SELECT record_pb FROM proof_records WHERE id=?", id).Scan(&data); err != nil {
+	if err := g.tx.QueryRowContext(ctx, "SELECT record_pb FROM proof_records WHERE id=$1", id).Scan(&data); err != nil {
 		return nil, fmt.Errorf("load manifest: %w", err)
 	}
 	r, err := proof.Decode(data)

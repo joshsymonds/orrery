@@ -80,7 +80,7 @@ func (g *proofGraph) priorCandidate(
 	var data string
 	err := g.tx.QueryRowContext(ctx, `SELECT r.reservation FROM proof_runs r
  JOIN proof_run_results x ON x.work_id=r.work_id AND x.generation=r.generation
- WHERE x.observation_id=? AND r.state='retired' AND r.isolation=? AND COALESCE(json_extract(r.reservation,'$.stage'),'')=?`, id, isolation, row.Key.Key()).Scan(&data)
+ WHERE x.observation_id=$1 AND r.state='retired' AND r.isolation=$2 AND COALESCE((r.reservation::json #>> '{stage}'),'')=$3`, id, isolation, row.Key.Key()).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return none, nil
 	}
@@ -239,10 +239,10 @@ func (g *proofGraph) checkPriorRun(ctx context.Context, key proof.StageKey, id s
 	var ok bool
 	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proof_runs r
  JOIN proof_run_results x ON x.work_id=r.work_id AND x.generation=r.generation
- WHERE x.observation_id=? AND r.state='retired' AND r.isolation=?
- AND COALESCE(json_extract(r.reservation,'$.stage'),'')=?
- AND json_extract(r.reservation,'$.freshness')='' AND json_extract(r.reservation,'$.fresh')=0
- AND json_extract(r.reservation,'$.private')='' AND json_array_length(r.reservation,'$.unknowns')=0)`, id, g.owner.spec.Repository, key.Key()).Scan(&ok)
+ WHERE x.observation_id=$1 AND r.state='retired' AND r.isolation=$2
+ AND COALESCE((r.reservation::json #>> '{stage}'),'')=$3
+ AND (r.reservation::json #>> '{freshness}')='' AND (r.reservation::json #>> '{fresh}')::boolean=FALSE
+ AND (r.reservation::json #>> '{private}')='' AND json_array_length(r.reservation::json->'unknowns')=0)`, id, g.owner.spec.Repository, key.Key()).Scan(&ok)
 	if err != nil {
 		return fmt.Errorf("check completed reservation: %w", err)
 	}

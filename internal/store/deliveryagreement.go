@@ -7,7 +7,7 @@ import (
 	stdmaps "maps"
 	"time"
 
-	sqlite3 "github.com/mattn/go-sqlite3"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/joshsymonds/orrery/internal/contracttext"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -29,9 +29,9 @@ var ErrContractDelivery = errors.New("delivery has begun; use a reasoned agreeme
 // agreementWriteError translates the single-agreement triggers on design_contracts and contract_drafts.
 // The statement and any earlier draft edits are rolled back by the enclosing write.
 func agreementWriteError(err error) error {
-	var constraint sqlite3.Error
-	if errors.As(err, &constraint) && constraint.ExtendedCode == sqlite3.ErrConstraintTrigger &&
-		constraint.Error() == ErrDesignAgreement.Error() {
+	var constraint *pgconn.PgError
+	if errors.As(err, &constraint) && constraint.Code == "P0001" &&
+		constraint.Message == ErrDesignAgreement.Error() {
 		return ErrDesignAgreement
 	}
 	return err

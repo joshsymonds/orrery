@@ -191,7 +191,7 @@ func requireDesignWriter(ctx context.Context, queries *sqlcgen.Queries, design, 
 func (s *Store) AcceptContract(ctx context.Context, id string, change ContractChange) error {
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		var bound bool
-		err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM delivery_agreements WHERE contract = ?)`, id).
+		err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM delivery_agreements WHERE contract = $1)`, id).
 			Scan(&bound)
 		if err != nil {
 			return fmt.Errorf("read agreement binding for %s: %w", id, err)
@@ -299,7 +299,7 @@ func (s *Store) SetAsideContract(ctx context.Context, id string, change Contract
 			}
 			var begun bool
 			err = db.QueryRowContext(ctx, `SELECT EXISTS (
-				SELECT 1 FROM delivery_decisions WHERE contract = ? AND action = ?
+				SELECT 1 FROM delivery_decisions WHERE contract = $1 AND action = $2
 			)`, id, deliveryBegin).Scan(&begun)
 			if err != nil {
 				return fmt.Errorf("read delivery of contract %s: %w", id, err)

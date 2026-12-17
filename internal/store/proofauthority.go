@@ -100,8 +100,8 @@ func (g *proofGraph) authority(ctx context.Context) error {
 	err := g.tx.QueryRowContext(ctx, `SELECT e.host FROM delivery_changes d
  JOIN delivery_changes a ON a.contract=d.contract AND a.change_id=d.change_id
  AND a.revision=d.authorized_plan AND a.version=d.authorized_version
- JOIN epics e ON e.id=d.change_id WHERE d.change_id=? AND d.contract=? AND d.version=? AND d.revision=?
- AND d.authorized_version=? AND d.authorized_plan=? AND e.repository=?`, scope.Change, delivery.Contract, delivery.Version, effective.Plan, auth.Version, auth.Plan, scope.Repository).Scan(&host)
+ JOIN epics e ON e.id=d.change_id WHERE d.change_id=$1 AND d.contract=$2 AND d.version=$3 AND d.revision=$4
+ AND d.authorized_version=$5 AND d.authorized_plan=$6 AND e.repository=$7`, scope.Change, delivery.Contract, delivery.Version, effective.Plan, auth.Version, auth.Plan, scope.Repository).Scan(&host)
 	if err != nil {
 		return proofLookupError(err)
 	}
@@ -144,9 +144,9 @@ func (g *proofGraph) candidate(ctx context.Context, scope *proofScope) error {
 		return nil
 	}
 	var current bool
-	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epics e WHERE e.id=?1 AND ?2<>'' AND
- (?2=COALESCE(NULLIF(e.candidate,''),e.stored_base) OR EXISTS
- (SELECT 1 FROM epic_tasks t WHERE t.epic=e.id AND t.status='open' AND ?2 IN (t.base,t.revision))))`, scope.Change, scope.Candidate).Scan(&current)
+	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epics e WHERE e.id=$1 AND $2<>'' AND
+ ($2=COALESCE(NULLIF(e.candidate,''),e.stored_base) OR EXISTS
+ (SELECT 1 FROM epic_tasks t WHERE t.epic=e.id AND t.status='open' AND $2 IN (t.base,t.revision))))`, scope.Change, scope.Candidate).Scan(&current)
 	if err != nil {
 		return fmt.Errorf("check candidate: %w", err)
 	}
@@ -376,7 +376,7 @@ func (g *proofGraph) runOwner(ctx context.Context, consumer *proofConsumer, run 
 func (g *proofGraph) deliveryRunOwner(ctx context.Context, consumer *proofConsumer, run EvidenceRun, task int64) error {
 	var found bool
 	scope := consumer.Scope
-	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM delivery_proofs WHERE run=? AND change_id=? AND task=? AND requirement=? AND contract=? AND version=? AND plan=? AND target=?)`, run.ID, scope.Change, task, consumer.Requirement, scope.Effective.Contract, scope.Effective.Version, scope.Effective.Plan, scope.Target).
+	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM delivery_proofs WHERE run=$1 AND change_id=$2 AND task=$3 AND requirement=$4 AND contract=$5 AND version=$6 AND plan=$7 AND target=$8)`, run.ID, scope.Change, task, consumer.Requirement, scope.Effective.Contract, scope.Effective.Version, scope.Effective.Plan, scope.Target).
 		Scan(&found)
 	if err != nil {
 		return fmt.Errorf("check run ownership: %w", err)
@@ -492,8 +492,8 @@ func (g *proofGraph) stageRunOwner(
  JOIN proof_placements p USING(work_id,generation)
  JOIN proof_run_consumers c USING(work_id,generation)
  JOIN proof_records s ON s.id=c.request_record JOIN proof_writes w ON w.seq=s.write_seq
- WHERE r.warden_request=? AND p.capture=? AND r.generation=? AND r.manifest_id=?
- AND c.consumer_key=? AND c.detached=0 AND (r.attempt_id=? OR (r.attempt_id IS NULL AND r.state='reserved'))`,
+ WHERE r.warden_request=$1 AND p.capture=$2 AND r.generation=$3 AND r.manifest_id=$4
+ AND c.consumer_key=$5 AND c.detached=0 AND (r.attempt_id=$6 OR (r.attempt_id IS NULL AND r.state='reserved'))`,
 		run.ID,
 		attempt.Capture,
 		attempt.Generation,
@@ -648,8 +648,8 @@ func (g *proofGraph) currentSnapshot(scope *proofScope, snapshot string) bool {
 
 func (g *proofGraph) taskLink(ctx context.Context, seq int64, change, requirement string) error {
 	var linked bool
-	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epic_task_requirements WHERE epic=?1 AND task=?2 AND (?3='' OR requirement=?3)
- UNION ALL SELECT 1 FROM epic_task_contributes WHERE epic=?1 AND task=?2 AND (?3='' OR requirement=?3))`, change, seq, requirement).
+	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epic_task_requirements WHERE epic=$1 AND task=$2 AND ($3='' OR requirement=$3)
+ UNION ALL SELECT 1 FROM epic_task_contributes WHERE epic=$1 AND task=$2 AND ($3='' OR requirement=$3))`, change, seq, requirement).
 		Scan(&linked)
 	if err != nil {
 		return fmt.Errorf("task claim: %w", err)

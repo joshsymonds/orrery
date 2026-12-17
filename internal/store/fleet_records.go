@@ -132,20 +132,9 @@ func (s *Store) ReadFleetPins(ctx context.Context, key *fleetv1.FleetWorkKey) (*
 // under the store's write lock. No partial batch or second owner can commit.
 func (s *Store) AppendFleetRecords(ctx context.Context, batch fleet.Append) error {
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
-		// The independent R1 journal also runs on migration 239 during upgrade.
-		var ruled, capacity bool
-		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='fleet_ruling_head'),
- EXISTS(SELECT 1 FROM sqlite_schema WHERE name='fleet_capacity_entries')`).Scan(&ruled, &capacity); err != nil {
-			return fmt.Errorf("check ruling schema: %w", err)
-		}
 		queries := sqlcgen.New(db)
-		if ruled {
-			if err := bumpFleet(ctx, queries); err != nil {
-				return err
-			}
-		}
-		if !capacity {
-			return appendFleetRecords(ctx, queries, batch, nil)
+		if err := bumpFleet(ctx, queries); err != nil {
+			return err
 		}
 		return appendFleetRecordsTx(ctx, queries, batch)
 	})

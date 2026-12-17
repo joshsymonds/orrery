@@ -12,7 +12,7 @@ import (
 
 const openStepCommands = `-- name: OpenStepCommands :many
 SELECT id, producer, state, machine, created, launched FROM command_runs
-WHERE caller = ? AND action = '' AND state <> 'ended' ORDER BY id
+WHERE caller = $1 AND action = '' AND state <> 'ended' ORDER BY id
 `
 
 type OpenStepCommandsRow struct {
@@ -60,11 +60,11 @@ SELECT c.id, c.argv, c.state, c.machine, c.source_stamp, c.created, c.launched, 
 FROM steps AS reader
 JOIN steps AS writer ON writer.epic = reader.epic AND writer.task = reader.task
 JOIN command_runs AS c ON c.caller = writer.id AND c.action = ''
-WHERE reader.id = ?1
+WHERE reader.id = $1
   AND reader.epic <> '' AND reader.task <> '' AND writer.role = 'implementer'
   AND (reader.id = writer.id OR reader.role = 'orchestrator')
 ORDER BY c.state = 'ended', c.id DESC
-LIMIT ?2
+LIMIT $2::bigint
 `
 
 type WriterCommandsParams struct {

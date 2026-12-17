@@ -9,9 +9,9 @@ WHERE reader.id = sqlc.arg(session)
   AND reader.epic <> '' AND reader.task <> '' AND writer.role = 'implementer'
   AND (reader.id = writer.id OR reader.role = 'orchestrator')
 ORDER BY c.state = 'ended', c.id DESC
-LIMIT sqlc.arg(max_rows);
+LIMIT sqlc.arg(max_rows)::bigint;
 
 -- name: OpenStepCommands :many
 -- The step watch needs only its own command clocks, never argv, output or environment.
 SELECT id, producer, state, machine, created, launched FROM command_runs
-WHERE caller = ? AND action = '' AND state <> 'ended' ORDER BY id;
+WHERE caller = $1 AND action = '' AND state <> 'ended' ORDER BY id;

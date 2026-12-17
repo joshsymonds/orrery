@@ -1,62 +1,35 @@
-// Package store owns orreryd's SQLite store: the file and its connection (its path, its private file modes, WAL mode
-// and embedded migrations), and the reads and writes of its tables, among them epics, node runs, reviews, steps and
-// notices.
+// Package store owns Orrery's PostgreSQL controller database.
 package store
 
 import (
 	"context"
 	"database/sql"
-	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/pressly/goose/v3"
+	"github.com/joshsymonds/orrery/internal/store/postgres"
 )
 
-//go:embed migrations/*.sql
-var migrationFS embed.FS
-
-// freshSchema is the database the embedded migrations make from an empty file: each schema object in the order the
-// migrations left it, the rows they insert, and goose's record of every migration applied. schema.sql is generated from
-// the migrations (`just generate`), and TestStoreFreshSchemaMatchesMigrations fails when it no longer matches them.
-//
-//go:embed schema.sql
-var freshSchema string
-
-// ErrTooNew reports a database whose recorded migration version is above the newest migration embedded in
-// this binary. Open returns it without migrating the database.
-var ErrTooNew = errors.New("store schema is newer than this binary")
+// ErrTooNew is retained for callers which classify incompatible stores.
+var ErrTooNew = postgres.ErrSchema
 
 // readConns is how many connections the store's read pool opens at most. Reads run on that pool, so a read waits for
 // one of these connections and never for the writer.
 const readConns = 4
 
-// Store is an open orrery SQLite store.
+// Store is an open controller store.
 type Store struct {
-	proofReads   proofReadConfig
-	deliveryWake chan struct{}
-	// db is the writer: the one connection every write runs on, in turn (writeDB).
-	db        *pool
-	connector *trackedConnector
-	writers   writerQueue
-	// read is the read pool every read runs on. Its connections open the file read-only, so a read sees each committed
-	// write and never waits for the writer's lock.
-	read          *pool
-	readConnector *trackedConnector
-	// Dedicated readers let history preparation and recovery progress independently of each other and of clients.
-	historyRead       *pool
-	historyConnector  *trackedConnector
-	recoveryRead      *pool
-	recoveryConnector *trackedConnector
+	proofReads                               proofReadConfig
+	deliveryWake                             chan struct{}
+	db, read, historyRead, recoveryRead      *pool
+	proofWriter, promptWriter, receiptWriter *pool
 
 	liveMu     sync.Mutex
 	engineLive func() []string
@@ -320,13 +293,41 @@ func WithSynchronous(mode Synchronous) Option {
 	return func(c *openConfig) { c.synchronous = mode }
 }
 
-// Open creates the store's directory (0700) and file (0600) when absent, opens the database in WAL mode with a
-// BusyTimeout busy timeout, and applies the embedded migrations. A database that holds no schema object yet is made from
-// freshSchema in one transaction, which is the database the migrations would make, so the migrations then find each of
-// themselves applied: applying the migrations one at a time reparses the schema at each change. Its writer is the one
-// connection writes run on, and its read pool opens the file read-only, with the same busy timeout, for every read. It
-// returns ErrTooNew, without migrating, when the database records a newer migration than this binary embeds. A file it
-// cannot use is left untouched.
+// DatabaseLocation is installed next to the former database path after the
+// offline import. No default database or credentials come from the environment.
+type DatabaseLocation struct {
+	Socket   string
+	Database string
+	Reader   string
+	Writer   string
+}
+
+func location(path string) (DatabaseLocation, error) {
+	var loc DatabaseLocation
+	data, err := os.ReadFile(path + ".postgres")
+	if err != nil {
+		return loc, fmt.Errorf("%w: read database location: %w", ErrUnavailable, err)
+	}
+	if err = json.Unmarshal(data, &loc); err != nil {
+		return loc, fmt.Errorf("decode database location: %w", err)
+	}
+	return loc, nil
+}
+
+func (loc DatabaseLocation) open(ctx context.Context, read bool, size int) (*sql.DB, error) {
+	role := loc.Writer
+	if read {
+		role = loc.Reader
+	}
+	config := postgres.Config{Socket: loc.Socket, Database: loc.Database, Role: role, Connections: size}
+	if read {
+		config.Wrap = observeReads
+	}
+	return config.OpenController(ctx, read)
+}
+
+// Open connects only to a provisioned controller. A missing location or
+// incompatible manifest must never initialize an empty production database.
 func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	cfg := openConfig{busyTimeout: BusyTimeout}
 	for _, opt := range opts {
@@ -335,40 +336,10 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	if cfg.busyTimeout < 0 {
 		return nil, fmt.Errorf("open store: negative busy timeout %v", cfg.busyTimeout)
 	}
-	query := "_busy_timeout=" + strconv.FormatInt(cfg.busyTimeout.Milliseconds(), 10) + "&_journal_mode=WAL"
-	// The driver sets synchronous NORMAL when the DSN names none, so the default, FULL, is named here.
-	if cfg.synchronous == "" {
-		cfg.synchronous = SynchronousFull
-	}
-	switch cfg.synchronous {
-	case SynchronousOff, SynchronousNormal, SynchronousFull:
-		query += "&_synchronous=" + string(cfg.synchronous)
-	default:
-		return nil, fmt.Errorf("open store: unknown synchronous mode %q", cfg.synchronous)
-	}
-
-	clean := filepath.Clean(path)
-	if err := os.MkdirAll(filepath.Dir(clean), 0o700); err != nil {
-		return nil, fmt.Errorf("create store directory: %w", err)
-	}
-	file, err := os.OpenFile(clean, os.O_WRONLY|os.O_CREATE, 0o600)
+	loc, err := location(path)
 	if err != nil {
-		return nil, fmt.Errorf("create store file: %w", err)
+		return nil, err
 	}
-	if err = file.Close(); err != nil {
-		return nil, fmt.Errorf("close store file: %w", err)
-	}
-
-	dsn := (&url.URL{Scheme: "file", Path: clean, RawQuery: query}).String()
-	inner := newConnector(dsn)
-	readInner := newConnector(readOnlyDSNBusy(clean, cfg.busyTimeout.Milliseconds()))
-	connector := &trackedConnector{inner: inner, gate: cfg.connectGate, waiting: cfg.closeWaiting}
-	db := sql.OpenDB(connector)
-	db.SetMaxOpenConns(1)
-	readConnector := &trackedConnector{inner: readInner, readPool: true}
-	readDB := sql.OpenDB(readConnector)
-	readDB.SetMaxOpenConns(readConns)
-	readDB.SetMaxIdleConns(readConns)
 	slow := &slowCalls{now: cfg.callClock, logger: cfg.logger, counted: cfg.slowCounted}
 	if slow.now == nil {
 		slow.now = time.Now
@@ -376,135 +347,39 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	if slow.logger == nil {
 		slow.logger = slog.New(slog.DiscardHandler)
 	}
-	var readReport func(Call)
-	if cfg.observer != nil {
-		readReport = cfg.observer.Read
+	s := &Store{
+		observer:     cfg.observer,
+		deliveryWake: make(chan struct{}, 1),
+		proofReads:   newProofReadConfig(filepath.Dir(path)),
 	}
-	recoveryRead, recoveryConnector := openProofReader(clean, cfg.busyTimeout, slow, readReport)
-	historyRead, historyConnector := openProofReader(clean, cfg.busyTimeout, slow, readReport)
-	opened := &Store{
-		historyRead:       historyRead,
-		historyConnector:  historyConnector,
-		proofReads:        newProofReadConfig(filepath.Dir(clean)),
-		deliveryWake:      make(chan struct{}, 1),
-		db:                &pool{DB: db, slow: slow},
-		connector:         connector,
-		read:              &pool{DB: readDB, slow: slow, report: readReport},
-		readConnector:     readConnector,
-		recoveryRead:      recoveryRead,
-		recoveryConnector: recoveryConnector,
-		observer:          cfg.observer,
+	for _, spec := range []struct {
+		dest **pool
+		read bool
+		size int
+	}{
+		{&s.db, false, 1}, {&s.proofWriter, false, 1}, {&s.promptWriter, false, 1}, {&s.receiptWriter, false, 1},
+		{&s.read, true, readConns}, {&s.historyRead, true, 1}, {&s.recoveryRead, true, 1},
+	} {
+		db, err := loc.open(ctx, spec.read, spec.size)
+		if err != nil {
+			return nil, errors.Join(err, s.Close())
+		}
+		opened := &pool{DB: db, slow: slow}
+		if spec.read && cfg.observer != nil {
+			opened.report = cfg.observer.Read
+		}
+		*spec.dest = opened
 	}
-	if !cfg.migrationsOnly {
-		if err = opened.makeFresh(ctx); err != nil {
-			return nil, errors.Join(err, opened.Close())
+	return s, nil
+}
+
+// Close releases all connections including partially opened pools.
+func (s *Store) Close() error {
+	var err error
+	for _, p := range []*pool{s.recoveryRead, s.historyRead, s.read, s.proofWriter, s.promptWriter, s.receiptWriter, s.db} {
+		if p != nil {
+			err = errors.Join(err, p.Close())
 		}
 	}
-	if err = opened.migrate(ctx); err != nil {
-		return nil, errors.Join(err, opened.Close())
-	}
-	connector.counting.Store(true)
-	return opened, nil
-}
-
-// openProofReader reserves one read-only connection for a proof workload.
-func openProofReader(
-	path string, busyTimeout time.Duration, slow *slowCalls, report func(Call),
-) (*pool, *trackedConnector) {
-	dsn := readOnlyDSNBusy(path, busyTimeout.Milliseconds())
-	connector := &trackedConnector{inner: newConnector(dsn), readPool: true}
-	db := sql.OpenDB(connector)
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	return &pool{DB: db, slow: slow, report: report}, connector
-}
-
-// Close closes the store and returns once every connection it opened is closed, so the database's files are settled
-// when it returns. database/sql opens a connection on its own goroutine when one is discarded, an interrupted one for
-// instance, while another call waits for it, and DB.Close does not wait for that open. Close refuses new connections on
-// the read pools first, then closes them and waits for their connections, then closes the writer and waits for its
-// connection, which stays the store's last one, so its close removes the -wal and -shm files. A connection still open
-// closes as its call returns it. It returns an error matching ErrEpicWriteOutsideWrite, naming the tables, when a row
-// was written on one of the store's connections outside a store write to a table that names an epic or that no store
-// write had touched (epicMoves), since such a write may have moved no epic's revision.
-func (s *Store) Close() error {
-	outside := s.outsideWrites()
-	s.readConnector.beginClose()
-	s.recoveryConnector.beginClose()
-	s.historyConnector.beginClose()
-	s.connector.beginClose()
-	recoveryErr := s.recoveryRead.Close()
-	s.recoveryConnector.wait()
-	historyErr := s.historyRead.Close()
-	s.historyConnector.wait()
-	readErr := s.read.Close()
-	s.readConnector.wait()
-	err := s.db.Close()
-	s.connector.wait()
-	if readErr != nil {
-		readErr = fmt.Errorf("close store reads: %w", readErr)
-	}
-	if recoveryErr != nil {
-		recoveryErr = fmt.Errorf("close proof recovery reads: %w", recoveryErr)
-	}
-	if err != nil {
-		err = fmt.Errorf("close store: %w", err)
-	}
-	err = errors.Join(historyErr, recoveryErr, readErr, err)
-	if outside != "" {
-		err = errors.Join(err, fmt.Errorf("%w: %s", ErrEpicWriteOutsideWrite, outside))
-	}
 	return err
-}
-
-// makeFresh makes the database from freshSchema, in one transaction, when it holds no schema object, and does nothing
-// otherwise.
-func (s *Store) makeFresh(ctx context.Context) error {
-	var objects int
-	if err := s.db.DB.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master").Scan(&objects); err != nil {
-		return fmt.Errorf("read store schema: %w", err)
-	}
-	if objects > 0 {
-		return nil
-	}
-	tx, err := s.db.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin fresh store schema: %w", err)
-	}
-	if _, err = tx.ExecContext(ctx, freshSchema); err != nil {
-		return errors.Join(fmt.Errorf("make fresh store schema: %w", err), tx.Rollback())
-	}
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("commit fresh store schema: %w", err)
-	}
-	return nil
-}
-
-func (s *Store) migrate(ctx context.Context) error {
-	migrationsFS, err := fs.Sub(migrationFS, "migrations")
-	if err != nil {
-		return fmt.Errorf("sub migrations fs: %w", err)
-	}
-	// The provider does not own s.db: Provider.Close would close the store, so it is never called.
-	provider, err := goose.NewProvider(goose.DialectSQLite3, s.db.DB, migrationsFS)
-	if err != nil {
-		return fmt.Errorf("create goose provider: %w", err)
-	}
-
-	var newest int64
-	for _, src := range provider.ListSources() {
-		newest = max(newest, src.Version)
-	}
-	current, err := provider.GetDBVersion(ctx)
-	if err != nil {
-		return fmt.Errorf("read store version: %w", err)
-	}
-	if current > newest {
-		return fmt.Errorf("%w: store version %d, newest migration %d", ErrTooNew, current, newest)
-	}
-
-	if _, err = provider.Up(ctx); err != nil {
-		return fmt.Errorf("run store migrations: %w", err)
-	}
-	return nil
 }

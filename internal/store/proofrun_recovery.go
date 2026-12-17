@@ -28,7 +28,7 @@ func (mutation *runMutation) readWork(ctx context.Context) error {
  COALESCE((SELECT event_id FROM proof_run_events e WHERE e.work_id=r.work_id AND e.generation=r.generation
  AND (event_id LIKE 'lost:%' OR event_id LIKE 'resume:%' OR event_id LIKE 'complete:%') ORDER BY write_seq DESC LIMIT 1),''),
  COALESCE((SELECT max(write_seq) FROM proof_run_events e WHERE e.work_id=r.work_id AND e.generation=r.generation AND event_id LIKE 'complete:%'),0)
- FROM proof_runs r WHERE work_id=? AND generation=? AND isolation=?`, fence.WorkID, fence.Generation, mutation.auth.Isolation).
+ FROM proof_runs r WHERE work_id=$1 AND generation=$2 AND isolation=$3`, fence.WorkID, fence.Generation, mutation.auth.Isolation).
 		Scan(&source, &key, &attempt, &work.WardenRequest, &work.State, &event, &seq)
 	if errors.Is(err, sql.ErrNoRows) {
 		return proof.ErrStale
@@ -70,7 +70,7 @@ func (mutation *runMutation) readWork(ctx context.Context) error {
 func (mutation *runMutation) restoreJudgment(ctx context.Context, work *proof.RunWork) error {
 	var seq int64
 	if err := mutation.tx.QueryRowContext(ctx, `SELECT COALESCE(max(write_seq),0) FROM proof_run_events e
- WHERE e.work_id=? AND e.generation=? AND (event_id LIKE 'lost:%' OR event_id LIKE 'resume:%')`,
+ WHERE e.work_id=$1 AND e.generation=$2 AND (event_id LIKE 'lost:%' OR event_id LIKE 'resume:%')`,
 		work.WorkID, work.Generation).Scan(&seq); err != nil {
 		return fmt.Errorf("read judgment: %w", err)
 	}
@@ -78,7 +78,7 @@ func (mutation *runMutation) restoreJudgment(ctx context.Context, work *proof.Ru
 		return nil
 	}
 	var id string
-	if err := mutation.tx.QueryRowContext(ctx, "SELECT id FROM proof_records WHERE write_seq=? AND kind='decision'", seq).
+	if err := mutation.tx.QueryRowContext(ctx, "SELECT id FROM proof_records WHERE write_seq=$1 AND kind='decision'", seq).
 		Scan(&id); err != nil {
 		return fmt.Errorf("read judgment decision: %w", err)
 	}
@@ -93,7 +93,7 @@ func (mutation *runMutation) restoreJudgment(ctx context.Context, work *proof.Ru
 func (mutation *runMutation) restoreEvent(ctx context.Context, work *proof.RunWork, event string, seq int64) error {
 	if strings.HasPrefix(event, "complete:") {
 		var id string
-		if opErr := mutation.tx.QueryRowContext(ctx, "SELECT id FROM proof_records WHERE write_seq=? AND kind='result'", seq).
+		if opErr := mutation.tx.QueryRowContext(ctx, "SELECT id FROM proof_records WHERE write_seq=$1 AND kind='result'", seq).
 			Scan(&id); opErr != nil {
 			return fmt.Errorf("read completion: %w", opErr)
 		}
@@ -211,8 +211,8 @@ func (mutation *runMutation) restoreReports(ctx context.Context, work *proof.Run
 }
 
 const recoveryLookup = `SELECT work_id,generation,record_pb FROM proof_runs r JOIN proof_records p ON p.id=r.source_id
- WHERE isolation=? AND COALESCE(json_extract(r.reservation,'$.stage'),'')=?
- AND json_extract(r.reservation,'$.freshness')=? AND (state<>'retired' OR EXISTS(SELECT 1 FROM proof_run_events e
+ WHERE isolation=$1 AND COALESCE((r.reservation::json #>> '{stage}'),'')=$2
+ AND (r.reservation::json #>> '{freshness}')=$3 AND (state<>'retired' OR EXISTS(SELECT 1 FROM proof_run_events e
  WHERE e.work_id=r.work_id AND e.generation=r.generation AND event_id LIKE 'complete:%'))`
 
 // Recoverable includes physically completed work for idempotent receiver delivery.
@@ -245,7 +245,7 @@ func (s *ProofRunStore) recoverable(
 	query := recoveryLookup
 	args := []any{auth.Isolation, auth.Access.Stage.Key(), auth.FreshnessID}
 	if target != nil {
-		query += " AND r.work_id=? AND r.generation=?"
+		query += " AND r.work_id=$4 AND r.generation=$5"
 		args = append(args, target.WorkID, target.Generation)
 	}
 	var out []proof.RunWork
@@ -255,15 +255,26 @@ func (s *ProofRunStore) recoverable(
 			return fmt.Errorf("list proof work: %w", err)
 		}
 		defer func() { readErr = errors.Join(readErr, rows.Close()) }()
+		// PostgreSQL cannot issue nested queries with an active rows cursor.
+		type candidate struct {
+			fence proof.Fence
+			data  []byte
+		}
+		var pending []candidate
+		for rows.Next() {
+			var c candidate
+			if err := rows.Scan(&c.fence.WorkID, &c.fence.Generation, &c.data); err != nil {
+				return fmt.Errorf("read proof work: %w", err)
+			}
+			pending = append(pending, c)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("proof candidates: %w", err)
+		}
 		bound, release := s.Ledger.bindProofTx(ctx, db)
 		defer release()
-		for rows.Next() {
-			var fence proof.Fence
-			var data []byte
-			if opErr := rows.Scan(&fence.WorkID, &fence.Generation, &data); opErr != nil {
-				return fmt.Errorf("read proof work: %w", opErr)
-			}
-			work, workErr := recoverRun(bound, proofReader{db, s.Ledger.proofReads.history}, auth, fence, data)
+		for _, c := range pending {
+			work, workErr := recoverRun(bound, proofReader{db, s.Ledger.proofReads.history}, auth, c.fence, c.data)
 			if errors.Is(workErr, proof.ErrForbidden) || errors.Is(workErr, proof.ErrStale) {
 				continue
 			}
@@ -312,7 +323,7 @@ func (s *ProofRunStore) Recover(
 		case "cancel":
 			if err := mutation.exec(
 				ctx,
-				"UPDATE proof_run_consumers SET detached=1 WHERE work_id=? AND generation=?",
+				"UPDATE proof_run_consumers SET detached=1 WHERE work_id=$1 AND generation=$2",
 				work.WorkID,
 				work.Generation,
 			); err != nil {
@@ -357,7 +368,7 @@ func (mutation *runMutation) replace(ctx context.Context) error {
 		return proof.ErrInvalid
 	}
 	var key string
-	if err := mutation.tx.QueryRowContext(ctx, "SELECT reservation FROM proof_runs WHERE work_id=? AND generation=?", work.WorkID, work.Generation).
+	if err := mutation.tx.QueryRowContext(ctx, "SELECT reservation FROM proof_runs WHERE work_id=$1 AND generation=$2", work.WorkID, work.Generation).
 		Scan(&key); err != nil {
 		return fmt.Errorf("replacement key: %w", err)
 	}
@@ -379,9 +390,9 @@ func (mutation *runMutation) replace(ctx context.Context) error {
 		return opErr
 	}
 	return mutation.exec(ctx, `INSERT INTO proof_run_consumers
- SELECT c.work_id,?,c.member,c.consumer_key,c.request_record,0 FROM proof_run_consumers c
- JOIN proof_run_members n ON n.work_id=c.work_id AND n.generation=? AND n.member=c.member
- WHERE c.work_id=? AND c.generation=? AND c.detached=0`, mutation.fence.Generation, mutation.fence.Generation, work.WorkID, work.Generation)
+ SELECT c.work_id,$1,c.member,c.consumer_key,c.request_record,0 FROM proof_run_consumers c
+ JOIN proof_run_members n ON n.work_id=c.work_id AND n.generation=$2 AND n.member=c.member
+ WHERE c.work_id=$3 AND c.generation=$4 AND c.detached=0`, mutation.fence.Generation, mutation.fence.Generation, work.WorkID, work.Generation)
 }
 
 // Submission, grant and physical outcome are already durable in the fleet
@@ -426,7 +437,7 @@ func (mutation *runMutation) verifyReoffer(ctx context.Context, work *proof.RunW
 	// A broker reoffer keeps the proof attempt. Only the exact committed
 	// replacement placement may now supply observations for it.
 	var data []byte
-	err := mutation.tx.QueryRowContext(ctx, "SELECT checkpoint FROM proof_placements WHERE work_id=? AND generation=? AND capture=?", work.WorkID, work.Generation, work.Attempt.Capture).
+	err := mutation.tx.QueryRowContext(ctx, "SELECT checkpoint FROM proof_placements WHERE work_id=$1 AND generation=$2 AND capture=$3", work.WorkID, work.Generation, work.Attempt.Capture).
 		Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return proof.ErrStale
@@ -528,7 +539,7 @@ func (mutation *runMutation) restorePrior(ctx context.Context, work *proof.RunWo
 	if fence.Generation == 1 {
 		return nil
 	}
-	if err := mutation.tx.QueryRowContext(ctx, "SELECT attempt_id FROM proof_runs WHERE work_id=? AND generation=?", fence.WorkID, fence.Generation-1).
+	if err := mutation.tx.QueryRowContext(ctx, "SELECT attempt_id FROM proof_runs WHERE work_id=$1 AND generation=$2", fence.WorkID, fence.Generation-1).
 		Scan(&work.PriorAttemptID); err != nil {
 		return fmt.Errorf("prior attempt: %w", err)
 	}
@@ -590,8 +601,8 @@ type stageGroup struct {
 
 // stageGroupsQuery discovers the isolation, stage and freshness of every attached run, each with its Change. The
 // stage, isolation and freshness are the recovery index's own expressions, so no reservation is parsed to name them.
-const stageGroupsQuery = `SELECT DISTINCT r.isolation,COALESCE(json_extract(r.reservation,'$.stage'),''),
- json_extract(r.reservation,'$.freshness'),w.change_id
+const stageGroupsQuery = `SELECT DISTINCT r.isolation,COALESCE((r.reservation::json #>> '{stage}'),''),
+ (r.reservation::json #>> '{freshness}'),w.change_id
  FROM proof_runs r JOIN proof_records source ON source.id=r.source_id JOIN proof_writes w ON w.seq=source.write_seq
  WHERE EXISTS(SELECT 1 FROM proof_run_consumers c WHERE c.work_id=r.work_id AND c.generation=r.generation AND c.detached=0)`
 
@@ -618,16 +629,16 @@ func stageGroupsByChange(ctx context.Context, db sqlcgen.DBTX) (groups map[strin
 }
 
 // activeActivationQuery reports whether a Change has an active activation.
-const activeActivationQuery = `SELECT EXISTS(SELECT 1 FROM proof_activations WHERE change_id=? AND retired_reason IS NULL)`
+const activeActivationQuery = `SELECT EXISTS(SELECT 1 FROM proof_activations WHERE change_id=$1 AND retired_reason IS NULL)`
 
 // stageGroupRowsQuery reads the runs of one group of a Change that name a stage, with the fields the sweep checks. The
 // stage is tested with IS NOT NULL on the raw value, so an explicit empty stage is read too. The freshness is compared
 // with IS, so a group with no freshness is read and fails its scan, as it always has.
-const stageGroupRowsQuery = `SELECT DISTINCT r.isolation,json_extract(r.reservation,'$.stage'),
- json_extract(r.reservation,'$.freshness'),json_extract(r.reservation,'$.fresh'),json_extract(r.reservation,'$.private')<>''
+const stageGroupRowsQuery = `SELECT DISTINCT r.isolation,(r.reservation::json #>> '{stage}'),
+ (r.reservation::json #>> '{freshness}'),(r.reservation::json #>> '{fresh}')::boolean,(r.reservation::json #>> '{private}')<>''
  FROM proof_runs r JOIN proof_records source ON source.id=r.source_id JOIN proof_writes w ON w.seq=source.write_seq
- WHERE r.isolation=? AND COALESCE(json_extract(r.reservation,'$.stage'),'')=? AND json_extract(r.reservation,'$.freshness') IS ?
- AND w.change_id=? AND json_extract(r.reservation,'$.stage') IS NOT NULL
+ WHERE r.isolation=$1 AND COALESCE((r.reservation::json #>> '{stage}'),'')=$2 AND (r.reservation::json #>> '{freshness}') IS NOT DISTINCT FROM $3
+ AND w.change_id=$4 AND (r.reservation::json #>> '{stage}') IS NOT NULL
  AND EXISTS(SELECT 1 FROM proof_run_consumers c WHERE c.work_id=r.work_id AND c.generation=r.generation AND c.detached=0)`
 
 // stageRow is one attached run's fields, as the sweep reads them.
@@ -710,7 +721,7 @@ func readStageGroup(ctx context.Context, db sqlcgen.DBTX, change string, g stage
 // pin is decoded once, from the first row, for the whole Change.
 const activeStageOwnersQuery = `SELECT a.activation_key,a.identity_json,p.pin_json
  FROM proof_activations a JOIN proof_pins p ON p.change_id=a.change_id
- WHERE a.change_id=? AND a.retired_reason IS NULL`
+ WHERE a.change_id=$1 AND a.retired_reason IS NULL`
 
 // changeStageOwners decodes every active activation of one Change against the Change's pin. A malformed activation or
 // pin fails the sweep for that Change, whichever stage the activation binds.
@@ -809,24 +820,17 @@ func decodeActivationStages(activationKey string, identity, pinJSON []byte) (act
 
 // activationOwnerQuery reads one activation by its exact key, with the pin of its change.
 const activationOwnerQuery = `SELECT a.identity_json,a.change_id,a.retired_reason IS NOT NULL,p.pin_json
- FROM proof_activations a JOIN proof_pins p ON p.change_id=a.change_id WHERE a.activation_key=?`
+ FROM proof_activations a JOIN proof_pins p ON p.change_id=a.change_id WHERE a.activation_key=$1`
 
 // stageRunsQuery reads the reservations of the given stages, in one isolation or in every isolation. The
 // reservation is decoded only for a row that the isolation and stage seek, through proof_runs_recovery, has
 // reached, and only for the change of the activation. The sweep's conditions remain: a stage's run is counted only
 // while a receiver is attached and not detached, whatever its state, so completed delivery still recovers.
-func stageRunsQuery(oneIsolation bool, stages int) string {
-	isolation := "r.isolation IN (SELECT isolation FROM proof_runs)"
-	if oneIsolation {
-		isolation = "r.isolation=?"
-	}
-	keys := strings.TrimSuffix(strings.Repeat("?,", stages), ",")
-	return `SELECT DISTINCT r.isolation,json_extract(r.reservation,'$.stage'),json_extract(r.reservation,'$.freshness'),
- json_extract(r.reservation,'$.fresh'),json_extract(r.reservation,'$.private')<>''
+const stageRunsSQL = `SELECT DISTINCT r.isolation,(r.reservation::json #>> '{stage}'),(r.reservation::json #>> '{freshness}'),
+ (r.reservation::json #>> '{fresh}')::boolean,(r.reservation::json #>> '{private}')<>''
  FROM proof_runs r JOIN proof_records source ON source.id=r.source_id JOIN proof_writes w ON w.seq=source.write_seq
- WHERE ` + isolation + ` AND COALESCE(json_extract(r.reservation,'$.stage'),'') IN (` + keys + `)
- AND w.change_id=? AND EXISTS(SELECT 1 FROM proof_run_consumers c WHERE c.work_id=r.work_id AND c.generation=r.generation AND c.detached=0)`
-}
+ WHERE ($1::text='' OR r.isolation=$1) AND COALESCE((r.reservation::json #>> '{stage}'),'') = ANY($2::text[])
+ AND w.change_id=$3 AND EXISTS(SELECT 1 FROM proof_run_consumers c WHERE c.work_id=r.work_id AND c.generation=r.generation AND c.detached=0)`
 
 // StageRunAuthoritiesFor enumerates the durable identities of one stage's reservations in one isolation, without
 // conferring access. Resume uses it, so only that stage's reservations in that isolation are read.
@@ -914,15 +918,7 @@ func readStageRuns(
 	if len(stages) == 0 {
 		return nil, nil
 	}
-	args := make([]any, 0, len(stages)+2)
-	if isolation != "" {
-		args = append(args, isolation)
-	}
-	for _, key := range stages {
-		args = append(args, key)
-	}
-	args = append(args, owner.change)
-	rows, err := db.QueryContext(ctx, stageRunsQuery(isolation != "", len(stages)), args...)
+	rows, err := db.QueryContext(ctx, stageRunsSQL, isolation, stages, owner.change)
 	if err != nil {
 		return nil, fmt.Errorf("list stage reservations: %w", err)
 	}

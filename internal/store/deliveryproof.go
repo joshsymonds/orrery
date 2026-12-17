@@ -70,7 +70,7 @@ func readDeliveryRevisions(
 	rows, err := db.QueryContext(ctx, `SELECT e.id, e.phase, e.stored_base, e.release_tag,
         COALESCE((SELECT pin_json FROM proof_pins WHERE change_id=e.id), ''), d.authorized_version, d.authorized_plan
 		FROM delivery_changes AS d JOIN epics AS e ON e.id = d.change_id
-		WHERE d.contract = ? AND d.revision = ?`, record.GetContract(), record.GetPlan().GetRevision())
+		WHERE d.contract = $1 AND d.revision = $2`, record.GetContract(), record.GetPlan().GetRevision())
 	if err != nil {
 		return fmt.Errorf("read delivery revisions: %w", err)
 	}
@@ -161,10 +161,10 @@ const deliveryProofQuery = `SELECT p.run, p.change_id, p.task, p.requirement, p.
 		 EXISTS (SELECT 1 FROM epic_task_contributes AS other WHERE other.epic = t.epic AND other.task = t.seq
 			AND other.requirement = p.requirement)) END
 	FROM delivery_proofs AS p JOIN evidence_runs AS r ON r.id = p.run AND r.epic = p.change_id
-	JOIN delivery_changes AS d ON d.contract = p.contract AND d.revision = ? AND d.change_id = p.change_id
+	JOIN delivery_changes AS d ON d.contract = p.contract AND d.revision = $1 AND d.change_id = p.change_id
 	LEFT JOIN epic_requirements AS req ON req.epic = p.change_id AND req.id = p.requirement
 	LEFT JOIN epic_tasks AS t ON t.epic = p.change_id AND t.seq = p.task
-	WHERE p.contract = ? AND p.plan <= d.revision AND p.plan >= d.authorized_plan
+	WHERE p.contract = $2 AND p.plan <= d.revision AND p.plan >= d.authorized_plan
 	ORDER BY p.requirement, r.created, p.run`
 
 type proofSource struct {

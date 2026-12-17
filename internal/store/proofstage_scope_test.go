@@ -350,9 +350,9 @@ func TestStageRunAuthoritiesPlan(t *testing.T) {
 		scan string
 	}{
 		{"activation", activationOwnerQuery, []string{"SEARCH a USING PRIMARY KEY (activation_key=?)"}, ""},
-		{"stage in isolation", stageRunsQuery(true, 1), []string{
+		{"stage in isolation", stageRunsSQL, []string{
 			"SEARCH r USING INDEX proof_runs_recovery (isolation=? AND <expr>=?)"}, ""},
-		{"activation in every isolation", stageRunsQuery(false, 2), []string{
+		{"activation in every isolation", stageRunsSQL, []string{
 			"SEARCH r USING INDEX proof_runs_recovery (isolation=? AND <expr>=?)",
 			"LIST SUBQUERY 1"}, ""},
 		{"sweep groups", stageGroupsQuery, []string{

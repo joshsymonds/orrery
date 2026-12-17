@@ -11,7 +11,7 @@ import (
 )
 
 const admitCommand = `-- name: AdmitCommand :execrows
-UPDATE command_runs SET admitted = 1 WHERE id = ? AND action <> '' AND fenced = 0 AND state <> 'ended'
+UPDATE command_runs SET admitted = 1 WHERE id = $1 AND action <> '' AND fenced = 0 AND state <> 'ended'
 `
 
 func (q *Queries) AdmitCommand(ctx context.Context, id int64) (int64, error) {
@@ -23,7 +23,7 @@ func (q *Queries) AdmitCommand(ctx context.Context, id int64) (int64, error) {
 }
 
 const bindCommandAction = `-- name: BindCommandAction :exec
-UPDATE command_runs SET action = ? WHERE id = ?
+UPDATE command_runs SET action = $1 WHERE id = $2
 `
 
 type BindCommandActionParams struct {
@@ -38,8 +38,8 @@ func (q *Queries) BindCommandAction(ctx context.Context, arg BindCommandActionPa
 
 const commandDemand = `-- name: CommandDemand :one
 SELECT COUNT(*) OVER () AS subscribers, created
-FROM command_runs WHERE producer = ? AND state <> 'ended'
-ORDER BY created LIMIT 1
+FROM command_runs WHERE producer = $1 AND state <> 'ended'
+ORDER BY created NULLS FIRST LIMIT 1
 `
 
 type CommandDemandRow struct {
@@ -55,9 +55,9 @@ func (q *Queries) CommandDemand(ctx context.Context, producer sql.NullInt64) (Co
 }
 
 const endCommandSubscribers = `-- name: EndCommandSubscribers :many
-UPDATE command_runs SET state = 'ended', end_state = ?1, exit = ?2,
-    reason = ?3, ended = ?4
-WHERE producer = ?5 AND state <> 'ended'
+UPDATE command_runs SET state = 'ended', end_state = $1, exit = $2,
+    reason = $3, ended = $4
+WHERE producer = $5 AND state <> 'ended'
 RETURNING id
 `
 
@@ -99,7 +99,7 @@ func (q *Queries) EndCommandSubscribers(ctx context.Context, arg EndCommandSubsc
 }
 
 const fenceCommand = `-- name: FenceCommand :exec
-UPDATE command_runs SET fenced = 1 WHERE id = ? AND action <> '' AND state <> 'ended'
+UPDATE command_runs SET fenced = 1 WHERE id = $1 AND action <> '' AND state <> 'ended'
 `
 
 func (q *Queries) FenceCommand(ctx context.Context, id int64) error {
@@ -109,8 +109,8 @@ func (q *Queries) FenceCommand(ctx context.Context, id int64) error {
 
 const fenceIdleCommand = `-- name: FenceIdleCommand :execrows
 UPDATE command_runs SET fenced = 1
-WHERE command_runs.id = ?1 AND state = 'queued' AND admitted = 0 AND fenced = 0 AND action <> ''
-AND NOT EXISTS (SELECT 1 FROM command_runs AS c WHERE c.producer = ?1 AND c.state <> 'ended')
+WHERE command_runs.id = $1 AND state = 'queued' AND admitted = 0 AND fenced = 0 AND action <> ''
+AND NOT EXISTS (SELECT 1 FROM command_runs AS c WHERE c.producer = $1 AND c.state <> 'ended')
 `
 
 func (q *Queries) FenceIdleCommand(ctx context.Context, id int64) (int64, error) {
@@ -123,7 +123,7 @@ func (q *Queries) FenceIdleCommand(ctx context.Context, id int64) (int64, error)
 
 const liveCommandProducer = `-- name: LiveCommandProducer :one
 SELECT id FROM command_runs
-WHERE action = ? AND action <> '' AND state <> 'ended' AND fenced = 0
+WHERE action = $1 AND action <> '' AND state <> 'ended' AND fenced = 0
 `
 
 func (q *Queries) LiveCommandProducer(ctx context.Context, action string) (int64, error) {
@@ -134,8 +134,8 @@ func (q *Queries) LiveCommandProducer(ctx context.Context, action string) (int64
 }
 
 const stopCommandSubscriber = `-- name: StopCommandSubscriber :execrows
-UPDATE command_runs SET state = 'ended', end_state = 'stopped', fenced = 1, exit = -1, reason = ?, ended = ?
-WHERE id = ? AND producer IS NOT NULL AND state <> 'ended'
+UPDATE command_runs SET state = 'ended', end_state = 'stopped', fenced = 1, exit = -1, reason = $1, ended = $2
+WHERE id = $3 AND producer IS NOT NULL AND state <> 'ended'
 `
 
 type StopCommandSubscriberParams struct {
@@ -153,10 +153,11 @@ func (q *Queries) StopCommandSubscriber(ctx context.Context, arg StopCommandSubs
 }
 
 const subscribeCommand = `-- name: SubscribeCommand :exec
-UPDATE command_runs SET producer = ?1,
-    (state, machine, grant_id, holder, launched, source_stamp) =
-    (SELECT state, machine, grant_id, holder, launched, source_stamp FROM command_runs WHERE id = ?1)
-WHERE id = ?2
+UPDATE command_runs AS subscriber SET producer = producer_row.id,
+  state = producer_row.state, machine = producer_row.machine, grant_id = producer_row.grant_id,
+  holder = producer_row.holder, launched = producer_row.launched, source_stamp = producer_row.source_stamp
+FROM command_runs AS producer_row
+WHERE producer_row.id = $1 AND subscriber.id = $2
 `
 
 type SubscribeCommandParams struct {
@@ -164,7 +165,6 @@ type SubscribeCommandParams struct {
 	ID       int64
 }
 
-// Positional reuse because sqlc does not rewrite macros inside tuple assignments.
 func (q *Queries) SubscribeCommand(ctx context.Context, arg SubscribeCommandParams) error {
 	_, err := q.db.ExecContext(ctx, subscribeCommand, arg.Physical, arg.ID)
 	return err

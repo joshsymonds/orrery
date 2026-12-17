@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
+
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -43,13 +43,12 @@ func TestReaderPoolOpensOneConnection(t *testing.T) {
 	for _, read := range reads {
 		r := NewPooledReader(path)
 		closeReader(t, r)
-		var opens atomic.Int32
-		r.connector.gate = func(context.Context) { opens.Add(1) }
+
 		for call := 1; call <= 3; call++ {
 			if err := read.read(r); err != nil {
 				t.Fatalf("%s call %d: %v", read.name, call, err)
 			}
-			if got := opens.Load(); got != 1 {
+			if got := r.pool.Stats().OpenConnections; got != 1 {
 				t.Fatalf("%s call %d: %d connections opened, want 1", read.name, call, got)
 			}
 		}

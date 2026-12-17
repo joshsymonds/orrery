@@ -3,7 +3,11 @@ package cli
 import (
 	"context"
 	"database/sql"
+	"path/filepath"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 )
 
 func outcomeSnapshot(t *testing.T, setup string) *sql.Tx {
@@ -35,14 +39,31 @@ func outcomeSnapshot(t *testing.T, setup string) *sql.Tx {
 // The controller connection cannot see the requests table. This ledger
 // predates reasoning_effort and contains an unfinished and an unowned request.
 func TestUsageIndependentSnapshots(t *testing.T) {
-	controller := outcomeSnapshot(t, `
-        CREATE TABLE epic_tasks(epic,seq,status);
-        CREATE TABLE integrate_rounds(epic,step,task);
-        CREATE TABLE evidence_runs(id,epic,item);
-        CREATE TABLE steps(id,epic,task,role,agent,started,ended,end_value);
-        INSERT INTO steps VALUES ('z','e','','writer','small',1,2,'ok'),('a','e','','writer','big',3,4,'ok');
-        CREATE TABLE sessions(id,claude_session);
-        INSERT INTO sessions VALUES ('z','s"1'),('a','shared'),('other','shared');`)
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	pgtest.Seed(t, path)
+	pgtest.Populate(t, path, `
+ INSERT INTO steps(id,epic,task,role,agent,started,ended,end_value,prompt,output_schema,workspace,revision,worktree,done_value,read_only,owned,gate,gate_limit,checks,result,status,reason)
+ SELECT id,'e','','writer',agent,started,started+1,'ok','','','','','','',false,'','',0,'','','',''
+ FROM (VALUES ('z','small',1),('a','big',3)) AS fixture(id,agent,started);
+ INSERT INTO sessions(id,server,pane,claude_session) VALUES ('z','','','s"1'),('a','','','shared'),('other','','','shared');`)
+	db, err := store.OpenReadPool(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	controller, err := db.BeginTx(context.WithoutCancel(t.Context()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := controller.Rollback(); err != nil {
+			t.Error(err)
+		}
+	})
 	requests := outcomeSnapshot(t, `
         CREATE TABLE requests(id,claude_session,resolved_model,completed_at,list_cost_nano_usd,billed_cost_nano_usd);
         INSERT INTO requests VALUES (1,'s"1','m',2,7,0),(2,'s"1','m',NULL,10,0),

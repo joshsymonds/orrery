@@ -11,7 +11,7 @@ import (
 )
 
 const deleteFleetWait = `-- name: DeleteFleetWait :exec
-DELETE FROM fleet_waits WHERE request = ?
+DELETE FROM fleet_waits WHERE request = $1
 `
 
 func (q *Queries) DeleteFleetWait(ctx context.Context, request string) error {
@@ -20,7 +20,7 @@ func (q *Queries) DeleteFleetWait(ctx context.Context, request string) error {
 }
 
 const getFleetWait = `-- name: GetFleetWait :one
-SELECT request, arrival FROM fleet_waits WHERE request = ?
+SELECT request, arrival FROM fleet_waits WHERE request = $1
 `
 
 func (q *Queries) GetFleetWait(ctx context.Context, request string) (FleetWait, error) {
@@ -31,7 +31,7 @@ func (q *Queries) GetFleetWait(ctx context.Context, request string) (FleetWait, 
 }
 
 const insertFleetWait = `-- name: InsertFleetWait :exec
-INSERT INTO fleet_waits (request, arrival) VALUES (?, ?)
+INSERT INTO fleet_waits (request, arrival) VALUES ($1, $2)
 ON CONFLICT (request) DO NOTHING
 `
 
@@ -141,7 +141,7 @@ func (q *Queries) ListFleetWaits(ctx context.Context) ([]FleetWait, error) {
 }
 
 const setFleetHostState = `-- name: SetFleetHostState :execrows
-UPDATE fleet_hosts SET state = ?, listed = ? WHERE name = ?
+UPDATE fleet_hosts SET state = $1, listed = $2 WHERE name = $3
 `
 
 type SetFleetHostStateParams struct {
@@ -159,7 +159,7 @@ func (q *Queries) SetFleetHostState(ctx context.Context, arg SetFleetHostStatePa
 }
 
 const sizeFleetHost = `-- name: SizeFleetHost :execrows
-UPDATE fleet_hosts SET cpus = ?, mem_bytes = ?, gpus = ?, vram_bytes = ? WHERE name = ?
+UPDATE fleet_hosts SET cpus = $1, mem_bytes = $2, gpus = $3, vram_bytes = $4 WHERE name = $5
 `
 
 type SizeFleetHostParams struct {
@@ -185,7 +185,7 @@ func (q *Queries) SizeFleetHost(ctx context.Context, arg SizeFleetHostParams) (i
 }
 
 const upsertFleetHost = `-- name: UpsertFleetHost :exec
-INSERT INTO fleet_hosts (name, class, state, cpus, mem_bytes, gpus, vram_bytes, listed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO fleet_hosts (name, class, state, cpus, mem_bytes, gpus, vram_bytes, listed) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (name) DO UPDATE SET class = excluded.class, state = excluded.state, cpus = excluded.cpus,
     mem_bytes = excluded.mem_bytes, gpus = excluded.gpus, vram_bytes = excluded.vram_bytes, listed = excluded.listed
 `
@@ -217,7 +217,7 @@ func (q *Queries) UpsertFleetHost(ctx context.Context, arg UpsertFleetHostParams
 
 const upsertFleetMachine = `-- name: UpsertFleetMachine :exec
 
-INSERT INTO fleet_machines (machine, cpus, mem_bytes, updated) VALUES (?, ?, ?, ?)
+INSERT INTO fleet_machines (machine, cpus, mem_bytes, updated) VALUES ($1, $2, $3, $4)
 ON CONFLICT (machine) DO UPDATE SET cpus = excluded.cpus, mem_bytes = excluded.mem_bytes, updated = excluded.updated
 `
 

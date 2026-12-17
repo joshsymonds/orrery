@@ -249,22 +249,22 @@ func (g *proofGraph) registerOwner(ctx context.Context) error {
 	// For a release, liveRelease verified the digest of append-only history.
 	// Its next step or selection is a new receiver even at the same commit.
 	var exists bool
-	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proof_activations WHERE activation_key=? OR
- (change_id=? AND retired_reason IS NULL AND json_extract(CAST(identity_json AS TEXT),'$.task')=?
- AND json_extract(CAST(identity_json AS TEXT),'$.node')=?
- AND json_extract(CAST(identity_json AS TEXT),'$.slot') IS ?
- AND json_extract(CAST(identity_json AS TEXT),'$.effective.version')=?
- AND json_extract(CAST(identity_json AS TEXT),'$.effective.plan')=?
- AND json_extract(CAST(identity_json AS TEXT),'$.taskVersion')=?
- AND json_extract(CAST(identity_json AS TEXT),'$.generation')=?
- AND json_extract(CAST(identity_json AS TEXT),'$.try')=?
- AND json_extract(CAST(identity_json AS TEXT),'$.attempt')=?
- AND json_extract(CAST(identity_json AS TEXT),'$.round')=?
- AND COALESCE(json_extract(CAST(identity_json AS TEXT),'$.taskStage'),'')=?
- AND COALESCE(json_extract(CAST(identity_json AS TEXT),'$.requirement'),'')=?
- AND (?=0 OR json_extract(CAST(identity_json AS TEXT),'$.inputDigest')=?)
- AND json_extract(CAST(identity_json AS TEXT),'$.candidate')=?
- AND (?<>'fulfillment' OR (json_extract(identity_json,'$.actor')=? AND json_extract(identity_json,'$.inputDigest')=?))))`, owner.key.Activation.Key(), spec.Change, spec.Task, spec.Node, spec.Slot, spec.Effective.Version, spec.Effective.Plan, spec.TaskVersion, spec.Generation, spec.Try, spec.Attempt, spec.Round, spec.TaskStage, spec.Requirement, owner.release, spec.InputDigest, spec.Candidate, owner.key.Stage, spec.Actor, spec.InputDigest).Scan(&exists)
+	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proof_activations WHERE activation_key=$1 OR
+ (change_id=$2 AND retired_reason IS NULL AND (convert_from(identity_json,'UTF8')::json #>> '{task}')=$3
+ AND (convert_from(identity_json,'UTF8')::json #>> '{node}')=$4
+ AND (convert_from(identity_json,'UTF8')::json #>> '{slot}')::bigint IS NOT DISTINCT FROM $5
+ AND (convert_from(identity_json,'UTF8')::json #>> '{effective,version}')::bigint=$6
+ AND (convert_from(identity_json,'UTF8')::json #>> '{effective,plan}')::bigint=$7
+ AND (convert_from(identity_json,'UTF8')::json #>> '{taskVersion}')::bigint=$8
+ AND (convert_from(identity_json,'UTF8')::json #>> '{generation}')::bigint=$9
+ AND (convert_from(identity_json,'UTF8')::json #>> '{try}')::bigint=$10
+ AND (convert_from(identity_json,'UTF8')::json #>> '{attempt}')::bigint=$11
+ AND (convert_from(identity_json,'UTF8')::json #>> '{round}')::bigint=$12
+ AND COALESCE((convert_from(identity_json,'UTF8')::json #>> '{taskStage}'),'')=$13
+ AND COALESCE((convert_from(identity_json,'UTF8')::json #>> '{requirement}'),'')=$14
+ AND (NOT $15::boolean OR (convert_from(identity_json,'UTF8')::json #>> '{inputDigest}')=$16)
+ AND (convert_from(identity_json,'UTF8')::json #>> '{candidate}')=$17
+ AND ($18<>'fulfillment' OR ((convert_from(identity_json,'UTF8')::json #>> '{actor}')=$19 AND (convert_from(identity_json,'UTF8')::json #>> '{inputDigest}')=$20))))`, owner.key.Activation.Key(), spec.Change, spec.Task, spec.Node, spec.Slot, spec.Effective.Version, spec.Effective.Plan, spec.TaskVersion, spec.Generation, spec.Try, spec.Attempt, spec.Round, spec.TaskStage, spec.Requirement, owner.release, spec.InputDigest, spec.Candidate, owner.key.Stage, spec.Actor, spec.InputDigest).Scan(&exists)
 	if err != nil {
 		return proofLookupError(err)
 	}
@@ -730,7 +730,7 @@ func (s *Store) InvalidateStage(
 	}
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		var retired sql.NullString
-		if readErr := db.QueryRowContext(ctx, "SELECT retired_reason FROM proof_activations WHERE activation_key=?", activation.Key()).
+		if readErr := db.QueryRowContext(ctx, "SELECT retired_reason FROM proof_activations WHERE activation_key=$1", activation.Key()).
 			Scan(&retired); readErr != nil {
 			return proofLookupError(readErr)
 		}
@@ -1332,9 +1332,9 @@ func (s *Store) PriorWitness(
 	}
 	var identity []byte
 	err := s.read.QueryRowContext(ctx, `SELECT identity_json FROM proof_activations
- WHERE change_id=? AND candidate=? AND retired_reason IS NULL
- AND json_extract(identity_json,'$.taskStage')=? AND json_extract(identity_json,'$.inputDigest')=?
- AND json_extract(identity_json,'$.snapshot')=? AND json_extract(identity_json,'$.actor')=?`,
+ WHERE change_id=$1 AND candidate=$2 AND retired_reason IS NULL
+ AND (convert_from(identity_json,'UTF8')::json #>> '{taskStage}')=$3 AND (convert_from(identity_json,'UTF8')::json #>> '{inputDigest}')=$4
+ AND (convert_from(identity_json,'UTF8')::json #>> '{snapshot}')=$5 AND (convert_from(identity_json,'UTF8')::json #>> '{actor}')=$6`,
 		spec.Change, spec.Candidate, spec.TaskStage, spec.InputDigest, spec.Snapshot, spec.Actor).Scan(&identity)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, "", nil
@@ -1438,12 +1438,12 @@ func (s *Store) solutionSpec(
 	var spec proof.ActivationSpec
 	var identity []byte
 	err := s.read.QueryRowContext(ctx, `SELECT MIN(identity_json) FROM proof_activations
- WHERE change_id=? AND candidate=? AND retired_reason IS NULL
- AND json_extract(identity_json,'$.taskStage')='task-candidate'
- AND json_extract(identity_json,'$.task')=? AND json_extract(identity_json,'$.taskVersion')=?
- AND json_extract(identity_json,'$.generation')=? AND json_extract(identity_json,'$.try')=?
- AND json_extract(identity_json,'$.slot')=? AND json_extract(identity_json,'$.evidenceRun')=?
- AND COALESCE(json_extract(identity_json,'$.requirement'),'')=?
+ WHERE change_id=$1 AND candidate=$2 AND retired_reason IS NULL
+ AND (convert_from(identity_json,'UTF8')::json #>> '{taskStage}')='task-candidate'
+ AND (convert_from(identity_json,'UTF8')::json #>> '{task}')=$3 AND (convert_from(identity_json,'UTF8')::json #>> '{taskVersion}')::bigint=$4
+ AND (convert_from(identity_json,'UTF8')::json #>> '{generation}')::bigint=$5 AND (convert_from(identity_json,'UTF8')::json #>> '{try}')::bigint=$6
+ AND (convert_from(identity_json,'UTF8')::json #>> '{slot}')::bigint=$7 AND (convert_from(identity_json,'UTF8')::json #>> '{evidenceRun}')=$8
+ AND COALESCE((convert_from(identity_json,'UTF8')::json #>> '{requirement}'),'')=$9
  HAVING COUNT(*)=1`, run.Epic, run.Revision, run.Item, task.Version, task.Generation, task.Build.Attempt, slot, run.ID, link).Scan(&identity)
 	if err != nil {
 		return spec, proofLookupError(err)
@@ -1490,12 +1490,12 @@ func (s *Store) FulfillmentSpec(
 		return spec, err
 	}
 	var snapshot string
-	err := s.read.QueryRowContext(ctx, `SELECT json_extract(identity_json,'$.snapshot')
- FROM proof_activations WHERE change_id=? AND retired_reason IS NULL
- AND json_extract(identity_json,'$.node')='delivery'
- AND json_extract(identity_json,'$.actor')=?
- AND json_extract(identity_json,'$.inputDigest')=?
- AND COALESCE(json_extract(identity_json,'$.requirement'),'')=?`,
+	err := s.read.QueryRowContext(ctx, `SELECT (convert_from(identity_json,'UTF8')::json #>> '{snapshot}')
+ FROM proof_activations WHERE change_id=$1 AND retired_reason IS NULL
+ AND (convert_from(identity_json,'UTF8')::json #>> '{node}')='delivery'
+ AND (convert_from(identity_json,'UTF8')::json #>> '{actor}')=$2
+ AND (convert_from(identity_json,'UTF8')::json #>> '{inputDigest}')=$3
+ AND COALESCE((convert_from(identity_json,'UTF8')::json #>> '{requirement}'),'')=$4`,
 		spec.Change, spec.Actor, spec.InputDigest, spec.Requirement).Scan(&snapshot)
 	if err == nil {
 		spec.Snapshot = snapshot

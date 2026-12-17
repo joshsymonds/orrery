@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"path/filepath"
+
 	"slices"
 	"strings"
 	"sync"
@@ -41,40 +41,25 @@ func schemaNames(t *testing.T, s *Store, query string) []string {
 	return names
 }
 
-// TestEpicRevisionCountsEveryEpicTableAndNoTriggerDoes reads the migrated schema: no revision trigger is left, and the
-// tables the store's pre-update hook counts, as the store reads each table's key, are every table with an epic column
-// but those revisionUncounted names, epics, and evidence_artifacts, whose runs name the epic. The store reads a
-// table's key from its columns, so a table added later with an epic column counts without a change here.
-func TestEpicRevisionCountsEveryEpicTableAndNoTriggerDoes(t *testing.T) {
+func TestEpicRevisionCapturesEveryEpicTable(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
-	if triggers := schemaNames(t, s,
-		`SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%_revision_%'`); len(triggers) != 0 {
-		t.Errorf("revision triggers = %v, want none", triggers)
+	want := schemaNames(t, s, `SELECT c.table_name FROM information_schema.columns c
+ JOIN information_schema.tables t USING(table_schema,table_name)
+ WHERE c.table_schema='public' AND t.table_type='BASE TABLE' AND c.column_name='epic'
+ AND c.table_name NOT IN ('epic_revisions','pending_notices','pushed_epic_notices','steps','epic_host_calls','failure_occurrences')`)
+	if len(want) < 40 {
+		t.Fatalf("epic tables: %v", want)
 	}
-	keyed := schemaNames(t, s, `
-		SELECT m.name FROM sqlite_master AS m, pragma_table_info(m.name) AS p
-		WHERE m.type = 'table' AND p.name = 'epic' ORDER BY m.name`)
-	if len(keyed) < 40 {
-		t.Fatalf("tables keyed by epic = %v, want the epic tables of the schema", keyed)
-	}
-	want := append(slices.DeleteFunc(keyed, revisionUncounted), "epics", "evidence_artifacts")
+	want = append(want, "epics", "evidence_artifacts")
 	slices.Sort(want)
-	var got []string
-	for _, table := range schemaNames(t, s, `SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`) {
-		key, err := s.connector.keys.resolve(t.Context(), s.db.QueryContext, table)
-		if err != nil {
-			t.Fatalf("resolve %s: %v", table, err)
-		}
-		if key.counts {
-			got = append(got, table)
-		}
-	}
+	got := schemaNames(
+		t,
+		s,
+		`SELECT tgrelid::regclass::text FROM pg_trigger WHERE tgname='capture_epic' AND tgenabled='O' ORDER BY 1`,
+	)
 	if !slices.Equal(got, want) {
-		t.Errorf("tables the hook counts = %v, want %v", got, want)
-	}
-	if key, _ := s.connector.keys.get("evidence_artifacts"); !key.byRun {
-		t.Errorf("evidence_artifacts names its epic by %+v, want by its run", key)
+		t.Errorf("capture triggers = %v, want %v", got, want)
 	}
 }
 
@@ -255,25 +240,17 @@ func TestOnEpicsChangedFiresOncePerCommitWithTheMovedEpics(t *testing.T) {
 	}
 }
 
-// TestCloseReportsAnEpicWriteOutsideAStoreWrite writes an epic's row on the store's own connection outside Store.write,
-// which moves no revision, and requires Close to report it by table. Every store test's Close checks its error, so a
-// write path that bypassed the hook's write would fail the tests that exercise it.
-func TestCloseReportsAnEpicWriteOutsideAStoreWrite(t *testing.T) {
+func TestEpicWriteOutsideTransactionIsRefused(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
-	seedMigrated(t, path)
-	s, err := Open(ctx, path, noSync())
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
+	s := openSyncStore(t)
 	createRevisionEpics(t, s, "repo/a")
-	if _, err = s.db.ExecContext(ctx, `UPDATE epics SET summary = 'Synthetic.' WHERE id = ?`, "repo/a"); err != nil {
-		t.Fatalf("write outside a store write: %v", err)
-	}
-	err = s.Close()
-	if !errors.Is(err, ErrEpicWriteOutsideWrite) || !strings.Contains(err.Error(), "epics (1)") {
-		t.Fatalf("Close = %v, want %v naming epics (1)", err, ErrEpicWriteOutsideWrite)
+	if _, err := s.db.ExecContext(
+		t.Context(),
+		`UPDATE epics SET summary='Synthetic.' WHERE id=$1`,
+		"repo/a",
+	); err == nil ||
+		!strings.Contains(err.Error(), "epics written outside a store write") {
+		t.Fatalf("untracked update: %v", err)
 	}
 }
 

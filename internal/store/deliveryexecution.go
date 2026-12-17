@@ -25,7 +25,7 @@ func startDeliveryChanges(ctx context.Context, db sqlcgen.DBTX, current *v1.Deli
 	revision := executionRevision{plan: plan.GetRevision(), at: at}
 	if plan.GetVersion() > current.GetVersion() {
 		var words string
-		err := db.QueryRowContext(ctx, `SELECT words FROM contract_versions WHERE contract=? AND version=?`,
+		err := db.QueryRowContext(ctx, `SELECT words FROM contract_versions WHERE contract=$1 AND version=$2`,
 			current.GetContract(), plan.GetVersion()).Scan(&words)
 		if err != nil {
 			return fmt.Errorf("read effective agreement revision: %w", err)

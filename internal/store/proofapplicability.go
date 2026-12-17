@@ -156,7 +156,7 @@ func (graph *proofGraph) checkApplied(ctx context.Context, id string, receiver *
 func (graph *proofGraph) applicationReceiver(ctx context.Context, req *v1.ProofRecord_Request) error {
 	if graph.owner == nil && req.Receiver.GetTask() == "" {
 		var current string
-		if err := graph.tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(candidate,''),stored_base) FROM epics WHERE id=?`, graph.in.Scope.Change).
+		if err := graph.tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(candidate,''),stored_base) FROM epics WHERE id=$1`, graph.in.Scope.Change).
 			Scan(&current); err != nil {
 			return proofLookupError(err)
 		}
@@ -235,7 +235,7 @@ func (graph *proofGraph) historical(ctx context.Context, scope *proofScope) (*pr
 	}
 	var host string
 	err := graph.tx.QueryRowContext(ctx, `SELECT e.host FROM delivery_changes d JOIN epics e ON e.id=d.change_id
- WHERE d.contract=? AND d.version=? AND d.revision=? AND d.change_id=? AND d.authorized_version=? AND d.authorized_plan=? AND e.repository=?`, graph.delivery.Contract, scope.Effective.Version, scope.Effective.Plan, scope.Change, scope.Authorized.GetVersion(), scope.Authorized.GetPlan(), scope.Repository).
+ WHERE d.contract=$1 AND d.version=$2 AND d.revision=$3 AND d.change_id=$4 AND d.authorized_version=$5 AND d.authorized_plan=$6 AND e.repository=$7`, graph.delivery.Contract, scope.Effective.Version, scope.Effective.Plan, scope.Change, scope.Authorized.GetVersion(), scope.Authorized.GetPlan(), scope.Repository).
 		Scan(&host)
 	if err != nil {
 		return nil, proofLookupError(err)

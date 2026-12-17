@@ -14,11 +14,11 @@ const appendStageProgress = `-- name: AppendStageProgress :execrows
 INSERT INTO proof_stage_progress
 (stage_key, activation_key, stage, gate, obligation, revision, disposition, explanation,
  request_id, decision_id, application_id, verdict_id, revalidation_id)
-SELECT ?1, activation_key, ?2, ?3, ?4,
- ?5, ?6, ?7,
- ?8, ?9, ?10,
- ?11, ?12
-FROM proof_activations WHERE proof_activations.activation_key = ?13 AND retired_reason IS NULL
+SELECT $1, activation_key, $2, $3, $4,
+ $5, $6, $7,
+ $8, $9, $10,
+ $11, $12
+FROM proof_activations WHERE proof_activations.activation_key = $13 AND retired_reason IS NULL
 `
 
 type AppendStageProgressParams struct {
@@ -61,7 +61,7 @@ func (q *Queries) AppendStageProgress(ctx context.Context, arg AppendStageProgre
 
 const liveProofActivation = `-- name: LiveProofActivation :one
 SELECT activation_key, change_id, candidate, identity_json, provisional, retired_reason FROM proof_activations
-WHERE activation_key = ? AND change_id = ? AND candidate = ? AND retired_reason IS NULL
+WHERE activation_key = $1 AND change_id = $2 AND candidate = $3 AND retired_reason IS NULL
 `
 
 type LiveProofActivationParams struct {
@@ -86,7 +86,7 @@ func (q *Queries) LiveProofActivation(ctx context.Context, arg LiveProofActivati
 
 const registerProofActivation = `-- name: RegisterProofActivation :exec
 INSERT INTO proof_activations (activation_key, change_id, candidate, identity_json, provisional)
-VALUES (?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5)
 `
 
 type RegisterProofActivationParams struct {
@@ -109,8 +109,8 @@ func (q *Queries) RegisterProofActivation(ctx context.Context, arg RegisterProof
 }
 
 const retireProofActivation = `-- name: RetireProofActivation :execrows
-UPDATE proof_activations SET retired_reason = ?1
-WHERE activation_key = ?2 AND retired_reason IS NULL
+UPDATE proof_activations SET retired_reason = $1
+WHERE activation_key = $2 AND retired_reason IS NULL
 `
 
 type RetireProofActivationParams struct {
@@ -127,7 +127,7 @@ func (q *Queries) RetireProofActivation(ctx context.Context, arg RetireProofActi
 }
 
 const stageHistory = `-- name: StageHistory :many
-SELECT stage_key, activation_key, stage, gate, obligation, revision, disposition, explanation, request_id, decision_id, application_id, verdict_id, revalidation_id FROM proof_stage_progress WHERE stage_key = ? ORDER BY obligation, revision
+SELECT stage_key, activation_key, stage, gate, obligation, revision, disposition, explanation, request_id, decision_id, application_id, verdict_id, revalidation_id FROM proof_stage_progress WHERE stage_key = $1 ORDER BY obligation, revision
 `
 
 func (q *Queries) StageHistory(ctx context.Context, stageKey string) ([]ProofStageProgress, error) {

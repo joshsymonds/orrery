@@ -11,8 +11,8 @@ import (
 )
 
 const ackFleetReason = `-- name: AckFleetReason :execrows
-UPDATE fleet_reasons SET acknowledged_by = ?1
-WHERE reason_id = ?2 AND acknowledged_by IS NULL AND ?1 IS NOT NULL
+UPDATE fleet_reasons SET acknowledged_by = $1
+WHERE reason_id = $2 AND acknowledged_by IS NULL AND $1::text IS NOT NULL
 `
 
 type AckFleetReasonParams struct {
@@ -63,7 +63,7 @@ func (q *Queries) ActiveFleetWardenHolds(ctx context.Context) ([]FleetWardenHold
 }
 
 const advanceFleetGeneration = `-- name: AdvanceFleetGeneration :execrows
-UPDATE fleet_ruling_head SET generation = generation + 1 WHERE singleton = 1 AND generation = ?
+UPDATE fleet_ruling_head SET generation = generation + 1 WHERE singleton = 1 AND generation = $1
 `
 
 func (q *Queries) AdvanceFleetGeneration(ctx context.Context, generation int64) (int64, error) {
@@ -75,8 +75,8 @@ func (q *Queries) AdvanceFleetGeneration(ctx context.Context, generation int64) 
 }
 
 const advanceFleetQueueEntry = `-- name: AdvanceFleetQueueEntry :execrows
-UPDATE fleet_queue SET revision = revision + 1, state = ?, previous_attempt = ?
-WHERE request_id = ? AND revision = ?
+UPDATE fleet_queue SET revision = revision + 1, state = $1, previous_attempt = $2
+WHERE request_id = $3 AND revision = $4
 `
 
 type AdvanceFleetQueueEntryParams struct {
@@ -100,7 +100,7 @@ func (q *Queries) AdvanceFleetQueueEntry(ctx context.Context, arg AdvanceFleetQu
 }
 
 const claimFleetAttempt = `-- name: ClaimFleetAttempt :exec
-INSERT INTO fleet_attempt_fences(attempt_id, request_id, claim_id, cause, claimed_usec) VALUES (?, ?, ?, ?, ?)
+INSERT INTO fleet_attempt_fences(attempt_id, request_id, claim_id, cause, claimed_usec) VALUES ($1, $2, $3, $4, $5)
 `
 
 type ClaimFleetAttemptParams struct {
@@ -123,9 +123,9 @@ func (q *Queries) ClaimFleetAttempt(ctx context.Context, arg ClaimFleetAttemptPa
 }
 
 const finishFleetAttempt = `-- name: FinishFleetAttempt :execrows
-UPDATE fleet_attempt_fences SET result_id = ?1
-WHERE attempt_id = ?2 AND claim_id = ?3
-  AND result_id IS NULL AND ?1 IS NOT NULL
+UPDATE fleet_attempt_fences SET result_id = $1
+WHERE attempt_id = $2 AND claim_id = $3
+  AND result_id IS NULL AND $1::text IS NOT NULL
 `
 
 type FinishFleetAttemptParams struct {
@@ -154,7 +154,7 @@ func (q *Queries) FleetGeneration(ctx context.Context) (int64, error) {
 }
 
 const getFleetSnapshot = `-- name: GetFleetSnapshot :one
-SELECT snapshot_id, generation, taken_usec, board FROM fleet_snapshots WHERE snapshot_id = ?
+SELECT snapshot_id, generation, taken_usec, board FROM fleet_snapshots WHERE snapshot_id = $1
 `
 
 func (q *Queries) GetFleetSnapshot(ctx context.Context, snapshotID string) (FleetSnapshot, error) {
@@ -170,7 +170,7 @@ func (q *Queries) GetFleetSnapshot(ctx context.Context, snapshotID string) (Flee
 }
 
 const insertFleetDecision = `-- name: InsertFleetDecision :exec
-INSERT INTO fleet_decisions(decision_id, snapshot_id, decided_usec, actions) VALUES (?, ?, ?, ?)
+INSERT INTO fleet_decisions(decision_id, snapshot_id, decided_usec, actions) VALUES ($1, $2, $3, $4)
 `
 
 type InsertFleetDecisionParams struct {
@@ -192,7 +192,7 @@ func (q *Queries) InsertFleetDecision(ctx context.Context, arg InsertFleetDecisi
 
 const insertFleetDecisionTarget = `-- name: InsertFleetDecisionTarget :exec
 INSERT INTO fleet_decision_targets(decision_id, request_id, revision, sequence, latency_usec, ruling_id)
-VALUES (?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertFleetDecisionTargetParams struct {
@@ -218,7 +218,7 @@ func (q *Queries) InsertFleetDecisionTarget(ctx context.Context, arg InsertFleet
 
 const insertFleetQueueEntry = `-- name: InsertFleetQueueEntry :exec
 INSERT INTO fleet_queue(request_id, bound_id, diagnostic, arrived_usec, revision, state)
-VALUES (?, ?, ?, ?, 1, ?)
+VALUES ($1, $2, $3, $4, 1, $5)
 `
 
 type InsertFleetQueueEntryParams struct {
@@ -241,7 +241,7 @@ func (q *Queries) InsertFleetQueueEntry(ctx context.Context, arg InsertFleetQueu
 }
 
 const insertFleetReason = `-- name: InsertFleetReason :exec
-INSERT INTO fleet_reasons(reason_id, lane, incident_id, raised_usec, due_usec, detail) VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO fleet_reasons(reason_id, lane, incident_id, raised_usec, due_usec, detail) VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertFleetReasonParams struct {
@@ -266,7 +266,7 @@ func (q *Queries) InsertFleetReason(ctx context.Context, arg InsertFleetReasonPa
 }
 
 const insertFleetSnapshot = `-- name: InsertFleetSnapshot :exec
-INSERT INTO fleet_snapshots(snapshot_id, generation, taken_usec, board) VALUES (?, ?, ?, ?)
+INSERT INTO fleet_snapshots(snapshot_id, generation, taken_usec, board) VALUES ($1, $2, $3, $4)
 `
 
 type InsertFleetSnapshotParams struct {
@@ -287,7 +287,7 @@ func (q *Queries) InsertFleetSnapshot(ctx context.Context, arg InsertFleetSnapsh
 }
 
 const insertFleetWardenHold = `-- name: InsertFleetWardenHold :exec
-INSERT INTO fleet_warden_holds(hold_id, decision_id, scope, reason, look_id) VALUES (?, ?, ?, ?, ?)
+INSERT INTO fleet_warden_holds(hold_id, decision_id, scope, reason, look_id) VALUES ($1, $2, $3, $4, $5)
 `
 
 type InsertFleetWardenHoldParams struct {
@@ -310,8 +310,8 @@ func (q *Queries) InsertFleetWardenHold(ctx context.Context, arg InsertFleetWard
 }
 
 const liftFleetWardenHold = `-- name: LiftFleetWardenHold :execrows
-UPDATE fleet_warden_holds SET lifted_by = ?1
-WHERE hold_id = ?2 AND lifted_by IS NULL AND ?1 IS NOT NULL
+UPDATE fleet_warden_holds SET lifted_by = $1
+WHERE hold_id = $2 AND lifted_by IS NULL AND $1::text IS NOT NULL
 `
 
 type LiftFleetWardenHoldParams struct {
@@ -363,7 +363,7 @@ func (q *Queries) ListFleetAttemptFences(ctx context.Context) ([]FleetAttemptFen
 }
 
 const listFleetDecisionTargets = `-- name: ListFleetDecisionTargets :many
-SELECT decision_id, request_id, revision, sequence, latency_usec, ruling_id FROM fleet_decision_targets WHERE request_id = ? ORDER BY revision
+SELECT decision_id, request_id, revision, sequence, latency_usec, ruling_id FROM fleet_decision_targets WHERE request_id = $1 ORDER BY revision
 `
 
 func (q *Queries) ListFleetDecisionTargets(ctx context.Context, requestID string) ([]FleetDecisionTarget, error) {
@@ -499,9 +499,9 @@ func (q *Queries) PendingFleetReasons(ctx context.Context) ([]FleetReason, error
 }
 
 const reofferFleetAttempt = `-- name: ReofferFleetAttempt :execrows
-UPDATE fleet_attempt_fences SET reoffered_revision = ?1
-WHERE attempt_id = ?2 AND result_id = ?3
-  AND reoffered_revision IS NULL AND ?1 IS NOT NULL
+UPDATE fleet_attempt_fences SET reoffered_revision = $1
+WHERE attempt_id = $2 AND result_id = $3
+  AND reoffered_revision IS NULL AND $1::bigint IS NOT NULL
 `
 
 type ReofferFleetAttemptParams struct {

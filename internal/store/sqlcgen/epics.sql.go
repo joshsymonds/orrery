@@ -11,7 +11,7 @@ import (
 
 const getEpicMagnum = `-- name: GetEpicMagnum :one
 
-SELECT number, colour_index, landing FROM epics WHERE id = ?
+SELECT number, colour_index, landing FROM epics WHERE id = $1
 `
 
 type GetEpicMagnumRow struct {
@@ -30,7 +30,7 @@ func (q *Queries) GetEpicMagnum(ctx context.Context, id string) (GetEpicMagnumRo
 }
 
 const setEpicColourIndex = `-- name: SetEpicColourIndex :exec
-UPDATE epics SET colour_index = ? WHERE id = ?
+UPDATE epics SET colour_index = $1 WHERE id = $2
 `
 
 type SetEpicColourIndexParams struct {
@@ -44,7 +44,7 @@ func (q *Queries) SetEpicColourIndex(ctx context.Context, arg SetEpicColourIndex
 }
 
 const setEpicLanding = `-- name: SetEpicLanding :execrows
-UPDATE epics SET landing = ? WHERE id = ? AND landing = 0
+UPDATE epics SET landing = $1 WHERE id = $2 AND landing = 0
 `
 
 type SetEpicLandingParams struct {
@@ -61,7 +61,7 @@ func (q *Queries) SetEpicLanding(ctx context.Context, arg SetEpicLandingParams) 
 }
 
 const setEpicNumber = `-- name: SetEpicNumber :exec
-UPDATE epics SET number = ? WHERE id = ?
+UPDATE epics SET number = $1 WHERE id = $2
 `
 
 type SetEpicNumberParams struct {

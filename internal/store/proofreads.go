@@ -257,7 +257,7 @@ func (v *proofView) authorizeRoot(ctx context.Context) (err error) {
 	rows, err := v.tx.QueryContext(
 		ctx,
 		`SELECT d.change_id,e.repository FROM delivery_changes d JOIN epics e ON d.change_id=e.id
- WHERE d.contract=? AND d.version=? AND d.revision=?`,
+ WHERE d.contract=$1 AND d.version=$2 AND d.revision=$3`,
 		key.Contract,
 		key.Version,
 		key.Plan,
@@ -266,21 +266,23 @@ func (v *proofView) authorizeRoot(ctx context.Context) (err error) {
 		return fmt.Errorf("proof membership: %w", err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	found := false
+	var members []*proofScope
 	for rows.Next() {
 		member := proto.CloneOf(v.root)
 		if err = rows.Scan(&member.Change, &member.Repository); err != nil {
 			return fmt.Errorf("read proof member: %w", err)
 		}
-		if checkProofAccessErr := checkProofAccess(ctx, v.access, member, nil); checkProofAccessErr != nil {
-			return checkProofAccessErr
-		}
-		found = true
+		members = append(members, member)
 	}
 	if err = rows.Err(); err != nil {
 		return fmt.Errorf("proof members: %w", err)
 	}
-	if !found {
+	for _, member := range members {
+		if checkProofAccessErr := checkProofAccess(ctx, v.access, member, nil); checkProofAccessErr != nil {
+			return checkProofAccessErr
+		}
+	}
+	if len(members) == 0 {
 		return proof.ErrNotFound
 	}
 	return nil
@@ -387,7 +389,7 @@ func (v *proofView) receipt(ctx context.Context, snapshot string) error {
 	var digest, change, contract string
 	var version, plan int64
 	err := v.tx.QueryRowContext(ctx, `SELECT w.digest,w.change_id,r.contract,r.contract_version,r.plan FROM proof_writes w
- JOIN proof_records r ON w.seq=r.write_seq WHERE w.seq=? LIMIT 1`, v.high).
+ JOIN proof_records r ON w.seq=r.write_seq WHERE w.seq=$1 LIMIT 1`, v.high).
 		Scan(&digest, &change, &contract, &version, &plan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return proof.ErrStale
@@ -416,13 +418,13 @@ func (v *proofView) receipt(ctx context.Context, snapshot string) error {
 // The second branch is a read-only projection of the identity frozen at run insertion. No current task or Plan join.
 const proofIndexSQL = `SELECT id,seq,run,req FROM (
  SELECT r.id,w.seq,'' AS run,r.requirement AS req FROM proof_records r JOIN proof_writes w ON w.seq=r.write_seq
- WHERE w.seq<=?1 AND r.contract=?2 AND r.contract_version=?3 AND r.plan=?4 AND (?5='' OR w.change_id=?5)
+ WHERE w.seq<=$1 AND r.contract=$2 AND r.contract_version=$3 AND r.plan=$4 AND ($5='' OR w.change_id=$5)
  UNION ALL
- SELECT 'legacy:'||hex(e.id)||':'||hex(COALESCE(d.requirement,'')),0,e.id,COALESCE(d.requirement,'')
+ SELECT 'legacy:'||upper(encode(convert_to(e.id,'UTF8'),'hex'))||':'||upper(encode(convert_to(COALESCE(d.requirement,''),'UTF8'),'hex')),0,e.id,COALESCE(d.requirement,'')
  FROM evidence_runs e LEFT JOIN delivery_proofs d ON d.run=e.id AND d.change_id=e.epic
- WHERE e.rowid<=?6 AND (?5='' OR e.epic=?5) AND
- ((d.contract=?2 AND d.version=?3 AND d.plan=?4) OR (d.run IS NULL AND e.epic=?5))
- ) WHERE (?7='' OR req=?7) AND (?8='' OR id=?8) ORDER BY seq,id LIMIT ?9 OFFSET ?10`
+ WHERE e.source_ordinal<=$6 AND ($5='' OR e.epic=$5) AND
+ ((d.contract=$2 AND d.version=$3 AND d.plan=$4) OR (d.run IS NULL AND e.epic=$5))
+ ) WHERE ($7='' OR req=$7) AND ($8='' OR id=$8) ORDER BY seq,id LIMIT $9 OFFSET $10`
 
 type proofEntry struct {
 	id, run, requirement string
@@ -484,7 +486,7 @@ func (v *proofView) neighbors(
 		return nil, err
 	}
 	rows, err := v.tx.QueryContext(ctx, `SELECT l.id FROM proof_links l JOIN proof_records r ON r.id=l.id
- WHERE r.write_seq<=?1 AND ((?2 AND l.to_id=?3) OR (NOT ?2 AND l.from_id=?3)) ORDER BY l.id LIMIT ?4 OFFSET ?5`, v.high, links.Reverse, links.RecordId, limit, v.offset)
+ WHERE r.write_seq<=$1 AND (($2 AND l.to_id=$3) OR (NOT $2 AND l.from_id=$3)) ORDER BY l.id LIMIT $4 OFFSET $5`, v.high, links.Reverse, links.RecordId, limit, v.offset)
 	if err != nil {
 		return nil, fmt.Errorf("proof links: %w", err)
 	}
@@ -553,7 +555,7 @@ func (v *proofView) entry(ctx context.Context, entry proofEntry) (*proof.Record,
 func (v *proofView) priorRun(ctx context.Context, entry proofEntry) (*proof.Record, error) {
 	scope := new(proofScope)
 	var item, phase string
-	err := v.tx.QueryRowContext(ctx, `SELECT r.epic,e.repository,r.item,r.phase,r.revision FROM evidence_runs r JOIN epics e ON r.epic=e.id WHERE r.id=?`, entry.run).
+	err := v.tx.QueryRowContext(ctx, `SELECT r.epic,e.repository,r.item,r.phase,r.revision FROM evidence_runs r JOIN epics e ON r.epic=e.id WHERE r.id=$1`, entry.run).
 		Scan(&scope.Change, &scope.Repository, &item, &phase, &scope.Candidate)
 	if err != nil {
 		return nil, proofLookupError(err)
@@ -561,7 +563,7 @@ func (v *proofView) priorRun(ctx context.Context, entry proofEntry) (*proof.Reco
 	if entry.requirement != "" {
 		scope.Effective = v.root.Effective
 		scope.Design = v.root.Design
-		if err = v.tx.QueryRowContext(ctx, `SELECT target FROM delivery_proofs WHERE run=? AND requirement=?`, entry.run, entry.requirement).
+		if err = v.tx.QueryRowContext(ctx, `SELECT target FROM delivery_proofs WHERE run=$1 AND requirement=$2`, entry.run, entry.requirement).
 			Scan(&scope.Target); err != nil {
 			return nil, proofLookupError(err)
 		}
@@ -819,7 +821,7 @@ func (v *proofView) unlinked(ctx context.Context, run sqlcgen.EvidenceRun) (err 
 	rows, err := v.tx.QueryContext(
 		ctx,
 		`SELECT r.record_pb FROM proof_records r JOIN proof_writes w ON r.write_seq=w.seq
- WHERE w.change_id=? AND r.kind='attempt'`,
+ WHERE w.change_id=$1 AND r.kind='attempt'`,
 		run.Epic,
 	)
 	if err != nil {

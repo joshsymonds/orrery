@@ -15,8 +15,8 @@ import (
 // ProofPredecessor restores the original CAS fence for an idempotent replay.
 func (s *Store) ProofPredecessor(ctx context.Context, change, write string) (int64, error) {
 	var seq int64
-	err := s.read.QueryRowContext(ctx, `SELECT COALESCE((SELECT previous FROM proof_writes WHERE change_id=?1 AND write_id=?2),
- (SELECT max(seq) FROM proof_writes WHERE change_id=?1),0)`, change, write).
+	err := s.read.QueryRowContext(ctx, `SELECT COALESCE((SELECT previous FROM proof_writes WHERE change_id=$1 AND write_id=$2),
+ (SELECT max(seq) FROM proof_writes WHERE change_id=$1),0)`, change, write).
 		Scan(&seq)
 	if err != nil {
 		return 0, fmt.Errorf("proof predecessor: %w", err)
@@ -34,7 +34,7 @@ func (s *Store) ProofDelivery(
 		write = stageWritePrefix + key + "/" + write
 	}
 	var data []byte
-	err := s.read.QueryRowContext(ctx, `SELECT record_pb FROM proof_records p JOIN proof_writes w ON w.seq=p.write_seq WHERE w.change_id=? AND w.write_id=? AND p.kind='result'`, change, write).
+	err := s.read.QueryRowContext(ctx, `SELECT record_pb FROM proof_records p JOIN proof_writes w ON w.seq=p.write_seq WHERE w.change_id=$1 AND w.write_id=$2 AND p.kind='result'`, change, write).
 		Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, sql.ErrNoRows
@@ -56,7 +56,7 @@ func (s *Store) ProofDelivery(
 // reservation has never crossed the pre-launch checkpoint.
 func (s *Store) ProofPlacement(ctx context.Context, fence proof.Fence) ([]byte, error) {
 	var data []byte
-	err := s.read.QueryRowContext(ctx, "SELECT checkpoint FROM proof_placements WHERE work_id=? AND generation=?", fence.WorkID, fence.Generation).
+	err := s.read.QueryRowContext(ctx, "SELECT checkpoint FROM proof_placements WHERE work_id=$1 AND generation=$2", fence.WorkID, fence.Generation).
 		Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -70,7 +70,8 @@ func (s *Store) ProofPlacement(ctx context.Context, fence proof.Fence) ([]byte, 
 // ProofOwnsCapture identifies rows excluded from legacy resume.
 func (s *Store) ProofOwnsCapture(ctx context.Context, id string) (bool, error) {
 	var owned bool
-	err := s.read.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM proof_placements WHERE capture=?)", id).Scan(&owned)
+	err := s.read.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM proof_placements WHERE capture=$1)", id).
+		Scan(&owned)
 	if err != nil {
 		return false, fmt.Errorf("capture ownership: %w", err)
 	}
@@ -91,9 +92,9 @@ func (s *Store) ProofCaptureRetired(ctx context.Context, id string) (bool, error
 // retiredCaptureQuery is true when the capture's own attempt retired and no generation of its work is live. A live generation
 // may hold the gate the retired one left, so the capture is then not the retired attempt's alone to end. It takes the id twice.
 const retiredCaptureQuery = `SELECT EXISTS(SELECT 1 FROM proof_placements p JOIN proof_runs r USING(work_id,generation)
- WHERE p.capture=? AND r.state='retired')
+ WHERE p.capture=$1 AND r.state='retired')
  AND NOT EXISTS(SELECT 1 FROM proof_placements p JOIN proof_runs l ON l.work_id=p.work_id
- WHERE p.capture=? AND l.state<>'retired')`
+ WHERE p.capture=$2 AND l.state<>'retired')`
 
 // EndRetiredProofCapture records end as the end of the running capture id, whose proof attempt retired, and ends each of its open
 // briefs as not captured with that reason. Unlike SettleCaptureBriefs it does not release a brief to waiting, so no gatherer runs
@@ -149,7 +150,7 @@ func checkRetiredEnd(ctx context.Context, db sqlcgen.DBTX, id string) error {
 		return proof.ErrStale
 	}
 	var state string
-	if err := db.QueryRowContext(ctx, "SELECT state FROM evidence_captures WHERE id=?", id).Scan(&state); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT state FROM evidence_captures WHERE id=$1", id).Scan(&state); err != nil {
 		return fmt.Errorf("capture state: %w", err)
 	}
 	if state == "ended" {
@@ -167,7 +168,7 @@ func checkProofPlacement(
 ) error {
 	var saved []byte
 	err := db.QueryRowContext(ctx, `SELECT p.checkpoint FROM proof_runs r LEFT JOIN proof_placements p USING(work_id,generation)
- WHERE r.work_id=? AND r.generation=? AND r.state<>'retired' AND r.warden_request=? AND (p.capture IS NULL OR p.capture=?)`, fence.WorkID, fence.Generation, run, capture).
+ WHERE r.work_id=$1 AND r.generation=$2 AND r.state<>'retired' AND r.warden_request=$3 AND (p.capture IS NULL OR p.capture=$4)`, fence.WorkID, fence.Generation, run, capture).
 		Scan(&saved)
 	if errors.Is(err, sql.ErrNoRows) {
 		return proof.ErrStale
@@ -201,7 +202,7 @@ func (s *Store) BindProofPlacement(
 		}
 		_, err := db.ExecContext(
 			ctx,
-			`INSERT INTO proof_placements VALUES(?,?,?,?) ON CONFLICT(work_id,generation) DO UPDATE SET checkpoint=excluded.checkpoint`,
+			`INSERT INTO proof_placements VALUES($1,$2,$3,$4) ON CONFLICT(work_id,generation) DO UPDATE SET checkpoint=excluded.checkpoint`,
 			fence.WorkID,
 			fence.Generation,
 			capture.ID,
@@ -212,7 +213,7 @@ func (s *Store) BindProofPlacement(
 		}
 		_, err = db.ExecContext(
 			ctx,
-			`UPDATE evidence_captures SET grant_id=?, holder=?, started=?, host=? WHERE id=?`,
+			`UPDATE evidence_captures SET grant_id=$1, holder=$2, started=$3, host=$4 WHERE id=$5`,
 			capture.Grant,
 			capture.Holder,
 			capture.Started.Unix(),
@@ -261,7 +262,7 @@ func insertProofCapture(ctx context.Context, db sqlcgen.DBTX, capture Capture, r
 	}
 	_, err = db.ExecContext(
 		ctx,
-		`INSERT INTO evidence_runs(id,epic,item,revision,phase,source,state,spec,created,capture) VALUES(?,?,?,?,?,'captured','gathering',?,?,?)`,
+		`INSERT INTO evidence_runs(id,epic,item,revision,phase,source,state,spec,created,capture) VALUES($1,$2,$3,$4,$5,'captured','gathering',$6,$7,$8)`,
 		run.ID,
 		capture.Epic,
 		run.Item,
@@ -297,7 +298,7 @@ func (s *Store) MarkProofCleaned(
 		}
 		if _, err := db.ExecContext(
 			ctx,
-			`UPDATE proof_placements SET checkpoint=? WHERE work_id=? AND generation=?`,
+			`UPDATE proof_placements SET checkpoint=$1 WHERE work_id=$2 AND generation=$3`,
 			next,
 			fence.WorkID,
 			fence.Generation,
@@ -379,7 +380,7 @@ func insertReservedCapture(
 	run EvidenceRun,
 ) error {
 	var reservation string
-	if err := db.QueryRowContext(ctx, "SELECT reservation FROM proof_runs WHERE work_id=? AND generation=?", fence.WorkID, fence.Generation).
+	if err := db.QueryRowContext(ctx, "SELECT reservation FROM proof_runs WHERE work_id=$1 AND generation=$2", fence.WorkID, fence.Generation).
 		Scan(&reservation); err != nil {
 		return proofLookupError(err)
 	}

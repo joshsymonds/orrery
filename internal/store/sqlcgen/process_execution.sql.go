@@ -10,7 +10,7 @@ import (
 )
 
 const getProcessExecution = `-- name: GetProcessExecution :one
-SELECT readings_pb FROM process_execution WHERE run = ?
+SELECT readings_pb FROM process_execution WHERE run = $1
 `
 
 func (q *Queries) GetProcessExecution(ctx context.Context, run int64) ([]byte, error) {
@@ -21,7 +21,7 @@ func (q *Queries) GetProcessExecution(ctx context.Context, run int64) ([]byte, e
 }
 
 const insertProcessExecution = `-- name: InsertProcessExecution :exec
-INSERT INTO process_execution (run, readings_pb) VALUES (?, ?)
+INSERT INTO process_execution (run, readings_pb) VALUES ($1, $2)
 `
 
 type InsertProcessExecutionParams struct {

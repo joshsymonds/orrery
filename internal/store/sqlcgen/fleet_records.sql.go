@@ -13,7 +13,7 @@ import (
 const getFleetPinnedRequest = `-- name: GetFleetPinnedRequest :one
 SELECT fleet_requests.request_id, fleet_requests.arrived_usec, fleet_requests.request_pb FROM fleet_work_pins
 JOIN fleet_requests USING (request_id)
-WHERE repository = ? AND work_kind = ? AND work_id = ?
+WHERE repository = $1 AND work_kind = $2 AND work_id = $3
 `
 
 type GetFleetPinnedRequestParams struct {
@@ -30,7 +30,7 @@ func (q *Queries) GetFleetPinnedRequest(ctx context.Context, arg GetFleetPinnedR
 }
 
 const getFleetRecord = `-- name: GetFleetRecord :one
-SELECT record_id, request_id, sequence, body_tag, supersedes, record_pb FROM fleet_records WHERE record_id = ?
+SELECT record_id, request_id, sequence, body_tag, supersedes, record_pb FROM fleet_records WHERE record_id = $1
 `
 
 func (q *Queries) GetFleetRecord(ctx context.Context, recordID string) (FleetRecord, error) {
@@ -48,7 +48,7 @@ func (q *Queries) GetFleetRecord(ctx context.Context, recordID string) (FleetRec
 }
 
 const getFleetRequest = `-- name: GetFleetRequest :one
-SELECT request_id, arrived_usec, request_pb FROM fleet_requests WHERE request_id = ?
+SELECT request_id, arrived_usec, request_pb FROM fleet_requests WHERE request_id = $1
 `
 
 func (q *Queries) GetFleetRequest(ctx context.Context, requestID string) (FleetRequest, error) {
@@ -59,7 +59,7 @@ func (q *Queries) GetFleetRequest(ctx context.Context, requestID string) (FleetR
 }
 
 const getFleetSuccessor = `-- name: GetFleetSuccessor :one
-SELECT record_id, request_id, sequence, body_tag, supersedes, record_pb FROM fleet_records WHERE supersedes = ?
+SELECT record_id, request_id, sequence, body_tag, supersedes, record_pb FROM fleet_records WHERE supersedes = $1
 `
 
 func (q *Queries) GetFleetSuccessor(ctx context.Context, supersedes sql.NullString) (FleetRecord, error) {
@@ -78,7 +78,7 @@ func (q *Queries) GetFleetSuccessor(ctx context.Context, supersedes sql.NullStri
 
 const insertFleetRecord = `-- name: InsertFleetRecord :exec
 INSERT INTO fleet_records (record_id, request_id, sequence, body_tag, supersedes, record_pb)
-VALUES (?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertFleetRecordParams struct {
@@ -103,7 +103,7 @@ func (q *Queries) InsertFleetRecord(ctx context.Context, arg InsertFleetRecordPa
 }
 
 const insertFleetRequest = `-- name: InsertFleetRequest :exec
-INSERT INTO fleet_requests (request_id, arrived_usec, request_pb) VALUES (?, ?, ?)
+INSERT INTO fleet_requests (request_id, arrived_usec, request_pb) VALUES ($1, $2, $3)
 `
 
 type InsertFleetRequestParams struct {
@@ -118,7 +118,7 @@ func (q *Queries) InsertFleetRequest(ctx context.Context, arg InsertFleetRequest
 }
 
 const insertFleetWorkPin = `-- name: InsertFleetWorkPin :exec
-INSERT INTO fleet_work_pins (repository, work_kind, work_id, request_id) VALUES (?, ?, ?, ?)
+INSERT INTO fleet_work_pins (repository, work_kind, work_id, request_id) VALUES ($1, $2, $3, $4)
 `
 
 type InsertFleetWorkPinParams struct {
@@ -139,7 +139,7 @@ func (q *Queries) InsertFleetWorkPin(ctx context.Context, arg InsertFleetWorkPin
 }
 
 const listFleetRecords = `-- name: ListFleetRecords :many
-SELECT record_id, request_id, sequence, body_tag, supersedes, record_pb FROM fleet_records WHERE request_id = ? ORDER BY sequence
+SELECT record_id, request_id, sequence, body_tag, supersedes, record_pb FROM fleet_records WHERE request_id = $1 ORDER BY sequence
 `
 
 func (q *Queries) ListFleetRecords(ctx context.Context, requestID string) ([]FleetRecord, error) {
@@ -200,7 +200,7 @@ func (q *Queries) ListFleetRequestsForReclaim(ctx context.Context) ([]FleetReque
 }
 
 const listFleetWorkPins = `-- name: ListFleetWorkPins :many
-SELECT repository, work_kind, work_id, request_id FROM fleet_work_pins WHERE request_id = ? ORDER BY repository, work_kind, work_id
+SELECT repository, work_kind, work_id, request_id FROM fleet_work_pins WHERE request_id = $1 ORDER BY repository, work_kind, work_id
 `
 
 func (q *Queries) ListFleetWorkPins(ctx context.Context, requestID string) ([]FleetWorkPin, error) {

@@ -1,0 +1,169 @@
+// Package pgtest provisions isolated controller databases for tests.
+package pgtest
+
+import (
+	"bufio"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/store/postgres"
+)
+
+// One private cluster per test process. The helper owns the temporary
+// directory and stops the server on EOF even if the test binary panics.
+const supervisor = `
+set -eu
+root=$(mktemp -d /tmp/orrery-test.XXXXXXXX)
+export PGDATA="$root/data"
+trap 'pg_ctl -D "$PGDATA" -w -m immediate stop >/dev/null 2>&1 || true; rm -rf "$root"' EXIT
+initdb -U fixture --auth-local=trust --auth-host=reject --no-locale -E UTF8 >/dev/null
+printf "listen_addresses=''\nunix_socket_directories='%s'\nmax_connections=400\nshared_buffers='32MB'\n" "$root" >> "$PGDATA/postgresql.conf"
+pg_ctl -w -l "$root/log" start >/dev/null
+printf '%s\n' "$root"
+cat >/dev/null
+`
+
+type server struct {
+	socket   string
+	lifetime *os.File
+	next     atomic.Uint64
+}
+
+var start = sync.OnceValues(launch)
+
+func launch() (*server, error) {
+	rd, wr, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer rd.Close()
+	cmd := exec.Command("sh", "-c", supervisor)
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "PG") })
+	cmd.Stdin = rd
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		wr.Close()
+		return nil, err
+	}
+	if err = cmd.Start(); err != nil {
+		wr.Close()
+		return nil, err
+	}
+	root, err := bufio.NewReader(out).ReadString('\n')
+	out.Close()
+	if err != nil {
+		wr.Close()
+		return nil, errors.Join(err, cmd.Wait())
+	}
+	srv := &server{socket: strings.TrimSpace(root), lifetime: wr}
+	if err = srv.template(); err != nil {
+		wr.Close()
+		return nil, err
+	}
+	return srv, nil
+}
+
+func (s *server) config(database string) postgres.Config {
+	return postgres.Config{Socket: s.socket, Database: database, Role: "fixture", Connections: 1}
+}
+func (s *server) admin(query string) error {
+	ctx := context.Background()
+	db, err := s.config("postgres").OpenPool(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, query)
+	return errors.Join(err, db.Close())
+}
+func (s *server) template() error {
+	if err := s.admin("CREATE DATABASE controller_template"); err != nil {
+		return err
+	}
+	ctx := context.Background()
+	db, err := s.config("controller_template").OpenPool(ctx)
+	if err != nil {
+		return err
+	}
+	return errors.Join(postgres.Initialize(ctx, db), db.Close())
+}
+
+// Prepare builds the template before starting timed work.
+func Prepare() error { _, err := start(); return err }
+
+// Seed clones the initialized schema once per path. Opening a path again
+// reuses the same database, including across reader and daemon restarts.
+func Seed(t *testing.T, path string) bool {
+	t.Helper()
+	file := path + ".postgres"
+	if _, err := os.Stat(file); err == nil {
+		return false
+	} else if !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	srv, err := start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("fixture_%d", srv.next.Add(1))
+	if err = srv.admin("CREATE DATABASE " + name + " TEMPLATE controller_template"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := srv.admin("DROP DATABASE " + name + " WITH (FORCE)"); err != nil {
+			t.Error(err)
+		}
+	})
+	data, err := json.Marshal(
+		map[string]string{"Socket": srv.socket, "Reader": "fixture", "Writer": "fixture", "Database": name},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(file, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return true
+}
+
+// Populate executes fixture setup against a database created by this test
+// process, inside the same guarded transaction as ordinary controller writes.
+func Populate(t *testing.T, path, statements string) {
+	t.Helper()
+	data, err := os.ReadFile(path + ".postgres")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loc struct{ Socket, Database string }
+	if err = json.Unmarshal(data, &loc); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := start()
+	if err != nil || srv.socket != loc.Socket {
+		t.Fatalf("not a private test database: %v", err)
+	}
+	db, err := srv.config(loc.Database).OpenController(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = (postgres.Writer{Pool: db}).Write(t.Context(), nil, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(t.Context(), statements)
+		return err
+	})
+	if err = errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+}

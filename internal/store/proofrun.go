@@ -103,7 +103,7 @@ func (s *ProofRunStore) mutate(
 
 func (mutation *runMutation) commitRun(ctx context.Context, seq int64, apply func(*runMutation) error) error {
 	var prior proof.Fence
-	err := mutation.tx.QueryRowContext(ctx, "SELECT work_id,generation FROM proof_run_events WHERE write_seq=?", seq).
+	err := mutation.tx.QueryRowContext(ctx, "SELECT work_id,generation FROM proof_run_events WHERE write_seq=$1", seq).
 		Scan(&prior.WorkID, &prior.Generation)
 	if err == nil {
 		mutation.fence = prior
@@ -132,7 +132,7 @@ func (mutation *runMutation) commitRun(ctx context.Context, seq int64, apply fun
 	id := fmt.Sprintf("%s:%q:%q", mutation.runOp, mutation.in.Scope.Change, mutation.in.WriteID)
 	if opErr := mutation.exec(
 		ctx,
-		"INSERT INTO proof_run_events VALUES(?,?,?,?)",
+		"INSERT INTO proof_run_events VALUES($1,$2,$3,$4)",
 		id,
 		mutation.fence.WorkID,
 		mutation.fence.Generation,

@@ -11,7 +11,7 @@ import (
 )
 
 const getFleetCapacityAccount = `-- name: GetFleetCapacityAccount :one
-SELECT attempt_id, request_id, result_id, wake_id, entry_id FROM fleet_capacity_accounts WHERE attempt_id = ?
+SELECT attempt_id, request_id, result_id, wake_id, entry_id FROM fleet_capacity_accounts WHERE attempt_id = $1
 `
 
 func (q *Queries) GetFleetCapacityAccount(ctx context.Context, attemptID string) (FleetCapacityAccount, error) {
@@ -28,7 +28,7 @@ func (q *Queries) GetFleetCapacityAccount(ctx context.Context, attemptID string)
 }
 
 const getFleetCapacityEntry = `-- name: GetFleetCapacityEntry :one
-SELECT slot, revision, entry_id, ruling_id, intent_id, intent_ruling, receipt_id, receipt_for, due_usec, entry_blob FROM fleet_capacity_entries WHERE entry_id = ?
+SELECT slot, revision, entry_id, ruling_id, intent_id, intent_ruling, receipt_id, receipt_for, due_usec, entry_blob FROM fleet_capacity_entries WHERE entry_id = $1
 `
 
 func (q *Queries) GetFleetCapacityEntry(ctx context.Context, entryID string) (FleetCapacityEntry, error) {
@@ -50,7 +50,7 @@ func (q *Queries) GetFleetCapacityEntry(ctx context.Context, entryID string) (Fl
 }
 
 const getFleetCapacityHead = `-- name: GetFleetCapacityHead :one
-SELECT slot, revision, entry_id, ruling_id, intent_id, intent_ruling, receipt_id, receipt_for, due_usec, entry_blob FROM fleet_capacity_entries WHERE slot = ? ORDER BY revision DESC LIMIT 1
+SELECT slot, revision, entry_id, ruling_id, intent_id, intent_ruling, receipt_id, receipt_for, due_usec, entry_blob FROM fleet_capacity_entries WHERE slot = $1 ORDER BY revision DESC LIMIT 1
 `
 
 func (q *Queries) GetFleetCapacityHead(ctx context.Context, slot string) (FleetCapacityEntry, error) {
@@ -72,7 +72,7 @@ func (q *Queries) GetFleetCapacityHead(ctx context.Context, slot string) (FleetC
 }
 
 const getFleetCapacityIntent = `-- name: GetFleetCapacityIntent :one
-SELECT slot, revision, entry_id, ruling_id, intent_id, intent_ruling, receipt_id, receipt_for, due_usec, entry_blob FROM fleet_capacity_entries WHERE intent_id = ?
+SELECT slot, revision, entry_id, ruling_id, intent_id, intent_ruling, receipt_id, receipt_for, due_usec, entry_blob FROM fleet_capacity_entries WHERE intent_id = $1
 `
 
 func (q *Queries) GetFleetCapacityIntent(ctx context.Context, intentID sql.NullString) (FleetCapacityEntry, error) {
@@ -94,7 +94,7 @@ func (q *Queries) GetFleetCapacityIntent(ctx context.Context, intentID sql.NullS
 }
 
 const getFleetCapacityReceipt = `-- name: GetFleetCapacityReceipt :one
-SELECT slot, revision, entry_id, ruling_id, intent_id, intent_ruling, receipt_id, receipt_for, due_usec, entry_blob FROM fleet_capacity_entries WHERE receipt_for = ?
+SELECT slot, revision, entry_id, ruling_id, intent_id, intent_ruling, receipt_id, receipt_for, due_usec, entry_blob FROM fleet_capacity_entries WHERE receipt_for = $1
 `
 
 func (q *Queries) GetFleetCapacityReceipt(ctx context.Context, receiptFor sql.NullString) (FleetCapacityEntry, error) {
@@ -116,7 +116,7 @@ func (q *Queries) GetFleetCapacityReceipt(ctx context.Context, receiptFor sql.Nu
 }
 
 const getFleetCapacityRuling = `-- name: GetFleetCapacityRuling :one
-SELECT slot, revision, entry_id, ruling_id, intent_id, intent_ruling, receipt_id, receipt_for, due_usec, entry_blob FROM fleet_capacity_entries WHERE ruling_id = ?
+SELECT slot, revision, entry_id, ruling_id, intent_id, intent_ruling, receipt_id, receipt_for, due_usec, entry_blob FROM fleet_capacity_entries WHERE ruling_id = $1
 `
 
 func (q *Queries) GetFleetCapacityRuling(ctx context.Context, rulingID sql.NullString) (FleetCapacityEntry, error) {
@@ -138,7 +138,7 @@ func (q *Queries) GetFleetCapacityRuling(ctx context.Context, rulingID sql.NullS
 }
 
 const insertFleetCapacityAccount = `-- name: InsertFleetCapacityAccount :exec
-INSERT INTO fleet_capacity_accounts (attempt_id, request_id, result_id, wake_id, entry_id) VALUES (?, ?, ?, ?, ?)
+INSERT INTO fleet_capacity_accounts (attempt_id, request_id, result_id, wake_id, entry_id) VALUES ($1, $2, $3, $4, $5)
 `
 
 type InsertFleetCapacityAccountParams struct {
@@ -164,9 +164,9 @@ const insertFleetCapacityEntry = `-- name: InsertFleetCapacityEntry :exec
 INSERT INTO fleet_capacity_entries (
     slot, revision, entry_id, ruling_id, intent_id, intent_ruling, receipt_id, receipt_for, due_usec, entry_blob
 ) VALUES (
-    ?1, CAST(?2 AS INTEGER) + 1, ?3,
-    ?4, ?5, ?6, ?7,
-    ?8, ?9, ?10
+    $1, CAST($2 AS BIGINT) + 1, $3,
+    $4, $5, $6, $7,
+    $8, $9, $10
 )
 `
 
@@ -201,7 +201,7 @@ func (q *Queries) InsertFleetCapacityEntry(ctx context.Context, arg InsertFleetC
 }
 
 const listFleetCapacityAccounts = `-- name: ListFleetCapacityAccounts :many
-SELECT attempt_id, request_id, result_id, wake_id, entry_id FROM fleet_capacity_accounts WHERE entry_id = ? ORDER BY attempt_id
+SELECT attempt_id, request_id, result_id, wake_id, entry_id FROM fleet_capacity_accounts WHERE entry_id = $1 ORDER BY attempt_id
 `
 
 func (q *Queries) ListFleetCapacityAccounts(ctx context.Context, entryID string) ([]FleetCapacityAccount, error) {
@@ -234,7 +234,7 @@ func (q *Queries) ListFleetCapacityAccounts(ctx context.Context, entryID string)
 }
 
 const listFleetCapacityDue = `-- name: ListFleetCapacityDue :many
-SELECT e.slot, e.revision, e.entry_id, e.ruling_id, e.intent_id, e.intent_ruling, e.receipt_id, e.receipt_for, e.due_usec, e.entry_blob FROM fleet_capacity_entries e WHERE e.due_usec <= ? AND NOT EXISTS (
+SELECT e.slot, e.revision, e.entry_id, e.ruling_id, e.intent_id, e.intent_ruling, e.receipt_id, e.receipt_for, e.due_usec, e.entry_blob FROM fleet_capacity_entries e WHERE e.due_usec <= $1 AND NOT EXISTS (
     SELECT 1 FROM fleet_capacity_entries n WHERE n.slot = e.slot AND n.revision > e.revision
 ) ORDER BY e.due_usec, e.slot
 `
@@ -314,7 +314,7 @@ func (q *Queries) ListFleetCapacityHeads(ctx context.Context) ([]FleetCapacityEn
 }
 
 const listFleetCapacityHistory = `-- name: ListFleetCapacityHistory :many
-SELECT slot, revision, entry_id, ruling_id, intent_id, intent_ruling, receipt_id, receipt_for, due_usec, entry_blob FROM fleet_capacity_entries WHERE slot = ? ORDER BY revision
+SELECT slot, revision, entry_id, ruling_id, intent_id, intent_ruling, receipt_id, receipt_for, due_usec, entry_blob FROM fleet_capacity_entries WHERE slot = $1 ORDER BY revision
 `
 
 func (q *Queries) ListFleetCapacityHistory(ctx context.Context, slot string) ([]FleetCapacityEntry, error) {

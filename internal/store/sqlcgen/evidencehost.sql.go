@@ -11,7 +11,7 @@ import (
 
 const setEvidenceCaptureHost = `-- name: SetEvidenceCaptureHost :exec
 
-UPDATE evidence_captures SET host = ? WHERE id = ?
+UPDATE evidence_captures SET host = $1 WHERE id = $2
 `
 
 type SetEvidenceCaptureHostParams struct {

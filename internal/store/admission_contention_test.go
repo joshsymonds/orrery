@@ -1,5 +1,3 @@
-//go:build measure
-
 package store
 
 import (
@@ -7,7 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"testing/synctest"
+	"time"
 )
 
 type holdProofCommit struct {
@@ -32,48 +30,48 @@ func (h *holdProofCommit) Commit(_ context.Context, call Call) error {
 func TestAdmissionDuringProofCommit(t *testing.T) {
 	f, _ := traceStore(t)
 	in := f.submission("open", 0, f.definitions(t)...)
-	synctest.Test(t, func(t *testing.T) {
-		hold := &holdProofCommit{ready: make(chan struct{}), release: make(chan struct{})}
-		f.store.observer = hold
-		proofDone := make(chan error, 1)
-		go func() {
-			_, err := f.store.AppendProofs(t.Context(), in)
-			proofDone <- err
-		}()
-		select {
-		case err := <-proofDone:
-			t.Fatalf("proof never reached commit, returned %v", err)
-		case <-hold.ready:
-		}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	hold := &holdProofCommit{ready: make(chan struct{}), release: make(chan struct{})}
+	f.store.observer = hold
+	proofDone := make(chan error, 1)
+	go func() {
+		_, err := f.store.AppendProofs(t.Context(), in)
+		proofDone <- err
+	}()
+	select {
+	case err := <-proofDone:
+		t.Fatalf("proof never reached commit, returned %v", err)
+	case <-hold.ready:
+	}
 
-		received := make(chan error, 1)
-		go func() {
-			msg := admissionMessage()
-			for _, duplicate := range []bool{false, true} {
-				got, found, err := f.store.StoreClientMessage(t.Context(), msg)
-				if err != nil {
-					received <- err
-					return
-				}
-				if found != duplicate || got.ID != msg.ID || !slices.Equal(got.Body, msg.Body) {
-					received <- errors.New("receipt missing or duplicate not recognized")
-					return
-				}
-			}
-			received <- nil
-		}()
-		synctest.Wait()
-		select {
-		case err := <-received:
+	received := make(chan error, 1)
+	go func() {
+		msg := admissionMessage()
+		for _, duplicate := range []bool{false, true} {
+			got, found, err := f.store.StoreClientMessage(ctx, msg)
 			if err != nil {
-				t.Error(err)
+				received <- err
+				return
 			}
-		default:
-			t.Error("message receipt blocked behind unrelated proof commit")
+			if found != duplicate || got.ID != msg.ID || !slices.Equal(got.Body, msg.Body) {
+				received <- errors.New("receipt missing or duplicate not recognized")
+				return
+			}
 		}
-		close(hold.release)
-		if err := <-proofDone; err != nil {
+		received <- nil
+	}()
+
+	select {
+	case err := <-received:
+		if err != nil {
 			t.Error(err)
 		}
-	})
+	case <-ctx.Done():
+		t.Error("message receipt blocked behind unrelated proof commit")
+	}
+	close(hold.release)
+	if err := <-proofDone; err != nil {
+		t.Error(err)
+	}
 }

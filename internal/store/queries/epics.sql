@@ -2,13 +2,13 @@
 -- once: SetEpicLanding writes it only while it is unset, so a second write leaves the first time in place.
 
 -- name: GetEpicMagnum :one
-SELECT number, colour_index, landing FROM epics WHERE id = ?;
+SELECT number, colour_index, landing FROM epics WHERE id = $1;
 
 -- name: SetEpicNumber :exec
-UPDATE epics SET number = ? WHERE id = ?;
+UPDATE epics SET number = $1 WHERE id = $2;
 
 -- name: SetEpicColourIndex :exec
-UPDATE epics SET colour_index = ? WHERE id = ?;
+UPDATE epics SET colour_index = $1 WHERE id = $2;
 
 -- name: SetEpicLanding :execrows
-UPDATE epics SET landing = ? WHERE id = ? AND landing = 0;
+UPDATE epics SET landing = $1 WHERE id = $2 AND landing = 0;

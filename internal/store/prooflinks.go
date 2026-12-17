@@ -702,7 +702,7 @@ func (g *proofGraph) runCredit(ctx context.Context, id string, c *proofConsumer)
 	var blocked bool
 	err = g.tx.QueryRowContext(ctx, `SELECT EXISTS(
  SELECT 1 FROM proof_run_results r JOIN proof_run_consumers c ON c.work_id=r.work_id
- WHERE r.observation_id=? AND c.consumer_key=? AND c.detached=1)`, id, []byte(key)).Scan(&blocked)
+ WHERE r.observation_id=$1 AND c.consumer_key=$2 AND c.detached=1)`, id, []byte(key)).Scan(&blocked)
 	if err != nil {
 		return fmt.Errorf("check cancellation: %w", err)
 	}
@@ -717,7 +717,7 @@ func (g *proofGraph) checkManaged(ctx context.Context, id, op string) error {
 		return nil
 	}
 	var owned bool
-	if err := g.tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM proof_runs WHERE attempt_id=?)", id).
+	if err := g.tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM proof_runs WHERE attempt_id=$1)", id).
 		Scan(&owned); err != nil {
 		return fmt.Errorf("check physical ownership: %w", err)
 	}

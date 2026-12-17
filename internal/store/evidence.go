@@ -374,10 +374,10 @@ func boolInt(flag bool) int64 {
 // ProofOwnsRun excludes even retired physical attempts from legacy adoption.
 func (s *Store) ProofOwnsRun(ctx context.Context, id string) (bool, error) {
 	var owned bool
-	err := s.read.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proof_runs WHERE run=?1 OR warden_request=?1
+	err := s.read.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proof_runs WHERE run=$1 OR warden_request=$1
  UNION ALL SELECT 1 FROM fleet_work_pins p JOIN proof_runs r ON r.warden_request=p.request_id
  JOIN evidence_runs e ON e.id=p.work_id JOIN epics c ON c.id=e.epic AND c.repository=p.repository
- WHERE p.work_id=?1 AND p.work_kind=?2)`, id, fleetv1.FleetWorkKind_FLEET_WORK_KIND_EVIDENCE_RUN).
+ WHERE p.work_id=$1 AND p.work_kind=$2)`, id, fleetv1.FleetWorkKind_FLEET_WORK_KIND_EVIDENCE_RUN).
 		Scan(&owned)
 	if err != nil {
 		return false, fmt.Errorf("read proof ownership: %w", err)

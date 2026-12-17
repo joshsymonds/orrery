@@ -12,8 +12,8 @@ import (
 
 const insertRunRuling = `-- name: InsertRunRuling :one
 
-INSERT INTO run_rulings (grant, epic, task, at, who, woke, choice, reason, next_look)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO run_rulings ("grant", epic, task, at, who, woke, choice, reason, next_look)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING id
 `
 
@@ -48,8 +48,8 @@ func (q *Queries) InsertRunRuling(ctx context.Context, arg InsertRunRulingParams
 }
 
 const lastRunRuling = `-- name: LastRunRuling :one
-SELECT id, grant, epic, task, at, who, woke, choice, reason, next_look FROM run_rulings
-WHERE grant = ?1 AND at >= ?2 AND at <= ?3
+SELECT id, "grant", epic, task, at, who, woke, choice, reason, next_look FROM run_rulings
+WHERE "grant" = $1 AND at >= $2 AND at <= $3
 ORDER BY at DESC, id DESC
 LIMIT 1
 `
@@ -79,7 +79,7 @@ func (q *Queries) LastRunRuling(ctx context.Context, arg LastRunRulingParams) (R
 }
 
 const listRunRulings = `-- name: ListRunRulings :many
-SELECT id, grant, epic, task, at, who, woke, choice, reason, next_look FROM run_rulings WHERE grant = ? ORDER BY at DESC, id DESC
+SELECT id, "grant", epic, task, at, who, woke, choice, reason, next_look FROM run_rulings WHERE "grant" = $1 ORDER BY at DESC, id DESC
 `
 
 func (q *Queries) ListRunRulings(ctx context.Context, grant string) ([]RunRuling, error) {

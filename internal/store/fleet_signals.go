@@ -66,19 +66,23 @@ func signalWorkload(ctx context.Context, tx *sql.Tx) (result []SignalWork, retEr
 		return nil, fmt.Errorf("list signal requests: %w", err)
 	}
 	defer func() { retErr = errors.Join(retErr, ids.Close()) }()
+	var pending []string
 	for ids.Next() {
 		var id string
 		if err = ids.Scan(&id); err != nil {
 			return nil, fmt.Errorf("signal id: %w", err)
 		}
+		pending = append(pending, id)
+	}
+	if err = ids.Err(); err != nil {
+		return nil, fmt.Errorf("signal ids: %w", err)
+	}
+	for _, id := range pending {
 		row, readErr := legacyWork(ctx, queries, id)
 		if readErr != nil {
 			return nil, readErr
 		}
 		work = append(work, row)
-	}
-	if err = ids.Err(); err != nil {
-		return nil, fmt.Errorf("signal ids: %w", err)
 	}
 	return work, nil
 }
@@ -218,7 +222,7 @@ func (s *Store) SaveSample(ctx context.Context, sample *fleetv1.FleetSample, hea
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		if healthID != nil {
 			var data []byte
-			if err := db.QueryRowContext(ctx, "SELECT health FROM host_health WHERE id=?", *healthID).
+			if err := db.QueryRowContext(ctx, "SELECT health FROM host_health WHERE id=$1", *healthID).
 				Scan(&data); err != nil {
 				return fmt.Errorf("load indexed health: %w", err)
 			}
@@ -356,7 +360,7 @@ func (s *Store) DestinationMax(ctx context.Context, key fleet.AttemptKey, readin
 	rows, err := s.read.QueryContext(
 		ctx,
 		`SELECT h.health,s.sample_pb FROM signal_samples s LEFT JOIN host_health h ON h.id=s.health_id
- WHERE s.machine_id=? AND s.incarnation=? AND s.observed_usec BETWEEN ? AND ? ORDER BY s.observed_usec,s.sample_id`,
+ WHERE s.machine_id=$1 AND s.incarnation=$2 AND s.observed_usec BETWEEN $3 AND $4 ORDER BY s.observed_usec,s.sample_id`,
 		readings.Machine.MachineId,
 		readings.Machine.Incarnation,
 		start.UnixMicro(),

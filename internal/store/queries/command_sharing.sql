@@ -1,16 +1,16 @@
 -- name: LiveCommandProducer :one
 SELECT id FROM command_runs
-WHERE action = ? AND action <> '' AND state <> 'ended' AND fenced = 0;
+WHERE action = $1 AND action <> '' AND state <> 'ended' AND fenced = 0;
 
 -- name: BindCommandAction :exec
-UPDATE command_runs SET action = ? WHERE id = ?;
+UPDATE command_runs SET action = $1 WHERE id = $2;
 
 -- name: SubscribeCommand :exec
--- Positional reuse because sqlc does not rewrite macros inside tuple assignments.
-UPDATE command_runs SET producer = sqlc.arg(physical),
-    (state, machine, grant_id, holder, launched, source_stamp) =
-    (SELECT state, machine, grant_id, holder, launched, source_stamp FROM command_runs WHERE id = ?1)
-WHERE id = sqlc.arg(id);
+UPDATE command_runs AS subscriber SET producer = producer_row.id,
+  state = producer_row.state, machine = producer_row.machine, grant_id = producer_row.grant_id,
+  holder = producer_row.holder, launched = producer_row.launched, source_stamp = producer_row.source_stamp
+FROM command_runs AS producer_row
+WHERE producer_row.id = sqlc.narg(physical) AND subscriber.id = sqlc.arg(id);
 
 -- name: EndCommandSubscribers :many
 UPDATE command_runs SET state = 'ended', end_state = sqlc.arg(end_state), exit = sqlc.arg(exit),
@@ -19,8 +19,8 @@ WHERE producer = sqlc.arg(physical) AND state <> 'ended'
 RETURNING id;
 
 -- name: StopCommandSubscriber :execrows
-UPDATE command_runs SET state = 'ended', end_state = 'stopped', fenced = 1, exit = -1, reason = ?, ended = ?
-WHERE id = ? AND producer IS NOT NULL AND state <> 'ended';
+UPDATE command_runs SET state = 'ended', end_state = 'stopped', fenced = 1, exit = -1, reason = $1, ended = $2
+WHERE id = $3 AND producer IS NOT NULL AND state <> 'ended';
 
 -- name: FenceIdleCommand :execrows
 UPDATE command_runs SET fenced = 1
@@ -28,12 +28,12 @@ WHERE command_runs.id = sqlc.arg(id) AND state = 'queued' AND admitted = 0 AND f
 AND NOT EXISTS (SELECT 1 FROM command_runs AS c WHERE c.producer = sqlc.arg(id) AND c.state <> 'ended');
 
 -- name: FenceCommand :exec
-UPDATE command_runs SET fenced = 1 WHERE id = ? AND action <> '' AND state <> 'ended';
+UPDATE command_runs SET fenced = 1 WHERE id = $1 AND action <> '' AND state <> 'ended';
 
 -- name: AdmitCommand :execrows
-UPDATE command_runs SET admitted = 1 WHERE id = ? AND action <> '' AND fenced = 0 AND state <> 'ended';
+UPDATE command_runs SET admitted = 1 WHERE id = $1 AND action <> '' AND fenced = 0 AND state <> 'ended';
 
 -- name: CommandDemand :one
 SELECT COUNT(*) OVER () AS subscribers, created
-FROM command_runs WHERE producer = ? AND state <> 'ended'
-ORDER BY created LIMIT 1;
+FROM command_runs WHERE producer = $1 AND state <> 'ended'
+ORDER BY created NULLS FIRST LIMIT 1;

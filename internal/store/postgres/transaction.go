@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +31,8 @@ type Config struct {
 	Database    string
 	Role        string
 	Connections int
+	// Wrap instruments driver calls without changing pool ownership.
+	Wrap func(driver.Connector) driver.Connector
 }
 
 // OpenPool returns a connected pool owned by the caller.
@@ -57,7 +60,7 @@ func (c Config) openPool(ctx context.Context, readOnly, controller bool) (*sql.D
 		cfg.RuntimeParams["default_transaction_isolation"] = "repeatable read"
 		cfg.RuntimeParams["default_transaction_read_only"] = "on"
 	}
-	pool := stdlib.OpenDB(*cfg, stdlib.OptionAfterConnect(func(ctx context.Context, conn *pgx.Conn) error {
+	connector := stdlib.GetConnector(*cfg, stdlib.OptionAfterConnect(func(ctx context.Context, conn *pgx.Conn) error {
 		if checkErr := checkDurability(ctx, conn); checkErr != nil {
 			return checkErr
 		}
@@ -68,6 +71,10 @@ func (c Config) openPool(ctx context.Context, readOnly, controller bool) (*sql.D
 		}
 		return nil
 	}))
+	if c.Wrap != nil {
+		connector = c.Wrap(connector)
+	}
+	pool := sql.OpenDB(connector)
 	pool.SetMaxOpenConns(c.Connections)
 	pool.SetMaxIdleConns(c.Connections)
 	if err = pool.PingContext(ctx); err != nil {

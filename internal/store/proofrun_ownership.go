@@ -198,8 +198,8 @@ func (mutation *runMutation) liveWidths(
 		`SELECT (SELECT count(DISTINCT x.consumer_key) FROM proof_run_consumers x
   WHERE x.work_id=c.work_id AND x.generation=c.generation)
  FROM proof_run_consumers c JOIN proof_runs r ON r.work_id=c.work_id AND r.generation=c.generation
- WHERE c.consumer_key=? AND c.detached=0 AND c.work_id<>? AND r.isolation=? AND r.state<>'retired'
- AND COALESCE(json_extract(r.reservation,'$.stage'),'')=?`,
+ WHERE c.consumer_key=$1 AND c.detached=0 AND c.work_id<>$2 AND r.isolation=$3 AND r.state<>'retired'
+ AND COALESCE((r.reservation::json #>> '{stage}'),'')=$4`,
 		[]byte(key),
 		mutation.fence.WorkID,
 		mutation.auth.Isolation,
@@ -228,7 +228,7 @@ func (mutation *runMutation) insertRun(ctx context.Context, set proof.MemberSet,
 	if err := mutation.exec(
 		ctx,
 		`INSERT INTO proof_runs(work_id,generation,isolation,reservation,source_id,manifest_id,warden_request,state)
- VALUES(?,?,?,?,?,?,?,'reserved')`,
+ VALUES($1,$2,$3,$4,$5,$6,$7,'reserved')`,
 		fence.WorkID,
 		fence.Generation,
 		mutation.auth.Isolation,
@@ -242,7 +242,7 @@ func (mutation *runMutation) insertRun(ctx context.Context, set proof.MemberSet,
 	for _, member := range members {
 		if err := mutation.exec(
 			ctx,
-			"INSERT INTO proof_run_members VALUES(?,?,?)",
+			"INSERT INTO proof_run_members VALUES($1,$2,$3)",
 			fence.WorkID,
 			fence.Generation,
 			member,
@@ -272,7 +272,7 @@ func (mutation *runMutation) attach(ctx context.Context, set proof.MemberSet) er
 			if opErr := mutation.exec(
 				ctx,
 				`INSERT INTO proof_run_consumers(work_id,generation,member,consumer_key,request_record)
- VALUES(?,?,?,?,?)`,
+ VALUES($1,$2,$3,$4,$5)`,
 				mutation.fence.WorkID,
 				mutation.fence.Generation,
 				member,
@@ -309,7 +309,7 @@ func (s *ProofRunStore) Start(ctx context.Context, event proof.RunEvent, attempt
 		}
 		if work.Generation > 1 {
 			var prior string
-			if err := mutation.tx.QueryRowContext(ctx, "SELECT attempt_id FROM proof_runs WHERE work_id=? AND generation=?", work.WorkID, work.Generation-1).
+			if err := mutation.tx.QueryRowContext(ctx, "SELECT attempt_id FROM proof_runs WHERE work_id=$1 AND generation=$2", work.WorkID, work.Generation-1).
 				Scan(&prior); err != nil {
 				return fmt.Errorf("prior attempt: %w", err)
 			}
@@ -319,8 +319,8 @@ func (s *ProofRunStore) Start(ctx context.Context, event proof.RunEvent, attempt
 		}
 		return mutation.exec(
 			ctx,
-			`UPDATE proof_runs SET state='running',attempt_id=?,warden_work=?,warden_attempt=?,run=NULLIF(?,'')
- WHERE work_id=? AND generation=?`,
+			`UPDATE proof_runs SET state='running',attempt_id=$1,warden_work=$2,warden_attempt=$3,run=NULLIF($4,'')
+ WHERE work_id=$5 AND generation=$6`,
 			attempt.AttemptId,
 			attempt.WardenWork,
 			attempt.WardenAttempt,
@@ -358,7 +358,7 @@ func (s *ProofRunStore) Retain(
 			}
 			if err := mutation.exec(
 				ctx,
-				"INSERT INTO proof_run_results VALUES(?,?,?,?)",
+				"INSERT INTO proof_run_results VALUES($1,$2,$3,$4)",
 				work.WorkID,
 				work.Generation,
 				part.Name,
@@ -402,7 +402,7 @@ func (s *ProofRunStore) Complete(ctx context.Context, event proof.RunEvent, done
 func (mutation *runMutation) retire(ctx context.Context) error {
 	return mutation.exec(
 		ctx,
-		"UPDATE proof_runs SET state='retired' WHERE work_id=? AND generation=?",
+		"UPDATE proof_runs SET state='retired' WHERE work_id=$1 AND generation=$2",
 		mutation.fence.WorkID,
 		mutation.fence.Generation,
 	)
@@ -425,7 +425,7 @@ func (s *ProofRunStore) DetachConsumer(ctx context.Context, event proof.RunEvent
 		fence := mutation.fence
 		if opErr := mutation.exec(
 			ctx,
-			"UPDATE proof_run_consumers SET detached=1 WHERE work_id=? AND generation=? AND consumer_key=?",
+			"UPDATE proof_run_consumers SET detached=1 WHERE work_id=$1 AND generation=$2 AND consumer_key=$3",
 			fence.WorkID,
 			fence.Generation,
 			[]byte(key),

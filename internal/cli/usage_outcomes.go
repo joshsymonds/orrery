@@ -15,7 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Both file names are paths, never caller-provided SQLite URI parameters. In particular a missing
+// Ledger file names are paths, never caller-provided SQLite URI parameters. In particular a missing
 // ledger must fail rather than open a new database beside a live store.
 func usageFile(path string) (string, error) {
 	abs, err := filepath.Abs(path)
@@ -35,15 +35,11 @@ func (q *outcomeQuery) read(ctx context.Context) (report outcomeReport, err erro
 	if q.ledger == "" {
 		q.ledger = ledger.Path(q.store)
 	}
-	controller, err := usageFile(q.store)
-	if err != nil {
-		return report, err
-	}
 	requests, err := usageFile(q.ledger)
 	if err != nil {
 		return report, err
 	}
-	db, err := sql.Open("sqlite3", controller)
+	db, err := store.OpenReadPool(ctx, q.store)
 	if err != nil {
 		return report, fmt.Errorf("open controller: %w", err)
 	}
@@ -147,17 +143,17 @@ func scanUsage(ctx context.Context, tx *sql.Tx, query, arg string, scan func(*sq
 // stored integration round or evidence item; keep everything else at change scope. Each step occurs
 // once even if the same integration step was recorded in multiple rounds.
 const outcomeSteps = `WITH tasks AS (
-    SELECT epic, seq, 'T'||seq AS label, status FROM epic_tasks WHERE ?1 = '' OR epic = ?1
+    SELECT epic, seq, 'T'||seq AS label, status FROM epic_tasks WHERE $1::text = '' OR epic = $1::text
 ), integrations AS (
     SELECT epic, step, 'T'||MIN(task) AS label FROM integrate_rounds
-    WHERE step <> '' AND (?1 = '' OR epic = ?1) GROUP BY epic, step HAVING MIN(task) = MAX(task)
+    WHERE step <> '' AND ($1::text = '' OR epic = $1::text) GROUP BY epic, step HAVING MIN(task) = MAX(task)
 ), work AS (
     SELECT s.id, s.epic, s.role, s.agent, s.started, s.ended, s.end_value, COALESCE(t.label, '') AS task
     FROM steps s
     LEFT JOIN integrations i ON i.epic = s.epic AND i.step = s.id
     LEFT JOIN evidence_runs ev ON ev.id = substr(s.task, 10) AND s.task = 'evidence-'||ev.id AND ev.epic = s.epic
     LEFT JOIN tasks t ON t.epic = s.epic AND t.label = COALESCE(i.label, ev.item, s.task)
-    WHERE s.epic <> '' AND (?1 = '' OR s.epic = ?1)
+    WHERE s.epic <> '' AND ($1::text = '' OR s.epic = $1::text)
 )`
 
 // Aggregate the independent one-to-many relations before joining. Counting distinct prices, or
@@ -170,29 +166,29 @@ const outcomeSubjects = outcomeSteps + `, runs AS (
     FROM process_runs p
     LEFT JOIN work w ON w.id = p.step AND w.epic = p.epic
     LEFT JOIN tasks t ON t.epic = p.epic AND t.label = p.task
-    WHERE p.kind IN ('step gate','node check') AND p.ended IS NOT NULL AND (?1 = '' OR p.epic = ?1)
+    WHERE p.kind IN ('step gate','node check') AND p.ended IS NOT NULL AND ($1::text = '' OR p.epic = $1::text)
 ), gates AS (
-    SELECT epic, label, COUNT(*) AS runs, SUM(repeated) AS retries, SUM(cpu_usec) AS cpu,
+    SELECT epic, label, COUNT(*) AS runs, COUNT(*) FILTER (WHERE repeated) AS retries, SUM(cpu_usec) AS cpu,
         SUM(run_usec) AS duration, COUNT(*) - COUNT(cpu_usec) AS unknown FROM runs GROUP BY epic, label
 ), activity AS (
     SELECT epic, task, COUNT(*) FILTER (WHERE role = 'implementer') AS attempts,
-        json_group_array(DISTINCT agent) FILTER (WHERE role = 'implementer') AS profiles,
+        (json_agg(DISTINCT agent) FILTER (WHERE role = 'implementer'))::text AS profiles,
         COUNT(*) FILTER (WHERE role = 'orchestrator') AS recoveries,
-        CASE WHEN MIN(started) > 0 AND MIN(ended >= started) THEN MAX(ended) - MIN(started) END AS span
+        CASE WHEN MIN(started) > 0 AND bool_and(ended >= started) THEN MAX(ended) - MIN(started) END AS span
     FROM work GROUP BY epic, task
 ), corrections AS (
-    SELECT r.epic, j.value AS seq, COUNT(DISTINCT r.round) AS rounds
-    FROM epic_review_rounds r, json_each(r.tasks) j WHERE ?1 = '' OR r.epic = ?1 GROUP BY r.epic, j.value
+    SELECT r.epic, j.value::bigint AS seq, COUNT(DISTINCT r.round) AS rounds
+    FROM epic_review_rounds r, json_array_elements_text(r.tasks::json) j WHERE $1::text = '' OR r.epic = $1::text GROUP BY r.epic, j.value
 ), subjects AS (
     SELECT e.id AS epic, 0 AS seq, '' AS label, '' AS status, '[]' AS requirements,
         (SELECT COUNT(*) FROM epic_review_verdicts WHERE epic = e.id) AS reviews,
         (SELECT COUNT(*) FROM epic_review_verdicts WHERE epic = e.id AND verdict = 'fails') AS failed,
         (SELECT COUNT(*) FROM epic_ledger WHERE epic = e.id) AS findings,
         (SELECT COUNT(*) FROM epic_review_rounds WHERE epic = e.id) AS rounds
-    FROM epics e WHERE ?1 = '' OR e.id = ?1
+    FROM epics e WHERE $1::text = '' OR e.id = $1::text
     UNION ALL
     SELECT t.epic, t.seq, t.label, t.status,
-        (SELECT json_group_array(requirement) FROM (
+        (SELECT COALESCE(json_agg(requirement)::text,'[]') FROM (
             SELECT requirement FROM epic_task_requirements WHERE epic = t.epic AND task = t.seq
             UNION SELECT requirement FROM epic_task_contributes WHERE epic = t.epic AND task = t.seq)),
         (SELECT COUNT(*) FROM epic_task_reviews WHERE epic = t.epic AND task = t.seq),
@@ -207,7 +203,7 @@ SELECT s.epic, COALESCE(a.design, d.design, old.id, ''), COALESCE(m.contract, ol
     COALESCE(w.recoveries,0), w.span
 FROM subjects s JOIN epics e ON e.id = s.epic
 -- Join exactly one immutable authorization, even if the change is no longer in the latest plan.
-LEFT JOIN delivery_changes m ON m.rowid = (SELECT rowid FROM delivery_changes WHERE change_id = s.epic
+LEFT JOIN delivery_changes m ON m.source_ordinal = (SELECT source_ordinal FROM delivery_changes WHERE change_id = s.epic
     ORDER BY revision DESC LIMIT 1)
 LEFT JOIN delivery_agreements a ON a.contract = m.contract
 -- Before Plans, the stored contract id was also the execution id. No plan or assent is inferred.
@@ -368,4 +364,4 @@ const outcomeEvidence = `SELECT r.epic, r.id,
     CASE WHEN MAX(ev.phase = 'green') THEN 'green' WHEN MAX(ev.phase = 'red') THEN 'red' ELSE 'pending' END
 FROM epic_requirements r LEFT JOIN evidence_runs ev
     ON ev.epic = r.epic AND ev.item = r.id AND ev.spec = r.item AND ev.passed = 1
-WHERE ?1 = '' OR r.epic = ?1 GROUP BY r.epic, r.id ORDER BY r.epic, r.position`
+WHERE $1::text = '' OR r.epic = $1::text GROUP BY r.epic, r.id ORDER BY r.epic, r.position`

@@ -14,7 +14,7 @@ import (
 // isolation and stage seek through proof_runs_recovery, so only that stage's reservations are read.
 const attachedObligationsQuery = `SELECT c.consumer_key FROM proof_runs r
  JOIN proof_run_consumers c ON c.work_id=r.work_id AND c.generation=r.generation
- WHERE r.isolation=? AND COALESCE(json_extract(r.reservation,'$.stage'),'')=? AND c.detached=0`
+ WHERE r.isolation=$1 AND COALESCE((r.reservation::json #>> '{stage}'),'')=$2 AND c.detached=0`
 
 // AttachedStageObligations returns the receiver obligations still attached to a stage's reservations in one
 // isolation, whatever their state or freshness. Each attached consumer is decoded and kept only when its scope is the

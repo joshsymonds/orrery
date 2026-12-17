@@ -212,7 +212,7 @@ func prepareDeliveryPlan(
 	}
 	var high, revision int64
 	err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(revision),0),COALESCE(MAX(number),0)
-		FROM delivery_changes WHERE contract=?`, current.GetContract()).Scan(&revision, &high)
+		FROM delivery_changes WHERE contract=$1`, current.GetContract()).Scan(&revision, &high)
 	if err != nil {
 		return fmt.Errorf("read latest plan identities: %w", err)
 	}
@@ -251,7 +251,7 @@ func assignDeliveryIdentity(
 		return fmt.Errorf("change %s: id is already in use; choose a fresh id", id)
 	}
 	var parent string
-	err = db.QueryRowContext(ctx, `SELECT contract, number, colour_index FROM delivery_changes WHERE change_id=? ORDER BY revision DESC LIMIT 1`, id).
+	err = db.QueryRowContext(ctx, `SELECT contract, number, colour_index FROM delivery_changes WHERE change_id=$1 ORDER BY revision DESC LIMIT 1`, id).
 		Scan(&parent, &change.Number, &change.ColourIndex)
 	if errors.Is(err, sql.ErrNoRows) {
 		const hues = 8

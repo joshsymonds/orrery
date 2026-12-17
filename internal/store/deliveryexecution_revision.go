@@ -25,7 +25,7 @@ func (s *Store) CheckDeliveryAmendment(ctx context.Context, id string) error {
 // same write. Recapture uses the item already agreed and never changes it.
 func refuseDeliveryAmendment(ctx context.Context, db sqlcgen.DBTX, id string) error {
 	var contract string
-	err := db.QueryRowContext(ctx, `SELECT contract FROM delivery_changes WHERE change_id=? LIMIT 1`, id).
+	err := db.QueryRowContext(ctx, `SELECT contract FROM delivery_changes WHERE change_id=$1 LIMIT 1`, id).
 		Scan(&contract)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -167,7 +167,7 @@ func (rev executionRevision) projectRequirement(ctx context.Context, db sqlcgen.
 }
 
 func (rev executionRevision) projectClaim(ctx context.Context, db sqlcgen.DBTX, change, id, text string) error {
-	result, err := db.ExecContext(ctx, `UPDATE epic_requirements SET text=? WHERE epic=? AND id=?`, text, change, id)
+	result, err := db.ExecContext(ctx, `UPDATE epic_requirements SET text=$1 WHERE epic=$2 AND id=$3`, text, change, id)
 	if err != nil {
 		return fmt.Errorf("update claim %s of %s: %w", id, change, err)
 	}

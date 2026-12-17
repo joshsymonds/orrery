@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/joshsymonds/orrery/internal/store/postgres"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -54,7 +55,8 @@ func (s *Store) StoreClientMessage(ctx context.Context, message ClientMessage) (
 	if found {
 		return stored, true, nil
 	}
-	err = s.write(ctx, func(queries *sqlcgen.Queries) error {
+	err = s.writeScoped(ctx, postgres.Receipt, func(db sqlcgen.DBTX) error {
+		queries := sqlcgen.New(db)
 		// The check runs again inside the write, since another write may have stored the message since the read above.
 		var checkErr error
 		stored, found, checkErr = checkClientMessage(ctx, queries, message)

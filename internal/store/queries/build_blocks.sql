@@ -1,19 +1,19 @@
 -- name: BuildBlocks :many
 SELECT b.*, t.state FROM build_blockages b JOIN epic_triggers t
-ON t.epic=b.change_id AND t.id=b.episode WHERE b.change_id=? ORDER BY b.task;
+ON t.epic=b.change_id AND t.id=b.episode WHERE b.change_id=$1 ORDER BY b.task;
 
 -- name: AddBuildBlock :exec
 INSERT INTO build_blockages (change_id,task,position,episode,problem,since,observed)
-VALUES (?,?,?,?,?,?,?);
+VALUES ($1,$2,$3,$4,$5,$6,$7);
 
 -- name: ForgetBuildBlock :exec
-DELETE FROM build_blockages WHERE change_id=? AND task=?;
+DELETE FROM build_blockages WHERE change_id=$1 AND task=$2;
 
 -- name: ObserveBuildBlock :exec
-UPDATE build_blockages SET observed=?,problem=? WHERE change_id=? AND task=?;
+UPDATE build_blockages SET observed=$1,problem=$2 WHERE change_id=$3 AND task=$4;
 
 -- name: EscalateBuildBlock :exec
-UPDATE build_blockages SET attention=? WHERE change_id=? AND episode=? AND attention='';
+UPDATE build_blockages SET attention=$1 WHERE change_id=$2 AND episode=$3 AND attention='';
 
 -- name: BuildPlannerUnavailable :exec
 UPDATE build_blockages SET attention=sqlc.arg(reason)
@@ -36,10 +36,10 @@ ORDER BY b.change_id,b.episode,b.task;
 -- name: BuildRecoveryTurn :one
 -- Suppress the generic fallback only when the Director receives the entire
 -- problem. Mixed turns must still report their unrelated failures.
-SELECT CAST(COUNT(*) > 0 AND COUNT(*) = COUNT(b.episode) AS INTEGER)
+SELECT CAST((COUNT(*) > 0 AND COUNT(*) = COUNT(b.episode))::integer AS BIGINT)
 FROM epic_triggers t
 LEFT JOIN build_blockages b ON b.change_id=t.epic AND b.episode=t.id
-WHERE t.epic=? AND t.state='claimed' AND t.turn=?
+WHERE t.epic=$1 AND t.state='claimed' AND t.turn=$2
  AND EXISTS (SELECT 1 FROM delivery_changes c JOIN delivery_attention d USING(contract)
   WHERE c.change_id=t.epic AND d.state='active'
   AND c.revision=(SELECT MAX(p.revision) FROM delivery_plans p WHERE p.contract=c.contract));

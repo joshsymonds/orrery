@@ -138,8 +138,8 @@ func saveGrantedSize(ctx context.Context, db sqlcgen.DBTX, request *fleetv1.Flee
 	if err != nil {
 		return fmt.Errorf("encode granted request: %w", err)
 	}
-	result, err := db.ExecContext(ctx, `UPDATE signal_requests SET request_pb=? WHERE request_id=?
- AND NOT EXISTS (SELECT 1 FROM signal_attempts WHERE request_id=? AND (attempt_no>=? OR completed_usec IS NULL))`,
+	result, err := db.ExecContext(ctx, `UPDATE signal_requests SET request_pb=$1 WHERE request_id=$2
+ AND NOT EXISTS (SELECT 1 FROM signal_attempts WHERE request_id=$3 AND (attempt_no>=$4 OR completed_usec IS NULL))`,
 		data, key.RequestID, key.RequestID, key.Ordinal)
 	if err != nil {
 		return fmt.Errorf("save granted sizing: %w", err)
@@ -260,7 +260,7 @@ type EstimateFilter struct {
 // EstimateCut fences new attempts from a continuation, even at the same clock tick.
 func (s *Store) EstimateCut(ctx context.Context) (int64, error) {
 	var cut int64
-	err := s.read.QueryRowContext(ctx, "SELECT coalesce(max(rowid),0) FROM signal_attempts").Scan(&cut)
+	err := s.read.QueryRowContext(ctx, "SELECT coalesce(max(source_ordinal),0) FROM signal_attempts").Scan(&cut)
 	return cut, errors.Join(err)
 }
 
@@ -276,9 +276,9 @@ func (s *Store) EstimateRows(
 	rows, err := s.read.QueryContext(
 		ctx,
 		`SELECT a.feedback_pb,count(*) OVER () FROM signal_requests r JOIN signal_attempts a USING(request_id)
- WHERE r.project=?1 AND (?2='' OR r.requester=?2) AND (?3='' OR r.workload=?3) AND (?4='' OR r.environment=?4)
- AND (?5='' OR r.request_id=?5) AND (?6='' OR a.grant_id=?6) AND a.rowid<=?7 AND a.completed_usec<=?8
- ORDER BY r.arrived_usec DESC,r.request_id DESC,a.attempt_no DESC LIMIT ?9 OFFSET ?10`,
+ WHERE r.project=$1 AND ($2='' OR r.requester=$2) AND ($3='' OR r.workload=$3) AND ($4='' OR r.environment=$4)
+ AND ($5='' OR r.request_id=$5) AND ($6='' OR a.grant_id=$6) AND a.source_ordinal<=$7 AND a.completed_usec<=$8
+ ORDER BY r.arrived_usec DESC,r.request_id DESC,a.attempt_no DESC LIMIT $9 OFFSET $10`,
 		filter.Project,
 		filter.Requester,
 		filter.Workload,

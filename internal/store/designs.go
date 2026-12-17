@@ -158,7 +158,11 @@ func (s *Store) CreateDesign(ctx context.Context, design Design) error {
 			return fmt.Errorf("insert design %s: %w", design.ID, err)
 		}
 		if design.Delivery {
-			if _, err = db.ExecContext(ctx, `INSERT INTO delivery_designs (design) VALUES (?)`, design.ID); err != nil {
+			if _, err = db.ExecContext(
+				ctx,
+				`INSERT INTO delivery_designs (design) VALUES ($1)`,
+				design.ID,
+			); err != nil {
 				return fmt.Errorf("register delivery design %s: %w", design.ID, err)
 			}
 		}

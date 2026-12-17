@@ -56,7 +56,7 @@ func baselineScope(ctx context.Context, db sqlcgen.DBTX, epic, revision string) 
 	var contract, design string
 	var version, plan, authVersion, authPlan int64
 	err := db.QueryRowContext(ctx, `SELECT d.contract,d.version,d.revision,d.authorized_version,d.authorized_plan,a.design
- FROM delivery_changes d JOIN delivery_agreements a ON a.contract=d.contract WHERE change_id=? AND d.revision=(
+ FROM delivery_changes d JOIN delivery_agreements a ON a.contract=d.contract WHERE change_id=$1 AND d.revision=(
  SELECT max(p.revision) FROM delivery_plans p WHERE p.contract=d.contract)`, epic).
 		Scan(&contract, &version, &plan, &authVersion, &authPlan, &design)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -108,7 +108,7 @@ func attachBaseline(ctx context.Context, db sqlcgen.DBTX, c NodeCheck) error {
 		return nil
 	}
 	if c.SampleKey == "" {
-		_, err := db.ExecContext(ctx, "UPDATE epic_node_checks SET sample_note=? WHERE id=?", c.SampleNote, c.ID)
+		_, err := db.ExecContext(ctx, "UPDATE epic_node_checks SET sample_note=$1 WHERE id=$2", c.SampleNote, c.ID)
 		if err != nil {
 			return fmt.Errorf("record private sample: %w", err)
 		}
@@ -134,7 +134,7 @@ func attachBaseline(ctx context.Context, db sqlcgen.DBTX, c NodeCheck) error {
 	} else {
 		note = "private: no current Plan authority"
 	}
-	_, err = db.ExecContext(ctx, `UPDATE epic_node_checks SET sample=?,sample_key=?,sample_note=? WHERE id=?`,
+	_, err = db.ExecContext(ctx, `UPDATE epic_node_checks SET sample=$1,sample_key=$2,sample_note=$3 WHERE id=$4`,
 		sample, key, note, c.ID)
 	if err != nil {
 		return fmt.Errorf("attach cost sample: %w", err)
@@ -153,11 +153,11 @@ func baselineSource(ctx context.Context, db sqlcgen.DBTX, key, scope string) (st
 	var id, epic, revision string
 	var usable bool
 	err := db.QueryRowContext(ctx, `SELECT id,epic,revision,
- state='running' OR (not_run='' AND stopped='' AND timed_out=0 AND exit<>? AND EXISTS (
+ state='running' OR (not_run='' AND stopped='' AND timed_out=0 AND exit<>$1 AND EXISTS (
   SELECT 1 FROM process_runs p WHERE p.output='node check '||c.id AND p.kind='node check'
   AND p.epic=c.epic AND p.exit=c.exit AND p.ended IS NOT NULL AND coalesce(p.killed,0)=0))
- FROM epic_node_checks c WHERE sample_key=? AND sample_key<>'' AND sample=''
- ORDER BY state='running' DESC,created DESC,rowid DESC LIMIT 1`, EnvironmentExit, key).Scan(&id, &epic, &revision, &usable)
+ FROM epic_node_checks c WHERE sample_key=$2 AND sample_key<>'' AND sample=''
+ ORDER BY state='running' DESC,created DESC,source_ordinal DESC LIMIT 1`, EnvironmentExit, key).Scan(&id, &epic, &revision, &usable)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -180,7 +180,7 @@ func baselineSource(ctx context.Context, db sqlcgen.DBTX, key, scope string) (st
 func finishBaseline(ctx context.Context, db sqlcgen.DBTX, id string) error {
 	var key, epic, revision string
 	err := db.QueryRowContext(ctx, `SELECT sample_key,epic,revision FROM epic_node_checks
- WHERE id=? AND state='ended' AND sample='' AND sample_key<>''`, id).Scan(&key, &epic, &revision)
+ WHERE id=$1 AND state='ended' AND sample='' AND sample_key<>''`, id).Scan(&key, &epic, &revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -191,8 +191,8 @@ func finishBaseline(ctx context.Context, db sqlcgen.DBTX, id string) error {
 	current, scopeErr := baselineScope(ctx, db, epic, revision)
 	_, err = db.ExecContext(ctx, `UPDATE epic_node_checks SET sample_note='plan baseline on '||coalesce((
  SELECT coalesce(nullif(machine,''),nullif(host,''))||CASE WHEN runner='' THEN '' ELSE '/'||runner END
- FROM process_runs WHERE output='node check '||? AND kind='node check' ORDER BY id DESC LIMIT 1),'unknown host')
- WHERE id=? AND sample_note='plan baseline'`, id, id)
+ FROM process_runs WHERE output='node check '||$1 AND kind='node check' ORDER BY id DESC LIMIT 1),'unknown host')
+ WHERE id=$2 AND sample_note='plan baseline'`, id, id)
 	if err != nil {
 		return fmt.Errorf("label cost sample: %w", err)
 	}
@@ -203,14 +203,14 @@ func finishBaseline(ctx context.Context, db sqlcgen.DBTX, id string) error {
 	for reader, owner := range readers {
 		now, readErr := baselineScope(ctx, db, owner, revision)
 		if scopeErr != nil || readErr != nil || current != scope || now != scope {
-			_, err = db.ExecContext(ctx, `UPDATE epic_node_checks SET state='ended',not_run=?,
+			_, err = db.ExecContext(ctx, `UPDATE epic_node_checks SET state='ended',not_run=$1,
     sample='',sample_key='',sample_note='private: baseline scope changed',
-    ended=(SELECT ended FROM epic_node_checks WHERE id=?) WHERE id=?`, BaselineScopeChanged, id, reader)
+    ended=(SELECT ended FROM epic_node_checks WHERE id=$2) WHERE id=$3`, BaselineScopeChanged, id, reader)
 		} else {
 			_, err = db.ExecContext(ctx, `UPDATE epic_node_checks SET
     (state,exit,timed_out,not_run,stdout,stderr,key_lines,module,build,stopped,ended,sample_note)=(
     SELECT state,exit,timed_out,not_run,stdout,stderr,key_lines,module,build,stopped,ended,'shared '||sample_note
-    FROM epic_node_checks WHERE id=?) WHERE id=?`, id, reader)
+    FROM epic_node_checks WHERE id=$1) WHERE id=$2`, id, reader)
 		}
 		if err != nil {
 			return fmt.Errorf("finish baseline reader: %w", err)
@@ -221,7 +221,7 @@ func finishBaseline(ctx context.Context, db sqlcgen.DBTX, id string) error {
 
 func baselineReaders(ctx context.Context, db sqlcgen.DBTX, id string) (result map[string]string, retErr error) {
 	rows, err := db.QueryContext(ctx, `SELECT id,epic FROM epic_node_checks
- WHERE sample=? AND sample<>'' AND state='running'`, id)
+ WHERE sample=$1 AND sample<>'' AND state='running'`, id)
 	if err != nil {
 		return nil, fmt.Errorf("read baseline readers: %w", err)
 	}

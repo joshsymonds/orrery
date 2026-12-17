@@ -644,7 +644,7 @@ func (g *proofGraph) contextAuthority(ctx context.Context, c *proofConsumer, id 
 		return err
 	}
 	var write string
-	if lookup := g.tx.QueryRowContext(ctx, `SELECT w.write_id FROM proof_records r JOIN proof_writes w ON r.write_seq=w.seq WHERE r.id=? AND w.change_id=?`, id, c.Scope.Change).
+	if lookup := g.tx.QueryRowContext(ctx, `SELECT w.write_id FROM proof_records r JOIN proof_writes w ON r.write_seq=w.seq WHERE r.id=$1 AND w.change_id=$2`, id, c.Scope.Change).
 		Scan(&write); lookup != nil {
 		return err
 	}
@@ -690,7 +690,7 @@ func (g *proofGraph) contextOwner(ctx context.Context, scope *proofScope, stage 
 	}
 	rows, err := g.tx.QueryContext(
 		ctx,
-		`SELECT identity_json FROM proof_activations WHERE change_id=? AND candidate=? AND retired_reason IS NULL`,
+		`SELECT identity_json FROM proof_activations WHERE change_id=$1 AND candidate=$2 AND retired_reason IS NULL`,
 		scope.Change,
 		scope.Candidate,
 	)

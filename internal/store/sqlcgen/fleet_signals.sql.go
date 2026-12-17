@@ -11,8 +11,8 @@ import (
 )
 
 const completeSignalAttempt = `-- name: CompleteSignalAttempt :execrows
-UPDATE signal_attempts SET completed_usec = ?, feedback_pb = ?
-WHERE attempt_id = ? AND request_id = ? AND completed_usec IS NULL
+UPDATE signal_attempts SET completed_usec = $1, feedback_pb = $2
+WHERE attempt_id = $3 AND request_id = $4 AND completed_usec IS NULL
 `
 
 type CompleteSignalAttemptParams struct {
@@ -36,13 +36,14 @@ func (q *Queries) CompleteSignalAttempt(ctx context.Context, arg CompleteSignalA
 }
 
 const getSignalAttempt = `-- name: GetSignalAttempt :one
-SELECT attempt_id, request_id, attempt_no, grant_id, started_usec, completed_usec, feedback_pb FROM signal_attempts WHERE attempt_id = ?
+SELECT source_ordinal, attempt_id, request_id, attempt_no, grant_id, started_usec, completed_usec, feedback_pb FROM signal_attempts WHERE attempt_id = $1
 `
 
 func (q *Queries) GetSignalAttempt(ctx context.Context, attemptID string) (SignalAttempt, error) {
 	row := q.db.QueryRowContext(ctx, getSignalAttempt, attemptID)
 	var i SignalAttempt
 	err := row.Scan(
+		&i.SourceOrdinal,
 		&i.AttemptID,
 		&i.RequestID,
 		&i.AttemptNo,
@@ -55,7 +56,7 @@ func (q *Queries) GetSignalAttempt(ctx context.Context, attemptID string) (Signa
 }
 
 const getSignalRequest = `-- name: GetSignalRequest :one
-SELECT request_id, project, requester, workload, environment, arrived_usec, request_pb FROM signal_requests WHERE request_id = ?
+SELECT request_id, project, requester, workload, environment, arrived_usec, request_pb FROM signal_requests WHERE request_id = $1
 `
 
 func (q *Queries) GetSignalRequest(ctx context.Context, requestID string) (SignalRequest, error) {
@@ -74,7 +75,7 @@ func (q *Queries) GetSignalRequest(ctx context.Context, requestID string) (Signa
 }
 
 const getSignalSample = `-- name: GetSignalSample :one
-SELECT sample_id, machine_id, incarnation, boot_id, source, observed_usec, received_usec, health_id, sample_pb FROM signal_samples WHERE sample_id = ?
+SELECT sample_id, machine_id, incarnation, boot_id, source, observed_usec, received_usec, health_id, sample_pb FROM signal_samples WHERE sample_id = $1
 `
 
 func (q *Queries) GetSignalSample(ctx context.Context, sampleID string) (SignalSample, error) {
@@ -96,7 +97,7 @@ func (q *Queries) GetSignalSample(ctx context.Context, sampleID string) (SignalS
 
 const getSignalWorkRequest = `-- name: GetSignalWorkRequest :one
 SELECT r.request_id, r.project, r.requester, r.workload, r.environment, r.arrived_usec, r.request_pb FROM signal_work_keys k JOIN signal_requests r USING (request_id)
-WHERE k.repository = ? AND k.work_kind = ? AND k.work_id = ?
+WHERE k.repository = $1 AND k.work_kind = $2 AND k.work_id = $3
 `
 
 type GetSignalWorkRequestParams struct {
@@ -121,7 +122,7 @@ func (q *Queries) GetSignalWorkRequest(ctx context.Context, arg GetSignalWorkReq
 }
 
 const insertSignalAttempt = `-- name: InsertSignalAttempt :exec
-INSERT INTO signal_attempts (attempt_id, request_id, attempt_no, grant_id, started_usec) VALUES (?, ?, ?, ?, ?)
+INSERT INTO signal_attempts (attempt_id, request_id, attempt_no, grant_id, started_usec) VALUES ($1, $2, $3, $4, $5)
 `
 
 type InsertSignalAttemptParams struct {
@@ -145,7 +146,7 @@ func (q *Queries) InsertSignalAttempt(ctx context.Context, arg InsertSignalAttem
 
 const insertSignalRequest = `-- name: InsertSignalRequest :exec
 INSERT INTO signal_requests (request_id, project, requester, workload, environment, arrived_usec, request_pb)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type InsertSignalRequestParams struct {
@@ -173,7 +174,7 @@ func (q *Queries) InsertSignalRequest(ctx context.Context, arg InsertSignalReque
 
 const insertSignalSample = `-- name: InsertSignalSample :exec
 INSERT INTO signal_samples (sample_id, machine_id, incarnation, boot_id, source, observed_usec, received_usec, health_id, sample_pb)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type InsertSignalSampleParams struct {
@@ -204,7 +205,7 @@ func (q *Queries) InsertSignalSample(ctx context.Context, arg InsertSignalSample
 }
 
 const insertSignalWorkKey = `-- name: InsertSignalWorkKey :exec
-INSERT INTO signal_work_keys (repository, work_kind, work_id, request_id) VALUES (?, ?, ?, ?)
+INSERT INTO signal_work_keys (repository, work_kind, work_id, request_id) VALUES ($1, $2, $3, $4)
 `
 
 type InsertSignalWorkKeyParams struct {
@@ -225,7 +226,7 @@ func (q *Queries) InsertSignalWorkKey(ctx context.Context, arg InsertSignalWorkK
 }
 
 const listSignalAttempts = `-- name: ListSignalAttempts :many
-SELECT attempt_id, request_id, attempt_no, grant_id, started_usec, completed_usec, feedback_pb FROM signal_attempts WHERE request_id = ? ORDER BY attempt_no
+SELECT source_ordinal, attempt_id, request_id, attempt_no, grant_id, started_usec, completed_usec, feedback_pb FROM signal_attempts WHERE request_id = $1 ORDER BY attempt_no
 `
 
 func (q *Queries) ListSignalAttempts(ctx context.Context, requestID string) ([]SignalAttempt, error) {
@@ -238,6 +239,7 @@ func (q *Queries) ListSignalAttempts(ctx context.Context, requestID string) ([]S
 	for rows.Next() {
 		var i SignalAttempt
 		if err := rows.Scan(
+			&i.SourceOrdinal,
 			&i.AttemptID,
 			&i.RequestID,
 			&i.AttemptNo,
@@ -260,9 +262,9 @@ func (q *Queries) ListSignalAttempts(ctx context.Context, requestID string) ([]S
 }
 
 const listSignalComparable = `-- name: ListSignalComparable :many
-SELECT request_id, project, requester, workload, environment, arrived_usec, request_pb FROM signal_requests WHERE project = ?1 AND workload = ?2 AND environment = ?3
-AND (arrived_usec, request_id) < (?4, CAST(?5 AS TEXT))
-ORDER BY arrived_usec DESC, request_id DESC LIMIT ?6
+SELECT request_id, project, requester, workload, environment, arrived_usec, request_pb FROM signal_requests WHERE project = $1 AND workload = $2 AND environment = $3
+AND (arrived_usec, request_id) < ($4, CAST($5 AS TEXT))
+ORDER BY arrived_usec DESC, request_id DESC LIMIT $6::bigint
 `
 
 type ListSignalComparableParams struct {
@@ -313,7 +315,7 @@ func (q *Queries) ListSignalComparable(ctx context.Context, arg ListSignalCompar
 }
 
 const listSignalGrant = `-- name: ListSignalGrant :many
-SELECT attempt_id, request_id, attempt_no, grant_id, started_usec, completed_usec, feedback_pb FROM signal_attempts WHERE grant_id = ? ORDER BY attempt_id
+SELECT source_ordinal, attempt_id, request_id, attempt_no, grant_id, started_usec, completed_usec, feedback_pb FROM signal_attempts WHERE grant_id = $1 ORDER BY attempt_id
 `
 
 func (q *Queries) ListSignalGrant(ctx context.Context, grantID sql.NullString) ([]SignalAttempt, error) {
@@ -326,6 +328,7 @@ func (q *Queries) ListSignalGrant(ctx context.Context, grantID sql.NullString) (
 	for rows.Next() {
 		var i SignalAttempt
 		if err := rows.Scan(
+			&i.SourceOrdinal,
 			&i.AttemptID,
 			&i.RequestID,
 			&i.AttemptNo,
@@ -348,9 +351,9 @@ func (q *Queries) ListSignalGrant(ctx context.Context, grantID sql.NullString) (
 }
 
 const listSignalRequester = `-- name: ListSignalRequester :many
-SELECT request_id, project, requester, workload, environment, arrived_usec, request_pb FROM signal_requests WHERE project = ?1 AND requester = ?2
-AND (arrived_usec, request_id) < (?3, CAST(?4 AS TEXT))
-ORDER BY arrived_usec DESC, request_id DESC LIMIT ?5
+SELECT request_id, project, requester, workload, environment, arrived_usec, request_pb FROM signal_requests WHERE project = $1 AND requester = $2
+AND (arrived_usec, request_id) < ($3, CAST($4 AS TEXT))
+ORDER BY arrived_usec DESC, request_id DESC LIMIT $5::bigint
 `
 
 type ListSignalRequesterParams struct {
@@ -400,7 +403,7 @@ func (q *Queries) ListSignalRequester(ctx context.Context, arg ListSignalRequest
 
 const listSignalWindow = `-- name: ListSignalWindow :many
 SELECT s.sample_id, s.machine_id, s.incarnation, s.boot_id, s.source, s.observed_usec, s.received_usec, s.health_id, s.sample_pb, h.health FROM signal_samples s LEFT JOIN host_health h ON h.id = s.health_id
-WHERE s.machine_id = ? AND s.incarnation = ? AND s.received_usec >= ? AND s.received_usec <= ?
+WHERE s.machine_id = $1 AND s.incarnation = $2 AND s.received_usec >= $3 AND s.received_usec <= $4
 ORDER BY s.received_usec, s.sample_id
 `
 
@@ -465,7 +468,7 @@ func (q *Queries) ListSignalWindow(ctx context.Context, arg ListSignalWindowPara
 
 const previousSignalSample = `-- name: PreviousSignalSample :one
 SELECT s.sample_id, s.machine_id, s.incarnation, s.boot_id, s.source, s.observed_usec, s.received_usec, s.health_id, s.sample_pb, h.health FROM signal_samples s LEFT JOIN host_health h ON h.id = s.health_id
-WHERE s.machine_id = ? AND s.incarnation = ? AND s.boot_id = ? AND s.source = ? AND s.observed_usec < ?
+WHERE s.machine_id = $1 AND s.incarnation = $2 AND s.boot_id = $3 AND s.source = $4 AND s.observed_usec < $5
 ORDER BY s.observed_usec DESC, s.sample_id DESC LIMIT 1
 `
 
@@ -515,7 +518,7 @@ func (q *Queries) PreviousSignalSample(ctx context.Context, arg PreviousSignalSa
 }
 
 const pruneHostHealthSamples = `-- name: PruneHostHealthSamples :exec
-DELETE FROM signal_samples WHERE health_id IN (SELECT id FROM host_health WHERE received < ?)
+DELETE FROM signal_samples WHERE health_id IN (SELECT id FROM host_health WHERE received < $1)
 `
 
 func (q *Queries) PruneHostHealthSamples(ctx context.Context, received int64) error {

@@ -12,6 +12,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store/postgres"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -62,7 +63,7 @@ func (s *Store) appendWithStage(
 		return proof.Receipt{}, prepErr
 	}
 	var receipt proof.Receipt
-	err = s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+	err = s.writeScoped(ctx, postgres.Proof, func(db sqlcgen.DBTX) error {
 		graph := proofGraph{
 			owner: owner, access: access, reads: s.proofReads, tx: db,
 			q:       sqlcgen.New(db),
@@ -223,7 +224,8 @@ func proofLookupError(err error) error {
 
 func runHighWater(ctx context.Context, db sqlcgen.DBTX) (int64, error) {
 	var high int64
-	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(rowid),0) FROM evidence_runs`).Scan(&high); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(source_ordinal),0) FROM evidence_runs`).
+		Scan(&high); err != nil {
 		return 0, fmt.Errorf("run watermark: %w", err)
 	}
 	return high, nil

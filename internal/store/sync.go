@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sync"
+
 	"time"
 
-	"golang.org/x/sync/semaphore"
+	"github.com/joshsymonds/orrery/internal/store/postgres"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -403,106 +403,52 @@ func (s *Store) write(ctx context.Context, fn func(queries *sqlcgen.Queries) err
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error { return fn(sqlcgen.New(db)) })
 }
 
-// writerQueue admits one writer at a time in arrival order. Letting database/sql choose
-// among multiple waiters at random can starve an earlier write.
-type writerQueue struct {
-	once sync.Once
-	turn *semaphore.Weighted
+func (s *Store) writeDB(ctx context.Context, fn func(sqlcgen.DBTX) error) error {
+	return s.writeScoped(ctx, "", fn)
 }
 
-func (q *writerQueue) gate() *semaphore.Weighted {
-	q.once.Do(func() { q.turn = semaphore.NewWeighted(1) })
-	return q.turn
-}
-
-// writeDB is write with fn given the write's statements as they run, rather than their queries.
-func (s *Store) writeDB(ctx context.Context, fn func(db sqlcgen.DBTX) error) error {
-	ctx, timer := s.db.slow.begin(ctx, endByCaller, "")
-	gate := s.writers.gate()
-	if err := gate.Acquire(ctx, 1); err != nil {
-		timer.finish(ctx)
-		return fmt.Errorf("open store connection: %w", err)
+// Each independent scope has a reserved connection. All other operations
+// take the three transaction locks in database order. Notify after release
+// so callbacks can safely open another transaction on the same pool.
+func (s *Store) writeScoped(ctx context.Context, scope postgres.Scope, fn func(sqlcgen.DBTX) error) error {
+	p := s.db
+	switch scope {
+	case postgres.Receipt:
+		p = s.receiptWriter
+	case postgres.Prompt:
+		p = s.promptWriter
+	case postgres.Proof:
+		p = s.proofWriter
 	}
-	conn, err := s.db.Conn(ctx)
-	if err != nil {
-		gate.Release(1)
-		timer.finish(ctx)
-		return fmt.Errorf("open store connection: %w", err)
-	}
-	done, runErr := s.runWrite(ctx, conn, s.observer, fn)
-	err = errors.Join(runErr, conn.Close())
-	gate.Release(1)
+	ctx, timer := p.slow.begin(ctx, endByCaller, "")
+	writer := postgres.Writer{Pool: p.DB, Scope: scope}
+	w := &writeConn{store: s, observer: s.observer, timer: timer}
+	changes, err := writer.Write(ctx, nil, func(tx *sql.Tx) error {
+		w.conn = tx
+		if err := fn(w); err != nil {
+			return w.refusal(err)
+		}
+		if w.refused != nil {
+			return w.refused
+		}
+		if w.observer != nil {
+			if err := w.observer.Commit(ctx, Call{Write: true, Queries: w.queries}); err != nil {
+				return fmt.Errorf("commit store write refused: %w", err)
+			}
+		}
+		return nil
+	})
 	timer.finish(ctx)
-	if runErr == nil && done.epicEvent {
+	if err != nil {
+		return err
+	}
+	if w.epicEvent {
 		s.fireCallerEvent()
 	}
-	if runErr == nil {
-		s.fireEpicsChanged(done.moved)
-		s.fireSessionEvents(done.session)
-		s.fireHousekeep(done.housekeep)
-	}
-	return err
-}
-
-// writeDone is what a committed write did: whether a statement ran with a context from withEpicEvent and succeeded,
-// the epics whose revision it moved, sorted, what it did to the session feed (see sessionChange), and the housekeeping
-// marks of its statements that succeeded, each once.
-type writeDone struct {
-	epicEvent bool
-	moved     []string
-	session   sessionChange
-	housekeep []housekeepMark
-}
-
-// runWrite runs fn in the write transaction on conn and commits it. While fn runs, the connection's pre-update hook
-// records each epic a written row of an epic table names (epicMoves) and each row of the session feed's tables (see
-// recordSession); before the commit, the write moves the revision of each of those epics by one (epicMoves.flush), in
-// the same transaction, and reads the sessions those rows name, and the steerer of each epic it moved
-// (epicMoves.flushSessions). It reports what the write did, which is set only when runWrite returns nil.
-//
-// When observer is set, each statement of the write is reported to it before it runs, and the write is reported to its
-// Commit once the flushes ran, before COMMIT (see CallObserver).
-func (s *Store) runWrite(
-	ctx context.Context, conn *sql.Conn, observer CallObserver, fn func(db sqlcgen.DBTX) error,
-) (done writeDone, err error) {
-	moves, err := movesOf(conn)
-	if err != nil {
-		return writeDone{}, err
-	}
-	if _, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return writeDone{}, fmt.Errorf("begin store write: %w", err)
-	}
-	moves.arm()
-	statements := &writeConn{store: s, conn: conn, observer: observer}
-	defer func() { err = errors.Join(err, statements.close()) }()
-	if err = fn(statements); err != nil {
-		moves.disarm()
-		return writeDone{}, errors.Join(statements.refusal(err), rollback(ctx, conn))
-	}
-	moved, err := moves.flush(ctx, statements)
-	if err != nil {
-		return writeDone{}, errors.Join(statements.refusal(err), rollback(ctx, conn))
-	}
-	session, err := moves.flushSessions(ctx, statements, moved)
-	if err != nil {
-		return writeDone{}, errors.Join(statements.refusal(err), rollback(ctx, conn))
-	}
-	// A refused statement may have returned an error its caller ignored, so the write fails here all the same.
-	if statements.refused != nil {
-		return writeDone{}, errors.Join(statements.refused, rollback(ctx, conn))
-	}
-	if observer != nil {
-		call := Call{Write: true, Queries: statements.queries}
-		if err = observer.Commit(ctx, call); err != nil {
-			return writeDone{}, errors.Join(fmt.Errorf("commit store write refused: %w", err), rollback(ctx, conn))
-		}
-	}
-	if _, err = conn.ExecContext(ctx, "COMMIT"); err != nil {
-		return writeDone{}, errors.Join(fmt.Errorf("commit store write: %w", err), rollback(ctx, conn))
-	}
-	return writeDone{
-		epicEvent: statements.epicEvent, moved: moved, session: session, housekeep: statements.housekeep,
-	}, nil
+	s.fireEpicsChanged(changes.Epics)
+	s.fireSessionEvents(sessionChange{seq: changes.Seq, sessions: changes.Sessions})
+	s.fireHousekeep(w.housekeep)
+	return nil
 }
 
 // epicEventKey is the context key withEpicEvent sets.
@@ -548,9 +494,9 @@ func withHousekeepMark(ctx context.Context, hook housekeepHook, id string) conte
 // same few queries once per op, so a batch of many ops would otherwise have sqlite parse each query again for every op.
 // The statements are closed when the write ends.
 type writeConn struct {
-	store      *Store
-	conn       *sql.Conn
-	statements map[string]writeStatement
+	timer *callTimer
+	store *Store
+	conn  *sql.Tx
 	// epicEvent is set once a statement run with a context from withEpicEvent succeeds in this write.
 	epicEvent bool
 	// housekeep is the marks of the statements run with a context from withHousekeepMark that succeeded in this write,
@@ -566,12 +512,15 @@ type writeConn struct {
 
 // refusedRowQuery is the query a refused QueryRowContext runs in place of its statement: it returns no row and touches
 // no table, so the write fails with the refusal rather than with a row's error.
-const refusedRowQuery = "SELECT 1 WHERE 0"
+const refusedRowQuery = "SELECT 1 WHERE FALSE"
 
 // observe reports the statement of query to the observer before it runs, and returns the error the observer refused it
 // with, wrapped. Once a statement is refused every later one is refused too, and the observer is not called again. It
 // does nothing when no observer is set.
 func (w *writeConn) observe(ctx context.Context, query string) error {
+	if w.timer != nil {
+		w.timer.ran(query)
+	}
 	if w.observer == nil {
 		return nil
 	}
@@ -596,39 +545,13 @@ func (w *writeConn) refusal(err error) error {
 	return err
 }
 
-// writeStatement is a statement a writeConn prepared. The writeConn owns it, and its close closes the statement.
-type writeStatement struct {
-	stmt *sql.Stmt
-}
-
-// prepared returns the statement of query, prepared on the write's connection the first time the write runs query.
-func (w *writeConn) prepared(ctx context.Context, query string) (writeStatement, error) {
-	if st, ok := w.statements[query]; ok {
-		return st, nil
-	}
-	stmt, err := w.conn.PrepareContext(ctx, query)
-	if err != nil {
-		return writeStatement{}, fmt.Errorf("%w", err)
-	}
-	if w.statements == nil {
-		w.statements = map[string]writeStatement{}
-	}
-	w.statements[query] = writeStatement{stmt: stmt}
-	return w.statements[query], nil
-}
-
-// ExecContext runs query with args as its prepared statement.
 func (w *writeConn) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	if err := w.observe(ctx, query); err != nil {
 		return nil, err
 	}
-	st, err := w.prepared(ctx, query)
+	result, err := w.conn.ExecContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
-	}
-	result, err := st.stmt.ExecContext(ctx, args...)
-	if err != nil {
-		return nil, fmt.Errorf("%w", err)
 	}
 	if _, marked := ctx.Value(epicEventKey{}).(bool); marked {
 		w.epicEvent = true
@@ -656,15 +579,7 @@ func (w *writeConn) QueryContext(ctx context.Context, query string, args ...any)
 	if err := w.observe(ctx, query); err != nil {
 		return nil, err
 	}
-	st, err := w.prepared(ctx, query)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := st.stmt.QueryContext(ctx, args...)
-	if err != nil {
-		return nil, fmt.Errorf("%w", err)
-	}
-	return rows, nil
+	return w.conn.QueryContext(ctx, query, args...)
 }
 
 // QueryRowContext runs query with args as its prepared statement. A query that cannot be prepared runs on the connection
@@ -674,11 +589,7 @@ func (w *writeConn) QueryRowContext(ctx context.Context, query string, args ...a
 	if err := w.observe(ctx, query); err != nil {
 		return w.conn.QueryRowContext(ctx, refusedRowQuery)
 	}
-	st, err := w.prepared(ctx, query)
-	if err != nil {
-		return w.conn.QueryRowContext(ctx, query, args...)
-	}
-	return st.stmt.QueryRowContext(ctx, args...)
+	return w.conn.QueryRowContext(ctx, query, args...)
 }
 
 // PrepareContext prepares query on the write's connection, apart from the statements the write keeps.
@@ -688,24 +599,4 @@ func (w *writeConn) PrepareContext(ctx context.Context, query string) (*sql.Stmt
 		return nil, fmt.Errorf("%w", err)
 	}
 	return stmt, nil
-}
-
-// close closes the statements the write prepared.
-func (w *writeConn) close() error {
-	var errs []error
-	for _, st := range w.statements {
-		if err := st.stmt.Close(); err != nil {
-			errs = append(errs, fmt.Errorf("close store statement: %w", err))
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// rollback runs even when ctx is done, so a canceled write does not leave its transaction open on the
-// connection.
-func rollback(ctx context.Context, conn *sql.Conn) error {
-	if _, err := conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK"); err != nil {
-		return fmt.Errorf("roll back store write: %w", err)
-	}
-	return nil
 }

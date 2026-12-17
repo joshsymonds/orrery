@@ -151,13 +151,13 @@ func (a *pinAgreement) assign(params *sqlcgen.InsertBlueprintPinParams) error {
 // first Plan's requirements. Do not rewrite the original Change or credit that
 // Plan with having drawn the pin. A historical association must match too.
 func bindBlueprintPins(ctx context.Context, db sqlcgen.DBTX, current *v1.DeliveryRecord, plan *v1.DeliveryPlan) error {
-	_, err := db.ExecContext(ctx, `UPDATE blueprint_pins SET contract = ?, contract_version = ?
-		WHERE design = ? AND contract = '' AND EXISTS (
-			SELECT 1 FROM delivery_plans AS p, json_each(p.body, '$.changes') AS c
-			WHERE p.contract = ? AND p.revision = ?
-			AND (blueprint_pins.epic = '' OR blueprint_pins.epic = json_extract(c.value, '$.id'))
-			AND (blueprint_pins.requirement IN (SELECT value FROM json_each(c.value, '$.owns'))
-				OR blueprint_pins.requirement IN (SELECT value FROM json_each(c.value, '$.contributes')))
+	_, err := db.ExecContext(ctx, `UPDATE blueprint_pins SET contract = $1, contract_version = $2
+		WHERE design = $3 AND contract = '' AND EXISTS (
+			SELECT 1 FROM delivery_plans AS p, json_array_elements(p.body::json->'changes') AS c(value)
+			WHERE p.contract = $4 AND p.revision = $5
+			AND (blueprint_pins.epic = '' OR blueprint_pins.epic = (c.value::json #>> '{id}'))
+			AND (blueprint_pins.requirement IN (SELECT value FROM json_array_elements_text(c.value->'owns') AS items(value))
+				OR blueprint_pins.requirement IN (SELECT value FROM json_array_elements_text(c.value->'contributes') AS items(value)))
 		)`, current.GetContract(), plan.GetVersion(), current.GetDesign(), current.GetContract(), plan.GetRevision())
 	if err != nil {
 		return fmt.Errorf("bind existing pins of design %s: %w", current.GetDesign(), err)

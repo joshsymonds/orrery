@@ -105,7 +105,7 @@ func (g *proofGraph) completedCheck(
 	var data string
 	err = g.tx.QueryRowContext(ctx, `SELECT r.reservation FROM proof_runs r JOIN proof_run_results x
  ON x.work_id=r.work_id AND x.generation=r.generation
- WHERE x.observation_id=? AND r.state='retired' AND r.isolation=?`, id, isolation).Scan(&data)
+ WHERE x.observation_id=$1 AND r.state='retired' AND r.isolation=$2`, id, isolation).Scan(&data)
 	if err != nil {
 		return none, proofLookupError(err)
 	}
@@ -172,10 +172,10 @@ func (g *proofGraph) peerSource(
 	var stage string
 	err := g.tx.QueryRowContext(ctx, `SELECT a.identity_json,p.stage_key FROM proof_run_results x
  JOIN proof_runs r ON r.work_id=x.work_id AND r.generation=x.generation
- JOIN proof_stage_progress p ON p.stage_key=json_extract(r.reservation,'$.stage')
+ JOIN proof_stage_progress p ON p.stage_key=(r.reservation::json #>> '{stage}')
  JOIN proof_activations a ON a.activation_key=p.activation_key
- WHERE x.observation_id=? AND r.state='retired' AND a.change_id=? AND a.candidate=?
- AND a.retired_reason IS NULL AND p.stage=? AND p.obligation=?`, app.ObservationId, app.Source.Scope.Change, g.in.Scope.Candidate, g.owner.key.Stage, receiver.Obligation).Scan(&raw, &stage)
+ WHERE x.observation_id=$1 AND r.state='retired' AND a.change_id=$2 AND a.candidate=$3
+ AND a.retired_reason IS NULL AND p.stage=$4 AND p.obligation=$5`, app.ObservationId, app.Source.Scope.Change, g.in.Scope.Candidate, g.owner.key.Stage, receiver.Obligation).Scan(&raw, &stage)
 	if err != nil {
 		return nil, proofLookupError(err)
 	}
@@ -200,10 +200,10 @@ func (g *proofGraph) peerSource(
 }
 
 func (g *proofGraph) peerSpecs(ctx context.Context) (specs []proof.ActivationSpec, err error) {
-	rows, err := g.tx.QueryContext(ctx, `SELECT DISTINCT a.identity_json
+	rows, err := g.tx.QueryContext(ctx, `SELECT a.identity_json
  FROM proof_activations a JOIN delivery_changes d ON d.change_id=a.change_id
- WHERE d.contract=? AND d.version=? AND d.revision=? AND a.change_id<>? AND a.candidate=?
- AND a.retired_reason IS NULL ORDER BY a.activation_key`, g.delivery.Contract, g.delivery.Version, g.delivery.Plan.Revision, g.in.Scope.Change, g.in.Scope.Candidate)
+ WHERE d.contract=$1 AND d.version=$2 AND d.revision=$3 AND a.change_id<>$4 AND a.candidate=$5
+ AND a.retired_reason IS NULL GROUP BY a.identity_json ORDER BY MIN(a.activation_key)`, g.delivery.Contract, g.delivery.Version, g.delivery.Plan.Revision, g.in.Scope.Change, g.in.Scope.Candidate)
 	if err != nil {
 		return nil, fmt.Errorf("find completed checks: %w", err)
 	}
@@ -293,8 +293,8 @@ func (g *proofGraph) activeChecks(
 		`SELECT r.work_id,r.generation,r.state,r.reservation,c.member,coalesce(e.created,0)
  FROM proof_runs r JOIN proof_run_consumers c USING(work_id,generation)
  LEFT JOIN evidence_captures e ON e.id=r.attempt_id
- WHERE r.isolation=? AND r.state IN ('reserved','running') AND c.detached=0
- AND json_extract(r.reservation,'$.stage')=? ORDER BY r.work_id,r.generation`,
+ WHERE r.isolation=$1 AND r.state IN ('reserved','running') AND c.detached=0
+ AND (r.reservation::json #>> '{stage}')=$2 ORDER BY r.work_id,r.generation`,
 		isolation,
 		key.Key(),
 	)

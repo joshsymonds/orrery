@@ -861,6 +861,9 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	// The log closes last, after the router and the notices that write to it have stopped.
 	defer closeLog(ctx, noticeLog, logger)
 	st := openStore(ctx, getenv, logger, opts.metrics, opts.storeBusy, opts.storeRetryAfter)
+	if st == nil && opts.sessions {
+		return errors.New("sessions require a provisioned PostgreSQL controller store")
+	}
 	// A failed sessions start cancels ctx, so everything that ctx ends stops as it does on a signal.
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()

@@ -2,4 +2,4 @@
 -- AddCapture sets it in the same write as the insert.
 
 -- name: SetEvidenceCaptureHost :exec
-UPDATE evidence_captures SET host = ? WHERE id = ?;
+UPDATE evidence_captures SET host = $1 WHERE id = $2;

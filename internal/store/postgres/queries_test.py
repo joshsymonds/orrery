@@ -1,10 +1,7 @@
 """Validate the native query set with sqlc and the server before changing callers."""
 
-from pathlib import Path
 import re
-import shutil
 import subprocess
-import tempfile
 import unittest
 
 import psycopg
@@ -28,13 +25,8 @@ class QueriesTest(Cluster):
         super().setUpClass()
         cls.sql((HERE / "baseline.sql").read_text())
         cls.sql((HERE / "changes.sql").read_text())
-        # Only generate in a scratch directory. No alternate serving code.
-        with tempfile.TemporaryDirectory() as root:
-            for file in ("baseline.sql", "sqlc.yaml", "queries.sql"):
-                shutil.copy(HERE / file, root)
-            shutil.copytree(HERE / "queries", Path(root) / "queries")
-            subprocess.run(["sqlc", "generate"], cwd=root, check=True)
-            cls.queries = statements(Path(root) / "sqlcgen")
+        subprocess.run(["sqlc", "diff"], cwd=HERE.parents[2], check=True)
+        cls.queries = statements(HERE.parent / "sqlcgen")
 
     def connect(self):
         pg = psycopg.connect(host=self.env["PGHOST"], user="fixture", dbname="postgres",
@@ -43,9 +35,10 @@ class QueriesTest(Cluster):
         return pg
 
     def test_inventory_and_parameter_types(self):
-        expected = statements(HERE.parent / "sqlcgen")
+        expected = {name for file in [HERE.parent / "queries.sql", *(HERE.parent / "queries").glob("*.sql")]
+                    for name in re.findall(r"-- name: (\w+) :", file.read_text())}
         self.assertTrue(expected)
-        self.assertEqual(self.queries.keys(), expected.keys())
+        self.assertEqual(self.queries.keys(), expected)
         pg = self.connect()
         for name, query in self.queries.items():
             with self.subTest(name=name):

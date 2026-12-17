@@ -11,7 +11,7 @@ import (
 
 const addBuildBlock = `-- name: AddBuildBlock :exec
 INSERT INTO build_blockages (change_id,task,position,episode,problem,since,observed)
-VALUES (?,?,?,?,?,?,?)
+VALUES ($1,$2,$3,$4,$5,$6,$7)
 `
 
 type AddBuildBlockParams struct {
@@ -39,7 +39,7 @@ func (q *Queries) AddBuildBlock(ctx context.Context, arg AddBuildBlockParams) er
 
 const buildBlocks = `-- name: BuildBlocks :many
 SELECT b.change_id, b.task, b.position, b.episode, b.problem, b.since, b.observed, b.attention, t.state FROM build_blockages b JOIN epic_triggers t
-ON t.epic=b.change_id AND t.id=b.episode WHERE b.change_id=? ORDER BY b.task
+ON t.epic=b.change_id AND t.id=b.episode WHERE b.change_id=$1 ORDER BY b.task
 `
 
 type BuildBlocksRow struct {
@@ -88,10 +88,10 @@ func (q *Queries) BuildBlocks(ctx context.Context, changeID string) ([]BuildBloc
 }
 
 const buildPlannerUnavailable = `-- name: BuildPlannerUnavailable :exec
-UPDATE build_blockages SET attention=?1
-WHERE change_id=?2 AND attention='' AND EXISTS (
+UPDATE build_blockages SET attention=$1
+WHERE change_id=$2 AND attention='' AND EXISTS (
   SELECT 1 FROM epic_triggers t WHERE t.epic=build_blockages.change_id
-  AND t.id=build_blockages.episode AND ((t.state='claimed' AND t.turn=?3) OR (t.state='pending' AND ?3=0))
+  AND t.id=build_blockages.episode AND ((t.state='claimed' AND t.turn=$3) OR (t.state='pending' AND $3=0))
 )
 `
 
@@ -107,10 +107,10 @@ func (q *Queries) BuildPlannerUnavailable(ctx context.Context, arg BuildPlannerU
 }
 
 const buildRecoveryTurn = `-- name: BuildRecoveryTurn :one
-SELECT CAST(COUNT(*) > 0 AND COUNT(*) = COUNT(b.episode) AS INTEGER)
+SELECT CAST((COUNT(*) > 0 AND COUNT(*) = COUNT(b.episode))::integer AS BIGINT)
 FROM epic_triggers t
 LEFT JOIN build_blockages b ON b.change_id=t.epic AND b.episode=t.id
-WHERE t.epic=? AND t.state='claimed' AND t.turn=?
+WHERE t.epic=$1 AND t.state='claimed' AND t.turn=$2
  AND EXISTS (SELECT 1 FROM delivery_changes c JOIN delivery_attention d USING(contract)
   WHERE c.change_id=t.epic AND d.state='active'
   AND c.revision=(SELECT MAX(p.revision) FROM delivery_plans p WHERE p.contract=c.contract))
@@ -131,7 +131,7 @@ func (q *Queries) BuildRecoveryTurn(ctx context.Context, arg BuildRecoveryTurnPa
 }
 
 const escalateBuildBlock = `-- name: EscalateBuildBlock :exec
-UPDATE build_blockages SET attention=? WHERE change_id=? AND episode=? AND attention=''
+UPDATE build_blockages SET attention=$1 WHERE change_id=$2 AND episode=$3 AND attention=''
 `
 
 type EscalateBuildBlockParams struct {
@@ -146,7 +146,7 @@ func (q *Queries) EscalateBuildBlock(ctx context.Context, arg EscalateBuildBlock
 }
 
 const forgetBuildBlock = `-- name: ForgetBuildBlock :exec
-DELETE FROM build_blockages WHERE change_id=? AND task=?
+DELETE FROM build_blockages WHERE change_id=$1 AND task=$2
 `
 
 type ForgetBuildBlockParams struct {
@@ -221,7 +221,7 @@ func (q *Queries) ListBuildAttention(ctx context.Context) ([]ListBuildAttentionR
 }
 
 const observeBuildBlock = `-- name: ObserveBuildBlock :exec
-UPDATE build_blockages SET observed=?,problem=? WHERE change_id=? AND task=?
+UPDATE build_blockages SET observed=$1,problem=$2 WHERE change_id=$3 AND task=$4
 `
 
 type ObserveBuildBlockParams struct {

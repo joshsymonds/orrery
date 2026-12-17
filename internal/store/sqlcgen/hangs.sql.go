@@ -12,7 +12,7 @@ import (
 const countOpenHangItems = `-- name: CountOpenHangItems :one
 
 SELECT COUNT(*) FROM failure_items
-WHERE repository = ?1 AND state = 'open' AND kind = ?2
+WHERE repository = $1 AND state = 'open' AND kind = $2
 `
 
 type CountOpenHangItemsParams struct {
@@ -30,9 +30,9 @@ func (q *Queries) CountOpenHangItems(ctx context.Context, arg CountOpenHangItems
 
 const listOpenHangItems = `-- name: ListOpenHangItems :many
 SELECT id, repository, package, test, file, sign, kind, description, state, words, created, changed, fixing_epic, maker, maker_quote, maker_reason, maker_session, maker_design, maker_delegation FROM failure_items
-WHERE repository = ?1 AND state = 'open' AND kind = ?2
-ORDER BY (SELECT MAX(created) FROM failure_occurrences WHERE item = failure_items.id) DESC, id DESC
-LIMIT ?3
+WHERE repository = $1 AND state = 'open' AND kind = $2
+ORDER BY (SELECT MAX(created) FROM failure_occurrences WHERE item = failure_items.id) DESC NULLS LAST, id DESC
+LIMIT $3::bigint
 `
 
 type ListOpenHangItemsParams struct {

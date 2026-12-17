@@ -60,7 +60,7 @@ func setDeliveryAttention(
 func deliveryProofEnded(ctx context.Context, db sqlcgen.DBTX, run string, at time.Time) error {
 	var contract string
 	err := db.QueryRowContext(ctx, `SELECT a.contract FROM delivery_proofs p JOIN delivery_attention a ON a.contract=p.contract
- WHERE p.run=? AND a.state IN (?,?,?) LIMIT 1`, run, PhaseVerifying, deliveryNeedsWork, deliveryFulfilled).
+ WHERE p.run=$1 AND a.state IN ($2,$3,$4) LIMIT 1`, run, PhaseVerifying, deliveryNeedsWork, deliveryFulfilled).
 		Scan(&contract)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -273,9 +273,9 @@ func appendDeliveryEvent(
 // PendingFulfillments is a boot and wake index. A marked Director event does
 // not remove a shipment from the collector's recovery pass.
 func (s *Store) PendingFulfillments(ctx context.Context) (ids []string, err error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT a.contract FROM delivery_attention a WHERE a.state IN (?,?)
+	rows, err := s.read.QueryContext(ctx, `SELECT a.contract FROM delivery_attention a WHERE a.state IN ($1,$2)
  AND EXISTS (SELECT 1 FROM delivery_changes d JOIN proof_pins p ON p.change_id=d.change_id
- WHERE d.contract=a.contract AND json_extract(p.pin_json,'$.stages') IS NOT NULL)
+ WHERE d.contract=a.contract AND (convert_from(p.pin_json,'UTF8')::json #>> '{stages}') IS NOT NULL)
  ORDER BY a.contract`, PhaseVerifying, deliveryNeedsWork)
 	if err != nil {
 		return nil, fmt.Errorf("read pending fulfillment: %w", err)

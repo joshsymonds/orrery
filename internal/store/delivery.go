@@ -106,8 +106,8 @@ func deliveryRoot(ctx context.Context, db sqlcgen.DBTX, req *v1.DeliveryGetReque
 	}
 	// Before Plans existed the execution of an agreement used its exact id.
 	var id string
-	err := db.QueryRowContext(ctx, `SELECT contract FROM delivery_changes WHERE change_id=?
-		UNION ALL SELECT contracts.id FROM contracts JOIN epics ON epics.id=contracts.id WHERE contracts.id=? LIMIT 1`, req.GetChange(), req.GetChange()).Scan(&id)
+	err := db.QueryRowContext(ctx, `SELECT contract FROM delivery_changes WHERE change_id=$1
+		UNION ALL SELECT contracts.id FROM contracts JOIN epics ON epics.id=contracts.id WHERE contracts.id=$2 LIMIT 1`, req.GetChange(), req.GetChange()).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", fmt.Errorf("change %s has no parent: %w", req.GetChange(), ErrNoContract)
 	}
@@ -119,7 +119,7 @@ func deliveryRoot(ctx context.Context, db sqlcgen.DBTX, req *v1.DeliveryGetReque
 
 func deliveryDesignContract(ctx context.Context, db sqlcgen.DBTX, design string) (string, error) {
 	var bound string
-	err := db.QueryRowContext(ctx, `SELECT contract FROM delivery_agreements WHERE design=?`, design).Scan(&bound)
+	err := db.QueryRowContext(ctx, `SELECT contract FROM delivery_agreements WHERE design=$1`, design).Scan(&bound)
 	if err == nil {
 		return bound, nil
 	}
@@ -167,14 +167,14 @@ func readDeliveryPlan(
 	if req.GetPlan() != 0 {
 		row = db.QueryRowContext(
 			ctx,
-			`SELECT body FROM delivery_plans WHERE contract=? AND revision=?`,
+			`SELECT body FROM delivery_plans WHERE contract=$1 AND revision=$2`,
 			record.Contract,
 			req.GetPlan(),
 		)
 	} else {
 		row = db.QueryRowContext(
 			ctx,
-			`SELECT body FROM delivery_plans WHERE contract=? AND version=? ORDER BY revision DESC LIMIT 1`,
+			`SELECT body FROM delivery_plans WHERE contract=$1 AND version=$2 ORDER BY revision DESC LIMIT 1`,
 			record.Contract,
 			record.Version,
 		)
@@ -254,8 +254,8 @@ const deliveryDecisionQuery = `SELECT d.seq, d.action, d.version, d.plan, d.acto
 	FROM delivery_decisions AS d
 	LEFT JOIN delivery_decisions AS prev ON prev.contract=d.contract AND prev.seq=d.seq-1
 	LEFT JOIN contract_versions AS v ON v.contract=d.contract AND v.version=d.version
-		AND d.action IN (?,?) AND prev.version<>d.version
-	WHERE d.contract=? AND d.version<=? AND (?=0 OR d.plan<=?) ORDER BY d.seq`
+		AND d.action IN ($1,$2) AND prev.version<>d.version
+	WHERE d.contract=$3 AND d.version<=$4 AND ($5=0 OR d.plan<=$6) ORDER BY d.seq`
 
 // readDeliveryDecisionRows restores the immutable decision prefix without
 // consulting today's state, owner baseline or outstanding questions. A frozen
@@ -362,8 +362,8 @@ func readDeliveryBaseline(ctx context.Context, db sqlcgen.DBTX, record *v1.Deliv
 	// Unattributed historical acceptance may have been delegated. Only explicit
 	// owner makers establish an owner baseline in the absence of a Begin.
 	if record.OwnerVersion == 0 {
-		err := db.QueryRowContext(ctx, `SELECT version FROM contract_states WHERE contract=? AND version<=?
-			AND state=? AND maker IN (?,?) ORDER BY seq DESC LIMIT 1`, record.Contract, record.Version, ContractAccepted, StageMakerOwnerServe, StageMakerOwnerConversation).Scan(&record.OwnerVersion)
+		err := db.QueryRowContext(ctx, `SELECT version FROM contract_states WHERE contract=$1 AND version<=$2
+			AND state=$3 AND maker IN ($4,$5) ORDER BY seq DESC LIMIT 1`, record.Contract, record.Version, ContractAccepted, StageMakerOwnerServe, StageMakerOwnerConversation).Scan(&record.OwnerVersion)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -375,7 +375,7 @@ func readDeliveryBaseline(ctx context.Context, db sqlcgen.DBTX, record *v1.Deliv
 		record.OwnerBody = record.Body
 		return nil
 	}
-	err := db.QueryRowContext(ctx, `SELECT body FROM contract_versions WHERE contract=? AND version=?`, record.Contract, record.OwnerVersion).
+	err := db.QueryRowContext(ctx, `SELECT body FROM contract_versions WHERE contract=$1 AND version=$2`, record.Contract, record.OwnerVersion).
 		Scan(&record.OwnerBody)
 	if err != nil {
 		return fmt.Errorf("read owner agreement: %w", err)
@@ -385,8 +385,8 @@ func readDeliveryBaseline(ctx context.Context, db sqlcgen.DBTX, record *v1.Deliv
 
 func readPendingDelivery(ctx context.Context, db sqlcgen.DBTX, record *v1.DeliveryRecord, seq int64) error {
 	var raw string
-	err := db.QueryRowContext(ctx, `SELECT pending_body, pending_plan FROM delivery_decisions WHERE contract=? AND seq=?
-		AND seq=(SELECT MAX(seq) FROM delivery_decisions WHERE contract=?)`, record.Contract, seq, record.Contract).
+	err := db.QueryRowContext(ctx, `SELECT pending_body, pending_plan FROM delivery_decisions WHERE contract=$1 AND seq=$2
+		AND seq=(SELECT MAX(seq) FROM delivery_decisions WHERE contract=$3)`, record.Contract, seq, record.Contract).
 		Scan(&record.PendingBody, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // A later Plan settled the question on this historical one.

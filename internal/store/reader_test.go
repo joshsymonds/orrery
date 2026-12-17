@@ -368,7 +368,7 @@ func TestReaderOpenRejectsWrites(t *testing.T) {
 	}
 	eventsBefore := eventsOf(t, s)
 
-	db, err := sql.Open("sqlite3", readOnlyDSN(path))
+	db, err := NewReader(path).connect()
 	if err != nil {
 		t.Fatalf("open reader database: %v", err)
 	}

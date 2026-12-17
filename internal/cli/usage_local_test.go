@@ -13,11 +13,16 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/ledger"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 func seedUsageSQL(t *testing.T, path, statements string) {
 	t.Helper()
+	if _, err := os.Stat(path + ".postgres"); err == nil {
+		pgtest.Populate(t, path, statements)
+		return
+	}
 	db, err := sql.Open("sqlite3", path)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +62,7 @@ func pipelineStore(t *testing.T) string {
 	 ('c','e','T2','implementer','big'), ('d','other','T1','implementer','big'), ('lost','e','T2','',''))
 	INSERT INTO steps (id,epic,task,role,agent,prompt,output_schema,workspace,revision,worktree,done_value,
 	 read_only,owned,gate,gate_limit,started,checks,result,status,end_value,reason,ended)
-	SELECT id,epic,task,role,agent,'','','','','','',0,'','',0,1,'','','','','',1 FROM work;
+	SELECT id,epic,task,role,agent,'','','','','','',false,'','',0,1,'','','','','',1 FROM work;
 	INSERT INTO sessions (id,server,pane,claude_session) VALUES ('a','','','one'), ('b','','','two'),
 	 ('review','','','critic'), ('epic-review','','','last'), ('c','','','shared'), ('d','','','shared');
 	INSERT INTO process_runs (kind,epic,task,step,gate,round,ended,cpu_usec) VALUES
