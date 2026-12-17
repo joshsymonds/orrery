@@ -1,14 +1,12 @@
 package enginehost
 
 import (
-	"database/sql"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	// The blank import registers the "sqlite3" driver clearSummaries opens the database with.
-	_ "github.com/mattn/go-sqlite3"
 
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -152,7 +150,7 @@ func TestEpicSummaryWritesAClearedEpicAgainAtStart(t *testing.T) {
 // clearSummaries empties the summary of every epic in the database at path, the statement the rewrite migration runs.
 func clearSummaries(t *testing.T, path string) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open database for the clear: %v", err)
 	}
@@ -161,7 +159,7 @@ func clearSummaries(t *testing.T, path string) {
 			t.Errorf("close database after the clear: %v", err)
 		}
 	}()
-	if _, err := db.Exec(`UPDATE epics SET summary = ''`); err != nil {
+	if _, err := pgtest.ExecContext(t.Context(), db, `UPDATE epics SET summary = ''`); err != nil {
 		t.Fatalf("clear summaries: %v", err)
 	}
 }

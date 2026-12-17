@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
@@ -89,7 +91,7 @@ func newAccountGroupsHarness(t *testing.T) (accountsHarness, string) {
 // openStoreFile opens the store file at path through a connection of the test's own, closed when the test ends.
 func openStoreFile(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
@@ -104,8 +106,8 @@ func openStoreFile(t *testing.T, path string) *sql.DB {
 // putPinRow writes a pin of dir to account into the store file at path, as the pins write will.
 func putPinRow(t *testing.T, path, dir, account string) {
 	t.Helper()
-	_, err := openStoreFile(t, path).ExecContext(t.Context(),
-		`INSERT INTO account_pins (dir, account, created) VALUES (?, ?, ?)`, dir, account, accountsEngineTime)
+	_, err := pgtest.ExecContext(t.Context(), openStoreFile(t, path),
+		`INSERT INTO account_pins (dir, account, created) VALUES ($1, $2, $3)`, dir, account, accountsEngineTime)
 	if err != nil {
 		t.Fatalf("put pin of %s: %v", dir, err)
 	}
@@ -114,8 +116,12 @@ func putPinRow(t *testing.T, path, dir, account string) {
 // setDefaultRow makes account the default account in the store file at path, as the default write will.
 func setDefaultRow(t *testing.T, path, account string) {
 	t.Helper()
-	_, err := openStoreFile(t, path).ExecContext(t.Context(),
-		`INSERT OR REPLACE INTO account_default (id, account) VALUES (1, ?)`, account)
+	_, err := pgtest.ExecContext(
+		t.Context(),
+		openStoreFile(t, path),
+		`INSERT INTO account_default (id, account) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET account=excluded.account`,
+		account,
+	)
 	if err != nil {
 		t.Fatalf("set default account %s: %v", account, err)
 	}

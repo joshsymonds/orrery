@@ -2,7 +2,9 @@ package grants
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"errors"
 	"log/slog"
 	"path/filepath"
@@ -367,7 +369,7 @@ func TestGrantClientWhereItRunsRemoteCallerIsCheckedOnItsHost(t *testing.T) {
 // with a holder and a member, whose client_host is NULL. It is the row a restart found before this change.
 func seedOldFormGrant(t *testing.T, path string) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
@@ -377,18 +379,18 @@ func seedOldFormGrant(t *testing.T, path string) {
 		}
 	}()
 	ctx := t.Context()
-	if _, err := db.ExecContext(
-		ctx,
+	if _, err := pgtest.ExecContext(
+		ctx, db,
 		`INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host)
-		VALUES ('old-form', 'gate', ?, 555, ?, '[]', ?, '/holders/old-gate', ?)`,
+		VALUES ('old-form', 'gate', $1, 555, $2, '[]', $3, '/holders/old-gate', $4)`,
 		7301, `[{"name":"gate","host":"`+gateHost+`","cap":1,"members":["gate-1"]}]`, fixedNow().Unix(), gateHost,
 	); err != nil {
 		t.Fatalf("insert old-form grant: %v", err)
 	}
-	if _, err := db.ExecContext(
-		ctx,
+	if _, err := pgtest.ExecContext(
+		ctx, db,
 		`INSERT INTO grant_members (host, member, grant_id, pool, position)
-		VALUES (?, 'gate-1', 'old-form', 'gate', 0)`,
+		VALUES ($1, 'gate-1', 'old-form', 'gate', 0)`,
 		gateHost,
 	); err != nil {
 		t.Fatalf("insert member of old-form grant: %v", err)

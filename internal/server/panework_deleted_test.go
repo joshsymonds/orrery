@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"google.golang.org/protobuf/proto"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -31,7 +33,7 @@ type inboxRow struct {
 // does, since the store offers no read of settled items.
 func (r *paneWorkRig) inboxRows(t *testing.T, host string) []inboxRow {
 	t.Helper()
-	db, err := sql.Open("sqlite3", r.path)
+	db, err := pgtest.Open(t, r.path)
 	if err != nil {
 		t.Fatalf("open store for the inbox: %v", err)
 	}
@@ -41,7 +43,7 @@ func (r *paneWorkRig) inboxRows(t *testing.T, host string) []inboxRow {
 		}
 	}()
 	rows, err := db.QueryContext(
-		t.Context(), "SELECT id, kind, result, settled FROM host_inbox WHERE host = ? ORDER BY id", host,
+		t.Context(), "SELECT id, kind, result, settled FROM host_inbox WHERE host = $1 ORDER BY id", host,
 	)
 	if err != nil {
 		t.Fatalf("read the inbox of %s: %v", host, err)

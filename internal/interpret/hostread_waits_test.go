@@ -2,7 +2,9 @@ package interpret
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -90,7 +92,7 @@ func createAmendedEpic(t *testing.T, s *store.Store, id, host, repo, base string
 // batches on commit leaves it. An amendment of an epic whose stored base is past its base captures at the stored base.
 func moveStoredBase(t *testing.T, path, epic, commit string) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open the store file: %v", err)
 	}
@@ -99,7 +101,13 @@ func moveStoredBase(t *testing.T, path, epic, commit string) {
 			t.Errorf("close the store file: %v", err)
 		}
 	}()
-	if _, err = db.Exec(`UPDATE epics SET stored_base = ? WHERE id = ?`, commit, epic); err != nil {
+	if _, err = pgtest.ExecContext(
+		t.Context(),
+		db,
+		`UPDATE epics SET stored_base = $1 WHERE id = $2`,
+		commit,
+		epic,
+	); err != nil {
 		t.Fatalf("move the stored base of %s: %v", epic, err)
 	}
 }

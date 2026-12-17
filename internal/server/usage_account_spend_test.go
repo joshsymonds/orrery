@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
@@ -86,7 +88,7 @@ func accountSpendRequests() []accountSpendRequest {
 func seedAccountSpendStore(t *testing.T, storePath string) {
 	t.Helper()
 	storetest.Seed(t, storePath)
-	raw, err := sql.Open("sqlite3", storePath)
+	raw, err := pgtest.Open(t, storePath)
 	if err != nil {
 		t.Fatalf("open raw handle: %v", err)
 	}
@@ -104,7 +106,7 @@ func seedAccountSpendStore(t *testing.T, storePath string) {
 	for _, a := range accounts {
 		execEpicRow(t, raw, `INSERT INTO llm_accounts
 			(id, name, provider, plan, token, fingerprint, created, kind, seat)
-			VALUES (?, ?, 'synthetic-provider', '', ?, '', 1700000000, ?, ?)`,
+			VALUES ($1, $2, 'synthetic-provider', '', $3, '', 1700000000, $4, $5)`,
 			a.id, a.id, a.token, a.kind, a.seat)
 	}
 }

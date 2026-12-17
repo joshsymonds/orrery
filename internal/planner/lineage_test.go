@@ -2,7 +2,9 @@ package planner
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -179,7 +181,7 @@ func failRunnerTask(t *testing.T, s *store.Store, path string, turn, seq int64) 
 	}, claimedAt()); err != nil {
 		t.Fatalf("CompleteTurn %d: %v", turn, err)
 	}
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open %s: %v", path, err)
 	}
@@ -189,12 +191,18 @@ func failRunnerTask(t *testing.T, s *store.Store, path string, turn, seq int64) 
 		}
 	}()
 	const failure = "confirmed: F1 the same finding"
-	if _, err = db.ExecContext(ctx, `UPDATE epic_tasks SET status = 'failed', failure = ? WHERE epic = ? AND seq = ?`,
-		failure, runnerEpicID, seq); err != nil {
+	if _, err = pgtest.ExecContext(
+		ctx,
+		db,
+		`UPDATE epic_tasks SET status = 'failed', failure = $1 WHERE epic = $2 AND seq = $3`,
+		failure,
+		runnerEpicID,
+		seq,
+	); err != nil {
 		t.Fatalf("fail task %d: %v", seq, err)
 	}
-	if _, err = db.ExecContext(ctx, `INSERT INTO epic_triggers (epic, id, cause, state, turn, created)
-		VALUES (?, ?, ?, 'pending', 0, ?)`, runnerEpicID, fmt.Sprintf("T%d-failed", seq),
+	if _, err = pgtest.ExecContext(ctx, db, `INSERT INTO epic_triggers (epic, id, cause, state, turn, created)
+		VALUES ($1, $2, $3, 'pending', 0, $4)`, runnerEpicID, fmt.Sprintf("T%d-failed", seq),
 		fmt.Sprintf("task T%d failed: %s", seq, failure), claimedAt().Unix()); err != nil {
 		t.Fatalf("insert failure trigger of task %d: %v", seq, err)
 	}

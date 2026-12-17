@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleetctl"
@@ -74,7 +76,7 @@ func (r *messageRig) newKeeper() *fleetctl.Keeper {
 // rawDB opens a connection of its own to the store at path, which the test closes when it ends.
 func rawDB(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store connection: %v", err)
 	}
@@ -92,7 +94,7 @@ func (r *messageRig) addMessage(t *testing.T, message string, seq int64) {
 	t.Helper()
 	if _, err := rawDB(t, r.path).Exec(
 		`INSERT INTO client_messages (id, device, device_seq, kind, target, body, received, state, state_at)
-		 VALUES (?, 'phone', ?, 'pane', '%1', ?, ?, 'received', ?)`,
+		 VALUES ($1, 'phone', $2, 'pane', '%1', $3, $4, 'received', $5)`,
 		message, seq, []byte("body"), inboxNow().Unix(), inboxNow().Unix(),
 	); err != nil {
 		t.Fatalf("insert client message %s: %v", message, err)
@@ -104,7 +106,7 @@ func (r *messageRig) storedWork(t *testing.T, message string) (int64, bool) {
 	t.Helper()
 	var work sql.NullInt64
 	db := rawDB(t, r.path)
-	if err := db.QueryRow("SELECT work FROM client_messages WHERE id = ?", message).Scan(&work); err != nil {
+	if err := db.QueryRow("SELECT work FROM client_messages WHERE id = $1", message).Scan(&work); err != nil {
 		t.Fatalf("read work of message %s: %v", message, err)
 	}
 	return work.Int64, work.Valid

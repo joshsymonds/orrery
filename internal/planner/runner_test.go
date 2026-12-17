@@ -2,7 +2,9 @@ package planner
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -849,7 +851,7 @@ func TestRunnerClaimsEveryPendingTriggerInOneTurn(t *testing.T) {
 	})
 	createRunnerEpic(t, s)
 	// No store call adds a second trigger before O3c2, so the test writes one beside the created trigger.
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open %s: %v", path, err)
 	}
@@ -858,8 +860,13 @@ func TestRunnerClaimsEveryPendingTriggerInOneTurn(t *testing.T) {
 			t.Errorf("close %s: %v", path, err)
 		}
 	})
-	if _, err = db.ExecContext(context.Background(), `INSERT INTO epic_triggers (epic, id, cause, state, turn, created)
-		VALUES (?, 'answer-D9', 'synthetic answer', 'pending', 0, 1700000400)`, runnerEpicID); err != nil {
+	if _, err = pgtest.ExecContext(
+		context.Background(),
+		db,
+		`INSERT INTO epic_triggers (epic, id, cause, state, turn, created)
+		VALUES ($1, 'answer-D9', 'synthetic answer', 'pending', 0, 1700000400)`,
+		runnerEpicID,
+	); err != nil {
 		t.Fatalf("insert second trigger: %v", err)
 	}
 	steps := newFakeSteps()

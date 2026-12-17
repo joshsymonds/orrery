@@ -2,7 +2,9 @@ package interpret
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"fmt"
 	"slices"
 	"sync"
@@ -179,7 +181,7 @@ type ownedCall struct {
 // ownedCallRow reads the host call seq of epic from the store file at path, under way or ended.
 func ownedCallRow(t *testing.T, path, epic string, seq int64) ownedCall {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
@@ -189,7 +191,7 @@ func ownedCallRow(t *testing.T, path, epic string, seq int64) ownedCall {
 		}
 	}()
 	var call ownedCall
-	const query = "SELECT outcome, detail, result FROM epic_host_calls WHERE epic = ? AND seq = ?"
+	const query = "SELECT outcome, detail, result FROM epic_host_calls WHERE epic = $1 AND seq = $2"
 	row := db.QueryRowContext(t.Context(), query, epic, seq)
 	if err = row.Scan(&call.outcome, &call.detail, &call.result); err != nil {
 		t.Fatalf("read host call %d of %s: %v", seq, epic, err)
@@ -238,7 +240,7 @@ func TestResultWakesOwnerDriveWorkIsOwned(t *testing.T) {
 // seq order.
 func epicHostCallSeqs(t *testing.T, path, epic string) []int64 {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
@@ -247,7 +249,7 @@ func epicHostCallSeqs(t *testing.T, path, epic string) []int64 {
 			t.Errorf("close store file: %v", err)
 		}
 	}()
-	rows, err := db.QueryContext(t.Context(), "SELECT seq FROM epic_host_calls WHERE epic = ? ORDER BY seq", epic)
+	rows, err := db.QueryContext(t.Context(), "SELECT seq FROM epic_host_calls WHERE epic = $1 ORDER BY seq", epic)
 	if err != nil {
 		t.Fatalf("query host calls of %s: %v", epic, err)
 	}

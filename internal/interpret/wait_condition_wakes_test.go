@@ -2,7 +2,9 @@ package interpret
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"encoding/json"
 	"fmt"
 	"os"
@@ -225,7 +227,7 @@ func refsSeedWait(t *testing.T, path string, until []store.WaitCondition) {
 	if err != nil {
 		t.Fatalf("encode until: %v", err)
 	}
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open the store file: %v", err)
 	}
@@ -235,10 +237,10 @@ func refsSeedWait(t *testing.T, path string, until []store.WaitCondition) {
 		}
 	}()
 	start := runClock().Unix()
-	if _, err = db.Exec(
+	if _, err = pgtest.ExecContext(t.Context(), db,
 		`INSERT INTO epic_waits
 		(epic, seq, words, until, decision, start, check_every, max_wait, next_check, deadline, state)
-		VALUES (?, 1, ?, ?, 'action-1-0', ?, 1800, 7200, ?, ?, 'standing')`,
+		VALUES ($1, 1, $2, $3, 'action-1-0', $4, 1800, 7200, $5, $6, 'standing')`,
 		refsWaiter, refsFor, string(encoded), start, start+1800, start+7200,
 	); err != nil {
 		t.Fatalf("insert the standing wait of %s: %v", refsWaiter, err)

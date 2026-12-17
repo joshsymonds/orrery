@@ -1,7 +1,8 @@
 package server_test
 
 import (
-	"database/sql"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"path/filepath"
 	"strings"
 	"testing"
@@ -27,13 +28,13 @@ func applyEngineOps(t *testing.T, s *store.Store, ops ...store.EngineOp) {
 // can store a payload the store's writer would not write.
 func insertRawEvent(t *testing.T, path, kind, payload string) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store for raw event: %v", err)
 	}
-	_, execErr := db.ExecContext(
-		t.Context(),
-		"INSERT INTO events (session_id, kind, at, payload) VALUES (?, ?, ?, ?)",
+	_, execErr := pgtest.ExecContext(
+		t.Context(), db,
+		"INSERT INTO events (session_id, kind, at, payload) VALUES ($1, $2, $3, $4)",
 		eventEngine, kind, eventAt, payload,
 	)
 	if closeErr := db.Close(); closeErr != nil {

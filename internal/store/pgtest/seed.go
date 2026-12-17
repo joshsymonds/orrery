@@ -172,23 +172,33 @@ func (srv *server) locator(file, name string) error {
 // process. The caller must close the returned pool.
 func Admin(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	data, err := os.ReadFile(path + ".postgres")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var loc struct{ Socket, Database string }
-	if err = json.Unmarshal(data, &loc); err != nil {
-		t.Fatal(err)
-	}
-	srv, err := start()
-	if err != nil || srv.socket != loc.Socket {
-		t.Fatalf("not a private test database: %v", err)
-	}
-	db, err := srv.config(loc.Database).OpenController(t.Context(), false)
+	db, err := Open(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return db
+}
+
+// Open returns an error for a missing or unavailable private test controller.
+func Open(t *testing.T, path string) (*sql.DB, error) {
+	t.Helper()
+	data, err := os.ReadFile(path + ".postgres")
+	if err != nil {
+		return nil, err
+	}
+	var loc struct{ Socket, Database string }
+	if err = json.Unmarshal(data, &loc); err != nil {
+		return nil, err
+	}
+	srv, err := start()
+	if err != nil || srv.socket != loc.Socket {
+		return nil, fmt.Errorf("not a private test database: %v", err)
+	}
+	db, err := srv.config(loc.Database).OpenController(t.Context(), false)
+	if err != nil {
+		return nil, err
+	}
+	return db, nil
 }
 
 // Populate executes fixture setup against a database created by this test
@@ -203,13 +213,20 @@ func Populate(t *testing.T, path, statements string, args ...any) {
 // Exec runs fixture DML through the normal guarded write transaction.
 func Exec(t *testing.T, db *sql.DB, statements string, args ...any) {
 	t.Helper()
-	_, err := (postgres.Writer{Pool: db}).Write(t.Context(), nil, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(t.Context(), statements, args...)
-		return err
-	})
-	if err != nil {
+	if _, err := ExecContext(t.Context(), db, statements, args...); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// ExecContext applies fixture changes through the store's transaction guard.
+func ExecContext(ctx context.Context, db *sql.DB, query string, args ...any) (sql.Result, error) {
+	var result sql.Result
+	_, err := (postgres.Writer{Pool: db}).Write(ctx, nil, func(tx *sql.Tx) error {
+		var execErr error
+		result, execErr = tx.ExecContext(ctx, query, args...)
+		return execErr
+	})
+	return result, err
 }
 
 // Temporary creates a disposable private controller for a standalone fixture.

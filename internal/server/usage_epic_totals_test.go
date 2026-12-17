@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
@@ -62,7 +64,7 @@ const (
 // execEpicRow runs one insert of an invented row on raw, and fails the test on error.
 func execEpicRow(t *testing.T, raw *sql.DB, query string, args ...any) {
 	t.Helper()
-	if _, err := raw.Exec(query, args...); err != nil {
+	if _, err := pgtest.ExecContext(t.Context(), raw, query, args...); err != nil {
 		t.Fatalf("insert row: %v", err)
 	}
 }
@@ -71,7 +73,7 @@ func execEpicRow(t *testing.T, raw *sql.DB, query string, args ...any) {
 func seedEpicStore(t *testing.T, storePath string) {
 	t.Helper()
 	storetest.Seed(t, storePath)
-	raw, err := sql.Open("sqlite3", storePath)
+	raw, err := pgtest.Open(t, storePath)
 	if err != nil {
 		t.Fatalf("open raw handle: %v", err)
 	}
@@ -93,7 +95,7 @@ func seedEpicStore(t *testing.T, storePath string) {
 		{usageRecordCaller, "", usageClaudeRecordCal},
 	}
 	for _, s := range sessions {
-		execEpicRow(t, raw, `INSERT INTO sessions (id, server, pane, kind, claude_session) VALUES (?, '', '', ?, ?)`,
+		execEpicRow(t, raw, `INSERT INTO sessions (id, server, pane, kind, claude_session) VALUES ($1, '', '', $2, $3)`,
 			s.id, s.kind, s.claude)
 	}
 	epics := []struct{ id, steerer string }{
@@ -104,8 +106,8 @@ func seedEpicStore(t *testing.T, storePath string) {
 	for _, e := range epics {
 		execEpicRow(t, raw, `INSERT INTO epics (id, repository, title, approved, intent, care, approach, release_then,
 			checks, phase, created, changed, steerer)
-			VALUES (?, '/work/repo', 'Epic', 'approved', 'intent', 'serious', 'approach', 'then', 'checks', 'design',
-			1700000000, 1700000000, ?)`, e.id, e.steerer)
+			VALUES ($1, '/work/repo', 'Epic', 'approved', 'intent', 'serious', 'approach', 'then', 'checks', 'design',
+			1700000000, 1700000000, $2)`, e.id, e.steerer)
 	}
 	steps := []struct{ id, epic, caller string }{
 		{usageStepA, usageEpicSteered, usageSteerer},
@@ -118,8 +120,8 @@ func seedEpicStore(t *testing.T, storePath string) {
 		execEpicRow(t, raw, `INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree,
 			done_value, read_only, owned, gate, gate_limit, started, checks, result, status, end_value, reason, ended,
 			epic, caller)
-			VALUES (?, 'haiku', 'Do the task', '{}', '/work/ws', 'abc1234', '/work/wt', 'done', 0, '[]', '[]', 0,
-			1700000000, '[]', '{}', 'passed', '', '', 1700000600, ?, ?)`, s.id, s.epic, s.caller)
+			VALUES ($1, 'haiku', 'Do the task', '{}', '/work/ws', 'abc1234', '/work/wt', 'done', 0, '[]', '[]', 0,
+			1700000000, '[]', '{}', 'passed', '', '', 1700000600, $2, $3)`, s.id, s.epic, s.caller)
 	}
 	calls := []struct{ epic, session, call string }{
 		{usageEpicSteered, usageStepA, "change_create"},
@@ -127,7 +129,7 @@ func seedEpicStore(t *testing.T, storePath string) {
 		{usageEpicSteered, usageStray, "change_kick"},
 	}
 	for _, c := range calls {
-		execEpicRow(t, raw, `INSERT INTO epic_sessions (epic, session, call, at) VALUES (?, ?, ?, 1700000100)`,
+		execEpicRow(t, raw, `INSERT INTO epic_sessions (epic, session, call, at) VALUES ($1, $2, $3, 1700000100)`,
 			c.epic, c.session, c.call)
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
@@ -681,7 +683,7 @@ func TestUsageSourcesAPI(t *testing.T) {
 		if len(f.read(t).AccountSnapshot.Rows) != 1 {
 			t.Fatal("missing first observation")
 		}
-		db, err := sql.Open("sqlite3", f.path)
+		db, err := pgtest.Open(t, f.path)
 		if err != nil {
 			t.Fatal(err)
 		}

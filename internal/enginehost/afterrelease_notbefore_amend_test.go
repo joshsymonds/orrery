@@ -62,7 +62,7 @@ func notBeforeEpic(t *testing.T, marked bool) (*store.Store, enginev1connect.Epi
 	req := fullEpicRequest(stepGitTestRepo(t), epicServiceID)
 	req.Contract.Requirements[0].Item.AfterRelease = marked
 	created := createEpicOK(t, st, client, req)
-	execStoreFile(t, path, `UPDATE epics SET stored_base = ? WHERE id = ?`, "stored-2", epicServiceID)
+	execStoreFile(t, path, `UPDATE epics SET stored_base = $1 WHERE id = $2`, "stored-2", epicServiceID)
 	return st, client, created
 }
 

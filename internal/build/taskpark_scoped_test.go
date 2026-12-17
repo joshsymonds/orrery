@@ -2,7 +2,9 @@ package build
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"fmt"
 	"os"
 	"path/filepath"
@@ -145,7 +147,7 @@ func scopedPark(t *testing.T, f *passFixture, seq int64, class store.ParkClass, 
 // by name, is a later control and not in the store yet, so the test releases the park by the columns that release sets.
 func scopedClearPark(t *testing.T, f *passFixture, seq int64) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", f.dbPath)
+	db, err := pgtest.Open(t, f.dbPath)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
@@ -154,8 +156,8 @@ func scopedClearPark(t *testing.T, f *passFixture, seq int64) {
 			t.Errorf("close store file: %v", err)
 		}
 	}()
-	if _, err := db.ExecContext(f.ctx,
-		"UPDATE epic_tasks SET park_class = '', park = '', park_wake = '' WHERE epic = ? AND seq = ?", passEpic, seq,
+	if _, err := pgtest.ExecContext(f.ctx, db,
+		"UPDATE epic_tasks SET park_class = '', park = '', park_wake = '' WHERE epic = $1 AND seq = $2", passEpic, seq,
 	); err != nil {
 		t.Fatalf("clear park of task %d: %v", seq, err)
 	}

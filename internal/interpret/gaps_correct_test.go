@@ -1,7 +1,8 @@
 package interpret
 
 import (
-	"database/sql"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"slices"
 	"strings"
 	"testing"
@@ -25,7 +26,7 @@ type pendingTrigger struct {
 // pendingTriggersOf returns the pending triggers of the test epic in id order, read from the store's file at path.
 func pendingTriggersOf(t *testing.T, path string) []pendingTrigger {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
@@ -34,7 +35,7 @@ func pendingTriggersOf(t *testing.T, path string) []pendingTrigger {
 			t.Errorf("close store file: %v", err)
 		}
 	}()
-	const query = "SELECT id, cause FROM epic_triggers WHERE epic = ? AND state = 'pending' ORDER BY id"
+	const query = "SELECT id, cause FROM epic_triggers WHERE epic = $1 AND state = 'pending' ORDER BY id"
 	rows, err := db.QueryContext(t.Context(), query, runEpic)
 	if err != nil {
 		t.Fatalf("query triggers: %v", err)

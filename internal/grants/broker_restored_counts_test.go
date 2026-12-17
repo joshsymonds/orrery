@@ -2,7 +2,9 @@ package grants
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"errors"
 	"path/filepath"
 	"testing"
@@ -33,11 +35,11 @@ func openKindStore(t *testing.T) (*store.Store, string) {
 // before kinds were kept leaves them.
 func nullGrantKinds(t *testing.T, path string) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", "file:"+path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
-	if _, err = db.ExecContext(t.Context(), `UPDATE grants SET kind = NULL, expectation = NULL`); err != nil {
+	if _, err = pgtest.ExecContext(t.Context(), db, `UPDATE grants SET kind = NULL, expectation = NULL`); err != nil {
 		t.Fatalf("null the kinds of the stored grants: %v", err)
 	}
 	if err = db.Close(); err != nil {

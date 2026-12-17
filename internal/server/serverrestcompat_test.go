@@ -1,7 +1,8 @@
 package server_test
 
 import (
-	"database/sql"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"slices"
 	"testing"
 
@@ -29,13 +30,13 @@ const (
 // compatRowWriteSQL stores a row write with the columns 00107 gave contract_row_writes. A row write stored before 00175
 // has no step, value or rated, so the statement names none of them.
 const compatRowWriteSQL = `INSERT INTO contract_row_writes (contract, seq, version, row, action, depends, words, maker,
-	quote, maker_reason, delegation, session, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	quote, maker_reason, delegation, session, at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`
 
 // compatRawExec runs query with args on the store file at path through a raw handle, closed when it returns. The tests
 // use it to store rows the store's own writes do not store, such as rows from before a migration.
 func compatRawExec(t *testing.T, path, query string, args ...any) {
 	t.Helper()
-	raw, err := sql.Open("sqlite3", path)
+	raw, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open raw handle: %v", err)
 	}
@@ -44,7 +45,7 @@ func compatRawExec(t *testing.T, path, query string, args ...any) {
 			t.Errorf("close raw handle: %v", err)
 		}
 	}()
-	if _, err := raw.Exec(query, args...); err != nil {
+	if _, err := pgtest.ExecContext(t.Context(), raw, query, args...); err != nil {
 		t.Fatalf("exec %q: %v", query, err)
 	}
 }
@@ -66,7 +67,7 @@ func compatStoreWorkingCopy(t *testing.T, path string, body *enginev1.EpicContra
 		t.Fatalf("Marshal body: %v", err)
 	}
 	compatRawExec(t, path, `INSERT INTO contract_working (contract, version, body, decisions, writer, created, updated)
-		VALUES (?, 1, ?, '[]', ?, ?, ?)`,
+		VALUES ($1, 1, $2, '[]', $3, $4, $5)`,
 		compatContract, string(encoded), contractWriterB, contractTimeB, contractTimeB)
 }
 

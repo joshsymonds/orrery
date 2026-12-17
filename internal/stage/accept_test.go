@@ -1,7 +1,8 @@
 package stage
 
 import (
-	"database/sql"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -131,12 +132,12 @@ func disposeAcceptItem(t *testing.T, fx stageResearchFixture, item, disposition,
 // 00106_contract_stage.sql, which names no staged value, so the row reads the column's default 0.
 func insertPreMigrationContract(t *testing.T, path, id string) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
-	_, execErr := db.ExecContext(t.Context(),
-		`INSERT INTO contracts (id, created) VALUES (?, ?)`, id, stageResearchNow().Unix())
+	_, execErr := pgtest.ExecContext(t.Context(), db,
+		`INSERT INTO contracts (id, created) VALUES ($1, $2)`, id, stageResearchNow().Unix())
 	if err = errors.Join(execErr, db.Close()); err != nil {
 		t.Fatalf("insert contract %s before the migration: %v", id, err)
 	}

@@ -1,7 +1,8 @@
 package server_test
 
 import (
-	"database/sql"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"testing"
 	"time"
 
@@ -106,7 +107,7 @@ func TestContractFieldsCompatibleGetServesLegacyBody(t *testing.T) {
 // edge stored before the reason column names none, so the column takes its default.
 func insertLegacyEdge(t *testing.T, path, design, contract, after string, created time.Time) {
 	t.Helper()
-	raw, err := sql.Open("sqlite3", path)
+	raw, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open raw handle: %v", err)
 	}
@@ -115,8 +116,15 @@ func insertLegacyEdge(t *testing.T, path, design, contract, after string, create
 			t.Errorf("close raw handle: %v", err)
 		}
 	}()
-	if _, err := raw.Exec(`INSERT INTO design_edges (design, contract, after, created) VALUES (?, ?, ?, ?)`,
-		design, contract, after, created.Unix()); err != nil {
+	if _, err := pgtest.ExecContext(
+		t.Context(),
+		raw,
+		`INSERT INTO design_edges (design, contract, after, created) VALUES ($1, $2, $3, $4)`,
+		design,
+		contract,
+		after,
+		created.Unix(),
+	); err != nil {
 		t.Fatalf("insert legacy edge %s after %s: %v", contract, after, err)
 	}
 }

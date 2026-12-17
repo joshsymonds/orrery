@@ -2,7 +2,9 @@ package interpret
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -60,7 +62,7 @@ func waitCondStore(t *testing.T) *store.Store {
 // file.
 func waitCondSeed(t *testing.T, path string) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open the store file: %v", err)
 	}
@@ -71,9 +73,11 @@ func waitCondSeed(t *testing.T, path string) {
 	}()
 	start := runClock().Unix()
 	until := fmt.Sprintf(`[{"epic":%q}]`, waitCondWatched)
-	if _, err = db.Exec(
+	if _, err = pgtest.ExecContext(
+		t.Context(),
+		db,
 		`INSERT INTO epic_waits (epic, seq, words, until, decision, start, check_every, max_wait, next_check, deadline, state)
-		VALUES (?, 1, 'main', ?, 'action-1-0', ?, 1800, 7200, ?, ?, 'standing')`,
+		VALUES ($1, 1, 'main', $2, 'action-1-0', $3, 1800, 7200, $4, $5, 'standing')`,
 		waitCondWaiter,
 		until,
 		start,

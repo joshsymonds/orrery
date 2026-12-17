@@ -1,7 +1,8 @@
 package enginehost
 
 import (
-	"database/sql"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"errors"
 	"os"
 	"os/exec"
@@ -14,9 +15,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
-
-	// The blank import registers the "sqlite3" driver the kind check opens the file with.
-	_ "github.com/mattn/go-sqlite3"
 )
 
 // stepSchema is a JSON schema with no spaces, so it stays one field of the fake claude's argument line.
@@ -82,7 +80,7 @@ func newStepManager(t *testing.T, claude string, sink NoticeSink) (*Manager, str
 // rowKind returns the kind of the sessions row id in the store at path, read on a separate connection.
 func rowKind(t *testing.T, path, id string) string {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -92,7 +90,7 @@ func rowKind(t *testing.T, path, id string) string {
 		}
 	}()
 	var kind string
-	if err := db.QueryRow("SELECT kind FROM sessions WHERE id = ?", id).Scan(&kind); err != nil {
+	if err := db.QueryRow("SELECT kind FROM sessions WHERE id = $1", id).Scan(&kind); err != nil {
 		t.Fatalf("read kind of %s: %v", id, err)
 	}
 	return kind

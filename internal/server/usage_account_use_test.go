@@ -1,7 +1,8 @@
 package server_test
 
 import (
-	"database/sql"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"path/filepath"
 	"testing"
 
@@ -140,7 +141,7 @@ func seedAccountUseLedger(t *testing.T, storePath string) string {
 func seedAccountUseStore(t *testing.T, storePath string) {
 	t.Helper()
 	storetest.Seed(t, storePath)
-	raw, err := sql.Open("sqlite3", storePath)
+	raw, err := pgtest.Open(t, storePath)
 	if err != nil {
 		t.Fatalf("open raw handle: %v", err)
 	}
@@ -157,7 +158,7 @@ func seedAccountUseStore(t *testing.T, storePath string) {
 	for _, a := range accounts {
 		execEpicRow(t, raw, `INSERT INTO llm_accounts
 			(id, name, provider, plan, token, fingerprint, created, kind, seat)
-			VALUES (?, ?, 'synthetic-provider', '', ?, '', 1700000000, ?, ?)`,
+			VALUES ($1, $2, 'synthetic-provider', '', $3, '', 1700000000, $4, $5)`,
 			a.id, a.id, a.id+"-token", a.kind, a.seat)
 	}
 	sessions := []struct{ id, kind, claude string }{
@@ -169,13 +170,13 @@ func seedAccountUseStore(t *testing.T, storePath string) {
 		{"account-pane-seven", "", accountUseClaudePaneSeven},
 	}
 	for _, s := range sessions {
-		execEpicRow(t, raw, `INSERT INTO sessions (id, server, pane, kind, claude_session) VALUES (?, '', '', ?, ?)`,
+		execEpicRow(t, raw, `INSERT INTO sessions (id, server, pane, kind, claude_session) VALUES ($1, '', '', $2, $3)`,
 			s.id, s.kind, s.claude)
 	}
 	for _, epic := range []string{accountUseEpicOne, accountUseEpicTwo} {
 		execEpicRow(t, raw, `INSERT INTO epics (id, repository, title, approved, intent, care, approach, release_then,
 			checks, phase, created, changed, steerer)
-			VALUES (?, '/work/repo', 'Epic', 'approved', 'intent', 'serious', 'approach', 'then', 'checks', 'design',
+			VALUES ($1, '/work/repo', 'Epic', 'approved', 'intent', 'serious', 'approach', 'then', 'checks', 'design',
 			1700000000, 1700000000, '')`, epic)
 	}
 	steps := []struct{ id, epic string }{
@@ -187,8 +188,8 @@ func seedAccountUseStore(t *testing.T, storePath string) {
 		execEpicRow(t, raw, `INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree,
 			done_value, read_only, owned, gate, gate_limit, started, checks, result, status, end_value, reason, ended,
 			epic, caller)
-			VALUES (?, 'haiku', 'Do the task', '{}', '/work/ws', 'abc1234', '/work/wt', 'done', 0, '[]', '[]', 0,
-			1700000000, '[]', '{}', 'passed', '', '', 1700000600, ?, '')`, s.id, s.epic)
+			VALUES ($1, 'haiku', 'Do the task', '{}', '/work/ws', 'abc1234', '/work/wt', 'done', 0, '[]', '[]', 0,
+			1700000000, '[]', '{}', 'passed', '', '', 1700000600, $2, '')`, s.id, s.epic)
 	}
 }
 

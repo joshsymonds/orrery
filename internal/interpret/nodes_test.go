@@ -2,7 +2,9 @@ package interpret
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"errors"
 	"fmt"
 	"os"
@@ -561,7 +563,7 @@ func triggerCausesOf(t *testing.T, s *store.Store, epic string) []string {
 // epics that have a turn, so the file is read.
 func nodeTells(t *testing.T, path string) []string {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
@@ -570,7 +572,7 @@ func nodeTells(t *testing.T, path string) []string {
 			t.Errorf("close store file: %v", err)
 		}
 	}()
-	const query = "SELECT text FROM epic_tells WHERE epic = ? ORDER BY seq"
+	const query = "SELECT text FROM epic_tells WHERE epic = $1 ORDER BY seq"
 	rows, err := db.QueryContext(context.Background(), query, runEpic)
 	if err != nil {
 		t.Fatalf("query tells: %v", err)

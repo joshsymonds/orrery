@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -55,7 +57,7 @@ func interruptsWritten(t *testing.T, dir string) int {
 // openStoreDB opens the store at path on a connection of its own, which the test closes when it ends.
 func openStoreDB(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -72,8 +74,8 @@ func openStoreDB(t *testing.T, path string) *sql.DB {
 func writeIDOf(t *testing.T, path, id, text string) string {
 	t.Helper()
 	var writeID string
-	query := `SELECT write_id FROM events WHERE session_id = ? AND kind = 'engine_prompt' ` +
-		`AND json_extract(payload, '$.text') = ?`
+	query := `SELECT write_id FROM events WHERE session_id = $1 AND kind = 'engine_prompt' ` +
+		`AND payload::json->>'text' = $2`
 	if err := openStoreDB(t, path).QueryRow(query, id, text).Scan(&writeID); err != nil {
 		t.Fatalf("write id of prompt %q of session %s: %v", text, id, err)
 	}
@@ -84,7 +86,7 @@ func writeIDOf(t *testing.T, path, id, text string) string {
 func answeredByTurn(t *testing.T, path, id string) [][]string {
 	t.Helper()
 	rows, err := openStoreDB(t, path).Query(
-		`SELECT answered FROM events WHERE session_id = ? AND kind = 'engine_turn_ended' ORDER BY seq`, id,
+		`SELECT answered FROM events WHERE session_id = $1 AND kind = 'engine_turn_ended' ORDER BY seq`, id,
 	)
 	if err != nil {
 		t.Fatalf("read turn ends of session %s: %v", id, err)

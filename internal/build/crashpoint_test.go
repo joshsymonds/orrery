@@ -2,7 +2,9 @@ package build
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -418,7 +420,7 @@ func runText(run *store.EvidenceRun) string {
 // dueRows returns the due rows of the store, done or not, read from the store's file.
 func (w *crashWorld) dueRows(t *testing.T) []string {
 	t.Helper()
-	db, err := sql.Open("sqlite3", w.dbPath)
+	db, err := pgtest.Open(t, w.dbPath)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}

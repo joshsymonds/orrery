@@ -2,7 +2,9 @@ package interpret
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -46,7 +48,7 @@ func waitTaskOpen(t *testing.T) (*store.Store, string) {
 // test writes the row through its own connection to the store file, so the wait is exactly the one the test names.
 func waitTaskSeed(t *testing.T, path string) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open the store file: %v", err)
 	}
@@ -56,9 +58,11 @@ func waitTaskSeed(t *testing.T, path string) {
 		}
 	}()
 	start := runClock().Unix()
-	if _, err = db.Exec(
+	if _, err = pgtest.ExecContext(
+		t.Context(),
+		db,
 		`INSERT INTO epic_waits (epic, seq, words, until, decision, start, check_every, max_wait, next_check, deadline, state)
-		VALUES (?, 1, 'main', '[{"task":1}]', 'action-1-0', ?, 1800, 7200, ?, ?, 'standing')`,
+		VALUES ($1, 1, 'main', '[{"task":1}]', 'action-1-0', $2, 1800, 7200, $3, $4, 'standing')`,
 		waitTaskEpic,
 		start,
 		start+1800,

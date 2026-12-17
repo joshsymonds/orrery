@@ -1,7 +1,8 @@
 package server
 
 import (
-	"database/sql"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"fmt"
 	"os"
 	"path/filepath"
@@ -161,13 +162,13 @@ func TestListHeadlessAnswersRecentEngineRows(t *testing.T) {
 // event in the retention window.
 func insertStepEvent(t *testing.T, path, id string, at time.Time) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store for step event: %v", err)
 	}
-	_, execErr := db.ExecContext(
-		t.Context(),
-		"INSERT INTO events (session_id, kind, at, payload) VALUES (?, 'engine_block', ?, '{}')",
+	_, execErr := pgtest.ExecContext(
+		t.Context(), db,
+		"INSERT INTO events (session_id, kind, at, payload) VALUES ($1, 'engine_block', $2, '{}')",
 		id, at.Unix(),
 	)
 	if closeErr := db.Close(); closeErr != nil {
@@ -253,13 +254,13 @@ func TestListHeadlessReturnsInternalWhenStampDoesNotParse(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatalf("Close store: %v", err)
 	}
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store to corrupt changed: %v", err)
 	}
-	_, execErr := db.ExecContext(
-		t.Context(),
-		"UPDATE sessions SET changed = 'not-a-number' WHERE id = ?",
+	_, execErr := pgtest.ExecContext(
+		t.Context(), db,
+		"UPDATE sessions SET changed = 'not-a-number' WHERE id = $1",
 		headlessAlphaID,
 	)
 	if closeErr := db.Close(); closeErr != nil {

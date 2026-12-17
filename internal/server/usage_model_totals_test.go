@@ -1,7 +1,8 @@
 package server_test
 
 import (
-	"database/sql"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"path/filepath"
 	"testing"
 
@@ -130,7 +131,7 @@ func seedModelLedger(t *testing.T, storePath string) string {
 func seedModelStore(t *testing.T, storePath string) {
 	t.Helper()
 	storetest.Seed(t, storePath)
-	raw, err := sql.Open("sqlite3", storePath)
+	raw, err := pgtest.Open(t, storePath)
 	if err != nil {
 		t.Fatalf("open raw handle: %v", err)
 	}
@@ -147,7 +148,7 @@ func seedModelStore(t *testing.T, storePath string) {
 		{"model-pane", "", modelClaudePane, ""},
 	}
 	for _, s := range sessions {
-		execEpicRow(t, raw, `INSERT INTO sessions (id, server, pane, kind, claude_session) VALUES (?, '', '', ?, ?)`,
+		execEpicRow(t, raw, `INSERT INTO sessions (id, server, pane, kind, claude_session) VALUES ($1, '', '', $2, $3)`,
 			s.id, s.kind, s.claude)
 		if s.kind != store.KindStep {
 			continue
@@ -155,7 +156,7 @@ func seedModelStore(t *testing.T, storePath string) {
 		execEpicRow(t, raw, `INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree,
 			done_value, read_only, owned, gate, gate_limit, started, checks, result, status, end_value, reason, ended,
 			epic, caller)
-			VALUES (?, ?, 'Do the task', '{}', '/work/ws', 'abc1234', '/work/wt', 'done', 0, '[]', '[]', 0,
+			VALUES ($1, $2, 'Do the task', '{}', '/work/ws', 'abc1234', '/work/wt', 'done', 0, '[]', '[]', 0,
 			1700000000, '[]', '{}', 'passed', '', '', 1700000600, '', '')`, s.id, s.agent)
 	}
 }

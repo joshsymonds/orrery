@@ -19,13 +19,13 @@ const (
 const (
 	insertVersionSQL = `INSERT INTO epic_task_versions
 		(epic, task, version, source, step, reason, deliverable, files, state, refusal, created, settled)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`
 	insertReviewSQL = `INSERT INTO epic_task_reviews (epic, task, generation, attempt, position, gate, step, verdict)
-		VALUES (?, ?, 0, ?, ?, ?, ?, ?)`
+		VALUES ($1, $2, 0, $3, $4, $5, $6, $7)`
 	insertFindingSQL = `INSERT INTO epic_task_findings
 		(epic, task, generation, attempt, review, position, id, claim, citation, location, evidence, verify_by, step,
 		result, reason)
-		VALUES (?, ?, 0, ?, ?, ?, ?, ?, '', '', '', '', ?, ?, ?)`
+		VALUES ($1, $2, 0, $3, $4, $5, $6, $7, '', '', '', '', $8, $9, $10)`
 )
 
 // TestTaskLadderGetEpicListsVersionsAndFindings checks that GetEpic lists each task's stored versions in version order,

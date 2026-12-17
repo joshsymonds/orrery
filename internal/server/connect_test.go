@@ -1,12 +1,15 @@
 package server_test
 
 import (
-	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -133,7 +136,7 @@ func seedSessionStore(t *testing.T, path string) int64 {
 		t.Fatalf("Close store: %v", err)
 	}
 
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store for seq: %v", err)
 	}
@@ -151,35 +154,17 @@ func seedSessionStore(t *testing.T, path string) int64 {
 	return seq
 }
 
-// lockSessionStore holds the store at path under an exclusive lock until the test ends, so a reader finds it
-// busy.
-func lockSessionStore(t *testing.T, path string) {
+// Point only this fixture at an absent socket, leaving other tests connected.
+func disconnectSessionStore(t *testing.T, path string) {
 	t.Helper()
-	ctx := t.Context()
-	holder, err := sql.Open("sqlite3", path)
+	data, err := json.Marshal(
+		store.DatabaseLocation{Socket: t.TempDir(), Database: "orrery", Reader: "fixture", Writer: "fixture"},
+	)
 	if err != nil {
-		t.Fatalf("open lock holder: %v", err)
+		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := holder.Close(); err != nil {
-			t.Errorf("close lock holder: %v", err)
-		}
-	})
-	conn, err := holder.Conn(ctx)
-	if err != nil {
-		t.Fatalf("lock holder connection: %v", err)
-	}
-	if _, err = conn.ExecContext(ctx, "PRAGMA locking_mode=EXCLUSIVE"); err != nil {
-		t.Fatalf("set exclusive locking: %v", err)
-	}
-	if _, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		t.Fatalf("take write lock: %v", err)
-	}
-	if _, err = conn.ExecContext(
-		ctx,
-		"INSERT INTO events (session_id, kind, at, payload) VALUES ('x', 'k', 0, '{}')",
-	); err != nil {
-		t.Fatalf("write while holding lock: %v", err)
+	if err = os.WriteFile(path+".postgres", data, 0600); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -289,11 +274,11 @@ func TestConnectListUnavailableWhenStoreIsMissing(t *testing.T) {
 	assertPhoneStillAnswers(t, handler)
 }
 
-func TestConnectListUnavailableWhileStoreIsBusy(t *testing.T) {
+func TestConnectListUnavailableWhilePostgresIsOffline(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	seedSessionStore(t, path)
-	lockSessionStore(t, path)
+	disconnectSessionStore(t, path)
 	handler := newConnectHandler(t, store.NewReader(path))
 
 	_, err := connectClient(t, handler, allowedLogin).List(

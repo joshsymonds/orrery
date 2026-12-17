@@ -2,7 +2,9 @@ package enginehost
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -398,7 +400,7 @@ func eventCounts(t *testing.T, path string, ids []string) map[string]int {
 	if err != nil {
 		t.Fatalf("encode session ids: %v", err)
 	}
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -408,7 +410,7 @@ func eventCounts(t *testing.T, path string, ids []string) map[string]int {
 		}
 	}()
 	rows, err := db.Query("SELECT session_id, COUNT(*) FROM events "+
-		"WHERE session_id IN (SELECT value FROM json_each(?)) GROUP BY session_id", string(idsJSON))
+		"WHERE session_id IN (SELECT value FROM json_array_elements_text($1::json)) GROUP BY session_id", string(idsJSON))
 	if err != nil {
 		t.Fatalf("count events by session: %v", err)
 	}
@@ -494,7 +496,7 @@ func (r mixedRow) settled() restartRow {
 // The seeded rows have no event history, so a skipped row must still have none after Reconcile.
 func seedMixedRows(t *testing.T, path string, rows []mixedRow) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -507,15 +509,19 @@ func seedMixedRows(t *testing.T, path string, rows []mixedRow) {
 	if err != nil {
 		t.Fatalf("begin seed: %v", err)
 	}
+	defer tx.Rollback()
+	if _, err = tx.Exec("SELECT orrery_internal.begin_write('all')"); err != nil {
+		t.Fatal(err)
+	}
 	insertSession, err := tx.Prepare(`
 		INSERT INTO sessions (id, server, pane, kind, dir, state, changed, question, reason)
-		VALUES (?, '', '', ?, '/work', ?, '1', ?, ?)`)
+		VALUES ($1, '', '', $2, '/work', $3, '1', $4, $5)`)
 	if err != nil {
 		t.Fatalf("prepare session insert: %v", err)
 	}
 	insertText, err := tx.Prepare(`
 		INSERT INTO engine_text (session_id, message_id, block_index, parent_tool_use_id, kind, text)
-		VALUES (?, 'm1', 0, '', 'text', 'partial')`)
+		VALUES ($1, 'm1', 0, '', 'text', 'partial')`)
 	if err != nil {
 		t.Fatalf("prepare text insert: %v", err)
 	}
@@ -536,6 +542,9 @@ func seedMixedRows(t *testing.T, path string, rows []mixedRow) {
 				t.Fatalf("seed text of session %s: %v", row.id, err)
 			}
 		}
+	}
+	if _, err = tx.Exec("SELECT orrery_internal.finish_write()"); err != nil {
+		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatalf("commit seed: %v", err)

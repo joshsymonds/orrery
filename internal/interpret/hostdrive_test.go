@@ -2,7 +2,9 @@ package interpret
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"errors"
 	"fmt"
 	"slices"
@@ -293,7 +295,7 @@ type hostCallRow struct {
 // heldHostCalls reads the host call rows of the held epic from the store file at path, in seq order.
 func heldHostCalls(t *testing.T, path string) []hostCallRow {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
@@ -302,7 +304,7 @@ func heldHostCalls(t *testing.T, path string) []hostCallRow {
 			t.Errorf("close store file: %v", err)
 		}
 	}()
-	const query = "SELECT seq, call, host, outcome, detail FROM epic_host_calls WHERE epic = ? ORDER BY seq"
+	const query = "SELECT seq, call, host, outcome, detail FROM epic_host_calls WHERE epic = $1 ORDER BY seq"
 	rows, err := db.QueryContext(context.Background(), query, driveHeld)
 	if err != nil {
 		t.Fatalf("query host calls: %v", err)

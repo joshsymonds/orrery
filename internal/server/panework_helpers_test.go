@@ -2,7 +2,9 @@ package server_test
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"log/slog"
 	"net"
 	"net/http"
@@ -247,7 +249,7 @@ func (r *paneWorkRig) reportHeard(t *testing.T) {
 // store offers no count of settled items.
 func (r *paneWorkRig) inboxKinds(t *testing.T, host string) map[string]int {
 	t.Helper()
-	db, err := sql.Open("sqlite3", r.path)
+	db, err := pgtest.Open(t, r.path)
 	if err != nil {
 		t.Fatalf("open store for the inbox: %v", err)
 	}
@@ -257,7 +259,7 @@ func (r *paneWorkRig) inboxKinds(t *testing.T, host string) map[string]int {
 		}
 	}()
 	rows, err := db.QueryContext(
-		t.Context(), "SELECT kind, COUNT(*) FROM host_inbox WHERE host = ? GROUP BY kind", host,
+		t.Context(), "SELECT kind, COUNT(*) FROM host_inbox WHERE host = $1 GROUP BY kind", host,
 	)
 	if err != nil {
 		t.Fatalf("count the inbox of %s: %v", host, err)

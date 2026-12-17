@@ -2,7 +2,9 @@ package server_test
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -167,7 +169,7 @@ func seedContractSession(t *testing.T, st *store.Store, id string) {
 // loses its row.
 func deleteContractSessionRow(t *testing.T, path, id string) {
 	t.Helper()
-	raw, err := sql.Open("sqlite3", path)
+	raw, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open raw handle: %v", err)
 	}
@@ -176,7 +178,7 @@ func deleteContractSessionRow(t *testing.T, path, id string) {
 			t.Errorf("close raw handle: %v", err)
 		}
 	}()
-	if _, err := raw.Exec(`DELETE FROM sessions WHERE id = ?`, id); err != nil {
+	if _, err := pgtest.ExecContext(t.Context(), raw, `DELETE FROM sessions WHERE id = $1`, id); err != nil {
 		t.Fatalf("delete sessions row %s: %v", id, err)
 	}
 }

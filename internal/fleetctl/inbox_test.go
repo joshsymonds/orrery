@@ -3,7 +3,9 @@ package fleetctl_test
 import (
 	"bytes"
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"errors"
 	"io"
 	"log/slog"
@@ -15,9 +17,6 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/proto"
-
-	// The blank import registers the "sqlite3" driver the stored Results are read with.
-	_ "github.com/mattn/go-sqlite3"
 
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -410,7 +409,7 @@ func TestHostTakesListsUnsettledUpdates(t *testing.T) {
 // the test when the item holds none.
 func storedResult(t *testing.T, path, id string) *fleetv1.Result {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -420,7 +419,7 @@ func storedResult(t *testing.T, path, id string) *fleetv1.Result {
 		}
 	}()
 	var raw []byte
-	if err := db.QueryRow("SELECT result FROM host_inbox WHERE id = ?", id).Scan(&raw); err != nil {
+	if err := db.QueryRow("SELECT result FROM host_inbox WHERE id = $1", id).Scan(&raw); err != nil {
 		t.Fatalf("read result of item %s: %v", id, err)
 	}
 	if raw == nil {

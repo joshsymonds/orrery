@@ -2,7 +2,9 @@ package planner
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"path/filepath"
 	"strings"
 	"sync"
@@ -38,7 +40,7 @@ func openControlsStore(t *testing.T) (*store.Store, string) {
 // TestRunnerClaimsEveryPendingTriggerInOneTurn does.
 func addPendingTrigger(t *testing.T, path, id string, changes *changeNotice) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open %s: %v", path, err)
 	}
@@ -47,8 +49,14 @@ func addPendingTrigger(t *testing.T, path, id string, changes *changeNotice) {
 			t.Errorf("close %s: %v", path, err)
 		}
 	})
-	if _, err = db.ExecContext(context.Background(), `INSERT INTO epic_triggers (epic, id, cause, state, turn, created)
-		VALUES (?, ?, 'synthetic answer', 'pending', 0, 1700000400)`, runnerEpicID, id); err != nil {
+	if _, err = pgtest.ExecContext(
+		context.Background(),
+		db,
+		`INSERT INTO epic_triggers (epic, id, cause, state, turn, created)
+		VALUES ($1, $2, 'synthetic answer', 'pending', 0, 1700000400)`,
+		runnerEpicID,
+		id,
+	); err != nil {
 		t.Fatalf("insert trigger %s: %v", id, err)
 	}
 	changes.notify()

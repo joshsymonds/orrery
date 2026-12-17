@@ -2,15 +2,14 @@ package fleetctl_test
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"slices"
 	"testing"
 	"time"
 
 	"google.golang.org/protobuf/proto"
-
-	// The blank import registers the "sqlite3" driver the stored rows are read with.
-	_ "github.com/mattn/go-sqlite3"
 
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -21,7 +20,7 @@ import (
 // inboxRowCount returns how many host_inbox rows hold the id, read from the store file at path, settled or not.
 func inboxRowCount(t *testing.T, path, id string) int {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -31,7 +30,7 @@ func inboxRowCount(t *testing.T, path, id string) int {
 		}
 	}()
 	var rows int
-	if err := db.QueryRow("SELECT COUNT(*) FROM host_inbox WHERE id = ?", id).Scan(&rows); err != nil {
+	if err := db.QueryRow("SELECT COUNT(*) FROM host_inbox WHERE id = $1", id).Scan(&rows); err != nil {
 		t.Fatalf("count rows of item %s: %v", id, err)
 	}
 	return rows

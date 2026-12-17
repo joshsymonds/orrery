@@ -1,7 +1,8 @@
 package stage
 
 import (
-	"database/sql"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"errors"
 	"fmt"
 	"reflect"
@@ -45,12 +46,12 @@ func requireAcceptedOpen(
 // path, the way the accept will close a question; the Store has no writer for it yet.
 func closeQuestionByAccept(t *testing.T, path string, seq int64) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
-	_, execErr := db.ExecContext(t.Context(),
-		`UPDATE design_questions SET closed_by = ? WHERE design = ? AND seq = ?`,
+	_, execErr := pgtest.ExecContext(t.Context(), db,
+		`UPDATE design_questions SET closed_by = $1 WHERE design = $2 AND seq = $3`,
 		store.QuestionClosedByAccept, stageDesign, seq)
 	if err = errors.Join(execErr, db.Close()); err != nil {
 		t.Fatalf("close question %d by accept: %v", seq, err)

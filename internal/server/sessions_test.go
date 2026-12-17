@@ -1,7 +1,8 @@
 package server
 
 import (
-	"database/sql"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -114,7 +115,7 @@ func writeStore(t *testing.T, path string) int64 {
 		t.Fatalf("Close store: %v", err)
 	}
 
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store for seq: %v", err)
 	}
@@ -163,39 +164,11 @@ func TestListReturnsUnavailableWhenStoreIsMissing(t *testing.T) {
 	expectListCode(t, sessionsClient(t, store.NewReader(path)), connect.CodeUnavailable)
 }
 
-func TestListReturnsUnavailableWhileStoreIsWriteLocked(t *testing.T) {
+func TestListReturnsUnavailableWhilePostgresIsOffline(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	writeStore(t, path)
-
-	// An exclusive-locking connection holds the write lock, so the reader cannot read the file.
-	holder, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open lock holder: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := holder.Close(); err != nil {
-			t.Errorf("close lock holder: %v", err)
-		}
-	})
-	conn, err := holder.Conn(ctx)
-	if err != nil {
-		t.Fatalf("lock holder connection: %v", err)
-	}
-	if _, err = conn.ExecContext(ctx, "PRAGMA locking_mode=EXCLUSIVE"); err != nil {
-		t.Fatalf("set exclusive locking: %v", err)
-	}
-	if _, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		t.Fatalf("take write lock: %v", err)
-	}
-	if _, err = conn.ExecContext(
-		ctx,
-		"INSERT INTO events (session_id, kind, at, payload) VALUES ('x', 'k', 0, '{}')",
-	); err != nil {
-		t.Fatalf("write while holding lock: %v", err)
-	}
-
+	disconnectSessionStore(t, path)
 	expectListCode(t, sessionsClient(t, store.NewReader(path)), connect.CodeUnavailable)
 }
 
@@ -207,7 +180,7 @@ func TestListReturnsUnavailableWhenReaderIsNil(t *testing.T) {
 func TestListReturnsInternalWithoutStoreDetail(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	if err := os.WriteFile(path, []byte("this file is not a sqlite database and has no header"), 0o600); err != nil {
+	if err := os.WriteFile(path+".postgres", []byte("invalid database location"), 0o600); err != nil {
 		t.Fatalf("write garbage store: %v", err)
 	}
 

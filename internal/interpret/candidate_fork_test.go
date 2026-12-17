@@ -2,7 +2,9 @@ package interpret
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"strings"
 	"testing"
 
@@ -52,7 +54,7 @@ func (w *integrateWorld) file(revision, path string) string {
 // checked against the stored base could hold one.
 func (w *integrateWorld) plantCandidate(candidate string) {
 	w.t.Helper()
-	db, err := sql.Open("sqlite3", w.path)
+	db, err := pgtest.Open(w.t, w.path)
 	if err != nil {
 		w.t.Fatalf("open store file: %v", err)
 	}
@@ -61,7 +63,7 @@ func (w *integrateWorld) plantCandidate(candidate string) {
 			w.t.Errorf("close store file: %v", err)
 		}
 	}()
-	if _, err = db.ExecContext(context.Background(), "UPDATE epics SET candidate = ? WHERE id = ?", candidate,
+	if _, err = pgtest.ExecContext(context.Background(), db, "UPDATE epics SET candidate = $1 WHERE id = $2", candidate,
 		runEpic); err != nil {
 		w.t.Fatalf("plant candidate: %v", err)
 	}

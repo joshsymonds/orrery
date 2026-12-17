@@ -20,9 +20,9 @@ const (
 const (
 	insertRungSQL = `INSERT INTO epic_task_rungs
 		(epic, task, generation, rung, kind, moved_by, cause, gate, assertion, step, created)
-		VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`
+		VALUES ($1, $2, 0, $3, $4, $5, $6, $7, $8, $9, $10)`
 	insertOutcomeSQL = `INSERT INTO epic_task_rung_outcomes (epic, task, generation, rung, outcome, reason, ended)
-		VALUES (?, ?, 0, ?, ?, ?, ?)`
+		VALUES ($1, $2, 0, $3, $4, $5, $6)`
 )
 
 // TestTaskLadderGetEpicListsRungs checks that GetEpic lists each task's ladder rungs in rung order, with every field: a

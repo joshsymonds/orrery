@@ -2,7 +2,9 @@ package interpret
 
 import (
 	"bytes"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"log/slog"
 	"path/filepath"
 	"reflect"
@@ -128,22 +130,30 @@ func (w *releaseWorld) createEpicOn(flow, base, id, phase string, steps ...store
 // tests' epics are not in.
 func freezeReviewRow(t *testing.T, path, id, revision string) {
 	t.Helper()
-	execStoreFile(t, path, "INSERT INTO epic_reviews (epic, frozen) VALUES (?, ?)", id, revision)
+	execStoreFile(t, path, "INSERT INTO epic_reviews (epic, frozen) VALUES ($1, $2)", id, revision)
 }
 
 // seedVerdict stores verdict as a verdict of the review of epic id, the row a review's end leaves for each reviewer. It
 // writes the row directly, as freezeReviewRow does.
 func seedVerdict(t *testing.T, path, id string, verdict store.ReviewVerdict) {
 	t.Helper()
-	execStoreFile(t, path,
-		"INSERT INTO epic_review_verdicts (epic, position, reviewer, step, verdict, reason) VALUES (?, ?, ?, ?, ?, ?)",
-		id, verdict.Position, verdict.Reviewer, verdict.Step, verdict.Verdict, verdict.Reason)
+	execStoreFile(
+		t,
+		path,
+		"INSERT INTO epic_review_verdicts (epic, position, reviewer, step, verdict, reason) VALUES ($1, $2, $3, $4, $5, $6)",
+		id,
+		verdict.Position,
+		verdict.Reviewer,
+		verdict.Step,
+		verdict.Verdict,
+		verdict.Reason,
+	)
 }
 
 // execStoreFile runs query with args against the store file at path.
 func execStoreFile(t *testing.T, path, query string, args ...any) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
@@ -152,7 +162,7 @@ func execStoreFile(t *testing.T, path, query string, args ...any) {
 			t.Errorf("close store file: %v", err)
 		}
 	}()
-	if _, err = db.ExecContext(t.Context(), query, args...); err != nil {
+	if _, err = pgtest.ExecContext(t.Context(), db, query, args...); err != nil {
 		t.Fatalf("write store file: %v", err)
 	}
 }

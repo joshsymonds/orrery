@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
@@ -49,7 +51,7 @@ func newRegistryFixture(t *testing.T) registryFixture {
 			t.Errorf("Close: %v", err)
 		}
 	})
-	raw, err := sql.Open("sqlite3", path)
+	raw, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open raw handle: %v", err)
 	}
@@ -331,7 +333,7 @@ func TestDeviceForgotten(t *testing.T) {
 	if _, err := f.st.Device(ctx, gone); !errors.Is(err, store.ErrDeviceNotFound) {
 		t.Errorf("Device of the forgotten device = %v, want ErrDeviceNotFound", err)
 	}
-	if n := f.rowCount(t, `SELECT count(*) FROM device_inbox WHERE device = ?`, gone); n != 0 {
+	if n := f.rowCount(t, `SELECT count(*) FROM device_inbox WHERE device = $1`, gone); n != 0 {
 		t.Errorf("items of the forgotten device = %d, want 0", n)
 	}
 	if _, err := f.st.Device(ctx, open); err != nil {
@@ -340,7 +342,7 @@ func TestDeviceForgotten(t *testing.T) {
 	if _, err := f.st.Device(ctx, live); err != nil {
 		t.Errorf("Device of the live device = %v, want it kept", err)
 	}
-	if n := f.rowCount(t, `SELECT count(*) FROM device_inbox WHERE device = ?`, live); n != 1 {
+	if n := f.rowCount(t, `SELECT count(*) FROM device_inbox WHERE device = $1`, live); n != 1 {
 		t.Errorf("items of the live device = %d, want its one unacked item", n)
 	}
 

@@ -1,8 +1,8 @@
 package enginehost
 
 import (
-	"database/sql"
-	"net/url"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"path/filepath"
 	"testing"
 	"time"
@@ -86,8 +86,7 @@ func openPlannerStore(t *testing.T) (*store.Store, string) {
 // holds it open.
 func execStoreFile(t *testing.T, path, query string, args ...any) {
 	t.Helper()
-	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: "_busy_timeout=200&_journal_mode=WAL"}).String()
-	db, err := sql.Open("sqlite3", dsn)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
@@ -96,7 +95,7 @@ func execStoreFile(t *testing.T, path, query string, args ...any) {
 			t.Errorf("close store file: %v", err)
 		}
 	}()
-	if _, err = db.ExecContext(t.Context(), query, args...); err != nil {
+	if _, err = pgtest.ExecContext(t.Context(), db, query, args...); err != nil {
 		t.Fatalf("%s: %v", query, err)
 	}
 }
@@ -106,7 +105,7 @@ func execStoreFile(t *testing.T, path, query string, args ...any) {
 func insertPendingTrigger(t *testing.T, path, id string) {
 	t.Helper()
 	execStoreFile(t, path,
-		`INSERT INTO epic_triggers (epic, id, cause, state, turn, created) VALUES (?, ?, ?, 'pending', 0, ?)`,
+		`INSERT INTO epic_triggers (epic, id, cause, state, turn, created) VALUES ($1, $2, $3, 'pending', 0, $4)`,
 		epicServiceID, id, "synthetic trigger", turnStarted,
 	)
 }
@@ -116,7 +115,7 @@ func insertPendingTrigger(t *testing.T, path, id string) {
 func setQuestionAnswer(t *testing.T, path string, seq int64, choice string) {
 	t.Helper()
 	execStoreFile(t, path,
-		`UPDATE epic_questions SET state = 'answered', choice = ? WHERE epic = ? AND seq = ?`,
+		`UPDATE epic_questions SET state = 'answered', choice = $1 WHERE epic = $2 AND seq = $3`,
 		choice, epicServiceID, seq,
 	)
 }

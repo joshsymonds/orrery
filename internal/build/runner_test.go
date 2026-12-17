@@ -2,7 +2,9 @@ package build
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -715,7 +717,7 @@ func TestPassRedRunOfChangedItemReadsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	db, err := sql.Open("sqlite3", f.dbPath)
+	db, err := pgtest.Open(t, f.dbPath)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
@@ -724,8 +726,8 @@ func TestPassRedRunOfChangedItemReadsMissing(t *testing.T) {
 			t.Errorf("close store file: %v", err)
 		}
 	}()
-	if _, err := db.ExecContext(f.ctx,
-		"UPDATE epic_tasks SET evidence = ? WHERE epic = ? AND seq = 1", string(raw), passEpic); err != nil {
+	if _, err := pgtest.ExecContext(f.ctx, db,
+		"UPDATE epic_tasks SET evidence = $1 WHERE epic = $2 AND seq = 1", string(raw), passEpic); err != nil {
 		t.Fatalf("UPDATE epic_tasks: %v", err)
 	}
 	f.pass()

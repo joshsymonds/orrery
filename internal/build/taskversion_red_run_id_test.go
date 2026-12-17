@@ -1,7 +1,8 @@
 package build
 
 import (
-	"database/sql"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -13,7 +14,7 @@ import (
 // written then can hold two checking versions of one task.
 func restoreChecking(t *testing.T, f *passFixture, number int64) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", f.dbPath)
+	db, err := pgtest.Open(t, f.dbPath)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
@@ -22,9 +23,9 @@ func restoreChecking(t *testing.T, f *passFixture, number int64) {
 			t.Errorf("close store file: %v", err)
 		}
 	}()
-	if _, err := db.ExecContext(f.ctx,
+	if _, err := pgtest.ExecContext(f.ctx, db,
 		"UPDATE epic_task_versions SET state = 'checking', refusal = '', settled = 0 "+
-			"WHERE epic = ? AND task = 1 AND version = ?", passEpic, number,
+			"WHERE epic = $1 AND task = 1 AND version = $2", passEpic, number,
 	); err != nil {
 		t.Fatalf("restore version %d checking: %v", number, err)
 	}

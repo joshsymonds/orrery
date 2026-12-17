@@ -2,7 +2,9 @@ package interpret
 
 import (
 	"context"
-	"database/sql"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"slices"
 	"strings"
 	"testing"
@@ -218,13 +220,18 @@ func TestOrphanedBatchRerunAtTheLandedStoredBaseEndsGreenThere(t *testing.T) {
 	ctx := context.Background()
 	w, candidate := toOrphanedRerun(t)
 	w.git("update-ref", integrateBranch, candidate)
-	db, err := sql.Open("sqlite3", w.path)
+	db, err := pgtest.Open(t, w.path)
 	if err != nil {
 		t.Fatalf("open %s: %v", w.path, err)
 	}
 	defer db.Close()
-	if _, err = db.ExecContext(ctx, `UPDATE epics SET stored_base = ?, candidate = '' WHERE id = ?`, candidate,
-		runEpic); err != nil {
+	if _, err = pgtest.ExecContext(
+		ctx,
+		db,
+		`UPDATE epics SET stored_base = $1, candidate = '' WHERE id = $2`,
+		candidate,
+		runEpic,
+	); err != nil {
 		t.Fatalf("land the candidate as the stored base: %v", err)
 	}
 

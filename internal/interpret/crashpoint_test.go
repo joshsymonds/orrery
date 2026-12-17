@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -233,7 +235,7 @@ func (w *crashWorld) end(t *testing.T) crashEnd {
 func (w *crashWorld) tells(t *testing.T) []crashTell {
 	t.Helper()
 	var out []crashTell
-	w.query(t, "SELECT seq, text, told FROM epic_tells WHERE epic = ? ORDER BY seq", func(rows *sql.Rows) error {
+	w.query(t, "SELECT seq, text, told FROM epic_tells WHERE epic = $1 ORDER BY seq", func(rows *sql.Rows) error {
 		var tell crashTell
 		var told int64
 		if err := rows.Scan(&tell.seq, &tell.text, &told); err != nil {
@@ -250,7 +252,7 @@ func (w *crashWorld) tells(t *testing.T) []crashTell {
 func (w *crashWorld) triggers(t *testing.T) []crashTrigger {
 	t.Helper()
 	var out []crashTrigger
-	w.query(t, "SELECT id, cause, state FROM epic_triggers WHERE epic = ? ORDER BY id", func(rows *sql.Rows) error {
+	w.query(t, "SELECT id, cause, state FROM epic_triggers WHERE epic = $1 ORDER BY id", func(rows *sql.Rows) error {
 		var trigger crashTrigger
 		if err := rows.Scan(&trigger.id, &trigger.cause, &trigger.state); err != nil {
 			return fmt.Errorf("scan trigger: %w", err)
@@ -265,7 +267,7 @@ func (w *crashWorld) triggers(t *testing.T) []crashTrigger {
 // in order.
 func (w *crashWorld) query(t *testing.T, text string, scan func(rows *sql.Rows) error) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", w.dbPath)
+	db, err := pgtest.Open(t, w.dbPath)
 	if err != nil {
 		t.Fatalf("open store file: %v", err)
 	}
