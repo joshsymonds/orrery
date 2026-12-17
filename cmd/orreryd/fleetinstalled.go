@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
@@ -275,6 +276,11 @@ func (s FixedService) bind(ctx context.Context, site *PolicyEndpoint) error {
 	if err := s.locate(&measured, ep); err != nil {
 		return err
 	}
+	tools, err := approvedTools(ep.Tools, measured.Tools)
+	if err != nil {
+		return err
+	}
+	measured.Tools = tools
 	peer, ok := ep.Channel.Peer()
 	if !ok || !fleetinventory.SameBinding(peer, measured.Host) {
 		return fleet.ErrStaleRuling
@@ -306,6 +312,31 @@ func (s FixedService) locate(measured *fleetinventory.Endpoint, ep fleetinventor
 	}
 	measured.Address, measured.SSHHost, measured.Local = ep.Address, ep.SSHHost, ep.Local
 	return nil
+}
+
+// approvedTools carries the chains that addToolchain approved on the site's tools onto the measured tools. A site pin
+// with a chain is approved, and it keeps that chain only where the live tool has the same name and digest. An approved
+// pin that the live reading lacks, or reads at another digest, refuses. A live pin's own chain is never kept: a chain
+// comes only from the approval, so the measured tools carry no chain the site did not approve.
+func approvedTools(site, live []fleetinventory.ToolPin) ([]fleetinventory.ToolPin, error) {
+	tools := make([]fleetinventory.ToolPin, 0, len(live))
+	for _, pin := range live {
+		pin.Chain = fleet.Toolchain{}
+		tools = append(tools, pin)
+	}
+	for _, approved := range site {
+		if approved.Chain == (fleet.Toolchain{}) {
+			continue
+		}
+		i := slices.IndexFunc(tools, func(pin fleetinventory.ToolPin) bool {
+			return pin.Name == approved.Name && pin.SHA256 == approved.SHA256
+		})
+		if i < 0 {
+			return nil, fleet.ErrStaleRuling
+		}
+		tools[i].Chain = approved.Chain
+	}
+	return tools, nil
 }
 
 // matches reports whether the site's endpoint is exactly the route retained at registration, and that route is remote.

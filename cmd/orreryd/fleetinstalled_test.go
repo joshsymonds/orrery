@@ -478,6 +478,17 @@ func (h *installedHome) relayWorker(
 	mutate func(*fleetinstall.ServicePeer),
 ) (FixedService, PolicyEndpoint) {
 	t.Helper()
+	tools := h.Installed.Endpoints[1].Tools
+	return h.relayWorkerTools(t, mutate, tools, tools)
+}
+
+// relayWorkerTools is relayWorker whose live reading reports the live tools, and whose site carries the site tools.
+func (h *installedHome) relayWorkerTools(
+	t *testing.T,
+	mutate func(*fleetinstall.ServicePeer),
+	live, site []fleetinventory.ToolPin,
+) (FixedService, PolicyEndpoint) {
+	t.Helper()
 	ep := h.Installed.Endpoints[1]
 	name := ep.Host.Name
 	identity := fleetinstall.ServiceIdentity{
@@ -503,7 +514,7 @@ func (h *installedHome) relayWorker(
 				Scoped:   true,
 				Expected: local,
 				Eligible: true,
-				Tools:    ep.Tools,
+				Tools:    live,
 				Pins:     h.pins,
 				MaxAge:   ep.MaxAge,
 			}, nil
@@ -533,7 +544,7 @@ func (h *installedHome) relayWorker(
 		SSHHost: relaySSHHost,
 		Node:    true,
 		MaxAge:  ep.MaxAge,
-		Tools:   ep.Tools,
+		Tools:   site,
 		Helper:  h.pins.Helper,
 		Channel: h.Worker,
 	}
