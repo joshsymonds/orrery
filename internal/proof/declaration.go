@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/BurntSushi/toml"
 	"google.golang.org/protobuf/proto"
@@ -369,6 +370,30 @@ func applyOverride(obligation *Obligation, entry *enginev1.EpicContract_ProofOve
 	return nil
 }
 
+// Keep one private parse for repeated checks of the same reviewed bytes.
+// Never publish caller-owned slices or return the cached declaration to callers.
+// Overrides depend on the individual pin and always take the full path.
+type parsedDeclaration struct {
+	source string
+	value  Declaration
+}
+
+var lastDeclaration atomic.Pointer[parsedDeclaration]
+
+func (pin *Pin) validationReference() (Declaration, error) {
+	if pin.Overrides != nil {
+		return pin.resolveDeclaration()
+	}
+	if last := lastDeclaration.Load(); last != nil && last.source == string(pin.Original) {
+		return last.value, nil
+	}
+	value, err := pin.resolveDeclaration()
+	if err == nil {
+		lastDeclaration.Store(&parsedDeclaration{source: string(pin.Original), value: value})
+	}
+	return value, err
+}
+
 // Validate checks the exact reviewed bytes and effective values before insertion, without another Git read.
 func (pin *Pin) Validate() error {
 	if err := CheckVersion(pin.Version); err != nil {
@@ -378,7 +403,7 @@ func (pin *Pin) Validate() error {
 		strings.TrimSpace(pin.Authority) == "" {
 		return fmt.Errorf("incomplete or mismatched declaration identity")
 	}
-	effective, err := pin.resolveDeclaration()
+	effective, err := pin.validationReference()
 	if err != nil {
 		return err
 	}

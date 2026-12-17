@@ -142,3 +142,24 @@ func testOverrideRefusals(t *testing.T, files declarationFiles, req ResolveReque
 		t.Fatal("overrides without authority")
 	}
 }
+
+func TestRepeatedDeclarationValidation(t *testing.T) {
+	pin, err := Resolve(t.Context(), declarationFiles{DeclarationPath: sampleDeclaration, "formats.json": "{}"},
+		ResolveRequest{Repository: "/repo", Host: "host", Base: strings.Repeat("b", 40), Authority: "reviewed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = pin.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	pin.Effective.Recipes[0].Argv[0] = "./other"
+	if pin.Validate() == nil {
+		t.Fatal("accepted a modified effective recipe")
+	}
+	pin.Effective.Recipes[0].Argv[0] = "./test"
+	pin.Original[0] = '!'
+	pin.SHA256 = fmt.Sprintf("%x", sha256.Sum256(pin.Original))
+	if pin.Validate() == nil {
+		t.Fatal("accepted changed malformed source")
+	}
+}

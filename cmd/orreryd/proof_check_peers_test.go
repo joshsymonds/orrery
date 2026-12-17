@@ -162,7 +162,6 @@ func reopenReceiver(t *testing.T, s *groupStage) {
 }
 
 func TestCompletedPeerChecks(t *testing.T) {
-	t.Parallel()
 	peers := peerStages(t, 2)
 	for i, s := range peers {
 		if i > 0 {
@@ -178,7 +177,6 @@ func TestCompletedPeerChecks(t *testing.T) {
 }
 
 func TestConcurrentPeerChecks(t *testing.T) {
-	t.Parallel()
 	peers := compositionPeers(t, 7, store.TakeMainKind)
 	results := make(chan error, len(peers))
 	for _, s := range peers {
@@ -228,7 +226,6 @@ func (d denyPeerOutput) AuthorizeProof(
 }
 
 func TestPeerBoundaries(t *testing.T) {
-	t.Parallel()
 	for _, test := range []string{"different tree", "denied output", "private sample", "legacy"} {
 		t.Run(test, func(t *testing.T) {
 			peers := peerStages(t, 2)
@@ -287,7 +284,6 @@ func (p interruptedPeer) Observe(
 // On restart the receiver can return to the flow before the producer is
 // resumed. Only an actual daemon wake may schedule the next pass.
 func TestPeerFlowWake(t *testing.T) {
-	t.Parallel()
 	peers := compositionPeers(t, 2, store.TakeMainKind)
 	a, b := peers[0], peers[1]
 	ctx, cancel := context.WithCancel(t.Context())
@@ -330,7 +326,6 @@ func TestPeerFlowWake(t *testing.T) {
 }
 
 func TestPeerRecovery(t *testing.T) {
-	t.Parallel()
 	peers := compositionPeers(t, 2, store.TakeMainKind)
 	a, b := peers[0], peers[1]
 	ctx, cancel := context.WithCancel(t.Context())
@@ -386,7 +381,6 @@ witnesses=[{id="print",member="print",assertion="book readable"}]
 `
 
 func TestBookProject(t *testing.T) {
-	t.Parallel()
 	peers := compositionPeers(t, 2, "print")
 	for _, s := range peers {
 		if err := s.driver.RunBinding(
@@ -446,7 +440,6 @@ func (p *admissionBarrier) Launch(
 }
 
 func TestWaitingPeerFailure(t *testing.T) {
-	t.Parallel()
 	peers := compositionPeers(t, 4, store.TakeMainKind)
 	a := peers[0]
 	p := &admissionBarrier{groupPlacement: a.placement, queued: make(chan struct{}, 1), release: make(chan struct{})}
@@ -516,7 +509,6 @@ func TestWaitingPeerFailure(t *testing.T) {
 }
 
 func TestCheckMeasurementRefusals(t *testing.T) {
-	t.Parallel()
 	s := peerStages(t, 1)[0]
 	m := &v1.ProofRecord_Manifest{
 		Recipe:            "book",

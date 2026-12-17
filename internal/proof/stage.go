@@ -88,7 +88,7 @@ type ActivationSpec struct {
 }
 
 // Activation freezes the full identity before it crosses an asynchronous boundary.
-type Activation struct{ encoded string }
+type Activation struct{ encoded, key string }
 
 // FreezeActivation takes a value snapshot including the primary slot and delivery vector.
 func FreezeActivation(spec ActivationSpec) (Activation, error) {
@@ -102,19 +102,14 @@ func FreezeActivation(spec ActivationSpec) (Activation, error) {
 	if err != nil {
 		return Activation{}, fmt.Errorf("freeze activation: %w", err)
 	}
-	return Activation{encoded: string(data)}, nil
+	return Activation{encoded: string(data), key: fmt.Sprintf("activation-v1-%x", sha256.Sum256(data))}, nil
 }
 
 // Identity returns the exact JSON stored with the activation.
 func (a Activation) Identity() string { return a.encoded }
 
 // Key returns a stable digest or an empty string for an absent identity.
-func (a Activation) Key() string {
-	if a.encoded == "" {
-		return ""
-	}
-	return fmt.Sprintf("activation-v1-%x", sha256.Sum256([]byte(a.encoded)))
-}
+func (a Activation) Key() string { return a.key }
 
 // StageKey separates lifecycle stages and project gates sharing an activation.
 type StageKey struct {

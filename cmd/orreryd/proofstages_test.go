@@ -124,7 +124,6 @@ func productionFixtureFiles(
 }
 
 func TestProductionProofActivation(t *testing.T) {
-	t.Parallel()
 	p, pin, stages, policy := productionFixture(t)
 	st, repo, base := p.st, pin.Repository, pin.Base
 	t.Run("composition and release", func(t *testing.T) {
@@ -876,7 +875,6 @@ func productionRequest(t *testing.T, p *productionStages, row store.ChangeRow) i
 }
 
 func TestProductionReleaseAuthority(t *testing.T) {
-	t.Parallel()
 	for _, name := range []string{"installed", "merged", "edited", "stale", "re-prepared"} {
 		t.Run(name, func(t *testing.T) {
 			p, pin, stages, policy := productionFixture(t)
@@ -1064,7 +1062,6 @@ func reprepareProductionRelease(
 }
 
 func TestPinnedProofLimit(t *testing.T) {
-	t.Parallel()
 	repo, _ := buildWiringRepo(t)
 	path := filepath.Join(repo, ".orrery", "project.toml")
 	writeRoutingFile(t, path, `[gates.quick]
@@ -1098,7 +1095,6 @@ limit=1800
 }
 
 func TestRecoveryRole(t *testing.T) {
-	t.Parallel()
 	p, _, _, _ := productionFixture(t)
 	if name, err := p.recoveryRole(); err != nil || name != "verifier" {
 		t.Fatal(name, err)
@@ -1114,7 +1110,6 @@ func TestRecoveryRole(t *testing.T) {
 }
 
 func TestUpgradeWriterGateResolution(t *testing.T) {
-	t.Parallel()
 	ctx := t.Context()
 	p, pin, stages, _ := productionFixture(t)
 	initial := activationChange(t, p, pin, nil)
@@ -1169,12 +1164,10 @@ func TestUpgradeWriterGateResolution(t *testing.T) {
 // Keep the real reviewed declaration and bind one writer obligation for the
 // scripted verifier. The earlier baseline was refused before send_back.
 func TestProductionWriterGateReadoption(t *testing.T) {
-	t.Parallel()
 	testWriterProofReturn(t, false)
 }
 
 func TestProductionEarlyWriterGate(t *testing.T) {
-	t.Parallel()
 	testWriterProofReturn(t, true)
 }
 
@@ -1346,7 +1339,6 @@ func readoptWriter(t *testing.T, steps *enginehost.Steps, id, head string) store
 }
 
 func TestProofInventoryOwner(t *testing.T) {
-	t.Parallel()
 	var reads int
 	load := func(_ context.Context, id string) (store.ChangeRow, error) {
 		reads++
