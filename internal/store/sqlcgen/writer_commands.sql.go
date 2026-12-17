@@ -10,6 +10,49 @@ import (
 	"database/sql"
 )
 
+const openStepCommands = `-- name: OpenStepCommands :many
+SELECT id, state, machine, created, launched FROM command_runs
+WHERE caller = ? AND state <> 'ended' ORDER BY id
+`
+
+type OpenStepCommandsRow struct {
+	ID       int64
+	State    string
+	Machine  string
+	Created  sql.NullInt64
+	Launched sql.NullInt64
+}
+
+// The step watch needs only its own command clocks, never argv, output or environment.
+func (q *Queries) OpenStepCommands(ctx context.Context, caller string) ([]OpenStepCommandsRow, error) {
+	rows, err := q.db.QueryContext(ctx, openStepCommands, caller)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OpenStepCommandsRow
+	for rows.Next() {
+		var i OpenStepCommandsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.State,
+			&i.Machine,
+			&i.Created,
+			&i.Launched,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const writerCommands = `-- name: WriterCommands :many
 SELECT c.id, c.argv, c.state, c.machine, c.source_stamp, c.created, c.launched, c.ended, c.end_state, c.exit
 FROM steps AS reader

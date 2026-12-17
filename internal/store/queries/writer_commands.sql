@@ -10,3 +10,8 @@ WHERE reader.id = sqlc.arg(session)
   AND (reader.id = writer.id OR reader.role = 'orchestrator')
 ORDER BY c.state = 'ended', c.id DESC
 LIMIT sqlc.arg(max_rows);
+
+-- name: OpenStepCommands :many
+-- The step watch needs only its own command clocks, never argv, output or environment.
+SELECT id, state, machine, created, launched FROM command_runs
+WHERE caller = ? AND state <> 'ended' ORDER BY id;

@@ -74,13 +74,15 @@ type Holder struct {
 // request needs from the pool, and Since is when the request queued. Reason is why the request waits, and Expected is
 // what it is expected to cost.
 type WaiterStatus struct {
-	Position int
-	Project  string
-	Command  []string
-	Count    int
-	Since    time.Time
-	Reason   WaitReason
-	Expected Expectation
+	// CommandID joins a daemon command to its step watch, even when argv repeats.
+	CommandID string `json:"-"`
+	Position  int
+	Project   string
+	Command   []string
+	Count     int
+	Since     time.Time
+	Reason    WaitReason
+	Expected  Expectation
 }
 
 // HoldStatus is an owner hold on a member of a host, and when it was placed.
@@ -158,8 +160,13 @@ func (b *Broker) poolStatusLocked(use *poolUse) PoolStatus {
 		if count == 0 {
 			continue
 		}
+		var commandID string
+		if entry.req.Kind == KindCommand {
+			commandID = entry.req.Ref
+		}
 		ps.Waiters = append(ps.Waiters, WaiterStatus{
-			Position: i + 1, Project: entry.req.Project, Command: slices.Clone(entry.req.Command),
+			CommandID: commandID,
+			Position:  i + 1, Project: entry.req.Project, Command: slices.Clone(entry.req.Command),
 			Count: count, Since: entry.queuedAt, Reason: entry.reason, Expected: entry.expected,
 		})
 	}

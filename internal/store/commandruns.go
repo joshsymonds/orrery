@@ -280,3 +280,25 @@ func (s *Store) WriterCommands(ctx context.Context, session string, limit int) (
 	}
 	return out, nil
 }
+
+// OpenStepCommands reads the clocks of this step's live commands without their inputs or output.
+func (s *Store) OpenStepCommands(ctx context.Context, caller string) ([]CommandRun, error) {
+	rows, err := sqlcgen.New(s.read).OpenStepCommands(ctx, caller)
+	if err != nil {
+		return nil, fmt.Errorf("read open step commands: %w", err)
+	}
+	runs := make([]CommandRun, 0, len(rows))
+	for _, row := range rows {
+		runs = append(
+			runs,
+			CommandRun{
+				ID:       row.ID,
+				State:    row.State,
+				Machine:  row.Machine,
+				Created:  timeOfMilli(row.Created),
+				Launched: timeOfMilli(row.Launched),
+			},
+		)
+	}
+	return runs, nil
+}

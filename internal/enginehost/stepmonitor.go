@@ -56,6 +56,9 @@ const stepMonitorDoingBytes = 200
 const stepMonitorOpen = "A coding step has tripped a watch. Judge what it is doing from the recent events, " +
 	"its earlier nudges, your earlier verdicts on it and the rounds it was sent back for failing its checks since it " +
 	"last passed them: rounds that fail alike, however many commits they made, are no progress.\n" +
+	"Queue time is not execution time. A tool can be open while Warden considers a command. " +
+	"The broker wakes the executor on grant or denial. Prefer long_command during a normal wait. " +
+	"Look for independent evidence of a stall before interrupting.\n" +
 	"Verdicts, and what each makes the watch do:\n" +
 	"- " + watchVerdictProgressing + ": real progress since the last check. The step carries on.\n" +
 	"- " + watchVerdictLongCommand + ": waiting on one long command still plausibly working, such as tests or a build. " +

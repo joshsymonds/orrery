@@ -245,7 +245,7 @@ func (r *stepRun) watchJudge(ctx context.Context, trip watchTrip) (watchReply, e
 		nudges:    r.watch.nudgeLog(now),
 		verdicts:  r.watch.verdictLog(now),
 		tools:     r.watch.toolLog(now),
-		history:   r.commandHistory(ctx, now),
+		history:   r.liveCommandClocks(ctx, now) + r.commandHistory(ctx, now),
 		durations: durations,
 		rulings:   rulings,
 		rounds:    stepMonitorRounds(r.failures),
