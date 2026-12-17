@@ -346,6 +346,14 @@ func (check *physicalCheck) setup(ctx context.Context, host *Captures, id string
 }
 
 func (check *physicalCheck) workspace(id string) error {
+	// A controller restart changes systemd's invocation, PID and journal
+	// stream. Keep those inherited values out of the child itself so the
+	// full launch digest still fences reattachment. Explicit check inputs
+	// below take precedence, even for these names.
+	check.capture.environ = slices.DeleteFunc(slices.Clone(check.capture.environ), func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		return key == "INVOCATION_ID" || key == "SYSTEMD_EXEC_PID" || key == "JOURNAL_STREAM"
+	})
 	for _, entry := range check.spec.Environment {
 		key, value, ok := strings.Cut(entry, "=")
 		if !ok || key == "" {

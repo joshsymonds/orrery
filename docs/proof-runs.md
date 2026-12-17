@@ -151,6 +151,12 @@ without the reviewed reporter there. Recovery compares the checkpoint with
 the capture, run and holder before reattachment. A grant ID alone cannot
 authorize a launch.
 
+Physical checks omit the controller's inherited systemd process metadata
+(`INVOCATION_ID`, `SYSTEMD_EXEC_PID` and `JOURNAL_STREAM`) before applying the
+check's explicit environment. A restart can then recover the original holder
+even when systemd assigned new identifiers. The broker still compares the
+entire resulting launch environment, including explicit values for those names.
+
 When ruled admission is selected, FleetIngress binds the project argv
 and files. The ruled Warden admits, places, holds, stops and authorizes
 reoffers. An unavailable ruled service leaves the proof unresolved.
