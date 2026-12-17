@@ -94,9 +94,9 @@
               export TMUX_TMPDIR="$TMPDIR"
               export GOFLAGS="$GOFLAGS -tags=sqlite_preupdate_hook,libsqlite3"
             '';
-            # The default check covers only subPackages, so the webui tests run here against the embedded page.
+            # Also exercise the embedded page and the private controller database.
             postCheck = ''
-              go test ./internal/webui
+              go test ./internal/webui ./internal/store/postgres
               python3 -B -m unittest discover -s internal/store/postgres -p '*_test.py'
             '' + pkgs.lib.optionalString pkgs.stdenv.isLinux ''
               go test ./cmd/orrery-fleet-worker

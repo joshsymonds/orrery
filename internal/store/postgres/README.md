@@ -10,9 +10,13 @@ production database requires the separate supervised cutover.
 Use the repository dev shell from the root of the worktree. The disposable
 clusters require an unprivileged account, a short temporary directory and
 PostgreSQL 18. They disable TCP and listen in a private socket directory.
+The Python suite generates the native queries in a temporary directory
+using sqlc, compares names with the current bindings, and prepares each
+statement on the server. The application still links one store only.
 
 ```sh
 just postgres-test
+go test -race -count=1 ./internal/store/postgres
 python3 -B internal/store/postgres/measure.py -v
 go test -tags measure,sqlite_preupdate_hook,libsqlite3 ./internal/store -run '^TestMeasureAdmissionStatements$' -count=1 -v
 go test -tags measure,sqlite_preupdate_hook,libsqlite3 ./internal/store -run '^TestMeasureSessionPersistence$' -count=3 -v
@@ -39,7 +43,8 @@ history loading, network, controller dispatch, model execution and rendering.
 
 Use the standalone scripts against a protected, staged backup of the exact
 source version. The source inspection sees committed WAL data. Import requires
-a consolidated copy with no journal or WAL sidecar. Do not remove a live WAL.
+a consolidated copy with no journal, WAL or shared memory sidecar. Do not
+remove a live WAL.
 The target must be a dedicated empty UTF-8 database with C collation, accessible
 through the local socket. Give the operator permission to create schemas and
 objects. Pass `--role` to select a local peer role other than your operating system user.
@@ -55,6 +60,12 @@ The importer validates the SQLite schema against the version-256 reference,
 loads explicit columns including six hidden row ordinals, preserves stream
 heads across deletes and installs triggers after loading. It verifies ordered
 row digests and counts, then records an import seal in the same transaction.
+The seal covers the definitions of columns, indexes, constraints, triggers,
+views and functions. Both a fresh installation and an import record a
+controller schema version and digest of the installed SQL files.
+OpenController checks those on every new physical connection. A read pool
+defaults to read-only, repeatable-read transactions. The configured database
+roles still need matching grants before deployment.
 The verifier compares the current target with that seal. Run it before any
 controller writes. It is expected to detect subsequent data changes. Keep
 the returned report and the source backup independently.
