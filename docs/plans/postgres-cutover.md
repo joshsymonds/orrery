@@ -1,6 +1,6 @@
 # PostgreSQL cutover
 
-Proposed 2026-12-17, starting at 1644db9bc. The owner wants a clean one-way
+Revised after Fable review 2026-12-17, starting at 1644db9bc. The owner wants a clean one-way
 cutover, no parallel systems, Fable review before and after direct TDD, and a
 supervised deployment. Protect interactive work during concurrent proof and
 fleet activity. Preserve acknowledged data even through a power loss.
@@ -14,6 +14,71 @@ independent LLM ledger, local spools or unrelated application databases. No
 election, distributed store, permanent dual backend, dual writes or automatic
 fallback. Run development on disposable clusters. Keep production unchanged
 until independent review, rehearsal and a coordinated stop.
+
+## Decisions after independent review
+
+- Keep main moving. Do not freeze the project. Regenerate against main and
+  fail the drift check on any unreviewed schema, migration or query change.
+  Rebase outstanding store work before the switch. Repoint the project's
+  migration gate. Keep this branch off main until supervised deployment.
+- Step zero is a measurement and feasibility check. Record statement counts
+  through CallObserver for receipt, event and proof. Compare these paths on
+  PostgreSQL before porting all callers. Run under simultaneous proof and
+  fleet load, with separate admission, queued, and transcript timestamps.
+  Report regressions before proceeding to deployment. Timing comparisons
+  inform the owner's deployment decision. No invented numeric cutoff.
+- On 1644db9bc, three SQLite runs of TestMeasureSessionPersistence (c4990)
+  saw receipt p99 4.52–5.14 ms and event p99 5.54–6.52 ms. Holding a proof
+  open does block a receipt (c4991). In a separate synthetic experiment
+  (c5001, 24 samples per case, 150 ms hold, durable commits) unrelated
+  median writes took 179.11 ms on SQLite and 0.59 ms on PostgreSQL 18.6.
+  Neither experiment quantifies the time spent in the live delivery queue.
+- Characterize retries and other existing API behaviors separately from the
+  new concurrency specs expected to fail on SQLite. Inventory raw fixtures,
+  PRAGMAs, busy injection, and synthetic clocks with a replacement or reason
+  for each retirement. Benchmark template creation, use a short private
+  socket path per gate or local test process and provide PG18 in devenv and
+  the Nix check sandbox. Avoid long-lived connections created in sync bubbles.
+- The SQLite writer disables foreign keys. Preserve that behavior, including
+  explicit pruning, with zero enforced foreign keys at baseline. Report
+  counts of orphan references and verify they are unchanged by the copy.
+  Preserve actual boolean columns, integer flags, double precision fields,
+  bytewise C collation and BIGINT identifiers. Compare query results on
+  disposable fixtures including ordering, NULLs, max-row ties, JSON, wide
+  indexed values and sqlc field types. Use pgx stdlib and its statement cache.
+  Require REPEATABLE READ for multi-statement read snapshots.
+- Preserve SQLite rowid in an explicit BIGINT ordinal on evidence_runs,
+  signal_attempts, client_messages, epic_node_runs, cron_jobs and
+  delivery_changes. Verify proof snapshot bounds and paged reads. Preserve
+  generated pane_sends, process_runs, command_runs and run_rulings IDs.
+  Keep pending_notice_ids and its high-water mark. Audit per-parent MAX+1
+  allocations under the parent lock.
+- Use one transactional counter per globally unique ID stream. Lock it lazily
+  on append and hold to commit. A per-device counter alone would duplicate
+  globally unique inbox IDs. Cover events, prompt_states, notice_history,
+  host_health, failure_items, failure_occurrences, host_inbox, device_inbox,
+  field_events, proof_writes and implicit ordinals. Seed above both extant
+  and deleted IDs. Test a held lower cursor and a simultaneous reader.
+- Default to an exclusive transaction advisory lock for unaudited writes.
+  Audited calls share that lock and take ordered domain locks on all keys
+  they touch. Start with AppendProofs, StoreClientMessage and ApplyEngine.
+  Audit nested pool reads in deliveryagreement, proofhistory and fleet_rulings.
+  Test competing decisions, pool saturation and a receipt plus event while
+  a proof is held. Reserve independent interactive pool capacity.
+- Collect AFTER changes for every epic column except revisionUncounted,
+  epics.id, evidence_artifacts via run and the eight operation-specific feed
+  tables. Cover cascaded trigger actions, deletes, skipped conflicts, no-op
+  updates, highest event sequence and one revision per write. Require a
+  transaction-local write marker outside privileged import and migration.
+- Capture transaction ID before commit. Resolve connection loss via
+  pg_xact_status on a fresh connection before firing hooks or retrying.
+  Unresolved outcomes never count as Busy. Exercise dropped replies and
+  server restart, including controller recovery when the socket returns.
+- Move usage_outcomes ledger join into Go. Port proofruns_replay, role-parity
+  and verify/step-protocol. Share pools inside orreryd. Limit external readers,
+  authenticate via peer and test exhaustion. Preserve at least the configured
+  hourly off-host sync and 14-day retention using base backups and archived
+  WAL. Test point-in-time restore including counter heads before deployment.
 
 ## Test and implementation order
 
@@ -76,16 +141,23 @@ until independent review, rehearsal and a coordinated stop.
 
 ## Deployment boundary
 
-Prepare binaries and access from outside Orrery. Coordinate with active
+Skip the self-hosted release and update steps. Build the pinned closure and
+prepare access from outside Orrery. Coordinate with active
 releases and other schema changes. Prevent new work and drain or safely
 checkpoint in-flight work. Stop all writers, readers, replication and automatic
 restarts. Preserve database and other controller state in a verified backup.
-Use the rehearsed importer and verify before enabling the new service.
+Hash the stopped source before and after. Import only from the verified,
+consolidated, immutable copy. Seal the target with schema fingerprint, source
+version and hash, per-table digests and high-water marks. Verify the complete
+content including proof, fleet and history through the read role before
+startup. Refuse missing or mismatched seals and second imports. Disable
+Litestream at switch and leave an ErrTooNew marker database at the old path.
+Check that the previous build refuses it without changing its contents.
+Starting orreryd on PostgreSQL is the irreversible owner action because startup
+recovery itself writes.
 Coordinate reader and controller versions, start PostgreSQL and the controller,
-then readers and clients. Confirm usable messages, host reconnection, exact
-history, proof and fleet state, backups and latency before normal operation.
+then readers and clients. Confirm usable messages, host reconnection, backups and latency before normal operation.
 A failed preflight leaves production untouched. Keep a failed import offline.
 After the first PostgreSQL write repair forward on PostgreSQL. No reverse
 migration or serving both stores. Record evidence outside the transitioning
 controller. The final transition is a separate supervised owner operation.
-
