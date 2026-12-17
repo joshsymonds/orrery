@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -175,6 +177,16 @@ func baselinePeers(t *testing.T, f deliveryFixture, repo string) []*v1.DeliveryC
 	t.Helper()
 	for i := range 7 {
 		c := deliveryTestSpec(t, repo, fmt.Sprintf("peer%d", i), "R1", "R2")
+		body, err := store.DeliverySpecification(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body.Gates = nil
+		spec, err := protojson.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Specification = string(spec)
 		if i == 1 {
 			c.Owns, c.Contributes = c.Contributes, c.Owns
 		}
@@ -243,7 +255,7 @@ func TestPlanBaselineSplit(t *testing.T) {
 		}
 		mismatch = check
 		mismatch.Needs = []store.EpicGateNeed{{Pool: "other", Count: 1}}
-		if k, _ := n.baseline(ctx, mismatch); k == check.SampleKey {
+		if k, _ := n.baseline(ctx, mismatch); k != "" {
 			t.Fatal("pool mismatch shared")
 		}
 		got, err := n.add(ctx, check)
@@ -277,7 +289,7 @@ func TestPlanBaselineSplit(t *testing.T) {
 		t.Fatal(err)
 	}
 	reader, err := f.store.NodeCheck(ctx, tightened)
-	if err != nil || reader.Stdout != "" || reader.NotRun == "" || reader.Sample != "" {
+	if err != nil || reader.Stdout != "" || reader.NotRun != store.BaselineScopeChanged || reader.Sample != "" {
 		t.Fatalf("scope change leaked a result: %+v %v", reader, err)
 	}
 }

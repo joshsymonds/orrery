@@ -14,6 +14,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
+// BaselineScopeChanged means an attached reader needs another measurement.
+// No output from the old scope is visible in the reader.
+const BaselineScopeChanged = "baseline scope changed"
+
 // RemoteOnly applies both to Warden dispatch and to the scope of a cost sample.
 func (row ChangeRow) RemoteOnly() bool {
 	for line := range strings.Lines(row.Checks) {
@@ -191,10 +195,7 @@ func finishBaseline(ctx context.Context, db sqlcgen.DBTX, id string) error {
 		return fmt.Errorf("read cost sample: %w", err)
 	}
 	scope, _, _ := strings.Cut(key, ":")
-	current, err := baselineScope(ctx, db, epic, revision)
-	if err != nil {
-		return err
-	}
+	current, scopeErr := baselineScope(ctx, db, epic, revision)
 	_, err = db.ExecContext(ctx, `UPDATE epic_node_checks SET sample_note='plan baseline on '||coalesce((
  SELECT coalesce(nullif(machine,''),nullif(host,''))||CASE WHEN runner='' THEN '' ELSE '/'||runner END
  FROM process_runs WHERE output='node check '||? AND kind='node check' ORDER BY id DESC LIMIT 1),'unknown host')
@@ -208,13 +209,10 @@ func finishBaseline(ctx context.Context, db sqlcgen.DBTX, id string) error {
 	}
 	for reader, owner := range readers {
 		now, readErr := baselineScope(ctx, db, owner, revision)
-		if readErr != nil {
-			return readErr
-		}
-		if current != scope || now != scope {
-			_, err = db.ExecContext(ctx, `UPDATE epic_node_checks SET state='ended',not_run='baseline scope changed',
+		if scopeErr != nil || readErr != nil || current != scope || now != scope {
+			_, err = db.ExecContext(ctx, `UPDATE epic_node_checks SET state='ended',not_run=?,
     sample='',sample_key='',sample_note='private: baseline scope changed',
-    ended=(SELECT ended FROM epic_node_checks WHERE id=?) WHERE id=?`, id, reader)
+    ended=(SELECT ended FROM epic_node_checks WHERE id=?) WHERE id=?`, BaselineScopeChanged, id, reader)
 		} else {
 			_, err = db.ExecContext(ctx, `UPDATE epic_node_checks SET
     (state,exit,timed_out,not_run,stdout,stderr,key_lines,module,build,stopped,ended,sample_note)=(

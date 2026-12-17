@@ -37,7 +37,7 @@ func TestPlanBaselineScopeChange(t *testing.T) {
 	var rows Rows
 	for i := range 2 {
 		rows.Checks = append(rows.Checks, store.NodeCheck{ID: workID(runWork(checkPart, i)), Path: "cost",
-			State: store.NodeEnded, NotRun: "baseline scope changed"})
+			State: store.NodeEnded, NotRun: store.BaselineScopeChanged})
 		got := Cost{}.Decide(nodeWith(testRev, true), rows)
 		next := workID(runWork(checkPart, i+1))
 		if got.Kind != ActStart || len(got.IDs) != 1 || got.IDs[0] != next {

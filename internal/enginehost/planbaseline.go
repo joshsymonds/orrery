@@ -46,15 +46,24 @@ func (n *NodeChecks) projectBaseline(
 	err error,
 ) (string, string) {
 	if err != nil || !gate.PlanBaseline || gate.Always {
-		return "", "private: no project opt-in"
+		return "", ""
 	}
 	if !slices.Equal(gate.Argv, c.Argv) || int64(gate.Limit/time.Second) != c.Limit {
 		return "", "private: command or limit differs"
 	}
 	for _, g := range row.Gates {
-		if g.Name == c.Gate && (g.Always || g.Agent != "") {
+		if g.Name == c.Gate {
 			return "", "private: independent gate"
 		}
+	}
+	needs := c.Needs
+	if len(needs) == 0 {
+		needs = []store.EpicGateNeed{{Pool: gates.DefaultPool, Count: 1}}
+	}
+	if !slices.EqualFunc(needs, gate.Needs, func(a store.EpicGateNeed, b gates.Need) bool {
+		return a.Pool == b.Pool && a.Count == int64(b.Count)
+	}) {
+		return "", "private: gate needs differ"
 	}
 	return n.baselineKey(row, c)
 }

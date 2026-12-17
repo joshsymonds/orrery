@@ -190,6 +190,10 @@ func checkOutcome(checks []store.NodeCheck, id string, before []string) (chainOu
 		return chainNone, ""
 	case check.State == store.NodeRunning:
 		return chainRunning, ""
+	case check.NotRun == store.BaselineScopeChanged:
+		// The receiver still needs a measurement. Let its own interpreter
+		// respect holds and resolve placement again under a new work ID.
+		return chainEnvironment, ""
 	case check.NotRun == store.LostAtRestart:
 		return chainLost, ""
 	case check.NotRun == "" && store.EnvironmentExited(check.Exit, check.TimedOut):
