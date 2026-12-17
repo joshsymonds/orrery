@@ -1,45 +1,16 @@
 """Check the PostgreSQL baseline against the frozen SQLite import contract."""
 
-import os
-from pathlib import Path
-import sqlite3
 import subprocess
-import tempfile
 import unittest
 
-HERE = Path(__file__).resolve().parent
+from cluster import Cluster, HERE
 
 
-class BaselineTest(unittest.TestCase):
+class BaselineTest(Cluster):
     @classmethod
     def setUpClass(cls):
-        cls.source = sqlite3.connect(":memory:")
-        cls.addClassCleanup(cls.source.close)
-        cls.source.executescript((HERE.parent / "schema.sql").read_text())
-        # initdb, pg_ctl and psql must never inherit a service or connection
-        # string. Use a private socket, no TCP, and a short socket path.
-        private = tempfile.TemporaryDirectory(prefix="orrery-pg-")
-        cls.addClassCleanup(private.cleanup)
-        root = Path(private.name)
-        cls.env = {key: value for key, value in os.environ.items() if not key.startswith("PG")}
-        cls.env.update(PGDATA=str(root / "data"), PGHOST=str(root), PGUSER="fixture",
-                       PGDATABASE="postgres", LC_ALL="C")
-        cls.run_pg("initdb", "-U", "fixture", "-A", "trust", "-E", "UTF8", "--no-locale")
-        with (root / "data/postgresql.conf").open("a") as config:
-            config.write("\nlisten_addresses = ''\n")
-            config.write("unix_socket_directories = '%s'\n" % str(root).replace("'", "''"))
-        cls.run_pg("pg_ctl", "-w", "-l", str(root / "log"), "start")
-        cls.addClassCleanup(cls.run_pg, "pg_ctl", "-w", "-m", "fast", "stop")
+        super().setUpClass()
         cls.sql((HERE / "baseline.sql").read_text())
-
-    @classmethod
-    def run_pg(cls, *args, sql=None):
-        return subprocess.run(args, env=cls.env, check=True, text=True, input=sql,
-                              stdout=subprocess.PIPE).stdout
-
-    @classmethod
-    def sql(cls, statement):
-        return cls.run_pg("psql", "-XAtq", "-v", "ON_ERROR_STOP=1", sql=statement).splitlines()
 
     def test_columns(self):
         types = {"INTEGER": "bigint", "TEXT": "text", "REAL": "double precision",
@@ -56,9 +27,18 @@ class BaselineTest(unittest.TestCase):
             SELECT table_name, column_name, data_type, is_nullable
             FROM information_schema.columns JOIN information_schema.tables
             USING (table_catalog, table_schema, table_name)
-            WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+            WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND column_name <> 'source_ordinal'
             ORDER BY table_name COLLATE "C", ordinal_position""")
         self.assertEqual(expected, actual)
+
+    def test_ordinal_columns_and_pruning(self):
+        self.assertEqual(self.sql("""
+            SELECT table_name FROM information_schema.columns
+            WHERE table_schema='public' AND column_name='source_ordinal' AND data_type='bigint'
+            AND is_nullable='NO' ORDER BY table_name COLLATE "C" """),
+            ["client_messages", "cron_jobs", "delivery_changes", "epic_node_runs",
+             "evidence_runs", "signal_attempts"])
+        self.assertEqual(self.sql("SELECT count(*) FROM pg_constraint WHERE contype='f'"), ["0"])
 
     def test_objects(self):
         expected = {f"{kind}|{name}" for kind, name in self.source.execute("""
