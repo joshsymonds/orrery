@@ -1,18 +1,23 @@
-# Controller storage trial
+# PostgreSQL controller
 
-This directory is under development on the cutover branch. The running
-controller still uses SQLite. All commands here use private fixtures or
-staged copies. Keep the target offline. Starting a controller on a new
-production database requires the separate supervised cutover.
+The controller reads a private JSON file at `<store path>.postgres`.
+For example, the location for a systemd user service can be written as
+
+```json
+{"Socket":"/run/user/1000/orrery-postgres","Database":"orrery","Reader":"orrery_reader","Writer":"orrery_writer"}
+```
+
+Use the actual user runtime directory. Keep the file private. Both roles
+authenticate over a local socket. A missing or incompatible store stops
+session startup. The controller never reads the old SQLite file.
 
 ## Reproduce the evidence
 
 Use the repository dev shell from the root of the worktree. The disposable
 clusters require an unprivileged account, a short temporary directory and
 PostgreSQL 18. They disable TCP and listen in a private socket directory.
-The Python suite generates the native queries in a temporary directory
-using sqlc, compares names with the current bindings, and prepares each
-statement on the server. The application still links one store only.
+The Python suite checks the generated Go bindings against the source SQL
+with sqlc and prepares each statement on the server. The application still links one store only.
 
 ```sh
 just postgres-test
@@ -22,8 +27,8 @@ go test -tags measure,sqlite_preupdate_hook,libsqlite3 ./internal/store -run '^T
 go test -tags measure,sqlite_preupdate_hook,libsqlite3 ./internal/store -run '^TestMeasureSessionPersistence$' -count=3 -v
 ```
 
-The separate contention specification demonstrates the SQLite writer
-bottleneck. It is expected to fail on the unported store.
+The contention test holds a real proof transaction open while an unrelated
+receipt and its replay complete.
 
 ```sh
 go test -tags measure,sqlite_preupdate_hook,libsqlite3 ./internal/store -run '^TestAdmissionDuringProofCommit$' -count=1 -v
@@ -68,6 +73,18 @@ defaults to read-only, repeatable-read transactions.
 The verifier compares the current target with that seal. Run it before any
 controller writes. It is expected to detect subsequent data changes. Keep
 the returned report and the source backup independently.
+
+## Stage a complete cluster
+
+Run `bash internal/store/postgres/provision.sh "$SNAPSHOT" "$NEW_DIRECTORY"`
+as the account that runs the controller. Use an absolute, absent target
+directory. The script uses PostgreSQL 18 and requires a consolidated
+standalone SQLite backup. It creates a new database, imports the snapshot,
+checks the entire seal through the reader role, exercises the writer and
+shuts down. The result is a stopped `pgdata` directory with a sibling
+`verified` marker and two matching reports. The script leaves the live
+location unchanged. A rehearsal snapshot becomes stale as writes continue.
+Use a fresh snapshot after stopping writers for the final switchover.
 
 ## Access on a disposable target
 

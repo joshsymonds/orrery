@@ -35,9 +35,10 @@ cat >/dev/null
 `
 
 type server struct {
-	socket   string
-	lifetime *os.File
-	next     atomic.Uint64
+	socket    string
+	lifetime  *os.File
+	next      atomic.Uint64
+	templates sync.Map
 }
 
 var start = sync.OnceValues(launch)
@@ -105,6 +106,13 @@ func Prepare() error { _, err := start(); return err }
 // reuses the same database, including across reader and daemon restarts.
 func Seed(t *testing.T, path string) bool {
 	t.Helper()
+	return SeedFilled(t, path, "", nil)
+}
+
+// SeedFilled materializes the baseline once per key, then clones it for
+// each test. Keys never appear in a SQL identifier.
+func SeedFilled(t *testing.T, path, key string, fill func(string) error) bool {
+	t.Helper()
 	file := path + ".postgres"
 	if _, err := os.Stat(file); err == nil {
 		return false
@@ -115,8 +123,26 @@ func Seed(t *testing.T, path string) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
+	template := "controller_template"
+	if fill != nil {
+		build, _ := srv.templates.LoadOrStore(key, sync.OnceValues(func() (string, error) {
+			name := fmt.Sprintf("filled_%d", srv.next.Add(1))
+			if err := srv.admin("CREATE DATABASE " + name + " TEMPLATE controller_template"); err != nil {
+				return "", err
+			}
+			path := filepath.Join(srv.socket, name)
+			if err := srv.locator(path+".postgres", name); err != nil {
+				return "", err
+			}
+			return name, fill(path)
+		}))
+		template, err = build.(func() (string, error))()
+		if err != nil {
+			t.Fatalf("create snapshot %s: %v", key, err)
+		}
+	}
 	name := fmt.Sprintf("fixture_%d", srv.next.Add(1))
-	if err = srv.admin("CREATE DATABASE " + name + " TEMPLATE controller_template"); err != nil {
+	if err = srv.admin("CREATE DATABASE " + name + " TEMPLATE " + template); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -124,19 +150,22 @@ func Seed(t *testing.T, path string) bool {
 			t.Error(err)
 		}
 	})
+	if err = srv.locator(file, name); err != nil {
+		t.Fatal(err)
+	}
+	return true
+}
+func (srv *server) locator(file, name string) error {
 	data, err := json.Marshal(
 		map[string]string{"Socket": srv.socket, "Reader": "fixture", "Writer": "fixture", "Database": name},
 	)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	if err = os.MkdirAll(filepath.Dir(file), 0700); err != nil {
-		t.Fatal(err)
+		return err
 	}
-	if err = os.WriteFile(file, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	return true
+	return os.WriteFile(file, data, 0600)
 }
 
 // Populate executes fixture setup against a database created by this test

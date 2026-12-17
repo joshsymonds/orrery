@@ -24,16 +24,13 @@ func Seed(t *testing.T, path string) { t.Helper(); pgtest.Seed(t, path) }
 // SeedFilled populates the isolated copy once before the test opens it.
 func SeedFilled(t *testing.T, path, key string, fill func(context.Context, *store.Store) error) {
 	t.Helper()
-	if !pgtest.Seed(t, path) {
-		return
-	}
-	s, err := store.Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = errors.Join(fill(t.Context(), s), s.Close()); err != nil {
-		t.Fatalf("fill %s: %v", key, err)
-	}
+	pgtest.SeedFilled(t, path, key, func(file string) error {
+		s, err := store.Open(t.Context(), file)
+		if err != nil {
+			return err
+		}
+		return errors.Join(fill(t.Context(), s), s.Close())
+	})
 }
 
 // BusyError represents PostgreSQL's lock_not_available response.
