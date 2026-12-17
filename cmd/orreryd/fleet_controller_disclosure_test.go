@@ -547,3 +547,78 @@ func TestFleetR9_ControllerDisclosure(t *testing.T) {
 		t.Log("repository, revision and ended producer refused")
 	})
 }
+
+// TestFleetR9_CurrentProducerReviewedSubcommand pins who may produce a work item. An ordinary capture needs its argv in the
+// agreement's evidence vectors. A reviewed reporter subcommand is not an evidence vector: it is authorized only as the argv
+// its reviewed original approved, under that original's own change and a rule that carries the reviewed roles. Neither the
+// roles alone, nor an argv alone, nor another change's agreement authorizes it.
+func TestFleetR9_CurrentProducerReviewedSubcommand(t *testing.T) {
+	const change = "test-1234567/proof"
+	argv := []string{"go", "run", "./scripts/proofproject", "run", "go-whole"}
+	roles := &fi.ReviewedRoles{
+		Result:     "test-artifacts/result.json",
+		Members:    []string{"test-artifacts/member.txt"},
+		Diagnostic: diagnosticDump,
+	}
+	reviewedWork := func(reviewed *fi.ReviewedRoles, kind fv.FleetWorkKind) fi.Work {
+		rule := fi.Rule{Argv: argv, Profile: "run"}
+		if reviewed != nil {
+			rule.Transfer = &fi.TransferRule{Reviewed: reviewed}
+		}
+		return fi.Work{
+			Job:     fi.Job{Binding: fleet.Binding{Argv: argv}},
+			Rule:    rule,
+			Request: &fv.FleetRequest{Keys: []*fv.FleetWorkKey{{Kind: kind}}},
+		}
+	}
+	capture := fv.FleetWorkKind_FLEET_WORK_KIND_CAPTURE
+	agreement := store.FleetAgreement{Change: change}
+	cases := []struct {
+		name      string
+		agreement store.FleetAgreement
+		change    string
+		work      fi.Work
+		reviewed  []string
+		want      bool
+	}{
+		{
+			name:      "reviewed subcommand of the attributed change, with reviewed roles and the approved argv",
+			agreement: agreement, change: change, work: reviewedWork(roles, capture), reviewed: argv, want: true,
+		},
+		{
+			name:      "reviewed roles from another change's agreement",
+			agreement: store.FleetAgreement{Change: "test-1234567/other"}, change: change,
+			work: reviewedWork(roles, capture), reviewed: argv,
+		},
+		{
+			name:      "approved argv differs from the rule's argv",
+			agreement: agreement, change: change, work: reviewedWork(roles, capture),
+			reviewed: []string{"go", "run", "./scripts/proofproject", "discover", "go-whole"},
+		},
+		{
+			name:      "reviewed roles without a reviewed original",
+			agreement: agreement, change: change, work: reviewedWork(roles, capture),
+		},
+		{
+			name:      "argv with no reviewed roles on the rule",
+			agreement: agreement, change: change, work: reviewedWork(nil, capture), reviewed: argv,
+		},
+		{
+			name:      "ordinary capture whose argv is an evidence vector",
+			agreement: store.FleetAgreement{Change: change, Evidence: [][]string{argv}}, change: change,
+			work: reviewedWork(nil, capture), want: true,
+		},
+		{
+			name:      "ordinary capture whose argv is not an evidence vector",
+			agreement: store.FleetAgreement{Change: change, Evidence: [][]string{{"go", "test"}}}, change: change,
+			work: reviewedWork(nil, capture),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := currentProducer(tc.agreement, tc.change, tc.work, tc.reviewed); got != tc.want {
+				t.Fatalf("currentProducer = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}

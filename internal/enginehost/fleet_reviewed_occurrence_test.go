@@ -612,3 +612,195 @@ func TestFleetR9_ReviewedCaptureRestart(t *testing.T) {
 		}
 	})
 }
+
+// physicalReviewedFixture is a wrapped reviewed proof whose capture row is not stored yet, as a physical reservation is before
+// placement. Its selector names the stable recipe the producer holds, and its occurrence is the producer's live rebuild.
+func physicalReviewedFixture(t *testing.T, x *occurrenceFixture) (ReviewedSelector, FleetInvocation, *fleetv1.FleetRequest) {
+	t.Helper()
+	const requestID, captureID = "warden-physical-request", "physical-capture"
+	recipe := reviewedRecipeLaunch(x.reviewed, []string{"env=reviewed"}, x.argv)
+	sel := ReviewedSelector{
+		Identity: ReviewedIdentity{
+			Work: "physical-work", Generation: 1, Request: requestID, Capture: captureID,
+			Manifest: "manifest", Selection: "selection", Arrival: x.run.Created.UTC().Format(time.RFC3339Nano),
+			Reviewed: x.reviewed, Environment: "environment",
+		},
+		Launch: ReviewedLaunch{Candidate: x.candidate, Argv: slices.Clone(x.argv), Launch: recipe},
+	}
+	occurrence := FleetInvocation{
+		Kind: grants.KindCapture, ID: captureID, Epic: x.run.Epic, Host: x.origin.Authority.Name,
+		Repository: x.repo, Workspace: x.repo, Revision: x.candidate, Argv: x.argv, Launch: x.argv,
+		Limit: time.Minute, Arrived: x.run.Created, Material: FleetMaterial{Files: []string{"report"}},
+		proofRequest: requestID, proofWrapped: true, proofRecipe: recipe, proofLaunch: slices.Clone(x.argv),
+	}
+	req := &fleetv1.FleetRequest{
+		RequestId: requestID,
+		Keys: []*fleetv1.FleetWorkKey{{
+			Kind: fleetv1.FleetWorkKind_FLEET_WORK_KIND_CAPTURE, WorkId: captureID, Repository: x.repo,
+		}},
+	}
+	return sel, occurrence, req
+}
+
+func TestFleetR9_ReviewedPhysicalWithoutStoredRow(t *testing.T) {
+	x := newOccurrenceFixture(t)
+	ctx := t.Context()
+	sel, occurrence, req := physicalReviewedFixture(t, x)
+	producer := &occurrenceProducer{expected: sel, source: x.reviewed}
+	ports := producer.ports()
+	reopen := ports.Reopen
+	ports.Reopen = func(ctx context.Context, s ReviewedSelector) (ReviewedReservation, error) {
+		reservation, err := reopen(ctx, s)
+		reservation.occurrence = &occurrence
+		return reservation, err
+	}
+	work := x.authority(ctx, t, func() ReviewedPorts { return ports })
+
+	t.Run("wrapped-rebuilt-from-the-live-reservation", func(t *testing.T) {
+		inv, err := work.reviewedInvocation(ctx, sel, req.GetKeys())
+		if err != nil || producer.reopens != 1 {
+			t.Fatalf("physical reviewed original without a stored row: err=%v reopens=%d, want the live reservation reopened",
+				err, producer.reopens)
+		}
+		if inv.ID != occurrence.ID || inv.proofRecipe != occurrence.proofRecipe || !inv.proofWrapped ||
+			!slices.Equal(inv.Launch, occurrence.Launch) {
+			t.Fatalf("rebuilt occurrence %+v does not carry the live reservation's %+v", inv, occurrence)
+		}
+	})
+
+	t.Run("wrapped-keys-that-name-another-capture-refused", func(t *testing.T) {
+		other := slices.Clone(req.GetKeys())
+		other[0] = &fleetv1.FleetWorkKey{
+			Kind: fleetv1.FleetWorkKind_FLEET_WORK_KIND_CAPTURE, WorkId: "another-capture", Repository: x.repo,
+		}
+		if _, err := work.reviewedInvocation(ctx, sel, other); !errors.Is(err, ErrReviewedSubstitution) {
+			t.Fatalf("keys naming another capture: err=%v, want ErrReviewedSubstitution", err)
+		}
+	})
+
+	t.Run("bare-without-stored-row-still-refused", func(t *testing.T) {
+		bare := sel
+		bare.Launch.Launch = bareLaunchIdentity(x.argv)
+		before := producer.reopens
+		_, err := work.reviewedInvocation(ctx, bare, req.GetKeys())
+		if !errors.Is(err, ErrReviewedSubstitution) || producer.reopens != before {
+			t.Fatalf("bare selector with no stored row: err=%v reopens=%d, want ErrReviewedSubstitution with no reopen",
+				err, producer.reopens-before)
+		}
+	})
+}
+
+// prePlacementEnv is the reviewed command environment the pinned base names: an executable path and its variable.
+var prePlacementEnv = []string{"/usr/bin/env", "PROJECT_RECIPE_ENV=reviewed"}
+
+// prePlacementOccurrence is the live occurrence the producer rebuilds for a reserved proof before placement. No exchange
+// directory exists yet, so it names the stable recipe and the approved argv, and carries no concrete envelope.
+func prePlacementOccurrence(x *occurrenceFixture, requestID, captureID, recipe string) FleetInvocation {
+	return FleetInvocation{
+		Kind: grants.KindCapture, ID: captureID, Epic: x.run.Epic, Host: x.origin.Authority.Name,
+		Repository: x.repo, Workspace: x.repo, Revision: x.candidate, Argv: x.argv, Launch: x.argv,
+		Limit: time.Minute, Arrived: x.run.Created, Material: FleetMaterial{Files: []string{"report"}},
+		proofRequest: requestID, proofWrapped: true, proofRecipe: recipe, proofMetadata: true,
+	}
+}
+
+// prePlacementSelector is the selector the candidate observes of occ. Its inputs are resolved from the real occurrence without
+// any reviewed authority, then the occurrence's own identity is observed, as produce observes a direct capture.
+func prePlacementSelector(t *testing.T, x *occurrenceFixture, occ FleetInvocation) ReviewedSelector {
+	t.Helper()
+	source, err := x.authority(t.Context(), t, nil).Resolve(t.Context(), x.invocation(nil))
+	if err != nil {
+		t.Fatalf("ordinary resolution: %v", err)
+	}
+	observed, err := reviewedObserved(occ, source.Inputs, x.run.Created)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := observed.Identity
+	id.Work, id.Generation = "preplacement-work", 1
+	id.Manifest = signalIdentity("manifest", "requested-declaration", "actual-declaration")
+	id.Reviewed = x.reviewed
+	return ReviewedSelector{Identity: id, Launch: observed.Launch}
+}
+
+// verifyPrePlacement verifies the stored selector the way publication does: with the request's history and no owner. The
+// producer reopens the reserved selector, and its live occurrence is occ.
+func verifyPrePlacement(
+	ctx context.Context,
+	t *testing.T,
+	x *occurrenceFixture,
+	reserved, stored ReviewedSelector,
+	occ FleetInvocation,
+	req *fleetv1.FleetRequest,
+) (FleetProvenance, error) {
+	t.Helper()
+	producer := &occurrenceProducer{expected: reserved, source: x.reviewed}
+	ports := producer.ports()
+	reopen := ports.Reopen
+	ports.Reopen = func(ctx context.Context, s ReviewedSelector) (ReviewedReservation, error) {
+		reservation, err := reopen(ctx, s)
+		reservation.occurrence = &occ
+		return reservation, err
+	}
+	work := x.authority(ctx, t, func() ReviewedPorts { return ports })
+	data, err := json.Marshal(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return work.verifyReviewed(ctx, data, fleet.History{Request: req})
+}
+
+// TestFleetR9_ReservedMetadataReachesVerifiedPublication pins publication of a reserved proof before placement. No exchange
+// directory or envelope exists yet, so publication verifies metadata only: the stable recipe, the exact keys and the approved
+// argv of the reopened reservation. It reaches verified publication without launching anything. A recipe whose executable is
+// missing or altered is refused as a substitution, and so is a stored selector that differs from its reservation.
+func TestFleetR9_ReservedMetadataReachesVerifiedPublication(t *testing.T) {
+	x := newOccurrenceFixture(t)
+	ctx := t.Context()
+	const requestID, captureID = "warden-preplacement-request", "preplacement-capture"
+	occurrence := prePlacementOccurrence(x, requestID, captureID, reviewedRecipeLaunch(x.reviewed, prePlacementEnv, x.argv))
+	sel := prePlacementSelector(t, x, occurrence)
+	req := &fleetv1.FleetRequest{
+		RequestId: requestID,
+		Keys: []*fleetv1.FleetWorkKey{{
+			Kind: fleetv1.FleetWorkKind_FLEET_WORK_KIND_CAPTURE, WorkId: captureID, Repository: x.repo,
+		}},
+	}
+
+	t.Run("reserved-metadata-reaches-verified-publication", func(t *testing.T) {
+		prov, err := verifyPrePlacement(ctx, t, x, sel, sel, occurrence, req)
+		if err != nil {
+			t.Fatalf("publication of a reserved proof before placement: err=%v, want verified metadata", err)
+		}
+		if prov.reviewed == nil || !prov.reviewed.authorized() || prov.reviewed.Identity != sel.Identity {
+			t.Fatalf("verified publication carries %+v, want the reopened reservation's selector", prov.reviewed)
+		}
+	})
+
+	t.Run("missing-executable-refused", func(t *testing.T) {
+		missing := sel
+		missing.Launch.Launch = reviewedRecipeLaunch(x.reviewed, nil, x.argv)
+		_, err := verifyPrePlacement(ctx, t, x, missing, missing, occurrence, req)
+		if !errors.Is(err, ErrReviewedSubstitution) {
+			t.Fatalf("reserved recipe with its executable missing: err=%v, want ErrReviewedSubstitution", err)
+		}
+	})
+
+	t.Run("altered-executable-refused", func(t *testing.T) {
+		altered := sel
+		altered.Launch.Launch = reviewedRecipeLaunch(x.reviewed, slices.Concat([]string{"/tmp/evil"}, prePlacementEnv[1:]), x.argv)
+		_, err := verifyPrePlacement(ctx, t, x, altered, altered, occurrence, req)
+		if !errors.Is(err, ErrReviewedSubstitution) {
+			t.Fatalf("reserved recipe with an altered executable: err=%v, want ErrReviewedSubstitution", err)
+		}
+	})
+
+	t.Run("stored-selector-differs-from-reservation-refused", func(t *testing.T) {
+		stored := sel
+		stored.Launch.Launch = reviewedRecipeLaunch(x.reviewed, slices.Concat([]string{"/tmp/evil"}, prePlacementEnv[1:]), x.argv)
+		_, err := verifyPrePlacement(ctx, t, x, sel, stored, occurrence, req)
+		if !errors.Is(err, ErrReviewedSubstitution) {
+			t.Fatalf("stored altered executable against the reserved one: err=%v, want ErrReviewedSubstitution", err)
+		}
+	})
+}

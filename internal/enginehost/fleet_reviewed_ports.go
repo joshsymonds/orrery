@@ -74,6 +74,10 @@ type ReviewedReservation struct {
 	// exchange is the managed projectExchange the reopened check resolved: its recipe request and the proof identity it
 	// preserves. It is private to this process, never serialized, and set only by ReviewedProducer.Reopen.
 	exchange projectExchange
+
+	// occurrence is the live occurrence the producer rebuilt from the reserved check before placement. It is private to this
+	// process, never serialized, and set only by ReviewedProducer.Reopen.
+	occurrence *FleetInvocation
 }
 
 // ReviewedPlacement is the checkpointed placement of one generation.

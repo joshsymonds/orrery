@@ -47,11 +47,16 @@ func (p ReviewedProducer) Reopen(ctx context.Context, sel ReviewedSelector) (Rev
 	if check.spec.exchange == nil {
 		return ReviewedReservation{}, ErrReviewedAuthority
 	}
+	live, _, err := p.occurrence(ctx, check)
+	if err != nil {
+		return ReviewedReservation{}, err
+	}
 	return ReviewedReservation{
-		Selector: observed,
-		Source:   observed.Identity.Reviewed,
-		Outputs:  outputs,
-		exchange: *check.spec.exchange,
+		Selector:   observed,
+		Source:     observed.Identity.Reviewed,
+		Outputs:    outputs,
+		exchange:   *check.spec.exchange,
+		occurrence: &live,
 	}, nil
 }
 

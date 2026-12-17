@@ -121,12 +121,21 @@ func bindReport(rule *fi.Rule, done []gates.Gate, reports map[string]testreport.
 	return nil
 }
 
-func currentProducer(agreement store.FleetAgreement, work fi.Work) bool {
+// currentProducer reports whether the agreement of the producer's change authorizes the work's argv. An ordinary capture
+// needs its argv in the agreement's evidence vectors. A reviewed reporter subcommand is no evidence vector: it is
+// authorized only when the reviewed original approved that exact argv and the released rule carries the reviewed roles.
+func currentProducer(agreement store.FleetAgreement, change string, work fi.Work, reviewed []string) bool {
+	if agreement.Change != change {
+		return false
+	}
 	vectors := agreement.Commands
 	switch work.Request.Keys[0].Kind {
 	case fv.FleetWorkKind_FLEET_WORK_KIND_COMMAND:
 		vectors = agreement.Native
 	case fv.FleetWorkKind_FLEET_WORK_KIND_CAPTURE, fv.FleetWorkKind_FLEET_WORK_KIND_EVIDENCE_RUN:
+		if reviewed != nil && work.Rule.Transfer != nil && work.Rule.Transfer.Reviewed != nil {
+			return slices.Equal(reviewed, work.Binding.Argv)
+		}
 		vectors = agreement.Evidence
 	case fv.FleetWorkKind_FLEET_WORK_KIND_GATE, fv.FleetWorkKind_FLEET_WORK_KIND_REPRODUCTION:
 		// Project Done gates have already been joined to this release selector.
@@ -150,7 +159,7 @@ func (p *productionReaders) occurrenceLimits(
 	if work.Rule.Transfer == nil {
 		return work.Rule.Limits, nil
 	}
-	change, err := enginehost.FleetProducerChange(ctx, p.state.FleetInstallation, original, work.Binding)
+	change, reviewed, err := enginehost.FleetProducerChange(ctx, p.state.FleetInstallation, original, work.Binding)
 	if err != nil {
 		return fi.Limits{}, fmt.Errorf("read original caller: %w", err)
 	}
@@ -168,7 +177,7 @@ func (p *productionReaders) occurrenceLimits(
 	if err != nil {
 		return fi.Limits{}, fmt.Errorf("reopen fleet-disclosure: %w", err)
 	}
-	if err = p.verifySelection(ctx, agreements, origin, tools, work, change, installed); err != nil {
+	if err = p.verifySelection(ctx, agreements, origin, tools, work, change, reviewed, installed); err != nil {
 		return fi.Limits{}, fmt.Errorf(
 			"authorize %s from accepted delivery, project gates, evidence or active native caller: %w",
 			work.Rule.Profile,
@@ -189,6 +198,7 @@ func (p *productionReaders) verifySelection(
 	tools fi.ToolManifest,
 	work fi.Work,
 	change string,
+	reviewed []string,
 	installed fi.Project,
 ) error {
 	var current *verifiedProject
@@ -209,7 +219,7 @@ func (p *productionReaders) verifySelection(
 		} else if !current.merge(project, profiles) {
 			return fi.ErrApprovalStale
 		}
-		if input.Change != change || !currentProducer(input, work) {
+		if !currentProducer(input, change, work, reviewed) {
 			continue
 		}
 		if err := verifySelectedRule(project, installed, input, work); err != nil {

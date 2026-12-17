@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
@@ -16,19 +17,32 @@ import (
 // the selector. It reads the workspace the run prepared and never prepares one, so reopening starts nothing and writes no file.
 // Ordinary resolution cannot supply these inputs: it reads the stored row, which exists only once the check starts.
 func (p ReviewedProducer) observe(ctx context.Context, check *physicalCheck) (ReviewedSelector, error) {
+	inv, in, err := p.occurrence(ctx, check)
+	if err != nil {
+		return ReviewedSelector{}, err
+	}
+	return reviewedObserved(inv, in, check.capture.row.Created)
+}
+
+// occurrence rebuilds the live occurrence of a managed check and the inputs its candidate observes. It is the same occurrence
+// the candidate later reopens through Resolve, and it is built only from the reserved check, never from a caller's data.
+// A reattached check recomputes its envelope, the reporter prefix over the approved argv, from its existing exchange directory,
+// and only when its checkpoint names that directory. Before placement no directory exists and none is made here, so the
+// occurrence is metadata only: its stable recipe and approved argv, with no envelope and never a launch.
+func (p ReviewedProducer) occurrence(ctx context.Context, check *physicalCheck) (FleetInvocation, FleetInputs, error) {
 	row := check.capture.row
 	if row == nil || check.spec.exchange == nil {
-		return ReviewedSelector{}, ErrReviewedAuthority
+		return FleetInvocation{}, FleetInputs{}, ErrReviewedAuthority
 	}
 	scope := check.work.Source.Inputs.Receiver.GetScope()
 	captures := p.Physical.Captures
 	field, err := recordHost(check.spec.AfterRelease, captures.controller)
 	if err != nil {
-		return ReviewedSelector{}, err
+		return FleetInvocation{}, FleetInputs{}, err
 	}
 	_, name, _, err := captures.captureOn(ctx, scope.GetChange(), field)
 	if err != nil {
-		return ReviewedSelector{}, err
+		return FleetInvocation{}, FleetInputs{}, err
 	}
 	trusted := &workAuthority{
 		FleetInstallation: FleetInstallation{Hosts: captures.hosts, Controller: captures.controller},
@@ -36,15 +50,15 @@ func (p ReviewedProducer) observe(ctx context.Context, check *physicalCheck) (Re
 	}
 	origin, host, err := trusted.origin(ctx, name, row.Repository)
 	if err != nil {
-		return ReviewedSelector{}, err
+		return FleetInvocation{}, FleetInputs{}, err
 	}
 	if !origin.Authority.OriginPC {
-		return ReviewedSelector{}, ErrFleetRoute
+		return FleetInvocation{}, FleetInputs{}, ErrFleetRoute
 	}
 	// The recipe is read before any placement, from the pinned base alone, so the producer and the check name one identity.
 	recipe, err := check.spec.exchange.recipeLaunch(ctx, check.capture.host)
 	if err != nil {
-		return ReviewedSelector{}, err
+		return FleetInvocation{}, FleetInputs{}, err
 	}
 	inv := FleetInvocation{
 		Kind:         grants.KindCapture,
@@ -64,13 +78,33 @@ func (p ReviewedProducer) observe(ctx context.Context, check *physicalCheck) (Re
 		proofWrapped: true,
 		proofRecipe:  recipe,
 	}
+	switch {
+	case len(check.spec.Prefix) > 0:
+		// In-process: the run's own projectPrefix derived this envelope just now, exactly as invocation derives it for the gate.
+		inv.proofLaunch = slices.Concat(check.spec.Prefix, inv.Argv)
+		inv.Launch = inv.proofLaunch
+	case check.exchangeDir != "":
+		// Reattach: the checkpoint must name the exchange directory, and the envelope is recomputed from that directory exactly as
+		// the placed check derives it. Nothing is written here.
+		if check.saved.Initial == nil || check.saved.ExchangeDir != check.exchangeDir {
+			return FleetInvocation{}, FleetInputs{}, ErrReviewedAuthority
+		}
+		prefix, err := check.spec.exchange.reporterPrefix(ctx, check.capture.host, check.exchangeDir)
+		if err != nil {
+			return FleetInvocation{}, FleetInputs{}, err
+		}
+		inv.proofLaunch = slices.Concat(prefix, inv.Argv)
+		inv.Launch = inv.proofLaunch
+	default:
+		// Before placement no exchange directory exists and none is made. The reservation is metadata only.
+		inv.proofMetadata = true
+	}
 	in := origin.inputs(row.Repository, row.Commit, fleet.Checkout{Host: name, Directory: check.dir})
 	var out FleetProvenance
-	err = resolveMaterial(ctx, host, origin, &in, &out, inv)
-	if err != nil {
-		return ReviewedSelector{}, err
+	if err = resolveMaterial(ctx, host, origin, &in, &out, inv); err != nil {
+		return FleetInvocation{}, FleetInputs{}, err
 	}
-	return reviewedObserved(inv, in, row.Created)
+	return inv, in, nil
 }
 
 // reviewedWorkManifestDigest digests the ledger's execution identity with the actual manifest it resolved. Both are proof-only facts.

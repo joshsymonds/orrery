@@ -788,8 +788,10 @@ func (w *workAuthority) stepGate(ctx context.Context, inv FleetInvocation) error
 func (w *workAuthority) capture(ctx context.Context, inv FleetInvocation, out *FleetProvenance) error {
 	epic, err := w.Store.Epic(ctx, inv.Epic)
 	physical := inv.Step == "" && inv.reviewed != nil && inv.proofRequest != ""
-	// A wrapped reviewed proof launches exactly its trusted envelope; every other capture launches exactly its argv.
-	if err != nil || epic.Repository != inv.Repository || !reviewedCaptureLaunched(inv) {
+	// A wrapped reviewed proof launches exactly its trusted envelope; every other capture launches exactly its argv. The one
+	// exception is a reserved proof verified before placement, which is metadata only and is never launched.
+	launched := reviewedCaptureLaunched(inv) || reviewedMetadataVerified(inv)
+	if err != nil || epic.Repository != inv.Repository || !launched {
 		return fleet.ErrStaleRuling
 	}
 	if inv.Step == "" {
@@ -1139,22 +1141,64 @@ func FleetProjectFile(ctx context.Context, host hostexec.Host, repo, commit stri
 	return []byte(data), err
 }
 
+// reviewedProducerChange joins a reviewed original to the change of its reserved work. The selector names the work and its
+// generation, and the live reservation the ledger holds for them names the change and repository the capture runs under. A
+// reservation that no longer names that work, or whose change is not the binding's repository, is refused. The selector's
+// approved argv is returned only when it is the binding's own argv, so the occurrence and the attributed change agree.
+func reviewedProducerChange(
+	ctx context.Context,
+	install FleetInstallation,
+	data []byte,
+	b fleet.Binding,
+) (string, []string, error) {
+	var sel ReviewedSelector
+	if err := json.Unmarshal(data, &sel); err != nil || !sel.Identity.complete() || install.Store == nil {
+		return "", nil, fleet.ErrStaleRuling
+	}
+	physical := &ProofPhysical{Store: &proofChecks{ProofRunStore: &store.ProofRunStore{Ledger: install.Store}}}
+	held, err := reviewedStageOf(ctx, install.Store, physical, sel.Identity)
+	if err != nil {
+		return "", nil, fleet.ErrStaleRuling
+	}
+	scope := held.work.Source.Inputs.Receiver.GetScope()
+	if held.work.WardenRequest != sel.Identity.Request || scope.GetChange() == "" ||
+		scope.GetRepository() != b.Selection.Repository || !slices.Equal(sel.Launch.Argv, b.Argv) {
+		return "", nil, fleet.ErrStaleRuling
+	}
+	epic, err := install.Store.Epic(ctx, scope.GetChange())
+	if err != nil || epic.Repository != b.Selection.Repository {
+		return "", nil, fleet.ErrStaleRuling
+	}
+	return scope.GetChange(), sel.Launch.Argv, nil
+}
+
 // FleetProducerChange joins the protected invocation to its actual checkout
 // and caller. VerifyFleetOriginal separately reopens the current producer.
-func FleetProducerChange(ctx context.Context, install FleetInstallation, data []byte, b fleet.Binding) (string, error) {
+// For a reviewed original it also returns the argv its reservation approved,
+// which is the reviewed subcommand's argv and not an evidence vector. An
+// ordinary original returns a nil argv.
+func FleetProducerChange(
+	ctx context.Context,
+	install FleetInstallation,
+	data []byte,
+	b fleet.Binding,
+) (string, []string, error) {
+	if isReviewedOriginal(data) {
+		return reviewedProducerChange(ctx, install, data, b)
+	}
 	var saved originalInvocation
 	if json.Unmarshal(data, &saved) != nil || saved.Repository != b.Selection.Repository ||
 		saved.Host != b.Checkout.Host || saved.Workspace != b.Checkout.Directory ||
 		saved.StepBase != b.Checkout.StepBase || !slices.Equal(saved.Files, b.Files) ||
 		saved.Revision != "" && saved.Revision != b.Selection.CodeCommit {
-		return "", fleet.ErrStaleRuling
+		return "", nil, fleet.ErrStaleRuling
 	}
 	if saved.Kind == grants.KindCommand {
 		caller, err := install.Store.Step(ctx, saved.Step)
 		if err != nil {
-			return "", fmt.Errorf("verify native caller: %w", err)
+			return "", nil, fmt.Errorf("verify native caller: %w", err)
 		}
-		return caller.Epic, nil
+		return caller.Epic, nil, nil
 	}
-	return saved.Epic, nil
+	return saved.Epic, nil, nil
 }

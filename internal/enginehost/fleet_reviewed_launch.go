@@ -25,6 +25,15 @@ func reviewedCaptureLaunched(inv FleetInvocation) bool {
 	return slices.Equal(inv.Launch, inv.Argv)
 }
 
+// reviewedMetadataVerified reports whether a reserved proof may be verified at publication without a concrete envelope. Only the
+// producer sets proofMetadata, and only for a reservation before placement, when no exchange directory exists. Such an occurrence
+// names its stable recipe and approved argv and carries no envelope, so publication verifies its metadata and never launches it.
+// An actual capture never has this flag, so it still requires the exact envelope.
+func reviewedMetadataVerified(inv FleetInvocation) bool {
+	return inv.proofMetadata && inv.proofWrapped && inv.proofRecipe != "" && len(inv.proofLaunch) == 0 &&
+		slices.Equal(inv.Launch, inv.Argv)
+}
+
 // reviewedRecipeLaunch is the stable identity of the recipe a reviewed proof is approved under: the pinned base, the reviewed
 // environment read at that base, and the approved argv. Each list is length-prefixed, so no word can move between them. The
 // identity names no exchange directory. A check creates that directory only at placement, so the identity is one value before
@@ -59,5 +68,11 @@ func reviewedLaunchIdentity(inv FleetInvocation) (string, error) {
 		}
 		return inv.proofRecipe, nil
 	}
-	return signalIdentity(append([]string{"launch"}, inv.Launch...)...), nil
+	return bareLaunchIdentity(inv.Launch), nil
+}
+
+// bareLaunchIdentity is the launch identity of a capture that runs its argv exactly. A selector whose launch is this value is bare,
+// so only its stored row can rebuild it; any other launch identity is a wrapped recipe the producer must reopen.
+func bareLaunchIdentity(argv []string) string {
+	return signalIdentity(append([]string{"launch"}, argv...)...)
 }

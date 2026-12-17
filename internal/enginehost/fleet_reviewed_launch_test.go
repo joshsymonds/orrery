@@ -204,3 +204,42 @@ func TestFleetR9_SubstitutedRecipeIsRefused(t *testing.T) {
 		t.Fatalf("the reserved recipe refused itself: %v", err)
 	}
 }
+
+// TestFleetR9_PreplacementMetadataIsNotAnExecutableLaunch pins when a reserved proof may be verified without its envelope. Only the
+// producer's reservation before placement is metadata: it names the stable recipe and the approved argv, carries no envelope and is
+// never launched. An actual capture with no envelope, a placed envelope, or a recipe-less occurrence is not metadata.
+func TestFleetR9_PreplacementMetadataIsNotAnExecutableLaunch(t *testing.T) {
+	const dir = "/state/orrery/proof-run-7"
+	const base = "1111111111111111111111111111111111111111"
+	argv := []string{"go", "run", "./scripts/proofproject", "run", "go-whole"}
+	env := []string{"/usr/bin/env", "PROJECT_RECIPE_ENV=reviewed"}
+	recipe := reviewedRecipeLaunch(base, env, argv)
+	envelope := slices.Concat(recipePrefix(dir), env, argv)
+
+	cases := []struct {
+		name string
+		inv  FleetInvocation
+		want bool
+	}{
+		{"reserved metadata before placement", FleetInvocation{
+			Argv: argv, Launch: argv, proofWrapped: true, proofRecipe: recipe, proofMetadata: true,
+		}, true},
+		{"reserved metadata with no recipe", FleetInvocation{
+			Argv: argv, Launch: argv, proofWrapped: true, proofMetadata: true,
+		}, false},
+		{"reserved metadata carrying an envelope", FleetInvocation{
+			Argv: argv, Launch: envelope, proofWrapped: true, proofRecipe: recipe, proofLaunch: envelope, proofMetadata: true,
+		}, false},
+		{"reserved metadata that is not wrapped", FleetInvocation{
+			Argv: argv, Launch: argv, proofRecipe: recipe, proofMetadata: true,
+		}, false},
+		{"actual capture with no envelope and no metadata", FleetInvocation{
+			Argv: argv, Launch: argv, proofWrapped: true, proofRecipe: recipe,
+		}, false},
+	}
+	for _, tc := range cases {
+		if got := reviewedMetadataVerified(tc.inv); got != tc.want {
+			t.Errorf("%s: reviewedMetadataVerified = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

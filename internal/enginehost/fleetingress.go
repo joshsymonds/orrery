@@ -76,6 +76,9 @@ type FleetInvocation struct {
 	proofWrapped bool
 	proofLaunch  []string
 	proofRecipe  string
+	// proofMetadata is set only by the producer's reservation of a reserved proof before placement, when no exchange directory
+	// exists. Such an occurrence is verified at publication as metadata and is never launched. No caller can set it.
+	proofMetadata bool
 }
 
 // FleetProvenance is trusted installation data, not supplied by an RPC. For

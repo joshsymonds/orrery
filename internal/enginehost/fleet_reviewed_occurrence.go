@@ -132,6 +132,9 @@ func (w *workAuthority) reviewedInvocation(
 	if len(keys) == 0 {
 		return FleetInvocation{}, ErrReviewedSubstitution
 	}
+	if !reviewedBareLaunch(sel.Launch) {
+		return w.reviewedLive(ctx, sel, keys)
+	}
 	switch keys[0].GetKind() {
 	case fleetv1.FleetWorkKind_FLEET_WORK_KIND_EVIDENCE_RUN:
 		if len(keys) != 1 {
@@ -159,6 +162,38 @@ func reviewedBriefKeys(row store.Capture, keys []*fleetv1.FleetWorkKey) bool {
 		}
 	}
 	return true
+}
+
+// reviewedBareLaunch reports whether the selector's launch is the bare launch of its argv. Only a bare launch can be rebuilt from
+// the stored row. A wrapped launch names a recipe the producer holds, and the row may not be stored before placement.
+func reviewedBareLaunch(launch ReviewedLaunch) bool {
+	return launch.Launch == bareLaunchIdentity(launch.Argv)
+}
+
+// reviewedLive rebuilds a wrapped reviewed occurrence from the producer's live reservation, not from the stored row. The reservation
+// is the authority the producer reopened under the reserved check, so a physical occurrence is admitted before its capture row
+// exists. The keys must name exactly the occurrence's CAPTURE key and one EVIDENCE_RUN key per brief, in order. Resolve then
+// compares every observed field with the reopened reservation before any placement.
+func (w *workAuthority) reviewedLive(
+	ctx context.Context,
+	sel ReviewedSelector,
+	keys []*fleetv1.FleetWorkKey,
+) (FleetInvocation, error) {
+	opened, err := w.reviewedPorts().Open(ctx, sel)
+	if err != nil {
+		return FleetInvocation{}, err
+	}
+	if opened.reservation == nil || opened.reservation.occurrence == nil {
+		return FleetInvocation{}, ErrReviewedAuthority
+	}
+	inv := *opened.reservation.occurrence
+	head := keys[0]
+	named := store.Capture{ID: inv.ID, Repository: inv.Repository, Briefs: inv.Briefs}
+	if head.GetKind() != fleetv1.FleetWorkKind_FLEET_WORK_KIND_CAPTURE || head.GetWorkId() != inv.ID ||
+		head.GetRepository() != inv.Repository || !reviewedBriefKeys(named, keys) {
+		return FleetInvocation{}, ErrReviewedSubstitution
+	}
+	return inv, nil
 }
 
 // reviewedCapture rebuilds the associated capture the CAPTURE key names. The row must be the selector's capture, its briefs
@@ -297,6 +332,11 @@ func (w *workAuthority) verifyReviewed(
 	if active {
 		if fenceErr := reviewedFence(history, owner); fenceErr != nil {
 			return FleetProvenance{}, fenceErr
+		}
+		// A granted placement has a checkpoint and its exchange directory. A reservation with neither is metadata only, so an
+		// owner over it names a placement that was never checkpointed.
+		if reviewedMetadataVerified(inv) {
+			return FleetProvenance{}, ErrReviewedAuthority
 		}
 		inv.GrantID = owner.GrantID
 	}
