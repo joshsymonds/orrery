@@ -326,7 +326,7 @@ func TestEmptySelectionViewIsExcludable(t *testing.T) {
 		Scope: &v1.ProofRecord_Scope{Repository: "example-repository", Base: commit, Candidate: commit},
 		Phase: "check",
 	}
-	if !proof.ExcludesReader(view, consumer, member) {
+	if !(proof.Activation{}).ExcludesReader(view, consumer, member) {
 		t.Fatalf("engine view refused by the proof's exclusion rule: %v", view.SelectionBases)
 	}
 }

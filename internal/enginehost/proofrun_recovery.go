@@ -140,7 +140,7 @@ func (driver *runDriver) unstartableOwner() (proof.Ownership, bool) {
 	}
 	member := owner.Members[0]
 	if !slices.Equal(work.Source.Execution.GetMembers(), []string{member}) ||
-		!proof.ExcludesReader(work.Source.Inputs.Actual, owner.Receiver, member) {
+		!driver.auth.Access.Stage.Activation.ExcludesReader(work.Source.Inputs.Actual, owner.Receiver, member) {
 		return proof.Ownership{}, false
 	}
 	return owner, true

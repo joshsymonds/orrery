@@ -77,10 +77,11 @@ func (project *ProjectRecipes) exchange(in proof.InputRequest) (projectExchange,
 	var exchange projectExchange
 	scope := in.Receiver.GetScope()
 	manifest := in.Requested
+	base := project.Stage.Activation.SelectionBase(scope)
 	if project.Hosts == nil || scope.GetRepository() != project.Pin.Repository ||
 		scope.GetCandidate() == "" ||
 		scope.Base == "" ||
-		manifest.GetCoverage().GetBasis() != scope.Base ||
+		base == "" || manifest.GetCoverage().GetBasis() != base ||
 		manifest.GetDeclarationSha256() != project.Pin.SHA256 {
 		return exchange, proof.ErrForbidden
 	}
@@ -98,7 +99,7 @@ func (project *ProjectRecipes) exchange(in proof.InputRequest) (projectExchange,
 			Version:           proof.Version,
 			Pin:               project.Pin,
 			DeclarationSHA256: project.Pin.SHA256,
-			Base:              scope.Base,
+			Base:              base,
 			Candidate:         scope.Candidate,
 			Phase:             manifest.Coverage.Kind,
 			Manifest:          manifest,

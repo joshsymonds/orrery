@@ -1031,7 +1031,11 @@ func readerExcluded(auth proof.RunAuthority, in StageInventory, member StageMemb
 		!ob.Always && !ob.Fresh && !ob.AfterRelease && !slices.Contains(in.Floor.Captures, id) &&
 		!slices.Contains(in.Floor.Unresolved, id) && !slices.Contains(in.Floor.Independent, id) &&
 		slices.Equal(inputs.Unknowns, inputs.Actual.GetCoverage().GetGaps()) &&
-		proof.ExcludesReader(inputs.Actual, inputs.Receiver, member.Expectation.GetExpectation().Member)
+		auth.Access.Stage.Activation.ExcludesReader(
+			inputs.Actual,
+			inputs.Receiver,
+			member.Expectation.GetExpectation().Member,
+		)
 }
 
 // RunBinding derives the complete receiving inventory from the immutable declaration.
@@ -1117,6 +1121,16 @@ func (d ProofStageDriver) RunBinding(
 	return errors.Join(pending...)
 }
 
+func stageInventoryID(key proof.StageKey, obligation, base, agreement string) string {
+	id := key.Key() + "/" + obligation
+	if base != agreement {
+		// The key already binds both commits. Keep a corrected inventory
+		// distinct from immutable records selected against the agreement.
+		id += "/execution-base"
+	}
+	return id
+}
+
 func (d ProofStageDriver) prepareMember(
 	ctx context.Context, discovery proof.StageDiscovery,
 	driver *runDriver,
@@ -1134,7 +1148,8 @@ func (d ProofStageDriver) prepareMember(
 	}
 	recipe, witness := pin.Effective.Recipes[idx], ob.Witnesses[0]
 	key := driver.auth.Access.Stage
-	id := key.Key() + "/" + ob.ID
+	base := key.Activation.SelectionBase(scope)
+	id := stageInventoryID(key, ob.ID, base, scope.Base)
 	consumer := &v1.ProofRecord_Consumer{
 		Scope:       scope,
 		ConsumerId:  id,
@@ -1158,7 +1173,7 @@ func (d ProofStageDriver) prepareMember(
 			Recipe:            recipe.ID,
 			Argv:              recipe.Argv,
 			Directory:         recipe.Directory,
-			Coverage:          &v1.ProofRecord_Coverage{Basis: scope.Base, Kind: phase},
+			Coverage:          &v1.ProofRecord_Coverage{Basis: base, Kind: phase},
 		},
 	}
 	in, err := discovery.DiscoverStage(ctx, driver.auth, key, req)

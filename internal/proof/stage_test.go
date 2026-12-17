@@ -253,6 +253,22 @@ func TestReviewedReaderExclusion(t *testing.T) {
 		}
 	}
 	check(true)
+	moved, err := FreezeActivation(ActivationSpec{
+		Actor: "session", Authority: "pin", Change: "change", Repository: "repo", Candidate: "tip",
+		AgreementBase: "base", ExecutionBase: "advanced", Node: "release", DeclarationDigest: m.DeclarationSha256,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Key.Activation = moved
+	check(false)
+	m.Coverage.Basis = "advanced"
+	check(false)
+	m.SelectionBases[0] = input("base", "advanced")
+	check(true)
+	c.Scope.Base = "advanced"
+	check(false)
+	c.Scope.Base = "base"
 	scope.Always = true
 	check(false)
 	scope.Always = false

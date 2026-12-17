@@ -234,15 +234,39 @@ type ReaderExclusion struct {
 	Member                      string
 }
 
+// SelectionBase separates the reviewed agreement from the checkout used for
+// changed-path discovery. Unstaged reads have only the scope's comparison base.
+func (a Activation) SelectionBase(scope *v1.ProofRecord_Scope) string {
+	if a.encoded == "" {
+		return scope.GetBase()
+	}
+	var spec ActivationSpec
+	if json.Unmarshal([]byte(a.encoded), &spec) != nil {
+		return ""
+	}
+	if spec.ExecutionBase == "" {
+		return scope.GetBase()
+	}
+	if scope == nil || !spec.matchesScope(scope) {
+		return ""
+	}
+	return spec.ExecutionBase
+}
+
 // ExcludesReader checks the sealed project inventory, including the case
 // where discovery ruled out every member and there is no execution coverage.
-func ExcludesReader(manifest *v1.ProofRecord_Manifest, consumer *v1.ProofRecord_Consumer, member string) bool {
+func (a Activation) ExcludesReader(
+	manifest *v1.ProofRecord_Manifest,
+	consumer *v1.ProofRecord_Consumer,
+	member string,
+) bool {
+	base := a.SelectionBase(consumer.GetScope())
 	digest, err := ManifestDigest(manifest)
 	if err != nil || digest != manifest.Digest || member == "" || consumer.GetScope().GetRepository() == "" ||
 		consumer.Requirement != "" ||
 		consumer.Phase == "" ||
 		manifest.GetCoverage().GetKind() != consumer.Phase ||
-		manifest.Coverage.Basis != consumer.Scope.Base ||
+		base == "" || manifest.Coverage.Basis != base ||
 		slices.Contains(manifest.Coverage.Members, member) ||
 		manifest.Tree == "" {
 		return false
@@ -252,9 +276,9 @@ func ExcludesReader(manifest *v1.ProofRecord_Manifest, consumer *v1.ProofRecord_
 		(len(manifest.Coverage.Members) != 0 || !slices.Equal(gaps, []string{"incomplete tree or coverage"})) {
 		return false
 	}
-	return excludesCandidate(manifest, consumer, member)
+	return excludesCandidate(manifest, consumer, member, base)
 }
-func excludesCandidate(m *v1.ProofRecord_Manifest, consumer *v1.ProofRecord_Consumer, member string) bool {
+func excludesCandidate(m *v1.ProofRecord_Manifest, consumer *v1.ProofRecord_Consumer, member, base string) bool {
 	identities := map[string]string{}
 	for _, in := range m.SelectionBases {
 		if in.Sha256 != fmt.Sprintf("%x", sha256.Sum256([]byte(in.Identity))) ||
@@ -263,7 +287,7 @@ func excludesCandidate(m *v1.ProofRecord_Manifest, consumer *v1.ProofRecord_Cons
 		}
 		identities[in.Name] = in.Identity
 	}
-	return identities["base"] == consumer.Scope.Base && consumer.Scope.Base != "" && consumer.Scope.Candidate != "" &&
+	return identities["base"] == base && consumer.Scope.Base != "" && consumer.Scope.Candidate != "" &&
 		identities["HEAD"] == consumer.Scope.Candidate && identities["candidate"] == consumer.Scope.Candidate && identities[member] == "not applicable"
 }
 
@@ -312,7 +336,8 @@ func (p StageProgress) exclusionLinks(exclusion *ReaderExclusion) bool {
 	req, dec, manifest := exclusion.Request.GetRequest(), exclusion.Decision.GetDecision(), exclusion.Manifest.GetManifest()
 	consumer := req.GetReceiver()
 	choices := dec.GetSelection().GetDispositions()
-	if !ExcludesReader(manifest, consumer, exclusion.Member) || len(choices) != 1 || !exclusion.clean() {
+	if !p.Key.Activation.ExcludesReader(manifest, consumer, exclusion.Member) || len(choices) != 1 ||
+		!exclusion.clean() {
 		return false
 	}
 	if !spec.matchesScope(consumer.Scope) ||

@@ -279,7 +279,11 @@ func TestRecoveredExclusionDecisionPassesStoreValidation(t *testing.T) {
 		t.Fatalf("exclusion linked to %q and %q", progress.RequestID, progress.DecisionID)
 	}
 	ex := progress.Exclusion
-	if !proof.ExcludesReader(ex.Manifest.GetManifest(), ex.Request.GetRequest().GetReceiver(), ex.Member) {
+	if !progress.Key.Activation.ExcludesReader(
+		ex.Manifest.GetManifest(),
+		ex.Request.GetRequest().GetReceiver(),
+		ex.Member,
+	) {
 		t.Fatal("inspected exclusion does not exclude the reader")
 	}
 	if !progress.AllowsExclusion(s.obligationScope(t), s.binding.Scope) {
