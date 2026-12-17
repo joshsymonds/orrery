@@ -2983,6 +2983,7 @@ type ProofRecord_Observation struct {
 	Cost          *ProofRecord_Cost      `protobuf:"bytes,8,opt,name=cost,proto3" json:"cost,omitempty"`
 	Digest        string                 `protobuf:"bytes,9,opt,name=digest,proto3" json:"digest,omitempty"`
 	Truncated     bool                   `protobuf:"varint,10,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	TimedOut      *bool                  `protobuf:"varint,11,opt,name=timed_out,json=timedOut,proto3,oneof" json:"timed_out,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3083,6 +3084,13 @@ func (x *ProofRecord_Observation) GetDigest() string {
 func (x *ProofRecord_Observation) GetTruncated() bool {
 	if x != nil {
 		return x.Truncated
+	}
+	return false
+}
+
+func (x *ProofRecord_Observation) GetTimedOut() bool {
+	if x != nil && x.TimedOut != nil {
+		return *x.TimedOut
 	}
 	return false
 }
@@ -3797,8 +3805,10 @@ type ProofRecord_Disposition struct {
 	State         ProofRecord_Outcome    `protobuf:"varint,4,opt,name=state,proto3,enum=orrery.v1.ProofRecord_Outcome" json:"state,omitempty"`
 	Uncertainties []string               `protobuf:"bytes,5,rep,name=uncertainties,proto3" json:"uncertainties,omitempty"`
 	Coverage      *ProofRecord_Coverage  `protobuf:"bytes,6,opt,name=coverage,proto3" json:"coverage,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Absence preserves legacy isolation for uncertain selections.
+	SeparateSample *bool `protobuf:"varint,7,opt,name=separate_sample,json=separateSample,proto3,oneof" json:"separate_sample,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ProofRecord_Disposition) Reset() {
@@ -3871,6 +3881,13 @@ func (x *ProofRecord_Disposition) GetCoverage() *ProofRecord_Coverage {
 		return x.Coverage
 	}
 	return nil
+}
+
+func (x *ProofRecord_Disposition) GetSeparateSample() bool {
+	if x != nil && x.SeparateSample != nil {
+		return *x.SeparateSample
+	}
+	return false
 }
 
 type ProofRecord_SelectionDecision struct {
@@ -4760,7 +4777,7 @@ const file_orrery_v1_proofs_proto_rawDesc = "" +
 	"\trecord_id\x18\x01 \x01(\tR\brecordId\x12>\n" +
 	"\vdifferences\x18\x02 \x03(\v2\x1c.orrery.v1.ProofRecord.InputR\vdifferences\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reasonB\v\n" +
-	"\t_artifact\"\xd9O\n" +
+	"\t_artifact\"\xcbP\n" +
 	"\vProofRecord\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x122\n" +
@@ -4932,7 +4949,7 @@ const file_orrery_v1_proofs_proto_rawDesc = "" +
 	"\x05state\x18\x02 \x01(\x0e2\x1e.orrery.v1.ProofRecord.OutcomeR\x05state\x12\x18\n" +
 	"\awitness\x18\x03 \x01(\tR\awitness\x127\n" +
 	"\aoutputs\x18\x04 \x03(\v2\x1d.orrery.v1.ProofRecord.OutputR\aoutputs\x12\x16\n" +
-	"\x06reason\x18\x05 \x01(\tR\x06reason\x1a\xd1\x03\n" +
+	"\x06reason\x18\x05 \x01(\tR\x06reason\x1a\x81\x04\n" +
 	"\vObservation\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x1f\n" +
@@ -4946,9 +4963,12 @@ const file_orrery_v1_proofs_proto_rawDesc = "" +
 	"\x04cost\x18\b \x01(\v2\x1b.orrery.v1.ProofRecord.CostR\x04cost\x12\x16\n" +
 	"\x06digest\x18\t \x01(\tR\x06digest\x12\x1c\n" +
 	"\ttruncated\x18\n" +
-	" \x01(\bR\ttruncatedB\f\n" +
+	" \x01(\bR\ttruncated\x12 \n" +
+	"\ttimed_out\x18\v \x01(\bH\x01R\btimedOut\x88\x01\x01B\f\n" +
 	"\n" +
-	"_exit_code\x1a\x8d\x01\n" +
+	"_exit_codeB\f\n" +
+	"\n" +
+	"_timed_out\x1a\x8d\x01\n" +
 	"\x04Link\x12\x17\n" +
 	"\afrom_id\x18\x01 \x01(\tR\x06fromId\x12\x13\n" +
 	"\x05to_id\x18\x02 \x01(\tR\x04toId\x12\x1a\n" +
@@ -5002,14 +5022,16 @@ const file_orrery_v1_proofs_proto_rawDesc = "" +
 	"\texecution\x18\x04 \x01(\v2(.orrery.v1.ProofRecord.ExecutionDecisionH\x00R\texecution\x12E\n" +
 	"\brecovery\x18\x05 \x01(\v2'.orrery.v1.ProofRecord.RecoveryDecisionH\x00R\brecovery\x129\n" +
 	"\x06review\x18\x06 \x01(\v2\x1f.orrery.v1.ProofRecord.VerdictsH\x00R\x06reviewB\v\n" +
-	"\toperation\x1a\xfb\x01\n" +
+	"\toperation\x1a\xbd\x02\n" +
 	"\vDisposition\x12#\n" +
 	"\robligation_id\x18\x01 \x01(\tR\fobligationId\x12\x16\n" +
 	"\x06action\x18\x02 \x01(\tR\x06action\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\x124\n" +
 	"\x05state\x18\x04 \x01(\x0e2\x1e.orrery.v1.ProofRecord.OutcomeR\x05state\x12$\n" +
 	"\runcertainties\x18\x05 \x03(\tR\runcertainties\x12;\n" +
-	"\bcoverage\x18\x06 \x01(\v2\x1f.orrery.v1.ProofRecord.CoverageR\bcoverage\x1a[\n" +
+	"\bcoverage\x18\x06 \x01(\v2\x1f.orrery.v1.ProofRecord.CoverageR\bcoverage\x12,\n" +
+	"\x0fseparate_sample\x18\a \x01(\bH\x00R\x0eseparateSample\x88\x01\x01B\x12\n" +
+	"\x10_separate_sample\x1a[\n" +
 	"\x11SelectionDecision\x12F\n" +
 	"\fdispositions\x18\x01 \x03(\v2\".orrery.v1.ProofRecord.DispositionR\fdispositions\x1a\xb8\x02\n" +
 	"\x15ApplicabilityDecision\x12%\n" +
@@ -5334,6 +5356,7 @@ func file_orrery_v1_proofs_proto_init() {
 		(*ProofRecord_Decision_Recovery)(nil),
 		(*ProofRecord_Decision_Review)(nil),
 	}
+	file_orrery_v1_proofs_proto_msgTypes[38].OneofWrappers = []any{}
 	file_orrery_v1_proofs_proto_msgTypes[45].OneofWrappers = []any{
 		(*ProofRecord_Result_Selection)(nil),
 		(*ProofRecord_Result_Applicability)(nil),

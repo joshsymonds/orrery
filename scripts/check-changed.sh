@@ -101,7 +101,7 @@ scans='
 ./internal/server ^TestRetireNoGambitRecordsClientsCarryNoRecordFields$ ^(web/src/|android/app/src/(main|test)/kotlin/)
 ./internal/help ^TestReadmeDailyUseMatchesCard$ ^README\.md$
 ./internal/store ^TestReaderPoolRestoreOrderIsStated$ ^docs/architecture\.md$
-./internal/enginehost ^(TestProjectRelease_RepoStepsAllNameKinds|TestProjectMigrations_RepoDeclaresTheStoreMigrations|TestProjectRunner_RepoProjectFileParses|TestProjectReport_RepoDeclaresBothGates)$ ^\.orrery/project\.toml$
+./internal/enginehost ^(TestOrreryReleaseStepsProjectFileAccepted|TestProjectMigrations_RepoDeclaresTheStoreMigrations|TestProjectRunner_RepoProjectFileParses|TestProjectReport_RepoDeclaresBothGates)$ ^\.orrery/project\.toml$
 ./cmd/orreryd ^TestMetrics ^observability/
 ./internal/holder . ^internal/enginehost/testdata/
 ./internal/engine/session . ^internal/engine/capture/testdata/

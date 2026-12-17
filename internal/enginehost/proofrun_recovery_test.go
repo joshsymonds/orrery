@@ -791,3 +791,22 @@ func (p *proofReplay) RecoverableRun(
 	}
 	return proof.RunWork{}, proof.ErrStale
 }
+
+func TestRecoveryHistoryReportsExit(t *testing.T) {
+	t.Parallel()
+	p := newProofReplay()
+	o := p.work.Observations[0].GetObservation()
+	o.ExitCode = nil
+	if got := recoveryHistory(p.work); !strings.Contains(got, "exit=unreported timeout=unreported") {
+		t.Errorf("unknown exit must be explicit: %s", got)
+	}
+	o.ExitCode = new(int32)
+	o.Truncated = true
+	o.TimedOut = proto.Bool(false)
+	if got := recoveryHistory(
+		p.work,
+	); !strings.Contains(got, "exit=0 timeout=false") ||
+		!strings.Contains(got, "truncated=true") {
+		t.Errorf("missing physical outcome: %s", got)
+	}
+}

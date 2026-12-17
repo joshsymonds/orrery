@@ -203,6 +203,13 @@ run_check() {
     fi
 }
 
+mkdir .orrery
+touch .orrery/project.toml
+trace_tests=yes run_check HEAD --preflight
+out_project=$out rc_project=$rc
+rm .orrery/project.toml
+rmdir .orrery
+
 run_check "$c1" --preflight invalid-revision
 rc_invalid=$rc
 trace_tests=yes fail_scan=yes run_check "$c1"
@@ -321,6 +328,11 @@ contains_line() {
     grep -qxF -- "$2" <<<"$1"
 }
 
+if [ "$rc_project" -eq 0 ] && contains "$out_project" "TestOrreryReleaseStepsProjectFileAccepted"; then
+    pass "project changes select the reviewed release-step check"
+else
+    fail "project change misses the release-step check" "$out_project"
+fi
 if [ "$rc_invalid" -eq 0 ]; then
     fail "preflight treated an invalid base as no changes"
 fi

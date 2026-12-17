@@ -355,8 +355,8 @@ func TestSelectionChoicesSchemaHasNoBatchUncertainties(t *testing.T) {
 	if _, ok := parsed.Properties["uncertainties"]; ok || slices.Contains(parsed.Required, "uncertainties") {
 		t.Fatalf("choices schema still asks for batch uncertainties: %s", schema)
 	}
-	rowDoubt := `{"index":1,"action":"run","reason":"r","observation":"","basis":"","uncertainties":["cost unknown"]}`
-	clean := `{"index":2,"action":"reuse","reason":"r","observation":"o","basis":"b","uncertainties":[]}`
+	rowDoubt := `{"index":1,"action":"run","reason":"r","separateSample":false,"observation":"","basis":"","uncertainties":["cost unknown"]}`
+	clean := `{"index":2,"action":"reuse","reason":"r","separateSample":false,"observation":"o","basis":"b","uncertainties":[]}`
 	for _, tc := range []struct {
 		name   string
 		answer string
@@ -364,7 +364,7 @@ func TestSelectionChoicesSchemaHasNoBatchUncertainties(t *testing.T) {
 	}{
 		{"row-specific doubts", `{"status":"done","reason":"inventory","choices":[` + rowDoubt + `,` + clean + `]}`, true},
 		{"batch doubt", `{"status":"done","reason":"inventory","uncertainties":["cost unknown"],"choices":[` + rowDoubt + `,` + clean + `]}`, false},
-		{"row without doubts", `{"status":"done","reason":"inventory","choices":[{"index":1,"action":"run","reason":"r","observation":"","basis":""}]}`, false},
+		{"row without doubts", `{"status":"done","reason":"inventory","choices":[{"index":1,"action":"run","reason":"r","separateSample":false,"observation":"","basis":""}]}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := validateReturn(schema, []byte(tc.answer)); (err == nil) != tc.want {

@@ -388,6 +388,7 @@ func (g *proofGraph) deliveryRunOwner(ctx context.Context, consumer *proofConsum
 }
 
 type physicalProof struct {
+	timeout  sql.NullBool
 	run      EvidenceRun
 	exit     int64
 	captured bool
@@ -600,6 +601,7 @@ func (g *proofGraph) instrument(ctx context.Context, attempt *v1.ProofRecord_Att
 	}
 	physical.cpu, physical.exit, physical.captured = capture.CpuUsec, capture.Exit, capture.State == runEnded &&
 		capture.NotCaptured == ""
+	physical.timeout = sql.NullBool{Valid: physical.captured, Bool: capture.TimedOut != 0}
 	return nil
 }
 

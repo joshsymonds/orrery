@@ -423,3 +423,11 @@ func WitnessIdentity(key StageKey, rows []StageProgress) string {
 	slices.Sort(ids)
 	return fmt.Sprintf("%s/%x", key.Key(), sha256.Sum256([]byte(fmt.Sprintf("%q", ids))))
 }
+
+// ReusableCheck limits completed evidence to ordinary gate observations.
+// A required check still needs its own current applicability and review.
+func ReusableCheck(ob *v1.ProofRecord_Obligation) bool {
+	phase := ob.GetConsumer().GetPhase()
+	return (phase == "check" || phase == "check-changed") && !ob.Fresh && !ob.Always && !ob.AfterRelease &&
+		ob.Claim == ""
+}

@@ -57,10 +57,11 @@ type StageMember struct {
 
 // StageOutcome separates pending execution from receiving verdicts.
 type StageOutcome struct {
-	Choice *v1.ProofRecord_Disposition
-	Review *proof.Record
-	Work   []proof.RunWork
-	Gap    string
+	Choice        *v1.ProofRecord_Disposition
+	applicationID string
+	Review        *proof.Record
+	Work          []proof.RunWork
+	Gap           string
 }
 
 // DecideStage binds a model proposal to the host request and actor.
@@ -118,7 +119,7 @@ func (d ProofStageDriver) Drive(
 	auth.Access.Stage = key
 	out := make([]StageOutcome, len(in.Members))
 	o := &offers{d: d, auth: auth, key: key, in: in, out: out, errs: make([]error, len(out))}
-	flush := func() { o.flush(ctx) }
+	flush := func() { o.flush(ctx, false) }
 	var pending []pendingSelection
 	for i, member := range in.Members {
 		p, err := d.prepareSelection(ctx, auth, key, in, member, &out[i])
@@ -129,11 +130,7 @@ func (d ProofStageDriver) Drive(
 		p.index = i
 		if out[i].Choice != nil {
 			o.errs[i] = d.commitSelection(ctx, key, p, &out[i])
-			if p.saved {
-				o.launch(ctx, []int{i})
-			} else {
-				o.queue(i)
-			}
+			o.queue(i)
 			continue
 		}
 		pending = append(pending, p)
@@ -143,7 +140,7 @@ func (d ProofStageDriver) Drive(
 		o.errs[i] = d.applySelection(ctx, key, in, p, answer, err, &out[i])
 		o.queue(i)
 	})
-	flush()
+	o.flush(ctx, true)
 	o.wg.Wait()
 	return out, errors.Join(o.errs...)
 }
@@ -161,8 +158,7 @@ type offers struct {
 	wg    sync.WaitGroup
 }
 
-// queue holds a run filed in this Drive until the next flush. A run restored from a saved
-// selection keeps its own execution and is launched at once instead.
+// queue holds a run filed in this Drive until compatible siblings in this inventory have been judged.
 func (o *offers) queue(i int) {
 	if o.errs[i] == nil && o.out[i].Choice.GetAction() == string(kinds.ActRun) {
 		o.batch = append(o.batch, i)
@@ -171,11 +167,34 @@ func (o *offers) queue(i int) {
 
 // flush offers the queued runs, grouped by shared execution. Drive calls it before any slow step,
 // so independent runs proceed while their siblings wait on a reuse review or a model.
-func (o *offers) flush(ctx context.Context) {
-	for _, group := range groupRuns(o.auth, o.key, o.in, o.out, o.batch) {
+func (o *offers) flush(ctx context.Context, final bool) {
+	groups := groupRuns(o.auth, o.key, o.in, o.out, o.batch)
+	o.batch = nil
+	for _, group := range groups {
+		if !final && o.awaitingSibling(group) {
+			o.batch = append(o.batch, group...)
+			continue
+		}
+		slices.Sort(group)
 		o.launch(ctx, group)
 	}
-	o.batch = nil
+}
+
+// Wait only for compatible rows already in this inventory. Other recipes can start immediately.
+func (o *offers) awaitingSibling(group []int) bool {
+	i := group[0]
+	if !o.in.clean(o.auth, o.key, o.out, i) || !o.in.batchable(o.key, i) {
+		return false
+	}
+	for j := range o.out {
+		if o.out[j].Choice != nil || o.errs[j] != nil || !o.in.batchable(o.key, j) {
+			continue
+		}
+		if o.in.sharesGate(group, j) && o.in.disjoint(group, j) && o.in.shares(i, j) {
+			return true
+		}
+	}
+	return false
 }
 
 // launch schedules one execution for group, keeping only the members that still run.
@@ -743,6 +762,23 @@ func (d ProofStageDriver) commitSelection(
 			return err
 		}
 	}
+	if out.Choice.Action == selectionReuse && out.applicationID != "" && d.StageService != nil {
+		r := out.Review
+		progress := proof.StageProgress{
+			Key:           key,
+			Obligation:    receiver.Obligation,
+			Disposition:   proof.Settled,
+			Revision:      1,
+			RequestID:     r.RequestId,
+			DecisionID:    r.GetResult().DecisionId,
+			ApplicationID: out.applicationID,
+			VerdictID:     r.Id,
+			Explanation:   r.Reason,
+		}
+		if err := d.CompleteStage(ctx, auth, progress); err != nil {
+			return fmt.Errorf("file reviewed prior: %w", err)
+		}
+	}
 	if p.excluded && out.Choice.Action == string(proof.Inapplicable) {
 		if d.StageService == nil {
 			return proof.ErrUnavailable
@@ -801,6 +837,10 @@ func (d ProofStageDriver) choose(
 		return
 	}
 	choice := choices[0]
+	switch choice.Action {
+	case string(kinds.ActRun), selectionReuse:
+		out.Choice.SeparateSample = choice.SeparateSample
+	}
 	out.Choice.Coverage = proto.CloneOf(choice.Coverage)
 	out.Choice.Uncertainties = slices.Clone(choice.Uncertainties)
 	if choice.Action == string(proof.Inapplicable) && excluded &&
@@ -833,7 +873,7 @@ func (driver *runDriver) tryReuse(
 		if prior.Observation.GetId() != choice.Coverage.Members[0] {
 			continue
 		}
-		review, applyErr := driver.priorReview(ctx, member, prior)
+		review, applyErr := driver.priorReview(ctx, member, prior, out)
 		out.Review = review
 		if applyErr != nil {
 			out.Gap = applyErr.Error()
@@ -859,18 +899,20 @@ func reuseAllowed(
 	choice *v1.ProofRecord_Disposition,
 	fresh bool,
 ) bool {
-	return !fresh && !authority.Fresh && !authority.Independent && !member.Obligation.GetObligation().Fresh &&
-		!independentMember(
-			floor,
-			member,
-		) && len(choice.Uncertainties) == 0 && len(choice.Coverage.GetGaps()) == 0 &&
-		len(choice.Coverage.GetMembers()) == 1 && strings.TrimSpace(choice.Coverage.Basis) != ""
+	if fresh || authority.Fresh || authority.Independent || member.Obligation.GetObligation().Fresh ||
+		independentMember(floor, member) {
+		return false
+	}
+	return !choice.GetSeparateSample() && len(choice.Uncertainties) == 0 && len(choice.Coverage.GetGaps()) == 0 &&
+		len(choice.Coverage.GetMembers()) == 1 &&
+		strings.TrimSpace(choice.Coverage.Basis) != ""
 }
 
 func (driver *runDriver) priorReview(
 	ctx context.Context,
 	member StageMember,
 	prior proof.RecordedObservation,
+	out *StageOutcome,
 ) (*proof.Record, error) {
 	attempt := prior.Attempt.GetAttempt()
 	if len(attempt.GetConsumers()) == 0 || prior.Observation.GetObservation().GetIntegrity() != proofIntact ||
@@ -883,7 +925,13 @@ func (driver *runDriver) priorReview(
 		Obligation:  member.Obligation,
 		Expectation: member.Expectation,
 	}
-	driver.work.Source.Inputs.Receiver = attempt.Consumers[0]
+	idx := slices.IndexFunc(attempt.Consumers, func(c *v1.ProofRecord_Consumer) bool {
+		return c.GetObligation() == owner.Receiver.Obligation && c.GetExpectation() == owner.Receiver.Expectation
+	})
+	if idx < 0 {
+		return nil, proof.ErrInvalid
+	}
+	driver.work.Source.Inputs.Receiver = attempt.Consumers[idx]
 	req, err := driver.applicationRequest(owner, prior.Observation)
 	if err != nil {
 		return nil, err
@@ -907,6 +955,7 @@ func (driver *runDriver) priorReview(
 	if !proto.Equal(result.GetResult().GetReview().GetReceiver(), owner.Receiver) {
 		return nil, proof.ErrIntegrity
 	}
+	out.applicationID = applied.Id
 	return result, driver.checkApplication(ctx, owner, applied.Id)
 }
 
@@ -976,7 +1025,7 @@ func (in StageInventory) authority(
 	choice *v1.ProofRecord_Disposition,
 ) proof.RunAuthority {
 	authority.Independent = authority.Independent || independentMember(in.Floor, member) ||
-		len(choice.Uncertainties) > 0 ||
+		choice.GetSeparateSample() || choice.SeparateSample == nil && len(choice.Uncertainties) > 0 ||
 		len(choice.Coverage.GetGaps()) > 0
 	authority.Fresh = authority.Fresh || authority.Independent || member.Obligation.GetObligation().Fresh ||
 		in.Binding.Scope.Fresh
@@ -1046,6 +1095,22 @@ func readerExcluded(auth proof.RunAuthority, in StageInventory, member StageMemb
 		)
 }
 
+// The daemon resumes attached attempts before driving new selections. A saved
+// selection without an attachment can still be grouped after a restart.
+func (d ProofStageDriver) attachedObligations(ctx context.Context, auth proof.RunAuthority) ([]string, error) {
+	ledger, ok := d.Runs.Ledger.(interface {
+		AttachedStageObligations(context.Context, proof.StageKey, string) ([]string, error)
+	})
+	if !ok {
+		return nil, nil
+	}
+	ids, err := ledger.AttachedStageObligations(ctx, auth.Access.Stage, auth.Isolation)
+	if err != nil {
+		return nil, fmt.Errorf("attached stage obligations: %w", err)
+	}
+	return ids, nil
+}
+
 // RunBinding derives the complete receiving inventory from the immutable declaration.
 func (d ProofStageDriver) RunBinding(
 	ctx context.Context,
@@ -1081,6 +1146,10 @@ func (d ProofStageDriver) RunBinding(
 	if err != nil {
 		return err
 	}
+	attached, err := d.attachedObligations(ctx, auth)
+	if err != nil {
+		return err
+	}
 	inventory := StageInventory{Binding: binding}
 	inventory.Floor.Released = releasedBinding(binding, spec)
 	var pending []error
@@ -1094,7 +1163,7 @@ func (d ProofStageDriver) RunBinding(
 			ob.Scope.Phases,
 			func(v string) bool { return slices.Contains(binding.Scope.Phases, v) },
 		)
-		if phase < 0 || !bindingDue(due, ob.ID) {
+		if phase < 0 || !bindingDue(due, ob.ID) || slices.Contains(attached, ob.ID) {
 			continue
 		}
 		if slices.ContainsFunc(
@@ -1123,6 +1192,9 @@ func (d ProofStageDriver) RunBinding(
 	}
 	d.Runs.LogProofTime(spec.Change, "inventory", key.Key(), started)
 	if len(inventory.Members) > 0 {
+		if err = d.populatePriors(ctx, auth, inventory, rows); err != nil {
+			return fmt.Errorf("stage priors: %w", err)
+		}
 		_, err = d.Drive(ctx, auth, key, inventory)
 		pending = append(pending, err)
 	}
@@ -1275,4 +1347,36 @@ func matchesBinding(key proof.StageKey, spec proof.ActivationSpec, binding proof
 	frozen, err := proof.FreezeActivation(spec)
 	return err == nil && frozen == key.Activation && key.Stage == binding.Stage && key.Gate == binding.Gate &&
 		pin.SHA256 == spec.DeclarationDigest
+}
+
+func (d ProofStageDriver) populatePriors(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	in StageInventory,
+	rows []proof.StageProgress,
+) error {
+	ledger, ok := d.Runs.Ledger.(interface {
+		StagePriors(context.Context, proof.RunAuthority, map[string]proof.ResolvedInputs, []proof.StageProgress) (map[string][]proof.RecordedObservation, error)
+	})
+	if !ok || auth.Independent || auth.Fresh || auth.FreshnessID != "" || in.Binding.Scope.Fresh ||
+		in.Binding.Scope.AfterRelease {
+		return nil
+	}
+	inputs := make(map[string]proof.ResolvedInputs)
+	for _, m := range in.Members {
+		ob := m.Obligation.GetObligation()
+		c := m.Set.Inputs.Receiver
+		if !proof.ReusableCheck(ob) || independentMember(in.Floor, m) || readerExcluded(auth, in, m) {
+			continue
+		}
+		inputs[c.Obligation] = m.Set.Inputs
+	}
+	priors, err := ledger.StagePriors(ctx, auth, inputs, rows)
+	if err != nil {
+		return fmt.Errorf("find prior observations: %w", err)
+	}
+	for i, m := range in.Members {
+		in.Members[i].Prior = priors[m.Set.Inputs.Receiver.Obligation]
+	}
+	return nil
 }

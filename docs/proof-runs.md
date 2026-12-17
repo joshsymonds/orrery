@@ -7,6 +7,27 @@ The adapter starts no workers and grants no credit by itself. The v1 proof ledge
 evidence and decisions. Migration 247 starts with empty ownership tables, even when
 tasks, runs and proofs already exist.
 
+## Sharing reviewed checks
+
+The daemon builds the inventory in ProofStageDriver.RunBinding. The verifier
+chooses a separate sample per row and explains why. A cost caveat alone need
+not split a compatible run. Old decisions with unscoped doubts remain separate.
+Freshness, coverage gaps, unknown inputs and independent measurements still
+prevent grouping. A run waits only for compatible rows already in the inventory.
+On restart the daemon resumes reservations first. Unattached saved decisions
+can join compatible siblings before admission.
+
+For ordinary checks in the same active invocation, the verifier can cite a
+settled sibling's observation. Lookup requires a retired run in the same
+isolation with identical requested and measured manifests. Both stages must
+still be authorized. Each receiver gets a new applicability decision and review
+for its exact witness. A miss leaves the check due. Claims, independent or
+fresh samples, always-run obligations and post-release evidence stay outside
+this lookup. A live reservation remains scoped to its stage.
+
+Recovery shows the observed exit code, timeout and truncation. Older observations
+without exit or timeout measurements display those fields as unreported.
+
 ## Offering independent work
 
 The host supplies RunAuthority from the authenticated Access and current agreement.
