@@ -379,6 +379,9 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	opts.flight = startFlight(ctx, getenv, flightThreshold, logger)
 	defer opts.flight.Stop()
 	opts.inboxStore = inboxStoreReader(ctx, getenv, logger)
+	if opts.inboxStore != nil {
+		defer opts.inboxStore.Close()
+	}
 	// The metrics address is bound before any socket exists, so a refused address fails before the daemon socket does.
 	if err := startMetrics(ctx, &opts, start, logger); err != nil {
 		return report(stdout, stderr, err)
@@ -406,7 +409,7 @@ func inboxStoreReader(ctx context.Context, getenv func(string) string, logger *s
 		logger.ErrorContext(ctx, "host inbox gauge off, serving anyway", "error", err)
 		return nil
 	}
-	return store.NewReader(storePath)
+	return store.NewPooledReader(storePath)
 }
 
 // startFlight starts the flight recorder over the traces directory beside the store, so a phase that takes longer than
@@ -881,12 +884,14 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	router := hub.router
 	// The Fleet service records each host's seen panes on the router and streams the desk's lines. Its Results that
 	// settle a drive's Work go to the hub's owned relay, which the flow sets (see ownedRelay).
+	sends := store.NewPooledReader(storePath)
+	defer sends.Close()
 	opts.fleet, opts.owned, opts.hostFiles = &enginehost.Fleet{
 		Router: router,
 		Reports: fleetReports{
 			reads: hub.reads, viewing: viewing,
 		},
-		Sends:  store.NewReader(storePath),
+		Sends:  sends,
 		Desk:   desk,
 		Logger: logger,
 	}, &hub.owned, &hub.hostFiles
@@ -3181,9 +3186,10 @@ func (h *sessionHost) startLimitQuestions(
 	if err != nil {
 		return fmt.Errorf("limit questions: %w", err)
 	}
+	reader := store.NewPooledReader(storePath)
 	questions := enginehost.NewLimitQuestions(enginehost.LimitQuestionsConfig{
 		Host:     host,
-		Reader:   store.NewReader(storePath),
+		Reader:   reader,
 		Readings: ledger.NewReader(ledger.Path(storePath)),
 		Answers:  st,
 		Route:    router,
@@ -3194,6 +3200,7 @@ func (h *sessionHost) startLimitQuestions(
 	questionsCtx, h.stopQuestions = context.WithCancel(ctx)
 	go func() {
 		defer close(h.questionsDone)
+		defer reader.Close()
 		questions.Run(questionsCtx)
 	}()
 	return nil

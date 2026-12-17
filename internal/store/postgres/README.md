@@ -61,14 +61,19 @@ python3 -B internal/store/postgres/migrate.py --socket "$PGHOST" --database "$PG
 python3 -B internal/store/postgres/migrate.py --socket "$PGHOST" --database "$PGDATABASE" --verify
 ```
 
-The importer validates the SQLite schema against the version-256 reference,
+The importer recognizes the two source-only Litestream tables by their exact
+definitions. It leaves SQLite replication state in the source backup. It
+validates the controller schema against the version-256 reference,
 loads explicit columns including seven hidden row ordinals, preserves stream
 heads across deletes and installs triggers after loading. It verifies ordered
 row digests and counts, then records an import seal in the same transaction.
 The seal covers the definitions of columns, indexes, constraints, triggers,
 views and functions. Both a fresh installation and an import record a
 controller schema version and digest of the installed SQL files.
-OpenController checks those on every new physical connection. A read pool
+OpenController checks those on every new physical connection. A live
+reservation can contain a multi-megabyte build manifest. Its unique index
+stores a SHA-256 digest, and the lookup also checks the full text. The
+original reservation and checkpoint remain available to recovery. A read pool
 defaults to read-only, repeatable-read transactions.
 The verifier compares the current target with that seal. Run it before any
 controller writes. It is expected to detect subsequent data changes. Keep

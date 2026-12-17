@@ -99,7 +99,7 @@ func openGateway(
 		return nil, nil, fmt.Errorf("gateway: %w", err)
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
-	routes := store.NewReader(storePath)
+	routes := store.NewPooledReader(storePath)
 	// When the ledger cannot open, the gateway still serves each request, with a Recorder whose every write fails, so
 	// that each request's failed record is logged.
 	var recorder gateway.Recorder

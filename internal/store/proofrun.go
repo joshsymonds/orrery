@@ -175,7 +175,7 @@ func (mutation *runMutation) record(id string) *proof.Record {
 	return nil
 }
 
-// The unique index compares this canonical description byte for byte. Preserve
+// The live index uses a digest and lookup checks these bytes exactly. Preserve
 // requested inputs even when the resolver found a different physical manifest.
 type reservationIdentity struct {
 	Stage             string   `json:"stage,omitempty"`
