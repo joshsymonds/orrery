@@ -1,0 +1,65 @@
+# Controller storage trial
+
+This directory is under development on the cutover branch. The running
+controller still uses SQLite. All commands here use private fixtures or
+staged copies. Keep the target offline. Starting a controller on a new
+production database requires the separate supervised cutover.
+
+## Reproduce the evidence
+
+Use the repository dev shell from the root of the worktree. The disposable
+clusters require an unprivileged account, a short temporary directory and
+PostgreSQL 18. They disable TCP and listen in a private socket directory.
+
+```sh
+just postgres-test
+python3 -B internal/store/postgres/measure.py -v
+go test -tags measure,sqlite_preupdate_hook,libsqlite3 ./internal/store -run '^TestMeasureAdmissionStatements$' -count=1 -v
+go test -tags measure,sqlite_preupdate_hook,libsqlite3 ./internal/store -run '^TestMeasureSessionPersistence$' -count=3 -v
+```
+
+The separate contention specification demonstrates the SQLite writer
+bottleneck. It is expected to fail on the unported store.
+
+```sh
+go test -tags measure,sqlite_preupdate_hook,libsqlite3 ./internal/store -run '^TestAdmissionDuringProofCommit$' -count=1 -v
+```
+
+The Python timing comparison uses a barrier to start a receipt, a six-record
+proof write and a fleet capacity change together. Each receipt is followed
+by a prompt event. Each of the three workers has its own connection.
+The SQLite side uses a process lock and FULL synchronous WAL. The PostgreSQL
+side uses synchronous commits, transactional stream counters and the write
+capture functions. Stream samples start just before requesting the cursor and
+end after commit, so they include contention. The reported wait ends at BEGIN.
+This measures SQL on small disposable databases. It omits the Go proof graph,
+history loading, network, controller dispatch, model execution and rendering.
+
+## Rehearse a snapshot
+
+Use the standalone scripts against a protected, staged backup of the exact
+source version. The source inspection sees committed WAL data. Import requires
+a consolidated copy with no journal or WAL sidecar. Do not remove a live WAL.
+The target must be a dedicated empty UTF-8 database with C collation, accessible
+through the local socket. Give the operator permission to create schemas and
+objects. Select the intended local role before connecting.
+
+```sh
+python3 -B internal/store/postgres/preflight.py "$SNAPSHOT"
+python3 -B internal/store/postgres/migrate.py --socket "$PGHOST" --database "$PGDATABASE" --import-snapshot "$SNAPSHOT"
+python3 -B internal/store/postgres/migrate.py --socket "$PGHOST" --database "$PGDATABASE" --verify
+```
+
+The importer validates the SQLite schema against the version-254 reference,
+loads explicit columns including six hidden row ordinals, preserves stream
+heads across deletes and installs triggers after loading. It verifies ordered
+row digests and counts, then records an import seal in the same transaction.
+The verifier compares the current target with that seal. Run it before any
+controller writes. It is expected to detect subsequent data changes. Keep
+the returned report and the source backup independently.
+
+A successful fixture run does not establish production readiness. A production
+rehearsal still needs the actual snapshot, blob and ledger checks, measured
+downtime and disk use, operational backup restore, access control checks,
+controller recovery, and the final independent review described in
+[the cutover plan](../../../docs/plans/postgres-cutover.md).

@@ -1,0 +1,102 @@
+package postgres
+
+import (
+	"database/sql"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Start a private local server, regardless of any service configured in the
+// environment. Use a short socket directory even in long gate worktrees.
+func cluster(t *testing.T) string {
+	t.Helper()
+	root, err := os.MkdirTemp("", "orrery-pg-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(root); err != nil {
+			t.Error(err)
+		}
+	})
+	data := filepath.Join(root, "data")
+	run := func(name string, args ...string) {
+		t.Helper()
+		cmd := exec.Command(name, args...)
+		cmd.Env = slices.DeleteFunc(os.Environ(), func(s string) bool { return strings.HasPrefix(s, "PG") })
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s failed: %v, %s", name, err, out)
+		}
+	}
+	run("initdb", "-D", data, "-U", "fixture", "--no-locale", "-E", "UTF8", "--auth-local=trust", "--auth-host=reject")
+	config := "listen_addresses=''\nunix_socket_directories='" + strings.ReplaceAll(root, "'", "''") + "'\n"
+	if err := os.WriteFile(filepath.Join(data, "postgresql.auto.conf"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run("pg_ctl", "-D", data, "-w", "-l", filepath.Join(root, "log"), "start")
+	t.Cleanup(func() { run("pg_ctl", "-D", data, "-w", "-m", "fast", "stop") })
+	return root
+}
+
+func TestWriteVisibility(t *testing.T) {
+	ctx := t.Context()
+	cfg := Config{Socket: cluster(t), Database: "postgres", Role: "fixture", Connections: 1}
+	pool, err := cfg.OpenPool(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := pool.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, file := range []string{"baseline.sql", "changes.sql"} {
+		ddl, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.ExecContext(ctx, string(ddl)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writer := Writer{Pool: pool}
+	stop := errors.New("refuse this write")
+	record := func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO events(session_id,kind,at,payload) VALUES ($1,'prompt',1,'{}')", "s")
+		return err
+	}
+	changes, err := writer.Write(ctx, nil, func(tx *sql.Tx) error {
+		if err := record(tx); err != nil {
+			return err
+		}
+		return stop
+	})
+	if !errors.Is(err, stop) || changes.Seq != 0 || len(changes.Sessions) != 0 {
+		t.Fatalf("refused write returned %+v, %v", changes, err)
+	}
+	changes, err = writer.Write(ctx, []string{"events", "prompt_states"}, record)
+	if err != nil || changes.Seq != 1 || !slices.Equal(changes.Sessions, []string{"s"}) {
+		t.Fatalf("committed write returned %+v, %v", changes, err)
+	}
+	if pool.Stats().InUse != 0 {
+		t.Error("connection still held after write")
+	}
+	var count int
+	if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM events").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("persisted %d events, %v", count, err)
+	}
+}
+
+func TestConnectionBoundary(t *testing.T) {
+	for _, host := range []string{"", "localhost", "relative", "/tmp,otherhost"} {
+		cfg := Config{Socket: host, Database: "postgres", Role: "fixture", Connections: 1}
+		if _, err := cfg.OpenPool(t.Context()); !errors.Is(err, ErrConfig) {
+			t.Errorf("accepted socket %q or attempted a connection, got %v", host, err)
+		}
+	}
+}
