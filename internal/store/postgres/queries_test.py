@@ -73,6 +73,8 @@ class QueriesTest(Cluster):
             calls = pg.execute(self.queries["ListTurnCallBlocks"], ("tool",)).fetchall()
             self.assertEqual(calls, [(r"literal\u0000", 1)])
             self.assertEqual(pg.execute("SELECT payload FROM events WHERE session_id='tool'").fetchone(), (payload,))
+            projected = pg.execute("SELECT orrery_internal.event_json($1)->>'content'", (payload,)).fetchone()
+            self.assertEqual(projected, ("a\ufffdb",))
 
     def test_receipt_prompt_and_recovery(self):
         proof, client = self.connect(), self.connect()

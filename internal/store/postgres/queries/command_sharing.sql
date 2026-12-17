@@ -36,4 +36,4 @@ UPDATE command_runs SET admitted = 1 WHERE id = $1 AND action <> '' AND fenced =
 -- name: CommandDemand :one
 SELECT COUNT(*) OVER () AS subscribers, created
 FROM command_runs WHERE producer = $1 AND state <> 'ended'
-ORDER BY created LIMIT 1;
+ORDER BY created NULLS FIRST LIMIT 1;

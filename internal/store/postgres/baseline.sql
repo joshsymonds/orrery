@@ -39,6 +39,16 @@ LANGUAGE sql VOLATILE AS $$
     RETURNING high
 $$;
 
+-- Event payloads stay byte-for-byte intact. PostgreSQL cannot return a
+-- zero byte in a text projection. Substitute U+FFFD only in the decoded
+-- projection, preserving a literal "\u0000" preceded by an escaped slash.
+CREATE FUNCTION orrery_internal.event_json(payload TEXT) RETURNS JSON
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+    SELECT CASE WHEN strpos(payload, '\u0000') = 0 THEN payload
+        ELSE regexp_replace(payload, '(?<!\\)((?:\\\\)*)\\u0000', '\1' || chr(65533), 'g')
+    END::json
+$$;
+
 CREATE TABLE sessions (
     id TEXT PRIMARY KEY,
     server TEXT NOT NULL,
@@ -467,7 +477,7 @@ CREATE TABLE epic_workflow_nodes (
     PRIMARY KEY (epic, position)
 );
 CREATE INDEX events_turn_end ON events (session_id, at)
-WHERE kind = 'session_changed' AND (payload::json #>> '{fields,state}') = 'done';
+WHERE kind = 'session_changed' AND (orrery_internal.event_json(payload) #>> '{fields,state}') = 'done';
 CREATE TABLE due_resumes (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL CHECK (kind IN ('step', 'epic')),
