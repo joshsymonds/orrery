@@ -60,6 +60,17 @@ class BaselineTest(Cluster):
             SELECT count(*) FROM client_messages;""")
         self.assertEqual(result, ["00ff", "0"])
 
+    def test_wide_command(self):
+        self.assertEqual(self.sql("""
+            BEGIN;
+            WITH input AS (
+                SELECT string_agg(md5(n::text),'') AS script FROM generate_series(1,1024) AS n
+            )
+            INSERT INTO process_runs (kind,repository,argv,command_key)
+            SELECT 'command','repo',json_build_array('bash','-c',script)::text,script FROM input;
+            SELECT length(command_key) FROM process_runs WHERE repository='repo';
+            ROLLBACK;"""), ["32768"])
+
     def test_revision_trigger(self):
         result = self.sql("""
             BEGIN;

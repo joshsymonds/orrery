@@ -7,6 +7,21 @@ CREATE TABLE orrery_internal.stream_heads (
     high BIGINT NOT NULL CHECK (high >= 0)
 );
 
+-- Multi-stream writes reserve every counter in the same order, regardless
+-- of their later statement order. Single-stream inserts lock on allocation.
+CREATE FUNCTION orrery_internal.lock_streams(streams TEXT[]) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    key TEXT;
+BEGIN
+    FOR key IN SELECT DISTINCT unnest(streams) ORDER BY 1 LOOP
+        INSERT INTO orrery_internal.stream_heads (stream, high)
+        VALUES (key, 0) ON CONFLICT DO NOTHING;
+        PERFORM 1 FROM orrery_internal.stream_heads WHERE stream = key FOR UPDATE;
+    END LOOP;
+END
+$$;
+
 -- Taking the row lock at the first insert holds the cursor until commit.
 -- An aborted insert cannot leave an invisible earlier cursor behind.
 CREATE FUNCTION orrery_internal.next_cursor(stream_name TEXT) RETURNS BIGINT
@@ -2135,9 +2150,11 @@ CREATE TABLE process_runs (
     stderr TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX process_runs_repository_ended ON process_runs (repository, ended);
-CREATE INDEX process_runs_repository_argv ON process_runs (repository, argv);
+-- Commands can contain entire scripts. Equality lookup must not require the
+-- argument list or command key to fit in a B-tree index tuple.
+CREATE INDEX process_runs_repository_argv ON process_runs USING hash (argv);
 CREATE INDEX process_runs_repository_kind ON process_runs (repository, kind);
-CREATE INDEX process_runs_repository_command_key ON process_runs (repository, command_key);
+CREATE INDEX process_runs_repository_command_key ON process_runs USING hash (command_key);
 CREATE TABLE delivery_agreements (
     design TEXT PRIMARY KEY,
     contract TEXT NOT NULL UNIQUE
@@ -2421,7 +2438,7 @@ CREATE TABLE proof_pins (
     pin_json BYTEA NOT NULL CHECK (length(pin_json) > 0)
 );
 CREATE TABLE proof_writes (
-    seq BIGINT PRIMARY KEY,
+    seq BIGINT PRIMARY KEY DEFAULT orrery_internal.next_cursor('proof_writes'),
     change_id TEXT NOT NULL,
     write_id TEXT NOT NULL CHECK (write_id <> ''),
     digest TEXT NOT NULL CHECK (digest <> ''),

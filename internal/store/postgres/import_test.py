@@ -52,6 +52,7 @@ class ImportTest(Cluster):
         with self.assertRaises(Refused):
             import_snapshot(self.path, self.pg)
         with self.pg.transaction(force_rollback=True):
+            self.pg.execute("SELECT orrery_internal.begin_write()")
             row = self.pg.execute("""
                 INSERT INTO events (session_id,kind,at,payload) VALUES ('s','test',2,'{}') RETURNING seq
             """).fetchone()

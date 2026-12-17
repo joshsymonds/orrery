@@ -77,7 +77,8 @@
             ORRERY_MERMAID = import ./mermaid.nix pkgs;
             nativeCheckInputs = [
               # TestNodeAgentServeCodexSocket runs a Python stub for the Codex app server.
-              pkgs.python3
+              (pkgs.python3.withPackages (ps: [ ps.psycopg ]))
+              pkgs.postgresql_18
               pkgs.git
               pkgs.tmux
               pkgs.util-linux
@@ -95,6 +96,7 @@
             # The default check covers only subPackages, so the webui tests run here against the embedded page.
             postCheck = ''
               go test ./internal/webui
+              python3 -B -m unittest discover -s internal/store/postgres -p '*_test.py'
             '' + pkgs.lib.optionalString pkgs.stdenv.isLinux ''
               go test ./cmd/orrery-fleet-worker
             '';

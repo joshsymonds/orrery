@@ -286,9 +286,13 @@ magnum-fixtures:
     node scripts/magnum-fixtures.mjs testdata/magnum/json
     ORRERY_WRITE_MAGNUM_BINPB=1 go test -count=1 -run '^TestMagnumFixturesBinary$' ./internal/magnumfixtures/
 
+# Disposable clusters only. No existing server or credentials are used.
+postgres-test:
+    python3 -B -m unittest discover -s internal/store/postgres -p '*_test.py'
+
 # Lint, coverage, typed-client, and generated-code gates. The pin check runs first. cover's test-budget lines are
 # printed again last: a gate keeps only the tail of its output, and the checks after cover print far more than it keeps.
-check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test lint-test role-parity-test box-cache-test test-deadline-test test-budget-test gate-tail-test
+check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test lint-test role-parity-test box-cache-test test-deadline-test test-budget-test gate-tail-test postgres-test
     cat test-artifacts/test-budget.lines
 
 # Stop the tmux servers tests started and outlived: a test binary that is killed, times out or panics runs no cleanup,

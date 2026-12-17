@@ -151,6 +151,7 @@ def import_snapshot(path, pg):
             with pg.cursor() as cur:
                 cur.executemany("INSERT INTO orrery_internal.stream_heads VALUES (%s,%s)",
                                 [(key, report["tables"][key]["high"]) for key in sorted(GENERATED | ORDINALS)])
+            pg.execute(BASELINE.with_name("changes.sql").read_text())
             verify_contents(pg, ref, report)
         if before != snapshot_hash(path):
             raise Refused("snapshot changed during import")
