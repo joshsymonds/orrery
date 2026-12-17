@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -315,28 +317,60 @@ func (s FixedService) locate(measured *fleetinventory.Endpoint, ep fleetinventor
 }
 
 // approvedTools carries the chains that addToolchain approved on the site's tools onto the measured tools. A site pin
-// with a chain is approved, and it keeps that chain only where the live tool has the same name and digest. An approved
-// pin that the live reading lacks, or reads at another digest, refuses. A live pin's own chain is never kept: a chain
-// comes only from the approval, so the measured tools carry no chain the site did not approve.
+// with a chain is approved, and it reaches the live tool only where the live tool has the same name and digest. An
+// approved pin with a blank name or a digest that is not SHA-256 hex, or one that the live reading lacks or reads at
+// another digest, refuses. A tool with several distinct approved chains is measured once per chain, so each reaches it.
+// A live pin's own chain is never kept: a chain comes only from the approval, so the measured tools carry no chain the
+// site did not approve.
 func approvedTools(site, live []fleetinventory.ToolPin) ([]fleetinventory.ToolPin, error) {
-	tools := make([]fleetinventory.ToolPin, 0, len(live))
-	for _, pin := range live {
-		pin.Chain = fleet.Toolchain{}
-		tools = append(tools, pin)
-	}
 	for _, approved := range site {
 		if approved.Chain == (fleet.Toolchain{}) {
 			continue
 		}
-		i := slices.IndexFunc(tools, func(pin fleetinventory.ToolPin) bool {
-			return pin.Name == approved.Name && pin.SHA256 == approved.SHA256
-		})
-		if i < 0 {
+		if approved.Name == "" || !approvedDigest(approved.SHA256) {
 			return nil, fleet.ErrStaleRuling
 		}
-		tools[i].Chain = approved.Chain
+		if !slices.ContainsFunc(live, func(pin fleetinventory.ToolPin) bool {
+			return pin.Name == approved.Name && pin.SHA256 == approved.SHA256
+		}) {
+			return nil, fleet.ErrStaleRuling
+		}
+	}
+	tools := make([]fleetinventory.ToolPin, 0, len(live))
+	for _, pin := range live {
+		pin.Chain = fleet.Toolchain{}
+		chains := approvedChains(site, pin)
+		if len(chains) == 0 {
+			tools = append(tools, pin)
+			continue
+		}
+		for _, chain := range chains {
+			measured := pin
+			measured.Chain = chain
+			tools = append(tools, measured)
+		}
 	}
 	return tools, nil
+}
+
+// approvedChains returns the distinct chains the site approved for the live tool's name and digest, in site order.
+func approvedChains(site []fleetinventory.ToolPin, live fleetinventory.ToolPin) []fleet.Toolchain {
+	var chains []fleet.Toolchain
+	for _, approved := range site {
+		if approved.Chain == (fleet.Toolchain{}) || approved.Name != live.Name || approved.SHA256 != live.SHA256 {
+			continue
+		}
+		if !slices.Contains(chains, approved.Chain) {
+			chains = append(chains, approved.Chain)
+		}
+	}
+	return chains
+}
+
+// approvedDigest reports whether text is a SHA-256 digest in hex, the form a probe reports a tool's digest in.
+func approvedDigest(text string) bool {
+	digest, err := hex.DecodeString(text)
+	return err == nil && len(digest) == sha256.Size
 }
 
 // matches reports whether the site's endpoint is exactly the route retained at registration, and that route is remote.

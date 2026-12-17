@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
@@ -59,6 +60,91 @@ func TestFleetR9_FixedChainPins(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestFleetR9_ApprovedChainSet binds a scoped registered worker whose site approved more than one distinct chain for one
+// measured tool. Each distinct approved chain reaches the bound tool, and no chain the site never approved is added. An
+// approved pin with a blank name or an empty digest refuses, since it cannot identify the measured tool.
+func TestFleetR9_ApprovedChainSet(t *testing.T) {
+	t.Run("two distinct approved chains both reach the tool", func(t *testing.T) {
+		h := newInstalledHome(t)
+		site := slices.Clone(h.Installed.Endpoints[1].Tools)
+		first := site[0]
+		second := first
+		second.Chain.Lock = "second.lock"
+		second.Chain.LockSHA256 = policyHash("second")
+		site = append(site, second)
+		service, policy := h.relayWorkerTools(t, nil, unchainedTools(h.Installed.Endpoints[1].Tools), site)
+		if err := service.bind(t.Context(), &policy); err != nil {
+			t.Fatalf("bind refused two distinct approved chains: %v", err)
+		}
+		got := chainsOf(policy.Route.Endpoint.Tools, first.Name, first.SHA256)
+		if want := []fleet.Toolchain{first.Chain, second.Chain}; !sameChains(got, want) {
+			t.Fatalf("bound chains for %s = %+v, want exactly %+v", first.Name, got, want)
+		}
+	})
+	t.Run("a repeated approved chain reaches the tool once", func(t *testing.T) {
+		h := newInstalledHome(t)
+		site := slices.Clone(h.Installed.Endpoints[1].Tools)
+		first := site[0]
+		site = append(site, first)
+		service, policy := h.relayWorkerTools(t, nil, unchainedTools(h.Installed.Endpoints[1].Tools), site)
+		if err := service.bind(t.Context(), &policy); err != nil {
+			t.Fatalf("bind refused a repeated approved chain: %v", err)
+		}
+		got := chainsOf(policy.Route.Endpoint.Tools, first.Name, first.SHA256)
+		if want := []fleet.Toolchain{first.Chain}; !sameChains(got, want) {
+			t.Fatalf("bound chains for %s = %+v, want exactly %+v", first.Name, got, want)
+		}
+	})
+	malformed := []struct {
+		name string
+		edit func(*fleetinventory.ToolPin)
+	}{
+		{name: "blank name", edit: func(pin *fleetinventory.ToolPin) { pin.Name = "" }},
+		{name: "empty SHA", edit: func(pin *fleetinventory.ToolPin) { pin.SHA256 = "" }},
+	}
+	for _, tc := range malformed {
+		t.Run("refuses approved pin with "+tc.name, func(t *testing.T) {
+			h := newInstalledHome(t)
+			site := slices.Clone(h.Installed.Endpoints[1].Tools)
+			tc.edit(&site[0])
+			service, policy := h.relayWorkerTools(t, nil, unchainedTools(site), site)
+			if err := service.bind(t.Context(), &policy); !errors.Is(err, fleet.ErrStaleRuling) {
+				t.Fatalf("bind %s: err=%v, want the stale refusal", tc.name, err)
+			}
+		})
+	}
+}
+
+// chainsOf returns the chain of every bound pin with the given name and digest, in order.
+func chainsOf(pins []fleetinventory.ToolPin, name, digest string) []fleet.Toolchain {
+	var out []fleet.Toolchain
+	for _, pin := range pins {
+		if pin.Name == name && pin.SHA256 == digest {
+			out = append(out, pin.Chain)
+		}
+	}
+	return out
+}
+
+// sameChains reports whether got and want hold the same chains, each once.
+func sameChains(got, want []fleet.Toolchain) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for _, chain := range want {
+		n := 0
+		for _, g := range got {
+			if g == chain {
+				n++
+			}
+		}
+		if n != 1 {
+			return false
+		}
+	}
+	return true
 }
 
 // unchainedTools returns copies of pins with their chains cleared, as a live probe reports them.
