@@ -8,7 +8,7 @@ import (
 func TestCommandGuidance(t *testing.T) {
 	for _, want := range []string{
 		"shell directly", "neighbors", "pipelines", "time alone", "estimates", "host", "task-check",
-		"Never bypass a refusal", "owner explicitly authorizes direct execution", "only within that scope",
+		"Never bypass a refusal", "correct the input", "nothing started", "uncertain", "owner explicitly authorizes direct execution", "only within that scope",
 	} {
 		if !strings.Contains(commandHint, want) {
 			t.Errorf("missing command guidance %q", want)

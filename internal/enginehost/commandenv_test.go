@@ -71,7 +71,7 @@ func TestCommandEnvUndeclaredRefusesBareName(t *testing.T) {
 	if !errors.Is(err, ErrCommandRefused) {
 		t.Fatalf("commandArgv error = %v, want one matching ErrCommandRefused", err)
 	}
-	for _, text := range []string{`argv[0] "go"`, "a path", "[release.commands] env", ".orrery/project.toml"} {
+	for _, text := range []string{"nothing started", "submit again", `argv[0] "go"`, "a path", "[release.commands] env", ".orrery/project.toml"} {
 		if !strings.Contains(err.Error(), text) {
 			t.Errorf("refusal %q does not contain %q", err, text)
 		}

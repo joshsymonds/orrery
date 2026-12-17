@@ -52,6 +52,7 @@ type ProofRunLedger interface {
 // ProofCoordinator is shared by every caller in attempt daemon. Operations wait for
 // their own drivers. A join never inherits the joining caller's cancellation.
 type ProofCoordinator struct {
+	sweepRetired  func(context.Context) error
 	subscriptions checkSubscriptions
 	// WakeChecks schedules the waiting Changes on the existing flow runner.
 	WakeChecks func([]string)
@@ -79,6 +80,9 @@ func NewProofCoordinator(
 		Ownership: checks, Resolver: resolver, Model: model,
 		Executor: &ProofPhysical{Store: checks, Captures: captures},
 	}}
+	if captures != nil {
+		h.sweepRetired = captures.SweepRetiredProofs
+	}
 	h.Services.Application = ProofApplicability{Store: st, Resolver: resolver, Model: model, coordinator: h}
 	return h
 }

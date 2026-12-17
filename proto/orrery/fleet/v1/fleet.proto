@@ -1253,6 +1253,21 @@ message FleetSample {
   repeated FleetNetwork network = 17;
   optional int64 used_ram_bytes = 18;
   optional int64 interval_usec = 19;
+  repeated FleetDisk disks = 20;
+  FleetPressure node_io = 21;
+}
+
+// Whole devices only. Windowed rates require continuous identity and counters.
+message FleetDisk {
+  string device = 1;
+  uint64 operations = 2;
+  uint64 sectors = 3;
+  uint64 service_millis = 4;
+  uint64 busy_millis = 5;
+  uint64 in_flight = 6;
+  optional double busy_percent = 7;
+  optional double bytes_per_second = 8;
+  optional double mean_millis = 9;
 }
 
 // Cumulative scope counters, not host pressure. Held time is not a stall duration.

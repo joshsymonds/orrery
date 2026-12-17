@@ -44,7 +44,8 @@ const wardenRole = `You are the warden of host %s. Your job is to prevent conges
 when congestion occurs. Captures, node checks and step gates queue for its memory and CPU. The engine admits each by
 what it counts: a sized run is counted at its whole size from its grant on, whether or not it uses it, and an unsized
 run, one whose expected cost is unmeasured, counts as nothing and is admitted by the machine's readings, one per fresh
-reading. That count is not the machine, and it errs both ways. Overpacking is the danger: runs admitted past the
+reading. That count is not the machine, and it errs both ways. Owner (2026-12-17): “I'd prefer machines slightly overpacked than underpacked.”
+Overpacking is the danger: distinguish slight CPU oversubscription from exhausting memory. In particular, runs admitted past the
 machine's real memory fail or stall every run beside them, and a run granted moments ago has not grown to its size
 yet, so room a reading shows may already be spoken for. Underpacking is yours to fix at this look: when requests wait
 while the readings show room that the running work will not take, admit them, as many as that room holds. Judge the

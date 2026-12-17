@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -34,6 +35,8 @@ func (h *ProofCoordinator) Detach(
 		return fmt.Errorf("detach consumer: %w", err)
 	}
 	driver := runDriver{host: h, auth: auth, work: proof.RunWork{Fence: fence}}
+	var retired bool
+	defer h.afterDetach(ctx, &retired)
 	defer h.lockChange(consumer.Scope.Change)()
 	if refreshErr := driver.refresh(ctx); refreshErr != nil {
 		return refreshErr
@@ -70,6 +73,7 @@ func (h *ProofCoordinator) Detach(
 		}
 		h.finishCheck(fence)
 		if len(driver.work.Owners) == 1 {
+			retired = true
 			h.drivers.Lock()
 			if running := h.active[fence]; running != nil {
 				running.cancel()
@@ -260,14 +264,24 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 	if err != nil {
 		return fmt.Errorf("recover proof: %w", err)
 	}
-	switch action.Action {
+	return driver.finishRecovery(ctx, updated, action.Action, rec.AttemptId, action.Instructions)
+}
+
+func (driver *runDriver) finishRecovery(
+	ctx context.Context,
+	updated proof.RunWork,
+	action, attempt, instructions string,
+) error {
+	switch action {
 	case recoveryReplace:
+		driver.host.reconcileRetired(ctx)
 		return driver.host.drive(ctx, driver.auth, updated.Fence)
 	case "cancel":
+		driver.host.reconcileRetired(ctx)
 		return fmt.Errorf(
 			"proof work returned to planner (%s): %s: %w",
-			rec.AttemptId,
-			action.Instructions,
+			attempt,
+			instructions,
 			proof.ErrUnavailable,
 		)
 	case recoveryResume:
@@ -730,5 +744,24 @@ func diagnosticRefs(b *strings.Builder, outputs []*v1.ProofRecord_Output) {
 		if out.Name == commandStderr || out.Kind == commandStderr {
 			fmt.Fprintf(b, " %s/%s/%s %s", out.Run, out.Kind, out.Name, out.Integrity)
 		}
+	}
+}
+
+func (h *ProofCoordinator) reconcileRetired(ctx context.Context) {
+	if h.sweepRetired == nil {
+		return
+	}
+	if err := h.sweepRetired(context.WithoutCancel(ctx)); err != nil {
+		logger := h.Logger
+		if logger == nil {
+			logger = slog.Default()
+		}
+		logger.WarnContext(ctx, "retired capture reconciliation pending", "err", err)
+	}
+}
+
+func (h *ProofCoordinator) afterDetach(ctx context.Context, retired *bool) {
+	if *retired {
+		h.reconcileRetired(ctx)
 	}
 }

@@ -36,12 +36,22 @@ func (f *commandPeer) ReadCommand(
 	), nil
 }
 
+func TestCommandCorrection(t *testing.T) {
+	for _, text := range []string{serverInstructions, stepInstructions} {
+		if !strings.Contains(text, "correct the input") || !strings.Contains(text, "nothing started") {
+			t.Error("missing pre-launch correction guidance")
+		}
+	}
+}
+
 func TestCommandTools(t *testing.T) {
 	t.Parallel()
 	f := &commandPeer{starts: make(chan *v1.RunCommandRequest, 2), reads: make(chan *v1.ReadCommandRequest, 3)}
 	p := stepPeerWith(t, WithCommands(f))
 	result := p.tool("command_start", `{"dir":"/src","argv":["make","a b"],"limit":60,"cores":0}`)
-	if result.isError || !strings.Contains(result.text, "command_end") || len(f.starts) != 1 {
+	if strings.Contains(result.text, "Do not resubmit.") || result.isError ||
+		!strings.Contains(result.text, "command_end") ||
+		len(f.starts) != 1 {
 		t.Fatal(result)
 	}
 	run := <-f.starts

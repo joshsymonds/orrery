@@ -59,6 +59,7 @@ func NodeFiles(root fs.FS, name string, at time.Time, cpus int) fleet.RawSample 
 		}
 		raw.Files[key] = data
 	}
+	storageFiles(root, raw.Files)
 	raw.Files["cpus"] = []byte(strconv.Itoa(cpus))
 	raw.BootID = strings.TrimSpace(string(raw.Files[bootFile]))
 	raw.Machine = &fleetv1.FleetMachine{MachineId: name, Incarnation: raw.BootID}
@@ -97,6 +98,7 @@ func (l *Linux) Normalize(raw fleet.RawSample, prev *fleetv1.FleetSample) (*flee
 		sample.Reset_ = append(sample.Reset_, "oom_kills")
 	}
 	network(sample, prev, reason, raw.Files)
+	storage(sample, prev, raw.Files)
 	devices(sample, raw.Files[nvidiaSMI])
 	return sample, nil
 }
