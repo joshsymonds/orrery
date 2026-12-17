@@ -8,6 +8,11 @@ import "orrery/fleet/v1/fleet.proto";
 // for a machine, places it, records it and returns its output while it runs. orreryd serves it on the same socket as
 // Engine.
 service Commands {
+  // StartCommand submits with a durable completion event for the calling session.
+  rpc StartCommand(StartCommandRequest) returns (StartCommandResponse);
+  // ReadCommand reads a caller's own command, optionally waiting until terminal.
+  rpc ReadCommand(ReadCommandRequest) returns (ReadCommandResponse);
+
   // RunCommand queues a command run and returns its id. The run starts when a machine is granted it.
   rpc RunCommand(RunCommandRequest) returns (RunCommandResponse);
 
@@ -165,4 +170,31 @@ message CommandEnded {
   // Why the run ended, as the run recorded it; empty when none is recorded.
   string reason = 3;
   orrery.fleet.v1.FleetFeedback feedback = 4;
+}
+
+message StartCommandRequest {
+  RunCommandRequest run = 1;
+}
+
+message StartCommandResponse {
+  string id = 1;
+}
+
+message ReadCommandRequest {
+  string id = 1;
+  bool wait = 2;
+  optional int64 offset = 3;
+}
+
+message ReadCommandResponse {
+  string id = 1;
+  string state = 2;
+  optional int32 exit = 3;
+  string reason = 4;
+  string stdout = 5;
+  string stderr = 6;
+  int64 stdout_from = 7;
+  int64 stderr_from = 8;
+  int64 stdout_total = 9;
+  int64 stderr_total = 10;
 }

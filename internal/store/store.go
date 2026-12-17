@@ -67,6 +67,9 @@ type Store struct {
 
 	// callerEvent is the hook OnCallerEvent sets, nil when none is set.
 	callerEvent atomic.Pointer[func()]
+	// Foreground command waits are transient. Restart restores asynchronous delivery.
+	commandWaitMu sync.Mutex
+	commandWaits  map[commandWaitKey]int
 	// epicsChanged holds the listeners ListenEpicsChanged adds, in the order added (see epicsListeners).
 	epicsChanged epicsListeners
 	// sessionEvents is the hook OnSessionEvents sets, nil when none is set.

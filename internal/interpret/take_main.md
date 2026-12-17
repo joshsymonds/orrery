@@ -14,6 +14,8 @@ Every test of either side stays. A test of one side that fails against the other
 
 Return clash when you cannot finish a merge you can stand behind, because finishing it would mean deciding what neither side decided: the two sides decide one behavior differently and nothing in the contract says which holds, keeping both needs behavior that neither side wrote, or one side's change cannot be carried into the other's rewrite without designing it again. Those are examples: return clash for any reason of the same weight, and say what it is. Then leave the worktree as it is, do not commit, and in explanation say for each such path what the epic's side needs, what origin's side needs, and why both cannot hold. The planner reads it and decides what the epic does next. Never abort the merge, and never start it again as a rebase or a cherry-pick.
 
+For permitted builds and tests use command_start, then command_wait for any outstanding IDs and command_result for output.
+
 Before you commit, check your work. `git ls-files -u` prints nothing. No file holds a conflict marker. Read `git diff AUTO_MERGE`, which shows exactly what you resolved. Then run the build, the linter and the tests for the packages the merge touched, where the repository's own instructions say heavy commands run. Start no command that outlives your turn: no background job left running and no watcher of a log, such as `tail -f` or a monitor, since the turn ends in one structured return and nothing waits for a command after it.
 
 Commit the merge once, with the message the Merge section gives. The commit has two parents, the stored base and then origin's commit, in that order; orreryd refuses any other shape. Add no other commit. Do not push, tag or move any ref.

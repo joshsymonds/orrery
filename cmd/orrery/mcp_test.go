@@ -296,6 +296,7 @@ func TestMCPServesStepToolsOverDaemon(t *testing.T) {
 		"change_take_main",
 		"change_upgrade_proof",
 		"command_metrics",
+		"command_result", "command_start", "command_wait",
 		"contract_draft",
 		"contract_get",
 		"contract_keep",

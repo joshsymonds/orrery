@@ -18,6 +18,7 @@ func stepToolNames() []string {
 	return []string{
 		"change_get",
 		"command_metrics",
+		"command_result", "command_start", "command_wait",
 		"evidence_attach",
 		"evidence_capture",
 		"evidence_captures",

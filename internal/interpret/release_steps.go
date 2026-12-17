@@ -495,6 +495,8 @@ func releaseStepPrompt(step store.EpicReleaseStep, start string, epic store.Chan
 		"The release promises: %s\n\n"+
 		"This worktree is checked out detached at %s, the commit the step starts from.\n\n"+
 		"Do only this step. Do not carry out any other release step.\n\n"+
+		"Prefer command_start for permitted work. Continue independently until command_end or block with command_wait, "+
+		"then read command_result. For streaming shell output use the CLI form below.\n"+
 		"A build, a test suite or any command of uncertain cost or duration runs as `orrery command run --limit S -- "+
 		"COMMAND ARGS...` from this worktree, the command written as it is in a shell there and S its limit in seconds. "+
 		"`orrery command run` waits for a machine with room, prints the command's output and exits with the command's "+

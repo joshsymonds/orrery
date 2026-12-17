@@ -48,7 +48,9 @@ const siblingHint = `Check change_get part tasks ({"part":"tasks"} with this Cha
 // heavyCommandsRule is the brief's line on a build, a test suite or any command of uncertain cost or duration: it
 // runs as `orrery command run`, which waits for a machine with room, prints the command's output and exits with the
 // command's exit status.
-const heavyCommandsRule = "Run a build, a test suite or any command of uncertain cost or duration as " +
+const heavyCommandsRule = "Prefer command_start for permitted work. Continue independently until command_end or block with command_wait, " +
+	"then read command_result. For streaming shell output use the CLI form below.\n" +
+	"Run a build, a test suite or any command of uncertain cost or duration as " +
 	"`orrery command run --limit S -- COMMAND ARGS...` from this worktree, with the command written as it is in a " +
 	"shell there and S its limit in seconds, for example `orrery command run --limit 1800 -- " +
 	"scripts/in-devenv -c 'go test ./internal/build/'`. `orrery command run` waits for a machine with room, prints " +
@@ -190,7 +192,7 @@ func BriefAfter(
 		fmt.Sprintf("This worktree keeps any earlier work on this task. Read `git status` and "+
 			"`git log --oneline %s..HEAD` first, and continue from what is there.", task.Build.Base),
 		heavyCommandsRule, writerHistoryHint, siblingHint,
-		"Finish every command you start before you return: run nothing in the background and wait on no monitor. "+
+		"Finish every command before returning. Use command_wait for outstanding IDs. Start no background shell or monitor. "+
 			"Ending your turn is your return.",
 	)
 	if !closure {

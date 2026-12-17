@@ -39,6 +39,8 @@ func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, err
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
 	failures := enginev1connect.NewFailuresClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
+	commands := enginev1connect.NewCommandsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
+		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
 	machines := enginev1connect.NewMachinesClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
 	receipts := enginev1connect.NewFleetReceiptsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
@@ -47,10 +49,24 @@ func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, err
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
 	delivery := orreryv1connect.NewDeliveryClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv), connect.UnaryInterceptorFunc(requirePlanCaller)))
-	table, err := stepmcp.NewTable(steps, epics, contracts, evidence, stepmcp.WithDelivery(delivery),
-		stepmcp.WithFleetReceipts(receipts), stepmcp.WithProofs(proofs),
-		stepmcp.WithCrons(crons), stepmcp.WithDesigns(designs), stepmcp.WithStage(stage),
-		stepmcp.WithFailures(failures), stepmcp.WithMachines(machines), stepmcp.WithClock(opts.clock))
+	table, err := stepmcp.NewTable(
+		steps,
+		epics,
+		contracts,
+		evidence,
+		stepmcp.WithDelivery(delivery),
+		stepmcp.WithFleetReceipts(receipts),
+		stepmcp.WithProofs(proofs),
+		stepmcp.WithCrons(crons),
+		stepmcp.WithDesigns(designs),
+		stepmcp.WithStage(stage),
+		stepmcp.WithFailures(
+			failures,
+		),
+		stepmcp.WithMachines(machines),
+		stepmcp.WithCommands(commands),
+		stepmcp.WithClock(opts.clock),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("tool table: %w", err)
 	}

@@ -39,6 +39,7 @@ func TestStepMCPServerCommandListsTheStepTools(t *testing.T) {
 	want := []string{
 		"change_get",
 		"command_metrics",
+		"command_result", "command_start", "command_wait",
 		"evidence_attach",
 		"evidence_capture",
 		"evidence_captures",

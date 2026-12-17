@@ -36,6 +36,8 @@ type CommandRunsConfig struct {
 	// observe, when set, is called with each event a command run publishes, before it is published. It is a test seam, and
 	// production leaves it nil.
 	observe func(id int64, ev CommandEvent)
+	// waitReady signals tests after subscription and the last open-state read.
+	waitReady func()
 	// limitSignal, when set, is the FIFO whose opening for writing reaches the limit of each command run's gate (see
 	// gateRun.limitSignal). It is a test seam, and production leaves it empty.
 	limitSignal string

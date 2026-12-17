@@ -84,12 +84,18 @@ func (s *Store) OpenWork(ctx context.Context, session string) ([]PendingWork, er
 // that session as its caller. It orders them by end time, then by kind and work. Work whose session has no sessions row
 // has no caller to send to, and is not listed.
 func (s *Store) OwedWork(ctx context.Context) ([]OwedWork, error) {
+	s.commandWaitMu.Lock()
+	defer s.commandWaitMu.Unlock()
 	rows, err := sqlcgen.New(s.read).ListOwedPendingWork(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list owed work: %w", err)
 	}
 	out := make([]OwedWork, 0, len(rows))
 	for _, row := range rows {
+		if row.PendingWork.Kind == CommandWork &&
+			s.commandWaits[commandWaitKey{row.PendingWork.Session, row.PendingWork.Work}] > 0 {
+			continue
+		}
 		out = append(out, OwedWork{Work: pendingWorkOf(row.PendingWork), Caller: CallerSession{
 			ID: row.CallerID, Kind: row.CallerKind, Server: row.CallerServer, Pane: row.CallerPane,
 			State: row.CallerState,

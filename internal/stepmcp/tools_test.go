@@ -385,6 +385,7 @@ func TestToolsListNamesEveryStepEpicEvidenceAndContractTool(t *testing.T) {
 		"change_take_main",
 		"change_upgrade_proof",
 		"command_metrics",
+		"command_result", "command_start", "command_wait",
 		"contract_accept",
 		"contract_draft",
 		"contract_get",

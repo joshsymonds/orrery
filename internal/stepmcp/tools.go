@@ -28,6 +28,7 @@ type Option func(*serverOptions)
 // ledger is unavailable, a nil machines leaves the machine tools to answer each call that the machine reads are
 // unavailable, and clock is the clock the retries of the step and evidence tools wait on.
 type serverOptions struct {
+	commands enginev1connect.CommandsClient
 	crons    enginev1connect.CronsClient
 	designs  enginev1connect.DesignsClient
 	stage    enginev1connect.StageClient

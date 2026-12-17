@@ -44,6 +44,23 @@ func (c *CommandRuns) StartEstimated(
 	dir string,
 	estimate *fleetv1.FleetDimensions,
 ) (*v1.RunCommandResponse, error) {
+	return c.submitCommand(
+		ctx,
+		caller,
+		&v1.RunCommandRequest{Argv: argv, Limit: int64(limit / time.Second), Dir: dir, Estimate: estimate},
+		limit,
+		false,
+	)
+}
+
+func (c *CommandRuns) submitCommand(
+	ctx context.Context,
+	caller string,
+	req *v1.RunCommandRequest,
+	limit time.Duration,
+	notify bool,
+) (*v1.RunCommandResponse, error) {
+	argv, dir, estimate := req.GetArgv(), req.GetDir(), req.GetEstimate()
 	if c.cfg.Store == nil {
 		return nil, fleet.ErrSignalsUnavailable
 	}
@@ -80,8 +97,16 @@ func (c *CommandRuns) StartEstimated(
 		return nil, err
 	}
 	stored := store.CommandRun{
-		Caller: caller, Host: hostName, Dir: dir, Repository: repository, Argv: slices.Clone(argv), Run: run,
-		Limit: limit, State: store.CommandQueued, Created: c.cfg.Now(),
+		Notify:     notify,
+		Caller:     caller,
+		Host:       hostName,
+		Dir:        dir,
+		Repository: repository,
+		Argv:       slices.Clone(argv),
+		Run:        run,
+		Limit:      limit,
+		State:      store.CommandQueued,
+		Created:    c.cfg.Now(),
 	}
 	stored.Signal, err = c.commandSignal(ctx, stored, estimate)
 	if err != nil {

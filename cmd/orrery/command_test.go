@@ -48,6 +48,7 @@ type fakeWatch struct {
 // with id, or refuses when refuse is set. Each WatchCommand call plays the next of watches, and a call past the end of
 // watches fails. StopCommand records its request.
 type fakeCommands struct {
+	enginev1connect.UnimplementedCommandsHandler
 	submissions []*fleetv1.FleetDimensions
 	prior       []*fleetv1.FleetFeedback
 	id          string

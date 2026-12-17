@@ -1,5 +1,87 @@
 [
   {
+    "name": "command_result",
+    "description": "Read your command's status and retained output after command_end or command_wait. Returns immediately. Do not poll.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "offset": {
+          "description": "Absolute byte offset in both streams. Defaults to the last page.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "command_start",
+    "description": "Submit permitted builds, tests or uncertain work once. Returns an id immediately. Continue independent work or call command_wait.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "argv": {
+          "description": "Executable and arguments. Use bash -c for pipelines.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cores": {
+          "description": "Estimated CPU cores.",
+          "type": "number"
+        },
+        "dir": {
+          "description": "Absolute working directory on this session's host.",
+          "type": "string"
+        },
+        "gpus": {
+          "description": "Estimated GPU devices.",
+          "type": "integer"
+        },
+        "limit": {
+          "description": "Positive runtime limit in seconds excluding admission.",
+          "type": "integer"
+        },
+        "memory": {
+          "description": "Estimated peak RAM bytes.",
+          "type": "integer"
+        },
+        "vram": {
+          "description": "Estimated VRAM bytes.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "argv",
+        "dir",
+        "limit"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "command_wait",
+    "description": "Block on your command until it ends. Returns status immediately if already ended. Canceling the wait leaves the command running.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  {
     "name": "proof_get",
     "description": "Read one proof index page by design, contract (optional version and plan) or change. Keep scope, snapshot and selector with continuation. Use context for a section (delivery by contract or design for combined verdicts and observation IDs, index, claims, comparisons, dependencies, gates, coverage, observations, history, applicability or invalidation) and optional focus for an entry key. Use recordId for exact detail or superseded history, linkId for an edge, links for neighbors (reverse for incoming). For authorized bytes give observationId, run, kind (log, stderr or artifact) and artifact name. A claim is not a run.",
     "inputSchema": {

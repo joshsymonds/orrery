@@ -46,7 +46,13 @@ type commandStartFixture struct {
 func newCommandStartFixture(t *testing.T, pools string) commandStartFixture {
 	t.Helper()
 	st := openTestStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-	add := store.StepAdd{ID: commandStartStep, Agent: "implementer", Prompt: "do it", Host: commandStartHost}
+	add := store.StepAdd{
+		ID:     commandStartStep,
+		Agent:  "implementer",
+		Agents: `{"implementer":{"tools":["Bash"]}}`,
+		Prompt: "do it",
+		Host:   commandStartHost,
+	}
 	if err := st.ApplyEngine(t.Context(), []store.EngineOp{add}, commandStartTime()); err != nil {
 		t.Fatalf("ApplyEngine add step %s: %v", commandStartStep, err)
 	}
@@ -268,7 +274,7 @@ func TestSessionCommandGuidance(t *testing.T) {
 		for _, h := range []string{"claude", "codex"} {
 			sp := spawnSpec{step: step, harness: h, appendSystemPrompt: "Existing instructions."}
 			got := sp.launchSpec("session", "dir").AppendSystemPrompt
-			for _, want := range []string{"Existing instructions.", "orrery command run --limit", "uncertain", "Warden", "omit unknown"} {
+			for _, want := range []string{"Existing instructions.", "orrery command run --limit", "uncertain", "Warden", "command_start", "command_wait", "command_end", "command_result", "omit unknown"} {
 				if !strings.Contains(got, want) {
 					t.Errorf("step %v %s missing %q", step, h, want)
 				}

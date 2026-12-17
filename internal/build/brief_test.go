@@ -105,6 +105,8 @@ const (
 func briefClose(base string) string {
 	return "This worktree keeps any earlier work on this task. Read `git status` and `git log --oneline " + base +
 		"..HEAD` first, and continue from what is there.\n" +
+		"Prefer command_start for permitted work. Continue independently until command_end or block with command_wait, " +
+		"then read command_result. For streaming shell output use the CLI form below.\n" +
 		"Run a build, a test suite or any command of uncertain cost or duration as `orrery command run --limit S " +
 		"-- COMMAND ARGS...` from this worktree, with the command written as it is in a shell there and S its limit in " +
 		"seconds, for example `orrery command run --limit 1800 -- scripts/in-devenv -c 'go test ./internal/build/'`. " +
@@ -113,7 +115,7 @@ func briefClose(base string) string {
 		"Estimate unfamiliar work before `--` with optional `--cores N --memory BYTES --gpus N --vram BYTES`; " +
 		"omit unknowns and revise from prior pairs, completion errors (actual minus submitted) and `run_estimates`.\n" +
 		writerHistoryHint + "\n" + siblingHint + "\n" +
-		"Finish every command you start before you return: run nothing in the background and wait on no monitor. " +
+		"Finish every command before returning. Use command_wait for outstanding IDs. Start no background shell or monitor. " +
 		"Ending your turn is your return.\n"
 }
 

@@ -824,6 +824,270 @@ func (x *CommandEnded) GetFeedback() *v1.FleetFeedback {
 	return nil
 }
 
+type StartCommandRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Run           *RunCommandRequest     `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartCommandRequest) Reset() {
+	*x = StartCommandRequest{}
+	mi := &file_orrery_engine_v1_command_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartCommandRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartCommandRequest) ProtoMessage() {}
+
+func (x *StartCommandRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_command_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartCommandRequest.ProtoReflect.Descriptor instead.
+func (*StartCommandRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_command_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *StartCommandRequest) GetRun() *RunCommandRequest {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
+type StartCommandResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartCommandResponse) Reset() {
+	*x = StartCommandResponse{}
+	mi := &file_orrery_engine_v1_command_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartCommandResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartCommandResponse) ProtoMessage() {}
+
+func (x *StartCommandResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_command_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartCommandResponse.ProtoReflect.Descriptor instead.
+func (*StartCommandResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_command_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *StartCommandResponse) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type ReadCommandRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Wait          bool                   `protobuf:"varint,2,opt,name=wait,proto3" json:"wait,omitempty"`
+	Offset        *int64                 `protobuf:"varint,3,opt,name=offset,proto3,oneof" json:"offset,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadCommandRequest) Reset() {
+	*x = ReadCommandRequest{}
+	mi := &file_orrery_engine_v1_command_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadCommandRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadCommandRequest) ProtoMessage() {}
+
+func (x *ReadCommandRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_command_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadCommandRequest.ProtoReflect.Descriptor instead.
+func (*ReadCommandRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_command_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ReadCommandRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ReadCommandRequest) GetWait() bool {
+	if x != nil {
+		return x.Wait
+	}
+	return false
+}
+
+func (x *ReadCommandRequest) GetOffset() int64 {
+	if x != nil && x.Offset != nil {
+		return *x.Offset
+	}
+	return 0
+}
+
+type ReadCommandResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	Exit          *int32                 `protobuf:"varint,3,opt,name=exit,proto3,oneof" json:"exit,omitempty"`
+	Reason        string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	Stdout        string                 `protobuf:"bytes,5,opt,name=stdout,proto3" json:"stdout,omitempty"`
+	Stderr        string                 `protobuf:"bytes,6,opt,name=stderr,proto3" json:"stderr,omitempty"`
+	StdoutFrom    int64                  `protobuf:"varint,7,opt,name=stdout_from,json=stdoutFrom,proto3" json:"stdout_from,omitempty"`
+	StderrFrom    int64                  `protobuf:"varint,8,opt,name=stderr_from,json=stderrFrom,proto3" json:"stderr_from,omitempty"`
+	StdoutTotal   int64                  `protobuf:"varint,9,opt,name=stdout_total,json=stdoutTotal,proto3" json:"stdout_total,omitempty"`
+	StderrTotal   int64                  `protobuf:"varint,10,opt,name=stderr_total,json=stderrTotal,proto3" json:"stderr_total,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadCommandResponse) Reset() {
+	*x = ReadCommandResponse{}
+	mi := &file_orrery_engine_v1_command_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadCommandResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadCommandResponse) ProtoMessage() {}
+
+func (x *ReadCommandResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_command_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadCommandResponse.ProtoReflect.Descriptor instead.
+func (*ReadCommandResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_command_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ReadCommandResponse) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ReadCommandResponse) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *ReadCommandResponse) GetExit() int32 {
+	if x != nil && x.Exit != nil {
+		return *x.Exit
+	}
+	return 0
+}
+
+func (x *ReadCommandResponse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *ReadCommandResponse) GetStdout() string {
+	if x != nil {
+		return x.Stdout
+	}
+	return ""
+}
+
+func (x *ReadCommandResponse) GetStderr() string {
+	if x != nil {
+		return x.Stderr
+	}
+	return ""
+}
+
+func (x *ReadCommandResponse) GetStdoutFrom() int64 {
+	if x != nil {
+		return x.StdoutFrom
+	}
+	return 0
+}
+
+func (x *ReadCommandResponse) GetStderrFrom() int64 {
+	if x != nil {
+		return x.StderrFrom
+	}
+	return 0
+}
+
+func (x *ReadCommandResponse) GetStdoutTotal() int64 {
+	if x != nil {
+		return x.StdoutTotal
+	}
+	return 0
+}
+
+func (x *ReadCommandResponse) GetStderrTotal() int64 {
+	if x != nil {
+		return x.StderrTotal
+	}
+	return 0
+}
+
 var File_orrery_engine_v1_command_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_command_proto_rawDesc = "" +
@@ -870,7 +1134,31 @@ const file_orrery_engine_v1_command_proto_rawDesc = "" +
 	"\x05state\x18\x01 \x01(\x0e2!.orrery.engine.v1.CommandEndStateR\x05state\x12\x12\n" +
 	"\x04exit\x18\x02 \x01(\x05R\x04exit\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\x12:\n" +
-	"\bfeedback\x18\x04 \x01(\v2\x1e.orrery.fleet.v1.FleetFeedbackR\bfeedback*e\n" +
+	"\bfeedback\x18\x04 \x01(\v2\x1e.orrery.fleet.v1.FleetFeedbackR\bfeedback\"L\n" +
+	"\x13StartCommandRequest\x125\n" +
+	"\x03run\x18\x01 \x01(\v2#.orrery.engine.v1.RunCommandRequestR\x03run\"&\n" +
+	"\x14StartCommandResponse\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"`\n" +
+	"\x12ReadCommandRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04wait\x18\x02 \x01(\bR\x04wait\x12\x1b\n" +
+	"\x06offset\x18\x03 \x01(\x03H\x00R\x06offset\x88\x01\x01B\t\n" +
+	"\a_offset\"\xad\x02\n" +
+	"\x13ReadCommandResponse\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\x12\x17\n" +
+	"\x04exit\x18\x03 \x01(\x05H\x00R\x04exit\x88\x01\x01\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x16\n" +
+	"\x06stdout\x18\x05 \x01(\tR\x06stdout\x12\x16\n" +
+	"\x06stderr\x18\x06 \x01(\tR\x06stderr\x12\x1f\n" +
+	"\vstdout_from\x18\a \x01(\x03R\n" +
+	"stdoutFrom\x12\x1f\n" +
+	"\vstderr_from\x18\b \x01(\x03R\n" +
+	"stderrFrom\x12!\n" +
+	"\fstdout_total\x18\t \x01(\x03R\vstdoutTotal\x12!\n" +
+	"\fstderr_total\x18\n" +
+	" \x01(\x03R\vstderrTotalB\a\n" +
+	"\x05_exit*e\n" +
 	"\rCommandStream\x12\x1e\n" +
 	"\x1aCOMMAND_STREAM_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15COMMAND_STREAM_STDOUT\x10\x01\x12\x19\n" +
@@ -881,8 +1169,10 @@ const file_orrery_engine_v1_command_proto_rawDesc = "" +
 	"\x17COMMAND_END_STATE_LIMIT\x10\x02\x12\x1d\n" +
 	"\x19COMMAND_END_STATE_STOPPED\x10\x03\x12\x1d\n" +
 	"\x19COMMAND_END_STATE_NOT_RUN\x10\x04\x12\x1a\n" +
-	"\x16COMMAND_END_STATE_LOST\x10\x052\xa0\x02\n" +
-	"\bCommands\x12W\n" +
+	"\x16COMMAND_END_STATE_LOST\x10\x052\xdb\x03\n" +
+	"\bCommands\x12]\n" +
+	"\fStartCommand\x12%.orrery.engine.v1.StartCommandRequest\x1a&.orrery.engine.v1.StartCommandResponse\x12Z\n" +
+	"\vReadCommand\x12$.orrery.engine.v1.ReadCommandRequest\x1a%.orrery.engine.v1.ReadCommandResponse\x12W\n" +
 	"\n" +
 	"RunCommand\x12#.orrery.engine.v1.RunCommandRequest\x1a$.orrery.engine.v1.RunCommandResponse\x12Z\n" +
 	"\vStopCommand\x12$.orrery.engine.v1.StopCommandRequest\x1a%.orrery.engine.v1.StopCommandResponse\x12_\n" +
@@ -902,7 +1192,7 @@ func file_orrery_engine_v1_command_proto_rawDescGZIP() []byte {
 }
 
 var file_orrery_engine_v1_command_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_orrery_engine_v1_command_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_orrery_engine_v1_command_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_orrery_engine_v1_command_proto_goTypes = []any{
 	(CommandStream)(0),           // 0: orrery.engine.v1.CommandStream
 	(CommandEndState)(0),         // 1: orrery.engine.v1.CommandEndState
@@ -916,30 +1206,39 @@ var file_orrery_engine_v1_command_proto_goTypes = []any{
 	(*CommandRunning)(nil),       // 9: orrery.engine.v1.CommandRunning
 	(*CommandOutput)(nil),        // 10: orrery.engine.v1.CommandOutput
 	(*CommandEnded)(nil),         // 11: orrery.engine.v1.CommandEnded
-	(*v1.FleetDimensions)(nil),   // 12: orrery.fleet.v1.FleetDimensions
-	(*v1.FleetFeedback)(nil),     // 13: orrery.fleet.v1.FleetFeedback
+	(*StartCommandRequest)(nil),  // 12: orrery.engine.v1.StartCommandRequest
+	(*StartCommandResponse)(nil), // 13: orrery.engine.v1.StartCommandResponse
+	(*ReadCommandRequest)(nil),   // 14: orrery.engine.v1.ReadCommandRequest
+	(*ReadCommandResponse)(nil),  // 15: orrery.engine.v1.ReadCommandResponse
+	(*v1.FleetDimensions)(nil),   // 16: orrery.fleet.v1.FleetDimensions
+	(*v1.FleetFeedback)(nil),     // 17: orrery.fleet.v1.FleetFeedback
 }
 var file_orrery_engine_v1_command_proto_depIdxs = []int32{
-	12, // 0: orrery.engine.v1.RunCommandRequest.estimate:type_name -> orrery.fleet.v1.FleetDimensions
-	13, // 1: orrery.engine.v1.RunCommandResponse.prior:type_name -> orrery.fleet.v1.FleetFeedback
+	16, // 0: orrery.engine.v1.RunCommandRequest.estimate:type_name -> orrery.fleet.v1.FleetDimensions
+	17, // 1: orrery.engine.v1.RunCommandResponse.prior:type_name -> orrery.fleet.v1.FleetFeedback
 	8,  // 2: orrery.engine.v1.WatchCommandResponse.queued:type_name -> orrery.engine.v1.CommandQueued
 	9,  // 3: orrery.engine.v1.WatchCommandResponse.running:type_name -> orrery.engine.v1.CommandRunning
 	10, // 4: orrery.engine.v1.WatchCommandResponse.output:type_name -> orrery.engine.v1.CommandOutput
 	11, // 5: orrery.engine.v1.WatchCommandResponse.ended:type_name -> orrery.engine.v1.CommandEnded
 	0,  // 6: orrery.engine.v1.CommandOutput.stream:type_name -> orrery.engine.v1.CommandStream
 	1,  // 7: orrery.engine.v1.CommandEnded.state:type_name -> orrery.engine.v1.CommandEndState
-	13, // 8: orrery.engine.v1.CommandEnded.feedback:type_name -> orrery.fleet.v1.FleetFeedback
-	2,  // 9: orrery.engine.v1.Commands.RunCommand:input_type -> orrery.engine.v1.RunCommandRequest
-	4,  // 10: orrery.engine.v1.Commands.StopCommand:input_type -> orrery.engine.v1.StopCommandRequest
-	6,  // 11: orrery.engine.v1.Commands.WatchCommand:input_type -> orrery.engine.v1.WatchCommandRequest
-	3,  // 12: orrery.engine.v1.Commands.RunCommand:output_type -> orrery.engine.v1.RunCommandResponse
-	5,  // 13: orrery.engine.v1.Commands.StopCommand:output_type -> orrery.engine.v1.StopCommandResponse
-	7,  // 14: orrery.engine.v1.Commands.WatchCommand:output_type -> orrery.engine.v1.WatchCommandResponse
-	12, // [12:15] is the sub-list for method output_type
-	9,  // [9:12] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	17, // 8: orrery.engine.v1.CommandEnded.feedback:type_name -> orrery.fleet.v1.FleetFeedback
+	2,  // 9: orrery.engine.v1.StartCommandRequest.run:type_name -> orrery.engine.v1.RunCommandRequest
+	12, // 10: orrery.engine.v1.Commands.StartCommand:input_type -> orrery.engine.v1.StartCommandRequest
+	14, // 11: orrery.engine.v1.Commands.ReadCommand:input_type -> orrery.engine.v1.ReadCommandRequest
+	2,  // 12: orrery.engine.v1.Commands.RunCommand:input_type -> orrery.engine.v1.RunCommandRequest
+	4,  // 13: orrery.engine.v1.Commands.StopCommand:input_type -> orrery.engine.v1.StopCommandRequest
+	6,  // 14: orrery.engine.v1.Commands.WatchCommand:input_type -> orrery.engine.v1.WatchCommandRequest
+	13, // 15: orrery.engine.v1.Commands.StartCommand:output_type -> orrery.engine.v1.StartCommandResponse
+	15, // 16: orrery.engine.v1.Commands.ReadCommand:output_type -> orrery.engine.v1.ReadCommandResponse
+	3,  // 17: orrery.engine.v1.Commands.RunCommand:output_type -> orrery.engine.v1.RunCommandResponse
+	5,  // 18: orrery.engine.v1.Commands.StopCommand:output_type -> orrery.engine.v1.StopCommandResponse
+	7,  // 19: orrery.engine.v1.Commands.WatchCommand:output_type -> orrery.engine.v1.WatchCommandResponse
+	15, // [15:20] is the sub-list for method output_type
+	10, // [10:15] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_command_proto_init() }
@@ -953,13 +1252,15 @@ func file_orrery_engine_v1_command_proto_init() {
 		(*WatchCommandResponse_Output)(nil),
 		(*WatchCommandResponse_Ended)(nil),
 	}
+	file_orrery_engine_v1_command_proto_msgTypes[12].OneofWrappers = []any{}
+	file_orrery_engine_v1_command_proto_msgTypes[13].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_command_proto_rawDesc), len(file_orrery_engine_v1_command_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   10,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

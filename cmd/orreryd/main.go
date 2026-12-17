@@ -2896,8 +2896,13 @@ func (h *sessionHost) newCallerEvents(st *store.Store, opts options, stateDir st
 	})
 	passes := []enginehost.CallerPass{
 		enginehost.NewPendingWorkEvents(enginehost.PendingWorkEventsConfig{
-			Store: st, Sender: sender,
-			Kinds: []enginehost.WorkKind{enginehost.StepWorkKind(st), enginehost.CaptureWorkKind(st, stateDir)},
+			Store:  st,
+			Sender: sender,
+			Kinds: []enginehost.WorkKind{
+				enginehost.StepWorkKind(st),
+				enginehost.CaptureWorkKind(st, stateDir),
+				enginehost.CommandWorkKind(st),
+			},
 		}),
 		enginehost.NewStepWakes(enginehost.StepWakesConfig{Store: st, Sender: sender}),
 		planner.NewEpicCallerEvents(planner.EpicCallerEventsConfig{Store: st, Sender: sender}),

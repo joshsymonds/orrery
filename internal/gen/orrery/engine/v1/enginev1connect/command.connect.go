@@ -33,6 +33,10 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// CommandsStartCommandProcedure is the fully-qualified name of the Commands's StartCommand RPC.
+	CommandsStartCommandProcedure = "/orrery.engine.v1.Commands/StartCommand"
+	// CommandsReadCommandProcedure is the fully-qualified name of the Commands's ReadCommand RPC.
+	CommandsReadCommandProcedure = "/orrery.engine.v1.Commands/ReadCommand"
 	// CommandsRunCommandProcedure is the fully-qualified name of the Commands's RunCommand RPC.
 	CommandsRunCommandProcedure = "/orrery.engine.v1.Commands/RunCommand"
 	// CommandsStopCommandProcedure is the fully-qualified name of the Commands's StopCommand RPC.
@@ -43,6 +47,10 @@ const (
 
 // CommandsClient is a client for the orrery.engine.v1.Commands service.
 type CommandsClient interface {
+	// StartCommand submits with a durable completion event for the calling session.
+	StartCommand(context.Context, *connect.Request[v1.StartCommandRequest]) (*connect.Response[v1.StartCommandResponse], error)
+	// ReadCommand reads a caller's own command, optionally waiting until terminal.
+	ReadCommand(context.Context, *connect.Request[v1.ReadCommandRequest]) (*connect.Response[v1.ReadCommandResponse], error)
 	// RunCommand queues a command run and returns its id. The run starts when a machine is granted it.
 	RunCommand(context.Context, *connect.Request[v1.RunCommandRequest]) (*connect.Response[v1.RunCommandResponse], error)
 	// StopCommand stops a command run by its id, recording the reason, and returns once the stop is requested.
@@ -63,6 +71,18 @@ func NewCommandsClient(httpClient connect.HTTPClient, baseURL string, opts ...co
 	baseURL = strings.TrimRight(baseURL, "/")
 	commandsMethods := v1.File_orrery_engine_v1_command_proto.Services().ByName("Commands").Methods()
 	return &commandsClient{
+		startCommand: connect.NewClient[v1.StartCommandRequest, v1.StartCommandResponse](
+			httpClient,
+			baseURL+CommandsStartCommandProcedure,
+			connect.WithSchema(commandsMethods.ByName("StartCommand")),
+			connect.WithClientOptions(opts...),
+		),
+		readCommand: connect.NewClient[v1.ReadCommandRequest, v1.ReadCommandResponse](
+			httpClient,
+			baseURL+CommandsReadCommandProcedure,
+			connect.WithSchema(commandsMethods.ByName("ReadCommand")),
+			connect.WithClientOptions(opts...),
+		),
 		runCommand: connect.NewClient[v1.RunCommandRequest, v1.RunCommandResponse](
 			httpClient,
 			baseURL+CommandsRunCommandProcedure,
@@ -86,9 +106,21 @@ func NewCommandsClient(httpClient connect.HTTPClient, baseURL string, opts ...co
 
 // commandsClient implements CommandsClient.
 type commandsClient struct {
+	startCommand *connect.Client[v1.StartCommandRequest, v1.StartCommandResponse]
+	readCommand  *connect.Client[v1.ReadCommandRequest, v1.ReadCommandResponse]
 	runCommand   *connect.Client[v1.RunCommandRequest, v1.RunCommandResponse]
 	stopCommand  *connect.Client[v1.StopCommandRequest, v1.StopCommandResponse]
 	watchCommand *connect.Client[v1.WatchCommandRequest, v1.WatchCommandResponse]
+}
+
+// StartCommand calls orrery.engine.v1.Commands.StartCommand.
+func (c *commandsClient) StartCommand(ctx context.Context, req *connect.Request[v1.StartCommandRequest]) (*connect.Response[v1.StartCommandResponse], error) {
+	return c.startCommand.CallUnary(ctx, req)
+}
+
+// ReadCommand calls orrery.engine.v1.Commands.ReadCommand.
+func (c *commandsClient) ReadCommand(ctx context.Context, req *connect.Request[v1.ReadCommandRequest]) (*connect.Response[v1.ReadCommandResponse], error) {
+	return c.readCommand.CallUnary(ctx, req)
 }
 
 // RunCommand calls orrery.engine.v1.Commands.RunCommand.
@@ -108,6 +140,10 @@ func (c *commandsClient) WatchCommand(ctx context.Context, req *connect.Request[
 
 // CommandsHandler is an implementation of the orrery.engine.v1.Commands service.
 type CommandsHandler interface {
+	// StartCommand submits with a durable completion event for the calling session.
+	StartCommand(context.Context, *connect.Request[v1.StartCommandRequest]) (*connect.Response[v1.StartCommandResponse], error)
+	// ReadCommand reads a caller's own command, optionally waiting until terminal.
+	ReadCommand(context.Context, *connect.Request[v1.ReadCommandRequest]) (*connect.Response[v1.ReadCommandResponse], error)
 	// RunCommand queues a command run and returns its id. The run starts when a machine is granted it.
 	RunCommand(context.Context, *connect.Request[v1.RunCommandRequest]) (*connect.Response[v1.RunCommandResponse], error)
 	// StopCommand stops a command run by its id, recording the reason, and returns once the stop is requested.
@@ -124,6 +160,18 @@ type CommandsHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewCommandsHandler(svc CommandsHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	commandsMethods := v1.File_orrery_engine_v1_command_proto.Services().ByName("Commands").Methods()
+	commandsStartCommandHandler := connect.NewUnaryHandler(
+		CommandsStartCommandProcedure,
+		svc.StartCommand,
+		connect.WithSchema(commandsMethods.ByName("StartCommand")),
+		connect.WithHandlerOptions(opts...),
+	)
+	commandsReadCommandHandler := connect.NewUnaryHandler(
+		CommandsReadCommandProcedure,
+		svc.ReadCommand,
+		connect.WithSchema(commandsMethods.ByName("ReadCommand")),
+		connect.WithHandlerOptions(opts...),
+	)
 	commandsRunCommandHandler := connect.NewUnaryHandler(
 		CommandsRunCommandProcedure,
 		svc.RunCommand,
@@ -144,6 +192,10 @@ func NewCommandsHandler(svc CommandsHandler, opts ...connect.HandlerOption) (str
 	)
 	return "/orrery.engine.v1.Commands/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case CommandsStartCommandProcedure:
+			commandsStartCommandHandler.ServeHTTP(w, r)
+		case CommandsReadCommandProcedure:
+			commandsReadCommandHandler.ServeHTTP(w, r)
 		case CommandsRunCommandProcedure:
 			commandsRunCommandHandler.ServeHTTP(w, r)
 		case CommandsStopCommandProcedure:
@@ -158,6 +210,14 @@ func NewCommandsHandler(svc CommandsHandler, opts ...connect.HandlerOption) (str
 
 // UnimplementedCommandsHandler returns CodeUnimplemented from all methods.
 type UnimplementedCommandsHandler struct{}
+
+func (UnimplementedCommandsHandler) StartCommand(context.Context, *connect.Request[v1.StartCommandRequest]) (*connect.Response[v1.StartCommandResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Commands.StartCommand is not implemented"))
+}
+
+func (UnimplementedCommandsHandler) ReadCommand(context.Context, *connect.Request[v1.ReadCommandRequest]) (*connect.Response[v1.ReadCommandResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Commands.ReadCommand is not implemented"))
+}
 
 func (UnimplementedCommandsHandler) RunCommand(context.Context, *connect.Request[v1.RunCommandRequest]) (*connect.Response[v1.RunCommandResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Commands.RunCommand is not implemented"))

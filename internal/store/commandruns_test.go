@@ -210,3 +210,42 @@ func TestWriterCommandMigrationKeepsUnobservedRuns(t *testing.T) {
 		t.Fatalf("after migration got %+v, %v, want %+v", got, err, run)
 	}
 }
+
+func TestCommandEndOwedOnlyToSubmittingSession(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := openSyncStore(t)
+	run := queuedCommandRun()
+	if _, err := s.AddCommandRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	run.Notify = true
+	id, err := s.AddCommandRun(ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(count int, ended bool) {
+		t.Helper()
+		work, err := s.OpenWork(ctx, run.Caller)
+		if err != nil || len(work) != count {
+			t.Fatalf("pending %v, want %d, err %v", work, count, err)
+		}
+		if count > 0 &&
+			(work[0].Event != "command:c2" || work[0].Kind != "command" || work[0].Work != "c2" || work[0].Ended.IsZero() == ended) {
+			t.Fatal(work)
+		}
+	}
+	check(1, false)
+	if err = s.RecordCommandEnd(ctx, id, CommandEnd{State: "exited", Ended: run.Created.Add(time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	check(1, true)
+	if err = s.MarkCallerEvent(ctx, "command:c2", "other", run.Created); err != nil {
+		t.Fatal(err)
+	}
+	check(1, true)
+	if err = s.MarkCallerEvent(ctx, "command:c2", run.Caller, run.Created); err != nil {
+		t.Fatal(err)
+	}
+	check(0, true)
+}

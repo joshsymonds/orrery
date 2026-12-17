@@ -107,6 +107,10 @@ func assembleTable(
 	if err != nil {
 		return nil, fmt.Errorf("new orrery server: %w", err)
 	}
+	commands, err := commandTools(set.commands)
+	if err != nil {
+		return nil, fmt.Errorf("command tools: %w", err)
+	}
 	machineList, err := machineTools(set.machines)
 	if err != nil {
 		return nil, fmt.Errorf("new orrery server: %w", err)
@@ -124,7 +128,7 @@ func assembleTable(
 		return nil, fmt.Errorf("new orrery server: %w", err)
 	}
 	tools := slices.Concat(stepList, epicList, contractList, evidenceList, cronList, designList, stageList, recordList,
-		failureList, machineList, planList, []Tool{receipt, trace})
+		failureList, commands, machineList, planList, []Tool{receipt, trace})
 	if set.delivery != nil {
 		tools = slices.DeleteFunc(tools, standaloneTool)
 	}

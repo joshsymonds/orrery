@@ -31,6 +31,7 @@ var ErrCommandRunNotFound = errors.New("command run not found")
 // CommandRun is one command run as the store keeps it: what `orrery command run` asked orreryd to run, for whom and
 // where, and the grant and machine it was launched on. ID is the run's row id; the run's command id is "c" and ID.
 type CommandRun struct {
+	Notify bool                  // Register a durable command_end for an asynchronous caller on insertion.
 	Signal *fleetv1.FleetRequest // submission, inserted atomically with a new run
 	// ID is the run's row id, set by AddCommandRun.
 	ID int64
@@ -105,6 +106,22 @@ func (s *Store) AddCommandRun(ctx context.Context, run CommandRun) (int64, error
 		if insertErr != nil {
 			return fmt.Errorf("insert command run in %s: %w", run.Repository, insertErr)
 		}
+		if run.Notify {
+			work := "c" + strconv.FormatInt(id, 10)
+			if beginErr := BeginWork(
+				ctx,
+				queries,
+				PendingWork{
+					Session: run.Caller,
+					Kind:    CommandWork,
+					Work:    work,
+					Event:   CommandEventID(work),
+					Started: run.Created,
+				},
+			); beginErr != nil {
+				return beginErr
+			}
+		}
 		if request := run.Signal; request != nil {
 			work := strconv.FormatInt(id, 10)
 			request.RequestId = "c" + work
@@ -164,9 +181,18 @@ func (s *Store) RecordCommandEnd(ctx context.Context, id int64, end CommandEnd) 
 		if err != nil {
 			return fmt.Errorf("record end of command run %d: %w", id, err)
 		}
-		return commandRunWritten(id, rows)
+		if writeErr := commandRunWritten(id, rows); writeErr != nil {
+			return writeErr
+		}
+		return EndWork(ctx, queries, CommandWork, "c"+strconv.FormatInt(id, 10), end.Ended)
 	})
 }
+
+// CommandWork identifies scheduled commands in pending_work.
+const CommandWork = "command"
+
+// CommandEventID is the stable delivery key for a command.
+func CommandEventID(work string) string { return "command:" + work }
 
 // CommandRunByID returns the command run with the id given. It returns ErrCommandRunNotFound when no run has the id.
 func (s *Store) CommandRunByID(ctx context.Context, id int64) (CommandRun, error) {
@@ -301,4 +327,27 @@ func (s *Store) OpenStepCommands(ctx context.Context, caller string) ([]CommandR
 		)
 	}
 	return runs, nil
+}
+
+type commandWaitKey struct{ caller, work string }
+
+// HoldCommandEvent keeps the pending-work pass from sending a second prompt while
+// a foreground tool waits. Call release even on disconnect so an owed end is retried.
+func (s *Store) HoldCommandEvent(caller, work string) func() {
+	key := commandWaitKey{caller, work}
+	s.commandWaitMu.Lock()
+	if s.commandWaits == nil {
+		s.commandWaits = make(map[commandWaitKey]int)
+	}
+	s.commandWaits[key]++
+	s.commandWaitMu.Unlock()
+	return func() {
+		s.commandWaitMu.Lock()
+		s.commandWaits[key]--
+		if s.commandWaits[key] == 0 {
+			delete(s.commandWaits, key)
+		}
+		s.commandWaitMu.Unlock()
+		s.fireCallerEvent()
+	}
 }

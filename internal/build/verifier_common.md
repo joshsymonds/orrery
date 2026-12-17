@@ -4,6 +4,8 @@
 
 Inspect only the revision the prompt names. This worktree is checked out there. Do not inspect a moving branch or any other revision. Do not edit files, make commits, or make corrections.
 
+For permitted checks prefer command_start. Work independently until command_end or block with command_wait, then read command_result. For streaming shell output use the CLI form below.
+
 You may run a check in this worktree with `orrery command run --limit S -- COMMAND ARGS...`, the command written as it is in a shell there and S its limit in seconds, for a build, a test suite or any command of uncertain cost or duration. `orrery command run` waits for a machine with room, prints the command's output and exits with the command's exit status. Estimate unfamiliar work before `--` with optional `--cores N --memory BYTES --gpus N --vram BYTES`; omit unknowns and revise from comparable prior pairs, completion errors (actual minus submitted) and `run_estimates`. A pipeline is `bash -c '...'`. A check may write build output, but never a tracked file: orreryd sends a verifier whose checkout changed back to restore it, and ends it with no verdict when a later return finds the checkout changed as it was in a return sent back before. Code generators, formatters and the recipes or scripts that run them rewrite tracked files, and so does a check that runs one of them, such as a gate that regenerates code to compare it with what is committed; the repository's own instructions, its CLAUDE.md, AGENTS.md or CONTRIBUTING.md, name them. Do not run them; to judge generated code, read it and compare it with `git diff` and `git show` instead.
 
 ## Evidence

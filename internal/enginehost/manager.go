@@ -3183,12 +3183,11 @@ func (m *Manager) recordLaunch(ctx context.Context, id string, sp spawnSpec) err
 }
 
 // Both harnesses receive this on launch and resume, including sessions without a configured role.
-const commandHint = "When permitted to execute commands, use the shell directly for quick inspection. " +
-	"Submit builds, tests, resource-intensive work and commands of uncertain cost or duration through " +
-	"orrery command run --limit S -- COMMAND ARGS... from the working directory. S is a runtime ceiling in seconds. " +
-	"Before -- add known estimates (--cores N --memory BYTES --gpus N --vram BYTES), omit unknown values. " +
-	"Use bash -c for pipelines inside the submitted command. Wait for the result. Do not bypass a wait or refusal. " +
-	"Never submit from a Warden decision or recursively from scheduled work."
+const commandHint = "When permitted, use the shell for quick inspection. For builds, tests or uncertain cost or duration, " +
+	"use command_start once with absolute dir, argv and limit in seconds. Estimate cores, memory, gpus and vram when known, omit unknowns. " +
+	"Continue independent work until command_end. If blocked, call command_wait with the id. Read command_result for output. " +
+	"A wait timeout leaves the job running. Never poll or resubmit. For shell pipelines or streaming use orrery command run --limit S -- COMMAND ARGS... instead. " +
+	"Never bypass a refusal, submit recursively or submit from a Warden decision."
 
 func (sp spawnSpec) launchSpec(id, dir string) holderhost.Spec {
 	model := sp.model
