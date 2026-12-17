@@ -9,6 +9,7 @@ import psycopg
 
 from cluster import Cluster, HERE
 from migrate import import_snapshot, verify, Refused
+from preflight import inspect_source
 
 
 class ImportTest(Cluster):
@@ -57,7 +58,10 @@ class ImportTest(Cluster):
                 INSERT INTO events (session_id,kind,at,payload) VALUES ('s','test',2,'{}') RETURNING seq
             """).fetchone()
             self.assertEqual(row, (9007199254740994,))
-        self.pg.execute("UPDATE client_messages SET body=decode('0000','hex')")
+        with self.pg.transaction():
+            self.pg.execute("SELECT orrery_internal.begin_write()")
+            self.pg.execute("UPDATE client_messages SET body=decode('0000','hex')")
+            self.pg.execute("SELECT orrery_internal.finish_write()")
         with self.assertRaisesRegex(Refused, "client_messages"):
             verify(self.pg)
 
@@ -78,6 +82,14 @@ class ImportTest(Cluster):
         with self.assertRaisesRegex(Refused, "WAL"):
             import_snapshot(self.path, self.pg)
         self.assertEqual(self.sql_count(), 0)
+
+    def test_closed_wal_snapshot(self):
+        self.db.executescript("PRAGMA journal_mode=WAL; UPDATE sessions SET pane='closed';")
+        self.db.close()
+        inspect_source(self.path)
+        for suffix in ("-wal", "-shm"):
+            self.assertFalse(Path(str(self.path) + suffix).exists())
+        self.assertEqual(import_snapshot(self.path, self.pg), verify(self.pg))
 
     def sql_count(self):
         return self.pg.execute("SELECT count(*) FROM pg_tables WHERE schemaname='public'").fetchone()[0]

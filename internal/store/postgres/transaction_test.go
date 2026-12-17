@@ -90,6 +90,34 @@ func TestWriteVisibility(t *testing.T) {
 	if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM events").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("persisted %d events, %v", count, err)
 	}
+	// Resolve a lost reply by transaction ID, including the single-slot case.
+	for _, commit := range []bool{false, true} {
+		tx, err := pool.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var xid string
+		if err := tx.QueryRowContext(ctx, "SELECT pg_current_xact_id()::text").Scan(&xid); err != nil {
+			_ = tx.Rollback()
+			t.Fatal(err)
+		}
+		if commit {
+			err = tx.Commit()
+		} else {
+			err = tx.Rollback()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		lost := errors.New("socket lost")
+		err = writer.resolve(ctx, xid, lost)
+		if commit && err != nil || !commit && !errors.Is(err, lost) {
+			t.Errorf("resolve committed=%t returned %v", commit, err)
+		}
+	}
+	if err := writer.resolve(ctx, "invalid", stop); !errors.Is(err, ErrCommitUnknown) || errors.Is(err, stop) {
+		t.Errorf("unresolved outcome should not expose a retryable error, got %v", err)
+	}
 }
 
 func TestConnectionBoundary(t *testing.T) {

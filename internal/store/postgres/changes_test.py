@@ -28,6 +28,15 @@ class ChangesTest(Cluster):
     def test_outside_guard(self):
         with self.assertRaisesRegex(psycopg.Error, "outside"):
             self.pg.execute("INSERT INTO epic_sessions (epic,session,call,at) VALUES ('z','s','c',1)")
+        with self.assertRaisesRegex(psycopg.Error, "outside"):
+            self.pg.execute("INSERT INTO sessions (id,server,pane) VALUES ('s','server','pane')")
+
+    def test_unfinished_write_cannot_commit(self):
+        with self.assertRaisesRegex(psycopg.Error, "unfinished"):
+            with self.pg.transaction():
+                self.begin()
+                self.pg.execute("INSERT INTO epic_sessions (epic,session,call,at) VALUES ('unflushed','s','c',1)")
+        self.assertEqual(self.pg.execute("SELECT count(*) FROM epic_sessions WHERE epic='unflushed'").fetchone(), (0,))
 
     def test_capture_and_rollback(self):
         with self.pg.transaction(force_rollback=True):
@@ -72,6 +81,43 @@ class ChangesTest(Cluster):
             AND EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='public' AND tablename=c.table_name)
             AND NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='capture_epic'
                 AND tgrelid=to_regclass('public.' || c.table_name))"""), [])
+
+    def test_indirect_changes(self):
+        with self.pg.transaction(force_rollback=True):
+            self.begin()
+            self.pg.execute("""
+                INSERT INTO sessions (id,server,pane) VALUES ('steerer','host','pane');
+                INSERT INTO epics (id,repository,title,approved,intent,care,approach,release_then,
+                                   checks,phase,created,changed,steerer)
+                VALUES ('work','repo','','','','','','','','',1,1,'steerer');
+                INSERT INTO evidence_runs (id,epic,item,revision,phase,source,state,spec,created)
+                VALUES ('run','work','task','rev','red','captured','waiting','',1);
+                INSERT INTO epic_triggers (epic,id,cause,state,created)
+                VALUES ('work','episode','test','pending',1);
+                INSERT INTO build_blockages (change_id,task,position,episode,problem,since,observed)
+                VALUES ('work',1,'pos','episode','problem',1,1);
+                INSERT INTO design_conversations VALUES ('design',1,'first','',1),('design',2,'latest','first',2);
+                INSERT INTO design_steps (step,design,kind,subject,repository,revision,delta,created)
+                VALUES ('step','design','research','','repo','rev','',1)""")
+            moved = {"epics": ["work"], "sessions": ["steerer"], "seq": 0}
+            self.assertEqual(self.flush(), moved)
+            self.begin()
+            self.pg.execute("INSERT INTO evidence_artifacts (run,position,path,state) VALUES ('run',1,'a','kept')")
+            self.assertEqual(self.flush(), moved)
+            self.begin()
+            self.pg.execute("UPDATE evidence_artifacts SET path=path WHERE run='run'")
+            self.assertEqual(self.flush(), moved)
+            self.begin()
+            self.pg.execute("DELETE FROM build_blockages WHERE change_id='work'")
+            self.assertEqual(self.flush(), moved)
+            state = self.pg.execute("SELECT state FROM epic_triggers WHERE id='episode'").fetchone()
+            self.assertEqual(state, ("consumed",))
+            self.begin()
+            self.pg.execute("UPDATE design_steps SET doing='reviewing' WHERE step='step'")
+            self.assertEqual(self.flush(), {"epics": [], "sessions": ["latest"], "seq": 0})
+            self.begin()
+            self.pg.execute("DELETE FROM design_steps WHERE step='step'")
+            self.assertEqual(self.flush(), {"epics": [], "sessions": [], "seq": 0})
 
 
 if __name__ == "__main__":
