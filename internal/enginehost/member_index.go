@@ -1,0 +1,67 @@
+package enginehost
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/grants"
+)
+
+// The preview and fleet board have their own budgets. Keep complete rows
+// within the remaining space. References only compress equal display data,
+// never matching or selecting requests for the judge.
+func memberIndex(offers []grants.MemberOffer) (string, int, error) {
+	profiles := make(map[string]int)
+	var out strings.Builder
+	limit := judgeBodyBytes - judgeBoardBytes - judgePreviewBytes - len(memberInstructions) - judgeLineBytes
+	for i, o := range offers {
+		row := fmt.Sprintf(
+			"row %d request=%q since=%s",
+			i+1,
+			JudgeText(o.RequestID, judgeIDBytes),
+			o.Since.UTC().Format(time.RFC3339),
+		)
+		if o.Subscribers > 0 {
+			row += fmt.Sprintf(" subscribers=%d oldest=%v", o.Subscribers, o.DemandSince)
+		}
+		profile, err := memberProfile(o)
+		if err != nil {
+			return "", 0, err
+		}
+		if ref, ok := profiles[profile]; ok {
+			row += fmt.Sprintf(" same details as row %d\n", ref)
+		} else {
+			profiles[profile] = i + 1
+			row += " " + profile + "\n"
+		}
+		if out.Len()+len(row) > limit {
+			if i == 0 {
+				return "", 0, fmt.Errorf("member offer needs %d bytes, available %d", len(row), limit)
+			}
+			return out.String(), i, nil
+		}
+		out.WriteString(row)
+	}
+	return out.String(), len(offers), nil
+}
+
+func memberProfile(o grants.MemberOffer) (string, error) {
+	o.Program = JudgeText(o.Program, judgeNameBytes)
+	o.Workload = JudgeText(o.Workload, judgeLabelBytes)
+	o.Project = JudgeText(o.Project, judgeLabelBytes)
+	// Row-specific fields are carried separately or private to the broker.
+	// Shadow their JSON names without copying the rest of the schema.
+	o.Subscribers, o.DemandSince = 0, nil
+	body, err := json.Marshal(struct {
+		grants.MemberOffer
+		ID      string `json:"offerId,omitempty"`
+		Request string `json:"requestId,omitempty"`
+		Time    string `json:"since,omitempty"`
+	}{MemberOffer: o})
+	if err != nil {
+		return "", fmt.Errorf("encode member offer: %w", err)
+	}
+	return judgeSafe(string(body)), nil
+}

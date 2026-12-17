@@ -33,6 +33,7 @@ const (
 	judgeFactBytes        = 360
 
 	judgeRows          = 5
+	judgePreviewBytes  = 4096
 	judgeBodyBytes     = 26 << 10
 	judgeGuidanceBytes = 6 << 10
 	judgeBoardBytes    = 5 << 10
@@ -529,7 +530,7 @@ func JudgeView(preview *JudgePreview) string {
 			}
 		}
 	}
-	return JudgeText(out.String(), 4096)
+	return JudgeText(out.String(), judgePreviewBytes)
 }
 
 // A dump in comparable feedback belongs to the earlier request, not the current one.
