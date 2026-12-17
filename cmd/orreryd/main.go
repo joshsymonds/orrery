@@ -2738,7 +2738,7 @@ func (h *sessionHost) wireStage(
 
 // wireStore points st's engine liveness at the manager, makes h.changes the change feed that st's session-events hook
 // publishes each event write to, for the Changes service to relay, and gives the host the client inbox: the parts serve
-// built in clients, or, for a start that does not come through serve and so is given none, parts built over st with no
+// built in clients, or, for a start that does not come through serve and so is given none, parts built over st with a receipt
 // renderer and no alert inbox. The alert inbox of clients, when there is one, is the one the wardens' standing notices
 // are read and changed through (h.wardenAlerts).
 func (h *sessionHost) wireStore(st *store.Store, clients clientInbox) {

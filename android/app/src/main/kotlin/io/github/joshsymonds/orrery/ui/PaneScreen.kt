@@ -217,10 +217,7 @@ internal fun PaneScreen(
     var hostStats by remember(paneId, host) { mutableStateOf<List<HostStat>?>(null) }
     // The note a head command that did not land leaves under the title row, empty for none.
     var headNote by remember(paneId, host) { mutableStateOf("") }
-    var headEpics by remember(paneId, host) { mutableStateOf(HeadEpics(emptyList(), emptyMap())) }
-    var contracts by remember(paneId, host) { mutableStateOf<List<ContractRow>>(emptyList()) }
-    // The designs the pane's conversation works, as Designs.List serves them while the screen is started.
-    var designs by remember(paneId, host) { mutableStateOf<List<DesignRow>>(emptyList()) }
+    val (headEpics, designs, contracts) = rememberHeadWork(client, pane?.orreryId.orEmpty())
     // The phone sheet a work link opened: the thing it is open on, or All for the list "+N" opens. Null while it is closed.
     var sheet by remember(paneId, host) { mutableStateOf(openSheet) }
     var nowSeconds by remember(paneId, host) { mutableLongStateOf(0L) }
@@ -315,16 +312,21 @@ internal fun PaneScreen(
                             }
                             launch {
                                 while (true) {
+                                    fetchHost(client)?.let {
+                                        servingHost = it.host
+                                        hosts = it.hosts
+                                        hostStats = it.stats
+                                    }
+                                    delay(TICK_MILLIS)
+                                }
+                            }
+                            launch {
+                                while (true) {
                                     // This read answers every wake asked for before it starts: the stream's give-up, or
                                     // a refresh. Left queued, a wake would start a second read the moment this one ends.
                                     refreshRequests.tryReceive()
                                     val polled = polling
                                     val snapshot = if (polled) fetchSnapshot(client, paneId, host) else null
-                                    // The epics, designs and contracts reads are before the host read, which stays the read's last call.
-                                    val epics = fetchHeadEpics(client, pane?.orreryId.orEmpty())
-                                    val designList = fetchHeadDesigns(client)
-                                    val listed = fetchHeadContracts(client)
-                                    val status = fetchHost(client)
                                     // Read before the snapshot's conversation is shown, so its time rows
                                     // never see the zero clock the state starts with.
                                     nowSeconds = clock()
@@ -337,14 +339,6 @@ internal fun PaneScreen(
                                         polledConversation = read.conversation
                                         read.conversation?.let { sentTexts = unsentTexts(sentTexts, it.items, queued = emptyList()) }
                                         refreshFailure = null
-                                    }
-                                    epics?.let { headEpics = it }
-                                    designList?.let { designs = it }
-                                    listed?.let { contracts = it }
-                                    status?.let {
-                                        servingHost = it.host
-                                        hosts = it.hosts
-                                        hostStats = it.stats
                                     }
                                     withTimeoutOrNull(POLL_INTERVAL_MILLIS) { refreshRequests.receive() }
                                 }

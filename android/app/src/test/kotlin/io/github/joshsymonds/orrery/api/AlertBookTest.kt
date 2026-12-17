@@ -51,6 +51,23 @@ class AlertBookTest {
     private fun AlertBook.ids(): List<String> = rows.value.map { it.id }
 
     @Test
+    fun anAckMigratesLegacyHistoryWithoutSerializingAllAlertsTogether() {
+        val prefs = context.getSharedPreferences(ALERTS_PREFERENCES, Context.MODE_PRIVATE)
+        val old = """{"id":"old","key":"session:test","state":"","title":"t","body":"b","block":"","message":1,
+            "time":$NOW,"quiet":false,"seen":0,"seq":7,"deliveredHere":0,"seenHere":0,"read":false}"""
+        prefs.edit().putString("alerts", "[$old]").putString("posted", """["old"]""").commit()
+        val first = book()
+        first.taken(alert("new"), 8L)
+        first.ack("old", AlertAckState.SEEN)
+        assertFalse("large JSON array retained", prefs.contains("alerts"))
+        val reopened = book()
+        assertEquals(setOf("new", "old"), reopened.ids().toSet())
+        assertEquals(listOf("new"), reopened.unseen())
+        assertEquals(listOf(AlertAck("old", AlertAckState.SEEN, NOW)), reopened.pendingAcks())
+        assertFalse(reopened.showOnce("old") { error("duplicate notification") })
+    }
+
+    @Test
     fun noticeRowOfMapsEachKindOfKeyAsTheServerWritesIt() {
         val base = NoticeRow(
             pane = "",
