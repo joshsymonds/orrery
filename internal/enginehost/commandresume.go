@@ -37,6 +37,8 @@ func (c *CommandRuns) Resume(ctx context.Context) error {
 // re-adopted, and a launched run with neither ends lost at restart.
 func (c *CommandRuns) resumeRun(ctx context.Context, run store.CommandRun) error {
 	switch {
+	case run.Fenced && run.State != store.CommandRunning:
+		return c.Stop(ctx, commandRunID(run.ID), "withdrawn before restart")
 	case run.State != store.CommandRunning:
 		return c.launchRun(ctx, run)
 	case run.Grant == "" || run.Holder == "":

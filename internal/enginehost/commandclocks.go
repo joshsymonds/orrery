@@ -33,7 +33,11 @@ func (r *stepRun) liveCommandClocks(ctx context.Context, at time.Time) string {
 	var out strings.Builder
 	for _, run := range firstRows(runs) {
 		id := commandRunID(run.ID)
-		w, waiting := waits[id]
+		physical := id
+		if run.Producer != 0 {
+			physical = commandRunID(run.Producer)
+		}
+		w, waiting := waits[physical]
 		switch {
 		case waiting:
 			since := w.Since

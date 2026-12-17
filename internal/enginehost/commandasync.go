@@ -45,7 +45,7 @@ func (s *commandService) StartCommand(
 			fmt.Errorf("%w: this step cannot start shell work", ErrCommandRefused),
 		)
 	}
-	resp, err := c.submitCommand(ctx, caller, run, time.Duration(run.GetLimit())*time.Second, true)
+	resp, err := c.submitCommand(ctx, caller, run, time.Duration(run.GetLimit())*time.Second, true, false)
 	if err != nil {
 		return nil, commandRPCError(connect.CodeFailedPrecondition, err)
 	}
@@ -83,7 +83,7 @@ func ownCommand(ctx context.Context, st *store.Store, caller, id string) (store.
 		return store.CommandRun{}, ErrCommandNotFound
 	}
 	run, err := st.CommandRunByID(ctx, row)
-	if errors.Is(err, store.ErrCommandRunNotFound) || err == nil && run.Caller != caller {
+	if errors.Is(err, store.ErrCommandRunNotFound) || err == nil && (run.Caller != caller || run.Action != "") {
 		return store.CommandRun{}, ErrCommandNotFound
 	}
 	if err != nil {
@@ -136,7 +136,7 @@ func (c *CommandRuns) waitCommand(ctx context.Context, row int64) (store.Command
 	if err != nil {
 		return store.CommandRun{}, err
 	}
-	defer c.closeWatch(row, watcher)
+	defer c.closeWatch(watcher)
 	for {
 		watcher.take()
 		run, readErr := c.cfg.Store.CommandRunByID(ctx, row)

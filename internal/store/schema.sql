@@ -1792,7 +1792,7 @@ CREATE TABLE command_runs (
     stdout_from INTEGER NOT NULL DEFAULT 0,
     stderr_from INTEGER NOT NULL DEFAULT 0,
     ended INTEGER
-, source_stamp TEXT NOT NULL DEFAULT '');
+, source_stamp TEXT NOT NULL DEFAULT '', producer INTEGER REFERENCES command_runs(id), action TEXT NOT NULL DEFAULT '', fenced INTEGER NOT NULL DEFAULT 0, admitted INTEGER NOT NULL DEFAULT 0, legacy_watch INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE "process_runs" (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL CHECK (kind IN ('step gate', 'node check', 'capture', 'release step', 'implementer command', 'command')),
@@ -2452,6 +2452,9 @@ CREATE INDEX proof_run_events_generation ON proof_run_events(work_id, generation
 CREATE INDEX host_inbox_host_kind_id ON host_inbox (host, kind, id);
 CREATE INDEX host_inbox_host_kind_follow_untaken ON host_inbox (host, kind, follow)
     WHERE taken IS NULL AND settled IS NULL;
+CREATE UNIQUE INDEX command_live_action ON command_runs(action)
+    WHERE action <> '' AND state <> 'ended' AND fenced = 0;
+CREATE INDEX command_subscribers ON command_runs(producer) WHERE producer IS NOT NULL;
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -2610,6 +2613,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (238,25
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (239,253,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (240,254,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (241,255,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (25,24,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (26,25,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (27,26,1);

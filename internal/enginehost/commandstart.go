@@ -49,7 +49,7 @@ func (c *CommandRuns) StartEstimated(
 		caller,
 		&v1.RunCommandRequest{Argv: argv, Limit: int64(limit / time.Second), Dir: dir, Estimate: estimate},
 		limit,
-		false,
+		false, false,
 	)
 }
 
@@ -58,7 +58,7 @@ func (c *CommandRuns) submitCommand(
 	caller string,
 	req *v1.RunCommandRequest,
 	limit time.Duration,
-	notify bool,
+	notify, legacyWatch bool,
 ) (*v1.RunCommandResponse, error) {
 	argv, dir, estimate := req.GetArgv(), req.GetDir(), req.GetEstimate()
 	if c.cfg.Store == nil {
@@ -97,7 +97,7 @@ func (c *CommandRuns) submitCommand(
 		return nil, err
 	}
 	stored := store.CommandRun{
-		Notify:     notify,
+		Notify: notify, LegacyWatch: legacyWatch,
 		Caller:     caller,
 		Host:       hostName,
 		Dir:        dir,
@@ -112,20 +112,26 @@ func (c *CommandRuns) submitCommand(
 	if err != nil {
 		return nil, err
 	}
-	id, err := c.cfg.Store.AddCommandRun(ctx, stored)
+	stored.Action, err = c.commandAction(ctx, stored)
+	if err != nil {
+		return nil, err
+	}
+	reservation, err := c.cfg.Store.ReserveCommand(ctx, stored)
 	if err != nil {
 		return nil, fmt.Errorf("record command run: %w", err)
 	}
-	stored.ID = id
-	launchCtx := context.WithoutCancel(ctx)
-	go func() {
-		if launchErr := c.launchRun(launchCtx, stored); launchErr != nil {
-			c.cfg.Logger.ErrorContext(launchCtx, "launch command run", "id", stored.ID, "err", launchErr)
-		}
-	}()
+	if reservation.Launch {
+		stored.ID = reservation.Physical
+		launchCtx := context.WithoutCancel(ctx)
+		go func() {
+			if launchErr := c.launchRun(launchCtx, stored); launchErr != nil {
+				c.cfg.Logger.ErrorContext(launchCtx, "launch command run", "id", stored.ID, "err", launchErr)
+			}
+		}()
+	}
 	return &v1.RunCommandResponse{
-		Id:        commandRunID(id),
-		RequestId: stored.Signal.RequestId,
+		Id:        commandRunID(reservation.ID),
+		RequestId: commandRunID(reservation.Physical),
 		Prior:     stored.Signal.Prior,
 	}, nil
 }

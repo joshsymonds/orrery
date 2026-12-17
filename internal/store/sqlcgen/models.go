@@ -351,6 +351,11 @@ type CommandRun struct {
 	StderrFrom   int64
 	Ended        sql.NullInt64
 	SourceStamp  string
+	Producer     sql.NullInt64
+	Action       string
+	Fenced       int64
+	Admitted     int64
+	LegacyWatch  int64
 }
 
 type Contract struct {

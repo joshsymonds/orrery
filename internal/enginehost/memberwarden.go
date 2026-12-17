@@ -109,6 +109,7 @@ func (f *FleetWarden) memberWake(ctx context.Context, work fleetWork) bool {
 }
 
 func (f *FleetWarden) ruleMembers(ctx context.Context, broker memberBroker, offers []grants.MemberOffer) error {
+	f.commandDemand(ctx, offers)
 	in := FleetWardenPromptInput{Board: f.cfg.Broker.FleetBoard(), Members: offers}
 	id, err := f.startBoundStep(ctx, in, nil, nil)
 	if err != nil {
@@ -140,4 +141,29 @@ func (f *FleetWarden) retryMembers(ctx context.Context) {
 			f.Wake(ctx, grants.FleetWake{Reasons: []grants.FleetWakeReason{grants.FleetWakeMember}})
 		}
 	}()
+}
+
+// Include current demand in each judgment without changing the offer's identity.
+func (f *FleetWarden) commandDemand(ctx context.Context, offers []grants.MemberOffer) {
+	if f.cfg.Store == nil {
+		return
+	}
+	for i, o := range offers {
+		if o.Kind != grants.KindCommand {
+			continue
+		}
+		id, err := commandRunRow(o.RequestID)
+		if err != nil {
+			continue
+		}
+		n, since, err := f.cfg.Store.CommandDemand(ctx, id)
+		if err != nil {
+			f.cfg.Logger.WarnContext(ctx, "command subscribers unavailable", "err", err)
+			continue
+		}
+		if n > 0 {
+			offers[i].Subscribers = n
+			offers[i].DemandSince = &since
+		}
+	}
 }
