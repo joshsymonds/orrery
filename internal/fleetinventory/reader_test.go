@@ -1,7 +1,6 @@
 package fleetinventory_test
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
@@ -23,14 +24,9 @@ func TestFleetR1_PrivateSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "controller.db")
 	storetest.Seed(t, path)
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The controller already records reports and health, but not fleet hosts.
-	_, err = db.ExecContext(t.Context(), `DROP TABLE fleet_hosts;
-		DELETE FROM goose_db_version WHERE version_id>220;
-		INSERT INTO host_reports VALUES ('desk',42,X'')`)
+	pgtest.Populate(t, path, `INSERT INTO host_reports VALUES ('desk',42,''::bytea)`)
+	db := pgtest.Admin(t, path)
+	_, err := db.ExecContext(t.Context(), `DROP TABLE fleet_hosts`)
 	if err = errors.Join(err, db.Close()); err != nil {
 		t.Fatal(err)
 	}

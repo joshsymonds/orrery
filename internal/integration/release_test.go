@@ -1,11 +1,12 @@
 package integration_test
 
 import (
-	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 
 	"connectrpc.com/connect"
 
@@ -121,19 +122,7 @@ func seedReleaseEpic(t *testing.T, r *buildRig, steps ...store.EpicReleaseStep) 
 // reviewing, which the release epic is not in.
 func freezeReviewRow(t *testing.T, path, id, revision string) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open store file: %v", err)
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close store file: %v", err)
-		}
-	}()
-	_, err = db.ExecContext(t.Context(), "INSERT INTO epic_reviews (epic, frozen) VALUES (?, ?)", id, revision)
-	if err != nil {
-		t.Fatalf("insert review of epic %s: %v", id, err)
-	}
+	pgtest.Populate(t, path, "INSERT INTO epic_reviews (epic, frozen) VALUES ($1, $2)", id, revision)
 }
 
 // releaseEpic returns the rig's epic as the Epics service reports it, with its release runs and its tells.

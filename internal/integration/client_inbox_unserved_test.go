@@ -3,14 +3,13 @@ package integration_test
 import (
 	"context"
 	"database/sql"
-	"math"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/store"
 
 	"connectrpc.com/connect"
 
@@ -22,16 +21,10 @@ import (
 // unservedSendText is the text of the send that serve refuses.
 const unservedSendText = "example send"
 
-// openStoreReadOnly returns a read-only handle on the store file at path. The handle's busy timeout is the largest
-// SQLite takes, so a read waits out any lock orreryd holds. The caller closes the handle at once, so orreryd keeps the
-// file.
+// openStoreReadOnly opens a PostgreSQL read pool for the caller to close.
 func openStoreReadOnly(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	query := url.Values{}
-	query.Set("mode", "ro")
-	query.Set("_busy_timeout", strconv.Itoa(math.MaxInt32))
-	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: query.Encode()}).String()
-	db, err := sql.Open("sqlite3", dsn)
+	db, err := store.OpenReadPool(t.Context(), path)
 	if err != nil {
 		t.Fatalf("open store read-only: %v", err)
 	}
@@ -203,7 +196,7 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 		if n != 1 {
 			t.Fatalf("users holds %d rows, want the one login", n)
 		}
-		n = scanStoredRows(t, dbPath, "SELECT id, user FROM devices", func(rows *sql.Rows) error {
+		n = scanStoredRows(t, dbPath, `SELECT id, "user" FROM devices`, func(rows *sql.Rows) error {
 			var id, user string
 			if err := rows.Scan(&id, &user); err != nil {
 				return err
@@ -221,7 +214,7 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 	t.Run("notice_history", func(t *testing.T) {
 		t.Parallel()
 		n := scanStoredRows(t, dbPath,
-			"SELECT alert_id, user, quiet, cleared, cleared_reason FROM notice_history",
+			`SELECT alert_id, "user", quiet, cleared, cleared_reason FROM notice_history`,
 			func(rows *sql.Rows) error {
 				var alertID, user, clearedReason string
 				var quiet bool

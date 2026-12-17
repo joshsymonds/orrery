@@ -1,11 +1,12 @@
 package integration_test
 
 import (
-	"database/sql"
 	"fmt"
 	"net"
 	"testing"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -21,7 +22,7 @@ const (
 	restartTextEvery = 33
 )
 
-// restartIDFormat is the printf format of the i-th seeded row's id, in Go and in SQLite alike.
+// restartIDFormat is the printf format of the i-th seeded row's id, in Go.
 const restartIDFormat = "restart-%05d"
 
 // restartEventAt is the time of the one event each seeded row holds. It is after every cutoff the store's retention prune
@@ -38,12 +39,12 @@ func restartRowID(i int) string {
 // restartTurnEvery-th row is a turn that was running: working every restartWorkingEvery-th row, waiting with a question
 // the rest. The other rows cycle through done, stopped, failed and interrupted by i modulo 4, the failed and
 // interrupted ones with their reason. Every row holds one event at restartEventAt, so the retention prune keeps it, and
-// every restartTextEvery-th row, from row 1, holds one unfinished text block. SQLite makes the rows itself, in
+// every restartTextEvery-th row, from row 1, holds one unfinished text block. PostgreSQL makes the rows itself, in
 // statements of one transaction: a statement per row, as ApplyEngine runs, costs seconds for this many rows, more than
 // the restart under test.
 func seedRestartRows(t *testing.T, path string, count int) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := pgtest.Open(t, path)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -56,39 +57,46 @@ func seedRestartRows(t *testing.T, path string, count int) {
 	if err != nil {
 		t.Fatalf("begin seed: %v", err)
 	}
+	defer tx.Rollback()
+	if _, err = tx.Exec("SELECT orrery_internal.begin_write()"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = tx.Exec(`
-		WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?1)
+		WITH n(i) AS (SELECT generate_series(0, $1::int - 1))
 		INSERT INTO sessions (id, server, pane, kind, dir, state, changed, question, reason)
-		SELECT printf(?2, i), '', '', ?3, '/example/project',
+		SELECT ('restart-' || to_char(i, 'FM00000')), '', '', $2, '/example/project',
 			CASE
-				WHEN i % ?4 = 0 THEN 'working'
-				WHEN i % ?5 = 0 THEN 'waiting'
+				WHEN i % $3 = 0 THEN 'working'
+				WHEN i % $4 = 0 THEN 'waiting'
 				ELSE CASE i % 4 WHEN 0 THEN 'done' WHEN 1 THEN 'stopped' WHEN 2 THEN 'failed' ELSE 'interrupted' END
 			END,
 			'1',
-			CASE WHEN i % ?5 = 0 AND i % ?4 != 0 THEN 'Which color?' ELSE '' END,
+			CASE WHEN i % $4 = 0 AND i % $3 != 0 THEN 'Which color?' ELSE '' END,
 			CASE
-				WHEN i % ?5 = 0 THEN ''
+				WHEN i % $4 = 0 THEN ''
 				WHEN i % 4 = 2 THEN 'spawn failed'
 				WHEN i % 4 = 3 THEN 'orreryd stopped during the turn'
 				ELSE ''
 			END
-		FROM n`, count, restartIDFormat, store.KindEngine, restartWorkingEvery, restartTurnEvery); err != nil {
+		FROM n`, count, store.KindEngine, restartWorkingEvery, restartTurnEvery); err != nil {
 		t.Fatalf("seed sessions: %v", err)
 	}
 	if _, err = tx.Exec(`
-		WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?1)
+		WITH n(i) AS (SELECT generate_series(0, $1::int - 1))
 		INSERT INTO events (session_id, kind, at, payload)
-		SELECT printf(?2, i), ?3, ?4, '' FROM n`,
-		count, restartIDFormat, store.EventSessionAdded, restartEventAt); err != nil {
+		SELECT ('restart-' || to_char(i, 'FM00000')), $2, $3, '' FROM n`,
+		count, store.EventSessionAdded, restartEventAt); err != nil {
 		t.Fatalf("seed session events: %v", err)
 	}
 	if _, err = tx.Exec(`
-		WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?1)
+		WITH n(i) AS (SELECT generate_series(0, $1::int - 1))
 		INSERT INTO engine_text (session_id, message_id, block_index, parent_tool_use_id, kind, text)
-		SELECT printf(?2, i), 'm1', 0, '', 'text', 'partial' FROM n WHERE i % ?3 = 1`,
-		count, restartIDFormat, restartTextEvery); err != nil {
+		SELECT ('restart-' || to_char(i, 'FM00000')), 'm1', 0, '', 'text', 'partial' FROM n WHERE i % $2 = 1`,
+		count, restartTextEvery); err != nil {
 		t.Fatalf("seed unfinished text: %v", err)
+	}
+	if _, err = tx.Exec("SELECT orrery_internal.finish_write()"); err != nil {
+		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {
 		t.Fatalf("commit seed: %v", err)

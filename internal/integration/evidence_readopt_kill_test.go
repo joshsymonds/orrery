@@ -171,7 +171,9 @@ func seedEvidenceDirector(t *testing.T, st *store.Store, repo string) string {
 func TestEvidenceDirectorSurvivesPrune(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "store.db"), storetest.NoSync())
+	path := filepath.Join(t.TempDir(), "store.db")
+	storetest.Seed(t, path)
+	st, err := store.Open(ctx, path, storetest.NoSync())
 	if err != nil {
 		t.Fatal(err)
 	}

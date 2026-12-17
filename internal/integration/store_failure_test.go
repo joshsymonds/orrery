@@ -5,17 +5,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"math"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/mattn/go-sqlite3"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -32,8 +28,8 @@ const storeOpenLog = `msg="store open"`
 // mirrorDroppedLog is the message orreryd logs when a store write is dropped.
 const mirrorDroppedLog = "mirror sync dropped"
 
-// corruptStoreBytes is not a SQLite database. A store file holding it must stay byte-identical.
-const corruptStoreBytes = "this is not a sqlite database, it is plain text kept for the test\n"
+// corruptStoreBytes is invalid location JSON. A locator holding it must stay byte-identical.
+const corruptStoreBytes = "this is not a PostgreSQL locator, it is plain text kept for the test\n"
 
 // assertPaneReads requests a permission and fails unless the pane reads waiting. It then finishes the turn and fails
 // unless the pane reads done. The hooks reach orreryd and set the pane's options through the node, with no notice.
@@ -62,19 +58,10 @@ func (f *storeFixture) assertHooksStillReach(t *testing.T, daemon *orreryProcess
 	waitForOption(t, daemon, f.client, f.pane, protocol.OptionState, string(protocol.StateDone))
 }
 
-// paneRowDone reports whether the store at path holds one session row, for pane, that reads done. The file is read
-// through a read-only handle that is closed at once, as pendingRowStored reads it, so orreryd keeps the file it writes.
-// The caller awaits the store open line first, so the file exists and its schema is migrated.
+// paneRowDone checks for a single completed session for the given pane.
 func paneRowDone(t *testing.T, path, pane string) bool {
 	t.Helper()
-	query := url.Values{}
-	query.Set("mode", "ro")
-	query.Set("_busy_timeout", strconv.Itoa(math.MaxInt32))
-	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: query.Encode()}).String()
-	db, err := sql.Open("sqlite3", dsn)
-	if err != nil {
-		t.Fatalf("open store read-only: %v", err)
-	}
+	db := openStoreReadOnly(t, path)
 	rows, readErr := sqlcgen.New(db).ListSessions(t.Context())
 	if closeErr := db.Close(); closeErr != nil {
 		t.Fatalf("close store read-only: %v", closeErr)
@@ -124,11 +111,10 @@ func lockConnection(t *testing.T, path string) *sql.Conn {
 }
 
 func beginFixtureWrite(ctx context.Context, conn *sql.Conn) error {
-	// Wait out orreryd's start-time tidy like the inspection reader. The test deadline guards against hangs.
-	if _, err := conn.ExecContext(ctx, "PRAGMA busy_timeout = "+strconv.Itoa(math.MaxInt32)); err != nil {
-		return fmt.Errorf("set lock connection busy timeout: %w", err)
+	if _, err := conn.ExecContext(ctx, "BEGIN"); err != nil {
+		return err
 	}
-	_, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE")
+	_, err := conn.ExecContext(ctx, "SELECT orrery_internal.begin_write()")
 	return err
 }
 
@@ -149,13 +135,9 @@ func lockRelease(t *testing.T, conn *sql.Conn) func() {
 
 func requireBusyWriter(t *testing.T, conn *sql.Conn) {
 	t.Helper()
-	if _, err := conn.ExecContext(t.Context(), "PRAGMA busy_timeout = 0"); err != nil {
-		t.Fatalf("disable competing writer wait: %v", err)
-	}
-	_, err := conn.ExecContext(t.Context(), "BEGIN IMMEDIATE")
-	var sqliteErr sqlite3.Error
-	if !errors.As(err, &sqliteErr) || sqliteErr.Code != sqlite3.ErrBusy {
-		t.Fatalf("competing BEGIN IMMEDIATE: got %v, want SQLITE_BUSY", err)
+	var got bool
+	if err := conn.QueryRowContext(t.Context(), "SELECT pg_try_advisory_xact_lock(1)").Scan(&got); err != nil || got {
+		t.Fatalf("competing writer acquired=%t, err=%v", got, err)
 	}
 }
 
@@ -165,36 +147,30 @@ func TestWriteLockContendedHandoff(t *testing.T) {
 	prepareStore(t, path)
 	first := lockConnection(t, path)
 	fixture := lockConnection(t, path)
-	if _, err := first.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
-		t.Fatalf("initial writer: %v", err)
+	if err := beginFixtureWrite(t.Context(), first); err != nil {
+		t.Fatal(err)
 	}
 	requireBusyWriter(t, fixture)
-	t.Log("initial contention: fixture BEGIN IMMEDIATE refused with SQLITE_BUSY")
-
-	// Keep the first writer until SQLite sees the fixture's real BEGIN, not just the goroutine starting.
-	begin := make(chan struct{})
-	if err := fixture.Raw(func(driverConn any) error {
-		c, ok := driverConn.(*sqlite3.SQLiteConn)
-		if !ok {
-			return fmt.Errorf("unexpected SQLite connection %T", driverConn)
-		}
-		c.RegisterAuthorizer(func(op int, action, _, _ string) int {
-			if op == sqlite3.SQLITE_TRANSACTION && action == "BEGIN" {
-				close(begin)
-			}
-			return sqlite3.SQLITE_OK
-		})
-		return nil
-	}); err != nil {
-		t.Fatalf("observe fixture BEGIN: %v", err)
+	var pid int
+	if err := fixture.QueryRowContext(t.Context(), "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+		t.Fatal(err)
 	}
 	acquired := make(chan error, 1)
 	go func() { acquired <- beginFixtureWrite(t.Context(), fixture) }()
-	select {
-	case err := <-acquired:
-		t.Fatalf("fixture returned before first writer released: %v", err)
-	case <-begin:
-	}
+	// Release only once PostgreSQL confirms the fixture is blocked by this connection.
+	waitUntil(t, func() bool {
+		select {
+		case err := <-acquired:
+			t.Fatalf("fixture returned before first writer released: %v", err)
+		default:
+		}
+		var blocked bool
+		if err := first.QueryRowContext(t.Context(), "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1))", pid).
+			Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		return blocked
+	})
 	if _, err := first.ExecContext(t.Context(), "ROLLBACK"); err != nil {
 		t.Fatalf("release first writer: %v", err)
 	}
@@ -202,18 +178,9 @@ func TestWriteLockContendedHandoff(t *testing.T) {
 		t.Fatalf("fixture handoff: %v", err)
 	}
 	release := lockRelease(t, fixture)
-	var busy int
-	if err := fixture.QueryRowContext(t.Context(), "PRAGMA busy_timeout").Scan(&busy); err != nil {
-		t.Fatalf("read fixture busy timeout: %v", err)
-	}
-	if busy != math.MaxInt32 {
-		t.Fatalf("fixture busy_timeout = %d, want %d", busy, math.MaxInt32)
-	}
-	t.Logf("effective fixture busy_timeout = %d ms", busy)
 	requireBusyWriter(t, first)
-	t.Log("exclusive handoff: fixture owns write lock, competing writer refused with SQLITE_BUSY")
 	release()
-	if _, err := first.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
+	if err := beginFixtureWrite(t.Context(), first); err != nil {
 		t.Fatalf("reacquire after fixture rollback: %v", err)
 	}
 	lockRelease(t, first)()
@@ -223,13 +190,21 @@ func TestWriteLockContendedHandoff(t *testing.T) {
 func TestOrrerydServesHooksWithMissingStore(t *testing.T) {
 	t.Parallel()
 	f := newStoreFixture(t)
+	locator := f.dbPath + ".postgres"
+	if err := os.Remove(locator); err != nil {
+		t.Fatal(err)
+	}
 	daemon := f.startOrreryd(t)
-
-	f.assertHooksStillReach(t, daemon)
-
-	wantExit(t, daemon.stop(t), 0)
-	if got := fileMode(t, f.dbPath); got != 0o600 {
-		t.Fatalf("created store mode = %o, want 600", got)
+	f.assertPaneReads(t, daemon)
+	out := daemon.stop(t)
+	wantExit(t, out, 0)
+	if !strings.Contains(out.stderr, storeUnavailableLog) {
+		t.Fatalf("missing unavailable log: %s", out.stderr)
+	}
+	for _, path := range []string{f.dbPath, locator} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("created unprovisioned store %s: %v", path, err)
+		}
 	}
 }
 
@@ -239,7 +214,7 @@ func TestOrrerydServesHooksWithCorruptStore(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(f.dbPath), 0o700); err != nil {
 		t.Fatalf("make store directory: %v", err)
 	}
-	if err := os.WriteFile(f.dbPath, []byte(corruptStoreBytes), 0o600); err != nil {
+	if err := os.WriteFile(f.dbPath+".postgres", []byte(corruptStoreBytes), 0o600); err != nil {
 		t.Fatalf("write corrupt store: %v", err)
 	}
 	daemon := f.startOrreryd(t)
@@ -251,7 +226,7 @@ func TestOrrerydServesHooksWithCorruptStore(t *testing.T) {
 	if !strings.Contains(out.stderr, storeUnavailableLog) {
 		t.Fatalf("stderr %q, want a log that the store is unavailable", out.stderr)
 	}
-	got, err := os.ReadFile(f.dbPath)
+	got, err := os.ReadFile(f.dbPath + ".postgres")
 	if err != nil {
 		t.Fatalf("read corrupt store: %v", err)
 	}
@@ -264,22 +239,15 @@ func TestOrrerydServesHooksWithTooNewStore(t *testing.T) {
 	t.Parallel()
 	f := newStoreFixture(t)
 	prepareStore(t, f.dbPath)
-	db, err := sql.Open("sqlite3", f.dbPath)
+	db := pgtest.Admin(t, f.dbPath)
+	defer db.Close()
+	conn, err := db.Conn(t.Context())
 	if err != nil {
-		t.Fatalf("open store to age it: %v", err)
+		t.Fatal(err)
 	}
-	// A store written by a newer binary records a migration this binary does not embed.
-	if _, err = db.ExecContext(t.Context(),
-		`INSERT INTO goose_db_version (version_id, is_applied) VALUES (999, 1)`); err != nil {
-		db.Close()
-		t.Fatalf("record newer migration: %v", err)
-	}
-	if err = db.Close(); err != nil {
-		t.Fatalf("close aged store: %v", err)
-	}
-	before, err := os.ReadFile(f.dbPath)
-	if err != nil {
-		t.Fatalf("read newer store: %v", err)
+	defer conn.Close()
+	if _, err := conn.ExecContext(t.Context(), "UPDATE orrery_internal.controller_schema SET version=999"); err != nil {
+		t.Fatal(err)
 	}
 	daemon := f.startOrreryd(t)
 
@@ -290,12 +258,12 @@ func TestOrrerydServesHooksWithTooNewStore(t *testing.T) {
 	if !strings.Contains(out.stderr, storeUnavailableLog) {
 		t.Fatalf("stderr %q, want a log that the store is unavailable", out.stderr)
 	}
-	after, err := os.ReadFile(f.dbPath)
-	if err != nil {
-		t.Fatalf("read newer store after: %v", err)
-	}
-	if !bytes.Equal(after, before) {
-		t.Fatalf("newer-schema store was modified")
+	var version, rows int
+	if err := conn.QueryRowContext(t.Context(), "SELECT version, (SELECT count(*) FROM sessions) FROM orrery_internal.controller_schema").
+		Scan(&version, &rows); err != nil ||
+		version != 999 ||
+		rows != 0 {
+		t.Fatalf("newer store version=%d sessions=%d: %v", version, rows, err)
 	}
 }
 

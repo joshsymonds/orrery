@@ -5,12 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"math"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -252,19 +249,10 @@ func (r *buildRig) awaitCheck(t *testing.T, path string) {
 	waitUntil(t, func() bool { return r.checkEnded(t, id) })
 }
 
-// openReadOnlyStore returns a read-only handle on the rig's store. The handle's busy timeout is the largest SQLite
-// takes, so a read waits out any lock orreryd holds, and the caller closes the handle at once so orreryd keeps the file.
+// openReadOnlyStore opens a private read pool for the rig.
 func (r *buildRig) openReadOnlyStore(t *testing.T) *sql.DB {
 	t.Helper()
-	query := url.Values{}
-	query.Set("mode", "ro")
-	query.Set("_busy_timeout", strconv.Itoa(math.MaxInt32))
-	dsn := (&url.URL{Scheme: "file", Path: r.f.dbPath, RawQuery: query.Encode()}).String()
-	db, err := sql.Open("sqlite3", dsn)
-	if err != nil {
-		t.Fatalf("open store read-only: %v", err)
-	}
-	return db
+	return openStoreReadOnly(t, r.f.dbPath)
 }
 
 // checkEnded reports whether the node check id is stored and has ended.

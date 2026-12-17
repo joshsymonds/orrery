@@ -2,11 +2,8 @@ package integration_test
 
 import (
 	"bufio"
-	"database/sql"
 	"encoding/json"
-	"math"
 	"net"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -122,20 +119,10 @@ func noticeLogHas(path, reason string) bool {
 	return err == nil && strings.Contains(string(data), `"reason":"`+reason+`"`)
 }
 
-// pendingRowStored reports whether the store at dbPath holds a pending notice row for pane. The file is read through a
-// read-only handle that is closed at once, so orreryd keeps the file it writes; the handle's busy timeout is the largest
-// SQLite takes, so a read waits out any lock orreryd holds. The caller awaits the store open line first, so the file
-// exists and its schema is migrated.
+// pendingRowStored reports whether the store holds a pending notice for the pane.
 func pendingRowStored(t *testing.T, dbPath, pane string) bool {
 	t.Helper()
-	query := url.Values{}
-	query.Set("mode", "ro")
-	query.Set("_busy_timeout", strconv.Itoa(math.MaxInt32))
-	dsn := (&url.URL{Scheme: "file", Path: dbPath, RawQuery: query.Encode()}).String()
-	db, err := sql.Open("sqlite3", dsn)
-	if err != nil {
-		t.Fatalf("open store read-only: %v", err)
-	}
+	db := openStoreReadOnly(t, dbPath)
 	rows, readErr := sqlcgen.New(db).ListPendingNotices(t.Context())
 	if closeErr := db.Close(); closeErr != nil {
 		t.Fatalf("close store read-only: %v", closeErr)

@@ -3525,6 +3525,7 @@ func startPushDaemon(
 	extra ...string,
 ) (*orreryProcess, string) {
 	t.Helper()
+	storetest.Seed(t, filepath.Join(stateHome, "orrery", "orrery.db"))
 	fakeClaude := filepath.Join(dir, "fake-claude.sh")
 	writeFile(t, fakeClaude, fakeClaudeScript, 0o700)
 	roots := filepath.Join(dir, "push-roots.pem")
@@ -3972,6 +3973,7 @@ func assertServeWrites(t *testing.T, base, stateHome string) {
 // store and its calls reach the node, as they do on the controller's machine.
 func startControllerDaemon(t *testing.T, server, dir, stateHome string) (*orreryProcess, string) {
 	t.Helper()
+	storetest.Seed(t, filepath.Join(stateHome, "orrery", "orrery.db"))
 	fakeClaude := filepath.Join(dir, "fake-claude.sh")
 	writeFile(t, fakeClaude, fakeClaudeScript, 0o700)
 	socket := filepath.Join(dir, "orreryd.sock")

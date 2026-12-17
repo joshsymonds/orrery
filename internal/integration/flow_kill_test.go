@@ -1,13 +1,9 @@
 package integration_test
 
 import (
-	"database/sql"
 	"fmt"
-	"math"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"testing"
 	"time"
 
@@ -204,19 +200,10 @@ func flowRuns() []flowRun {
 	}
 }
 
-// nodeRuns returns the node runs the store holds for the rig's epic, ordered by path. The store file is read through a
-// read-only handle that is closed at once, so orreryd keeps the file it writes. The handle's busy timeout is the
-// largest SQLite takes, so a read waits out any lock orreryd holds; the test binary's timeout bounds it.
+// nodeRuns lists the epic's runs in path order.
 func (r *buildRig) nodeRuns(t *testing.T) []sqlcgen.EpicNodeRun {
 	t.Helper()
-	query := url.Values{}
-	query.Set("mode", "ro")
-	query.Set("_busy_timeout", strconv.Itoa(math.MaxInt32))
-	dsn := (&url.URL{Scheme: "file", Path: r.f.dbPath, RawQuery: query.Encode()}).String()
-	db, err := sql.Open("sqlite3", dsn)
-	if err != nil {
-		t.Fatalf("open store read-only: %v", err)
-	}
+	db := openStoreReadOnly(t, r.f.dbPath)
 	runs, readErr := sqlcgen.New(db).ListEpicNodeRuns(t.Context(), buildRigEpic)
 	if closeErr := db.Close(); closeErr != nil {
 		t.Fatalf("close store read-only: %v", closeErr)
