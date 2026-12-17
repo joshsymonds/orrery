@@ -34,6 +34,10 @@ type Config struct {
 
 // OpenPool returns a connected pool owned by the caller.
 func (c Config) OpenPool(ctx context.Context) (*sql.DB, error) {
+	return c.openPool(ctx, false, false)
+}
+
+func (c Config) openPool(ctx context.Context, readOnly, controller bool) (*sql.DB, error) {
 	if !filepath.IsAbs(c.Socket) || strings.ContainsAny(c.Socket, ",\x00") ||
 		c.Database == "" || c.Role == "" || c.Connections < 1 {
 		return nil, ErrConfig
@@ -49,7 +53,21 @@ func (c Config) OpenPool(ctx context.Context) (*sql.DB, error) {
 		"search_path":        "public",
 		"synchronous_commit": "on",
 	}
-	pool := stdlib.OpenDB(*cfg, stdlib.OptionAfterConnect(checkDurability))
+	if readOnly {
+		cfg.RuntimeParams["default_transaction_isolation"] = "repeatable read"
+		cfg.RuntimeParams["default_transaction_read_only"] = "on"
+	}
+	pool := stdlib.OpenDB(*cfg, stdlib.OptionAfterConnect(func(ctx context.Context, conn *pgx.Conn) error {
+		if checkErr := checkDurability(ctx, conn); checkErr != nil {
+			return checkErr
+		}
+		if controller {
+			if checkErr := checkController(ctx, conn); checkErr != nil {
+				return errors.Join(checkErr, conn.Close(ctx))
+			}
+		}
+		return nil
+	}))
 	pool.SetMaxOpenConns(c.Connections)
 	pool.SetMaxIdleConns(c.Connections)
 	if err = pool.PingContext(ctx); err != nil {

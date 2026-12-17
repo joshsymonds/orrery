@@ -68,6 +68,7 @@ class ImportTest(Cluster):
     def test_verify_detects_target_drift(self):
         report = import_snapshot(self.path, self.pg)
         for ddl in (
+            "UPDATE orrery_internal.controller_schema SET version=version+1",
             "ALTER TABLE client_messages DISABLE TRIGGER guard_store_write",
             "DROP TRIGGER capture_session ON events",
             "DROP INDEX host_inbox_follow",

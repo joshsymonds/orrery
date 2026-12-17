@@ -17,6 +17,12 @@ from preflight import (GENERATED, ORDINALS, SCHEMA, IncompatibleSource, checked_
 
 
 BASELINE = Path(__file__).with_name("baseline.sql")
+CHANGES = BASELINE.with_name("changes.sql")
+
+
+def controller_schema():
+    # Same version and bytes as the embedded Go bootstrap in controller.go.
+    return 1, sha256(BASELINE.read_bytes() + b"\0" + CHANGES.read_bytes()).hexdigest()
 
 
 class Refused(Exception):
@@ -112,6 +118,8 @@ def target_schema(pg):
 def verify_contents(pg, ref, report):
     if report.get("target_schema") != target_schema(pg):
         raise Refused("target schema differs from the import seal")
+    if pg.execute("SELECT version,digest FROM orrery_internal.controller_schema").fetchone() != controller_schema():
+        raise Refused("target schema is incompatible with this release")
     expected = {row[0] for row in ref.execute("""
         SELECT name FROM sqlite_schema WHERE type='table'
         AND name NOT GLOB 'sqlite_*' AND name <> 'goose_db_version'""")}
@@ -200,7 +208,9 @@ def import_snapshot(path, pg):
             with pg.cursor() as cur:
                 cur.executemany("INSERT INTO orrery_internal.stream_heads VALUES (%s,%s)",
                                 [(key, report["tables"][key]["high"]) for key in sorted(GENERATED | ORDINALS)])
-            pg.execute(BASELINE.with_name("changes.sql").read_text())
+            pg.execute(CHANGES.read_text())
+            pg.execute("INSERT INTO orrery_internal.controller_schema(version,digest) VALUES (%s,%s)",
+                       controller_schema())
             report["target_schema"] = target_schema(pg)
             verify_contents(pg, ref, report)
         if before != snapshot_hash(path):

@@ -2,6 +2,13 @@
 -- Run inside one transaction on an empty UTF-8 database with C collation.
 -- The source disables foreign keys and prunes explicitly.
 CREATE SCHEMA orrery_internal;
+-- Written only by fresh provisioning or the offline importer.
+CREATE TABLE orrery_internal.controller_schema (
+    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    version BIGINT NOT NULL,
+    digest TEXT NOT NULL
+);
+
 CREATE TABLE orrery_internal.stream_heads (
     stream TEXT PRIMARY KEY,
     high BIGINT NOT NULL CHECK (high >= 0)
