@@ -47,6 +47,30 @@ class WorkspaceCaptureTest {
         output.parentFile.mkdirs()
         output.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     }
+    @Test
+    fun activity() {
+        val check = ToolCall("a", "Bash", "just check", "Passed", false, 100, ended = 125)
+        val fix = ToolCall("b", "Edit", "app/Reader.kt", "Done", false, 130, added = 12, removed = 4, ended = 133)
+        val retry = ToolCall("c", "Bash", "just test", "Failed", true, 134, ended = 138)
+        val running = ToolCall("d", "commandExecution", "/bin/sh -c 'just android-test'", null, false, 140)
+        val entries = listOf(
+            ConvoEntry.Prompt("How does the new reader look?"),
+            ConvoEntry.Reply("I’ll check all three activity states."),
+            ConvoEntry.Group(listOf(check), "Checking the build"),
+            ConvoEntry.Group(listOf(fix, retry), "Updating the conversation reader"),
+            ConvoEntry.Group(listOf(running), "Running the Android tests", live = true),
+        )
+        rule.setContent {
+            OrreryTheme {
+                Box(Modifier.fillMaxSize().background(T.Surface.page)) {
+                    ConversationView(entries, work = TranscriptWork(now = { 147 }))
+                }
+            }
+        }
+        rule.onNodeWithText("just android-test", useUnmergedTree = true).assertIsDisplayed()
+        capture("activity")
+    }
+
     private fun show(name: String, sheet: String = "") {
         val context: Context = ApplicationProvider.getApplicationContext()
         val book = WorkspaceBook(context, "capture")

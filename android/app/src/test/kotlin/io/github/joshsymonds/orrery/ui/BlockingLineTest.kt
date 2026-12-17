@@ -98,7 +98,7 @@ class BlockingLineTest {
         setScreen()
 
         composeRule.onNodeWithTag(CALL_LINE).assertExists()
-        assertEquals(listOf("Bash", LABEL, "2:05"), textsOf(CALL_LINE))
+        assertEquals(listOf("Shell", LABEL, "2:05"), textsOf(CALL_LINE))
 
         composeRule.runOnIdle { blocking.value = null }
 
@@ -113,7 +113,7 @@ class BlockingLineTest {
 
         composeRule.onNodeWithTag(CALL_LINE).performClick()
 
-        composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals("Bash · $LABEL")
+        composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals("Shell · $LABEL")
         composeRule.onNodeWithTag(RUNNING_BRIEF_TAG).assertTextEquals(LABEL)
         composeRule.onNodeWithTag(SHEET_PILL_TAG_PREFIX + "0", useUnmergedTree = true).assertTextEquals("running · 2:05")
         composeRule.onNode(
@@ -141,6 +141,6 @@ class BlockingLineTest {
         composeRule.setContent { MaterialTheme { ConversationView(entries = entries) } }
 
         composeRule.onAllNodesWithTag("blocked-line").assertCountEquals(1)
-        assertEquals(listOf("blocked", "2:10", "Bash", LABEL, "2:05"), textsOf("blocked-line"))
+        assertEquals(listOf("blocked", "2:10", "Shell", LABEL, "2:05"), textsOf("blocked-line"))
     }
 }

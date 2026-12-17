@@ -1,3 +1,4 @@
+import { groupActivity } from "./activity.gen.mjs";
 import { isShell, toolName, toolSummary } from "./shell";
 import { activityNote } from "./activity";
 import { Component, createContext, createElement, Fragment, type ComponentChildren, type JSX } from "preact";
@@ -34,7 +35,6 @@ const endTolerance = 4;
 // A few lines of leeway on the way back. Scrolling up still releases immediately.
 const nearBottomPixels = 96;
 const historyScreens = 2;
-const toolRunMinimum = 3;
 // pageOverlapPixels is how much of the last screen a page keeps on screen, so the owner keeps his place across a page.
 const pageOverlapPixels = 40;
 // Narrow browsers scroll the document. Desktop panes always have their own scroll box.
@@ -506,7 +506,7 @@ export function Reader({
     // When searching the marker use the original Markdown and offsets.
     const prose = currentAt(first) < 0 ? progress : undefined;
     if (prose === "") return;
-    if (indices.length >= toolRunMinimum || live || title) {
+    if (groupActivity(indices.length, !!title, !!live)) {
       const calls = indices.map((index) => ({
         key: keys[index],
         item: items[index],
@@ -1182,7 +1182,7 @@ function groupRows(
     if (note && previous && previous.indices[0] === before && before !== answeredAt) {
       previous.progress = note.text;
       rows.push({ indices: run, title: note.title, live });
-    } else if (live || run.length >= toolRunMinimum) {
+    } else if (groupActivity(run.length, false, live)) {
       rows.push({ indices: run, live });
     } else {
       run.forEach(index => rows.push({ indices: [index] }));

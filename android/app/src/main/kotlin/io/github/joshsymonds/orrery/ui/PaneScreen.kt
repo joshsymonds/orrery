@@ -367,8 +367,9 @@ internal fun PaneScreen(
     val ask = current?.let(::paneAsk)
     val refresh: () -> Unit = { refreshRequests.trySend(Unit) }
     val unsent = unsentTexts(sentTexts, conversation?.items.orEmpty(), queued = emptyList())
-    val entries = remember(conversation, unsent) {
-        foldConversation(conversation?.items.orEmpty(), now = nowSeconds) +
+    val watching = ask == null && (held?.watchingCalls() ?: (current?.state == "working"))
+    val entries = remember(conversation, unsent, watching) {
+        foldConversation(conversation?.items.orEmpty(), now = nowSeconds, watching = watching) +
             unsent.map { message -> ConvoEntry.Sending(message.text) }
     }
     val epicDetails = questionEpicDetails(entries, headEpics.details, client)

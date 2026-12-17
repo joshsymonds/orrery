@@ -33,7 +33,7 @@ import java.io.IOException
 /** The cache belongs to one controller. Evicting a reader never trims the open transcript. */
 internal class RecentConversations : LruCache<String, StreamedConversation>(8 * 1024 * 1024) {
     override fun sizeOf(key: String, value: StreamedConversation): Int =
-        1 + value.conversation.items.sumOf { 256 + 2 * it.text.length }
+        1 + value.conversation.items.sumOf { 256 + 2 * (it.text.length + it.input.length + it.command.length) }
 }
 
 internal val LocalRecentConversations = staticCompositionLocalOf<RecentConversations?> { null }

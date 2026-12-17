@@ -163,10 +163,11 @@ fun agoText(changed: Long, nowSeconds: Long): String {
 }
 
 /** A tool's short name: the part after its last "__". */
-private fun shortName(tool: DockTool?): String = toolLabel(tool?.name?.substringAfterLast("__").orEmpty())
+private fun shortName(tool: DockTool?): String = transcriptToolName(tool?.name?.substringAfterLast("__").orEmpty())
 
 /** The tool's argument, else "thinking". */
-private fun workingWhat(tool: DockTool?): String = tool?.arg?.ifEmpty { null } ?: "thinking"
+private fun workingWhat(tool: DockTool?): String =
+    if (tool == null || tool.arg.isEmpty()) "thinking" else commandPreview(tool.name, tool.arg, clipped = true)
 
 /** The "· " separator and the non-empty parts; no parts give "". */
 private fun joinParts(vararg parts: String): String {

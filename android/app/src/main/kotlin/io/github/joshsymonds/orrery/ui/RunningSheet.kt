@@ -11,6 +11,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -180,10 +182,15 @@ internal fun RunningThingBody(thing: RunningThing, now: Long, zone: ZoneId = Zon
 // The sub-agent's own [calls], oldest first, each as its tool line; the last is running, with the thing's [elapsed] clock.
 @Composable
 private fun RunningCalls(calls: List<ToolCall>, elapsed: String) {
+    val expanded = remember { mutableStateListOf<String>() }
     Column(modifier = Modifier.fillMaxWidth().testTag(RUNNING_CALLS_TAG)) {
         calls.forEachIndexed { index, call ->
             val last = index == calls.lastIndex
-            ToolLine(call, running = last, expanded = emptySet(), onToggle = {}, tail = if (last) elapsed else null)
+            ToolLine(
+                call, running = last, expanded = expanded.toSet(),
+                onToggle = { id -> if (!expanded.remove(id)) expanded.add(id) },
+                tail = if (last) elapsed else null,
+            )
         }
     }
 }
@@ -204,12 +211,12 @@ private fun RunningReport(thing: RunningThing, now: Long) {
             val tool = thing.doing.substringBefore(' ')
             val rest = thing.doing.substringAfter(' ', "")
             Text(
-                toolLabel(tool),
+                transcriptToolName(tool),
                 style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
                 color = OrreryTokens.Ink.two,
             )
             Text(
-                rest,
+                commandPreview(tool, rest, clipped = true),
                 modifier = Modifier.weight(1f),
                 style = OrreryTokens.Type.small.copy(fontFamily = OrreryMono),
                 color = OrreryTokens.Ink.two,

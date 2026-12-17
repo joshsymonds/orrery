@@ -122,7 +122,7 @@ internal fun compactToolOf(tool: String, input: String): CompactTool? {
 }
 
 /** The name a call's line shows: its compact name for a design's or a contract's tool, else the tool as it is named. */
-internal fun shownNameOf(call: ToolCall): String = compactToolOf(call.name, call.input)?.name ?: toolLabel(call.name)
+internal fun shownNameOf(call: ToolCall): String = compactToolOf(call.name, call.input)?.name ?: transcriptToolName(call.name)
 
 /** The input a call's line shows and the find searches: its compact words for a design's or a contract's tool. */
-internal fun shownInputOf(call: ToolCall): String = compactToolOf(call.name, call.input)?.words ?: call.input
+internal fun shownInputOf(call: ToolCall): String = compactToolOf(call.name, call.input)?.words ?: call.command.ifEmpty { call.input }

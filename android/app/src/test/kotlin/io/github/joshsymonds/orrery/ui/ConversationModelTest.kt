@@ -45,6 +45,30 @@ class ConversationModelTest {
     private fun fold(items: List<ConversationItem>, now: Long = EPOCH_DAY_NOW) =
         foldConversation(items, now = now, zone = UTC)
 
+    @Test
+    fun activityParagraphTitlesEvenASingleCallAndLeavesTheProgressProse() {
+        val reply = item("reply", text = "I’ll check.\n\n**Activity · Checking the build**")
+        val rows = fold(listOf(reply, call("a"), result("a")))
+        assertEquals(ConvoEntry.Reply("I’ll check."), rows.first())
+        assertEquals("Checking the build", (rows.last() as ConvoEntry.Group).title)
+        val alone = reply.copy(text = "**Activity · Checking the build**")
+        assertEquals(1, fold(listOf(alone, call("a"))).size)
+        assertEquals(ConvoEntry.Reply(alone.text), fold(listOf(alone)).single())
+        val owner = alone.copy(kind = "prompt")
+        assertEquals(toolEntry("a"), fold(listOf(owner, call("a"))).last())
+        assertEquals(toolEntry("a"), fold(listOf(reply, notice("task"), call("a"))).last())
+    }
+
+    @Test
+    fun onlyTheTrailingLiveCallsArePreviewed() {
+        val items = listOf(call("a"), item("reply", text = "Next"), call("b"))
+        val rows = foldConversation(items, now = EPOCH_DAY_NOW, zone = UTC, watching = true)
+        assertEquals(toolEntry("a"), rows.first())
+        assertEquals(ConvoEntry.Group(listOf(toolCall("b")), live = true), rows.last())
+        assertEquals(toolEntry("b"), fold(items).last())
+        assertEquals("", activityTone(false, 0, false))
+    }
+
     // Round 8 (audit 1 S11, web/src/conversation.ts shownItems): a sub-agent's own tool lines, which carry the tool use of
     // the call they belong to, are the running sub-agent's and draw nothing in the conversation; its own lines are
     // unchanged, so three of its calls between two of the conversation's do not make a run.

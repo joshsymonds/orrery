@@ -111,3 +111,8 @@ fun StreamedConversation?.applyDelta(delta: ConversationDelta): StreamedConversa
 /** The prompt ids of the messages in [queued] that are canceled or discarded, in order. */
 private fun unsentIn(queued: List<QueuedItem>): List<String> =
     queued.filter { it.state == "canceled" || it.state == "discarded" }.map { it.promptId }
+
+/** A newly started turn must not reopen the previous turn's last batch of calls. */
+internal fun StreamedConversation.watchingCalls(): Boolean =
+    pane?.state == "working" && request == null && unfinished.isEmpty() &&
+        (turnSince == 0L || (conversation.items.lastOrNull()?.time ?: 0L) >= turnSince)

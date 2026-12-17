@@ -536,7 +536,10 @@ private fun EntryView(
         is ConvoEntry.Tool ->
             ToolLine(entry.call, expanded = expanded, onToggle = onToggle, marks = marks, tail = work.stepClockOf(entry.call))
         is ConvoEntry.Group ->
-            ToolRun(entry.calls, expanded = expanded, onToggle = onToggle, marks = marks, tailOf = work::stepClockOf)
+            ToolRun(
+                entry.calls, expanded, onToggle, marks = marks, tailOf = work::stepClockOf,
+                title = entry.title, live = entry.live, now = work.now,
+            )
         is ConvoEntry.ContractLine -> ContractLineRow(entry.call.contract, contracts, onOpenContract)
         is ConvoEntry.Compaction -> CompactionRule(
             trigger = entry.trigger,
@@ -578,13 +581,13 @@ private fun BlockedLine(entry: ConvoEntry.Blocked) {
         )
         Text(clock(entry.blockedSeconds), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, maxLines = 1)
         Text(
-            toolLabel(entry.tool),
+            transcriptToolName(entry.tool),
             style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
             color = OrreryTokens.Ink.two,
             maxLines = 1,
         )
         Text(
-            entry.label,
+            commandPreview(entry.tool, entry.label, clipped = true),
             modifier = Modifier.weight(1f),
             style = labelStyle,
             color = OrreryTokens.Ink.one,
@@ -1085,7 +1088,7 @@ internal fun findParts(entry: ConvoEntry, cache: MarkdownCache): List<String> = 
     is ConvoEntry.Task -> listOf(taskNameOf(entry.type, entry.subagentType), entry.description)
     is ConvoEntry.Blocked -> listOf("blocked", entry.tool, entry.label)
     is ConvoEntry.Tool -> listOfNotNull(shownInputOf(entry.call), entry.call.result)
-    is ConvoEntry.Group -> entry.calls.flatMap { call -> listOfNotNull(shownInputOf(call), call.result) }
+    is ConvoEntry.Group -> listOfNotNull(entry.title.takeIf { it.isNotEmpty() }) + entry.calls.flatMap { call -> listOfNotNull(shownInputOf(call), call.result) }
     else -> emptyList()
 }
 
@@ -1221,8 +1224,8 @@ internal fun holdsMatch(marks: EntryMarks?, base: Int, length: Int): Boolean =
 internal fun callLength(call: ToolCall): Int = shownInputOf(call).length + (call.result?.let { it.length + 1 } ?: 0)
 
 /** Where each call of [calls] starts in its run's searched text, the calls joined by a line break. */
-internal fun callBases(calls: List<ToolCall>): List<Int> {
-    var base = 0
+internal fun callBases(calls: List<ToolCall>, title: String = ""): List<Int> {
+    var base = if (title.isEmpty()) 0 else title.length + 1
     return calls.map { call -> base.also { base += callLength(call) + 1 } }
 }
 
@@ -1235,9 +1238,9 @@ private fun foldKeysHolding(entry: ConvoEntry, key: String, at: Int): Set<String
     is ConvoEntry.Engine, is ConvoEntry.Brief, is ConvoEntry.Compaction -> setOf(key)
     is ConvoEntry.Tool -> setOf(entry.call.id)
     is ConvoEntry.Group -> {
-        val bases = callBases(entry.calls)
+        val bases = callBases(entry.calls, entry.title)
         val holding = entry.calls.filterIndexed { index, call -> at >= bases[index] && at < bases[index] + callLength(call) }
-        setOf(entry.calls.first().id) + holding.map { it.id }
+        setOf(runFoldKey(entry.calls)) + holding.map { it.id }
     }
     else -> emptySet()
 }

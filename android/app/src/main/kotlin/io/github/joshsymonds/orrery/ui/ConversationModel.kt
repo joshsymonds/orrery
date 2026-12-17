@@ -20,6 +20,8 @@ data class ToolCall(
     val contract: String = "",
     val added: Long = 0L,
     val removed: Long = 0L,
+    val command: String = "",
+    val ended: Long = 0L,
 )
 
 /**
@@ -107,7 +109,7 @@ sealed interface ConvoEntry {
     data class Tool(val call: ToolCall) : ConvoEntry
 
     /** Three or more tool calls in a row, drawn as one run line. */
-    data class Group(val calls: List<ToolCall>) : ConvoEntry
+    data class Group(val calls: List<ToolCall>, val title: String = "", val live: Boolean = false) : ConvoEntry
 
     /** A call that writes a contract and has a result that did not fail: its [call] draws as the contract's one line. */
     data class ContractLine(val call: ToolCall) : ConvoEntry
@@ -155,7 +157,6 @@ sealed interface ConvoEntry {
     data class Day(val seconds: Long) : ConvoEntry
 }
 
-private const val MIN_GROUP_SIZE = 3
 private const val EPIC_PREFIX = "epic:"
 private const val STEP_PREFIX = "step:"
 private const val STEP_KIND = "step_end"
@@ -239,7 +240,7 @@ private fun firstSentence(body: String): String =
  * the rules a change of local day, an interruption and a compaction draw, and a blocked turn draws its one line. A
  * sub-agent's own tool lines, the items with a parent, draw nothing here: they belong to the running sub-agent, whose
  * running sheet lists them (round 8, D11, section
- * 4). A `result` fills in the earlier call with the same id and is otherwise dropped. Runs of three or more calls, with
+ * 4). A `result` fills in the earlier call with the same id and is otherwise dropped. Labelled and live runs group from the first call. Other runs of three or more calls, with
  * only results and notices between them, become one group, and the notices that fell inside the run follow the group. A
  * shorter run keeps its calls and notices in their own order. A call that writes a contract and has a result that did
  * not fail is its own contract line, and so is a change_create call with a result that did not fail, its created line;
@@ -254,17 +255,37 @@ fun foldConversation(
     held: List<ConversationItem>,
     now: Long,
     zone: ZoneId = ZoneId.systemDefault(),
+    watching: Boolean = false,
 ): List<ConvoEntry> {
     val items = held.filter { it.parent.isEmpty() }
     val outcomes = outcomesByCallIndex(items)
     val entries = mutableListOf<ConvoEntry>()
     // The open run: its calls as Tool entries, with the notices that arrived inside it, in order.
     val run = mutableListOf<ConvoEntry>()
+    var note: Array<String>? = null
+
+    fun finish(live: Boolean = false) {
+        if (run.isEmpty()) return
+        val calls = run.filterIsInstance<ConvoEntry.Tool>().map { it.call }
+        val label = note
+        if (groupActivity(calls.size, label != null, live)) {
+            if (label != null) {
+                val reply = entries.removeAt(entries.lastIndex) as ConvoEntry.Reply
+                if (label[1].isNotEmpty()) entries.add(reply.copy(text = label[1]))
+            }
+            entries.add(ConvoEntry.Group(calls, label?.first().orEmpty(), live))
+            entries.addAll(run.filterIsInstance<ConvoEntry.Notice>())
+        } else {
+            entries.addAll(run)
+        }
+        note = null
+        run.clear()
+    }
 
     items.forEachIndexed { index, item ->
         val drawsDesign = item.kind == "design" && designEntryOf(item) != null
         if ((item.kind in DAY_KINDS || drawsDesign) && dayOpens(items, index, now, zone)) {
-            flushRun(run, entries)
+            finish()
             entries.add(ConvoEntry.Day(item.time))
         }
         when (item.kind) {
@@ -275,19 +296,24 @@ fun foldConversation(
                 val refused = refusedDesignOf(outcome?.text.orEmpty(), outcome?.error == true)
                 when {
                     refused.isNotEmpty() -> {
-                        flushRun(run, entries)
+                        finish()
                         entries.add(ConvoEntry.Tool(call))
                         entries.add(ConvoEntry.DesignRefused(refused, call.id, item.time))
                     }
                     item.epic != "" && answered -> {
-                        flushRun(run, entries)
+                        finish()
                         entries.add(ConvoEntry.Created(item.epic, item.time))
                     }
                     call.contract != "" && answered -> {
-                        flushRun(run, entries)
+                        finish()
                         entries.add(ConvoEntry.ContractLine(call))
                     }
-                    else -> run.add(ConvoEntry.Tool(call))
+                    else -> {
+                        if (run.isEmpty() && entries.lastOrNull() is ConvoEntry.Reply && item.kind == "tool") {
+                            note = items.getOrNull(index - 1)?.let { activityParts(it.kind, it.text) }
+                        }
+                        run.add(ConvoEntry.Tool(call))
+                    }
                 }
             }
             "result" -> Unit
@@ -296,12 +322,12 @@ fun foldConversation(
                 if (run.isEmpty()) entries.add(notice) else run.add(notice)
             }
             else -> {
-                flushRun(run, entries)
+                finish()
                 entryOf(item)?.let(entries::add)
             }
         }
     }
-    flushRun(run, entries)
+    finish(watching && items.lastOrNull()?.kind in setOf("tool", "result"))
     return entries
 }
 
@@ -572,13 +598,13 @@ private fun outcomesByCallIndex(items: List<ConversationItem>): Map<Int, Outcome
     items.forEachIndexed { index, item ->
         when (item.kind) {
             "tool", "question" -> callIndexById[item.id] = index
-            "result" -> callIndexById[item.id]?.let { outcomes[it] = Outcome(item.text, item.error, item.added, item.removed) }
+            "result" -> callIndexById[item.id]?.let { outcomes[it] = Outcome(item.text, item.error, item.added, item.removed, item.time) }
         }
     }
     return outcomes
 }
 
-private class Outcome(val text: String, val error: Boolean, val added: Long, val removed: Long)
+private class Outcome(val text: String, val error: Boolean, val added: Long, val removed: Long, val time: Long)
 
 private fun toolCall(item: ConversationItem, outcome: Outcome?): ToolCall {
     val input = if (item.kind == "question") item.text else item.input
@@ -592,18 +618,9 @@ private fun toolCall(item: ConversationItem, outcome: Outcome?): ToolCall {
         contract = item.contract,
         added = outcome?.added ?: 0L,
         removed = outcome?.removed ?: 0L,
+        command = item.command,
+        ended = outcome?.time ?: 0L,
     )
-}
-
-private fun flushRun(run: MutableList<ConvoEntry>, entries: MutableList<ConvoEntry>) {
-    val calls = run.filterIsInstance<ConvoEntry.Tool>().map { it.call }
-    if (calls.size >= MIN_GROUP_SIZE) {
-        entries.add(ConvoEntry.Group(calls))
-        entries.addAll(run.filterIsInstance<ConvoEntry.Notice>())
-    } else {
-        entries.addAll(run)
-    }
-    run.clear()
 }
 
 /** What a design record's link opens: the design, at the question [anchor] names when it names one, or a contract. */

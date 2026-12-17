@@ -1,12 +1,12 @@
+import { activityParts } from "./activity.gen.mjs";
 import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
 
 // Both Director harnesses can end a progress update with this Markdown paragraph.
 // Only the immediately following calls inherit it. Never interpret an owner's
 // message, command, result or generic bold text as an agent's intent.
 export function activityNote(item?: ConversationItem): { title: string; text: string } | undefined {
-  if (item?.kind !== "reply") return;
-  const note = /(?:^|\r?\n\r?\n)\*\*Activity · ([^*\r\n]+)\*\*\s*$/u.exec(item.text);
-  if (note && note[1].trim()) return { title: note[1].trim(), text: item.text.slice(0, note.index) };
+  const parts = item && activityParts(item.kind, item.text);
+  if (parts) return { title: parts[0], text: parts[1] };
 }
 
 // Use the same boundary as the transcript. A new reply, question or owner

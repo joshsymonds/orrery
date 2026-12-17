@@ -126,14 +126,23 @@ class DockStateWordsTest {
     }
 
     @Test
+    fun runningShellUsesTheSameCompactPreviewAsTheTranscript() {
+        val tool = DockTool("commandExecution", "/bin/zsh -lc 'git status'", now - 5)
+        assertEquals(
+            StateLine("working", "working", "Shell", "git status", "0:05", DockControl.INTERRUPT),
+            line(facts(state = "working", tool = tool)),
+        )
+    }
+
+    @Test
     fun rule4WorkingClockPrefersTurnSinceThenToolStartThenChanged() {
         val tool = DockTool("Bash", "ls -la", now - 5)
         assertEquals(
-            StateLine("working", "working", "Bash", "ls -la", "1:15", DockControl.INTERRUPT),
+            StateLine("working", "working", "Shell", "ls -la", "1:15", DockControl.INTERRUPT),
             line(facts(state = "working", turnSince = now - 75, tool = tool, changed = now - 100)),
         )
         assertEquals(
-            StateLine("working", "working", "Bash", "ls -la", "0:05", DockControl.INTERRUPT),
+            StateLine("working", "working", "Shell", "ls -la", "0:05", DockControl.INTERRUPT),
             line(facts(state = "working", tool = tool, changed = now - 100)),
         )
         assertEquals(
@@ -149,7 +158,7 @@ class DockStateWordsTest {
     @Test
     fun rule4EmptyToolArgSaysThinking() {
         assertEquals(
-            StateLine("working", "working", "Bash", "thinking", "0:05", DockControl.INTERRUPT),
+            StateLine("working", "working", "Shell", "thinking", "0:05", DockControl.INTERRUPT),
             line(facts(state = "working", tool = DockTool("Bash", "", now - 5))),
         )
     }

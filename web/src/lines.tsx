@@ -1,3 +1,4 @@
+import { activityCount, activityTone, previewCall, showActivityTrail } from "./activity.gen.mjs";
 // The Lines of a conversation: machinery that hangs on the hairline thread, small and without a rail. A tool call is one
 // line, and three or more calls in a row are one run line that opens to a line per call. A line with something to open is
 // a button, and what it opens follows it in an opened element.
@@ -173,8 +174,6 @@ function duration(start: bigint, end?: bigint) {
 // Keep the latest four operations in view while following, plus all open
 // calls (parallel execution can leave older calls running). Opening a result
 // pins the group open so the next event cannot take it away.
-const recentCalls = 4;
-
 export function ToolRun({
   calls,
   query,
@@ -205,7 +204,7 @@ export function ToolRun({
   const shown = override ?? (live || detailed);
   const preview = live && !detailed && override === undefined;
   const visible = !shown ? [] : preview
-    ? calls.filter((call, i) => call.running || i >= calls.length - recentCalls)
+    ? calls.filter((call, i) => previewCall(call.running, i, calls.length))
     : calls;
   const earlier = calls.length - visible.length;
   const start = calls[0].item.time;
@@ -225,8 +224,8 @@ export function ToolRun({
   // Count a clean run only when every tool has returned. A missing result
   // after an interruption says nothing about whether the operation worked.
   const complete = returned === calls.length;
-  const tone = running ? "live" : flags ? "flagged" : complete ? "ok" : undefined;
-  const count = calls.length === 1 ? "1 tool call" : `${calls.length} tool calls`;
+  const tone = activityTone(running, flags, complete) || undefined;
+  const count = activityCount(calls.length);
   const names = title ? count : toolCounts(calls);
   return (
     <div class="t" data-entry={entry}>
@@ -244,7 +243,7 @@ export function ToolRun({
             {(added > 0n || removed > 0n) && <ChangeCounts added={added} removed={removed} />}
             {flags > 0 && <span class="flagged">{flags} flagged</span>}
             {running && <span class="running-mark">running</span>}
-            {!live && !title && calls.length <= recentCalls && (
+            {showActivityTrail(live, !!title, calls.length) && (
               <span class="trail">
                 {calls.map(call => <span key={call.key} class={dotClass(call)} />)}
               </span>

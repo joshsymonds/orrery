@@ -60,6 +60,19 @@ class ConversationContractTest {
         }
 
     @Test
+    fun shellKeepsTheUnclippedCommandAcrossTheWireAndIntoTheTranscript() {
+        val command = "/bin/zsh -lc 'pwd\ngit status'"
+        val response = contractResponse.toBuilder().setItems(3, contractResponse.getItems(3).toBuilder().setCommand(command)).build()
+        FakeOrreryServer().use { server ->
+            server.respond(CONVERSATION, response)
+            val items = requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host")).items
+            val row = foldConversation(items, now = 1700000000L).filterIsInstance<ConvoEntry.Tool>().single()
+            assertEquals(command, row.call.command)
+            assertEquals("example command", row.call.input)
+        }
+    }
+
+    @Test
     fun contractExampleParsesEveryItemAndKey() {
         assertEquals(
             Conversation(
@@ -94,7 +107,7 @@ class ConversationContractTest {
                 ConvoEntry.Prompt("Example opening prompt.", 1700000000L),
                 ConvoEntry.Compaction("auto", 611000L, "Example summary.", 1700000050L),
                 ConvoEntry.Reply("Example reply.", 1700000100L),
-                ConvoEntry.Tool(ToolCall("example-tool-use", "Bash", "example command", "Example output.", false, 1700000200L)),
+                ConvoEntry.Tool(ToolCall("example-tool-use", "Bash", "example command", "Example output.", false, 1700000200L, ended = 1700000210L)),
                 ConvoEntry.Notice("task", "Example task finished.", false, 1700000300L),
             ),
             foldConversation(items, now = 1700000000L, zone = ZoneId.of("UTC")),
