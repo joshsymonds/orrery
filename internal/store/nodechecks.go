@@ -143,12 +143,16 @@ func (s *Store) AddNodeCheck(ctx context.Context, check NodeCheck, at time.Time)
 	}
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		queries := sqlcgen.New(db)
-		if insertErr := queries.InsertEpicNodeCheck(ctx, sqlcgen.InsertEpicNodeCheckParams{
+		inserted, insertErr := queries.InsertEpicNodeCheck(ctx, sqlcgen.InsertEpicNodeCheckParams{
 			ID: check.ID, Epic: check.Epic, Step: check.Step, Path: check.Path, Revision: check.Revision, Argv: argv,
 			LimitSeconds: check.Limit, Needs: needs, State: state, NotRun: check.NotRun,
 			Created: at.Unix(), Ended: ended, OnController: boolInt(check.OnController), Gate: check.Gate,
-		}); insertErr != nil {
+		})
+		if insertErr != nil {
 			return fmt.Errorf("insert node check %s: %w", check.ID, insertErr)
+		}
+		if inserted == 0 {
+			return nil
 		}
 		return attachBaseline(ctx, db, check)
 	})

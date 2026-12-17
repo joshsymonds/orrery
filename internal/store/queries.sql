@@ -1844,7 +1844,7 @@ UPDATE due_resumes SET state = 'done' WHERE id = ?;
 -- name: CloseDueResumesOf :exec
 UPDATE due_resumes SET state = 'done' WHERE kind = ? AND target = ?;
 
--- name: InsertEpicNodeCheck :exec
+-- name: InsertEpicNodeCheck :execrows
 INSERT INTO epic_node_checks (id, epic, step, path, revision, argv, limit_seconds, needs, state, not_run, created, ended,
     on_controller, gate)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

@@ -107,13 +107,6 @@ func attachBaseline(ctx context.Context, db sqlcgen.DBTX, c NodeCheck) error {
 	if c.SampleNote == "" || c.NotRun != "" {
 		return nil
 	}
-	var inserted int
-	if err := db.QueryRowContext(ctx, "SELECT changes()").Scan(&inserted); err != nil {
-		return fmt.Errorf("read inserted checks: %w", err)
-	}
-	if inserted == 0 {
-		return nil
-	}
 	if c.SampleKey == "" {
 		_, err := db.ExecContext(ctx, "UPDATE epic_node_checks SET sample_note=? WHERE id=?", c.SampleNote, c.ID)
 		if err != nil {

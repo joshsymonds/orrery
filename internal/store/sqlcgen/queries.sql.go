@@ -6322,7 +6322,7 @@ func (q *Queries) InsertEpicMainTake(ctx context.Context, arg InsertEpicMainTake
 	return err
 }
 
-const insertEpicNodeCheck = `-- name: InsertEpicNodeCheck :exec
+const insertEpicNodeCheck = `-- name: InsertEpicNodeCheck :execrows
 INSERT INTO epic_node_checks (id, epic, step, path, revision, argv, limit_seconds, needs, state, not_run, created, ended,
     on_controller, gate)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -6346,8 +6346,8 @@ type InsertEpicNodeCheckParams struct {
 	Gate         string
 }
 
-func (q *Queries) InsertEpicNodeCheck(ctx context.Context, arg InsertEpicNodeCheckParams) error {
-	_, err := q.db.ExecContext(ctx, insertEpicNodeCheck,
+func (q *Queries) InsertEpicNodeCheck(ctx context.Context, arg InsertEpicNodeCheckParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertEpicNodeCheck,
 		arg.ID,
 		arg.Epic,
 		arg.Step,
@@ -6363,7 +6363,10 @@ func (q *Queries) InsertEpicNodeCheck(ctx context.Context, arg InsertEpicNodeChe
 		arg.OnController,
 		arg.Gate,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const insertEpicNodeRun = `-- name: InsertEpicNodeRun :exec
