@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
 
@@ -191,8 +192,15 @@ func completeFence(fence *wire.Fence) bool {
 	return true
 }
 
-// v1 contains no maps. Reject unknown fields recursively, including fields
-// added to shared fleet types. Unknown enum numbers are not in GetUnknown.
+// isSizingSources reports whether field is the only map v1 declares: FleetProvenance.sizing_sources, from FleetDimensions
+// field names to their history, profile, requester or fallback source. It is matched by descriptor identity, so a map of
+// the same shape anywhere else stays refused.
+func isSizingSources(field protoreflect.FieldDescriptor) bool {
+	return field == (&fleetv1.FleetProvenance{}).ProtoReflect().Descriptor().Fields().ByName("sizing_sources")
+}
+
+// Reject unknown fields recursively, including fields added to shared fleet types, and every map except
+// sizing_sources. Unknown enum numbers are not in GetUnknown.
 func knownMessage(message protoreflect.Message) bool {
 	if !message.IsValid() || len(message.GetUnknown()) != 0 {
 		return false
@@ -215,10 +223,19 @@ func knownMessage(message protoreflect.Message) bool {
 	return valid
 }
 
+func knownMap(field protoreflect.FieldDescriptor, entries protoreflect.Map) bool {
+	valid := true
+	entries.Range(func(_ protoreflect.MapKey, value protoreflect.Value) bool {
+		valid = knownValue(field.MapValue(), value)
+		return valid
+	})
+	return valid
+}
+
 func knownValue(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
 	switch {
 	case field.IsMap():
-		return false
+		return isSizingSources(field) && knownMap(field, value.Map())
 	case field.Message() != nil:
 		return knownMessage(value.Message())
 	case field.Enum() != nil:
