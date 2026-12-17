@@ -52,7 +52,7 @@ func (c Config) OpenPool(ctx context.Context) (*sql.DB, error) {
 	pool := stdlib.OpenDB(*cfg)
 	pool.SetMaxOpenConns(c.Connections)
 	pool.SetMaxIdleConns(c.Connections)
-	if err := pool.PingContext(ctx); err != nil {
+	if err = pool.PingContext(ctx); err != nil {
 		return nil, errors.Join(fmt.Errorf("connect to controller database: %w", err), pool.Close())
 	}
 	return pool, nil
@@ -69,6 +69,7 @@ type Changes struct {
 // takes every lock. A call that touches several domains uses the zero value.
 type Scope string
 
+// Independent write scopes for operations audited for concurrent execution.
 const (
 	Proof   Scope = "proof"
 	Prompt  Scope = "prompt"
@@ -111,7 +112,7 @@ func (w Writer) Write(ctx context.Context, streams []string, fn func(*sql.Tx) er
 	closeErr := conn.Close()
 	closed = true
 	if commitErr != nil {
-		if err := w.resolve(context.WithoutCancel(ctx), xid, commitErr); err != nil {
+		if err = w.resolve(context.WithoutCancel(ctx), xid, commitErr); err != nil {
 			return Changes{}, errors.Join(err, closeErr)
 		}
 	}
@@ -144,11 +145,11 @@ func (w Writer) prepare(
 		return Changes{}, "", fmt.Errorf("finish write: %w", err)
 	}
 	var changed Changes
-	if err := json.Unmarshal(raw, &changed); err != nil {
+	if err = json.Unmarshal(raw, &changed); err != nil {
 		return Changes{}, "", fmt.Errorf("decode committed changes: %w", err)
 	}
-	if err := ctx.Err(); err != nil {
-		return Changes{}, "", err
+	if err = ctx.Err(); err != nil {
+		return Changes{}, "", fmt.Errorf("write canceled before commit: %w", err)
 	}
 	return changed, xid, nil
 }

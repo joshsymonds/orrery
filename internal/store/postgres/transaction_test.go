@@ -15,15 +15,7 @@ import (
 // environment. Use a short socket directory even in long gate worktrees.
 func cluster(t *testing.T) string {
 	t.Helper()
-	root, err := os.MkdirTemp("", "orrery-pg-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(root); err != nil {
-			t.Error(err)
-		}
-	})
+	root := t.TempDir()
 	data := filepath.Join(root, "data")
 	run := func(name string, args ...string) {
 		t.Helper()
