@@ -10,16 +10,13 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
-import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitUntil
@@ -185,9 +182,9 @@ class ArchiveToastTest {
 
     /** Opens the sheet of the row [tag] with a long press on it. */
     private fun longPress(tag: String) {
-        // Rows can now arrive before the band above them. Let it settle before targeting screen coordinates.
-        composeRule.awaitUntil { Quiescence.inFlight() == null }
-        composeRule.onNodeWithTag(tag, useUnmergedTree = true).performTouchInput { longClick() }
+        // The usage band can move a loaded row during a coordinate gesture. Invoke that row's
+        // long-click action directly, just as tapSheet targets the resulting menu item.
+        composeRule.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnLongClick)
     }
 
     /**
