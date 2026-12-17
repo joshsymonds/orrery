@@ -236,3 +236,54 @@ func TestFleetR9_CeilingFollowsGeneration(t *testing.T) {
 		t.Fatalf("no-live ceiling read: rules=%+v err=%v", got, err)
 	}
 }
+
+// TestFleetR9_PublisherFollowsGeneration publishes two successive snapshots, each with its own occurrence publisher. The
+// configured service was bound to the first generation's publisher, whose approval goes stale once the release rotates. A
+// publication must reach the newest generation's publisher. An unconfigured service keeps a nil publisher, and a rotated
+// generation without one fails closed rather than dropping the publication.
+func TestFleetR9_PublisherFollowsGeneration(t *testing.T) {
+	ctx := t.Context()
+	var reached string
+	publisher := func(name string) enginehost.FleetPublisher {
+		return func(context.Context, fleet.Binding, *fv.FleetRequest, []byte) error {
+			reached = name
+			return nil
+		}
+	}
+	snapshot := func(p enginehost.FleetPublisher) ControllerServices {
+		return ControllerServices{InstalledServices: InstalledServices{Work: ReleasePolicy{Publish: p}}}
+	}
+	first := publisher("first")
+	live := newControllerLive(snapshot(first))
+	s := InstalledServices{
+		current: func() ControllerServices { return live.load() },
+		Work:    ReleasePolicy{Publish: first},
+	}
+	live.publish(snapshot(publisher("second")))
+
+	// Configure binds the publisher as it binds origin and ceiling: the bound copy keeps the first publisher and publishes
+	// through the newest generation.
+	configured := s.bindPublish()
+	if err := configured.Work.Publish(ctx, fleet.Binding{}, nil, nil); err != nil || reached != "second" {
+		t.Fatalf("configured publication reached %q, not the newest generation: err=%v", reached, err)
+	}
+
+	live.publish(ControllerServices{InstalledServices: InstalledServices{Work: ReleasePolicy{}}})
+	reached = ""
+	if err := configured.Work.Publish(ctx, fleet.Binding{}, nil, nil); err == nil || reached != "" {
+		t.Fatalf("rotated generation without a publisher accepted the publication: reached=%q err=%v", reached, err)
+	}
+
+	// Without a live handle the bound method publishes through its own configured publisher and does not recurse.
+	solo := InstalledServices{Work: ReleasePolicy{Publish: first}}
+	solo = solo.bindPublish()
+	reached = ""
+	if err := solo.Work.Publish(ctx, fleet.Binding{}, nil, nil); err != nil || reached != "first" {
+		t.Fatalf("no-live publication reached %q: err=%v", reached, err)
+	}
+
+	// An unconfigured service keeps its nil publisher, so no late binding is installed for it.
+	if unset := (InstalledServices{}).bindPublish(); unset.Work.Publish != nil {
+		t.Fatal("an unconfigured service gained a publisher it was never given")
+	}
+}

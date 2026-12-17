@@ -138,6 +138,7 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 	s.Work.Origin = s.origin
 	s.Work.Topology = s.topology
 	s.Work.Ceiling = s.ceiling
+	s = s.bindPublish()
 	s.Work.Intent = fleettransport.ManagedIntent(s.PrivateRoot)
 	_, commit, err := s.deployment(ctx)
 	if err != nil {
