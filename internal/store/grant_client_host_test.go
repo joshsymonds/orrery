@@ -136,7 +136,7 @@ func TestGrantClientHostOldRow(t *testing.T) {
 	); err != nil {
 		t.Fatalf("seed grant row before 00217: %v", err)
 	}
-	rowBefore := rowsOf(t, db, "grants")
+	rowBefore := orderedRows(t, db, "grants", "rowid")
 	columnsBefore := grantsColumns(t, db)
 
 	if _, err := provider.UpByOne(ctx); err != nil {
@@ -179,7 +179,7 @@ func TestGrantClientHostOldRow(t *testing.T) {
 	if _, err := provider.DownTo(ctx, grantClientHostVersion-1); err != nil {
 		t.Fatalf("Down to %d through 00217: %v", grantClientHostVersion-1, err)
 	}
-	if got := rowsOf(t, db, "grants"); !reflect.DeepEqual(got, rowBefore) {
+	if got := orderedRows(t, db, "grants", "rowid"); !reflect.DeepEqual(got, rowBefore) {
 		t.Errorf("grants after Up and Down = %v, want %v", got, rowBefore)
 	}
 	if got := grantsColumns(t, db); !reflect.DeepEqual(got, columnsBefore) {

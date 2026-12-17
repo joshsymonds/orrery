@@ -152,6 +152,10 @@ func (srv *server) clone(t testing.TB, file, template string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		// Keep background workers and reconnecting clients out during teardown.
+		if err := srv.admin("ALTER DATABASE " + name + " ALLOW_CONNECTIONS false"); err != nil {
+			t.Error(err)
+		}
 		if err := srv.admin("DROP DATABASE " + name + " WITH (FORCE)"); err != nil {
 			t.Error(err)
 		}

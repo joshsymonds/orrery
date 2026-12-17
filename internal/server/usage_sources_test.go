@@ -35,6 +35,7 @@ type sourceFixture struct {
 func newSourceFixture(t *testing.T) *sourceFixture {
 	t.Helper()
 	f := &sourceFixture{path: filepath.Join(t.TempDir(), "orrery.db")}
+	pgtest.Seed(t, f.path)
 	f.open(t)
 	t.Cleanup(func() { f.close(t) })
 	return f

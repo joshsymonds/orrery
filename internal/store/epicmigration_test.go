@@ -283,7 +283,12 @@ func columnsOf(t *testing.T, s *Store, table string) []string {
 // rowsOf reads each fixture in physical insertion order, each as the values of its columns in declaration order.
 func rowsOf(t *testing.T, db *sql.DB, table string) [][]any {
 	t.Helper()
-	rows, err := db.Query(`SELECT * FROM ` + table + ` ORDER BY ctid`)
+	return orderedRows(t, db, table, "ctid")
+}
+
+func orderedRows(t *testing.T, db *sql.DB, table, order string) [][]any {
+	t.Helper()
+	rows, err := db.Query(`SELECT * FROM ` + table + ` ORDER BY ` + order)
 	if err != nil {
 		t.Fatalf("read %s: %v", table, err)
 	}

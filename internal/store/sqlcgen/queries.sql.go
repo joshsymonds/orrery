@@ -15981,7 +15981,10 @@ const listOpenEpicNodeRunStates = `-- name: ListOpenEpicNodeRunStates :many
 SELECT epic_node_runs.epic, epic_node_runs.path, epic_node_runs.kind, epic_node_runs.state, epic_node_runs.outcome,
        epic_node_runs.attempt
 FROM epics
-JOIN epic_node_runs ON epic_node_runs.epic = epics.id
+CROSS JOIN LATERAL (
+    SELECT n.epic, n.path, n.kind, n.state, n.outcome, n.attempt
+    FROM epic_node_runs AS n WHERE n.epic = epics.id OFFSET 0
+) AS epic_node_runs
 WHERE epics.phase NOT IN ('closed_superseded', 'closed_shipped', 'closed_abandoned')
 ORDER BY epics.id, epic_node_runs.path
 `
@@ -15995,6 +15998,7 @@ type ListOpenEpicNodeRunStatesRow struct {
 	Attempt int64
 }
 
+// Keep the lookup per open epic even when most of the history is closed.
 func (q *Queries) ListOpenEpicNodeRunStates(ctx context.Context) ([]ListOpenEpicNodeRunStatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listOpenEpicNodeRunStates)
 	if err != nil {
@@ -16185,9 +16189,12 @@ func (q *Queries) ListOpenEpicTaskSteps(ctx context.Context, arg ListOpenEpicTas
 }
 
 const listOpenEvidenceArtifacts = `-- name: ListOpenEvidenceArtifacts :many
-SELECT run, position, path, state, hash, blob, size FROM evidence_artifacts
-WHERE run IN (SELECT evidence_runs.id FROM evidence_runs WHERE evidence_runs.state <> 'ended')
-ORDER BY run, position
+SELECT a.run, a.position, a.path, a.state, a.hash, a.blob, a.size FROM evidence_runs AS r
+CROSS JOIN LATERAL (
+    SELECT run, position, path, state, hash, blob, size FROM evidence_artifacts AS artifact WHERE artifact.run = r.id OFFSET 0
+) AS a
+WHERE r.state <> 'ended'
+ORDER BY a.run, a.position
 `
 
 func (q *Queries) ListOpenEvidenceArtifacts(ctx context.Context) ([]EvidenceArtifact, error) {
@@ -18898,7 +18905,7 @@ const listUnjudgedEpicRuns = `-- name: ListUnjudgedEpicRuns :many
 SELECT r.id, r.item, r.phase, r.revision
 FROM evidence_runs r
 WHERE r.epic = $1 AND r.state = 'judging' AND NOT EXISTS (
-    SELECT 1 FROM steps s WHERE s.id = r.judge_step AND s.end_value = '')
+    SELECT 1 FROM steps s WHERE s.id = r.judge_step AND s.end_value = '' OFFSET 0)
 ORDER BY r.created, r.id
 `
 

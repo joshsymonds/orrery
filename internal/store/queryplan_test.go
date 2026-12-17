@@ -287,6 +287,8 @@ func TestReaderQueryPlansAliases(t *testing.T) {
 			`SELECT p.session_id, MAX(p.at) FROM events AS p WHERE p.kind = 'session_changed' GROUP BY p.session_id`,
 			true,
 		},
+		{"index endpoint", `SELECT MAX(seq) FROM events`, false},
+		{"filtered endpoint", `SELECT MAX(seq) FROM events WHERE kind = 'x'`, true},
 		{"aliased search", `SELECT p.payload FROM events AS p WHERE p.seq = $1`, false},
 	} {
 		rows := unpartitionedEventsScans(t, s.db.DB, partial, tc.name, tc.text)
@@ -454,17 +456,22 @@ type queryAccess struct {
 	Index    string        `json:"Index Name"`
 	Cond     string        `json:"Index Cond"`
 	Recheck  string        `json:"Recheck Cond"`
+	Rows     int64         `json:"Plan Rows"`
+	Filter   string        `json:"Filter"`
 	Children []queryAccess `json:"Plans"`
 }
 
-func (node queryAccess) describe(details *[]string) {
+func (node queryAccess) describe(details *[]string, single bool) {
 	if node.Relation != "" && strings.HasSuffix(node.Type, "Scan") {
 		condition := node.Cond
 		if condition == "" {
 			condition = node.Recheck
 		}
 		kind := "SCAN"
-		if condition != "" {
+		// MIN/MAX use a one-row limit directly over an ordered index.
+		// A filter could still walk the entire index to find one match.
+		if condition != "" || (single && node.Index != "" && node.Filter == "" &&
+			(node.Type == "Index Only Scan" || node.Type == "Index Scan")) {
 			kind = "SEARCH"
 		}
 		index := node.Index
@@ -478,7 +485,7 @@ func (node queryAccess) describe(details *[]string) {
 		*details = append(*details, access+" "+node.Type+" "+condition)
 	}
 	for _, child := range node.Children {
-		child.describe(details)
+		child.describe(details, node.Type == "Limit" && node.Rows == 1)
 	}
 }
 
@@ -528,7 +535,7 @@ func planDetails(t *testing.T, db *sql.DB, name, text string) []string {
 		t.Fatalf("decode plan of %s: %v", name, err)
 	}
 	var details []string
-	plans[0].Plan.describe(&details)
+	plans[0].Plan.describe(&details, false)
 	return details
 }
 
