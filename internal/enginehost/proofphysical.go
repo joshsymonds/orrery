@@ -647,13 +647,8 @@ type proofCleanup struct {
 // fleetctl.OfflineAfter, the silence after which a host counts as offline. Both steps are idempotent, and the removal is
 // bounded by clearTimeout.
 func (c proofCleanup) run(ctx context.Context) error {
-	if c.holder != "" {
-		clearCtx, cancel := context.WithTimeout(ctx, fleetctl.OfflineAfter)
-		err := c.host.Clear(clearCtx, c.holder)
-		cancel()
-		if err != nil {
-			return fmt.Errorf("enginehost: clear gate holder: %w", err)
-		}
+	if err := gateClearWithin(ctx, c.host, c.holder, fleetctl.OfflineAfter); err != nil {
+		return err
 	}
 	return c.remove(ctx)
 }

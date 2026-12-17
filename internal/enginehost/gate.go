@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -1180,8 +1181,9 @@ func gateWaitEnd(
 	if outcome == gateDetached {
 		return gateResult{}, nil, err
 	}
-	if err != nil {
-		// A failed end clears the holder directory before the grant ends, whatever the failure.
+	if err != nil && outcome != gateStopped {
+		// A ruled stop already waited for its clear. A missing answer can
+		// still have work in flight, so do not submit a second clear.
 		err = errors.Join(err, gateClear(ctx, plan.host, plan.dir))
 	}
 	err = errors.Join(err, call.release())
@@ -1723,7 +1725,7 @@ func gateEndRuled(ctx context.Context, host hostexec.Host, process hostexec.Held
 		return gateEndRecorded(ctx, host, dir)
 	}
 	killErr := gateKillHolder(ctx, killer, dir)
-	return nil, errors.Join(killErr, gateKillLeftovers(host, dir), gateClear(ctx, host, dir))
+	return nil, errors.Join(killErr, gateKillLeftovers(host, dir), gateClearStopped(ctx, host, dir))
 }
 
 // gateEndRecorded ends a gate as gateEnd does, and returns the exit record its holder left in dir, or nil when it left none.
@@ -1736,7 +1738,7 @@ func gateEndRecorded(ctx context.Context, host hostexec.Host, dir string) (*host
 		record = &exit
 	}
 	killErr := gateKillLeftovers(host, dir)
-	return record, errors.Join(stopErr, killErr, gateClear(ctx, host, dir))
+	return record, errors.Join(stopErr, killErr, gateClearStopped(ctx, host, dir))
 }
 
 // gateAttachWaiting reports whether process is a hostexec.AttachWaiter whose attach wait reads Waiting: its holder holds
@@ -1776,10 +1778,20 @@ func gateStopHolder(ctx context.Context, host hostexec.Host, dir string) error {
 // no holder directory and is left alone. It runs whatever state ctx is in, since the gate it holds has ended or never
 // launched, and waits no longer than clearTimeout.
 func gateClear(ctx context.Context, host hostexec.Host, dir string) error {
+	return gateClearWithin(context.WithoutCancel(ctx), host, dir, clearTimeout)
+}
+
+// Keep the grant until the node acknowledges the ruled stop's clear. A
+// busy node can answer past clearTimeout while still reporting normally.
+func gateClearStopped(ctx context.Context, host hostexec.Host, dir string) error {
+	return gateClearWithin(context.WithoutCancel(ctx), host, dir, fleetctl.OfflineAfter)
+}
+
+func gateClearWithin(ctx context.Context, host hostexec.Host, dir string, bound time.Duration) error {
 	if dir == "" {
 		return nil
 	}
-	clearCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
+	clearCtx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	if err := host.Clear(clearCtx, dir); err != nil {
 		return fmt.Errorf("enginehost: clear gate holder: %w", err)
