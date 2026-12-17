@@ -82,6 +82,10 @@ class LiveStreams(
     /** Each change the sessions list has to show, in order: a refresh, or an event that changes its rows. */
     val listChanges: Flow<ListChange> = listSignals.receiveAsFlow()
 
+    fun refreshList() {
+        listSignals.trySend(ListChange.Refresh)
+    }
+
     /** The seq Events.Watch resumes after, or null before a Sessions.List read or an event has given one. */
     private val watchSeq = MutableStateFlow<Long?>(null)
 
@@ -124,7 +128,7 @@ class LiveStreams(
         runs.add(running)
         try {
             coroutineScope {
-                listSignals.trySend(ListChange.Refresh)
+                refreshList()
                 launch { reportForeground() }
                 launch { takeLoop() }
                 launch { watchLoop() }
@@ -170,7 +174,7 @@ class LiveStreams(
     private suspend fun takeLoop() {
         var reopened = false
         while (true) {
-            if (reopened) listSignals.trySend(ListChange.Refresh)
+            if (reopened) refreshList()
             reopened = true
             listAlerts()
             when (openTake()) {
@@ -247,7 +251,7 @@ class LiveStreams(
     private suspend fun watchLoop() {
         var reopened = false
         while (true) {
-            if (reopened) listSignals.trySend(ListChange.Refresh)
+            if (reopened) refreshList()
             reopened = true
             if (openWatch() == WatchEnd.ENDED) delay(REOPEN_DELAY_MILLIS)
         }

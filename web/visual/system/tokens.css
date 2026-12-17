@@ -25,6 +25,12 @@
   --o-palette-maroon: #eba0ac;
   --o-palette-red: #f38ba8;
   --o-palette-mauve: #cba6f7;
+  --o-palette-tab-rose: #fb8caa;
+  --o-palette-tab-amber: #ffbd72;
+  --o-palette-tab-mint: #64dcb6;
+  --o-palette-tab-sky: #79b9ff;
+  --o-palette-tab-iris: #bb98ff;
+  --o-palette-tab-pink: #ee8adc;
 
   /* surface */
   --o-surface-side: var(--o-palette-crust);

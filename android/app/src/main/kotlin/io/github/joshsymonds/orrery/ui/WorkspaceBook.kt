@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
+import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.tabAccents
 import io.github.joshsymonds.orrery.ui.theme.tabPalette
 import io.github.joshsymonds.orrery.gen.orrery.v1.SharedTab
 import io.github.joshsymonds.orrery.gen.orrery.v1.TabTarget
@@ -28,14 +30,11 @@ internal data class Destination(val id: String, val host: String? = null) {
 
 internal val Pane.destination get() = Destination(id, host.takeUnless { headless })
 
-// Match the desktop swatches while keeping Compose theme colors local.
-private val accents = listOf("#fb8caa", "#ffbd72", "#64dcb6", "#79b9ff", "#bb98ff", "#ee8adc")
-
 private fun sharedTab(target: Destination, tint: Int, session: String): SharedTab {
     val address = TabTarget.newBuilder()
     if (target.host == null) address.session = target.id
     else address.setHost(target.host).setPane(target.id).setSession(session)
-    return SharedTab.newBuilder().setId(UUID.randomUUID().toString()).addTargets(address).setAccent(accents[tint]).build()
+    return SharedTab.newBuilder().setId(UUID.randomUUID().toString()).addTargets(address).setAccent(tabAccents[tint]).build()
 }
 
 internal fun TabTarget.address(rows: TreeData?): Destination {
@@ -57,7 +56,7 @@ internal data class OpenTab(
     val id get() = shared.id
     val destination get() = target.takeIf { it.id.isNotEmpty() }
     fun targets(rows: TreeData?) = shared.targetsList.map { it.address(rows) }
-    val color get() = tabPalette[tint]
+    val color get() = if (shared.accent.isEmpty()) OrreryTokens.Ink.one else tabPalette[tint]
     fun describe(pane: Pane) = copy(
         title = shared.label.ifBlank { pane.label.ifBlank { pane.command.ifBlank { title } } },
         directory = pane.cwd.ifBlank { directory },
@@ -89,6 +88,13 @@ internal class WorkspaceBook(context: Context, private val controller: String) {
     val active get() = tabs.find { it.id == selectedId }
     val selected get() = active?.destination
     val edits = Channel<Unit>(Channel.CONFLATED)
+    var syncFailed by mutableStateOf(false)
+        private set
+
+    fun disconnected() {
+        syncFailed = true
+    }
+
     private var checkpoint = decode(saved?.optString("checkpoint"))
     private fun decode(data: String?): TabsSyncResponse? = try {
         data?.takeIf { it.isNotEmpty() }?.let { TabsSyncResponse.parseFrom(Base64.getDecoder().decode(it)) }
@@ -159,6 +165,12 @@ internal class WorkspaceBook(context: Context, private val controller: String) {
 
     fun refresh(data: TreeData) {
         rows = data
+        refreshTitles(data)
+    }
+
+    // A partial Inbox response can still name a newly synced tab. Keep the
+    // last complete list for waiting and activity indicators.
+    fun refreshTitles(data: TreeData) {
         val byTarget = data.panes.associateBy { it.destination }
         val next = tabs.map { tab ->
             val row = byTarget[tab.target]
@@ -197,6 +209,7 @@ internal class WorkspaceBook(context: Context, private val controller: String) {
     // Apply only to the layout we sent. A close while the request was in
     // flight must be sent on the next pass, even if the app restarts first.
     fun receive(sent: List<SharedTab>, reply: TabsSyncResponse) {
+        syncFailed = false
         if (sent != projection()) {
             checkpoint = layout(sent)
             save()
@@ -210,7 +223,7 @@ internal class WorkspaceBook(context: Context, private val controller: String) {
             val old = previous[item.id]
             val targets = item.targetsList.map { it.address(rows) }
             val target = old?.target?.takeIf { it in targets } ?: targets.first()
-            val tint = accents.indexOf(item.accent).takeIf { it >= 0 } ?: (i % tabPalette.size)
+            val tint = tabAccents.indexOf(item.accent.lowercase()).takeIf { it >= 0 } ?: (i % tabPalette.size)
             val fallback = old?.title?.takeIf { old.target == target } ?: if (target.id.isEmpty()) "Inbox" else "Conversation"
             val tab = OpenTab(target, tint, item.label.ifBlank { fallback }, old?.directory.orEmpty(),
                 item.targetsList[targets.indexOf(target)].session, item)

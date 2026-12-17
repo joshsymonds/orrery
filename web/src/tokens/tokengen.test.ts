@@ -115,6 +115,13 @@ test("TokenGen: web/visual/system/tokens.css follows meta.css: ink.1 is --o-ink-
   assertFollowsMeta("web/visual/system/tokens.css");
 });
 
+test("Shared tab colors on Android match the desktop swatches", () => {
+  const accents = JSON.parse(read("web/src/desktop/accents.json"));
+  for (const [name, hex] of Object.entries(accents)) {
+    assert.equal(tokens.palette["tab" + name], hex);
+  }
+});
+
 test("TokenGen: OrreryTokens has one nested object per top-level group of tokens.json, named for it, and no other at its top level", () => {
   const groups = Object.keys(tokens).filter((key) => key !== "meta").map((key) => key[0].toUpperCase() + key.slice(1));
   const nested = [...kotlin().matchAll(/^ {4}object (\w+) \{$/gm)].map((m) => m[1]);

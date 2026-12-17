@@ -251,7 +251,7 @@ internal fun PaneListScreen(
             } else {
                 readRows(client, state.held, live) { partial ->
                     // A legacy server can serve panes alone. Never let them displace a complete answer.
-                    if (data == null) data = partial
+                    if (data == null) data = partial else workspace?.refreshTitles(partial)
                 }
             }
             if (answer != null) {
@@ -277,7 +277,7 @@ internal fun PaneListScreen(
                         // A refresh signalled before this client's first answer is covered by that answer, which reads after the streams start.
                         if (change == ListChange.Refresh && !answered) return@collect
                         reads.withLock {
-                            state.held?.let { held -> readRows(client, held, live, state.view)?.let(land) }
+                            state.held?.let { held -> readRows(client, held, live, state.view) { workspace?.refreshTitles(it) }?.let(land) }
                         }
                     }
                 }

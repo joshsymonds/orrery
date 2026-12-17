@@ -87,7 +87,7 @@ class WorkspaceCaptureTest {
         }
         if (sheet == "tabs" || sheet == "waiting") {
             rule.onNodeWithContentDescription(if (sheet == "tabs") "Open tabs, 4" else "Waiting for you, 2").performClick()
-            rule.onNodeWithText(if (sheet == "tabs") "Open conversations" else "Waiting for you").assertExists()
+            rule.onNodeWithText(if (sheet == "tabs") "Open tabs" else "Waiting for you").assertExists()
             capture(name, true)
         } else capture(name)
     }

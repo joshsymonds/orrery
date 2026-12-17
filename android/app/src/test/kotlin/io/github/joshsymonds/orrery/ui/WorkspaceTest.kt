@@ -1,10 +1,15 @@
 package io.github.joshsymonds.orrery.ui
 
 import android.content.Context
+import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.SharedTab
+import io.github.joshsymonds.orrery.gen.orrery.v1.TabTarget
 import io.github.joshsymonds.orrery.gen.orrery.v1.TabsSyncResponse
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.ui.test.*
+import androidx.compose.ui.graphics.toArgb
 import io.github.joshsymonds.orrery.api.ConversationDelta
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.core.app.ApplicationProvider
@@ -65,15 +70,53 @@ class WorkspaceTest {
         assertEquals(second, restored.selected)
     }
 
+    @Test fun pickerShowsDesktopOrderAcrossTheWireWithLocalTabsAndLateRows() {
+        FakeOrreryServer().use { server ->
+            val book = WorkspaceBook(context, server.baseUrl)
+            val client = OrreryClient(server.baseUrl)
+            val panes = (1..21).map { conversation("session-$it", "Title $it") }
+            val desktop = panes.take(10).map { pane ->
+                SharedTab.newBuilder().setId("desktop-" + pane.id).setWindow("main").setAccent("#64dcb6")
+                    .addTargets(TabTarget.newBuilder().setSession(pane.id)).build()
+            }
+            panes.drop(10).forEach { book.select(it.destination) }
+            val sent = book.projection()
+            val merged = desktop + sent
+            val response = TabsSyncResponse.newBuilder().addAllTabs(merged).build()
+            server.respond("/orrery.v1.Tabs/Sync", response)
+            book.receive(sent, client.syncTabs(book.request(sent)))
+            assertEquals(merged, book.projection())
+            assertEquals(0xff64dcb6.toInt(), book.tabs.first().color.toArgb())
+            book.edits.tryReceive()
+            book.disconnected()
+            rule.setContent { OrreryTheme { WorkspaceBar(book, book.selected, book::select) } }
+            rule.onNodeWithContentDescription("Open tabs, 21").performClick()
+            rule.onNodeWithText("Showing saved tabs. Retrying sync…").assertIsDisplayed()
+            rule.runOnIdle {
+                assertTrue(book.edits.tryReceive().isSuccess)
+                book.receive(merged, response)
+                book.refreshTitles(rows(panes.first()))
+            }
+            rule.onNodeWithText("Showing saved tabs. Retrying sync…").assertDoesNotExist()
+            rule.onNodeWithText("Title 1").assertIsDisplayed()
+            rule.runOnIdle { book.refresh(rows(*panes.reversed().toTypedArray())) }
+            rule.onNodeWithText("Title 1").assertIsDisplayed()
+            assertEquals(panes.map { it.label }, book.tabs.map { it.title })
+            assertEquals(merged, WorkspaceBook(context, server.baseUrl).projection())
+        }
+    }
+
     @Test fun tabIndicatorsSeparateNewActivityStoppedAndWaiting() {
         val book = open()
-        book.refresh(rows(conversation("one", "Review").copy(newestReply = 3L), conversation("two", "Release", true)))
+        book.refresh(rows(conversation("one", "Review").copy(changed = 3L), conversation("two", "Release", true)))
         rule.setContent { OrreryTheme { WorkspaceBar(book, book.selected, book::select) } }
         rule.onNodeWithContentDescription("Open tabs, 2").performClick()
         rule.onNodeWithContentDescription("Stopped · Unread activity", useUnmergedTree = true).assertExists()
         rule.onAllNodesWithContentDescription("Waiting for you", useUnmergedTree = true).assertCountEquals(2)
-        rule.runOnIdle { book.refresh(rows(conversation("one", "Review").copy(state = "working", newestReply = 3L))) }
+        rule.runOnIdle { book.refresh(rows(conversation("one", "Review").copy(state = "working", changed = 3L))) }
         rule.onNodeWithContentDescription("Unread activity", useUnmergedTree = true).assertExists()
+        rule.runOnIdle { book.refresh(rows(conversation("one", "Review").copy(state = "working", changed = 3L, seen = 3L))) }
+        rule.onNodeWithContentDescription("Unread activity", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun restartRestoresOpenOrderSelectionColorDraftAndAnchorPerController() {

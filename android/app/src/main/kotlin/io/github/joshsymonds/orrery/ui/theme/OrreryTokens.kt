@@ -37,6 +37,12 @@ object OrreryTokens {
         val maroon: Color = Color(0xFFEBA0AC)
         val red: Color = Color(0xFFF38BA8)
         val mauve: Color = Color(0xFFCBA6F7)
+        val tabRose: Color = Color(0xFFFB8CAA)
+        val tabAmber: Color = Color(0xFFFFBD72)
+        val tabMint: Color = Color(0xFF64DCB6)
+        val tabSky: Color = Color(0xFF79B9FF)
+        val tabIris: Color = Color(0xFFBB98FF)
+        val tabPink: Color = Color(0xFFEE8ADC)
     }
 
     object Surface {

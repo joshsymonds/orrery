@@ -68,7 +68,7 @@ internal fun Workspace(
     LaunchedEffect(book, target) { book.select(target) }
     val currentNavigate by rememberUpdatedState(navigate)
     val currentTarget by rememberUpdatedState(target)
-    LaunchedEffect(book, client, lifecycle) {
+    LaunchedEffect(book, client, lifecycle, live) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 val sent = book.projection()
@@ -77,9 +77,11 @@ internal fun Workspace(
                     val reply = withContext(Dispatchers.IO) { client.syncTabs(request) }
                     val previous = book.selected
                     book.receive(sent, reply)
+                    // Opening a tab on desktop need not trigger a conversation event.
+                    if (sent != reply.tabsList && reply.tabsList.any { it !in sent }) live?.refreshList()
                     if (previous == currentTarget && previous != book.selected) currentNavigate(book.selected)
                 } catch (_: IOException) {
-                    // The local layout and checkpoint survive disconnection.
+                    book.disconnected()
                 }
                 withTimeoutOrNull(2_000L) { book.edits.receive() }
             }
@@ -92,7 +94,7 @@ internal fun Workspace(
                 withContext(Dispatchers.IO) { client.cachedInbox()?.workspaceRows() }?.let(book::refresh)
             }
             live.listChanges.conflate().onStart { emit(ListChange.Refresh) }.collect {
-                readRows(client, state.held, live)?.let {
+                readRows(client, state.held, live, onPartial = book::refreshTitles)?.let {
                     state.held = it
                     book.refresh(it)
                 }
@@ -135,6 +137,7 @@ internal fun WorkspaceBar(
 ) {
     var drawer by remember(book) { mutableStateOf<Drawer?>(null) }
     val tabs = book.tabs
+    val live = LocalLiveStreams.current
     val waiting = remember(book.rows) { book.rows?.pendingConversations().orEmpty() }
     val byTarget = remember(book.rows) { book.rows?.panes.orEmpty().associateBy { it.destination } }
     val waitingKeys = waiting.mapTo(mutableSetOf()) { it.destination }
@@ -202,8 +205,12 @@ internal fun WorkspaceBar(
                 Text(if (wide || compact) waiting.size.toString() else "Waiting ${waiting.size}", style = T.Type.small,
                     color = if (waiting.isEmpty()) T.Ink.two else T.Role.attention)
             }
-            BarButton("Open tabs, ${tabs.size}", false, { drawer = Drawer.Tabs }) {
-                val tint = book.tabs.find { it.target == active }?.color ?: T.Ink.two
+            BarButton("Open tabs, ${tabs.size}", false, {
+                book.edits.trySend(Unit)
+                live?.refreshList()
+                drawer = Drawer.Tabs
+            }) {
+                val tint = book.active?.color ?: T.Ink.two
                 Text(tabs.size.toString(), style = T.Type.label, color = tint,
                     modifier = Modifier.border(T.Size.hairline, tint, RoundedCornerShape(T.Radius.one)).padding(horizontal = T.Space.eight, vertical = T.Space.four))
             }
@@ -217,9 +224,13 @@ internal fun WorkspaceBar(
         ) {
             Column(Modifier.padding(horizontal = T.Space.sixteen)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (mode == Drawer.Waiting) "Waiting for you" else "Open conversations",
+                    Text(if (mode == Drawer.Waiting) "Waiting for you" else "Open tabs",
                         style = T.Type.title, color = T.Ink.one, modifier = Modifier.weight(1f))
                     IconButton(Glyph.CLOSE, "Dismiss", { drawer = null })
+                }
+                if (mode == Drawer.Tabs && book.syncFailed) {
+                    Text("Showing saved tabs. Retrying sync…", style = T.Type.small, color = T.Role.attention,
+                        modifier = Modifier.padding(bottom = T.Space.eight))
                 }
                 LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(T.Space.eight)) {
                     if (mode == Drawer.Waiting) {
@@ -272,7 +283,7 @@ private fun QuestionLine(pane: Pane, color: Color?, go: (Destination?) -> Unit) 
 @Composable
 private fun TabLine(tab: OpenTab, current: Boolean, waiting: Boolean, panes: List<Pane>, go: (OpenTab) -> Unit,
                     close: (OpenTab) -> Unit, modifier: Modifier) {
-    val unread = panes.any { it.unread() }
+    val unread = panes.any { it.state.isNotEmpty() && it.changed > it.seen }
     val stopped = panes.any { it.ended || it.state in setOf("stopped", "failed", "interrupted", "idle", "done") }
     val shape = RoundedCornerShape(T.Radius.two)
     Row(modifier.clip(shape).background(if (current) tab.color.copy(alpha = .17f) else T.Surface.well)
