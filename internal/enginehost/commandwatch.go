@@ -31,9 +31,10 @@ const (
 // commandWatcher is an open watch of a command run. publish queues each event for it in order and signals wake, which the
 // watch waits on.
 type commandWatcher struct {
-	mu    sync.Mutex
-	queue []CommandEvent
-	wake  chan struct{}
+	physical int64
+	mu       sync.Mutex
+	queue    []CommandEvent
+	wake     chan struct{}
 }
 
 // push queues ev for the watch and signals it. It does not wait for the watch to take ev.
@@ -87,7 +88,7 @@ func (c *CommandRuns) watch(
 	if err != nil {
 		return err
 	}
-	defer c.closeWatch(row, watcher)
+	defer c.closeWatch(watcher)
 	if state != nil {
 		if sendErr := send(*state); sendErr != nil {
 			return sendErr
@@ -151,7 +152,10 @@ func (c *CommandRuns) openWatch(ctx context.Context, row int64) (*commandWatcher
 	if err != nil {
 		return nil, nil, fmt.Errorf("watch %s: %w", commandRunID(row), err)
 	}
-	watcher := &commandWatcher{wake: make(chan struct{}, 1)}
+	if stored.Producer != 0 {
+		row = stored.Producer
+	}
+	watcher := &commandWatcher{physical: row, wake: make(chan struct{}, 1)}
 	if c.watchers == nil {
 		c.watchers = map[int64]map[*commandWatcher]struct{}{}
 	}
@@ -159,6 +163,9 @@ func (c *CommandRuns) openWatch(ctx context.Context, row int64) (*commandWatcher
 		c.watchers[row] = map[*commandWatcher]struct{}{}
 	}
 	c.watchers[row][watcher] = struct{}{}
+	if stored.State == store.CommandEnded && stored.Producer != 0 {
+		return watcher, nil, nil
+	}
 	if latest, ok := c.latest[row]; ok {
 		return watcher, &latest, nil
 	}
@@ -169,9 +176,10 @@ func (c *CommandRuns) openWatch(ctx context.Context, row int64) (*commandWatcher
 }
 
 // closeWatch removes watcher from the watches open on the command run of row.
-func (c *CommandRuns) closeWatch(row int64, watcher *commandWatcher) {
+func (c *CommandRuns) closeWatch(watcher *commandWatcher) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	row := watcher.physical
 	delete(c.watchers[row], watcher)
 	if len(c.watchers[row]) == 0 {
 		delete(c.watchers, row)

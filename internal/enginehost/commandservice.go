@@ -88,7 +88,12 @@ func (s *commandService) StopCommand(
 	if s.runs == nil {
 		return nil, s.refuse()
 	}
-	err := s.runs.Stop(ctx, req.Msg.GetId(), req.Msg.GetReason())
+	var err error
+	if c, ok := s.runs.(*CommandRuns); ok {
+		err = c.stopCaller(ctx, req.Header().Get(protocol.HeaderSession), req.Msg.GetId(), req.Msg.GetReason())
+	} else {
+		err = s.runs.Stop(ctx, req.Msg.GetId(), req.Msg.GetReason())
+	}
 	switch {
 	case errors.Is(err, ErrCommandNotFound):
 		return nil, commandRPCError(connect.CodeNotFound, err)
@@ -109,6 +114,19 @@ func (s *commandService) WatchCommand(
 ) error {
 	if s.runs == nil {
 		return s.refuse()
+	}
+	if c, ok := s.runs.(*CommandRuns); ok {
+		if _, readErr := ownCommand(
+			ctx,
+			c.cfg.Store,
+			req.Header().Get(protocol.HeaderSession),
+			req.Msg.GetId(),
+		); readErr != nil {
+			if errors.Is(readErr, ErrCommandNotFound) {
+				return commandRPCError(connect.CodeNotFound, readErr)
+			}
+			return commandRPCError(connect.CodeInternal, readErr)
+		}
 	}
 	from := CommandOffsets{Stdout: req.Msg.GetStdoutOffset(), Stderr: req.Msg.GetStderrOffset()}
 	err := s.runs.Watch(ctx, req.Msg.GetId(), from, func(ev CommandEvent) error {
@@ -185,4 +203,27 @@ func commandEndStateOf(state string) v1.CommandEndState {
 		return v1.CommandEndState_COMMAND_END_STATE_LOST
 	}
 	return v1.CommandEndState_COMMAND_END_STATE_UNSPECIFIED
+}
+
+// stopCaller treats the caller's id as a subscription. Warden uses Stop
+// directly on the physical id and retains authority over the whole run.
+func (c *CommandRuns) stopCaller(ctx context.Context, caller, id, reason string) error {
+	r, err := ownCommand(ctx, c.cfg.Store, caller, id)
+	if err != nil {
+		return err
+	}
+	if r.Producer == 0 {
+		return c.Stop(ctx, id, reason)
+	}
+	stop, err := c.cfg.Store.DetachCommand(ctx, r.ID, reason, c.now())
+	if err != nil {
+		return fmt.Errorf("withdraw command: %w", err)
+	}
+	// Waiters and CLI streams sleep on the physical run. Each re-reads its
+	// own row, so only this caller sees the detached terminal state.
+	c.publish(r.Producer, CommandEvent{Ended: &CommandEnded{State: commandStopped}})
+	if stop != 0 {
+		return c.Stop(context.WithoutCancel(ctx), commandRunID(stop), "last subscriber withdrew before admission")
+	}
+	return nil
 }

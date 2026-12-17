@@ -1,0 +1,283 @@
+package enginehost
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/joshsymonds/orrery/internal/gates"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+const sealedRoot = "/nix/store/00000000000000000000000000000000-fixture"
+
+func joinFixture(t *testing.T) (commandStartFixture, []string) {
+	t.Helper()
+	f := newCommandStartFixture(t, stepGatePoolsText(gates.DefaultPool))
+	argv := []string{sealedRoot + "/bin/env", "-i", "-C", sealedRoot, sealedRoot + "/bin/check"}
+	policy, err := json.Marshal(
+		[]map[string]any{{"host": commandStartHost, "directory": f.dir, "argv": argv, "effects": "pure-streams-v1"}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.runs.cfg.Environ = append(f.runs.cfg.Environ, "ORRERY_SEALED_COMMANDS="+string(policy))
+	f.runs.launchRun = func(_ context.Context, r store.CommandRun) error {
+		f.calls.Add(1)
+		select {
+		case f.launched <- r:
+		default:
+		}
+		return nil
+	}
+	return f, argv
+}
+
+func TestCommandJoinConcurrent(t *testing.T) {
+	t.Parallel()
+	f, argv := joinFixture(t)
+	ctx := t.Context()
+	var ids [6]string
+	var group sync.WaitGroup
+	for i := range ids {
+		group.Go(func() {
+			id, err := f.runs.Start(ctx, commandStartStep, argv, time.Minute, f.dir)
+			if err != nil {
+				t.Error(err)
+			}
+			ids[i] = id
+		})
+	}
+	group.Wait()
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			t.Fatal(ids)
+		}
+		seen[id] = true
+	}
+	open, err := f.store.OpenCommandRuns(ctx)
+	if err != nil || len(open) != 1 {
+		t.Fatalf("physical runs %d, want one: %v", len(open), err)
+	}
+	if seen[commandRunID(open[0].ID)] {
+		t.Fatal("physical id issued to consumer")
+	}
+}
+
+func TestCommandJoinStopOwner(t *testing.T) {
+	t.Parallel()
+	f, s, id := asyncFixture(t)
+	req := connect.NewRequest(&v1.StopCommandRequest{Id: id, Reason: "foreign stop"})
+	req.Header().Set(protocol.HeaderSession, "other")
+	if _, err := s.StopCommand(t.Context(), req); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("foreign stop: %v", err)
+	}
+	if open, err := f.store.OpenCommandRuns(t.Context()); err != nil || len(open) != 1 {
+		t.Fatal(open, err)
+	}
+}
+
+func TestCommandJoinSubscribers(t *testing.T) {
+	t.Parallel()
+	f, argv := joinFixture(t)
+	ctx := t.Context()
+	s := commandService{runs: f.runs}
+	for _, id := range []string{"one", "two"} {
+		if err := f.store.ApplyEngine(
+			ctx,
+			[]store.EngineOp{store.EngineAdd{ID: id, Dir: f.dir, Host: commandStartHost, State: "working"}},
+			commandStartTime(),
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func(session string) string {
+		t.Helper()
+		req := connect.NewRequest(
+			&v1.StartCommandRequest{Run: &v1.RunCommandRequest{Argv: argv, Limit: 90, Dir: f.dir}},
+		)
+		req.Header().Set(protocol.HeaderSession, session)
+		resp, err := s.StartCommand(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.Msg.GetId()
+	}
+	first := start("one")
+	physical := <-f.launched
+	second := start("two")
+	producer := commandRunID(physical.ID)
+	for _, id := range []string{producer, second} {
+		if _, err := s.ReadCommand(ctx, commandRead(id, "one", false)); connect.CodeOf(err) != connect.CodeNotFound {
+			t.Fatalf("read %s: %v", id, err)
+		}
+		req := connect.NewRequest(&v1.StopCommandRequest{Id: id})
+		req.Header().Set(protocol.HeaderSession, "one")
+		if _, err := s.StopCommand(ctx, req); connect.CodeOf(err) != connect.CodeNotFound {
+			t.Fatalf("stop %s: %v", id, err)
+		}
+	}
+	req := connect.NewRequest(&v1.StopCommandRequest{Id: first, Reason: "done"})
+	req.Header().Set(protocol.HeaderSession, "one")
+	if _, err := s.StopCommand(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.RecordCommandEnd(
+		ctx,
+		physical.ID,
+		store.CommandEnd{State: "exited", Exit: 7, Stdout: []byte("hi"), Ended: commandStartTime()},
+	); err != nil {
+		t.Fatal(err)
+	}
+	for id, session := range map[string]string{first: "one", second: "two"} {
+		r, err := s.ReadCommand(ctx, commandRead(id, session, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id == first && (r.Msg.GetState() != commandStopped || r.Msg.GetStdout() != "") {
+			t.Fatal(r.Msg)
+		}
+		if id == second && (r.Msg.GetExit() != 7 || r.Msg.GetStdout() != "hi") {
+			t.Fatal(r.Msg)
+		}
+	}
+	if due, err := f.store.OwedWork(ctx); err != nil || len(due) != 2 {
+		t.Fatal(due, err)
+	}
+	if f.calls.Load() != 1 {
+		t.Fatal(f.calls.Load())
+	}
+}
+
+func TestCommandJoinRecovery(t *testing.T) {
+	t.Parallel()
+	f, argv := joinFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for range 2 {
+		if _, err := f.runs.Start(ctx, commandStartStep, argv, time.Minute, f.dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	physical := <-f.launched
+	open, err := f.store.OpenCommandRuns(ctx)
+	if err != nil || len(open) != 1 {
+		t.Fatal(open, err)
+	}
+	if err := f.runs.checkCommandAction(ctx, open[0]); err != nil {
+		t.Fatal(err)
+	}
+	restored := NewCommandRuns(f.runs.cfg)
+	restored.cfg.Environ = nil
+	if err := restored.checkCommandAction(ctx, open[0]); err == nil {
+		t.Fatal("queued producer survived revoked policy")
+	}
+	subs, err := f.store.OpenStepCommands(ctx, commandStartStep)
+	if err != nil || len(subs) != 2 {
+		t.Fatal(subs, err)
+	}
+	if err := f.store.RecordCommandLaunch(
+		ctx,
+		physical.ID,
+		commandStartHost,
+		"grant",
+		"",
+		commandStartTime(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := restored.Resume(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range subs {
+		got, err := restored.waitCommand(ctx, sub.ID)
+		if err != nil || got.End.State != commandLost {
+			t.Fatal(got, err)
+		}
+	}
+}
+
+func TestCommandJoinScope(t *testing.T) {
+	t.Parallel()
+	f, argv := joinFixture(t)
+	ctx := t.Context()
+	if _, err := f.runs.Start(ctx, commandStartStep, argv, time.Minute, f.dir); err != nil {
+		t.Fatal(err)
+	}
+	r := <-f.launched
+	for _, change := range []func(*store.CommandRun){
+		func(x *store.CommandRun) { x.Host = "another" },
+		func(x *store.CommandRun) { x.Dir += "/elsewhere" },
+		func(x *store.CommandRun) { x.Repository += "other" },
+		func(x *store.CommandRun) { x.Limit++ },
+		func(x *store.CommandRun) { x.Argv = []string{"other"} },
+		func(x *store.CommandRun) { x.Run = append([]string{"scripts/in-devenv", "-c"}, x.Run...) },
+	} {
+		other := r
+		change(&other)
+		if key, err := f.runs.commandAction(ctx, other); err != nil || key == r.Action {
+			t.Fatal("joined different inputs", err)
+		}
+	}
+	for range 2 {
+		if _, err := f.runs.Start(ctx, commandStartStep, []string{"/bin/echo", "hello"}, time.Minute, f.dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if open, err := f.store.OpenCommandRuns(ctx); err != nil || len(open) != 3 {
+		t.Fatal(open, err)
+	}
+}
+
+func TestCommandJoinWithdrawal(t *testing.T) {
+	t.Parallel()
+	f, argv := joinFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	queued := make(chan int64, 2)
+	f.runs.cfg.Pools = &commandWaitPools{release: make(chan struct{})}
+	f.runs.cfg.GateStateDir = gateShortStateDir(t)
+	f.runs.cfg.observe = func(id int64, e CommandEvent) {
+		if e.Queued != nil || e.Ended != nil {
+			queued <- id
+		}
+	}
+	f.runs.launchRun = f.runs.launch
+	start := func() string {
+		t.Helper()
+		id, err := f.runs.Start(ctx, commandStartStep, argv, time.Minute, f.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	first := start()
+	var id int64
+	select {
+	case id = <-queued:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	second := start()
+	if err := f.runs.stopCaller(ctx, commandStartStep, first, "withdraw"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.store.CommandRunByID(ctx, id)
+	if err != nil || got.State != store.CommandQueued || got.Fenced {
+		t.Fatal(got, err)
+	}
+	if err := f.runs.stopCaller(ctx, commandStartStep, second, "withdraw"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = f.store.CommandRunByID(ctx, id)
+	if err != nil || got.End.State != commandStopped || !got.Fenced {
+		t.Fatal(got, err)
+	}
+}

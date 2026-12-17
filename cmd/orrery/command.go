@@ -127,7 +127,7 @@ func runCommandVerbWith(
 	}
 	commands := enginev1connect.NewCommandsClient(
 		cli.SessionHTTPClient(protocol.SessionSocketPath(socket)), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
+		connect.WithInterceptors(stepmcp.CommandCallerInterceptor(getenv)))
 	code, err := queueAndFollow(ctx, clock, commands, run, dir, stdout, stderr)
 	if err != nil {
 		return refuseCommand(stderr, err)

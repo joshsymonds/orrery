@@ -3236,19 +3236,19 @@ RETURNING id;
 -- name: RecordCommandLaunch :execrows
 UPDATE command_runs SET state = 'running', machine = sqlc.arg(machine), grant_id = sqlc.arg(grant_id),
     holder = sqlc.arg(holder), launched = sqlc.arg(launched), source_stamp = sqlc.arg(source_stamp)
-WHERE id = sqlc.arg(id);
+WHERE state <> 'ended' AND ((id = sqlc.arg(id) AND producer IS NULL) OR producer = sqlc.arg(id));
 
 -- name: RecordCommandEnd :execrows
 UPDATE command_runs SET state = 'ended', end_state = sqlc.arg(end_state), exit = sqlc.arg(exit),
     reason = sqlc.arg(reason), stdout = sqlc.arg(stdout), stderr = sqlc.arg(stderr),
     stdout_from = sqlc.arg(stdout_from), stderr_from = sqlc.arg(stderr_from), ended = sqlc.arg(ended)
-WHERE id = sqlc.arg(id);
+WHERE id = sqlc.arg(id) AND producer IS NULL AND state <> 'ended';
 
 -- name: CommandRunByID :one
 SELECT * FROM command_runs WHERE id = ?;
 
 -- name: OpenCommandRuns :many
-SELECT * FROM command_runs WHERE state <> 'ended' ORDER BY created, id;
+SELECT * FROM command_runs WHERE producer IS NULL AND state <> 'ended' ORDER BY created, id;
 
 -- name: UpsertHostReport :exec
 INSERT INTO host_reports (host, heard, heartbeat) VALUES (?, ?, ?)
