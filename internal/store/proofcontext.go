@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -91,7 +92,7 @@ func (view *proofView) contextPage(ctx context.Context, page *v1.ProofsGetRespon
 	all.offset = 0
 	all.req = proto.CloneOf(view.req)
 	all.req.Requirement = ""
-	rows, err := all.entries(ctx, -1)
+	rows, err := all.entries(ctx, math.MaxInt64)
 	if err != nil {
 		return nil, err
 	}

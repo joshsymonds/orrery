@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/store/postgres"
 )
 
 // slowCallThreshold is how long a store call may take before the store logs it and counts it as slow.
@@ -148,6 +150,7 @@ func statementName(query string) string {
 // the writer's one caller, times its write. Its errors wrap database/sql's with their text unchanged, so errors.Is and
 // every message stay as they were.
 type pool struct {
+	receipts postgres.Receipts
 	*sql.DB
 	slow *slowCalls
 	// report, when set, is called with each call on the pool once it ends (see callTimer.report). The read pool sets

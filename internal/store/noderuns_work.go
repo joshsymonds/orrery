@@ -548,7 +548,7 @@ func retryableRuns(
 // capNodeOutput returns output cut to NodeOutputMax bytes, keeping its head, the lines before the stream it quotes, and
 // its end (cutKeepingEnd), since the output of a run that failed ends with how it failed.
 func capNodeOutput(output string) string {
-	return cutKeepingEnd(output, NodeOutputMax)
+	return cutKeepingEnd(displayText(output), NodeOutputMax)
 }
 
 // RebuildTask turns the build run at path of epic, which ended at attempt, running at its next attempt with its outcome,

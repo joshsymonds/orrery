@@ -105,14 +105,14 @@ func Prepare() error { _, err := start(); return err }
 
 // Seed clones the initialized schema once per path. Opening a path again
 // reuses the same database, including across reader and daemon restarts.
-func Seed(t *testing.T, path string) bool {
+func Seed(t testing.TB, path string) bool {
 	t.Helper()
 	return SeedFilled(t, path, "", nil)
 }
 
 // SeedFilled materializes the baseline once per key, then clones it for
 // each test. Keys never appear in a SQL identifier.
-func SeedFilled(t *testing.T, path, key string, fill func(string) error) bool {
+func SeedFilled(t testing.TB, path, key string, fill func(string) error) bool {
 	t.Helper()
 	file := path + ".postgres"
 	if _, err := os.Stat(file); err == nil {
@@ -145,7 +145,7 @@ func SeedFilled(t *testing.T, path, key string, fill func(string) error) bool {
 	srv.clone(t, file, template)
 	return true
 }
-func (srv *server) clone(t *testing.T, file, template string) {
+func (srv *server) clone(t testing.TB, file, template string) {
 	t.Helper()
 	name := fmt.Sprintf("fixture_%d", srv.next.Add(1))
 	if err := srv.admin("CREATE DATABASE " + name + " TEMPLATE " + template); err != nil {

@@ -219,7 +219,8 @@ const (
 	SynchronousFull   Synchronous = "FULL"
 )
 
-// BusyTimeout bounds PostgreSQL lock waits on the writer pools.
+// BusyTimeout is the default for the daemon lock contention test seam.
+// Ordinary transactions wait for their caller context, including behind a long proof.
 const BusyTimeout = 5 * time.Second
 
 // Option changes how Open opens the store.
@@ -307,7 +308,7 @@ func (loc DatabaseLocation) open(ctx context.Context, read bool, size int, timeo
 	config := postgres.Config{Socket: loc.Socket, Database: loc.Database, Role: role, Connections: size}
 	if read {
 		config.Wrap = observeReads
-	} else {
+	} else if timeout != BusyTimeout {
 		config.LockTimeout = max(timeout, time.Millisecond)
 	}
 	return config.OpenController(ctx, read)

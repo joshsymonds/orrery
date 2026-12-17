@@ -205,7 +205,7 @@ func (s *Store) RecordProcessRun(ctx context.Context, run ProcessRun) (int64, er
 			Runner: run.Runner, Gpu: floatColumn(run.GPU), PeakVramBytes: vramColumn(run.PeakVRAMBytes),
 			Grant: run.Grant, LongestStallUsec: usecColumn(run.LongestStallUsec), HeldUsec: usecColumn(run.HeldUsec),
 			StopChoice: run.StopChoice, StopReason: run.StopReason, NoOutput: boolInt(run.NoOutput), KeyLines: keyLines,
-			Stdout: run.Stdout, Stderr: run.Stderr,
+			Stdout: displayText(run.Stdout), Stderr: displayText(run.Stderr),
 		})
 		if insertErr != nil {
 			return fmt.Errorf("insert %s process run in %s: %w", run.Kind, run.Repository, insertErr)

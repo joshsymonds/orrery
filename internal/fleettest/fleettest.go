@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"connectrpc.com/connect"
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
@@ -168,7 +170,9 @@ func StartWith(tb testing.TB, opts Options, agents ...string) *Fleet {
 	tb.Helper()
 	base := tb.TempDir()
 	clock := newFakeClock(fleetEpoch())
-	st, err := store.Open(tb.Context(), filepath.Join(base, "orrery.db"), storetest.NoSync())
+	path := filepath.Join(base, "orrery.db")
+	pgtest.Seed(tb, path)
+	st, err := store.Open(tb.Context(), path, storetest.NoSync())
 	if err != nil {
 		tb.Fatalf("open the controller's store: %v", err)
 	}

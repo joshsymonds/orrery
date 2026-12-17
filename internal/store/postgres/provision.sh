@@ -3,8 +3,13 @@
 # controller, activate a location or alter the source database.
 set -euo pipefail
 umask 077
+options=()
+if [[ ${1:-} == --clear-proofs-and-inbox ]]; then
+    options+=("$1")
+    shift
+fi
 if [[ $# != 2 || ! -f $1 || $2 != /* || -e $2 ]]; then
-    echo "Usage: $0 CONSOLIDATED_SNAPSHOT NEW_ABSOLUTE_DIRECTORY" >&2
+    echo "Usage: $0 [--clear-proofs-and-inbox] CONSOLIDATED_SNAPSHOT NEW_ABSOLUTE_DIRECTORY" >&2
     exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
@@ -35,7 +40,7 @@ createdb -T template0 orrery
 sql() { psql -X -v ON_ERROR_STOP=1 "$@"; }
 sql -c 'CREATE ROLE orrery_writer LOGIN; CREATE ROLE orrery_reader LOGIN;'
 python3 -B "$here/migrate.py" --socket "$PGHOST" --role "$PGUSER" --database "$PGDATABASE" \
-    --import-snapshot "$snapshot" > "$target/import.json"
+    --import-snapshot "$snapshot" "${options[@]}" > "$target/import.json"
 sql -v writer=orrery_writer -v reader=orrery_reader -f "$here/roles.sql"
 sql -c 'ANALYZE'
 sql -c 'GRANT SELECT ON orrery_internal.import_seal, orrery_internal.stream_heads TO orrery_reader'

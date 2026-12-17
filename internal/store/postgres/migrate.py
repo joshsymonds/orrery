@@ -170,7 +170,7 @@ def verify(pg):
         return seal[0]
 
 
-def import_snapshot(path, pg):
+def import_snapshot(path, pg, *, clear_proofs_and_inbox=False):
     if not pg.autocommit or pg.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
         raise Refused("import needs a dedicated idle connection")
     with pg.transaction():
@@ -196,7 +196,7 @@ def import_snapshot(path, pg):
             raise Refused("target must use libc or builtin C collation and UTF-8")
         before = snapshot_hash(path)
         try:
-            report = inspect_source(path)
+            report = inspect_source(path, clear_proofs_and_inbox=clear_proofs_and_inbox)
         except IncompatibleSource as error:
             raise Refused(str(error)) from None
         report["source_sha256"] = before
@@ -211,6 +211,9 @@ def import_snapshot(path, pg):
             ref.executescript(SCHEMA.read_text())
             source.execute("PRAGMA trusted_schema=OFF")
             for table, meta in report["tables"].items():
+                if table in report.get("discarded", {}):
+                    _, meta["digest"] = digest(())
+                    continue
                 columns, fields, order = layout(ref, table)
                 with pg.cursor() as cur, cur.copy(f'COPY public."{table}" ({fields}) FROM STDIN') as copy:
                     count, meta["digest"] = digest(checked_rows(source, table, columns, order), copy)
@@ -244,7 +247,11 @@ def main():
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--import-snapshot", type=Path)
     action.add_argument("--verify", action="store_true")
+    parser.add_argument("--clear-proofs-and-inbox", action="store_true",
+                        help="start with empty proof history and host inbox, preserving cursor high-water marks")
     args = parser.parse_args()
+    if args.verify and args.clear_proofs_and_inbox:
+        parser.error("history cleanup is only available on import")
     if not args.socket.is_absolute() or "," in str(args.socket):
         parser.error("provide one absolute Unix socket directory")
     for key in list(os.environ):
@@ -254,7 +261,8 @@ def main():
         with psycopg.connect(host=str(args.socket), dbname=args.database, user=args.role, autocommit=True) as pg:
             if pg.info.host != str(args.socket) or pg.execute("SELECT inet_server_addr()").fetchone() != (None,):
                 raise Refused("expected a local Unix socket")
-            report = verify(pg) if args.verify else import_snapshot(args.import_snapshot, pg)
+            report = verify(pg) if args.verify else import_snapshot(
+                args.import_snapshot, pg, clear_proofs_and_inbox=args.clear_proofs_and_inbox)
         print(json.dumps(report, sort_keys=True, indent=2))
     except Refused as error:
         sys.exit(str(error))

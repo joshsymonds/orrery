@@ -158,6 +158,7 @@ func sessionHostsAt(t *testing.T, path string) map[string]string {
 // waits for serve to return, and later calls return the same error.
 func startHostMigrationServe(t *testing.T, getenv func(string) string, opts options) (stop func() error) {
 	t.Helper()
+	pgtest.Seed(t, mustStorePath(t, getenv))
 	notify := filepath.Join(filepath.Dir(opts.socket), "notify.sock")
 	ready, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: notify, Net: "unixgram"})
 	if err != nil {

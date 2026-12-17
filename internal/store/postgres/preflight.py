@@ -117,7 +117,16 @@ def inspect_table(source, reference, table, sequence):
     return result
 
 
-def inspect_source(path):
+# The proof graph and its execution state reference each other. Preserve
+# project pins and activations (configuration), and unrelated evidence.
+PROOF_HISTORY_AND_INBOX = frozenset({
+    "proof_writes", "proof_records", "proof_links", "proof_outputs", "proof_runs",
+    "proof_run_members", "proof_run_consumers", "proof_run_events", "proof_run_results",
+    "proof_placements", "proof_stage_progress", "host_inbox",
+})
+
+
+def inspect_source(path, *, clear_proofs_and_inbox=False):
     try:
         # A consolidated backup may retain its WAL header. Opening that copy
         # with mode=ro alone can create an empty WAL and shared-memory file.
@@ -137,9 +146,24 @@ def inspect_source(path):
             orphans = Counter(row[0] for row in source.execute("PRAGMA foreign_key_check"))
             sequence = dict(source.execute("SELECT name,seq FROM sqlite_sequence"))
             source.text_factory = lambda data: data.decode("utf-8", "surrogateescape")
-            tables = {name: inspect_table(source, reference, name, sequence)
-                      for kind, name in objects(reference) if kind == "table" and name != "goose_db_version"}
-            return {"version": VERSION, "fingerprint": fingerprint, "tables": tables, "orphans": dict(orphans)}
+            tables, discarded = {}, {}
+            for kind, name in objects(reference):
+                if kind != "table" or name == "goose_db_version":
+                    continue
+                if clear_proofs_and_inbox and name in PROOF_HISTORY_AND_INBOX:
+                    discarded[name] = source.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0]
+                    high = sequence.get(name, 0)
+                    if name in GENERATED:
+                        high = max(high, source.execute(f'SELECT coalesce(max(rowid),0) FROM "{name}"').fetchone()[0])
+                    tables[name] = {"count": 0, "high": high}
+                else:
+                    tables[name] = inspect_table(source, reference, name, sequence)
+            report = {"version": VERSION, "fingerprint": fingerprint, "tables": tables, "orphans": dict(orphans)}
+            if clear_proofs_and_inbox:
+                if set(discarded) != PROOF_HISTORY_AND_INBOX:
+                    raise IncompatibleSource("unexpected proof or inbox schema")
+                report["discarded"] = discarded
+            return report
     except sqlite3.Error as error:
         raise IncompatibleSource(f"cannot read snapshot ({error.sqlite_errorname})") from None
 

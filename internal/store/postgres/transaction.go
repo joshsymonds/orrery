@@ -12,6 +12,8 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -126,12 +128,39 @@ const (
 	Receipt Scope = "receipt"
 )
 
+// Receipts tracks confirmations for one writer pool. The next write removes
+// only confirmed tokens. A lost reply must remain resolvable across restarts.
+type Receipts struct {
+	mu        sync.Mutex
+	confirmed []string
+}
+
+func (r *Receipts) take() []string {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	tokens := r.confirmed
+	r.confirmed = nil
+	return tokens
+}
+func (r *Receipts) put(tokens ...string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.confirmed = append(r.confirmed, tokens...)
+}
+
 // Writer runs transactional work once. Background and interactive writers use
 // separate pools, so a blocked background writer cannot consume the last
 // connection needed for admission.
 type Writer struct {
-	Pool  *sql.DB
-	Scope Scope
+	Pool     *sql.DB
+	Scope    Scope
+	Receipts *Receipts
 }
 
 // Write serializes general writes. A multi-stream transaction declares its
@@ -153,7 +182,13 @@ func (w Writer) Write(ctx context.Context, streams []string, fn func(*sql.Tx) er
 			retErr = errors.Join(retErr, tx.Rollback(), conn.Close())
 		}
 	}()
-	changed, xid, err := w.prepare(ctx, tx, streams, fn)
+	prior := w.Receipts.take()
+	defer func() {
+		if retErr != nil {
+			w.Receipts.put(prior...)
+		}
+	}()
+	changed, token, err := w.prepare(ctx, tx, streams, prior, fn)
 	if err != nil {
 		return Changes{}, err
 	}
@@ -162,16 +197,17 @@ func (w Writer) Write(ctx context.Context, streams []string, fn func(*sql.Tx) er
 	closeErr := conn.Close()
 	closed = true
 	if commitErr != nil {
-		if err = w.resolve(ctx, xid, commitErr); err != nil {
+		if err = w.resolve(ctx, token, commitErr); err != nil {
 			return Changes{}, errors.Join(err, closeErr)
 		}
 	}
+	w.Receipts.put(token)
 	// A confirmed commit must never be retried due to a closed connection.
 	return changed, nil
 }
 
 func (w Writer) prepare(
-	ctx context.Context, tx *sql.Tx, streams []string, fn func(*sql.Tx) error,
+	ctx context.Context, tx *sql.Tx, streams, prior []string, fn func(*sql.Tx) error,
 ) (Changes, string, error) {
 	scope := w.Scope
 	if scope == "" {
@@ -189,8 +225,13 @@ func (w Writer) prepare(
 		return Changes{}, "", err
 	}
 	var raw []byte
-	var xid string
-	err := tx.QueryRowContext(ctx, "SELECT pg_current_xact_id()::text, orrery_internal.finish_write()").Scan(&xid, &raw)
+	var token string
+	const finish = `WITH retired AS (
+ DELETE FROM orrery_internal.commit_tokens WHERE token = ANY($1::text[])
+ )
+ INSERT INTO orrery_internal.commit_tokens DEFAULT VALUES
+ RETURNING token::text, orrery_internal.finish_write()`
+	err := tx.QueryRowContext(ctx, finish, prior).Scan(&token, &raw)
 	if err != nil {
 		return Changes{}, "", fmt.Errorf("finish write: %w", err)
 	}
@@ -201,7 +242,7 @@ func (w Writer) prepare(
 	if err = ctx.Err(); err != nil {
 		return Changes{}, "", fmt.Errorf("write canceled before commit: %w", err)
 	}
-	return changed, xid, nil
+	return changed, token, nil
 }
 
 // Disconnected separates an unavailable server from a bad role, database or manifest.
@@ -211,30 +252,50 @@ func Disconnected(err error) bool {
 		return strings.HasPrefix(pg.Code, "08") || pg.Code == "57P01" || pg.Code == "57P02" || pg.Code == "57P03"
 	}
 	var conn *pgconn.ConnectError
-	return errors.As(err, &conn) || errors.Is(err, driver.ErrBadConn) || errors.Is(err, io.EOF) ||
+	return errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) || errors.As(err, &conn) ||
+		errors.Is(err, driver.ErrBadConn) ||
+		errors.Is(err, io.EOF) ||
 		errors.Is(err, io.ErrUnexpectedEOF)
 }
 
-func (w Writer) resolve(ctx context.Context, xid string, cause error) error {
-	// Even on caller cancellation, make one independent attempt to learn the outcome.
+// The unique insert waits for a concurrent commit of the original token.
+// Roll the probe back in both cases. A plain SELECT could miss a commit
+// still in progress after the connection is lost.
+func (w Writer) committed(ctx context.Context, token string) (bool, error) {
+	tx, err := w.Pool.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `INSERT INTO orrery_internal.commit_tokens(token)
+ VALUES($1::uuid::text) ON CONFLICT DO NOTHING`, token)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 0, err
+}
+
+func (w Writer) resolve(ctx context.Context, token string, cause error) error {
 	for {
 		check, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		var status sql.NullString
-		err := w.Pool.QueryRowContext(check, "SELECT pg_xact_status($1::text::xid8)", xid).Scan(&status)
+		committed, err := w.committed(check, token)
 		cancel()
-		switch {
-		case err == nil && status.String == "committed":
-			return nil
-		case err == nil && status.String == "aborted":
+		if err == nil {
+			if committed {
+				return nil
+			}
 			return fmt.Errorf("commit aborted: %w", cause)
-		case (err == nil && status.String == "in progress") || Disconnected(err) || errors.Is(err, context.DeadlineExceeded):
+		}
+		var pg *pgconn.PgError
+		if Disconnected(err) || errors.Is(err, context.DeadlineExceeded) ||
+			(errors.As(err, &pg) && pg.Code == "55P03") {
 			select {
 			case <-time.After(100 * time.Millisecond):
 				continue
 			case <-ctx.Done():
 			}
 		}
-		// Never expose a wrapped driver.ErrBadConn as permission to replay.
-		return fmt.Errorf("%w for transaction %s", ErrCommitUnknown, xid)
+		return fmt.Errorf("%w for token %s", ErrCommitUnknown, token)
 	}
 }

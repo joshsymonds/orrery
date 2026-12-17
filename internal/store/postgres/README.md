@@ -91,6 +91,18 @@ shuts down. The result is a stopped `pgdata` directory with a sibling
 location unchanged. A rehearsal snapshot becomes stale as writes continue.
 Use a fresh snapshot after stopping writers for the final switchover.
 
+### Empty proof history and the host inbox
+
+For the agreed cutover use
+`bash internal/store/postgres/provision.sh --clear-proofs-and-inbox "$SNAPSHOT" "$NEW_DIRECTORY"`.
+This starts the proof graph, its run and stage history, and the entire host
+inbox empty, including any in-flight rows. Drain the hosts first. It keeps
+project pins and activation definitions, evidence, sessions, steps, and
+transcript events. The read-only snapshot remains intact. The seal lists
+source row counts under `discarded`, verifies each cleared table is empty,
+and retains the previous inbox and proof sequence high-water marks.
+Omitting the flag imports all tables.
+
 ## Install the stopped cluster
 
 Disable automatic restarts and stop controller clients, writers and Litestream.

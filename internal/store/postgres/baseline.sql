@@ -9,6 +9,11 @@ CREATE TABLE orrery_internal.controller_schema (
     digest TEXT NOT NULL
 );
 
+-- Resolves a lost commit reply even when a crash reuses a transaction ID.
+CREATE TABLE orrery_internal.commit_tokens (
+    token TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text
+);
+
 CREATE TABLE orrery_internal.stream_heads (
     stream TEXT PRIMARY KEY,
     high BIGINT NOT NULL CHECK (high >= 0)
@@ -2609,8 +2614,8 @@ CREATE TABLE build_blockages (
 );
 
 CREATE INDEX proof_runs_recovery ON proof_runs(
-    isolation, (COALESCE(reservation::json ->> 'stage','')),
-    (reservation::json ->> 'freshness')
+    isolation, (COALESCE(reservation::json #>> '{stage}','')),
+    (reservation::json #>> '{freshness}')
 );
 CREATE INDEX proof_run_events_generation ON proof_run_events(work_id, generation, write_seq);
 CREATE INDEX host_inbox_host_kind_id ON host_inbox (host, kind, id);
@@ -2920,7 +2925,9 @@ SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF NEW.previous <> COALESCE((SELECT MAX(seq) FROM proof_writes WHERE change_id = NEW.change_id), 0)
       OR EXISTS (SELECT 1 FROM proof_writes WHERE change_id = NEW.change_id AND write_id = NEW.write_id)
-      OR NEW.seq <> COALESCE((SELECT MAX(seq) FROM proof_writes), 0) + 1 THEN
+      -- An empty imported proof graph can still have a prior high-water mark.
+      OR NEW.seq <> COALESCE((SELECT MAX(seq) + 1 FROM proof_writes),
+          (SELECT high FROM orrery_internal.stream_heads WHERE stream='proof_writes'), 1) THEN
         RAISE EXCEPTION 'stale or duplicate proof write';
     END IF;
     RETURN NEW;

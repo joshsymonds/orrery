@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"github.com/pressly/goose/v3"
 )
 
@@ -90,8 +92,8 @@ func dbBeforeGrantClientHost(t *testing.T) (string, *sql.DB, *goose.Provider) {
 	if err != nil {
 		t.Fatalf("goose provider: %v", err)
 	}
-	if _, err := provider.DownTo(t.Context(), grantClientHostVersion-1); err != nil {
-		t.Fatalf("Down to %d: %v", grantClientHostVersion-1, err)
+	if _, err := provider.UpTo(t.Context(), grantClientHostVersion-1); err != nil {
+		t.Fatalf("Up to %d: %v", grantClientHostVersion-1, err)
 	}
 	return path, db, provider
 }
@@ -140,6 +142,19 @@ func TestGrantClientHostOldRow(t *testing.T) {
 	if _, err := provider.UpByOne(ctx); err != nil {
 		t.Fatalf("Up of 00217: %v", err)
 	}
+	var client sql.NullString
+	if err := db.QueryRowContext(ctx, "SELECT client_host FROM grants WHERE id='g-before'").
+		Scan(&client); err != nil ||
+		client.Valid {
+		t.Fatalf("unexpected placement %v: %v", client, err)
+	}
+	pgtest.Populate(
+		t,
+		path,
+		`INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host,client_host)
+ VALUES ('g-before','/proj/before',4242,987654,'{"build":["a"]}','["make"]',1700000000,'','',$1)`,
+		client,
+	)
 	s, err := Open(ctx, path, noSync())
 	if err != nil {
 		t.Fatalf("Open after Up: %v", err)
@@ -189,7 +204,7 @@ func TestGrantClientHostRename(t *testing.T) {
 	if err := s.AddGrant(ctx, other); err != nil {
 		t.Fatalf("AddGrant g-other: %v", err)
 	}
-	if _, err := s.db.ExecContext(
+	if _, err := s.fixtureExec(
 		ctx,
 		`INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host)
 		VALUES ('g-unplaced', '/proj/unplaced', 4242, 987654, '{}', '[]', 1700000000, '', '')`,

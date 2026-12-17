@@ -76,8 +76,8 @@ until independent review, rehearsal and a coordinated stop.
   tables. Cover cascaded trigger actions, deletes, skipped conflicts, no-op
   updates, highest event sequence and one revision per write. Require a
   transaction-local write marker outside privileged import and migration.
-- Capture transaction ID before commit. Resolve connection loss via
-  pg_xact_status on a fresh connection before firing hooks or retrying.
+- Write a unique commit receipt in each transaction. After connection loss,
+  resolve the receipt on a fresh connection before firing hooks or retrying.
   Unresolved outcomes never count as Busy. Exercise dropped replies and
   server restart, including controller recovery when the socket returns.
 - Move usage_outcomes ledger join into Go. Port proofruns_replay, role-parity

@@ -421,7 +421,7 @@ func (s *Store) writeScoped(ctx context.Context, scope postgres.Scope, fn func(s
 		p = s.proofWriter
 	}
 	ctx, timer := p.slow.begin(ctx, endByCaller, "")
-	writer := postgres.Writer{Pool: p.DB, Scope: scope}
+	writer := postgres.Writer{Pool: p.DB, Scope: scope, Receipts: &p.receipts}
 	w := &writeConn{store: s, observer: s.observer, timer: timer}
 	changes, err := writer.Write(ctx, nil, func(tx *sql.Tx) error {
 		w.conn = tx

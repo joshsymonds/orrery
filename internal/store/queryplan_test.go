@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -481,7 +484,12 @@ func (node queryAccess) describe(details *[]string) {
 
 func planDetails(t *testing.T, db *sql.DB, name, text string) []string {
 	t.Helper()
-	tx, err := db.BeginTx(t.Context(), nil)
+	conn, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	tx, err := conn.BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -489,8 +497,30 @@ func planDetails(t *testing.T, db *sql.DB, name, text string) []string {
 	if _, err = tx.ExecContext(t.Context(), "SET LOCAL enable_seqscan=off"); err != nil {
 		t.Fatal(err)
 	}
+	// Send EXPLAIN with the simple protocol. The extended protocol would
+	// require binding the inner statement's parameters before planning it.
 	var raw []byte
-	if err = tx.QueryRowContext(t.Context(), "EXPLAIN (GENERIC_PLAN, FORMAT JSON) "+text).Scan(&raw); err != nil {
+	err = conn.Raw(func(driver any) error {
+		var pg *stdlib.Conn
+		switch c := driver.(type) {
+		case *stdlib.Conn:
+			pg = c
+		case *observedReader:
+			pg = c.Conn
+		default:
+			return fmt.Errorf("unexpected connection %T", driver)
+		}
+		rows, e := pg.Conn().PgConn().Exec(t.Context(), "EXPLAIN (GENERIC_PLAN, FORMAT JSON) "+text).ReadAll()
+		if e != nil {
+			return e
+		}
+		if len(rows) != 1 || len(rows[0].Rows) != 1 || len(rows[0].Rows[0]) != 1 {
+			return fmt.Errorf("unexpected EXPLAIN result for %s", name)
+		}
+		raw = rows[0].Rows[0][0]
+		return nil
+	})
+	if err != nil {
 		t.Fatalf("EXPLAIN of %s: %v", name, err)
 	}
 	var plans []struct{ Plan queryAccess }

@@ -1932,6 +1932,10 @@ type NoticeHistory struct {
 	ClearedReason  string
 }
 
+type OrreryInternalCommitToken struct {
+	Token string
+}
+
 type OrreryInternalControllerSchema struct {
 	Singleton bool
 	Version   int64

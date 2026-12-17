@@ -44,6 +44,41 @@ class ImportTest(Cluster):
                                   dbname="rehearsal", autocommit=True)
         self.addCleanup(self.pg.close)
 
+    def test_clear_proof_history_and_inbox_keeps_transcripts_and_high_water(self):
+        with sqlite3.connect(self.path) as db:
+            db.executescript("""
+                INSERT INTO events(session_id,kind,at,payload) VALUES ('id','prompt',1,'{"text":"kept"}');
+                INSERT INTO host_inbox(id,host,kind,queued,work,settled)
+                    VALUES (17,'node',38,1,x'01',NULL),(18,'node',40,1,x'02',2);
+                INSERT INTO proof_writes VALUES(1,'change','proof','hash',0,'{}');
+                INSERT INTO proof_records VALUES('record',1,1,'manifest','','',0,0,'',x'01');
+                INSERT INTO proof_runs(work_id,generation,isolation,reservation,source_id,manifest_id,state)
+                    VALUES ('work',1,'repo','{}','record','record','reserved');
+                INSERT INTO proof_placements VALUES('work',1,'capture',x'01');
+            """)
+        db.close()
+        report = import_snapshot(self.path, self.pg, clear_proofs_and_inbox=True)
+        self.assertEqual(report, verify(self.pg))
+        self.assertEqual(report["discarded"]["host_inbox"], 2)
+        self.assertEqual(report["discarded"]["proof_records"], 1)
+        for table in report["discarded"]:
+            self.assertEqual(report["tables"][table]["count"], 0)
+        self.assertEqual(self.pg.execute("SELECT payload FROM events").fetchone(), ('{"text":"kept"}',))
+        self.assertEqual(self.pg.execute("SELECT id FROM sessions").fetchone(), ("id",))
+        with self.pg.transaction(force_rollback=True):
+            self.pg.execute("SELECT orrery_internal.begin_write()")
+            self.assertEqual(self.pg.execute("""
+                INSERT INTO host_inbox(host,kind,queued,work) VALUES ('node',38,3,'') RETURNING id
+            """).fetchone(), (19,))
+            self.assertEqual(self.pg.execute("""
+                INSERT INTO proof_writes(change_id,write_id,digest,previous,delivery_snapshot)
+                VALUES ('change','next','hash',0,'{}') RETURNING seq
+            """).fetchone(), (2,))
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM host_inbox").fetchone(), (2,))
+            self.assertEqual(db.execute("SELECT count(*) FROM proof_records").fetchone(), (1,))
+        db.close()
+
     def test_copy_and_seal(self):
         report = import_snapshot(self.path, self.pg)
         self.assertEqual(report, verify(self.pg))

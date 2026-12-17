@@ -53,7 +53,7 @@ func insertUsageStep(t *testing.T, raw *sql.DB, id, epic, caller string) {
 	execUsageRow(t, raw, `INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree,
 		done_value, read_only, owned, gate, gate_limit, started, checks, result, status, end_value, reason, ended,
 		epic, caller)
-		VALUES ($1, 'haiku', 'Do the task', '{}', '/work/ws', 'abc1234', '/work/wt', 'done', 0, '[]', '[]', 0,
+		VALUES ($1, 'haiku', 'Do the task', '{}', '/work/ws', 'abc1234', '/work/wt', 'done', FALSE, '[]', '[]', 0,
 		1700000000, '[]', '{}', 'passed', '', '', 1700000600, $2, $3)`, id, epic, caller)
 }
 

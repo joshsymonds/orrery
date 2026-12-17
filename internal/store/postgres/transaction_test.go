@@ -75,7 +75,7 @@ func TestWriteVisibility(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	writer := Writer{Pool: pool}
+	writer := Writer{Pool: pool, Receipts: &Receipts{}}
 	stop := errors.New("refuse this write")
 	record := func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "INSERT INTO events(session_id,kind,at,payload) VALUES ($1,'prompt',1,'{}')", "s")
@@ -101,14 +101,15 @@ func TestWriteVisibility(t *testing.T) {
 	if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM events").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("persisted %d events, %v", count, err)
 	}
-	// Resolve a lost reply by transaction ID, including the single-slot case.
+	// Resolve a lost reply by unique commit token, including the single-slot case.
 	for _, commit := range []bool{false, true} {
 		tx, err := pool.BeginTx(ctx, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var xid string
-		if err := tx.QueryRowContext(ctx, "SELECT pg_current_xact_id()::text").Scan(&xid); err != nil {
+		var token string
+		if err := tx.QueryRowContext(ctx, "INSERT INTO orrery_internal.commit_tokens DEFAULT VALUES RETURNING token::text").
+			Scan(&token); err != nil {
 			_ = tx.Rollback()
 			t.Fatal(err)
 		}
@@ -121,7 +122,7 @@ func TestWriteVisibility(t *testing.T) {
 			t.Fatal(err)
 		}
 		lost := errors.New("socket lost")
-		err = writer.resolve(ctx, xid, lost)
+		err = writer.resolve(ctx, token, lost)
 		if commit && err != nil || !commit && !errors.Is(err, lost) {
 			t.Errorf("resolve committed=%t returned %v", commit, err)
 		}

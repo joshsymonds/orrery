@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/closurejudge"
@@ -69,6 +71,7 @@ func cutoverServe(t *testing.T, home string) string {
 // name in place of os.Hostname when it is not "".
 func cutoverServeEnv(t *testing.T, getenv func(string) string, host string) string {
 	t.Helper()
+	pgtest.Seed(t, mustStorePath(t, getenv))
 	socket := filepath.Join(t.TempDir(), "orreryd.sock")
 	opts, err := parseFlags([]string{
 		"--sessions", "--session-shell", "/bin/sh",

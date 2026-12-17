@@ -3,6 +3,7 @@ package server
 import (
 	"github.com/joshsymonds/orrery/internal/store/pgtest"
 
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -168,7 +169,15 @@ func TestListReturnsUnavailableWhilePostgresIsOffline(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	writeStore(t, path)
-	disconnectSessionStore(t, path)
+	data, err := json.Marshal(
+		store.DatabaseLocation{Socket: t.TempDir(), Database: "orrery", Reader: "fixture", Writer: "fixture"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path+".postgres", data, 0600); err != nil {
+		t.Fatal(err)
+	}
 	expectListCode(t, sessionsClient(t, store.NewReader(path)), connect.CodeUnavailable)
 }
 
