@@ -80,13 +80,14 @@ func (c Config) openPool(ctx context.Context, readOnly, controller bool) (*sql.D
 func checkDurability(ctx context.Context, conn *pgx.Conn) error {
 	const query = `SELECT current_setting('fsync') = 'on'
 		AND current_setting('full_page_writes') = 'on'
+		AND current_setting('session_replication_role') <> 'replica'
 		AND current_setting('synchronous_commit') = 'on'`
 	var durable bool
 	if err := conn.QueryRow(ctx, query).Scan(&durable); err != nil {
 		return errors.Join(fmt.Errorf("check PostgreSQL durability: %w", err), conn.Close(ctx))
 	}
 	if !durable {
-		err := fmt.Errorf("%w: require fsync, full_page_writes and synchronous_commit", ErrConfig)
+		err := fmt.Errorf("%w: require durable writes and enabled triggers", ErrConfig)
 		return errors.Join(err, conn.Close(ctx))
 	}
 	return nil

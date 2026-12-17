@@ -13,6 +13,7 @@ import sys
 SCHEMA = Path(__file__).resolve().parent.parent / "schema.sql"
 VERSION = 256
 INVALID = re.compile(r"[\udc80-\udcff]")
+JSON_NUL = re.compile(r"(?<!\\)(?:\\\\)*\\u0000")
 ORDINALS = frozenset({"evidence_runs", "signal_attempts", "client_messages",
                       "epic_node_runs", "cron_jobs", "delivery_changes"})
 
@@ -82,6 +83,8 @@ def checked_rows(db, table, columns, order=""):
 
 def inspect_table(source, reference, table, sequence):
     columns = table_columns(reference, table)
+    payload = next((i for i, col in enumerate(columns) if col[0] == "payload"), None) if table == "events" else None
+    escaped_nuls = 0
     count = 0
     high = sequence.get(table, 0)
     if not isinstance(high, int) or high < 0:
@@ -93,9 +96,14 @@ def inspect_table(source, reference, table, sequence):
         key = -1
     for row in checked_rows(source, table, columns):
         count += 1
+        if payload is not None and r"\u0000" in row[payload] and JSON_NUL.search(row[payload]):
+            escaped_nuls += 1
         if key is not None and table in GENERATED | ORDINALS:
             high = max(high, row[key])
-    return {"count": count, "high": high}
+    result = {"count": count, "high": high}
+    if payload is not None:
+        result["escaped_nuls"] = escaped_nuls
+    return result
 
 
 def inspect_source(path):

@@ -86,6 +86,16 @@ def target_schema(pg):
             WHERE n.nspname IN ('public','orrery_internal')
               AND NOT (n.nspname='orrery_internal' AND c.relname='import_seal') AND c.relkind IN ('r','v')
         ), definitions AS (
+            SELECT 'database' AS kind, 'locale' AS name, '' AS member,
+                json_build_array(datcollate,datctype,pg_encoding_to_char(encoding))::text AS body
+            FROM pg_database WHERE datname=current_database()
+            UNION ALL
+            SELECT 'table',o.name,'',json_build_array(c.relpersistence,c.relrowsecurity,c.relforcerowsecurity)::text
+            FROM objects o JOIN pg_class c ON c.oid=o.oid WHERE o.relkind='r'
+            UNION ALL
+            SELECT 'rule',o.name,r.rulename,pg_get_ruledef(r.oid)
+            FROM objects o JOIN pg_rewrite r ON r.ev_class=o.oid WHERE r.rulename <> '_RETURN'
+            UNION ALL
             SELECT 'column' AS kind, o.name, a.attname AS member,
                 json_build_array(a.attnum,format_type(a.atttypid,a.atttypmod),a.attnotnull,
                     pg_get_expr(d.adbin,d.adrelid),c.collname)::text AS body
