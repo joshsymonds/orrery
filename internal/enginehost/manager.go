@@ -3183,10 +3183,15 @@ func (m *Manager) recordLaunch(ctx context.Context, id string, sp spawnSpec) err
 }
 
 // Both harnesses receive this on launch and resume, including sessions without a configured role.
-const commandHint = "When permitted, use the shell for quick inspection. For builds, tests or uncertain cost or duration, " +
-	"use command_start once with absolute dir, argv and limit in seconds. Estimate cores, memory, gpus and vram when known, omit unknowns. " +
+const commandHint = "When permitted, use the shell directly for lightweight queries, edits and bounded diagnostics, " +
+	"including pipelines and host-local probes. Elapsed time alone says little about load. " +
+	"Owner (2026-12-17) wants scheduling when “it could use a lot of system resources of some sort and could affect neighbors or its own running if unbound.” " +
+	"Normally schedule builds, test suites and other substantial or uncertain loads through Orrery. If the owner explicitly authorizes direct execution, you may use the shell instead only within that scope. Preserve holds, budgets and mandatory checks. Reconcile pending jobs first. Count inputs, fan-out, wrappers, remote and container work. " +
+	"Time limits bound time only. Resource estimates guide admission and impose no caps. If work needs this host, " +
+	"verify placement before scheduling or narrow the query. For scheduled work use command_start once with absolute dir, argv and limit in seconds. " +
+	"Estimate cores, memory, gpus and vram when known, omit unknowns. " +
 	"Continue independent work until command_end. If blocked, call command_wait with the id. Read command_result for output. " +
-	"A wait timeout leaves the job running. Never poll or resubmit. For shell pipelines or streaming use orrery command run --limit S -- COMMAND ARGS... instead. " +
+	"A wait timeout leaves the job running. Never poll or resubmit. For scheduled streaming use orrery command run --limit S -- COMMAND ARGS... instead. Schedule a heavy pipeline as one command. " +
 	"For your assigned reviewed return gate on clean HEAD, use command_start with argv [\"orrery\",\"task-check\",CHANGE,GATE,FULL_SHA] and no estimates. " +
 	"Use check instead of task-check only to observe an active merge gate on its exact commit. " +
 	"Never bypass a refusal, submit recursively or submit from a Warden decision."
