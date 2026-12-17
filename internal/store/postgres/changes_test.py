@@ -31,6 +31,22 @@ class ChangesTest(Cluster):
         with self.assertRaisesRegex(psycopg.Error, "outside"):
             self.pg.execute("INSERT INTO sessions (id,server,pane) VALUES ('s','server','pane')")
 
+    def test_reject_wrong_scope(self):
+        # A statement targeting a table outside its lock must fail even if
+        # it would touch no rows in this particular fixture.
+        for scope, statement in (
+            ("proof", "DELETE FROM client_messages"),
+            ("prompt", "DELETE FROM proof_records"),
+            ("receipt", "UPDATE sessions SET pane='new'"),
+            ("receipt", "DELETE FROM client_messages"),
+            ("prompt", "TRUNCATE events"),
+            ("proof", "UPDATE contracts SET id=id"),
+        ):
+            with self.subTest(scope=scope, sql=statement), self.assertRaisesRegex(psycopg.Error, "scope"):
+                with self.pg.transaction(force_rollback=True):
+                    self.pg.execute("SELECT orrery_internal.begin_write(%s)", (scope,))
+                    self.pg.execute(statement)
+
     def test_unfinished_write_cannot_commit(self):
         with self.assertRaisesRegex(psycopg.Error, "unfinished"):
             with self.pg.transaction():
