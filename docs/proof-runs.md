@@ -1,5 +1,7 @@
 # Proof runs
 
+See the [proposed verification and scheduling design](plans/verification-work.md) for future work.
+
 The store implements durable ownership behind the internal Go contracts.
 The adapter starts no workers and grants no credit by itself. The v1 proof ledger remains the record of
 evidence and decisions. Migration 247 starts with empty ownership tables, even when
