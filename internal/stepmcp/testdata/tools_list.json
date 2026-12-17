@@ -21,7 +21,7 @@
   },
   {
     "name": "command_start",
-    "description": "Submit permitted builds, tests or uncertain work once. Returns an id immediately. Continue independent work or call command_wait.",
+    "description": "Schedule permitted builds, suites and substantial or uncertain loads once. Use the shell for lightweight queries when permitted. Placement may vary. Estimates do not cap usage. Returns an id. Continue independent work or call command_wait.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

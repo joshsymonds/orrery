@@ -18,4 +18,3 @@ func TestCommandGuidance(t *testing.T) {
 		t.Error("duration alone still directs scouts into admission")
 	}
 }
-
