@@ -898,7 +898,7 @@ func startGateCall(ctx context.Context, pools PoolCommands, req grants.Request, 
 
 // await waits until the call's grant holds, and returns it. The attempt fails when the call ends first, or when ctx ends
 // while the request queues; the call is then ended. A scoped call the broker closes while the request queues fails the
-// attempt with errGateDetach, since nothing has launched. A call the broker refuses because no machine fits the request
+// attempt with errGateDetach, since nothing has launched. A call the broker refuses by Warden or because no machine fits the request
 // fails the attempt with the refusal, which names what the request requires; that is no fault of the grant, so it is not
 // errGateUngranted, and the gate ends with it rather than rerunning.
 func (c *gateCall) await(ctx context.Context) (grants.Grant, error) {
@@ -910,7 +910,7 @@ func (c *gateCall) await(ctx context.Context) (grants.Grant, error) {
 		if c.closedDetach() {
 			return grants.Grant{}, fmt.Errorf("enginehost: gate left queued by the broker's close: %w", errGateDetach)
 		}
-		if errors.Is(c.err, grants.ErrNoFit) {
+		if errors.Is(c.err, grants.ErrNoFit) || errors.Is(c.err, grants.ErrMemberDenied) {
 			return grants.Grant{}, fmt.Errorf("enginehost: gate refused its grant: %w", c.err)
 		}
 		return grants.Grant{}, errors.Join(errGateUngranted, c.err)

@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +18,7 @@ type memberLab struct {
 func (l *memberLab) MemberOffers() []grants.MemberOffer {
 	return []grants.MemberOffer{
 		{
-			Token:    "current",
+			Token:    "req_X7V62L",
 			Project:  "sample",
 			Origin:   "worker",
 			Expected: grants.Expectation{PeakBytes: 123456},
@@ -40,23 +41,23 @@ func TestMemberWardenStep(t *testing.T) {
 	f.wake(grants.FleetWakeMember)
 	id := <-f.steps.starts
 	start := f.steps.stepStarts()[0]
-	if !strings.Contains(start.Prompt, "123456") || !strings.Contains(start.Prompt, "current") || !start.ReadOnly {
+	if !strings.Contains(start.Prompt, "123456") || !strings.Contains(start.Prompt, "req_X7V62L") || !start.ReadOnly {
 		t.Fatal("missing member request on read-only step")
 	}
 	if err := checkStepSchema(start.Schema); err != nil {
 		t.Fatal(err)
 	}
-	const result = `{"status":"done","decisions":[{"token":"current","choice":"approve","place":1,"seconds":0,"reason":"idle"}]}`
+	const result = `{"status":"done","decisions":[{"offerId":"req_X7V62L","choice":"approve","place":1,"seconds":0,"reason":"idle"}]}`
 	if err := validateReturn(start.Schema, []byte(result)); err != nil {
 		t.Fatal(err)
 	}
-	if bad := start.ReturnCheck(t.Context(), []byte(strings.Replace(result, "current", "old", 1))); len(bad) == 0 {
+	if bad := start.ReturnCheck(t.Context(), []byte(strings.Replace(result, "req_X7V62L", "old", 1))); len(bad) == 0 {
 		t.Fatal("accepted wrong request")
 	}
 	f.steps.end(id, wardenDoneRow(result))
 	select {
 	case got := <-lab.got:
-		if len(got) != 1 || got[0].Token != "current" {
+		if len(got) != 1 || got[0].Token != "req_X7V62L" {
 			t.Fatal(got)
 		}
 	case <-time.After(3 * time.Second):
@@ -86,5 +87,15 @@ func TestMemberWardenRetriesUnconfirmed(t *testing.T) {
 		t.Fatal("failed decision reached broker")
 	case <-time.After(3 * time.Second):
 		t.Fatal("retry never started")
+	}
+}
+
+func TestMemberDenialIsTerminal(t *testing.T) {
+	ended := make(chan struct{})
+	close(ended)
+	call := gateCall{cancel: func() {}, ended: ended, err: errors.Join(grants.ErrRefused, grants.ErrMemberDenied)}
+	_, err := call.await(t.Context())
+	if errors.Is(err, errGateUngranted) || !errors.Is(err, grants.ErrMemberDenied) {
+		t.Fatalf("Warden denial classified as grant fault: %v", err)
 	}
 }

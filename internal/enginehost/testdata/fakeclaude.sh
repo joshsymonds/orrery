@@ -712,6 +712,19 @@ wait_for_quit_release() {
 	exit 0
 }
 
+# Answer the actual admission step for synthetic remote routing fixtures.
+# Only echo the opaque IDs in the offered rows. The broker still checks each place.
+memberadmission() {
+	turn_open
+	offers=$(printf '%s\n' "$prompt" | tr -d '\\' | grep -o '{"offerId":"[A-Z2-7]*"' | cut -d '"' -f 4)
+	decisions=
+	for offer in $offers; do
+		decisions="$decisions${decisions:+,}"'{"offerId":"'"$offer"'","choice":"approve","place":1,"seconds":0,"reason":"fixture"}'
+	done
+	structured='{"status":"done","decisions":['"$decisions"']}'
+	turn_close
+}
+
 # judgeholds waits until fakeclaude.release exists in its directory, then ends the turn with a success result whose
 # structured output holds the one assertion JUDGEHOLDS, as a judge's return does.
 judgeholds() {
@@ -936,6 +949,7 @@ while next; do
 			result_text=redacted
 			terminal_reason=completed
 			case $prompt in
+				*"Decide once per offerId."*) mode=memberadmission ;;
 				*LEFTOVERHOLD:*) mode=leftoverhold ;;
 				*LEFTOVER:*) mode=leftover ;;
 				*TASKS*) mode=tasks ;;
@@ -1022,6 +1036,7 @@ while next; do
 				pair) pair ;;
 				readdone) readdone ;;
 				stepdone) stepdone ;;
+				memberadmission) memberadmission ;;
 				judgeholds) judgeholds ;;
 				judgereleased) judgereleased ;;
 				releasedone) releasedone ;;

@@ -12,6 +12,7 @@ func TestMemberDecision(t *testing.T) {
 	b, s := newBroker(t)
 	var timers retryTimers
 	b.afterFunc = timers.arm
+	b.host = "controller"
 	b.memberAdmission = true
 	b.hosts = map[string]HostProcesses{testHost: nil}
 	wakes := make(chan FleetWake, 8)
@@ -21,7 +22,7 @@ func TestMemberDecision(t *testing.T) {
 	p := awakePool(t, "p", 1, "m")
 	submit := func() (*call, MemberOffer) {
 		t.Helper()
-		c := start(ctx, b, request("a", p, 1))
+		c := start(ctx, b, fromHost("a", p, testHost))
 		if e := c.next(t); e.Position != 1 {
 			t.Fatalf("first event %+v", e)
 		}
@@ -46,7 +47,10 @@ func TestMemberDecision(t *testing.T) {
 	if err := b.DecideMembers(ctx, []MemberDecision{deny}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.finish(t); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "busy") {
+	if err := c.finish(
+		t,
+	); !errors.Is(err, ErrRefused) || !errors.Is(err, ErrMemberDenied) ||
+		!strings.Contains(err.Error(), "busy") {
 		t.Fatalf("denial: %v", err)
 	}
 	c, offer = submit()
@@ -75,4 +79,40 @@ func TestMemberDecision(t *testing.T) {
 	}
 	cancel()
 	c.finish(t)
+}
+
+func TestMemberControllerIsNotWorker(t *testing.T) {
+	b, _ := newBroker(t)
+	b.memberAdmission = true
+	b.hosts = map[string]HostProcesses{testHost: nil}
+	if b.memberRequest(&waiter{}) || b.memberRequest(&waiter{req: Request{Host: testHost}}) {
+		t.Fatal("controller selected as a member")
+	}
+}
+
+func TestMemberReconnectRefreshesOffer(t *testing.T) {
+	b := brokerWatched(t, openStore(t), nil, nil, newExitFakes())
+	b.memberAdmission = true
+	b.hosts = map[string]HostProcesses{"member": nil}
+	b.OnFleetWake(func(FleetWake) {})
+	entry := &waiter{
+		id:     "old",
+		req:    Request{Host: "member", ClientPID: 4242, GrantID: "existing"},
+		review: memberReview{token: "prior"},
+	}
+	b.waiting = []*waiter{entry}
+	if err := b.leave(t.Context(), entry, context.Canceled); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !entry.unattached || entry.review.token != "" {
+		t.Fatal("unattached stream kept its offer")
+	}
+	b.unwatchLocked(entry)
+	entry.unattached = false
+	b.settleLocked(t.Context())
+	if entry.review.token == "" || entry.review.token == "prior" {
+		t.Fatal("no fresh offer on reconnect")
+	}
 }

@@ -362,6 +362,7 @@ func TestMemberPinsSmallerWorker(t *testing.T) {
 	sizes := newFitSizes()
 	sizes.set("sent", placeCores(2))
 	b, _ := fitBroker(t, s, states, sizes.expect, map[string]HostProcesses{testHost: nil, placeFixed: nil}, nil)
+	b.host = "controller"
 	b.memberAdmission = true
 	b.SetClasses([]hosts.Class{placeFixedClass(placeFixed)}, "")
 	wake := make(chan struct{}, 8)
@@ -386,13 +387,23 @@ func TestMemberPinsSmallerWorker(t *testing.T) {
 		t.Fatalf("first board missed a destination: %+v", offers)
 	}
 	d := MemberDecision{Token: offers[0].Token, Choice: "approve", Place: 2, Reason: "protect owner"}
+	updated := placeFixedClass(placeFixed)
+	updated.Address = "new@{name}.tailnet"
+	b.SetClasses([]hosts.Class{updated}, "")
+	if err := b.DecideMembers(ctx, []MemberDecision{d}); err == nil {
+		t.Fatal("approval reused for another endpoint")
+	}
+	current := b.MemberOffers()
+	if len(current) != 1 || current[0].Token == d.Token {
+		t.Fatal("no new offer after address change")
+	}
+	d.Token = current[0].Token
 	if err := b.DecideMembers(ctx, []MemberDecision{d}); err != nil {
 		t.Fatal(err)
 	}
-	if g := c.next(
-		t,
-	).Grant; g == nil || g.Placed.Machine != placeFixed || g.Placed.Runner != route.Runner ||
-		g.Placed.Address == "" {
+	g := c.next(t).Grant
+	if g == nil || g.Placed.Machine != placeFixed || g.Placed.Runner != route.Runner ||
+		g.Placed.Address != "new@"+placeFixed+".tailnet" {
 		t.Fatalf("lost pin: %+v", g)
 	}
 	cancel()

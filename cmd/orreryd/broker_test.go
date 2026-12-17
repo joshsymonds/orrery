@@ -165,10 +165,12 @@ func TestMemberBrokerWiring(t *testing.T) {
 			return nil
 		})
 	}()
+	var prompt string
 	select {
 	case <-granted:
 		t.Fatal("member granted without Warden")
 	case step := <-steps.starts:
+		prompt = step.Prompt
 		if !step.ReadOnly || !strings.Contains(step.Prompt, "demo") || step.Host != "controller" {
 			t.Fatal("wrong Warden step")
 		}
@@ -181,8 +183,11 @@ func TestMemberBrokerWiring(t *testing.T) {
 	if len(offers) != 1 || offers[0].Origin != "member" || offers[0].Expected.Cores() != 2 {
 		t.Fatalf("offers: %+v", offers)
 	}
+	if !strings.Contains(prompt, fmt.Sprintf(`"offerId":%q`, offers[0].Token)) {
+		t.Fatal("member offer ID missing from model input")
+	}
 	steps.sub.Offer(store.StepRow{ID: wardenWiringStep, End: wardenWiringEnd, Result: fmt.Sprintf(
-		`{"status":"done","decisions":[{"token":%q,"choice":"approve","place":1,"reason":"available","seconds":0}]}`,
+		`{"status":"done","decisions":[{"offerId":%q,"choice":"approve","place":1,"reason":"available","seconds":0}]}`,
 		offers[0].Token,
 	)})
 	select {

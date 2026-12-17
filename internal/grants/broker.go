@@ -2549,6 +2549,7 @@ func (b *Broker) leave(ctx context.Context, queued *waiter, cause error) error {
 		// A requeue took the loss of a run it requeues, so this forgets only the loss of a run that ends for good.
 		delete(b.fleetWake.lost, grant)
 	case queued.req.GrantID != "":
+		queued.review.clear()
 		queued.unattached = true
 		b.watchLocked(ctx, queued)
 	default:

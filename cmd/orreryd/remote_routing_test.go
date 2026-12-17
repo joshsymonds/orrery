@@ -695,10 +695,21 @@ func (f *routingFixture) controllerWork(t *testing.T) []hostexectest.Call {
 	calls := f.recorders[routingController].Calls()
 	carried := routingCarriedReads(calls, f.stateDir)
 	worktrees := f.wardenWorktrees(t)
-	return slices.DeleteFunc(slices.Clone(calls), func(call hostexectest.Call) bool {
-		return call.Op == "ReadFile" && slices.Contains(carried, call.Path) ||
-			routingWardenCall(call, f.stateDir, worktrees)
-	})
+	var work []hostexectest.Call
+	for i, call := range calls {
+		if call.Op == "ReadFile" && slices.Contains(carried, call.Path) ||
+			routingWardenCall(call, f.stateDir, worktrees) {
+			continue
+		}
+		// stamp.Find resolves HOME immediately before the Warden directory.
+		// Account only for this pair, retaining any unpaired controller lookup.
+		if call.Op == "EvalSymlinks" && call.Path == f.env.home && i+1 < len(calls) && calls[i+1].Op == call.Op &&
+			routingWardenCall(calls[i+1], f.stateDir, worktrees) {
+			continue
+		}
+		work = append(work, call)
+	}
+	return work
 }
 
 // wardenWorktrees returns the worktrees of the warden's steps the store holds: the steps whose workspace is the warden's
@@ -804,6 +815,17 @@ writer_guide = "Write a bounded change."
 		t.Fatalf("state directory: %v", err)
 	}
 	f.stateDir = stateDir
+	// The member judge runs in its own repository. Exclude only the same
+	// fake harness scratch files as the worker repositories.
+	home, homeErr := enginehost.WardenHome(
+		t.Context(),
+		&hostexec.Local{Environ: env.environ},
+		filepath.Join(stateDir, "warden"),
+	)
+	if homeErr != nil {
+		t.Fatal(homeErr)
+	}
+	writeRoutingFile(t, filepath.Join(home, ".git", "info", "exclude"), "fakeclaude.*\n")
 
 	// The controller's Keeper hears each host and the controller's own name from before it starts, at a time that does not
 	// move, so each host stays reachable for the whole test.

@@ -24,7 +24,7 @@ type MemberPlace struct {
 
 // MemberOffer describes one live request and its authorized destinations.
 type MemberOffer struct {
-	Token    string        `json:"token"`
+	Token    string        `json:"offerId"`
 	Project  string        `json:"project"`
 	Origin   string        `json:"origin"`
 	Kind     Kind          `json:"kind"`
@@ -35,7 +35,7 @@ type MemberOffer struct {
 
 // MemberDecision selects a one-based place or keeps the caller waiting or denied.
 type MemberDecision struct {
-	Token   string `json:"token"`
+	Token   string `json:"offerId"`
 	Choice  string `json:"choice"`
 	Reason  string `json:"reason"`
 	Place   int    `json:"place"`
@@ -61,8 +61,9 @@ func (r *memberReview) clear() {
 }
 
 func (b *Broker) memberRequest(e *waiter) bool {
-	_, registered := b.hosts[b.hostOr(e.req.Host)]
-	return b.memberAdmission && registered
+	host := b.hostOr(e.req.Host)
+	_, registered := b.hosts[host]
+	return b.memberAdmission && registered && host != b.host
 }
 
 func (b *Broker) memberViewLocked(w *Waiting, e *waiter) {
@@ -178,7 +179,7 @@ func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) 
 		case "approve":
 			r.approved = d.Place
 		case "deny":
-			b.failLocked(ctx, e, fmt.Errorf("%w: Warden: %s", ErrRefused, d.Reason))
+			b.failLocked(ctx, e, fmt.Errorf("%w: %w: %s", ErrRefused, ErrMemberDenied, d.Reason))
 		case "wait":
 			r.deferred = d.Token
 			r.stop = b.afterFunc(time.Duration(d.Seconds)*time.Second, func() { b.revisit(e, d.Token) })
@@ -199,3 +200,6 @@ func (b *Broker) revisit(e *waiter, token string) {
 		b.notifyMembersLocked()
 	}
 }
+
+// ErrMemberDenied distinguishes an explicit Warden decision from a lost grant.
+var ErrMemberDenied = errors.New("Warden denied the request")
