@@ -61,7 +61,7 @@ func requireNodeRuns(t *testing.T, s *store.Store, epic string, want []store.Nod
 func parkedOf(t *testing.T, raw *sql.DB, epic string) string {
 	t.Helper()
 	var parked string
-	if err := raw.QueryRow(`SELECT parked FROM epics WHERE id = ?`, epic).Scan(&parked); err != nil {
+	if err := raw.QueryRow(`SELECT parked FROM epics WHERE id = $1`, epic).Scan(&parked); err != nil {
 		t.Fatalf("read parked of epic %s: %v", epic, err)
 	}
 	return parked
@@ -73,7 +73,7 @@ func parkTriggerCauses(t *testing.T, raw *sql.DB, epic string) [][]any {
 	return rawRows(
 		t,
 		raw,
-		`SELECT cause FROM epic_triggers WHERE epic = ? AND state = 'pending' AND id LIKE 'park:%'`,
+		`SELECT cause FROM epic_triggers WHERE epic = $1 AND state = 'pending' AND id LIKE 'park:%'`,
 		epic,
 	)
 }
@@ -81,7 +81,7 @@ func parkTriggerCauses(t *testing.T, raw *sql.DB, epic string) [][]any {
 // tellsOf returns the text of every tell of epic in seq order.
 func tellsOf(t *testing.T, raw *sql.DB, epic string) []string {
 	t.Helper()
-	rows, err := raw.Query(`SELECT text FROM epic_tells WHERE epic = ? ORDER BY seq`, epic)
+	rows, err := raw.Query(`SELECT text FROM epic_tells WHERE epic = $1 ORDER BY seq`, epic)
 	if err != nil {
 		t.Fatalf("read tells of epic %s: %v", epic, err)
 	}
@@ -152,7 +152,7 @@ func TestNextRoundChangesNothingOnEndedParkedOrNonLoopRuns(t *testing.T) {
 		t.Fatalf("EndNodes: %v", err)
 	}
 	if _, err := raw.Exec(
-		`UPDATE epic_node_runs SET state = 'parked' WHERE epic = ? AND path = 'held'`, loopEpic,
+		`UPDATE epic_node_runs SET state = 'parked' WHERE epic = $1 AND path = 'held'`, loopEpic,
 	); err != nil {
 		t.Fatalf("park held loop: %v", err)
 	}

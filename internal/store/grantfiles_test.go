@@ -14,7 +14,7 @@ import (
 func addRawTask(t *testing.T, raw *sql.DB, seq int64, status string, files ...string) {
 	t.Helper()
 	if _, err := raw.Exec(
-		`INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, status) VALUES (?, ?, 1, ?, ?, ?)`,
+		`INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, status) VALUES ($1, $2, 1, $3, $4, $5)`,
 		buildEpic,
 		seq,
 		"another task",
@@ -24,7 +24,7 @@ func addRawTask(t *testing.T, raw *sql.DB, seq int64, status string, files ...st
 		t.Fatalf("insert task %d: %v", seq, err)
 	}
 	for i, file := range files {
-		if _, err := raw.Exec(`INSERT INTO epic_task_files (epic, task, position, path) VALUES (?, ?, ?, ?)`,
+		if _, err := raw.Exec(`INSERT INTO epic_task_files (epic, task, position, path) VALUES ($1, $2, $3, $4)`,
 			buildEpic, seq, i, file); err != nil {
 			t.Fatalf("insert file %s of task %d: %v", file, seq, err)
 		}

@@ -121,7 +121,7 @@ func TestTaskVersionSettleRefusesAndKeepsTheCurrentVersion(t *testing.T) {
 		t.Errorf("Versions = %+v, want the version listed as refused for %q", task.Versions, refusal)
 	}
 	var state, stored string
-	err = raw.QueryRow(`SELECT state, refusal FROM epic_task_versions WHERE epic = ? AND version = 2`,
+	err = raw.QueryRow(`SELECT state, refusal FROM epic_task_versions WHERE epic = $1 AND version = 2`,
 		buildEpic).Scan(&state, &stored)
 	if err != nil {
 		t.Fatalf("read version row: %v", err)
@@ -141,7 +141,7 @@ func TestTaskVersionSettleOnlyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first SettleTaskVersion: %v", err)
 	}
-	before := rawRows(t, raw, `SELECT * FROM epic_task_versions WHERE epic = ? ORDER BY version`, buildEpic)
+	before := rawRows(t, raw, `SELECT * FROM epic_task_versions WHERE epic = $1 ORDER BY version`, buildEpic)
 
 	again := openBuildOf()
 	again.Step = "step-9"
@@ -152,7 +152,7 @@ func TestTaskVersionSettleOnlyOnce(t *testing.T) {
 		t.Fatalf("second SettleTaskVersion = %v, want ErrVersionNotChecking", err)
 	}
 
-	after := rawRows(t, raw, `SELECT * FROM epic_task_versions WHERE epic = ? ORDER BY version`, buildEpic)
+	after := rawRows(t, raw, `SELECT * FROM epic_task_versions WHERE epic = $1 ORDER BY version`, buildEpic)
 	if !reflect.DeepEqual(after, before) {
 		t.Errorf("version rows after the second settle = %v, want them unchanged from %v", after, before)
 	}

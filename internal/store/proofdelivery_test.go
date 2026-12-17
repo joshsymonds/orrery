@@ -53,7 +53,7 @@ func TestProofDeliveryCombination(t *testing.T) {
 	ctx := t.Context()
 	a, b := traceStore(t)
 	s := a.store
-	proofExec(t, s, "INSERT INTO epic_task_requirements VALUES (?,1,2,'R3')", graphFirstID)
+	proofExec(t, s, "INSERT INTO epic_task_requirements VALUES ($1,1,2,'R3')", graphFirstID)
 	combinationMeasurement(t, a, 0, "", 0, "")
 	previous := combinationMeasurement(t, b, 0, "", 0, "")
 	for _, id := range []string{graphFirstID, graphSecondID} {
@@ -114,8 +114,8 @@ func TestProofDeliveryCombination(t *testing.T) {
 		t.Fatalf("failed interaction: %v %v", failed, err)
 	}
 	b.prefix = "fixed"
-	proofExec(t, s, "UPDATE epics SET stored_base='corrected' WHERE id=?", graphSecondID)
-	proofExec(t, s, "UPDATE epic_tasks SET revision='corrected' WHERE epic=?", graphSecondID)
+	proofExec(t, s, "UPDATE epics SET stored_base='corrected' WHERE id=$1", graphSecondID)
+	proofExec(t, s, "UPDATE epic_tasks SET revision='corrected' WHERE epic=$1", graphSecondID)
 	b.scope.Candidate = "corrected"
 	b.primary.Scope = b.scope
 	b.scope.DeliverySnapshot = read().Snapshot
@@ -133,11 +133,11 @@ func TestProofDeliveryCombination(t *testing.T) {
 		t.Fatal("missing contributor accepted")
 	}
 	joined.Runs = append(joined.Runs, "aobs")
-	proofExec(t, s, "UPDATE epics SET stored_base='changed' WHERE id=?", graphFirstID)
+	proofExec(t, s, "UPDATE epics SET stored_base='changed' WHERE id=$1", graphFirstID)
 	if _, err = judge("writer"); !errors.Is(err, ErrContractVersion) {
 		t.Fatalf("stale vector: %v", err)
 	}
-	proofExec(t, s, "UPDATE epics SET stored_base=? WHERE id=?", a.scope.Candidate, graphFirstID)
+	proofExec(t, s, "UPDATE epics SET stored_base=$1 WHERE id=$2", a.scope.Candidate, graphFirstID)
 	addDesignSession(t, s, "next")
 	if err = s.ContinueDesign(ctx, graphDesignID, "next", runEndedAt()); err != nil {
 		t.Fatal(err)
@@ -304,7 +304,7 @@ func TestLegacyDeliveryJudgmentStillCurrent(t *testing.T) {
 			proofExec(
 				t,
 				s,
-				"INSERT INTO delivery_judgments (contract,version,plan,snapshot,body,at) VALUES (?,?,?,?,?,?)",
+				"INSERT INTO delivery_judgments (contract,version,plan,snapshot,body,at) VALUES ($1,$2,$3,$4,$5,$6)",
 				current.Contract,
 				current.Version,
 				current.Plan.Revision,

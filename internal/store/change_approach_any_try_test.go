@@ -63,7 +63,7 @@ func anyTryOwn(t *testing.T, s *Store, paths ...string) {
 	ladderApproachOwn(t, s, 1, paths...)
 	for i, requirement := range []string{"R1", "R2"} {
 		if _, err := s.fixtureExec(ctx,
-			`INSERT INTO epic_task_requirements (epic, task, position, requirement) VALUES (?, 1, ?, ?)`,
+			`INSERT INTO epic_task_requirements (epic, task, position, requirement) VALUES ($1, 1, $2, $3)`,
 			climbEpic, i, requirement); err != nil {
 			t.Fatalf("claim %s by task 1: %v", requirement, err)
 		}
@@ -405,7 +405,7 @@ func TestChangeApproachAnyTryRefusesNotOpen(t *testing.T) {
 			ctx := context.Background()
 			s := openEpicStore(t)
 			seedClimbTask(t, s, anyTryFirstTry())
-			if _, err := s.fixtureExec(ctx, `UPDATE epic_tasks SET status = ? WHERE epic = ? AND seq = 1`,
+			if _, err := s.fixtureExec(ctx, `UPDATE epic_tasks SET status = $1 WHERE epic = $2 AND seq = 1`,
 				c.status, climbEpic); err != nil {
 				t.Fatalf("set status of task 1: %v", err)
 			}
@@ -438,7 +438,7 @@ func TestChangeApproachAnyTryRefusesClosedEpic(t *testing.T) {
 	seedClimbTask(t, s, anyTryFirstTry())
 	if _, err := s.fixtureExec(
 		ctx,
-		`UPDATE epics SET phase = ? WHERE id = ?`,
+		`UPDATE epics SET phase = $1 WHERE id = $2`,
 		PhaseClosedShipped,
 		climbEpic,
 	); err != nil {

@@ -56,7 +56,7 @@ func ladderFailTaskState(t *testing.T, s *Store, action PlannerAction) string {
 	t.Helper()
 	var state string
 	if err := s.db.QueryRowContext(context.Background(),
-		`SELECT state FROM planner_actions WHERE epic = ? AND turn = ? AND position = ?`,
+		`SELECT state FROM planner_actions WHERE epic = $1 AND turn = $2 AND position = $3`,
 		action.Epic, action.Turn, action.Position).Scan(&state); err != nil {
 		t.Fatalf("read action %d of epic %s: %v", action.Position, action.Epic, err)
 	}

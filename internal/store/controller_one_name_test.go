@@ -31,96 +31,96 @@ func controllerRenameSeeds() []controllerSeed {
 	return []controllerSeed{
 		{"epics", `INSERT INTO epics (id, repository, title, approved, intent, care, approach,
 			release_then, checks, phase, created, changed, host)
-			VALUES (?, '', '', '', '', '', '', '', '', '', 0, 0, ?)`,
+			VALUES ($1, '', '', '', '', '', '', '', '', '', 0, 0, $2)`,
 			[]any{"epic-machine", controllerMachineHost}},
 		{"epics", `INSERT INTO epics (id, repository, title, approved, intent, care, approach,
 			release_then, checks, phase, created, changed, host)
-			VALUES (?, '', '', '', '', '', '', '', '', '', 0, 0, ?)`,
+			VALUES ($1, '', '', '', '', '', '', '', '', '', 0, 0, $2)`,
 			[]any{"epic-other", controllerOtherHost}},
 		{"steps", `INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, done_value,
 		read_only, owned, gate, gate_limit, started, checks, result, status, end_value, reason, ended, host)
-		VALUES (?, '', '', '', '', '', '', '', 0, '', '', 0, 0, '', '', '', '', '', 0, ?)`,
+		VALUES ($1, '', '', '', '', '', '', '', 0, '', '', 0, 0, '', '', '', '', '', 0, $2)`,
 			[]any{"step-machine", controllerMachineHost}},
 		{"steps", `INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, done_value,
 		read_only, owned, gate, gate_limit, started, checks, result, status, end_value, reason, ended, host)
-		VALUES (?, '', '', '', '', '', '', '', 0, '', '', 0, 0, '', '', '', '', '', 0, ?)`,
+		VALUES ($1, '', '', '', '', '', '', '', 0, '', '', 0, 0, '', '', '', '', '', 0, $2)`,
 			[]any{"step-other", controllerOtherHost}},
-		{"designs", `INSERT INTO designs (id, title, conversation, created, host) VALUES (?, '', '', 0, ?)`,
+		{"designs", `INSERT INTO designs (id, title, conversation, created, host) VALUES ($1, '', '', 0, $2)`,
 			[]any{"design-machine", controllerMachineHost}},
-		{"designs", `INSERT INTO designs (id, title, conversation, created, host) VALUES (?, '', '', 0, ?)`,
+		{"designs", `INSERT INTO designs (id, title, conversation, created, host) VALUES ($1, '', '', 0, $2)`,
 			[]any{"design-other", controllerOtherHost}},
-		{"sessions", `INSERT INTO sessions (id, server, pane, host) VALUES (?, '', '', ?)`,
+		{"sessions", `INSERT INTO sessions (id, server, pane, host) VALUES ($1, '', '', $2)`,
 			[]any{"session-machine", controllerMachineHost}},
-		{"sessions", `INSERT INTO sessions (id, server, pane, host) VALUES (?, '', '', ?)`,
+		{"sessions", `INSERT INTO sessions (id, server, pane, host) VALUES ($1, '', '', $2)`,
 			[]any{"session-other", controllerOtherHost}},
 		{
 			"epic_host_calls",
-			`INSERT INTO epic_host_calls (epic, seq, call, host, started_at) VALUES ('epic-machine', 1, '', ?, 0)`,
+			`INSERT INTO epic_host_calls (epic, seq, call, host, started_at) VALUES ('epic-machine', 1, '', $1, 0)`,
 			[]any{controllerMachineHost},
 		},
 		{
 			"epic_host_calls",
-			`INSERT INTO epic_host_calls (epic, seq, call, host, started_at) VALUES ('epic-other', 1, '', ?, 0)`,
+			`INSERT INTO epic_host_calls (epic, seq, call, host, started_at) VALUES ('epic-other', 1, '', $1, 0)`,
 			[]any{controllerOtherHost},
 		},
 		{"grants", `INSERT INTO grants (id, project, client_pid, client_start, pools, granted, host)
-		VALUES (?, '', 0, 0, '[]', 0, ?)`, []any{"grant-machine", controllerMachineHost}},
+		VALUES ($1, '', 0, 0, '[]', 0, $2)`, []any{"grant-machine", controllerMachineHost}},
 		{"grants", `INSERT INTO grants (id, project, client_pid, client_start, pools, granted, host)
-		VALUES (?, '', 0, 0, '[]', 0, ?)`, []any{"grant-other", controllerOtherHost}},
-		{"holds", `INSERT INTO holds (host, member, since) VALUES (?, 'gate-1', 0)`, []any{controllerMachineHost}},
-		{"holds", `INSERT INTO holds (host, member, since) VALUES (?, 'gate-1', 0)`, []any{controllerOneName}},
-		{"holds", `INSERT INTO holds (host, member, since) VALUES (?, 'gate-2', 0)`, []any{controllerMachineHost}},
-		{"holds", `INSERT INTO holds (host, member, since) VALUES (?, 'gate-1', 0)`, []any{controllerOtherHost}},
+		VALUES ($1, '', 0, 0, '[]', 0, $2)`, []any{"grant-other", controllerOtherHost}},
+		{"holds", `INSERT INTO holds (host, member, since) VALUES ($1, 'gate-1', 0)`, []any{controllerMachineHost}},
+		{"holds", `INSERT INTO holds (host, member, since) VALUES ($1, 'gate-1', 0)`, []any{controllerOneName}},
+		{"holds", `INSERT INTO holds (host, member, since) VALUES ($1, 'gate-2', 0)`, []any{controllerMachineHost}},
+		{"holds", `INSERT INTO holds (host, member, since) VALUES ($1, 'gate-1', 0)`, []any{controllerOtherHost}},
 		{
 			"grant_members",
-			`INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES (?, 'member-1', 'g', 'p', 0)`,
+			`INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES ($1, 'member-1', 'g', 'p', 0)`,
 			[]any{controllerMachineHost},
 		},
 		{
 			"grant_members",
-			`INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES (?, 'member-1', 'g', 'p', 0)`,
+			`INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES ($1, 'member-1', 'g', 'p', 0)`,
 			[]any{controllerOneName},
 		},
 		{
 			"grant_members",
-			`INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES (?, 'member-2', 'g', 'p', 1)`,
+			`INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES ($1, 'member-2', 'g', 'p', 1)`,
 			[]any{controllerMachineHost},
 		},
 		{
 			"grant_members",
-			`INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES (?, 'member-1', 'g', 'p', 0)`,
+			`INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES ($1, 'member-1', 'g', 'p', 0)`,
 			[]any{controllerOtherHost},
 		},
 		{
 			"pending_notices",
 			`INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged,
-		source_kind, host) VALUES (1, '%1', 's', '', 0, '', 0, 0, 0, '', ?)`,
+		source_kind, host) VALUES (1, '%1', 's', '', 0, '', 0, 0, 0, '', $1)`,
 			[]any{controllerMachineHost},
 		},
 		{
 			"pending_notices",
 			`INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged,
-		source_kind, host) VALUES (2, '%2', 's', '', 0, '', 0, 0, 0, '', ?)`,
+		source_kind, host) VALUES (2, '%2', 's', '', 0, '', 0, 0, 0, '', $1)`,
 			[]any{controllerOtherHost},
 		},
 		{"notice_history", `INSERT INTO notice_history (pane, session, state, title, body, time, host)
-		VALUES ('%1', 's', '', '', '', 0, ?)`, []any{controllerMachineHost}},
+		VALUES ('%1', 's', '', '', '', 0, $1)`, []any{controllerMachineHost}},
 		{"notice_history", `INSERT INTO notice_history (pane, session, state, title, body, time, host)
-		VALUES ('%1', 's', '', '', '', 0, ?)`, []any{controllerOtherHost}},
-		{"pushed_notices", `INSERT INTO pushed_notices (pane, session, time, host) VALUES ('%1', 's', 0, ?)`,
+		VALUES ('%1', 's', '', '', '', 0, $1)`, []any{controllerOtherHost}},
+		{"pushed_notices", `INSERT INTO pushed_notices (pane, session, time, host) VALUES ('%1', 's', 0, $1)`,
 			[]any{controllerMachineHost}},
-		{"pushed_notices", `INSERT INTO pushed_notices (pane, session, time, host) VALUES ('%1', 's', 0, ?)`,
+		{"pushed_notices", `INSERT INTO pushed_notices (pane, session, time, host) VALUES ('%1', 's', 0, $1)`,
 			[]any{controllerOneName}},
-		{"pushed_notices", `INSERT INTO pushed_notices (pane, session, time, host) VALUES ('%2', 's', 0, ?)`,
+		{"pushed_notices", `INSERT INTO pushed_notices (pane, session, time, host) VALUES ('%2', 's', 0, $1)`,
 			[]any{controllerOtherHost}},
 		{"put_off_questions", `INSERT INTO put_off_questions (kind, session_id, question, put_off_at, host)
-		VALUES ('pane', 's', 'q', 0, ?)`, []any{controllerMachineHost}},
+		VALUES ('pane', 's', 'q', 0, $1)`, []any{controllerMachineHost}},
 		{"put_off_questions", `INSERT INTO put_off_questions (kind, session_id, question, put_off_at, host)
-		VALUES ('pane', 's', 'q', 0, ?)`, []any{controllerOneName}},
+		VALUES ('pane', 's', 'q', 0, $1)`, []any{controllerOneName}},
 		{"put_off_questions", `INSERT INTO put_off_questions (kind, session_id, question, put_off_at, host)
-		VALUES ('pane', 's', 'other', 0, ?)`, []any{controllerMachineHost}},
+		VALUES ('pane', 's', 'other', 0, $1)`, []any{controllerMachineHost}},
 		{"put_off_questions", `INSERT INTO put_off_questions (kind, session_id, question, put_off_at, host)
-		VALUES ('pane', 's', 'q', 0, ?)`, []any{controllerOtherHost}},
+		VALUES ('pane', 's', 'q', 0, $1)`, []any{controllerOtherHost}},
 	}
 }
 

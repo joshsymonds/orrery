@@ -62,7 +62,7 @@ func TestDependsOnStoredAsSeqs(t *testing.T) {
 		t.Fatalf("second CompleteTurn: %v", err)
 	}
 
-	rows, err := s.db.QueryContext(ctx, `SELECT seq, depends_on FROM epic_tasks WHERE epic = ? ORDER BY seq`, id)
+	rows, err := s.db.QueryContext(ctx, `SELECT seq, depends_on FROM epic_tasks WHERE epic = $1 ORDER BY seq`, id)
 	if err != nil {
 		t.Fatalf("read depends_on: %v", err)
 	}
@@ -184,7 +184,7 @@ func TestDependsOnRefusesSplitTask(t *testing.T) {
 	if err := s.CompleteTurn(ctx, id, 1, first, completedAt()); err != nil {
 		t.Fatalf("first CompleteTurn: %v", err)
 	}
-	if _, err := s.fixtureExec(ctx, `UPDATE epic_tasks SET status = ? WHERE epic = ? AND seq = 1`,
+	if _, err := s.fixtureExec(ctx, `UPDATE epic_tasks SET status = $1 WHERE epic = $2 AND seq = 1`,
 		TaskSplit, id); err != nil {
 		t.Fatalf("split task 1: %v", err)
 	}

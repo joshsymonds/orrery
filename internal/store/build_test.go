@@ -126,11 +126,11 @@ func TestSetTaskBuildOnDoneFailedOrUnknownTaskIsErrTaskMoved(t *testing.T) {
 	ctx := context.Background()
 	s := plannedBuildEpic(t)
 	if _, err := s.fixtureExec(ctx,
-		`UPDATE epic_tasks SET status = 'done' WHERE epic = ? AND seq = 1`, buildEpic); err != nil {
+		`UPDATE epic_tasks SET status = 'done' WHERE epic = $1 AND seq = 1`, buildEpic); err != nil {
 		t.Fatalf("mark task 1 done: %v", err)
 	}
 	if _, err := s.fixtureExec(ctx,
-		`UPDATE epic_tasks SET status = 'failed' WHERE epic = ? AND seq = 2`, buildEpic); err != nil {
+		`UPDATE epic_tasks SET status = 'failed' WHERE epic = $1 AND seq = 2`, buildEpic); err != nil {
 		t.Fatalf("mark task 2 failed: %v", err)
 	}
 
@@ -190,7 +190,7 @@ func TestBuildEpicsListsEpicsWithBaseAndAnOpenTaskUnlessEnded(t *testing.T) {
 		insertBuildTask(t, s, id, 1)
 	}
 	if _, err := s.fixtureExec(ctx,
-		`UPDATE epic_tasks SET status = 'done' WHERE epic = ?`, onlyDone); err != nil {
+		`UPDATE epic_tasks SET status = 'done' WHERE epic = $1`, onlyDone); err != nil {
 		t.Fatalf("mark task of %s done: %v", onlyDone, err)
 	}
 
@@ -219,7 +219,7 @@ func TestReviewsAndFindingsReadBackInAttemptAndPositionOrder(t *testing.T) {
 	}
 	for _, r := range reviews {
 		if _, err := s.fixtureExec(ctx, `INSERT INTO epic_task_reviews
-			(epic, task, generation, attempt, position, gate, step, verdict) VALUES (?, 1, 0, ?, ?, ?, ?, ?)`,
+			(epic, task, generation, attempt, position, gate, step, verdict) VALUES ($1, 1, 0, $2, $3, $4, $5, $6)`,
 			buildEpic, r.attempt, r.position, r.gate, r.step, r.verdict); err != nil {
 			t.Fatalf("insert review %d of attempt %d: %v", r.position, r.attempt, err)
 		}
@@ -236,7 +236,7 @@ func TestReviewsAndFindingsReadBackInAttemptAndPositionOrder(t *testing.T) {
 		if _, err := s.fixtureExec(ctx, `INSERT INTO epic_task_findings
 			(epic, task, generation, attempt, review, position, id, claim, citation, location, evidence, verify_by, step,
 			result, reason)
-			VALUES (?, 1, 0, 1, 2, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			VALUES ($1, 1, 0, 1, 2, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			buildEpic, f.Position, f.ID, f.Claim, f.Citation, f.Location, f.Evidence, f.VerifyBy, f.Step, f.Result,
 			f.Reason); err != nil {
 			t.Fatalf("insert finding %s: %v", f.ID, err)
@@ -299,14 +299,14 @@ func TestBuildColumnsRefuseValuesOutsideTheirSets(t *testing.T) {
 		name, stmt string
 		args       []any
 	}{
-		{"task stage", `UPDATE epic_tasks SET stage = 'bogus' WHERE epic = ? AND seq = 1`, []any{buildEpic}},
-		{"task held", `UPDATE epic_tasks SET held = 'paused' WHERE epic = ? AND seq = 1`, []any{buildEpic}},
-		{"task review", `UPDATE epic_tasks SET review = 'maybe' WHERE epic = ? AND seq = 1`, []any{buildEpic}},
-		{"epic branch", `UPDATE epics SET branch = 'bogus' WHERE id = ?`, []any{buildEpic}},
+		{"task stage", `UPDATE epic_tasks SET stage = 'bogus' WHERE epic = $1 AND seq = 1`, []any{buildEpic}},
+		{"task held", `UPDATE epic_tasks SET held = 'paused' WHERE epic = $1 AND seq = 1`, []any{buildEpic}},
+		{"task review", `UPDATE epic_tasks SET review = 'maybe' WHERE epic = $1 AND seq = 1`, []any{buildEpic}},
+		{"epic branch", `UPDATE epics SET branch = 'bogus' WHERE id = $1`, []any{buildEpic}},
 		{
 			"review verdict",
 			`INSERT INTO epic_task_reviews (epic, task, generation, attempt, position, gate, step, verdict)
-			VALUES (?, 1, 0, 1, 1, 'check', 'review-1-1', 'maybe')`,
+			VALUES ($1, 1, 0, 1, 1, 'check', 'review-1-1', 'maybe')`,
 			[]any{buildEpic},
 		},
 		{
@@ -314,7 +314,7 @@ func TestBuildColumnsRefuseValuesOutsideTheirSets(t *testing.T) {
 			`INSERT INTO epic_task_findings
 			(epic, task, generation, attempt, review, position, id, claim, citation, location, evidence, verify_by,
 			result)
-			VALUES (?, 1, 0, 1, 1, 1, 'F-1', 'claim', 'a.go:1', 'a.go', 'log', 'read a.go', 'pending')`,
+			VALUES ($1, 1, 0, 1, 1, 1, 'F-1', 'claim', 'a.go:1', 'a.go', 'log', 'read a.go', 'pending')`,
 			[]any{buildEpic},
 		},
 	}

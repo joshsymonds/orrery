@@ -101,7 +101,7 @@ func addIntegrateTask(t *testing.T, s *Store, seq int64, status, batch string) {
 	}); err != nil {
 		t.Fatalf("insert task %d of epic %s: %v", seq, integrateEpic, err)
 	}
-	if _, err := s.fixtureExec(ctx, `UPDATE epic_tasks SET status = ?, batch = ? WHERE epic = ? AND seq = ?`,
+	if _, err := s.fixtureExec(ctx, `UPDATE epic_tasks SET status = $1, batch = $2 WHERE epic = $3 AND seq = $4`,
 		status, batch, integrateEpic, seq); err != nil {
 		t.Fatalf("set task %d of epic %s: %v", seq, integrateEpic, err)
 	}
@@ -123,7 +123,7 @@ func requireIntegrateBatches(t *testing.T, s *Store, want map[int64]string) {
 func integrateTells(t *testing.T, s *Store) []string {
 	t.Helper()
 	rows, err := s.db.QueryContext(context.Background(),
-		`SELECT text FROM epic_tells WHERE epic = ? ORDER BY seq`, integrateEpic)
+		`SELECT text FROM epic_tells WHERE epic = $1 ORDER BY seq`, integrateEpic)
 	if err != nil {
 		t.Fatalf("query tells of epic %s: %v", integrateEpic, err)
 	}
@@ -147,7 +147,7 @@ func integrateTells(t *testing.T, s *Store) []string {
 func integrateTrigger(t *testing.T, s *Store, id string) (state, cause string, stored bool) {
 	t.Helper()
 	err := s.db.QueryRowContext(context.Background(),
-		`SELECT state, cause FROM epic_triggers WHERE epic = ? AND id = ?`, integrateEpic, id).Scan(&state, &cause)
+		`SELECT state, cause FROM epic_triggers WHERE epic = $1 AND id = $2`, integrateEpic, id).Scan(&state, &cause)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", false
 	}
@@ -162,7 +162,7 @@ func integratePending(t *testing.T, s *Store) int {
 	t.Helper()
 	var count int
 	if err := s.db.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM epic_triggers WHERE epic = ? AND state = 'pending'`, integrateEpic,
+		`SELECT COUNT(*) FROM epic_triggers WHERE epic = $1 AND state = 'pending'`, integrateEpic,
 	).Scan(&count); err != nil {
 		t.Fatalf("count pending triggers of epic %s: %v", integrateEpic, err)
 	}
@@ -173,7 +173,7 @@ func integratePending(t *testing.T, s *Store) int {
 func claimIntegrateTrigger(t *testing.T, s *Store, id string, turn int64) {
 	t.Helper()
 	if _, err := s.fixtureExec(context.Background(),
-		`UPDATE epic_triggers SET state = 'claimed', turn = ? WHERE epic = ? AND id = ?`, turn, integrateEpic, id,
+		`UPDATE epic_triggers SET state = 'claimed', turn = $1 WHERE epic = $2 AND id = $3`, turn, integrateEpic, id,
 	); err != nil {
 		t.Fatalf("claim trigger %s of epic %s: %v", id, integrateEpic, err)
 	}

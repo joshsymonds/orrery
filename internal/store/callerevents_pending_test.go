@@ -86,7 +86,7 @@ func recordPendingCreator(t *testing.T, s *Store, epic, session string) {
 // one. The update is a store write, so the epic's revision moves as any write of its row does.
 func steerPendingEpic(t *testing.T, s *Store, epic, session string) {
 	t.Helper()
-	query := `UPDATE epics SET steerer = ? WHERE id = ?`
+	query := `UPDATE epics SET steerer = $1 WHERE id = $2`
 	if _, err := s.fixtureExec(context.Background(), query, session, epic); err != nil {
 		t.Fatalf("steer epic %s by %s: %v", epic, session, err)
 	}

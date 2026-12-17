@@ -83,7 +83,7 @@ func TestReleaseKindsGenericLegacyParamsDecode(t *testing.T) {
 	createEpic(t, s, row)
 	const legacy = `{"branch":"main","flake":"~/nix-config","units":["orreryd"],"nix":["flake.nix"],"run":["update"]}`
 	if _, err := s.fixtureExec(ctx,
-		`UPDATE epic_release_steps SET params = ? WHERE epic = ? AND position = 1`, legacy, id,
+		`UPDATE epic_release_steps SET params = $1 WHERE epic = $2 AND position = 1`, legacy, id,
 	); err != nil {
 		t.Fatalf("store the legacy params: %v", err)
 	}

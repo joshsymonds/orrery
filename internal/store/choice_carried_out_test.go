@@ -211,7 +211,7 @@ func requireNoPendingCause(t *testing.T, s *Store, epic, cause string) {
 // requireTriggerPending fails unless claimEpic holds the trigger with id, and it is pending.
 func requireTriggerPending(t *testing.T, s *Store, id string) {
 	t.Helper()
-	states := storedStrings(t, s, `SELECT state FROM epic_triggers WHERE epic = ? AND id = ?`, claimEpic, id)
+	states := storedStrings(t, s, `SELECT state FROM epic_triggers WHERE epic = $1 AND id = $2`, claimEpic, id)
 	if !slices.Equal(states, []string{triggerPending}) {
 		t.Errorf("trigger %s states = %v, want one pending trigger", id, states)
 	}
@@ -341,7 +341,7 @@ func checkPlannerReleaseResumes(t *testing.T) {
 		t.Errorf("tells after the answer = %q, want one saying the release resumed at the judge", tells)
 	}
 	actions := storedStrings(t, s,
-		`SELECT kind || ' ' || maker FROM epic_actions WHERE epic = ? ORDER BY seq`, claimEpic)
+		`SELECT kind || ' ' || maker FROM epic_actions WHERE epic = $1 ORDER BY seq`, claimEpic)
 	if want := ActionRelease + " " + MakerOwner; len(actions) == 0 || actions[len(actions)-1] != want {
 		t.Errorf("actions after the answer = %q, want the last to be %q", actions, want)
 	}
@@ -383,7 +383,7 @@ func requireParkEnded(t *testing.T, s *Store, choice string) {
 func requireNoStallRetry(t *testing.T, s *Store) {
 	t.Helper()
 	ids := storedStrings(t, s,
-		`SELECT id FROM epic_triggers WHERE epic = ? AND id LIKE 'stall-retry:%'`, claimEpic)
+		`SELECT id FROM epic_triggers WHERE epic = $1 AND id LIKE 'stall-retry:%'`, claimEpic)
 	if len(ids) != 0 {
 		t.Errorf("triggers %v, want no stall retry for a park that is not a stall", ids)
 	}
@@ -469,7 +469,7 @@ func checkParkStall(t *testing.T) {
 		t.Errorf("questions = %+v, want none: a stall park is the planner's to settle", got)
 	}
 	ids := storedStrings(t, s,
-		`SELECT id FROM epic_triggers WHERE epic = ? AND state = ? AND cause = ?`, claimEpic, triggerPending, reason)
+		`SELECT id FROM epic_triggers WHERE epic = $1 AND state = $2 AND cause = $3`, claimEpic, triggerPending, reason)
 	if len(ids) != 1 || !strings.HasPrefix(ids[0], "park:") {
 		t.Errorf("pending triggers with the stall's reason = %v, want one park:<n> trigger", ids)
 	}

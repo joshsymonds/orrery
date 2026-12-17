@@ -68,7 +68,7 @@ func TestProofContextPages(t *testing.T) {
 	page := foreign.read(t, linked)
 	linked.Snapshot, linked.Continuation = page.Snapshot, page.Continuation
 	foreign.deny(t, (&traceAccess{deny: f.scope.Change}).access(), linked, proof.ErrForbidden)
-	proofExec(t, f.store, "UPDATE epic_tasks SET attempt=2 WHERE epic=?", f.scope.Change)
+	proofExec(t, f.store, "UPDATE epic_tasks SET attempt=2 WHERE epic=$1", f.scope.Change)
 	section.Focus = ""
 	f.deny(t, new(traceAccess).access(), req, proof.ErrStale)
 }
@@ -81,7 +81,7 @@ func TestSelectionInventoryLiveContext(t *testing.T) {
 	s.Candidate = "composition"
 	f.scope.Candidate = s.Candidate
 	proofExec(t, f.store, `INSERT INTO epic_node_runs(epic,path,id,node,kind,state,attempt,round,mark,revision)
- VALUES (?,'merge','id','integrate','merge','running',2,3,4,?)`, s.Change, s.Candidate)
+ VALUES ($1,'merge','id','integrate','merge','running',2,3,4,$2)`, s.Change, s.Candidate)
 	key, err := f.store.PrepareStage(ctx, auth, s, b)
 	if err != nil {
 		t.Fatal(err)
@@ -105,14 +105,14 @@ func TestSelectionInventoryLiveContext(t *testing.T) {
 	f.deny(t, (&traceAccess{deny: f.scope.Change}).access(), req, proof.ErrForbidden)
 	section.Section = "comparisons"
 	f.read(t, req)
-	proofExec(t, f.store, "UPDATE epic_node_runs SET attempt=3 WHERE epic=?", s.Change)
+	proofExec(t, f.store, "UPDATE epic_node_runs SET attempt=3 WHERE epic=$1", s.Change)
 	f.deny(t, new(traceAccess).access(), req, proof.ErrStale)
 	// A newer live attempt should remain inspectable alongside the stale one.
 	s.Attempt = 3
 	s.Candidate = "replacement"
 	f.scope.Candidate = s.Candidate
 	f.prefix = "new-"
-	proofExec(t, f.store, "UPDATE epic_node_runs SET revision=? WHERE epic=?", s.Candidate, s.Change)
+	proofExec(t, f.store, "UPDATE epic_node_runs SET revision=$1 WHERE epic=$2", s.Candidate, s.Change)
 	key, err = f.store.PrepareStage(ctx, auth, s, b)
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestHistorySurvivesReplacedTaskSlot(t *testing.T) {
 	f, _ := traceStore(t)
 	run := f.physical(t, "old", f.primary)
 	f.append(t, f.submission("history", 0, append(f.definitions(t), run...)...))
-	proofExec(t, f.store, "UPDATE epic_tasks SET attempt=2 WHERE epic=?", f.scope.Change)
+	proofExec(t, f.store, "UPDATE epic_tasks SET attempt=2 WHERE epic=$1", f.scope.Change)
 	req := f.root()
 	req.Selector = &v1.ProofsGetRequest_Context{Context: &v1.ProofsGetRequest_ContextSelector{Section: "history"}}
 	entries := f.read(t, req).GetContext().GetEntries()

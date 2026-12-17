@@ -140,7 +140,7 @@ func installDeliveryPin(t *testing.T, s *Store, id, stage string) {
 	proofExec(
 		t,
 		s,
-		"INSERT INTO proof_pins(change_id,version,git_object,sha256,pin_json) VALUES (?,?,?,?,?)",
+		"INSERT INTO proof_pins(change_id,version,git_object,sha256,pin_json) VALUES ($1,$2,$3,$4,$5)",
 		id,
 		pin.Version,
 		pin.GitObject,

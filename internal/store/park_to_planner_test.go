@@ -48,7 +48,7 @@ func requireParkToPlanner(t *testing.T, s *Store, class ParkClass, reason string
 		t.Errorf("tells = %q, want none: a planner park adds no tell", got)
 	}
 	ids := storedStrings(t, s,
-		`SELECT id FROM epic_triggers WHERE epic = ? AND state = ? AND cause = ?`, claimEpic, triggerPending, reason)
+		`SELECT id FROM epic_triggers WHERE epic = $1 AND state = $2 AND cause = $3`, claimEpic, triggerPending, reason)
 	if len(ids) != 1 || !strings.HasPrefix(ids[0], parkTriggerPrefix) {
 		t.Errorf("pending park triggers with the whole reason = %v, want one park trigger", ids)
 	}

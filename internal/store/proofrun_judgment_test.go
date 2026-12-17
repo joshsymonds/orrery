@@ -55,7 +55,7 @@ func recoveryJudgment(
 func filedRecord(t *testing.T, a runFixture, id string) []byte {
 	t.Helper()
 	var data []byte
-	if err := a.runs.Ledger.read.QueryRowContext(t.Context(), "SELECT record_pb FROM proof_records WHERE id=?", id).
+	if err := a.runs.Ledger.read.QueryRowContext(t.Context(), "SELECT record_pb FROM proof_records WHERE id=$1", id).
 		Scan(&data); err != nil {
 		t.Fatal(err)
 	}

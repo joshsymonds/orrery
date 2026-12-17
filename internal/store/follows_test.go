@@ -77,9 +77,9 @@ func TestFollowsCountsAnsweredRecommendationsPerLabelAcrossEpics(t *testing.T) {
 			t.Fatalf("answer question %d of %s: %v", answer.seq, answer.epic, err)
 		}
 	}
-	followExec(t, s, `UPDATE epic_questions SET state = 'replaced' WHERE epic = ? AND seq = 4`, claimEpic)
-	followExec(t, s, `UPDATE epic_questions SET label = '' WHERE epic = ? AND seq = 5`, claimEpic)
-	followExec(t, s, `UPDATE epic_questions SET recommended = '' WHERE epic = ? AND seq = 6`, claimEpic)
+	followExec(t, s, `UPDATE epic_questions SET state = 'replaced' WHERE epic = $1 AND seq = 4`, claimEpic)
+	followExec(t, s, `UPDATE epic_questions SET label = '' WHERE epic = $1 AND seq = 5`, claimEpic)
+	followExec(t, s, `UPDATE epic_questions SET recommended = '' WHERE epic = $1 AND seq = 6`, claimEpic)
 	noted := completedAt().Add(time.Minute)
 	if _, err := s.AnswerEpic(ctx, claimEpic, "D3", "Keep the cheap path.", Maker{}, noted); err != nil {
 		t.Fatalf("AnswerEpic note: %v", err)

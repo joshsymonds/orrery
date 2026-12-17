@@ -88,8 +88,8 @@ func TestClaimTurnRefusesPausedAndParkedEpicsAndWritesNothing(t *testing.T) {
 		epic  string
 		setup string
 	}{
-		{name: "paused", epic: "orrery-1a2b3c4/paused", setup: `UPDATE epics SET paused = 1 WHERE id = ?`},
-		{name: "parked", epic: "orrery-1a2b3c4/parked", setup: `UPDATE epics SET parked = 'needs a human' WHERE id = ?`},
+		{name: "paused", epic: "orrery-1a2b3c4/paused", setup: `UPDATE epics SET paused = 1 WHERE id = $1`},
+		{name: "parked", epic: "orrery-1a2b3c4/parked", setup: `UPDATE epics SET parked = 'needs a human' WHERE id = $1`},
 	} {
 		s := openEpicStore(t)
 		createEpic(t, s, fullEpic(tc.epic))
@@ -121,7 +121,7 @@ func TestClaimTurnRefusesEpicWithNoPendingTrigger(t *testing.T) {
 	}
 	if _, err := s.fixtureExec(
 		context.Background(),
-		`UPDATE epic_turns SET state = 'succeeded' WHERE epic = ?`,
+		`UPDATE epic_turns SET state = 'succeeded' WHERE epic = $1`,
 		id,
 	); err != nil {
 		t.Fatalf("finish turn: %v", err)
@@ -160,7 +160,7 @@ func TestClaimTurnNumbersTurnsAndSeesTheLatestDecision(t *testing.T) {
 	}
 	if _, err := s.fixtureExec(
 		context.Background(),
-		`UPDATE epic_turns SET state = 'succeeded' WHERE epic = ?`,
+		`UPDATE epic_turns SET state = 'succeeded' WHERE epic = $1`,
 		id,
 	); err != nil {
 		t.Fatalf("finish turn: %v", err)
@@ -233,7 +233,7 @@ func TestPlanStatesReportsPauseParkAndRunningTurn(t *testing.T) {
 
 	if _, err := s.fixtureExec(
 		context.Background(),
-		`UPDATE epics SET paused = 1, parked = 'needs a human' WHERE id = ?`,
+		`UPDATE epics SET paused = 1, parked = 'needs a human' WHERE id = $1`,
 		id,
 	); err != nil {
 		t.Fatalf("set paused and parked: %v", err)
@@ -249,7 +249,7 @@ func TestPlanStatesReportsPauseParkAndRunningTurn(t *testing.T) {
 
 	if _, err := s.fixtureExec(
 		context.Background(),
-		`UPDATE epics SET park_class = ? WHERE id = ?`,
+		`UPDATE epics SET park_class = $1 WHERE id = $2`,
 		ParkClassNode,
 		id,
 	); err != nil {
@@ -298,7 +298,7 @@ func TestSetTurnStepRefusesATurnThatIsNotRunning(t *testing.T) {
 	}
 	if _, err := s.fixtureExec(
 		context.Background(),
-		`UPDATE epic_turns SET state = 'succeeded' WHERE epic = ?`,
+		`UPDATE epic_turns SET state = 'succeeded' WHERE epic = $1`,
 		id,
 	); err != nil {
 		t.Fatalf("finish turn: %v", err)

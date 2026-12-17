@@ -34,7 +34,7 @@ func seedClimbTask(t *testing.T, s *Store, from TaskBuild) {
 	ctx := context.Background()
 	createEpic(t, s, fullEpic(climbEpic))
 	if _, err := s.fixtureExec(ctx, `INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, status)
-		VALUES (?, 1, 1, 'Climbs', 'the first change', 'open')`, climbEpic); err != nil {
+		VALUES ($1, 1, 1, 'Climbs', 'the first change', 'open')`, climbEpic); err != nil {
 		t.Fatalf("insert task 1: %v", err)
 	}
 	if err := s.SetTaskBuild(ctx, climbEpic, 1, TaskBuild{}, from); err != nil {
@@ -323,7 +323,7 @@ func TestTaskLadderAcceptEndsTheRung(t *testing.T) {
 	}
 
 	if _, err := s.fixtureExec(ctx, `INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, status)
-		VALUES (?, 2, 1, 'Never climbs', 'the second change', 'open')`, climbEpic); err != nil {
+		VALUES ($1, 2, 1, 'Never climbs', 'the second change', 'open')`, climbEpic); err != nil {
 		t.Fatalf("insert task 2: %v", err)
 	}
 	if err := s.SetTaskBuild(ctx, climbEpic, 2, TaskBuild{}, from); err != nil {

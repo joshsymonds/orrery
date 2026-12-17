@@ -13,7 +13,7 @@ import (
 func sharedHolderTask(t *testing.T, s *Store, seq int64, status string) {
 	t.Helper()
 	if _, err := s.fixtureExec(context.Background(), `INSERT INTO epic_tasks (epic, seq, turn, title,
-		deliverable, status) VALUES (?, ?, 1, 'Other', 'the other change', ?)`, climbEpic, seq, status); err != nil {
+		deliverable, status) VALUES ($1, $2, 1, 'Other', 'the other change', $3)`, climbEpic, seq, status); err != nil {
 		t.Fatalf("insert task %d: %v", seq, err)
 	}
 }

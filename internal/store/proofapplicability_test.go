@@ -59,7 +59,7 @@ func applicationFixture(t *testing.T, unknown bool) (traceFixture, proof.Append)
 	proofExec(
 		t,
 		f.store,
-		"UPDATE epic_tasks SET attempt=2,revision=?,green_run='' WHERE epic=?",
+		"UPDATE epic_tasks SET attempt=2,revision=$1,green_run='' WHERE epic=$2",
 		r.scope.Candidate,
 		f.scope.Change,
 	)
@@ -135,7 +135,7 @@ func TestProofApplicability(t *testing.T) {
 			t.Fatal(err)
 		}
 		var count int
-		if err := f.store.db.QueryRowContext(t.Context(), "SELECT count(*) FROM proof_records WHERE request_id=?", in.Records[0].RequestId).
+		if err := f.store.db.QueryRowContext(t.Context(), "SELECT count(*) FROM proof_records WHERE request_id=$1", in.Records[0].RequestId).
 			Scan(&count); err != nil ||
 			count != 0 {
 			t.Fatal(count, err)
@@ -160,7 +160,7 @@ func TestProofApplicability(t *testing.T) {
 	t.Run("receiver_fence", func(t *testing.T) {
 		f, in := applicationFixture(t, false)
 		prepareApplication(t, f, in)
-		proofExec(t, f.store, "UPDATE epic_tasks SET attempt=3 WHERE epic=?", f.scope.Change)
+		proofExec(t, f.store, "UPDATE epic_tasks SET attempt=3 WHERE epic=$1", f.scope.Change)
 		if _, err := f.store.AppendAuthorizedProofs(
 			t.Context(),
 			new(traceAccess).access(),

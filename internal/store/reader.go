@@ -11,8 +11,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// ErrUnavailable reports a missing or busy store, or, for FleetInventory only,
-// an older store that does not yet have a complete fleet snapshot.
+// ErrUnavailable reports a missing or unavailable controller database.
 var ErrUnavailable = errors.New("store unavailable")
 
 // Session is one sessions row.
@@ -32,6 +31,10 @@ type Snapshot struct {
 	Seq      int64
 }
 
+// Serve's reader holds connections to the store.
+// Stop serve before restoring PostgreSQL.
+// Stop orreryd before replacing the database.
+// Start both after verifying the restored controller.
 // Reader opens a read-only PostgreSQL pool per call or shares it until Close.
 type Reader struct {
 	path string
@@ -43,7 +46,7 @@ type Reader struct {
 	at func(readPoint)
 }
 
-// readPoint names a point in a Reader's read at which a test may act, between the read's calls into SQLite.
+// readPoint names a point in a Reader's read at which a test may act, between the read's calls into PostgreSQL.
 type readPoint string
 
 const (
@@ -75,7 +78,7 @@ func OpenReadPool(ctx context.Context, path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	db, err := loc.open(ctx, true, readConns)
+	db, err := loc.open(ctx, true, readConns, 0)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}

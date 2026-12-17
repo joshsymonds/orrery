@@ -32,7 +32,7 @@ func seedReopenTask(t *testing.T, s *Store, kind, status string) {
 		t.Fatalf("encode evidence of task 1: %v", err)
 	}
 	const insert = `INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, gate, evidence, status, kind)
-		VALUES (?, 1, 1, 'Design the index', 'the index interface', 'review', ?, ?, ?)`
+		VALUES ($1, 1, 1, 'Design the index', 'the index interface', 'review', $2, $3, $4)`
 	if _, err = s.fixtureExec(ctx, insert, climbEpic, item, status, kind); err != nil {
 		t.Fatalf("insert task 1: %v", err)
 	}

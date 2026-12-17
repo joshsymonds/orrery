@@ -187,7 +187,7 @@ func TestStopReleaseParksRunWithOneTellAndStops(t *testing.T) {
 		t.Errorf("parked reason of epic %s = %q, want %q", releaseEpic, got, reason)
 	}
 	var class string
-	if err := raw.QueryRow(`SELECT park_class FROM epics WHERE id = ?`, releaseEpic).Scan(&class); err != nil {
+	if err := raw.QueryRow(`SELECT park_class FROM epics WHERE id = $1`, releaseEpic).Scan(&class); err != nil {
 		t.Fatalf("read park_class of epic %s: %v", releaseEpic, err)
 	}
 	if want := string(store.ParkClassReleaseStep); class != want {

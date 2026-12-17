@@ -42,7 +42,7 @@ func addDependentsTask(t *testing.T, s *Store, seq int64, kind, status, dependsO
 func setDependentsStatus(t *testing.T, s *Store, seq int64, status string) {
 	t.Helper()
 	if _, err := s.fixtureExec(context.Background(),
-		`UPDATE epic_tasks SET status = ? WHERE epic = ? AND seq = ?`, status, integrateEpic, seq); err != nil {
+		`UPDATE epic_tasks SET status = $1 WHERE epic = $2 AND seq = $3`, status, integrateEpic, seq); err != nil {
 		t.Fatalf("set status of task %d of epic %s: %v", seq, integrateEpic, err)
 	}
 }
@@ -222,7 +222,7 @@ func TestReopenDesignDependentsLeavesOutFailedGapAndTheRevision(t *testing.T) {
 	addDependentsTask(t, s, 5, "", taskDone, "3")
 	revision := reviseDesignAt(t, s, 1)
 	if _, err := s.fixtureExec(ctx,
-		`UPDATE epic_tasks SET depends_on = '1' WHERE epic = ? AND seq = ?`, integrateEpic, revision); err != nil {
+		`UPDATE epic_tasks SET depends_on = '1' WHERE epic = $1 AND seq = $2`, integrateEpic, revision); err != nil {
 		t.Fatalf("set depends_on of revision %d: %v", revision, err)
 	}
 	markDoneTask(t, s, revision)
@@ -310,7 +310,7 @@ func TestReopenDesignDependentsKeepsEarlierGenerations(t *testing.T) {
 	}
 	if _, err := s.fixtureExec(ctx, `INSERT INTO epic_task_rungs
 		(epic, task, generation, rung, kind, moved_by, cause, gate, assertion, step, created)
-		VALUES (?, 2, 0, 1, 'attempt', '', 'the first failure', '', '', '', ?)`,
+		VALUES ($1, 2, 0, 1, 'attempt', '', 'the first failure', '', '', '', $2)`,
 		integrateEpic, integrateStartedAt().Unix()); err != nil {
 		t.Fatalf("insert rung 1 of task 2 at generation 0: %v", err)
 	}
@@ -332,7 +332,7 @@ func TestReopenDesignDependentsKeepsEarlierGenerations(t *testing.T) {
 	}
 	var earlier int
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM epic_task_rungs WHERE epic = ? AND task = 2 AND generation = 0`,
+		`SELECT COUNT(*) FROM epic_task_rungs WHERE epic = $1 AND task = 2 AND generation = 0`,
 		integrateEpic).Scan(&earlier); err != nil {
 		t.Fatalf("count rungs of task 2 at generation 0: %v", err)
 	}

@@ -425,7 +425,7 @@ func TestClaimTurnRefusesAnEpicInAFinalPhase(t *testing.T) {
 			ctx := context.Background()
 			s := openEpicStore(t)
 			createEpic(t, s, fullEpic(claimEpic))
-			if _, err := s.fixtureExec(ctx, `UPDATE epics SET phase = ? WHERE id = ?`, phase, claimEpic); err != nil {
+			if _, err := s.fixtureExec(ctx, `UPDATE epics SET phase = $1 WHERE id = $2`, phase, claimEpic); err != nil {
 				t.Fatalf("set phase %s: %v", phase, err)
 			}
 			_, err := s.ClaimTurn(ctx, claimEpic, claimedAt())

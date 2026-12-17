@@ -15,7 +15,11 @@ func startAndEndTurn(t *testing.T, s *Store) {
 	if _, err := s.ClaimTurn(ctx, claimEpic, claimedAt()); err != nil {
 		t.Fatalf("first ClaimTurn: %v", err)
 	}
-	if _, err := s.fixtureExec(ctx, `UPDATE epic_turns SET state = 'succeeded' WHERE epic = ?`, claimEpic); err != nil {
+	if _, err := s.fixtureExec(
+		ctx,
+		`UPDATE epic_turns SET state = 'succeeded' WHERE epic = $1`,
+		claimEpic,
+	); err != nil {
 		t.Fatalf("finish turn: %v", err)
 	}
 }

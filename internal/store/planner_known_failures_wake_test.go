@@ -48,7 +48,8 @@ func wakeReport(t *testing.T, s *Store, source, task string, identity FailureIde
 func wakeTriggers(t *testing.T, s *Store) [][]any {
 	t.Helper()
 	return rowsOfQuery(t, s.db.DB, fmt.Sprintf(
-		`SELECT id, cause, state FROM epic_triggers WHERE epic = '%s' AND id LIKE 'known:%%' ORDER BY rowid`, wakeEpic,
+		`SELECT id, cause, state FROM epic_triggers WHERE epic = '%s' AND id LIKE 'known:%%' ORDER BY source_ordinal`,
+		wakeEpic,
 	))
 }
 

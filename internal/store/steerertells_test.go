@@ -31,8 +31,12 @@ func steerTellAt() time.Time {
 func steererDeliveredOf(ctx context.Context, t *testing.T, s *Store, epic string, seq int64) int64 {
 	t.Helper()
 	var delivered int64
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT steerer_delivered FROM epic_tells WHERE epic = ? AND seq = ?`, epic, seq).Scan(&delivered); err != nil {
+	if err := s.db.QueryRowContext(
+		ctx,
+		`SELECT steerer_delivered FROM epic_tells WHERE epic = $1 AND seq = $2`,
+		epic,
+		seq,
+	).Scan(&delivered); err != nil {
 		t.Fatalf("read steerer_delivered of tell %d of %s: %v", seq, epic, err)
 	}
 	return delivered
@@ -43,7 +47,7 @@ func toldOf(ctx context.Context, t *testing.T, s *Store, epic string, seq int64)
 	t.Helper()
 	var told int64
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT told FROM epic_tells WHERE epic = ? AND seq = ?`, epic, seq).Scan(&told); err != nil {
+		`SELECT told FROM epic_tells WHERE epic = $1 AND seq = $2`, epic, seq).Scan(&told); err != nil {
 		t.Fatalf("read told of tell %d of %s: %v", seq, epic, err)
 	}
 	return told
@@ -86,7 +90,7 @@ func TestTellReachesSteererUndeliveredListsPlainTellsInOrderUntilMarked(t *testi
 	}
 	// A tell that is about a question carries the question's seq, here 4.
 	if _, err := s.fixtureExec(ctx,
-		`INSERT INTO epic_tells (epic, seq, text, at, question) VALUES (?, 2, 'beta answer', ?, 4)`,
+		`INSERT INTO epic_tells (epic, seq, text, at, question) VALUES ($1, 2, 'beta answer', $2, 4)`,
 		steerBeta, steerTellAt().Unix()); err != nil {
 		t.Fatalf("insert question tell: %v", err)
 	}

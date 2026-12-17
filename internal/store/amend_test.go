@@ -169,7 +169,7 @@ func settle(t *testing.T, s *Store) {
 // moveStoredBase stores stored-2 as the stored base of the amended epic, as a passed batch moves it.
 func moveStoredBase(t *testing.T, s *Store) {
 	t.Helper()
-	if _, err := s.fixtureExec(context.Background(), `UPDATE epics SET stored_base = 'stored-2' WHERE id = ?`,
+	if _, err := s.fixtureExec(context.Background(), `UPDATE epics SET stored_base = 'stored-2' WHERE id = $1`,
 		amendEpic); err != nil {
 		t.Fatalf("move stored base: %v", err)
 	}
@@ -280,7 +280,7 @@ func TestAmendEvidenceRefusals(t *testing.T) {
 			prepare: func(t *testing.T, s *Store) {
 				t.Helper()
 				if _, err := s.fixtureExec(context.Background(),
-					`UPDATE epics SET phase = 'released' WHERE id = ?`, amendEpic); err != nil {
+					`UPDATE epics SET phase = 'released' WHERE id = $1`, amendEpic); err != nil {
 					t.Fatalf("release epic: %v", err)
 				}
 			},
@@ -759,7 +759,7 @@ func releaseAmendEpic(t *testing.T, s *Store, phase string, runs []ReleaseRun, u
 	t.Helper()
 	ctx := context.Background()
 	createAmendEpic(t, s)
-	if _, err := s.fixtureExec(ctx, `UPDATE epics SET phase = ? WHERE id = ?`, phase, amendEpic); err != nil {
+	if _, err := s.fixtureExec(ctx, `UPDATE epics SET phase = $1 WHERE id = $2`, phase, amendEpic); err != nil {
 		t.Fatalf("set phase %s: %v", phase, err)
 	}
 	if err := s.StartNodes(ctx, amendEpic, append([]NodeRun{amendRelease()}, under...), nil, amendAt()); err != nil {
@@ -1137,7 +1137,7 @@ func amendAction(item evidence.Item) EpicActionInput {
 func actionState(t *testing.T, s *Store, action PlannerAction) (state, refusal string) {
 	t.Helper()
 	if err := s.db.QueryRowContext(context.Background(),
-		`SELECT state, refusal FROM planner_actions WHERE epic = ? AND turn = ? AND position = ?`,
+		`SELECT state, refusal FROM planner_actions WHERE epic = $1 AND turn = $2 AND position = $3`,
 		action.Epic, action.Turn, action.Position).Scan(&state, &refusal); err != nil {
 		t.Fatalf("read action %d of epic %s: %v", action.Position, action.Epic, err)
 	}
@@ -1318,7 +1318,7 @@ func actionParkOf(t *testing.T, s *Store, action PlannerAction) int64 {
 	t.Helper()
 	var park int64
 	if err := s.db.QueryRowContext(context.Background(),
-		`SELECT park FROM planner_actions WHERE epic = ? AND turn = ? AND position = ?`,
+		`SELECT park FROM planner_actions WHERE epic = $1 AND turn = $2 AND position = $3`,
 		action.Epic, action.Turn, action.Position).Scan(&park); err != nil {
 		t.Fatalf("read park of action %d of epic %s: %v", action.Position, action.Epic, err)
 	}
@@ -1334,7 +1334,7 @@ func parkNotBuilt(t *testing.T, s *Store, reason string) int64 {
 		t.Fatalf("ParkEpicWaking: %v", err)
 	}
 	var seq int64
-	if err := s.db.QueryRowContext(ctx, `SELECT MAX(seq) FROM epic_parks WHERE epic = ?`, amendEpic).Scan(
+	if err := s.db.QueryRowContext(ctx, `SELECT MAX(seq) FROM epic_parks WHERE epic = $1`, amendEpic).Scan(
 		&seq); err != nil {
 		t.Fatalf("read park seq: %v", err)
 	}

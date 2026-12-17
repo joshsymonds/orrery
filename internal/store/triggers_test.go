@@ -123,7 +123,7 @@ func TestNoWriterAddsATriggerToAnEpicInAFinalPhase(t *testing.T) {
 				t.Parallel()
 				s, epic, write := writer.prepare(t)
 				if final {
-					if _, err := s.fixtureExec(context.Background(), `UPDATE epics SET phase = ? WHERE id = ?`,
+					if _, err := s.fixtureExec(context.Background(), `UPDATE epics SET phase = $1 WHERE id = $2`,
 						phaseReleased, epic); err != nil {
 						t.Fatalf("release epic %s: %v", epic, err)
 					}

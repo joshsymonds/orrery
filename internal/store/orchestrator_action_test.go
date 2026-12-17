@@ -62,7 +62,7 @@ func decisionNamed(t *testing.T, s *Store, epic, id string) EpicDecision {
 func triggerRow(t *testing.T, s *Store, epic, id string) (state, cause string) {
 	t.Helper()
 	err := s.db.QueryRowContext(context.Background(),
-		`SELECT state, cause FROM epic_triggers WHERE epic = ? AND id = ?`, epic, id).Scan(&state, &cause)
+		`SELECT state, cause FROM epic_triggers WHERE epic = $1 AND id = $2`, epic, id).Scan(&state, &cause)
 	if err != nil {
 		t.Fatalf("read trigger %s of epic %s: %v", id, epic, err)
 	}
@@ -138,7 +138,7 @@ func requireRefusedWithoutTrigger(t *testing.T, s *Store, action PlannerAction, 
 	id := fmt.Sprintf("action-%d-%d-refused", action.Turn, action.Position)
 	var triggers int
 	if err := s.db.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM epic_triggers WHERE epic = ? AND id = ?`, action.Epic, id).Scan(&triggers); err != nil {
+		`SELECT COUNT(*) FROM epic_triggers WHERE epic = $1 AND id = $2`, action.Epic, id).Scan(&triggers); err != nil {
 		t.Fatalf("count trigger %s of epic %s: %v", id, action.Epic, err)
 	}
 	if triggers != 0 {
@@ -152,7 +152,7 @@ func requireRefusalRecorded(t *testing.T, s *Store, action PlannerAction, summar
 	t.Helper()
 	var state, stored string
 	if err := s.db.QueryRowContext(context.Background(),
-		`SELECT state, refusal FROM planner_actions WHERE epic = ? AND turn = ? AND position = ?`,
+		`SELECT state, refusal FROM planner_actions WHERE epic = $1 AND turn = $2 AND position = $3`,
 		action.Epic, action.Turn, action.Position).Scan(&state, &stored); err != nil {
 		t.Fatalf("read action %d of epic %s: %v", action.Position, action.Epic, err)
 	}
@@ -361,8 +361,11 @@ func TestOrchestratorActionFailTaskEndsTheOpenTaskAsAGap(t *testing.T) {
 		t.Errorf("rung = %+v, want rung %d ended as a gap with the reason", ended, rung)
 	}
 	var failed int64
-	if err = s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM epic_triggers WHERE epic = ? AND id = 'T1-failed'`, claimEpic).Scan(&failed); err != nil {
+	if err = s.db.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM epic_triggers WHERE epic = $1 AND id = 'T1-failed'`,
+		claimEpic,
+	).Scan(&failed); err != nil {
 		t.Fatalf("count T1-failed triggers: %v", err)
 	}
 	if failed != 0 {

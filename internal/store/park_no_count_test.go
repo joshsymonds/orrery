@@ -221,7 +221,7 @@ func latestParkState(t *testing.T, s *Store) string {
 	t.Helper()
 	var state string
 	if err := s.db.DB.QueryRow(
-		`SELECT state FROM epic_parks WHERE epic = ? ORDER BY seq DESC LIMIT 1`, claimEpic,
+		`SELECT state FROM epic_parks WHERE epic = $1 ORDER BY seq DESC LIMIT 1`, claimEpic,
 	).Scan(&state); err != nil {
 		t.Fatalf("read the latest park row of %s: %v", claimEpic, err)
 	}

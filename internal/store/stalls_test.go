@@ -30,7 +30,7 @@ func storedTrigger(t *testing.T, s *Store, id string) (string, string, int64) {
 	var cause, state string
 	var created int64
 	if err := s.db.QueryRow(
-		`SELECT cause, state, created FROM epic_triggers WHERE epic = ? AND id = ?`, stallEpic, id,
+		`SELECT cause, state, created FROM epic_triggers WHERE epic = $1 AND id = $2`, stallEpic, id,
 	).Scan(&cause, &state, &created); err != nil {
 		t.Fatalf("read trigger %s of %s: %v", id, stallEpic, err)
 	}
@@ -42,7 +42,7 @@ func storedParkOf(t *testing.T, s *Store) (string, string) {
 	t.Helper()
 	var parked, class string
 	if err := s.db.QueryRow(
-		`SELECT parked, park_class FROM epics WHERE id = ?`, stallEpic,
+		`SELECT parked, park_class FROM epics WHERE id = $1`, stallEpic,
 	).Scan(&parked, &class); err != nil {
 		t.Fatalf("read park of %s: %v", stallEpic, err)
 	}
@@ -83,24 +83,24 @@ func TestEpicStallWakesMarkCountsEachTaskRunAndAction(t *testing.T) {
 		{
 			name: "a task",
 			query: `INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, status)
-				VALUES (?, 1, 1, 'Task', 'Deliverable', 'open')`,
+				VALUES ($1, 1, 1, 'Task', 'Deliverable', 'open')`,
 			want: StallMark{Tasks: 1},
 		},
 		{
 			name: "a node run with two attempts",
 			query: `INSERT INTO epic_node_runs (epic, path, id, node, kind, state, attempt)
-				VALUES (?, 'plan/S1/verify', 'id-verify', 'verify', 'gate', 'running', 2)`,
+				VALUES ($1, 'plan/S1/verify', 'id-verify', 'verify', 'gate', 'running', 2)`,
 			want: StallMark{Runs: 3},
 		},
 		{
 			name: "a planner action",
 			query: `INSERT INTO planner_actions (epic, turn, position, kind, reason, state)
-				VALUES (?, 1, 1, 'retry_epic', 'retry it', 'taken')`,
+				VALUES ($1, 1, 1, 'retry_epic', 'retry it', 'taken')`,
 			want: StallMark{Actions: 1},
 		},
 		{
 			name:  "an epic action",
-			query: `INSERT INTO epic_actions (epic, seq, kind, maker, at) VALUES (?, 1, 'pause', 'owner', 1700000000)`,
+			query: `INSERT INTO epic_actions (epic, seq, kind, maker, at) VALUES ($1, 1, 'pause', 'owner', 1700000000)`,
 			want:  StallMark{Actions: 1},
 		},
 	}
@@ -183,16 +183,16 @@ func TestEpicStallParksWakeThePlannerWithTheReason(t *testing.T) {
 		t.Errorf("park of %s = %q, class %q; want %q, class %q, a planner class", stallEpic, parked, class, reason,
 			ParkClassStall)
 	}
-	questions := storedStrings(t, s, `SELECT text FROM epic_questions WHERE epic = ? ORDER BY seq`, stallEpic)
+	questions := storedStrings(t, s, `SELECT text FROM epic_questions WHERE epic = $1 ORDER BY seq`, stallEpic)
 	if len(questions) != 0 {
 		t.Errorf("questions = %q, want none: the planner answers a stall park", questions)
 	}
-	tells := storedStrings(t, s, `SELECT text FROM epic_tells WHERE epic = ? ORDER BY seq`, stallEpic)
+	tells := storedStrings(t, s, `SELECT text FROM epic_tells WHERE epic = $1 ORDER BY seq`, stallEpic)
 	if len(tells) != 0 {
 		t.Errorf("tells = %q, want none", tells)
 	}
 	triggers := storedStrings(t, s,
-		`SELECT id || ' ' || cause FROM epic_triggers WHERE epic = ? AND state = 'pending' AND id LIKE 'park:%'`,
+		`SELECT id || ' ' || cause FROM epic_triggers WHERE epic = $1 AND state = 'pending' AND id LIKE 'park:%'`,
 		stallEpic)
 	if len(triggers) != 1 || !strings.HasSuffix(triggers[0], " "+reason) {
 		t.Errorf("pending park triggers = %q, want one whose cause is %q", triggers, reason)
@@ -243,14 +243,14 @@ func TestEpicStallParksRetryEndsThePark(t *testing.T) {
 	if err := s.ParkStall(ctx, stallEpic, reason, StallMark{Tasks: 1}, stallAt()); err != nil {
 		t.Fatalf("ParkStall: %v", err)
 	}
-	before := storedStrings(t, s, `SELECT id || ' ' || state FROM epic_triggers WHERE epic = ? ORDER BY id`, stallEpic)
+	before := storedStrings(t, s, `SELECT id || ' ' || state FROM epic_triggers WHERE epic = $1 ORDER BY id`, stallEpic)
 	if err := s.RetryEpic(ctx, stallEpic, Maker{By: MakerOwner}, stallAt()); err != nil {
 		t.Fatalf("RetryEpic: %v", err)
 	}
 	if parked, _ := storedParkOf(t, s); parked != "" {
 		t.Errorf("park of %s after retry = %q, want none", stallEpic, parked)
 	}
-	after := storedStrings(t, s, `SELECT id || ' ' || state FROM epic_triggers WHERE epic = ? ORDER BY id`, stallEpic)
+	after := storedStrings(t, s, `SELECT id || ' ' || state FROM epic_triggers WHERE epic = $1 ORDER BY id`, stallEpic)
 	if !reflect.DeepEqual(after, before) {
 		t.Errorf("triggers after retry = %q, want %q: the park's own trigger wakes the planner, and the retry adds "+
 			"none", after, before)
@@ -271,7 +271,7 @@ func TestEpicStallParkTriggerCarriesTheWholeReason(t *testing.T) {
 	if err := s.ParkStall(ctx, stallEpic, reason, StallMark{Tasks: 1}, stallAt()); err != nil {
 		t.Fatalf("ParkStall: %v", err)
 	}
-	causes := storedStrings(t, s, `SELECT cause FROM epic_triggers WHERE epic = ? AND id LIKE 'park:%'`, stallEpic)
+	causes := storedStrings(t, s, `SELECT cause FROM epic_triggers WHERE epic = $1 AND id LIKE 'park:%'`, stallEpic)
 	if len(causes) != 1 || causes[0] != reason {
 		t.Errorf("park trigger causes = %d of lengths %v, want one with the whole reason", len(causes), causes)
 	}

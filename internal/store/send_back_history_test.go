@@ -85,25 +85,25 @@ func TestSendBackHistoryKeepsEarlierRowsAndStoresTheReopenedReview(t *testing.T)
 	}
 
 	reviews := sendBackHistoryRows(t, s, `SELECT generation, attempt || '/' || position || '/' || step
-		FROM epic_task_reviews WHERE epic = ? AND task = 1 ORDER BY generation, attempt, position`)
+		FROM epic_task_reviews WHERE epic = $1 AND task = 1 ORDER BY generation, attempt, position`)
 	wantReviews := []sendBackHistoryRow{{0, "1/0/step-review-0"}, {1, "1/0/step-review-1"}}
 	if !reflect.DeepEqual(reviews, wantReviews) {
 		t.Errorf("stored reviews = %+v, want %+v", reviews, wantReviews)
 	}
 	findings := sendBackHistoryRows(t, s, `SELECT generation, id || '/' || result
-		FROM epic_task_findings WHERE epic = ? AND task = 1 ORDER BY generation, attempt, review, position`)
+		FROM epic_task_findings WHERE epic = $1 AND task = 1 ORDER BY generation, attempt, review, position`)
 	wantFindings := []sendBackHistoryRow{{0, "F1/"}, {1, "F2/confirmed"}}
 	if !reflect.DeepEqual(findings, wantFindings) {
 		t.Errorf("stored findings = %+v, want %+v", findings, wantFindings)
 	}
 	rungs := sendBackHistoryRows(t, s, `SELECT generation, rung || '/' || moved_by
-		FROM epic_task_rungs WHERE epic = ? AND task = 1 ORDER BY generation, rung`)
+		FROM epic_task_rungs WHERE epic = $1 AND task = 1 ORDER BY generation, rung`)
 	wantRungs := []sendBackHistoryRow{{0, "1/"}, {1, "1/send_back"}}
 	if !reflect.DeepEqual(rungs, wantRungs) {
 		t.Errorf("stored rungs = %+v, want %+v", rungs, wantRungs)
 	}
 	outcomes := sendBackHistoryRows(t, s, `SELECT generation, rung || '/' || outcome || '/' || reason
-		FROM epic_task_rung_outcomes WHERE epic = ? AND task = 1 ORDER BY generation, rung`)
+		FROM epic_task_rung_outcomes WHERE epic = $1 AND task = 1 ORDER BY generation, rung`)
 	wantOutcomes := []sendBackHistoryRow{{0, "1/gap/" + first}}
 	if !reflect.DeepEqual(outcomes, wantOutcomes) {
 		t.Errorf("stored rung outcomes = %+v, want %+v", outcomes, wantOutcomes)

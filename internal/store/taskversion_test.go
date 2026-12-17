@@ -118,8 +118,8 @@ func TestTaskVersionReadOverlaysTheCurrentVersion(t *testing.T) {
 	// A refused version after the applied one is listed but never overlaid, so the read keeps the applied values.
 	if _, err = raw.Exec(`INSERT INTO epic_task_versions
 		(epic, task, version, source, decision, step, reason, deliverable, state, refusal, created)
-		VALUES (?, 1, 3, 'orchestrator', '', 'step-3', 'refused reason', 'refused deliverable', 'refused',
-		'refusal text', ?)`, buildEpic, writtenAt().Unix()); err != nil {
+		VALUES ($1, 1, 3, 'orchestrator', '', 'step-3', 'refused reason', 'refused deliverable', 'refused',
+		'refusal text', $2)`, buildEpic, writtenAt().Unix()); err != nil {
 		t.Fatalf("insert refused version: %v", err)
 	}
 
@@ -157,7 +157,7 @@ func TestTaskVersionsOnlyAppend(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RerunTask: %v", err)
 	}
-	before := rawRows(t, raw, `SELECT * FROM epic_task_versions WHERE epic = ? ORDER BY version`, buildEpic)
+	before := rawRows(t, raw, `SELECT * FROM epic_task_versions WHERE epic = $1 ORDER BY version`, buildEpic)
 
 	next := openBuildOf()
 	next.Rerun++
@@ -169,7 +169,7 @@ func TestTaskVersionsOnlyAppend(t *testing.T) {
 		t.Fatalf("GrantTaskFiles: %v", err)
 	}
 
-	after := rawRows(t, raw, `SELECT * FROM epic_task_versions WHERE epic = ? ORDER BY version`, buildEpic)
+	after := rawRows(t, raw, `SELECT * FROM epic_task_versions WHERE epic = $1 ORDER BY version`, buildEpic)
 	if len(after) != 2 || !reflect.DeepEqual(after[0], before[0]) {
 		t.Errorf("version rows after the grant = %v, want version 2 unchanged from %v and one row appended",
 			after, before)

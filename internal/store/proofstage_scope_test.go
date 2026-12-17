@@ -18,7 +18,7 @@ func reservedStageRun(t *testing.T) (traceFixture, proof.StageKey, proof.Activat
 	t.Helper()
 	ctx := t.Context()
 	f, auth, spec, binding := stageFixture(t)
-	proofExec(t, f.store, "INSERT INTO epic_task_contributes VALUES (?,1,1,'R7')", spec.Change)
+	proofExec(t, f.store, "INSERT INTO epic_task_contributes VALUES ($1,1,1,'R7')", spec.Change)
 	key, err := f.store.PrepareStage(ctx, auth, spec, binding)
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +117,7 @@ func TestStageRunAuthoritiesScoped(t *testing.T) {
 			t,
 			f.store,
 			`INSERT INTO proof_activations(activation_key,change_id,candidate,identity_json,provisional)
- VALUES ('activation-v1-malformed',?,'elsewhere','{',0)`,
+ VALUES ('activation-v1-malformed',$1,'elsewhere','{',0)`,
 			spec.Change,
 		)
 		if _, err := f.store.StageRunAuthorities(ctx); !errors.Is(err, proof.ErrIntegrity) {
@@ -143,7 +143,7 @@ func TestStageRunAuthoritiesScoped(t *testing.T) {
 			t,
 			f.store,
 			`INSERT INTO proof_runs(work_id,generation,isolation,reservation,source_id,manifest_id,state)
- VALUES ('unrelated-huge',1,'elsewhere',?,(SELECT id FROM proof_records ORDER BY id LIMIT 1),
+ VALUES ('unrelated-huge',1,'elsewhere',$1,(SELECT id FROM proof_records ORDER BY id LIMIT 1),
  (SELECT id FROM proof_records ORDER BY id LIMIT 1),'reserved')`,
 			reservation,
 		)
@@ -206,7 +206,7 @@ func TestStageRunAuthoritiesScoped(t *testing.T) {
 		proofExec(
 			t,
 			f.store,
-			"UPDATE proof_activations SET identity_json='{' WHERE activation_key=?",
+			"UPDATE proof_activations SET identity_json='{' WHERE activation_key=$1",
 			key.Activation.Key(),
 		)
 		if _, err := f.store.StageRunAuthoritiesFor(ctx, key, spec.Repository); !errors.Is(err, proof.ErrIntegrity) {
@@ -223,7 +223,7 @@ func TestStageRunAuthoritiesScoped(t *testing.T) {
 		proofExec(
 			t,
 			f.store,
-			"UPDATE proof_activations SET retired_reason='replaced' WHERE activation_key=?",
+			"UPDATE proof_activations SET retired_reason='replaced' WHERE activation_key=$1",
 			key.Activation.Key(),
 		)
 		stage, err := f.store.StageRunAuthoritiesFor(ctx, key, spec.Repository)
@@ -257,8 +257,8 @@ func TestStageRunAuthoritiesSweepRejectsCorruptTarget(t *testing.T) {
 	for _, tc := range []struct {
 		name, statement string
 	}{
-		{"activation identity", "UPDATE proof_activations SET identity_json='{' WHERE activation_key=?"},
-		{"pin", "UPDATE proof_pins SET pin_json='{' WHERE change_id=?"},
+		{"activation identity", "UPDATE proof_activations SET identity_json='{' WHERE activation_key=$1"},
+		{"pin", "UPDATE proof_pins SET pin_json='{' WHERE change_id=$1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -286,9 +286,16 @@ func attachStageRun(t *testing.T, f traceFixture, isolation, work, reservation s
 	}
 	proofExec(t, f.store,
 		`INSERT INTO proof_runs(work_id,generation,isolation,reservation,source_id,manifest_id,state)
- VALUES (?,1,?,?,?,?,'reserved')`, work, isolation, reservation, source, manifest)
-	proofExec(t, f.store, "INSERT INTO proof_run_members VALUES (?,1,'docs')", work)
-	proofExec(t, f.store, "INSERT INTO proof_run_consumers VALUES (?,1,'docs',?,?,0)", work, []byte("consumer"), source)
+ VALUES ($1,1,$2,$3,$4,$5,'reserved')`, work, isolation, reservation, source, manifest)
+	proofExec(t, f.store, "INSERT INTO proof_run_members VALUES ($1,1,'docs')", work)
+	proofExec(
+		t,
+		f.store,
+		"INSERT INTO proof_run_consumers VALUES ($1,1,'docs',$2,$3,0)",
+		work,
+		[]byte("consumer"),
+		source,
+	)
 }
 
 // TestStageRunAuthoritiesSweepRejectsMalformedRun holds the sweep to the field checks it has always made on every run
@@ -302,7 +309,7 @@ func TestStageRunAuthoritiesSweepRejectsMalformedRun(t *testing.T) {
 		proofExec(t, f.store, "UPDATE proof_run_consumers SET detached=1")
 		attachStageRun(t, f, "elsewhere", "empty-stage", `{"stage":"","freshness":"","fresh":false,"private":""}`)
 		proofExec(t, f.store,
-			"UPDATE proof_activations SET identity_json='{' WHERE activation_key=?", key.Activation.Key())
+			"UPDATE proof_activations SET identity_json='{' WHERE activation_key=$1", key.Activation.Key())
 		if _, err := f.store.StageRunAuthorities(ctx); !errors.Is(err, proof.ErrIntegrity) {
 			t.Fatalf("sweep over a corrupt activation with an explicit empty stage: %v", err)
 		}

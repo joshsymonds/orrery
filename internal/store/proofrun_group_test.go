@@ -64,7 +64,7 @@ func newStage(t *testing.T, plain bool) *gateStage {
 	t.Helper()
 	ctx := t.Context()
 	f, auth, spec, binding := phaseStageFixture(t, "integration", evidence.PhaseGreen, gatePins{})
-	proofExec(t, f.store, "INSERT INTO epic_task_contributes VALUES (?,1,1,'R7')", spec.Change)
+	proofExec(t, f.store, "INSERT INTO epic_task_contributes VALUES ($1,1,1,'R7')", spec.Change)
 	if plain {
 		// A plain stage runs on a live node, as an integration does, not on a task's try.
 		spec.Task, spec.Slot, spec.TaskVersion, spec.Try = "", nil, 0, 0
@@ -72,7 +72,7 @@ func newStage(t *testing.T, plain bool) *gateStage {
 		spec.Candidate = "composition"
 		f.scope.Candidate = spec.Candidate
 		proofExec(t, f.store, `INSERT INTO epic_node_runs(epic,path,id,node,kind,state,attempt,round,mark,revision)
- VALUES (?,'merge','id','integrate','merge','running',2,3,4,?)`, spec.Change, spec.Candidate)
+ VALUES ($1,'merge','id','integrate','merge','running',2,3,4,$2)`, spec.Change, spec.Candidate)
 	}
 	key, err := f.store.PrepareStage(ctx, auth, spec, binding)
 	if err != nil {
@@ -127,7 +127,7 @@ func (g *gateStage) next(t *testing.T) int64 {
 	var seq int64
 	if err := g.runs.Ledger.read.QueryRowContext(
 		t.Context(),
-		"SELECT COALESCE(max(seq),0) FROM proof_writes WHERE change_id=?",
+		"SELECT COALESCE(max(seq),0) FROM proof_writes WHERE change_id=$1",
 		g.f.scope.Change,
 	).Scan(&seq); err != nil {
 		t.Fatal(err)
@@ -221,7 +221,7 @@ func (g *gateStage) bindings(t *testing.T, work string) map[string][]string {
 	t.Helper()
 	rows, err := g.runs.Ledger.read.QueryContext(
 		t.Context(),
-		"SELECT consumer_key, member FROM proof_run_consumers WHERE work_id=? AND detached=0 ORDER BY consumer_key, member",
+		"SELECT consumer_key, member FROM proof_run_consumers WHERE work_id=$1 AND detached=0 ORDER BY consumer_key, member",
 		work,
 	)
 	if err != nil {
@@ -367,7 +367,7 @@ func TestGroupedTaskGateOverlapIgnoresDetachedAndOtherStages(t *testing.T) {
 		proofExec(
 			t,
 			g.f.store,
-			"UPDATE proof_run_consumers SET detached=1 WHERE work_id=? AND consumer_key=?",
+			"UPDATE proof_run_consumers SET detached=1 WHERE work_id=$1 AND consumer_key=$2",
 			res.Work.WorkID,
 			[]byte(key),
 		)

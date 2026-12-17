@@ -92,7 +92,7 @@ func TestEpicWithoutItemReadsZeroItemAndStoresEmptyColumn(t *testing.T) {
 			got.Base, got.Gates, got.DoneGates, got.ReviewGates)
 	}
 
-	rows, err := s.db.QueryContext(ctx, `SELECT item FROM epic_requirements WHERE epic = ? ORDER BY position`, id)
+	rows, err := s.db.QueryContext(ctx, `SELECT item FROM epic_requirements WHERE epic = $1 ORDER BY position`, id)
 	if err != nil {
 		t.Fatalf("read stored items: %v", err)
 	}

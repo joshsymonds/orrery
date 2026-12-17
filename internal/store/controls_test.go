@@ -34,7 +34,7 @@ func controlRows(t *testing.T, s *Store) [][][]any {
 func storedTurnStop(t *testing.T, s *Store, id string, seq int64) int64 {
 	t.Helper()
 	var stop int64
-	err := s.db.QueryRow(`SELECT stop FROM epic_turns WHERE epic = ? AND seq = ?`, id, seq).Scan(&stop)
+	err := s.db.QueryRow(`SELECT stop FROM epic_turns WHERE epic = $1 AND seq = $2`, id, seq).Scan(&stop)
 	if err != nil {
 		t.Fatalf("read stop of turn %d of %s: %v", seq, id, err)
 	}
@@ -45,7 +45,7 @@ func storedTurnStop(t *testing.T, s *Store, id string, seq int64) int64 {
 func storedRetried(t *testing.T, s *Store) int64 {
 	t.Helper()
 	var retried int64
-	err := s.db.QueryRow(`SELECT retried FROM epics WHERE id = ?`, claimEpic).Scan(&retried)
+	err := s.db.QueryRow(`SELECT retried FROM epics WHERE id = $1`, claimEpic).Scan(&retried)
 	if err != nil {
 		t.Fatalf("read retried of %s: %v", claimEpic, err)
 	}

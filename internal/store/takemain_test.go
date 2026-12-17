@@ -99,7 +99,7 @@ func TestTakeMainRefusesFinalAndReleasePhasesAndWritesNothing(t *testing.T) {
 		"verifying":        "its release merges origin's default branch into its candidate itself",
 	}
 	for phase, want := range refusals {
-		if _, err := s.fixtureExec(ctx, `UPDATE epics SET phase = ? WHERE id = ?`, phase, claimEpic); err != nil {
+		if _, err := s.fixtureExec(ctx, `UPDATE epics SET phase = $1 WHERE id = $2`, phase, claimEpic); err != nil {
 			t.Fatalf("set phase %s: %v", phase, err)
 		}
 		before := kickRows(t, s)

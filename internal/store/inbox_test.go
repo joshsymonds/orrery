@@ -113,7 +113,7 @@ func TestHostTakesStoreInboxOrder(t *testing.T) {
 
 	var result []byte
 	var settledAt int64
-	if err := s.db.DB.QueryRowContext(ctx, "SELECT result, settled FROM host_inbox WHERE id = ?", first).
+	if err := s.db.DB.QueryRowContext(ctx, "SELECT result, settled FROM host_inbox WHERE id = $1", first).
 		Scan(&result, &settledAt); err != nil {
 		t.Fatalf("read settled row: %v", err)
 	}
@@ -190,7 +190,7 @@ func TestQueueWorkSettlingLandsInOneWrite(t *testing.T) {
 	for _, id := range []int64{first, second} {
 		var result []byte
 		var settledAt int64
-		if err := s.db.DB.QueryRowContext(ctx, "SELECT result, settled FROM host_inbox WHERE id = ?", id).
+		if err := s.db.DB.QueryRowContext(ctx, "SELECT result, settled FROM host_inbox WHERE id = $1", id).
 			Scan(&result, &settledAt); err != nil {
 			t.Fatalf("read settled row %d: %v", id, err)
 		}

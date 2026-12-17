@@ -54,7 +54,7 @@ func epicParkOf(t *testing.T, raw *sql.DB, epic string) (string, string, int64) 
 	var parked, class string
 	var retried int64
 	if err := raw.QueryRow(
-		`SELECT parked, park_class, retried FROM epics WHERE id = ?`, epic,
+		`SELECT parked, park_class, retried FROM epics WHERE id = $1`, epic,
 	).Scan(&parked, &class, &retried); err != nil {
 		t.Fatalf("read park of epic %s: %v", epic, err)
 	}
@@ -65,14 +65,14 @@ func epicParkOf(t *testing.T, raw *sql.DB, epic string) (string, string, int64) 
 func openParkQuestions(t *testing.T, raw *sql.DB, epic string) [][]any {
 	t.Helper()
 	return rawRows(t, raw,
-		`SELECT seq, text FROM epic_questions WHERE epic = ? AND label = ? AND state = 'open' ORDER BY seq`,
+		`SELECT seq, text FROM epic_questions WHERE epic = $1 AND label = $2 AND state = 'open' ORDER BY seq`,
 		epic, store.ParkLabel)
 }
 
 // turnRows returns the seq, state and reason of each turn of epic.
 func turnRows(t *testing.T, raw *sql.DB, epic string) [][]any {
 	t.Helper()
-	return rawRows(t, raw, `SELECT seq, state, reason FROM epic_turns WHERE epic = ? ORDER BY seq`, epic)
+	return rawRows(t, raw, `SELECT seq, state, reason FROM epic_turns WHERE epic = $1 ORDER BY seq`, epic)
 }
 
 // TestFreeTurnParkAfterARetrySinceTheClaimLeavesTheEpicUnparked checks that a turn claimed on a node-parked epic, whose
@@ -181,7 +181,7 @@ func pendingTriggerCount(t *testing.T, raw *sql.DB, epic string) int64 {
 	t.Helper()
 	var pending int64
 	if err := raw.QueryRow(
-		`SELECT COUNT(*) FROM epic_triggers WHERE epic = ? AND state = 'pending'`, epic,
+		`SELECT COUNT(*) FROM epic_triggers WHERE epic = $1 AND state = 'pending'`, epic,
 	).Scan(&pending); err != nil {
 		t.Fatalf("count pending triggers of epic %s: %v", epic, err)
 	}

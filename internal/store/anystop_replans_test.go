@@ -212,7 +212,7 @@ func TestAnyStopReplansOnSendBack(t *testing.T) {
 	ctx := context.Background()
 	s := sendBackStore(t)
 	sendBackDone(t, s, 1, TaskBuild{Stage: "implement", Base: sendBackBase, Attempt: 1, Revision: "rev-1"})
-	if _, err := s.fixtureExec(ctx, `UPDATE epics SET phase = 'clean' WHERE id = ?`, sendBackEpic); err != nil {
+	if _, err := s.fixtureExec(ctx, `UPDATE epics SET phase = 'clean' WHERE id = $1`, sendBackEpic); err != nil {
 		t.Fatalf("make epic %s clean: %v", sendBackEpic, err)
 	}
 	cause := anyStopStepCause()
@@ -232,7 +232,7 @@ func TestAnyStopReplansOnReopenDesign(t *testing.T) {
 	ctx := context.Background()
 	s := openEpicStore(t)
 	seedReopenTask(t, s, TaskKindDesign, taskDone)
-	if _, err := s.fixtureExec(ctx, `UPDATE epics SET phase = 'clean' WHERE id = ?`, climbEpic); err != nil {
+	if _, err := s.fixtureExec(ctx, `UPDATE epics SET phase = 'clean' WHERE id = $1`, climbEpic); err != nil {
 		t.Fatalf("make epic %s clean: %v", climbEpic, err)
 	}
 	cause := anyStopStepCause()

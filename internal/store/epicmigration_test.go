@@ -260,7 +260,8 @@ func epicTableColumns() map[string][]string {
 // columnsOf returns the column names of table in declaration order.
 func columnsOf(t *testing.T, s *Store, table string) []string {
 	t.Helper()
-	rows, err := s.db.Query(`SELECT name FROM pragma_table_info(?) ORDER BY cid`, table)
+	rows, err := s.db.Query(`SELECT column_name FROM information_schema.columns
+ WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position`, table)
 	if err != nil {
 		t.Fatalf("list columns of %s: %v", table, err)
 	}
@@ -279,10 +280,10 @@ func columnsOf(t *testing.T, s *Store, table string) []string {
 	return names
 }
 
-// rowsOf reads every row of table in rowid order, each as the values of its columns in declaration order.
+// rowsOf reads each fixture in physical insertion order, each as the values of its columns in declaration order.
 func rowsOf(t *testing.T, db *sql.DB, table string) [][]any {
 	t.Helper()
-	rows, err := db.Query(`SELECT * FROM ` + table + ` ORDER BY rowid`)
+	rows, err := db.Query(`SELECT * FROM ` + table + ` ORDER BY ctid`)
 	if err != nil {
 		t.Fatalf("read %s: %v", table, err)
 	}
@@ -319,12 +320,12 @@ func seedEpic(t *testing.T, db sqlcgen.DBTX) {
 	ctx := context.Background()
 	if _, err := db.ExecContext(ctx, `INSERT INTO epics
 		(id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed)
-		VALUES (?, '/work/repo', 'Epic one', 'approved line', 'intent', 'serious', 'approach', 'then', 'checks',
+		VALUES ($1, '/work/repo', 'Epic one', 'approved line', 'intent', 'serious', 'approach', 'then', 'checks',
 		'accepted', 1700000000, 1700000000)`, id); err != nil {
 		t.Fatalf("insert epic: %v", err)
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO epic_decisions (epic, seq, client_id, text, time)
-		VALUES (?, 1, 'D1', 'Use the store', 1700000000)`, id); err != nil {
+		VALUES ($1, 1, 'D1', 'Use the store', 1700000000)`, id); err != nil {
 		t.Fatalf("insert decision: %v", err)
 	}
 }
@@ -361,33 +362,33 @@ func TestPlannerControlColumnsDefaultOnFreshOpen(t *testing.T) {
 	added := []struct {
 		table, column, typ, dflt string
 	}{
-		{"epics", "retried", "INTEGER", "0"},
+		{"epics", "retried", "BIGINT", "0"},
 		{"epics", "stored_base", "TEXT", "''"},
 		{"epics", "candidate", "TEXT", "''"},
 		{"epic_tasks", "writer", "TEXT", "''"},
 		{"epic_tasks", "writer_reason", "TEXT", "''"},
 		{"epic_tasks", "additional_evidence", "TEXT", "'[]'"},
-		{"epic_tasks", "proof_pos", "INTEGER", "0"},
+		{"epic_tasks", "proof_pos", "BIGINT", "0"},
 		{"epic_tasks", "proof_runs", "TEXT", "''"},
 		{"epic_task_versions", "writer", "TEXT", "''"},
 		{"epic_task_versions", "writer_reason", "TEXT", "''"},
 		{"epic_tasks", "batch", "TEXT", "''"},
-		{"epic_turns", "told", "INTEGER", "0"},
-		{"epic_turns", "stop", "INTEGER", "0"},
-		{"epic_turns", "resets", "INTEGER", "0"},
-		{"epic_decisions", "question", "INTEGER", "0"},
+		{"epic_turns", "told", "BIGINT", "0"},
+		{"epic_turns", "stop", "BIGINT", "0"},
+		{"epic_turns", "resets", "BIGINT", "0"},
+		{"epic_decisions", "question", "BIGINT", "0"},
 		{"pending_notices", "epic", "TEXT", "''"},
 		{"epic_questions", "label", "TEXT", "''"},
 		{"epic_questions", "choices", "TEXT", "'[]'"},
 		{"epic_questions", "recommended", "TEXT", "''"},
 		{"epic_questions", "why", "TEXT", "''"},
 		{"epic_questions", "confidence", "TEXT", "''"},
-		{"epic_questions", "replaces", "INTEGER", "0"},
-		{"epic_questions", "replaced_by", "INTEGER", "0"},
+		{"epic_questions", "replaces", "BIGINT", "0"},
+		{"epic_questions", "replaced_by", "BIGINT", "0"},
 		{"epic_questions", "choice", "TEXT", "''"},
-		{"epic_questions", "offers_other", "INTEGER", "1"},
-		{"epic_tells", "question", "INTEGER", "0"},
-		{"epic_reviewers", "gate_output", "INTEGER", "0"},
+		{"epic_questions", "offers_other", "BIGINT", "1"},
+		{"epic_tells", "question", "BIGINT", "0"},
+		{"epic_reviewers", "gate_output", "BIGINT", "0"},
 		{"epic_reviewers", "harness", "TEXT", "''"},
 		{"sessions", "harness", "TEXT", "''"},
 		{"sessions", "model", "TEXT", "''"},
@@ -398,7 +399,8 @@ func TestPlannerControlColumnsDefaultOnFreshOpen(t *testing.T) {
 		var typ, dflt string
 		var notNull int
 		if err := s.db.QueryRowContext(ctx,
-			`SELECT type, "notnull", dflt_value FROM pragma_table_info(?) WHERE name = ?`,
+			`SELECT upper(data_type), (is_nullable='NO')::int, replace(column_default,'::text','')
+ FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 AND column_name=$2`,
 			c.table, c.column).Scan(&typ, &notNull, &dflt); err != nil {
 			t.Fatalf("read column %s.%s: %v", c.table, c.column, err)
 		}
@@ -423,7 +425,7 @@ func TestPushedEpicNoticesKeepOneRowPerEpic(t *testing.T) {
 
 	const epic = "orrery-0123456/epic-one"
 	insert := func(at int64) error {
-		_, err := s.fixtureExec(ctx, `INSERT INTO pushed_epic_notices (epic, time) VALUES (?, ?)`, epic, at)
+		_, err := s.fixtureExec(ctx, `INSERT INTO pushed_epic_notices (epic, time) VALUES ($1, $2)`, epic, at)
 		return err
 	}
 	if err := insert(1700000000); err != nil {
@@ -454,7 +456,7 @@ func TestEpicTriggerStateAcceptsOnlyPendingClaimedConsumed(t *testing.T) {
 	const epic = "orrery-0123456/epic-one"
 	insert := func(id, state string) error {
 		_, err := s.fixtureExec(ctx, `INSERT INTO epic_triggers (epic, id, cause, state, created)
-			VALUES (?, ?, 'epic created', ?, 1700000000)`, epic, id, state)
+			VALUES ($1, $2, 'epic created', $3, 1700000000)`, epic, id, state)
 		return err
 	}
 
@@ -497,7 +499,7 @@ func TestEpicTurnsRefuseSecondRunningTurnPerEpic(t *testing.T) {
 	const first, second = "orrery-0123456/epic-one", "orrery-0123456/epic-two"
 	turn := func(epic string, seq int, state string) error {
 		_, err := s.fixtureExec(ctx, `INSERT INTO epic_turns (epic, seq, state, seen, started)
-			VALUES (?, ?, ?, 0, 1700000000)`, epic, seq, state)
+			VALUES ($1, $2, $3, 0, 1700000000)`, epic, seq, state)
 		return err
 	}
 
@@ -538,11 +540,11 @@ func TestEpicDecisionsRefuseUpdateAndDelete(t *testing.T) {
 		t.Fatalf("seeded decisions = %v, want %v", got, want)
 	}
 
-	_, err = s.fixtureExec(ctx, `UPDATE epic_decisions SET text = 'rewritten' WHERE epic = ?`, id)
+	_, err = s.fixtureExec(ctx, `UPDATE epic_decisions SET text = 'rewritten' WHERE epic = $1`, id)
 	if err == nil || !strings.Contains(err.Error(), "append-only") {
 		t.Fatalf("UPDATE on epic_decisions: err = %v, want the append-only refusal", err)
 	}
-	_, err = s.fixtureExec(ctx, `DELETE FROM epic_decisions WHERE epic = ?`, id)
+	_, err = s.fixtureExec(ctx, `DELETE FROM epic_decisions WHERE epic = $1`, id)
 	if err == nil || !strings.Contains(err.Error(), "append-only") {
 		t.Fatalf("DELETE on epic_decisions: err = %v, want the append-only refusal", err)
 	}

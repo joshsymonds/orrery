@@ -313,7 +313,7 @@ func TestReaderQueryPlansAliases(t *testing.T) {
 			`SELECT p.session_id, MAX(p.at) FROM events AS p WHERE p.kind = 'session_changed' GROUP BY p.session_id`,
 			true,
 		},
-		{"aliased search", `SELECT p.payload FROM events AS p WHERE p.seq = ?`, false},
+		{"aliased search", `SELECT p.payload FROM events AS p WHERE p.seq = $1`, false},
 	} {
 		rows := unpartitionedEventsScans(t, s.db.DB, partial, tc.name, tc.text)
 		if got := len(rows) > 0; got != tc.flagged {
@@ -448,7 +448,7 @@ func queryName(text string) (string, bool) {
 // partialIndexesOf maps each index on table to whether it is a partial index.
 func partialIndexesOf(t *testing.T, db *sql.DB, table string) map[string]bool {
 	t.Helper()
-	rows, err := db.QueryContext(context.Background(), `SELECT name, partial FROM pragma_index_list(?)`, table)
+	rows, err := db.QueryContext(context.Background(), `SELECT name, partial FROM pragma_index_list($1)`, table)
 	if err != nil {
 		t.Fatalf("index list of %s: %v", table, err)
 	}

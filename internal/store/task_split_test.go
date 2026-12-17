@@ -19,14 +19,14 @@ func splitSeed(t *testing.T, s *Store, kind string) {
 	t.Helper()
 	ctx := context.Background()
 	ladderApproachOnRung5(t, s, nil)
-	if _, err := s.fixtureExec(ctx, `UPDATE epic_tasks SET kind = ? WHERE epic = ? AND seq = 1`,
+	if _, err := s.fixtureExec(ctx, `UPDATE epic_tasks SET kind = $1 WHERE epic = $2 AND seq = 1`,
 		kind, climbEpic); err != nil {
 		t.Fatalf("set kind of task 1: %v", err)
 	}
 	ladderApproachOwn(t, s, 1, "index.go", "store.go")
 	for i, requirement := range []string{"R1", "R2"} {
 		if _, err := s.fixtureExec(ctx,
-			`INSERT INTO epic_task_requirements (epic, task, position, requirement) VALUES (?, 1, ?, ?)`,
+			`INSERT INTO epic_task_requirements (epic, task, position, requirement) VALUES ($1, 1, $2, $3)`,
 			climbEpic, i, requirement); err != nil {
 			t.Fatalf("claim %s by task 1: %v", requirement, err)
 		}
@@ -65,8 +65,8 @@ func insertSplitStep(t *testing.T, s *Store, id string) {
 	if _, err := s.fixtureExec(context.Background(), `INSERT INTO steps (id, agent, prompt, output_schema, workspace,
 		revision, worktree, done_value, read_only, owned, gate, gate_limit, started, checks, result, status, end_value,
 		reason, ended, epic, task)
-		VALUES (?, 'implementer', 'build the split', '', '', '', '', '', 0, 'null', 'null', 0, ?, '[]', '', '', '', '',
-		0, ?, 'T1')`, id, closeAt().Unix(), climbEpic); err != nil {
+		VALUES ($1, 'implementer', 'build the split', '', '', '', '', '', 0, 'null', 'null', 0, $2, '[]', '', '', '', '',
+		0, $3, 'T1')`, id, closeAt().Unix(), climbEpic); err != nil {
 		t.Fatalf("insert step %s: %v", id, err)
 	}
 }
@@ -314,7 +314,7 @@ func TestTaskSplitRefusesTaskNotOpen(t *testing.T) {
 			ctx := context.Background()
 			s := openEpicStore(t)
 			splitSeed(t, s, "")
-			if _, err := s.fixtureExec(ctx, `UPDATE epic_tasks SET status = ? WHERE epic = ? AND seq = 1`,
+			if _, err := s.fixtureExec(ctx, `UPDATE epic_tasks SET status = $1 WHERE epic = $2 AND seq = 1`,
 				c.status, climbEpic); err != nil {
 				t.Fatalf("set status of task 1: %v", err)
 			}
@@ -351,7 +351,7 @@ func TestTaskSplitRewiresDependents(t *testing.T) {
 		if _, err := s.fixtureExec(
 			ctx,
 			`INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, status, depends_on)
-			VALUES (?, ?, 1, 'Dependent', 'the dependent change', 'open', ?)`,
+			VALUES ($1, $2, 1, 'Dependent', 'the dependent change', 'open', $3)`,
 			climbEpic,
 			dependent.seq,
 			dependent.dependsOn,

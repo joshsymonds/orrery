@@ -15,10 +15,10 @@ func TestSplitKeepsDependsOnDescendantsTakeParentDependsOn(t *testing.T) {
 	splitSeed(t, s, "")
 	if _, err := s.fixtureExec(ctx,
 		`INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, status, depends_on)
-		VALUES (?, 2, 1, 'Base', 'the base change', 'open', '')`, climbEpic); err != nil {
+		VALUES ($1, 2, 1, 'Base', 'the base change', 'open', '')`, climbEpic); err != nil {
 		t.Fatalf("insert task 2: %v", err)
 	}
-	if _, err := s.fixtureExec(ctx, `UPDATE epic_tasks SET depends_on = '2' WHERE epic = ? AND seq = 1`,
+	if _, err := s.fixtureExec(ctx, `UPDATE epic_tasks SET depends_on = '2' WHERE epic = $1 AND seq = 1`,
 		climbEpic); err != nil {
 		t.Fatalf("set depends on of task 1: %v", err)
 	}

@@ -138,9 +138,9 @@ func TestProofProjectRevalidation(t *testing.T) {
 				case "unrelated append":
 					other.append(t, other.submission("other", 0, other.definitions(t)...))
 				case "stored base":
-					proofExec(t, f.store, "UPDATE epics SET stored_base='replacement' WHERE id=?", f.scope.Change)
+					proofExec(t, f.store, "UPDATE epics SET stored_base='replacement' WHERE id=$1", f.scope.Change)
 				case "receiver":
-					proofExec(t, f.store, "UPDATE epic_tasks SET attempt=2 WHERE epic=?", f.scope.Change)
+					proofExec(t, f.store, "UPDATE epic_tasks SET attempt=2 WHERE epic=$1", f.scope.Change)
 				case "access":
 					p.deny = f.scope.Change
 				case "cancel":

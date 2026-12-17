@@ -7,7 +7,7 @@ import "testing"
 func CountHostHealth(t *testing.T, s *Store, host string) int {
 	t.Helper()
 	var n int
-	err := s.read.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM host_health WHERE host = ?", host).Scan(&n)
+	err := s.read.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM host_health WHERE host = $1", host).Scan(&n)
 	if err != nil {
 		t.Fatalf("count health messages of %s: %v", host, err)
 	}

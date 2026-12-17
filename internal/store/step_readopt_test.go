@@ -23,7 +23,7 @@ func newestSeqOf(t *testing.T, s *Store, id, kind string) int64 {
 	t.Helper()
 	var seq int64
 	if err := s.db.QueryRowContext(context.Background(),
-		`SELECT COALESCE(MAX(seq), 0) FROM events WHERE session_id = ? AND kind = ?`, id, kind,
+		`SELECT COALESCE(MAX(seq), 0) FROM events WHERE session_id = $1 AND kind = $2`, id, kind,
 	).Scan(&seq); err != nil {
 		t.Fatalf("newest %s seq of session %s: %v", kind, id, err)
 	}

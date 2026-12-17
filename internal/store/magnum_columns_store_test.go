@@ -266,7 +266,7 @@ func openMagnumHeadStore(ctx context.Context, t *testing.T) *Store {
 			continue
 		}
 		const query = `INSERT INTO contract_states (contract, seq, state, version, session, words, at)
-			VALUES (?, 1, ?, 1, '', '', ?)`
+			VALUES ($1, 1, $2, 1, '', '', $3)`
 		if _, err := s.db.ExecContext(ctx, query, m.contract, ContractProposed, magnumDay); err != nil {
 			t.Fatalf("seed a state of contract %s: %v", m.contract, err)
 		}
@@ -416,7 +416,7 @@ func TestMagnumMigrationsColumnsStore(t *testing.T) {
 		if err := s.SetEpicQuestionReversibility(ctx, magnumTreeEpic, magnumQuestionSeq, nil); err != nil {
 			t.Fatalf("SetEpicQuestionReversibility of nil: %v", err)
 		}
-		const query = `SELECT reversibility FROM epic_questions WHERE epic = ? AND seq = ?`
+		const query = `SELECT reversibility FROM epic_questions WHERE epic = $1 AND seq = $2`
 		var stored string
 		if err := s.read.QueryRowContext(ctx, query, magnumTreeEpic, magnumQuestionSeq).Scan(&stored); err != nil {
 			t.Fatalf("read reversibility: %v", err)

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -31,6 +32,7 @@ type Config struct {
 	Database    string
 	Role        string
 	Connections int
+	LockTimeout time.Duration
 	// Wrap instruments driver calls without changing pool ownership.
 	Wrap func(driver.Connector) driver.Connector
 }
@@ -55,6 +57,9 @@ func (c Config) openPool(ctx context.Context, readOnly, controller bool) (*sql.D
 		"application_name":   "orrery",
 		"search_path":        "public",
 		"synchronous_commit": "on",
+	}
+	if c.LockTimeout > 0 {
+		cfg.RuntimeParams["lock_timeout"] = fmt.Sprintf("%dms", max(1, c.LockTimeout.Milliseconds()))
 	}
 	if readOnly {
 		cfg.RuntimeParams["default_transaction_isolation"] = "repeatable read"

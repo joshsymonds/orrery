@@ -92,46 +92,46 @@ func seedMagnumRows(ctx context.Context, t *testing.T, s *Store) {
 		}
 	}
 	for _, e := range magnumEpicsSeed() {
-		exec(`INSERT INTO contracts (id, created) VALUES (?, ?)`, e.id, magnumDay)
+		exec(`INSERT INTO contracts (id, created) VALUES ($1, $2)`, e.id, magnumDay)
 	}
-	exec(`INSERT INTO contracts (id, created) VALUES (?, ?)`, "orrery-stage-unstarted", magnumDay)
-	exec(`INSERT INTO designs (id, title, conversation, created) VALUES (?, ?, ?, ?)`,
+	exec(`INSERT INTO contracts (id, created) VALUES ($1, $2)`, "orrery-stage-unstarted", magnumDay)
+	exec(`INSERT INTO designs (id, title, conversation, created) VALUES ($1, $2, $3, $4)`,
 		"orrery-contract-stage", "The contract stage runs in Orrery", "2519979f", magnumDay)
-	exec(`INSERT INTO designs (id, title, conversation, created) VALUES (?, ?, ?, ?)`,
+	exec(`INSERT INTO designs (id, title, conversation, created) VALUES ($1, $2, $3, $4)`,
 		"magnum-design-b", "An invented design with no conversation", "", magnumDay)
-	exec(`INSERT INTO sessions (id, server, pane) VALUES (?, ?, ?)`, "2519979f", "orrery", "%3")
-	exec(`INSERT INTO sessions (id, server, pane) VALUES (?, ?, ?)`, "session-plain", "orrery", "%4")
+	exec(`INSERT INTO sessions (id, server, pane) VALUES ($1, $2, $3)`, "2519979f", "orrery", "%3")
+	exec(`INSERT INTO sessions (id, server, pane) VALUES ($1, $2, $3)`, "session-plain", "orrery", "%4")
 	for _, m := range magnumMembersSeed() {
-		exec(`INSERT INTO design_contracts (contract, design, position, added) VALUES (?, ?, ?, ?)`,
+		exec(`INSERT INTO design_contracts (contract, design, position, added) VALUES ($1, $2, $3, $4)`,
 			m.contract, m.design, m.position, magnumDay)
 	}
 	for _, e := range magnumEpicsSeed() {
 		exec(`INSERT INTO epics (id, repository, title, approved, intent, care, approach, release_then, checks, phase,
-			created, changed, phase_at) VALUES (?, '/work/synthetic-repo', 'Synthetic epic', '', '', 'serious', '', '', '',
-			?, ?, ?, ?)`, e.id, e.phase, magnumDay, magnumDay, e.phaseAt)
+			created, changed, phase_at) VALUES ($1, '/work/synthetic-repo', 'Synthetic epic', '', '', 'serious', '', '', '',
+			$2, $3, $4, $5)`, e.id, e.phase, magnumDay, magnumDay, e.phaseAt)
 	}
-	exec(`INSERT INTO epic_questions (epic, seq, turn, text) VALUES (?, 1, 1, ?)`,
+	exec(`INSERT INTO epic_questions (epic, seq, turn, text) VALUES ($1, 1, 1, $2)`,
 		"orrery-stage-android-tree", "Which hue does the field use?")
 	exec(`INSERT INTO evidence_captures (id, epic, repository, step, role, runner, commit_sha, argv, files,
-		limit_seconds, state, created) VALUES (?, ?, '/work/synthetic-repo', 'gate', 'gate', 'sh', 'abc123', '[]', '[]',
-		60, 'ended', ?)`, "capture-engine", "orrery-engine-parity", magnumDay)
+		limit_seconds, state, created) VALUES ($1, $2, '/work/synthetic-repo', 'gate', 'gate', 'sh', 'abc123', '[]', '[]',
+		60, 'ended', $3)`, "capture-engine", "orrery-engine-parity", magnumDay)
 	exec(`INSERT INTO evidence_captures (id, epic, repository, step, role, runner, commit_sha, argv, files,
-		limit_seconds, state, created) VALUES (?, '', '/work/synthetic-repo', 'gate', 'gate', 'sh', 'abc123', '[]', '[]',
-		60, 'ended', ?)`, "capture-no-epic", magnumDay)
+		limit_seconds, state, created) VALUES ($1, '', '/work/synthetic-repo', 'gate', 'gate', 'sh', 'abc123', '[]', '[]',
+		60, 'ended', $2)`, "capture-no-epic", magnumDay)
 	exec(`INSERT INTO contract_versions (contract, version, repository, title, care, body, decisions, open_decisions,
-		words, writer, at, changed_rows, changed_sections) VALUES (?, 1, '/work/synthetic-repo', 'Synthetic contract',
-		'serious', ?, '[]', 0, '', '', ?, '[]', '[]')`, "orrery-engine-parity", magnumKeyedBody, magnumDay)
+		words, writer, at, changed_rows, changed_sections) VALUES ($1, 1, '/work/synthetic-repo', 'Synthetic contract',
+		'serious', $2, '[]', 0, '', '', $3, '[]', '[]')`, "orrery-engine-parity", magnumKeyedBody, magnumDay)
 	exec(`INSERT INTO contract_versions (contract, version, repository, title, care, body, decisions, open_decisions,
-		words, writer, at, changed_rows, changed_sections) VALUES (?, 1, '/work/synthetic-repo', 'Synthetic contract',
-		'serious', ?, '[]', 0, '', '', ?, '[]', '[]')`, "orrery-design-record", magnumPlainBody, magnumDay)
+		words, writer, at, changed_rows, changed_sections) VALUES ($1, 1, '/work/synthetic-repo', 'Synthetic contract',
+		'serious', $2, '[]', 0, '', '', $3, '[]', '[]')`, "orrery-design-record", magnumPlainBody, magnumDay)
 	exec(`INSERT INTO contract_working (contract, version, body, decisions, writer, created, updated)
-		VALUES (?, 1, ?, '[]', '', ?, ?)`, "orrery-stage-android-tree", magnumKeyedBody, magnumDay, magnumDay)
+		VALUES ($1, 1, $2, '[]', '', $3, $4)`, "orrery-stage-android-tree", magnumKeyedBody, magnumDay, magnumDay)
 	exec(`INSERT INTO contract_drafts (id, design, repository, title, body, decisions, words, writer, created, updated)
-		VALUES (?, ?, '/work/synthetic-repo', 'Synthetic draft', ?, '[]', '', '', ?, ?)`,
+		VALUES ($1, $2, '/work/synthetic-repo', 'Synthetic draft', $3, '[]', '', '', $4, $5)`,
 		"draft-stage", "orrery-contract-stage", magnumKeyedBody, magnumDay, magnumDay)
 	// A draft stored with an empty body holds no release steps; the migration must not fail on it.
 	exec(`INSERT INTO contract_drafts (id, design, repository, title, body, decisions, words, writer, created, updated)
-		VALUES (?, ?, '/work/synthetic-repo', 'Empty draft', '', '[]', '', '', ?, ?)`,
+		VALUES ($1, $2, '/work/synthetic-repo', 'Empty draft', '', '[]', '', '', $3, $4)`,
 		"draft-empty", "orrery-contract-stage", magnumDay, magnumDay)
 }
 

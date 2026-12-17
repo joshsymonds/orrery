@@ -132,7 +132,7 @@ func TestLastTurnEndsReturnsUnavailableWhenStoreIsMissing(t *testing.T) {
 
 // lastTurnEndsSQL is the LastTurnEnds query of queries.sql, run under EXPLAIN QUERY PLAN.
 const lastTurnEndsSQL = `SELECT events.session_id, CAST(MAX(events.at) AS INTEGER) AS at FROM events
-WHERE events.kind = 'session_changed' AND json_extract(events.payload, '$.fields.state') = 'done'
+WHERE events.kind = 'session_changed' AND (events.payload::json #>> '{fields,state}') = 'done'
 GROUP BY events.session_id
 ORDER BY events.session_id`
 
@@ -186,7 +186,7 @@ func TestLastTurnEndsReadsThroughTurnEndIndex(t *testing.T) {
 	}
 	// An engine event whose payload carries state done is not a session_changed event, so it must not count.
 	if _, err := s.fixtureExec(ctx,
-		`INSERT INTO events (session_id, kind, at, payload) VALUES (?, ?, ?, ?)`,
+		`INSERT INTO events (session_id, kind, at, payload) VALUES ($1, $2, $3, $4)`,
 		"engine-1", EventEngineChanged, turnTime(40).Unix(), `{"fields":{"state":"done"}}`); err != nil {
 		t.Fatalf("insert engine event: %v", err)
 	}

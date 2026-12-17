@@ -341,7 +341,7 @@ func TestSendBackRefusedWhileAClaimingRunIsParked(t *testing.T) {
 	sendBackDone(t, s, 1, TaskBuild{Stage: "implement", Base: sendBackBase, Attempt: 1, Revision: "rev-1"})
 	sendBackRun(t, s)
 	sendBackClaim(t, s, "rev-cand", []int64{1}, 1)
-	if _, err := s.fixtureExec(ctx, `UPDATE epic_node_runs SET state = ? WHERE epic = ? AND path = ?`,
+	if _, err := s.fixtureExec(ctx, `UPDATE epic_node_runs SET state = $1 WHERE epic = $2 AND path = $3`,
 		NodeParked, sendBackEpic, sendBackBatch); err != nil {
 		t.Fatalf("park run %s: %v", sendBackBatch, err)
 	}
@@ -363,7 +363,7 @@ func TestSendBackRefusedForAnEndedEpic(t *testing.T) {
 	ctx := context.Background()
 	s := sendBackStore(t)
 	sendBackDone(t, s, 1, TaskBuild{Stage: "implement", Base: sendBackBase, Attempt: 1, Revision: "rev-1"})
-	if _, err := s.fixtureExec(ctx, `UPDATE epics SET phase = 'done' WHERE id = ?`, sendBackEpic); err != nil {
+	if _, err := s.fixtureExec(ctx, `UPDATE epics SET phase = 'done' WHERE id = $1`, sendBackEpic); err != nil {
 		t.Fatalf("end epic %s: %v", sendBackEpic, err)
 	}
 	action := sendBackAction(t, s, 1, sendBackInput())

@@ -41,7 +41,7 @@ func (f writtenQueryFixture) queueNamed(
 		t.Fatalf("queue %s: %v", name, err)
 	}
 	if settled {
-		if _, err := f.s.db.ExecContext(ctx, `UPDATE host_inbox SET settled = ?, result = ? WHERE id = ?`,
+		if _, err := f.s.db.ExecContext(ctx, `UPDATE host_inbox SET settled = $1, result = $2 WHERE id = $3`,
 			queued.Unix(), []byte("done"), id); err != nil {
 			t.Fatalf("settle %s: %v", name, err)
 		}

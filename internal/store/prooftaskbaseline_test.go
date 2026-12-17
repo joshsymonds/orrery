@@ -26,11 +26,11 @@ func TestInitialTaskProofAuthority(t *testing.T) {
 	proofExec(
 		t,
 		st,
-		"UPDATE epic_tasks SET stage='red',attempt=0,revision='',base=?,generation=2,rerun=3 WHERE epic=?",
+		"UPDATE epic_tasks SET stage='red',attempt=0,revision='',base=$1,generation=2,rerun=3 WHERE epic=$2",
 		s.ExecutionBase,
 		s.Change,
 	)
-	proofExec(t, st, "INSERT INTO epic_task_contributes VALUES (?,1,1,'R7')", s.Change)
+	proofExec(t, st, "INSERT INTO epic_task_contributes VALUES ($1,1,1,'R7')", s.Change)
 	s.Generation, s.Attempt, s.TaskStage, s.Requirement = 2, 3, baselineStage, "R7"
 	task := ChangeTask{Seq: 1, Generation: 2, Evidence: runItem()}
 	s.EvidenceDigest = proofHash([]byte(traceJSON(t, task.Evidence)))
@@ -125,13 +125,13 @@ func TestInitialTaskProofAuthority(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		proofExec(t, st, "UPDATE epic_tasks SET stage='implement' WHERE epic=?", s.Change)
+		proofExec(t, st, "UPDATE epic_tasks SET stage='implement' WHERE epic=$1", s.Change)
 		if _, err = st.InspectDelivery(ctx, auth, key.Activation); err == nil {
 			t.Fatal("inspection accepted expired baseline")
 		}
 	})
 	t.Run("outside live red", func(t *testing.T) {
-		proofExec(t, st, "UPDATE epic_tasks SET stage='implement' WHERE epic=?", s.Change)
+		proofExec(t, st, "UPDATE epic_tasks SET stage='implement' WHERE epic=$1", s.Change)
 		refuse(t, s)
 	})
 }

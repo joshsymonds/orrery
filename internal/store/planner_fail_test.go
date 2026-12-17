@@ -39,7 +39,7 @@ func epicFlags(t *testing.T, s *Store) (int64, string) {
 	t.Helper()
 	var paused int64
 	var parked string
-	err := s.db.QueryRow(`SELECT paused, parked FROM epics WHERE id = ?`, claimEpic).Scan(&paused, &parked)
+	err := s.db.QueryRow(`SELECT paused, parked FROM epics WHERE id = $1`, claimEpic).Scan(&paused, &parked)
 	if err != nil {
 		t.Fatalf("read paused and parked of %s: %v", claimEpic, err)
 	}
@@ -49,7 +49,7 @@ func epicFlags(t *testing.T, s *Store) (int64, string) {
 // parkEpic sets the park reason of epic id to reason by writing its row directly, so the fixture adds no turn.
 func parkEpic(t *testing.T, s *Store, id, reason string) {
 	t.Helper()
-	const park = "UPDATE epics SET parked = ? WHERE id = ?"
+	const park = "UPDATE epics SET parked = $1 WHERE id = $2"
 	if _, err := s.fixtureExec(context.Background(), park, reason, id); err != nil {
 		t.Fatalf("park epic %s: %v", id, err)
 	}
@@ -59,7 +59,7 @@ func parkEpic(t *testing.T, s *Store, id, reason string) {
 func storedTurnReason(t *testing.T, s *Store, id string, seq int64) string {
 	t.Helper()
 	var reason string
-	err := s.db.QueryRow(`SELECT reason FROM epic_turns WHERE epic = ? AND seq = ?`, id, seq).Scan(&reason)
+	err := s.db.QueryRow(`SELECT reason FROM epic_turns WHERE epic = $1 AND seq = $2`, id, seq).Scan(&reason)
 	if err != nil {
 		t.Fatalf("read reason of turn %d of %s: %v", seq, id, err)
 	}

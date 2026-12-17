@@ -18,7 +18,7 @@ type answeredRow struct {
 func answeredRowsOf(t *testing.T, s *Store, id string) []answeredRow {
 	t.Helper()
 	rows, err := s.db.QueryContext(context.Background(),
-		`SELECT kind, payload, answered FROM events WHERE session_id = ? ORDER BY seq`, id)
+		`SELECT kind, payload, answered FROM events WHERE session_id = $1 ORDER BY seq`, id)
 	if err != nil {
 		t.Fatalf("read events of session %s: %v", id, err)
 	}

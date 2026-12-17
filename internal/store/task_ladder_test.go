@@ -47,7 +47,7 @@ func TestTaskLadderRungsRead(t *testing.T) {
 	const id = "orrery-1a2b3c4/task-ladder"
 	createEpic(t, s, fullEpic(id))
 	if _, err := s.fixtureExec(ctx, `INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, status)
-		VALUES (?, 1, 1, 'Climbs', 'the first change', 'open'), (?, 2, 1, 'Never climbs', 'the second change', 'open')`,
+		VALUES ($1, 1, 1, 'Climbs', 'the first change', 'open'), ($2, 2, 1, 'Never climbs', 'the second change', 'open')`,
 		id, id); err != nil {
 		t.Fatalf("insert tasks: %v", err)
 	}

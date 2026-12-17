@@ -63,7 +63,7 @@ func TestFleetR3_NodeSampleRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 		var n int
-		const countHealth = `SELECT count(*) FROM host_health WHERE host = ?`
+		const countHealth = `SELECT count(*) FROM host_health WHERE host = $1`
 		if err := s.read.QueryRowContext(ctx, countHealth, "alpha").Scan(&n); err != nil {
 			t.Fatal(err)
 		}

@@ -117,7 +117,7 @@ func ownerCallOpen(t *testing.T, tc ownerCallCase) (*Store, string) {
 	s, path := openPendingStore(t)
 	addPendingEngines(t, s, "engine-1", "engine-2")
 	tc.setup(t, s)
-	const steer = `UPDATE epics SET steerer = ? WHERE id = ?`
+	const steer = `UPDATE epics SET steerer = $1 WHERE id = $2`
 	if _, err := s.fixtureExec(context.Background(), steer, "engine-1", tc.epic); err != nil {
 		t.Fatalf("steer epic %s by engine-1: %v", tc.epic, err)
 	}

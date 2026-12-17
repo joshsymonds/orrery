@@ -152,7 +152,7 @@ func TestFleetWorkDurableStorePrunesSettledByAge(t *testing.T) {
 		{name: "the recent settled item", id: recentSettled, want: 1},
 	} {
 		var rows int
-		if err := s.db.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM host_inbox WHERE id = ?", gone.id).
+		if err := s.db.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM host_inbox WHERE id = $1", gone.id).
 			Scan(&rows); err != nil {
 			t.Fatalf("count %s: %v", gone.name, err)
 		}

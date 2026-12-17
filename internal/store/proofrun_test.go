@@ -62,7 +62,7 @@ func runFixtures(t *testing.T) (runFixture, runFixture) {
 func (f *runFixture) next(t *testing.T, id string, records ...*proof.Record) proof.RunEvent {
 	t.Helper()
 	var seq int64
-	if err := f.runs.Ledger.read.QueryRowContext(t.Context(), "SELECT max(seq) FROM proof_writes WHERE change_id=?", f.scope.Change).
+	if err := f.runs.Ledger.read.QueryRowContext(t.Context(), "SELECT max(seq) FROM proof_writes WHERE change_id=$1", f.scope.Change).
 		Scan(&seq); err != nil {
 		t.Fatal(err)
 	}
@@ -468,7 +468,7 @@ func TestProofRecoverIgnoresOtherFreshness(t *testing.T) {
 	f, _ := runFixtures(t)
 	f.reserve(t)
 	proofExec(t, f.store, "DROP TRIGGER proof_records_update")
-	proofExec(t, f.store, "UPDATE proof_records SET record_pb=x'ff' WHERE id=?", f.set.RequestID)
+	proofExec(t, f.store, "UPDATE proof_records SET record_pb=x'ff' WHERE id=$1", f.set.RequestID)
 	foreign := f.event.Authority
 	foreign.FreshnessID = "other"
 	works, err := f.runs.Recoverable(t.Context(), foreign)

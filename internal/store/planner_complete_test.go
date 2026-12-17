@@ -280,7 +280,7 @@ func TestFailedCompleteTurnLeavesNoTaskQuestionOrConsumedTrigger(t *testing.T) {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
 	// A decision already stored at position 2 makes the second decision of the return collide with it.
-	const storedFirst = `INSERT INTO epic_turn_decisions (epic, turn, position, text) VALUES (?, 1, 2, 'stored first')`
+	const storedFirst = `INSERT INTO epic_turn_decisions (epic, turn, position, text) VALUES ($1, 1, 2, 'stored first')`
 	if _, err := s.fixtureExec(context.Background(), storedFirst, id); err != nil {
 		t.Fatalf("insert colliding decision: %v", err)
 	}

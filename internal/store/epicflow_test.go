@@ -66,13 +66,13 @@ func TestEpicFlowReadsEpicRunsAndPendingOfOneState(t *testing.T) {
 	// epic's trigger.
 	checkFlow(3)
 	if _, err := s.fixtureExec(
-		ctx, `UPDATE epic_triggers SET state = 'claimed', turn = 3 WHERE epic = ? AND id = ?`, id, first.ID,
+		ctx, `UPDATE epic_triggers SET state = 'claimed', turn = 3 WHERE epic = $1 AND id = $2`, id, first.ID,
 	); err != nil {
 		t.Fatalf("claim first trigger: %v", err)
 	}
 	checkFlow(2)
 	if _, err := s.fixtureExec(
-		ctx, `UPDATE epic_triggers SET state = 'consumed', turn = 3 WHERE epic = ? AND id = ?`, id, second.ID,
+		ctx, `UPDATE epic_triggers SET state = 'consumed', turn = 3 WHERE epic = $1 AND id = $2`, id, second.ID,
 	); err != nil {
 		t.Fatalf("consume second trigger: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestEpicFlowKeepsOnlyRunsCurrentWithTheirRequirementItem(t *testing.T) {
 		t.Fatalf("encode changed item: %v", err)
 	}
 	if _, err := s.fixtureExec(
-		ctx, `UPDATE epic_requirements SET item = ? WHERE epic = ? AND id = 'R1'`, raw, id,
+		ctx, `UPDATE epic_requirements SET item = $1 WHERE epic = $2 AND id = 'R1'`, raw, id,
 	); err != nil {
 		t.Fatalf("change item of R1: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestTaskRunReadsAsRedAndGreenOnlyWhileCurrentWithTheTaskEvidence(t *testing
 		t.Fatalf("encode changed evidence: %v", err)
 	}
 	if _, err := s.fixtureExec(
-		ctx, `UPDATE epic_tasks SET evidence = ? WHERE epic = ? AND seq = 1`, raw, buildEpic,
+		ctx, `UPDATE epic_tasks SET evidence = $1 WHERE epic = $2 AND seq = 1`, raw, buildEpic,
 	); err != nil {
 		t.Fatalf("change evidence of task 1: %v", err)
 	}

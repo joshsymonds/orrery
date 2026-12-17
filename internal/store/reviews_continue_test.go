@@ -59,7 +59,7 @@ func TestReviewsContinueSetTaskBuildNotesStoresTheNotesAndTells(t *testing.T) {
 	if got := queryRows(
 		t,
 		s.db.DB,
-		`SELECT text FROM epic_tells WHERE epic = ? ORDER BY seq`,
+		`SELECT text FROM epic_tells WHERE epic = $1 ORDER BY seq`,
 		buildEpic,
 	); !reflect.DeepEqual(
 		got,

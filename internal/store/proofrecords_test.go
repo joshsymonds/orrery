@@ -129,7 +129,7 @@ func traceChange(t *testing.T, s *Store, change *v1.DeliveryChange, prefix, decl
 	proofExec(
 		t,
 		s,
-		`INSERT INTO proof_pins VALUES (?,1,?,?,?)`,
+		`INSERT INTO proof_pins VALUES ($1,1,$2,$3,$4)`,
 		change.Id,
 		pin.GitObject,
 		pin.SHA256,
@@ -143,13 +143,13 @@ func traceChange(t *testing.T, s *Store, change *v1.DeliveryChange, prefix, decl
 		t,
 		s,
 		`INSERT INTO epic_tasks(epic,seq,turn,title,deliverable,evidence,additional_evidence,attempt,revision)
- VALUES (?,1,1,'T1','Joined',?,?,1,?)`,
+ VALUES ($1,1,1,'T1','Joined',$2,$3,1,$4)`,
 		change.Id,
 		spec,
 		traceJSON(t, []evidence.Item{runItem()}),
 		change.Base,
 	)
-	proofExec(t, s, `INSERT INTO epic_task_requirements VALUES (?,1,1,'R1')`, change.Id)
+	proofExec(t, s, `INSERT INTO epic_task_requirements VALUES ($1,1,1,'R1')`, change.Id)
 	key := &proofRevisionKey{Contract: graphContractID, Version: 1, Plan: 1}
 	scope := &proofScope{
 		Design:     graphDesignID,
@@ -287,11 +287,11 @@ func (f traceFixture) captureReport(
 	}
 	switch {
 	case consumer.Phase == "red":
-		proofExec(t, f.store, `UPDATE epic_tasks SET red_run=? WHERE epic=?`, id, f.scope.Change)
+		proofExec(t, f.store, `UPDATE epic_tasks SET red_run=$1 WHERE epic=$2`, id, f.scope.Change)
 	case consumer.GetSlot() == 0:
-		proofExec(t, f.store, `UPDATE epic_tasks SET green_run=? WHERE epic=?`, id, f.scope.Change)
+		proofExec(t, f.store, `UPDATE epic_tasks SET green_run=$1 WHERE epic=$2`, id, f.scope.Change)
 	default:
-		proofExec(t, f.store, `UPDATE epic_tasks SET proof_runs=? WHERE epic=?`, "/"+id, f.scope.Change)
+		proofExec(t, f.store, `UPDATE epic_tasks SET proof_runs=$1 WHERE epic=$2`, "/"+id, f.scope.Change)
 	}
 	attempt := f.node("try" + suffix)
 	attempt.Payload = &v1.ProofRecord_Attempt_{
@@ -679,9 +679,9 @@ func tracePhysicalAuthority(t *testing.T) {
 
 func traceRetry(t *testing.T, f traceFixture, prior proof.Receipt) {
 	t.Helper()
-	proofExec(t, f.store, `UPDATE epic_tasks SET green_run='' WHERE epic=?`, f.scope.Change)
+	proofExec(t, f.store, `UPDATE epic_tasks SET green_run='' WHERE epic=$1`, f.scope.Change)
 	f.refuse(t, f.submission("detached", prior.Sequence, f.edge("detached", f.primary, "aopens", "aobs1")))
-	proofExec(t, f.store, `UPDATE epic_tasks SET attempt=2,generation=1 WHERE epic=?`, f.scope.Change)
+	proofExec(t, f.store, `UPDATE epic_tasks SET attempt=2,generation=1 WHERE epic=$1`, f.scope.Change)
 	f.primary = proto.CloneOf(f.primary)
 	f.primary.TaskTry++
 	next := f.physical(t, "3", f.primary)
@@ -783,7 +783,7 @@ func taskWitnessBatch(t *testing.T) (traceFixture, proof.WitnessBatch) {
 	proofExec(
 		t,
 		f.store,
-		`UPDATE epic_tasks SET status='open',base=?,revision=? WHERE epic=?`,
+		`UPDATE epic_tasks SET status='open',base=$1,revision=$2 WHERE epic=$3`,
 		inv.Base,
 		inv.Candidate,
 		f.scope.Change,
@@ -849,7 +849,13 @@ func TestProofTaskWitnessScopes(t *testing.T) {
 	})
 	t.Run("stale_green", func(t *testing.T) {
 		f, b := taskWitnessBatch(t)
-		proofExec(t, f.store, `UPDATE epic_tasks SET revision=? WHERE epic=?`, strings.Repeat("f", 40), f.scope.Change)
+		proofExec(
+			t,
+			f.store,
+			`UPDATE epic_tasks SET revision=$1 WHERE epic=$2`,
+			strings.Repeat("f", 40),
+			f.scope.Change,
+		)
 		for range 2 {
 			if a, err := b.ReviewTask(
 				t.Context(),

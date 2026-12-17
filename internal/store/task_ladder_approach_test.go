@@ -61,8 +61,14 @@ func ladderApproachOwn(t *testing.T, s *Store, seq int64, paths ...string) {
 	t.Helper()
 	ctx := context.Background()
 	for i, path := range paths {
-		if _, err := s.fixtureExec(ctx, `INSERT INTO epic_task_files (epic, task, position, path) VALUES (?, ?, ?, ?)`,
-			climbEpic, seq, i, path); err != nil {
+		if _, err := s.fixtureExec(
+			ctx,
+			`INSERT INTO epic_task_files (epic, task, position, path) VALUES ($1, $2, $3, $4)`,
+			climbEpic,
+			seq,
+			i,
+			path,
+		); err != nil {
 			t.Fatalf("give task %d the file %s: %v", seq, path, err)
 		}
 	}
@@ -73,7 +79,7 @@ func ladderApproachVersions(t *testing.T, s *Store) int {
 	t.Helper()
 	var n int
 	if err := s.db.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM epic_task_versions WHERE epic = ?`, climbEpic).Scan(&n); err != nil {
+		`SELECT COUNT(*) FROM epic_task_versions WHERE epic = $1`, climbEpic).Scan(&n); err != nil {
 		t.Fatalf("count versions of epic %s: %v", climbEpic, err)
 	}
 	return n
@@ -83,7 +89,7 @@ func ladderApproachVersions(t *testing.T, s *Store) int {
 func ladderApproachState(t *testing.T, s *Store, action PlannerAction) (state, refusal string) {
 	t.Helper()
 	if err := s.db.QueryRowContext(context.Background(),
-		`SELECT state, refusal FROM planner_actions WHERE epic = ? AND turn = ? AND position = ?`,
+		`SELECT state, refusal FROM planner_actions WHERE epic = $1 AND turn = $2 AND position = $3`,
 		action.Epic, action.Turn, action.Position).Scan(&state, &refusal); err != nil {
 		t.Fatalf("read action %d of epic %s: %v", action.Position, action.Epic, err)
 	}
@@ -201,7 +207,7 @@ func TestTaskLadderChangeApproachStoresVersion(t *testing.T) {
 				t.Helper()
 				ladderApproachOnRung5(t, s, nil)
 				if _, err := s.fixtureExec(context.Background(),
-					`UPDATE epic_tasks SET status = 'failed' WHERE epic = ? AND seq = 1`, climbEpic); err != nil {
+					`UPDATE epic_tasks SET status = 'failed' WHERE epic = $1 AND seq = 1`, climbEpic); err != nil {
 					t.Fatalf("fail task 1: %v", err)
 				}
 			},

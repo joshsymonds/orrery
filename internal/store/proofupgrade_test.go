@@ -123,7 +123,7 @@ func writerGateFixture(t *testing.T) (*Store, proof.ActivationSpec, func(proof.A
 	st := graphStore(t)
 	member := beginGraph(t, st).Plan.Changes[0]
 	origin, merge := strings.Repeat("d", 40), strings.Repeat("e", 40)
-	proofExec(t, st, "UPDATE epics SET base=?,stored_base=? WHERE id=?", origin, merge, member.Id)
+	proofExec(t, st, "UPDATE epics SET base=$1,stored_base=$2 WHERE id=$3", origin, merge, member.Id)
 	row, err := st.Epic(ctx, member.Id)
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ scope={required=true,phases=["green"]}
 	proofExec(
 		t,
 		st,
-		`INSERT INTO epic_tasks(epic,seq,turn,title,deliverable,evidence,attempt,base,step) VALUES (?,1,1,'T1','Joined',?,1,?,'writer-step')`,
+		`INSERT INTO epic_tasks(epic,seq,turn,title,deliverable,evidence,attempt,base,step) VALUES ($1,1,1,'T1','Joined',$2,1,$3,'writer-step')`,
 		row.ID,
 		item,
 		merge,
@@ -231,7 +231,7 @@ scope={required=true,phases=["green"]}
 			"slot":    0,
 		},
 	)
-	proofExec(t, st, "UPDATE steps SET gate_source=? WHERE id=?", source, step.ID)
+	proofExec(t, st, "UPDATE steps SET gate_source=$1 WHERE id=$2", source, step.ID)
 	bad := spec
 	bad.AgreementBase = origin
 	if bind(bad) == nil {

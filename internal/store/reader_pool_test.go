@@ -99,9 +99,9 @@ func TestReaderPoolReadsWhileWriteHoldsWriteLock(t *testing.T) {
 func restoreOrderStatements() []string {
 	return []string{
 		"serve's reader holds connections to the store",
-		"serve is stopped before the store file is replaced",
-		"orreryd closes last",
-		"both are started after the store file is replaced",
+		"stop serve before restoring postgresql",
+		"stop orreryd before replacing the database",
+		"start both after verifying the restored controller",
 	}
 }
 

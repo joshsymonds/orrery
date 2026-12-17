@@ -84,7 +84,7 @@ func requireNoStandingWait(t *testing.T, s *Store) {
 func firstWaitRow(t *testing.T, s *Store) (state string, ended int64, endedBy string) {
 	t.Helper()
 	err := s.db.QueryRowContext(context.Background(),
-		`SELECT state, ended, ended_by FROM epic_waits WHERE epic = ? AND seq = 1`, waitEpic).
+		`SELECT state, ended, ended_by FROM epic_waits WHERE epic = $1 AND seq = 1`, waitEpic).
 		Scan(&state, &ended, &endedBy)
 	if err != nil {
 		t.Fatalf("read the first wait of epic %s: %v", waitEpic, err)
@@ -96,7 +96,7 @@ func firstWaitRow(t *testing.T, s *Store) (state string, ended int64, endedBy st
 func waitTellsOf(t *testing.T, s *Store) []string {
 	t.Helper()
 	rows, err := s.db.QueryContext(context.Background(),
-		`SELECT text FROM epic_tells WHERE epic = ? ORDER BY seq`, waitEpic)
+		`SELECT text FROM epic_tells WHERE epic = $1 ORDER BY seq`, waitEpic)
 	if err != nil {
 		t.Fatalf("read tells of epic %s: %v", waitEpic, err)
 	}
@@ -226,7 +226,7 @@ func TestWaitActionHolds(t *testing.T) {
 		var state, endedBy string
 		var ended int64
 		if err := s.db.QueryRowContext(ctx,
-			`SELECT state, ended, ended_by FROM epic_waits WHERE epic = ? AND seq = 1`, amendEpic).
+			`SELECT state, ended, ended_by FROM epic_waits WHERE epic = $1 AND seq = 1`, amendEpic).
 			Scan(&state, &ended, &endedBy); err != nil {
 			t.Fatalf("read the first wait of epic %s: %v", amendEpic, err)
 		}

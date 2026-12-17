@@ -380,7 +380,7 @@ func TestStopEpicReleaseStopsTheReleaseAndReturnsTheOpenStep(t *testing.T) {
 				At: time.Unix(1700000000, 0),
 			}})
 			var paused int64
-			if err = raw.QueryRow(`SELECT paused FROM epics WHERE id = ?`, resumeEpic).Scan(&paused); err != nil {
+			if err = raw.QueryRow(`SELECT paused FROM epics WHERE id = $1`, resumeEpic).Scan(&paused); err != nil {
 				t.Fatalf("read paused of epic %s: %v", resumeEpic, err)
 			}
 			if paused != 0 {

@@ -59,7 +59,9 @@ func TestAdmissionDuringProofCommit(t *testing.T) {
 				return
 			}
 		}
-		received <- nil
+		received <- f.store.ApplyEngine(ctx, []EngineOp{EnginePrompt{
+			ID: "writer", Text: "hello", PromptID: msg.ID, WriteID: msg.ID, Sender: PromptSenderOwner,
+		}}, time.Now())
 	}()
 
 	select {
@@ -68,7 +70,7 @@ func TestAdmissionDuringProofCommit(t *testing.T) {
 			t.Error(err)
 		}
 	case <-ctx.Done():
-		t.Error("message receipt blocked behind unrelated proof commit")
+		t.Error("message receipt or first prompt blocked behind unrelated proof commit")
 	}
 	close(hold.release)
 	if err := <-proofDone; err != nil {

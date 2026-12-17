@@ -32,7 +32,7 @@ func openTriggerCount(t *testing.T, s *Store, epic string) int {
 	var n int
 	if err := s.db.QueryRowContext(
 		context.Background(),
-		`SELECT COUNT(*) FROM epic_triggers WHERE epic = ? AND state IN ('pending', 'claimed')`,
+		`SELECT COUNT(*) FROM epic_triggers WHERE epic = $1 AND state IN ('pending', 'claimed')`,
 		epic,
 	).Scan(&n); err != nil {
 		t.Fatalf("count open triggers of %s: %v", epic, err)

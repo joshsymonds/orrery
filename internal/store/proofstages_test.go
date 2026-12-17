@@ -95,7 +95,7 @@ func phaseStageFixture(
 		t,
 		st,
 		`INSERT INTO epic_tasks(epic,seq,turn,title,deliverable,evidence,additional_evidence,attempt,revision)
- VALUES (?,1,1,'T1','Joined',?,?,1,?)`,
+ VALUES ($1,1,1,'T1','Joined',$2,$3,1,$4)`,
 		row.ID,
 		item,
 		traceJSON(t, []evidence.Item{runItem()}),
@@ -139,7 +139,7 @@ func TestProofStageAuthority(t *testing.T) {
 		s.Candidate = "composition"
 		f.scope.Candidate = s.Candidate
 		proofExec(t, f.store, `INSERT INTO epic_node_runs(epic,path,id,node,kind,state,attempt,round,mark,revision)
- VALUES (?,'merge','id','integrate','merge','running',2,3,4,?)`, s.Change, s.Candidate)
+ VALUES ($1,'merge','id','integrate','merge','running',2,3,4,$2)`, s.Change, s.Candidate)
 		for _, mutate := range []func(*proof.ActivationSpec){
 			func(v *proof.ActivationSpec) { v.Candidate = "foreign" },
 			func(v *proof.ActivationSpec) { v.Attempt++ },
@@ -188,7 +188,7 @@ func TestProofStageAuthority(t *testing.T) {
 		if again, retryErr := f.store.AppendStageProofs(ctx, auth, key, in); retryErr != nil || again != receipt {
 			t.Fatal(again, retryErr)
 		}
-		proofExec(t, f.store, "UPDATE epic_node_runs SET attempt=3 WHERE epic=?", s.Change)
+		proofExec(t, f.store, "UPDATE epic_node_runs SET attempt=3 WHERE epic=$1", s.Change)
 		if _, err = f.store.AppendStageProofs(ctx, auth, key, in); err == nil {
 			t.Fatal("stale retry")
 		}
@@ -276,7 +276,7 @@ func stageContribution(t *testing.T) {
 	t.Helper()
 	ctx := t.Context()
 	f, auth, s, b := stageFixture(t)
-	proofExec(t, f.store, "INSERT INTO epic_task_contributes VALUES (?,1,1,'R7')", s.Change)
+	proofExec(t, f.store, "INSERT INTO epic_task_contributes VALUES ($1,1,1,'R7')", s.Change)
 	key, err := f.store.PrepareStage(ctx, auth, s, b)
 	if err != nil {
 		t.Fatal(err)
@@ -312,7 +312,7 @@ func stageContribution(t *testing.T) {
 	if err = appendRecord(); err != nil {
 		t.Fatal(err)
 	}
-	proofExec(t, f.store, "UPDATE epic_tasks SET refs='changed' WHERE epic=?", s.Change)
+	proofExec(t, f.store, "UPDATE epic_tasks SET refs='changed' WHERE epic=$1", s.Change)
 	if err = appendRecord(); err == nil {
 		t.Fatal("stale input receipt")
 	}
@@ -322,7 +322,7 @@ func stageDelivery(t *testing.T) {
 	t.Helper()
 	ctx := t.Context()
 	f, auth, s, b := stageFixture(t)
-	proofExec(t, f.store, "UPDATE epics SET phase=?,candidate='',stored_base=id", phaseDone)
+	proofExec(t, f.store, "UPDATE epics SET phase=$1,candidate='',stored_base=id", phaseDone)
 	d, err := f.store.Delivery(ctx, &v1.DeliveryGetRequest{Change: s.Change})
 	if err != nil {
 		t.Fatal(err)
@@ -354,7 +354,7 @@ func stageDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proofExec(t, f.store, "UPDATE epics SET stored_base='replacement' WHERE id=?", s.Delivery[1].Change)
+	proofExec(t, f.store, "UPDATE epics SET stored_base='replacement' WHERE id=$1", s.Delivery[1].Change)
 	if _, err = f.store.InspectDelivery(ctx, auth, key.Activation); err == nil {
 		t.Fatal("stale delivered vector")
 	}
@@ -401,7 +401,7 @@ func stageRestart(t *testing.T) {
 func TestStageReservationAuthority(t *testing.T) {
 	ctx := t.Context()
 	f, auth, spec, binding := stageFixture(t)
-	proofExec(t, f.store, "INSERT INTO epic_task_contributes VALUES (?,1,1,'R7')", spec.Change)
+	proofExec(t, f.store, "INSERT INTO epic_task_contributes VALUES ($1,1,1,'R7')", spec.Change)
 	key, err := f.store.PrepareStage(ctx, auth, spec, binding)
 	if err != nil {
 		t.Fatal(err)
@@ -456,7 +456,7 @@ func TestStageReservationAuthority(t *testing.T) {
 	ordinary := auth
 	ordinary.Access.Stage = proof.StageKey{}
 	check(ordinary, 0)
-	proofExec(t, f.store, "UPDATE epic_tasks SET generation=generation+1 WHERE epic=?", spec.Change)
+	proofExec(t, f.store, "UPDATE epic_tasks SET generation=generation+1 WHERE epic=$1", spec.Change)
 	check(auth, 0)
 	if _, err = runs.ReserveOrJoin(ctx, event, set); err == nil {
 		t.Fatal("replayed stale stage reservation")
@@ -502,7 +502,7 @@ func TestTaskOnlyClaimAuthority(t *testing.T) {
 	if check() == nil {
 		t.Fatal("unlinked task claimed delivery")
 	}
-	proofExec(t, f.store, "INSERT INTO epic_task_contributes VALUES (?,1,1,'R7')", s.Change)
+	proofExec(t, f.store, "INSERT INTO epic_task_contributes VALUES ($1,1,1,'R7')", s.Change)
 	if err = check(); err != nil {
 		t.Fatal(err)
 	}
@@ -510,10 +510,10 @@ func TestTaskOnlyClaimAuthority(t *testing.T) {
 	if check() == nil {
 		t.Fatal("contributor omitted its link")
 	}
-	proofExec(t, f.store, "DELETE FROM epic_task_contributes WHERE epic=?", s.Change)
+	proofExec(t, f.store, "DELETE FROM epic_task_contributes WHERE epic=$1", s.Change)
 	item := runItem()
 	item.Conclusion = "substitution"
-	proofExec(t, f.store, "UPDATE epic_tasks SET evidence=? WHERE epic=?", traceJSON(t, item), s.Change)
+	proofExec(t, f.store, "UPDATE epic_tasks SET evidence=$1 WHERE epic=$2", traceJSON(t, item), s.Change)
 	if check() == nil {
 		t.Fatal("changed conclusion retained authority")
 	}
@@ -555,7 +555,7 @@ func TestFulfillmentStageAuthority(t *testing.T) {
 	ctx := t.Context()
 	f, auth, s, b := namedStageFixture(t, "fulfillment")
 	st := f.store
-	proofExec(t, st, "UPDATE epics SET phase=?,candidate='',stored_base=id", phaseDone)
+	proofExec(t, st, "UPDATE epics SET phase=$1,candidate='',stored_base=id", phaseDone)
 	read := func() *v1.DeliveryRecord { return getGraph(t, st, &v1.DeliveryGetRequest{Contract: graphContractID}) }
 	d := read()
 	s.Task, s.Slot, s.TaskVersion, s.Try = "", nil, 0, 0
@@ -622,11 +622,11 @@ func TestFulfillmentStageAuthority(t *testing.T) {
 		t.Fatalf("old judgment: %v", err)
 	}
 	t.Log("live measurement survived evidence growth, old judgment rejected")
-	proofExec(t, st, "UPDATE epic_tasks SET refs='changed' WHERE epic=?", s.Change)
+	proofExec(t, st, "UPDATE epic_tasks SET refs='changed' WHERE epic=$1", s.Change)
 	if _, err = st.InspectDelivery(ctx, auth, k.Activation); err == nil {
 		t.Fatal("live stage retained changed input")
 	}
-	proofExec(t, st, "UPDATE epic_tasks SET refs='' WHERE epic=?", s.Change)
+	proofExec(t, st, "UPDATE epic_tasks SET refs='' WHERE epic=$1", s.Change)
 	if _, err = st.InspectDelivery(ctx, auth, k.Activation); err != nil {
 		t.Fatal(err)
 	}
@@ -647,14 +647,14 @@ func TestCheckingRedRunAfterPriorLink(t *testing.T) {
 	f, auth, s, b := phaseStageFixture(t, baselineStage, evidence.PhaseRed, baselineDeclaration{})
 	st := f.store
 	proofExec(t, st,
-		"UPDATE epic_tasks SET stage='red',attempt=2,rerun=0,generation=0,base=?,revision='' WHERE epic=?",
+		"UPDATE epic_tasks SET stage='red',attempt=2,rerun=0,generation=0,base=$1,revision='' WHERE epic=$2",
 		s.ExecutionBase, s.Change)
-	proofExec(t, st, "INSERT INTO epic_task_contributes VALUES (?,1,1,'R9')", s.Change)
+	proofExec(t, st, "INSERT INTO epic_task_contributes VALUES ($1,1,1,'R9')", s.Change)
 	checking := runItem()
 	checking.Conclusion = "The store keeps runs after the change"
 	proofExec(t, st,
 		`INSERT INTO epic_task_versions(epic,task,version,source,reason,evidence,state,created)
- VALUES (?,1,2,'orchestrator','the evidence moved',?,'checking',?)`,
+ VALUES ($1,1,2,'orchestrator','the evidence moved',$2,'checking',$3)`,
 		s.Change, traceJSON(t, checking), epicCreated().Unix())
 
 	finish := func(t *testing.T, run EvidenceRun) {
@@ -677,7 +677,7 @@ func TestCheckingRedRunAfterPriorLink(t *testing.T) {
 		Source: evidence.SourceCaptured,
 	}
 	finish(t, prior)
-	proofExec(t, st, "UPDATE epic_tasks SET red_run=? WHERE epic=?", prior.ID, s.Change)
+	proofExec(t, st, "UPDATE epic_tasks SET red_run=$1 WHERE epic=$2", prior.ID, s.Change)
 
 	live := ChangeTask{
 		Seq: 1, Evidence: runItem(), Build: TaskBuild{Stage: evidence.PhaseRed},
@@ -711,7 +711,7 @@ func TestCheckingRedRunAfterPriorLink(t *testing.T) {
 		t.Fatal("checking red run before judgment:", err)
 	}
 	var linked string
-	if err := st.read.QueryRowContext(ctx, "SELECT red_run FROM epic_tasks WHERE epic=? AND seq=1", s.Change).
+	if err := st.read.QueryRowContext(ctx, "SELECT red_run FROM epic_tasks WHERE epic=$1 AND seq=1", s.Change).
 		Scan(&linked); err != nil {
 		t.Fatal(err)
 	}

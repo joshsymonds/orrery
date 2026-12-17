@@ -14,7 +14,7 @@ import (
 func storedConversationAck(t *testing.T, raw *sql.DB, device, conversation, transcript string) (seq, at int64) {
 	t.Helper()
 	err := raw.QueryRow(
-		`SELECT seq, at FROM conversation_acks WHERE device = ? AND conversation = ? AND transcript = ?`,
+		`SELECT seq, at FROM conversation_acks WHERE device = $1 AND conversation = $2 AND transcript = $3`,
 		device, conversation, transcript,
 	).Scan(&seq, &at)
 	if err != nil {

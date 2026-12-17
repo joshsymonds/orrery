@@ -10,7 +10,7 @@ import (
 func ownFile(ctx context.Context, t *testing.T, s *Store, path string) {
 	t.Helper()
 	if _, err := s.fixtureExec(ctx, `INSERT INTO epic_task_files (epic, task, position, path)
-		VALUES (?, 1, 0, ?)`, climbEpic, path); err != nil {
+		VALUES ($1, 1, 0, $2)`, climbEpic, path); err != nil {
 		t.Fatalf("own %s: %v", path, err)
 	}
 }
@@ -20,7 +20,7 @@ func refusedBy(ctx context.Context, t *testing.T, s *Store, path string) string 
 	t.Helper()
 	var decision string
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT decision FROM epic_task_refused WHERE epic = ? AND task = 1 AND path = ?`,
+		`SELECT decision FROM epic_task_refused WHERE epic = $1 AND task = 1 AND path = $2`,
 		climbEpic, path).Scan(&decision); err != nil {
 		t.Fatalf("read refusal of %s: %v", path, err)
 	}

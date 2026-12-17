@@ -219,12 +219,7 @@ const (
 	SynchronousFull   Synchronous = "FULL"
 )
 
-// BusyTimeout is how long a store write waits for SQLite's write lock while another connection holds it, before it
-// fails with SQLITE_BUSY. The other writer of orreryd's store is Litestream, which takes the write lock for its
-// checkpoints. Over a large store those holds outlast 200 ms often enough to fail writes, and Litestream recommends a
-// 5 s busy timeout for the processes that share its database. Writes run on the store's one writer in turn, so the
-// writes behind one wait out Litestream's hold whatever the timeout is: the timeout decides only whether the write at
-// the front fails. Reads run on the read pool, so a write queued on the writer does not hold them up.
+// BusyTimeout bounds PostgreSQL lock waits on the writer pools.
 const BusyTimeout = 5 * time.Second
 
 // Option changes how Open opens the store.
@@ -239,19 +234,8 @@ type openConfig struct {
 	slowCounted func(context.Context)
 	// observer is the CallObserver WithCallObserver sets, nil when none is set.
 	observer CallObserver
-	// connectGate and closeWaiting are the trackedConnector's gate and waiting. They are for tests and nil otherwise.
-	connectGate  func(context.Context)
-	closeWaiting func()
 	// callClock is the clock store calls are timed on. It is for tests, and time.Now otherwise.
 	callClock func() time.Time
-	// migrationsOnly makes an empty database through the migrations, one at a time, in place of freshSchema. It is for
-	// the test that checks freshSchema against the migrations, and false otherwise.
-	migrationsOnly bool
-}
-
-// withMigrationsOnly makes Open build an empty database through the migrations rather than from freshSchema.
-func withMigrationsOnly() Option {
-	return func(c *openConfig) { c.migrationsOnly = true }
 }
 
 // WithLogger sets the logger the store warns on for each call that takes longer than 100 ms, from the call until the
@@ -279,16 +263,14 @@ func withCallClock(now func() time.Time) Option {
 	return func(c *openConfig) { c.callClock = now }
 }
 
-// WithBusyTimeout sets how long a store statement waits for a lock another connection holds, in place of BusyTimeout.
-// It is for tests: 0 fails a write at once with SQLITE_BUSY while a test's second connection holds the write lock, so
-// the test waits out no timeout.
+// WithBusyTimeout bounds individual lock waits. Zero requests the shortest
+// PostgreSQL lock timeout, since the server interprets zero as unlimited.
 func WithBusyTimeout(d time.Duration) Option {
 	return func(c *openConfig) { c.busyTimeout = d }
 }
 
-// WithSynchronous sets the connection's synchronous mode in place of the store's default, FULL. It is for tests: OFF
-// skips the fsync each commit and checkpoint costs, which a test's throwaway store does not need. orreryd never
-// passes it, because restart and re-adoption rely on committed rows surviving an OS crash or power loss.
+// WithSynchronous preserves existing fixture options. Controller connections
+// always require a durable synchronous commit.
 func WithSynchronous(mode Synchronous) Option {
 	return func(c *openConfig) { c.synchronous = mode }
 }
@@ -314,7 +296,7 @@ func location(path string) (DatabaseLocation, error) {
 	return loc, nil
 }
 
-func (loc DatabaseLocation) open(ctx context.Context, read bool, size int) (*sql.DB, error) {
+func (loc DatabaseLocation) open(ctx context.Context, read bool, size int, timeout time.Duration) (*sql.DB, error) {
 	role := loc.Writer
 	if read {
 		role = loc.Reader
@@ -322,6 +304,8 @@ func (loc DatabaseLocation) open(ctx context.Context, read bool, size int) (*sql
 	config := postgres.Config{Socket: loc.Socket, Database: loc.Database, Role: role, Connections: size}
 	if read {
 		config.Wrap = observeReads
+	} else {
+		config.LockTimeout = max(timeout, time.Millisecond)
 	}
 	return config.OpenController(ctx, read)
 }
@@ -335,6 +319,11 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	}
 	if cfg.busyTimeout < 0 {
 		return nil, fmt.Errorf("open store: negative busy timeout %v", cfg.busyTimeout)
+	}
+	switch cfg.synchronous {
+	case "", SynchronousFull, SynchronousNormal, SynchronousOff:
+	default:
+		return nil, fmt.Errorf("unknown synchronous mode %q", cfg.synchronous)
 	}
 	loc, err := location(path)
 	if err != nil {
@@ -360,7 +349,7 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 		{&s.db, false, 1}, {&s.proofWriter, false, 1}, {&s.promptWriter, false, 1}, {&s.receiptWriter, false, 1},
 		{&s.read, true, readConns}, {&s.historyRead, true, 1}, {&s.recoveryRead, true, 1},
 	} {
-		db, err := loc.open(ctx, spec.read, spec.size)
+		db, err := loc.open(ctx, spec.read, spec.size, cfg.busyTimeout)
 		if err != nil {
 			return nil, errors.Join(err, s.Close())
 		}

@@ -20,7 +20,7 @@ func moveTells(texts ...string) []Tell {
 
 func moveTellsOf(ctx context.Context, t *testing.T, s *Store) []string {
 	t.Helper()
-	rows, err := s.db.QueryContext(ctx, `SELECT text FROM epic_tells WHERE epic = ? ORDER BY seq`, claimEpic)
+	rows, err := s.db.QueryContext(ctx, `SELECT text FROM epic_tells WHERE epic = $1 ORDER BY seq`, claimEpic)
 	if err != nil {
 		t.Fatalf("query tells of %s: %v", claimEpic, err)
 	}

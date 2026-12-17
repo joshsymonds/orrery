@@ -61,7 +61,7 @@ func TestNeedsFilesClimbStoresThePathsWithTheCause(t *testing.T) {
 		t.Errorf("NeedsFiles = %v, want %v in the order named", task.NeedsFiles, paths)
 	}
 	want := [][]any{{`["internal/other/second.go","internal/other/first.go"]`}}
-	got := rawRows(t, raw, `SELECT needs_files FROM epic_tasks WHERE epic = ? AND seq = 1`, buildEpic)
+	got := rawRows(t, raw, `SELECT needs_files FROM epic_tasks WHERE epic = $1 AND seq = 1`, buildEpic)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("stored needs_files = %v, want %v", got, want)
 	}
@@ -83,7 +83,7 @@ func TestNeedsFilesClimbWithNoPathsStoresAnEmptyArray(t *testing.T) {
 		t.Errorf("NeedsFiles = %v, want none", task.NeedsFiles)
 	}
 	want := [][]any{{"[]"}}
-	got := rawRows(t, raw, `SELECT needs_files FROM epic_tasks WHERE epic = ? AND seq = 1`, buildEpic)
+	got := rawRows(t, raw, `SELECT needs_files FROM epic_tasks WHERE epic = $1 AND seq = 1`, buildEpic)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("stored needs_files = %v, want %v", got, want)
 	}

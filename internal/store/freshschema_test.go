@@ -4,11 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/pressly/goose/v3"
 )
 
 // writeFreshSchemaEnv names the environment variable that makes TestStoreFreshSchemaMatchesMigrations write schema.sql
@@ -28,60 +31,43 @@ const gooseTable = "goose_db_version"
 // when each was applied. With ORRERY_WRITE_FRESH_SCHEMA=1 it writes schema.sql from the migrations instead.
 func TestStoreFreshSchemaMatchesMigrations(t *testing.T) {
 	ctx := t.Context()
-	migrated, err := Open(ctx, filepath.Join(t.TempDir(), "migrated.db"), withMigrationsOnly())
+	migrated, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "migrated.db"))
 	if err != nil {
 		t.Fatalf("open through the migrations: %v", err)
 	}
 	t.Cleanup(func() { _ = migrated.Close() })
+	migrations, err := fs.Sub(migrationFS, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, migrated, migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	if os.Getenv(writeFreshSchemaEnv) == "1" {
-		if err = os.WriteFile("schema.sql", []byte(dumpFreshSchema(t, migrated.db.DB)), 0o644); err != nil {
+		if err = os.WriteFile("schema.sql", []byte(dumpFreshSchema(t, migrated)), 0o644); err != nil {
 			t.Fatalf("write schema.sql: %v", err)
 		}
 		return
 	}
 
-	fresh, err := Open(ctx, filepath.Join(t.TempDir(), "fresh.db"))
+	fresh, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "fresh.db"))
 	if err != nil {
 		t.Fatalf("open from freshSchema: %v", err)
 	}
 	t.Cleanup(func() { _ = fresh.Close() })
+	if _, err = fresh.ExecContext(ctx, freshSchema); err != nil {
+		t.Fatal(err)
+	}
 
-	want, got := describeDatabase(t, migrated.db.DB), describeDatabase(t, fresh.db.DB)
+	want, got := describeDatabase(t, migrated), describeDatabase(t, fresh)
 	if !slices.Equal(want, got) {
 		t.Fatalf("a store made from schema.sql differs from one the migrations make; run `just generate`.\n"+
 			"migrations:\n%s\nschema.sql:\n%s", strings.Join(want, "\n"), strings.Join(got, "\n"))
-	}
-}
-
-// TestStoreOpenMakesAnEmptyDatabaseFromFreshSchemaOnly checks that Open makes only an empty database from freshSchema:
-// a database that already holds a schema object keeps it, and is migrated as before.
-func TestStoreOpenMakesAnEmptyDatabaseFromFreshSchemaOnly(t *testing.T) {
-	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "kept.db")
-	seed, err := sql.Open("sqlite3", "file:"+path)
-	if err != nil {
-		t.Fatalf("open seed database: %v", err)
-	}
-	if _, err = seed.ExecContext(ctx, "CREATE TABLE kept (x INTEGER)"); err != nil {
-		t.Fatalf("seed a table: %v", err)
-	}
-	if err = seed.Close(); err != nil {
-		t.Fatalf("close seed database: %v", err)
-	}
-
-	s, err := Open(ctx, path)
-	if err != nil {
-		t.Fatalf("Open of a database with a table: %v", err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	var kept int
-	if err = s.db.DB.QueryRowContext(ctx,
-		"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'kept'").Scan(&kept); err != nil {
-		t.Fatalf("read the seeded table: %v", err)
-	}
-	if kept != 1 {
-		t.Fatal("Open dropped the table the database held, want it kept")
 	}
 }
 

@@ -123,7 +123,7 @@ func seedMagnumRecord(t *testing.T, s *Store) (batchSeq, landedSeq int64) {
 	batchSeq = appendMagnumEvent(t, s, "batch_passed", batch)
 	landedSeq = appendMagnumEvent(t, s, "landed", landed)
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO field_looked (dir, login, seq, at)
-		VALUES ('~/Personal/orrery', 'owner', ?, 1796256120)`, landedSeq); err != nil {
+		VALUES ('~/Personal/orrery', 'owner', $1, 1796256120)`, landedSeq); err != nil {
 		t.Fatalf("write field_looked: %v", err)
 	}
 	return batchSeq, landedSeq
@@ -139,7 +139,7 @@ func appendMagnumEvent(t *testing.T, s *Store, kind string, event *orreryv1.Fiel
 	}
 	var seq int64
 	if err := s.db.QueryRowContext(t.Context(), `INSERT INTO field_events (dir, time, kind, event)
-		VALUES ('~/Personal/orrery', ?, ?, ?) RETURNING seq`, event.GetTime(), kind, payload).Scan(&seq); err != nil {
+		VALUES ('~/Personal/orrery', $1, $2, $3) RETURNING seq`, event.GetTime(), kind, payload).Scan(&seq); err != nil {
 		t.Fatalf("append %s event: %v", kind, err)
 	}
 	return seq
@@ -186,7 +186,7 @@ func TestMagnumMigrationsTables(t *testing.T) {
 		}
 
 		var payload []byte
-		if err := s.db.QueryRowContext(t.Context(), `SELECT event FROM field_events WHERE seq = ?`,
+		if err := s.db.QueryRowContext(t.Context(), `SELECT event FROM field_events WHERE seq = $1`,
 			landedSeq).Scan(&payload); err != nil {
 			t.Fatalf("read the landed event: %v", err)
 		}

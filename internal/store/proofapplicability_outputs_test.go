@@ -54,7 +54,7 @@ func manyOutputs(t *testing.T, f traceFixture, suffix string, consumer *proofCon
 	if err != nil {
 		t.Fatal(err)
 	}
-	proofExec(t, f.store, `UPDATE epic_tasks SET evidence=?,additional_evidence=? WHERE epic=?`,
+	proofExec(t, f.store, `UPDATE epic_tasks SET evidence=$1,additional_evidence=$2 WHERE epic=$3`,
 		spec, traceJSON(t, []evidence.Item{run.Spec}), f.scope.Change)
 	if err := f.store.AddEvidenceRun(t.Context(), run); err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func manyOutputs(t *testing.T, f traceFixture, suffix string, consumer *proofCon
 	); err != nil {
 		t.Fatal(err)
 	}
-	proofExec(t, f.store, `UPDATE epic_tasks SET green_run=? WHERE epic=?`, id, f.scope.Change)
+	proofExec(t, f.store, `UPDATE epic_tasks SET green_run=$1 WHERE epic=$2`, id, f.scope.Change)
 	attempt := f.node("try" + suffix)
 	attempt.Payload = &v1.ProofRecord_Attempt_{
 		Attempt: &v1.ProofRecord_Attempt{
@@ -120,7 +120,7 @@ func manyOutputFixture(t *testing.T, n int) (traceFixture, proof.Append) {
 	proofExec(
 		t,
 		f.store,
-		"UPDATE epic_tasks SET attempt=2,revision=?,green_run='' WHERE epic=?",
+		"UPDATE epic_tasks SET attempt=2,revision=$1,green_run='' WHERE epic=$2",
 		r.scope.Candidate,
 		f.scope.Change,
 	)
