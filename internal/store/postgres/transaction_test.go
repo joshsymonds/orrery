@@ -213,3 +213,65 @@ func TestConnectionBoundary(t *testing.T) {
 		}
 	}
 }
+
+// The crash boundary matters even with synchronous commit. An uncommitted
+// transaction and one whose reply was lost must produce opposite results.
+func TestCommitReceiptsAcrossCrash(t *testing.T) {
+	ctx := t.Context()
+	root := cluster(t, "")
+	cfg := Config{Socket: root, Database: "postgres", Role: "fixture", Connections: 1}
+	pool, err := cfg.OpenPool(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err = Initialize(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	writer := Writer{Pool: pool, Receipts: &Receipts{}}
+	var kept, aborted string
+	for range 3 {
+		if _, err = writer.Write(ctx, nil, func(*sql.Tx) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var n int
+	if err = pool.QueryRowContext(ctx, "SELECT count(*), min(token) FROM orrery_internal.commit_tokens").
+		Scan(&n, &kept); err != nil ||
+		n != 1 {
+		t.Fatalf("expected one latest receipt, got %d: %v", n, err)
+	}
+	tx, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err = tx.QueryRowContext(ctx, "INSERT INTO orrery_internal.commit_tokens DEFAULT VALUES RETURNING token").
+		Scan(&aborted); err != nil {
+		t.Fatal(err)
+	}
+	restart := exec.CommandContext(
+		ctx,
+		"pg_ctl",
+		"-D",
+		filepath.Join(root, "data"),
+		"-w",
+		"-m",
+		"immediate",
+		"-l",
+		filepath.Join(root, "log"),
+		"restart",
+	)
+	restart.Env = slices.DeleteFunc(os.Environ(), func(s string) bool { return strings.HasPrefix(s, "PG") })
+	if out, restartErr := restart.CombinedOutput(); restartErr != nil {
+		t.Fatalf("restart: %v %s", restartErr, out)
+	}
+	_ = tx.Rollback()
+	lost := errors.New("lost commit reply")
+	if err = writer.resolve(ctx, kept, lost); err != nil {
+		t.Fatalf("committed receipt: %v", err)
+	}
+	if err = writer.resolve(ctx, aborted, lost); !errors.Is(err, lost) {
+		t.Fatalf("uncommitted receipt: %v", err)
+	}
+}
