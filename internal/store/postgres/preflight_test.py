@@ -24,6 +24,16 @@ class PreflightTest(unittest.TestCase):
         self.source.executescript(statement)
         self.source.commit()
 
+    def test_counts_json_nuls_without_counting_literal_escapes(self):
+        self.change(r"""
+            INSERT INTO events(session_id,kind,at,payload) VALUES
+              ('s','engine_block',1,'{"content":"a\u0000b"}'),
+              ('s','engine_block',2,'{"content":"a\\u0000b"}'),
+              ('s','engine_block',3,'{"content":"a\\\u0000b"}');
+        """)
+        report = inspect_source(self.db)
+        self.assertEqual(report["tables"]["events"]["escaped_nuls"], 2)
+
     def test_wal_snapshot_and_deleted_cursor(self):
         self.change("""
             INSERT INTO events (seq,session_id,kind,at,payload)

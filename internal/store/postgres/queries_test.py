@@ -52,6 +52,28 @@ class QueriesTest(Cluster):
                 pg.execute("PREPARE check_query AS " + query)
                 pg.execute("DEALLOCATE check_query")
 
+    def test_unknown_completion_is_not_latest(self):
+        pg = self.connect()
+        with pg.transaction(force_rollback=True):
+            pg.execute("SELECT orrery_internal.begin_write()")
+            pg.execute("""
+                INSERT INTO process_runs (kind,repository,machine,ended)
+                VALUES ('command','project','a',1000),('command','project','b',NULL),
+                       ('command','project','c',2000)""")
+            row = pg.execute(self.queries["LatestCommandMachine"], ("project", "[]")).fetchone()
+            self.assertEqual(row[0], "c")
+
+    def test_nul_in_tool_output(self):
+        pg = self.connect()
+        payload = r'{"kind":"tool_call","content":"a\u0000b","toolUseId":"literal\\u0000"}'
+        with pg.transaction(force_rollback=True):
+            pg.execute("SELECT orrery_internal.begin_write()")
+            pg.execute(self.queries["InsertEvent"], ("tool", "engine_block", 1, payload))
+            self.assertEqual(pg.execute(self.queries["HasStepWork"], ("tool",)).fetchone(), (1,))
+            calls = pg.execute(self.queries["ListTurnCallBlocks"], ("tool",)).fetchall()
+            self.assertEqual(calls, [(r"literal\u0000", 1)])
+            self.assertEqual(pg.execute("SELECT payload FROM events WHERE session_id='tool'").fetchone(), (payload,))
+
     def test_receipt_prompt_and_recovery(self):
         proof, client = self.connect(), self.connect()
 
