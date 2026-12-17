@@ -15,8 +15,9 @@ import (
 // retained observation. Registrations and requests live in the stage ledger.
 // A restarted driver repeats the authorized lookup before making an offer.
 type checkSubscriptions struct {
-	mu     sync.Mutex
-	active map[string]*checkFlight
+	mu         sync.Mutex
+	active     map[string]*checkFlight
+	recovering map[proof.Fence]map[string]struct{}
 }
 
 type checkFlight struct {
@@ -138,7 +139,7 @@ func (d ProofStageDriver) driveInventory(ctx context.Context, auth proof.RunAuth
 		for i := range in.Members {
 			ids[i] = in.subscription(auth, spec, i)
 		}
-		out, err := d.driveBatch(ctx, auth, key, in, rows, ids)
+		out, err := d.driveBatch(ctx, auth, key, in, rows, ids, spec.Change)
 		if err != nil {
 			return err
 		}
@@ -158,13 +159,18 @@ func (d ProofStageDriver) driveBatch(
 	in StageInventory,
 	rows []proof.StageProgress,
 	ids []string,
+	change string,
 ) ([]StageOutcome, error) {
 	release := d.Runs.subscriptions.enter(ids, in, key)
 	defer release()
 	if err := d.populatePriors(ctx, auth, in, rows); err != nil {
 		return nil, fmt.Errorf("stage priors: %w", err)
 	}
-	return d.Drive(ctx, auth, key, in)
+	out, err := d.Drive(ctx, auth, key, in)
+	if err == nil && d.Runs.WakeChecks != nil {
+		err = d.watchRecovery(ctx, auth, in, rows, out, change)
+	}
+	return out, err
 }
 
 // Release owned recipes before waiting. On wake, re-enter the election
@@ -197,4 +203,77 @@ func subscribes(auth proof.RunAuthority) bool {
 func plainActivation(spec proof.ActivationSpec) bool {
 	return spec.Task == "" && spec.Requirement == "" && spec.Design != "" && spec.Snapshot == "" &&
 		len(spec.Overlay)+len(spec.Delivery) == 0
+}
+
+// Register only a receiver that chose to wait on a recovered reservation.
+// Recheck the authorized snapshot after subscribing. A producer that ended
+// during selection cannot be missed, even when the flow is still driving
+// this receiver. No coordinator mutex is held across a store read.
+func (d ProofStageDriver) watchRecovery(ctx context.Context, auth proof.RunAuthority, in StageInventory,
+	rows []proof.StageProgress, out []StageOutcome, change string) error {
+	var waiting []StageMember
+	for i, result := range out {
+		m := in.Members[i]
+		if result.waiting && m.ready == nil && m.producer.Run.WorkID != "" {
+			waiting = append(waiting, m)
+		}
+	}
+	if len(waiting) == 0 {
+		return nil
+	}
+	in.Members = slices.Clone(waiting)
+	s := &d.Runs.subscriptions
+	for i, m := range waiting {
+		s.watch(m.producer.Run, change)
+		in.Members[i].producer = proof.CheckProducer{}
+	}
+	err := d.populatePriors(ctx, auth, in, rows)
+	for i, m := range waiting {
+		old := m.producer.Run
+		if err != nil || in.Members[i].producer.Run != old {
+			if s.remove(old, change) && err == nil {
+				d.Runs.WakeChecks([]string{change})
+			}
+		}
+	}
+	return err
+}
+
+func (s *checkSubscriptions) watch(f proof.Fence, change string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.recovering == nil {
+		s.recovering = make(map[proof.Fence]map[string]struct{})
+	}
+	if s.recovering[f] == nil {
+		s.recovering[f] = make(map[string]struct{})
+	}
+	s.recovering[f][change] = struct{}{}
+}
+
+func (s *checkSubscriptions) remove(f proof.Fence, change string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	receivers := s.recovering[f]
+	_, present := receivers[change]
+	delete(receivers, change)
+	if len(receivers) == 0 {
+		delete(s.recovering, f)
+	}
+	return present
+}
+
+func (h *ProofCoordinator) finishCheck(f proof.Fence) {
+	s := &h.subscriptions
+	s.mu.Lock()
+	receivers := s.recovering[f]
+	delete(s.recovering, f)
+	s.mu.Unlock()
+	if len(receivers) > 0 {
+		ids := make([]string, 0, len(receivers))
+		for id := range receivers {
+			ids = append(ids, id)
+		}
+		h.WakeChecks(ids)
+	}
 }

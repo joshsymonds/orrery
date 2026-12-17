@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -280,6 +281,50 @@ func (p interruptedPeer) Observe(
 	return nil, context.Canceled
 }
 
+// On restart the receiver can return to the flow before the producer is
+// resumed. Only an actual daemon wake may schedule the next pass.
+func TestPeerFlowWake(t *testing.T) {
+	peers := compositionPeers(t, 2, store.TakeMainKind)
+	a, b := peers[0], peers[1]
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	a.runs.Services.Executor = interruptedPeer{a.placement, cancel}
+	if err := runPeer(ctx, a); !errors.Is(err, context.Canceled) {
+		t.Fatalf("lost observation: %v", err)
+	}
+	h := a.p.host
+	runs := h.proofRuns
+	runs.Services.Executor = a.placement
+	runs.Services.Model = a.runs.Services.Model
+	runs.Services.Resolver = a.placement
+	runs.Services.Application = a.runs.Services.Application
+	b.driver.Runs = runs
+	var advanced bool
+	h.flowWake.set(func(ids []string) {
+		if !slices.Contains(ids, b.spec.Change) {
+			return
+		}
+		if err := runPeer(t.Context(), b); err != nil {
+			t.Errorf("resumed peer: %v", err)
+			return
+		}
+		advanced = true
+	})
+	if err := runPeer(t.Context(), b); !errors.Is(err, proof.ErrCheckRunning) {
+		t.Fatalf("receiver did not wait: %v", err)
+	}
+	if advanced {
+		t.Fatal("receiver ran before producer")
+	}
+	if err := runs.Resume(t.Context(), a.a); err != nil {
+		t.Fatal(err)
+	}
+	if !advanced {
+		t.Fatal("recovered proof never woke the waiting Change")
+	}
+	verifyPeerResults(t, peers, 1)
+}
+
 func TestPeerRecovery(t *testing.T) {
 	peers := compositionPeers(t, 2, store.TakeMainKind)
 	a, b := peers[0], peers[1]
@@ -370,6 +415,8 @@ func TestBookProject(t *testing.T) {
 type admissionBarrier struct {
 	*groupPlacement
 	queued, release chan struct{}
+	entries         atomic.Int64
+	reviewed, early atomic.Bool
 }
 
 func (p *admissionBarrier) Launch(
@@ -377,6 +424,9 @@ func (p *admissionBarrier) Launch(
 	auth proof.RunAuthority,
 	w proof.RunWork,
 ) (*v1.ProofRecord_Attempt, error) {
+	if p.entries.Add(1) > 1 && !p.reviewed.Load() {
+		p.early.Store(true)
+	}
 	select {
 	case p.queued <- struct{}{}:
 	default:
@@ -392,7 +442,7 @@ func (p *admissionBarrier) Launch(
 func TestWaitingPeerFailure(t *testing.T) {
 	peers := compositionPeers(t, 4, store.TakeMainKind)
 	a := peers[0]
-	p := &admissionBarrier{a.placement, make(chan struct{}, 1), make(chan struct{})}
+	p := &admissionBarrier{groupPlacement: a.placement, queued: make(chan struct{}, 1), release: make(chan struct{})}
 	a.runs.Services.Executor = p
 	model := a.runs.Services.Model
 	waiting := make(chan string, 20)
@@ -403,6 +453,7 @@ func TestWaitingPeerFailure(t *testing.T) {
 		}
 		if j.Request.Scope.Change == a.spec.Change && r.GetDecision().GetReview() != nil {
 			r.GetDecision().GetReview().Assertion.Outcome = v1.ProofRecord_OUTCOME_FAILED
+			p.reviewed.Store(true)
 		}
 		return r, err
 	})
@@ -442,7 +493,7 @@ func TestWaitingPeerFailure(t *testing.T) {
 			t.Fatalf("early receiver: %v", err)
 		}
 	}
-	if p.launches.Load() != 0 {
+	if p.entries.Load() != 1 || p.launches.Load() != 0 {
 		t.Fatal("duplicate admission before producer")
 	}
 	close(p.release)
@@ -450,6 +501,9 @@ func TestWaitingPeerFailure(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
+	}
+	if p.early.Load() || p.entries.Load() != 2 {
+		t.Fatalf("unexpected placement entries: %d early=%t", p.entries.Load(), p.early.Load())
 	}
 	verifyPeerResults(t, []*groupStage{a, peers[2], peers[3]}, 2)
 }

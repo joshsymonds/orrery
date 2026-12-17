@@ -53,13 +53,15 @@ type ProofRunLedger interface {
 // their own drivers. A join never inherits the joining caller's cancellation.
 type ProofCoordinator struct {
 	subscriptions checkSubscriptions
-	Services      ProofRunServices
-	Ledger        ProofRunLedger
-	Logger        *slog.Logger
-	writes        sync.Mutex
-	writing       map[string]chan struct{}
-	drivers       sync.Mutex
-	active        map[proof.Fence]*proofDrive
+	// WakeChecks schedules the waiting Changes on the existing flow runner.
+	WakeChecks func([]string)
+	Services   ProofRunServices
+	Ledger     ProofRunLedger
+	Logger     *slog.Logger
+	writes     sync.Mutex
+	writing    map[string]chan struct{}
+	drivers    sync.Mutex
+	active     map[proof.Fence]*proofDrive
 }
 
 var _ proof.Coordinator = (*ProofCoordinator)(nil)
@@ -292,6 +294,7 @@ func (h *ProofCoordinator) drive(ctx context.Context, auth proof.RunAuthority, f
 		current.err = driveErr
 		close(current.done)
 		h.drivers.Unlock()
+		h.finishCheck(fence)
 	}()
 	driver := runDriver{host: h, auth: auth, work: proof.RunWork{Fence: fence}}
 	if err := driver.refresh(ctx); err != nil {

@@ -68,6 +68,7 @@ func (h *ProofCoordinator) Detach(
 		if err = h.Services.Ownership.DetachConsumer(ctx, event, consumer); err != nil {
 			return fmt.Errorf("detach receiver: %w", err)
 		}
+		h.finishCheck(fence)
 		if len(driver.work.Owners) == 1 {
 			h.drivers.Lock()
 			if running := h.active[fence]; running != nil {

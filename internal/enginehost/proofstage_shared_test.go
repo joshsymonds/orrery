@@ -307,3 +307,51 @@ func TestUnmeasuredSiblingNeverJoinsACleanExecution(t *testing.T) {
 	}
 	assertSingletons(t, rec.sets)
 }
+
+func TestWaitingPeerUncertainty(t *testing.T) {
+	p := newProofReplay()
+	m := cleanSharedMember("receiver", "sample", p, sharedManifest("digest"), false)
+	m.producer.Stage = "other"
+	o := offers{in: StageInventory{Members: []StageMember{m}}, out: make([]StageOutcome, 1), errs: make([]error, 1)}
+	o.d.choose(t.Context(), nil, o.in.Floor, m, nil, proof.ErrUnavailable, &o.out[0], false, false)
+	o.queue(0)
+	if o.out[0].waiting || len(o.batch) != 1 || len(o.out[0].Choice.Uncertainties) == 0 ||
+		!o.in.authority(o.auth, o.key, m, o.out[0].Choice).Independent {
+		t.Fatal("missing verifier answer must retain the uncertainty and request a separate admission")
+	}
+}
+
+type peerCompletedDuringSelection struct{ ProofRunLedger }
+
+func (peerCompletedDuringSelection) StagePriors(
+	context.Context,
+	proof.RunAuthority,
+	map[string]proof.ResolvedInputs,
+	[]proof.StageProgress,
+	map[string]proof.CheckProducer,
+) (map[string][]proof.RecordedObservation, error) {
+	return map[string][]proof.RecordedObservation{}, nil
+}
+
+func TestPeerSettlementDuringSelection(t *testing.T) {
+	p := newProofReplay()
+	m := cleanSharedMember("receiver", "sample", p, sharedManifest("digest"), false)
+	m.watchable = true
+	m.producer = proof.CheckProducer{Stage: "other", Run: p.work.Fence}
+	in := StageInventory{
+		Members: []StageMember{m},
+		Binding: proof.StageBinding{Checks: []proof.BoundCheck{{Phase: "green"}}},
+	}
+	p.host.Ledger = peerCompletedDuringSelection{p}
+	var woke []string
+	p.host.WakeChecks = func(ids []string) { woke = append(woke, ids...) }
+	d := ProofStageDriver{Runs: p.host}
+	p.host.finishCheck(p.work.Fence)
+	if err := d.watchRecovery(t.Context(), p.auth, in, nil, []StageOutcome{{waiting: true}}, "receiver"); err != nil {
+		t.Fatal(err)
+	}
+	p.host.finishCheck(p.work.Fence)
+	if !slices.Equal(woke, []string{"receiver"}) || len(p.host.subscriptions.recovering) != 0 {
+		t.Fatalf("lost or repeated completion: %v", woke)
+	}
+}
