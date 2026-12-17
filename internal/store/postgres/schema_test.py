@@ -77,10 +77,10 @@ class BaselineTest(Cluster):
         plan = "\n".join(self.sql("""
             BEGIN;
             INSERT INTO host_inbox (id,host,kind,work,queued,follow)
-            SELECT n,'h' || n % 10, n % 3, '',n,'f' || n FROM generate_series(1,30000) AS n;
+            SELECT 1000000 + n,'h' || n % 10, n % 3, '',n,'f' || n FROM generate_series(1,30000) AS n;
             ANALYZE host_inbox;
             EXPLAIN SELECT * FROM host_inbox
-                WHERE host='h1' AND kind=1 AND id BETWEEN 10000 AND 11000 ORDER BY id;
+                WHERE host='h1' AND kind=1 AND id BETWEEN 1010000 AND 1011000 ORDER BY id;
             EXPLAIN SELECT * FROM host_inbox
                 WHERE host='h1' AND follow IN ('f10001','f10021') ORDER BY id;
             ROLLBACK;"""))
