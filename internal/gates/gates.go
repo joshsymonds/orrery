@@ -57,7 +57,7 @@ type Requirement struct {
 // declares it starts with, zero in each amount it does not declare; an agent gate declares none.
 type Gate struct {
 	// PlanBaseline authorizes one measured cost run at this project revision across compatible Plan members.
-	PlanBaseline bool `json:",omitempty"`
+	PlanBaseline bool `json:"planBaseline,omitempty"`
 	Name         string
 	Argv         []string
 	Limit        time.Duration
@@ -141,11 +141,15 @@ type gateDocument struct {
 }
 
 // definedKeys lists the keys a [gates.NAME] table may hold.
-func definedKeys() []string {
-	return []string{
+func definedKeys(project bool) []string {
+	keys := []string{
 		"argv", keyAgent, "limit", keyNeeds, keyMust, keyMustNot, keyAlways, keyNote,
 		keyCores, keyMemory, keyGPU, keyVRAM,
 	}
+	if project {
+		keys = append(keys, "plan_baseline")
+	}
+	return keys
 }
 
 // ParseFile reads an epic gates file. path names the file in errors; data is its contents. The [gates] table must
@@ -206,10 +210,7 @@ func checkFile(md toml.MetaData, project bool) error {
 // internal/pools, internal/reviewers, internal/enginehost, internal/testreport and ParseBlueprints read them; a gates
 // file refuses them. The kinds and keys under blueprints are checked by checkBlueprintKeys.
 func checkKeys(md toml.MetaData, project bool) error {
-	keys := definedKeys()
-	if project {
-		keys = append(keys, "plan_baseline")
-	}
+	keys := definedKeys(project)
 	for _, key := range md.Keys() {
 		switch {
 		case len(key) == 1 && key[0] == sectionGates:
