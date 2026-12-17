@@ -100,9 +100,33 @@ PostgreSQL. With the first revision implementation under higher host load
 avoids the full revision query for writes with no changes or only session
 changes. Do not attribute all of the differences across runs to that change.
 
+## Checks after the second code review
+
+With a long read snapshot, the temporary marker used to check for unfinished
+writes grew from 16 to 32 to 48 KiB over three batches of 512 writes on one
+connection (c5128). Truncating it at commit bounded its size while preserving
+the deferred guard. The Go pool also refused a server with fsync off. The
+controller and ledger usage reports passed the race tests with separate
+snapshots (c5127). Verification now checks PostgreSQL schema definitions
+as well as the row counts, digests and stream heads.
+
+Run c5133 passed 34 fixture tests, the Go transaction tests under the race
+detector, and lint for the CLI and PostgreSQL packages. In the same run,
+200 synchronized writes per operation gave these durations in milliseconds.
+
+| Store | Operation | Median | p95 | p99 | Max |
+| --- | --- | ---: | ---: | ---: | ---: |
+| SQLite | Receipt | 1.468 | 1.692 | 3.053 | 21.668 |
+| PostgreSQL | Receipt | 1.724 | 2.068 | 2.708 | 4.948 |
+| SQLite | Receipt and event | 1.909 | 2.248 | 3.501 | 22.248 |
+| PostgreSQL | Receipt and event | 2.854 | 3.374 | 4.021 | 7.416 |
+
 ## Verification boundary
 
-The version 256 PostgreSQL fixture suite passed 29 tests in c5090. The
-initial Go driver tests passed in c5082. These runs cover the isolated
-trial. The complete controller workload, production snapshot, backup
-restore and supervised deployment are separate evidence.
+The scratch sqlc generation retained all 1,025 queries. PostgreSQL prepared
+all of them, and replacing the bindings in a temporary Go overlay compiled
+the store tests (c5131). The fixture runs generated statements for a receipt,
+prompt, queued state, replay and answer during a held proof. Preparation
+alone cannot establish behavior for the other statements. The running store
+still uses SQLite. The complete controller workload, production snapshot,
+backup restore and supervised deployment remain separate checks.
