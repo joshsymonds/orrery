@@ -8,7 +8,7 @@ import unittest
 import psycopg
 
 from cluster import Cluster, HERE
-from migrate import import_snapshot, verify, Refused
+from migrate import import_snapshot, verify, verify_contents, Refused
 from preflight import inspect_source
 
 
@@ -64,6 +64,22 @@ class ImportTest(Cluster):
             self.pg.execute("SELECT orrery_internal.finish_write()")
         with self.assertRaisesRegex(Refused, "client_messages"):
             verify(self.pg)
+
+    def test_verify_detects_target_drift(self):
+        report = import_snapshot(self.path, self.pg)
+        for ddl in (
+            "ALTER TABLE client_messages DISABLE TRIGGER guard_store_write",
+            "DROP TRIGGER capture_session ON events",
+            "DROP INDEX host_inbox_follow",
+            "ALTER TABLE events ALTER COLUMN seq DROP DEFAULT",
+            "ALTER TABLE events DROP CONSTRAINT events_pkey",
+            "ALTER FUNCTION orrery_internal.finish_write() RENAME TO missing",
+        ):
+            with self.subTest(ddl=ddl), self.pg.transaction(force_rollback=True):
+                self.pg.execute(ddl)
+                with self.assertRaisesRegex(Refused, "target schema"):
+                    verify_contents(self.pg, self.source, report)
+        self.assertEqual(report, verify(self.pg))
 
     def test_atomic_failure(self):
         self.db.executescript("UPDATE sessions SET question = char(0)")
