@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // waitStallCheck is how far the fake clock moves on each pass of the wait tests, so each pass is a check of the wait
@@ -155,6 +156,15 @@ func passWhileWaiting(t *testing.T, rig stallRig, clock *fakeClock, n int) {
 	for range n {
 		clock.advance(waitStallCheck)
 		rig.runner.Pass(ctx)
+		// Finish the asynchronous reading before simulating the next pass.
+		// Its first sight changes the epic revision. A concurrent write would
+		// correctly defer the stall judgment that the post-wait pass tests.
+		locks := &rig.runner.refLocks
+		waittest.Until(t, t.Context().Done(), "wait condition reads to finish", func() bool {
+			locks.mu.Lock()
+			defer locks.mu.Unlock()
+			return len(locks.reads) == 0
+		})
 		if latest, found, err := rig.store.LatestStall(ctx, runEpic); err != nil || found {
 			t.Fatalf("LatestStall = %+v, %t, %v; want no stall while the epic waits", latest, found, err)
 		}
