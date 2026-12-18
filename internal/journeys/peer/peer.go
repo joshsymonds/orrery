@@ -38,6 +38,9 @@ type Request struct {
 	Session string   `json:"session"`
 	Args    []string `json:"args"`
 	Policy  *Policy  `json:"policy,omitempty"`
+	// BaseURL is the ANTHROPIC_BASE_URL a Claude launch resolved, "" for none. It stays in the peer's process: no
+	// encoding of a Request carries it.
+	BaseURL string `json:"-"`
 }
 
 // Reply is the backend's answer to a turn: the text the model answers with or, when Fail is set, the error text the
@@ -52,10 +55,10 @@ type Reply struct {
 	Calls      []ToolCall      `json:"calls,omitempty"`
 }
 
-// Main runs the peer for harness, "claude" or "codex", as that executable launched with this process's arguments. It
-// reads the harness protocol from in, writes it to out and asks turn to answer each prompt. It returns nil once in
-// ends, and an error when harness is unknown, a frame cannot be read or written, turn fails or ctx ends. No error it
-// returns quotes a prompt.
+// Main runs the peer for harness, "claude" or "codex", as that executable launched with this process's arguments and
+// environment. It reads the harness protocol from in, writes it to out and asks turn to answer each prompt. It returns
+// nil once in ends, and an error when harness is unknown, a frame cannot be read or written, turn fails or ctx ends. No
+// error it returns quotes a prompt.
 func Main(
 	ctx context.Context,
 	harness string,
@@ -63,7 +66,7 @@ func Main(
 	out io.Writer,
 	turn func(context.Context, Request) (Reply, error),
 ) error {
-	return run(ctx, harness, os.Args[1:], in, out, turn)
+	return run(ctx, harness, os.Args[1:], os.Getenv, in, out, turn)
 }
 
 // handler serves one input line of a harness protocol.
@@ -71,12 +74,14 @@ type handler interface {
 	handle(ctx context.Context, line []byte) error
 }
 
-// run is Main with the launch arguments args. It serves in line by line until in ends. ctx is checked between lines
-// and bounds each turn; a holder ends a peer that waits for input by closing its stdin.
+// run is Main with the launch arguments args and the process environment getenv reads. It serves in line by line until
+// in ends. ctx is checked between lines and bounds each turn; a holder ends a peer that waits for input by closing its
+// stdin.
 func run(
 	ctx context.Context,
 	harness string,
 	args []string,
+	getenv func(string) string,
 	in io.Reader,
 	out io.Writer,
 	turn func(context.Context, Request) (Reply, error),
@@ -84,7 +89,7 @@ func run(
 	var serve handler
 	switch harness {
 	case claudeHarness:
-		launch, err := newClaude(args, out, turn)
+		launch, err := newClaude(args, getenv, out, turn)
 		if err != nil {
 			return err
 		}

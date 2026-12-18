@@ -15,10 +15,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Start and Send run inside the world's private loopback: Start(ctx) is start(ctx, os.Getenv, gateway.DefaultListen)
-// and Send dials the gateway that Start serves there. These tests drive the unexported forms with a private state
-// directory and an ephemeral loopback port, so they never open a real user's store or ledger, and never reach a
-// gateway serving the real default address.
+// Start runs inside the world's private loopback: Start(ctx) is start(ctx, os.Getenv, gateway.DefaultListen). These
+// tests drive start with a private state directory and an ephemeral loopback port, and Send only to the gateway or
+// endpoint they serve, so they never open a real user's store or ledger, and never reach a gateway serving the real
+// default address.
 
 // privateWorld returns the getenv of a world whose state lives in a fresh directory, and the ledger production derives
 // from that world's store path.
@@ -83,7 +83,7 @@ func TestSendRecordsClaudeUsageThroughTheGateway(t *testing.T) {
 		{"claude-a", "fixture-sonnet", 7, 3},
 		{"claude-b", "fixture-haiku", 5, 2},
 	} {
-		if err = send(t.Context(), g.baseURL(), s.session, s.model, s.input, s.output); err != nil {
+		if err = Send(t.Context(), g.BaseURL(), s.session, s.model, s.input, s.output); err != nil {
 			t.Fatalf("send %s: %v", s.session, err)
 		}
 	}
@@ -105,11 +105,11 @@ func TestSendFailsOnceTheGatewayIsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := g.baseURL()
+	base := g.BaseURL()
 	if err = g.Close(context.WithoutCancel(t.Context())); err != nil {
 		t.Fatal(err)
 	}
-	if err = send(t.Context(), base, "claude-closed", "fixture-sonnet", 1, 1); err == nil {
+	if err = Send(t.Context(), base, "claude-closed", "fixture-sonnet", 1, 1); err == nil {
 		t.Fatal("send succeeded with the gateway closed")
 	}
 	if got := totalsOf(t, ledgerPath, "claude-closed"); len(got) != 0 {
@@ -188,7 +188,7 @@ func TestSendReachesOnlyAnExactLoopbackEndpoint(t *testing.T) {
 				t.Fatal(err)
 			}
 			base := tc.base(e.addr, port)
-			err = send(t.Context(), base, "claude-route", "fixture-sonnet", 3, 2)
+			err = Send(t.Context(), base, "claude-route", "fixture-sonnet", 3, 2)
 			conns := e.conns.Load()
 			if tc.reach {
 				if err != nil || conns != 1 {
@@ -217,7 +217,7 @@ func TestSendFollowsNoRedirect(t *testing.T) {
 	redirect := listenLoopback(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "http://"+target.addr+messagesPath, http.StatusTemporaryRedirect)
 	}))
-	if err := send(t.Context(), "http://"+redirect.addr, "claude-redirect", "fixture-sonnet", 1, 1); err == nil {
+	if err := Send(t.Context(), "http://"+redirect.addr, "claude-redirect", "fixture-sonnet", 1, 1); err == nil {
 		t.Fatal("send succeeded on a redirect")
 	}
 	if redirect.conns.Load() != 1 || target.conns.Load() != 0 {

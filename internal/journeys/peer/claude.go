@@ -43,9 +43,12 @@ const (
 	structuredOutputTool = "StructuredOutput"
 )
 
+// baseURLVar is the variable that routes Claude's requests.
+const baseURLVar = "ANTHROPIC_BASE_URL"
+
 // claude serves Claude Code's stream-json protocol for one launch: its session id, the model and permission mode it
-// runs, its working directory, whether it streams partial messages, the agents and tools its init lists, and, for a
-// step's --agent, the effective policy each turn reports.
+// runs, its working directory, whether it streams partial messages, the agents and tools its init lists, for a step's
+// --agent the effective policy each turn reports, and the base URL the launch resolved.
 type claude struct {
 	writer
 	turn    func(context.Context, Request) (Reply, error)
@@ -58,6 +61,7 @@ type claude struct {
 	agents  []string
 	tools   []string
 	policy  *Policy
+	baseURL string
 }
 
 // agentDefinition is what an --agents definition gives the agent it defines, in Claude's own field names.
@@ -68,9 +72,15 @@ type agentDefinition struct {
 	DisallowedTools []string `json:"disallowedTools"`
 }
 
-// newClaude reads the launch from args as claude does. It requires stream-json input and output, takes the session id
-// from --resume or makes a fresh one, and runs in the permission mode default when none is given.
-func newClaude(args []string, out io.Writer, turn func(context.Context, Request) (Reply, error)) (*claude, error) {
+// newClaude reads the launch from args, in the process environment getenv reads, as claude does. It requires
+// stream-json input and output, takes the session id from --resume or makes a fresh one, and runs in the permission
+// mode default when none is given.
+func newClaude(
+	args []string,
+	getenv func(string) string,
+	out io.Writer,
+	turn func(context.Context, Request) (Reply, error),
+) (*claude, error) {
 	flags := make(map[string]string)
 	partial := false
 	for tail := args; len(tail) != 0; {
@@ -89,6 +99,10 @@ func newClaude(args []string, out io.Writer, turn func(context.Context, Request)
 	}
 	if flags["--input-format"] != streamJSON || flags["--output-format"] != streamJSON {
 		return nil, errors.New("peer: claude was not launched with stream-json input and output")
+	}
+	baseURL, err := launchBaseURL(flags["--settings"], getenv)
+	if err != nil {
+		return nil, err
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -112,6 +126,7 @@ func newClaude(args []string, out io.Writer, turn func(context.Context, Request)
 		mode:    mode,
 		cwd:     cwd,
 		partial: partial,
+		baseURL: baseURL,
 	}
 	if launchErr := c.launch(flags); launchErr != nil {
 		return nil, launchErr
@@ -163,6 +178,26 @@ func (c *claude) launch(flags map[string]string) error {
 		Resumed:        flags["--resume"] != "",
 	}
 	return nil
+}
+
+// launchBaseURL returns the ANTHROPIC_BASE_URL a launch's requests go to, as claude resolves it: the env of the
+// --settings document, which claude applies over its process environment, and otherwise the process environment
+// getenv reads. It is "" when neither sets one. Production passes the settings document itself, never a path, so the
+// peer reads no file. A document that is not a settings object with an env of strings is refused, and the refusal
+// quotes nothing of it.
+func launchBaseURL(settings string, getenv func(string) string) (string, error) {
+	if settings != "" {
+		var doc struct {
+			Env map[string]string `json:"env"`
+		}
+		if err := json.Unmarshal([]byte(settings), &doc); err != nil {
+			return "", fmt.Errorf("peer: claude --settings is not a settings document (%T)", err)
+		}
+		if base, ok := doc.Env[baseURLVar]; ok {
+			return base, nil
+		}
+	}
+	return getenv(baseURLVar), nil
 }
 
 // launchSchema returns the --json-schema a launch returns its result in, or nil without one.
@@ -323,6 +358,7 @@ func (c *claude) prompt(ctx context.Context, line []byte) error {
 	text := userText(user.Message.Content)
 	request := Request{
 		Harness: claudeHarness, Model: c.model, Prompt: text, Session: c.session, Args: slices.Clone(c.args),
+		BaseURL: c.baseURL,
 	}
 	if c.policy != nil {
 		policy := *c.policy

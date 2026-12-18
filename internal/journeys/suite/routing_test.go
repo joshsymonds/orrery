@@ -236,7 +236,8 @@ func newRouteWorld(r route) *routeWorld {
 	return &routeWorld{run: run, rt: &runtime{nativeStepRole: run.agent}, steps: map[string]*routeProgress{}}
 }
 
-// setup installs the world's own roles and routing policy where production reads them, then starts the world.
+// setup installs the world's own roles and routing policy where production reads them, then starts the world. A Claude
+// route also starts the world's gateway and routes the checkout through it.
 func (w *routeWorld) setup(ctx context.Context, rec journeys.Recorder) error {
 	if err := installRouteRoles(); err != nil {
 		return err
@@ -252,8 +253,26 @@ func (w *routeWorld) setup(ctx context.Context, rec journeys.Recorder) error {
 		return nil
 	}
 	var err error
-	w.gateway, err = accounting.Start(ctx)
-	return err
+	if w.gateway, err = accounting.Start(ctx); err != nil {
+		return err
+	}
+	return stampRoute(w.rt.Repo, w.gateway.BaseURL())
+}
+
+// stampRoute routes the checkout repo through the gateway at base as an owner routes a folder: a
+// .claude/settings.local.json whose env sets ANTHROPIC_BASE_URL. Production finds that stamp for a step's worktree
+// through its primary checkout, repo, and carries its env in the launch's --settings. The file is written after the
+// world has started and stays untracked, and neither it nor .claude may exist yet.
+func stampRoute(repo, base string) error {
+	dir := filepath.Join(repo, ".claude")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return err
+	}
+	doc, err := json.Marshal(map[string]map[string]string{"env": {"ANTHROPIC_BASE_URL": base}})
+	if err != nil {
+		return err
+	}
+	return routeWrite(filepath.Join(dir, "settings.local.json"), string(doc))
 }
 
 func (w *routeWorld) close(ctx context.Context) error {

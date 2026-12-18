@@ -153,9 +153,12 @@ func exchange(ctx context.Context, c net.Conn, p peer.Request, caller string) (p
 		host = "controller"
 	}
 	send, read := json.NewEncoder(c), json.NewDecoder(c)
+	// The launch's settings stay in the peer, like its base URL: no script reads them, and they carry the route.
+	public := p
+	public.Args = withoutSettings(p.Args)
 	if err := send.Encode(
 		request{
-			Request: p,
+			Request: public,
 			Host:    host, Caller: caller,
 			Start:   p.Session == "" && p.Prompt == "",
 			Attempt: attemptOf(os.Getpid()),
@@ -174,8 +177,12 @@ func exchange(ctx context.Context, c net.Conn, p peer.Request, caller string) (p
 			if err := read.Decode(&next); !errors.Is(err, io.EOF) {
 				return peer.Reply{}, errors.New("extra data after final peer reply")
 			}
+			// A metered turn's usage goes where the launch routed it. The base URL never crosses the socket, since a
+			// Request's encoding omits it, so only the peer knows it.
 			if next.Meter {
-				if err := accounting.Send(ctx, p.Session, p.Model, len(p.Prompt), len(next.Reply.Text)); err != nil {
+				if err := accounting.Send(
+					ctx, p.BaseURL, p.Session, p.Model, len(p.Prompt), len(next.Reply.Text),
+				); err != nil {
 					return peer.Reply{}, err
 				}
 			}
@@ -206,6 +213,19 @@ func exchange(ctx context.Context, c net.Conn, p peer.Request, caller string) (p
 			return peer.Reply{}, err
 		}
 	}
+}
+
+// withoutSettings returns args without each --settings flag and its value.
+func withoutSettings(args []string) []string {
+	out := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--settings" {
+			i++
+			continue
+		}
+		out = append(out, args[i])
+	}
+	return out
 }
 
 type actors struct {

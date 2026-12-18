@@ -1,7 +1,8 @@
 // Package accounting serves a world's Claude usage through the production gateway. Start runs a real gateway.Gateway,
 // recording into the real ledger of the world's store, in front of a private synthetic upstream. Send is one Claude
-// request from a step's peer through that gateway, so the ledger holds the usage the Usage service reads back. Both
-// gateway and upstream listen on loopback only, and every connection either makes is refused unless it is to loopback.
+// request from a step's peer to the base URL its launch resolved, so when the launch was routed through that gateway
+// the ledger holds the usage the Usage service reads back. Both gateway and upstream listen on loopback only, every
+// connection either makes is refused unless it is to loopback, and Send reaches nothing but an exact loopback endpoint.
 package accounting
 
 import (
@@ -15,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -54,16 +56,10 @@ type Gateway struct {
 	err         error
 }
 
-// Start serves the gateway on gateway.DefaultListen, the address Send dials, recording into the ledger of the store
-// os.Getenv locates. It stops when ctx ends or Close is called.
+// Start serves the gateway on gateway.DefaultListen, recording into the ledger of the store os.Getenv locates. BaseURL
+// is where it serves. It stops when ctx ends or Close is called.
 func Start(ctx context.Context) (*Gateway, error) {
 	return start(ctx, os.Getenv, gateway.DefaultListen)
-}
-
-// Send makes one Claude request of model in session through the gateway Start serves, which the upstream answers with
-// input and output tokens. It returns once the gateway has finished the request's ledger row.
-func Send(ctx context.Context, session, model string, input, output int) error {
-	return send(ctx, "http://"+gateway.DefaultListen, session, model, input, output)
 }
 
 // start serves the gateway on listen in front of a new synthetic upstream. The gateway is built as `orrery gateway`
@@ -118,8 +114,8 @@ func (g *Gateway) Close(ctx context.Context) error {
 	return g.err
 }
 
-// baseURL is the URL the gateway serves at.
-func (g *Gateway) baseURL() string {
+// BaseURL is the URL the gateway serves at, the base URL a launch routed through it is given.
+func (g *Gateway) BaseURL() string {
 	return "http://" + g.front.ln.Addr().String()
 }
 
@@ -154,16 +150,25 @@ func (r routes) RoutesSnapshot(context.Context) (store.RoutesSnapshot, error) {
 	return r.snapshot, nil
 }
 
-// send makes one streamed Claude Messages request, as Claude Code makes it, to the gateway at base: model, session in
+// Send makes one streamed Claude Messages request, as Claude Code makes it, to the gateway at base: model, session in
 // metadata.user_id and the X-Claude-Code-Session-Id header, a user message of input bytes and max_tokens output. The
 // synthetic upstream counts a token for each byte of the messages and answers with max_tokens output tokens.
 //
+// base is the ANTHROPIC_BASE_URL a step's launch resolved, so Send trusts no part of it beyond the one shape the world's
+// gateway has: http to a loopback IP literal and a port, with no user, path, query or fragment. Any other base, the
+// empty one included, is refused before a connection is made. The request goes to the endpoint rebuilt from the parsed
+// address, through no proxy and following no redirect, and no error Send returns quotes the base or the address.
+//
 // The answer is a stream, so the gateway relays it chunked and the final chunk is written only once its handler has
 // returned, after it finished the ledger row. Reading the answer to its end therefore waits for the row.
-func send(ctx context.Context, base, session, model string, input, output int) error {
+func Send(ctx context.Context, base, session, model string, input, output int) error {
 	if session == "" || model == "" || input < 0 || output < 0 {
 		return fmt.Errorf("accounting: send needs a session, a model and token counts, got %q %q %d %d",
 			session, model, input, output)
+	}
+	endpoint, err := loopbackEndpoint(base)
+	if err != nil {
+		return err
 	}
 	userID, err := json.Marshal(map[string]string{"device_id": "journey-peer", "session_id": session})
 	if err != nil {
@@ -179,9 +184,9 @@ func send(ctx context.Context, base, session, model string, input, output int) e
 	if err != nil {
 		return fmt.Errorf("accounting: encode request: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+messagesPath, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+messagesPath, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("accounting: build request: %w", err)
+		return failure("build request", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Anthropic-Version", "2023-06-01")
@@ -190,17 +195,58 @@ func send(ctx context.Context, base, session, model string, input, output int) e
 	defer transport.CloseIdleConnections()
 	resp, err := (&http.Client{Transport: transport, CheckRedirect: lastResponse}).Do(req)
 	if err != nil {
-		return fmt.Errorf("accounting: send: %w", err)
+		return failure("send", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		detail, readErr := io.ReadAll(io.LimitReader(resp.Body, errorDetailLimit))
+		if readErr != nil {
+			readErr = failure("read refusal", readErr)
+		}
 		return errors.Join(fmt.Errorf("accounting: gateway answered %d: %s", resp.StatusCode, detail), readErr)
 	}
 	if _, err = io.Copy(io.Discard, resp.Body); err != nil {
-		return fmt.Errorf("accounting: read answer: %w", err)
+		return failure("read answer", err)
 	}
 	return nil
+}
+
+// loopbackEndpoint returns the endpoint base names when base is exactly http://, a loopback IP literal and a port, and
+// nothing more, rebuilt from the parsed address. It refuses any other base without quoting it.
+func loopbackEndpoint(base string) (string, error) {
+	address, ok := strings.CutPrefix(base, "http://")
+	if !ok {
+		return "", errors.New("accounting: the base URL is not an http URL")
+	}
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return "", errors.New("accounting: the base URL is not a host and port alone")
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return "", errors.New("accounting: the base URL's host is not a loopback IP address")
+	}
+	number, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || number == 0 {
+		return "", errors.New("accounting: the base URL's port is not a port number")
+	}
+	return "http://" + net.JoinHostPort(ip.String(), strconv.FormatUint(number, 10)), nil
+}
+
+// failure reports a request that failed at stage without quoting where it went, since an HTTP client's errors name the
+// URL and a socket's errors name both addresses. It keeps a context error or the system error underneath, which quote
+// nothing, and otherwise names only the cause's type.
+func failure(stage string, err error) error {
+	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
+		if errors.Is(err, cause) {
+			return fmt.Errorf("accounting: %s: %w", stage, cause)
+		}
+	}
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return fmt.Errorf("accounting: %s: %w", stage, errno)
+	}
+	return fmt.Errorf("accounting: %s failed (%T)", stage, err)
 }
 
 // upstream is the synthetic Anthropic the gateway forwards to. It answers each Messages request with a stream that

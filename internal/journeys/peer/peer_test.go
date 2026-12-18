@@ -63,7 +63,7 @@ func startPeer(
 	ctx := t.Context()
 	go func() {
 		defer close(p.done)
-		p.err = run(ctx, harness, args, inR, outW, turn)
+		p.err = run(ctx, harness, args, noEnv, inR, outW, turn)
 		outW.Close()
 		inR.Close()
 	}()
