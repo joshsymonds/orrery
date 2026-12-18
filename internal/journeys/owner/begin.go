@@ -22,8 +22,10 @@ func decision(r *v1.DeliveryRecord) (*v1.DeliveryDecideRequest, error) {
 		return nil, errors.New("no fresh agreement and plan")
 	}
 	for _, c := range r.GetPlan().GetChanges() {
-		if c.GetAuthorizedPlan() != 0 || c.GetAuthorizedVersion() != 0 || c.GetReleasedRevision() != "" {
-			return nil, errors.New("change already started")
+		if c.GetAuthorizedPlan() != r.GetPlan().GetRevision() || c.GetAuthorizedVersion() != r.GetVersion() ||
+			c.GetPhase() != "" ||
+			c.GetReleasedRevision() != "" {
+			return nil, errors.New("change is mismatched or already started")
 		}
 	}
 	req := &v1.DeliveryDecideRequest{
@@ -84,7 +86,7 @@ func Begin(ctx context.Context, client *device.Client, url string, r *v1.Deliver
 	} {
 		_, refusal := tc.device.Delivery.Decide(ctx, connect.NewRequest(tc.body))
 		if connect.CodeOf(refusal) != tc.code {
-			return errors.New("missing expected owner refusal")
+			return fmt.Errorf("missing expected owner refusal %s %s", tc.name, connect.CodeOf(refusal))
 		}
 		after, readErr := Read(ctx, client, r.GetDesign())
 		if readErr != nil || !unchanged(r, after) {

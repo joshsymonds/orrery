@@ -22,7 +22,7 @@ import (
 func proposal() journeys.Scenario {
 	rt := new(runtime)
 	return journeys.Scenario{
-		Name: "delivery-proposal", Required: []string{"proposal"},
+		Name: "delivery-proposal", Required: []string{"proposal", "unregistered", "stale", "begin"},
 		Setup: func(ctx context.Context, rec journeys.Recorder) error {
 			return rt.open(ctx, rec, func(ctx context.Context, t *turn) (string, error) {
 				if t.Caller != sessionID || !strings.Contains(t.Prompt, director.Prompt) {
@@ -69,11 +69,15 @@ func proposal() journeys.Scenario {
 				return err
 			}
 			rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "proposal", Data: data})
-			return nil
+			return owner.Begin(ctx, rt.client, rt.URL, r, rec)
 		},
 		Verdict: func(events []journeys.Event) []journeys.Check {
 			var checks []journeys.Check
+			want := map[string]string{"unregistered": "unauthenticated", "stale": "aborted", "begin": "accepted"}
 			for _, e := range events {
+				if result, ok := want[e.Name]; ok && e.Source == "owner" {
+					checks = append(checks, journeys.Check{Name: e.Name, Pass: e.Outcome == result})
+				}
 				if e.Name != "proposal" {
 					continue
 				}

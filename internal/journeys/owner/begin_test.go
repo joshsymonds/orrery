@@ -11,9 +11,12 @@ import (
 func TestBeginPinsOnlyTheOfferedPair(t *testing.T) {
 	t.Parallel()
 	rec := &v1.DeliveryRecord{
-		Contract:  "greeting",
-		Version:   1,
-		Plan:      &v1.DeliveryPlan{Revision: 2, Changes: []*v1.DeliveryChange{{Id: "edit"}}},
+		Contract: "greeting",
+		Version:  1,
+		Plan: &v1.DeliveryPlan{
+			Revision: 2,
+			Changes:  []*v1.DeliveryChange{{Id: "edit", AuthorizedVersion: 1, AuthorizedPlan: 2}},
+		},
 		OpenItems: []*v1.ContractLeft{{Kind: "discovery", Ref: "discovery"}},
 	}
 	got, err := decision(rec)
@@ -30,7 +33,8 @@ func TestBeginPinsOnlyTheOfferedPair(t *testing.T) {
 		"question": func(r *v1.DeliveryRecord) {
 			r.OpenItems = append(r.OpenItems, &v1.ContractLeft{Kind: "question", Ref: "scope"})
 		},
-		"started":  func(r *v1.DeliveryRecord) { r.Plan.Changes[0].AuthorizedPlan = 2 },
+		"started":  func(r *v1.DeliveryRecord) { r.Plan.Changes[0].Phase = "planning" },
+		"foreign":  func(r *v1.DeliveryRecord) { r.Plan.Changes[0].AuthorizedPlan = 1 },
 		"accepted": func(r *v1.DeliveryRecord) { r.AcceptedPlan = 2 },
 		"absent":   func(r *v1.DeliveryRecord) { r.Plan = nil },
 	} {
@@ -47,7 +51,10 @@ func TestRefusalsRequireBothTheRightErrorAndNoPartialEffect(t *testing.T) {
 	before := &v1.DeliveryRecord{
 		Contract: "greeting",
 		Version:  1,
-		Plan:     &v1.DeliveryPlan{Revision: 1, Changes: []*v1.DeliveryChange{{Id: "edit"}}},
+		Plan: &v1.DeliveryPlan{
+			Revision: 1,
+			Changes:  []*v1.DeliveryChange{{Id: "edit", AuthorizedVersion: 1, AuthorizedPlan: 2}},
+		},
 	}
 	after := proto.CloneOf(before)
 	if !unchanged(before, after) {
