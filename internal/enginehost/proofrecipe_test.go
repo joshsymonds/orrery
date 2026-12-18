@@ -339,7 +339,15 @@ func TestProofInteractionSources(t *testing.T) {
 	}
 	runInteraction(t, &project, auth, current, v1.ProofRecord_OUTCOME_SUCCEEDED)
 	t.Log("changed peer rejected for old result, corrected interaction passed at", fixed)
+	receiver := proof.InputRequest{Receiver: req.Receiver, Requested: current.Actual}
+	app := ProofApplicability{Resolver: &project}
+	if err := app.verifyInputs(ctx, auth, receiver); err != nil {
+		t.Fatal(err)
+	}
 	project.Claims[0].Argv = []string{"/bin/sh", "-ec", "echo matched"}
+	if err := app.verifyInputs(ctx, auth, receiver); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("claim changed before credit: %v", err)
+	}
 	unread, err := project.Resolve(ctx, auth, req)
 	if err != nil {
 		t.Fatal(err)

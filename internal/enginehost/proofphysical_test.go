@@ -52,6 +52,8 @@ type physicalFixture struct {
 	clearFail atomic.Int32
 	clears    atomic.Int32
 	checks    atomic.Int32
+	// revoked refuses every proof authorization. moved stores the Change on the host "elsewhere".
+	revoked, moved, replaced atomic.Bool
 }
 
 // Clear refuses clearFail times, leaving the holder in place, and then clears for real.
@@ -67,7 +69,11 @@ func (f *physicalFixture) Clear(ctx context.Context, dir string) error {
 func (f *physicalFixture) SavedPlacement(_ context.Context, key proof.Fence) (ProofPlacement, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.saved[key], nil
+	saved := f.saved[key]
+	if f.replaced.Load() {
+		saved.Directory += "-replaced"
+	}
+	return saved, nil
 }
 
 // MarkCleaned replaces the checkpoint only when it is still the one the cleanup started from.
@@ -84,14 +90,22 @@ func (f *physicalFixture) MarkCleaned(_ context.Context, key proof.Fence, prev, 
 func (f *physicalFixture) Epic(context.Context, string) (store.ChangeRow, error) {
 	return store.ChangeRow{Repository: f.repo, Base: f.rev}, nil
 }
-func (*physicalFixture) EpicHost(context.Context, string) (string, error) { return "origin", nil }
+func (f *physicalFixture) EpicHost(context.Context, string) (string, error) {
+	if f.moved.Load() {
+		return "elsewhere", nil
+	}
+	return "origin", nil
+}
 
-func (*physicalFixture) AuthorizeProof(
+func (f *physicalFixture) AuthorizeProof(
 	context.Context,
 	proof.Principal,
 	*v1.ProofRecord_Scope,
 	*v1.ProofRecord_Output,
 ) error {
+	if f.revoked.Load() {
+		return proof.ErrForbidden
+	}
 	return nil
 }
 
@@ -258,6 +272,126 @@ func TestProofPhysicalChecks(t *testing.T) {
 	t.Run("selected_subset", physicalSubset)
 	t.Run("cleanup_retry", physicalCleanup)
 	t.Run("cleanup_live", physicalCleanupLive)
+	// Observing the attempt this executor just launched uses the live check that the
+	// launch resolved. Each ProofCheck is one recipe discovery in production
+	// (ProjectRecipes.Check). Host inputs are rechecked by the reporter,
+	// and the receiver checks applicability before credit. A restarted executor has no live check and still
+	// resolves afresh (lost_holder, readopt, stale_attempt).
+	t.Run("observe_uses_launched_check", func(t *testing.T) {
+		f := newPhysicalFixture(t)
+		var r physicalResult
+		f.port.judge(t, func() error { r = f.execute(t.Context(), f.work("shared")); return r.err }, 0)
+		if r.record == nil || f.calls.Load() != 1 {
+			t.Fatalf("local execution: record=%t launches=%d", r.record != nil, f.calls.Load())
+		}
+		if got := f.checks.Load(); got != 1 {
+			t.Fatalf("one launch and its own observation resolved the recipe %d times, want 1", got)
+		}
+	})
+	t.Run("observe_fences_launched_check", physicalLaunchedFences)
+	t.Run("lost_ownership_during_observation", physicalLostOwnership)
+}
+
+func heldPhysicalLaunch(t *testing.T) (*physicalFixture, proof.RunWork) {
+	t.Helper()
+	f := newPhysicalFixture(t)
+	f.release = make(chan struct{})
+	f.executor.Captures.hosts = hostexec.Map{"origin": f, "elsewhere": f}
+	w := f.work("fenced")
+	f.port.judge(t, func() error {
+		var err error
+		w.Attempt, err = f.executor.Launch(t.Context(), f.auth, w)
+		return err
+	}, 0)
+	<-f.started
+	return f, w
+}
+
+// Observing an attempt launched on this executor still rechecks the caller's authority, the exact attempt the launch
+// returned and the Change's current host. Each refusal comes before any wait, resolves no recipe and launches nothing,
+// and the running attempt stays observable once its fences hold again.
+func physicalLaunchedFences(t *testing.T) {
+	f, w := heldPhysicalLaunch(t)
+	changed := w
+	changed.Source.RequestID += "-changed"
+	otherRun := w
+	otherRun.WardenRequest = "another-run"
+	forged := func(change func(*v1.ProofRecord_Attempt)) proof.RunWork {
+		other := w
+		other.Attempt = proto.CloneOf(w.Attempt)
+		change(other.Attempt)
+		return other
+	}
+	otherAttempt := forged(func(a *v1.ProofRecord_Attempt) { a.WardenAttempt = "other" })
+	suppliedCapture := forged(func(a *v1.ProofRecord_Attempt) { a.Capture = "forged" })
+	for _, tc := range []struct {
+		name string
+		work proof.RunWork
+		flag *atomic.Bool
+		want error
+	}{
+		{"revoked authority", w, &f.revoked, proof.ErrForbidden},
+		{"changed source", changed, nil, proof.ErrStale},
+		{"changed run", otherRun, nil, proof.ErrStale},
+		{"replaced checkpoint", w, &f.replaced, proof.ErrStale},
+		{"other Warden attempt", otherAttempt, nil, proof.ErrStale},
+		{"supplied capture", suppliedCapture, nil, proof.ErrStale},
+		{"moved host", w, &f.moved, proof.ErrStale},
+	} {
+		if tc.flag != nil {
+			tc.flag.Store(true)
+		}
+		_, err := f.executor.Observe(t.Context(), f.auth, tc.work, func(*proof.Record) error {
+			t.Fatalf("%s: emitted an observation", tc.name)
+			return nil
+		})
+		if tc.flag != nil {
+			tc.flag.Store(false)
+		}
+		if !errors.Is(err, tc.want) || f.checks.Load() != 1 || f.calls.Load() != 1 {
+			t.Fatalf("%s: err=%v want %v, recipe=%d launches=%d",
+				tc.name, err, tc.want, f.checks.Load(), f.calls.Load())
+		}
+	}
+	// Cancelling the observer leaves the independently held launch available.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := f.executor.Observe(ctx, f.auth, w, func(*proof.Record) error {
+		t.Fatal("cancelled observer emitted evidence")
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || f.executor.launched(w.Attempt.Capture) == nil {
+		t.Fatalf("cancelled observation lost its launch or returned the wrong error: %v", err)
+	}
+	close(f.release)
+	var r physicalResult
+	r.end, r.err = f.executor.Observe(t.Context(), f.auth, w, func(o *proof.Record) error { r.record = o; return nil })
+	if r.err != nil || r.record == nil || !proto.Equal(r.end.Attempt, w.Attempt) || f.checks.Load() != 1 {
+		t.Fatalf("launched attempt after refusals: err=%v record=%t recipe=%d",
+			r.err, r.record != nil, f.checks.Load())
+	}
+}
+
+// Interrupt ownership between the initial checks and completion. The post-wait
+// live read must prevent both a retained capture and an emitted observation.
+func physicalLostOwnership(t *testing.T) {
+	f, w := heldPhysicalLaunch(t)
+	check := f.executor.launched(w.Attempt.Capture)
+	if _, err := f.executor.resolve(t.Context(), f.auth, w, check); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.works = nil
+	f.mu.Unlock()
+	close(f.release)
+	<-check.done
+	_, err := f.executor.finish(t.Context(), f.auth, w, check, func(*proof.Record) error {
+		t.Fatal("lost owner emitted evidence")
+		return nil
+	})
+	if !errors.Is(err, proof.ErrStale) || len(f.kept) != 0 {
+		t.Fatalf("lost owner: err=%v retained=%d", err, len(f.kept))
+	}
 }
 
 func physicalPair(t *testing.T) ([]hostexec.Launch, []physicalResult) {

@@ -240,6 +240,14 @@ fence, origin, destination, runner and private launch and environment digests.
 A reoffer preserves the first attempt reference and records the replacement
 fence. Executed keeps the immutable attempt that Launch returned. The
 observation coverage basis names the Warden attempt that supplied the bytes.
+Observe of an attempt launched by the same executor waits on that launch and
+resolves no recipe. It first rechecks authorization, live ownership and source,
+the exact attempt Launch returned, the saved checkpoint and the Change's current
+host. The project reporter rechecks host-measured inputs in the execution
+environment. A mismatch there can surface as failed evidence with missing
+members. The reporter receives the claims fixed at launch. Before granting
+credit, the applicability service resolves the receiver's current inputs
+again, including the relevant claims.
 Resume loads that checkpoint before any reset. Observe reclaims the
 same grant and holder. A lost holder returns an interruption for recovery
 judgment, without an executor retry.

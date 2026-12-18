@@ -32,7 +32,7 @@ func TestDeliveryWorkRejectsExtraCalls(t *testing.T) {
 	if !withinDeliveryBudget(nil, map[string]int{}) {
 		t.Fatal("empty budget")
 	}
-	c := released.Counts{Published: 1, Checked: 2, Discover: 92, Run: 11, Gates: 1}
+	c := released.Counts{Published: 1, Checked: 2, Discover: 81, Run: 11, Gates: 1}
 	if !expectedProofWork(c) {
 		t.Fatal("lost planned work")
 	}
@@ -116,6 +116,8 @@ func withinDeliveryBudget(events []journeys.Event, remaining map[string]int) boo
 	return true
 }
 
+// The 11 proof executions are observed on the executor that launched them.
+// Each observation now uses its own launch recipe, saving 11 of 92 discoveries.
 func expectedProofWork(c released.Counts) bool {
-	return c == (released.Counts{Published: 1, Checked: 2, Discover: 92, Run: 11, Gates: 1})
+	return c == (released.Counts{Published: 1, Checked: 2, Discover: 81, Run: 11, Gates: 1})
 }
