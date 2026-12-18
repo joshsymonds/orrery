@@ -25,13 +25,18 @@ func (r runner) controls(t *testing.T) {
 			if mode == "guard" {
 				name = "runtime-codex"
 			}
+			held := false
 			res, err := r.launch(ctx, name, mode, func() {
+				held = true
 				ready <- mode
 				select {
 				case <-release:
 				case <-ctx.Done():
 				}
 			})
+			if !held {
+				cancel()
+			}
 			if mode == "kill" {
 				if !errors.Is(err, errKilled) || res.Passed {
 					t.Errorf("lost world did not fail at barrier: %v", err)

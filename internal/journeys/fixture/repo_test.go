@@ -80,7 +80,12 @@ func TestRepoIsPrivateAndIgnoresInheritedGitConfig(t *testing.T) {
 		t.Fatalf("inherited hook ran: %v", statErr)
 	}
 
-	clean := []string{"HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "PATH=" + os.Getenv("PATH")}
+	clean := []string{
+		"HOME=" + dir,
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"PATH=" + os.Getenv("PATH"),
+	}
 	if got := gitOut(t, clean, "--git-dir", origin, "rev-parse", "--is-bare-repository"); got != "true" {
 		t.Errorf("origin bare = %q", got)
 	}

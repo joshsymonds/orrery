@@ -1,0 +1,193 @@
+// Package fixture starts one private Orrery world inside the isolated journey child: a fresh migrated controller store,
+// a synthetic Git checkout with a private bare origin, and the real orreryd, controller node and serve running as peers
+// under one supervisor. It refuses to start anywhere but inside the child the journey runner's sandbox prepares.
+package fixture
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/joshsymonds/orrery/internal/hosts"
+	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// The world's fixed layout inside the child. The sandbox provides the runtime directory, the binaries, the tool PATH
+// and the tailscaled WhoIs substitute; the fixture owns everything under workDir.
+const (
+	childVar    = "ORRERY_JOURNEY_CHILD"
+	workDir     = "/work"
+	homeDir     = "/work/home"
+	runtimeDir  = "/run/user"
+	shellPath   = "/bin/bash"
+	cliPath     = "/bin/orrery"
+	daemonPath  = "/bin/orreryd"
+	ownerLogin  = "owner@example.invalid"
+	serviceAddr = "127.0.0.1:18181"
+	serviceURL  = "http://" + serviceAddr
+	// controllerName is the synthetic controller orreryd, its node and serve all name.
+	controllerName = "controller"
+	// serveListening starts the line serve writes to stderr once its API listener is bound.
+	serveListening = "orrery serve: listening on "
+)
+
+// errNotChild refuses a start outside the isolated child, before anything is recorded, created or launched.
+var errNotChild = errors.New("fixture: not inside the isolated journey child")
+
+// World is one running private Orrery installation. Its processes belong to it until Close.
+type World struct {
+	// URL is serve's public API.
+	URL string
+	// Repo is the synthetic checkout under the world's HOME. Its origin is a private bare repository beside it.
+	Repo string
+	sup  *supervisor
+}
+
+// Start builds and starts a world, recording each process's start, readiness and exit on rec. It returns once orreryd
+// has notified readiness and serve is listening. A start that fails stops whatever it had started.
+func Start(ctx context.Context, rec journeys.Recorder) (*World, error) {
+	return start(ctx, rec, os.Getenv)
+}
+
+// Close stops the world's processes, latest first. It fails when any of them exited before Close, exited uncleanly or
+// had to be killed once ctx ended.
+func (w *World) Close(ctx context.Context) error {
+	return w.sup.close(ctx)
+}
+
+func start(ctx context.Context, rec journeys.Recorder, getenv func(string) string) (*World, error) {
+	if err := checkChild(getenv); err != nil {
+		return nil, err
+	}
+	if rec == nil {
+		return nil, errors.New("fixture: no recorder")
+	}
+	env := processEnv(os.Environ())
+	worldEnv := envLookup(env)
+	runDir := filepath.Join(workDir, "fixture")
+	if err := os.MkdirAll(homeDir, 0o700); err != nil {
+		return nil, fmt.Errorf("fixture: create home: %w", err)
+	}
+	if err := os.Mkdir(runDir, 0o700); err != nil {
+		return nil, fmt.Errorf("fixture: create a fresh run directory: %w", err)
+	}
+	storePath, err := store.Path(worldEnv)
+	if err != nil {
+		return nil, fmt.Errorf("fixture: %w", err)
+	}
+	if err = provisionStore(storePath); err != nil {
+		return nil, err
+	}
+	if err = writeHosts(worldEnv); err != nil {
+		return nil, err
+	}
+	repo, _, err := initRepo(ctx, homeDir, env)
+	if err != nil {
+		return nil, err
+	}
+	// The node has no readiness signal of its own. It starts once orreryd's sessions.sock is served, and journeys that
+	// need it wait for its report through the product.
+	launches := []launch{
+		{name: "daemon", path: daemonPath, args: daemonArgs(), ready: readiness{notify: true}},
+		{name: "node", path: cliPath, args: nodeArgs()},
+		{name: "serve", path: cliPath, args: serveArgs(), ready: readiness{line: serveListening}},
+	}
+	for i := range launches {
+		launches[i].dir, launches[i].env = homeDir, env
+	}
+	sup, err := startAll(ctx, rec, runDir, launches)
+	if err != nil {
+		return nil, err
+	}
+	return &World{URL: serviceURL, Repo: repo, sup: sup}, nil
+}
+
+// checkChild accepts only the environment the sandbox sets once the child has entered it.
+func checkChild(getenv func(string) string) error {
+	for _, want := range []struct{ key, value string }{
+		{childVar, "1"}, {"HOME", homeDir}, {"XDG_RUNTIME_DIR", runtimeDir}, {"SHELL", shellPath},
+	} {
+		if got := getenv(want.key); got != want.value {
+			return fmt.Errorf("%w: %s is %q", errNotChild, want.key, got)
+		}
+	}
+	return nil
+}
+
+// processEnv is the complete environment of the world's processes: its layout and the sandbox's tool PATH. Nothing
+// else is inherited, so no credential, personal config or state, socket, proxy or tmux of the launcher reaches them.
+func processEnv(environ []string) []string {
+	return []string{
+		"HOME=" + homeDir,
+		"XDG_RUNTIME_DIR=" + runtimeDir,
+		"SHELL=" + shellPath,
+		"PATH=" + envValue(environ, "PATH"),
+	}
+}
+
+// daemonArgs runs orreryd as the synthetic controller's session host.
+func daemonArgs() []string {
+	return []string{"--sessions", "--session-shell", shellPath, "--host", controllerName}
+}
+
+// nodeArgs runs the controller's own node, which dials orreryd's sessions.sock directly and reports the folders of the
+// world's HOME, where the synthetic checkout is.
+func nodeArgs() []string {
+	return []string{"node", "--controller", controllerName, "--session-socket", sessionSocket(), "--root", homeDir}
+}
+
+// serveArgs runs serve on the world's URL, admitting only the synthetic owner.
+func serveArgs() []string {
+	return []string{"serve", "--listen", serviceAddr, "--allow-login", ownerLogin}
+}
+
+// sessionSocket is the sessions.sock orreryd binds beside the daemon socket protocol.SocketPath derives from the world's
+// XDG_RUNTIME_DIR, with no --socket flag or ORRERY_SOCKET. TestLaunchesFormOneSyntheticController holds the two equal.
+func sessionSocket() string {
+	return protocol.SessionSocketPath(filepath.Join(runtimeDir, "orrery", "orreryd.sock"))
+}
+
+// writeHosts names the synthetic controller in the world's hosts file, so serve, which has no --host, names the same
+// controller as orreryd and the node instead of the sandbox's host name.
+func writeHosts(getenv func(string) string) error {
+	path, err := hosts.Path(getenv)
+	if err != nil {
+		return fmt.Errorf("fixture: %w", err)
+	}
+	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("fixture: create config directory: %w", err)
+	}
+	return writeNew(path, fmt.Appendf(nil, "name = %q\n", controllerName))
+}
+
+// writeNew writes data to a private file that must not exist yet.
+func writeNew(path string, data []byte) error {
+	f, err := os.OpenFile(filepath.Clean(path), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("fixture: create %s: %w", path, err)
+	}
+	if _, err = f.Write(data); err != nil {
+		err = fmt.Errorf("fixture: write %s: %w", path, err)
+	}
+	return errors.Join(err, f.Close())
+}
+
+// envValue returns key's first value in environ, as getenv reads it.
+func envValue(environ []string, key string) string {
+	for _, kv := range environ {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == key {
+			return v
+		}
+	}
+	return ""
+}
+
+// envLookup reads environ as getenv.
+func envLookup(environ []string) func(string) string {
+	return func(key string) string { return envValue(environ, key) }
+}

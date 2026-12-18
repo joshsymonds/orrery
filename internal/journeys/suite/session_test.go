@@ -89,7 +89,15 @@ func session(harness string) journeys.Scenario {
 			rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "start", Phase: "start"})
 			resp, err := rt.client.Control.Start(
 				ctx,
-				connect.NewRequest(&v1.StartRequest{Id: sessionID, Dir: rt.Repo, Harness: harness, Prompt: prompt}),
+				connect.NewRequest(
+					&v1.StartRequest{
+						Id:      sessionID,
+						Dir:     rt.Repo,
+						Harness: harness,
+						Model:   "fixture-" + harness,
+						Prompt:  prompt,
+					},
+				),
 			)
 			if err != nil {
 				return err
@@ -126,6 +134,11 @@ func watch(ctx context.Context, c *device.Client, rec journeys.Recorder) error {
 		msg := stream.Msg()
 		if msg.GetTranscript() != sessionID {
 			return errors.New("unexpected transcript")
+		}
+		switch msg.GetState().GetSession().GetState() {
+		case "failed", "interrupted":
+			rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "session", Outcome: "failed"})
+			return errors.New("session failed before reply")
 		}
 		seen := false
 		for _, item := range msg.GetItems() {
