@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -185,4 +186,91 @@ func (c *fulfillmentCollector) collect(ctx context.Context, changes ...string) e
 		wake[change] = true
 	}
 	return c.pass(ctx, wake)
+}
+
+// Complete R2 first, so the regular R1,R2 sweep checks the borrower before
+// it learns the producer needs replacement.
+func TestFulfillmentBorrowerFirst(t *testing.T) {
+	ctx := t.Context()
+	f := newDeliveryCase(t, false, true)
+	m := f.placement
+	m.failAssertion = false
+	m.sources = f.inputs("producer")
+	f.reuseChecks()
+	f.ship(f.owner.ID, 1, "consumer")
+	f.ship(f.peer, 1, "producer")
+	f.takeWake(t)
+	d, err := f.st.Delivery(ctx, &v1.DeliveryGetRequest{Change: f.peer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor, err := f.st.DesignConversation(ctx, d.Design)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs, err := f.st.FulfillmentInputs(ctx, d, actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receivers []*fulfillmentReceiver
+	for _, change := range d.Plan.Changes {
+		group, err := f.collector.member(ctx, d, change.Id, actor, inputs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.Reverse(group)
+		receivers = append(receivers, group...)
+	}
+	if err := f.collector.checkClaims(ctx, receivers, inputs, true); err != nil || m.launches != 2 {
+		t.Fatalf("initial shared launches=%d: %v", m.launches, err)
+	}
+	before := f.interactionRuns(t, f.peer)
+	if len(before) != 2 || before[0] != before[1] {
+		t.Fatalf("expected one shared measurement: %v", before)
+	}
+	m.changedChange, m.changedRequirement = f.peer, "R2"
+	f.stages.host.fulfillmentWake.Wake([]string{f.peer})
+	for i, want := range []int{2, 3, 4} {
+		wake := f.takeWake(t)
+		if err := f.collector.pass(ctx, wake); err != nil || m.launches != want {
+			t.Fatalf("pass %d, wake %v: %v, launches %d want %d", i, wake, err, m.launches, want)
+		}
+	}
+	if ids := f.interactionRuns(t, f.peer); len(ids) != 2 || ids[0] == ids[1] || slices.Contains(ids, before[0]) {
+		t.Fatalf("want both receivers replaced: %v", ids)
+	}
+	select {
+	case queued := <-f.collector.wake:
+		t.Fatalf("replacement scheduled another pass: %v", queued)
+	default:
+	}
+}
+
+// A dependency hold waits for a predecessor before starting a Change.
+// A verifying delivery already has a shipped revision for every member.
+func TestFulfillmentDependencyHold(t *testing.T) {
+	ctx := t.Context()
+	f := newDeliveryCase(t, false, false)
+	f.placement.sources = f.inputs("producer")
+	f.ship(f.owner.ID, 1, "consumer")
+	f.ship(f.peer, 1, "producer")
+	wake := f.takeWake(t)
+	d, err := f.st.Delivery(ctx, &v1.DeliveryGetRequest{Change: f.peer})
+	if err != nil || d.GetState() != store.PhaseVerifying {
+		t.Fatalf("state %q: %v", d.GetState(), err)
+	}
+	for _, member := range d.Plan.Changes {
+		err := f.st.StartHeldEpic(ctx, store.HeldEpic{ID: member.Id}, "base", "lift hold", routingNow())
+		if !errors.Is(err, store.ErrNotHeld) {
+			t.Fatalf("lift dependency hold on %s: %v", member.Id, err)
+		}
+	}
+	if err := f.collector.pass(ctx, wake); err != nil || f.placement.launches != 2 {
+		t.Fatalf("shipment wake: %v, launches %d", err, f.placement.launches)
+	}
+	select {
+	case extra := <-f.collector.wake:
+		t.Fatalf("unexpected wake %v", extra)
+	default:
+	}
 }

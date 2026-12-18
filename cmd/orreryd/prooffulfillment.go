@@ -180,13 +180,8 @@ func (c *fulfillmentCollector) checkClaims(
 		// Replacement is a continuation of the original pass. Keep live
 		// sibling rows as hints without retrying their reviews or starting
 		// another round of measurements on a moving environment.
-		if !recheck && inputs.Registered(r.spec.Change, r.spec.Requirement) {
-			if inspectErr := r.inspect(ctx, c.stages); inspectErr != nil {
-				gaps = append(gaps, r.gap(inspectErr))
-			}
-			continue
-		}
-		due, checkErr := c.recheck(ctx, r, checks)
+		hintOnly := !recheck && inputs.Registered(r.spec.Change, r.spec.Requirement)
+		due, checkErr := c.recheck(ctx, r, checks, hintOnly)
 		if checkErr != nil {
 			gaps = append(gaps, r.gap(checkErr))
 		} else if due {
@@ -285,7 +280,7 @@ func (m fulfillmentInventories) inventory(p *productionStages, r *fulfillmentRec
 // A wake can follow an interrupted review or changed external inputs without
 // changing a released revision. Only live, reviewed rows settle a receiver.
 func (c *fulfillmentCollector) recheck(
-	ctx context.Context, r *fulfillmentReceiver, checks fulfillmentInventories,
+	ctx context.Context, r *fulfillmentReceiver, checks fulfillmentInventories, hintOnly bool,
 ) (bool, error) {
 	p := c.stages
 	if err := r.inspect(ctx, p); err != nil {
@@ -293,6 +288,11 @@ func (c *fulfillmentCollector) recheck(
 			return false, c.retire(ctx, r, err)
 		}
 		return false, err
+	}
+	// The previous pass may have retired this receiver's producer
+	// after inspecting the borrower. Only live hints can skip discovery.
+	if hintOnly {
+		return false, nil
 	}
 	for _, row := range r.rows {
 		if row.Key != r.auth.Access.Stage || !row.Resolved() {
