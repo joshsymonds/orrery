@@ -9,12 +9,22 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
 )
 
-// Version identifies the Result schema Run writes.
-const Version = 1
+const (
+	// Version identifies the Result schema Run writes.
+	Version = 1
+	// cleanupBound is the hang guard on cleanup. A healthy teardown ends well inside it. Once it passes, the fixture
+	// kills whatever has not stopped and cleanup fails naming it, so the run still returns a report while the world's
+	// parent is waiting for one.
+	cleanupBound = 10 * time.Second
+	// stageSource is the source of observe.Measure's stage brackets. They record the stage itself, so a failure never
+	// names one in place of what the stage observed.
+	stageSource = "runner"
+)
 
 // Select validates the registry and returns the chosen cases in declaration
 // order. A nil selection chooses the smoke cases. An explicit selection must be
@@ -59,21 +69,22 @@ func Select(all []journeys.Scenario, names []string) ([]journeys.Scenario, error
 }
 
 // Run executes one selected case against rec for the tested revision. Setup and
-// then the actor run under ctx; cleanup always runs afterwards under a context
-// that ctx's cancellation does not reach. The verdict sees only the recorded
-// events, and journeys.Verify judges its checks against the declared ones. A
-// failure names its stages and the last observation, never raw error text.
+// then the actor run under ctx; cleanup always runs afterwards under a bound of
+// its own that ctx's cancellation does not reach. The verdict sees only the
+// recorded events, and journeys.Verify judges its checks against the declared
+// ones. A failure names each failed stage with the last observation recorded
+// when it failed, never raw error text.
 func Run(ctx context.Context, revision string, scenario journeys.Scenario, rec journeys.Recorder) journeys.Result {
 	res := journeys.Result{Version: Version, Name: scenario.Name, Revision: revision}
 	if missing := missingDependency(revision, scenario, rec); missing != "" {
 		res.Failure = "missing " + missing
 		return res
 	}
-	failures, last := execute(ctx, scenario, rec)
+	failures := execute(ctx, scenario, rec)
 	events := rec.Snapshot()
 	res.Events = reportEvents(events)
 	if len(failures) > 0 {
-		res.Failure = strings.Join(failures, "; ") + "; last observation: " + last
+		res.Failure = strings.Join(failures, "; ")
 		return res
 	}
 	res.Checks = slices.Clone(scenario.Verdict(events))
@@ -146,19 +157,14 @@ func missingDependency(revision string, scenario journeys.Scenario, rec journeys
 }
 
 // execute runs setup then the actor, stopping at the first failure, and cleanup
-// in every case, including a panic in a stage. It returns the failed stages and
-// the last observation recorded when the first of them failed.
-func execute(
-	ctx context.Context,
-	scenario journeys.Scenario,
-	rec journeys.Recorder,
-) (failures []string, last string) {
+// in every case, including a panic in a stage. It returns each failed stage with
+// the last observation recorded when it failed.
+func execute(ctx context.Context, scenario journeys.Scenario, rec journeys.Recorder) (failures []string) {
 	defer func() {
-		if err := scenario.Cleanup(context.WithoutCancel(ctx)); err != nil {
-			failures = append(failures, "cleanup failed")
-			if last == "" {
-				last = lastObservation(rec)
-			}
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupBound)
+		defer cancel()
+		if err := scenario.Cleanup(cleanupCtx); err != nil {
+			failures = append(failures, failure("cleanup failed", rec))
 		}
 	}()
 	stages := []struct {
@@ -175,21 +181,29 @@ func execute(
 			if ctx.Err() != nil {
 				outcome = "interrupted"
 			}
-			return []string{stage.name + " " + outcome}, lastObservation(rec)
+			return []string{failure(stage.name+" "+outcome, rec)}
 		}
 	}
-	return nil, ""
+	return nil
 }
 
-// lastObservation names the most recent event by its synthetic labels only.
+// failure labels a failed stage with the last observation recorded so far.
+func failure(stage string, rec journeys.Recorder) string {
+	return stage + "; last observation: " + lastObservation(rec)
+}
+
+// lastObservation names the most recent event other than a stage bracket by its
+// synthetic labels only.
 func lastObservation(rec journeys.Recorder) string {
 	events := rec.Snapshot()
-	if len(events) == 0 {
-		return "none"
+	for _, e := range slices.Backward(events) {
+		if e.Source == stageSource {
+			continue
+		}
+		labels := []string{fmt.Sprintf("%s#%d", e.Source, e.Seq), string(e.Kind), e.Name, e.Phase, e.Outcome}
+		return strings.Join(slices.DeleteFunc(labels, func(label string) bool { return label == "" }), " ")
 	}
-	e := events[len(events)-1]
-	labels := []string{fmt.Sprintf("%s#%d", e.Source, e.Seq), string(e.Kind), e.Name, e.Phase, e.Outcome}
-	return strings.Join(slices.DeleteFunc(labels, func(label string) bool { return label == "" }), " ")
+	return "none"
 }
 
 // reportEvents copies events for the report without their private Data.

@@ -21,8 +21,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The world's fixed layout inside the child. The sandbox provides the runtime directory, the binaries and the tool
-// PATH. The fixture owns everything under workDir and, for a fleet, starts the tailscaled WhoIs substitute itself.
+// The world's fixed layout inside the child. bubblewrap provides the runtime directory, the binaries, the tool PATH and
+// childVar. The fixture owns everything under workDir. For a fleet it also creates the members' runtime directories
+// and serves the tailnet package's LocalAPI substitute at tailscaled's socket path, which answers the WhoIs the relay
+// and the node agents ask of tailscaled.
 const (
 	childVar    = "ORRERY_JOURNEY_CHILD"
 	workDir     = "/work"
@@ -61,7 +63,8 @@ func Start(ctx context.Context, rec journeys.Recorder) (*World, error) {
 }
 
 // Close stops the world's processes, latest first. It fails when any of them exited before Close, exited uncleanly or
-// had to be killed once ctx ended.
+// had to be killed once ctx ended. A forced close records the first process it killed as a cleanup event, so the
+// failure names that process.
 func (w *World) Close(ctx context.Context) error {
 	err := errors.Join(w.sup.close(ctx), w.fleet.close())
 	if w.stopTime != nil {
@@ -172,7 +175,7 @@ func startWith(
 	return w, nil
 }
 
-// checkChild accepts only the environment the sandbox sets once the child has entered it.
+// checkChild accepts only the environment bubblewrap sets for the child after clearing the launcher's.
 func checkChild(getenv func(string) string) error {
 	for _, want := range []struct{ key, value string }{
 		{childVar, "1"}, {"HOME", homeDir}, {"XDG_RUNTIME_DIR", runtimeDir}, {"SHELL", shellPath},

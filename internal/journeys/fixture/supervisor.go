@@ -26,6 +26,8 @@ const (
 	notifyReady = "READY=1"
 	// notifyBuffer holds one notification datagram.
 	notifyBuffer = 4096
+	// killed is the exit outcome of a process stop had to kill once its context ended.
+	killed = "killed"
 )
 
 // readiness is how a launch says it is ready. notify waits for READY=1 on the NOTIFY_SOCKET the supervisor gives it, as
@@ -53,7 +55,8 @@ type supervisor struct {
 	procs    []*proc
 }
 
-// proc is one supervised process. waitErr is set before exited closes, and outErr before output closes.
+// proc is one supervised process. waitErr is set before exited closes, and outErr before output closes. signaled is
+// set once stop has asked it to end, and forced once stop has had to kill it.
 type proc struct {
 	name     string
 	cmd      *exec.Cmd
@@ -62,6 +65,7 @@ type proc struct {
 	notify   net.PacketConn
 	pipe     *os.File
 	signaled atomic.Bool
+	forced   atomic.Bool
 	exited   chan struct{}
 	waitErr  error
 	output   chan struct{}
@@ -83,17 +87,27 @@ func startAll(ctx context.Context, rec journeys.Recorder, dir string, launches [
 }
 
 // close stops each process, latest first. It fails for a process that exited before close, exited uncleanly, or had to
-// be killed once ctx ended. A second close has nothing left to stop.
+// be killed once ctx ended. Once ctx has ended, every process still running is killed at once, so close records the
+// first process it had to kill as the culprit, after every exit. A second close has nothing left to stop.
 func (s *supervisor) close(ctx context.Context) error {
 	var errs []error
+	culprit := ""
 	for _, p := range slices.Backward(s.procs) {
 		early, err := p.stop(ctx)
 		if early {
 			err = errors.Join(fmt.Errorf("fixture: %s exited before close", p.name), err)
 		}
+		if culprit == "" && p.forced.Load() {
+			culprit = p.name
+		}
 		errs = append(errs, err)
 	}
 	s.procs = nil
+	if culprit != "" {
+		s.rec.Emit(journeys.Event{
+			Source: "fixture", Kind: journeys.Cleanup, Name: culprit, Phase: "exit", Outcome: killed,
+		})
+	}
 	return errors.Join(errs...)
 }
 
@@ -145,6 +159,9 @@ func (s *supervisor) reap(p *proc, done <-chan error) {
 	}
 	outcome := "exited"
 	switch {
+	// A process that exited cleanly as stop gave up on it was not killed.
+	case err != nil && p.forced.Load():
+		outcome = killed
 	case err != nil:
 		outcome = "failed"
 	case p.signaled.Load():
@@ -322,11 +339,13 @@ func (p *proc) terminate(ctx context.Context) error {
 	select {
 	case <-p.exited:
 	case <-ctx.Done():
+		p.forced.Store(true)
+		errs = append(errs, fmt.Errorf("fixture: %s did not stop: %w", p.name, ctx.Err()))
 		if err := p.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 			errs = append(errs, fmt.Errorf("fixture: kill %s: %w", p.name, err))
 		}
+		// SIGKILL cannot be caught or ignored, so the exit follows at once and reap records it.
 		<-p.exited
-		errs = append(errs, fmt.Errorf("fixture: %s did not stop: %w", p.name, ctx.Err()))
 	}
 	return errors.Join(errs...)
 }

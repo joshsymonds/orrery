@@ -80,9 +80,6 @@ func world(name, revision, mode string) error {
 	if err != nil || len(cases) != 1 {
 		return errors.New("invalid child scenario")
 	}
-	if err := os.Setenv("ORRERY_JOURNEY_CHILD", "1"); err != nil {
-		return err
-	}
 	guard, err := exectest.IsolateProviders("/work")
 	if err != nil {
 		return err

@@ -40,6 +40,9 @@ const (
 	homeDir      = "/work/home"
 	runtimeDir   = "/run/user"
 	shell        = "/bin/bash"
+	// childMarker tells the fixture it is inside this world. bubblewrap sets it after --clearenv, so no launcher's
+	// environment can supply it and nothing in the child has to set it for itself.
+	childMarker = "ORRERY_JOURNEY_CHILD"
 	// The child's synthetic identity is never root, so PostgreSQL agrees to run.
 	childName = "journey"
 	childID   = "1000"
@@ -98,6 +101,7 @@ func Command(ctx context.Context, cfg Config) (*exec.Cmd, error) {
 		setenv, "HOME", homeDir,
 		setenv, "XDG_RUNTIME_DIR", runtimeDir,
 		setenv, "SHELL", shell,
+		setenv, childMarker, "1",
 		"--chdir", workDir, "--", "/bin/journey",
 	}
 	//nolint:gosec // G204: bubblewrap runs with argv and no shell; every host path in it was checked above.
