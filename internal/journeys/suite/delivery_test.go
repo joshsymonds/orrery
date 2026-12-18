@@ -439,6 +439,12 @@ type delivery struct {
 }
 
 func (d *delivery) play(ctx context.Context, t *turn) (string, error) {
+	// All variants promise live inspection, including those with their own verifier.
+	if t.role == "verifier" && stageReview(t.Prompt) && !d.inspected.Swap(true) {
+		if err := inspect(ctx, d.rt, t.rec, t); err != nil {
+			return "", err
+		}
+	}
 	if d.participant != nil {
 		return d.participant(ctx, t)
 	}
@@ -470,11 +476,6 @@ func (d *delivery) standard(ctx context.Context, t *turn) (string, error) {
 			return "", errors.New("unexpected judgment")
 		}
 	case "verifier":
-		if stageReview(t.Prompt) && !d.inspected.Swap(true) {
-			if err := inspect(ctx, d.rt, t.rec, t); err != nil {
-				return "", err
-			}
-		}
 		raw, err = verifyTurn(ctx, t)
 	case "orrery-reviewer-floor",
 		"orrery-reviewer-release",

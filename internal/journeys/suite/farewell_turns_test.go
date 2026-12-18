@@ -116,7 +116,7 @@ func farewellLog(lines ...string) string {
 }
 
 // The farewell's evidence judge holds a run only when TestFarewell passed and the run exited 0, and fails it only
-// when TestFarewell failed on its own assertion. A build failure is no red witness.
+// when TestFarewell was absent or failed on its own assertion. A build failure is no red witness.
 func TestFarewellEvidenceJudgesOnlyTheFarewellsOwnResult(t *testing.T) {
 	t.Parallel()
 	red := farewellLog("=== RUN   TestFarewell",
@@ -133,6 +133,7 @@ func TestFarewellEvidenceJudgesOnlyTheFarewellsOwnResult(t *testing.T) {
 		findings                  int
 	}{
 		{"red on its own assertion", exited("1"), red, "fails", 1},
+		{"no matching test", exited("0"), farewellLog("testing: warning: no tests to run", "PASS", "ok  \tjourney.local/greeting\t0.001s [no tests to run]"), "fails", 1},
 		{"green", exited("0"), green, "holds", 0},
 		{"build failure", exited("1"), built, "", 0},
 		{"the greeting's test", exited("0"), greeting, "", 0},

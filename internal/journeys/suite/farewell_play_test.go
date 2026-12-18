@@ -192,18 +192,26 @@ var (
 )
 
 // farewellEvidence judges a farewell evidence run from its judge prompt and its stdout log: it fails when TestFarewell
-// failed on its own assertion that farewell() said the greeting alone, and holds when TestFarewell passed and the run
+// was absent or failed its own assertion that farewell() said the greeting alone. It holds only if it passed and the run
 // exited 0. Any other log, a build failure among them, is an error.
 func farewellEvidence(prompt, log string) ([]byte, error) {
 	results := farewellResult.FindAllStringSubmatch(log, -1)
 	exit := evidenceExit.FindStringSubmatch(prompt)
-	if len(results) != 1 || exit == nil {
+	absent := len(results) == 0 && strings.Contains(log, "[no tests to run]") && exit != nil && exit[1] == "0"
+	if !absent && (len(results) != 1 || exit == nil) {
 		return nil, fmt.Errorf("%d results of %s and no single exit is no farewell verdict", len(results),
 			workflow.FarewellTest)
 	}
 	findings := []map[string]string{}
 	result := "holds"
 	switch {
+	case absent:
+		result = "fails"
+		findings = append(findings, map[string]string{
+			"id": "test-absent", "claim": workflow.FarewellTest + " did not run at this revision.",
+			"citation": "1", "location": workflow.FarewellFile, "evidence": log,
+			"verify_by": "Run " + workflow.FarewellTest + ".",
+		})
 	case results[0][1] == "PASS" && exit[1] == "0":
 	case results[0][1] == "FAIL" && exit[1] != "0" && farewellAlone.MatchString(log):
 		result = "fails"
