@@ -682,3 +682,17 @@ func TestProofRecipeRefusesWithoutThePinnedEnvironment(t *testing.T) {
 		t.Errorf("execution without the pinned environment: want a non-zero exit, got %v", err)
 	}
 }
+
+// Tasks have distinct evidence receivers. Binding check alone leaves a real
+// task unable to attribute its baseline even when its capture was judged.
+func TestProjectBindsEachEvidenceReceiver(t *testing.T) {
+	t.Parallel()
+	c := newProofWorld(t).c
+	for stage, phase := range map[string]string{"task-baseline": "red", "task-witness": "red", "task-candidate": "green", "fulfillment": "claim", "release": "claim", "integration": "check", "take_main": "check", "integrate": "check", "round": "check", "conflict": "check"} {
+		if !slices.ContainsFunc(c.policy.Bindings, func(b proof.StageBinding) bool {
+			return b.Stage == stage && b.Gate == "" && slices.Contains(b.Scope.Phases, phase)
+		}) {
+			t.Errorf("no %s binding at %s", phase, stage)
+		}
+	}
+}

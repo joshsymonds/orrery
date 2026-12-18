@@ -131,6 +131,25 @@ inputs = [
 ]
 members = [{id="greeting-test", selector="TestGreeting"}]
 
+[[recipes]]
+id="claims"
+directory="."
+argv=["scripts/proof","run","claims"]
+discovery=[{kind="claim", argv=["scripts/proof","discover","claims"], format="proofproject/v1", required=true}]
+inputs=[
+ {kind="external", name="accepted claim authority and witnesses", required=true},
+ {kind="selection", name="base", required=true},
+ {kind="tree", name="candidate", required=true},
+ {kind="toolchain", name="go", required=true},
+]
+members=[{id="accepted-claim",selector="accepted-claim"}]
+
+[[obligations]]
+id="accepted-claim"
+recipe="claims"
+scope={required=true,phases=["claim","red","green"]}
+witnesses=[{id="accepted-claim",member="accepted-claim",assertion="accepted-claim"}]
+
 [[obligations]]
 id = "greeting-test"
 recipe = "greeting"
@@ -145,25 +164,57 @@ version = 1
 [[bindings]]
 stage = "task"
 gate = "check"
-scope = {required=true, phases=["check"]}
+scope = {required=true, phases=["check","claim"]}
 
 [[bindings]]
 stage = "task-gate"
 gate = "check"
-scope = {required=true, phases=["check"]}
+scope = {required=true, phases=["check","claim"]}
 
 [[bindings]]
 stage = "green"
 gate = "check"
-scope = {required=true, phases=["check"]}
+scope = {required=true, phases=["check","claim"]}
 
 [[bindings]]
 stage = "release"
-scope = {required=true, phases=["check"]}
+scope = {required=true, phases=["check","claim"]}
 
 [[bindings]]
 stage = "fulfillment"
-scope = {required=true, phases=["check"]}
+scope = {required=true, phases=["check","claim"]}
+
+[[bindings]]
+stage="task-baseline"
+scope={required=true,phases=["red"]}
+
+[[bindings]]
+stage="task-witness"
+scope={required=true,phases=["red"]}
+
+[[bindings]]
+stage="task-candidate"
+scope={required=true,phases=["green"]}
+
+[[bindings]]
+stage="integration"
+scope={required=true,phases=["check","claim"]}
+
+[[bindings]]
+stage="conflict"
+scope={required=true,phases=["check","claim"]}
+
+[[bindings]]
+stage="integrate"
+scope={required=true,phases=["check","claim"]}
+
+[[bindings]]
+stage="round"
+scope={required=true,phases=["check","claim"]}
+
+[[bindings]]
+stage="take_main"
+scope={required=true,phases=["check","claim"]}
 `
 
 // recordEffect is sourced by every script before it does anything else.
