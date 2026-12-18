@@ -17,44 +17,76 @@ case "${1-}" in
   happy|sad|all|remaining) [[ $# == 1 ]] || usage; export ORRERY_JOURNEY_PROOF="$1" ;;
   *) usage ;;
 esac
+# The revision the suite names in its reports, computed as its prepare does: HEAD, marked -dirty when the tree has
+# uncommitted changes. remaining tests only the reviewed source, so it refuses a changed tree.
+revision=$(git rev-parse HEAD)
+if [[ -n $(git status --porcelain --untracked-files=normal) ]]; then
+  if [[ $ORRERY_JOURNEY_PROOF == remaining ]]; then
+    echo "The tree has uncommitted changes; remaining tests only the reviewed source" >&2
+    exit 1
+  fi
+  revision+=-dirty
+fi
 umask 077
 parent=${ORRERY_JOURNEY_OUTPUT:-${TMPDIR:-/var/tmp}}
 out=$(mktemp -d "$parent/journeys.XXXXXXXX")
 export ORRERY_JOURNEY_OUTPUT="$out"
 echo "Private journey reports in $out"
+# focused 'PREFIX...' PKG...: runs the top-level tests whose names start with one of the space-separated prefixes in
+# the packages, and requires a passing one for each prefix across them, since go test passes a -run matching nothing.
+focused() {
+  local prefixes=$1 events passed prefix
+  shift
+  events=$(mktemp "$out/focused.XXXXXXXX")
+  if ! go test -count=1 -json -run "^(${prefixes// /|})" "$@" >"$events"; then
+    jq -Rj '. as $line | try (fromjson | objects | .Output // empty) catch ($line + "\n")' "$events"
+    return 1
+  fi
+  passed=$(jq -nRr 'inputs | fromjson? | objects | select(.Action == "pass") | .Test // empty |
+    select(contains("/") | not)' "$events")
+  for prefix in $prefixes; do
+    grep -q -- "^$prefix" <<<"$passed" || { echo "No passing $prefix test in $*" >&2; return 1; }
+  done
+  echo "Focused tests passed: $(sort -u <<<"$passed" | paste -sd, -)"
+}
 case $ORRERY_JOURNEY_PROOF in
   runtime)
     go test -count=1 ./internal/journeys ./internal/journeys/device ./internal/journeys/fixture \
       ./internal/journeys/observe ./internal/journeys/peer ./internal/journeys/registry \
       ./internal/journeys/sandbox ./internal/journeys/timeline
-    go test -count=1 -v -run '^(TestRuntimeSelection|TestControls.*)$' ./internal/journeys/suite
+    focused 'TestRuntimeSelection TestControls' ./internal/journeys/suite
     ;;
-  timing) go test -count=1 ./internal/journeys/timeline ./internal/journeys/reuse ;;
+  timing)
+    go test -count=1 ./internal/journeys/timeline ./internal/journeys/reuse ./internal/journeys/registry
+    focused 'TestRuntimeSelection TestRemainingNeedsTheReviewedSmokeReport' ./internal/journeys/suite
+    # Full and changed gate selection, checked without a recursive gate.
+    bash scripts/check-changed-test.sh
+    ;;
   conversation) go test -count=1 ./internal/journeys/conversation ;;
   delivery)
     go test -count=1 ./internal/journeys/director ./internal/journeys/owner \
       ./internal/journeys/workflow ./internal/journeys/released
-    go test -count=1 -run '^Test(DeliveryWork|Fulfillment|OwnerDelivery|RuntimeSelection)' ./internal/journeys/suite
+    focused 'TestDeliveryWork TestFulfillment TestOwnerDelivery TestRuntimeSelection' ./internal/journeys/suite
     ;;
   proof)
     go test -count=1 ./internal/journeys/project ./internal/journeys/claimjudge \
       ./internal/journeys/selection ./internal/journeys/witness
-    go test -count=1 -run '^Test(Gate|Inspection)' ./internal/journeys/suite
+    focused 'TestGate TestInspection' ./internal/journeys/suite
     ;;
   routing)
     go test -count=1 ./internal/journeys/accounting ./internal/journeys/peer
-    go test -count=1 -run '^Test(Legacy|Resume|Route|Routing|ObserveParticipant|PolicyChecks)' ./internal/journeys/suite
+    focused 'TestLegacy TestResume TestRoute TestObserveParticipant TestPolicyChecks' ./internal/journeys/suite
     ;;
   recovery)
     go test -count=1 ./internal/journeys/gitgate ./internal/journeys/restart
-    go test -count=1 -run '^Test(Inspection|Adoption|Recovery)' ./internal/journeys/suite
+    focused 'TestInspection TestRecovery' ./internal/journeys/suite
     ;;
   fleet)
     go test -count=1 ./internal/journeys/tailnet
-    go test -count=1 -run '^Test(Fleet|Partition|Remote|Contention|Stall)' ./internal/journeys/suite
+    focused 'TestFleet TestPartition TestRemote TestContention TestStall' ./internal/journeys/suite
     ;;
   repair)
-    go test -count=1 -run '^Test(Finding|Blockedproof|Fanout|Joint|VerifyJoint|Farewell|Turn)' \
+    focused 'TestFinding TestBlockedproof TestFanout TestJoint TestVerifyJoint TestFarewell TestTurn' \
       ./internal/journeys/suite ./internal/journeys/director ./internal/journeys/released ./internal/journeys/workflow
     ;;
 esac
@@ -62,6 +94,9 @@ go test -count=1 -v -run '^TestJourneys$' ./internal/journeys/suite
 [[ -s "$out/selected" ]] || { echo "No journeys selected" >&2; exit 1; }
 while IFS= read -r name; do
   [[ -s "$out/$name.json" ]] || { echo "Missing report for $name" >&2; exit 1; }
+  jq -e --arg name "$name" --arg revision "$revision" '
+    .Version == 1 and .Name == $name and .Revision == $revision and .Passed == true
+  ' "$out/$name.json" >/dev/null || { echo "Report for $name failed or is not for $revision" >&2; exit 1; }
 done < "$out/selected"
 # The controls run with these selections. Their report must be for this revision
 # and hold exactly the required controls, each passing.
@@ -70,7 +105,7 @@ case $ORRERY_JOURNEY_PROOF in
     controls='["overlap","decoys-planted","environ-clean","network-private",'
     controls+='"lost-child-report","guard-report","traps-untouched","traps-working"]'
     [[ -s "$out/controls.json" ]] || { echo "Missing controls report" >&2; exit 1; }
-    jq -e --arg revision "$(git rev-parse HEAD)" --argjson required "$controls" '
+    jq -e --arg revision "$revision" --argjson required "$controls" '
       .Version == 1 and .Revision == $revision and .Passed == true and
       (.Checks | length) == ($required | length) and
       ([.Checks[] | select(.Pass == true) | .Name] | sort) == ($required | sort)
