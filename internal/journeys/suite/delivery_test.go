@@ -22,9 +22,13 @@ import (
 func proposal() journeys.Scenario {
 	rt := new(runtime)
 	return journeys.Scenario{
-		Name: "delivery-proposal", Required: []string{"proposal", "unregistered", "stale", "begin"},
+		Name: "delivery-proposal", Required: []string{"proposal", "unregistered", "stale", "begin", "accepted-notice"},
 		Setup: func(ctx context.Context, rec journeys.Recorder) error {
 			return rt.open(ctx, rec, func(ctx context.Context, t *turn) (string, error) {
+				if t.Caller == sessionID && strings.Contains(t.Prompt, "the owner accepted it at version 1.") {
+					rec.Emit(journeys.Event{Source: "director", Kind: journeys.Protocol, Name: "accepted-notice"})
+					return "I will wait for delivery.", nil
+				}
 				if t.Caller != sessionID || !strings.Contains(t.Prompt, director.Prompt) {
 					return "", errors.New("unexpected Director turn")
 				}
@@ -69,12 +73,19 @@ func proposal() journeys.Scenario {
 				return err
 			}
 			rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "proposal", Data: data})
-			return owner.Begin(ctx, rt.client, rt.URL, r, rec)
+			if beginErr := owner.Begin(ctx, rt.client, rt.URL, r, rec); beginErr != nil {
+				return beginErr
+			}
+			_, err = rec.Await(ctx, func(e journeys.Event) bool { return e.Name == "accepted-notice" })
+			return err
 		},
 		Verdict: func(events []journeys.Event) []journeys.Check {
 			var checks []journeys.Check
 			want := map[string]string{"unregistered": "unauthenticated", "stale": "aborted", "begin": "accepted"}
 			for _, e := range events {
+				if e.Name == "accepted-notice" {
+					checks = append(checks, journeys.Check{Name: e.Name, Pass: e.Source == "director"})
+				}
 				if result, ok := want[e.Name]; ok && e.Source == "owner" {
 					checks = append(checks, journeys.Check{Name: e.Name, Pass: e.Outcome == result})
 				}
