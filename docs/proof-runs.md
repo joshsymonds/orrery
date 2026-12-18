@@ -59,8 +59,21 @@ fresh work. Rechecking and new collection use separate discovery passes so
 work that waits on recovery cannot inherit an old probe. During each pass,
 identical requests within the same Change, gate and snapshot share one
 [recipe measurement](../internal/enginehost/proofrecipe.go). The measurement
-includes the request’s claims and released sources. This optimization covers
-discovery. Each fulfillment execution retains its own reservation.
+includes the request’s claims and released sources.
+
+At selection the collector supplies [settled observations](../internal/store/proofprior.go)
+from earlier receivers of that Change. An ordinary `check` or `check-changed`
+can use the same physical run for another Requirement when only the claim
+differs. The store checks the original producer, gate, activation, requested and
+actual manifests, isolation and live ownership. Fresh, independent and private
+runs stay separate. The verifier chooses whether to reuse a matching observation.
+
+Each receiving Requirement still needs its own applicability decision and
+execution and assertion verdicts. The [delivery view](../internal/store/proofdelivery_shared.go)
+can show opposite verdicts beside the same run ID. A definite failed assertion
+remains a failure. An interrupted review resumes from the selection. If its
+source disappears, the verifier chooses again from current evidence. Retiring
+a producer also withdraws credit from its dependent reviews.
 
 ## Offering independent work
 

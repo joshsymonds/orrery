@@ -29,6 +29,8 @@ func NewProofStages(service proof.StageService) ProofStages {
 	return ProofStages{StageService: service}
 }
 
+const fulfillmentStage = "fulfillment"
+
 // ProofStageDriver adds judgment and scheduling to the host's lifecycle ports.
 // Runs owns the same authenticated model, application service and ledger used on resume.
 type ProofStageDriver struct {
@@ -60,6 +62,7 @@ type StageMember struct {
 
 // StageOutcome separates pending execution from receiving verdicts.
 type StageOutcome struct {
+	reviewErr     error
 	waiting       bool
 	Choice        *v1.ProofRecord_Disposition
 	applicationID string
@@ -638,6 +641,22 @@ func (d ProofStageDriver) restoreSelection(
 	out *StageOutcome,
 ) (pendingSelection, error) {
 	result, saved, err := d.savedSelection(ctx, auth, p.judgment.Request)
+	// A producer may retire while the receiving review is interrupted.
+	// Reassess only a saved citation that has actually disappeared. Follow
+	// the durable selections again on restart, even across repeated losses.
+	for err == nil && saved && key.Stage == fulfillmentStage && p.lostCitation(result) {
+		id := p.member.Set.RequestID + "/reassess/" + signalIdentity(result.Id)
+		p = d.selection(
+			auth,
+			key,
+			in,
+			p.member,
+			id,
+			". The observation selected earlier is no longer available for this claim. Choose from current evidence.",
+			out,
+		)
+		result, saved, err = d.savedSelection(ctx, auth, p.judgment.Request)
+	}
 	if !saved || err != nil {
 		return p, err
 	}
@@ -647,6 +666,19 @@ func (d ProofStageDriver) restoreSelection(
 	}
 	err = p.restore(ctx, in, result, out)
 	return p, err
+}
+
+func (p *pendingSelection) lostCitation(result *proof.Record) bool {
+	if !p.matches(result) {
+		return false
+	}
+	c := result.GetResult().GetSelection().GetDispositions()[0]
+	if c.GetAction() != selectionReuse || len(c.GetCoverage().GetMembers()) != 1 {
+		return false
+	}
+	return !slices.ContainsFunc(p.member.Prior, func(prior proof.RecordedObservation) bool {
+		return prior.Observation.GetId() == c.Coverage.Members[0]
+	})
 }
 
 func (d ProofStageDriver) savedSelection(
@@ -775,6 +807,11 @@ func (d ProofStageDriver) commitSelection(
 			return err
 		}
 	}
+	// A saved selection grants no credit. Recovery can finish the missing
+	// review without asking for a selection or offering another command.
+	if out.reviewErr != nil {
+		return out.reviewErr
+	}
 	if out.Choice.Action == selectionReuse && out.applicationID != "" && d.StageService != nil {
 		r := out.Review
 		progress := proof.StageProgress{
@@ -888,12 +925,22 @@ func (driver *runDriver) tryReuse(
 		}
 		review, applyErr := driver.priorReview(ctx, member, prior, out)
 		out.Review = review
+		if out.reviewErr != nil {
+			out.Choice = proto.CloneOf(choice)
+			out.Choice.State = v1.ProofRecord_OUTCOME_PENDING
+			return
+		}
 		if applyErr != nil {
 			out.Gap = applyErr.Error()
 			return
 		}
 		pair := review.GetResult().GetReview()
-		if cleanVerdict(pair.GetExecution()) && cleanVerdict(pair.GetAssertion()) && len(review.Uncertainties) == 0 {
+		// A completed check can disprove a different claim. Preserve that
+		// verdict instead of automatically repeating the same measurement.
+		assertion := pair.GetAssertion()
+		decided := cleanVerdict(assertion) || (driver.auth.Access.Stage.Stage == fulfillmentStage &&
+			assertion.GetOutcome() == v1.ProofRecord_OUTCOME_FAILED && len(assertion.Uncertainties) == 0)
+		if cleanVerdict(pair.GetExecution()) && decided && len(review.Uncertainties) == 0 {
 			out.Choice = proto.CloneOf(choice)
 			out.Choice.State = v1.ProofRecord_OUTCOME_PENDING
 		}
@@ -959,6 +1006,9 @@ func (driver *runDriver) priorReview(
 		return nil, proof.ErrUnavailable
 	}
 	if reviewErr := driver.review(ctx, owner, prior.Observation, applied); reviewErr != nil {
+		if driver.auth.Access.Stage.Stage == fulfillmentStage {
+			out.reviewErr = reviewErr
+		}
 		return nil, reviewErr
 	}
 	result, err := driver.host.Ledger.ProofDelivery(ctx, driver.auth, req.Scope.Change, applied.Id+"/review")
@@ -1139,7 +1189,7 @@ func (d ProofStageDriver) RunBinding(
 	if err != nil {
 		return err
 	}
-	return run()
+	return run(rows)
 }
 
 // DiscoveryPass can also remeasure a stored manifest for its authenticated stage.
@@ -1167,6 +1217,8 @@ func (d ProofStageDriver) NewInventory() DiscoveryPass {
 
 // PrepareBinding records each receiver separately. Fulfillment can discover
 // matching recipes for all claims before starting the first verifier.
+// Pass the latest inspected progress to the returned function so it can
+// consider observations that settled after discovery.
 func (d ProofStageDriver) PrepareBinding(
 	ctx context.Context,
 	auth proof.RunAuthority,
@@ -1177,7 +1229,7 @@ func (d ProofStageDriver) PrepareBinding(
 	due []string,
 	rows []proof.StageProgress,
 	discovery proof.StageDiscovery,
-) (func() error, error) {
+) (func([]proof.StageProgress) error, error) {
 	key := auth.Access.Stage
 	if !matchesBinding(key, spec, binding, pin) {
 		return nil, proof.ErrStale
@@ -1246,9 +1298,9 @@ func (d ProofStageDriver) PrepareBinding(
 		inventory.Members = append(inventory.Members, m)
 	}
 	d.Runs.LogProofTime(spec.Change, "inventory", key.Key(), started)
-	return func() error {
+	return func(priors []proof.StageProgress) error {
 		if len(inventory.Members) > 0 {
-			runErr := d.driveInventory(ctx, auth, key, spec, inventory, rows)
+			runErr := d.driveInventory(ctx, auth, key, spec, inventory, priors)
 			return inventoryResult(pending, runErr)
 		}
 		return errors.Join(pending...)
@@ -1428,7 +1480,11 @@ func (d ProofStageDriver) populatePriors(
 	for _, m := range in.Members {
 		ob := m.Obligation.GetObligation()
 		c := m.Set.Inputs.Receiver
-		if !proof.ReusableCheck(ob, in.Binding.Checks...) || independentMember(in.Floor, m) ||
+		eligible := proof.ReusableCheck(ob, in.Binding.Checks...)
+		if auth.Access.Stage.Stage == fulfillmentStage {
+			eligible = !in.Binding.Scope.Always && proof.FulfillmentCheck(ob)
+		}
+		if !eligible || independentMember(in.Floor, m) ||
 			readerExcluded(auth, in, m) {
 			continue
 		}

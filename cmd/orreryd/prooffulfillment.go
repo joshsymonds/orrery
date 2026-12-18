@@ -143,7 +143,7 @@ func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecor
 			pending = append(pending, r)
 		}
 	}
-	gaps = append(gaps, c.stages.collectClaims(ctx, pending))
+	gaps = append(gaps, c.stages.collectClaims(ctx, pending, receivers))
 	return errors.Join(gaps...)
 }
 
@@ -239,6 +239,9 @@ func (c *fulfillmentCollector) recheck(
 ) (bool, error) {
 	p := c.stages
 	if err := r.inspect(ctx, p); err != nil {
+		if errors.Is(err, store.ErrStaleFulfillmentSource) {
+			return false, c.retire(ctx, r, err)
+		}
 		return false, err
 	}
 	for _, row := range r.rows {
@@ -252,13 +255,17 @@ func (c *fulfillmentCollector) recheck(
 		if !errors.Is(err, proof.ErrStale) {
 			return false, fmt.Errorf("%s: %w", row.Obligation, err)
 		}
-		if retireErr := p.InvalidateStage(ctx, r.auth, row.Key.Activation, err.Error()); retireErr != nil {
-			return false, errors.Join(err, retireErr)
-		}
-		c.signal(r.spec.Change)
-		return false, nil
+		return false, c.retire(ctx, r, err)
 	}
 	return len(r.missing()) > 0, nil
+}
+
+func (c *fulfillmentCollector) retire(ctx context.Context, r *fulfillmentReceiver, reason error) error {
+	if err := c.stages.InvalidateStage(ctx, r.auth, r.auth.Access.Stage.Activation, reason.Error()); err != nil {
+		return errors.Join(reason, err)
+	}
+	c.signal(r.spec.Change)
+	return nil
 }
 
 // Resume before discovery. A previous attempt may finish its missing review
@@ -280,7 +287,7 @@ func (r *fulfillmentReceiver) resume(ctx context.Context, p *productionStages) e
 
 // Finish discovery before waiting for a verifier or an executor. Each pass
 // has its own cache, including a fresh pass after any recovery work.
-func (p *productionStages) collectClaims(ctx context.Context, pending []*fulfillmentReceiver) error {
+func (p *productionStages) collectClaims(ctx context.Context, pending, receivers []*fulfillmentReceiver) error {
 	var due []*fulfillmentReceiver
 	var gaps []error
 	for _, r := range pending {
@@ -300,7 +307,7 @@ func (p *productionStages) collectClaims(ctx context.Context, pending []*fulfill
 			gaps = append(gaps, r.gap(err))
 			continue
 		}
-		runs = append(runs, func() error { return r.finish(ctx, p, run) })
+		runs = append(runs, func() error { return r.finish(ctx, p, run, receivers) })
 	}
 	for _, run := range runs {
 		gaps = append(gaps, run())
@@ -308,8 +315,27 @@ func (p *productionStages) collectClaims(ctx context.Context, pending []*fulfill
 	return errors.Join(gaps...)
 }
 
-func (r *fulfillmentReceiver) finish(ctx context.Context, p *productionStages, run func() error) error {
-	if err := run(); err != nil {
+func (r *fulfillmentReceiver) finish(
+	ctx context.Context,
+	p *productionStages,
+	run func([]proof.StageProgress) error,
+	receivers []*fulfillmentReceiver,
+) error {
+	// Earlier receivers may have finished since discovery. Their rows
+	// are lookup hints only. The ledger checks live ownership at use.
+	var siblings []proof.StageProgress
+	for _, other := range receivers {
+		if other == r || other.spec.Change != r.spec.Change || other.binding.Gate != r.binding.Gate ||
+			other.spec.Snapshot != r.spec.Snapshot {
+			continue
+		}
+		for _, row := range other.rows {
+			if row.Key == other.auth.Access.Stage && row.Disposition == proof.Settled {
+				siblings = append(siblings, row)
+			}
+		}
+	}
+	if err := run(siblings); err != nil {
 		return r.gap(err)
 	}
 	if err := r.inspect(ctx, p); err != nil {

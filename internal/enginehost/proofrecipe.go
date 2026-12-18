@@ -126,7 +126,7 @@ func matchesReviewedRecipe(recipe proof.Recipe, manifest *v1.ProofRecord_Manifes
 // Resolve and Check also enter through exchange, including applicability
 // rechecks that do not call DiscoverStage.
 func (project *ProjectRecipes) bindDelivery(req *proof.RecipeRequest, scope *v1.ProofRecord_Scope) error {
-	if project.Stage.Stage != "fulfillment" {
+	if project.Stage.Stage != fulfillmentStage {
 		return nil
 	}
 	var stage proof.ActivationSpec
@@ -1006,18 +1006,15 @@ func sameInventory(first, next proof.StageKey) bool {
 	if first == next {
 		return true
 	}
-	if first.Stage != "fulfillment" || next.Stage != first.Stage || first.Gate != next.Gate {
+	if first.Stage != fulfillmentStage || next.Stage != first.Stage || first.Gate != next.Gate {
 		return false
 	}
-	var a, b proof.ActivationSpec
-	if json.Unmarshal([]byte(first.Activation.Identity()), &a) != nil ||
-		json.Unmarshal([]byte(next.Activation.Identity()), &b) != nil ||
-		a.Requirement == "" || b.Requirement == "" || a.InputDigest == "" {
+	var b proof.ActivationSpec
+	if json.Unmarshal([]byte(next.Activation.Identity()), &b) != nil {
 		return false
 	}
-	a.Requirement = b.Requirement
-	activation, err := proof.FreezeActivation(a)
-	return err == nil && activation == next.Activation
+	sibling, ok := first.ForRequirement(b.Requirement)
+	return ok && sibling == next
 }
 
 // Only exact member gaps in a reviewed report may be isolated. A missing,

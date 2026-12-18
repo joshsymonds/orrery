@@ -113,8 +113,15 @@ func (a *deliveryAuthority) credit(
  AND p.stage='fulfillment' AND NOT EXISTS(SELECT 1 FROM proof_stage_progress newer
  WHERE newer.stage_key=p.stage_key AND newer.obligation=p.obligation AND newer.revision>p.revision)
  AND (($3 AND p.disposition='inapplicable' AND p.decision_id=$4) OR
- (NOT $5 AND p.disposition='settled' AND p.stage_key IN
- (SELECT (reservation::json #>> '{stage}') FROM proof_runs WHERE attempt_id=$6)))`,
+ (NOT $5 AND p.disposition='settled' AND EXISTS (
+   SELECT 1 FROM proof_runs run
+   JOIN proof_stage_progress src ON src.stage_key=(run.reservation::json #>> '{stage}')
+   JOIN proof_activations producer ON producer.activation_key=src.activation_key
+   WHERE run.attempt_id=$6 AND src.obligation=p.obligation AND src.gate=p.gate
+   AND src.stage=p.stage AND producer.retired_reason IS NULL
+   AND (src.stage_key=p.stage_key OR
+       (convert_from(producer.identity_json,'UTF8')::jsonb - 'requirement') =
+       (convert_from(a.identity_json,'UTF8')::jsonb - 'requirement')))))`,
 		p.Change, p.Requirement, excluded, p.Run, excluded, record.GetObservation().GetAttemptId())
 	if err != nil {
 		return fmt.Errorf("delivery progress: %w", err)

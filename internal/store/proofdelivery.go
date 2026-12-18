@@ -45,7 +45,8 @@ func bindDeliveryProof(
 		if err := graph.load(ctx); err != nil {
 			return err
 		}
-		if err := graph.deliveryFacts(ctx, changes, key); err != nil {
+		projection := deliveryProjection{proofGraph: graph}
+		if err := projection.deliveryFacts(ctx, changes, key); err != nil {
 			return err
 		}
 	}
@@ -103,12 +104,19 @@ func (change *deliveryRevisions) afterRelease(claim *v1.DeliveryRequirement) {
 	}
 }
 
-func (g *proofGraph) deliveryFacts(ctx context.Context, changes map[string]*deliveryRevisions, key string) error {
+func (g *deliveryProjection) deliveryFacts(
+	ctx context.Context,
+	changes map[string]*deliveryRevisions,
+	key string,
+) error {
 	claims := map[string]*v1.DeliveryRequirement{}
 	for _, claim := range g.delivery.Requirements {
 		claims[claim.Id] = claim
 	}
 	ids := slices.Sorted(stdmaps.Keys(g.nodes))
+	if err := g.indexShared(ctx, ids, claims, key); err != nil {
+		return err
+	}
 	for _, id := range ids {
 		record := g.nodes[id]
 		change := changes[record.Scope.Change]
@@ -167,7 +175,7 @@ func (g *proofGraph) deliveryDisposition(record *proof.Record, claims map[string
 	}
 }
 
-func (g *proofGraph) deliveryObservation(
+func (g *deliveryProjection) deliveryObservation(
 	ctx context.Context,
 	record *proof.Record,
 	consumer *proofConsumer,
@@ -209,7 +217,7 @@ func (g *proofGraph) deliveryObservation(
 	return item, nil
 }
 
-func (g *proofGraph) measureDelivery(
+func (g *deliveryProjection) measureDelivery(
 	ctx context.Context,
 	record *proof.Record,
 	consumer *proofConsumer,
@@ -341,14 +349,18 @@ func (g *proofGraph) deliveryReview(
 		if obs == nil || !containsConsumer(g.nodes[obs.AttemptId].GetAttempt().Consumers, pair.Receiver) {
 			continue
 		}
-		item.Reason += fmt.Sprintf(
-			" [review %s, execution %s, assertion %s]",
-			record.Id,
-			pair.Execution.GetOutcome(),
-			pair.Assertion.GetOutcome(),
-		)
-		applyReviewOutcomes(item, pair)
+		describeReview(item, record.Id, pair)
 	}
+}
+
+func describeReview(item *v1.DeliveryProof, id string, pair *v1.ProofRecord_Verdicts) {
+	item.Reason += fmt.Sprintf(
+		" [review %s, execution %s, assertion %s]",
+		id,
+		pair.Execution.GetOutcome(),
+		pair.Assertion.GetOutcome(),
+	)
+	applyReviewOutcomes(item, pair)
 }
 
 func applyReviewOutcomes(item *v1.DeliveryProof, pair *v1.ProofRecord_Verdicts) {
@@ -446,7 +458,7 @@ func (g *proofGraph) deliveredActivation(spec proof.ActivationSpec, scope *proof
 	return true
 }
 
-func (g *proofGraph) claimObservations(
+func (g *deliveryProjection) claimObservations(
 	ctx context.Context,
 	record *proof.Record,
 	claims map[string]*v1.DeliveryRequirement,
@@ -475,7 +487,7 @@ func (g *proofGraph) claimObservations(
 
 // The reservation identifies managed observations even during the interval
 // between retaining a physical report and committing its independent review.
-func (g *proofGraph) fulfillmentCredit(
+func (g *deliveryProjection) fulfillmentCredit(
 	ctx context.Context,
 	key string,
 	record *proof.Record,
@@ -510,6 +522,9 @@ func (g *proofGraph) fulfillmentCredit(
 		return nil
 	}
 	err = g.verifyDeliveryRun(ctx, key, record, stage, gate, identity)
+	if err == nil {
+		return g.creditShared(ctx, item, consumer, stage)
+	}
 	if errors.Is(err, proof.ErrStale) || errors.Is(err, proof.ErrForbidden) || errors.Is(err, proof.ErrNotFound) {
 		item.Applicable = false
 		item.InapplicableReason = "delivery authority, inputs or placement changed"

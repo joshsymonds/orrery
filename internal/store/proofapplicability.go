@@ -456,7 +456,7 @@ func (graph *proofGraph) applicationSource(
 		proto.Equal(graph.in.Scope, app.Source.GetScope()) {
 		return graph, nil
 	}
-	if graph.owner != nil && samePriorReceiver(app.Source, receiver) && !graph.owner.owns(app.ObservationId) {
+	if graph.owner != nil && graph.priorReceiver(app.Source, receiver) && !graph.owner.owns(app.ObservationId) {
 		return graph.priorSource(ctx, app)
 	}
 	if graph.owner != nil && app.Source.GetScope().GetChange() != graph.in.Scope.Change &&

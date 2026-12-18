@@ -348,9 +348,17 @@ func judgeInteraction(t *testing.T, st *store.Store, change string, runs []strin
 		Snapshot: d.Snapshot,
 		Action:   "judge",
 		Reason:   "Combined release review",
-		Verdicts: []*v1.DeliveryVerdict{
-			{Requirement: "R1", Verdict: verdict, Runs: runs, Reason: "Checked both receiver assertions"},
-		},
+	}
+	for _, claim := range d.Requirements {
+		req.Verdicts = append(
+			req.Verdicts,
+			&v1.DeliveryVerdict{
+				Requirement: claim.Id,
+				Verdict:     verdict,
+				Runs:        runs,
+				Reason:      "Checked both receiver assertions",
+			},
+		)
 	}
 	result, err := st.DecideDelivery(
 		ctx,
@@ -375,10 +383,44 @@ func judgeInteraction(t *testing.T, st *store.Store, change string, runs []strin
 }
 
 func TestProductionFulfillmentInventory(t *testing.T) {
+	t.Run("separate", func(t *testing.T) { checkFulfillmentInventory(t, false) })
+	t.Run("shared", func(t *testing.T) { checkFulfillmentInventory(t, true) })
+	t.Run("joint acceptance", checkSharedAcceptance)
+	t.Run("retired producer", checkRetiredProducer)
+	t.Run("interrupted reuse", func(t *testing.T) { checkInterruptedReuse(t, false) })
+	t.Run("interrupted retirement", func(t *testing.T) { checkInterruptedReuse(t, true) })
+}
+
+func (fixture *deliveryCase) reuseChecks() {
+	fixture.stages.host.proofRuns.Services.Model = proof.RespondFunc(
+		func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+			r, err := fixture.placement.Decide(ctx, j)
+			if choices := r.GetDecision().GetSelection().GetDispositions(); len(choices) == 1 {
+				for _, rec := range j.Citations {
+					if rec.GetObservation() != nil {
+						choices[0].Action = "reuse"
+						choices[0].Reason = "Same measured inputs and witness"
+						choices[0].Coverage = &v1.ProofRecord_Coverage{Basis: "same check", Members: []string{rec.Id}}
+						break
+					}
+				}
+			}
+			return r, err
+		},
+	)
+}
+
+func checkFulfillmentInventory(t *testing.T, shared bool) {
+	t.Helper()
 	ctx := t.Context()
 	fixture := newDeliveryCase(t, false, true)
 	f := fixture.placement
 	f.failAssertion, f.failRequirement = false, "R2"
+	want := 4
+	if shared {
+		fixture.reuseChecks()
+		want = 2
+	}
 	f.sources = fixture.inputs("producer")
 	fixture.ship(fixture.owner.ID, 1, "consumer")
 	fixture.ship(fixture.peer, 1, "producer")
@@ -402,16 +444,17 @@ func TestProductionFulfillmentInventory(t *testing.T) {
 		if err := fixture.collector.collect(ctx, fixture.peer); err != nil {
 			t.Fatal(err)
 		}
-		fixture.verifyClaims(t, pass)
+		fixture.verifyClaims(t, pass, shared)
 		t.Logf("%s: %d inventories, %d launches, %d selections", pass, inventories, f.launches, f.decisions)
-		if inventories != 2 || f.launches != 4 || f.decisions != 4 {
+		if inventories != 2 || f.launches != want || f.decisions != 4 {
 			t.Errorf("%s: want one inventory per Change, separate judgments, no settled redrive", pass)
 		}
 	}
 
 	// Only the contributor's second claim measures a different external input.
 	f.changedChange = fixture.peer
-	if err := fixture.collector.collect(ctx, fixture.peer); err != nil || f.launches != 4 {
+	f.changedRequirement = "R2"
+	if err := fixture.collector.collect(ctx, fixture.peer); err != nil || f.launches != want {
 		t.Fatalf("retire stale receiver: %v, launches %d", err, f.launches)
 	}
 	select {
@@ -419,13 +462,13 @@ func TestProductionFulfillmentInventory(t *testing.T) {
 	default:
 		t.Fatal("no wake for changed measurement")
 	}
-	if err := fixture.collector.collect(ctx, fixture.peer); err != nil || f.launches != 5 || f.decisions != 5 {
+	if err := fixture.collector.collect(ctx, fixture.peer); err != nil || f.launches != want+1 || f.decisions != 5 {
 		t.Fatalf("want one replacement: %v, launches %d, selections %d", err, f.launches, f.decisions)
 	}
-	fixture.verifyClaims(t, "replaced")
+	fixture.verifyClaims(t, "replaced", shared)
 }
 
-func (fixture *deliveryCase) verifyClaims(t *testing.T, pass string) {
+func (fixture *deliveryCase) verifyClaims(t *testing.T, pass string, shared bool) {
 	t.Helper()
 	ctx := t.Context()
 	d, err := fixture.st.Delivery(ctx, &v1.DeliveryGetRequest{Change: fixture.owner.ID})
@@ -435,6 +478,7 @@ func (fixture *deliveryCase) verifyClaims(t *testing.T, pass string) {
 	if len(d.Requirements) != 2 {
 		t.Fatal("missing requirements")
 	}
+	runs := map[string]string{}
 	for _, claim := range d.Requirements {
 		want := map[string]string{"R1": "holds", "R2": "fails"}[claim.Id]
 		got := map[string]string{}
@@ -446,5 +490,139 @@ func (fixture *deliveryCase) verifyClaims(t *testing.T, pass string) {
 		if got[fixture.owner.ID] == "" || got[fixture.peer] == "" {
 			t.Fatalf("%s: missing %s reviews for %s: %v", pass, want, claim.Id, got)
 		}
+		for id, run := range got {
+			if prior := runs[id]; prior != "" {
+				same := shared && (pass != "replaced" || id != fixture.peer)
+				if (prior == run) != same {
+					t.Errorf("%s: %s runs %s, %s, want shared=%t", pass, id, prior, run, same)
+				}
+			}
+			runs[id] = run
+		}
+	}
+}
+
+func sharedDelivery(t *testing.T) *deliveryCase {
+	t.Helper()
+	fixture := newDeliveryCase(t, false, true)
+	fixture.placement.failAssertion = false
+	fixture.placement.sources = fixture.inputs("producer")
+	fixture.reuseChecks()
+	fixture.ship(fixture.owner.ID, 1, "consumer")
+	fixture.ship(fixture.peer, 1, "producer")
+	if err := fixture.collector.collect(t.Context()); err != nil || fixture.placement.launches != 2 {
+		t.Fatalf("initial shared launches=%d: %v", fixture.placement.launches, err)
+	}
+	fixture.restart()
+	fixture.reuseChecks()
+	fixture.collector = newFulfillmentCollector(fixture.stages)
+	return fixture
+}
+
+func (fixture *deliveryCase) interactionRuns(t *testing.T, change string) []string {
+	t.Helper()
+	d, err := fixture.st.Delivery(t.Context(), &v1.DeliveryGetRequest{Change: fixture.owner.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, r := range d.Requirements {
+		for _, p := range r.Evidence {
+			if p.Applicable && p.Change == change && p.Phase == "interaction" && p.Verdict == "holds" {
+				ids = append(ids, p.Run)
+			}
+		}
+	}
+	return ids
+}
+
+func checkSharedAcceptance(t *testing.T) {
+	fixture := sharedDelivery(t)
+	f := fixture.placement
+	if err := fixture.collector.collect(t.Context()); err != nil || f.launches != 2 || f.decisions != 4 {
+		t.Fatalf("restart launches=%d selections=%d: %v", f.launches, f.decisions, err)
+	}
+	runs := make([]string, 0, 2)
+	for _, change := range []string{fixture.owner.ID, fixture.peer} {
+		ids := fixture.interactionRuns(t, change)
+		if len(ids) != 2 || ids[0] != ids[1] {
+			t.Fatalf("want two current reviews for one run: %v", ids)
+		}
+		runs = append(runs, ids[0])
+	}
+	judgeInteraction(t, fixture.st, fixture.owner.ID, runs[:1], "holds", "refused")
+	judgeInteraction(t, fixture.st, fixture.owner.ID, runs, "holds", "fulfilled")
+}
+
+func checkRetiredProducer(t *testing.T) {
+	fixture := sharedDelivery(t)
+	f := fixture.placement
+	f.changedChange = fixture.peer
+	f.changedRequirement = "R1"
+	if err := fixture.collector.collect(t.Context()); err != nil || f.launches != 2 {
+		t.Fatalf("retire producer: launches=%d: %v", f.launches, err)
+	}
+	if ids := fixture.interactionRuns(t, fixture.peer); len(ids) != 0 {
+		t.Fatalf("retired producer credited: %v", ids)
+	}
+	if err := fixture.collector.collect(t.Context()); err != nil || f.launches != 4 {
+		t.Fatalf("different inputs need separate measurements: launches=%d: %v", f.launches, err)
+	}
+	if ids := fixture.interactionRuns(t, fixture.peer); len(ids) != 2 || ids[0] == ids[1] {
+		t.Fatalf("want two replacement runs: %v", ids)
+	}
+}
+
+func checkInterruptedReuse(t *testing.T, retire bool) {
+	t.Helper()
+	ctx := t.Context()
+	fixture := newDeliveryCase(t, false, true)
+	f := fixture.placement
+	f.failAssertion = false
+	f.sources = fixture.inputs("producer")
+	fixture.reuseChecks()
+	model := fixture.stages.host.proofRuns.Services.Model
+	fixture.stages.host.proofRuns.Services.Model = proof.RespondFunc(
+		func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+			r := j.Request.GetRequest()
+			if r.GetReview() != nil && r.GetReceiver().GetRequirement() == "R2" {
+				return nil, proof.ErrUnavailable
+			}
+			return model.Decide(ctx, j)
+		},
+	)
+	fixture.ship(fixture.owner.ID, 1, "consumer")
+	fixture.ship(fixture.peer, 1, "producer")
+	if err := fixture.collector.collect(ctx); !errors.Is(err, proof.ErrUnavailable) || f.launches != 2 {
+		t.Fatalf("interrupted shared review launches=%d: %v", f.launches, err)
+	}
+	if ids := fixture.interactionRuns(t, fixture.peer); len(ids) != 1 {
+		t.Fatalf("premature credit %v", ids)
+	}
+	fixture.restart()
+	fixture.reuseChecks()
+	collector := newFulfillmentCollector(fixture.stages)
+	if retire {
+		f.changedChange, f.changedRequirement = fixture.peer, "R1"
+		if err := collector.collect(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := collector.collect(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if ids := fixture.interactionRuns(
+			t,
+			fixture.peer,
+		); len(ids) != 2 || ids[0] == ids[1] || f.launches != 4 ||
+			f.decisions != 6 {
+			t.Fatalf("reselected after loss: %v, %d launches, %d selections", ids, f.launches, f.decisions)
+		}
+		return
+	}
+	if err := collector.collect(ctx); err != nil || f.launches != 2 || f.decisions != 4 {
+		t.Fatalf("resume launches=%d selections=%d: %v", f.launches, f.decisions, err)
+	}
+	if ids := fixture.interactionRuns(t, fixture.peer); len(ids) != 2 || ids[0] != ids[1] {
+		t.Fatalf("missing recovered reviews %v", ids)
 	}
 }

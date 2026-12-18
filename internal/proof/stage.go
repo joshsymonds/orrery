@@ -126,6 +126,20 @@ func (k StageKey) Key() string {
 	return fmt.Sprintf("stage-v1-%x", sha256.Sum256([]byte(data)))
 }
 
+// ForRequirement derives the same fulfillment gate on the same delivery
+// for another claim. Every other input to the activation stays pinned.
+func (k StageKey) ForRequirement(id string) (StageKey, bool) {
+	var spec ActivationSpec
+	if k.Stage != "fulfillment" || id == "" || json.Unmarshal([]byte(k.Activation.Identity()), &spec) != nil ||
+		spec.Requirement == "" || spec.InputDigest == "" {
+		return StageKey{}, false
+	}
+	spec.Requirement = id
+	var err error
+	k.Activation, err = FreezeActivation(spec)
+	return k, err == nil
+}
+
 // Disposition records progress independently of the verdict outcome.
 type Disposition string
 
@@ -450,6 +464,14 @@ func ReusableCheck(ob *v1.ProofRecord_Obligation, checks ...BoundCheck) bool {
 	mapped := slices.ContainsFunc(checks, func(c BoundCheck) bool { return c.Phase == phase })
 	return (mapped || phase == "check" || phase == "check-changed") && !ob.Fresh && !ob.Always && !ob.AfterRelease &&
 		ob.Claim == ""
+}
+
+// FulfillmentCheck permits a shared measurement of an ordinary check.
+// An assertion about the delivery still belongs to its own Requirement.
+func FulfillmentCheck(ob *v1.ProofRecord_Obligation) bool {
+	c := ob.GetConsumer()
+	return c.GetRequirement() != "" && c.Task == "" && (c.Phase == "check" || c.Phase == "check-changed") &&
+		!ob.Fresh && !ob.Always && !ob.AfterRelease
 }
 
 // CheckProducer is a hint for a verifier. It grants no access to outputs,

@@ -441,15 +441,16 @@ func exerciseActivation(
 
 type activationPlacement struct {
 	*productionStages
-	sources         []*v1.ProofRecord_Input
-	failAssertion   bool
-	failRequirement string
-	changedChange   string
-	interruptReview bool
-	finish          bool
-	launches        int
-	decisions       int
-	fence           proof.Fence
+	sources            []*v1.ProofRecord_Input
+	failAssertion      bool
+	failRequirement    string
+	changedChange      string
+	changedRequirement string
+	interruptReview    bool
+	finish             bool
+	launches           int
+	decisions          int
+	fence              proof.Fence
 	// mu guards launches, decisions and fence, which concurrent runs of one placement write.
 	mu sync.Mutex
 }
@@ -488,7 +489,8 @@ func (f *activationPlacement) Resolve(
 	if f.sources != nil {
 		m.Sources = f.sources
 	}
-	if f.changedChange != "" && in.Receiver.Scope.Change == f.changedChange && in.Receiver.Requirement == "R2" {
+	if f.changedChange != "" && in.Receiver.Scope.Change == f.changedChange &&
+		in.Receiver.Requirement == f.changedRequirement {
 		m.External = []*v1.ProofRecord_Input{proto.CloneOf(inputs[0])}
 		m.External[0].Identity = "new external input"
 	}

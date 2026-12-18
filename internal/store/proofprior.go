@@ -30,7 +30,14 @@ func (s *Store) StagePriors(
 	var candidates []proof.StageProgress
 	for _, row := range rows {
 		in, ok := inputs[row.Obligation]
-		if ok && row.Key.Activation == key.Activation && row.Key != key && row.Disposition == proof.Settled {
+		if !ok || row.Key == key || row.Disposition != proof.Settled {
+			continue
+		}
+		eligible := row.Key.Activation == key.Activation
+		if key.Stage == fulfillmentStage {
+			eligible = row.Key.Stage == key.Stage && row.Key.Gate == key.Gate
+		}
+		if eligible {
 			scope = in.Receiver.Scope
 			candidates = append(candidates, row)
 		}
@@ -59,6 +66,9 @@ func (s *Store) StagePriors(
 					out[row.Obligation] = append(out[row.Obligation], prior)
 				}
 			}
+			if key.Stage == fulfillmentStage {
+				return nil
+			}
 			return g.completedChecks(ctx, auth, inputs, out, waiting)
 		},
 	)
@@ -73,7 +83,7 @@ func (g *proofGraph) priorCandidate(
 ) (proof.RecordedObservation, error) {
 	var none proof.RecordedObservation
 	app := g.nodes[row.ApplicationID].GetResult().GetApplicability()
-	if len(app.GetObservationIds()) != 1 || !samePriorReceiver(app.Receiver, in.Receiver) {
+	if len(app.GetObservationIds()) != 1 || !g.priorReceiver(app.Receiver, in.Receiver) {
 		return none, nil
 	}
 	id := app.ObservationIds[0]
@@ -119,12 +129,15 @@ func (r reservationIdentity) matchesPrior(key proof.StageKey, in proof.ResolvedI
 	return err == nil && bytes.Equal(actual, r.Actual)
 }
 
-func samePriorReceiver(a, b *proofConsumer) bool {
+func (g *proofGraph) priorReceiver(a, b *proofConsumer) bool {
 	if a == nil || b == nil {
 		return false
 	}
 	c := proto.CloneOf(a)
 	c.ConsumerId = b.ConsumerId
+	if g.owner.key.Stage == fulfillmentStage && a.Requirement != "" && b.Requirement == g.owner.spec.Requirement {
+		c.Requirement = b.Requirement
+	}
 	return proto.Equal(c, b)
 }
 
@@ -136,7 +149,15 @@ func (g *proofGraph) siblingSource(
 	consumer *proofConsumer,
 	id string,
 ) (*proofGraph, error) {
-	if g.owner == nil || key.Activation != g.owner.key.Activation || key == g.owner.key {
+	if g.owner == nil || key == g.owner.key {
+		return nil, proof.ErrForbidden
+	}
+	if g.owner.key.Stage == fulfillmentStage {
+		want, ok := g.owner.key.ForRequirement(consumer.GetRequirement())
+		if !ok || want != key || g.owner.binding.Scope.Always {
+			return nil, proof.ErrForbidden
+		}
+	} else if key.Activation != g.owner.key.Activation {
 		return nil, proof.ErrForbidden
 	}
 	owner, err := decodeOwner(key)
@@ -207,12 +228,35 @@ func (g *proofGraph) compatibleSource(source *proofGraph, chain proof.Applicatio
 			proof.ReusableCheck(chain.Receiver.Obligation.GetObligation(), g.owner.binding.Checks...) &&
 			proof.ReusableCheck(chain.Source.Obligation.GetObligation(), source.owner.binding.Checks...)
 	}
+	if g.owner.key.Stage == fulfillmentStage {
+		return proof.FulfillmentCheck(chain.Receiver.Obligation.GetObligation()) &&
+			proof.FulfillmentCheck(chain.Source.Obligation.GetObligation()) &&
+			proto.Equal(chain.Source.Manifest.GetManifest(), chain.Receiver.Manifest.GetManifest())
+	}
 	return proof.ReusableCheck(chain.Receiver.Obligation.GetObligation()) &&
 		proof.ReusableCheck(chain.Source.Obligation.GetObligation()) &&
 		proto.Equal(chain.Source.Manifest.GetManifest(), chain.Receiver.Manifest.GetManifest())
 }
 
+// ErrStaleFulfillmentSource identifies a receiver whose physical source
+// has gone away, even when the receiver's own measurements still match.
+var ErrStaleFulfillmentSource = errors.New("stale fulfillment source")
+
 func (g *proofGraph) priorSource(ctx context.Context, app *v1.ProofRecord_Applicability) (*proofGraph, error) {
+	if g.owner.key.Stage == fulfillmentStage {
+		key, ok := g.owner.key.ForRequirement(app.Source.GetRequirement())
+		if !ok {
+			return nil, proof.ErrForbidden
+		}
+		if err := g.checkPriorRun(ctx, key, app.ObservationId); err != nil {
+			return nil, err
+		}
+		source, err := g.siblingSource(ctx, key, app.Source, app.ObservationId)
+		if errors.Is(err, proof.ErrStale) {
+			return nil, fmt.Errorf("%w: %w", ErrStaleFulfillmentSource, err)
+		}
+		return source, err
+	}
 	policy, err := g.policy.Policy(&g.pin)
 	if err != nil {
 		return nil, fmt.Errorf("prior binding: %w", err)
