@@ -23,6 +23,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/accounting"
 	"github.com/joshsymonds/orrery/internal/journeys/device"
 	"github.com/joshsymonds/orrery/internal/journeys/peer"
 	"github.com/joshsymonds/orrery/internal/roles"
@@ -192,7 +193,7 @@ func routes() []journeys.Scenario {
 			Setup:    w.setup,
 			Actor:    w.act,
 			Verdict:  func(events []journeys.Event) []journeys.Check { return routeVerdict(events, r) },
-			Cleanup:  w.rt.close,
+			Cleanup:  w.close,
 		})
 	}
 	return cases
@@ -201,8 +202,9 @@ func routes() []journeys.Scenario {
 // routeWorld is one routing journey's world and its scripted participants. run is the route the world actually runs,
 // the true route of a mismatch control.
 type routeWorld struct {
-	run route
-	rt  *runtime
+	gateway *accounting.Gateway
+	run     route
+	rt      *runtime
 
 	mu sync.Mutex
 	// steps is each step session's progress, by its caller id.
@@ -230,7 +232,27 @@ func (w *routeWorld) setup(ctx context.Context, rec journeys.Recorder) error {
 	if err := installRouteRoles(); err != nil {
 		return err
 	}
-	return w.rt.start(ctx, rec, func(_ context.Context, t *turn) (string, error) { return w.play(rec, t) })
+	if err := w.rt.start(
+		ctx,
+		rec,
+		func(_ context.Context, t *turn) (string, error) { return w.play(rec, t) },
+	); err != nil {
+		return err
+	}
+	if w.run.harness != "claude" {
+		return nil
+	}
+	var err error
+	w.gateway, err = accounting.Start(ctx)
+	return err
+}
+
+func (w *routeWorld) close(ctx context.Context) error {
+	var err error
+	if w.gateway != nil {
+		err = w.gateway.Close()
+	}
+	return errors.Join(err, w.rt.close(ctx))
 }
 
 // installRouteRoles writes the role file and routing.toml for the world's processes, whose only configuration source
@@ -382,6 +404,7 @@ func (w *routeWorld) step(rec journeys.Recorder, t *turn) (string, error) {
 	}
 	text := string(ret)
 	t.Structured, t.Calls = ret, calls
+	t.meter = t.Harness == "claude"
 	err = routeEmit(rec, journeys.Event{
 		Source: "peer", Kind: journeys.Protocol, Name: routeTurnEvent, Attempt: t.Attempt, Harness: t.Harness,
 		Model: t.Model,

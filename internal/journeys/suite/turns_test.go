@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys"
 
 	"github.com/joshsymonds/orrery/internal/childproc"
+	"github.com/joshsymonds/orrery/internal/journeys/accounting"
 	"github.com/joshsymonds/orrery/internal/journeys/peer"
 )
 
@@ -32,6 +33,7 @@ type request struct {
 }
 
 type turn struct {
+	meter      bool
 	Structured json.RawMessage
 	Calls      []peer.ToolCall
 	rec        journeys.Recorder
@@ -42,6 +44,7 @@ type turn struct {
 }
 
 type action struct {
+	Meter bool
 	Argv  []string
 	Input []byte
 	Reply *peer.Reply
@@ -88,7 +91,10 @@ func dispatch(ctx context.Context, c net.Conn, play script) error {
 	return errors.Join(
 		err,
 		t.send.Encode(
-			action{Reply: &peer.Reply{Text: text, Fail: err != nil, Structured: t.Structured, Calls: t.Calls}},
+			action{
+				Meter: t.meter,
+				Reply: &peer.Reply{Text: text, Fail: err != nil, Structured: t.Structured, Calls: t.Calls},
+			},
 		),
 	)
 }
@@ -136,6 +142,11 @@ func exchange(ctx context.Context, c net.Conn, p peer.Request, caller string) (p
 			// closing the connection. A second reply is a protocol violation.
 			if err := read.Decode(&next); !errors.Is(err, io.EOF) {
 				return peer.Reply{}, errors.New("extra data after final peer reply")
+			}
+			if next.Meter {
+				if err := accounting.Send(ctx, p.Session, p.Model, len(p.Prompt), len(next.Reply.Text)); err != nil {
+					return peer.Reply{}, err
+				}
 			}
 			return *next.Reply, nil
 		}
