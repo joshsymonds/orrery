@@ -18,6 +18,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/device"
 	"github.com/joshsymonds/orrery/internal/journeys/fixture"
+	"github.com/joshsymonds/orrery/internal/journeys/gitgate"
 	"github.com/joshsymonds/orrery/internal/journeys/observe"
 	"github.com/joshsymonds/orrery/internal/journeys/peer"
 	"github.com/joshsymonds/orrery/internal/journeys/registry"
@@ -58,6 +59,12 @@ func TestMain(m *testing.M) {
 		}
 	}
 	name := filepath.Base(os.Args[0])
+	if name == "git" {
+		if err := gitgate.Main(context.Background(), os.Args[1:]); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if name == "claude" || name == "codex" {
 		os.Exit(executablePeer(name))
 	}
@@ -71,6 +78,9 @@ func TestMain(m *testing.M) {
 }
 
 func world(name, revision, mode string) error {
+	// The outer report directory is private. Only this isolated child should
+	// check out Git blobs with the modes used by the reviewed witness.
+	unix.Umask(0022)
 	if _, err := os.Stdout.Write([]byte{1}); err != nil {
 		return err
 	}

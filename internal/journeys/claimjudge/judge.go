@@ -66,7 +66,7 @@ const (
 const markerFields = 3
 
 // instructions reads the revisions and the exit ReviewCommand gives its judge.
-var instructions = regexp.MustCompile(`Base (?P<base>[0-9a-f]+), solution (?P<solution>[0-9a-f]+), ` +
+var instructions = regexp.MustCompile(`Base (?P<base>[0-9a-f]+), solution (?P<solution>[0-9a-f]*), ` +
 	`candidate (?P<candidate>[0-9a-f]+), witness decision \S*\. Inner command exit (?P<exit>-?\d+)\.`)
 
 // exactName is a -run pattern that selects one test by its exact name.
@@ -269,7 +269,12 @@ func (r repo) review(ctx context.Context, data []byte) (commandReview, error) {
 		name string
 		at   *string
 	}{{"base", &c.base}, {"solution", &c.solution}, {"candidate", &c.candidate}} {
-		if *rev.at, err = r.commit(ctx, group(rev.name)); err != nil {
+		name := group(rev.name)
+		// Only the red stage overlays a separate solution onto its candidate.
+		if rev.name == "solution" && name == "" && !c.red {
+			name = group("candidate")
+		}
+		if *rev.at, err = r.commit(ctx, name); err != nil {
 			return commandReview{}, err
 		}
 	}

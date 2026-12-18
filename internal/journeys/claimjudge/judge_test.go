@@ -417,6 +417,10 @@ func (w *world) review(
 		Try:            1,
 		Slot:           claim.Receiver.Slot,
 	}
+	if !red {
+		// The green stage names the measured revision in Candidate alone.
+		spec.Solution = ""
+	}
 	pair, err := run.ReviewCommand(w.t.Context(), w.model(), req, spec)
 	if err != nil {
 		return nil, fmt.Errorf("ReviewCommand: %w", err)
