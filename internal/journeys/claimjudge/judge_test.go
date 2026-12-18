@@ -134,9 +134,6 @@ FAIL
 `
 )
 
-// readOnlyGit is the git subcommands a read-only judge may run in its workspace.
-var readOnlyGit = []string{"cat-file", "diff", "grep", "log", "ls-files", "ls-tree", "rev-parse", "show"}
-
 // step is one judge step: what production started and what the judge answered.
 type step struct {
 	start enginehost.StepStart
@@ -210,6 +207,8 @@ func (w *world) call(input []byte, argv ...string) ([]byte, error) {
 	w.mu.Lock()
 	w.commands = append(w.commands, slices.Clone(argv))
 	w.mu.Unlock()
+	// readOnlyGit is the git subcommands a read-only judge may run in its workspace.
+	readOnlyGit := []string{"cat-file", "diff", "grep", "log", "ls-files", "ls-tree", "rev-parse", "show"}
 	if len(argv) < 2 || argv[0] != "git" || !slices.Contains(readOnlyGit, argv[1]) {
 		w.t.Errorf("judge ran %q, want a read-only git command", argv)
 		return nil, errors.New("command not available to the read-only judge")
@@ -401,9 +400,22 @@ func (w *world) review(
 		}},
 	}}
 	spec := proof.ActivationSpec{
-		Claim: claim, ClaimBasis: proof.Defect, Overlay: overlay, TaskStage: stage,
-		EvidenceDigest: claim.ItemDigest, Solution: w.solution, Witness: witness, Actor: actor, Change: change, Repository: w.dir,
-		ExecutionBase: w.base, Candidate: candidate, Task: "T1", TaskVersion: 1, Try: 1, Slot: claim.Receiver.Slot,
+		Claim:          claim,
+		ClaimBasis:     proof.Defect,
+		Overlay:        overlay,
+		TaskStage:      stage,
+		EvidenceDigest: claim.ItemDigest,
+		Solution:       w.solution,
+		Witness:        witness,
+		Actor:          actor,
+		Change:         change,
+		Repository:     w.dir,
+		ExecutionBase:  w.base,
+		Candidate:      candidate,
+		Task:           "T1",
+		TaskVersion:    1,
+		Try:            1,
+		Slot:           claim.Receiver.Slot,
 	}
 	pair, err := run.ReviewCommand(w.t.Context(), w.model(), req, spec)
 	if err != nil {
