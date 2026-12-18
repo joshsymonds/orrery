@@ -82,7 +82,7 @@ batch. RunWork.Source stays fixed as Owners join or detach.
 
 ### Store boundaries
 
-ProofRunStore uses the same immediate SQLite transaction as AppendProofs.
+ProofRunStore and AppendProofs use the controller’s PostgreSQL store.
 The host supplies the actor's Access, isolation domain, independent-execution
 flag and verified resolver output. The adapter rechecks the source and attached
 scopes, including the actor, agreement, pin and task slots. It does not inspect
@@ -117,7 +117,11 @@ Delivery must use stable receiving write IDs. Recovery can return already
 delivered work and callers must check the receiving ledger. Detach remains
 possible during that interval. Cancellation blocks further citations by that
 consumer. It does not erase historical decisions or stop a process outside
-SQLite. The coordinator reconciles the last owner's cancellation with Warden.
+the database. The coordinator reconciles the last owner's cancellation with Warden.
+If a receiver withdraws during review, its application can become invalid.
+Before filing, recheck membership under the Change lock. Discard the reply
+for a withdrawn membership. A still-attached receiver must pass the application
+check. A failed ownership refresh also blocks filing.
 
 ## Judgment and test seams
 
@@ -271,7 +275,7 @@ the transitive closure. Copying a requested digest is insufficient.
 
 The host owns the correctness of discovery, the association of reported
 members with captured artifacts and the stability of external inputs.
-SQLite cannot freeze an external service. Mark such inputs unknown when
+The database cannot freeze an external service. Mark such inputs unknown when
 they cannot be pinned. A digest verifies the recorded inventory and cannot
 establish that discovery found every dependency. This service installs no
 worker, scheduler, release check or public write route.
@@ -328,7 +332,7 @@ credit or choose a retry.
 
 TestProofExecution builds a separate proofreplay daemon. Its private control
 stream supplies fixture decisions, while ordinary TestMain binaries stay
-unchanged. The test reads SQLite histories and the reduced commands' start
+unchanged. The test reads isolated PostgreSQL histories and the reduced commands' start
 journal independently. FIFO barriers hold two worktrees at the same revision
 open together. The driven clock advances a Warden hold and the test checks
 the new admission against the stopped attempt. A missing report entry

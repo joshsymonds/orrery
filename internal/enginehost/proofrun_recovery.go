@@ -556,9 +556,10 @@ func (driver *runDriver) fileReview(
 	owner proof.Ownership,
 	req, choice, result *proof.Record,
 ) error {
-	if checkErr := driver.checkApplication(ctx, owner, req.GetRequest().GetReview().ApplicabilityId); checkErr != nil {
-		return checkErr
-	}
+	// Inspect inputs outside the write lock. A concurrent detach can invalidate
+	// this application while the model is answering. Discard the answer only
+	// after the locked ownership refresh confirms that membership is gone.
+	checkErr := driver.checkApplication(ctx, owner, req.GetRequest().GetReview().ApplicabilityId)
 	defer driver.host.lockChange(req.Scope.Change)()
 	if driver.work.WorkID != "" {
 		// A detach may have committed while the model was reviewing.
@@ -571,6 +572,9 @@ func (driver *runDriver) fileReview(
 		}) {
 			return nil
 		}
+	}
+	if checkErr != nil {
+		return checkErr
 	}
 	event, err := driver.event(ctx, req, choice, result)
 	if err != nil {

@@ -8,10 +8,12 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -48,6 +50,8 @@ type executionReplay struct {
 	lines        chan string
 	barrier      *os.File
 	release      map[string]*os.File
+	mu           sync.Mutex
+	judgments    map[string]int
 }
 
 func executionPipe(t *testing.T, path string) *os.File {
@@ -66,6 +70,7 @@ func newExecutionReplay(t *testing.T) *executionReplay {
 	t.Cleanup(func() { traceCheck(t, os.RemoveAll(root)) })
 	dir := os.Getenv(binDirEnv)
 	r := &executionReplay{root: root, binary: filepath.Join(dir, "proof-orreryd"), release: map[string]*os.File{}}
+	r.judgments = make(map[string]int)
 	r.actor, r.at, r.want = "writer", time.Unix(1730000000, 0), map[string]*proof.Record{}
 	r.driver, err = clock.NewDriver(root, r.at)
 	traceCheck(t, err)
@@ -273,6 +278,14 @@ func (r *executionReplay) startDaemon(t *testing.T) {
 		defer close(lines)
 		scan := bufio.NewScanner(out)
 		for scan.Scan() {
+			// Count calls before filing. A killed reviewer and a withdrawn
+			// consumer both cost a call even though neither files a verdict.
+			if key, ok := strings.CutPrefix(scan.Text(), "judgment "); ok {
+				r.mu.Lock()
+				r.judgments[key]++
+				r.mu.Unlock()
+				continue
+			}
 			lines <- scan.Text()
 		}
 		if err := scan.Err(); err != nil {
@@ -379,7 +392,23 @@ func (r *executionReplay) records(t *testing.T, table string, read func([]byte))
 	}
 	traceCheck(t, rows.Err())
 }
-func (r *executionReplay) audit(t *testing.T, n, reviews int) {
+func (r *executionReplay) checkJudgments(t *testing.T) {
+	t.Helper()
+	want := map[string]int{"recovery": 1}
+	for _, id := range []string{"shared", "dissent", "late", "policy", "isolated", "restore", "parallel"} {
+		want["applicability "+id] = 1
+		want["review "+id] = 1
+	}
+	want["review restore"]++ // Killed at the filing barrier.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !maps.Equal(r.judgments, want) {
+		t.Fatalf("judgment calls %v, want %v", r.judgments, want)
+	}
+	t.Logf("judgment calls %v", r.judgments)
+}
+
+func (r *executionReplay) audit(t *testing.T, n, observations, reviews int) {
 	t.Helper()
 	grants := map[string]bool{}
 	byWork := map[string]int{}
@@ -463,7 +492,8 @@ func (r *executionReplay) audit(t *testing.T, n, reviews int) {
 		len(verdicts),
 		verdicts["shared"],
 	)
-	if len(starts) != n || len(grants) != n || results != n || obs != r.count(t, "proof_placements") ||
+	if len(starts) != n || len(grants) != n || results != n || obs != observations ||
+		obs != r.count(t, "proof_placements") ||
 		obs != r.count(t, "evidence_runs WHERE state='ended'") ||
 		len(verdicts) != reviews ||
 		verdicts["shared"] == "" ||

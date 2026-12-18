@@ -39,20 +39,24 @@ func TestProofExecution(t *testing.T) {
 	r.send(t, "offer late quota")
 	r.expect(t, "done offer late quota")
 	r.allow(t, "shared")
-	for range 3 {
+	// The reviewers run concurrently. Hold all three at the filing barrier
+	// before detaching late, so no reply can release the wrong reviewer and
+	// no other review message can race the acknowledgement of the detach.
+	pending := map[string]bool{"review shared": true, "review dissent": true, "review late": true}
+	for len(pending) != 0 {
 		line := <-r.lines
-		switch line {
-		case "review late":
-			r.send(t, "detach late shared-request")
-			r.expect(t, "done detach late shared-request")
-		case "review shared", "review dissent":
-		default:
-			t.Fatal(line)
+		if !pending[line] {
+			t.Fatalf("unexpected %q, waiting for %v", line, pending)
 		}
+		delete(pending, line)
+	}
+	r.send(t, "detach late shared-request")
+	r.expect(t, "done detach late shared-request")
+	for range 3 {
 		r.send(t, "file")
 	}
 	r.expect(t, "done offer shared quota")
-	r.audit(t, 3, 4)
+	r.audit(t, 3, 3, 4)
 	t.Log("shared and dissent across Changes, cancel detached, independent policy and isolation refused live sharing")
 	r.launch(t, "offer restore quota")
 	r.kill(t)
@@ -69,7 +73,7 @@ func TestProofExecution(t *testing.T) {
 	}
 	r.kill(t)
 	during := r.restoreVerdicts(t)
-	r.audit(t, 4, 4)
+	r.audit(t, 4, 4, 4)
 	if during != 0 {
 		t.Fatalf("restore verdicts during runtime drift=%d", during)
 	}
@@ -78,11 +82,11 @@ func TestProofExecution(t *testing.T) {
 	r.expect(t, "review restore")
 	r.send(t, "file")
 	r.expect(t, "done resume")
-	r.audit(t, 4, 5)
+	r.audit(t, 4, 4, 5)
 	r.kill(t)
 	r.startDaemon(t)
 	r.expect(t, "done resume")
-	r.audit(t, 4, 5)
+	r.audit(t, 4, 4, 5)
 	after := r.restoreVerdicts(t)
 	if after != 1 {
 		t.Fatalf("restore verdicts after restoring inputs=%d", after)
@@ -126,6 +130,7 @@ func TestProofExecution(t *testing.T) {
 	r.awaitStart(t, "mixed", "other")
 	r.allow(t, "mixed")
 	r.expect(t, "done offer mixed quota other")
-	r.audit(t, 8, 6)
+	r.audit(t, 8, 7, 6)
 	r.checkRecovery(t)
+	r.checkJudgments(t)
 }

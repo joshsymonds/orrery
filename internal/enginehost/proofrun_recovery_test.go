@@ -502,6 +502,7 @@ func TestProofRecoveryApplicability(t *testing.T) {
 		{"sibling_independence", proof.ErrStale, nil, true, "check yes,check no,review no,check no"},
 		{"unchanged_once", nil, nil, false, "check yes,review yes,check yes"},
 		{"forbidden", proof.ErrForbidden, nil, false, "check yes"},
+		{"forbidden_during_review", nil, proof.ErrForbidden, false, "check yes,review yes,check yes"},
 		{"resolver_failure", nil, errors.New("resolver failed"), false, "check yes,review yes,check yes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

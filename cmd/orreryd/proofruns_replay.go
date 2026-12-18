@@ -426,6 +426,7 @@ func (r *replayHost) answer(ctx context.Context, j proof.Judgment) (*proof.Recor
 	}
 	switch {
 	case req.GetApplicability() != nil:
+		fmt.Println("judgment applicability", req.GetReceiver().GetConsumerId())
 		app := req.GetApplicability()
 		if len(j.Request.Uncertainties) > 0 {
 			d.State = v1.ProofRecord_OUTCOME_MISSING
@@ -441,6 +442,7 @@ func (r *replayHost) answer(ctx context.Context, j proof.Judgment) (*proof.Recor
 			},
 		}
 	case req.GetReview() != nil:
+		fmt.Println("judgment review", req.GetReceiver().GetConsumerId())
 		rev := req.GetReview()
 		exec := &v1.ProofRecord_Verdict{
 			Outcome:        d.State,
@@ -464,6 +466,7 @@ func (r *replayHost) answer(ctx context.Context, j proof.Judgment) (*proof.Recor
 			return nil, ctx.Err()
 		}
 	case req.GetRecovery() != nil:
+		fmt.Println("judgment recovery")
 		rec := req.GetRecovery()
 		if len(rec.ObservationIds) == 0 {
 			return nil, errors.New(rec.Interruption)
