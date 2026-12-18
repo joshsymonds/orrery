@@ -39,7 +39,7 @@ import (
 
 // TestMain puts a built orrery first on PATH when a run selects a test that needs it: TestNodeAgentServe and the node
 // restart tests, since each session the agent launches runs under orrery holder, and TestNodeLocalVerbsDesk, since the
-// desk runs orrery as a process (see holdertest.Main).
+// desk runs orrery as a process. TestVersionCLI links that same binary into a temporary install (see holdertest.Main).
 func TestMain(m *testing.M) {
 	os.Exit(
 		holdertest.Main(
@@ -48,6 +48,7 @@ func TestMain(m *testing.M) {
 			"TestNodeAgentServeCodexSocket",
 			"TestNodeRestart",
 			"TestNodeLocalVerbsDesk",
+			"TestVersionCLI",
 		),
 	)
 }
