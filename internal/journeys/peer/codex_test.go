@@ -13,6 +13,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/engine/codex"
 	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/engine/transport"
 	"github.com/joshsymonds/orrery/internal/exectest"
 )
 
@@ -364,6 +365,44 @@ func TestCodexPeerResumesRecordedHistoryAcrossPages(t *testing.T) {
 		t.Fatalf("resumed backend requests: %+v", got)
 	}
 	awaitCleanExit(t, after)
+}
+
+// History a fixture attaches to a thread in the Codex home reconciles as a recorded one does: the production driver
+// resuming the thread reads it across pages and sends none of its prompts again.
+func TestCodexPeerResumesAttachedHistory(t *testing.T) {
+	t.Parallel()
+	id, err := transport.RandomUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread := "fixture-attached-" + id
+	carried := make([]string, 40)
+	for i := range carried {
+		carried[i] = fmt.Sprintf("carried-%02d", i)
+	}
+	if err = RecordCodexHistory(os.Getenv("CODEX_HOME"), thread, carried...); err != nil {
+		t.Fatal(err)
+	}
+	cfg := codex.Config{
+		Dir: t.TempDir(), Model: "fixture-codex", ReadOnly: true, Resume: thread, ReconcileHistory: true,
+	}
+	rec := &recorder{reply: Reply{Text: fixtureAnswer}}
+	c := openCodex(t, cfg, codexLaunch(), rec.turn)
+	for _, prompt := range carried {
+		if err = c.prompt(prompt, fixturePrompt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = c.prompt("next", "fixture follow-up"); err != nil {
+		t.Fatal(err)
+	}
+	ended := only[session.TurnEnded](t, turnEvents(t, c.lines))
+	got := rec.requests()
+	if !slices.Equal(ended.Answered, []string{"next"}) || len(got) != 1 || got[0].Prompt != "fixture follow-up" ||
+		got[0].Session != thread {
+		t.Fatalf("answered %v after attached history; backend requests %+v", ended.Answered, got)
+	}
+	awaitCleanExit(t, c)
 }
 
 // jsonEqual reports whether got and want are the same JSON value.
