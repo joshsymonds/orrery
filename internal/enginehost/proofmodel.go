@@ -135,15 +135,7 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 			properties[name] = uncertainty
 		}
 	}
-	// Only reviews decide the two outcomes together. Claim identification
-	// also has an assertion field, but it holds free text.
-	if slices.Contains(names, "execution") {
-		outcome := map[string]any{
-			nodeType: schemaString,
-			enumKey:  []string{"SUCCEEDED", "FAILED", "CONTRADICTORY", "MISSING"},
-		}
-		properties["execution"], properties["assertion"] = outcome, outcome
-	}
+	proofVerdictFields(names, properties)
 	data, err := json.Marshal(
 		map[string]any{
 			nodeType:      schemaObject,
@@ -156,6 +148,25 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 		return "", fmt.Errorf("proof schema: %w", err)
 	}
 	return string(data), nil
+}
+
+// A claim identifies a basis before any witness runs. A review decides two
+// outcomes instead. The assertion in a claim and the basis in an applicability
+// decision are prose and must stay open.
+func proofVerdictFields(names []string, properties map[string]any) {
+	switch {
+	case slices.Contains(names, "tests"):
+		properties["basis"] = map[string]any{
+			nodeType: schemaString,
+			"enum":   []proof.Basis{proof.Defect, proof.Preservation, proof.AlreadySatisfied, proof.Direct, proof.Absence},
+		}
+	case slices.Contains(names, "execution"):
+		outcome := map[string]any{
+			nodeType: schemaString,
+			"enum":   []string{"SUCCEEDED", "FAILED", "CONTRADICTORY", "MISSING"},
+		}
+		properties["execution"], properties["assertion"] = outcome, outcome
+	}
 }
 
 func (m ProofModel) ask(

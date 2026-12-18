@@ -524,20 +524,43 @@ func TestSelectionPromptPlacesDoubtsPerRow(t *testing.T) {
 // A review decides two outcomes. Reject unsupported answers while the verifier
 // can correct them. A negative verdict is still a completed review.
 func TestProofReviewReturnOutcomes(t *testing.T) {
-	schema, err := proofSchema(reviewFields, nil)
+	const review = `{"status":"done","reason":"checked both","uncertainties":[],"execution":"FAILED","assertion":"CONTRADICTORY","executionReason":"exit 1","assertionReason":"conflicting observations"}`
+	const finding = `,"observed":"","relevant":false,"testOnly":true,"unweakened":true,"resolved":false,"recovery":""}`
+	for fields, answer := range map[string]string{
+		reviewFields: review,
+		reviewFields + " observed relevant testOnly unweakened resolved recovery": strings.TrimSuffix(review, "}") + finding,
+	} {
+		schema, err := proofSchema(fields, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := validateReturn(schema, []byte(answer)); err != nil {
+			t.Fatal(err)
+		}
+		for _, invalid := range []string{
+			strings.Replace(answer, "FAILED", "SKIPPED", 1),
+			strings.Replace(answer, "CONTRADICTORY", "OK", 1),
+		} {
+			if err := validateReturn(schema, []byte(invalid)); err == nil {
+				t.Errorf("accepted unsupported review outcome in %s", invalid)
+			}
+		}
+	}
+}
+
+// Identify the claim before the witness runs. Its assertion is prose, but an
+// invented basis would be carried into later attempts with no way to use it.
+func TestClaimBasisReturnContract(t *testing.T) {
+	schema, err := proofSchema("assertion tests literal basis", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const answer = `{"status":"done","reason":"checked both","uncertainties":[],"execution":"FAILED","assertion":"CONTRADICTORY","executionReason":"exit 1","assertionReason":"conflicting observations"}`
+	const answer = `{"status":"done","reason":"test describes the defect","uncertainties":[],"assertion":"missing load stays unknown","tests":["TestLoad"],"literal":"","basis":"defect"}`
 	if err := validateReturn(schema, []byte(answer)); err != nil {
 		t.Fatal(err)
 	}
-	for _, invalid := range []string{
-		strings.Replace(answer, "FAILED", "SKIPPED", 1),
-		strings.Replace(answer, "CONTRADICTORY", "OK", 1),
-	} {
-		if err := validateReturn(schema, []byte(invalid)); err == nil {
-			t.Errorf("accepted unsupported review outcome in %s", invalid)
-		}
+	bad := strings.Replace(answer, `"defect"`, `"unspecified"`, 1)
+	if err := validateReturn(schema, []byte(bad)); err == nil {
+		t.Fatal("accepted an unknown claim basis")
 	}
 }
