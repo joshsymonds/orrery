@@ -1,6 +1,8 @@
 package suite
 
 import (
+	"context"
+	"encoding/json"
 	"slices"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
@@ -12,14 +14,30 @@ import (
 // greeting() return hello (R1), and fanoutFormal and fanoutBrief, which depend on fanoutInterface alone and each add one
 // audience to the table with its own test. Both dependents insert at the same line of fanoutPath, so integrating the
 // second conflicts. Setup records a different resolution of that exact conflict in the project's rerere cache, with
-// rerere enabled, before the delivery begins, and the task integrator must still meet the original conflict.
+// rerere enabled, before the delivery begins, and the task integrator must still meet the original conflict. The owner
+// releases the dependents' writers only once both hold, and after publication a fresh clone of the released revision
+// must pass every audience's test.
 func fanoutCase() journeys.Scenario {
 	d := newDelivery()
-	d.participant = d.standard
+	work := &fanoutWork{d: d}
+	d.participant = work.play
+	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
+		if err := d.rt.verifyDelivery(ctx, rec); err != nil {
+			return err
+		}
+		return fanoutCombine(ctx, rec, d.rt)
+	}
 	sc := d.scenario()
 	sc.Name, sc.Smoke, sc.Groups = "repair-fanout", false, []string{"repair"}
 	sc.Required = slices.Concat(sc.Required, fanoutRequired())
-	delivered := sc.Verdict
+	setup, actor, delivered := sc.Setup, sc.Actor, sc.Verdict
+	sc.Setup = func(ctx context.Context, rec journeys.Recorder) error {
+		if err := setup(ctx, rec); err != nil {
+			return err
+		}
+		return fanoutRecord(ctx, rec, d.rt.Repo)
+	}
+	sc.Actor = func(ctx context.Context, rec journeys.Recorder) error { return fanoutOwner(ctx, rec, actor) }
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return slices.Concat(delivered(events), fanoutChecks(events))
 	}
@@ -113,13 +131,209 @@ func fanoutRequired() []string {
 	}
 }
 
-// fanoutChecks judges the fan-out events among a delivery's events. Until the case's participants exist it reports
-// every check failed, so nothing it has not judged can pass.
-func fanoutChecks([]journeys.Event) []journeys.Check {
-	required := fanoutRequired()
-	checks := make([]journeys.Check, 0, len(required))
-	for _, name := range required {
-		checks = append(checks, journeys.Check{Name: name})
+// fanoutChecks judges the fan-out events among a delivery's events, each check as fanoutRequired's comment states it.
+func fanoutChecks(events []journeys.Event) []journeys.Check {
+	v := fanoutVerdict{events: events}
+	return []journeys.Check{
+		{Name: fanoutPrerequisiteCheck, Pass: v.prerequisite()},
+		{Name: fanoutOverlapCheck, Pass: v.overlap()},
+		{Name: fanoutConflictCheck, Pass: v.conflict()},
+		{Name: fanoutResolutionCheck, Pass: v.resolution()},
+		{Name: fanoutCombinedCheck, Pass: v.combined()},
 	}
-	return checks
+}
+
+type fanoutVerdict struct{ events []journeys.Event }
+
+// named returns the indexes of the events of kind called name.
+func (v fanoutVerdict) named(kind journeys.Kind, name string) []int {
+	var found []int
+	for i, e := range v.events {
+		if e.Kind == kind && e.Name == name {
+			found = append(found, i)
+		}
+	}
+	return found
+}
+
+// fact decodes the fact of event i. An event whose data does not decode has no fact.
+func (v fanoutVerdict) fact(i int) (fanoutFact, bool) {
+	var f fanoutFact
+	return f, json.Unmarshal(v.events[i].Data, &f) == nil
+}
+
+// task returns the indexes of the events of kind called name whose fact names task.
+func (v fanoutVerdict) task(kind journeys.Kind, name, task string) []int {
+	return slices.DeleteFunc(v.named(kind, name), func(i int) bool {
+		f, ok := v.fact(i)
+		return !ok || f.Task != task
+	})
+}
+
+// ended reports whether event i is an end that source, as role, reported ok.
+func (v fanoutVerdict) ended(i int, source, role string) bool {
+	e := v.events[i]
+	return e.Source == source && e.Role == role && e.Phase == "end" && e.Outcome == "ok"
+}
+
+// turn returns the start and the end of the implementer turn event i lies inside: the latest turn event of its attempt
+// before it, which must be a start, and the end of its attempt after it. start is -1 when event i is inside no such
+// turn, and end is -1 for a turn that never ended.
+func (v fanoutVerdict) turn(i int) (start, end int) {
+	attempt := v.events[i].Attempt
+	start, end = -1, -1
+	isTurn := func(e journeys.Event) bool {
+		return e.Source == "peer" && e.Kind == journeys.Prompt && e.Name == "turn" && e.Attempt == attempt
+	}
+	for j := i - 1; j >= 0 && attempt != ""; j-- {
+		if e := v.events[j]; isTurn(e) {
+			if e.Phase == "start" && e.Role == "implementer" {
+				start = j
+			}
+			break
+		}
+	}
+	for j := i + 1; j < len(v.events) && start >= 0; j++ {
+		if e := v.events[j]; isTurn(e) && e.Phase == "end" {
+			return start, j
+		}
+	}
+	return start, end
+}
+
+// interfaceWritten returns the one fanoutWritten of fanoutInterface and its commit, or -1 when there is not exactly
+// one, an implementer did not report it ok or it names no commit.
+func (v fanoutVerdict) interfaceWritten() (int, string) {
+	written := v.task(journeys.Command, fanoutWritten, fanoutInterface)
+	if len(written) != 1 || !v.ended(written[0], "peer", "implementer") {
+		return -1, ""
+	}
+	f, _ := v.fact(written[0])
+	if f.Commit == "" {
+		return -1, ""
+	}
+	return written[0], f.Commit
+}
+
+func (v fanoutVerdict) prerequisite() bool {
+	written, commit := v.interfaceWritten()
+	if written < 0 {
+		return false
+	}
+	for _, task := range fanoutDependents() {
+		bases := v.task(journeys.Proof, fanoutBase, task)
+		if len(bases) != 1 || !v.ended(bases[0], "peer", "implementer") {
+			return false
+		}
+		f, _ := v.fact(bases[0])
+		if start, _ := v.turn(bases[0]); f.Interface != commit || start <= written {
+			return false
+		}
+	}
+	return true
+}
+
+func (v fanoutVerdict) overlap() bool {
+	var holds, others []int
+	for _, i := range v.named(journeys.Barrier, fanoutWriters) {
+		if v.events[i].Phase == "hold" {
+			holds = append(holds, i)
+		} else {
+			others = append(others, i)
+		}
+	}
+	if len(holds) != len(fanoutDependents()) || len(others) != 1 {
+		return false
+	}
+	met := others[0]
+	if e := v.events[met]; e.Source != "owner" || e.Phase != "met" {
+		return false
+	}
+	attempts, tasks := map[string]bool{}, make([]string, 0, len(holds))
+	for _, h := range holds {
+		e := v.events[h]
+		f, ok := v.fact(h)
+		start, end := v.turn(h)
+		if !ok || e.Source != "peer" || e.Role != "implementer" || attempts[e.Attempt] || h > met || start < 0 ||
+			end < met || v.events[end].Outcome != "ok" {
+			return false
+		}
+		attempts[e.Attempt], tasks = true, append(tasks, f.Task)
+		based := slices.ContainsFunc(v.task(journeys.Proof, fanoutBase, f.Task), func(b int) bool {
+			return v.events[b].Attempt == e.Attempt && start < b && b < h
+		})
+		committed := slices.ContainsFunc(v.task(journeys.Command, fanoutWritten, f.Task), func(w int) bool {
+			written, _ := v.fact(w)
+			return v.events[w].Attempt == e.Attempt && met < w && w < end && v.ended(w, "peer", "implementer") &&
+				written.Commit != ""
+		})
+		if !based || !committed {
+			return false
+		}
+	}
+	slices.Sort(tasks)
+	return slices.Equal(tasks, fanoutDependents())
+}
+
+// fanoutBoth reports whether sides names both dependents and nothing else.
+func fanoutBoth(sides []string) bool {
+	sorted := slices.Sorted(slices.Values(sides))
+	return slices.Equal(sorted, fanoutDependents())
+}
+
+func (v fanoutVerdict) conflict() bool {
+	recorded := v.named(journeys.Command, fanoutRecorded)
+	if len(recorded) != 1 || !v.ended(recorded[0], "observer", "") {
+		return false
+	}
+	r := recorded[0]
+	prior, ok := v.fact(r)
+	if !ok || prior.Path != fanoutPath || prior.Entries < 1 ||
+		slices.ContainsFunc(v.events[:r], func(e journeys.Event) bool { return e.Source == "peer" }) {
+		return false
+	}
+	conflicts := v.named(journeys.Command, fanoutConflict)
+	if len(conflicts) != 1 || !v.ended(conflicts[0], "peer", "integrator") {
+		return false
+	}
+	c := conflicts[0]
+	f, ok := v.fact(c)
+	if !ok || !slices.Contains(fanoutDependents(), f.Task) || f.Path != fanoutPath || f.Stages != fanoutStages ||
+		!f.Markers || f.Prior || !fanoutBoth(f.Sides) {
+		return false
+	}
+	for _, task := range fanoutDependents() {
+		written := v.task(journeys.Command, fanoutWritten, task)
+		if len(written) == 0 || slices.ContainsFunc(written, func(w int) bool { return w > c }) {
+			return false
+		}
+	}
+	return true
+}
+
+func (v fanoutVerdict) resolution() bool {
+	conflicts, resolved := v.named(journeys.Command, fanoutConflict), v.named(journeys.Command, fanoutResolved)
+	if len(conflicts) != 1 || len(resolved) != 1 || !v.ended(resolved[0], "peer", "integrator") {
+		return false
+	}
+	c, r := conflicts[0], resolved[0]
+	seen, seenOK := v.fact(c)
+	f, ok := v.fact(r)
+	attempt := v.events[r].Attempt
+	return seenOK && ok && r > c && attempt != "" && attempt == v.events[c].Attempt && f.Task == seen.Task &&
+		f.Commit != "" && fanoutBoth(f.Sides)
+}
+
+func (v fanoutVerdict) combined() bool {
+	combined := v.named(journeys.Proof, fanoutCombined)
+	if len(combined) != 1 || !v.ended(combined[0], "observer", "") {
+		return false
+	}
+	c := combined[0]
+	f, ok := v.fact(c)
+	published := slices.ContainsFunc(v.events[:c], func(e journeys.Event) bool {
+		return e.Name == "publication" && e.Source == "observer"
+	})
+	return ok && published && f.Commit != "" &&
+		!slices.ContainsFunc(fanoutTests(), func(test string) bool { return !slices.Contains(f.Passed, test) })
 }
