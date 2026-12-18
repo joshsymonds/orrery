@@ -25,6 +25,7 @@ type script func(context.Context, *turn) (string, error)
 
 type request struct {
 	peer.Request
+	Host    string
 	Caller  string
 	Start   bool
 	Attempt string
@@ -105,11 +106,20 @@ func respond(ctx context.Context, p peer.Request) (peer.Reply, error) {
 }
 
 func exchange(ctx context.Context, c net.Conn, p peer.Request, caller string) (peer.Reply, error) {
+	host, err := os.Hostname()
+	if err != nil {
+		return peer.Reply{}, err
+	}
+	switch host {
+	case "worker-a", "worker-b":
+	default:
+		host = "controller"
+	}
 	send, read := json.NewEncoder(c), json.NewDecoder(c)
 	if err := send.Encode(
 		request{
 			Request: p,
-			Caller:  caller,
+			Host:    host, Caller: caller,
 			Start:   p.Session == "" && p.Prompt == "",
 			Attempt: "process-" + strconv.Itoa(os.Getpid()),
 		},

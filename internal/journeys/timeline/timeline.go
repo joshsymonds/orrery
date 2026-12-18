@@ -128,19 +128,9 @@ func extents(sum *Summary, events []journeys.Event) {
 
 // pair opens a span per start and closes each with the end whose Cause names it.
 func pair(sum *Summary, events, starts []journeys.Event) error {
-	sum.Spans = make([]Span, 0, len(starts))
-	opened := make(map[string]int, len(starts))
-	for i, s := range starts {
-		sum.Spans = append(sum.Spans, Span{
-			ID: s.ID, Source: s.Source, Kind: s.Kind, Name: s.Name, Stage: stage(s.Name), Attempt: s.Attempt,
-			Role: s.Role, Model: s.Model, Harness: s.Harness, Host: s.Host, Start: s.Elapsed,
-		})
-		if s.ID != "" {
-			opened[s.ID] = i
-		}
-	}
+	opened := openSpans(sum, starts)
 	for _, e := range events {
-		if e.Phase != phaseEnd {
+		if e.Phase != phaseEnd && (e.Kind != journeys.Process || e.Phase != "exit") {
 			continue
 		}
 		i, ok := opened[e.Cause]
@@ -207,4 +197,29 @@ func stage(name string) string {
 		return name
 	}
 	return ""
+}
+
+func openSpans(sum *Summary, starts []journeys.Event) map[string]int {
+	sum.Spans = make([]Span, 0, len(starts))
+	opened := make(map[string]int, len(starts))
+	// The executable registers before it receives the model in its first request.
+	models := map[string]string{}
+	for _, e := range starts {
+		if e.Kind == journeys.Prompt && e.Source == "peer" && e.Attempt != "" && models[e.Attempt] == "" {
+			models[e.Attempt] = e.Model
+		}
+	}
+	for i, s := range starts {
+		if s.Kind == journeys.Process && s.Source == "peer" && s.Model == "" {
+			s.Model = models[s.Attempt]
+		}
+		sum.Spans = append(sum.Spans, Span{
+			ID: s.ID, Source: s.Source, Kind: s.Kind, Name: s.Name, Stage: stage(s.Name), Attempt: s.Attempt,
+			Role: s.Role, Model: s.Model, Harness: s.Harness, Host: s.Host, Start: s.Elapsed,
+		})
+		if s.ID != "" {
+			opened[s.ID] = i
+		}
+	}
+	return opened
 }

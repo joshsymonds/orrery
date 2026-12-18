@@ -13,9 +13,14 @@ import (
 
 // A process reports itself before reading any input. A resumed process and an
 // additional turn on the same process therefore have different costs.
-func instrument(rec journeys.Recorder, play script) script {
+func (rt *runtime) instrument(rec journeys.Recorder, play script) script {
 	return func(ctx context.Context, t *turn) (string, error) {
 		role := "director"
+		// The native protocol carries no --agent. In these worlds only the
+		// named step uses Codex. Check its session against step_start separately.
+		if t.Harness == "codex" && rt.nativeStepRole != "" {
+			role = rt.nativeStepRole
+		}
 		if i := slices.Index(t.Args, "--agent"); i >= 0 && i+1 < len(t.Args) {
 			role = t.Args[i+1]
 		}
@@ -34,7 +39,7 @@ func instrument(rec journeys.Recorder, play script) script {
 			Role:    role,
 			Harness: t.Harness,
 			Model:   t.Model,
-			Host:    "controller",
+			Host:    t.Host,
 		}
 		if t.Start {
 			rec.Emit(e)
@@ -71,8 +76,8 @@ func (t *turn) command(argv []string) func(bool) {
 		Kind:    journeys.Command,
 		Name:    filepath.Base(argv[0]),
 		Attempt: t.Attempt,
-		Role:    t.role,
-		Phase:   "start",
+		Role:    t.role, Host: t.Host,
+		Phase: "start",
 	}
 	start := t.rec.Emit(e)
 	return func(failed bool) {

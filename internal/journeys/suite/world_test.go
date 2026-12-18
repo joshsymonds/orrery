@@ -129,6 +129,7 @@ func world(name, revision, mode string) error {
 }
 
 type runtime struct {
+	nativeStepRole string
 	*fixture.World
 	client *device.Client
 	actors *actors
@@ -145,7 +146,7 @@ func (rt *runtime) open(
 	start func(context.Context, journeys.Recorder) (*fixture.World, error),
 ) error {
 	var err error
-	rt.actors, err = listen(ctx, instrument(rec, play))
+	rt.actors, err = listen(ctx, rt.instrument(rec, play))
 	if err != nil {
 		return err
 	}

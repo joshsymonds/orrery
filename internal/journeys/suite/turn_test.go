@@ -5,6 +5,7 @@ import (
 	"net"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/journeys/observe"
 	"github.com/joshsymonds/orrery/internal/journeys/peer"
 )
 
@@ -52,5 +53,31 @@ func TestTurnRequiresTheRealChildResult(t *testing.T) {
 		if (err == nil) != success {
 			t.Errorf("dispatch result for success=%v: %v", success, err)
 		}
+	}
+}
+
+func TestNativeWorkerIsNotADirector(t *testing.T) {
+	t.Parallel()
+	rec := observe.New()
+	rt := runtime{nativeStepRole: "fleet-worker"}
+	play := rt.instrument(rec, nil)
+	_, err := play(
+		t.Context(),
+		&turn{
+			request: request{
+				Start:   true,
+				Host:    "worker-a",
+				Caller:  "actual-step",
+				Attempt: "process-34",
+				Request: peer.Request{Harness: "codex"},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := rec.Snapshot()
+	if len(got) != 1 || got[0].Role != "fleet-worker" || got[0].Host != "worker-a" {
+		t.Fatalf("incorrect role or placement: %+v", got)
 	}
 }

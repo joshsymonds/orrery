@@ -58,6 +58,7 @@ type supervisor struct {
 // proc is one supervised process. waitErr is set before exited closes, and outErr before output closes. signaled is
 // set once stop has asked it to end, and forced once stop has had to kill it.
 type proc struct {
+	startID  string
 	name     string
 	cmd      *exec.Cmd
 	log      *os.File
@@ -117,7 +118,7 @@ func (s *supervisor) begin(ctx context.Context, dir string, l launch) (*proc, er
 	if err != nil {
 		return nil, err
 	}
-	s.emit(l.name, "start", "")
+	p.startID = s.emit(p, "start", "")
 	done, startErr := childproc.Start(p.cmd)
 	if p.pipe != nil {
 		// Only the child holds the write end now, so the output ends when the child and its descendants close it.
@@ -126,7 +127,7 @@ func (s *supervisor) begin(ctx context.Context, dir string, l launch) (*proc, er
 		}
 	}
 	if startErr != nil {
-		s.emit(l.name, "exit", "unstarted")
+		s.emit(p, "exit", "unstarted")
 		return nil, errors.Join(fmt.Errorf("fixture: start %s: %w", l.name, startErr), err, p.abandon())
 	}
 	go s.reap(p, done)
@@ -138,13 +139,22 @@ func (s *supervisor) begin(ctx context.Context, dir string, l launch) (*proc, er
 		return nil, errors.Join(err, stopErr)
 	}
 	if l.ready != (readiness{}) {
-		s.emit(l.name, "ready", "")
+		s.emit(p, "ready", "")
 	}
 	return p, nil
 }
 
-func (s *supervisor) emit(name, step, outcome string) {
-	s.rec.Emit(journeys.Event{Source: "fixture", Kind: journeys.Process, Name: name, Phase: step, Outcome: outcome})
+func (s *supervisor) emit(p *proc, step, outcome string) string {
+	return s.rec.Emit(
+		journeys.Event{
+			Source:  "fixture",
+			Kind:    journeys.Process,
+			Name:    p.name,
+			Phase:   step,
+			Outcome: outcome,
+			Cause:   p.startID,
+		},
+	).ID
 }
 
 // reap waits for p's exit and records it.
@@ -167,7 +177,7 @@ func (s *supervisor) reap(p *proc, done <-chan error) {
 	case p.signaled.Load():
 		outcome = "stopped"
 	}
-	s.emit(p.name, "exit", outcome)
+	s.emit(p, "exit", outcome)
 	close(p.exited)
 }
 

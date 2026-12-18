@@ -198,3 +198,18 @@ func TestDeviceRetriesAreNotModelAttempts(t *testing.T) {
 		t.Fatalf("device attempts leaked into model counts: %v, %v", sum.Attempts, err)
 	}
 }
+
+func TestProcessExitAndFirstRequest(t *testing.T) {
+	t.Parallel()
+	launch := start(journeys.Process, "a", "peer", "model", 0)
+	launch.Role, launch.Attempt = "writer", "process-10"
+	req := start(journeys.Prompt, "b", "peer", "turn", sec)
+	req.Role, req.Attempt, req.Model = "writer", launch.Attempt, "fixture-codex"
+	exit := end("c", "a", "peer", "model", "exited", 3*sec)
+	exit.Phase = "exit"
+	report, err := Summarize([]journeys.Event{launch, req, exit})
+	if err != nil || report.Interrupted != 1 || len(report.Spans) != 2 || report.Spans[0].Model != req.Model ||
+		report.Spans[0].Wall == nil || *report.Spans[0].Wall != 3*sec {
+		t.Fatalf("unpaired process or unidentified model %+v %v", report, err)
+	}
+}

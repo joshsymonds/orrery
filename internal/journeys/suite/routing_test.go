@@ -222,7 +222,7 @@ func newRouteWorld(r route) *routeWorld {
 	if r.truth != nil {
 		run = *r.truth
 	}
-	return &routeWorld{run: run, rt: new(runtime), steps: map[string]*routeProgress{}}
+	return &routeWorld{run: run, rt: &runtime{nativeStepRole: run.agent}, steps: map[string]*routeProgress{}}
 }
 
 // setup installs the world's own roles and routing policy where production reads them, then starts the world.

@@ -68,7 +68,7 @@ func fleetWorkHosts() []string { return []string{"worker-a", "worker-b"} }
 // and worker-b, holds both on a real barrier, then dispatches work that needs
 // both results.
 func fleetWork() journeys.Scenario {
-	rt := new(runtime)
+	rt := &runtime{nativeStepRole: fleetWorkAgent}
 	director := new(fleetWorkDirectorTurns)
 	return journeys.Scenario{
 		Name:   "fleet-work",
