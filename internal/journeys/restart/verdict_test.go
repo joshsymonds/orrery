@@ -19,14 +19,12 @@ const (
 	relaunched = processPrefix + "5151"
 )
 
-var (
-	delivered = orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED.String()
-	sentState = orreryv1.ReceiptState_RECEIPT_STATE_SENT.String()
-	failState = orreryv1.ReceiptState_RECEIPT_STATE_FAILED.String()
-)
-
-// rotatedSegment is the segment the holder writes once the padded reply fills the first.
-var rotatedSegment = fmt.Sprintf("%s%020d", segmentPrefix, holder.DefaultSegmentBytes)
+func delivered() string { return orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED.String() }
+func sentState() string { return orreryv1.ReceiptState_RECEIPT_STATE_SENT.String() }
+func failState() string { return orreryv1.ReceiptState_RECEIPT_STATE_FAILED.String() }
+func rotatedSegment() string {
+	return fmt.Sprintf("%s%020d", segmentPrefix, holder.DefaultSegmentBytes)
+}
 
 // trace records the run's events in the order the recorder receives them.
 type trace struct {
@@ -175,7 +173,7 @@ func restart(t *testing.T, v variant) []journeys.Event {
 	tr.prompt(survivor, First)
 	listing := spool{Segments: v.segments}
 	if v.segments == nil {
-		listing.Segments = []string{rotatedSegment}
+		listing.Segments = []string{rotatedSegment()}
 	}
 	if !v.spoolLate {
 		tr.end(journeys.Barrier, nameSpool, listing)
@@ -196,9 +194,9 @@ func restart(t *testing.T, v variant) []journeys.Event {
 	}
 	tr.fixture(nameDaemon, phaseReady, "")
 	firstSend := func() {
-		state, queued := sentState, true
+		state, queued := sentState(), true
 		if v.unqueued {
-			state, queued = delivered, false
+			state, queued = delivered(), false
 		}
 		tr.send(1, MessageID, state, queued)
 	}
@@ -245,17 +243,17 @@ func restart(t *testing.T, v variant) []journeys.Event {
 		replayID = MessageID
 	}
 	if v.replayEarly {
-		tr.send(2, replayID, delivered, false)
+		tr.send(2, replayID, delivered(), false)
 	}
 	states := v.receipts
 	if states == nil {
-		states = []string{delivered}
+		states = []string{delivered()}
 	}
 	for _, state := range states {
 		tr.end(journeys.Protocol, nameReceipt, receipt{ID: MessageID, State: state})
 	}
 	if !v.replayEarly && !v.noReplay {
-		tr.send(2, replayID, delivered, false)
+		tr.send(2, replayID, delivered(), false)
 	}
 	if v.crash {
 		tr.fixture(nameDaemon, phaseExit, "failed")
@@ -317,7 +315,7 @@ func TestChecksJudgeTheRestart(t *testing.T) {
 		{name: "agreed restart"},
 		{name: "missing start", v: variant{noStart: true}, fail: []string{CheckStarted}},
 		{
-			name: "spool not rotated", v: variant{segments: []string{firstSegment, rotatedSegment}},
+			name: "spool not rotated", v: variant{segments: []string{firstSegment, rotatedSegment()}},
 			fail: []string{CheckRotated},
 		},
 		{name: "empty spool", v: variant{segments: []string{}}, fail: []string{CheckRotated}},
@@ -335,11 +333,11 @@ func TestChecksJudgeTheRestart(t *testing.T) {
 			fail: []string{CheckSettled, CheckReplayed},
 		},
 		{
-			name: "failed receipt", v: variant{receipts: []string{failState}},
+			name: "failed receipt", v: variant{receipts: []string{failState()}},
 			fail: []string{CheckSettled, CheckReplayed},
 		},
 		{
-			name: "failure after delivery", v: variant{receipts: []string{delivered, failState}},
+			name: "failure after delivery", v: variant{receipts: []string{delivered(), failState()}},
 			fail: []string{CheckSettled},
 		},
 		{name: "missing replay", v: variant{noReplay: true}, fail: []string{CheckReplayed}},
@@ -356,9 +354,9 @@ func TestChecksJudgeTheRestart(t *testing.T) {
 			name: "relaunch replays from zero", v: variant{fromZero: true},
 			fail: []string{CheckSurvived, CheckOnce},
 		},
-		{name: "message delivered twice", v: variant{twice: true}, fail: []string{CheckOnce}},
-		{name: "message never delivered", v: variant{noSecond: true}, fail: []string{CheckOnce}},
-		{name: "delivered before the node returned", v: variant{secondEarly: true}, fail: []string{CheckOnce}},
+		{name: "message delivered() twice", v: variant{twice: true}, fail: []string{CheckOnce}},
+		{name: "message never delivered()", v: variant{noSecond: true}, fail: []string{CheckOnce}},
+		{name: "delivered() before the node returned", v: variant{secondEarly: true}, fail: []string{CheckOnce}},
 		{name: "second turn repeats the first", v: variant{repeatFirst: true}, fail: []string{CheckOnce}},
 		{name: "misdelivered reply", v: variant{replyTwo: "Uranus."}, fail: []string{CheckReply}},
 		{name: "duplicated effect", v: variant{extraEffect: true}, fail: []string{CheckReply}},
@@ -398,14 +396,14 @@ func TestVerdictAcceptsTheAgreedRestart(t *testing.T) {
 func TestChecksReadOnlyTheirSources(t *testing.T) {
 	t.Parallel()
 	base := restart(t, variant{})
-	mixed := make([]journeys.Event, 0, 2*len(base)+len(shortRoles))
+	mixed := make([]journeys.Event, 0, 2*len(base)+len(shortRoles()))
 	for i, e := range base {
 		copied := e
 		copied.Source = "device"
 		copied.ID = fmt.Sprintf("device-%d", i+1)
 		mixed = append(mixed, e, copied)
 	}
-	for _, role := range shortRoles {
+	for _, role := range shortRoles() {
 		mixed = append(mixed, journeys.Event{
 			Source: peerSource, Kind: journeys.Process, Name: nameModel, Phase: "start", Role: role,
 			Attempt: relaunched,
