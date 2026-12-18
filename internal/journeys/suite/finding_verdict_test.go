@@ -311,7 +311,9 @@ func TestFindingCaseRunsInTheRepairGroup(t *testing.T) {
 		t.Fatalf("repair pack = %d cases, %v; want 1", len(got), err)
 	}
 	sc := got[0]
-	want := slices.Concat(proposal().Required, findingRequired())
+	// Keep the common delivery checks. The one-pass smoke budget would
+	// reject the correction and re-review this scenario must demonstrate.
+	want := slices.Concat(newDelivery().scenario().Required, findingRequired())
 	if sc.Name != findingName || sc.Smoke || !sc.Sad || !slices.Equal(sc.Groups, []string{"repair"}) ||
 		!slices.Equal(sc.Required, want) || sc.Setup == nil || sc.Actor == nil || sc.Verdict == nil ||
 		sc.Cleanup == nil {
