@@ -188,3 +188,13 @@ func TestSummarizeRejectsContradictoryTraces(t *testing.T) {
 		}
 	}
 }
+
+func TestDeviceRetriesAreNotModelAttempts(t *testing.T) {
+	t.Parallel()
+	sum, err := Summarize(
+		[]journeys.Event{{ID: "message", Source: "device", Kind: journeys.Protocol, Name: "send", Attempt: "2"}},
+	)
+	if err != nil || len(sum.Attempts) != 0 {
+		t.Fatalf("device attempts leaked into model counts: %v, %v", sum.Attempts, err)
+	}
+}

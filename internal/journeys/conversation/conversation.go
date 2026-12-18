@@ -99,9 +99,9 @@ const (
 //
 //	start      Protocol  start, end           Control.Start of SessionID
 //	watch      Protocol  start      opened    a live Sessions.WatchConversation opened after a cursor
-//	delta      Protocol  end        delta     one response of a live watch, caused by its watch start
+//	delta      Protocol  receive        delta     one response of a live watch, caused by its watch start
 //	take       Protocol  start      opened    an Inbox.Take opened after a cursor
-//	item       Protocol  end        taken     one item of a take, caused by its take start; keepalives are left out
+//	item       Protocol  receive        taken     one item of a take, caused by its take start; keepalives are left out
 //	send       Protocol  start, end sent      an Inbox.Send of the message, Attempt counting from 1; the end has
 //	                                          the receipt
 //	drop       Recovery  end                  the device closed its client and both streams ended
@@ -130,6 +130,7 @@ const (
 const (
 	phaseStart    = "start"
 	phaseEnd      = "end"
+	phaseReceive  = "receive"
 	outcomeFailed = "failed"
 	kindPrompt    = "prompt"
 	kindReply     = "reply"
@@ -308,7 +309,7 @@ func judgeReceipt(evs []journeys.Event, _ bool) bool {
 	delivered := orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED.String()
 	count := 0
 	for _, e := range evs {
-		if !named(nameItem, phaseEnd)(e) {
+		if !named(nameItem, phaseReceive)(e) {
 			continue
 		}
 		t, ok := decode[taken](e)
@@ -334,9 +335,14 @@ func judgeMessage(evs []journeys.Event, _ bool) bool {
 
 // judgeReply is CheckReply.
 func judgeReply(evs []journeys.Event, _ bool) bool {
+	return Received(evs, Reply)
+}
+
+// Received checks the actual snapshot against a specific answer, including a planted wrong answer.
+func Received(evs []journeys.Event, want string) bool {
 	items, ok := snapshot(evs)
 	answers := replies(items)
-	return ok && len(answers) == 1 && answers[0].Text == Reply
+	return ok && len(answers) == 1 && answers[0].Text == want
 }
 
 // judgeDelivery is CheckDelivery.
@@ -344,7 +350,7 @@ func judgeDelivery(evs []journeys.Event, _ bool) bool {
 	last := make(map[string]int64)
 	var items []item
 	for _, e := range evs {
-		if !named(nameDelta, phaseEnd)(e) {
+		if !named(nameDelta, phaseReceive)(e) {
 			continue
 		}
 		d, ok := decode[delta](e)
@@ -429,7 +435,7 @@ func reopened(evs []journeys.Event, name string, after int64) (int, bool) {
 func resumedWatch(evs []journeys.Event, id string) bool {
 	replied := false
 	for _, e := range evs {
-		if !named(nameDelta, phaseEnd)(e) || e.Cause != id {
+		if !named(nameDelta, phaseReceive)(e) || e.Cause != id {
 			continue
 		}
 		d, ok := decode[delta](e)
@@ -444,7 +450,7 @@ func resumedWatch(evs []journeys.Event, id string) bool {
 // resumedTake reports whether the take whose start is id sent only items after the cursor after.
 func resumedTake(evs []journeys.Event, id string, after int64) bool {
 	for _, e := range evs {
-		if !named(nameItem, phaseEnd)(e) || e.Cause != id {
+		if !named(nameItem, phaseReceive)(e) || e.Cause != id {
 			continue
 		}
 		if t, ok := decode[taken](e); !ok || t.Seq <= after {
@@ -457,7 +463,7 @@ func resumedTake(evs []journeys.Event, id string, after int64) bool {
 // tookReceipt reports whether evs hold an item that is a receipt of the message.
 func tookReceipt(evs []journeys.Event) bool {
 	return slices.ContainsFunc(evs, func(e journeys.Event) bool {
-		if !named(nameItem, phaseEnd)(e) {
+		if !named(nameItem, phaseReceive)(e) {
 			return false
 		}
 		t, ok := decode[taken](e)
@@ -468,7 +474,7 @@ func tookReceipt(evs []journeys.Event) bool {
 // cursor returns the seq of the last delta or item, by name, in evs: 0 when there is none, and -1 when its data is
 // unreadable.
 func cursor(evs []journeys.Event, name string) int64 {
-	at := indices(evs, named(name, phaseEnd))
+	at := indices(evs, named(name, phaseReceive))
 	if len(at) == 0 {
 		return 0
 	}
@@ -483,7 +489,7 @@ func cursor(evs []journeys.Event, name string) int64 {
 func live(evs []journeys.Event) ([]item, bool) {
 	var items []item
 	for _, e := range evs {
-		if !named(nameDelta, phaseEnd)(e) {
+		if !named(nameDelta, phaseReceive)(e) {
 			continue
 		}
 		d, ok := decode[delta](e)
@@ -683,7 +689,7 @@ func (a *actor) start(ctx context.Context, repo string) error {
 		return err
 	}
 	res, err := a.client.Control.Start(ctx, connect.NewRequest(&orreryv1.StartRequest{
-		Id: SessionID, Dir: repo, Prompt: Ready, Harness: harness,
+		Id: SessionID, Dir: repo, Prompt: Ready, Harness: harness, Model: "fixture-claude",
 	}))
 	if err == nil && res.Msg.GetId() != SessionID {
 		err = fmt.Errorf("started session %q, want %s", res.Msg.GetId(), SessionID)
@@ -730,10 +736,10 @@ func (a *actor) reconnect(ctx context.Context, url string) error {
 	}
 	a.client, a.reconnected = next, true
 	a.mark(journeys.Recovery, nameReconnect)
-	if sendErr = a.send(ctx, dropAttempts); sendErr != nil {
+	if sendErr := a.send(ctx, dropAttempts); sendErr != nil {
 		return sendErr
 	}
-	if openErr = a.open(ctx, a.live.take, a.live.watch); openErr != nil {
+	if openErr := a.open(ctx, a.live.take, a.live.watch); openErr != nil {
 		return openErr
 	}
 	a.mark(journeys.Barrier, nameResumed)
@@ -842,7 +848,7 @@ func (a *actor) took(s *streams, begun journeys.Event, msg *orreryv1.InboxTakeRe
 	if r := msg.GetReceipt(); r != nil {
 		t.Receipt = &receipt{ID: r.GetId(), State: r.GetState().String()}
 	}
-	e := journeys.Event{Kind: journeys.Protocol, Name: nameItem, Phase: phaseEnd, Cause: begun.ID}
+	e := journeys.Event{Kind: journeys.Protocol, Name: nameItem, Phase: phaseReceive, Cause: begun.ID}
 	if _, err := a.emit(e, t); err != nil {
 		return err
 	}
@@ -852,7 +858,7 @@ func (a *actor) took(s *streams, begun journeys.Event, msg *orreryv1.InboxTakeRe
 
 // read records one response of the watch whose start is begun and moves the watch's cursor to it.
 func (a *actor) read(s *streams, begun journeys.Event, msg *orreryv1.SessionsWatchConversationResponse) error {
-	e := journeys.Event{Kind: journeys.Protocol, Name: nameDelta, Phase: phaseEnd, Cause: begun.ID}
+	e := journeys.Event{Kind: journeys.Protocol, Name: nameDelta, Phase: phaseReceive, Cause: begun.ID}
 	if _, err := a.emit(e, deltaOf(msg)); err != nil {
 		return err
 	}
@@ -873,6 +879,9 @@ func pump[T any](
 	// A stream the device stops ends with the cancellation or close it asked for, which is no failure.
 	ended := errors.Join(recorded, stream.Err(), stream.Close())
 	if recorded == nil && s.stopping.Load() {
+		if err := a.finish(begun, nil, nil); err != nil {
+			a.fail(err)
+		}
 		return
 	}
 	a.fail(a.finish(begun, nil, cmp.Or(ended, errEnded)))
@@ -955,7 +964,7 @@ func shows(match func(item) bool) func(journeys.Event) bool {
 
 // deviceEvent reads e as a T when it is the device's stream event name.
 func deviceEvent[T any](e journeys.Event, name string) (T, bool) {
-	if e.Source != source || !named(name, phaseEnd)(e) {
+	if e.Source != source || !named(name, phaseReceive)(e) {
 		var zero T
 		return zero, false
 	}

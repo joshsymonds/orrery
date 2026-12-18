@@ -53,8 +53,8 @@ func proposal() journeys.Scenario {
 			if err != nil || event.Outcome != "ok" {
 				return errors.New("director could not propose")
 			}
-			if err = watch(ctx, rt.client, rec); err != nil {
-				return err
+			if watchErr := watch(ctx, rt.client, rec); watchErr != nil {
+				return watchErr
 			}
 			r, err := owner.Read(ctx, rt.client, director.DesignID)
 			if err != nil {

@@ -87,7 +87,7 @@ func tally(sum *Summary, events []journeys.Event) ([]journeys.Event, error) {
 			}
 			seen[e.ID] = true
 		}
-		if key := (attempt{e.Role, e.Attempt}); e.Attempt != "" && !attempts[key] {
+		if key := (attempt{e.Role, e.Attempt}); e.Role != "" && e.Attempt != "" && !attempts[key] {
 			attempts[key] = true
 			sum.Attempts[e.Role]++
 		}

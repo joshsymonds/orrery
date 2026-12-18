@@ -54,14 +54,14 @@ func (tr *trace) open(name string, after int64) string {
 // delta records one response of the live watch.
 func (tr *trace) delta(watch string, seq int64, reset bool, items ...item) {
 	tr.t.Helper()
-	tr.emit(journeys.Event{Kind: journeys.Protocol, Name: nameDelta, Phase: "end", Cause: watch},
+	tr.emit(journeys.Event{Kind: journeys.Protocol, Name: nameDelta, Phase: "receive", Cause: watch},
 		delta{Transcript: SessionID, Seq: seq, Reset: reset, Items: items})
 }
 
 // item records one inbox item of take: an alert when r is nil, a receipt otherwise.
 func (tr *trace) item(take string, seq int64, r *receipt) {
 	tr.t.Helper()
-	tr.emit(journeys.Event{Kind: journeys.Protocol, Name: nameItem, Phase: "end", Cause: take},
+	tr.emit(journeys.Event{Kind: journeys.Protocol, Name: nameItem, Phase: "receive", Cause: take},
 		taken{Seq: seq, Receipt: r})
 }
 
