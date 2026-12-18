@@ -15,6 +15,15 @@
 # with the variable set, and none without it. It also runs go test over a fixture module, with cover's coverage flags,
 # plainly and through go-test-report.sh, and checks that the two texts match apart from the durations.
 #
+# The journeys audience: a selected cmd/orrery or cmd/orreryd (a scratch cmd/orreryd imports daemon) selects
+# internal/journeys/suite, whose smoke cases build and run both binaries; a change to scripts/test-journeys, the suite's
+# entry point, runs the suite; an unrelated change does not; and a caller's ORRERY_JOURNEY_PROOF never reaches the gate's
+# go test, which keeps the gate to the smoke set. A change to justfile or .github/workflows/ci.yml runs this test, which
+# covers them: the copied justfile's happy, sad and journeys recipes, run by the real just through a stand-in dev shell,
+# call scripts/test-journeys happy, sad, all and case NAME; and the check job of this tree's workflow runs
+# scripts/test-journeys remaining once, after the step that runs just check and in its checkout, refusing a checkout the
+# check changed.
+#
 # Usage: scripts/check-changed-test.sh   (exits 0 when every case passes)
 
 set -euo pipefail
@@ -56,6 +65,7 @@ if [ "$1" = test ]; then
         exit 1
     fi
     if [[ -n "$trace_tests" ]]; then echo "go test $*"; fi
+    if [[ -n "${ORRERY_JOURNEY_PROOF+set}" ]]; then echo "go test saw ORRERY_JOURNEY_PROOF=$ORRERY_JOURNEY_PROOF"; fi
     if [[ -n "$fail_scan" && "$*" == *TestHostSeam* ]]; then exit 1; fi
     json=no
     for arg in "$@"; do
@@ -138,6 +148,13 @@ import (
 
 func TestServer(t *testing.T) { holdertest.Main() }
 EOF
+# The journeys rule: cmd/orreryd imports daemon, and nothing imports either binary, so only the rule can select the
+# suite. scripts/test-journeys and the workflow are placeholders the cases below change.
+mkdir -p internal/daemon cmd/orreryd .github/workflows
+printf 'package daemon\n\n// Serve is what cmd/orreryd starts.\nfunc Serve() {}\n' >internal/daemon/daemon.go
+printf 'package main\n\nimport "example.com/scratch/internal/daemon"\n\nfunc main() { daemon.Serve() }\n' >cmd/orreryd/main.go
+printf '#!/usr/bin/env bash\n# placeholder\n' >scripts/test-journeys
+printf 'name: placeholder\n' >.github/workflows/ci.yml
 cp "$checked" scripts/check-changed.sh
 cp "$(dirname "$checked")/go-test-report.sh" scripts/go-test-report.sh
 cp "$lint" scripts/lint.sh
@@ -440,20 +457,219 @@ done
 printf 'changed\n' >>"$repo/internal/engine/engine.go"
 run_check "" "$base_head"
 git checkout -q -- internal/engine/engine.go
-holder_line="check-changed: Go packages: ./cmd/orrery ./internal/engine ./internal/integration ./internal/server ./internal/tmuxconf"
+holder_line="check-changed: Go packages: ./cmd/orrery ./internal/engine ./internal/integration ./internal/journeys/suite ./internal/server ./internal/tmuxconf"
 if [ "$rc" -eq 0 ] && contains_line "$out" "$holder_line"; then
-    pass "a package whose test imports holdertest (./internal/server), ./internal/integration and ./internal/tmuxconf are selected with ./cmd/orrery when a package cmd/orrery imports (./internal/engine) changed"
+    pass "a package whose test imports holdertest (./internal/server), ./internal/integration, ./internal/journeys/suite and ./internal/tmuxconf are selected with ./cmd/orrery when a package cmd/orrery imports (./internal/engine) changed"
 else
-    fail "a holdertest-importing package, ./internal/integration or ./internal/tmuxconf is not selected with ./cmd/orrery" "$out"
+    fail "a holdertest-importing package, ./internal/integration, ./internal/journeys/suite or ./internal/tmuxconf is not selected with ./cmd/orrery" "$out"
 fi
 
 printf 'changed\n' >>"$repo/internal/other/other.go"
-run_check "" "$base_head"
+trace_tests=yes run_check "" "$base_head"
 git checkout -q -- internal/other/other.go
-if [ "$rc" -eq 0 ] && contains_line "$out" "check-changed: Go packages: ./internal/other"; then
-    pass "a change cmd/orrery does not reach (./internal/other) selects none of ./cmd/orrery, ./internal/server, ./internal/integration or ./internal/tmuxconf"
+if [ "$rc" -eq 0 ] && contains_line "$out" "check-changed: Go packages: ./internal/other" \
+    && ! contains "$out" "internal/journeys"; then
+    pass "a change cmd/orrery does not reach (./internal/other) selects none of ./cmd/orrery, ./internal/server, ./internal/integration, ./internal/journeys/suite or ./internal/tmuxconf"
 else
-    fail "a change cmd/orrery does not reach selects one of the holdertest or binary packages" "$out"
+    fail "a change cmd/orrery does not reach selects one of the holdertest, binary or journeys packages" "$out"
+fi
+
+# The journeys suite builds cmd/orrery and cmd/orreryd and runs them, so a change to a package either binary is built
+# from selects it. A caller's ORRERY_JOURNEY_PROOF would widen the suite past its smoke set, so the gate's go test must not see it.
+printf 'changed\n' >>"$repo/internal/daemon/daemon.go"
+ORRERY_JOURNEY_PROOF=all trace_tests=yes run_check "" "$base_head"
+git checkout -q -- internal/daemon/daemon.go
+daemon_line="check-changed: Go packages: ./cmd/orreryd ./internal/daemon ./internal/integration ./internal/journeys/suite"
+if [ "$rc" -eq 0 ] && contains_line "$out" "$daemon_line"; then
+    pass "./internal/journeys/suite and ./internal/integration, not ./internal/tmuxconf, are selected with ./cmd/orreryd when a package cmd/orreryd imports (./internal/daemon) changed"
+else
+    fail "a change cmd/orreryd is built from does not select exactly ./internal/integration and ./internal/journeys/suite with it" "$out"
+fi
+if [ "$rc" -eq 0 ] && grep -qE '^go test .*\./internal/journeys/suite( |$)' <<<"$out" \
+    && ! contains "$out" "go test saw ORRERY_JOURNEY_PROOF"; then
+    pass "the gate tests ./internal/journeys/suite without the caller's ORRERY_JOURNEY_PROOF, so only its smoke set runs"
+else
+    fail "the gate's go test of ./internal/journeys/suite is missing or sees the caller's ORRERY_JOURNEY_PROOF" "$out"
+fi
+
+# scripts/test-journeys is the suite's entry point, which no import or package directory leads to.
+printf '# changed\n' >>"$repo/scripts/test-journeys"
+trace_tests=yes run_check "" "$base_head"
+git checkout -q -- scripts/test-journeys
+if [ "$rc" -eq 0 ] && grep -qE '^go test .*\./internal/journeys/suite( |$)' <<<"$out" \
+    && ! contains "$out" "Go packages: ./..."; then
+    pass "a change to scripts/test-journeys runs ./internal/journeys/suite, not every package"
+else
+    fail "a change to scripts/test-journeys does not run ./internal/journeys/suite alone" "$out"
+fi
+
+# This test covers the journeys recipes and the CI journeys step below, so a change to either file runs it.
+printf 'changed\n' >>"$repo/justfile"
+run_check "" "$base_head"
+git checkout -q -- justfile
+if [ "$rc" -eq 0 ] && contains "$out" "check-changed-test: stub ran"; then
+    pass "a change to justfile selects check-changed-test"
+else
+    fail "a change to justfile does not select check-changed-test" "$out"
+fi
+printf 'changed: yes\n' >>"$repo/.github/workflows/ci.yml"
+run_check "" "$base_head"
+git checkout -q -- .github/workflows/ci.yml
+if [ "$rc" -eq 0 ] && contains "$out" "check-changed-test: stub ran" \
+    && contains_line "$out" "check-changed: no Go package affected"; then
+    pass "a change to .github/workflows/ci.yml selects check-changed-test and no Go package"
+else
+    fail "a change to .github/workflows/ci.yml does not select check-changed-test alone" "$out"
+fi
+
+# The journeys recipes: this tree's justfile, run by the real just in a scratch directory whose scripts/in-devenv
+# marks the environment it loads and runs bash, and whose scripts/test-journeys prints its call and exits with
+# FAKE_JOURNEYS_RC.
+real_just=$(command -v just) || { echo "check-changed-test: just is not on PATH" >&2; exit 1; }
+recipes="$root/recipes"
+mkdir -p "$recipes/scripts"
+cp "$(dirname "$checked")/../justfile" "$recipes/justfile"
+cat >"$recipes/scripts/in-devenv" <<'EOF'
+#!/usr/bin/env bash
+# A stand-in for the dev shell: it marks the environment it loads and runs bash with the arguments.
+export FAKE_DEVENV=loaded
+exec bash "$@"
+EOF
+cat >"$recipes/scripts/test-journeys" <<'EOF'
+#!/usr/bin/env bash
+# A stand-in for the journeys entry point: it prints the environment it ran in and its call.
+echo "test-journeys ${FAKE_DEVENV:-outside} $*"
+exit "${FAKE_JOURNEYS_RC:-0}"
+EOF
+chmod +x "$recipes/scripts/"*
+# run_recipe ARGS...: runs just with ARGS in the scratch directory. Sets out to its output, both streams, and rc.
+run_recipe() {
+    rc=0
+    out=$(cd "$recipes" && "$real_just" "$@" 2>&1) || rc=$?
+}
+for call in "happy|happy" "sad|sad" "journeys|all" "journeys conversation-happy|case conversation-happy"; do
+    recipe=${call%%|*} want=${call#*|}
+    # shellcheck disable=SC2086 # the recipe and its argument are separate words
+    run_recipe $recipe
+    if [ "$rc" -eq 0 ] && contains_line "$out" "test-journeys loaded $want"; then
+        pass "just $recipe runs scripts/test-journeys $want in the dev shell"
+    else
+        fail "just $recipe does not run scripts/test-journeys $want in the dev shell" "$out"
+    fi
+done
+run_recipe journeys conversation-happy runtime-codex
+if (cd "$recipes" && "$real_just" --show journeys >/dev/null 2>&1) \
+    && [ "$rc" -ne 0 ] && ! contains "$out" "test-journeys loaded"; then
+    pass "just journeys takes a single case and refuses two"
+else
+    fail "just journeys is missing or ran with two case names" "$out"
+fi
+for recipe in happy sad journeys; do
+    FAKE_JOURNEYS_RC=3 run_recipe "$recipe"
+    if [ "$rc" -ne 0 ] && contains "$out" "test-journeys loaded"; then
+        pass "just $recipe fails when scripts/test-journeys fails"
+    else
+        fail "just $recipe succeeded over a failing scripts/test-journeys" "$out"
+    fi
+done
+
+# The CI journeys step, read from this tree's workflow. ci_steps JOB prints each line of JOB's steps as
+# "<step number><TAB><line>", numbering the steps from 1; ci_run JOB N prints step N's run script, inline or a block.
+ci_file="$(cd "$(dirname "$checked")/.." && pwd)/.github/workflows/ci.yml"
+ci_steps() {
+    awk -v want="$1" '
+        /^[^ ]/ { job = ""; next }
+        /^  [A-Za-z0-9_-]+:$/ { job = $1; sub(/:$/, "", job); n = 0; next }
+        job == want && /^      - / { n++ }
+        job == want && n > 0 { print n "\t" $0 }' "$ci_file"
+}
+ci_run() {
+    ci_steps "$1" | awk -F'\t' -v n="$2" '$1 == n { print $2 }' | awk '
+        /^      [- ] run: \|$/ { block = 1; next }
+        /^      [- ] run: / { sub(/^      [- ] run: /, ""); print; exit }
+        block && /^          / { sub(/^          /, ""); print; next }
+        block { exit }'
+}
+check_lines=$(ci_steps check)
+step_count=$(cut -f1 <<<"$check_lines" | sort -n | tail -n 1)
+check_step="" journey_steps=() checkout_steps=() journey_run="" journey_guarded=no check_guarded=no
+for ((i = 1; i <= ${step_count:-0}; i++)); do
+    run=$(ci_run check "$i")
+    lines=$(awk -F'\t' -v n="$i" '$1 == n { print $2 }' <<<"$check_lines")
+    if grep -qE '(^|[^-])just check($|[^-])' <<<"$run"; then
+        check_step=$i
+        if grep -qE '^      [- ] continue-on-error:' <<<"$lines"; then check_guarded=yes; fi
+    fi
+    if contains "$run" "test-journeys"; then
+        journey_steps+=("$i")
+        journey_run=$run
+        if grep -qE '^      [- ] (if|continue-on-error):' <<<"$lines"; then journey_guarded=yes; fi
+    fi
+    if contains "$lines" "uses: actions/checkout"; then checkout_steps+=("$i"); fi
+done
+workflow_mentions=$(grep -vE '^[[:space:]]*#' "$ci_file" | grep -c 'test-journeys' || true)
+if [ -n "$check_step" ] && [ "${#journey_steps[@]}" -eq 1 ] && [ "${journey_steps[0]}" -gt "$check_step" ] \
+    && [ "$workflow_mentions" -eq 1 ] && [ "$journey_guarded" = no ] && [ "$check_guarded" = no ] \
+    && [ "${#checkout_steps[@]}" -eq 1 ] && [ "${checkout_steps[0]}" -lt "$check_step" ]; then
+    pass "the CI check job runs the journeys once, unconditionally after a passing just check, in the check's only checkout"
+else
+    fail "the CI check job does not run the journeys once after just check in the same checkout" \
+        "check step ${check_step:-none}, journey steps ${journey_steps[*]:-none}, mentions $workflow_mentions, journey step guarded $journey_guarded, check step guarded $check_guarded, checkout steps ${checkout_steps[*]:-none}"
+fi
+
+# The journey step's run, executed as GitHub runs a step's bash, in a scratch checkout whose scripts/test-journeys logs
+# its call to FAKE_JOURNEY_LOG. The check's ignored output (test-artifacts/ in the tree) leaves the checkout as reviewed.
+ci="$root/ci"
+mkdir -p "$ci/scripts"
+cp "$recipes/scripts/in-devenv" "$ci/scripts/in-devenv"
+cat >"$ci/scripts/test-journeys" <<'EOF'
+#!/usr/bin/env bash
+# A stand-in for the journeys entry point: it logs its call and exits with FAKE_JOURNEYS_RC.
+printf '%s\n' "$*" >>"$FAKE_JOURNEY_LOG"
+exit "${FAKE_JOURNEYS_RC:-0}"
+EOF
+chmod +x "$ci/scripts/"*
+printf 'reviewed\n' >"$ci/tracked"
+printf 'test-artifacts/\n' >"$ci/.gitignore"
+(cd "$ci" && git init -q -b main && git add -A && git commit -q -m reviewed)
+mkdir -p "$ci/test-artifacts"
+printf 'check output\n' >"$ci/test-artifacts/out"
+ci_log="$root/ci-journeys.log"
+# run_ci_step: runs the journey step's script in the scratch checkout. Sets rc and ci_calls, the logged calls.
+run_ci_step() {
+    : >"$ci_log"
+    rc=0
+    out=$(cd "$ci" && env FAKE_JOURNEY_LOG="$ci_log" PATH="$fakes:$PATH" \
+        bash --noprofile --norc -eo pipefail -c "$journey_run" 2>&1) || rc=$?
+    ci_calls=$(cat "$ci_log")
+}
+run_ci_step
+if [ -n "$journey_run" ] && [ "$rc" -eq 0 ] && [ "$ci_calls" = remaining ]; then
+    pass "the CI journey step runs scripts/test-journeys remaining once"
+else
+    fail "the CI journey step does not run scripts/test-journeys remaining once" "calls: $ci_calls / $out"
+fi
+FAKE_JOURNEYS_RC=4 run_ci_step
+if [ "$rc" -ne 0 ]; then
+    pass "the CI journey step fails when scripts/test-journeys fails"
+else
+    fail "the CI journey step succeeded over a failing scripts/test-journeys" "$out"
+fi
+printf 'changed by the check\n' >>"$ci/tracked"
+run_ci_step
+(cd "$ci" && git checkout -q -- tracked)
+if [ "$rc" -ne 0 ] && [ -z "$ci_calls" ]; then
+    pass "the CI journey step refuses a checkout whose tracked files the check changed"
+else
+    fail "the CI journey step ran on a checkout the check changed" "calls: $ci_calls / $out"
+fi
+printf 'left by the check\n' >"$ci/untracked"
+run_ci_step
+rm -- "$ci/untracked"
+if [ "$rc" -ne 0 ] && [ -z "$ci_calls" ]; then
+    pass "the CI journey step refuses a checkout the check left an unignored file in"
+else
+    fail "the CI journey step ran on a checkout with a file the check left" "calls: $ci_calls / $out"
 fi
 
 # norm drops the elapsed seconds of the OK line, which differ from run to run.
