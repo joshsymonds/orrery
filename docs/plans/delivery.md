@@ -58,7 +58,7 @@ Use the same captures on an authorized low-risk real Change through normal relea
 
 ## Phase 2 · Journeys
 
-On 15 December 2026 the owner accepted **Fast, deterministic regression tests for Orrery delivery** (`orrery-0668c87/journeys`, Agreement 2, Plan 2). The Director corrected the placement of an R3 cost disclosure in Plan 3. The nine Requirements stayed the same. The archived record ends with a pending proposal to replace the executions. This plan grants no authority to replace them.
+On 15 December 2026 the owner accepted **Fast, deterministic regression tests for Orrery delivery** (`orrery-0668c87/journeys`, Agreement 2, Plan 2). The Director corrected the placement of an R3 cost disclosure in Plan 3. The [nine Requirements and their evidence](journeys-agreement.md) stayed the same. The archived record ends with a pending proposal to replace the executions. This plan grants no authority to replace them.
 
 Owner, 17 December 2026 — “But actual fleet joining and deterministic LLM responses. Full blackbox testing.”
 
