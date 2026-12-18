@@ -28,6 +28,8 @@ jq '.Events[-12:]' delivery-proposal.json
 
 An unmet barrier means the scenario did not establish the ordering under test. A failed verdict means the actors completed and an independent assertion disagreed. A missing report, interrupted child or failed cleanup is a failure even if the observed assertions passed. Reproduce with `just journeys NAME`. Preserve the failing control and compare the same case after the fix. A dirty revision identifies a development run and cannot authorize CI reuse.
 
+When the launcher loses a child before its first event, look for the launcher stage. A sandbox with `no-child` never announced a child. Check namespace permissions and the launcher arguments. `start-failed` means the sandbox did announce a child but the handshake never completed. A world with `setup-failed` completed the handshake and failed before recording its first event. These labels and the exit classification omit stderr, case arguments and paths.
+
 Times in the versioned JSON are nanoseconds. Compare setup, work and teardown with measured wall time. Parallel spans overlap. Logical clock advances are separate from elapsed time. Unknown intervals cannot be attributed to a particular service. The shell invocation also pays for build and startup. The [test CPU record](../CONTRIBUTING.md#cpu-budget-per-package) measures the test binary and the children it waited for. Do not add those CPU seconds to elapsed time. See the [delivery measurements](plans/delivery.md#first-delivery-work-counts) for the small project's current work counts.
 
 ### What the clocks and process scan can tell you
@@ -55,6 +57,8 @@ On Vermissian at `2fcdfe57f`, `prove proof` ran the delivery in 25.37 seconds. T
 The verifier judges what the evidence establishes. A [step judge](../internal/enginehost/stepjudge.go) then checks whether the participant completed its assignment. The two roles received 75% of the bytes. Six Director prompts were redundant wakes for the same combined result. One accepted judgment sufficed.
 
 The 187 commands issued by scripted participants include 117 verifier calls to the Orrery CLI. Count the disposable project's script invocations separately. Its 92 discoveries inventory proof inputs, while its eleven proof executions actually test claims or named behavior. The [work counts](plans/delivery.md#first-delivery-work-counts) explain the stages. [The budget test](../internal/journeys/suite/delivery_budget_test.go) rejects missing or extra work, including an unexpected Warden start.
+
+The [fleet checks](../internal/journeys/suite/fleet_budget_test.go) count Warden processes, prompts and commands independently of successful grants. In the eight-case run at `4a1865892`, contention started two Wardens, each reading a board. A stall started one Warden that read the board and both commands. The remote-only case started two Wardens, one reading a board and one waiting. The other five cases started none. Match queue and recovery intervals to the events in each case. For example, in contention the second request waited from queue to grant. Recovery measured only the portion from the first release to that grant. Adding the intervals would count the overlap twice.
 
 To compare another run, group prompt events by role in its report directory.
 

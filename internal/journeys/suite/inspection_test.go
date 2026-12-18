@@ -45,7 +45,7 @@ import (
 //     inspectionGate.
 //   - inspectionHeld met: Barrier from "owner" once the gate holds every inspection. Data is the count held.
 //     inspectionHeld unmet: the same when the barrier was not met, Data the count that was held. The hook then tries
-//     no independent work, abandons the held inspections and fails, so the verdict names the barrier.
+//     no independent work, abandons the held inspections and fails, so the event trace names the unmet barrier.
 //   - inspectionDeviceRead start and end: Protocol from "owner", the registered device's Delivery.Get of the
 //     delivery's design. End's Cause is its start, Outcome ok or failed and Data the design of the record read.
 //   - inspectionDispatch start and end: Protocol from "owner", work dispatched through the controller's Hosts route
