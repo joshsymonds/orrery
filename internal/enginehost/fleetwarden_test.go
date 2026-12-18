@@ -272,8 +272,12 @@ type fleetWardenTest struct {
 // newFleetWardenTest returns a fleet warden test whose store holds stored, and whose launcher's list prints listing.
 func newFleetWardenTest(t *testing.T, listing string, stored ...store.FleetHost) *fleetWardenTest {
 	t.Helper()
+	return fleetWardenWithStore(t, epicTestStore(t), listing, stored...)
+}
+
+func fleetWardenWithStore(t *testing.T, st *store.Store, listing string, stored ...store.FleetHost) *fleetWardenTest {
+	t.Helper()
 	class := fleetTestClass()
-	st := epicTestStore(t)
 	for _, host := range stored {
 		if err := st.PutFleetHost(t.Context(), host); err != nil {
 			t.Fatalf("PutFleetHost %s: %v", host.Name, err)

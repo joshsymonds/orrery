@@ -37,3 +37,9 @@ UPDATE command_runs SET admitted = 1 WHERE id = $1 AND action <> '' AND fenced =
 SELECT COUNT(*) OVER () AS subscribers, created
 FROM command_runs WHERE producer = $1 AND state <> 'ended'
 ORDER BY created NULLS FIRST LIMIT 1;
+
+-- name: CommandDemands :many
+SELECT DISTINCT ON (producer) producer, COUNT(*) OVER (PARTITION BY producer) AS subscribers, created
+FROM command_runs
+WHERE producer = ANY(sqlc.arg(producers)::bigint[]) AND state <> 'ended'
+ORDER BY producer, created NULLS FIRST;

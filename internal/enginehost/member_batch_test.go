@@ -3,11 +3,14 @@ package enginehost
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 type burstBroker struct {
@@ -43,13 +46,27 @@ func memberBurst(n int) []grants.MemberOffer {
 }
 
 func TestMemberWardenBurst(t *testing.T) {
-	f := newFleetWardenTest(t, "")
-	lab := &burstBroker{f.broker, memberBurst(45), make(chan []grants.MemberDecision, 1)}
+	count, calls := storetest.Counting()
+	st := openTestStore(t, filepath.Join(t.TempDir(), "orrery.db"), count)
+	f := fleetWardenWithStore(t, st, "")
+	offers := memberBurst(45)
+	for i := range offers {
+		r, err := st.ReserveCommand(t.Context(), store.CommandRun{
+			Caller: "caller", Action: offers[i].RequestID, State: store.CommandQueued, Created: wardenTestTime(),
+			Argv: []string{"check"}, Run: []string{"check"}, Limit: time.Minute,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		offers[i].RequestID, offers[i].Kind = commandRunID(r.Physical), grants.KindCommand
+	}
+	lab := &burstBroker{f.broker, offers, make(chan []grants.MemberDecision, 1)}
 	f.warden.cfg.Broker = lab
 	f.wake(grants.FleetWakeMember)
 	id := <-f.steps.starts
 	start := f.steps.stepStarts()[0]
-	if !strings.Contains(start.Prompt, "job-044") || len(start.Prompt) > judgeBodyBytes {
+	if !strings.Contains(start.Prompt, fmt.Sprintf("request=%q", offers[44].RequestID)) ||
+		strings.Count(start.Prompt, "subscribers=1 ") != 45 || len(start.Prompt) > judgeBodyBytes {
 		t.Fatal("presentation limit hid the end of a burst that should fit")
 	}
 	const result = `{"status":"done","decisions":[{"rows":[1,2,3,4,5,6],"choice":"wait","place":0,"seconds":42,"reason":"disk busy"}]}`
@@ -65,7 +82,7 @@ func TestMemberWardenBurst(t *testing.T) {
 	lab.expectWait(t, 0, 6)
 	select {
 	case id = <-f.steps.starts:
-		if !strings.Contains(f.steps.stepStarts()[1].Prompt, "job-006") {
+		if !strings.Contains(f.steps.stepStarts()[1].Prompt, fmt.Sprintf("request=%q", offers[6].RequestID)) {
 			t.Fatal("lost untouched requests")
 		}
 	case <-time.After(3 * time.Second):
@@ -81,6 +98,10 @@ func TestMemberWardenBurst(t *testing.T) {
 	f.steps.end(id, wardenDoneRow(reply))
 	lab.expectWait(t, 6, 39)
 	f.warden.Close()
+	if calls.Reads("CommandDemands") != 2 || calls.Reads("CommandDemand") != 0 {
+		t.Errorf("45 then 39 offers used %d batch and %d individual demand reads",
+			calls.Reads("CommandDemands"), calls.Reads("CommandDemand"))
+	}
 	if n := len(f.steps.stepStarts()); n != 2 || len(lab.offers) != 0 {
 		t.Fatalf("45 offers, replies for 6 then 39: %d starts, %d pending", n, len(lab.offers))
 	}

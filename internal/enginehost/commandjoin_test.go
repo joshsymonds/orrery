@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 const sealedRoot = "/nix/store/00000000000000000000000000000000-fixture"
@@ -440,6 +442,54 @@ func TestCommandCheckCannotFallBack(t *testing.T) {
 		)
 		if err == nil {
 			t.Fatal("unbound reviewed request dispatched as a shell command")
+		}
+	}
+}
+
+func TestMemberCommandDemandBatch(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	option, counter := storetest.Counting()
+	st := openTestStore(t, filepath.Join(t.TempDir(), "orrery.db"), option)
+	w := FleetWarden{cfg: FleetWardenConfig{Store: st}}
+	start := time.Unix(100, 0)
+	reserve := func(action string, elapsed time.Duration) string {
+		t.Helper()
+		run, err := st.ReserveCommand(ctx, store.CommandRun{
+			Caller: "caller", Action: action, Created: start.Add(elapsed), State: store.CommandQueued,
+			Argv: []string{"check"}, Run: []string{"check"}, Limit: time.Minute,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return commandRunID(run.Physical)
+	}
+	a := reserve("a", 0)
+	b := reserve("b", time.Second)
+	reserve("a", time.Minute)
+	offers := []grants.MemberOffer{
+		{RequestID: a}, {RequestID: "invalid", Kind: grants.KindCommand},
+		{RequestID: b, Kind: grants.KindCommand}, {RequestID: a, Kind: grants.KindCommand},
+		{RequestID: b, Kind: grants.KindCommand},
+	}
+	w.commandDemand(ctx, offers[:2])
+	if counter.Reads("CommandDemands")+counter.Reads("CommandDemand") != 0 {
+		t.Fatal("queried demand without eligible commands")
+	}
+	w.commandDemand(ctx, offers)
+	if counter.Reads("CommandDemands") != 1 || counter.Reads("CommandDemand") != 0 {
+		t.Errorf("demand reads: %d batched, %d individual",
+			counter.Reads("CommandDemands"), counter.Reads("CommandDemand"))
+	}
+	for i, want := range []int64{0, 0, 1, 2, 1} {
+		got := offers[i]
+		since := start
+		if got.RequestID == b {
+			since = start.Add(time.Second)
+		}
+		if got.Subscribers != want || (want == 0) != (got.DemandSince == nil) ||
+			got.DemandSince != nil && !got.DemandSince.Equal(since) {
+			t.Errorf("offer %d: %d subscribers since %v", i, got.Subscribers, got.DemandSince)
 		}
 	}
 }

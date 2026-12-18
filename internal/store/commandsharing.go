@@ -138,14 +138,25 @@ func (s *Store) FenceCommand(ctx context.Context, id int64) error {
 	})
 }
 
-// CommandDemand returns the count and oldest submission still attached to a producer.
-func (s *Store) CommandDemand(ctx context.Context, id int64) (int64, time.Time, error) {
-	d, err := sqlcgen.New(s.read).CommandDemand(ctx, sql.NullInt64{Int64: id, Valid: true})
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, time.Time{}, nil
+// CommandDemand describes the live subscribers still attached to a producer.
+type CommandDemand struct {
+	Subscribers int64
+	Since       time.Time
+}
+
+// CommandDemands reads a single snapshot for the offered producers. Producers
+// without live subscribers are absent.
+func (s *Store) CommandDemands(ctx context.Context, ids []int64) (map[int64]CommandDemand, error) {
+	if len(ids) == 0 {
+		return map[int64]CommandDemand{}, nil
 	}
+	rows, err := sqlcgen.New(s.read).CommandDemands(ctx, ids)
 	if err != nil {
-		return 0, time.Time{}, fmt.Errorf("command demand: %w", err)
+		return nil, fmt.Errorf("command demand: %w", err)
 	}
-	return d.Subscribers, timeOfMilli(d.Created), nil
+	out := make(map[int64]CommandDemand, len(rows))
+	for _, d := range rows {
+		out[d.Producer.Int64] = CommandDemand{Subscribers: d.Subscribers, Since: timeOfMilli(d.Created)}
+	}
+	return out, nil
 }

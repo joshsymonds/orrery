@@ -222,6 +222,8 @@ func (f *FleetWarden) commandDemand(ctx context.Context, offers []grants.MemberO
 	if f.cfg.Store == nil {
 		return
 	}
+	rows := make(map[int64][]int)
+	var ids []int64
 	for i, o := range offers {
 		if o.Kind != grants.KindCommand {
 			continue
@@ -230,14 +232,20 @@ func (f *FleetWarden) commandDemand(ctx context.Context, offers []grants.MemberO
 		if err != nil {
 			continue
 		}
-		n, since, err := f.cfg.Store.CommandDemand(ctx, id)
-		if err != nil {
-			f.cfg.Logger.WarnContext(ctx, "command subscribers unavailable", "err", err)
-			continue
+		if len(rows[id]) == 0 {
+			ids = append(ids, id)
 		}
-		if n > 0 {
-			offers[i].Subscribers = n
-			offers[i].DemandSince = &since
+		rows[id] = append(rows[id], i)
+	}
+	demands, err := f.cfg.Store.CommandDemands(ctx, ids)
+	if err != nil {
+		f.cfg.Logger.WarnContext(ctx, "command subscribers unavailable", "err", err)
+		return
+	}
+	for id, demand := range demands {
+		for _, i := range rows[id] {
+			offers[i].Subscribers = demand.Subscribers
+			offers[i].DemandSince = &demand.Since
 		}
 	}
 }

@@ -134,8 +134,9 @@ func TestCommandSharingDemand(t *testing.T) {
 	if _, err := st.DetachCommand(ctx, a.ID, "done", run.Created); err != nil {
 		t.Fatal(err)
 	}
-	n, since, err := st.CommandDemand(ctx, b.Physical)
-	if err != nil || n != 1 || since.UnixMilli() != run.Created.UnixMilli() {
-		t.Fatal(n, since, err)
+	demands, err := st.CommandDemands(ctx, []int64{b.Physical, a.ID})
+	d := demands[b.Physical]
+	if err != nil || len(demands) != 1 || d.Subscribers != 1 || d.Since.UnixMilli() != run.Created.UnixMilli() {
+		t.Fatal(demands, err)
 	}
 }

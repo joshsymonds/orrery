@@ -8,6 +8,8 @@ package sqlcgen
 import (
 	"context"
 	"database/sql"
+
+	"github.com/lib/pq"
 )
 
 const admitCommand = `-- name: AdmitCommand :execrows
@@ -52,6 +54,42 @@ func (q *Queries) CommandDemand(ctx context.Context, producer sql.NullInt64) (Co
 	var i CommandDemandRow
 	err := row.Scan(&i.Subscribers, &i.Created)
 	return i, err
+}
+
+const commandDemands = `-- name: CommandDemands :many
+SELECT DISTINCT ON (producer) producer, COUNT(*) OVER (PARTITION BY producer) AS subscribers, created
+FROM command_runs
+WHERE producer = ANY($1::bigint[]) AND state <> 'ended'
+ORDER BY producer, created NULLS FIRST
+`
+
+type CommandDemandsRow struct {
+	Producer    sql.NullInt64
+	Subscribers int64
+	Created     sql.NullInt64
+}
+
+func (q *Queries) CommandDemands(ctx context.Context, producers []int64) ([]CommandDemandsRow, error) {
+	rows, err := q.db.QueryContext(ctx, commandDemands, pq.Array(producers))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CommandDemandsRow
+	for rows.Next() {
+		var i CommandDemandsRow
+		if err := rows.Scan(&i.Producer, &i.Subscribers, &i.Created); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const endCommandSubscribers = `-- name: EndCommandSubscribers :many
