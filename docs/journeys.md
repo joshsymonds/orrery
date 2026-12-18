@@ -30,6 +30,12 @@ An unmet barrier means the scenario did not establish the ordering under test. A
 
 Times in the versioned JSON are nanoseconds. Compare setup, work and teardown with measured wall time. Parallel spans overlap. Logical clock advances are separate from elapsed time. Unknown intervals cannot be attributed to a particular service. The shell invocation also pays for build and startup. The [test CPU record](../CONTRIBUTING.md#cpu-budget-per-package) measures the test binary and the children it waited for. Do not add those CPU seconds to elapsed time. See the [delivery measurements](plans/delivery.md#first-delivery-work-counts) for the small project's current work counts.
 
+### What the clocks and process scan can tell you
+
+The scripted Director waits for combined evidence through [Delivery.Get](../proto/orrery/v1/delivery.proto). The service has no proof stream. The script starts at 20 ms between reads and backs off to 500 ms. That delay contributes to measured time. Only the returned evidence can satisfy the wait. The [stall case](../internal/journeys/suite/stall_test.go) also uses real time. Each of two three-second calibration commands gives the running holder a reference for the next attempt.
+
+The live [isolation control](../internal/journeys/suite/lifecycle_test.go) must read the environments of the runner, daemon and CLI. A process that exits before the scan reads it contributes to the gone count. The scan cannot establish what a transient child inherited. The sandbox clears the environment at launch and the parent checks that the PID namespace has been reaped at exit.
+
 ## Read the work counts
 
 On Vermissian at `2fcdfe57f`, `prove proof` ran the delivery in 25.37 seconds. The private peers received 104 prompts across 94 model process starts. These are input bytes at the protocol boundary. Provider tokenization, cache hits and billing are unknown because the peers run offline.

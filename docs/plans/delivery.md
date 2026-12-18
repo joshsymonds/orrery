@@ -138,8 +138,14 @@ Each row uses `scripts/test-journeys prove NAME` directly on Vermissian. Repeate
 | `31ec9d546` | timing | Two sessions, gate selection, failure propagation and timing controls |
 | `c5af23ef1` | runtime, conversation, fleet | Two concurrent sessions with eight isolation checks, three conversations and eight fleet cases including stalled, remote-only and contention |
 | `2fcdfe57f` | delivery, proof, routing, recovery | 24 delivery checks, nine routing cases, adoption after restart and live inspection. See [the role breakdown](../journeys.md#read-the-work-counts). |
+| `1faa92f23` | repair | Blocked proof, review finding, combined release and conflicting parallel work passed together in 68.97 seconds. The cases checked 14, 16, 14 and 15 assertions and recorded 105, 126, 184 and 206 model starts respectively. |
+| `b9676e8dc` | recovery | The blocked delivery now also requires an unavailable superseded receiver beside current evidence. All 15 assertions passed, alongside adoption and ordinary delivery. |
 
-A whole-phase review is still required before merge.
+#### Integration and review
+
+At `1bfc8e663` the three smoke cases and the remaining selection produced 28 reports including isolation controls, with 258 assertions. The remaining selection took 91.51 seconds. The parallel repair alone took 79.32 seconds during that run. Its model count varies with integration work. Compared with the first run, the 206-start trace includes another integration decision, five more verifiers and six more step judgments. Both runs used three writers and one integrator. The events suggest that sibling readiness affected batching. They do not prove which candidate caused each decision.
+
+Fable reviewed the whole phase and separately reviewed runtime, gates, proof, routing, fleet and combined release behavior. The wrapper now leaves time for individual cases to report failures before the outer test timeout. Whether hosted CI allows the required namespaces remains to be verified after publication.
 
 ### Work order
 
