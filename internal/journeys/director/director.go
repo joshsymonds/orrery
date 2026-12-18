@@ -53,14 +53,40 @@ const (
 // Propose records the owner's request, made at when, as a Design on host, proposes the agreement for the greeting
 // repository at repo and saves its first Plan of one Change.
 func Propose(ctx context.Context, call Call, repo, host string, when time.Time) error {
+	return propose(ctx, call, repo, host, when, specification)
+}
+
+// AudiencePrompt asks for the additional behavior the parallel writers implement.
+const AudiencePrompt = Prompt + " Also add an audience table with formal (Good day) and brief (Hi) entries."
+
+func ProposeAudiences(ctx context.Context, call Call, repo, host string, when time.Time) error {
+	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
+		c := specification(id, repo)
+		c.Intent += " The owner also wants formal and brief greetings in an audience table."
+		c.Approach += " Define audiences in audience.go, then add formal (Good day) and brief (Hi) entries with formal_test.go and brief_test.go. Run all three tests at integration."
+		c.Exclusions = []string{
+			"Only edit greeting.go, greeting_test.go, audience.go, formal_test.go and brief_test.go. Preserve TestGreeting.",
+		}
+		return c
+	})
+}
+
+func propose(
+	ctx context.Context,
+	call Call,
+	repo, host string,
+	when time.Time,
+	describe func(string, string) *enginev1.EpicContract,
+) error {
+	agreement := describe(ContractID, repo)
 	if _, err := tool(ctx, call, "design_create", designCreateArgs{
 		ID: DesignID, Title: title, Host: host,
-		Idea:     "The owner wants the tiny greeting program to say hello where it now says before.",
+		Idea:     agreement.Intent,
 		Messages: []string{when.UTC().Format(time.RFC3339)},
 	}); err != nil {
 		return err
 	}
-	body, err := protojson.Marshal(specification(ContractID, repo))
+	body, err := protojson.Marshal(agreement)
 	if err != nil {
 		return fmt.Errorf("director: encode agreement: %w", err)
 	}
@@ -69,7 +95,7 @@ func Propose(ctx context.Context, call Call, repo, host string, when time.Time) 
 	}
 	if _, err = tool(ctx, call, "contract_propose", contractProposeArgs{
 		ID: ContractID, Path: agreementFile, Design: DesignID,
-		Words: "One agreement for the owner's request: the greeting program prints hello.",
+		Words: agreement.Intent,
 	}); err != nil {
 		return err
 	}
@@ -77,14 +103,14 @@ func Propose(ctx context.Context, call Call, repo, host string, when time.Time) 
 	if err != nil {
 		return err
 	}
-	proposed, err := plan(repo, host)
+	proposed, err := plan(repo, host, describe(ChangeID, repo))
 	if err != nil {
 		return err
 	}
 	_, err = tool(ctx, call, "plan_decide", planDecideArgs{
 		Contract: ContractID, Version: current.version, Plan: current.plan, PendingSeq: current.pendingSeq,
 		Action: planAction, Proposed: proposed,
-		Reason: "One Change delivers the whole agreement: a one-line edit to greeting.go, proven by TestGreeting.",
+		Reason: agreement.Approach,
 	})
 	return err
 }
@@ -181,13 +207,13 @@ func specification(id, repo string) *enginev1.EpicContract {
 }
 
 // plan is the first Plan: one Change from main to main on host that owns R1, with its specification.
-func plan(repo, host string) (json.RawMessage, error) {
-	spec, err := protojson.Marshal(specification(ChangeID, repo))
+func plan(repo, host string, change *enginev1.EpicContract) (json.RawMessage, error) {
+	spec, err := protojson.Marshal(change)
 	if err != nil {
 		return nil, fmt.Errorf("director: encode Change specification: %w", err)
 	}
 	proposed, err := protojson.Marshal(&orreryv1.DeliveryPlan{
-		Reason: "The request is one small, independently verifiable edit, so a single Change ships it.",
+		Reason: "The request is one independently verifiable result, so a single Change ships it.",
 		Changes: []*orreryv1.DeliveryChange{{
 			Id: ChangeID, Title: title, Repository: repo, Host: host, Base: branch, Target: branch,
 			Owns: []string{requirement}, Specification: string(spec),

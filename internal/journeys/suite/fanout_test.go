@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
 )
 
 // fanoutCase is R9's independent task fan-out after a shared interface, delivered through the successful delivery's
@@ -19,6 +20,7 @@ import (
 // must pass every audience's test.
 func fanoutCase() journeys.Scenario {
 	d := newDelivery()
+	d.prompt, d.propose = director.AudiencePrompt, director.ProposeAudiences
 	work := &fanoutWork{d: d}
 	d.participant = work.play
 	d.finish = func(ctx context.Context, rec journeys.Recorder) error {

@@ -539,3 +539,31 @@ func only[T any](t *testing.T, items []T, what string) T {
 }
 
 func blank(text string) bool { return strings.TrimSpace(text) == "" }
+
+func TestProposeAudiencesIncludesTheInterfaceInBothScopes(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, proposedRecord())
+	if err := director.ProposeAudiences(
+		t.Context(),
+		w.call,
+		filepath.Join(t.TempDir(), "greeting"),
+		journeyHost,
+		requestAt(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	agreement := only(t, w.contracts.proposes, "contract_propose").GetContract()
+	change := only(t, only(t, w.delivery.decisions, "plan_decide").GetProposed().GetChanges(), "plan")
+	spec, err := store.DeliverySpecification(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*enginev1.EpicContract{agreement, spec} {
+		for _, file := range []string{"audience.go", "brief_test.go", "formal_test.go"} {
+			if !strings.Contains(strings.Join(c.GetExclusions(), " "), file) ||
+				!strings.Contains(c.GetApproach(), file) {
+				t.Errorf("audience plan does not cover %s", file)
+			}
+		}
+	}
+}

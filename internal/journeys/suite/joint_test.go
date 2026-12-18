@@ -61,6 +61,7 @@ type jointRelease struct {
 // observed, and an observer that verifies each release in turn.
 func jointCase() journeys.Scenario {
 	d := newDelivery()
+	d.prompt += " Then make farewell() return hello, goodbye using that greeting."
 	j := &jointPlay{d: d, announced: map[string]bool{}}
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
 		switch t.role {

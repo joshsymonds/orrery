@@ -187,15 +187,22 @@ func fanoutEvidence(t *turn) (string, error) {
 	// A run at a base without the table fails to build, and go test reports FAIL without running the test.
 	exited := strings.Contains(t.Prompt, "\nExit: 0\n")
 	passed := strings.Contains(out, "--- PASS: "+a.test) && exited
-	failed := strings.Contains(out, "--- FAIL: "+a.test) || !exited && strings.Contains(out, "FAIL")
+	// At baseline the forthcoming test is absent. An empty green package
+	// fails the assertion that the named test ran and passed.
+	absent := exited && strings.Contains(out, "[no tests to run]")
+	failed := absent || strings.Contains(out, "--- FAIL: "+a.test) || !exited && strings.Contains(out, "FAIL")
 	if failed == passed {
 		return "", errors.New("no unambiguous test result")
 	}
 	findings, result := []map[string]string{}, "holds"
 	if failed {
 		result = "fails"
+		claim := fmt.Sprintf("The captured command did not pass %s.", a.test)
+		if absent {
+			claim = a.test + " did not run at this revision."
+		}
 		findings = append(findings, map[string]string{
-			"id": a.key, "claim": fmt.Sprintf("The table does not map %q to %q.", a.key, a.greeting),
+			"id": a.key, "claim": claim,
 			"citation": "1", "location": fanoutPath + ":4", "evidence": out, "verify_by": "Run " + a.test + ".",
 		})
 	}

@@ -77,7 +77,12 @@ func proposal() journeys.Scenario {
 }
 
 func newDelivery() *delivery {
-	return &delivery{rt: &runtime{nativeStepRole: "orrery-reviewer-integration"}, files: project.Files()}
+	return &delivery{
+		prompt:  director.Prompt,
+		propose: director.Propose,
+		rt:      &runtime{nativeStepRole: "orrery-reviewer-integration"},
+		files:   project.Files(),
+	}
 }
 
 // Variants share the same entry, authorization and release checks. They can
@@ -119,7 +124,7 @@ func (d *delivery) scenario() journeys.Scenario {
 						Dir:     rt.Repo,
 						Harness: "claude",
 						Model:   "fixture-claude",
-						Prompt:  director.Prompt,
+						Prompt:  d.prompt,
 					},
 				),
 			)
@@ -417,6 +422,8 @@ func (rt *runtime) awaitProofs(ctx context.Context, rec journeys.Recorder) error
 }
 
 type delivery struct {
+	prompt                             string
+	propose                            func(context.Context, director.Call, string, string, time.Time) error
 	files                              map[string]string
 	configure                          func() error
 	participant                        script
@@ -538,8 +545,8 @@ func (d *delivery) direct(ctx context.Context, t *turn) (string, error) {
 	case strings.Contains(t.Prompt, "the owner accepted it at version 1."):
 		t.rec.Emit(journeys.Event{Source: "director", Kind: journeys.Protocol, Name: "accepted-notice"})
 		return "I will wait for delivery.", nil
-	case strings.Contains(t.Prompt, director.Prompt):
-		if err := director.Propose(ctx, t.call, d.rt.Repo, "controller", time.Now()); err != nil {
+	case strings.Contains(t.Prompt, d.prompt):
+		if err := d.propose(ctx, t.call, d.rt.Repo, "controller", time.Now()); err != nil {
 			return "", err
 		}
 		return "Review the proposed agreement and plan.", nil
