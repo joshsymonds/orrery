@@ -24,7 +24,8 @@ func TestStageReaders(t *testing.T) {
 		{"task-gate check", "internal/cli/display.go", binaries, whole + tools + " scan-TestHostSeam scan-sockets scan-budget"},
 		{"integrate", "internal/cli/display.go", binaries, cli},
 		{"release", "internal/cli/display.go", binaries, whole + cli},
-		{"task-gate check_changed", proof.StagePolicyPath, "./scripts/proofproject", "scan-TestCompositionGateParity scan-sockets scan-budget"},
+		{"task-gate check_changed", proof.StagePolicyPath, "./cmd/orreryd ./scripts/proofproject", "scan-TestCompositionGateParity scan-sockets scan-budget"},
+		{"task-gate check_changed", proof.DeclarationPath, "./cmd/orreryd ./internal/enginehost ./scripts/proofproject", ""},
 		{"task-gate check_changed", usageFixture, "./internal/server", web + android},
 		{"task-gate check_changed", "testdata/magnum/binpb/input.bin", "./internal/magnumfixtures", android},
 		{"task-gate check_changed", "testdata/magnum/json/input.json", "./internal/magnumfixtures", web},
@@ -57,6 +58,7 @@ func readerRepo(t *testing.T, file string) discoveryRepo {
 	repo := fixtureRepo(t)
 	repo.listing = `example/internal/cli|
 example/cmd/orrery|example/internal/cli
+example/cmd/orreryd|
 example/internal/enginehost|
 example/scripts/proofproject|
 example/internal/hostexec|
@@ -69,8 +71,26 @@ example/internal/user|
 example/internal/user.test|example/internal/holdertest
 example/a|
 `
-	repo.git(t, "tag", "--no-sign", "v1")
-	repo.write(t, file, "changed")
+	if file == proof.DeclarationPath {
+		// Keep the candidate equal to the reviewed declaration.
+		repo.write(t, file, "# previous declaration")
+		repo.git(
+			t,
+			"-c",
+			"user.name=test",
+			"-c",
+			"user.email=test@example.org",
+			"commit",
+			"-qam",
+			"older pin",
+			"--no-gpg-sign",
+		)
+		repo.git(t, "tag", "--no-sign", "v1")
+		repo.git(t, "checkout", "HEAD^", "--", file)
+	} else {
+		repo.git(t, "tag", "--no-sign", "v1")
+		repo.write(t, file, "changed")
+	}
 	repo.git(t, "add", ".")
 	repo.git(t, "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "--no-gpg-sign", "-qm", "edit")
 	run := commands(t.Context(), local(repo.Root))

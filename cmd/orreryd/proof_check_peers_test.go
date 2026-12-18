@@ -36,6 +36,13 @@ func compositionPeers(t *testing.T, n int, stage string) []*groupStage {
 `,
 		"",
 	)
+	// These peer cases deliberately exercise a project mapping a whole
+	// check to integration. Orrery's own integration selects affected readers.
+	if stage == "integrate" {
+		clean = strings.Replace(clean, `stage = "integrate"
+scope = { required = true, phases = ["check-changed"`, `stage = "integrate"
+scope = { required = true, phases = ["check", "check-changed"`, 1)
+	}
 	policyText := strings.Replace(clean, `stage = "`+stage+`"`, `stage = "`+stage+`"
 checks = [{ name="check", phase="check", argv=["scripts/in-devenv", "-c", "just check"], limit=1800 }]`, 1)
 	if stage == "print" {

@@ -25,6 +25,9 @@ import (
 // witness, and both measure the same clean manifest, so one physical launch can carry both members.
 func groupObligations() []string { return []string{"whole-lint", "whole-sockets"} }
 
+// Integration selects the corresponding members from the affected packages.
+func integrationObligations() []string { return []string{"selected-lint", "selected-sockets"} }
+
 // groupPlacement stands in for the external edges only: the project inventory (Resolve), the verifier (Decide,
 // DecideSelections) and the physical executor's launch and observation. The store, ownership ledger, coordinator
 // and driver are the production path.
@@ -528,7 +531,10 @@ func newIntegrationGroupStage(t *testing.T) *groupStage {
 		t.Fatal(err)
 	}
 	a.Access.Stage = key
-	placement := &groupPlacement{productionStages: p}
+	placement := &groupPlacement{
+		productionStages: p,
+		coverage:         map[string][]string{"go-selected": integrationObligations()},
+	}
 	runs := enginehost.NewProofCoordinator(p.st, p.host.captures, p.check, placement, placement)
 	runs.Services.Executor = placement
 	return &groupStage{
@@ -551,7 +557,7 @@ func newIntegrationGroupStage(t *testing.T) *groupStage {
 func TestIntegrationSiblingsShareOneLaunch(t *testing.T) {
 	t.Parallel()
 	s := newIntegrationGroupStage(t)
-	assertOneGroupLaunch(t, s, "integration group", groupObligations())
+	assertOneGroupLaunch(t, s, "integration group", integrationObligations())
 }
 
 func groupRow(rows []proof.StageProgress, obligation string) *proof.StageProgress {
@@ -665,7 +671,7 @@ func checkCompletedEvidence(t *testing.T, test string) {
 	t.Helper()
 	ctx := t.Context()
 	s := newIntegrationGroupStage(t)
-	due := groupObligations()
+	due := integrationObligations()
 	if test == "fresh source" {
 		s.placement.finish = true
 		s.a.Fresh = true
@@ -782,14 +788,14 @@ func TestReviewedGroupEightReceivers(t *testing.T) {
 
 func TestIndependentMemberVerdicts(t *testing.T) {
 	t.Parallel()
-	for _, failed := range groupObligations() {
+	for _, failed := range integrationObligations() {
 		t.Run(failed, func(t *testing.T) {
 			t.Parallel()
 			s := newIntegrationGroupStage(t)
 			s.placement.finish = true
 			s.placement.failed = failed
 			ctx := t.Context()
-			err := s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", groupObligations(), nil)
+			err := s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", integrationObligations(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -797,7 +803,7 @@ func TestIndependentMemberVerdicts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, id := range groupObligations() {
+			for _, id := range integrationObligations() {
 				row := groupRow(rows, id)
 				want := v1.ProofRecord_OUTCOME_SUCCEEDED
 				if id == failed {

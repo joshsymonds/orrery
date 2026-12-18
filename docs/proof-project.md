@@ -340,11 +340,13 @@ own behavior.
 
 The [reader matrix](../scripts/proofproject/impact_test.go) compares
 committed edits using the reviewed bindings, a controlled Go dependency
-listing and sealed manifests. These are selections, not launch counts.
+listing and sealed manifests. The matrix counts selected readers. Grouping and reuse determine physical launch counts.
 
 | Edit | Readers beyond common cleanup, pin and claim work |
 | --- | --- |
 | A CLI package used by the CLI binary | That package, the CLI, integration, tmuxconf and holdertest consumers, the host seam scan and doc cites. |
+| Proof stage policy | Daemon and project tests that load the policy, plus the composition gate parity scan. |
+| Proof declaration at its reviewed pin | Daemon, engine host and project tests that load the declaration. A candidate differing from the pin still reports a gap. |
 | Usage replay JSON | Go server and its importers, web and Android. |
 | Magnum fixture | Go fixture package and importers, plus Android for binary protobuf or web for JSON. |
 | Store schema | All Go packages, PostgreSQL, role parity, sqlc and fresh schema comparison. Changes to generated outputs also select the corresponding generator and drift checks. |

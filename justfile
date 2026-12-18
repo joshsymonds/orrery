@@ -42,12 +42,12 @@ delivery-rehearsal:
     TestWriterAndProofsSurviveRecoveredTurn TestProductionEarlyWriterGate TestCleanReviewPlansNothingConcludesWithoutTurn \
     TestFleetWardenStepStartsOnWakeOneAtATime TestProofWorkCounts TestIndependentMemberVerdicts TestProductionFulfillmentProof TestProductionRetainedFulfillment \
     TestProductionFulfillmentInventory TestFulfillmentRecipeDiscovery \
-    TestMemberWardenBurst TestMemberCommandDemandBatch TestInspectDeliveryBatch \
+    TestMemberWardenBurst TestMemberCommandDemandBatch TestMemberAdmissionDuringProof TestInspectDeliveryBatch \
     TestProofRecoveryApplicability TestStepLoopReturnCheckEndsDoneWithoutHaikuJudge \
     TestJudgeLoopMetEndsDoneWithVerdictStored TestJudgeLoopUnmetThenMetSendsOneContinueAndEndsDone \
     TestReleaseReviewerUnresolved TestReleaseLaunchReviewRecovery TestProductionReleaseAuthority \
     TestReleaseReviewerStartsOnceBeforeStepOne TestReleaseReviewerRefusalReplans TestReleaseWorkCounts TestReleaseSourceWork TestProofReleaseBarrier \
-    TestProofSchemaUpgrade" ./internal/planner ./cmd/orreryd ./internal/enginehost ./internal/interpret ./internal/store
+    TestProofSchemaUpgrade TestStageReaders TestGeneratedReaders TestUncoveredPathBlocksExclusion" ./scripts/proofproject ./internal/planner ./cmd/orreryd ./internal/enginehost ./internal/interpret ./internal/store
     rehearse "TestBuildSigkillDuringImplementerStartsItOnce TestReviewKillSigkillResumesReviewFromStore \
     TestIntegrateKillDoneGateReadoptedOnce TestReleaseRunsStepsThroughRealOrreryd TestProofTrace TestProofJudgment TestProofExecution" \
         -tags sqlite_preupdate_hook,libsqlite3,proofreplay ./internal/integration

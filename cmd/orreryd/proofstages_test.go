@@ -1201,7 +1201,7 @@ gate = "check"
 scope = {required=true, phases=["claim"]}
 [[bindings]]
 stage = "release"
-scope = {required=true, phases=["check", "check-changed", "shared-input", "green"]}
+scope = {required=true, phases=["check", "coverage", "check-changed", "shared-input", "green"]}
 `})
 	ctx := t.Context()
 	gate := *b.build.gate

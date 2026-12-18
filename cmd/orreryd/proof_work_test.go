@@ -123,7 +123,7 @@ func TestProofWorkCounts(t *testing.T) {
 			s.runs = enginehost.NewProofCoordinator(s.p.st, s.p.host.captures, s.p.check, s.placement, model)
 			s.runs.Services.Executor = executor
 			s.driver.Runs = s.runs
-			due := groupObligations()
+			due := integrationObligations()
 			if err := s.driver.RunBinding(t.Context(), s.a, s.spec, s.binding, *s.pin, "", due, nil); err != nil {
 				t.Fatal(err)
 			}

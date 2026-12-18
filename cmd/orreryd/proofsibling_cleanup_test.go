@@ -133,7 +133,7 @@ gate = "check"
 scope = {required=true, phases=["shared-input", "claim"]}
 [[bindings]]
 stage = "release"
-scope = {required=true, phases=["check", "check-changed", "shared-input", "green"]}
+scope = {required=true, phases=["check", "coverage", "check-changed", "shared-input", "green"]}
 `})
 	gate := *b.build.gate
 	plan, err := b.ResolveTaskProof(ctx, gate)

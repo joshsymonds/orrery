@@ -100,6 +100,7 @@ func broad(file string) bool {
 }
 
 type impact struct {
+	fixtures                       map[string]bool
 	hits                           map[string]bool
 	seeds                          map[string]bool
 	all, unknown, scans, toolchain bool
@@ -107,7 +108,7 @@ type impact struct {
 }
 
 func classify(changes []string, owners map[string]bool) impact {
-	scope := impact{hits: map[string]bool{}, seeds: map[string]bool{}}
+	scope := impact{fixtures: map[string]bool{}, hits: map[string]bool{}, seeds: map[string]bool{}}
 	patterns := readerPatterns()
 	for _, file := range changes {
 		covered := scope.seed(file, owners)
@@ -140,9 +141,10 @@ func classify(changes []string, owners map[string]bool) impact {
 func (scope *impact) seed(file string, owners map[string]bool) bool {
 	switch {
 	case file == proof.DeclarationPath || file == proof.StagePolicyPath:
-		scope.seeds["./scripts/proofproject"] = true
+		scope.fixtures["./scripts/proofproject"] = true
+		scope.fixtures["./cmd/orreryd"] = true
 		if file == proof.DeclarationPath {
-			scope.seeds["./internal/enginehost"] = true
+			scope.fixtures["./internal/enginehost"] = true
 		}
 		return true
 	case file == usageFixture:
@@ -224,6 +226,9 @@ func (scope *impact) packages(imports importGraph) []string {
 		selected["./internal/tmuxconf"] = true
 		maps.Copy(selected, imports.holders)
 	}
+	// Tests read these files directly. The binaries their packages build
+	// are unchanged, so add them after computing reverse dependencies.
+	maps.Copy(selected, scope.fixtures)
 	for _, pkg := range slices.Sorted(maps.Keys(selected)) {
 		if !imports.packages[pkg] {
 			scope.gaps = append(scope.gaps, "missing package or reader: "+pkg)
