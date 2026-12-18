@@ -16,7 +16,7 @@ import (
 
 const (
 	legacyProjectFile = ".orrery/project.toml"
-	legacyStep        = "0123456789abcdef0123456789abcdef"
+	legacyStep        = "1123456789abcdef0123456789abcdef"
 	legacyBase        = "1111111111111111111111111111111111111111"
 	legacyRevision    = "2222222222222222222222222222222222222222"
 	legacyDiffText    = "diff --git a/greeting.go b/greeting.go\n-\treturn \"before\"\n+\treturn \"hello\"\n"
@@ -78,11 +78,14 @@ func TestLegacyRouteRegistersRoutingCases(t *testing.T) {
 	cases := legacyRoute(func(c legacyCase) journeys.Scenario {
 		carried = append(carried, c)
 		return journeys.Scenario{
-			Name: "delivery", Smoke: true, Groups: []string{"delivery"}, Required: []string{"released"},
-			Setup:   func(context.Context, journeys.Recorder) error { setups++; return nil },
-			Actor:   func(context.Context, journeys.Recorder) error { return nil },
-			Verdict: func([]journeys.Event) []journeys.Check { return []journeys.Check{{Name: "released", Pass: true}} },
-			Cleanup: func(context.Context) error { return nil },
+			Name:     "delivery",
+			Smoke:    true,
+			Groups:   []string{"delivery"},
+			Required: []string{"released"},
+			Setup:    func(context.Context, journeys.Recorder) error { setups++; return nil },
+			Actor:    func(context.Context, journeys.Recorder) error { return nil },
+			Verdict:  func([]journeys.Event) []journeys.Check { return []journeys.Check{{Name: "released", Pass: true}} },
+			Cleanup:  func(context.Context) error { return nil },
 		}
 	})
 	variants := legacyVariants()

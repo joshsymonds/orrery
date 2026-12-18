@@ -4,10 +4,27 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
 
+	"connectrpc.com/connect"
+
+	"github.com/joshsymonds/orrery/internal/gates"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/peer"
 	"github.com/joshsymonds/orrery/internal/journeys/project"
+	"github.com/joshsymonds/orrery/internal/roles"
 )
 
 // R6's stored pre-native reviewer. Before native routing an epic stored the built-in integration reviewer as an inline
@@ -36,6 +53,9 @@ const (
 	legacyModel   = "chatgpt/astra"
 	legacyNative  = "gpt-fixture-astra"
 	legacyRouting = "[models]\n\"" + legacyModel + "\" = \"" + legacyNative + "\"\n"
+	legacyRole    = "epic-reviewer"
+	// legacyToolsRefusal is the Codex host's refusal of a tool allow list it cannot enforce.
+	legacyToolsRefusal = "codex: cannot enforce a tools allow list; omit it and select the appropriate step permissions"
 )
 
 // The events a legacy reviewer case records. Data is the JSON of the type beside each.
@@ -43,6 +63,14 @@ const (
 	legacyTurnEvent = "legacy-turn"     // peer, legacyTurn: the reviewer's Codex turn
 	legacyDiffEvent = "legacy-diff"     // observer, legacyDiff: the reviewed range diffed outside the step
 	legacyReadEvent = "legacy-readback" // director, legacyRead: step_status and step_result of the reviewer step
+)
+
+var (
+	// legacyRange matches the reviewed range in an epic-stage review prompt.
+	legacyRange = regexp.MustCompile(`The change under review is ([0-9a-f]+)\.\.([0-9a-f]+);`)
+	// legacyAssertion matches one numbered assertion of an agent gate's prompt.
+	legacyAssertion = regexp.MustCompile(
+		`^\d+\. (` + regexp.QuoteMeta(gates.KindMust) + `|` + regexp.QuoteMeta(gates.KindMustNot) + `): `)
 )
 
 // legacyTurn is the reviewer's turn as its executable received and answered it. Startup is read from the process's
@@ -84,52 +112,492 @@ type legacyRead struct {
 // legacyCase is what a delivery world carries for one variant. The world starts its project from Files, calls Install
 // in Setup before the world starts, sends the reviewer's Codex turn to Review, calls ReadBack from a Director turn once
 // the reviewer step has ended, calls Observe from its actor after that, and ends its actor once Done matches.
+// ReviewStep finds the reviewer step's id for ReadBack.
 type legacyCase struct {
 	variant legacyVariant
 	Files   map[string]string
+	// seen is the range the reviewer's prompt named, shared by every copy of the case.
+	seen *legacySeen
+}
+
+type legacySeen struct {
+	mu             sync.Mutex
+	base, revision string
 }
 
 func newLegacyCase(v legacyVariant) legacyCase {
-	return legacyCase{variant: v, Files: project.Files()}
+	files := project.Files()
+	files[legacyProjectFile] += legacyOverride(v)
+	return legacyCase{variant: v, Files: files, seen: new(legacySeen)}
 }
 
-// Install writes legacyRouting as the world's routing.toml beside its role file. Neither may exist yet.
+// legacyOverride is the project file's integration reviewer as epics stored it before native routing: an inline Claude
+// definition on chatgpt/astra at medium effort, keeping the default prompt and, unless v changes them, its tools.
+func legacyOverride(v legacyVariant) string {
+	text := "\n# The integration reviewer as epics stored it before native routing.\n[[reviewers]]\n" +
+		"name = \"integration\"\nharness = \"claude\"\nmodel = " + strconv.Quote(legacyModel) + "\neffort = \"medium\"\n"
+	if v.tools == nil {
+		return text
+	}
+	quoted := make([]string, 0, len(v.tools))
+	for _, tool := range v.tools {
+		quoted = append(quoted, strconv.Quote(tool))
+	}
+	return text + "tools = [" + strings.Join(quoted, ", ") + "]\n"
+}
+
+// Install writes legacyRouting as the world's routing.toml beside its role file, whose only configuration source is
+// HOME. routing.toml may not exist yet.
 func (c legacyCase) Install() error {
-	return errors.New("legacy reviewer: Install not implemented")
+	path, err := roles.Path(func(key string) string {
+		if key == "HOME" {
+			return os.Getenv("HOME")
+		}
+		return ""
+	})
+	if err != nil {
+		return err
+	}
+	if mkErr := os.MkdirAll(filepath.Dir(path), 0o700); mkErr != nil {
+		return mkErr
+	}
+	return routeWrite(filepath.Join(filepath.Dir(path), "routing.toml"), legacyRouting)
 }
 
 // Review answers the reviewer's turn: it runs `git diff BASE REVISION` for the range the prompt names, in the step's
-// own worktree, and returns a done verdict with one holding result per assertion, citing the diff.
-func (c legacyCase) Review(_ journeys.Recorder, _ *turn) (string, error) {
-	return "", errors.New("legacy reviewer: Review not implemented")
+// own worktree, and returns a done verdict with one holding result per assertion, citing the diff. The return is spelled
+// as Codex's strict output spells it, with null for each omitted optional field.
+func (c legacyCase) Review(rec journeys.Recorder, t *turn) (string, error) {
+	if t.Policy == nil {
+		return "", errors.New("legacy reviewer: launch reported no effective policy")
+	}
+	m := legacyRange.FindStringSubmatch(t.Prompt)
+	assertions := legacyAssertions(t.Prompt)
+	if m == nil || assertions == 0 {
+		return "", errors.New("legacy reviewer: prompt names no reviewed range or assertions")
+	}
+	c.seen.mu.Lock()
+	c.seen.base, c.seen.revision = m[1], m[2]
+	c.seen.mu.Unlock()
+	argv := []string{"git", "diff", m[1], m[2]}
+	out, runErr := t.run(argv...)
+	x := legacyTurn{
+		Attempt: t.Attempt, Caller: t.Caller, Harness: t.Harness, Model: t.Model, Startup: legacyStartupOf(t.Args),
+		Policy: *t.Policy, Command: legacyCommand{Argv: argv, Output: string(out), Failed: runErr != nil},
+	}
+	files := legacyChangedFiles(string(out))
+	if runErr == nil && len(files) > 0 {
+		evidence := fmt.Sprintf("%s changes %s alone.", strings.Join(argv, " "), strings.Join(files, ", "))
+		results := make([]map[string]any, 0, assertions)
+		for range assertions {
+			results = append(results, map[string]any{
+				"assertion": nil, "kind": nil, "result": "holds", "evidence": evidence,
+			})
+		}
+		ret, err := json.Marshal(map[string]any{
+			"status": "done", "findings": []any{}, "observations": []any{}, "missing_evidence": []any{},
+			"test_runner_requests": []any{}, "results": results, routeUpkeep: nil,
+		})
+		if err != nil {
+			return "", err
+		}
+		x.Return, t.Structured = ret, ret
+	}
+	if err := routeEmit(rec, journeys.Event{
+		Source: "peer", Kind: journeys.Protocol, Name: legacyTurnEvent, Attempt: t.Attempt, Harness: t.Harness,
+		Model: t.Model,
+	}, x); err != nil {
+		return "", err
+	}
+	switch {
+	case runErr != nil:
+		return "", fmt.Errorf("legacy reviewer: git diff: %w", runErr)
+	case len(files) == 0:
+		return "", errors.New("legacy reviewer: the reviewed range changes nothing")
+	}
+	return string(x.Return), nil
+}
+
+// legacyAssertions counts the numbered assertions of an agent gate's prompt.
+func legacyAssertions(prompt string) int {
+	_, rest, found := strings.Cut(prompt, "\nAssertions:\n")
+	if !found {
+		return 0
+	}
+	section, _, _ := strings.Cut(rest, "\n\n")
+	n := 0
+	for line := range strings.SplitSeq(section, "\n") {
+		if legacyAssertion.MatchString(line) {
+			n++
+		}
+	}
+	return n
+}
+
+// legacyChangedFiles returns the paths a git diff changes, in order.
+func legacyChangedFiles(diff string) []string {
+	var files []string
+	for line := range strings.SplitSeq(diff, "\n") {
+		header, found := strings.CutPrefix(line, "diff --git a/")
+		if !found {
+			continue
+		}
+		if path, _, ok := strings.Cut(header, " b/"); ok && path != "" {
+			files = append(files, path)
+		}
+	}
+	return files
+}
+
+// legacyStartupOf reads the -c options of a Codex app-server argv. A later option overrides an earlier one.
+func legacyStartupOf(args []string) legacyStartup {
+	var s legacyStartup
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] != "-c" && args[i] != "--config" {
+			continue
+		}
+		i++
+		key, value, _ := strings.Cut(args[i], "=")
+		var text string
+		if json.Unmarshal([]byte(value), &text) != nil {
+			text = value
+		}
+		switch strings.TrimSpace(key) {
+		case "sandbox_mode":
+			s.Sandbox = text
+		case "approval_policy":
+			s.Approval = text
+		case "model_reasoning_effort":
+			s.Effort = text
+		case "features.shell_tool":
+			s.ShellOff = text == "false"
+		case "mcp_servers.orrery.required":
+			s.MCP = text == "true"
+		}
+	}
+	return s
+}
+
+// ReviewStep returns the id of epic's ended integration reviewer step, as the registered owner device reads the epic
+// through the public Epics service at url. Reviewer steps are started by the engine with no caller, so a Director's
+// step_list never lists them; step_status and step_result read them by id. Call it once the step has ended.
+func (c legacyCase) ReviewStep(ctx context.Context, url, epic string) (string, error) {
+	base := &http.Transport{Proxy: nil}
+	defer base.CloseIdleConnections()
+	client := orreryv1connect.NewEpicsClient(&http.Client{
+		Transport:     routeOwner{base: base},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}, url)
+	resp, err := client.Get(ctx, connect.NewRequest(&v1.EpicsGetRequest{Id: epic}))
+	if err != nil {
+		return "", err
+	}
+	var ids []string
+	for _, step := range resp.Msg.GetSteps() {
+		if step.GetAgent() == legacyAgent && step.GetRole() == legacyRole && step.GetEnd() != "" {
+			ids = append(ids, step.GetId())
+		}
+	}
+	if len(ids) != 1 {
+		return "", fmt.Errorf("legacy reviewer: epic %s has %d ended integration reviewer steps", epic, len(ids))
+	}
+	return ids[0], nil
 }
 
 // ReadBack reads the reviewer step through step_status and, unless it failed, step_result's results field.
-func (c legacyCase) ReadBack(_ journeys.Recorder, _ *turn, _ string) error {
-	return errors.New("legacy reviewer: ReadBack not implemented")
+func (c legacyCase) ReadBack(rec journeys.Recorder, t *turn, step string) error {
+	input, err := json.Marshal(map[string]string{"id": step})
+	if err != nil {
+		return err
+	}
+	out, err := t.call(input, "/bin/orrery", "tool", "step_status")
+	if err != nil {
+		return err
+	}
+	var status struct {
+		ID     string `json:"id"`
+		Agent  string `json:"agent"`
+		Role   string `json:"role"`
+		End    string `json:"end"`
+		Reason string `json:"reason"`
+	}
+	if decodeErr := json.Unmarshal(out, &status); decodeErr != nil {
+		return fmt.Errorf("legacy reviewer: step_status: %w", decodeErr)
+	}
+	if status.End == "" {
+		return errors.New("legacy reviewer: the reviewer step has not ended")
+	}
+	read := legacyRead{Step: status.ID, Agent: status.Agent, Role: status.Role, End: status.End, Reason: status.Reason}
+	if status.End != "failed" {
+		if input, err = json.Marshal(map[string]string{"id": step, "field": "results"}); err != nil {
+			return err
+		}
+		if out, err = t.call(input, "/bin/orrery", "tool", "step_result"); err != nil {
+			return err
+		}
+		// orrery tool ends the tool's text with one newline of its own.
+		read.Results = strings.TrimSuffix(string(out), "\n")
+	}
+	return routeEmit(rec, journeys.Event{Source: "director", Kind: journeys.Tool, Name: legacyReadEvent, Phase: "end"},
+		read)
 }
 
-// Observe diffs the reviewed range in repo, the observer's own checkout, as the reviewer's prompt named it.
-func (c legacyCase) Observe(_ context.Context, _ journeys.Recorder, _ string) error {
-	return errors.New("legacy reviewer: Observe not implemented")
+// Observe diffs the reviewed range in repo, the observer's own checkout, as the reviewer's prompt named it. A changed
+// definition never launches, so it has no range to observe.
+func (c legacyCase) Observe(ctx context.Context, rec journeys.Recorder, repo string) error {
+	c.seen.mu.Lock()
+	base, revision := c.seen.base, c.seen.revision
+	c.seen.mu.Unlock()
+	if base == "" {
+		if c.variant.tools != nil {
+			return nil
+		}
+		return errors.New("legacy reviewer: no reviewed range to observe")
+	}
+	diff := exec.CommandContext(ctx, "git", "diff", base, revision)
+	diff.Dir = repo
+	out, err := diff.Output()
+	if err != nil {
+		return err
+	}
+	return routeEmit(rec, journeys.Event{Source: "observer", Kind: journeys.Command, Name: legacyDiffEvent,
+		Phase: "end"}, legacyDiff{Base: base, Revision: revision, Output: string(out)})
 }
 
 // Done matches the event after which the case has everything its verdict reads.
-func (c legacyCase) Done(journeys.Event) bool {
-	return false
+func (c legacyCase) Done(e journeys.Event) bool {
+	if c.variant.tools != nil {
+		return e.Source == "director" && e.Name == legacyReadEvent
+	}
+	return e.Source == "observer" && e.Name == legacyDiffEvent
 }
 
-func legacyRequired(legacyVariant) []string {
-	return nil
+func legacyRequired(v legacyVariant) []string {
+	if v.tools != nil {
+		return []string{"no-launch", "refused"}
+	}
+	return []string{"launch", "policy", "startup", "schema", "command", "diff", "result", "accepted"}
 }
 
-func legacyVerdict([]journeys.Event, legacyVariant) []journeys.Check {
-	return nil
+// legacyView is what a legacy reviewer case observed. launches are the reviewer's process starts; broken is set when
+// any of its events does not decode.
+type legacyView struct {
+	turns    []legacyTurn
+	reads    []legacyRead
+	diffs    []legacyDiff
+	launches []journeys.Event
+	broken   bool
+}
+
+func legacyObserve(events []journeys.Event) legacyView {
+	var v legacyView
+	for _, e := range events {
+		var err error
+		switch {
+		case e.Source == "peer" && e.Name == "model" && e.Phase == "start" && e.Role == legacyAgent:
+			v.launches = append(v.launches, e)
+		case e.Source == "peer" && e.Name == legacyTurnEvent:
+			err = routeAppend(e.Data, &v.turns)
+		case e.Source == "director" && e.Name == legacyReadEvent:
+			err = routeAppend(e.Data, &v.reads)
+		case e.Source == "observer" && e.Name == legacyDiffEvent:
+			err = routeAppend(e.Data, &v.diffs)
+		}
+		if err != nil {
+			v.broken = true
+		}
+	}
+	return v
+}
+
+// legacyVerdict judges v. The historical definition must launch once on native Codex under the read-only default and
+// return a verdict on the diff the observer sees; a changed one must be refused before any launch.
+func legacyVerdict(events []journeys.Event, v legacyVariant) []journeys.Check {
+	view := legacyObserve(events)
+	var checks []journeys.Check
+	if v.tools != nil {
+		checks = []journeys.Check{
+			{Name: "no-launch", Pass: len(view.turns) == 0 && len(view.launches) == 0},
+			{Name: "refused", Pass: view.refused()},
+		}
+	} else {
+		policy := peer.Policy{
+			Effort: "medium", Sandbox: "readOnly", Approval: "never", MCP: []string{"orrery"}, ShellTool: true,
+		}
+		startup := legacyStartup{Sandbox: "read-only", Approval: "never", Effort: "medium", MCP: true}
+		checks = []journeys.Check{
+			{Name: "launch", Pass: view.launched()},
+			{Name: "policy", Pass: view.everyTurn(func(x legacyTurn) bool { return routePolicy(x.Policy, policy) })},
+			{Name: "startup", Pass: view.everyTurn(func(x legacyTurn) bool { return x.Startup == startup })},
+			{Name: "schema", Pass: view.everyTurn(func(x legacyTurn) bool { return legacyOffered(x.Policy.Schema) })},
+			{Name: "command", Pass: view.commanded()},
+			{Name: "diff", Pass: view.diffed()},
+			{Name: "result", Pass: view.everyTurn(legacyCites)},
+			{Name: "accepted", Pass: view.accepted()},
+		}
+	}
+	if view.broken {
+		for i := range checks {
+			checks[i].Pass = false
+		}
+	}
+	return checks
+}
+
+func (v legacyView) everyTurn(ok func(legacyTurn) bool) bool {
+	return len(v.turns) > 0 && !slices.ContainsFunc(v.turns, func(x legacyTurn) bool { return !ok(x) })
+}
+
+// launched reports whether one reviewer process, native Codex on the routed model, answered the one turn of the step
+// the Director read back.
+func (v legacyView) launched() bool {
+	if len(v.turns) != 1 || len(v.launches) != 1 || len(v.reads) != 1 {
+		return false
+	}
+	x, l := v.turns[0], v.launches[0]
+	return x.Attempt != "" && l.Attempt == x.Attempt && l.Harness == "codex" && l.Model == legacyNative &&
+		x.Harness == "codex" && x.Model == legacyNative && x.Caller != "" && x.Caller == v.reads[0].Step
+}
+
+// commanded reports whether the reviewer ran `git diff` over the range the observer diffed, and it succeeded.
+func (v legacyView) commanded() bool {
+	if len(v.turns) != 1 || len(v.diffs) != 1 {
+		return false
+	}
+	c, d := v.turns[0].Command, v.diffs[0]
+	return !c.Failed && d.Base != d.Revision && slices.Equal(c.Argv, []string{"git", "diff", d.Base, d.Revision})
+}
+
+// diffed reports whether the reviewer read the same non-empty diff the observer saw.
+func (v legacyView) diffed() bool {
+	return len(v.turns) == 1 && len(v.diffs) == 1 && v.diffs[0].Output != "" &&
+		v.turns[0].Command.Output == v.diffs[0].Output
+}
+
+// accepted reports whether the Director read back the reviewer's step, ended with a return, holding the results the
+// reviewer returned.
+func (v legacyView) accepted() bool {
+	if len(v.turns) != 1 || len(v.reads) != 1 {
+		return false
+	}
+	r := v.reads[0]
+	returned, ok := legacyResultsOf(v.turns[0].Return)
+	var recorded []legacyResult
+	return ok && r.Step == v.turns[0].Caller && r.Agent == legacyAgent && r.Role == legacyRole &&
+		(r.End == "returned" || r.End == "done") && json.Unmarshal([]byte(r.Results), &recorded) == nil &&
+		len(recorded) > 0 && slices.Equal(recorded, returned)
+}
+
+// refused reports whether the Director read back the reviewer step failed by the Codex host's refusal of its tool
+// allow list, with no return.
+func (v legacyView) refused() bool {
+	if len(v.reads) != 1 {
+		return false
+	}
+	r := v.reads[0]
+	return r.Step != "" && r.Agent == legacyAgent && r.Role == legacyRole && r.End == "failed" &&
+		strings.Contains(r.Reason, legacyToolsRefusal) && r.Results == ""
+}
+
+// legacyResult is one result of a verdict, as the reviewer returned it and as the engine records it.
+type legacyResult struct {
+	Result   string `json:"result"`
+	Evidence string `json:"evidence"`
+}
+
+// legacyResultsOf returns the results of a done verdict that holds every key the verdict schema requires and finds
+// nothing.
+func legacyResultsOf(raw json.RawMessage) ([]legacyResult, bool) {
+	var ret struct {
+		Status       *string            `json:"status"`
+		Findings     *[]json.RawMessage `json:"findings"`
+		Observations *[]json.RawMessage `json:"observations"`
+		Missing      *[]string          `json:"missing_evidence"`
+		Requests     *[]json.RawMessage `json:"test_runner_requests"`
+		Results      *[]legacyResult    `json:"results"`
+	}
+	if json.Unmarshal(raw, &ret) != nil || ret.Status == nil || ret.Findings == nil || ret.Observations == nil ||
+		ret.Missing == nil || ret.Requests == nil || ret.Results == nil {
+		return nil, false
+	}
+	return *ret.Results, *ret.Status == "done" && len(*ret.Findings) == 0 && len(*ret.Results) > 0
+}
+
+// legacyCites reports whether x returned a done verdict whose every result holds on evidence naming the command the
+// reviewer ran and each file its diff changes.
+func legacyCites(x legacyTurn) bool {
+	results, ok := legacyResultsOf(x.Return)
+	files := legacyChangedFiles(x.Command.Output)
+	if !ok || len(files) == 0 || len(x.Command.Argv) == 0 {
+		return false
+	}
+	command := strings.Join(x.Command.Argv, " ")
+	return !slices.ContainsFunc(results, func(r legacyResult) bool {
+		return r.Result != "holds" || !strings.Contains(r.Evidence, command) ||
+			slices.ContainsFunc(files, func(f string) bool { return !strings.Contains(r.Evidence, f) })
+	})
+}
+
+// legacyOffered reports whether an offered schema is the gate verdict schema as a read-only Codex step receives it:
+// closed, each verdict property with its type and values, and production's upkeep property added, required and
+// nullable.
+func legacyOffered(offered json.RawMessage) bool {
+	type shape struct {
+		Additional *bool                      `json:"additionalProperties"`
+		Type       string                     `json:"type"`
+		Properties map[string]json.RawMessage `json:"properties"`
+		Required   []string                   `json:"required"`
+	}
+	var want, got shape
+	if json.Unmarshal([]byte(gates.VerdictSchema), &want) != nil || json.Unmarshal(offered, &got) != nil ||
+		got.Type != want.Type || got.Additional == nil || *got.Additional ||
+		len(got.Properties) != len(want.Properties)+1 {
+		return false
+	}
+	var upkeep struct {
+		AnyOf []struct {
+			Type string `json:"type"`
+		} `json:"anyOf"`
+	}
+	if json.Unmarshal(got.Properties[routeUpkeep], &upkeep) != nil || len(upkeep.AnyOf) != 2 ||
+		upkeep.AnyOf[0].Type != "array" || upkeep.AnyOf[1].Type != "null" {
+		return false
+	}
+	required := append(slices.Clone(want.Required), routeUpkeep)
+	slices.Sort(required)
+	if !slices.Equal(slices.Sorted(slices.Values(got.Required)), required) {
+		return false
+	}
+	for name, property := range want.Properties {
+		if !legacySameKind(property, got.Properties[name]) {
+			return false
+		}
+	}
+	return true
+}
+
+// legacySameKind reports whether two schema nodes declare the same type and allowed values.
+func legacySameKind(a, b json.RawMessage) bool {
+	type kind struct {
+		Type any `json:"type"`
+		Enum any `json:"enum"`
+	}
+	var x, y kind
+	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && x.Type != nil &&
+		reflect.DeepEqual(x, y)
 }
 
 // legacyRoute returns one routing case per variant. deliver builds the delivery world that carries c; legacyRoute
 // keeps its setup, actor and cleanup and gives the case its own name, routing group, required checks and verdict.
 func legacyRoute(deliver func(legacyCase) journeys.Scenario) []journeys.Scenario {
-	_ = deliver
-	return nil
+	variants := legacyVariants()
+	cases := make([]journeys.Scenario, 0, len(variants))
+	for _, v := range variants {
+		sc := deliver(newLegacyCase(v))
+		sc.Name, sc.Smoke, sc.Sad = "routing-legacy-"+v.name, false, v.tools != nil
+		sc.Groups, sc.Required = []string{"routing"}, legacyRequired(v)
+		sc.Verdict = func(events []journeys.Event) []journeys.Check { return legacyVerdict(events, v) }
+		cases = append(cases, sc)
+	}
+	return cases
 }
