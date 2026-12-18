@@ -20,7 +20,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
-	"github.com/joshsymonds/orrery/internal/gates"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -343,17 +342,9 @@ func checkSpecification(t *testing.T, what string, c *enginev1.EpicContract, id,
 	}
 	checkArgv(t, what+" capture", item.GetCapture())
 
-	if len(c.GetGates()) != 1 {
-		t.Fatalf("%s gates = %v, want only check", what, c.GetGates())
+	if len(c.GetGates()) != 0 {
+		t.Errorf("%s shadows the gate pinned at the private project base", what)
 	}
-	gate := c.GetGates()[0]
-	if gate.GetName() != "check" || gate.GetAgent() != "" || len(gate.GetArgv()) == 0 || gate.GetLimit() <= 0 {
-		t.Errorf("%s gate = %v, want command gate check with a limit", what, gate)
-	}
-	if _, err := gates.Define(gateDefinition(gate)); err != nil {
-		t.Errorf("%s gate refused: %v", what, err)
-	}
-	checkArgv(t, what+" gate check", gate.GetArgv())
 	if !slices.Equal(c.GetDoneGates(), []string{"check"}) || len(c.GetReviewGates()) != 0 {
 		t.Errorf("%s done gates %v review gates %v, want done gate check alone", what, c.GetDoneGates(),
 			c.GetReviewGates())
@@ -362,25 +353,8 @@ func checkSpecification(t *testing.T, what string, c *enginev1.EpicContract, id,
 	if len(c.GetReleaseSteps()) != 0 {
 		t.Errorf("%s overrides the private project release and postcondition", what)
 	}
-	if gate.GetLimit() != 437 || !slices.Equal(gate.GetArgv(), []string{"scripts/check"}) {
-		t.Errorf("%s bypasses the named project gate", what)
-	}
-
 	if !strings.Contains(c.GetApproach()+"\n"+strings.Join(c.GetExclusions(), "\n"), "greeting.go") {
 		t.Errorf("%s approach and exclusions never confine the edit to greeting.go", what)
-	}
-}
-
-// gateDefinition mirrors enginehost.checkEpicGates, which hands each contract gate to gates.Define.
-func gateDefinition(gate *enginev1.EpicGate) gates.Definition {
-	needs := make([]gates.Need, 0, len(gate.GetNeeds()))
-	for _, need := range gate.GetNeeds() {
-		needs = append(needs, gates.Need{Pool: need.GetPool(), Count: int(need.GetCount())})
-	}
-	return gates.Definition{
-		Name: gate.GetName(), Argv: gate.GetArgv(), Limit: gate.GetLimit(), Needs: needs, Agent: gate.GetAgent(),
-		Must: gate.GetMust(), MustNot: gate.GetMustNot(), Always: gate.GetAlways(), Note: gate.GetNote(),
-		Cores: gate.GetCores(), Memory: gate.GetMemory(), GPU: gate.GetGpu(), VRAM: gate.GetVram(),
 	}
 }
 

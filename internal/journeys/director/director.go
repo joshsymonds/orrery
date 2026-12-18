@@ -45,9 +45,7 @@ const (
 	requirement   = "R1"
 	title         = "Greeting says hello"
 	branch        = "main"
-	// proofLimit and gateLimit are in seconds: one package test, and the whole tiny module's tests.
 	proofLimit = 60
-	gateLimit  = 437
 )
 
 // Propose records the owner's request, made at when, as a Design on host, proposes the agreement for the greeting
@@ -59,6 +57,7 @@ func Propose(ctx context.Context, call Call, repo, host string, when time.Time) 
 // AudiencePrompt asks for the additional behavior the parallel writers implement.
 const AudiencePrompt = Prompt + " Also add an audience table with formal (Good day) and brief (Hi) entries."
 
+// ProposeAudiences adds the task interface and its two clients to both scopes.
 func ProposeAudiences(ctx context.Context, call Call, repo, host string, when time.Time) error {
 	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
 		c := specification(id, repo)
@@ -198,9 +197,6 @@ func specification(id, repo string) *enginev1.EpicContract {
 		Approach: "Change the text greeting() returns in greeting.go from before to hello. main.go already prints " +
 			"greeting(), and the existing TestGreeting in greeting_test.go fails until it returns hello. Append an Example of main to the test file.",
 		Exclusions: []string{"Only edit greeting.go and greeting_test.go. Preserve TestGreeting."},
-		Gates: []*enginev1.EpicGate{{
-			Name: "check", Argv: []string{"scripts/check"}, Limit: gateLimit,
-		}},
 		DoneGates: []string{"check"},
 		// Inherit both release steps and the postcondition from the pinned private project.
 	}
