@@ -69,6 +69,10 @@ Verify what was deployed separately.
 - `just reap-test-tmux` stops tmux servers that tests started and outlived. `check` and `check-changed` run it first. See [Test conventions](#test-conventions).
 - `just reap-test-holders` kills the `orrery holder` processes that tests started and whose test binaries are gone. `check` and `check-changed` run it first. See [Test conventions](#test-conventions).
 
+### Journeys
+
+Run `just journeys delivery-proposal` for an offline delivery from a new owner request through private publication and combined fulfillment. See [Running and extending Journeys](docs/journeys.md) for prerequisites, focused proofs, timing and failure diagnosis.
+
 ### Generation and setup
 
 - `just generate` regenerates the store's typed queries, the Go API, the Android client and the web client from `proto/` and the SQL. See [Generated code](#generated-code).
@@ -185,7 +189,7 @@ There are no local git hooks. Consult the results already available from tasks, 
 
 CI is `.github/workflows/ci.yml`. It runs on pushes to `main` and on every pull request, as three jobs that run in parallel:
 
-1. `check` runs `TMPDIR=/tmp just check`, after installing the devenv CLI at the revision `devenv.lock` pins.
+1. `check` runs `TMPDIR=/tmp just check` after installing the pinned devenv CLI. On the same clean revision it runs the [remaining Journeys](docs/journeys.md#gate-selection), reusing the recorded smoke results.
 2. `flake` runs `nix flake check`.
 3. `android` runs `just android-test`, only when `android/`, `proto/`, `flake.nix` or `flake.lock` changed since the base commit or the pull request's base.
 
