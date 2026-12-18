@@ -1,6 +1,8 @@
 package peer
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -320,4 +322,14 @@ func decodeFrame(t *testing.T, line []byte) any {
 		}
 	}
 	return variant
+}
+
+func TestClaudeHoldDoesNotFinishTheTurn(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	args := []string{"--input-format","stream-json","--output-format","stream-json"}
+	c,err:=newClaude(args,&out,func(context.Context,Request)(Reply,error){return Reply{Hold:true},nil})
+	if err!=nil {t.Fatal(err)}
+	if err:=c.prompt(t.Context(),[]byte(`{"type":"user","uuid":"a","message":{"role":"user","content":"hold"}}`));err!=nil {t.Fatal(err)}
+	if !bytes.Contains(out.Bytes(),[]byte(`"started"`))||bytes.Contains(out.Bytes(),[]byte(`"result"`))||bytes.Contains(out.Bytes(),[]byte(`"completed"`)){t.Fatal("a held prompt must start without a completion or result")}
 }

@@ -43,7 +43,7 @@ type Request struct {
 // Reply is the backend's answer to a turn: the text the model answers with or, when Fail is set, the error text the
 // turn ends with. Hold answers nothing at all: the Codex peer has taken the prompt into its thread and writes neither a
 // receipt nor any turn frame for it, as an app-server whose holder is lost before the driver reads the receipt. The
-// Claude peer has no hold and answers a held reply as any other.
+// Claude peer likewise leaves the prompt outstanding without a result.
 type Reply struct {
 	Text       string          `json:"text"`
 	Fail       bool            `json:"fail"`

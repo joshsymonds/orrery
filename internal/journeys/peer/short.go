@@ -15,6 +15,7 @@ const purposeRole = "purpose"
 const titleRole = "title"
 const headlineRole = "headline"
 const summaryField = "summary"
+const whyField = "why"
 const successSubtype = "success"
 const resultType = "result"
 
@@ -49,7 +50,7 @@ func ShortRole(args []string) string {
 		return headlineRole
 	case "closed,why":
 		return "closure"
-	case "why":
+	case whyField:
 		return "epic-report"
 	case summaryField:
 		return "epic-summary"
@@ -72,9 +73,9 @@ func Short(ctx context.Context, args []string, in io.Reader, out io.Writer, reco
 	case headlineRole:
 		result = map[string]any{headlineRole: "Greeting", summaryField: "A local greeting."}
 	case "closure":
-		result = map[string]any{"closed": false, "why": "The owner has not ended this conversation."}
+		result = map[string]any{"closed": false, whyField: "The owner has not ended this conversation."}
 	case "epic-report":
-		result = map[string]any{"why": "The greeting change shipped after review and verification."}
+		result = map[string]any{whyField: "The greeting change shipped after review and verification."}
 	case "epic-summary":
 		result = map[string]any{summaryField: "Deliver the private greeting."}
 	default:

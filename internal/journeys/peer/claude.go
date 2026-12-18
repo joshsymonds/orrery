@@ -330,6 +330,9 @@ func (c *claude) prompt(ctx context.Context, line []byte) error {
 	if err != nil {
 		return fmt.Errorf("peer: claude turn: %w", err)
 	}
+	if reply.Hold {
+		return nil
+	}
 	return c.end(reply, answered, len(text))
 }
 
