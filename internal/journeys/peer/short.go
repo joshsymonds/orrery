@@ -10,6 +10,8 @@ import (
 	"strings"
 )
 
+const judgeRole = "step-judge"
+const purposeRole = "purpose"
 const titleRole = "title"
 const headlineRole = "headline"
 const summaryField = "summary"
@@ -37,6 +39,10 @@ func ShortRole(args []string) string {
 	}
 	slices.Sort(schema.Required)
 	switch strings.Join(schema.Required, ",") {
+	case "reason,verdict":
+		return judgeRole
+	case purposeRole:
+		return purposeRole
 	case titleRole:
 		return titleRole
 	case "headline,summary":
@@ -55,6 +61,10 @@ func Short(ctx context.Context, args []string, in io.Reader, out io.Writer, reco
 	role := ShortRole(args)
 	var result map[string]any
 	switch role {
+	case judgeRole:
+		result = map[string]any{"verdict": "met", "reason": "The requested action is recorded."}
+	case purposeRole:
+		result = map[string]any{purposeRole: "Check the greeting."}
 	case titleRole:
 		result = map[string]any{titleRole: "Private greeting"}
 	case headlineRole:

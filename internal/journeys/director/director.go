@@ -162,7 +162,7 @@ func specification(id, repo string) *enginev1.EpicContract {
 			Id: requirement, Text: "Running the program prints hello: greeting() returns hello.",
 			Item: &enginev1.EvidenceItem{
 				Kind: string(evidence.KindTest), Tests: []string{"greeting_test.go"}, Judge: "judge",
-				Capture:    []string{"/usr/bin/env", "go", "test", "-run", "^TestGreeting$", "."},
+				Capture:    []string{"/usr/bin/env", "go", "test","-count=1","-v", "-run", "^TestGreeting$", "."},
 				Limit:      proofLimit,
 				Conclusion: "TestGreeting passes: greeting returns hello",
 			},
