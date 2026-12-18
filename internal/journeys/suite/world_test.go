@@ -50,6 +50,7 @@ func TestMain(m *testing.M) {
 			"--secret-file",
 			"/work/fleet.secret",
 			"--root",
+			"/work/home/project", "--root", "/work/home/.local/state/orrery/step-worktrees", "--root",
 			"/work/" + name,
 		}
 		if err := unix.Exec(args[0], args, os.Environ()); err != nil {
@@ -227,4 +228,8 @@ func executablePeer(name string) int {
 		return 1
 	}
 	return 0
+}
+
+func (rt *runtime) startFleet(ctx context.Context, rec journeys.Recorder, play script) error {
+	return rt.open(ctx, rec, play, fixture.StartFleet)
 }

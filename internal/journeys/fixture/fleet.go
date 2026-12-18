@@ -81,6 +81,10 @@ func (f *fleet) prepare(ctx context.Context, env []string) ([]launch, error) {
 	if err != nil {
 		return nil, fmt.Errorf("member namespaces: %w", err)
 	}
+	// The controller uses the same absolute checkout path on a remote member.
+	if err := os.MkdirAll(homeDir+"/.local/state/orrery/step-worktrees", 0700); err != nil {
+		return nil, err
+	}
 	var members []launch
 	for _, worker := range workers() {
 		name := worker.name

@@ -14,7 +14,7 @@ import (
 )
 
 func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
-	all := []journeys.Scenario{session("claude"), session("codex"), fleetJoin(), proposal(), adoption(),
+	all := []journeys.Scenario{session("claude"), session("codex"), fleetJoin(), fleetWork(), proposal(), adoption(),
 		dialog("happy"), dialog("dropped-stream"), dialog("misdelivery")}
 	if explicit {
 		return registry.Pack(all, proof)

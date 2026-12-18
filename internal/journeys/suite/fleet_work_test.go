@@ -60,9 +60,9 @@ const (
 	fleetWorkReturn   = `{"status":"done"}`
 )
 
-// fleetWorkHosts are the workers StartFleet joins, sorted. The combined input
+// fleetWorkHosts() are the workers StartFleet joins, sorted. The combined input
 // lists their outputs in this order.
-var fleetWorkHosts = []string{"worker-a", "worker-b"}
+func fleetWorkHosts() []string { return []string{"worker-a", "worker-b"} }
 
 // fleetWork has a registered Director dispatch simultaneous work to worker-a
 // and worker-b, holds both on a real barrier, then dispatches work that needs
@@ -121,7 +121,7 @@ func fleetWorkPrepare() error {
 	if err != nil {
 		return err
 	}
-	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -137,7 +137,7 @@ func fleetWorkPrepare() error {
 // Director has read the dependent step's end and the world is quiet.
 func fleetWorkOwner(ctx context.Context, rec journeys.Recorder, rt *runtime) error {
 	hosts := fleetv1connect.NewHostsClient(cli.SessionHTTPClient(rt.Socket()), cli.SessionBaseURL)
-	for _, host := range fleetWorkHosts {
+	for _, host := range fleetWorkHosts() {
 		work := &fleetpb.Work{Kind: &fleetpb.Work_CheckFolder{CheckFolder: &fleetpb.CheckFolder{Dir: "/work/" + host}}}
 		res, err := hosts.Call(ctx, connect.NewRequest(&fleetpb.HostsCallRequest{Host: host, Work: work}))
 		if err != nil {
@@ -157,7 +157,7 @@ func fleetWorkOwner(ctx context.Context, rec journeys.Recorder, rt *runtime) err
 		if e.Kind == journeys.Barrier && e.Name == fleetStart && e.Phase == "hold" {
 			held++
 		}
-		return held == len(fleetWorkHosts) || e.Name == fleetWorkSettled
+		return held == len(fleetWorkHosts()) || e.Name == fleetWorkSettled
 	})
 	if err != nil {
 		return err
@@ -228,7 +228,7 @@ func (d *fleetWorkDirectorTurns) decide(rec journeys.Recorder, repo string, t *t
 		if !strings.Contains(t.Prompt, fleetWorkAsk) {
 			return "", errors.New("director turn before the owner's request")
 		}
-		for _, host := range fleetWorkHosts {
+		for _, host := range fleetWorkHosts() {
 			id, err := fleetWorkDispatch(rec, repo, t, fleetDispatch, host, fleetWorkPart)
 			if err != nil {
 				return "", err
@@ -243,7 +243,7 @@ func (d *fleetWorkDirectorTurns) decide(rec journeys.Recorder, repo string, t *t
 				return "Waiting for both parts.", err
 			}
 		}
-		id, err := fleetWorkDispatch(rec, repo, t, fleetDependent, fleetWorkHosts[0], fleetWorkCombine)
+		id, err := fleetWorkDispatch(rec, repo, t, fleetDependent, fleetWorkHosts()[0], fleetWorkCombine)
 		d.dependent = id
 		return "Combining both results.", err
 	}
@@ -304,7 +304,7 @@ func fleetWorkStepDone(t *turn, id string) (bool, error) {
 	var step struct {
 		End string `json:"end"`
 	}
-	if err = json.Unmarshal(out, &step); err != nil {
+	if err := json.Unmarshal(out, &step); err != nil {
 		return false, err
 	}
 	switch step.End {
@@ -346,7 +346,7 @@ func fleetWorkCombineTurn(rec journeys.Recorder, t *turn) (string, error) {
 	start := rec.Emit(journeys.Event{Source: "peer", Kind: journeys.Command, Name: fleetDependentWork,
 		Phase: "start", Attempt: t.Attempt, Host: host, Data: []byte(t.Caller)})
 	argv := []string{"cat"}
-	for _, part := range fleetWorkHosts {
+	for _, part := range fleetWorkHosts() {
 		argv = append(argv, filepath.Join(fleetWorkResults, part))
 	}
 	out, err := t.run(argv...)
@@ -418,25 +418,25 @@ func fleetWorkChecks(events []journeys.Event) []journeys.Check {
 		ids[string(events[i].Data)] = true
 	}
 	slices.Sort(requested[:len(parts)])
-	dispatched := directed && len(dependent) == 1 && slices.Equal(requested[:len(parts)], fleetWorkHosts) &&
-		slices.Contains(fleetWorkHosts, requested[len(requested)-1]) && len(ids) == len(requested)
+	dispatched := directed && len(dependent) == 1 && slices.Equal(requested[:len(parts)], fleetWorkHosts()) &&
+		slices.Contains(fleetWorkHosts(), requested[len(requested)-1]) && len(ids) == len(requested)
 
 	// Each request ran exactly once, as a process other than the Director's,
 	// on the node it named.
-	placed := len(parts) == len(fleetWorkHosts) && len(holds) == len(parts) && len(dependent) == 1 &&
+	placed := len(parts) == len(fleetWorkHosts()) && len(holds) == len(parts) && len(dependent) == 1 &&
 		len(starts) == 1
 	for _, pair := range [][2][]int{{parts, holds}, {dependent, starts}} {
 		for _, d := range pair[0] {
 			want := events[d]
 			ran := matching(pair[1], func(e journeys.Event) bool { return string(e.Data) == string(want.Data) })
 			placed = placed && len(ran) == 1 && ran[0].Source == "peer" && ran[0].Host == want.Host &&
-				slices.Contains(fleetWorkHosts, ran[0].Host) && ran[0].Attempt != "" && !director[ran[0].Attempt]
+				slices.Contains(fleetWorkHosts(), ran[0].Host) && ran[0].Attempt != "" && !director[ran[0].Attempt]
 		}
 	}
 
 	// Both parts held in distinct processes before the one owner release, and
 	// neither finished before it.
-	overlap := len(releases) == 1 && events[releases[0]].Source == "owner" && len(holds) == len(fleetWorkHosts)
+	overlap := len(releases) == 1 && events[releases[0]].Source == "owner" && len(holds) == len(fleetWorkHosts())
 	processes := map[string]bool{}
 	for _, h := range holds {
 		e := events[h]
@@ -449,7 +449,7 @@ func fleetWorkChecks(events []journeys.Event) []journeys.Check {
 	}
 
 	// Each held part produced exactly one result: its own host name.
-	completed := len(holds) == len(fleetWorkHosts) && len(works) == len(holds)
+	completed := len(holds) == len(fleetWorkHosts()) && len(works) == len(holds)
 	for _, h := range holds {
 		hold := events[h]
 		done := matching(works, func(e journeys.Event) bool { return e.Cause == hold.ID })
@@ -458,7 +458,7 @@ func fleetWorkChecks(events []journeys.Event) []journeys.Check {
 
 	// The dependent work was requested and began only after both results
 	// existed, and consumed exactly those results.
-	prerequisite := len(dependent) == 1 && len(starts) == 1 && len(ends) == 1 && len(works) == len(fleetWorkHosts)
+	prerequisite := len(dependent) == 1 && len(starts) == 1 && len(ends) == 1 && len(works) == len(fleetWorkHosts())
 	if prerequisite {
 		first := min(dependent[0], starts[0])
 		for _, w := range works {
@@ -466,7 +466,7 @@ func fleetWorkChecks(events []journeys.Event) []journeys.Check {
 		}
 		end := events[ends[0]]
 		prerequisite = prerequisite && end.Cause == events[starts[0]].ID && end.Outcome == "ok" &&
-			string(end.Data) == strings.Join(fleetWorkHosts, "\n")
+			string(end.Data) == strings.Join(fleetWorkHosts(), "\n")
 	}
 
 	return []journeys.Check{
