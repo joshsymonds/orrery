@@ -9,7 +9,7 @@ import (
 
 func TestShortCallsRequireAKnownRoleAndARealPrompt(t *testing.T) {
 	t.Parallel()
-	for name, fields := range map[string]string{"title": "title", "headline": "headline,summary", "closure": "closed,why", "epic-summary": "summary", "purpose": "purpose", "step-judge": "reason,verdict"} {
+	for name, fields := range map[string]string{"title": "title", "headline": "headline,summary", "closure": "closed,why", "epic-report": "why", "epic-summary": "summary", "purpose": "purpose", "step-judge": "reason,verdict"} {
 		keys, err := json.Marshal(strings.Split(fields, ","))
 		if err != nil {
 			t.Fatal(err)
