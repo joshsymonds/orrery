@@ -11,9 +11,10 @@ import (
 )
 
 // farewell is the later Change's addition: a function and its test, built on the released greeting.
-var farewell = map[string]string{
-	"farewell.go": "package main\n\nfunc farewell() string { return greeting() + \", goodbye\" }\n",
-	"farewell_test.go": `package main
+func farewellFiles() map[string]string {
+	return map[string]string{
+		"farewell.go": "package main\n\nfunc farewell() string { return greeting() + \", goodbye\" }\n",
+		"farewell_test.go": `package main
 
 import "testing"
 
@@ -23,6 +24,7 @@ func TestFarewell(t *testing.T) {
 	}
 }
 `,
+	}
 }
 
 // later commits files over the writer's clone as the later Change, pushes main and returns the commit.
@@ -54,7 +56,7 @@ func first(t *testing.T) (*world, string, released.Counts) {
 func TestVerifyJointCountsTheLaterRelease(t *testing.T) {
 	t.Parallel()
 	w, one, earlier := first(t)
-	two := w.later(t, farewell)
+	two := w.later(t, farewellFiles())
 	w.release(t, two)
 	got, err := released.VerifyJoint(t.Context(), w.home, one, earlier, two)
 	if err != nil {
@@ -78,7 +80,7 @@ func TestVerifyJointRejects(t *testing.T) {
 			name: "only the first release",
 			act: func(t *testing.T, w *world, one string, earlier released.Counts) (string, released.Counts, string) {
 				t.Helper()
-				return one, earlier, w.later(t, farewell)
+				return one, earlier, w.later(t, farewellFiles())
 			},
 		},
 		{
@@ -91,7 +93,7 @@ func TestVerifyJointRejects(t *testing.T) {
 			name: "first release published again",
 			act: func(t *testing.T, w *world, one string, earlier released.Counts) (string, released.Counts, string) {
 				t.Helper()
-				two := w.later(t, farewell)
+				two := w.later(t, farewellFiles())
 				w.release(t, two)
 				w.trace(t, true, "scripts/publish", "run", one)
 				return one, earlier, two
@@ -101,7 +103,7 @@ func TestVerifyJointRejects(t *testing.T) {
 			name: "second release published twice",
 			act: func(t *testing.T, w *world, one string, earlier released.Counts) (string, released.Counts, string) {
 				t.Helper()
-				two := w.later(t, farewell)
+				two := w.later(t, farewellFiles())
 				w.release(t, two)
 				w.publish(t, true, "run", two)
 				return one, earlier, two
@@ -111,7 +113,7 @@ func TestVerifyJointRejects(t *testing.T) {
 			name: "second publication never checked",
 			act: func(t *testing.T, w *world, one string, earlier released.Counts) (string, released.Counts, string) {
 				t.Helper()
-				two := w.later(t, farewell)
+				two := w.later(t, farewellFiles())
 				w.publish(t, true, "run", two)
 				w.proofsAndGates(t)
 				return one, earlier, two
@@ -121,7 +123,7 @@ func TestVerifyJointRejects(t *testing.T) {
 			name: "a third commit published",
 			act: func(t *testing.T, w *world, one string, earlier released.Counts) (string, released.Counts, string) {
 				t.Helper()
-				two := w.later(t, farewell)
+				two := w.later(t, farewellFiles())
 				w.release(t, two)
 				w.trace(t, true, "scripts/publish", "run", strings.Repeat("e", 40))
 				return one, earlier, two
@@ -146,7 +148,7 @@ func TestVerifyJointRejects(t *testing.T) {
 			name: "first verification's traces gone",
 			act: func(t *testing.T, w *world, one string, earlier released.Counts) (string, released.Counts, string) {
 				t.Helper()
-				two := w.later(t, farewell)
+				two := w.later(t, farewellFiles())
 				w.release(t, two)
 				earlier.Discover += 10
 				return one, earlier, two
@@ -156,7 +158,7 @@ func TestVerifyJointRejects(t *testing.T) {
 			name: "main moved past the second release",
 			act: func(t *testing.T, w *world, one string, earlier released.Counts) (string, released.Counts, string) {
 				t.Helper()
-				two := w.later(t, farewell)
+				two := w.later(t, farewellFiles())
 				w.release(t, two)
 				w.advance(t, "main")
 				return one, earlier, two

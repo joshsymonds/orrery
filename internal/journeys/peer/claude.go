@@ -73,16 +73,18 @@ type agentDefinition struct {
 func newClaude(args []string, out io.Writer, turn func(context.Context, Request) (Reply, error)) (*claude, error) {
 	flags := make(map[string]string)
 	partial := false
-	for i := 0; i < len(args); i++ {
+	for tail := args; len(tail) != 0; {
+		flag := tail[0]
+		tail = tail[1:]
 		switch {
-		case args[i] == "--include-partial-messages":
+		case flag == "--include-partial-messages":
 			partial = true
-		case claudeTakesValue(args[i]):
-			if i+1 == len(args) {
-				return nil, fmt.Errorf("peer: claude flag %s has no value", args[i])
+		case claudeTakesValue(flag):
+			if len(tail) == 0 {
+				return nil, fmt.Errorf("peer: claude flag %s has no value", flag)
 			}
-			flags[args[i]] = args[i+1]
-			i++
+			flags[flag] = tail[0]
+			tail = tail[1:]
 		}
 	}
 	if flags["--input-format"] != streamJSON || flags["--output-format"] != streamJSON {

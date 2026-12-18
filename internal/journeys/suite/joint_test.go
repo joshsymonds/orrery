@@ -49,7 +49,7 @@ const (
 )
 
 // jointChanges are the Changes of the joint Plan, in the order they ship.
-var jointChanges = []string{director.ChangeID, director.JointChangeID}
+func jointChanges() []string { return []string{director.ChangeID, director.JointChangeID} }
 
 // jointRelease is the observer's account of one Change's private release at Revision.
 type jointRelease struct {

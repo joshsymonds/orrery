@@ -221,8 +221,9 @@ func (t *turn) captureAs(captured *sync.Map, plan workflow.CapturePlan) (string,
 // replan is the planner's turn on the handoff: it records the handoff, then changes T1's approach back to the planned
 // capture. A second handoff, or one naming no single attempt, fails the turn.
 func (b *blockedRun) replan(t *turn) (string, error) {
-	var attempts []string
-	for _, m := range blockedTrigger.FindAllStringSubmatch(t.Prompt, -1) {
+	matches := blockedTrigger.FindAllStringSubmatch(t.Prompt, -1)
+	attempts := make([]string, 0, len(matches))
+	for _, m := range matches {
 		attempts = append(attempts, m[1])
 	}
 	attempt := strings.Join(attempts, " ")
@@ -347,13 +348,13 @@ func (b *blockedRun) restart(ctx context.Context, rec journeys.Recorder) error {
 		return fmt.Errorf("blockedproof: %s %s %s came before a held recovery", e.Source, e.Name, e.Outcome)
 	}
 	for _, name := range []string{blockedNodeName, blockedDaemonName} {
-		if err = b.d.rt.Stop(ctx, name); err != nil {
+		if err := b.d.rt.Stop(ctx, name); err != nil {
 			return err
 		}
 	}
 	b.restarted.Store(true)
 	for _, name := range []string{blockedDaemonName, blockedNodeName} {
-		if err = b.d.rt.Restart(ctx, name); err != nil {
+		if err := b.d.rt.Restart(ctx, name); err != nil {
 			return err
 		}
 	}

@@ -70,16 +70,9 @@ func policyRequired() []string {
 	}
 }
 
-// policyRoles are the observed participants. deliveryRoles gives each the Claude harness and model fixture-<role>
-// and restricts nothing, so production launches each unrestricted under its own agent with Orrery's tools.
-var policyRoles = []string{"implementer", "verifier"}
-
 func policyLaunch(role string) peer.Policy {
 	return peer.Policy{Agent: role, PermissionMode: "bypassPermissions", MCP: []string{"orrery"}, ShellTool: true}
 }
-
-// policyReads are the commands a read-only verifier runs: Orrery's tools scoped to its step, and Git reads.
-var policyReads = []string{"orrery", "git"}
 
 // policyObserved is one participant fact with the event that carried it.
 type policyObserved struct {
@@ -124,7 +117,7 @@ func policyChecks(events []journeys.Event) []journeys.Check {
 		{Name: "participant-roles", Pass: present("implementer") && present("verifier") &&
 			every(func(f policyObserved) bool {
 				outcomes := ends[f.at.Role+"/"+f.at.Attempt]
-				return slices.Contains(policyRoles, f.Role) && f.Role == f.at.Role && f.Attempt != "" &&
+				return (f.Role == "implementer" || f.Role == "verifier") && f.Role == f.at.Role && f.Attempt != "" &&
 					f.Attempt == f.at.Attempt && f.Caller != "" && f.Caller != sessionID && len(outcomes) > 0 &&
 					!slices.ContainsFunc(outcomes, func(o string) bool { return o != "ok" })
 			})},
@@ -189,7 +182,7 @@ func policyOffered(raw json.RawMessage, role string) bool {
 func policyTooled(commands []journeys.Event, role string) bool {
 	ended := 0
 	for _, c := range commands {
-		if role == "verifier" && !slices.Contains(policyReads, c.Name) {
+		if role == "verifier" && c.Name != "orrery" && c.Name != "git" {
 			return false
 		}
 		if c.Phase == "end" {

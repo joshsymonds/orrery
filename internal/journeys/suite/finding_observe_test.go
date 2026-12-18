@@ -85,7 +85,7 @@ func findingObserve(ctx context.Context, repo, base, commit string) (run finding
 		return findingRun{}, fmt.Errorf("finding: export %s: %w", commit, err)
 	}
 	checkout, bin := filepath.Join(dir, "checkout"), filepath.Join(dir, "greeting")
-	if err = findingExtract(export, checkout); err != nil {
+	if err := findingExtract(export, checkout); err != nil {
 		return findingRun{}, err
 	}
 	host := hostexec.NewLocal()

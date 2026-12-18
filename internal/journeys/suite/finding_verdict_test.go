@@ -160,8 +160,8 @@ func TestFindingVerdictRejectsAnUnrepairedDelivery(t *testing.T) {
 //     commits, a released revision other than the seeded one that contains the correction, and citing only runs at it.
 func TestFindingVerdictRejectsEachFault(t *testing.T) {
 	t.Parallel()
-	onRun := func(id string, f func(*findingRun)) findingEdit { return findingData(id, f) }
-	onReview := func(id string, f func(*findingVerdict)) findingEdit { return findingData(id, f) }
+	onRun := findingData[findingRun]
+	onReview := findingData[findingVerdict]
 	onReplaced := func(f func(*findingReplacement)) findingEdit { return findingData("replaced", f) }
 	outcome := func(id, result string) findingEdit {
 		return findingOf(fleetChange(id, func(e *journeys.Event) { e.Outcome = result }))

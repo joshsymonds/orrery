@@ -51,7 +51,7 @@ func Verify(ctx context.Context, home, commit string) (Counts, error) {
 	}}
 	origin := filepath.Join(home, "origin.git")
 	for _, ref := range [][2]string{
-		{"the delivered commit", commit}, {"main", "refs/heads/main"}, {"published", "refs/heads/published"},
+		{"the delivered commit", commit}, {"main", "refs/heads/main"}, {publishedBranch, "refs/heads/published"},
 	} {
 		if err = resolves(ctx, host, origin, ref[1], commit); err != nil {
 			return Counts{}, fmt.Errorf("released: origin's %s: %w", ref[0], err)
@@ -137,6 +137,7 @@ func Parse(data []byte) (Trace, bool) {
 	return trace, len(trace.Argv) > 0 && dirs == 1
 }
 
+const publishedBranch = "published"
 const runAction = "run"
 
 // add counts one traced invocation. scripts/command-env records itself before it exports the reviewed environment,
@@ -195,7 +196,7 @@ func exercise(ctx context.Context, host *hostexec.Local, home, origin, commit st
 	}()
 	clone, bin := filepath.Join(dir, "checkout"), filepath.Join(dir, "greeting")
 	if _, err = host.Git(ctx, hostexec.GitCall{Dir: dir, Remote: true, Args: []string{
-		"clone", "-q", "--no-local", "--template=", "--branch", "published", "--", origin, clone,
+		"clone", "-q", "--no-local", "--template=", "--branch", publishedBranch, "--", origin, clone,
 	}}); err != nil {
 		return fmt.Errorf("released: %w", failed(ctx, "clone of published", err))
 	}

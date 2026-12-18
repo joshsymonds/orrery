@@ -300,10 +300,10 @@ func (c *codexServer) list(id, raw json.RawMessage) error {
 		next := strconv.Itoa(start)
 		page.Next = &next
 	}
-	if err := recordPage(c.home, c.thread, HistoryPage{
+	if pageErr := recordPage(c.home, c.thread, HistoryPage{
 		Process: os.Getpid(), Cursor: params.Cursor, Next: page.Next, Items: len(page.Data),
-	}); err != nil {
-		return err
+	}); pageErr != nil {
+		return pageErr
 	}
 	return c.send(rpcFrame{ID: id, Result: page})
 }

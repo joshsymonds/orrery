@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,6 +40,9 @@ func proposal() journeys.Scenario {
 		if err == nil && t.role == "judge" && strings.HasPrefix(t.Prompt, "You choose the verification one commit") {
 			err = gateSizes(ctx, d.rt, t.rec, t)
 		}
+		if err == nil && (t.role == "implementer" || t.role == "verifier") {
+			err = observeParticipant(t, reply)
+		}
 		return reply, err
 	}
 	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
@@ -53,6 +57,7 @@ func proposal() journeys.Scenario {
 	sc := d.scenario()
 	sc.Required = append(sc.Required, "delivery-work", "verification-work", "owner-conversation")
 	sc.Required = append(sc.Required, gateRequired()...)
+	sc.Required = append(sc.Required, policyRequired()...)
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		var counts released.Counts
@@ -62,7 +67,7 @@ func proposal() journeys.Scenario {
 			}
 		}
 		return append(
-			append(check(events), gateChecks(events)...),
+			slices.Concat(check(events), gateChecks(events), policyChecks(events)),
 			journeys.Check{Name: "owner-conversation", Pass: deliveryConversation(events)},
 			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, deliveryBudget())},
 			journeys.Check{Name: "verification-work", Pass: expectedProofWork(counts)},
@@ -82,7 +87,7 @@ func (d *delivery) scenario() journeys.Scenario {
 	return journeys.Scenario{
 		Name:   "delivery-proposal",
 		Smoke:  true,
-		Groups: []string{"delivery", "proof", "recovery"},
+		Groups: []string{"delivery", "proof", "recovery", "routing"},
 		Required: append(
 			inspectionRequired(),
 			"proposal",

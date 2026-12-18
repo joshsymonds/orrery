@@ -101,7 +101,8 @@ func JudgeJoint(ctx context.Context, call Call) error {
 	if current.state != store.PhaseVerifying || current.snapshot == "" {
 		return errors.New("director: the delivery is not verifying a shipped snapshot")
 	}
-	if current.requirements != 2 {
+	const jointRequirements = 2
+	if current.requirements != jointRequirements {
 		return fmt.Errorf("director: delivery has %d Requirements, want %s and %s", current.requirements, requirement,
 			jointRequirement)
 	}
@@ -130,7 +131,7 @@ func farewellHolds(runs []string) verdict {
 func judgment(current summary, reason string, verdicts ...verdict) planDecideArgs {
 	return planDecideArgs{
 		Contract: ContractID, Version: current.version, Plan: current.plan, PendingSeq: current.pendingSeq,
-		Action: "judge", Snapshot: current.snapshot, Reason: reason, Verdicts: verdicts,
+		Action: judgeAction, Snapshot: current.snapshot, Reason: reason, Verdicts: verdicts,
 	}
 }
 

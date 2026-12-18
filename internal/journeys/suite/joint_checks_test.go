@@ -29,8 +29,8 @@ func jointChecks(events []journeys.Event) []journeys.Check {
 	first, notices := jointNotices(events)
 	// Both notices are needed to place any judgment. lo and hi are the first notice of each Change, in order.
 	lo, hi := -1, -1
-	if len(first) == len(jointChanges) {
-		a, b := first[jointChanges[0]], first[jointChanges[1]]
+	if len(first) == len(jointChanges()) {
+		a, b := first[jointChanges()[0]], first[jointChanges()[1]]
 		lo, hi = min(a, b), max(a, b)
 	}
 	combined := slices.IndexFunc(events, jointJudged(jointCombined))
@@ -80,7 +80,7 @@ func jointNotices(events []journeys.Event) (first, count map[string]int) {
 	first, count = map[string]int{}, map[string]int{}
 	for i, e := range events {
 		change := string(e.Data)
-		if e.Name != jointReleased || e.Source != "director" || !slices.Contains(jointChanges, change) {
+		if e.Name != jointReleased || e.Source != "director" || !slices.Contains(jointChanges(), change) {
 			continue
 		}
 		if count[change] == 0 {
@@ -94,7 +94,7 @@ func jointNotices(events []journeys.Event) (first, count map[string]int) {
 // jointRecorded holds when each joint Change was announced once, the one combined judgment was recorded after the
 // later announcement, and the one fulfilled notice follows it.
 func jointRecorded(events []journeys.Event, hi int, notices map[string]int) bool {
-	for _, id := range jointChanges {
+	for _, id := range jointChanges() {
 		if notices[id] != 1 {
 			return false
 		}
@@ -121,7 +121,7 @@ func jointOffered(events []journeys.Event) bool {
 	}
 	slices.Sort(ids)
 	return r.GetContract() == director.ContractID && r.GetVersion() == 1 && r.GetAcceptedPlan() == 0 &&
-		r.GetPlan().GetRevision() == 1 && slices.Equal(ids, slices.Sorted(slices.Values(jointChanges)))
+		r.GetPlan().GetRevision() == 1 && slices.Equal(ids, slices.Sorted(slices.Values(jointChanges())))
 }
 
 // jointDelivered is the observer's one read of the delivery, or nil.
@@ -152,7 +152,7 @@ func jointPublicationsHold(events []journeys.Event, record *v1.DeliveryRecord) b
 			continue
 		}
 		var r jointRelease
-		if e.Source != "observer" || json.Unmarshal(e.Data, &r) != nil || !slices.Contains(jointChanges, r.Change) {
+		if e.Source != "observer" || json.Unmarshal(e.Data, &r) != nil || !slices.Contains(jointChanges(), r.Change) {
 			return false
 		}
 		c := r.Counts
@@ -162,7 +162,7 @@ func jointPublicationsHold(events []journeys.Event, record *v1.DeliveryRecord) b
 		}
 		published[r.Change]++
 	}
-	first, second := jointChanges[0], jointChanges[1]
+	first, second := jointChanges()[0], jointChanges()[1]
 	return published[first] == 1 && published[second] == 1 && revisions[first] != revisions[second]
 }
 
@@ -174,18 +174,18 @@ func jointPublicationsHold(events []journeys.Event, record *v1.DeliveryRecord) b
 func jointFulfilled(r *v1.DeliveryRecord) map[string]string {
 	if r.GetDesign() != director.DesignID || r.GetContract() != director.ContractID || r.GetOwnerVersion() != 1 ||
 		r.GetVersion() != 1 || r.GetAcceptedPlan() != 1 || r.GetPlan().GetRevision() != 1 ||
-		r.GetState() != "fulfilled" || r.GetSnapshot() == "" || len(r.GetPlan().GetChanges()) != len(jointChanges) {
+		r.GetState() != "fulfilled" || r.GetSnapshot() == "" || len(r.GetPlan().GetChanges()) != len(jointChanges()) {
 		return nil
 	}
 	released := map[string]string{}
 	for _, c := range r.GetPlan().GetChanges() {
-		if !slices.Contains(jointChanges, c.GetId()) || released[c.GetId()] != "" || c.GetAuthorizedPlan() != 1 ||
+		if !slices.Contains(jointChanges(), c.GetId()) || released[c.GetId()] != "" || c.GetAuthorizedPlan() != 1 ||
 			c.GetAuthorizedVersion() != 1 || c.GetReleasedRevision() == "" {
 			return nil
 		}
 		released[c.GetId()] = c.GetReleasedRevision()
 	}
-	if released[jointChanges[0]] == released[jointChanges[1]] {
+	if released[jointChanges()[0]] == released[jointChanges()[1]] {
 		return nil
 	}
 	owned := map[string]int{}
@@ -195,10 +195,10 @@ func jointFulfilled(r *v1.DeliveryRecord) map[string]string {
 			return nil
 		}
 	}
-	if len(owned) != len(jointChanges) {
+	if len(owned) != len(jointChanges()) {
 		return nil
 	}
-	for _, id := range jointChanges {
+	for _, id := range jointChanges() {
 		if owned[id] != 1 {
 			return nil
 		}

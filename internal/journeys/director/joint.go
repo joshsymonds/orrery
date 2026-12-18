@@ -60,7 +60,7 @@ func ProposeJoint(ctx context.Context, call Call, repo, host string, when time.T
 	}
 	_, err = tool(ctx, call, "plan_decide", planDecideArgs{
 		Contract: ContractID, Version: current.version, Plan: current.plan, PendingSeq: current.pendingSeq,
-		Action: "plan", Proposed: proposed,
+		Action: planAction, Proposed: proposed,
 		Reason: "Two Changes deliver the agreement: the greeting edit proven by TestGreeting, then the farewell " +
 			"that uses it, proven by TestFarewell.",
 	})

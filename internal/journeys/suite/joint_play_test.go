@@ -36,7 +36,7 @@ func (j *jointPlay) direct(ctx context.Context, t *turn) (string, error) {
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	for _, id := range jointChanges {
+	for _, id := range jointChanges() {
 		if strings.Contains(t.Prompt, `kind="release" id="epic:`+id+`:released"`) {
 			return j.release(ctx, t, id)
 		}
@@ -67,7 +67,7 @@ func (j *jointPlay) direct(ctx context.Context, t *turn) (string, error) {
 
 // jointTold reports whether prompt is a joint Change's notice that the agreement is fulfilled.
 func jointTold(prompt string) bool {
-	return strings.Contains(prompt, director.ContractID+" v1 fulfilled") && slices.ContainsFunc(jointChanges,
+	return strings.Contains(prompt, director.ContractID+" v1 fulfilled") && slices.ContainsFunc(jointChanges(),
 		func(id string) bool { return strings.Contains(prompt, `kind="tell" id="epic:`+id+`:tell:`) })
 }
 
@@ -100,7 +100,7 @@ func (j *jointPlay) release(ctx context.Context, t *turn, id string) (string, er
 
 // judge runs once both Changes have been announced and combined verification is due, whichever comes last.
 func (j *jointPlay) judge(ctx context.Context, t *turn) (string, error) {
-	if j.judged || !j.verifying || len(j.announced) < len(jointChanges) {
+	if j.judged || !j.verifying || len(j.announced) < len(jointChanges()) {
 		return "Waiting for both releases and the combined verification.", nil
 	}
 	if err := j.d.rt.awaitProofs(ctx, t.rec); err != nil {
@@ -160,7 +160,7 @@ func (j *jointPlay) observe(ctx context.Context, rec journeys.Recorder) error {
 	rt := j.d.rt
 	notice, err := rec.Await(ctx, func(e journeys.Event) bool {
 		return jointTurnFailed(e) ||
-			e.Name == jointReleased && e.Source == "director" && slices.Contains(jointChanges, string(e.Data))
+			e.Name == jointReleased && e.Source == "director" && slices.Contains(jointChanges(), string(e.Data))
 	})
 	if err != nil {
 		return err
@@ -181,20 +181,20 @@ func (j *jointPlay) observe(ctx context.Context, rec journeys.Recorder) error {
 	if err != nil {
 		return err
 	}
-	if err = jointObserved(rec, first, firstAt, earlier); err != nil {
+	if err := jointObserved(rec, first, firstAt, earlier); err != nil {
 		return err
 	}
-	if err = jointAwaitFulfilled(ctx, rec); err != nil {
+	if err := jointAwaitFulfilled(ctx, rec); err != nil {
 		return err
 	}
 	// The joint Director's turns include every turn of the one-Change delivery, which settles after three closures.
-	if err = awaitClosures(ctx, rec, 3); err != nil {
+	if err := awaitClosures(ctx, rec, 3); err != nil {
 		return err
 	}
 	if r, err = owner.Read(ctx, rt.client, director.DesignID); err != nil {
 		return err
 	}
-	second := jointChanges[slices.IndexFunc(jointChanges, func(id string) bool { return id != first })]
+	second := jointChanges()[slices.IndexFunc(jointChanges(), func(id string) bool { return id != first })]
 	secondAt := jointReleasedAt(r, second)
 	if secondAt == "" {
 		return errors.New("the later Change has no released revision")
@@ -203,7 +203,7 @@ func (j *jointPlay) observe(ctx context.Context, rec journeys.Recorder) error {
 	if err != nil {
 		return err
 	}
-	if err = jointObserved(rec, second, secondAt, later); err != nil {
+	if err := jointObserved(rec, second, secondAt, later); err != nil {
 		return err
 	}
 	data, err := proto.Marshal(r)

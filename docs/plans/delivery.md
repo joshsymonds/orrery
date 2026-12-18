@@ -116,6 +116,13 @@ The scripted processes received 961,885 prompt bytes. The 94 starts included 35 
 
 The private scripts recorded one publication, two postcondition calls, one gate, eleven proof runs and 92 discoveries. Seven claim runs span baseline, red witness, green candidate, task gate, integration, release and combined fulfillment. The last four also run the named greeting test. Code inspection accounts for eight discovery calls per obligation (inventory, reservation, launch, observation, both sides of applicability judgment and both sides of review) plus two obligations rechecked at both the release barrier and queued launch. That predicts the observed split of 58 claim and 34 greeting discoveries. The individual call sites are inferred. Reuse between adjacent reads with no intervening wait is a follow-up candidate. Preserve freshness across model and admission waits.
 
+A repeat on Vermissian with [the role and command controls](../../internal/journeys/suite/delivery_budget_test.go) saw 104 prompts totaling 961,689 bytes. Of these, the 30 verifier prompts took 325,238 bytes and the 35 step judges took 394,332 bytes. Every verifier was followed by a step judge. The [judge input](../../internal/enginehost/stepjudge.go) includes the task and return, with optional diff, gate and capture detail. All five independent reviewers together took 26,820 bytes. These are measured input bytes at the scripted executable. They do not give provider token counts, cache hits or prices. Probe typed returns separately from independent review before proposing any change to that judgment.
+
+#### Repair and routing observations
+
+* A real review finding led to a second writer attempt, another review, and a private release of the corrected code. The first successful run took 32.48 seconds. A blocked baseline took 25.65 seconds through controller restart, one handoff to planning and fulfillment. The superseded task version and current one can have the same Git candidate. [Proof inspection](../../internal/journeys/suite/inspection_test.go) checks task version and try and requires current comparisons alongside unavailable history.
+* The [capture measurements](../../internal/journeys/suite/gatefacts_test.go) report three cores and 800,000,000 bytes. An ordinary grant has a fleet attempt ID. It does not establish a Warden invocation. Check the actual model launches, run rulings, holder reservation and submitted estimates independently. The private check holder used the configured 437-second limit.
+
 Fable's early runtime review identified missing decoy and control evidence, dirty revision reporting and unbounded cleanup. A whole-phase review is still required before merge.
 
 ### Work order

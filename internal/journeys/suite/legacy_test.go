@@ -646,19 +646,15 @@ func historicalReviewer(c legacyCase) journeys.Scenario {
 		}
 		if c.variant.tools != nil && t.role == "planner" && strings.Contains(t.Prompt, "gap reviewer:integration:") &&
 			strings.Contains(t.Prompt, legacyToolsRefusal) {
-			t.rec.Emit(
-				journeys.Event{Source: "planner", Kind: journeys.Recovery, Name: "review-restriction", Phase: "end"},
-			)
-			if _, err := t.rec.Await(
-				ctx,
-				func(e journeys.Event) bool { return e.Name == "hold-restricted-review" },
-			); err != nil {
-				return "", err
+			// Pause cancels the outstanding planner process. Signal the
+			// handoff only once the held reply has reached its socket.
+			t.Hold = true
+			t.afterHold = func() {
+				t.rec.Emit(journeys.Event{
+					Source: "planner", Kind: journeys.Recovery, Name: "review-restriction", Phase: "end",
+				})
 			}
-			t.Structured = []byte(
-				`{"status":"done","decisions":[],"tasks":[],"outline":"Preserve the restricted tool policy.","questions":[],"actions":[],"question_calls":"","unresolvable":"[{\"gap\":\"reviewer:integration\",\"reason\":\"Changing the custom tool restriction requires the owner.\",\"recommended\":\"correct\"}]","outcome":"wait"}`,
-			)
-			return string(t.Structured), nil
+			return "", nil
 		}
 		text, err := d.standard(ctx, t)
 		if err != nil || t.role != "director" {

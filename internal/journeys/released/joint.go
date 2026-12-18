@@ -44,7 +44,7 @@ func VerifyJoint(ctx context.Context, home, first string, earlier Counts, second
 	origin := filepath.Join(home, "origin.git")
 	for _, ref := range [][3]string{
 		{"first release", first, first}, {"second release", second, second},
-		{"main", "refs/heads/main", second}, {"published", "refs/heads/published", second},
+		{"main", "refs/heads/main", second}, {publishedBranch, "refs/heads/published", second},
 	} {
 		if err = resolves(ctx, host, origin, ref[1], ref[2]); err != nil {
 			return Counts{}, fmt.Errorf("released: origin's %s: %w", ref[0], err)
@@ -56,8 +56,8 @@ func VerifyJoint(ctx context.Context, home, first string, earlier Counts, second
 		return Counts{}, fmt.Errorf("released: the first release is not in the second: %w",
 			failed(ctx, "ancestry", err))
 	}
-	if err = exercise(ctx, host, home, origin, second); err != nil {
-		return Counts{}, err
+	if exerciseErr := exercise(ctx, host, home, origin, second); exerciseErr != nil {
+		return Counts{}, exerciseErr
 	}
 	later := byCommit[second]
 	later.Discover, later.Run, later.Gates = total.Discover-earlier.Discover, total.Run-earlier.Run,

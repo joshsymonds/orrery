@@ -69,7 +69,7 @@ func jointRecord() *v1.DeliveryRecord {
 func jointProposal() *v1.DeliveryRecord {
 	r := &v1.DeliveryRecord{Design: director.DesignID, Contract: director.ContractID, Version: 1,
 		Plan: &v1.DeliveryPlan{Revision: 1}}
-	for _, id := range jointChanges {
+	for _, id := range jointChanges() {
 		r.Plan.Changes = append(r.Plan.Changes, &v1.DeliveryChange{Id: id})
 	}
 	return r
@@ -94,7 +94,9 @@ func jointPublished(t *testing.T, change, revision string, counts released.Count
 }
 
 // jointCounts are one release's traced invocations as released.Verify counts them.
-var jointCounts = released.Counts{Published: 1, Checked: 1, Discover: 1, Run: 1, Gates: 1}
+func jointCounts() released.Counts {
+	return released.Counts{Published: 1, Checked: 1, Discover: 1, Run: 1, Gates: 1}
+}
 
 // jointTrace is the joint events of a delivery in which the product did what is wanted.
 func jointTrace(t *testing.T) []journeys.Event {
@@ -123,9 +125,9 @@ func jointTrace(t *testing.T) []journeys.Event {
 		judged(jointCombined, "ok"),
 		by("fulfilled", "director", jointFulfilledNotice, "", ""),
 		observed("publication-1", jointPublication,
-			jointPublished(t, director.ChangeID, jointFirstRevision, jointCounts)),
+			jointPublished(t, director.ChangeID, jointFirstRevision, jointCounts())),
 		observed("publication-2", jointPublication,
-			jointPublished(t, director.JointChangeID, jointSecondRevision, jointCounts)),
+			jointPublished(t, director.JointChangeID, jointSecondRevision, jointCounts())),
 		observed("delivery", jointDelivery, jointMarshal(t, jointRecord())),
 	}
 }
@@ -242,7 +244,7 @@ func TestJointVerdictRejectsEachFault(t *testing.T) {
 				released.Counts{Published: 1, Checked: 1}),
 		}},
 		{"published a revision the delivery did not release", published, []fleetEdit{
-			jointPublishedAs(t, "publication-2", director.JointChangeID, jointOldRevision, jointCounts),
+			jointPublishedAs(t, "publication-2", director.JointChangeID, jointOldRevision, jointCounts()),
 		}},
 		{"publication claimed by a participant", published, []fleetEdit{
 			fleetChange("publication-1", func(e *journeys.Event) { e.Source = "director" }),

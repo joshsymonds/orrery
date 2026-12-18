@@ -292,17 +292,10 @@ func (w *resumeWorld) act(ctx context.Context, rec journeys.Recorder) error {
 	if err := awaitClosures(ctx, rec, 2); err != nil {
 		return err
 	}
-	for _, e := range rec.Snapshot() {
-		if e.Name == "resume-working" {
-			if err := w.rt.partitionSettle(ctx, resumeReplyText("recovery"), false); err != nil {
-				return err
-			}
-		}
-	}
-	if err := w.flush(rec); err != nil {
+	if err := w.read(ctx, rec); err != nil {
 		return err
 	}
-	return w.read(ctx, rec)
+	return w.flush(rec)
 }
 
 // start starts the Codex Director session on the worker through Control.Start.
@@ -375,8 +368,9 @@ func (w *resumeWorld) attach(rec journeys.Recorder) error {
 		Phase: "end"}, resumeHistory{Thread: thread, Items: len(ids)})
 }
 
-// read records each prompt and reply item, in order, and the session state of the first answer of one conversation
-// watch from 0.
+// A recovery prompt can reach the owner before the peer takes it. Follow
+// the same public stream through that turn rather than taking a mid-turn
+// snapshot. Keep all prompts so a duplicate owner send still fails.
 func (w *resumeWorld) read(ctx context.Context, rec journeys.Recorder) (err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -390,11 +384,25 @@ func (w *resumeWorld) read(ctx context.Context, rec journeys.Recorder) (err erro
 			err = errors.Join(err, fmt.Errorf("resume: close the read: %w", closeErr))
 		}
 	}()
-	if !stream.Receive() {
-		return fmt.Errorf("resume: the read ended before it answered: %w", stream.Err())
+	var items []*v1.ConversationItem
+	var state string
+	for stream.Receive() {
+		msg := stream.Msg()
+		if msg.GetReset_() {
+			items = nil
+		}
+		items = append(items, msg.GetItems()...)
+		if msg.GetState() != nil {
+			state = msg.GetState().GetSession().GetState()
+		}
+		if state != "working" && len(msg.GetQueued()) == 0 {
+			break
+		}
 	}
-	msg := stream.Msg()
-	for _, it := range msg.GetItems() {
+	if stream.Err() != nil || state == "" {
+		return fmt.Errorf("resume: the read ended before the session settled: %w", stream.Err())
+	}
+	for _, it := range items {
 		var name string
 		switch it.GetKind() {
 		case "prompt":
@@ -410,7 +418,7 @@ func (w *resumeWorld) read(ctx context.Context, rec journeys.Recorder) (err erro
 	}
 	rec.Emit(journeys.Event{
 		Source: "owner", Kind: journeys.Protocol, Name: resumeStateEvent, Phase: "end",
-		Outcome: msg.GetState().GetSession().GetState(),
+		Outcome: state,
 	})
 	return nil
 }

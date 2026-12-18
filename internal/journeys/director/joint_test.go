@@ -112,7 +112,7 @@ func TestProposeJointPlansTheFarewellAfterTheGreeting(t *testing.T) {
 		t.Fatalf("ProposeJoint: %v", err)
 	}
 	agreement := only(t, w.contracts.proposes, "contract_propose").GetContract()
-	var ids []string
+	ids := make([]string, 0, len(agreement.GetRequirements()))
 	for _, r := range agreement.GetRequirements() {
 		ids = append(ids, r.GetId())
 		if lines := evidence.Check(store.EvidenceItemOf(r.GetItem())); len(lines) > 0 {

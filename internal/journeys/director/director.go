@@ -25,6 +25,8 @@ import (
 
 // Prompt is the owner's request that starts the delivery.
 const Prompt = "Make the greeting print hello instead of before."
+const planAction = "plan"
+const judgeAction = "judge"
 
 // The synthetic ids of the Design, its agreement and the one Change of its Plan.
 const (
@@ -81,7 +83,7 @@ func Propose(ctx context.Context, call Call, repo, host string, when time.Time) 
 	}
 	_, err = tool(ctx, call, "plan_decide", planDecideArgs{
 		Contract: ContractID, Version: current.version, Plan: current.plan, PendingSeq: current.pendingSeq,
-		Action: "plan", Proposed: proposed,
+		Action: planAction, Proposed: proposed,
 		Reason: "One Change delivers the whole agreement: a one-line edit to greeting.go, proven by TestGreeting.",
 	})
 	return err
@@ -106,7 +108,7 @@ func Judge(ctx context.Context, call Call) error {
 	}
 	_, err = tool(ctx, call, "plan_decide", planDecideArgs{
 		Contract: ContractID, Version: current.version, Plan: current.plan, PendingSeq: current.pendingSeq,
-		Action: "judge", Snapshot: current.snapshot,
+		Action: judgeAction, Snapshot: current.snapshot,
 		Reason: "The released greeting fulfills the agreement: TestGreeting holds at the delivered revision.",
 		Verdicts: []verdict{{
 			Requirement: requirement, Verdict: evidence.VerdictHolds, Runs: runs,

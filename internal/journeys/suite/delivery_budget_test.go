@@ -47,11 +47,23 @@ func TestDeliveryWorkRejectsExtraCalls(t *testing.T) {
 // constrain what an actual planner or a recovering delivery can do.
 func deliveryBudget() map[string]int {
 	work := map[string]int{
-		"director/orrery": 8, "director/tee": 1, "implementer/git": 7, "implementer/tee": 2,
-		"judge/orrery": 1, "judge/cat": 4, "judge/git": 1, "planner/orrery": 4, "verifier/git": 17, "verifier/orrery": 117,
-		"gatherer/evidence_capture": 3, "gatherer/evidence_attach": 1,
-		"director/combined": 1, "director/released": 1, "director/fulfilled": 1,
-		"director/stale-wake": 6, "director/accepted-notice": 1,
+		"director/orrery":           8,
+		"director/tee":              1,
+		"implementer/git":           7,
+		"implementer/tee":           2,
+		"judge/orrery":              1,
+		"judge/cat":                 4,
+		"judge/git":                 1,
+		"planner/orrery":            4,
+		"verifier/git":              17,
+		"verifier/orrery":           117,
+		"gatherer/evidence_capture": 3,
+		"gatherer/evidence_attach":  1,
+		"director/combined":         1,
+		"director/released":         1,
+		"director/fulfilled":        1,
+		"director/stale-wake":       6,
+		"director/accepted-notice":  1,
 	}
 	for role, n := range map[string]int{
 		"closure": 3, "director": 1, "epic-report": 1, "epic-summary": 1, "headline": 1,

@@ -38,9 +38,10 @@ type turn struct {
 	Structured json.RawMessage
 	Calls      []peer.ToolCall
 	// Hold leaves the turn unanswered in its peer (see peer.Reply.Hold).
-	Hold bool
-	rec  journeys.Recorder
-	role string
+	Hold      bool
+	afterHold func()
+	rec       journeys.Recorder
+	role      string
 	request
 	send *json.Encoder
 	read *json.Decoder
@@ -101,7 +102,7 @@ func dispatch(ctx context.Context, c net.Conn, play script) error {
 		return err
 	}
 	text, err := play(ctx, &t)
-	return errors.Join(
+	err = errors.Join(
 		err,
 		t.send.Encode(
 			action{
@@ -112,6 +113,10 @@ func dispatch(ctx context.Context, c net.Conn, play script) error {
 			},
 		),
 	)
+	if err == nil && t.Hold && t.afterHold != nil {
+		t.afterHold()
+	}
+	return err
 }
 
 const socket = "/work/peer.sock"

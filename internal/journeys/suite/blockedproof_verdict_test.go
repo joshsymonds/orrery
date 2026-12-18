@@ -110,6 +110,7 @@ func TestBlockedproofVerdictRejectsEachFault(t *testing.T) {
 	is := func(name string) match { return func() func(journeys.Event) bool { return named(name) } }
 	rule := func(n int, outcome string, r blockedRuling) edit {
 		return func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			ev[partitionAt(t, ev, judgment(n))] = blockedRuled(t, outcome, r)
 			return ev
 		}
@@ -117,12 +118,14 @@ func TestBlockedproofVerdictRejectsEachFault(t *testing.T) {
 	// move puts the event from matches just before the event before matches.
 	move := func(from, before match) edit {
 		return func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			return partitionMove(ev, partitionAt(t, ev, from()), partitionAt(t, ev, before()))
 		}
 	}
 	// drop deletes n events from the one m matches.
 	drop := func(m match, n int) edit {
 		return func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			i := partitionAt(t, ev, m())
 			return slices.Delete(ev, i, i+n)
 		}
@@ -130,6 +133,7 @@ func TestBlockedproofVerdictRejectsEachFault(t *testing.T) {
 	// after inserts the event e makes just after the one m matches, or a copy of that event when e is nil.
 	after := func(m match, e func(*testing.T) journeys.Event) edit {
 		return func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			i := partitionAt(t, ev, m())
 			inserted := ev[i]
 			if e != nil {
@@ -140,13 +144,14 @@ func TestBlockedproofVerdictRejectsEachFault(t *testing.T) {
 	}
 	set := func(m match, f func(*journeys.Event)) edit {
 		return func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			f(&ev[partitionAt(t, ev, m())])
 			return ev
 		}
 	}
 	other := blockedRuling{Request: "recover-other", Attempt: "attempt-other"}
 	wanted := blockedRuling{Request: blockedRequestID, Attempt: blockedAttemptID}
-	again := func(t *testing.T) journeys.Event { return blockedRuled(t, blockedCancel, other) }
+	again := func(t *testing.T) journeys.Event { t.Helper(); return blockedRuled(t, blockedCancel, other) }
 	faults := []struct {
 		name, check string
 		apply       edit

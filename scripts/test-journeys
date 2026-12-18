@@ -39,10 +39,11 @@ case $ORRERY_JOURNEY_PROOF in
   proof)
     go test -count=1 ./internal/journeys/project ./internal/journeys/claimjudge \
       ./internal/journeys/selection ./internal/journeys/witness
+    go test -count=1 -run '^Test(Gate|Inspection)' ./internal/journeys/suite
     ;;
   routing)
     go test -count=1 ./internal/journeys/accounting ./internal/journeys/peer
-    go test -count=1 -run '^Test(Legacy|Resume|Route|Routing)' ./internal/journeys/suite
+    go test -count=1 -run '^Test(Legacy|Resume|Route|Routing|ObserveParticipant|PolicyChecks)' ./internal/journeys/suite
     ;;
   recovery)
     go test -count=1 ./internal/journeys/gitgate ./internal/journeys/restart
@@ -52,7 +53,10 @@ case $ORRERY_JOURNEY_PROOF in
     go test -count=1 ./internal/journeys/tailnet
     go test -count=1 -run '^Test(Fleet|Partition|Remote|Contention|Stall)' ./internal/journeys/suite
     ;;
-  repair) go test -count=1 -run '^Test(Finding|Blockedproof|Fanout|Joint)' ./internal/journeys/suite ;;
+  repair)
+    go test -count=1 -run '^Test(Finding|Blockedproof|Fanout|Joint|VerifyJoint|Farewell|Turn)' \
+      ./internal/journeys/suite ./internal/journeys/director ./internal/journeys/released ./internal/journeys/workflow
+    ;;
 esac
 go test -count=1 -v -run '^TestJourneys$' ./internal/journeys/suite
 [[ -s "$out/selected" ]] || { echo "No journeys selected" >&2; exit 1; }
