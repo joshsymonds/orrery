@@ -8,6 +8,8 @@ This proposal brings together the [audit](../research/2026-12-17/delivery-path-a
 
 Freezing today's entire pipeline would make avoidable work part of the expected result. Keep focused regression coverage during pruning. Use the simplified delivery path as the reference for the black-box suite.
 
+**Current objective · 17 December 2026.** The owner included delivery of Journeys in this effort because “the integration/blackbox stuff would increase my confidence a lot.” Finish Phases 1 and 2. The owner also asked “After each phase, have Fable review the work and implement whatever changes it suggests.” Give Fable the whole phase and its evidence, implement and verify the resulting changes, and record the outcome before moving on. Bring conflicts with the agreement or a material departure back to the owner. End with measurements and recommendations for Phase 3.
+
 ## Phase 0 · Establish the baseline
 
 Before simplifying delivery, assert **what came out and what it cost to get there**. Use real controller storage, workflow transitions, Git revisions and process boundaries. Script model replies and external services. Drive waits with the clock and explicit barriers. Assert which effects must precede others and which may overlap. Concurrent completions can arrive in either order.
