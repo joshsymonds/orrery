@@ -893,6 +893,10 @@ read. Host and fleet Wardens can inspect the fleet; other callers see their own 
 request or grant, `run_estimates` defaults to the requesting session for project callers. Project comparison is a
 filter, not a way to acquire access. The client never supplies a role, caller or authority.
 
+For command arguments, call `warden_board` with `part=argv` and the request or grant ID. Include both when
+available. The focused call returns the redacted arguments directly. A request can have several attempts.
+Use the board index and its keys for guidance, ruling and dump details.
+
 Use the [machine tools](engine-protocol.md) to page the authorized projection. Snapshot and continuation tokens
 expire on daemon restart. A changed generation or selection returns `failed_precondition`; missing authority or a
 foreign identity returns `permission_denied`. Neither returns partial data. For current readings the authenticated

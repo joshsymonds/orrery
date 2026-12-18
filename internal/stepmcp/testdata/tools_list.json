@@ -2323,7 +2323,7 @@
   },
   {
     "name": "warden_board",
-    "description": "Page the authorized fleet snapshot by request, grant or machine. Use part and key for argv, guidance, ruling or dump detail.",
+    "description": "Page the authorized fleet snapshot by request, grant or machine. Read part=argv directly with request or grant. Use part and key for guidance, ruling or dump.",
     "inputSchema": {
       "type": "object",
       "properties": {
