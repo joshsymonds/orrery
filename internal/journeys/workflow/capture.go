@@ -19,21 +19,24 @@ type CapturePlan struct {
 // Capture reads the brief and its private project's capture inventory.
 // The only accepted command is the named, uncached greeting test.
 func Capture(prompt string) (CapturePlan, error) {
+	return captureOf(prompt, "greeting",
+		[]string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^TestGreeting$", "."})
+}
+
+// captureOf reads the first brief of a gatherer prompt, which must capture argv, and the finished capture of that argv
+// at the brief's commit, when there is one. what names the brief in an error.
+func captureOf(prompt, what string, argv []string) (CapturePlan, error) {
 	pattern := regexp.MustCompile(
 		`(?ms)^\s*Brief ([0-9a-f]{32}):.*?commit: ([0-9a-f]{40})\s+capture argv: (\[[^\n]+\])\s+limit: (?:60|300) seconds\s+artifacts: none\s*$`,
 	)
 	match := pattern.FindStringSubmatch(prompt)
 	var plan CapturePlan
 	if match == nil {
-		return plan, errors.New("missing greeting brief")
+		return plan, errors.New("missing " + what + " brief")
 	}
 	plan.Brief, plan.Commit = match[1], match[2]
-	if json.Unmarshal([]byte(match[3]), &plan.Argv) != nil ||
-		!slices.Equal(
-			plan.Argv,
-			[]string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^TestGreeting$", "."},
-		) {
-		return plan, errors.New("wrong greeting command")
+	if json.Unmarshal([]byte(match[3]), &plan.Argv) != nil || !slices.Equal(plan.Argv, argv) {
+		return plan, errors.New("wrong " + what + " command")
 	}
 	line := regexp.MustCompile(
 		`^([0-9a-f]{32}): epic [^,]+, argv ` + regexp.QuoteMeta(

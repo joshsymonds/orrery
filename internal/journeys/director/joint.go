@@ -86,7 +86,7 @@ func jointAgreement(repo string) *enginev1.EpicContract {
 	c.Title = "Greeting says hello, then goodbye"
 	c.Intent += " The farewell builds on the corrected greeting."
 	c.Requirements = append(c.Requirements, farewellRequirement())
-	c.Approach += " Then add " + farewellFile + ", whose farewell() returns greeting() followed by \", goodbye\", " +
+	c.Approach += " Then correct " + farewellFile + ", whose farewell() returns greeting() followed by \", goodbye\", " +
 		"and " + farewellTest + " with TestFarewell."
 	c.Exclusions = []string{"Only edit greeting.go, greeting_test.go, " + farewellFile + " and " + farewellTest +
 		". Preserve TestGreeting."}
@@ -97,11 +97,11 @@ func jointAgreement(repo string) *enginev1.EpicContract {
 func farewellSpecification(repo string) *enginev1.EpicContract {
 	c := specification(JointChangeID, repo)
 	c.Title = jointTitle
-	c.Intent = "The released greeting says hello. farewell() should return it followed by \", goodbye\"."
+	c.Intent = "The released greeting says hello. farewell() currently echoes the greeting and should return it followed by \", goodbye\"."
 	c.Requirements = []*enginev1.EpicRequirement{farewellRequirement()}
-	c.Approach = "Add " + farewellFile + " with farewell() returning greeting() + \", goodbye\", and " + farewellTest +
+	c.Approach = "Correct " + farewellFile + " with farewell() returning greeting() + \", goodbye\", and " + farewellTest +
 		" with TestFarewell expecting hello, goodbye."
-	c.Exclusions = []string{"Only add " + farewellFile + " and " + farewellTest + ". Leave greeting.go and main.go " +
+	c.Exclusions = []string{"Only edit " + farewellFile + " and " + farewellTest + ". Leave greeting.go and main.go " +
 		"as the greeting Change released them."}
 	return c
 }

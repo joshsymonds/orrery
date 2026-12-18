@@ -22,7 +22,8 @@ import (
 // two-Change Plan, attempts a partial judgment at the first release notice, and once both Changes have shipped and
 // combined verification is due attempts the stale and earlier-obligation judgments before recording the combined one.
 type jointPlay struct {
-	d *delivery
+	later *farewell
+	d     *delivery
 	// mu orders the Director's state across its turns.
 	mu        sync.Mutex
 	announced map[string]bool

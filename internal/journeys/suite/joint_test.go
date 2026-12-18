@@ -1,12 +1,12 @@
 package suite
 
 import (
-	"context"
 	"slices"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/released"
+	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 )
 
 // jointName is the case that delivers one agreement through two Changes of one Plan and has the Director judge their
@@ -62,18 +62,9 @@ type jointRelease struct {
 func jointCase() journeys.Scenario {
 	d := newDelivery()
 	d.prompt += " Then make farewell() return hello, goodbye using that greeting."
-	j := &jointPlay{d: d, announced: map[string]bool{}}
-	d.participant = func(ctx context.Context, t *turn) (string, error) {
-		switch t.role {
-		case "director":
-			return j.direct(ctx, t)
-		case "implementer":
-			if err := j.holdLaterWriter(ctx, t.rec); err != nil {
-				return "", err
-			}
-		}
-		return d.standard(ctx, t)
-	}
+	d.files[workflow.FarewellFile] = workflow.FarewellSeed
+	j := &jointPlay{d: d, later: newFarewell(), announced: map[string]bool{}}
+	d.participant = j.participant
 	d.finish = j.observe
 	sc := d.scenario()
 	delivered := sc.Verdict

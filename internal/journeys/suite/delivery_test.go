@@ -229,6 +229,12 @@ func (t *turn) capture(captured *sync.Map) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return t.submit(captured, plan, "Submitted TestGreeting evidence at the requested revision.")
+}
+
+// submit captures plan's brief, or attaches its finished capture, once across every gatherer that shares captured, and
+// returns the gatherer's done return with note.
+func (t *turn) submit(captured *sync.Map, plan workflow.CapturePlan, note string) (string, error) {
 	if _, duplicate := captured.LoadOrStore(plan.Brief, true); duplicate {
 		return "", errors.New("repeated brief")
 	}
@@ -254,16 +260,22 @@ func (t *turn) capture(captured *sync.Map) (string, error) {
 	}
 	t.Calls = []peer.ToolCall{{Name: "mcp__orrery__" + tool, Input: body, Output: string(out)}}
 	t.rec.Emit(journeys.Event{Source: "gatherer", Kind: journeys.Proof, Name: tool, Outcome: "ok"})
-	t.Structured = []byte(`{"status":"done","note":"Submitted TestGreeting evidence at the requested revision."}`)
-	return string(t.Structured), nil
+	t.Structured, err = json.Marshal(map[string]string{"status": "done", "note": note})
+	return string(t.Structured), err
 }
-func (t *turn) evidenceVerdict() (string, error) {
+
+// evidenceLog reads the stdout log an evidence judge prompt names.
+func (t *turn) evidenceLog() ([]byte, error) {
 	m := regexp.MustCompile(`(?m)^Stdout log: (/work/home/\.local/state/orrery/evidence/blobs/[a-f0-9]+\.log)$`).
 		FindStringSubmatch(t.Prompt)
 	if m == nil {
-		return "", errors.New("no evidence log")
+		return nil, errors.New("no evidence log")
 	}
-	out, err := t.run("cat", m[1])
+	return t.run("cat", m[1])
+}
+
+func (t *turn) evidenceVerdict() (string, error) {
+	out, err := t.evidenceLog()
 	if err != nil {
 		return "", err
 	}
@@ -353,35 +365,38 @@ func (rt *runtime) verifyDelivery(ctx context.Context, rec journeys.Recorder) er
 }
 
 func (t *turn) integrationChoice() ([]byte, error) {
+	return t.verificationChoice("R1", "+func Example()", [3]string{
+		"The integrated CLI example must run alongside TestGreeting.",
+		"The task changes the greeting.",
+		"The candidate adds an executable example of main.",
+	}, "greeting.go", "greeting_test.go")
+}
+
+// verificationChoice is the integration verification of requirement: the check gate, its capture and its
+// reproduction, each with its reason of reasons, once the prompt names that gate and the requirement's reproduction
+// and the commit's diff of paths adds the line added.
+func (t *turn) verificationChoice(requirement, added string, reasons [3]string, paths ...string) ([]byte, error) {
 	m := regexp.MustCompile("Commit: ([a-f0-9]{40}), [^\n]+\nIts change runs from: ([a-f0-9]{40})").
 		FindStringSubmatch(t.Prompt)
 	if len(m) != 3 || !strings.Contains(t.Prompt, "- check: command [\"scripts/check\"]\n  limit: 437s") ||
-		!strings.Contains(t.Prompt, "R1: green at stored base=") {
+		!strings.Contains(t.Prompt, requirement+": green at stored base=") {
 		return nil, errors.New("missing integration gate or requirement")
 	}
-	diff, err := t.run("git", "diff", m[2], m[1], "--", "greeting.go", "greeting_test.go")
-	if err != nil || !strings.Contains(string(diff), "+func Example()") {
-		return nil, errors.New("missing example")
+	diff, err := t.run(append([]string{"git", "diff", m[2], m[1], "--"}, paths...)...)
+	if err != nil || !strings.Contains(string(diff), added) {
+		return nil, fmt.Errorf("the change does not add %q", added)
 	}
 	return json.Marshal(
 		map[string]any{
 			"status": "done",
 			"gates": []any{
-				map[string]any{
-					"gate":   "check",
-					"run":    true,
-					"reason": "The integrated CLI example must run alongside TestGreeting.",
-				},
+				map[string]any{"gate": "check", "run": true, "reason": reasons[0]},
 			},
 			"requirements": []any{
-				map[string]any{"requirement": "R1", "capture": true, "reason": "The task changes the greeting."},
+				map[string]any{"requirement": requirement, "capture": true, "reason": reasons[1]},
 			},
 			"reproductions": []any{
-				map[string]any{
-					"requirement": "R1",
-					"run":         true,
-					"reason":      "The candidate adds an executable example of main.",
-				},
+				map[string]any{"requirement": requirement, "run": true, "reason": reasons[2]},
 			},
 		},
 	)
@@ -478,14 +493,23 @@ func stageReview(prompt string) bool {
 		strings.HasSuffix(strings.TrimSpace(prompt), "Evidence null")
 }
 func (t *turn) reviewGreeting() ([]byte, error) {
+	base, commit, assertions, err := t.reviewRange()
+	if err != nil {
+		return nil, err
+	}
+	return workflow.Review(t.call, base, commit, assertions)
+}
+
+// reviewRange reads a reviewer prompt's range under review and how many assertions it judges.
+func (t *turn) reviewRange() (base, commit string, assertions int, err error) {
 	m := regexp.MustCompile(`The change under review is [^\n]*?([a-f0-9]{40})[.][.]([a-f0-9]{40})[;,]`).
 		FindStringSubmatch(t.Prompt)
 	_, list, ok := strings.Cut(t.Prompt, "\nAssertions:\n")
 	block, _, _ := strings.Cut(list, "\n\n")
 	if !ok || block == "" || len(m) != 3 {
-		return nil, errors.New("missing review range or assertions")
+		return "", "", 0, errors.New("missing review range or assertions")
 	}
-	return workflow.Review(t.call, m[1], m[2], strings.Count(block, "\n")+1)
+	return m[1], m[2], strings.Count(block, "\n") + 1, nil
 }
 func (d *delivery) plan(t *turn) ([]byte, error) {
 	if strings.Contains(t.Prompt, "workflow node plan/S1/integrate passed: R1 green") &&

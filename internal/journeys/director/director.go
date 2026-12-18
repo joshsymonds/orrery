@@ -45,7 +45,7 @@ const (
 	requirement   = "R1"
 	title         = "Greeting says hello"
 	branch        = "main"
-	proofLimit = 60
+	proofLimit    = 60
 )
 
 // Propose records the owner's request, made at when, as a Design on host, proposes the agreement for the greeting
@@ -197,7 +197,7 @@ func specification(id, repo string) *enginev1.EpicContract {
 		Approach: "Change the text greeting() returns in greeting.go from before to hello. main.go already prints " +
 			"greeting(), and the existing TestGreeting in greeting_test.go fails until it returns hello. Append an Example of main to the test file.",
 		Exclusions: []string{"Only edit greeting.go and greeting_test.go. Preserve TestGreeting."},
-		DoneGates: []string{"check"},
+		DoneGates:  []string{"check"},
 		// Inherit both release steps and the postcondition from the pinned private project.
 	}
 }
