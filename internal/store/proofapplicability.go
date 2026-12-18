@@ -115,12 +115,64 @@ func (s *Store) withApplication(
 	return errors.Join(err, tx.Rollback())
 }
 
-func (graph *proofGraph) loadApplication(ctx context.Context) error {
-	delivery, err := readDelivery(ctx, graph.tx, &v1.DeliveryGetRequest{Change: graph.in.Scope.Change})
-	if err != nil {
-		return proofLookupError(err)
+// Checking an already registered fulfillment receiver needs the current
+// combination and member inputs. Only a filed judgment can make its state
+// depend on the evidence suffix. Keep full reads for every decision and write.
+func (graph *proofGraph) applicationDelivery(ctx context.Context) (*v1.DeliveryRecord, error) {
+	req := &v1.DeliveryGetRequest{Change: graph.in.Scope.Change}
+	if graph.access.Stage.Stage != fulfillmentStage {
+		return readDelivery(ctx, graph.tx, req)
 	}
-	graph.delivery = delivery
+	id, err := deliveryRoot(ctx, graph.tx, req)
+	if err != nil {
+		return nil, err
+	}
+	d, err := readDeliveryAgreement(ctx, graph.tx, req, id)
+	if err != nil {
+		return nil, err
+	}
+	var judged bool
+	if err = graph.tx.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM delivery_judgments WHERE contract=$1)`, id).Scan(&judged); err != nil {
+		return nil, fmt.Errorf("check delivery judgments: %w", err)
+	}
+	if judged || d.State != deliveryRunning {
+		if err = loadDeliveryEvidence(ctx, graph.tx, d); err != nil {
+			return nil, err
+		}
+		return d, nil
+	}
+	changes := make(map[string]*deliveryRevisions)
+	for _, member := range d.Plan.GetChanges() {
+		changes[member.Id] = &deliveryRevisions{DeliveryChange: member}
+	}
+	if err = readDeliveryRevisions(ctx, graph.tx, d, changes); err != nil {
+		return nil, err
+	}
+	pinned := false
+	for _, change := range changes {
+		if !FinalPhase(change.Phase) || !ShippedPhase(change.Phase) {
+			return nil, proof.ErrStale
+		}
+		pinned = pinned || change.pin != ""
+	}
+	if !pinned {
+		return nil, proof.ErrStale
+	}
+	d.State = PhaseVerifying
+	d.Snapshot = combinationKey(d, changes) + "."
+	return d, nil
+}
+
+func (graph *proofGraph) loadApplication(ctx context.Context) error {
+	var err error
+	// Recovery already read the delivery in this transaction.
+	if graph.delivery == nil {
+		graph.delivery, err = graph.applicationDelivery(ctx)
+		if err != nil {
+			return proofLookupError(err)
+		}
+	}
 	if actorErr := graph.actor(ctx, graph.in.Scope.Change); actorErr != nil {
 		return actorErr
 	}

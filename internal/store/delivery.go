@@ -43,6 +43,31 @@ func readDelivery(ctx context.Context, db sqlcgen.DBTX, req *v1.DeliveryGetReque
 	if req.GetSnapshot() != "" {
 		return frozenJudgment(ctx, db, id, req)
 	}
+	record, err := readDeliveryAgreement(ctx, db, req, id)
+	if err != nil {
+		return nil, err
+	}
+	if proofErr := loadDeliveryEvidence(ctx, db, record); proofErr != nil {
+		return nil, proofErr
+	}
+	if key := req.GetRequirement(); key != "" {
+		for _, requirement := range record.GetRequirements() {
+			if requirement.GetId() == key {
+				record.Requirements = []*v1.DeliveryRequirement{requirement}
+				return record, nil
+			}
+		}
+		return nil, fmt.Errorf("contract %s version %d has no requirement %s", id, record.Version, key)
+	}
+	return record, nil
+}
+
+func readDeliveryAgreement(
+	ctx context.Context,
+	db sqlcgen.DBTX,
+	req *v1.DeliveryGetRequest,
+	id string,
+) (*v1.DeliveryRecord, error) {
 	queries := sqlcgen.New(db)
 	listing, err := readContractListing(ctx, queries, id)
 	if err != nil {
@@ -72,18 +97,6 @@ func readDelivery(ctx context.Context, db sqlcgen.DBTX, req *v1.DeliveryGetReque
 	}
 	if startErr := readDeliveryStart(ctx, db, record); startErr != nil {
 		return nil, startErr
-	}
-	if proofErr := loadDeliveryEvidence(ctx, db, record); proofErr != nil {
-		return nil, proofErr
-	}
-	if key := req.GetRequirement(); key != "" {
-		for _, requirement := range record.GetRequirements() {
-			if requirement.GetId() == key {
-				record.Requirements = []*v1.DeliveryRequirement{requirement}
-				return record, nil
-			}
-		}
-		return nil, fmt.Errorf("contract %s version %d has no requirement %s", id, record.Version, key)
 	}
 	return record, nil
 }
