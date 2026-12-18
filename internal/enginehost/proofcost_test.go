@@ -31,7 +31,12 @@ func costLeavesCorrectness(t *testing.T, r physicalResult, w proof.RunWork) {
 	t.Helper()
 	obs := r.record.GetObservation()
 	if r.record.State != proofIntact || obs.Integrity != proofIntact {
-		t.Errorf("passing check recorded state %v integrity %v; want %v for both", r.record.State, obs.Integrity, proofIntact)
+		t.Errorf(
+			"passing check recorded state %v integrity %v; want %v for both",
+			r.record.State,
+			obs.Integrity,
+			proofIntact,
+		)
 	}
 	if !slices.Equal(r.record.Uncertainties, w.Source.Inputs.Unknowns) {
 		t.Errorf("uncertainties = %q; want only the inputs' %q", r.record.Uncertainties, w.Source.Inputs.Unknowns)

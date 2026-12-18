@@ -119,9 +119,11 @@ type gateRun struct {
 // and the time held that the exit record measured, nil when it measured none or the gate did not end on its own.
 // stopChoice, stopReason and outputKept are what the ledger enters a stopped attempt with: the choice of the ruling that
 // stopped it, the reason the ruling gave, and whether its holder left an exit record, so its output was kept. outputKept
-// is also what a gate a ruling ended reads (see gateStoppedResult and gateRuledEndResult).
+// is also what a gate a ruling ended reads (see gateStoppedResult and gateRuledEndResult). costUnread says why the
+// record measured no cost, as holderCostUnread admits it, and is empty when the record measured one or gave no reason.
 type gateResult struct {
-	execution *fleetv1.FleetReadings
+	execution  *fleetv1.FleetReadings
+	costUnread string
 	// Only a ruled step round can continue after model triage.
 	course *gateCourse
 	// The process ledger and command client keep the actual exit. A check or
@@ -1601,9 +1603,10 @@ func withRecordOutput(result gateResult, exit hostexec.Exit, tail int) gateResul
 }
 
 // withRecordCost returns result with the cost exit's record measured: its Cost, the longest stall and held time it measured,
-// and its GPU use. A record that measured no cost leaves result as it is.
+// and its GPU use. A record that measured no cost leaves result unmeasured, with only why the holder could not read it.
 func withRecordCost(result gateResult, exit hostexec.Exit) gateResult {
 	if exit.Cost == nil {
+		result.costUnread = holderCostUnread(exit.CostUnread)
 		return result
 	}
 	result.execution = exit.Cost.Execution
@@ -1629,6 +1632,19 @@ func withRecordCost(result gateResult, exit hostexec.Exit) gateResult {
 		result.gpu = &gateGPU{usec: use.GPUUsec, peakVRAM: use.PeakVRAMBytes}
 	}
 	return result
+}
+
+// holderCostUnread returns the reason a holder gave for reading no cost when it is one the holder writes (holder's
+// memoryCap.cost and its destination execution report), and a fixed text for any other reason. The record comes
+// from a host the gate ran on, so no other text in it reaches what is stored, shown or judged. An empty reason
+// stays empty.
+func holderCostUnread(reason string) string {
+	switch reason {
+	case "", "no holder scope", "cpu.stat missing or malformed", "memory.peak missing or malformed",
+		"no destination execution report":
+		return reason
+	}
+	return "unrecognized holder reason"
 }
 
 // gateRedactTail redacts a stream's tail with redact.CutTail when the tail is at least size bytes. The holder keeps at

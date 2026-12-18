@@ -950,25 +950,31 @@ func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, err
 	if result.Exit == 0 && !result.TimedOut && (check.spec.exchange == nil || obs.Integrity == proofIntact) {
 		state = proofIntact
 	}
+	reason := fmt.Sprintf(
+		"grant %s attempt %s host %s runner %s adapter %s launch %s environment %s",
+		check.saved.grantID(),
+		basis,
+		attempt.Host,
+		check.saved.Runner,
+		check.saved.Adapter,
+		check.saved.Launch,
+		check.saved.Environment,
+	)
+	if result.costUnread != "" {
+		// Why the cost went unread is a diagnostic. It is no gap or uncertainty, so the proof stays as certain as
+		// its inputs.
+		reason += " cost unread: " + result.costUnread
+	}
 	// Cost is optional. Its absent CPU field means unmeasured, even for a
 	// conclusive observation. Only evidence gaps can make the result uncertain.
 	return &proof.Record{
-		Id:        "observation-" + signalIdentity(attempt.Run, basis, obs.Digest),
-		Version:   proof.Version,
-		RequestId: src.RequestID,
-		Scope:     src.Inputs.Receiver.Scope,
-		Actor:     actor,
-		State:     state,
-		Reason: fmt.Sprintf(
-			"grant %s attempt %s host %s runner %s adapter %s launch %s environment %s",
-			check.saved.grantID(),
-			basis,
-			attempt.Host,
-			check.saved.Runner,
-			check.saved.Adapter,
-			check.saved.Launch,
-			check.saved.Environment,
-		),
+		Id:            "observation-" + signalIdentity(attempt.Run, basis, obs.Digest),
+		Version:       proof.Version,
+		RequestId:     src.RequestID,
+		Scope:         src.Inputs.Receiver.Scope,
+		Actor:         actor,
+		State:         state,
+		Reason:        reason,
 		Uncertainties: slices.Concat(src.Inputs.Unknowns, obs.Coverage.Gaps),
 		Payload:       &v1.ProofRecord_Observation_{Observation: obs},
 	}, nil
@@ -1189,8 +1195,14 @@ func (check *physicalCheck) measure(obs *v1.ProofRecord_Observation) {
 		obs.Cost = &v1.ProofRecord_Cost{CpuMicros: &result.Cost.CPUUsec, MeasuredBy: "holder"}
 	}
 	if result.execution != nil {
+		// The capture keeps the CPU time of an execution only with its memory peak (applyExecution), and an
+		// observation claims no CPU time its capture lacks.
+		var cpu *int64
+		if result.Cost != nil {
+			cpu = proto.Int64(result.Cost.CPUUsec)
+		}
 		obs.Cost = &v1.ProofRecord_Cost{
-			CpuMicros:     result.execution.CpuUsec,
+			CpuMicros:     cpu,
 			ElapsedMicros: result.execution.WallUsec,
 			MeasuredBy:    "fleet",
 		}
