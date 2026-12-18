@@ -87,7 +87,7 @@ func TestSummarizeMeasuresOverlappingTraceWithRetry(t *testing.T) {
 		t.Errorf("unknown = %v, want %v", got.Unknown, want)
 	}
 
-	var ids []string
+	ids := make([]string, 0, len(got.Spans))
 	byID := map[string]Span{}
 	for _, s := range got.Spans {
 		ids = append(ids, s.ID)
