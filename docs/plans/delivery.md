@@ -58,6 +58,17 @@ The [overlap rehearsal](../../internal/interpret/release_overlap_test.go) now re
 
 Use the same captures on an authorized low-risk real Change through normal release. Confirm the running build, actual behavior and each member's update state. Keep queued and running distinct. Explain every repeated execution by the changed input, required independence or gap it closes. Check that ordinary progress required no owner rescue and unrelated member work remained usable. Then try overlapping Changes against a moving target. Carry the working path, its expected costs and the failure cases worth retaining into Journeys.
 
+### Remaining Phase 1 work after the rollout
+
+The [deletion audit](../research/2026-12-17/deletion-audit.md) prioritizes safe publication, fewer repeated source checks and fewer database reads. The [rehearsal](../research/2026-12-17/delivery-rehearsal.md) covers the repaired paths. Fable’s second pre-rollout review confirmed the earlier six findings were addressed and identified seven follow-ups. The [review record](../research/2026-12-17/delivery-rehearsal.md#pre-rollout-review-follow-up) maps them to the evidence. Neither review covered the whole phase.
+
+1. Deliver the authorized two-Requirement CLI trial through the ordinary engine. Retain the before capture, failing assertion, implementation, independent review, released behavior on each machine and combined judgment. Record any intervention and the reason for each repeated check.
+2. During that delivery, trace an unrelated fleet request through admission and execution and time a real interactive acknowledgment during proof collection. Capture first writer and acceptance times, role and provider counts, prompt and cache measurements, Warden decisions, discovery, verification and database work. Mark missing measurements unknown. The [concurrent replay](../research/2026-12-17/fleet-responsiveness.md#concurrent-work-on-v086509--18-december) used a private proof store and observed the installed CLI only during setup.
+3. Exercise overlapping live Changes with a moving target. Show that both survive and account for each integration, review, proof and publication attempt as the head changes. Retain the interruption and recovery controls from the rehearsal.
+4. Give Fable the complete phase and live evidence. Implement and verify its findings before carrying the measured ordinary path into Journeys.
+
+Further prompt tuning and changes to admission authority are outside this checklist. Reopen a repair if the trial demonstrates a concrete obstacle to ordinary delivery.
+
 ## Phase 2 · Journeys
 
 On 15 December 2026 the owner accepted **Fast, deterministic regression tests for Orrery delivery** (`orrery-0668c87/journeys`, Agreement 2, Plan 2). The Director corrected the placement of an R3 cost disclosure in Plan 3. The [nine Requirements and their evidence](journeys-agreement.md) stayed the same. The archived record ends with a pending proposal to replace the executions. This plan grants no authority to replace them.

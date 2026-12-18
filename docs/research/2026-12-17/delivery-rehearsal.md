@@ -85,6 +85,20 @@ The expanded `just delivery-rehearsal` passed all 62 named top-level tests. The 
 
 The two Fable reviews so far were pre-rollout reviews. The whole-phase review still needs the live evidence. The next milestone requires authorized publication, the installed build and behavior on the controller and each member, and a real accepted agreement through fulfillment alongside unrelated fleet work. A private overlapping push rehearsal covers only part of that milestone.
 
+## Pre-rollout review follow-up
+
+Fable reviewed the changes through `b63578f21` in step `c7e1bdd72d5f2c1eb3ae3e312ed75715`, then through `c504489d3` in step `7a7e1bb5556eefcfebaa3e98220c6599`. Both were code reviews. The second found no remaining trial blocker. The checks below describe the subsequent engineering work.
+
+| Follow-up from the second review | Evidence on v0.86.509 |
+|---|---|
+| Surface a stalled Warden correction and avoid cycling through alternating errors | `6da744405` and `56a6e3310` retain the cause on waiting work. [Member tests](../../../internal/enginehost/memberwarden_test.go) cover identical and alternating answers and progress on other offers. |
+| Replace a stale borrower even when checked before its producer | `aa766c104` and the [replacement test](../../../cmd/orreryd/fulfillment_wake_test.go) cover both ordering and the resulting queue. |
+| Explain blocking reviewer uncertainty and distinguish unavailable input probes from changed inputs | `a45cd7b0b` and the [publication evidence](#publication-evidence) cover both review positions and count the additional work after a refused queued launch. |
+| Check what lifting a dependency hold does during verification | [TestFulfillmentDependencyHold](../../../cmd/orreryd/fulfillment_wake_test.go) found neither shipped member can still be dependency-held. The shipment wakes collection. This says nothing about lifting a machine hold. |
+| Include sibling Go fixture reads | `d62ac2589` expands the [literal reader audit](../../../scripts/proofproject/reader_audit_test.go) to sibling paths. Computed paths still need review. |
+
+The first review also requested evidence from a whole gate, realistic inventory, review interruption and concurrent deliveries. The controlled cases and pre-rollout check above cover parts of that request. A private push race starts after review and uses scripted decisions. The live trial must still trace actual proof reuse, owner interruptions, admission and release while other work proceeds.
+
 ## Running fleet baseline
 
 Before rollout both `orrery-node.service` processes on Gnomon and Vermissian were active. Reading `share/orrery/commit` relative to each live executable and checking the process ID again returned `904add7d0de3807e5de8dd66f000c919c29e7bf0` on each. The same executable-relative check on Ultraviolet returned that commit for both `orreryd.service` and `orrery-serve.service`. The controller’s nix-config checkout named tag `v0.86.508`. From empty working directories with an unavailable socket, the installed CLI on each worker returned exit 2, zero stdout bytes and the diagnostic `orrery: unknown subcommand "version"` followed by help. The proposed trial would expose the packaged CLI identity offline. Queued updates, post-update builds, live overlap and responsiveness during the trial remain unverified.
