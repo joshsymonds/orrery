@@ -127,7 +127,19 @@ A repeat on Vermissian with [the role and command controls](../../internal/journ
 * A dependent Change stopped after review with a stale release proof. Its execution base had advanced to its prerequisite's release. The [release request](../../internal/interpret/proofrelease.go) used that moving base as the agreement identity. The [focused test](../../internal/interpret/proofrelease_test.go) failed for both the original pin and a writer upgrade. After `201d58a1d` both Changes published. The next failure was in combined collection. The first release could not already contain the second release's farewell edit.
 * Changing the private project's gate limit alone from 437 to 436 initially left all smoke tests green. The proposal had copied the setting, hiding a regression in project resolution. Removing the duplicate in `55b19fc85` made the mutated delivery fail while both other smoke cases passed. The unchanged delivery passed all 24 checks. See [the seven historical proof controls](../journeys.md#which-proof-regression-did-a-delivery-catch).
 
-Fable's early runtime review identified missing decoy and control evidence, dirty revision reporting and unbounded cleanup. A whole-phase review is still required before merge.
+Fable's early runtime review identified missing decoy and control evidence, dirty revision reporting and unbounded cleanup. Gate review exposed missing selection for a Go source under `testdata`, a dirty report mismatch and silent loss of focused control tests. The scratch repository and selector tests reproduced these before the fixes. The wrapper now checks for passing tests under each named prefix. Git overlay modes also changed when the wrapper's private umask reached the proof command. Restricting it to the private directory restored the measured checkout and retained directory mode 0700 and report mode 0600.
+
+#### Focused checks before final integration
+
+Each row uses `scripts/test-journeys prove NAME` directly on Vermissian. Repeated deliveries here exercise the individual evidence commands required by the agreement. The CI selection uses the full check's report to avoid a second run on the same commit.
+
+| Checkout | Commands passed | Evidence |
+| --- | --- | --- |
+| `31ec9d546` | timing | Two sessions, gate selection, failure propagation and timing controls |
+| `c5af23ef1` | runtime, conversation, fleet | Two concurrent sessions with eight isolation checks, three conversations and eight fleet cases including stalled, remote-only and contention |
+| `2fcdfe57f` | delivery, proof, routing, recovery | 24 delivery checks, nine routing cases, adoption after restart and live inspection. See [the role breakdown](../journeys.md#read-the-work-counts). |
+
+A whole-phase review is still required before merge.
 
 ### Work order
 
