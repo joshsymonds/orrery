@@ -182,7 +182,7 @@ func policyOffered(raw json.RawMessage, role string) bool {
 func policyTooled(commands []journeys.Event, role string) bool {
 	ended := 0
 	for _, c := range commands {
-		if role == "verifier" && c.Name != "orrery" && c.Name != "git" {
+		if role == "verifier" && !verifierRead(c) {
 			return false
 		}
 		if c.Phase == "end" {
@@ -193,6 +193,30 @@ func policyTooled(commands []journeys.Event, role string) bool {
 		}
 	}
 	return ended > 0
+}
+
+// Match the reads issued by selection, witness and claimjudge. In particular,
+// git show can write a file when passed options. Require a full revision.
+func verifierRead(c journeys.Event) bool {
+	argv := strings.Split(string(c.Data), "\x00")
+	if c.Name == "orrery" {
+		return slices.Equal(argv, []string{"/bin/orrery", "tool", "proof_get"})
+	}
+	if c.Name != "git" || len(argv) < 3 || argv[0] != "git" {
+		return false
+	}
+	switch argv[1] {
+	case "show":
+		rev, file, ok := strings.Cut(argv[2], ":")
+		return len(argv) == 3 && ok && file != "" && findingCommitID.MatchString(rev)
+	case "rev-parse":
+		rev, ok := strings.CutSuffix(argv[len(argv)-1], "^{commit}")
+		return len(argv) == 4 && argv[2] == "--verify" && ok && findingCommitID.MatchString(rev)
+	case "ls-tree":
+		return len(argv) == 6 && (argv[2] == "--name-only" && findingCommitID.MatchString(argv[3]) && argv[4] == "--" ||
+			slices.Equal(argv[2:5], []string{"-r", "--name-only", "-z"}) && findingCommitID.MatchString(argv[5]))
+	}
+	return false
 }
 
 // policyReturned reports whether a participant answered done with its structured return as its reply, using only

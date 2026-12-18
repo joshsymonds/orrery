@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/joshsymonds/orrery/internal/journeys/peer"
 
@@ -78,6 +79,10 @@ func (t *turn) command(argv []string) func(bool) {
 		Attempt: t.Attempt,
 		Role:    t.role, Host: t.Host,
 		Phase: "start",
+	}
+	if t.role == "verifier" {
+		// Private verdict input. Event.Data is excluded from the report.
+		e.Data = []byte(strings.Join(argv, "\x00"))
 	}
 	start := t.rec.Emit(e)
 	return func(failed bool) {
