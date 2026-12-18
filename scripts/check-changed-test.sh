@@ -11,7 +11,9 @@
 # non-ancestor ORRERY_GATE_BASE failing, the lint call on ./... and on the selected packages, and a change to
 # check-changed.sh selecting this test. Also covers a change to each toolchain file selecting every package, and the
 # holdertest rule: a scratch cmd/orrery imports engine, and server's test imports a holdertest stub, so a change to engine
-# selects server, with cmd/orrery, internal/integration and internal/tmuxconf. And ORRERY_GATE_REPORT: a report written
+# selects server, with cmd/orrery, internal/integration and internal/tmuxconf. A Go file under internal/base/testdata,
+# which base embeds and go list never names, selects base and its importers, and preflight lints base alone. And
+# ORRERY_GATE_REPORT: a report written
 # with the variable set, and none without it. It also runs go test over a fixture module, with cover's coverage flags,
 # plainly and through go-test-report.sh, and checks that the two texts match apart from the durations.
 #
@@ -22,7 +24,8 @@
 # covers them: the copied justfile's happy, sad and journeys recipes, run by the real just through a stand-in dev shell,
 # call scripts/test-journeys happy, sad, all and case NAME; and the check job of this tree's workflow runs
 # scripts/test-journeys remaining once, after the step that runs just check and in its checkout, refusing a checkout the
-# check changed.
+# check changed. Its check step runs just check with ORRERY_GATE_REPORT="$ORRERY_JOURNEY_SMOKE_REPORT", a path the job
+# declares, so the journey step reads the smoke cases the check ran.
 #
 # Usage: scripts/check-changed-test.sh   (exits 0 when every case passes)
 
@@ -101,6 +104,25 @@ package base
 
 // Value is the constant the packages above build on.
 func Value() int { return 1 }
+EOF
+# base embeds a command under its testdata, as internal/journeys/project embeds testdata/proofreport/main.go. go ignores
+# testdata, so go list ./... never names internal/base/testdata/tool.
+mkdir -p internal/base/testdata/tool
+cat >internal/base/tool.go <<'EOF'
+package base
+
+import _ "embed"
+
+// Tool is the source of the command base's fixture runs.
+//
+//go:embed testdata/tool/main.go
+var Tool string
+EOF
+cat >internal/base/testdata/tool/main.go <<'EOF'
+// Command tool is the fixture internal/base embeds.
+package main
+
+func main() {}
 EOF
 cat >internal/mid/mid.go <<'EOF'
 package mid
@@ -474,6 +496,30 @@ else
     fail "a change cmd/orrery does not reach selects one of the holdertest, binary or journeys packages" "$out"
 fi
 
+# A Go file under a package's testdata belongs to no package go list names. Like any other fixture, it selects the
+# package the testdata sits under and that package's importers, and preflight lints that package alone.
+printf '\n// changed\n' >>"$repo/internal/base/testdata/tool/main.go"
+trace_tests=yes run_check "" "$base_head"
+out_tool=$out rc_tool=$rc
+trace_tests=yes run_check "" --preflight "$base_head"
+out_tool_pre=$out rc_tool_pre=$rc
+git checkout -q -- internal/base/testdata/tool/main.go
+if [ "$rc_tool" -eq 0 ] \
+    && contains_line "$out_tool" "check-changed: Go packages: ./internal/base ./internal/mid ./internal/top" \
+    && contains_line "$out_tool" "golangci-lint run ./internal/base ./internal/mid ./internal/top" \
+    && grep -qE '^go test .* \./internal/base \./internal/mid \./internal/top$' <<<"$out_tool" \
+    && ! contains "$out_tool" "testdata"; then
+    pass "a change to a Go file under internal/base/testdata selects ./internal/base and its importers"
+else
+    fail "a change to a Go file under internal/base/testdata does not select ./internal/base and its importers" "$out_tool"
+fi
+if [ "$rc_tool_pre" -eq 0 ] && contains_line "$out_tool_pre" "golangci-lint run ./internal/base" \
+    && ! grep -qE '^golangci-lint run .*testdata' <<<"$out_tool_pre" && ! contains "$out_tool_pre" "./internal/mid"; then
+    pass "preflight lints ./internal/base, not its testdata or importers, for a change to a Go file under its testdata"
+else
+    fail "preflight does not lint ./internal/base alone for a change to a Go file under its testdata" "$out_tool_pre"
+fi
+
 # The journeys suite builds cmd/orrery and cmd/orreryd and runs them, so a change to a package either binary is built
 # from selects it. A caller's ORRERY_JOURNEY_PROOF would widen the suite past its smoke set, so the gate's go test must not see it.
 printf 'changed\n' >>"$repo/internal/daemon/daemon.go"
@@ -670,6 +716,39 @@ if [ "$rc" -ne 0 ] && [ -z "$ci_calls" ]; then
     pass "the CI journey step refuses a checkout the check left an unignored file in"
 else
     fail "the CI journey step ran on a checkout with a file the check left" "calls: $ci_calls / $out"
+fi
+
+# The check step writes its report to the job's ORRERY_JOURNEY_SMOKE_REPORT, which the journey step reads, so the
+# remaining journeys skip the smoke cases just check ran. The check step's run executes with a just that prints the
+# report it was given; the job, not one step, declares the path, so both steps see the same one.
+ci_job_env() {
+    awk -v want="$1" -v name="$2" '
+        /^[^ ]/ { job = ""; next }
+        /^  [A-Za-z0-9_-]+:$/ { job = $1; sub(/:$/, "", job); in_env = 0; next }
+        job == want && /^    [A-Za-z0-9_-]+:/ { in_env = ($0 ~ /^    env:$/); next }
+        job == want && in_env && $1 == name ":" { sub(/^ *[A-Za-z0-9_]+: */, ""); print; exit }' "$ci_file"
+}
+smoke_env=$(ci_job_env check ORRERY_JOURNEY_SMOKE_REPORT)
+cijust="$root/ci-just"
+mkdir -p "$cijust"
+cat >"$cijust/just" <<'EOF'
+#!/usr/bin/env bash
+# A stand-in for just: it prints its call and the report the check would write.
+echo "just $* report=${ORRERY_GATE_REPORT-unset}"
+EOF
+chmod +x "$cijust/just"
+smoke_report="$root/smoke/check-report.json"
+check_run=""
+if [ -n "$check_step" ]; then check_run=$(ci_run check "$check_step"); fi
+rc=0
+out=$(cd "$ci" && env -u ORRERY_GATE_REPORT ORRERY_JOURNEY_SMOKE_REPORT="$smoke_report" PATH="$cijust:$PATH" \
+    bash --noprofile --norc -eo pipefail -c "$check_run" 2>&1) || rc=$?
+if [ -n "$smoke_env" ] && [ -n "$check_run" ] && [ "$rc" -eq 0 ] \
+    && contains_line "$out" "just check report=$smoke_report"; then
+    pass "the CI check step runs just check with ORRERY_GATE_REPORT=\"\$ORRERY_JOURNEY_SMOKE_REPORT\", which the job declares"
+else
+    fail "the CI check step does not pass ORRERY_GATE_REPORT=\"\$ORRERY_JOURNEY_SMOKE_REPORT\" to just check, or the job does not declare it" \
+        "job ORRERY_JOURNEY_SMOKE_REPORT: ${smoke_env:-none} / run: ${check_run:-none} / $out"
 fi
 
 # norm drops the elapsed seconds of the OK line, which differ from run to run.
