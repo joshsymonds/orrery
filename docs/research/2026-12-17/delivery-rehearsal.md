@@ -2,7 +2,7 @@
 
 17 December 2026 · [Delivery plan](../../plans/delivery.md) · [Reproduction](../../proof-replay.md#delivery-rehearsal) · [Initial audit](deletion-audit.md)
 
-These private tests stop at different boundaries. Their counts cannot be added together to estimate one delivery. Database call counts refer to the operations under test. End-to-end query volume, provider billing, actual cache hits, time to first writer and time to acceptance still need observations from a complete delivery.
+These private tests stop at different boundaries. Their counts cannot be added together to estimate one delivery. Database call counts refer to the operations under test. End-to-end query volume, provider billing, actual cache hits, time to first writer and time to acceptance remain unknown. The owner moved those observations from a production trial to isolated Journeys runs ([Return to service](../../plans/delivery.md#return-to-service)).
 
 ## Work removed and work retained
 
@@ -83,7 +83,7 @@ The second push failed because its candidate lacked the first tip. One integrato
 
 The expanded `just delivery-rehearsal` passed all 62 named top-level tests. The clean `just check` run on `ef609d626` passed with 86.7% Go coverage under the race detector. It covers the production changes, including the second independent review’s fixes. Three of 124 packages were above twice their advisory CPU baselines. The CLI used 71 CPU-seconds against 15, the daemon 525 against 49 and grants 8 against 3. No budgets changed. The checks used a private PostgreSQL temporary root on tmpfs and eight Go processors. The tagged receipt probe added in `f2bf075ec` passed separately, as did daemon lint and documentation citations.
 
-The two Fable reviews so far were pre-rollout reviews. The whole-phase review still needs the live evidence. The next milestone requires authorized publication, the installed build and behavior on the controller and each member, and a real accepted agreement through fulfillment alongside unrelated fleet work. A private overlapping push rehearsal covers only part of that milestone.
+The two Fable reviews so far were pre-rollout reviews. At this checkpoint the plan held the whole-phase review for a live delivery alongside unrelated fleet work. The owner later canceled that trial. The whole-phase review now works from the controlled evidence, and the end-to-end path moves to Journeys. A private overlapping push rehearsal covers only part of that path.
 
 ## Pre-rollout review follow-up
 
@@ -97,11 +97,11 @@ Fable reviewed the changes through `b63578f21` in step `c7e1bdd72d5f2c1eb3ae3e31
 | Check what lifting a dependency hold does during verification | [TestFulfillmentDependencyHold](../../../cmd/orreryd/fulfillment_wake_test.go) found neither shipped member can still be dependency-held. The shipment wakes collection. This says nothing about lifting a machine hold. |
 | Include sibling Go fixture reads | `d62ac2589` expands the [literal reader audit](../../../scripts/proofproject/reader_audit_test.go) to sibling paths. Computed paths still need review. |
 
-The first review also requested evidence from a whole gate, realistic inventory, review interruption and concurrent deliveries. The controlled cases and pre-rollout check above cover parts of that request. A private push race starts after review and uses scripted decisions. The live trial must still trace actual proof reuse, owner interruptions, admission and release while other work proceeds.
+The first review also requested evidence from a whole gate, realistic inventory, review interruption and concurrent deliveries. The controlled cases and pre-rollout check above cover parts of that request. A private push race starts after review and uses scripted decisions. Actual proof reuse, owner interruptions, admission and release while other work proceeds remain unobserved and move to Journeys.
 
 ## Running fleet baseline
 
-Before rollout both `orrery-node.service` processes on Gnomon and Vermissian were active. Reading `share/orrery/commit` relative to each live executable and checking the process ID again returned `904add7d0de3807e5de8dd66f000c919c29e7bf0` on each. The same executable-relative check on Ultraviolet returned that commit for both `orreryd.service` and `orrery-serve.service`. The controller’s nix-config checkout named tag `v0.86.508`. From empty working directories with an unavailable socket, the installed CLI on each worker returned exit 2, zero stdout bytes and the diagnostic `orrery: unknown subcommand "version"` followed by help. The proposed trial would expose the packaged CLI identity offline. Queued updates, post-update builds, live overlap and responsiveness during the trial remain unverified.
+Before rollout both `orrery-node.service` processes on Gnomon and Vermissian were active. Reading `share/orrery/commit` relative to each live executable and checking the process ID again returned `904add7d0de3807e5de8dd66f000c919c29e7bf0` on each. The same executable-relative check on Ultraviolet returned that commit for both `orreryd.service` and `orrery-serve.service`. The controller’s nix-config checkout named tag `v0.86.508`. From empty working directories with an unavailable socket, the installed CLI on each worker returned exit 2, zero stdout bytes and the diagnostic `orrery: unknown subcommand "version"` followed by help. The later canceled trial proposed exposing the packaged CLI identity offline. The rollout below verified queued updates and post-update builds. Live overlap and responsiveness during delivery remain unobserved.
 
 ## Live rollout on 18 December
 
@@ -128,7 +128,7 @@ The controller activation ran in a separate user service on Ultraviolet. A timed
 
 The nodes took their work in the second it was queued. Their updates overlapped. Each settled receipt reported success and the full candidate SHA. On each host, read the marker relative to the unit’s live executable and recheck the active PID as in the baseline. All four matched. Member durations are queue to settlement, at one-second resolution. Worker checkout pins would have misidentified their active builds.
 
-The operator used the five project steps to deploy the engine. This demonstrates the rollout and both member activations. A new agreement must still travel through normal delivery and combined fulfillment. Before the rollout, a reproduction for the proposed offline CLI trial gave a reference admission sample. In c77 one Warden step with 7,606 authored prompt bytes approved one offer. Four provider requests included three cache reads. Two tool calls requested different parts of the offer. Launch took 16.846 s from submission, followed by 13.084 s of execution. Count decisions, requests and physical launches separately in the live trial. The raw captures, command accounting and checksums are under `test-artifacts/build-identity-5adfdb69f/` in the main Vermissian checkout.
+The operator used the five project steps to deploy the engine. This demonstrates the rollout and both member activations. No agreement has yet traveled through normal delivery and combined fulfillment on this build. Before the rollout, a reproduction for the proposed offline CLI trial gave a reference admission sample. In c77 one Warden step with 7,606 authored prompt bytes approved one offer. Four provider requests included three cache reads. Two tool calls requested different parts of the offer. Launch took 16.846 s from submission, followed by 13.084 s of execution. The raw captures, command accounting and checksums are under `test-artifacts/build-identity-5adfdb69f/` in the main Vermissian checkout.
 
 ### Offline identity trial
 
@@ -137,3 +137,17 @@ On 18 December v0.86.510 shipped the focused Warden argument lookup guidance at 
 The owner canceled `orrery-0668c87/cli-version` under Agreement 2, Plan 2. The execution closed as abandoned. The baseline capture and its judge had finished in 55 seconds. All seven marker cases failed and help omitted the command. The cost step began a full base `just check` to supply reviewer comparisons. It was interrupted before planning or implementation. No candidate proof, review, release or fulfillment followed from this execution.
 
 During that base check on Vermissian, a separate Plan read returned the expected revision and Change in 12.8 ms. Command c85 read the checkout identity on Vermissian. Submission to launch took 5.580 s. Attempt c85/1 executed once for 85.6 ms and exited 0. This measures one concurrent request during baseline testing. Latency during candidate proof collection, Warden decision attribution, total queries, provider costs and time to first writer remain unknown. See the [revised plan](../../plans/delivery.md#return-to-service). Local records are in `test-artifacts/warden-rollout-26e080484/` and `test-artifacts/cli-version-26e080484/` in the original checkout.
+
+### Base cost before planning
+
+The [built-in workflow](../../../internal/workflow/load.go) runs `cost` after the red evidence and before `plan`. [withCostGate](../../../internal/interpret/nodes.go) measures the epic's first Done gate at the base whenever an enabled reviewer reads gate output. This Change named `check` first, so the cost step ran the full `just check` under its 1,800 s limit. The check started one second after the red evidence ended. It was still running 115 s later when c85 was submitted, and no planner had started. Its total duration was not captured.
+
+Apart from the ledger entry written as it ends, its consumers all act after the planner.
+
+* [reviewStart](../../../internal/build/start.go) gives base runs to a task-stage reviewer that sets `gate_output`. Orrery configures none.
+* [EpicReviewers.Start](../../../internal/interpret/reviewers.go) gives them to epic-stage reviewers that set it. In [Orrery's project file](../../../.orrery/project.toml) only `test_parsimony` does, so it alone causes the base run. `plan_baseline` on `check` shares one base measurement among compatible Changes in a Plan.
+* [The run_cost slowdowns](../../../internal/interpret/runcost.go) compare each passing candidate Done gate with the base run of the same command, when one exists.
+* [Triage](../../../internal/interpret/triage_prompt.go) of a failed check states that command's base run. A base run still in progress is omitted.
+* [baseCostFailures](../../../internal/interpret/failure_ledger.go) records base failures in the failure ledger when the cost run ends.
+
+The [audit](deletion-audit.md#what-stays-what-goes) proposed letting planning proceed when consumers allow. The canceled run cannot establish what overlap would save. In Journeys, record when the gate starts and ends relative to the first planner and writer, what other work it overlaps, its admission wait and the number of physical runs per Plan. Check that each reader has the right completed run at the right base, including failures and triage. Moving the step behind planning without preserving those inputs would change what reviewers see.
