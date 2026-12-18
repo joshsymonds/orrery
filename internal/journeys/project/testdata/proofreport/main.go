@@ -12,7 +12,7 @@
 // The checkout may hold overlays orreryd applied before the exchange; each path differing from HEAD is measured as an
 // actual overlay. A fulfillment's delivery names the local Change and the others: the contribution of each other Change
 // in the same repository is measured as the checkout holds it, and the ordered delivery as a whole. A later release the
-// local Change precedes is not in the checkout, so it is measured from Git alone and bound as config.
+// local Change precedes is not in the checkout, so it is checked from Git alone and bound by the ordered delivery.
 //
 // The reporter answers only under the reviewed command environment, scripts/command-env, which it records among the
 // manifest's inputs.
@@ -627,10 +627,10 @@ func runtimeInputs(ctx context.Context, req *request, m *manifest) error {
 }
 
 // deliverySources measures a fulfillment's delivery. The local Change must be the one whose candidate this is, every
-// other Change in the same repository contributes a source measured as the checkout holds it, or is bound in config
-// when it is a later release the local Change precedes, and a Change in another repository contributes nothing to this
-// checkout. A Change name shares the source namespace with checkout paths and is never read as one. The ordered
-// delivery itself is a config input.
+// other Change in the same repository contributes a source measured as the checkout holds it, unless it is a later
+// release the local Change precedes, and a Change in another repository contributes nothing to this checkout. A Change
+// name shares the source namespace with checkout paths and is never read as one. The ordered delivery itself is a
+// config input, and it alone binds a later release.
 func deliverySources(ctx context.Context, req *request, m *manifest) error {
 	if len(req.delivery) == 0 {
 		return nil
@@ -655,13 +655,11 @@ func deliverySources(ctx context.Context, req *request, m *manifest) error {
 				return fmt.Errorf("local Change %s is not this repository's candidate %s", d.Change, req.Candidate)
 			}
 		case d.Repository == req.Pin.Repository:
-			in, later, err := contribution(ctx, req, i, d, req.delivery[at])
+			in, err := contribution(ctx, req, i, d, req.delivery[at])
 			if err != nil {
 				return fmt.Errorf("delivery member %s: %w", d.Change, err)
 			}
-			if later {
-				m.Config = append(m.Config, in)
-			} else {
+			if in != nil {
 				m.Sources = append(m.Sources, in)
 			}
 		}
@@ -737,85 +735,80 @@ func descends(ctx context.Context, repo, earlier, later string) (bool, error) {
 }
 
 // contribution measures what Change d, delivery member i, changed from its base: each such path with its Git mode and
-// the SHA-256 of its bytes, one line each in path order, which this checkout and its candidate must both hold. When d
-// shares the local target and Git shows d's candidate strictly descends from
-// this candidate, d is a later release the checkout cannot hold: it must change something from both its base and this
-// candidate, it is measured from Git alone, and contribution reports it as later, to be bound and never credited.
+// the SHA-256 of its bytes, one line each in path order, which this checkout and its candidate must both hold. When Git
+// shows d's candidate strictly descends from this candidate, d is a later release the checkout cannot hold: it must
+// share the local target and change something from both its base and this candidate, only by regular files or
+// deletions, which Git trees alone show. It then contributes no input; the ordered delivery binds it.
 func contribution(
 	ctx context.Context,
 	req *request,
 	i int,
 	d deliveryMember,
 	release deliveryMember,
-) (in *input, later bool, err error) {
+) (*input, error) {
 	if !filepath.IsAbs(d.Repository) || filepath.Clean(d.Repository) != d.Repository {
-		return nil, false, fmt.Errorf("repository %q is not a clean absolute path", d.Repository)
+		return nil, fmt.Errorf("repository %q is not a clean absolute path", d.Repository)
 	}
 	files, err := treeOf(ctx, d.Repository, d.Candidate)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	base, err := treeOf(ctx, d.Repository, d.Base)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	receiving, err := treeOf(ctx, d.Repository, req.Candidate)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	// Plan order does not establish ancestry.
-	if later, err = descends(ctx, d.Repository, req.Candidate, d.Candidate); err != nil {
-		return nil, false, err
+	later, err := descends(ctx, d.Repository, req.Candidate, d.Candidate)
+	if err != nil {
+		return nil, err
 	}
 	changes := delta(base, files)
 	if len(changes) == 0 {
-		return nil, false, errors.New("it changes nothing from its base")
+		return nil, errors.New("it changes nothing from its base")
 	}
 	if later {
 		if d.TargetRef == "" || d.TargetRef != release.TargetRef {
-			return nil, false, fmt.Errorf("it targets %q, not %q, which release %s targets", d.TargetRef,
+			return nil, fmt.Errorf("it targets %q, not %q, which release %s targets", d.TargetRef,
 				release.TargetRef, release.Change)
 		}
 		onward := delta(receiving, files)
 		if len(onward) == 0 {
-			return nil, false, fmt.Errorf("it changes nothing from release %s", release.Change)
+			return nil, fmt.Errorf("it changes nothing from release %s", release.Change)
 		}
-		for _, name := range slices.Sorted(maps.Keys(onward)) {
-			if err = supported(name, onward[name].mode); err != nil {
-				return nil, false, err
+		for _, changed := range []map[string]treeEntry{changes, onward} {
+			for _, name := range slices.Sorted(maps.Keys(changed)) {
+				if err = supported(name, changed[name].mode); err != nil {
+					return nil, err
+				}
 			}
 		}
+		return nil, nil
 	}
 	sum := sha256.New()
 	for _, name := range slices.Sorted(maps.Keys(changes)) {
 		file := changes[name]
-		if !later && file != receiving[name] {
-			return nil, false, fmt.Errorf("candidate %s does not hold its %s", req.Candidate, name)
+		if file != receiving[name] {
+			return nil, fmt.Errorf("candidate %s does not hold its %s", req.Candidate, name)
 		}
 		var data []byte
 		if file.object != "" {
 			data, err = run(ctx, d.Repository, "git", "--no-replace-objects", "cat-file", "blob", file.object)
 			if err != nil {
-				return nil, false, err
+				return nil, err
 			}
 		}
-		if later {
-			err = supported(name, file.mode)
-		} else {
-			err = held(req.Root, name, file.mode, data)
-		}
-		if err != nil {
-			return nil, false, err
+		if err = held(req.Root, name, file.mode, data); err != nil {
+			return nil, err
 		}
 		fmt.Fprintf(sum, "%q %s %s\n", name, file.mode, hash(data))
 	}
-	measure := "Git blobs and checkout bytes"
-	if later {
-		measure = "Git blobs of a later release descending from " + req.Candidate
-	}
-	in = record(d.Change, d.Candidate, fmt.Sprintf("delivery[%d] %s %s", i, d.Repository, measure))
+	in := record(d.Change, d.Candidate, fmt.Sprintf("delivery[%d] %s Git blobs and checkout bytes", i, d.Repository))
 	in.Sha256 = fmt.Sprintf("%x", sum.Sum(nil))
-	return in, later, nil
+	return in, nil
 }
 
 // supported refuses a contribution entry that is neither a deletion, with an empty mode, nor a regular file.
