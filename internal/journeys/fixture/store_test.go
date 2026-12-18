@@ -1,6 +1,8 @@
 package fixture
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,7 +18,7 @@ func TestProvisionStoreOpensFreshControllerOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = provisionStore(path); err != nil {
+	if err = provisionStore(t.Context(), path); err != nil {
 		t.Fatal(err)
 	}
 	st, err := store.Open(t.Context(), path)
@@ -37,10 +39,23 @@ func TestProvisionStoreOpensFreshControllerOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = provisionStore(path); err == nil {
+	if err = provisionStore(t.Context(), path); err == nil {
 		t.Fatal("replaced an existing store")
 	}
 	if again, readErr := os.ReadFile(path + ".postgres"); readErr != nil || string(again) != string(locator) {
 		t.Fatalf("existing locator changed: %v", readErr)
+	}
+}
+
+func TestCanceledSetupDoesNotInstallALocator(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	file := filepath.Join(t.TempDir(), "orrery.db")
+	if err := provisionStore(ctx, file); !errors.Is(err, context.Canceled) {
+		t.Fatal("missing cancellation")
+	}
+	if _, err := os.Stat(file + ".postgres"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("canceled setup installed a locator")
 	}
 }

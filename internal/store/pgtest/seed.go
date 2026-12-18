@@ -83,7 +83,10 @@ func (srv *server) config(database string) postgres.Config {
 }
 
 func (srv *server) admin(query string) error {
-	ctx := context.Background()
+	return srv.adminContext(context.Background(), query)
+}
+
+func (srv *server) adminContext(ctx context.Context, query string) error {
 	db, err := srv.config("postgres").OpenPool(ctx)
 	if err != nil {
 		return fmt.Errorf("open admin pool: %w", err)
@@ -270,12 +273,21 @@ func ExecContext(ctx context.Context, db *sql.DB, query string, args ...any) (sq
 // Temporary creates a disposable private controller for a standalone fixture.
 // The supervisor owns the cluster until the fixture process exits.
 func Temporary() (string, error) {
+	return TemporaryContext(context.Background())
+}
+
+// TemporaryContext bounds cloning the fixture database by the case's lifetime.
+// The shared template and supervisor still belong to the test process.
+func TemporaryContext(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("clone temporary controller: %w", err)
+	}
 	srv, err := start()
 	if err != nil {
 		return "", err
 	}
 	name := fmt.Sprintf("temporary_%d", srv.next.Add(1))
-	if createErr := srv.admin("CREATE DATABASE " + name + " TEMPLATE controller_template"); createErr != nil {
+	if createErr := srv.adminContext(ctx, "CREATE DATABASE "+name+" TEMPLATE controller_template"); createErr != nil {
 		return "", createErr
 	}
 	path := filepath.Join(srv.socket, name)

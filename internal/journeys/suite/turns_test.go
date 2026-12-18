@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -91,6 +92,11 @@ func exchange(ctx context.Context, c net.Conn, p peer.Request, caller string) (p
 			return peer.Reply{}, err
 		}
 		if next.Reply != nil {
+			// Consume the complete frame, including trailing whitespace, before
+			// closing the connection. A second reply is a protocol violation.
+			if err := read.Decode(&next); !errors.Is(err, io.EOF) {
+				return peer.Reply{}, errors.New("extra data after final peer reply")
+			}
 			return *next.Reply, nil
 		}
 		if len(next.Argv) == 0 {

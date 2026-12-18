@@ -53,8 +53,8 @@ func initRepo(ctx context.Context, root string, inherited []string) (project, or
 		{"init", "--bare", "--template=", "--initial-branch=main", origin},
 		{"init", "--template=", "--initial-branch=main", project},
 	} {
-		if err = run(root, args...); err != nil {
-			return project, origin, err
+		if runErr := run(root, args...); runErr != nil {
+			return project, origin, runErr
 		}
 	}
 	if err = os.WriteFile(filepath.Join(project, "README.md"), []byte(readme), 0o600); err != nil {
@@ -68,8 +68,8 @@ func initRepo(ctx context.Context, root string, inherited []string) (project, or
 		{"remote", "add", "origin", origin},
 		{"push", "--set-upstream", "origin", "main"},
 	} {
-		if err = run(project, args...); err != nil {
-			return project, origin, err
+		if runErr := run(project, args...); runErr != nil {
+			return project, origin, runErr
 		}
 	}
 	return project, origin, nil

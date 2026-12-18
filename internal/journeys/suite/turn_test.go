@@ -14,7 +14,6 @@ func TestTurnRequiresTheRealChildResult(t *testing.T) {
 		client, server := net.Pipe()
 		done := make(chan error, 1)
 		go func() {
-			defer client.Close()
 			reply, err := exchange(t.Context(), client, peer.Request{Prompt: "say hi"}, "session")
 			if success && (err != nil || reply.Text != "done" || reply.Fail) {
 				t.Error("actor did not receive its reply")
@@ -24,7 +23,7 @@ func TestTurnRequiresTheRealChildResult(t *testing.T) {
 			}
 			done <- err
 		}()
-		err := dispatch(t.Context(), server, func(ctx context.Context, turn *turn) (string, error) {
+		err := dispatch(t.Context(), server, func(_ context.Context, turn *turn) (string, error) {
 			if turn.Prompt != "say hi" || turn.Caller != "session" {
 				t.Error("lost prompt or caller")
 			}
@@ -38,9 +37,12 @@ func TestTurnRequiresTheRealChildResult(t *testing.T) {
 			return "done", err
 		})
 		server.Close()
-		<-done
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+		client.Close()
 		if (err == nil) != success {
-			t.Error("dispatch lost command failure")
+			t.Errorf("dispatch result for success=%v: %v", success, err)
 		}
 	}
 }

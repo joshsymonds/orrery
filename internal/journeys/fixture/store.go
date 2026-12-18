@@ -1,6 +1,7 @@
 package fixture
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,7 +14,7 @@ import (
 // provisionStore makes path a fresh migrated controller store: a database cloned from the private test cluster's
 // migrated empty template, located by path's private locator. The cluster belongs to this process and ends with it. It
 // refuses a path whose locator already exists, leaving it as it was.
-func provisionStore(path string) error {
+func provisionStore(ctx context.Context, path string) error {
 	locator := path + ".postgres"
 	_, err := os.Lstat(locator)
 	switch {
@@ -22,7 +23,7 @@ func provisionStore(path string) error {
 	case !errors.Is(err, fs.ErrNotExist):
 		return fmt.Errorf("fixture: inspect store: %w", err)
 	}
-	temporary, err := pgtest.Temporary()
+	temporary, err := pgtest.TemporaryContext(ctx)
 	if err != nil {
 		return fmt.Errorf("fixture: create store: %w", err)
 	}

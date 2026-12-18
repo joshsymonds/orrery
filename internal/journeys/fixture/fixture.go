@@ -80,11 +80,11 @@ func start(ctx context.Context, rec journeys.Recorder, getenv func(string) strin
 	if err != nil {
 		return nil, fmt.Errorf("fixture: %w", err)
 	}
-	if err = provisionStore(storePath); err != nil {
-		return nil, err
+	if storeErr := provisionStore(ctx, storePath); storeErr != nil {
+		return nil, storeErr
 	}
-	if err = writeHosts(worldEnv); err != nil {
-		return nil, err
+	if hostsErr := writeHosts(worldEnv); hostsErr != nil {
+		return nil, hostsErr
 	}
 	repo, _, err := initRepo(ctx, homeDir, env)
 	if err != nil {

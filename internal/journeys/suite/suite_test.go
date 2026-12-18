@@ -14,6 +14,7 @@ import (
 )
 
 func TestJourneys(t *testing.T) {
+	t.Parallel()
 	cases, err := selectCases(os.LookupEnv("ORRERY_JOURNEY_PROOF"))
 	if err != nil || len(cases) == 0 {
 		t.Fatal("no such journey selection")

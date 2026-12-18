@@ -80,7 +80,7 @@ func TestProcessEnvCarriesOnlyTheWorld(t *testing.T) {
 	}
 	parent := isolated()
 	maps.Copy(parent, decoys)
-	var environ []string
+	environ := make([]string, 0, len(parent))
 	for k, v := range parent {
 		environ = append(environ, k+"="+v)
 	}
