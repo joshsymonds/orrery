@@ -42,7 +42,7 @@ type route struct {
 	// policy is the expected effective policy. Its Schema is compared by the Director's required fields and
 	// properties, since production also offers a read-only step the upkeep property.
 	policy peer.Policy
-	// calls are the tools the scripted step uses, in order.
+	// calls are the tools the scripted step uses, in order. An Orrery MCP tool is named as Claude names it.
 	calls []string
 	// malformed makes the first return break the schema, which must be sent back to the same launch.
 	malformed bool
@@ -85,7 +85,8 @@ type routeUsage struct {
 }
 
 // routeTable is every route: a restricted Claude role, a Claude-harness role the routing policy sends to native
-// Codex, an unrestricted default role, a malformed first return and a deliberately mismatched expectation.
+// Codex, which lists its steps through the Orrery MCP server, an unrestricted default role, a malformed first return
+// and a deliberately mismatched expectation.
 func routeTable() []route {
 	orrery := []string{"orrery"}
 	claude := route{
@@ -99,6 +100,7 @@ func routeTable() []route {
 	native := route{
 		name: "codex", agent: "native", harness: "codex", model: "gpt-fixture",
 		policy: peer.Policy{Effort: "medium", Sandbox: "readOnly", Approval: "never", MCP: orrery},
+		calls:  []string{routeListCall},
 	}
 	unrestricted := route{
 		name: "default", agent: "reader", harness: "claude", model: "fixture-haiku",
@@ -164,6 +166,10 @@ const (
 	routeDevice   = "journey-device"
 	routeReadArgs = `{"file_path":"README.md"}`
 	routeBashArgs = `{"command":"cat README.md"}`
+	// routeListCall is the Orrery MCP tool a native step calls, and routeNoSteps what it returns to a step that
+	// started none.
+	routeListCall = "mcp__orrery__step_list"
+	routeNoSteps  = "This session started no steps."
 )
 
 var (
@@ -913,6 +919,10 @@ func TestRouteVerdictRejectsDepartures(t *testing.T) {
 		{"approval asked", native, "policy", policy(func(p *peer.Policy) { p.Approval = "on-request" })},
 		{"native effort lost", native, "policy", policy(func(p *peer.Policy) { p.Effort = "" })},
 		{"shell used", native, "tools", turns(func(x *routeTurn) { x.Calls = []peer.ToolCall{{Name: "Bash"}} })},
+		{"mcp tool missing", native, "tools", turns(func(x *routeTurn) { x.Calls = nil })},
+		{"mcp server withheld", native, "tools", policy(func(p *peer.Policy) { p.MCP = nil })},
+		{"mcp output unread", native, "tools", turns(func(x *routeTurn) { x.Calls[0].Output = routeFinding })},
+		{"mcp tool failed", native, "tools", turns(func(x *routeTurn) { x.Calls[0].Failed = true })},
 		{"shell refused", unrestricted, "tools", policy(func(p *peer.Policy) { p.ShellTool = false })},
 		{"nothing sent back", malformed, "sent-back", turns(func(x *routeTurn) { x.Return = routeDone(t) })},
 		{"relaunched to correct", malformed, "launch", turns(func(x *routeTurn) {
@@ -954,7 +964,11 @@ func routeTrace(t *testing.T, r route) []journeys.Event {
 	}
 	calls := make([]peer.ToolCall, 0, len(r.calls))
 	for _, name := range r.calls {
-		calls = append(calls, peer.ToolCall{Name: name, Input: json.RawMessage(`{}`), Output: routeFinding})
+		output := routeFinding
+		if name == routeListCall {
+			output = routeNoSteps
+		}
+		calls = append(calls, peer.ToolCall{Name: name, Input: json.RawMessage(`{}`), Output: output})
 	}
 	turns := []routeTurn{{
 		Route: r.name, Attempt: "step-1", Caller: routeStep, Harness: r.harness, Model: r.model, Policy: policy,

@@ -166,10 +166,12 @@ func TestCodexPeerStepTurn(t *testing.T) {
 	cfg := codex.Config{
 		Dir: t.TempDir(), Model: "fixture-codex", Effort: "high", Schema: verdictSchema, Step: true, ReadOnly: true,
 	}
+	// One call is named as Claude names an MCP tool and one as Codex does; both reach the driver as Codex's.
 	calls := []ToolCall{
-		{Name: "step_list", Input: json.RawMessage(`{"scope":"mine"}`), Output: "fixture steps"},
-		{Name: "step_get", Input: json.RawMessage(`{"id":"fixture-step"}`), Output: "fixture denial", Failed: true},
+		{Name: "mcp__orrery__step_list", Input: json.RawMessage(`{"scope":"mine"}`), Output: "fixture steps"},
+		{Name: "orrery.step_get", Input: json.RawMessage(`{"id":"fixture-step"}`), Output: "fixture denial", Failed: true},
 	}
+	names := []string{"orrery.step_list", "orrery.step_get"}
 	rec := &recorder{reply: Reply{Structured: json.RawMessage(`{"verdict":"pass"}`), Calls: calls}}
 	c := openCodex(t, cfg, stepLaunch(), rec.turn)
 	if err := c.prompt("p1", fixturePrompt); err != nil {
@@ -211,7 +213,7 @@ func TestCodexPeerStepTurn(t *testing.T) {
 	}
 	for i, call := range calls {
 		block, result := invoked[i], results[invoked[i].ToolUseID]
-		if block.Name != "orrery."+call.Name || block.Action != session.ActionMCP ||
+		if block.Name != names[i] || block.Action != session.ActionMCP ||
 			!jsonEqual(block.Input, string(call.Input)) {
 			t.Fatalf("tool call %d: %+v", i, block)
 		}
@@ -234,6 +236,36 @@ func TestCodexPeerStepTurn(t *testing.T) {
 		}
 	}
 	awaitCleanExit(t, c)
+}
+
+// A tool call is attributed only to an MCP server the launch configured and the call names, as Claude names it
+// (mcp__server__tool) or as Codex does (server.tool). A call naming no configured server is on none of the launch's
+// servers, even when the launch has only one.
+func TestCodexOptionsAttributeCallsToNamedServers(t *testing.T) {
+	t.Parallel()
+	step, bare := launchOptions(stepLaunch()), launchOptions(codexLaunch())
+	for _, tc := range []struct {
+		opts         codexOptions
+		name         string
+		server, tool string
+	}{
+		{step, "mcp__orrery__step_list", "orrery", "step_list"},
+		{step, "orrery.step_list", "orrery", "step_list"},
+		{step, "step_list", "", ""},
+		{step, "Read", "", ""},
+		{step, "Bash", "", ""},
+		{step, "mcp__other__step_list", "", ""},
+		{step, "other.step_list", "", ""},
+		{step, "mcp__orrery__", "", ""},
+		{bare, "mcp__orrery__step_list", "", ""},
+		{bare, "orrery.step_list", "", ""},
+	} {
+		server, tool, ok := tc.opts.server(tc.name)
+		if ok != (tc.server != "") || server != tc.server || tool != tc.tool {
+			t.Errorf("%q on %v: server %q tool %q ok %t, want %q %q", tc.name, tc.opts.mcp, server, tool, ok,
+				tc.server, tc.tool)
+		}
+	}
 }
 
 // The peer answers the account read a native holder makes with a synthetic ChatGPT account the holder can stamp usage
