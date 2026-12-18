@@ -11,7 +11,8 @@
 //
 // The checkout may hold overlays orreryd applied before the exchange; each path differing from HEAD is measured as an
 // actual overlay. A fulfillment's delivery names the local Change and the others: the contribution of each other Change
-// in the same repository is measured as the checkout holds it, and the ordered delivery as a whole.
+// in the same repository is measured as the checkout holds it, and the ordered delivery as a whole. A later release the
+// local Change precedes is not in the checkout, so it is measured from Git alone and bound as config.
 //
 // The reporter answers only under the reviewed command environment, scripts/command-env, which it records among the
 // manifest's inputs.
@@ -130,6 +131,7 @@ func (c claim) valid() error {
 type deliveryMember struct {
 	Change     string `json:"change"`
 	Repository string `json:"repository"`
+	TargetRef  string `json:"targetRef"`
 	Base       string `json:"base"`
 	Candidate  string `json:"candidate"`
 }
@@ -625,18 +627,22 @@ func runtimeInputs(ctx context.Context, req *request, m *manifest) error {
 }
 
 // deliverySources measures a fulfillment's delivery. The local Change must be the one whose candidate this is, every
-// other Change in the same repository contributes a source measured as the checkout holds it, and a Change in another
-// repository contributes nothing to this checkout. A Change name shares the source namespace with checkout paths and
-// is never read as one. The ordered delivery itself is a config input.
+// other Change in the same repository contributes a source measured as the checkout holds it, or is bound in config
+// when it is a later release the local Change precedes, and a Change in another repository contributes nothing to this
+// checkout. A Change name shares the source namespace with checkout paths and is never read as one. The ordered
+// delivery itself is a config input.
 func deliverySources(ctx context.Context, req *request, m *manifest) error {
 	if len(req.delivery) == 0 {
 		return nil
+	}
+	at := slices.IndexFunc(req.delivery, func(d deliveryMember) bool { return d.Change == req.LocalChange })
+	if at < 0 {
+		return fmt.Errorf("the delivery has no local Change %q", req.LocalChange)
 	}
 	seen := map[string]bool{}
 	for _, in := range m.Sources {
 		seen[in.Name] = true
 	}
-	local := false
 	for i, d := range req.delivery {
 		if d.Change == "" || seen[d.Change] {
 			return fmt.Errorf("delivery member %d: Change %q is empty or repeats a source or another Change",
@@ -644,21 +650,21 @@ func deliverySources(ctx context.Context, req *request, m *manifest) error {
 		}
 		seen[d.Change] = true
 		switch {
-		case d.Change == req.LocalChange:
+		case i == at:
 			if d.Repository != req.Pin.Repository || d.Candidate != req.Candidate {
 				return fmt.Errorf("local Change %s is not this repository's candidate %s", d.Change, req.Candidate)
 			}
-			local = true
 		case d.Repository == req.Pin.Repository:
-			in, err := contribution(ctx, req, i, d)
+			in, later, err := contribution(ctx, req, i, d, req.delivery[at])
 			if err != nil {
 				return fmt.Errorf("delivery member %s: %w", d.Change, err)
 			}
-			m.Sources = append(m.Sources, in)
+			if later {
+				m.Config = append(m.Config, in)
+			} else {
+				m.Sources = append(m.Sources, in)
+			}
 		}
-	}
-	if !local {
-		return fmt.Errorf("the delivery has no local Change %q", req.LocalChange)
 	}
 	data, err := json.Marshal(req.Delivery)
 	if err != nil {
@@ -700,60 +706,132 @@ func treeOf(ctx context.Context, repo, rev string) (map[string]treeEntry, error)
 	return files, nil
 }
 
+// delta returns each file of to that differs from from, with the zero entry for a file to lacks.
+func delta(from, to map[string]treeEntry) map[string]treeEntry {
+	changed := map[string]treeEntry{}
+	for name, file := range to {
+		if from[name] != file {
+			changed[name] = file
+		}
+	}
+	for name := range from {
+		if _, kept := to[name]; !kept {
+			changed[name] = treeEntry{}
+		}
+	}
+	return changed
+}
+
+// descends reports whether Git shows commit later strictly descends from commit earlier in repo. Both are full commit
+// ids; any Git failure other than a plain "not an ancestor" is an error.
+func descends(ctx context.Context, repo, earlier, later string) (bool, error) {
+	if earlier == later {
+		return false, nil
+	}
+	_, err := run(ctx, repo, "git", "--no-replace-objects", "merge-base", "--is-ancestor", earlier, later)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // contribution measures what Change d, delivery member i, changed from its base: each such path with its Git mode and
-// the SHA-256 of its bytes, one line each in path order, which this checkout and its candidate must both hold.
-func contribution(ctx context.Context, req *request, i int, d deliveryMember) (*input, error) {
+// the SHA-256 of its bytes, one line each in path order, which this checkout and its candidate must both hold. When d
+// shares the local target and Git shows d's candidate strictly descends from
+// this candidate, d is a later release the checkout cannot hold: it must change something from both its base and this
+// candidate, it is measured from Git alone, and contribution reports it as later, to be bound and never credited.
+func contribution(
+	ctx context.Context,
+	req *request,
+	i int,
+	d deliveryMember,
+	release deliveryMember,
+) (in *input, later bool, err error) {
 	if !filepath.IsAbs(d.Repository) || filepath.Clean(d.Repository) != d.Repository {
-		return nil, fmt.Errorf("repository %q is not a clean absolute path", d.Repository)
+		return nil, false, fmt.Errorf("repository %q is not a clean absolute path", d.Repository)
 	}
 	files, err := treeOf(ctx, d.Repository, d.Candidate)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	base, err := treeOf(ctx, d.Repository, d.Base)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	receiving, err := treeOf(ctx, d.Repository, req.Candidate)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	for name, old := range base {
-		if _, kept := files[name]; !kept {
-			files[name] = treeEntry{}
-		} else if files[name] == old {
-			delete(files, name)
+	// Plan order does not establish ancestry.
+	if later, err = descends(ctx, d.Repository, req.Candidate, d.Candidate); err != nil {
+		return nil, false, err
+	}
+	changes := delta(base, files)
+	if len(changes) == 0 {
+		return nil, false, errors.New("it changes nothing from its base")
+	}
+	if later {
+		if d.TargetRef == "" || d.TargetRef != release.TargetRef {
+			return nil, false, fmt.Errorf("it targets %q, not %q, which release %s targets", d.TargetRef,
+				release.TargetRef, release.Change)
+		}
+		onward := delta(receiving, files)
+		if len(onward) == 0 {
+			return nil, false, fmt.Errorf("it changes nothing from release %s", release.Change)
+		}
+		for _, name := range slices.Sorted(maps.Keys(onward)) {
+			if err = supported(name, onward[name].mode); err != nil {
+				return nil, false, err
+			}
 		}
 	}
-	if len(files) == 0 {
-		return nil, errors.New("it changes nothing from its base")
-	}
 	sum := sha256.New()
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		file := files[name]
-		if file != receiving[name] {
-			return nil, fmt.Errorf("candidate %s does not hold its %s", req.Candidate, name)
+	for _, name := range slices.Sorted(maps.Keys(changes)) {
+		file := changes[name]
+		if !later && file != receiving[name] {
+			return nil, false, fmt.Errorf("candidate %s does not hold its %s", req.Candidate, name)
 		}
 		var data []byte
 		if file.object != "" {
 			data, err = run(ctx, d.Repository, "git", "--no-replace-objects", "cat-file", "blob", file.object)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 		}
-		if err = held(req.Root, name, file.mode, data); err != nil {
-			return nil, err
+		if later {
+			err = supported(name, file.mode)
+		} else {
+			err = held(req.Root, name, file.mode, data)
+		}
+		if err != nil {
+			return nil, false, err
 		}
 		fmt.Fprintf(sum, "%q %s %s\n", name, file.mode, hash(data))
 	}
-	in := record(d.Change, d.Candidate, fmt.Sprintf("delivery[%d] %s Git blobs and checkout bytes", i, d.Repository))
+	measure := "Git blobs and checkout bytes"
+	if later {
+		measure = "Git blobs of a later release descending from " + req.Candidate
+	}
+	in = record(d.Change, d.Candidate, fmt.Sprintf("delivery[%d] %s %s", i, d.Repository, measure))
 	in.Sha256 = fmt.Sprintf("%x", sum.Sum(nil))
-	return in, nil
+	return in, later, nil
+}
+
+// supported refuses a contribution entry that is neither a deletion, with an empty mode, nor a regular file.
+func supported(name, mode string) error {
+	if mode != "" && mode != "100644" && mode != "100755" {
+		return fmt.Errorf("contribution %s has Git mode %s, which is not a regular file", name, mode)
+	}
+	return nil
 }
 
 // held checks that the checkout at root holds name as a contribution left it: absent for an empty mode, and otherwise
 // a regular file with data and an executable bit exactly when the mode is 100755.
 func held(root, name, mode string, data []byte) error {
+	if err := supported(name, mode); err != nil {
+		return err
+	}
 	path := filepath.Join(root, filepath.FromSlash(name))
 	info, err := os.Lstat(path)
 	if mode == "" {
@@ -761,9 +839,6 @@ func held(root, name, mode string, data []byte) error {
 			return nil
 		}
 		return fmt.Errorf("the checkout holds %s, which the contribution deletes", name)
-	}
-	if mode != "100644" && mode != "100755" {
-		return fmt.Errorf("contribution %s has Git mode %s, which is not a regular file", name, mode)
 	}
 	if err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("the checkout does not hold contribution %s as a regular file: %v", name, err)
@@ -877,7 +952,13 @@ type capture struct {
 
 // claim runs accepted claim i's capture in the recipe's package, saving the claim and what the capture did to m, and
 // returns the claim's state, its reason and the capture's exit. A capture that is not a trusted go test does not run.
-func (b *batch) claim(ctx context.Context, req *request, m *member, i int, measured map[string]capture) (int32, string, *int32, error) {
+func (b *batch) claim(
+	ctx context.Context,
+	req *request,
+	m *member,
+	i int,
+	measured map[string]capture,
+) (int32, string, *int32, error) {
 	c := req.claims[i]
 	if err := b.save(m, "claim", "application/json", req.Claims[i]); err != nil {
 		return 0, "", nil, err
