@@ -17,10 +17,14 @@ import (
 func (rt *runtime) instrument(rec journeys.Recorder, play script) script {
 	return func(ctx context.Context, t *turn) (string, error) {
 		role := "director"
-		// The native protocol carries no --agent. In these worlds only the
-		// named step uses Codex. Check its session against step_start separately.
-		if t.Harness == "codex" && rt.nativeStepRole != "" {
-			role = rt.nativeStepRole
+		// The executable starts before the thread declares its model. A world with
+		// several native participants can identify the role only at the first prompt.
+		if t.Harness == "codex" {
+			if rt.nativeByModel != nil {
+				role = rt.nativeByModel[t.Model]
+			} else if rt.nativeStepRole != "" {
+				role = rt.nativeStepRole
+			}
 		}
 		if i := slices.Index(t.Args, "--agent"); i >= 0 && i+1 < len(t.Args) {
 			role = t.Args[i+1]

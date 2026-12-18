@@ -314,16 +314,22 @@ func (t *turn) evidenceVerdict() (string, error) {
 }
 
 func verifyTurn(ctx context.Context, t *turn) (json.RawMessage, error) {
+	return verifyPrompt(ctx, t.call, t.Prompt)
+}
+
+func verifyPrompt(
+	ctx context.Context, call func([]byte, ...string) ([]byte, error), prompt string,
+) (json.RawMessage, error) {
 	switch {
-	case strings.Contains(t.Prompt, "\nEvidence [{"):
-		return selection.Decide(ctx, t.call, t.Prompt)
-	case strings.Contains(t.Prompt, "Choose the least costly"),
-		strings.Contains(t.Prompt, "Compare both exact manifests"):
-		return witness.Choose(ctx, t.call, t.Prompt)
-	case stageReview(t.Prompt):
-		return witness.Verify(ctx, t.call, t.Prompt)
-	case strings.Contains(t.Prompt, "\nEvidence {"):
-		return claimjudge.Judge(ctx, t.call, t.Prompt)
+	case strings.Contains(prompt, "\nEvidence [{"):
+		return selection.Decide(ctx, call, prompt)
+	case strings.Contains(prompt, "Choose the least costly"),
+		strings.Contains(prompt, "Compare both exact manifests"):
+		return witness.Choose(ctx, call, prompt)
+	case stageReview(prompt):
+		return witness.Verify(ctx, call, prompt)
+	case strings.Contains(prompt, "\nEvidence {"):
+		return claimjudge.Judge(ctx, call, prompt)
 	default:
 		return nil, errors.New("unknown verification request")
 	}

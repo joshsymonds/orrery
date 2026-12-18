@@ -90,8 +90,12 @@ func nativeRolesTrace(t *testing.T) []journeys.Event {
 	orrery := []string{"orrery"}
 	resolution := nativeResolution{Roles: []nativeRole{
 		{
-			Name: workflow.Writer, Harness: "claude", Model: "chatgpt/fixture-implementer", WriterGuide: nativeTraceGuide,
-			RoutedHarness: "codex", RoutedModel: "gpt-fixture-implementer",
+			Name:          workflow.Writer,
+			Harness:       "claude",
+			Model:         "chatgpt/fixture-implementer",
+			WriterGuide:   nativeTraceGuide,
+			RoutedHarness: "codex",
+			RoutedModel:   "gpt-fixture-implementer",
 		},
 		{
 			Name: "verifier", Harness: "claude", Model: "chatgpt/fixture-verifier",
@@ -109,7 +113,15 @@ func nativeRolesTrace(t *testing.T) []journeys.Event {
 		After:  nativeTree{Head: nativeTraceCommit},
 		Commands: []legacyCommand{
 			{Argv: []string{"git", "add", "--", workflow.GreetingFile, workflow.TestFile}},
-			{Argv: []string{"git", "commit", "--quiet", "--message", "Rewrite " + workflow.GreetingFile + " for the task"}},
+			{
+				Argv: []string{
+					"git",
+					"commit",
+					"--quiet",
+					"--message",
+					"Rewrite " + workflow.GreetingFile + " for the task",
+				},
+			},
 		},
 		Return: routeJSON(t, map[string]string{
 			"status": "done", "summary": "Committed the greeting.", "commit": nativeTraceCommit,
@@ -147,7 +159,9 @@ func nativeRolesTrace(t *testing.T) []journeys.Event {
 	return append(events,
 		journeys.Event{Source: "observer", Kind: journeys.Command, Name: nativeRolesCommitEvent, Phase: "end",
 			Data: routeJSON(t, nativeCommit{
-				Commit: nativeTraceCommit, Parent: nativeTraceBase, Files: []string{workflow.GreetingFile, workflow.TestFile},
+				Commit: nativeTraceCommit,
+				Parent: nativeTraceBase,
+				Files:  []string{workflow.GreetingFile, workflow.TestFile},
 			})},
 		journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: nativeRolesStepsEvent, Phase: "end",
 			Data: routeJSON(t, []nativeStep{
@@ -194,7 +208,9 @@ func TestNativeRolesVerdictRejectsDepartures(t *testing.T) {
 	}
 	task := func(f func(*nativeTask)) routeEdit { return editEvents(nativeRolesTaskEvent, f) }
 	commit := func(f func(*nativeCommit)) routeEdit { return editEvents(nativeRolesCommitEvent, f) }
-	ret := func(raw string) func(*nativeRoleTurn) { return func(x *nativeRoleTurn) { x.Return = json.RawMessage(raw) } }
+	ret := func(raw string) func(*nativeRoleTurn) {
+		return func(x *nativeRoleTurn) { x.Return = json.RawMessage(raw) }
+	}
 	checks := nativeTraceChecks()
 	roles, stored, launch, startup, policy, committed, unchanged, returned :=
 		checks[0], checks[1], checks[2], checks[3], checks[4], checks[5], checks[6], checks[7]

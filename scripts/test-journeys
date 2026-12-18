@@ -77,7 +77,7 @@ case $ORRERY_JOURNEY_PROOF in
     ;;
   routing)
     go test -count=1 ./internal/journeys/accounting ./internal/journeys/peer
-    focused 'TestLegacy TestResume TestRoute TestObserveParticipant TestPolicyChecks' ./internal/journeys/suite
+    focused 'TestLegacy TestNativeRoles TestResume TestRoute TestObserveParticipant TestPolicyChecks' ./internal/journeys/suite
     ;;
   recovery)
     go test -count=1 ./internal/journeys/gitgate ./internal/journeys/restart

@@ -73,6 +73,8 @@ var (
 	// legacyAssertion matches one numbered assertion of an agent gate's prompt.
 	legacyAssertion = regexp.MustCompile(
 		`^\d+\. (` + regexp.QuoteMeta(gates.KindMust) + `|` + regexp.QuoteMeta(gates.KindMustNot) + `): `)
+	// legacyHookCommand matches each command="..." of a hooks TOML value, capturing the quoted basic string.
+	legacyHookCommand = regexp.MustCompile(`(?:^|[{,\s])command\s*=\s*("(?:[^"\\]|\\.)*")`)
 )
 
 // legacyTurn is the reviewer's turn as its executable received and answered it. Startup is read from the process's
@@ -86,11 +88,11 @@ type legacyTurn struct {
 }
 
 // legacyStartup is the policy the Codex process was launched with: its sandbox_mode, approval_policy and
-// model_reasoning_effort settings, whether features.shell_tool=false was set and whether the orrery MCP server is
-// required.
+// model_reasoning_effort settings, whether features.shell_tool=false was set, whether the orrery MCP server is
+// required, whether features.hooks=true was set and whether its hooks.PostToolUse runs the language hook.
 type legacyStartup struct {
-	Sandbox, Approval, Effort string
-	ShellOff, MCP             bool
+	Sandbox, Approval, Effort          string
+	ShellOff, MCP, Hooks, LanguageHook bool
 }
 
 // legacyCommand is the command the reviewer ran in its own worktree and what it returned.
@@ -275,9 +277,24 @@ func legacyStartupOf(args []string) legacyStartup {
 			s.ShellOff = text == "false"
 		case "mcp_servers.orrery.required":
 			s.MCP = text == "true"
+		case "features.hooks":
+			s.Hooks = text == "true"
+		case "hooks.PostToolUse":
+			s.LanguageHook = legacyLanguageHook(value)
 		}
 	}
 	return s
+}
+
+// legacyLanguageHook reports whether a hooks.PostToolUse TOML value holds a hook whose command runs language-hook.
+func legacyLanguageHook(value string) bool {
+	for _, m := range legacyHookCommand.FindAllStringSubmatch(value, -1) {
+		command, err := strconv.Unquote(m[1])
+		if err == nil && slices.Contains(strings.Fields(command), "language-hook") {
+			return true
+		}
+	}
+	return false
 }
 
 // ReviewSteps returns the IDs of the ended integration reviewer steps, as the registered owner device reads the epic

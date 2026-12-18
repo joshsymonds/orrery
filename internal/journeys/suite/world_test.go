@@ -139,6 +139,7 @@ func world(name, revision, mode string) error {
 
 type runtime struct {
 	nativeStepRole string
+	nativeByModel  map[string]string
 	*fixture.World
 	client *device.Client
 	actors *actors
