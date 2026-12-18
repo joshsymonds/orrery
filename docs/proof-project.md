@@ -441,10 +441,21 @@ Change names must be unique and disjoint from candidate source paths.
 Only the local checkout supplies the reviewed candidate and test overlay.
 
 For a peer in the same repository, the reporter compares its base and
-release trees. Every changed entry must survive in the receiving commit
+release trees. To count as a source, every changed entry must survive in the receiving commit
 and in the checkout used by the command, including executable bits and
 deletions. An empty delta, a reverted change or an overlay that substitutes
 peer bytes cannot establish composition.
+
+An earlier checkout may lack edits made in a later release on the same
+target. The [reporter](../scripts/proofproject/manifest.go) checks strict
+Git ancestry between the two full commit IDs and requires a nonempty
+supported change from both the peer's base and the receiving commit. In
+this case the ordered delivery still binds the later revision, but the
+earlier measurement gets no source credit for it. It can support its own
+obligation locally. The later checkout must still show the combined
+result with the earlier contribution present. Every retained policy
+applies at its own release. A missing interaction still blocks fulfillment
+wherever the agreement requires one.
 
 For accepted command claims across repositories, use the zero-based vector
 position to read a private snapshot. For example, a shell command can run
