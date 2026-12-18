@@ -968,30 +968,36 @@ func reuseAllowed(
 		strings.TrimSpace(choice.Coverage.Basis) != ""
 }
 
+func priorConsumer(prior proof.RecordedObservation, receiver *v1.ProofRecord_Consumer) *v1.ProofRecord_Consumer {
+	attempt, obs := prior.Attempt.GetAttempt(), prior.Observation.GetObservation()
+	if obs.GetIntegrity() != proofIntact || obs.AttemptId != attempt.GetAttemptId() {
+		return nil
+	}
+	for _, c := range attempt.GetConsumers() {
+		if c.GetObligation() == receiver.Obligation && c.GetExpectation() == receiver.Expectation {
+			return c
+		}
+	}
+	return nil
+}
+
 func (driver *runDriver) priorReview(
 	ctx context.Context,
 	member StageMember,
 	prior proof.RecordedObservation,
 	out *StageOutcome,
 ) (*proof.Record, error) {
-	attempt := prior.Attempt.GetAttempt()
-	if len(attempt.GetConsumers()) == 0 || prior.Observation.GetObservation().GetIntegrity() != proofIntact ||
-		prior.Observation.GetObservation().AttemptId != attempt.AttemptId || driver.host.Services.Application == nil {
-		return nil, proof.ErrInvalid
-	}
 	owner := proof.Ownership{
 		Receiver:    member.Set.Inputs.Receiver,
 		Request:     driver.execution(member.Set),
 		Obligation:  member.Obligation,
 		Expectation: member.Expectation,
 	}
-	idx := slices.IndexFunc(attempt.Consumers, func(c *v1.ProofRecord_Consumer) bool {
-		return c.GetObligation() == owner.Receiver.Obligation && c.GetExpectation() == owner.Receiver.Expectation
-	})
-	if idx < 0 {
+	source := priorConsumer(prior, owner.Receiver)
+	if source == nil || driver.host.Services.Application == nil {
 		return nil, proof.ErrInvalid
 	}
-	driver.work.Source.Inputs.Receiver = attempt.Consumers[idx]
+	driver.work.Source.Inputs.Receiver = source
 	req, err := driver.applicationRequest(owner, prior.Observation)
 	if err != nil {
 		return nil, err
@@ -1476,6 +1482,20 @@ func (d ProofStageDriver) populatePriors(
 		in.Binding.Scope.AfterRelease {
 		return nil
 	}
+	inputs := in.priorInputs(auth)
+	var waiting map[string]proof.CheckProducer
+	if subscribes(auth) && len(in.Binding.Checks) > 0 {
+		waiting = make(map[string]proof.CheckProducer)
+	}
+	priors, err := ledger.StagePriors(ctx, auth, inputs, rows, waiting)
+	if err != nil {
+		return fmt.Errorf("find prior observations: %w", err)
+	}
+	in.attachPriors(priors, waiting)
+	return nil
+}
+
+func (in StageInventory) priorInputs(auth proof.RunAuthority) map[string]proof.ResolvedInputs {
 	inputs := make(map[string]proof.ResolvedInputs)
 	for _, m := range in.Members {
 		ob := m.Obligation.GetObligation()
@@ -1490,16 +1510,7 @@ func (d ProofStageDriver) populatePriors(
 		}
 		inputs[c.Obligation] = m.Set.Inputs
 	}
-	var waiting map[string]proof.CheckProducer
-	if subscribes(auth) && len(in.Binding.Checks) > 0 {
-		waiting = make(map[string]proof.CheckProducer)
-	}
-	priors, err := ledger.StagePriors(ctx, auth, inputs, rows, waiting)
-	if err != nil {
-		return fmt.Errorf("find prior observations: %w", err)
-	}
-	in.attachPriors(priors, waiting)
-	return nil
+	return inputs
 }
 
 func (in StageInventory) attachPriors(

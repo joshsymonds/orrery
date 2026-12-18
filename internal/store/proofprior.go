@@ -26,28 +26,7 @@ func (s *Store) StagePriors(
 	waiting map[string]proof.CheckProducer,
 ) (map[string][]proof.RecordedObservation, error) {
 	key := auth.Access.Stage
-	var scope *proofScope
-	var candidates []proof.StageProgress
-	for _, row := range rows {
-		in, ok := inputs[row.Obligation]
-		if !ok || row.Key == key || row.Disposition != proof.Settled {
-			continue
-		}
-		eligible := row.Key.Activation == key.Activation
-		if key.Stage == fulfillmentStage {
-			eligible = row.Key.Stage == key.Stage && row.Key.Gate == key.Gate
-		}
-		if eligible {
-			scope = in.Receiver.Scope
-			candidates = append(candidates, row)
-		}
-	}
-	if key.Stage == "integrate" || key.Stage == "take_main" {
-		for _, in := range inputs {
-			scope = in.Receiver.Scope
-			break
-		}
-	}
+	scope, candidates := priorCandidates(key, inputs, rows)
 	if scope == nil {
 		return map[string][]proof.RecordedObservation{}, nil
 	}
@@ -73,6 +52,36 @@ func (s *Store) StagePriors(
 		},
 	)
 	return out, err
+}
+
+func priorCandidates(
+	key proof.StageKey,
+	inputs map[string]proof.ResolvedInputs,
+	rows []proof.StageProgress,
+) (*proofScope, []proof.StageProgress) {
+	var scope *proofScope
+	var candidates []proof.StageProgress
+	for _, row := range rows {
+		in, ok := inputs[row.Obligation]
+		if !ok || row.Key == key || row.Disposition != proof.Settled {
+			continue
+		}
+		eligible := row.Key.Activation == key.Activation
+		if key.Stage == fulfillmentStage {
+			eligible = row.Key.Stage == key.Stage && row.Key.Gate == key.Gate
+		}
+		if eligible {
+			scope = in.Receiver.Scope
+			candidates = append(candidates, row)
+		}
+	}
+	if key.Stage == "integrate" || key.Stage == "take_main" {
+		for _, in := range inputs {
+			scope = in.Receiver.Scope
+			break
+		}
+	}
+	return scope, candidates
 }
 
 func (g *proofGraph) priorCandidate(
