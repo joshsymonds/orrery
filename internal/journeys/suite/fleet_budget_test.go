@@ -89,7 +89,7 @@ func requireWardenWork(sc *journeys.Scenario) {
 				continue
 			}
 			switch {
-			case e.Kind == journeys.Process:
+			case e.Kind == journeys.Process && e.Name == "model":
 				got.processes++
 			case e.Kind == journeys.Prompt:
 				got.prompts++
