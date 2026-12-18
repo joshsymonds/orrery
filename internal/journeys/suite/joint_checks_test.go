@@ -207,15 +207,23 @@ func jointFulfilled(r *v1.DeliveryRecord) map[string]string {
 }
 
 // jointCredited holds when req is judged holds on runs that are each an applicable holding proof of req by its owner
-// or a contributor, at that Change's released revision, and at least one of them is its owner's.
+// or a contributor at its released revision. The earlier checkout can only
+// show its own result. The later owner must cite a measurement of both.
 func jointCredited(req *v1.DeliveryRequirement, released map[string]string) bool {
 	v := req.GetVerdict()
 	if v.GetRequirement() != req.GetId() || v.GetVerdict() != "holds" || len(v.GetRuns()) == 0 {
 		return false
 	}
+	want := "observation"
+	if req.GetOwner() == director.JointChangeID {
+		want = "interaction"
+	}
 	owner := false
 	for _, run := range v.GetRuns() {
 		proves := func(p *v1.DeliveryProof) bool {
+			if p.GetChange() == director.ChangeID && p.GetPhase() == "interaction" {
+				return false
+			}
 			return run != "" && p.GetRun() == run && p.GetRequirement() == req.GetId() && p.GetApplicable() &&
 				p.GetVerdict() == "holds" && p.GetVersion() == 1 && p.GetPlan() == 1 &&
 				(p.GetChange() == req.GetOwner() || slices.Contains(req.GetContributors(), p.GetChange())) &&
@@ -225,7 +233,7 @@ func jointCredited(req *v1.DeliveryRequirement, released map[string]string) bool
 			return false
 		}
 		owner = owner || slices.ContainsFunc(req.GetEvidence(), func(p *v1.DeliveryProof) bool {
-			return proves(p) && p.GetChange() == req.GetOwner()
+			return proves(p) && p.GetChange() == req.GetOwner() && p.GetPhase() == want
 		})
 	}
 	return owner

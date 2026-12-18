@@ -23,8 +23,12 @@ const (
 )
 
 func jointProof(run, change, requirement, revision string) *v1.DeliveryProof {
+	phase := "observation"
+	if change == director.JointChangeID {
+		phase = "interaction"
+	}
 	return &v1.DeliveryProof{
-		Run: run, Change: change, Requirement: requirement, Applicable: true,
+		Phase: phase, Run: run, Change: change, Requirement: requirement, Applicable: true,
 		Version: 1, Plan: 1, Verdict: "holds", Revision: revision,
 	}
 }
@@ -323,6 +327,12 @@ func TestJointVerdictRejectsEachFault(t *testing.T) {
 		{"a requirement unjudged", combined, read(func(r *v1.DeliveryRecord) { r.Requirements[1].Verdict = nil })},
 		{"a requirement fails", combined, read(func(r *v1.DeliveryRecord) {
 			r.Requirements[1].Verdict.Verdict = "fails"
+		})},
+		{"earlier checkout given credit for the later edit", combined, read(func(r *v1.DeliveryRecord) {
+			r.Requirements[0].Evidence[1].Phase = "interaction"
+		})},
+		{"no measurement of the combined result", combined, read(func(r *v1.DeliveryRecord) {
+			r.Requirements[1].Evidence[0].Phase = "observation"
 		})},
 		{"cited inapplicable proof", combined, read(func(r *v1.DeliveryRecord) {
 			r.Requirements[0].Evidence[1].Applicable = false
