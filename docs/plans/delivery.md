@@ -140,12 +140,22 @@ Each row uses `scripts/test-journeys prove NAME` directly on Vermissian. Repeate
 | `2fcdfe57f` | delivery, proof, routing, recovery | 24 delivery checks, nine routing cases, adoption after restart and live inspection. See [the role breakdown](../journeys.md#read-the-work-counts). |
 | `1faa92f23` | repair | Blocked proof, review finding, combined release and conflicting parallel work passed together in 68.97 seconds. The cases checked 14, 16, 14 and 15 assertions and recorded 105, 126, 184 and 206 model starts respectively. |
 | `b9676e8dc` | recovery | The blocked delivery now also requires an unavailable superseded receiver beside current evidence. All 15 assertions passed, alongside adoption and ordinary delivery. |
+| `4a1865892` | fleet | All eight cases passed with [Warden work assertions](../journeys.md#read-the-work-counts) and six cases reporting queue and recovery intervals. |
+| `9c84f7c93` | proof | All 24 checks passed in 24.62 seconds, including the verifier's actual read operations. |
+| `f8f390abc` | runtime | Both protocols, eight isolation checks and four sanitized startup failure controls passed. |
+| `3d11af1b6` | routing | Ten cases passed together. The additional pre-native writer and verifier delivery took 31.99 seconds, with ten checks, 94 model processes and 961,781 prompt bytes. |
 
 #### Integration and review
 
 At `1bfc8e663` the three smoke cases and the remaining selection produced 28 reports including isolation controls, with 258 assertions. The remaining selection took 91.51 seconds. The parallel repair alone took 79.32 seconds during that run. Its model count varies with integration work. Compared with the first run, the 206-start trace includes another integration decision, five more verifiers and six more step judgments. Both runs used three writers and one integrator. The events suggest that sibling readiness affected batching. They do not prove which candidate caused each decision.
 
 Fable reviewed the whole phase and separately reviewed runtime, gates, proof, routing, fleet and combined release behavior. The wrapper now leaves time for individual cases to report failures before the outer test timeout. Whether hosted CI allows the required namespaces remains to be verified after publication.
+
+The [combined release case](../../internal/journeys/suite/joint_test.go) now checks each contribution where it actually exists. An earlier checkout records the complete ordered delivery without taking credit for future files. A later checkout must still hold the earlier contribution. The production and private project reporters reject a sibling revision, empty change and unsupported file type. See [combined proof](../proof-project.md) for the attribution boundary. Interacting edits to the same file still require evidence that the earlier contribution is held. Identical release commits alone cannot tell which Change authored an edit.
+
+Fable's follow-up reviews found a read racing an asynchronous recovery turn and incomplete native schema coverage. Both owner reads now follow the conversation stream through a working turn, clearing replaced items on reset. The additional routing case verifies the stored task writer and step permissions, Codex hooks and schema, actual verifier reads, unchanged verifier checkouts and the writer's commit. Only the reviewer is stored inline. Writer and verifier roles are stored by name and resolved against the isolated historical configuration. In the first run the integration reviewer had no matching role in the new two-model fixture. The default step role now handles that reviewer and the first request identifies each multi-role process in the timeline.
+
+The changed gate against `d384dfd15` passed at `f8f390abc` in 395 seconds. The environment change selected every Go package. Under concurrent race tests the suite took 72.75 seconds, with 12.52 CPU seconds against a measured baseline of 7.4. The delivery itself took 66.58 seconds. Five of 147 packages exceeded twice their advisory baseline. Verify subsequent edits against that checkout and run the full repository gate with the remaining journeys on one final revision.
 
 ### Work order
 
