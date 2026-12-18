@@ -3,7 +3,16 @@
 How to build and test is in [CONTRIBUTING.md](CONTRIBUTING.md); the engine's behaviour is specified in
 [docs/contract.md](docs/contract.md). This file holds the principle every change to Orrery is judged against.
 Writers can use `just preflight [BASE]` before submitting edits to catch formatting, lint and architecture issues
-together. Pass the task start commit as BASE when available. The normal verification gates still apply.
+together. Pass the task start commit as BASE when available. Keep mandatory checks intact.
+
+## Verification at release
+
+Owner (2026-12-17) “We don't need to replay all tests or do a full gate when there's a release. […] We should only test deltas that we believe might have shifted.”
+
+Start with what changed since the last applicable proof, including inputs outside the tree and interactions introduced
+by a merge. Name the behavior at risk and run the smallest check that can expose a regression. Carry forward evidence
+whose inputs and assertions still hold. A release alone calls for no suite replay. Explain any broader run by the gap
+it closes. Check the actual release postconditions after shipping.
 
 The owner's three directives, in his words (2026-12-11): "1. Intelligence over deterministic decision making, with my
 priorities explicitly provided. 2. Creating epics in parallel with interfaces and structures first, and then everything

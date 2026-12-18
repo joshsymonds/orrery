@@ -90,25 +90,21 @@ func TestIntegratorRoleMergesCleanOrConflicting(t *testing.T) {
 	}
 }
 
-// TestIntegratorRoleRunsTheDoneGatesUnlessASkipIsShown asserts that the role text has the integrator run every Done gate
-// on the merged tree by default, skip one only with a reason grounded in what the two sides changed since the merge
-// base, never skip a gate declared always, stop on a gate that does not resolve, and run narrower checks of its own only
-// beside the gates; read the evidence commands as references; run heavy commands where the repository's own
-// instructions say they run without naming any one project's command; list every command it ran and its choice of each
-// Done gate; and return done only when all of them passed or failed for a cause it showed the merge did not bring. The
-// narrow-checks-as-a-default text it replaces is gone, and the places it names where the sides meet name no one
-// repository's clients.
+// TestIntegratorRoleRunsTheDoneGatesUnlessASkipIsShown checks that release verification follows
+// changed behavior, accounts for every gate and preserves mandatory checks.
 func TestIntegratorRoleRunsTheDoneGatesUnlessASkipIsShown(t *testing.T) {
 	t.Parallel()
 	if !strings.Contains(IntegratorSchema, "covering gate") {
 		t.Error("gate reasons must allow a covering gate on the merged tree")
 	}
 	for _, want := range []string{
-		"by default you run every one of them on the merged tree",
+		"Account for every Done gate, including skips.",
+		"We should only test deltas that we believe might have shifted.",
+		"Reuse prior results where their inputs and assertions still hold.",
 		"Choose the least costly set of gates",
 		"Name the covering gate",
 		"Matching test names alone",
-		"Run both when coverage is uncertain",
+		"Run both only when each addresses a plausible gap",
 		"Read the epic's whole change since the merge base and origin's change since it",
 		"`git diff <merge base> HEAD` and `git diff <merge base> MERGE_HEAD` show each side's change",
 		"The merge needs checking where the two sides meet",
@@ -118,7 +114,7 @@ func TestIntegratorRoleRunsTheDoneGatesUnlessASkipIsShown(t *testing.T) {
 		"such as a gate that checks only one client or module when neither side changed it or anything it is built " +
 			"from.",
 		"A skip needs a reason grounded in what the two sides changed",
-		"When you cannot show that a skip is safe, run the gate",
+		"Resolve uncertainty with the smallest check that covers the risk",
 		"A gate declared always is never skipped.",
 		"A gate that does not resolve has no command to run and cannot be skipped, so the merged tree cannot pass it: " +
 			"stop and return blocked, with evidence that names it.",
@@ -147,6 +143,7 @@ func TestIntegratorRoleRunsTheDoneGatesUnlessASkipIsShown(t *testing.T) {
 		}
 	}
 	for _, gone := range []string{
+		"by default you run every one of them on the merged tree",
 		"Verification references",
 		"not as a list to run",
 		"choose the narrowest command that shows the merge holds there",

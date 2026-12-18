@@ -107,10 +107,12 @@ func TestVerifyStartsUnderTheVerifyRoleAtTheCandidate(t *testing.T) {
 	for _, want := range []string{
 		"\n## Commit\nCommit: " + run.Revision + ", the candidate of " + integrateBatch +
 			"\nIts change runs from: " + batch.Base + "\n",
+		"We should only test deltas that we believe might have shifted.",
+		"Reuse prior results where their inputs and assertions still hold.",
 		"Choose the least costly set of gates",
 		"Name the covering gate",
 		"Matching test names alone",
-		"Run both when coverage is uncertain",
+		"Run both only when each addresses a plausible gap",
 		"\n## Diff stat\n b.go",
 		"\n## Changed paths\nA\tb.go\nA\tinternal/a/x.go\n",
 		"\n## Conflict resolutions\nNone.\n",

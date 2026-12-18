@@ -203,8 +203,10 @@ func TestProofJudgment(t *testing.T) {
 			checkChangeGuide(
 				t,
 				prompt,
+				"We should only test deltas that we believe might have shifted.",
+				"Reuse prior results where their inputs and assertions still hold.",
 				"least costly set of gates",
-				"Run both when coverage is uncertain",
+				"Run both only when each addresses a plausible gap",
 				"A skip records no pass",
 				c.Scope.Base,
 				c.Scope.Candidate,
