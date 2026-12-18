@@ -132,6 +132,15 @@ func TestProofCoverage(t *testing.T) {
 	}
 }
 
+// Preserve the historical inventory while asserting the extra direct
+// readers selected by the current project.
+func (e coverageEdit) selectedPackages() string {
+	if e.name == "project" {
+		return "./cmd/orrery-deploy ./internal/reviewers"
+	}
+	return e.packages
+}
+
 const replayWhole = "whole-lint whole-race whole-sockets whole-budget coverage-profile coverage-floor"
 const replaySelected = "selected-lint selected-race selected-sockets selected-budget"
 const replayAndroidMembers = "assembleDebug lintDebug android-jvm-test"
@@ -198,7 +207,7 @@ func (c replayCatalog) expected(t *testing.T, e coverageEdit, phase, only string
 			}
 			want = append(want, "postgres-test")
 		}
-		if e.packages != "" {
+		if e.selectedPackages() != "" {
 			want = append(want, strings.Fields(replaySelected)...)
 		}
 	}
@@ -381,7 +390,7 @@ func (c replayCatalog) compare(t *testing.T, r coverageRepo, e coverageEdit, pha
 			ids = append(ids, item.Member)
 			switch recipe.ID {
 			case "go-selected":
-				checkCoverageMembers(t, item.Member, item.Packages, e.packages)
+				checkCoverageMembers(t, item.Member, item.Packages, e.selectedPackages())
 			case "go-scans":
 				scans = append(scans, item.Packages...)
 			}
@@ -663,7 +672,10 @@ func inspectRace(t *testing.T, root, raw, id string, items []replayItem) {
 		}
 	}
 	checkCoverageMembers(t, id, got, strings.Join(want, " "))
-	for pkg, tests := range map[string]string{"internal/integration": "TestCLI TestDaemon", "internal/user": "TestHolderCLI", "internal/tmuxconf": "TestCLI", "internal/base": "TestValue"} {
+	for pkg, tests := range map[string]string{
+		"cmd/orrery-deploy":    "TestDeploymentReader",
+		"internal/reviewers":   "TestReviewerReader",
+		"internal/integration": "TestCLI TestDaemon", "internal/user": "TestHolderCLI", "internal/tmuxconf": "TestCLI", "internal/base": "TestValue"} {
 		if slices.Contains(want, replayModule+"/"+pkg) {
 			for test := range strings.FieldsSeq(tests) {
 				if !slices.Contains(named, replayModule+"/"+pkg+"/"+test) {

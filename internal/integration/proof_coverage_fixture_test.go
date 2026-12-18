@@ -117,6 +117,8 @@ func addCoverageReaders(files map[string]string) {
 		{"internal/user", "TestHolderCLI", "../../cmd/orrery/main.go"},
 		{"internal/holder", "TestAnyHolder", "../enginehost/testdata/item"},
 		{"internal/engine/session", "TestAnySession", "../capture/testdata/item"},
+		{"cmd/orrery-deploy", "TestDeploymentReader", "../../.orrery/project.toml"},
+		{"internal/reviewers", "TestReviewerReader", "../../.orrery/project.toml"},
 		{"internal/enginehost", "TestOrreryReleaseStepsProjectFileAccepted", "../../.orrery/project.toml"},
 		{"internal/enginehost", "TestProjectMigrations_RepoDeclaresTheStoreMigrations", "../../.orrery/project.toml"},
 		{"internal/enginehost", "TestProjectRunner_RepoProjectFileParses", "../../.orrery/project.toml"},
@@ -131,7 +133,7 @@ func addCoverageReaders(files map[string]string) {
 		{"cmd/orreryd", "TestMetricsExample", "../../observability/rules.yml"},
 	} {
 		pkg := filepath.Base(reader.pkg)
-		if reader.pkg == "cmd/orreryd" {
+		if reader.pkg == "cmd/orreryd" || reader.pkg == "cmd/orrery-deploy" {
 			pkg = "main"
 		}
 		files[reader.pkg+"/"+reader.name+"_test.go"] = fmt.Sprintf(`package %s
