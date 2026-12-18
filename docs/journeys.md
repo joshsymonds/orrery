@@ -55,3 +55,19 @@ The ordinary Go [test entrypoint](../internal/journeys/suite/suite_test.go) sele
 2. Define a [scenario](../internal/journeys) with a unique name, groups, mandatory checks, setup, actor, verdict and cleanup. Reuse the runner and scripted peers. Keep delivery progress entirely behind production APIs. Synchronize on events and verify the preconditions of each interruption.
 3. Register the case in [selectCases](../internal/journeys/suite/parent_test.go) and select its audience. Add focused controls to [the proof entrypoint](../scripts/test-journeys). Check the exact selected list. Keep extra work visible without imposing test counts as runtime limits.
 4. Record safe event names, causal IDs and outcomes. Private event data stays inside the world. Never copy prompts, credentials, environment values or raw errors into report fields. Run the case alone and with its group, then check the affected gate selection.
+
+## Which proof regression did a delivery catch?
+
+Run `scripts/test-journeys prove proof` for the delivery and the negative controls. The version numbers below identify the behavior being protected. The cases run on the current checkout.
+
+| Version | Observable failure and check |
+| --- | --- |
+| v0.86.407 | A green package can omit the required test. [The absent-name control](../internal/journeys/project/project_test.go) removes TestGreeting and requires a failing verdict. |
+| v0.86.420 | A sized grant can be mistaken for a Warden reservation. [Gate facts](../internal/journeys/suite/gatefacts_test.go) compare requested resources, actual admission, holder arguments and Warden starts. |
+| v0.86.424 | The [live verifier](../internal/journeys/suite/inspection_test.go) needs its own scoped proof reads while other work can proceed. |
+| v0.86.429 | [Witness controls](../internal/journeys/witness/verify_test.go) refuse the wrong session, stage or snapshot and missing proof. |
+| v0.86.431 | The named check and project proof must launch with the pinned project's 437-second limit. The [proposal](../internal/journeys/director) names the gate without supplying a second definition. |
+| v0.86.434 | The [owner transcript](../internal/journeys/suite/delivery_conversation_test.go) and [participant checks](../internal/journeys/suite/actorpolicy_test.go) catch a verdict delivered to the Director or a misrouted step. |
+| v0.86.435 | [The reporter](../internal/journeys/project/project_test.go) refuses discovery and execution without the reviewed command environment. The delivery measures both at launch. [TestProofRecipeBridge](../internal/enginehost/proofrecipe_test.go) gives the candidate a different environment and requires the reviewed one for both commands. |
+
+To reproduce the limit fault in a disposable worktree, change only `limit = 437` to `limit = 436` in [the fixture](../internal/journeys/project/project.go). Run `go test -count=1 -v -run '^TestJourneys$' ./internal/journeys/suite` with the default smoke selection. The delivery must fail even though both conversation and runtime can still pass. Restore the fixture before running again.
