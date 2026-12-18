@@ -1,4 +1,30 @@
-# Reproducing the reduced proof workload
+# Delivery and proof replay
+
+## Delivery rehearsal
+
+Run [Phase 0](plans/delivery.md#phase-0--make-the-expected-work-executable) from the repository root in the development environment.
+
+```sh
+orrery command run --limit 600 -- just delivery-rehearsal
+```
+
+The recipe selects named tests and fails if any selected top-level test is missing or skipped. Its fixtures use private repositories, scripted model answers and disposable stores. The controller runs against PostgreSQL. TestProofTrace verifies restart with the same provisioned schema and the same live judge. TestProofSchemaUpgrade checks the SQLite migration separately. No paid inference, push to a project remote or deployment is needed.
+
+| Scenario | Expected work and result |
+|---|---|
+| Agreement and planning | Reject a missing Plan or partial activation. Route an explicit question to the owner and the answer to the Director. Recover one task with its writer, rationale and three proofs. |
+| Writer and integration | A restart during implementation leaves one writer, one brief and one passing gate. Returning the same proved commit after an early gate adds zero launches. A live integration gate survives restart with one execution. |
+| [Two proof obligations](../cmd/orreryd/proof_work_test.go) | One selection, two applicability judgments and two reviews start **five verifier steps**. One executor launch and one observation serve two distinct verdicts. A settled binding adds no calls. Interrupt observation once and resume. Expect one extra recovery step and one extra observation attempt on the same launch. |
+| Completion judge | A validated return with its own check uses zero generic completion calls. A clean judged return uses one. One correction uses two and sends one continuation. |
+| [Member Warden](../internal/enginehost/member_batch_test.go) and fleet wakes | 45 offers, then a partial answer covering six, take two steps. The remaining 39 decisions must match the original tokens. Separately, two wakes during a running fleet ruling share a single follow-up. |
+| [Process replay](../internal/integration/proof_execution_test.go) | Under withdrawal, restart, input drift, loss, hold and partial recovery, expect eight physical starts, eight distinct grants and results, seven observations and six verdicts. Count seven applicability requests, eight review requests and one recovery. One review is interrupted and one withdrawn. Two receivers can disagree about one observation. Only the missing member runs again after a partial report. |
+| Review | A clean review adds zero correction planner turns. An interrupted Change reviewer has two attempts. A release review starts once before publication in the reviewed fixture. A refusal with findings goes back to planning. |
+| [Typed release](../internal/interpret/proofrelease_test.go) | Five stand-in effects without a reviewer start zero agent steps. The current service receives five requests for suite proof and one for the fresh published result. It inspects progress eleven times, including five launch checks. A further pass repeats nothing. A separate daemon case uses one writing release step and a judge. |
+| [Fulfillment](../cmd/orreryd/prooffulfillment_test.go) | Zero launches before both participants ship. Two launches on the first pair, zero extra on duplicate wake or restart, two more for the corrected delivery and two more when measured inputs change. Another case requires both retained and newly measured evidence. |
+
+These are independent scenarios. The verifier test counts starts at the step interface. The process replay counts requests to a scripted responder before a reply can be lost. A release proof request may use existing evidence. It does not establish that a command ran. None of these counts measures provider requests, token charges or cache hits. Keep the command journal and per-consumer verdicts independent so one cannot conceal a duplicate in the other. See [execution replay](proof-runs.md#execution-replay) for the barriers.
+
+## Reproducing the reduced proof workload
 
 From a checkout with the local Git history and the development environment, run
 

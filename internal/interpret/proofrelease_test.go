@@ -17,6 +17,8 @@ import (
 type releaseLedger struct {
 	proof.UnavailableStages
 	requests                    []ReleaseRequest
+	drives                      []string
+	inspections                 int
 	rows                        []proof.StageProgress
 	input, missing, declaration string
 	after                       v1.ProofRecord_Outcome
@@ -149,6 +151,7 @@ func (l *releaseLedger) ProveRelease(
 	key proof.StageKey,
 	ids []string,
 ) error {
+	l.drives = append(l.drives, key.Gate)
 	if key.Gate == "published" && (!auth.Fresh || auth.FreshnessID != key.Key()) {
 		return proof.ErrStale
 	}
@@ -184,6 +187,7 @@ func (l *releaseLedger) InspectDelivery(
 	proof.RunAuthority,
 	proof.Activation,
 ) ([]proof.StageProgress, error) {
+	l.inspections++
 	return l.rows, nil
 }
 
@@ -221,6 +225,45 @@ func TestProofReleaseBarrier(t *testing.T) {
 		})
 	}
 	t.Run("post-release undetermined and fresh resume", proofAfter)
+}
+
+// TestReleaseWorkCounts exercises a stationary candidate, including the
+// holder launch fence of each typed step. The ledger records calls at the
+// release service boundary. A drive need not start a new physical check.
+func TestReleaseWorkCounts(t *testing.T) {
+	t.Parallel()
+	w := newKindWorld(t, nil, pushMainStep(), tagKindStep(),
+		lanternStep("", 60), lanternStep("controller", 60), lanternStep("controller", 60))
+	// Persist the terminal state so another interpreter pass cannot repeat the published check.
+	w.runner.ending = w.s
+	ledger := activateRelease(w)
+	origin := nodeGit(t, w.repo, "rev-parse", "main")
+	w.pass()
+	head := runAt(t, w.s, releaseNodePath).Revision
+	for i := 1; i <= 5; i++ {
+		checks := w.fakes.checks.calls
+		if len(checks) != i || checks[i-1].ID != w.stepID(i) || checks[i-1].Revision != head {
+			t.Fatalf("publication %d: checks %+v", i, checks)
+		}
+		lease, err := w.runner.releaseLaunch(t.Context(), checks[i-1])
+		if err != nil || (i == 1 && lease != origin) || (i > 1 && lease != "") {
+			t.Fatalf("publication %d: lease %q error %v", i, lease, err)
+		}
+		if len(ledger.drives) != i || ledger.drives[i-1] != "suite" || ledger.inspections != 2*i {
+			t.Fatalf("publication %d: drives %v inspections %d", i, ledger.drives, ledger.inspections)
+		}
+		w.endCheck(w.stepID(i), 0, "postcondition holds", "")
+		w.pass()
+	}
+	w.pass()
+	phase := w.flowOf(runEpic).Epic.Phase
+	if phase != "released" ||
+		len(w.fakes.checks.calls) != 5 || len(w.fakes.steps.calls) != 0 ||
+		len(ledger.drives) != 6 || ledger.drives[5] != "published" || ledger.inspections != 11 {
+		t.Fatalf("phase %s checks %d agent steps %d drives %v inspections %d", phase,
+			len(w.fakes.checks.calls), len(w.fakes.steps.calls), ledger.drives, ledger.inspections)
+	}
+	t.Logf("typed steps 5, agent steps 0, proof drives %v, inspections %d", ledger.drives, ledger.inspections)
 }
 
 func proofFastForward(t *testing.T) {

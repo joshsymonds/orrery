@@ -23,6 +23,32 @@ lint-cache-test:
 role-parity-test:
     scripts/role-parity-test.sh
 
+# Rehearse delivery decisions, execution, restart and publication against private stores.
+[script]
+delivery-rehearsal:
+    unset TMUX TMUX_PANE
+    log=$(mktemp)
+    trap 'rm -f "$log"' EXIT
+    rehearse() {
+        local tests=$1 name
+        shift
+        go test -count=1 -p=2 -parallel=2 -v -run "^(${tests// /|})$" "$@" | tee "$log"
+        # go test returns success for a selector that no longer matches.
+        for name in $tests; do
+            grep -q "^--- PASS: $name " "$log" || { echo "Missing passing scenario $name" >&2; exit 1; }
+        done
+    }
+    rehearse "TestDeliveryBeginRequiresReviewedPlanAndRejectsPartialRows TestDeliveryQuestionRoutesToOwnerThenDirector \
+    TestWriterAndProofsSurviveRecoveredTurn TestProductionEarlyWriterGate TestCleanReviewPlansNothingConcludesWithoutTurn \
+    TestFleetWardenStepStartsOnWakeOneAtATime TestProofWorkCounts TestIndependentMemberVerdicts TestProductionFulfillmentProof TestProductionRetainedFulfillment \
+    TestMemberWardenBurst TestProofRecoveryApplicability TestStepLoopReturnCheckEndsDoneWithoutHaikuJudge \
+    TestJudgeLoopMetEndsDoneWithVerdictStored TestJudgeLoopUnmetThenMetSendsOneContinueAndEndsDone \
+    TestReleaseReviewerStartsOnceBeforeStepOne TestReleaseReviewerRefusalReplans TestReleaseWorkCounts TestProofReleaseBarrier \
+    TestProofSchemaUpgrade" ./internal/planner ./cmd/orreryd ./internal/enginehost ./internal/interpret ./internal/store
+    rehearse "TestBuildSigkillDuringImplementerStartsItOnce TestReviewKillSigkillResumesReviewFromStore \
+    TestIntegrateKillDoneGateReadoptedOnce TestReleaseRunsStepsThroughRealOrreryd TestProofTrace TestProofJudgment TestProofExecution" \
+        -tags sqlite_preupdate_hook,libsqlite3,proofreplay ./internal/integration
+
 # Measure, on demand and never in check, how soon a restart over a large store serves sessions.sock, against the
 # contract's restart bound (DL11). Run it on an idle machine: the time counts real store writes, which load inflates.
 measure-restart-cost:

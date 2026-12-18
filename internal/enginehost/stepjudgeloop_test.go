@@ -102,6 +102,9 @@ func TestJudgeLoopMetEndsDoneWithVerdictStored(t *testing.T) {
 
 	f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":"DONE"}`)})
 	waitRunEnd(t, done)
+	if got := len(haiku.callInputs()); got != 1 {
+		t.Fatalf("completion judge calls %d, want 1", got)
+	}
 
 	row := f.row(t)
 	if row.End != stepLoopEndDone || row.Status != stepLoopDone {
@@ -128,6 +131,9 @@ func TestJudgeLoopUnmetThenMetSendsOneContinueAndEndsDone(t *testing.T) {
 	f.run.Return(judgeLoopDone("first"))
 	f.run.Return(judgeLoopDone("second"))
 	waitRunEnd(t, done)
+	if got := len(haiku.callInputs()); got != 2 {
+		t.Fatalf("completion judge calls %d, want 2", got)
+	}
 
 	continued := f.sessions.continuedTexts()
 	if len(continued) != 1 {

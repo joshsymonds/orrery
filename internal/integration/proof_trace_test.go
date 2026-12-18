@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -18,7 +17,6 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/pressly/goose/v3"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -122,31 +120,19 @@ func traceLegacy(t *testing.T) {
 	waitUntil(t, func() bool { return fileContains(t, filepath.Join(dir, "fakeclaude.stdin"), evidenceKillConclusion) })
 	pid := fakeClaudePID(t, dir)
 	killOrreryd(t, daemon)
-	// Freeze a genuine live holder and its legacy rows. Remove only the proof
-	// migration from this private database, then let daemon startup upgrade it.
+	// PostgreSQL startup validates the provisioned schema. A restart must
+	// preserve it and must not manufacture proof records for an unpinned run.
 	db := traceDB(t, r.f.dbPath)
 	ctx := t.Context()
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, os.DirFS("../store/migrations"))
-	traceCheck(t, err)
-	files, err := filepath.Glob("../store/migrations/*_proof_records.sql")
-	traceCheck(t, err)
-	if len(files) != 1 {
-		t.Fatal(files)
+	schema := func() string {
+		var digest string
+		traceCheck(t, db.QueryRowContext(ctx,
+			"SELECT digest FROM orrery_internal.controller_schema WHERE singleton").Scan(&digest))
+		return digest
 	}
-	version, err := goose.NumericComponent(filepath.Base(files[0]))
-	traceCheck(t, err)
-	_, err = provider.DownTo(ctx, version-1)
-	traceCheck(t, err)
-	old, err := provider.GetDBVersion(ctx)
-	traceCheck(t, err)
-	var tables int
-	traceCheck(
-		t,
-		db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name LIKE 'proof_%'`).
-			Scan(&tables),
-	)
-	if tables != 0 || old >= version {
-		t.Fatalf("preceding schema %d: %d proof tables", old, tables)
+	digest := schema()
+	if counts := traceCounts(t, db); digest == "" || counts != [5]int{} {
+		t.Fatalf("before restart: schema %q proof rows %v", digest, counts)
 	}
 	type legacyIdentity struct{ body, workflow, text, hash, spec, step string }
 	identity := func(state string) legacyIdentity {
@@ -165,10 +151,8 @@ func traceLegacy(t *testing.T) {
 		t.Fatal(before)
 	}
 	daemon = r.f.startOrreryd(t, true, "--holder-scope", r.scope)
-	current, err := provider.GetDBVersion(ctx)
-	traceCheck(t, err)
-	if current < version || identity("judging") != before || r.run(t, run).GetJudgeStep() != judge {
-		t.Fatal("in-flight run changed during migration")
+	if schema() != digest || identity("judging") != before || r.run(t, run).GetJudgeStep() != judge {
+		t.Fatal("schema or in-flight run changed during restart")
 	}
 	requireProcessRunning(t, pid)
 	stepReadoptTouch(t, filepath.Join(dir, "fakeclaude.release"))
@@ -206,9 +190,8 @@ func traceLegacy(t *testing.T) {
 	}
 	r.requireLegacyBody(t)
 	t.Logf(
-		"schema %d -> %d agreement=%s body=%s workflow=%s/%s unchanged; judging run=%s judge=%s pid=%d -> resumed run=%s judge=%s once, verdict=%s; no declaration, zero pins/writes/records/links/outputs, public legacy_run UNKNOWN: %v",
-		old,
-		current,
+		"PostgreSQL schema %s agreement=%s body=%s workflow=%s/%s unchanged; judging run=%s judge=%s pid=%d -> resumed run=%s judge=%s once, verdict=%s; no declaration, zero pins/writes/records/links/outputs, public legacy_run UNKNOWN: %v",
+		digest,
 		evidenceKillAgreement,
 		traceHash([]byte(before.body)),
 		before.workflow,

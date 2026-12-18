@@ -62,21 +62,45 @@ func TestMemberWardenBurst(t *testing.T) {
 		}
 	}
 	f.steps.end(id, wardenDoneRow(result))
+	lab.expectWait(t, 0, 6)
 	select {
-	case got := <-lab.got:
-		if len(got) != 6 || got[5].Token != "private-5" || got[0].Seconds != 42 {
-			t.Fatalf("bad expansion %v", got)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("no decision")
-	}
-	select {
-	case <-f.steps.starts:
+	case id = <-f.steps.starts:
 		if !strings.Contains(f.steps.stepStarts()[1].Prompt, "job-006") {
 			t.Fatal("lost untouched requests")
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("partial answer stranded remaining requests")
+	}
+	// Finish the second decision. Each untouched request must occur exactly
+	// once, with its own token, despite the new row numbers in the second batch.
+	rows := make([]string, 39)
+	for i := range rows {
+		rows[i] = fmt.Sprint(i + 1)
+	}
+	reply := strings.Replace(result, "1,2,3,4,5,6", strings.Join(rows, ","), 1)
+	f.steps.end(id, wardenDoneRow(reply))
+	lab.expectWait(t, 6, 39)
+	f.warden.Close()
+	if n := len(f.steps.stepStarts()); n != 2 || len(lab.offers) != 0 {
+		t.Fatalf("45 offers, replies for 6 then 39: %d starts, %d pending", n, len(lab.offers))
+	}
+}
+
+func (b *burstBroker) expectWait(t *testing.T, first, count int) {
+	t.Helper()
+	select {
+	case got := <-b.got:
+		if len(got) != count {
+			t.Fatalf("decided %d requests, want %d", len(got), count)
+		}
+		for i, decision := range got {
+			token := fmt.Sprintf("private-%d", first+i)
+			if decision.Token != token || decision.Choice != "wait" || decision.Seconds != 42 {
+				t.Fatalf("wrong decision for original row %d: %+v", first+i+1, decision)
+			}
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("no decision for batch starting at %d", first)
 	}
 }
 

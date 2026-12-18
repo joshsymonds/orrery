@@ -437,6 +437,12 @@ func assertOneGroupLaunch(t *testing.T, s *groupStage, label string, due []strin
 	if got := s.placement.launches.Load(); got != 1 {
 		t.Fatalf("settling the launch started another: %d launches", got)
 	}
+	assertGroupVerdicts(t, s, due)
+}
+
+func assertGroupVerdicts(t *testing.T, s *groupStage, due []string) {
+	t.Helper()
+	ctx := t.Context()
 	rows, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
 	if err != nil {
 		t.Fatalf("inspect: %v", err)

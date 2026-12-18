@@ -4,7 +4,21 @@
 
 This proposal brings together the [audit](../research/2026-12-17/delivery-path-audit.md) and the [independent reviews](../research/2026-12-17/README.md). Its sequence is a recommendation. No implementation, release or change to existing gates is authorized here.
 
-## First milestone · Resume ordinary work
+## Phase 0 · Make the expected work executable
+
+Before simplifying delivery, assert **what came out and what it cost to get there**. Use real controller storage, workflow transitions, Git revisions and process boundaries. Script model replies and external services. Drive waits with the clock and explicit barriers. Assert which effects must precede others and which may overlap. Concurrent completions can arrive in either order.
+
+The [delivery rehearsal](../proof-replay.md#delivery-rehearsal) runs today. It checks individual paths from Plan acceptance through fulfillment, including interrupted work. Keep three things separate.
+
+* **Correctness.** An incomplete Plan cannot begin. A passing command alone cannot settle a Requirement. A withdrawn consumer cannot collect a verdict. A stale result cannot authorize publication.
+* **Current cost.** Count calls at the point of dispatch, including calls that never return. Count command launches independently. Keep expected counts in reviewed tests. A change to a count needs an explanation of the changed work and evidence that the result still holds.
+* **Intended cost.** Specify the delta before each repair. For example, returning a writer's already proved commit adds zero launches. Moving the release cursor alone should add zero source checks and zero new judgments about unchanged source evidence. Still check authority at each effect and observe the actual deployment. These are assertions for controlled scenarios. Production recovery remains a judgment.
+
+**Exit condition.** The separate fixtures still need one continuous reference run. Start with the disposable CLI Change below. Follow one accepted Plan and its original Requirement IDs through real task creation, evidence, independent review, publication and final judgment. Preserve the before, failing and delivered transcripts with the trace. Require the expected roles, prompts and command identities in each phase, correct final state, no unsolicited owner question and no extra work on a settled wake. Do not add counts from unrelated fixtures to estimate this total.
+
+Repeat with an interrupted attempt, a changed input and competing member work. Assert the exact additional decisions, executions and notifications caused by each perturbation. Record prompt bytes and common prefixes, discovery and database calls alongside the trace. Provider cache hits and timings require separate measurement. Reuse this reference run for the repairs below.
+
+## Phase 1 · Resume ordinary work
 
 The owner proposed restoring useful delivery and fleet management before adding capabilities on 17 December 2026. Start with today's pipeline. Prove that a small Change can reach the running system while someone on another fleet member can still get work done. Defer the new Shipper, broader allocations, agent hierarchy changes and model experiments until this path is dependable.
 
