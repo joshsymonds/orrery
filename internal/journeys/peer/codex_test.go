@@ -2,6 +2,7 @@ package peer
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -403,6 +404,113 @@ func TestCodexPeerResumesAttachedHistory(t *testing.T) {
 		t.Fatalf("answered %v after attached history; backend requests %+v", ended.Answered, got)
 	}
 	awaitCleanExit(t, c)
+}
+
+// A held turn is taken into the thread with nothing written for it, so the production driver never sees its receipt and
+// the prompt stays owed when the process ends. A later process resuming the thread, with history attached after the held
+// prompt, reads it across pages, which the peer records under the process that answered each, and never sends the held
+// prompt again.
+func TestCodexPeerHoldsATakenPromptUntilAResumeReconcilesIt(t *testing.T) {
+	t.Parallel()
+	cfg := codex.Config{Dir: t.TempDir(), Model: "fixture-codex", ReadOnly: true}
+	taken := make(chan Request, 1)
+	before := openCodex(t, cfg, codexLaunch(), func(_ context.Context, req Request) (Reply, error) {
+		taken <- req
+		return Reply{Text: fixtureAnswer, Hold: true}, nil
+	})
+	if err := before.prompt("held", fixturePrompt); err != nil {
+		t.Fatal(err)
+	}
+	thread := (<-taken).Session
+	events := exitEvents(t, before)
+	if started := only[session.Started](t, events); started.SessionID != thread {
+		t.Fatalf("held turn ran in thread %q, the driver started %q", thread, started.SessionID)
+	}
+	if states := lifecycleOf(events, "held"); len(states) != 0 {
+		t.Fatalf("the driver learned of the held prompt: %v", states)
+	}
+	if slices.ContainsFunc(events, func(event session.Event) bool {
+		_, ended := event.(session.TurnEnded)
+		return ended
+	}) {
+		t.Fatal("the held turn ended")
+	}
+	home := os.Getenv("CODEX_HOME")
+	if pages, err := CodexHistoryPages(home, thread); err != nil || len(pages) != 0 {
+		t.Fatalf("history pages before any resume: %+v, %v", pages, err)
+	}
+
+	filler := make([]string, 40)
+	for i := range filler {
+		filler[i] = fmt.Sprintf("filler-%02d", i)
+	}
+	if err := RecordCodexHistory(home, thread, filler...); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Resume, cfg.ReconcileHistory = thread, true
+	rec := &recorder{reply: Reply{Text: fixtureAnswer}}
+	after := openCodex(t, cfg, codexLaunch(), rec.turn)
+	if err := after.prompt("held", fixturePrompt); err != nil {
+		t.Fatal(err)
+	}
+	if err := after.prompt("next", "fixture follow-up"); err != nil {
+		t.Fatal(err)
+	}
+	ended := only[session.TurnEnded](t, turnEvents(t, after.lines))
+	got := rec.requests()
+	if !slices.Equal(ended.Answered, []string{"next"}) || len(got) != 1 || got[0].Prompt != "fixture follow-up" ||
+		got[0].Session != thread || got[0].Policy == nil || !got[0].Policy.Resumed {
+		t.Fatalf("answered %v after the held prompt; backend requests %+v", ended.Answered, got)
+	}
+
+	pages, err := CodexHistoryPages(home, thread)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cursor *string
+	items := 0
+	for i, page := range pages {
+		last := i == len(pages)-1
+		if page.Process != os.Getpid() || !samePageCursor(page.Cursor, cursor) || (page.Next == nil) != last {
+			t.Fatalf("history page %d of %d: %+v after cursor %v", i, len(pages), page, cursor)
+		}
+		cursor, items = page.Next, items+page.Items
+	}
+	if len(pages) < 2 || items != 1+len(filler) {
+		t.Fatalf("%d history pages served %d items, want several serving %d", len(pages), items, 1+len(filler))
+	}
+	awaitCleanExit(t, after)
+}
+
+// samePageCursor reports whether two history cursors are both absent or both name the same position.
+func samePageCursor(a, b *string) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
+}
+
+// exitEvents closes the peer's stdin, as a holder's shutdown does, and returns every event the production driver
+// reports up to its exit, which must be clean. A frame the driver could not read fails the test.
+func exitEvents(t *testing.T, c conversation) []session.Event {
+	t.Helper()
+	if err := c.process.stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var events []session.Event
+	for line := range c.lines {
+		for _, event := range line.Events {
+			events = append(events, event)
+			switch got := event.(type) {
+			case session.Unknown:
+				t.Fatalf("production driver could not read a peer frame: %v", got.Err)
+			case session.Exited:
+				if got.ExitErr != nil {
+					t.Fatalf("peer exit: %v", got.ExitErr)
+				}
+				return events
+			}
+		}
+	}
+	t.Fatal("lines closed without an exit")
+	return nil
 }
 
 // jsonEqual reports whether got and want are the same JSON value.

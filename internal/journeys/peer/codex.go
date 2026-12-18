@@ -261,7 +261,8 @@ func sandboxType(mode string) string {
 }
 
 // list answers thread/items/list with one page of the thread's recorded items, newest first, and the cursor of the
-// next older page. A cursor is the count of items older than its page, so it stays valid as the thread grows.
+// next older page. A cursor is the count of items older than its page, so it stays valid as the thread grows. Each page
+// is recorded as this process answered it before the answer is written (see CodexHistoryPages).
 func (c *codexServer) list(id, raw json.RawMessage) error {
 	var params struct {
 		ThreadID string  `json:"threadId"`
@@ -299,6 +300,11 @@ func (c *codexServer) list(id, raw json.RawMessage) error {
 		next := strconv.Itoa(start)
 		page.Next = &next
 	}
+	if err = recordPage(c.home, c.thread, HistoryPage{
+		Process: os.Getpid(), Cursor: params.Cursor, Next: page.Next, Items: len(page.Data),
+	}); err != nil {
+		return err
+	}
 	return c.send(rpcFrame{ID: id, Result: page})
 }
 
@@ -334,9 +340,10 @@ func (c *codexServer) mcpStatus() object {
 	return object{"data": servers, "nextCursor": nil}
 }
 
-// prompt runs one turn/start as a turn: its receipt, the turn started, the user message taken in, the backend's
-// answer, the usage and the turn completed, as the app-server writes them. The backend learns the policy the turn
-// runs under.
+// prompt runs one turn/start. The thread takes the user message into its history first, and the backend then answers
+// the turn, learning the policy it runs under. The answer is written as the app-server writes a turn: its receipt, the
+// turn started, the user message taken in, the backend's answer, the usage and the turn completed. A held answer writes
+// nothing, so the driver never learns that the thread took the prompt (see Reply.Hold).
 func (c *codexServer) prompt(ctx context.Context, id, raw json.RawMessage) error {
 	var params turnParams
 	if err := json.Unmarshal(raw, &params); err != nil || c.thread == "" || params.ThreadID != c.thread {
@@ -357,18 +364,9 @@ func (c *codexServer) prompt(ctx context.Context, id, raw json.RawMessage) error
 	if err != nil {
 		return fmt.Errorf("peer: codex turn id: %w", err)
 	}
-	running := codexTurn{ID: turnID, Status: "inProgress", Items: []codexItem{}}
 	user := codexItem{Type: userItem, ID: turnID + "-user", ClientID: params.ClientID}
 	if historyErr := appendHistory(c.home, c.thread, []codexItem{user}); historyErr != nil {
 		return historyErr
-	}
-	if sendErr := c.send(
-		rpcFrame{ID: id, Result: turnResult{Turn: running}},
-		c.note("turn/started", codexParams{Turn: &running}),
-		c.note(itemStarted, codexParams{TurnID: turnID, Item: &user}),
-		c.note(itemCompleted, codexParams{TurnID: turnID, Item: &user}),
-	); sendErr != nil {
-		return sendErr
 	}
 	reply, err := c.turn(ctx, Request{
 		Harness: codexHarness, Model: c.model, Prompt: text, Session: c.thread, Args: slices.Clone(c.args),
@@ -376,6 +374,18 @@ func (c *codexServer) prompt(ctx context.Context, id, raw json.RawMessage) error
 	})
 	if err != nil {
 		return fmt.Errorf("peer: codex turn: %w", err)
+	}
+	if reply.Hold {
+		return nil
+	}
+	running := codexTurn{ID: turnID, Status: "inProgress", Items: []codexItem{}}
+	if sendErr := c.send(
+		rpcFrame{ID: id, Result: turnResult{Turn: running}},
+		c.note("turn/started", codexParams{Turn: &running}),
+		c.note(itemStarted, codexParams{TurnID: turnID, Item: &user}),
+		c.note(itemCompleted, codexParams{TurnID: turnID, Item: &user}),
+	); sendErr != nil {
+		return sendErr
 	}
 	return c.end(turnID, len(text), reply)
 }

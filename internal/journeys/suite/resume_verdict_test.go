@@ -281,7 +281,9 @@ func resumeLaunchOf(attempt string) func(journeys.Event) bool {
 
 // resumeKillOf matches the holder loss's event of phase.
 func resumeKillOf(phase string) func(journeys.Event) bool {
-	return func(e journeys.Event) bool { return e.Source == partitionSource && e.Name == resumeKill && e.Phase == phase }
+	return func(e journeys.Event) bool {
+		return e.Source == partitionSource && e.Name == resumeKill && e.Phase == phase
+	}
 }
 
 func resumeSendOf(ordinal string) func(journeys.Event) bool {

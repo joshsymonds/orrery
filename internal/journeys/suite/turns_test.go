@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strconv"
 	"sync"
+	"testing"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
 
@@ -36,8 +37,10 @@ type turn struct {
 	meter      bool
 	Structured json.RawMessage
 	Calls      []peer.ToolCall
-	rec        journeys.Recorder
-	role       string
+	// Hold leaves the turn unanswered in its peer (see peer.Reply.Hold).
+	Hold bool
+	rec  journeys.Recorder
+	role string
 	request
 	send *json.Encoder
 	read *json.Decoder
@@ -93,13 +96,21 @@ func dispatch(ctx context.Context, c net.Conn, play script) error {
 		t.send.Encode(
 			action{
 				Meter: t.meter,
-				Reply: &peer.Reply{Text: text, Fail: err != nil, Structured: t.Structured, Calls: t.Calls},
+				Reply: &peer.Reply{
+					Text: text, Fail: err != nil, Hold: t.Hold, Structured: t.Structured, Calls: t.Calls,
+				},
 			},
 		),
 	)
 }
 
 const socket = "/work/peer.sock"
+
+// attemptOf is the attempt identity of the peer process with process id pid, the one every event of its turns and the
+// history pages it answers carry.
+func attemptOf(pid int) string {
+	return "process-" + strconv.Itoa(pid)
+}
 
 func respond(ctx context.Context, p peer.Request) (peer.Reply, error) {
 	var d net.Dialer
@@ -127,7 +138,7 @@ func exchange(ctx context.Context, c net.Conn, p peer.Request, caller string) (p
 			Request: p,
 			Host:    host, Caller: caller,
 			Start:   p.Session == "" && p.Prompt == "",
-			Attempt: "process-" + strconv.Itoa(os.Getpid()),
+			Attempt: attemptOf(os.Getpid()),
 		},
 	); err != nil {
 		return peer.Reply{}, err
@@ -213,4 +224,35 @@ func listen(ctx context.Context, play script) (*actors, error) {
 func (a *actors) close() error {
 	a.cancel()
 	return <-a.done
+}
+
+// A script that holds its turn reaches the peer as a held reply with nothing to answer, and the turn carries the
+// attempt of the peer's own process.
+func TestTurnCarriesAHoldToThePeer(t *testing.T) {
+	t.Parallel()
+	client, server := net.Pipe()
+	done := make(chan peer.Reply, 1)
+	go func() {
+		reply, err := exchange(t.Context(), client, peer.Request{Prompt: "hold this"}, "session")
+		if err != nil {
+			t.Error(err)
+		}
+		done <- reply
+	}()
+	err := dispatch(t.Context(), server, func(_ context.Context, turn *turn) (string, error) {
+		if turn.Prompt != "hold this" || turn.Attempt != attemptOf(os.Getpid()) {
+			t.Errorf("turn %q in %s, want the prompt in %s", turn.Prompt, turn.Attempt, attemptOf(os.Getpid()))
+		}
+		turn.Hold = true
+		return "", nil
+	})
+	server.Close()
+	reply := <-done
+	client.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reply.Hold || reply.Fail || reply.Text != "" {
+		t.Fatalf("reply %+v, want a held reply with nothing to answer", reply)
+	}
 }
