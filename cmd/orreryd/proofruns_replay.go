@@ -160,6 +160,14 @@ func (r *replayHost) control(ctx context.Context, st *store.Store) error {
 			}
 			grant := page.Running[0].Use.Attempt.GrantID
 			if line == "loss" {
+				// Reproduce a pending recovery wake from a stale ruling. The
+				// broker arms only its earliest timer, even if later looks commit.
+				if err := r.broker.Raise(ctx, fleet.Reason{
+					Lane: fleet.Distress, Cause: "fleet ruling recovery",
+					Explanation: "earlier recovery during loss replay", Due: r.clk.Now().Add(5 * time.Second),
+				}); err != nil {
+					return fmt.Errorf("schedule recovery: %w", err)
+				}
 				r.broker.MachineLost(replayOrigin, []string{grant})
 				continue
 			}

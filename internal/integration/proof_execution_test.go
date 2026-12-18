@@ -99,16 +99,17 @@ func TestProofExecution(t *testing.T) {
 	)
 	t.Log("SIGKILL before and after filing, retained report, no duplicate execution or credit")
 	r.launch(t, "offer parallel quota")
+	committed := r.watchRulings(t)
 	r.send(t, "loss")
 	if line := <-r.lines; !strings.HasPrefix(line, "loss lost synthetic-host") {
 		t.Fatal(line)
 	}
 	// Wait for the loss ruling to commit before changing its board.
-	traceCheck(t, r.driver.AwaitWaitOf(t.Context(), 2*time.Minute))
+	committed("loss")
 	r.send(t, "stop")
 	r.expect(t, `waiting proof:"parallel-request":1`)
 	r.send(t, "hold")
-	traceCheck(t, r.driver.AwaitWaitOf(t.Context(), time.Minute))
+	committed("hold")
 	if r.count(t, "fleet_warden_holds WHERE lifted_by IS NULL") != 1 || len(r.starts(t)) != 5 {
 		t.Fatal("hold not enforced")
 	}

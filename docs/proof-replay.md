@@ -26,6 +26,8 @@ The recipe selects named tests and fails if any selected top-level test is missi
 
 These are independent scenarios. The verifier test counts starts at the step interface. The process replay counts requests to a scripted responder before a reply can be lost. A release proof request may use existing evidence. It does not establish that a command ran. None of these counts measures provider requests, token charges or cache hits. Keep the command journal and per-consumer verdicts independent so one cannot conceal a duplicate in the other. See [execution replay](proof-runs.md#execution-replay) for the barriers.
 
+The [fleet loss replay](../internal/integration/proof_execution_test.go) includes a recovery wake due before the loss and hold deadlines. The broker arms only the earliest timer. Waiting for a timer of a particular length could therefore hang after a successful ruling. The fixture listens for the committed loss acknowledgment and hold in its private PostgreSQL database before stopping the process or advancing the clock.
+
 ## Reproducing the reduced proof workload
 
 From a checkout with the local Git history and the development environment, run

@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/stdlib"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -26,6 +27,8 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 const checkScript = `set -eu
@@ -309,6 +312,61 @@ func (r *executionReplay) send(t *testing.T, cmd string) {
 	t.Helper()
 	_, err := fmt.Fprintln(r.input, cmd)
 	traceCheck(t, err)
+}
+
+// watchRulings observes commits in the private replay database. Timer
+// lengths cannot identify a particular ruling when another look is due first.
+func (r *executionReplay) watchRulings(t *testing.T) func(string) {
+	t.Helper()
+	db := pgtest.Admin(t, filepath.Join(r.root, "orrery.db"))
+	t.Cleanup(func() { traceCheck(t, db.Close()) })
+	conn, err := db.Conn(t.Context())
+	traceCheck(t, err)
+	t.Cleanup(func() { traceCheck(t, conn.Close()) })
+	const watch = `
+	CREATE FUNCTION replay_ruling() RETURNS trigger LANGUAGE plpgsql AS $$
+	BEGIN
+		PERFORM pg_notify('replay_ruling', TG_ARGV[0]);
+		RETURN NEW;
+	END $$;
+	CREATE TRIGGER replay_loss AFTER UPDATE OF acknowledged_by ON fleet_reasons
+	FOR EACH ROW WHEN (NEW.reason_id LIKE 'loss:%' AND NEW.acknowledged_by IS NOT NULL)
+	EXECUTE FUNCTION replay_ruling('loss');
+	CREATE TRIGGER replay_hold AFTER INSERT ON fleet_warden_holds
+	FOR EACH ROW WHEN (NEW.hold_id = 'pause') EXECUTE FUNCTION replay_ruling('hold');
+	LISTEN replay_ruling`
+	_, err = conn.ExecContext(t.Context(), watch)
+	traceCheck(t, err)
+	return func(want string) {
+		t.Helper()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		guard, stop := waittest.Guard(t)
+		defer stop()
+		done := make(chan error, 1)
+		go func() {
+			done <- conn.Raw(func(driver any) error {
+				pg, ok := driver.(*stdlib.Conn)
+				if !ok {
+					return fmt.Errorf("unexpected PostgreSQL driver %T", driver)
+				}
+				note, readErr := pg.Conn().WaitForNotification(ctx)
+				if readErr != nil {
+					return fmt.Errorf("wait for %s ruling: %w", want, readErr)
+				}
+				if note.Payload != want {
+					return fmt.Errorf("committed %q, want %q", note.Payload, want)
+				}
+				return nil
+			})
+		}()
+		select {
+		case waitErr := <-done:
+			traceCheck(t, waitErr)
+		case <-guard:
+			t.Fatalf("waiting for committed %s ruling", want)
+		}
+	}
 }
 func (r *executionReplay) expect(t *testing.T, want string) {
 	t.Helper()
