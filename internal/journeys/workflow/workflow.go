@@ -5,9 +5,27 @@
 // The project is a tiny Go module, journey.local/greeting, that prints greeting() and a newline. Its greeting.go
 // returns "before" and its TestGreeting expects "hello". The scripts read and change the project only through a Call,
 // which the caller runs in the participant's own working directory, so no script reaches a host or the fixture.
+//
+// The writer and the reviewer judge greeting.go by what greeting() returns, not by its text: the file is parsed and
+// type-checked on its own, and greeting's body must be one return of a constant string. Layout, comments and how the
+// constant is spelled do not matter.
 package workflow
 
-import "errors"
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"slices"
+	"strings"
+
+	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/planner"
+)
 
 // Call runs argv in the participant's working directory with input on its stdin and returns its stdout. An argv that
 // fails is an error.
@@ -70,13 +88,74 @@ func greeting() string {
 }
 `
 
-// errUnwritten is every script's answer until it is written.
-var errUnwritten = errors.New("workflow: not written")
+// The greetings: the one the project starts with and the one the request asks for.
+const (
+	before = "before"
+	hello  = "hello"
+)
+
+// captureLimit is the task evidence's limit in seconds: room for a cold go test of one tiny package.
+const captureLimit = 300
+
+// The keys of the returns this package writes, as the production schemas spell them.
+const (
+	keyStatus   = "status"
+	keyEvidence = "evidence"
+	keyResult   = "result"
+	statusDone  = "done"
+	gitProgram  = "git"
+)
 
 // Planner returns the planner turn's return: outcome work with one task that claims Requirement, owns GreetingFile,
-// names Gate, chooses Writer with its reason, and proves itself by TestName in TestFile, judged by Judge.
+// names Gate, chooses Writer with its reason, and proves itself by TestName in TestFile, judged by Judge. The task is
+// encoded by planner.Task's own MarshalJSON, the form planner.Parse reads.
 func Planner() ([]byte, error) {
-	return nil, errUnwritten
+	const (
+		reason = "One owned file whose one function changes its returned constant, proven by an existing named " +
+			"test: the builder's implementer fits a bounded edit at its cost."
+		deliverable = "greeting() in " + GreetingFile + " returns \"hello\", so the program prints hello and a " +
+			"newline and " + TestName + " in " + TestFile + " passes. " + TestFile + " stays as it is."
+		oneTask = "One task: the request changes one constant in " + GreetingFile + ", so there is no interface " +
+			"to land first and no design task."
+		redAtBase = "Evidence is " + TestName + ", which fails at the base, where greeting() returns \"before\"."
+	)
+	item := evidence.Item{
+		Kind:       evidence.KindTest,
+		Capture:    []string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^" + TestName + "$", "."},
+		Limit:      captureLimit,
+		Artifacts:  []string{},
+		Supplied:   []string{},
+		Tests:      []string{TestFile},
+		Conclusion: "The capture exits 0 and its -v output shows --- PASS: " + TestName + ".",
+		Judge:      Judge,
+	}
+	task := &planner.Task{
+		Writer:       Writer,
+		WriterReason: reason,
+		Title:        "Return hello from greeting",
+		Deliverable:  deliverable,
+		Files:        []string{GreetingFile},
+		Requirements: []string{Requirement},
+		Contributes:  []string{},
+		TestChanges:  []string{},
+		Gate:         Gate,
+		Evidence:     item,
+	}
+	raw, err := json.Marshal(map[string]any{
+		keyStatus:        statusDone,
+		"decisions":      []string{oneTask, redAtBase},
+		"tasks":          []*planner.Task{task},
+		"outline":        "One task makes greeting() return hello, proven by " + TestName + ".",
+		"questions":      []any{},
+		"actions":        []any{},
+		"question_calls": "",
+		"outcome":        "work",
+		"unresolvable":   "",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("workflow: encode the planner return: %w", err)
+	}
+	return raw, nil
 }
 
 // Write is the writer's turn. It checks that the working tree is clean and that GreetingFile at HEAD returns "before",
@@ -84,8 +163,48 @@ func Planner() ([]byte, error) {
 // not judge fixed: the reviewer and the proofs do. A start other than the one the project begins with is an error, with
 // nothing written.
 func Write(call Call, fixed string) ([]byte, error) {
-	_, _ = call, fixed
-	return nil, errUnwritten
+	dirty, err := gitRun(call, "status", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	if dirty != "" {
+		return nil, fmt.Errorf("workflow: the working tree is not clean: %s", dirty)
+	}
+	base, err := gitRun(call, "rev-parse", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	src, err := show(call, base)
+	if err != nil {
+		return nil, err
+	}
+	start, _, err := greetingOf(src)
+	if err != nil {
+		return nil, fmt.Errorf("workflow: read greeting() at %s: %w", base, err)
+	}
+	if start != before {
+		return nil, fmt.Errorf("workflow: greeting() at %s returns %q, want %q", base, start, before)
+	}
+	if _, err = run(call, []byte(fixed), "tee", "--", GreetingFile); err != nil {
+		return nil, err
+	}
+	if _, err = gitRun(call, "add", "--", GreetingFile); err != nil {
+		return nil, err
+	}
+	if _, err = gitRun(call, "commit", "--quiet", "--message", "Rewrite "+GreetingFile+" for the task"); err != nil {
+		return nil, err
+	}
+	commit, err := gitRun(call, "rev-parse", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	summary := fmt.Sprintf("Replaced %s, whose greeting() returned %q at %s, with the given contents and "+
+		"committed it as %s.", GreetingFile, before, base, commit)
+	raw, err := json.Marshal(map[string]any{keyStatus: statusDone, "summary": summary, "commit": commit})
+	if err != nil {
+		return nil, fmt.Errorf("workflow: encode the writer return: %w", err)
+	}
+	return raw, nil
 }
 
 // Review is the task-stage reviewer's turn on the change from base to commit, under a gate of assertions assertions. It
@@ -93,6 +212,134 @@ func Write(call Call, fixed string) ([]byte, error) {
 // "hello", every assertion holds. Otherwise the first assertion, the change does what the task asked, fails with one
 // finding and the others hold. Either verdict is done.
 func Review(call Call, base, commit string, assertions int) ([]byte, error) {
-	_, _, _, _ = call, base, commit, assertions
-	return nil, errUnwritten
+	if assertions < 1 {
+		return nil, fmt.Errorf("workflow: a gate of %d assertions has no first assertion to judge", assertions)
+	}
+	names, err := gitRun(call, "diff", "--name-only", "--no-renames", base, commit, "--")
+	if err != nil {
+		return nil, err
+	}
+	changed := strings.FieldsFunc(names, func(r rune) bool { return r == '\n' })
+	src, err := show(call, commit)
+	if err != nil {
+		return nil, err
+	}
+	got, line, readErr := greetingOf(src)
+	seen := fmt.Sprintf("%s..%s changes %v; greeting() at %s returns %q", base, commit, changed, commit, got)
+	if readErr != nil {
+		seen = fmt.Sprintf("%s..%s changes %v; %s at %s gives no greeting() value: %v", base, commit, changed,
+			GreetingFile, commit, readErr)
+	}
+	var problem string
+	switch {
+	case readErr != nil:
+		problem = seen + "."
+	case !slices.Equal(changed, []string{GreetingFile}):
+		problem = fmt.Sprintf("%s, and the task asks for a change to %s alone.", seen, GreetingFile)
+	case got != hello:
+		problem = fmt.Sprintf("%s, and the task asks for %q.", seen, hello)
+	}
+	results := make([]map[string]string, assertions)
+	for i := range results {
+		results[i] = map[string]string{keyResult: "holds", keyEvidence: seen + "."}
+	}
+	findings := []map[string]string{}
+	if problem != "" {
+		results[0] = map[string]string{keyResult: "fails", keyEvidence: problem}
+		verify := fmt.Sprintf("At %s run go test -run '^%s$' -v . and read %s.", commit, TestName, GreetingFile)
+		findings = append(findings, map[string]string{
+			"id":        "greeting-not-hello",
+			"claim":     "The change does not make greeting() return " + hello + " in " + GreetingFile + " alone.",
+			"citation":  "1",
+			"location":  fmt.Sprintf("%s:%d", GreetingFile, max(line, 1)),
+			keyEvidence: problem,
+			"verify_by": verify,
+		})
+	}
+	raw, err := json.Marshal(map[string]any{
+		keyStatus:              statusDone,
+		"findings":             findings,
+		"observations":         []any{},
+		"missing_evidence":     []string{},
+		"test_runner_requests": []any{},
+		"results":              results,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("workflow: encode the verdict: %w", err)
+	}
+	return raw, nil
+}
+
+// run returns the trimmed output of argv through call, with input on its stdin.
+func run(call Call, input []byte, argv ...string) (string, error) {
+	out, err := call(input, argv...)
+	if err != nil {
+		return "", fmt.Errorf("workflow: %v: %w", argv, err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// gitRun returns the trimmed output of git args through call.
+func gitRun(call Call, args ...string) (string, error) {
+	return run(call, nil, append([]string{gitProgram}, args...)...)
+}
+
+// show returns GreetingFile as rev holds it. A rev without GreetingFile gives empty source, which greetingOf refuses.
+func show(call Call, rev string) ([]byte, error) {
+	listed, err := gitRun(call, "ls-tree", "--name-only", rev, "--", GreetingFile)
+	if err != nil {
+		return nil, err
+	}
+	if listed == "" {
+		return []byte{}, nil
+	}
+	out, err := call(nil, gitProgram, "show", rev+":"+GreetingFile)
+	if err != nil {
+		return nil, fmt.Errorf("workflow: read %s at %s: %w", GreetingFile, rev, err)
+	}
+	return out, nil
+}
+
+// greetingOf returns the value greeting() returns in src, a GreetingFile, and the line of its return. src must parse
+// and type-check on its own, and greeting must take nothing and have a body of one return of a constant string.
+func greetingOf(src []byte) (string, int, error) {
+	if len(src) == 0 {
+		return "", 0, errors.New("the file is absent")
+	}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, GreetingFile, src, parser.SkipObjectResolution)
+	if err != nil {
+		return "", 0, fmt.Errorf("parse: %w", err)
+	}
+	info := &types.Info{Types: make(map[ast.Expr]types.TypeAndValue)}
+	if _, err = new(types.Config).Check(file.Name.Name, fset, []*ast.File{file}, info); err != nil {
+		return "", 0, fmt.Errorf("type-check: %w", err)
+	}
+	fn := greetingDecl(file)
+	if fn == nil {
+		return "", 0, errors.New("no func greeting")
+	}
+	if fn.Type.Params.NumFields() != 0 || fn.Body == nil || len(fn.Body.List) != 1 {
+		return "", 0, errors.New("greeting takes arguments or its body is not one statement")
+	}
+	ret, ok := fn.Body.List[0].(*ast.ReturnStmt)
+	if !ok || len(ret.Results) != 1 {
+		return "", 0, errors.New("greeting's body is not one return of one value")
+	}
+	value := info.Types[ret.Results[0]].Value
+	if value == nil || value.Kind() != constant.String {
+		return "", 0, errors.New("greeting does not return a constant string")
+	}
+	return constant.StringVal(value), fset.Position(ret.Pos()).Line, nil
+}
+
+func greetingDecl(file *ast.File) *ast.FuncDecl {
+	var fn *ast.FuncDecl
+	for _, decl := range file.Decls {
+		if candidate, isFunc := decl.(*ast.FuncDecl); isFunc && candidate.Recv == nil &&
+			candidate.Name.Name == "greeting" {
+			fn = candidate
+		}
+	}
+	return fn
 }
