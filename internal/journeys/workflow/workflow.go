@@ -106,7 +106,7 @@ const (
 	gitProgram  = "git"
 )
 
-// Planner returns the planner turn's return: outcome work with one task that claims Requirement, owns GreetingFile,
+// Planner returns the planner turn's return: outcome complete with one task that claims Requirement, owns GreetingFile,
 // names Gate, chooses Writer with its reason, and proves itself by TestName in TestFile, judged by Judge. The task is
 // encoded by planner.Task's own MarshalJSON, the form planner.Parse reads.
 func Planner() ([]byte, error) {
@@ -149,7 +149,7 @@ func Planner() ([]byte, error) {
 		"questions":      []any{},
 		"actions":        []any{},
 		"question_calls": "",
-		"outcome":        "work",
+		"outcome":        "complete",
 		"unresolvable":   "",
 	})
 	if err != nil {

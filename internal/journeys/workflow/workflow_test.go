@@ -188,8 +188,8 @@ func TestPlannerReturnPassesTheProductionChecks(t *testing.T) {
 	if refusals := planner.Check(ret, []string{Requirement}, nil, only(Gate), only(Judge)); len(refusals) != 0 {
 		t.Fatalf("planner.Check refused the return:\n%s", strings.Join(refusals, "\n"))
 	}
-	if ret.Outcome != "work" || len(ret.Tasks) != 1 {
-		t.Fatalf("outcome %q with %d tasks, want work with one task", ret.Outcome, len(ret.Tasks))
+	if ret.Outcome != "complete" || len(ret.Tasks) != 1 {
+		t.Fatalf("outcome %q with %d tasks, want a complete plan with one task", ret.Outcome, len(ret.Tasks))
 	}
 	task := ret.Tasks[0]
 	if task.Writer != Writer || strings.TrimSpace(task.WriterReason) == "" {
