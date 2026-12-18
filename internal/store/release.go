@@ -85,6 +85,13 @@ type ReleaseRun struct {
 	At       time.Time
 }
 
+// Approves reports whether this reviewer approved the candidate or the integrator
+// carried its approval to it. Older records can mark interrupted reviews passed.
+func (r ReleaseRun) Approves(reviewer, candidate string) bool {
+	return r.Part == ReleasePartReview && r.Step == reviewer && r.Head == candidate && r.Passed &&
+		(r.End == judgeEndDone || r.End == ReleaseCarriedEnd)
+}
+
 // RecordRelease stores run as a release run of epic, in one write. A run with the same part, position and attempt as
 // one stored already changes nothing, so a repeat is a no-op.
 func (s *Store) RecordRelease(ctx context.Context, epic string, run ReleaseRun) error {
@@ -548,9 +555,9 @@ type ReleaseSelection struct {
 // ReleaseSelection reads the selection belonging to this exact running node.
 func (flow *EpicFlow) ReleaseSelection(path string, attempt, round, mark int64) (ReleaseSelection, error) {
 	for _, run := range flow.Runs {
-		if run.Path == path && run.Kind == releaseKind && run.State == NodeRunning &&
-			run.Attempt == attempt && run.Round == round && run.Mark == mark {
-			return ReleaseProofSelection(flow.Releases, attempt, run.Revision)
+		if run.Path == path {
+			a := ReleaseAuthority{Run: run, Releases: flow.Releases}
+			return a.ReleaseSelection(path, attempt, round, mark)
 		}
 	}
 	return ReleaseSelection{}, proof.ErrStale

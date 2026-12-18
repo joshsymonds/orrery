@@ -82,8 +82,7 @@ func earlierReviewOf(
 	flow store.EpicFlow, run store.NodeRun, replaced string, generation, enabled, index int64, name string,
 ) (earlierReview, bool) {
 	verdict, ok := reviewAt(flow.Releases, run.Attempt, store.ReleaseReviewPosition(generation-1, enabled, index), name)
-	if !ok || !verdict.Passed || verdict.Head != replaced ||
-		(verdict.End != releaseDone && verdict.End != store.ReleaseCarriedEnd) {
+	if !ok || !verdict.Approves(name, replaced) {
 		return earlierReview{}, false
 	}
 	earlier := earlierReview{reviewer: name, verdict: verdict, reviewed: verdict.Head}

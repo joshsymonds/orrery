@@ -498,6 +498,13 @@ func kindLostStop(rows Rows, position int64, step store.EpicReleaseStep, earlier
 	return Action{Kind: ActStop, Output: stepStopOutput(rows, position, step, store.ReleaseRun{Reason: reason})}
 }
 
+// ReleaseReviewsHeld rechecks a queued first step against the same approvals as
+// the decision that queued it. No step details are needed to test approval.
+func ReleaseReviewsHeld(run store.NodeRun, epic store.ChangeRow, releases []store.ReleaseRun, candidate string) bool {
+	_, held := releaseReviewGate(run, Rows{Epic: epic, Releases: releases}, candidate)
+	return held
+}
+
 // releaseReviewGate decides whether the release reviewers have held candidate, the candidate the first release step
 // starts from. Each enabled reviewer of the release stage, in merged order, reviews candidate once at this attempt, as its
 // step is started and recorded: a review that failed is decided by reviewRefused, and the next reviewer waits for the one
@@ -516,7 +523,11 @@ func releaseReviewGate(run store.NodeRun, rows Rows, candidate string) (Action, 
 			return r.Part == store.ReleasePartReview && r.Attempt == run.Attempt && r.Position == position
 		})
 		if ok {
-			if !review.Passed {
+			if !review.Approves(reviewer.Name, candidate) {
+				if review.Step != reviewer.Name || review.Head != candidate {
+					why := "release review does not match the reviewer and candidate"
+					return Action{Kind: ActStop, Output: why}, false
+				}
 				return reviewRefused(rows, row, review, candidate), false
 			}
 			continue

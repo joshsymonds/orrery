@@ -640,7 +640,7 @@ func releaseReviewed(enabled bool, steps ...store.EpicReleaseStep) store.ChangeR
 func releaseReviewRun(passed bool, reason string) store.ReleaseRun {
 	return store.ReleaseRun{
 		Part: store.ReleasePartReview, Position: 1, Attempt: 1, Head: "cand-1", Step: "release", Passed: passed,
-		Reason: reason,
+		End: "done", Reason: reason,
 	}
 }
 
@@ -781,6 +781,18 @@ func TestReleaseReviewerGatesTheFirstStep(t *testing.T) {
 				Steps:    []store.StepRow{{ID: review, End: "gate_failed"}},
 			},
 			Action{Kind: ActRecord, IDs: []string{review}, Items: reviewItems},
+		},
+		{
+			"an interrupted review previously stored as passed cannot start publication after recovery",
+			releaseNode(1, "", ""),
+			Rows{
+				Epic: releaseReviewed(true, steps...),
+				Releases: []store.ReleaseRun{candidate, {
+					Part: store.ReleasePartReview, Position: 1, Attempt: 1, Head: "cand-1", Step: "release",
+					Passed: true, End: "engine_restarted", Reason: "review ended engine_restarted",
+				}},
+			},
+			Action{Kind: ActStop, Output: "review ended engine_restarted"},
 		},
 		{
 			"release reviewer that held the candidate lets the first step start",

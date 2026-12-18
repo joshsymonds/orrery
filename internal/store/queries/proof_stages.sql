@@ -28,3 +28,6 @@ SELECT DISTINCT ON (stage_key, obligation) *
 FROM proof_stage_progress
 WHERE stage_key = ANY(sqlc.arg(keys)::text[])
 ORDER BY stage_key, obligation, revision DESC;
+
+-- name: ReleaseCheckIDs :many
+SELECT id FROM epic_node_checks WHERE epic = $1 AND path = $2;

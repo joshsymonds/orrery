@@ -248,7 +248,7 @@ func (p *productionStages) ResolveRelease(
 	request interpret.ReleaseRequest,
 ) (interpret.ReleasePlan, error) {
 	var plan interpret.ReleasePlan
-	flow, err := p.st.EpicFlow(ctx, request.Change)
+	flow, err := p.st.ReleaseAuthority(ctx, request.Change, request.Node, false)
 	if err != nil {
 		return plan, fmt.Errorf("proof release: %w", err)
 	}

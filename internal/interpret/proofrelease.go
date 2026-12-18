@@ -12,6 +12,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/build"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -91,27 +92,14 @@ func (r *Runner) releaseBarrier(
 // releaseLaunch runs at every holder launch, including retries after a restart.
 // Reconstruct ownership from the immutable work ID, never from step arguments.
 func (r *Runner) releaseLaunch(ctx context.Context, check store.NodeCheck) (string, error) {
-	policy, err := r.store.ReleasePolicy(ctx, check.Epic)
-	if err != nil {
-		return "", fmt.Errorf("launch policy: %w", err)
-	}
-	if policy == nil {
-		return "", nil
-	}
-	flow, err := r.store.EpicFlow(ctx, check.Epic)
+	flow, err := r.store.ReleaseAuthority(ctx, check.Epic, check.Path, true)
 	if err != nil {
 		return "", fmt.Errorf("launch owner: %w", err)
 	}
-	for _, run := range flow.Runs {
-		if run.Path != check.Path || run.Kind != kindRelease {
-			continue
-		}
-		for i, step := range flow.Epic.ReleaseSteps {
-			position := int64(i + 1)
-			if !releaseCheckID(flow, run, position, check.ID) {
-				continue
-			}
-			return r.checkReleaseLaunch(ctx, check, run, position, step, flow.Epic.Title, policy)
+	for i, step := range flow.Epic.ReleaseSteps {
+		position := int64(i + 1)
+		if releaseCheckID(flow, position, check.ID) {
+			return r.checkReleaseLaunch(ctx, check, flow, position, step)
 		}
 	}
 	return "", proof.ErrStale
@@ -120,26 +108,22 @@ func (r *Runner) releaseLaunch(ctx context.Context, check store.NodeCheck) (stri
 func (r *Runner) checkReleaseLaunch(
 	ctx context.Context,
 	check store.NodeCheck,
-	run store.NodeRun,
+	flow store.ReleaseAuthority,
 	position int64,
 	step store.EpicReleaseStep,
-	title string,
-	policy []byte,
 ) (string, error) {
-	argv := releasestep.Argv(step.Kind, step.Params, check.Revision, title)
+	argv := releasestep.Argv(step.Kind, step.Params, check.Revision, flow.Epic.Title)
 	if !slices.Equal(argv, check.Argv) || check.OnController != onController(step) {
 		return "", proof.ErrStale
 	}
-	expected, err := r.proveRelease(
-		ctx,
-		check.Epic,
-		run,
-		position,
-		check.Revision,
-		step.Params.Branch,
-		policy,
-		false,
-	)
+	if position == 1 && !kinds.ReleaseReviewsHeld(flow.Run, flow.Epic, flow.Releases, check.Revision) {
+		return "", proof.ErrStale
+	}
+	if flow.Epic.ProofStages == nil {
+		return "", nil
+	}
+	expected, err := r.proveReleaseFrom(ctx, flow, flow.Run, position, check.Revision,
+		step.Params.Branch, flow.Epic.ProofStages.Original, false)
 	if err != nil {
 		return "", err
 	}
@@ -149,20 +133,20 @@ func (r *Runner) checkReleaseLaunch(
 	return "", nil
 }
 
-func releaseCheckID(flow store.EpicFlow, run store.NodeRun, position int64, id string) bool {
+func releaseCheckID(flow store.ReleaseAuthority, position int64, id string) bool {
 	for k := 0; ; k++ {
-		work := store.ReleaseStepRunID(run, flow.Releases, position, k)
+		work := store.ReleaseStepRunID(flow.Run, flow.Releases, position, k)
 		if work == id {
 			return true
 		}
-		if !slices.ContainsFunc(flow.Checks, func(c store.NodeCheck) bool { return c.ID == work }) {
+		if !slices.Contains(flow.CheckIDs, work) {
 			return false
 		}
 	}
 }
 
 func releaseRequest(
-	flow store.EpicFlow,
+	flow store.ReleaseAuthority,
 	run store.NodeRun,
 	position int64,
 	start, branch string,
@@ -212,10 +196,22 @@ func (r *Runner) proveRelease(
 	policy []byte,
 	drive bool,
 ) (string, error) {
-	flow, err := r.store.EpicFlow(ctx, id)
+	flow, err := r.store.ReleaseAuthority(ctx, id, run.Path, false)
 	if err != nil {
 		return "", fmt.Errorf("read release: %w", err)
 	}
+	return r.proveReleaseFrom(ctx, flow, run, position, start, branch, policy, drive)
+}
+
+func (r *Runner) proveReleaseFrom(
+	ctx context.Context,
+	flow store.ReleaseAuthority,
+	run store.NodeRun,
+	position int64,
+	start, branch string,
+	policy []byte,
+	drive bool,
+) (string, error) {
 	req, err := releaseRequest(flow, run, position, start, branch, policy)
 	if err != nil {
 		return "", err
@@ -286,15 +282,14 @@ func (r *Runner) liveRelease(
 	position int64,
 	start, branch string,
 ) (string, error) {
-	policy, err := r.store.ReleasePolicy(ctx, req.Change)
-	if err != nil {
-		return "", fmt.Errorf("recheck policy: %w", err)
-	}
-	flow, err := r.store.EpicFlow(ctx, req.Change)
+	flow, err := r.store.ReleaseAuthority(ctx, req.Change, req.Node, false)
 	if err != nil {
 		return "", fmt.Errorf("recheck owner: %w", err)
 	}
-	live, err := releaseRequest(flow, run, position, start, branch, policy)
+	if flow.Epic.ProofStages == nil {
+		return "", proof.ErrStale
+	}
+	live, err := releaseRequest(flow, run, position, start, branch, flow.Epic.ProofStages.Original)
 	if err != nil || live != req {
 		return "", proof.ErrStale
 	}

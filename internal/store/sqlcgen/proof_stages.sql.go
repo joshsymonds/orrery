@@ -154,6 +154,38 @@ func (q *Queries) RegisterProofActivation(ctx context.Context, arg RegisterProof
 	return err
 }
 
+const releaseCheckIDs = `-- name: ReleaseCheckIDs :many
+SELECT id FROM epic_node_checks WHERE epic = $1 AND path = $2
+`
+
+type ReleaseCheckIDsParams struct {
+	Epic string
+	Path string
+}
+
+func (q *Queries) ReleaseCheckIDs(ctx context.Context, arg ReleaseCheckIDsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, releaseCheckIDs, arg.Epic, arg.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const retireProofActivation = `-- name: RetireProofActivation :execrows
 UPDATE proof_activations SET retired_reason = $1
 WHERE activation_key = $2 AND retired_reason IS NULL

@@ -77,9 +77,6 @@ func (r *Runner) recordRelease(ctx context.Context, epic store.ChangeRow, act Ac
 // reviewer and its position.
 const releaseReviewItems = 4
 
-// releaseStoppedEnd is the end a step stopped by a pause stores, as the engine's Stop ends it.
-const releaseStoppedEnd = "stopped"
-
 // startReleaseWork starts the work act names as a release step: a release reviewer's review when act's first item names
 // one, and the release step otherwise.
 func (r *Runner) startReleaseWork(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
@@ -180,8 +177,7 @@ func (r *Runner) failReleaseReview(ctx context.Context, epic store.ChangeRow, ru
 	return nil
 }
 
-// recordReleaseReview records the release reviewer act names once its step's end is stored. Its review is recorded failed
-// with its reason when releaseReviewVerdict refuses the candidate, and otherwise passed, with the reason its end gives.
+// recordReleaseReview keeps the actual step end so recovery can distinguish a refusal from an interruption.
 func (r *Runner) recordReleaseReview(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	run, err := releaseReviewOf(act, at)
 	if err != nil {
@@ -191,26 +187,24 @@ func (r *Runner) recordReleaseReview(ctx context.Context, epic store.ChangeRow, 
 	if err != nil {
 		return err
 	}
-	refused, reason := releaseReviewVerdict(row)
-	run.End, run.Reason, run.Passed = row.End, reason, !refused
+	run.End = row.End
+	run.Passed, run.Reason = releaseReviewVerdict(row)
 	if err = r.store.RecordRelease(ctx, epic.ID, run); err != nil {
 		return fmt.Errorf("record release reviewer %s of epic %s: %w", run.Step, epic.ID, err)
 	}
 	return nil
 }
 
-// releaseReviewVerdict returns whether the release reviewer whose step is row refuses its candidate, and the reason its
-// review is recorded with, which is "" when the step ended done. A step that failed with findings and no undetermined
-// assertion refuses it, named by each finding's claim. A step stopped by a pause refuses it as well, so the release stops
-// at its review. Any other end holds the candidate, and is recorded with the reason releaseEndReason names it.
+// Only a completed gate approves publication. Findings can trigger replanning.
+// Other ends leave the review unresolved and give the planner the original reason.
 func releaseReviewVerdict(row store.StepRow) (bool, string) {
 	if row.End == releaseDone {
-		return false, ""
+		return true, ""
 	}
 	if claims := kinds.ReleaseRefusalClaims(row); len(claims) > 0 {
-		return true, "the release reviewer refused the candidate: " + strings.Join(claims, "; ")
+		return false, "the release reviewer refused the candidate: " + strings.Join(claims, "; ")
 	}
-	return row.End == releaseStoppedEnd, releaseEndReason("review", row)
+	return false, releaseEndReason("review", row)
 }
 
 // beginRelease moves the clean epic to releasing, so its release runs at once.

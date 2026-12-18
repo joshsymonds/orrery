@@ -315,10 +315,8 @@ func TestReleaseReviewerRefusalReplans(t *testing.T) {
 	}
 }
 
-// TestReleaseReviewerEndThatRefusesNothingLetsStepOneStart: a release reviewer whose step ends in a way that is not a
-// refusal, an undetermined assertion or an engine restart among them, does not refuse the candidate. Its review is recorded
-// passed with the reason its end gives, and the first step starts in the same pass.
-func TestReleaseReviewerEndThatRefusesNothingLetsStepOneStart(t *testing.T) {
+// An unresolved review leaves recovery with the planner. Only a completed review can start publication.
+func TestReleaseReviewerUnresolved(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name   string
@@ -358,14 +356,24 @@ func TestReleaseReviewerEndThatRefusesNothingLetsStepOneStart(t *testing.T) {
 			w.pass()
 
 			runs := releaseRunsOf(w.flowOf(runEpic).Releases, store.ReleasePartReview)
-			if len(runs) != 1 || !runs[0].Passed || runs[0].Reason != tc.reason {
-				t.Errorf("review runs = %+v, want one passed review whose reason is %q", runs, tc.reason)
+			if len(runs) != 1 || runs[0].Passed || runs[0].End != tc.end || runs[0].Reason != tc.reason {
+				t.Errorf("review runs = %+v, want unresolved review with reason %q", runs, tc.reason)
 			}
-			if phase := w.flowOf(runEpic).Epic.Phase; phase == store.PhaseStopped {
-				t.Errorf("epic phase = %q, want the release not stopped", phase)
+			if len(w.fakes.steps.calls) != 1 || w.fakes.steps.calls[0].ID != w.reviewID() {
+				t.Fatalf("step starts = %+v, want only the reviewer", w.fakes.steps.calls)
 			}
-			if len(w.fakes.steps.calls) != 2 || w.fakes.steps.calls[1].ID != w.stepID(1) {
-				t.Errorf("step starts = %+v, want the first release step started after the review", w.fakes.steps.calls)
+			requireRefusalPlannerPark(t, w.s, tc.reason)
+			if err := w.s.ReleaseEpic(t.Context(), runEpic, store.Maker{}, runClock()); err != nil {
+				t.Fatal(err)
+			}
+			w.pass()
+			if len(w.fakes.steps.calls) != 2 || w.fakes.steps.calls[1].ID != w.reviewID() {
+				t.Fatalf("retry starts = %+v, want a fresh review", w.fakes.steps.calls)
+			}
+			w.endStep(w.reviewID(), "done", "done", map[string]any{"status": "done"})
+			w.pass()
+			if len(w.fakes.steps.calls) != 3 || w.fakes.steps.calls[2].ID != w.stepID(1) {
+				t.Fatalf("step starts = %+v, want step one after approval", w.fakes.steps.calls)
 			}
 		})
 	}
