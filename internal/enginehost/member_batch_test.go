@@ -161,3 +161,47 @@ func TestMemberOversizeOffer(t *testing.T) {
 		t.Fatal("approved hidden route")
 	}
 }
+
+type stalePageBroker struct{ *burstBroker }
+
+func (b stalePageBroker) DecideMembers(ctx context.Context, decisions []grants.MemberDecision) error {
+	if err := b.burstBroker.DecideMembers(ctx, decisions); err != nil {
+		return err
+	}
+	if len(b.offers) > 0 {
+		return grants.ErrStaleMemberOffer
+	}
+	return nil
+}
+
+func TestMemberWardenFullStalePage(t *testing.T) {
+	f := newFleetWardenTest(t, "")
+	offers := memberBurst(500)
+	_, n, err := memberIndex(offers)
+	if err != nil || n == 0 || n >= len(offers) {
+		t.Fatalf("need a full page and an untouched row, got %d, %v", n, err)
+	}
+	lab := stalePageBroker{&burstBroker{f.broker, offers[:n+1], make(chan []grants.MemberDecision, 1)}}
+	f.warden.cfg.Broker = lab
+	f.wake(grants.FleetWakeMember)
+	first := f.nextMemberStep()
+	if !strings.Contains(f.prompt(0), offers[n-1].RequestID) || strings.Contains(f.prompt(0), offers[n].RequestID) {
+		t.Fatal("unexpected first page")
+	}
+	rows := make([]string, n)
+	for i := range rows {
+		rows[i] = fmt.Sprint(i + 1)
+	}
+	f.steps.end(first, wardenDoneRow(strings.Replace(memberWait, "[1]", "["+strings.Join(rows, ",")+"]", 1)))
+	lab.expectWait(t, 0, n)
+	next := f.nextMemberStep()
+	if !strings.Contains(f.prompt(1), fmt.Sprintf("row 1 request=%q", offers[n].RequestID)) {
+		t.Fatal("lost untouched offer behind stale page")
+	}
+	f.steps.end(next, wardenDoneRow(memberWait))
+	lab.expectWait(t, n, 1)
+	f.warden.drives.Wait()
+	if len(f.steps.stepStarts()) != 2 || len(f.timers.delays) != 0 {
+		t.Fatal("stale page caused extra work")
+	}
+}

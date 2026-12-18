@@ -271,10 +271,13 @@ node registration mechanism, runner, launcher, credential or permission to trans
 
 Look for the read-only `fleet-member-admission` step and the `awaiting Warden` wait reason.
 If the judge cannot answer, inspect the controller log for `member admission pending`.
-Requests stay queued while the daemon retries. Use the existing manual release procedure
-for a broken daemon. Waits belong to the acquisition stream. A disconnected caller must
-reacquire and cannot reuse a prior decision. This increment does not activate the durable
-R9 journal or generic transport.
+Interrupted steps retry on the existing timer. A rejected answer prompts an immediate
+correction on a fresh page. For a broker rejection, Warden sees the rejected choice and
+place against the offer's current row. If the same rejection recurs on the same offers,
+the log shows `repeated=true`. The requests stay queued until another member wake.
+Use the existing manual release procedure for a broken daemon. Waits belong to the
+acquisition stream. A disconnected caller must reacquire and cannot reuse a prior
+decision. This increment does not activate the durable R9 journal or generic transport.
 
 ## Controller rulings (dormant until R9)
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 type memberBroker interface {
@@ -36,7 +37,7 @@ func readMembers(offers []grants.MemberOffer, raw json.RawMessage) ([]grants.Mem
 		} `json:"decisions"`
 	}
 	if err := json.Unmarshal(raw, &ret); err != nil {
-		return nil, fmt.Errorf("read member rulings: %w", err)
+		return nil, errors.New("return a JSON object matching the member decision schema")
 	}
 	if ret.Status != verdictDone || len(ret.Decisions) == 0 {
 		return nil, errors.New("return at least one ruling")
@@ -61,7 +62,12 @@ func readMembers(offers []grants.MemberOffer, raw json.RawMessage) ([]grants.Mem
 				Seconds: group.Seconds,
 			}
 			if !d.Allows(o.Origin, o.Places) {
-				return nil, fmt.Errorf("invalid ruling for row %d: check reason, place and seconds", row)
+				return nil, fmt.Errorf(
+					"row %d rejected place %d, seconds %d. Check choice, route and reason",
+					row,
+					d.Place,
+					d.Seconds,
+				)
 			}
 			decisions = append(decisions, d)
 		}
@@ -169,6 +175,63 @@ func (f *FleetWarden) memberWake(ctx context.Context) {
 	}
 }
 
+// Only the member drive uses this feedback. Keep private tokens for matching,
+// never the model's text, a launch address or a copy of the whole board.
+type memberRejection struct {
+	page   []string
+	token  string
+	detail string
+}
+
+func (r memberRejection) samePage(offers []grants.MemberOffer) bool {
+	return slices.EqualFunc(r.page, offers, func(token string, o grants.MemberOffer) bool {
+		return token == o.Token
+	})
+}
+
+func (r memberRejection) prompt(offers []grants.MemberOffer) string {
+	if r.token != "" {
+		// Other decisions may have applied. Resolve the current row afresh.
+		i := slices.IndexFunc(offers, func(o grants.MemberOffer) bool { return o.Token == r.token })
+		if i >= 0 {
+			return fmt.Sprintf("Broker rejected %s for row %d. Choose another valid ruling for it.\n", r.detail, i+1)
+		}
+	} else if r.samePage(offers) {
+		return "Previous answer rejected. Fix it. " + r.detail + "\n"
+	}
+	return ""
+}
+
+func (f *FleetWarden) rejectMembers(
+	ctx context.Context, broker memberBroker, page []grants.MemberOffer, token, detail string,
+) {
+	// The index reserves one line for the page header and this correction.
+	next := memberRejection{token: token, detail: JudgeText(detail, judgeLabelBytes)}
+	if token == "" {
+		next.page = make([]string, len(page))
+		for i, o := range page {
+			next.page[i] = o.Token
+		}
+	}
+	prev := f.memberRejection
+	f.memberRejection = next
+	// Compare the correction actually shown. The broker may have settled
+	// other rows or a caller may have left during that step. In either case
+	// keep going on the changed page, even if this rejection repeated.
+	repeat := prev.token == token && prev.detail == next.detail && prev.prompt(page) != ""
+	if repeat {
+		current := broker.MemberOffers()
+		repeat = len(current) >= len(page) && slices.EqualFunc(page, current[:len(page)],
+			func(a, b grants.MemberOffer) bool { return a.Token == b.Token })
+	}
+	f.cfg.Logger.WarnContext(ctx, "member admission pending", "rejection", next.detail, "repeated", repeat)
+	if repeat {
+		// Retain the correction for the next member wake.
+		return
+	}
+	f.Wake(ctx, grants.FleetWake{Reasons: []grants.FleetWakeReason{grants.FleetWakeMember}})
+}
+
 func (f *FleetWarden) ruleMembers(ctx context.Context, broker memberBroker, offers []grants.MemberOffer) error {
 	offers = slices.Clone(offers)
 	f.commandDemand(ctx, offers)
@@ -179,7 +242,7 @@ func (f *FleetWarden) ruleMembers(ctx context.Context, broker memberBroker, offe
 	in := FleetWardenPromptInput{
 		Board:       f.cfg.Broker.FleetBoard(),
 		Members:     offers[:n],
-		memberRows:  rows,
+		memberRows:  f.memberRejection.prompt(offers[:n]) + rows,
 		memberTotal: len(offers),
 	}
 	id, err := f.startBoundStep(ctx, in, nil, nil)
@@ -190,21 +253,59 @@ func (f *FleetWarden) ruleMembers(ctx context.Context, broker memberBroker, offe
 	if err != nil {
 		return err
 	}
+	return f.applyMemberAnswer(ctx, broker, in, row)
+}
+
+// Only the final round can explain a failed answer. A previous invalid
+// response cannot turn an interruption into a ruling or a correction.
+func memberCheckFailure(row store.StepRow) string {
+	if row.End != stepLoopEndChecksFailed || len(row.Checks) == 0 {
+		return ""
+	}
+	last := row.Checks[len(row.Checks)-1].Round
+	for _, check := range stepLoopRoundChecks(row.Checks, last) {
+		if check.OK {
+			continue
+		}
+		switch check.Name {
+		case stepLoopReturnName:
+			return check.Detail
+		case stepLoopSchemaName:
+			// Schema errors may quote untrusted model output.
+			return "Return JSON matching the member decision schema."
+		}
+	}
+	return ""
+}
+
+func (f *FleetWarden) applyMemberAnswer(
+	ctx context.Context, broker memberBroker, in FleetWardenPromptInput, row store.StepRow,
+) error {
+	if detail := memberCheckFailure(row); detail != "" {
+		f.rejectMembers(ctx, broker, in.Members, "", detail)
+		return nil
+	}
 	if row.End != stepLoopEndDone {
-		return fmt.Errorf("member step %s ended %s", id, row.End)
+		return fmt.Errorf("member step %s ended %s", row.ID, row.End)
 	}
 	decisions, err := readMembers(in.Members, []byte(row.Result))
 	if err != nil {
-		return err
+		f.rejectMembers(ctx, broker, in.Members, "", err.Error())
+		return nil
 	}
 	// A vanished offer needs no retry. Finish the page normally so omitted
 	// rows get their next turn even when a caller left during this step.
 	if err = broker.DecideMembers(ctx, decisions); errors.Is(err, grants.ErrStaleMemberOffer) {
-		f.cfg.Logger.InfoContext(ctx, "stale member offer ignored", "step", id)
+		f.cfg.Logger.InfoContext(ctx, "stale member offer ignored", "step", row.ID)
+	} else if invalid, ok := errors.AsType[*grants.InvalidMemberDecisionError](err); ok {
+		d := decisions[invalid.Index]
+		f.rejectMembers(ctx, broker, in.Members, d.Token, fmt.Sprintf("%s place %d", d.Choice, d.Place))
+		return nil
 	} else if err != nil {
 		return fmt.Errorf("apply member decisions: %w", err)
 	}
-	if len(decisions) < len(offers) {
+	f.memberRejection = memberRejection{}
+	if len(decisions) < in.memberTotal {
 		f.Wake(ctx, grants.FleetWake{Reasons: []grants.FleetWakeReason{grants.FleetWakeMember}})
 	}
 	return nil

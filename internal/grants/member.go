@@ -266,6 +266,12 @@ func (b *Broker) acceptsMember(e *waiter, d MemberDecision) bool {
 // decisions for current offers were valid and have been applied.
 var ErrStaleMemberOffer = errors.New("stale Warden member offer")
 
+// InvalidMemberDecisionError identifies the first rejected live decision by its
+// zero-based position in the submitted batch. Other valid decisions still apply.
+type InvalidMemberDecisionError struct{ Index int }
+
+func (*InvalidMemberDecisionError) Error() string { return "invalid Warden member decision" }
+
 // DecideMembers applies current decisions together, then rechecks placements under lock.
 func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) error {
 	b.mu.Lock()
@@ -283,15 +289,18 @@ func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) 
 			byToken[e.review.token] = e
 		}
 	}
-	var stale, invalid bool
-	for _, d := range decisions {
+	var stale bool
+	var invalid *InvalidMemberDecisionError
+	for i, d := range decisions {
 		e := byToken[d.Token]
 		if e == nil {
 			stale = true
 			continue
 		}
 		if !b.acceptsMember(e, d) {
-			invalid = true
+			if invalid == nil {
+				invalid = &InvalidMemberDecisionError{Index: i}
+			}
 			continue
 		}
 		delete(byToken, d.Token)
@@ -311,8 +320,8 @@ func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) 
 		}
 	}
 	b.settleLocked(ctx)
-	if invalid {
-		return errors.New("invalid Warden member decision")
+	if invalid != nil {
+		return invalid
 	}
 	if stale {
 		return ErrStaleMemberOffer

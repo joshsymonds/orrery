@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 type memberLab struct {
@@ -91,29 +92,117 @@ func TestMemberWardenDefersToBroker(t *testing.T) {
 	}
 }
 
-func TestMemberWardenRetriesUnconfirmed(t *testing.T) {
+func (f *fleetWardenTest) nextMemberStep() string {
+	f.t.Helper()
+	select {
+	case id := <-f.steps.starts:
+		return id
+	case delay := <-f.timers.delays:
+		f.t.Fatalf("member correction delayed by retry timer %v", delay)
+	case <-time.After(3 * time.Second):
+		f.t.Fatal("member step never started")
+	}
+	return ""
+}
+
+const memberWait = `{"status":"done","decisions":[{"rows":[1],"choice":"wait","place":0,"seconds":42,"reason":"busy"}]}`
+
+func TestMemberWardenCorrectsInvalidAnswer(t *testing.T) {
+	for _, end := range []string{stepLoopEndDone, stepLoopEndChecksFailed} {
+		t.Run(end, func(t *testing.T) {
+			f := newFleetWardenTest(t, "")
+			lab := &burstBroker{f.broker, memberBurst(1), make(chan []grants.MemberDecision, 1)}
+			f.warden.cfg.Broker = lab
+			f.wake(grants.FleetWakeMember)
+			first := f.nextMemberStep()
+			const invalid = `{"status":"done","decisions":[]}`
+			bad := f.steps.stepStarts()[0].ReturnCheck(t.Context(), []byte(invalid))
+			if len(bad) != 1 {
+				t.Fatalf("expected empty answer rejection, got %v", bad)
+			}
+			row := wardenDoneRow(invalid)
+			row.End = end
+			if end == stepLoopEndChecksFailed {
+				row.Checks = []store.StepCheck{{Name: stepLoopReturnName, Detail: bad[0]}}
+			}
+			f.steps.end(first, row)
+			next := f.nextMemberStep()
+			start := f.steps.stepStarts()[1]
+			if next == first || !strings.Contains(start.Prompt, bad[0]) || !start.ReadOnly ||
+				len(start.ReturnCheck(t.Context(), []byte(invalid))) == 0 || len(lab.got) != 0 {
+				t.Fatal("next step lost the rejection or bypassed validation")
+			}
+			f.steps.end(next, wardenDoneRow(memberWait))
+			lab.expectWait(t, 0, 1)
+		})
+	}
+}
+
+type rejectingMemberBroker struct{ *burstBroker }
+
+func (b rejectingMemberBroker) DecideMembers(ctx context.Context, decisions []grants.MemberDecision) error {
+	if decisions[0].Choice == "local_fast" {
+		// Only the second row remains live after a partial application.
+		b.offers = b.offers[len(decisions)-1:]
+		return &grants.InvalidMemberDecisionError{Index: 0}
+	}
+	return b.burstBroker.DecideMembers(ctx, decisions)
+}
+
+func TestMemberWardenBrokerRejection(t *testing.T) {
 	f := newFleetWardenTest(t, "")
-	lab := &memberLab{f.broker, make(chan []grants.MemberDecision, 1)}
+	lab := rejectingMemberBroker{&burstBroker{f.broker, memberBurst(2), make(chan []grants.MemberDecision, 1)}}
 	f.warden.cfg.Broker = lab
 	f.wake(grants.FleetWakeMember)
-	first := <-f.steps.starts
-	f.steps.end(first, wardenDoneRow(`{"status":"done","decisions":[]}`))
-	select {
-	case fire := <-f.timers.fires:
-		fire <- wardenTestTime()
-	case <-time.After(3 * time.Second):
-		t.Fatal("no retry for invalid answer")
+	const invalid = `{"status":"done","decisions":[{"rows":[2,1],"choice":"local_fast","place":1,"seconds":0,"reason":"tiny"}]}`
+	first := f.nextMemberStep()
+	if failures := f.steps.stepStarts()[0].ReturnCheck(t.Context(), []byte(invalid)); len(failures) > 0 {
+		t.Fatal(failures)
 	}
-	select {
-	case next := <-f.steps.starts:
-		if next == first {
-			t.Fatal("reused failed step")
-		}
-	case <-lab.got:
-		t.Fatal("failed decision reached broker")
-	case <-time.After(3 * time.Second):
-		t.Fatal("retry never started")
+	f.steps.end(first, wardenDoneRow(invalid))
+	next := f.nextMemberStep()
+	prompt := f.prompt(1)
+	if !strings.Contains(prompt, "rejected local_fast place 1") ||
+		!strings.Contains(prompt, `row 1 request="job-001"`) ||
+		strings.Contains(prompt, "private-") ||
+		strings.Contains(prompt, "job-000") ||
+		len(prompt) > judgeBodyBytes {
+		t.Fatal("missing bounded correction for the remaining offer or exposed stale/private data")
 	}
+	// Repeating the rejected choice on the renumbered page must not
+	// trigger the same correction again.
+	f.steps.queue(wardenDoneRow(memberWait))
+	f.steps.end(next, wardenDoneRow(strings.Replace(invalid, "[2,1]", "[1]", 1)))
+	f.warden.drives.Wait()
+	if len(f.steps.stepStarts()) != 2 || len(f.timers.delays) != 0 || len(lab.got) != 0 {
+		t.Fatal("broker rejection repeated the same correction on the renumbered page")
+	}
+	f.wake(grants.FleetWakeMember)
+	f.nextMemberStep()
+	lab.expectWait(t, 1, 1)
+}
+
+func TestMemberWardenRepeatedRejection(t *testing.T) {
+	f := newFleetWardenTest(t, "")
+	lab := &burstBroker{f.broker, memberBurst(1), make(chan []grants.MemberDecision, 1)}
+	f.warden.cfg.Broker = lab
+	bad := wardenDoneRow(`{"status":"done","decisions":[]}`)
+	f.steps.queue(bad)
+	f.steps.queue(bad)
+	f.steps.queue(wardenDoneRow(memberWait))
+	f.wake(grants.FleetWakeMember)
+	f.nextMemberStep()
+	f.nextMemberStep()
+	f.warden.drives.Wait()
+	if len(f.steps.stepStarts()) != 2 || len(f.timers.delays) != 0 || len(lab.got) != 0 {
+		t.Fatal("repeated rejection launched another call, armed a timer or reached the broker")
+	}
+	f.wake(grants.FleetWakeMember)
+	f.nextMemberStep()
+	if !strings.Contains(f.prompt(2), "return at least one ruling") {
+		t.Fatal("fresh wake lost the pending correction")
+	}
+	lab.expectWait(t, 0, 1)
 }
 
 func TestMemberDenialIsTerminal(t *testing.T) {
@@ -167,4 +256,45 @@ func TestMemberDuringCapacityReview(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("capacity review blocked admission")
 	}
+}
+
+func TestMemberWardenCorrectionInterrupted(t *testing.T) {
+	f := newFleetWardenTest(t, "")
+	lab := &burstBroker{f.broker, memberBurst(1), make(chan []grants.MemberDecision, 1)}
+	f.warden.cfg.Broker = lab
+	f.wake(grants.FleetWakeMember)
+	row := store.StepRow{End: stepLoopEndChecksFailed, Checks: []store.StepCheck{
+		{Round: 1, Name: stepLoopReturnName, Detail: "earlier failure"},
+		{Round: 2, Name: stepLoopSchemaName, Detail: strings.Repeat("private-", judgeBodyBytes)},
+	}}
+	f.steps.end(f.nextMemberStep(), row)
+	correction := f.nextMemberStep()
+	prompt := f.prompt(1)
+	if !strings.Contains(prompt, "member decision schema") || strings.Contains(prompt, "earlier failure") ||
+		strings.Contains(prompt, "private-") || len(prompt) > judgeBodyBytes {
+		t.Fatal("unsafe or unrelated schema feedback")
+	}
+	row.End, row.Result = "interrupted", memberWait
+	f.steps.end(correction, row)
+	select {
+	case delay := <-f.timers.delays:
+		if delay != evidenceSubscribeRetry {
+			t.Fatalf("interruption delay %v", delay)
+		}
+	case <-lab.got:
+		t.Fatal("applied interrupted correction")
+	case <-f.steps.starts:
+		t.Fatal("treated interruption as a rejection")
+	case <-time.After(3 * time.Second):
+		t.Fatal("lost interruption retry")
+	}
+	// Same request, replacement token. The previous answer no longer applies.
+	lab.offers[0].Token = "private-1"
+	(<-f.timers.fires) <- wardenTestTime()
+	next := f.nextMemberStep()
+	if strings.Contains(f.prompt(2), "member decision schema") {
+		t.Fatal("replacement offer inherited correction")
+	}
+	f.steps.end(next, wardenDoneRow(memberWait))
+	lab.expectWait(t, 1, 1)
 }

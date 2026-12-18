@@ -130,9 +130,10 @@ type FleetWardenConfig struct {
 // the next step. A launch runs on its class's launcher under a holder, so its end is judged when the holder ends, and
 // Resume takes up the launches a previous orreryd left running.
 type FleetWarden struct {
-	memberPending bool
-	memberCancel  context.CancelFunc
-	cfg           FleetWardenConfig
+	memberPending   bool
+	memberRejection memberRejection // owned by the single member drive
+	memberCancel    context.CancelFunc
+	cfg             FleetWardenConfig
 
 	mu      sync.Mutex
 	closed  bool

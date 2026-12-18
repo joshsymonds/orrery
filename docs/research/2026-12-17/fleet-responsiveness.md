@@ -57,7 +57,7 @@ go test -count=1 -timeout=2m -v -run "^(TestMember.*|TestAfterRelease|TestRemote
   ./internal/grants ./internal/enginehost ./cmd/orreryd'
 ```
 
-For the comparison, keep the candidate tests and replace only the two production files with their base versions using a temporary Go overlay. Expect the single timer assertion to fail. For the candidate omit the overlay and run the same test with `-count=3`.
+For the original stale-answer comparison, use the tests at `c276cc0d7` and replace only the two production files with their base versions using a temporary Go overlay. Expect the single timer assertion to fail. For the candidate omit the overlay and run the same test with `-count=3`.
 
 ```sh
 python3 - <<'PY'
@@ -75,6 +75,23 @@ with tempfile.TemporaryDirectory(dir=root) as d:
     raise SystemExit(subprocess.call(['scripts/in-devenv', '-c',
         'export GOMAXPROCS=2 GOFLAGS="-p=2 -trimpath -tags=sqlite_preupdate_hook,libsqlite3"; go test -overlay="$1" -count=1 -timeout=30s -v -run "^TestMemberAdmissionDuringProof$" ./internal/enginehost','bash',str(overlay)]))
 PY
+```
+
+## Follow-up on rejected answers
+
+On `c276cc0d7`, the step loop already returned validation failures to the same session. A fresh member step lost them. The [focused tests](../../../internal/enginehost/memberwarden_test.go) on Vermissian observed `member correction delayed by retry timer 5s` for an empty completed answer, a failed return check and a broker refusal. The [full stale page](../../../internal/enginehost/member_batch_test.go) already passed on that base. These fixtures script steps and broker responses and observe timer requests directly.
+
+The broker now identifies the first rejected live decision by position in the submitted batch. Warden matches its private token to the current page before showing the rejected choice and place. A validation failure for the whole page applies only to the same ordered offers. The feedback fits the existing page header budget. An interruption still schedules recovery.
+
+All 29 focused tests passed on the candidate. In the mixed batch, the rejected offer moved from row 2 to row 1. The first fix repeated the correction after renumbering. The final run showed two starts through the repeated rejection, zero timer requests and zero further starts until a fresh member wake. That wake delivered the corrected wait on the remaining token. A full page of stale tokens also took two starts, including the next page's single live offer.
+
+The private proof replay still recorded `Warden step-2 interrupted, retry=5s`, then `request=c2 wait=members held=m2`. After release, attempt `c2/1` succeeded while the proof grant remained active. The three steps used three grouped demand reads and zero individual reads. No live provider or fleet was involved.
+
+Run the focused cases in the candidate worktree with
+
+```sh
+bash scripts/in-devenv -c 'export GOMAXPROCS=2 GOFLAGS="-p=2 -trimpath -tags=sqlite_preupdate_hook,libsqlite3"
+go test -count=1 -timeout=2m -v -run "^(TestMember.*|TestAfterRelease|TestLocalRulings|TestStepLoopReturnCheck.*)$" ./internal/grants ./internal/enginehost'
 ```
 
 ## Other checks and live follow-up
