@@ -174,6 +174,16 @@ func releaseRequest(
 	if err != nil {
 		return ReleaseRequest{}, fmt.Errorf("release selection: %w", err)
 	}
+	// A held Change may now be building on a prerequisite's release.
+	// Use the same agreement identity as the stage service, independently
+	// of the live execution base and the remote publication lease.
+	if epic.ProofPin == nil {
+		return ReleaseRequest{}, proof.ErrUnavailable
+	}
+	agreement := epic.ProofPin.Base
+	if epic.WriterUpgrade != nil {
+		agreement = epic.WriterUpgrade.AgreementBase
+	}
 	count := int64(len(epic.ReleaseSteps))
 	if branch != "" && selection.Target != "refs/heads/"+branch ||
 		position == 0 && selection.Next != count+1 ||
@@ -189,7 +199,7 @@ func releaseRequest(
 		Round:           run.Round,
 		NodeMark:        run.Mark,
 		Generation:      store.ReleaseGeneration(flow.Releases, run.Attempt),
-		AgreementBase:   epic.Base,
+		AgreementBase:   agreement,
 		ExecutionBase:   epic.StoredBase,
 		Tip:             selection.Tip,
 		Origin:          selection.Origin,

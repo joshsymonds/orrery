@@ -614,3 +614,31 @@ func TestReleaseLaunchWithoutPolicy(t *testing.T) {
 		t.Fatalf("parked node: %v", err)
 	}
 }
+
+// A held Change starts on its predecessor's release. The agreement still owns
+// the original proof pin even though the checkout and execution base advanced.
+func TestReleaseRequestKeepsAgreementAcrossHeldStart(t *testing.T) {
+	t.Parallel()
+	flow := store.ReleaseAuthority{
+		Epic: store.ChangeRow{Phase: store.PhaseReleasing, Base: "advanced", StoredBase: "execution",
+			ProofPin: &proof.Pin{Base: "accepted"}, ReleaseSteps: []store.EpicReleaseStep{pushMainStep()}},
+		Run: store.NodeRun{Kind: "release", State: store.NodeRunning, Attempt: 1, Revision: "head"},
+		Releases: []store.ReleaseRun{{Part: store.ReleasePartCandidate, Attempt: 1, Passed: true,
+			Head: "head", Start: "tip", Evidence: "0 advanced refs/heads/main"}},
+	}
+	check := func(want string) {
+		t.Helper()
+		request, err := releaseRequest(flow, flow.Run, 1, "head", "main", nil)
+		if err != nil || request.AgreementBase != want || request.ExecutionBase != "execution" {
+			t.Errorf("agreement %q, execution %q, error %v, want %q and execution",
+				request.AgreementBase, request.ExecutionBase, err, want)
+		}
+	}
+	check("accepted")
+	flow.Epic.WriterUpgrade = &store.WriterUpgrade{AgreementBase: "original"}
+	check("original")
+	flow.Epic.ProofPin = nil
+	if _, err := releaseRequest(flow, flow.Run, 1, "head", "main", nil); !errors.Is(err, proof.ErrUnavailable) {
+		t.Fatalf("without a proof pin: %v", err)
+	}
+}
