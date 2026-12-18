@@ -43,7 +43,8 @@ type Store struct {
 	commandWaitMu sync.Mutex
 	commandWaits  map[commandWaitKey]int
 	// epicsChanged holds the listeners ListenEpicsChanged adds, in the order added (see epicsListeners).
-	epicsChanged epicsListeners
+	epicsChanged     epicsListeners
+	fulfillmentReady atomic.Pointer[func(string)]
 	// sessionEvents is the hook OnSessionEvents sets, nil when none is set.
 	sessionEvents atomic.Pointer[func(seq int64, sessions []string)]
 	// epicStored, epicEnded, firstPrompt, turnEnded and accountAdded are the hooks OnEpicStored, OnEpicEnded,
@@ -121,6 +122,16 @@ func (s *Store) OnEpicEnded(fn func(epic string)) {
 	s.epicEnded.Store(&fn)
 }
 
+// OnFulfillmentReady wakes collection for a Change after a shipment,
+// agreement decision or external evidence commits. A nil fn clears it.
+func (s *Store) OnFulfillmentReady(fn func(string)) {
+	if fn == nil {
+		s.fulfillmentReady.Store(nil)
+		return
+	}
+	s.fulfillmentReady.Store(&fn)
+}
+
 // OnFirstPrompt sets fn as the hook that a store write appending an engine session's first prompt calls, once, with
 // the session's id, synchronously, right after it commits and its connection is free again. A later prompt, a prompt of
 // a step session, and a write that rolls back or fails to commit call nothing. A nil fn clears the hook. It is safe to
@@ -171,27 +182,23 @@ func (s *Store) OnProcessRunRecorded(fn func(run ProcessRun)) {
 // lock.
 func (s *Store) fireHousekeep(marks []housekeepMark) {
 	for _, mark := range marks {
+		var fn *func(string)
 		switch mark.hook {
 		case hookEpicStored:
-			if fn := s.epicStored.Load(); fn != nil {
-				(*fn)(mark.id)
-			}
+			fn = s.epicStored.Load()
 		case hookEpicEnded:
-			if fn := s.epicEnded.Load(); fn != nil {
-				(*fn)(mark.id)
-			}
+			fn = s.epicEnded.Load()
+		case hookFulfillmentReady:
+			fn = s.fulfillmentReady.Load()
 		case hookFirstPrompt:
-			if fn := s.firstPrompt.Load(); fn != nil {
-				(*fn)(mark.id)
-			}
+			fn = s.firstPrompt.Load()
 		case hookTurnEnded:
-			if fn := s.turnEnded.Load(); fn != nil {
-				(*fn)(mark.id)
-			}
+			fn = s.turnEnded.Load()
 		case hookAccountAdded:
-			if fn := s.accountAdded.Load(); fn != nil {
-				(*fn)(mark.id)
-			}
+			fn = s.accountAdded.Load()
+		}
+		if fn != nil {
+			(*fn)(mark.id)
 		}
 	}
 }

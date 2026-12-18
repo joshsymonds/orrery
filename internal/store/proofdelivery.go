@@ -312,6 +312,9 @@ func (g *proofGraph) wakeDelivery(ctx context.Context) error {
 	if current.State != PhaseVerifying || current.Snapshot == g.delivery.Snapshot {
 		return nil
 	}
+	if g.owner == nil || !g.owner.fulfillment {
+		ctx = collectionWake(ctx, current)
+	}
 	return updateDeliveryAttention(ctx, g.q, current, time.UnixMicro(g.in.Records[0].RecordedUnixMicros))
 }
 

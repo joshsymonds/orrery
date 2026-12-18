@@ -486,13 +486,15 @@ func withEpicEvent(ctx context.Context) context.Context {
 	return context.WithValue(ctx, epicEventKey{}, true)
 }
 
-// housekeepHook names a housekeeping hook: the one of OnEpicStored, OnEpicEnded, OnFirstPrompt, OnTurnEnded or
+// housekeepHook names a housekeeping hook: the one of OnEpicStored, OnEpicEnded, OnFulfillmentReady,
+// OnFirstPrompt, OnTurnEnded or
 // OnAccountAdded a write calls for a mark's id.
 type housekeepHook int
 
 const (
 	hookEpicStored housekeepHook = iota + 1
 	hookEpicEnded
+	hookFulfillmentReady
 	hookFirstPrompt
 	hookTurnEnded
 	hookAccountAdded

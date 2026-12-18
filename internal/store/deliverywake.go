@@ -34,6 +34,9 @@ func deliveryEnded(ctx context.Context, queries *sqlcgen.Queries, change string,
 			next.State, next.Words = deliveryNeedsWork, closedBrief(plan.Contract)
 		}
 	}
+	if next.State == PhaseVerifying {
+		ctx = withHousekeepMark(ctx, hookFulfillmentReady, change)
+	}
 	return setDeliveryAttention(ctx, queries, next)
 }
 
@@ -78,7 +81,7 @@ func deliveryProofEnded(ctx context.Context, db sqlcgen.DBTX, run string, at tim
 	for _, requirement := range record.GetRequirements() {
 		for _, proof := range requirement.GetEvidence() {
 			if proof.GetRun() == run && proof.GetApplicable() {
-				return updateDeliveryAttention(ctx, sqlcgen.New(db), record, at)
+				return updateDeliveryAttention(collectionWake(ctx, record), sqlcgen.New(db), record, at)
 			}
 		}
 	}
@@ -94,6 +97,13 @@ func compositionBrief(contract string, version, plan int64) string {
 		"or report fails or undetermined. Refresh the snapshot. "+
 		"Use plan_decide judge with that snapshot, a reason and verdict per requirement citing applicable runs. "+
 		"A shipment alone proves no claim.", contract, version, plan)
+}
+
+func collectionWake(ctx context.Context, record *v1.DeliveryRecord) context.Context {
+	if changes := record.GetPlan().GetChanges(); record.GetState() == PhaseVerifying && len(changes) != 0 {
+		return withHousekeepMark(ctx, hookFulfillmentReady, changes[0].GetId())
+	}
+	return ctx
 }
 
 func updateDeliveryAttention(
@@ -144,7 +154,7 @@ func notifyDeliveryDecision(ctx context.Context, db sqlcgen.DBTX, record *v1.Del
 		return nil
 	}
 	queries := sqlcgen.New(db)
-	if err := updateDeliveryAttention(ctx, queries, record, at); err != nil {
+	if err := updateDeliveryAttention(collectionWake(ctx, record), queries, record, at); err != nil {
 		return err
 	}
 	last := decisions[len(decisions)-1]

@@ -37,16 +37,33 @@ func (h *sessionHost) subscribeProofFlow(st *store.Store, wake func([]string)) *
 		return nil
 	}
 	collector := newFulfillmentCollector(h.proofStages)
-	h.subscribeFlowWake(st, func(ids []string) {
-		wake(ids)
-		collector.signal(ids...)
+	h.fulfillmentWake.set(func(ids []string) {
+		// Only boot requests a full scan. A member may host no Changes.
+		if len(ids) > 0 {
+			collector.signal(ids...)
+		}
 	})
+	// Placement and capture commits change the epic revision too. They are
+	// results of this pass, not requests to repeat it.
+	st.OnFulfillmentReady(func(id string) { collector.signal(id) })
+	h.subscribeFlowWake(st, wake)
+	stop := h.stopFlowWake
+	h.stopFlowWake = func() {
+		stop()
+		st.OnFulfillmentReady(nil)
+		h.fulfillmentWake.set(nil)
+	}
 	return collector
 }
 
 // A full recovery pass (nil) subsumes targeted wakes. Serialize publishers
 // so a second shipment cannot displace the first before the collector runs.
 func (c *fulfillmentCollector) signal(ids ...string) {
+	c.enqueue(true, ids...)
+}
+
+// A real wake takes precedence over a replacement for the same Change.
+func (c *fulfillmentCollector) enqueue(recheck bool, ids ...string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	pending := make(map[string]bool)
@@ -58,7 +75,7 @@ func (c *fulfillmentCollector) signal(ids ...string) {
 		pending = nil
 	} else if pending != nil {
 		for _, id := range ids {
-			pending[id] = true
+			pending[id] = pending[id] || recheck
 		}
 	}
 	c.wake <- pending
@@ -71,15 +88,15 @@ func (c *fulfillmentCollector) run(ctx context.Context, logger *slog.Logger) {
 		case <-ctx.Done():
 			return
 		case changes := <-c.wake:
-			if err := c.collect(ctx, slices.Collect(maps.Keys(changes))...); err != nil && ctx.Err() == nil {
+			if err := c.pass(ctx, changes); err != nil && ctx.Err() == nil {
 				logger.ErrorContext(ctx, "collect fulfillment", "error", err)
 			}
 		}
 	}
 }
 
-func (c *fulfillmentCollector) collect(ctx context.Context, changes ...string) error {
-	ids, err := c.stages.st.PendingFulfillments(ctx, changes...)
+func (c *fulfillmentCollector) pass(ctx context.Context, changes map[string]bool) error {
+	ids, err := c.stages.st.PendingFulfillments(ctx, slices.Collect(maps.Keys(changes))...)
 	if err != nil {
 		return fmt.Errorf("list fulfillment: %w", err)
 	}
@@ -93,7 +110,11 @@ func (c *fulfillmentCollector) collect(ctx context.Context, changes ...string) e
 		if delivery.State != store.PhaseVerifying {
 			continue
 		}
-		if gap := c.delivery(ctx, delivery); gap != nil {
+		recheck := len(changes) == 0 ||
+			slices.ContainsFunc(delivery.Plan.Changes, func(member *v1.DeliveryChange) bool {
+				return changes[member.Id]
+			})
+		if gap := c.delivery(ctx, delivery, recheck); gap != nil {
 			gaps = append(gaps, gap, c.stages.st.FulfillmentGap(ctx, delivery, gap.Error(), c.stages.host.fleetNow()))
 		}
 	}
@@ -115,7 +136,7 @@ func (r *fulfillmentReceiver) gap(err error) error {
 
 // Register the entire combination before a review advances the evidence
 // snapshot. Keep the agreement and released inputs local to this pass.
-func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecord) error {
+func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecord, recheck bool) error {
 	actor, err := c.stages.st.DesignConversation(ctx, d.Design)
 	if err != nil {
 		return fmt.Errorf("fulfillment actor: %w", err)
@@ -128,14 +149,43 @@ func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecor
 	var gaps []error
 	for _, member := range d.Plan.Changes {
 		group, setupErr := c.member(ctx, d, member.Id, actor, inputs)
+		if errors.Is(setupErr, proof.ErrStale) {
+			// Only a different snapshot warrants automatic re-registration.
+			// A stale fence on the same snapshot needs the Director.
+			current, readErr := c.stages.st.Delivery(ctx, &v1.DeliveryGetRequest{Contract: d.Contract})
+			if readErr == nil && current.Snapshot != d.Snapshot {
+				c.signal(member.Id)
+				return nil
+			}
+			setupErr = errors.Join(setupErr, readErr)
+		}
 		if setupErr != nil {
 			gaps = append(gaps, fmt.Errorf("%s: %w", member.Id, setupErr))
 		}
 		receivers = append(receivers, group...)
 	}
+	return errors.Join(errors.Join(gaps...), c.checkClaims(ctx, receivers, inputs, recheck))
+}
+
+func (c *fulfillmentCollector) checkClaims(
+	ctx context.Context,
+	receivers []*fulfillmentReceiver,
+	inputs store.FulfillmentInputs,
+	recheck bool,
+) error {
+	var gaps []error
 	checks := make(fulfillmentInventories)
 	var pending []*fulfillmentReceiver
 	for _, r := range receivers {
+		// Replacement is a continuation of the original pass. Keep live
+		// sibling rows as hints without retrying their reviews or starting
+		// another round of measurements on a moving environment.
+		if !recheck && inputs.Registered(r.spec.Change, r.spec.Requirement) {
+			if inspectErr := r.inspect(ctx, c.stages); inspectErr != nil {
+				gaps = append(gaps, r.gap(inspectErr))
+			}
+			continue
+		}
 		due, checkErr := c.recheck(ctx, r, checks)
 		if checkErr != nil {
 			gaps = append(gaps, r.gap(checkErr))
@@ -264,7 +314,7 @@ func (c *fulfillmentCollector) retire(ctx context.Context, r *fulfillmentReceive
 	if err := c.stages.InvalidateStage(ctx, r.auth, r.auth.Access.Stage.Activation, reason.Error()); err != nil {
 		return errors.Join(reason, err)
 	}
-	c.signal(r.spec.Change)
+	c.enqueue(false, r.spec.Change)
 	return nil
 }
 

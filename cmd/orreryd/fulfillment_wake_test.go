@@ -1,0 +1,188 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// End reviews through the real restart publication path. Other replies
+// complete synchronously and notify the same interpreter relay.
+type publishingJudge struct {
+	*proofStepScript
+	host        *sessionHost
+	st          *store.Store
+	interrupted map[string]bool
+}
+
+func (j *publishingJudge) Start(ctx context.Context, step enginehost.StepStart) (string, error) {
+	id, err := j.proofStepScript.Start(ctx, step)
+	if err != nil {
+		return "", err
+	}
+	if j.interrupted == nil || !strings.Contains(step.Schema, `"assertion"`) {
+		j.host.stepEpicWake(step.Epic)
+		return id, nil
+	}
+	add := store.StepAdd{
+		ID:       id,
+		Epic:     step.Epic,
+		Agent:    step.Role,
+		ReadOnly: true,
+		Prompt:   step.Prompt,
+		Caller:   step.Caller,
+	}
+	if err = j.st.ApplyEngine(ctx, []store.EngineOp{add}, routingNow()); err != nil {
+		return "", fmt.Errorf("add review: %w", err)
+	}
+	if err = j.host.steps.Reconcile(ctx); err != nil {
+		return "", fmt.Errorf("interrupt review: %w", err)
+	}
+	j.interrupted[id] = true
+	return id, nil
+}
+
+func (j *publishingJudge) Subscribe(ctx context.Context, ids []string) (*enginehost.StepSubscription, error) {
+	if len(ids) == 1 && j.interrupted[ids[0]] {
+		return j.host.steps.Subscribe(ctx, ids)
+	}
+	return j.proofStepScript.Subscribe(ctx, ids)
+}
+
+func TestFulfillmentWake(t *testing.T) {
+	for _, interrupt := range []bool{true, false} {
+		t.Run(fmt.Sprintf("interrupted=%t", interrupt), func(t *testing.T) {
+			ctx := t.Context()
+			f := newDeliveryCase(t, false, false)
+			h := f.stages.host
+			f.placement.sources = f.inputs("producer")
+			f.ship(f.owner.ID, 1, "consumer")
+			f.ship(f.peer, 1, "producer")
+			f.takeWake(t)
+			h.steps = enginehost.NewSteps(
+				enginehost.StepsConfig{Store: f.st, Writer: remoteGrantWriter(t, f.st), EpicWake: h.stepEpicWake},
+			)
+			t.Cleanup(h.steps.Close)
+			h.proofRuns.WakeChecks = h.flowWake.Wake
+			j := &publishingJudge{proofStepScript: &proofStepScript{results: map[string]string{}}, host: h, st: f.st}
+			if interrupt {
+				j.interrupted = map[string]bool{}
+			}
+			f.useJudges(t, j)
+			err := f.collector.collect(ctx, f.peer)
+			if interrupt && (!errors.Is(err, proof.ErrUnavailable) || len(j.interrupted) != 2) ||
+				!interrupt && err != nil {
+				t.Fatalf("interrupted %d, collection: %v", len(j.interrupted), err)
+			}
+			if j.starts.review != 2 || f.placement.launches != 2 {
+				t.Fatalf("starts %+v launches %d", j.starts, f.placement.launches)
+			}
+			select {
+			case queued := <-f.collector.wake:
+				t.Fatalf("judge ends scheduled another collection for %v", queued)
+			default:
+			}
+			if interrupt {
+				j.interrupted = nil
+				if err := f.collector.collect(
+					ctx,
+					f.peer,
+				); err != nil || j.starts.review != 4 ||
+					f.placement.launches != 2 {
+					t.Fatalf("external recovery: %v, starts %+v launches %d", err, j.starts, f.placement.launches)
+				}
+			}
+		})
+	}
+}
+
+// The evidence suffix moved after the delivery read but before the first
+// registration. The same released combination still needs collection.
+func TestFulfillmentRegistrationWake(t *testing.T) {
+	ctx := t.Context()
+	f := newDeliveryCase(t, false, false)
+	f.placement.sources = f.inputs("producer")
+	f.ship(f.owner.ID, 1, "consumer")
+	f.ship(f.peer, 1, "producer")
+	f.takeWake(t)
+	d, err := f.st.Delivery(ctx, &v1.DeliveryGetRequest{Change: f.peer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _, _ := strings.Cut(d.Snapshot, ".")
+	d.Snapshot = key + "." + strings.Repeat("0", 64)
+	if err = f.collector.delivery(ctx, d, true); err != nil || f.placement.launches != 0 {
+		t.Fatalf("obsolete registration generated a gap or ran work: %v, %d launches", err, f.placement.launches)
+	}
+	select {
+	case ids := <-f.collector.wake:
+		if !ids[f.peer] && !ids[f.owner.ID] {
+			t.Fatalf("expected targeted wake, got %v", ids)
+		}
+	default:
+		t.Fatal("missing collection for current snapshot")
+	}
+	if err = f.collector.collect(ctx, f.peer); err != nil || f.placement.launches != 2 {
+		t.Fatalf("fresh collection: %v, %d launches", err, f.placement.launches)
+	}
+}
+
+func (f *deliveryCase) takeWake(t *testing.T) map[string]bool {
+	t.Helper()
+	select {
+	case wake := <-f.collector.wake:
+		return wake
+	default:
+		t.Fatal("missing fulfillment wake")
+		return nil
+	}
+}
+
+func TestFulfillmentReplacementWake(t *testing.T) {
+	f := newDeliveryCase(t, false, true)
+	ctx := t.Context()
+	m := f.placement
+	m.sources = f.inputs("producer")
+	f.ship(f.owner.ID, 1, "consumer")
+	f.ship(f.peer, 1, "producer")
+	drive := func(want int) {
+		t.Helper()
+		wake := f.takeWake(t)
+		if err := f.collector.pass(ctx, wake); err != nil || m.launches != want {
+			t.Fatalf("wake %v: %v, launches %d want %d", wake, err, m.launches, want)
+		}
+	}
+	drive(4)
+	// A replacement must not start another revalidation of siblings.
+	// Otherwise a moving input on alternating claims can sustain a loop.
+	m.changedChange, m.changedRequirement = f.peer, "R2"
+	f.stages.host.fulfillmentWake.Wake([]string{f.peer})
+	drive(4)
+	m.changedRequirement = "R1"
+	drive(5)
+	select {
+	case queued := <-f.collector.wake:
+		t.Fatalf("replacement scheduled another pass: %v", queued)
+	default:
+	}
+	// An independent signal still detects the second change.
+	f.stages.host.fulfillmentWake.Wake([]string{f.peer})
+	drive(5)
+	drive(6)
+}
+
+// collect simulates a fresh signal, including a boot pass with no named Changes.
+func (c *fulfillmentCollector) collect(ctx context.Context, changes ...string) error {
+	wake := make(map[string]bool)
+	for _, change := range changes {
+		wake[change] = true
+	}
+	return c.pass(ctx, wake)
+}

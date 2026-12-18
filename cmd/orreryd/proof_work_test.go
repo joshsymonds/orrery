@@ -357,28 +357,7 @@ func TestFulfillmentVerifierWork(t *testing.T) {
 			fixture.ship(fixture.owner.ID, 1, "consumer")
 			fixture.ship(fixture.peer, 1, "producer")
 			script := &proofStepScript{results: make(map[string]string), offerReuse: reuse}
-			model := proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
-				req := j.Request
-				judge := enginehost.ProofModel{
-					Steps:  script,
-					Reader: fixture.st,
-					Access: enginehost.ProofRunAccess(fixture.st, req.Actor),
-					Start: enginehost.StepStart{
-						Role:   "evidence-judge",
-						Epic:   req.Scope.Change,
-						Caller: store.EpicCaller{Session: req.Actor},
-					},
-				}
-				return judge.Decide(ctx, j)
-			})
-			svc := &fixture.stages.host.proofRuns.Services
-			svc.Model = model
-			app, ok := svc.Application.(enginehost.ProofApplicability)
-			if !ok {
-				t.Fatalf("expected production applicability, got %T", svc.Application)
-			}
-			app.Model = model
-			svc.Application = app
+			fixture.useJudges(t, script)
 			want := 4
 			if reuse {
 				want = 2
@@ -403,4 +382,30 @@ func TestFulfillmentVerifierWork(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (fixture *deliveryCase) useJudges(t *testing.T, steps enginehost.EvidenceSteps) {
+	t.Helper()
+	model := proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+		req := j.Request
+		judge := enginehost.ProofModel{
+			Steps:  steps,
+			Reader: fixture.st,
+			Access: enginehost.ProofRunAccess(fixture.st, req.Actor),
+			Start: enginehost.StepStart{
+				Role:   "evidence-judge",
+				Epic:   req.Scope.Change,
+				Caller: store.EpicCaller{Session: req.Actor},
+			},
+		}
+		return judge.Decide(ctx, j)
+	})
+	svc := &fixture.stages.host.proofRuns.Services
+	svc.Model = model
+	app, ok := svc.Application.(enginehost.ProofApplicability)
+	if !ok {
+		t.Fatalf("expected production applicability, got %T", svc.Application)
+	}
+	app.Model = model
+	svc.Application = app
 }

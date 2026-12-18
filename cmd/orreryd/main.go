@@ -1296,6 +1296,9 @@ type sessionHost struct {
 	callerEventsDone chan struct{}
 	// flowWake is the relay the steps' EpicWake hands epics to. startFlow sets it to the interpreter's Wake.
 	flowWake flowWakeRelay
+	// fulfillmentWake covers committed changes and members becoming ready.
+	// Interpreter callbacks from proof collection must not feed it.
+	fulfillmentWake flowWakeRelay
 	// dueWake is the relay the steps' Stored and the epic writes wake the due pass through. startDue sets it to the due
 	// pass's Wake.
 	dueWake dueWakeRelay
@@ -2615,7 +2618,9 @@ func (h *sessionHost) wakeOnTake(
 			logger.WarnContext(ctx, "list epics to wake for a host's take", "host", name, "err", err)
 			return
 		}
-		h.flowWake.Wake(epicsOnHost(epics, name))
+		ids := epicsOnHost(epics, name)
+		h.flowWake.Wake(ids)
+		h.fulfillmentWake.Wake(ids)
 	})
 }
 

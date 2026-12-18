@@ -1582,6 +1582,13 @@ func (s *Store) FulfillmentInputs(
 	return inputs, nil
 }
 
+// Registered reports a live fence at the time of the delivery read.
+// Only a fresh inspection can establish which evidence still applies.
+func (in FulfillmentInputs) Registered(change, requirement string) bool {
+	_, ok := in.fences[fulfillmentClaim{change, requirement}]
+	return ok
+}
+
 // Receiver keeps the exact original snapshot for a previously registered claim.
 func (in FulfillmentInputs) Receiver(spec proof.ActivationSpec) (proof.ActivationSpec, error) {
 	if spec.Actor != in.actor {

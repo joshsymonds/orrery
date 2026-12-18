@@ -14,6 +14,14 @@ These private tests stop at different boundaries. Their counts cannot be added t
 | [Two Changes and two Requirements](../../../cmd/orreryd/prooffulfillment_test.go) | Four inventories, four launches | Two inventories per pass, two launches with reuse | Each claim still gets its own review. The same observation can support one claim and disprove another. |
 | [Stale partial Warden decision](fleet-responsiveness.md) | Five-second delay before considering an unrelated command | No retry timer for the vanished offer | The interrupted answer still requires recovery. The command starts once after capacity becomes available. |
 
+## Collector wake and recovery
+
+The [wake tests](../../../cmd/orreryd/fulfillment_wake_test.go) reproduce the extra collection on the earlier wiring. Two shipments triggered one pass. After two launches the queue contained both Change IDs again, even with both reviews successful. With the step supervisor reconciling interrupted reviews the same two IDs returned. Separating step callbacks alone left four notifications from placement and capture writes.
+
+The collector now receives committed delivery events and member readiness. Neither pass queues another collection. An external wake after interruption finishes the two missing reviews while physical launches stay at two. Registration against an obsolete evidence snapshot previously reported a gap to the Director. The same case now schedules the current snapshot and launches nothing against the obsolete one.
+
+A second control changes R2, then moves R1 while the R2 replacement is pending. Previously the replacement itself scheduled more work. Four initial launches now become five and the queue empties. A new external signal detects R1 and causes launch six. A replacement still validates its own inputs and any observation it borrows.
+
 ## Fulfillment prompts and elapsed time
 
 [Verifier fixture](../../../cmd/orreryd/proof_work_test.go) on Vermissian, production code at `c3f388704`. Run `TestFulfillmentVerifierWork` with verbose output in the development environment. The same candidate executes both strategies. The scripted verifier either asks for a new run or reads a matching observation ID from the prompt and chooses reuse. The test uses PostgreSQL and production prompt construction and reply processing. It substitutes discovery, command execution and model responses.
