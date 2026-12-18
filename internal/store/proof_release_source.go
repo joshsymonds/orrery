@@ -16,6 +16,14 @@ import (
 type releaseSource struct {
 	digest string
 	next   int64
+	// Set only inside ReleaseSources while validating a prior activation
+	// under the current transaction. This never authorizes a stage write.
+	reading releaseRead
+}
+
+type releaseRead struct {
+	activation  proof.Activation
+	observation string
 }
 
 func (o *stageOwner) releaseInputs(
@@ -136,6 +144,7 @@ func (g *proofGraph) releaseEvidence(ctx context.Context, keys []proof.StageKey)
 	var out []ReleaseEvidence
 	for _, p := range progress {
 		g.owner.key, g.access.Stage = p.Key, p.Key
+		g.owner.source.reading = releaseRead{activation: p.Key.Activation}
 		source, readErr := g.releaseMeasurement(ctx, p, eligible)
 		if readErr != nil {
 			return nil, readErr
@@ -237,7 +246,13 @@ func (g *proofGraph) releaseMeasurement(
 	}
 	result := g.nodes[p.ApplicationID].GetResult()
 	obs := result.GetApplicability().GetObservationIds()
-	if len(obs) != 1 || !eligible[releaseObservation{p.Key.Key(), obs[0]}] {
+	if len(obs) != 1 {
+		return none, nil
+	}
+	// verifyProgress must have traced borrowed credit to the exact
+	// physical run. The ordinary batched lookup covers direct runs.
+	if obs[0] == "" || !eligible[releaseObservation{p.Key.Key(), obs[0]}] &&
+		g.owner.source.reading.observation != obs[0] {
 		return none, nil
 	}
 	decision := g.nodes[result.DecisionId].GetDecision()

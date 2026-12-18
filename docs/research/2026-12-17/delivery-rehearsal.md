@@ -14,6 +14,12 @@ These private tests stop at different boundaries. Their counts cannot be added t
 | [Two Changes and two Requirements](../../../cmd/orreryd/prooffulfillment_test.go) | Four inventories, four launches | Two inventories per pass, two launches with reuse | Each claim still gets its own review. The same observation can support one claim and disprove another. |
 | [Stale partial Warden decision](fleet-responsiveness.md) | Five-second delay before considering an unrelated command | No retry timer for the vanished offer | The interrupted answer still requires recovery. The command starts once after capacity becomes available. |
 
+## Publication evidence
+
+[Release source tests](../../../cmd/orreryd/proof_work_test.go) exercise the decision and queued launch separately at each of five publication positions. In the real recipe inventory case a sibling ships after the first step. The unfinished Change retains the same source inputs. Two obligations use one selection, two applicability judgments, two reviews and one launch. Removing the discovery response blocks launch. An unsuccessful reuse probe during a decision leaves the affected obligation due for fresh proof.
+
+In the two-gate case, the second binding borrows the first binding's observation. On `03aea33e7` step two added one launch and three judgments. The [source lookup](../../../internal/store/proof_release_source.go) now follows the producer within the same registered earlier activation. Five steps take one launch and two selections, two applicability judgments and two reviews. Withdrawing the activation while queued refuses publication and requires a new launch and both gates' judgments. A changed manifest also blocks launch. Launch authority still comes from the current selection and the current review.
+
 ## Collector wake and recovery
 
 The [wake tests](../../../cmd/orreryd/fulfillment_wake_test.go) reproduce the extra collection on the earlier wiring. Two shipments triggered one pass. After two launches the queue contained both Change IDs again, even with both reviews successful. With the step supervisor reconciling interrupted reviews the same two IDs returned. Separating step callbacks alone left four notifications from placement and capture writes.

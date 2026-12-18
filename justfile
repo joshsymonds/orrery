@@ -47,7 +47,7 @@ delivery-rehearsal:
     TestProofRecoveryApplicability TestStepLoopReturnCheckEndsDoneWithoutHaikuJudge \
     TestJudgeLoopMetEndsDoneWithVerdictStored TestJudgeLoopUnmetThenMetSendsOneContinueAndEndsDone \
     TestOverlappingReleasePushes TestReleaseRereviewsWithTheDelta TestReleaseReviewsInFullWhenTheEpicsChangeMayHaveMoved \
-    TestReleaseReviewerUnresolved TestReleaseLaunchReviewRecovery TestProductionReleaseAuthority \
+    TestReleaseReviewerUnresolved TestReleaseLaunchReviewRecovery TestReleaseFenceRecovery TestReleaseLaunchWithoutPolicy TestProductionReleaseAuthority \
     TestReleaseReviewerStartsOnceBeforeStepOne TestReleaseReviewerRefusalReplans TestReleaseWorkCounts TestReleaseSourceWork TestProofReleaseBarrier \
     TestProofSchemaUpgrade TestRepositoryFixtureReaders TestStageReaders TestGeneratedReaders TestUncoveredPathBlocksExclusion" ./scripts/proofproject ./internal/planner ./cmd/orreryd ./internal/enginehost ./internal/interpret ./internal/store
     rehearse "TestBuildSigkillDuringImplementerStartsItOnce TestReviewKillSigkillResumesReviewFromStore \

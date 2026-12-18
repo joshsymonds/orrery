@@ -180,7 +180,7 @@ func (g *proofGraph) siblingSource(
 	if !source.local(id, "observation") {
 		return nil, proof.ErrStale
 	}
-	if stageErr := source.checkStage(ctx, false); stageErr != nil {
+	if stageErr := g.checkSiblingStage(ctx, &source); stageErr != nil {
 		return nil, stageErr
 	}
 	if !shareableBinding(owner.binding) || !shareableBinding(g.owner.binding) {
@@ -190,6 +190,28 @@ func (g *proofGraph) siblingSource(
 		return nil, priorErr
 	}
 	return &source, nil
+}
+
+// earlierReleaseKeys checked the registration, digest and history for
+// this exact activation. Its sibling shares that authority but must bind
+// its own gate. An old cursor cannot pass the live launch check.
+func (g *proofGraph) checkSiblingStage(ctx context.Context, source *proofGraph) error {
+	read := g.owner.source.reading
+	if read.activation.Key() == "" {
+		return source.checkStage(ctx, false)
+	}
+	key := source.owner.key
+	if !g.owner.release || key.Stage != releaseKind || key.Activation != read.activation ||
+		!proto.Equal(source.owner.scope(), g.in.Scope) {
+		return proof.ErrForbidden
+	}
+	if err := source.checkBinding(false); err != nil {
+		return err
+	}
+	if source.owner.binding.Scope.Always {
+		return proof.ErrForbidden
+	}
+	return nil
 }
 
 func (g *proofGraph) checkPrior(ctx context.Context, consumer *proofConsumer, id string) error {
@@ -276,7 +298,11 @@ func (g *proofGraph) priorSource(ctx context.Context, app *v1.ProofRecord_Applic
 			if runErr := g.checkPriorRun(ctx, key, app.ObservationId); runErr != nil {
 				return nil, runErr
 			}
-			return g.siblingSource(ctx, key, app.Source, app.ObservationId)
+			source, sourceErr := g.siblingSource(ctx, key, app.Source, app.ObservationId)
+			if read := &g.owner.source.reading; read.activation.Key() != "" && sourceErr == nil {
+				read.observation = app.ObservationId
+			}
+			return source, sourceErr
 		}
 	}
 	return nil, proof.ErrForbidden

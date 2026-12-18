@@ -175,7 +175,7 @@ func TestProofWorkCounts(t *testing.T) {
 // Only discovery, physical work and the verifier's replies are scripted.
 func TestReleaseSourceWork(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"unchanged", "external", "fresh", "withdrawn", "discovery", "prior", "inventory"} {
+	for _, mode := range []string{"unchanged", "external", "fresh", "withdrawn", "discovery", "prior", "prior-withdrawn", "inventory"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			releaseSourceWork(t, mode)
@@ -209,7 +209,7 @@ scope={required=true, phases=["check"]}
 witnesses=[{id="whole-sockets",member="whole-sockets",assertion="sockets"}]
 `
 	decl := declaration
-	if mode == "prior" {
+	if strings.HasPrefix(mode, "prior") {
 		policy += `[[bindings]]
 stage="release"
 gate="second"
@@ -247,7 +247,7 @@ scope={required=true, phases=["check"]}
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := &proofStepScript{results: make(map[string]string), offerReuse: mode == "prior"}
+	script := &proofStepScript{results: make(map[string]string), offerReuse: strings.HasPrefix(mode, "prior")}
 	model.Steps = script
 	placement := &groupPlacement{productionStages: p, finish: true}
 	var resolver proof.InputResolver = placement
@@ -373,7 +373,7 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 		wantLaunches = 2
 	}
 	want := proofStepCounts{selection: 1, applicability: 2, review: 2}
-	if mode == "prior" {
+	if strings.HasPrefix(mode, "prior") {
 		want.selection = 2
 	}
 	for step := int64(1); step <= 5; step++ {
@@ -389,10 +389,10 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 		if mode == "external" && step == 3 {
 			placement.changedMember = "whole-lint"
 		}
-		// The second binding borrowed step one's physical run. Without
-		// that binding's own reservation it must prove the obligation again.
+		// The second binding in the prior case must retain the original
+		// producer and its own approval throughout unchanged publication.
 		if (mode == "fresh" || mode == "discovery") && step > 1 ||
-			mode == "external" && step == 3 || mode == "prior" && step == 2 {
+			mode == "external" && step == 3 {
 			wantLaunches++
 			want.selection++
 			want.applicability++
@@ -402,14 +402,17 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 			if !drive && step == 3 && mode == "inventory" {
 				stages.missingReport(t, req, row, report)
 			}
-			if !drive && step == 3 && mode == "withdrawn" {
+			if !drive && step == 3 && (mode == "withdrawn" || mode == "prior-withdrawn") {
 				stages.withdrawQueued(t, req, row)
 				wantLaunches++
+				if mode == "prior-withdrawn" {
+					want.selection++
+				}
 				want.selection++
 				want.applicability += 2
 				want.review += 2
 			}
-			if !drive && step == 3 && mode == "unchanged" {
+			if !drive && step == 3 && (mode == "unchanged" || mode == "prior") {
 				placement.changedTree = true
 				if err = interpret.CheckReleaseProof(ctx, stages, req, policy, row, false); err == nil {
 					t.Fatal("queued launch trusted a changed manifest")
