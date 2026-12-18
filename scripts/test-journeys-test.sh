@@ -42,9 +42,10 @@ cat >"$fakes/go" <<'EOF'
 set -euo pipefail
 if [ "$1" != test ]; then exec "${FAKE_REAL_GO:?go is not on PATH}" "$@"; fi
 shift
-run='' mode=plain pkgs=()
+run='' mode=plain timeout='' pkgs=()
 while [ "$#" -gt 0 ]; do
     case $1 in
+        -timeout=*) timeout=${1#-timeout=} ;;
         -run) run=$2; shift ;;
         -run=*) run=${1#-run=} ;;
         -v) [ "$mode" = json ] || mode=v ;;
@@ -92,7 +93,10 @@ for p in "${pkgs[@]}"; do
         ran=$((ran + 1))
         [ "$mode" != json ] || event run "$t"
         [ "$mode" = plain ] || say "=== RUN   $t" "$t"
-        if [ "$t" = TestJourneys ]; then reports; fi
+        if [ "$t" = TestJourneys ]; then
+            [[ $timeout == 20m ]] || { echo "missing outer journey timeout" >&2; exit 1; }
+            reports
+        fi
         [ "$mode" = plain ] || say "--- PASS: $t (0.00s)" "$t"
         [ "$mode" != json ] || event pass "$t"
     done

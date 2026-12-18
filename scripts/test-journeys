@@ -92,7 +92,10 @@ case $ORRERY_JOURNEY_PROOF in
       ./internal/journeys/suite ./internal/journeys/director ./internal/journeys/released ./internal/journeys/workflow
     ;;
 esac
-go test -count=1 -v -run '^TestJourneys$' ./internal/journeys/suite
+# The combined pass took 92 seconds with six slots. Allow multiple waves
+# of four-minute case guards and their cleanup on smaller workers, within
+# the agreement's 30-minute capture limit.
+go test -timeout=20m -count=1 -v -run '^TestJourneys$' ./internal/journeys/suite
 [[ -s "$out/selected" ]] || { echo "No journeys selected" >&2; exit 1; }
 while IFS= read -r name; do
   [[ -s "$out/$name.json" ]] || { echo "Missing report for $name" >&2; exit 1; }
