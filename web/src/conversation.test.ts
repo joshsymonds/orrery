@@ -80,6 +80,24 @@ function held(init: Partial<Conversation> = {}): Conversation {
   };
 }
 
+test("partial replies reuse the visible transcript until an item or a hidden prompt changes", () => {
+  const history = held({items: [
+    makeItem("reply"),
+    makePrompt("queued", "p"),
+    create(ConversationItemSchema, { kind: "reply", parent: "tool", text: "child" }),
+  ]});
+  const shown = shownItems(history);
+  const partial = applyDelta(history, sessionDelta({ unfinished: [makeUnfinished("more")] }));
+  assert.equal(partial.items, history.items);
+  assert.equal(shownItems(partial), shown);
+  const queued = applyDelta(partial, sessionDelta({ queued: [makeQueued("p", "queued")] }));
+  assert.deepEqual(shownItems(queued), [history.items[0]]);
+  const sent = applyDelta(queued, sessionDelta({}));
+  assert.deepEqual(shownItems(sent), shown);
+  const next = applyDelta(sent, sessionDelta({ items: [makeItem("next")] }));
+  assert.deepEqual(shownItems(next), [...shown, next.items.at(-1)]);
+});
+
 test("a reset holds every item the delta carries, its oldest cursor, its state, and its unfinished set", () => {
   const next = applyDelta(
     held(),

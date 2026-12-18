@@ -24,6 +24,8 @@ export interface Match {
 // thinking is not searched. An interrupted item, a result that answers no call, and a call that creates an epic and
 // whose result is not an error (it draws as the epic's card) are not searched. An empty query matches nothing.
 export function findMatches(items: ConversationItem[], query: string, unfinished: EngineText[] = []): Match[] {
+  // A closed find bar also reaches here on streaming updates. Avoid parsing the transcript as Markdown.
+  if (query === "") return [];
   const answers = resultsByCall(items);
   const matches: Match[] = [];
   items.forEach((item, index) => {

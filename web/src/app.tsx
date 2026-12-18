@@ -3443,12 +3443,13 @@ function LiveApp({
   handler.current = (event: KeyboardEvent) => {
     if (!owner || (desktop && !document.hasFocus())) return;
     if (event.key === "i" || event.key === "PageUp" || event.key === "PageDown" || event.key === "End") {
+      const active = document.activeElement;
+      // Typing into a draft needs no document-wide overlay scan.
+      if (event.key === "i" && (event.repeat || active?.closest("input, textarea, select, [contenteditable], [role=textbox]"))) return;
       if (!ready || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
           event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
           pickerOpen || starter || noticesOpen || openMenu || flyout || renaming || overlayOpen()) return;
-      const active = document.activeElement;
       if (event.key === "i") {
-        if (event.repeat || active?.closest("input, textarea, select, [contenteditable], [role=textbox]")) return;
         const box = pinned && active?.closest(".read.pinned") ? pinnedInputs.current.get(pinned.key) : currentComposer();
         if (!box || !writable(box)) return;
         box.focus({ preventScroll: true });

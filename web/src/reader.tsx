@@ -529,6 +529,8 @@ export function Reader({
       return;
     }
     // Only a compaction row draws the open state, so a toggle of it leaves every other row as it was.
+    // A skipped row keeps its original child props. Passing unused navigation callbacks
+    // would pin a whole earlier App render and transcript for every ordinary message.
     rows.push(
       <MemoItemRow
         key={keys[first]}
@@ -542,8 +544,8 @@ export function Reader({
         onToggleOpen={rowToggle}
         query={query}
         current={currentAt(first)}
-        epicCalls={rowCalls}
-        contractCalls={contractCalls}
+        epicCalls={group.epic ? rowCalls : undefined}
+        contractCalls={group.contract ? contractCalls : undefined}
       />,
     );
   });
@@ -728,8 +730,8 @@ function sameItemRow(previous: ItemRowProps, next: ItemRowProps): boolean {
     previous.query === next.query &&
     previous.current === next.current &&
     sameStep(previous.step, next.step) &&
-    (previous.epicCalls === next.epicCalls || !readsEpicCalls(next.item)) &&
-    (previous.contractCalls === next.contractCalls || !readsContractCalls(next.item))
+    previous.epicCalls === next.epicCalls &&
+    previous.contractCalls === next.contractCalls
   );
 }
 
@@ -1155,6 +1157,8 @@ function visibleTurn(conversation: Conversation | null): boolean {
 }
 
 interface Group {
+  epic?: boolean;
+  contract?: boolean;
   indices: number[];
   title?: string;
   progress?: string;
@@ -1202,13 +1206,14 @@ function groupRows(
     if (item.kind === "result") {
       return;
     }
-    if (index === newIndex || !foldable(item, index)) {
+    const folds = foldable(item, index);
+    if (index === newIndex || !folds) {
       endRun();
     }
-    if (foldable(item, index)) {
+    if (folds) {
       run.push(index);
     } else {
-      rows.push({ indices: [index] });
+      rows.push({ indices: [index], epic: readsEpicCalls(item), contract: readsContractCalls(item) });
     }
   });
   endRun(watching);
@@ -1256,6 +1261,28 @@ export function newestItemKey(conversation: Conversation | null): string | null 
   return keys.at(-1) ?? null;
 }
 
+// Only the occurrence suffix depends on neighboring rows. An append should not serialize
+// every previous tool input and result again. Streamed items are replaced, never edited.
+const keyBases = new WeakMap<ConversationItem, string>();
+function itemKeyBase(item: ConversationItem): string {
+  const cached = keyBases.get(item);
+  if (cached !== undefined) return cached;
+  const base = JSON.stringify([
+    item.kind,
+    String(item.time),
+    item.text,
+    item.tool,
+    item.input,
+    item.id,
+    item.error,
+    item.notice,
+    item.trigger,
+    String(item.tokens),
+  ]);
+  keyBases.set(item, base);
+  return base;
+}
+
 // itemKeys keys each item by its content, so a row keeps its key while the window drops items from the top or prepends
 // older ones. An item whose content repeats a newer one takes an occurrence suffix counted from the newest: the
 // occurrence of an item then depends only on the items after it, so a page prepended above leaves every held key as
@@ -1265,18 +1292,7 @@ function itemKeys(items: ConversationItem[]): string[] {
   const keys: string[] = new Array<string>(items.length);
   for (let index = items.length - 1; index >= 0; index -= 1) {
     const item = items[index];
-    const base = JSON.stringify([
-      item.kind,
-      String(item.time),
-      item.text,
-      item.tool,
-      item.input,
-      item.id,
-      item.error,
-      item.notice,
-      item.trigger,
-      String(item.tokens),
-    ]);
+    const base = itemKeyBase(item);
     const occurrence = seen.get(base) ?? 0;
     seen.set(base, occurrence + 1);
     keys[index] = occurrence === 0 ? base : `${base}#${occurrence}`;

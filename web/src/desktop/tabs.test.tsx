@@ -64,6 +64,45 @@ test("Empty windows show the live Inbox without writing a tab, including after c
   assert.deepEqual(source.recent,win.recent);
 });
 
+test("Pane state survives Undo and is released after the pane leaves the window", async t => {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(() => { render(null,root); removeTestDom(dom); });
+  const {app,state,bridge,emit,event} = fixture();
+  const win = state.windows[0];
+  const first = win.tabs[0];
+  let selected!: import("./context").ViewContext;
+  await act(async () => {
+    render(renderWorkspace(app, {bridge, content: ({view}) => {
+      if (view.owner) selected = view;
+      return <span/>;
+    }}), root);
+    await flushBridge();
+  });
+  const publish = () => act(async () => {
+    state.revision++;
+    emit({...event, kind:"snapshot", state:structuredClone(state)});
+    await flushBridge();
+  });
+  act(() => selected.toggleSidebar!());
+  assert.equal(selected.sidebar, true);
+  closeTab(win, first.id);
+  await publish();
+  reopen(win, first.id);
+  await publish();
+  assert.equal(selected.pane.id, first.selectedPane);
+  assert.equal(selected.sidebar, true);
+  closeTab(win, first.id);
+  win.recent = [];
+  await publish();
+  win.tabs.push(first);
+  win.selected = first.id;
+  await publish();
+  assert.equal(selected.pane.id, first.selectedPane);
+  assert.equal(selected.sidebar, false);
+});
+
 test("Plus appends a fresh Inbox from any selection without moving other tabs", async t => {
   const dom = installTestDom();
   const root = document.createElement("div");
