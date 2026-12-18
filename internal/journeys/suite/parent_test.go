@@ -14,7 +14,7 @@ import (
 )
 
 func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
-	all := []journeys.Scenario{session("claude"), session("codex")}
+	all := []journeys.Scenario{session("claude"), session("codex"), fleetJoin()}
 	var names []string
 	if explicit {
 		names = []string{proof}

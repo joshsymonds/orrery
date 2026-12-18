@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/device"
@@ -30,6 +32,29 @@ func TestMain(m *testing.M) {
 	}
 	if exe != "/bin/journey" {
 		os.Exit(m.Run())
+	}
+	if len(os.Args) == 4 && os.Args[1] == "member" {
+		name := os.Args[2]
+		if name != "worker-a" && name != "worker-b" || unix.Sethostname([]byte(name)) != nil {
+			os.Exit(2)
+		}
+		args := []string{
+			"/bin/orrery",
+			"-L",
+			name,
+			"node",
+			"--controller",
+			"controller",
+			"--relay",
+			os.Args[3],
+			"--secret-file",
+			"/work/fleet.secret",
+			"--root",
+			"/work/" + name,
+		}
+		if err := unix.Exec(args[0], args, os.Environ()); err != nil {
+			os.Exit(2)
+		}
 	}
 	name := filepath.Base(os.Args[0])
 	if name == "claude" || name == "codex" {

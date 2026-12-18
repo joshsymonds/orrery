@@ -44,8 +44,9 @@ type World struct {
 	// URL is serve's public API.
 	URL string
 	// Repo is the synthetic checkout under the world's HOME. Its origin is a private bare repository beside it.
-	Repo string
-	sup  *supervisor
+	Repo  string
+	sup   *supervisor
+	fleet *fleet
 }
 
 // Start builds and starts a world, recording each process's start, readiness and exit on rec. It returns once orreryd
@@ -57,10 +58,14 @@ func Start(ctx context.Context, rec journeys.Recorder) (*World, error) {
 // Close stops the world's processes, latest first. It fails when any of them exited before Close, exited uncleanly or
 // had to be killed once ctx ended.
 func (w *World) Close(ctx context.Context) error {
-	return w.sup.close(ctx)
+	return errors.Join(w.sup.close(ctx), w.fleet.close())
 }
 
 func start(ctx context.Context, rec journeys.Recorder, getenv func(string) string) (*World, error) {
+	return startWith(ctx, rec, getenv, nil)
+}
+
+func startWith(ctx context.Context, rec journeys.Recorder, getenv func(string) string, f *fleet) (*World, error) {
 	if err := checkChild(getenv); err != nil {
 		return nil, err
 	}
@@ -83,7 +88,7 @@ func start(ctx context.Context, rec journeys.Recorder, getenv func(string) strin
 	if storeErr := provisionStore(ctx, storePath); storeErr != nil {
 		return nil, storeErr
 	}
-	if hostsErr := writeHosts(worldEnv); hostsErr != nil {
+	if hostsErr := writeHosts(worldEnv, f != nil); hostsErr != nil {
 		return nil, hostsErr
 	}
 	repo, _, err := initRepo(ctx, homeDir, env)
@@ -100,11 +105,20 @@ func start(ctx context.Context, rec journeys.Recorder, getenv func(string) strin
 	for i := range launches {
 		launches[i].dir, launches[i].env = homeDir, env
 	}
+	if f != nil {
+		members, fleetErr := f.prepare(ctx, env)
+		if fleetErr != nil {
+			return nil, fleetErr
+		}
+		launches[0].args = append(launches[0].args, "--relay-listen", relay, "--fleet-secret", membershipFile)
+		launches[2].args = append(launches[2].args, "--fleet-secret", membershipFile)
+		launches = append(launches, members...)
+	}
 	sup, err := startAll(ctx, rec, runDir, launches)
 	if err != nil {
 		return nil, err
 	}
-	return &World{URL: serviceURL, Repo: repo, sup: sup}, nil
+	return &World{URL: serviceURL, Repo: repo, sup: sup, fleet: f}, nil
 }
 
 // checkChild accepts only the environment the sandbox sets once the child has entered it.
@@ -154,7 +168,7 @@ func sessionSocket() string {
 
 // writeHosts names the synthetic controller in the world's hosts file, so serve, which has no --host, names the same
 // controller as orreryd and the node instead of the sandbox's host name.
-func writeHosts(getenv func(string) string) error {
+func writeHosts(getenv func(string) string, remote bool) error {
 	path, err := hosts.Path(getenv)
 	if err != nil {
 		return fmt.Errorf("fixture: %w", err)
@@ -162,7 +176,13 @@ func writeHosts(getenv func(string) string) error {
 	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("fixture: create config directory: %w", err)
 	}
-	return writeNew(path, fmt.Appendf(nil, "name = %q\n", controllerName))
+	data := fmt.Appendf(nil, "name = %q\n", controllerName)
+	if remote {
+		for _, worker := range workers() {
+			data = fmt.Appendf(data, "[[hosts]]\nname = %q\naddress = \"%s:1\"\n", worker.name, worker.ip)
+		}
+	}
+	return writeNew(path, data)
 }
 
 // writeNew writes data to a private file that must not exist yet.
