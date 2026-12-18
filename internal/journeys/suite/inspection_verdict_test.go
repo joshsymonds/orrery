@@ -202,6 +202,14 @@ func TestInspectionVerdictAcceptsTheWantedTrace(t *testing.T) {
 		inspectionComparison(true, inspectionCandidate, inspectionTree))
 	for name, edits := range map[string][]fleetEdit{
 		"complete": nil,
+		"superseded task at the same candidate": inspectionAnswers(func() []byte {
+			past := inspectionPast()
+			past.Consumer.Scope.Candidate = inspectionCandidate
+			past.Consumer.TaskVersion = 1
+			return inspectionPage(t, inspectionSnapshot, past,
+				inspectionComparison(false, inspectionCandidate, inspectionTree),
+				inspectionComparison(true, inspectionCandidate, inspectionTree))
+		}()),
 		"device read ends before the dispatch starts": {
 			fleetMove("read-end", "dispatch", false),
 		},
@@ -384,6 +392,17 @@ func TestInspectionVerdictRejectsEachFault(t *testing.T) {
 				inspectionComparison(false, inspectionCandidate, inspectionTree),
 				inspectionComparison(true, inspectionCandidate, inspectionTree)),
 		)},
+		{
+			"current receiver unexpectedly unavailable",
+			[]string{inspectionCurrentCheck},
+			inspectionAnswers(func() []byte {
+				past := inspectionPast()
+				past.Consumer.Scope.Candidate = inspectionCandidate
+				return inspectionPage(t, inspectionSnapshot, past,
+					inspectionComparison(false, inspectionCandidate, inspectionTree),
+					inspectionComparison(true, inspectionCandidate, inspectionTree))
+			}()),
+		},
 		{"stale receiver answered available", []string{inspectionCurrentCheck}, inspectionAnswers(func() []byte {
 			past := inspectionPast()
 			past.Availability = v1.ProofRecord_OUTCOME_SUCCEEDED

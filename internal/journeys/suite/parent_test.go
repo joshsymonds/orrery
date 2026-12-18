@@ -23,6 +23,8 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		resumeCase(),
 		remoteCase(),
 		blockedproofCase(),
+		findingCase(),
+		jointCase(),
 		proposal(),
 		adoption(),
 		dialog("happy"),

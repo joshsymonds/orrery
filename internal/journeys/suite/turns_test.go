@@ -47,10 +47,11 @@ type turn struct {
 }
 
 type action struct {
-	Meter bool
-	Argv  []string
-	Input []byte
-	Reply *peer.Reply
+	Refusal bool
+	Meter   bool
+	Argv    []string
+	Input   []byte
+	Reply   *peer.Reply
 }
 
 type effect struct {
@@ -64,7 +65,16 @@ func (t *turn) run(argv ...string) ([]byte, error) {
 }
 
 func (t *turn) call(input []byte, argv ...string) ([]byte, error) {
-	if err := t.send.Encode(action{Argv: argv, Input: input}); err != nil {
+	return t.invoke(false, input, argv...)
+}
+
+// Only refusal checks consume the private error stream. It stays inside the world.
+func (t *turn) withRefusal(input []byte, argv ...string) ([]byte, error) {
+	return t.invoke(true, input, argv...)
+}
+
+func (t *turn) invoke(refusal bool, input []byte, argv ...string) ([]byte, error) {
+	if err := t.send.Encode(action{Argv: argv, Input: input, Refusal: refusal}); err != nil {
 		return nil, err
 	}
 	var result effect
@@ -165,7 +175,10 @@ func exchange(ctx context.Context, c net.Conn, p peer.Request, caller string) (p
 			return peer.Reply{}, errors.New("missing action")
 		}
 		cmd := exec.CommandContext(ctx, next.Argv[0], next.Argv[1:]...)
-		var buf bytes.Buffer
+		var buf, diagnostic bytes.Buffer
+		if next.Refusal {
+			cmd.Stderr = &diagnostic
+		}
 		cmd.Stdout = &buf
 		cmd.Stdin = bytes.NewReader(next.Input)
 		done, err := childproc.Start(cmd)
@@ -175,7 +188,11 @@ func exchange(ctx context.Context, c net.Conn, p peer.Request, caller string) (p
 			}
 			err = <-done
 		}
-		if err := send.Encode(effect{Output: buf.Bytes(), Failed: err != nil}); err != nil {
+		output := buf.Bytes()
+		if err != nil && next.Refusal {
+			output = diagnostic.Bytes()
+		}
+		if err := send.Encode(effect{Output: output, Failed: err != nil}); err != nil {
 			return peer.Reply{}, err
 		}
 	}
@@ -255,4 +272,38 @@ func TestTurnCarriesAHoldToThePeer(t *testing.T) {
 	if !reply.Hold || reply.Fail || reply.Text != "" {
 		t.Fatalf("reply %+v, want a held reply with nothing to answer", reply)
 	}
+}
+
+func TestTurnSeesRefusalOnlyWhenRequested(t *testing.T) {
+	t.Parallel()
+	client, server := net.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		_, err := exchange(t.Context(), client, peer.Request{Prompt: "judge"}, "session")
+		done <- err
+	}()
+	err := dispatch(t.Context(), server, func(_ context.Context, tr *turn) (string, error) {
+		const failure = "printf partial; printf refusal >&2; exit 1"
+		if out, err := tr.run("sh", "-c", failure); err == nil || string(out) != "partial" {
+			t.Error("ordinary command lost stdout or exposed stderr")
+		}
+		if out, err := tr.withRefusal(nil, "sh", "-c", failure); err == nil || string(out) != "refusal" {
+			t.Error("missing actual refusal")
+		}
+		if out, err := tr.withRefusal(
+			nil,
+			"sh",
+			"-c",
+			"printf ok; printf diagnostic >&2",
+		); err != nil ||
+			string(out) != "ok" {
+			t.Error("successful call lost stdout or exposed stderr")
+		}
+		return "", nil
+	})
+	server.Close()
+	if e := errors.Join(err, <-done); e != nil {
+		t.Fatal(e)
+	}
+	client.Close()
 }

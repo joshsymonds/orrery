@@ -20,7 +20,7 @@ const gateProofLimit = 300
 
 // gateOrdinary is what an ordinary delivery leaves: a reviewed discovery, the check gate under a holder at the pinned
 // limit with no command environment, and the named test's execution granted, reviewed and unreserved; and the capture
-// granted at the submitted size with no Warden attempt.
+// granted at the submitted size with no run ruling.
 func gateOrdinary() ([]gateLaunch, []gateSize) {
 	launches := []gateLaunch{
 		{Script: "scripts/proof", Action: "discover", Reviewed: true},
@@ -157,7 +157,7 @@ func TestGateVerdict(t *testing.T) {
 		})},
 		{"size missing", size, gateSized(func(s *gateSize) { s.Cores, s.Memory = nil, nil })},
 		{"size altered", size, gateSized(func(s *gateSize) { s.Memory = new(int64(1)) })},
-		{"sized as a Warden attempt", size, gateSized(func(s *gateSize) { s.Warden = true })},
+		{"unexpected ruling", size, gateSized(func(s *gateSize) { s.Ruled = true })},
 		{"capture ungranted", size, gateSized(func(s *gateSize) { s.Granted = false })},
 		{"other kind", size, gateSized(func(s *gateSize) { s.Kind = string(grants.KindStepGate) })},
 		{"no capture run", size, gateEdit{sizes: func([]gateSize) []gateSize { return nil }}},

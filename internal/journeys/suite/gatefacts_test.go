@@ -89,11 +89,11 @@ type gateLaunch struct {
 }
 
 // gateSize is one run of the TestGreeting capture as command_metrics answers it: its kind, whether it held a grant,
-// whether it ran as a Warden attempt, and the size submitted for it, absent when the answer carries none.
+// whether the grant received a ruling, and the size submitted for it. Ordinary grants also have attempt IDs.
 type gateSize struct {
 	Kind    string   `json:"kind"`
 	Granted bool     `json:"granted"`
-	Warden  bool     `json:"warden"`
+	Ruled   bool     `json:"ruled"`
 	Cores   *float64 `json:"cores,omitempty"`
 	Memory  *int64   `json:"memory,omitempty"`
 }
@@ -163,7 +163,7 @@ func gateMetrics(t *turn, repo string) ([]gateSize, error) {
 	}
 	sizes := make([]gateSize, 0, len(res.GetRuns()))
 	for _, run := range res.GetRuns() {
-		s := gateSize{Kind: run.GetKind(), Granted: run.GetGrant() != "", Warden: run.GetAttempt() != ""}
+		s := gateSize{Kind: run.GetKind(), Granted: run.GetGrant() != "", Ruled: run.GetLastRuling() != nil}
 		if submitted := run.GetFeedback().GetSubmitted(); submitted != nil {
 			s.Cores, s.Memory = submitted.CpuCores, submitted.RamBytes
 		}
@@ -288,7 +288,7 @@ func gateChecks(events []journeys.Event) []journeys.Check {
 		!slices.ContainsFunc(proofs, func(l gateLaunch) bool { return !l.Reviewed }) &&
 		!slices.ContainsFunc(checks, func(l gateLaunch) bool { return l.Reviewed })
 	size := sized &&
-		!slices.ContainsFunc(sizes, func(s gateSize) bool { return !s.Granted || s.Warden }) &&
+		!slices.ContainsFunc(sizes, func(s gateSize) bool { return !s.Granted || s.Ruled }) &&
 		slices.ContainsFunc(sizes, func(s gateSize) bool {
 			return s.Kind == string(grants.KindCapture) && s.Cores != nil && *s.Cores == gateCores &&
 				s.Memory != nil && *s.Memory == gateMemory

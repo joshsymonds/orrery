@@ -88,11 +88,12 @@ func tallyJoint(dir, first, second string) (byCommit map[string]Counts, total Co
 		if readErr != nil {
 			return nil, Counts{}, fmt.Errorf("released: read trace %s: %w", entry.Name(), readErr)
 		}
-		argv, env, ok := parse(data)
+		trace, ok := Parse(data)
 		if !ok {
 			return nil, Counts{}, fmt.Errorf("released: trace %s is malformed", entry.Name())
 		}
-		reviewed := slices.Contains(env, reviewedEnv)
+		argv := trace.Argv
+		reviewed := slices.Contains(trace.Env, reviewedEnv)
 		if argv[0] == "scripts/publish" && len(argv) == 3 {
 			c, named := byCommit[argv[2]]
 			if !named {

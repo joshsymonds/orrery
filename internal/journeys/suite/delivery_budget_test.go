@@ -48,7 +48,7 @@ func TestDeliveryWorkRejectsExtraCalls(t *testing.T) {
 func deliveryBudget() map[string]int {
 	work := map[string]int{
 		"director/orrery": 8, "director/tee": 1, "implementer/git": 7, "implementer/tee": 2,
-		"judge/cat": 4, "judge/git": 1, "planner/orrery": 4, "verifier/git": 17, "verifier/orrery": 117,
+		"judge/orrery": 1, "judge/cat": 4, "judge/git": 1, "planner/orrery": 4, "verifier/git": 17, "verifier/orrery": 117,
 		"gatherer/evidence_capture": 3, "gatherer/evidence_attach": 1,
 		"director/combined": 1, "director/released": 1, "director/fulfilled": 1,
 		"director/stale-wake": 6, "director/accepted-notice": 1,

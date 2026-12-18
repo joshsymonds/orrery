@@ -34,14 +34,25 @@ import (
 // Snapshot the offered pair over the public interface before any decision.
 func proposal() journeys.Scenario {
 	d := newDelivery()
+	d.participant = func(ctx context.Context, t *turn) (string, error) {
+		reply, err := d.standard(ctx, t)
+		if err == nil && t.role == "judge" && strings.HasPrefix(t.Prompt, "You choose the verification one commit") {
+			err = gateSizes(ctx, d.rt, t.rec, t)
+		}
+		return reply, err
+	}
 	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
 		if err := d.rt.verifyDelivery(ctx, rec); err != nil {
+			return err
+		}
+		if err := gateFacts(ctx, d.rt, rec); err != nil {
 			return err
 		}
 		return d.rt.readTranscript(ctx, rec)
 	}
 	sc := d.scenario()
 	sc.Required = append(sc.Required, "delivery-work", "verification-work", "owner-conversation")
+	sc.Required = append(sc.Required, gateRequired()...)
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		var counts released.Counts
@@ -51,7 +62,7 @@ func proposal() journeys.Scenario {
 			}
 		}
 		return append(
-			check(events),
+			append(check(events), gateChecks(events)...),
 			journeys.Check{Name: "owner-conversation", Pass: deliveryConversation(events)},
 			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, deliveryBudget())},
 			journeys.Check{Name: "verification-work", Pass: expectedProofWork(counts)},

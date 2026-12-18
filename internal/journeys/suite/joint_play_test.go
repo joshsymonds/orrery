@@ -89,7 +89,7 @@ func (j *jointPlay) release(ctx context.Context, t *turn, id string) (string, er
 	}
 	j.announced[id] = true
 	if len(j.announced) == 1 {
-		if err := director.JudgePartial(ctx, t.call); err != nil {
+		if err := director.JudgePartial(ctx, t.withRefusal); err != nil {
 			return "", err
 		}
 		jointJudgedAs(t.rec, jointPartial, "refused")
@@ -110,7 +110,7 @@ func (j *jointPlay) judge(ctx context.Context, t *turn) (string, error) {
 		which string
 		judge func(context.Context, director.Call) error
 	}{{jointStale, director.JudgeStale}, {jointEarlier, director.JudgeWithoutEarlier}} {
-		if err := attempt.judge(ctx, t.call); err != nil {
+		if err := attempt.judge(ctx, t.withRefusal); err != nil {
 			return "", err
 		}
 		jointJudgedAs(t.rec, attempt.which, "refused")

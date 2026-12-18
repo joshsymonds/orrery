@@ -78,9 +78,11 @@ const (
 // inspectionFacts is what the hook establishes about the verifier's turn before any inspection runs, independently of
 // the inspections' answers.
 type inspectionFacts struct {
-	Snapshot  string `json:"snapshot"`
-	Candidate string `json:"candidate"`
-	Tree      string `json:"tree"`
+	Snapshot    string `json:"snapshot"`
+	Candidate   string `json:"candidate"`
+	Tree        string `json:"tree"`
+	TaskVersion int64  `json:"taskVersion"`
+	TaskTry     int64  `json:"taskTry"`
 }
 
 // inspect holds real concurrent proof inspections of t, a live verifier turn with a pinned snapshot, at the Git
@@ -181,7 +183,9 @@ func inspectionPinned(ctx context.Context, repo, prompt string) (inspectionFacts
 		}
 	}
 	change := request.GetScope().GetChange()
-	facts.Candidate = request.GetRequest().GetReceiver().GetScope().GetCandidate()
+	receiver := request.GetRequest().GetReceiver()
+	facts.Candidate = receiver.GetScope().GetCandidate()
+	facts.TaskVersion, facts.TaskTry = receiver.GetTaskVersion(), receiver.GetTaskTry()
 	if facts.Snapshot == "" || change == "" || facts.Candidate == "" {
 		return facts, change, errors.New("inspection: the verifier prompt pins no snapshot, Change and receiver")
 	}
@@ -473,7 +477,10 @@ func inspectionCurrent(page *v1.ProofsGetResponse, facts inspectionFacts) bool {
 	}
 	var original, stored int
 	for _, entry := range page.GetContext().GetEntries() {
-		if entry.GetConsumer().GetScope().GetCandidate() != facts.Candidate {
+		// Replanning a failed baseline can leave an older task at the same commit.
+		c := entry.GetConsumer()
+		if c.GetScope().GetCandidate() != facts.Candidate ||
+			c.GetTaskVersion() != facts.TaskVersion || c.GetTaskTry() != facts.TaskTry {
 			if entry.GetAvailability() != v1.ProofRecord_OUTCOME_UNAVAILABLE || entry.GetFact() != nil {
 				return false
 			}
