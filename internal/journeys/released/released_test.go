@@ -80,7 +80,8 @@ func newWorld(t *testing.T, files map[string]string) (*world, string) {
 	w.run(t, nil, "git", "commit", "-q", "-m", "delivered")
 	w.run(t, nil, "git", "remote", "add", "origin", origin)
 	w.run(t, nil, "git", "push", "-q", "origin", "main")
-	return w, w.run(t, nil, "git", "rev-parse", "HEAD")
+	head := w.run(t, nil, "git", "rev-parse", "HEAD")
+	return w, head
 }
 
 // run starts argv in the writer's clone with the world's environment plus extra, and returns its trimmed stdout.

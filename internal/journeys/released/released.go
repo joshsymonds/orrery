@@ -1,0 +1,266 @@
+// Package released independently verifies a delivery journey's private release of the greeting project
+// (journeys/project). It judges by what the world holds afterwards, never by what a participant reports: the effect
+// traces the project's scripts left under $HOME/journey-effects, origin's refs, and the program built from a fresh
+// clone of the published branch.
+package released
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/joshsymonds/orrery/internal/hostexec"
+)
+
+const (
+	// reviewedEnv is the variable scripts/command-env exports, as a trace records it.
+	reviewedEnv = "GREETING_COMMAND_ENV=reviewed"
+	// namedTest is the Go test the released checkout must pass.
+	namedTest = "TestGreeting"
+	// greeting is the released program's exact output.
+	greeting = "hello\n"
+)
+
+// Counts are the traced invocations of the project's scripts: publication runs and checks of the delivered commit,
+// proof discoveries and executions, and check gates. Proof and gate counts are reported, not required.
+type Counts struct {
+	Published, Checked, Discover, Run, Gates int
+}
+
+// Verify checks the release of commit in the world at home, which holds origin.git and journey-effects. It requires
+// exactly one publication of commit and at least one check of it, with every publication and proof exchange under the
+// reviewed command environment; origin's main and published both at commit; and, in a fresh clone of published,
+// TestGreeting passing and the built program printing exactly hello. Errors never repeat a command's output or a
+// traced environment.
+func Verify(ctx context.Context, home, commit string) (Counts, error) {
+	counts, err := tally(filepath.Join(home, "journey-effects"), commit)
+	if err != nil {
+		return Counts{}, err
+	}
+	// Git takes only the world's home and PATH, so no host configuration, identity or hook applies. go and the released
+	// program run in this process's environment, which holds the Go toolchain's caches.
+	host := &hostexec.Local{Environ: []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + home,
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_TERMINAL_PROMPT=0",
+	}}
+	origin := filepath.Join(home, "origin.git")
+	for _, ref := range [][2]string{
+		{"the delivered commit", commit}, {"main", "refs/heads/main"}, {"published", "refs/heads/published"},
+	} {
+		if err = resolves(ctx, host, origin, ref[1], commit); err != nil {
+			return Counts{}, fmt.Errorf("released: origin's %s: %w", ref[0], err)
+		}
+	}
+	if exerciseErr := exercise(ctx, host, home, origin, commit); exerciseErr != nil {
+		return Counts{}, exerciseErr
+	}
+	return counts, nil
+}
+
+// tally counts the traces in dir and requires each to be well formed, to name a script of the project and, for a
+// publication or proof exchange, to have run under the reviewed command environment.
+func tally(dir, commit string) (counts Counts, err error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return Counts{}, fmt.Errorf("released: read traces: %w", err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return Counts{}, fmt.Errorf("released: read traces: %w", err)
+	}
+	defer func() {
+		if closeErr := root.Close(); closeErr != nil {
+			counts, err = Counts{}, errors.Join(err, fmt.Errorf("released: close traces: %w", closeErr))
+		}
+	}()
+	for _, entry := range entries {
+		data, readErr := root.ReadFile(entry.Name())
+		if readErr != nil {
+			return Counts{}, fmt.Errorf("released: read trace %s: %w", entry.Name(), readErr)
+		}
+		argv, env, ok := parse(data)
+		if !ok {
+			return Counts{}, fmt.Errorf("released: trace %s is malformed", entry.Name())
+		}
+		if addErr := counts.add(argv, slices.Contains(env, reviewedEnv), commit); addErr != nil {
+			return Counts{}, fmt.Errorf("released: trace %s: %w", entry.Name(), addErr)
+		}
+	}
+	switch {
+	case counts.Published != 1:
+		return Counts{}, fmt.Errorf("released: %d publications of the delivered commit, want exactly one",
+			counts.Published)
+	case counts.Checked == 0:
+		return Counts{}, errors.New("released: the publication of the delivered commit was never checked")
+	}
+	return counts, nil
+}
+
+// parse splits a trace written by scripts/record-effect.sh into its argv and environment. It is well formed only as
+// NUL-terminated argv=, dir= and env= records with at least one argv and exactly one dir.
+func parse(data []byte) (argv, env []string, ok bool) {
+	body, terminated := strings.CutSuffix(string(data), "\x00")
+	if !terminated {
+		return nil, nil, false
+	}
+	dirs := 0
+	for _, record := range strings.Split(body, "\x00") {
+		key, value, found := strings.Cut(record, "=")
+		switch {
+		case !found:
+			return nil, nil, false
+		case key == "argv":
+			argv = append(argv, value)
+		case key == "dir":
+			dirs++
+		case key == "env":
+			env = append(env, value)
+		default:
+			return nil, nil, false
+		}
+	}
+	return argv, env, len(argv) > 0 && dirs == 1
+}
+
+const runAction = "run"
+
+// add counts one traced invocation. scripts/command-env records itself before it exports the reviewed environment,
+// and the command it starts records again, so its own trace counts nothing. A check gate needs no reviewed environment.
+func (c *Counts) add(argv []string, reviewed bool, commit string) error {
+	switch argv[0] {
+	case "scripts/command-env":
+		return nil
+	case "scripts/check":
+		c.Gates++
+		return nil
+	case "scripts/proof":
+		if len(argv) != 3 || (argv[1] != "discover" && argv[1] != runAction) {
+			return errors.New("scripts/proof ran with an unknown action")
+		}
+		if !reviewed {
+			return fmt.Errorf("proof %s ran without the reviewed command environment", argv[1])
+		}
+		if argv[1] == "discover" {
+			c.Discover++
+		} else {
+			c.Run++
+		}
+		return nil
+	case "scripts/publish":
+		return c.publication(argv, reviewed, commit)
+	}
+	return errors.New("it records a command the project does not have")
+}
+
+// resolves requires rev to name commit in the repository at dir.
+func resolves(ctx context.Context, host *hostexec.Local, dir, rev, commit string) error {
+	out, err := host.Git(ctx, hostexec.GitCall{
+		Dir: dir, Args: []string{"rev-parse", "--verify", "--end-of-options", rev + "^{commit}"},
+	})
+	if err != nil {
+		return failed(ctx, "resolve", err)
+	}
+	if strings.TrimSpace(string(out)) != commit {
+		return errors.New("is not the delivered commit")
+	}
+	return nil
+}
+
+// exercise clones origin's published branch afresh under home, requires its HEAD to be commit, TestGreeting to pass
+// there and the program built from it to print exactly hello, then removes the clone.
+func exercise(ctx context.Context, host *hostexec.Local, home, origin, commit string) (err error) {
+	dir, err := os.MkdirTemp(home, "released-")
+	if err != nil {
+		return fmt.Errorf("released: clone directory: %w", err)
+	}
+	defer func() {
+		if removeErr := os.RemoveAll(dir); removeErr != nil {
+			err = errors.Join(err, fmt.Errorf("released: remove the clone: %w", removeErr))
+		}
+	}()
+	clone, bin := filepath.Join(dir, "checkout"), filepath.Join(dir, "greeting")
+	if _, err = host.Git(ctx, hostexec.GitCall{Dir: dir, Remote: true, Args: []string{
+		"clone", "-q", "--no-local", "--template=", "--branch", "published", "--", origin, clone,
+	}}); err != nil {
+		return fmt.Errorf("released: %w", failed(ctx, "clone of published", err))
+	}
+	if err = resolves(ctx, host, clone, "HEAD", commit); err != nil {
+		return fmt.Errorf("released: the fresh clone's HEAD: %w", err)
+	}
+	out, err := host.Command(ctx, hostexec.CommandCall{
+		Dir: clone, Argv: []string{"go", "test", "-count=1", "-json", "."},
+	})
+	if err != nil {
+		return fmt.Errorf("released: %w", failed(ctx, "go test of the released checkout", err))
+	}
+	if !passed(out, namedTest) {
+		return fmt.Errorf("released: %s did not pass in the released checkout", namedTest)
+	}
+	if _, err = host.Command(ctx, hostexec.CommandCall{
+		Dir: clone, Argv: []string{"go", "build", "-buildvcs=false", "-o", bin, "."},
+	}); err != nil {
+		return fmt.Errorf("released: %w", failed(ctx, "go build of the released checkout", err))
+	}
+	if out, err = host.Command(ctx, hostexec.CommandCall{Dir: clone, Argv: []string{bin}}); err != nil {
+		return fmt.Errorf("released: %w", failed(ctx, "the released program", err))
+	}
+	if string(out) != greeting {
+		return errors.New("released: the released program did not print exactly hello")
+	}
+	return nil
+}
+
+// passed reports whether the go test -json stream shows test passing.
+func passed(stream []byte, test string) bool {
+	for line := range bytes.Lines(stream) {
+		var event struct {
+			Action string `json:"action"`
+			Test   string `json:"test"`
+		}
+		if json.Unmarshal(line, &event) == nil && event.Test == test && event.Action == "pass" {
+			return true
+		}
+	}
+	return false
+}
+
+// failed describes a failed run by what ran and its exit status, leaving out its output, which can repeat the
+// environment it ran in. A run ended by ctx reports ctx's error.
+func failed(ctx context.Context, what string, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("%s: %w", what, ctxErr)
+	}
+	var gitErr *hostexec.GitError
+	var commandErr *hostexec.CommandError
+	switch {
+	case errors.As(err, &gitErr):
+		return fmt.Errorf("%s exited %d", what, gitErr.ExitCode)
+	case errors.As(err, &commandErr):
+		return fmt.Errorf("%s exited %d", what, commandErr.ExitCode)
+	}
+	return fmt.Errorf("%s: %w", what, err)
+}
+
+func (c *Counts) publication(argv []string, reviewed bool, commit string) error {
+	if len(argv) != 3 || (argv[1] != runAction && argv[1] != "check") {
+		return errors.New("scripts/publish ran with an unknown action")
+	}
+	if argv[2] != commit {
+		return fmt.Errorf("publish %s named a commit other than the delivered one", argv[1])
+	}
+	if !reviewed {
+		return fmt.Errorf("publish %s ran without the reviewed command environment", argv[1])
+	}
+	if argv[1] == runAction {
+		c.Published++
+	} else {
+		c.Checked++
+	}
+	return nil
+}
