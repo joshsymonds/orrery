@@ -331,3 +331,20 @@ func resumeEditPages(t *testing.T, events []journeys.Event, f func(*journeys.Eve
 	}
 	return events
 }
+
+func TestResumeRecoveryWake(t *testing.T) {
+	t.Parallel()
+	wake := resumeTurnOf(t, resumeSecondAttempt, "recovery", true)
+	ev := append(
+		resumeTrace(t),
+		wake,
+		resumeOwner(resumePromptEvent, "Resume working.", ""),
+		resumeOwner(resumeReplyEvent, resumeReplyText("recovery"), ""),
+	)
+	if err := journeys.Verify(resumeRequired(), resumeChecks(ev)); err != nil {
+		t.Fatal(err)
+	}
+	if err := journeys.Verify(resumeRequired(), resumeChecks(append(ev, wake))); err == nil {
+		t.Fatal("accepted duplicate resume wake")
+	}
+}

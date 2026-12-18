@@ -180,6 +180,21 @@ func (w *resumeWorld) play(rec journeys.Recorder) script {
 		}
 		home := strings.TrimSpace(string(out))
 		ordinal := resumeOrdinal(t.Prompt)
+		// As in holder-loss, the automatic recovery message can follow
+		// the already delivered owner send. It never replays that send.
+		if t.Policy.Resumed && t.Prompt == "Resume working." {
+			ordinal = "recovery"
+			rec.Emit(
+				journeys.Event{
+					Source:  "peer",
+					Kind:    journeys.Recovery,
+					Name:    "resume-working",
+					Phase:   "end",
+					Attempt: t.Attempt,
+					Host:    t.Host,
+				},
+			)
+		}
 		if err = w.took(home, t.Session, ordinal); err != nil {
 			return "", err
 		}
@@ -273,6 +288,16 @@ func (w *resumeWorld) act(ctx context.Context, rec journeys.Recorder) error {
 	// settled state end this wait.
 	if err := w.rt.partitionSettle(ctx, resumeReplyText("3"), false); err != nil {
 		return err
+	}
+	if err := awaitClosures(ctx, rec, 2); err != nil {
+		return err
+	}
+	for _, e := range rec.Snapshot() {
+		if e.Name == "resume-working" {
+			if err := w.rt.partitionSettle(ctx, resumeReplyText("recovery"), false); err != nil {
+				return err
+			}
+		}
 	}
 	if err := w.flush(rec); err != nil {
 		return err
@@ -556,7 +581,8 @@ func (v resumeView) noDuplicate() bool {
 	for _, x := range v.turns {
 		ordinals = append(ordinals, x.data.Ordinal)
 	}
-	return slices.Equal(ordinals, []string{"1", "2", "3"})
+	return slices.Equal(ordinals, []string{"1", "2", "3"}) ||
+		slices.Equal(ordinals, []string{"1", "2", "3", "recovery"})
 }
 
 func (v resumeView) resumed() bool {
@@ -631,8 +657,14 @@ func (v resumeView) texts(name string) []string {
 }
 
 func (v resumeView) conversation() bool {
-	return slices.Equal(v.texts(resumePromptEvent), []string{resumeFirst, resumeSecond, resumeThird}) &&
-		slices.Equal(v.texts(resumeReplyEvent), []string{resumeReplyText("1"), resumeReplyText("3")})
+	prompts := []string{resumeFirst, resumeSecond, resumeThird}
+	want := []string{resumeReplyText("1"), resumeReplyText("3")}
+	if len(v.turns) == 4 && v.turns[3].data.Ordinal == "recovery" {
+		prompts = append(prompts, "Resume working.")
+		want = append(want, resumeReplyText("recovery"))
+	}
+	return slices.Equal(v.texts(resumePromptEvent), prompts) &&
+		slices.Equal(v.texts(resumeReplyEvent), want)
 }
 
 func (v resumeView) settled() bool {
