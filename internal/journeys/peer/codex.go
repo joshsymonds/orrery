@@ -460,8 +460,8 @@ func (c *codexServer) end(turnID string, input int, reply Reply) error {
 }
 
 // toolFrames returns the frames of the MCP tool calls of turn turnID, each started and then completed with its output
-// or failed with it as the error, and the items to record in the thread's history. A call names its tool on one of
-// the launch's MCP servers, as "server.tool" or, when the launch has one server, as the tool alone.
+// or failed with it as the error, and the items to record in the thread's history. A call names its tool and one of
+// the launch's MCP servers, as "mcp__server__tool" or "server.tool".
 func (c *codexServer) toolFrames(turnID string, calls []ToolCall) ([]any, []codexItem, error) {
 	frames := make([]any, 0, 2*len(calls))
 	items := make([]codexItem, 0, len(calls))
@@ -555,15 +555,18 @@ func tomlValue(raw string) string {
 	return raw
 }
 
-// server resolves a tool call's name to the configured MCP server and the tool on it.
+// server resolves a tool call's name to the configured MCP server it names and the tool on it. A call names its server
+// as Claude names an MCP tool (mcp__server__tool) or as Codex does (server.tool). Where server names nest, the longest
+// configured name the call names is its server. Any other name is on none of the launch's servers.
 func (o codexOptions) server(name string) (string, string, bool) {
+	var server, tool string
 	for _, candidate := range o.mcp {
-		if tool, found := strings.CutPrefix(name, candidate+"."); found && tool != "" {
-			return candidate, tool, true
+		for _, prefix := range []string{"mcp__" + candidate + "__", candidate + "."} {
+			rest, found := strings.CutPrefix(name, prefix)
+			if found && rest != "" && len(candidate) > len(server) {
+				server, tool = candidate, rest
+			}
 		}
 	}
-	if len(o.mcp) == 1 {
-		return o.mcp[0], name, true
-	}
-	return "", "", false
+	return server, tool, server != ""
 }

@@ -1,6 +1,7 @@
 package suite
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -166,10 +167,12 @@ const (
 	routeDevice   = "journey-device"
 	routeReadArgs = `{"file_path":"README.md"}`
 	routeBashArgs = `{"command":"cat README.md"}`
-	// routeListCall is the Orrery MCP tool a native step calls, and routeNoSteps what it returns to a step that
-	// started none.
+	// routeListCall is the Orrery MCP tool a native step calls, routeListArgs its input and routeNoSteps what it
+	// returns to a step that started none. The step runs it as the Orrery executable, which routeTool names.
 	routeListCall = "mcp__orrery__step_list"
+	routeListArgs = `{}`
 	routeNoSteps  = "This session started no steps."
+	routeTool     = "/bin/orrery"
 )
 
 var (
@@ -376,8 +379,8 @@ func (w *routeWorld) readBack(rec journeys.Recorder, t *turn, step string) (stri
 }
 
 // step answers one turn of the routed step. The first turn runs the route's tools in the step's own checkout and
-// returns what it read, or, with no tool, the finding its prompt quotes; a malformed route's first return breaks the
-// schema. Only a malformed route answers a second turn, the send-back, with the valid return.
+// returns the README its last reading tool read, or, with none, the finding its prompt quotes; a malformed route's
+// first return breaks the schema. Only a malformed route answers a second turn, the send-back, with the valid return.
 func (w *routeWorld) step(rec journeys.Recorder, t *turn) (string, error) {
 	if t.Policy == nil {
 		return "", errors.New("step launch reported no effective policy")
@@ -393,10 +396,12 @@ func (w *routeWorld) step(rec journeys.Recorder, t *turn) (string, error) {
 		if calls, err = w.useTools(t); err != nil {
 			return "", err
 		}
-		if len(calls) > 0 {
-			state.finding = calls[len(calls)-1].Output
-			w.keepFinding(t.Caller, state.finding)
+		for _, call := range calls {
+			if routeReads(call.Name) {
+				state.finding = call.Output
+			}
 		}
+		w.keepFinding(t.Caller, state.finding)
 		if !w.run.malformed {
 			ret, err = json.Marshal(map[string]string{"status": routeStatus, "finding": state.finding})
 		}
@@ -453,8 +458,9 @@ func (w *routeWorld) keepFinding(caller, finding string) {
 	w.steps[caller].finding = finding
 }
 
-// useTools runs each of the route's tools in the step's own working directory, as its executable, and returns the
-// exchanges as they happened.
+// useTools runs each of the route's tools in the step's own working directory, as its executable in the current turn,
+// and returns the exchanges as they happened. The Orrery MCP tool runs as the Orrery executable under the step's own
+// session, and its output is the tool's text as it answered.
 func (w *routeWorld) useTools(t *turn) ([]peer.ToolCall, error) {
 	calls := make([]peer.ToolCall, 0, len(w.run.calls))
 	for _, name := range w.run.calls {
@@ -468,6 +474,11 @@ func (w *routeWorld) useTools(t *turn) ([]peer.ToolCall, error) {
 		case "Bash":
 			call.Input = json.RawMessage(routeBashArgs)
 			out, err = t.run("/bin/bash", "-c", "cat README.md")
+		case routeListCall:
+			call.Input = json.RawMessage(routeListArgs)
+			out, err = t.call(call.Input, routeTool, "tool", "step_list")
+			// orrery tool ends the tool's text with one newline of its own.
+			out = bytes.TrimSuffix(out, []byte("\n"))
 		default:
 			return nil, fmt.Errorf("route uses unknown tool %s", name)
 		}
@@ -478,6 +489,11 @@ func (w *routeWorld) useTools(t *turn) ([]peer.ToolCall, error) {
 		calls = append(calls, call)
 	}
 	return calls, nil
+}
+
+// routeReads reports whether a route's tool reads the README, so that what it returns is the step's finding.
+func routeReads(tool string) bool {
+	return tool == "Read" || tool == "Bash"
 }
 
 func (w *routeWorld) readerAttempt() string {
@@ -616,7 +632,9 @@ type routeView struct {
 	starts, ends, results []routeCall
 	turns                 []routeTurn
 	usage                 [][]routeUsage
-	broken                bool
+	// commands are the ended commands the peer processes ran, as their turns recorded them.
+	commands []journeys.Event
+	broken   bool
 }
 
 func routeObserve(events []journeys.Event) routeView {
@@ -624,6 +642,8 @@ func routeObserve(events []journeys.Event) routeView {
 	for _, e := range events {
 		var err error
 		switch {
+		case e.Source == "peer" && e.Kind == journeys.Command && e.Phase == "end":
+			v.commands = append(v.commands, e)
 		case e.Source == "observer" && e.Name == routeReadEvent:
 			v.readme, v.readmes = e.Data, v.readmes+1
 		case e.Source == "director" && e.Name == routeStartEvent:
@@ -781,26 +801,65 @@ func routeSameJSON(a, b json.RawMessage) bool {
 }
 
 // tooled reports whether the step used exactly the route's tools, in order, each permitted by the policy of the launch
-// that used it, completed, and returning the README the observer read.
+// that used it and completed. A reading tool returns the README the observer read and step_list the actual answer to a
+// step that started none. Each launch ran the Orrery executable successfully once for each of its Orrery MCP calls, and
+// never otherwise.
 func (v routeView) tooled(r route) bool {
 	if v.readmes != 1 || len(v.turns) == 0 {
 		return false
 	}
 	var names []string
+	mcp := map[string]int{}
 	for _, x := range v.turns {
+		if _, seen := mcp[x.Attempt]; !seen {
+			mcp[x.Attempt] = 0
+		}
 		for _, c := range x.Calls {
-			if c.Failed || c.Output != string(v.readme) || !routePermits(x.Policy, c.Name) {
+			want := string(v.readme)
+			if c.Name == routeListCall {
+				want = routeNoSteps
+			}
+			if c.Failed || c.Output != want || !routePermits(x.Policy, c.Name) {
 				return false
 			}
+			if strings.HasPrefix(c.Name, "mcp__") {
+				mcp[x.Attempt]++
+			}
 			names = append(names, c.Name)
+		}
+	}
+	for attempt, calls := range mcp {
+		if !v.ranTool(attempt, calls) {
+			return false
 		}
 	}
 	return slices.Equal(names, r.calls)
 }
 
-// routePermits reports whether policy lets a step use tool: not refused, within an allow list when there is one, and
-// for the shell only with the shell tool enabled.
+// ranTool reports whether the launch attempt ran the Orrery executable exactly calls times, each run completing.
+func (v routeView) ranTool(attempt string, calls int) bool {
+	runs := 0
+	for _, e := range v.commands {
+		if e.Attempt != attempt || e.Name != filepath.Base(routeTool) {
+			continue
+		}
+		if e.Outcome != "ok" {
+			return false
+		}
+		runs++
+	}
+	return runs == calls
+}
+
+// routePermits reports whether policy lets a step use tool: not refused, within an allow list when there is one, for
+// the shell only with the shell tool enabled, and for an MCP tool (mcp__server__tool) only on a server the launch has.
 func routePermits(policy peer.Policy, tool string) bool {
+	if rest, ok := strings.CutPrefix(tool, "mcp__"); ok {
+		server, name, _ := strings.Cut(rest, "__")
+		if server == "" || name == "" || !slices.Contains(policy.MCP, server) {
+			return false
+		}
+	}
 	return !slices.Contains(policy.Disallowed, tool) && (policy.Tools == nil || slices.Contains(policy.Tools, tool)) &&
 		(tool != "Bash" || policy.ShellTool)
 }
@@ -923,7 +982,9 @@ func TestRouteVerdictRejectsDepartures(t *testing.T) {
 		{"mcp server withheld", native, "tools", policy(func(p *peer.Policy) { p.MCP = nil })},
 		{"mcp output unread", native, "tools", turns(func(x *routeTurn) { x.Calls[0].Output = routeFinding })},
 		{"mcp tool failed", native, "tools", turns(func(x *routeTurn) { x.Calls[0].Failed = true })},
-		{"shell refused", unrestricted, "tools", policy(func(p *peer.Policy) { p.ShellTool = false })},
+		{"mcp tool never ran", native, "tools", dropEvents(filepath.Base(routeTool))},
+		{"mcp run failed", native, "tools", editRuns(func(e *journeys.Event) { e.Outcome = "failed" })},
+		{"mcp run elsewhere", native, "tools", editRuns(func(e *journeys.Event) { e.Attempt = "director-1" })},		{"shell refused", unrestricted, "tools", policy(func(p *peer.Policy) { p.ShellTool = false })},
 		{"nothing sent back", malformed, "sent-back", turns(func(x *routeTurn) { x.Return = routeDone(t) })},
 		{"relaunched to correct", malformed, "launch", turns(func(x *routeTurn) {
 			if x.Calls == nil { // the corrected turn
@@ -963,10 +1024,18 @@ func routeTrace(t *testing.T, r route) []journeys.Event {
 		)
 	}
 	calls := make([]peer.ToolCall, 0, len(r.calls))
+	var runs []journeys.Event
 	for _, name := range r.calls {
 		output := routeFinding
 		if name == routeListCall {
 			output = routeNoSteps
+			run := journeys.Event{
+				Source: "peer", Kind: journeys.Command, Name: filepath.Base(routeTool), Attempt: "step-1",
+				Phase: "start",
+			}
+			runs = append(runs, run)
+			run.Phase, run.Outcome = "end", "ok"
+			runs = append(runs, run)
 		}
 		calls = append(calls, peer.ToolCall{Name: name, Input: json.RawMessage(`{}`), Output: output})
 	}
@@ -985,6 +1054,7 @@ func routeTrace(t *testing.T, r route) []journeys.Event {
 		{Source: "observer", Kind: journeys.Command, Name: routeReadEvent, Phase: "end", Data: []byte(routeFinding)},
 		{Source: "director", Kind: journeys.Tool, Name: routeStartEvent, Phase: "end", Data: routeJSON(t, started)},
 	}
+	events = append(events, runs...)
 	usage := routeUsage{Model: r.model}
 	for _, turn := range turns {
 		usage.Input += int64(turn.Input)
@@ -1027,6 +1097,20 @@ func editEvents[T any](name string, f func(*T)) routeEdit {
 			}
 			f(&v)
 			out[i].Data = routeJSON(t, v)
+		}
+		return out
+	}
+}
+
+// editRuns rewrites every ended run of the Orrery executable a peer recorded.
+func editRuns(f func(*journeys.Event)) routeEdit {
+	return func(t *testing.T, events []journeys.Event) []journeys.Event {
+		t.Helper()
+		out := slices.Clone(events)
+		for i, e := range out {
+			if e.Source == "peer" && e.Kind == journeys.Command && e.Phase == "end" && e.Name == filepath.Base(routeTool) {
+				f(&out[i])
+			}
 		}
 		return out
 	}
