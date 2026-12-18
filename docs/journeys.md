@@ -40,7 +40,9 @@ The live [isolation control](../internal/journeys/suite/lifecycle_test.go) must 
 
 ## Read the work counts
 
-On Vermissian at `2fcdfe57f`, `prove proof` ran the delivery in 25.37 seconds. The private peers received 104 prompts across 94 model process starts. These are input bytes at the protocol boundary. Provider tokenization, cache hits and billing are unknown because the peers run offline.
+**Phase 3A.** On Vermissian the greeting at `89c569e7c` used 60 model starts, 70 prompts and 579,455 input bytes. The verifier still made all 30 judgments, with no generic completion judge after them. The four gatherers supplied their own purposes. The [readiness record](plans/readiness.md#first-measurements) gives the paired comparison and its limitations.
+
+**Phase 2 baseline.** On Vermissian at `2fcdfe57f`, `prove proof` ran the delivery in 25.37 seconds. The private peers received 104 prompts across 94 model process starts. These are input bytes at the protocol boundary. Provider tokenization, cache hits and billing are unknown because the peers run offline.
 
 | Role | Starts | Prompts | Prompt bytes |
 | --- | ---: | ---: | ---: |
@@ -54,7 +56,7 @@ On Vermissian at `2fcdfe57f`, `prove proof` ran the delivery in 25.37 seconds. T
 | Director | 1 | 11 | 6,129 |
 | Warden | 0 | 0 | 0 |
 
-The verifier judges what the evidence establishes. A [step judge](../internal/enginehost/stepjudge.go) then checks whether the participant completed its assignment. The two roles received 75% of the bytes. Six Director prompts were redundant wakes for the same combined result. One accepted judgment sufficed.
+In the baseline the verifier judged what the evidence established. A [step judge](../internal/enginehost/stepjudge.go) then checked whether the participant completed its assignment. The two roles received 75% of the bytes. Six Director prompts were redundant wakes for the same combined result. One accepted judgment sufficed.
 
 The 187 commands issued by scripted participants include 117 verifier calls to the Orrery CLI. Count the disposable project's script invocations separately. Its 92 discoveries inventory proof inputs, while its eleven proof executions actually test claims or named behavior. The [work counts](plans/delivery.md#first-delivery-work-counts) explain the stages. [The budget test](../internal/journeys/suite/delivery_budget_test.go) rejects missing or extra work, including an unexpected Warden start.
 

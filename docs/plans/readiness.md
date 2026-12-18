@@ -47,6 +47,20 @@ Count interrupted starts, reused processes, commands, actual invocations and pro
 * **Real-model evaluation.** Keep the deterministic regression suite offline. In a separate bounded, isolated evaluation use actual models on disposable material under existing provider and spend authority. Record quality, failures, correction work, elapsed time, billed tokens, cache usage and total spend through acceptance. Keep unknowns visible. Never use production publication for the evaluation.
 * **Release and handoff.** Record Fable findings, corrections, checks, release identity, per-host outcomes, remaining risks and a readiness recommendation. A green greeting alone cannot trigger live work. Keep using direct worktrees until readiness is established. This plan submits no live Change.
 
+## First measurements
+
+On 18 December 2026 the private greeting on Vermissian failed only the stricter `delivery-work` expectation on the old behavior (`f804b4ef1` with the new budget test). At `89c569e7c` it passed all 24 checks. Run `just journeys delivery-proposal` and compare the private event reports described in [Journeys](../journeys.md). This comparison isolates typed proof completion and evidence gatherer labels.
+
+| Greeting | Before | After |
+|---|---:|---:|
+| Model starts / prompts | 94 / 104 | 60 / 70 |
+| Input bytes | 962,255 | 579,455 |
+| Generic step judges / purpose calls | 35 / 4 | 5 / 0 |
+| Verifiers / independent reviewers | 30 / 5 | 30 / 5 |
+| Participant commands / discoveries / proof runs | 187 / 92 / 11 | 187 / 92 / 11 |
+
+The [typed proof caller](../../internal/enginehost/proofmodel.go) retains substantive judgments and the engine persists the completion setting across restart. The [gatherer](../../internal/enginehost/evidencegatherer.go) already knows which Change it serves. It supplies the label directly. The comparison does not estimate provider costs or establish a speedup. The remaining work is above the initial targets.
+
 ## After readiness
 
 The shared Shipper, full Magnum experience, new delegation primitives, model selection experiments, broader Warden allocations and an evaluation corpus product can follow. Keep collecting examples now. Do not make those projects prerequisites for the first trustworthy delivery. See the [decision index](../decisions/README.md) for which aspects still need decisions.
