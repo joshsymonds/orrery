@@ -56,17 +56,20 @@ const (
 // phases check and claim.
 type obligation struct{ id, recipe, phase, assertion string }
 
-var (
-	// greetingTest is witnessed by TestGreeting in the greeting recipe.
-	greetingTest = obligation{
-		id: "greeting-test", recipe: "greeting", phase: "check",
+func greetingTest() obligation {
+	return obligation{
+		id:        "greeting-test",
+		recipe:    "greeting",
+		phase:     "check",
 		assertion: "TestGreeting passes: greeting() returns hello",
 	}
-	// acceptedClaim is witnessed by the claims recipe's reporter.
-	acceptedClaim = obligation{id: "accepted-claim", recipe: "claims", phase: "claim", assertion: "accepted-claim"}
-	// stray is an obligation the tiny project does not declare.
-	stray = obligation{id: "stray-check", recipe: "stray", phase: "check", assertion: "stray passes"}
-)
+}
+func acceptedClaim() obligation {
+	return obligation{id: "accepted-claim", recipe: "claims", phase: "claim", assertion: "accepted-claim"}
+}
+func stray() obligation {
+	return obligation{id: "stray-check", recipe: "stray", phase: "check", assertion: "stray passes"}
+}
 
 // fixture is what the ledger holds for one task gate selection. gate returns the healthy one, and each test changes
 // one fact.
@@ -84,7 +87,7 @@ type fixture struct {
 }
 
 func gate() fixture {
-	return fixture{obligations: []obligation{greetingTest, acceptedClaim}}
+	return fixture{obligations: []obligation{greetingTest(), acceptedClaim()}}
 }
 
 func id(ob obligation, kind string) string { return stage + "/" + ob.id + "/" + kind }
@@ -489,12 +492,12 @@ func TestDecideRunsBothObligationsFromLiveSnapshotReads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecideSelections: %v", err)
 	}
-	checkRun(t, greetingTest.id, disposition(t, w, records, 0))
-	checkRun(t, acceptedClaim.id, disposition(t, w, records, 1))
+	checkRun(t, greetingTest().id, disposition(t, w, records, 0))
+	checkRun(t, acceptedClaim().id, disposition(t, w, records, 1))
 
 	// The verifier read each row's obligation, expectation and manifest itself, at the snapshot pinned for it.
 	read := w.scopedReads(t)
-	for _, ob := range []obligation{greetingTest, acceptedClaim} {
+	for _, ob := range []obligation{greetingTest(), acceptedClaim()} {
 		for _, kind := range []string{"obligation", "expectation", "manifest"} {
 			if !read[id(ob, kind)] {
 				t.Errorf("verifier never read %s, which row %s cites", id(ob, kind), ob.id)
@@ -510,16 +513,16 @@ func TestDecideReusesOnlyAnEligiblePrior(t *testing.T) {
 		reuse  bool
 	}{
 		"prior run at the candidate is reused": {
-			mutate: func(f *fixture) { f.priors = map[string]string{greetingTest.id: candidate} },
+			mutate: func(f *fixture) { f.priors = map[string]string{greetingTest().id: candidate} },
 			reuse:  true,
 		},
 		"prior run at another candidate is rerun": {
-			mutate: func(f *fixture) { f.priors = map[string]string{greetingTest.id: elsewhere} },
+			mutate: func(f *fixture) { f.priors = map[string]string{greetingTest().id: elsewhere} },
 		},
 		"fresh obligation is rerun despite a prior at the candidate": {
 			mutate: func(f *fixture) {
-				f.priors = map[string]string{greetingTest.id: candidate}
-				f.fresh = map[string]bool{greetingTest.id: true}
+				f.priors = map[string]string{greetingTest().id: candidate}
+				f.fresh = map[string]bool{greetingTest().id: true}
 			},
 		},
 	} {
@@ -533,21 +536,21 @@ func TestDecideReusesOnlyAnEligiblePrior(t *testing.T) {
 			}
 			greeting := disposition(t, w, records, 0)
 			if tc.reuse {
-				prior := priorObservation(greetingTest)
+				prior := priorObservation(greetingTest())
 				if greeting.GetAction() != "reuse" || blank(greeting.GetReason()) ||
 					!slices.Equal(greeting.GetCoverage().GetMembers(), []string{prior}) ||
 					blank(greeting.GetCoverage().GetBasis()) || len(greeting.GetUncertainties()) != 0 ||
 					greeting.SeparateSample == nil || greeting.GetSeparateSample() {
 					t.Errorf("%s choice = %v, want reuse of %s with a basis, no separate sample and no uncertainty",
-						greetingTest.id, greeting, prior)
+						greetingTest().id, greeting, prior)
 				}
 			} else {
-				checkRun(t, greetingTest.id, greeting)
+				checkRun(t, greetingTest().id, greeting)
 			}
-			checkRun(t, acceptedClaim.id, disposition(t, w, records, 1))
+			checkRun(t, acceptedClaim().id, disposition(t, w, records, 1))
 			read := w.scopedReads(t)
-			if !f.fresh[greetingTest.id] && !read[priorObservation(greetingTest)] {
-				t.Errorf("verifier judged the cited prior %s without reading it", priorObservation(greetingTest))
+			if !f.fresh[greetingTest().id] && !read[priorObservation(greetingTest())] {
+				t.Errorf("verifier judged the cited prior %s without reading it", priorObservation(greetingTest()))
 			}
 		})
 	}
@@ -556,11 +559,11 @@ func TestDecideReusesOnlyAnEligiblePrior(t *testing.T) {
 func TestDecideFailsClosedOnIncompleteContext(t *testing.T) {
 	t.Parallel()
 	for name, mutate := range map[string]func(*fixture){
-		"cited manifest unreadable":          func(f *fixture) { f.unfiled = id(greetingTest, "manifest") },
-		"cited obligation unreadable":        func(f *fixture) { f.unfiled = id(acceptedClaim, "obligation") },
+		"cited manifest unreadable":          func(f *fixture) { f.unfiled = id(greetingTest(), "manifest") },
+		"cited obligation unreadable":        func(f *fixture) { f.unfiled = id(acceptedClaim(), "obligation") },
 		"snapshot read from another session": func(f *fixture) { f.foreignSession = true },
 		"obligation the project does not declare": func(f *fixture) {
-			f.obligations = append(f.obligations, stray)
+			f.obligations = append(f.obligations, stray())
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -607,6 +610,7 @@ func TestDecideRejectsMalformedSelectionPrompts(t *testing.T) {
 		"rows absent":        head + "Evidence null",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			out, err := selection.Decide(t.Context(), w.session(t.Context(), step.ID), prompt)
 			if err == nil || out != nil {
 				t.Errorf("Decide = %s, %v; want no result and an error", out, err)
@@ -620,10 +624,10 @@ func TestDecideRefusesRequestsOtherThanSelections(t *testing.T) {
 	w := newWorld(t, gate())
 	j := w.judgments[0]
 	review := proto.CloneOf(j.Request)
-	review.Id, review.RequestId = id(greetingTest, "review"), id(greetingTest, "review")
+	review.Id, review.RequestId = id(greetingTest(), "review"), id(greetingTest(), "review")
 	review.GetRequest().Operation = &v1.ProofRecord_Request_Review{Review: &v1.ProofRecord_Review{
-		ObservationIds: []string{priorObservation(greetingTest)}, ExpectationIds: []string{j.Citations[1].GetId()},
-		Assertion: greetingTest.assertion,
+		ObservationIds: []string{priorObservation(greetingTest())}, ExpectationIds: []string{j.Citations[1].GetId()},
+		Assertion: greetingTest().assertion,
 	}}
 	decision, err := w.model().Decide(t.Context(), proof.Judgment{Request: review, Citations: j.Citations})
 	if err == nil {
