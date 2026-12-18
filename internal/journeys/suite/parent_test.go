@@ -33,6 +33,11 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		dialog("misdelivery"),
 	}
 	all = slices.Concat(all, routes(), partitionCases(), contentionCases(), legacyRoute(historicalReviewer))
+	for i := range all {
+		if slices.Contains(all[i].Groups, "fleet") {
+			requireWardenWork(&all[i])
+		}
+	}
 	if explicit {
 		return registry.Pack(all, proof)
 	}

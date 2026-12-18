@@ -66,3 +66,37 @@ func TestFleetRejectsUnexpectedWardenWork(t *testing.T) {
 		}
 	}
 }
+
+// Count starts, including attempts that never return. The case verdicts separately
+// check board contents, decisions and effects. A grant alone is not a Warden wake.
+func requireWardenWork(sc *journeys.Scenario) {
+	type counts struct{ processes, prompts, commands int }
+	var want counts
+	switch sc.Name {
+	case "fleet-stall": // One host Warden reads the board and both commands.
+		want = counts{1, 1, 3}
+	case "fleet-contention": // Decide which work waits, then release it after capacity returns.
+		want = counts{2, 2, 2}
+	case "fleet-remote-only": // The fleet Warden reads the board. The host Warden waits.
+		want = counts{2, 2, 1}
+	}
+	sc.Required = append(slices.Clone(sc.Required), "warden-work")
+	verdict := sc.Verdict
+	sc.Verdict = func(events []journeys.Event) []journeys.Check {
+		var got counts
+		for _, e := range events {
+			if e.Source != "peer" || e.Role != "warden" || e.Phase != "start" {
+				continue
+			}
+			switch e.Kind {
+			case journeys.Process:
+				got.processes++
+			case journeys.Prompt:
+				got.prompts++
+			case journeys.Command:
+				got.commands++
+			}
+		}
+		return append(verdict(events), journeys.Check{Name: "warden-work", Pass: got == want})
+	}
+}
