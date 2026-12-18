@@ -147,7 +147,12 @@ func TestCheckGateFailsUntilGreetingIsFixed(t *testing.T) {
 		}
 		ran := invoked(w.since(t, prior), gate.Argv)
 		if len(ran) != 1 || !sameDir(t, ran[0].dir, c.dir) || ran[0].env["HOME"] != w.home {
-			t.Errorf("gate %q in %s recorded %+v, want one invocation there with the world's HOME", gate.Argv, c.dir, ran)
+			t.Errorf(
+				"gate %q in %s recorded %+v, want one invocation there with the world's HOME",
+				gate.Argv,
+				c.dir,
+				ran,
+			)
 		}
 	}
 }
@@ -204,7 +209,7 @@ func (w *world) config(t *testing.T, repo, commit string) config {
 	if c.steps, c.then, found, err = enginehost.ProjectReleaseSteps(ctx, host, repo, commit); err != nil || !found {
 		t.Fatalf("release steps found=%v: %v", found, err)
 	}
-	reader := blobs{t: t, w: w}
+	reader := blobs{w: w}
 	c.pin, err = proof.Resolve(ctx, reader, proof.ResolveRequest{
 		Repository: repo, Host: proofHost, Base: commit, Authority: "journey owner",
 	})
@@ -261,7 +266,11 @@ func (c config) named(t *testing.T) (proof.Recipe, proof.Obligation, proof.Witne
 		t.Fatalf("%d witnesses name %s, want one", len(hits), namedTest)
 	}
 	if len(hits[0].recipe.Discovery) != 1 {
-		t.Fatalf("recipe %s has %d discoveries; orreryd runs exactly one", hits[0].recipe.ID, len(hits[0].recipe.Discovery))
+		t.Fatalf(
+			"recipe %s has %d discoveries; orreryd runs exactly one",
+			hits[0].recipe.ID,
+			len(hits[0].recipe.Discovery),
+		)
 	}
 	return hits[0].recipe, hits[0].obligation, hits[0].witness
 }
@@ -321,7 +330,11 @@ func TestProjectConfigReadsWithProductionReaders(t *testing.T) {
 			}
 		case releasestep.KindCommand:
 		default:
-			t.Errorf("release step %q has kind %q; the fixture releases only by push-main and its command", s.Step, s.Kind)
+			t.Errorf(
+				"release step %q has kind %q; the fixture releases only by push-main and its command",
+				s.Step,
+				s.Kind,
+			)
 		}
 	}
 	if pushes != 1 {
@@ -606,12 +619,9 @@ func (p proofWorld) launched(t *testing.T, prior map[string]effect, argv []strin
 				e.argv, e.dir, e.env["HOME"])
 		}
 	}
-	for name, value := range inner[0].env {
-		if prev, ok := outer[0].env[name]; !slices.Contains(shellOwned, name) && (!ok || prev != value) {
-			return
-		}
+	if outer[0].env["GREETING_COMMAND_ENV"] != "" || inner[0].env["GREETING_COMMAND_ENV"] != "reviewed" {
+		t.Error("missing pinned command environment")
 	}
-	t.Errorf("%q received nothing the pinned command environment %q adds", argv, p.c.env)
 }
 
 func TestProofRecipeMeasuresTheDefect(t *testing.T) {

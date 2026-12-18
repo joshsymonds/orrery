@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -22,10 +21,6 @@ import (
 
 // effectsDir is the directory under the world's HOME where every fixture script records its invocations.
 const effectsDir = "journey-effects"
-
-// shellOwned are the variables a shell maintains on its own, so a difference in them says nothing about what a
-// pinned command environment added.
-var shellOwned = []string{"SHLVL", "_", "PWD", "OLDPWD"}
 
 // world is the private environment the tiny project's commands run in. Only PATH and the Go build cache come from the
 // test process: PATH finds go, git and bash, and the build cache is content-addressed and holds no configuration.
@@ -35,26 +30,16 @@ type world struct {
 	env  []string
 }
 
-var buildCache struct {
-	sync.Mutex
-	dir string
-}
-
 // goBuildCache returns the test process's Go build cache, which every world shares so no world rebuilds the standard
 // library.
 func goBuildCache(t *testing.T) string {
 	t.Helper()
-	buildCache.Lock()
-	defer buildCache.Unlock()
-	if buildCache.dir == "" {
-		out, err := exec.CommandContext(t.Context(), "go", "env", "GOCACHE").Output()
-		dir := strings.TrimSpace(string(out))
-		if err != nil || !filepath.IsAbs(dir) {
-			t.Fatalf("go build cache %q: %v", dir, err)
-		}
-		buildCache.dir = dir
+	out, err := exec.CommandContext(t.Context(), "go", "env", "GOCACHE").Output()
+	dir := strings.TrimSpace(string(out))
+	if err != nil || !filepath.IsAbs(dir) {
+		t.Fatalf("go build cache %q: %v", dir, err)
 	}
-	return buildCache.dir
+	return dir
 }
 
 func newWorld(t *testing.T) *world {
@@ -78,6 +63,7 @@ func newWorld(t *testing.T) *world {
 		"GOTOOLCHAIN=local",
 		"GOWORK=off",
 		"GOFLAGS=",
+		"GOMAXPROCS=2",
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_TERMINAL_PROMPT=0",
@@ -92,7 +78,11 @@ func newWorld(t *testing.T) *world {
 // command that ran and exited non-zero returns an error wrapping *exec.ExitError, with the command's stderr.
 func (w *world) run(t *testing.T, dir string, argv ...string) (string, error) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), argv[0], argv[1:]...)
+	return w.runContext(t.Context(), dir, argv...)
+}
+
+func (w *world) runContext(ctx context.Context, dir string, argv ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = w.env
 	var stdout, stderr bytes.Buffer
@@ -311,26 +301,25 @@ func readResult(t *testing.T, dir string) proof.RecipeResult {
 
 // blobs reads committed files with git, as orreryd reads the reviewed declaration and stage policy.
 type blobs struct {
-	t *testing.T
 	w *world
 }
 
 var _ proof.DeclarationReader = blobs{}
 
-func (b blobs) ReadProofBlob(_ context.Context, repo, _, commit, path string) (string, []byte, bool, error) {
-	listing, err := b.w.run(b.t, repo, "git", "ls-tree", "--full-tree", commit, "--", path)
+func (b blobs) ReadProofBlob(ctx context.Context, repo, _, commit, path string) (string, []byte, bool, error) {
+	listing, err := b.w.runContext(ctx, repo, "git", "ls-tree", "--full-tree", commit, "--", path)
 	if err != nil {
 		return "", nil, false, err
 	}
 	if strings.TrimSpace(listing) == "" {
 		return "", nil, false, nil
 	}
-	object, err := b.w.run(b.t, repo, "git", "rev-parse", commit+":"+path)
+	object, err := b.w.runContext(ctx, repo, "git", "rev-parse", commit+":"+path)
 	if err != nil {
 		return "", nil, false, err
 	}
 	object = strings.TrimSpace(object)
-	data, err := b.w.run(b.t, repo, "git", "cat-file", "blob", object)
+	data, err := b.w.runContext(ctx, repo, "git", "cat-file", "blob", object)
 	if err != nil {
 		return "", nil, false, err
 	}
