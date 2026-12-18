@@ -273,6 +273,7 @@ func (p *productionStages) ResolveRelease(
 	if err != nil {
 		return plan, fmt.Errorf("release inputs: %w", err)
 	}
+	plan.HasEarlierSteps = selection.Next > 1
 	spec.InputDigest = selection.Digest
 	spec.ResolutionDigest = fmt.Sprintf("%x", sha256.Sum256(data))
 	spec.Node, spec.Attempt, spec.Round, spec.Generation = request.Node, request.Attempt, request.Round, request.NodeMark

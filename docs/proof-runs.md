@@ -28,6 +28,22 @@ this lookup. A live reservation remains scoped to its stage.
 Recovery shows the observed exit code, timeout and truncation. Older observations
 without exit or timeout measurements display those fields as unreported.
 
+## Source proof during publication
+
+Each publication step has a live authorization tied to the complete release history.
+A successful step that leaves the head unchanged can carry forward a verdict for
+the same gate and obligation. The [store](../internal/store/proof_release_source.go)
+keeps the original receiver and checks the latest progress, the proof records
+and the completed reservation. A later failure, unfinished attempt or withdrawal
+blocks fallback to an older success. Older registrations without a source digest
+remain valid only at their original position.
+
+The [daemon](../cmd/orreryd/release_evidence.go) checks the measured manifest
+again when deciding what to run and at queued launch. A changed external input
+reopens the affected obligation. Independent samples, fresh and always-run work
+and checks of the published result still follow their own requirements. Advancing
+the cursor never gives the earlier receiver authority over a later action.
+
 ## Offering independent work
 
 The host supplies RunAuthority from the authenticated Access and current agreement.

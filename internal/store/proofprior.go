@@ -233,16 +233,20 @@ func shareableBinding(binding proof.StageBinding) bool {
 	return !binding.Scope.Fresh && !binding.Scope.AfterRelease
 }
 
+const completedPriorRun = ` FROM proof_runs r
+ JOIN proof_run_results x ON x.work_id=r.work_id AND x.generation=r.generation
+ WHERE r.state='retired' AND r.isolation=$2
+ AND (r.reservation::json #>> '{freshness}')='' AND (r.reservation::jsonb -> 'fresh')::boolean=FALSE
+ AND (r.reservation::json #>> '{private}')='' AND r.reservation::json->'unknowns' IS NOT NULL
+ AND json_array_length(COALESCE((r.reservation::json->>'unknowns')::json,'[]'::json))=0`
+
 // Check again during application. A citation alone cannot expose a private
 // attempt, an unfinished execution or a measurement from a different stage.
 func (g *proofGraph) checkPriorRun(ctx context.Context, key proof.StageKey, id string) error {
 	var ok bool
-	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proof_runs r
- JOIN proof_run_results x ON x.work_id=r.work_id AND x.generation=r.generation
- WHERE x.observation_id=$1 AND r.state='retired' AND r.isolation=$2
- AND COALESCE((r.reservation::json #>> '{stage}'),'')=$3
- AND (r.reservation::json #>> '{freshness}')='' AND (r.reservation::jsonb -> 'fresh')::boolean=FALSE
- AND (r.reservation::json #>> '{private}')='' AND r.reservation::json->'unknowns' IS NOT NULL AND json_array_length(COALESCE((r.reservation::json->>'unknowns')::json,'[]'::json))=0)`, id, g.owner.spec.Repository, key.Key()).Scan(&ok)
+	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+completedPriorRun+
+		` AND x.observation_id=$1 AND COALESCE((r.reservation::json #>> '{stage}'),'')=$3)`,
+		id, g.owner.spec.Repository, key.Key()).Scan(&ok)
 	if err != nil {
 		return fmt.Errorf("check completed reservation: %w", err)
 	}

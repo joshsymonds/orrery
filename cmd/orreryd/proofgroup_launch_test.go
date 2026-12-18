@@ -33,11 +33,12 @@ type groupPlacement struct {
 	// launches counts physical attempts. Offers run concurrently, so the count is atomic.
 	launches atomic.Int64
 	// finish lets Observe report. Until then the attempt stays open.
-	failed      string
-	finish      bool
-	peer        bool
-	changedTree bool
-	coverage    map[string][]string
+	failed        string
+	finish        bool
+	peer          bool
+	changedTree   bool
+	changedMember string
+	coverage      map[string][]string
 }
 
 func (g *groupPlacement) DiscoverStage(
@@ -86,6 +87,10 @@ func (g *groupPlacement) Resolve(
 	}
 	m.SelectionBases, m.Environment, m.Config = inputs, inputs, inputs
 	m.External, m.Toolchain, m.Sources, m.Dependencies = inputs, inputs, inputs, inputs
+	if g.changedMember != "" && g.changedMember == in.Receiver.Obligation {
+		m.External = []*v1.ProofRecord_Input{proto.CloneOf(inputs[0])}
+		m.External[0].Identity = "updated external input"
+	}
 	if g.peer {
 		for _, name := range []string{proof.MeasurementSeal, proof.ReceiverSeal} {
 			value := "same physical inputs"

@@ -29,6 +29,7 @@ var ErrStageRegistrationConflict = fmt.Errorf("%w: proof registration already fr
 type stageLedger struct {
 	q        *sqlcgen.Queries
 	snapshot string
+	source   releaseSource
 }
 
 // The activation freezes host inputs. Also remember the database inputs used
@@ -37,7 +38,11 @@ func (l stageLedger) identity(a proof.Activation) []byte {
 	if l.snapshot == "" {
 		return []byte(a.Identity())
 	}
-	return []byte(strings.TrimSuffix(a.Identity(), "}") + `,"ownerSHA256":"` + l.snapshot + `"}`)
+	identity := strings.TrimSuffix(a.Identity(), "}") + `,"ownerSHA256":"` + l.snapshot + `"`
+	if l.source.digest != "" {
+		identity += fmt.Sprintf(`,"releaseSource":"%s","releaseNext":%d`, l.source.digest, l.source.next)
+	}
+	return []byte(identity + "}")
 }
 
 func (l stageLedger) register(ctx context.Context, activation proof.Activation) error {
@@ -106,6 +111,7 @@ type stageOwner struct {
 	spec         proof.ActivationSpec
 	snapshot     string
 	release      bool
+	source       releaseSource
 	binding      proof.StageBinding
 }
 
@@ -213,7 +219,7 @@ func (owner *stageOwner) bind(policy proof.StagePolicy, prepare bool) error {
 func (g *proofGraph) registration(ctx context.Context, prepare bool) error {
 	owner := g.owner
 	spec := owner.spec
-	ledger := stageLedger{q: g.q, snapshot: owner.snapshot}
+	ledger := stageLedger{q: g.q, snapshot: owner.snapshot, source: owner.source}
 	row, err := g.q.LiveProofActivation(
 		ctx,
 		sqlcgen.LiveProofActivationParams{
@@ -234,9 +240,16 @@ func (g *proofGraph) registration(ctx context.Context, prepare bool) error {
 	if err != nil {
 		return proofLookupError(err)
 	}
-	if string(row.IdentityJson) != string(ledger.identity(owner.key.Activation)) ||
-		(row.Provisional == 1) != spec.Provisional {
+	// Older registrations still fence this exact cursor but cannot supply
+	// evidence to a later one without a recorded source identity.
+	if (row.Provisional == 1) != spec.Provisional {
 		return proof.ErrStale
+	}
+	if string(row.IdentityJson) != string(ledger.identity(owner.key.Activation)) {
+		ledger.source = releaseSource{}
+		if !owner.release || string(row.IdentityJson) != string(ledger.identity(owner.key.Activation)) {
+			return proof.ErrStale
+		}
 	}
 	return nil
 }
@@ -271,7 +284,7 @@ func (g *proofGraph) registerOwner(ctx context.Context) error {
 	if exists {
 		return ErrStageRegistrationConflict
 	}
-	return (stageLedger{q: g.q, snapshot: owner.snapshot}).register(ctx, owner.key.Activation)
+	return (stageLedger{q: g.q, snapshot: owner.snapshot, source: owner.source}).register(ctx, owner.key.Activation)
 }
 
 func (g *proofGraph) liveOwner(ctx context.Context) error {
@@ -354,6 +367,7 @@ func (g *proofGraph) liveRelease(ctx context.Context, epic sqlcgen.Epic, node sq
 	checked := node
 	checked.Revision = selection.Head
 	g.owner.release = true
+	g.owner.source.next = selection.Next
 	if node.Round != spec.Round || !stageCandidate(spec, epic, checked) {
 		return proof.ErrStale
 	}
@@ -399,6 +413,11 @@ func (g *proofGraph) nodeSnapshot(
 	releases, err := g.q.ListEpicReleaseRuns(ctx, spec.Change)
 	if err != nil {
 		return proofLookupError(err)
+	}
+	if g.owner.release {
+		if sourceErr := g.owner.releaseInputs(epic.Candidate, node, batch, releases); sourceErr != nil {
+			return sourceErr
+		}
 	}
 	if len(rounds) != 0 {
 		return g.owner.freezeRows(epic.Candidate, epic.ReleaseTag, node, batch, releases, rounds)

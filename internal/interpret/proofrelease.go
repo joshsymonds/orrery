@@ -31,9 +31,10 @@ type ReleaseRequest struct {
 // ReleasePlan comes from authenticated host discovery. Solutions names the
 // exact additional obligations for accepted claims and task witnesses.
 type ReleasePlan struct {
-	Authority proof.RunAuthority
-	Spec      proof.ActivationSpec
-	Solutions []string
+	Authority       proof.RunAuthority
+	Spec            proof.ActivationSpec
+	Solutions       []string
+	HasEarlierSteps bool
 }
 
 // ReleaseStages is the release adapter on the shared lifecycle service.
@@ -220,7 +221,7 @@ func (r *Runner) proveReleaseFrom(
 	if !ok {
 		return "", proof.ErrUnavailable
 	}
-	verdict := evaluateRelease(ctx, stages, req, policy, flow.Epic, drive)
+	verdict := CheckReleaseProof(ctx, stages, req, policy, flow.Epic, drive)
 	if verdict != nil && !errors.Is(verdict, errReleaseUnknown) {
 		return "", verdict
 	}
@@ -231,7 +232,9 @@ func (r *Runner) proveReleaseFrom(
 	return expected, verdict
 }
 
-func evaluateRelease(
+// CheckReleaseProof checks every due assertion for the supplied publication.
+// The caller still verifies live ownership and the remote target before acting.
+func CheckReleaseProof(
 	ctx context.Context,
 	stages ReleaseStages,
 	req ReleaseRequest,
@@ -367,9 +370,7 @@ func runReleaseStages(
 	if err != nil {
 		return fmt.Errorf("release identity: %w", err)
 	}
-	var keys []proof.StageKey
-	var due [][]string
-	var scopes []proof.Scope
+	var checks []releaseBinding
 	for _, binding := range policy.Bindings {
 		if binding.Stage != "release" || binding.Scope.AfterRelease != req.AfterRelease {
 			continue
@@ -378,17 +379,16 @@ func runReleaseStages(
 		if dueErr != nil {
 			return dueErr
 		}
-		key := proof.StageKey{Activation: activation, Stage: binding.Stage, Gate: binding.Gate}
-		if drive {
-			if driveErr := driveReleaseBinding(ctx, stages, plan, binding, key, ids); driveErr != nil {
-				return driveErr
-			}
+		check := releaseBinding{
+			key: proof.StageKey{Activation: activation, Stage: binding.Stage, Gate: binding.Gate},
+			due: ids, binding: binding,
 		}
-		keys = append(keys, key)
-		due = append(due, ids)
-		scopes = append(scopes, binding.Scope)
+		if checkErr := check.resolve(ctx, stages, plan, drive); checkErr != nil {
+			return checkErr
+		}
+		checks = append(checks, check)
 	}
-	if len(keys) == 0 {
+	if len(checks) == 0 {
 		if req.AfterRelease && len(plan.Solutions) == 0 {
 			return nil
 		}
@@ -398,44 +398,60 @@ func runReleaseStages(
 	if err != nil {
 		return fmt.Errorf("inspect release: %w", err)
 	}
-	for i, key := range keys {
-		if verdictErr := releaseVerdicts(
-			key,
-			due[i],
-			rows,
-			req,
-			scopes[i],
-			epic.ProofPin.Effective.Obligations,
-			plan.Solutions,
-		); verdictErr != nil {
+	for _, check := range checks {
+		verdictErr := check.verdicts(rows, req, epic.ProofPin.Effective.Obligations, plan.Solutions)
+		if verdictErr != nil {
 			return verdictErr
 		}
 	}
 	return nil
 }
 
-func driveReleaseBinding(
-	ctx context.Context,
-	stages ReleaseStages,
-	plan ReleasePlan,
-	binding proof.StageBinding,
-	key proof.StageKey,
-	ids []string,
-) error {
+// Earlier verdicts keep their own keys. A result filed for the current action
+// always takes precedence, even when it is incomplete or negative.
+type releaseBinding struct {
+	key     proof.StageKey
+	binding proof.StageBinding
+	due     []string
+	earlier map[string]proof.StageProgress
+}
+
+type releaseEvidenceReader interface {
+	ReleaseEvidence(
+		context.Context, proof.RunAuthority, proof.StageKey, []string,
+	) (map[string]proof.StageProgress, error)
+}
+
+func (b *releaseBinding) resolve(ctx context.Context, stages ReleaseStages, plan ReleasePlan, drive bool) error {
 	auth := plan.Authority
-	if binding.Scope.AfterRelease || binding.Scope.Fresh {
+	if b.binding.Scope.AfterRelease || b.binding.Scope.Fresh {
 		auth.Fresh = true
-		auth.FreshnessID = key.Key()
+		auth.FreshnessID = b.key.Key()
 	}
-	prepared, err := stages.PrepareStage(ctx, auth, plan.Spec, binding)
-	if err != nil {
-		return fmt.Errorf("prepare release: %w", err)
+	if drive {
+		prepared, err := stages.PrepareStage(ctx, auth, plan.Spec, b.binding)
+		if err != nil {
+			return fmt.Errorf("prepare release: %w", err)
+		}
+		if prepared != b.key {
+			return proof.ErrStale
+		}
 	}
-	if prepared != key {
-		return proof.ErrStale
+	if reader, ok := stages.(releaseEvidenceReader); ok && plan.HasEarlierSteps && !auth.Fresh && !auth.Independent {
+		previous, err := reader.ReleaseEvidence(ctx, auth, b.key, b.due)
+		if err != nil {
+			return fmt.Errorf("resolve release evidence: %w", err)
+		}
+		b.earlier = previous
 	}
-	if err = stages.ProveRelease(ctx, auth, key, slices.Clone(ids)); err != nil {
-		return fmt.Errorf("prove release: %w", err)
+	if !drive {
+		return nil
+	}
+	remaining := slices.DeleteFunc(slices.Clone(b.due), func(id string) bool { return b.earlier[id].Resolved() })
+	if len(remaining) > 0 {
+		if err := stages.ProveRelease(ctx, auth, b.key, remaining); err != nil {
+			return fmt.Errorf("prove release: %w", err)
+		}
 	}
 	return nil
 }
@@ -461,23 +477,15 @@ func releaseObligations(epic store.ChangeRow, plan ReleasePlan, binding proof.St
 	return ids, nil
 }
 
-func releaseVerdicts(
-	key proof.StageKey,
-	due []string,
+func (b *releaseBinding) verdicts(
 	rows []proof.StageProgress,
 	req ReleaseRequest,
-	scope proof.Scope,
 	obs []proof.Obligation,
 	solutions []string,
 ) error {
-	current, err := currentReleaseProofs(key, rows)
+	current, err := b.currentReleaseProofs(rows)
 	if err != nil {
 		return err
-	}
-	for _, id := range due {
-		if !current[id].Resolved() {
-			return fmt.Errorf("%s: %w", id, proof.ErrNotFound)
-		}
 	}
 	var unknown error
 	for id, progress := range current {
@@ -486,7 +494,7 @@ func releaseVerdicts(
 		}
 		if progress.Disposition == proof.Inapplicable {
 			if slices.Contains(solutions, id) || !slices.ContainsFunc(obs, func(ob proof.Obligation) bool {
-				return ob.ID == id && progress.AllowsExclusion(scope, ob.Scope)
+				return ob.ID == id && progress.AllowsExclusion(b.binding.Scope, ob.Scope)
 			}) {
 				return fmt.Errorf("%s exclusion: %w", id, proof.ErrUnavailable)
 			}
@@ -502,10 +510,10 @@ func releaseVerdicts(
 	return unknown
 }
 
-func currentReleaseProofs(key proof.StageKey, rows []proof.StageProgress) (map[string]proof.StageProgress, error) {
+func (b *releaseBinding) currentReleaseProofs(rows []proof.StageProgress) (map[string]proof.StageProgress, error) {
 	current := map[string]proof.StageProgress{}
 	for _, progress := range rows {
-		if progress.Key != key {
+		if progress.Key != b.key {
 			continue
 		}
 		prior, ok := current[progress.Obligation]
@@ -514,6 +522,14 @@ func currentReleaseProofs(key proof.StageKey, rows []proof.StageProgress) (map[s
 		}
 		if !ok || progress.Revision > prior.Revision {
 			current[progress.Obligation] = progress
+		}
+	}
+	for _, id := range b.due {
+		if _, found := current[id]; !found {
+			current[id] = b.earlier[id]
+		}
+		if !current[id].Resolved() {
+			return nil, fmt.Errorf("%s: %w", id, proof.ErrNotFound)
 		}
 	}
 	return current, nil
