@@ -375,7 +375,9 @@ func (req *Request) deliverySources(ctx context.Context, result *manifest, prepa
 		if err != nil {
 			return fmt.Errorf("delivery source %q: %w", member.Change, err)
 		}
-		result.Sources = append(result.Sources, in)
+		if in != nil {
+			result.Sources = append(result.Sources, in)
+		}
 	}
 	if !local {
 		return fmt.Errorf("missing local delivery member")
@@ -462,37 +464,98 @@ func peerTree(ctx context.Context, repo, rev string) (map[string]peerFile, error
 
 // For a composition, only the peer delta is an input. Verify its final
 // entries against both the receiving commit and the bytes under test.
-func (req *Request) peerFiles(ctx context.Context, member proof.DeliveryMember) (map[string]peerFile, error) {
+// A later release stacked on the receiving commit is not here yet: it
+// reports later with no files, bound by the ordered delivery alone.
+func (req *Request) peerFiles(ctx context.Context, member proof.DeliveryMember) (map[string]peerFile, bool, error) {
 	files, err := peerTree(ctx, member.Repository, member.Candidate)
 	if err != nil || member.Repository != req.Pin.Repository {
-		return files, err
+		return files, false, err
 	}
 	base, err := peerTree(ctx, member.Repository, member.Base)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	receiving, err := peerTree(ctx, member.Repository, req.Candidate)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	for name, old := range base {
-		if files[name] == old {
-			delete(files, name)
-		} else if _, ok := files[name]; !ok {
-			files[name] = peerFile{}
+	delta := treeDelta(base, files)
+	later, err := req.stacked(ctx, member)
+	if err != nil {
+		return nil, false, err
+	}
+	if later {
+		// Both plan bases can predate the first release. A no-op on
+		// top of that release cannot contribute the same edits again.
+		if validationErr := validateLater(delta, treeDelta(receiving, files)); validationErr != nil {
+			return nil, false, validationErr
 		}
+		return nil, true, nil
 	}
-	for name, file := range files {
+	for name, file := range delta {
 		if receiving[name] != file {
-			return nil, fmt.Errorf("substituted contribution %q: %w", name, proof.ErrStale)
+			return nil, false, fmt.Errorf("substituted contribution %q: %w", name, proof.ErrStale)
 		}
 	}
-	return files, nil
+	return delta, false, nil
 }
 
+func validateLater(deltas ...map[string]peerFile) error {
+	for _, changes := range deltas {
+		if len(changes) == 0 {
+			return fmt.Errorf("empty later contribution: %w", proof.ErrUnavailable)
+		}
+		for _, file := range changes {
+			if file.mode != "" && file.mode != "100644" && file.mode != "100755" {
+				return fmt.Errorf("unsupported later contribution: %w", proof.ErrUnavailable)
+			}
+		}
+	}
+	return nil
+}
+
+// treeDelta returns the entries of to that differ from from, with the zero
+// peerFile for each entry to deletes.
+func treeDelta(from, to map[string]peerFile) map[string]peerFile {
+	delta := map[string]peerFile{}
+	for name, file := range to {
+		if from[name] != file {
+			delta[name] = file
+		}
+	}
+	for name := range from {
+		if _, ok := to[name]; !ok {
+			delta[name] = peerFile{}
+		}
+	}
+	return delta
+}
+
+// stacked reports whether a same-repository member is a later release to
+// the local Change's explicit target, descending strictly from the receiving
+// commit. peerTree verified both full IDs. Plan order does not establish
+// ancestry. Only Git exit 1 means the local commit is not an ancestor.
+func (req *Request) stacked(ctx context.Context, member proof.DeliveryMember) (bool, error) {
+	if member.Candidate == req.Candidate || member.TargetRef == "" {
+		return false, nil
+	}
+	local := slices.IndexFunc(req.Delivery, func(m proof.DeliveryMember) bool { return m.Change == req.LocalChange })
+	if local < 0 || member.TargetRef != req.Delivery[local].TargetRef {
+		return false, nil
+	}
+	_, err := peerGit(ctx, member.Repository, "", "merge-base", "--is-ancestor", req.Candidate, member.Candidate)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// measurePeer returns no source for a later release. The ordered delivery
+// still binds it as an input to both discovery and execution.
 func (req *Request) measurePeer(ctx context.Context, i int, member proof.DeliveryMember, prepare bool) (*input, error) {
-	files, err := req.peerFiles(ctx, member)
-	if err != nil {
+	files, later, err := req.peerFiles(ctx, member)
+	if err != nil || later {
 		return nil, err
 	}
 	if len(files) == 0 {

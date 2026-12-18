@@ -531,7 +531,16 @@ func TestStackedReleaseDelivery(t *testing.T) {
 	later := commit("later")
 	// Same tree and parent as the earlier release, another commit identity.
 	rebuilt, ok := run(
-		append(slices.Concat([]string{"git"}, identity), "commit-tree", "--no-gpg-sign", "-p", base, "-m", "rebuilt", earlier+"^{tree}")...,
+		append(
+			slices.Concat([]string{"git"}, identity),
+			"commit-tree",
+			"--no-gpg-sign",
+			"-p",
+			base,
+			"-m",
+			"rebuilt",
+			earlier+"^{tree}",
+		)...,
 	)
 	if rebuilt = strings.TrimSpace(rebuilt); !ok || rebuilt == "" || rebuilt == earlier {
 		t.Fatalf("rebuilt %q", rebuilt)
@@ -595,6 +604,35 @@ func TestStackedReleaseDelivery(t *testing.T) {
 		}
 		if _, err = verifyRuntime(t.Context(), req, recipe); err != nil {
 			t.Fatalf("fresh earlier observation: %v", err)
+		}
+		empty, ok := run(
+			append(
+				slices.Concat([]string{"git"}, identity),
+				"commit-tree",
+				"--no-gpg-sign",
+				"-p",
+				earlier,
+				"-m",
+				"empty",
+				earlier+"^{tree}",
+			)...)
+		if !ok {
+			t.Fatal("could not create empty descendant")
+		}
+		for name, edit := range map[string]func(*proof.DeliveryMember){
+			"other target":         func(m *proof.DeliveryMember) { m.TargetRef = "refs/heads/other" },
+			"unknown revision":     func(m *proof.DeliveryMember) { m.Candidate = strings.Repeat("f", 40) },
+			"abbreviated revision": func(m *proof.DeliveryMember) { m.Candidate = later[:12] },
+			"empty descendant at the original agreement base": func(m *proof.DeliveryMember) {
+				m.Base, m.Candidate = base, strings.TrimSpace(empty)
+			},
+		} {
+			bad := req
+			bad.Delivery = slices.Clone(delivery)
+			edit(&bad.Delivery[1])
+			if _, err = discover(t.Context(), bad, recipe, local(bad.Root)); err == nil {
+				t.Errorf("accepted %s", name)
+			}
 		}
 		req.Delivery[1].Candidate = rebuilt
 		if _, err = verifyRuntime(t.Context(), req, recipe); err == nil {
