@@ -1,11 +1,13 @@
 package peer
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -16,6 +18,9 @@ import (
 
 // Stream-json spellings the Claude peer writes more than twice.
 const (
+	keyContent = "content"
+	keyIsError = "is_error"
+	userType   = "user"
 	keyType    = "type"
 	keySubtype = "subtype"
 	keySession = "session_id"
@@ -32,8 +37,15 @@ const (
 // object is one JSON object of a frame, spelled as the wire spells it.
 type object = map[string]any
 
+// The tools claude runs a shell through and returns a --json-schema result through.
+const (
+	shellTool            = "Bash"
+	structuredOutputTool = "StructuredOutput"
+)
+
 // claude serves Claude Code's stream-json protocol for one launch: its session id, the model and permission mode it
-// was launched with, its working directory, and whether it streams partial messages.
+// runs, its working directory, whether it streams partial messages, the agents and tools its init lists, and, for a
+// step's --agent, the effective policy each turn reports.
 type claude struct {
 	writer
 	turn    func(context.Context, Request) (Reply, error)
@@ -43,6 +55,17 @@ type claude struct {
 	mode    string
 	cwd     string
 	partial bool
+	agents  []string
+	tools   []string
+	policy  *Policy
+}
+
+// agentDefinition is what an --agents definition gives the agent it defines, in Claude's own field names.
+type agentDefinition struct {
+	Model           string   `json:"model"`
+	Effort          string   `json:"effort"`
+	Tools           []string `json:"tools"`
+	DisallowedTools []string `json:"disallowedTools"`
 }
 
 // newClaude reads the launch from args as claude does. It requires stream-json input and output, takes the session id
@@ -79,16 +102,141 @@ func newClaude(args []string, out io.Writer, turn func(context.Context, Request)
 	if mode == "" {
 		mode = "default"
 	}
-	return &claude{
+	c := &claude{
 		writer:  writer{out: out},
 		turn:    turn,
 		args:    args,
 		session: session,
-		model:   flags["--model"],
 		mode:    mode,
 		cwd:     cwd,
 		partial: partial,
-	}, nil
+	}
+	if launchErr := c.launch(flags); launchErr != nil {
+		return nil, launchErr
+	}
+	return c, nil
+}
+
+// launch sets what the launch's flags give the session. The --agent's definition in --agents names the model when no
+// --model does and the effort when no --effort does, and restricts the tools to its own, within --tools when both are
+// given. Both lists of disallowed tools apply. The init lists each permitted tool and StructuredOutput only with a
+// schema; an unrestricted launch lists no built-in tool. A launch with --agent is a step and reports its Policy.
+func (c *claude) launch(flags map[string]string) error {
+	var defs map[string]agentDefinition
+	if raw := flags["--agents"]; raw != "" {
+		if err := json.Unmarshal([]byte(raw), &defs); err != nil {
+			return fmt.Errorf("peer: claude --agents is not an object of definitions (%T)", err)
+		}
+		c.agents = slices.Sorted(maps.Keys(defs))
+	}
+	// Claude applies a definition only to the agent --agent names; no agent is named by the empty string.
+	agent := flags["--agent"]
+	def := defs[agent]
+	if def.Model == "inherit" {
+		def.Model = ""
+	}
+	c.model = cmp.Or(flags["--model"], def.Model)
+	schema, err := launchSchema(flags["--json-schema"])
+	if err != nil {
+		return err
+	}
+	mcp, err := mcpServers(flags["--mcp-config"])
+	if err != nil {
+		return err
+	}
+	allowed, disallowed := toolPolicy(def, flags)
+	c.tools = listedTools(allowed, disallowed, schema != nil)
+	if agent == "" {
+		return nil
+	}
+	c.policy = &Policy{
+		Agent:          agent,
+		Effort:         cmp.Or(flags["--effort"], def.Effort),
+		PermissionMode: c.mode,
+		Tools:          allowed,
+		Disallowed:     disallowed,
+		MCP:            mcp,
+		Schema:         schema,
+		ShellTool:      permits(allowed, disallowed, shellTool),
+		Resumed:        flags["--resume"] != "",
+	}
+	return nil
+}
+
+// launchSchema returns the --json-schema a launch returns its result in, or nil without one.
+func launchSchema(raw string) (json.RawMessage, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	if !json.Valid([]byte(raw)) {
+		return nil, errors.New("peer: claude --json-schema is not JSON")
+	}
+	return json.RawMessage(raw), nil
+}
+
+// mcpServers returns the names of the servers an --mcp-config document configures, sorted, or nil without one.
+func mcpServers(raw string) ([]string, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var config struct {
+		Servers map[string]json.RawMessage `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(raw), &config); err != nil {
+		return nil, fmt.Errorf("peer: claude --mcp-config is not an MCP config (%T)", err)
+	}
+	return slices.Sorted(maps.Keys(config.Servers)), nil
+}
+
+// toolPolicy returns the tools a launch allows, nil for every tool, and the tools it refuses: def's tools within
+// --tools, and def's refusals then those of --disallowedTools.
+func toolPolicy(def agentDefinition, flags map[string]string) (allowed, disallowed []string) {
+	allowed = def.Tools
+	if list, set := flags["--tools"]; set {
+		given := toolList(list)
+		if allowed == nil {
+			allowed = given
+		} else {
+			allowed = slices.DeleteFunc(slices.Clone(allowed), func(tool string) bool {
+				return !slices.Contains(given, tool)
+			})
+		}
+	}
+	for _, tool := range append(slices.Clone(def.DisallowedTools), toolList(flags["--disallowedTools"])...) {
+		if !slices.Contains(disallowed, tool) {
+			disallowed = append(disallowed, tool)
+		}
+	}
+	return allowed, disallowed
+}
+
+// listedTools returns the tools claude's init lists: each permitted tool, with StructuredOutput only when the launch
+// has a schema. The peer does not enumerate built-in tools, so an unrestricted launch lists StructuredOutput alone.
+func listedTools(allowed, disallowed []string, schema bool) []string {
+	candidates := allowed
+	if candidates == nil && schema {
+		candidates = []string{structuredOutputTool}
+	}
+	listed := []string{}
+	for _, tool := range candidates {
+		if permits(allowed, disallowed, tool) && (schema || tool != structuredOutputTool) {
+			listed = append(listed, tool)
+		}
+	}
+	return listed
+}
+
+// permits reports whether a launch that allows allowed, nil for every tool, and refuses disallowed may use tool.
+func permits(allowed, disallowed []string, tool string) bool {
+	return !slices.Contains(disallowed, tool) && (allowed == nil || slices.Contains(allowed, tool))
+}
+
+// toolList reads a comma-separated tool flag. An empty flag is an empty list, which permits no tool.
+func toolList(flag string) []string {
+	if flag == "" {
+		return []string{}
+	}
+	return strings.Split(flag, ",")
 }
 
 // claudeTakesValue reports whether flag is a claude flag production passes with a value, so that its value is never
@@ -113,7 +261,7 @@ func (c *claude) handle(ctx context.Context, line []byte) error {
 	switch head.Type {
 	case "control_request":
 		return c.control(line)
-	case "user":
+	case userType:
 		return c.prompt(ctx, line)
 	}
 	// Claude writes nothing for any other input, such as the host's reply to a control request.
@@ -159,34 +307,56 @@ func (c *claude) prompt(ctx context.Context, line []byte) error {
 		answered = []string{*user.UUID}
 		opening = append(opening, c.lifecycle(*user.UUID, "queued"), c.lifecycle(*user.UUID, "started"))
 	}
-	if sendErr := c.send(append(opening, c.system("init", object{
-		"cwd": c.cwd, keyModel: c.model, "permissionMode": c.mode, "tools": []any{}, "mcp_servers": []any{},
+	settings := object{
+		"cwd": c.cwd, keyModel: c.model, "permissionMode": c.mode, "tools": c.tools, "mcp_servers": []any{},
 		"slash_commands": []any{}, "skills": []any{}, "plugins": []any{}, "apiKeySource": "none",
 		"claude_code_version": peerVersion, "output_style": "default",
-	}))...); sendErr != nil {
+	}
+	if c.agents != nil {
+		settings["agents"] = c.agents
+	}
+	if sendErr := c.send(append(opening, c.system("init", settings))...); sendErr != nil {
 		return sendErr
 	}
 	text := userText(user.Message.Content)
-	reply, err := c.turn(ctx, Request{
+	request := Request{
 		Harness: claudeHarness, Model: c.model, Prompt: text, Session: c.session, Args: slices.Clone(c.args),
-	})
+	}
+	if c.policy != nil {
+		policy := *c.policy
+		request.Policy = &policy
+	}
+	reply, err := c.turn(ctx, request)
 	if err != nil {
 		return fmt.Errorf("peer: claude turn: %w", err)
 	}
 	return c.end(reply, answered, len(text))
 }
 
-// end ends a turn with reply: the answer unless the turn failed, each answered message completed, the result with
-// its usage, and the session idle. input is the size of the prompt.
+// end ends a turn with reply: its tool exchanges in order, the answer unless the turn failed, each answered message
+// completed, the result with its usage and any structured return, and the session idle. input is the size of the
+// prompt.
 func (c *claude) end(reply Reply, answered []string, input int) error {
 	var frames []any
-	output := 0
-	if !reply.Fail {
-		answer, err := c.answer(reply.Text, input)
+	for _, call := range reply.Calls {
+		exchange, err := c.exchange(call, input)
 		if err != nil {
 			return err
 		}
-		frames, output = answer, len(reply.Text)
+		frames = append(frames, exchange...)
+	}
+	output := 0
+	if !reply.Fail {
+		answer, err := c.assistant(
+			object{keyType: keyText, keyText: reply.Text},
+			object{keyType: keyText, keyText: ""},
+			object{keyType: "text_delta", keyText: reply.Text},
+			"end_turn", input, len(reply.Text),
+		)
+		if err != nil {
+			return err
+		}
+		frames, output = append(frames, answer...), len(reply.Text)
 	}
 	for _, id := range answered {
 		frames = append(frames, c.lifecycle(id, completed))
@@ -196,7 +366,7 @@ func (c *claude) end(reply Reply, answered []string, input int) error {
 		reason = "api_error"
 	}
 	result := object{
-		keyType: "result", keySubtype: "success", "is_error": reply.Fail, "result": reply.Text,
+		keyType: "result", keySubtype: "success", keyIsError: reply.Fail, "result": reply.Text,
 		"duration_ms": 0, "duration_api_ms": 0, "num_turns": 1, keyStop: "end_turn", keySession: c.session,
 		"total_cost_usd": 0, keyUsage: claudeUsage(input, output), "modelUsage": object{c.model: object{
 			"inputTokens": input, "outputTokens": output, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0,
@@ -207,46 +377,78 @@ func (c *claude) end(reply Reply, answered []string, input int) error {
 	if len(answered) > 0 {
 		result["user_message_uuids"] = answered
 	}
+	if len(reply.Structured) > 0 {
+		result["structured_output"] = reply.Structured
+	}
 	return c.send(append(frames, result, c.system("session_state_changed", object{"state": "idle"}))...)
 }
 
-// answer returns the frames of the assistant message that answers with text: the finished message, inside its
-// stream events when the launch asked for partial messages. input is the size of the prompt.
-func (c *claude) answer(text string, input int) ([]any, error) {
+// exchange returns the frames of one tool exchange: the assistant's tool_use as a message of its own, then the
+// tool_result Claude feeds back as a user message under the same id. input is the size of the prompt.
+func (c *claude) exchange(call ToolCall, input int) ([]any, error) {
+	id, err := transport.RandomUUID()
+	if err != nil {
+		return nil, fmt.Errorf("peer: claude tool use id: %w", err)
+	}
+	id = "toolu_" + id
+	args := call.Input
+	if len(args) == 0 {
+		args = json.RawMessage(`{}`)
+	}
+	use, err := c.assistant(
+		object{keyType: "tool_use", "id": id, "name": call.Name, "input": args},
+		object{keyType: "tool_use", "id": id, "name": call.Name, "input": object{}},
+		object{keyType: "input_json_delta", "partial_json": string(args)},
+		"tool_use", input, len(args),
+	)
+	if err != nil {
+		return nil, err
+	}
+	uuid, err := transport.RandomUUID()
+	if err != nil {
+		return nil, fmt.Errorf("peer: claude tool result id: %w", err)
+	}
+	return append(use, object{
+		keyType: userType, keyMessage: object{"role": userType, keyContent: []any{object{
+			keyType: "tool_result", "tool_use_id": id, keyContent: call.Output, keyIsError: call.Failed,
+		}}},
+		keyParent: nil, keySession: c.session, "uuid": uuid,
+	}), nil
+}
+
+// assistant returns the frames of an assistant message holding block: the finished message, inside its stream events
+// when the launch asked for partial messages. start is the block as its stream opens, delta its streamed content, stop
+// the message's stop reason, input the size of the prompt and output the size of the block.
+func (c *claude) assistant(block, start, delta object, stop string, input, output int) ([]any, error) {
 	id, err := transport.RandomUUID()
 	if err != nil {
 		return nil, fmt.Errorf("peer: claude message id: %w", err)
 	}
 	message := func(content []any, output int) object {
 		return object{
-			"id": "msg_" + id, keyType: keyMessage, "role": "assistant", keyModel: c.model, "content": content,
+			"id": "msg_" + id, keyType: keyMessage, "role": "assistant", keyModel: c.model, keyContent: content,
 			keyStop: nil, "stop_sequence": nil, keyUsage: claudeUsage(input, output),
 		}
 	}
 	finished := object{
 		keyType:    "assistant",
-		keyMessage: message([]any{object{keyType: keyText, keyText: text}}, len(text)),
+		keyMessage: message([]any{block}, output),
 		keyParent:  nil,
 		keySession: c.session,
 	}
 	if !c.partial {
 		return []any{finished}, nil
 	}
-	block := object{keyType: keyText, keyText: ""}
 	return []any{
 		c.stream(object{keyType: "message_start", keyMessage: message([]any{}, 0)}),
-		c.stream(object{keyType: "content_block_start", keyIndex: 0, "content_block": block}),
-		c.stream(object{
-			keyType:  "content_block_delta",
-			keyIndex: 0,
-			"delta":  object{keyType: "text_delta", keyText: text},
-		}),
+		c.stream(object{keyType: "content_block_start", keyIndex: 0, "content_block": start}),
+		c.stream(object{keyType: "content_block_delta", keyIndex: 0, "delta": delta}),
 		finished,
 		c.stream(object{keyType: "content_block_stop", keyIndex: 0}),
 		c.stream(object{
 			keyType:  "message_delta",
-			"delta":  object{keyStop: "end_turn", "stop_sequence": nil},
-			keyUsage: object{"output_tokens": len(text)},
+			"delta":  object{keyStop: stop, "stop_sequence": nil},
+			keyUsage: object{"output_tokens": output},
 		}),
 		c.stream(object{keyType: "message_stop"}),
 	}, nil

@@ -76,7 +76,7 @@ func Short(ctx context.Context, args []string, in io.Reader, out io.Writer, reco
 		return err
 	}
 	if err := json.NewEncoder(out).
-		Encode(map[string]any{"type": resultType, "subtype": successSubtype, "is_error": false, "structured_output": result}); err != nil {
+		Encode(map[string]any{"type": resultType, "subtype": successSubtype, keyIsError: false, "structured_output": result}); err != nil {
 		return fmt.Errorf("structured output: %w", err)
 	}
 	return nil
