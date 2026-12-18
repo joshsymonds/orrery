@@ -29,6 +29,7 @@ func phaseStageFixture(
 	t *testing.T,
 	stage, phase string,
 	source proof.DeclarationReader,
+	additional ...string,
 ) (traceFixture, proof.RunAuthority, proof.ActivationSpec, proof.StageBinding) {
 	t.Helper()
 	st := graphStore(t)
@@ -60,6 +61,9 @@ func phaseStageFixture(
 		},
 	}
 	data := []byte("version=1\n[[bindings]]\nstage='" + stage + "'\nscope={required=true,phases=['" + phase + "']}\n")
+	for _, name := range additional {
+		data = append(data, "[[bindings]]\nstage='"+name+"'\nscope={required=true,phases=['"+phase+"']}\n"...)
+	}
 	pin, err := proof.PinStages(&f.pin, "stage-object", data)
 	if err != nil {
 		t.Fatal(err)
@@ -783,4 +787,46 @@ func fulfillmentSelection(t *testing.T, f traceFixture) []*proof.Record {
 		},
 	}
 	return []*proof.Record{decl, exp, ob, req, decision}
+}
+
+// Inspect the latest revision of each obligation in policy order, regardless of storage order.
+func TestInspectDeliveryBatch(t *testing.T) {
+	ctx := t.Context()
+	f, auth, spec, binding := phaseStageFixture(
+		t, "integration", evidence.PhaseGreen, storedProofSource{}, "empty", "writer",
+	)
+	key, err := f.store.PrepareStage(ctx, auth, spec, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := key
+	second.Stage = "writer"
+	for _, p := range []proof.StageProgress{
+		{Key: second, Obligation: "manual", Revision: 1, Disposition: proof.Outstanding},
+		{Key: key, Obligation: "manual", Revision: 1, Disposition: proof.Outstanding},
+		{Key: key, Obligation: "manual", Revision: 2, Disposition: proof.Outstanding, Explanation: "updated"},
+	} {
+		if err = f.store.CompleteStage(ctx, auth, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	counter := new(readCounter)
+	f.store.observer = counter
+	got, err := f.store.InspectDelivery(ctx, auth, key.Activation)
+	if err != nil || len(got) != 2 || got[0].Key != key || got[0].Revision != 2 || got[1].Key != second {
+		t.Fatalf("progress %v, error %v", got, err)
+	}
+	var history []string
+	for _, name := range counter.queries {
+		if name == "StageHistory" || name == "CurrentStageProgress" {
+			history = append(history, name)
+		}
+	}
+	if !slices.Equal(history, []string{"CurrentStageProgress"}) {
+		t.Errorf("stage reads %v, want one batched read", history)
+	}
+	proofExec(t, f.store, "UPDATE proof_stage_progress SET stage='wrong' WHERE stage_key=$1", second.Key())
+	if _, err = f.store.InspectDelivery(ctx, auth, key.Activation); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("wrong stage: %v", err)
+	}
 }

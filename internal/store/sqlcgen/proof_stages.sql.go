@@ -8,6 +8,8 @@ package sqlcgen
 import (
 	"context"
 	"database/sql"
+
+	"github.com/lib/pq"
 )
 
 const appendStageProgress = `-- name: AppendStageProgress :execrows
@@ -57,6 +59,50 @@ func (q *Queries) AppendStageProgress(ctx context.Context, arg AppendStageProgre
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const currentStageProgress = `-- name: CurrentStageProgress :many
+SELECT DISTINCT ON (stage_key, obligation) stage_key, activation_key, stage, gate, obligation, revision, disposition, explanation, request_id, decision_id, application_id, verdict_id, revalidation_id
+FROM proof_stage_progress
+WHERE stage_key = ANY($1::text[])
+ORDER BY stage_key, obligation, revision DESC
+`
+
+func (q *Queries) CurrentStageProgress(ctx context.Context, keys []string) ([]ProofStageProgress, error) {
+	rows, err := q.db.QueryContext(ctx, currentStageProgress, pq.Array(keys))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProofStageProgress
+	for rows.Next() {
+		var i ProofStageProgress
+		if err := rows.Scan(
+			&i.StageKey,
+			&i.ActivationKey,
+			&i.Stage,
+			&i.Gate,
+			&i.Obligation,
+			&i.Revision,
+			&i.Disposition,
+			&i.Explanation,
+			&i.RequestID,
+			&i.DecisionID,
+			&i.ApplicationID,
+			&i.VerdictID,
+			&i.RevalidationID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const liveProofActivation = `-- name: LiveProofActivation :one

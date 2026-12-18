@@ -1038,15 +1038,7 @@ func (s *Store) InspectDelivery(
 		if policyErr != nil {
 			return fmt.Errorf("inspect policy: %w", policyErr)
 		}
-		for _, binding := range policy.Bindings {
-			graph.owner.binding = binding
-			key := proof.StageKey{Activation: activation, Stage: binding.Stage, Gate: binding.Gate}
-			graph.owner.key = key
-			if inspectErr := graph.inspectBinding(ctx, key, &out); inspectErr != nil {
-				return inspectErr
-			}
-		}
-		return nil
+		return graph.inspectBindings(ctx, activation, policy.Bindings, &out)
 	})
 	if err != nil {
 		return nil, err
@@ -1054,15 +1046,38 @@ func (s *Store) InspectDelivery(
 	return out, nil
 }
 
-func (g *proofGraph) inspectBinding(ctx context.Context, key proof.StageKey, out *[]proof.StageProgress) error {
-	history, readErr := g.q.StageHistory(ctx, key.Key())
+func (g *proofGraph) inspectBindings(
+	ctx context.Context, activation proof.Activation, bindings []proof.StageBinding, out *[]proof.StageProgress,
+) error {
+	ids := make([]string, len(bindings))
+	for i, b := range bindings {
+		key := proof.StageKey{Activation: activation, Stage: b.Stage, Gate: b.Gate}
+		ids[i] = key.Key()
+	}
+	// Query by the expected keys. Filtering by activation alone would
+	// silently omit a row whose activation_key was corrupted.
+	rows, readErr := g.q.CurrentStageProgress(ctx, ids)
 	if readErr != nil {
 		return proofLookupError(readErr)
 	}
-	for i, record := range history {
-		if i+1 < len(history) && history[i+1].Obligation == record.Obligation {
-			continue
+	byKey := make(map[string][]sqlcgen.ProofStageProgress, len(bindings))
+	for _, row := range rows {
+		byKey[row.StageKey] = append(byKey[row.StageKey], row)
+	}
+	for i, b := range bindings {
+		key := proof.StageKey{Activation: activation, Stage: b.Stage, Gate: b.Gate}
+		g.owner.binding, g.owner.key = b, key
+		if inspectErr := g.inspectBinding(ctx, key, byKey[ids[i]], out); inspectErr != nil {
+			return inspectErr
 		}
+	}
+	return nil
+}
+
+func (g *proofGraph) inspectBinding(
+	ctx context.Context, key proof.StageKey, rows []sqlcgen.ProofStageProgress, out *[]proof.StageProgress,
+) error {
+	for _, record := range rows {
 		progress := progressOf(key.Activation, record)
 		if progress.Key != key || record.ActivationKey != key.Activation.Key() {
 			return proof.ErrIntegrity
@@ -1221,7 +1236,8 @@ func (g *proofGraph) verifyWitness(ctx context.Context, key proof.StageKey, expe
 		return checkErr
 	}
 	var rows []proof.StageProgress
-	if checkErr := red.inspectBinding(ctx, key, &rows); checkErr != nil {
+	bindings := []proof.StageBinding{red.owner.binding}
+	if checkErr := red.inspectBindings(ctx, key.Activation, bindings, &rows); checkErr != nil {
 		return checkErr
 	}
 	if len(rows) != 1 || !rows[0].Resolved() ||

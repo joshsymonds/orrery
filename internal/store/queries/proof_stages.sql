@@ -22,3 +22,9 @@ FROM proof_activations WHERE proof_activations.activation_key = sqlc.arg(activat
 
 -- name: StageHistory :many
 SELECT * FROM proof_stage_progress WHERE stage_key = $1 ORDER BY obligation, revision;
+
+-- name: CurrentStageProgress :many
+SELECT DISTINCT ON (stage_key, obligation) *
+FROM proof_stage_progress
+WHERE stage_key = ANY(sqlc.arg(keys)::text[])
+ORDER BY stage_key, obligation, revision DESC;
