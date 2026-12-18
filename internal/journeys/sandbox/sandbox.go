@@ -101,6 +101,9 @@ func Command(ctx context.Context, cfg Config) (*exec.Cmd, error) {
 		setenv, "HOME", homeDir,
 		setenv, "XDG_RUNTIME_DIR", runtimeDir,
 		setenv, "SHELL", shell,
+		// A race-enabled child otherwise sleeps a full second after its work.
+		// Keep checking races and leave the parent test binary unchanged.
+		setenv, "GORACE", "atexit_sleep_ms=0",
 		setenv, childMarker, "1",
 		"--chdir", workDir, "--", "/bin/journey",
 	}

@@ -360,6 +360,7 @@ func TestCommandIsolatesChild(t *testing.T) {
 			"XDG_RUNTIME_DIR":      "/run/user",
 			"SHELL":                "/bin/bash",
 			"ORRERY_JOURNEY_CHILD": "1",
+			"GORACE":               "atexit_sleep_ms=0",
 		}
 		for name, value := range want {
 			if env[name] != value {
