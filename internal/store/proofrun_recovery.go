@@ -841,15 +841,18 @@ const activationOwnerQuery = `SELECT a.identity_json,a.change_id,a.retired_reaso
 // reservation is decoded only for a row that the isolation and stage seek, through proof_runs_recovery, has
 // reached, and only for the change of the activation. The sweep's conditions remain: a stage's run is counted only
 // while a receiver is attached and not detached, whatever its state, so completed delivery still recovers.
-const stageRunsSQL = `SELECT DISTINCT r.isolation,(r.reservation::json #>> '{stage}'),(r.reservation::json #>> '{freshness}'),
+const stageRunColumns = `SELECT DISTINCT r.isolation,(r.reservation::json #>> '{stage}'),(r.reservation::json #>> '{freshness}'),
  (r.reservation::jsonb -> 'fresh')::boolean,(r.reservation::json #>> '{private}')<>''
  FROM proof_runs r JOIN proof_records source ON source.id=r.source_id JOIN proof_writes w ON w.seq=source.write_seq
- WHERE r.isolation=$1 AND COALESCE((r.reservation::json #>> '{stage}'),'') = ANY($2::text[])
+ WHERE `
+
+const stageRunConditions = ` AND COALESCE((r.reservation::json #>> '{stage}'),'') = ANY($2::text[])
  AND w.change_id=$3 AND EXISTS(SELECT 1 FROM proof_run_consumers c WHERE c.work_id=r.work_id AND c.generation=r.generation AND c.detached=0)`
 
 // Use a separate statement for cross-isolation reads so PostgreSQL can
 // plan an equality search on the leading key for scoped reads.
-var stageRunsAllSQL = strings.Replace(stageRunsSQL, "r.isolation=$1", "$1::text=''", 1)
+const stageRunsSQL = stageRunColumns + "r.isolation=$1" + stageRunConditions
+const stageRunsAllSQL = stageRunColumns + "$1::text=''" + stageRunConditions
 
 // StageRunAuthoritiesFor enumerates the durable identities of one stage's reservations in one isolation, without
 // conferring access. Resume uses it, so only that stage's reservations in that isolation are read.

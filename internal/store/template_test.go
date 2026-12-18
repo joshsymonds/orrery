@@ -112,31 +112,14 @@ func migratedAgreementStore(t *testing.T, old *Store, extra ...string) *Store {
 	s := openEpicStore(t)
 	tables := []string{"designs", "contracts", "contract_versions", "contract_states", "design_contracts"}
 	for _, table := range append(tables, extra...) {
-		rows, err := old.db.QueryContext(t.Context(), "SELECT * FROM "+table+" LIMIT 0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		cols, err := rows.Columns()
-		if closeErr := rows.Close(); closeErr != nil {
-			t.Fatal(closeErr)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		cols := historicalColumns(t, old, table)
 		args := make([]string, len(cols))
 		for i, col := range cols {
 			cols[i] = pgx.Identifier{col}.Sanitize()
 			args[i] = "$" + strconv.Itoa(i+1)
 		}
-		stmt := "INSERT INTO " + pgx.Identifier{
-			table,
-		}.Sanitize() + " (" + strings.Join(
-			cols,
-			",",
-		) + ") VALUES (" + strings.Join(
-			args,
-			",",
-		) + ")"
+		target := pgx.Identifier{table}.Sanitize() + " (" + strings.Join(cols, ",") + ")"
+		stmt := "INSERT INTO " + target + " VALUES (" + strings.Join(args, ",") + ")"
 		for _, row := range orderedRows(t, old.db.DB, table, "rowid") {
 			if _, err := s.fixtureExec(t.Context(), stmt, row...); err != nil {
 				t.Fatalf("copy %s: %v", table, err)
@@ -144,4 +127,21 @@ func migratedAgreementStore(t *testing.T, old *Store, extra ...string) *Store {
 		}
 	}
 	return s
+}
+
+func historicalColumns(t *testing.T, old *Store, table string) []string {
+	t.Helper()
+	rows, err := old.db.QueryContext(t.Context(), "SELECT * FROM "+pgx.Identifier{table}.Sanitize()+" LIMIT 0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return cols
 }
