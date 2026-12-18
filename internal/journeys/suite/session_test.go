@@ -23,7 +23,7 @@ func session(harness string) journeys.Scenario {
 	prompt := "Write a greeting from " + harness
 	return journeys.Scenario{
 		Name:  "runtime-" + harness,
-		Smoke: harness == "claude",
+		Smoke: harness == "claude", Groups: []string{"runtime", "timing"},
 		Required: []string{
 			"work-budget",
 			"registered",

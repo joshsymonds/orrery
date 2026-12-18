@@ -95,6 +95,8 @@ func Verify(required []string, observed []Check) error {
 type Scenario struct {
 	Name     string
 	Smoke    bool
+	Sad      bool
+	Groups   []string
 	Inputs   []string
 	Required []string
 	Setup    func(context.Context, Recorder) error

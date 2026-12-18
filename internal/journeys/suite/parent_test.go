@@ -15,14 +15,10 @@ import (
 
 func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 	all := []journeys.Scenario{session("claude"), session("codex"), fleetJoin()}
-	var names []string
 	if explicit {
-		names = []string{proof}
-		if proof == "runtime" {
-			names = []string{"runtime-claude", "runtime-codex"}
-		}
+		return registry.Pack(all, proof)
 	}
-	return registry.Select(all, names)
+	return registry.Select(all, nil)
 }
 
 type runner struct {

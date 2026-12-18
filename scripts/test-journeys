@@ -1,9 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ $# != 2 || $1 != prove || -z $2 ]]; then
-  echo "usage: scripts/test-journeys prove NAME" >&2
+usage() {
+  echo 'usage: scripts/test-journeys {prove NAME|case NAME|happy|sad|all|remaining}' >&2
   exit 2
+}
+case "${1-}" in
+  prove|case)
+    [[ $# == 2 && $2 =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || usage
+    if [[ $1 == case ]]; then
+      export ORRERY_JOURNEY_PROOF="case-$2"
+    else
+      export ORRERY_JOURNEY_PROOF="$2"
+    fi
+    ;;
+  happy|sad|all|remaining) [[ $# == 1 ]] || usage; export ORRERY_JOURNEY_PROOF="$1" ;;
+  *) usage ;;
+esac
+umask 077
+parent=${ORRERY_JOURNEY_OUTPUT:-${TMPDIR:-/var/tmp}}
+out=$(mktemp -d "$parent/journeys.XXXXXXXX")
+export ORRERY_JOURNEY_OUTPUT="$out"
+echo "Private journey reports in $out"
+if [[ $ORRERY_JOURNEY_PROOF == timing ]]; then
+  go test -count=1 ./internal/journeys/timeline
 fi
-export ORRERY_JOURNEY_PROOF="$2"
-exec go test -count=1 -v -run '^TestJourneys$' ./internal/journeys/suite
+go test -count=1 -v -run '^TestJourneys$' ./internal/journeys/suite
+[[ -s "$out/selected" ]] || { echo "No journeys selected" >&2; exit 1; }
+while IFS= read -r name; do
+  [[ -s "$out/$name.json" ]] || { echo "Missing report for $name" >&2; exit 1; }
+done < "$out/selected"

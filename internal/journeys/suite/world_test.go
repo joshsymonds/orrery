@@ -76,7 +76,7 @@ func world(name, revision, mode string) error {
 	if err := receive(); err != nil {
 		return err
 	}
-	cases, err := selectCases(name, true)
+	cases, err := selectCases("case-"+name, true)
 	if err != nil || len(cases) != 1 {
 		return errors.New("invalid child scenario")
 	}

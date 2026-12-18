@@ -205,3 +205,31 @@ func reportEvents(events []journeys.Event) []journeys.Event {
 	}
 	return out
 }
+
+// Pack selects a named proof, audience or single case from the same registry.
+// In CI, remaining follows a full check at the same reviewed revision.
+func Pack(all []journeys.Scenario, selector string) ([]journeys.Scenario, error) {
+	if one, ok := strings.CutPrefix(selector, "case-"); ok {
+		return Select(all, []string{one})
+	}
+	names := make([]string, 0, len(all))
+	for _, s := range all {
+		var include bool
+		switch selector {
+		case "happy":
+			include = !s.Sad
+		case "sad":
+			include = s.Sad
+		case "all":
+			include = true
+		case "remaining":
+			include = !s.Smoke
+		default:
+			include = slices.Contains(s.Groups, selector) || s.Name == selector
+		}
+		if include {
+			names = append(names, s.Name)
+		}
+	}
+	return Select(all, names)
+}

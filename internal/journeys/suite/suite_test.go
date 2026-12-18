@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,10 +21,24 @@ func TestJourneys(t *testing.T) {
 		t.Fatal("no such journey selection")
 	}
 	runner := prepare(t)
-	if os.Getenv("ORRERY_JOURNEY_PROOF") == "runtime" {
+	proof := os.Getenv("ORRERY_JOURNEY_PROOF")
+	if proof == "runtime" || proof == "all" || proof == "sad" || proof == "remaining" {
 		t.Run("controls", runner.controls)
 	}
-	t.Logf("revision %s, selected %d", runner.revision, len(cases))
+	names := make([]string, 0, len(cases))
+	for _, sc := range cases {
+		names = append(names, sc.Name)
+	}
+	t.Logf("revision %s, selected %s", runner.revision, strings.Join(names, ","))
+	if dir := os.Getenv("ORRERY_JOURNEY_OUTPUT"); dir != "" {
+		if err := os.WriteFile(
+			filepath.Join(dir, "selected"),
+			[]byte(strings.Join(names, "\n")+"\n"),
+			0600,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, sc := range cases {
 		t.Run(sc.Name, func(t *testing.T) {
 			t.Parallel()

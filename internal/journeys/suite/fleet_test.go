@@ -18,7 +18,7 @@ func fleetJoin() journeys.Scenario {
 	var w *fixture.World
 	members := []string{"worker-a", "worker-b"}
 	return journeys.Scenario{
-		Name: "fleet-join", Required: members,
+		Name: "fleet-join", Groups: []string{"fleet"}, Required: members,
 		Setup: func(ctx context.Context, rec journeys.Recorder) error {
 			var err error
 			w, err = fixture.StartFleet(ctx, rec)
