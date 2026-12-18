@@ -274,7 +274,10 @@ func runProbe(t *testing.T, w world, run int) view {
 		hostRuntime = fmt.Sprintf("/run/user/%d", os.Getuid())
 	}
 	hidden := []string{home, checkout, hostRuntime, w.host, w.secret, absentRoot(t, w.roots)}
-	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+	_, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg := w.cfg
 	cfg.Args = append([]string{"-c", probe, "journey-probe", w.cfg.Tools, port, "two words"}, hidden...)
 	cmd, err := Command(t.Context(), cfg)
