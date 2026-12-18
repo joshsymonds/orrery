@@ -45,6 +45,7 @@ delivery-rehearsal:
     TestMemberWardenBurst TestMemberCommandDemandBatch TestMemberAdmissionDuringProof TestInspectDeliveryBatch \
     TestProofRecoveryApplicability TestStepLoopReturnCheckEndsDoneWithoutHaikuJudge \
     TestJudgeLoopMetEndsDoneWithVerdictStored TestJudgeLoopUnmetThenMetSendsOneContinueAndEndsDone \
+    TestOverlappingReleasePushes TestReleaseRereviewsWithTheDelta TestReleaseReviewsInFullWhenTheEpicsChangeMayHaveMoved \
     TestReleaseReviewerUnresolved TestReleaseLaunchReviewRecovery TestProductionReleaseAuthority \
     TestReleaseReviewerStartsOnceBeforeStepOne TestReleaseReviewerRefusalReplans TestReleaseWorkCounts TestReleaseSourceWork TestProofReleaseBarrier \
     TestProofSchemaUpgrade TestStageReaders TestGeneratedReaders TestUncoveredPathBlocksExclusion" ./scripts/proofproject ./internal/planner ./cmd/orreryd ./internal/enginehost ./internal/interpret ./internal/store

@@ -50,6 +50,8 @@ If the controller becomes unresponsive, separate database waits, graph reconstru
 
 ### Return to service
 
+The [overlap rehearsal](../../internal/interpret/release_overlap_test.go) now releases two Changes against a private Git origin. Both reach publication against the same main. The stale push leaves the first release intact. One integration preserves both Changes and carries the justified earlier review. Separate tests require a fresh review where the delta matters. This starts at clean review with scripted judgments. Live delivery from a new agreement remains to be demonstrated.
+
 Use the same captures on an authorized low-risk real Change through normal release. Confirm the running build, actual behavior and each member's update state. Keep queued and running distinct. Explain every repeated execution by the changed input, required independence or gap it closes. Check that ordinary progress required no owner rescue and unrelated member work remained usable. Then try overlapping Changes against a moving target. Carry the working path, its expected costs and the failure cases worth retaining into Journeys.
 
 ## Phase 2 · Journeys
