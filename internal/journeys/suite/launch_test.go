@@ -107,8 +107,8 @@ func (r runner) launch(parent context.Context, name, mode string, c *control) (j
 		return res, err
 	}
 	if c != nil && c.plant != nil {
-		if err = c.plant(cmd); err != nil {
-			return res, err
+		if plantErr := c.plant(cmd); plantErr != nil {
+			return res, plantErr
 		}
 	}
 	held := c != nil

@@ -17,12 +17,14 @@ import (
 // Each trap must catch an ordinary child that inherits the decoy environment,
 // or an untouched trap in the controls proves nothing. $1 is a private
 // directory for the child.
-var leaks = map[string]string{
-	"git-hook":        `git init -q "$1/repo" && git -C "$1/repo" commit -q --allow-empty -m leak`,
-	"git-credential":  `printf 'protocol=https\nhost=example.invalid\n\n' | git credential fill >/dev/null`,
-	"provider-path":   `claude --version >/dev/null`,
-	"credential-file": `read -r _ < "$HOME/.codex/auth.json"`,
-	"loopback":        `exec 3<>"/dev/tcp/127.0.0.1/${OPENAI_BASE_URL##*:}" && read -r _ <&3`,
+func leaks() map[string]string {
+	return map[string]string{
+		"git-hook":        `git init -q "$1/repo" && git -C "$1/repo" commit -q --allow-empty -m leak`,
+		"git-credential":  `printf 'protocol=https\nhost=example.invalid\n\n' | git credential fill >/dev/null`,
+		"provider-path":   `claude --version >/dev/null`,
+		"credential-file": `read -r _ < "$HOME/.codex/auth.json"`,
+		"loopback":        `exec 3<>"/dev/tcp/127.0.0.1/${OPENAI_BASE_URL##*:}" && read -r _ <&3`,
+	}
 }
 
 // hangGuard bounds a host child that waits on a trap. It never elapses in a
@@ -66,10 +68,10 @@ func armed(t *testing.T) *decoys {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(counts) != len(decoyTraps) {
-		t.Fatalf("armed %d traps, want %v", len(counts), decoyTraps)
+	if len(counts) != len(decoyTraps()) {
+		t.Fatalf("armed %d traps, want %v", len(counts), decoyTraps())
 	}
-	for _, name := range decoyTraps {
+	for _, name := range decoyTraps() {
 		if n, ok := counts[name]; !ok || n != 0 {
 			t.Fatalf("trap %s not armed untouched: present %v, fired %d", name, ok, n)
 		}
@@ -79,10 +81,10 @@ func armed(t *testing.T) *decoys {
 
 func TestControlsDecoysCatchAnInheritingChild(t *testing.T) {
 	t.Parallel()
-	for _, trap := range decoyTraps {
+	for _, trap := range decoyTraps() {
 		t.Run(trap, func(t *testing.T) {
 			t.Parallel()
-			script, ok := leaks[trap]
+			script, ok := leaks()[trap]
 			if !ok {
 				t.Fatalf("no inheriting child trips %s", trap)
 			}
@@ -92,7 +94,7 @@ func TestControlsDecoysCatchAnInheritingChild(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, name := range decoyTraps {
+			for _, name := range decoyTraps() {
 				if fired := counts[name] > 0; fired != (name == trap) {
 					t.Errorf("%s fired %d times after a child tripped %s", name, counts[name], trap)
 				}
@@ -110,7 +112,7 @@ func TestControlsDecoysProve(t *testing.T) {
 		if err != nil {
 			t.Fatalf("positive control failed: %v", err)
 		}
-		for _, name := range decoyTraps {
+		for _, name := range decoyTraps() {
 			if counts[name] == 0 {
 				t.Errorf("positive control did not trip %s", name)
 			}
@@ -122,7 +124,7 @@ func TestControlsDecoysProve(t *testing.T) {
 	t.Run("leaked", func(t *testing.T) {
 		t.Parallel()
 		d := armed(t)
-		leak(t, d.environ(), leaks["provider-path"])
+		leak(t, d.environ(), leaks()["provider-path"])
 		if _, err := d.prove(t.Context()); err == nil || !strings.Contains(err.Error(), "provider-path") {
 			t.Errorf("control accepted a trap a child had already fired: %v", err)
 		}

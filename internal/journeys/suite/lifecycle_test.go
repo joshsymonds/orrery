@@ -16,22 +16,24 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys/timeline"
 )
 
-// controlChecks names every control the runtime proof requires. The list is
+// controlChecks() names every control the runtime proof requires. The list is
 // fixed here, so a control that never ran cannot pass, and scripts/test-journeys
 // requires the same names, all passing, in the written report.
-var controlChecks = []string{
-	"overlap",
-	"decoys-planted",
-	"environ-clean",
-	"network-private",
-	"lost-child-report",
-	"guard-report",
-	"traps-untouched",
-	"traps-working",
+func controlChecks() []string {
+	return []string{
+		"overlap",
+		"decoys-planted",
+		"environ-clean",
+		"network-private",
+		"lost-child-report",
+		"guard-report",
+		"traps-untouched",
+		"traps-working",
+	}
 }
 
-// worldCommands must each be read in a live world, or a clean scan proves nothing.
-var worldCommands = []string{"journey", "orreryd", "orrery"}
+// worldCommands() must each be read in a live world, or a clean scan proves nothing.
+func worldCommands() []string { return []string{"journey", "orreryd", "orrery"} }
 
 // controlsReport is the controls' sanitized evidence, written as controls.json
 // beside the case reports. It holds command and trap names, never an
@@ -154,8 +156,8 @@ func (r runner) controls(t *testing.T) {
 	if counts, firedErr := d.fired(); firedErr != nil {
 		t.Errorf("read traps: %v", firedErr)
 	} else {
-		untouched = len(counts) == len(decoyTraps)
-		for _, name := range decoyTraps {
+		untouched = len(counts) == len(decoyTraps())
+		for _, name := range decoyTraps() {
 			n, ok := counts[name]
 			if !ok || n != 0 {
 				untouched = false
@@ -172,7 +174,7 @@ func (r runner) controls(t *testing.T) {
 	planted, clean := true, true
 	for _, w := range rep.Worlds {
 		planted = planted && w.Planted
-		read := !slices.ContainsFunc(worldCommands, func(c string) bool { return !slices.Contains(w.Commands, c) })
+		read := !slices.ContainsFunc(worldCommands(), func(c string) bool { return !slices.Contains(w.Commands, c) })
 		clean = clean && w.Live && read && len(w.Leaked) == 0
 		if len(w.Leaked) != 0 {
 			t.Errorf("%s world: decoys reached %v", w.Mode, w.Leaked)
@@ -189,7 +191,7 @@ func (r runner) controls(t *testing.T) {
 		{Name: "traps-untouched", Pass: untouched},
 		{Name: "traps-working", Pass: proveErr == nil},
 	}
-	if err := journeys.Verify(controlChecks, rep.Checks); err != nil {
+	if err := journeys.Verify(controlChecks(), rep.Checks); err != nil {
 		rep.Failure = err.Error()
 		t.Error(err)
 	}
