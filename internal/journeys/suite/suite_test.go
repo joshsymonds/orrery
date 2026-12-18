@@ -19,6 +19,15 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys/timeline"
 )
 
+// The four repair cases took up to 66 seconds together on Vermissian,
+// against 46 seconds for the longest case alone. Allow contention with
+// other packages under the eight-minute Go gate timeout. These are hang
+// guards. The parent leaves time for bounded cleanup and the last report.
+const (
+	worldTimeout  = 4 * time.Minute
+	reportTimeout = worldTimeout + 15*time.Second
+)
+
 func TestJourneys(t *testing.T) {
 	t.Parallel()
 	cases, err := selectCases(os.LookupEnv("ORRERY_JOURNEY_PROOF"))
@@ -64,7 +73,7 @@ func TestJourneys(t *testing.T) {
 	for _, sc := range cases {
 		t.Run(sc.Name, func(t *testing.T) {
 			t.Parallel()
-			ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), reportTimeout)
 			defer cancel()
 			started := time.Now()
 			res, runErr := runner.launch(ctx, sc.Name, "normal", nil)

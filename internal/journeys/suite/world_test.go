@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
-	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -106,7 +105,7 @@ func world(name, revision, mode string) error {
 	if err := os.Setenv("PATH", "/work/bin:"+os.Getenv("PATH")); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), worldTimeout)
 	defer cancel()
 	out := json.NewEncoder(os.Stdout)
 	sc := cases[0]
