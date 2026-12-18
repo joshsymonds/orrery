@@ -79,6 +79,12 @@ push merge 9bbfe66a  exit 0   both Changes released
 
 The second push failed because its candidate lacked the first tip. One integrator explained why the original review still applied. The store links that review to the new candidate. Two reviewer starts, one integrator start, three push attempts and no further work on another pass. The [other review cases](../../../internal/interpret/release_rereview_test.go) require a delta or full review when the earlier judgment no longer holds. Model replies are scripted. This test covers the push phase only.
 
+## Pre-rollout checkpoint
+
+The expanded `just delivery-rehearsal` passed all 62 named top-level tests. The clean `just check` run on `ef609d626` passed with 86.7% Go coverage under the race detector. It covers the production changes, including the second independent review’s fixes. Three of 124 packages were above twice their advisory CPU baselines. The CLI used 71 CPU-seconds against 15, the daemon 525 against 49 and grants 8 against 3. No budgets changed. The checks used a private PostgreSQL temporary root on tmpfs and eight Go processors. The tagged receipt probe added in `f2bf075ec` passed separately, as did daemon lint and documentation citations.
+
+The two Fable reviews so far were pre-rollout reviews. The whole-phase review still needs the live evidence. The next milestone requires authorized publication, the installed build and behavior on the controller and each member, and a real accepted agreement through fulfillment alongside unrelated fleet work. A private overlapping push rehearsal covers only part of that milestone.
+
 ## Running fleet baseline
 
 Before rollout both `orrery-node.service` processes on Gnomon and Vermissian were active. Reading `share/orrery/commit` relative to each live executable and checking the process ID again returned `904add7d0de3807e5de8dd66f000c919c29e7bf0` on each. The same executable-relative check on Ultraviolet returned that commit for both `orreryd.service` and `orrery-serve.service`. The controller’s nix-config checkout named tag `v0.86.508`. From empty working directories with an unavailable socket, the installed CLI on each worker returned exit 2, zero stdout bytes and the diagnostic `orrery: unknown subcommand "version"` followed by help. The proposed trial would expose the packaged CLI identity offline. Queued updates, post-update builds, live overlap and responsiveness during the trial remain unverified.
