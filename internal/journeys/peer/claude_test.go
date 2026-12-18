@@ -5,14 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/engine/transport"
 	"github.com/joshsymonds/orrery/internal/engine/wire"
 	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/stamp"
 )
 
 // The production Claude session runs a conversation against the peer: each prompt reaches the backend once with the
@@ -328,7 +331,7 @@ func TestClaudeHoldDoesNotFinishTheTurn(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
 	args := []string{"--input-format", "stream-json", "--output-format", "stream-json"}
-	c, err := newClaude(args, &out, func(context.Context, Request) (Reply, error) { return Reply{Hold: true}, nil })
+	c, err := newClaude(args, noEnv, &out, func(context.Context, Request) (Reply, error) { return Reply{Hold: true}, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,5 +344,103 @@ func TestClaudeHoldDoesNotFinishTheTurn(t *testing.T) {
 	if !bytes.Contains(out.Bytes(), []byte(`"started"`)) || bytes.Contains(out.Bytes(), []byte(`"result"`)) ||
 		bytes.Contains(out.Bytes(), []byte(`"completed"`)) {
 		t.Fatal("a held prompt must start without a completion or result")
+	}
+}
+
+// noEnv is a process environment that sets nothing, so no test reads the environment it inherited.
+func noEnv(string) string { return "" }
+
+// A step's route is its folder stamp. Production carries the stamp's env in the launch's --settings and never in the
+// process environment, and Claude applies the --settings env over its process environment. The peer resolves
+// ANTHROPIC_BASE_URL the same way and gives the turn the result, with the empty string for no route. It never writes the
+// base URL to the launch's output. Each document is the one production builds for that launch.
+func TestClaudePeerResolvesTheLaunchBaseURL(t *testing.T) {
+	t.Parallel()
+	const (
+		stamped   = "http://127.0.0.1:4801"
+		inherited = "http://127.0.0.1:4802"
+		baseURL   = "ANTHROPIC_BASE_URL"
+	)
+	home, dir := t.TempDir(), t.TempDir()
+	step := func(env map[string]string) string {
+		t.Helper()
+		memory := filepath.Join(home, ".claude", "CLAUDE.md")
+		settings, err := stamp.LanguageSettings(
+			stamp.Settings(false, env, []string{memory}), "/bin/orrery", home, dir, true,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return settings
+	}
+	process := map[string]string{baseURL: inherited}
+	for _, tc := range []struct {
+		name, settings string
+		env            map[string]string
+		want           string
+	}{
+		{"stamped step", step(map[string]string{baseURL: stamped, "FIXTURE": "x"}), process, stamped},
+		{"stamped session", stamp.HeadlessSettings(map[string]string{baseURL: stamped}, "/bin/orrery"), nil, stamped},
+		{"unstamped step", step(nil), process, inherited},
+		{"stamp env without a route", step(map[string]string{"FIXTURE": "x"}), process, inherited},
+		{"no settings", "", process, inherited},
+		{"no route anywhere", step(nil), nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := claudeConfig(t)
+			cfg.Settings = tc.settings
+			var out bytes.Buffer
+			rec := &recorder{reply: Reply{Text: fixtureAnswer}}
+			c, err := newClaude(claudeArgs(t, cfg), func(key string) string { return tc.env[key] }, &out, rec.turn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = c.prompt(
+				t.Context(),
+				[]byte(`{"type":"user","uuid":"u1","message":{"role":"user","content":"fixture prompt"}}`),
+			); err != nil {
+				t.Fatal(err)
+			}
+			got := rec.requests()
+			if len(got) != 1 || got[0].BaseURL != tc.want {
+				t.Fatalf("turns %+v, want one with base URL %q", got, tc.want)
+			}
+			if bytes.Contains(out.Bytes(), []byte(stamped)) || bytes.Contains(out.Bytes(), []byte(inherited)) {
+				t.Fatal("the launch's output carries its base URL")
+			}
+		})
+	}
+}
+
+// A --settings the peer cannot read as a settings document fails the launch before any turn, and the error quotes
+// nothing from it. The peer reads no file, so a path is refused: production passes the document itself.
+func TestClaudePeerRefusesUnreadableSettings(t *testing.T) {
+	t.Parallel()
+	const secret = "fixture-secret"
+	for name, settings := range map[string]string{
+		"not JSON":           `{"env":{"ANTHROPIC_BASE_URL":"http://` + secret,
+		"not an object":      `["http://` + secret + `"]`,
+		"env not an object":  `{"env":"ANTHROPIC_BASE_URL=http://` + secret + `"}`,
+		"route not a string": `{"env":{"ANTHROPIC_BASE_URL":["http://` + secret + `"]}}`,
+		"a path":             "/home/" + secret + "/.claude/settings.json",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cfg := claudeConfig(t)
+			cfg.Settings = settings
+			var out bytes.Buffer
+			rec := &recorder{reply: Reply{Text: fixtureAnswer}}
+			c, err := newClaude(claudeArgs(t, cfg), noEnv, &out, rec.turn)
+			if err == nil || c != nil {
+				t.Fatalf("launch with unreadable settings started: %v", err)
+			}
+			if strings.Contains(err.Error(), secret) {
+				t.Fatal("the refusal quotes the settings")
+			}
+			if out.Len() != 0 || len(rec.requests()) != 0 {
+				t.Fatal("a refused launch wrote output or ran a turn")
+			}
+		})
 	}
 }

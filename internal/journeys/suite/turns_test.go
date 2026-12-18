@@ -7,11 +7,16 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
 
@@ -311,4 +316,144 @@ func TestTurnSeesRefusalOnlyWhenRequested(t *testing.T) {
 		t.Fatal(e)
 	}
 	client.Close()
+}
+
+// gatewayStandIn is a loopback stand-in for the world's gateway. It answers every request as a finished stream, so a
+// metered turn sent to it succeeds. It counts the connections it accepts and records each request's method, path and
+// Claude session.
+type gatewayStandIn struct {
+	url, port string
+	conns     atomic.Int64
+	mu        sync.Mutex
+	seen      []string
+}
+
+func newGatewayStandIn(t *testing.T) *gatewayStandIn {
+	t.Helper()
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &gatewayStandIn{url: "http://" + ln.Addr().String(), port: port}
+	srv := &http.Server{
+		ReadHeaderTimeout: time.Minute,
+		ConnState: func(_ net.Conn, state http.ConnState) {
+			if state == http.StateNew {
+				g.conns.Add(1)
+			}
+		},
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			g.mu.Lock()
+			g.seen = append(g.seen, r.Method+" "+r.URL.Path+" "+r.Header.Get("X-Claude-Code-Session-Id"))
+			g.mu.Unlock()
+			w.Header().Set("Content-Type", "text/event-stream")
+			const stop = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+			if _, writeErr := io.WriteString(w, stop); writeErr != nil {
+				t.Error(writeErr)
+			}
+		}),
+	}
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+	t.Cleanup(func() {
+		err := srv.Shutdown(context.WithoutCancel(t.Context()))
+		if serveErr := <-served; !errors.Is(serveErr, http.ErrServerClosed) {
+			err = errors.Join(err, serveErr)
+		}
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	return g
+}
+
+func (g *gatewayStandIn) requests() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.seen)
+}
+
+// meteredTurn runs one metered Claude turn whose peer resolved base, and returns what the peer's exchange returned and
+// whether the supervisor's turn saw any base URL.
+func meteredTurn(t *testing.T, base string) (peer.Reply, bool, error) {
+	t.Helper()
+	peerSide, supervisorSide := net.Pipe()
+	type result struct {
+		reply peer.Reply
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		reply, err := exchange(t.Context(), peerSide, peer.Request{
+			Harness: "claude", Model: "fixture-sonnet", Prompt: "fixture prompt", Session: "fixture-claude-session",
+			BaseURL: base,
+		}, "fixture-step")
+		done <- result{reply, err}
+	}()
+	var leaked bool
+	err := dispatch(t.Context(), supervisorSide, func(_ context.Context, tr *turn) (string, error) {
+		leaked = tr.BaseURL != ""
+		tr.meter = true
+		return "fixture reply", nil
+	})
+	supervisorSide.Close()
+	got := <-done
+	peerSide.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got.reply, leaked, got.err
+}
+
+// A metered turn's usage goes to the base URL its peer resolved from the launch, wherever that is, so the world's
+// gateway sees a step only when the launch was routed to it. The URL stays in the peer: the supervisor's turn, whose
+// request crosses the socket, never carries it.
+func TestMeteredTurnGoesToTheLaunchBaseURL(t *testing.T) {
+	t.Parallel()
+	gw := newGatewayStandIn(t)
+	reply, leaked, err := meteredTurn(t, gw.url)
+	if err != nil || reply.Text != "fixture reply" {
+		t.Fatalf("metered turn: %q, %v", reply.Text, err)
+	}
+	if leaked {
+		t.Error("the base URL crossed to the supervisor")
+	}
+	if got, want := gw.requests(), []string{"POST /v1/messages fixture-claude-session"}; !slices.Equal(got, want) {
+		t.Fatalf("gateway saw %q, want %q", got, want)
+	}
+}
+
+// The controls of a metered turn's route. With no route the peer refuses to meter; with a route to a loopback address
+// where no gateway listens, the request is refused. Either way the exchange fails, so the turn's usage is never
+// recorded, nothing reaches the gateway, and the error quotes no part of the route.
+func TestMeteredTurnWithoutTheGatewayRouteFails(t *testing.T) {
+	t.Parallel()
+	for name, base := range map[string]func(*gatewayStandIn) string{
+		"no stamp":               func(*gatewayStandIn) string { return "" },
+		"other loopback address": func(g *gatewayStandIn) string { return "http://127.0.0.2:" + g.port },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			gw := newGatewayStandIn(t)
+			route := base(gw)
+			reply, leaked, err := meteredTurn(t, route)
+			if err == nil {
+				t.Fatalf("metered turn with %s answered %q", name, reply.Text)
+			}
+			if leaked {
+				t.Error("the base URL crossed to the supervisor")
+			}
+			if conns := gw.conns.Load(); conns != 0 {
+				t.Fatalf("gateway accepted %d connections", conns)
+			}
+			if route != "" && (strings.Contains(err.Error(), "127.0.0.2") || strings.Contains(err.Error(), gw.port)) {
+				t.Fatal("the failure quotes the route")
+			}
+		})
+	}
 }
