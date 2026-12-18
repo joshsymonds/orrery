@@ -250,7 +250,7 @@ func (w *routeWorld) setup(ctx context.Context, rec journeys.Recorder) error {
 func (w *routeWorld) close(ctx context.Context) error {
 	var err error
 	if w.gateway != nil {
-		err = w.gateway.Close()
+		err = w.gateway.Close(ctx)
 	}
 	return errors.Join(err, w.rt.close(ctx))
 }

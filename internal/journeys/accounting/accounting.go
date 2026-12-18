@@ -112,9 +112,9 @@ func start(ctx context.Context, getenv func(string) string, listen string) (*Gat
 
 // Close stops the gateway, if its context has not already, and then the upstream, and closes the ledger. It reports
 // every failure either server met and is safe to repeat.
-func (g *Gateway) Close() error {
+func (g *Gateway) Close(ctx context.Context) error {
 	g.stop()
-	g.close(context.Background())
+	g.close(ctx)
 	return g.err
 }
 

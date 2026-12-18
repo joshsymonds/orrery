@@ -32,6 +32,7 @@ type Call func(input []byte, argv ...string) ([]byte, error)
 // NamedTest is the Go test that witnesses the greeting.
 const NamedTest = "TestGreeting"
 
+const done = "done"
 const orreryBin = "/bin/orrery"
 
 // The outcomes a review verdict takes, as the review's return schema names them.
@@ -339,15 +340,8 @@ func (v *verifier) results(
 			j.gapf("output %s of observation %s does not match its recorded digest", out.GetName(), observation)
 			continue
 		}
-		for line := range bytes.Lines(page.GetArtifact()) {
-			var event struct {
-				Action string `json:"action"`
-				Test   string `json:"test"`
-			}
-			if json.Unmarshal(line, &event) == nil && event.Test == NamedTest &&
-				slices.Contains([]string{"pass", "fail", "skip"}, event.Action) {
-				actions = append(actions, event.Action)
-			}
+		if strings.HasSuffix(out.GetName(), "-stdout") {
+			actions = append(actions, terminalResults(page.GetArtifact())...)
 		}
 	}
 	return actions, nil
@@ -376,7 +370,7 @@ func assess(actions []string, state v1.ProofRecord_Outcome, exit int32) (outcome
 // rule is the review's return. A gap leaves both verdicts MISSING. Otherwise execution succeeded and the assertion
 // takes its most severe outcome across the cited members.
 func (j *judgment) rule(obligation, assertion string) ruling {
-	r := ruling{Status: "done", Uncertainties: []string{}}
+	r := ruling{Status: done, Uncertainties: []string{}}
 	if len(j.gaps) > 0 {
 		gaps := strings.Join(j.gaps, "; ")
 		r.Execution, r.Assertion = missing, missing
@@ -418,6 +412,10 @@ func Choose(ctx context.Context, call Call, prompt string) (json.RawMessage, err
 	if err != nil {
 		return nil, err
 	}
+	if req.GetRequest().GetApplicability() != nil {
+		v := verifier{call: call, change: req.GetScope().GetChange(), snapshot: snapshot}
+		return v.applicability(ctx, req)
+	}
 	sel := req.GetRequest().GetSelection()
 	if len(sel.GetObligationIds()) != 1 || len(sel.GetManifestIds()) != 1 {
 		return nil, ErrUnsupported
@@ -438,18 +436,12 @@ func Choose(ctx context.Context, call Call, prompt string) (json.RawMessage, err
 	if len(j.gaps) > 0 {
 		return nil, errors.New("missing live selection manifest")
 	}
-	for _, id := range obligation.GetExpectationIds() {
-		exp, ok, readErr := v.record(ctx, id)
-		if readErr != nil {
-			return nil, readErr
-		}
-		if !ok || exp.GetExpectation() == nil {
-			return nil, errors.New("missing selection expectation")
-		}
+	if checkErr := v.expectationsPresent(ctx, obligation); checkErr != nil {
+		return nil, checkErr
 	}
 	answer, err := json.Marshal(
 		map[string]any{
-			"status":         "done",
+			"status":         done,
 			"reason":         "Measure the required " + obligation.GetRecipe() + " at the inspected candidate.",
 			"uncertainties":  []string{},
 			"action":         "run",
@@ -462,4 +454,101 @@ func Choose(ctx context.Context, call Call, prompt string) (json.RawMessage, err
 		return nil, fmt.Errorf("selection: %w", err)
 	}
 	return answer, nil
+}
+
+// applicability requires the observed manifest to cover this exact receiver.
+// Evidence quality and test outcomes are separate review decisions.
+func (v *verifier) applicability(ctx context.Context, req *v1.ProofRecord) (json.RawMessage, error) {
+	app := req.GetRequest().GetApplicability()
+	id := app.GetObservationId()
+	rec, found, err := v.record(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	obs := rec.GetObservation()
+	j := judgment{candidate: req.GetScope().GetCandidate(), snapshot: v.snapshot}
+	if !found || obs == nil || obs.GetManifestId() != app.GetSourceManifestId() ||
+		rec.GetScope().GetCandidate() != j.candidate ||
+		rec.GetScope().GetChange() != v.change ||
+		len(req.GetUncertainties()) > 0 {
+		j.gapf("unbound observation %s", id)
+	}
+	for _, member := range app.GetRequired().GetMembers() {
+		if !slices.ContainsFunc(
+			obs.GetMembers(),
+			func(m *v1.ProofRecord_Member) bool { return m.GetName() == member },
+		) {
+			j.gapf("missing member %s", member)
+		}
+	}
+	if readErr := v.manifest(ctx, id, app.GetSourceManifestId(), &j); readErr != nil {
+		return nil, readErr
+	}
+	if checkErr := v.compare(ctx, app, &j); checkErr != nil {
+		return nil, checkErr
+	}
+	action, reason := succeeded, "The requested members ran against the same reviewed manifest at "+j.candidate
+	if len(j.gaps) > 0 {
+		action, reason = missing, strings.Join(j.gaps, ", ")
+	}
+	out, err := json.Marshal(
+		map[string]string{"action": action, "status": done, "reason": reason, "basis": app.GetSourceManifestId()},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("applicability: %w", err)
+	}
+	return out, nil
+}
+
+func terminalResults(data []byte) []string {
+	var actions []string
+	for line := range bytes.Lines(data) {
+		if parts := strings.Fields(string(line)); len(parts) == 4 && parts[0] == "---" && parts[2] == NamedTest &&
+			slices.Contains([]string{"PASS:", "FAIL:", "SKIP:"}, parts[1]) {
+			actions = append(actions, strings.ToLower(strings.TrimSuffix(parts[1], ":")))
+			continue
+		}
+		var event struct {
+			Action string `json:"action"`
+			Test   string `json:"test"`
+		}
+		if json.Unmarshal(line, &event) == nil && event.Test == NamedTest &&
+			slices.Contains([]string{"pass", "fail", "skip"}, event.Action) {
+			actions = append(actions, event.Action)
+		}
+	}
+	return actions
+}
+
+func (v *verifier) expectationsPresent(ctx context.Context, obligation *v1.ProofRecord_Obligation) error {
+	if len(obligation.GetExpectationIds()) == 0 {
+		return errors.New("empty expectation list")
+	}
+	for _, id := range obligation.GetExpectationIds() {
+		exp, ok, readErr := v.record(ctx, id)
+		if readErr != nil {
+			return readErr
+		}
+		if !ok || exp.GetExpectation() == nil {
+			return errors.New("missing selection expectation")
+		}
+	}
+	return nil
+}
+
+func (v *verifier) compare(ctx context.Context, app *v1.ProofRecord_Applicability, j *judgment) error {
+	if app.GetSourceManifestId() != app.GetReceiverManifestId() {
+		source, _, readErr := v.record(ctx, app.GetSourceManifestId())
+		if readErr != nil {
+			return readErr
+		}
+		receiver, ok, readErr := v.record(ctx, app.GetReceiverManifestId())
+		if readErr != nil {
+			return readErr
+		}
+		if !ok || !proto.Equal(source.GetManifest(), receiver.GetManifest()) {
+			j.gapf("different manifest for %s", app.GetObservationId())
+		}
+	}
+	return nil
 }

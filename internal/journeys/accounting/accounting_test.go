@@ -1,6 +1,7 @@
 package accounting
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -64,7 +65,7 @@ func TestSendRecordsClaudeUsageThroughTheGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if closeErr := g.Close(); closeErr != nil {
+		if closeErr := g.Close(context.WithoutCancel(t.Context())); closeErr != nil {
 			t.Error(closeErr)
 		}
 	})
@@ -99,7 +100,7 @@ func TestSendFailsOnceTheGatewayIsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := g.baseURL()
-	if err = g.Close(); err != nil {
+	if err = g.Close(context.WithoutCancel(t.Context())); err != nil {
 		t.Fatal(err)
 	}
 	if err = send(t.Context(), base, "claude-closed", "fixture-sonnet", 1, 1); err == nil {

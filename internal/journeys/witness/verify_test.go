@@ -597,3 +597,50 @@ func TestSingleSelectionChecksThePinnedManifest(t *testing.T) {
 		}
 	}
 }
+
+func TestApplicabilityRequiresCurrentManifest(t *testing.T) {
+	t.Parallel()
+	for _, current := range []bool{true, false} {
+		f := greeting(t)
+		if !current {
+			f.measured = base
+		}
+		w := newWorld(t, f)
+		w.choose = true
+		observation := w.citations[2]
+		id := observation.GetObservation().GetManifestId()
+		r := record("apply-1", w.receiver.Scope)
+		r.State = v1.ProofRecord_OUTCOME_PENDING
+		r.Payload = &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
+			Receiver: w.receiver,
+			Operation: &v1.ProofRecord_Request_Applicability{Applicability: &v1.ProofRecord_Applicability{
+				Source: w.receiver, ObservationId: observation.Id, SourceManifestId: id, ReceiverManifestId: id,
+				Required: &v1.ProofRecord_Coverage{Kind: "member", Members: []string{member}},
+			}},
+		}}
+		d, err := w.model().Decide(t.Context(), proof.Judgment{Request: r, Citations: w.citations})
+		if err != nil ||
+			(d.GetDecision().GetApplicability().GetApplicable() == v1.ProofRecord_OUTCOME_SUCCEEDED) != current {
+			t.Fatalf("current=%t decision=%v err=%v", current, d, err)
+		}
+	}
+}
+
+func TestVerboseClaimReview(t *testing.T) {
+	t.Parallel()
+	for _, pass := range []bool{true, false} {
+		f := greeting(t)
+		f.stdout = []byte("=== RUN   TestGreeting\n--- PASS: TestGreeting (0.00s)\nPASS\n")
+		want := succeeded
+		if !pass {
+			f.stdout = []byte("=== RUN   TestGreeting\n--- FAIL: TestGreeting (0.00s)\nFAIL\n")
+			f.exit = 1
+			f.memberState = failed
+			want = failed
+		}
+		_, d, err := ruling(t, f)
+		if err != nil || d.GetDecision().GetReview().GetAssertion().GetOutcome() != want {
+			t.Fatalf("pass=%v: %v %v", pass, d, err)
+		}
+	}
+}
