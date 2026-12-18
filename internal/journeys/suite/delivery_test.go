@@ -33,7 +33,23 @@ import (
 // A Director acting through its own tool channel has no owner authority.
 // Snapshot the offered pair over the public interface before any decision.
 func proposal() journeys.Scenario {
-	return newDelivery().scenario()
+	sc := newDelivery().scenario()
+	sc.Required = append(sc.Required, "delivery-work", "verification-work")
+	check := sc.Verdict
+	sc.Verdict = func(events []journeys.Event) []journeys.Check {
+		var counts released.Counts
+		for _, e := range events {
+			if e.Name == "publication" && e.Source == "observer" && json.Unmarshal(e.Data, &counts) != nil {
+				return nil
+			}
+		}
+		return append(
+			check(events),
+			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, deliveryBudget())},
+			journeys.Check{Name: "verification-work", Pass: expectedProofWork(counts)},
+		)
+	}
+	return sc
 }
 
 func newDelivery() *delivery {
