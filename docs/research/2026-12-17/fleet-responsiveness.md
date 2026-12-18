@@ -114,3 +114,18 @@ The comparison uses the ordered tokens still outstanding after a shown correctio
 * [TestMemberWardenBurst](../../../internal/enginehost/member_batch_test.go) still takes two grouped reads for 45 then 39 offers, with zero individual demand reads. The audit’s 84 individual lookups predate this base.
 
 For an authorized live Change, retain the member and build identities, request and offer IDs, Warden steps and outcomes, waits and timestamps through grant, actual destination, attempt, execution readings and final result. Time an unrelated interactive acknowledgement through the real client during representative proof load. Separate model duration, database waits, queue time, execution and proof collection. Verify current holds and budgets, release postconditions and each member’s update state. Live responsiveness, total query cost, provider calls, time to first writer and acceptance, reviewer outcomes and recovery without owner intervention remain unknown.
+
+## Concurrent work on v0.86.509 · 18 December
+
+Two real fleet requests ran the controlled [fulfillment measurement](../../proof-replay.md#measuring-fulfillment-at-project-size) and [moving-target rehearsal](../../../internal/interpret/release_overlap_test.go) together after the rollout. Both ran on Vermissian, so the process timestamps use the same clock. This exercise adds a live admission and contention observation to the earlier isolated tests. Each job had exactly one physical attempt.
+
+| Request | Before launch | Launch to finish | Observed CPU-s | Peak memory, bytes |
+|---|---:|---:|---:|---:|
+| c81 · 68 proof obligations and independent writes | 17.867 s | 40.012 s | 29.109 | 1,220,015,104 |
+| c82 · two releases racing to push | 30.350 s | 10.976 s | 10.998 | 1,021,345,792 |
+
+The first collection took 25.413 s. Its end was timestamped as the test printed the result. Subtracting measured elapsed time places the start about 3.396 s before c82 entered its script. The second script ran for 10.713 s and finished about 11.304 s before collection ended. Two reviewed branches reached the same private main. One stale push failed, one merge preserved both tips and the third push succeeded. No fourth push or third review ran.
+
+The first collection issued 400,692 statements including 544 concurrent client receipts. The unchanged wake issued 17,216 and left the launch count at 68. The private receipt writer measured 7.9 ms median, 32.1 ms p99 and 45.8 ms maximum. A separate installed CLI Plan read returned the expected revision and both claim assignments in 15.7 ms during c81 setup, before proof collection began.
+
+The deployed scheduler admitted two real commands. The PostgreSQL store and Git destination inside those commands were private and the review replies were scripted. The real CLI observation covers setup only. Neither receipt latency nor the small CLI read explains the 30.350 s until the second launch. Measure the live delivery and unrelated work separately before drawing a conclusion about responsiveness.
