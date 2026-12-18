@@ -1,6 +1,6 @@
 # Design, agreement and delivery
 
-This guide covers current delivery. See [direction](direction.md) for the intended experience, [blueprints](decisions/0001-blueprints.md) for the design decision and [progressive delivery](plans/delivery.md) for the proposal.
+This guide covers current delivery. See [direction](direction.md) for the canonical delivery design, [blueprints](decisions/0001-blueprints.md) for the design decision and [progressive delivery](plans/delivery.md) for the implementation plan.
 
 A **Design** is what the owner wants. Its **contract** is the one versioned agreement about the result. Its **Plan** says how to deliver that agreement. A **Change** is a unit of execution with its own repository, workflow, tasks, evidence and release. One Design can require many Changes in several repositories.
 

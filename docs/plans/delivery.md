@@ -1,14 +1,16 @@
 # Progressive delivery from Design to fulfillment
 
-17 December 2026 · Engineering proposal · [Direction](../direction.md) · [Decisions](../decisions/README.md) · [Current behavior](../designs.md)
+18 December 2026 · Implementation plan · [Direction](../direction.md) · [Decisions](../decisions/README.md) · [Current behavior](../designs.md)
 
-This proposal brings together the [audit](../research/2026-12-17/delivery-path-audit.md) and the [independent reviews](../research/2026-12-17/README.md). On 17 December 2026 the owner agreed to establish the baseline, prune the pipeline, build Journeys against the paths we keep, then evaluate improvements. This sequence leaves the accepted Journeys agreement and existing gates intact.
+This plan follows the [canonical path](../direction.md) and [owner decision](../decisions/0009-delivery.md). It brings together the [audit](../research/2026-12-17/delivery-path-audit.md) and the [independent reviews](../research/2026-12-17/README.md). On 17 December 2026 the owner agreed to establish the baseline, prune the pipeline, build Journeys against the paths we keep, then evaluate improvements. This sequence leaves the accepted Journeys agreement and existing gates intact.
 
 > We should prune items we simply don't intend to keep before designing a testing harness probably?
 
 Freezing today's entire pipeline would make avoidable work part of the expected result. Keep focused regression coverage during pruning. Use the simplified delivery path as the reference for the black-box suite.
 
-**Current objective · 17 December 2026.** The owner included delivery of Journeys in this effort because “the integration/blackbox stuff would increase my confidence a lot.” Finish Phases 1 and 2. The owner also asked “After each phase, have Fable review the work and implement whatever changes it suggests.” Give Fable the whole phase and its evidence, implement and verify the resulting changes, and record the outcome before moving on. Bring conflicts with the agreement or a material departure back to the owner. End with measurements and recommendations for Phase 3.
+**Original objective · 17 December 2026.** The owner included delivery of Journeys in this effort because “the integration/blackbox stuff would increase my confidence a lot.” Finish Phases 1 and 2. The owner also asked “After each phase, have Fable review the work and implement whatever changes it suggests.” Give Fable the whole phase and its evidence, implement and verify the resulting changes, and record the outcome before moving on. Bring conflicts with the agreement or a material departure back to the owner. End with measurements and recommendations for Phase 3.
+
+**18 December 2026.** Phases 1 and 2 established the baseline. The owner subsequently adopted the [delivery architecture](../decisions/0009-delivery.md). Phase 3 describes experiments to implement that direction. Its targets do not change the accepted Journeys agreement or authorize changes to live checks.
 
 ## Phase 0 · Establish the baseline
 
@@ -155,7 +157,9 @@ The [combined release case](../../internal/journeys/suite/joint_test.go) now che
 
 Fable's follow-up reviews found a read racing an asynchronous recovery turn and incomplete native schema coverage. Both owner reads now follow the conversation stream through a working turn, clearing replaced items on reset. The additional routing case verifies the stored task writer and step permissions, Codex hooks and schema, actual verifier reads, unchanged verifier checkouts and the writer's commit. Only the reviewer is stored inline. Writer and verifier roles are stored by name and resolved against the isolated historical configuration. In the first run the integration reviewer had no matching role in the new two-model fixture. The default step role now handles that reviewer and the first request identifies each multi-role process in the timeline.
 
-The changed gate against `d384dfd15` passed at `f8f390abc` in 395 seconds. The environment change selected every Go package. Under concurrent race tests the suite took 72.75 seconds, with 12.52 CPU seconds against a measured baseline of 7.4. The delivery itself took 66.58 seconds. Five of 147 packages exceeded twice their advisory baseline. Verify subsequent edits against that checkout and run the full repository gate with the remaining journeys on one final revision.
+The changed gate against `d384dfd15` passed at `f8f390abc` in 395 seconds. The environment change selected every Go package. Under concurrent race tests the suite took 72.75 seconds, with 12.52 CPU seconds against a measured baseline of 7.4. The delivery itself took 66.58 seconds. Five of 147 packages exceeded twice their advisory baseline. The final delta against that checkout passed in 43 seconds.
+
+At `dc072f7bb` (v0.86.513) the local full gate and remaining selection passed on the same revision. The three smoke cases plus 25 remaining cases ran once each. The [hosted run](https://github.com/joshsymonds/orrery/actions/runs/50400374056) failed separately. Bubblewrap could not configure private loopback, all three smoke cases failed to start and the remaining selection was skipped. Other repository tests also failed. Keep isolation intact when verifying hosted support.
 
 ### Work order
 
@@ -171,7 +175,31 @@ Source · Archived conversation `10032954b9cc4d559ae0c3fb9590ce96`, events 31685
 
 ## Phase 3 · Evaluate improvements
 
-Use Journeys to compare each proposal with the simplified baseline. Check the same outcomes, explain changes in work and measure time through acceptance. Choose the next improvement from the remaining bottlenecks.
+Use Journeys to compare implementation choices with the simplified baseline. Check the same outcomes, explain changes in work and measure time through acceptance. Choose the next improvement from the remaining bottlenecks.
+
+### The greeting experiment
+
+Try the smallest complete path in [decision 0009](../decisions/0009-delivery.md). Let a Director agree on a transcript and plan the fix, an engineer own the test-first assignment, a fresh reviewer challenge it, and the Director judge the observed release. Include additional orchestration or shipping judgment where needed. Keep those responsibilities visible when they share a session.
+
+| Model process starts | [Measured greeting](../journeys.md) | Experimental range |
+|---|---:|---:|
+| Director | 1 | 1–2 |
+| Planning and orchestration | 6 | 0–2 |
+| Engineer | 1 | 1 |
+| Independent review | 5 | 1–2 |
+| Dedicated verification | 30 | 0 |
+| Step judges | 35 | 0 |
+| Other judges | 5 | 0 |
+| Dedicated metadata | 11 | 0 |
+| Separate Shipper | 0 | 0–1 |
+| Warden | 0 | 0 |
+| **Total** | **94** | **3–8** |
+
+These are hypotheses for the successful greeting case. Zero separate starts means another responsible participant covers that decision or the engine can advance from established facts. Keep the before capture, failing witness, candidate evidence, independent challenges, required checks, release effects and combined verdict. Test whether eleven physical proof runs can become three or four while preserving every assertion. Measure the 92 input discoveries separately.
+
+1. Trace which verifier decisions can share evidence and which step judgments add information. Exercise incomplete returns, validly formatted failures and unsupported claims before consolidating. Return routine metadata with substantive work. Coalesce redundant Director notifications while preserving actionable failure wakes.
+2. Reuse adjacent compatible discoveries and runs. Vary the inputs, move the target, interrupt publication and withdraw a single claim. Demonstrate that stale results cannot advance delivery and that unchanged obligations keep their evidence.
+3. Compare with the reviewed [work counts](../../internal/journeys/suite/delivery_budget_test.go) and explain each delta. Keep exact expectations in the controlled regression cases. Never impose these ranges on production recovery. Report starts, prompts, bytes, commands, database work, admissions, elapsed time and corrections separately. Only an authorized provider evaluation can establish billed tokens, cache hits, real cost and model quality.
 
 ### Extend evidence reuse across stages
 
@@ -195,7 +223,7 @@ Separately, correct the project's [phase selections](../../.orrery/proof-stages.
 
 ### Make publication progress predictable
 
-Exercise the [Shipper proposal](../decisions/0006-shipper.md) with competing Changes before adopting a shared queue. Check that an incomplete reviewer response cannot masquerade as affirmative approval. Demonstrate recovery after a partial publication, including a destination already ahead.
+Exercise the [Shipper decision](../decisions/0006-shipper.md) with competing Changes before rolling out the shared queue. Check that an incomplete reviewer response cannot masquerade as affirmative approval. Demonstrate recovery after a partial publication, including a destination already ahead.
 
 ### Connect Magnum and independent review
 
@@ -221,7 +249,7 @@ This is an illustrative scenario. The owner would decide which details bind the 
 2. **Establish the gap.** Capture the C1 screen and terminal output. Show that C2's new assertion fails for the intended reason. Preserve the failing run before implementation. Replaying a test on the old tree later can establish a difference but cannot establish test-first order.
 3. **Build.** Establish the shared reading interface and examples. Fan out independent work. Engineers write local tests, implement and refactor. Give the Orchestrator surprises and actual attempts when recovery needs judgment.
 4. **Challenge.** A fresh reviewer can prepare a scenario that switches machines while scrubbing between zero and an absent reading. Inspect the combined candidate for stale readings and lost requests. Check the database work per interaction under representative load. Keep acceptance references independent of the implementation.
-5. **Publish.** Preserve applicable candidate evidence. Check actual interactions with the destination. Record what was published, deployed and observed. A prospective Shipper could combine compatible Changes here.
+5. **Publish.** Preserve applicable candidate evidence. Check actual interactions with the destination. Record what was published, deployed and observed. The Shipper chooses whether to group compatible Changes and explains why.
 6. **Fulfill.** Put before and delivered captures beside the original expectation. At completion the Director judges the combined result against every Requirement, citing evidence and returning gaps to planning. A material departure goes back to the owner with its consequence.
 
 For a narrow CLI fix, a pair of transcripts, a focused TDD cycle, an independent review and the normal publication checks may suffice. Scale the work to the uncertainty.
