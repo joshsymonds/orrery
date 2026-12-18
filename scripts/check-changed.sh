@@ -22,19 +22,22 @@
 #     own code or its tests'. A changed file's package is the nearest directory, its own or one above it, that holds a
 #     .go file, so a file a package embeds or its tests read, such as a role text or a testdata fixture, selects the
 #     package it sits under. A selected cmd/orrery or cmd/orreryd also selects the tests that build and run those
-#     binaries, internal/integration and, for cmd/orrery, internal/tmuxconf. A selected cmd/orrery also selects every
-#     package whose test variant depends on internal/holdertest, since holdertest.Main builds cmd/orrery for its tests;
-#     that dependency is read from the same go list output, so a new test that uses holdertest is picked up without an
-#     edit. Lint and `go test -race` run on those. A change to go.mod, go.sum, internal/store SQL, sqlc.yaml or proto/,
-#     or to the toolchain (flake.nix, flake.lock, devenv.nix, devenv-base.nix, devenv.yaml, devenv.lock, .golangci.yml,
-#     justfile or scripts/in-devenv), selects every package. Each tested package's
-#     CPU seconds are checked against its baseline (scripts/test-budget.sh), advisorily, and those budget lines are
-#     printed again, before the OK line, as the run's last output: a gate keeps only the tail of its output, and the
-#     checks after the Go tests can print more than it keeps.
+#     binaries, internal/integration, internal/journeys/suite and, for cmd/orrery, internal/tmuxconf. A selected
+#     cmd/orrery also selects every package whose test variant depends on internal/holdertest, since holdertest.Main
+#     builds cmd/orrery for its tests; that dependency is read from the same go list output, so a new test that uses
+#     holdertest is picked up without an edit. Lint and `go test -race` run on those. A change to go.mod, go.sum,
+#     internal/store SQL, sqlc.yaml or proto/, or to the toolchain (flake.nix, flake.lock, devenv.nix, devenv-base.nix,
+#     devenv.yaml, devenv.lock, .golangci.yml, justfile or scripts/in-devenv), selects every package; that includes the
+#     journeys' tools and store closure, which devenv-base.nix gives the suite. The gate's go test never sees a caller's
+#     ORRERY_JOURNEY_PROOF, so a selected internal/journeys/suite runs its registered smoke cases, as just check does.
+#     Each tested package's CPU seconds are checked against its baseline (scripts/test-budget.sh), advisorily, and those
+#     budget lines are printed again, before the OK line, as the run's last output: a gate keeps only the tail of its
+#     output, and the checks after the Go tests can print more than it keeps.
 #   - The repo-wide scans, when what they read changed and their package is not selected: the Go tests that read the
 #     sources of other packages, such as the host seam's scan, or the web and Android trees, the docs, the README, the
-#     project file or another package's fixtures, which the import graph does not lead to. The scans table below lists
-#     each with the changed paths that run it. Only the scan's own tests run, with -race.
+#     project file or another package's fixtures, which the import graph does not lead to, and the journeys suite when
+#     its entry point, scripts/test-journeys, changed. The scans table below lists each with the changed paths that run
+#     it. Only the scan's own tests run, with -race.
 #   - doc-cites when docs/ changed, or when a Go file did, since a rename can leave a doc's cite behind.
 #   - sqlc-diff when internal/store SQL or sqlc.yaml changed.
 #   - proto-lint, proto-breaking and gen-diff when proto/ changed.
@@ -50,7 +53,8 @@
 #     changed.
 #   - test-deadline-test when scripts/test-deadline.sh or its test changed.
 #   - test-budget-test when scripts/test-budget.sh or its test changed.
-#   - check-changed-test when scripts/check-changed.sh, scripts/go-test-report.sh or its test changed.
+#   - check-changed-test when scripts/check-changed.sh, scripts/go-test-report.sh, its test, justfile or
+#     .github/workflows/ci.yml changed: it also covers the journeys recipes and the CI journeys step.
 #   - gate-tail-test when scripts/verify/gate-tail.sh or its test changed.
 #   - lint-moved-checkout-test when scripts/lint.sh or its test changed.
 #   - pin-check always (it is fast).
@@ -92,7 +96,9 @@ has() { printf '%s\n' "$changed" | grep -qE "$1"; }
 # The repo-wide scans: Go tests that read files the import graph does not lead them to, so the selection above does not
 # pick them for a change to what they read. Each line is a package, the -run pattern of its tests that read those
 # files, and an extended regex of the changed paths that run them. A scan runs when such a path changed and its package
-# is not selected, since a selected package runs every test it has.
+# is not selected, since a selected package runs every test it has. scripts/test-journeys is the journeys suite's entry
+# point, which no import or package directory leads to, so a change to it runs the suite's default selection, its smoke
+# cases.
 scans='
 ./internal/integration ^TestProofTraceGuide$ ^CONTRIBUTING\.md$
 ./internal/hostexec ^TestHostSeam$ \.go$
@@ -106,6 +112,7 @@ scans='
 ./cmd/orreryd ^TestMetrics ^observability/
 ./internal/holder . ^internal/enginehost/testdata/
 ./internal/engine/session . ^internal/engine/capture/testdata/
+./internal/journeys/suite . ^scripts/test-journeys$
 '
 
 # Writer diagnostics only. Check directly edited Go packages without expanding to their importers.
@@ -126,7 +133,7 @@ if [[ $preflight == yes ]]; then
     fi
     while read -r pkg pattern paths; do
         if [[ -n $pkg ]] && has "$paths"; then
-            go test -count=1 -run "$pattern" "$pkg" || failed=1
+            env -u ORRERY_JOURNEY_PROOF go test -count=1 -run "$pattern" "$pkg" || failed=1
         fi
     done <<< "$scans"
     if has '^docs/' || has '\.go$'; then just doc-cites || failed=1; fi
@@ -204,8 +211,11 @@ else
         ;;
     esac
     # The tests that build cmd/orrery and cmd/orreryd and run them read every package the binaries are built from, which
-    # no import names, so a selected binary selects them.
-    case " $pkgs " in *" ./cmd/orrery "* | *" ./cmd/orreryd "*) pkgs="$pkgs ./internal/integration " ;; esac
+    # no import names, so a selected binary selects them. The journeys suite builds both binaries side by side and runs
+    # its smoke cases through them, so either one selects it; the suite's own packages and fixtures reach it by import.
+    case " $pkgs " in
+        *" ./cmd/orrery "* | *" ./cmd/orreryd "*) pkgs="$pkgs ./internal/integration ./internal/journeys/suite " ;;
+    esac
     case " $pkgs " in *" ./cmd/orrery "*) pkgs="$pkgs ./internal/tmuxconf " ;; esac
     # shellcheck disable=SC2086 # word splitting is the package list
     pkgs=$(printf '%s\n' $pkgs | sort -u | tr '\n' ' ')
@@ -250,13 +260,16 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
         mkdir -p -- "$(dirname -- "$ORRERY_GATE_REPORT")"
         : >"$ORRERY_GATE_REPORT"
     fi
+    # A caller's ORRERY_JOURNEY_PROOF would widen the journeys suite past its smoke cases, so go test never sees it.
     go_test() {
         if [ -n "${ORRERY_GATE_REPORT:-}" ]; then
-            env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
+            env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir" \
+                ORRERY_TEST_CPU_FILE="$record" \
                 go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
                 -outputdir "$artifacts" "$@" | scripts/go-test-report.sh "$ORRERY_GATE_REPORT"
         else
-            env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
+            env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir" \
+                ORRERY_TEST_CPU_FILE="$record" \
                 go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
                 -outputdir "$artifacts" "$@"
         fi
@@ -300,7 +313,9 @@ if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix|scripts/box-cache\.sh|int
 if has '^scripts/(build-web|ensure-web-modules|gen-stories|web-proof-test)\.sh$'; then scripts/web-proof-test.sh; fi
 if has '^scripts/test-deadline(-test)?\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi
-if has '^scripts/(check-changed(-test)?|go-test-report)\.sh$'; then bash scripts/check-changed-test.sh; fi
+if has '^(scripts/(check-changed(-test)?|go-test-report)\.sh|justfile|\.github/workflows/ci\.yml)$'; then
+    bash scripts/check-changed-test.sh
+fi
 if has '^scripts/verify/gate-tail(-test)?\.sh$'; then just gate-tail-test; fi
 if has '^scripts/lint(-moved-checkout-test)?\.sh$'; then just lint-moved-checkout-test; fi
 if has '^android/'; then

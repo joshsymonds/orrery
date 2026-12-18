@@ -14,6 +14,10 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:
+      # just check writes its go test -json stream here (ORRERY_GATE_REPORT), which records the journeys' smoke cases it
+      # ran on this checkout and the revision they tested; the journeys step reads it, so the smoke cases run once.
+      ORRERY_JOURNEY_SMOKE_REPORT: ${{ github.workspace }}/test-artifacts/check-report.json
     steps:
       # Full history and tags, so proto-breaking can compare against the newest release tag.
       - uses: actions/checkout@v5
@@ -55,7 +59,19 @@ jobs:
             go-${{ runner.os }}-
 
       - name: Run the repository check
-        run: TMPDIR=/tmp just check
+        run: TMPDIR=/tmp ORRERY_GATE_REPORT="$ORRERY_JOURNEY_SMOKE_REPORT" just check
+
+      # The registered journeys the check's smoke set left out, once, on the checkout the check just passed. The check's
+      # output is ignored (test-artifacts/, coverage.out, web/build/), so a tracked change or an unignored file means the
+      # tree is no longer the reviewed source, and the step refuses to test it.
+      - name: Run the remaining journeys
+        run: |
+          if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+            echo "the full check changed the reviewed checkout; the remaining journeys would not test it:" >&2
+            git status --porcelain --untracked-files=all >&2
+            exit 1
+          fi
+          TMPDIR=/tmp scripts/in-devenv -c 'scripts/test-journeys remaining'
 
       - name: Save the Go and lint caches
         if: always()

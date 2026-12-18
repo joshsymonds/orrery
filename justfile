@@ -95,13 +95,14 @@ cover:
     : >"$record"
     # With ORRERY_GATE_REPORT set, the report is created and emptied here, after the reset, and the run's go test -json
     # stream is appended to it; the console prints the text that stream gives (scripts/go-test-report.sh). Without it,
-    # the run is go test's own.
+    # the run is go test's own. A caller's ORRERY_JOURNEY_PROOF would replace the journeys suite's smoke cases with
+    # another selection, so go test never sees it and the check always runs the smoke set.
     if [ -n "${ORRERY_GATE_REPORT:-}" ]; then
         mkdir -p -- "$(dirname -- "$ORRERY_GATE_REPORT")"
         : >"$ORRERY_GATE_REPORT"
-        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... | scripts/go-test-report.sh "$ORRERY_GATE_REPORT" || rc=$?
+        env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... | scripts/go-test-report.sh "$ORRERY_GATE_REPORT" || rc=$?
     else
-        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... || rc=$?
+        env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... || rc=$?
     fi
     if [ "$rc" -ne 0 ]; then
         exit "$rc"
@@ -323,6 +324,19 @@ magnum-fixtures:
 postgres-test:
     python3 -B -m unittest discover -s internal/store/postgres -p '*_test.py'
 
+# Run the registered happy-path journeys: the real orrery and orreryd against private fixtures, with scripted model
+# peers and no live provider. scripts/test-journeys selects and reports them.
+happy:
+    scripts/test-journeys happy
+
+# Run the registered sad-path journeys through scripts/test-journeys.
+sad:
+    scripts/test-journeys sad
+
+# Run every registered journey through scripts/test-journeys, or with NAME only that case. An unknown NAME fails.
+journeys NAME="":
+    scripts/test-journeys {{ if NAME == "" { "all" } else { "case " + quote(NAME) } }}
+
 # Lint, coverage, typed-client, and generated-code gates. The pin check runs first. cover's test-budget lines are
 # printed again last: a gate keeps only the tail of its output, and the checks after cover print far more than it keeps.
 check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test lint-test role-parity-test box-cache-test test-deadline-test test-budget-test gate-tail-test postgres-test
@@ -396,7 +410,7 @@ test-budget-update: reap-test-tmux reap-test-holders
         mkdir "$dir/tmux$run"
         : >"$dir/run$run"
         rc=0
-        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_HOLDER_DIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
+        env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_HOLDER_DIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
         if [ "$rc" -ne 0 ]; then
             echo "test-budget-update: run $run failed (exit $rc); testdata/test-budget.json is unchanged" >&2
             exit "$rc"
