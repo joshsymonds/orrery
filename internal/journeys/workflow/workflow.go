@@ -111,10 +111,10 @@ const (
 // encoded by planner.Task's own MarshalJSON, the form planner.Parse reads.
 func Planner() ([]byte, error) {
 	const (
-		reason = "One owned file whose one function changes its returned constant, proven by an existing named " +
+		reason = "A constant and a CLI example, proven by the example and an existing named " +
 			"test: the builder's implementer fits a bounded edit at its cost."
 		deliverable = "greeting() in " + GreetingFile + " returns \"hello\", so the program prints hello and a " +
-			"newline and " + TestName + " in " + TestFile + " passes. " + TestFile + " stays as it is."
+			"newline and " + TestName + " in " + TestFile + " passes. Append an Example of main to " + TestFile + "."
 		oneTask = "One task: the request changes one constant in " + GreetingFile + ", so there is no interface " +
 			"to land first and no design task."
 		redAtBase = "Evidence is " + TestName + ", which fails at the base, where greeting() returns \"before\"."
@@ -134,10 +134,10 @@ func Planner() ([]byte, error) {
 		WriterReason: reason,
 		Title:        "Return hello from greeting",
 		Deliverable:  deliverable,
-		Files:        []string{GreetingFile},
+		Files:        []string{GreetingFile, TestFile},
 		Requirements: []string{Requirement},
 		Contributes:  []string{},
-		TestChanges:  []string{},
+		TestChanges:  []string{TestFile},
 		Gate:         Gate,
 		Evidence:     item,
 	}
@@ -158,8 +158,15 @@ func Planner() ([]byte, error) {
 	return raw, nil
 }
 
+const cliExample = `
+func Example() {
+	main()
+	// Output: hello
+}
+`
+
 // Write is the writer's turn. It checks that the working tree is clean and that GreetingFile at HEAD returns "before",
-// then overwrites GreetingFile with fixed, commits it and returns a done implementer return naming the commit. It does
+// then adds a CLI example, overwrites GreetingFile with fixed, commits both and returns a done implementer return naming the commit. It does
 // not judge fixed: the reviewer and the proofs do. A start other than the one the project begins with is an error, with
 // nothing written.
 func Write(call Call, fixed string) ([]byte, error) {
@@ -185,10 +192,13 @@ func Write(call Call, fixed string) ([]byte, error) {
 	if start != before {
 		return nil, fmt.Errorf("workflow: greeting() at %s returns %q, want %q", base, start, before)
 	}
+	if _, err = run(call, []byte(cliExample), "tee", "-a", "--", TestFile); err != nil {
+		return nil, err
+	}
 	if _, err = run(call, []byte(fixed), "tee", "--", GreetingFile); err != nil {
 		return nil, err
 	}
-	if _, err = gitRun(call, "add", "--", GreetingFile); err != nil {
+	if _, err = gitRun(call, "add", "--", GreetingFile, TestFile); err != nil {
 		return nil, err
 	}
 	if _, err = gitRun(call, "commit", "--quiet", "--message", "Rewrite "+GreetingFile+" for the task"); err != nil {
@@ -208,7 +218,7 @@ func Write(call Call, fixed string) ([]byte, error) {
 }
 
 // Review is the task-stage reviewer's turn on the change from base to commit, under a gate of assertions assertions. It
-// reads the actual diff and the commit's GreetingFile. When the diff changes GreetingFile alone and its greeting returns
+// reads the actual diff and the commit's GreetingFile. When the diff adds the CLI example and changes GreetingFile and its greeting returns
 // "hello", every assertion holds. Otherwise the first assertion, the change does what the task asked, fails with one
 // finding and the others hold. Either verdict is done.
 func Review(call Call, base, commit string, assertions int) ([]byte, error) {
@@ -230,12 +240,22 @@ func Review(call Call, base, commit string, assertions int) ([]byte, error) {
 		seen = fmt.Sprintf("%s..%s changes %v; %s at %s gives no greeting() value: %v", base, commit, changed,
 			GreetingFile, commit, readErr)
 	}
+	initial, err := gitRun(call, "show", base+":"+TestFile)
+	if err != nil {
+		return nil, err
+	}
+	updated, err := gitRun(call, "show", commit+":"+TestFile)
+	if err != nil {
+		return nil, err
+	}
 	var problem string
 	switch {
 	case readErr != nil:
 		problem = seen + "."
-	case !slices.Equal(changed, []string{GreetingFile}):
-		problem = fmt.Sprintf("%s, and the task asks for a change to %s alone.", seen, GreetingFile)
+	case !slices.Equal(changed, []string{GreetingFile, TestFile}):
+		problem = seen + ". The task requires the implementation and CLI example only."
+	case updated != initial+"\n"+strings.TrimSuffix(cliExample, "\n"):
+		problem = "The diff must preserve TestGreeting and append the CLI example."
 	case got != hello:
 		problem = fmt.Sprintf("%s, and the task asks for %q.", seen, hello)
 	}
@@ -249,7 +269,7 @@ func Review(call Call, base, commit string, assertions int) ([]byte, error) {
 		verify := fmt.Sprintf("At %s run go test -run '^%s$' -v . and read %s.", commit, TestName, GreetingFile)
 		findings = append(findings, map[string]string{
 			"id":        "greeting-not-hello",
-			"claim":     "The change does not make greeting() return " + hello + " in " + GreetingFile + " alone.",
+			"claim":     problem,
 			"citation":  "1",
 			"location":  fmt.Sprintf("%s:%d", GreetingFile, max(line, 1)),
 			keyEvidence: problem,

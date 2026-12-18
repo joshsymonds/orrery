@@ -119,7 +119,7 @@ func project(t *testing.T, greeting string) (Call, string) {
 	t.Helper()
 	dir := t.TempDir()
 	env := []string{
-		"HOME=" + dir, "PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
+		"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
 		"GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME=Journey Writer", "GIT_AUTHOR_EMAIL=writer@journey.invalid",
 		"GIT_COMMITTER_NAME=Journey Writer", "GIT_COMMITTER_EMAIL=writer@journey.invalid",
 	}
@@ -195,9 +195,16 @@ func TestPlannerReturnPassesTheProductionChecks(t *testing.T) {
 	if task.Writer != Writer || strings.TrimSpace(task.WriterReason) == "" {
 		t.Errorf("writer %q with reason %q, want %q with a reason", task.Writer, task.WriterReason, Writer)
 	}
-	if !slices.Equal(task.Files, []string{GreetingFile}) || !slices.Equal(task.Requirements, []string{Requirement}) {
-		t.Errorf("files %v claiming %v, want [%s] claiming [%s]", task.Files, task.Requirements, GreetingFile,
-			Requirement)
+	if !slices.Equal(task.Files, []string{GreetingFile, TestFile}) ||
+		!slices.Equal(task.TestChanges, []string{TestFile}) ||
+		!slices.Equal(task.Requirements, []string{Requirement}) {
+		t.Errorf(
+			"files %v test changes %v claiming %v, want implementation and test claiming [%s]",
+			task.Files,
+			task.TestChanges,
+			task.Requirements,
+			Requirement,
+		)
 	}
 	item := task.Evidence
 	named := slices.ContainsFunc(item.Capture, func(arg string) bool { return strings.Contains(arg, TestName) })
@@ -207,7 +214,7 @@ func TestPlannerReturnPassesTheProductionChecks(t *testing.T) {
 }
 
 // TestWriteCommitsTheGivenGreeting runs the writer on the project's first commit. It returns a done implementer return
-// naming the commit it made, which changes GreetingFile alone, to exactly the given contents.
+// naming the commit it made, which adds a CLI example and changes GreetingFile to the given contents.
 func TestWriteCommitsTheGivenGreeting(t *testing.T) {
 	t.Parallel()
 	call, base := project(t, Greeting)
@@ -228,8 +235,29 @@ func TestWriteCommitsTheGivenGreeting(t *testing.T) {
 		t.Fatalf("status %q naming commit %q, want done naming the new HEAD %s over %s", ret.Status, ret.Commit, head,
 			base)
 	}
-	if changed := git(t, call, "diff", "--name-only", base, head); changed != GreetingFile {
-		t.Errorf("commit changes %q, want %s alone", changed, GreetingFile)
+	if changed := git(t, call, "diff", "--name-only", base, head); changed != GreetingFile+"\n"+TestFile {
+		t.Errorf("commit changes %q, want implementation and test", changed)
+	}
+	witness := git(t, call, "show", head+":"+TestFile)
+	if !strings.HasPrefix(witness, Test) || !strings.Contains(witness, "func Example() {") ||
+		!strings.Contains(witness, "// Output: hello") {
+		t.Fatalf("missing CLI example or changed TestGreeting: %s", witness)
+	}
+	cache, cacheErr := exec.CommandContext(t.Context(), "go", "env", "GOCACHE").Output()
+	if cacheErr != nil {
+		t.Fatal(cacheErr)
+	}
+	if out, runErr := call(
+		nil,
+		"env", "GOCACHE="+strings.TrimSpace(string(cache)), "go",
+		"test",
+		"-v",
+		"-run",
+		"^Example$",
+		".",
+	); runErr != nil ||
+		!strings.Contains(string(out), "--- PASS: Example") {
+		t.Fatalf("example: %s %v", out, runErr)
 	}
 	if committed := git(t, call, "show", head+":"+GreetingFile); committed != strings.TrimSpace(Fixed) {
 		t.Errorf("committed %s =\n%s\nwant\n%s", GreetingFile, committed, Fixed)

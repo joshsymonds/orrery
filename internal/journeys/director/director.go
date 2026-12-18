@@ -168,8 +168,8 @@ func specification(id, repo string) *enginev1.EpicContract {
 			},
 		}},
 		Approach: "Change the text greeting() returns in greeting.go from before to hello. main.go already prints " +
-			"greeting(), and the existing TestGreeting in greeting_test.go fails until it returns hello.",
-		Exclusions: []string{"No edit outside greeting.go: main.go, greeting_test.go and go.mod stay as they are."},
+			"greeting(), and the existing TestGreeting in greeting_test.go fails until it returns hello. Append an Example of main to the test file.",
+		Exclusions: []string{"Only edit greeting.go and greeting_test.go. Preserve TestGreeting."},
 		Gates: []*enginev1.EpicGate{{
 			Name: "check", Argv: []string{"scripts/check"}, Limit: gateLimit,
 		}},
