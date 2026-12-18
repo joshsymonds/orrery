@@ -1,0 +1,345 @@
+// Package director is the scripted Director of the delivery journey. It works a real session's tools the way a working
+// Director does: it records the owner's request as a Design, proposes one agreement for the tiny greeting project,
+// saves a one-Change Plan, and after the Change ships judges the combined result from a fresh read of the delivery.
+// It never begins the Plan: the owner does. Errors name the step that failed and never repeat a prompt or a reply.
+package director
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/joshsymonds/orrery/internal/evidence"
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/releasestep"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// Prompt is the owner's request that starts the delivery.
+const Prompt = "Make the greeting print hello instead of before."
+
+// The synthetic ids of the Design, its agreement and the one Change of its Plan.
+const (
+	DesignID   = "greeting-hello"
+	ContractID = "greeting-5e11a2b/say-hello"
+	ChangeID   = "greeting-5e11a2b/print-hello"
+)
+
+// Call runs argv in the Director's session with input on its standard input and returns its standard output.
+type Call func(input []byte, argv ...string) ([]byte, error)
+
+const (
+	orreryBin = "/bin/orrery"
+	// agreementFile is the private session file the agreement is written to for contract_propose.
+	agreementFile = "/work/greeting-agreement.json"
+	requirement   = "R1"
+	title         = "Greeting says hello"
+	branch        = "main"
+	// proofLimit and gateLimit are in seconds: one package test, and the whole tiny module's tests.
+	proofLimit = 60
+	gateLimit  = 240
+)
+
+// Propose records the owner's request, made at when, as a Design on host, proposes the agreement for the greeting
+// repository at repo and saves its first Plan of one Change.
+func Propose(ctx context.Context, call Call, repo, host string, when time.Time) error {
+	if _, err := tool(ctx, call, "design_create", designCreateArgs{
+		ID: DesignID, Title: title, Host: host,
+		Idea:     "The owner wants the tiny greeting program to say hello where it now says before.",
+		Messages: []string{when.UTC().Format(time.RFC3339)},
+	}); err != nil {
+		return err
+	}
+	body, err := protojson.Marshal(specification(ContractID, repo))
+	if err != nil {
+		return fmt.Errorf("director: encode agreement: %w", err)
+	}
+	if _, err = run(ctx, call, "tee", body, "tee", agreementFile); err != nil {
+		return err
+	}
+	if _, err = tool(ctx, call, "contract_propose", contractProposeArgs{
+		ID: ContractID, Path: agreementFile, Design: DesignID,
+		Words: "One agreement for the owner's request: the greeting program prints hello.",
+	}); err != nil {
+		return err
+	}
+	current, err := readSummary(ctx, call)
+	if err != nil {
+		return err
+	}
+	proposed, err := plan(repo, host)
+	if err != nil {
+		return err
+	}
+	_, err = tool(ctx, call, "plan_decide", planDecideArgs{
+		Contract: ContractID, Version: current.version, Plan: current.plan, PendingSeq: current.pendingSeq,
+		Action: "plan", Proposed: proposed,
+		Reason: "One Change delivers the whole agreement: a one-line edit to greeting.go, proven by TestGreeting.",
+	})
+	return err
+}
+
+// Judge reads the current delivery and, when applicable proof at the delivered revision shows R1 holds and none shows
+// it fails, records that the combined result fulfills the agreement. Otherwise it records nothing and returns an error.
+func Judge(ctx context.Context, call Call) error {
+	current, err := readSummary(ctx, call)
+	if err != nil {
+		return err
+	}
+	if current.state != store.PhaseVerifying || current.snapshot == "" {
+		return errors.New("director: the delivery is not verifying a shipped snapshot")
+	}
+	if current.requirements != 1 {
+		return fmt.Errorf("director: delivery has %d Requirements, want only %s", current.requirements, requirement)
+	}
+	runs, err := passingRuns(ctx, call)
+	if err != nil {
+		return err
+	}
+	_, err = tool(ctx, call, "plan_decide", planDecideArgs{
+		Contract: ContractID, Version: current.version, Plan: current.plan, PendingSeq: current.pendingSeq,
+		Action: "judge", Snapshot: current.snapshot,
+		Reason: "The released greeting fulfills the agreement: TestGreeting holds at the delivered revision.",
+		Verdicts: []verdict{{
+			Requirement: requirement, Verdict: evidence.VerdictHolds, Runs: runs,
+			Reason: "TestGreeting passed at the delivered revision in each cited applicable run.",
+		}},
+	})
+	return err
+}
+
+// passingRuns reads R1's proof and returns the applicable runs that hold. It refuses when none holds or any applicable
+// run fails, whatever an inapplicable run or a participant claimed.
+func passingRuns(ctx context.Context, call Call) ([]string, error) {
+	text, err := readPart(ctx, call, planGetArgs{Contract: ContractID, Part: "requirement", Key: requirement})
+	if err != nil {
+		return nil, err
+	}
+	var part struct {
+		Delivery json.RawMessage `json:"delivery"`
+	}
+	var claim orreryv1.DeliveryRequirement
+	if json.Unmarshal([]byte(text), &part) != nil || protojson.Unmarshal(part.Delivery, &claim) != nil ||
+		claim.GetId() != requirement {
+		return nil, fmt.Errorf("director: plan_get did not return the proof of %s", requirement)
+	}
+	runs := make([]string, 0, len(claim.GetEvidence()))
+	for _, proof := range claim.GetEvidence() {
+		if !proof.GetApplicable() {
+			continue
+		}
+		switch proof.GetVerdict() {
+		case evidence.VerdictFails:
+			return nil, fmt.Errorf("director: applicable proof shows %s fails when delivered", requirement)
+		case evidence.VerdictHolds:
+			if !slices.Contains(runs, proof.GetRun()) {
+				runs = append(runs, proof.GetRun())
+			}
+		}
+	}
+	if len(runs) == 0 {
+		return nil, fmt.Errorf("director: no applicable proof shows %s holds when delivered", requirement)
+	}
+	return runs, nil
+}
+
+// specification is the agreement under id, and the Change's execution specification under its id: the same title,
+// claim, proof, gate and release, so the Change proves exactly what was agreed.
+func specification(id, repo string) *enginev1.EpicContract {
+	return &enginev1.EpicContract{
+		Id: id, Repository: repo, Title: title, Care: "limited",
+		Intent: "The owner asked that the greeting program print hello. main.go prints greeting(), " +
+			"which returns before.",
+		Requirements: []*enginev1.EpicRequirement{{
+			Id: requirement, Text: "Running the program prints hello: greeting() returns hello.",
+			Item: &enginev1.EvidenceItem{
+				Kind: string(evidence.KindTest), Tests: []string{"greeting_test.go"}, Judge: "judge",
+				Capture:    []string{"/usr/bin/env", "go", "test", "-run", "^TestGreeting$", "."},
+				Limit:      proofLimit,
+				Conclusion: "TestGreeting passes: greeting returns hello",
+			},
+		}},
+		Approach: "Change the text greeting() returns in greeting.go from before to hello. main.go already prints " +
+			"greeting(), and the existing TestGreeting in greeting_test.go fails until it returns hello.",
+		Exclusions: []string{"No edit outside greeting.go: main.go, greeting_test.go and go.mod stay as they are."},
+		Gates: []*enginev1.EpicGate{{
+			Name: "check", Argv: []string{"/usr/bin/env", "go", "test", "./..."}, Limit: gateLimit,
+		}},
+		DoneGates: []string{"check"},
+		ReleaseSteps: []*enginev1.EpicReleaseStep{{
+			Step: "Fast-forward main on the project's private origin to the release", Target: "origin main",
+			Undo: "Push a commit to origin main that reverts the change", Kind: releasestep.KindPushMain,
+			Params: &enginev1.EpicReleaseParams{Branch: branch},
+		}},
+	}
+}
+
+// plan is the first Plan: one Change from main to main on host that owns R1, with its specification.
+func plan(repo, host string) (json.RawMessage, error) {
+	spec, err := protojson.Marshal(specification(ChangeID, repo))
+	if err != nil {
+		return nil, fmt.Errorf("director: encode Change specification: %w", err)
+	}
+	proposed, err := protojson.Marshal(&orreryv1.DeliveryPlan{
+		Reason: "The request is one small, independently verifiable edit, so a single Change ships it.",
+		Changes: []*orreryv1.DeliveryChange{{
+			Id: ChangeID, Title: title, Repository: repo, Host: host, Base: branch, Target: branch,
+			Owns: []string{requirement}, Specification: string(spec),
+			Reason: "First safe use: once released, the program prints hello; a revert on main undoes it.",
+		}},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("director: encode Plan: %w", err)
+	}
+	return proposed, nil
+}
+
+// The arguments of each tool, as its accepted input schema names them.
+type (
+	designCreateArgs struct {
+		ID       string   `json:"id"`
+		Title    string   `json:"title"`
+		Host     string   `json:"host,omitempty"`
+		Idea     string   `json:"idea"`
+		Messages []string `json:"messages,omitempty"`
+	}
+	contractProposeArgs struct {
+		ID     string `json:"id"`
+		Path   string `json:"path"`
+		Words  string `json:"words"`
+		Design string `json:"design,omitempty"`
+	}
+	planGetArgs struct {
+		Contract string `json:"contract"`
+		Part     string `json:"part,omitempty"`
+		Key      string `json:"key,omitempty"`
+		Offset   *int   `json:"offset,omitempty"`
+	}
+	planDecideArgs struct {
+		Contract   string          `json:"contract"`
+		Version    int64           `json:"version"`
+		Plan       int64           `json:"plan"`
+		PendingSeq int64           `json:"pendingSeq,omitempty"`
+		Action     string          `json:"action"`
+		Reason     string          `json:"reason"`
+		Proposed   json.RawMessage `json:"proposed,omitempty"`
+		Snapshot   string          `json:"snapshot,omitempty"`
+		Verdicts   []verdict       `json:"verdicts,omitempty"`
+	}
+	verdict struct {
+		Requirement string   `json:"requirement"`
+		Verdict     string   `json:"verdict"`
+		Reason      string   `json:"reason"`
+		Runs        []string `json:"runs,omitempty"`
+	}
+)
+
+// summaryLines is how many lines plan_get's summary has.
+const summaryLines = 3
+
+// summary holds the keys of plan_get's summary a decision copies and a judgment checks.
+type summary struct {
+	state, snapshot           string
+	version, plan, pendingSeq int64
+	requirements              int
+}
+
+// readSummary reads the current delivery's summary: two lines of key=value fields, the free-text judgment last, then
+// a line that counts the Requirements.
+func readSummary(ctx context.Context, call Call) (summary, error) {
+	out, err := tool(ctx, call, "plan_get", planGetArgs{Contract: ContractID})
+	if err != nil {
+		return summary{}, err
+	}
+	malformed := errors.New("director: plan_get returned no delivery summary")
+	lines := strings.SplitN(strings.TrimSpace(string(out)), "\n", summaryLines)
+	if len(lines) != summaryLines {
+		return summary{}, malformed
+	}
+	values := map[string]string{}
+	for _, field := range strings.Fields(lines[0] + " " + lines[1]) {
+		key, value, ok := strings.Cut(field, "=")
+		if !ok {
+			continue
+		}
+		if key == "judgment" {
+			break
+		}
+		values[key] = value
+	}
+	var s summary
+	numbers := map[string]*int64{"version": &s.version, "plan": &s.plan, "pendingSeq": &s.pendingSeq}
+	for key, into := range numbers {
+		if *into, err = strconv.ParseInt(values[key], 10, 64); err != nil {
+			return summary{}, malformed
+		}
+	}
+	if _, err = fmt.Sscanf(lines[2], "%d Requirements", &s.requirements); err != nil ||
+		values["contract"] != ContractID {
+		return summary{}, malformed
+	}
+	s.state, s.snapshot = values["state"], values["snapshot"]
+	return s, nil
+}
+
+// continued matches the last line of a page that does not reach the end of its part, naming the next offset.
+var continued = regexp.MustCompile(`\n… cut at rune \d+ of \d+; offset (\d+) continues$`)
+
+// readPart reads every page of a plan_get part, following each offset that continues it.
+func readPart(ctx context.Context, call Call, args planGetArgs) (string, error) {
+	var text strings.Builder
+	offset := 0
+	for {
+		out, err := tool(ctx, call, "plan_get", args)
+		if err != nil {
+			return "", err
+		}
+		page := strings.TrimSuffix(string(out), "\n")
+		match := continued.FindStringSubmatchIndex(page)
+		if match == nil {
+			text.WriteString(page)
+			return text.String(), nil
+		}
+		text.WriteString(page[:match[0]])
+		next, err := strconv.Atoi(page[match[2]:match[3]])
+		if err != nil || next <= offset {
+			return "", fmt.Errorf("director: plan_get part %s does not continue past offset %d", args.Part, offset)
+		}
+		offset = next
+		args.Offset = &next
+	}
+}
+
+// tool runs /bin/orrery tool name with args as its JSON input.
+func tool(ctx context.Context, call Call, name string, args any) ([]byte, error) {
+	input, err := json.Marshal(args)
+	if err != nil {
+		return nil, fmt.Errorf("director: encode %s input: %w", name, err)
+	}
+	return run(ctx, call, name, input, orreryBin, "tool", name)
+}
+
+// run calls argv unless ctx is done. A failure names step and the context's error only: the call's own error carries
+// the session's reply and is left out.
+func run(ctx context.Context, call Call, step string, input []byte, argv ...string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("director: %s: %w", step, err)
+	}
+	out, err := call(input, argv...)
+	if err == nil {
+		return out, nil
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, fmt.Errorf("director: %s: %w", step, ctxErr)
+	}
+	return nil, fmt.Errorf("director: %s failed", step)
+}

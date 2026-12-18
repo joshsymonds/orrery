@@ -241,7 +241,12 @@ func TestProposeAuthorsOneDesignAgreementAndOneChangePlan(t *testing.T) {
 	}
 	if director.DesignID == director.ContractID || director.ContractID == director.ChangeID ||
 		director.DesignID == director.ChangeID || blank(director.DesignID) {
-		t.Fatalf("ids %q, %q, %q must be distinct and nonblank", director.DesignID, director.ContractID, director.ChangeID)
+		t.Fatalf(
+			"ids %q, %q, %q must be distinct and nonblank",
+			director.DesignID,
+			director.ContractID,
+			director.ChangeID,
+		)
 	}
 	repo := filepath.Join(t.TempDir(), "greeting")
 	w := newWorld(t, proposedRecord())
@@ -326,7 +331,10 @@ func checkSpecification(t *testing.T, what string, c *enginev1.EpicContract, id,
 	}
 	if item.GetKind() != string(evidence.KindTest) || !slices.Equal(item.GetTests(), []string{"greeting_test.go"}) ||
 		item.GetJudge() != "judge" || item.GetAfterRelease() ||
-		!slices.ContainsFunc(item.GetCapture(), func(arg string) bool { return strings.Contains(arg, "TestGreeting") }) {
+		!slices.ContainsFunc(
+			item.GetCapture(),
+			func(arg string) bool { return strings.Contains(arg, "TestGreeting") },
+		) {
 		t.Errorf("%s %s proof = %v, want test item running TestGreeting from greeting_test.go, judged by judge "+
 			"before release", what, requirement, item)
 	}
