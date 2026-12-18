@@ -342,6 +342,9 @@ func TestProjectConfigReadsWithProductionReaders(t *testing.T) {
 	}
 	pub := c.publication(t)
 	for _, argv := range [][]string{pub.Params.Run, pub.Params.Check} {
+		if len(argv) <= len(c.env) || !slices.Equal(argv[:len(c.env)], c.env) {
+			t.Error("release action must explicitly invoke the reviewed environment")
+		}
 		requireScript(t, c.files, argv)
 		if !slices.ContainsFunc(argv, func(s string) bool { return strings.Contains(s, releasestep.CandidateSlot) }) {
 			t.Errorf("publication argv %q does not name the candidate", argv)
@@ -393,9 +396,9 @@ func TestPublicationChangesThePrivateOrigin(t *testing.T) {
 	prior := w.effects(t)
 	refs := w.refs(t, origin)
 
-	w.refused(t, repo, slices.Concat(c.env, check)...)
-	w.must(t, repo, slices.Concat(c.env, run)...)
-	w.must(t, repo, slices.Concat(c.env, check)...)
+	w.refused(t, repo, check...)
+	w.must(t, repo, run...)
+	w.must(t, repo, check...)
 
 	published := false
 	for name, target := range w.refs(t, origin) {
@@ -408,7 +411,7 @@ func TestPublicationChangesThePrivateOrigin(t *testing.T) {
 	}
 	next := w.commit(t, repo, "unpublished")
 	w.must(t, repo, "git", "push", "-q", "origin", "main")
-	w.refused(t, repo, slices.Concat(c.env, slot(pub.Params.Check, next))...)
+	w.refused(t, repo, slot(pub.Params.Check, next)...)
 
 	fresh := w.since(t, prior)
 	if n := len(invoked(fresh, run)); n != 1 {

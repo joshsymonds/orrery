@@ -105,8 +105,8 @@ step = "2 Publish the release candidate as origin's published branch by a fast-f
 target = "origin, branch published"
 undo = "Push a revert of the change to published."
 kind = "command"
-run = ["scripts/publish", "run", "{candidate}"]
-check = ["scripts/publish", "check", "{candidate}"]
+run = ["scripts/command-env", "scripts/publish", "run", "{candidate}"]
+check = ["scripts/command-env", "scripts/publish", "check", "{candidate}"]
 limit = 120
 
 [gates.check]
@@ -229,8 +229,8 @@ mkdir -p "$HOME/journey-effects"
 `
 
 const commandEnv = `#!/usr/bin/env bash
-# The pinned command environment, [release.commands] env in .orrery/project.toml: orreryd starts each release command
-# and proof recipe as this script followed by the command's argv. It marks the environment as the reviewed one, which
+# The pinned command environment. The proof runner prepends this script to each discovery
+# and proof command. Release steps explicitly invoke this wrapper. It sets the marker that
 # the proof reporter requires, and runs the command in its place.
 set -euo pipefail
 . "${BASH_SOURCE[0]%/*}/record-effect.sh"
