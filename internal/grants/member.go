@@ -262,6 +262,10 @@ func (b *Broker) acceptsMember(e *waiter, d MemberDecision) bool {
 	return e.review.places[d.Place-1] == (Candidate{Machine: b.hostOr(e.req.Host)})
 }
 
+// ErrStaleMemberOffer means some tokens were no longer outstanding. All
+// decisions for current offers were valid and have been applied.
+var ErrStaleMemberOffer = errors.New("stale Warden member offer")
+
 // DecideMembers applies current decisions together, then rechecks placements under lock.
 func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) error {
 	b.mu.Lock()
@@ -279,11 +283,15 @@ func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) 
 			byToken[e.review.token] = e
 		}
 	}
-	var stale bool
+	var stale, invalid bool
 	for _, d := range decisions {
 		e := byToken[d.Token]
-		if e == nil || !b.acceptsMember(e, d) {
+		if e == nil {
 			stale = true
+			continue
+		}
+		if !b.acceptsMember(e, d) {
+			invalid = true
 			continue
 		}
 		delete(byToken, d.Token)
@@ -303,8 +311,11 @@ func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) 
 		}
 	}
 	b.settleLocked(ctx)
+	if invalid {
+		return errors.New("invalid Warden member decision")
+	}
 	if stale {
-		return errors.New("stale or invalid Warden decision")
+		return ErrStaleMemberOffer
 	}
 	return nil
 }

@@ -16,22 +16,27 @@ import (
 
 func newProofBrokerFixture(t *testing.T) *physicalFixture {
 	t.Helper()
-	f := newPhysicalFixture(t)
 	st, _ := openStore(t)
-	broker := grants.NewBroker(grants.Config{
-		Host: "origin", Store: st, Now: commandTestTime,
-		Sample: func(context.Context, string) (grants.HostState, error) {
-			return grants.HostState{PressureRead: true, MemTotal: 8 << 30, MemAvailable: 8 << 30, CPUs: 4}, nil
-		},
-		AfterFunc: func(time.Duration, func()) func() bool { return func() bool { return true } },
-	})
+	f, _ := proofWithBroker(t, grants.Config{Store: st, Now: commandTestTime})
+	return f
+}
+
+func proofWithBroker(t *testing.T, cfg grants.Config) (*physicalFixture, *grants.Broker) {
+	t.Helper()
+	f := newPhysicalFixture(t)
+	cfg.Host = "origin"
+	cfg.Sample = func(context.Context, string) (grants.HostState, error) {
+		return grants.HostState{PressureRead: true, MemTotal: 8 << 30, MemAvailable: 8 << 30, CPUs: 4}, nil
+	}
+	cfg.AfterFunc = func(time.Duration, func()) func() bool { return func() bool { return true } }
+	broker := grants.NewBroker(cfg)
 	t.Cleanup(broker.Close)
 	ctx := t.Context()
 	if err := broker.Restore(ctx); err != nil {
 		t.Fatal(err)
 	}
 	f.executor.Captures.captures.pools = broker
-	f.executor.Captures.captures.ledger = st
+	f.executor.Captures.captures.ledger = cfg.Store
 	home := stepGetenv(f.executor.Captures.captures.environ)("XDG_CONFIG_HOME")
 	stepGateWriteFile(
 		t,
@@ -39,7 +44,7 @@ func newProofBrokerFixture(t *testing.T) *physicalFixture {
 		strings.NewReplacer("test-host", "origin", `"status"`, `"true"`, `"wake"`, `"true"`, `"admit"`, `"true"`).
 			Replace(stepGatePoolsText("gate")),
 	)
-	return f
+	return f, broker
 }
 
 func TestProofBrokerPlacement(t *testing.T) {

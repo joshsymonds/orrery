@@ -197,7 +197,11 @@ func (f *FleetWarden) ruleMembers(ctx context.Context, broker memberBroker, offe
 	if err != nil {
 		return err
 	}
-	if err = broker.DecideMembers(ctx, decisions); err != nil {
+	// A vanished offer needs no retry. Finish the page normally so omitted
+	// rows get their next turn even when a caller left during this step.
+	if err = broker.DecideMembers(ctx, decisions); errors.Is(err, grants.ErrStaleMemberOffer) {
+		f.cfg.Logger.InfoContext(ctx, "stale member offer ignored", "step", id)
+	} else if err != nil {
 		return fmt.Errorf("apply member decisions: %w", err)
 	}
 	if len(decisions) < len(offers) {

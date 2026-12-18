@@ -55,8 +55,12 @@ func TestMemberDecision(t *testing.T) {
 		t.Fatalf("denial: %v", err)
 	}
 	c, offer = submit()
-	if err := b.DecideMembers(ctx, []MemberDecision{deny}); err == nil {
-		t.Fatal("old denial reused")
+	if err := b.DecideMembers(ctx, []MemberDecision{deny}); !errors.Is(err, ErrStaleMemberOffer) {
+		t.Fatalf("old denial should be stale: %v", err)
+	}
+	invalid := MemberDecision{Token: offer.Token, Choice: "approve", Place: 2, Reason: "not offered"}
+	if err := b.DecideMembers(ctx, []MemberDecision{invalid, deny}); err == nil || errors.Is(err, ErrStaleMemberOffer) {
+		t.Fatalf("stale token masked invalid decision on a live offer: %v", err)
 	}
 	wait := MemberDecision{Token: offer.Token, Choice: "wait", Seconds: 17, Reason: "another job finishing"}
 	if err := b.DecideMembers(ctx, []MemberDecision{wait}); err != nil {
