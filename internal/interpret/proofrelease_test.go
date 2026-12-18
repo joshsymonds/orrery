@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -204,7 +206,7 @@ func TestProofReleaseBarrier(t *testing.T) {
 	}
 	t.Run("reprepare still ancestor", proofReprepare)
 	t.Run("resumed attempt", proofResume)
-	for _, mode := range []string{"missing solution", "missing regression", "stale input", "unavailable"} {
+	for _, mode := range []string{"missing solution", "missing regression", "stale input", "unavailable", "uncertain"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			w := newKindWorld(t, &recordingEnding{}, pushMainStep())
@@ -216,6 +218,8 @@ func TestProofReleaseBarrier(t *testing.T) {
 				l.missing = "regression"
 			case "stale input":
 				l.during = func() { l.input = "changed" }
+			case "uncertain":
+				l.during = func() { l.rows[0].Verdicts.Assertion.Uncertainties = []string{"missing coverage"} }
 			case "unavailable":
 				w.runner.proofStages = enginehost.NewProofStages(nil)
 			}
@@ -286,7 +290,15 @@ func proofFastForward(t *testing.T) {
 	if got, err := w.runner.releaseLaunch(t.Context(), check); err != nil || got != origin {
 		t.Fatalf("push lease %s: %v", got, err)
 	}
-	receiver := l.rows[0].Verdicts.Receiver
+	pair := l.rows[0].Verdicts
+	for _, verdict := range []*v1.ProofRecord_Verdict{pair.Execution, pair.Assertion} {
+		verdict.Uncertainties = []string{"coverage unresolved"}
+		if lease, err := w.runner.releaseLaunch(t.Context(), check); err == nil || lease != "" {
+			t.Errorf("uncertain verdict authorized launch with lease %q: %v", lease, err)
+		}
+		verdict.Uncertainties = nil
+	}
+	receiver := pair.Receiver
 	receiver.Scope.Candidate = origin
 	if _, err := w.runner.releaseLaunch(t.Context(), check); err == nil {
 		t.Fatal("accepted verdict for a different candidate")
@@ -477,11 +489,95 @@ func TestReleaseLaunchReviewRecovery(t *testing.T) {
 					calls.Reads("GetEpicNodeRun"), calls.Reads("ReleaseCheckIDs"),
 					calls.Reads("ListEpicNodeRuns"), calls.Reads("ListEpicNodeChecks"))
 			}
+			tampered := check
+			tampered.Argv = append(slices.Clone(check.Argv), "-unexpected")
+			if _, err := w.runner.releaseLaunch(t.Context(), tampered); !errors.Is(err, proof.ErrStale) {
+				t.Fatalf("changed invocation: %v", err)
+			}
+			maker := store.Maker{By: store.MakerOwner}
+			if err := recovered.PauseEpic(t.Context(), runEpic, maker, runClock()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.runner.releaseLaunch(t.Context(), check); !errors.Is(err, proof.ErrStale) {
+				t.Errorf("paused release: %v", err)
+			}
+			if err := recovered.ResumeEpic(t.Context(), runEpic, maker, runClock()); err != nil {
+				t.Fatal(err)
+			}
 			execStoreFile(t, w.path,
 				"UPDATE epic_release_runs SET finish='engine_restarted' WHERE epic=$1 AND part='review'", runEpic)
 			if _, err := w.runner.releaseLaunch(t.Context(), check); err == nil {
 				t.Fatal("launched with a legacy interrupted approval")
 			}
 		})
+	}
+}
+
+// NodeChecks stores a rejected launch as NotRun. The planner can resume at
+// the unstarted step, with new proof and without repeating a landed push.
+func TestReleaseFenceRecovery(t *testing.T) {
+	t.Parallel()
+	w := newReplanStepsWorld(t, nil, pushMainStep(), tagKindStep())
+	ledger := activateRelease(w.releaseWorld)
+	w.pass()
+	w.passCheck(1, "published")
+	if len(w.fakes.checks.calls) != 2 {
+		t.Fatalf("missing queued tag: %v", w.fakes.checks.calls)
+	}
+	check := w.fakes.checks.calls[1]
+	ledger.input = "moved while queued"
+	_, err := w.runner.releaseLaunch(t.Context(), check)
+	if err == nil {
+		t.Fatal("queued tag launched without applicable proof")
+	}
+	end := store.NodeCheckEnd{NotRun: "could not start: release fence: " + err.Error()}
+	if err := w.s.EndNodeCheck(t.Context(), check.ID, end, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	w.pass()
+	epic := w.flowOf(runEpic).Epic
+	if epic.Phase != store.PhaseStopped || !strings.Contains(epic.Parked, end.NotRun) {
+		t.Fatalf("missing fence stop: %s %s", epic.Phase, epic.Parked)
+	}
+	requireRefusalPlannerPark(t, w.s, epic.Parked)
+	if _, err := w.runner.releaseLaunch(t.Context(), check); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("parked node: %v", err)
+	}
+	w.answerStop(store.EpicActionInput{Kind: store.ActionResumeRelease, Reason: "measure the changed inputs"})
+	calls := w.fakes.checks.calls
+	if len(calls) != 3 || calls[2].ID != w.stepID(2) || calls[2].ID == check.ID || len(ledger.drives) != 3 {
+		t.Fatalf("expected a fresh tag proof and attempt: %v, %v", ledger.drives, calls)
+	}
+	if _, err := w.runner.releaseLaunch(t.Context(), calls[2]); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReleaseLaunchWithoutPolicy(t *testing.T) {
+	t.Parallel()
+	w := newKindWorld(t, &recordingEnding{}, pushMainStep(), tagKindStep())
+	w.pass()
+	push := w.fakes.checks.calls[0]
+	w.endCheck(push.ID, 0, "published", "")
+	w.pass()
+	if _, err := w.runner.releaseLaunch(t.Context(), push); !errors.Is(err, proof.ErrStale) {
+		t.Errorf("completed push: %v", err)
+	}
+	tag := w.fakes.checks.calls[1]
+	if _, err := w.runner.releaseLaunch(t.Context(), tag); err != nil {
+		t.Fatalf("current tag: %v", err)
+	}
+	if err := w.s.StopRelease(
+		t.Context(),
+		runEpic,
+		tag.Path,
+		runAt(t, w.s, tag.Path).Attempt,
+		"park",
+		runClock(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.runner.releaseLaunch(t.Context(), tag); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("parked node: %v", err)
 	}
 }

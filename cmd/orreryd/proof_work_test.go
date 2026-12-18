@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/interpret"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -171,7 +175,7 @@ func TestProofWorkCounts(t *testing.T) {
 // Only discovery, physical work and the verifier's replies are scripted.
 func TestReleaseSourceWork(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"unchanged", "external", "fresh", "withdrawn"} {
+	for _, mode := range []string{"unchanged", "external", "fresh", "withdrawn", "discovery", "prior", "inventory"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			releaseSourceWork(t, mode)
@@ -182,7 +186,7 @@ func TestReleaseSourceWork(t *testing.T) {
 func releaseSourceWork(t *testing.T, mode string) {
 	t.Helper()
 	ctx := t.Context()
-	const policy = `version=1
+	policy := `version=1
 [[bindings]]
 stage="release"
 scope={required=true, phases=["check"]}
@@ -205,12 +209,29 @@ scope={required=true, phases=["check"]}
 witnesses=[{id="whole-sockets",member="whole-sockets",assertion="sockets"}]
 `
 	decl := declaration
+	if mode == "prior" {
+		policy += `[[bindings]]
+stage="release"
+gate="second"
+scope={required=true, phases=["check"]}
+`
+		decl, _, _ = strings.Cut(decl, "[[obligations]]\nid=\"whole-sockets\"")
+	}
 	if mode == "fresh" {
 		decl = strings.Replace(decl, "scope={required=true", "scope={required=true, fresh=true", 1)
 	}
+	var peers []string
+	var report string
+	if mode == "inventory" {
+		peers = []string{releasePeer}
+		report = filepath.Join(t.TempDir(), "measurement")
+		probe := fmt.Sprintf(`discovery=[{kind="go",argv=["cat",%q],format="proofproject/v1",required=true}]
+`, report)
+		decl = strings.Replace(decl, "members=", probe+"members=", 1)
+	}
 	p, pin, stages, _ := productionFixtureFiles(t, policy, decl)
 	gate := store.EpicGate{Name: "check", Argv: []string{"true"}, Limit: 60}
-	row := activationDelivery(t, p, pin, stages, []store.EpicGate{gate})
+	row := activationDelivery(t, p, pin, stages, []store.EpicGate{gate}, peers...)
 	node := store.NodeRun{Path: "publish", ID: "publish", Node: "publish", Kind: "release", Attempt: 1, Mark: 2}
 	if err := p.st.StartNodes(ctx, row.ID, []store.NodeRun{node}, nil, routingNow()); err != nil {
 		t.Fatal(err)
@@ -226,13 +247,71 @@ witnesses=[{id="whole-sockets",member="whole-sockets",assertion="sockets"}]
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := &proofStepScript{results: make(map[string]string)}
+	script := &proofStepScript{results: make(map[string]string), offerReuse: mode == "prior"}
 	model.Steps = script
 	placement := &groupPlacement{productionStages: p, finish: true}
-	runs := enginehost.NewProofCoordinator(p.st, p.host.captures, p.check, placement, model)
+	var resolver proof.InputResolver = placement
+	if mode == "inventory" {
+		p.hosts = hostexec.Map{row.Host: hostexec.NewLocal()}
+		releaseInventoryReport(t, placement, pin, report)
+		resolver = p
+	}
+	runs := enginehost.NewProofCoordinator(p.st, p.host.captures, p.check, resolver, model)
 	runs.Services.Executor = placement
-	p.driver = enginehost.ProofStageDriver{StageService: placement, Runs: runs}
-	checkReleaseSteps(t, mode, p, row, script, placement)
+	p.driver.Runs = runs
+	if mode != "inventory" {
+		p.driver.Inventory = nil
+		p.driver.StageService = placement
+	}
+	if mode == "discovery" {
+		p.driver.Inventory = func() proof.StageDiscovery { return releaseProbe{placement} }
+	}
+	checkReleaseSteps(t, mode, p, row, script, placement, report)
+}
+
+const releasePeer = "test-1234567/peer"
+
+// Supply only the reviewed reporter's wire response. Both the first inventory
+// and later remeasurement use the installed RecipeInventory and Git worktrees.
+func releaseInventoryReport(t *testing.T, placement *groupPlacement, pin *proof.Pin, report string) {
+	t.Helper()
+	recipe := pin.Effective.Recipes[0]
+	in, err := placement.Resolve(t.Context(), proof.RunAuthority{}, proof.InputRequest{
+		Requested: &v1.ProofRecord_Manifest{
+			DeclarationSha256: pin.SHA256, Recipe: recipe.ID, Directory: recipe.Directory, Argv: recipe.Argv,
+			Coverage: &v1.ProofRecord_Coverage{Basis: pin.Base, Kind: "check"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := in.Actual
+	m.Tree = buildWiringGit(t, pin.Repository, "rev-parse", pin.Base+"^{tree}")
+	m.Digest, err = proof.ManifestDigest(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := proof.RecipeResult{Version: proof.Version, Phase: "check", DeclarationSHA256: pin.SHA256, Manifest: m}
+	for _, id := range groupObligations() {
+		result.Expected = append(result.Expected, proof.RecipeExpected{Member: id, Obligation: id, Witness: id})
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRoutingFile(t, report, string(data))
+}
+
+// A project can fail to remeasure a stored manifest but still answer a new
+// inventory request. The other obligation remains reusable throughout.
+type releaseProbe struct{ *groupPlacement }
+
+func (p releaseProbe) DiscoverStage(ctx context.Context, a proof.RunAuthority, key proof.StageKey,
+	in proof.InputRequest) (proof.ResolvedInputs, error) {
+	if in.Requested.Tree != "" && in.Receiver.Obligation == "whole-lint" {
+		return proof.ResolvedInputs{}, proof.ErrUnavailable
+	}
+	return p.groupPlacement.DiscoverStage(ctx, a, key, in)
 }
 
 type recordedRelease struct {
@@ -262,8 +341,27 @@ func (r *recordedRelease) withdrawQueued(t *testing.T, req interpret.ReleaseRequ
 	}
 }
 
+// A missing project response must block a queued launch and a new decision
+// while the reporter remains unavailable, even with a successful prior run.
+func (r *recordedRelease) missingReport(t *testing.T, req interpret.ReleaseRequest, row store.ChangeRow, path string) {
+	t.Helper()
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	for _, drive := range []bool{false, true} {
+		err := interpret.CheckReleaseProof(t.Context(), r, req, row.ProofStages.Original, row, drive)
+		if err == nil || !strings.Contains(err.Error(), "discovery command") ||
+			!drive && !errors.Is(err, proof.ErrStale) {
+			t.Fatalf("missing project response, drive %t: %v", drive, err)
+		}
+	}
+	if err := os.Rename(path+".saved", path); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store.ChangeRow,
-	script *proofStepScript, placement *groupPlacement) {
+	script *proofStepScript, placement *groupPlacement, report string) {
 	t.Helper()
 	ctx := t.Context()
 	req := productionRequest(t, p, row)
@@ -275,17 +373,35 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 		wantLaunches = 2
 	}
 	want := proofStepCounts{selection: 1, applicability: 2, review: 2}
+	if mode == "prior" {
+		want.selection = 2
+	}
 	for step := int64(1); step <= 5; step++ {
+		if mode == "inventory" && step == 2 {
+			if err = p.st.EndEpic(ctx, releasePeer, "done", "shipped", nil, routingNow()); err != nil {
+				t.Fatal(err)
+			}
+			plan, resolveErr := p.ResolveRelease(ctx, req)
+			if resolveErr != nil || plan.Spec.Snapshot != "" {
+				t.Fatalf("sibling changed unshipped snapshot %q: %v", plan.Spec.Snapshot, resolveErr)
+			}
+		}
 		if mode == "external" && step == 3 {
 			placement.changedMember = "whole-lint"
 		}
-		if mode == "fresh" && step > 1 || mode == "external" && step == 3 {
+		// The second binding borrowed step one's physical run. Without
+		// that binding's own reservation it must prove the obligation again.
+		if (mode == "fresh" || mode == "discovery") && step > 1 ||
+			mode == "external" && step == 3 || mode == "prior" && step == 2 {
 			wantLaunches++
 			want.selection++
 			want.applicability++
 			want.review++
 		}
 		for _, drive := range []bool{true, false} {
+			if !drive && step == 3 && mode == "inventory" {
+				stages.missingReport(t, req, row, report)
+			}
 			if !drive && step == 3 && mode == "withdrawn" {
 				stages.withdrawQueued(t, req, row)
 				wantLaunches++

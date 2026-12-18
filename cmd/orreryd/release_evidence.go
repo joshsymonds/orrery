@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -13,7 +14,7 @@ import (
 // ReleaseEvidence retains each verdict's original receiver. Discovery belongs
 // to this inspection only. A later launch must measure its inputs again.
 func (p *productionStages) ReleaseEvidence(
-	ctx context.Context, auth proof.RunAuthority, key proof.StageKey, due []string,
+	ctx context.Context, auth proof.RunAuthority, key proof.StageKey, due []string, drive bool,
 ) (map[string]proof.StageProgress, error) {
 	out := make(map[string]proof.StageProgress)
 	auth.Access.Stage = key
@@ -29,11 +30,22 @@ func (p *productionStages) ReleaseEvidence(
 		}
 		live, readErr := discovery.DiscoverStage(ctx, auth, key, in)
 		if readErr != nil {
-			return nil, fmt.Errorf("recheck release inputs for %s: %w", row.Obligation, readErr)
+			// A failed probe supplies no credit. Only the decision pass can
+			// obtain a new proof. Preserve ownership and integrity failures.
+			if ctx.Err() != nil || errors.Is(readErr, proof.ErrForbidden) ||
+				errors.Is(readErr, proof.ErrStale) || errors.Is(readErr, proof.ErrIntegrity) {
+				return nil, fmt.Errorf("recheck release inputs for %s: %w", row.Obligation, readErr)
+			}
+			if drive {
+				continue
+			}
+			return nil, fmt.Errorf("%w: recheck release inputs for %s: %w", proof.ErrStale, row.Obligation, readErr)
 		}
 		if len(live.Unknowns) == 0 && proto.Equal(live.Receiver, in.Receiver) &&
 			proto.Equal(live.Actual, in.Requested) {
 			out[row.Obligation] = row
+		} else if !drive {
+			return nil, fmt.Errorf("%w: release inputs no longer confirmed for %s", proof.ErrStale, row.Obligation)
 		}
 	}
 	return out, nil

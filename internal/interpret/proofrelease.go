@@ -117,11 +117,20 @@ func (r *Runner) checkReleaseLaunch(
 	if !slices.Equal(argv, check.Argv) || check.OnController != onController(step) {
 		return "", proof.ErrStale
 	}
+	if flow.Epic.ProofStages == nil {
+		// Historical candidates lack the selection metadata used by releaseRequest.
+		// Ask the release decision which step and head it would queue now. Leave
+		// checks out because releaseCheckID already authenticated the rerun ID.
+		rows := kinds.Rows{Epic: flow.Epic, Releases: flow.Releases}
+		next := (kinds.Release{}).Decide(kinds.Node{Run: flow.Run}, rows)
+		items := []string{fmt.Sprintf("%s%d", releaseStepLabel, position), check.Revision}
+		if !releaseActive(flow.Epic) || next.Kind != kinds.ActStep || !slices.Equal(next.Items, items) {
+			return "", proof.ErrStale
+		}
+		return "", nil
+	}
 	if position == 1 && !kinds.ReleaseReviewsHeld(flow.Run, flow.Epic, flow.Releases, check.Revision) {
 		return "", proof.ErrStale
-	}
-	if flow.Epic.ProofStages == nil {
-		return "", nil
 	}
 	expected, err := r.proveReleaseFrom(ctx, flow, flow.Run, position, check.Revision,
 		step.Params.Branch, flow.Epic.ProofStages.Original, false)
@@ -146,6 +155,10 @@ func releaseCheckID(flow store.ReleaseAuthority, position int64, id string) bool
 	}
 }
 
+func releaseActive(epic store.ChangeRow) bool {
+	return epic.Phase == store.PhaseReleasing && !epic.Paused && epic.Parked == "" && epic.SupersededBy == ""
+}
+
 func releaseRequest(
 	flow store.ReleaseAuthority,
 	run store.NodeRun,
@@ -154,7 +167,7 @@ func releaseRequest(
 	policy []byte,
 ) (ReleaseRequest, error) {
 	epic := flow.Epic
-	if epic.Phase != store.PhaseReleasing || epic.Paused || epic.Parked != "" || epic.SupersededBy != "" {
+	if !releaseActive(epic) {
 		return ReleaseRequest{}, proof.ErrStale
 	}
 	selection, err := flow.ReleaseSelection(run.Path, run.Attempt, run.Round, run.Mark)
@@ -418,7 +431,7 @@ type releaseBinding struct {
 
 type releaseEvidenceReader interface {
 	ReleaseEvidence(
-		context.Context, proof.RunAuthority, proof.StageKey, []string,
+		context.Context, proof.RunAuthority, proof.StageKey, []string, bool,
 	) (map[string]proof.StageProgress, error)
 }
 
@@ -438,7 +451,7 @@ func (b *releaseBinding) resolve(ctx context.Context, stages ReleaseStages, plan
 		}
 	}
 	if reader, ok := stages.(releaseEvidenceReader); ok && plan.HasEarlierSteps && !auth.Fresh && !auth.Independent {
-		previous, err := reader.ReleaseEvidence(ctx, auth, b.key, b.due)
+		previous, err := reader.ReleaseEvidence(ctx, auth, b.key, b.due, drive)
 		if err != nil {
 			return fmt.Errorf("resolve release evidence: %w", err)
 		}
@@ -549,6 +562,9 @@ func releaseVerdict(id string, verdicts *v1.ProofRecord_Verdicts, req ReleaseReq
 	}
 	if execution != v1.ProofRecord_OUTCOME_SUCCEEDED || assertion != v1.ProofRecord_OUTCOME_SUCCEEDED {
 		return fmt.Errorf("%s execution %s assertion %s: %w", id, execution, assertion, proof.ErrInvalid)
+	}
+	if len(verdicts.Execution.Uncertainties)+len(verdicts.Assertion.Uncertainties) > 0 {
+		return fmt.Errorf("%s has unresolved proof uncertainties: %w", id, proof.ErrUnavailable)
 	}
 	return nil
 }
