@@ -1,20 +1,21 @@
 package integration_test
 
 import (
+	"context"
+	"fmt"
 	"net/http"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
-	"golang.org/x/sys/unix"
+	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
-	"github.com/joshsymonds/orrery/internal/inotify"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
@@ -55,20 +56,31 @@ func (f *engineFixture) priorHostReport(t *testing.T) time.Time {
 // against the same seed: the final action needs no extra heartbeat if the first is still fresh.
 func (f *engineFixture) waitHostReport(t *testing.T, prior time.Time) {
 	t.Helper()
-	watch, err := inotify.New()
+	// The database lives outside the locator directory. LISTEN before the
+	// first snapshot, and signal only after a host report actually commits.
+	db := pgtest.Admin(t, f.dbPath)
+	defer db.Close()
+	conn, err := db.Conn(t.Context())
 	if err != nil {
-		t.Fatalf("open store watch: %v", err)
+		t.Fatal(err)
 	}
-	defer func() {
-		if closeErr := watch.Close(); closeErr != nil {
-			t.Errorf("close store watch: %v", closeErr)
-		}
-	}()
-	if _, err = watch.Add(filepath.Dir(f.dbPath), unix.IN_MODIFY|unix.IN_CREATE|unix.IN_MOVED_TO); err != nil {
-		t.Fatalf("watch store directory: %v", err)
+	defer conn.Close()
+	const watch = `
+	CREATE OR REPLACE FUNCTION report_arrived() RETURNS trigger LANGUAGE plpgsql AS $$
+	BEGIN
+		PERFORM pg_notify('host_report', NEW.host);
+		RETURN NEW;
+	END $$;
+	CREATE OR REPLACE TRIGGER report_arrived AFTER INSERT OR UPDATE ON host_reports
+	FOR EACH ROW EXECUTE FUNCTION report_arrived();
+	LISTEN host_report`
+	if _, err := conn.ExecContext(t.Context(), watch); err != nil {
+		t.Fatal(err)
 	}
 	guard, stop := waittest.Guard(t)
 	defer stop()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	hosts := fleetv1connect.NewHostsClient(f.client, cli.SessionBaseURL)
 	for {
 		reports := f.hostReports(t)
@@ -90,8 +102,14 @@ func (f *engineFixture) waitHostReport(t *testing.T, prior time.Time) {
 		}
 		changed := make(chan error, 1)
 		go func() {
-			_, readErr := watch.Read()
-			changed <- readErr
+			changed <- conn.Raw(func(driver any) error {
+				pg, ok := driver.(*stdlib.Conn)
+				if !ok {
+					return fmt.Errorf("unexpected PostgreSQL driver %T", driver)
+				}
+				_, err := pg.Conn().WaitForNotification(ctx)
+				return err
+			})
 		}()
 		select {
 		case readErr := <-changed:
