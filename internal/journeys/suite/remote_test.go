@@ -167,7 +167,7 @@ machine_env = "REMOTE_WORKER"
 func remoteCase() journeys.Scenario {
 	rt := &runtime{nativeStepRole: "planner"}
 	run := &remoteRun{rt: rt}
-	return journeys.Scenario{
+	return withIntervals(journeys.Scenario{
 		Name: remoteName, Sad: true, Groups: []string{"fleet"}, Required: remoteRequired(),
 		Setup: func(ctx context.Context, rec journeys.Recorder) error {
 			if err := remoteConfigure(); err != nil {
@@ -178,6 +178,18 @@ func remoteCase() journeys.Scenario {
 		Actor:   func(ctx context.Context, rec journeys.Recorder) error { return run.act(ctx, rec) },
 		Verdict: remoteChecks,
 		Cleanup: rt.close,
+	}, remoteSpans()...)
+}
+
+// remoteSpans reports the command's wait from its submission until command_wait answered, and the recovery from the
+// restore's start until that answer.
+func remoteSpans() []interval {
+	submitted := partitionIs("peer", journeys.Tool, remoteSubmit, "end")
+	restoring := partitionIs(partitionSource, journeys.Recovery, remoteMend, "start")
+	answered := partitionIs("peer", journeys.Tool, remoteWait, "end")
+	return []interval{
+		{stage: stageQueue, from: submitted, to: answered},
+		{stage: stageRecovery, from: restoring, to: answered},
 	}
 }
 

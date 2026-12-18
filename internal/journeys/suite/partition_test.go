@@ -123,7 +123,7 @@ func (d disruption) required() []string {
 
 func partitionCase(d disruption) journeys.Scenario {
 	rt := new(runtime)
-	return journeys.Scenario{
+	return withIntervals(journeys.Scenario{
 		Name: d.name, Sad: true, Groups: []string{"fleet"}, Required: d.required(),
 		Setup: func(ctx context.Context, rec journeys.Recorder) error {
 			return rt.open(ctx, rec, partitionScript(rec), fixture.StartFleet)
@@ -133,6 +133,22 @@ func partitionCase(d disruption) journeys.Scenario {
 		},
 		Verdict: d.checks,
 		Cleanup: rt.close,
+	}, d.spans()...)
+}
+
+// spans reports the second prompt's wait from its send until its turn was placed, and the recovery until that turn
+// from the mend's start or, where nothing is mended, from the moment the worker's loss took effect.
+func (d disruption) spans() []interval {
+	placed := func(e journeys.Event) bool {
+		return partitionIs("peer", journeys.Barrier, partitionPlaced, "end")(e) && string(e.Data) == "2"
+	}
+	recovering := partitionIs(partitionSource, journeys.Recovery, d.cut, "end")
+	if d.mend != "" {
+		recovering = partitionIs(partitionSource, journeys.Recovery, d.mend, "start")
+	}
+	return []interval{
+		{stage: stageQueue, from: partitionIs("owner", journeys.Protocol, partitionSend, "start"), to: placed},
+		{stage: stageRecovery, from: recovering, to: placed},
 	}
 }
 

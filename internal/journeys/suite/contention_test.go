@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -108,7 +107,7 @@ func contentionCases() []journeys.Scenario {
 
 func contention() journeys.Scenario {
 	rt := new(runtime)
-	return journeys.Scenario{
+	return withIntervals(journeys.Scenario{
 		Name: "fleet-contention", Groups: []string{"fleet"}, Required: contentionRequired(),
 		Setup: func(ctx context.Context, rec journeys.Recorder) error {
 			if err := writeRoles(); err != nil {
@@ -118,7 +117,7 @@ func contention() journeys.Scenario {
 		},
 		Actor:   func(ctx context.Context, rec journeys.Recorder) error { return contend(ctx, rec, rt) },
 		Verdict: contentionChecks, Cleanup: rt.close,
-	}
+	}, contentionSpans()...)
 }
 
 func writeRoles() error {
@@ -510,34 +509,24 @@ func stallChecks(events []journeys.Event) []journeys.Check {
 	}
 }
 
-// Intervals are measured from the recorder's own elapsed times. A missing
-// endpoint leaves the interval out; it is unavailable, not zero.
-func contentionIntervals(events []journeys.Event) map[string]time.Duration {
-	out := map[string]time.Duration{}
-	queued := slices.IndexFunc(events, isAcquire(betaLabel, "queued"))
-	granted := slices.IndexFunc(events, isAcquire(betaLabel, "granted"))
-	released := slices.IndexFunc(events, isAcquire(alphaLabel, "end"))
-	if queued >= 0 && granted > queued {
-		out["wait"] = events[granted].Elapsed - events[queued].Elapsed
+// contentionSpans reports beta's wait from its queueing to its grant, and the recovery from alpha's release to that
+// grant, which only the Warden's second ruling can bring.
+func contentionSpans() []interval {
+	granted := isAcquire(betaLabel, "granted")
+	released := func(e journeys.Event) bool { return isAcquire(alphaLabel, "end")(e) && e.Outcome == "released" }
+	return []interval{
+		{stage: stageQueue, from: isAcquire(betaLabel, "queued"), to: granted},
+		{stage: stageRecovery, from: released, to: granted},
 	}
-	if released >= 0 && granted > released && events[released].Outcome == "released" {
-		out["recovery"] = events[granted].Elapsed - events[released].Elapsed
-	}
-	return out
 }
 
-func stallIntervals(events []journeys.Event) map[string]time.Duration {
-	out := map[string]time.Duration{}
-	wake := slices.IndexFunc(events, isTurnStart)
-	started := slices.IndexFunc(events, isCommandRun(stalledLabel, "start"))
-	ended := slices.IndexFunc(events, isCommandRun(stalledLabel, "end"))
-	if started >= 0 && wake > started {
-		out["wait"] = events[wake].Elapsed - events[started].Elapsed
+// stallSpans reports the stalled run's wait from its start to the host Warden's wake, and the recovery from that wake
+// to the run's end.
+func stallSpans() []interval {
+	return []interval{
+		{stage: stageQueue, from: isCommandRun(stalledLabel, "start"), to: isTurnStart},
+		{stage: stageRecovery, from: isTurnStart, to: isCommandRun(stalledLabel, "end")},
 	}
-	if wake >= 0 && ended > wake {
-		out["recovery"] = events[ended].Elapsed - events[wake].Elapsed
-	}
-	return out
 }
 
 func isAcquire(label, phase string) func(journeys.Event) bool {

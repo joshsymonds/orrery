@@ -191,10 +191,10 @@ type stallWorld struct {
 
 func stallScenario() journeys.Scenario {
 	sw := &stallWorld{rt: new(runtime), sessions: stallSessions(), played: map[string]bool{}}
-	return journeys.Scenario{
+	return withIntervals(journeys.Scenario{
 		Name: "fleet-stall", Sad: true, Groups: []string{"fleet"}, Required: stallRequired(),
 		Setup: sw.setup, Actor: sw.act, Verdict: stallChecks, Cleanup: sw.close,
-	}
+	}, stallSpans()...)
 }
 
 // setup installs the roles, makes the pipes and starts a world whose node has sent its first health, so the broker
