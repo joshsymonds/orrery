@@ -545,6 +545,18 @@ func TestStackedReleaseDelivery(t *testing.T) {
 	if rebuilt = strings.TrimSpace(rebuilt); !ok || rebuilt == "" || rebuilt == earlier {
 		t.Fatalf("rebuilt %q", rebuilt)
 	}
+	// A sibling of the earlier release from the shared base, which Git does
+	// not show descending from it.
+	repo.git(t, "checkout", "-q", "--detach", base)
+	repo.write(t, "a/sibling.go", "package a\nconst Sibling=1\n")
+	sibling := commit("sibling")
+	// A descendant of the earlier release adding a symlink, which is not a
+	// regular file.
+	repo.git(t, "checkout", "-q", "--detach", earlier)
+	if err := os.Symlink("a.go", filepath.Join(repo.Root, "a", "link.go")); err != nil {
+		t.Fatal(err)
+	}
+	symlinked := commit("symlink")
 	const target = "refs/heads/main"
 	delivery := []proof.DeliveryMember{
 		{Change: "earlier", Repository: repo.Root, TargetRef: target, Base: base, Candidate: earlier},
@@ -625,6 +637,13 @@ func TestStackedReleaseDelivery(t *testing.T) {
 			"abbreviated revision": func(m *proof.DeliveryMember) { m.Candidate = later[:12] },
 			"empty descendant at the original agreement base": func(m *proof.DeliveryMember) {
 				m.Base, m.Candidate = base, strings.TrimSpace(empty)
+			},
+			"sibling of the earlier release on its target": func(m *proof.DeliveryMember) {
+				m.Base, m.Candidate = base, sibling
+			},
+			"descendant changing nothing from its own base": func(m *proof.DeliveryMember) { m.Base = later },
+			"descendant adding a symlink": func(m *proof.DeliveryMember) {
+				m.Base, m.Candidate = earlier, symlinked
 			},
 		} {
 			bad := req

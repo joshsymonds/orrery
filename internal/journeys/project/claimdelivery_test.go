@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -120,7 +122,8 @@ func (p proofWorld) sequence(later string) []proof.DeliveryMember {
 }
 
 // The earlier release's checkout is its own candidate, the strict ancestor of the later release, so it measures
-// itself and binds the later release by identity in Config instead of crediting it as a source it does not hold.
+// itself and binds the later release by the ordered delivery alone, as Orrery's proof reporter does, instead of
+// crediting it as a source it does not hold or measuring it under its Change name.
 func TestEarlierReleaseBindsTheLaterReleaseItPrecedes(t *testing.T) {
 	t.Parallel()
 	p := newProofWorld(t)
@@ -133,9 +136,8 @@ func TestEarlierReleaseBindsTheLaterReleaseItPrecedes(t *testing.T) {
 	if credited := inputsNamed(m.Sources, earlierChange, laterChange, notesFile); len(credited) != 0 {
 		t.Errorf("earlier release sources %v credit the later release its checkout does not hold", credited)
 	}
-	if bound := inputsNamed(m.Config, earlierChange, laterChange); len(bound) != 1 || bound[0].Name != laterChange ||
-		bound[0].Identity != later || bound[0].State != v1.ProofRecord_OUTCOME_SUCCEEDED {
-		t.Errorf("config %v does not bind the later release %s at %s", bound, laterChange, later)
+	if bound := inputsNamed(m.Config, earlierChange, laterChange); len(bound) != 0 {
+		t.Errorf("config %v measures a Change beyond the ordered delivery", bound)
 	}
 	requireOrdered(t, m, req.Delivery)
 	prior := p.effects(t)
@@ -208,6 +210,13 @@ func TestEarlierReleaseRefusesALaterReleaseItCannotMeasure(t *testing.T) {
 	rewritten := p.branch(t, "rewritten", p.base, map[string]string{"greeting.go": project.Fixed}, "rewritten fix")
 	rewrittenLater := p.branch(t, "rewritten-later", rewritten, map[string]string{notesFile: notes}, "later notes")
 	empty := p.branch(t, "empty", p.fixed, nil, "later release changing nothing")
+	// A later release adding a symlink, which is not a regular file.
+	p.must(t, p.repo, "git", "checkout", "-q", "-b", "symlinked", p.fixed)
+	if err := os.Symlink(notesFile, filepath.Join(p.repo, "LINK.md")); err != nil {
+		t.Fatal(err)
+	}
+	symlinked := p.commit(t, p.repo, "later link")
+	p.must(t, p.repo, "git", "checkout", "-q", "main")
 	for _, c := range []struct {
 		name   string
 		change func([]proof.DeliveryMember)
@@ -223,6 +232,12 @@ func TestEarlierReleaseRefusesALaterReleaseItCannotMeasure(t *testing.T) {
 		{"an unknown release", func(d []proof.DeliveryMember) { d[1].Candidate = "ffffffffffffffffffffffffffffffffffffffff" }},
 		{"a later release with an empty delta from its base", func(d []proof.DeliveryMember) {
 			d[1].Candidate = empty
+		}},
+		{"a later release changing nothing from the earlier release", func(d []proof.DeliveryMember) {
+			d[1].Base, d[1].Candidate = p.base, empty
+		}},
+		{"a later release adding a symlink", func(d []proof.DeliveryMember) {
+			d[1].Candidate = symlinked
 		}},
 	} {
 		req := p.request(t, p.fixed)
