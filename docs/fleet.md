@@ -279,8 +279,11 @@ The detail can differ between answers. The broker keeps the latest explanation o
 the affected live offers. Look for `Warden answer rejected after correction` in
 pool status, the caller's step monitor, `command_result` and `warden_board`.
 The request stays queued without a grant. Warden continues with unaffected offers
-and can revisit stalled offers on a fresh member wake. A ruling or a replacement
-offer clears the explanation. No timer or owner notification is created by the rejection.
+and skips the stalled offers until its run of member steps goes idle. A member wake
+during that run leaves them skipped. The next member wake after it goes idle starts a
+fresh run that can reconsider every live offer, the stalled ones included. A ruling or
+a replacement offer clears the explanation. No timer or owner notification is created
+by the rejection.
 
 Use the existing manual release procedure for a broken daemon. Waits belong to the
 acquisition stream. A disconnected caller must reacquire and cannot reuse a prior
