@@ -46,9 +46,10 @@ func TestPartitionWaitsForASettledWatch(t *testing.T) {
 		{"queued", []*delta{queued, done}, []string{"one", "recovered"}, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			stream := &watchSequence{messages: tc.msgs}
 			items, state, err := settledConversation(stream)
-			var texts []string
+			texts := make([]string, 0, len(items))
 			for _, item := range items {
 				texts = append(texts, item.GetText())
 			}

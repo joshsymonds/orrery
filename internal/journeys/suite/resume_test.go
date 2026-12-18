@@ -398,23 +398,9 @@ func (w *resumeWorld) read(ctx context.Context, rec journeys.Recorder) (err erro
 			err = errors.Join(err, fmt.Errorf("resume: close the read: %w", closeErr))
 		}
 	}()
-	var items []*v1.ConversationItem
-	var state string
-	for stream.Receive() {
-		msg := stream.Msg()
-		if msg.GetReset_() {
-			items = nil
-		}
-		items = append(items, msg.GetItems()...)
-		if msg.GetState() != nil {
-			state = msg.GetState().GetSession().GetState()
-		}
-		if state != "working" && len(msg.GetQueued()) == 0 {
-			break
-		}
-	}
-	if stream.Err() != nil || state == "" {
-		return fmt.Errorf("resume: the read ended before the session settled: %w", stream.Err())
+	items, state, readErr := settledConversation(stream)
+	if readErr != nil {
+		return fmt.Errorf("resume: %w", readErr)
 	}
 	for _, it := range items {
 		var name string

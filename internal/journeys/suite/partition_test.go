@@ -396,7 +396,7 @@ func (rt *runtime) partitionSettle(ctx context.Context, want string, strict bool
 	return fmt.Errorf("partition: the watch ended in state %q before %q: %w", state, want, stream.Err())
 }
 
-// partitionRead records each reply item and the session state of the first answer of one watch from 0.
+// partitionRead records each reply item and the session state of the first settled snapshot from a watch from 0.
 func (rt *runtime) partitionRead(ctx context.Context, rec journeys.Recorder) (err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -410,11 +410,11 @@ func (rt *runtime) partitionRead(ctx context.Context, rec journeys.Recorder) (er
 			err = errors.Join(err, fmt.Errorf("partition: close the read: %w", closeErr))
 		}
 	}()
-	if !stream.Receive() {
-		return fmt.Errorf("partition: the read ended before it answered: %w", stream.Err())
+	items, state, readErr := settledConversation(stream)
+	if readErr != nil {
+		return fmt.Errorf("partition: %w", readErr)
 	}
-	msg := stream.Msg()
-	for _, it := range msg.GetItems() {
+	for _, it := range items {
 		if it.GetKind() == partitionReply {
 			rec.Emit(journeys.Event{
 				Source: "owner", Kind: journeys.Protocol, Name: partitionReply, Phase: "end",
@@ -424,7 +424,7 @@ func (rt *runtime) partitionRead(ctx context.Context, rec journeys.Recorder) (er
 	}
 	rec.Emit(journeys.Event{
 		Source: "owner", Kind: journeys.Protocol, Name: partitionState, Phase: "end",
-		Outcome: msg.GetState().GetSession().GetState(),
+		Outcome: state,
 	})
 	return nil
 }
@@ -796,4 +796,30 @@ func awaitClosures(ctx context.Context, rec journeys.Recorder, n int) error {
 		return n == 0
 	})
 	return err
+}
+
+// A recovery turn may already be working when the owner opens the watch,
+// before the peer sees its prompt. Follow the stream through that turn.
+func settledConversation(stream interface {
+	Receive() bool
+	Msg() *v1.SessionsWatchConversationResponse
+	Err() error
+}) ([]*v1.ConversationItem, string, error) {
+	var items []*v1.ConversationItem
+	var state string
+	for stream.Receive() {
+		msg := stream.Msg()
+		if msg.GetReset_() {
+			items = nil
+			state = ""
+		}
+		items = append(items, msg.GetItems()...)
+		if msg.GetState() != nil {
+			state = msg.GetState().GetSession().GetState()
+		}
+		if state != "" && state != "working" && len(msg.GetQueued()) == 0 {
+			return items, state, nil
+		}
+	}
+	return nil, "", errors.Join(errors.New("watch ended before the session settled"), stream.Err())
 }
