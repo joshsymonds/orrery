@@ -138,7 +138,37 @@ func classify(changes []string, owners map[string]bool) impact {
 	return scope
 }
 
+// These tests consume checkout files directly. Keep existing owner and scan
+// selection, including any gaps for inputs the tests only partially exercise.
+func (scope *impact) addFixtureReaders(file string) {
+	switch file {
+	case "docs/contract.md":
+		scope.fixtures["./internal/build"] = true
+		scope.fixtures["./internal/store"] = true
+	case "docs/usage.md":
+		scope.fixtures["./internal/ledger"] = true
+		scope.fixtures["./internal/server"] = true
+	case "docs/accounts.md":
+		scope.fixtures["./internal/accountroute"] = true
+	case ".orrery/project.toml":
+		scope.fixtures["./cmd/orrery-deploy"] = true
+		scope.fixtures["./internal/reviewers"] = true
+	case ".orrery/reviewers/test_parsimony.md":
+		scope.fixtures["./internal/reviewers"] = true
+	case "scripts/release/orrery-deploy":
+		scope.fixtures["./cmd/orrery-deploy"] = true
+	case "nix/home-manager.nix":
+		scope.fixtures[cliPackage] = true
+	case "internal/enginehost/testdata/fakeclaude.sh":
+		scope.fixtures[cliPackage] = true
+		scope.fixtures["./cmd/orreryd"] = true
+		scope.fixtures["./internal/integration"] = true
+		scope.fixtures["./internal/server"] = true
+	}
+}
+
 func (scope *impact) seed(file string, owners map[string]bool) bool {
+	scope.addFixtureReaders(file)
 	switch {
 	case file == proof.DeclarationPath || file == proof.StagePolicyPath:
 		scope.fixtures["./scripts/proofproject"] = true

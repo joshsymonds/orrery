@@ -18,12 +18,20 @@ func TestStageReaders(t *testing.T) {
 	const web = "web-stories web-typecheck web-bundle web-tests web-page "
 	const generated = "sqlc-diff sqlc-generate fresh-schema schema-diff go-generate go-diff android-generate android-diff android-untracked web-generate web-diff web-untracked "
 	const whole = "whole-lint whole-race whole-budget whole-sockets coverage-profile coverage-floor "
+	const project = "scan-TestCompositionGateParity scan-TestOrreryReleaseStepsProjectFileAccepted " +
+		"scan-TestProjectMigrations_RepoDeclaresTheStoreMigrations scan-TestProjectRunner_RepoProjectFileParses " +
+		"scan-TestProjectReport_RepoDeclaresBothGates scan-sockets scan-budget"
 	const tools = web + generated + "doc-cites proto-lint proto-breaking alert-check postgres-test gate-remote-test lint-test role-parity-test box-cache-test lint-cache-test test-deadline-test test-budget-test gate-tail-test"
 	for _, tc := range []struct{ stage, file, packages, members string }{
 		{"task-gate check_changed", "internal/cli/display.go", binaries, cli},
 		{"task-gate check", "internal/cli/display.go", binaries, whole + tools + " scan-TestHostSeam scan-sockets scan-budget"},
 		{"integrate", "internal/cli/display.go", binaries, cli},
 		{"release", "internal/cli/display.go", binaries, whole + cli},
+		{"integrate", "docs/contract.md", "./internal/build ./internal/store", "doc-cites"},
+		{"round", "docs/usage.md", "./internal/ledger ./internal/server", "doc-cites"},
+		{"integration", "docs/accounts.md", "./internal/accountroute", "doc-cites"},
+		{"task-gate check_changed", ".orrery/project.toml", "./cmd/orrery-deploy ./internal/reviewers", project},
+		{"release", ".orrery/project.toml", "./cmd/orrery-deploy ./internal/reviewers", whole + project},
 		{"task-gate check_changed", proof.StagePolicyPath, "./cmd/orreryd ./scripts/proofproject", "scan-TestCompositionGateParity scan-sockets scan-budget"},
 		{"task-gate check_changed", proof.DeclarationPath, "./cmd/orreryd ./internal/enginehost ./scripts/proofproject", ""},
 		{"task-gate check_changed", usageFixture, "./internal/server", web + android},
@@ -51,14 +59,17 @@ func TestStageReaders(t *testing.T) {
 	}
 }
 
-// Use real Git identities and the same graph for every edit. Only user tests
-// build the CLI via holdertest. The unrelated package must stay out.
-func readerRepo(t *testing.T, file string) discoveryRepo {
-	t.Helper()
-	repo := fixtureRepo(t)
-	repo.listing = `example/internal/cli|
+// Only user tests build the CLI via holdertest. The daemon imports the
+// documentation readers so an accidental reverse dependency is observable.
+const readerListing = `example/internal/cli|
 example/cmd/orrery|example/internal/cli
-example/cmd/orreryd|
+example/cmd/orrery-deploy|
+example/cmd/orreryd|example/internal/build example/internal/store example/internal/ledger example/internal/accountroute example/internal/reviewers
+example/internal/accountroute|
+example/internal/build|
+example/internal/store|
+example/internal/ledger|
+example/internal/reviewers|
 example/internal/enginehost|
 example/scripts/proofproject|
 example/internal/hostexec|
@@ -71,6 +82,11 @@ example/internal/user|
 example/internal/user.test|example/internal/holdertest
 example/a|
 `
+
+func readerRepo(t *testing.T, file string) discoveryRepo {
+	t.Helper()
+	repo := fixtureRepo(t)
+	repo.listing = readerListing
 	if file == proof.DeclarationPath {
 		// Keep the candidate equal to the reviewed declaration.
 		repo.write(t, file, "# previous declaration")
@@ -176,5 +192,34 @@ func TestUncoveredPathBlocksExclusion(t *testing.T) {
 	if !slices.Contains(m.Coverage.Gaps, "uncovered path: nix/module.nix") ||
 		(proof.Activation{}).ExcludesReader(m, c, "web-tests") {
 		t.Fatalf("lost unresolved impact %v", m.Coverage)
+	}
+}
+
+func TestFixturePackages(t *testing.T) {
+	t.Parallel()
+	graph, ok := parseGraph("example", readerListing)
+	if !ok {
+		t.Fatal("invalid graph")
+	}
+	for _, tc := range []struct{ file, packages string }{
+		{".orrery/reviewers/test_parsimony.md", "./internal/reviewers"},
+		{"scripts/release/orrery-deploy", "./cmd/orrery-deploy"},
+		{"nix/home-manager.nix", "./cmd/orrery"},
+		{"internal/enginehost/testdata/fakeclaude.sh",
+			"./cmd/orrery ./cmd/orreryd ./internal/enginehost ./internal/integration ./internal/server"},
+	} {
+		scope := classify([]string{tc.file}, map[string]bool{"internal/enginehost": true})
+		if got := scope.packages(graph); !slices.Equal(got, strings.Fields(tc.packages)) {
+			t.Errorf("%s selected %v, want %s", tc.file, got, tc.packages)
+		}
+		if strings.HasPrefix(tc.file, "nix/") && !slices.Contains(scope.gaps, "uncovered path: "+tc.file) {
+			t.Error("lost Nix gap")
+		}
+	}
+	delete(graph.packages, "./cmd/orrery-deploy")
+	scope := classify([]string{".orrery/project.toml"}, nil)
+	if got := scope.packages(graph); !slices.Equal(got, []string{allPackages}) ||
+		!slices.Contains(scope.gaps, "missing package or reader: ./cmd/orrery-deploy") {
+		t.Fatalf("lost missing reader: %v, gaps %v", got, scope.gaps)
 	}
 }

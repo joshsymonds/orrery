@@ -334,7 +334,7 @@ own behavior.
 | --- | --- |
 | Writer `task`, `green` and `task-gate` with `check_changed`, plus `integrate`, `round`, `integration` and `conflict` | Discover changed and shared readers and retain the claim. Selected Go lint, race, sockets and budget follow the package set. Matching scans keep their own witnesses, sockets and budget. |
 | Writer `check` and the mapped `take_main` sync | Keep the entire `check` inventory, including the filtered 80% floor. Retain affected changed-only readers, Android and the claim. |
-| Release | The separate `coverage` phase requires all six whole Go members on the candidate. The remaining checks use changed and shared readers plus the claim. Each publication action retains its own authority and postcondition. |
+| Release | The separate `coverage` phase requires all six whole Go members on the candidate. Web, proto, generation, scripts, alerts, PostgreSQL and Android run by changed or shared input. The claim remains required. Each publication action retains its own authority and postcondition. |
 | Fulfillment | Keep the existing combined inventory and each accepted claim. [Reader exclusion](../internal/proof/stage.go) rejects a consumer naming a Requirement. Narrowing regression work here needs the engine to distinguish it from the claim and validate exclusions against the combined delivery. |
 | Task baseline and witness, then candidate | Red, then green claim evidence. |
 
@@ -345,6 +345,10 @@ listing and sealed manifests. The matrix counts selected readers. Grouping and r
 | Edit | Readers beyond common cleanup, pin and claim work |
 | --- | --- |
 | A CLI package used by the CLI binary | That package, the CLI, integration, tmuxconf and holdertest consumers, the host seam scan and doc cites. |
+| `docs/contract.md` | Build and store tests plus doc cites. |
+| `docs/usage.md` | Ledger and server tests plus doc cites. |
+| `docs/accounts.md` | Account routing tests plus doc cites. |
+| `.orrery/project.toml` | Deploy command parser and reviewer tests, plus the five engine host scans for gate parity, release steps, migrations, runners and reports. |
 | Proof stage policy | Daemon and project tests that load the policy, plus the composition gate parity scan. |
 | Proof declaration at its reviewed pin | Daemon, engine host and project tests that load the declaration. A candidate differing from the pin still reports a gap. |
 | Usage replay JSON | Go server and its importers, web and Android. |
@@ -352,7 +356,20 @@ listing and sealed manifests. The matrix counts selected readers. Grouping and r
 | Store schema | All Go packages, PostgreSQL, role parity, sqlc and fresh schema comparison. Changes to generated outputs also select the corresponding generator and drift checks. |
 | Flake lock | All Go packages, Android and the shared whole-check tools, including web, proto, generation, scripts and alerts. |
 
-Run `go test -run '^(TestStageReaders|TestProofStagePolicy|TestWholeCheckInventory)$' -v ./scripts/proofproject`
+The [selector](../scripts/proofproject/readers.go) adds direct test readers after
+following imports and binary consumers. A contract edit therefore selects the
+store tests without pulling in every importer of the store. Missing reader
+packages leave a gap and widen selected Go checks to all packages.
+
+The [fixture audit](../scripts/proofproject/reader_audit_test.go) runs in the
+project tests. Discovery does no source scan for these mappings. The audit
+checks literal `../../` paths to existing files, including literal joins,
+in ordinary Go tests under `cmd`, `internal` and `scripts`. It accepts a package
+selection or a matching catalog scan for that package. Review indirect reads,
+directory walks, computed paths and build-tagged replay fixtures separately.
+Keep synthetic checkouts and their expected package lists in sync with new readers.
+
+Run `go test -run '^(TestStageReaders|TestFixturePackages|TestRepositoryFixtureReaders|TestProofStagePolicy|TestWholeCheckInventory)$' -v ./scripts/proofproject`
 in the development environment. Inspect each excluded member's measured
 basis and the receiving decision. Unknown inputs and uncovered paths still
 need review. An empty selection supplies no execution or claim evidence.
