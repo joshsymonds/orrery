@@ -302,7 +302,15 @@ func TestPeerFlowWake(t *testing.T) {
 	runs.Services.Executor = a.placement
 	runs.Services.Model = a.runs.Services.Model
 	runs.Services.Resolver = a.placement
-	runs.Services.Application = a.runs.Services.Application
+	// Keep the restarted coordinator's per-change lock. Copying the old
+	// application lets a concurrent member advance the proof predecessor
+	// between another member's verdict read and append.
+	application, ok := runs.Services.Application.(enginehost.ProofApplicability)
+	if !ok {
+		t.Fatal("expected the daemon's proof application service")
+	}
+	application.Resolver, application.Model = a.placement, a.placement
+	runs.Services.Application = application
 	b.driver.Runs = runs
 	var advanced bool
 	h.flowWake.set(func(ids []string) {
