@@ -12,7 +12,7 @@ import (
 func TestStageReaders(t *testing.T) {
 	_, policy := reviewedStages(t)
 	const common = "accepted-claim reap-test-tmux reap-test-holders pin-check selected-lint selected-race selected-budget selected-sockets "
-	const cli = "doc-cites scan-TestHostSeam scan-sockets scan-budget"
+	const goSource = "doc-cites scan-TestHostSeam scan-sockets scan-budget"
 	const binaries = "./cmd/orrery ./internal/cli ./internal/integration ./internal/tmuxconf ./internal/user"
 	const android = "assembleDebug lintDebug android-jvm-test "
 	const web = "web-stories web-typecheck web-bundle web-tests web-page "
@@ -23,10 +23,11 @@ func TestStageReaders(t *testing.T) {
 		"scan-TestProjectReport_RepoDeclaresBothGates scan-sockets scan-budget"
 	const tools = web + generated + "doc-cites proto-lint proto-breaking alert-check postgres-test gate-remote-test lint-test role-parity-test box-cache-test lint-cache-test test-deadline-test test-budget-test gate-tail-test"
 	for _, tc := range []struct{ stage, file, packages, members string }{
-		{"task-gate check_changed", "internal/cli/display.go", binaries, cli},
+		{"task-gate check_changed", "internal/cli/display.go", binaries, goSource},
 		{"task-gate check", "internal/cli/display.go", binaries, whole + tools + " scan-TestHostSeam scan-sockets scan-budget"},
-		{"integrate", "internal/cli/display.go", binaries, cli},
-		{"release", "internal/cli/display.go", binaries, whole + cli},
+		{"integrate", "internal/cli/display.go", binaries, goSource},
+		{"release", "internal/cli/display.go", binaries, whole + goSource},
+		{"integrate", "internal/store/taskladder.go", "./cmd/orreryd ./internal/build ./internal/integration ./internal/store", goSource + " postgres-test"},
 		{"integrate", "docs/contract.md", "./internal/build ./internal/store", "doc-cites"},
 		{"round", "docs/usage.md", "./internal/ledger ./internal/server", "doc-cites"},
 		{"integration", "docs/accounts.md", "./internal/accountroute", "doc-cites"},
@@ -61,12 +62,20 @@ func TestStageReaders(t *testing.T) {
 
 // Only user tests build the CLI via holdertest. The daemon imports the
 // documentation readers so an accidental reverse dependency is observable.
+// Of the two codex.py readers, only fleethost also imports holderhost.
 const readerListing = `example/internal/cli|
 example/cmd/orrery|example/internal/cli
 example/cmd/orrery-deploy|
 example/cmd/orreryd|example/internal/build example/internal/store example/internal/ledger example/internal/accountroute example/internal/reviewers
 example/internal/accountroute|
 example/internal/build|
+example/internal/planner|
+example/internal/interpret|
+example/internal/holderhost|
+example/internal/fleethost|example/internal/holderhost
+example/internal/holder|
+example/internal/summary|
+example/internal/panehost|
 example/internal/store|
 example/internal/ledger|
 example/internal/reviewers|
@@ -201,14 +210,24 @@ func TestFixturePackages(t *testing.T) {
 	if !ok {
 		t.Fatal("invalid graph")
 	}
+	// Fixture readers need no import of the owner. Their own importers
+	// (such as the daemon for build) should stay out of the selection.
+	owners := map[string]bool{}
+	for pkg := range graph.packages {
+		owners[strings.TrimPrefix(pkg, "./")] = true
+	}
 	for _, tc := range []struct{ file, packages string }{
 		{".orrery/reviewers/test_parsimony.md", "./internal/reviewers"},
 		{"scripts/release/orrery-deploy", "./cmd/orrery-deploy"},
 		{"nix/home-manager.nix", "./cmd/orrery"},
+		{"internal/planner/role.md", "./internal/build ./internal/planner"},
+		{"internal/build/verifier.md", "./cmd/orreryd ./internal/build ./internal/integration ./internal/interpret"},
+		{"internal/holderhost/testdata/codex.py", "./internal/fleethost ./internal/holder ./internal/holderhost"},
+		{"internal/summary/testdata/fake-claude.sh", "./internal/panehost ./internal/summary"},
 		{"internal/enginehost/testdata/fakeclaude.sh",
 			"./cmd/orrery ./cmd/orreryd ./internal/enginehost ./internal/integration ./internal/server"},
 	} {
-		scope := classify([]string{tc.file}, map[string]bool{"internal/enginehost": true})
+		scope := classify([]string{tc.file}, owners)
 		if got := scope.packages(graph); !slices.Equal(got, strings.Fields(tc.packages)) {
 			t.Errorf("%s selected %v, want %s", tc.file, got, tc.packages)
 		}

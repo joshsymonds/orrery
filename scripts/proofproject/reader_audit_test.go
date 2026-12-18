@@ -39,7 +39,8 @@ func TestRepositoryFixtureReaders(t *testing.T) {
 				return err
 			}
 			src, err := fs.ReadFile(root, name)
-			if err != nil || (!bytes.Contains(src, []byte("../..")) && !bytes.Contains(src, []byte(`".."`))) {
+			if err != nil || !bytes.Contains(src, []byte("../")) &&
+				!bytes.Contains(src, []byte(`".."`)) && !bytes.Contains(src, []byte("`..`")) {
 				return err
 			}
 			pkg := path.Dir(name)
@@ -54,7 +55,7 @@ func TestRepositoryFixtureReaders(t *testing.T) {
 			}
 			for node := range ast.Preorder(file) {
 				literal := fixtureLiteral(node)
-				if !strings.HasPrefix(literal, "../../") {
+				if !strings.HasPrefix(literal, "../") {
 					continue
 				}
 				input := path.Join(pkg, literal)

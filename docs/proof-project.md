@@ -345,6 +345,7 @@ listing and sealed manifests. The matrix counts selected readers. Grouping and r
 | Edit | Readers beyond common cleanup, pin and claim work |
 | --- | --- |
 | A CLI package used by the CLI binary | That package, the CLI, integration, tmuxconf and holdertest consumers, the host seam scan and doc cites. |
+| `internal/store/taskladder.go` | Store and its importers, the daemon's integration tests, the build tests that parse the file, the host seam scan, doc cites and the PostgreSQL check. |
 | `docs/contract.md` | Build and store tests plus doc cites. |
 | `docs/usage.md` | Ledger and server tests plus doc cites. |
 | `docs/accounts.md` | Account routing tests plus doc cites. |
@@ -363,9 +364,11 @@ packages leave a gap and widen selected Go checks to all packages.
 
 The [fixture audit](../scripts/proofproject/reader_audit_test.go) runs in the
 project tests. Discovery does no source scan for these mappings. The audit
-checks literal `../../` paths to existing files, including literal joins,
-in ordinary Go tests under `cmd`, `internal` and `scripts`. It accepts a package
-selection or a matching catalog scan for that package. Review indirect reads,
+checks literal paths starting with `../` that name existing files, including
+literal joins, in ordinary Go tests under `cmd`, `internal` and `scripts`.
+A direct package selection, a whole Go selection or a matching catalog scan
+covers the reader. For example, the build tests must still run for edits to
+`../planner/role.md` if build stops importing planner. Review indirect reads,
 directory walks, computed paths and build-tagged replay fixtures separately.
 Keep synthetic checkouts and their expected package lists in sync with new readers.
 

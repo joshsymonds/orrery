@@ -159,6 +159,15 @@ func (scope *impact) addFixtureReaders(file string) {
 		scope.fixtures["./cmd/orrery-deploy"] = true
 	case "nix/home-manager.nix":
 		scope.fixtures[cliPackage] = true
+	case "internal/planner/role.md", "internal/store/taskladder.go":
+		scope.fixtures["./internal/build"] = true
+	case "internal/build/verifier.md":
+		scope.fixtures["./internal/interpret"] = true
+	case "internal/holderhost/testdata/codex.py":
+		scope.fixtures["./internal/fleethost"] = true
+		scope.fixtures["./internal/holder"] = true
+	case "internal/summary/testdata/fake-claude.sh":
+		scope.fixtures["./internal/panehost"] = true
 	case "internal/enginehost/testdata/fakeclaude.sh":
 		scope.fixtures[cliPackage] = true
 		scope.fixtures["./cmd/orreryd"] = true
