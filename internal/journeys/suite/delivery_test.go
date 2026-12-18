@@ -398,17 +398,7 @@ func (rt *runtime) awaitProofs(ctx context.Context, rec journeys.Recorder) error
 		if err != nil {
 			return err
 		}
-		n := 0
-		for _, req := range r.GetRequirements() {
-			for _, p := range req.GetEvidence() {
-				if p.GetApplicable() && p.GetTask() == "" &&
-					(p.GetPhase() == "interaction" || p.GetPhase() == "observation") &&
-					p.GetVerdict() == "holds" {
-					n++
-				}
-			}
-		}
-		if n >= 2 {
+		if combinedReady(r) {
 			rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Barrier, Name: "fulfillment-proof", Phase: "met"})
 			return nil
 		}
@@ -553,4 +543,25 @@ func (d *delivery) direct(ctx context.Context, t *turn) (string, error) {
 	default:
 		return "", errors.New("unexpected Director turn")
 	}
+}
+
+func combinedReady(r *v1.DeliveryRecord) bool {
+	// Each fixture Requirement needs a claim and a named project test.
+	const measurements = 2
+	for _, req := range r.GetRequirements() {
+		runs := map[string]bool{}
+		for _, p := range req.GetEvidence() {
+			if p.GetApplicable() && p.GetTask() == "" &&
+				(p.GetPhase() == "interaction" || p.GetPhase() == "observation") &&
+				p.GetVerdict() == "holds" {
+				if p.GetRun() != "" {
+					runs[p.GetRun()] = true
+				}
+			}
+		}
+		if len(runs) < measurements {
+			return false
+		}
+	}
+	return len(r.GetRequirements()) > 0
 }

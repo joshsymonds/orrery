@@ -101,3 +101,28 @@ func fulfilledRevision(r *v1.DeliveryRecord) string {
 	}
 	return change.GetReleasedRevision()
 }
+
+func TestFulfillmentWaitsForBothMeasurementsOfEachRequirement(t *testing.T) {
+	t.Parallel()
+	run := func(id string) *v1.DeliveryProof {
+		return &v1.DeliveryProof{Run: id, Verdict: "holds", Phase: "interaction", Applicable: true}
+	}
+	first := &v1.DeliveryRequirement{Id: "R1", Evidence: []*v1.DeliveryProof{run("claim1"), run("named1")}}
+	second := &v1.DeliveryRequirement{Id: "R2"}
+	r := &v1.DeliveryRecord{Requirements: []*v1.DeliveryRequirement{first, second}}
+	if combinedReady(r) {
+		t.Error("first requirement masked the missing second")
+	}
+	second.Evidence = []*v1.DeliveryProof{run("claim2"), run("claim2")}
+	if combinedReady(r) {
+		t.Error("same measurement counted twice")
+	}
+	second.Evidence[1] = run("named2")
+	if !combinedReady(r) {
+		t.Fatal("two complete requirements did not wake the Director")
+	}
+	second.Evidence[0].Applicable = false
+	if combinedReady(r) {
+		t.Error("historical measurement counted toward readiness")
+	}
+}

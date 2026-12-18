@@ -14,6 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/peer"
 	"github.com/joshsymonds/orrery/internal/journeys/project"
+	"github.com/joshsymonds/orrery/internal/journeys/witness"
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -95,7 +96,9 @@ func (w *fanoutWork) play(ctx context.Context, t *turn) (string, error) {
 	var raw []byte
 	var err error
 	switch {
-	case t.role == "planner" && fanoutSchema(t, `"note"`) && strings.Contains(t.Prompt, "evidence_capture"):
+	case t.role == "planner" && strings.Contains(t.Prompt, "These briefs you hold have no capture:"):
+		raw, err = w.capture(t)
+	case t.role == "planner" && fanoutCaptureBrief.MatchString(t.Prompt):
 		raw, err = w.capture(t)
 	case t.role == "planner":
 		raw, err = w.plan(t)
@@ -103,6 +106,8 @@ func (w *fanoutWork) play(ctx context.Context, t *turn) (string, error) {
 		raw, err = fanoutWrite(ctx, t)
 	case t.role == "integrator" && fanoutSchema(t, "Task integrator return"):
 		raw, err = fanoutIntegrate(t)
+	case t.role == "verifier" && stageReview(t.Prompt):
+		raw, err = witness.VerifySelected(ctx, t.call, t.Prompt)
 	case t.role == "verifier" && fanoutSchema(t, "Design judge return"):
 		raw, err = fanoutDesign(t)
 	case t.role == "judge" && strings.HasPrefix(t.Prompt, "You choose the verification one commit"):
@@ -204,24 +209,42 @@ func (w *fanoutWork) plan(t *turn) ([]byte, error) {
 var fanoutCaptureBrief = regexp.MustCompile(`(?ms)^\s*Brief ([0-9a-f]{32}):.*?commit: ([0-9a-f]{40})\s+` +
 	`capture argv: (\[[^\n]+\])\s+limit: (?:60|300) seconds\s+artifacts: none\s*$`)
 
-// capture submits the brief's one fan-out test command, or attaches the capture the inventory already holds of it at
-// the brief's commit, as the successful delivery's gatherer does for TestGreeting alone.
+// A second task can request a capture after the first brief has already
+// gone out. The gatherer's return check supplies the outstanding work.
+var fanoutAdditional = regexp.MustCompile(`(?m)^  ([0-9a-f]{32}): item T[123], phase [a-z]+, ` +
+	`commit ([0-9a-f]{40}), capture argv (\[[^\n]+\]); conclusion:`)
+
+// capture submits each requested test or attaches a matching prior capture.
 func (w *fanoutWork) capture(t *turn) ([]byte, error) {
-	match := fanoutCaptureBrief.FindStringSubmatch(t.Prompt)
-	if match == nil {
+	matches := fanoutCaptureBrief.FindAllStringSubmatch(t.Prompt, -1)
+	if len(matches) == 0 {
+		matches = fanoutAdditional.FindAllStringSubmatch(t.Prompt, -1)
+	}
+	if len(matches) == 0 {
 		return nil, errors.New("missing fan-out brief")
 	}
+	for _, match := range matches {
+		if err := w.submit(t, match); err != nil {
+			return nil, err
+		}
+	}
+	return json.Marshal(map[string]string{
+		"status": "done", "note": "Submitted each named test at its requested revision.",
+	})
+}
+
+func (w *fanoutWork) submit(t *turn, match []string) error {
 	brief, commit := match[1], match[2]
 	var argv []string
 	if err := json.Unmarshal([]byte(match[3]), &argv); err != nil {
-		return nil, err
+		return err
 	}
 	i := slices.IndexFunc(fanoutTests(), func(test string) bool { return slices.Equal(argv, fanoutArgv(test)) })
 	if i < 0 {
-		return nil, errors.New("wrong fan-out command")
+		return errors.New("wrong fan-out command")
 	}
 	if _, duplicate := w.d.captured.LoadOrStore(brief, true); duplicate {
-		return nil, errors.New("repeated brief")
+		return errors.New("repeated brief")
 	}
 	tool := "evidence_capture"
 	input := map[string]any{"briefs": []string{brief}, "commit": commit, "argv": argv}
@@ -231,17 +254,15 @@ func (w *fanoutWork) capture(t *turn) ([]byte, error) {
 	}
 	body, err := json.Marshal(input)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	out, err := t.call(body, "/bin/orrery", "tool", tool)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	t.Calls = []peer.ToolCall{{Name: "mcp__orrery__" + tool, Input: body, Output: string(out)}}
+	t.Calls = append(t.Calls, peer.ToolCall{Name: "mcp__orrery__" + tool, Input: body, Output: string(out)})
 	t.rec.Emit(journeys.Event{Source: "gatherer", Kind: journeys.Proof, Name: tool, Outcome: "ok"})
-	return json.Marshal(map[string]string{
-		"status": "done", "note": "Submitted " + fanoutTests()[i] + " evidence at the requested revision.",
-	})
+	return nil
 }
 
 // fanoutPrevious returns the finished capture of argv the prompt's inventory lists at commit, or "".
@@ -304,8 +325,8 @@ func fanoutWrite(ctx context.Context, t *turn) ([]byte, error) {
 		return nil, err
 	}
 	written := fanoutFact{Task: task, Commit: commit}
-	if err = t.fanoutEmit(journeys.Command, fanoutWritten, "end", written); err != nil {
-		return nil, err
+	if emitErr := t.fanoutEmit(journeys.Command, fanoutWritten, "end", written); emitErr != nil {
+		return nil, emitErr
 	}
 	summary := fmt.Sprintf("Wrote %v for %s and committed %s.", names, task, commit)
 	return json.Marshal(map[string]string{"status": "done", "commit": commit, "summary": summary})
@@ -352,11 +373,11 @@ func fanoutDependentFiles(ctx context.Context, t *turn, task string) (map[string
 			break
 		}
 	}
-	if err = t.fanoutEmit(journeys.Proof, fanoutBase, "end", base); err != nil {
-		return nil, err
+	if emitErr := t.fanoutEmit(journeys.Proof, fanoutBase, "end", base); emitErr != nil {
+		return nil, emitErr
 	}
-	if err = t.fanoutEmit(journeys.Barrier, fanoutWriters, "hold", fanoutFact{Task: task}); err != nil {
-		return nil, err
+	if emitErr := t.fanoutEmit(journeys.Barrier, fanoutWriters, "hold", fanoutFact{Task: task}); emitErr != nil {
+		return nil, emitErr
 	}
 	released, err := t.rec.Await(ctx, func(e journeys.Event) bool {
 		return e.Source == "owner" && e.Kind == journeys.Barrier && e.Name == fanoutWriters && e.Phase != "hold"

@@ -66,11 +66,17 @@ type ruling struct {
 // return. It returns an error, and no ruling, for a prompt that pins no snapshot or asks for anything but a stage
 // review, and when ctx ends.
 func Verify(ctx context.Context, call Call, prompt string) (json.RawMessage, error) {
+	return verify(ctx, call, prompt, false)
+}
+
+// verify is Verify, ruling in each cited member on NamedTest, or, when selected, on every test that member's own
+// recorded commands selected by exact name.
+func verify(ctx context.Context, call Call, prompt string, selected bool) (json.RawMessage, error) {
 	snapshot, req, err := parse(prompt)
 	if err != nil {
 		return nil, err
 	}
-	v := &verifier{call: call, change: req.GetScope().GetChange(), snapshot: snapshot}
+	v := &verifier{call: call, change: req.GetScope().GetChange(), snapshot: snapshot, selected: selected}
 	if req.GetRequest().GetReview() == nil {
 		return nil, ErrUnsupported
 	}
@@ -123,10 +129,12 @@ func parse(prompt string) (string, *v1.ProofRecord, error) {
 	return "", nil, malformed
 }
 
-// verifier reads one Change's proof at one snapshot through the step session's proof_get.
+// verifier reads one Change's proof at one snapshot through the step session's proof_get. A selected verifier rules on
+// the tests each member's commands selected (VerifySelected), and any other on NamedTest.
 type verifier struct {
 	call             Call
 	change, snapshot string
+	selected         bool
 }
 
 // get runs proof_get with q at the pinned snapshot. It returns errUnread when the session refuses the read or answers
@@ -172,7 +180,8 @@ func (v *verifier) record(ctx context.Context, id string) (rec *v1.ProofRecord, 
 
 // judgment collects what the reads established about one review.
 type judgment struct {
-	candidate, snapshot string
+	// subject names the tests the review rules on.
+	candidate, snapshot, subject string
 	// gaps are evidence that is unreadable or belongs to another receiver, candidate or member. Any gap leaves the
 	// review without applicable evidence.
 	gaps []string
@@ -198,7 +207,10 @@ func (v *verifier) review(ctx context.Context, req *v1.ProofRecord) (ruling, err
 		len(review.GetExpectationIds()) == 0 {
 		return ruling{}, ErrUnsupported
 	}
-	j := &judgment{candidate: candidate, snapshot: v.snapshot}
+	j := &judgment{candidate: candidate, snapshot: v.snapshot, subject: NamedTest}
+	if v.selected {
+		j.subject = "the tests each member selected"
+	}
 	bound, err := v.expectations(ctx, review.GetExpectationIds(), receiver, j)
 	if err != nil {
 		return ruling{}, err
@@ -278,18 +290,34 @@ func (v *verifier) observation(ctx context.Context, id string, bound []*v1.Proof
 			)
 			continue
 		}
-		actions, readErr := v.results(ctx, id, m, j)
+		tests, readErr := v.results(ctx, id, m, j)
 		if readErr != nil {
 			return readErr
 		}
-		outcome, why := assess(actions, m.GetState(), obs.GetExitCode())
-		finding := fmt.Sprintf("%s in member %s of observation %s at candidate %s", why, m.GetName(), id, j.candidate)
-		j.outcomes, j.findings = append(j.outcomes, outcome), append(j.findings, finding)
-		if outcome == missing || outcome == contradictory {
-			j.doubts = append(j.doubts, finding)
+		if len(tests) == 0 {
+			j.judge(missing, "no recorded command selected a test by its exact name", m.GetName(), id)
+		}
+		for _, t := range tests {
+			outcome, why := assess(t.name, t.actions, m.GetState(), obs.GetExitCode())
+			j.judge(outcome, why, m.GetName(), id)
 		}
 	}
 	return nil
+}
+
+// judge records the assertion's outcome in member of observation, and why.
+func (j *judgment) judge(outcome, why, member, observation string) {
+	finding := fmt.Sprintf("%s in member %s of observation %s at candidate %s", why, member, observation, j.candidate)
+	j.outcomes, j.findings = append(j.outcomes, outcome), append(j.findings, finding)
+	if outcome == missing || outcome == contradictory {
+		j.doubts = append(j.doubts, finding)
+	}
+}
+
+// tested is the terminal results one test reported in a member's outputs.
+type tested struct {
+	name    string
+	actions []string
 }
 
 // manifest reads the manifest id of the observation and checks that it measured the candidate, as both the
@@ -316,14 +344,18 @@ func (v *verifier) manifest(ctx context.Context, observation, id string, j *judg
 }
 
 // results reads every output member m of the observation cites, checks it against its recorded digest and returns
-// each terminal action go test -json reported for NamedTest in it.
+// the tests it rules on with each terminal result go test reported for them. A selected verifier rules on each test a
+// recorded command selected (selectedTests), by the stdout that command recorded before it; any other rules on
+// NamedTest in every stdout.
 func (v *verifier) results(
 	ctx context.Context,
 	observation string,
 	m *v1.ProofRecord_Member,
 	j *judgment,
-) ([]string, error) {
+) ([]tested, error) {
 	var actions []string
+	var stdout []byte
+	var selected []tested
 	for _, out := range m.GetOutputs() {
 		page, err := v.get(ctx, stepmcp.ProofQuery{
 			ObservationID: observation, Run: out.GetRun(), Kind: out.GetKind(), Name: out.GetName(),
@@ -340,30 +372,39 @@ func (v *verifier) results(
 			j.gapf("output %s of observation %s does not match its recorded digest", out.GetName(), observation)
 			continue
 		}
-		if strings.HasSuffix(out.GetName(), "-stdout") {
-			actions = append(actions, terminalResults(page.GetArtifact())...)
+		switch name := out.GetName(); {
+		case strings.HasSuffix(name, "-stdout"):
+			stdout = page.GetArtifact()
+			actions = append(actions, resultsOf(stdout, NamedTest)...)
+		case strings.HasSuffix(name, "-command") && v.selected:
+			for _, test := range selectedTests(page.GetArtifact()) {
+				selected = append(selected, tested{name: test, actions: resultsOf(stdout, test)})
+			}
 		}
 	}
-	return actions, nil
+	if v.selected {
+		return selected, nil
+	}
+	return []tested{{name: NamedTest, actions: actions}}, nil
 }
 
-// assess is the assertion's outcome in one member: NamedTest's single terminal result, which the member's state and
-// the run's exit status must agree with.
-func assess(actions []string, state v1.ProofRecord_Outcome, exit int32) (outcome, why string) {
+// assess is the assertion's outcome in one member: test's single terminal result, which the member's state and the
+// run's exit status must agree with.
+func assess(test string, actions []string, state v1.ProofRecord_Outcome, exit int32) (outcome, why string) {
 	switch {
 	case len(actions) == 0:
-		return missing, NamedTest + " reported no result, and a passing package does not witness it"
+		return missing, test + " reported no result, and a passing package does not witness it"
 	case len(actions) > 1:
-		return missing, fmt.Sprintf("%s reported %d results (%s)", NamedTest, len(actions), strings.Join(actions, ", "))
+		return missing, fmt.Sprintf("%s reported %d results (%s)", test, len(actions), strings.Join(actions, ", "))
 	case actions[0] == "pass" && state == v1.ProofRecord_OUTCOME_SUCCEEDED && exit == 0:
-		return succeeded, NamedTest + " passed"
+		return succeeded, test + " passed"
 	case actions[0] == "fail" && state != v1.ProofRecord_OUTCOME_SUCCEEDED && exit != 0:
-		return failed, fmt.Sprintf("%s failed and the run exited %d", NamedTest, exit)
+		return failed, fmt.Sprintf("%s failed and the run exited %d", test, exit)
 	case actions[0] == "skip":
-		return missing, NamedTest + " was skipped"
+		return missing, test + " was skipped"
 	default:
 		return contradictory, fmt.Sprintf("%s ended %s, but the member reported %s and the run exited %d",
-			NamedTest, actions[0], state, exit)
+			test, actions[0], state, exit)
 	}
 }
 
@@ -376,7 +417,7 @@ func (j *judgment) rule(obligation, assertion string) ruling {
 		r.Execution, r.Assertion = missing, missing
 		r.ExecutionReason = fmt.Sprintf(
 			"No applicable run of %s at candidate %s was read: %s",
-			NamedTest,
+			j.subject,
 			j.candidate,
 			gaps,
 		)
@@ -498,26 +539,6 @@ func (v *verifier) applicability(ctx context.Context, req *v1.ProofRecord) (json
 		return nil, fmt.Errorf("applicability: %w", err)
 	}
 	return out, nil
-}
-
-func terminalResults(data []byte) []string {
-	var actions []string
-	for line := range bytes.Lines(data) {
-		if parts := strings.Fields(string(line)); len(parts) == 4 && parts[0] == "---" && parts[2] == NamedTest &&
-			slices.Contains([]string{"PASS:", "FAIL:", "SKIP:"}, parts[1]) {
-			actions = append(actions, strings.ToLower(strings.TrimSuffix(parts[1], ":")))
-			continue
-		}
-		var event struct {
-			Action string `json:"action"`
-			Test   string `json:"test"`
-		}
-		if json.Unmarshal(line, &event) == nil && event.Test == NamedTest &&
-			slices.Contains([]string{"pass", "fail", "skip"}, event.Action) {
-			actions = append(actions, event.Action)
-		}
-	}
-	return actions
 }
 
 func (v *verifier) expectationsPresent(ctx context.Context, obligation *v1.ProofRecord_Obligation) error {

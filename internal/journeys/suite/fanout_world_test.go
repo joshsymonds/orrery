@@ -107,8 +107,8 @@ func fanoutRerere(ctx context.Context, host *hostexec.Local, repo string) (err e
 	if !errors.As(err, &conflict) || conflict.ExitCode != 1 {
 		return errors.Join(err, errors.New("fanout: the replayed merge did not conflict"))
 	}
-	if err = write(fanoutPrior()); err != nil {
-		return err
+	if writeErr := write(fanoutPrior()); writeErr != nil {
+		return writeErr
 	}
 	if _, err = git("rerere"); err != nil {
 		return err

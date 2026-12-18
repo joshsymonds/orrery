@@ -59,8 +59,8 @@ func fanoutIntegrate(t *turn) ([]byte, error) {
 	seen := fanoutFact{Task: m[2], Path: fanoutPath, Markers: fanoutMarked(content), Sides: fanoutSides(content)}
 	seen.Stages = len(strings.FieldsFunc(unmerged, func(r rune) bool { return r == '\n' }))
 	seen.Prior = content == fanoutPrior()
-	if err = t.fanoutEmit(journeys.Command, fanoutConflict, "end", seen); err != nil {
-		return nil, err
+	if emitErr := t.fanoutEmit(journeys.Command, fanoutConflict, "end", seen); emitErr != nil {
+		return nil, emitErr
 	}
 	both := fanoutTable(fanoutAudiences()[0].entry(), fanoutAudiences()[1].entry())
 	if _, err = t.call([]byte(both), "tee", "--", file); err != nil {
@@ -80,8 +80,8 @@ func fanoutIntegrate(t *turn) ([]byte, error) {
 		return nil, err
 	}
 	resolved := fanoutFact{Task: m[2], Commit: commit, Sides: fanoutSides(merged + "\n")}
-	if err = t.fanoutEmit(journeys.Command, fanoutResolved, "end", resolved); err != nil {
-		return nil, err
+	if emitErr := t.fanoutEmit(journeys.Command, fanoutResolved, "end", resolved); emitErr != nil {
+		return nil, emitErr
 	}
 	return json.Marshal(map[string]any{
 		"status": "done", "verdict": "merged", "commit": commit, "other_changes": []any{},
@@ -165,7 +165,7 @@ func fanoutChoice(t *turn) ([]byte, error) {
 func fanoutEvidence(t *turn) (string, error) {
 	m := fanoutJudgedCommand.FindStringSubmatch(t.Prompt)
 	var argv []string
-	if m == nil || json.Unmarshal([]byte(m[1]), &argv) != nil {
+	if len(m) != 2 || json.Unmarshal([]byte(m[1]), &argv) != nil {
 		return "", errors.New("no evidence command")
 	}
 	i := slices.IndexFunc(fanoutAudiences(), func(a fanoutAudience) bool {
