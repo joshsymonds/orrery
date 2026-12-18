@@ -39,6 +39,16 @@ func runGraph(db sqlcgen.DBTX, in proof.Append) *proofGraph {
 	}
 }
 
+// Recovery and live runs must be able to reopen the same settled witness
+// artifacts. Supply the read configuration together with stage access.
+func (s *ProofRunStore) graph(db sqlcgen.DBTX, in proof.Append, auth proof.RunAuthority) *proofGraph {
+	g := runGraph(db, in)
+	if auth.Access.Stage != (proof.StageKey{}) {
+		g.access, g.reads = auth.Access, s.Ledger.proofReads
+	}
+	return g
+}
+
 // Bind side arguments as well as the immutable append to the Change's WriteID.
 func (s *ProofRunStore) mutate(
 	ctx context.Context,
@@ -76,14 +86,14 @@ func (s *ProofRunStore) mutate(
 	}
 	var result proof.Reservation
 	err = s.Ledger.writeDB(ctx, func(db sqlcgen.DBTX) error {
-		mutation := &runMutation{proofGraph: runGraph(db, event.Write), auth: auth, fence: event.Fence}
+		mutation := &runMutation{proofGraph: s.graph(db, event.Write, auth), auth: auth, fence: event.Fence}
 		mutation.runOp = op
 		if key.Key() != "" {
 			owner, decodeErr := decodeOwner(key)
 			if decodeErr != nil {
 				return decodeErr
 			}
-			mutation.owner, mutation.access, mutation.reads = owner, auth.Access, s.Ledger.proofReads
+			mutation.owner = owner
 		}
 		receipt, writeErr := mutation.append(ctx, proofHash(data))
 		if writeErr != nil {

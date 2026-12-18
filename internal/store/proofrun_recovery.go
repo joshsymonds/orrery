@@ -487,16 +487,12 @@ func (s *ProofRunStore) recoverRun(
 	if decodeErr != nil {
 		return proof.RunWork{}, fmt.Errorf("decode proof work: %w", decodeErr)
 	}
-	graph := runGraph(db, proof.Append{Actor: auth.Access.Principal.ID, Scope: record.Scope})
+	graph := s.graph(db, proof.Append{Actor: auth.Access.Principal.ID, Scope: record.Scope}, auth)
 	graph.delivery, err = readDelivery(ctx, db, &v1.DeliveryGetRequest{Change: record.Scope.Change})
 	if err != nil {
 		return proof.RunWork{}, err
 	}
 	if auth.Access.Stage != (proof.StageKey{}) {
-		// Rechecking a solution reads the settled witness and its artifacts.
-		// Use the same proof store as the live mutation of this run.
-		graph.reads = s.Ledger.proofReads
-		graph.access = auth.Access
 		if loadErr := graph.loadApplication(ctx); loadErr != nil {
 			return proof.RunWork{}, loadErr
 		}
