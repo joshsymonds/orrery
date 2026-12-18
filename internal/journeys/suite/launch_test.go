@@ -1,6 +1,7 @@
 package suite
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,8 +9,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -123,18 +126,42 @@ func (r runner) launch(parent context.Context, name, mode string, c *control) (j
 	}
 	defer read.Close()
 	cmd.Stdout = write
+	// bubblewrap announces its child here once it holds the world's namespaces,
+	// so a world that never starts can say which stage refused it.
+	status, statusWrite, err := os.Pipe()
+	if err != nil {
+		write.Close()
+		return res, err
+	}
+	defer status.Close()
+	cmd.Args = slices.Insert(cmd.Args, 1, "--json-status-fd", strconv.Itoa(firstExtraFD+len(cmd.ExtraFiles)))
+	cmd.ExtraFiles = append(cmd.ExtraFiles, statusWrite)
 	done, err := childproc.Start(cmd)
 	write.Close()
+	statusWrite.Close()
 	if err != nil {
 		return res, err
 	}
 	initFD, err := namespaceInitAfterStart(cmd.Process.Pid, read, input)
 	if err != nil {
+		live := parent.Err() == nil
 		cancel()
-		return res, errors.Join(err, <-done)
+		bwrapErr := <-done
+		if !live || !errors.Is(err, errNoHandshake) {
+			return res, errors.Join(err, bwrapErr)
+		}
+		cloned, statusErr := worldCloned(status)
+		if statusErr == nil {
+			label := "start-failed"
+			if !cloned {
+				label = "no-child"
+			}
+			res.Events = append(res.Events, startupFailure("sandbox", label, bwrapErr))
+		}
+		return res, errors.Join(err, bwrapErr, statusErr)
 	}
 	defer unix.Close(initFD)
-	var interrupted bool
+	var interrupted, framed bool
 	var result *journeys.Result
 	dec := json.NewDecoder(read)
 	for {
@@ -143,6 +170,7 @@ func (r runner) launch(parent context.Context, name, mode string, c *control) (j
 		if err != nil {
 			break
 		}
+		framed = true
 		switch {
 		case f.Live && held:
 			c.live(cmd.Process.Pid)
@@ -175,6 +203,10 @@ func (r runner) launch(parent context.Context, name, mode string, c *control) (j
 		return res, errKilled
 	}
 	if runErr != nil {
+		// The world closed its stream before its recorder sent anything.
+		if !framed && errors.Is(err, io.EOF) && parent.Err() == nil {
+			res.Events = append(res.Events, startupFailure("world", "setup-failed", runErr))
+		}
 		return res, fmt.Errorf("world failed: %w", runErr)
 	}
 	if result == nil || !errors.Is(err, io.EOF) || held {
@@ -183,11 +215,80 @@ func (r runner) launch(parent context.Context, name, mode string, c *control) (j
 	return *result, nil
 }
 
+var errNoHandshake = errors.New("sandbox did not start")
+
+const (
+	// statusBytes bounds the read of bubblewrap's status: its child
+	// announcement and exit code are a few hundred bytes.
+	statusBytes = 4096
+	// firstExtraFD is the child's descriptor for cmd.ExtraFiles[0].
+	firstExtraFD = 3
+)
+
+// startupFailure is the launcher's one observation of a world that died before
+// its recorder: the stage that failed, a fixed label for how and the exit
+// classification. It carries no child output, error text, path or case name.
+func startupFailure(stage, label string, runErr error) journeys.Event {
+	return journeys.Event{
+		Source: "launcher", Kind: journeys.Process, Name: stage, Phase: label, Outcome: exitClass(runErr),
+	}
+}
+
+// exitClass names how bubblewrap ended as a label: exit-N or signal-N.
+func exitClass(err error) string {
+	if err == nil {
+		return "exit-0"
+	}
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	if !ok {
+		return "unknown"
+	}
+	if ws, isWait := exit.Sys().(syscall.WaitStatus); isWait && ws.Signaled() {
+		return "signal-" + strconv.Itoa(int(ws.Signal()))
+	}
+	return "exit-" + strconv.Itoa(exit.ExitCode())
+}
+
+// worldCloned reports whether bubblewrap announced its child on the status
+// descriptor, which it does only after creating the world's namespaces. Call it
+// once bubblewrap has exited: everything it wrote is then in the pipe, so one
+// non-blocking read returns it and nothing waits.
+func worldCloned(status *os.File) (bool, error) {
+	conn, err := status.SyscallConn()
+	if err != nil {
+		return false, err
+	}
+	var buf [statusBytes]byte
+	var n int
+	var readErr error
+	if err := conn.Read(func(fd uintptr) bool {
+		n, readErr = unix.Read(int(fd), buf[:])
+		return true
+	}); err != nil {
+		return false, err
+	}
+	switch {
+	case errors.Is(readErr, unix.EAGAIN):
+		return false, nil
+	case readErr != nil:
+		return false, readErr
+	case n == 0:
+		return false, nil
+	}
+	var announced struct {
+		ChildPID *int `json:"child-pid"`
+	}
+	if err := json.NewDecoder(bytes.NewReader(buf[:n])).Decode(&announced); err != nil {
+		return false, err
+	}
+	return announced.ChildPID != nil, nil
+}
+
 // Use a one-byte handshake so the namespace is live when we take its pidfd.
 func namespaceInitAfterStart(pid int, r io.Reader, w io.Writer) (int, error) {
 	var b [1]byte
 	if _, err := io.ReadFull(r, b[:]); err != nil || b[0] != 1 {
-		return -1, errors.New("sandbox did not start")
+		return -1, errNoHandshake
 	}
 	fd, err := namespaceInit(pid)
 	if err != nil {

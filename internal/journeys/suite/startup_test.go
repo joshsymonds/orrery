@@ -27,9 +27,8 @@ var safeLabel = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 // that failed, Phase a fixed label for how and Outcome the exit classification.
 // The report names them through the existing last-event failure, and nothing
 // else reaches it: no stderr, child error, path, case selection or canary.
-func TestStartupFailureNamesStageOnly(t *testing.T) {
+func (r runner) startup(t *testing.T) {
 	t.Parallel()
-	r := prepare(t)
 	missing := filepath.Join(t.TempDir(), startupCanary)
 	for _, tc := range []struct {
 		name, world  string
@@ -53,7 +52,16 @@ func TestStartupFailureNamesStageOnly(t *testing.T) {
 				cmd.SysProcAttr.Cloneflags |= syscall.CLONE_NEWUSER
 				return nil
 			},
-			stage: "sandbox", label: "namespace-denied",
+			stage: "sandbox", label: "no-child",
+		},
+		{
+			// The same missing child announcement is possible for a launcher argument error.
+			name: "bad-option", world: "runtime-claude",
+			plant: func(cmd *exec.Cmd) error {
+				cmd.Args = slices.Insert(cmd.Args, 1, "--"+startupCanary)
+				return nil
+			},
+			stage: "sandbox", label: "no-child",
 		},
 		{
 			// bubblewrap fails setting up the world and prints the host path,

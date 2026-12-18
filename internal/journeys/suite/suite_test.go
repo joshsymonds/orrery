@@ -55,6 +55,7 @@ func TestJourneys(t *testing.T) {
 	}
 	if proof == "runtime" || proof == "all" || proof == "sad" || proof == "remaining" {
 		t.Run("controls", runner.controls)
+		t.Run("startup", runner.startup)
 	}
 	names := make([]string, 0, len(cases))
 	for _, sc := range cases {
