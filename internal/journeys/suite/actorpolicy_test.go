@@ -3,6 +3,10 @@ package suite
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -34,8 +38,30 @@ type participantFact struct {
 	Echoed bool
 }
 
-// observeParticipant records t, a finished implementer or verifier turn that answered reply. RED: not implemented.
-func observeParticipant(_ *turn, _ string) error { return nil }
+// observeParticipant records t, a finished implementer or verifier turn that answered reply. It keeps the return's
+// keys and status, never its values, and fails when the turn has no recorder or no structured object to return.
+func observeParticipant(t *turn, reply string) error {
+	if t.rec == nil {
+		return errors.New("participant turn has no recorder")
+	}
+	var ret map[string]json.RawMessage
+	if err := json.Unmarshal(t.Structured, &ret); err != nil {
+		return fmt.Errorf("participant return: %w", err)
+	}
+	fact := participantFact{
+		Role: t.role, Caller: t.Caller, Attempt: t.Attempt, Harness: t.Harness, Model: t.Model, Policy: t.Policy,
+		Keys: slices.Sorted(maps.Keys(ret)), Echoed: reply == string(t.Structured),
+	}
+	if status, ok := ret["status"]; ok {
+		if err := json.Unmarshal(status, &fact.Status); err != nil {
+			return fmt.Errorf("participant status: %w", err)
+		}
+	}
+	return routeEmit(t.rec, journeys.Event{
+		Source: "peer", Kind: journeys.Protocol, Name: participantEvent, Phase: "end",
+		Role: t.role, Attempt: t.Attempt, Harness: t.Harness, Model: t.Model,
+	}, fact)
+}
 
 func policyRequired() []string {
 	return []string{
@@ -44,11 +70,158 @@ func policyRequired() []string {
 	}
 }
 
-// policyChecks judges the participant facts among a delivery's events. RED: not implemented.
-func policyChecks(_ []journeys.Event) []journeys.Check { return nil }
+// policyRoles are the observed participants. deliveryRoles gives each the Claude harness and model fixture-<role>
+// and restricts nothing, so production launches each unrestricted under its own agent with Orrery's tools.
+var policyRoles = []string{"implementer", "verifier"}
+
+func policyLaunch(role string) peer.Policy {
+	return peer.Policy{Agent: role, PermissionMode: "bypassPermissions", MCP: []string{"orrery"}, ShellTool: true}
+}
+
+// policyReads are the commands a read-only verifier runs: Orrery's tools scoped to its step, and Git reads.
+var policyReads = []string{"orrery", "git"}
+
+// policyObserved is one participant fact with the event that carried it.
+type policyObserved struct {
+	participantFact
+	at journeys.Event
+}
+
+// policyChecks judges the participant facts among a delivery's events against each one's own process: its turns'
+// ends, its commands and the Director's wakes. Every check fails when any fact does not decode.
+func policyChecks(events []journeys.Event) []journeys.Check {
+	var facts []policyObserved
+	var wakes [][]byte
+	ends, commands := map[string][]string{}, map[string][]journeys.Event{}
+	broken := false
+	for _, e := range events {
+		if e.Source != "peer" {
+			continue
+		}
+		key := e.Role + "/" + e.Attempt
+		switch {
+		case e.Kind == journeys.Protocol && e.Name == participantEvent:
+			var f participantFact
+			if json.Unmarshal(e.Data, &f) != nil {
+				broken = true
+			}
+			facts = append(facts, policyObserved{f, e})
+		case e.Kind == journeys.Prompt && e.Name == "turn" && e.Phase == "start" && e.Role == "director":
+			wakes = append(wakes, e.Data)
+		case e.Kind == journeys.Prompt && e.Name == "turn" && e.Phase == "end":
+			ends[key] = append(ends[key], e.Outcome)
+		case e.Kind == journeys.Command:
+			commands[key] = append(commands[key], e)
+		}
+	}
+	every := func(ok func(policyObserved) bool) bool {
+		return len(facts) > 0 && !slices.ContainsFunc(facts, func(f policyObserved) bool { return !ok(f) })
+	}
+	present := func(role string) bool {
+		return slices.ContainsFunc(facts, func(f policyObserved) bool { return f.Role == role })
+	}
+	checks := []journeys.Check{
+		{Name: "participant-roles", Pass: present("implementer") && present("verifier") &&
+			every(func(f policyObserved) bool {
+				outcomes := ends[f.at.Role+"/"+f.at.Attempt]
+				return slices.Contains(policyRoles, f.Role) && f.Role == f.at.Role && f.Attempt != "" &&
+					f.Attempt == f.at.Attempt && f.Caller != "" && f.Caller != sessionID && len(outcomes) > 0 &&
+					!slices.ContainsFunc(outcomes, func(o string) bool { return o != "ok" })
+			})},
+		{Name: "participant-route", Pass: every(func(f policyObserved) bool {
+			return f.Harness == "claude" && f.Model == "fixture-"+f.Role && f.at.Harness == f.Harness &&
+				f.at.Model == f.Model
+		})},
+		{Name: "participant-policy", Pass: every(func(f policyObserved) bool {
+			return f.Policy != nil && routePolicy(*f.Policy, policyLaunch(f.Role))
+		})},
+		{Name: "participant-schema", Pass: every(func(f policyObserved) bool {
+			return f.Policy != nil && policyOffered(f.Policy.Schema, f.Role)
+		})},
+		{Name: "participant-tools", Pass: every(func(f policyObserved) bool {
+			return policyTooled(commands[f.at.Role+"/"+f.at.Attempt], f.Role)
+		})},
+		{Name: "participant-return", Pass: every(policyReturned)},
+		{Name: "participant-recipient", Pass: len(wakes) > 0 && every(func(f policyObserved) bool {
+			return !slices.ContainsFunc(wakes, func(w []byte) bool {
+				return bytes.Contains(w, []byte(`id="step:`+f.Caller+`"`))
+			})
+		})},
+	}
+	if broken {
+		for i := range checks {
+			checks[i].Pass = false
+		}
+	}
+	return checks
+}
+
+// policyOffered reports whether a participant was offered its production schema with the upkeep array added: the
+// implementer exactly build.ImplementerSchema, the verifier a proof judgment that can only complete, closed to other
+// properties and requiring its status and reason.
+func policyOffered(raw json.RawMessage, role string) bool {
+	var offered map[string]any
+	if json.Unmarshal(raw, &offered) != nil {
+		return false
+	}
+	properties, ok := offered["properties"].(map[string]any)
+	if !ok {
+		return false
+	}
+	upkeep, ok := properties["upkeep"].(map[string]any)
+	if !ok || upkeep["type"] != "array" {
+		return false
+	}
+	delete(properties, "upkeep")
+	if role == "implementer" {
+		var base any
+		return json.Unmarshal([]byte(build.ImplementerSchema), &base) == nil && reflect.DeepEqual(offered, base)
+	}
+	required, _ := offered["required"].([]any)
+	return role == "verifier" && offered["type"] == "object" && offered["additionalProperties"] == false &&
+		reflect.DeepEqual(properties["status"], map[string]any{"type": "string", "enum": []any{"done"}}) &&
+		reflect.DeepEqual(properties["reason"], map[string]any{"type": "string"}) &&
+		slices.Contains(required, "status") && slices.Contains(required, "reason")
+}
+
+// policyTooled reports whether a participant's process ran at least one command, every one succeeded and, for the
+// verifier, every one only read.
+func policyTooled(commands []journeys.Event, role string) bool {
+	ended := 0
+	for _, c := range commands {
+		if role == "verifier" && !slices.Contains(policyReads, c.Name) {
+			return false
+		}
+		if c.Phase == "end" {
+			if c.Outcome != "ok" {
+				return false
+			}
+			ended++
+		}
+	}
+	return ended > 0
+}
+
+// policyReturned reports whether a participant answered done with its structured return as its reply, using only
+// offered properties and every required one.
+func policyReturned(f policyObserved) bool {
+	var offered struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+		Required   []string                   `json:"required"`
+	}
+	if f.Policy == nil || f.Status != "done" || !f.Echoed || json.Unmarshal(f.Policy.Schema, &offered) != nil {
+		return false
+	}
+	for _, key := range f.Keys {
+		if _, ok := offered.Properties[key]; !ok {
+			return false
+		}
+	}
+	return !slices.ContainsFunc(offered.Required, func(r string) bool { return !slices.Contains(f.Keys, r) })
+}
 
 const (
-	policyImplementerStep = "0123456789abcdef0123456789abcdef"
+	policyImplementerStep = "1123456789abcdef0123456789abcdef"
 	policyVerifierStep    = "fedcba9876543210fedcba9876543210"
 	// policyVerifierSchema is a review schema as enginehost.ProofModel offers it to a read-only step, with upkeep.
 	policyVerifierSchema = `{"type":"object","additionalProperties":false,"properties":{` +
