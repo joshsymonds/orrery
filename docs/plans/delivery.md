@@ -2,9 +2,13 @@
 
 17 December 2026 · Engineering proposal · [Direction](../direction.md) · [Decisions](../decisions/README.md) · [Current behavior](../designs.md)
 
-This proposal brings together the [audit](../research/2026-12-17/delivery-path-audit.md) and the [independent reviews](../research/2026-12-17/README.md). Its sequence is a recommendation. No implementation, release or change to existing gates is authorized here.
+This proposal brings together the [audit](../research/2026-12-17/delivery-path-audit.md) and the [independent reviews](../research/2026-12-17/README.md). On 17 December 2026 the owner agreed to establish the baseline, prune the pipeline, build Journeys against the paths we keep, then evaluate improvements. This sequence leaves the accepted Journeys agreement and existing gates intact.
 
-## Phase 0 · Make the expected work executable
+> We should prune items we simply don't intend to keep before designing a testing harness probably?
+
+Freezing today's entire pipeline would make avoidable work part of the expected result. Keep focused regression coverage during pruning. Use the simplified delivery path as the reference for the black-box suite.
+
+## Phase 0 · Establish the baseline
 
 Before simplifying delivery, assert **what came out and what it cost to get there**. Use real controller storage, workflow transitions, Git revisions and process boundaries. Script model replies and external services. Drive waits with the clock and explicit barriers. Assert which effects must precede others and which may overlap. Concurrent completions can arrive in either order.
 
@@ -14,29 +18,19 @@ The [delivery rehearsal](../proof-replay.md#delivery-rehearsal) runs today. It c
 * **Current cost.** Count calls at the point of dispatch, including calls that never return. Count command launches independently. Keep expected counts in reviewed tests. A change to a count needs an explanation of the changed work and evidence that the result still holds.
 * **Intended cost.** Specify the delta before each repair. For example, returning a writer's already proved commit adds zero launches. Moving the release cursor alone should add zero source checks and zero new judgments about unchanged source evidence. Still check authority at each effect and observe the actual deployment. These are assertions for controlled scenarios. Production recovery remains a judgment.
 
-### Exit condition · Recover the Journeys black-box tests
+**Ready to prune when** the existing rehearsal or a focused test demonstrates the outcome at risk and records the work the proposed change should save. A continuous Design-to-fulfillment harness can wait until Phase 2.
 
-On 15 December 2026 the owner accepted **Fast, deterministic regression tests for Orrery delivery** (`orrery-0668c87/journeys`, Agreement 2, Plan 2). The Director corrected the placement of an R3 cost disclosure in Plan 3. The nine Requirements stayed the same. The archived record ends with a pending proposal to replace the executions. This plan grants no authority to replace them.
+## Phase 1 · Prune the pipeline and resume ordinary work
 
-Owner, 17 December 2026 — “But actual fleet joining and deterministic LLM responses. Full blackbox testing.”
+### Start with a deletion audit
 
-Use that agreement as the reference for Phase 0. The rehearsal above helps isolate failures. Neither the [in-process fleet](../../internal/fleettest/fleettest.go) nor the [remote restart fixture](../../cmd/orreryd/remote_restart_test.go) establishes the whole journey. A partial runtime interface survives in commit `add55755d` on `orrery/journeys-core/T2.1`. The operations are stubs.
+Trace the current path from Design to fulfillment. For each step, ask what would go wrong if it disappeared. Classify it as **delete**, **replace with something simpler** or **keep**. Record the obligation it protects, the evidence for the decision and whether the change belongs in Orrery's project configuration or the engine.
 
-* **Runtime first (R1).** Start real local controller, node, HTTP server and holder processes in disposable isolation with a private Git origin and a fresh store, now PostgreSQL. Use scripted Claude stream-json and Codex app-server executables at the model boundary. Separate setup, actors and independent verdicts. The original conversation recommended Nix closures and Bubblewrap for fast local runs. The agreement leaves the mechanism open and excludes a VM cluster and live providers.
-* **Five parallel Changes after the runtime.** Client and timing (R2–R3), successful delivery and proof (R4–R5), effective model routing and tools (R6), restart and concurrent inspection (R7), and fleet operation (R8). Drive delivery through a registered owner device and a working Director. Follow a new Design through authorized Begin, real edits, checks, review, integration, private publication and combined fulfillment. Never seed progress. Have two real worker processes join under synthetic identities. Exercise the broker, scripted Warden and actual tools. Distinguish a network partition, a stopped node and a missing holder.
-* **Variations after delivery (R9).** Exercise review correction, blocked proof returning to planning, parallel work after an interface, integration and combined fulfillment across Changes. Keep the planned `just happy`, `just sad`, `just journeys` and individual case selection distinct from today's rehearsal.
+Look first at duplicate model judgments, repeated evidence discovery, release and fulfillment checks, Warden wakes, database reads and recovery loops. Preserve independent review, meaningful evidence, accountability to the Contract, fleet safety and recovery from genuine failures. Use a focused regression test for each change.
 
-**Additional Phase 0 proposal.** Preserve [before, failing and delivered captures](../decisions/0002-evidence.md). Assert exact model requests by role and causal predecessor, physical command starts, [Warden decisions](../decisions/0007-warden.md), verdicts and owner notifications for each fixed scenario. Count interrupted calls. Require zero extra work on a settled wake. Compare a changed input and competing member work against the successful delivery. Measure prompt bytes and shared prefixes without saving prompt text. Keep database and discovery diagnostics separate from the public verdict. Measure provider cache hits only in a separately authorized evaluation.
+### Compare before and after
 
-Source · Archived conversation `10032954b9cc4d559ae0c3fb9590ce96`, events 3168569 and 3169043 (options), 3199761 and 3208951 (presentation and acceptance). Agreement `orrery-0668c87/journeys-agreement`, version 2, delivery decisions 3–5 in the 17 December SQLite cutover backup.
-
-## Phase 1 · Resume ordinary work
-
-The owner proposed restoring useful delivery and fleet management before adding capabilities on 17 December 2026. Start with today's pipeline. Prove that a small Change can reach the running system while someone on another fleet member can still get work done. Defer the new Shipper, broader allocations, agent hierarchy changes and model experiments until this path is dependable.
-
-### Establish the comparison
-
-Use a disposable target and a small CLI change with two observable Requirements. Capture the base transcript, expected behavior, failing assertion, candidate output and actual postconditions. Exercise the five configured publication transitions with harmless stand-ins. Submit independent work from a fleet member during proof collection. Retain the request, offer, grant, attempt and result identities that explain each wait and execution.
+Use existing tools and fixtures for the comparisons relevant to each repair. Use a disposable target and a small CLI change with two observable Requirements. Capture the base transcript, expected behavior, failing assertion, candidate output and actual postconditions. Exercise the five configured publication transitions with harmless stand-ins. Submit independent work from a fleet member during proof collection. Retain the request, offer, grant, attempt and result identities that explain each wait and execution.
 
 For the same inputs before and after each repair, show elapsed time to the first writer and to acceptance, reviewer outcomes, model calls by role, physical commands, discovery calls, database reads and time waiting for admission. Include time to acknowledge an unrelated interactive request under load. Mark missing observations unknown. The audit's inventory counts alone cannot establish a speedup.
 
@@ -52,7 +46,59 @@ If the controller becomes unresponsive, separate database waits, graph reconstru
 
 ### Return to service
 
-Use the same captures on an authorized low-risk real Change through normal release. Confirm the running build, actual behavior and each member's update state. Keep queued and running distinct. Explain every repeated execution by the changed input, required independence or gap it closes. Check that ordinary progress required no owner rescue and unrelated member work remained usable. Then try overlapping Changes against a moving target. Use the observed remaining bottlenecks to choose the next improvement.
+Use the same captures on an authorized low-risk real Change through normal release. Confirm the running build, actual behavior and each member's update state. Keep queued and running distinct. Explain every repeated execution by the changed input, required independence or gap it closes. Check that ordinary progress required no owner rescue and unrelated member work remained usable. Then try overlapping Changes against a moving target. Carry the working path, its expected costs and the failure cases worth retaining into Journeys.
+
+## Phase 2 · Journeys
+
+On 15 December 2026 the owner accepted **Fast, deterministic regression tests for Orrery delivery** (`orrery-0668c87/journeys`, Agreement 2, Plan 2). The Director corrected the placement of an R3 cost disclosure in Plan 3. The nine Requirements stayed the same. The archived record ends with a pending proposal to replace the executions. This plan grants no authority to replace them.
+
+Owner, 17 December 2026 — “But actual fleet joining and deterministic LLM responses. Full blackbox testing.”
+
+Build the black-box suite against the paths retained in Phase 1. Preserve the agreement’s nine outcomes. If pruning threatens one, resolve the conflict against the agreement before changing the test. The Phase 0 rehearsal still helps isolate failures. Neither the [in-process fleet](../../internal/fleettest/fleettest.go) nor the [remote restart fixture](../../cmd/orreryd/remote_restart_test.go) establishes the whole journey. A partial runtime interface survives in commit `add55755d` on `orrery/journeys-core/T2.1`. The operations are stubs.
+
+* **Runtime first (R1).** Start real local controller, node, HTTP server and holder processes in disposable isolation with a private Git origin and a fresh store, now PostgreSQL. Use scripted Claude stream-json and Codex app-server executables at the model boundary. Separate setup, actors and independent verdicts. The original conversation recommended Nix closures and Bubblewrap for fast local runs. The agreement leaves the mechanism open and excludes a VM cluster and live providers.
+* **Five parallel Changes after the runtime.** Client and timing (R2–R3), successful delivery and proof (R4–R5), effective model routing and tools (R6), restart and concurrent inspection (R7), and fleet operation (R8). Drive delivery through a registered owner device and a working Director. Follow a new Design through authorized Begin, real edits, checks, review, integration, private publication and combined fulfillment. Never seed progress. Have two real worker processes join under synthetic identities. Exercise the broker, scripted Warden and actual tools. Distinguish a network partition, a stopped node and a missing holder.
+* **Variations after delivery (R9).** Exercise review correction, blocked proof returning to planning, parallel work after an interface, integration and combined fulfillment across Changes. Keep the planned `just happy`, `just sad`, `just journeys` and individual case selection distinct from today's rehearsal.
+
+**Proposed cost assertions beyond the original agreement.** Preserve [before, failing and delivered captures](../decisions/0002-evidence.md). Assert exact model requests by role and causal predecessor, physical command starts, [Warden decisions](../decisions/0007-warden.md), verdicts and owner notifications for each fixed scenario. Count interrupted calls. Require zero extra work on a settled wake. Compare a changed input and competing member work against the successful delivery. Measure prompt bytes and shared prefixes without saving prompt text. Keep database and discovery diagnostics separate from the public verdict. Measure provider cache hits only in a separately authorized evaluation.
+
+**Ready to evaluate improvements when** the private delivery runs from owner request to fulfillment, the fleet and recovery cases demonstrate the expected effects, and an unexpected model call or repeated command fails the relevant scenario. Keep timing reports separate from correctness and work counts.
+
+Source · Archived conversation `10032954b9cc4d559ae0c3fb9590ce96`, events 3168569 and 3169043 (options), 3199761 and 3208951 (presentation and acceptance). Agreement `orrery-0668c87/journeys-agreement`, version 2, delivery decisions 3–5 in the 17 December SQLite cutover backup.
+
+## Phase 3 · Evaluate improvements
+
+Use Journeys to compare each proposal with the simplified baseline. Check the same outcomes, explain changes in work and measure time through acceptance. Choose the next improvement from the remaining bottlenecks.
+
+### Extend evidence reuse across stages
+
+Separate three questions in the existing proof machinery.
+
+| Question | Reuse boundary |
+|---|---|
+| Can we share a measurement? | Compatible inputs, environment, toolchain, declared effects, outputs and sampling constraints. Join eligible work before asking Warden for another run. |
+| What does it establish? | Each assertion keeps a traceable disposition. Group related decisions over the same evidence. Reopen only affected claims. |
+| May this actor advance now? | Check current authority, ownership, candidate, target and progress before committing a decision or external action. |
+
+[Release selection](../../internal/store/release.go) currently includes publication progress in the digest used by [proof resolution](../../cmd/orreryd/proofstages.go). Keep that progress for live safety checks. Give stable evidence an identity independent of the publication cursor. Let [fulfillment collection](../../cmd/orreryd/prooffulfillment.go) gather compatible evidence across Requirements while preserving individual verdicts.
+
+Within a coherent evaluation, share immutable discovery results and indexed history. Refresh mutable facts after waits. Offer a compact index of existing observations and gaps to each step. Keep model judgment for uncertainty and disputed coverage. Evaluate whether typed completion checks duplicate model judgments.
+
+Separately, correct the project's [phase selections](../../.orrery/proof-stages.toml) and [check declarations](../../.orrery/project.toml). A narrow edit and a shared-input edit should exercise different relevant readers. Preserve required coverage, including readers outside import graphs. Keep repository-specific recipes out of the engine.
+
+**Demonstration.** On an unchanged candidate, advance through all five Orrery publication steps and two claims. Count physical subprocesses, model starts, discovery probes, graph reads and Warden admissions separately. Change a relevant input, introduce a merge interaction and invalidate one claim. Show which checks reopen and why. Preserve every mandatory check and postcondition.
+
+### Make publication progress predictable
+
+Exercise the [Shipper proposal](../decisions/0006-shipper.md) with competing Changes before adopting a shared queue. Check that an incomplete reviewer response cannot masquerade as affirmative approval. Demonstrate recovery after a partial publication, including a destination already ahead.
+
+### Connect Magnum and independent review
+
+Design the comparison and scenario interfaces alongside the proof work. Demonstrate one [blueprint](../decisions/0001-blueprints.md) from accepted simulation through actual captures. Show that an omitted contribution and a plausible but expensive query can be discovered during [integrated review](../decisions/0004-review.md).
+
+### Evaluate how to staff a Change
+
+Record costs and outcomes from the first deliveries. Compare the [three engineering strategies](../decisions/0008-engineer-selection.md) before adding [lighter assignments](../decisions/0005-assignments.md). Keep [broader Warden allocations](../decisions/0007-warden.md) deferred. The owner can assess quality, time and spend separately.
 
 ## A walk through Dispatch
 
@@ -74,35 +120,3 @@ This is an illustrative scenario. The owner would decide which details bind the 
 6. **Fulfill.** Put before and delivered captures beside the original expectation. At completion the Director judges the combined result against every Requirement, citing evidence and returning gaps to planning. A material departure goes back to the owner with its consequence.
 
 For a narrow CLI fix, a pair of transcripts, a focused TDD cycle, an independent review and the normal publication checks may suffice. Scale the work to the uncertainty.
-
-## Proposed engineering sequence
-
-### 1. Reuse evidence across stages
-
-Separate three questions in the existing proof machinery.
-
-| Question | Reuse boundary |
-|---|---|
-| Can we share a measurement? | Compatible inputs, environment, toolchain, declared effects, outputs and sampling constraints. Join eligible work before asking Warden for another run. |
-| What does it establish? | Each assertion keeps a traceable disposition. Group related decisions over the same evidence. Reopen only affected claims. |
-| May this actor advance now? | Check current authority, ownership, candidate, target and progress before committing a decision or external action. |
-
-[Release selection](../../internal/store/release.go) currently includes publication progress in the digest used by [proof resolution](../../cmd/orreryd/proofstages.go). Keep that progress for live safety checks. Give stable evidence an identity independent of the publication cursor. Let [fulfillment collection](../../cmd/orreryd/prooffulfillment.go) gather compatible evidence across Requirements while preserving individual verdicts.
-
-Within a coherent evaluation, share immutable discovery results and indexed history. Refresh mutable facts after waits. Offer a compact index of existing observations and gaps to each step. Keep model judgment for uncertainty and disputed coverage. Evaluate whether typed completion checks duplicate model judgments.
-
-Separately, correct the project's [phase selections](../../.orrery/proof-stages.toml) and [check declarations](../../.orrery/project.toml). A narrow edit and a shared-input edit should exercise different relevant readers. Preserve required coverage, including readers outside import graphs. Keep repository-specific recipes out of the engine.
-
-**Demonstration.** On an unchanged candidate, advance through all five Orrery publication steps and two claims. Count physical subprocesses, model starts, discovery probes, graph reads and Warden admissions separately. Change a relevant input, introduce a merge interaction and invalidate one claim. Show which checks reopen and why. Preserve every mandatory check and postcondition.
-
-### 2. Make publication progress predictable
-
-Exercise the [Shipper proposal](../decisions/0006-shipper.md) with competing Changes before adopting a shared queue. Check that an incomplete reviewer response cannot masquerade as affirmative approval. Demonstrate recovery after a partial publication, including a destination already ahead.
-
-### 3. Connect Magnum and independent review
-
-Design the comparison and scenario interfaces alongside the proof work. Demonstrate one [blueprint](../decisions/0001-blueprints.md) from accepted simulation through actual captures. Show that an omitted contribution and a plausible but expensive query can be discovered during [integrated review](../decisions/0004-review.md).
-
-### 4. Evaluate how to staff a Change
-
-Record costs and outcomes from the first deliveries. Compare the [three engineering strategies](../decisions/0008-engineer-selection.md) before adding [lighter assignments](../decisions/0005-assignments.md). Keep [broader Warden allocations](../decisions/0007-warden.md) deferred. The owner can assess quality, time and spend separately.

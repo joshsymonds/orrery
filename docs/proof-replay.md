@@ -2,7 +2,7 @@
 
 ## Delivery rehearsal
 
-Run [Phase 0](plans/delivery.md#phase-0--make-the-expected-work-executable) from the repository root in the development environment.
+Run the [Phase 0 baseline](plans/delivery.md#phase-0--establish-the-baseline) from the repository root in the development environment. These focused scenarios support pruning before the [Phase 2 Journeys suite](plans/delivery.md#phase-2--journeys).
 
 ```sh
 orrery command run --limit 600 -- just delivery-rehearsal
