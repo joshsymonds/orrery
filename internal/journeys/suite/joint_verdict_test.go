@@ -173,7 +173,7 @@ func TestJointVerdictAcceptsTheWantedTrace(t *testing.T) {
 			fleetChange("released-1", func(e *journeys.Event) { e.Data = []byte(director.JointChangeID) }),
 			fleetChange("released-2", func(e *journeys.Event) { e.Data = []byte(director.ChangeID) }),
 		},
-		"publications observed in the other order": {fleetMove("publication-2", "publication-1", false)},
+		"publications observed in the other order":  {fleetMove("publication-2", "publication-1", false)},
 		"delivery read before the fulfilled notice": {fleetMove("delivery", "fulfilled", false)},
 		"unrelated delivery events between": {
 			func(events []journeys.Event) []journeys.Event {

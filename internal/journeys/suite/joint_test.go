@@ -2,10 +2,8 @@ package suite
 
 import (
 	"context"
-	"errors"
 	"slices"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/released"
@@ -59,18 +57,23 @@ type jointRelease struct {
 	Counts           released.Counts
 }
 
-// errJointPending fails the case closed until its Director and release checks are scripted.
-var errJointPending = errors.New("repair-combined: the joint Director and release checks are not scripted yet")
-
+// jointCase is the delivery with the joint Director, a later writer held until the first release is judged and
+// observed, and an observer that verifies each release in turn.
 func jointCase() journeys.Scenario {
 	d := newDelivery()
+	j := &jointPlay{d: d, announced: map[string]bool{}}
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
-		if t.role == "director" {
-			return "", errJointPending
+		switch t.role {
+		case "director":
+			return j.direct(ctx, t)
+		case "implementer":
+			if err := j.holdLaterWriter(ctx, t.rec); err != nil {
+				return "", err
+			}
 		}
 		return d.standard(ctx, t)
 	}
-	d.finish = func(context.Context, journeys.Recorder) error { return errJointPending }
+	d.finish = j.observe
 	sc := d.scenario()
 	delivered := sc.Verdict
 	sc.Name, sc.Smoke, sc.Sad, sc.Groups = jointName, false, true, []string{"repair"}
@@ -92,34 +95,4 @@ func jointRequired() []string {
 		jointProposalCheck, jointPublicationCheck, jointPartialCheck, jointStaleCheck, jointEarlierCheck,
 		jointCombinedCheck,
 	}
-}
-
-// jointChecks judges the joint events among a delivery's events. Each check is reported once:
-//
-//   - proposal: exactly one owner proposal of the agreement at version 1, not yet accepted, whose Plan revision 1
-//     holds each joint Change exactly once and nothing else.
-//   - publication: per joint Change exactly one observer publication with one publication, a check, a proof discovery
-//     and run, at the revision the observer's one delivery record releases that Change at; the two revisions differ.
-//   - partial-refused: exactly one Director partial judgment, refused, after the first joint release notice and
-//     before the other.
-//   - stale-refused and earlier-obligation: exactly one Director judgment of each, refused, after both release
-//     notices and before the accepted combined judgment.
-//   - combined: one release notice per joint Change; exactly one Director combined judgment, recorded after both;
-//     exactly one fulfilled notice after it; and the observer's one delivery record credits both releases
-//     (jointFulfilled).
-func jointChecks([]journeys.Event) []journeys.Check {
-	checks := make([]journeys.Check, 0, len(jointRequired()))
-	for _, name := range jointRequired() {
-		checks = append(checks, journeys.Check{Name: name})
-	}
-	return checks
-}
-
-// jointFulfilled returns each joint Change's released revision when r is this agreement's original Plan fulfilled
-// across both: each Change authorized at version 1, Plan 1 and released at its own revision; every requirement owned
-// by a joint Change, each Change owning one; and every requirement judged holds, citing at least one run of its owner,
-// each cited run an applicable holding proof of that requirement at version 1, Plan 1 and the released revision of
-// the Change it belongs to. Otherwise, including for partial or stale evidence, it returns nil.
-func jointFulfilled(*v1.DeliveryRecord) map[string]string {
-	return nil
 }
