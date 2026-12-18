@@ -150,7 +150,7 @@ func writeRoles() error {
 // requests queue, so the Warden's first turn begins after both waited without a sleep. The broker's offers are its own.
 func openFleet(ctx context.Context, rec journeys.Recorder, rt *runtime, play script) error {
 	var err error
-	rt.actors, err = listen(ctx, afterQueued(rec, instrument(rec, play)))
+	rt.actors, err = listen(ctx, afterQueued(rec, rt.instrument(rec, play)))
 	if err != nil {
 		return err
 	}
@@ -184,8 +184,8 @@ func contend(ctx context.Context, rec journeys.Recorder, rt *runtime) (err error
 		cli.SessionHTTPClient(protocol.SessionSocketPath(filepath.Join("/run", requester, "orrery", "orreryd.sock"))),
 		cli.SessionBaseURL,
 	)
-	alpha := request(ctx, rec, pools, alphaLabel, poolRequest(alphaProject, int32(pid)))
-	beta := request(ctx, rec, pools, betaLabel, poolRequest(betaProject, int32(pid)))
+	alpha := poolRequestStart(ctx, rec, pools, alphaLabel, poolRequest(alphaProject, int32(pid)))
+	beta := poolRequestStart(ctx, rec, pools, betaLabel, poolRequest(betaProject, int32(pid)))
 	defer func() { err = errors.Join(err, alpha.end(), beta.end()) }()
 	if err = awaitGrant(ctx, rec, alphaLabel); err != nil {
 		return err
@@ -240,7 +240,7 @@ type acquisition struct {
 	err     error
 }
 
-func request(
+func poolRequestStart(
 	ctx context.Context, rec journeys.Recorder, pools enginev1connect.PoolsClient, label string,
 	msg *enginev1.AcquireRequest,
 ) *acquisition {

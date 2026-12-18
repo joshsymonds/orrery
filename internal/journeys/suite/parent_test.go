@@ -17,7 +17,7 @@ import (
 func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 	all := []journeys.Scenario{session("claude"), session("codex"), fleetJoin(), fleetWork(), proposal(), adoption(),
 		dialog("happy"), dialog("dropped-stream"), dialog("misdelivery")}
-	all = slices.Concat(all, routes(), partitionCases())
+	all = slices.Concat(all, routes(), partitionCases(), contentionCases())
 	if explicit {
 		return registry.Pack(all, proof)
 	}
