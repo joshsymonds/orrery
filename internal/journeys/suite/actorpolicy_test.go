@@ -1,0 +1,274 @@
+package suite
+
+import (
+	"bytes"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/build"
+	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/observe"
+	"github.com/joshsymonds/orrery/internal/journeys/peer"
+)
+
+// R6 in the delivery: the writer (implementer) and the read-only proof verifier the successful delivery actually runs.
+// observeParticipant records, after each of their scripted turns, what the launch gave the executable and what it
+// returned. policyChecks compares that with production resolution of the world's isolated role file (deliveryRoles),
+// with the participant's own command effects and with the Director's wakes. Gateway token usage is the routing
+// group's proof and is not repeated here.
+
+// participantEvent names the Protocol event observeParticipant records, phase end, from source peer.
+const participantEvent = "participant"
+
+// participantFact is one participant turn as its executable received and answered it, without prompt or reply text.
+type participantFact struct {
+	Role, Caller, Attempt, Harness, Model string
+	// Policy is the launch's effective policy, nil when the launch reported none.
+	Policy *peer.Policy
+	// Keys are the structured return's top-level keys, sorted, and Status its status field.
+	Keys   []string
+	Status string
+	// Echoed is set when the reply text the turn answered with is its structured return.
+	Echoed bool
+}
+
+// observeParticipant records t, a finished implementer or verifier turn that answered reply. RED: not implemented.
+func observeParticipant(_ *turn, _ string) error { return nil }
+
+func policyRequired() []string {
+	return []string{
+		"participant-roles", "participant-route", "participant-policy", "participant-schema",
+		"participant-tools", "participant-return", "participant-recipient",
+	}
+}
+
+// policyChecks judges the participant facts among a delivery's events. RED: not implemented.
+func policyChecks(_ []journeys.Event) []journeys.Check { return nil }
+
+const (
+	policyImplementerStep = "0123456789abcdef0123456789abcdef"
+	policyVerifierStep    = "fedcba9876543210fedcba9876543210"
+	// policyVerifierSchema is a review schema as enginehost.ProofModel offers it to a read-only step, with upkeep.
+	policyVerifierSchema = `{"type":"object","additionalProperties":false,"properties":{` +
+		`"status":{"type":"string","enum":["done"]},"reason":{"type":"string"},` +
+		`"uncertainties":{"type":"array","items":{"type":"string"}},"execution":{"type":"string"},` +
+		`"upkeep":{"type":"array"}},"required":["status","reason","uncertainties","execution"]}`
+)
+
+// policyFacts is one correct implementer turn and one correct verifier turn.
+func policyFacts(t *testing.T) []participantFact {
+	t.Helper()
+	launch := func(role string, schema json.RawMessage) *peer.Policy {
+		return &peer.Policy{
+			Agent: role, PermissionMode: "bypassPermissions", MCP: []string{"orrery"}, ShellTool: true, Schema: schema,
+		}
+	}
+	return []participantFact{
+		{
+			Role: "implementer", Caller: policyImplementerStep, Attempt: "process-11", Harness: "claude",
+			Model: "fixture-implementer", Policy: launch("implementer", policyUpkeep(t, build.ImplementerSchema)),
+			Keys: []string{"commit", "status", "summary"}, Status: "done", Echoed: true,
+		},
+		{
+			Role: "verifier", Caller: policyVerifierStep, Attempt: "process-12", Harness: "claude",
+			Model: "fixture-verifier", Policy: launch("verifier", json.RawMessage(policyVerifierSchema)),
+			Keys: []string{"execution", "reason", "status", "uncertainties"}, Status: "done", Echoed: true,
+		},
+	}
+}
+
+// policyUpkeep is base with the upkeep property production offers a step with an epic.
+func policyUpkeep(t *testing.T, base string) json.RawMessage {
+	t.Helper()
+	var schema map[string]any
+	if err := json.Unmarshal([]byte(base), &schema); err != nil {
+		t.Fatal(err)
+	}
+	properties, ok := schema["properties"].(map[string]any)
+	if !ok {
+		t.Fatal("schema has no properties")
+	}
+	properties["upkeep"] = map[string]any{"type": "array"}
+	return routeJSON(t, schema)
+}
+
+// policyTrace is the focused slice of a delivery these checks read: one Director wake, each participant's fact, its
+// command effects and its turn's end.
+func policyTrace(t *testing.T) []journeys.Event {
+	t.Helper()
+	events := []journeys.Event{{
+		Source: "peer", Kind: journeys.Prompt, Name: "turn", Phase: "start", Role: "director", Attempt: "process-10",
+		Data: []byte(`<orrery-event kind="tell" id="epic:c1:tell:1">`),
+	}}
+	commands := map[string][]string{"implementer": {"git", "tee"}, "verifier": {"orrery", "git"}}
+	for _, f := range policyFacts(t) {
+		at := journeys.Event{Source: "peer", Role: f.Role, Attempt: f.Attempt}
+		for _, name := range commands[f.Role] {
+			start, end := at, at
+			start.Kind, start.Name, start.Phase = journeys.Command, name, "start"
+			end.Kind, end.Name, end.Phase, end.Outcome = journeys.Command, name, "end", "ok"
+			events = append(events, start, end)
+		}
+		fact, done := at, at
+		fact.Kind, fact.Name, fact.Phase, fact.Data = journeys.Protocol, participantEvent, "end", routeJSON(t, f)
+		fact.Harness, fact.Model = f.Harness, f.Model
+		done.Kind, done.Name, done.Phase, done.Outcome = journeys.Prompt, "turn", "end", "ok"
+		done.Harness, done.Model = f.Harness, f.Model
+		events = append(events, fact, done)
+	}
+	return events
+}
+
+// policyEdit changes every event match selects; policyDrop removes them.
+func policyEdit(match func(journeys.Event) bool, f func(*journeys.Event)) routeEdit {
+	return func(t *testing.T, events []journeys.Event) []journeys.Event {
+		t.Helper()
+		out := slices.Clone(events)
+		for i := range out {
+			if match(out[i]) {
+				f(&out[i])
+			}
+		}
+		return out
+	}
+}
+
+func policyDrop(match func(journeys.Event) bool) routeEdit {
+	return func(t *testing.T, events []journeys.Event) []journeys.Event {
+		t.Helper()
+		return slices.DeleteFunc(slices.Clone(events), match)
+	}
+}
+
+func TestPolicyChecksAcceptTheDeliveredParticipants(t *testing.T) {
+	t.Parallel()
+	if err := journeys.Verify(policyRequired(), policyChecks(policyTrace(t))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPolicyChecksRejectDepartures(t *testing.T) {
+	t.Parallel()
+	fact := func(role string, f func(*participantFact)) routeEdit {
+		return editEvents(participantEvent, func(x *participantFact) {
+			if x.Role == role {
+				f(x)
+			}
+		})
+	}
+	of := func(role string, kind journeys.Kind, name, phase string) func(journeys.Event) bool {
+		return func(e journeys.Event) bool {
+			return e.Role == role && e.Kind == kind && e.Name == name && (phase == "" || e.Phase == phase)
+		}
+	}
+	wake := func(step string) routeEdit {
+		return policyEdit(of("director", journeys.Prompt, "turn", "start"), func(e *journeys.Event) {
+			e.Data = []byte(`<orrery-event kind="step_end" id="step:` + step + `">`)
+		})
+	}
+	type fx = participantFact
+	names := policyRequired()
+	roles, route, settings, schema, tools, returned, recipient :=
+		names[0], names[1], names[2], names[3], names[4], names[5], names[6]
+	writerFact, verifierFact := of("implementer", journeys.Protocol, participantEvent, ""),
+		of("verifier", journeys.Protocol, participantEvent, "")
+	for _, tc := range []struct {
+		name, check string
+		edit        routeEdit
+	}{
+		{"writer unobserved", roles, policyDrop(writerFact)},
+		{"verifier unobserved", roles, policyDrop(verifierFact)},
+		{"Director's session", roles, fact("verifier", func(x *fx) { x.Caller = sessionID })},
+		{"other process", roles, fact("implementer", func(x *fx) { x.Attempt = "process-9" })},
+		{"turn failed", roles, policyEdit(of("verifier", journeys.Prompt, "turn", "end"),
+			func(e *journeys.Event) { e.Outcome = "failed" })},
+		{"other model", route, fact("implementer", func(x *fx) { x.Model = "fixture-judge" })},
+		{"other harness", route, fact("verifier", func(x *fx) { x.Harness = "codex" })},
+		{"other agent", settings, fact("implementer", func(x *fx) { x.Policy.Agent = "judge" })},
+		{"shell denied", settings, fact("verifier", func(x *fx) {
+			x.Policy.Disallowed, x.Policy.ShellTool = []string{"Bash"}, false
+		})},
+		{"tools narrowed", settings, fact("implementer", func(x *fx) { x.Policy.Tools = []string{} })},
+		{"orrery tools lost", settings, fact("verifier", func(x *fx) { x.Policy.MCP = nil })},
+		{"permission asked", settings, fact("implementer", func(x *fx) { x.Policy.PermissionMode = "default" })},
+		{"resumed", settings, fact("verifier", func(x *fx) { x.Policy.Resumed = true })},
+		{"policy unreported", settings, fact("implementer", func(x *fx) { x.Policy = nil })},
+		{"writer schema narrowed", schema, fact("implementer", func(x *fx) {
+			x.Policy.Schema = policyUpkeep(t, narrowSchema)
+		})},
+		{"upkeep not offered", schema, fact("implementer", func(x *fx) {
+			x.Policy.Schema = json.RawMessage(build.ImplementerSchema)
+		})},
+		{"verifier schema lost", schema, fact("verifier", func(x *fx) { x.Policy.Schema = nil })},
+		{"verifier may block", schema, fact("verifier", func(x *fx) {
+			widened := strings.Replace(policyVerifierSchema, `["done"]`, `["done","blocked"]`, 1)
+			x.Policy.Schema = json.RawMessage(widened)
+		})},
+		{"verifier wrote", tools, policyEdit(of("verifier", journeys.Command, "git", ""),
+			func(e *journeys.Event) { e.Name = "tee" })},
+		{"command failed", tools, policyEdit(of("verifier", journeys.Command, "orrery", "end"),
+			func(e *journeys.Event) { e.Outcome = "failed" })},
+		{"writer ran nothing", tools, policyDrop(func(e journeys.Event) bool {
+			return e.Role == "implementer" && e.Kind == journeys.Command
+		})},
+		{"blocked", returned, fact("implementer", func(x *fx) { x.Status = "blocked" })},
+		{"reply differs", returned, fact("verifier", func(x *fx) { x.Echoed = false })},
+		{"summary missing", returned, fact("implementer", func(x *fx) { x.Keys = []string{"commit", "status"} })},
+		{"unoffered key", returned, fact("verifier", func(x *fx) { x.Keys = append(x.Keys, "verdict") })},
+		{"verdict woke Director", recipient, wake(policyVerifierStep)},
+		{"writer woke Director", recipient, wake(policyImplementerStep)},
+	} {
+		checks := policyChecks(tc.edit(t, policyTrace(t)))
+		if !slices.ContainsFunc(checks, func(c journeys.Check) bool { return c.Name == tc.check && !c.Pass }) {
+			t.Errorf("%s: %s not rejected", tc.name, tc.check)
+		}
+	}
+	broken := policyEdit(func(e journeys.Event) bool { return e.Name == participantEvent },
+		func(e *journeys.Event) { e.Data = []byte("{") })
+	checks := policyChecks(broken(t, policyTrace(t)))
+	if len(checks) != len(names) || slices.ContainsFunc(checks, func(c journeys.Check) bool { return c.Pass }) {
+		t.Errorf("undecodable fact accepted: %+v", checks)
+	}
+}
+
+func TestObserveParticipantRecordsTheLaunchWithoutItsText(t *testing.T) {
+	t.Parallel()
+	if observeParticipant(&turn{}, "") == nil {
+		t.Error("turn without a recorder accepted")
+	}
+	want := policyFacts(t)[1]
+	rec := observe.New()
+	ret := json.RawMessage(`{"status":"done","reason":"private-reason","uncertainties":[],"execution":"SUCCEEDED"}`)
+	tr := &turn{rec: rec, role: want.Role, Structured: ret, request: request{
+		Caller: want.Caller, Attempt: want.Attempt,
+		Request: peer.Request{Harness: want.Harness, Model: want.Model, Prompt: "private-prompt", Policy: want.Policy},
+	}}
+	for _, reply := range []string{string(ret), "other"} {
+		if err := observeParticipant(tr, reply); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := rec.Snapshot()
+	if len(got) != 2 {
+		t.Fatalf("recorded %d events, want 2", len(got))
+	}
+	for i, e := range got {
+		var fact participantFact
+		if e.Source != "peer" || e.Kind != journeys.Protocol || e.Name != participantEvent || e.Phase != "end" ||
+			e.Role != want.Role || e.Attempt != want.Attempt || e.Harness != want.Harness || e.Model != want.Model ||
+			json.Unmarshal(e.Data, &fact) != nil {
+			t.Fatalf("event %d is not the participant's fact", i)
+		}
+		want.Echoed = i == 0
+		if !bytes.Equal(routeJSON(t, fact), routeJSON(t, want)) {
+			t.Errorf("event %d records %+v, want %+v", i, fact, want)
+		}
+		for _, private := range []string{"private-prompt", "private-reason", "SUCCEEDED", "other"} {
+			if bytes.Contains(e.Data, []byte(private)) {
+				t.Errorf("event %d records the turn's text", i)
+			}
+		}
+	}
+}
