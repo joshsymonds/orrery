@@ -81,3 +81,27 @@ func TestNativeWorkerIsNotADirector(t *testing.T) {
 		t.Fatalf("incorrect role or placement: %+v", got)
 	}
 }
+
+func TestNativeRolesModelAttribution(t *testing.T) {
+	t.Parallel()
+	rt := runtime{nativeStepRole: "reviewer", nativeByModel: map[string]string{"model-w": "writer"}}
+	for model, role := range map[string]string{"model-w": "writer", "default-model": "reviewer", "": ""} {
+		rec := observe.New()
+		_, err := rt.instrument(
+			rec,
+			nil,
+		)(
+			t.Context(),
+			&turn{
+				request: request{
+					Start:   true,
+					Attempt: "process-1",
+					Request: peer.Request{Harness: "codex", Model: model},
+				},
+			},
+		)
+		if got := rec.Snapshot(); err != nil || len(got) != 1 || got[0].Role != role {
+			t.Errorf("model %q, want %q, got %v %v", model, role, got, err)
+		}
+	}
+}

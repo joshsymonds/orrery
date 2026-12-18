@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/peer"
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
@@ -79,7 +80,7 @@ const (
 func nativeTraceChecks() []string {
 	return []string{
 		"native-roles", "native-writer-stored", "native-launch", "native-startup", "native-policy",
-		"native-writer-commit", "native-verifier-unchanged", "native-return",
+		"native-writer-commit", "native-verifier-unchanged", "native-return", "native-schema", "native-reads",
 	}
 }
 
@@ -104,11 +105,20 @@ func nativeRolesTrace(t *testing.T) []journeys.Event {
 	}}
 	task := nativeTask{ID: "T1", Writer: workflow.Writer, PlannedWriter: workflow.Writer, Base: nativeTraceBase}
 	writer := nativeRoleTurn{
-		Attempt: "process-21", Caller: nativeTraceWriterStep, Harness: "codex", Model: "gpt-fixture-implementer",
+		Attempt: "process-21",
+		Caller:  nativeTraceWriterStep,
+		Harness: "codex",
+		Model:   "gpt-fixture-implementer",
 		Startup: legacyStartup{
 			Sandbox: "danger-full-access", Approval: "never", MCP: true, Hooks: true, LanguageHook: true,
 		},
-		Policy: peer.Policy{Sandbox: "dangerFullAccess", Approval: "never", MCP: orrery, ShellTool: true},
+		Policy: peer.Policy{
+			Schema:    nativeTraceSchema(t, build.ImplementerSchema),
+			Sandbox:   "dangerFullAccess",
+			Approval:  "never",
+			MCP:       orrery,
+			ShellTool: true,
+		},
 		Before: nativeTree{Head: nativeTraceBase},
 		After:  nativeTree{Head: nativeTraceCommit},
 		Commands: []legacyCommand{
@@ -129,11 +139,20 @@ func nativeRolesTrace(t *testing.T) []journeys.Event {
 	}
 	verifier := func(attempt, step string) nativeRoleTurn {
 		return nativeRoleTurn{
-			Attempt: attempt, Caller: step, Harness: "codex", Model: "gpt-fixture-verifier",
+			Attempt: attempt,
+			Caller:  step,
+			Harness: "codex",
+			Model:   "gpt-fixture-verifier",
 			Startup: legacyStartup{Sandbox: "read-only", Approval: "never", MCP: true},
-			Policy:  peer.Policy{Sandbox: "readOnly", Approval: "never", MCP: orrery, ShellTool: true},
-			Before:  nativeTree{Head: nativeTraceCommit},
-			After:   nativeTree{Head: nativeTraceCommit},
+			Policy: peer.Policy{
+				Schema:    nativeTraceSchema(t, policyVerifierSchema),
+				Sandbox:   "readOnly",
+				Approval:  "never",
+				MCP:       orrery,
+				ShellTool: true,
+			},
+			Before: nativeTree{Head: nativeTraceCommit},
+			After:  nativeTree{Head: nativeTraceCommit},
 			Commands: []legacyCommand{{
 				Argv: []string{"git", "show", nativeTraceCommit + ":" + workflow.GreetingFile}, Output: workflow.Fixed,
 			}},
@@ -218,6 +237,13 @@ func TestNativeRolesVerdictRejectsDepartures(t *testing.T) {
 		name, check string
 		edit        routeEdit
 	}{
+		{"writer schema missing", "native-schema", writerTurn(func(x *nativeRoleTurn) { x.Policy.Schema = nil })},
+		{"verifier schema missing", "native-schema", verifierTurn(func(x *nativeRoleTurn) { x.Policy.Schema = nil })},
+		{"non-strict writer", "native-schema", writerTurn(func(x *nativeRoleTurn) { x.Policy.Schema = policyUpkeep(t, build.ImplementerSchema) })},
+		{"non-strict verifier", "native-schema", verifierTurn(func(x *nativeRoleTurn) { x.Policy.Schema = json.RawMessage(policyVerifierSchema) })},
+		{"verifier did no work", "native-reads", verifierTurn(func(x *nativeRoleTurn) { x.Commands = nil })},
+		{"verifier wrote", "native-reads", verifierTurn(func(x *nativeRoleTurn) { x.Commands[0].Argv = []string{"git", "commit"} })},
+		{"verifier read failed", "native-reads", verifierTurn(func(x *nativeRoleTurn) { x.Commands[0].Failed = true })},
 		// The role file is the pre-native form, and production routes it to native Codex.
 		{"writer stored as current Codex role", roles, role(workflow.Writer, func(r *nativeRole) {
 			r.Harness, r.Model = "codex", "gpt-fixture-implementer"
@@ -455,4 +481,23 @@ func nativeRelaunch(step string) routeEdit {
 		}
 		return out
 	}
+}
+
+// Construct a strict example independently of the production Codex adapter.
+func nativeTraceSchema(t *testing.T, base string) json.RawMessage {
+	t.Helper()
+	var schema map[string]any
+	if err := json.Unmarshal(policyUpkeep(t, base), &schema); err != nil {
+		t.Fatal(err)
+	}
+	required := schema["required"].([]any)
+	properties := schema["properties"].(map[string]any)
+	for key, prop := range properties {
+		if !slices.Contains(required, any(key)) {
+			properties[key] = map[string]any{"anyOf": []any{prop, map[string]string{"type": "null"}}}
+			required = append(required, key)
+		}
+	}
+	schema["required"] = required
+	return routeJSON(t, schema)
 }
