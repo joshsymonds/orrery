@@ -79,7 +79,7 @@ func TestMemberDecision(t *testing.T) {
 		t.Fatal("deferral did not refresh the offer")
 	}
 	offer = next[0]
-	approve := MemberDecision{Token: offer.Token, Choice: "approve", Place: 1, Reason: "free"}
+	approve := MemberDecision{Token: offer.Token, Choice: "local_required", Place: 1, Reason: "free"}
 	if err := b.DecideMembers(ctx, []MemberDecision{approve}); err != nil {
 		t.Fatal(err)
 	}
@@ -149,4 +149,84 @@ func memberNextPage(t *testing.T) {
 	if len(offers) != 2 || offers[0].RequestID != "second" || offers[1].RequestID != "first" {
 		t.Fatalf("deferred work jumped ahead of an outstanding offer: %v", offers)
 	}
+}
+
+func TestMemberReleaseWake(t *testing.T) {
+	b, _ := newBroker(t)
+	b.memberAdmission = true
+	b.hosts = map[string]HostProcesses{testHost: nil}
+	b.OnFleetWake(func(FleetWake) {})
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	w := &waiter{req: Request{Host: testHost}, reason: WaitWarden}
+	b.waiting = []*waiter{w}
+	defer func() { b.waiting = nil }()
+	w.review.stop = func() bool { return true }
+	w.review.deferred = "timer"
+	b.memberRoomLocked("other")
+	if w.review.stop == nil {
+		t.Fatal("unrelated release woke waiter")
+	}
+	b.memberRoomLocked(testHost)
+	b.notifyMembersLocked()
+	if w.review.stop != nil || w.review.token == "" || w.review.approved != 0 {
+		t.Fatal("release must ask Warden again")
+	}
+	b.memberRoomLocked(testHost)
+	if !w.review.changed {
+		t.Fatal("release during a ruling was lost")
+	}
+}
+
+func TestAfterRelease(t *testing.T) {
+	b, _ := newBroker(t)
+	b.host = "controller"
+	b.hosts = map[string]HostProcesses{testHost: nil}
+	b.memberAdmission = true
+	b.OnFleetWake(func(FleetWake) {})
+	var timers retryTimers
+	b.afterFunc = timers.arm
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	p := awakePool(t, "p", 2, "one", "two")
+	firstCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	first := start(firstCtx, b, fromHost("a", p, testHost))
+	first.next(t)
+	d := MemberDecision{Choice: "local_fast", Place: 1, Reason: "tiny", Token: b.MemberOffers()[0].Token}
+	if err := b.DecideMembers(ctx, []MemberDecision{d}); err != nil {
+		t.Fatal(err)
+	}
+	held := first.next(t).Grant
+	if held == nil {
+		t.Fatal("no first grant")
+	}
+	second := start(ctx, b, fromHost("b", p, testHost))
+	second.next(t)
+	offers := b.MemberOffers()
+	if len(offers) != 1 || offers[0].Places[0].AfterGrant != held.ID {
+		t.Fatalf("missing condition %+v", offers)
+	}
+	d = MemberDecision{Choice: "after_release", Place: 1, Seconds: 60, Reason: "when free", Token: offers[0].Token}
+	if err := b.DecideMembers(ctx, []MemberDecision{d}); err != nil {
+		t.Fatal(err)
+	}
+	b.mu.Lock()
+	if len(b.waiting) != 1 {
+		b.mu.Unlock()
+		t.Fatal("ran early")
+	}
+	b.freeLocked(&Grant{ID: "unrelated", releasedHost: testHost})
+	if b.waiting[0].review.approved != 0 {
+		b.mu.Unlock()
+		t.Fatal("unrelated grant activated approval")
+	}
+	b.mu.Unlock()
+	stop()
+	first.finish(t)
+	if second.next(t).Grant == nil {
+		t.Fatal("condition did not grant")
+	}
+	cancel()
+	second.finish(t)
 }

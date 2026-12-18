@@ -47,7 +47,7 @@ func commandArgv(
 	if !commandIsPath(argv[0]) {
 		return nil, "", fmt.Errorf(
 			"%w: argv[0] %q must be a path, absolute or relative to the directory, or %s, never a bare name looked up "+
-				"on PATH; to run a bare name, declare the argv it starts with as [release.commands] env in %s",
+				"on PATH. Input rejected, nothing started. Use an authorized path and submit again. To run a bare name, declare the argv it starts with as [release.commands] env in %s",
 			ErrCommandRefused, argv[0], hostexec.Orrery, projectFileRel,
 		)
 	}

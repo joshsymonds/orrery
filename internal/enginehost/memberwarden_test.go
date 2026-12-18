@@ -125,3 +125,46 @@ func TestMemberDenialIsTerminal(t *testing.T) {
 		t.Fatalf("Warden denial classified as grant fault: %v", err)
 	}
 }
+
+func TestLocalRulings(t *testing.T) {
+	t.Parallel()
+	for _, choice := range []string{"local_fast", "local_required"} {
+		o := (&memberLab{}).MemberOffers()
+		body := []byte(
+			`{"status":"done","decisions":[{"rows":[1],"choice":"` + choice + `","place":1,"seconds":0,"reason":"local"}]}`,
+		)
+		if err := validateReturn(memberSchema, body); err != nil {
+			t.Error(err)
+		}
+		if _, err := readMembers(o, body); err != nil {
+			t.Error(err)
+		}
+		for _, p := range []grants.MemberPlace{{Machine: "other"}, {Machine: "worker", Runner: "restricted"}} {
+			o[0].Places[0] = p
+			if _, err := readMembers(o, body); err == nil {
+				t.Errorf("%s allowed %+v", choice, p)
+			}
+		}
+	}
+}
+
+func TestMemberDuringCapacityReview(t *testing.T) {
+	f := newFleetWardenTest(t, "")
+	lab := &memberLab{f.broker, make(chan []grants.MemberDecision, 1)}
+	f.warden.cfg.Broker = lab
+	f.wake(grants.FleetWakeNoRoom)
+	capacity := <-f.steps.starts
+	defer f.steps.end(capacity, wardenDoneRow(`{"status":"done"}`))
+	f.wake(grants.FleetWakeMember)
+	select {
+	case id := <-f.steps.starts:
+		f.steps.end(
+			id,
+			wardenDoneRow(
+				`{"status":"done","decisions":[{"rows":[1],"choice":"local_fast","place":1,"seconds":0,"reason":"tiny"}]}`,
+			),
+		)
+	case <-time.After(time.Second):
+		t.Fatal("capacity review blocked admission")
+	}
+}

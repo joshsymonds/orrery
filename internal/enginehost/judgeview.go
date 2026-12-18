@@ -297,10 +297,71 @@ func judgeAge(at, since time.Time) string {
 
 type addFact func(kind, text string)
 
+func fullPSI(p *fleetv1.FleetPressure) string {
+	if p == nil {
+		return judgeUnknown
+	}
+	return measured(p.FullAvg10)
+}
+
+func showMachine(name string, cut *grants.SignalSnapshot, add addFact) {
+	sample := cut.Samples[name]
+	add("Machine", name+" "+sampleText(sample))
+	if sample == nil {
+		return
+	}
+	age := judgeUnknown
+	if sample.Observed.IsValid() && !cut.At.IsZero() {
+		age = cut.At.Sub(sample.Observed.AsTime()).Round(time.Second).String()
+	}
+	add(
+		"Pressure",
+		fmt.Sprintf(
+			"%s age=%s interval_us=%s full10 memory=%s io=%s node cgroup IO some10=%s (not all jobs)",
+			name,
+			age,
+			measured(sample.IntervalUsec),
+			fullPSI(sample.Memory),
+			fullPSI(sample.Io),
+			psi(sample.NodeIo),
+		),
+	)
+	for _, d := range sample.Disks {
+		if d != nil {
+			add(
+				"Disk",
+				fmt.Sprintf(
+					"%s %s busy%%=%s B/s=%s meanRWms=%s inFlight=%d",
+					name,
+					JudgeText(d.Device, judgeNameBytes),
+					measured(d.BusyPercent),
+					measured(d.BytesPerSecond),
+					measured(d.MeanMillis),
+					d.InFlight,
+				),
+			)
+		}
+	}
+	for _, d := range sample.Devices {
+		if d != nil {
+			add(
+				"GPU",
+				fmt.Sprintf(
+					"%s %s utilization=%s VRAM=%s",
+					name,
+					JudgeText(d.DeviceId, judgeNameBytes),
+					measured(d.Utilization),
+					measured(d.VramBytes),
+				),
+			)
+		}
+	}
+}
 func pressureFacts(cut *grants.SignalSnapshot, host string, add addFact, members []grants.MemberOffer) {
+	show := func(name string) { showMachine(name, cut, add) }
 	switch {
 	case host != "":
-		add("Machine", host+" "+sampleText(cut.Samples[host]))
+		show(host)
 	case len(members) != 0:
 		// Member decisions can place work only on the offered routes. An
 		// unknown sample there matters more than spare capacity elsewhere.
@@ -309,13 +370,13 @@ func pressureFacts(cut *grants.SignalSnapshot, host string, add addFact, members
 			for _, place := range offer.Places {
 				if !shown[place.Machine] {
 					shown[place.Machine] = true
-					add("Machine", place.Machine+" "+sampleText(cut.Samples[place.Machine]))
+					show(place.Machine)
 				}
 			}
 		}
 	default:
 		for _, m := range cut.Machines[:min(judgeActiveRows, len(cut.Machines))] {
-			add("Machine", m.Name+" "+sampleText(cut.Samples[m.Name]))
+			show(m.Name)
 		}
 	}
 }

@@ -96,7 +96,7 @@ func startCommand(client enginev1connect.CommandsClient) ToolHandler {
 		return textResult(
 			map[string]string{
 				"id":        resp.Msg.GetId(),
-				commandNext: "Continue independent work until command_end or block with command_wait. Read command_result for output. Do not resubmit.",
+				commandNext: "Continue independent work until command_end or block with command_wait. Read command_result for output. Do not duplicate an active request. Reconcile uncertain execution first.",
 			},
 		)
 	}

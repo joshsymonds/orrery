@@ -100,3 +100,19 @@ func TestMemberWardenIndexBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestMemberOversizeOffer(t *testing.T) {
+	t.Parallel()
+	offers := memberBurst(2)
+	offers[0].Places[0].Machine = strings.Repeat("a", judgeBodyBytes)
+	rows, n, err := memberIndex(offers)
+	if err != nil || n != 2 || !strings.Contains(rows, "wait or deny") || !strings.Contains(rows, offers[1].RequestID) {
+		t.Fatalf("page %d: %v", n, err)
+	}
+	if _, err := readMembers(
+		offers,
+		[]byte(`{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":1,"seconds":0,"reason":"room"}]}`),
+	); err == nil {
+		t.Fatal("approved hidden route")
+	}
+}

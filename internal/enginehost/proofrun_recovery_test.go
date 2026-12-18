@@ -460,6 +460,13 @@ func TestProofRunCleanupAfterEmit(t *testing.T) {
 // leaves the receiver attached, and a later detach retries the cleanup and then commits.
 func TestProofRunDetachCleanup(t *testing.T) {
 	p := newProofReplay()
+	sweeps := 0
+	p.host.sweepRetired = func(context.Context) error { sweeps++; return nil }
+	defer func() {
+		if sweeps != 1 {
+			t.Errorf("retirement sweeps=%d", sweeps)
+		}
+	}()
 	p.work.Completed = nil
 	if err := p.host.Detach(t.Context(), p.auth, p.work.Fence, p.work.Owners[1].Receiver); err != nil {
 		t.Fatal(err)

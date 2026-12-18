@@ -187,14 +187,15 @@ type Request struct {
 // in the queue and GrantedAt is the time of the grant, so a caller can tell how long the request waited. Placed is the
 // candidate the grant runs on, zero when the request has no routes.
 type Grant struct {
-	Fleet      *Reservation `json:"-"`
-	Provenance *fleetv1.FleetProvenance
-	ID         string
-	Members    []Member
-	Expected   Expectation
-	QueuedAt   time.Time
-	GrantedAt  time.Time
-	Placed     Candidate
+	releasedHost string
+	Fleet        *Reservation `json:"-"`
+	Provenance   *fleetv1.FleetProvenance
+	ID           string
+	Members      []Member
+	Expected     Expectation
+	QueuedAt     time.Time
+	GrantedAt    time.Time
+	Placed       Candidate
 }
 
 // Event is one message of an Acquire. Position is the request's place in the queue, counted from 1, and it is sent
@@ -2158,6 +2159,9 @@ func (b *Broker) finishSample(
 		sample.gateSliceCPUPercent = gateSliceCPUPercent(prev, sample)
 	}
 	if admission {
+		if sampled && !prev.read && sample.read {
+			b.memberRoomLocked(host)
+		}
 		delete(b.telemetry, host)
 		b.samples[host] = sample
 		b.settleLocked(ctx)
@@ -2447,6 +2451,7 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 		Placed:     assignment.Placed,
 	}
 	queued.placed = assignment.Placed
+	queued.grant.releasedHost = b.countedOnLocked(queued, b.liveLocked())
 	queued.grantedAt = granted
 	queued.clientStart = clientStart
 	queued.watch = watchedRun{}
@@ -2579,6 +2584,7 @@ func (b *Broker) releaseLocked(ctx context.Context, grant *Grant) error {
 
 // freeLocked frees the members of grant, whose row the store no longer holds.
 func (b *Broker) freeLocked(grant *Grant) {
+	b.memberReleasedLocked(grant)
 	for _, m := range grant.Members {
 		member := b.pools[m.poolOf()].members[m.Name]
 		member.grant = ""

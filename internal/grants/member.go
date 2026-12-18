@@ -24,12 +24,16 @@ const WaitWarden WaitReason = "awaiting Warden"
 
 // MemberPlace deliberately omits the launch address and private permit.
 type MemberPlace struct {
-	Machine string `json:"machine"`
-	Runner  string `json:"runner,omitempty"`
+	AfterGrant string `json:"afterGrant,omitempty"`
+	Machine    string `json:"machine"`
+	Runner     string `json:"runner,omitempty"`
 }
 
 // MemberOffer describes one live request and its authorized destinations.
 type MemberOffer struct {
+	Deferrals   int        `json:"-"`
+	LastWait    string     `json:"-"`
+	Due         time.Time  `json:"-"`
 	Subscribers int64      `json:"subscribers,omitempty"`
 	DemandSince *time.Time `json:"oldestSubscriber,omitempty"`
 	RequestID   string     `json:"requestId"`
@@ -61,13 +65,21 @@ type MemberDecision struct {
 // One offer belongs to one attached stream. It cannot survive requeue,
 // cancellation, a change of routes or size, or a daemon restart.
 type memberReview struct {
-	order    uint64
-	token    string
-	places   []Candidate
-	expected Expectation
-	approved int
-	stop     func() bool
-	deferred string
+	conditions  map[int]*Grant
+	after       *Grant
+	conditional int
+	changed     bool
+	deferrals   int
+	lastWait    string
+	due         time.Time
+	pack        bool
+	order       uint64
+	token       string
+	places      []Candidate
+	expected    Expectation
+	approved    int
+	stop        func() bool
+	deferred    string
 }
 
 func (r *memberReview) clear() {
@@ -92,7 +104,7 @@ func (b *Broker) memberViewLocked(w *Waiting, e *waiter) {
 		// A deferral grants no authority. Keep its wake and install the
 		// current facts for the next offer. An approval or outstanding
 		// token, in contrast, is bound to the exact facts offered.
-		if r.stop == nil {
+		if r.stop == nil || r.after != nil {
 			if r.token != "" || r.approved != 0 {
 				b.logger.Info("Warden member review invalidated", "request", cmp.Or(e.req.SignalID, e.id),
 					"approved", r.approved != 0, "estimate_changed", r.expected != w.Expected,
@@ -104,6 +116,7 @@ func (b *Broker) memberViewLocked(w *Waiting, e *waiter) {
 		r.places = slices.Clone(w.Candidates)
 	}
 	w.needsReview = r.approved == 0
+	w.Admitted = w.Admitted || r.pack
 	if !w.needsReview && len(w.Candidates) > 0 {
 		w.Candidates = w.Candidates[r.approved-1 : r.approved]
 	}
@@ -124,7 +137,9 @@ func (b *Broker) notifyMembersLocked() {
 		}
 		b.memberOfferSeq++
 		r.order = b.memberOfferSeq
+		r.changed = false
 		r.token = rand.Text()
+		b.bindConditionsLocked(e)
 		if len(facts.reasons) == 0 {
 			facts.add(FleetWakeMember, "Member work needs a ruling")
 		}
@@ -132,8 +147,7 @@ func (b *Broker) notifyMembersLocked() {
 	b.wakeFleetLocked(facts)
 }
 
-// MemberOffers snapshots decisions in offer order. A deferred request
-// returning to Warden goes behind unreviewed offers. Resource ordering and
+// MemberOffers snapshots due reconsiderations first, then unseen offers. Resource ordering and
 // the original queue time shown to the judge stay unchanged.
 func (b *Broker) MemberOffers() []MemberOffer {
 	b.mu.Lock()
@@ -144,7 +158,7 @@ func (b *Broker) MemberOffers() []MemberOffer {
 			pending = append(pending, e)
 		}
 	}
-	slices.SortStableFunc(pending, func(a, c *waiter) int { return cmp.Compare(a.review.order, c.review.order) })
+	slices.SortStableFunc(pending, memberOrder)
 	if len(pending) == 0 {
 		return nil
 	}
@@ -152,6 +166,7 @@ func (b *Broker) MemberOffers() []MemberOffer {
 	for _, e := range pending {
 		origin := b.hostOr(e.req.Host)
 		offer := MemberOffer{
+			Deferrals: e.review.deferrals, LastWait: e.review.lastWait, Due: e.review.due,
 			RequestID: cmp.Or(e.req.SignalID, e.id),
 			Workload:  e.req.Provenance.GetWorkload(),
 			Token:     e.review.token,
@@ -173,6 +188,9 @@ func (b *Broker) MemberOffers() []MemberOffer {
 		}
 		if len(offer.Places) == 0 {
 			offer.Places = []MemberPlace{{Machine: origin}}
+		}
+		for place, g := range e.review.conditions {
+			offer.Places[place-1].AfterGrant = g.ID
 		}
 		offers = append(offers, offer)
 	}
@@ -199,14 +217,49 @@ func (d MemberDecision) Valid(n int) bool {
 		return false
 	}
 	switch d.Choice {
-	case "approve":
+	case "approve", memberFast, memberRequired, memberPack:
 		return d.Place > 0 && d.Place <= n && d.Seconds == 0
+	case memberAfter:
+		return d.Place > 0 && d.Place <= n && d.Seconds > 0 && int64(d.Seconds) <= int64((1<<63-1)/time.Second)
 	case "deny":
 		return d.Place == 0 && d.Seconds == 0
 	case "wait":
 		return d.Place == 0 && d.Seconds > 0 && int64(d.Seconds) <= int64((1<<63-1)/time.Second)
 	}
 	return false
+}
+
+// Allows checks origin-only rulings against the exact place offered.
+func (d MemberDecision) Allows(origin string, places []MemberPlace) bool {
+	if !d.Valid(len(places)) {
+		return false
+	}
+	if d.Choice == memberAfter {
+		return places[d.Place-1].AfterGrant != ""
+	}
+	if d.Choice != memberFast && d.Choice != memberRequired {
+		return true
+	}
+	return origin != "" && places[d.Place-1].Machine == origin && places[d.Place-1].Runner == ""
+}
+
+func (b *Broker) acceptsMember(e *waiter, d MemberDecision) bool {
+	if d.Choice == memberAfter && e.review.conditions[d.Place] == nil {
+		return false
+	}
+	if !d.Valid(max(1, len(e.review.places))) {
+		return false
+	}
+	if d.Choice != memberFast && d.Choice != memberRequired {
+		return true
+	}
+	if e.req.RemoteOnly {
+		return false
+	}
+	if len(e.review.places) == 0 {
+		return len(e.req.Routes) == 0
+	}
+	return e.review.places[d.Place-1] == (Candidate{Machine: b.hostOr(e.req.Host)})
 }
 
 // DecideMembers applies current decisions together, then rechecks placements under lock.
@@ -229,7 +282,7 @@ func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) 
 	var stale bool
 	for _, d := range decisions {
 		e := byToken[d.Token]
-		if e == nil || !d.Valid(max(1, len(e.review.places))) {
+		if e == nil || !b.acceptsMember(e, d) {
 			stale = true
 			continue
 		}
@@ -240,13 +293,13 @@ func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) 
 		r := &e.review
 		r.token = ""
 		switch d.Choice {
-		case "approve":
+		case "approve", memberFast, memberRequired, memberPack:
 			r.approved = d.Place
+			r.pack = d.Choice == memberFast || d.Choice == memberPack
 		case "deny":
 			b.failLocked(ctx, e, fmt.Errorf("%w: %w: %s", ErrRefused, ErrMemberDenied, d.Reason))
-		case "wait":
-			r.deferred = d.Token
-			r.stop = b.afterFunc(time.Duration(d.Seconds)*time.Second, func() { b.revisit(e, d.Token) })
+		case "wait", memberAfter:
+			b.deferMember(e, d)
 		}
 	}
 	b.settleLocked(ctx)
@@ -260,6 +313,7 @@ func (b *Broker) revisit(e *waiter, token string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !b.closed && e.review.stop != nil && e.review.deferred == token {
+		e.review.after = nil
 		e.review.stop = nil
 		e.review.deferred = ""
 		b.logger.Info("Warden member deferral elapsed", "request", cmp.Or(e.req.SignalID, e.id), "offer", token)
@@ -269,3 +323,108 @@ func (b *Broker) revisit(e *waiter, token string) {
 
 // ErrMemberDenied distinguishes an explicit Warden decision from a lost grant.
 var ErrMemberDenied = errors.New("request denied by Warden")
+
+// For a plain wait, a release racing the ruling requests another look, never a grant.
+func (b *Broker) memberRoomLocked(host string) {
+	if !b.memberAdmission || host == "" {
+		return
+	}
+	for _, e := range b.waiting {
+		r := &e.review
+		if r.after != nil || e.unattached || (r.stop == nil && r.token == "") {
+			continue
+		}
+		matches := len(r.places) == 0 && b.hostOr(e.req.Host) == host
+		if !matches && !slices.ContainsFunc(r.places, func(p Candidate) bool { return p.Machine == host }) {
+			continue
+		}
+		r.changed = true
+		if r.stop != nil {
+			r.stop()
+			r.stop = nil
+			r.deferred = ""
+			r.due = b.now()
+		}
+	}
+}
+
+func (b *Broker) bindConditionsLocked(e *waiter) {
+	r := &e.review
+	r.conditions = make(map[int]*Grant)
+	live := b.liveLocked()
+	for _, active := range b.attached {
+		g := active.grant
+		if g == nil || active.restored || g.ID == "" {
+			continue
+		}
+		host := b.countedOnLocked(active, live)
+		for i := range max(1, len(r.places)) {
+			name := b.hostOr(e.req.Host)
+			if len(r.places) > 0 {
+				name = r.places[i].Machine
+			}
+			if old := r.conditions[i+1]; name == host && (old == nil || g.ID < old.ID) {
+				r.conditions[i+1] = g
+			}
+		}
+	}
+}
+
+// Only the end of the same in-memory grant can satisfy the condition.
+// Plan still checks capacity, normal fit and the unchanged placement.
+func (b *Broker) memberReleasedLocked(g *Grant) {
+	b.memberRoomLocked(g.releasedHost)
+	for _, e := range b.waiting {
+		r := &e.review
+		if r.after != g || e.unattached {
+			continue
+		}
+		r.stop()
+		r.stop = nil
+		r.deferred = ""
+		r.after = nil
+		if b.now().Before(r.due) {
+			r.approved = r.conditional
+		}
+	}
+}
+
+const memberRequired = "local_required"
+const memberPack = "pack"
+const memberFast = "local_fast"
+const memberAfter = "after_release"
+
+func memberOrder(a, c *waiter) int {
+	x, y := a.review.due, c.review.due
+	if !x.IsZero() && !y.IsZero() && !x.Equal(y) {
+		return x.Compare(y)
+	}
+	if x.IsZero() != y.IsZero() {
+		if x.IsZero() {
+			return 1
+		}
+		return -1
+	}
+	return cmp.Compare(a.review.order, c.review.order)
+}
+
+func (b *Broker) deferMember(e *waiter, d MemberDecision) {
+	r := &e.review
+	r.deferrals++
+	r.lastWait = d.Reason
+	r.due = b.now().Add(time.Duration(d.Seconds) * time.Second)
+	if r.changed {
+		r.due = b.now()
+		return
+	}
+	if d.Choice == memberAfter {
+		g := r.conditions[d.Place]
+		if held := b.attached[g.ID]; held == nil || held.grant != g {
+			return
+		}
+		r.after = g
+		r.conditional = d.Place
+	}
+	r.deferred = d.Token
+	r.stop = b.afterFunc(time.Duration(d.Seconds)*time.Second, func() { b.revisit(e, d.Token) })
+}

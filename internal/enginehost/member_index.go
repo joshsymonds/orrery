@@ -23,6 +23,14 @@ func memberIndex(offers []grants.MemberOffer) (string, int, error) {
 			JudgeText(o.RequestID, judgeIDBytes),
 			o.Since.UTC().Format(time.RFC3339),
 		)
+		if o.Deferrals > 0 {
+			row += fmt.Sprintf(
+				" deferred=%d due=%s last=%q",
+				o.Deferrals,
+				o.Due.UTC().Format(time.RFC3339),
+				JudgeText(o.LastWait, judgeLabelBytes),
+			)
+		}
 		if o.Subscribers > 0 {
 			row += fmt.Sprintf(" subscribers=%d oldest=%v", o.Subscribers, o.DemandSince)
 		}
@@ -36,10 +44,17 @@ func memberIndex(offers []grants.MemberOffer) (string, int, error) {
 			profiles[profile] = i + 1
 			row += " " + profile + "\n"
 		}
+		if len(row) > limit {
+			delete(profiles, profile)
+			// Never accept an approval for a destination hidden from this judge.
+			offers[i].Places = nil
+			row = fmt.Sprintf(
+				"row %d request=%q details too large, wait or deny only\n",
+				i+1,
+				JudgeText(o.RequestID, judgeIDBytes),
+			)
+		}
 		if out.Len()+len(row) > limit {
-			if i == 0 {
-				return "", 0, fmt.Errorf("member offer needs %d bytes, available %d", len(row), limit)
-			}
 			return out.String(), i, nil
 		}
 		out.WriteString(row)

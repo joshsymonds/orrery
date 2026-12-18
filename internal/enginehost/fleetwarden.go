@@ -130,7 +130,9 @@ type FleetWardenConfig struct {
 // the next step. A launch runs on its class's launcher under a holder, so its end is judged when the holder ends, and
 // Resume takes up the launches a previous orreryd left running.
 type FleetWarden struct {
-	cfg FleetWardenConfig
+	memberPending bool
+	memberCancel  context.CancelFunc
+	cfg           FleetWardenConfig
 
 	mu      sync.Mutex
 	closed  bool
@@ -200,7 +202,13 @@ func (f *FleetWarden) Wake(ctx context.Context, wake grants.FleetWake) {
 // driveLocked starts the drive of the fleet when none runs. The caller holds f.mu. The drive runs on a context that the
 // caller's cancellation does not end, which Close does.
 func (f *FleetWarden) driveLocked(ctx context.Context) {
-	if f.running || f.managed.restoring {
+	if f.managed.restoring {
+		return
+	}
+	if f.cfg.Rulings == nil {
+		f.splitMembersLocked(ctx)
+	}
+	if f.running || (len(f.pending) == 0 && f.resume == nil && f.managed.due == "" && f.managed.failed == nil) {
 		return
 	}
 	f.running = true
@@ -282,9 +290,6 @@ func mergeFleetWakes(wakes []grants.FleetWake, now time.Time) grants.FleetWake {
 
 // runWake keeps the observed capacity binding local to the step that saw it.
 func (f *FleetWarden) runWake(ctx context.Context, work fleetWork) {
-	if f.memberWake(ctx, work) {
-		return
-	}
 	var step string
 	var decision *capacityStep
 	var err error
@@ -877,6 +882,9 @@ func (f *FleetWarden) Close() {
 	if !f.closed {
 		f.closed = true
 		close(f.done)
+		if f.memberCancel != nil {
+			f.memberCancel()
+		}
 		if f.cancel != nil {
 			f.cancel()
 		}
