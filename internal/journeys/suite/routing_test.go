@@ -984,7 +984,7 @@ func TestRouteVerdictRejectsDepartures(t *testing.T) {
 		{"mcp tool failed", native, "tools", turns(func(x *routeTurn) { x.Calls[0].Failed = true })},
 		{"mcp tool never ran", native, "tools", dropEvents(filepath.Base(routeTool))},
 		{"mcp run failed", native, "tools", editRuns(func(e *journeys.Event) { e.Outcome = "failed" })},
-		{"mcp run elsewhere", native, "tools", editRuns(func(e *journeys.Event) { e.Attempt = "director-1" })},		{"shell refused", unrestricted, "tools", policy(func(p *peer.Policy) { p.ShellTool = false })},
+		{"mcp run elsewhere", native, "tools", editRuns(func(e *journeys.Event) { e.Attempt = "director-1" })}, {"shell refused", unrestricted, "tools", policy(func(p *peer.Policy) { p.ShellTool = false })},
 		{"nothing sent back", malformed, "sent-back", turns(func(x *routeTurn) { x.Return = routeDone(t) })},
 		{"relaunched to correct", malformed, "launch", turns(func(x *routeTurn) {
 			if x.Calls == nil { // the corrected turn
@@ -1108,7 +1108,8 @@ func editRuns(f func(*journeys.Event)) routeEdit {
 		t.Helper()
 		out := slices.Clone(events)
 		for i, e := range out {
-			if e.Source == "peer" && e.Kind == journeys.Command && e.Phase == "end" && e.Name == filepath.Base(routeTool) {
+			if e.Source == "peer" && e.Kind == journeys.Command && e.Phase == "end" &&
+				e.Name == filepath.Base(routeTool) {
 				f(&out[i])
 			}
 		}

@@ -169,7 +169,12 @@ func TestCodexPeerStepTurn(t *testing.T) {
 	// One call is named as Claude names an MCP tool and one as Codex does; both reach the driver as Codex's.
 	calls := []ToolCall{
 		{Name: "mcp__orrery__step_list", Input: json.RawMessage(`{"scope":"mine"}`), Output: "fixture steps"},
-		{Name: "orrery.step_get", Input: json.RawMessage(`{"id":"fixture-step"}`), Output: "fixture denial", Failed: true},
+		{
+			Name:   "orrery.step_get",
+			Input:  json.RawMessage(`{"id":"fixture-step"}`),
+			Output: "fixture denial",
+			Failed: true,
+		},
 	}
 	names := []string{"orrery.step_list", "orrery.step_get"}
 	rec := &recorder{reply: Reply{Structured: json.RawMessage(`{"verdict":"pass"}`), Calls: calls}}
