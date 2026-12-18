@@ -237,6 +237,36 @@ func (s *ProofRunStore) RecoverableRun(
 	return works[0], nil
 }
 
+type recoveryCandidate struct {
+	fence proof.Fence
+	data  []byte
+}
+
+// Load and close the cursor before issuing nested queries on this connection.
+func recoveryCandidates(
+	ctx context.Context,
+	db sqlcgen.DBTX,
+	query string,
+	args []any,
+) (pending []recoveryCandidate, readErr error) {
+	rows, err := db.QueryContext(ctx, query+" ORDER BY work_id", args...)
+	if err != nil {
+		return nil, fmt.Errorf("list proof work: %w", err)
+	}
+	defer func() { readErr = errors.Join(readErr, rows.Close()) }()
+	for rows.Next() {
+		var c recoveryCandidate
+		if scanErr := rows.Scan(&c.fence.WorkID, &c.fence.Generation, &c.data); scanErr != nil {
+			return nil, fmt.Errorf("read proof work: %w", scanErr)
+		}
+		pending = append(pending, c)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("proof candidates: %w", err)
+	}
+	return pending, nil
+}
+
 func (s *ProofRunStore) recoverable(
 	ctx context.Context,
 	auth proof.RunAuthority,
@@ -249,27 +279,10 @@ func (s *ProofRunStore) recoverable(
 		args = append(args, target.WorkID, target.Generation)
 	}
 	var out []proof.RunWork
-	err := readEngineDBTx(ctx, s.Ledger.recoveryRead, func(db sqlcgen.DBTX) (readErr error) {
-		rows, err := db.QueryContext(ctx, query+" ORDER BY work_id", args...)
+	err := readEngineDBTx(ctx, s.Ledger.recoveryRead, func(db sqlcgen.DBTX) error {
+		pending, err := recoveryCandidates(ctx, db, query, args)
 		if err != nil {
-			return fmt.Errorf("list proof work: %w", err)
-		}
-		defer func() { readErr = errors.Join(readErr, rows.Close()) }()
-		// PostgreSQL cannot issue nested queries with an active rows cursor.
-		type candidate struct {
-			fence proof.Fence
-			data  []byte
-		}
-		var pending []candidate
-		for rows.Next() {
-			var c candidate
-			if err := rows.Scan(&c.fence.WorkID, &c.fence.Generation, &c.data); err != nil {
-				return fmt.Errorf("read proof work: %w", err)
-			}
-			pending = append(pending, c)
-		}
-		if err := rows.Err(); err != nil {
-			return fmt.Errorf("proof candidates: %w", err)
+			return err
 		}
 		bound, release := s.Ledger.bindProofTx(ctx, db)
 		defer release()
@@ -285,7 +298,7 @@ func (s *ProofRunStore) recoverable(
 				out = append(out, work)
 			}
 		}
-		return rows.Err()
+		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("recover proof runs: %w", err)
@@ -635,7 +648,7 @@ const activeActivationQuery = `SELECT EXISTS(SELECT 1 FROM proof_activations WHE
 // stage is tested with IS NOT NULL on the raw value, so an explicit empty stage is read too. The freshness is compared
 // with IS, so a group with no freshness is read and fails its scan, as it always has.
 const stageGroupRowsQuery = `SELECT DISTINCT r.isolation,(r.reservation::json #>> '{stage}'),
- (r.reservation::json #>> '{freshness}'),(r.reservation::json #>> '{fresh}')::boolean,(r.reservation::json #>> '{private}')<>''
+ (r.reservation::json #>> '{freshness}'),(r.reservation::jsonb -> 'fresh')::boolean,(r.reservation::json #>> '{private}')<>''
  FROM proof_runs r JOIN proof_records source ON source.id=r.source_id JOIN proof_writes w ON w.seq=source.write_seq
  WHERE r.isolation=$1 AND COALESCE((r.reservation::json #>> '{stage}'),'')=$2 AND (r.reservation::json #>> '{freshness}') IS NOT DISTINCT FROM $3
  AND w.change_id=$4 AND (r.reservation::json #>> '{stage}') IS NOT NULL
@@ -827,7 +840,7 @@ const activationOwnerQuery = `SELECT a.identity_json,a.change_id,a.retired_reaso
 // reached, and only for the change of the activation. The sweep's conditions remain: a stage's run is counted only
 // while a receiver is attached and not detached, whatever its state, so completed delivery still recovers.
 const stageRunsSQL = `SELECT DISTINCT r.isolation,(r.reservation::json #>> '{stage}'),(r.reservation::json #>> '{freshness}'),
- (r.reservation::json #>> '{fresh}')::boolean,(r.reservation::json #>> '{private}')<>''
+ (r.reservation::jsonb -> 'fresh')::boolean,(r.reservation::json #>> '{private}')<>''
  FROM proof_runs r JOIN proof_records source ON source.id=r.source_id JOIN proof_writes w ON w.seq=source.write_seq
  WHERE ($1::text='' OR r.isolation=$1) AND COALESCE((r.reservation::json #>> '{stage}'),'') = ANY($2::text[])
  AND w.change_id=$3 AND EXISTS(SELECT 1 FROM proof_run_consumers c WHERE c.work_id=r.work_id AND c.generation=r.generation AND c.detached=0)`

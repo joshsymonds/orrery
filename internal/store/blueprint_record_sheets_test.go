@@ -489,7 +489,9 @@ func wireframeBlueprintPins() []blueprintPins {
 func openBlueprintStore(t *testing.T) *Store {
 	t.Helper()
 	clock := &slowCallClock{now: time.Unix(1796256000, 0)}
-	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "orrery.db"), noSync(), withCallClock(clock.Now))
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	seedMigrated(t, path)
+	s, err := Open(t.Context(), path, noSync(), withCallClock(clock.Now))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

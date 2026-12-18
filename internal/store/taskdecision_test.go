@@ -29,9 +29,10 @@ func lastDecision(ctx context.Context, t *testing.T, s *store.Store) store.EpicD
 }
 
 // openRequestStore returns a build store whose task 1 is at openBuildOf, with open task 2 owning b.go.
-func openRequestStore(ctx context.Context, t *testing.T) *store.Store {
+func openRequestStore(t *testing.T) *store.Store {
 	t.Helper()
-	s, raw := openBuildStore(ctx, t)
+	ctx := t.Context()
+	s, raw := openBuildStore(t)
 	addRawTask(t, raw, 2, "open", "b.go")
 	if err := s.SetTaskBuild(ctx, buildEpic, 1, store.TaskBuild{}, openBuildOf()); err != nil {
 		t.Fatalf("SetTaskBuild: %v", err)
@@ -42,7 +43,7 @@ func openRequestStore(ctx context.Context, t *testing.T) *store.Store {
 func TestRerunTaskGrantsBehindAWaitedTaskAndRecordsTheDecision(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openRequestStore(ctx, t)
+	s := openRequestStore(t)
 	to := grantedBuild()
 	to.Held, to.After, to.Decisions = "waiting", "2", 1
 	err := s.RerunTask(
@@ -70,7 +71,7 @@ func TestRerunTaskGrantsBehindAWaitedTaskAndRecordsTheDecision(t *testing.T) {
 func TestRerunTaskOfAMovedBuildWritesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openRequestStore(ctx, t)
+	s := openRequestStore(t)
 	err := s.RerunTask(ctx, buildEpic, 1, grantedBuild(), openBuildOf(), store.TaskVersionInput{},
 		requestDecision(), writtenAt())
 	if !errors.Is(err, store.ErrTaskMoved) {
@@ -81,7 +82,7 @@ func TestRerunTaskOfAMovedBuildWritesNothing(t *testing.T) {
 func TestClimbTaskKeepsTheLongerFailureAndRecordsTheDecision(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openRequestStore(ctx, t)
+	s := openRequestStore(t)
 	failure := strings.Repeat("é", store.TaskDecisionMax)
 	from := openBuildOf()
 	cause := store.ClimbCause(failure, true)
@@ -120,7 +121,7 @@ func requestQuestion() store.EpicQuestionInput {
 func TestAskTaskOpensTheQuestionAndHoldsTheBuildOnIt(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openRequestStore(ctx, t)
+	s := openRequestStore(t)
 	to := openBuildOf()
 	to.Held, to.Decisions = "asked", 1
 	question := requestQuestion()
@@ -149,7 +150,7 @@ func TestAskTaskOpensTheQuestionAndHoldsTheBuildOnIt(t *testing.T) {
 func TestAskTaskRefusesABadQuestionAndWritesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openRequestStore(ctx, t)
+	s := openRequestStore(t)
 	question := requestQuestion()
 	question.Choices = question.Choices[:1]
 	err := s.AskTask(ctx, buildEpic, 1, openBuildOf(), grantedBuild(), question, "tell", requestDecision(),

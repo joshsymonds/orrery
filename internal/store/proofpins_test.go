@@ -76,11 +76,7 @@ func TestProofPinPersistence(t *testing.T) {
 	if err := start(); err != nil {
 		t.Fatal(err)
 	}
-	var file string
-	if err := st.read.QueryRowContext(ctx, "SELECT file FROM pragma_database_list WHERE name='main'").
-		Scan(&file); err != nil {
-		t.Fatal(err)
-	}
+	file := fixturePath(st)
 	restarted, err := Open(ctx, file, noSync())
 	if err != nil {
 		t.Fatal(err)

@@ -18,7 +18,7 @@ import (
 func TestProofSchemaUpgrade(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "proof.db")
-	seedMigrated(t, path)
+	sqliteSnapshot(t, path)
 	db := sql.OpenDB(newConnector(path + "?_synchronous=OFF&_foreign_keys=on"))
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() {
@@ -101,6 +101,12 @@ VALUES ('aa','one','T1','base','red','captured','ended','{"capture":["first"]}',
 			t.Fatalf("Up version = %d, %v; want %d", up, err, proof)
 		}
 		t.Logf("observed Down to predecessor %d, Up to proof %d (%d -> %d)", down, up, down, up)
+		if _, err = db.ExecContext(
+			ctx,
+			"ALTER TABLE evidence_runs ADD COLUMN source_ordinal INTEGER; UPDATE evidence_runs SET source_ordinal=rowid",
+		); err != nil {
+			t.Fatal(err)
+		}
 		queries := sqlcgen.New(db)
 		row, err := queries.GetEpicTask(ctx, sqlcgen.GetEpicTaskParams{Epic: "one", Seq: 1})
 		if err != nil {
@@ -149,15 +155,15 @@ func checkProofConstraints(t *testing.T, db *sql.DB) {
 	}
 	reject(q.InsertProofPin(ctx, pin), sqlite3.ErrConstraintTrigger)
 	write := sqlcgen.InsertProofWriteParams{ChangeID: "one", WriteID: "a", Digest: "digest"}
-	seq, err := q.InsertProofWrite(ctx, write)
+	seq, err := insertSnapshotWrite(t, db, write)
 	if err != nil || seq != 1 {
 		t.Fatalf("first append = %d, %v", seq, err)
 	}
 	write.WriteID = "b"
-	_, err = q.InsertProofWrite(ctx, write)
+	_, err = insertSnapshotWrite(t, db, write)
 	reject(err, sqlite3.ErrConstraintTrigger)
 	write.Previous = seq
-	if next, err := q.InsertProofWrite(ctx, write); err != nil || next != 2 {
+	if next, err := insertSnapshotWrite(t, db, write); err != nil || next != 2 {
 		t.Fatalf("successor = %d, %v", next, err)
 	}
 	record := sqlcgen.InsertProofRecordParams{ID: "x", Version: 1, Kind: "observation", RecordPb: []byte("payload")}
@@ -216,4 +222,15 @@ func checkProofConstraints(t *testing.T, db *sql.DB) {
 			reject(err, sqlite3.ErrConstraintTrigger)
 		}
 	}
+}
+
+// The SQLite proof trigger requires the caller to allocate the next sequence.
+func insertSnapshotWrite(t *testing.T, db *sql.DB, w sqlcgen.InsertProofWriteParams) (int64, error) {
+	t.Helper()
+	var seq int64
+	err := db.QueryRowContext(t.Context(), `INSERT INTO proof_writes (seq, change_id, write_id, digest, previous, delivery_snapshot)
+ VALUES ((SELECT COALESCE(MAX(seq), 0) + 1 FROM proof_writes), ?, ?, ?, ?, ?) RETURNING seq`,
+		w.ChangeID, w.WriteID, w.Digest, w.Previous, w.DeliverySnapshot).
+		Scan(&seq)
+	return seq, err
 }

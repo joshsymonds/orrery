@@ -448,6 +448,35 @@ func (w *Writer) flush(ctx context.Context) bool {
 		return false
 	}
 
+	batch, dropped, err := w.applyBatch(ctx, batch)
+	if err == nil && len(batch) > 0 {
+		w.metrics.SessionPersisted(ctx, w.now().Sub(batch[0].queued))
+	}
+	w.mu.Lock()
+	w.inFlight = false
+	for _, queued := range dropped {
+		w.settleLocked(queued)
+	}
+	var stored []store.EngineConsumed
+	if err != nil {
+		w.keepLocked(ctx, batch, err)
+	} else {
+		stored = w.storedLocked(ctx, batch)
+	}
+	if err == nil || len(dropped) > 0 {
+		close(w.changed)
+		w.changed = make(chan struct{})
+	}
+	report := w.report
+	w.mu.Unlock()
+	// The report runs once the flush has stored its ops, and outside mu, so a report that waits on the writer cannot block it.
+	if len(stored) > 0 && report != nil {
+		report(ctx, stored)
+	}
+	return err != nil
+}
+
+func (w *Writer) applyBatch(ctx context.Context, batch []entry) ([]entry, []entry, error) {
 	var dropped []entry
 	var err error
 	for len(batch) > 0 {
@@ -476,31 +505,7 @@ func (w *Writer) flush(ctx context.Context) bool {
 		err = nil
 	}
 
-	if err == nil && len(batch) > 0 {
-		w.metrics.SessionPersisted(ctx, w.now().Sub(batch[0].queued))
-	}
-	w.mu.Lock()
-	w.inFlight = false
-	for _, queued := range dropped {
-		w.settleLocked(queued)
-	}
-	var stored []store.EngineConsumed
-	if err != nil {
-		w.keepLocked(ctx, batch, err)
-	} else {
-		stored = w.storedLocked(ctx, batch)
-	}
-	if err == nil || len(dropped) > 0 {
-		close(w.changed)
-		w.changed = make(chan struct{})
-	}
-	report := w.report
-	w.mu.Unlock()
-	// The report runs once the flush has stored its ops, and outside mu, so a report that waits on the writer cannot block it.
-	if len(stored) > 0 && report != nil {
-		report(ctx, stored)
-	}
-	return err != nil
+	return batch, dropped, err
 }
 
 // keepLocked puts batch back at the front of the queue, to be sent again, after the store refused it with err. The caller holds mu.

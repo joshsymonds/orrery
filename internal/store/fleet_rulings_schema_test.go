@@ -18,6 +18,7 @@ import (
 func TestFleetRulings_Schema(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "rulings.db")
+	sqliteSnapshot(t, path)
 	s := openJournal(t, path)
 	// Migrate outside the store's write observer with foreign keys enforced.
 	db := sql.OpenDB(newConnector(path + "?_synchronous=OFF&_foreign_keys=on"))

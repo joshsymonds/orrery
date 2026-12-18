@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	sqlite3 "github.com/mattn/go-sqlite3"
 	"github.com/pressly/goose/v3"
 
@@ -18,7 +19,7 @@ import (
 func TestFleetR1_RecordSchema(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "fleet.db")
-	seedMigrated(t, path)
+	sqliteSnapshot(t, path)
 	// Keep fixture writes outside the Store's write observer.
 	db := sql.OpenDB(newConnector(path + "?_synchronous=OFF&_foreign_keys=on"))
 	db.SetMaxOpenConns(1)
@@ -131,6 +132,10 @@ func checkFleetRecordKeys(t *testing.T, queries *sqlcgen.Queries) {
 
 func rejectFleetDuplicate(t *testing.T, key string, err error) {
 	t.Helper()
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return
+	}
 	var constraint sqlite3.Error
 	if !errors.As(err, &constraint) ||
 		(constraint.ExtendedCode != sqlite3.ErrConstraintPrimaryKey && constraint.ExtendedCode != sqlite3.ErrConstraintUnique) {

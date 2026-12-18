@@ -150,6 +150,7 @@ func statementName(query string) string {
 // the writer's one caller, times its write. Its errors wrap database/sql's with their text unchanged, so errors.Is and
 // every message stay as they were.
 type pool struct {
+	writers  writerQueue
 	receipts postgres.Receipts
 	*sql.DB
 	slow *slowCalls

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"testing/synctest"
+	"time"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -41,8 +41,7 @@ func (p *waitingProject) read(ctx context.Context, f traceFixture, section strin
 	return f.store.ReadProofs(ctx, access, req)
 }
 
-// Hold every Git result until the inbox can dispatch. At quiescence a pending
-// read is blocked, regardless of machine speed. Cancellation drains failures.
+// Hold all Git results until the inbox dispatch and device reads finish.
 func TestProofProjectDispatch(t *testing.T) {
 	f, _ := traceStore(t)
 	f.append(t, f.submission("inventory", 0, f.definitions(t)...))
@@ -62,8 +61,8 @@ func TestProofProjectDispatch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
+	{
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
 		p := &waitingProject{started: make(chan struct{}, readConns), result: make(chan struct{})}
 		finished := make(chan struct{}, readConns)
@@ -80,32 +79,42 @@ func TestProofProjectDispatch(t *testing.T) {
 				}
 			}()
 		}
-		synctest.Wait()
-		if len(p.started) != readConns {
-			t.Fatalf("only %d project calls reached Git", len(p.started))
+		for range readConns {
+			select {
+			case <-p.started:
+			case <-finished:
+				t.Fatal("proof returned before reaching Git")
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
 		}
-		var dispatched, device bool
+		dispatched, device := make(chan bool, 1), make(chan bool, 1)
 		go func() {
 			items, err := s.UnsettledWork(ctx, "host")
 			if err == nil {
 				items, err = s.ClaimWork(ctx, "host", inboxIDs(items), epicCreated())
 			}
-			dispatched = err == nil && len(items) == readConns
+			dispatched <- err == nil && len(items) == readConns
 		}()
 		go func() {
 			_, err := s.Device(ctx, "device")
-			device = err == nil
+			device <- err == nil
 		}()
-		synctest.Wait()
-		if !dispatched || !device {
-			t.Fatalf("waiting for Git: dispatch=%t device=%t pool=%+v", dispatched, device, s.read.Stats())
+		if !<-dispatched || !<-device {
+			t.Fatalf("dispatch or device blocked waiting for Git, pool=%+v", s.read.Stats())
 		}
 		close(p.result)
-		synctest.Wait()
-		if len(finished) != readConns || len(p.started) != readConns {
-			t.Fatalf("finished %d proofs with %d project reads", len(finished), len(p.started))
+		for range readConns {
+			select {
+			case <-finished:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
 		}
-	})
+		if len(p.started) != 0 {
+			t.Fatal("unexpected additional project reads")
+		}
+	}
 }
 
 func TestProofProjectRevalidation(t *testing.T) {
@@ -123,16 +132,20 @@ func TestProofProjectRevalidation(t *testing.T) {
 			f, other := traceStore(t)
 			f.append(t, f.submission("inventory", 0, f.definitions(t)...))
 			snapshot := f.read(t, f.root()).Snapshot
-			synctest.Test(t, func(t *testing.T) {
-				ctx, cancel := context.WithCancel(t.Context())
+			{
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 				defer cancel()
 				p := &waitingProject{started: make(chan struct{}, 1), result: make(chan struct{})}
 				var page *v1.ProofsGetResponse
 				var err error
-				go func() { page, err = p.read(ctx, f, "comparisons") }()
-				synctest.Wait()
-				if len(p.started) != 1 {
+				done := make(chan struct{})
+				go func() { defer close(done); page, err = p.read(ctx, f, "comparisons") }()
+				select {
+				case <-p.started:
+				case <-done:
 					t.Fatalf("no project read: %v", err)
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
 				}
 				switch tc.name {
 				case "unrelated append":
@@ -149,7 +162,7 @@ func TestProofProjectRevalidation(t *testing.T) {
 				if tc.name != "cancel" {
 					close(p.result)
 				}
-				synctest.Wait()
+				<-done
 				if tc.want == nil {
 					if err != nil || page.GetSnapshot() != snapshot {
 						t.Fatalf("snapshot changed during Git: %v, %v", page, err)
@@ -157,7 +170,7 @@ func TestProofProjectRevalidation(t *testing.T) {
 				} else if page != nil || !errors.Is(err, tc.want) {
 					t.Fatalf("page returned=%t, got %v, want %v", page != nil, err, tc.want)
 				}
-			})
+			}
 		})
 	}
 }

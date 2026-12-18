@@ -119,7 +119,7 @@ func TestFeatureReadEpicReviewerStartsAtTheCandidate(t *testing.T) {
 	c := featureReadRepo(t)
 	s, path := openNodeStore(t)
 	featureReadEpic(t, s, c, featureReadReviewers(t))
-	execStoreFile(t, path, "UPDATE epics SET candidate = ? WHERE id = ?", c.candidate, runEpic)
+	execStoreFile(t, path, "UPDATE epics SET candidate = $1 WHERE id = $2", c.candidate, runEpic)
 
 	featureReadCheckStart(t, c, featureReadReviewerStart(t, s), c.candidate)
 }

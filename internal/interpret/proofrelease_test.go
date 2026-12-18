@@ -372,7 +372,14 @@ func proofMergeLaunch(t *testing.T, edited bool) {
 		check.Revision != head {
 		t.Fatalf("launch %s with lease %s: %v", check.Revision, lease, err)
 	}
-	execStoreFile(t, w.path, "UPDATE epic_node_runs SET revision=? WHERE epic=? AND path=?", w.tip, runEpic, check.Path)
+	execStoreFile(
+		t,
+		w.path,
+		"UPDATE epic_node_runs SET revision=$1 WHERE epic=$2 AND path=$3",
+		w.tip,
+		runEpic,
+		check.Path,
+	)
 	if _, err := w.runner.releaseLaunch(t.Context(), check); err == nil {
 		t.Fatal("launched after the node revision was substituted")
 	}

@@ -76,7 +76,7 @@ func engineTextRows(t *testing.T, dbPath, id string) int {
 	t.Helper()
 	db := openStoreForInspection(t, dbPath)
 	var n int
-	const query = "SELECT COUNT(*) FROM engine_text WHERE session_id = ?"
+	const query = "SELECT COUNT(*) FROM engine_text WHERE session_id = $1"
 	if err := db.QueryRowContext(t.Context(), query, id).Scan(&n); err != nil {
 		t.Fatalf("count engine text of %s: %v", id, err)
 	}
@@ -88,7 +88,7 @@ func sessionReason(t *testing.T, dbPath, id string) string {
 	t.Helper()
 	db := openStoreForInspection(t, dbPath)
 	var reason string
-	const query = "SELECT reason FROM sessions WHERE id = ?"
+	const query = "SELECT reason FROM sessions WHERE id = $1"
 	if err := db.QueryRowContext(t.Context(), query, id).Scan(&reason); err != nil {
 		t.Fatalf("read reason of %s: %v", id, err)
 	}

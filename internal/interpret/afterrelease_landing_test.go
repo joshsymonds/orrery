@@ -80,7 +80,7 @@ func TestAfterReleaseLandingNotMovedByLaterRelease(t *testing.T) {
 		t.Fatalf("landing after the first release = %v, want %v", landed, runClock())
 	}
 
-	execStoreFile(t, w.path, "UPDATE epics SET phase = ? WHERE id = ?", store.PhaseReleasing, runEpic)
+	execStoreFile(t, w.path, "UPDATE epics SET phase = $1 WHERE id = $2", store.PhaseReleasing, runEpic)
 	epic, err := w.s.Epic(t.Context(), runEpic)
 	if err != nil {
 		t.Fatalf("Epic %s: %v", runEpic, err)

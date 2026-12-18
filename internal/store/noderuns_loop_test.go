@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 )
 
 // loopEpic and loopOther are the epics the loop write tests write to. Both are created, so ParkLoop can park them.
@@ -151,7 +152,7 @@ func TestNextRoundChangesNothingOnEndedParkedOrNonLoopRuns(t *testing.T) {
 	); err != nil {
 		t.Fatalf("EndNodes: %v", err)
 	}
-	if _, err := raw.Exec(
+	if _, err := pgtest.ExecContext(t.Context(), raw,
 		`UPDATE epic_node_runs SET state = 'parked' WHERE epic = $1 AND path = 'held'`, loopEpic,
 	); err != nil {
 		t.Fatalf("park held loop: %v", err)

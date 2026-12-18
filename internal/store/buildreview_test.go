@@ -94,7 +94,7 @@ func reviewStoredState(t *testing.T, raw *sql.DB) map[string][][]any {
 func TestAddTaskReviewStoresReviewFindingsAndNextBuild(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 	if err := s.SetTaskBuild(ctx, buildEpic, 1, store.TaskBuild{}, reviewBuildOf()); err != nil {
 		t.Fatalf("SetTaskBuild: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestAddTaskReviewStoresReviewFindingsAndNextBuild(t *testing.T) {
 func TestAddTaskReviewStoresSettledFindings(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 	if err := s.SetTaskBuild(ctx, buildEpic, 1, store.TaskBuild{}, reviewBuildOf()); err != nil {
 		t.Fatalf("SetTaskBuild: %v", err)
 	}
@@ -155,7 +155,7 @@ func TestAddTaskReviewStoresSettledFindings(t *testing.T) {
 func TestAddTaskReviewOnAStaleBuildWritesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	before := reviewStoredState(t, raw)
 
 	// The stored build is zero, so a review build names a different one.
@@ -171,7 +171,7 @@ func TestAddTaskReviewOnAStaleBuildWritesNothing(t *testing.T) {
 func TestAddTaskReviewWithAVerdictOtherThanHoldsOrFailsWritesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	if err := s.SetTaskBuild(ctx, buildEpic, 1, store.TaskBuild{}, reviewBuildOf()); err != nil {
 		t.Fatalf("SetTaskBuild: %v", err)
 	}
@@ -195,7 +195,7 @@ func TestAddTaskReviewWithAVerdictOtherThanHoldsOrFailsWritesNothing(t *testing.
 func TestSetFindingResultStoresResultReasonAndNextBuild(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 	storeFailedReview(ctx, t, s)
 
 	result := store.TaskFindingResult{
@@ -226,7 +226,7 @@ func TestSetFindingResultStoresResultReasonAndNextBuild(t *testing.T) {
 func TestSetFindingResultOnAStaleBuildWritesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	storeFailedReview(ctx, t, s)
 	before := reviewStoredState(t, raw)
 
@@ -251,7 +251,7 @@ func TestSetFindingResultOnAStaleBuildWritesNothing(t *testing.T) {
 func TestSetFindingResultTwiceOnTheSameFindingReturnsErrTaskMoved(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	storeFailedReview(ctx, t, s)
 	first := store.TaskFindingResult{
 		Attempt:  1,
@@ -289,7 +289,7 @@ func TestSetFindingResultTwiceOnTheSameFindingReturnsErrTaskMoved(t *testing.T) 
 func TestSetFindingResultOfAFindingNotStoredWritesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	storeFailedReview(ctx, t, s)
 	before := reviewStoredState(t, raw)
 
@@ -314,7 +314,7 @@ func TestSetFindingResultOfAFindingNotStoredWritesNothing(t *testing.T) {
 func TestSetFindingResultWithoutAResultWritesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	storeFailedReview(ctx, t, s)
 	before := reviewStoredState(t, raw)
 

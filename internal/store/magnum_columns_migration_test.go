@@ -196,11 +196,11 @@ func TestMagnumMigrationsColumns(t *testing.T) {
 // stored as written, an unknown epic is ErrNoEpic, and its landing is set once, a second write being refused.
 func TestMagnumMigrationsBackfill(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
 
 	t.Run("the landing write refuses to move a set landing", func(t *testing.T) {
 		t.Parallel()
-		s := openMagnumEpic(ctx, t, "magnum-contract-first")
+		ctx := t.Context()
+		s := openMagnumEpic(t, "magnum-contract-first")
 		// An unshipped epic takes its first landing, which then stands.
 		first := magnumDay + 3600*20
 		if err := s.SetEpicLanding(ctx, "magnum-contract-first", timeUnix(first)); err != nil {
@@ -222,7 +222,8 @@ func TestMagnumMigrationsBackfill(t *testing.T) {
 
 	t.Run("number and colour writes store their values; an unknown epic is ErrNoEpic", func(t *testing.T) {
 		t.Parallel()
-		s := openMagnumEpic(ctx, t, "magnum-lone-gaps")
+		ctx := t.Context()
+		s := openMagnumEpic(t, "magnum-lone-gaps")
 		if err := s.SetEpicNumber(ctx, "magnum-lone-gaps", 7); err != nil {
 			t.Fatalf("SetEpicNumber: %v", err)
 		}
@@ -244,8 +245,9 @@ func TestMagnumMigrationsBackfill(t *testing.T) {
 
 // openMagnumEpic returns a store opened on a migrated copy, holding the one accepted epic id, made at magnumDay. The
 // store is closed when the test ends, and the epic is created through the store.
-func openMagnumEpic(ctx context.Context, t *testing.T, id string) *Store {
+func openMagnumEpic(t *testing.T, id string) *Store {
 	t.Helper()
+	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	seedMigrated(t, path)
 	s, err := Open(ctx, path, noSync())

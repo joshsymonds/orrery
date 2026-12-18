@@ -11,7 +11,7 @@ import (
 func TestTaskVersionSourcesWrittenArePlannerOrchestratorAndGrant(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 
 	task := buildTaskOf(ctx, t, s)
 	if task.Version != 1 || task.Source() != store.SourcePlanner {

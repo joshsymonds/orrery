@@ -22,8 +22,9 @@ const (
 const baseMovedText = "base moved from " + baseFrom + " to " + baseTo + ", origin's default branch"
 
 // openBaseStore opens a fresh store with buildEpic accepted at base from, with no task, and returns it.
-func openBaseStore(ctx context.Context, t *testing.T, from string) *store.Store {
+func openBaseStore(t *testing.T, from string) *store.Store {
 	t.Helper()
+	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	store.SeedMigrated(t, path)
 	s, err := store.Open(ctx, path, store.NoSync())
@@ -86,12 +87,13 @@ func baseStateOf(ctx context.Context, t *testing.T, s *store.Store) baseState {
 
 func TestMoveEpicBase(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+
 	at := time.Unix(1700000900, 0)
 
 	t.Run("moved", func(t *testing.T) {
 		t.Parallel()
-		s := openBaseStore(ctx, t, baseFrom)
+		ctx := t.Context()
+		s := openBaseStore(t, baseFrom)
 
 		moved, err := s.MoveEpicBase(ctx, buildEpic, baseFrom, baseTo, at)
 		if err != nil {
@@ -134,7 +136,8 @@ func TestMoveEpicBase(t *testing.T) {
 	for _, heldCase := range heldCases {
 		t.Run("held/"+heldCase.name, func(t *testing.T) {
 			t.Parallel()
-			s := openBaseStore(ctx, t, baseFrom)
+			ctx := t.Context()
+			s := openBaseStore(t, baseFrom)
 			heldCase.setup(ctx, t, s)
 			before := baseStateOf(ctx, t, s)
 
@@ -155,7 +158,7 @@ func TestMoveEpicBase(t *testing.T) {
 func TestTellEpic(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openBaseStore(ctx, t, baseFrom)
+	s := openBaseStore(t, baseFrom)
 	at := time.Unix(1700000900, 0)
 
 	if err := s.TellEpic(ctx, buildEpic, store.Tell{Text: "first tell", Audience: store.TellOwner}, at); err != nil {

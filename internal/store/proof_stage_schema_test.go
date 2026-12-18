@@ -16,31 +16,16 @@ import (
 func TestProofStageSchema(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "upgrade.db")
-	seedMigrated(t, path)
+	sqliteSnapshot(t, path)
 	prepareStageUpgrade(t, path)
-	upgraded, err := Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := upgraded.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	fresh, err := Open(ctx, filepath.Join(t.TempDir(), "fresh.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := fresh.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
+	db := sql.OpenDB(newConnector(path + "?mode=ro"))
+	defer db.Close()
+	fresh := sqliteSnapshot(t, filepath.Join(t.TempDir(), "fresh.db"))
 	const objects = `SELECT group_concat(sql,char(10)) FROM
  (SELECT sql FROM sqlite_schema WHERE tbl_name IN ('proof_activations','proof_stage_progress') ORDER BY name)`
 	var want, got string
-	db := upgraded.db.DB
-	if err := fresh.db.DB.QueryRowContext(ctx, objects).Scan(&want); err != nil {
+
+	if err := fresh.QueryRowContext(ctx, objects).Scan(&want); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRowContext(ctx, objects).Scan(&got); err != nil || got != want {

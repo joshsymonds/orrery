@@ -9,12 +9,13 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 )
 
 func TestTaskVersionRerunStoresAnOrchestratorVersionWithItsDecision(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openRequestStore(ctx, t)
+	s := openRequestStore(t)
 	deliverable := "Each end writes the version"
 	version := store.TaskVersionInput{
 		Source: store.SourceOrchestrator, Step: "step-2", Reason: "T1 rerun: the code says so",
@@ -56,7 +57,7 @@ func TestTaskVersionRerunStoresAnOrchestratorVersionWithItsDecision(t *testing.T
 func TestTaskVersionGrantStoresAGrantVersionWithItsTimeAndNoDecision(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 	if err := s.SetTaskBuild(ctx, buildEpic, 1, store.TaskBuild{}, openBuildOf()); err != nil {
 		t.Fatalf("SetTaskBuild: %v", err)
 	}
@@ -92,7 +93,7 @@ func TestTaskVersionGrantStoresAGrantVersionWithItsTimeAndNoDecision(t *testing.
 func TestTaskVersionReadOverlaysTheCurrentVersion(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	deliverable := "Each end writes one version"
 	testChanges := []string{"ends_test.go"}
 	gate := "check changed"
@@ -116,7 +117,7 @@ func TestTaskVersionReadOverlaysTheCurrentVersion(t *testing.T) {
 		t.Fatalf("SettleTaskVersion: %v", err)
 	}
 	// A refused version after the applied one is listed but never overlaid, so the read keeps the applied values.
-	if _, err = raw.Exec(`INSERT INTO epic_task_versions
+	if _, err = pgtest.ExecContext(t.Context(), raw, `INSERT INTO epic_task_versions
 		(epic, task, version, source, decision, step, reason, deliverable, state, refusal, created)
 		VALUES ($1, 1, 3, 'orchestrator', '', 'step-3', 'refused reason', 'refused deliverable', 'refused',
 		'refusal text', $2)`, buildEpic, writtenAt().Unix()); err != nil {
@@ -147,7 +148,7 @@ func TestTaskVersionReadOverlaysTheCurrentVersion(t *testing.T) {
 func TestTaskVersionsOnlyAppend(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	deliverable := "The first spec"
 	first := store.TaskVersionInput{
 		Source: store.SourceOrchestrator, Step: "step-2", Reason: "the first spec", Deliverable: &deliverable,
@@ -183,7 +184,7 @@ func TestTaskVersionsOnlyAppend(t *testing.T) {
 func TestTaskVersionFirstIsThePlannersRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 
 	task := buildTaskOf(ctx, t, s)
 	if task.Version != 1 || len(task.Versions) != 0 {
@@ -197,7 +198,7 @@ func TestTaskVersionFirstIsThePlannersRow(t *testing.T) {
 func TestWriterChangeAloneMakesAVersion(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := openRequestStore(ctx, t)
+	s := openRequestStore(t)
 	v := store.TaskVersionInput{
 		Source:       store.SourceOrchestrator,
 		Step:         "decide",

@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"testing/synctest"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -96,24 +96,13 @@ func (p *poolPolicy) AuthorizeProof(ctx context.Context, _ proof.Principal, scop
 	return nil
 }
 
-// With the only connection held by the read, a second acquisition blocks durably.
-// Cancel at quiescence and join the read even on that failure path.
+// Bound a nested acquisition on the single connection. Real PostgreSQL
+// connections and their network timers must stay on the same clock.
 func poolRead(t *testing.T, read func(context.Context) (*v1.ProofsGetResponse, error)) (*v1.ProofsGetResponse, error) {
 	t.Helper()
-	var page *v1.ProofsGetResponse
-	var err error
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			page, err = read(ctx)
-		}()
-		synctest.Wait()
-		cancel()
-		<-done
-	})
-	return page, err
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	return read(ctx)
 }
 
 func TestProofAuthorizationPool(t *testing.T) {

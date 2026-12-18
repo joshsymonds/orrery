@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
@@ -41,7 +43,7 @@ func (f writtenQueryFixture) queueNamed(
 		t.Fatalf("queue %s: %v", name, err)
 	}
 	if settled {
-		if _, err := f.s.db.ExecContext(ctx, `UPDATE host_inbox SET settled = $1, result = $2 WHERE id = $3`,
+		if _, err := pgtest.ExecContext(ctx, f.s.db.DB, `UPDATE host_inbox SET settled = $1, result = $2 WHERE id = $3`,
 			queued.Unix(), []byte("done"), id); err != nil {
 			t.Fatalf("settle %s: %v", name, err)
 		}
@@ -108,7 +110,7 @@ func TestSettledInboxOfKindBeforePlanSearchesHostKindAndID(t *testing.T) {
 	details := planDetails(t, s.read.DB, "ListSettledInboxOfKindBefore", text)
 	t.Logf("EXPLAIN QUERY PLAN of ListSettledInboxOfKindBefore:\n%s", strings.Join(details, "\n"))
 
-	const search = "SEARCH host_inbox USING INDEX " + kindIndexName + " (host=? AND kind=? AND id<?)"
+	const search = "SEARCH host_inbox USING INDEX " + kindIndexName + " Index Scan ((host = $1) AND (kind = $2) AND (id < $3))"
 	if !slices.Contains(details, search) {
 		t.Errorf("plan of ListSettledInboxOfKindBefore %q does not contain %q", details, search)
 	}
@@ -156,7 +158,7 @@ func TestInboxItemsOfKindBetweenReturnsTheRangeInIDOrder(t *testing.T) {
 	}
 	details := planDetails(t, f.s.read.DB, "ListInboxOfKindBetween", text)
 	t.Logf("EXPLAIN QUERY PLAN of ListInboxOfKindBetween:\n%s", strings.Join(details, "\n"))
-	const search = "SEARCH host_inbox USING INDEX " + kindIndexName + " (host=? AND kind=? AND id>? AND id<?)"
+	const search = "SEARCH host_inbox USING INDEX " + kindIndexName + " Index Scan ((host = $1) AND (kind = $2) AND (id >= $3) AND (id <= $4))"
 	if !slices.Contains(details, search) {
 		t.Errorf("plan of ListInboxOfKindBetween %q does not contain %q", details, search)
 	}

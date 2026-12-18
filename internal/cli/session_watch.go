@@ -43,8 +43,8 @@ func SessionWatch(ctx context.Context, args []string, out io.Writer, getenv func
 		return fmt.Errorf("orrery session watch: %w", err)
 	}
 	reader := store.NewPooledReader(path)
-	defer reader.Close()
-	return sessionWatch(ctx, reader, args[0], out, sessionWatchPoll)
+	err = sessionWatch(ctx, reader, args[0], out, sessionWatchPoll)
+	return errors.Join(err, reader.Close())
 }
 
 // sessionWatch writes the events of the session id that reader reads, from the first event on, and polls every

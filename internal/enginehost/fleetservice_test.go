@@ -371,7 +371,9 @@ func TestUpdateSupersedesServiceForwardsIds(t *testing.T) {
 func TestHostTakesThroughFleetService(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "orrery.db"), storetest.NoSync())
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	storetest.Seed(t, path)
+	st, err := store.Open(ctx, path, storetest.NoSync())
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

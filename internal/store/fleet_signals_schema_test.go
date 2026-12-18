@@ -16,7 +16,7 @@ import (
 func TestFleetSignals_Schema(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "signals.db")
-	seedMigrated(t, path)
+	sqliteSnapshot(t, path)
 	db := sql.OpenDB(newConnector(path + "?_synchronous=OFF&_foreign_keys=on"))
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() {

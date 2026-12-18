@@ -14,12 +14,13 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 )
 
 func seedBeforeJournal(t *testing.T, path string) {
 	t.Helper()
 	ctx := t.Context()
-	seedMigrated(t, path)
+	sqliteSnapshot(t, path)
 	db := sql.OpenDB(newConnector(path + "?_synchronous=OFF&_foreign_keys=on"))
 	defer func() {
 		if err := db.Close(); err != nil {
@@ -37,17 +38,22 @@ func seedBeforeJournal(t *testing.T, path string) {
 	if _, err := provider.DownTo(ctx, 238); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, `
-		INSERT INTO grants(id, project, client_pid, client_start, pools, granted, command, holder, host,
+	const beforeJournal = `
+ INSERT INTO grants(id, project, client_pid, client_start, pools, granted, command, holder, host,
 		                   client_host, kind, expectation) VALUES
 		('g1','paper',23,45,'{}',90,'["test"]','worker','loom','desk','gate','{"Measured":true}'),
 		('g2','cotton',34,56,'{}',91,'[]','','',NULL,NULL,NULL);
 		INSERT INTO grant_members(host, member, grant_id, pool, position) VALUES ('loom','cpu1','g1','build',0);
 		INSERT INTO fleet_waits(request, arrival) VALUES ('queue-7', 88123);
 		INSERT INTO fleet_hosts(name, class, state, cpus, listed) VALUES ('loom','small','live',8,77001);
-	`); err != nil {
+ `
+	if _, err := db.ExecContext(ctx, beforeJournal); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pgtest.Populate(t, path, beforeJournal)
 }
 
 func checkBeforeJournal(t *testing.T, s *Store) {
@@ -213,6 +219,7 @@ func TestFleetR1_MigrationReclaim(t *testing.T) {
 	for _, mode := range []string{"fresh", "migrated"} {
 		t.Run(mode, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "journal.db")
+			seedMigrated(t, path)
 			if mode == "migrated" {
 				seedBeforeJournal(t, path)
 			}

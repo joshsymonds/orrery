@@ -82,12 +82,12 @@ func proofMembership(t *testing.T, s *Store, record *v1.DeliveryRecord) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proofExec(t, s, `INSERT INTO delivery_plans (contract, revision, version, body) VALUES (?, ?, ?, ?)`,
+	proofExec(t, s, `INSERT INTO delivery_plans (contract, revision, version, body) VALUES ($1, $2, $3, $4)`,
 		record.Contract, record.Plan.Revision, record.Version, string(body))
 	for n, change := range record.Plan.Changes {
 		proofExec(t, s, `INSERT INTO delivery_changes
 			(change_id, contract, revision, version, number, colour_index, authorized_version, authorized_plan)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, change.Id, record.Contract, record.Plan.Revision, record.Version,
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, change.Id, record.Contract, record.Plan.Revision, record.Version,
 			n+1, n, change.AuthorizedVersion, change.AuthorizedPlan)
 	}
 }
@@ -377,7 +377,7 @@ func proofRevision(t *testing.T, s *Store, version int64, body string) *v1.Deliv
 	t.Helper()
 	proofExec(t, s, `INSERT INTO contract_versions
 		(contract, version, repository, title, care, body, decisions, open_decisions, words, writer, at, changed_rows, changed_sections)
-		SELECT contract, ?, repository, title, care, ?, decisions, 0, 'clarified agreement', writer, ?, '[]', '[]'
+		SELECT contract, $1, repository, title, care, $2, decisions, 0, 'clarified agreement', writer, $3, '[]', '[]'
 		FROM contract_versions WHERE contract = 'bundle' AND version = 1`, version, body, version)
 	next := proofRecord()
 	next.Version, next.Plan.Revision, next.Plan.Version = version, version, version
@@ -464,7 +464,7 @@ func TestDeliveryProofAmendmentCannotRedefineAuthorizedEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proofExec(t, s, `UPDATE epic_requirements SET item = ? WHERE epic = ? AND id = 'R1'`, item, row.ID)
+	proofExec(t, s, `UPDATE epic_requirements SET item = $1 WHERE epic = $2 AND id = 'R1'`, item, row.ID)
 	proofRun(t, s, "amended", row.ID, "R1", "shipped", amended)
 	got := readProofs(t, s, proofRecord())
 	proof := findDeliveryProof(t, got.Requirements[0], "amended")
@@ -483,7 +483,7 @@ func TestDeliveryProofAmendmentCannotRedefineAuthorizedEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proofExec(t, s, `UPDATE epic_requirements SET item = ? WHERE epic = ? AND id = 'R1'`, item, row.ID)
+	proofExec(t, s, `UPDATE epic_requirements SET item = $1 WHERE epic = $2 AND id = 'R1'`, item, row.ID)
 	proofRun(t, s, "another-command", row.ID, "R1", "shipped", amended)
 	got = readProofs(t, s, proofRecord())
 	proof = findDeliveryProof(t, got.Requirements[0], "another-command")

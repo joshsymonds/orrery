@@ -15,11 +15,7 @@ func TestDeliveryRetainedPolicyJudgment(t *testing.T) {
 		original := proofFixture(t)
 		installDeliveryPin(t, original, "example/two", "declaration")
 		prior := readProofs(t, original, proofRecord())
-		var path string
-		if err := original.read.QueryRowContext(t.Context(), "SELECT file FROM pragma_database_list WHERE name='main'").
-			Scan(&path); err != nil {
-			t.Fatal(err)
-		}
+		path := fixturePath(original)
 		if err := original.Close(); err != nil {
 			t.Fatal(err)
 		}

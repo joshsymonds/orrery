@@ -31,8 +31,8 @@ VALUES ('one','repo','change','','','','','','','running',1,2)`,
 	)
 	exec(`INSERT INTO proof_writes VALUES(1,'one','original','hash',0,'snapshot')`)
 	exec(`INSERT INTO proof_records VALUES
- ('source',1,1,'request','req','contract',1,1,'R1',X'0102'),
- ('manifest',1,1,'manifest','req','contract',1,1,'R1',X'0103')`)
+ ('source',1,1,'request','req','contract',1,1,'R1',decode('0102','hex')),
+ ('manifest',1,1,'manifest','req','contract',1,1,'R1',decode('0103','hex'))`)
 	exec(`INSERT INTO proof_runs(work_id,generation,isolation,reservation,source_id,manifest_id,state)
 VALUES('w',1,'repo','{}','source','manifest','running')`)
 
@@ -47,7 +47,7 @@ VALUES('w',1,'repo','{}','source','manifest','running')`)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	exec(`INSERT INTO proof_placements VALUES('w',1,'cap',X'01')`)
+	exec(`INSERT INTO proof_placements VALUES('w',1,'cap',decode('01','hex'))`)
 
 	const reason = "proof attempt retired before its capture ended"
 	end := EvidenceCapture{NotCaptured: reason, At: created.Add(time.Minute)}
@@ -124,8 +124,8 @@ VALUES ('one','repo','change','','','','','','','running',1,2)`,
 	)
 	exec(`INSERT INTO proof_writes VALUES(1,'one','original','hash',0,'snapshot')`)
 	exec(`INSERT INTO proof_records VALUES
- ('source',1,1,'request','req','contract',1,1,'R1',X'0102'),
- ('manifest',1,1,'manifest','req','contract',1,1,'R1',X'0103')`)
+ ('source',1,1,'request','req','contract',1,1,'R1',decode('0102','hex')),
+ ('manifest',1,1,'manifest','req','contract',1,1,'R1',decode('0103','hex'))`)
 	exec(`INSERT INTO proof_runs(work_id,generation,isolation,reservation,source_id,manifest_id,state)
 VALUES('w',1,'repo','{}','source','manifest','retired')`)
 	exec(`INSERT INTO proof_runs(work_id,generation,isolation,reservation,source_id,manifest_id,state)
@@ -142,7 +142,7 @@ VALUES('w',2,'repo','{}','source','manifest','running')`)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	exec(`INSERT INTO proof_placements VALUES('w',1,'cap',X'01')`)
+	exec(`INSERT INTO proof_placements VALUES('w',1,'cap',decode('01','hex'))`)
 
 	end := EvidenceCapture{NotCaptured: "proof attempt retired", At: created.Add(time.Minute)}
 	retired, err := s.ProofCaptureRetired(ctx, "cap")

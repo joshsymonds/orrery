@@ -48,7 +48,7 @@ func rerunWithCheckingFiles(ctx context.Context, t *testing.T, s *store.Store) {
 func TestTaskRepairsVersionFilesRerunAddsAndRemovesFiles(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 	first := store.TaskVersionInput{Source: store.SourceOrchestrator, Files: []string{"b.go"}}
 	if err := s.RerunTask(ctx, buildEpic, 1, store.TaskBuild{}, openBuildOf(), first, requestDecision(),
 		writtenAt()); err != nil {
@@ -83,7 +83,7 @@ func TestTaskRepairsVersionFilesRerunAddsAndRemovesFiles(t *testing.T) {
 func TestTaskRepairsVersionFilesCheckingVersionKeepsFilesUntilSettledApplied(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 	rerunWithCheckingFiles(ctx, t, s)
 
 	task := buildTaskOf(ctx, t, s)
@@ -111,7 +111,7 @@ func TestTaskRepairsVersionFilesCheckingVersionKeepsFilesUntilSettledApplied(t *
 func TestTaskRepairsVersionFilesRefusedSettleKeepsFiles(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 	rerunWithCheckingFiles(ctx, t, s)
 
 	const refusal = "red: the conclusion holds at the base"
@@ -134,7 +134,7 @@ func TestTaskRepairsVersionFilesRefusedSettleKeepsFiles(t *testing.T) {
 func TestTaskRepairsVersionFilesRemoveOfUnownedFileWritesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	before := versionFileState(t, raw)
 	version := store.TaskVersionInput{Source: store.SourceOrchestrator, Remove: []string{"z.go"}}
 	err := s.RerunTask(ctx, buildEpic, 1, store.TaskBuild{}, openBuildOf(), version, requestDecision(),
@@ -150,7 +150,7 @@ func TestTaskRepairsVersionFilesRemoveOfUnownedFileWritesNothing(t *testing.T) {
 func TestTaskRepairsVersionFilesLeavingNoFilesWritesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	before := versionFileState(t, raw)
 	version := store.TaskVersionInput{Source: store.SourceOrchestrator, Remove: []string{"a.go"}}
 	err := s.RerunTask(ctx, buildEpic, 1, store.TaskBuild{}, openBuildOf(), version, requestDecision(),

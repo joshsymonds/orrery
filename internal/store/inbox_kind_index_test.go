@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+
 	"github.com/pressly/goose/v3"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -30,7 +32,7 @@ func TestInboxItemsOfKindPlanSearchesHostAndKind(t *testing.T) {
 	details := planDetails(t, s.read.DB, "ListInboxOfKind", text)
 	t.Logf("EXPLAIN QUERY PLAN of ListInboxOfKind:\n%s", strings.Join(details, "\n"))
 
-	const search = "SEARCH host_inbox USING INDEX " + kindIndexName + " (host=? AND kind=?)"
+	const search = "SEARCH host_inbox USING INDEX " + kindIndexName + " Index Scan ((host = $1) AND (kind = $2))"
 	if !slices.Contains(details, search) {
 		t.Errorf("plan of ListInboxOfKind %q does not contain %q", details, search)
 	}
@@ -63,7 +65,7 @@ func TestInboxItemsOfKindReturnsOwnKindInIDOrder(t *testing.T) {
 	writeA2 := queue("a", fleetv1.WorkKind_WORK_KIND_WRITE)
 	launchB1 := queue("b", fleetv1.WorkKind_WORK_KIND_LAUNCH)
 	writeA3 := queue("a", fleetv1.WorkKind_WORK_KIND_WRITE)
-	if _, err := s.db.ExecContext(ctx, `UPDATE host_inbox SET settled = ?, result = ? WHERE id = ?`,
+	if _, err := pgtest.ExecContext(ctx, s.db.DB, `UPDATE host_inbox SET settled = $1, result = $2 WHERE id = $3`,
 		queued.Unix(), []byte("done"), writeA2); err != nil {
 		t.Fatalf("settle item %d: %v", writeA2, err)
 	}
@@ -113,7 +115,7 @@ func TestHostInboxKindIndexMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	seedMigrated(t, path)
+	sqliteSnapshot(t, path)
 	db := sql.OpenDB(newConnector(path + "?_synchronous=OFF&_foreign_keys=on"))
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() {
@@ -248,7 +250,7 @@ func TestHostInboxCursorIndexMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	seedMigrated(t, path)
+	sqliteSnapshot(t, path)
 	db := sql.OpenDB(newConnector(path + "?_synchronous=OFF&_foreign_keys=on"))
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() {

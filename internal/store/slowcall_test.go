@@ -195,7 +195,7 @@ func TestSlowWriteLogsItsRunOnTheConnection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	f.wantSlowCall(t, `queries="BEGIN IMMEDIATE,ListHolds,COMMIT"`, "wait=0s", "run=150ms")
+	f.wantSlowCall(t, `queries=BEGIN,ListHolds,COMMIT `, "wait=0s", "run=150ms")
 }
 
 // A call of exactly 100 ms is not over the threshold: it is neither logged nor counted.

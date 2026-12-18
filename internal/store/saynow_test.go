@@ -11,9 +11,9 @@ func TestSayNowStoreHasNoEngineHeldTable(t *testing.T) {
 	t.Parallel()
 	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
 	var tables int
-	query := `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'engine_held'`
+	query := `SELECT COUNT(*) FROM pg_tables WHERE schemaname = 'public' AND tablename = 'engine_held'`
 	if err := s.db.QueryRowContext(t.Context(), query).Scan(&tables); err != nil {
-		t.Fatalf("read sqlite_master: %v", err)
+		t.Fatalf("read pg_tables: %v", err)
 	}
 	if tables != 0 {
 		t.Fatalf("engine_held tables in a fresh store = %d, want none", tables)

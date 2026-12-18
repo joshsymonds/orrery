@@ -31,7 +31,7 @@ const gooseTable = "goose_db_version"
 // when each was applied. With ORRERY_WRITE_FRESH_SCHEMA=1 it writes schema.sql from the migrations instead.
 func TestStoreFreshSchemaMatchesMigrations(t *testing.T) {
 	ctx := t.Context()
-	migrated, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "migrated.db"))
+	migrated, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "migrated.db")+"?_synchronous=OFF")
 	if err != nil {
 		t.Fatalf("open through the migrations: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestStoreFreshSchemaMatchesMigrations(t *testing.T) {
 		return
 	}
 
-	fresh, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "fresh.db"))
+	fresh, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "fresh.db")+"?_synchronous=OFF")
 	if err != nil {
 		t.Fatalf("open from freshSchema: %v", err)
 	}

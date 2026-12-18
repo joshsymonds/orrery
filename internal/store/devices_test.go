@@ -15,8 +15,9 @@ import (
 )
 
 // openDeviceStore opens a migrated store file at path that holds no rows, and closes it when the test ends.
-func openDeviceStore(ctx context.Context, t *testing.T, path string) *store.Store {
+func openDeviceStore(t *testing.T, path string) *store.Store {
 	t.Helper()
+	ctx := t.Context()
 	storetest.Seed(t, path)
 	s, err := store.Open(ctx, path, store.NoSync())
 	if err != nil {
@@ -101,7 +102,7 @@ func TestStoreDeviceRegister(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	s := openDeviceStore(ctx, t, path)
+	s := openDeviceStore(t, path)
 	raw := rawStore(t, path)
 	created := time.Unix(1700000000, 0)
 	later := created.Add(time.Minute)
@@ -182,7 +183,7 @@ func TestStoreDeviceItems(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	s := openDeviceStore(ctx, t, path)
+	s := openDeviceStore(t, path)
 	raw := rawStore(t, path)
 	created := time.Unix(1700000000, 0)
 	if _, err := s.RegisterDevice(ctx, "dev-1", "alice@example.com", "web", "Laptop", created); err != nil {
@@ -250,7 +251,7 @@ func TestStoreDeviceAck(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	s := openDeviceStore(ctx, t, path)
+	s := openDeviceStore(t, path)
 	raw := rawStore(t, path)
 	created := time.Unix(1700000000, 0)
 	if _, err := s.RegisterDevice(ctx, "dev-1", "alice@example.com", "web", "Laptop", created); err != nil {
@@ -311,14 +312,14 @@ func TestStoreDeviceAck(t *testing.T) {
 
 func TestStoreDeviceForget(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
 	base := time.Unix(1700000000, 0)
 	cutoff := base.Add(time.Hour)
 
 	t.Run("ForgetDevices", func(t *testing.T) {
 		t.Parallel()
+		ctx := t.Context()
 		path := filepath.Join(t.TempDir(), "orrery.db")
-		s := openDeviceStore(ctx, t, path)
+		s := openDeviceStore(t, path)
 		raw := rawStore(t, path)
 		for _, id := range []string{"open-old", "gone-old", "idle-old"} {
 			if _, err := s.RegisterDevice(ctx, id, "alice@example.com", "web", id, base); err != nil {
@@ -387,8 +388,9 @@ func TestStoreDeviceForget(t *testing.T) {
 
 	t.Run("PruneAckedDeviceItems", func(t *testing.T) {
 		t.Parallel()
+		ctx := t.Context()
 		path := filepath.Join(t.TempDir(), "orrery.db")
-		s := openDeviceStore(ctx, t, path)
+		s := openDeviceStore(t, path)
 		raw := rawStore(t, path)
 		if _, err := s.RegisterDevice(ctx, "dev-p", "alice@example.com", "web", "Laptop", base); err != nil {
 			t.Fatalf("RegisterDevice: %v", err)
@@ -439,7 +441,7 @@ func TestStoreDeviceReader(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	s := openDeviceStore(ctx, t, path)
+	s := openDeviceStore(t, path)
 	created := time.Unix(1700000000, 0)
 	if _, err := s.RegisterDevice(ctx, "dev-r", "alice@example.com", "web", "Desk", created); err != nil {
 		t.Fatalf("RegisterDevice: %v", err)

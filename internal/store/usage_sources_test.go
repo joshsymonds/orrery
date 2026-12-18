@@ -11,6 +11,7 @@ import (
 
 func TestUsageSourcesAccountRevision(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "accounts.db")
+	seedMigrated(t, path)
 	s, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)

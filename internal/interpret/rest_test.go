@@ -101,7 +101,7 @@ func restWorld(t *testing.T) *releaseWorld {
 	const stopped = "orrery-1a2b3c4/epic-stopped"
 	w.createEpic(stopped, store.PhaseStopped)
 	w.startRelease(stopped)
-	execStoreFile(t, w.path, "UPDATE epic_node_runs SET state = 'parked' WHERE epic = ?", stopped)
+	execStoreFile(t, w.path, "UPDATE epic_node_runs SET state = 'parked' WHERE epic = $1", stopped)
 	const gaps = "orrery-1a2b3c4/epic-gaps"
 	w.createEpic(gaps, "ended_with_gaps")
 	w.startRelease(gaps)

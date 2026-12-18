@@ -217,7 +217,11 @@ func TestSnapshotIgnoresUncommittedWrites(t *testing.T) {
 		); writeErr != nil {
 			return writeErr
 		}
-		assertSnapshot(t, snapshotOf(t, NewReader(path)), []Session{
+		snap, readErr := NewReader(path).Snapshot(ctx)
+		if readErr != nil {
+			return readErr
+		}
+		assertSnapshot(t, snap, []Session{
 			{ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "working"}, Started: 1},
 		}, seq)
 		return rollback

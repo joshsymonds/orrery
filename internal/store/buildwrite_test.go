@@ -59,8 +59,9 @@ func buildPlan() store.PlannerTurnResult {
 
 // openBuildStore opens a migrated store file with buildEpic accepted and its task 1 planned, open with a zero build,
 // and returns the store with a raw handle to the same file for reads of its tables.
-func openBuildStore(ctx context.Context, t *testing.T) (*store.Store, *sql.DB) {
+func openBuildStore(t *testing.T) (*store.Store, *sql.DB) {
 	t.Helper()
+	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	store.SeedMigrated(t, path)
 	s, err := store.Open(ctx, path, store.NoSync())
@@ -177,7 +178,7 @@ func storedState(t *testing.T, raw *sql.DB) map[string][][]any {
 func TestAcceptTaskStoresDoneAndTheReview(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 
 	if err := s.AcceptTask(ctx, buildEpic, 1, store.TaskBuild{}, "reviewed"); err != nil {
 		t.Fatalf("AcceptTask: %v", err)
@@ -195,7 +196,7 @@ func TestAcceptTaskStoresDoneAndTheReview(t *testing.T) {
 func TestStopTaskPausesEpicAndStoresBuild(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 	to := store.TaskBuild{Stage: "implement", Base: buildBase, Attempt: 1, Held: "stopped", Step: "step-1"}
 
 	if err := s.StopTask(ctx, buildEpic, 1, store.TaskBuild{}, to); err != nil {
@@ -213,7 +214,7 @@ func TestStopTaskPausesEpicAndStoresBuild(t *testing.T) {
 func TestParkTaskParksEpicWithReasonAndAddsTell(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	to := store.TaskBuild{Stage: "red", Base: buildBase, Held: "parked"}
 	const reason = "the red run did not capture"
 
@@ -245,7 +246,7 @@ func TestParkTaskParksEpicWithReasonAndAddsTell(t *testing.T) {
 func TestParkEpicParksWithReasonAndAddsTell(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	const reason = "the owner's question waits"
 
 	if err := s.ParkEpic(ctx, buildEpic, store.ParkClassHandedOver, reason, writtenAt()); err != nil {
@@ -264,7 +265,7 @@ func TestParkEpicParksWithReasonAndAddsTell(t *testing.T) {
 func TestParkEpicOfUnknownEpicIsErrNoEpicAndWritesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	before := storedState(t, raw)
 
 	err := s.ParkEpic(ctx, "orrery-1a2b3c4/epic-missing", store.ParkClassHandedOver, "no such epic", writtenAt())
@@ -279,7 +280,7 @@ func TestParkEpicOfUnknownEpicIsErrNoEpicAndWritesNothing(t *testing.T) {
 func TestSetTaskBuildTellingNumbersTellsFromOneAndUnknownEpicIsErrTaskMoved(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 
 	tellBuildEpic(ctx, t, s, "first", writtenAt())
 	tellBuildEpic(ctx, t, s, "second", writtenAt())
@@ -310,7 +311,7 @@ func TestSetTaskBuildTellingNumbersTellsFromOneAndUnknownEpicIsErrTaskMoved(t *t
 func TestSetEpicBranchReadsBackOnEpicBranch(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 
 	if err := s.SetEpicBranch(ctx, buildEpic, "creating"); err != nil {
 		t.Fatalf("SetEpicBranch creating: %v", err)
@@ -364,11 +365,10 @@ func movedWrites() []movedWrite {
 
 func TestTaskWritesOnAStaleBuildReturnErrTaskMovedAndWriteNothing(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
 	for _, write := range movedWrites() {
 		t.Run(write.name, func(t *testing.T) {
 			t.Parallel()
-			s, raw := openBuildStore(ctx, t)
+			s, raw := openBuildStore(t)
 			before := storedState(t, raw)
 
 			// The stored build is zero, so an open build names a different one.
@@ -385,14 +385,14 @@ func TestTaskWritesOnAStaleBuildReturnErrTaskMovedAndWriteNothing(t *testing.T) 
 
 func TestTaskWritesOnADoneOrFailedTaskReturnErrTaskMovedAndWriteNothing(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+
 	closers := []struct {
 		name  string
 		close func(t *testing.T, s *store.Store, raw *sql.DB)
 	}{
 		{name: "done", close: func(t *testing.T, s *store.Store, _ *sql.DB) {
 			t.Helper()
-			if err := s.AcceptTask(ctx, buildEpic, 1, openBuildOf(), "reviewed"); err != nil {
+			if err := s.AcceptTask(t.Context(), buildEpic, 1, openBuildOf(), "reviewed"); err != nil {
 				t.Fatalf("AcceptTask: %v", err)
 			}
 		}},
@@ -406,7 +406,8 @@ func TestTaskWritesOnADoneOrFailedTaskReturnErrTaskMovedAndWriteNothing(t *testi
 		for _, write := range movedWrites() {
 			t.Run(closer.name+"/"+write.name, func(t *testing.T) {
 				t.Parallel()
-				s, raw := openBuildStore(ctx, t)
+				ctx := t.Context()
+				s, raw := openBuildStore(t)
 				if err := s.SetTaskBuild(ctx, buildEpic, 1, store.TaskBuild{}, openBuildOf()); err != nil {
 					t.Fatalf("SetTaskBuild: %v", err)
 				}

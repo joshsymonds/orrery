@@ -45,7 +45,7 @@ func newReplanWorld(t *testing.T, requirements ...store.ChangeRequirement) repla
 	remote := mergeRemote(t, w.repo)
 	tip := nodeEpicBranch(t, w.repo, "README")
 	origin := mergeOriginCommit(t, remote, "README")
-	execStoreFile(t, w.path, "UPDATE epics SET stored_base = ? WHERE id = ?", tip, runEpic)
+	execStoreFile(t, w.path, "UPDATE epics SET stored_base = $1 WHERE id = $2", tip, runEpic)
 	ctx := t.Context()
 	plan := store.NodeRun{Path: "plan", ID: store.NodeRunID(runEpic, "plan", 0, "start"), Node: "plan", Kind: kindPlan}
 	if err := w.s.StartNodes(ctx, runEpic, []store.NodeRun{plan}, nil, runClock()); err != nil {
@@ -99,7 +99,7 @@ func newCleanReplanWorld(t *testing.T, reviewerList ...reviewers.Reviewer) repla
 	remote := mergeRemote(t, w.repo)
 	tip := nodeEpicBranch(t, w.repo, "epic.txt")
 	origin := mergeOriginCommit(t, remote, "origin.txt")
-	execStoreFile(t, w.path, "UPDATE epics SET stored_base = ? WHERE id = ?", tip, runEpic)
+	execStoreFile(t, w.path, "UPDATE epics SET stored_base = $1 WHERE id = $2", tip, runEpic)
 	plan := store.NodeRun{Path: "plan", ID: store.NodeRunID(runEpic, "plan", 0, "start"), Node: "plan", Kind: kindPlan}
 	if err := w.s.StartNodes(t.Context(), runEpic, []store.NodeRun{plan}, nil, runClock()); err != nil {
 		t.Fatalf("StartNodes: %v", err)

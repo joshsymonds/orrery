@@ -261,19 +261,22 @@ func Disconnected(err error) bool {
 // The unique insert waits for a concurrent commit of the original token.
 // Roll the probe back in both cases. A plain SELECT could miss a commit
 // still in progress after the connection is lost.
-func (w Writer) committed(ctx context.Context, token string) (bool, error) {
+func (w Writer) committed(ctx context.Context, token string) (committed bool, retErr error) {
 	tx, err := w.Pool.BeginTx(ctx, nil)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("begin receipt probe: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { retErr = errors.Join(retErr, tx.Rollback()) }()
 	result, err := tx.ExecContext(ctx, `INSERT INTO orrery_internal.commit_tokens(token)
  VALUES($1::uuid::text) ON CONFLICT DO NOTHING`, token)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("probe receipt: %w", err)
 	}
 	n, err := result.RowsAffected()
-	return n == 0, err
+	if err != nil {
+		return false, fmt.Errorf("read receipt result: %w", err)
+	}
+	return n == 0, nil
 }
 
 func (w Writer) resolve(ctx context.Context, token string, cause error) error {

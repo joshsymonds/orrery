@@ -31,14 +31,15 @@ const mirrorDroppedLog = "mirror sync dropped"
 // corruptStoreBytes is invalid location JSON. A locator holding it must stay byte-identical.
 const corruptStoreBytes = "this is not a PostgreSQL locator, it is plain text kept for the test\n"
 
-// assertPaneReads requests a permission and fails unless the pane reads waiting. It then finishes the turn and fails
-// unless the pane reads done. The hooks reach orreryd and set the pane's options through the node, with no notice.
-func (f *storeFixture) assertPaneReads(t *testing.T, daemon *orreryProcess) {
+func (f *storeFixture) assertSessionStartupRefused(t *testing.T) {
 	t.Helper()
-	f.session.requestPermission(t)
-	waitForOption(t, daemon, f.client, f.pane, protocol.OptionState, string(protocol.StateWaiting))
-	f.session.finishTurn(t, exampleLastMessage)
-	waitForOption(t, daemon, f.client, f.pane, protocol.OptionState, string(protocol.StateDone))
+	args := append(sessionFlags(t), "-L", f.server, "--socket", f.socket, "--host", f.host, "--claude", f.fakeClaude)
+	env := scrubbedEnv("XDG_STATE_HOME="+f.stateHome, "HOME="+f.home)
+	out := startExitingOrreryd(t, env, args...).exitOutcome(t)
+	wantExit(t, out, 1)
+	if !strings.Contains(out.stderr, "sessions require a provisioned PostgreSQL controller store") {
+		t.Fatalf("wrong startup failure: %s", out.stderr)
+	}
 }
 
 // assertHooksStillReach requests a permission and fails unless the pane reads waiting and its waiting notice arrives. It
@@ -187,20 +188,14 @@ func TestWriteLockContendedHandoff(t *testing.T) {
 	t.Log("competing writer reacquired write lock after fixture rollback")
 }
 
-func TestOrrerydServesHooksWithMissingStore(t *testing.T) {
+func TestOrrerydRefusesSessionsWithMissingStore(t *testing.T) {
 	t.Parallel()
 	f := newStoreFixture(t)
 	locator := f.dbPath + ".postgres"
 	if err := os.Remove(locator); err != nil {
 		t.Fatal(err)
 	}
-	daemon := f.startOrreryd(t)
-	f.assertPaneReads(t, daemon)
-	out := daemon.stop(t)
-	wantExit(t, out, 0)
-	if !strings.Contains(out.stderr, storeUnavailableLog) {
-		t.Fatalf("missing unavailable log: %s", out.stderr)
-	}
+	f.assertSessionStartupRefused(t)
 	for _, path := range []string{f.dbPath, locator} {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("created unprovisioned store %s: %v", path, err)
@@ -208,7 +203,7 @@ func TestOrrerydServesHooksWithMissingStore(t *testing.T) {
 	}
 }
 
-func TestOrrerydServesHooksWithCorruptStore(t *testing.T) {
+func TestOrrerydRefusesSessionsWithCorruptStore(t *testing.T) {
 	t.Parallel()
 	f := newStoreFixture(t)
 	if err := os.MkdirAll(filepath.Dir(f.dbPath), 0o700); err != nil {
@@ -217,15 +212,7 @@ func TestOrrerydServesHooksWithCorruptStore(t *testing.T) {
 	if err := os.WriteFile(f.dbPath+".postgres", []byte(corruptStoreBytes), 0o600); err != nil {
 		t.Fatalf("write corrupt store: %v", err)
 	}
-	daemon := f.startOrreryd(t)
-
-	f.assertPaneReads(t, daemon)
-
-	out := daemon.stop(t)
-	wantExit(t, out, 0)
-	if !strings.Contains(out.stderr, storeUnavailableLog) {
-		t.Fatalf("stderr %q, want a log that the store is unavailable", out.stderr)
-	}
+	f.assertSessionStartupRefused(t)
 	got, err := os.ReadFile(f.dbPath + ".postgres")
 	if err != nil {
 		t.Fatalf("read corrupt store: %v", err)
@@ -235,7 +222,7 @@ func TestOrrerydServesHooksWithCorruptStore(t *testing.T) {
 	}
 }
 
-func TestOrrerydServesHooksWithTooNewStore(t *testing.T) {
+func TestOrrerydRefusesSessionsWithTooNewStore(t *testing.T) {
 	t.Parallel()
 	f := newStoreFixture(t)
 	prepareStore(t, f.dbPath)
@@ -249,15 +236,7 @@ func TestOrrerydServesHooksWithTooNewStore(t *testing.T) {
 	if _, err := conn.ExecContext(t.Context(), "UPDATE orrery_internal.controller_schema SET version=999"); err != nil {
 		t.Fatal(err)
 	}
-	daemon := f.startOrreryd(t)
-
-	f.assertPaneReads(t, daemon)
-
-	out := daemon.stop(t)
-	wantExit(t, out, 0)
-	if !strings.Contains(out.stderr, storeUnavailableLog) {
-		t.Fatalf("stderr %q, want a log that the store is unavailable", out.stderr)
-	}
+	f.assertSessionStartupRefused(t)
 	var version, rows int
 	if err := conn.QueryRowContext(t.Context(), "SELECT version, (SELECT count(*) FROM sessions) FROM orrery_internal.controller_schema").
 		Scan(&version, &rows); err != nil ||

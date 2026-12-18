@@ -51,11 +51,11 @@ func storeWith(t *testing.T, ops ...store.EngineOp) string {
 	return path
 }
 
-// garbageStore writes bytes that are not a SQLite database under t.TempDir and returns the file's path.
+// garbageStore writes an invalid PostgreSQL locator under t.TempDir and returns the file's path.
 func garbageStore(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	writeFile(t, path, "not a database\n")
+	writeFile(t, path+".postgres", "not a database\n")
 	return path
 }
 

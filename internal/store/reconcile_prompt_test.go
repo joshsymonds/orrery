@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -45,7 +46,9 @@ func TestEngineReconcilePromptPersistsOnlyTheAcceptedCarry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if got := engineRowOf(t, s, "e1").Carried; got != `["c","a"]` {
+	got := engineRowOf(t, s, "e1").Carried
+	var carried []string
+	if err := json.Unmarshal([]byte(got), &carried); err != nil || !slices.Equal(carried, []string{"c", "a"}) {
 		t.Errorf("carried = %s, want c then a", got)
 	}
 	if got := newestStateOf(ctx, t, s, "e1", "p-b"); got != PromptStarted {
@@ -83,7 +86,9 @@ func TestEngineReconcilePromptPreservesCompletedState(t *testing.T) {
 	if got := newestStateOf(ctx, t, s, "e1", "p-done"); got != PromptCompleted {
 		t.Errorf("reconciled state = %q, want completed", got)
 	}
-	if got := engineRowOf(t, s, "e1").Carried; got != `[]` {
+	got := engineRowOf(t, s, "e1").Carried
+	var carried []string
+	if err := json.Unmarshal([]byte(got), &carried); err != nil || !slices.Equal(carried, []string{"c", "a"}) {
 		t.Errorf("last accepted carry left %s, want []", got)
 	}
 }

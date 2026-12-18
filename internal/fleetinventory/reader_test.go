@@ -10,28 +10,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
-
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 func TestFleetR1_PrivateSnapshot(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "controller.db")
-	storetest.Seed(t, path)
-	pgtest.Populate(t, path, `INSERT INTO host_reports VALUES ('desk',42,''::bytea)`)
-	db := pgtest.Admin(t, path)
-	_, err := db.ExecContext(t.Context(), `DROP TABLE fleet_hosts`)
-	if err = errors.Join(err, db.Close()); err != nil {
-		t.Fatal(err)
-	}
+	// A pre-cutover host has no PostgreSQL locator. A missing table in a
+	// provisioned database is a schema fault, covered by TestFleetR1_CurrentSnapshotFault.
 	root := filepath.Join(dir, "orrery")
-	if err = os.Mkdir(root, 0o700); err != nil {
+	if err := os.Mkdir(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	files := map[string]string{

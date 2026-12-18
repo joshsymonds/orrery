@@ -29,7 +29,7 @@ func attentionOfBuildEpic(ctx context.Context, t *testing.T, s *store.Store) sto
 func TestAttentionListsUntoldTellsInSeqOrderAndTheLatestTellTime(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 	first, second := time.Unix(1700000900, 0), time.Unix(1700000950, 0)
 	tellBuildEpic(ctx, t, s, "first tell", first)
 	tellBuildEpic(ctx, t, s, "second tell", second)
@@ -50,7 +50,7 @@ func TestAttentionListsUntoldTellsInSeqOrderAndTheLatestTellTime(t *testing.T) {
 func TestMarkTellToldDropsTheTellFromAttentionAndKeepsTheLatestTellTime(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 	first, second := time.Unix(1700000900, 0), time.Unix(1700000950, 0)
 	tellBuildEpic(ctx, t, s, "first tell", first)
 	tellBuildEpic(ctx, t, s, "second tell", second)
@@ -71,7 +71,7 @@ func TestMarkTellToldDropsTheTellFromAttentionAndKeepsTheLatestTellTime(t *testi
 func TestAttentionHasNoTellsAndAZeroLatestTellForAnEpicWithoutOne(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 
 	got := attentionOfBuildEpic(ctx, t, s)
 	if len(got.Tells) != 0 {
@@ -85,7 +85,7 @@ func TestAttentionHasNoTellsAndAZeroLatestTellForAnEpicWithoutOne(t *testing.T) 
 func TestMarkTellToldOfAnUnknownTellIsErrNoTell(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 	tellBuildEpic(ctx, t, s, "only tell", writtenAt())
 
 	if err := s.MarkTellTold(ctx, buildEpic, 9); !errors.Is(err, store.ErrNoTell) {
@@ -96,7 +96,7 @@ func TestMarkTellToldOfAnUnknownTellIsErrNoTell(t *testing.T) {
 func TestAttentionCarriesTheQuestionOfAParkTellAndNoQuestionForAPlainTell(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openBuildStore(ctx, t)
+	s, _ := openBuildStore(t)
 	tellBuildEpic(ctx, t, s, "plain tell", writtenAt())
 	if err := s.ParkEpic(ctx, buildEpic, store.ParkClassHandedOver, "credit ran out", writtenAt()); err != nil {
 		t.Fatalf("ParkEpic: %v", err)

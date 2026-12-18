@@ -192,7 +192,7 @@ func newStopWorld(t *testing.T, setup anyStopSetup) replanWorld {
 		}
 		stored = tip
 	}
-	execStoreFile(t, w.path, "UPDATE epics SET stored_base = ? WHERE id = ?", stored, runEpic)
+	execStoreFile(t, w.path, "UPDATE epics SET stored_base = $1 WHERE id = $2", stored, runEpic)
 	ctx := t.Context()
 	plan := store.NodeRun{Path: "plan", ID: store.NodeRunID(runEpic, "plan", 0, "start"), Node: "plan", Kind: kindPlan}
 	if err := w.s.StartNodes(ctx, runEpic, []store.NodeRun{plan}, nil, runClock()); err != nil {
@@ -212,7 +212,7 @@ func newStopWorld(t *testing.T, setup anyStopSetup) replanWorld {
 	if err := w.s.EndNodes(ctx, runEpic, []store.NodeEnd{{Path: "plan", Outcome: "complete"}}, runClock()); err != nil {
 		t.Fatalf("EndNodes: %v", err)
 	}
-	execStoreFile(t, w.path, "UPDATE epics SET phase = ? WHERE id = ?", store.PhaseClean, runEpic)
+	execStoreFile(t, w.path, "UPDATE epics SET phase = $1 WHERE id = $2", store.PhaseClean, runEpic)
 	return world
 }
 

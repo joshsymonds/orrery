@@ -26,9 +26,10 @@ func checkingEvidence() evidence.Item {
 
 // openCheckingStore returns a build store whose task 1 has been reran to checkingEvidence: version 2 is stored checking
 // and the build is at openBuildOf. It returns the store and a raw handle to its file.
-func openCheckingStore(ctx context.Context, t *testing.T) (*store.Store, *sql.DB) {
+func openCheckingStore(t *testing.T) (*store.Store, *sql.DB) {
 	t.Helper()
-	s, raw := openBuildStore(ctx, t)
+	ctx := t.Context()
+	s, raw := openBuildStore(t)
 	item := checkingEvidence()
 	version := store.TaskVersionInput{
 		Source: store.SourceOrchestrator, Step: "step-2", Reason: "the evidence moved", Evidence: &item,
@@ -44,7 +45,7 @@ func openCheckingStore(ctx context.Context, t *testing.T) (*store.Store, *sql.DB
 func TestTaskVersionEvidenceChangeIsStoredChecking(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openCheckingStore(ctx, t)
+	s, _ := openCheckingStore(t)
 
 	task := buildTaskOf(ctx, t, s)
 	if len(task.Versions) != 1 {
@@ -70,7 +71,7 @@ func TestTaskVersionEvidenceChangeIsStoredChecking(t *testing.T) {
 func TestTaskVersionSettleAppliesACheckingVersion(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openCheckingStore(ctx, t)
+	s, _ := openCheckingStore(t)
 	settledAt := time.Unix(1700000900, 0)
 
 	err := s.SettleTaskVersion(ctx, buildEpic, 1, openBuildOf(), openBuildOf(), store.TaskVersionSettle{
@@ -101,7 +102,7 @@ func TestTaskVersionSettleAppliesACheckingVersion(t *testing.T) {
 func TestTaskVersionSettleRefusesAndKeepsTheCurrentVersion(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openCheckingStore(ctx, t)
+	s, raw := openCheckingStore(t)
 	const refusal = "red: the conclusion holds at the base"
 
 	err := s.SettleTaskVersion(ctx, buildEpic, 1, openBuildOf(), openBuildOf(), store.TaskVersionSettle{
@@ -134,7 +135,7 @@ func TestTaskVersionSettleRefusesAndKeepsTheCurrentVersion(t *testing.T) {
 func TestTaskVersionSettleOnlyOnce(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openCheckingStore(ctx, t)
+	s, raw := openCheckingStore(t)
 	err := s.SettleTaskVersion(ctx, buildEpic, 1, openBuildOf(), openBuildOf(), store.TaskVersionSettle{
 		Version: 2, State: store.VersionApplied, RedRun: checkingRedRun,
 	}, writtenAt())

@@ -38,9 +38,9 @@ func TestRoutesSnapshotGivesRoutesAndTokens(t *testing.T) {
 	}
 
 	setDefaultRow(t, path, "acct-beta")
-	before, err := os.ReadFile(path)
+	before, err := os.ReadFile(path + ".postgres")
 	if err != nil {
-		t.Fatalf("read store file: %v", err)
+		t.Fatalf("read locator file: %v", err)
 	}
 
 	got, err := store.NewReader(path).RoutesSnapshot(ctx)
@@ -54,11 +54,11 @@ func TestRoutesSnapshotGivesRoutesAndTokens(t *testing.T) {
 		t.Errorf("RoutesSnapshot.Default = %q; want the stored default acct-beta", got.Default)
 	}
 
-	after, err := os.ReadFile(path)
+	after, err := os.ReadFile(path + ".postgres")
 	if err != nil {
-		t.Fatalf("read store file after RoutesSnapshot: %v", err)
+		t.Fatalf("read locator file after RoutesSnapshot: %v", err)
 	}
 	if !bytes.Equal(before, after) {
-		t.Error("RoutesSnapshot changed the store file's bytes")
+		t.Error("RoutesSnapshot changed the locator file's bytes")
 	}
 }

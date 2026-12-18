@@ -279,10 +279,10 @@ func WithSynchronous(mode Synchronous) Option {
 // DatabaseLocation is installed next to the former database path after the
 // offline import. No default database or credentials come from the environment.
 type DatabaseLocation struct {
-	Socket   string
-	Database string
-	Reader   string
-	Writer   string
+	Socket   string `json:"socket"`
+	Database string `json:"database"`
+	Reader   string `json:"reader"`
+	Writer   string `json:"writer"`
 }
 
 // ErrCommitUnknown means that retrying the operation could duplicate a committed write.
@@ -290,7 +290,7 @@ var ErrCommitUnknown = postgres.ErrCommitUnknown
 
 func location(path string) (DatabaseLocation, error) {
 	var loc DatabaseLocation
-	data, err := os.ReadFile(path + ".postgres")
+	data, err := os.ReadFile(filepath.Clean(path + ".postgres"))
 	if err != nil {
 		return loc, fmt.Errorf("%w: read database location: %w", ErrUnavailable, err)
 	}
@@ -311,7 +311,11 @@ func (loc DatabaseLocation) open(ctx context.Context, read bool, size int, timeo
 	} else if timeout != BusyTimeout {
 		config.LockTimeout = max(timeout, time.Millisecond)
 	}
-	return config.OpenController(ctx, read)
+	db, err := config.OpenController(ctx, read)
+	if err != nil {
+		return nil, fmt.Errorf("open controller pool: %w", err)
+	}
+	return db, nil
 }
 
 // Open connects only to a provisioned controller. A missing location or
@@ -353,9 +357,9 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 		{&s.db, false, 1}, {&s.proofWriter, false, 1}, {&s.promptWriter, false, 1}, {&s.receiptWriter, false, 1},
 		{&s.read, true, readConns}, {&s.historyRead, true, 1}, {&s.recoveryRead, true, 1},
 	} {
-		db, err := loc.open(ctx, spec.read, spec.size, cfg.busyTimeout)
-		if err != nil {
-			return nil, errors.Join(err, s.Close())
+		db, openErr := loc.open(ctx, spec.read, spec.size, cfg.busyTimeout)
+		if openErr != nil {
+			return nil, errors.Join(openErr, s.Close())
 		}
 		opened := &pool{DB: db, slow: slow}
 		if spec.read && cfg.observer != nil {

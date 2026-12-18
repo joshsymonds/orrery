@@ -252,8 +252,9 @@ func magnumPieces() []magnumPiece {
 // seedMagnumRows writes, so each new column reads its empty default. Every design contract of the seed is given a
 // state, as a stored contract always has one, so the store's reads of the design succeed. The store is not closed: its
 // Close would check for writes made outside a store write, and the seed writes rows directly.
-func openMagnumHeadStore(ctx context.Context, t *testing.T) *Store {
+func openMagnumHeadStore(t *testing.T) *Store {
 	t.Helper()
+	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	seedMigrated(t, path)
 	s, err := Open(ctx, path, noSync())
@@ -318,12 +319,12 @@ func readMagnumExisting(ctx context.Context, t *testing.T, s *Store) magnumExist
 // uses is a fixed instant from the seed, so no clock runs in it.
 func TestMagnumMigrationsColumnsStore(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
 
 	for _, piece := range magnumPieces() {
 		t.Run(piece.subtest+" is written and read back", func(t *testing.T) {
 			t.Parallel()
-			s := openMagnumHeadStore(ctx, t)
+			ctx := t.Context()
+			s := openMagnumHeadStore(t)
 			if err := piece.write(ctx, s); err != nil {
 				t.Fatalf("write %s: %v", piece.subtest, err)
 			}
@@ -341,7 +342,8 @@ func TestMagnumMigrationsColumnsStore(t *testing.T) {
 		"a design with no conversation reads its pieces as the empty string until they are written",
 		func(t *testing.T) {
 			t.Parallel()
-			s := openMagnumHeadStore(ctx, t)
+			ctx := t.Context()
+			s := openMagnumHeadStore(t)
 			rec, err := s.Design(ctx, magnumNoConvoDesign)
 			if err != nil {
 				t.Fatalf("Design: %v", err)
@@ -371,7 +373,8 @@ func TestMagnumMigrationsColumnsStore(t *testing.T) {
 
 	t.Run("a capture with no epic reads its pieces as the empty string until they are written", func(t *testing.T) {
 		t.Parallel()
-		s := openMagnumHeadStore(ctx, t)
+		ctx := t.Context()
+		s := openMagnumHeadStore(t)
 		capture, err := s.Capture(ctx, magnumNoEpicCapture)
 		if err != nil {
 			t.Fatalf("Capture: %v", err)
@@ -400,7 +403,8 @@ func TestMagnumMigrationsColumnsStore(t *testing.T) {
 
 	t.Run("a question stored before its pieces reads no reversibility flags", func(t *testing.T) {
 		t.Parallel()
-		s := openMagnumHeadStore(ctx, t)
+		ctx := t.Context()
+		s := openMagnumHeadStore(t)
 		got, err := s.EpicQuestionPiecesOf(ctx, magnumTreeEpic, magnumQuestionSeq)
 		if err != nil {
 			t.Fatalf("EpicQuestionPiecesOf: %v", err)
@@ -412,7 +416,8 @@ func TestMagnumMigrationsColumnsStore(t *testing.T) {
 
 	t.Run("a nil reversibility is stored as a JSON array with no flags", func(t *testing.T) {
 		t.Parallel()
-		s := openMagnumHeadStore(ctx, t)
+		ctx := t.Context()
+		s := openMagnumHeadStore(t)
 		if err := s.SetEpicQuestionReversibility(ctx, magnumTreeEpic, magnumQuestionSeq, nil); err != nil {
 			t.Fatalf("SetEpicQuestionReversibility of nil: %v", err)
 		}
@@ -428,7 +433,8 @@ func TestMagnumMigrationsColumnsStore(t *testing.T) {
 
 	t.Run("a write to a row that is not stored is refused with its error", func(t *testing.T) {
 		t.Parallel()
-		s := openMagnumHeadStore(ctx, t)
+		ctx := t.Context()
+		s := openMagnumHeadStore(t)
 		if err := s.SetDesignSigil(ctx, "no-such-design", magnumDesignSigil); !errors.Is(err, ErrNoDesign) {
 			t.Errorf("SetDesignSigil of an unknown design = %v, want ErrNoDesign", err)
 		}
@@ -445,7 +451,8 @@ func TestMagnumMigrationsColumnsStore(t *testing.T) {
 
 	t.Run("existing reads of the rows are unchanged by the new columns", func(t *testing.T) {
 		t.Parallel()
-		s := openMagnumHeadStore(ctx, t)
+		ctx := t.Context()
+		s := openMagnumHeadStore(t)
 		before := readMagnumExisting(ctx, t, s)
 		for _, piece := range magnumPieces() {
 			if err := piece.write(ctx, s); err != nil {

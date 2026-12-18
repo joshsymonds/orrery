@@ -43,7 +43,7 @@ func needsFilesClimb(ctx context.Context, s *store.Store, from store.TaskBuild, 
 func TestNeedsFilesClimbStoresThePathsWithTheCause(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	if err := s.SetTaskBuild(ctx, buildEpic, 1, store.TaskBuild{}, openBuildOf()); err != nil {
 		t.Fatalf("SetTaskBuild: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestNeedsFilesClimbStoresThePathsWithTheCause(t *testing.T) {
 func TestNeedsFilesClimbWithNoPathsStoresAnEmptyArray(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	if err := s.SetTaskBuild(ctx, buildEpic, 1, store.TaskBuild{}, openBuildOf()); err != nil {
 		t.Fatalf("SetTaskBuild: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestNeedsFilesClimbWithNoPathsStoresAnEmptyArray(t *testing.T) {
 func TestNeedsFilesRefusedClimbStoresNoPaths(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openBuildStore(ctx, t)
+	s, raw := openBuildStore(t)
 	before := storedState(t, raw)
 
 	// The stored build is zero, so an open build names a different one and the write is refused.

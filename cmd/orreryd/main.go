@@ -853,13 +853,9 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	if err != nil {
 		return err
 	}
-	storePath, err := store.Path(getenv)
+	storePath, noticeLog, err := openNoticeLog(getenv)
 	if err != nil {
-		return fmt.Errorf("state directory: %w", err)
-	}
-	noticeLog, err := route.OpenLog(filepath.Join(filepath.Dir(storePath), noticeLogName))
-	if err != nil {
-		return fmt.Errorf("notice log: %w", err)
+		return err
 	}
 	// The log closes last, after the router and the notices that write to it have stopped.
 	defer closeLog(ctx, noticeLog, logger)
@@ -3518,6 +3514,18 @@ func closeStore(ctx context.Context, st *store.Store, logger *slog.Logger) {
 func shutdownRouter(router *route.Router) {
 	router.Wait()
 	router.Close()
+}
+
+func openNoticeLog(getenv func(string) string) (string, *route.Log, error) {
+	storePath, err := store.Path(getenv)
+	if err != nil {
+		return "", nil, fmt.Errorf("state directory: %w", err)
+	}
+	noticeLog, err := route.OpenLog(filepath.Join(filepath.Dir(storePath), noticeLogName))
+	if err != nil {
+		return "", nil, fmt.Errorf("notice log: %w", err)
+	}
+	return storePath, noticeLog, nil
 }
 
 // closeLog closes noticeLog and logs a failed close.

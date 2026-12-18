@@ -1450,7 +1450,9 @@ func TestOrrerydDrivesHooksEndToEnd(t *testing.T) {
 	}
 	socket := filepath.Join(dir, "orreryd.sock")
 
-	daemon := startBinary(t, "orreryd", scrubbedEnv("XDG_STATE_HOME="+t.TempDir(), "HOME="+dir),
+	stateHome := t.TempDir()
+	storetest.Seed(t, filepath.Join(stateHome, "orrery", "orrery.db"))
+	daemon := startBinary(t, "orreryd", scrubbedEnv("XDG_STATE_HOME="+stateHome, "HOME="+dir),
 		append(sessionFlags(t), "-L", name, "--socket", socket, "--judge-delay", judgeDelay,
 			"--claude", fakeClaude, "--summary-model", exampleContextName+"="+exampleModel)...)
 	daemon.waitForListener(t, socket)
@@ -1550,6 +1552,7 @@ func startSummaryDaemon(t *testing.T, server, script string) (*orreryProcess, st
 	writeFile(t, fakeClaude, script, 0o700)
 	socket := filepath.Join(dir, "orreryd.sock")
 	// HOME is dir, so the daemon's session registry is the test's own and not the developer's.
+	storetest.Seed(t, filepath.Join(dir, "orrery", "orrery.db"))
 	daemon := startBinary(t, "orreryd", scrubbedEnv("XDG_STATE_HOME="+dir, "HOME="+dir),
 		slices.Concat([]string{"-L", server, "--socket", socket, "--judge-delay", judgeDelay,
 			"--claude", fakeClaude, "--summary-model", exampleContextName + "=" + exampleModel}, sessionFlags(t))...)

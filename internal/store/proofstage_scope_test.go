@@ -264,7 +264,7 @@ func TestStageRunAuthoritiesSweepRejectsCorruptTarget(t *testing.T) {
 			ctx := t.Context()
 			f, key, _ := reservedStageRun(t)
 			if tc.name == "pin" {
-				proofExec(t, f.store, "DROP TRIGGER proof_pins_update")
+				proofExec(t, f.store, "DROP TRIGGER proof_pins_update ON proof_pins")
 				proofExec(t, f.store, tc.statement, f.scope.Change)
 			} else {
 				proofExec(t, f.store, tc.statement, key.Activation.Key())

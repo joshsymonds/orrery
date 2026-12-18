@@ -30,7 +30,6 @@ func seedPreEpicDesign(t *testing.T, path string) {
 		`INSERT INTO designs(id,title,conversation,created) VALUES ($1,'Synthetic design','synthetic-session',1700000000)`,
 		preEpicDesignID,
 	)
-
 }
 
 // TestDesignHostPreEpicDesignReadsController runs a --sessions orreryd with --host over a store holding a design row

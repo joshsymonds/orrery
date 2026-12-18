@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/synctest"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -161,6 +161,7 @@ func requireProofRefusal(t *testing.T, err error, code connect.Code) {
 }
 
 type proofBarrier struct {
+	arrived chan<- struct{}
 	policy  proof.Authorizer
 	release <-chan struct{}
 	root    *v1.ProofRecord_Scope
@@ -171,6 +172,7 @@ func (b *proofBarrier) AuthorizeProof(
 ) error {
 	if b.root == nil {
 		b.root = scope
+		b.arrived <- struct{}{}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -182,56 +184,55 @@ func (b *proofBarrier) AuthorizeProof(
 
 func exerciseProofPool(t *testing.T, service *proofService, access proof.Access, change *v1.DeliveryChange) {
 	t.Helper()
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		release := make(chan struct{})
-		var reads [4]struct {
-			barrier proofBarrier
-			page    *v1.ProofsGetResponse
-			err     error
-		}
-		var workers sync.WaitGroup
-		for i := range reads {
-			read := &reads[i]
-			read.barrier = proofBarrier{policy: access.Authorizer, release: release}
-			workers.Go(func() {
-				caller := proof.Access{Principal: access.Principal, Authorizer: &read.barrier}
-				read.page, read.err = service.reads.ReadProofs(ctx, caller, &v1.ProofsGetRequest{
-					Version: proof.Version, Root: &v1.ProofsGetRequest_Change{Change: change.Id},
-				})
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	release := make(chan struct{})
+	var reads [4]struct {
+		barrier proofBarrier
+		page    *v1.ProofsGetResponse
+		err     error
+	}
+	arrived := make(chan struct{}, len(reads))
+	var workers sync.WaitGroup
+	for i := range reads {
+		read := &reads[i]
+		read.barrier = proofBarrier{arrived: arrived, policy: access.Authorizer, release: release}
+		workers.Go(func() {
+			caller := proof.Access{Principal: access.Principal, Authorizer: &read.barrier}
+			read.page, read.err = service.reads.ReadProofs(ctx, caller, &v1.ProofsGetRequest{
+				Version: proof.Version, Root: &v1.ProofsGetRequest_Change{Change: change.Id},
 			})
+		})
+	}
+	// All readers must hold their own transaction before any policy lookup runs.
+	arrivals := 0
+	for range reads {
+		select {
+		case <-arrived:
+			arrivals++
+		case <-ctx.Done():
+			workers.Wait()
+			t.Fatalf("only %d readers reached the policy barrier", arrivals)
 		}
-		// All readers must hold their own transaction before any policy lookup runs.
-		synctest.Wait()
-		arrivals := 0
-		for i := range reads {
-			if reads[i].barrier.root != nil {
-				arrivals++
-			}
+	}
+	close(release)
+	workers.Wait()
+	valid := 0
+	for i := range reads {
+		read := &reads[i]
+		root := read.barrier.root
+		if read.err != nil || root.GetChange() != change.Id || root.GetRepository() != change.Repository ||
+			root.GetDesign() != deliveryDesign || read.page.GetVersion() != proof.Version ||
+			read.page.GetState() != v1.ProofRecord_OUTCOME_SUCCEEDED || read.page.GetSnapshot() == "" {
+			t.Errorf("reader %d: scope=%v page=%v err=%v", i, root, read.page, read.err)
+			continue
 		}
-		if arrivals == len(reads) {
-			close(release)
-			synctest.Wait() // A nested pool wait would now be durably blocked.
-		}
-		cancel()
-		workers.Wait()
-		valid := 0
-		for i := range reads {
-			read := &reads[i]
-			root := read.barrier.root
-			if read.err != nil || root.GetChange() != change.Id || root.GetRepository() != change.Repository ||
-				root.GetDesign() != deliveryDesign || read.page.GetVersion() != proof.Version ||
-				read.page.GetState() != v1.ProofRecord_OUTCOME_SUCCEEDED || read.page.GetSnapshot() == "" {
-				t.Errorf("reader %d: scope=%v page=%v err=%v", i, root, read.page, read.err)
-				continue
-			}
-			valid++
-		}
-		t.Logf("principal=%v barrier arrivals=%d valid pages with snapshots=%d", access.Principal, arrivals, valid)
-		if arrivals != len(reads) || valid != len(reads) {
-			t.Fatal("not all four readers reached policy and returned valid pages")
-		}
-	})
+		valid++
+	}
+	t.Logf("principal=%v barrier arrivals=%d valid pages with snapshots=%d", access.Principal, arrivals, valid)
+	if arrivals != len(reads) || valid != len(reads) {
+		t.Fatal("not all four readers reached policy and returned valid pages")
+	}
 }
 
 func TestProofServicePool(t *testing.T) {

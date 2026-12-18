@@ -170,7 +170,7 @@ func TestOrrerydReadyWithoutSessions(t *testing.T) {
 				if err := os.MkdirAll(filepath.Dir(f.dbPath), 0o700); err != nil {
 					t.Fatalf("make store directory: %v", err)
 				}
-				writeFile(t, f.dbPath, tc.store, 0o600)
+				writeFile(t, f.dbPath+".postgres", tc.store, 0o600)
 			}
 			notify := bindNotifySocket(t, f.root)
 			daemon := f.startReady(t, f.notifyEnv(notify.path), f.fakeClaude, false)

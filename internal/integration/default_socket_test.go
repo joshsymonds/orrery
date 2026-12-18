@@ -13,6 +13,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/orrery/internal/storetest"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
@@ -90,6 +91,7 @@ func newDefaultFixture(t *testing.T) *defaultFixture {
 		stateHome:    stateHome,
 		dbPath:       filepath.Join(stateHome, "orrery", "orrery.db"),
 	}
+	storetest.Seed(t, f.dbPath)
 	env := defaultSocketEnv(tmuxTmp)
 	defaultTmux(t, env, "-f", noConfig, "new-session", "-d", "-s", "s1", "-c", realTmp, "sleep 300")
 	t.Cleanup(func() { killDefaultServer(t, env) })

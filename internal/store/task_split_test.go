@@ -65,7 +65,7 @@ func insertSplitStep(t *testing.T, s *Store, id string) {
 	if _, err := s.fixtureExec(context.Background(), `INSERT INTO steps (id, agent, prompt, output_schema, workspace,
 		revision, worktree, done_value, read_only, owned, gate, gate_limit, started, checks, result, status, end_value,
 		reason, ended, epic, task)
-		VALUES ($1, 'implementer', 'build the split', '', '', '', '', '', 0, 'null', 'null', 0, $2, '[]', '', '', '', '',
+		VALUES ($1, 'implementer', 'build the split', '', '', '', '', '', FALSE, 'null', 'null', 0, $2, '[]', '', '', '', '',
 		0, $3, 'T1')`, id, closeAt().Unix(), climbEpic); err != nil {
 		t.Fatalf("insert step %s: %v", id, err)
 	}

@@ -25,7 +25,7 @@ import (
 // directory and stops the server on EOF even if the test binary panics.
 const supervisor = `
 set -eu
-root=$(mktemp -d /tmp/orrery-test.XXXXXXXX)
+root=$(mktemp -d "${ORRERY_TEST_PG_TMPDIR:-/tmp}/orrery-test.XXXXXXXX")
 export PGDATA="$root/data"
 trap 'pg_ctl -D "$PGDATA" -w -m immediate stop >/dev/null 2>&1 || true; rm -rf "$root"' EXIT
 initdb -U fixture --auth-local=trust --auth-host=reject --no-locale -E UTF8 >/dev/null
@@ -42,60 +42,64 @@ type server struct {
 	templates sync.Map
 }
 
-var start = sync.OnceValues(launch)
+const fixtureRole = "fixture"
+
+var start = sync.OnceValues(launch) //nolint:gochecknoglobals // One database supervisor per test binary.
 
 func launch() (*server, error) {
 	rd, wr, err := os.Pipe()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("create supervisor pipe: %w", err)
 	}
 	defer rd.Close()
-	cmd := exec.Command("sh", "-c", supervisor)
+	cmd := exec.CommandContext(context.Background(), "sh", "-c", supervisor)
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "PG") })
 	cmd.Stdin = rd
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		wr.Close()
-		return nil, err
+		_ = wr.Close()
+		return nil, fmt.Errorf("open supervisor stdout: %w", err)
 	}
 	if err = cmd.Start(); err != nil {
-		wr.Close()
-		return nil, err
+		_ = wr.Close()
+		return nil, fmt.Errorf("start supervisor: %w", err)
 	}
 	root, err := bufio.NewReader(out).ReadString('\n')
-	out.Close()
+	_ = out.Close()
 	if err != nil {
-		wr.Close()
+		_ = wr.Close()
 		return nil, errors.Join(err, cmd.Wait())
 	}
 	srv := &server{socket: strings.TrimSpace(root), lifetime: wr}
 	if err = srv.template(); err != nil {
-		wr.Close()
+		_ = wr.Close()
 		return nil, err
 	}
 	return srv, nil
 }
 
-func (s *server) config(database string) postgres.Config {
-	return postgres.Config{Socket: s.socket, Database: database, Role: "fixture", Connections: 1}
+func (srv *server) config(database string) postgres.Config {
+	return postgres.Config{Socket: srv.socket, Database: database, Role: fixtureRole, Connections: 1}
 }
-func (s *server) admin(query string) error {
+
+func (srv *server) admin(query string) error {
 	ctx := context.Background()
-	db, err := s.config("postgres").OpenPool(ctx)
+	db, err := srv.config("postgres").OpenPool(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("open admin pool: %w", err)
 	}
 	_, err = db.ExecContext(ctx, query)
 	return errors.Join(err, db.Close())
 }
-func (s *server) template() error {
-	if err := s.admin("CREATE DATABASE controller_template"); err != nil {
-		return err
+
+func (srv *server) template() error {
+	if err := srv.admin("CREATE DATABASE controller_template"); err != nil {
+		return fmt.Errorf("open template: %w", err)
 	}
 	ctx := context.Background()
-	db, err := s.config("controller_template").OpenPool(ctx)
+	db, err := srv.config("controller_template").OpenPool(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("open template pool: %w", err)
 	}
 	return errors.Join(postgres.Initialize(ctx, db), db.Close())
 }
@@ -105,76 +109,85 @@ func Prepare() error { _, err := start(); return err }
 
 // Seed clones the initialized schema once per path. Opening a path again
 // reuses the same database, including across reader and daemon restarts.
-func Seed(t testing.TB, path string) bool {
-	t.Helper()
-	return SeedFilled(t, path, "", nil)
+func Seed(tb testing.TB, path string) bool {
+	tb.Helper()
+	return SeedFilled(tb, path, "", nil)
 }
 
 // SeedFilled materializes the baseline once per key, then clones it for
 // each test. Keys never appear in a SQL identifier.
-func SeedFilled(t testing.TB, path, key string, fill func(string) error) bool {
-	t.Helper()
+func SeedFilled(tb testing.TB, path, key string, fill func(string) error) bool {
+	tb.Helper()
 	file := path + ".postgres"
 	if _, err := os.Stat(file); err == nil {
 		return false
 	} else if !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	srv, err := start()
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	template := "controller_template"
 	if fill != nil {
 		build, _ := srv.templates.LoadOrStore(key, sync.OnceValues(func() (string, error) {
 			name := fmt.Sprintf("filled_%d", srv.next.Add(1))
-			if err := srv.admin("CREATE DATABASE " + name + " TEMPLATE controller_template"); err != nil {
-				return "", err
+			if createErr := srv.admin("CREATE DATABASE " + name + " TEMPLATE controller_template"); createErr != nil {
+				return "", createErr
 			}
-			path := filepath.Join(srv.socket, name)
-			if err := srv.locator(path+".postgres", name); err != nil {
-				return "", err
+			templatePath := filepath.Join(srv.socket, name)
+			if locErr := srv.locator(templatePath+".postgres", name); locErr != nil {
+				return "", locErr
 			}
-			return name, fill(path)
+			return name, fill(templatePath)
 		}))
-		template, err = build.(func() (string, error))()
+		makeTemplate, ok := build.(func() (string, error))
+		if !ok {
+			tb.Fatal("unexpected fixture builder")
+		}
+		template, err = makeTemplate()
 		if err != nil {
-			t.Fatalf("create snapshot %s: %v", key, err)
+			tb.Fatalf("create snapshot %s: %v", key, err)
 		}
 	}
-	srv.clone(t, file, template)
+	srv.clone(tb, file, template)
 	return true
 }
-func (srv *server) clone(t testing.TB, file, template string) {
-	t.Helper()
+
+func (srv *server) clone(tb testing.TB, file, template string) {
+	tb.Helper()
 	name := fmt.Sprintf("fixture_%d", srv.next.Add(1))
 	if err := srv.admin("CREATE DATABASE " + name + " TEMPLATE " + template); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	t.Cleanup(func() {
+	tb.Cleanup(func() {
 		// Keep background workers and reconnecting clients out during teardown.
 		if err := srv.admin("ALTER DATABASE " + name + " ALLOW_CONNECTIONS false"); err != nil {
-			t.Error(err)
+			tb.Error(err)
 		}
 		if err := srv.admin("DROP DATABASE " + name + " WITH (FORCE)"); err != nil {
-			t.Error(err)
+			tb.Error(err)
 		}
 	})
 	if err := srv.locator(file, name); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 }
+
 func (srv *server) locator(file, name string) error {
 	data, err := json.Marshal(
-		map[string]string{"Socket": srv.socket, "Reader": "fixture", "Writer": "fixture", "Database": name},
+		map[string]string{"Socket": srv.socket, "Reader": fixtureRole, "Writer": fixtureRole, "Database": name},
 	)
 	if err != nil {
-		return err
+		return fmt.Errorf("encode locator: %w", err)
 	}
-	if err = os.MkdirAll(filepath.Dir(file), 0700); err != nil {
-		return err
+	if mkdirErr := os.MkdirAll(filepath.Dir(file), 0o700); mkdirErr != nil {
+		return fmt.Errorf("create locator directory: %w", mkdirErr)
 	}
-	return os.WriteFile(file, data, 0600)
+	if writeErr := os.WriteFile(file, data, 0o600); writeErr != nil {
+		return fmt.Errorf("write locator: %w", writeErr)
+	}
+	return nil
 }
 
 // Admin opens a privileged connection to a fixture created by this test
@@ -191,21 +204,27 @@ func Admin(t *testing.T, path string) *sql.DB {
 // Open returns an error for a missing or unavailable private test controller.
 func Open(t *testing.T, path string) (*sql.DB, error) {
 	t.Helper()
-	data, err := os.ReadFile(path + ".postgres")
+	data, err := os.ReadFile(filepath.Clean(path + ".postgres"))
+	if err != nil {
+		return nil, fmt.Errorf("read locator: %w", err)
+	}
+	var loc struct {
+		Socket   string `json:"socket"`
+		Database string `json:"database"`
+	}
+	if decodeErr := json.Unmarshal(data, &loc); decodeErr != nil {
+		return nil, fmt.Errorf("decode fixture locator: %w", decodeErr)
+	}
+	srv, err := start()
 	if err != nil {
 		return nil, err
 	}
-	var loc struct{ Socket, Database string }
-	if err = json.Unmarshal(data, &loc); err != nil {
-		return nil, err
-	}
-	srv, err := start()
-	if err != nil || srv.socket != loc.Socket {
-		return nil, fmt.Errorf("not a private test database: %v", err)
+	if srv.socket != loc.Socket {
+		return nil, errors.New("not a private test database")
 	}
 	db, err := srv.config(loc.Database).OpenController(t.Context(), false)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open fixture pool: %w", err)
 	}
 	return db, nil
 }
@@ -215,7 +234,11 @@ func Open(t *testing.T, path string) (*sql.DB, error) {
 func Populate(t *testing.T, path, statements string, args ...any) {
 	t.Helper()
 	db := Admin(t, path)
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	Exec(t, db, statements, args...)
 }
 
@@ -233,9 +256,15 @@ func ExecContext(ctx context.Context, db *sql.DB, query string, args ...any) (sq
 	_, err := (postgres.Writer{Pool: db}).Write(ctx, nil, func(tx *sql.Tx) error {
 		var execErr error
 		result, execErr = tx.ExecContext(ctx, query, args...)
-		return execErr
+		if execErr != nil {
+			return fmt.Errorf("execute fixture SQL: %w", execErr)
+		}
+		return nil
 	})
-	return result, err
+	if err != nil {
+		return nil, fmt.Errorf("write fixture: %w", err)
+	}
+	return result, nil
 }
 
 // Temporary creates a disposable private controller for a standalone fixture.
@@ -246,8 +275,8 @@ func Temporary() (string, error) {
 		return "", err
 	}
 	name := fmt.Sprintf("temporary_%d", srv.next.Add(1))
-	if err = srv.admin("CREATE DATABASE " + name + " TEMPLATE controller_template"); err != nil {
-		return "", err
+	if createErr := srv.admin("CREATE DATABASE " + name + " TEMPLATE controller_template"); createErr != nil {
+		return "", createErr
 	}
 	path := filepath.Join(srv.socket, name)
 	return path, srv.locator(path+".postgres", name)
@@ -267,7 +296,8 @@ func Snapshot(t *testing.T, path string) func(*testing.T, string) {
 	if err = errors.Join(err, db.Close()); err != nil {
 		t.Fatal(err)
 	}
-	dump := exec.CommandContext(t.Context(), "pg_dump", "-h", srv.socket, "-U", "fixture", "-Fc", name)
+	// #nosec G204 -- socket and database name come from this private test cluster.
+	dump := exec.CommandContext(t.Context(), "pg_dump", "-h", srv.socket, "-U", fixtureRole, "-Fc", name)
 	dump.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "PG") })
 	image, err := dump.Output()
 	if err != nil {
@@ -277,21 +307,22 @@ func Snapshot(t *testing.T, path string) func(*testing.T, string) {
 	if err = srv.admin("CREATE DATABASE " + template + " TEMPLATE template0"); err != nil {
 		t.Fatal(err)
 	}
+	// #nosec G204 -- target is a generated private fixture name.
 	restore := exec.CommandContext(
 		t.Context(),
 		"pg_restore",
 		"-h",
 		srv.socket,
 		"-U",
-		"fixture",
+		fixtureRole,
 		"--exit-on-error",
 		"-d",
 		template,
 	)
 	restore.Env = dump.Env
 	restore.Stdin = bytes.NewReader(image)
-	if output, err := restore.CombinedOutput(); err != nil {
-		t.Fatalf("restore world: %v: %s", err, output)
+	if output, restoreErr := restore.CombinedOutput(); restoreErr != nil {
+		t.Fatalf("restore world: %v: %s", restoreErr, output)
 	}
 	return func(t *testing.T, path string) {
 		t.Helper()

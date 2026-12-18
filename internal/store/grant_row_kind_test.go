@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 )
 
 // TestGrantRowKindAndExpectationRoundTrip stores a grant that ran for a kind, with the expectation it was granted with,
@@ -61,24 +63,18 @@ func TestGrantRowNoKindReadsAsUnstored(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	seedMigrated(t, path)
-	db := sql.OpenDB(newConnector(path + "?_synchronous=OFF"))
-	if _, err := db.ExecContext(
-		ctx,
+	pgtest.Populate(
+		t,
+		path,
 		`INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host)
 		VALUES ('g-before', '/proj/before', 4242, 987654, '{}', '[]', 1700000000, '', '')`,
-	); err != nil {
-		t.Fatalf("seed grant row without the kind columns: %v", err)
-	}
-	if _, err := db.ExecContext(
-		ctx,
+	)
+	pgtest.Populate(
+		t,
+		path,
 		`INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host, kind, expectation)
 		VALUES ('g-null', '/proj/null', 4242, 987654, '{}', '[]', 1700000000, '', '', NULL, NULL)`,
-	); err != nil {
-		t.Fatalf("seed grant row with NULL kind and expectation: %v", err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close the seeding connection: %v", err)
-	}
+	)
 	s, err := Open(ctx, path, noSync())
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -125,7 +121,7 @@ func TestGrantRowKindMigrationUpDown(t *testing.T) {
 	); err != nil {
 		t.Fatalf("seed grant row before 00220: %v", err)
 	}
-	rowsBefore := rowsOf(t, db, "grants")
+	rowsBefore := orderedRows(t, db, "grants", "rowid")
 	columnsBefore := grantsColumns(t, db)
 
 	if _, err := provider.UpByOne(ctx); err != nil {
@@ -136,6 +132,20 @@ func TestGrantRowKindMigrationUpDown(t *testing.T) {
 	if got := grantsColumns(t, db); !reflect.DeepEqual(got, wantColumns) {
 		t.Errorf("grants columns after Up of 00220 = %v, want %v", got, wantColumns)
 	}
+	var kind, expectation sql.NullString
+	if err := db.QueryRowContext(ctx, "SELECT kind,expectation FROM grants WHERE id='g-before'").
+		Scan(&kind, &expectation); err != nil || kind.Valid ||
+		expectation.Valid {
+		t.Fatalf("unexpected kind after migration: %v %v %v", kind, expectation, err)
+	}
+	pgtest.Populate(
+		t,
+		path,
+		`INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host,kind,expectation)
+ VALUES ('g-before','/proj/before',4242,987654,'{"build":["a"]}','["make"]',1700000000,'','',$1,$2)`,
+		kind,
+		expectation,
+	)
 	s, err := Open(ctx, path, noSync())
 	if err != nil {
 		t.Fatalf("Open after Up: %v", err)
@@ -153,11 +163,11 @@ func TestGrantRowKindMigrationUpDown(t *testing.T) {
 			row.KindStored, row.Kind, row.Expectation)
 	}
 
-	// Open migrated the store to its head, so Down to the version before 00220 rolls back every later migration first.
+	// Reverse the source migration independently of the PostgreSQL read.
 	if _, err := provider.DownTo(ctx, grantKindExpectationVersion-1); err != nil {
 		t.Fatalf("Down of 00220: %v", err)
 	}
-	if got := rowsOf(t, db, "grants"); !reflect.DeepEqual(got, rowsBefore) {
+	if got := orderedRows(t, db, "grants", "rowid"); !reflect.DeepEqual(got, rowsBefore) {
 		t.Errorf("grants after Up and Down = %v, want %v", got, rowsBefore)
 	}
 	if got := grantsColumns(t, db); !reflect.DeepEqual(got, columnsBefore) {

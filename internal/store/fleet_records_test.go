@@ -44,6 +44,7 @@ func journalRequest(id string, kind fleetv1.FleetWorkKind) *fleetv1.FleetRequest
 
 func openJournal(t *testing.T, path string) *Store {
 	t.Helper()
+	seedMigrated(t, path)
 	s, err := Open(t.Context(), path, noSync())
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +72,7 @@ func checkJournalHistory(t *testing.T, got, want fleet.History) {
 
 func TestFleetR1_DurablePins(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pins.db")
+	seedMigrated(t, path)
 	history := activeJournal("gate")
 	gate := history.Request
 	capture := journalRequest("evidence", fleetv1.FleetWorkKind_FLEET_WORK_KIND_CAPTURE)

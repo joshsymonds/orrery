@@ -520,7 +520,7 @@ func TestWatchUnavailableWhenStoreIsRemoved(t *testing.T) {
 	for range seq {
 		w.next(t)
 	}
-	if err := os.Remove(path); err != nil {
+	if err := os.Remove(path + ".postgres"); err != nil {
 		t.Fatalf("remove store: %v", err)
 	}
 	// Removing the store is no change the feed reports, so the test publishes one. The stream then reads, and the

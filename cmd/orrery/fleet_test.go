@@ -253,7 +253,6 @@ func TestFleetR1_CurrentSnapshotFault(t *testing.T) {
 		t.Fatal("expected only the sanitized controller snapshot error")
 	}
 	t.Logf("damaged current schema: exit %d, empty stdout, no SQL or path in stderr: %s", exitFailure, refusal)
-
 }
 
 func TestFleetR1_ExplainBeforeActivation(t *testing.T) {

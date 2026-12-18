@@ -368,11 +368,7 @@ func stageRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var file string
-	if err = f.store.read.QueryRowContext(ctx, "SELECT file FROM pragma_database_list WHERE name='main'").
-		Scan(&file); err != nil {
-		t.Fatal(err)
-	}
+	file := fixturePath(f.store)
 	reopened, err := Open(ctx, file, noSync())
 	if err != nil {
 		t.Fatal(err)

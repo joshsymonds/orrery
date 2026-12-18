@@ -34,11 +34,11 @@ type Snapshot struct {
 	Seq      int64
 }
 
+// Reader opens a read-only PostgreSQL pool per call or shares it until Close.
 // Serve's reader holds connections to the store.
 // Stop serve before restoring PostgreSQL.
 // Stop orreryd before replacing the database.
 // Start both after verifying the restored controller.
-// Reader opens a read-only PostgreSQL pool per call or shares it until Close.
 type Reader struct {
 	path   string
 	pooled bool
@@ -88,6 +88,8 @@ func OpenReadPool(ctx context.Context, path string) (*sql.DB, error) {
 	}
 	return db, nil
 }
+
+// Close releases the shared connection pool.
 func (r *Reader) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -95,7 +97,10 @@ func (r *Reader) Close() error {
 	if r.pool == nil {
 		return nil
 	}
-	return r.pool.Close()
+	if err := r.pool.Close(); err != nil {
+		return fmt.Errorf("close controller reader: %w", err)
+	}
+	return nil
 }
 
 // database returns the database a read runs on, and closeDB, which the read calls once it has run. A pooled reader's

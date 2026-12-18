@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5/stdlib"
@@ -16,12 +17,11 @@ func observeReads(inner driver.Connector) driver.Connector { return readConnecto
 func (c readConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	conn, err := c.Connector.Connect(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("connect controller reader: %w", err)
 	}
 	pg, ok := conn.(*stdlib.Conn)
 	if !ok {
-		_ = conn.Close()
-		return nil, fmt.Errorf("unexpected controller driver %T", conn)
+		return nil, errors.Join(fmt.Errorf("unexpected controller driver %T", conn), conn.Close())
 	}
 	return &observedReader{Conn: pg}, nil
 }
@@ -38,8 +38,11 @@ func (c *observedReader) BeginTx(ctx context.Context, opts driver.TxOptions) (dr
 		timer.ran("BEGIN")
 	}
 	tx, err := c.Conn.BeginTx(ctx, opts)
-	if err != nil || timer == nil {
-		return tx, err
+	if err != nil {
+		return nil, fmt.Errorf("begin controller read: %w", err)
+	}
+	if timer == nil {
+		return tx, nil
 	}
 	return &timedTx{Tx: tx, timer: timer}, nil
 }
@@ -57,8 +60,11 @@ func (c *observedReader) QueryContext(
 		timer.ran(query)
 	}
 	rows, err := c.Conn.QueryContext(ctx, query, args)
-	if err != nil || timer == nil || timer.end != endAtRowsClose {
-		return rows, err
+	if err != nil {
+		return nil, fmt.Errorf("query controller reader: %w", err)
+	}
+	if timer == nil || timer.end != endAtRowsClose {
+		return rows, nil
 	}
 	return &timedRows{Rows: rows, timer: timer}, nil
 }
@@ -75,5 +81,9 @@ func (c *observedReader) ExecContext(
 	if timer != nil {
 		timer.ran(query)
 	}
-	return c.Conn.ExecContext(ctx, query, args)
+	result, err := c.Conn.ExecContext(ctx, query, args)
+	if err != nil {
+		return nil, fmt.Errorf("execute controller read: %w", err)
+	}
+	return result, nil
 }

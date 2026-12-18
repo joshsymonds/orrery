@@ -158,11 +158,7 @@ func TestDeliveryStartRecovery(t *testing.T) {
 	default:
 		t.Fatal("acceptance did not wake the worker")
 	}
-	var file string
-	if err := s.read.QueryRowContext(ctx, "SELECT file FROM pragma_database_list WHERE name='main'").
-		Scan(&file); err != nil {
-		t.Fatal(err)
-	}
+	file := fixturePath(s)
 	restarted, err := Open(ctx, file, noSync())
 	if err != nil {
 		t.Fatal(err)

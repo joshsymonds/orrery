@@ -39,11 +39,11 @@ func controllerRenameSeeds() []controllerSeed {
 			[]any{"epic-other", controllerOtherHost}},
 		{"steps", `INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, done_value,
 		read_only, owned, gate, gate_limit, started, checks, result, status, end_value, reason, ended, host)
-		VALUES ($1, '', '', '', '', '', '', '', 0, '', '', 0, 0, '', '', '', '', '', 0, $2)`,
+		VALUES ($1, '', '', '', '', '', '', '', FALSE, '', '', 0, 0, '', '', '', '', '', 0, $2)`,
 			[]any{"step-machine", controllerMachineHost}},
 		{"steps", `INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, done_value,
 		read_only, owned, gate, gate_limit, started, checks, result, status, end_value, reason, ended, host)
-		VALUES ($1, '', '', '', '', '', '', '', 0, '', '', 0, 0, '', '', '', '', '', 0, $2)`,
+		VALUES ($1, '', '', '', '', '', '', '', FALSE, '', '', 0, 0, '', '', '', '', '', 0, $2)`,
 			[]any{"step-other", controllerOtherHost}},
 		{"designs", `INSERT INTO designs (id, title, conversation, created, host) VALUES ($1, '', '', 0, $2)`,
 			[]any{"design-machine", controllerMachineHost}},
@@ -94,13 +94,13 @@ func controllerRenameSeeds() []controllerSeed {
 		{
 			"pending_notices",
 			`INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged,
-		source_kind, host) VALUES (1, '%1', 's', '', 0, '', 0, 0, 0, '', $1)`,
+		source_kind, host) VALUES (1, '%1', 's', '', 0, '', 0, FALSE, FALSE, '', $1)`,
 			[]any{controllerMachineHost},
 		},
 		{
 			"pending_notices",
 			`INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged,
-		source_kind, host) VALUES (2, '%2', 's', '', 0, '', 0, 0, 0, '', $1)`,
+		source_kind, host) VALUES (2, '%2', 's', '', 0, '', 0, FALSE, FALSE, '', $1)`,
 			[]any{controllerOtherHost},
 		},
 		{"notice_history", `INSERT INTO notice_history (pane, session, state, title, body, time, host)

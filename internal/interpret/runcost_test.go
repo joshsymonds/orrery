@@ -60,7 +60,7 @@ func runCostSetup(t *testing.T, s *store.Store, path, repo, base, candidate stri
 	}
 	revision := base
 	if candidate != "" {
-		execStoreFile(t, path, "UPDATE epics SET candidate = ? WHERE id = ?", candidate, runEpic)
+		execStoreFile(t, path, "UPDATE epics SET candidate = $1 WHERE id = $2", candidate, runEpic)
 		revision = candidate
 	}
 	integrate := reviewWorkStartRun(t, s, "integrate")

@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-
+	"sync"
 	"time"
+
+	"golang.org/x/sync/semaphore"
 
 	"github.com/joshsymonds/orrery/internal/store/postgres"
 
@@ -407,6 +409,18 @@ func (s *Store) writeDB(ctx context.Context, fn func(sqlcgen.DBTX) error) error 
 	return s.writeScoped(ctx, "", fn)
 }
 
+// writerQueue admits one writer at a time in arrival order. Letting database/sql choose
+// among multiple waiters at random can starve an earlier write.
+type writerQueue struct {
+	once sync.Once
+	turn *semaphore.Weighted
+}
+
+func (q *writerQueue) gate() *semaphore.Weighted {
+	q.once.Do(func() { q.turn = semaphore.NewWeighted(1) })
+	return q.turn
+}
+
 // Each independent scope has a reserved connection. All other operations
 // take the three transaction locks in database order. Notify after release
 // so callbacks can safely open another transaction on the same pool.
@@ -421,9 +435,15 @@ func (s *Store) writeScoped(ctx context.Context, scope postgres.Scope, fn func(s
 		p = s.proofWriter
 	}
 	ctx, timer := p.slow.begin(ctx, endByCaller, "")
+	gate := p.writers.gate()
+	if err := gate.Acquire(ctx, 1); err != nil {
+		timer.finish(ctx)
+		return fmt.Errorf("open store connection: %w", err)
+	}
 	writer := postgres.Writer{Pool: p.DB, Scope: scope, Receipts: &p.receipts}
 	w := &writeConn{store: s, observer: s.observer, timer: timer}
 	changes, err := writer.Write(ctx, nil, func(tx *sql.Tx) error {
+		timer.ran("BEGIN")
 		w.conn = tx
 		if err := fn(w); err != nil {
 			return w.refusal(err)
@@ -438,9 +458,13 @@ func (s *Store) writeScoped(ctx context.Context, scope postgres.Scope, fn func(s
 		}
 		return nil
 	})
+	gate.Release(1)
+	if err == nil {
+		timer.ran("COMMIT")
+	}
 	timer.finish(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w", err)
 	}
 	if w.epicEvent {
 		s.fireCallerEvent()
@@ -551,7 +575,7 @@ func (w *writeConn) ExecContext(ctx context.Context, query string, args ...any) 
 	}
 	result, err := w.conn.ExecContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("execute store write: %w", err)
 	}
 	if _, marked := ctx.Value(epicEventKey{}).(bool); marked {
 		w.epicEvent = true
@@ -579,7 +603,11 @@ func (w *writeConn) QueryContext(ctx context.Context, query string, args ...any)
 	if err := w.observe(ctx, query); err != nil {
 		return nil, err
 	}
-	return w.conn.QueryContext(ctx, query, args...)
+	rows, err := w.conn.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query store write: %w", err)
+	}
+	return rows, nil
 }
 
 // QueryRowContext runs query with args as its prepared statement. A query that cannot be prepared runs on the connection

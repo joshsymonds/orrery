@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -35,7 +36,7 @@ func main() {
 func run() (err error) {
 	path, err := pgtest.Temporary()
 	if err != nil {
-		return err
+		return fmt.Errorf("create fixture: %w", err)
 	}
 	db, err := store.Open(context.Background(), path)
 	if err != nil {

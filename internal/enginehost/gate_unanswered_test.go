@@ -293,7 +293,9 @@ func runUnansweredRuled(t *testing.T, hasTask bool, choice ExceptionalChoice) {
 	g := startUnansweredGate(t)
 	ctx := t.Context()
 	clock := newUnansweredClock(unansweredGranted())
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "orrery.db"), storetest.NoSync())
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	storetest.Seed(t, path)
+	st, err := store.Open(ctx, path, storetest.NoSync())
 	if err != nil {
 		t.Fatalf("open the store: %v", err)
 	}

@@ -347,7 +347,7 @@ func TestProofReservationFences(t *testing.T) {
 		proofExec(
 			t,
 			a.store,
-			"CREATE TRIGGER reject_event BEFORE INSERT ON proof_run_events BEGIN SELECT RAISE(ABORT,'event rejected'); END",
+			"ALTER TABLE proof_run_events ADD CONSTRAINT reject_event CHECK (false) NOT VALID",
 		)
 		if _, err := a.runs.ReserveOrJoin(t.Context(), a.event, a.set); err == nil {
 			t.Fatal("event accepted")
@@ -357,7 +357,7 @@ func TestProofReservationFences(t *testing.T) {
 				t.Fatal(table)
 			}
 		}
-		proofExec(t, a.store, "DROP TRIGGER reject_event")
+		proofExec(t, a.store, "ALTER TABLE proof_run_events DROP CONSTRAINT reject_event")
 		if !a.reserve(t).Created {
 			t.Fatal("failed write held reservation")
 		}
@@ -467,8 +467,8 @@ func runRowCount(t *testing.T, s *Store, table string) int {
 func TestProofRecoverIgnoresOtherFreshness(t *testing.T) {
 	f, _ := runFixtures(t)
 	f.reserve(t)
-	proofExec(t, f.store, "DROP TRIGGER proof_records_update")
-	proofExec(t, f.store, "UPDATE proof_records SET record_pb=x'ff' WHERE id=$1", f.set.RequestID)
+	proofExec(t, f.store, "DROP TRIGGER proof_records_update ON proof_records")
+	proofExec(t, f.store, "UPDATE proof_records SET record_pb=decode('ff','hex') WHERE id=$1", f.set.RequestID)
 	foreign := f.event.Authority
 	foreign.FreshnessID = "other"
 	works, err := f.runs.Recoverable(t.Context(), foreign)

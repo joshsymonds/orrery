@@ -96,7 +96,9 @@ var _ fleethost.Keeper = (*fleetctl.Keeper)(nil)
 // newReadyKeeper returns a fleetctl Keeper over a new store, whose clock and timers are clock.
 func newReadyKeeper(t *testing.T, clock *readyClock) *fleetctl.Keeper {
 	t.Helper()
-	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "orrery.db"), storetest.NoSync())
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	storetest.Seed(t, path)
+	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
 		t.Fatalf("open the store: %v", err)
 	}

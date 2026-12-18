@@ -11,6 +11,7 @@ import (
 
 func TestFleetR2_AtomicJournal(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "atomic.db")
+	seedMigrated(t, path)
 	history := activeJournal("gate")
 	request := history.Request
 	for _, record := range history.Records {

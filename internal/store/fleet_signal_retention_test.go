@@ -14,7 +14,9 @@ import (
 func TestFleetR3_NodeSampleRetention(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "retention.db"))
+	path := filepath.Join(t.TempDir(), "retention.db")
+	seedMigrated(t, path)
+	s, err := Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +61,7 @@ func TestFleetR3_NodeSampleRetention(t *testing.T) {
 	checkRows := func(stage, wantIDs string, wantHealth int) {
 		t.Helper()
 		var ids string
-		const query = `SELECT group_concat(sample_id) FROM (SELECT sample_id FROM signal_samples ORDER BY sample_id)`
+		const query = `SELECT string_agg(sample_id, ',' ORDER BY sample_id) FROM signal_samples`
 		if err := s.read.QueryRowContext(ctx, query).Scan(&ids); err != nil {
 			t.Fatal(err)
 		}

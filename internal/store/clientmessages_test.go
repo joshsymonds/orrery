@@ -1,7 +1,6 @@
 package store_test
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"path/filepath"
@@ -17,8 +16,9 @@ import (
 
 // openClientMessageStore returns a migrated store at a fresh path, and a raw handle to the same file for the test's own
 // reads and writes. The store is closed when the test ends.
-func openClientMessageStore(ctx context.Context, t *testing.T) (*store.Store, *sql.DB) {
+func openClientMessageStore(t *testing.T) (*store.Store, *sql.DB) {
 	t.Helper()
+	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	store.SeedMigrated(t, path)
 	s, err := store.Open(ctx, path, store.NoSync())
@@ -90,11 +90,11 @@ func clientMessageIDs(messages []store.ClientMessage) []string {
 // client_messages, never the time a call takes.
 func TestClientMessageStore(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
 
 	t.Run("stores a message and reads it back with its device, kind, target, body and queued mark", func(t *testing.T) {
 		t.Parallel()
-		s, raw := openClientMessageStore(ctx, t)
+		ctx := t.Context()
+		s, raw := openClientMessageStore(t)
 		writes := countClientMessageWrites(t, raw)
 		msg := sentClientMessage("message-a", 1)
 
@@ -123,7 +123,8 @@ func TestClientMessageStore(t *testing.T) {
 
 	t.Run("a repeat of a stored id from its device answers the stored row with no second write", func(t *testing.T) {
 		t.Parallel()
-		s, raw := openClientMessageStore(ctx, t)
+		ctx := t.Context()
+		s, raw := openClientMessageStore(t)
 		writes := countClientMessageWrites(t, raw)
 		msg := sentClientMessage("message-a", 1)
 		if _, _, err := s.StoreClientMessage(ctx, msg); err != nil {
@@ -151,7 +152,8 @@ func TestClientMessageStore(t *testing.T) {
 
 	t.Run("an id of another device is refused with ErrClientMessageTaken and nothing is written", func(t *testing.T) {
 		t.Parallel()
-		s, raw := openClientMessageStore(ctx, t)
+		ctx := t.Context()
+		s, raw := openClientMessageStore(t)
 		writes := countClientMessageWrites(t, raw)
 		msg := sentClientMessage("message-a", 1)
 		if _, _, err := s.StoreClientMessage(ctx, msg); err != nil {
@@ -178,7 +180,8 @@ func TestClientMessageStore(t *testing.T) {
 
 	t.Run("a reused device_seq under another id is refused with ErrClientMessageTaken", func(t *testing.T) {
 		t.Parallel()
-		s, raw := openClientMessageStore(ctx, t)
+		ctx := t.Context()
+		s, raw := openClientMessageStore(t)
 		writes := countClientMessageWrites(t, raw)
 		if _, _, err := s.StoreClientMessage(ctx, sentClientMessage("message-a", 1)); err != nil {
 			t.Fatalf("StoreClientMessage: %v", err)
@@ -205,7 +208,8 @@ func TestClientMessageStore(t *testing.T) {
 
 	t.Run("pending messages are listed in stored order, without the delivered and failed ones", func(t *testing.T) {
 		t.Parallel()
-		s, _ := openClientMessageStore(ctx, t)
+		ctx := t.Context()
+		s, _ := openClientMessageStore(t)
 		// The ids are not in sorted order, so the list is in stored order, not id order.
 		for _, msg := range []store.ClientMessage{
 			sentClientMessage("message-z", 1),
@@ -231,7 +235,8 @@ func TestClientMessageStore(t *testing.T) {
 
 	t.Run("a change of state clears told, and telling the device sets it", func(t *testing.T) {
 		t.Parallel()
-		s, raw := openClientMessageStore(ctx, t)
+		ctx := t.Context()
+		s, raw := openClientMessageStore(t)
 		writes := countClientMessageWrites(t, raw)
 		msg := sentClientMessage("message-a", 1)
 		if _, _, err := s.StoreClientMessage(ctx, msg); err != nil {
@@ -292,7 +297,8 @@ func TestClientMessageStore(t *testing.T) {
 
 	t.Run("begin sets the begun mark once, and a second begin is refused", func(t *testing.T) {
 		t.Parallel()
-		s, raw := openClientMessageStore(ctx, t)
+		ctx := t.Context()
+		s, raw := openClientMessageStore(t)
 		if _, _, err := s.StoreClientMessage(ctx, sentClientMessage("message-a", 1)); err != nil {
 			t.Fatalf("StoreClientMessage: %v", err)
 		}
@@ -318,7 +324,8 @@ func TestClientMessageStore(t *testing.T) {
 
 	t.Run("a message is found by its work item, with the work's settled Result", func(t *testing.T) {
 		t.Parallel()
-		s, _ := openClientMessageStore(ctx, t)
+		ctx := t.Context()
+		s, _ := openClientMessageStore(t)
 		work, err := s.QueueWork(ctx, "host-a", fleetv1.WorkKind_WORK_KIND_SEND_TEXT, store.WorkOwner{}, []byte("work"),
 			time.Unix(1700000040, 0))
 		if err != nil {
@@ -361,7 +368,8 @@ func TestClientMessageStore(t *testing.T) {
 
 	t.Run("a missing id is an error that matches sql.ErrNoRows", func(t *testing.T) {
 		t.Parallel()
-		s, _ := openClientMessageStore(ctx, t)
+		ctx := t.Context()
+		s, _ := openClientMessageStore(t)
 		if _, err := s.ClientMessage(ctx, "message-missing"); !errors.Is(err, sql.ErrNoRows) {
 			t.Errorf("ClientMessage: err = %v, want one that matches sql.ErrNoRows", err)
 		}

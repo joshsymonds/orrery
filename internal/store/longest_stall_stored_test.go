@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/pressly/goose/v3"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 )
 
 // runPulseVersion is the version of 00224_run_pulse.sql, the migration that adds the grant, longest stall and held time
@@ -22,7 +24,7 @@ const runPulseVersion = 224
 func dbBeforeRunPulse(t *testing.T) (string, *sql.DB, *goose.Provider) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	seedMigrated(t, path)
+	sqliteSnapshot(t, path)
 	db := sql.OpenDB(newConnector(path + "?_synchronous=OFF"))
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() {
@@ -66,6 +68,17 @@ func TestLongestStallStoredMigrationKeepsRuns(t *testing.T) {
 	if _, err := provider.UpByOne(ctx); err != nil {
 		t.Fatalf("Up of 00224: %v", err)
 	}
+	var grant string
+	var stall, held sql.NullInt64
+	if err = db.QueryRowContext(ctx, "SELECT grant,longest_stall_usec,held_usec FROM process_runs WHERE id=?", id).
+		Scan(&grant, &stall, &held); err != nil || grant != "" || stall.Valid ||
+		held.Valid {
+		t.Fatalf("unexpected pulse after migration: %q %v %v %v", grant, stall, held, err)
+	}
+	seedMigrated(t, path)
+	pgtest.Populate(t, path, `INSERT INTO process_runs
+ (id,kind,repository,epic,task,argv,command_key,started,ended,run_usec,exit,killed,cpu_usec,peak_bytes,machine,"grant",longest_stall_usec,held_usec)
+ VALUES ($1,'capture','orrery','epic-a','task-1','["go","test","./..."]','go test ./...',1700000000123,1700000005456,5432000,0,0,2000000,4096,'vermissian',$2,$3,$4)`, id, grant, stall, held)
 	s, err := Open(ctx, path, noSync())
 	if err != nil {
 		t.Fatalf("Open after Up: %v", err)

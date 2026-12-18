@@ -542,7 +542,7 @@ func TestTakeMainRequestOvertakenByReleaseEndsFailedSayingSo(t *testing.T) {
 			if w.started() {
 				t.Fatalf("take main run started while the batch's gate runs")
 			}
-			execStoreFile(t, w.path, `UPDATE epics SET phase = ? WHERE id = ?`, phase, runEpic)
+			execStoreFile(t, w.path, `UPDATE epics SET phase = $1 WHERE id = $2`, phase, runEpic)
 			w.runner.limitOrigin = func(context.Context, time.Duration) (context.Context, context.CancelFunc) {
 				t.Errorf("origin read for an epic that is %s, want no read", phase)
 				return t.Context(), func() {}

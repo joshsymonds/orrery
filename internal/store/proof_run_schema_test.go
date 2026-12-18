@@ -16,7 +16,7 @@ import (
 func TestProofRunSchema(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "runs.db")
-	seedMigrated(t, path)
+	sqliteSnapshot(t, path)
 	db := sql.OpenDB(newConnector(path + "?_synchronous=OFF&_foreign_keys=on"))
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() {
@@ -48,22 +48,14 @@ func TestProofRunSchema(t *testing.T) {
 	const tables = "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name GLOB 'proof_run*'"
 	t.Run("fresh", func(t *testing.T) {
 		count(t, tables, 5)
-		fresh, err := Open(ctx, filepath.Join(t.TempDir(), "fresh.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() {
-			if err := fresh.Close(); err != nil {
-				t.Error(err)
-			}
-		}()
+		fresh := sqliteSnapshot(t, filepath.Join(t.TempDir(), "fresh.db"))
 		const objects = `SELECT group_concat(sql, char(10)) FROM
  (SELECT sql FROM sqlite_schema WHERE tbl_name GLOB 'proof_run*' ORDER BY name)`
 		var want, got string
-		if err = db.QueryRowContext(ctx, objects).Scan(&want); err != nil {
+		if err := db.QueryRowContext(t.Context(), objects).Scan(&want); err != nil {
 			t.Fatal(err)
 		}
-		if err = fresh.db.DB.QueryRowContext(ctx, objects).Scan(&got); err != nil || got != want {
+		if err := fresh.QueryRowContext(t.Context(), objects).Scan(&got); err != nil || got != want {
 			t.Fatalf("fresh proof schema differs: %v\n%s", err, got)
 		}
 	})

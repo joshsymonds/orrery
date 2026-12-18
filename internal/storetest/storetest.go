@@ -4,6 +4,7 @@ package storetest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -13,7 +14,12 @@ import (
 )
 
 // Prepare initializes the private database template.
-func Prepare() error { return pgtest.Prepare() }
+func Prepare() error {
+	if err := pgtest.Prepare(); err != nil {
+		return fmt.Errorf("prepare fixture: %w", err)
+	}
+	return nil
+}
 
 // NoSync preserves the test option signature. PostgreSQL always uses durable commits.
 func NoSync() store.Option { return store.WithSynchronous(store.SynchronousOff) }
@@ -27,7 +33,7 @@ func SeedFilled(t *testing.T, path, key string, fill func(context.Context, *stor
 	pgtest.SeedFilled(t, path, key, func(file string) error {
 		s, err := store.Open(t.Context(), file)
 		if err != nil {
-			return err
+			return fmt.Errorf("open fixture: %w", err)
 		}
 		return errors.Join(fill(t.Context(), s), s.Close())
 	})

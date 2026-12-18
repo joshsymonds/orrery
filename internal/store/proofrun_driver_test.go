@@ -13,7 +13,7 @@ import (
 func TestProofPlacementUpgrade(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "placement.db")
-	seedMigrated(t, path)
+	sqliteSnapshot(t, path)
 	db := sql.OpenDB(newConnector(path + "?_foreign_keys=on"))
 	defer func() {
 		if err := db.Close(); err != nil {
@@ -42,16 +42,8 @@ func TestProofPlacementUpgrade(t *testing.T) {
 	if err := db.QueryRowContext(ctx, definition).Scan(&upgraded); err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := Open(ctx, filepath.Join(t.TempDir(), "fresh.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := fresh.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	if err := fresh.db.DB.QueryRowContext(ctx, definition).Scan(&baseline); err != nil || baseline != upgraded {
+	fresh := sqliteSnapshot(t, filepath.Join(t.TempDir(), "fresh.db"))
+	if err := fresh.QueryRowContext(ctx, definition).Scan(&baseline); err != nil || baseline != upgraded {
 		t.Fatal(err, baseline, upgraded)
 	}
 }
