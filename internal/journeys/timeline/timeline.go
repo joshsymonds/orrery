@@ -203,15 +203,21 @@ func openSpans(sum *Summary, starts []journeys.Event) map[string]int {
 	sum.Spans = make([]Span, 0, len(starts))
 	opened := make(map[string]int, len(starts))
 	// The executable registers before it receives the model in its first request.
-	models := map[string]string{}
+	type identity struct{ model, role string }
+	first := map[string]identity{}
 	for _, e := range starts {
-		if e.Kind == journeys.Prompt && e.Source == "peer" && e.Attempt != "" && models[e.Attempt] == "" {
-			models[e.Attempt] = e.Model
+		if _, known := first[e.Attempt]; e.Kind == journeys.Prompt && e.Source == "peer" && e.Attempt != "" && !known {
+			first[e.Attempt] = identity{e.Model, e.Role}
 		}
 	}
 	for i, s := range starts {
-		if s.Kind == journeys.Process && s.Source == "peer" && s.Model == "" {
-			s.Model = models[s.Attempt]
+		if s.Kind == journeys.Process && s.Source == "peer" {
+			if s.Model == "" {
+				s.Model = first[s.Attempt].model
+			}
+			if s.Role == "" {
+				s.Role = first[s.Attempt].role
+			}
 		}
 		sum.Spans = append(sum.Spans, Span{
 			ID: s.ID, Source: s.Source, Kind: s.Kind, Name: s.Name, Stage: stage(s.Name), Attempt: s.Attempt,
