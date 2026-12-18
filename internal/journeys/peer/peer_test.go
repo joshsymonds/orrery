@@ -239,7 +239,12 @@ func harnesses() map[string]func(*testing.T, func(context.Context, Request) (Rep
 		},
 		"codex": func(t *testing.T, turn func(context.Context, Request) (Reply, error)) conversation {
 			t.Helper()
-			return openCodex(t, codex.Config{Dir: t.TempDir(), Model: "fixture-codex", ReadOnly: true}, codexLaunch(), turn)
+			return openCodex(
+				t,
+				codex.Config{Dir: t.TempDir(), Model: "fixture-codex", ReadOnly: true},
+				codexLaunch(),
+				turn,
+			)
 		},
 	}
 }
@@ -247,7 +252,7 @@ func harnesses() map[string]func(*testing.T, func(context.Context, Request) (Rep
 func TestMainRejectsUnknownHarness(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
-	if err := Main(t.Context(), "gemini", strings.NewReader(""), &out); err == nil {
+	if err := Main(t.Context(), "gemini", strings.NewReader(""), &out, nil); err == nil {
 		t.Fatal("unknown harness accepted")
 	}
 	if out.Len() != 0 {

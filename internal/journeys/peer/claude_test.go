@@ -55,8 +55,20 @@ func TestClaudePeerServesProductionSession(t *testing.T) {
 			}
 
 			want := []Request{
-				{Harness: "claude", Model: "fixture-claude", Prompt: fixturePrompt, Session: started.SessionID, Args: args},
-				{Harness: "claude", Model: "fixture-claude", Prompt: "fixture follow-up", Session: started.SessionID, Args: args},
+				{
+					Harness: "claude",
+					Model:   "fixture-claude",
+					Prompt:  fixturePrompt,
+					Session: started.SessionID,
+					Args:    args,
+				},
+				{
+					Harness: "claude",
+					Model:   "fixture-claude",
+					Prompt:  "fixture follow-up",
+					Session: started.SessionID,
+					Args:    args,
+				},
 			}
 			if got := rec.requests(); !reflect.DeepEqual(got, want) {
 				t.Fatalf("backend requests:\n got %+v\nwant %+v", got, want)

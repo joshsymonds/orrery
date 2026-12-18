@@ -71,8 +71,20 @@ func TestCodexPeerServesProductionDriver(t *testing.T) {
 			}
 
 			want := []Request{
-				{Harness: "codex", Model: "fixture-codex", Prompt: fixturePrompt, Session: started.SessionID, Args: args},
-				{Harness: "codex", Model: "fixture-codex", Prompt: "fixture follow-up", Session: started.SessionID, Args: args},
+				{
+					Harness: "codex",
+					Model:   "fixture-codex",
+					Prompt:  fixturePrompt,
+					Session: started.SessionID,
+					Args:    args,
+				},
+				{
+					Harness: "codex",
+					Model:   "fixture-codex",
+					Prompt:  "fixture follow-up",
+					Session: started.SessionID,
+					Args:    args,
+				},
 			}
 			if got := rec.requests(); !reflect.DeepEqual(got, want) {
 				t.Fatalf("backend requests:\n got %+v\nwant %+v", got, want)
