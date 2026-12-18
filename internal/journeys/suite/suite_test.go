@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -89,10 +90,11 @@ func TestJourneys(t *testing.T) {
 func TestRuntimeSelection(t *testing.T) {
 	t.Parallel()
 	actual, err := smokeNames()
-	if err != nil || !slices.Contains(actual, "runtime-claude") || !slices.Contains(actual, "conversation-happy") ||
-		!slices.Contains(actual, "delivery-proposal") ||
-		slices.Contains(actual, "conversation-misdelivery") {
-		t.Fatalf("wrong Go smoke set %v: %v", actual, err)
+	// The smoke set is exactly these cases in declaration order: a case added to or dropped from it changes what just
+	// check runs and what CI's remaining selection reuses, so it must change here too.
+	want := []string{"runtime-claude", "delivery-proposal", "conversation-happy"}
+	if err != nil || !slices.Equal(actual, want) {
+		t.Fatalf("Go smoke set %v (%v), want exactly %v", actual, err, want)
 	}
 	for _, bad := range []string{"", "runtime-unknown", "runtime,"} {
 		if _, err := selectCases(bad, true); err == nil {
@@ -105,10 +107,19 @@ func TestRuntimeSelection(t *testing.T) {
 	}
 }
 
+// An unset ORRERY_JOURNEY_SMOKE_REPORT is refused before any file is opened, and the refusal names the variable, so
+// CI's remaining selection points at its missing wiring rather than at whatever an empty path resolves to.
 func TestRemainingNeedsTheReviewedSmokeReport(t *testing.T) {
 	t.Parallel()
-	if err := checkSmoke("", strings.Repeat("a", 40)); err == nil {
+	err := checkSmoke("", strings.Repeat("a", 40))
+	if err == nil {
 		t.Fatal("missing smoke evidence was accepted")
+	}
+	if pathErr, opened := errors.AsType[*fs.PathError](err); opened {
+		t.Errorf("an empty smoke report path was opened as %q: %v", pathErr.Path, err)
+	}
+	if !strings.Contains(err.Error(), "ORRERY_JOURNEY_SMOKE_REPORT") {
+		t.Errorf("refusal %q does not name ORRERY_JOURNEY_SMOKE_REPORT", err)
 	}
 }
 

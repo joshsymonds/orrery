@@ -326,6 +326,30 @@ func TestVerifyRejectsUnprovenSmokeEvidence(t *testing.T) {
 	}
 }
 
+// A full check of a tree with uncommitted changes logs its revision as COMMIT-dirty (suite/parent_test.go). Those cases
+// did not test any commit, so the refusal names the dirty revision the suite logged rather than reporting that it
+// logged no revision.
+func TestVerifyNamesADirtyTestedTree(t *testing.T) {
+	t.Parallel()
+	for _, tested := range []string{reviewed + "-dirty", other + "-dirty"} {
+		t.Run(tested, func(t *testing.T) {
+			t.Parallel()
+			var r report
+			r.suite(t, suitePkg, tested, smoke(), nil)
+			err := reuse.Verify(r.reader(), reviewed, smoke())
+			if err == nil {
+				t.Fatal("smoke cases run on a dirty tree were accepted for the reviewed commit")
+			}
+			if !strings.Contains(err.Error(), tested) {
+				t.Errorf("error %q does not name the dirty tested revision %s", err, tested)
+			}
+			if strings.Contains(err.Error(), "0 times") {
+				t.Errorf("error %q says no revision was logged when a dirty one was", err)
+			}
+		})
+	}
+}
+
 func TestVerifyReturnsTheReadError(t *testing.T) {
 	t.Parallel()
 	var r report
