@@ -44,11 +44,16 @@ import (
 //	peer      Process   model       start       a model process launched (instrument); Role director for the session
 //	peer      Barrier   placed      end         a director turn ran: Attempt is its process, Host what uname -n gave
 //	                                            inside it, Outcome fresh or resume from its argv, Data the ordinal
+//	peer      Recovery  resume-working  end     the controller's recovery turn ran after both placements: Attempt its
+//	                                            process, Host the node it reported
+//	owner     Protocol  state       start       the owner's read begins, before any wait on a recovery reply
 //	owner     Protocol  reply       end         one reply item of a single conversation read from 0; Data its text
 //	owner     Protocol  state       end         the session's state in that read
 //	observer  Command   placements  end         the worker's placements file read once at the end; Data its content
 //	fixture   Process   <worker>    start, exit the supervisor's record of the worker's node process
 const (
+	// recoveryPrompt is the prompt of the controller's recovery turn after a lost holder.
+	recoveryPrompt   = "Resume working."
 	partitionResumed = "Already recorded both turns."
 	partitionSession = "fedcba9876543210fedcba9876543210"
 	partitionFirst   = "Record where the first turn runs."
@@ -140,7 +145,7 @@ func partitionScript(rec journeys.Recorder) script {
 		switch {
 		case t.Caller != partitionSession:
 			return "", errors.New("unexpected placement caller")
-		case t.Prompt == "Resume working." && slices.Contains(t.Args, "--resume"):
+		case t.Prompt == recoveryPrompt && slices.Contains(t.Args, "--resume"):
 			// The owner send can race with notice of the loss. If the queued
 			// turn already ran, recovery must not do its work a second time.
 			out, err := t.run("cat", partitionFile)
@@ -222,6 +227,9 @@ func (d disruption) play(ctx context.Context, rt *runtime, rec journeys.Recorder
 	if err := awaitClosures(ctx, rec, 2); err != nil {
 		return err
 	}
+	// The recovery turn runs off this path. The read is marked as begun before the wakes are looked at, so a wake
+	// recorded before the mark has its reply waited for and in the read, and the verdict judges any later one as late.
+	rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: partitionState, Phase: "start"})
 	for _, e := range rec.Snapshot() {
 		if e.Name == "resume-working" {
 			if err := rt.partitionSettle(ctx, partitionResumed, false); err != nil {
@@ -553,7 +561,9 @@ func (v partitionView) ordinal(i int) string { return string(v.events[i].Data) }
 //	sent-while-away    exactly one owner send, Outcome ok, after the cut end and before any mend start
 //	no-local-fallback  at least one placed event, each with Host the worker
 //	held-until-mended  every placed 2 after the mend start
-//	once               placed ordinals exactly 1 then 2; reply texts exactly turn 1 then turn 2 on the worker
+//	once               placed ordinals exactly 1 then 2; reply texts exactly turn 1 then turn 2 on the worker, then the
+//	                   recovery reply when a wake precedes the read start, and with or without it when the wake
+//	                   follows; at most one wake, after placed 2, on the worker in the second director process
 //	effects-once       exactly one placements read, Data exactly "1\n2\n"
 //	settled            exactly one state, Outcome done
 //	node-kept          no fixture event of the worker from the cut start to the state
@@ -647,20 +657,37 @@ func (v partitionView) once() bool {
 	for _, i := range answered {
 		replies = append(replies, string(v.events[i].Data))
 	}
-	want := []string{partitionReplyText("1", v.d.worker), partitionReplyText("2", v.d.worker)}
-	wakes := v.all(partitionIs("peer", journeys.Recovery, "resume-working", "end"))
-	if len(wakes) > 0 {
-		starts := v.directors()
-		if v.d.holder != "fresh" || len(wakes) != 1 || len(starts) != 2 {
-			return false
-		}
-		wake := v.events[wakes[0]]
-		if wake.Host != v.d.worker || wake.Attempt != v.events[starts[1]].Attempt {
-			return false
-		}
-		want = append(want, partitionResumed)
+	if !slices.Equal(ordinals, []string{"1", "2"}) {
+		return false
 	}
-	return slices.Equal(ordinals, []string{"1", "2"}) && slices.Equal(replies, want)
+	want := []string{partitionReplyText("1", v.d.worker), partitionReplyText("2", v.d.worker)}
+	recovered := append(slices.Clone(want), partitionResumed)
+	wakes := v.all(partitionIs("peer", journeys.Recovery, "resume-working", "end"))
+	if len(wakes) == 0 {
+		return slices.Equal(replies, want)
+	}
+	reading := v.at(partitionIs("owner", journeys.Protocol, partitionState, "start"))
+	if !v.wakeInPlace(wakes) || reading < 0 {
+		return false
+	}
+	if wakes[0] < reading {
+		return slices.Equal(replies, recovered)
+	}
+	return slices.Equal(replies, want) || slices.Equal(replies, recovered)
+}
+
+// wakeInPlace reports whether wakes is a single recovery wake that follows the owner's queued turn and ran in the
+// resumed process on the worker.
+func (v partitionView) wakeInPlace(wakes []int) bool {
+	starts := v.directors()
+	queued := v.at(func(e journeys.Event) bool {
+		return partitionIs("peer", journeys.Barrier, partitionPlaced, "end")(e) && string(e.Data) == "2"
+	})
+	if v.d.holder != "fresh" || len(wakes) != 1 || len(starts) != 2 || queued < 0 || wakes[0] < queued {
+		return false
+	}
+	wake := v.events[wakes[0]]
+	return wake.Host == v.d.worker && wake.Attempt == v.events[starts[1]].Attempt
 }
 
 func (v partitionView) effectsOnce() bool {

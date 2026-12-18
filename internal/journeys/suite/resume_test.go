@@ -21,11 +21,13 @@ import (
 // The R6 disconnected resume. The owner starts one Codex Director session on the worker through Control.Start, and
 // its first turn runs there in a fresh thread. The owner's second prompt reaches the same process, whose thread takes it
 // and which then holds it with nothing answered (peer.Reply.Hold), so the controller never reads its receipt and the
-// prompt stays owed. The fixture then kills the session's holder (partitionKillHolder) and attaches resumeFiller more
-// user messages to the thread (peer.RecordCodexHistory), so the second prompt's record lies several pages deep. The
-// owner's third prompt resumes the session in a new process. The controller carries the unanswered second prompt to that
-// launch, and the production driver must read the thread's history through every page, find the second prompt already
-// taken and send only the third, under the policy the first process ran with.
+// prompt stays owed. While that process holds it, the fixture attaches resumeFiller more user messages to the thread
+// (peer.RecordCodexHistory), so the second prompt's record lies several pages deep before any resumed launch can read
+// it, and then kills the session's holder (partitionKillHolder). The owner's third prompt resumes the session in a new
+// process. The controller carries the unanswered second prompt to that launch, and the production driver must read the
+// thread's history through every page, find the second prompt already taken and send only the third, under the policy
+// the first process ran with. The controller's own recovery turn (recoveryPrompt) may run in that process too, off the
+// owner's path.
 //
 // Vocabulary. The verdict reads these events and nothing else.
 //
@@ -33,12 +35,13 @@ import (
 //	owner     Protocol  start         end         Control.Start answered; Host the worker, Outcome ok
 //	peer      Process   model         start       a model process launched (instrument); Role director for the session
 //	peer      Barrier   resume-turn   end         a director turn reached its backend: Attempt its process, Data the JSON
-//	                                              of resumeTurn
+//	                                              of resumeTurn; the recovery turn has Ordinal recovery
 //	peer      Protocol  history-page  end         one thread/items/list page the Codex peer answered: Attempt its process,
 //	                                              Data the JSON of resumePage
 //	fleet     Recovery  kill-holder   start, end  the holder loss: before the call, and once the holder has exited
 //	observer  Command   history       end         the filler attached to the thread; Data the JSON of resumeHistory
 //	owner     Protocol  send          end         Inbox.Send answered; Data the prompt's ordinal, Outcome ok
+//	owner     Protocol  state         start       the owner's read begins
 //	owner     Protocol  prompt        end         one prompt item of a single conversation read from 0; Data its text
 //	owner     Protocol  reply         end         one reply item of that read; Data its text
 //	owner     Protocol  state         end         the session's state in that read
@@ -50,21 +53,25 @@ import (
 // first and second director model starts.
 //
 //	started               exactly one owner start, Outcome ok, Host the worker
-//	accepted-before-loss  a kill-holder start, and before it a turn 2 in the first director process
+//	accepted-before-loss  a kill-holder start, and before it and before every history event a turn 2 in the first
+//	                      director process
 //	holder-lost           fleet Recovery events exactly kill-holder start then end, Host the worker; exactly one send of
-//	                      2 and one of 3, both Outcome ok; send 2 before the kill start; exactly one history event, after
-//	                      the kill end; send 3 after it
+//	                      2 and one of 3, both Outcome ok; send 2 before the kill start; exactly one history event,
+//	                      before the kill start; send 3 after the kill end
 //	paged                 a second director process; at least resumePages history pages, every one in that process, on
 //	                      the history's thread, after its start and before its first turn; the first with no cursor, each
 //	                      later one at the cursor the page before named next, and only the last naming none; their items
 //	                      add up to the history's items and the resumeTaken items the first process recorded
-//	no-duplicate          turn ordinals exactly 1, 2, 3
+//	no-duplicate          turn ordinals apart from recovery exactly 1, 2, 3; at most one recovery turn, after turn 2
 //	resumed               exactly two director processes, the second started after the kill end; every turn in one of
 //	                      them and on the history's thread; the first's turns not resumed, the second's resumed, and at
 //	                      least one in the second
 //	resumed-policy        every turn of the second process has the model and the effective policy, apart from Resumed, of
 //	                      the first turn of the first
-//	conversation          prompt texts exactly the first, second and third prompts; reply texts exactly turn 1 then turn 3
+//	conversation          apart from the recovery's, prompt texts exactly the first, second and third prompts and reply
+//	                      texts exactly turn 1 then turn 3; the recovery prompt and reply once each when the first
+//	                      recovery turn precedes the read start, at most once each, the reply only with the prompt, when
+//	                      it follows, and absent with no recovery turn
 //	settled               exactly one state, Outcome done
 const (
 	resumeName   = "routing-resume"
@@ -72,8 +79,10 @@ const (
 	resumeFirst  = "Answer the resume journey's first prompt."
 	resumeSecond = "Take the resume journey's second prompt and keep its turn open."
 	resumeThird  = "Answer the resume journey's third prompt."
-	// resumeFiller is how many user messages the fixture attaches to the thread after the holder is lost.
+	// resumeFiller is how many user messages the fixture attaches to the thread before the holder is lost.
 	resumeFiller = 70
+	// resumeRecovery is the ordinal recorded for the controller's recovery turn.
+	resumeRecovery = "recovery"
 	// resumeTaken is how many items the first process records: turn 1's prompt and answer, and turn 2's prompt.
 	resumeTaken = 3
 	// resumePages is the fewest history pages that count as several.
@@ -99,7 +108,8 @@ const (
 )
 
 // resumeTurn is one director turn as its backend received it: the ordinal of its prompt, the thread it ran in, and the
-// model and effective policy its launch reported. A prompt that is none of the owner's three has no ordinal.
+// model and effective policy its launch reported. The recovery prompt in a resumed process has resumeRecovery, and any
+// other prompt that is none of the owner's three has no ordinal.
 type resumeTurn struct {
 	Ordinal, Thread, Model string
 	Policy                 peer.Policy
@@ -182,8 +192,8 @@ func (w *resumeWorld) play(rec journeys.Recorder) script {
 		ordinal := resumeOrdinal(t.Prompt)
 		// As in holder-loss, the automatic recovery message can follow
 		// the already delivered owner send. It never replays that send.
-		if t.Policy.Resumed && t.Prompt == "Resume working." {
-			ordinal = "recovery"
+		if t.Policy.Resumed && t.Prompt == recoveryPrompt {
+			ordinal = resumeRecovery
 			rec.Emit(
 				journeys.Event{
 					Source:  "peer",
@@ -258,7 +268,7 @@ func (w *resumeWorld) flush(rec journeys.Recorder) error {
 }
 
 // act starts the session, waits for the first reply, sends the second prompt and waits until the first process has
-// taken it, loses the holder, attaches the filler, sends the third prompt, waits for its reply and a settled session,
+// taken it, attaches the filler, loses the holder, sends the third prompt, waits for its reply and a settled session,
 // records any history page not yet recorded and reads the conversation once. Every wait is on an event: a conversation
 // watch that reaches the wanted reply and state, a recorded turn, or a fixture call that returns once its effect holds.
 func (w *resumeWorld) act(ctx context.Context, rec journeys.Recorder) error {
@@ -274,11 +284,13 @@ func (w *resumeWorld) act(ctx context.Context, rec journeys.Recorder) error {
 	if _, err := rec.Await(ctx, resumeTurnIs("2")); err != nil {
 		return fmt.Errorf("resume: wait for the second prompt to be taken: %w", err)
 	}
-	loss := disruption{worker: resumeWorker, cut: resumeKill}
-	if err := loss.around(ctx, w.rt, rec, loss.cut, loss.disrupt); err != nil {
+	// The held process writes nothing more to the thread, and no resumed process exists until the holder is lost, so
+	// any resumed launch, the controller's recovery included, finds the filler already in the history.
+	if err := w.attach(rec); err != nil {
 		return err
 	}
-	if err := w.attach(rec); err != nil {
+	loss := disruption{worker: resumeWorker, cut: resumeKill}
+	if err := loss.around(ctx, w.rt, rec, loss.cut, loss.disrupt); err != nil {
 		return err
 	}
 	if err := w.send(ctx, rec, "3", resumeThird, 2); err != nil {
@@ -370,10 +382,12 @@ func (w *resumeWorld) attach(rec journeys.Recorder) error {
 
 // A recovery prompt can reach the owner before the peer takes it. Follow
 // the same public stream through that turn rather than taking a mid-turn
-// snapshot. Keep all prompts so a duplicate owner send still fails.
+// snapshot. Keep all prompts so a duplicate owner send still fails. The read's start is recorded first, so the verdict
+// can tell a recovery the read must show from one that may land after it.
 func (w *resumeWorld) read(ctx context.Context, rec journeys.Recorder) (err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: resumeStateEvent, Phase: "start"})
 	stream, err := w.rt.client.Sessions.WatchConversation(ctx, connect.NewRequest(
 		&v1.SessionsWatchConversationRequest{Id: partitionSession, Limit: partitionLimit}))
 	if err != nil {
@@ -517,7 +531,8 @@ func (v resumeView) acceptedBeforeLoss() bool {
 	first, _, ok := v.process(0)
 	killStart := v.kill("start")
 	return ok && killStart >= 0 && slices.ContainsFunc(v.turns, func(x resumeSeen[resumeTurn]) bool {
-		return x.data.Ordinal == "2" && x.e.Attempt == first && x.at < killStart
+		return x.data.Ordinal == "2" && x.e.Attempt == first && x.at < killStart &&
+			!slices.ContainsFunc(v.history, func(h resumeSeen[resumeHistory]) bool { return h.at < x.at })
 	})
 }
 
@@ -552,8 +567,9 @@ func (v resumeView) holderLost() bool {
 			third = i
 		}
 	}
-	return second >= 0 && third >= 0 && second < v.kill("start") && len(v.history) == 1 &&
-		v.history[0].at > v.kill("end") && third > v.history[0].at
+	killStart, killEnd := v.kill("start"), v.kill("end")
+	return second >= 0 && third >= 0 && second < killStart && len(v.history) == 1 &&
+		v.history[0].at < killStart && third > killEnd
 }
 
 func (v resumeView) paged() bool {
@@ -586,11 +602,19 @@ func resumeSameCursor(a, b *string) bool {
 
 func (v resumeView) noDuplicate() bool {
 	ordinals := make([]string, 0, len(v.turns))
+	held, recoveries := false, 0
 	for _, x := range v.turns {
-		ordinals = append(ordinals, x.data.Ordinal)
+		if x.data.Ordinal != resumeRecovery {
+			held = held || x.data.Ordinal == "2"
+			ordinals = append(ordinals, x.data.Ordinal)
+			continue
+		}
+		if !held {
+			return false
+		}
+		recoveries++
 	}
-	return slices.Equal(ordinals, []string{"1", "2", "3"}) ||
-		slices.Equal(ordinals, []string{"1", "2", "3", "recovery"})
+	return slices.Equal(ordinals, []string{"1", "2", "3"}) && recoveries <= 1
 }
 
 func (v resumeView) resumed() bool {
@@ -665,15 +689,33 @@ func (v resumeView) texts(name string) []string {
 	return out
 }
 
+// conversation judges the recovery by recorder position only. Where in the conversation its items fall among the
+// owner's is the order of independent operations, which the case does not promise.
 func (v resumeView) conversation() bool {
-	prompts := []string{resumeFirst, resumeSecond, resumeThird}
+	prompts, asked := resumeWithout(v.texts(resumePromptEvent), recoveryPrompt)
+	replies, answered := resumeWithout(v.texts(resumeReplyEvent), resumeReplyText(resumeRecovery))
 	want := []string{resumeReplyText("1"), resumeReplyText("3")}
-	if len(v.turns) == 4 && v.turns[3].data.Ordinal == "recovery" {
-		prompts = append(prompts, "Resume working.")
-		want = append(want, resumeReplyText("recovery"))
+	if !slices.Equal(prompts, []string{resumeFirst, resumeSecond, resumeThird}) || !slices.Equal(replies, want) ||
+		asked > 1 || answered > asked {
+		return false
 	}
-	return slices.Equal(v.texts(resumePromptEvent), prompts) &&
-		slices.Equal(v.texts(resumeReplyEvent), want)
+	recovery := slices.IndexFunc(v.turns, func(x resumeSeen[resumeTurn]) bool {
+		return x.data.Ordinal == resumeRecovery
+	})
+	if recovery < 0 {
+		return asked == 0
+	}
+	reading := slices.IndexFunc(v.events, partitionIs("owner", journeys.Protocol, resumeStateEvent, "start"))
+	if reading < 0 {
+		return false
+	}
+	return v.turns[recovery].at > reading || answered == 1
+}
+
+// resumeWithout returns texts without text, and how many times text was among them.
+func resumeWithout(texts []string, text string) ([]string, int) {
+	kept := slices.DeleteFunc(slices.Clone(texts), func(s string) bool { return s == text })
+	return kept, len(texts) - len(kept)
 }
 
 func (v resumeView) settled() bool {
