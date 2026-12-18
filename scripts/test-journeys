@@ -27,9 +27,10 @@ if [[ -n $(git status --porcelain --untracked-files=normal) ]]; then
   fi
   revision+=-dirty
 fi
-umask 077
+# Keep the report directory private without changing how Git restores the
+# witness files whose modes the proof reporter independently measures.
 parent=${ORRERY_JOURNEY_OUTPUT:-${TMPDIR:-/var/tmp}}
-out=$(mktemp -d "$parent/journeys.XXXXXXXX")
+out=$(umask 077; mktemp -d "$parent/journeys.XXXXXXXX")
 export ORRERY_JOURNEY_OUTPUT="$out"
 echo "Private journey reports in $out"
 # focused 'PREFIX...' PKG...: runs the top-level tests whose names start with one of the space-separated prefixes in
