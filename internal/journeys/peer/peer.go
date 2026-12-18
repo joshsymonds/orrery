@@ -35,13 +35,16 @@ type Request struct {
 	Prompt  string   `json:"prompt"`
 	Session string   `json:"session"`
 	Args    []string `json:"args"`
+	Policy  *Policy  `json:"policy,omitempty"`
 }
 
 // Reply is the backend's answer to a turn: the text the model answers with or, when Fail is set, the error text the
 // turn ends with.
 type Reply struct {
-	Text string `json:"text"`
-	Fail bool   `json:"fail"`
+	Text       string          `json:"text"`
+	Fail       bool            `json:"fail"`
+	Structured json.RawMessage `json:"structured,omitempty"`
+	Calls      []ToolCall      `json:"calls,omitempty"`
 }
 
 // Main runs the peer for harness, "claude" or "codex", as that executable launched with this process's arguments. It
@@ -125,4 +128,21 @@ func (w writer) send(frames ...any) error {
 		}
 	}
 	return nil
+}
+
+// Policy carries the effective settings the executable received, not the
+// expected values configured by a scenario. It stays inside the fixture.
+type Policy struct {
+	Agent, Effort, PermissionMode, Sandbox, Approval string
+	Tools, Disallowed, MCP                           []string
+	Schema                                           json.RawMessage
+	ShellTool, Resumed                               bool
+}
+
+// ToolCall describes a completed tool exchange observed by the peer.
+type ToolCall struct {
+	Name   string
+	Input  json.RawMessage
+	Output string
+	Failed bool
 }

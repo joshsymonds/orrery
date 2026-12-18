@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os/exec"
 	"strings"
+	"testing"
 
 	"connectrpc.com/connect"
 
@@ -21,23 +22,19 @@ func session(harness string) journeys.Scenario {
 	rt := new(runtime)
 	prompt := "Write a greeting from " + harness
 	return journeys.Scenario{
-		Name: "runtime-" + harness, Smoke: harness == "claude",
-		Required: []string{"registered", "exact-prompt", "scoped-tool", "reply", "git-before", "git-after"},
+		Name:  "runtime-" + harness,
+		Smoke: harness == "claude",
+		Required: []string{
+			"work-budget",
+			"registered",
+			"exact-prompt",
+			"scoped-tool",
+			"reply",
+			"git-before",
+			"git-after",
+		},
 		Setup: func(ctx context.Context, rec journeys.Recorder) error {
 			return rt.start(ctx, rec, func(_ context.Context, t *turn) (string, error) {
-				rec.Emit(
-					journeys.Event{
-						Source:  "peer",
-						Kind:    journeys.Prompt,
-						Name:    "turn",
-						Phase:   "start",
-						Harness: t.Harness,
-						Model:   t.Model,
-						Role:    "director",
-						Bytes:   len(t.Prompt),
-						Data:    []byte(t.Prompt),
-					},
-				)
 				if t.Caller != sessionID || t.Harness != harness || !strings.Contains(t.Prompt, prompt) {
 					return "", errors.New("unexpected turn")
 				}
@@ -67,7 +64,7 @@ func session(harness string) journeys.Scenario {
 				if _, err := t.run("git", "commit", "-m", "Add a greeting"); err != nil {
 					return "", err
 				}
-				rec.Emit(journeys.Event{Source: "peer", Kind: journeys.Prompt, Name: "turn", Phase: "end"})
+
 				return "Written by " + harness, nil
 			})
 		},
@@ -113,6 +110,14 @@ func session(harness string) journeys.Scenario {
 			}
 			if err := watch(ctx, rt.client, rec); err != nil {
 				return err
+			}
+			for _, role := range []string{"title", "headline", "closure"} {
+				if _, waitErr := rec.Await(
+					ctx,
+					func(e journeys.Event) bool { return e.Role == role && e.Name == "metadata" && e.Phase == "end" },
+				); waitErr != nil {
+					return waitErr
+				}
 			}
 			return git("after", "show", "HEAD:greeting")
 		},
@@ -179,6 +184,7 @@ func sessionChecks(events []journeys.Event, harness, prompt string) []journeys.C
 		return unique(name, "end", func(e journeys.Event) bool { return string(e.Data) == want })
 	}
 	return []journeys.Check{
+		{Name: "work-budget", Pass: runtimeBudget(events, harness)},
 		{Name: "registered", Pass: unique("register", "end", nil) && unique("start", "end", nil)},
 		{Name: "exact-prompt", Pass: unique("turn", "start", func(e journeys.Event) bool {
 			return e.Harness == harness && e.Bytes > 0 && strings.Count(string(e.Data), prompt) == 1
@@ -190,5 +196,61 @@ func sessionChecks(events []journeys.Event, harness, prompt string) []journeys.C
 		{Name: "reply", Pass: got("reply", "Written by "+harness)},
 		{Name: "git-before", Pass: got("before", "")},
 		{Name: "git-after", Pass: got("after", "Hello "+harness+"\n")},
+	}
+}
+
+// An unprompted launch counts even if it exits before the driver sends input.
+func TestRuntimeBudgetRejectsAdditionalWork(t *testing.T) {
+	t.Parallel()
+	events := append(make([]journeys.Event, 0, 12), []journeys.Event{
+		{
+			Source:  "peer",
+			Kind:    journeys.Process,
+			Name:    "model",
+			Phase:   "start",
+			Harness: "codex",
+			Role:    "director",
+			Attempt: "one",
+		},
+		{
+			Source:  "peer",
+			Kind:    journeys.Prompt,
+			Name:    "turn",
+			Phase:   "start",
+			Harness: "codex",
+			Role:    "director",
+			Attempt: "one",
+		},
+	}...)
+	for _, role := range []string{"title", "headline", "closure"} {
+		e := journeys.Event{
+			Source:  "peer",
+			Kind:    journeys.Process,
+			Name:    "model",
+			Phase:   "start",
+			Harness: "claude",
+			Role:    role,
+			Attempt: role,
+		}
+		events = append(events, e)
+		e.Kind, e.Name, e.Bytes = journeys.Prompt, "metadata", 10
+		events = append(events, e)
+	}
+	for _, label := range []string{"orrery", "tee", "git", "git"} {
+		events = append(
+			events,
+			journeys.Event{Kind: journeys.Command, Source: "peer", Name: label, Phase: "start", Attempt: "one"},
+		)
+	}
+	if !runtimeBudget(events, "codex") {
+		t.Fatal("expected runtime trace rejected")
+	}
+	for _, extra := range []journeys.Event{events[0], events[1], events[2], {Kind: journeys.Ruling}, {Kind: journeys.Intervention}, {Kind: journeys.Proof}} {
+		if runtimeBudget(append(events, extra), "codex") {
+			t.Errorf("missed extra %s", extra.Kind)
+		}
+	}
+	if runtimeBudget(events, "claude") || runtimeBudget(events[:len(events)-1], "codex") {
+		t.Error("wrong harness or incomplete work passed")
 	}
 }

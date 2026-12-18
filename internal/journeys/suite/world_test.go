@@ -33,10 +33,7 @@ func TestMain(m *testing.M) {
 	}
 	name := filepath.Base(os.Args[0])
 	if name == "claude" || name == "codex" {
-		if err := peer.Main(context.Background(), name, os.Stdin, os.Stdout, respond); err != nil {
-			os.Exit(1)
-		}
-		os.Exit(0)
+		os.Exit(executablePeer(name))
 	}
 	if len(os.Args) != 5 || os.Args[1] != "world" || os.Getenv("HOME") != "/work/home" {
 		os.Exit(2)
@@ -116,7 +113,7 @@ type runtime struct {
 
 func (rt *runtime) start(ctx context.Context, rec journeys.Recorder, play script) error {
 	var err error
-	rt.actors, err = listen(ctx, play)
+	rt.actors, err = listen(ctx, instrument(rec, play))
 	if err != nil {
 		return err
 	}
@@ -176,4 +173,27 @@ func (s *streamLog) Emit(e journeys.Event) journeys.Event {
 		panic("lost journey supervisor")
 	}
 	return e
+}
+
+func executablePeer(name string) int {
+	if _, err := respond(context.Background(), peer.Request{Harness: name, Args: os.Args[1:]}); err != nil {
+		return 1
+	}
+	if name == "claude" && peer.ShortRole(os.Args[1:]) != "" {
+		ctx := context.Background()
+		if err := peer.Short(
+			ctx,
+			os.Args[1:],
+			os.Stdin,
+			os.Stdout,
+			func(p peer.Request) error { _, err := respond(ctx, p); return err },
+		); err != nil {
+			return 1
+		}
+		return 0
+	}
+	if err := peer.Main(context.Background(), name, os.Stdin, os.Stdout, respond); err != nil {
+		return 1
+	}
+	return 0
 }

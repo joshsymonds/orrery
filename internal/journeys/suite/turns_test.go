@@ -9,7 +9,10 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"strconv"
 	"sync"
+
+	"github.com/joshsymonds/orrery/internal/journeys"
 
 	"github.com/joshsymonds/orrery/internal/childproc"
 	"github.com/joshsymonds/orrery/internal/journeys/peer"
@@ -22,10 +25,14 @@ type script func(context.Context, *turn) (string, error)
 
 type request struct {
 	peer.Request
-	Caller string
+	Caller  string
+	Start   bool
+	Attempt string
 }
 
 type turn struct {
+	rec  journeys.Recorder
+	role string
 	request
 	send *json.Encoder
 	read *json.Decoder
@@ -38,8 +45,9 @@ type action struct {
 }
 
 type effect struct {
-	Output []byte
-	Failed bool
+	Started bool
+	Output  []byte
+	Failed  bool
 }
 
 func (t *turn) run(argv ...string) ([]byte, error) {
@@ -53,6 +61,14 @@ func (t *turn) call(input []byte, argv ...string) ([]byte, error) {
 	var result effect
 	if err := t.read.Decode(&result); err != nil {
 		return nil, err
+	}
+	if result.Started {
+		finish := t.command(argv)
+		result = effect{}
+		if err := t.read.Decode(&result); err != nil {
+			return nil, err
+		}
+		finish(result.Failed)
 	}
 	if result.Failed {
 		return result.Output, errors.New("peer command failed")
@@ -83,7 +99,14 @@ func respond(ctx context.Context, p peer.Request) (peer.Reply, error) {
 
 func exchange(ctx context.Context, c net.Conn, p peer.Request, caller string) (peer.Reply, error) {
 	send, read := json.NewEncoder(c), json.NewDecoder(c)
-	if err := send.Encode(request{p, caller}); err != nil {
+	if err := send.Encode(
+		request{
+			Request: p,
+			Caller:  caller,
+			Start:   p.Session == "" && p.Prompt == "",
+			Attempt: "process-" + strconv.Itoa(os.Getpid()),
+		},
+	); err != nil {
 		return peer.Reply{}, err
 	}
 	for {
@@ -106,8 +129,14 @@ func exchange(ctx context.Context, c net.Conn, p peer.Request, caller string) (p
 		var buf bytes.Buffer
 		cmd.Stdout = &buf
 		cmd.Stdin = bytes.NewReader(next.Input)
-		err := childproc.Run(cmd)
-		if err := send.Encode(effect{buf.Bytes(), err != nil}); err != nil {
+		done, err := childproc.Start(cmd)
+		if err == nil {
+			if sendErr := send.Encode(effect{Started: true}); sendErr != nil {
+				return peer.Reply{}, sendErr
+			}
+			err = <-done
+		}
+		if err := send.Encode(effect{Output: buf.Bytes(), Failed: err != nil}); err != nil {
 			return peer.Reply{}, err
 		}
 	}

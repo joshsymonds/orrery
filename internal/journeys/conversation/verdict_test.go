@@ -327,7 +327,7 @@ func TestChecksJudgeWhatTheDeviceObserved(t *testing.T) {
 		{name: "dropped conversation", drop: true, build: dropped},
 		{
 			name: "misdelivered reply after a drop", drop: true, build: dropped,
-			v:    variant{replies: []string{misdelivered}}, fail: []string{CheckReply},
+			v: variant{replies: []string{misdelivered}}, fail: []string{CheckReply},
 		},
 		{
 			name: "replay duplicates the effect", drop: true, build: dropped, v: variant{extra: 1},
@@ -401,8 +401,9 @@ func TestVerdictAcceptsTheAgreedConversation(t *testing.T) {
 // source, such as a peer that reuses the device's names, change nothing.
 func TestChecksReadOnlyTheDevice(t *testing.T) {
 	t.Parallel()
-	var mixed []journeys.Event
-	for i, e := range happy(t, variant{}) {
+	base := happy(t, variant{})
+	mixed := make([]journeys.Event, 0, 2*len(base))
+	for i, e := range base {
 		copied := e
 		copied.Source = "peer"
 		copied.ID = fmt.Sprintf("peer-%d", i+1)
