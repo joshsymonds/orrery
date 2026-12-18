@@ -10,6 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/journeys"
@@ -44,9 +48,10 @@ type World struct {
 	// URL is serve's public API.
 	URL string
 	// Repo is the synthetic checkout under the world's HOME. Its origin is a private bare repository beside it.
-	Repo  string
-	sup   *supervisor
-	fleet *fleet
+	Repo     string
+	sup      *supervisor
+	fleet    *fleet
+	stopTime func() error
 }
 
 // Start builds and starts a world, recording each process's start, readiness and exit on rec. It returns once orreryd
@@ -58,7 +63,11 @@ func Start(ctx context.Context, rec journeys.Recorder) (*World, error) {
 // Close stops the world's processes, latest first. It fails when any of them exited before Close, exited uncleanly or
 // had to be killed once ctx ended.
 func (w *World) Close(ctx context.Context) error {
-	return errors.Join(w.sup.close(ctx), w.fleet.close())
+	err := errors.Join(w.sup.close(ctx), w.fleet.close())
+	if w.stopTime != nil {
+		err = errors.Join(err, w.stopTime())
+	}
+	return err
 }
 
 func start(ctx context.Context, rec journeys.Recorder, getenv func(string) string) (*World, error) {
@@ -125,11 +134,42 @@ func startWith(
 		launches[2].args = append(launches[2].args, "--fleet-secret", membershipFile)
 		launches = append(launches, members...)
 	}
+	// A node sends its first health report at the first heartbeat. Drive
+	// that interval before the owner begins, then follow normal elapsed time.
+	var driver *clock.Driver
+	if files != nil {
+		driver, err = clock.NewDriver(runDir, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		launches[1].env = append(launches[1].env, driver.Env())
+	}
 	sup, err := startAll(ctx, rec, runDir, launches)
 	if err != nil {
 		return nil, err
 	}
-	return &World{URL: serviceURL, Repo: repo, sup: sup, fleet: f}, nil
+	w := &World{URL: serviceURL, Repo: repo, sup: sup, fleet: f}
+	if driver != nil {
+		if err = driver.AwaitWaitOf(ctx, fleetctl.HeartbeatInterval); err == nil {
+			err = driver.Advance(fleetctl.HeartbeatInterval)
+		}
+		if err != nil {
+			return nil, errors.Join(err, sup.close(ctx))
+		}
+		rec.Emit(
+			journeys.Event{
+				Source:  "node",
+				Name:    "heartbeat",
+				Kind:    journeys.Barrier,
+				Logical: new(fleetctl.HeartbeatInterval),
+			},
+		)
+		follow, cancel := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- driver.Follow(follow) }()
+		w.stopTime = func() error { cancel(); return <-done }
+	}
+	return w, nil
 }
 
 // checkChild accepts only the environment the sandbox sets once the child has entered it.
@@ -149,6 +189,7 @@ func checkChild(getenv func(string) string) error {
 func processEnv(environ []string) []string {
 	return []string{
 		"HOME=" + homeDir,
+		"GOMAXPROCS=3", "GORACE=atexit_sleep_ms=0",
 		"XDG_RUNTIME_DIR=" + runtimeDir,
 		"SHELL=" + shellPath,
 		"PATH=" + envValue(environ, "PATH"),
