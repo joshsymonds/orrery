@@ -20,6 +20,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 )
 
 func TestProofJudgment(t *testing.T) {
@@ -36,8 +37,7 @@ func TestProofJudgment(t *testing.T) {
 	stepReadoptGit(t, r.producer.dir, "add", "resolution")
 	stepReadoptGit(t, r.producer.dir, "commit", "-qm", "resolve report")
 	r.producer.scope.Candidate = stepReadoptGit(t, r.producer.dir, "rev-parse", "HEAD")
-	_, err := r.db.ExecContext(t.Context(), "UPDATE epics SET stored_base=? WHERE id=?", storedBase, traceProducer)
-	traceCheck(t, err)
+	pgtest.Exec(t, r.db, "UPDATE epics SET stored_base=$1 WHERE id=$2", storedBase, traceProducer)
 	s := traceStore(t, r.f.dbPath)
 	defer func() { traceCheck(t, s.Close()) }()
 	c := traceConsumer(r.producer, "stop", "green", 0)

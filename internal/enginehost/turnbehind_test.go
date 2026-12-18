@@ -15,7 +15,7 @@ import (
 func recordedPromptStates(t *testing.T, path, id, writeID string) []string {
 	t.Helper()
 	rows, err := openStoreDB(t, path).Query(
-		`SELECT state FROM prompt_states WHERE session_id = ? AND write_id = ? ORDER BY seq`, id, writeID,
+		`SELECT state FROM prompt_states WHERE session_id = $1 AND write_id = $2 ORDER BY seq`, id, writeID,
 	)
 	if err != nil {
 		t.Fatalf("read states of prompt %s of session %s: %v", writeID, id, err)

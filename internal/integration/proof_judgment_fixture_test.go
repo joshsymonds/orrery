@@ -214,7 +214,7 @@ func (r *traceReplay) selectRecorded(
 		var data []byte
 		traceCheck(
 			t,
-			r.db.QueryRowContext(t.Context(), "SELECT record_pb FROM proof_records WHERE id=?", key).Scan(&data),
+			r.db.QueryRowContext(t.Context(), "SELECT record_pb FROM proof_records WHERE id=$1", key).Scan(&data),
 		)
 		record, decodeErr := proof.Decode(data)
 		traceCheck(t, decodeErr)

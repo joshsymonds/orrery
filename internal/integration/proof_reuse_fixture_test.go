@@ -19,6 +19,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 )
 
 type androidHistory struct {
@@ -268,10 +269,8 @@ func (r *reuseReplay) advance(t *testing.T, id, file, data string) *v1.ProofReco
 	stepReadoptGit(t, dir, "add", "-A")
 	stepReadoptGit(t, dir, "commit", "-qm", id, "--allow-empty")
 	rev := stepReadoptGit(t, dir, "rev-parse", "HEAD")
-	_, err := r.db.ExecContext(t.Context(), "UPDATE epic_tasks SET revision=?,green_run=''", rev)
-	traceCheck(t, err)
-	_, err = r.db.ExecContext(t.Context(), "UPDATE epics SET candidate=?", rev)
-	traceCheck(t, err)
+	pgtest.Exec(t, r.db, "UPDATE epic_tasks SET revision=$1,green_run=''", rev)
+	pgtest.Exec(t, r.db, "UPDATE epics SET candidate=$1", rev)
 	c := proto.CloneOf(traceConsumer(r.reader, id, "green", 0))
 	c.Scope.Candidate = rev
 	return c
@@ -280,7 +279,7 @@ func (r *reuseReplay) advance(t *testing.T, id, file, data string) *v1.ProofReco
 func (r *reuseReplay) record(t *testing.T, id string) *proof.Record {
 	t.Helper()
 	var data []byte
-	traceCheck(t, r.db.QueryRowContext(t.Context(), "SELECT record_pb FROM proof_records WHERE id=?", id).Scan(&data))
+	traceCheck(t, r.db.QueryRowContext(t.Context(), "SELECT record_pb FROM proof_records WHERE id=$1", id).Scan(&data))
 	row, err := proof.Decode(data)
 	traceCheck(t, err)
 	return row
@@ -339,8 +338,7 @@ func (r *reuseReplay) execute(t *testing.T, c *v1.ProofRecord_Consumer) {
 			store.EvidenceCapture{Artifacts: []store.EvidenceArtifact{artifact}, At: r.at},
 		),
 	)
-	_, err := r.db.ExecContext(ctx, "UPDATE epic_tasks SET green_run=?", run)
-	traceCheck(t, err)
+	pgtest.Exec(t, r.db, "UPDATE epic_tasks SET green_run=$1", run)
 	rows := r.definitionsFor(t, c)
 	attempt := r.node(c.Scope, c.ConsumerId+"-attempt", "Measured reduced command")
 	attempt.Payload = &v1.ProofRecord_Attempt_{

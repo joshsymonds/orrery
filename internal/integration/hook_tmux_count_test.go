@@ -9,6 +9,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/paneregistry"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 // tmuxCountScript is a tmux that appends its argv, on one line with its newlines made spaces, to the file CALLS, then
@@ -56,8 +57,10 @@ func TestRegistryUpdateTmuxInvocations(t *testing.T) {
 	writeFile(t, filepath.Join(bin, "tmux"), script, 0o700)
 	socket := filepath.Join(dir, "orreryd.sock")
 	path := bin + string(os.PathListSeparator) + os.Getenv("PATH")
+	stateHome := t.TempDir()
+	storetest.Seed(t, filepath.Join(stateHome, "orrery", "orrery.db"))
 	daemon := startBinary(t, "orreryd",
-		scrubbedEnv("XDG_STATE_HOME="+t.TempDir(), "HOME="+dir, "PATH="+path),
+		scrubbedEnv("XDG_STATE_HOME="+stateHome, "HOME="+dir, "PATH="+path),
 		"-L", name, "--socket", socket, "--judge-delay", "1h")
 	daemon.waitForListener(t, socket)
 	daemon.waitForStoreOpen(t)
