@@ -62,13 +62,33 @@ type deliveryCase struct {
 func newDeliveryCase(t *testing.T, retained, twoClaims bool) *deliveryCase {
 	t.Helper()
 	st, getenv := openLimitStore(t)
+	return makeDeliveryCase(
+		t,
+		st,
+		getenv,
+		retained,
+		twoClaims,
+		fulfillmentSource{two: retained},
+		[]byte("version=1\n[[bindings]]\nstage='fulfillment'\nscope={required=true,phases=['check']}\n"),
+	)
+}
+
+func makeDeliveryCase(
+	t *testing.T,
+	st *store.Store,
+	getenv func(string) string,
+	retained, twoClaims bool,
+	reader proof.DeclarationReader,
+	policy []byte,
+) *deliveryCase {
+	t.Helper()
 	host := &sessionHost{intervals: heldClock{at: routingNow()}}
 	host.installProofStages(st, nil, getenv)
 	ctx := t.Context()
 	p := host.proofStages
 	pin, err := proof.Resolve(
 		ctx,
-		fulfillmentSource{two: retained},
+		reader,
 		proof.ResolveRequest{
 			Repository: t.TempDir(),
 			Host:       noticesWiringHost,
@@ -82,7 +102,7 @@ func newDeliveryCase(t *testing.T, retained, twoClaims bool) *deliveryCase {
 	stages, err := proof.PinStages(
 		pin,
 		"stage-object",
-		[]byte("version=1\n[[bindings]]\nstage='fulfillment'\nscope={required=true,phases=['check']}\n"),
+		policy,
 	)
 	if err != nil {
 		t.Fatal(err)

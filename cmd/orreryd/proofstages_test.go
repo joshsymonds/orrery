@@ -440,6 +440,7 @@ func exerciseActivation(
 }
 
 type activationPlacement struct {
+	fixtureInputs map[string][]string
 	*productionStages
 	sources            []*v1.ProofRecord_Input
 	failAssertion      bool
@@ -473,7 +474,7 @@ func (f *activationPlacement) Resolve(
 	m.Tree = "controlled-tree"
 	m.Coverage.Members = []string{in.Receiver.Obligation}
 	inputs := make([]*v1.ProofRecord_Input, 0, 3)
-	for _, name := range []string{"base", "candidate", "devenv"} {
+	for _, name := range append([]string{"base", "candidate", "devenv"}, f.fixtureInputs[m.Recipe]...) {
 		inputs = append(
 			inputs,
 			&v1.ProofRecord_Input{

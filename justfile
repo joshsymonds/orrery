@@ -42,14 +42,16 @@ delivery-rehearsal:
     TestWriterAndProofsSurviveRecoveredTurn TestProductionEarlyWriterGate TestCleanReviewPlansNothingConcludesWithoutTurn \
     TestFleetWardenStepStartsOnWakeOneAtATime TestProofWorkCounts TestIndependentMemberVerdicts TestProductionFulfillmentProof TestProductionRetainedFulfillment \
     TestProductionFulfillmentInventory TestFulfillmentVerifierWork TestFulfillmentRecipeDiscovery TestFulfillmentWake TestFulfillmentRegistrationWake TestFulfillmentReplacementWake \
+    TestFulfillmentBorrowerFirst TestFulfillmentDependencyHold TestDeliveryObservationReads \
     TestMemberWardenBurst TestMemberWardenFullStalePage TestMemberWardenCorrectsInvalidAnswer TestMemberWardenBrokerRejection TestMemberWardenRepeatedRejection TestMemberWardenCorrectionInterrupted \
+    TestMemberWardenAlternatingRejections TestMemberWardenRejectedPage TestMemberRejectionCauses \
     TestMemberCommandDemandBatch TestMemberAdmissionDuringProof TestInspectDeliveryBatch \
     TestProofRecoveryApplicability TestStepLoopReturnCheckEndsDoneWithoutHaikuJudge \
     TestJudgeLoopMetEndsDoneWithVerdictStored TestJudgeLoopUnmetThenMetSendsOneContinueAndEndsDone \
     TestOverlappingReleasePushes TestReleaseRereviewsWithTheDelta TestReleaseReviewsInFullWhenTheEpicsChangeMayHaveMoved \
     TestReleaseReviewerUnresolved TestReleaseLaunchReviewRecovery TestReleaseFenceRecovery TestReleaseLaunchWithoutPolicy TestProductionReleaseAuthority \
     TestReleaseReviewerStartsOnceBeforeStepOne TestReleaseReviewerRefusalReplans TestReleaseWorkCounts TestReleaseSourceWork TestProofReleaseBarrier \
-    TestProofSchemaUpgrade TestRepositoryFixtureReaders TestStageReaders TestGeneratedReaders TestUncoveredPathBlocksExclusion" ./scripts/proofproject ./internal/planner ./cmd/orreryd ./internal/enginehost ./internal/interpret ./internal/store
+    TestReviewUncertainties TestProofSchemaUpgrade TestFixturePackages TestRepositoryFixtureReaders TestStageReaders TestGeneratedReaders TestUncoveredPathBlocksExclusion" ./scripts/proofproject ./internal/planner ./cmd/orreryd ./internal/enginehost ./internal/interpret ./internal/store ./internal/grants
     rehearse "TestBuildSigkillDuringImplementerStartsItOnce TestReviewKillSigkillResumesReviewFromStore \
     TestIntegrateKillDoneGateReadoptedOnce TestReleaseRunsStepsThroughRealOrreryd TestProofTrace TestProofJudgment TestProofExecution" \
         -tags sqlite_preupdate_hook,libsqlite3,proofreplay ./internal/integration
