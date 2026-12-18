@@ -81,7 +81,7 @@ func requireDelivery(t *testing.T, m *v1.ProofRecord_Manifest, delivery []proof.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ordered := inputsNamed(m.Config, orderedDelivery);len(ordered) != 1 || ordered[0].Identity != sha256Hex(data) {
+	if ordered := inputsNamed(m.Config, orderedDelivery); len(ordered) != 1 || ordered[0].Identity != sha256Hex(data) {
 		t.Errorf("config %v does not measure the ordered delivery", ordered)
 	}
 }

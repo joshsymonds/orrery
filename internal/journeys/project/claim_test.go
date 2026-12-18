@@ -42,7 +42,9 @@ func TestGreetingIsHello(t *testing.T) {
 }
 `
 
-func sha256Hex[T string | []byte](data T) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(data))) }
+func sha256Hex[T string | []byte](data T) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(data)))
+}
 
 // claimsDeclared returns the reviewed claims recipe and its obligation, failing unless they have the shape orreryd's
 // claim batches take: one required claim discovery in proofproject/v1, one accepted-claim member and witness, the claim
@@ -59,7 +61,8 @@ func (c config) claimsDeclared(t *testing.T) (proof.Recipe, proof.Obligation) {
 		t.Fatalf("recipe %s discovery %+v is not one required claim discovery in proofproject/v1", recipe.ID,
 			recipe.Discovery)
 	}
-	if len(recipe.Members) != 1 || recipe.Members[0].ID != acceptedClaim || recipe.Members[0].Selector != acceptedClaim {
+	if len(recipe.Members) != 1 || recipe.Members[0].ID != acceptedClaim ||
+		recipe.Members[0].Selector != acceptedClaim {
 		t.Fatalf("recipe %s members %+v, want only %s", recipe.ID, recipe.Members, acceptedClaim)
 	}
 	if !slices.ContainsFunc(recipe.Inputs, func(in proof.Input) bool {
