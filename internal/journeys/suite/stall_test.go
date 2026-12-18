@@ -119,7 +119,7 @@ func modePipe(probe string) string { return filepath.Join(stallPipes, probe+".mo
 
 func stallProject() map[string]string {
 	return map[string]string{
-		".orrery/project.toml":         stallProjectTOML,
+		".orrery/project.toml": stallProjectTOML,
 		probeDir + "/" + stallProbe: `#!/bin/bash
 # The stall journey's stalled command. calibrate stalls for three seconds and passes, which gives the command its stall
 # point. stall blocks opening a pipe no one writes, with no progress, until it is stopped.
@@ -192,7 +192,7 @@ type stallWorld struct {
 func stallScenario() journeys.Scenario {
 	sw := &stallWorld{rt: new(runtime), sessions: stallSessions(), played: map[string]bool{}}
 	return journeys.Scenario{
-		Name: "fleet-stall", Sad: true, Groups: []string{"fleet"}, Required: stallRequired,
+		Name: "fleet-stall", Sad: true, Groups: []string{"fleet"}, Required: stallRequired(),
 		Setup: sw.setup, Actor: sw.act, Verdict: stallChecks, Cleanup: sw.close,
 	}
 }
@@ -222,7 +222,7 @@ func (sw *stallWorld) setup(ctx context.Context, rec journeys.Recorder) error {
 	if sw.rt.client, err = device.New(sw.rt.URL, "journey-device"); err != nil {
 		return err
 	}
-	if err = sw.rt.client.Register(ctx); err != nil {
+	if err := sw.rt.client.Register(ctx); err != nil {
 		return err
 	}
 	rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "register", Phase: "end"})
@@ -303,18 +303,17 @@ func (sw *stallWorld) act(ctx context.Context, rec journeys.Recorder) (err error
 		err = errors.Join(err, <-running)
 	}()
 	for _, s := range sw.sessions {
-		if err = sw.start(ctx, s); err != nil {
+		if err := sw.start(ctx, s); err != nil {
 			return err
 		}
 	}
-	if _, err = awaitCause(ctx, rec, isCommandRun(stalledLabel, "end")); err != nil {
+	if err := awaitCause(ctx, rec, isCommandRun(stalledLabel, "end")); err != nil {
 		return err
 	}
 	if _, err = sw.release.WriteString("released\n"); err != nil {
 		return fmt.Errorf("release the quiet run: %w", err)
 	}
-	_, err = awaitCause(ctx, rec, isCommandRun(quietLabel, "end"))
-	return err
+	return awaitCause(ctx, rec, isCommandRun(quietLabel, "end"))
 }
 
 func (sw *stallWorld) arm(abort context.CancelCauseFunc) error {
@@ -350,14 +349,14 @@ func (sw *stallWorld) start(ctx context.Context, s stallSession) error {
 // awaitCause waits for match and names the participant's failure that ended the wait, when one did.
 func awaitCause(
 	ctx context.Context, rec journeys.Recorder, match func(journeys.Event) bool,
-) (journeys.Event, error) {
-	e, err := rec.Await(ctx, match)
+) error {
+	_, err := rec.Await(ctx, match)
 	if err != nil {
 		if cause := context.Cause(ctx); cause != nil && !errors.Is(err, cause) {
 			err = errors.Join(cause, err)
 		}
 	}
-	return e, err
+	return err
 }
 
 // awaitQuietRunning records the barrier once the quiet probe says its progress has begun. A cancel writes its own line,
@@ -384,7 +383,7 @@ func awaitQuietRunning(ctx context.Context, rec journeys.Recorder) error {
 		rec.Emit(journeys.Event{Source: stallSource, Kind: journeys.Barrier, Name: quietRunning})
 		return nil
 	case ctx.Err() != nil:
-		return nil
+		return context.Cause(ctx)
 	}
 	return errors.New("the quiet run's pipe carried an unexpected line")
 }

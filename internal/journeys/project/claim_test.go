@@ -620,7 +620,9 @@ func TestClaimsShareOnlyTheCommandWithinOneBatch(t *testing.T) {
 	_, run := p.choose(t, recipe, req, p.c.env, nil)
 	obs, dir := p.observe(t, recipe, run, p.c.env, nil)
 	m := member(obs, acceptedClaim)
-	if m == nil || m.State == v1.ProofRecord_OUTCOME_SUCCEEDED || !strings.Contains(m.Reason, "R1") || !strings.Contains(m.Reason, "R2") || !strings.Contains(m.Reason, "TestAbsent") {
+	if m == nil || m.State == v1.ProofRecord_OUTCOME_SUCCEEDED || !strings.Contains(m.Reason, "R1") ||
+		!strings.Contains(m.Reason, "R2") ||
+		!strings.Contains(m.Reason, "TestAbsent") {
 		t.Fatalf("claim judgments not independent: %+v", m)
 	}
 	reports, commands := claimReports(t, dir, m)

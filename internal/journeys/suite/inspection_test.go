@@ -161,7 +161,7 @@ func inspect(ctx context.Context, rt *runtime, rec journeys.Recorder, t *turn) (
 }
 
 // inspectionPinnedIndex matches the line in which ProofModel pins the review's snapshot and the index it read there.
-var inspectionPinnedIndex = regexp.MustCompile(`^Snapshot (\S+) index `)
+var inspectionPinnedIndex = regexp.MustCompile(`Snapshot (\S+) index `)
 
 // inspectionPinned reads the pinned snapshot, the Change and the receiver candidate from a verifier prompt and
 // resolves the candidate's tree with real git in repo, as the proof context does, before any gate exists. It returns

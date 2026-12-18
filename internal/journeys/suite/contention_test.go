@@ -92,10 +92,12 @@ const (
 	holdSeconds    = 3600
 )
 
-var (
-	contentionRequired = []string{"woken", "board", "cause", "choice", "effect", "recovery", "single-grant"}
-	stallRequired      = []string{"woken", "board", "cause", "choice", "effect", "quiet-progress", "settled"}
-)
+func contentionRequired() []string {
+	return []string{"woken", "board", "cause", "choice", "effect", "recovery", "single-grant"}
+}
+func stallRequired() []string {
+	return []string{"woken", "board", "cause", "choice", "effect", "quiet-progress", "settled"}
+}
 
 // errReleased is the cause a requester cancels its own grant stream with.
 var errReleased = errors.New("released by its requester")
@@ -107,7 +109,7 @@ func contentionCases() []journeys.Scenario {
 func contention() journeys.Scenario {
 	rt := new(runtime)
 	return journeys.Scenario{
-		Name: "fleet-contention", Groups: []string{"fleet"}, Required: contentionRequired,
+		Name: "fleet-contention", Groups: []string{"fleet"}, Required: contentionRequired(),
 		Setup: func(ctx context.Context, rec journeys.Recorder) error {
 			if err := writeRoles(); err != nil {
 				return err
@@ -158,7 +160,7 @@ func afterQueued(rec journeys.Recorder, next script) script {
 
 // contend holds alpha until the Warden has told beta to wait, then releases it and expects beta's grant.
 func contend(ctx context.Context, rec journeys.Recorder, rt *runtime) (err error) {
-	if err = memberReady(ctx, rec, rt); err != nil {
+	if err := memberReady(ctx, rec, rt); err != nil {
 		return err
 	}
 	pid := os.Getpid()
@@ -172,7 +174,7 @@ func contend(ctx context.Context, rec journeys.Recorder, rt *runtime) (err error
 	alpha := poolRequestStart(ctx, rec, pools, alphaLabel, poolRequest(alphaProject, int32(pid)))
 	beta := poolRequestStart(ctx, rec, pools, betaLabel, poolRequest(betaProject, int32(pid)))
 	defer func() { err = errors.Join(err, alpha.end(), beta.end()) }()
-	if err = awaitGrant(ctx, rec, alphaLabel); err != nil {
+	if err := awaitGrant(ctx, rec, alphaLabel); err != nil {
 		return err
 	}
 	if _, err = rec.Await(ctx, rules(betaLabel, "wait")); err != nil {
@@ -182,7 +184,7 @@ func contend(ctx context.Context, rec journeys.Recorder, rt *runtime) (err error
 	if _, err = rec.Await(ctx, isAcquire(alphaLabel, "end")); err != nil {
 		return err
 	}
-	if err = awaitGrant(ctx, rec, betaLabel); err != nil {
+	if err := awaitGrant(ctx, rec, betaLabel); err != nil {
 		return err
 	}
 	beta.release(errReleased)
@@ -446,7 +448,10 @@ func contentionChecks(events []journeys.Event) []journeys.Check {
 	alphaQueued := slices.IndexFunc(events, isAcquire(alphaLabel, "queued"))
 	betaQueued := slices.IndexFunc(events, isAcquire(betaLabel, "queued"))
 	return []journeys.Check{
-		{Name: "woken", Pass: wake >= 0 && alphaQueued >= 0 && betaQueued >= 0 && alphaQueued < wake && betaQueued < wake},
+		{
+			Name: "woken",
+			Pass: wake >= 0 && alphaQueued >= 0 && betaQueued >= 0 && alphaQueued < wake && betaQueued < wake,
+		},
 		{Name: "board", Pass: boards},
 		{Name: "cause", Pass: caused},
 		{Name: "choice", Pass: parsed && alphaChoice == "approve" && betaChoice == "wait"},

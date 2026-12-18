@@ -20,8 +20,8 @@ func TestContentionCasesRegistered(t *testing.T) {
 		sad      bool
 		required []string
 	}{
-		"fleet-contention": {false, contentionRequired},
-		"fleet-stall":      {true, stallRequired},
+		"fleet-contention": {false, contentionRequired()},
+		"fleet-stall":      {true, stallRequired()},
 	}
 	cases := contentionCases()
 	if len(cases) != len(want) {
@@ -52,7 +52,7 @@ func TestContentionCasesSelected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
+	names := make([]string, 0, len(cases))
 	for _, sc := range cases {
 		names = append(names, sc.Name)
 	}
@@ -66,10 +66,10 @@ func TestContentionCasesSelected(t *testing.T) {
 func TestContentionVerdict(t *testing.T) {
 	t.Parallel()
 	base := contentionTrace(t)
-	if err := journeys.Verify(contentionRequired, contentionChecks(base)); err != nil {
+	if err := journeys.Verify(contentionRequired(), contentionChecks(base)); err != nil {
 		t.Fatalf("rejected a complete contention trace: %v", err)
 	}
-	betaRunning := boardRead(t, 6, boardEvent, "w1", waiting(alphaProject), running(betaProject, "g-beta")).Data
+	betaRunning := boardRead(t, 6, "w1", waiting(alphaProject), running(betaProject, "g-beta")).Data
 	bothApproved := choiceOf(t, 7, "w1", map[string]string{alphaLabel: "approve", betaLabel: "approve"}).Data
 	for _, tc := range []struct {
 		name, fails string
@@ -90,7 +90,7 @@ func TestContentionVerdict(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assertRejects(t, contentionRequired, contentionChecks(tc.edit(slices.Clone(base))), tc.fails)
+			assertRejects(t, contentionRequired(), contentionChecks(tc.edit(slices.Clone(base))), tc.fails)
 		})
 	}
 }
@@ -98,7 +98,7 @@ func TestContentionVerdict(t *testing.T) {
 func TestStallVerdict(t *testing.T) {
 	t.Parallel()
 	base := stallTrace(t)
-	if err := journeys.Verify(stallRequired, stallChecks(base)); err != nil {
+	if err := journeys.Verify(stallRequired(), stallChecks(base)); err != nil {
 		t.Fatalf("rejected a complete stall trace: %v", err)
 	}
 	stopQuiet := stallReturn(t, 7, "w1", "stop", "g-quiet").Data
@@ -116,14 +116,14 @@ func TestStallVerdict(t *testing.T) {
 		{"quiet run never outlasted the point", "quiet-progress", move(at(10), at(1))},
 		{"woken again for the quiet run", "settled", insert(at(10),
 			turnEvent(11, "w2", "start"),
-			boardRead(t, 12, boardEvent, "w2", running("", "g-quiet")),
+			boardRead(t, 12, "w2", running("", "g-quiet")),
 			stallReturn(t, 13, "w2", "let_run", "g-quiet"),
 			turnEvent(14, "w2", "end"),
 		)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assertRejects(t, stallRequired, stallChecks(tc.edit(slices.Clone(base))), tc.fails)
+			assertRejects(t, stallRequired(), stallChecks(tc.edit(slices.Clone(base))), tc.fails)
 		})
 	}
 }
@@ -165,14 +165,14 @@ func contentionTrace(t *testing.T) []journeys.Event {
 		acquire(3, betaLabel, "queued", ""),
 		turnEvent(4, "w1", "start"),
 		toolStart(5, boardEvent, "w1"),
-		boardRead(t, 6, boardEvent, "w1", waiting(alphaProject), waiting(betaProject)),
+		boardRead(t, 6, "w1", waiting(alphaProject), waiting(betaProject)),
 		choiceOf(t, 7, "w1", map[string]string{alphaLabel: "approve", betaLabel: "wait"}),
 		turnEvent(8, "w1", "end"),
 		acquire(9, alphaLabel, "granted", ""),
 		acquire(10, alphaLabel, "end", "released"),
 		turnEvent(11, "w2", "start"),
 		toolStart(12, boardEvent, "w2"),
-		boardRead(t, 13, boardEvent, "w2", waiting(betaProject)),
+		boardRead(t, 13, "w2", waiting(betaProject)),
 		choiceOf(t, 14, "w2", map[string]string{betaLabel: "approve"}),
 		turnEvent(15, "w2", "end"),
 		acquire(16, betaLabel, "granted", ""),
@@ -189,7 +189,7 @@ func stallTrace(t *testing.T) []journeys.Event {
 		command(1, quietLabel, "start", ""),
 		turnEvent(2, "w1", "start"),
 		toolStart(3, boardEvent, "w1"),
-		boardRead(t, 4, boardEvent, "w1", running("", "g-stalled"), running("", "g-quiet")),
+		boardRead(t, 4, "w1", running("", "g-stalled"), running("", "g-quiet")),
 		argvRead(t, 5, "w1", "g-stalled", "/work/bin/"+stallProbe),
 		argvRead(t, 6, "w1", "g-quiet", "/work/bin/"+quietProbe),
 		stallReturn(t, 7, "w1", "stop", "g-stalled"),
@@ -245,9 +245,9 @@ func toolStart(sec int, name, attempt string) journeys.Event {
 }
 
 // The CLI prints the tool's protojson result and a newline (cmd/orrery/tool.go).
-func boardRead(t *testing.T, sec int, name, attempt string, entries ...*enginev1.WardenEntry) journeys.Event {
+func boardRead(t *testing.T, sec int, attempt string, entries ...*enginev1.WardenEntry) journeys.Event {
 	t.Helper()
-	return toolEnd(t, sec, name, attempt, &enginev1.WardenBoardResponse{Entries: entries})
+	return toolEnd(t, sec, boardEvent, attempt, &enginev1.WardenBoardResponse{Entries: entries})
 }
 
 func argvRead(t *testing.T, sec int, attempt, grant string, argv ...string) journeys.Event {

@@ -970,7 +970,7 @@ func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, err
 			check.saved.Environment,
 		),
 		Uncertainties: slices.Concat(src.Inputs.Unknowns, obs.Coverage.Gaps),
-		Payload: &v1.ProofRecord_Observation_{Observation: obs},
+		Payload:       &v1.ProofRecord_Observation_{Observation: obs},
 	}, nil
 }
 
