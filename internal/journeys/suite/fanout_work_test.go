@@ -243,8 +243,13 @@ func (w *fanoutWork) submit(t *turn, match []string) error {
 	if i < 0 {
 		return errors.New("wrong fan-out command")
 	}
-	if _, duplicate := w.d.captured.LoadOrStore(brief, true); duplicate {
-		return errors.New("repeated brief")
+	identity := commit + match[3]
+	if prior, duplicate := w.d.captured.LoadOrStore(brief, nil); duplicate {
+		if prior != identity {
+			return errors.New("changed or unfinished fan-out brief")
+		}
+		t.rec.Emit(journeys.Event{Source: "gatherer", Kind: journeys.Protocol, Name: "already-submitted"})
+		return nil
 	}
 	tool := "evidence_capture"
 	input := map[string]any{"briefs": []string{brief}, "commit": commit, "argv": argv}
@@ -260,6 +265,7 @@ func (w *fanoutWork) submit(t *turn, match []string) error {
 	if err != nil {
 		return err
 	}
+	w.d.captured.Store(brief, identity)
 	t.Calls = append(t.Calls, peer.ToolCall{Name: "mcp__orrery__" + tool, Input: body, Output: string(out)})
 	t.rec.Emit(journeys.Event{Source: "gatherer", Kind: journeys.Proof, Name: tool, Outcome: "ok"})
 	return nil

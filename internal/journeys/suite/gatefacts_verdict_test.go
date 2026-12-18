@@ -15,7 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/runinfo"
 )
 
-// gateProofLimit is the limit a traced proof execution's holder ran with. Only the check gate's limit is pinned.
+// A claim may have its own limit. A named project proof must inherit the check gate limit.
 const gateProofLimit = 300
 
 // gateOrdinary is what an ordinary delivery leaves: a reviewed discovery, the check gate under a holder at the pinned
@@ -23,9 +23,17 @@ const gateProofLimit = 300
 // granted at the submitted size with no run ruling.
 func gateOrdinary() ([]gateLaunch, []gateSize) {
 	launches := []gateLaunch{
-		{Script: "scripts/proof", Action: "discover", Reviewed: true},
+		{Script: "scripts/proof", Action: "discover", Recipe: "greeting", Reviewed: true},
 		{Script: "scripts/check", Holder: true, Limit: gateLimitSeconds, Granted: true},
-		{Script: "scripts/proof", Action: "run", Holder: true, Limit: gateProofLimit, Granted: true, Reviewed: true},
+		{
+			Script:   "scripts/proof",
+			Action:   "run",
+			Recipe:   "greeting",
+			Holder:   true,
+			Limit:    gateLimitSeconds,
+			Granted:  true,
+			Reviewed: true,
+		},
 	}
 	sizes := []gateSize{
 		{Kind: string(grants.KindCapture), Granted: true, Cores: new(gateCores), Memory: new(gateMemory)},
@@ -132,7 +140,7 @@ func TestGateVerdict(t *testing.T) {
 	environment := []string{gateEnvironmentCheck}
 	size := []string{gateSizeCheck}
 	facts := []string{gateLimitCheck, gateAdmissionCheck, gateEnvironmentCheck}
-	proof := []string{gateAdmissionCheck, gateEnvironmentCheck}
+	proof := []string{gateLimitCheck, gateAdmissionCheck, gateEnvironmentCheck}
 	cases := []struct {
 		name  string
 		fails []string
@@ -143,6 +151,11 @@ func TestGateVerdict(t *testing.T) {
 		{"limit unobserved", limits, gateOn("scripts/check", "", func(l *gateLaunch) { l.Limit = 0 })},
 		{"engine default limit", limits, gateOn("scripts/check", "", func(l *gateLaunch) { l.Limit = 3600 })},
 		{"gate outside a holder", limits, gateOn("scripts/check", "", func(l *gateLaunch) { l.Holder = false })},
+		{
+			"named proof at a claim limit",
+			limits,
+			gateOn("scripts/proof", "run", func(l *gateLaunch) { l.Limit = gateProofLimit }),
+		},
 		{"no gate ran", limits, gateWithout("scripts/check", "")},
 		{"one gate at another limit", limits, gateAlso(gateLaunch{
 			Script: "scripts/check", Holder: true, Limit: 3600, Granted: true,
@@ -243,13 +256,25 @@ func TestGateTrace(t *testing.T) {
 		{"check gate", gateTraceOf([]string{"scripts/check"}, gateHolderArgv("437", "scripts/check"),
 			[]string{"HOME=/work/home", runInfo, gateDecoy}),
 			gateLaunch{Script: "scripts/check", Holder: true, Limit: 437, Granted: true}, true},
-		{"reserved execution", gateTraceOf([]string{"scripts/proof", "run", "greeting"},
-			gateHolderArgv("300", "scripts/command-env"), []string{runInfo, reserved, gateReviewedEnv}),
-			gateLaunch{Script: "scripts/proof", Action: "run", Holder: true, Limit: 300, Granted: true, Reserved: true,
-				Reviewed: true}, true},
+		{
+			"reserved execution",
+			gateTraceOf([]string{"scripts/proof", "run", "greeting"},
+				gateHolderArgv("300", "scripts/command-env"), []string{runInfo, reserved, gateReviewedEnv}),
+			gateLaunch{
+				Script:   "scripts/proof",
+				Action:   "run",
+				Recipe:   "greeting",
+				Holder:   true,
+				Limit:    300,
+				Granted:  true,
+				Reserved: true,
+				Reviewed: true,
+			},
+			true,
+		},
 		{"plain discovery", gateTraceOf([]string{"scripts/proof", "discover", "greeting"},
 			[]string{"/bin/orreryd", "--sessions"}, []string{gateReviewedEnv}),
-			gateLaunch{Script: "scripts/proof", Action: "discover", Reviewed: true}, true},
+			gateLaunch{Script: "scripts/proof", Action: "discover", Recipe: "greeting", Reviewed: true}, true},
 		{"no parent recorded", gateTraceOf([]string{"scripts/check"}, nil, []string{runInfo}),
 			gateLaunch{Script: "scripts/check", Granted: true}, true},
 		{"child flag after the separator", gateTraceOf([]string{"scripts/check"},

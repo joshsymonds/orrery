@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/observe"
 	"github.com/joshsymonds/orrery/internal/journeys/registry"
 )
 
@@ -316,5 +317,24 @@ func TestFanoutVerdictRejectsEachFault(t *testing.T) {
 			t.Parallel()
 			inspectionFails(t, fanoutRequired(), fanoutChecks(fanoutEdited(t, f.edits...)), f.fails)
 		})
+	}
+}
+
+func TestFanoutLateReminderReusesTheSameCompletedSubmission(t *testing.T) {
+	t.Parallel()
+	work := &fanoutWork{d: newDelivery()}
+	const brief = "4404c520eca15b566b0b7329d3dbf314"
+	const revision = "63d522ef5a9b80a134357dcb09743b18956a71dd"
+	const argv = `["/usr/bin/env","go","test","-count=1","-v","-run","^TestBrief$","."]`
+	work.d.captured.Store(brief, revision+argv)
+	tr := &turn{rec: observe.New()}
+	tr.Prompt = "These briefs you hold have no capture:\n  " + brief + ": item T3, phase red, commit " + revision +
+		", capture argv " + argv + "; conclusion: the named test passes."
+	if _, err := work.capture(tr); err != nil || len(tr.Calls) != 0 {
+		t.Fatalf("late notice required more work: %v", err)
+	}
+	tr.Prompt = strings.Replace(tr.Prompt, "TestBrief", "TestFormal", 1)
+	if _, err := work.capture(tr); err == nil {
+		t.Fatal("reused a different command")
 	}
 }

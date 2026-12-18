@@ -79,6 +79,7 @@ func gateCaptureArgv() []string {
 // whether the launch carried a Warden reservation's holder (enginehost.GateHolderIDEnv). Reviewed is whether the script
 // ran under the pinned project command environment.
 type gateLaunch struct {
+	Recipe   string `json:"recipe,omitempty"`
 	Script   string `json:"script"`
 	Action   string `json:"action,omitempty"`
 	Holder   bool   `json:"holder"`
@@ -221,6 +222,9 @@ func gateTrace(data []byte) (gateLaunch, bool, error) {
 		launch.Script = argv[0]
 	case argv[0] == gateProofScript && len(argv) > 1:
 		launch.Script, launch.Action = argv[0], argv[1]
+		if len(argv) > 2 {
+			launch.Recipe = argv[2]
+		}
 	case argv[0] == gateProofScript:
 		return gateLaunch{}, false, errGateTrace
 	default:
@@ -281,6 +285,16 @@ func gateChecks(events []journeys.Event) []journeys.Check {
 	limit := facts && len(checks) > 0 && !slices.ContainsFunc(checks, func(l gateLaunch) bool {
 		return !l.Holder || l.Limit != gateLimitSeconds
 	})
+	// A named project proof inherits the check limit. Accepted claims
+	// instead carry the limit declared by their evidence item.
+	named := false
+	for _, run := range runs {
+		if run.Recipe == "greeting" {
+			named = true
+			limit = limit && run.Limit == gateLimitSeconds
+		}
+	}
+	limit = limit && named
 	admission := facts && len(runs) > 0 &&
 		!slices.ContainsFunc(runs, func(l gateLaunch) bool { return !l.Holder || !l.Granted || l.Reserved }) &&
 		!slices.ContainsFunc(checks, func(l gateLaunch) bool { return !l.Granted || l.Reserved })
