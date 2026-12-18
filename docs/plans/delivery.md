@@ -22,9 +22,9 @@ The [delivery rehearsal](../proof-replay.md#delivery-rehearsal) runs today. It c
 
 ## Phase 1 · Prune the pipeline and resume ordinary work
 
-### Start with a deletion audit
+### Deletion audit
 
-Trace the current path from Design to fulfillment. For each step, ask what would go wrong if it disappeared. Classify it as **delete**, **replace with something simpler** or **keep**. Record the obligation it protects, the evidence for the decision and whether the change belongs in Orrery's project configuration or the engine.
+The [Phase 1 deletion audit](../research/2026-12-17/deletion-audit.md) traces a small Change from Design to fulfillment. It proposes correcting interrupted release review and batching database reads in parallel. Then separate publication progress from reusable evidence in the engine and narrow Orrery’s own verification scopes where coverage is demonstrated. Test these changes before freezing the ordinary path in Journeys.
 
 Look first at duplicate model judgments, repeated evidence discovery, release and fulfillment checks, Warden wakes, database reads and recovery loops. Preserve independent review, meaningful evidence, accountability to the Contract, fleet safety and recovery from genuine failures. Use a focused regression test for each change.
 
@@ -71,6 +71,8 @@ Source · Archived conversation `10032954b9cc4d559ae0c3fb9590ce96`, events 31685
 Use Journeys to compare each proposal with the simplified baseline. Check the same outcomes, explain changes in work and measure time through acceptance. Choose the next improvement from the remaining bottlenecks.
 
 ### Extend evidence reuse across stages
+
+Build on the release and fulfillment repairs from Phase 1. Use Journeys to test reuse across additional stages, Changes and concurrent deliveries.
 
 Separate three questions in the existing proof machinery.
 

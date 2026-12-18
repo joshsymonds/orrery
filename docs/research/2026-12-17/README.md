@@ -4,6 +4,8 @@
 
 [Static delivery audit](delivery-path-audit.md) · [Shared brief](brief.md) · [Fable 5.2](fable.md) · [Fresh Astra 6.3](astra.md)
 
+The later [Phase 1 deletion audit](deletion-audit.md) examines revision `65d142833` and recommends what to prune before building Journeys.
+
 For the conclusions and their status see the [decision index](../../decisions/README.md) and [delivery proposal](../../plans/delivery.md). These notes describe the investigation at the revision above.
 
 The two reviews preserve each model’s returned advice and source notes. Both models used public research. Their proposals are independent opinions. No workflow changes or evaluation runs have been made.
