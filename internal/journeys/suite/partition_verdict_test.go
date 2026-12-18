@@ -47,6 +47,7 @@ func partitionTrace(d disruption) []journeys.Event {
 	}
 	return append(events,
 		partitionPlacedEvent(w, "2", second, launch),
+		partitionReadStart(),
 		partitionReplyEvent(partitionReplyText("1", w)),
 		partitionReplyEvent(partitionReplyText("2", w)),
 		journeys.Event{
@@ -57,6 +58,37 @@ func partitionTrace(d disruption) []journeys.Event {
 		},
 		partitionFixture(w, "exit", "stopped"),
 	)
+}
+
+// partitionReadStart marks where the owner's single read of the conversation begins, before any wait on a recovery
+// reply: a wake recorded before it has its reply in that read.
+func partitionReadStart() journeys.Event {
+	return journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: partitionState, Phase: "start"}
+}
+
+// partitionReading matches the start of the owner's single read.
+func partitionReading(e journeys.Event) bool {
+	return e.Source == "owner" && e.Name == partitionState && e.Phase == "start"
+}
+
+// partitionStep inserts e just before the first event that matches, or just after it when after is set.
+type partitionStep struct {
+	match func(journeys.Event) bool
+	after bool
+	e     journeys.Event
+}
+
+// partitionApply applies steps to events in order.
+func partitionApply(t *testing.T, events []journeys.Event, steps ...partitionStep) []journeys.Event {
+	t.Helper()
+	for _, s := range steps {
+		at := partitionAt(t, events, s.match)
+		if s.after {
+			at++
+		}
+		events = slices.Insert(events, at, s.e)
+	}
+	return events
 }
 
 func partitionFixture(worker, phase, outcome string) journeys.Event {
@@ -312,24 +344,42 @@ func partitionOther(worker string) string {
 	return "worker-a"
 }
 
-func TestRecoveryWakeDoesNotRepeatOwnerWork(t *testing.T) {
+// The controller's "Resume working." turn runs off the actor's path, so its wake can land on either side of the owner's
+// read. It is judged by recorder position: a wake before the read has its reply in it, a later one may or may not, and
+// any wake follows the owner's queued turn, runs in the resumed process and happens at most once.
+func TestPartitionRecoveryWakeOrder(t *testing.T) {
 	t.Parallel()
 	d := cutHolder()
-	wake := journeys.Event{
-		Source:  "peer",
-		Kind:    journeys.Recovery,
-		Name:    "resume-working",
-		Phase:   "end",
-		Attempt: partitionFreshAttempt,
-		Host:    d.worker,
+	wake := func(attempt string) journeys.Event {
+		return journeys.Event{
+			Source: "peer", Kind: journeys.Recovery, Name: "resume-working", Phase: "end", Attempt: attempt,
+			Host: d.worker,
+		}
 	}
-	es := partitionTrace(d)
-	i := partitionAt(t, es, partitionReplyOf(partitionReplyText("2", d.worker)))
-	es = slices.Insert(es, i+1, wake, partitionReplyEvent("Already recorded both turns."))
-	if err := journeys.Verify(d.required(), d.checks(es)); err != nil {
-		t.Fatal(err)
+	fresh, kept := wake(partitionFreshAttempt), wake(partitionKeptAttempt)
+	second := partitionReplyOf(partitionReplyText("2", d.worker))
+	reply := partitionStep{second, true, partitionReplyEvent(partitionResumed)}
+	before, during := partitionStep{partitionReading, false, fresh}, partitionStep{partitionReading, true, fresh}
+	read := partitionOwnerEnd(partitionState)
+	cases := []struct {
+		name, check string
+		steps       []partitionStep
+	}{
+		{"wake before the read, reply in it", "", []partitionStep{before, reply}},
+		{"wake during the read, reply in it", "", []partitionStep{during, reply}},
+		{"wake during the read, reply missing", "", []partitionStep{during}},
+		{"wake after the read", "", []partitionStep{{read, true, fresh}}},
+		{"wake before the read, reply missing", "once", []partitionStep{before}},
+		{"wake before the owner's queued turn", "once", []partitionStep{{partitionPlacedOf("2"), false, fresh}, reply}},
+		{"two wakes", "once", []partitionStep{before, reply, {read, true, fresh}}},
+		{"late wake in the first process", "once", []partitionStep{{read, true, kept}}},
+		{"recovery reply without a wake", "once", []partitionStep{reply}},
 	}
-	if err := journeys.Verify(d.required(), d.checks(append(es, wake))); err == nil {
-		t.Fatal("accepted duplicate recovery")
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			ev := partitionApply(t, partitionTrace(d), c.steps...)
+			partitionOnlyFails(t, d.required(), d.checks(ev), c.check)
+		})
 	}
 }

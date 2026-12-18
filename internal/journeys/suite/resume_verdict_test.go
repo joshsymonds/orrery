@@ -32,12 +32,13 @@ func resumeTrace(t *testing.T) []journeys.Event {
 		resumeTurnOf(t, resumeFirstAttempt, "1", false),
 		resumeOwner(resumeSendEvent, "2", "ok"),
 		resumeTurnOf(t, resumeFirstAttempt, "2", false),
-		resumeFleet(resumeKill, "start"),
-		resumeFleet(resumeKill, "end"),
+		// The filler is attached while the first process holds turn 2, so no resumed launch can read history early.
 		{
 			Source: "observer", Kind: journeys.Command, Name: resumeHistoryEvent, Phase: "end",
 			Data: routeJSON(t, resumeHistory{Thread: resumeThread, Items: resumeFiller}),
 		},
+		resumeFleet(resumeKill, "start"),
+		resumeFleet(resumeKill, "end"),
 		resumeOwner(resumeSendEvent, "3", "ok"),
 		resumeModel(resumeSecondAttempt),
 	}
@@ -55,6 +56,7 @@ func resumeTrace(t *testing.T) []journeys.Event {
 	}
 	return append(events,
 		resumeTurnOf(t, resumeSecondAttempt, "3", true),
+		journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: resumeStateEvent, Phase: "start"},
 		resumeOwner(resumePromptEvent, resumeFirst, ""),
 		resumeOwner(resumeReplyEvent, resumeReplyText("1"), ""),
 		resumeOwner(resumePromptEvent, resumeSecond, ""),
@@ -158,7 +160,7 @@ func TestResumeVerdictRejectsEachFault(t *testing.T) {
 		{"second prompt sent after the loss", "holder-lost", func(t *testing.T, ev []journeys.Event) []journeys.Event {
 			t.Helper()
 			send := partitionAt(t, ev, resumeSendOf("2"))
-			return partitionMove(ev, send, partitionAt(t, ev, resumeNamed(resumeHistoryEvent)))
+			return partitionMove(ev, send, partitionAt(t, ev, resumeSendOf("3")))
 		}},
 		{"second prompt refused", "holder-lost", func(t *testing.T, ev []journeys.Event) []journeys.Event {
 			t.Helper()
@@ -170,11 +172,17 @@ func TestResumeVerdictRejectsEachFault(t *testing.T) {
 			send := partitionAt(t, ev, resumeSendOf("3"))
 			return partitionMove(ev, send, partitionAt(t, ev, resumeKillOf("start")))
 		}},
-		{"history attached before the loss", "holder-lost", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+		{"history attached after the loss", "holder-lost", func(t *testing.T, ev []journeys.Event) []journeys.Event {
 			t.Helper()
 			history := partitionAt(t, ev, resumeNamed(resumeHistoryEvent))
-			return partitionMove(ev, history, partitionAt(t, ev, resumeKillOf("start")))
+			return partitionMove(ev, history, partitionAt(t, ev, resumeSendOf("3")))
 		}},
+		{"history attached before the prompt was taken", "accepted-before-loss",
+			func(t *testing.T, ev []journeys.Event) []journeys.Event {
+				t.Helper()
+				history := partitionAt(t, ev, resumeNamed(resumeHistoryEvent))
+				return partitionMove(ev, history, partitionAt(t, ev, resumeTurnIs("2")))
+			}},
 		{"stray disruption", "holder-lost", func(t *testing.T, ev []journeys.Event) []journeys.Event {
 			t.Helper()
 			at := partitionAt(t, ev, partitionOwnerEnd(resumeStateEvent))
@@ -353,19 +361,52 @@ func resumeEditPages(t *testing.T, events []journeys.Event, f func(*journeys.Eve
 	return events
 }
 
-func TestResumeRecoveryWake(t *testing.T) {
+// The controller's "Resume working." turn runs off the actor's path, so the recovery can come before or after the owner's
+// third turn and on either side of the owner's read. It is judged by recorder position: a recovery before the read is in
+// it where it ran, a later one may or may not be, and any recovery follows the held turn and happens at most once.
+func TestResumeRecoveryWakeOrder(t *testing.T) {
 	t.Parallel()
-	wake := resumeTurnOf(t, resumeSecondAttempt, "recovery", true)
-	ev := append(
-		resumeTrace(t),
-		wake,
-		resumeOwner(resumePromptEvent, "Resume working.", ""),
-		resumeOwner(resumeReplyEvent, resumeReplyText("recovery"), ""),
-	)
-	if err := journeys.Verify(resumeRequired(), resumeChecks(ev)); err != nil {
-		t.Fatal(err)
+	const working = "Resume working."
+	recovery := resumeTurnOf(t, resumeSecondAttempt, "recovery", true)
+	prompt := resumeOwner(resumePromptEvent, working, "")
+	reply := resumeOwner(resumeReplyEvent, resumeReplyText("recovery"), "")
+	answered := partitionStep{resumePromptOf(working), true, reply}
+	reading := func(e journeys.Event) bool { return e.Name == resumeStateEvent && e.Phase == "start" }
+	read := partitionOwnerEnd(resumeStateEvent)
+	cases := []struct {
+		name, check string
+		steps       []partitionStep
+	}{
+		{"recovery before the third turn, in the read", "", []partitionStep{
+			{resumeTurnIs("3"), false, recovery}, {resumePromptOf(resumeSecond), true, prompt}, answered,
+		}},
+		{"recovery after the third turn, in the read", "", []partitionStep{
+			{resumeTurnIs("3"), true, recovery}, {partitionReplyOf(resumeReplyText("3")), true, prompt}, answered,
+		}},
+		{"recovery during the read, missing from it", "", []partitionStep{{reading, true, recovery}}},
+		{"recovery after the read", "", []partitionStep{{read, true, recovery}}},
+		{"recovery before the read, missing from it", "conversation", []partitionStep{
+			{resumeTurnIs("3"), true, recovery},
+		}},
+		{"recovery prompt without a recovery", "conversation", []partitionStep{
+			{partitionReplyOf(resumeReplyText("3")), true, prompt}, answered,
+		}},
+		{"two recoveries", "no-duplicate", []partitionStep{{read, true, recovery}, {read, true, recovery}}},
+		{"recovery before the held turn", "no-duplicate", []partitionStep{{resumeTurnIs("2"), false, recovery}}},
 	}
-	if err := journeys.Verify(resumeRequired(), resumeChecks(append(ev, wake))); err == nil {
-		t.Fatal("accepted duplicate resume wake")
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			checks := resumeChecks(partitionApply(t, resumeTrace(t), c.steps...))
+			if c.check == "" {
+				partitionOnlyFails(t, resumeRequired(), checks, "")
+				return
+			}
+			// A recovery out of place may fail more than its own check: one before the held turn also precedes the
+			// history pages.
+			if !slices.ContainsFunc(checks, func(x journeys.Check) bool { return x.Name == c.check && !x.Pass }) {
+				t.Errorf("check %q passed, want it failed", c.check)
+			}
+		})
 	}
 }
