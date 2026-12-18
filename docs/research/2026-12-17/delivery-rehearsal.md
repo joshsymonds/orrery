@@ -20,6 +20,8 @@ These private tests stop at different boundaries. Their counts cannot be added t
 
 In the two-gate case, the second binding borrows the first binding's observation. On `03aea33e7` step two added one launch and three judgments. The [source lookup](../../../internal/store/proof_release_source.go) now follows the producer within the same registered earlier activation. Five steps take one launch and two selections, two applicability judgments and two reviews. Withdrawing the activation while queued refuses publication and requires a new launch and both gates' judgments. A changed manifest also blocks launch. Launch authority still comes from the current selection and the current review.
 
+A successful reviewer answer with an unresolved uncertainty stops at both the pre-publication and published positions. The reviewer prompt now reserves that field for blocking uncertainties and directs caveats to the reason. The queued probe control distinguishes a missing measurement from a measured difference. Both refuse to launch. In the missing-measurement case a scripted planner resumes on a new attempt, which changes publication history. The total rises from one launch and five verifier starts to two launches and ten starts.
+
 ## Collector wake and recovery
 
 The [wake tests](../../../cmd/orreryd/fulfillment_wake_test.go) reproduce the extra collection on the earlier wiring. Two shipments triggered one pass. After two launches the queue contained both Change IDs again, even with both reviews successful. With the step supervisor reconciling interrupted reviews the same two IDs returned. Separating step callbacks alone left four notifications from placement and capture writes.
@@ -27,6 +29,24 @@ The [wake tests](../../../cmd/orreryd/fulfillment_wake_test.go) reproduce the ex
 The collector now receives committed delivery events and member readiness. Neither pass queues another collection. An external wake after interruption finishes the two missing reviews while physical launches stay at two. Registration against an obsolete evidence snapshot previously reported a gap to the Director. The same case now schedules the current snapshot and launches nothing against the obsolete one.
 
 A second control changes R2, then moves R1 while the R2 replacement is pending. Previously the replacement itself scheduled more work. Four initial launches now become five and the queue empties. A new external signal detects R1 and causes launch six. A replacement still validates its own inputs and any observation it borrows.
+
+When R2 produces first and R1 borrows, R1 may pass reinspection before R2 loses its credit. Before `aa766c104` the replacement pass reported a stale source to the Director and stranded R1. Now that pass retires the borrower, replaces R2 and schedules R1. The changed inputs require separate measurements. Both claims regain credit and the queue empties. A dependency hold cannot be lifted during verification. The store requires shipped members to enter verification and refuses to start either as held. The shipment wake suffices. This test concerns Plan dependencies, separate from fleet admission holds.
+
+## PostgreSQL work at project size
+
+The [opt-in measurement](../../../cmd/orreryd/fulfillment_measure_test.go) uses the repository declarations, one Requirement, two released Changes and the production collector. One contributor runs all 68 obligations with controlled inputs, commands and judgments. Grouping is disabled by the fixture's one-member coverage. This isolates the cost of collecting the evidence. It cannot estimate actual commands, Warden decisions or model calls on a live delivery.
+
+| Code under test | First collection, statements | Unchanged external wake, statements | First / wake elapsed |
+|---|---:|---:|---:|
+| `c504489d3` | 1,328,924 | 290,439 | 160.95 s / 34.47 s |
+| Share checks within one read, `94355f7fd` store | 494,498 | 76,240 | 39.70 s / 6.33 s |
+| Also narrow registered applicability reads, `f2a73357c` store | 397,433 | 17,216 | 30.89 s / 2.58 s |
+
+These are store observer statements on Vermissian. Each pass used a private PostgreSQL fixture with one CPU and GOMAXPROCS=1. Runs overlapped other work. Treat times as samples. The first pass had 6,073 read calls and 819 write transactions, the second 900 and two. All three comparisons launched 68 times in total and left the wake queue empty. An earlier fixture missed declared inputs for ten obligations and failed review. Its counts are excluded.
+
+The [read regression](../../../cmd/orreryd/delivery_read_test.go) checks exact cancellation pairs together, validates a source pin and the live member vector once within a projection, and verifies two physical observations independently. A registered receiver needs the current combination and current authority. If a judgment exists, its evidence digest can change delivery state and requires a full read. The same receiver is stale after fulfillment.
+
+The first pass still read cancellations for 884 projections and updated attention 204 times. The external wake read cancellations for three projections and wrote no attention. Proof writes retain the full pre-write snapshot, and evidence changes must remain visible to the Director. The counts leave substantial room to reduce write cost. The fixture does not establish interactive response time during a live release.
 
 ## Fulfillment prompts and elapsed time
 
