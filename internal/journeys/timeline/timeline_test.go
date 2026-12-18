@@ -213,3 +213,18 @@ func TestProcessExitAndFirstRequest(t *testing.T) {
 		t.Fatalf("unpaired process or unidentified model %+v %v", report, err)
 	}
 }
+
+func TestNativeProcessRoleFromFirstRequest(t *testing.T) {
+	t.Parallel()
+	launch := start(journeys.Process, "a", "peer", "model", 0)
+	launch.Attempt = "p1"
+	req := start(journeys.Prompt, "b", "peer", "turn", sec)
+	req.Attempt, req.Role, req.Model = launch.Attempt, "writer", "fixture-writer"
+	verify := start(journeys.Prompt, "c", "peer", "turn", sec)
+	verify.Attempt, verify.Role, verify.Model = "p2", "verifier", "fixture-verifier"
+	report, err := Summarize([]journeys.Event{launch, verify, req})
+	if err != nil || len(report.Spans) != 3 || report.Spans[0].Role != req.Role || report.Spans[0].Model != req.Model ||
+		report.Attempts["writer"] != 1 {
+		t.Fatalf("launch missing or misattributed: %+v %v", report, err)
+	}
+}
