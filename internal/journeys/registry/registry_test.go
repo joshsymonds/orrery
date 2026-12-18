@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/observe"
 	"github.com/joshsymonds/orrery/internal/journeys/registry"
 )
 
@@ -530,6 +531,103 @@ func TestRunCleansUpWithIndependentContextOnCancel(t *testing.T) {
 			}
 			if !strings.Contains(res.Failure, "wait-start") {
 				t.Errorf("failure %q lost the last observation", res.Failure)
+			}
+		})
+	}
+}
+
+// TestRunBoundsCleanup checks that cleanup always runs under a bound of its own. The run's cancellation does not reach
+// it, and a stalled cleanup cannot hold back the report the world's parent is waiting for.
+func TestRunBoundsCleanup(t *testing.T) {
+	t.Parallel()
+	for name, cancelRun := range map[string]bool{"finished run": false, "canceled run": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			scenario := passing(&stageLog{})
+			if cancelRun {
+				scenario.Actor = func(actorCtx context.Context, _ journeys.Recorder) error {
+					cancel()
+					return actorCtx.Err()
+				}
+			}
+			var ran, bounded, live bool
+			scenario.Cleanup = func(cleanupCtx context.Context) error {
+				_, bounded = cleanupCtx.Deadline()
+				ran, live = true, cleanupCtx.Err() == nil
+				return nil
+			}
+
+			registry.Run(ctx, revision, scenario, newStubRecorder())
+
+			if !ran {
+				t.Fatal("cleanup did not run")
+			}
+			if !bounded {
+				t.Error("cleanup ran with no bound")
+			}
+			if !live {
+				t.Error("cleanup received a finished context")
+			}
+		})
+	}
+}
+
+// TestRunNamesForcedCleanupCulprit checks that a cleanup that had to force a process down fails the run and names that
+// process by its synthetic labels, through the runner's own teardown bracket, without raw error text or payload.
+func TestRunNamesForcedCleanupCulprit(t *testing.T) {
+	t.Parallel()
+	rec := newStubRecorder()
+	scenario := passing(&stageLog{})
+	scenario.Cleanup = func(context.Context) error {
+		rec.Emit(journeys.Event{
+			Source: "fixture", Kind: journeys.Process, Name: "holder", Phase: "exit", Outcome: "killed",
+			Data: []byte(rawSecret),
+		})
+		return errors.New("fixture: holder did not stop: " + rawSecret)
+	}
+
+	res := registry.Run(t.Context(), revision, observe.Measure(scenario, rec), rec)
+
+	requireSanitizedFailure(t, res, "cleanup failed")
+	if !strings.Contains(res.Failure, "holder exit killed") {
+		t.Errorf("failure %q does not name the process cleanup forced", res.Failure)
+	}
+	if strings.Contains(res.Failure, "runner#") {
+		t.Errorf("failure %q names the runner's stage bracket instead of the culprit", res.Failure)
+	}
+}
+
+// TestRunNamesLastMeaningfulObservation checks that the runner's own stage brackets, which observe.Measure records
+// after the stage returns, never replace the last observation the failed stage itself made.
+func TestRunNamesLastMeaningfulObservation(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{"setup", "actor"} {
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+			rec := newStubRecorder()
+			scenario := passing(&stageLog{})
+			fail := func(_ context.Context, r journeys.Recorder) error {
+				r.Emit(journeys.Event{
+					Source: "peer", Kind: journeys.Tool, Name: "edit-file", Phase: "start", Data: []byte(rawSecret),
+				})
+				return errors.New("tool exchange: " + rawSecret)
+			}
+			if stage == "setup" {
+				scenario.Setup = fail
+			} else {
+				scenario.Actor = fail
+			}
+
+			res := registry.Run(t.Context(), revision, observe.Measure(scenario, rec), rec)
+
+			requireSanitizedFailure(t, res, stage+" failed")
+			if !strings.Contains(res.Failure, "peer#1 tool edit-file start") {
+				t.Errorf("failure %q lost the stage's last observation", res.Failure)
+			}
+			if strings.Contains(res.Failure, "runner#") {
+				t.Errorf("failure %q names the runner's stage bracket", res.Failure)
 			}
 		})
 	}

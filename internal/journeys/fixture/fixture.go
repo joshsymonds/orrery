@@ -21,8 +21,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The world's fixed layout inside the child. The sandbox provides the runtime directory, the binaries, the tool PATH
-// and the tailscaled WhoIs substitute; the fixture owns everything under workDir.
+// The world's fixed layout inside the child. The sandbox provides the runtime directory, the binaries and the tool
+// PATH. The fixture owns everything under workDir and, for a fleet, starts the tailscaled WhoIs substitute itself.
 const (
 	childVar    = "ORRERY_JOURNEY_CHILD"
 	workDir     = "/work"

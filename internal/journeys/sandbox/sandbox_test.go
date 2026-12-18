@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-// The lead's devenv prepares these before the suite runs offline. Without them
+// The devenv prepares these before the suite runs offline. Without them
 // there is no trusted world to check, so the tests fail closed.
 const (
 	toolsEnv   = "ORRERY_JOURNEY_TOOLS"
@@ -353,11 +353,13 @@ func TestCommandIsolatesChild(t *testing.T) {
 			name, value, _ := strings.Cut(entry, "=")
 			env[name] = value
 		}
+		// ORRERY_JOURNEY_CHILD marks the world the fixture agrees to start in. Only bubblewrap sets it, after --clearenv.
 		want := map[string]string{
-			"PATH":            "/bin:" + w.cfg.Tools + "/bin",
-			"HOME":            "/work/home",
-			"XDG_RUNTIME_DIR": "/run/user",
-			"SHELL":           "/bin/bash",
+			"PATH":                 "/bin:" + w.cfg.Tools + "/bin",
+			"HOME":                 "/work/home",
+			"XDG_RUNTIME_DIR":      "/run/user",
+			"SHELL":                "/bin/bash",
+			"ORRERY_JOURNEY_CHILD": "1",
 		}
 		for name, value := range want {
 			if env[name] != value {

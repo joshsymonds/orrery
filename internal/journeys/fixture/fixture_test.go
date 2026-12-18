@@ -12,7 +12,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
-// isolated is the environment the lead's sandbox gives the fixture once it has entered the child.
+// isolated is the environment the journey sandbox gives the fixture once it has entered the child.
 func isolated() map[string]string {
 	return map[string]string{
 		"ORRERY_JOURNEY_CHILD": "1",

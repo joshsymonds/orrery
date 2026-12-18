@@ -78,8 +78,8 @@ func Command(ctx context.Context, cfg Config) (*exec.Cmd, error) {
 	if bashErr := executable(bash); bashErr != nil {
 		return nil, bashErr
 	}
-	// Nested user namespaces stay available: the node under test sandboxes its
-	// own attempts with bubblewrap.
+	// Nested user namespaces stay available: each fleet member enters its own
+	// user and UTS namespaces with unshare.
 	world := []string{
 		"--unshare-user", "--uid", childID, "--gid", childID,
 		"--unshare-pid", "--unshare-ipc", "--unshare-net", "--unshare-uts", "--unshare-cgroup",

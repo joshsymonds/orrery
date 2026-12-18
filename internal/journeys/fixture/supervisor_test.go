@@ -3,12 +3,14 @@ package fixture
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -34,13 +36,32 @@ func TestMain(m *testing.M) {
 
 // helper is one child. ready sends READY=1 to NOTIFY_SOCKET, as orreryd does. line writes serve's listening line to
 // stderr between other output, as serve does. Both then run until SIGTERM. die exits before any readiness. fifo sends
-// READY=1, then exits with a failure once the test closes the write end of the FIFO.
+// READY=1, then exits with a failure once the test closes the write end of the FIFO. stubborn sends READY=1, writes one
+// byte to the FIFO when SIGTERM arrives and keeps running until it is killed.
 func helper(mode string) int {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM)
 	switch mode {
 	case "die":
 		return 3
+	case "stubborn":
+		if sdnotify.Ready(os.Getenv("NOTIFY_SOCKET")) != nil {
+			return 4
+		}
+		<-stop
+		f, err := os.OpenFile(os.Getenv(fifoVar), os.O_WRONLY, 0)
+		if err != nil {
+			return 5
+		}
+		if _, err = f.Write([]byte{1}); err != nil {
+			return 5
+		}
+		if f.Close() != nil {
+			return 5
+		}
+		for {
+			<-stop
+		}
 	case "ready":
 		if sdnotify.Ready(os.Getenv("NOTIFY_SOCKET")) != nil {
 			return 4
@@ -229,6 +250,58 @@ func TestCloseReportsChildThatDiedEarly(t *testing.T) {
 	}
 	if err = sup.close(t.Context()); err == nil {
 		t.Fatal("close reported a clean run after the daemon died")
+	}
+}
+
+// TestCloseNamesTheProcessItHadToKill checks that close escalates to SIGKILL once its context ends and fails, and that
+// the forced exit is recorded as killed, so the report names the culprit rather than a clean stop or a failure of its
+// own. The daemon stops on SIGTERM. The holder ignores it, and the context ends only once the holder has received it.
+func TestCloseNamesTheProcessItHadToKill(t *testing.T) {
+	t.Parallel()
+	fifo := filepath.Join(t.TempDir(), "terminated")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := newRecorder()
+	sup, err := startAll(t.Context(), rec, t.TempDir(), []launch{
+		child(t, "holder", "stubborn", readiness{notify: true}, fifoVar+"="+fifo),
+		child(t, "daemon", "ready", readiness{notify: true}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	terminated := make(chan error, 1)
+	go func() {
+		f, openErr := os.Open(fifo)
+		if openErr == nil {
+			_, openErr = io.ReadFull(f, make([]byte, 1))
+			openErr = errors.Join(openErr, f.Close())
+		}
+		cancel()
+		terminated <- openErr
+	}()
+
+	// go test's -timeout is the hang guard: a close that never escalates stays here.
+	closeErr := sup.close(ctx)
+
+	if err = <-terminated; err != nil {
+		t.Fatalf("holder did not report SIGTERM: %v", err)
+	}
+	if closeErr == nil || !strings.Contains(closeErr.Error(), "holder") {
+		t.Errorf("close after a forced kill: %v, want a failure naming holder", closeErr)
+	}
+	for name, want := range map[string]string{"holder": "killed", "daemon": "stopped"} {
+		events := rec.Snapshot()
+		i := slices.IndexFunc(events, phase(name, "exit"))
+		if i < 0 {
+			t.Errorf("%s exit not recorded", name)
+			continue
+		}
+		if got := events[i].Outcome; got != want {
+			t.Errorf("%s exit outcome %q, want %q", name, got, want)
+		}
 	}
 }
 
