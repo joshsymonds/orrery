@@ -353,7 +353,7 @@ func physicalLaunchedFences(t *testing.T) {
 				tc.name, err, tc.want, f.checks.Load(), f.calls.Load())
 		}
 	}
-	// Cancelling the observer leaves the independently held launch available.
+	// Canceling the observer leaves the independently held launch available.
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, err := f.executor.Observe(ctx, f.auth, w, func(*proof.Record) error {

@@ -775,14 +775,21 @@ func (p *ProofPhysical) loadCheck(
 	local *physicalCheck,
 ) (ProofCheck, ProofPlacement, error) {
 	if local == nil {
-		return p.Store.ProofCheck(ctx, auth, work)
+		spec, saved, err := p.Store.ProofCheck(ctx, auth, work)
+		if err != nil {
+			return ProofCheck{}, ProofPlacement{}, fmt.Errorf("resolve proof recipe: %w", err)
+		}
+		return spec, saved, nil
 	}
 	if local.work.Fence != work.Fence || !proto.Equal(local.launched, work.Attempt) ||
 		!sameSource(local.work.Source, work.Source) || local.work.WardenRequest != work.WardenRequest {
 		return ProofCheck{}, ProofPlacement{}, proof.ErrStale
 	}
 	saved, err := p.Store.SavedPlacement(ctx, work.Fence)
-	return local.spec, saved, err
+	if err != nil {
+		return ProofCheck{}, ProofPlacement{}, fmt.Errorf("reload placement: %w", err)
+	}
+	return local.spec, saved, nil
 }
 
 func (p *ProofPhysical) finish(

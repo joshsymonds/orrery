@@ -134,7 +134,7 @@ func upkeepNode() map[string]any {
 		properties[name] = text
 		required = append(required, name)
 	}
-	properties[nodeKind] = map[string]any{nodeType: schemaString, "enum": enum}
+	properties[nodeKind] = map[string]any{nodeType: schemaString, enumKey: enum}
 	properties[nodeItem] = map[string]any{nodeType: schemaInteger}
 	return map[string]any{
 		nodeType:        schemaArray,

@@ -14,6 +14,8 @@ import (
 // built from the supported keywords.
 var ErrBadSchema = errors.New("step schema is not a supported object schema with a string status")
 
+const enumKey = "enum"
+
 // The type names a schema's type keyword may name.
 const (
 	schemaObject  = "object"
@@ -83,7 +85,7 @@ func schemaCheckKeyword(path, key string, value any) error {
 	switch key {
 	case "type":
 		return schemaCheckType(child, value)
-	case "enum":
+	case enumKey:
 		if _, isList := value.([]any); !isList {
 			return fmt.Errorf("%w: %s must be an array", ErrBadSchema, child)
 		}
@@ -195,7 +197,7 @@ func schemaValidate(path string, node map[string]any, value any) error {
 	if want, present := node["type"]; present && !schemaTypeMatches(want, value) {
 		return fmt.Errorf("%s: expected %s, got %s", path, schemaDescribeType(want), schemaJSONType(value))
 	}
-	if enum, isList := node["enum"].([]any); isList && !schemaInEnum(enum, value) {
+	if enum, isList := node[enumKey].([]any); isList && !schemaInEnum(enum, value) {
 		return fmt.Errorf("%s: value %s is not in enum", path, schemaJSON(value))
 	}
 	switch typed := value.(type) {
