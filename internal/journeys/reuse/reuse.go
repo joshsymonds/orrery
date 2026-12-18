@@ -23,8 +23,11 @@ const (
 
 var (
 	commit = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
-	// selection matches the line parent logs before its cases start: "revision REV, selected A,B".
-	selection = regexp.MustCompile(`^ {4}\S+\.go:\d+: revision ([0-9a-f]{40}|[0-9a-f]{64}), selected (\S*)\n$`)
+	// selection matches the line parent logs before its cases start: "revision REV, selected A,B". REV ends in -dirty
+	// when the tested tree had uncommitted changes (suite/parent_test.go), which Verify then refuses by name.
+	selection = regexp.MustCompile(
+		`^ {4}\S+\.go:\d+: revision ((?:[0-9a-f]{40}|[0-9a-f]{64})(?:-dirty)?), selected (\S*)\n$`,
+	)
 )
 
 // event is the part of a go test -json line that Verify reads. Field names match case-insensitively.
@@ -170,6 +173,12 @@ func (s *smokeRun) checkSuite(revision string) error {
 		return fmt.Errorf("reuse: %s ran %d times in the smoke report, want once", parent, s.suite.runs)
 	case s.logs != 1:
 		return fmt.Errorf("reuse: %s logged its tested revision %d times, want once", parent, s.logs)
+	case strings.HasSuffix(s.tested, "-dirty"):
+		return fmt.Errorf(
+			"reuse: the smoke cases tested %s, a tree with uncommitted changes, not the reviewed commit %s",
+			s.tested,
+			revision,
+		)
 	case s.tested != revision:
 		return fmt.Errorf("reuse: the smoke cases tested revision %s, not the reviewed %s", s.tested, revision)
 	}

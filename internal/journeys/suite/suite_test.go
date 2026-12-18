@@ -22,7 +22,10 @@ import (
 func TestJourneys(t *testing.T) {
 	t.Parallel()
 	cases, err := selectCases(os.LookupEnv("ORRERY_JOURNEY_PROOF"))
-	if err != nil || len(cases) == 0 {
+	if err != nil {
+		t.Fatalf("select journeys: %v", err)
+	}
+	if len(cases) == 0 {
 		t.Fatal("no such journey selection")
 	}
 	runner := prepare(t)
@@ -31,6 +34,15 @@ func TestJourneys(t *testing.T) {
 		if err := checkSmoke(os.Getenv("ORRERY_JOURNEY_SMOKE_REPORT"), runner.revision); err != nil {
 			t.Fatal(err)
 		}
+		reused, err := smokeNames()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf(
+			"reused smoke cases %s from the full check of reviewed %s",
+			strings.Join(reused, ","),
+			runner.revision,
+		)
 	}
 	if proof == "runtime" || proof == "all" || proof == "sad" || proof == "remaining" {
 		t.Run("controls", runner.controls)
@@ -136,6 +148,9 @@ func smokeNames() ([]string, error) {
 }
 
 func checkSmoke(path, revision string) error {
+	if path == "" {
+		return errors.New("ORRERY_JOURNEY_SMOKE_REPORT is unset: remaining needs the full check's smoke report")
+	}
 	names, err := smokeNames()
 	if err != nil {
 		return err
