@@ -139,6 +139,7 @@ type world struct {
 	request   *proof.Record
 	citations []*proof.Record
 	foreign   bool
+	choose    bool
 
 	mu       sync.Mutex
 	starts   []enginehost.StepStart
@@ -250,7 +251,11 @@ func (w *world) Start(ctx context.Context, start enginehost.StepStart) (string, 
 		session = foreign
 	}
 	row := store.StepRow{ID: start.ID, End: "failed", Reason: "the verifier returned no result"}
-	if value, err := witness.Verify(ctx, w.session(ctx, session), start.Prompt); err == nil {
+	respond := witness.Verify
+	if w.choose {
+		respond = witness.Choose
+	}
+	if value, err := respond(ctx, w.session(ctx, session), start.Prompt); err == nil {
 		row.End, row.Reason, row.Result = "done", "", string(value)
 		if schemaErr := validate(start.Schema, value); schemaErr != nil {
 			w.t.Errorf("verifier return %s does not match the step schema: %v", value, schemaErr)
@@ -569,3 +574,26 @@ func TestVerifyRefusesRequestsOtherThanReview(t *testing.T) {
 }
 
 func blank(text string) bool { return strings.TrimSpace(text) == "" }
+
+func TestSingleSelectionChecksThePinnedManifest(t *testing.T) {
+	t.Parallel()
+	for _, valid := range []bool{false, true} {
+		w := newWorld(t, greeting(t))
+		w.choose = true
+		if !valid {
+			delete(w.ledger.records, "green/greeting-test/manifest")
+		}
+		selection := record("green/greeting-test/select", w.receiver.Scope)
+		selection.State = v1.ProofRecord_OUTCOME_PENDING
+		selection.Payload = &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
+			Receiver: w.receiver, Operation: &v1.ProofRecord_Request_Selection{Selection: &v1.ProofRecord_Selection{
+				ObligationIds: []string{w.citations[0].Id}, ManifestIds: []string{"green/greeting-test/manifest"},
+			}},
+		}}
+		decision, err := w.model().Decide(t.Context(), proof.Judgment{Request: selection, Citations: w.citations[:2]})
+		ds := decision.GetDecision().GetSelection().GetDispositions()
+		if (err == nil) != valid || valid && (len(ds) != 1 || ds[0].GetAction() != "run") {
+			t.Fatalf("valid=%v decision=%v error=%v", valid, decision, err)
+		}
+	}
+}

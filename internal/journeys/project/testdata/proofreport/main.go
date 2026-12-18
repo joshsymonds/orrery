@@ -901,6 +901,9 @@ func (b *batch) claim(ctx context.Context, req *request, m *member, i int) (int3
 // package: verbose, uncached and selecting tests by pattern, with no flag that hands go test another program or
 // package.
 func untrusted(argv []string) string {
+	if len(argv) > 0 && argv[0] == "/usr/bin/env" {
+		argv = argv[1:]
+	}
 	if len(argv) < 2 || argv[0] != "go" || argv[1] != "test" {
 		return "it is not go test"
 	}

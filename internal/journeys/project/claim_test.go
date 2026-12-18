@@ -416,6 +416,7 @@ func TestClaimsProveTheNamedTestAfterTheFix(t *testing.T) {
 	p := newClaimWorld(t)
 	recipe, _ := p.c.claimsDeclared(t)
 	c := claim("green", namedTest)
+	c.Argv = append([]string{"/usr/bin/env"}, c.Argv...)
 	_, run := p.choose(t, recipe, p.claimRequest(t, p.fixed, "green", []proof.RecipeClaim{c}, nil), p.c.env, nil)
 	prior := p.effects(t)
 	obs, dir := p.observe(t, recipe, run, p.c.env, nil)

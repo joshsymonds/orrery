@@ -70,6 +70,9 @@ func Verify(ctx context.Context, call Call, prompt string) (json.RawMessage, err
 		return nil, err
 	}
 	v := &verifier{call: call, change: req.GetScope().GetChange(), snapshot: snapshot}
+	if req.GetRequest().GetReview() == nil {
+		return nil, ErrUnsupported
+	}
 	r, err := v.review(ctx, req)
 	if err != nil {
 		return nil, err
@@ -102,7 +105,7 @@ func parse(prompt string) (string, *v1.ProofRecord, error) {
 	if !isRequest || !isCitations || !isEvidence || prototext.Unmarshal([]byte(text), req) != nil {
 		return "", nil, malformed
 	}
-	if req.GetRequest().GetReview() == nil || strings.TrimSpace(evidence) != "null" {
+	if strings.TrimSpace(evidence) != "null" {
 		return "", nil, ErrUnsupported
 	}
 	for _, line := range slices.Backward(lines[:len(lines)-tail]) {
@@ -406,4 +409,57 @@ func (j *judgment) rule(obligation, assertion string) ruling {
 	r.Reason = fmt.Sprintf("Obligation %s at candidate %s, read at snapshot %s: execution %s, assertion %s.",
 		obligation, j.candidate, j.snapshot, r.Execution, r.Assertion)
 	return r
+}
+
+// Choose inspects the single required obligation on a fresh stage inventory.
+// Selections with prior observation choices use a separate batch protocol.
+func Choose(ctx context.Context, call Call, prompt string) (json.RawMessage, error) {
+	snapshot, req, err := parse(prompt)
+	if err != nil {
+		return nil, err
+	}
+	sel := req.GetRequest().GetSelection()
+	if len(sel.GetObligationIds()) != 1 || len(sel.GetManifestIds()) != 1 {
+		return nil, ErrUnsupported
+	}
+	v := verifier{call: call, change: req.GetScope().GetChange(), snapshot: snapshot}
+	item, found, err := v.record(ctx, sel.ObligationIds[0])
+	if err != nil {
+		return nil, err
+	}
+	obligation := item.GetObligation()
+	if !found || !obligation.GetRequired() || !proto.Equal(obligation.GetConsumer(), req.GetRequest().GetReceiver()) {
+		return nil, errors.New("selection missing required receiver")
+	}
+	j := judgment{candidate: req.GetScope().GetCandidate(), snapshot: snapshot}
+	if manifestErr := v.manifest(ctx, "requested", sel.ManifestIds[0], &j); manifestErr != nil {
+		return nil, manifestErr
+	}
+	if len(j.gaps) > 0 {
+		return nil, errors.New("missing live selection manifest")
+	}
+	for _, id := range obligation.GetExpectationIds() {
+		exp, ok, readErr := v.record(ctx, id)
+		if readErr != nil {
+			return nil, readErr
+		}
+		if !ok || exp.GetExpectation() == nil {
+			return nil, errors.New("missing selection expectation")
+		}
+	}
+	answer, err := json.Marshal(
+		map[string]any{
+			"status":         "done",
+			"reason":         "Measure the required " + obligation.GetRecipe() + " at the inspected candidate.",
+			"uncertainties":  []string{},
+			"action":         "run",
+			"observation":    "",
+			"basis":          "",
+			"separateSample": false,
+		},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("selection: %w", err)
+	}
+	return answer, nil
 }
