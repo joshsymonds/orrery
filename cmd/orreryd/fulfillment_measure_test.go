@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 )
 
 type deliveryMeter struct {
+	probe                     chan time.Time
 	mu                        sync.Mutex
 	reads, writes, statements int
 	names                     map[string]int
@@ -35,7 +37,15 @@ func (m *deliveryMeter) Read(c store.Call) {
 		m.names[q]++
 	}
 }
-func (m *deliveryMeter) Statement(context.Context, string) error      { return nil }
+func (m *deliveryMeter) Statement(_ context.Context, name string) error {
+	if m.probe != nil && name == "InsertProofWrite" {
+		select {
+		case m.probe <- time.Now():
+		default:
+		}
+	}
+	return nil
+}
 func (m *deliveryMeter) Commit(_ context.Context, c store.Call) error { m.Read(c); return nil }
 func (m *deliveryMeter) report(t *testing.T, label string, start time.Time) {
 	t.Helper()
@@ -74,6 +84,15 @@ func (catalogReader) ReadProofBlob(_ context.Context, _, _, _, path string) (str
 // controlled execution per obligation, without project grouping or real tools.
 // Separate the first collection from a later independent external wake.
 func TestMeasureFulfillmentWake(t *testing.T) {
+	measureFulfillment(t, false)
+}
+
+func TestMeasureFulfillmentReceipts(t *testing.T) {
+	measureFulfillment(t, true)
+}
+
+func measureFulfillment(t *testing.T, receipts bool) {
+	t.Helper()
 	ctx := t.Context()
 	env := map[string]string{"XDG_STATE_HOME": t.TempDir(), "XDG_CONFIG_HOME": t.TempDir()}
 	getenv := func(k string) string { return env[k] }
@@ -83,6 +102,9 @@ func TestMeasureFulfillmentWake(t *testing.T) {
 	}
 	storetest.Seed(t, path)
 	m := &deliveryMeter{names: make(map[string]int)}
+	if receipts {
+		m.probe = make(chan time.Time, 1)
+	}
 	st, err := store.Open(ctx, path, storetest.NoSync(), store.WithCallObserver(m))
 	if err != nil {
 		t.Fatal(err)
@@ -126,6 +148,10 @@ func TestMeasureFulfillmentWake(t *testing.T) {
 	if want == 0 {
 		t.Fatal("no fulfillment obligations")
 	}
+	if receipts {
+		stop := m.observeReceipts(t, st)
+		defer stop()
+	}
 	m.reset()
 	for _, phase := range []string{"first", "external"} {
 		start := time.Now()
@@ -146,5 +172,47 @@ func TestMeasureFulfillmentWake(t *testing.T) {
 	}
 	if runs := f.interactionRuns(t, f.peer); len(runs) != want {
 		t.Fatalf("credited %d interaction runs, want %d", len(runs), want)
+	}
+}
+
+// Sample the independent receipt path during proof writes. Never wait for
+// the client while holding the writer lock. Coalesce signals when it falls
+// behind and report the actual sample size with the elapsed times.
+func (m *deliveryMeter) observeReceipts(t *testing.T, st *store.Store) func() {
+	t.Helper()
+	ctx := t.Context()
+	done := make(chan []time.Duration, 1)
+	go func() {
+		var samples []time.Duration
+		for start := range m.probe {
+			n := len(samples) + 1
+			id := fmt.Sprintf("unrelated%d", n)
+			got, duplicate, err := st.StoreClientMessage(ctx, store.ClientMessage{
+				ID:        id,
+				Device:    "web",
+				DeviceSeq: int64(n),
+				Kind:      "say",
+				Target:    "session:writer",
+				Body:      []byte(id),
+				State:     "sent",
+			})
+			if err != nil || duplicate || got.ID != id {
+				t.Errorf("receipt %s duplicate=%v err=%v", got.ID, duplicate, err)
+				break
+			}
+			samples = append(samples, time.Since(start))
+		}
+		done <- samples
+	}()
+	return func() {
+		close(m.probe)
+		samples := <-done
+		slices.Sort(samples)
+		n := len(samples)
+		if n == 0 {
+			t.Error("no concurrent receipts")
+			return
+		}
+		t.Logf("client receipts=%d p50=%v p99=%v max=%v", n, samples[(n-1)/2], samples[(n*99-1)/100], samples[n-1])
 	}
 }

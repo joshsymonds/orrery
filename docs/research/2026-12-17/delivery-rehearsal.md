@@ -48,6 +48,10 @@ The [read regression](../../../cmd/orreryd/delivery_read_test.go) checks exact c
 
 The first pass still read cancellations for 884 projections and updated attention 204 times. The external wake read cancellations for three projections and wrote no attention. Proof writes retain the full pre-write snapshot, and evidence changes must remain visible to the Director. The counts leave substantial room to reduce write cost. The fixture does not establish interactive response time during a live release.
 
+### Unrelated message receipts
+
+In a separate run of the same private fixture during the full gate on Vermissian, 544 unrelated client messages were stored and acknowledged. Elapsed time from the proof insert signal to the return of `StoreClientMessage` was 16.7 ms at the median, 81.4 ms at p99 and 98.6 ms at maximum. Repeating with the checked-in measurement yielded 544 receipts, 10.9 ms median, 61.9 ms p99 and 84.2 ms maximum. In each run the collector launched 68 times and the external wake added zero. The test used one CPU and temporary PostgreSQL storage in memory. This measures contention inside the store. It excludes live disks, transport, rendering and model time. The first instrumented draft produced no samples because its observer was disconnected. The test fails on an empty sample.
+
 ## Fulfillment prompts and elapsed time
 
 [Verifier fixture](../../../cmd/orreryd/proof_work_test.go) on Vermissian, production code at `c3f388704`. Run `TestFulfillmentVerifierWork` with verbose output in the development environment. The same candidate executes both strategies. The scripted verifier either asks for a new run or reads a matching observation ID from the prompt and chooses reuse. The test uses PostgreSQL and production prompt construction and reply processing. It substitutes discovery, command execution and model responses.
@@ -77,4 +81,4 @@ The second push failed because its candidate lacked the first tip. One integrato
 
 ## Running fleet baseline
 
-Before rollout both `orrery-node.service` processes on Gnomon and Vermissian were active. Reading `share/orrery/commit` relative to each live executable and checking the process ID again returned `904add7d0de3807e5de8dd66f000c919c29e7bf0` on each. This identifies the installed worker builds before deployment. Controller build, queued updates, post-update member builds, live overlap and responsiveness during the trial remain unverified.
+Before rollout both `orrery-node.service` processes on Gnomon and Vermissian were active. Reading `share/orrery/commit` relative to each live executable and checking the process ID again returned `904add7d0de3807e5de8dd66f000c919c29e7bf0` on each. The same executable-relative check on Ultraviolet returned that commit for both `orreryd.service` and `orrery-serve.service`. The controller’s nix-config checkout named tag `v0.86.508`. From empty working directories with an unavailable socket, the installed CLI on each worker returned exit 2, zero stdout bytes and the diagnostic `orrery: unknown subcommand "version"` followed by help. The proposed trial would expose the packaged CLI identity offline. Queued updates, post-update builds, live overlap and responsiveness during the trial remain unverified.

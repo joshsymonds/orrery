@@ -42,6 +42,8 @@ orrery command run --limit 900 -- scripts/in-devenv -c \
   "GOMAXPROCS=1 go test -p=1 -tags sqlite_preupdate_hook,libsqlite3,measure -count=1 -v -run '^TestMeasureFulfillmentWake$' ./cmd/orreryd"
 ```
 
+For unrelated client writes during collection, replace `TestMeasureFulfillmentWake` with `TestMeasureFulfillmentReceipts`. The store observer offers a timestamp to an independent writer before each proof insert. The writer records a new client message, checks the returned identity and logs elapsed time from that timestamp. A one-slot channel coalesces signals if the writer falls behind. Compare the sample count as well as the percentiles. The additional writes are included in this run's statement counts.
+
 To compare with `c504489d3`, use a disposable worktree at that revision. Apply only the test changes from `92d24a490` to `cmd/orreryd/fulfillment_measure_test.go`, `cmd/orreryd/prooffulfillment_test.go` and `cmd/orreryd/proofstages_test.go`. Use the same environment and CPU placement. Earlier stores lack the named cancellation query, so the projections counter only applies after `94355f7fd`.
 
 ## Reproducing the reduced proof workload
