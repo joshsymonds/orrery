@@ -180,6 +180,7 @@ printf 'name: placeholder\n' >.github/workflows/ci.yml
 cp "$checked" scripts/check-changed.sh
 cp "$(dirname "$checked")/go-test-report.sh" scripts/go-test-report.sh
 cp "$lint" scripts/lint.sh
+echo 'echo "test-journeys-test: stub ran"' >scripts/test-journeys-test.sh
 cat >scripts/check-changed-test.sh <<'EOF'
 #!/usr/bin/env bash
 # A stand-in for the self-test in this tree: the copied check-changed.sh runs it, and it prints that it ran.
@@ -542,6 +543,11 @@ fi
 printf '# changed\n' >>"$repo/scripts/test-journeys"
 trace_tests=yes run_check "" "$base_head"
 git checkout -q -- scripts/test-journeys
+if contains_line "$out" "test-journeys-test: stub ran"; then
+    pass "a change to scripts/test-journeys tests the selector and report checks"
+else
+    fail "the scripts/test-journeys wrapper was not tested" "$out"
+fi
 if [ "$rc" -eq 0 ] && grep -qE '^go test .*\./internal/journeys/suite( |$)' <<<"$out" \
     && ! contains "$out" "Go packages: ./..."; then
     pass "a change to scripts/test-journeys runs ./internal/journeys/suite, not every package"

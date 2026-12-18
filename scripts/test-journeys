@@ -71,7 +71,8 @@ case $ORRERY_JOURNEY_PROOF in
   proof)
     go test -count=1 ./internal/journeys/project ./internal/journeys/claimjudge \
       ./internal/journeys/selection ./internal/journeys/witness
-    focused 'TestGate TestInspection' ./internal/journeys/suite
+    focused 'TestGate TestInspection TestOwnerDelivery TestPolicyChecks' ./internal/journeys/suite
+    focused 'TestProofRecipeBridge' ./internal/enginehost
     ;;
   routing)
     go test -count=1 ./internal/journeys/accounting ./internal/journeys/peer
