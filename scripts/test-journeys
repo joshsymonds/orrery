@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ $# != 2 || $1 != prove || -z $2 ]]; then
+  echo "usage: scripts/test-journeys prove NAME" >&2
+  exit 2
+fi
+export ORRERY_JOURNEY_PROOF="$2"
+exec go test -count=1 -v -run '^TestJourneys$' ./internal/journeys/suite

@@ -1,0 +1,153 @@
+package suite
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"os"
+	"os/exec"
+	"sync"
+
+	"github.com/joshsymonds/orrery/internal/childproc"
+	"github.com/joshsymonds/orrery/internal/journeys/peer"
+)
+
+// The script runs in the supervisor. Its actions run in the peer with the
+// actual holder's caller, environment, cwd and tool permissions. No published
+// event contains the private request, command arguments or reply.
+type script func(context.Context, *turn) (string, error)
+
+type request struct {
+	peer.Request
+	Caller string
+}
+
+type turn struct {
+	request
+	send *json.Encoder
+	read *json.Decoder
+}
+
+type action struct {
+	Argv  []string
+	Input []byte
+	Reply *peer.Reply
+}
+
+type effect struct {
+	Output []byte
+	Failed bool
+}
+
+func (t *turn) run(argv ...string) ([]byte, error) {
+	return t.call(nil, argv...)
+}
+
+func (t *turn) call(input []byte, argv ...string) ([]byte, error) {
+	if err := t.send.Encode(action{Argv: argv, Input: input}); err != nil {
+		return nil, err
+	}
+	var result effect
+	if err := t.read.Decode(&result); err != nil {
+		return nil, err
+	}
+	if result.Failed {
+		return result.Output, errors.New("peer command failed")
+	}
+	return result.Output, nil
+}
+
+func dispatch(ctx context.Context, c net.Conn, play script) error {
+	t := turn{send: json.NewEncoder(c), read: json.NewDecoder(c)}
+	if err := t.read.Decode(&t.request); err != nil {
+		return err
+	}
+	text, err := play(ctx, &t)
+	return errors.Join(err, t.send.Encode(action{Reply: &peer.Reply{Text: text, Fail: err != nil}}))
+}
+
+const socket = "/work/peer.sock"
+
+func respond(ctx context.Context, p peer.Request) (peer.Reply, error) {
+	var d net.Dialer
+	c, err := d.DialContext(ctx, "unix", socket)
+	if err != nil {
+		return peer.Reply{}, err
+	}
+	defer c.Close()
+	return exchange(ctx, c, p, os.Getenv("ORRERY_SESSION"))
+}
+
+func exchange(ctx context.Context, c net.Conn, p peer.Request, caller string) (peer.Reply, error) {
+	send, read := json.NewEncoder(c), json.NewDecoder(c)
+	if err := send.Encode(request{p, caller}); err != nil {
+		return peer.Reply{}, err
+	}
+	for {
+		var next action
+		if err := read.Decode(&next); err != nil {
+			return peer.Reply{}, err
+		}
+		if next.Reply != nil {
+			return *next.Reply, nil
+		}
+		if len(next.Argv) == 0 {
+			return peer.Reply{}, errors.New("missing action")
+		}
+		cmd := exec.CommandContext(ctx, next.Argv[0], next.Argv[1:]...)
+		var buf bytes.Buffer
+		cmd.Stdout = &buf
+		cmd.Stdin = bytes.NewReader(next.Input)
+		err := childproc.Run(cmd)
+		if err := send.Encode(effect{buf.Bytes(), err != nil}); err != nil {
+			return peer.Reply{}, err
+		}
+	}
+}
+
+type actors struct {
+	cancel context.CancelFunc
+	done   chan error
+}
+
+func listen(ctx context.Context, play script) (*actors, error) {
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	a := &actors{cancel, make(chan error, 1)}
+	context.AfterFunc(ctx, func() { ln.Close() })
+	go func() {
+		var wg sync.WaitGroup
+		var failure error
+		var once sync.Once
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				wg.Wait()
+				if !errors.Is(err, net.ErrClosed) {
+					failure = errors.Join(failure, err)
+				}
+				a.done <- failure
+				return
+			}
+			wg.Go(func() {
+				defer c.Close()
+				stop := context.AfterFunc(ctx, func() { c.Close() })
+				defer stop()
+				if err := dispatch(ctx, c, play); err != nil {
+					once.Do(func() { failure = err })
+				}
+			})
+		}
+	}()
+	return a, nil
+}
+
+func (a *actors) close() error {
+	a.cancel()
+	return <-a.done
+}
