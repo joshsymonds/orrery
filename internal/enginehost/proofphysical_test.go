@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleetctl"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
@@ -44,6 +45,8 @@ type physicalFixture struct {
 	release   chan struct{}
 	partial   bool
 	unmetered bool
+	unread    string
+	execution *fleetv1.FleetReadings
 	spec      ProofCheck
 	kept      map[string]store.EvidenceCapture
 	clearFail atomic.Int32
@@ -152,7 +155,21 @@ func (f *physicalFixture) Launch(ctx context.Context, l hostexec.Launch) (hostex
 		return nil, err
 	}
 	exit := managedExit()
-	if !f.unmetered {
+	// A fleet execution replaces the scalar cost; an unmetered holder gives only its unread reason.
+	switch {
+	case f.execution != nil:
+		// The holder's own shape for a measured execution (holder.executionCost).
+		r := proto.CloneOf(f.execution)
+		exit.Cost = &holder.GateCost{
+			Execution:        r,
+			CPUUsec:          r.GetCpuUsec(),
+			PeakBytes:        r.GetActual().GetRamBytes(),
+			HeldUsec:         r.GetProgress().HeldUsec,
+			LongestStallUsec: r.GetProgress().LongestStallUsec,
+		}
+	case f.unmetered:
+		exit.CostUnread = f.unread
+	default:
 		exit.Cost = &holder.GateCost{CPUUsec: 213}
 	}
 	if f.partial {
