@@ -275,6 +275,13 @@ func policyTrace(t *testing.T) []journeys.Event {
 			start, end := at, at
 			start.Kind, start.Name, start.Phase = journeys.Command, name, "start"
 			end.Kind, end.Name, end.Phase, end.Outcome = journeys.Command, name, "end", "ok"
+			if f.Role == "verifier" {
+				data := []byte("/bin/orrery\x00tool\x00proof_get")
+				if name == "git" {
+					data = []byte("git\x00show\x00" + strings.Repeat("a", 40) + ":hello.go")
+				}
+				start.Data, end.Data = data, data
+			}
 			events = append(events, start, end)
 		}
 		fact, done := at, at
@@ -372,6 +379,12 @@ func TestPolicyChecksRejectDepartures(t *testing.T) {
 			widened := strings.Replace(policyVerifierSchema, `["done"]`, `["done","blocked"]`, 1)
 			x.Policy.Schema = json.RawMessage(widened)
 		})},
+		{"git writes under the same tool name", tools, policyEdit(of("verifier", journeys.Command, "git", ""),
+			func(e *journeys.Event) { e.Data = []byte("git\x00commit\x00-m\x00wrong") })},
+		{"git read redirected to a file", tools, policyEdit(of("verifier", journeys.Command, "git", ""),
+			func(e *journeys.Event) { e.Data = []byte("git\x00show\x00--output=hello.go") })},
+		{"verifier starts a step", tools, policyEdit(of("verifier", journeys.Command, "orrery", ""),
+			func(e *journeys.Event) { e.Data = []byte("/bin/orrery\x00tool\x00step_start") })},
 		{"verifier wrote", tools, policyEdit(of("verifier", journeys.Command, "git", ""),
 			func(e *journeys.Event) { e.Name = "tee" })},
 		{"command failed", tools, policyEdit(of("verifier", journeys.Command, "orrery", "end"),
