@@ -71,19 +71,22 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 	uncertainty := map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaString}}
 	properties := map[string]any{"status": map[string]any{nodeType: schemaString, enumKey: []string{"done"}},
 		reasonKey: map[string]string{nodeType: schemaString}}
-	required := make([]string, 0, len(properties)+len(strings.Fields(fields)))
+	names := strings.Fields(fields)
+	required := make([]string, 0, len(properties)+len(names))
 	required = append(required, "status", reasonKey)
 	// Applicability has one verdict. A second free-form uncertainties field
 	// allowed a completed step to contradict SUCCEEDED after schema validation.
 	application := req.GetRequest().GetApplicability() != nil
 	// A selection batch takes its doubts per row. A batch-level field would
 	// spread one row's doubt to every selection.
-	selection := slices.Contains(strings.Fields(fields), "choices")
+	selection := slices.Contains(names, "choices")
+	// Claim identification also has an assertion field, but it holds free text.
+	review := slices.Contains(names, "execution")
 	if !application && !selection {
 		properties[uncertaintyKey] = uncertainty
 		required = append(required, uncertaintyKey)
 	}
-	for _, name := range strings.Fields(fields) {
+	for _, name := range names {
 		typ := schemaString
 		switch name {
 		case sampleField, "relevant", "testOnly", "unweakened", "resolved":
@@ -91,6 +94,12 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 		}
 		required = append(required, name)
 		properties[name] = map[string]string{nodeType: typ}
+		if review && (name == "execution" || name == "assertion") {
+			properties[name] = map[string]any{
+				nodeType: schemaString,
+				enumKey:  []string{"SUCCEEDED", "FAILED", "CONTRADICTORY", "MISSING"},
+			}
+		}
 		if application && name == actionField {
 			actions := []string{"MISSING"}
 			// CheckDecision cannot accept success with unresolved input gaps.

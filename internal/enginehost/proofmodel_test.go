@@ -511,3 +511,24 @@ func TestSelectionPromptPlacesDoubtsPerRow(t *testing.T) {
 		}
 	}
 }
+
+// A review decides two outcomes. Reject unsupported answers while the verifier
+// can correct them. A negative verdict is still a completed review.
+func TestProofReviewReturnOutcomes(t *testing.T) {
+	schema, err := proofSchema(reviewFields, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const answer = `{"status":"done","reason":"checked both","uncertainties":[],"execution":"FAILED","assertion":"CONTRADICTORY","executionReason":"exit 1","assertionReason":"conflicting observations"}`
+	if err := validateReturn(schema, []byte(answer)); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{
+		strings.Replace(answer, "FAILED", "SKIPPED", 1),
+		strings.Replace(answer, "CONTRADICTORY", "OK", 1),
+	} {
+		if err := validateReturn(schema, []byte(invalid)); err == nil {
+			t.Errorf("accepted unsupported review outcome in %s", invalid)
+		}
+	}
+}
