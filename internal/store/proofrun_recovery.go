@@ -289,7 +289,7 @@ func (s *ProofRunStore) recoverable(
 		bound, release := s.Ledger.bindProofTx(ctx, db)
 		defer release()
 		for _, c := range pending {
-			work, workErr := recoverRun(bound, proofReader{db, s.Ledger.proofReads.history}, auth, c.fence, c.data)
+			work, workErr := s.recoverRun(bound, proofReader{db, s.Ledger.proofReads.history}, auth, c.fence, c.data)
 			if errors.Is(workErr, proof.ErrForbidden) || errors.Is(workErr, proof.ErrStale) {
 				continue
 			}
@@ -475,7 +475,7 @@ func (mutation *runMutation) verifyReoffer(ctx context.Context, work *proof.RunW
 	return nil
 }
 
-func recoverRun(
+func (s *ProofRunStore) recoverRun(
 	ctx context.Context,
 	db sqlcgen.DBTX,
 	auth proof.RunAuthority,
@@ -493,6 +493,9 @@ func recoverRun(
 		return proof.RunWork{}, err
 	}
 	if auth.Access.Stage != (proof.StageKey{}) {
+		// Rechecking a solution reads the settled witness and its artifacts.
+		// Use the same proof store as the live mutation of this run.
+		graph.reads = s.Ledger.proofReads
 		graph.access = auth.Access
 		if loadErr := graph.loadApplication(ctx); loadErr != nil {
 			return proof.RunWork{}, loadErr
