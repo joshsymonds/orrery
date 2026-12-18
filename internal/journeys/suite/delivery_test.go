@@ -37,6 +37,7 @@ func proposal() journeys.Scenario {
 	d := &delivery{rt: rt}
 	return journeys.Scenario{
 		Name:   "delivery-proposal",
+		Smoke: true,
 		Groups: []string{"delivery", "proof", "recovery"},
 		Required: append(
 			inspectionRequired(),

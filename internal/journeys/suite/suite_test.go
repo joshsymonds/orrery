@@ -89,7 +89,7 @@ func TestJourneys(t *testing.T) {
 func TestRuntimeSelection(t *testing.T) {
 	t.Parallel()
 	actual, err := smokeNames()
-	if err != nil || !slices.Contains(actual, "runtime-claude") || !slices.Contains(actual, "conversation-happy") ||
+	if err != nil || !slices.Contains(actual, "runtime-claude") || !slices.Contains(actual, "conversation-happy") || !slices.Contains(actual, "delivery-proposal") ||
 		slices.Contains(actual, "conversation-misdelivery") {
 		t.Fatalf("wrong Go smoke set %v: %v", actual, err)
 	}
