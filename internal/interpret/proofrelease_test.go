@@ -24,6 +24,7 @@ type releaseLedger struct {
 	inspections                 int
 	rows                        []proof.StageProgress
 	input, missing, declaration string
+	uncertain                   string
 	after                       v1.ProofRecord_Outcome
 	during                      func()
 }
@@ -168,14 +169,18 @@ func (l *releaseLedger) ProveRelease(
 		if id == "deployment" {
 			result = l.after
 		}
+		var doubts []string
+		if id == l.uncertain {
+			doubts = []string{"missing coverage"}
+		}
 		l.rows = append(l.rows, proof.StageProgress{Key: key, Obligation: id, Revision: 1, Disposition: proof.Settled,
 			RequestID: "request", ApplicationID: "application", VerdictID: "review", Verdicts: &v1.ProofRecord_Verdicts{
 				Receiver: &v1.ProofRecord_Consumer{
 					Scope:      &v1.ProofRecord_Scope{Change: req.Change, Candidate: req.Candidate},
 					Obligation: id,
 				},
-				Execution: &v1.ProofRecord_Verdict{Outcome: v1.ProofRecord_OUTCOME_SUCCEEDED},
-				Assertion: &v1.ProofRecord_Verdict{Outcome: result},
+				Execution: &v1.ProofRecord_Verdict{Outcome: v1.ProofRecord_OUTCOME_SUCCEEDED, Uncertainties: doubts},
+				Assertion: &v1.ProofRecord_Verdict{Outcome: result, Uncertainties: doubts},
 			}})
 	}
 	if l.during != nil {
@@ -229,6 +234,8 @@ func TestProofReleaseBarrier(t *testing.T) {
 			}
 		})
 	}
+	t.Run("uncertain success before publication", func(t *testing.T) { proofUncertainSuccess(t, false) })
+	t.Run("uncertain success after publication", func(t *testing.T) { proofUncertainSuccess(t, true) })
 	t.Run("post-release undetermined and fresh resume", proofAfter)
 }
 
@@ -368,6 +375,32 @@ func proofResume(t *testing.T) {
 	if len(l.requests) == 0 || l.requests[len(l.requests)-1].Attempt != 1 ||
 		w.flowOf(runEpic).Epic.Phase != store.PhaseStopped {
 		t.Fatalf("resumed with stale credit %+v", l.requests)
+	}
+}
+
+// The reviewer's one uncertainty applies to both successful verdicts. At
+// position zero this still stops for the planner, unlike an UNKNOWN assertion.
+func proofUncertainSuccess(t *testing.T, after bool) {
+	t.Helper()
+	t.Parallel()
+	ending := &recordingEnding{}
+	w := newKindWorld(t, ending, pushMainStep())
+	l := activateRelease(w)
+	wantChecks, obligation := 0, "regression"
+	if after {
+		w.pass()
+		w.endCheck(w.stepID(1), 0, "published", "")
+		wantChecks, obligation = 1, "deployment"
+	}
+	l.uncertain = obligation
+	logs := w.pass()
+	epic := w.flowOf(runEpic).Epic
+	if epic.Phase != store.PhaseStopped ||
+		!strings.Contains(epic.Parked, obligation+" has unresolved proof uncertainties") ||
+		len(w.fakes.checks.calls) != wantChecks ||
+		len(ending.calls) != 0 {
+		t.Fatalf("phase %s, reason %q, checks %d, endings %v: %s", epic.Phase, epic.Parked,
+			len(w.fakes.checks.calls), ending.calls, logs)
 	}
 }
 

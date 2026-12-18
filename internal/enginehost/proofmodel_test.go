@@ -248,6 +248,49 @@ func TestProofStageDecisions(t *testing.T) {
 	})
 }
 
+func TestReviewUncertainties(t *testing.T) {
+	t.Parallel()
+	replay := newProofReplay()
+	member := stageFixture("release", replay)
+	probe := &inventoryProbe{
+		stageProbe: &stageProbe{},
+		answerJSON: `{"status":"done","reason":"member observed","execution":"SUCCEEDED","assertion":"SUCCEEDED",
+			"executionReason":"exit 0","assertionReason":"member passed","uncertainties":["missing coverage"]}`,
+	}
+	model := ProofModel{
+		Steps: probe, Reader: probe, Access: replay.auth.Access,
+		Start: StepStart{Epic: "yes", Caller: store.EpicCaller{Session: "session"}},
+	}
+	obs := member.Prior[0].Observation
+	req := &proof.Record{
+		Id: "release/review", Actor: "session", Scope: member.Set.Inputs.Receiver.Scope,
+		Payload: &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
+			Receiver: member.Set.Inputs.Receiver,
+			Operation: &v1.ProofRecord_Request_Review{Review: &v1.ProofRecord_Review{
+				ObservationIds: []string{obs.Id}, ExpectationIds: []string{member.Expectation.Id},
+			}},
+		}},
+	}
+	record, err := model.Decide(t.Context(), proof.Judgment{
+		Request: req, Citations: []*proof.Record{obs, member.Expectation},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair := record.GetDecision().GetReview()
+	for _, verdict := range []*v1.ProofRecord_Verdict{pair.GetExecution(), pair.GetAssertion()} {
+		if verdict.GetOutcome() != v1.ProofRecord_OUTCOME_SUCCEEDED ||
+			!slices.Equal(verdict.Uncertainties, []string{"missing coverage"}) {
+			t.Fatalf("review lost the unresolved uncertainty: %v", verdict)
+		}
+	}
+	for _, want := range []string{"unresolved", "blocks release", "uncertainties", "non-blocking caveats in reason"} {
+		if !strings.Contains(probe.prompts[0], want) {
+			t.Errorf("review prompt lacks %q", want)
+		}
+	}
+}
+
 // A verifier put a caveat about host placement in uncertainties while ruling
 // SUCCEEDED. CheckDecision must reject that combination. Catch it while the
 // verifier can still correct its answer, before the proof driver loses a turn.

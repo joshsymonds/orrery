@@ -175,7 +175,9 @@ func TestProofWorkCounts(t *testing.T) {
 // Only discovery, physical work and the verifier's replies are scripted.
 func TestReleaseSourceWork(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"unchanged", "external", "fresh", "withdrawn", "discovery", "prior", "prior-withdrawn", "inventory"} {
+	for _, mode := range []string{
+		"unchanged", "external", "fresh", "withdrawn", "discovery", "queued-probe", "prior", "prior-withdrawn", "inventory",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			releaseSourceWork(t, mode)
@@ -232,6 +234,14 @@ scope={required=true, phases=["check"]}
 	p, pin, stages, _ := productionFixtureFiles(t, policy, decl)
 	gate := store.EpicGate{Name: "check", Argv: []string{"true"}, Limit: 60}
 	row := activationDelivery(t, p, pin, stages, []store.EpicGate{gate}, peers...)
+	if mode == "queued-probe" {
+		if err := p.st.EndEpic(ctx, row.ID, store.PhaseClean, "", nil, routingNow()); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.st.StartRelease(ctx, row.ID, routingNow()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	node := store.NodeRun{Path: "publish", ID: "publish", Node: "publish", Kind: "release", Attempt: 1, Mark: 2}
 	if err := p.st.StartNodes(ctx, row.ID, []store.NodeRun{node}, nil, routingNow()); err != nil {
 		t.Fatal(err)
@@ -264,7 +274,7 @@ scope={required=true, phases=["check"]}
 		p.driver.StageService = placement
 	}
 	if mode == "discovery" {
-		p.driver.Inventory = func() proof.StageDiscovery { return releaseProbe{placement} }
+		p.driver.Inventory = func() proof.StageDiscovery { return releaseProbe{groupPlacement: placement} }
 	}
 	checkReleaseSteps(t, mode, p, row, script, placement, report)
 }
@@ -304,11 +314,17 @@ func releaseInventoryReport(t *testing.T, placement *groupPlacement, pin *proof.
 
 // A project can fail to remeasure a stored manifest but still answer a new
 // inventory request. The other obligation remains reusable throughout.
-type releaseProbe struct{ *groupPlacement }
+type releaseProbe struct {
+	*groupPlacement
+	gap string
+}
 
 func (p releaseProbe) DiscoverStage(ctx context.Context, a proof.RunAuthority, key proof.StageKey,
 	in proof.InputRequest) (proof.ResolvedInputs, error) {
 	if in.Requested.Tree != "" && in.Receiver.Obligation == "whole-lint" {
+		if p.gap != "" {
+			return proof.ResolvedInputs{InputRequest: in, Actual: in.Requested, Unknowns: []string{p.gap}}, nil
+		}
 		return proof.ResolvedInputs{}, proof.ErrUnavailable
 	}
 	return p.groupPlacement.DiscoverStage(ctx, a, key, in)
@@ -351,12 +367,80 @@ func (r *recordedRelease) missingReport(t *testing.T, req interpret.ReleaseReque
 	for _, drive := range []bool{false, true} {
 		err := interpret.CheckReleaseProof(t.Context(), r, req, row.ProofStages.Original, row, drive)
 		if err == nil || !strings.Contains(err.Error(), "discovery command") ||
-			!drive && !errors.Is(err, proof.ErrStale) {
+			!drive &&
+				(!errors.Is(err, proof.ErrStale) || !strings.Contains(err.Error(), "could not measure release inputs")) {
 			t.Fatalf("missing project response, drive %t: %v", drive, err)
 		}
 	}
 	if err := os.Rename(path+".saved", path); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A queued probe fails once. Record the refused step, then script a planner
+// resume. The new attempt must prove both obligations before step three runs.
+func (r *recordedRelease) resumeAfterProbe(t *testing.T, req interpret.ReleaseRequest, row store.ChangeRow,
+	placement *groupPlacement, script *proofStepScript) interpret.ReleaseRequest {
+	t.Helper()
+	ctx := t.Context()
+	r.driver.Inventory = func() proof.StageDiscovery { return releaseProbe{groupPlacement: placement} }
+	failure := interpret.CheckReleaseProof(ctx, r, req, row.ProofStages.Original, row, false)
+	r.driver.Inventory = nil
+	if !errors.Is(failure, proof.ErrStale) || !errors.Is(failure, proof.ErrUnavailable) {
+		t.Fatalf("queued release did not retain the probe failure: %v", failure)
+	}
+	checkReleaseCounts(t, 3, placement, script, 1, proofStepCounts{selection: 1, applicability: 2, review: 2})
+	refused := store.ReleaseRun{
+		Part: store.ReleasePartStep, Attempt: req.Attempt, Position: 3, Start: req.Candidate, Head: req.Candidate,
+		At: routingNow(), End: "failed", Reason: failure.Error(),
+	}
+	if err := r.st.RecordRelease(ctx, row.ID, refused); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.StopRelease(ctx, row.ID, req.Node, req.Attempt, refused.Reason, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	stopped, err := r.st.Epic(ctx, row.ID)
+	if err != nil || stopped.Phase != store.PhaseStopped {
+		t.Fatalf("queued failure phase %s: %v", stopped.Phase, err)
+	}
+	if !strings.Contains(stopped.Parked, "could not measure release inputs for whole-lint") {
+		t.Errorf("stop does not identify an unavailable measurement: %s", stopped.Parked)
+	}
+	if err = r.st.ReleaseEpic(ctx, row.ID, store.Maker{}, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	req.Attempt++
+	req = r.refreshSelection(t, req)
+	if err = interpret.CheckReleaseProof(ctx, r, req, row.ProofStages.Original, row, true); err != nil {
+		t.Fatal(err)
+	}
+	return req
+}
+
+func (r *recordedRelease) refreshSelection(t *testing.T, req interpret.ReleaseRequest) interpret.ReleaseRequest {
+	t.Helper()
+	flow, err := r.st.ReleaseAuthority(t.Context(), req.Change, req.Node, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := flow.ReleaseSelection(req.Node, req.Attempt, req.Round, req.NodeMark)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.SelectionDigest = selection.Digest
+	req.Generation = store.ReleaseGeneration(flow.Releases, req.Attempt)
+	return req
+}
+
+func checkReleaseCounts(t *testing.T, step int64, placement *groupPlacement, script *proofStepScript,
+	wantLaunches int64, want proofStepCounts) {
+	t.Helper()
+	script.mu.Lock()
+	starts := script.starts
+	script.mu.Unlock()
+	if launches := placement.launches.Load(); launches != wantLaunches || starts != want {
+		t.Fatalf("step %d: %d launches, starts %+v, want %d and %+v", step, launches, starts, wantLaunches, want)
 	}
 }
 
@@ -399,6 +483,11 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 			want.review++
 		}
 		for _, drive := range []bool{true, false} {
+			if !drive && step == 3 && mode == "queued-probe" {
+				req = stages.resumeAfterProbe(t, req, row, placement, script)
+				wantLaunches = 2
+				want = proofStepCounts{selection: 2, applicability: 4, review: 4}
+			}
 			if !drive && step == 3 && mode == "inventory" {
 				stages.missingReport(t, req, row, report)
 			}
@@ -412,10 +501,24 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 				want.applicability += 2
 				want.review += 2
 			}
+			if !drive && step == 3 && mode == "unchanged" {
+				p.driver.Inventory = func() proof.StageDiscovery {
+					return releaseProbe{groupPlacement: placement, gap: "unmeasured toolchain"}
+				}
+				err = interpret.CheckReleaseProof(ctx, stages, req, policy, row, false)
+				p.driver.Inventory = nil
+				if !errors.Is(err, proof.ErrStale) ||
+					!strings.Contains(err.Error(), "could not measure release inputs") ||
+					!strings.Contains(err.Error(), "unmeasured toolchain") {
+					t.Errorf("queued launch did not explain the incomplete measurement: %v", err)
+				}
+			}
 			if !drive && step == 3 && (mode == "unchanged" || mode == "prior") {
 				placement.changedTree = true
-				if err = interpret.CheckReleaseProof(ctx, stages, req, policy, row, false); err == nil {
-					t.Fatal("queued launch trusted a changed manifest")
+				err = interpret.CheckReleaseProof(ctx, stages, req, policy, row, false)
+				if !errors.Is(err, proof.ErrStale) ||
+					!strings.Contains(err.Error(), "measured release inputs differ for") {
+					t.Fatalf("queued launch did not identify a changed manifest: %v", err)
 				}
 				placement.changedTree = false
 			}
@@ -423,15 +526,11 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 				t.Fatalf("step %d drive %t: %v", step, drive, err)
 			}
 		}
-		script.mu.Lock()
-		starts := script.starts
-		script.mu.Unlock()
-		if launches := placement.launches.Load(); launches != wantLaunches || starts != want {
-			t.Fatalf("step %d: %d launches, starts %+v, want %d and %+v", step, launches, starts, wantLaunches, want)
-		}
+		checkReleaseCounts(t, step, placement, script, wantLaunches, want)
 		effect := store.ReleaseRun{
-			Part: store.ReleasePartStep, Attempt: 1, Position: step, Start: req.Candidate, Head: req.Candidate,
-			Passed: true, At: routingNow(), Evidence: fmt.Sprintf("published step %d", step),
+			Part: store.ReleasePartStep, Attempt: req.Attempt, Position: step,
+			Start: req.Candidate, Head: req.Candidate, Passed: true, At: routingNow(),
+			Evidence: fmt.Sprintf("published step %d", step),
 		}
 		if step == 2 {
 			effect.Tag = "v1.2.3"
@@ -442,7 +541,7 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 		if _, err = p.ResolveRelease(ctx, req); err == nil {
 			t.Fatal("accepted the previous publication cursor")
 		}
-		req = productionRequest(t, p, row)
+		req = stages.refreshSelection(t, req)
 	}
 	t.Logf("five steps used %d launches and verifier starts %+v", wantLaunches, want)
 }

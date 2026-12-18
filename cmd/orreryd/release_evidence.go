@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -39,14 +40,25 @@ func (p *productionStages) ReleaseEvidence(
 			if drive {
 				continue
 			}
-			return nil, fmt.Errorf("%w: recheck release inputs for %s: %w", proof.ErrStale, row.Obligation, readErr)
+			return nil, fmt.Errorf("could not measure release inputs for %s (%w): %w",
+				row.Obligation, proof.ErrStale, readErr)
 		}
-		if len(live.Unknowns) == 0 && proto.Equal(live.Receiver, in.Receiver) &&
-			proto.Equal(live.Actual, in.Requested) {
+		if mismatch := checkReleaseInputs(row.Obligation, in, live); mismatch == nil {
 			out[row.Obligation] = row
 		} else if !drive {
-			return nil, fmt.Errorf("%w: release inputs no longer confirmed for %s", proof.ErrStale, row.Obligation)
+			return nil, mismatch
 		}
 	}
 	return out, nil
+}
+
+func checkReleaseInputs(id string, in proof.InputRequest, live proof.ResolvedInputs) error {
+	if len(live.Unknowns) != 0 {
+		return fmt.Errorf("could not measure release inputs for %s (%w): %s",
+			id, proof.ErrStale, strings.Join(live.Unknowns, ", "))
+	}
+	if !proto.Equal(live.Receiver, in.Receiver) || !proto.Equal(live.Actual, in.Requested) {
+		return fmt.Errorf("measured release inputs differ for %s: %w", id, proof.ErrStale)
+	}
+	return nil
 }

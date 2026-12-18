@@ -251,7 +251,8 @@ func (m ProofModel) await(ctx context.Context, id string) (proofAnswer, error) {
 
 const reviewFields = "execution assertion executionReason assertionReason"
 
-const reviewInstruction = "Judge execution separately from the exact assertion. Give each outcome as SUCCEEDED, FAILED, CONTRADICTORY or MISSING with its own reason citing evidence. Explain recovery for gaps."
+const reviewInstruction = "Judge execution separately from the exact assertion. Give each outcome as SUCCEEDED, FAILED, CONTRADICTORY or MISSING with its own reason citing evidence. " +
+	"Each entry in uncertainties marks both verdicts unresolved and blocks release and reuse even on success. Put non-blocking caveats in reason. Explain recovery for gaps."
 
 func proofOutcome(name string) v1.ProofRecord_Outcome {
 	return v1.ProofRecord_Outcome(v1.ProofRecord_Outcome_value["OUTCOME_"+name])
