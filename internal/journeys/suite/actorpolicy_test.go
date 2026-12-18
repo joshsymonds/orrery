@@ -211,7 +211,7 @@ func verifierRead(c journeys.Event) bool {
 		return len(argv) == 3 && ok && file != "" && findingCommitID.MatchString(rev)
 	case "rev-parse":
 		rev, ok := strings.CutSuffix(argv[len(argv)-1], "^{commit}")
-		return len(argv) == 4 && argv[2] == "--verify" && ok && findingCommitID.MatchString(rev)
+		return len(argv) == 4 && argv[2] == "--verify" && ok && (rev == "HEAD" || findingCommitID.MatchString(rev))
 	case "ls-tree":
 		return len(argv) == 6 && (argv[2] == "--name-only" && findingCommitID.MatchString(argv[3]) && argv[4] == "--" ||
 			slices.Equal(argv[2:5], []string{"-r", "--name-only", "-z"}) && findingCommitID.MatchString(argv[5]))
@@ -336,6 +336,13 @@ func policyDrop(match func(journeys.Event) bool) routeEdit {
 	return func(t *testing.T, events []journeys.Event) []journeys.Event {
 		t.Helper()
 		return slices.DeleteFunc(slices.Clone(events), match)
+	}
+}
+
+func TestPolicyChecksAcceptHeadInspection(t *testing.T) {
+	t.Parallel()
+	if !verifierRead(journeys.Event{Name: "git", Data: []byte("git\x00rev-parse\x00--verify\x00HEAD^{commit}")}) {
+		t.Error("claimjudge could not resolve the checkout's HEAD")
 	}
 }
 
