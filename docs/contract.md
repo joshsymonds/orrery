@@ -325,6 +325,7 @@ Subcommands:
   - The recorded commit is a full SHA-1 or SHA-256 id: 40 or 64 lowercase hexadecimal digits once surrounding whitespace is trimmed. A checkout in the working directory does not change the answer.
   - When the build marker is missing, empty or malformed, such as a truncated id, text that is not hexadecimal, or a second nonempty line, the command prints exactly `unknown` followed by one newline. It does not echo the marker's content or guess an identity from another source.
   - It exits 0 with nothing on stderr in both cases.
+  - Any argument is a usage error: the command prints the error and the usage text on stderr and exits 2, printing no commit. A help flag (`-h`, `-help` or `--help`) as its first argument prints the usage text on stdout and exits 0 instead.
 - `open [--remote] [--intent TEXT] [ARGS...]` attaches a session for a project, or starts one.
   - No argument: attaches the most recently active non-shell session, and the tree opens on that client after it attaches.
   - `.`: the session whose `@orrery_dir` is the current directory. If none exists, the picker opens for the directory, as below. `--remote` refuses `.`.

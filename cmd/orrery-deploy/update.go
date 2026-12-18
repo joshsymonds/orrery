@@ -8,21 +8,16 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/buildinfo"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
-// buildCommitFile is where a build of orrery records the commit it was built from, under the build's output: one line,
-// the full commit id, or an empty file for a build from a tree with no commit. flake.nix writes it, and an update reads
-// it two directories above a unit's exe, so a running binary names the commit it holds.
-const buildCommitFile = "share/orrery/commit"
-
-// commitPattern is the form of a full commit id, SHA-1 or SHA-256.
-var commitPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+// buildCommitFile is the build marker an update reads two directories above a unit's exe (buildinfo.CommitFile).
+const buildCommitFile = buildinfo.CommitFile
 
 // The unit properties an update reads, as systemctl show prints them, and the state of a unit that runs.
 const (
@@ -248,7 +243,7 @@ func (c *controllerSwitch) buildCommit(exe string) (commit, why string) {
 		return "", fmt.Sprintf("its build records no commit: %v", err)
 	}
 	commit = strings.TrimSpace(string(data))
-	if !commitPattern.MatchString(commit) {
+	if !buildinfo.IsCommit(commit) {
 		return "", fmt.Sprintf("%s holds %q, not a full commit id", path, commit)
 	}
 	return commit, ""

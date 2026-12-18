@@ -12,6 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/buildinfo"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -244,7 +245,7 @@ func (h *updateHosts) readUpdates(
 ) (containing *fleetv1.QueuedUpdate, superseded []string, err error) {
 	for _, update := range record.GetUpdates() {
 		target := update.GetTargetBuild()
-		if !commitPattern.MatchString(target) {
+		if !buildinfo.IsCommit(target) {
 			continue
 		}
 		held, holdErr := h.d.hasCommit(ctx, h.d.repo, target)
@@ -290,7 +291,7 @@ func (h *updateHosts) needOf(ctx context.Context, record *fleetv1.HostRecord, fi
 	if build == "" {
 		return "it reports no build"
 	}
-	if !commitPattern.MatchString(build) {
+	if !buildinfo.IsCommit(build) {
 		return fmt.Sprintf("it reports build %q, which is not a full commit id", build)
 	}
 	held, err := h.d.hasCommit(ctx, h.d.repo, build)

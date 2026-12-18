@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"strings"
+
+	"github.com/joshsymonds/orrery/internal/buildinfo"
 )
 
 // unknownCommit is what `orrery version` prints when the installed build records no usable commit.
@@ -19,21 +20,11 @@ func versionCommand(args []string, stdout io.Writer) error {
 		return usagef("version takes no arguments, got %q", args[0])
 	}
 	commit := nodeBuild(slog.New(slog.DiscardHandler))
-	if !isCommitID(commit) {
+	if !buildinfo.IsCommit(commit) {
 		commit = unknownCommit
 	}
 	if _, err := fmt.Fprintln(stdout, commit); err != nil {
 		return fmt.Errorf("version: %w", err)
 	}
 	return nil
-}
-
-// isCommitID reports whether text is a full commit id: 40 or 64 lowercase hexadecimal digits and nothing else.
-func isCommitID(text string) bool {
-	if len(text) != 40 && len(text) != 64 {
-		return false
-	}
-	return !strings.ContainsFunc(text, func(r rune) bool {
-		return (r < '0' || r > '9') && (r < 'a' || r > 'f')
-	})
 }

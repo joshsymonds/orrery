@@ -437,8 +437,7 @@ func removedFormUsage(name string) error {
 }
 
 // dispatchLocal runs fleet validation and verification, blueprint, roles, usage and version without a tmux server or
-// daemon.
-// Only exercise contacts the controller. Refuse removed forms and pass any other name on to dispatchTmux.
+// daemon. Only exercise contacts the controller. Refuse removed forms and pass any other name on to dispatchTmux.
 func dispatchLocal(
 	ctx context.Context,
 	opts globals,

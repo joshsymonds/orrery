@@ -22,6 +22,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/autoseen"
+	"github.com/joshsymonds/orrery/internal/buildinfo"
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/conversation"
 	"github.com/joshsymonds/orrery/internal/daemon"
@@ -48,10 +49,8 @@ import (
 // nodeClaude is the claude binary that the agent's sessions and summaries run, as orreryd's --claude default names it.
 const nodeClaude = "claude"
 
-// buildCommitFile is where a build of orrery records the commit it was built from, under the build's output: one line,
-// the full commit id, or an empty file for a build from a tree with no commit. flake.nix writes it, and a deploy command
-// reads it two directories above a unit's exe, so a running binary names the commit it holds.
-const buildCommitFile = "share/orrery/commit"
+// buildCommitFile is the build marker that nodeBuild reads for node reports and orrery version (buildinfo.CommitFile).
+const buildCommitFile = buildinfo.CommitFile
 
 // reportTimeout bounds one report's call to the controller, which goes through sessions.sock: a seen, read or input
 // report.
