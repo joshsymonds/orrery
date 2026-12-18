@@ -1,0 +1,233 @@
+package fixture
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"sync"
+	"syscall"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/sdnotify"
+)
+
+// helperVar makes the test binary act as one supervised child, so supervisor tests run real processes that signal
+// readiness the way orreryd and orrery serve do, without starting either.
+const (
+	helperVar = "ORRERY_FIXTURE_HELPER"
+	fifoVar   = "ORRERY_FIXTURE_FIFO"
+	listening = "orrery serve: listening on "
+)
+
+func TestMain(m *testing.M) {
+	if mode := os.Getenv(helperVar); mode != "" {
+		os.Exit(helper(mode))
+	}
+	os.Exit(m.Run())
+}
+
+// helper is one child. ready sends READY=1 to NOTIFY_SOCKET, as orreryd does. line writes serve's listening line to
+// stderr between other output, as serve does. Both then run until SIGTERM. die exits before any readiness. fifo sends
+// READY=1, then exits with a failure once the test closes the write end of the FIFO.
+func helper(mode string) int {
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM)
+	switch mode {
+	case "die":
+		return 3
+	case "ready":
+		if sdnotify.Ready(os.Getenv("NOTIFY_SOCKET")) != nil {
+			return 4
+		}
+	case "line":
+		fmt.Fprintln(os.Stderr, "level=INFO msg=starting")
+		fmt.Fprintln(os.Stderr, listening+"127.0.0.1:18181")
+		// More than a pipe buffer: a supervisor that stops reading once ready leaves this child unable to exit.
+		fmt.Fprintln(os.Stderr, string(bytes.Repeat([]byte("x"), 1<<17)))
+	case "fifo":
+		if sdnotify.Ready(os.Getenv("NOTIFY_SOCKET")) != nil {
+			return 4
+		}
+		f, err := os.Open(os.Getenv(fifoVar))
+		if err != nil {
+			return 5
+		}
+		_, _ = io.Copy(io.Discard, f)
+		return 3
+	default:
+		return 2
+	}
+	<-stop
+	return 0
+}
+
+func child(t *testing.T, name, mode string, ready readiness, extra ...string) launch {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := append([]string{helperVar + "=" + mode, "PATH=" + os.Getenv("PATH")}, extra...)
+	if cover := os.Getenv("GOCOVERDIR"); cover != "" {
+		env = append(env, "GOCOVERDIR="+cover)
+	}
+	return launch{name: name, path: exe, env: env, ready: ready}
+}
+
+// recorder is a minimal journeys.Recorder for observing the supervisor's process events.
+type recorder struct {
+	mu     sync.Mutex
+	events []journeys.Event
+	wake   chan struct{}
+}
+
+func newRecorder() *recorder { return &recorder{wake: make(chan struct{})} }
+
+func (r *recorder) Emit(e journeys.Event) journeys.Event {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e.Data = bytes.Clone(e.Data)
+	e.Seq = uint64(len(r.events)) + 1
+	r.events = append(r.events, e)
+	close(r.wake)
+	r.wake = make(chan struct{})
+	return e
+}
+
+func (r *recorder) Snapshot() []journeys.Event {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.events)
+}
+
+func (r *recorder) Await(ctx context.Context, match func(journeys.Event) bool) (journeys.Event, error) {
+	for {
+		r.mu.Lock()
+		i := slices.IndexFunc(r.events, match)
+		if i >= 0 {
+			e := r.events[i]
+			r.mu.Unlock()
+			return e, nil
+		}
+		wake := r.wake
+		r.mu.Unlock()
+		select {
+		case <-wake:
+		case <-ctx.Done():
+			return journeys.Event{}, ctx.Err()
+		}
+	}
+}
+
+func phase(name, p string) func(journeys.Event) bool {
+	return func(e journeys.Event) bool { return e.Kind == journeys.Process && e.Name == name && e.Phase == p }
+}
+
+func TestSupervisorStartsInOrderOnReadiness(t *testing.T) {
+	t.Parallel()
+	rec := newRecorder()
+	sup, err := startAll(t.Context(), rec, t.TempDir(), []launch{
+		child(t, "daemon", "ready", readiness{notify: true}),
+		child(t, "server", "line", readiness{line: listening}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := rec.Snapshot()
+	daemonReady := slices.IndexFunc(events, phase("daemon", "ready"))
+	serverFirst := slices.IndexFunc(events, func(e journeys.Event) bool { return e.Name == "server" })
+	if daemonReady < 0 || serverFirst < daemonReady || !slices.ContainsFunc(events, phase("server", "ready")) {
+		t.Fatalf("readiness out of order or missing: daemon ready at %d, server first at %d", daemonReady, serverFirst)
+	}
+	if err = sup.close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"daemon", "server"} {
+		if !slices.ContainsFunc(rec.Snapshot(), phase(name, "exit")) {
+			t.Errorf("%s not reaped by close", name)
+		}
+	}
+}
+
+// TestSupervisorCleansUpPartialStart checks that a launch that cannot start or exits before it is ready fails the start
+// and stops what had started, leaving nothing running for the caller to close.
+func TestSupervisorCleansUpPartialStart(t *testing.T) {
+	t.Parallel()
+	missing := launch{name: "late", path: filepath.Join(t.TempDir(), "absent"), ready: readiness{notify: true}}
+	for name, late := range map[string]launch{
+		"missing binary":     missing,
+		"dies before notify": child(t, "late", "die", readiness{notify: true}),
+		"dies before line":   child(t, "late", "die", readiness{line: listening}),
+	} {
+		rec := newRecorder()
+		sup, err := startAll(t.Context(), rec, t.TempDir(), []launch{
+			child(t, "first", "ready", readiness{notify: true}), late,
+		})
+		if err == nil || sup != nil {
+			t.Errorf("%s: started with supervisor %v", name, sup)
+			continue
+		}
+		events := rec.Snapshot()
+		if !slices.ContainsFunc(events, phase("first", "exit")) {
+			t.Errorf("%s: started process left running", name)
+		}
+		if slices.ContainsFunc(events, phase("late", "ready")) {
+			t.Errorf("%s: failed launch reported ready", name)
+		}
+	}
+}
+
+// TestSupervisorOutlivesStartContext checks that the world's processes belong to the world until close, not to the
+// context that bounded their start.
+func TestSupervisorOutlivesStartContext(t *testing.T) {
+	t.Parallel()
+	rec := newRecorder()
+	ctx, cancel := context.WithCancel(t.Context())
+	sup, err := startAll(ctx, rec, t.TempDir(), []launch{child(t, "daemon", "ready", readiness{notify: true})})
+	cancel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(rec.Snapshot(), phase("daemon", "exit")) {
+		t.Fatal("daemon ended with its start context")
+	}
+	if err = sup.close(t.Context()); err != nil {
+		t.Fatalf("close after start context ended: %v", err)
+	}
+}
+
+// TestCloseReportsChildThatDiedEarly checks that a daemon that dies during the run fails close, so a world that lost a
+// process cannot report a clean run.
+func TestCloseReportsChildThatDiedEarly(t *testing.T) {
+	t.Parallel()
+	fifo := filepath.Join(t.TempDir(), "release")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := newRecorder()
+	sup, err := startAll(t.Context(), rec, t.TempDir(), []launch{
+		child(t, "daemon", "fifo", readiness{notify: true}, fifoVar+"="+fifo),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := os.OpenFile(fifo, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = release.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = rec.Await(t.Context(), phase("daemon", "exit")); err != nil {
+		t.Fatal(err)
+	}
+	if err = sup.close(t.Context()); err == nil {
+		t.Fatal("close reported a clean run after the daemon died")
+	}
+}
