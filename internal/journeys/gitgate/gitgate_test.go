@@ -191,7 +191,7 @@ func TestGateHoldsArrivalsUntilRelease(t *testing.T) {
 	defer cancel()
 	rec := newRecorder()
 	g, socket := serve(t, rec)
-	var holders []<-chan int
+	holders := make([]<-chan int, 0, 2)
 	for range 2 {
 		done, err := startHolder(ctx, socket)
 		if err != nil {
