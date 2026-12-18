@@ -137,8 +137,8 @@ func (graph *proofGraph) applicationDelivery(ctx context.Context) (*v1.DeliveryR
 		return nil, fmt.Errorf("check delivery judgments: %w", err)
 	}
 	if judged || d.State != deliveryRunning {
-		if err = loadDeliveryEvidence(ctx, graph.tx, d); err != nil {
-			return nil, err
+		if evidenceErr := loadDeliveryEvidence(ctx, graph.tx, d); evidenceErr != nil {
+			return nil, evidenceErr
 		}
 		return d, nil
 	}
@@ -146,8 +146,8 @@ func (graph *proofGraph) applicationDelivery(ctx context.Context) (*v1.DeliveryR
 	for _, member := range d.Plan.GetChanges() {
 		changes[member.Id] = &deliveryRevisions{DeliveryChange: member}
 	}
-	if err = readDeliveryRevisions(ctx, graph.tx, d, changes); err != nil {
-		return nil, err
+	if revisionsErr := readDeliveryRevisions(ctx, graph.tx, d, changes); revisionsErr != nil {
+		return nil, revisionsErr
 	}
 	pinned := false
 	for _, change := range changes {

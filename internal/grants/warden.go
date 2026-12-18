@@ -134,5 +134,5 @@ type BoardWait struct {
 	Admit          AdmitRuling
 
 	// MemberRejection explains an unresolved answer without changing Reason.
-	MemberRejection string `json:",omitempty"`
+	MemberRejection string `json:"memberRejection,omitempty"`
 }

@@ -335,8 +335,8 @@ func (g *deliveryProjection) liveConsumer(ctx context.Context, id string, consum
 		return fmt.Errorf("credit consumer: %w", err)
 	}
 	if g.detached == nil {
-		if err = g.readDetachments(ctx); err != nil {
-			return err
+		if readErr := g.readDetachments(ctx); readErr != nil {
+			return readErr
 		}
 	}
 	if g.detached[deliveryConsumer{id, key}] {
@@ -620,8 +620,8 @@ func (g *proofGraph) bindDeliveryOwner(
 		return proof.ErrIntegrity
 	}
 	g.owner = owner
-	if err = g.checkBinding(false); err != nil {
-		return err
+	if bindingErr := g.checkBinding(false); bindingErr != nil {
+		return bindingErr
 	}
 	return g.liveOwner(ctx)
 }

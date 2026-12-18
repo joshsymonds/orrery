@@ -161,7 +161,7 @@ func (p memberPass) offers() []grants.MemberOffer {
 
 func (f *FleetWarden) driveMembers(ctx context.Context) {
 	defer f.drives.Done()
-	broker, _ := f.cfg.Broker.(memberBroker)
+	broker, ok := f.cfg.Broker.(memberBroker)
 	pass := memberPass{broker, make(map[string]bool)}
 	for {
 		f.mu.Lock()
@@ -173,7 +173,7 @@ func (f *FleetWarden) driveMembers(ctx context.Context) {
 		}
 		f.memberPending = false
 		f.mu.Unlock()
-		if broker == nil {
+		if !ok {
 			continue
 		}
 		if offers := pass.offers(); len(offers) > 0 {

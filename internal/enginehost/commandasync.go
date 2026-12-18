@@ -132,15 +132,28 @@ func (s *commandService) ReadCommand(
 	if err != nil {
 		return nil, commandRPCError(connect.CodeInternal, err)
 	}
-	if run.State == store.CommandQueued && !run.Fenced {
-		reply.Reason = commandWaiters(c.cfg.Pools)[physicalCommandID(run)].MemberRejection
-	}
+	c.explainQueuedCommand(run, reply)
 	if req.Msg.GetWait() {
 		if err = c.cfg.Store.MarkCallerEvent(ctx, store.CommandEventID(id), caller, c.now()); err != nil {
 			return nil, commandRPCError(connect.CodeInternal, err)
 		}
 	}
 	return connect.NewResponse(reply), nil
+}
+
+func (c *CommandRuns) explainQueuedCommand(run store.CommandRun, reply *v1.ReadCommandResponse) {
+	if run.State != store.CommandQueued || run.Fenced || c.cfg.Pools == nil {
+		return
+	}
+	id := physicalCommandID(run)
+	for _, pool := range c.cfg.Pools.Status().Pools {
+		for _, waiter := range pool.Waiters {
+			if waiter.CommandID != "" && waiter.CommandID == id {
+				reply.Reason = waiter.MemberRejection
+				return
+			}
+		}
+	}
 }
 
 // Subscribe first, then re-read the durable row. Completion can race either

@@ -85,7 +85,7 @@ type WaiterStatus struct {
 	Expected  Expectation
 
 	// MemberRejection explains an unresolved answer without changing Reason.
-	MemberRejection string `json:",omitempty"`
+	MemberRejection string `json:"memberRejection,omitempty"`
 }
 
 // ReasonText includes any retained correction for the caller.
