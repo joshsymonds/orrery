@@ -1,6 +1,6 @@
 // Command orrery is the orrery CLI. It owns the command line: the global flags before the subcommand, the exit codes,
 // and the dispatch of each subcommand. It handles serve, node, desk, mcp, tool, change, contract, run, gate, hold,
-// holder, help, blueprint and tmux-conf itself, and the tmux commands open, debug, shell and tree, which
+// holder, help, blueprint, version and tmux-conf itself, and the tmux commands open, debug, shell and tree, which
 // act on the tmux server the global flags name. hook runs internal/hook, and events, notices, session, list, seen and
 // send run their handlers in internal/cli. routes imports a routes file through orreryd. release-step is orreryd's,
 // not the owner's: it runs internal/releasestep, which carries out a release step of a kind under a holder.
@@ -130,6 +130,7 @@ subcommands:
   open [--remote] [--intent TEXT] [ARGS...]     switch to the plan for ARGS, or to the picker; attach outside tmux
   tmux-conf [--binary PATH]                     print the orrery tmux plugin for PATH, or for this binary
   help [--html]                                 print the help card for the tmux server, or the HTML page with --html
+  version                                       print the commit this installed orrery was built from, or unknown
   mcp [--step]                                  serve the orrery tools over MCP on stdio until stdin closes;
                                                 --step serves only the step tools, for a step session
   tool NAME                                     run the tool NAME with its JSON arguments on stdin, and print its
@@ -435,7 +436,8 @@ func removedFormUsage(name string) error {
 	return toolUsagef("%s: this form is removed; the tools %s serve it", name, removedFormTools(name))
 }
 
-// dispatchLocal runs fleet validation and verification, blueprint, roles and usage without a tmux server or daemon.
+// dispatchLocal runs fleet validation and verification, blueprint, roles, usage and version without a tmux server or
+// daemon.
 // Only exercise contacts the controller. Refuse removed forms and pass any other name on to dispatchTmux.
 func dispatchLocal(
 	ctx context.Context,
@@ -458,6 +460,8 @@ func dispatchLocal(
 		return rolesCommand(args, stdout, getenv)
 	case "usage":
 		return errors.Join(cli.Usage(ctx, args, stdout, time.Now))
+	case "version":
+		return versionCommand(args, stdout)
 	case cronVerb, "failures":
 		return removedFormUsage(name)
 	}

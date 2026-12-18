@@ -321,6 +321,10 @@ Subcommands:
 - `tree --client TTY` shows the pane tree on the client at `TTY`. The keys are in [Tree keys](#tree-keys). `N` runs the picker for the row's directory, and the picker's choice switches the same client. The command exits 0 when the tree closes.
 - `tmux-conf [--binary PATH]` prints the tmux plugin for the orrery binary at `PATH`, or for this binary's own path when `--binary` is not given (see [tmux plugin](#tmux-plugin)). It needs no tmux server. It exits 1 when the path holds a byte outside `[A-Za-z0-9/._+-]`.
 - `help [--html]` prints the help card. It has the same content as the `Daily use` card in the README, built from the keymap table ([Tree keys](#tree-keys) lists its tree rows). When a tmux server can be read, the tmux heading names the prefix key, as `tmux (prefix is C-b)`; otherwise it reads `tmux`. `--html` writes the same content to stdout as one static HTML page instead.
+- `version` prints the Git commit recorded in this binary's own installed package, followed by one newline. It needs no controller, `orreryd` or tmux server, and the usage text lists it.
+  - The recorded commit is a full SHA-1 or SHA-256 id: 40 or 64 lowercase hexadecimal digits once surrounding whitespace is trimmed. A checkout in the working directory does not change the answer.
+  - When the build marker is missing, empty or malformed, such as a truncated id, text that is not hexadecimal, or a second nonempty line, the command prints exactly `unknown` followed by one newline. It does not echo the marker's content or guess an identity from another source.
+  - It exits 0 with nothing on stderr in both cases.
 - `open [--remote] [--intent TEXT] [ARGS...]` attaches a session for a project, or starts one.
   - No argument: attaches the most recently active non-shell session, and the tree opens on that client after it attaches.
   - `.`: the session whose `@orrery_dir` is the current directory. If none exists, the picker opens for the directory, as below. `--remote` refuses `.`.
