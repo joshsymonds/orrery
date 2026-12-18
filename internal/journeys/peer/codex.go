@@ -327,7 +327,7 @@ func (c *codexServer) mcpStatus() object {
 	servers := make([]object, 0, len(c.launch.mcp))
 	for _, name := range c.launch.mcp {
 		servers = append(servers, object{
-			"name": name, "tools": object{}, "resources": []any{}, "resourceTemplates": []any{},
+			keyName: name, "tools": object{}, "resources": []any{}, "resourceTemplates": []any{},
 			"authStatus": "unsupported",
 		})
 	}

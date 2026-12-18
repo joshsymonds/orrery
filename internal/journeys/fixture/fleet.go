@@ -47,7 +47,7 @@ func (f *fleet) close() error {
 // the external tailnet daemon. Both nodes must still authenticate and report.
 func StartFleet(ctx context.Context, rec journeys.Recorder) (*World, error) {
 	f := &fleet{links: map[string]*tailnet.Link{}}
-	w, err := startWith(ctx, rec, os.Getenv, f, nil)
+	w, err := startWith(ctx, rec, os.Getenv, options{fleet: f})
 	if err != nil {
 		return nil, errors.Join(err, f.close())
 	}
@@ -119,4 +119,26 @@ func (f *fleet) prepare(ctx context.Context, env []string) ([]launch, error) {
 		})
 	}
 	return members, nil
+}
+
+// Partition disconnects a member without ending its node or holders.
+func (w *World) Partition(host string) error {
+	if w.fleet == nil || w.fleet.links[host] == nil {
+		return fmt.Errorf("unknown member %q", host)
+	}
+	if err := w.fleet.links[host].Partition(); err != nil {
+		return fmt.Errorf("partition: %w", err)
+	}
+	return nil
+}
+
+// Restore reopens the route. The member still has to reconnect.
+func (w *World) Restore(host string) error {
+	if w.fleet == nil || w.fleet.links[host] == nil {
+		return fmt.Errorf("unknown member %q", host)
+	}
+	if err := w.fleet.links[host].Restore(); err != nil {
+		return fmt.Errorf("restore: %w", err)
+	}
+	return nil
 }

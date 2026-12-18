@@ -64,22 +64,8 @@ func initRepo(
 			return project, origin, runErr
 		}
 	}
-	for name, contents := range files {
-		if !fs.ValidPath(name) || name == "." || slices.Contains(strings.Split(name, "/"), ".git") {
-			return project, origin, errors.New("invalid project path")
-		}
-		path := filepath.Join(project, name)
-		if makeErr := os.MkdirAll(filepath.Dir(path), 0700); makeErr != nil {
-			return project, origin, makeErr
-		}
-		if writeErr := writeNew(path, []byte(contents)); writeErr != nil {
-			return project, origin, writeErr
-		}
-		if strings.HasPrefix(contents, "#!") {
-			if modeErr := os.Chmod(path, 0700); modeErr != nil {
-				return project, origin, modeErr
-			}
-		}
+	if projectErr := writeProject(project, files); projectErr != nil {
+		return project, origin, projectErr
 	}
 	if err = os.WriteFile(filepath.Join(project, "README.md"), []byte(readme), 0o600); err != nil {
 		return project, origin, fmt.Errorf("fixture: write synthetic project: %w", err)
@@ -97,4 +83,24 @@ func initRepo(
 		}
 	}
 	return project, origin, nil
+}
+
+func writeProject(root string, files map[string]string) error {
+	for name, contents := range files {
+		if !fs.ValidPath(name) || name == "." || slices.Contains(strings.Split(name, "/"), ".git") {
+			return errors.New("invalid project path")
+		}
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return fmt.Errorf("project directory: %w", err)
+		}
+		mode := fs.FileMode(privateFile)
+		if strings.HasPrefix(contents, "#!") {
+			mode = 0o700
+		}
+		if err := writePrivate(path, []byte(contents), mode); err != nil {
+			return err
+		}
+	}
+	return nil
 }

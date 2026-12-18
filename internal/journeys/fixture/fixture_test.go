@@ -179,3 +179,22 @@ func TestLaunchesFormOneSyntheticController(t *testing.T) {
 		}
 	}
 }
+
+func TestFleetControlsRequireAnExistingPrivateMember(t *testing.T) {
+	t.Parallel()
+	for _, w := range []*World{{}, {fleet: &fleet{}}} {
+		if err := w.Partition("other"); err == nil {
+			t.Error("partitioned unknown worker")
+		}
+		if err := w.Restore("other"); err == nil {
+			t.Error("restored unknown worker")
+		}
+	}
+}
+
+func TestControlledClockStillRequiresChild(t *testing.T) {
+	t.Parallel()
+	if w, err := StartControlled(t.Context(), nil, nil); err == nil || w != nil {
+		t.Fatal("started controlled world without private runtime")
+	}
+}

@@ -22,6 +22,8 @@ const (
 )
 
 // peerVersion is the version a peer reports for itself where the harness reports its own.
+const keyName = "name"
+
 const peerVersion = "orrery-journey-peer"
 
 // completed is how both protocols spell a finished prompt or turn.

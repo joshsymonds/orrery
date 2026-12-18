@@ -396,8 +396,8 @@ func (c *claude) exchange(call ToolCall, input int) ([]any, error) {
 		args = json.RawMessage(`{}`)
 	}
 	use, err := c.assistant(
-		object{keyType: "tool_use", "id": id, "name": call.Name, "input": args},
-		object{keyType: "tool_use", "id": id, "name": call.Name, "input": object{}},
+		object{keyType: "tool_use", "id": id, keyName: call.Name, "input": args},
+		object{keyType: "tool_use", "id": id, keyName: call.Name, "input": object{}},
 		object{keyType: "input_json_delta", "partial_json": string(args)},
 		"tool_use", input, len(args),
 	)

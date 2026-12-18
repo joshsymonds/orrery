@@ -21,12 +21,8 @@ func decision(r *v1.DeliveryRecord) (*v1.DeliveryDecideRequest, error) {
 		r.GetPlan().GetRevision() == 0 || len(r.GetPlan().GetChanges()) == 0 {
 		return nil, errors.New("no fresh agreement and plan")
 	}
-	for _, c := range r.GetPlan().GetChanges() {
-		if c.GetAuthorizedPlan() != r.GetPlan().GetRevision() || c.GetAuthorizedVersion() != r.GetVersion() ||
-			c.GetPhase() != "" ||
-			c.GetReleasedRevision() != "" {
-			return nil, errors.New("change is mismatched or already started")
-		}
+	if err := unstarted(r); err != nil {
+		return nil, err
 	}
 	req := &v1.DeliveryDecideRequest{
 		Contract: r.GetContract(),
@@ -104,5 +100,17 @@ func Begin(ctx context.Context, client *device.Client, url string, r *v1.Deliver
 		return errors.New("wrong accepted pair")
 	}
 	rec.Emit(journeys.Event{Kind: journeys.Protocol, Source: "owner", Name: "begin", Outcome: "accepted"})
+	return nil
+}
+
+// The Plan assigns future authority before Begin. Execution is separate.
+func unstarted(r *v1.DeliveryRecord) error {
+	for _, c := range r.GetPlan().GetChanges() {
+		if c.GetAuthorizedPlan() != r.GetPlan().GetRevision() || c.GetAuthorizedVersion() != r.GetVersion() ||
+			c.GetPhase() != "" ||
+			c.GetReleasedRevision() != "" {
+			return errors.New("change is mismatched or already started")
+		}
+	}
 	return nil
 }

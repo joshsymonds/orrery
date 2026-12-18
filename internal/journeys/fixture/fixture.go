@@ -26,6 +26,8 @@ import (
 // and serves the tailnet package's LocalAPI substitute at tailscaled's socket path, which answers the WhoIs the relay
 // and the node agents ask of tailscaled.
 const (
+	nodeName    = "node"
+	privateFile = 0o600
 	childVar    = "ORRERY_JOURNEY_CHILD"
 	workDir     = "/work"
 	homeDir     = "/work/home"
@@ -74,21 +76,35 @@ func (w *World) Close(ctx context.Context) error {
 }
 
 func start(ctx context.Context, rec journeys.Recorder, getenv func(string) string) (*World, error) {
-	return startWith(ctx, rec, getenv, nil, nil)
+	return startWith(ctx, rec, getenv, options{})
 }
 
 // StartProject commits a controlled synthetic project before the controller or node sees the repository.
 func StartProject(ctx context.Context, rec journeys.Recorder, files map[string]string) (*World, error) {
-	return startWith(ctx, rec, os.Getenv, nil, files)
+	return startWith(ctx, rec, os.Getenv, options{files: files})
+}
+
+type options struct {
+	fleet      *fleet
+	files      map[string]string
+	controller *clock.Driver
+}
+
+// StartControlled gives only the controller the scenario clock. The worker node reports independently.
+func StartControlled(ctx context.Context, rec journeys.Recorder, d *clock.Driver) (*World, error) {
+	if d == nil {
+		return nil, errors.New("missing controller clock")
+	}
+	return startWith(ctx, rec, os.Getenv, options{controller: d})
 }
 
 func startWith(
 	ctx context.Context,
 	rec journeys.Recorder,
 	getenv func(string) string,
-	f *fleet,
-	files map[string]string,
+	opts options,
 ) (*World, error) {
+	f, files := opts.fleet, opts.files
 	if err := checkChild(getenv); err != nil {
 		return nil, err
 	}
@@ -98,52 +114,27 @@ func startWith(
 	env := processEnv(os.Environ())
 	worldEnv := envLookup(env)
 	runDir := filepath.Join(workDir, "fixture")
-	if err := os.MkdirAll(homeDir, 0o700); err != nil {
-		return nil, fmt.Errorf("fixture: create home: %w", err)
-	}
-	if err := os.Mkdir(runDir, 0o700); err != nil {
-		return nil, fmt.Errorf("fixture: create a fresh run directory: %w", err)
-	}
-	storePath, err := store.Path(worldEnv)
-	if err != nil {
-		return nil, fmt.Errorf("fixture: %w", err)
-	}
-	if storeErr := provisionStore(ctx, storePath); storeErr != nil {
-		return nil, storeErr
-	}
-	if hostsErr := writeHosts(worldEnv, f != nil); hostsErr != nil {
-		return nil, hostsErr
+	if err := prepareStore(ctx, runDir, worldEnv, f != nil); err != nil {
+		return nil, err
 	}
 	repo, _, err := initRepo(ctx, homeDir, env, files)
 	if err != nil {
 		return nil, err
 	}
-	// The node has no readiness signal of its own. It starts once orreryd's sessions.sock is served, and journeys that
-	// need it wait for its report through the product.
-	launches := []launch{
-		{name: "daemon", path: daemonPath, args: daemonArgs(), ready: readiness{notify: true}},
-		{name: "node", path: cliPath, args: nodeArgs()},
-		{name: "serve", path: cliPath, args: serveArgs(), ready: readiness{line: serveListening}},
-	}
-	for i := range launches {
-		launches[i].dir, launches[i].env = homeDir, env
-	}
-	if f != nil {
-		members, fleetErr := f.prepare(ctx, env)
-		if fleetErr != nil {
-			return nil, fleetErr
-		}
-		launches[0].args = append(launches[0].args, "--relay-listen", relay, "--fleet-secret", membershipFile)
-		launches[2].args = append(launches[2].args, "--fleet-secret", membershipFile)
-		launches = append(launches, members...)
+	launches, err := prepareLaunches(ctx, env, f)
+	if err != nil {
+		return nil, err
 	}
 	// A node sends its first health report at the first heartbeat. Drive
 	// that interval before the owner begins, then follow normal elapsed time.
+	if opts.controller != nil {
+		launches[0].env = append(launches[0].env, opts.controller.Env())
+	}
 	var driver *clock.Driver
 	if files != nil {
 		driver, err = clock.NewDriver(runDir, time.Now())
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("node clock: %w", err)
 		}
 		launches[1].env = append(launches[1].env, driver.Env())
 	}
@@ -153,26 +144,34 @@ func startWith(
 	}
 	w := &World{URL: serviceURL, Repo: repo, sup: sup, fleet: f}
 	if driver != nil {
-		if err = driver.AwaitWaitOf(ctx, fleetctl.HeartbeatInterval); err == nil {
-			err = driver.Advance(fleetctl.HeartbeatInterval)
+		if advanceErr := w.firstHeartbeat(ctx, rec, driver); advanceErr != nil {
+			return nil, errors.Join(advanceErr, w.Close(ctx))
 		}
-		if err != nil {
-			return nil, errors.Join(err, sup.close(ctx))
-		}
-		rec.Emit(
-			journeys.Event{
-				Source:  "node",
-				Name:    "heartbeat",
-				Kind:    journeys.Barrier,
-				Logical: new(fleetctl.HeartbeatInterval),
-			},
-		)
-		follow, cancel := context.WithCancel(ctx)
-		done := make(chan error, 1)
-		go func() { done <- driver.Follow(follow) }()
-		w.stopTime = func() error { cancel(); return <-done }
 	}
 	return w, nil
+}
+
+func (w *World) firstHeartbeat(ctx context.Context, rec journeys.Recorder, driver *clock.Driver) error {
+	var err error
+	if err = driver.AwaitWaitOf(ctx, fleetctl.HeartbeatInterval); err == nil {
+		err = driver.Advance(fleetctl.HeartbeatInterval)
+	}
+	if err != nil {
+		return fmt.Errorf("first heartbeat: %w", err)
+	}
+	rec.Emit(
+		journeys.Event{
+			Source:  nodeName,
+			Name:    "heartbeat",
+			Kind:    journeys.Barrier,
+			Logical: new(fleetctl.HeartbeatInterval),
+		},
+	)
+	follow, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- driver.Follow(follow) }()
+	w.stopTime = func() error { cancel(); return <-done }
+	return nil
 }
 
 // checkChild accepts only the environment bubblewrap sets for the child after clearing the launcher's.
@@ -207,7 +206,7 @@ func daemonArgs() []string {
 // nodeArgs runs the controller's own node, which dials orreryd's sessions.sock directly and reports the folders of the
 // world's HOME, where the synthetic checkout is.
 func nodeArgs() []string {
-	return []string{"node", "--controller", controllerName, "--session-socket", sessionSocket(), "--root", homeDir}
+	return []string{nodeName, "--controller", controllerName, "--session-socket", sessionSocket(), "--root", homeDir}
 }
 
 // serveArgs runs serve on the world's URL, admitting only the synthetic owner.
@@ -242,7 +241,10 @@ func writeHosts(getenv func(string) string, remote bool) error {
 
 // writeNew writes data to a private file that must not exist yet.
 func writeNew(path string, data []byte) error {
-	f, err := os.OpenFile(filepath.Clean(path), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	return writePrivate(path, data, privateFile)
+}
+func writePrivate(path string, data []byte, mode os.FileMode) error {
+	f, err := os.OpenFile(filepath.Clean(path), os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return fmt.Errorf("fixture: create %s: %w", path, err)
 	}
@@ -265,4 +267,44 @@ func envValue(environ []string, key string) string {
 // envLookup reads environ as getenv.
 func envLookup(environ []string) func(string) string {
 	return func(key string) string { return envValue(environ, key) }
+}
+
+func prepareLaunches(ctx context.Context, env []string, f *fleet) ([]launch, error) {
+	// The node has no readiness signal of its own. It starts once orreryd's sessions.sock is served, and journeys that
+	// need it wait for its report through the product.
+	launches := []launch{
+		{name: "daemon", path: daemonPath, args: daemonArgs(), ready: readiness{notify: true}},
+		{name: nodeName, path: cliPath, args: nodeArgs()},
+		{name: "serve", path: cliPath, args: serveArgs(), ready: readiness{line: serveListening}},
+	}
+	for i := range launches {
+		launches[i].dir, launches[i].env = homeDir, env
+	}
+	if f != nil {
+		members, fleetErr := f.prepare(ctx, env)
+		if fleetErr != nil {
+			return nil, fleetErr
+		}
+		launches[0].args = append(launches[0].args, "--relay-listen", relay, "--fleet-secret", membershipFile)
+		launches[2].args = append(launches[2].args, "--fleet-secret", membershipFile)
+		launches = append(launches, members...)
+	}
+	return launches, nil
+}
+
+func prepareStore(ctx context.Context, runDir string, worldEnv func(string) string, fleetEnabled bool) error {
+	if err := os.MkdirAll(homeDir, 0o700); err != nil {
+		return fmt.Errorf("fixture: create home: %w", err)
+	}
+	if err := os.Mkdir(runDir, 0o700); err != nil {
+		return fmt.Errorf("fixture: create a fresh run directory: %w", err)
+	}
+	storePath, err := store.Path(worldEnv)
+	if err != nil {
+		return fmt.Errorf("fixture: %w", err)
+	}
+	if storeErr := provisionStore(ctx, storePath); storeErr != nil {
+		return storeErr
+	}
+	return writeHosts(worldEnv, fleetEnabled)
 }
