@@ -30,6 +30,33 @@ An unmet barrier means the scenario did not establish the ordering under test. A
 
 Times in the versioned JSON are nanoseconds. Compare setup, work and teardown with measured wall time. Parallel spans overlap. Logical clock advances are separate from elapsed time. Unknown intervals cannot be attributed to a particular service. The shell invocation also pays for build and startup. The [test CPU record](../CONTRIBUTING.md#cpu-budget-per-package) measures the test binary and the children it waited for. Do not add those CPU seconds to elapsed time. See the [delivery measurements](plans/delivery.md#first-delivery-work-counts) for the small project's current work counts.
 
+## Read the work counts
+
+On Vermissian at `2fcdfe57f`, `prove proof` ran the delivery in 25.37 seconds. The private peers received 104 prompts across 94 model process starts. These are input bytes at the protocol boundary. Provider tokenization, cache hits and billing are unknown because the peers run offline.
+
+| Role | Starts | Prompts | Prompt bytes |
+| --- | ---: | ---: | ---: |
+| Step judges | 35 | 35 | 394,432 |
+| Verifiers | 30 | 30 | 325,238 |
+| Planning and evidence gathering | 6 | 6 | 136,945 |
+| Metadata | 11 | 11 | 32,845 |
+| Judges | 5 | 5 | 31,986 |
+| Independent reviewers | 5 | 5 | 26,820 |
+| Implementer | 1 | 1 | 7,378 |
+| Director | 1 | 11 | 6,129 |
+| Warden | 0 | 0 | 0 |
+
+The verifier judges what the evidence establishes. A [step judge](../internal/enginehost/stepjudge.go) then checks whether the participant completed its assignment. The two roles received 75% of the bytes. Six Director prompts were redundant wakes for the same combined result. One accepted judgment sufficed.
+
+The 187 commands issued by scripted participants include 117 verifier calls to the Orrery CLI. Count the disposable project's script invocations separately. Its 92 discoveries inventory proof inputs, while its eleven proof executions actually test claims or named behavior. The [work counts](plans/delivery.md#first-delivery-work-counts) explain the stages. [The budget test](../internal/journeys/suite/delivery_budget_test.go) rejects missing or extra work, including an unexpected Warden start.
+
+To compare another run, group prompt events by role in its report directory.
+
+```sh
+jq -r '[.Events[] | select(.Kind == "prompt" and .Phase == "start")]
+  | group_by(.Role)[] | [.[0].Role, length, (map(.Bytes) | add)] | @tsv' delivery-proposal.json
+```
+
 ## Timing on Vermissian
 
 Measured on 18 December at `fc989e199`, Go 1.27.3, Linux amd64, `GOMAXPROCS=6`. Each command ran alone in the local test queue. The cold invocation of each package had a separate empty Go build cache. The next two runs reused it. Three more warm runs used the shared development cache. Tool and Nix dependencies were already present. One-minute load averages at invocation ranged from 1.56 to 6.68.
