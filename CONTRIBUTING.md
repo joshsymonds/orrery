@@ -164,6 +164,14 @@ The baseline is measured on the gate box, where a change's `check` and `check-ch
 
 When a change makes a package's tests cost more on purpose, or after the tests got cheaper, re-measure with `just remote-test-budget-update` and commit the new `testdata/test-budget.json` with the change. It runs `just test-budget-update` through `orrery command run --limit 3600`, wherever `orreryd` places it, takes the baseline from the run's output, and writes it here. `just test-budget-update` runs `cover`'s `go test` twice, keeps each package's lower figure, and writes the file, one package per line, sorted, to one decimal. It measures the machine it runs on, so run it directly when you want that machine's figures. A run that fails writes nothing.
 
+## Verification when main moves
+
+Owner (2026-12-17) asks us to test only the deltas that could change the result.
+For a manual release, compare the candidate with the version already tested and inspect any merge resolutions.
+Reuse applicable results and run focused checks for affected behavior, shared dependencies and interactions.
+A new release on main alone does not call for another full gate. Explain any broader rerun by naming the risk
+or required gate. Keep mandatory Change gates and fresh evidence requirements intact.
+
 ## CI
 
 There are no git hooks: neither a commit nor a push runs a check. Run a check when you want one, as `orrery command run --limit 1800 -- just check-changed` (or `orrery command run --limit 1800 -- just check` for the whole gate); a change's gates run them for its tasks and its candidate.
