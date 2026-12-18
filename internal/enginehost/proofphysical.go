@@ -202,6 +202,9 @@ type physicalCheck struct {
 	exchangeDir string
 	prepared    bool
 	observing   bool
+	// launched is the attempt Launch returned on this executor, set under ProofPhysical.mu. It is nil while the launch
+	// waits for admission and for a check that Observe resolved to re-adopt a holder.
+	launched *v1.ProofRecord_Attempt
 }
 
 func proofCaptureID(auth proof.RunAuthority, work proof.RunWork) string {
@@ -221,23 +224,18 @@ func (p *ProofPhysical) live(ctx context.Context, auth proof.RunAuthority, work 
 	if err != nil {
 		return fmt.Errorf("recover ownership: %w", err)
 	}
-	if live.Fence != work.Fence {
-		return proof.ErrStale
-	}
-	stored, source := live.Source, work.Source
-	if stored.RequestID != source.RequestID || !proto.Equal(stored.Execution, source.Execution) ||
-		!proto.Equal(
-			stored.Inputs.Receiver,
-			source.Inputs.Receiver,
-		) || !proto.Equal(stored.Inputs.Requested, source.Inputs.Requested) ||
-		!proto.Equal(
-			stored.Inputs.Actual,
-			source.Inputs.Actual,
-		) || !slices.Equal(stored.Inputs.Unknowns, source.Inputs.Unknowns) ||
+	if live.Fence != work.Fence || !sameSource(live.Source, work.Source) ||
 		live.Attempt != nil && !proto.Equal(live.Attempt, work.Attempt) {
 		return proof.ErrStale
 	}
 	return nil
+}
+
+// sameSource compares the request, execution and resolved inputs of two member sets exactly.
+func sameSource(a, b proof.MemberSet) bool {
+	return a.RequestID == b.RequestID && proto.Equal(a.Execution, b.Execution) &&
+		proto.Equal(a.Inputs.Receiver, b.Inputs.Receiver) && proto.Equal(a.Inputs.Requested, b.Inputs.Requested) &&
+		proto.Equal(a.Inputs.Actual, b.Inputs.Actual) && slices.Equal(a.Inputs.Unknowns, b.Inputs.Unknowns)
 }
 
 func validateProofSource(ctx context.Context, auth proof.RunAuthority, work proof.RunWork) error {
@@ -260,6 +258,7 @@ func (p *ProofPhysical) resolve(
 	ctx context.Context,
 	auth proof.RunAuthority,
 	work proof.RunWork,
+	local *physicalCheck,
 ) (*physicalCheck, error) {
 	if err := validateProofSource(ctx, auth, work); err != nil {
 		return nil, err
@@ -270,7 +269,7 @@ func (p *ProofPhysical) resolve(
 	if err := p.live(ctx, auth, work); err != nil {
 		return nil, err
 	}
-	spec, saved, err := p.Store.ProofCheck(ctx, auth, work)
+	spec, saved, err := p.loadCheck(ctx, auth, work, local)
 	if err != nil {
 		return nil, fmt.Errorf("load check: %w", err)
 	}
@@ -598,7 +597,7 @@ func (p *ProofPhysical) Launch(
 	auth proof.RunAuthority,
 	work proof.RunWork,
 ) (*v1.ProofRecord_Attempt, error) {
-	check, err := p.resolve(ctx, auth, work)
+	check, err := p.resolve(ctx, auth, work, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -629,6 +628,9 @@ func (p *ProofPhysical) Launch(
 		}
 		return nil, check.err
 	}
+	p.mu.Lock()
+	check.launched = proto.CloneOf(attempt)
+	p.mu.Unlock()
 	return attempt, nil
 }
 
@@ -687,7 +689,7 @@ func (p *ProofPhysical) forget(id string) {
 	delete(p.active, id)
 }
 
-// Observe reclaims a stored holder when there is no local launch.
+// Observe waits for the attempt this executor launched, or reclaims a stored holder when there is no local launch.
 func (p *ProofPhysical) Observe(
 	ctx context.Context,
 	auth proof.RunAuthority,
@@ -697,26 +699,16 @@ func (p *ProofPhysical) Observe(
 	if work.Attempt == nil || emit == nil {
 		return nil, proof.ErrInvalid
 	}
-	fresh, err := p.resolve(ctx, auth, work)
+	id := proofCaptureID(auth, work)
+	local := p.launched(id)
+	fresh, err := p.resolve(ctx, auth, work, local)
 	if err != nil {
 		return nil, err
 	}
-	id := fresh.capture.row.ID
-	p.mu.Lock()
-	check := p.active[id]
-	if check == nil {
-		check = fresh
-		if p.active == nil {
-			p.active = make(map[string]*physicalCheck)
-		}
-		p.active[id] = check
+	check, err := p.claim(id, local, fresh)
+	if err != nil {
+		return nil, err
 	}
-	if check.observing {
-		p.mu.Unlock()
-		return nil, proof.ErrConflict
-	}
-	check.observing = true
-	p.mu.Unlock()
 	defer func() {
 		if ctx.Err() != nil && check != fresh {
 			p.mu.Lock()
@@ -736,6 +728,61 @@ func (p *ProofPhysical) Observe(
 		}
 	}
 	return p.finish(ctx, auth, work, check, emit)
+}
+
+// launched returns the check whose Launch on this executor returned an attempt for capture id, and nil when there is
+// none: after a restart, while the launch waits for admission, or for a check that Observe resolved itself.
+func (p *ProofPhysical) launched(id string) *physicalCheck {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if check := p.active[id]; check != nil && check.launched != nil {
+		return check
+	}
+	return nil
+}
+
+// claim marks the check of capture id as observed. It is local when one was launched here, a check already active
+// under id, or else fresh. A local check that another observation released meanwhile, and a check that is already
+// being observed, are refused.
+func (p *ProofPhysical) claim(id string, local, fresh *physicalCheck) (*physicalCheck, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	check := p.active[id]
+	switch {
+	case local != nil && check != local:
+		return nil, proof.ErrConflict
+	case check == nil:
+		check = fresh
+		if p.active == nil {
+			p.active = make(map[string]*physicalCheck)
+		}
+		p.active[id] = check
+	}
+	if check.observing {
+		return nil, proof.ErrConflict
+	}
+	check.observing = true
+	return check, nil
+}
+
+// loadCheck reuses only the recipe of the exact attempt launched here. The project reporter
+// rechecks host inputs and applicability checks current claims. Always reload the checkpoint
+// and let resolve validate placement, host and workspace as for a reclaimed holder.
+func (p *ProofPhysical) loadCheck(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	work proof.RunWork,
+	local *physicalCheck,
+) (ProofCheck, ProofPlacement, error) {
+	if local == nil {
+		return p.Store.ProofCheck(ctx, auth, work)
+	}
+	if local.work.Fence != work.Fence || !proto.Equal(local.launched, work.Attempt) ||
+		!sameSource(local.work.Source, work.Source) || local.work.WardenRequest != work.WardenRequest {
+		return ProofCheck{}, ProofPlacement{}, proof.ErrStale
+	}
+	saved, err := p.Store.SavedPlacement(ctx, work.Fence)
+	return local.spec, saved, err
 }
 
 func (p *ProofPhysical) finish(
