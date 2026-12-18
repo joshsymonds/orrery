@@ -50,7 +50,7 @@ func partitionTrace(d disruption) []journeys.Event {
 		partitionReplyEvent(partitionReplyText("1", w)),
 		partitionReplyEvent(partitionReplyText("2", w)),
 		journeys.Event{
-			Source: "owner", Kind: journeys.Protocol, Name: partitionState, Phase: "end", Outcome: "waiting",
+			Source: "owner", Kind: journeys.Protocol, Name: partitionState, Phase: "end", Outcome: partitionSettled,
 		},
 		journeys.Event{
 			Source: "observer", Kind: journeys.Command, Name: partitionEffects, Phase: "end", Data: []byte("1\n2\n"),
