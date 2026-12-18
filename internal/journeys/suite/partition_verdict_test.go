@@ -31,6 +31,8 @@ func partitionTrace(d disruption) []journeys.Event {
 	}
 	events = append(events,
 		partitionFleetEvent(w, d.cut, "end"),
+		// partitionSend records its start before the call; a resumed turn can be placed before the answer returns.
+		journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: partitionSend, Phase: "start"},
 		journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: partitionSend, Phase: "end", Outcome: "ok"},
 	)
 	if d.mend != "" {

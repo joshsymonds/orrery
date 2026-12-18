@@ -1,7 +1,10 @@
 package suite
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
@@ -12,6 +15,7 @@ import (
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/registry"
+	"github.com/joshsymonds/orrery/internal/journeys/timeline"
 )
 
 func TestContentionCasesRegistered(t *testing.T) {
@@ -128,30 +132,141 @@ func TestStallVerdict(t *testing.T) {
 	}
 }
 
-// R8 reports wait and recovery from the recorder's own clock, never from a
-// second process's timestamps.
+// R8 reports wait and recovery as the run's timing.stages. Each case's trace is
+// replayed through the interval recorder its scenario runs under, so Summarize
+// totals exactly the queue and recovery spans a live run records. Every bound is
+// an event the case's verdict already orders in a passing run. A trace missing
+// either bound leaves that interval unavailable, never zero.
 func TestFleetIntervals(t *testing.T) {
 	t.Parallel()
-	contended := contentionTrace(t)
-	if got, want := contentionIntervals(contended), map[string]time.Duration{
-		"wait": 13 * time.Second, "recovery": 6 * time.Second,
-	}; !maps.Equal(got, want) {
-		t.Errorf("contention intervals %v, want %v", got, want)
+	// The seconds of an interval's opening and closing events in the clocked trace.
+	type bounds struct{ from, to int }
+	type fleetCase struct {
+		name     string
+		trace    []journeys.Event
+		spans    []interval
+		required []string
+		verdict  func([]journeys.Event) []journeys.Check
+		want     map[string]bounds
 	}
-	if got := contentionIntervals(drop(at(16))(slices.Clone(contended))); len(got) != 0 {
-		t.Errorf("reported %v for a request never granted", got)
+	cases := []fleetCase{
+		// queue: beta queued until beta granted. recovery: alpha released until beta granted.
+		{"fleet-contention", contentionTrace(t), contentionSpans(), contentionRequired(), contentionChecks,
+			map[string]bounds{"queue": {3, 16}, "recovery": {10, 16}}},
+		// queue: the stalled run started until the Warden woke. recovery: the wake until the run stopped.
+		{"fleet-stall", stallTrace(t), stallSpans(), stallRequired(), stallChecks,
+			map[string]bounds{"queue": {0, 2}, "recovery": {2, 9}}},
+		// queue: the command submitted until its wait answered. recovery: the restore began until that answer.
+		{remoteName, remoteTrace(), remoteSpans(), remoteRequired(), remoteChecks,
+			map[string]bounds{"queue": {3, 8}, "recovery": {6, 8}}},
 	}
-	stalled := stallTrace(t)
-	if got, want := stallIntervals(stalled), map[string]time.Duration{
-		"wait": 2 * time.Second, "recovery": 7 * time.Second,
-	}; !maps.Equal(got, want) {
-		t.Errorf("stall intervals %v, want %v", got, want)
+	// queue: the second prompt sent until its turn was placed. recovery: the mend began, or with none the holder was
+	// gone, until that turn was placed.
+	for _, p := range []struct {
+		d    disruption
+		want map[string]bounds
+	}{
+		{cutLink(), map[string]bounds{"queue": {7, 11}, "recovery": {9, 11}}},
+		{cutNode(), map[string]bounds{"queue": {8, 13}, "recovery": {10, 13}}},
+		{cutHolder(), map[string]bounds{"queue": {7, 10}, "recovery": {6, 10}}},
+	} {
+		cases = append(cases, fleetCase{
+			p.d.name, partitionTrace(p.d), p.d.spans(), p.d.required(), p.d.checks, p.want,
+		})
 	}
-	if got, want := stallIntervals(drop(at(9))(slices.Clone(stalled))), map[string]time.Duration{
-		"wait": 2 * time.Second,
-	}; !maps.Equal(got, want) {
-		t.Errorf("stall intervals without the stop %v, want %v", got, want)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			base := clocked(c.trace)
+			whole := replayIntervals(t, c.spans, base)
+			if err := journeys.Verify(c.required, c.verdict(whole)); err != nil {
+				t.Errorf("the interval events changed the verdict: %v", err)
+			}
+			want := map[string]time.Duration{}
+			for stage, b := range c.want {
+				want[stage] = time.Duration(b.to-b.from) * time.Second
+			}
+			if got := summarize(t, whole).Stages; !maps.Equal(got, want) {
+				t.Errorf("stages %v, want %v", got, want)
+			}
+			for stage, b := range c.want {
+				for _, gone := range []int{b.from, b.to} {
+					stages := summarize(t, replayIntervals(t, c.spans, drop(at(gone))(slices.Clone(base)))).Stages
+					if d, ok := stages[stage]; ok {
+						t.Errorf("%s reported %v without its bound at %ds; want it unavailable", stage, d, gone)
+					}
+				}
+			}
+		})
 	}
+}
+
+// clocked copies a trace with each event at its own second, so at names it and
+// the replay clock reads it.
+func clocked(events []journeys.Event) []journeys.Event {
+	out := slices.Clone(events)
+	for i := range out {
+		out[i].Elapsed = time.Duration(i) * time.Second
+	}
+	return out
+}
+
+// replayIntervals records events through a scenario wrapped by withIntervals,
+// the first half from its Setup and the rest from its Actor, as a live case's
+// bounds fall in both. The replay clock stands at each event's own Elapsed while
+// it and anything recorded beside it are recorded.
+func replayIntervals(t *testing.T, spans []interval, events []journeys.Event) []journeys.Event {
+	t.Helper()
+	rec := &replayLog{}
+	emit := func(part []journeys.Event) func(context.Context, journeys.Recorder) error {
+		return func(_ context.Context, r journeys.Recorder) error {
+			for _, e := range part {
+				rec.now = e.Elapsed
+				r.Emit(e)
+			}
+			return nil
+		}
+	}
+	half := len(events) / 2
+	sc := withIntervals(journeys.Scenario{Setup: emit(events[:half]), Actor: emit(events[half:])}, spans...)
+	if err := sc.Setup(t.Context(), rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := sc.Actor(t.Context(), rec); err != nil {
+		t.Fatal(err)
+	}
+	return rec.Snapshot()
+}
+
+func summarize(t *testing.T, events []journeys.Event) timeline.Summary {
+	t.Helper()
+	sum, err := timeline.Summarize(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sum
+}
+
+// replayLog is a sequential Recorder on a replay clock: each event is recorded
+// at now, with a synthetic ID when it has none.
+type replayLog struct {
+	now    time.Duration
+	events []journeys.Event
+}
+
+func (r *replayLog) Emit(e journeys.Event) journeys.Event {
+	e.Elapsed = r.now
+	if e.ID == "" {
+		e.ID = fmt.Sprintf("replay-%d", len(r.events))
+	}
+	r.events = append(r.events, e)
+	return e
+}
+
+func (r *replayLog) Snapshot() []journeys.Event { return slices.Clone(r.events) }
+
+func (r *replayLog) Await(context.Context, func(journeys.Event) bool) (journeys.Event, error) {
+	return journeys.Event{}, errors.New("a replay has nothing to await")
 }
 
 // Alpha and beta wait on the Warden together. The first ruling admits alpha
