@@ -33,8 +33,15 @@ import (
 // A Director acting through its own tool channel has no owner authority.
 // Snapshot the offered pair over the public interface before any decision.
 func proposal() journeys.Scenario {
-	sc := newDelivery().scenario()
-	sc.Required = append(sc.Required, "delivery-work", "verification-work")
+	d := newDelivery()
+	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
+		if err := d.rt.verifyDelivery(ctx, rec); err != nil {
+			return err
+		}
+		return d.rt.readTranscript(ctx, rec)
+	}
+	sc := d.scenario()
+	sc.Required = append(sc.Required, "delivery-work", "verification-work", "owner-conversation")
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		var counts released.Counts
@@ -45,6 +52,7 @@ func proposal() journeys.Scenario {
 		}
 		return append(
 			check(events),
+			journeys.Check{Name: "owner-conversation", Pass: deliveryConversation(events)},
 			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, deliveryBudget())},
 			journeys.Check{Name: "verification-work", Pass: expectedProofWork(counts)},
 		)
@@ -498,7 +506,7 @@ func (d *delivery) direct(ctx context.Context, t *turn) (string, error) {
 	if d.judged.Load() &&
 		strings.Contains(t.Prompt, director.ContractID+" v1, Plan 1: verify the combined delivered result.") {
 		t.rec.Emit(journeys.Event{Source: "director", Kind: journeys.Protocol, Name: "stale-wake"})
-		return "The same release was already judged.", nil
+		return "", nil
 	}
 	switch {
 	case strings.Contains(t.Prompt, "verify the combined delivered result."):
