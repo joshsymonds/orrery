@@ -533,6 +533,7 @@ func TestClaimsAggregateUnderOneMember(t *testing.T) {
 	recipe, _ := p.c.claimsDeclared(t)
 	first, second := claim("green", namedTest), claim("green", namedTest)
 	second.Requirement = "R2"
+	second.Argv = append([]string{"/usr/bin/env"}, second.Argv...)
 	req := p.claimRequest(t, p.fixed, "green", []proof.RecipeClaim{first, second}, nil)
 	_, run := p.choose(t, recipe, req, p.c.env, nil)
 	obs, dir := p.observe(t, recipe, run, p.c.env, nil)
@@ -604,5 +605,26 @@ func TestClaimsRefuseRequestsTheyCannotAnswer(t *testing.T) {
 		if _, err := p.exchange(t, p.repo, c.req, p.c.env, argv); !exited(err) {
 			t.Errorf("%s: want a non-zero exit, got %v", c.name, err)
 		}
+	}
+}
+
+// Integration can ask for one capture as both a task proof and a Requirement.
+func TestClaimsShareOnlyTheCommandWithinOneBatch(t *testing.T) {
+	t.Parallel()
+	p := newClaimWorld(t)
+	recipe, _ := p.c.claimsDeclared(t)
+	first, second := claim("green", namedTest), claim("green", namedTest)
+	second.Requirement = "R2"
+	second.Witnesses = []string{"TestAbsent"}
+	req := p.claimRequest(t, p.fixed, "green", []proof.RecipeClaim{first, second}, nil)
+	_, run := p.choose(t, recipe, req, p.c.env, nil)
+	obs, dir := p.observe(t, recipe, run, p.c.env, nil)
+	m := member(obs, acceptedClaim)
+	if m == nil || m.State == v1.ProofRecord_OUTCOME_SUCCEEDED || !strings.Contains(m.Reason, "R1") || !strings.Contains(m.Reason, "R2") || !strings.Contains(m.Reason, "TestAbsent") {
+		t.Fatalf("claim judgments not independent: %+v", m)
+	}
+	reports, commands := claimReports(t, dir, m)
+	if len(reports) != 1 || len(commands) != 1 || !slices.Equal(commands[0].Argv, first.Argv) {
+		t.Fatalf("identical capture produced %d reports and %d commands, want one", len(reports), len(commands))
 	}
 }

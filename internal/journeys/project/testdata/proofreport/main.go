@@ -842,16 +842,18 @@ func (b *batch) test(ctx context.Context, req *request, item expected) error {
 	return nil
 }
 
-// claims runs every accepted claim and adds them as the one member the request expects. Each claim keeps its own
-// outputs and reason line, and the member's state is every claim's state, or mixed. The batch's exit is the first
+// claims evaluates every accepted claim against its command output. A single batch fixes the
+// checkout, environment, overlays and directory. Only byte-identical argv within it share
+// an execution. Each claim retains its own identity, witnesses and reason. The batch exit is the first
 // non-zero exit of a capture, and none when a capture did not exit or was refused.
 func (b *batch) claims(ctx context.Context, req *request) error {
 	item := req.expected[0]
 	m := &member{Name: item.Member, Witness: item.Witness}
 	exit := new(int32)
 	reasons := make([]string, len(req.claims))
+	measured := make(map[string]capture)
 	for i := range req.claims {
-		state, reason, code, err := b.claim(ctx, req, m, i)
+		state, reason, code, err := b.claim(ctx, req, m, i, measured)
 		if err != nil {
 			return err
 		}
@@ -868,9 +870,14 @@ func (b *batch) claims(ctx context.Context, req *request) error {
 	return nil
 }
 
+type capture struct {
+	report string
+	code   *int32
+}
+
 // claim runs accepted claim i's capture in the recipe's package, saving the claim and what the capture did to m, and
 // returns the claim's state, its reason and the capture's exit. A capture that is not a trusted go test does not run.
-func (b *batch) claim(ctx context.Context, req *request, m *member, i int) (int32, string, *int32, error) {
+func (b *batch) claim(ctx context.Context, req *request, m *member, i int, measured map[string]capture) (int32, string, *int32, error) {
 	c := req.claims[i]
 	if err := b.save(m, "claim", "application/json", req.Claims[i]); err != nil {
 		return 0, "", nil, err
@@ -881,12 +888,19 @@ func (b *batch) claim(ctx context.Context, req *request, m *member, i int) (int3
 		detail = fmt.Sprintf("capture %q refused: %s; this reporter runs only go test of the recipe's package", c.Argv,
 			problem)
 	} else {
-		stdout, code, err := b.command(ctx, req, m, c.Argv, "text/plain")
-		if err != nil {
-			return 0, "", nil, err
+		// An argument to exec cannot contain NUL.
+		key := strings.Join(c.Argv, "\x00")
+		result, ok := measured[key]
+		if !ok {
+			stdout, code, err := b.command(ctx, req, m, c.Argv, "text/plain")
+			if err != nil {
+				return 0, "", nil, err
+			}
+			result = capture{report: string(stdout), code: code}
+			measured[key] = result
 		}
-		exit = code
-		state, detail = c.verdict(code, string(stdout))
+		exit = result.code
+		state, detail = c.verdict(exit, result.report)
 	}
 	who := c.Requirement
 	if who == "" {
@@ -901,6 +915,9 @@ func (b *batch) claim(ctx context.Context, req *request, m *member, i int) (int3
 // package: verbose, uncached and selecting tests by pattern, with no flag that hands go test another program or
 // package.
 func untrusted(argv []string) string {
+	if slices.ContainsFunc(argv, func(a string) bool { return strings.IndexByte(a, 0) >= 0 }) {
+		return "invalid argument"
+	}
 	if len(argv) > 0 && argv[0] == "/usr/bin/env" {
 		argv = argv[1:]
 	}
