@@ -187,19 +187,51 @@ func TestBlockedproofVerdictRejectsEachFault(t *testing.T) {
 	}
 }
 
-// The case runs only in the repair pack, never as a smoke case, and keeps every delivery assertion beside its own.
-func TestBlockedproofCaseRunsInTheRepairGroup(t *testing.T) {
+// The case runs in the repair and recovery packs, never as a smoke case, and keeps every delivery assertion beside its
+// own and the stale inspection its replaced attempt makes possible (R7).
+func TestBlockedproofCaseRunsInTheRepairAndRecoveryGroups(t *testing.T) {
 	t.Parallel()
-	got, err := registry.Pack([]journeys.Scenario{blockedproofCase()}, "repair")
-	if err != nil || len(got) != 1 {
-		t.Fatalf("repair pack = %d cases, %v; want 1", len(got), err)
+	want := slices.Concat(newDelivery().scenario().Required, blockedproofRequired(), []string{inspectionStaleCheck})
+	for _, pack := range []string{"repair", "recovery"} {
+		got, err := registry.Pack([]journeys.Scenario{blockedproofCase()}, pack)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("%s pack = %d cases, %v; want 1", pack, len(got), err)
+		}
+		sc := got[0]
+		if sc.Name != blockedName || sc.Smoke || !sc.Sad || !slices.Equal(sc.Groups, []string{"repair", "recovery"}) ||
+			!slices.Equal(sc.Required, want) || sc.Setup == nil || sc.Actor == nil || sc.Verdict == nil ||
+			sc.Cleanup == nil {
+			t.Errorf("case = %s smoke=%v sad=%v %v %v, want %s in repair and recovery with %v", sc.Name, sc.Smoke,
+				sc.Sad, sc.Groups, sc.Required, blockedName, want)
+		}
 	}
-	sc := got[0]
-	want := append(slices.Clone(newDelivery().scenario().Required), blockedproofRequired()...)
-	if sc.Name != blockedName || sc.Smoke || !sc.Sad || !slices.Equal(sc.Groups, []string{"repair"}) ||
-		!slices.Equal(sc.Required, want) || sc.Setup == nil || sc.Actor == nil || sc.Verdict == nil ||
-		sc.Cleanup == nil {
-		t.Errorf("case = %s smoke=%v sad=%v %v %v, want %s in repair with %v", sc.Name, sc.Smoke, sc.Sad, sc.Groups,
-			sc.Required, blockedName, want)
+}
+
+// The replan replaces the blocked attempt, so the case's live inspection must answer the replaced receiver
+// unavailable, with no project data, beside the current comparisons. Without it the case fails only the stale check;
+// a stale receiver given project data or called available fails it beside the current check.
+func TestBlockedproofCaseRequiresAStaleInspection(t *testing.T) {
+	t.Parallel()
+	required := append(inspectionRequired(), inspectionStaleCheck)
+	both := []string{inspectionCurrentCheck, inspectionStaleCheck}
+	for _, c := range []struct {
+		name  string
+		fails []string
+		edits []fleetEdit
+	}{
+		{"a stale receiver beside the current one", nil, inspectionAnswers(inspectionBeside(t, inspectionPast()))},
+		{"superseded task at the same candidate", nil, inspectionAnswers(inspectionBeside(t, inspectionSuperseded()))},
+		{"no stale entry", []string{inspectionStaleCheck}, nil},
+		{"stale receiver served project data", both, inspectionAnswers(inspectionServed(t))},
+		{"stale receiver answered available", both, inspectionAnswers(inspectionAvailable(t))},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			events := slices.Concat(inspectionEdited(t, c.edits...), blockedTrace(t))
+			checks := slices.DeleteFunc(blockedproofCase().Verdict(events), func(k journeys.Check) bool {
+				return !slices.Contains(required, k.Name)
+			})
+			inspectionFails(t, required, checks, c.fails)
+		})
 	}
 }

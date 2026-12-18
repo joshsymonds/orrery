@@ -22,6 +22,10 @@ const (
 	inspectionCurrentCheck  = "inspection-current"
 )
 
+// inspectionStaleCheck is required only where a replaced attempt really exists: each inspection also answers a
+// receiver the delivery moved past, unavailable with no project data, beside the current comparisons.
+const inspectionStaleCheck = "inspection-stale"
+
 // The identities of a traced verifier turn: its process, pinned snapshot, receiver candidate and that candidate's tree,
 // the receiver a later stage moved past, and the two bases a comparison measures from.
 const (
@@ -74,6 +78,36 @@ func inspectionPast() *v1.ProofsGetResponse_Entry {
 		Reason:       "receiver is stale; no current project evidence for this record",
 		RelatedKeys:  []string{"obligation-past"},
 	}
+}
+
+// inspectionSuperseded is the entry of a task a replan superseded at the receiver candidate.
+func inspectionSuperseded() *v1.ProofsGetResponse_Entry {
+	past := inspectionPast()
+	past.Consumer.Scope.Candidate = inspectionCandidate
+	past.Consumer.TaskVersion = 1
+	return past
+}
+
+// inspectionBeside is the current comparisons page with past answered beside them.
+func inspectionBeside(t *testing.T, past *v1.ProofsGetResponse_Entry) []byte {
+	t.Helper()
+	return inspectionPage(t, inspectionSnapshot, past,
+		inspectionComparison(false, inspectionCandidate, inspectionTree),
+		inspectionComparison(true, inspectionCandidate, inspectionTree))
+}
+
+// inspectionServed is a stale receiver given project data beside the current comparisons.
+func inspectionServed(t *testing.T) []byte {
+	t.Helper()
+	return inspectionBeside(t, inspectionComparison(false, inspectionPastCandidate, inspectionStoredBase))
+}
+
+// inspectionAvailable is a stale receiver answered available beside the current comparisons.
+func inspectionAvailable(t *testing.T) []byte {
+	t.Helper()
+	past := inspectionPast()
+	past.Availability = v1.ProofRecord_OUTCOME_SUCCEEDED
+	return inspectionBeside(t, past)
 }
 
 // inspectionPage is proof_get's comparisons answer at snapshot with entries.
@@ -197,19 +231,10 @@ func TestInspectionRequiredNamesEachCheck(t *testing.T) {
 
 func TestInspectionVerdictAcceptsTheWantedTrace(t *testing.T) {
 	t.Parallel()
-	withPast := inspectionPage(t, inspectionSnapshot, inspectionPast(),
-		inspectionComparison(false, inspectionCandidate, inspectionTree),
-		inspectionComparison(true, inspectionCandidate, inspectionTree))
+	withPast := inspectionBeside(t, inspectionPast())
 	for name, edits := range map[string][]fleetEdit{
-		"complete": nil,
-		"superseded task at the same candidate": inspectionAnswers(func() []byte {
-			past := inspectionPast()
-			past.Consumer.Scope.Candidate = inspectionCandidate
-			past.Consumer.TaskVersion = 1
-			return inspectionPage(t, inspectionSnapshot, past,
-				inspectionComparison(false, inspectionCandidate, inspectionTree),
-				inspectionComparison(true, inspectionCandidate, inspectionTree))
-		}()),
+		"complete":                              nil,
+		"superseded task at the same candidate": inspectionAnswers(inspectionBeside(t, inspectionSuperseded())),
 		"device read ends before the dispatch starts": {
 			fleetMove("read-end", "dispatch", false),
 		},
@@ -386,35 +411,19 @@ func TestInspectionVerdictRejectsEachFault(t *testing.T) {
 			return out
 		}())},
 		{"answer is not a proof page", []string{inspectionCurrentCheck}, inspectionAnswers([]byte("tool failed"))},
-		{"stale receiver served project data", []string{inspectionCurrentCheck}, inspectionAnswers(
-			inspectionPage(t, inspectionSnapshot,
-				inspectionComparison(false, inspectionPastCandidate, inspectionStoredBase),
-				inspectionComparison(false, inspectionCandidate, inspectionTree),
-				inspectionComparison(true, inspectionCandidate, inspectionTree)),
-		)},
-		{
-			"current receiver unexpectedly unavailable",
-			[]string{inspectionCurrentCheck},
+		{"stale receiver served project data", []string{inspectionCurrentCheck},
+			inspectionAnswers(inspectionServed(t))},
+		{"current receiver unexpectedly unavailable", []string{inspectionCurrentCheck},
 			inspectionAnswers(func() []byte {
 				past := inspectionPast()
 				past.Consumer.Scope.Candidate = inspectionCandidate
-				return inspectionPage(t, inspectionSnapshot, past,
-					inspectionComparison(false, inspectionCandidate, inspectionTree),
-					inspectionComparison(true, inspectionCandidate, inspectionTree))
-			}()),
-		},
-		{"stale receiver answered available", []string{inspectionCurrentCheck}, inspectionAnswers(func() []byte {
-			past := inspectionPast()
-			past.Availability = v1.ProofRecord_OUTCOME_SUCCEEDED
-			return inspectionPage(t, inspectionSnapshot, past,
-				inspectionComparison(false, inspectionCandidate, inspectionTree),
-				inspectionComparison(true, inspectionCandidate, inspectionTree))
-		}())},
+				return inspectionBeside(t, past)
+			}())},
+		{"stale receiver answered available", []string{inspectionCurrentCheck},
+			inspectionAnswers(inspectionAvailable(t))},
 		// Each answer is valid alone, but concurrent reads of one pinned snapshot must agree.
 		{"inspections disagree", []string{inspectionCurrentCheck}, []fleetEdit{
-			fleetChange("done-2", data(inspectionPage(t, inspectionSnapshot, inspectionPast(),
-				inspectionComparison(false, inspectionCandidate, inspectionTree),
-				inspectionComparison(true, inspectionCandidate, inspectionTree)))),
+			fleetChange("done-2", data(inspectionBeside(t, inspectionPast()))),
 		}},
 	}
 	for _, f := range slices.Concat(held, independent, answers) {
