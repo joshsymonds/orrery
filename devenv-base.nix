@@ -3,6 +3,19 @@
 # The orrery Go dev shell. devenv.nix imports this module.
 
 let
+  # Bubblewrap receives this closure only. Do not expose the developer shell,
+  # the entire Nix store or the caller's PATH to a private journey.
+  journeyTools = pkgs.buildEnv {
+    name = "orrery-journey-tools";
+    paths = with pkgs; [
+      bash coreutils findutils git gnugrep gnused gawk tmux postgresql_18
+      util-linux procps go_1_27
+    ];
+    pathsToLink = [ "/bin" ];
+  };
+  journeyClosure = pkgs.closureInfo {
+    rootPaths = [ journeyTools pkgs.sqlite pkgs.stdenv.cc.cc.lib ];
+  };
   # Connect-Kotlin's generator, pinned to its Maven Central jar. The jar is self-contained, and the wrapper runs it
   # on a pinned headless JDK so the generator never picks up the caller's Java.
   protocGenConnectKotlinJar = pkgs.fetchurl {
@@ -17,7 +30,10 @@ let
 in
 
 {
-  packages = [
+  env.ORRERY_JOURNEY_TOOLS = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux "${journeyTools}";
+  env.ORRERY_JOURNEY_CLOSURE = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux "${journeyClosure}/store-paths";
+
+  packages = pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.bubblewrap ++ [
     pkgs.buf
     pkgs.delve
     pkgs.esbuild
