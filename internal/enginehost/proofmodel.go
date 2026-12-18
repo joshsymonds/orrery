@@ -80,8 +80,6 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 	// A selection batch takes its doubts per row. A batch-level field would
 	// spread one row's doubt to every selection.
 	selection := slices.Contains(names, "choices")
-	// Claim identification also has an assertion field, but it holds free text.
-	review := slices.Contains(names, "execution")
 	if !application && !selection {
 		properties[uncertaintyKey] = uncertainty
 		required = append(required, uncertaintyKey)
@@ -94,12 +92,6 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 		}
 		required = append(required, name)
 		properties[name] = map[string]string{nodeType: typ}
-		if review && (name == "execution" || name == "assertion") {
-			properties[name] = map[string]any{
-				nodeType: schemaString,
-				enumKey:  []string{"SUCCEEDED", "FAILED", "CONTRADICTORY", "MISSING"},
-			}
-		}
 		if application && name == actionField {
 			actions := []string{"MISSING"}
 			// CheckDecision cannot accept success with unresolved input gaps.
@@ -142,6 +134,15 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 		if name == "tests" {
 			properties[name] = uncertainty
 		}
+	}
+	// Only reviews decide the two outcomes together. Claim identification
+	// also has an assertion field, but it holds free text.
+	if slices.Contains(names, "execution") {
+		outcome := map[string]any{
+			nodeType: schemaString,
+			enumKey:  []string{"SUCCEEDED", "FAILED", "CONTRADICTORY", "MISSING"},
+		}
+		properties["execution"], properties["assertion"] = outcome, outcome
 	}
 	data, err := json.Marshal(
 		map[string]any{
