@@ -20,16 +20,15 @@ import (
 // ErrTooNew is retained for callers which classify incompatible stores.
 var ErrTooNew = postgres.ErrSchema
 
-// readConns is how many connections the store's read pool opens at most. Reads run on that pool, so a read waits for
-// one of these connections and never for the writer.
+// readConns limits the general read pool. Session routing and proof scans use dedicated readers.
 const readConns = 4
 
 // Store is an open controller store.
 type Store struct {
-	proofReads                                       proofReadConfig
-	deliveryWake                                     chan struct{}
-	db, read, contextRead, historyRead, recoveryRead *pool
-	proofWriter, promptWriter, receiptWriter         *pool
+	proofReads                                                    proofReadConfig
+	deliveryWake                                                  chan struct{}
+	db, read, routingRead, contextRead, historyRead, recoveryRead *pool
+	proofWriter, promptWriter, receiptWriter                      *pool
 
 	liveMu     sync.Mutex
 	engineLive func() []string
@@ -355,7 +354,8 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 		size int
 	}{
 		{&s.db, false, 1}, {&s.proofWriter, false, 1}, {&s.promptWriter, false, 1}, {&s.receiptWriter, false, 1},
-		{&s.read, true, readConns}, {&s.contextRead, true, 1}, {&s.historyRead, true, 1}, {&s.recoveryRead, true, 1},
+		{&s.read, true, readConns}, {&s.routingRead, true, 1},
+		{&s.contextRead, true, 1}, {&s.historyRead, true, 1}, {&s.recoveryRead, true, 1},
 	} {
 		db, openErr := loc.open(ctx, spec.read, spec.size, cfg.busyTimeout)
 		if openErr != nil {
@@ -373,7 +373,10 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 // Close releases all connections including partially opened pools.
 func (s *Store) Close() error {
 	var err error
-	for _, p := range []*pool{s.contextRead, s.recoveryRead, s.historyRead, s.read, s.proofWriter, s.promptWriter, s.receiptWriter, s.db} {
+	for _, p := range []*pool{
+		s.routingRead, s.contextRead, s.recoveryRead, s.historyRead, s.read,
+		s.proofWriter, s.promptWriter, s.receiptWriter, s.db,
+	} {
 		if p != nil {
 			err = errors.Join(err, p.Close())
 		}

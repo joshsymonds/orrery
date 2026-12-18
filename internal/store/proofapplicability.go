@@ -94,7 +94,7 @@ func (s *Store) withApplication(
 	if err := checkProofAccess(ctx, access, in.Scope, nil); err != nil {
 		return err
 	}
-	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.contextRead.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return fmt.Errorf("application read: %w", err)
 	}

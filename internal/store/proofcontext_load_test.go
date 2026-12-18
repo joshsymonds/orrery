@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -66,15 +67,28 @@ func TestProofContextSessionHost(t *testing.T) {
 	if s.contextRead.Stats().InUse == 0 || s.read.Stats().InUse != 0 || len(done) != 0 {
 		t.Fatalf("context pool %+v, session pool %+v", s.contextRead.Stats(), s.read.Stats())
 	}
-	host, found, err := s.SessionHost(ctx, "ctl-1")
-	if err != nil || !found || host != "ctl" {
-		t.Fatalf("session host %q found %v: %v", host, found, err)
-	}
+	checkBusySessionRouting(t, s)
 	close(policy.release)
 	for range readConns {
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func checkBusySessionRouting(t *testing.T, s *Store) {
+	t.Helper()
+	release := (slowCallFixture{store: s}).holdReadConnections(t)
+	defer release()
+	routeCtx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	host, found, err := s.SessionHost(routeCtx, "ctl-1")
+	if err != nil || !found || host != "ctl" {
+		t.Fatalf("session host %q found %v: %v", host, found, err)
+	}
+	place, found, err := s.SessionPlace(routeCtx, "ctl-1")
+	if err != nil || !found || place.Host != host {
+		t.Fatalf("session place %+v found %v: %v", place, found, err)
 	}
 }
 
@@ -135,5 +149,16 @@ func TestProofContextScopeChecks(t *testing.T) {
 	query.GetContext().Focus = next.Context.Entries[0].Key
 	if !proto.Equal(read().Context.Entries[0], next.Context.Entries[0]) {
 		t.Fatal("focus did not select the same entry on the second page")
+	}
+}
+
+func TestProofApplicationOffGeneralReaders(t *testing.T) {
+	f, in := applicationFixture(t, false)
+	var general, contextCalls int
+	f.store.read.report = func(Call) { general++ }
+	f.store.contextRead.report = func(Call) { contextCalls++ }
+	prepareApplication(t, f, in)
+	if general != 0 || contextCalls != 1 {
+		t.Fatalf("application took %d general and %d context reads", general, contextCalls)
 	}
 }

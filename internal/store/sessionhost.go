@@ -9,10 +9,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// SessionHost returns the host column of the sessions row with id, and true. It reads on the read handle. It returns
+// SessionHost returns the host column of the sessions row with id, and true. It reads on the routing reader. It returns
 // "", false, and no error, when no row has the id.
 func (s *Store) SessionHost(ctx context.Context, id string) (string, bool, error) {
-	row, err := sqlcgen.New(s.read).GetSession(ctx, id)
+	row, err := sqlcgen.New(s.routingRead).GetSession(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -29,9 +29,9 @@ type SessionPlace struct {
 }
 
 // SessionPlace returns the working directory and the host of the sessions row with id, of any kind, and true. It reads
-// on the read handle. It returns the zero SessionPlace, false, and no error, when no row has the id.
+// on the routing reader. It returns the zero SessionPlace, false, and no error, when no row has the id.
 func (s *Store) SessionPlace(ctx context.Context, id string) (SessionPlace, bool, error) {
-	row, err := sqlcgen.New(s.read).GetSession(ctx, id)
+	row, err := sqlcgen.New(s.routingRead).GetSession(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SessionPlace{}, false, nil
 	}
