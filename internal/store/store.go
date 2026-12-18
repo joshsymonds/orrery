@@ -26,10 +26,10 @@ const readConns = 4
 
 // Store is an open controller store.
 type Store struct {
-	proofReads                               proofReadConfig
-	deliveryWake                             chan struct{}
-	db, read, historyRead, recoveryRead      *pool
-	proofWriter, promptWriter, receiptWriter *pool
+	proofReads                                       proofReadConfig
+	deliveryWake                                     chan struct{}
+	db, read, contextRead, historyRead, recoveryRead *pool
+	proofWriter, promptWriter, receiptWriter         *pool
 
 	liveMu     sync.Mutex
 	engineLive func() []string
@@ -355,7 +355,7 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 		size int
 	}{
 		{&s.db, false, 1}, {&s.proofWriter, false, 1}, {&s.promptWriter, false, 1}, {&s.receiptWriter, false, 1},
-		{&s.read, true, readConns}, {&s.historyRead, true, 1}, {&s.recoveryRead, true, 1},
+		{&s.read, true, readConns}, {&s.contextRead, true, 1}, {&s.historyRead, true, 1}, {&s.recoveryRead, true, 1},
 	} {
 		db, openErr := loc.open(ctx, spec.read, spec.size, cfg.busyTimeout)
 		if openErr != nil {
@@ -373,7 +373,7 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 // Close releases all connections including partially opened pools.
 func (s *Store) Close() error {
 	var err error
-	for _, p := range []*pool{s.recoveryRead, s.historyRead, s.read, s.proofWriter, s.promptWriter, s.receiptWriter, s.db} {
+	for _, p := range []*pool{s.contextRead, s.recoveryRead, s.historyRead, s.read, s.proofWriter, s.promptWriter, s.receiptWriter, s.db} {
 		if p != nil {
 			err = errors.Join(err, p.Close())
 		}
