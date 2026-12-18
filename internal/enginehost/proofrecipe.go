@@ -991,12 +991,33 @@ func (inv *RecipeInventory) DiscoverStage(
 		inv.first = &project
 	} else {
 		prev := inv.first
-		if prev.Stage != key || prev.Pin.SHA256 != project.Pin.SHA256 || prev.Pin.Host != project.Pin.Host {
+		if !sameInventory(prev.Stage, key) || prev.Pin.SHA256 != project.Pin.SHA256 ||
+			prev.Pin.Host != project.Pin.Host {
 			return proof.ResolvedInputs{}, proof.ErrStale
 		}
 		project.inventory = prev.inventory
 	}
 	return project.DiscoverStage(ctx, a, key, in)
+}
+
+// Only the Requirement may differ between two fulfillment receivers.
+// The recipe cache still keys on the complete request, including claims.
+func sameInventory(first, next proof.StageKey) bool {
+	if first == next {
+		return true
+	}
+	if first.Stage != "fulfillment" || next.Stage != first.Stage || first.Gate != next.Gate {
+		return false
+	}
+	var a, b proof.ActivationSpec
+	if json.Unmarshal([]byte(first.Activation.Identity()), &a) != nil ||
+		json.Unmarshal([]byte(next.Activation.Identity()), &b) != nil ||
+		a.Requirement == "" || b.Requirement == "" || a.InputDigest == "" {
+		return false
+	}
+	a.Requirement = b.Requirement
+	activation, err := proof.FreezeActivation(a)
+	return err == nil && activation == next.Activation
 }
 
 // Only exact member gaps in a reviewed report may be isolated. A missing,

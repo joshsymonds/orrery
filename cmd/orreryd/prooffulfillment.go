@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
+	"sync"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -20,12 +23,12 @@ const fulfillmentStage = "fulfillment"
 // boot, including the interval between shipment and listener installation.
 type fulfillmentCollector struct {
 	stages *productionStages
-	wake   chan struct{}
-	seen   map[string]bool
+	mu     sync.Mutex
+	wake   chan map[string]bool
 }
 
 func newFulfillmentCollector(p *productionStages) *fulfillmentCollector {
-	return &fulfillmentCollector{stages: p, wake: make(chan struct{}, 1), seen: map[string]bool{}}
+	return &fulfillmentCollector{stages: p, wake: make(chan map[string]bool, 1)}
 }
 
 func (h *sessionHost) subscribeProofFlow(st *store.Store, wake func([]string)) *fulfillmentCollector {
@@ -36,16 +39,29 @@ func (h *sessionHost) subscribeProofFlow(st *store.Store, wake func([]string)) *
 	collector := newFulfillmentCollector(h.proofStages)
 	h.subscribeFlowWake(st, func(ids []string) {
 		wake(ids)
-		collector.signal()
+		collector.signal(ids...)
 	})
 	return collector
 }
 
-func (c *fulfillmentCollector) signal() {
+// A full recovery pass (nil) subsumes targeted wakes. Serialize publishers
+// so a second shipment cannot displace the first before the collector runs.
+func (c *fulfillmentCollector) signal(ids ...string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	pending := make(map[string]bool)
 	select {
-	case c.wake <- struct{}{}:
+	case pending = <-c.wake:
 	default:
 	}
+	if len(ids) == 0 {
+		pending = nil
+	} else if pending != nil {
+		for _, id := range ids {
+			pending[id] = true
+		}
+	}
+	c.wake <- pending
 }
 
 func (c *fulfillmentCollector) run(ctx context.Context, logger *slog.Logger) {
@@ -54,16 +70,16 @@ func (c *fulfillmentCollector) run(ctx context.Context, logger *slog.Logger) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-c.wake:
-			if err := c.collect(ctx); err != nil && ctx.Err() == nil {
+		case changes := <-c.wake:
+			if err := c.collect(ctx, slices.Collect(maps.Keys(changes))...); err != nil && ctx.Err() == nil {
 				logger.ErrorContext(ctx, "collect fulfillment", "error", err)
 			}
 		}
 	}
 }
 
-func (c *fulfillmentCollector) collect(ctx context.Context) error {
-	ids, err := c.stages.st.PendingFulfillments(ctx)
+func (c *fulfillmentCollector) collect(ctx context.Context, changes ...string) error {
+	ids, err := c.stages.st.PendingFulfillments(ctx, changes...)
 	if err != nil {
 		return fmt.Errorf("list fulfillment: %w", err)
 	}
@@ -77,159 +93,246 @@ func (c *fulfillmentCollector) collect(ctx context.Context) error {
 		if delivery.State != store.PhaseVerifying {
 			continue
 		}
-		var missing []error
-		for _, member := range delivery.Plan.Changes {
-			if driveErr := c.member(ctx, delivery, member); driveErr != nil {
-				missing = append(missing, fmt.Errorf("%s: %w", member.Id, driveErr))
-			}
-		}
-		if gap := errors.Join(missing...); gap != nil {
+		if gap := c.delivery(ctx, delivery); gap != nil {
 			gaps = append(gaps, gap, c.stages.st.FulfillmentGap(ctx, delivery, gap.Error(), c.stages.host.fleetNow()))
 		}
 	}
 	return errors.Join(gaps...)
 }
 
-func (c *fulfillmentCollector) member(
-	ctx context.Context,
-	delivery *v1.DeliveryRecord,
-	member *v1.DeliveryChange,
-) error {
-	service := c.stages
-	epic, err := service.st.Epic(ctx, member.Id)
+type fulfillmentReceiver struct {
+	epic    *store.ChangeRow
+	binding proof.StageBinding
+	spec    proof.ActivationSpec
+	auth    proof.RunAuthority
+	claim   string
+	rows    []proof.StageProgress
+}
+
+func (r *fulfillmentReceiver) gap(err error) error {
+	return fmt.Errorf("%s claim %s: %w", r.spec.Change, r.spec.Requirement, err)
+}
+
+// Register the entire combination before a review advances the evidence
+// snapshot. Keep the agreement and released inputs local to this pass.
+func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecord) error {
+	actor, err := c.stages.st.DesignConversation(ctx, d.Design)
 	if err != nil {
-		return fmt.Errorf("delivery member: %w", err)
+		return fmt.Errorf("fulfillment actor: %w", err)
+	}
+	inputs, err := c.stages.st.FulfillmentInputs(ctx, d, actor)
+	if err != nil {
+		return fmt.Errorf("delivery inputs: %w", err)
+	}
+	var receivers []*fulfillmentReceiver
+	var gaps []error
+	for _, member := range d.Plan.Changes {
+		group, setupErr := c.member(ctx, d, member.Id, actor, inputs)
+		if setupErr != nil {
+			gaps = append(gaps, fmt.Errorf("%s: %w", member.Id, setupErr))
+		}
+		receivers = append(receivers, group...)
+	}
+	checks := make(fulfillmentInventories)
+	var pending []*fulfillmentReceiver
+	for _, r := range receivers {
+		due, checkErr := c.recheck(ctx, r, checks)
+		if checkErr != nil {
+			gaps = append(gaps, r.gap(checkErr))
+		} else if due {
+			pending = append(pending, r)
+		}
+	}
+	gaps = append(gaps, c.stages.collectClaims(ctx, pending))
+	return errors.Join(gaps...)
+}
+
+func (c *fulfillmentCollector) member(
+	ctx context.Context, d *v1.DeliveryRecord, id, actor string, inputs store.FulfillmentInputs,
+) ([]*fulfillmentReceiver, error) {
+	p := c.stages
+	epic, err := p.st.Epic(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("delivery member: %w", err)
 	}
 	if epic.ProofStages == nil {
-		return nil
+		return nil, nil
 	}
 	policy, err := epic.ProofStages.Policy(epic.ProofPin)
 	if err != nil {
-		return fmt.Errorf("delivery policy: %w", err)
+		return nil, fmt.Errorf("delivery policy: %w", err)
 	}
+	base, auth, err := p.deliveryAgreement(epic, d, actor)
+	if err != nil {
+		return nil, err
+	}
+	var claims []*v1.DeliveryRequirement
+	for _, req := range d.Requirements {
+		if req.Owner == id || slices.Contains(req.Contributors, id) {
+			claims = append(claims, req)
+		}
+	}
+	if len(claims) == 0 {
+		claims = append(claims, &v1.DeliveryRequirement{})
+	}
+	var receivers []*fulfillmentReceiver
 	var gaps []error
-	for _, binding := range policy.Bindings {
-		if binding.Stage != fulfillmentStage {
+	for _, b := range policy.Bindings {
+		if b.Stage != fulfillmentStage {
 			continue
 		}
-		var claims []string
-		for _, r := range delivery.Requirements {
-			if r.Owner == epic.ID || slices.Contains(r.Contributors, epic.ID) {
-				claims = append(claims, r.Id)
+		for _, req := range claims {
+			base.Requirement = req.Id
+			spec, inputErr := inputs.Receiver(base)
+			if inputErr != nil {
+				return nil, fmt.Errorf("freeze delivery: %w", inputErr)
 			}
-		}
-		if len(claims) == 0 {
-			claims = []string{""}
-		}
-		for _, id := range claims {
-			if runErr := c.receiver(ctx, epic, binding, id); runErr != nil {
-				gaps = append(gaps, fmt.Errorf("claim %s: %w", id, runErr))
+			key, registerErr := p.st.PrepareStage(ctx, auth, spec, b)
+			if registerErr != nil {
+				gaps = append(gaps, fmt.Errorf("register claim %s: %w", req.Id, registerErr))
+				continue
 			}
+			receiver := auth
+			receiver.Access.Stage = key
+			receivers = append(receivers, &fulfillmentReceiver{
+				epic: &epic, binding: b, spec: spec, auth: receiver, claim: req.Claim,
+			})
 		}
+	}
+	return receivers, errors.Join(gaps...)
+}
+
+func (r *fulfillmentReceiver) missing() []string {
+	due := dueObligations(*r.epic, r.binding)
+	for _, row := range r.rows {
+		if row.Key == r.auth.Access.Stage && row.Resolved() {
+			due = slices.DeleteFunc(due, func(id string) bool { return id == row.Obligation })
+		}
+	}
+	return due
+}
+
+func (r *fulfillmentReceiver) inspect(ctx context.Context, p *productionStages) error {
+	rows, err := p.InspectDelivery(ctx, r.auth, r.auth.Access.Stage.Activation)
+	if err != nil {
+		return fmt.Errorf("inspect fulfillment: %w", err)
+	}
+	r.rows = rows
+	return nil
+}
+
+type fulfillmentGroup struct{ change, gate, snapshot string }
+type fulfillmentInventories map[fulfillmentGroup]enginehost.DiscoveryPass
+
+func (m fulfillmentInventories) inventory(p *productionStages, r *fulfillmentReceiver) enginehost.DiscoveryPass {
+	k := fulfillmentGroup{r.spec.Change, r.binding.Gate, r.spec.Snapshot}
+	if _, ok := m[k]; !ok {
+		m[k] = p.driver.NewInventory()
+	}
+	return m[k]
+}
+
+// A wake can follow an interrupted review or changed external inputs without
+// changing a released revision. Only live, reviewed rows settle a receiver.
+func (c *fulfillmentCollector) recheck(
+	ctx context.Context, r *fulfillmentReceiver, checks fulfillmentInventories,
+) (bool, error) {
+	p := c.stages
+	if err := r.inspect(ctx, p); err != nil {
+		return false, err
+	}
+	for _, row := range r.rows {
+		if row.Key != r.auth.Access.Stage || !row.Resolved() {
+			continue
+		}
+		err := p.checkReceiver(ctx, r.auth, row, checks.inventory(p, r))
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, proof.ErrStale) {
+			return false, fmt.Errorf("%s: %w", row.Obligation, err)
+		}
+		if retireErr := p.InvalidateStage(ctx, r.auth, row.Key.Activation, err.Error()); retireErr != nil {
+			return false, errors.Join(err, retireErr)
+		}
+		c.signal(r.spec.Change)
+		return false, nil
+	}
+	return len(r.missing()) > 0, nil
+}
+
+// Resume before discovery. A previous attempt may finish its missing review
+// without any new inventory, verifier selection or executor launch.
+func (r *fulfillmentReceiver) resume(ctx context.Context, p *productionStages) error {
+	auth := r.auth
+	held, err := p.st.StageRunAuthoritiesFor(ctx, auth.Access.Stage, auth.Isolation)
+	if err != nil {
+		return fmt.Errorf("list fulfillment reservations: %w", err)
+	}
+	if len(held) == 0 {
+		return nil
+	}
+	if err := resumeReservations(ctx, auth, held, p.host.proofRuns.Resume); err != nil {
+		return fmt.Errorf("recover fulfillment: %w", err)
+	}
+	return r.inspect(ctx, p)
+}
+
+// Finish discovery before waiting for a verifier or an executor. Each pass
+// has its own cache, including a fresh pass after any recovery work.
+func (p *productionStages) collectClaims(ctx context.Context, pending []*fulfillmentReceiver) error {
+	var due []*fulfillmentReceiver
+	var gaps []error
+	for _, r := range pending {
+		if err := r.resume(ctx, p); err != nil {
+			gaps = append(gaps, r.gap(err))
+		} else if len(r.missing()) != 0 {
+			due = append(due, r)
+		}
+	}
+	inventories := make(fulfillmentInventories)
+	var runs []func() error
+	for _, r := range due {
+		run, err := p.driver.PrepareBinding(
+			ctx, r.auth, r.spec, r.binding, *r.epic.ProofPin, r.claim, nil, r.rows, inventories.inventory(p, r),
+		)
+		if err != nil {
+			gaps = append(gaps, r.gap(err))
+			continue
+		}
+		runs = append(runs, func() error { return r.finish(ctx, p, run) })
+	}
+	for _, run := range runs {
+		gaps = append(gaps, run())
 	}
 	return errors.Join(gaps...)
 }
 
-func (c *fulfillmentCollector) receiver(
-	ctx context.Context,
-	epic store.ChangeRow,
-	binding proof.StageBinding,
-	id string,
-) error {
-	service := c.stages
-	spec, auth, err := service.agreement(ctx, epic)
-	if err != nil {
-		return err
+func (r *fulfillmentReceiver) finish(ctx context.Context, p *productionStages, run func() error) error {
+	if err := run(); err != nil {
+		return r.gap(err)
 	}
-	delivery, err := service.st.Delivery(ctx, &v1.DeliveryGetRequest{Change: epic.ID})
-	if err != nil {
-		return fmt.Errorf("delivery inputs: %w", err)
+	if err := r.inspect(ctx, p); err != nil {
+		return r.gap(err)
 	}
-	spec.Requirement = id
-	spec, err = service.st.FulfillmentSpec(ctx, delivery, spec)
-	if err != nil {
-		return fmt.Errorf("freeze delivery: %w", err)
-	}
-	activation, err := proof.FreezeActivation(spec)
-	if err != nil {
-		return fmt.Errorf("delivery activation: %w", err)
-	}
-	key := proof.StageKey{Activation: activation, Stage: binding.Stage, Gate: binding.Gate}
-	if c.seen[key.Key()] {
-		return nil
-	}
-	registered, err := service.st.PrepareStage(ctx, auth, spec, binding)
-	if err != nil {
-		return fmt.Errorf("register delivery: %w", err)
-	}
-	c.seen[key.Key()] = true
-	auth.Access.Stage = registered
-	if checkErr := service.recheckFulfillment(ctx, auth); checkErr != nil {
-		if !errors.Is(checkErr, proof.ErrStale) {
-			return checkErr
-		}
-		// The prior receiver no longer describes the measured inputs. Keep
-		// its observations and take a new evidence fence on the next pass.
-		if retireErr := service.InvalidateStage(ctx, auth, registered.Activation, checkErr.Error()); retireErr != nil {
-			return errors.Join(checkErr, retireErr)
-		}
-		c.signal()
-		return nil
-	}
-	if driveErr := service.drive(ctx, auth, registered, spec, binding, nil); driveErr != nil {
-		return driveErr
-	}
-	return service.checkFulfillment(ctx, auth, epic, binding)
-}
-
-// Recovery can find a completed review without a progress pointer. Check the
-// receiving inputs again before treating that review or exclusion as current.
-func (p *productionStages) checkFulfillment(
-	ctx context.Context,
-	auth proof.RunAuthority,
-	epic store.ChangeRow,
-	binding proof.StageBinding,
-) error {
-	key := auth.Access.Stage
-	rows, err := p.InspectDelivery(ctx, auth, key.Activation)
-	if err != nil {
-		return fmt.Errorf("inspect fulfillment: %w", err)
-	}
-	due := dueObligations(epic, binding)
-	for _, row := range rows {
-		if row.Key != key || !row.Resolved() {
-			continue
-		}
-		due = slices.DeleteFunc(due, func(id string) bool { return id == row.Obligation })
-	}
-	if len(due) > 0 {
-		return fmt.Errorf("missing reviewed evidence for %v", due)
+	if due := r.missing(); len(due) > 0 {
+		return r.gap(fmt.Errorf("missing reviewed evidence for %v", due))
 	}
 	return nil
 }
 
-func (p *productionStages) recheckFulfillment(ctx context.Context, auth proof.RunAuthority) error {
-	key := auth.Access.Stage
-	rows, err := p.InspectDelivery(ctx, auth, key.Activation)
-	if err != nil {
-		return fmt.Errorf("recover fulfillment: %w", err)
-	}
-	for _, row := range rows {
-		if row.Key != key || !row.Resolved() {
-			continue
-		}
-		if checkErr := p.checkReceiver(ctx, auth, row); checkErr != nil {
-			return fmt.Errorf("%s: %w", row.Obligation, checkErr)
-		}
-	}
-	return nil
-}
-
-func (p *productionStages) checkReceiver(ctx context.Context, auth proof.RunAuthority, row proof.StageProgress) error {
+func (p *productionStages) checkReceiver(
+	ctx context.Context, auth proof.RunAuthority, row proof.StageProgress, discovery enginehost.DiscoveryPass,
+) error {
 	services := p.host.proofRuns.Services
+	// Bind the pass to a copy. Live execution and review keep their own resolver.
+	if app, ok := services.Application.(enginehost.ProofApplicability); ok {
+		app.Resolver = discovery
+		services.Application = app
+	}
 	if ex := row.Exclusion; ex != nil {
 		req := proof.InputRequest{Receiver: ex.Request.GetRequest().Receiver, Requested: ex.Manifest.GetManifest()}
-		resolved, err := services.Resolver.Resolve(ctx, auth, req)
+		resolved, err := discovery.Resolve(ctx, auth, req)
 		if err != nil {
 			return fmt.Errorf("recheck exclusion: %w", err)
 		}

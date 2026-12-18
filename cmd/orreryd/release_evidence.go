@@ -21,10 +21,7 @@ func (p *productionStages) ReleaseEvidence(
 	if err != nil {
 		return nil, fmt.Errorf("read earlier release proof: %w", err)
 	}
-	var discovery proof.StageDiscovery = p.driver.StageService
-	if p.driver.Inventory != nil {
-		discovery = p.driver.Inventory()
-	}
+	discovery := p.driver.NewInventory()
 	for _, source := range sources {
 		row, in := source.Progress, source.Inputs
 		if !slices.Contains(due, row.Obligation) || len(proof.InputGaps(in.Requested)) != 0 {

@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -540,5 +541,56 @@ func TestIsolatedMemberEvidence(t *testing.T) {
 	report.Coverage.Gaps = append(report.Coverage.Gaps, "missing: shared")
 	if isolatedMembers(report, obs) {
 		t.Error("accepted unassigned gap")
+	}
+}
+
+func TestFulfillmentRecipeDiscovery(t *testing.T) {
+	project, req := reducedProject(t)
+	scope := req.Receiver.Scope
+	auth := proof.RunAuthority{
+		Isolation: scope.Repository,
+		Access: proof.Access{
+			Principal:  proof.Principal{Kind: "session", ID: "reader"},
+			Authorizer: &physicalFixture{},
+		},
+	}
+	spec := proof.ActivationSpec{
+		Node: "delivery", Actor: "reader", Authority: project.Pin.Authority, Change: scope.Change,
+		AgreementBase: scope.Base, Repository: scope.Repository, Host: project.Pin.Host,
+		Candidate: scope.Candidate, DeclarationDigest: project.Pin.SHA256, InputDigest: "delivery",
+	}
+	inv := RecipeInventory{Prepare: func(
+		_ context.Context, _ proof.RunAuthority, key proof.StageKey, _ proof.InputRequest,
+	) (ProjectRecipes, error) {
+		project.Stage = key
+		return project, nil
+	}}
+	discover := func(id string) error {
+		spec.Requirement = id
+		a, err := proof.FreezeActivation(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Receiver.ConsumerId, req.Receiver.Requirement = id, id
+		key := proof.StageKey{Stage: "fulfillment", Activation: a}
+		auth.Access.Stage = key
+		got, err := inv.DiscoverStage(t.Context(), auth, key, req)
+		if err == nil && !proto.Equal(got.Receiver, req.Receiver) {
+			t.Fatal("replaced receiver")
+		}
+		return err
+	}
+	for _, id := range []string{"R1", "R2"} {
+		if err := discover(id); err != nil {
+			t.Fatal(id, err)
+		}
+	}
+	spec.InputDigest = "different delivery"
+	if err := discover("R3"); !errors.Is(err, proof.ErrStale) {
+		t.Fatal("accepted a changed combination", err)
+	}
+	data, err := os.ReadFile(os.Getenv("RECIPE_LOG"))
+	if err != nil || strings.Count(string(data), "called") != 1 {
+		t.Fatalf("want one discovery, got %q: %v", data, err)
 	}
 }

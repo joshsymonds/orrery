@@ -41,6 +41,7 @@ delivery-rehearsal:
     rehearse "TestDeliveryBeginRequiresReviewedPlanAndRejectsPartialRows TestDeliveryQuestionRoutesToOwnerThenDirector \
     TestWriterAndProofsSurviveRecoveredTurn TestProductionEarlyWriterGate TestCleanReviewPlansNothingConcludesWithoutTurn \
     TestFleetWardenStepStartsOnWakeOneAtATime TestProofWorkCounts TestIndependentMemberVerdicts TestProductionFulfillmentProof TestProductionRetainedFulfillment \
+    TestProductionFulfillmentInventory TestFulfillmentRecipeDiscovery \
     TestMemberWardenBurst TestMemberCommandDemandBatch TestInspectDeliveryBatch \
     TestProofRecoveryApplicability TestStepLoopReturnCheckEndsDoneWithoutHaikuJudge \
     TestJudgeLoopMetEndsDoneWithVerdictStored TestJudgeLoopUnmetThenMetSendsOneContinueAndEndsDone \

@@ -1520,24 +1520,86 @@ func (s *Store) FulfillmentSpec(
 	delivery *v1.DeliveryRecord,
 	spec proof.ActivationSpec,
 ) (proof.ActivationSpec, error) {
-	spec.Node, spec.Generation, spec.Snapshot = deliveryKey, delivery.Plan.Revision, delivery.Snapshot
-	if err := measureDeliveryInputs(ctx, sqlcgen.New(s.read), delivery, &spec); err != nil {
+	inputs, err := s.FulfillmentInputs(ctx, delivery, spec.Actor)
+	if err != nil {
 		return spec, err
 	}
-	var snapshot string
-	err := s.read.QueryRowContext(ctx, `SELECT (convert_from(identity_json,'UTF8')::json #>> '{snapshot}')
- FROM proof_activations WHERE change_id=$1 AND retired_reason IS NULL
- AND (convert_from(identity_json,'UTF8')::json #>> '{node}')='delivery'
- AND (convert_from(identity_json,'UTF8')::json #>> '{actor}')=$2
- AND (convert_from(identity_json,'UTF8')::json #>> '{inputDigest}')=$3
- AND COALESCE((convert_from(identity_json,'UTF8')::json #>> '{requirement}'),'')=$4`,
-		spec.Change, spec.Actor, spec.InputDigest, spec.Requirement).Scan(&snapshot)
-	if err == nil {
-		spec.Snapshot = snapshot
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return spec, fmt.Errorf("read delivery activation: %w", err)
+	return inputs.Receiver(spec)
+}
+
+// FulfillmentInputs holds one released combination and its original evidence
+// fences. It is only a preparation hint. PrepareStage and every proof write
+// remeasure the combination under live authority.
+type FulfillmentInputs struct {
+	actor, digest, snapshot string
+	generation              int64
+	members                 []proof.DeliveryMember
+	fences                  map[fulfillmentClaim]string
+}
+
+type fulfillmentClaim struct{ change, requirement string }
+
+// FulfillmentInputs measures the released vector once for all its receivers.
+func (s *Store) FulfillmentInputs(
+	ctx context.Context, delivery *v1.DeliveryRecord, actor string,
+) (inputs FulfillmentInputs, err error) {
+	var spec proof.ActivationSpec
+	if measureErr := measureDeliveryInputs(ctx, sqlcgen.New(s.read), delivery, &spec); measureErr != nil {
+		return inputs, measureErr
 	}
-	return spec, nil
+	inputs = FulfillmentInputs{
+		actor: actor, digest: spec.InputDigest, snapshot: delivery.Snapshot,
+		generation: delivery.Plan.Revision, members: spec.Delivery, fences: make(map[fulfillmentClaim]string),
+	}
+	changes := make([]string, len(spec.Delivery))
+	for i, member := range spec.Delivery {
+		changes[i] = member.Change
+	}
+	rows, err := s.read.QueryContext(ctx, `SELECT change_id,
+ COALESCE(convert_from(identity_json,'UTF8')::json->>'requirement',''), convert_from(identity_json,'UTF8')::json->>'snapshot'
+ FROM proof_activations WHERE change_id = ANY($1::text[]) AND retired_reason IS NULL
+ AND convert_from(identity_json,'UTF8')::json->>'node'='delivery'
+ AND convert_from(identity_json,'UTF8')::json->>'actor'=$2
+ AND convert_from(identity_json,'UTF8')::json->>'inputDigest'=$3`, changes, actor, spec.InputDigest)
+	if err != nil {
+		return inputs, fmt.Errorf("read delivery activations: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var claim fulfillmentClaim
+		var snapshot string
+		if err = rows.Scan(&claim.change, &claim.requirement, &snapshot); err != nil {
+			return inputs, fmt.Errorf("read delivery activation: %w", err)
+		}
+		if _, found := inputs.fences[claim]; found {
+			return inputs, proof.ErrIntegrity
+		}
+		inputs.fences[claim] = snapshot
+	}
+	if err = rows.Err(); err != nil {
+		return inputs, fmt.Errorf("delivery activations: %w", err)
+	}
+	return inputs, nil
+}
+
+// Receiver keeps the exact original snapshot for a previously registered claim.
+func (in FulfillmentInputs) Receiver(spec proof.ActivationSpec) (proof.ActivationSpec, error) {
+	if spec.Actor != in.actor {
+		return spec, proof.ErrForbidden
+	}
+	for _, member := range in.members {
+		if member.Change != spec.Change {
+			continue
+		}
+		spec.Node, spec.Generation, spec.Snapshot = deliveryKey, in.generation, in.snapshot
+		spec.Delivery, spec.InputDigest = slices.Clone(in.members), in.digest
+		spec.Candidate, spec.ResolutionDigest = member.Candidate, member.Resolution
+		if snapshot, ok := in.fences[fulfillmentClaim{spec.Change, spec.Requirement}]; ok {
+			spec.Snapshot = snapshot
+		}
+		return spec, nil
+	}
+	return spec, proof.ErrStale
 }
 
 func measureDeliveryInputs(

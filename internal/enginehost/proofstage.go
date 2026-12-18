@@ -1135,9 +1135,52 @@ func (d ProofStageDriver) RunBinding(
 	due []string,
 	rows []proof.StageProgress,
 ) error {
+	run, err := d.PrepareBinding(ctx, auth, spec, binding, pin, claim, due, rows, nil)
+	if err != nil {
+		return err
+	}
+	return run()
+}
+
+// DiscoveryPass can also remeasure a stored manifest for its authenticated stage.
+type DiscoveryPass struct{ proof.StageDiscovery }
+
+// Resolve keeps the current receiver on every shared discovery.
+func (pass DiscoveryPass) Resolve(
+	ctx context.Context, auth proof.RunAuthority, in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
+	resolved, err := pass.DiscoverStage(ctx, auth, auth.Access.Stage, in)
+	if err != nil {
+		return resolved, fmt.Errorf("stage discovery: %w", err)
+	}
+	return resolved, nil
+}
+
+// NewInventory starts a serial discovery pass. Drop it before waiting for
+// execution or judgment so a later pass measures mutable inputs again.
+func (d ProofStageDriver) NewInventory() DiscoveryPass {
+	if d.Inventory != nil {
+		return DiscoveryPass{d.Inventory()}
+	}
+	return DiscoveryPass{d.StageService}
+}
+
+// PrepareBinding records each receiver separately. Fulfillment can discover
+// matching recipes for all claims before starting the first verifier.
+func (d ProofStageDriver) PrepareBinding(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	spec proof.ActivationSpec,
+	binding proof.StageBinding,
+	pin proof.Pin,
+	claim string,
+	due []string,
+	rows []proof.StageProgress,
+	discovery proof.StageDiscovery,
+) (func() error, error) {
 	key := auth.Access.Stage
 	if !matchesBinding(key, spec, binding, pin) {
-		return proof.ErrStale
+		return nil, proof.ErrStale
 	}
 	revision := func(r proof.AgreementRevision) *v1.ProofRecord_Agreement {
 		return &v1.ProofRecord_Agreement{Contract: r.Contract, Version: r.Version, Plan: r.Plan}
@@ -1157,18 +1200,17 @@ func (d ProofStageDriver) RunBinding(
 	driver := runDriver{host: d.Runs, auth: auth}
 	declaration, err := stageDeclaration(pin)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	attached, err := d.attachedObligations(ctx, auth)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	inventory := StageInventory{Binding: binding}
 	inventory.Floor.Released = releasedBinding(binding, spec)
 	var pending []error
-	var discovery proof.StageDiscovery = d.StageService
-	if d.Inventory != nil {
-		discovery = d.Inventory()
+	if discovery == nil {
+		discovery = d.NewInventory()
 	}
 	started := time.Now()
 	for _, ob := range pin.Effective.Obligations {
@@ -1204,11 +1246,13 @@ func (d ProofStageDriver) RunBinding(
 		inventory.Members = append(inventory.Members, m)
 	}
 	d.Runs.LogProofTime(spec.Change, "inventory", key.Key(), started)
-	if len(inventory.Members) > 0 {
-		err = d.driveInventory(ctx, auth, key, spec, inventory, rows)
-		return inventoryResult(pending, err)
-	}
-	return errors.Join(pending...)
+	return func() error {
+		if len(inventory.Members) > 0 {
+			runErr := d.driveInventory(ctx, auth, key, spec, inventory, rows)
+			return inventoryResult(pending, runErr)
+		}
+		return errors.Join(pending...)
+	}, nil
 }
 
 // Waiting for a peer must never hide an independent inventory failure.

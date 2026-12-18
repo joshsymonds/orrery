@@ -59,7 +59,7 @@ type deliveryCase struct {
 	stages    *productionStages
 }
 
-func newDeliveryCase(t *testing.T, retained bool) *deliveryCase {
+func newDeliveryCase(t *testing.T, retained, twoClaims bool) *deliveryCase {
 	t.Helper()
 	st, getenv := openLimitStore(t)
 	host := &sessionHost{intervals: heldClock{at: routingNow()}}
@@ -92,7 +92,7 @@ func newDeliveryCase(t *testing.T, retained bool) *deliveryCase {
 	if retained {
 		ownerStages = nil
 	}
-	owner := activationWithPeerPolicy(t, p, pin, ownerStages, stages, nil, peer)
+	owner := activationWithPeerPolicy(t, p, pin, ownerStages, stages, nil, twoClaims, peer)
 	f := &activationPlacement{productionStages: p, finish: true, failAssertion: !retained}
 	restart := func() {
 		runs := enginehost.NewProofCoordinator(st, host.captures, p.check, f, f)
@@ -156,9 +156,15 @@ func newDeliveryCase(t *testing.T, retained bool) *deliveryCase {
 }
 
 func TestProductionFulfillmentProof(t *testing.T) {
+	t.Run("same daemon", func(t *testing.T) { exerciseFulfillment(t, false) })
+	t.Run("restarted", func(t *testing.T) { exerciseFulfillment(t, true) })
+}
+
+func exerciseFulfillment(t *testing.T, reboot bool) {
+	t.Helper()
 	ctx := t.Context()
 	var err error
-	fixture := newDeliveryCase(t, false)
+	fixture := newDeliveryCase(t, false, false)
 	st, owner, peer := fixture.st, fixture.owner, fixture.peer
 	f, collector, p := fixture.placement, fixture.collector, fixture.stages
 	restart, ship, inputs := fixture.restart, fixture.ship, fixture.inputs
@@ -222,10 +228,12 @@ func TestProductionFulfillmentProof(t *testing.T) {
 		t.Fatalf("awaiting reviews: %v", unreviewed.Requirements)
 	}
 	f.interruptReview = false
-	restart()
-	collector = newFulfillmentCollector(p)
+	if reboot {
+		restart()
+		collector = newFulfillmentCollector(p)
+	}
 	collect(2)
-	t.Log("restart resumed pending owner and contributor reviews without crediting physical exits")
+	t.Log("resumed pending owner and contributor reviews without crediting physical exits")
 	failedRuns := verify("broken", "fails")
 	collect(2)
 	restart()
@@ -241,8 +249,10 @@ func TestProductionFulfillmentProof(t *testing.T) {
 	verify("corrected", "holds")
 	// A changed measured source must invalidate even the same released vector.
 	f.sources[1].Provenance = "fresh checkout"
-	restart()
-	collector = newFulfillmentCollector(p)
+	if reboot {
+		restart()
+		collector = newFulfillmentCollector(p)
+	}
 	collect(4)
 	select {
 	case <-collector.wake:
@@ -252,13 +262,13 @@ func TestProductionFulfillmentProof(t *testing.T) {
 	}
 	freshRuns := verify("corrected", "holds")
 	judgeInteraction(t, st, owner.ID, freshRuns, "holds", "fulfilled")
-	t.Log("restart rejected changed measured inputs and executed fresh observations")
+	t.Log("rejected changed measured inputs and executed fresh observations")
 }
 
 func TestProductionRetainedFulfillment(t *testing.T) {
 	ctx := t.Context()
 	var err error
-	fixture := newDeliveryCase(t, true)
+	fixture := newDeliveryCase(t, true, false)
 	st, owner, peer := fixture.st, fixture.owner, fixture.peer
 	f, collector, p := fixture.placement, fixture.collector, fixture.stages
 	restart, ship, inputs := fixture.restart, fixture.ship, fixture.inputs
@@ -362,4 +372,79 @@ func judgeInteraction(t *testing.T, st *store.Store, change string, runs []strin
 		t.Fatalf("judge %s: %s %v", verdict, result.GetState(), err)
 	}
 	t.Logf("Director cited both receivers, delivery %s", state)
+}
+
+func TestProductionFulfillmentInventory(t *testing.T) {
+	ctx := t.Context()
+	fixture := newDeliveryCase(t, false, true)
+	f := fixture.placement
+	f.failAssertion, f.failRequirement = false, "R2"
+	f.sources = fixture.inputs("producer")
+	fixture.ship(fixture.owner.ID, 1, "consumer")
+	fixture.ship(fixture.peer, 1, "producer")
+	ids, err := fixture.st.PendingFulfillments(ctx, "other-change")
+	if err != nil || len(ids) != 0 {
+		t.Fatalf("unrelated wake found %v: %v", ids, err)
+	}
+	fixture.collector.signal(fixture.owner.ID)
+	fixture.collector.signal(fixture.peer)
+	changes := <-fixture.collector.wake
+	if !changes[fixture.owner.ID] || !changes[fixture.peer] {
+		t.Fatal("lost shipment", changes)
+	}
+	var inventories int
+	fixture.stages.driver.Inventory = func() proof.StageDiscovery {
+		inventories++
+		return f
+	}
+	for _, pass := range []string{"initial", "settled"} {
+		inventories = 0
+		if err := fixture.collector.collect(ctx, fixture.peer); err != nil {
+			t.Fatal(err)
+		}
+		fixture.verifyClaims(t, pass)
+		t.Logf("%s: %d inventories, %d launches, %d selections", pass, inventories, f.launches, f.decisions)
+		if inventories != 2 || f.launches != 4 || f.decisions != 4 {
+			t.Errorf("%s: want one inventory per Change, separate judgments, no settled redrive", pass)
+		}
+	}
+
+	// Only the contributor's second claim measures a different external input.
+	f.changedChange = fixture.peer
+	if err := fixture.collector.collect(ctx, fixture.peer); err != nil || f.launches != 4 {
+		t.Fatalf("retire stale receiver: %v, launches %d", err, f.launches)
+	}
+	select {
+	case <-fixture.collector.wake:
+	default:
+		t.Fatal("no wake for changed measurement")
+	}
+	if err := fixture.collector.collect(ctx, fixture.peer); err != nil || f.launches != 5 || f.decisions != 5 {
+		t.Fatalf("want one replacement: %v, launches %d, selections %d", err, f.launches, f.decisions)
+	}
+	fixture.verifyClaims(t, "replaced")
+}
+
+func (fixture *deliveryCase) verifyClaims(t *testing.T, pass string) {
+	t.Helper()
+	ctx := t.Context()
+	d, err := fixture.st.Delivery(ctx, &v1.DeliveryGetRequest{Change: fixture.owner.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Requirements) != 2 {
+		t.Fatal("missing requirements")
+	}
+	for _, claim := range d.Requirements {
+		want := map[string]string{"R1": "holds", "R2": "fails"}[claim.Id]
+		got := map[string]string{}
+		for _, item := range claim.Evidence {
+			if item.Applicable && item.Phase == "interaction" && item.Verdict == want {
+				got[item.Change] = item.Run
+			}
+		}
+		if got[fixture.owner.ID] == "" || got[fixture.peer] == "" {
+			t.Fatalf("%s: missing %s reviews for %s: %v", pass, want, claim.Id, got)
+		}
+	}
 }

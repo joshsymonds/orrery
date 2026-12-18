@@ -189,7 +189,7 @@ func activationDelivery(
 	peers ...string,
 ) store.ChangeRow {
 	t.Helper()
-	return activationWithPeerPolicy(t, p, pin, stages, stages, gates, peers...)
+	return activationWithPeerPolicy(t, p, pin, stages, stages, gates, false, peers...)
 }
 
 func activationWithPeerPolicy(
@@ -198,6 +198,7 @@ func activationWithPeerPolicy(
 	pin *proof.Pin,
 	stages, peerStages *proof.StagePin,
 	gates []store.EpicGate,
+	twoClaims bool,
 	peers ...string,
 ) store.ChangeRow {
 	t.Helper()
@@ -221,11 +222,18 @@ func activationWithPeerPolicy(
 	); err != nil {
 		t.Fatal(err)
 	}
+	claims := []string{"R1"}
+	requirements := `{"id":"R1","text":"Output matches","item":{"conclusion":"Output matches"}}`
+	if twoClaims {
+		claims = append(claims, "R2")
+		requirements += `,{"id":"R2","text":"No warnings","item":{"conclusion":"No warnings"}}`
+	}
 	body := func(name string) string {
 		return fmt.Sprintf(
-			`{"id":%q,"title":"Proof","repository":%q,"intent":"Measure","requirements":[{"id":"R1","text":"Output matches","item":{"conclusion":"Output matches"}}]}`,
+			`{"id":%q,"title":"Proof","repository":%q,"intent":"Measure","requirements":[%s]}`,
 			name,
 			pin.Repository,
+			requirements,
 		)
 	}
 	if err := st.ProposeContractInDesign(
@@ -250,7 +258,7 @@ func activationWithPeerPolicy(
 		Base:          pin.Base,
 		Target:        "main",
 		Reason:        "Measure",
-		Owns:          []string{"R1"},
+		Owns:          claims,
 		Specification: body(id),
 	}
 	changes := make([]*v1.DeliveryChange, 1, 1+len(peers))
@@ -258,7 +266,7 @@ func activationWithPeerPolicy(
 	for _, peer := range peers {
 		contributor := proto.CloneOf(change)
 		contributor.Id, contributor.Specification = peer, body(peer)
-		contributor.Owns, contributor.Contributes = nil, []string{"R1"}
+		contributor.Owns, contributor.Contributes = nil, claims
 		changes = append(changes, contributor)
 	}
 	open := func(context.Context, string, []string) (store.AcceptedOpen, error) { return store.AcceptedOpen{}, nil }
@@ -435,6 +443,8 @@ type activationPlacement struct {
 	*productionStages
 	sources         []*v1.ProofRecord_Input
 	failAssertion   bool
+	failRequirement string
+	changedChange   string
 	interruptReview bool
 	finish          bool
 	launches        int
@@ -478,6 +488,10 @@ func (f *activationPlacement) Resolve(
 	if f.sources != nil {
 		m.Sources = f.sources
 	}
+	if f.changedChange != "" && in.Receiver.Scope.Change == f.changedChange && in.Receiver.Requirement == "R2" {
+		m.External = []*v1.ProofRecord_Input{proto.CloneOf(inputs[0])}
+		m.External[0].Identity = "new external input"
+	}
 	if in.Receiver.Task != "" {
 		input := proto.CloneOf(inputs[0])
 		input.Name = "accepted claim authority and witnesses"
@@ -496,7 +510,9 @@ func (f *activationPlacement) Decide(_ context.Context, j proof.Judgment) (*proo
 	}
 	if j.Request.GetRequest().GetApplicability() != nil || j.Request.GetRequest().GetReview() != nil {
 		result := activationJudgment(j.Request)
-		if pair := result.GetDecision().GetReview(); pair != nil && f.failAssertion {
+		pair := result.GetDecision().GetReview()
+		fail := f.failRequirement != "" && pair.GetReceiver().GetRequirement() == f.failRequirement
+		if pair != nil && (f.failAssertion || fail) {
 			pair.Assertion.Outcome = v1.ProofRecord_OUTCOME_FAILED
 			pair.Assertion.Reason = "consumer cannot read producer"
 		}

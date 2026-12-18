@@ -44,6 +44,24 @@ reopens the affected obligation. Independent samples, fresh and always-run work
 and checks of the published result still follow their own requirements. Advancing
 the cursor never gives the earlier receiver authority over a later action.
 
+## Fulfillment discovery and recovery
+
+The [collector](../cmd/orreryd/prooffulfillment.go) checks all pending deliveries on
+startup. A Change wake selects the affected Contracts, including those where
+the Change contributes to another member’s Requirement. Registration uses one
+delivery record and one released input vector per Contract. Each receiver retains
+its own evidence snapshot, obligation, decision and verdict. The store checks
+live authority again at registration and at proof writes.
+
+A pending review resumes from the recorded attempt. A settled receiver still
+has its inputs checked. A changed measurement retires that receiver and queues
+fresh work. Rechecking and new collection use separate discovery passes so
+work that waits on recovery cannot inherit an old probe. During each pass,
+identical requests within the same Change, gate and snapshot share one
+[recipe measurement](../internal/enginehost/proofrecipe.go). The measurement
+includes the request’s claims and released sources. This optimization covers
+discovery. Each fulfillment execution retains its own reservation.
+
 ## Offering independent work
 
 The host supplies RunAuthority from the authenticated Access and current agreement.

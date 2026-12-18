@@ -272,11 +272,13 @@ func appendDeliveryEvent(
 
 // PendingFulfillments is a boot and wake index. A marked Director event does
 // not remove a shipment from the collector's recovery pass.
-func (s *Store) PendingFulfillments(ctx context.Context) (ids []string, err error) {
+func (s *Store) PendingFulfillments(ctx context.Context, changes ...string) (ids []string, err error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT a.contract FROM delivery_attention a WHERE a.state IN ($1,$2)
  AND EXISTS (SELECT 1 FROM delivery_changes d JOIN proof_pins p ON p.change_id=d.change_id
  WHERE d.contract=a.contract AND (convert_from(p.pin_json,'UTF8')::json #>> '{stages}') IS NOT NULL)
- ORDER BY a.contract`, PhaseVerifying, deliveryNeedsWork)
+ AND (COALESCE(cardinality($3::text[]),0)=0 OR EXISTS (
+ SELECT 1 FROM delivery_changes m WHERE m.contract=a.contract AND m.change_id=ANY($3::text[])))
+ ORDER BY a.contract`, PhaseVerifying, deliveryNeedsWork, changes)
 	if err != nil {
 		return nil, fmt.Errorf("read pending fulfillment: %w", err)
 	}

@@ -109,6 +109,14 @@ func (p *productionStages) agreement(
 	if err != nil {
 		return spec, auth, fmt.Errorf("proof actor: %w", err)
 	}
+	return p.deliveryAgreement(epic, delivery, actor)
+}
+
+func (p *productionStages) deliveryAgreement(
+	epic store.ChangeRow, delivery *v1.DeliveryRecord, actor string,
+) (proof.ActivationSpec, proof.RunAuthority, error) {
+	var spec proof.ActivationSpec
+	var auth proof.RunAuthority
 	pin := epic.ProofPin
 	if pin == nil || epic.ProofStages == nil || actor == "" {
 		return spec, auth, proof.ErrUnavailable
