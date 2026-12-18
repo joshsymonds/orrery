@@ -145,6 +145,52 @@ func TestUnlinkedGreenWitness(t *testing.T) {
 	}
 }
 
+// TestUnlinkedGreenCandidateSlot: the candidate receiver of the same live green unit reads the run the transaction
+// checked, before Decide links it. The pre-fix witness receiver, another phase and another try do not.
+func TestUnlinkedGreenCandidateSlot(t *testing.T) {
+	ctx := t.Context()
+	w := newGreenWitness(t, strings.Repeat("5", 40))
+	s, st := w.spec, w.st
+	w.record(t, s.EvidenceRun, evidence.PhaseGreen, w.solution)
+	w.finish(t, s.EvidenceRun)
+	key, err := st.PrepareStage(ctx, w.auth, s, w.binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = st.stageTransaction(ctx, w.auth, key, nil, func(g *proofGraph) error {
+		if g.owner.pendingGreen == nil || g.owner.pendingGreen.ID != s.EvidenceRun || g.owner.pendingRed != nil {
+			t.Fatal("transaction did not check the unlinked green unit apart from the red overlay")
+		}
+		receiver := func(phase string, try int64) *proofConsumer {
+			return &proofConsumer{
+				Scope: g.owner.scope(), Task: s.Task, TaskVersion: s.TaskVersion, TaskTry: try, Slot: s.Slot,
+				Requirement: s.Requirement, Phase: phase,
+			}
+		}
+		if _, slot, _ := g.taskSlot(ctx, receiver(evidence.PhaseGreen, s.Try)); slot != nil {
+			t.Fatal("pre-fix witness receiver read the unlinked green unit:", slot.ID)
+		}
+		// Exercise the candidate receiver of the same unit separately from its witness verification.
+		g.owner.key.Stage, g.owner.spec.TaskStage = candidateStage, candidateStage
+		g.owner.spec.Candidate, g.owner.spec.Solution = w.solution, ""
+		g.owner.binding.Scope.Phases = []string{evidence.PhaseGreen}
+		if _, slot, slotErr := g.taskSlot(ctx, receiver(evidence.PhaseGreen, s.Try)); slotErr != nil ||
+			slot == nil || slot.ID != s.EvidenceRun {
+			t.Fatal("candidate receiver did not read the unlinked green unit:", slot, slotErr)
+		}
+		if _, slot, _ := g.taskSlot(ctx, receiver(evidence.PhaseRed, s.Try)); slot != nil && slot.ID == s.EvidenceRun {
+			t.Fatal("red receiver read the green unit")
+		}
+		if _, slot, slotErr := g.taskSlot(ctx, receiver(evidence.PhaseGreen, s.Try-1)); slotErr == nil {
+			t.Fatal("earlier try read the green unit:", slot)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestUnlinkedGreenWitnessStaleRevision: the run with the unit's exact id was recorded at a solution the task has since
 // moved past. Neither the old nor the new solution may register it.
 func TestUnlinkedGreenWitnessStaleRevision(t *testing.T) {

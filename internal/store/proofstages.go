@@ -104,6 +104,7 @@ const fulfillmentStage = "fulfillment"
 type stageOwner struct {
 	taskProgress bool         // a new task receipt was appended in this transaction
 	pendingRed   *EvidenceRun // validated under the current transaction before KeepProof
+	pendingGreen *EvidenceRun // the live green unit, validated under the current transaction before Decide links it
 	fulfillment  bool
 	item         evidence.Item
 	writes       map[string]string
@@ -492,7 +493,7 @@ func (g *proofGraph) liveTask(ctx context.Context, spec proof.ActivationSpec) er
 	if checkErr := g.taskSnapshot(ctx, row, spec); checkErr != nil {
 		return checkErr
 	}
-	if spec.TaskStage == "task-candidate" {
+	if spec.TaskStage == candidateStage {
 		return g.solutionWitness(ctx, spec)
 	}
 	return nil
@@ -1170,6 +1171,7 @@ func (g *proofGraph) readerExclusion(ctx context.Context, progress *proof.StageP
 }
 
 const baselineStage = "task-baseline"
+const candidateStage = "task-candidate"
 const writerGateStage = "task-gate"
 
 func (g *proofGraph) solutionWitness(ctx context.Context, spec proof.ActivationSpec) error {
@@ -1286,7 +1288,10 @@ func (g *proofGraph) stageSlotRun(
 		return nil, proof.ErrStale
 	}
 	if phase != evidence.PhaseRed {
-		return linked, nil
+		if linked != nil {
+			return linked, nil
+		}
+		return g.stagePendingGreen(ctx, row, task, spec)
 	}
 	_, checking := task.Checking()
 	// After the first attempt a link is the accepted run of the planner's version. A checking version reruns the
@@ -1310,6 +1315,47 @@ func (g *proofGraph) stageSlotRun(
 		return nil, proofLookupError(err)
 	}
 	g.owner.pendingRed = &run
+	return &run, nil
+}
+
+// activeSolution reports whether the task row is at the live green unit of the spec's slot, at the spec's base and
+// solution. The pre-fix witness names the solution separately from its base checkout; the candidate stage runs on it.
+func activeSolution(row sqlcgen.EpicTask, spec proof.ActivationSpec) bool {
+	var solution string
+	switch spec.TaskStage {
+	case witnessStage:
+		solution = spec.Solution
+	case candidateStage:
+		solution = spec.Candidate
+	default:
+		return false
+	}
+	return row.Stage == evidence.PhaseGreen && row.Base != "" && row.Base == spec.ExecutionBase &&
+		row.Revision != "" && row.Revision == solution && spec.Slot != nil && int64(*spec.Slot) == row.ProofPos
+}
+
+// stagePendingGreen reconstructs the runner's exact green unit while it is unlinked. RequireSolution assesses the
+// completed run before Decide links it after judgment, so, as for a pending red, the store accepts only the unit the
+// runner gives this try, rerun, slot and item at the row's solution, and writes no provisional link. It is kept apart
+// from the red overlay: a checking version never measures green.
+func (g *proofGraph) stagePendingGreen(
+	ctx context.Context,
+	row sqlcgen.EpicTask,
+	task ChangeTask,
+	spec proof.ActivationSpec,
+) (*EvidenceRun, error) {
+	if !activeSolution(row, spec) || g.owner.item.AfterRelease ||
+		task.ProofRunID(task.UnitScope(row.Epic), evidence.PhaseGreen, row.Attempt, row.Rerun) != spec.EvidenceRun {
+		return nil, proof.ErrStale
+	}
+	if linkErr := g.taskLink(ctx, row.Seq, row.Epic, spec.Requirement); linkErr != nil {
+		return nil, linkErr
+	}
+	run, err := taskRunOf(ctx, g.q, spec.EvidenceRun)
+	if err != nil {
+		return nil, proofLookupError(err)
+	}
+	g.owner.pendingGreen = &run
 	return &run, nil
 }
 

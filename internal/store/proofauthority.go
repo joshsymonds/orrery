@@ -229,7 +229,7 @@ func (g *proofGraph) taskOnly(consumer *proofConsumer) bool {
 	switch g.owner.key.Stage {
 	case baselineStage, witnessStage:
 		return consumer.Phase == evidence.PhaseRed
-	case "task-candidate":
+	case candidateStage:
 		return consumer.Phase == evidence.PhaseGreen
 	}
 	return false
@@ -282,6 +282,13 @@ func (owner *stageOwner) ownsPendingRed(consumer *proofConsumer) bool {
 		consumer.Phase == evidence.PhaseRed && owner.accepts(consumer) && proto.Equal(consumer.Scope, owner.scope())
 }
 
+// Only the exact candidate receiver can consume the unlinked green unit checked by taskEvidence in this transaction.
+func (owner *stageOwner) ownsPendingGreen(consumer *proofConsumer) bool {
+	return owner != nil && owner.pendingGreen != nil && owner.key.Stage == candidateStage &&
+		owner.spec.TaskStage == candidateStage && consumer.Phase == evidence.PhaseGreen && owner.accepts(consumer) &&
+		proto.Equal(consumer.Scope, owner.scope())
+}
+
 // Reuse the task reader's applied version overlay and its ordered, spec-checked primary and additional run lists.
 func (g *proofGraph) taskSlot(ctx context.Context, consumer *proofConsumer) (int64, *EvidenceRun, error) {
 	seq, err := proofTaskNumber(consumer)
@@ -296,6 +303,9 @@ func (g *proofGraph) taskSlot(ctx context.Context, consumer *proofConsumer) (int
 	}
 	if g.owner.ownsPendingRed(consumer) {
 		return seq, g.owner.pendingRed, nil
+	}
+	if g.owner.ownsPendingGreen(consumer) {
+		return seq, g.owner.pendingGreen, nil
 	}
 	row, err := g.q.GetEpicTask(ctx, sqlcgen.GetEpicTaskParams{Epic: consumer.Scope.Change, Seq: seq})
 	if err != nil {
