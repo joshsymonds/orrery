@@ -11,7 +11,11 @@ let
       bash coreutils findutils git gnugrep gnused gawk tmux postgresql_18
       util-linux procps go_1_27
     ];
-    pathsToLink = [ "/bin" ];
+    # initdb and postgres resolve data and loadable modules relative to bin.
+    pathsToLink = [ "/bin" "/share/postgresql" "/share/git-core" "/libexec/git-core" ];
+    postBuild = ''
+      ln -s ${pkgs.postgresql_18}/lib "$out/lib"
+    '';
   };
   journeyClosure = pkgs.closureInfo {
     rootPaths = [ journeyTools pkgs.sqlite pkgs.stdenv.cc.cc.lib ];
