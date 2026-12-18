@@ -273,6 +273,8 @@ lists the recipes.
 
 ## Documentation
 
+- [Where Orrery is going](docs/direction.md) introduces the intended design, the [decisions behind it](docs/decisions/README.md) and [engineering plans](docs/plans/README.md).
+- [Design, agreement and delivery](docs/designs.md) explains the current path from an owner's request to a verified result.
 - [docs/architecture.md](docs/architecture.md) explains the processes, what they share, and how a session's state, a headless turn and an epic move between them.
 - [CONTRIBUTING.md](CONTRIBUTING.md) covers the dev shell, the `just` targets, lint and coverage, generated code, and test conventions.
 - [docs/contract.md](docs/contract.md) is the shared contract: wire formats, option values, file modes and exit codes. Its command lines are in [section 11](docs/contract.md#11-commands-and-configuration) and its HTTP API is in [section 12](docs/contract.md#12-http-api).

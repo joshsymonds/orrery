@@ -1,5 +1,7 @@
 # orrery architecture
 
+For the intended design and its rationale, see [direction](direction.md) and [architectural decisions](decisions/README.md).
+
 This document explains how orrery works in this tree: which processes run, what they share, and how a Claude Code session's state, a headless session's turn and a change move between them. It is written for an engineer who reads the code next. Links name the Go, Kotlin or TypeScript symbol or package that carries each behaviour, and point at the file that defines it.
 
 Wire formats, option values, file modes and exit codes live in [the shared contract](contract.md), which is the behaviour reference. This document points there instead of repeating it. [The engine protocol findings](engine-protocol.md) record what the Claude Code stream-json protocol does, as a recording showed it.

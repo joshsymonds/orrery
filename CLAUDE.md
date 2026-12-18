@@ -5,6 +5,14 @@ How to build and test is in [CONTRIBUTING.md](CONTRIBUTING.md); the engine's beh
 Writers can use `just preflight [BASE]` before submitting edits to catch formatting, lint and architecture issues
 together. Pass the task start commit as BASE when available. Keep mandatory checks intact.
 
+## Direction and decisions
+
+When shaping a Design or changing the architecture, read [where Orrery is going](docs/direction.md) and the
+relevant [decision records](docs/decisions/README.md). Give engineers the applicable decisions and links for
+detail. Keep proposals, open questions and deferred work distinct from the owner's agreement. Preserve the
+owner's words, rationale and links to earlier decisions when direction changes. Use [plans](docs/plans/README.md)
+for implementation proposals and the Design's history for decisions specific to that agreement.
+
 ## Verification at release
 
 Owner (2026-12-17) “We don't need to replay all tests or do a full gate when there's a release. […] We should only test deltas that we believe might have shifted.”

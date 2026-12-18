@@ -1,0 +1,24 @@
+# Architectural decisions
+
+[Direction](../direction.md) · [Implementation proposals](../plans/README.md) · [Current delivery rules](../designs.md)
+
+These records preserve reasoning across Designs. The first set comes from the owner's 17 December 2026 Orrery architecture discussion following the [delivery audit and independent reviews](../research/2026-12-17/README.md). Quotations in those records are the owner's words from that discussion unless dated otherwise.
+
+| Record | Status | Consequence |
+|---|---|---|
+| [0001 · Blueprints](0001-blueprints.md) | Agreed direction | Show the contribution of each Change across the Contract's representations. |
+| [0002 · Evidence](0002-evidence.md) | Agreed direction | Preserve before and after captures and reuse applicable observations. |
+| [0003 · Orchestration](0003-orchestration.md) | Agreed direction | Give fresh agents durable context and clear authority. |
+| [0004 · Independent review](0004-review.md) | Agreed direction | Check the integrated result for omissions and operational failures. |
+| [0005 · Engineering assignments](0005-assignments.md) | Proposed | Delegate bounded work within an accountable Task. |
+| [0006 · Shipper](0006-shipper.md) | Proposed | Coordinate releases across Designs and retain separate fulfillment decisions. |
+| [0007 · Warden allocations](0007-warden.md) | Deferred | Keep existing admission and resource controls. |
+| [0008 · Engineer selection](0008-engineer-selection.md) | Open | Compare strategies on quality, cost and time through acceptance. |
+
+## Keeping the record useful
+
+Agreed direction guides future design. Each Design still needs its own agreement and Plan. A proposal needs a decision, a deferral records why work waits, and an open question needs evidence. Shipping code alone grants no owner approval.
+
+For a decision that other Designs should inherit, record the date, source, alternatives, rationale, visible consequences and what would reopen it. Link any relevant agreement, plan or experiment. When direction changes, retain the old reasoning, mark the record superseded and link both ways. Update this index and the short [direction](../direction.md) where appropriate.
+
+For decisions specific to one Design, use its [decision history](../designs.md#5-authority-and-progress). Keep execution details in the Plan and observed behavior in the current documentation.

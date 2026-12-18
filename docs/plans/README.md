@@ -1,0 +1,12 @@
+# Engineering plans
+
+Start with [direction](../direction.md) and the [decisions](../decisions/README.md) a proposal depends on. Plans describe intended work at a particular point in time. Check the linked Design for its accepted scope and the [behavior reference](../contract.md) for current guarantees.
+
+| Area | Plan and supporting material |
+|---|---|
+| Delivery from Design to fulfillment | [Progressive delivery](delivery.md) · [Audit and independent reviews](../research/2026-12-17/README.md) |
+| Verification | [Compatible work and independent claims](verification-work.md) · [Replay data](verification-replay.csv) · [Sharing scheduled commands and reviewed checks](unified-command-sharing.md) |
+| Fleet | [Command accounting](command-accounting.md) · [Remote execution](remote-execution.md) |
+| Controller storage | [PostgreSQL cutover](postgres-cutover.md) · [Trial results](postgres-trial-results.md) |
+
+When work lands, update the current reference with the behavior that shipped. Keep the reasoning in the decision record and retire obsolete rollout instructions. A proposal alone cannot start work or change an accepted agreement.
