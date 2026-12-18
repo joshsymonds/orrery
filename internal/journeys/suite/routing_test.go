@@ -97,7 +97,7 @@ func routeTable() []route {
 	}
 	native := route{
 		name: "codex", agent: "native", harness: "codex", model: "gpt-fixture",
-		policy: peer.Policy{Effort: "medium", Sandbox: "read-only", Approval: "never", MCP: orrery},
+		policy: peer.Policy{Effort: "medium", Sandbox: "readOnly", Approval: "never", MCP: orrery},
 	}
 	unrestricted := route{
 		name: "default", agent: "reader", harness: "claude", model: "fixture-haiku",
@@ -245,11 +245,11 @@ func installRouteRoles() error {
 	if err != nil {
 		return err
 	}
-	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
+	if writeErr := os.MkdirAll(filepath.Dir(path), 0o700); writeErr != nil {
+		return writeErr
 	}
-	if err = routeWrite(path, routeRoles); err != nil {
-		return err
+	if writeErr := routeWrite(path, routeRoles); writeErr != nil {
+		return writeErr
 	}
 	return routeWrite(filepath.Join(filepath.Dir(path), "routing.toml"), routeRouting)
 }
@@ -308,9 +308,12 @@ func (w *routeWorld) begin(rec journeys.Recorder, t *turn) (string, error) {
 		ID string `json:"id"`
 	}
 	decodeErr := json.Unmarshal(out, &started)
-	if err = routeEmit(rec, journeys.Event{Source: "director", Kind: journeys.Tool, Name: routeStartEvent, Phase: "end"},
-		routeCall{Caller: t.Caller, Step: started.ID, Out: string(out)}); err != nil {
-		return "", err
+	if emitErr := routeEmit(
+		rec,
+		journeys.Event{Source: "director", Kind: journeys.Tool, Name: routeStartEvent, Phase: "end"},
+		routeCall{Caller: t.Caller, Step: started.ID, Out: string(out)},
+	); emitErr != nil {
+		return "", emitErr
 	}
 	if decodeErr != nil || started.ID == "" {
 		return "", errors.New("step_start returned no step id")
@@ -336,10 +339,10 @@ func (w *routeWorld) readBack(rec journeys.Recorder, t *turn, step string) (stri
 	w.reader = t.Attempt
 	w.mu.Unlock()
 	// orrery tool ends the tool's text with one newline of its own.
-	if err = routeEmit(rec,
+	if emitErr := routeEmit(rec,
 		journeys.Event{Source: "director", Kind: journeys.Tool, Name: routeResultEvent, Phase: "end"},
-		routeCall{Caller: t.Caller, Step: step, Out: strings.TrimSuffix(string(out), "\n")}); err != nil {
-		return "", err
+		routeCall{Caller: t.Caller, Step: step, Out: strings.TrimSuffix(string(out), "\n")}); emitErr != nil {
+		return "", emitErr
 	}
 	return "Read the step's finding.", nil
 }
@@ -505,8 +508,8 @@ func (w *routeWorld) act(ctx context.Context, rec journeys.Recorder) error {
 		return err
 	}
 	var read routeCall
-	if err = json.Unmarshal(result.Data, &read); err != nil {
-		return err
+	if readErr := json.Unmarshal(result.Data, &read); readErr != nil {
+		return readErr
 	}
 	usage, err := routeUsageOf(ctx, w.rt.URL, read.Step)
 	if err != nil {
@@ -628,7 +631,7 @@ func routeChecks(events []journeys.Event, r route) []journeys.Check {
 		{Name: "director", Pass: step != ""},
 		{Name: "launch", Pass: v.launched(r, step)},
 		{Name: "policy", Pass: v.everyTurn(func(x routeTurn) bool { return routePolicy(x.Policy, r.policy) })},
-		{Name: "schema", Pass: v.everyTurn(func(x routeTurn) bool { return routeOffered(x.Policy.Schema) })},
+		{Name: "schema", Pass: v.everyTurn(func(x routeTurn) bool { return routeOffered(x.Policy.Schema, r.harness) })},
 		{Name: "tools", Pass: v.tooled(r)},
 		{Name: "recipient", Pass: v.received(step)},
 		{Name: "result", Pass: v.returned()},
@@ -696,8 +699,9 @@ func routePolicy(got, want peer.Policy) bool {
 
 // routeOffered reports whether an offered schema is the Director's: the same type, required fields and properties,
 // with only production's upkeep property added.
-func routeOffered(offered json.RawMessage) bool {
+func routeOffered(offered json.RawMessage, harness string) bool {
 	type shape struct {
+		Additional *bool                      `json:"additionalProperties"`
 		Type       string                     `json:"type"`
 		Properties map[string]json.RawMessage `json:"properties"`
 		Required   []string                   `json:"required"`
@@ -706,6 +710,19 @@ func routeOffered(offered json.RawMessage) bool {
 	if json.Unmarshal([]byte(routeSchema), &want) != nil || json.Unmarshal(offered, &got) != nil ||
 		got.Type != want.Type {
 		return false
+	}
+	if harness == "codex" {
+		// Native strict output requires an explicit null for an omitted optional field.
+		var upkeep struct {
+			AnyOf []struct {
+				Type string `json:"type"`
+			} `json:"anyOf"`
+		}
+		if got.Additional == nil || *got.Additional || json.Unmarshal(got.Properties[routeUpkeep], &upkeep) != nil ||
+			len(upkeep.AnyOf) != 2 || upkeep.AnyOf[0].Type != "array" || upkeep.AnyOf[1].Type != "null" {
+			return false
+		}
+		want.Required = append(want.Required, routeUpkeep)
 	}
 	slices.Sort(want.Required)
 	slices.Sort(got.Required)
@@ -837,7 +854,7 @@ func TestRouteVerdictRejectsDepartures(t *testing.T) {
 	claude, native, unrestricted, malformed, mismatch := table[0], table[1], table[2], table[3], table[4]
 	turns := func(f func(*routeTurn)) routeEdit { return editEvents(routeTurnEvent, f) }
 	policy := func(f func(*peer.Policy)) routeEdit { return turns(func(x *routeTurn) { f(&x.Policy) }) }
-	director := func(name string, f func(*routeCall)) routeEdit { return editEvents(name, f) }
+	director := editEvents[routeCall]
 	for _, tc := range []struct {
 		name  string
 		r     route
@@ -868,6 +885,7 @@ func TestRouteVerdictRejectsDepartures(t *testing.T) {
 		{"no step started", claude, "director", dropEvents(routeStartEvent)},
 		{"started elsewhere", claude, "director", director(routeStartEvent, func(c *routeCall) { c.Caller = "x" })},
 		{"writable sandbox", native, "policy", policy(func(p *peer.Policy) { p.Sandbox = "danger-full-access" })},
+		{"non-strict schema", native, "schema", policy(func(p *peer.Policy) { p.Schema = json.RawMessage(offeredStepSchema) })},
 		{"shell enabled", native, "policy", policy(func(p *peer.Policy) { p.ShellTool = true })},
 		{"approval asked", native, "policy", policy(func(p *peer.Policy) { p.Approval = "on-request" })},
 		{"native effort lost", native, "policy", policy(func(p *peer.Policy) { p.Effort = "" })},
@@ -906,6 +924,11 @@ func routeTrace(t *testing.T, r route) []journeys.Event {
 	}
 	policy := r.policy
 	policy.Schema = json.RawMessage(offeredStepSchema)
+	if r.harness == "codex" {
+		policy.Schema = json.RawMessage(
+			`{"type":"object","additionalProperties":false,"properties":{"status":{"type":"string"},"finding":{"type":"string"},"upkeep":{"anyOf":[{"type":"array"},{"type":"null"}]}},"required":["status","finding","upkeep"]}`,
+		)
+	}
 	calls := make([]peer.ToolCall, 0, len(r.calls))
 	for _, name := range r.calls {
 		calls = append(calls, peer.ToolCall{Name: name, Input: json.RawMessage(`{}`), Output: routeFinding})
