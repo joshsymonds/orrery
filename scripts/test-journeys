@@ -81,7 +81,7 @@ case $ORRERY_JOURNEY_PROOF in
     ;;
   recovery)
     go test -count=1 ./internal/journeys/gitgate ./internal/journeys/restart
-    focused 'TestInspection TestRecovery' ./internal/journeys/suite
+    focused 'TestInspection TestBlockedproof' ./internal/journeys/suite
     ;;
   fleet)
     go test -count=1 ./internal/journeys/tailnet
