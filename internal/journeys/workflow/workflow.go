@@ -121,7 +121,7 @@ func Planner() ([]byte, error) {
 	)
 	item := evidence.Item{
 		Kind:       evidence.KindTest,
-		Capture:    []string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^" + TestName + "$", "."},
+		Capture:    captureCommand(TestName),
 		Limit:      captureLimit,
 		Artifacts:  []string{},
 		Supplied:   []string{},

@@ -48,7 +48,7 @@ func goTest(t *testing.T, call Call) (string, bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	argv := append([]string{"env", "GOCACHE=" + strings.TrimSpace(string(cache))}, FarewellCapture[1:]...)
+	argv := append([]string{"env", "GOCACHE=" + strings.TrimSpace(string(cache))}, FarewellCapture()[1:]...)
 	out, runErr := call(nil, argv...)
 	return string(out), runErr == nil
 }
@@ -125,9 +125,9 @@ func TestFarewellPlannerPassesTheProductionChecks(t *testing.T) {
 	}
 	item := task.Evidence
 	if item.Kind != evidence.KindTest || !slices.Equal(item.Tests, []string{FarewellTestFile}) ||
-		!slices.Equal(item.Capture, FarewellCapture) || item.Judge != Judge {
+		!slices.Equal(item.Capture, FarewellCapture()) || item.Judge != Judge {
 		t.Errorf("evidence %+v, want a test item of %s capturing %v judged by %s", item, FarewellTestFile,
-			FarewellCapture, Judge)
+			FarewellCapture(), Judge)
 	}
 }
 
@@ -248,22 +248,31 @@ func TestReviewFarewellAcceptsOnlyTheFarewellBehavior(t *testing.T) {
 		accept bool
 	}{
 		{name: "the writer's farewell", accept: true, change: func(t *testing.T, call Call) string {
+			t.Helper()
+
 			if _, err := WriteFarewell(call); err != nil {
 				t.Fatalf("WriteFarewell: %v", err)
 			}
 			return git(t, call, "rev-parse", "HEAD")
 		}},
 		{name: "a wrong farewell", change: func(t *testing.T, call Call) string {
+			t.Helper()
+
 			return commitFiles(t, call, "Say bye", map[string]string{
 				FarewellFile: bye, FarewellTestFile: FarewellWitness,
 			})
 		}},
 		{name: "the greeting changed too", change: func(t *testing.T, call Call) string {
+			t.Helper()
+
 			return commitFiles(t, call, "Say goodbye", map[string]string{
 				FarewellFile: FarewellFixed, FarewellTestFile: FarewellWitness, GreetingFile: Fixed + "\n// edited\n",
 			})
 		}},
-		{name: "no change", change: func(t *testing.T, call Call) string { return git(t, call, "rev-parse", "HEAD") }},
+		{name: "no change", change: func(t *testing.T, call Call) string {
+			t.Helper()
+			return git(t, call, "rev-parse", "HEAD")
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -338,7 +347,7 @@ func gathererBriefs(argv string, captures ...string) string {
 // any other command, such as the greeting's.
 func TestCaptureFarewellReadsTheFarewellBrief(t *testing.T) {
 	t.Parallel()
-	argv, err := json.Marshal(FarewellCapture)
+	argv, err := json.Marshal(FarewellCapture())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,9 +356,9 @@ func TestCaptureFarewellReadsTheFarewellBrief(t *testing.T) {
 		t.Fatalf("CaptureFarewell: %v", err)
 	}
 	if plan.Brief != farewellBrief || plan.Commit != farewellCommit || plan.Previous != "" ||
-		!slices.Equal(plan.Argv, FarewellCapture) {
+		!slices.Equal(plan.Argv, FarewellCapture()) {
 		t.Errorf("plan = %+v, want brief %s at %s capturing %v afresh", plan, farewellBrief, farewellCommit,
-			FarewellCapture)
+			FarewellCapture())
 	}
 	finished := farewellCapture + ": epic greeting-5e11a2b/say-goodbye, argv " + string(argv) +
 		", runner local, files none, ended at 2026-12-18T00:00:00Z, exit 0, timed out false, answers none"

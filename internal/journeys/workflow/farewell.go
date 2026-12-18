@@ -62,7 +62,7 @@ func TestFarewell(t *testing.T) {
 `
 
 // FarewellCapture is the capture of the farewell's evidence: the named, uncached FarewellTest.
-var FarewellCapture = []string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^" + FarewellTest + "$", "."}
+func FarewellCapture() []string { return captureCommand(FarewellTest) }
 
 // farewellTitle is the farewell task's title.
 const farewellTitle = "Say goodbye after the greeting"
@@ -96,7 +96,7 @@ func FarewellPlanner() ([]byte, error) {
 		Gate:         Gate,
 		Evidence: evidence.Item{
 			Kind:       evidence.KindTest,
-			Capture:    FarewellCapture,
+			Capture:    FarewellCapture(),
 			Limit:      captureLimit,
 			Artifacts:  []string{},
 			Supplied:   []string{},
@@ -238,7 +238,7 @@ func ReviewFarewell(call Call, base, commit string, assertions int) ([]byte, err
 // CaptureFarewell reads the farewell brief from a gatherer prompt as Capture reads the greeting's: the brief whose
 // capture argv is FarewellCapture, and the finished capture of that argv at the brief's commit, when there is one.
 func CaptureFarewell(prompt string) (CapturePlan, error) {
-	return captureOf(prompt, "farewell", FarewellCapture)
+	return captureOf(prompt, "farewell", FarewellCapture())
 }
 
 // farewellAt returns what greeting() and farewell() return at rev, and the line of farewell's return.
@@ -289,14 +289,16 @@ func farewellOf(src []byte, greet string) (string, int, error) {
 	if err != nil {
 		return "", 0, fmt.Errorf("parse: %w", err)
 	}
-	i := slices.IndexFunc(file.Decls, func(d ast.Decl) bool {
-		fn, isFunc := d.(*ast.FuncDecl)
-		return isFunc && fn.Recv == nil && fn.Name.Name == "farewell"
-	})
-	if i < 0 {
+	var fn *ast.FuncDecl
+	for _, decl := range file.Decls {
+		if d, ok := decl.(*ast.FuncDecl); ok && d.Recv == nil && d.Name.Name == "farewell" {
+			fn = d
+			break
+		}
+	}
+	if fn == nil {
 		return "", 0, errors.New("no func farewell")
 	}
-	fn, _ := file.Decls[i].(*ast.FuncDecl)
 	if fn.Type.Params.NumFields() != 0 || fn.Body == nil || len(fn.Body.List) != 1 {
 		return "", 0, errors.New("farewell takes arguments or its body is not one statement")
 	}
@@ -318,7 +320,11 @@ func evaluate(expr ast.Expr, greet string) (string, error) {
 		return evaluate(e.X, greet)
 	case *ast.BasicLit:
 		if e.Kind == token.STRING {
-			return strconv.Unquote(e.Value)
+			value, err := strconv.Unquote(e.Value)
+			if err != nil {
+				return "", fmt.Errorf("read farewell literal: %w", err)
+			}
+			return value, nil
 		}
 	case *ast.CallExpr:
 		if name, isIdent := e.Fun.(*ast.Ident); isIdent && name.Name == "greeting" && len(e.Args) == 0 {

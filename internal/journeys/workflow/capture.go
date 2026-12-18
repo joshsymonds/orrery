@@ -16,11 +16,15 @@ type CapturePlan struct {
 	Argv                    []string
 }
 
+func captureCommand(name string) []string {
+	return []string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^" + name + "$", "."}
+}
+
 // Capture reads the brief and its private project's capture inventory.
 // The only accepted command is the named, uncached greeting test.
 func Capture(prompt string) (CapturePlan, error) {
 	return captureOf(prompt, "greeting",
-		[]string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^TestGreeting$", "."})
+		captureCommand(TestName))
 }
 
 // captureOf reads the first brief of a gatherer prompt, which must capture argv, and the finished capture of that argv
