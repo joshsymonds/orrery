@@ -194,6 +194,9 @@ func TestLegacyVerdictRejectsDepartures(t *testing.T) {
 		{"silent failure", restricted, "refused", read(func(r *legacyRead) { r.Reason = "start step failed" })},
 		{"other step refused", restricted, "refused", read(func(r *legacyRead) { r.Role = "implementer" })},
 		{"no refusal read", restricted, "refused", dropEvents(legacyReadEvent)},
+		{"missing owner hold", restricted, "refused", dropEvents("hold-restricted-review")},
+		{"no handoff", restricted, "refused", dropEvents("review-restriction")},
+		{"same step", restricted, "refused", read(func(r *legacyRead) { r.Step = legacyStep })},
 	} {
 		checks := legacyVerdict(tc.edit(t, legacyTrace(t, tc.v)), tc.v)
 		if !slices.ContainsFunc(checks, func(c journeys.Check) bool { return c.Name == tc.check && !c.Pass }) {
@@ -208,8 +211,20 @@ func legacyTrace(t *testing.T, v legacyVariant) []journeys.Event {
 	read := legacyRead{Step: legacyStep, Agent: legacyAgent, Role: "epic-reviewer"}
 	if v.tools != nil {
 		read.End, read.Reason = "failed", legacyRefusal
-		return []journeys.Event{{Source: "director", Kind: journeys.Tool, Name: legacyReadEvent, Phase: "end",
-			Data: routeJSON(t, read)}}
+		one := journeys.Event{
+			Source: "director",
+			Kind:   journeys.Tool,
+			Name:   legacyReadEvent,
+			Phase:  "end",
+			Data:   routeJSON(t, read),
+		}
+		read.Step = "2123456789abcdef0123456789abcdef"
+		return []journeys.Event{
+			one,
+			{Source: "director", Kind: journeys.Tool, Name: legacyReadEvent, Phase: "end", Data: routeJSON(t, read)},
+			{Source: "planner", Kind: journeys.Recovery, Name: "review-restriction", Phase: "end"},
+			{Source: "owner", Kind: journeys.Intervention, Name: "hold-restricted-review", Phase: "end"},
+		}
 	}
 	read.End, read.Results = "returned", `[{"result":"holds","evidence":`+string(routeJSON(t, legacyEvidence))+`}]`
 	turn := legacyTurn{

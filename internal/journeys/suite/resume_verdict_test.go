@@ -127,45 +127,56 @@ func TestResumeVerdictRejectsEachFault(t *testing.T) {
 	t.Parallel()
 	type edit func(*testing.T, []journeys.Event) []journeys.Event
 	onTurn := func(ordinal string, f func(*resumeTurn)) edit {
-		return func(t *testing.T, ev []journeys.Event) []journeys.Event { return resumeEditTurn(t, ev, ordinal, f) }
+		return func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
+			return resumeEditTurn(t, ev, ordinal, f)
+		}
 	}
 	onPages := func(f func(*journeys.Event, *resumePage)) edit {
-		return func(t *testing.T, ev []journeys.Event) []journeys.Event { return resumeEditPages(t, ev, f) }
+		return func(t *testing.T, ev []journeys.Event) []journeys.Event { t.Helper(); return resumeEditPages(t, ev, f) }
 	}
 	faults := []struct {
 		name, check string
 		apply       edit
 	}{
 		{"start refused", "started", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			ev[partitionAt(t, ev, partitionOwnerEnd("start"))].Outcome = "failed"
 			return ev
 		}},
 		{"started on the controller", "started", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			ev[partitionAt(t, ev, partitionOwnerEnd("start"))].Host = ""
 			return ev
 		}},
 		{"lost before the prompt was taken", "accepted-before-loss",
 			func(t *testing.T, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				taken := partitionAt(t, ev, resumeTurnIs("2"))
 				return partitionMove(ev, taken, partitionAt(t, ev, resumeKillOf("end")))
 			}},
 		{"second prompt sent after the loss", "holder-lost", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			send := partitionAt(t, ev, resumeSendOf("2"))
 			return partitionMove(ev, send, partitionAt(t, ev, resumeNamed(resumeHistoryEvent)))
 		}},
 		{"second prompt refused", "holder-lost", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			ev[partitionAt(t, ev, resumeSendOf("2"))].Outcome = "failed"
 			return ev
 		}},
 		{"third prompt sent before the loss", "holder-lost", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			send := partitionAt(t, ev, resumeSendOf("3"))
 			return partitionMove(ev, send, partitionAt(t, ev, resumeKillOf("start")))
 		}},
 		{"history attached before the loss", "holder-lost", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			history := partitionAt(t, ev, resumeNamed(resumeHistoryEvent))
 			return partitionMove(ev, history, partitionAt(t, ev, resumeKillOf("start")))
 		}},
 		{"stray disruption", "holder-lost", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			at := partitionAt(t, ev, partitionOwnerEnd(resumeStateEvent))
 			return slices.Insert(ev, at, resumeFleet("stray", "start"))
 		}},
@@ -173,11 +184,12 @@ func TestResumeVerdictRejectsEachFault(t *testing.T) {
 			found := resumePositions(ev, resumeNamed(resumePageEvent))
 			return slices.Delete(ev, found[1], found[len(found)-1]+1)
 		}},
-		{"a page skipped", "paged", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+		{"a page skipped", "paged", func(_ *testing.T, ev []journeys.Event) []journeys.Event {
 			second := resumePositions(ev, resumeNamed(resumePageEvent))[1]
 			return slices.Delete(ev, second, second+1)
 		}},
 		{"history read after the turn", "paged", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			found := resumePositions(ev, resumeNamed(resumePageEvent))
 			last := found[len(found)-1]
 			return partitionMove(ev, last, partitionAt(t, ev, resumeTurnIs("3"))+1)
@@ -189,16 +201,19 @@ func TestResumeVerdictRejectsEachFault(t *testing.T) {
 			p.Thread = "another-thread"
 		})},
 		{"history in one page", "paged", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			at := partitionAt(t, ev, resumeNamed(resumePageEvent))
 			ev = slices.DeleteFunc(ev, resumeNamed(resumePageEvent))
 			whole := resumePage{Thread: resumeThread, Items: resumeFiller + resumeTaken}
 			return slices.Insert(ev, at, resumePageOf(t, whole))
 		}},
 		{"taken prompt sent again", "no-duplicate", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			at := partitionAt(t, ev, resumeTurnIs("3"))
 			return slices.Insert(ev, at, resumeTurnOf(t, resumeSecondAttempt, "2", true))
 		}},
 		{"third prompt delivered twice", "no-duplicate", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			at := partitionAt(t, ev, resumeTurnIs("3"))
 			return slices.Insert(ev, at+1, ev[at])
 		}},
@@ -206,10 +221,12 @@ func TestResumeVerdictRejectsEachFault(t *testing.T) {
 		{"resume unreported", "resumed", onTurn("3", func(x *resumeTurn) { x.Policy.Resumed = false })},
 		{"first launch resumed", "resumed", onTurn("1", func(x *resumeTurn) { x.Policy.Resumed = true })},
 		{"relaunched before the loss", "resumed", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			second := partitionAt(t, ev, resumeLaunchOf(resumeSecondAttempt))
 			return partitionMove(ev, second, partitionAt(t, ev, resumeKillOf("start")))
 		}},
 		{"a third launch", "resumed", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			second := partitionAt(t, ev, resumeLaunchOf(resumeSecondAttempt))
 			return slices.Insert(ev, second+1, resumeModel("process-23"))
 		}},
@@ -222,18 +239,22 @@ func TestResumeVerdictRejectsEachFault(t *testing.T) {
 		{"shell turned off", "resumed-policy", onTurn("3", func(x *resumeTurn) { x.Policy.ShellTool = false })},
 		{"other model", "resumed-policy", onTurn("3", func(x *resumeTurn) { x.Model = "gpt-other" })},
 		{"held prompt answered", "conversation", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			at := partitionAt(t, ev, partitionReplyOf(resumeReplyText("3")))
 			return slices.Insert(ev, at, resumeOwner(resumeReplyEvent, resumeReplyText("2"), ""))
 		}},
 		{"reply shown twice", "conversation", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			at := partitionAt(t, ev, partitionReplyOf(resumeReplyText("3")))
 			return slices.Insert(ev, at+1, ev[at])
 		}},
 		{"prompt shown twice", "conversation", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			at := partitionAt(t, ev, resumePromptOf(resumeSecond))
 			return slices.Insert(ev, at+1, ev[at])
 		}},
 		{"session failed", "settled", func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
 			ev[partitionAt(t, ev, partitionOwnerEnd(resumeStateEvent))].Outcome = "failed"
 			return ev
 		}},

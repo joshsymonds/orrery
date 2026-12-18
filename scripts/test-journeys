@@ -29,7 +29,30 @@ case $ORRERY_JOURNEY_PROOF in
       ./internal/journeys/sandbox ./internal/journeys/timeline
     go test -count=1 -v -run '^(TestRuntimeSelection|TestControls.*)$' ./internal/journeys/suite
     ;;
-  timing) go test -count=1 ./internal/journeys/timeline ;;
+  timing) go test -count=1 ./internal/journeys/timeline ./internal/journeys/reuse ;;
+  conversation) go test -count=1 ./internal/journeys/conversation ;;
+  delivery)
+    go test -count=1 ./internal/journeys/director ./internal/journeys/owner \
+      ./internal/journeys/workflow ./internal/journeys/released
+    go test -count=1 -run '^Test(DeliveryWork|Fulfillment|OwnerDelivery|RuntimeSelection)' ./internal/journeys/suite
+    ;;
+  proof)
+    go test -count=1 ./internal/journeys/project ./internal/journeys/claimjudge \
+      ./internal/journeys/selection ./internal/journeys/witness
+    ;;
+  routing)
+    go test -count=1 ./internal/journeys/accounting ./internal/journeys/peer
+    go test -count=1 -run '^Test(Legacy|Resume|Route|Routing)' ./internal/journeys/suite
+    ;;
+  recovery)
+    go test -count=1 ./internal/journeys/gitgate ./internal/journeys/restart
+    go test -count=1 -run '^Test(Inspection|Adoption|Recovery)' ./internal/journeys/suite
+    ;;
+  fleet)
+    go test -count=1 ./internal/journeys/tailnet
+    go test -count=1 -run '^Test(Fleet|Partition|Remote|Contention|Stall)' ./internal/journeys/suite
+    ;;
+  repair) go test -count=1 -run '^Test(Finding|Blockedproof|Fanout|Joint)' ./internal/journeys/suite ;;
 esac
 go test -count=1 -v -run '^TestJourneys$' ./internal/journeys/suite
 [[ -s "$out/selected" ]] || { echo "No journeys selected" >&2; exit 1; }

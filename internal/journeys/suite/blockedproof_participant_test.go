@@ -59,6 +59,11 @@ func (b *blockedRun) play(ctx context.Context, t *turn) (string, error) {
 	switch {
 	case t.role == "verifier" && strings.Contains(t.Prompt, blockedAsk):
 		return b.judge(t)
+	case t.role == "director" && strings.Contains(t.Prompt, "blocked since ") &&
+		strings.Contains(t.Prompt, "(T1)") &&
+		strings.Contains(t.Prompt, "task-baseline missing accepted-claim: proof progress missing"):
+		// The planner has the capture handoff. Do not submit a second repair.
+		return "", nil
 	case t.role != "planner":
 		return b.d.standard(ctx, t)
 	case t.Policy != nil && strings.Contains(string(t.Policy.Schema), `"note"`) &&

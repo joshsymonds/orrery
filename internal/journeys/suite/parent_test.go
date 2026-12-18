@@ -22,13 +22,14 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		fleetWork(),
 		resumeCase(),
 		remoteCase(),
+		blockedproofCase(),
 		proposal(),
 		adoption(),
 		dialog("happy"),
 		dialog("dropped-stream"),
 		dialog("misdelivery"),
 	}
-	all = slices.Concat(all, routes(), partitionCases(), contentionCases())
+	all = slices.Concat(all, routes(), partitionCases(), contentionCases(), legacyRoute(historicalReviewer))
 	if explicit {
 		return registry.Pack(all, proof)
 	}

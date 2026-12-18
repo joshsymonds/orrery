@@ -19,14 +19,14 @@ import (
 
 func TestOwnerDeliveryTranscript(t *testing.T) {
 	t.Parallel()
-	valid := []*v1.ConversationItem{
+	valid := append(make([]*v1.ConversationItem, 0, 25), []*v1.ConversationItem{
 		{Kind: "prompt", Text: director.Prompt},
 		{Kind: "reply", Text: "Review the proposed agreement and plan."},
 		{Kind: "reply", Text: "I will wait for delivery."},
 		{Kind: "reply", Text: "The private publication is complete."},
 		{Kind: "reply", Text: "The released greeting is verified."},
 		{Kind: "reply", Text: "The greeting prints hello in the published version."},
-	}
+	}...)
 	for _, event := range []string{"action", "release", "tell", "design", "design", "design", "design", "design", "design", "design"} {
 		valid = append(
 			valid,

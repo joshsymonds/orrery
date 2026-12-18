@@ -195,13 +195,13 @@ func (w *resumeWorld) play(rec journeys.Recorder) script {
 				},
 			)
 		}
-		if err = w.took(home, t.Session, ordinal); err != nil {
+		if err := w.took(home, t.Session, ordinal); err != nil {
 			return "", err
 		}
-		if err = w.flush(rec); err != nil {
+		if err := w.flush(rec); err != nil {
 			return "", err
 		}
-		if err = routeEmit(rec, journeys.Event{
+		if err := routeEmit(rec, journeys.Event{
 			Source: "peer", Kind: journeys.Barrier, Name: resumeTurnEvent, Phase: "end", Attempt: t.Attempt,
 			Host: t.Host,
 		}, resumeTurn{Ordinal: ordinal, Thread: t.Session, Model: t.Model, Policy: *t.Policy}); err != nil {
@@ -246,7 +246,7 @@ func (w *resumeWorld) flush(rec journeys.Recorder) error {
 		return fmt.Errorf("resume: read the history pages: %w", err)
 	}
 	for _, page := range pages[min(w.paged, len(pages)):] {
-		if err = routeEmit(rec, journeys.Event{
+		if err := routeEmit(rec, journeys.Event{
 			Source: "peer", Kind: journeys.Protocol, Name: resumePageEvent, Phase: "end",
 			Attempt: attemptOf(page.Process),
 		}, resumePage{Thread: w.thread, Cursor: page.Cursor, Next: page.Next, Items: page.Items}); err != nil {
@@ -395,7 +395,7 @@ func (w *resumeWorld) read(ctx context.Context, rec journeys.Recorder) (err erro
 	}
 	msg := stream.Msg()
 	for _, it := range msg.GetItems() {
-		name := ""
+		var name string
 		switch it.GetKind() {
 		case "prompt":
 			name = resumePromptEvent
@@ -649,8 +649,9 @@ func resumeSamePolicy(a, b peer.Policy) bool {
 
 // texts returns the Data of the owner's protocol ends called name, in order.
 func (v resumeView) texts(name string) []string {
-	var out []string
-	for _, i := range v.owner(name) {
+	indexes := v.owner(name)
+	out := make([]string, 0, len(indexes))
+	for _, i := range indexes {
 		out = append(out, string(v.events[i].Data))
 	}
 	return out

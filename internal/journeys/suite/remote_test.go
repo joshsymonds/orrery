@@ -197,7 +197,7 @@ func remoteConfigure() error {
 			return err
 		}
 		_, err = f.WriteString(file.content)
-		if err = errors.Join(err, f.Close()); err != nil {
+		if err := errors.Join(err, f.Close()); err != nil {
 			return err
 		}
 	}
@@ -506,7 +506,7 @@ func (r *remoteRun) act(ctx context.Context, rec journeys.Recorder) error {
 	if err != nil {
 		return err
 	}
-	if err = owner.Begin(ctx, rt.client, rt.URL, proposed, rec); err != nil {
+	if err := owner.Begin(ctx, rt.client, rt.URL, proposed, rec); err != nil {
 		return err
 	}
 	submit, err := remoteAwait(ctx, rec, partitionIs("peer", journeys.Tool, remoteSubmit, "end"))
@@ -529,17 +529,17 @@ func (r *remoteRun) act(ctx context.Context, rec journeys.Recorder) error {
 	if seen.Name != remoteBoard {
 		return errors.New("the step ended before the Warden read its command on the board")
 	}
-	if err = remoteRead(rec, remoteAway); err != nil {
+	if err := remoteRead(rec, remoteAway); err != nil {
 		return err
 	}
-	if err = remoteAround(rec, remoteMend, func() error { return rt.Restore(remoteWorker) }); err != nil {
+	if err := remoteAround(rec, remoteMend, func() error { return rt.Restore(remoteWorker) }); err != nil {
 		return err
 	}
 	ended, err := remoteAwait(ctx, rec, stepEnd)
 	if err != nil {
 		return err
 	}
-	if err = remoteRead(rec, remoteEffects); err != nil {
+	if err := remoteRead(rec, remoteEffects); err != nil {
 		return err
 	}
 	return remoteQuiet(ctx, rec, ended)
