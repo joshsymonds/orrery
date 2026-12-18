@@ -331,7 +331,12 @@ func TestClaudeHoldDoesNotFinishTheTurn(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
 	args := []string{"--input-format", "stream-json", "--output-format", "stream-json"}
-	c, err := newClaude(args, noEnv, &out, func(context.Context, Request) (Reply, error) { return Reply{Hold: true}, nil })
+	c, err := newClaude(
+		args,
+		noEnv,
+		&out,
+		func(context.Context, Request) (Reply, error) { return Reply{Hold: true}, nil },
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

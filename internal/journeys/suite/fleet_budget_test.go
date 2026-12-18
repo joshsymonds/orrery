@@ -88,12 +88,12 @@ func requireWardenWork(sc *journeys.Scenario) {
 			if e.Source != "peer" || e.Role != "warden" || e.Phase != "start" {
 				continue
 			}
-			switch e.Kind {
-			case journeys.Process:
+			switch {
+			case e.Kind == journeys.Process:
 				got.processes++
-			case journeys.Prompt:
+			case e.Kind == journeys.Prompt:
 				got.prompts++
-			case journeys.Command:
+			case e.Kind == journeys.Command:
 				got.commands++
 			}
 		}

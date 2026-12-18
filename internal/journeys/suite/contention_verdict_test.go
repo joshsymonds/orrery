@@ -149,6 +149,16 @@ func TestFleetIntervals(t *testing.T) {
 		verdict  func([]journeys.Event) []journeys.Check
 		want     map[string]bounds
 	}
+	partition := func(d disruption, queue, recovery bounds) fleetCase {
+		return fleetCase{
+			d.name,
+			partitionTrace(d),
+			d.spans(),
+			d.required(),
+			d.checks,
+			map[string]bounds{"queue": queue, "recovery": recovery},
+		}
+	}
 	cases := []fleetCase{
 		// queue: beta queued until beta granted. recovery: alpha released until beta granted.
 		{"fleet-contention", contentionTrace(t), contentionSpans(), contentionRequired(), contentionChecks,
@@ -159,20 +169,10 @@ func TestFleetIntervals(t *testing.T) {
 		// queue: the command submitted until its wait answered. recovery: the restore began until that answer.
 		{remoteName, remoteTrace(), remoteSpans(), remoteRequired(), remoteChecks,
 			map[string]bounds{"queue": {3, 8}, "recovery": {6, 8}}},
-	}
-	// queue: the second prompt sent until its turn was placed. recovery: the mend began, or with none the holder was
-	// gone, until that turn was placed.
-	for _, p := range []struct {
-		d    disruption
-		want map[string]bounds
-	}{
-		{cutLink(), map[string]bounds{"queue": {7, 11}, "recovery": {9, 11}}},
-		{cutNode(), map[string]bounds{"queue": {8, 13}, "recovery": {10, 13}}},
-		{cutHolder(), map[string]bounds{"queue": {7, 10}, "recovery": {6, 10}}},
-	} {
-		cases = append(cases, fleetCase{
-			p.d.name, partitionTrace(p.d), p.d.spans(), p.d.required(), p.d.checks, p.want,
-		})
+		// The second prompt waits for placement. Recovery starts with the mend or holder loss.
+		partition(cutLink(), bounds{7, 11}, bounds{9, 11}),
+		partition(cutNode(), bounds{8, 13}, bounds{10, 13}),
+		partition(cutHolder(), bounds{7, 10}, bounds{6, 10}),
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
