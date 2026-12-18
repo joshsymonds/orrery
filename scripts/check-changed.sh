@@ -21,7 +21,8 @@
 #   - Go: the package of each changed file, plus every package that imports one of them, directly or not, through its
 #     own code or its tests'. A changed file's package is the nearest directory, its own or one above it, that holds a
 #     .go file, so a file a package embeds or its tests read, such as a role text or a testdata fixture, selects the
-#     package it sits under. A selected cmd/orrery or cmd/orreryd also selects the tests that build and run those
+#     package it sits under. go ignores testdata, so a .go file under one selects the package above the testdata, which
+#     is also the package --preflight lints for it. A selected cmd/orrery or cmd/orreryd also selects the tests that build and run those
 #     binaries, internal/integration, internal/journeys/suite and, for cmd/orrery, internal/tmuxconf. A selected
 #     cmd/orrery also selects every package whose test variant depends on internal/holdertest, since holdertest.Main
 #     builds cmd/orrery for its tests; that dependency is read from the same go list output, so a new test that uses
@@ -93,6 +94,21 @@ echo "check-changed: $(printf '%s\n' "$changed" | wc -l) changed files"
 
 has() { printf '%s\n' "$changed" | grep -qE "$1"; }
 
+# The directory of a changed file's package: the nearest directory, the file's own or one above it, that still exists
+# and holds a .go file, else ".". go ignores testdata, so a file under one, even a .go file, belongs to the package above.
+pkg_dir() {
+    local d
+    d="/$(dirname "$1")/"
+    d=${d%%/testdata/*}
+    d=${d#/}
+    d=${d%/}
+    d=${d:-.}
+    while [ "$d" != "." ] && ! { [ -d "$d" ] && compgen -G "$d/*.go" > /dev/null; }; do
+        d=$(dirname "$d")
+    done
+    echo "$d"
+}
+
 # The repo-wide scans: Go tests that read files the import graph does not lead them to, so the selection above does not
 # pick them for a change to what they read. Each line is a package, the -run pattern of its tests that read those
 # files, and an extended regex of the changed paths that run them. A scan runs when such a path changed and its package
@@ -125,8 +141,8 @@ if [[ $preflight == yes ]]; then
     while IFS= read -r file; do
         [[ $file == *.go ]] || continue
         if [[ -f $file ]]; then files+=("./$file"); fi
-        dir=$(dirname "./$file")
-        if compgen -G "$dir/*.go" >/dev/null; then dirs["$dir"]=1; fi
+        dir=$(pkg_dir "$file")
+        if compgen -G "$dir/*.go" >/dev/null; then dir=./$dir; dirs["${dir%/.}"]=1; fi
     done <<< "$changed"
     if (( ${#files[@]} )); then
         golangci-lint fmt --diff "${files[@]}" || failed=1
@@ -169,14 +185,11 @@ listing=""
 if [ "$all_go" = yes ]; then
     pkgs="./..."
 else
-    # The package of each changed file, as an import path: the nearest directory that still exists and holds a .go file,
-    # the file's own or one above it. A file under no such directory, such as one under web/ or docs/, seeds nothing.
+    # The package of each changed file, as an import path (pkg_dir). A file under no package directory, such as one under
+    # web/ or docs/, seeds nothing.
     seeds=""
     while IFS= read -r file; do
-        d=$(dirname "$file")
-        while [ "$d" != "." ] && ! { [ -d "$d" ] && compgen -G "$d/*.go" > /dev/null; }; do
-            d=$(dirname "$d")
-        done
+        d=$(pkg_dir "$file")
         if [ "$d" != "." ]; then
             seeds="$seeds $module/$d"
         fi
