@@ -17,6 +17,7 @@ func TestJourneys(t *testing.T) {
 		t.Fatal("no such journey selection")
 	}
 	runner := prepare(t)
+	if os.Getenv("ORRERY_JOURNEY_PROOF") == "runtime" {t.Run("controls",runner.controls)}
 	t.Logf("revision %s, selected %d", runner.revision, len(cases))
 	for _, sc := range cases {
 		t.Run(sc.Name, func(t *testing.T) {
