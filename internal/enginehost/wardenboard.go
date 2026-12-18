@@ -41,7 +41,7 @@ func (view *signalView) join(work []store.SignalWork) error {
 			Project: wait.Project,
 			State:   waitingState,
 			Machine: cmp.Or(wait.ReasonOn, wait.Expected.Machine),
-			Reason:  string(wait.Reason),
+			Reason:  cmp.Or(wait.MemberRejection, string(wait.Reason)),
 			SinceMs: unixMilliOf(wait.Since),
 		}
 		row := &signalRow{

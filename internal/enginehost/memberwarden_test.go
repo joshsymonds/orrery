@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -144,7 +145,7 @@ func (b rejectingMemberBroker) DecideMembers(ctx context.Context, decisions []gr
 	if decisions[0].Choice == "local_fast" {
 		// Only the second row remains live after a partial application.
 		b.offers = b.offers[len(decisions)-1:]
-		return &grants.InvalidMemberDecisionError{Index: 0}
+		return &grants.InvalidMemberDecisionError{Index: 0, Cause: "remote-only request cannot run locally"}
 	}
 	return b.burstBroker.DecideMembers(ctx, decisions)
 }
@@ -162,7 +163,7 @@ func TestMemberWardenBrokerRejection(t *testing.T) {
 	f.steps.end(first, wardenDoneRow(invalid))
 	next := f.nextMemberStep()
 	prompt := f.prompt(1)
-	if !strings.Contains(prompt, "rejected local_fast place 1") ||
+	if !strings.Contains(prompt, "rejected local_fast place 1 (remote-only request cannot run locally)") ||
 		!strings.Contains(prompt, `row 1 request="job-001"`) ||
 		strings.Contains(prompt, "private-") ||
 		strings.Contains(prompt, "job-000") ||
@@ -179,30 +180,92 @@ func TestMemberWardenBrokerRejection(t *testing.T) {
 	}
 	f.wake(grants.FleetWakeMember)
 	f.nextMemberStep()
+	if !strings.Contains(f.prompt(2), "remote-only request") {
+		t.Fatal("fresh wake lost correction for remaining token")
+	}
 	lab.expectWait(t, 1, 1)
 }
 
 func TestMemberWardenRepeatedRejection(t *testing.T) {
-	f := newFleetWardenTest(t, "")
-	lab := &burstBroker{f.broker, memberBurst(1), make(chan []grants.MemberDecision, 1)}
-	f.warden.cfg.Broker = lab
+	ctx := t.Context()
+	cmd := newCommandFixture(t, nil, "")
+	fixture, broker := proofWithBroker(t, grants.Config{
+		Store: cmd.st, Hosts: map[string]grants.HostProcesses{commandHostName: nil}, MemberAdmission: true,
+	})
+	cmd.runs.cfg.Pools = broker
+	cmd.runs.cfg.Environ = fixture.executor.Captures.captures.environ
+	f := fleetWardenWithStore(t, cmd.st, "")
+	f.warden.cfg.Broker = broker
+	argv := []string{"/bin/true"}
+	run := cmd.add(argv, argv, t.TempDir(), "")
+	done := cmd.launchAsync(run)
+	if ev := cmd.next().ev; ev.Queued == nil || ev.Queued.Reason != string(grants.WaitWarden) {
+		t.Fatalf("initial queue event %+v", ev)
+	}
+	id := commandRunID(run.ID)
+	defer func() {
+		if err := cmd.runs.Stop(ctx, id, "withdraw"); err != nil {
+			t.Error(err)
+		}
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
 	bad := wardenDoneRow(`{"status":"done","decisions":[]}`)
 	f.steps.queue(bad)
 	f.steps.queue(bad)
 	f.steps.queue(wardenDoneRow(memberWait))
-	f.wake(grants.FleetWakeMember)
+	broker.OnFleetWake(func(w grants.FleetWake) { f.warden.Wake(ctx, w) })
 	f.nextMemberStep()
 	f.nextMemberStep()
 	f.warden.drives.Wait()
-	if len(f.steps.stepStarts()) != 2 || len(f.timers.delays) != 0 || len(lab.got) != 0 {
-		t.Fatal("repeated rejection launched another call, armed a timer or reached the broker")
+
+	offers := broker.MemberOffers()
+	if len(offers) != 1 || cmd.stored(run).State != store.CommandQueued || len(f.steps.stepStarts()) != 2 ||
+		len(f.timers.delays) != 0 || len(f.owner.told()) != 0 {
+		t.Fatal("rejection changed the request, started more work or notified the owner")
+	}
+	const want = "return at least one ruling"
+	watch := stepRun{stepRunConfig: stepRunConfig{id: run.Caller, store: cmd.st, pools: broker}}
+	clock := watch.liveCommandClocks(ctx, time.Now())
+	if !strings.Contains(clock, want) || strings.Contains(clock, offers[0].Token) {
+		t.Errorf("caller monitor after rejected correction: %q", clock)
+	}
+	service := &commandService{runs: cmd.runs}
+	result, err := service.ReadCommand(ctx, commandRead(id, run.Caller, false))
+	if err != nil || result.Msg.State != store.CommandQueued || !strings.Contains(result.Msg.Reason, want) {
+		t.Errorf("queued command_result: %v, %v", result, err)
+	}
+	reads := MachineReads{Store: cmd.st, Broker: broker, Now: commandTestTime}
+	board, err := reads.SignalAccess(cmd.st).
+		Board(ctx, SignalScope{Session: "warden", Fleet: true}, &v1.WardenBoardRequest{Request: offers[0].RequestID})
+	if err != nil || len(board.GetEntries()) != 1 {
+		t.Fatalf("Warden board: %v, %v", board, err)
+	}
+	reason := board.Entries[0].Reason
+	if !strings.Contains(reason, want) || strings.Contains(reason, offers[0].Token) {
+		t.Errorf("Warden board after rejected correction: %q", reason)
+	}
+	t.Logf("starts=2 timers=0 caller=%q board=%q", clock, reason)
+}
+
+func TestMemberWardenAlternatingRejections(t *testing.T) {
+	f := newFleetWardenTest(t, "")
+	lab := &burstBroker{f.broker, memberBurst(1), make(chan []grants.MemberDecision, 1)}
+	f.warden.cfg.Broker = lab
+	empty := wardenDoneRow(`{"status":"done","decisions":[]}`)
+	unknown := wardenDoneRow(strings.Replace(memberWait, "[1]", "[9]", 1))
+	for _, row := range []store.StepRow{empty, unknown, empty, unknown, wardenDoneRow(memberWait)} {
+		f.steps.queue(row)
 	}
 	f.wake(grants.FleetWakeMember)
-	f.nextMemberStep()
-	if !strings.Contains(f.prompt(2), "return at least one ruling") {
-		t.Fatal("fresh wake lost the pending correction")
+	f.warden.drives.Wait()
+	if n := len(f.steps.stepStarts()); n != 2 || len(f.timers.delays) != 0 || len(lab.got) != 0 {
+		t.Fatalf("alternating rejections: starts=%d timers=%d decisions=%d", n, len(f.timers.delays), len(lab.got))
 	}
-	lab.expectWait(t, 0, 1)
+	if !strings.Contains(f.prompt(1), "return at least one ruling") {
+		t.Fatal("missing correction")
+	}
 }
 
 func TestMemberDenialIsTerminal(t *testing.T) {

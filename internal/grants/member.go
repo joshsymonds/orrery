@@ -65,6 +65,7 @@ type MemberDecision struct {
 // One offer belongs to one attached stream. It cannot survive requeue,
 // cancellation, a change of routes or size, or a daemon restart.
 type memberReview struct {
+	rejection   string
 	conditions  map[int]*Grant
 	after       *Grant
 	conditional int
@@ -243,23 +244,56 @@ func (d MemberDecision) Allows(origin string, places []MemberPlace) bool {
 	return origin != "" && places[d.Place-1].Machine == origin && places[d.Place-1].Runner == ""
 }
 
-func (b *Broker) acceptsMember(e *waiter, d MemberDecision) bool {
-	if d.Choice == memberAfter && e.review.conditions[d.Place] == nil {
-		return false
+// RetainMemberRejection explains an unresolved page to the waiting callers.
+// Token matching keeps a replacement request from inheriting the old failure.
+// This neither settles the queue nor changes the wait used for admission.
+func (b *Broker) RetainMemberRejection(tokens []string, detail string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return
 	}
+	page := make(map[string]bool, len(tokens))
+	for _, token := range tokens {
+		page[token] = true
+	}
+	for _, e := range b.waiting {
+		if !e.unattached && e.review.token != "" && page[e.review.token] {
+			e.review.rejection = "Warden answer rejected after correction: " + detail
+		}
+	}
+}
+
+// Keep diagnostic text separate from the wait checked by host admission.
+func (e *waiter) memberRejection() string {
+	if e.reason == WaitWarden {
+		return e.review.rejection
+	}
+	return ""
+}
+
+// Return only fixed explanations. Candidates may contain private endpoints.
+func (b *Broker) memberDecisionFault(e *waiter, d MemberDecision) string {
 	if !d.Valid(max(1, len(e.review.places))) {
-		return false
+		return "invalid choice, place, seconds or reason"
+	}
+	if d.Choice == memberAfter && e.review.conditions[d.Place] == nil {
+		return "after_release condition unavailable at this place"
 	}
 	if d.Choice != memberFast && d.Choice != memberRequired {
-		return true
+		return ""
 	}
 	if e.req.RemoteOnly {
-		return false
+		return "remote-only request cannot run locally"
 	}
 	if len(e.review.places) == 0 {
-		return len(e.req.Routes) == 0
+		if len(e.req.Routes) == 0 {
+			return ""
+		}
+	} else if e.review.places[d.Place-1] == (Candidate{Machine: b.hostOr(e.req.Host)}) {
+		return ""
 	}
-	return e.review.places[d.Place-1] == (Candidate{Machine: b.hostOr(e.req.Host)})
+	return "place is not the origin candidate"
 }
 
 // ErrStaleMemberOffer means some tokens were no longer outstanding. All
@@ -268,9 +302,14 @@ var ErrStaleMemberOffer = errors.New("stale Warden member offer")
 
 // InvalidMemberDecisionError identifies the first rejected live decision by its
 // zero-based position in the submitted batch. Other valid decisions still apply.
-type InvalidMemberDecisionError struct{ Index int }
+type InvalidMemberDecisionError struct {
+	Index int
+	Cause string
+}
 
-func (*InvalidMemberDecisionError) Error() string { return "invalid Warden member decision" }
+func (e *InvalidMemberDecisionError) Error() string {
+	return "invalid Warden member decision: " + e.Cause
+}
 
 // DecideMembers applies current decisions together, then rechecks placements under lock.
 func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) error {
@@ -297,9 +336,9 @@ func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) 
 			stale = true
 			continue
 		}
-		if !b.acceptsMember(e, d) {
+		if cause := b.memberDecisionFault(e, d); cause != "" {
 			if invalid == nil {
-				invalid = &InvalidMemberDecisionError{Index: i}
+				invalid = &InvalidMemberDecisionError{Index: i, Cause: cause}
 			}
 			continue
 		}
@@ -309,6 +348,7 @@ func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) 
 			"choice", d.Choice, "place", d.Place, "seconds", d.Seconds)
 		r := &e.review
 		r.token = ""
+		r.rejection = ""
 		switch d.Choice {
 		case "approve", memberFast, memberRequired, memberPack:
 			r.approved = d.Place

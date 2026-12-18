@@ -132,6 +132,9 @@ func (s *commandService) ReadCommand(
 	if err != nil {
 		return nil, commandRPCError(connect.CodeInternal, err)
 	}
+	if run.State == store.CommandQueued && !run.Fenced {
+		reply.Reason = commandWaiters(c.cfg.Pools)[physicalCommandID(run)].MemberRejection
+	}
 	if req.Msg.GetWait() {
 		if err = c.cfg.Store.MarkCallerEvent(ctx, store.CommandEventID(id), caller, c.now()); err != nil {
 			return nil, commandRPCError(connect.CodeInternal, err)

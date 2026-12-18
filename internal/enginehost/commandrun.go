@@ -444,7 +444,7 @@ func (c *CommandRuns) queuedEvent(req grants.Request, position int, again bool) 
 			event.CPUs = int32(math.Ceil(waiter.Expected.Cores()))
 			event.MemoryBytes = waiter.Expected.PeakBytes
 			event.Machine = waiter.Expected.Machine
-			event.Reason = string(waiter.Reason)
+			event.Reason = waiter.ReasonText()
 			return event
 		}
 	}

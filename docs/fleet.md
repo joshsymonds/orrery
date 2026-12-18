@@ -272,9 +272,16 @@ node registration mechanism, runner, launcher, credential or permission to trans
 Look for the read-only `fleet-member-admission` step and the `awaiting Warden` wait reason.
 If the judge cannot answer, inspect the controller log for `member admission pending`.
 Interrupted steps retry on the existing timer. A rejected answer prompts an immediate
-correction on a fresh page. For a broker rejection, Warden sees the rejected choice and
-place against the offer's current row. If the same rejection recurs on the same offers,
-the log shows `repeated=true`. The requests stay queued until another member wake.
+correction on a fresh page. For a broker rejection, Warden sees the cause, choice and
+place against the offer's current row. If an answer fails after a correction was shown
+and the ordered offers on that page have not changed, the log shows `stalled=true`.
+The detail can differ between answers. The broker keeps the latest explanation on
+the affected live offers. Look for `Warden answer rejected after correction` in
+pool status, the caller's step monitor, `command_result` and `warden_board`.
+The request stays queued without a grant. Warden continues with unaffected offers
+and can revisit stalled offers on a fresh member wake. A ruling or a replacement
+offer clears the explanation. No timer or owner notification is created by the rejection.
+
 Use the existing manual release procedure for a broken daemon. Waits belong to the
 acquisition stream. A disconnected caller must reacquire and cannot reuse a prior
 decision. This increment does not activate the durable R9 journal or generic transport.

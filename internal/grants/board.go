@@ -161,8 +161,9 @@ func (b *Broker) boardRunLocked(host, id string, run *waiter) BoardRun {
 }
 func (b *Broker) boardWaitLocked(entry *waiter) BoardWait {
 	return BoardWait{
-		Comparison: entry.req.comparisonText(),
-		Request:    entry.id, Epic: entry.req.Epic, Ref: entry.req.Ref, Project: entry.req.Project,
+		MemberRejection: entry.memberRejection(),
+		Comparison:      entry.req.comparisonText(),
+		Request:         entry.id, Epic: entry.req.Epic, Ref: entry.req.Ref, Project: entry.req.Project,
 		Repository: entry.req.Repository, RepositoryHost: b.hostOr(entry.req.Host),
 		Kind: entry.req.Kind, Command: slices.Clone(entry.req.Command), Expected: entry.expected, Since: entry.queuedAt,
 		Reason: entry.reason, ReasonOn: entry.reasonOn, Admit: entry.admit,

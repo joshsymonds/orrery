@@ -406,7 +406,7 @@ func waiterOf(waiter grants.WaiterStatus) (*v1.PoolWaiter, error) {
 		Command:           waiter.Command,
 		Count:             count,
 		Since:             unixSeconds(waiter.Since),
-		Reason:            string(waiter.Reason),
+		Reason:            waiter.ReasonText(),
 		ExpectedPeakBytes: waiter.Expected.PeakBytes,
 		ExpectedCpuUsec:   waiter.Expected.CPUUsec,
 		ExpectedMeasured:  waiter.Expected.Measured,

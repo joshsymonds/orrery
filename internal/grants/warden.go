@@ -132,4 +132,7 @@ type BoardWait struct {
 	Reason         WaitReason
 	ReasonOn       string
 	Admit          AdmitRuling
+
+	// MemberRejection explains an unresolved answer without changing Reason.
+	MemberRejection string `json:",omitempty"`
 }

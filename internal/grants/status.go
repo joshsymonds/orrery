@@ -83,6 +83,14 @@ type WaiterStatus struct {
 	Since     time.Time
 	Reason    WaitReason
 	Expected  Expectation
+
+	// MemberRejection explains an unresolved answer without changing Reason.
+	MemberRejection string `json:",omitempty"`
+}
+
+// ReasonText includes any retained correction for the caller.
+func (w WaiterStatus) ReasonText() string {
+	return cmp.Or(w.MemberRejection, string(w.Reason))
 }
 
 // HoldStatus is an owner hold on a member of a host, and when it was placed.
@@ -165,8 +173,9 @@ func (b *Broker) poolStatusLocked(use *poolUse) PoolStatus {
 			commandID = entry.req.Ref
 		}
 		ps.Waiters = append(ps.Waiters, WaiterStatus{
-			CommandID: commandID,
-			Position:  i + 1, Project: entry.req.Project, Command: slices.Clone(entry.req.Command),
+			MemberRejection: entry.memberRejection(),
+			CommandID:       commandID,
+			Position:        i + 1, Project: entry.req.Project, Command: slices.Clone(entry.req.Command),
 			Count: count, Since: entry.queuedAt, Reason: entry.reason, Expected: entry.expected,
 		})
 	}

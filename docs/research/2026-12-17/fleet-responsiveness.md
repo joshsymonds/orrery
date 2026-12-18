@@ -94,6 +94,19 @@ bash scripts/in-devenv -c 'export GOMAXPROCS=2 GOFLAGS="-p=2 -trimpath -tags=sql
 go test -count=1 -timeout=2m -v -run "^(TestMember.*|TestAfterRelease|TestLocalRulings|TestStepLoopReturnCheck.*)$" ./internal/grants ./internal/enginehost'
 ```
 
+## Second review of rejected answers
+
+On Vermissian, the [quiet command and alternating answers](../../../internal/enginehost/memberwarden_test.go), [page boundary](../../../internal/enginehost/member_batch_test.go) and [broker causes](../../../internal/grants/member_test.go) reproduced both findings on `c504489d3`. The same focused command above runs these cases with disposable storage and scripted replies. These captures compare that base with the accompanying fix.
+
+| Scenario | Base | With the fix |
+|---|---|---|
+| One live command, two empty answers, no injected wake | Monitor and board showed `awaiting Warden`. The queued command result had no reason. | All three showed `Warden answer rejected after correction: return at least one ruling`. Two starts, zero timers, no owner notification. |
+| Empty answer and unknown row alternating, then a valid wait to end the script | `starts=5 timers=0 decisions=1` | Two starts, zero timers, zero decisions. |
+| A full rejected page followed by one unseen offer | `starts=2 timers=0`. The last offer never appeared. | Three starts including the last offer's own wait, zero retry timers. |
+| Missing release condition, remote-only request and a private candidate differing from the origin | All three returned `invalid Warden member decision`. | Each names its cause. The correction follows a renumbered offer without showing private fields. |
+
+The comparison uses the ordered tokens still outstanding after a shown correction. A changed rejection alone leaves the page stalled. The broker keeps the explanation on the live review, separate from the wait checked by host admission. The drive skips those offers while it handles later rows. This verifies visibility and bounded work on a quiet queue. It does not predict when a model will act or how long a live command will wait.
+
 ## Other checks and live follow-up
 
 * [TestMemberPinsSmallerWorker](../../../internal/grants/broker_place_test.go) changes an endpoint behind the same public machine name. Only a fresh token grants the new address. [TestMemberDecision and TestMemberReconnectRefreshesOffer](../../../internal/grants/member_test.go) cover invalid live choices alongside stale ones, and a detached wait losing its old token.

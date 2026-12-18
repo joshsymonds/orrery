@@ -205,3 +205,28 @@ func TestMemberWardenFullStalePage(t *testing.T) {
 		t.Fatal("stale page caused extra work")
 	}
 }
+
+func TestMemberWardenRejectedPage(t *testing.T) {
+	f := newFleetWardenTest(t, "")
+	offers := memberBurst(500)
+	_, n, err := memberIndex(offers)
+	if err != nil || n == 0 || n >= len(offers) {
+		t.Fatalf("need a full page and an untouched row, got %d, %v", n, err)
+	}
+	lab := &burstBroker{f.broker, offers[:n+1], make(chan []grants.MemberDecision, 1)}
+	f.warden.cfg.Broker = lab
+	bad := wardenDoneRow(`{"status":"done","decisions":[]}`)
+	f.steps.queue(bad)
+	f.steps.queue(bad)
+	f.steps.queue(wardenDoneRow(memberWait))
+	f.wake(grants.FleetWakeMember)
+	f.warden.drives.Wait()
+	if starts := len(f.steps.stepStarts()); starts != 3 || len(f.timers.delays) != 0 {
+		t.Fatalf("untouched row after rejected page: starts=%d timers=%d", starts, len(f.timers.delays))
+	}
+	if !strings.Contains(f.prompt(2), fmt.Sprintf("row 1 request=%q", offers[n].RequestID)) ||
+		strings.Contains(f.prompt(2), "return at least one ruling") {
+		t.Fatal("untouched offer inherited the rejected page")
+	}
+	lab.expectWait(t, n, 1)
+}

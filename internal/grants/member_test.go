@@ -64,12 +64,22 @@ func TestMemberDecision(t *testing.T) {
 	if !ok || rejected.Index != 1 || errors.Is(err, ErrStaleMemberOffer) {
 		t.Fatalf("stale token masked invalid decision on a live offer: %v", err)
 	}
+	b.RetainMemberRejection([]string{offer.Token}, "missing ruling")
+	b.RetainMemberRejection([]string{deny.Token}, "obsolete")
+	pending := b.FleetBoard().First[0]
+	if pending.Reason != WaitWarden || AdmitWaives(pending.Reason) ||
+		!strings.Contains(pending.MemberRejection, "missing ruling") || b.MemberOffers()[0].Token != offer.Token {
+		t.Fatalf("rejection changed authority or stale feedback replaced it: %+v", pending)
+	}
 	wait := MemberDecision{Token: offer.Token, Choice: "wait", Seconds: 17, Reason: "another job finishing"}
 	if err := b.DecideMembers(ctx, []MemberDecision{wait}); err != nil {
 		t.Fatal(err)
 	}
 	if len(b.MemberOffers()) != 0 || len(storedGrants(t, s)) != 0 {
 		t.Fatal("deferred request became runnable")
+	}
+	if b.FleetBoard().First[0].MemberRejection != "" {
+		t.Fatal("accepted deferral kept rejection")
 	}
 	// A new measurement cannot authorize a launch or shorten the wait.
 	b.mu.Lock()
@@ -83,6 +93,10 @@ func TestMemberDecision(t *testing.T) {
 	next := b.MemberOffers()
 	if len(next) != 1 || next[0].Token == offer.Token || next[0].Expected.PeakBytes != offer.Expected.PeakBytes+1 {
 		t.Fatal("deferral did not refresh the offer")
+	}
+	b.RetainMemberRejection([]string{offer.Token}, "late rejection")
+	if b.FleetBoard().First[0].MemberRejection != "" {
+		t.Fatal("fresh offer inherited rejection")
 	}
 	offer = next[0]
 	approve := MemberDecision{Token: offer.Token, Choice: "local_required", Place: 1, Reason: "free"}
@@ -235,4 +249,39 @@ func TestAfterRelease(t *testing.T) {
 	}
 	cancel()
 	second.finish(t)
+}
+
+func TestMemberRejectionCauses(t *testing.T) {
+	b, _ := newBroker(t)
+	b.host = "controller"
+	b.memberAdmission = true
+	b.hosts = map[string]HostProcesses{testHost: nil}
+	for _, tc := range []struct {
+		choice  string
+		seconds int
+		remote  bool
+		place   Candidate
+		want    string
+	}{
+		{memberAfter, 5, false, Candidate{}, "after_release condition"},
+		{memberFast, 0, true, Candidate{}, "remote-only"},
+		{memberRequired, 0, false, Candidate{Machine: testHost, Address: "private"}, "origin candidate"},
+	} {
+		t.Run(tc.choice, func(t *testing.T) {
+			w := &waiter{id: "request", req: Request{Host: testHost, RemoteOnly: tc.remote},
+				review: memberReview{token: "offer", places: []Candidate{tc.place}}}
+			b.mu.Lock()
+			b.waiting = []*waiter{w}
+			b.mu.Unlock()
+			d := MemberDecision{Token: "offer", Choice: tc.choice, Place: 1, Reason: "private", Seconds: tc.seconds}
+			err := b.DecideMembers(t.Context(), []MemberDecision{d})
+			rejected, ok := errors.AsType[*InvalidMemberDecisionError](err)
+			if !ok || !strings.Contains(rejected.Error(), tc.want) || strings.Contains(err.Error(), "private") {
+				t.Errorf("rejection = %v, want %q without private fields", err, tc.want)
+			}
+			b.mu.Lock()
+			b.waiting = nil
+			b.mu.Unlock()
+		})
+	}
 }

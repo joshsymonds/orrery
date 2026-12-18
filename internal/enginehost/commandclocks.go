@@ -29,22 +29,18 @@ func (r *stepRun) liveCommandClocks(ctx context.Context, at time.Time) string {
 	if len(runs) == 0 {
 		return ""
 	}
-	waits := r.commandWaiters()
+	waits := commandWaiters(r.pools)
 	var out strings.Builder
 	for _, run := range firstRows(runs) {
 		id := commandRunID(run.ID)
-		physical := id
-		if run.Producer != 0 {
-			physical = commandRunID(run.Producer)
-		}
-		w, waiting := waits[physical]
+		w, waiting := waits[physicalCommandID(run)]
 		switch {
 		case waiting:
 			since := w.Since
 			if since.IsZero() {
 				since = run.Created
 			}
-			reason := string(w.Reason)
+			reason := w.ReasonText()
 			if reason != "" {
 				reason = ", " + reason
 			}
@@ -67,10 +63,17 @@ func (r *stepRun) liveCommandClocks(ctx context.Context, at time.Time) string {
 	return out.String()
 }
 
-func (r *stepRun) commandWaiters() map[string]grants.WaiterStatus {
+func physicalCommandID(run store.CommandRun) string {
+	if run.Producer != 0 {
+		return commandRunID(run.Producer)
+	}
+	return commandRunID(run.ID)
+}
+
+func commandWaiters(pools PoolCommands) map[string]grants.WaiterStatus {
 	waits := map[string]grants.WaiterStatus{}
-	if r.pools != nil {
-		for _, pool := range r.pools.Status().Pools {
+	if pools != nil {
+		for _, pool := range pools.Status().Pools {
 			for _, w := range pool.Waiters {
 				if w.CommandID != "" {
 					waits[w.CommandID] = w

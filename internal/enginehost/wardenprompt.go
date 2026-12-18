@@ -589,6 +589,9 @@ func wardenExpectedText(host string, expected grants.Expectation) string {
 // with routes waits for the reason of one of its places, so the reason alone would read as this host's when it is
 // another's. An empty host names any machine the reason was judged on.
 func wardenReasonText(host string, wait grants.BoardWait) string {
+	if wait.MemberRejection != "" {
+		return wait.MemberRejection
+	}
 	if wait.ReasonOn == "" || wait.ReasonOn == host {
 		return string(wait.Reason)
 	}
