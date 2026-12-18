@@ -4,11 +4,13 @@ package suite
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/timeline"
 )
 
 func TestJourneys(t *testing.T) {
@@ -26,18 +28,33 @@ func TestJourneys(t *testing.T) {
 			t.Parallel()
 			ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 			defer cancel()
-			res, err := runner.launch(ctx, sc.Name, "normal", nil)
+			started := time.Now()
+			res, runErr := runner.launch(ctx, sc.Name, "normal", nil)
+			report, err := timeline.Report(sc, runner.revision, res, runErr, time.Since(started))
+			t.Logf(
+				"%s %v setup=%v work=%v teardown=%v prompts=%dB attempts=%v checks=%d",
+				sc.Name,
+				report.Elapsed,
+				report.Time.Stages["setup"],
+				report.Time.Stages["work"],
+				report.Time.Stages["teardown"],
+				report.Time.PromptBytes,
+				report.Time.Attempts,
+				len(report.Checks),
+			)
+			if dir := os.Getenv("ORRERY_JOURNEY_OUTPUT"); dir != "" {
+				data, encodeErr := json.Marshal(report)
+				if encodeErr != nil {
+					t.Fatal(encodeErr)
+				}
+				if writeErr := os.WriteFile(filepath.Join(dir, sc.Name+".json"), data, 0600); writeErr != nil {
+					t.Fatal(writeErr)
+				}
+			}
 			if err != nil {
-				t.Fatalf("journey process: %v", err)
-			}
-			for _, ev := range res.Events {
-				t.Logf("%v %s %s %s %s %s %d", ev.Elapsed, ev.Source, ev.Kind, ev.Name, ev.Phase, ev.Outcome, ev.Bytes)
-			}
-			if res.Version != 1 || res.Name != sc.Name || res.Revision != runner.revision || !res.Passed ||
-				res.Failure != "" {
-				t.Fatalf("incomplete journey %q: %s, checks %v", sc.Name, res.Failure, res.Checks)
-			}
-			if err := journeys.Verify(sc.Required, res.Checks); err != nil {
+				for _, ev := range res.Events {
+					t.Logf("%v %s %s %s %s %s", ev.Elapsed, ev.Source, ev.Kind, ev.Name, ev.Phase, ev.Outcome)
+				}
 				t.Fatal(err)
 			}
 		})
