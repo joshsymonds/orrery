@@ -146,6 +146,35 @@ func TestEarlierReleaseBindsTheLaterReleaseItPrecedes(t *testing.T) {
 	}
 }
 
+// Each retained policy measures the checkout it was given. Even the local
+// claim is bound to the later release that was present at discovery.
+func TestEarlierReleaseClaimRejectsChangedDelivery(t *testing.T) {
+	t.Parallel()
+	p := newProofWorld(t)
+	recipe, _ := p.c.claimsDeclared(t)
+	later := p.branch(t, "later", p.fixed, map[string]string{notesFile: notes}, "later notes")
+	req := p.claimRequest(t, p.fixed, "claim", []proof.RecipeClaim{claim("claim", namedTest)}, nil)
+	req.Delivery, req.LocalChange = p.sequence(later), earlierChange
+	// Plan order need not be release order. Both bases resolve at
+	// acceptance, before the first Change ships.
+	req.Delivery[1].Base = p.base
+	slices.Reverse(req.Delivery)
+	_, run := p.choose(t, recipe, req, p.c.env, nil)
+	requireOrdered(t, run.Manifest, req.Delivery)
+	if len(run.Manifest.Coverage.Gaps) != 0 || len(inputsNamed(run.Manifest.Sources, laterChange)) != 0 {
+		t.Fatalf("earlier claim must measure only the local release: %v", run.Manifest)
+	}
+	obs, _ := p.observe(t, recipe, run, p.c.env, nil)
+	if member(obs, acceptedClaim).GetState() != v1.ProofRecord_OUTCOME_SUCCEEDED {
+		t.Fatal("local greeting claim did not pass")
+	}
+	run.Delivery[0].Candidate = p.branch(t, "another", p.fixed,
+		map[string]string{notesFile: notes}, "different release with identical files")
+	if _, err := p.exchange(t, p.repo, run, p.c.env, recipe.Argv); !exited(err) {
+		t.Fatalf("executed after later release changed: %v", err)
+	}
+}
+
 // A fresh measurement at the later release holds the earlier release and credits it as a source, as any held peer.
 func TestLaterReleaseMeasuresTheEarlierRelease(t *testing.T) {
 	t.Parallel()
@@ -190,6 +219,8 @@ func TestEarlierReleaseRefusesALaterReleaseItCannotMeasure(t *testing.T) {
 			d[1].Base, d[1].Candidate = rewritten, rewrittenLater
 		}},
 		{"a later release on another target", func(d []proof.DeliveryMember) { d[1].TargetRef = "refs/heads/other" }},
+		{"an abbreviated release", func(d []proof.DeliveryMember) { d[1].Candidate = later[:12] }},
+		{"an unknown release", func(d []proof.DeliveryMember) { d[1].Candidate = "ffffffffffffffffffffffffffffffffffffffff" }},
 		{"a later release with an empty delta from its base", func(d []proof.DeliveryMember) {
 			d[1].Candidate = empty
 		}},
