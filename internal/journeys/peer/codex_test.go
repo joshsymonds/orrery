@@ -1,34 +1,76 @@
 package peer
 
 import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/engine/codex"
 	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/exectest"
 )
 
+// TestMain gives the package a private CODEX_HOME, where the Codex peer keeps its threads as Codex does, and keeps the
+// developer's provider settings and credentials away from every test.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "orrery-peer-")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "peer tests: %v\n", err)
+		os.Exit(1)
+	}
+	code := 1
+	if guard, isolateErr := exectest.IsolateProviders(dir); isolateErr != nil {
+		fmt.Fprintf(os.Stderr, "peer tests: isolate providers: %v\n", isolateErr)
+	} else {
+		code = guard.Check(m.Run())
+	}
+	if err = os.RemoveAll(dir); err != nil {
+		fmt.Fprintf(os.Stderr, "peer tests: remove %s: %v\n", dir, err)
+		code = 1
+	}
+	os.Exit(code)
+}
+
 // The production Codex driver completes the app-server handshake with the peer, starts or resumes a thread under the
-// launch's sandbox, and runs a conversation: each prompt reaches the backend once with the thread's identity and the
-// app-server argv, and the reply returns as the final answer with usage.
+// launch's sandbox, and runs a conversation: each prompt reaches the backend once with the thread's identity, the
+// app-server argv and the policy the turn took effect under, and the reply returns as the final answer with usage.
 func TestCodexPeerServesProductionDriver(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		cfg     codex.Config
+		args    []string
 		sandbox string
+		policy  Policy
 	}{
-		"fresh reviewer": {cfg: codex.Config{Model: "fixture-codex", ReadOnly: true}, sandbox: "readOnly"},
-		"resumed writer": {cfg: codex.Config{Model: "fixture-codex", Resume: "fixture-thread"}, sandbox: "dangerFullAccess"},
+		"fresh reviewer": {
+			cfg:     codex.Config{Model: "fixture-codex", ReadOnly: true},
+			args:    codexLaunch(),
+			sandbox: "readOnly",
+			policy:  Policy{Sandbox: "readOnly", Approval: codex.ApprovalPolicy, ShellTool: true},
+		},
+		"resumed writer": {
+			cfg:     codex.Config{Model: "fixture-codex", Resume: "fixture-thread"},
+			args:    append(codexLaunch(), "-c", `model_reasoning_effort="low"`),
+			sandbox: "dangerFullAccess",
+			policy: Policy{
+				Effort: "low", Sandbox: "dangerFullAccess", Approval: codex.ApprovalPolicy,
+				ShellTool: true, Resumed: true,
+			},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			cfg := tc.cfg
 			cfg.Dir = t.TempDir()
 			cfg.Instructions = "fixture instructions"
-			args := codexLaunch()
 			rec := &recorder{reply: Reply{Text: fixtureAnswer}}
-			c := openCodex(t, cfg, args, rec.turn)
+			c := openCodex(t, cfg, tc.args, rec.turn)
 
 			if err := c.prompt("p1", fixturePrompt); err != nil {
 				t.Fatal(err)
@@ -70,20 +112,23 @@ func TestCodexPeerServesProductionDriver(t *testing.T) {
 				t.Fatal("second turn reused the first turn's id")
 			}
 
+			policy := tc.policy
 			want := []Request{
 				{
 					Harness: "codex",
 					Model:   "fixture-codex",
 					Prompt:  fixturePrompt,
 					Session: started.SessionID,
-					Args:    args,
+					Args:    tc.args,
+					Policy:  &policy,
 				},
 				{
 					Harness: "codex",
 					Model:   "fixture-codex",
 					Prompt:  "fixture follow-up",
 					Session: started.SessionID,
-					Args:    args,
+					Args:    tc.args,
+					Policy:  &policy,
 				},
 			}
 			if got := rec.requests(); !reflect.DeepEqual(got, want) {
@@ -92,6 +137,239 @@ func TestCodexPeerServesProductionDriver(t *testing.T) {
 			awaitCleanExit(t, c)
 		})
 	}
+}
+
+// verdictSchema is a closed step schema, which the driver sends to Codex unchanged as the turn's outputSchema.
+const verdictSchema = `{"type":"object","properties":{"verdict":{"type":"string","enum":["pass","fail"]}},` +
+	`"required":["verdict"],"additionalProperties":false}`
+
+// stepLaunch is the app-server argv production gives a read-only step denied the shell: the scoped Orrery MCP server
+// and a reasoning baseline that the turn's own effort overrides.
+func stepLaunch() []string {
+	return append(codexLaunch(),
+		"-c", `model_reasoning_effort="low"`,
+		"-c", "features.shell_tool=false",
+		"-c", `mcp_servers.orrery.command="/fixture/orrery"`,
+		"-c", `mcp_servers.orrery.args=["mcp","--step"]`,
+		"-c", "mcp_servers.orrery.required=true",
+	)
+}
+
+// A step turn tells the backend the policy it took effect under: the turn's effort over the launch baseline, its
+// sandbox, approval and outputSchema, the launch's MCP servers and the shell denial. The backend's tool exchanges come
+// back to the production driver as the launch server's MCP tool calls, and its structured return as the step's
+// structured output.
+func TestCodexPeerStepTurn(t *testing.T) {
+	t.Parallel()
+	cfg := codex.Config{
+		Dir: t.TempDir(), Model: "fixture-codex", Effort: "high", Schema: verdictSchema, Step: true, ReadOnly: true,
+	}
+	calls := []ToolCall{
+		{Name: "step_list", Input: json.RawMessage(`{"scope":"mine"}`), Output: "fixture steps"},
+		{Name: "step_get", Input: json.RawMessage(`{"id":"fixture-step"}`), Output: "fixture denial", Failed: true},
+	}
+	rec := &recorder{reply: Reply{Structured: json.RawMessage(`{"verdict":"pass"}`), Calls: calls}}
+	c := openCodex(t, cfg, stepLaunch(), rec.turn)
+	if err := c.prompt("p1", fixturePrompt); err != nil {
+		t.Fatal(err)
+	}
+	events := turnEvents(t, c.lines)
+
+	got := rec.requests()
+	if len(got) != 1 || got[0].Policy == nil {
+		t.Fatalf("backend requests: %+v", got)
+	}
+	policy := *got[0].Policy
+	if !jsonEqual(policy.Schema, verdictSchema) {
+		t.Fatalf("policy schema %s, want the turn's outputSchema %s", policy.Schema, verdictSchema)
+	}
+	policy.Schema = nil
+	if want := (Policy{
+		Effort: "high", Sandbox: "readOnly", Approval: codex.ApprovalPolicy, MCP: []string{"orrery"},
+	}); !reflect.DeepEqual(policy, want) {
+		t.Fatalf("policy:\n got %+v\nwant %+v", policy, want)
+	}
+
+	ended := only[session.TurnEnded](t, events)
+	if ended.IsError || !jsonEqual(ended.StructuredOutput, `{"verdict":"pass"}`) {
+		t.Fatalf("step return: %+v", ended)
+	}
+
+	var invoked []session.Block
+	results := make(map[string]session.Block)
+	for _, event := range events {
+		if block, ok := event.(session.Block); ok && block.Kind == session.BlockToolCall {
+			invoked = append(invoked, block)
+		} else if ok && block.Kind == session.BlockToolResult {
+			results[block.ToolUseID] = block
+		}
+	}
+	if len(invoked) != len(calls) || len(results) != len(calls) {
+		t.Fatalf("tool frames: %d calls and %d results for %d exchanges", len(invoked), len(results), len(calls))
+	}
+	for i, call := range calls {
+		block, result := invoked[i], results[invoked[i].ToolUseID]
+		if block.Name != "orrery."+call.Name || block.Action != session.ActionMCP ||
+			!jsonEqual(block.Input, string(call.Input)) {
+			t.Fatalf("tool call %d: %+v", i, block)
+		}
+		var content struct {
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal(result.Content, &content); err != nil || result.IsError != call.Failed {
+			t.Fatalf("tool result %d: %+v", i, result)
+		}
+		text := content.Message
+		if !call.Failed && len(content.Content) == 1 && content.Content[0].Type == "text" {
+			text = content.Content[0].Text
+		}
+		if text != call.Output {
+			t.Fatalf("tool result %d carries %s, want %q", i, result.Content, call.Output)
+		}
+	}
+	awaitCleanExit(t, c)
+}
+
+// The peer answers the account read a native holder makes with a synthetic ChatGPT account the holder can stamp usage
+// with, refuses a token refresh, and lists the MCP servers its launch configured. None of these reaches the backend.
+func TestCodexPeerAnswersAccountAndMCPStatus(t *testing.T) {
+	t.Parallel()
+	rec := &recorder{}
+	p := startPeer(t, "codex", stepLaunch(), rec.turn)
+	out := bufio.NewReader(p.stdout)
+	call := func(id, method, params string) (json.RawMessage, *rpcError) {
+		t.Helper()
+		if _, err := io.WriteString(
+			p.stdin,
+			`{"id":"`+id+`","method":"`+method+`","params":`+params+"}\n",
+		); err != nil {
+			t.Fatal(err)
+		}
+		line, err := out.ReadBytes('\n')
+		if err != nil {
+			t.Fatalf("no reply to %s: %v", method, err)
+		}
+		var reply struct {
+			ID     string          `json:"id"`
+			Result json.RawMessage `json:"result"`
+			Error  *rpcError       `json:"error"`
+		}
+		if err = json.Unmarshal(line, &reply); err != nil || reply.ID != id {
+			t.Fatalf("reply to %s: %s", method, line)
+		}
+		return reply.Result, reply.Error
+	}
+
+	if _, failure := call("i", "initialize", `{"clientInfo":{"name":"fixture","version":"0"}}`); failure != nil {
+		t.Fatalf("initialize: %+v", failure)
+	}
+	result, failure := call("a1", "account/read", `{"refreshToken":false}`)
+	var account struct {
+		Account struct {
+			Type string `json:"type"`
+		} `json:"account"`
+		User    string `json:"userId"`
+		Routing struct {
+			Workspace string `json:"chatgptAccountId"`
+		} `json:"workspaceRouting"`
+	}
+	if failure != nil || json.Unmarshal(result, &account) != nil || account.Account.Type != "chatgpt" ||
+		strings.TrimSpace(account.User) == "" || strings.TrimSpace(account.Routing.Workspace) == "" {
+		t.Fatalf("account: %s, %+v", result, failure)
+	}
+	if _, failure = call("a2", "account/read", `{"refreshToken":true}`); failure == nil {
+		t.Fatal("the peer answered a token refresh")
+	}
+	result, failure = call("m1", "mcpServerStatus/list", `{}`)
+	var status struct {
+		Data []struct {
+			Name string `json:"name"`
+		} `json:"data"`
+		Next json.RawMessage `json:"nextCursor"`
+	}
+	if failure != nil || json.Unmarshal(result, &status) != nil || len(status.Data) != 1 ||
+		status.Data[0].Name != "orrery" || string(status.Next) != "null" {
+		t.Fatalf("MCP status: %s, %+v", result, failure)
+	}
+	if len(rec.requests()) != 0 {
+		t.Fatal("an account or status read reached the backend as a turn")
+	}
+	if err := p.stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Wait(); err != nil {
+		t.Fatalf("shutdown at stdin end: %v", err)
+	}
+}
+
+// A later process resuming the thread reconciles carried prompts against the history the earlier process recorded.
+// The production driver reads it through thread/items/list across pages, so no prompt the thread already took is
+// sent again, even the oldest, and only the new prompt reaches the backend.
+func TestCodexPeerResumesRecordedHistoryAcrossPages(t *testing.T) {
+	t.Parallel()
+	// More prompts than the driver asks for in one page, so the oldest lies on a later page.
+	const taken = 33
+	cfg := codex.Config{Dir: t.TempDir(), Model: "fixture-codex", ReadOnly: true}
+	first := &recorder{reply: Reply{Text: fixtureAnswer}}
+	before := openCodex(t, cfg, codexLaunch(), first.turn)
+	var thread string
+	for i := range taken {
+		if err := before.prompt(fmt.Sprintf("p%02d", i), fixturePrompt); err != nil {
+			t.Fatal(err)
+		}
+		events := turnEvents(t, before.lines)
+		if i == 0 {
+			thread = only[session.Started](t, events).SessionID
+		}
+	}
+	awaitCleanExit(t, before)
+
+	cfg.Resume, cfg.ReconcileHistory = thread, true
+	second := &recorder{reply: Reply{Text: fixtureAnswer}}
+	after := openCodex(t, cfg, codexLaunch(), second.turn)
+	for i := range taken {
+		if err := after.prompt(fmt.Sprintf("p%02d", i), fixturePrompt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := after.prompt("next", "fixture follow-up"); err != nil {
+		t.Fatal(err)
+	}
+	// After the resumed thread starts, each history page is a line with no live events, up to the new turn's receipt.
+	pages, resumed := 0, false
+	for line := range after.lines {
+		if !resumed {
+			resumed = slices.ContainsFunc(line.Events, func(event session.Event) bool {
+				started, ok := event.(session.Started)
+				return ok && started.SessionID == thread
+			})
+			continue
+		}
+		if len(line.Events) > 0 {
+			break
+		}
+		pages++
+	}
+	ended := only[session.TurnEnded](t, turnEvents(t, after.lines))
+	if !resumed || pages < 2 || !slices.Equal(ended.Answered, []string{"next"}) {
+		t.Fatalf("resumed %t over %d history pages, then answered %v", resumed, pages, ended.Answered)
+	}
+	got := second.requests()
+	if len(got) != 1 || got[0].Prompt != "fixture follow-up" || got[0].Session != thread ||
+		got[0].Policy == nil || !got[0].Policy.Resumed {
+		t.Fatalf("resumed backend requests: %+v", got)
+	}
+	awaitCleanExit(t, after)
+}
+
+// jsonEqual reports whether got and want are the same JSON value.
+func jsonEqual(got []byte, want string) bool {
+	var a, b any
+	return json.Unmarshal(got, &a) == nil && json.Unmarshal([]byte(want), &b) == nil && reflect.DeepEqual(a, b)
 }
 
 // usageOf returns the last usage report of a turn, requiring at least one.
