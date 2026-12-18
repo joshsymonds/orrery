@@ -97,17 +97,11 @@ var (
 	stallRequired      = []string{"woken", "board", "cause", "choice", "effect", "quiet-progress", "settled"}
 )
 
-// The holder samples a run's pulse, and so its stall, on the wall clock: `orrery holder` builds holder.Config with no
-// clock and holder.ChildConfig falls back to SystemClock. A stall reaches the Warden only once it outlasts its command's
-// stall point, the longest stall of the command's passing runs, so the case would have to wait in real time. It stays
-// red until the holder reads ORRERY_CLOCK and the controller's node runs on a driven clock.
-var errStallClock = errors.New("fleet-stall: no driven clock reaches the holder that measures a run's stall")
-
 // errReleased is the cause a requester cancels its own grant stream with.
 var errReleased = errors.New("released by its requester")
 
 func contentionCases() []journeys.Scenario {
-	return []journeys.Scenario{contention(), stall()}
+	return []journeys.Scenario{contention(), stallScenario()}
 }
 
 func contention() journeys.Scenario {
@@ -122,15 +116,6 @@ func contention() journeys.Scenario {
 		},
 		Actor:   func(ctx context.Context, rec journeys.Recorder) error { return contend(ctx, rec, rt) },
 		Verdict: contentionChecks, Cleanup: rt.close,
-	}
-}
-
-func stall() journeys.Scenario {
-	return journeys.Scenario{
-		Name: "fleet-stall", Sad: true, Groups: []string{"fleet"}, Required: stallRequired,
-		Setup:   func(context.Context, journeys.Recorder) error { return errStallClock },
-		Actor:   func(context.Context, journeys.Recorder) error { return errStallClock },
-		Verdict: stallChecks, Cleanup: func(context.Context) error { return nil },
 	}
 }
 
