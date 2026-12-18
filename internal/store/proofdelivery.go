@@ -322,7 +322,7 @@ func matchesCombination(scope *proofScope, key string) bool {
 	return scope.DeliverySnapshot == "" || strings.HasPrefix(scope.DeliverySnapshot, key+".")
 }
 
-func (g *proofGraph) liveConsumer(ctx context.Context, id string, consumer *proofConsumer) error {
+func (g *deliveryProjection) liveConsumer(ctx context.Context, id string, consumer *proofConsumer) error {
 	if err := g.consumer(ctx, consumer); err != nil {
 		return err
 	}
@@ -330,7 +330,19 @@ func (g *proofGraph) liveConsumer(ctx context.Context, id string, consumer *proo
 	if err := g.sourceSlot(ctx, consumer, attempt.Run); err != nil {
 		return err
 	}
-	return g.runCredit(ctx, id, consumer)
+	key, err := proof.RunConsumerKey(consumer)
+	if err != nil {
+		return fmt.Errorf("credit consumer: %w", err)
+	}
+	if g.detached == nil {
+		if err = g.readDetachments(ctx); err != nil {
+			return err
+		}
+	}
+	if g.detached[deliveryConsumer{id, key}] {
+		return proof.ErrForbidden
+	}
+	return nil
 }
 
 // Keep both independent rulings with the observation. A command exit cannot
@@ -461,6 +473,25 @@ func (g *proofGraph) deliveredActivation(spec proof.ActivationSpec, scope *proof
 	return true
 }
 
+// loadPolicy checks these scope fields and the stored pin. The observation
+// and its consumer still go through their own revision and credit checks.
+func (g *deliveryProjection) deliveryPin(ctx context.Context, host string) error {
+	scope := g.in.Scope
+	key := deliveryPinKey{scope.Change, host, scope.Repository, scope.Base}
+	if cached, ok := g.pins[key]; ok {
+		g.pin, g.policy = cached.pin, cached.policy
+		return nil
+	}
+	if err := g.loadPolicy(ctx, host); err != nil {
+		return err
+	}
+	if g.pins == nil {
+		g.pins = make(map[deliveryPinKey]deliveryPin)
+	}
+	g.pins[key] = deliveryPin{g.pin, g.policy}
+	return nil
+}
+
 func (g *deliveryProjection) claimObservations(
 	ctx context.Context,
 	record *proof.Record,
@@ -469,8 +500,7 @@ func (g *deliveryProjection) claimObservations(
 	key string,
 ) error {
 	g.in.Scope = record.Scope
-	g.pin = proof.Pin{}
-	if err := g.loadPolicy(ctx, change.Host); err != nil {
+	if err := g.deliveryPin(ctx, change.Host); err != nil {
 		return err
 	}
 	attempt := g.nodes[record.GetObservation().AttemptId].GetAttempt()
@@ -536,10 +566,44 @@ func (g *deliveryProjection) fulfillmentCredit(
 	return err
 }
 
-func (g *proofGraph) verifyDeliveryRun(
+func (g *deliveryProjection) verifyDeliveryRun(
 	ctx context.Context,
 	key string,
 	record *proof.Record,
+	stage, gate string,
+	identity []byte,
+) error {
+	live := *g.proofGraph
+	// The read is still assembling the evidence digest. Only the combination
+	// and its actual sources participate in the execution fence.
+	live.delivery = &v1.DeliveryRecord{Plan: g.delivery.Plan, Contract: g.delivery.Contract, Design: g.delivery.Design,
+		Requirements: g.delivery.Requirements, State: PhaseVerifying, Snapshot: key + "."}
+	if saved, ok := g.owners[stage]; ok {
+		if saved.identity != string(identity) || saved.owner.key.Gate != gate ||
+			!proto.Equal(saved.owner.scope(), record.Scope) {
+			return proof.ErrIntegrity
+		}
+		live.owner = saved.owner
+	} else {
+		if err := live.bindDeliveryOwner(ctx, record.Scope, stage, gate, identity); err != nil {
+			return err
+		}
+		if g.owners == nil {
+			g.owners = make(map[string]checkedDeliveryOwner)
+		}
+		g.owners[stage] = checkedDeliveryOwner{string(identity), live.owner}
+	}
+	// Authority is shared. Each attempt and its measured result are distinct.
+	physical, err := live.physical(ctx, g.nodes[record.GetObservation().AttemptId].GetAttempt())
+	if err != nil {
+		return err
+	}
+	return physical.measurement(record.GetObservation())
+}
+
+func (g *proofGraph) bindDeliveryOwner(
+	ctx context.Context,
+	scope *proofScope,
 	stage, gate string,
 	identity []byte,
 ) error {
@@ -552,26 +616,14 @@ func (g *proofGraph) verifyDeliveryRun(
 		return fmt.Errorf("delivery identity: %w", err)
 	}
 	owner := &stageOwner{spec: spec, key: proof.StageKey{Activation: activation, Stage: fulfillmentStage, Gate: gate}}
-	if owner.key.Key() != stage || !proto.Equal(owner.scope(), record.Scope) {
+	if owner.key.Key() != stage || !proto.Equal(owner.scope(), scope) {
 		return proof.ErrIntegrity
 	}
-	live := *g
-	live.owner = owner
-	// The read is still assembling the evidence digest. Only the combination
-	// and its actual sources participate in the execution fence.
-	live.delivery = &v1.DeliveryRecord{Plan: g.delivery.Plan, Contract: g.delivery.Contract, Design: g.delivery.Design,
-		Requirements: g.delivery.Requirements, State: PhaseVerifying, Snapshot: key + "."}
-	if err = live.checkBinding(false); err == nil {
-		err = live.liveOwner(ctx)
+	g.owner = owner
+	if err = g.checkBinding(false); err != nil {
+		return err
 	}
-	if err == nil {
-		var physical physicalProof
-		physical, err = live.physical(ctx, g.nodes[record.GetObservation().AttemptId].GetAttempt())
-		if err == nil {
-			err = physical.measurement(record.GetObservation())
-		}
-	}
-	return err
+	return g.liveOwner(ctx)
 }
 
 func (g *proofGraph) reviewedDelivery(consumer *proofConsumer, id, app, review string) bool {

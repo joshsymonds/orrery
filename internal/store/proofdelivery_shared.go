@@ -15,7 +15,22 @@ import (
 
 type deliveryProjection struct {
 	*proofGraph
-	shared map[string][]sharedReview
+	shared   map[string][]sharedReview
+	pins     map[deliveryPinKey]deliveryPin
+	owners   map[string]checkedDeliveryOwner
+	detached map[deliveryConsumer]bool
+}
+
+// These facts belong to one delivery read. Never carry them across
+// transactions, writes, or a wait for a verifier.
+type deliveryPinKey struct{ change, host, repository, base string }
+type deliveryPin struct {
+	pin    proof.Pin
+	policy *proof.StagePin
+}
+type checkedDeliveryOwner struct {
+	identity string
+	owner    *stageOwner
 }
 
 type sharedReview struct {
@@ -129,4 +144,37 @@ func (g *deliveryProjection) indirectReviews(
 		}
 	}
 	return reviews
+}
+
+// A delivery can credit the same observation to several different receivers.
+// Check each exact pair against cancellations in this transaction's history.
+type deliveryConsumer struct{ observation, key string }
+
+func (g *deliveryProjection) readDetachments(ctx context.Context) (err error) {
+	var ids []string
+	for id, r := range g.nodes {
+		if r.GetObservation() != nil {
+			ids = append(ids, id)
+		}
+	}
+	rows, err := g.tx.QueryContext(ctx, `-- name: DeliveryDetachments :many
+SELECT r.observation_id,c.consumer_key
+ FROM proof_run_results r JOIN proof_run_consumers c ON c.work_id=r.work_id
+ WHERE r.observation_id=ANY($1::text[]) AND c.detached=1`, pq.Array(ids))
+	if err != nil {
+		return fmt.Errorf("check delivery cancellations: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	g.detached = make(map[deliveryConsumer]bool)
+	for rows.Next() {
+		var c deliveryConsumer
+		if err = rows.Scan(&c.observation, &c.key); err != nil {
+			return fmt.Errorf("read delivery cancellation: %w", err)
+		}
+		g.detached[c] = true
+	}
+	if err = rows.Err(); err != nil {
+		return fmt.Errorf("list delivery cancellations: %w", err)
+	}
+	return nil
 }
