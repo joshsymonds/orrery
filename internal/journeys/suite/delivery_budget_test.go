@@ -12,6 +12,8 @@ import (
 func TestDeliveryWorkRejectsExtraCalls(t *testing.T) {
 	t.Parallel()
 	for _, e := range []journeys.Event{
+		{Source: "peer", Kind: journeys.Process, Name: "model", Role: "step-judge", Phase: "start"},
+		{Source: "peer", Kind: journeys.Process, Name: "model", Role: "purpose", Phase: "start"},
 		{Source: "peer", Kind: journeys.Process, Name: "model", Role: "warden", Phase: "start"},
 		{Source: "peer", Kind: journeys.Prompt, Name: "turn", Role: "director", Phase: "start"},
 		{Source: "peer", Kind: journeys.Process, Name: "model", Role: "verifier", Phase: "start"},
@@ -65,9 +67,12 @@ func deliveryBudget() map[string]int {
 		"director/stale-wake":       6,
 		"director/accepted-notice":  1,
 	}
+	// The four gatherers supply their own purpose. They and the integration
+	// verification choice keep their generic judges. The proof caller checks
+	// the 30 verifier decisions itself.
 	for role, n := range map[string]int{
 		"closure": 3, "director": 1, "epic-report": 1, "epic-summary": 1, "headline": 1,
-		"implementer": 1, "judge": 5, "planner": 6, "purpose": 4, "step-judge": 35, "title": 1, "verifier": 30,
+		"implementer": 1, "judge": 5, "planner": 6, "step-judge": 5, "title": 1, "verifier": 30,
 	} {
 		work["start/"+role], work["prompt/"+role] = n, n
 	}

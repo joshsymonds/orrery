@@ -384,6 +384,7 @@ func (g *Gatherers) start(ctx context.Context, epic string) (store.EvidenceGathe
 	step, err := g.cfg.Steps.Start(ctx, StepStart{
 		ID: id, Agent: role.Name, Prompt: prompt, Schema: gathererSchema, Workspace: row.Repository, Revision: revision,
 		ReadOnly: true, Epic: epic, Task: gathererTask, Role: evidenceGathererRole,
+		Purpose: fmt.Sprintf("Gather evidence for %s.", epic),
 	})
 	if errors.Is(err, ErrStepExists) {
 		// A previous start stored this step under its id and did not record it, so it is adopted.

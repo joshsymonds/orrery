@@ -173,6 +173,11 @@ func TestGathererStartsOneReadOnlyStepUnderTheEvidenceRole(t *testing.T) {
 	waittest.UntilIdle(t, g.idle, "the gatherer watches its step", func() bool { return steps.subscriptions() == 1 })
 
 	start := steps.startedSteps()[0]
+	// The gatherer knows its assignment at launch. A missing purpose sends
+	// the entire evidence prompt to another model for a label.
+	if !strings.Contains(start.Purpose, gathererTestEpic) {
+		t.Errorf("gatherer purpose %q does not identify its Change", start.Purpose)
+	}
 	if !gathererTestIDPattern.MatchString(start.ID) {
 		t.Errorf("step id = %q, want 32 lowercase hex digits", start.ID)
 	}

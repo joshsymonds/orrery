@@ -22,6 +22,7 @@ type stageProbe struct {
 	mu      sync.Mutex
 	offers  map[string]proof.RunAuthority
 	prompts []string
+	judged  int
 	answer  string
 }
 
@@ -59,6 +60,9 @@ func (*stageProbe) ReadProofs(
 }
 
 func (p *stageProbe) Start(_ context.Context, start StepStart) (string, error) {
+	if !start.Unjudged {
+		p.judged++
+	}
 	if !start.ReadOnly || checkStepSchema(start.Schema) != nil || start.Caller != (store.EpicCaller{}) {
 		return "", proof.ErrForbidden
 	}
@@ -121,6 +125,11 @@ func stageFixture(id string, p *proofReplay) StageMember {
 func TestProofStageDecisions(t *testing.T) {
 	replay := newProofReplay()
 	probe := &stageProbe{offers: map[string]proof.RunAuthority{}}
+	t.Cleanup(func() {
+		if probe.judged != 0 {
+			t.Errorf("requested a generic step judge for %d typed proof decisions", probe.judged)
+		}
+	})
 	replay.host.Services.Model = ProofModel{
 		Steps:  probe,
 		Reader: probe,
