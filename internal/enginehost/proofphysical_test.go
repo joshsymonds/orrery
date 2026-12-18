@@ -43,6 +43,7 @@ type physicalFixture struct {
 	started   chan hostexec.Launch
 	release   chan struct{}
 	partial   bool
+	unmetered bool
 	spec      ProofCheck
 	kept      map[string]store.EvidenceCapture
 	clearFail atomic.Int32
@@ -151,7 +152,9 @@ func (f *physicalFixture) Launch(ctx context.Context, l hostexec.Launch) (hostex
 		return nil, err
 	}
 	exit := managedExit()
-	exit.Cost = &holder.GateCost{CPUUsec: 213}
+	if !f.unmetered {
+		exit.Cost = &holder.GateCost{CPUUsec: 213}
+	}
 	if f.partial {
 		exit.StdoutBytes += 100
 	}
@@ -783,5 +786,20 @@ func TestProofCleanupRemoval(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestMissingCPUCostPreservesProofInputs(t *testing.T) {
+	f := newPhysicalFixture(t)
+	f.unmetered = true
+	w := f.work("selected")
+	var r physicalResult
+	f.port.judge(t, func() error { r = f.execute(t.Context(), w); return r.err }, 0)
+	obs := r.record.GetObservation()
+	if obs.GetCost() != nil && obs.GetCost().CpuMicros != nil {
+		t.Fatal("unmeasured CPU time became a measurement")
+	}
+	if !slices.Equal(r.record.Uncertainties, w.Source.Inputs.Unknowns) {
+		t.Fatalf("expected only input uncertainty %v, got %v", w.Source.Inputs.Unknowns, r.record.Uncertainties)
 	}
 }

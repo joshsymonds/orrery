@@ -950,10 +950,8 @@ func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, err
 	if result.Exit == 0 && !result.TimedOut && (check.spec.exchange == nil || obs.Integrity == proofIntact) {
 		state = proofIntact
 	}
-	unknown := slices.Clone(src.Inputs.Unknowns)
-	if obs.Cost == nil || obs.Cost.CpuMicros == nil {
-		unknown = append(unknown, "CPU cost unknown")
-	}
+	// Cost is optional. Its absent CPU field means unmeasured, even for a
+	// conclusive observation. Only evidence gaps can make the result uncertain.
 	return &proof.Record{
 		Id:        "observation-" + signalIdentity(attempt.Run, basis, obs.Digest),
 		Version:   proof.Version,
@@ -971,9 +969,7 @@ func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, err
 			check.saved.Launch,
 			check.saved.Environment,
 		),
-		Uncertainties: append(
-			unknown,
-			obs.Coverage.Gaps...),
+		Uncertainties: slices.Concat(src.Inputs.Unknowns, obs.Coverage.Gaps),
 		Payload: &v1.ProofRecord_Observation_{Observation: obs},
 	}, nil
 }
