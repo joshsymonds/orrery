@@ -5,11 +5,15 @@ package suite
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/journeys/reuse"
 
 	"github.com/joshsymonds/orrery/internal/journeys/timeline"
 )
@@ -22,6 +26,11 @@ func TestJourneys(t *testing.T) {
 	}
 	runner := prepare(t)
 	proof := os.Getenv("ORRERY_JOURNEY_PROOF")
+	if proof == "remaining" {
+		if err := checkSmoke(os.Getenv("ORRERY_JOURNEY_SMOKE_REPORT"), runner.revision); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if proof == "runtime" || proof == "all" || proof == "sad" || proof == "remaining" {
 		t.Run("controls", runner.controls)
 	}
@@ -79,6 +88,11 @@ func TestJourneys(t *testing.T) {
 
 func TestRuntimeSelection(t *testing.T) {
 	t.Parallel()
+	actual, err := smokeNames()
+	if err != nil || !slices.Contains(actual, "runtime-claude") || !slices.Contains(actual, "conversation-happy") ||
+		slices.Contains(actual, "conversation-misdelivery") {
+		t.Fatalf("wrong Go smoke set %v: %v", actual, err)
+	}
 	for _, bad := range []string{"", "runtime-unknown", "runtime,"} {
 		if _, err := selectCases(bad, true); err == nil {
 			t.Errorf("accepted %q", bad)
@@ -88,4 +102,35 @@ func TestRuntimeSelection(t *testing.T) {
 	if err != nil || len(cases) != 2 || cases[0].Name != "runtime-claude" || cases[1].Name != "runtime-codex" {
 		t.Fatalf("incomplete runtime group: %v", err)
 	}
+}
+
+func TestRemainingNeedsTheReviewedSmokeReport(t *testing.T) {
+	t.Parallel()
+	if err := checkSmoke("", strings.Repeat("a", 40)); err == nil {
+		t.Fatal("missing smoke evidence was accepted")
+	}
+}
+
+func smokeNames() ([]string, error) {
+	cases, err := selectCases("", false)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(cases))
+	for _, s := range cases {
+		names = append(names, s.Name)
+	}
+	return names, nil
+}
+
+func checkSmoke(path, revision string) error {
+	names, err := smokeNames()
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return err
+	}
+	return errors.Join(reuse.Verify(f, revision, names), f.Close())
 }

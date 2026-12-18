@@ -37,6 +37,14 @@ func prepare(t *testing.T) runner {
 	if err != nil {
 		t.Fatalf("identify tested revision: %v", err)
 	}
+	changes, statusErr := exec.CommandContext(t.Context(), "git", "status", "--porcelain", "--untracked-files=normal").
+		Output()
+	if statusErr != nil {
+		t.Fatalf("identify uncommitted inputs: %v", statusErr)
+	}
+	if len(changes) > 0 {
+		revision = []byte(strings.TrimSpace(string(revision)) + "-dirty")
+	}
 	bin := t.TempDir()
 	build := exec.CommandContext(
 		t.Context(),
