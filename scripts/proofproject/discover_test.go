@@ -502,6 +502,138 @@ func TestProofInteractionManifest(t *testing.T) {
 	t.Log("recheck rejected reordered vector, substituted peer bytes at launch and report, and spoofed source name")
 }
 
+// Two stacked releases of one repository and target, released in delivery
+// order. The earlier release observes its own checkout with the later Change
+// bound only by the ordered delivery. The later release holds the earlier
+// contribution exactly, measured at its released identity.
+func TestStackedReleaseDelivery(t *testing.T) {
+	repo := fixtureRepo(t)
+	run := commands(t.Context(), local(repo.Root))
+	identity := []string{"-c", "user.name=test", "-c", "user.email=test@example.org"}
+	commit := func(msg string) string {
+		t.Helper()
+		repo.git(t, "add", ".")
+		repo.git(t, append(identity, "commit", "--no-gpg-sign", "-qm", msg)...)
+		rev, ok := revision(run, "HEAD")
+		if !ok {
+			t.Fatal(msg)
+		}
+		return rev
+	}
+	base, ok := revision(run, "HEAD")
+	if !ok {
+		t.Fatal("base")
+	}
+	const earlierBytes = "package a\nconst Earlier=1\n"
+	repo.write(t, "a/a.go", earlierBytes)
+	earlier := commit("earlier")
+	repo.write(t, "a/later.go", "package a\nconst Later=Earlier\n")
+	later := commit("later")
+	// Same tree and parent as the earlier release, another commit identity.
+	rebuilt, ok := run(
+		append(slices.Concat([]string{"git"}, identity), "commit-tree", "--no-gpg-sign", "-p", base, "-m", "rebuilt", earlier+"^{tree}")...,
+	)
+	if rebuilt = strings.TrimSpace(rebuilt); !ok || rebuilt == "" || rebuilt == earlier {
+		t.Fatalf("rebuilt %q", rebuilt)
+	}
+	const target = "refs/heads/main"
+	delivery := []proof.DeliveryMember{
+		{Change: "earlier", Repository: repo.Root, TargetRef: target, Base: base, Candidate: earlier},
+		{Change: "later", Repository: repo.Root, TargetRef: target, Base: earlier, Candidate: later},
+	}
+	recipe := repo.Pin.Effective.Recipes[1]
+	release := func(t *testing.T, change, from, candidate string) (Request, error) {
+		t.Helper()
+		repo.git(t, "checkout", "-q", "--detach", candidate)
+		req := repo.Request
+		req.Pin.Repository = repo.Root
+		req.Base, req.Candidate, req.LocalChange = from, candidate, change
+		req.Delivery = slices.Clone(delivery)
+		req.Phase = "check-changed"
+		req.Recheck = []Expected{{
+			Member:     "selected-race",
+			Obligation: "selected-race",
+			Witness:    "selected-race",
+			Tests:      []string{"TestRequired"},
+		}}
+		req.Expected = req.Recheck
+		result, err := discover(t.Context(), req, recipe, local(req.Root))
+		if err != nil {
+			return req, err
+		}
+		req.Manifest, req.Expected = result.Manifest, result.Expected
+		return req, proof.SealRecipe(req.Manifest)
+	}
+	credited := func(m *manifest, change string) *input {
+		for _, in := range m.GetSources() {
+			if in.Name == change {
+				return in
+			}
+		}
+		return nil
+	}
+
+	t.Run("earlier release", func(t *testing.T) {
+		req, err := release(t, "earlier", base, earlier)
+		if err != nil {
+			t.Fatalf("earlier release could not observe its own checkout: %v", err)
+		}
+		if in := credited(req.Manifest, "later"); in != nil {
+			t.Fatalf("later Change credited at the earlier release: %v", in)
+		}
+		if in := credited(req.Manifest, "earlier"); in != nil {
+			t.Fatalf("local Change measured as a peer: %v", in)
+		}
+		vector, err := json.Marshal(req.Delivery)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(req.Manifest.Config, func(in *input) bool {
+			return in.Name == "ordered delivery" && in.State == observed && in.Identity == digest(string(vector))
+		}) {
+			t.Fatalf("ordered delivery not bound: %v", req.Manifest.Config)
+		}
+		if _, err = verifyRuntime(t.Context(), req, recipe); err != nil {
+			t.Fatalf("fresh earlier observation: %v", err)
+		}
+		req.Delivery[1].Candidate = rebuilt
+		if _, err = verifyRuntime(t.Context(), req, recipe); err == nil {
+			t.Fatal("earlier release accepted a different later release than it was bound to")
+		}
+	})
+
+	t.Run("later release", func(t *testing.T) {
+		req, err := release(t, "later", earlier, later)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held := credited(req.Manifest, "earlier")
+		want := digest(fmt.Sprintf("%q 100644 %s\n", "a/a.go", digest(earlierBytes)))
+		if held == nil || held.Identity != earlier || held.State != observed || held.Sha256 != want ||
+			!strings.Contains(held.Provenance, "delivery[0] "+repo.Root) || credited(req.Manifest, "later") != nil {
+			t.Fatalf("earlier contribution not held exactly: %v", held)
+		}
+		if _, err = verifyRuntime(t.Context(), req, recipe); err != nil {
+			t.Fatalf("fresh later interaction: %v", err)
+		}
+		repo.write(t, "a/a.go", "package a\nconst Earlier=2\n")
+		if err = req.verifyDelivery(t.Context(), req.Manifest); err == nil {
+			t.Fatal("substituted earlier bytes accepted")
+		}
+		repo.write(t, "a/a.go", earlierBytes)
+		// Fresh shared commits are legitimate. Neither a shared commit
+		// nor identical bytes permit changing a frozen delivery.
+		for name, candidate := range map[string]string{"rebuilt identity": rebuilt, "same revision": later} {
+			fresh := req
+			fresh.Delivery = slices.Clone(delivery)
+			fresh.Delivery[0].Candidate = candidate
+			if _, err = verifyRuntime(t.Context(), fresh, recipe); err == nil {
+				t.Errorf("%s accepted after discovery", name)
+			}
+		}
+	})
+}
+
 func TestSyncReaders(t *testing.T) {
 	t.Parallel()
 	for path, member := range map[string]string{
