@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -22,15 +23,7 @@ import (
 // this world, even if a PID is reused. Linux kills and reaps every member
 // before that init exits. All writable mounts belong to that namespace.
 func namespaceInit(pid int) (int, error) {
-	children, err := os.ReadFile(fmt.Sprintf("/proc/%d/task/%d/children", pid, pid))
-	if err != nil {
-		return -1, err
-	}
-	fields := strings.Fields(string(children))
-	if len(fields) != 1 {
-		return -1, errors.New("expected one namespace init")
-	}
-	initPID, err := strconv.Atoi(fields[0])
+	initPID, err := onlyChild(pid)
 	if err != nil {
 		return -1, err
 	}
@@ -43,6 +36,28 @@ func namespaceInit(pid int) (int, error) {
 		return -1, errors.New("missing PID namespace")
 	}
 	return unix.PidfdOpen(initPID, 0)
+}
+
+// onlyChild is a launcher's one child, the init of the world's namespaces.
+func onlyChild(pid int) (int, error) {
+	children, err := os.ReadFile(fmt.Sprintf("/proc/%d/task/%d/children", pid, pid))
+	if err != nil {
+		return -1, err
+	}
+	fields := strings.Fields(string(children))
+	if len(fields) != 1 {
+		return -1, errors.New("expected one namespace init")
+	}
+	return strconv.Atoi(fields[0])
+}
+
+// worldNetwork names the network namespace of a live world's launcher.
+func worldNetwork(root int) (string, error) {
+	initPID, err := onlyChild(root)
+	if err != nil {
+		return "", err
+	}
+	return os.Readlink(fmt.Sprintf("/proc/%d/ns/net", initPID))
 }
 
 func reaped(fd int) error {
@@ -72,7 +87,16 @@ type frame struct {
 	Result *journeys.Result
 }
 
-func (r runner) launch(parent context.Context, name, mode string, barrier func()) (journeys.Result, error) {
+// control is what the controls attach to one world. A case under test passes none.
+type control struct {
+	// plant adds decoys to the unstarted launcher. It may be nil.
+	plant func(*exec.Cmd) error
+	// live is required. It runs with the launcher's PID while the world waits at
+	// its live barrier, after its real edit and before shutdown.
+	live func(root int)
+}
+
+func (r runner) launch(parent context.Context, name, mode string, c *control) (journeys.Result, error) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	var res journeys.Result
@@ -82,6 +106,12 @@ func (r runner) launch(parent context.Context, name, mode string, barrier func()
 	if err != nil {
 		return res, err
 	}
+	if c != nil && c.plant != nil {
+		if err = c.plant(cmd); err != nil {
+			return res, err
+		}
+	}
+	held := c != nil
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		return res, err
@@ -114,14 +144,14 @@ func (r runner) launch(parent context.Context, name, mode string, barrier func()
 			break
 		}
 		switch {
-		case f.Live && barrier != nil:
-			barrier()
+		case f.Live && held:
+			c.live(cmd.Process.Pid)
 			if mode == "kill" {
 				interrupted = cmd.Process.Kill() == nil
 			} else if _, err = input.Write([]byte{1}); err != nil {
 				cancel()
 			}
-			barrier = nil
+			held = false
 		case f.Event != nil:
 			res.Events = append(res.Events, *f.Event)
 		case f.Result != nil && result == nil:
@@ -147,7 +177,7 @@ func (r runner) launch(parent context.Context, name, mode string, barrier func()
 	if runErr != nil {
 		return res, fmt.Errorf("world failed: %w", runErr)
 	}
-	if result == nil || !errors.Is(err, io.EOF) || barrier != nil {
+	if result == nil || !errors.Is(err, io.EOF) || held {
 		return res, errors.New("incomplete journey report")
 	}
 	return *result, nil

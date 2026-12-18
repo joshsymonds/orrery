@@ -22,11 +22,32 @@ parent=${ORRERY_JOURNEY_OUTPUT:-${TMPDIR:-/var/tmp}}
 out=$(mktemp -d "$parent/journeys.XXXXXXXX")
 export ORRERY_JOURNEY_OUTPUT="$out"
 echo "Private journey reports in $out"
-if [[ $ORRERY_JOURNEY_PROOF == timing ]]; then
-  go test -count=1 ./internal/journeys/timeline
-fi
+case $ORRERY_JOURNEY_PROOF in
+  runtime)
+    go test -count=1 ./internal/journeys ./internal/journeys/device ./internal/journeys/fixture \
+      ./internal/journeys/observe ./internal/journeys/peer ./internal/journeys/registry \
+      ./internal/journeys/sandbox ./internal/journeys/timeline
+    go test -count=1 -v -run '^(TestRuntimeSelection|TestControls.*)$' ./internal/journeys/suite
+    ;;
+  timing) go test -count=1 ./internal/journeys/timeline ;;
+esac
 go test -count=1 -v -run '^TestJourneys$' ./internal/journeys/suite
 [[ -s "$out/selected" ]] || { echo "No journeys selected" >&2; exit 1; }
 while IFS= read -r name; do
   [[ -s "$out/$name.json" ]] || { echo "Missing report for $name" >&2; exit 1; }
 done < "$out/selected"
+# The controls run with these selections. Their report must be for this revision
+# and hold exactly the required controls, each passing.
+case $ORRERY_JOURNEY_PROOF in
+  runtime|all|sad|remaining)
+    controls='["overlap","decoys-planted","environ-clean","network-private",'
+    controls+='"lost-child-report","guard-report","traps-untouched","traps-working"]'
+    [[ -s "$out/controls.json" ]] || { echo "Missing controls report" >&2; exit 1; }
+    jq -e --arg revision "$(git rev-parse HEAD)" --argjson required "$controls" '
+      .Version == 1 and .Revision == $revision and .Passed == true and
+      (.Checks | length) == ($required | length) and
+      ([.Checks[] | select(.Pass == true) | .Name] | sort) == ($required | sort)
+    ' "$out/controls.json" >/dev/null || { echo "Controls report failed or incomplete" >&2; exit 1; }
+    echo "Controls passed: $(jq -r '[.Checks[].Name] | join(",")' "$out/controls.json")"
+    ;;
+esac
