@@ -209,8 +209,11 @@ func TestInboxItemsOfFollowsReturnsEveryKindOfTheNamedFollows(t *testing.T) {
 	}
 	details := planDetails(t, f.s.read.DB, "ListInboxItemsOfFollows", text)
 	t.Logf("EXPLAIN QUERY PLAN of ListInboxItemsOfFollows:\n%s", strings.Join(details, "\n"))
-	const search = "SEARCH host_inbox USING INDEX " + hostInboxFollowIndexName + " (host=? AND follow=?)"
-	if !slices.Contains(details, search) {
+	const search = "SEARCH host_inbox USING INDEX " + hostInboxFollowIndexName
+	if !slices.ContainsFunc(details, func(d string) bool {
+		return strings.HasPrefix(d, search+" ") && strings.Contains(d, "host = $1") &&
+			strings.Contains(d, "follow = ANY")
+	}) {
 		t.Errorf("plan of ListInboxItemsOfFollows %q does not contain %q", details, search)
 	}
 	for _, detail := range details {

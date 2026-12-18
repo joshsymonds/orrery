@@ -534,11 +534,13 @@ func TestProofRecoveryLookupPlan(t *testing.T) {
 	t.Parallel()
 	s := openWriterAt(t, filepath.Join(t.TempDir(), "proof.db"))
 	plan := strings.Join(planDetails(t, s.db.DB, "recoveryLookup", recoveryLookup+" ORDER BY work_id"), "\n")
-	if !strings.Contains(plan, "SEARCH r USING INDEX proof_runs_recovery") ||
-		!strings.Contains(plan, "isolation=? AND <expr>=? AND <expr>=?") {
+	if !strings.Contains(plan, "SEARCH proof_runs USING INDEX proof_runs_recovery") ||
+		!strings.Contains(plan, "isolation = $1") || !strings.Contains(plan, "{stage}") ||
+		!strings.Contains(plan, "= $2") || !strings.Contains(plan, "{freshness}") || !strings.Contains(plan, "= $3") {
 		t.Errorf("startup must seek by isolation, stage and freshness:\n%s", plan)
 	}
-	if !strings.Contains(plan, "SEARCH e USING") || !strings.Contains(plan, "work_id=? AND generation=?") {
+	if !strings.Contains(plan, "SEARCH proof_run_events USING INDEX") ||
+		!strings.Contains(plan, "work_id = r.work_id") || !strings.Contains(plan, "generation = r.generation") {
 		t.Errorf("completion lookup must seek the matching generation:\n%s", plan)
 	}
 }

@@ -295,7 +295,7 @@ func TestIdleStreamStillEndsWithItsCodeAfterSeveralDeadlines(t *testing.T) {
 	// A send's deadline must not outlive the send: the end of a stream that has been quiet for longer than the
 	// deadline still reaches the client with its code.
 	w := startIdleWatch(t, path, changes)
-	if err := os.Remove(path); err != nil {
+	if err := os.Remove(path + ".postgres"); err != nil {
 		t.Fatalf("remove store: %v", err)
 	}
 	// Removing the store is no change the feed reports, so the test publishes one. The stream then reads, and the

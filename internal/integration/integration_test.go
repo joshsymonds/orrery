@@ -121,13 +121,21 @@ func runWithBinaries(m *testing.M) int {
 	// The write end stays open until the test binary exits, which is what ends the reaper's wait.
 	defer runtime.KeepAlive(reaperStdin)
 	// The isolation comes next: it unsets every ORRERY_ variable, and the test's own ones are set after it.
+	pgTemp := os.Getenv("ORRERY_TEST_PG_TMPDIR")
 	guard, err := isolateFromHost(dir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "isolate the tests from the host: %v\n", err)
 		return 1
 	}
-	// The migrated store image every fixture seeds from is made while the binaries build, so the tests that start at
-	// once copy it and do not all wait for its migrations.
+	// Keep the test cluster on the requested scratch filesystem. Child
+	// environments still filter out all host ORRERY_ settings.
+	if pgTemp != "" {
+		if err := os.Setenv("ORRERY_TEST_PG_TMPDIR", pgTemp); err != nil {
+			fmt.Fprintf(os.Stderr, "set test cluster directory: %v\n", err)
+			return 1
+		}
+	}
+	// Prepare the PostgreSQL template while the test binaries build.
 	prepared := make(chan error, 1)
 	go func() { prepared <- storetest.Prepare() }()
 	// One go build builds both commands at once, where two builds ran one after the other. With -o naming a directory,

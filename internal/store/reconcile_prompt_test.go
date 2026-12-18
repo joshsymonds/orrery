@@ -86,9 +86,7 @@ func TestEngineReconcilePromptPreservesCompletedState(t *testing.T) {
 	if got := newestStateOf(ctx, t, s, "e1", "p-done"); got != PromptCompleted {
 		t.Errorf("reconciled state = %q, want completed", got)
 	}
-	got := engineRowOf(t, s, "e1").Carried
-	var carried []string
-	if err := json.Unmarshal([]byte(got), &carried); err != nil || !slices.Equal(carried, []string{"c", "a"}) {
+	if got := engineRowOf(t, s, "e1").Carried; got != "[]" {
 		t.Errorf("last accepted carry left %s, want []", got)
 	}
 }

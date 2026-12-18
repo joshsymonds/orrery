@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/pressly/goose/v3"
 	"google.golang.org/protobuf/proto"
@@ -19,7 +20,7 @@ func TestFleetRulings_Schema(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "rulings.db")
 	sqliteSnapshot(t, path)
-	s := openJournal(t, path)
+
 	// Migrate outside the store's write observer with foreign keys enforced.
 	db := sql.OpenDB(newConnector(path + "?_synchronous=OFF&_foreign_keys=on"))
 	db.SetMaxOpenConns(1)
@@ -51,7 +52,7 @@ func TestFleetRulings_Schema(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh := schemaObjects(t, db)
-	q := sqlcgen.New(db)
+	q := sqlcgen.New(sqliteMigrationFixture{db})
 	checkEmptyFleetRelief(t, q)
 	// Exclude only the ruling tables and their indexes, independently of Down.
 	rulingTables := []string{
@@ -72,23 +73,30 @@ func TestFleetRulings_Schema(t *testing.T) {
 		r.RequestId = history.Request.RequestId
 		r.Recorded = &timestamppb.Timestamp{Seconds: 103 + int64(n)}
 	}
-	if err = s.SaveFleetRequest(ctx, history.Request); err != nil {
+	if err = saveFleetRequestTx(ctx, q, history.Request); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.AppendFleetRecords(
-		ctx,
-		fleet.Append{RequestID: history.Request.RequestId, Records: history.Records},
+	if err = appendFleetRecords(
+		ctx, q,
+		fleet.Append{RequestID: history.Request.RequestId, Records: history.Records}, nil,
 	); err != nil {
 		t.Fatal(err)
 	}
 	retained := func() {
 		t.Helper()
-		got, readErr := s.ReadFleetHistory(ctx, history.Request.RequestId)
+		row, readErr := q.GetFleetRequest(ctx, history.Request.RequestId)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		got, readErr := loadFleetHistory(ctx, q, row)
 		if readErr != nil {
 			t.Fatal(readErr)
 		}
 		checkJournalHistory(t, got, history)
-		pins, pinErr := s.ReadFleetPins(ctx, history.Request.Keys[0])
+		pins, pinErr := (&Store{read: &pool{DB: db, slow: &slowCalls{now: time.Now}}}).ReadFleetPins(
+			ctx,
+			history.Request.Keys[0],
+		)
 		if pinErr != nil || !proto.Equal(pins, history.Request.Pins) {
 			t.Fatalf("R1 lost pins: %v, %v", pins, pinErr)
 		}

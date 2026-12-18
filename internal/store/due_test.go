@@ -458,7 +458,7 @@ func rearmCaseRow(t *testing.T, s *Store, kind string) string {
 	case "ended":
 		applyDue(t, s, StepLoop{ID: "s1", Limited: true, Stage: StepStageLimited})
 		// StepEnd closes the row, so the end is written alone, as a step that ends while its row stays open.
-		if _, err := s.db.ExecContext(
+		if _, err := s.fixtureExec(
 			context.Background(), `UPDATE steps SET end_value = 'done' WHERE id = 's1'`,
 		); err != nil {
 			t.Fatalf("end step s1: %v", err)

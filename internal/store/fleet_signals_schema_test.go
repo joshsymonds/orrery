@@ -116,7 +116,7 @@ func checkSignalTables(t *testing.T, db *sql.DB) {
 		}
 		t.Log(definition)
 	}
-	q := sqlcgen.New(db)
+	q := sqlcgen.New(sqliteMigrationFixture{db})
 	checkSignalRequests(t, q)
 	checkSignalAttempts(t, q)
 	checkSignalSamples(t, q)

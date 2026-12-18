@@ -177,27 +177,27 @@ func TestDeliveryAgreementDoesNotReplacePartiallyAcceptedDesign(t *testing.T) {
 	t.Parallel()
 	s, provider := storeAtVersion(t, 235)
 	ctx := t.Context()
-	if err := s.CreateDesign(
-		ctx,
+	historicalDesign(
+		t,
+		s,
 		Design{ID: graphDesignID, Title: "Joined result", Conversation: "writer", Created: time.Unix(100, 0)},
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.ProposeContractInDesign(ctx, graphDesignID, graphContractID, ContractVersion{
-		Title: "Joined result", Writer: "writer", Body: graphAgreement, At: 101,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AcceptContract(ctx, graphContractID, ContractChange{
-		Maker: StageMaker{Kind: StageMakerOwnerServe}, At: 109, Words: "Only the shared interface.",
-	}); err != nil {
-		t.Fatal(err)
-	}
+	)
+	historicalProposal(
+		t,
+		s,
+		graphDesignID,
+		graphContractID,
+		ContractVersion{Title: "Joined result", Writer: "writer", Body: graphAgreement, At: 101},
+	)
+	historicalAcceptance(
+		t,
+		s,
+		graphContractID,
+		ContractChange{Maker: StageMaker{Kind: StageMakerOwnerServe}, At: 109, Words: "Only the shared interface."},
+	)
 	sibling := agreementProposal()
 	sibling.Writer = "writer"
-	if err := s.ProposeContractInDesign(ctx, graphDesignID, agreementID, sibling); err != nil {
-		t.Fatal(err)
-	}
+	historicalProposal(t, s, graphDesignID, agreementID, sibling)
 	before, err := s.Design(ctx, graphDesignID)
 	if err != nil {
 		t.Fatal(err)
@@ -208,6 +208,7 @@ func TestDeliveryAgreementDoesNotReplacePartiallyAcceptedDesign(t *testing.T) {
 	if _, err = provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
+	s = migratedAgreementStore(t, s, "delivery_designs")
 	err = s.ProposeContractInDesign(ctx, graphDesignID, "example-project/combined", sibling)
 	if !errors.Is(err, ErrDesignAgreement) {
 		t.Fatalf("proposed another agreement into a partly accepted design: %v", err)

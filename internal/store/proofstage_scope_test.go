@@ -356,21 +356,20 @@ func TestStageRunAuthoritiesPlan(t *testing.T) {
 		// scan is the only scan the query may make, empty for the covering scan the scoped lookups allow.
 		scan string
 	}{
-		{"activation", activationOwnerQuery, []string{"SEARCH a USING PRIMARY KEY (activation_key=?)"}, ""},
+		{"activation", activationOwnerQuery, []string{"SEARCH proof_activations USING INDEX proof_activations_pkey", "activation_key = $1"}, ""},
 		{"stage in isolation", stageRunsSQL, []string{
-			"SEARCH r USING INDEX proof_runs_recovery (isolation=? AND <expr>=?)"}, ""},
-		{"activation in every isolation", stageRunsSQL, []string{
-			"SEARCH r USING INDEX proof_runs_recovery (isolation=? AND <expr>=?)",
-			"LIST SUBQUERY 1"}, ""},
+			"SEARCH proof_runs USING INDEX proof_runs_recovery", "isolation = $1", "{stage}", "ANY ($2)"}, ""},
+		{"activation in every isolation", stageRunsAllSQL, []string{
+			"SEARCH proof_runs USING INDEX proof_runs_recovery", "{stage}", "ANY ($2)"}, ""},
 		{"sweep groups", stageGroupsQuery, []string{
-			"SCAN r USING INDEX proof_runs_recovery"}, "SCAN r USING INDEX proof_runs_recovery"},
+			"SEARCH proof_runs USING INDEX proof_runs_pkey", "work_id = c.work_id", "generation = c.generation"}, "SCAN proof_run_consumers USING INDEX proof_run_consumers_pkey"},
 		{"sweep rows of a group", stageGroupRowsQuery, []string{
-			"SEARCH r USING INDEX proof_runs_recovery (isolation=? AND <expr>=?"}, ""},
+			"SEARCH proof_runs USING INDEX proof_runs_recovery", "isolation = $1", "{stage}", "= $2"}, ""},
 		{"sweep active activation", activeActivationQuery, []string{
-			"SEARCH proof_activations USING INDEX proof_activation_change (change_id=?)"}, "SCAN CONSTANT ROW"},
+			"SEARCH proof_activations USING INDEX proof_activation_change", "change_id = $1"}, ""},
 		{"sweep owners of a change", activeStageOwnersQuery, []string{
-			"SEARCH a USING INDEX proof_activation_change (change_id=?)",
-			"SEARCH p USING PRIMARY KEY (change_id=?)"}, ""},
+			"SEARCH proof_activations USING INDEX proof_activation_change", "change_id = $1",
+			"SEARCH proof_pins USING INDEX proof_pins_pkey", "change_id = $1"}, ""},
 	} {
 		details := planDetails(t, s.db.DB, tc.name, tc.query)
 		plan := strings.Join(details, "\n")
@@ -379,12 +378,8 @@ func TestStageRunAuthoritiesPlan(t *testing.T) {
 				t.Errorf("%s must contain %q:\n%s", tc.name, want, plan)
 			}
 		}
-		allowed := "COVERING INDEX proof_runs_recovery"
-		if tc.scan != "" {
-			allowed = tc.scan
-		}
 		for _, d := range details {
-			if strings.HasPrefix(d, "SCAN ") && !strings.Contains(d, allowed) {
+			if strings.HasPrefix(d, "SCAN ") && (tc.scan == "" || !strings.HasPrefix(d, tc.scan)) {
 				t.Errorf("%s scans rather than seeks: %s\n%s", tc.name, d, plan)
 			}
 		}

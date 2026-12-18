@@ -141,16 +141,55 @@ func epicTableColumns() map[string][]string {
 		},
 		"epic_workflow_nodes": {"epic", "position", "id", "parent", "kind"},
 		"epic_node_runs": {
-			"epic", "path", "id", "node", "kind", "task", "round", "state", "outcome", "loop_round", "granted",
-			"mark", "started", "ended", "attempt", "revision", "refs", "refs_checked", "result", "output",
+			"source_ordinal",
+			"epic",
+			"path",
+			"id",
+			"node",
+			"kind",
+			"task",
+			"round",
+			"state",
+			"outcome",
+			"loop_round",
+			"granted",
+			"mark",
+			"started",
+			"ended",
+			"attempt",
+			"revision",
+			"refs",
+			"refs_checked",
+			"result",
+			"output",
 		},
 		// The step a gate's test run belongs to, from 00144_gate_test_runs.sql, which also drops the
 		// epic_task_test_runs table 00104_task_split_test_runs.sql made.
 		"epic_node_checks": {
-			"id", "epic", "path", "revision", "argv", "limit_seconds", "needs", "state", "grant_id", "holder", "exit",
-			"timed_out", "not_run", "stdout", "stderr", "created", "ended", "key_lines", "on_controller", "step",
+			"source_ordinal",
+			"id",
+			"epic",
+			"path",
+			"revision",
+			"argv",
+			"limit_seconds",
+			"needs",
+			"state",
+			"grant_id",
+			"holder",
+			"exit",
+			"timed_out",
+			"not_run",
+			"stdout",
+			"stderr",
+			"created",
+			"ended",
+			"key_lines",
+			"on_controller",
+			"step",
 			// cpu_usec and peak_bytes, the gate's cost, are 00165_gate_cost.sql.
-			"cpu_usec", "peak_bytes",
+			"cpu_usec",
+			"peak_bytes",
 			// gate, the name of the gate a check runs, is 00199_node_check_gate.sql.
 			"gate",
 			// The Go module path the check ended with, from 00200_node_check_module.sql.
@@ -160,7 +199,9 @@ func epicTableColumns() map[string][]string {
 			// The reason of the ruling that ended the check, from 00229_ruling_memory.sql.
 			"stopped",
 			// Physical measurement and reader identity from 00256_plan_baselines.sql.
-			"sample", "sample_key", "sample_note",
+			"sample",
+			"sample_key",
+			"sample_note",
 		},
 		"epic_release_runs": {
 			"epic", "part", "position", "attempt", "step", "start", "head", "finish", "commits", "evidence",
@@ -248,9 +289,34 @@ func epicTableColumns() map[string][]string {
 		},
 		"engine_rate_limits": {"session_id", "status", "kind", "resets_at", "at"},
 		"evidence_runs": {
-			"id", "epic", "item", "revision", "phase", "source", "state", "spec", "grant_id", "holder", "exit",
-			"timed_out", "not_captured", "log_hash", "log_bytes", "judge_step", "judges", "verdict", "judge_reason",
-			"passed", "created", "ended", "stderr_hash", "stderr_bytes", "capture", "gatherer", "retried",
+			"source_ordinal",
+			"id",
+			"epic",
+			"item",
+			"revision",
+			"phase",
+			"source",
+			"state",
+			"spec",
+			"grant_id",
+			"holder",
+			"exit",
+			"timed_out",
+			"not_captured",
+			"log_hash",
+			"log_bytes",
+			"judge_step",
+			"judges",
+			"verdict",
+			"judge_reason",
+			"passed",
+			"created",
+			"ended",
+			"stderr_hash",
+			"stderr_bytes",
+			"capture",
+			"gatherer",
+			"retried",
 		},
 		"evidence_artifacts":  {"run", "position", "path", "state", "hash", "blob", "size"},
 		"pushed_epic_notices": {"epic", "time"},
@@ -538,7 +604,7 @@ func TestEpicDecisionsRefuseUpdateAndDelete(t *testing.T) {
 	defer s.Close()
 
 	const id = seededEpic
-	seedEpic(t, s.db.DB)
+	seedEpic(t, fixtureDB{s: s})
 	want := [][]any{{id, int64(1), "D1", "Use the store", int64(1700000000), int64(0), "", "", ""}}
 
 	if got := rowsOf(t, s.db.DB, "epic_decisions"); !reflect.DeepEqual(got, want) {

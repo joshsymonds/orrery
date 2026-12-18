@@ -175,7 +175,7 @@ func TestReplaceUntakenCursorPlanSearchesHostKindFollow(t *testing.T) {
 	details := planDetails(t, s.read.DB, "ReplaceUntakenCursor", text)
 	t.Logf("EXPLAIN QUERY PLAN of ReplaceUntakenCursor:\n%s", strings.Join(details, "\n"))
 
-	const search = "SEARCH host_inbox USING INDEX " + cursorIndexName + " (host=? AND kind=? AND follow=?)"
+	const search = "SEARCH host_inbox USING INDEX " + cursorIndexName + " Index Scan ((host = $2) AND (kind = $3) AND (follow = $4))"
 	if !slices.Contains(details, search) {
 		t.Errorf("plan of ReplaceUntakenCursor %q does not contain %q", details, search)
 	}
@@ -194,8 +194,8 @@ func TestHostInboxReadPlansAvoidTheCursorIndex(t *testing.T) {
 	texts := sqlcQueryTexts(t)
 	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
 
-	const kindSearch = "SEARCH host_inbox USING INDEX " + kindIndexName + " (host=? AND kind=?)"
-	const unsettledSearch = "SEARCH host_inbox USING INDEX host_inbox_unsettled (host=?)"
+	const kindSearch = "SEARCH host_inbox USING INDEX " + kindIndexName + " Index Scan ((host = $1) AND (kind = $2))"
+	const unsettledSearch = "SEARCH host_inbox USING INDEX host_inbox_unsettled Index Scan (host = $1)"
 	tests := []struct {
 		query  string
 		search string
@@ -294,7 +294,12 @@ func TestHostInboxCursorIndexMigration(t *testing.T) {
 	if got := named(t, cursorIndexName); got != 1 {
 		t.Fatalf("after up to 254 host_inbox has %d cursor indexes, want 1", got)
 	}
-	if !partialIndexesOf(t, db, "host_inbox")[cursorIndexName] {
+	var partial bool
+	if err := db.QueryRowContext(ctx, `SELECT partial FROM pragma_index_list('host_inbox') WHERE name=?`, cursorIndexName).
+		Scan(&partial); err != nil {
+		t.Fatal(err)
+	}
+	if !partial {
 		t.Errorf("cursor index %s is not partial, want WHERE taken IS NULL AND settled IS NULL", cursorIndexName)
 	}
 }

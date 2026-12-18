@@ -15024,7 +15024,7 @@ func (q *Queries) ListHostStepWorkspaces(ctx context.Context, host string) ([]st
 
 const listInboxItemsOfFollows = `-- name: ListInboxItemsOfFollows :many
 SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq, follow FROM host_inbox WHERE host = $1
-    AND follow IN (SELECT value FROM json_array_elements_text($2::text::json) AS item(value)) ORDER BY id
+    AND follow = ANY(ARRAY(SELECT json_array_elements_text($2::text::json))) ORDER BY id
 `
 
 type ListInboxItemsOfFollowsParams struct {

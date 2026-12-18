@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"database/sql"
+
 	"errors"
 	"os"
 	"path/filepath"
@@ -130,35 +130,6 @@ func TestLastTurnEndsReturnsUnavailableWhenStoreIsMissing(t *testing.T) {
 	}
 }
 
-// lastTurnEndsSQL is the LastTurnEnds query of queries.sql, run under EXPLAIN QUERY PLAN.
-const lastTurnEndsSQL = `SELECT events.session_id, CAST(MAX(events.at) AS INTEGER) AS at FROM events
-WHERE events.kind = 'session_changed' AND (events.payload::json #>> '{fields,state}') = 'done'
-GROUP BY events.session_id
-ORDER BY events.session_id`
-
-// queryPlanOf returns the detail column of each EXPLAIN QUERY PLAN row of query.
-func queryPlanOf(t *testing.T, db *sql.DB, query string) []string {
-	t.Helper()
-	rows, err := db.QueryContext(context.Background(), `EXPLAIN QUERY PLAN `+query)
-	if err != nil {
-		t.Fatalf("EXPLAIN QUERY PLAN: %v", err)
-	}
-	defer rows.Close()
-	var details []string
-	for rows.Next() {
-		var id, parent, unused int
-		var detail string
-		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
-			t.Fatalf("scan query plan: %v", err)
-		}
-		details = append(details, detail)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("read query plan: %v", err)
-	}
-	return details
-}
-
 func TestLastTurnEndsReadsThroughTurnEndIndex(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -198,7 +169,7 @@ func TestLastTurnEndsReadsThroughTurnEndIndex(t *testing.T) {
 	if got := lastTurnEndsOf(t, path); !reflect.DeepEqual(got, want) {
 		t.Fatalf("turn ends: got %v, want %v", got, want)
 	}
-	plan := strings.Join(queryPlanOf(t, s.db.DB, lastTurnEndsSQL), "\n")
+	plan := strings.Join(planDetails(t, s.db.DB, "LastTurnEnds", sqlcQueryTexts(t)["LastTurnEnds"]), "\n")
 	if !strings.Contains(plan, "events_turn_end") {
 		t.Fatalf("LastTurnEnds plan: got %q, want it to name events_turn_end", plan)
 	}

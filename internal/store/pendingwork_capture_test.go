@@ -123,7 +123,7 @@ func TestPendingWorkRecordCaptureFailedAddLeavesNeither(t *testing.T) {
 	s, _ := openPendingStore(t)
 	const clash = "cap-clash"
 	if _, err := s.fixtureExec(ctx, `INSERT INTO pending_work (session, kind, work, event, started, ended)
-		VALUES (?, 'capture', ?, 'capture:cap-clash', ?, 0)`,
+		VALUES ($1, 'capture', $2, 'capture:cap-clash', $3, 0)`,
 		pendingCaptureOther, clash, pendingCaptureAt(10).Unix(),
 	); err != nil {
 		t.Fatalf("seed pending work %s: %v", clash, err)
@@ -142,7 +142,7 @@ func TestPendingWorkRecordCaptureFailedAddLeavesNeither(t *testing.T) {
 		t.Errorf("Capture %s after the failed AddCapture: err = %v, want ErrNoCapture", clash, err)
 	}
 	var captures int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM evidence_captures WHERE id = ?`, clash).
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM evidence_captures WHERE id = $1`, clash).
 		Scan(&captures); err != nil {
 		t.Fatalf("count captures %s: %v", clash, err)
 	}
@@ -151,7 +151,7 @@ func TestPendingWorkRecordCaptureFailedAddLeavesNeither(t *testing.T) {
 	}
 	var session string
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT session FROM pending_work WHERE kind = 'capture' AND work = ?`, clash,
+		`SELECT session FROM pending_work WHERE kind = 'capture' AND work = $1`, clash,
 	).Scan(&session); err != nil {
 		t.Fatalf("read pending work %s: %v", clash, err)
 	}

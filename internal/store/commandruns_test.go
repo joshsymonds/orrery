@@ -199,7 +199,7 @@ func TestWriterCommandMigrationKeepsUnobservedRuns(t *testing.T) {
 	run := queuedCommandRun()
 	// Seed the historical schema without invoking the current writer.
 	const id = 1
-	proofExec(t, s, `INSERT INTO command_runs(id,caller,host,dir,repository,argv,run,limit_seconds,state,created)
+	historicalExec(t, s, `INSERT INTO command_runs(id,caller,host,dir,repository,argv,run,limit_seconds,state,created)
  VALUES (?,?,?,?,?,?,?,?,?,?)`, id, run.Caller, run.Host, run.Dir, run.Repository, traceJSON(t, run.Argv), traceJSON(t, run.Run), int64(run.Limit/time.Second), run.State, run.Created.UnixMilli())
 	if _, err := provider.UpTo(ctx, 249); err != nil {
 		t.Fatal(err)

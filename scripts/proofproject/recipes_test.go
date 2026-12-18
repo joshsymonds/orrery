@@ -305,6 +305,7 @@ func checkHelpers(t *testing.T) {
 		{"scripts", "gate-remote-test", "scripts/gate-remote-test.sh"},
 		{"scripts", "lint-test", "scripts/lint-test.sh"},
 		{"scripts", "role-parity-test", "scripts/role-parity-test.sh"},
+		{"scripts", "postgres-test", "python3 -B -m unittest discover -s internal/store/postgres -p *_test.py"},
 		{"scripts", "box-cache-test", "scripts/box-cache-test.sh"},
 		{"scripts", "lint-cache-test", "scripts/lint-cache-test.sh"},
 		{"scripts", "test-deadline-test", "scripts/test-deadline-test.sh"},

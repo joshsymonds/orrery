@@ -19,12 +19,13 @@ func TestDeliveryEvidenceMigrationKeepsUnassignedRuns(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s, provider := storeAtVersion(t, 232)
-	proofExec(t, s, `INSERT INTO evidence_runs
+	historicalExec(t, s, `INSERT INTO evidence_runs
 		(id, epic, item, revision, phase, source, state, spec, created)
 		VALUES ('before', 'example/one', 'R1', 'first', 'green', 'captured', 'ended', '', 1)`)
 	if _, err := provider.UpTo(ctx, 233); err != nil {
 		t.Fatal(err)
 	}
+	s = migratedAgreementStore(t, s, "evidence_runs")
 	if run, err := s.EvidenceRun(ctx, "before"); err != nil || run.Revision != "first" {
 		t.Fatalf("run before migration = %v, %v", run, err)
 	}

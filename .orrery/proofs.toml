@@ -186,6 +186,7 @@ members = [
   {id="gate-remote-test", selector="gate-remote-test"},
   {id="lint-test", selector="lint-test"},
   {id="role-parity-test", selector="role-parity-test"},
+  {id="postgres-test", selector="postgres-test"},
   {id="box-cache-test", selector="box-cache-test"},
   {id="lint-cache-test", selector="lint-cache-test"},
   {id="test-deadline-test", selector="test-deadline-test"},
@@ -550,6 +551,12 @@ id = "role-parity-test"
 recipe = "scripts"
 scope = {required=true, phases=["check", "check-changed"]}
 witnesses = [{id="role-parity-test", member="role-parity-test", assertion="role-parity-test"}]
+
+[[obligations]]
+id = "postgres-test"
+recipe = "scripts"
+scope = {required=true, phases=["check"]}
+witnesses = [{id="postgres-test", member="postgres-test", assertion="postgres-test"}]
 
 [[obligations]]
 id = "box-cache-test"

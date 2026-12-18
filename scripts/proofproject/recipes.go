@@ -105,6 +105,8 @@ func (s *step) execute(ctx context.Context) {
 		s.run(ctx, "scripts/check-nix-pin.sh")
 	case "doc-cites":
 		s.run(ctx, "scripts/check-doc-cites.sh")
+	case "postgres-test":
+		s.run(ctx, "python3", "-B", "-m", "unittest", "discover", "-s", "internal/store/postgres", "-p", "*_test.py")
 	case "alert-check":
 		s.run(ctx, "promtool", "test", "rules", "observability/orrery-rules.test.yml")
 	case "web-proof-test", "gate-remote-test",

@@ -221,6 +221,11 @@ func decodePayload(payload string, target any) error {
 	decoder := json.NewDecoder(strings.NewReader(payload))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
+		// A truncated JSON document is corrupt data. Wrapping its EOF would
+		// classify it as a dropped PostgreSQL connection.
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return errors.New("decode payload: incomplete JSON")
+		}
 		return fmt.Errorf("decode payload: %w", err)
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {

@@ -49,11 +49,12 @@ func TestFleetIsProtobufStoreKeepsKindAsEnumNumber(t *testing.T) {
 	for _, item := range queuedKinds {
 		var storedType string
 		var stored int64
-		if err := s.db.QueryRowContext(ctx, `SELECT typeof(kind), kind FROM host_inbox WHERE id = $1`, item.id).Scan(
-			&storedType, &stored); err != nil {
+		if err := s.db.QueryRowContext(ctx, `SELECT pg_typeof(kind)::text, kind FROM host_inbox WHERE id = $1`, item.id).
+			Scan(
+				&storedType, &stored); err != nil {
 			t.Fatalf("read kind of item %d: %v", item.id, err)
 		}
-		if storedType != "integer" || stored != int64(item.kind) {
+		if storedType != "bigint" || stored != int64(item.kind) {
 			t.Errorf("item %d kind is stored as %s %d, want integer %d (%s)",
 				item.id, storedType, stored, int64(item.kind), item.kind)
 		}

@@ -210,10 +210,12 @@ func (mutation *runMutation) restoreReports(ctx context.Context, work *proof.Run
 	return nil
 }
 
+// Keep the completion probe correlated. A hashed subplan would read all
+// completion events once per authority during startup.
 const recoveryLookup = `SELECT work_id,generation,record_pb FROM proof_runs r JOIN proof_records p ON p.id=r.source_id
  WHERE isolation=$1 AND COALESCE((r.reservation::json #>> '{stage}'),'')=$2
  AND (r.reservation::json #>> '{freshness}')=$3 AND (state<>'retired' OR EXISTS(SELECT 1 FROM proof_run_events e
- WHERE e.work_id=r.work_id AND e.generation=r.generation AND event_id LIKE 'complete:%'))`
+ WHERE e.work_id=r.work_id AND e.generation=r.generation AND event_id LIKE 'complete:%' OFFSET 0))`
 
 // Recoverable includes physically completed work for idempotent receiver delivery.
 func (s *ProofRunStore) Recoverable(ctx context.Context, auth proof.RunAuthority) ([]proof.RunWork, error) {
@@ -842,8 +844,12 @@ const activationOwnerQuery = `SELECT a.identity_json,a.change_id,a.retired_reaso
 const stageRunsSQL = `SELECT DISTINCT r.isolation,(r.reservation::json #>> '{stage}'),(r.reservation::json #>> '{freshness}'),
  (r.reservation::jsonb -> 'fresh')::boolean,(r.reservation::json #>> '{private}')<>''
  FROM proof_runs r JOIN proof_records source ON source.id=r.source_id JOIN proof_writes w ON w.seq=source.write_seq
- WHERE ($1::text='' OR r.isolation=$1) AND COALESCE((r.reservation::json #>> '{stage}'),'') = ANY($2::text[])
+ WHERE r.isolation=$1 AND COALESCE((r.reservation::json #>> '{stage}'),'') = ANY($2::text[])
  AND w.change_id=$3 AND EXISTS(SELECT 1 FROM proof_run_consumers c WHERE c.work_id=r.work_id AND c.generation=r.generation AND c.detached=0)`
+
+// Use a separate statement for cross-isolation reads so PostgreSQL can
+// plan an equality search on the leading key for scoped reads.
+var stageRunsAllSQL = strings.Replace(stageRunsSQL, "r.isolation=$1", "$1::text=''", 1)
 
 // StageRunAuthoritiesFor enumerates the durable identities of one stage's reservations in one isolation, without
 // conferring access. Resume uses it, so only that stage's reservations in that isolation are read.
@@ -931,7 +937,11 @@ func readStageRuns(
 	if len(stages) == 0 {
 		return nil, nil
 	}
-	rows, err := db.QueryContext(ctx, stageRunsSQL, isolation, stages, owner.change)
+	query := stageRunsSQL
+	if isolation == "" {
+		query = stageRunsAllSQL
+	}
+	rows, err := db.QueryContext(ctx, query, isolation, stages, owner.change)
 	if err != nil {
 		return nil, fmt.Errorf("list stage reservations: %w", err)
 	}

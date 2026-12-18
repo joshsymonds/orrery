@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
 const (
@@ -858,9 +859,7 @@ func TestDeliveryHistoricalDesignResolvesEachActualAgreement(t *testing.T) {
 	store, provider := storeAtVersion(t, 231)
 	ctx := t.Context()
 	design := Design{ID: graphDesignID, Title: "Shared result", Conversation: "writer", Created: time.Unix(100, 0)}
-	if err := store.CreateDesign(ctx, design); err != nil {
-		t.Fatal(err)
-	}
+	historicalDesign(t, store, design)
 	for i, id := range []string{graphFirstID, graphSecondID} {
 		version := ContractVersion{
 			Title:  id,
@@ -868,9 +867,7 @@ func TestDeliveryHistoricalDesignResolvesEachActualAgreement(t *testing.T) {
 			Writer: "writer",
 			At:     101,
 		}
-		if err := store.ProposeContract(ctx, id, version); err != nil {
-			t.Fatal(err)
-		}
+		historicalProposal(t, store, "", id, version)
 		if _, err := store.db.ExecContext(
 			ctx,
 			`INSERT INTO design_contracts(contract, design, position, added) VALUES (?, ?, ?, ?)`,
@@ -882,11 +879,12 @@ func TestDeliveryHistoricalDesignResolvesEachActualAgreement(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	seedAgreementAcceptance(t, store, graphFirstID,
+	historicalAcceptance(t, store, graphFirstID,
 		ContractChange{Words: "Approved as shown", At: 102, Maker: StageMaker{Kind: StageMakerOwnerServe}})
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
+	store = migratedAgreementStore(t, store, "delivery_designs")
 	if _, err := store.Delivery(
 		ctx,
 		&v1.DeliveryGetRequest{Design: graphDesignID},
@@ -911,7 +909,9 @@ func createHistoricalChange(t *testing.T, s *Store, row ChangeRow) {
 	t.Helper()
 	reviewers := row.Reviewers
 	row.Reviewers = nil
-	createEpic(t, s, row)
+	if err := insertEpic(t.Context(), sqlcgen.New(sqliteMigrationFixture{s.db.DB}), row); err != nil {
+		t.Fatal(err)
+	}
 	list := func(items []string) string {
 		t.Helper()
 		text, err := encodeStrings(items)
@@ -936,18 +936,14 @@ func TestDeliveryMigrationKeepsHistoryWithoutInventingAssent(t *testing.T) {
 	t.Parallel()
 	store, provider := storeAtVersion(t, 231)
 	ctx := t.Context()
-	if err := store.ProposeContract(
-		ctx,
-		graphContractID,
-		ContractVersion{Title: "Historical agreement", Body: graphAgreement, Writer: "writer", At: 100},
-	); err != nil {
-		t.Fatal(err)
-	}
-	seedAgreementAcceptance(t, store, graphContractID, ContractChange{Session: "writer", Words: "delegated", At: 105})
+	historicalProposal(t, store, "", graphContractID,
+		ContractVersion{Title: "Historical agreement", Body: graphAgreement, Writer: "writer", At: 100})
+	historicalAcceptance(t, store, graphContractID, ContractChange{Session: "writer", Words: "delegated", At: 105})
 	createHistoricalChange(t, store, fullEpic(graphContractID))
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
+	store = migratedAgreementStore(t, store, "delivery_designs", "epics")
 	got := getGraph(t, store, &v1.DeliveryGetRequest{Change: graphContractID})
 	if got.Contract != graphContractID || got.Design != graphContractID || got.Version != 1 ||
 		got.Body != graphAgreement ||

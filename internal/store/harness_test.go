@@ -2,6 +2,7 @@ package store
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -87,7 +88,8 @@ func TestHarnessUsageReadsSearchByLedgerKey(t *testing.T) {
 	texts := sqlcQueryTexts(t)
 	for _, name := range []string{"ListSessionUsesOfClaudeSessions", "ListStepEpicsOfClaudeSessions"} {
 		plan := planDetails(t, s.db.DB, name, texts[name])
-		if len(plan) == 0 || plan[0] != "SEARCH sessions USING INDEX sessions_usage_key (<expr>=?)" {
+		if len(plan) == 0 || !strings.HasPrefix(plan[0], "SEARCH sessions USING INDEX sessions_usage_key ") ||
+			!strings.Contains(plan[0], "= ANY ($1)") {
 			t.Errorf("%s: want indexed ledger key lookup, got %q", name, plan)
 		}
 	}

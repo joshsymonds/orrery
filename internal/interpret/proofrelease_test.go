@@ -90,7 +90,7 @@ func activateRelease(w *releaseWorld) *releaseLedger {
 	execStoreFile(
 		w.t,
 		w.path,
-		"INSERT INTO proof_pins(change_id,version,git_object,sha256,pin_json) VALUES(?,?,?,?,?)",
+		"INSERT INTO proof_pins(change_id,version,git_object,sha256,pin_json) VALUES($1,$2,$3,$4,$5)",
 		runEpic,
 		1,
 		pin.GitObject,

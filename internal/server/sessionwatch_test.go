@@ -521,7 +521,7 @@ func TestSessionWatchStartErrors(t *testing.T) {
 	addEngine(t, s)
 	writeStepSession(t, s)
 	garbage := filepath.Join(t.TempDir(), "orrery.db")
-	if err := os.WriteFile(garbage, []byte("this file is not a sqlite database and has no header"), 0o600); err != nil {
+	if err := os.WriteFile(garbage+".postgres", []byte("invalid database locator"), 0o600); err != nil {
 		t.Fatalf("write garbage store: %v", err)
 	}
 

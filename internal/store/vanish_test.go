@@ -66,7 +66,7 @@ func TestReadsOfARemovedStoreAnswerUnavailable(t *testing.T) {
 				}
 
 				remove := func() {
-					if removeErr := os.Remove(path); removeErr != nil {
+					if removeErr := os.Remove(path + ".postgres"); removeErr != nil {
 						t.Errorf("remove store: %v", removeErr)
 					}
 				}

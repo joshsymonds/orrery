@@ -110,7 +110,7 @@ func releaseRowsOf(t *testing.T, raw *sql.DB) string {
 		"epics", "epic_turns", "epic_triggers", "epic_node_runs", "epic_release_runs", "epic_decisions", "epic_tells",
 	}
 	for _, table := range tables {
-		for _, row := range rawRows(t, raw, `SELECT * FROM `+table+` ORDER BY rowid`) {
+		for _, row := range rawRows(t, raw, `SELECT * FROM `+table+` AS row_data ORDER BY row_data::text`) {
 			fmt.Fprintf(&out, "%s %v\n", table, row)
 		}
 	}

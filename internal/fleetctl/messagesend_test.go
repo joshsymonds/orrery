@@ -93,7 +93,7 @@ func rawDB(t *testing.T, path string) *sql.DB {
 // inbox stores a message it receives.
 func (r *messageRig) addMessage(t *testing.T, message string, seq int64) {
 	t.Helper()
-	if _, err := rawDB(t, r.path).Exec(
+	if _, err := pgtest.ExecContext(t.Context(), rawDB(t, r.path),
 		`INSERT INTO client_messages (id, device, device_seq, kind, target, body, received, state, state_at)
 		 VALUES ($1, 'phone', $2, 'pane', '%1', $3, $4, 'received', $5)`,
 		message, seq, []byte("body"), inboxNow().Unix(), inboxNow().Unix(),

@@ -3306,7 +3306,7 @@ SELECT * FROM host_inbox WHERE host = sqlc.arg(host) AND kind = sqlc.arg(kind)
 
 -- name: ListInboxItemsOfFollows :many
 SELECT * FROM host_inbox WHERE host = sqlc.arg(host)
-    AND follow IN (SELECT value FROM json_array_elements_text(sqlc.arg(follows)::text::json) AS item(value)) ORDER BY id;
+    AND follow = ANY(ARRAY(SELECT json_array_elements_text(sqlc.arg(follows)::text::json))) ORDER BY id;
 
 -- name: MarkInboxTaken :exec
 UPDATE host_inbox SET taken = $1 WHERE host = $2 AND id = $3;

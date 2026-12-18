@@ -268,7 +268,7 @@ func openMagnumHeadStore(t *testing.T) *Store {
 		}
 		const query = `INSERT INTO contract_states (contract, seq, state, version, session, words, at)
 			VALUES ($1, 1, $2, 1, '', '', $3)`
-		if _, err := s.db.ExecContext(ctx, query, m.contract, ContractProposed, magnumDay); err != nil {
+		if _, err := s.fixtureExec(ctx, query, m.contract, ContractProposed, magnumDay); err != nil {
 			t.Fatalf("seed a state of contract %s: %v", m.contract, err)
 		}
 	}

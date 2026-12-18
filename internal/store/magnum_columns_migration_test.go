@@ -87,7 +87,7 @@ func seedMagnumRows(ctx context.Context, t *testing.T, s *Store) {
 	t.Helper()
 	exec := func(stmt string, args ...any) {
 		t.Helper()
-		if _, err := s.db.ExecContext(ctx, stmt, args...); err != nil {
+		if _, err := s.fixtureExec(ctx, stmt, args...); err != nil {
 			t.Fatalf("seed %s: %v", stmt, err)
 		}
 	}

@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+
 	"google.golang.org/protobuf/proto"
 
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -92,7 +94,7 @@ func seedMagnumRecord(t *testing.T, s *Store) (batchSeq, landedSeq int64) {
 	t.Helper()
 	ctx := t.Context()
 	for _, stmt := range magnumRecordStatements() {
-		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+		if _, err := s.fixtureExec(ctx, stmt); err != nil {
 			t.Fatalf("write the record: %v\n%s", err, stmt)
 		}
 	}
@@ -112,7 +114,7 @@ func seedMagnumRecord(t *testing.T, s *Store) (batchSeq, landedSeq int64) {
 		`INSERT INTO field_reorganize_moves (dir, suggestion, piece, cell_col, cell_row)
 			VALUES ('~/Personal/orrery', 'fleet', 'af02aac3', 19, -2)`,
 	} {
-		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+		if _, err := s.fixtureExec(ctx, stmt); err != nil {
 			t.Fatalf("write the field: %v\n%s", err, stmt)
 		}
 	}
@@ -122,7 +124,7 @@ func seedMagnumRecord(t *testing.T, s *Store) (batchSeq, landedSeq int64) {
 		Landed: &orreryv1.Landed{Epic: "host-protocol", Tag: "v0.86.262", Commit: "commit-3"}}}
 	batchSeq = appendMagnumEvent(t, s, "batch_passed", batch)
 	landedSeq = appendMagnumEvent(t, s, "landed", landed)
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO field_looked (dir, login, seq, at)
+	if _, err := s.fixtureExec(ctx, `INSERT INTO field_looked (dir, login, seq, at)
 		VALUES ('~/Personal/orrery', 'owner', $1, 1796256120)`, landedSeq); err != nil {
 		t.Fatalf("write field_looked: %v", err)
 	}
@@ -138,8 +140,10 @@ func appendMagnumEvent(t *testing.T, s *Store, kind string, event *orreryv1.Fiel
 		t.Fatalf("marshal %s event: %v", kind, err)
 	}
 	var seq int64
-	if err := s.db.QueryRowContext(t.Context(), `INSERT INTO field_events (dir, time, kind, event)
-		VALUES ('~/Personal/orrery', $1, $2, $3) RETURNING seq`, event.GetTime(), kind, payload).Scan(&seq); err != nil {
+	if err := s.writeDB(t.Context(), func(db sqlcgen.DBTX) error {
+		return db.QueryRowContext(t.Context(), `INSERT INTO field_events (dir, time, kind, event)
+		VALUES ('~/Personal/orrery', $1, $2, $3) RETURNING seq`, event.GetTime(), kind, payload).Scan(&seq)
+	}); err != nil {
 		t.Fatalf("append %s event: %v", kind, err)
 	}
 	return seq

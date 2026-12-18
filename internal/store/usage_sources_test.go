@@ -98,16 +98,29 @@ func TestUsageSourcesAccountRevision(t *testing.T) {
 	})
 	t.Run("Upgrade", func(t *testing.T) {
 		old, provider := storeAtVersion(t, 239)
-		addUsageAccount(t, old, a)
-		if err := old.SetDefault(t.Context(), a.ID); err != nil {
+		if _, err := old.db.ExecContext(
+			t.Context(),
+			`INSERT INTO llm_accounts (id,name,provider,token,fingerprint,created)
+			VALUES (?, ?, ?, '', '', 123)`,
+			a.ID,
+			a.Name,
+			a.Provider,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := old.db.ExecContext(
+			t.Context(),
+			"INSERT INTO account_default (id, account) VALUES (1, ?)",
+			a.ID,
+		); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := provider.UpTo(t.Context(), 245); err != nil {
 			t.Fatal(err)
 		}
-		reader := &Reader{pool: old.read.DB}
+		reader := &Reader{pool: old.read.DB, pooled: true}
 		before := checkUsageAccounts(t, reader, a.ID, a)
-		if err := old.SetDefault(t.Context(), ""); err != nil {
+		if _, err := old.db.ExecContext(t.Context(), "DELETE FROM account_default"); err != nil {
 			t.Fatal(err)
 		}
 		advancedUsageRevision(t, reader, before, "", a)

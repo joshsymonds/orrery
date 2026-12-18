@@ -89,7 +89,7 @@ func TestMeasuredDurationsQueryPlan(t *testing.T) {
 			t.Errorf("per-run subquery in duration history: %s", detail)
 		}
 	}
-	if !strings.Contains(strings.Join(details, " "), "repository=?") {
+	if !strings.Contains(strings.Join(details, " "), "repository = $1") {
 		t.Errorf("missing indexed project lookup: %v", details)
 	}
 }

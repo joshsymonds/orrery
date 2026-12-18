@@ -285,7 +285,7 @@ func TestListHeadlessReturnsInternalWhenStampDoesNotParse(t *testing.T) {
 func TestListHeadlessReturnsInternalWithoutStoreDetail(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	if err := os.WriteFile(path, []byte("this file is not a sqlite database and has no header"), 0o600); err != nil {
+	if err := os.WriteFile(path+".postgres", []byte("invalid database locator"), 0o600); err != nil {
 		t.Fatalf("write garbage store: %v", err)
 	}
 

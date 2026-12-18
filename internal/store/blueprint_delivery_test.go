@@ -165,13 +165,7 @@ func TestBlueprintPinMigrationPreservesHistoricalAssociation(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s, provider := storeAtVersion(t, 234)
-	if err := s.ProposeContract(
-		ctx,
-		graphContractID,
-		ContractVersion{Body: graphAgreement, Writer: "writer", At: 1},
-	); err != nil {
-		t.Fatal(err)
-	}
+	historicalProposal(t, s, "", graphContractID, ContractVersion{Body: graphAgreement, Writer: "writer", At: 1})
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO blueprint_pins
 		(design,number,sheet,region,words,requirement,epic,moved_at_revision) VALUES
 		(?,8,'screen','heading','Joined','R7',?,2), (?,9,'screen','heading','Other','R7','unrelated',0)`,
@@ -181,6 +175,7 @@ func TestBlueprintPinMigrationPreservesHistoricalAssociation(t *testing.T) {
 	if _, err := provider.UpByOne(ctx); err != nil {
 		t.Fatal(err)
 	}
+	s = migratedAgreementStore(t, s, "blueprint_pins")
 	pins, err := s.Pins(ctx, graphContractID)
 	if err != nil || len(pins) != 2 {
 		t.Fatalf("read migrated pins: %v, %v", pins, err)

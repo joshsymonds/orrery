@@ -21,7 +21,7 @@ const headlessBaseListing = `SELECT
         WHERE events.session_id = sessions.id AND events.kind = 'engine_block'
           AND (events.payload::json #>> '{kind}') = 'text'
           AND (events.payload::json #>> '{role}') = 'assistant'
-          AND IFNULL((events.payload::json #>> '{parentToolUseId}'), '') = ''
+          AND COALESCE((events.payload::json #>> '{parentToolUseId}'), '') = ''
         ORDER BY events.at DESC, events.seq DESC LIMIT 1
     ), '') AS TEXT) AS reply,
     CAST(COALESCE((
@@ -29,10 +29,10 @@ const headlessBaseListing = `SELECT
         WHERE events.session_id = sessions.id AND (
             (events.kind = 'engine_block' AND (events.payload::json #>> '{kind}') = 'text'
              AND (events.payload::json #>> '{role}') = 'assistant'
-             AND IFNULL((events.payload::json #>> '{parentToolUseId}'), '') = '')
-            OR (events.kind = 'engine_request' AND (events.payload::json #>> '{refused}') IS NOT 1)
+             AND COALESCE((events.payload::json #>> '{parentToolUseId}'), '') = '')
+            OR (events.kind = 'engine_request' AND (events.payload::jsonb -> 'refused')::boolean IS NOT TRUE)
         )
-    ), 0) AS INTEGER) AS newest_reply,
+    ), 0) AS BIGINT) AS newest_reply,
     CAST(COALESCE((
         SELECT (events.payload::json #>> '{text}') FROM events
         WHERE events.session_id = sessions.id AND events.kind = 'engine_prompt'
@@ -41,12 +41,12 @@ const headlessBaseListing = `SELECT
     CAST(COALESCE((
         SELECT (events.payload::json #>> '{requestId}') FROM events
         WHERE events.session_id = sessions.id AND events.kind = 'engine_request'
-          AND (events.payload::json #>> '{refused}') IS NOT 1
+          AND (events.payload::jsonb -> 'refused')::boolean IS NOT TRUE
         ORDER BY events.seq DESC LIMIT 1
     ), '') AS TEXT) AS request_id,
     CAST(COALESCE((
         SELECT MIN(events.at) FROM events WHERE events.session_id = sessions.id
-    ), 0) AS INTEGER) AS started
+    ), 0) AS BIGINT) AS started
 FROM sessions
 WHERE sessions.kind = 'engine'
   AND EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= $1)
