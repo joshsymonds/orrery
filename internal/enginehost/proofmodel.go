@@ -158,7 +158,13 @@ func proofVerdictFields(names []string, properties map[string]any) {
 	case slices.Contains(names, "tests"):
 		properties["basis"] = map[string]any{
 			nodeType: schemaString,
-			enumKey:  []proof.Basis{proof.Defect, proof.Preservation, proof.AlreadySatisfied, proof.Direct, proof.Absence},
+			enumKey: []proof.Basis{
+				proof.Defect,
+				proof.Preservation,
+				proof.AlreadySatisfied,
+				proof.Direct,
+				proof.Absence,
+			},
 		}
 	case slices.Contains(names, "execution"):
 		outcome := map[string]any{
@@ -492,15 +498,15 @@ func (m ProofModel) IdentifyClaim(
 		return nil, "", proof.ErrUnavailable
 	}
 	return &proof.ClaimExpectation{
-			Receiver:   proto.CloneOf(receiver),
-			ItemDigest: fmt.Sprintf("%x", sha256.Sum256(data)),
-			Conclusion: item.Conclusion,
-			Assertion:  answer.Assertion,
-			Tests:      answer.Tests,
-			Literal:    answer.Literal,
-		}, proof.Basis(
-			answer.Basis,
-		), nil
+		Receiver:   proto.CloneOf(receiver),
+		ItemDigest: fmt.Sprintf("%x", sha256.Sum256(data)),
+		Conclusion: item.Conclusion,
+		Assertion:  answer.Assertion,
+		Tests:      answer.Tests,
+		Literal:    answer.Literal,
+	}, proof.Basis(
+		answer.Basis,
+	), nil
 }
 
 const selectionInstruction = "Choose the least costly sufficient evidence for this obligation. action run or reuse. Only when the request identifies a measured reader exclusion may you choose inapplicable. Inspect its manifest and explain the exclusion. For reuse cite the observation and explain coverage in basis. Inspect history, failures, unique obligations, edits and resolutions. Report doubts per row. Set separateSample true for independent or uncertain measurement compatibility and explain why in reason. A cost or failure forecast alone does not require a separate sample."
