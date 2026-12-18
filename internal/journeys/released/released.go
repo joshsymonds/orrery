@@ -57,7 +57,7 @@ func Verify(ctx context.Context, home, commit string) (Counts, error) {
 			return Counts{}, fmt.Errorf("released: origin's %s: %w", ref[0], err)
 		}
 	}
-	if exerciseErr := exercise(ctx, host, home, origin, commit); exerciseErr != nil {
+	if exerciseErr := exercise(ctx, host, home, origin, commit, namedTest); exerciseErr != nil {
 		return Counts{}, exerciseErr
 	}
 	return counts, nil
@@ -182,9 +182,9 @@ func resolves(ctx context.Context, host *hostexec.Local, dir, rev, commit string
 	return nil
 }
 
-// exercise clones origin's published branch afresh under home, requires its HEAD to be commit, TestGreeting to pass
+// exercise clones origin's published branch afresh under home, requires its HEAD to be commit, all named tests to pass
 // there and the program built from it to print exactly hello, then removes the clone.
-func exercise(ctx context.Context, host *hostexec.Local, home, origin, commit string) (err error) {
+func exercise(ctx context.Context, host *hostexec.Local, home, origin, commit string, tests ...string) (err error) {
 	dir, err := os.MkdirTemp(home, "released-")
 	if err != nil {
 		return fmt.Errorf("released: clone directory: %w", err)
@@ -209,8 +209,10 @@ func exercise(ctx context.Context, host *hostexec.Local, home, origin, commit st
 	if err != nil {
 		return fmt.Errorf("released: %w", failed(ctx, "go test of the released checkout", err))
 	}
-	if !passed(out, namedTest) {
-		return fmt.Errorf("released: %s did not pass in the released checkout", namedTest)
+	for _, test := range tests {
+		if !passed(out, test) {
+			return fmt.Errorf("released: %s did not pass in the released checkout", test)
+		}
 	}
 	if _, err = host.Command(ctx, hostexec.CommandCall{
 		Dir: clone, Argv: []string{"go", "build", "-buildvcs=false", "-o", bin, "."},

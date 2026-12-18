@@ -77,6 +77,17 @@ func TestVerifyJointRejects(t *testing.T) {
 		act func(*testing.T, *world, string, released.Counts) (string, released.Counts, string)
 	}{
 		{
+			name: "green package without the farewell witness",
+			act: func(t *testing.T, w *world, one string, earlier released.Counts) (string, released.Counts, string) {
+				t.Helper()
+				files := farewellFiles()
+				delete(files, "farewell_test.go")
+				two := w.later(t, files)
+				w.release(t, two)
+				return one, earlier, two
+			},
+		},
+		{
 			name: "only the first release",
 			act: func(t *testing.T, w *world, one string, earlier released.Counts) (string, released.Counts, string) {
 				t.Helper()
