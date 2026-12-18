@@ -89,7 +89,7 @@ func partitionReplyEvent(text string) journeys.Event {
 
 func TestPartitionVerdictAcceptsTheWantedTrace(t *testing.T) {
 	t.Parallel()
-	for _, d := range []disruption{cutLink, cutNode, cutHolder} {
+	for _, d := range []disruption{cutLink(), cutNode(), cutHolder()} {
 		t.Run(d.name, func(t *testing.T) {
 			t.Parallel()
 			if err := journeys.Verify(d.required(), d.checks(partitionTrace(d))); err != nil {
@@ -103,8 +103,8 @@ func TestPartitionVerdictAcceptsTheWantedTrace(t *testing.T) {
 // so a failure names what went wrong and the three disruptions stay distinct.
 func TestPartitionVerdictRejectsEachFault(t *testing.T) {
 	t.Parallel()
-	all := []disruption{cutLink, cutNode, cutHolder}
-	mended := []disruption{cutLink, cutNode}
+	all := []disruption{cutLink(), cutNode(), cutHolder()}
+	mended := []disruption{cutLink(), cutNode()}
 	type edit func(*testing.T, disruption, []journeys.Event) []journeys.Event
 	faults := []struct {
 		name  string
@@ -114,26 +114,31 @@ func TestPartitionVerdictRejectsEachFault(t *testing.T) {
 	}{
 		{"started on the controller", all, "remote-start",
 			func(t *testing.T, _ disruption, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				ev[partitionAt(t, ev, partitionOwnerEnd("start"))].Host = ""
 				return ev
 			}},
 		{"second turn on the controller", all, "no-local-fallback",
 			func(t *testing.T, _ disruption, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				ev[partitionAt(t, ev, partitionPlacedOf("2"))].Host = "controller"
 				return ev
 			}},
 		{"first turn on the other worker", all, "no-local-fallback",
 			func(t *testing.T, d disruption, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				ev[partitionAt(t, ev, partitionPlacedOf("1"))].Host = partitionOther(d.worker)
 				return ev
 			}},
 		{"second turn delivered twice", all, "once",
 			func(t *testing.T, _ disruption, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				i := partitionAt(t, ev, partitionPlacedOf("2"))
 				return slices.Insert(ev, i+1, ev[i])
 			}},
 		{"second reply shown twice", all, "once",
 			func(t *testing.T, d disruption, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				i := partitionAt(t, ev, partitionReplyOf(partitionReplyText("2", d.worker)))
 				return slices.Insert(ev, i+1, ev[i])
 			}},
@@ -144,45 +149,53 @@ func TestPartitionVerdictRejectsEachFault(t *testing.T) {
 			}},
 		{"sent before the disruption", all, "sent-while-away",
 			func(t *testing.T, d disruption, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				send := partitionAt(t, ev, partitionOwnerEnd(partitionSend))
 				return partitionMove(ev, send, partitionAt(t, ev, partitionFleetOf(d.cut, "start")))
 			}},
 		{"dispatched before the mend", mended, "held-until-mended",
 			func(t *testing.T, d disruption, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				placed := partitionAt(t, ev, partitionPlacedOf("2"))
 				return partitionMove(ev, placed, partitionAt(t, ev, partitionFleetOf(d.mend, "start")))
 			}},
 		{"stray disruption", all, "disrupted",
 			func(t *testing.T, d disruption, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				at := partitionAt(t, ev, partitionOwnerEnd(partitionState))
 				return slices.Insert(ev, at, partitionFleetEvent(d.worker, "stray", "start"))
 			}},
 		{"kept holder relaunched", mended, "holder-kept",
 			func(t *testing.T, _ disruption, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				i := partitionAt(t, ev, partitionPlacedOf("2"))
 				ev[i].Attempt = partitionFreshAttempt
 				return slices.Insert(ev, i, partitionModel("director", partitionFreshAttempt))
 			}},
-		{"lost holder answered in place", []disruption{cutHolder}, "holder-fresh",
+		{"lost holder answered in place", []disruption{cutHolder()}, "holder-fresh",
 			func(t *testing.T, _ disruption, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				i := partitionAt(t, ev, partitionPlacedOf("2"))
 				ev[i].Attempt, ev[i].Outcome = partitionKeptAttempt, partitionFresh
 				return slices.DeleteFunc(ev, func(e journeys.Event) bool {
 					return e.Kind == journeys.Process && e.Attempt == partitionFreshAttempt
 				})
 			}},
-		{"lost holder relaunched without resume", []disruption{cutHolder}, "holder-fresh",
+		{"lost holder relaunched without resume", []disruption{cutHolder()}, "holder-fresh",
 			func(t *testing.T, _ disruption, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				ev[partitionAt(t, ev, partitionPlacedOf("2"))].Outcome = partitionFresh
 				return ev
 			}},
-		{"kept node exited", []disruption{cutLink, cutHolder}, "node-kept",
+		{"kept node exited", []disruption{cutLink(), cutHolder()}, "node-kept",
 			func(t *testing.T, d disruption, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				at := partitionAt(t, ev, partitionFleetOf(d.cut, "end")) + 1
 				return slices.Insert(ev, at, partitionFixture(d.worker, "exit", "failed"))
 			}},
-		{"stopped node never replaced", []disruption{cutNode}, "node-replaced",
+		{"stopped node never replaced", []disruption{cutNode()}, "node-replaced",
 			func(t *testing.T, d disruption, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				lo := partitionAt(t, ev, partitionFleetOf(d.cut, "start"))
 				hi := partitionAt(t, ev, partitionOwnerEnd(partitionState))
 				kept := ev[:0:0]
@@ -195,11 +208,13 @@ func TestPartitionVerdictRejectsEachFault(t *testing.T) {
 			}},
 		{"session lost", all, "settled",
 			func(t *testing.T, _ disruption, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				ev[partitionAt(t, ev, partitionOwnerEnd(partitionState))].Outcome = "lost"
 				return ev
 			}},
 		{"effect duplicated", all, "effects-once",
 			func(t *testing.T, _ disruption, ev []journeys.Event) []journeys.Event {
+				t.Helper()
 				read := partitionAt(t, ev, func(e journeys.Event) bool { return e.Name == partitionEffects })
 				ev[read].Data = []byte("1\n2\n2\n")
 				return ev
@@ -217,7 +232,7 @@ func TestPartitionVerdictRejectsEachFault(t *testing.T) {
 
 func TestPartitionCasesFormTheFleetGroup(t *testing.T) {
 	t.Parallel()
-	want := []disruption{cutLink, cutNode, cutHolder}
+	want := []disruption{cutLink(), cutNode(), cutHolder()}
 	got, err := registry.Pack(partitionCases(), "fleet")
 	if err != nil || len(got) != len(want) {
 		t.Fatalf("fleet pack = %d cases, %v; want %d", len(got), err, len(want))
@@ -295,4 +310,26 @@ func partitionOther(worker string) string {
 		return "worker-b"
 	}
 	return "worker-a"
+}
+
+func TestRecoveryWakeDoesNotRepeatOwnerWork(t *testing.T) {
+	t.Parallel()
+	d := cutHolder()
+	wake := journeys.Event{
+		Source:  "peer",
+		Kind:    journeys.Recovery,
+		Name:    "resume-working",
+		Phase:   "end",
+		Attempt: partitionFreshAttempt,
+		Host:    d.worker,
+	}
+	es := partitionTrace(d)
+	i := partitionAt(t, es, partitionReplyOf(partitionReplyText("2", d.worker)))
+	es = slices.Insert(es, i+1, wake, partitionReplyEvent("Already recorded both turns."))
+	if err := journeys.Verify(d.required(), d.checks(es)); err != nil {
+		t.Fatal(err)
+	}
+	if err := journeys.Verify(d.required(), d.checks(append(es, wake))); err == nil {
+		t.Fatal("accepted duplicate recovery")
+	}
 }

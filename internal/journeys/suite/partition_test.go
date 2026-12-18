@@ -49,6 +49,7 @@ import (
 //	observer  Command   placements  end         the worker's placements file read once at the end; Data its content
 //	fixture   Process   <worker>    start, exit the supervisor's record of the worker's node process
 const (
+	partitionResumed = "Already recorded both turns."
 	partitionSession = "fedcba9876543210fedcba9876543210"
 	partitionFirst   = "Record where the first turn runs."
 	partitionSecond  = "Record where the second turn runs."
@@ -86,20 +87,24 @@ type disruption struct {
 	holder string
 }
 
-var (
-	cutLink = disruption{
+func cutLink() disruption {
+	return disruption{
 		name: "fleet-partition", worker: "worker-a", cut: "partition", mend: "restore", node: "kept", holder: "kept",
 	}
-	cutNode = disruption{
+}
+func cutNode() disruption {
+	return disruption{
 		name: "fleet-stopped-node", worker: "worker-b", cut: "stop", mend: "restart", node: "replaced", holder: "kept",
 	}
-	cutHolder = disruption{
+}
+func cutHolder() disruption {
+	return disruption{
 		name: "fleet-holder-loss", worker: "worker-a", cut: "kill-holder", node: "kept", holder: "fresh",
 	}
-)
+}
 
 func partitionCases() []journeys.Scenario {
-	return []journeys.Scenario{partitionCase(cutLink), partitionCase(cutNode), partitionCase(cutHolder)}
+	return []journeys.Scenario{partitionCase(cutLink()), partitionCase(cutNode()), partitionCase(cutHolder())}
 }
 
 // required names the checks of d. held-until-mended applies only where the disruption is ended.
@@ -135,6 +140,24 @@ func partitionScript(rec journeys.Recorder) script {
 		switch {
 		case t.Caller != partitionSession:
 			return "", errors.New("unexpected placement caller")
+		case t.Prompt == "Resume working." && slices.Contains(t.Args, "--resume"):
+			// The owner send can race with notice of the loss. If the queued
+			// turn already ran, recovery must not do its work a second time.
+			out, err := t.run("cat", partitionFile)
+			if err != nil || string(out) != "1\n2\n" {
+				return "", errors.New("unexpected recovery order")
+			}
+			rec.Emit(
+				journeys.Event{
+					Source:  "peer",
+					Kind:    journeys.Recovery,
+					Name:    "resume-working",
+					Phase:   "end",
+					Attempt: t.Attempt,
+					Host:    t.Host,
+				},
+			)
+			return partitionResumed, nil
 		case strings.Contains(t.Prompt, partitionFirst):
 			ordinal = "1"
 		case strings.Contains(t.Prompt, partitionSecond):
@@ -177,6 +200,9 @@ func (d disruption) play(ctx context.Context, rt *runtime, rec journeys.Recorder
 	if err := rt.partitionSettle(ctx, partitionReplyText("1", d.worker), true); err != nil {
 		return err
 	}
+	if err := awaitClosures(ctx, rec, 1); err != nil {
+		return err
+	}
 	if err := d.around(ctx, rt, rec, d.cut, d.disrupt); err != nil {
 		return err
 	}
@@ -192,6 +218,16 @@ func (d disruption) play(ctx context.Context, rt *runtime, rec journeys.Recorder
 	// settled state end this wait.
 	if err := rt.partitionSettle(ctx, partitionReplyText("2", d.worker), false); err != nil {
 		return err
+	}
+	if err := awaitClosures(ctx, rec, 2); err != nil {
+		return err
+	}
+	for _, e := range rec.Snapshot() {
+		if e.Name == "resume-working" {
+			if err := rt.partitionSettle(ctx, partitionResumed, false); err != nil {
+				return err
+			}
+		}
 	}
 	if err := rt.partitionRead(ctx, rec); err != nil {
 		return err
@@ -401,8 +437,8 @@ func partitionKillHolder(ctx context.Context, worker string) (err error) {
 			err = errors.Join(err, fmt.Errorf("close the holder's pidfd: %w", closeErr))
 		}
 	}()
-	if err = partitionConfirmHolder(pids, filepath.Dir(holders)); err != nil {
-		return err
+	if confirmErr := partitionConfirmHolder(pids, filepath.Dir(holders)); confirmErr != nil {
+		return confirmErr
 	}
 	if err = unix.PidfdSendSignal(fd, unix.SIGKILL, nil, 0); err != nil {
 		return fmt.Errorf("kill the holder %d: %w", pids.Holder, err)
@@ -602,16 +638,29 @@ func (v partitionView) heldUntilMended() bool {
 }
 
 func (v partitionView) once() bool {
-	var ordinals, replies []string
+	ordinals := make([]string, 0, len(v.placed()))
+	answered := v.all(partitionIs("owner", journeys.Protocol, partitionReply, "end"))
+	replies := make([]string, 0, len(answered))
 	for _, i := range v.placed() {
 		ordinals = append(ordinals, v.ordinal(i))
 	}
-	for _, i := range v.all(partitionIs("owner", journeys.Protocol, partitionReply, "end")) {
+	for _, i := range answered {
 		replies = append(replies, string(v.events[i].Data))
 	}
-	return slices.Equal(ordinals, []string{"1", "2"}) && slices.Equal(replies, []string{
-		partitionReplyText("1", v.d.worker), partitionReplyText("2", v.d.worker),
-	})
+	want := []string{partitionReplyText("1", v.d.worker), partitionReplyText("2", v.d.worker)}
+	wakes := v.all(partitionIs("peer", journeys.Recovery, "resume-working", "end"))
+	if len(wakes) > 0 {
+		starts := v.directors()
+		if v.d.holder != "fresh" || len(wakes) != 1 || len(starts) != 2 {
+			return false
+		}
+		wake := v.events[wakes[0]]
+		if wake.Host != v.d.worker || wake.Attempt != v.events[starts[1]].Attempt {
+			return false
+		}
+		want = append(want, partitionResumed)
+	}
+	return slices.Equal(ordinals, []string{"1", "2"}) && slices.Equal(replies, want)
 }
 
 func (v partitionView) effectsOnce() bool {
@@ -692,4 +741,16 @@ func (v partitionView) holderFresh() bool {
 		}
 	}
 	return true
+}
+
+// A session can briefly say done between an owner send and the automatic
+// recovery turn. Wait for the corresponding closure before reading it.
+func awaitClosures(ctx context.Context, rec journeys.Recorder, n int) error {
+	_, err := rec.Await(ctx, func(e journeys.Event) bool {
+		if e.Kind == journeys.Prompt && e.Phase == "end" && e.Role == "closure" && e.Outcome == "ok" {
+			n--
+		}
+		return n == 0
+	})
+	return err
 }
