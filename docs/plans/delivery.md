@@ -4,6 +4,30 @@
 
 This proposal brings together the [audit](../research/2026-12-17/delivery-path-audit.md) and the [independent reviews](../research/2026-12-17/README.md). Its sequence is a recommendation. No implementation, release or change to existing gates is authorized here.
 
+## First milestone · Resume ordinary work
+
+The owner proposed restoring useful delivery and fleet management before adding capabilities on 17 December 2026. Start with today's pipeline. Prove that a small Change can reach the running system while someone on another fleet member can still get work done. Defer the new Shipper, broader allocations, agent hierarchy changes and model experiments until this path is dependable.
+
+### Establish the comparison
+
+Use a disposable target and a small CLI change with two observable Requirements. Capture the base transcript, expected behavior, failing assertion, candidate output and actual postconditions. Exercise the five configured publication transitions with harmless stand-ins. Submit independent work from a fleet member during proof collection. Retain the request, offer, grant, attempt and result identities that explain each wait and execution.
+
+For the same inputs before and after each repair, show elapsed time to the first writer and to acceptance, reviewer outcomes, model calls by role, physical commands, discovery calls, database reads and time waiting for admission. Include time to acknowledge an unrelated interactive request under load. Mark missing observations unknown. The audit's inventory counts alone cannot establish a speedup.
+
+### Repair in parallel
+
+| Work | Remove or repair | Demonstrate before widening use |
+|---|---|---|
+| Publication safety | The [release reviewer test](../../internal/interpret/release_reviewer_test.go) explicitly allows an interrupted or inconclusive reviewer to count as passed. Propose a distinct unresolved outcome with recovery. | Interrupt the reviewer before publication. No external effect starts on that outcome. A recorded applicable approval survives recovery. A refusal with findings returns to planning. |
+| Repeated verification | Start with the release cursor and duplicated fulfillment inventory. Address overly broad project scopes separately from engine reuse. | Advance through all five steps with stable inputs. Cursor movement alone causes no fresh source verification. Two claims can share one observation and disagree. Changing one real input reopens affected work. |
+| Fleet responsiveness | Exercise [member admission](../fleet.md#member-admission-on-the-existing-queue) while proofs run. Follow a request through the [Warden](../../internal/enginehost/memberwarden.go) and [broker](../../internal/grants/member.go). Locate the delay before changing scheduling policy. | Hold a destination, invalidate an offer, disconnect and reconnect a member, and interrupt a ruling. Current eligible work progresses. Stale decisions cannot launch work. A lost connection never establishes that an attempt died. Show actual execution and resource use, or the specific reason the request waits. |
+
+If the controller becomes unresponsive, separate database waits, graph reconstruction, repeated discovery and model time. Fix the measured cause. A storage migration is a separate decision. Keep existing holds, budgets, mandatory gates, independent review and per-action authority checks throughout.
+
+### Return to service
+
+Use the same captures on an authorized low-risk real Change through normal release. Confirm the running build, actual behavior and each member's update state. Keep queued and running distinct. Explain every repeated execution by the changed input, required independence or gap it closes. Check that ordinary progress required no owner rescue and unrelated member work remained usable. Then try overlapping Changes against a moving target. Use the observed remaining bottlenecks to choose the next improvement.
+
 ## A walk through Dispatch
 
 The owner and Director simulate a request moving through the fleet. They agree on three visible contributions. The Planner shows the dependency graph above the blueprint tracks and explains what can ship independently.
