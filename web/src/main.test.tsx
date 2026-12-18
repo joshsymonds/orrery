@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import { spawn } from "node:child_process";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { Code, ConnectError } from "@connectrpc/connect";
 import { act } from "preact/test-utils";
 
 import { createClients, createTransport } from "./client";
@@ -757,6 +759,38 @@ test("after the stream ends, the poll reloads and the stream reopens from the ne
 
 test("after the stream fails with another code, the poll reloads and the stream reopens from the newest seq", (t) =>
   pollTakesOver(t.signal, (watch) => failStream(watch, "internal")));
+
+test("event retries release old timers and stop when the window hides during backoff", (t) =>
+  withPage(t.signal, async (root, start) => {
+    mockTimers(t, ["setInterval", "setTimeout"]);
+    const server = fakeServer("api", true);
+    server.gate = Promise.resolve();
+    const clients = clientsFor(server);
+    const listeners: number[] = [];
+    let signal: AbortSignal | undefined;
+    clients.events.watch = async function* (_, options) {
+      signal = options!.signal!;
+      listeners.push(getEventListeners(signal, "abort").length);
+      throw new ConnectError("offline", Code.Unavailable);
+    };
+    const stop = start(root, clients, longPollMs, retryMs);
+    const waiting = () => signal !== undefined && getEventListeners(signal, "abort").length > 0;
+    try {
+      await until(t.signal, waiting, "first retry scheduled", { step: turn });
+      t.mock.timers.tick(retryMs);
+      await until(t.signal, () => listeners.length === 2 && waiting(), "second retry scheduled", { step: turn });
+      assert.deepEqual(listeners, [0, 0]);
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+      t.mock.timers.tick(retryMs);
+      await turn();
+      assert.equal(listeners.length, 2);
+      assert.ok(signal?.aborted);
+      assert.equal(getEventListeners(signal, "abort").length, 0);
+    } finally {
+      stop();
+    }
+  }));
 
 test("after the stream fails unavailable, it reopens from the last seq it delivered, not from the poll", (t) =>
   withPage(t.signal, async (root, start) => {

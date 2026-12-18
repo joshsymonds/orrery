@@ -22,6 +22,13 @@ function itemsOf(items: ConversationItem[], query: string): number[] {
   return findMatches(items, query).map((match) => match.item);
 }
 
+test("Find: a closed search never reads history or parses live Markdown", () => {
+  const unread = { get text(): string { throw new Error("unexpected Markdown read"); } };
+  const reply = Object.defineProperties(item({kind: "reply"}), Object.getOwnPropertyDescriptors(unread));
+  const live = Object.defineProperties(create(EngineTextSchema, {kind: "text"}), Object.getOwnPropertyDescriptors(unread));
+  assert.deepEqual(findMatches([reply], "", [live]), []);
+});
+
 test("Find: a query matches case-insensitively in drawn reply, prompt and tool-input text", () => {
   const items = [
     item({ kind: "reply", text: "The **Build** passed." }),

@@ -57,13 +57,13 @@ export function applyDelta(
   return {
     transcript: delta.transcript,
     seq: delta.seq,
-    items: held.items.concat(delta.items),
+    items: delta.items.length ? held.items.concat(delta.items) : held.items,
     oldest: held.oldest,
     more: held.more,
     state: delta.state ?? held.state,
     unfinished: delta.unfinished,
     queued,
-    unsent: held.unsent.concat(added),
+    unsent: added.length ? held.unsent.concat(added) : held.unsent,
   };
 }
 
@@ -86,16 +86,26 @@ export function prependOlder(held: Conversation, page: SessionsOlderResponse | O
   };
 }
 
+// The page and its reader both ask for this projection. Streamed items are immutable. Reuse the
+// filtered array across partial replies and let it go with the source array, even for hidden tabs.
+const projections = new WeakMap<ConversationItem[], { hidden: Set<string>; items: ConversationItem[] }>();
+
 // shownItems returns the items a page draws: the conversation's own items, without each item of a sub-agent, which has a
 // parent, the tool use of the call that started it, since the sub-agent's running card lists those (round 8, D11, section 4),
 // and without each prompt item whose prompt id is in its queued set, in any state, or in its unsent set. Such a prompt is
 // not drawn as sent until the stream drops it from the queue. It returns the items themselves when none is hidden.
 export function shownItems(conversation: Conversation): ConversationItem[] {
   const hidden = new Set([...conversation.queued.map((message) => message.promptId), ...conversation.unsent]);
+  const cached = projections.get(conversation.items);
+  if (cached && hidden.size === cached.hidden.size && [...hidden].every(id => cached.hidden.has(id))) {
+    return cached.items;
+  }
   const kept = conversation.items.filter(
     (item) => item.parent === "" && !(item.kind === "prompt" && item.promptId !== "" && hidden.has(item.promptId)),
   );
-  return kept.length === conversation.items.length ? conversation.items : kept;
+  const items = kept.length === conversation.items.length ? conversation.items : kept;
+  projections.set(conversation.items, { hidden, items });
+  return items;
 }
 
 // shownConversation is a conversation as a page draws it: its items as shownItems leaves them, and the rest as it is.

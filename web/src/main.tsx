@@ -65,15 +65,14 @@ type Held = Address & { entry: Entry };
 // pause resolves after ms, or as soon as signal aborts, so stopping the page does not wait out a retry.
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
+    if (signal.aborted) return resolve();
+    const timer = setTimeout(finish, ms);
+    function finish() {
+      signal.removeEventListener("abort", finish);
+      clearTimeout(timer);
+      resolve();
+    }
+    signal.addEventListener("abort", finish);
   });
 }
 
@@ -509,10 +508,10 @@ export function start(
     stream = controller;
     let seq = after;
     try {
-      while (!stopped) {
+      while (!stopped && !controller.signal.aborted) {
         try {
           for await (const event of clients.events.watch({ after: seq }, { signal: controller.signal })) {
-            if (stopped) {
+            if (stopped || controller.signal.aborted) {
               return;
             }
             seq = event.seq;

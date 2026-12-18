@@ -189,6 +189,17 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
     void controls.title(title);
   }, [title, !!w, controls]);
   const history = useRef(new Map<string, {entries: HistoryEntry[]; index: number}>());
+  // Undo can still restore a recent tab. Once a pane leaves both lists its navigation stack
+  // and sidebar state have no remaining consumer in this window.
+  useLayoutEffect(() => {
+    if (!w) return;
+    const panes = new Set([...w.tabs, ...w.recent].flatMap(tab => tab.panes.map(p => p.id)));
+    for (const id of history.current.keys()) if (!panes.has(id)) history.current.delete(id);
+    setSidebars(previous => {
+      const kept = new Set([...previous].filter(id => panes.has(id)));
+      return kept.size === previous.size ? previous : kept;
+    });
+  }, [w]);
   const selection = useRef({key:"", number:0});
   const key = active && selected ? selected.id + "/" + selected.selectedPane : "";
   if (selection.current.key !== key) selection.current = {key, number:selection.current.number+1};

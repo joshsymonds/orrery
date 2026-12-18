@@ -184,11 +184,7 @@ export function follow(
           wait = retryMs;
           tell({ failing: "" });
           const previous = held;
-          const folded = applyDelta(previous, delta);
-          // A delta that resets nothing and adds no items keeps the held items array it came with, so the reader does
-          // not derive its rows again for it.
-          const keepsItems = previous !== null && !delta.reset && delta.items.length === 0;
-          const next: Conversation = keepsItems ? { ...folded, items: previous.items } : folded;
+          const next = applyDelta(previous, delta);
           held = next;
           // A conversation with no transcript yet has no place to have read to. The server refuses an Ack that names
           // one, and with it every Ack the page sends, so none is noted.

@@ -82,6 +82,7 @@ interface Props {
   register?: (handle: ReaderHandle | null) => void;
   sending?: Sending[];
   find?: { query: string; matches: Match[]; current: number };
+  epicCalls?: EpicCalls;
   contractCalls?: ContractCalls;
   answered?: { after: string | null; line: ComponentChildren };
   hint?: string;
@@ -2716,6 +2717,44 @@ async function withRowRenders(
 function itemsRendered(counter: RenderCounter): unknown[] {
   return counter.rendersOf("ItemRow").map((props) => props.item);
 }
+
+test("RenderOnce: ordinary history drops navigation callbacks and stays intact during streaming", () => {
+  const items = [item({ kind: "reply", text: "hello" }), callItem("c", "pwd"), resultItem("c", "home")];
+  const props = { conversation: conversation({items, unfinished: [unfinished("first")] }), seenAt: 1000, open: false, now: 200,
+    contractCalls: contractCallsOf([], []), epicCalls: ringCalls() };
+  return withRowRenders(props, async (container, rerender, counter) => {
+    const rows = counter.rendersOf("ItemRow");
+    assert.equal(rows.length, 2);
+    for (const row of rows) {
+      assert.equal(row.contractCalls, undefined);
+      assert.equal(row.epicCalls, undefined);
+    }
+    counter.clear();
+    await rerender({ ...props, now: 201, contractCalls: contractCallsOf([], []),
+      epicCalls: {...ringCalls(), epics: {...noEpics}},
+      conversation: conversation({items, unfinished: [unfinished("new live text")]}) });
+    assert.match(container.textContent!, /new live text/);
+    assert.equal(counter.rendersOf("ItemRow").length, 0, "the live block leaves earlier messages alone");
+  });
+});
+
+test("RenderOnce: appending a reply does not serialize earlier result payloads again", () => {
+  let reads = 0;
+  const result = new Proxy(resultItem("c", "large tool output"), {
+    get(target, key, receiver) {
+      if (key === "text") reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const items = [callItem("c", "pwd"), result];
+  const props = {conversation: conversation({items}), seenAt: 1000, open: false};
+  return withRowRenders(props, async (_container, rerender) => {
+    assert.ok(reads > 0);
+    reads = 0;
+    await rerender({...props, conversation: conversation({items: [...items, item({kind: "reply", text: "next"})]})});
+    assert.equal(reads, 0);
+  });
+});
 
 test("RenderOnce: re-rendering the reader with the same conversation, including a run of three or more tool calls, and with fresh onToggleOpen and onOlder and a new but equal step, renders no ItemRow or ToolRun again", () => {
   const conv = conversation({
