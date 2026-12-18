@@ -52,6 +52,8 @@ If the controller becomes unresponsive, separate database waits, graph reconstru
 
 ### Return to service
 
+**18 December 2026 · [v0.86.509 deployed](../research/2026-12-17/delivery-rehearsal.md#live-rollout-on-18-december).** Both controller services and both nodes run the candidate. The operator deployed it directly using the project release procedure. The real delivery trial, concurrent fleet work during that trial, live overlap and the whole-phase Fable review are still outstanding. The proposed offline CLI trial has two Requirements in one Change. Its installed check covers all three machines.
+
 The [overlap rehearsal](../../internal/interpret/release_overlap_test.go) now releases two Changes against a private Git origin. Both reach publication against the same main. The stale push leaves the first release intact. One integration preserves both Changes and carries the justified earlier review. Separate tests require a fresh review where the delta matters. This starts at clean review with scripted judgments. Live delivery from a new agreement remains to be demonstrated.
 
 Use the same captures on an authorized low-risk real Change through normal release. Confirm the running build, actual behavior and each member's update state. Keep queued and running distinct. Explain every repeated execution by the changed input, required independence or gap it closes. Check that ordinary progress required no owner rescue and unrelated member work remained usable. Then try overlapping Changes against a moving target. Carry the working path, its expected costs and the failure cases worth retaining into Journeys.

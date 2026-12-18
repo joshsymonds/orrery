@@ -88,3 +88,30 @@ The two Fable reviews so far were pre-rollout reviews. The whole-phase review st
 ## Running fleet baseline
 
 Before rollout both `orrery-node.service` processes on Gnomon and Vermissian were active. Reading `share/orrery/commit` relative to each live executable and checking the process ID again returned `904add7d0de3807e5de8dd66f000c919c29e7bf0` on each. The same executable-relative check on Ultraviolet returned that commit for both `orreryd.service` and `orrery-serve.service`. The controller’s nix-config checkout named tag `v0.86.508`. From empty working directories with an unavailable socket, the installed CLI on each worker returned exit 2, zero stdout bytes and the diagnostic `orrery: unknown subcommand "version"` followed by help. The proposed trial would expose the packaged CLI identity offline. Queued updates, post-update builds, live overlap and responsiveness during the trial remain unverified.
+
+## Live rollout on 18 December
+
+The owner authorized deployment on 18 December. Origin main advanced by 40 commits to `5adfdb69fa1f79cb350cc7e3418d1f8135450646`. Signed tag `v0.86.509` verified and peeled to that revision. The project pin helper pushed nix-config commit `23930a5fa02d45d62966bb470becc5bd6d4170e5`. Both the input URL and locked commit checked out.
+
+The [package](../../../flake.nix) built on Vermissian in c78. The submission reported a dirty checkout. The derivation source matched all 7,193 Git entries at the candidate, including modes and symlink targets. The build checked the CLI, daemon, web UI, PostgreSQL tools and fleet worker in the Nix environment. That covers a packaging gap in the earlier Go gate. There was no local full gate replay for the release.
+
+| Effect | Submission to launch | Launch to end | Observation |
+|---|---:|---:|---|
+| c78 · package preflight | 33.990 s | 227.511 s | Candidate commit marker and three executables present |
+| c79 · activate controller | 20.674 s | 569.449 s | Both processes restarted and reported the candidate |
+| c80 · request member updates | 13.409 s | 1.679 s | Both updates entered the inbox |
+
+Each command had a single physical attempt. The intervals include all placement delays. The Warden share of the delay is unknown. The [process measurements](../../fleet.md) observed 0.117 CPU-seconds for the Nix client in c78. The builder runs under a separate daemon. Neither that client nor the SSH wrappers in c79 and c80 measure the full work. Builder costs remain unknown.
+
+The controller activation ran in a separate user service on Ultraviolet. A timed-out command wait and a canceled watch during restart required no resubmission. During activation, the nix-config checkout already named the new pin while both active executables still had the old marker. After activation, the installed CLI retrieved the proposed Plan, its base and its Change through the restarted controller.
+
+| Host | Process | PID before | PID after | Verified outcome |
+|---|---|---:|---:|---|
+| Ultraviolet | orreryd | 1829804 | 2250600 | Candidate |
+| Ultraviolet | orrery-serve | 1829803 | 2250598 | Candidate |
+| Gnomon | orrery-node | 3211577 | 3882241 | Inbox 50601 succeeded in 113 s |
+| Vermissian | orrery-node | 2379283 | 275115 | Inbox 50602 succeeded in 105 s |
+
+The nodes took their work in the second it was queued. Their updates overlapped. Each settled receipt reported success and the full candidate SHA. On each host, read the marker relative to the unit’s live executable and recheck the active PID as in the baseline. All four matched. Member durations are queue to settlement, at one-second resolution. Worker checkout pins would have misidentified their active builds.
+
+The operator used the five project steps to deploy the engine. This demonstrates the rollout and both member activations. A new agreement must still travel through normal delivery and combined fulfillment. Before the rollout, a reproduction for the proposed offline CLI trial gave a reference admission sample. In c77 one Warden step with 7,606 authored prompt bytes approved one offer. Four provider requests included three cache reads. Two tool calls requested different parts of the offer. Launch took 16.846 s from submission, followed by 13.084 s of execution. Count decisions, requests and physical launches separately in the live trial. The raw captures, command accounting and checksums are under `test-artifacts/build-identity-5adfdb69f/` in the main Vermissian checkout.
