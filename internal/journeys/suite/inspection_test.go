@@ -423,48 +423,100 @@ func (s inspectionEvents) independent(span inspectionSpans, answered func(journe
 // its own process, each answer is the current comparisons page at the pinned snapshot, and the concurrent answers
 // agree.
 func (s inspectionEvents) current() bool {
-	if len(s.facts) != 1 || len(s.asks.starts) == 0 || len(s.asks.ends) != len(s.asks.starts) ||
-		s.facts[0] > s.asks.starts[0] {
+	facts, pages, ok := s.answers()
+	if !ok {
 		return false
 	}
-	recorded := s.events[s.facts[0]]
+	for _, page := range pages {
+		if !inspectionCurrent(page, facts) || !proto.Equal(pages[0], page) {
+			return false
+		}
+	}
+	return true
+}
+
+// stale passes when every ask was answered as current requires, and each answer holds at least one receiver the
+// delivery moved past beside the pinned receiver's own entries, every such receiver unavailable with no project data.
+func (s inspectionEvents) stale() bool {
+	facts, pages, ok := s.answers()
+	if !ok {
+		return false
+	}
+	for _, page := range pages {
+		var pinned, past int
+		for _, entry := range page.GetContext().GetEntries() {
+			if inspectionPinnedReceiver(entry, facts) {
+				pinned++
+				continue
+			}
+			if entry.GetAvailability() != v1.ProofRecord_OUTCOME_UNAVAILABLE || entry.GetFact() != nil {
+				return false
+			}
+			past++
+		}
+		if pinned == 0 || past == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// answers returns the recorded facts and each ask's answer page, in ask order. ok is false unless the facts were
+// recorded before the first ask with a snapshot, candidate and tree, and every ask has exactly one successful answer
+// in its own process that decodes as a proof page.
+func (s inspectionEvents) answers() (inspectionFacts, []*v1.ProofsGetResponse, bool) {
 	var facts inspectionFacts
+	if len(s.facts) != 1 || len(s.asks.starts) == 0 || len(s.asks.ends) != len(s.asks.starts) ||
+		s.facts[0] > s.asks.starts[0] {
+		return facts, nil, false
+	}
+	recorded := s.events[s.facts[0]]
 	if recorded.Source != "observer" || recorded.Kind != journeys.Command || recorded.Phase != "end" ||
 		recorded.Outcome != "ok" || json.Unmarshal(recorded.Data, &facts) != nil ||
 		facts.Snapshot == "" || facts.Candidate == "" || facts.Tree == "" {
-		return false
+		return facts, nil, false
 	}
 	answered := map[string]int{}
 	for _, j := range s.asks.ends {
 		cause := s.events[j].Cause
 		if _, again := answered[cause]; again {
-			return false
+			return facts, nil, false
 		}
 		answered[cause] = j
 	}
-	var agreed *v1.ProofsGetResponse
+	pages := make([]*v1.ProofsGetResponse, 0, len(s.asks.starts))
 	for _, i := range s.asks.starts {
 		ask := s.events[i]
 		j, found := answered[ask.ID]
 		if !found || ask.ID == "" {
-			return false
+			return facts, nil, false
 		}
 		answer := s.events[j]
 		if j < i || answer.Source != ask.Source || answer.Kind != journeys.Tool || answer.Attempt != ask.Attempt ||
 			answer.Outcome != "ok" {
-			return false
+			return facts, nil, false
 		}
 		page := new(v1.ProofsGetResponse)
-		if protojson.Unmarshal(answer.Data, page) != nil || !inspectionCurrent(page, facts) {
-			return false
+		if protojson.Unmarshal(answer.Data, page) != nil {
+			return facts, nil, false
 		}
-		if agreed == nil {
-			agreed = page
-		} else if !proto.Equal(agreed, page) {
-			return false
-		}
+		pages = append(pages, page)
 	}
-	return true
+	return facts, pages, true
+}
+
+// inspectionPinnedReceiver reports whether entry is the pinned receiver's: its candidate at the pinned task version
+// and try. Replanning a failed baseline can leave an older task at the same commit, which is a receiver moved past.
+func inspectionPinnedReceiver(entry *v1.ProofsGetResponse_Entry, facts inspectionFacts) bool {
+	c := entry.GetConsumer()
+	return c.GetScope().GetCandidate() == facts.Candidate && c.GetTaskVersion() == facts.TaskVersion &&
+		c.GetTaskTry() == facts.TaskTry
+}
+
+// inspectionStaleChecked judges inspectionStaleCheck among a delivery's events, for a case whose delivery really
+// replaces an attempt before its live inspection.
+func inspectionStaleChecked(events []journeys.Event) journeys.Check {
+	return journeys.Check{Name: inspectionStaleCheck, Pass: inspectionScan(events).stale()}
 }
 
 // inspectionCurrent passes a comparisons page at the pinned snapshot that compares the receiver candidate, at the tree
@@ -477,10 +529,7 @@ func inspectionCurrent(page *v1.ProofsGetResponse, facts inspectionFacts) bool {
 	}
 	var original, stored int
 	for _, entry := range page.GetContext().GetEntries() {
-		// Replanning a failed baseline can leave an older task at the same commit.
-		c := entry.GetConsumer()
-		if c.GetScope().GetCandidate() != facts.Candidate ||
-			c.GetTaskVersion() != facts.TaskVersion || c.GetTaskTry() != facts.TaskTry {
+		if !inspectionPinnedReceiver(entry, facts) {
 			if entry.GetAvailability() != v1.ProofRecord_OUTCOME_UNAVAILABLE || entry.GetFact() != nil {
 				return false
 			}

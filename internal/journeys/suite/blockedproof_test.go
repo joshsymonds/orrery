@@ -27,6 +27,11 @@ import (
 //
 // The fixture's daemon events (Source fixture, Kind Process, Name daemon) mark the restart, and the delivery's observer
 // publication marks the release.
+//
+// The replan replaces the blocked attempt before the delivery's shared live inspection runs, so beside the delivery's
+// inspection checks the case also requires inspectionStaleCheck (R7's stale handling): each inspection answers a
+// receiver the delivery moved past, unavailable with no project data, beside the current comparisons. The case runs in
+// the recovery pack as well as the repair pack for that reason.
 const (
 	blockedName       = "repair-blocked"
 	blockedSource     = "blockedproof"
@@ -74,10 +79,11 @@ func blockedproofCase() journeys.Scenario {
 	sc.Name = blockedName
 	sc.Smoke = false
 	sc.Sad = true
-	sc.Groups = []string{"repair"}
-	sc.Required = append(slices.Clone(sc.Required), blockedproofRequired()...)
+	sc.Groups = []string{"repair", "recovery"}
+	sc.Required = slices.Concat(sc.Required, blockedproofRequired(), []string{inspectionStaleCheck})
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
-		return append(delivered(events), blockedproofChecks(events)...)
+		return slices.Concat(delivered(events), blockedproofChecks(events),
+			[]journeys.Check{inspectionStaleChecked(events)})
 	}
 	return sc
 }
