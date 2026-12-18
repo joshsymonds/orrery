@@ -76,9 +76,9 @@ func TestCoverageCatalog(t *testing.T) {
 			phases[o.ID] = strings.Join(o.Scope.Phases, ",")
 		}
 		for phase, ids := range map[string]string{
-			"check":                      "whole-race whole-lint coverage-floor coverage-profile whole-sockets whole-budget",
+			"check,coverage":             "whole-race whole-lint coverage-floor coverage-profile whole-sockets whole-budget",
 			"check-changed":              "selected-race selected-lint selected-sockets selected-budget scan-sockets scan-budget scan-TestHostSeam check-changed-test lint-moved-checkout-test",
-			"check,check-changed":        "reap-test-tmux reap-test-holders fresh-schema android-untracked web-untracked web-tests web-page alert-check pin-check doc-cites proto-breaking sqlc-diff",
+			"check,check-changed":        "reap-test-tmux reap-test-holders fresh-schema android-untracked web-untracked web-tests web-page alert-check pin-check doc-cites proto-breaking sqlc-diff postgres-test",
 			"check-changed,shared-input": "assembleDebug lintDebug android-jvm-test",
 			"claim,red,green":            "accepted-claim",
 		} {

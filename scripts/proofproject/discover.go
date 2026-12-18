@@ -103,17 +103,13 @@ func (scope *impact) selectMembers(req Request, recipe proof.Recipe, imports imp
 	switch recipe.ID {
 	case selectedRecipe:
 		packages = scope.packages(imports)
-	case "go-whole":
+	case goWhole:
 		packages = []string{allPackages}
 	}
 	expected := make([]Expected, 0, len(req.Expected))
 	for _, item := range req.Expected {
 		required := requiresGoWitness(item, recipe.ID)
-		always := slices.ContainsFunc(
-			req.Pin.Effective.Obligations,
-			func(o proof.Obligation) bool { return o.ID == item.Obligation && o.Scope.Always },
-		)
-		if !always && !required && req.Phase != "check" && len(req.Claims) == 0 && !scope.unknown &&
+		if !required && !scope.mandatory(req, item) &&
 			!scope.applies(recipe.ID, item.Member, packages) {
 			result.SelectionBases = append(
 				result.SelectionBases,
@@ -134,6 +130,21 @@ func (scope *impact) selectMembers(req Request, recipe proof.Recipe, imports imp
 		expected = append(expected, item)
 	}
 	return expected
+}
+
+func (scope *impact) mandatory(req Request, item Expected) bool {
+	if req.Phase == "check" || len(req.Claims) > 0 || scope.unknown {
+		return true
+	}
+	return slices.ContainsFunc(req.Pin.Effective.Obligations, func(o proof.Obligation) bool {
+		if o.ID != item.Obligation {
+			return false
+		}
+		// A shared build environment change reaches every whole-check
+		// reader and the Android toolchain, even with no source edits.
+		return o.Scope.Always || o.Scope.Fresh || o.Scope.AfterRelease ||
+			scope.toolchain && (slices.Contains(o.Scope.Phases, "check") || o.Recipe == androidName)
+	})
 }
 
 func (scope *impact) scan(recipe proof.Recipe, item *Expected, imports importGraph) {

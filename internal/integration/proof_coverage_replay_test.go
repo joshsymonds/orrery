@@ -62,13 +62,25 @@ func replayCheckoutWithDeclaration(t *testing.T, e coverageEdit, control, declar
 	// Keep the historical change list and inventory untouched.
 	write("CONTRIBUTING.md", "orrery plan trace, proof_get, Proofs.Get\n")
 	write("internal/integration/proof_guide_test.go", replayRead(t, "proof_guide_test.go"))
-	write(".orrery/project.toml", "kinds = [\"push-main\",\"tag\",\"command\",\"command\",\"command\"]\n")
+	write(
+		".orrery/project.toml",
+		"gate = \"check\"\nkinds = [\"push-main\",\"tag\",\"command\",\"command\",\"command\"]\n",
+	)
+	write(".orrery/proof-stages.toml", "gate = \"check\"\n")
+	write("internal/enginehost/parity_test.go", `package enginehost
+import ("os";"strings";"testing")
+func TestCompositionGateParity(t *testing.T){
+ stages,err:=os.ReadFile("../../.orrery/proof-stages.toml");if err!=nil{t.Fatal(err)}
+ project,err:=os.ReadFile("../../.orrery/project.toml");if err!=nil{t.Fatal(err)}
+ if !strings.Contains(string(project),strings.TrimSpace(string(stages))){t.Fatal("missing gate")}
+}
+`)
 	release := "internal/enginehost/TestOrreryReleaseStepsProjectFileAccepted_test.go"
 	write(release, `package enginehost
 import ("testing";"os";"strings")
 func TestOrreryReleaseStepsProjectFileAccepted(t *testing.T){
  b,err:=os.ReadFile("../../.orrery/project.toml")
- if err!=nil || strings.TrimSpace(string(b))!="kinds = [\"push-main\",\"tag\",\"command\",\"command\",\"command\"]"{t.Fatal(string(b),err)}
+ if err!=nil || strings.TrimSpace(string(b))!="gate = \"check\"\nkinds = [\"push-main\",\"tag\",\"command\",\"command\",\"command\"]"{t.Fatal(string(b),err)}
 }
 `)
 	if control == "missed_reader" {
@@ -141,6 +153,14 @@ func main(){
 	)
 	write("internal/store/migration.sql", "CREATE TABLE roles (id INTEGER PRIMARY KEY);\n")
 	write("internal/store/schema.sql", replayRead(t, filepath.Join(r.dir, "internal/store/migration.sql")))
+	// Exercise the Python reader against the reduced store without a database.
+	write("internal/store/postgres/schema_test.py", `from pathlib import Path
+import unittest
+
+class SourceTest(unittest.TestCase):
+    def test_schema(self):
+        self.assertIn("CREATE TABLE roles", Path("internal/store/schema.sql").read_text())
+`)
 	write("internal/store/query.sql", "-- name: GetRole :one\nSELECT id FROM roles WHERE id = ?;\n")
 	// Keep SQL generator output in a separate module so the coverage boundary
 	// is determined by the hand-written fixture, independent of sqlc version.

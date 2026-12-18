@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/joshsymonds/orrery/internal/proof"
 )
 
 const (
@@ -32,19 +34,35 @@ func readerPatterns() map[string]*regexp.Regexp {
 		"scan-TestRetireNoGambitRecordsClientsCarryNoRecordFields": "^(web/src/|android/app/src/(main|test)/kotlin/)",
 		"scan-TestReadmeDailyUseMatchesCard":                       `^README\.md$`,
 		"scan-TestReaderPoolRestoreOrderIsStated":                  `^docs/architecture\.md$`,
+		"scan-TestCompositionGateParity":                           `^\.orrery/(project|proof-stages)\.toml$`,
 		"scan-TestMetrics":                                         "^observability/",
 		"scan-holder":                                              "^internal/enginehost/testdata/",
 		"scan-session":                                             "^internal/engine/capture/testdata/",
-		"doc-cites":                                                `^docs/|\.go$`,
-		sqlcDiff:                                                   `^internal/store/.*\.sql$|^sqlc\.yaml$`,
+		"doc-cites":                                                `^docs/|\.go$|^scripts/check-doc-cites\.sh$`,
+		sqlcDiff:                                                   `^internal/store/(.*\.sql$|sqlcgen/)|^sqlc\.yaml$`,
 		protoRecipe:                                                "^proto/",
-		webName:                                                    `^(scripts/(build-web|ensure-web-modules|gen-stories)\.sh$|android/app/src/main/(kotlin/io/github/joshsymonds/orrery/ui/|res/font/)|testdata/(usage/replay\.json$|magnum/json/))`,
+		webName:                                                    `^(desktop/state\.ts$|scripts/(build-web|ensure-web-modules|gen-stories)\.sh$|android/app/src/main/(kotlin/io/github/joshsymonds/orrery/ui/|res/font/)|testdata/(usage/replay\.json$|magnum/json/))`,
+		"postgres-test":                                            `^internal/store/|^sqlc\.yaml$`,
 		"alerts":                                                   "^observability/",
 		"role-parity-test":                                         `^(scripts/role-parity(-test)?\.sh|internal/store/schema\.sql)$`,
 		"lint-cache-test":                                          `^(scripts/(lint-cache-test|box-cache)\.sh|devenv-base\.nix|internal/store/sqlitestats\.go)$`,
 		"check-changed-test":                                       `^scripts/(check-changed(-test)?|go-test-report)\.sh$`,
 		"lint-moved-checkout-test":                                 `^scripts/lint(-moved-checkout-test)?\.sh$`,
 		"android":                                                  `^(android/|proto/|flake\.(lock|nix)$|testdata/(magnum/binpb/|usage/replay\.json$)|internal/push/testdata/(epic|design)_payloads\.json$)`,
+	}
+	// Generated files are inputs to the drift checks even when their
+	// generator sources haven't changed.
+	for member := range strings.FieldsSeq("sqlc-generate fresh-schema schema-diff") {
+		patterns[member] = patterns[sqlcDiff] + "|^proto/"
+	}
+	for _, group := range []struct{ dir, members string }{
+		{goGen, "go-generate go-diff"},
+		{androidJava, "android-generate android-diff android-untracked"},
+		{webGen, "web-generate web-diff web-untracked"},
+	} {
+		for member := range strings.FieldsSeq(group.members) {
+			patterns[member] = "^proto/|^" + regexp.QuoteMeta(group.dir) + "/"
+		}
 	}
 	for _, name := range strings.Fields("gate-remote lint box-cache test-deadline test-budget verify/gate-tail") {
 		patterns[path.Base(name)+"-test"] = "^scripts/" + name + `(-test)?\.sh$`
@@ -59,7 +77,7 @@ func readerPatterns() map[string]*regexp.Regexp {
 	return result
 }
 
-func broad(file string) bool {
+func sharedToolchain(file string) bool {
 	switch file {
 	case "flake.nix",
 		"flake.lock",
@@ -67,22 +85,25 @@ func broad(file string) bool {
 		"devenv-base.nix",
 		"devenv.yaml",
 		"devenv.lock",
-		".golangci.yml",
 		"justfile",
 		"scripts/in-devenv":
 		return true
 	}
-	return strings.HasPrefix(file, "go.mod") || strings.HasPrefix(file, "go.sum") ||
+	return false
+}
+
+func broad(file string) bool {
+	return file == ".golangci.yml" || strings.HasPrefix(file, "go.mod") || strings.HasPrefix(file, "go.sum") ||
 		strings.HasPrefix(file, "sqlc.yaml") ||
 		strings.HasPrefix(file, "proto/") ||
 		strings.HasPrefix(file, "internal/store/") && strings.HasSuffix(file, ".sql")
 }
 
 type impact struct {
-	hits                map[string]bool
-	seeds               map[string]bool
-	all, unknown, scans bool
-	gaps                []string
+	hits                           map[string]bool
+	seeds                          map[string]bool
+	all, unknown, scans, toolchain bool
+	gaps                           []string
 }
 
 func classify(changes []string, owners map[string]bool) impact {
@@ -90,7 +111,9 @@ func classify(changes []string, owners map[string]bool) impact {
 	patterns := readerPatterns()
 	for _, file := range changes {
 		covered := scope.seed(file, owners)
-		if broad(file) {
+		shared := sharedToolchain(file)
+		scope.toolchain = scope.toolchain || shared
+		if shared || broad(file) {
 			scope.all = true
 			covered = true
 		}
@@ -116,6 +139,12 @@ func classify(changes []string, owners map[string]bool) impact {
 
 func (scope *impact) seed(file string, owners map[string]bool) bool {
 	switch {
+	case file == proof.DeclarationPath || file == proof.StagePolicyPath:
+		scope.seeds["./scripts/proofproject"] = true
+		if file == proof.DeclarationPath {
+			scope.seeds["./internal/enginehost"] = true
+		}
+		return true
 	case file == usageFixture:
 		scope.seeds["./internal/server"] = true
 	case strings.HasPrefix(file, "testdata/magnum/"):
@@ -209,15 +238,14 @@ func (scope *impact) packages(imports importGraph) []string {
 
 func (scope *impact) applies(recipe, member string, pkgs []string) bool {
 	switch recipe {
+	case goWhole:
+		// Both check and release coverage require the entire suite.
+		return true
 	case selectedRecipe:
 		return len(pkgs) > 0
 	case scanRecipe:
 		if member == "scan-sockets" || member == "scan-budget" {
 			return scope.scans
-		}
-	case "generated":
-		if member != sqlcDiff {
-			return scope.hits[protoRecipe]
 		}
 	}
 	return scope.hits[recipe] || scope.hits[member]

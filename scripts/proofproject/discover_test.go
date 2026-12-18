@@ -122,7 +122,7 @@ example/new.test|example/internal/holdertest
 		) {
 			t.Fatal("missing scan package was hidden")
 		}
-		if len(result.Expected) != 16 {
+		if len(result.Expected) != 17 {
 			t.Fatalf("missing scans %+v", result.Expected)
 		}
 		for _, item := range result.Expected {
@@ -308,7 +308,7 @@ func (repo discoveryRepo) discover(t *testing.T, id string) Result {
 	if req.Phase == "" {
 		req.Phase = "check-changed"
 	}
-	if id == "go-whole" {
+	if id == goWhole && repo.Phase == "" {
 		req.Phase = "check"
 	}
 	if id == "claims" {

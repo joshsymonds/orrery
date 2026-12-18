@@ -1,0 +1,160 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+)
+
+func TestStageReaders(t *testing.T) {
+	_, policy := reviewedStages(t)
+	const common = "accepted-claim reap-test-tmux reap-test-holders pin-check selected-lint selected-race selected-budget selected-sockets "
+	const cli = "doc-cites scan-TestHostSeam scan-sockets scan-budget"
+	const binaries = "./cmd/orrery ./internal/cli ./internal/integration ./internal/tmuxconf ./internal/user"
+	const android = "assembleDebug lintDebug android-jvm-test "
+	const web = "web-stories web-typecheck web-bundle web-tests web-page "
+	const generated = "sqlc-diff sqlc-generate fresh-schema schema-diff go-generate go-diff android-generate android-diff android-untracked web-generate web-diff web-untracked "
+	const whole = "whole-lint whole-race whole-budget whole-sockets coverage-profile coverage-floor "
+	const tools = web + generated + "doc-cites proto-lint proto-breaking alert-check postgres-test gate-remote-test lint-test role-parity-test box-cache-test lint-cache-test test-deadline-test test-budget-test gate-tail-test"
+	for _, tc := range []struct{ stage, file, packages, members string }{
+		{"task-gate check_changed", "internal/cli/display.go", binaries, cli},
+		{"task-gate check", "internal/cli/display.go", binaries, whole + tools + " scan-TestHostSeam scan-sockets scan-budget"},
+		{"integrate", "internal/cli/display.go", binaries, cli},
+		{"release", "internal/cli/display.go", binaries, whole + cli},
+		{"task-gate check_changed", proof.StagePolicyPath, "./scripts/proofproject", "scan-TestCompositionGateParity scan-sockets scan-budget"},
+		{"task-gate check_changed", usageFixture, "./internal/server", web + android},
+		{"task-gate check_changed", "testdata/magnum/binpb/input.bin", "./internal/magnumfixtures", android},
+		{"task-gate check_changed", "testdata/magnum/json/input.json", "./internal/magnumfixtures", web},
+		{"task-gate check_changed", "internal/store/schema.sql", "./...", "postgres-test sqlc-diff sqlc-generate fresh-schema schema-diff role-parity-test"},
+		{"task-gate check_changed", "flake.lock", "./...", android + tools},
+	} {
+		t.Run(tc.stage+"/"+tc.file, func(t *testing.T) {
+			repo := readerRepo(t, tc.file)
+			var got []string
+			for _, b := range policy.Bindings {
+				if strings.TrimSpace(b.Stage+" "+b.Gate) == tc.stage {
+					got = stageReaders(t, repo, b, tc.packages)
+				}
+			}
+			want := strings.Fields(common + tc.members)
+			slices.Sort(want)
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Fatalf("got %v, want %v", got, want)
+			}
+			t.Logf("selected %s, %d members %v", tc.packages, len(got), got)
+		})
+	}
+}
+
+// Use real Git identities and the same graph for every edit. Only user tests
+// build the CLI via holdertest. The unrelated package must stay out.
+func readerRepo(t *testing.T, file string) discoveryRepo {
+	t.Helper()
+	repo := fixtureRepo(t)
+	repo.listing = `example/internal/cli|
+example/cmd/orrery|example/internal/cli
+example/internal/enginehost|
+example/scripts/proofproject|
+example/internal/hostexec|
+example/internal/server|
+example/internal/magnumfixtures|
+example/internal/integration|
+example/internal/tmuxconf|
+example/internal/holdertest|
+example/internal/user|
+example/internal/user.test|example/internal/holdertest
+example/a|
+`
+	repo.git(t, "tag", "--no-sign", "v1")
+	repo.write(t, file, "changed")
+	repo.git(t, "add", ".")
+	repo.git(t, "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "--no-gpg-sign", "-qm", "edit")
+	run := commands(t.Context(), local(repo.Root))
+	repo.Base, _ = revision(run, "v1")
+	repo.Candidate, _ = revision(run, "HEAD")
+	return repo
+}
+
+func stageReaders(t *testing.T, repo discoveryRepo, b proof.StageBinding, packages string) []string {
+	t.Helper()
+	var selected []string
+	results := map[string]Result{}
+	for _, ob := range repo.Pin.Effective.Obligations {
+		phase := boundPhase(b, ob)
+		if phase == "" {
+			continue
+		}
+		key := ob.Recipe + "/" + phase
+		result, ok := results[key]
+		if !ok {
+			repo.Phase = phase
+			result = repo.discover(t, ob.Recipe)
+			if err := proof.SealRecipe(result.Manifest); err != nil {
+				t.Fatal(err)
+			}
+			results[key] = result
+		}
+		m := result.Manifest
+		if !slices.Contains(m.Coverage.Members, ob.ID) {
+			consumer := &v1.ProofRecord_Consumer{Phase: phase, Scope: &v1.ProofRecord_Scope{
+				Repository: repo.Pin.Repository, Base: repo.Base, Candidate: repo.Candidate,
+			}}
+			if !(proof.Activation{}).ExcludesReader(m, consumer, ob.ID) {
+				t.Fatalf("%s lacks a sealed exclusion, gaps %v", ob.ID, m.Coverage.Gaps)
+			}
+			consumer.Requirement = "R1"
+			if (proof.Activation{}).ExcludesReader(m, consumer, ob.ID) {
+				t.Fatal("project exclusion applied to a Requirement")
+			}
+			continue
+		}
+		if len(m.Coverage.Gaps) != 0 {
+			t.Fatalf("%s gaps %v", ob.ID, m.Coverage.Gaps)
+		}
+		selected = append(selected, ob.ID)
+		for _, item := range result.Expected {
+			if item.Member == ob.ID && ob.Recipe == selectedRecipe &&
+				!slices.Equal(item.Packages, strings.Fields(packages)) {
+				t.Errorf("%s selected %v, want %s", ob.ID, item.Packages, packages)
+			}
+		}
+	}
+	return selected
+}
+
+func TestGeneratedReaders(t *testing.T) {
+	t.Parallel()
+	for file, expected := range map[string]string{
+		"internal/gen/api.pb.go":                 "go-generate go-diff",
+		"internal/store/sqlcgen/query.sql.go":    "sqlc-generate sqlc-diff fresh-schema schema-diff",
+		"android/app/src/main/java/gen/Api.java": "android-generate android-diff android-untracked",
+		"web/src/gen/api.ts":                     "web-generate web-diff web-untracked",
+	} {
+		scope := classify([]string{file}, map[string]bool{"internal/gen": true, "internal/store/sqlcgen": true})
+		for _, member := range strings.Fields(expected) {
+			if !scope.applies("generated", member, nil) {
+				t.Errorf("%s missed %s", file, member)
+			}
+		}
+	}
+}
+
+func TestUncoveredPathBlocksExclusion(t *testing.T) {
+	repo := readerRepo(t, "nix/module.nix")
+	result := repo.discover(t, webName)
+	m := result.Manifest
+	if err := proof.SealRecipe(m); err != nil {
+		t.Fatal(err)
+	}
+	c := &v1.ProofRecord_Consumer{Phase: "check-changed", Scope: &v1.ProofRecord_Scope{
+		Repository: repo.Pin.Repository, Base: repo.Base, Candidate: repo.Candidate,
+	}}
+	if !slices.Contains(m.Coverage.Gaps, "uncovered path: nix/module.nix") ||
+		(proof.Activation{}).ExcludesReader(m, c, "web-tests") {
+		t.Fatalf("lost unresolved impact %v", m.Coverage)
+	}
+}

@@ -1,9 +1,13 @@
 version = 1
 
+# A shared obligation takes its first declared matching phase. Offer check
+# only for whole checks, the mapped sync and the existing fulfillment duties.
+# Release keeps the whole Go controls separately from reader selection.
+
 [[bindings]]
 stage = "task"
 gate = "check_changed"
-scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }
+scope = { required = true, phases = ["check-changed", "shared-input", "claim"] }
 
 [[bindings]]
 stage = "task"
@@ -18,15 +22,15 @@ scope = { required = true, phases = ["check", "check-changed", "shared-input", "
 [[bindings]]
 stage = "green"
 gate = "check_changed"
-scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }
+scope = { required = true, phases = ["check-changed", "shared-input", "claim"] }
 
 [[bindings]]
 stage = "integration"
-scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }
+scope = { required = true, phases = ["check-changed", "shared-input", "claim"] }
 
 [[bindings]]
 stage = "conflict"
-scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }
+scope = { required = true, phases = ["check-changed", "shared-input", "claim"] }
 
 [[bindings]]
 stage = "take_main"
@@ -35,7 +39,7 @@ scope = { required = true, phases = ["check", "check-changed", "shared-input", "
 
 [[bindings]]
 stage = "release"
-scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }
+scope = { required = true, phases = ["coverage", "check-changed", "shared-input", "claim"] }
 
 [[bindings]]
 stage = "fulfillment"
@@ -44,7 +48,7 @@ scope = { required = true, phases = ["check", "check-changed", "shared-input", "
 [[bindings]]
 stage = "task-gate"
 gate = "check_changed"
-scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }
+scope = { required = true, phases = ["check-changed", "shared-input", "claim"] }
 
 [[bindings]]
 stage = "task-gate"
@@ -65,8 +69,8 @@ scope = { required = true, phases = ["green"] }
 
 [[bindings]]
 stage = "integrate"
-scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }
+scope = { required = true, phases = ["check-changed", "shared-input", "claim"] }
 
 [[bindings]]
 stage = "round"
-scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }
+scope = { required = true, phases = ["check-changed", "shared-input", "claim"] }

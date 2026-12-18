@@ -85,8 +85,9 @@ To inventory all readers, include every applicable catalog triple and discover
 each recipe in that phase. Discovery filters the requested subset. Go results
 carry package operands and, for each matching scan, a separate test regex
 from the reviewed selector. The project release scan runs
-`TestOrreryReleaseStepsProjectFileAccepted`. A package run may supply that
-witness. Its presence and outcome still need checking.
+`TestOrreryReleaseStepsProjectFileAccepted`. Changes to the project file or
+stage policy also select `TestCompositionGateParity` to compare bound checks
+with gate declarations. A package run may supply a scan witness. Its presence and outcome still need checking.
 
 Include required Go names in the initial discovery request. Discovery
 resolves the package operands and seals the retained names with them.
@@ -309,7 +310,13 @@ digests with the reader output. This proves selection and evidence handling
 without a device, a Nix build, a live gate or any Magnum data. The explicit
 claims use separate accepted commands. Uncovered Nix changes remain gaps.
 
-Four controls must pass by observing the intended problem. An untested
+The current replay adds a Python schema reader for the PostgreSQL
+obligation, without starting a PostgreSQL server for that reader. A
+schema-only newline change must fail the generated schema diff. The
+fixture restores the candidate bytes before checking subsequent readers.
+Flake changes exercise the shared tools as well as Android.
+
+Four other controls must pass by observing the intended problem. An untested
 statement drops coverage below 80% while race succeeds. Removing the
 release reader leaves the other project scans green. A broken lint script
 exits 23 while sibling scripts pass. A claimed test name absent from
@@ -317,18 +324,38 @@ successful output stays missing even though the batch exits zero.
 
 ## Host integration
 
-The reviewed `.orrery/proof-stages.toml` binds both writer gates at `task-gate`.
-It maps `task-baseline` and `task-witness` to red, and `task-candidate` to green.
-Keep the claim phase for composition. The policy maps task and green gates, integration,
-conflict, take_main, release and fulfillment to the union of declaration phases.
-Resolve each applicable obligation once per receiver. Keep the whole check's
-coverage and generation work, changed reader scans, cleanup and resource
-controls, and Android shared readers. Supply claims separately per accepted
-receiver. A negative reader selection records its provenance. An empty member
-list offers no execution or reusable proof. Inspect the selection entries and
-uncovered paths before recording an explained inapplicability decision.
-Preserve the effective obligation's required, always, fresh and after-release
-flags and the receiving authority's independent and freshness identities.
+The [stage policy](../.orrery/proof-stages.toml) selects the first phase
+**in each obligation** that the binding offers. Changing the order of
+the binding alone has no effect. The following applies to new reviewed
+pins. Literal gates, explicit Contract commands and older pins keep their
+own behavior.
+
+| Boundary | Required work |
+| --- | --- |
+| Writer `task`, `green` and `task-gate` with `check_changed`, plus `integrate`, `round`, `integration` and `conflict` | Discover changed and shared readers and retain the claim. Selected Go lint, race, sockets and budget follow the package set. Matching scans keep their own witnesses, sockets and budget. |
+| Writer `check` and the mapped `take_main` sync | Keep the entire `check` inventory, including the filtered 80% floor. Retain affected changed-only readers, Android and the claim. |
+| Release | The separate `coverage` phase requires all six whole Go members on the candidate. The remaining checks use changed and shared readers plus the claim. Each publication action retains its own authority and postcondition. |
+| Fulfillment | Keep the existing combined inventory and each accepted claim. [Reader exclusion](../internal/proof/stage.go) rejects a consumer naming a Requirement. Narrowing regression work here needs the engine to distinguish it from the claim and validate exclusions against the combined delivery. |
+| Task baseline and witness, then candidate | Red, then green claim evidence. |
+
+The [reader matrix](../scripts/proofproject/impact_test.go) compares
+committed edits using the reviewed bindings, a controlled Go dependency
+listing and sealed manifests. These are selections, not launch counts.
+
+| Edit | Readers beyond common cleanup, pin and claim work |
+| --- | --- |
+| A CLI package used by the CLI binary | That package, the CLI, integration, tmuxconf and holdertest consumers, the host seam scan and doc cites. |
+| Usage replay JSON | Go server and its importers, web and Android. |
+| Magnum fixture | Go fixture package and importers, plus Android for binary protobuf or web for JSON. |
+| Store schema | All Go packages, PostgreSQL, role parity, sqlc and fresh schema comparison. Changes to generated outputs also select the corresponding generator and drift checks. |
+| Flake lock | All Go packages, Android and the shared whole-check tools, including web, proto, generation, scripts and alerts. |
+
+Run `go test -run '^(TestStageReaders|TestProofStagePolicy|TestWholeCheckInventory)$' -v ./scripts/proofproject`
+in the development environment. Inspect each excluded member's measured
+basis and the receiving decision. Unknown inputs and uncovered paths still
+need review. An empty selection supplies no execution or claim evidence.
+Preserve required, always, fresh and after-release flags and the receiver's
+independence and freshness requirements.
 
 Construct `enginehost.ProjectRecipes` from the authorized hosts, frozen stage,
 reviewed pin, original named expectations or accepted claim, and placement timing. Pass its `Check` method and the same resolver to

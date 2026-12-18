@@ -9,16 +9,13 @@ import (
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
-func TestProofStagePolicy(t *testing.T) {
-	data, err := os.ReadFile("../../" + proof.StagePolicyPath)
+func reviewedStages(t *testing.T) (*proof.Pin, proof.StagePolicy) {
+	t.Helper()
+	stages, err := os.ReadFile("../../" + proof.StagePolicyPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy, err := proof.ParseStagePolicy(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err = os.ReadFile("../../" + proof.DeclarationPath)
+	data, err := os.ReadFile("../../" + proof.DeclarationPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,6 +23,29 @@ func TestProofStagePolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	stagePin, err := proof.PinStages(pin, "stages", stages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := stagePin.Policy(pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pin, policy
+}
+
+// RunBinding takes the first match in declaration order.
+func boundPhase(b proof.StageBinding, o proof.Obligation) string {
+	for _, phase := range o.Scope.Phases {
+		if slices.Contains(b.Scope.Phases, phase) {
+			return phase
+		}
+	}
+	return ""
+}
+
+func TestProofStagePolicy(t *testing.T) {
+	pin, policy := reviewedStages(t)
 	due := map[string]bool{}
 	for _, b := range policy.Bindings {
 		key := strings.TrimSpace(b.Stage + " " + b.Gate)
@@ -33,8 +53,12 @@ func TestProofStagePolicy(t *testing.T) {
 			t.Fatalf("invalid binding %v", b)
 		}
 		due[key] = true
-		want := []string{"check", "check-changed", "shared-input", "claim"}
+		want := []string{"check-changed", "shared-input", "claim"}
 		switch key {
+		case "task check", "green check", "task-gate check", "take_main", "fulfillment":
+			want = append([]string{"check"}, want...)
+		case "release":
+			want = append([]string{"coverage"}, want...)
 		case "task-baseline", "task-witness":
 			want = []string{"red"}
 		case "task-candidate":
@@ -44,16 +68,17 @@ func TestProofStagePolicy(t *testing.T) {
 			t.Fatalf("%s scope %v want %v", key, b.Scope, want)
 		}
 		for _, o := range pin.Effective.Obligations {
-			if len(want) == 1 && o.ID != "accepted-claim" {
-				continue
+			phase := boundPhase(b, o)
+			needed := o.ID == "accepted-claim"
+			if slices.Contains(want, "check-changed") {
+				needed = o.Recipe != goWhole || slices.Contains(want, "coverage") || slices.Contains(want, "check")
 			}
-			if !o.Scope.Required ||
-				!slices.ContainsFunc(
-					o.Scope.Phases,
-					func(p string) bool { return slices.Contains(b.Scope.Phases, p) },
-				) {
-				t.Fatalf("%s lost %s", key, o.ID)
+			if !o.Scope.Required || (phase != "") != needed {
+				t.Errorf("%s obligation %s in phase %q, needed %v", key, o.ID, phase, needed)
 			}
+		}
+		if key == "take_main" && (len(b.Checks) != 1 || b.Checks[0].Name != "check" || b.Checks[0].Phase != "check") {
+			t.Fatal("missing reviewed sync check", b.Checks)
 		}
 		t.Log(key, b.Scope.Phases)
 	}
@@ -85,7 +110,8 @@ func TestProofStagePolicy(t *testing.T) {
 	}
 	for phase, controls := range map[string]string{
 		"check":         "whole-lint whole-race whole-sockets whole-budget coverage-profile coverage-floor proto-breaking schema-diff web-page",
-		"check-changed": "selected-lint selected-race selected-sockets selected-budget scan-TestHostSeam scan-budget scan-sockets check-changed-test lint-moved-checkout-test reap-test-tmux reap-test-holders",
+		"coverage":      "whole-lint whole-race whole-sockets whole-budget coverage-profile coverage-floor",
+		"check-changed": "postgres-test selected-lint selected-race selected-sockets selected-budget scan-TestHostSeam scan-budget scan-sockets check-changed-test lint-moved-checkout-test reap-test-tmux reap-test-holders",
 		"shared-input":  "assembleDebug lintDebug android-jvm-test",
 		"claim":         "accepted-claim",
 		"red":           "accepted-claim",

@@ -58,6 +58,7 @@ members = [
   {id="scan-TestRetireNoGambitRecordsClientsCarryNoRecordFields", selector="./internal/server ^TestRetireNoGambitRecordsClientsCarryNoRecordFields$"},
   {id="scan-TestReadmeDailyUseMatchesCard", selector="./internal/help ^TestReadmeDailyUseMatchesCard$"},
   {id="scan-TestReaderPoolRestoreOrderIsStated", selector="./internal/store ^TestReaderPoolRestoreOrderIsStated$"},
+  {id="scan-TestCompositionGateParity", selector="./internal/enginehost ^TestCompositionGateParity$"},
   {id="scan-TestOrreryReleaseStepsProjectFileAccepted", selector="./internal/enginehost ^TestOrreryReleaseStepsProjectFileAccepted$"},
   {id="scan-TestProjectMigrations_RepoDeclaresTheStoreMigrations", selector="./internal/enginehost ^TestProjectMigrations_RepoDeclaresTheStoreMigrations$"},
   {id="scan-TestProjectRunner_RepoProjectFileParses", selector="./internal/enginehost ^TestProjectRunner_RepoProjectFileParses$"},
@@ -249,37 +250,37 @@ members = [
 [[obligations]]
 id = "whole-lint"
 recipe = "go-whole"
-scope = {required=true, phases=["check"]}
+scope = {required=true, phases=["check", "coverage"]}
 witnesses = [{id="whole-lint", member="whole-lint", assertion="scripts/lint.sh"}]
 
 [[obligations]]
 id = "whole-race"
 recipe = "go-whole"
-scope = {required=true, phases=["check"]}
+scope = {required=true, phases=["check", "coverage"]}
 witnesses = [{id="whole-race", member="whole-race", assertion="go test -race -count=1 with test-deadline and JSON report"}]
 
 [[obligations]]
 id = "whole-sockets"
 recipe = "go-whole"
-scope = {required=true, phases=["check"]}
+scope = {required=true, phases=["check", "coverage"]}
 witnesses = [{id="whole-sockets", member="whole-sockets", assertion="no leftover tmux sockets"}]
 
 [[obligations]]
 id = "whole-budget"
 recipe = "go-whole"
-scope = {required=true, phases=["check"]}
+scope = {required=true, phases=["check", "coverage"]}
 witnesses = [{id="whole-budget", member="whole-budget", assertion="test-budget CPU record and advisory lines"}]
 
 [[obligations]]
 id = "coverage-profile"
 recipe = "go-whole"
-scope = {required=true, phases=["check"]}
+scope = {required=true, phases=["check", "coverage"]}
 witnesses = [{id="coverage-profile", member="coverage-profile", assertion="atomic -coverpkg=./... profile"}]
 
 [[obligations]]
 id = "coverage-floor"
 recipe = "go-whole"
-scope = {required=true, phases=["check"]}
+scope = {required=true, phases=["check", "coverage"]}
 witnesses = [{id="coverage-floor", member="coverage-floor", assertion="total >= 80% excluding /cmd/ and /internal/gen/"}]
 
 [[obligations]]
@@ -347,6 +348,12 @@ id = "scan-TestReaderPoolRestoreOrderIsStated"
 recipe = "go-scans"
 scope = {required=true, phases=["check-changed"]}
 witnesses = [{id="scan-TestReaderPoolRestoreOrderIsStated", member="scan-TestReaderPoolRestoreOrderIsStated", assertion="./internal/store ^TestReaderPoolRestoreOrderIsStated$"}]
+
+[[obligations]]
+id = "scan-TestCompositionGateParity"
+recipe = "go-scans"
+scope = {required=true, phases=["check-changed"]}
+witnesses = [{id="scan-TestCompositionGateParity", member="scan-TestCompositionGateParity", assertion="./internal/enginehost ^TestCompositionGateParity$"}]
 
 [[obligations]]
 id = "scan-TestOrreryReleaseStepsProjectFileAccepted"
@@ -555,7 +562,7 @@ witnesses = [{id="role-parity-test", member="role-parity-test", assertion="role-
 [[obligations]]
 id = "postgres-test"
 recipe = "scripts"
-scope = {required=true, phases=["check"]}
+scope = {required=true, phases=["check", "check-changed"]}
 witnesses = [{id="postgres-test", member="postgres-test", assertion="postgres-test"}]
 
 [[obligations]]

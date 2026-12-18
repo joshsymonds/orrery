@@ -164,14 +164,14 @@ func (c replayCatalog) expected(t *testing.T, e coverageEdit, phase, only string
 		return strings.Fields(replayWhole)
 	case "scripts":
 		return strings.Fields(
-			"gate-remote-test lint-test role-parity-test box-cache-test lint-cache-test test-deadline-test test-budget-test gate-tail-test",
+			"gate-remote-test lint-test role-parity-test postgres-test box-cache-test lint-cache-test test-deadline-test test-budget-test gate-tail-test",
 		)
 	}
 	switch phase {
 	case "claim":
 		return []string{"accepted-claim"}
 	case "check":
-		return expandHistorical(c.inv.Full)
+		return append(expandHistorical(c.inv.Full), "postgres-test")
 	case "shared-input":
 		return strings.Fields(replayAndroidMembers)
 	}
@@ -186,12 +186,27 @@ func (c replayCatalog) expected(t *testing.T, e coverageEdit, phase, only string
 		}
 		checkCoverageMembers(t, "historical paths", paths, e.paths)
 		want = append(want, expandHistorical(append(paths, strings.Fields(e.extras)...))...)
+		// Extra current readers are independent of the frozen shell inventory.
+		switch e.name {
+		case "schema":
+			want = append(want, "postgres-test", "sqlc-generate", "fresh-schema", "schema-diff")
+		case "flake", "lock":
+			for _, id := range expandHistorical(c.inv.Full) {
+				if !slices.Contains(strings.Fields(replayWhole), id) && !slices.Contains(want, id) {
+					want = append(want, id)
+				}
+			}
+			want = append(want, "postgres-test")
+		}
 		if e.packages != "" {
 			want = append(want, strings.Fields(replaySelected)...)
 		}
 	}
 	if e.scans != "" {
 		want = append(want, "scan-budget", "scan-sockets")
+		if e.name == "project" {
+			want = append(want, "scan-TestCompositionGateParity")
+		}
 		for _, s := range c.inv.Scans {
 			if !regexp.MustCompile(s.Paths).MatchString(e.path) {
 				continue
@@ -383,6 +398,11 @@ func (c replayCatalog) compare(t *testing.T, r coverageRepo, e coverageEdit, pha
 		req["expected"], req["manifest"], req["attemptId"] = d.Expected, d.Manifest, attempt
 		result := c.call(t, r.dir, "run", recipe.ID, req)
 		inspectReplay(t, result.Observation, d, attempt, dir, r.dir, diff, name)
+		if name == "schema" && recipe.ID == "generated" {
+			// The generator removed the deliberate extra newline. Restore the
+			// private fixture so later readers see the original candidate.
+			stepReadoptGit(t, r.dir, "restore", "--", diff)
+		}
 	}
 	checkCoverageMembers(t, "discovery union", got, strings.Join(want, " "))
 	t.Logf("observed %s members=%v", phase, got)
@@ -397,6 +417,9 @@ func inspectReplay(t *testing.T, o *v1.ProofRecord_Observation, d replayResult, 
 	var results, observedDetails, diagnostics []string
 	seen := map[string]int{}
 	bad := map[string]string{"coverage_drop": "coverage-floor", "missed_reader": "scan-TestOrreryReleaseStepsProjectFileAccepted", "script_failure": "lint-test", "missing_witness": "accepted-claim"}[name]
+	if name == "schema" && d.Manifest.Recipe == "generated" {
+		bad = "schema-diff"
+	}
 	for _, m := range o.Members {
 		seen[m.Name]++
 		expected := v1.ProofRecord_OUTCOME_SUCCEEDED
@@ -465,6 +488,10 @@ func inspectReplay(t *testing.T, o *v1.ProofRecord_Observation, d replayResult, 
 				raw.String(),
 				"removed .orphan-"+strings.TrimSuffix(strings.TrimPrefix(m.Name, "reap-test-"), "s"),
 			) {
+				t.Error(raw.String())
+			}
+		case "postgres-test":
+			if !strings.Contains(raw.String(), "Ran 1 test") {
 				t.Error(raw.String())
 			}
 		case "fresh-schema":
@@ -701,6 +728,10 @@ func replayArtifacts(
 			code := 0
 			if name == "script_failure" && call.Argv[0] == "scripts/lint-test.sh" {
 				code = 23
+			}
+			if name == "schema" &&
+				slices.Equal(call.Argv, []string{"git", "diff", "--exit-code", "--", "internal/store/schema.sql"}) {
+				code = 1
 			}
 			if *call.Exit != code {
 				t.Error(data)
