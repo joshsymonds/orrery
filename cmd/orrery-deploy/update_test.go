@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/buildinfo"
 )
 
 // updateUnits are the units an update's check reads in a test.
@@ -40,7 +42,7 @@ func updateRunUnit(w *world, name string, pid int, hash, commit string) {
 	out := "/nix/store/" + hash + "-orrery-0.0.0"
 	w.machine.units[name] = fakeUnit{state: "active", pid: pid}
 	w.machine.links[fmt.Sprintf("/proc/%d/exe", pid)] = out + "/bin/" + name
-	w.machine.files[out+"/"+buildCommitFile] = commit + "\n"
+	w.machine.files[out+"/"+buildinfo.CommitFile] = commit + "\n"
 }
 
 // updateRunBuild makes both units run the build of commit, with pids from first and store path hash.

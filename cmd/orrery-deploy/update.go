@@ -16,9 +16,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
-// buildCommitFile is the build marker an update reads two directories above a unit's exe (buildinfo.CommitFile).
-const buildCommitFile = buildinfo.CommitFile
-
 // The unit properties an update reads, as systemctl show prints them, and the state of a unit that runs.
 const (
 	propActiveState = "ActiveState"
@@ -237,7 +234,7 @@ func (c *controllerSwitch) checkUnit(ctx context.Context, unit string) (fact, wh
 // buildCommit returns the commit the build of exe records in its commit file, two directories above exe, and why it
 // names none, or "" when it does.
 func (c *controllerSwitch) buildCommit(exe string) (commit, why string) {
-	path := filepath.Join(filepath.Dir(filepath.Dir(exe)), buildCommitFile)
+	path := filepath.Join(filepath.Dir(filepath.Dir(exe)), buildinfo.CommitFile)
 	data, err := c.d.machine.ReadFile(path)
 	if err != nil {
 		return "", fmt.Sprintf("its build records no commit: %v", err)

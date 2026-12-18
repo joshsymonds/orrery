@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/buildinfo"
 )
 
 // TestVersionCLI runs the orrery that holdertest.Main installs, hard-linked into an install of its own with the build
@@ -34,7 +36,7 @@ func TestVersionCLI(t *testing.T) {
 	}
 	// The decoy is a git checkout with a build marker of its own; whatever version reads from it is a guess.
 	decoy := stepCallerRepo(t)
-	decoyMarker := filepath.Join(decoy, buildCommitFile)
+	decoyMarker := filepath.Join(decoy, buildinfo.CommitFile)
 	if err := os.MkdirAll(filepath.Dir(decoyMarker), 0o700); err != nil {
 		t.Fatalf("make the decoy's marker directory: %v", err)
 	}
@@ -80,7 +82,7 @@ func TestVersionCLI(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
-			exe, marker := filepath.Join(root, "bin", "orrery"), filepath.Join(root, buildCommitFile)
+			exe, marker := filepath.Join(root, "bin", "orrery"), filepath.Join(root, buildinfo.CommitFile)
 			for _, dir := range []string{filepath.Dir(exe), filepath.Dir(marker)} {
 				if err := os.MkdirAll(dir, 0o700); err != nil {
 					t.Fatalf("make %s: %v", dir, err)

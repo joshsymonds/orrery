@@ -49,9 +49,6 @@ import (
 // nodeClaude is the claude binary that the agent's sessions and summaries run, as orreryd's --claude default names it.
 const nodeClaude = "claude"
 
-// buildCommitFile is the build marker that nodeBuild reads for node reports and orrery version (buildinfo.CommitFile).
-const buildCommitFile = buildinfo.CommitFile
-
 // reportTimeout bounds one report's call to the controller, which goes through sessions.sock: a seen, read or input
 // report.
 const reportTimeout = 10 * time.Second
@@ -401,16 +398,16 @@ func (n *nodeSamples) read(raw fleet.RawSample, gpus hostload.GPUs) (*fleetv1.Fl
 	return current, nil
 }
 
-// nodeBuild returns the full commit that the running orrery was built from. A build records it in buildCommitFile, two
-// directories above its executable. It returns "" when the executable or that file cannot be read, so that a host whose
-// build records no commit reports none.
+// nodeBuild returns the full commit that the running orrery was built from. A build records it in
+// buildinfo.CommitFile, two directories above its executable. It returns "" when the executable or that file cannot be
+// read, so that a host whose build records no commit reports none.
 func nodeBuild(logger *slog.Logger) string {
 	exe, err := os.Executable()
 	if err != nil {
 		logger.Debug("read the executable", "error", err)
 		return ""
 	}
-	path := filepath.Join(filepath.Dir(filepath.Dir(exe)), buildCommitFile)
+	path := filepath.Join(filepath.Dir(filepath.Dir(exe)), buildinfo.CommitFile)
 	text, err := os.ReadFile(path)
 	if err != nil {
 		logger.Debug("read the build commit", "path", path, "error", err)
