@@ -15,6 +15,10 @@ func TestTurnRequiresTheRealChildResult(t *testing.T) {
 		done := make(chan error, 1)
 		go func() {
 			reply, err := exchange(t.Context(), client, peer.Request{Prompt: "say hi"}, "session")
+			if success &&
+				(string(reply.Structured) != `{"status":"done"}` || len(reply.Calls) != 1 || reply.Calls[0].Output != "hello") {
+				t.Error("lost structured output or actual tool effect")
+			}
 			if success && (err != nil || reply.Text != "done" || reply.Fail) {
 				t.Error("actor did not receive its reply")
 			}
@@ -30,6 +34,10 @@ func TestTurnRequiresTheRealChildResult(t *testing.T) {
 			out, err := turn.run("printf", "hello")
 			if err != nil || string(out) != "hello" {
 				t.Error("missing command output")
+			}
+			turn.Structured = []byte(`{"status":"done"}`)
+			turn.Calls = []peer.ToolCall{
+				{Name: "Bash", Input: []byte(`{"command":"printf hello"}`), Output: string(out)},
 			}
 			if !success {
 				_, err = turn.run("false")

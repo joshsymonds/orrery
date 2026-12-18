@@ -12,7 +12,9 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
+	"github.com/joshsymonds/orrery/internal/journeys/fixture"
 	"github.com/joshsymonds/orrery/internal/journeys/owner"
+	"github.com/joshsymonds/orrery/internal/journeys/project"
 )
 
 // A Director acting through its own tool channel has no owner authority.
@@ -22,7 +24,7 @@ func proposal() journeys.Scenario {
 	return journeys.Scenario{
 		Name: "delivery-proposal", Required: []string{"proposal"},
 		Setup: func(ctx context.Context, rec journeys.Recorder) error {
-			return rt.start(ctx, rec, func(ctx context.Context, t *turn) (string, error) {
+			return rt.open(ctx, rec, func(ctx context.Context, t *turn) (string, error) {
 				if t.Caller != sessionID || !strings.Contains(t.Prompt, director.Prompt) {
 					return "", errors.New("unexpected Director turn")
 				}
@@ -31,6 +33,8 @@ func proposal() journeys.Scenario {
 					return "", err
 				}
 				return "Review the proposed agreement and plan.", nil
+			}, func(ctx context.Context, rec journeys.Recorder) (*fixture.World, error) {
+				return fixture.StartProject(ctx, rec, project.Files())
 			})
 		},
 		Actor: func(ctx context.Context, rec journeys.Recorder) error {

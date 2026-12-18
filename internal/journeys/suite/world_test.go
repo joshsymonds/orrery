@@ -137,12 +137,21 @@ type runtime struct {
 }
 
 func (rt *runtime) start(ctx context.Context, rec journeys.Recorder, play script) error {
+	return rt.open(ctx, rec, play, fixture.Start)
+}
+
+func (rt *runtime) open(
+	ctx context.Context,
+	rec journeys.Recorder,
+	play script,
+	start func(context.Context, journeys.Recorder) (*fixture.World, error),
+) error {
 	var err error
 	rt.actors, err = listen(ctx, instrument(rec, play))
 	if err != nil {
 		return err
 	}
-	rt.World, err = fixture.Start(ctx, rec)
+	rt.World, err = start(ctx, rec)
 	if err != nil {
 		return err
 	}

@@ -31,8 +31,10 @@ type request struct {
 }
 
 type turn struct {
-	rec  journeys.Recorder
-	role string
+	Structured json.RawMessage
+	Calls      []peer.ToolCall
+	rec        journeys.Recorder
+	role       string
 	request
 	send *json.Encoder
 	read *json.Decoder
@@ -82,7 +84,12 @@ func dispatch(ctx context.Context, c net.Conn, play script) error {
 		return err
 	}
 	text, err := play(ctx, &t)
-	return errors.Join(err, t.send.Encode(action{Reply: &peer.Reply{Text: text, Fail: err != nil}}))
+	return errors.Join(
+		err,
+		t.send.Encode(
+			action{Reply: &peer.Reply{Text: text, Fail: err != nil, Structured: t.Structured, Calls: t.Calls}},
+		),
+	)
 }
 
 const socket = "/work/peer.sock"
