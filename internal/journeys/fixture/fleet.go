@@ -47,7 +47,7 @@ func (f *fleet) close() error {
 // the external tailnet daemon. Both nodes must still authenticate and report.
 func StartFleet(ctx context.Context, rec journeys.Recorder) (*World, error) {
 	f := &fleet{links: map[string]*tailnet.Link{}}
-	w, err := startWith(ctx, rec, os.Getenv, f)
+	w, err := startWith(ctx, rec, os.Getenv, f, nil)
 	if err != nil {
 		return nil, errors.Join(err, f.close())
 	}

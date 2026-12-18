@@ -62,10 +62,21 @@ func (w *World) Close(ctx context.Context) error {
 }
 
 func start(ctx context.Context, rec journeys.Recorder, getenv func(string) string) (*World, error) {
-	return startWith(ctx, rec, getenv, nil)
+	return startWith(ctx, rec, getenv, nil, nil)
 }
 
-func startWith(ctx context.Context, rec journeys.Recorder, getenv func(string) string, f *fleet) (*World, error) {
+// StartProject commits a controlled synthetic project before the controller or node sees the repository.
+func StartProject(ctx context.Context, rec journeys.Recorder, files map[string]string) (*World, error) {
+	return startWith(ctx, rec, os.Getenv, nil, files)
+}
+
+func startWith(
+	ctx context.Context,
+	rec journeys.Recorder,
+	getenv func(string) string,
+	f *fleet,
+	files map[string]string,
+) (*World, error) {
 	if err := checkChild(getenv); err != nil {
 		return nil, err
 	}
@@ -91,7 +102,7 @@ func startWith(ctx context.Context, rec journeys.Recorder, getenv func(string) s
 	if hostsErr := writeHosts(worldEnv, f != nil); hostsErr != nil {
 		return nil, hostsErr
 	}
-	repo, _, err := initRepo(ctx, homeDir, env)
+	repo, _, err := initRepo(ctx, homeDir, env, files)
 	if err != nil {
 		return nil, err
 	}

@@ -69,7 +69,7 @@ func TestRepoIsPrivateAndIgnoresInheritedGitConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	project, origin, err := initRepo(t.Context(), root, inherited)
+	project, origin, err := initRepo(t.Context(), root, inherited, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestRepoRefusesExistingState(t *testing.T) {
 		t.Fatal(err)
 	}
 	inherited := []string{"HOME=" + root, "PATH=" + os.Getenv("PATH")}
-	if _, _, err := initRepo(t.Context(), root, inherited); err == nil {
+	if _, _, err := initRepo(t.Context(), root, inherited, nil); err == nil {
 		t.Fatal("built a repo over existing state")
 	}
 	if got, err := os.ReadFile(kept); err != nil || string(got) != "earlier" {
@@ -135,5 +135,39 @@ func TestRepoRefusesExistingState(t *testing.T) {
 	entries, err := os.ReadDir(root)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("refusal left %d entries, err %v", len(entries), err)
+	}
+}
+
+func TestSyntheticScriptsBelongToInitialOrigin(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	env := []string{"HOME=" + root, "PATH=" + os.Getenv("PATH")}
+	_, origin, err := initRepo(t.Context(), root, env, map[string]string{
+		"scripts/action": "#!/bin/sh\nexit 1\n", ".orrery/project.toml": "[release]\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := gitOut(
+		t,
+		env,
+		"-C",
+		origin,
+		"ls-tree",
+		"main",
+		"scripts/action",
+	); !strings.HasPrefix(
+		got,
+		"100755 blob ",
+	) {
+		t.Fatalf("action unavailable: %q", got)
+	}
+	if got := gitOut(t, env, "-C", origin, "show", "main:.orrery/project.toml"); got != "[release]" {
+		t.Fatalf("wrong configuration: %q", got)
+	}
+	for _, bad := range []string{"../outside", ".git/hooks/post-commit", "/outside"} {
+		if _, _, err := initRepo(t.Context(), t.TempDir(), env, map[string]string{bad: "decoy"}); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
 	}
 }

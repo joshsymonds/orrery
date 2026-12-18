@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
@@ -22,7 +24,12 @@ const (
 // whose main holds one commit pushed to origin and tracks it. Git runs with only the synthetic identity, no system or
 // global config and no template, and takes nothing from inherited but its PATH, so no inherited hook, identity, template
 // or signing applies. It refuses to build over anything at either path, and removes what it made when a step fails.
-func initRepo(ctx context.Context, root string, inherited []string) (project, origin string, err error) {
+func initRepo(
+	ctx context.Context,
+	root string,
+	inherited []string,
+	files map[string]string,
+) (project, origin string, err error) {
 	project, origin = filepath.Join(root, "project"), filepath.Join(root, "origin.git")
 	for _, path := range []string{project, origin} {
 		_, statErr := os.Lstat(path)
@@ -57,13 +64,30 @@ func initRepo(ctx context.Context, root string, inherited []string) (project, or
 			return project, origin, runErr
 		}
 	}
+	for name, contents := range files {
+		if !fs.ValidPath(name) || name == "." || slices.Contains(strings.Split(name, "/"), ".git") {
+			return project, origin, errors.New("invalid project path")
+		}
+		path := filepath.Join(project, name)
+		if makeErr := os.MkdirAll(filepath.Dir(path), 0700); makeErr != nil {
+			return project, origin, makeErr
+		}
+		if writeErr := writeNew(path, []byte(contents)); writeErr != nil {
+			return project, origin, writeErr
+		}
+		if strings.HasPrefix(contents, "#!") {
+			if modeErr := os.Chmod(path, 0700); modeErr != nil {
+				return project, origin, modeErr
+			}
+		}
+	}
 	if err = os.WriteFile(filepath.Join(project, "README.md"), []byte(readme), 0o600); err != nil {
 		return project, origin, fmt.Errorf("fixture: write synthetic project: %w", err)
 	}
 	for _, args := range [][]string{
 		{"config", "user.name", gitName},
 		{"config", "user.email", gitEmail},
-		{"add", "README.md"},
+		{"add", "."},
 		{"commit", "-m", "Start the synthetic project"},
 		{"remote", "add", "origin", origin},
 		{"push", "--set-upstream", "origin", "main"},

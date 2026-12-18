@@ -20,7 +20,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/evidence"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -46,7 +45,7 @@ const (
 	branch        = "main"
 	// proofLimit and gateLimit are in seconds: one package test, and the whole tiny module's tests.
 	proofLimit = 60
-	gateLimit  = 240
+	gateLimit  = 437
 )
 
 // Propose records the owner's request, made at when, as a Design on host, proposes the agreement for the greeting
@@ -172,14 +171,10 @@ func specification(id, repo string) *enginev1.EpicContract {
 			"greeting(), and the existing TestGreeting in greeting_test.go fails until it returns hello.",
 		Exclusions: []string{"No edit outside greeting.go: main.go, greeting_test.go and go.mod stay as they are."},
 		Gates: []*enginev1.EpicGate{{
-			Name: "check", Argv: []string{"/usr/bin/env", "go", "test", "./..."}, Limit: gateLimit,
+			Name: "check", Argv: []string{"scripts/check"}, Limit: gateLimit,
 		}},
 		DoneGates: []string{"check"},
-		ReleaseSteps: []*enginev1.EpicReleaseStep{{
-			Step: "Fast-forward main on the project's private origin to the release", Target: "origin main",
-			Undo: "Push a commit to origin main that reverts the change", Kind: releasestep.KindPushMain,
-			Params: &enginev1.EpicReleaseParams{Branch: branch},
-		}},
+		// Inherit both release steps and the postcondition from the pinned private project.
 	}
 }
 

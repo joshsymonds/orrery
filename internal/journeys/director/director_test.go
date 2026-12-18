@@ -25,7 +25,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
-	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -360,20 +359,11 @@ func checkSpecification(t *testing.T, what string, c *enginev1.EpicContract, id,
 			c.GetReviewGates())
 	}
 
-	if len(c.GetReleaseSteps()) != 1 {
-		t.Fatalf("%s release steps = %v, want one push-main", what, c.GetReleaseSteps())
+	if len(c.GetReleaseSteps()) != 0 {
+		t.Errorf("%s overrides the private project release and postcondition", what)
 	}
-	step := c.GetReleaseSteps()[0]
-	params := releasestep.Params{
-		Branch: step.GetParams().GetBranch(), Prefix: step.GetParams().GetPrefix(), Run: step.GetParams().GetRun(),
-		Check: step.GetParams().GetCheck(), On: step.GetParams().GetOn(), Limit: step.GetParams().GetLimit(),
-	}
-	if step.GetKind() != releasestep.KindPushMain || params.Branch != "main" || blank(step.GetStep()) ||
-		blank(step.GetTarget()) || blank(step.GetUndo()) {
-		t.Errorf("%s release = %v, want push-main of main with its target and undo", what, step)
-	}
-	if field, reason := releasestep.Problem(step.GetKind(), params); field != "" {
-		t.Errorf("%s release step refused: %s: %s", what, field, reason)
+	if gate.GetLimit() != 437 || !slices.Equal(gate.GetArgv(), []string{"scripts/check"}) {
+		t.Errorf("%s bypasses the named project gate", what)
 	}
 
 	if !strings.Contains(c.GetApproach()+"\n"+strings.Join(c.GetExclusions(), "\n"), "greeting.go") {
