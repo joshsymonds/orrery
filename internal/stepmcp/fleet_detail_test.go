@@ -498,7 +498,9 @@ func TestFleetR5_StepDetail(t *testing.T) {
 			},
 			got,
 		)
-		if len(got.Details) != 1 || got.Details[0].Argv[2] != strings.Repeat("build; ", 500)+"token=[redacted]" {
+		checkScriptHint(t, p, last, got)
+		argv := got.Details[0].Argv
+		if len(argv) != 3 || argv[2] != strings.Repeat("build; ", 500)+"token=[redacted]" {
 			t.Fatal("last script not exact")
 		}
 		detailCall(t, p, "warden_board", &v1.WardenBoardRequest{Grant: "g1", Page: detailNext(got.Page, 1)}, got)
@@ -545,6 +547,28 @@ func link(t *testing.T, board *v1.WardenBoardResponse, kind string, q proto.Mess
 	t.Fatalf("no link for %s", kind)
 }
 
+// Follow the actual instruction with one tool call, without a prior detail key.
+func checkScriptHint(t *testing.T, p *peer, row *v1.WardenEntry, keyed *v1.WardenBoardResponse) {
+	t.Helper()
+	board := &v1.WardenBoardResponse{Entries: []*v1.WardenEntry{row}}
+	view := enginehost.JudgeView(&enginehost.JudgePreview{Board: board})
+	_, hint, found := strings.Cut(view, "Script: warden_board ")
+	args, _, end := strings.Cut(hint, "; guidance:")
+	if !found || !end {
+		t.Fatal("missing script lookup")
+	}
+	q := new(v1.WardenBoardRequest)
+	if err := protojson.Unmarshal([]byte(args), q); err != nil || q.Request != row.Request ||
+		q.Grant != row.Grant || q.Part != "argv" || q.Key != "" {
+		t.Fatal("script lookup must identify the displayed work in one call")
+	}
+	direct := new(v1.WardenBoardResponse)
+	detailCall(t, p, "warden_board", q, direct)
+	if len(keyed.Details) != 1 || len(direct.Details) != 1 || !proto.Equal(direct.Details[0], keyed.Details[0]) {
+		t.Fatal("script hint returned different evidence from the keyed lookup")
+	}
+}
+
 func followDetail(t *testing.T, p *peer, board *v1.WardenBoardResponse) {
 	t.Helper()
 	q := new(v1.WardenBoardRequest)
@@ -570,6 +594,7 @@ func followDetail(t *testing.T, p *peer, board *v1.WardenBoardResponse) {
 	) {
 		t.Fatal("argv boundaries/redaction")
 	}
+	checkScriptHint(t, p, board.Entries[0], out)
 	link(t, board, "dump", q)
 	detailCall(t, p, "warden_board", q, out)
 	dump := out.Details[0]
@@ -692,7 +717,10 @@ func TestFleetR5_StaleAndDenied(t *testing.T) {
 			t.Fatal("unsafe argument error")
 		}
 	}
+	refuse(p, "warden_board", &v1.WardenBoardRequest{Request: "q2", Grant: "g1", Part: "argv"}, denied)
 	foreign := rig.peerFor(t, "outside")
+	refuse(foreign, "warden_board", &v1.WardenBoardRequest{Grant: "g1", Part: "argv"}, denied)
+	refuse(foreign, "warden_board", &v1.WardenBoardRequest{Request: "wait-010", Part: "argv"}, denied)
 	for _, id := range []string{"", "unknown", "unbound", "outside"} {
 		refuse(rig.peerFor(t, id), "warden_board", &v1.WardenBoardRequest{Grant: "g1"}, denied)
 	}

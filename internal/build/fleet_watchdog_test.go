@@ -102,7 +102,9 @@ func TestFleetR5_WatchdogContext(t *testing.T) {
 			fmt.Sprintf("%d more rulings", count-5),
 			fmt.Sprintf(`command_metrics with {"grant":%q}`, key.GrantID),
 			fmt.Sprintf(`run_estimates {"grant":%q}`, key.GrantID),
-			fmt.Sprintf(`warden_board {"grant":%q}`, key.GrantID), `warden_board {"request":"req-focus"} then part=argv with returned key`, "Offered:"} {
+			fmt.Sprintf(`warden_board {"grant":%q}`, key.GrantID),
+			fmt.Sprintf(`warden_board {"request":"req-focus","grant":%q,"part":"argv"}`, key.GrantID),
+			"Offered:"} {
 			if !strings.Contains(prompt, part) {
 				t.Fatalf("missing %q", part)
 			}

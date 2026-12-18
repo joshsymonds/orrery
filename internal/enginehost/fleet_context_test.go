@@ -259,7 +259,7 @@ func TestFleetR5_JudgeBudgets(t *testing.T) {
 				"destination peak PSI some avg10",
 				"d-prev",
 				`warden_board {"request":"r-prev"} then part=dump with returned key`,
-				`warden_board {"request":"r-live"} then part=argv with returned key`,
+				`warden_board {"request":"r-live","grant":"g-live","part":"argv"}`,
 				"[redacted]",
 				"From /invented/p000 on box:",
 				"Keep room for /invented/p000",

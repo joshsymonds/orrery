@@ -103,7 +103,7 @@ func machineTools(machines enginev1connect.MachinesClient) ([]Tool, error) {
 		{
 			Name:        "warden_board",
 			Step:        true,
-			Description: "Page the authorized fleet snapshot by request, grant or machine. Use part and key for argv, guidance, ruling or dump detail.",
+			Description: "Page the authorized fleet snapshot by request, grant or machine. Read part=argv directly with request or grant. Use part and key for guidance, ruling or dump.",
 			InputSchema: board,
 			Handler:     signalHandler(machines, enginev1connect.MachinesClient.WardenBoard),
 		},

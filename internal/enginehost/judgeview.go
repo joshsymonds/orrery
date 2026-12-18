@@ -45,7 +45,7 @@ Owner (2026-12-12): “The work should always go to warden: warden should rule w
 Owner (2026-12-11): “Keeping prompts and context sizes small, with querying tools if the model wants to dig in further.”
 Weigh comparable measured runs, estimate errors (actual minus submitted), contention and uncertainty, not a fixed run maximum or threshold. Missing is unknown, not zero. Check active handoffs before acting.
 Count live waiting and running rows for demand. A journal row has no matching live waiter or grant. Check it for recovery before relying on it. Compare counts only within the same snapshot and scope.
-Read warden_board {} for rows and detail keys; keep filters and pass page.snapshot and page.cursor from snapshot and nextCursor. Use part argv, guidance, dump or ruling with its key. Read run_estimates by request or grant; machine_history accepts signals and fromMs/toMs.
+Read warden_board part=argv with request or grant directly. For rows and guidance, dump or ruling keys use warden_board {}. Keep filters and pass page.snapshot and page.cursor from snapshot and nextCursor. Read run_estimates by request or grant; machine_history accepts signals and fromMs/toMs.
 `
 
 // Protect flag/value pairs as well as tokens embedded in shell scripts. Do this before quoting or taking a prefix.
@@ -94,6 +94,13 @@ func JudgeCommand(args []string, quoted bool) string {
 }
 
 func firstRows[T any](rows []T) []T { return rows[:min(len(rows), judgeRows)] }
+
+func scriptCall(row *v1.WardenEntry) string {
+	if row.Request == "" && row.Grant == "" {
+		return judgeCall(nil)
+	}
+	return judgeCall(&v1.WardenBoardRequest{Request: row.Request, Grant: row.Grant, Part: argvPart})
+}
 
 func boardCall(request, grant, part string) string {
 	if request != "" {
@@ -557,7 +564,7 @@ func JudgeView(preview *JudgePreview) string {
 		fmt.Fprintf(
 			&out,
 			"Script: %s; guidance: %s\n",
-			boardCall(row.Request, row.Grant, "argv"),
+			scriptCall(row),
 			boardCall(row.Request, row.Grant, "guidance"),
 		)
 	}

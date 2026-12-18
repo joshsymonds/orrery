@@ -69,6 +69,10 @@ func TestMemberWardenBurst(t *testing.T) {
 		strings.Count(start.Prompt, "subscribers=1 ") != 45 || len(start.Prompt) > judgeBodyBytes {
 		t.Fatal("presentation limit hid the end of a burst that should fit")
 	}
+	if !strings.Contains(start.Prompt, "part=argv with request or grant") ||
+		strings.Contains(start.Prompt, "then part=argv") {
+		t.Error("member prompt requires a preliminary board read for a known request")
+	}
 	const result = `{"status":"done","decisions":[{"rows":[1,2,3,4,5,6],"choice":"wait","place":0,"seconds":42,"reason":"disk busy"}]}`
 	if err := validateReturn(start.Schema, []byte(result)); err != nil {
 		t.Fatal(err)
