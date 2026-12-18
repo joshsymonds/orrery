@@ -7,19 +7,19 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/joshsymonds/orrery/internal/childproc"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	enginepb "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/released"
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
-	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/runinfo"
 )
 
@@ -56,6 +56,14 @@ const (
 	gateMemory       = int64(800000000)
 	gateReviewedEnv  = "GREETING_COMMAND_ENV=reviewed"
 	gateEffects      = "/work/home/journey-effects"
+)
+
+// The traced scripts and the scripts/proof actions gateChecks judges.
+const (
+	gateCheckScript = "scripts/check"
+	gateProofScript = "scripts/proof"
+	gateDiscover    = "discover"
+	gateRun         = "run"
 )
 
 // gateCaptureArgv is the TestGreeting capture the workflow's task names (workflow.Planner) and the gatherer submits.
@@ -112,11 +120,16 @@ func gateFacts(ctx context.Context, _ *runtime, rec journeys.Recorder) error {
 }
 
 // gateSizes records how the product admitted the TestGreeting capture: t's session, while its step turn runs, asks the
-// session's own command_metrics for the capture's runs in rt's project. Signal reads answer only a running step turn,
-// so this cannot run after the delivery ends.
+// session's own command_metrics, through the step's `orrery tool` with its actual caller and permissions, for the
+// capture's runs in rt's project. Signal reads answer only a running step turn, so this cannot run after the delivery
+// ends.
 func gateSizes(ctx context.Context, rt *runtime, rec journeys.Recorder, t *turn) error {
 	e := gateObserved(gateSizesEvent)
-	sizes, err := gateMetrics(ctx, rt.Repo, t.Caller)
+	err := ctx.Err()
+	var sizes []gateSize
+	if err == nil {
+		sizes, err = gateMetrics(t, rt.Repo)
+	}
 	if err == nil {
 		e.Data, err = json.Marshal(sizes)
 	}
@@ -132,24 +145,20 @@ func gateObserved(name string) journeys.Event {
 	return journeys.Event{Source: "observer", Kind: journeys.Command, Name: name, Phase: "end", Outcome: "failed"}
 }
 
-// gateMetrics runs /bin/orrery tool command_metrics under caller's session for the capture's runs in repo.
-func gateMetrics(ctx context.Context, repo, caller string) ([]gateSize, error) {
+// gateMetrics runs the step's /bin/orrery tool command_metrics in t for the capture's runs in repo.
+func gateMetrics(t *turn, repo string) ([]gateSize, error) {
 	query := &enginepb.CommandMetricsRequest{Argv: gateCaptureArgv(), Project: repo, Count: 100}
 	input, err := protojson.Marshal(query)
 	if err != nil {
 		return nil, fmt.Errorf("gate sizes: encode command_metrics input: %w", err)
 	}
-	var out bytes.Buffer
-	cmd := exec.CommandContext(ctx, inspectionOrrery, "tool", "command_metrics")
-	cmd.Env = append(os.Environ(), protocol.EnvSession+"="+caller)
-	cmd.Stdin = bytes.NewReader(input)
-	cmd.Stdout = &out
-	if err = childproc.Run(cmd); err != nil {
+	out, err := t.call(input, "/bin/orrery", "tool", "command_metrics")
+	if err != nil {
 		return nil, fmt.Errorf("gate sizes: command_metrics: %w", err)
 	}
 	var res enginepb.CommandMetricsResponse
 	answer := protojson.UnmarshalOptions{DiscardUnknown: true}
-	if err = answer.Unmarshal(bytes.TrimSpace(out.Bytes()), &res); err != nil {
+	if err = answer.Unmarshal(bytes.TrimSpace(out), &res); err != nil {
 		return nil, fmt.Errorf("gate sizes: command_metrics answer: %w", err)
 	}
 	sizes := make([]gateSize, 0, len(res.GetRuns()))
@@ -191,52 +200,34 @@ func gateLaunches(dir string) (launches []gateLaunch, err error) {
 	return launches, nil
 }
 
-// gateTrace reduces one trace to its gateLaunch, and reports whether it traces scripts/check or scripts/proof. A trace
-// is NUL-terminated argv=, dir=, env= and parent= records with at least one argv and exactly one dir; parent= records
-// are the argv of the script's parent process.
+// gateTrace reduces one trace, as released.Parse reads it, to its gateLaunch, and reports whether it traces
+// scripts/check or scripts/proof. Its parent records are the part of the script's parent argv that
+// scripts/record-effect.sh keeps.
 func gateTrace(data []byte) (gateLaunch, bool, error) {
-	body, terminated := strings.CutSuffix(string(data), "\x00")
-	if !terminated {
+	trace, ok := released.Parse(data)
+	if !ok {
 		return gateLaunch{}, false, errGateTrace
 	}
 	var launch gateLaunch
-	var argv, parent []string
-	dirs := 0
-	for _, record := range strings.Split(body, "\x00") {
-		key, value, found := strings.Cut(record, "=")
-		switch {
-		case !found:
-			return gateLaunch{}, false, errGateTrace
-		case key == "argv":
-			argv = append(argv, value)
-		case key == "parent":
-			parent = append(parent, value)
-		case key == "dir":
-			dirs++
-		case key == "env":
-			name, _, _ := strings.Cut(value, "=")
-			launch.Granted = launch.Granted || name == runinfo.Env
-			launch.Reserved = launch.Reserved || name == enginehost.GateHolderIDEnv
-			launch.Reviewed = launch.Reviewed || value == gateReviewedEnv
-		default:
-			return gateLaunch{}, false, errGateTrace
-		}
+	for _, value := range trace.Env {
+		name, _, _ := strings.Cut(value, "=")
+		launch.Granted = launch.Granted || name == runinfo.Env
+		launch.Reserved = launch.Reserved || name == enginehost.GateHolderIDEnv
+		launch.Reviewed = launch.Reviewed || value == gateReviewedEnv
 	}
-	if len(argv) == 0 || dirs != 1 {
-		return gateLaunch{}, false, errGateTrace
-	}
+	argv := trace.Argv
 	switch {
-	case argv[0] == "scripts/check":
+	case argv[0] == gateCheckScript:
 		launch.Script = argv[0]
-	case argv[0] == "scripts/proof" && len(argv) > 1:
+	case argv[0] == gateProofScript && len(argv) > 1:
 		launch.Script, launch.Action = argv[0], argv[1]
-	case argv[0] == "scripts/proof":
+	case argv[0] == gateProofScript:
 		return gateLaunch{}, false, errGateTrace
 	default:
 		return gateLaunch{}, false, nil
 	}
 	var err error
-	launch.Holder, launch.Limit, err = gateHolder(parent)
+	launch.Holder, launch.Limit, err = gateHolder(trace.Parent)
 	return launch, true, err
 }
 
@@ -278,14 +269,64 @@ func gateRequired() []string {
 //     Reviewed and no scripts/check launch is, so the environment comes from the pinned wrapper and not the world.
 //   - gateSizeCheck: every answered run is Granted and none is Warden, and at least one is a grants.KindCapture run
 //     submitted at exactly gateCores and gateMemory. Engine-started reproductions may submit no size of their own.
-//
-// Red phase: no verdict is implemented yet, so every check fails. The controls in gatefacts_verdict_test.go hold it to
-// the rules above.
-func gateChecks(_ []journeys.Event) []journeys.Check {
-	names := gateRequired()
-	checks := make([]journeys.Check, 0, len(names))
-	for _, name := range names {
-		checks = append(checks, journeys.Check{Name: name})
+func gateChecks(events []journeys.Event) []journeys.Check {
+	var launches []gateLaunch
+	var sizes []gateSize
+	facts := gateRead(events, gateFactsEvent, &launches)
+	sized := gateRead(events, gateSizesEvent, &sizes)
+
+	checks, runs := gateEvery(launches, gateCheckScript, ""), gateEvery(launches, gateProofScript, gateRun)
+	discoveries, proofs := gateEvery(launches, gateProofScript, gateDiscover), gateEvery(launches, gateProofScript, "")
+
+	limit := facts && len(checks) > 0 && !slices.ContainsFunc(checks, func(l gateLaunch) bool {
+		return !l.Holder || l.Limit != gateLimitSeconds
+	})
+	admission := facts && len(runs) > 0 &&
+		!slices.ContainsFunc(runs, func(l gateLaunch) bool { return !l.Holder || !l.Granted || l.Reserved }) &&
+		!slices.ContainsFunc(checks, func(l gateLaunch) bool { return !l.Granted || l.Reserved })
+	environment := facts && len(discoveries) > 0 && len(runs) > 0 &&
+		!slices.ContainsFunc(proofs, func(l gateLaunch) bool { return !l.Reviewed }) &&
+		!slices.ContainsFunc(checks, func(l gateLaunch) bool { return l.Reviewed })
+	size := sized &&
+		!slices.ContainsFunc(sizes, func(s gateSize) bool { return !s.Granted || s.Warden }) &&
+		slices.ContainsFunc(sizes, func(s gateSize) bool {
+			return s.Kind == string(grants.KindCapture) && s.Cores != nil && *s.Cores == gateCores &&
+				s.Memory != nil && *s.Memory == gateMemory
+		})
+
+	return []journeys.Check{
+		{Name: gateLimitCheck, Pass: limit},
+		{Name: gateAdmissionCheck, Pass: admission},
+		{Name: gateEnvironmentCheck, Pass: environment},
+		{Name: gateSizeCheck, Pass: size},
 	}
-	return checks
+}
+
+// gateRead decodes into v the Data of the observer's one event named name, and reports whether that event exists
+// exactly once, is an ok end Command and its Data decodes. A participant's event of the same name is not the
+// observer's and counts for nothing.
+func gateRead(events []journeys.Event, name string, v any) bool {
+	var observed []journeys.Event
+	for _, e := range events {
+		if e.Source == "observer" && e.Name == name {
+			observed = append(observed, e)
+		}
+	}
+	if len(observed) != 1 {
+		return false
+	}
+	e := observed[0]
+	return e.Kind == journeys.Command && e.Phase == "end" && e.Outcome == "ok" && json.Unmarshal(e.Data, v) == nil
+}
+
+// gateEvery returns the launches of script, with action when it is not empty, or every action of script when it is.
+// scripts/check has no action, so its launches are matched by script alone.
+func gateEvery(launches []gateLaunch, script, action string) []gateLaunch {
+	var matched []gateLaunch
+	for _, l := range launches {
+		if l.Script == script && (action == "" || l.Action == action) {
+			matched = append(matched, l)
+		}
+	}
+	return matched
 }

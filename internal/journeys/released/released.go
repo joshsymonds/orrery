@@ -84,11 +84,11 @@ func tally(dir, commit string) (counts Counts, err error) {
 		if readErr != nil {
 			return Counts{}, fmt.Errorf("released: read trace %s: %w", entry.Name(), readErr)
 		}
-		argv, env, ok := parse(data)
+		trace, ok := Parse(data)
 		if !ok {
 			return Counts{}, fmt.Errorf("released: trace %s is malformed", entry.Name())
 		}
-		if addErr := counts.add(argv, slices.Contains(env, reviewedEnv), commit); addErr != nil {
+		if addErr := counts.add(trace.Argv, slices.Contains(trace.Env, reviewedEnv), commit); addErr != nil {
 			return Counts{}, fmt.Errorf("released: trace %s: %w", entry.Name(), addErr)
 		}
 	}
@@ -102,30 +102,39 @@ func tally(dir, commit string) (counts Counts, err error) {
 	return counts, nil
 }
 
-// parse splits a trace written by scripts/record-effect.sh into its argv and environment. It is well formed only as
-// NUL-terminated argv=, dir= and env= records with at least one argv and exactly one dir.
-func parse(data []byte) (argv, env []string, ok bool) {
+// Trace is one invocation scripts/record-effect.sh recorded: the script's argv, its environment as NAME=value entries,
+// and Parent, the part of its parent's argv the script keeps, which is empty unless the parent was `orrery holder`.
+type Trace struct {
+	Argv, Env, Parent []string
+}
+
+// Parse splits a trace written by scripts/record-effect.sh. It is well formed only as NUL-terminated argv=, dir=, env=
+// and parent= records with at least one argv and exactly one dir. The directory is not kept.
+func Parse(data []byte) (Trace, bool) {
 	body, terminated := strings.CutSuffix(string(data), "\x00")
 	if !terminated {
-		return nil, nil, false
+		return Trace{}, false
 	}
+	var trace Trace
 	dirs := 0
 	for _, record := range strings.Split(body, "\x00") {
 		key, value, found := strings.Cut(record, "=")
 		switch {
 		case !found:
-			return nil, nil, false
+			return Trace{}, false
 		case key == "argv":
-			argv = append(argv, value)
+			trace.Argv = append(trace.Argv, value)
 		case key == "dir":
 			dirs++
 		case key == "env":
-			env = append(env, value)
+			trace.Env = append(trace.Env, value)
+		case key == "parent":
+			trace.Parent = append(trace.Parent, value)
 		default:
-			return nil, nil, false
+			return Trace{}, false
 		}
 	}
-	return argv, env, len(argv) > 0 && dirs == 1
+	return trace, len(trace.Argv) > 0 && dirs == 1
 }
 
 const runAction = "run"

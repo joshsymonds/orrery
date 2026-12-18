@@ -219,13 +219,33 @@ scope={required=true,phases=["check","claim"]}
 
 // recordEffect is sourced by every script before it does anything else.
 const recordEffect = `# Records this invocation as one new file under $HOME/journey-effects: NUL-terminated records of each argv element
-# from $0 on (argv=), the working directory (dir=) and each environment variable (env=).
+# from $0 on (argv=), the working directory (dir=) and each environment variable (env=). When the parent process is
+# ` + "`orrery holder`" + `, parent= records name it as orrery and holder, followed by --gate-limit and its value when the
+# holder's own flags, before its --, give one. Nothing else of the parent's argv is recorded.
 mkdir -p "$HOME/journey-effects"
+mapfile -d '' -t effect_parent <"/proc/$PPID/cmdline"
+effect_holder=()
+if ((${#effect_parent[@]} > 1)) && [[ ${effect_parent[0]##*/} == orrery && ${effect_parent[1]} == holder ]]; then
+	effect_holder=(orrery holder)
+	for ((effect_i = 2; effect_i + 1 < ${#effect_parent[@]}; effect_i++)); do
+		case ${effect_parent[effect_i]} in
+		--) break ;;
+		--gate-limit)
+			effect_holder+=(--gate-limit "${effect_parent[effect_i + 1]}")
+			break
+			;;
+		esac
+	done
+fi
 {
 	printf 'argv=%s\0' "${0#"$PWD"/}" "$@"
 	printf 'dir=%s\0' "$PWD"
 	env -0 | sed -z 's/^/env=/'
+	if ((${#effect_holder[@]} > 0)); then
+		printf 'parent=%s\0' "${effect_holder[@]}"
+	fi
 } >"$(mktemp "$HOME/journey-effects/XXXXXXXXXX")"
+unset effect_parent effect_holder effect_i
 `
 
 const commandEnv = `#!/usr/bin/env bash
