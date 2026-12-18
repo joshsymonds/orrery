@@ -23,8 +23,8 @@ def sync_directory(directory):
         os.close(fd)
 
 
-def activate(source, stage, socket):
-    """Require the exact stopped source used by provision.sh, never an old rehearsal."""
+def activate(source, stage, socket, *, fresh_backup=None):
+    """Install an exact import or a verified empty cluster with an independent archive."""
     target = source.parent / "pgdata"
     locator = Path(str(source) + ".postgres")
     cluster = stage / "pgdata"
@@ -42,7 +42,20 @@ def activate(source, stage, socket):
         checksum(cluster / "global/pg_control") != (stage / "verified").read_text().split()[0]
     ):
         raise ValueError("staged database or verification report changed")
-    if checksum(source) != json.loads(report)["source_sha256"]:
+    seal = json.loads(report)
+    if fresh_backup is not None:
+        empty = stage / "empty.db"
+        if not empty.is_file() or checksum(empty) != seal["source_sha256"]:
+            raise ValueError("expected a verified fresh cluster")
+        seeded = {"pending_notice_ids", "fleet_ruling_head", "usage_account_revision"}
+        if any(info["count"] != int(name in seeded) for name, info in seal["tables"].items()):
+            raise ValueError("nonempty controller in fresh stage")
+        if (fresh_backup.is_symlink() or not fresh_backup.is_file() or fresh_backup.samefile(source)
+                or fresh_backup.stat().st_mode & 0o077):
+            raise ValueError("require an independent private backup")
+        if checksum(fresh_backup) != checksum(source):
+            raise ValueError("backup differs from stopped SQLite source")
+    elif checksum(source) != seal["source_sha256"]:
         raise ValueError("stopped SQLite source changed since import")
     with tempfile.TemporaryDirectory(dir=stage) as tmp:
         marker = Path(tmp) / "retired.db"
@@ -79,5 +92,7 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("stage", type=Path)
     parser.add_argument("socket", type=Path)
+    parser.add_argument("--fresh-backup", type=Path,
+                        help="start empty and retain the stopped source in this independent backup")
     args = parser.parse_args()
-    activate(args.source, args.stage, args.socket)
+    activate(args.source, args.stage, args.socket, fresh_backup=args.fresh_backup)

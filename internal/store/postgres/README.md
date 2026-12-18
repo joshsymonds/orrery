@@ -150,3 +150,27 @@ rehearsal still needs the actual snapshot, blob and ledger checks, measured
 downtime and disk use, operational backup restore, access control checks,
 controller recovery, and the final independent review described in
 [the cutover plan](../../../docs/plans/postgres-cutover.md).
+
+## Starting with empty history
+
+With explicit approval to start over, prepare a fresh cluster while the old
+controller is live. Use the same PostgreSQL 18 environment as for an import.
+
+```sh
+bash internal/store/postgres/provision.sh --fresh "$STAGE"
+```
+
+Stop all clients, writers and replication. Checkpoint the stopped SQLite file
+and verify there are no sidecars. Keep the ledger and evidence. Make a second,
+private copy of the consolidated file on a separate inode and sync it to disk.
+
+```sh
+python3 -B internal/store/postgres/activate.py --fresh-backup "$BACKUP" \
+    "$STORE" "$STAGE" "$XDG_RUNTIME_DIR/orrery-postgres"
+```
+
+The installer verifies both copies match and checks the fresh database seal
+and initial row counts. It archives the original as described above. No
+sessions, account settings or work records are imported by this command.
+Restore required configuration before admitting traffic. Use the same role
+checks, service startup order and forward recovery procedure as for an import.

@@ -18,7 +18,7 @@ class ProvisionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             snapshot = Path(tmp) / "snapshot.db"
             with closing(sqlite3.connect(snapshot)) as source:
-                source.executescript((HERE.parent / "schema.sql").read_text())
+                source.executescript("BEGIN;\n" + (HERE.parent / "schema.sql").read_text() + "\nCOMMIT;")
                 source.execute("INSERT INTO sessions(id,server,pane) VALUES ('first','host','pane')")
                 source.commit()
             staged = Path(tmp) / "stage"
@@ -56,3 +56,31 @@ class ProvisionTest(unittest.TestCase):
                 self.assertGreater(old.execute("SELECT max(version_id) FROM goose_db_version").fetchone()[0], 256)
             with self.assertRaises(ValueError):
                 activate(snapshot, staged, socket)
+
+    def test_start_fresh_requires_an_independent_matching_backup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stage, socket = root / "stage", root / "socket"
+            original, backup = root / "orrery.db", root / "backup.db"
+            with closing(sqlite3.connect(original)) as db:
+                db.executescript("BEGIN;\n" + (HERE.parent / "schema.sql").read_text() + "\nCOMMIT;")
+                db.execute("INSERT INTO sessions(id,server,pane) VALUES ('archive','host','pane')")
+                db.commit()
+            args = ["bash", str(HERE / "provision.sh"), "--fresh", str(stage)]
+            completed = subprocess.run(args, capture_output=True, text=True)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertEqual(json.loads((stage / "verified.json").read_text())["tables"]["sessions"]["count"], 0)
+            with self.assertRaisesRegex(ValueError, "changed"):
+                activate(original, stage, socket)
+            backup.hardlink_to(original)
+            with self.assertRaisesRegex(ValueError, "independent"):
+                activate(original, stage, socket, fresh_backup=backup)
+            backup.unlink()
+            backup.write_bytes(b"wrong")
+            backup.chmod(0o600)
+            with self.assertRaisesRegex(ValueError, "backup"):
+                activate(original, stage, socket, fresh_backup=backup)
+            backup.write_bytes(original.read_bytes())
+            activate(original, stage, socket, fresh_backup=backup)
+            self.assertEqual((stage / "source.db").read_bytes(), backup.read_bytes())
+            self.assertTrue((root / "orrery.db.postgres").exists())

@@ -8,17 +8,32 @@ if [[ ${1:-} == --clear-proofs-and-inbox ]]; then
     options+=("$1")
     shift
 fi
-if [[ $# != 2 || ! -f $1 || $2 != /* || -e $2 ]]; then
+if [[ $# != 2 || ( ! -f $1 && $1 != --fresh ) || $2 != /* || -e $2 ]]; then
     echo "Usage: $0 [--clear-proofs-and-inbox] CONSOLIDATED_SNAPSHOT NEW_ABSOLUTE_DIRECTORY" >&2
+    echo "       $0 --fresh NEW_ABSOLUTE_DIRECTORY" >&2
     exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
-snapshot=$(realpath "$1")
 target=$2
 [[ $(postgres --version) == 'postgres (PostgreSQL) 18.'* ]] || { echo "PostgreSQL 18 required" >&2; exit 2; }
 # No credentials or startup parameters from other clusters.
 for name in "${!PG@}"; do unset "$name"; done
 mkdir -m 0700 -- "$target"
+if [[ $1 == --fresh ]]; then
+    [[ ${#options[@]} == 0 ]]
+    snapshot="$target/empty.db"
+    python3 -B - "$here/../schema.sql" "$snapshot" <<'PYTHON'
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+import sys
+
+with closing(sqlite3.connect(sys.argv[2])) as db:
+    db.executescript("BEGIN;\n" + Path(sys.argv[1]).read_text() + "\nCOMMIT;")
+PYTHON
+else
+    snapshot=$(realpath "$1")
+fi
 export PGDATA="$target/pgdata" PGUSER=orrery_owner PGDATABASE=orrery
 user=$(id -un)
 [[ $user =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]]
