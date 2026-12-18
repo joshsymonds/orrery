@@ -460,7 +460,10 @@ func TestRunCleansUpAfterStageFailure(t *testing.T) {
 		if log.count("cleanup") != 1 {
 			t.Errorf("stages ran %v", log.list())
 		}
-		if names := eventNames(res.Events); !slices.Contains(names, "open-file") || !slices.Contains(names, "edit-file") {
+		if names := eventNames(
+			res.Events,
+		); !slices.Contains(names, "open-file") ||
+			!slices.Contains(names, "edit-file") {
 			t.Errorf("result events %v", names)
 		}
 	})

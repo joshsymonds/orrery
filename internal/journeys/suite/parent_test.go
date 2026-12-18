@@ -46,7 +46,15 @@ func prepare(t *testing.T) runner {
 		t.Fatalf("identify tested revision: %v", err)
 	}
 	bin := t.TempDir()
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin+"/", "../../../cmd/orrery", "../../../cmd/orreryd")
+	build := exec.CommandContext(
+		t.Context(),
+		"go",
+		"build",
+		"-o",
+		bin+"/",
+		"../../../cmd/orrery",
+		"../../../cmd/orreryd",
+	)
 	build.Stdout, build.Stderr = os.Stderr, os.Stderr
 	if err := childproc.Run(build); err != nil {
 		t.Fatalf("build journey binaries: %v", err)

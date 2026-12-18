@@ -13,6 +13,7 @@ import (
 // Kind distinguishes requests from effects. One model launch may see multiple prompts.
 type Kind string
 
+// Event kinds emitted at the process, model and public API boundaries.
 const (
 	Process      Kind = "process"
 	Prompt       Kind = "prompt"

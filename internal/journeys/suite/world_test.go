@@ -107,7 +107,7 @@ func (rt *runtime) start(ctx context.Context, rec journeys.Recorder, play script
 func (rt *runtime) close(ctx context.Context) error {
 	var err error
 	if rt.client != nil {
-		err = rt.client.Close()
+		rt.client.Close()
 	}
 	if rt.World != nil {
 		err = errors.Join(err, rt.World.Close(ctx))

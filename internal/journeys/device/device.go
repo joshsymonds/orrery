@@ -97,10 +97,9 @@ func (c *Client) Register(ctx context.Context) error {
 }
 
 // Close ends every open call and stream, and refuses later calls before they reach the server.
-func (c *Client) Close() error {
+func (c *Client) Close() {
 	c.t.once.Do(func() { close(c.t.done) })
 	c.t.base.CloseIdleConnections()
-	return nil
 }
 
 // transport sets the guard headers on each request and cancels it when the client closes.

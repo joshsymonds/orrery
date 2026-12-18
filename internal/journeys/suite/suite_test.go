@@ -30,7 +30,8 @@ func TestJourneys(t *testing.T) {
 			for _, ev := range res.Events {
 				t.Logf("%v %s %s %s %s %s %d", ev.Elapsed, ev.Source, ev.Kind, ev.Name, ev.Phase, ev.Outcome, ev.Bytes)
 			}
-			if res.Version != 1 || res.Name != sc.Name || res.Revision != runner.revision || !res.Passed || res.Failure != "" {
+			if res.Version != 1 || res.Name != sc.Name || res.Revision != runner.revision || !res.Passed ||
+				res.Failure != "" {
 				t.Fatalf("incomplete journey %q: %s, checks %v", sc.Name, res.Failure, res.Checks)
 			}
 			if err := journeys.Verify(sc.Required, res.Checks); err != nil {

@@ -200,9 +200,7 @@ func dial(t *testing.T, baseURL, id string) *device.Client {
 		t.Fatalf("New(%q, %q): %v", baseURL, id, err)
 	}
 	t.Cleanup(func() {
-		if err := c.Close(); err != nil {
-			t.Errorf("Close: %v", err)
-		}
+		c.Close()
 	})
 	return c
 }
@@ -268,7 +266,7 @@ func TestNewRefusesAnythingButALoopbackDevice(t *testing.T) {
 		"no device":      {"http://127.0.0.1:8080", ""},
 	} {
 		if c, err := device.New(args[0], args[1]); err == nil {
-			_ = c.Close()
+			c.Close()
 			t.Errorf("%s: New(%q, %q) succeeded, want a refusal", name, args[0], args[1])
 		}
 	}
@@ -278,9 +276,7 @@ func TestNewRefusesAnythingButALoopbackDevice(t *testing.T) {
 			t.Errorf("New(%q) = %v, want a client of the loopback address", baseURL, err)
 			continue
 		}
-		if err := c.Close(); err != nil {
-			t.Errorf("Close: %v", err)
-		}
+		c.Close()
 	}
 }
 
@@ -529,9 +525,7 @@ func TestTakeResumesFromTheCursorAfterADroppedStream(t *testing.T) {
 		t.Fatalf("first Take ended before its item: %v", first.Err())
 	}
 	cursor := first.Msg().GetSeq()
-	if err := first.Close(); err != nil {
-		t.Fatalf("drop the first Take: %v", err)
-	}
+	first.Close()
 	<-dropped
 
 	second, err := c.Inbox.Take(ctx, connect.NewRequest(&orreryv1.InboxTakeRequest{After: cursor}))
@@ -585,9 +579,7 @@ func TestCloseEndsOpenStreamsAndLaterCalls(t *testing.T) {
 		t.Fatalf("watch ended before its first delta: %v", stream.Err())
 	}
 
-	if err := c.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
+	c.Close()
 	<-ended
 	if stream.Receive() {
 		t.Fatalf("watch delivered %v after Close", stream.Msg())

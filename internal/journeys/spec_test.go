@@ -34,11 +34,16 @@ func TestEvidenceKeepsPayloadsPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(report), "fixture") || strings.Contains(string(report), "Data") || strings.Contains(string(report), "c2Vuc2l0") {
+	if strings.Contains(string(report), "fixture") || strings.Contains(string(report), "Data") ||
+		strings.Contains(string(report), "c2Vuc2l0") {
 		t.Fatalf("leaked raw payload: %s", report)
 	}
 	var parsed Event
-	if err = json.Unmarshal(report, &parsed); err != nil || parsed.Kind != Prompt || parsed.Bytes != 8 || parsed.Data != nil {
+	if err = json.Unmarshal(
+		report,
+		&parsed,
+	); err != nil || parsed.Kind != Prompt || parsed.Bytes != 8 ||
+		parsed.Data != nil {
 		t.Fatal("missing attribution or payload leaked")
 	}
 }
