@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -601,6 +602,12 @@ func legacyCites(x legacyTurn) bool {
 // closed, each verdict property with its type and values, and production's upkeep property added, required and
 // nullable.
 func legacyOffered(offered json.RawMessage) bool {
+	return strictOffer(offered, gates.VerdictSchema)
+}
+
+// The strict wire object closes every field. Optional fields in the original
+// contract, including upkeep, must accept null. Proof schemas vary by stage.
+func strictOffer(offered json.RawMessage, base string) bool {
 	type shape struct {
 		Additional *bool                      `json:"additionalProperties"`
 		Type       string                     `json:"type"`
@@ -608,27 +615,31 @@ func legacyOffered(offered json.RawMessage) bool {
 		Required   []string                   `json:"required"`
 	}
 	var want, got shape
-	if json.Unmarshal([]byte(gates.VerdictSchema), &want) != nil || json.Unmarshal(offered, &got) != nil ||
-		got.Type != want.Type || got.Additional == nil || *got.Additional ||
-		len(got.Properties) != len(want.Properties)+1 {
+	if json.Unmarshal(offered, &got) != nil || got.Type != "object" || got.Additional == nil || *got.Additional ||
+		!slices.Equal(slices.Sorted(slices.Values(got.Required)), slices.Sorted(maps.Keys(got.Properties))) {
 		return false
 	}
-	var upkeep struct {
-		AnyOf []struct {
-			Type string `json:"type"`
-		} `json:"anyOf"`
+	verifier := base == ""
+	if verifier {
+		base = `{"required":["status","reason"],"properties":{"status":{"type":"string","enum":["done"]},"reason":{"type":"string"}}}`
 	}
-	if json.Unmarshal(got.Properties[routeUpkeep], &upkeep) != nil || len(upkeep.AnyOf) != 2 ||
-		upkeep.AnyOf[0].Type != "array" || upkeep.AnyOf[1].Type != "null" {
+	if json.Unmarshal([]byte(base), &want) != nil || !verifier && len(got.Properties) != len(want.Properties)+1 {
 		return false
 	}
-	required := append(slices.Clone(want.Required), routeUpkeep)
-	slices.Sort(required)
-	if !slices.Equal(slices.Sorted(slices.Values(got.Required)), required) {
-		return false
-	}
+	want.Properties[routeUpkeep] = json.RawMessage(`{"type":"array"}`)
 	for name, property := range want.Properties {
-		if !legacySameKind(property, got.Properties[name]) {
+		actual := got.Properties[name]
+		if !slices.Contains(want.Required, name) {
+			var union struct {
+				AnyOf []json.RawMessage `json:"anyOf"`
+			}
+			if json.Unmarshal(actual, &union) != nil || len(union.AnyOf) != 2 ||
+				!legacySameKind(json.RawMessage(`{"type":"null"}`), union.AnyOf[1]) {
+				return false
+			}
+			actual = union.AnyOf[0]
+		}
+		if !legacySameKind(property, actual) {
 			return false
 		}
 	}

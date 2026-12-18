@@ -490,8 +490,11 @@ func nativeTraceSchema(t *testing.T, base string) json.RawMessage {
 	if err := json.Unmarshal(policyUpkeep(t, base), &schema); err != nil {
 		t.Fatal(err)
 	}
-	required := schema["required"].([]any)
-	properties := schema["properties"].(map[string]any)
+	required, listed := schema["required"].([]any)
+	properties, ok := schema["properties"].(map[string]any)
+	if !listed || !ok {
+		t.Fatal("missing required fields or properties")
+	}
 	for key, prop := range properties {
 		if !slices.Contains(required, any(key)) {
 			properties[key] = map[string]any{"anyOf": []any{prop, map[string]string{"type": "null"}}}

@@ -2,7 +2,11 @@ package suite
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"slices"
+	"strings"
+
+	"github.com/joshsymonds/orrery/internal/build"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/peer"
@@ -129,6 +133,8 @@ func nativeRolesJudges() []nativeRolesJudge {
 		{"native-writer-commit", nativeRolesView.committed},
 		{"native-verifier-unchanged", nativeRolesView.unchanged},
 		{"native-return", nativeRolesView.returned},
+		{"native-schema", nativeRolesView.schemas},
+		{"native-reads", nativeRolesView.reads},
 	}
 }
 
@@ -335,4 +341,34 @@ func nativeCommitted(commands []legacyCommand) bool {
 	return slices.ContainsFunc(commands, func(c legacyCommand) bool {
 		return len(c.Argv) > 1 && c.Argv[0] == "git" && c.Argv[1] == "commit"
 	}) && !slices.ContainsFunc(commands, func(c legacyCommand) bool { return c.Failed })
+}
+
+func (v nativeRolesView) schemas() bool {
+	return v.everyTurn(func(x nativeRoleTurn, e nativeExpect) bool {
+		if e.writer {
+			return strictOffer(x.Policy.Schema, build.ImplementerSchema)
+		}
+		// Each verifier has its own evidence fields. Check their common return contract.
+		return strictOffer(x.Policy.Schema, "")
+	})
+}
+
+func (v nativeRolesView) reads() bool {
+	return v.everyTurn(func(x nativeRoleTurn, e nativeExpect) bool {
+		if e.writer {
+			return true
+		}
+		if len(x.Commands) == 0 {
+			return false
+		}
+		for _, cmd := range x.Commands {
+			if cmd.Failed || len(cmd.Argv) == 0 ||
+				!verifierRead(
+					journeys.Event{Name: filepath.Base(cmd.Argv[0]), Data: []byte(strings.Join(cmd.Argv, "\x00"))},
+				) {
+				return false
+			}
+		}
+		return true
+	})
 }

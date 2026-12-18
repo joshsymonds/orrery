@@ -69,10 +69,9 @@ type nativeWorld struct {
 func nativeRolesDelivery() journeys.Scenario {
 	w := &nativeWorld{d: newDelivery()}
 	w.d.configure = nativeWorldInstall
-	w.d.rt.nativeByModel = map[string]string{
-		"gpt-6.3-astra":           w.d.rt.nativeStepRole,
-		"gpt-fixture-implementer": workflow.Writer,
-		"gpt-fixture-verifier":    nativeWorldVerifier,
+	w.d.rt.nativeByModel = map[string]string{}
+	for role, expected := range nativeRolesExpected() {
+		w.d.rt.nativeByModel[expected.native] = role
 	}
 	w.d.participant = w.play
 	w.d.finish = w.finish

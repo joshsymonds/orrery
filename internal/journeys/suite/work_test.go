@@ -20,9 +20,12 @@ func (rt *runtime) instrument(rec journeys.Recorder, play script) script {
 		// The executable starts before the thread declares its model. A world with
 		// several native participants can identify the role only at the first prompt.
 		if t.Harness == "codex" {
-			if rt.nativeByModel != nil {
-				role = rt.nativeByModel[t.Model]
-			} else if rt.nativeStepRole != "" {
+			switch named := rt.nativeByModel[t.Model]; {
+			case named != "":
+				role = named
+			case rt.nativeByModel != nil && t.Model == "":
+				role = ""
+			case rt.nativeStepRole != "":
 				role = rt.nativeStepRole
 			}
 		}
