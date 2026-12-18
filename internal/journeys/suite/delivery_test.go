@@ -33,11 +33,20 @@ import (
 // A Director acting through its own tool channel has no owner authority.
 // Snapshot the offered pair over the public interface before any decision.
 func proposal() journeys.Scenario {
-	rt := &runtime{nativeStepRole: "orrery-reviewer-integration"}
-	d := &delivery{rt: rt}
+	return newDelivery().scenario()
+}
+
+func newDelivery() *delivery {
+	return &delivery{rt: &runtime{nativeStepRole: "orrery-reviewer-integration"}, files: project.Files()}
+}
+
+// Variants share the same entry, authorization and release checks. They can
+// change the project inputs or supply a different scripted participant.
+func (d *delivery) scenario() journeys.Scenario {
+	rt := d.rt
 	return journeys.Scenario{
 		Name:   "delivery-proposal",
-		Smoke: true,
+		Smoke:  true,
 		Groups: []string{"delivery", "proof", "recovery"},
 		Required: append(
 			inspectionRequired(),
@@ -53,7 +62,12 @@ func proposal() journeys.Scenario {
 				if err := deliveryRoles(); err != nil {
 					return nil, err
 				}
-				return fixture.StartProject(ctx, rec, project.Files())
+				if d.configure != nil {
+					if err := d.configure(); err != nil {
+						return nil, err
+					}
+				}
+				return fixture.StartProject(ctx, rec, d.files)
 			})
 		},
 		Actor: func(ctx context.Context, rec journeys.Recorder) error {
@@ -90,6 +104,9 @@ func proposal() journeys.Scenario {
 			rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "proposal", Data: data})
 			if beginErr := owner.Begin(ctx, rt.client, rt.URL, r, rec); beginErr != nil {
 				return beginErr
+			}
+			if d.finish != nil {
+				return d.finish(ctx, rec)
 			}
 			return rt.verifyDelivery(ctx, rec)
 		},
@@ -360,12 +377,23 @@ func (rt *runtime) awaitProofs(ctx context.Context, rec journeys.Recorder) error
 }
 
 type delivery struct {
+	files                              map[string]string
+	configure                          func() error
+	participant                        script
+	finish                             func(context.Context, journeys.Recorder) error
 	rt                                 *runtime
 	captured                           sync.Map
 	planned, inspected, closed, judged atomic.Bool
 }
 
 func (d *delivery) play(ctx context.Context, t *turn) (string, error) {
+	if d.participant != nil {
+		return d.participant(ctx, t)
+	}
+	return d.standard(ctx, t)
+}
+
+func (d *delivery) standard(ctx context.Context, t *turn) (string, error) {
 	if t.role == "director" {
 		return d.direct(ctx, t)
 	}
