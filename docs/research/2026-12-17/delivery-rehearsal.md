@@ -1,0 +1,46 @@
+# Phase 1 delivery measurements
+
+17 December 2026 · [Delivery plan](../../plans/delivery.md) · [Reproduction](../../proof-replay.md#delivery-rehearsal) · [Initial audit](deletion-audit.md)
+
+These private tests stop at different boundaries. Their counts cannot be added together to estimate one delivery. Database call counts refer to the operations under test. End-to-end query volume, provider billing, actual cache hits, time to first writer and time to acceptance still need observations from a complete delivery.
+
+## Work removed and work retained
+
+| Controlled input | Earlier path | Current path | What still has to happen |
+|---|---|---|---|
+| [45 Warden offers, then 39](../../../internal/enginehost/member_batch_test.go) | 84 individual demand lookups | Two grouped demand reads | Two Warden steps. Recheck current demand before applying decisions. |
+| [Inspect 16 proof bindings](../../../internal/store/proofstages_test.go) | 16 stage history queries | One query for latest progress | Validate the stage identity, obligation, receiver and progress. |
+| [Five publication positions](../../../cmd/orreryd/proof_work_test.go) with two unchanged source checks | Five grouped launches and 25 verifier starts | One grouped launch and five verifier starts | One selection, two applicability decisions, two reviews. Each publication effect still checks current authority. A changed measurement adds a launch. |
+| [Two Changes and two Requirements](../../../cmd/orreryd/prooffulfillment_test.go) | Four inventories, four launches | Two inventories per pass, two launches with reuse | Each claim still gets its own review. The same observation can support one claim and disprove another. |
+| [Stale partial Warden decision](fleet-responsiveness.md) | Five-second delay before considering an unrelated command | No retry timer for the vanished offer | The interrupted answer still requires recovery. The command starts once after capacity becomes available. |
+
+## Fulfillment prompts and elapsed time
+
+[Verifier fixture](../../../cmd/orreryd/proof_work_test.go) on Vermissian, production code at `c3f388704`. Run `TestFulfillmentVerifierWork` with verbose output in the development environment. The same candidate executes both strategies. The scripted verifier either asks for a new run or reads a matching observation ID from the prompt and chooses reuse. The test uses PostgreSQL and production prompt construction and reply processing. It substitutes discovery, command execution and model responses.
+
+| Strategy | Physical launches | Verifier starts | Prompt bytes | Common opening bytes | First collection | Settled collection |
+|---|---:|---:|---:|---:|---:|---:|
+| Separate runs | 4 | 12 | 136,282 | 1,090 | 2.042 s | 0.250 s |
+| Shared observation | 2 | 12 | 138,264 | 1,090 | 1.471 s | 0.256 s |
+
+Both runs started four selections, four applicability judgments and four reviews. A settled wake added zero calls and launches. Counts are assertions. Time and sizes are one sample during a concurrent gate, excluding fixture setup. Bytes measure the step prompt alone. A common opening across all twelve prompts does not establish provider cache eligibility. Additional citation text can increase prompt size even as command work falls.
+
+The [interruption and invalidation cases](../../../cmd/orreryd/prooffulfillment_test.go) cut off the second review after a successful application. Restart with unchanged inputs preserves both launches and all four selections. If the contributor’s original measurement has changed, both of its receivers need new evidence. If just the receiving claim’s measurement changes, only that claim needs another launch.
+
+## Two Changes publishing together
+
+[Private origin test](../../../internal/interpret/release_overlap_test.go), `17caf965f`. The release interpreter starts with two clean Changes on independent branches in one PostgreSQL store. Both are reviewed against the same main. The real push handler runs in a detached worktree per candidate with this private origin. In one run the following sequence occurred. Commit IDs vary between runs.
+
+```text
+main       842b97c3
+push one   90f57fc5  exit 0   main now contains the first Change
+push two   961cc41e  exit 1   main still at 90f57fc5
+merge      9bbfe66a           both previous tips are ancestors
+push merge 9bbfe66a  exit 0   both Changes released
+```
+
+The second push failed because its candidate lacked the first tip. One integrator explained why the original review still applied. The store links that review to the new candidate. Two reviewer starts, one integrator start, three push attempts and no further work on another pass. The [other review cases](../../../internal/interpret/release_rereview_test.go) require a delta or full review when the earlier judgment no longer holds. Model replies are scripted. This test covers the push phase only.
+
+## Running fleet baseline
+
+Before rollout both `orrery-node.service` processes on Gnomon and Vermissian were active. Reading `share/orrery/commit` relative to each live executable and checking the process ID again returned `904add7d0de3807e5de8dd66f000c919c29e7bf0` on each. This identifies the installed worker builds before deployment. Controller build, queued updates, post-update member builds, live overlap and responsiveness during the trial remain unverified.

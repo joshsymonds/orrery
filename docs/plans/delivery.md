@@ -34,6 +34,8 @@ Look first at duplicate model judgments, repeated evidence discovery, release an
 
 ### Compare before and after
 
+[Phase 1 measurements](../research/2026-12-17/delivery-rehearsal.md) record the controlled comparisons and the outstanding live observations.
+
 Use existing tools and fixtures for the comparisons relevant to each repair. Use a disposable target and a small CLI change with two observable Requirements. Capture the base transcript, expected behavior, failing assertion, candidate output and actual postconditions. Exercise the five configured publication transitions with harmless stand-ins. Submit independent work from a fleet member during proof collection. Retain the request, offer, grant, attempt and result identities that explain each wait and execution.
 
 For the same inputs before and after each repair, show elapsed time to the first writer and to acceptance, reviewer outcomes, model calls by role, physical commands, discovery calls, database reads and time waiting for admission. Include time to acknowledge an unrelated interactive request under load. Mark missing observations unknown. The audit's inventory counts alone cannot establish a speedup.

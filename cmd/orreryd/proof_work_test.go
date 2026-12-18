@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -19,13 +20,29 @@ import (
 // Stop at the verifier's step boundary. Count starts, not records returned
 // by a batched selection, subscriptions, model turns or billable requests.
 type proofStepScript struct {
-	mu      sync.Mutex
-	results map[string]string
-	starts  proofStepCounts
+	mu           sync.Mutex
+	results      map[string]string
+	starts       proofStepCounts
+	offerReuse   bool
+	promptBytes  int
+	commonPrefix string
 }
 
 type proofStepCounts struct {
 	selection, applicability, review, recovery int
+}
+
+func (p *proofStepScript) measure(prompt string) {
+	p.promptBytes += len(prompt)
+	if len(p.results) == 0 {
+		p.commonPrefix = prompt
+	} else {
+		n := 0
+		for n < len(p.commonPrefix) && n < len(prompt) && p.commonPrefix[n] == prompt[n] {
+			n++
+		}
+		p.commonPrefix = p.commonPrefix[:n]
+	}
 }
 
 func (p *proofStepScript) Start(_ context.Context, step enginehost.StepStart) (string, error) {
@@ -34,6 +51,7 @@ func (p *proofStepScript) Start(_ context.Context, step enginehost.StepStart) (s
 	if !step.ReadOnly || step.Role != "evidence-judge" || step.ID == "" || p.results[step.ID] != "" {
 		return "", fmt.Errorf("unexpected or duplicate step %q (%s)", step.ID, step.Role)
 	}
+	p.measure(step.Prompt)
 	var schema struct {
 		Properties map[string]json.RawMessage `json:"properties"`
 	}
@@ -51,6 +69,9 @@ func (p *proofStepScript) Start(_ context.Context, step enginehost.StepStart) (s
 	case fields["observation"] != nil:
 		p.starts.selection++
 		reply = `{"status":"done","action":"run","reason":"due","basis":"","observation":"","uncertainties":[],"separateSample":false}`
+		if p.offerReuse {
+			reply = selectCitedObservation(step.Prompt, reply)
+		}
 	case fields["assertion"] != nil:
 		p.starts.review++
 		reply = `{"status":"done","reason":"observed","execution":"SUCCEEDED","assertion":"SUCCEEDED",
@@ -305,4 +326,81 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 		req = productionRequest(t, p, row)
 	}
 	t.Logf("five steps used %d launches and verifier starts %+v", wantLaunches, want)
+}
+
+// Read the offered observation from the same prompt as the verifier.
+// Fixtures offer a single observation after the obligation and expectation.
+func selectCitedObservation(prompt, otherwise string) string {
+	_, citations, found := strings.Cut(prompt, "\nCitations [")
+	if !found {
+		return otherwise
+	}
+	var obligation, expectation, observation string
+	if n, err := fmt.Sscanf(citations, "%q %q %q", &obligation, &expectation, &observation); err != nil || n != 3 {
+		return otherwise
+	}
+	return fmt.Sprintf(
+		`{"status":"done","action":"reuse","reason":"same check","basis":"same measured inputs","observation":%q,"uncertainties":[],"separateSample":false}`,
+		observation,
+	)
+}
+
+// Exercise prompts, host-selected proof access, reply decoding and the
+// coordinator together. Record only sizes, never prompt bodies.
+func TestFulfillmentVerifierWork(t *testing.T) {
+	for _, reuse := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reuse=%t", reuse), func(t *testing.T) {
+			fixture := newDeliveryCase(t, false, true)
+			f := fixture.placement
+			f.failAssertion = false
+			f.sources = fixture.inputs("producer")
+			fixture.ship(fixture.owner.ID, 1, "consumer")
+			fixture.ship(fixture.peer, 1, "producer")
+			script := &proofStepScript{results: make(map[string]string), offerReuse: reuse}
+			model := proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+				req := j.Request
+				judge := enginehost.ProofModel{
+					Steps:  script,
+					Reader: fixture.st,
+					Access: enginehost.ProofRunAccess(fixture.st, req.Actor),
+					Start: enginehost.StepStart{
+						Role:   "evidence-judge",
+						Epic:   req.Scope.Change,
+						Caller: store.EpicCaller{Session: req.Actor},
+					},
+				}
+				return judge.Decide(ctx, j)
+			})
+			svc := &fixture.stages.host.proofRuns.Services
+			svc.Model = model
+			app, ok := svc.Application.(enginehost.ProofApplicability)
+			if !ok {
+				t.Fatalf("expected production applicability, got %T", svc.Application)
+			}
+			app.Model = model
+			svc.Application = app
+			want := 4
+			if reuse {
+				want = 2
+			}
+			for _, pass := range []string{"initial", "settled"} {
+				start := time.Now()
+				if err := fixture.collector.collect(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				t.Logf(
+					"%s elapsed %s, cumulative launches %d, verifier starts %+v, prompt bytes %d, shared prefix %d bytes",
+					pass,
+					time.Since(start),
+					f.launches,
+					script.starts,
+					script.promptBytes,
+					len(script.commonPrefix),
+				)
+				if script.starts != (proofStepCounts{selection: 4, applicability: 4, review: 4}) || f.launches != want {
+					t.Fatalf("want 4 independent decisions of each kind and %d launches", want)
+				}
+			}
+		})
+	}
 }
