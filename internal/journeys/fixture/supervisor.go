@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"syscall"
 
+	"github.com/joshsymonds/orrery/internal/childproc"
 	"github.com/joshsymonds/orrery/internal/journeys"
 )
 
@@ -46,8 +47,10 @@ type launch struct {
 // supervisor owns the world's processes from their start until close, independent of the context that bounded the
 // start. Each process's output goes to name.log in the supervisor's directory.
 type supervisor struct {
-	rec   journeys.Recorder
-	procs []*proc
+	dir      string
+	launches []launch
+	rec      journeys.Recorder
+	procs    []*proc
 }
 
 // proc is one supervised process. waitErr is set before exited closes, and outErr before output closes.
@@ -68,7 +71,7 @@ type proc struct {
 // startAll starts launches in order, each once the one before it is ready. A launch that cannot start, exits before it
 // is ready or is still waiting when ctx ends fails the start, and everything started so far is stopped.
 func startAll(ctx context.Context, rec journeys.Recorder, dir string, launches []launch) (*supervisor, error) {
-	sup := &supervisor{rec: rec}
+	sup := &supervisor{rec: rec, dir: dir, launches: launches}
 	for _, l := range launches {
 		p, err := sup.begin(ctx, dir, l)
 		if err != nil {
@@ -101,7 +104,7 @@ func (s *supervisor) begin(ctx context.Context, dir string, l launch) (*proc, er
 		return nil, err
 	}
 	s.emit(l.name, "start", "")
-	startErr := p.cmd.Start()
+	done, startErr := childproc.Start(p.cmd)
 	if p.pipe != nil {
 		// Only the child holds the write end now, so the output ends when the child and its descendants close it.
 		if closeErr := p.pipe.Close(); closeErr != nil {
@@ -112,7 +115,7 @@ func (s *supervisor) begin(ctx context.Context, dir string, l launch) (*proc, er
 		s.emit(l.name, "exit", "unstarted")
 		return nil, errors.Join(fmt.Errorf("fixture: start %s: %w", l.name, startErr), err, p.abandon())
 	}
-	go s.reap(p)
+	go s.reap(p, done)
 	if err == nil {
 		err = p.awaitReady(ctx)
 	}
@@ -131,8 +134,8 @@ func (s *supervisor) emit(name, step, outcome string) {
 }
 
 // reap waits for p's exit and records it.
-func (s *supervisor) reap(p *proc) {
-	err := p.cmd.Wait()
+func (s *supervisor) reap(p *proc, done <-chan error) {
+	err := <-done
 	if err != nil {
 		p.waitErr = fmt.Errorf("fixture: %s: %w", p.name, err)
 	}
@@ -162,7 +165,7 @@ func prepare(ctx context.Context, dir string, l launch) (*proc, error) {
 	// #nosec G204 -- the fixture runs only the world's own binaries, with arguments it builds itself.
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), l.path, l.args...)
 	cmd.Env, cmd.Dir, cmd.Stdout, cmd.Stderr = slices.Clone(l.env), l.dir, log, log
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	p := &proc{name: l.name, cmd: cmd, log: log, exited: make(chan struct{}), output: make(chan struct{})}
 	switch {
 	case l.ready.notify:
@@ -343,4 +346,47 @@ func done(ch <-chan struct{}) bool {
 	default:
 		return false
 	}
+}
+
+// Stop ends one named process and leaves the rest of the world live. The
+// scenario controls orchestration from one goroutine, as it does for Close.
+func (w *World) Stop(ctx context.Context, name string) error {
+	s := w.sup
+	for i, p := range s.procs {
+		if p.name != name {
+			continue
+		}
+		early, err := p.stop(ctx)
+		s.procs = slices.Delete(s.procs, i, i+1)
+		if early {
+			return errors.Join(fmt.Errorf("fixture: %s exited before stop", name), err)
+		}
+		return err
+	}
+	return fmt.Errorf("fixture: %s is not running", name)
+}
+
+// Restart reuses the same executable, inputs and directories after Stop.
+// Keep a distinct log for each generation.
+func (w *World) Restart(ctx context.Context, name string) error {
+	s := w.sup
+	if slices.ContainsFunc(s.procs, func(p *proc) bool { return p.name == name }) {
+		return fmt.Errorf("fixture: %s is already running", name)
+	}
+	for _, l := range s.launches {
+		if l.name != name {
+			continue
+		}
+		dir, err := os.MkdirTemp(s.dir, "restart-")
+		if err != nil {
+			return fmt.Errorf("fixture: new log directory: %w", err)
+		}
+		p, err := s.begin(ctx, dir, l)
+		if err != nil {
+			return err
+		}
+		s.procs = append(s.procs, p)
+		return nil
+	}
+	return fmt.Errorf("fixture: unknown process %s", name)
 }

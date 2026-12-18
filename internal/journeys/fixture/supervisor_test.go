@@ -231,3 +231,46 @@ func TestCloseReportsChildThatDiedEarly(t *testing.T) {
 		t.Fatal("close reported a clean run after the daemon died")
 	}
 }
+
+func TestRestartRequiresAStoppedProcessAndKeepsTheOthers(t *testing.T) {
+	t.Parallel()
+	rec := newRecorder()
+	sup, err := startAll(t.Context(), rec, t.TempDir(), []launch{
+		child(t, "daemon", "ready", readiness{notify: true}),
+		child(t, "node", "ready", readiness{notify: true}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &World{sup: sup}
+	defer func() {
+		if err := w.Close(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
+	if w.Restart(t.Context(), "daemon") == nil {
+		t.Fatal("duplicate process")
+	}
+	if err := w.Stop(t.Context(), "daemon"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(rec.Snapshot(), phase("daemon", "exit")) ||
+		slices.ContainsFunc(rec.Snapshot(), phase("node", "exit")) {
+		t.Fatal("wrong processes stopped")
+	}
+	if w.Stop(t.Context(), "daemon") == nil {
+		t.Fatal("missing process not detected")
+	}
+	if err := w.Restart(t.Context(), "daemon"); err != nil {
+		t.Fatal(err)
+	}
+	var ready int
+	for _, ev := range rec.Snapshot() {
+		if phase("daemon", "ready")(ev) {
+			ready++
+		}
+	}
+	if ready != 2 {
+		t.Errorf("ready generations: %d", ready)
+	}
+}
