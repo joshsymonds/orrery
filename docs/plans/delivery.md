@@ -24,7 +24,9 @@ The [delivery rehearsal](../proof-replay.md#delivery-rehearsal) runs today. It c
 
 ### Deletion audit
 
-The [Phase 1 deletion audit](../research/2026-12-17/deletion-audit.md) traces a small Change from Design to fulfillment. It proposes correcting interrupted release review and batching database reads in parallel. Then separate publication progress from reusable evidence in the engine and narrow Orrery’s own verification scopes where coverage is demonstrated. Test these changes before freezing the ordinary path in Journeys.
+The [Phase 1 deletion audit](../research/2026-12-17/deletion-audit.md) traces a small Change from Design to fulfillment. The first repairs address interrupted release reviews and database reads. Next, separate publication progress from reusable evidence in the engine and narrow Orrery’s own verification scopes where coverage is demonstrated. Test these changes before freezing the ordinary path in Journeys.
+
+[Proof inspection](../../internal/store/proofstages_test.go) now reads the latest obligation revisions for all bindings in one query. [Warden](../../internal/enginehost/commandjoin_test.go) reads subscriber demand once per offer snapshot with valid commands. [Release authority](../../internal/store/release_authority.go) reads the publishing node, its release history and the pinned inputs. Launch adds reviewer and check identity. Proof resolution and the live check still refresh authority across waits. These tests measure database calls. End-to-end latency under load remains unknown.
 
 Look first at duplicate model judgments, repeated evidence discovery, release and fulfillment checks, Warden wakes, database reads and recovery loops. Preserve independent review, meaningful evidence, accountability to the Contract, fleet safety and recovery from genuine failures. Use a focused regression test for each change.
 
@@ -38,7 +40,7 @@ For the same inputs before and after each repair, show elapsed time to the first
 
 | Work | Remove or repair | Demonstrate before widening use |
 |---|---|---|
-| Publication safety | The [release reviewer test](../../internal/interpret/release_reviewer_test.go) explicitly allows an interrupted or inconclusive reviewer to count as passed. Propose a distinct unresolved outcome with recovery. | Interrupt the reviewer before publication. No external effect starts on that outcome. A recorded applicable approval survives recovery. A refusal with findings returns to planning. |
+| Publication safety | An [unresolved review](../../internal/interpret/release_reviewer_test.go) stops publication for planner recovery. [Queued launches](../../internal/interpret/proofrelease_test.go) recheck approval after restart. | Interrupt the reviewer before publication. No external effect starts on that outcome. A recorded applicable approval survives recovery. A refusal with findings returns to planning. |
 | Repeated verification | Start with the release cursor and duplicated fulfillment inventory. Address overly broad project scopes separately from engine reuse. | Advance through all five steps with stable inputs. Cursor movement alone causes no fresh source verification. Two claims can share one observation and disagree. Changing one real input reopens affected work. |
 | Fleet responsiveness | Exercise [member admission](../fleet.md#member-admission-on-the-existing-queue) while proofs run. Follow a request through the [Warden](../../internal/enginehost/memberwarden.go) and [broker](../../internal/grants/member.go). Locate the delay before changing scheduling policy. | Hold a destination, invalidate an offer, disconnect and reconnect a member, and interrupt a ruling. Current eligible work progresses. Stale decisions cannot launch work. A lost connection never establishes that an attempt died. Show actual execution and resource use, or the specific reason the request waits. |
 

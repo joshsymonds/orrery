@@ -41,8 +41,10 @@ delivery-rehearsal:
     rehearse "TestDeliveryBeginRequiresReviewedPlanAndRejectsPartialRows TestDeliveryQuestionRoutesToOwnerThenDirector \
     TestWriterAndProofsSurviveRecoveredTurn TestProductionEarlyWriterGate TestCleanReviewPlansNothingConcludesWithoutTurn \
     TestFleetWardenStepStartsOnWakeOneAtATime TestProofWorkCounts TestIndependentMemberVerdicts TestProductionFulfillmentProof TestProductionRetainedFulfillment \
-    TestMemberWardenBurst TestProofRecoveryApplicability TestStepLoopReturnCheckEndsDoneWithoutHaikuJudge \
+    TestMemberWardenBurst TestMemberCommandDemandBatch TestInspectDeliveryBatch \
+    TestProofRecoveryApplicability TestStepLoopReturnCheckEndsDoneWithoutHaikuJudge \
     TestJudgeLoopMetEndsDoneWithVerdictStored TestJudgeLoopUnmetThenMetSendsOneContinueAndEndsDone \
+    TestReleaseReviewerUnresolved TestReleaseLaunchReviewRecovery TestProductionReleaseAuthority \
     TestReleaseReviewerStartsOnceBeforeStepOne TestReleaseReviewerRefusalReplans TestReleaseWorkCounts TestProofReleaseBarrier \
     TestProofSchemaUpgrade" ./internal/planner ./cmd/orreryd ./internal/enginehost ./internal/interpret ./internal/store
     rehearse "TestBuildSigkillDuringImplementerStartsItOnce TestReviewKillSigkillResumesReviewFromStore \

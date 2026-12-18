@@ -70,7 +70,6 @@ func newExecutionReplay(t *testing.T) *executionReplay {
 	t.Cleanup(func() { traceCheck(t, os.RemoveAll(root)) })
 	dir := os.Getenv(binDirEnv)
 	r := &executionReplay{root: root, binary: filepath.Join(dir, "proof-orreryd"), release: map[string]*os.File{}}
-	r.judgments = make(map[string]int)
 	r.actor, r.at, r.want = "writer", time.Unix(1730000000, 0), map[string]*proof.Record{}
 	r.driver, err = clock.NewDriver(root, r.at)
 	traceCheck(t, err)
@@ -282,6 +281,9 @@ func (r *executionReplay) startDaemon(t *testing.T) {
 			// consumer both cost a call even though neither files a verdict.
 			if key, ok := strings.CutPrefix(scan.Text(), "judgment "); ok {
 				r.mu.Lock()
+				if r.judgments == nil {
+					r.judgments = make(map[string]int)
+				}
 				r.judgments[key]++
 				r.mu.Unlock()
 				continue
