@@ -1,11 +1,6 @@
 package suite
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,23 +58,4 @@ func prepare(t *testing.T) runner {
 		Runner: exe, CLI: filepath.Join(bin, "orrery"), Daemon: filepath.Join(bin, "orreryd"),
 		Tools: os.Getenv("ORRERY_JOURNEY_TOOLS"), Closure: os.Getenv("ORRERY_JOURNEY_CLOSURE"),
 	}}
-}
-
-func (r runner) run(ctx context.Context, name string) (journeys.Result, error) {
-	var res journeys.Result
-	cfg := r.cfg
-	cfg.Args = []string{"world", name, r.revision}
-	cmd, err := sandbox.Command(ctx, cfg)
-	if err != nil {
-		return res, err
-	}
-	var data bytes.Buffer
-	cmd.Stdout = &data
-	if err := childproc.Run(cmd); err != nil {
-		return res, fmt.Errorf("world failed: %w", err)
-	}
-	if err := json.Unmarshal(data.Bytes(), &res); err != nil {
-		return res, errors.New("missing or invalid journey report")
-	}
-	return res, nil
 }

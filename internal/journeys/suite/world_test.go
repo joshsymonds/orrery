@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -35,16 +38,22 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	if len(os.Args) != 4 || os.Args[1] != "world" || os.Getenv("HOME") != "/work/home" {
+	if len(os.Args) != 5 || os.Args[1] != "world" || os.Getenv("HOME") != "/work/home" {
 		os.Exit(2)
 	}
-	if err := world(os.Args[2], os.Args[3]); err != nil {
+	if err := world(os.Args[2], os.Args[3], os.Args[4]); err != nil {
 		os.Exit(1)
 	}
 	os.Exit(0)
 }
 
-func world(name, revision string) error {
+func world(name, revision, mode string) error {
+	if _, err := os.Stdout.Write([]byte{1}); err != nil {
+		return err
+	}
+	if err := receive(); err != nil {
+		return err
+	}
 	cases, err := selectCases(name, true)
 	if err != nil || len(cases) != 1 {
 		return errors.New("invalid child scenario")
@@ -69,12 +78,34 @@ func world(name, revision string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 	defer cancel()
-	res := registry.Run(ctx, revision, cases[0], observe.New())
+	out := json.NewEncoder(os.Stdout)
+	sc := cases[0]
+	if mode == "guard" || mode == "kill" {
+		actor := sc.Actor
+		sc.Actor = func(ctx context.Context, r journeys.Recorder) error {
+			if err := actor(ctx, r); err != nil {
+				return err
+			}
+			if err := out.Encode(frame{Live: true}); err != nil {
+				return err
+			}
+			if err := receive(); err != nil {
+				return err
+			}
+			if mode == "guard" {
+				// Simulate a shell ignoring a provider failure. Guard.Check must still veto the report.
+				return exec.CommandContext(ctx, "/bin/sh", "-c", "/work/guard/claude || true").Run()
+			}
+			return errors.New("kill control was released")
+		}
+	}
+	rec := &streamLog{Recorder: observe.New(), out: out}
+	res := registry.Run(ctx, revision, observe.Measure(sc, rec), rec)
 	if guard.Check(0) != 0 {
 		res.Passed = false
 		res.Failure = "unexpected provider access"
 	}
-	return json.NewEncoder(os.Stdout).Encode(res)
+	return out.Encode(frame{Result: &res})
 }
 
 type runtime struct {
@@ -116,4 +147,33 @@ func (rt *runtime) close(ctx context.Context) error {
 		err = errors.Join(err, rt.actors.close())
 	}
 	return err
+}
+
+func receive() error {
+	var b [1]byte
+	if _, err := io.ReadFull(os.Stdin, b[:]); err != nil {
+		return err
+	}
+	if b[0] != 1 {
+		return errors.New("bad control input")
+	}
+	return nil
+}
+
+// Stream sanitized observations as they happen so an abrupt exit cannot
+// erase the last useful event. The final snapshot is in recorder order.
+type streamLog struct {
+	journeys.Recorder
+	out *json.Encoder
+	mu  sync.Mutex
+}
+
+func (s *streamLog) Emit(e journeys.Event) journeys.Event {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e = s.Recorder.Emit(e)
+	if err := s.out.Encode(frame{Event: &e}); err != nil {
+		panic("lost journey supervisor")
+	}
+	return e
 }
