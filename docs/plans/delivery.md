@@ -81,6 +81,26 @@ The [shared interfaces](../../internal/journeys/spec.go) separate setup, actors,
 
 The Linux fixture mounts only the [prepared tools and their Nix closure](../../devenv-base.nix) plus the three executables. A direct probe exposed a missing PostgreSQL installation directory. The tool environment now preserves PostgreSQL’s relative data and module paths. A second isolated probe initialized a private cluster. The login shell also started a re-executed peer and a private tmux server. These probes only establish the launch prerequisites.
 
+#### First private runs
+
+At `9c3fd46c9`, ordinary race-enabled Go tests ran the private Claude edit and the happy conversation concurrently (1.81 and 1.82 seconds inside their cases). The CI selector read the actual JSON output, verified both passed at the same revision, and ran the other six registered cases once, plus isolation controls. The latter package took 4.56 seconds including shared builds. These are elapsed observations on Vermissian, separate from CPU budget measurements. Hosted CI remains unverified.
+
+* The [conversation cases](../../internal/journeys/suite/conversation_test.go) all require one Director process for two prompts, one title, one headline and two closure calls. Replaying the message after disconnect adds no turn. A deliberately incorrect reply must reach the device and fail only the reply check. Each item received used to end the whole stream in the timeline, causing all three otherwise successful conversations to fail. Record receipt and closure separately.
+* The [restart case](../../internal/journeys/suite/recovery_test.go) crossed a real holder spool boundary. A message sent between controller restart and node return was queued, delivered to the surviving process, then replayed without a second effect. All nine assertions passed. Concurrent Git inspection is separate.
+* Two node processes joined via private relays. Each answered a folder check in its own root. This establishes connectivity only. Warden contention, work placement and partition recovery remain open.
+* A registered owner began version 1 and Plan 1 after the unregistered and stale controls returned unauthenticated and aborted with no record change. The Plan already carries the prospective authority pair before Begin. A nonempty execution phase or mismatched pair would be wrong. The Director receives the decision asynchronously, so the case must wait for it before teardown.
+
+#### Delivery discoveries
+
+The private rehearsal reached the actual red `TestGreeting` capture and an independent judge reading its log. Neither a capture nor an accepted Plan establishes release. The first full delivery remains open.
+
+1. An absent machine pool made each capture fail before execution. A scripted gatherer requesting it unconditionally caused 111 gatherer launches in 18.4 seconds before external termination. The report counted 11,570,059 prompt-body bytes across all roles. No paid turns ran in the test. Each submitted capture counted as activity despite identical refusal. Declare the private gate pool, refuse duplicate requests for the same brief in the successful script and preserve a failure control. Changing production recovery policy is outside this result.
+2. Work submitted before the first controller node health reading woke the Warden. Advance the node's interval clock to its first heartbeat, then follow elapsed time. Verify the grant in the delivery itself.
+3. The task baseline requires its own binding. A project with only check stages reached a real red capture but could not establish a task baseline. Resubmitting the same plan created more tasks. The fixture now tests all lifecycle bindings and requires an explicit response for recovery. The next probe rejected an unsupported claims exchange in the tiny reporter. Keep that rejection until the reporter can actually prove the claim.
+4. A shell can expand the invoked script name to an absolute path. The publication test observed the new branch but failed to count the push. Normalize only a prefix matching the actual working directory, keeping the argv and physical invocation checks.
+
+Fable's early runtime review identified missing decoy and control evidence, dirty revision reporting and unbounded cleanup. A whole-phase review is still required before merge.
+
 ### Work order
 
 * **Runtime first (R1).** Start real local controller, node, HTTP server and holder processes in disposable isolation with a private Git origin and a fresh store, now PostgreSQL. Use scripted Claude stream-json and Codex app-server executables at the model boundary. Separate setup, actors and independent verdicts. The original conversation recommended Nix closures and Bubblewrap for fast local runs. The agreement leaves the mechanism open and excludes a VM cluster and live providers.
