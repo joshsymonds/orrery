@@ -66,6 +66,7 @@ func TestFleetIsProtobufNoEncodedFields(t *testing.T) {
 		"orrery.fleet.v1.CommandAnswer.stderr",
 		"orrery.fleet.v1.FileSpec.data",
 		"orrery.fleet.v1.FileAnswer.data",
+		"orrery.fleet.v1.FileAnswer.additional_data", // Whole files after the first in a rooted batch.
 		"orrery.fleet.v1.Output.data",
 		"orrery.fleet.v1.Write.data",
 	}
