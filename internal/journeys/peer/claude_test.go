@@ -2,6 +2,7 @@ package peer
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/engine/transport"
 	"github.com/joshsymonds/orrery/internal/engine/wire"
+	"github.com/joshsymonds/orrery/internal/roles"
 )
 
 // The production Claude session runs a conversation against the peer: each prompt reaches the backend once with the
@@ -72,6 +74,128 @@ func TestClaudePeerServesProductionSession(t *testing.T) {
 			}
 			if got := rec.requests(); !reflect.DeepEqual(got, want) {
 				t.Fatalf("backend requests:\n got %+v\nwant %+v", got, want)
+			}
+			awaitCleanExit(t, c)
+		})
+	}
+}
+
+// A step launched as production launches one runs its --agent from the --agents definitions: claude's init names the
+// agent, lists the definition's tools with StructuredOutput only where the definition allows it, and runs the
+// definition's model. The backend sees the policy the executable actually received. The scripted tool exchanges stream
+// in order before the answer, and the structured return reaches the turn end as the result's structured_output.
+func TestClaudePeerRunsAStepAsItsAgent(t *testing.T) {
+	t.Parallel()
+	const (
+		schema = `{"type":"object","properties":{"status":{"type":"string"}},"required":["status"]}`
+		mcp    = `{"mcpServers":{"orrery":{"type":"stdio","command":"/bin/orrery","args":["mcp","--step"]}}}`
+		custom = `{"fixture-custom":{"description":"fixture","prompt":"fixture custom prompt",` +
+			`"model":"fixture-custom-model","tools":["Read"]}}`
+	)
+	agent, agents, err := session.StepAgents(roles.Role{
+		Name: "fixture-reviewer", Harness: roles.HarnessClaude, Model: "fixture-step-model", Effort: "high",
+		Prompt: "fixture role prompt", Allow: []string{"Read", "Grep"}, Deny: []string{"Bash"},
+	}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered := Policy{
+		Agent: agent, Effort: "high", PermissionMode: "bypassPermissions",
+		Tools: []string{"Read", "Grep", "StructuredOutput"}, Disallowed: []string{"Bash"},
+		MCP: []string{"orrery"}, Schema: json.RawMessage(schema),
+	}
+	resumed := rendered
+	resumed.Resumed = true
+	cases := map[string]struct {
+		agents, resume, model string
+		policy                Policy
+		returns               bool
+	}{
+		"rendered role": {
+			agents: agents, model: "fixture-step-model", policy: rendered, returns: true,
+		},
+		"resumed": {
+			agents: agents, resume: "fixture-saved-step", model: "fixture-step-model", policy: resumed, returns: true,
+		},
+		"custom definition without the return tool": {
+			agents: custom, model: "fixture-custom-model", policy: Policy{
+				Agent: "fixture-custom", PermissionMode: "bypassPermissions", Tools: []string{"Read"},
+				MCP: []string{"orrery"}, Schema: json.RawMessage(schema),
+			},
+		},
+	}
+	calls := []ToolCall{
+		{Name: "Read", Input: json.RawMessage(`{"file_path":"README.md"}`), Output: "fixture readme"},
+		{Name: "Grep", Input: json.RawMessage(`{"pattern":"fixture"}`), Output: "fixture grep failure", Failed: true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cfg := claudeConfig(t)
+			cfg.Model, cfg.PermissionMode, cfg.Resume = "", "bypassPermissions", tc.resume
+			cfg.Agent, cfg.Agents, cfg.Effort = tc.policy.Agent, tc.agents, tc.policy.Effort
+			cfg.MCPConfig, cfg.Schema = mcp, schema
+			reply := Reply{Text: fixtureAnswer, Calls: calls}
+			if tc.returns {
+				reply.Structured = json.RawMessage(`{"status":"done"}`)
+			}
+			rec := &recorder{reply: reply}
+			c := openClaude(t, cfg, rec.turn)
+			if err := c.prompt("s1", fixturePrompt); err != nil {
+				t.Fatal(err)
+			}
+			events := turnEvents(t, c.lines)
+
+			started := only[session.Started](t, events)
+			listed := func(tool string) bool { return slices.Contains(started.Tools, tool) }
+			unlisted := func(tool string) bool { return !listed(tool) }
+			if !slices.Contains(started.Agents, tc.policy.Agent) || started.Model != tc.model ||
+				tc.resume != "" && started.SessionID != tc.resume || listed("StructuredOutput") != tc.returns ||
+				slices.ContainsFunc(tc.policy.Tools, unlisted) || slices.ContainsFunc(tc.policy.Disallowed, listed) {
+				t.Fatalf("init: %+v", started)
+			}
+			if got := only[session.TurnEnded](t, events).StructuredOutput; string(got) != string(reply.Structured) {
+				t.Fatalf("structured output %s, want %s", got, reply.Structured)
+			}
+
+			var trail, callIDs, resultIDs []string
+			for _, event := range events {
+				switch ev := event.(type) {
+				case session.Block:
+					switch {
+					case ev.Kind == session.BlockToolCall:
+						trail = append(trail, "call "+ev.Name+" "+string(ev.Input))
+						callIDs = append(callIDs, ev.ToolUseID)
+					case ev.Kind == session.BlockToolResult:
+						var output string
+						if err := json.Unmarshal(ev.Content, &output); err != nil {
+							t.Fatalf("tool result content %s: %v", ev.Content, err)
+						}
+						trail = append(trail, fmt.Sprintf("result %s failed=%t", output, ev.IsError))
+						resultIDs = append(resultIDs, ev.ToolUseID)
+					case ev.Kind == session.BlockText && ev.Role == "assistant":
+						trail = append(trail, "answer "+ev.Text)
+					}
+				case session.TurnEnded:
+					trail = append(trail, "end")
+				}
+			}
+			want := []string{
+				`call Read {"file_path":"README.md"}`, "result fixture readme failed=false",
+				`call Grep {"pattern":"fixture"}`, "result fixture grep failure failed=true",
+				"answer " + fixtureAnswer, "end",
+			}
+			if !slices.Equal(trail, want) || !slices.Equal(callIDs, resultIDs) || slices.Contains(callIDs, "") ||
+				len(callIDs) != 2 || callIDs[0] == callIDs[1] {
+				t.Fatalf("turn trail %q with call ids %q and result ids %q, want %q", trail, callIDs, resultIDs, want)
+			}
+
+			wantRequests := []Request{{
+				Harness: "claude", Model: tc.model, Prompt: fixturePrompt, Session: started.SessionID,
+				Args: claudeArgs(t, cfg), Policy: &tc.policy,
+			}}
+			if got := rec.requests(); !reflect.DeepEqual(got, wantRequests) {
+				t.Fatalf("backend requests:\n got %+v\nwant %+v", got, wantRequests)
 			}
 			awaitCleanExit(t, c)
 		})
