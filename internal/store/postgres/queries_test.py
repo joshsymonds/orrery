@@ -97,6 +97,37 @@ class QueriesTest(Cluster):
             row = pg.execute("SELECT requirement,target FROM delivery_proofs WHERE run='run'").fetchone()
             self.assertEqual(row, ("R", "test"))
 
+    def test_recovery_skips_history_without_queued_writes(self):
+        pg = self.connect()
+        with pg.transaction(force_rollback=True):
+            pg.execute("SELECT orrery_internal.begin_write()")
+            pg.execute("""
+                INSERT INTO events(session_id,kind,at,payload,write_id)
+                SELECT 'long','engine_prompt',i,'{"sender":"owner"}',i::text
+                FROM generate_series(1,100) AS i;
+                INSERT INTO prompt_states(session_id,write_id,state)
+                SELECT 'long',i::text,state FROM generate_series(1,100) AS i
+                CROSS JOIN (VALUES ('queued'),('started')) AS states(state)
+                ORDER BY i, state;
+                INSERT INTO prompt_states(session_id,write_id,state) VALUES ('other','1','queued');
+                ANALYZE events;
+                ANALYZE prompt_states
+            """)
+            query = self.queries["ListOwedPrompts"]
+            self.assertEqual(pg.execute(query, ("long",)).fetchall(), [])
+            pg.execute("PREPARE recovery(text) AS " + query)
+            for mode in ("force_generic_plan", "force_custom_plan"):
+                with self.subTest(mode=mode):
+                    pg.execute("SET LOCAL plan_cache_mode=" + mode)
+                    plan = pg.execute("EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) "
+                                      "EXECUTE recovery('long')").fetchone()[0][0]["Plan"]
+                    nodes = [plan]
+                    while nodes:
+                        node = nodes.pop()
+                        if node.get("Relation Name") == "events":
+                            self.assertEqual(node["Actual Loops"], 0, node)
+                        nodes.extend(node.get("Plans", []))
+
     def test_receipt_prompt_and_recovery(self):
         proof, client = self.connect(), self.connect()
 

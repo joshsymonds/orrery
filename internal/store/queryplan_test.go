@@ -35,7 +35,7 @@ func TestReaderQueryPlans(t *testing.T) {
 	readerQueries := map[string][]string{
 		"Events":             {"EventPageAfter", "OldestEventSeq", "NewestEventSeq", "ListUnfinishedEngineText"},
 		"Snapshot":           {"ListSessions", "NewestEventSeq"},
-		"EngineHistory":      {"GetEngineSession", "GetEngineFirstPrompt", "SessionEventsAfter", "ListEngineText"},
+		"EngineHistory":      {"GetEngineSession", "SessionEventsAfter", "ListEngineText"},
 		"EngineEventsBefore": {"GetEngineSession", "SessionEventsBefore"},
 		"EngineTurnEnds":     {"GetEngineSession", "SessionTurnEnds"},
 		"HeadlessSessions":   {"ListHeadlessSessions"},

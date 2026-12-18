@@ -2992,22 +2992,6 @@ func (q *Queries) GetDueResume(ctx context.Context, id string) (DueResume, error
 	return i, err
 }
 
-const getEngineFirstPrompt = `-- name: GetEngineFirstPrompt :one
-SELECT CAST(COALESCE((
-    SELECT (orrery_internal.project_json(events.payload) #>> '{text}') FROM events
-    WHERE events.session_id = sessions.id AND events.kind = 'engine_prompt'
-    ORDER BY events.seq LIMIT 1
-), '') AS TEXT) AS first_prompt
-FROM sessions WHERE sessions.id = $1
-`
-
-func (q *Queries) GetEngineFirstPrompt(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRowContext(ctx, getEngineFirstPrompt, id)
-	var first_prompt string
-	err := row.Scan(&first_prompt)
-	return first_prompt, err
-}
-
 const getEngineRateLimit = `-- name: GetEngineRateLimit :one
 SELECT session_id, status, kind, resets_at, at FROM engine_rate_limits WHERE session_id = $1
 `
@@ -16625,19 +16609,23 @@ func (q *Queries) ListOwedPendingWork(ctx context.Context) ([]ListOwedPendingWor
 }
 
 const listOwedPrompts = `-- name: ListOwedPrompts :many
+WITH queued AS MATERIALIZED (
+    SELECT latest.write_id FROM (
+        SELECT DISTINCT ON (states.write_id) states.write_id, states.state
+        FROM prompt_states AS states
+        WHERE states.session_id = $1
+        ORDER BY states.write_id, states.seq DESC
+    ) AS latest
+    WHERE latest.state = 'queued'
+)
 SELECT prompts.write_id, CAST(COALESCE((orrery_internal.project_json(prompts.payload) #>> '{promptId}'), '') AS TEXT) AS prompt_id,
        CAST((orrery_internal.project_json(prompts.payload) #>> '{text}') AS TEXT) AS text
 FROM events AS prompts
 WHERE prompts.session_id = $1 AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
   AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'owner'
   AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id = $1 AND sessions.kind = 'step')
-  AND EXISTS (
-      SELECT 1 FROM prompt_states AS states
-      WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
-        AND states.state = 'queued'
-        AND states.seq = (SELECT MAX(newest.seq) FROM prompt_states AS newest
-                          WHERE newest.session_id = states.session_id AND newest.write_id = states.write_id)
-  )
+  AND EXISTS (SELECT 1 FROM queued)
+  AND prompts.write_id IN (SELECT queued.write_id FROM queued)
   AND NOT EXISTS (
       SELECT 1 FROM events AS turns
       WHERE turns.session_id = $1 AND turns.kind = 'engine_turn_ended' AND turns.seq > prompts.seq
@@ -16653,6 +16641,9 @@ type ListOwedPromptsRow struct {
 	Text     string
 }
 
+// Check for queued writes once before reading the event log. Keep the
+// uncorrelated EXISTS so even a generic plan skips both event scans when
+// all prompts have already started or settled.
 func (q *Queries) ListOwedPrompts(ctx context.Context, id string) ([]ListOwedPromptsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listOwedPrompts, id)
 	if err != nil {

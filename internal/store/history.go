@@ -180,10 +180,6 @@ func readEngineHistory(
 	if err != nil {
 		return EngineHistory{}, err
 	}
-	firstPrompt, err := queries.GetEngineFirstPrompt(ctx, id)
-	if err != nil {
-		return EngineHistory{}, fmt.Errorf("read first prompt of engine session %s: %w", id, err)
-	}
 	rows, err := queries.SessionEventsAfter(ctx, sqlcgen.SessionEventsAfterParams{
 		SessionID: id, Seq: after, Limit: int64(limit),
 	})
@@ -203,8 +199,8 @@ func readEngineHistory(
 	}
 	return EngineHistory{
 		Harness: session.Harness, Model: session.Model, Effort: session.Effort,
-		Kind: session.Kind, Dir: session.Dir, Host: session.Host, Title: session.Title, FirstPrompt: firstPrompt,
-		State: session.State, Changed: session.Changed,
+		Kind: session.Kind, Dir: session.Dir, Host: session.Host, Title: session.Title,
+		FirstPrompt: session.FirstPromptText, State: session.State, Changed: session.Changed,
 		Seen: session.Seen, Question: session.Question, Reason: session.Reason,
 		ClaudeSession: session.ClaudeSession, Events: engineEvents(rows), Unfinished: unfinished,
 	}, nil

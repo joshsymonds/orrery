@@ -190,7 +190,12 @@ func TestHeadlessColumnsListingKeepsColumnsAfterEventPrune(t *testing.T) {
 		t.Fatalf("session %s has %d events at t1 after the prune, want 1", id, n)
 	}
 
-	got, err := NewReader(path).HeadlessSessions(context.Background(), pruneCutoff.Unix())
+	reader := NewReader(path)
+	history, err := reader.EngineHistory(t.Context(), id, 0, 1)
+	if err != nil {
+		t.Fatalf("EngineHistory: %v", err)
+	}
+	got, err := reader.HeadlessSessions(context.Background(), pruneCutoff.Unix())
 	if err != nil {
 		t.Fatalf("HeadlessSessions: %v", err)
 	}
@@ -198,6 +203,9 @@ func TestHeadlessColumnsListingKeepsColumnsAfterEventPrune(t *testing.T) {
 		t.Fatalf("HeadlessSessions after the prune lists %+v, want only %s", got, id)
 	}
 	row := got[0]
+	if history.FirstPrompt != row.FirstPrompt {
+		t.Errorf("history first prompt after prune = %q, listing has %q", history.FirstPrompt, row.FirstPrompt)
+	}
 	if row.Reply != "reply" || row.NewestReply != t0.Unix() ||
 		row.FirstPrompt != "first prompt" || row.RequestID != "r1" {
 		t.Fatalf("HeadlessSessions after the prune: reply %q at %d, first prompt %q, request %q; want %q at %d, %q, %q",
