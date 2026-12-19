@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 )
@@ -54,11 +53,11 @@ func TestShippingInstructions(t *testing.T) {
 	if updates != 2 {
 		t.Errorf("wakes = %d, want two distinct instructions", updates)
 	}
-	got, err := s.ShippingInstructions(ctx, claimEpic)
-	if err != nil || !strings.Contains(got, "combine with next") || !strings.Contains(got, until.Format(time.RFC3339)) {
+	got, err := s.ShippingInstruction(ctx, claimEpic, now)
+	if err != nil || got.Text != "combine with next" || got.Until != until.Format(time.RFC3339) {
 		t.Errorf("active = %q, %v", got, err)
 	}
-	if got, err = s.ShippingInstructions(ctx, "other"); err != nil || got != "" {
+	if got, err = s.ShippingInstruction(ctx, "other", now); err != nil || got.Text != "" {
 		t.Errorf("leaked to other change %q, %v", got, err)
 	}
 	if active, err := s.ShippingInstruction(ctx, claimEpic, until); err != nil || active.Text != "" {
@@ -67,7 +66,7 @@ func TestShippingInstructions(t *testing.T) {
 	if err := set("", time.Time{}, steer); err != nil {
 		t.Fatal(err)
 	}
-	if got, err = s.ShippingInstructions(ctx, claimEpic); err != nil || got != "" {
+	if got, err = s.ShippingInstruction(ctx, claimEpic, now); err != nil || got.Text != "" {
 		t.Errorf("cleared = %q, %v", got, err)
 	}
 	if updates != 3 {

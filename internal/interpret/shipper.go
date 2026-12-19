@@ -49,18 +49,28 @@ func (r *Runner) shippingDeadline(id string, d store.Shipping) {
 	})
 }
 
-func (r *Runner) shippingInstructions(ctx context.Context, queue []store.ShippingEntry) (string, error) {
+func shippingInstructions(queue []store.ShippingEntry) (string, time.Time, error) {
 	var b strings.Builder
+	var expiry time.Time
 	for _, entry := range queue {
-		instruction, err := r.store.ShippingInstructions(ctx, entry.ID)
-		if err != nil {
-			return "", fmt.Errorf("shipping instructions for %s: %w", entry.ID, err)
+		d := entry.Direction
+		if d.Text == "" {
+			continue
 		}
-		if instruction != "" {
-			fmt.Fprintf(&b, "%s: %s\n", entry.ID, instruction)
+		fmt.Fprintf(&b, "%s: %q", entry.ID, d.Text)
+		if d.Until != "" {
+			at, err := time.Parse(time.RFC3339, d.Until)
+			if err != nil {
+				return "", time.Time{}, fmt.Errorf("read %s instruction expiry: %w", entry.ID, err)
+			}
+			if expiry.IsZero() || at.Before(expiry) {
+				expiry = at
+			}
+			fmt.Fprintf(&b, " (until %s)", d.Until)
 		}
+		b.WriteByte('\n')
 	}
-	return b.String(), nil
+	return b.String(), expiry, nil
 }
 
 // Only one Change hosts the decision. Ordering elects a caller, never a
@@ -89,7 +99,7 @@ func (r *Runner) selectShipment(ctx context.Context, epic store.ChangeRow, act A
 }
 
 func (r *Runner) decideShipment(ctx context.Context, epic store.ChangeRow, act Action, at time.Time, queue, ready []store.ShippingEntry) error {
-	instructions, err := r.shippingInstructions(ctx, queue)
+	instructions, expiry, err := shippingInstructions(queue)
 	if err != nil {
 		return err
 	}
@@ -129,6 +139,9 @@ func (r *Runner) decideShipment(ctx context.Context, epic store.ChangeRow, act A
 		if len(d.Members) == 0 {
 			d.State = store.ShippingWaiting
 			d.Reconsider = time.Unix(decision.Reconsider, 0)
+			if !expiry.IsZero() && expiry.Before(d.Reconsider) {
+				d.Reconsider = expiry
+			}
 		}
 	}
 	if err = r.store.DecideShipping(ctx, epic.ID, queue, d, at); errors.Is(err, proof.ErrStale) {

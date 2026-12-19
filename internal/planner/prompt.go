@@ -424,6 +424,9 @@ func DecisionsSummary(epic store.ChangeRow, turn int64, task string) []string {
 	lines := make([]string, 0, len(epic.Decisions)+1)
 	cut := 0
 	for _, decision := range epic.Decisions {
+		if decision.ShippingInstruction() {
+			continue
+		}
 		if !wholeDecision(decision, task) {
 			short := firstSentence(decision.Text)
 			if short != decision.Text {

@@ -34,9 +34,13 @@ func activeShipping(ctx context.Context, q *sqlcgen.Queries, id string, at time.
 	if err != nil {
 		return ShippingDirection{}, fmt.Errorf("read shipping decision: %w", err)
 	}
+	return decodeDirection(d.Text, d.ClientID, at)
+}
+
+func decodeDirection(text, id string, at time.Time) (ShippingDirection, error) {
 	var active ShippingDirection
-	if err = json.Unmarshal([]byte(d.Text), &active); err != nil {
-		return ShippingDirection{}, fmt.Errorf("decode shipping decision %s: %w", d.ClientID, err)
+	if err := json.Unmarshal([]byte(text), &active); err != nil {
+		return ShippingDirection{}, fmt.Errorf("decode shipping decision %s: %w", id, err)
 	}
 	if active.Until != "" {
 		expiry, err := time.Parse(time.RFC3339, active.Until)
@@ -58,18 +62,6 @@ func (s *Store) ShippingInstruction(ctx context.Context, id string, at time.Time
 		return ShippingDirection{}, err
 	}
 	return activeShipping(ctx, q, id, at)
-}
-
-// ShippingInstructions gives the Shipper the active direction and its lifetime.
-func (s *Store) ShippingInstructions(ctx context.Context, id string) (string, error) {
-	d, err := s.ShippingInstruction(ctx, id, time.Now())
-	if err != nil || d.Text == "" {
-		return "", err
-	}
-	if d.Until == "" {
-		return d.Text, nil
-	}
-	return d.Text + " (until " + d.Until + ")", nil
 }
 
 // SetShippingInstruction appends to the Change decision history. An empty
@@ -113,3 +105,7 @@ func (s *Store) SetShippingInstruction(ctx context.Context, id, text string, unt
 		return err
 	})
 }
+
+// ShippingInstruction reports whether a decision is part of a Change's
+// shipping history. Only the Shipper receives the current direction.
+func (d EpicDecision) ShippingInstruction() bool { return strings.HasPrefix(d.ID, shippingPrefix) }

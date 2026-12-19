@@ -66,6 +66,7 @@ type ShippingEntry struct {
 	Blocked                                                               bool
 	Steps                                                                 []EpicReleaseStep
 	Last                                                                  Shipping
+	Direction                                                             ShippingDirection
 }
 
 func (e ShippingEntry) Ready() bool {
@@ -102,7 +103,11 @@ SELECT e.id,e.repository,e.host,e.title,e.phase,e.stored_base,e.phase_at,
  coalesce(h.predecessors,''),coalesce(c.contract,''),coalesce(c.revision,0),coalesce(c.version,0),
  coalesce((SELECT max(seq) FROM epic_decisions WHERE epic=e.id),0),
  coalesce((SELECT evidence FROM epic_release_runs WHERE epic=e.id AND part='shipping'
- ORDER BY attempt DESC,position DESC LIMIT 1),'')
+ ORDER BY attempt DESC,position DESC LIMIT 1),''),
+ coalesce((SELECT d.text FROM epic_decisions d WHERE d.epic=e.id AND d.client_id LIKE 'shipping:%'
+ ORDER BY d.seq DESC LIMIT 1),''),
+ (SELECT json_agg(json_build_object('step',step,'target',target,'undo',undo,'kind',kind,
+ 'source',source,'params',params::json) ORDER BY position) FROM epic_release_steps WHERE epic=e.id)
 FROM epics e
 LEFT JOIN epic_node_runs n ON n.epic=e.id AND n.kind='release' AND n.state='running'
 LEFT JOIN delivery_holds h ON h.epic=e.id
@@ -121,9 +126,18 @@ func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX) ([]ShippingEntry, erro
 	var all []ShippingEntry
 	for rows.Next() {
 		var e ShippingEntry
-		var raw string
-		if err = rows.Scan(&e.ID, &e.Repository, &e.Host, &e.Title, &e.Phase, &e.Tip, &e.Since, &e.Path, &e.Attempt, &e.Mark, &e.Blocked, &e.Dependencies, &e.Contract, &e.Plan, &e.Version, &e.Decisions, &raw); err != nil {
+		var raw, instruction, steps string
+		if err = rows.Scan(&e.ID, &e.Repository, &e.Host, &e.Title, &e.Phase, &e.Tip, &e.Since, &e.Path, &e.Attempt, &e.Mark, &e.Blocked, &e.Dependencies, &e.Contract, &e.Plan, &e.Version, &e.Decisions, &raw, &instruction, &steps); err != nil {
 			return nil, fmt.Errorf("scan publication queue: %w", err)
+		}
+		if err = json.Unmarshal([]byte(steps), &e.Steps); err != nil {
+			return nil, fmt.Errorf("read release steps for %s: %w", e.ID, err)
+		}
+		if instruction != "" {
+			e.Direction, err = decodeDirection(instruction, e.ID, time.Now())
+			if err != nil {
+				return nil, err
+			}
 		}
 		e.Last, err = decodeShipping(raw)
 		if err != nil {
@@ -142,17 +156,7 @@ func shippingQueue(ctx context.Context, db sqlcgen.DBTX, id string) ([]ShippingE
 	if err != nil {
 		return nil, err
 	}
-	q := sqlcgen.New(db)
-	index := -1
-	for i := range all {
-		if all[i].ID == id {
-			index = i
-		}
-		all[i].Steps, err = releaseStepsOf(ctx, q, all[i].ID)
-		if err != nil {
-			return nil, err
-		}
-	}
+	index := slices.IndexFunc(all, func(e ShippingEntry) bool { return e.ID == id })
 	if index < 0 {
 		return nil, proof.ErrStale
 	}

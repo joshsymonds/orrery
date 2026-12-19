@@ -81,7 +81,6 @@ type Store interface {
 	ReleasePolicy(context.Context, string) ([]byte, error)
 	ReleaseAuthority(context.Context, string, string, bool) (store.ReleaseAuthority, error)
 	ShippingQueue(context.Context, string) ([]store.ShippingEntry, error)
-	ShippingInstructions(context.Context, string) (string, error)
 	DecideShipping(context.Context, string, []store.ShippingEntry, store.Shipping, time.Time) error
 	Shipping(context.Context, string) (store.Shipping, error)
 	StartRelease(ctx context.Context, epic string, at time.Time) error
