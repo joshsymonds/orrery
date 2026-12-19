@@ -1163,8 +1163,24 @@ func reprepareProductionRelease(
 	if advanced.Candidate != step.Head {
 		t.Fatalf("ignored step head %s", step.Head)
 	}
-	if _, err := p.ResolveRelease(ctx, advanced); !errors.Is(err, proof.ErrStale) {
-		t.Fatalf("release step inherited the merge evidence of a different commit: %v", err)
+	// The merge receipt still belongs to the original merge. Neither
+	// substituting that head at the new cursor nor carrying its verdicts
+	// onto the writing step's head is valid.
+	substitute := advanced
+	substitute.Candidate = later.Candidate
+	if _, err := p.ResolveRelease(ctx, substitute); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("accepted the earlier merge head at the writing step's cursor: %v", err)
+	}
+	written, writtenKey := prepareProductionRelease(t, p, advanced, binding)
+	if written.Spec.Candidate != step.Head || writtenKey == laterKey {
+		t.Fatalf("writing step did not get a new activation at %s", step.Head)
+	}
+	if rows, err := p.InspectDelivery(ctx, written.Authority, writtenKey.Activation); err != nil || len(rows) != 0 {
+		t.Fatalf("writing step inherited merge progress %v: %v", rows, err)
+	}
+	written.Authority.Access.Stage = writtenKey
+	if sources, err := p.st.ReleaseSources(ctx, written.Authority, writtenKey); err != nil || len(sources) != 0 {
+		t.Fatalf("writing step inherited earlier release evidence %v: %v", sources, err)
 	}
 	for _, old := range []proof.StageKey{key, replacement, laterKey} {
 		if _, err := p.InspectDelivery(ctx, plan.Authority, old.Activation); !errors.Is(err, proof.ErrStale) {
