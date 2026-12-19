@@ -602,3 +602,54 @@ func TestFulfillmentRecipeDiscovery(t *testing.T) {
 		t.Fatalf("want one discovery, got %q: %v", data, err)
 	}
 }
+
+// A disconnected node cannot answer unbounded cleanup RPCs while the
+// controller waits for the proof drive to stop.
+type discoveryCleanupHost struct {
+	hostexec.Host
+	cancel    context.CancelFunc
+	removed   []string
+	unbounded bool
+	canceled  bool
+}
+
+func (h *discoveryCleanupHost) Command(context.Context, hostexec.CommandCall) ([]byte, error) {
+	h.cancel()
+	return nil, context.Canceled
+}
+
+func (h *discoveryCleanupHost) Git(ctx context.Context, call hostexec.GitCall) ([]byte, error) {
+	if slices.Contains(call.Args, "remove") {
+		h.note(ctx, filepath.Base(call.Args[len(call.Args)-1]))
+	}
+	return h.Host.Git(ctx, call)
+}
+
+func (h *discoveryCleanupHost) RemoveAll(ctx context.Context, path string) error {
+	h.note(ctx, "exchange")
+	return h.Host.RemoveAll(ctx, path)
+}
+
+func (h *discoveryCleanupHost) note(ctx context.Context, name string) {
+	h.removed = append(h.removed, name)
+	_, bounded := ctx.Deadline()
+	h.unbounded = h.unbounded || !bounded
+	h.canceled = h.canceled || ctx.Err() != nil
+}
+
+func TestDiscoveryCleanupAfterCancellation(t *testing.T) {
+	project, req := reducedProject(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	h := &discoveryCleanupHost{Host: hostexec.NewLocal(), cancel: cancel}
+	project.Hosts = hostexec.Map{"origin": h}
+	auth := proof.RunAuthority{Isolation: req.Receiver.Scope.Repository, Access: proof.Access{
+		Principal: proof.Principal{Kind: "session", ID: "reader"}, Authorizer: &physicalFixture{},
+	}}
+	if _, err := project.Resolve(ctx, auth, req); !errors.Is(err, context.Canceled) {
+		t.Fatalf("discovery: %v", err)
+	}
+	if h.unbounded || h.canceled || !slices.Equal(h.removed, []string{"candidate", "reviewed", "exchange"}) {
+		t.Fatalf("cleanup %v, unbounded %t, canceled %t", h.removed, h.unbounded, h.canceled)
+	}
+}

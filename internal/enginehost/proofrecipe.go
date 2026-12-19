@@ -278,13 +278,22 @@ func (exchange *projectExchange) measure(ctx context.Context) (manifest *v1.Proo
 	if err != nil {
 		return nil, fmt.Errorf("discovery: %w", err)
 	}
-	clean := context.WithoutCancel(ctx)
-	defer func() { err = errors.Join(err, removeExchange(clean, host, project.Pin.Repository, dir)) }()
 	root := filepath.Join(dir, "candidate")
+	added := false
+	defer func() {
+		// Give cleanup a chance after cancellation, even during shutdown.
+		// A disconnected fleet member may never answer.
+		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
+		defer cancel()
+		if added {
+			err = errors.Join(err, removeStepWorktree(clean, host, project.Pin.Repository, root))
+		}
+		err = errors.Join(err, removeExchange(clean, host, project.Pin.Repository, dir))
+	}()
 	if setupErr := addStepWorktree(ctx, host, project.Pin.Repository, root, exchange.req.Candidate); setupErr != nil {
 		return nil, setupErr
 	}
-	defer func() { err = errors.Join(err, removeStepWorktree(clean, host, project.Pin.Repository, root)) }()
+	added = true
 	var applied []*v1.ProofRecord_Overlay
 	if overlays := exchange.req.Manifest.RequestedOverlays; len(overlays) > 0 {
 		if project.Apply == nil {
