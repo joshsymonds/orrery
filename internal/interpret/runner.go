@@ -82,6 +82,7 @@ type Store interface {
 	ReleaseAuthority(context.Context, string, string, bool) (store.ReleaseAuthority, error)
 	PrepareShipment(context.Context, store.Shipping, map[string]string, time.Time) error
 	ReturnShipment(context.Context, store.Shipping, string, string, time.Time) error
+	ReturnDisplacedPush(context.Context, store.Shipping, string, string, string, time.Time) error
 	RecordShipmentStep(context.Context, store.Shipping, store.ReleaseRun) error
 	ShippingContext(context.Context, []string) ([]store.ShippingLanding, []store.HostReport, error)
 	ShippingQueue(context.Context, string, time.Time) ([]store.ShippingEntry, error)

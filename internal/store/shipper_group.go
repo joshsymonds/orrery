@@ -88,6 +88,25 @@ func (s *Store) PrepareShipment(ctx context.Context, d Shipping, results map[str
 // The invalidation itself may have parked, held or replanned a member. It
 // cannot require the old authority that would permit a publication.
 func (s *Store) ReturnShipment(ctx context.Context, d Shipping, head, reason string, at time.Time) error {
+	return s.returnShipment(ctx, d, shipmentReturn{head: head, reason: reason, at: at})
+}
+
+// ReturnDisplacedPush is for the publisher after it verified that the
+// observed destination does not contain the candidate. Bind that read to
+// the failed check or the first retry following a lost response.
+func (s *Store) ReturnDisplacedPush(ctx context.Context, d Shipping, head, work, reason string, at time.Time) error {
+	if head == "" || work == "" {
+		return proof.ErrStale
+	}
+	return s.returnShipment(ctx, d, shipmentReturn{head: head, work: work, reason: reason, at: at})
+}
+
+type shipmentReturn struct {
+	head, work, reason string
+	at                 time.Time
+}
+
+func (s *Store) returnShipment(ctx context.Context, d Shipping, request shipmentReturn) error {
 	if d.ID == "" || d.State != ShippingSelected || len(d.Members) == 0 {
 		return proof.ErrStale
 	}
@@ -107,7 +126,7 @@ func (s *Store) ReturnShipment(ctx context.Context, d Shipping, head, reason str
 			if !slices.Equal(last.Members, d.Members) {
 				return proof.ErrStale
 			}
-			if err = returnContribution(ctx, q, id, runs, last, head, reason, at); err != nil {
+			if err = request.returnContribution(ctx, q, id, runs, last); err != nil {
 				return err
 			}
 		}
@@ -148,14 +167,12 @@ func (s *Store) RecordShipmentStep(ctx context.Context, d Shipping, run ReleaseR
 	})
 }
 
-func returnContribution(
+func (request shipmentReturn) returnContribution(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	id string,
 	runs []ReleaseRun,
 	d Shipping,
-	head, reason string,
-	at time.Time,
 ) error {
 	nodes, err := readNodeRuns(ctx, q, id)
 	if err != nil {
@@ -169,48 +186,66 @@ func returnContribution(
 	}
 	n := nodes[index]
 	since := LastReplan(runs)
-	if releaseStepRun(runs, 1, true, since) {
-		// A stopped solo publisher can give up its turn, never its receipts.
-		// A published group must retain its membership for attribution.
-		if len(d.Members) != 1 || n.State != NodeParked {
-			return proof.ErrCheckRunning
-		}
-		steps, readErr := releaseStepsOf(ctx, q, id)
-		if readErr != nil {
-			return readErr
-		}
-		next := unfinishedReleaseStep(runs, len(steps))
-		if next != 0 && !releaseStepRun(runs, next, false, n.Attempt-1) {
-			if err = unpublished(ctx, q, n, runs, n.Attempt, next); err != nil {
-				return err
-			}
-		}
-		d.State = ShippingWaiting
-		d.Reason = fmt.Sprintf(
-			"Stopped after publication. Wait for resume and exclusive selection to continue at step %d.",
-			next,
-		)
-		return recordShipping(ctx, q, id, n.Attempt, d, at)
+	if slices.ContainsFunc(
+		runs,
+		func(r ReleaseRun) bool { return r.Part == ReleasePartStep && r.Passed && r.Attempt > since },
+	) {
+		return suspendPublication(ctx, q, id, n, runs, d, request.at)
 	}
 	for _, r := range slices.Backward(runs) {
 		if r.Part != ReleasePartCandidate || !r.Passed || r.Attempt <= since {
 			continue
 		}
-		if head != "" && r.Head != head {
+		if request.head != "" && r.Head != request.head {
 			return proof.ErrStale
 		}
-		head = r.Head
-		if err = unpublished(ctx, q, n, runs, r.Attempt, 1); err != nil {
+		request.head = r.Head
+		if err = request.unpublished(ctx, q, n, runs, r.Attempt, 1); err != nil {
 			return err
 		}
 		break
 	}
-	if n.Result != "" || n.Revision != "" || head != "" {
-		if err = withdrawCandidate(ctx, q, id, n, head, reason, at); err != nil {
+	if n.Result != "" || n.Revision != "" || request.head != "" {
+		if err = withdrawCandidate(ctx, q, id, n, request.head, request.reason, request.at); err != nil {
 			return err
 		}
 	}
-	d.State, d.Reason = ShippingReturned, reason
+	d.State, d.Reason = ShippingReturned, request.reason
+	return recordShipping(ctx, q, id, n.Attempt, d, request.at)
+}
+
+// A stopped solo publisher can yield its turn without giving up its
+// receipts. A published group still needs the selection for attribution.
+func suspendPublication(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id string,
+	n NodeRun,
+	runs []ReleaseRun,
+	d Shipping,
+	at time.Time,
+) error {
+	if len(d.Members) != 1 || n.State != NodeParked {
+		return proof.ErrCheckRunning
+	}
+	steps, err := releaseStepsOf(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	next := unfinishedReleaseStep(runs, len(steps))
+	if next != 0 && !releaseStepRun(runs, next, false, n.Attempt-1) {
+		if err = (shipmentReturn{}).unpublished(ctx, q, n, runs, n.Attempt, next); err != nil {
+			return err
+		}
+	}
+	d.State = ShippingWaiting
+	d.Reason = "Publication steps complete. Awaiting resumption of verification."
+	if next != 0 {
+		d.Reason = fmt.Sprintf(
+			"Stopped after publication. Wait for resume and exclusive selection to continue at step %d.",
+			next,
+		)
+	}
 	return recordShipping(ctx, q, id, n.Attempt, d, at)
 }
 
@@ -235,10 +270,16 @@ func recordShipping(ctx context.Context, q *sqlcgen.Queries, id string, attempt 
 	)
 }
 
-// A command can have published even if no release receipt exists yet.
-// Follow the same retry IDs as the launch fence. Only a definite refusal
-// before launch makes it safe for another Change to withdraw this work.
-func unpublished(ctx context.Context, q *sqlcgen.Queries, n NodeRun, runs []ReleaseRun, from, position int64) error {
+// A command can have published before its receipt reaches the release
+// journal. A definite pre-launch refusal is safe. A lost or failed push
+// requires the publisher's fresh negative observation for that work.
+func (request shipmentReturn) unpublished(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	n NodeRun,
+	runs []ReleaseRun,
+	from, position int64,
+) error {
 	for ; n.Attempt >= from; n.Attempt-- {
 		id := ReleaseStepWorkID(n, runs, position)
 		if _, err := q.GetStep(ctx, id); err == nil {
@@ -246,18 +287,47 @@ func unpublished(ctx context.Context, q *sqlcgen.Queries, n NodeRun, runs []Rele
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("read publication step: %w", err)
 		}
+		if err := request.checkPublication(ctx, q, n, runs, position); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (request shipmentReturn) checkPublication(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	n NodeRun,
+	runs []ReleaseRun,
+	position int64,
+) error {
+	for k := 0; ; k++ {
+		id := ReleaseStepRunID(n, runs, position, k)
 		c, err := q.GetEpicNodeCheck(ctx, id)
 		if errors.Is(err, sql.ErrNoRows) {
-			continue
+			if k != 0 && request.work != id {
+				return proof.ErrCheckRunning
+			}
+			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("read publication check: %w", err)
 		}
-		if c.State != NodeEnded || c.NotRun == "" || c.NotRun == LostAtRestart {
+		switch {
+		case c.State != NodeEnded:
+			return proof.ErrCheckRunning
+		case c.NotRun == LostAtRestart:
+			if request.work == "" || request.head != c.Revision {
+				return proof.ErrCheckRunning
+			}
+		case c.NotRun != "":
+			return nil
+		case id == request.work && c.Revision == request.head && (c.Exit != 0 || c.TimedOut != 0):
+			return nil
+		default:
 			return proof.ErrCheckRunning
 		}
 	}
-	return nil
 }
 
 func withdrawCandidate(
