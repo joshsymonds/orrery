@@ -178,9 +178,9 @@ func passingRuns(ctx context.Context, call Call) ([]string, error) {
 	return runs, nil
 }
 
-// specification is the agreement under id, and the Change's execution specification under its id: the same title,
+// greeting is the agreement under id, and the Change's execution specification under its id: the same title,
 // claim, proof, gate and release, so the Change proves exactly what was agreed.
-func specification(id, repo string) *enginev1.EpicContract {
+func greeting(id, repo string) *enginev1.EpicContract {
 	c := &enginev1.EpicContract{
 		Id: id, Repository: repo, Title: title, Care: "limited",
 		Intent: "The owner asked that the greeting program print hello. main.go prints greeting(), " +
@@ -201,6 +201,12 @@ func specification(id, repo string) *enginev1.EpicContract {
 		// Inherit both release steps and the postcondition from the pinned private project.
 	}
 	c.Approach += " Capture the failing test before editing and the passing test afterward. Require one independent verifier to inspect the diff, both captures, scope, security, integration, engineering quality and publication risk before shipping. Judge the published result separately."
+	return c
+}
+
+// The smoke comparison commissions the integrated verifier alone.
+func specification(id, repo string) *enginev1.EpicContract {
+	c := greeting(id, repo)
 	for _, name := range []string{"floor", "conformance", "integration", "security", "release"} {
 		c.Reviewers = append(c.Reviewers, &enginev1.EpicReviewer{Name: name, Enabled: new(false)})
 	}
