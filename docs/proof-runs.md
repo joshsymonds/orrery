@@ -32,11 +32,17 @@ exact expectation and citations. A coverage gap leaves work outstanding.
 An applicable observation can still show a failure or contradiction.
 Unresolved verdicts block credit even when the measurement applies.
 
-The [coordinator](../internal/enginehost/proofrun_recovery.go) commits
-applicability first. It rechecks inputs and ownership before filing the
-verdicts. If interrupted between writes, it checks the saved application
-and asks for only the missing review. Task witness and candidate reviews
-keep their specialized reviewers.
+For a joint assessment the [coordinator](../internal/enginehost/proofrun_recovery.go)
+checks the inputs before and after the model answers, refreshes ownership
+and files the application and verdicts in one authorized ledger write.
+Each request still has its own result. A restart before commit repeats the
+judgment over the retained observation. After commit the coordinator can
+recover both results even if the acknowledgment or progress update was lost.
+A refusal to apply the observation grants no verdict.
+
+Task witness and candidate reviews keep their specialized reviewers. These
+and earlier deliveries with a saved application can resume with just the
+missing review. The coordinator rechecks the application after that review.
 
 Recovery shows the observed exit code, timeout and truncation. Older observations
 without exit or timeout measurements display those fields as unreported.

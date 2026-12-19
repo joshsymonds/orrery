@@ -129,8 +129,12 @@ func proofRestartChecks(events []journeys.Event) []journeys.Check {
 	heldOK := len(holds) == 2 && len(ready) > 0 && ready[0] < holds[0].at &&
 		(len(exit) == 0 || holds[1].at < exit[0]) && holds[0].e.Attempt != holds[1].e.Attempt &&
 		holds[0].a.Receiver != holds[1].a.Receiver && holds[0].a.Request != holds[1].a.Request &&
-		holds[0].a.Candidate == holds[1].a.Candidate
-	replayed, carried, done := len(holds) > 0, len(holds) > 0, len(holds) > 0
+		holds[0].a.Candidate == holds[1].a.Candidate &&
+		holds[0].a.Observation != holds[1].a.Observation &&
+		(holds[0].a.Phase == "check" && holds[1].a.Phase == "claim" ||
+			holds[0].a.Phase == "claim" && holds[1].a.Phase == "check")
+	replayed := len(holds) > 0 && len(ready) == 2
+	carried, done := len(holds) > 0, len(holds) > 0
 	for _, held := range holds {
 		heldOK = heldOK && held.a.complete() && held.e.Attempt != "" && held.a.Task == ""
 		replay, ok := replayOf(held, assessed, ready, exit)

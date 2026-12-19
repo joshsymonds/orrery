@@ -10,6 +10,7 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | --- | --- |
 | `just journeys conversation-happy` | One send, delivery, receipt and acknowledgment |
 | `just journeys delivery-proposal` | A new agreement, real Git work, checks, private publication and combined fulfillment |
+| `just journeys delivery-proof-restart` | Stop the node and controller during both integration judgments, then recover the captured proofs and fulfill |
 | `just happy` or `just sad` | Successful paths or failure and recovery cases |
 | `just journeys` | All registered cases and isolation controls |
 | `scripts/test-journeys prove routing` | Focused controls and cases for one Requirement |
@@ -42,7 +43,9 @@ The live [isolation control](../internal/journeys/suite/lifecycle_test.go) must 
 
 **First 3A and 3B changes.** On Vermissian the greeting at `89c569e7c` used 60 model starts, 70 prompts and 579,455 input bytes. The verifier still made all 30 judgments, with no generic completion judge after them. The four gatherers supplied their own purposes. At `aeb61ba89` the same greeting also avoided rediscovering the recipe on each of 11 local observations. That brings discovery calls to 81, with all 11 executions intact. The [readiness record](plans/readiness.md#first-measurements) gives the paired comparison and its limitations.
 
-On the replacement branch the [greeting budget](../internal/journeys/suite/delivery_budget_test.go) requires 51 starts and 61 prompts. Nine of the 21 verifier prompts ask for applicability and verdicts together. The scripted verifier shares reads only within that prompt at its pinned snapshot. The fixture expects 169 participant commands, 72 discoveries, 11 physical proof runs and all five independent reviews. See the [comparison](plans/readiness.md#one-verifier-session-per-receiving-claim).
+On the replacement branch the [greeting budget](../internal/journeys/suite/delivery_budget_test.go) requires 51 starts and 61 prompts. Nine of the 21 verifier prompts ask for applicability and verdicts together. The scripted verifier shares reads only within that prompt at its pinned snapshot. The fixture expects 169 participant commands, 63 discoveries, 11 physical proof runs and all five independent reviews. See the [comparison](plans/readiness.md#committing-a-joint-assessment).
+
+The [restart case](../internal/journeys/suite/proofrestart_test.go) holds both integration verifier prompts before either reads evidence. Each replacement process must judge the same request, receiver, candidate, expectation and observation after the controller comes back. This adds two starts, two prompts and two pre-judgment discoveries. There are still 11 physical runs, five independent reviews, one publication and no Warden or owner interventions. It issues 168 participant commands because the proposal case alone takes an extra gate size snapshot.
 
 **Phase 2 baseline.** On Vermissian at `2fcdfe57f`, `prove proof` ran the delivery in 25.37 seconds. The private peers received 104 prompts across 94 model process starts. These are input bytes at the protocol boundary. Provider tokenization, cache hits and billing are unknown because the peers run offline.
 

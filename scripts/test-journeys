@@ -72,7 +72,7 @@ case $ORRERY_JOURNEY_PROOF in
   proof)
     go test -count=1 ./internal/journeys/project ./internal/journeys/claimjudge \
       ./internal/journeys/selection ./internal/journeys/witness
-    focused 'TestGate TestInspection TestOwnerDelivery TestPolicyChecks' ./internal/journeys/suite
+    focused 'TestGate TestInspection TestOwnerDelivery TestPolicyChecks TestProofRestart' ./internal/journeys/suite
     focused 'TestProofRecipeBridge' ./internal/enginehost
     ;;
   routing)
@@ -81,7 +81,7 @@ case $ORRERY_JOURNEY_PROOF in
     ;;
   recovery)
     go test -count=1 ./internal/journeys/gitgate ./internal/journeys/restart
-    focused 'TestInspection TestBlockedproof' ./internal/journeys/suite
+    focused 'TestInspection TestBlockedproof TestProofRestart' ./internal/journeys/suite
     ;;
   fleet)
     go test -count=1 ./internal/journeys/tailnet

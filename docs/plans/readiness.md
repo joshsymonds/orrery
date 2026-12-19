@@ -134,7 +134,7 @@ On 18 December 2026 the private controller on Vermissian handled the greeting th
 | Warden starts / owner interventions | 0 / 0 | 0 / 0 |
 | Elapsed seconds | 26.92 | 30.28 |
 
-Nine ordinary judgments shared the observation and manifest reads at one pinned snapshot. Each saved one verifier start, two scripted CLI reads and one pre-review discovery. [Applicability and verdicts](../proof-runs.md) remain distinct. The [interruption test](../../cmd/orreryd/fulfillment_wake_test.go) blocks two verdict writes after applicability commits. Recovery starts just two reviews with no new executions. Specialized task witness and candidate review stay separate. The offline run took longer in this pair. It establishes a work reduction only. Provider latency, cache use and billing are unmeasured.
+Nine ordinary judgments shared the observation and manifest reads at one pinned snapshot. Each saved one verifier start, two scripted CLI reads and one pre-review discovery. [Applicability and verdicts](../proof-runs.md) remain distinct. The [legacy recovery test](../../cmd/orreryd/fulfillment_wake_test.go) reproduces the former split write. With two committed applications and missing verdicts, recovery starts just two reviews with no new executions. Specialized task witness and candidate review stay separate. The offline run took longer in this pair. It establishes a work reduction only. Provider latency, cache use and billing are unmeasured.
 
 Fable’s review surfaced a repeated read after an unavailable expectation, missing attribution for the joint verdict and a coverage refusal that required prose for verdicts the host would discard. The scripted verifier now reports missing evidence and reads afresh on another prompt. Each joint review names the applicability decision. A known coverage gap offers only missing outcomes. Tests check that a failed assertion and its doubts survive without changing applicability. The wider daemon tests also exposed responders inheriting the joint method through embedded stage services. Only the installed verifier now opts in.
 
@@ -161,11 +161,31 @@ go test -v -tags measure -count=1 -run '^TestMeasureAssessment$' ./internal/deli
 just check-changed d72957d14
 ```
 
+### Committing a joint assessment
+
+On 18 December 2026 the private controller on Vermissian used the existing proof ledger to commit each positive applicability decision and its paired verdicts in one write. Each request still has its own result. A negative applicability decision leaves the obligation outstanding. The experimental ledger has no production writer. Reproduce the [ordinary delivery and restart](../journeys.md) with `just journeys delivery-proposal` and `just journeys delivery-proof-restart`.
+
+| Greeting | Split write at `179f86dae` | Joint write | Joint write with restart |
+|---|---:|---:|---:|
+| Starts / prompts | 51 / 61 | 51 / 61 | 53 / 63 |
+| Verifiers / independent reviewers | 21 / 5 | 21 / 5 | 23 / 5 |
+| Participant commands | 169 | 169 | 168 |
+| Discoveries / physical executions | 72 / 11 | 63 / 11 | 65 / 11 |
+| Warden starts / owner interventions | 0 / 0 | 0 / 0 | 0 / 0 |
+| Prompt bytes | 507,804 | 507,805 | 529,132 |
+| Elapsed seconds | 22.43 | 22.51 | 22.07 |
+
+The ordinary trace has eleven discoveries at each of inventory, reservation after selection, launch preparation, and before and after applicability judgment. The two specialized task reviews each recheck before and after judgment. Release revalidates four times. The nine joint answers save nine duplicate discoveries immediately before filing and nine separate ledger writes. Timing and prompt bytes are observations from individual runs with scripted providers.
+
+The [restart](../../internal/journeys/suite/proofrestart_participant_test.go) waits for both integration prompts. Each unfinished judgment gets a new verifier and a fresh input check, using its original observation. Only the proposal case queries gate sizes. Stopping at the first prompt instead caught the other discovery during cleanup on an offline node. The controller hung waiting for Git. [Cleanup](../../internal/enginehost/proofrecipe.go) now shares the existing ten-second timeout across the removals. An unreachable member may retain temporary worktrees. The [cancellation test](../../internal/enginehost/proofrecipe_test.go) checks that cleanup runs with a live deadline after cancellation.
+
+The [daemon tests](../../cmd/orreryd/fulfillment_wake_test.go) inject a write failure before commit and a lost acknowledgment after commit for two receivers. Before commit both judgments repeat. After commit neither repeats. Both keep the original two executions. Following Fable's review the coordinator now refreshes ownership for a refusal too, so a receiver detached during judgment cannot stall its siblings.
+
 ### Next integration boundary
 
 Exercise the actual owner and controller in a private Journey. The [task activation](../../internal/enginehost/taskproof.go) and [prior selection](../../internal/store/proofprior.go) currently limit sharing across stages. Use the first compatible measurement to replace that coordination. No current greeting handoff is an exact match across all inputs. If selection changes, show the difference to the authorized reviewer. Preserve distinct test-first captures, mandatory checks and deployment checks. Keep existing Journey expectations until a measured end-to-end run explains each change.
 
-Resolve the complete author roster and each reviewer from live authority. Bind one durable attempt to the admitted fleet command and its retained outputs. Test controller loss after capture and during review, target movement before credit and reconciliation of an uncertain start. A database reconnect alone leaves these cases open. The isolated schema has no controller wake or live migration. Keep cross-delivery reuse out of scope until authority, input and sampling checks are demonstrated.
+Resolve the complete author roster and each reviewer from live authority. Bind one durable attempt to the admitted fleet command and its retained outputs. The restart Journey now covers controller loss during judgment after capture. Exercise target movement before credit and reconciliation of an uncertain start in the controller. The isolated schema has no controller wake or live migration. Keep cross-delivery reuse out of scope until authority, input and sampling checks are demonstrated.
 
 ## After readiness
 

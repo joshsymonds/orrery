@@ -22,7 +22,7 @@ const (
 // restartClaim is the held receiver's joint assessment citing observation.
 func restartClaim(observation string) restartAssessed {
 	return restartAssessed{
-		Request: "applicability-7c1e", Receiver: "green/check/R1", Candidate: strings.Repeat("c", 40),
+		Phase: "check", Request: "applicability-7c1e", Receiver: "green/check/R1", Candidate: strings.Repeat("c", 40),
 		Expectation: "green/R1/TestGreeting", Observation: observation,
 	}
 }
@@ -48,8 +48,9 @@ func restartPublication(t *testing.T, runs int) journeys.Event {
 // after a restart, fulfillment, and a publication with the ordinary proof runs.
 func restartTrace(t *testing.T) []journeys.Event {
 	t.Helper()
-	sibling := restartClaim("observation-red-1")
-	sibling.Request, sibling.Receiver, sibling.Expectation = "applicability-11a0", "red/T1/primary", "red/T1/primary"
+	sibling := restartClaim("observation-claim-1")
+	sibling.Phase = "claim"
+	sibling.Request, sibling.Receiver, sibling.Expectation = "applicability-11a0", "claims/R1", "claims/R1/primary"
 	return []journeys.Event{
 		blockedDaemon("start"), blockedDaemon("ready"),
 		restartAssessedEvent(t, restartHeld, "process-1", restartClaim(restartObservationID)),
@@ -184,6 +185,7 @@ func TestProofRestartVerdictRejectsEachFault(t *testing.T) {
 		{"held a test-first task stage", restartHeldCheck, data(held, task)},
 		{"same verifier held twice", restartHeldCheck,
 			set(assessment(1), func(e *journeys.Event) { e.Attempt = "process-1" })},
+		{"extra daemon start", restartReplayedCheck, again(daemon("ready", 1), func(*journeys.Event) {})},
 		{"never restarted", restartReplayedCheck, drop(daemon("exit", 0), 3)},
 		{"replayed before the daemon was ready", restartReplayedCheck, move(replay, daemon("ready", 1))},
 		{"replayed in the held process", restartReplayedCheck,
@@ -217,7 +219,7 @@ func TestProofRestartReadsTheJointAssessment(t *testing.T) {
 	prompt := func(observation string, reviews ...string) string {
 		rec := &v1.ProofRecord{Id: want.Request, Payload: &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
 			Receiver: &v1.ProofRecord_Consumer{
-				ConsumerId: want.Receiver, Scope: &v1.ProofRecord_Scope{Candidate: want.Candidate},
+				ConsumerId: want.Receiver, Phase: want.Phase, Scope: &v1.ProofRecord_Scope{Candidate: want.Candidate},
 			},
 			Operation: &v1.ProofRecord_Request_Applicability{
 				Applicability: &v1.ProofRecord_Applicability{ObservationId: observation},
