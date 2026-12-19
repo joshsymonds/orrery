@@ -39,6 +39,8 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 			ordinaryParsimony(),
 			map[string]int{"direct": 3, "recipe": 4, "whole": 2, "changed": 2, "checkout": 1},
 		),
+		commissionCase(),
+		queryCase(),
 		ordinaryRefusal(),
 		ordinaryMove(false),
 		ordinaryMove(true),

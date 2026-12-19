@@ -79,6 +79,7 @@ const (
 // the inspections' answers.
 type inspectionFacts struct {
 	Snapshot    string `json:"snapshot"`
+	Stage       string `json:"stage,omitempty"`
 	Candidate   string `json:"candidate"`
 	Tree        string `json:"tree"`
 	TaskVersion int64  `json:"taskVersion"`
@@ -185,6 +186,9 @@ func inspectionPinned(ctx context.Context, repo, prompt string) (inspectionFacts
 	change := request.GetScope().GetChange()
 	receiver := request.GetRequest().GetReceiver()
 	facts.Candidate = receiver.GetScope().GetCandidate()
+	// Integration and release can have the same candidate and no task.
+	// The inventory ID starts with the immutable stage key.
+	facts.Stage, _, _ = strings.Cut(receiver.GetConsumerId(), "/")
 	facts.TaskVersion, facts.TaskTry = receiver.GetTaskVersion(), receiver.GetTaskTry()
 	if facts.Snapshot == "" || change == "" || facts.Candidate == "" {
 		return facts, change, errors.New("inspection: the verifier prompt pins no snapshot, Change and receiver")
@@ -509,7 +513,8 @@ func (s inspectionEvents) answers() (inspectionFacts, []*v1.ProofsGetResponse, b
 // and try. Replanning a failed baseline can leave an older task at the same commit, which is a receiver moved past.
 func inspectionPinnedReceiver(entry *v1.ProofsGetResponse_Entry, facts inspectionFacts) bool {
 	c := entry.GetConsumer()
-	return c.GetScope().GetCandidate() == facts.Candidate && c.GetTaskVersion() == facts.TaskVersion &&
+	stage, _, _ := strings.Cut(c.GetConsumerId(), "/")
+	return (facts.Stage == "" || stage == facts.Stage) && c.GetScope().GetCandidate() == facts.Candidate && c.GetTaskVersion() == facts.TaskVersion &&
 		c.GetTaskTry() == facts.TaskTry
 }
 

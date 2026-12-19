@@ -31,12 +31,13 @@ const (
 )
 
 type parsimonyPolicy struct {
-	Declaration, Prompt string
+	Declaration, Prompt, Stages string
 }
 
 // Send only the reviewer table and its role text across the existing world
 // pipe. The real project's commands, runners and release targets stay outside.
-func sendParsimony(w io.Writer) error {
+func sendParsimony(w io.Writer) error { return sendPolicy(w, "") }
+func sendPolicy(w io.Writer, stages string) error {
 	var source struct {
 		Reviewers []map[string]any `toml:"reviewers"`
 	}
@@ -59,7 +60,7 @@ func sendParsimony(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(w).Encode(parsimonyPolicy{b.String(), string(role)})
+	return json.NewEncoder(w).Encode(parsimonyPolicy{b.String(), string(role), stages})
 }
 
 func ordinaryParsimony() journeys.Scenario {
@@ -237,7 +238,14 @@ func (d *delivery) reviewParsimony(t *turn, policy parsimonyPolicy, rules []stri
 	if err != nil || string(diff) != "greeting.go\ngreeting_test.go\n" {
 		return nil, errors.New("unexpected CLI diff")
 	}
-	const example = "\nfunc Example() {\n\tmain()\n\t// Output: hello\n}\n"
+	example := "\nfunc Example() {\n\tmain()\n\t// Output: hello\n}\n"
+	reasons := parsimonyReasons()
+	if d.prompt == director.CLIPrompt {
+		example = project.CLIExample
+		reasons["The change adds a test that uses a real wait or a real clock."] = "The parser and bytes.Buffer run synchronously without a clock."
+		reasons["The change adds a test that starts its own real resource where a shared one exists."] = "The flag parser writes into memory."
+		reasons["The change adds a redundant or tautological test."] = "TestGreeting checks JSON only. Example protects the plain command."
+	}
 	for _, file := range []struct{ rev, path, want string }{
 		{base, "greeting_test.go", d.files["greeting_test.go"]},
 		{commit, "greeting_test.go", d.files["greeting_test.go"] + example},
@@ -249,7 +257,6 @@ func (d *delivery) reviewParsimony(t *turn, policy parsimonyPolicy, rules []stri
 			return nil, errors.New("unrecognized test, CLI or CPU budget")
 		}
 	}
-	reasons := parsimonyReasons()
 	results := make([]map[string]string, count)
 	for i, rule := range rules {
 		if reasons[rule] == "" || !strings.Contains(t.Prompt, fmt.Sprintf("\n%d. must not: %s\n", i+1, rule)) {
@@ -419,7 +426,7 @@ func specialistCarried(events []journeys.Event, candidate string) bool {
 			}
 			step = string(e.Data)
 		}
-		if e.Role == "verifier" && e.Kind == journeys.Prompt && e.Phase == "start" {
+		if e.Role == "verifier" && e.Kind == journeys.Prompt && e.Phase == "start" && ordinaryReviewPrompt(string(e.Data)) {
 			p, err := parseOrdinaryReview(string(e.Data))
 			return err == nil && creditedSpecialist(p.brief, step, candidate)
 		}

@@ -263,6 +263,7 @@ func (v *verifier) record(ctx context.Context, id string) (rec *v1.ProofRecord, 
 type judgment struct {
 	// subject names the tests the review rules on.
 	candidate, snapshot, subject string
+	red                          bool
 	// gaps are evidence that is unreadable or belongs to another receiver, candidate or member. Any gap leaves the
 	// review without applicable evidence.
 	gaps []string
@@ -288,7 +289,7 @@ func (v *verifier) review(ctx context.Context,
 		len(review.GetExpectationIds()) == 0 {
 		return ruling{}, ErrUnsupported
 	}
-	j := &judgment{candidate: candidate, snapshot: v.snapshot, subject: "the tests each member selected"}
+	j := &judgment{red: receiver.GetPhase() == "red", candidate: candidate, snapshot: v.snapshot, subject: "the tests each member selected"}
 	bound, err := v.expectations(ctx, review.GetExpectationIds(), receiver, j)
 	if err != nil {
 		return ruling{}, err
@@ -380,7 +381,13 @@ func (v *verifier) observation(ctx context.Context, id string, bound []*v1.Proof
 			j.judge(missing, "no recorded command selected a test by its exact name", m.GetName(), id)
 		}
 		for _, t := range tests {
-			outcome, why := assess(t.name, t.actions, m.GetState(), obs.GetExitCode())
+			exit := obs.GetExitCode()
+			// A successful red reporter may wrap a failed capture. Require
+			// both the member failure and the digest-checked command status.
+			if j.red && exit == 0 && m.GetState() == v1.ProofRecord_OUTCOME_FAILED && t.exit != nil && *t.exit == 1 {
+				exit = *t.exit
+			}
+			outcome, why := assess(t.name, t.actions, m.GetState(), exit)
 			j.judge(outcome, why, m.GetName(), id)
 		}
 	}
@@ -400,6 +407,7 @@ func (j *judgment) judge(outcome, why, member, observation string) {
 type tested struct {
 	name    string
 	actions []string
+	exit    *int32
 }
 
 // manifest reads the manifest id of the observation and checks that it measured the candidate, as both the
@@ -455,8 +463,13 @@ func (v *verifier) results(
 		case strings.HasSuffix(name, "-stdout"):
 			stdout = page.GetArtifact()
 		case strings.HasSuffix(name, "-command"):
+			var command struct{ ExitCode *int32 }
+			if err := json.Unmarshal(page.GetArtifact(), &command); err != nil {
+				j.gapf("unreadable command %s", name)
+				continue
+			}
 			for _, test := range selectedTests(page.GetArtifact()) {
-				selected = append(selected, tested{name: test, actions: resultsOf(stdout, test)})
+				selected = append(selected, tested{exit: command.ExitCode, name: test, actions: resultsOf(stdout, test)})
 			}
 		}
 	}

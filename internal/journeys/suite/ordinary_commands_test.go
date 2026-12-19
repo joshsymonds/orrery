@@ -58,7 +58,7 @@ const testInvocations = "/work/test-invocations"
 // unknown. No paths, arguments or environment values leave the world.
 const countGo = `#!/usr/bin/env bash
 set -euo pipefail
-if [[ ${1:-} == run && ${3:-} == ./scripts/proofreport ]]; then
+if [[ ${1:-} == run && ( ${3:-} == ./scripts/proofreport || ${3:-} == ./cmd/proofreport ) ]]; then
     shift
     exec /work/bin/real-go run -exec /work/bin/count-recipe "$@"
 fi
@@ -93,6 +93,8 @@ if [[ ${1:-} == test ]]; then
         elif [[ -n ${ORRERY_RUN_INFO-} ]]; then
             if is test -count=1 -json -exec ./scripts/time-test ./... && [[ ${ORRERY_GATE_REPORT-} == test-artifacts/check.json ]]; then
                 kind=whole
+            elif is test -count=1 -json -covermode=atomic -coverpkg=./... -coverprofile=test-artifacts/coverage -exec ./scripts/time-test ./... && [[ ${ORRERY_GATE_REPORT-} == test-artifacts/check.json ]]; then
+                kind=coverage
             elif is test -count=1 -json -exec ./scripts/time-test . && [[ ${ORRERY_GATE_REPORT-} == test-artifacts/check-changed.json ]]; then
                 kind=changed
             fi
@@ -165,6 +167,7 @@ func collectGoTests(rec journeys.Recorder) error {
 				"direct",
 				"checkout",
 				"whole",
+				"coverage",
 				"changed",
 				"farewell-recipe",
 				"farewell-reproduction",
