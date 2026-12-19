@@ -72,7 +72,7 @@ func deliveryBudget() map[string]int {
 	// the 30 verifier decisions itself.
 	for role, n := range map[string]int{
 		"closure": 3, "director": 1, "epic-report": 1, "epic-summary": 1, "headline": 1,
-		"implementer": 1, "judge": 5, "planner": 6, "step-judge": 5, "title": 1, "verifier": 30,
+		"implementer": 1, "judge": 5, "planner": 6, "step-judge": 5, "title": 1, "verifier": 21,
 	} {
 		work["start/"+role], work["prompt/"+role] = n, n
 	}
