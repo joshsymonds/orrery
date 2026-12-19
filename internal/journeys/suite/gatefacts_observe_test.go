@@ -31,18 +31,21 @@ func (c *gateCapture) Emit(e journeys.Event) journeys.Event {
 const gateSecret = "JOURNEY_SECRET=attempt-9f2e"
 
 // gateObservedTraces writes, under names in order, one delivery's traces into a new directory: two named executions,
-// the check gate, an unexpected scripts/proof action, a discovery and a publication that is not a gate or proof.
-func gateObservedTraces(t *testing.T, names [6]string) string {
+// the check gate, an unexpected scripts/proof action, a discovery, a publication that is not a gate or proof and the
+// changed-package check gate.
+func gateObservedTraces(t *testing.T, names [7]string) string {
 	t.Helper()
 	runInfo := runinfo.Env + "=/work/home/.local/state/orrery/gates/holders/evidence-c1/run-info"
 	run, holder := []string{"scripts/proof", "run", "greeting"}, gateHolderArgv("437", "scripts/command-env")
-	traces := [6][]byte{
+	traces := [7][]byte{
 		gateTraceOf(run, holder, []string{runInfo, gateReviewedEnv, gateSecret}),
 		gateTraceOf([]string{"scripts/check"}, gateHolderArgv("437", "scripts/check"), []string{runInfo, gateSecret}),
 		gateTraceOf([]string{"scripts/proof", "list", "greeting"}, nil, []string{gateReviewedEnv}),
 		gateTraceOf([]string{"scripts/proof", "discover", "greeting"}, nil, []string{gateReviewedEnv, gateSecret}),
 		gateTraceOf([]string{"scripts/publish", "run", "c1"}, nil, []string{gateSecret}),
 		gateTraceOf(run, holder, []string{runInfo, gateReviewedEnv}),
+		gateTraceOf([]string{"scripts/check", "changed"}, gateHolderArgv("437", "scripts/check"),
+			[]string{runInfo, gateSecret}),
 	}
 	dir := t.TempDir()
 	for i, name := range names {
@@ -58,21 +61,29 @@ func gateObservation(name string) journeys.Event {
 	return journeys.Event{Source: "gate-observer", Kind: journeys.Proof, Name: name, Phase: "observed"}
 }
 
+// gateStatus is the public end of one observation: ok after every launch it counted, or failed with none.
+func gateStatus(outcome string) journeys.Event {
+	return journeys.Event{Source: "gate-observer", Kind: journeys.Proof, Name: "gate-observation", Phase: "end",
+		Outcome: outcome}
+}
+
 // Every traced launch is counted once by its fixed name, in the same order however its traces are listed, after the
-// unchanged private facts. Nothing a launch carried reaches the report.
+// unchanged private facts and before the ok status. Nothing a launch carried reaches the report.
 func TestGateFactsObservesEachLaunch(t *testing.T) {
 	t.Parallel()
 	want := []journeys.Event{
+		gateObservation("changed-package-gate"),
 		gateObservation("package-gate"),
 		gateObservation("recipe-discovery"),
 		gateObservation("recipe-run"),
 		gateObservation("recipe-run"),
 		gateObservation("unknown-proof-command"),
+		gateStatus("ok"),
 	}
-	for _, names := range [][6]string{
-		{"a", "b", "c", "d", "e", "f"},
-		{"f", "e", "d", "c", "b", "a"},
-		{"c", "f", "a", "e", "b", "d"},
+	for _, names := range [][7]string{
+		{"a", "b", "c", "d", "e", "f", "g"},
+		{"g", "f", "e", "d", "c", "b", "a"},
+		{"c", "g", "f", "a", "e", "b", "d"},
 	} {
 		dir := gateObservedTraces(t, names)
 		rec := &gateCapture{}
@@ -110,13 +121,13 @@ func TestGateFactsObservesEachLaunch(t *testing.T) {
 	}
 }
 
-// A read that fails, or a delivery cancelled before its facts are recorded, leaves only the private failure: no
-// launch is counted from facts the checks refuse. No launch counts nothing.
+// A read that fails, or a delivery cancelled before its facts are recorded, leaves the private failure and a failed
+// public status: no launch is counted from facts the checks refuse. No launch is a known zero, closed by an ok status.
 func TestGateFactsObservesNothingUnread(t *testing.T) {
 	t.Parallel()
-	names := [6]string{"a", "b", "c", "d", "e", "f"}
+	names := [7]string{"a", "b", "c", "d", "e", "f", "g"}
 	malformed := gateObservedTraces(t, names)
-	if err := os.WriteFile(filepath.Join(malformed, "g"), []byte("argv=scripts/check\x00"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(malformed, "h"), []byte("argv=scripts/check\x00"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
@@ -135,15 +146,15 @@ func TestGateFactsObservesNothingUnread(t *testing.T) {
 		if err := gateFactsIn(c.ctx, c.dir, rec); err == nil {
 			t.Errorf("%s: gateFactsIn succeeded", c.name)
 		}
-		failed := gateObserved(gateFactsEvent)
-		if !reflect.DeepEqual(rec.events, []journeys.Event{failed}) {
-			t.Errorf("%s: recorded %+v, want only %+v", c.name, rec.events, failed)
+		want := []journeys.Event{gateObserved(gateFactsEvent), gateStatus("failed")}
+		if !reflect.DeepEqual(rec.events, want) {
+			t.Errorf("%s: recorded %+v, want only %+v", c.name, rec.events, want)
 		}
 	}
 	rec := &gateCapture{}
-	if err := gateFactsIn(context.Background(), t.TempDir(), rec); err != nil || len(rec.events) != 1 ||
-		rec.events[0].Outcome != "ok" {
-		t.Errorf("no traces: recorded %+v, %v; want only ok facts", rec.events, err)
+	if err := gateFactsIn(context.Background(), t.TempDir(), rec); err != nil || len(rec.events) != 2 ||
+		rec.events[0].Outcome != "ok" || !reflect.DeepEqual(rec.events[1], gateStatus("ok")) {
+		t.Errorf("no traces: recorded %+v, %v; want only ok facts and status", rec.events, err)
 	}
 }
 
@@ -152,7 +163,7 @@ func TestGateFactsObservesNothingUnread(t *testing.T) {
 func TestGateObservationsLeaveOtherChecks(t *testing.T) {
 	t.Parallel()
 	rec := &gateCapture{}
-	dir := gateObservedTraces(t, [6]string{"a", "b", "c", "d", "e", "f"})
+	dir := gateObservedTraces(t, [7]string{"a", "b", "c", "d", "e", "f", "g"})
 	if err := gateFactsIn(context.Background(), dir, rec); err != nil {
 		t.Fatal(err)
 	}

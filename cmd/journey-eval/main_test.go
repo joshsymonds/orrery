@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -18,6 +20,12 @@ const revision = "baa6912ba3648ce0de291459aaee3a9ae4b0a228"
 // A failed command followed by another turn in the original process. The
 // independent assertion checks that the failure was handled as expected.
 func handoff(t *testing.T) timeline.Evidence {
+	t.Helper()
+	return handoffWith(t)
+}
+
+// handoffWith is handoff with extra events recorded after all of its own.
+func handoffWith(t *testing.T, extra ...journeys.Event) timeline.Evidence {
 	t.Helper()
 	log := observe.New()
 	emit := func(kind journeys.Kind, name, phase, cause, outcome string, n int) string {
@@ -38,6 +46,9 @@ func handoff(t *testing.T) timeline.Evidence {
 	log.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: "merge-blocked", Outcome: "ok"})
 	log.Emit(journeys.Event{Source: "go-tests", Kind: journeys.Command, Name: "merge-gate"})
 	log.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "begin", Outcome: "accepted"})
+	for _, e := range extra {
+		log.Emit(e)
+	}
 	sc := journeys.Scenario{Name: "handoff", Required: []string{"blocked"}}
 	ev, err := timeline.Report(sc, revision, journeys.Result{
 		Version: 1, Name: sc.Name, Revision: revision, Passed: true,
@@ -70,27 +81,34 @@ func TestOfflineWork(t *testing.T) {
 	}
 	var got struct {
 		Scenario, Revision, Verdict, Failure string
+		Dirty                                bool
 		Checks                               map[string]bool
 		Ambiguity                            []string
 		ElapsedNs                            int64
 		Roles                                map[string]map[string]int
-		Total, GoTests, Proof                map[string]int
+		Total, GoTests, ProofFacts           map[string]int
+		Proof                                json.RawMessage
+		GateObservation                      string
 		OwnerAcceptances                     int
 		Provider                             map[string]any
 	}
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Scenario != "handoff" || got.Revision != revision || got.Verdict != "pass" || got.Failure != "" ||
-		!got.Checks["blocked"] || len(got.Ambiguity) != 0 || got.ElapsedNs != 1e9 {
+	if got.Scenario != "handoff" || got.Revision != revision || got.Dirty || got.Verdict != "pass" ||
+		got.Failure != "" || !got.Checks["blocked"] || len(got.Ambiguity) != 0 || got.ElapsedNs != 1e9 {
 		t.Errorf("incorrect verdict or provenance: %s", &out)
 	}
 	d := got.Roles["director"]
 	if d["starts"] != 1 || d["prompts"] != 2 || d["promptBytes"] != 647 || d["commands"] != 1 ||
 		d["failedCommands"] != 1 || d["commandBytes"] != 194 || got.Roles["planner"]["starts"] != 1 ||
 		got.Total["starts"] != 2 || got.Total["commands"] != 1 || got.GoTests["merge-gate"] != 1 ||
-		got.Proof["merge-blocked"] != 1 || got.OwnerAcceptances != 1 {
+		got.ProofFacts["merge-blocked"] != 1 || got.OwnerAcceptances != 1 {
 		t.Errorf("work was lost or double counted: %s", &out)
+	}
+	// No gate observer: the launches are unknown, not zero, and the report remains valid.
+	if string(got.Proof) != "null" || got.GateObservation != "absent" {
+		t.Errorf("a proof fact or absent observation counted as launches: %s", &out)
 	}
 	if got.Provider["source"] != "offline" {
 		t.Fatalf("missing offline attribution: %s", &out)
@@ -306,5 +324,120 @@ func TestOfflineWorkSpecialist(t *testing.T) {
 	report.Events[0].Role = "not a role"
 	if len(measure(report).Ambiguity) == 0 {
 		t.Fatal("accepted a malformed role")
+	}
+}
+
+// Only launches the gate observer saw, closed by its ok status, are counted in proof. Without an observer, or after a
+// failed observation, the count is unknown (null). An unclosed, repeated or malformed observation is ambiguous.
+func TestGateObservation(t *testing.T) {
+	t.Parallel()
+	gate := func(name, phase, outcome string) journeys.Event {
+		return journeys.Event{Source: "gate-observer", Kind: journeys.Proof, Name: name, Phase: phase, Outcome: outcome}
+	}
+	launch := func(name string) journeys.Event { return gate(name, "observed", "") }
+	status := func(outcome string) journeys.Event { return gate("gate-observation", "end", outcome) }
+	observed := []journeys.Event{launch("changed-package-gate"), launch("package-gate"), launch("recipe-discovery"),
+		launch("recipe-run"), launch("recipe-run")}
+	attributed := launch("recipe-run")
+	attributed.Attempt = "process-1"
+	command := launch("package-gate")
+	command.Kind = journeys.Command
+	facts := map[string]int{"merge-blocked": 1}
+	cases := []struct {
+		name   string
+		events []journeys.Event
+		edit   func([]journeys.Event)
+		status string
+		proof  map[string]int // nil is unknown
+		facts  map[string]int
+	}{
+		{name: "absent", status: "absent"},
+		{name: "observed", events: slices.Concat(observed, []journeys.Event{status("ok")}), status: "ok",
+			proof: map[string]int{"changed-package-gate": 1, "package-gate": 1, "recipe-discovery": 1,
+				"recipe-run": 2, "unknown-proof-command": 0}},
+		{name: "none launched", events: []journeys.Event{status("ok")}, status: "ok",
+			proof: map[string]int{"changed-package-gate": 0, "package-gate": 0, "recipe-discovery": 0,
+				"recipe-run": 0, "unknown-proof-command": 0}},
+		{name: "failed", events: []journeys.Event{status("failed")}, status: "failed"},
+		{name: "another source", status: "absent", events: []journeys.Event{
+			{Source: "verifier", Kind: journeys.Proof, Name: "recipe-run", Phase: "observed"}},
+			facts: map[string]int{"merge-blocked": 1, "recipe-run": 1}},
+		{name: "unclosed", events: observed, status: "invalid"},
+		{name: "launch after status", events: []journeys.Event{status("ok"), launch("recipe-run")}, status: "invalid"},
+		{name: "launch with failure", events: []journeys.Event{launch("package-gate"), status("failed")},
+			status: "invalid"},
+		{name: "repeated status", events: []journeys.Event{status("ok"), status("ok")}, status: "invalid"},
+		{name: "unknown launch", events: []journeys.Event{launch("recipe-list"), status("ok")}, status: "invalid"},
+		{name: "unknown outcome", events: []journeys.Event{status("maybe")}, status: "invalid"},
+		{name: "launch outcome", events: []journeys.Event{gate("recipe-run", "observed", "ok"), status("ok")},
+			status: "invalid"},
+		{name: "attributed launch", events: []journeys.Event{attributed, status("ok")}, status: "invalid"},
+		{name: "other kind", events: []journeys.Event{command, status("ok")}, status: "invalid"},
+		{name: "dropped launch", events: slices.Concat(observed, []journeys.Event{status("ok")}), status: "invalid",
+			edit: func(es []journeys.Event) {
+				i := slices.IndexFunc(es, func(e journeys.Event) bool { return e.Source == "gate-observer" })
+				es[i].Seq = 0
+			}},
+	}
+	for _, c := range cases {
+		r := handoffWith(t, c.events...)
+		if c.edit != nil {
+			c.edit(r.Events)
+			r.Time, _ = timeline.Summarize(r.Events)
+		}
+		var out bytes.Buffer
+		ok := run([]string{revision, save(t, r)}, &out)
+		var got struct {
+			Proof           json.RawMessage
+			ProofFacts      map[string]int
+			GateObservation string
+			Ambiguity       []string
+		}
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		valid := c.status != "invalid"
+		if ok != valid || (len(got.Ambiguity) == 0) != valid || got.GateObservation != c.status {
+			t.Errorf("%s: wrong observation status or ambiguity: %s", c.name, &out)
+		}
+		var proof map[string]int
+		if err := json.Unmarshal(got.Proof, &proof); err != nil || (c.proof == nil) != (string(got.Proof) == "null") ||
+			!maps.Equal(proof, c.proof) {
+			t.Errorf("%s: proof %s, want %v", c.name, got.Proof, c.proof)
+		}
+		if c.facts == nil {
+			c.facts = facts
+		}
+		if !maps.Equal(got.ProofFacts, c.facts) {
+			t.Errorf("%s: proof facts %v, want %v", c.name, got.ProofFacts, c.facts)
+		}
+	}
+}
+
+// Rulings and kinds the evaluator does not know are counted rather than dropped, apart from peer work, and a dirty
+// revision is marked.
+func TestRulingsUnknownKindsAndDirty(t *testing.T) {
+	t.Parallel()
+	r := handoffWith(t,
+		journeys.Event{Source: "reviewer", Kind: journeys.Ruling, Name: "finding-review", Outcome: "fails"},
+		journeys.Event{Source: "peer", Kind: journeys.Ruling, Name: "choice", Attempt: "process-1", Role: "director"},
+		journeys.Event{Source: "reviewer", Kind: journeys.Ruling, Name: "finding-review", Outcome: "holds"},
+		journeys.Event{Source: "observer", Kind: "telemetry", Name: "sample"},
+	)
+	r.Revision += "-dirty"
+	var out bytes.Buffer
+	ok := run([]string{revision + "-dirty", save(t, r)}, &out)
+	var got struct {
+		Dirty        bool
+		Rulings      map[string]int
+		UnknownKinds int
+		Total        work
+	}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !ok || !got.Dirty || got.UnknownKinds != 1 || got.Total.Starts != 2 || got.Total.Prompts != 2 ||
+		!maps.Equal(got.Rulings, map[string]int{"finding-review": 2, "choice": 1}) {
+		t.Errorf("rulings, unknown kinds or dirty marker lost: %s", &out)
 	}
 }

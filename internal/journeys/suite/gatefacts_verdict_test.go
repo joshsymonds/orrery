@@ -141,6 +141,18 @@ func TestGateVerdict(t *testing.T) {
 	size := []string{gateSizeCheck}
 	facts := []string{gateLimitCheck, gateAdmissionCheck, gateEnvironmentCheck}
 	proof := []string{gateLimitCheck, gateAdmissionCheck, gateEnvironmentCheck}
+	// The changed-package gate is a check gate too, held to the same policy.
+	changed := func(edit func(*gateLaunch)) gateEdit {
+		l := gateLaunch{
+			Script:  "scripts/check",
+			Action:  "changed",
+			Holder:  true,
+			Limit:   gateLimitSeconds,
+			Granted: true,
+		}
+		edit(&l)
+		return gateAlso(l)
+	}
 	cases := []struct {
 		name  string
 		fails []string
@@ -160,6 +172,12 @@ func TestGateVerdict(t *testing.T) {
 		{"one gate at another limit", limits, gateAlso(gateLaunch{
 			Script: "scripts/check", Holder: true, Limit: 3600, Granted: true,
 		})},
+		{"changed gate as well", nil, changed(func(*gateLaunch) {})},
+		{"changed gate outside a holder", limits, changed(func(l *gateLaunch) { l.Holder, l.Limit = false, 0 })},
+		{"changed gate at another limit", limits, changed(func(l *gateLaunch) { l.Limit = 3600 })},
+		{"changed gate ungranted", admission, changed(func(l *gateLaunch) { l.Granted = false })},
+		{"changed gate reserved", admission, changed(func(l *gateLaunch) { l.Reserved = true })},
+		{"changed gate inherits the environment", environment, changed(func(l *gateLaunch) { l.Reviewed = true })},
 		// v0.86.420: ordinary grant, never a Warden reservation.
 		{"execution reserved", admission, gateOn("scripts/proof", "run", func(l *gateLaunch) { l.Reserved = true })},
 		{"gate reserved", admission, gateOn("scripts/check", "", func(l *gateLaunch) { l.Reserved = true })},
@@ -363,6 +381,9 @@ func TestGateTrace(t *testing.T) {
 		{"check gate", gateTraceOf([]string{"scripts/check"}, gateHolderArgv("437", "scripts/check"),
 			[]string{"HOME=/work/home", runInfo, gateDecoy}),
 			gateLaunch{Script: "scripts/check", Holder: true, Limit: 437, Granted: true}, true},
+		{"changed gate", gateTraceOf([]string{"scripts/check", "changed"}, gateHolderArgv("437", "scripts/check"),
+			[]string{runInfo, gateDecoy}),
+			gateLaunch{Script: "scripts/check", Action: "changed", Holder: true, Limit: 437, Granted: true}, true},
 		{
 			"reserved execution",
 			gateTraceOf([]string{"scripts/proof", "run", "greeting"},

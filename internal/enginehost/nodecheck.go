@@ -651,6 +651,9 @@ func (n *NodeChecks) checkGate(
 	started func(ctx context.Context, grant, holder string) error,
 ) gateRun {
 	gate := n.gate(worktree, check, started)
+	if store.IsOrdinaryMergeCheck(check) {
+		gate.checkout = &mergeCheckout{repo: repo, path: filepath.Join(n.worktrees, check.ID)}
+	}
 	gate.Host = host
 	gate.Move = gateMoveOf(n.hosts, n.roots, host, check.Argv, repo, check.Revision, n.gateStateDir)
 	return gate

@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"fmt"
+
 	"slices"
 	"strings"
 	"time"
@@ -225,6 +226,87 @@ func verifyMergeCheckout(ctx context.Context, plan gatePlan, revision string) er
 		return fmt.Errorf("merge gate checkout at %s changed before launch", revision)
 	}
 	return nil
+}
+
+// mergeCheckout is the detached worktree NodeChecks adds for one merge check
+// under its own state directory. launched records that an attempt passed the
+// launch fence there, so ignored output found later is that attempt's.
+type mergeCheckout struct {
+	path, repo string
+	launched   bool
+}
+
+// On recovery only a confirmed stop establishes a previous attempt here.
+// An old grant alone cannot authorize cleanup or another launch.
+func (c *mergeCheckout) noteLaunch(dir string) {
+	if c != nil && c.path == dir {
+		c.launched = true
+	}
+}
+
+// readyMergeCheckout runs after the release fence authorizes a launch. On a
+// relaunch in the same dedicated checkout it removes exactly the entries the
+// repository ignores, and only when the registered linked worktree is at
+// revision with nothing else changed. Anything else is left as it is and
+// refused. A first launch, or one in another directory, is left to
+// verifyMergeCheckout.
+func readyMergeCheckout(ctx context.Context, checkout *mergeCheckout, plan gatePlan, revision string) error {
+	if checkout == nil || !checkout.launched || plan.workdir != checkout.path {
+		return nil
+	}
+	leftover, err := InspectWorktreePath(ctx, plan.host, checkout.repo, checkout.path)
+	if err != nil {
+		return fmt.Errorf("merge gate relaunch: %w", err)
+	}
+	if leftover != WorktreeLeftoverSound {
+		return fmt.Errorf("merge gate relaunch: %s is %s, not its worktree", checkout.path, leftover)
+	}
+	if err = checkWritingWorkspace(ctx, plan.host, checkout.path); err != nil {
+		return fmt.Errorf("merge gate relaunch: %w", err)
+	}
+	head, err := stepGitResolve(ctx, plan.host, checkout.path, "HEAD")
+	if err != nil {
+		return fmt.Errorf("merge gate HEAD: %w", err)
+	}
+	if head != revision {
+		return fmt.Errorf("merge gate HEAD %s differs from %s; checkout left as it is", head, revision)
+	}
+	ignored, err := mergeCheckoutIgnored(ctx, plan.host, checkout.path, revision)
+	if err != nil || len(ignored) == 0 {
+		return err
+	}
+	if _, err = plan.host.Git(ctx, hostexec.GitCall{
+		Dir:  checkout.path,
+		Args: append([]string{"clean", "-f", "-d", "-X", "--"}, ignored...),
+		Env:  []string{"GIT_LITERAL_PATHSPECS=1"},
+	}); err != nil {
+		return fmt.Errorf("merge gate checkout: remove ignored output of the stopped attempt: %w", err)
+	}
+	return nil
+}
+
+// mergeCheckoutIgnored lists the ignored entries in dir, each wholly ignored
+// directory once. Any other change refuses the relaunch.
+func mergeCheckoutIgnored(ctx context.Context, host hostexec.Host, dir, revision string) ([]string, error) {
+	status, err := host.Git(ctx, hostexec.GitCall{Dir: dir, Args: []string{
+		"--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignored=traditional",
+		"--ignore-submodules=none",
+	}})
+	if err != nil {
+		return nil, fmt.Errorf("merge gate checkout: %w", err)
+	}
+	var ignored []string
+	for entry := range strings.SplitSeq(string(status), "\x00") {
+		if entry == "" {
+			continue
+		}
+		path, ok := strings.CutPrefix(entry, "!! ")
+		if !ok {
+			return nil, fmt.Errorf("merge gate checkout at %s changed beyond ignored output; left as it is", revision)
+		}
+		ignored = append(ignored, path)
+	}
+	return ignored, nil
 }
 
 func (n *NodeChecks) setCheckFence(gate *gateRun, check store.NodeCheck) error {

@@ -63,6 +63,8 @@ var errGateNoCommand = errors.New("enginehost: gate names no command")
 // A nil Move ends a gate that a ruling moves as not run.
 type gateRun struct {
 	releaseFence func(context.Context) (string, error)
+	// checkout is shared by every attempt of a merge gate's course.
+	checkout *mergeCheckout
 
 	placement placementReader
 	signals   *gateSignals
@@ -1086,9 +1088,13 @@ func fenceGateLaunch(
 		if held.Placed.Runner != "" {
 			return nil, errors.New("merge gate requires a directly checked worktree")
 		}
+		if checkoutErr := readyMergeCheckout(ctx, run.checkout, plan, run.Run.Revision); checkoutErr != nil {
+			return nil, checkoutErr
+		}
 		if checkoutErr := verifyMergeCheckout(ctx, plan, run.Run.Revision); checkoutErr != nil {
 			return nil, checkoutErr
 		}
+		run.checkout.noteLaunch(plan.workdir)
 	} else if expected != "" {
 		run.Argv = append(slices.Clone(run.Argv), "-expected-origin", expected)
 	}
@@ -1420,6 +1426,7 @@ func readoptServed(
 	if err != nil || ended {
 		return ruled, err
 	}
+	course.run.checkout.noteLaunch(plan.workdir)
 	return gateRerun(ctx, pools, course)
 }
 
@@ -1463,6 +1470,7 @@ func readoptEnded(
 		if err := gateEnd(ctx, plan.host, plan.dir); err != nil {
 			return gateResult{}, errors.Join(errGateLost, err)
 		}
+		course.run.checkout.noteLaunch(plan.workdir)
 		return gateRerun(ctx, pools, course)
 	case ok && gateEndedOnItsOwn(exit):
 		held, err := gateEndKept(ctx, pools, course.req, course.run, plan, grantID)

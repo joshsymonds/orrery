@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
@@ -23,8 +24,36 @@ import (
 const (
 	phaseStart    = "start"
 	phaseEnd      = "end"
+	outcomeOK     = "ok"
 	outcomeFailed = "failed"
 )
+
+// The gate observer's public events: one "observed" Proof per actual launch, then one "gate-observation" end whose
+// Outcome is ok after it recorded every launch, or failed with none. Launches are known only once an ok status closes
+// them.
+const (
+	gateObserver      = "gate-observer"
+	gateStatus        = "gate-observation"
+	phaseObserved     = "observed"
+	observationAbsent = "absent"
+	observationBad    = "invalid"
+)
+
+// gateLaunchNames are the gate observer's fixed launch names, each reported once known, including at zero.
+func gateLaunchNames() []string {
+	return []string{
+		"changed-package-gate", "package-gate", "recipe-discovery", "recipe-run", "unknown-proof-command",
+	}
+}
+
+func knownKind(kind journeys.Kind) bool {
+	switch kind {
+	case journeys.Process, journeys.Prompt, journeys.Tool, journeys.Protocol, journeys.Command, journeys.Proof,
+		journeys.Ruling, journeys.Intervention, journeys.Recovery, journeys.Barrier, journeys.Cleanup:
+		return true
+	}
+	return false
+}
 
 type work struct {
 	Starts         int `json:"starts"`
@@ -37,9 +66,12 @@ type work struct {
 	FailedCommands int `json:"failedCommands"`
 }
 
+// Proof holds only the gate observer's launches and is null when they are unknown. GateObservation says why: absent,
+// failed, invalid or ok. Every other Proof event is counted by name in ProofFacts.
 type summary struct {
 	Scenario         string              `json:"scenario"`
 	Revision         string              `json:"revision"`
+	Dirty            bool                `json:"dirty"`
 	Verdict          string              `json:"verdict"`
 	Failure          string              `json:"failure"`
 	Checks           map[string]bool     `json:"checks"`
@@ -50,12 +82,25 @@ type summary struct {
 	Total            work                `json:"total"`
 	GoTests          map[string]int      `json:"goTests"`
 	Proof            map[string]int      `json:"proof"`
+	GateObservation  string              `json:"gateObservation"`
+	ProofFacts       map[string]int      `json:"proofFacts"`
+	Rulings          map[string]int      `json:"rulings"`
+	UnknownKinds     int                 `json:"unknownKinds"`
 	AssessmentPages  int                 `json:"assessmentPages"`
 	AssessmentBytes  int                 `json:"assessmentBytes"`
 	OwnerAcceptances int                 `json:"ownerAcceptances"`
 	Interventions    int                 `json:"interventions"`
 	RecoveryEvents   int                 `json:"recoveryEvents"`
 	Provider         map[string]any      `json:"provider"`
+	gate             gateTally
+}
+
+// gateTally accumulates the gate observer's events until measure reads its result.
+type gateTally struct {
+	seen, invalid bool
+	status        string
+	launched      int
+	launches      map[string]int
 }
 
 func main() {
@@ -97,10 +142,11 @@ func run(args []string, out io.Writer) bool {
 
 func measure(r timeline.Evidence) summary {
 	s := summary{
-		Scenario: r.Name, Revision: r.Revision, ElapsedNs: r.Elapsed.Nanoseconds(),
-		Verdict: "fail", Failure: r.Failure, Ambiguity: []string{},
+		Scenario: r.Name, Revision: r.Revision, Dirty: strings.HasSuffix(r.Revision, "-dirty"),
+		ElapsedNs: r.Elapsed.Nanoseconds(), Verdict: "fail", Failure: r.Failure, Ambiguity: []string{},
 		Checks: map[string]bool{}, Roles: map[string]work{}, Attempts: map[string]*attempt{},
-		Proof: map[string]int{}, GoTests: map[string]int{},
+		ProofFacts: map[string]int{}, Rulings: map[string]int{}, GoTests: map[string]int{},
+		gate: gateTally{launches: map[string]int{}},
 		// Journey peers are scripted. Neither a process nor a turn is a billing record.
 		Provider: map[string]any{"source": "offline", "billedTokens": nil,
 			"cacheReadTokens": nil, "cacheWriteTokens": nil, "spend": nil},
@@ -114,6 +160,10 @@ func measure(r timeline.Evidence) summary {
 		if e.ID == "" || e.Source == "" || e.Name == "" || seq[e.Source] != e.Seq || e.Bytes < 0 ||
 			e.Elapsed < 0 || (i > 0 && r.Events[i-1].Elapsed > e.Elapsed) {
 			s.Ambiguity = append(s.Ambiguity, fmt.Sprintf("invalid event %d", i+1))
+			if e.Source == gateObserver {
+				// A skipped observer event leaves its launch count incomplete.
+				s.gate.seen, s.gate.invalid = true, true
+			}
 			continue
 		}
 		s.observe(e)
@@ -123,15 +173,25 @@ func measure(r timeline.Evidence) summary {
 			s.Ambiguity = append(s.Ambiguity, "incomplete peer work on "+a.launch.Attempt)
 		}
 	}
+	s.GateObservation, s.Proof = s.gate.result()
+	if s.GateObservation == observationBad {
+		s.Ambiguity = append(s.Ambiguity, "invalid or incomplete gate observation")
+	}
 	return s
 }
 
 func (s *summary) observe(e journeys.Event) {
 	switch {
+	case e.Source == gateObserver:
+		s.gate.observe(e)
+	case !knownKind(e.Kind):
+		s.UnknownKinds++
 	case e.Kind == journeys.Protocol:
 		s.protocol(e)
 	case e.Kind == journeys.Proof:
-		s.Proof[e.Name]++
+		s.ProofFacts[e.Name]++
+	case e.Kind == journeys.Ruling:
+		s.Rulings[e.Name]++
 	case e.Kind == journeys.Recovery:
 		s.RecoveryEvents++
 	case e.Kind == journeys.Intervention:
@@ -166,6 +226,43 @@ func (s *summary) protocol(e journeys.Event) {
 		s.AssessmentPages++
 		s.AssessmentBytes += e.Bytes
 	}
+}
+
+// observe accepts only the observer's bare launches and one status after them. Anything after the status, any other
+// name, phase or outcome, and any attribution, bytes or logical time make the observation invalid.
+func (g *gateTally) observe(e journeys.Event) {
+	g.seen = true
+	bare := e.Kind == journeys.Proof && e.Cause == "" && e.Attempt == "" && e.Role == "" && e.Model == "" &&
+		e.Harness == "" && e.Host == "" && e.Bytes == 0 && e.Logical == nil
+	switch {
+	case !bare || g.status != "":
+		g.invalid = true
+	case e.Phase == phaseObserved && e.Outcome == "" && slices.Contains(gateLaunchNames(), e.Name):
+		g.launches[e.Name]++
+		g.launched++
+	case e.Phase == phaseEnd && e.Name == gateStatus && (e.Outcome == outcomeOK || e.Outcome == outcomeFailed):
+		g.status = e.Outcome
+	default:
+		g.invalid = true
+	}
+}
+
+// result is the observation's status and its launch counts, which are nil unless an ok status closed them. A failed
+// observation records no launches, so launches before one are invalid.
+func (g *gateTally) result() (string, map[string]int) {
+	switch {
+	case !g.seen:
+		return observationAbsent, nil
+	case g.invalid || g.status == "" || (g.status == outcomeFailed && g.launched > 0):
+		return observationBad, nil
+	case g.status == outcomeFailed:
+		return outcomeFailed, nil
+	}
+	counts := make(map[string]int, len(gateLaunchNames()))
+	for _, name := range gateLaunchNames() {
+		counts[name] = g.launches[name]
+	}
+	return outcomeOK, counts
 }
 
 type attempt struct {

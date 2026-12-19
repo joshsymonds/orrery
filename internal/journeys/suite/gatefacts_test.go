@@ -59,12 +59,20 @@ const (
 	gateEffects      = "/work/home/journey-effects"
 )
 
-// The traced scripts and the scripts/proof actions gateChecks judges.
+// The traced scripts and the actions gateChecks judges. A scripts/check launch with or without gateChanged is a check
+// gate.
 const (
 	gateCheckScript = "scripts/check"
 	gateProofScript = "scripts/proof"
+	gateChanged     = "changed"
 	gateDiscover    = "discover"
 	gateRun         = "run"
+)
+
+// The public gate observation: gateObserverSource's Proof launches and the gateObservationEvent status that ends them.
+const (
+	gateObserverSource   = "gate-observer"
+	gateObservationEvent = "gate-observation"
 )
 
 // gateCaptureArgv is the TestGreeting capture the workflow's task names (workflow.Planner) and the gatherer submits.
@@ -72,7 +80,7 @@ func gateCaptureArgv() []string {
 	return []string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^" + workflow.TestName + "$", "."}
 }
 
-// gateLaunch is one traced start of scripts/check or scripts/proof.
+// gateLaunch is one traced start of scripts/check or scripts/proof. Action is the first argument of either.
 //
 // Holder is whether the script's parent process was `orrery holder`, and Limit the --gate-limit in seconds that holder
 // was started with; zero when the trace records no parent or the parent had none. Granted is whether orreryd's gate
@@ -111,13 +119,15 @@ func gateFacts(ctx context.Context, _ *runtime, rec journeys.Recorder) error {
 
 // gateFactsIn records the gate facts the traces in dir hold: first the private gateFactsEvent, unchanged, and then,
 // only once that event is ok, one public Proof observation per traced launch for the offline evaluator, which counts
-// actual executions by Name. Each carries only Source "gate-observer", Phase "observed" and a fixed Name:
-// "package-gate" for scripts/check, "recipe-discovery" and "recipe-run" for scripts/proof discover and run, and
-// "unknown-proof-command" for any other traced action, so an unexpected launch is still counted and visible. No argv,
-// recipe, identity, environment, output or Data is kept. A trace records a start, not a result, so Outcome stays
-// empty, and the traces carry no launch time, so no Elapsed or Logical is set; the recorder stamps the time this was
-// observed. Observations are sorted by Name, so the order traces are listed in never shows. A failed read records no
-// observation, leaving the private event's failure to fail its checks closed.
+// actual executions by Name. Each carries only Source gateObserverSource, Phase "observed" and a fixed Name:
+// "package-gate" for scripts/check, "changed-package-gate" for scripts/check changed, "recipe-discovery" and
+// "recipe-run" for scripts/proof discover and run, and "unknown-proof-command" for any other traced action, so an
+// unexpected launch is still counted and visible. No argv, recipe, identity, environment, output or Data is kept. A
+// trace records a start, not a result, so Outcome stays empty, and the traces carry no launch time, so no Elapsed or
+// Logical is set; the recorder stamps the time this was observed. Observations are sorted by Name, so the order traces
+// are listed in never shows. The public gateObserverStatus follows: ok after every observation, or failed with none
+// when the read fails, so the evaluator can tell a complete count from an unknown one and the private event's failure
+// still fails its checks closed.
 func gateFactsIn(ctx context.Context, dir string, rec journeys.Recorder) error {
 	e := gateObserved(gateFactsEvent)
 	launches, err := gateLaunches(dir)
@@ -132,6 +142,7 @@ func gateFactsIn(ctx context.Context, dir string, rec journeys.Recorder) error {
 	}
 	rec.Emit(e)
 	if err != nil {
+		rec.Emit(gateObserverStatus("failed"))
 		return err
 	}
 	names := make([]string, 0, len(launches))
@@ -140,6 +151,8 @@ func gateFactsIn(ctx context.Context, dir string, rec journeys.Recorder) error {
 		switch {
 		case l.Script == gateCheckScript && l.Action == "":
 			name = "package-gate"
+		case l.Script == gateCheckScript && l.Action == gateChanged:
+			name = "changed-package-gate"
 		case l.Script == gateProofScript && l.Action == gateDiscover:
 			name = "recipe-discovery"
 		case l.Script == gateProofScript && l.Action == gateRun:
@@ -149,9 +162,17 @@ func gateFactsIn(ctx context.Context, dir string, rec journeys.Recorder) error {
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		rec.Emit(journeys.Event{Source: "gate-observer", Kind: journeys.Proof, Name: name, Phase: "observed"})
+		rec.Emit(journeys.Event{Source: gateObserverSource, Kind: journeys.Proof, Name: name, Phase: "observed"})
 	}
+	rec.Emit(gateObserverStatus("ok"))
 	return nil
+}
+
+// gateObserverStatus is the public end of one gate observation with outcome. It carries nothing else.
+func gateObserverStatus(outcome string) journeys.Event {
+	return journeys.Event{
+		Source: gateObserverSource, Kind: journeys.Proof, Name: gateObservationEvent, Phase: "end", Outcome: outcome,
+	}
 }
 
 // gateSizes records how the product admitted the TestGreeting capture: t's session, while its step turn runs, asks the
@@ -261,6 +282,9 @@ func gateTrace(data []byte) (gateLaunch, bool, error) {
 	switch {
 	case argv[0] == gateCheckScript:
 		launch.Script = argv[0]
+		if len(argv) > 1 {
+			launch.Action = argv[1]
+		}
 	case argv[0] == gateProofScript && len(argv) > 1:
 		launch.Script, launch.Action = argv[0], argv[1]
 		if len(argv) > 2 {
@@ -394,7 +418,7 @@ func gateRead(events []journeys.Event, name string, v any) bool {
 }
 
 // gateEvery returns the launches of script, with action when it is not empty, or every action of script when it is.
-// scripts/check has no action, so its launches are matched by script alone.
+// gateChecks matches scripts/check by script alone, so the package and changed-package gates share one policy.
 func gateEvery(launches []gateLaunch, script, action string) []gateLaunch {
 	var matched []gateLaunch
 	for _, l := range launches {

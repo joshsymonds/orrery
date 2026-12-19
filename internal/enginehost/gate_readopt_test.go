@@ -593,3 +593,41 @@ func TestGateReadoptErrorsWithoutPools(t *testing.T) {
 		t.Fatal("the gate ran without pools")
 	}
 }
+
+func TestMergeGateReadoptStoppedWithIgnoredOutput(t *testing.T) {
+	t.Parallel()
+	repo := stepGitTestRepo(t)
+	stepGitTestWrite(t, repo, ".git/info/exclude", "output\n")
+	head := stepGitTestRun(t, repo, "rev-parse", "HEAD")
+	wt := filepath.Join(t.TempDir(), "merge")
+	stepGitTestRun(t, repo, "worktree", "add", "--detach", wt, head)
+	counter := filepath.Join(t.TempDir(), "started")
+	pools := &fakeGatePools{}
+	run := gateRun{
+		Host:     gateTestHost(),
+		Dir:      wt,
+		Limit:    time.Minute,
+		Name:     "stopped-merge",
+		StateDir: gateShortStateDir(t),
+		Gate:     "check",
+		Environ:  gateEnv("COUNTER=" + counter),
+		Argv: []string{
+			"/bin/sh",
+			"-c",
+			`if [ -e "$COUNTER" ]; then test ! -e output; exit $?; fi; echo left >output; echo ready >"$COUNTER"; exec sleep 60`,
+		},
+		releaseFence: func(context.Context) (string, error) { return "", nil },
+		checkout:     &mergeCheckout{repo: repo, path: wt},
+	}
+	run.Run.Revision = head
+	gateDetachedRun(t, pools, run, counter)
+	if err := holder.Stop(t.Context(), filepath.Join(run.StateDir, "holders", run.Name)); err != nil {
+		t.Fatal(err)
+	}
+	// Recreate the state a new controller has from the stored check.
+	run.checkout = &mergeCheckout{repo: repo, path: wt}
+	result, err := readoptGrantedGate(t.Context(), pools, gateGrantRequest(), run, "grant-1")
+	if err != nil || result.Exit != 0 {
+		t.Fatalf("stopped holder lost valid relaunch: %v, exit %d", err, result.Exit)
+	}
+}
