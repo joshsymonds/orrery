@@ -179,9 +179,10 @@ func (m ProofModel) ReviewRelease(
 	if defect := answer.incomplete(len(claims), brief.Duties); defect != "" {
 		return nil, fmt.Errorf("release review step %s is incomplete: %s: %w", id, defect, proof.ErrInvalid)
 	}
+	summary := answer.summary(id, brief.EpicReviews)
 	out := make([]ReleaseVerdict, len(claims))
 	for i, c := range claims {
-		out[i] = answer.verdict(id, i+1, c)
+		out[i] = answer.verdict(id, summary, i+1, c)
 	}
 	return out, nil
 }
@@ -225,6 +226,16 @@ func (brief ReleaseBrief) validateDuties() error {
 		}
 		duties[d.Name] = true
 	}
+	for _, review := range brief.EpicReviews {
+		if blank(review.Name) || blank(review.Step) || review.Revision != brief.Candidate || review.Verdict != "holds" {
+			return fmt.Errorf(
+				"no passing specialist step for %q on %s: %w",
+				review.Name,
+				brief.Candidate,
+				proof.ErrInvalid,
+			)
+		}
+	}
 	return nil
 }
 
@@ -235,6 +246,14 @@ func releasePrompt(role *proof.RoleContext, brief ReleaseBrief, claims []Release
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n%s\n%s%s\n", role.Priorities, releasePriority, releaseInstruction, assessInstruction)
+	if len(brief.EpicReviews) > 0 {
+		b.WriteString(
+			"Each epicReviews entry names a specialist duty and the step that passed it on this candidate. Challenge any gap you find.\n",
+		)
+	}
+	if brief.GateOutput != "" {
+		b.WriteString("Use gateOutput to judge duties that depend on the results of candidate and base checks.\n")
+	}
 	if len(brief.Skips) > 0 {
 		b.WriteString(releaseSkipInstruction + "\n")
 	}
@@ -406,7 +425,7 @@ func (a releaseAnswer) blocks(i int) bool {
 
 // summary attributes the integrated review to every claim it judged: the reviewer step that judged it, distinct from
 // the Director whose authority the request carries, its conclusion, and each challenge with the duty it answers.
-func (a releaseAnswer) summary(step string) string {
+func (a releaseAnswer) summary(step string, reviews []ReleaseEpicReview) string {
 	parts := make([]string, 0, len(a.Challenges))
 	for _, ch := range a.Challenges {
 		part := fmt.Sprintf("[%s] %s: %s (%s)", ch.Source, ch.Challenge, ch.Finding, ch.Duty)
@@ -415,12 +434,16 @@ func (a releaseAnswer) summary(step string) string {
 		}
 		parts = append(parts, part)
 	}
-	return "Integrated release review step " + step + ": " + a.Reason + " Challenges: " + strings.Join(parts, "; ")
+	summary := "Integrated release review step " + step + ": " + a.Reason + " Challenges: " + strings.Join(parts, "; ")
+	for _, review := range reviews {
+		summary += fmt.Sprintf(" Specialist %s passed in step %s.", review.Name, review.Step)
+	}
+	return summary
 }
 
 // verdict binds the judgment of claim index i to its own request, as AssessProof binds a single joint answer. A
 // refusal names the reviewer step and the claim.
-func (a releaseAnswer) verdict(step string, i int, c ReleaseClaim) ReleaseVerdict {
+func (a releaseAnswer) verdict(step, summary string, i int, c ReleaseClaim) ReleaseVerdict {
 	refuse := func(defect string) ReleaseVerdict {
 		return ReleaseVerdict{Err: fmt.Errorf("release review step %s claim %d: %s: %w", step, i, defect,
 			proof.ErrInvalid)}
@@ -445,7 +468,7 @@ func (a releaseAnswer) verdict(step string, i int, c ReleaseClaim) ReleaseVerdic
 	if err != nil {
 		return ReleaseVerdict{Err: fmt.Errorf("release review step %s claim %d: %w", step, i, err)}
 	}
-	decision.Reason += " " + a.summary(step)
+	decision.Reason += " " + summary
 	if decision.State == proofMissing {
 		return ReleaseVerdict{Decision: decision}
 	}

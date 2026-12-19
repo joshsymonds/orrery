@@ -377,6 +377,15 @@ func TestReleaseReviewRejectsIncompleteReviews(t *testing.T) {
 func TestReleaseReviewBindsClaimsBeforeAsking(t *testing.T) {
 	t.Parallel()
 	for name, mutate := range map[string]func(*releaseFixture){
+		"specialist on another candidate": func(f *releaseFixture) {
+			f.brief.EpicReviews = []ReleaseEpicReview{{Name: "budget", Step: "specialist", Revision: "old", Verdict: "holds"}}
+		},
+		"specialist without a step": func(f *releaseFixture) {
+			f.brief.EpicReviews = []ReleaseEpicReview{{Name: "budget", Revision: f.brief.Candidate, Verdict: "holds"}}
+		},
+		"specialist with a gap": func(f *releaseFixture) {
+			f.brief.EpicReviews = []ReleaseEpicReview{{Name: "budget", Step: "specialist", Revision: f.brief.Candidate, Verdict: "gap"}}
+		},
 		"no claims": func(f *releaseFixture) { f.claims = nil },
 		"same obligation twice": func(f *releaseFixture) {
 			f.claims[1] = releaseClaimFor("accepted-claim", "accepted-claim")
@@ -591,6 +600,31 @@ func TestReleaseReviewAttributesItsVerdictsToTheReviewerStep(t *testing.T) {
 	for i, v := range verdicts {
 		if v.Err != nil || !strings.Contains(v.Decision.Reason, want) {
 			t.Errorf("claim %d decision does not name its reviewer step: %v %v", i+1, v.Decision, v.Err)
+		}
+	}
+}
+
+func TestReleaseReviewCitesSpecialistOnEveryClaim(t *testing.T) {
+	t.Parallel()
+	f := newReleaseFixture(releaseClean)
+	f.brief.EpicReviews = []ReleaseEpicReview{{
+		Name: "budget", Step: "specialist-step", Revision: f.brief.Candidate, Verdict: "holds",
+	}}
+	f.brief.GateOutput = "candidate gate results"
+	verdicts, err := f.review(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instructions, _, _ := strings.Cut(f.probe.starts[0].Prompt, "\nRelease ")
+	for _, field := range []string{"epicReviews", "gateOutput"} {
+		if !strings.Contains(instructions, field) {
+			t.Errorf("reviewer has no guidance on %s", field)
+		}
+	}
+	for i, v := range verdicts {
+		if v.Err != nil || !strings.Contains(v.Decision.Reason, "budget") ||
+			!strings.Contains(v.Decision.Reason, "specialist-step") {
+			t.Errorf("claim %d does not cite specialist step and duty: %v", i+1, v.Err)
 		}
 	}
 }

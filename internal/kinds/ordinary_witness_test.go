@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -128,5 +129,28 @@ func TestOrdinaryWitnessNoEligibleTests(t *testing.T) {
 		if facts, skips, err := OrdinaryWitness(rows); err == nil {
 			t.Errorf("accepted %s with facts %q and skips %+v", label, facts, skips)
 		}
+	}
+}
+
+func TestOrdinaryWitnessRequiresGateOutputEvenForComposition(t *testing.T) {
+	t.Parallel()
+	rows, _ := ordinaryWitnessRows()
+	epic := rows.Epic
+	epic.DoneGates = []string{"verify"}
+	epic.Gates = nil
+	epic.ProofPin = &proof.Pin{Base: epic.Base, Repository: "repo", Host: "host", SHA256: "pin"}
+	epic.Repository, epic.Host = "repo", "host"
+	stages, err := proof.PinStages(epic.ProofPin, "object", []byte(`version=1
+[[bindings]]
+stage="integrate"
+scope={required=true,phases=["suite"]}
+checks=[{name="verify",phase="suite",argv=["tool","test"],limit=120}]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	epic.ProofStages = stages
+	if checks, err := OrdinaryGateChecks(store.EpicFlow{Epic: epic, Runs: rows.Runs}); err == nil {
+		t.Fatalf("a binding alone supplied specialist evidence: %v", checks)
 	}
 }

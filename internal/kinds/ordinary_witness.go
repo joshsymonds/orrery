@@ -49,15 +49,12 @@ func OrdinaryGateChecks(flow store.EpicFlow) ([]store.NodeCheck, error) {
 		return nil, errors.New("no current integration for gate output")
 	}
 	var checks []store.NodeCheck
-	unified := compositionChecks(rows.Epic, kindIntegrate)
 	for i, gate := range rows.Epic.DoneGates {
 		if choice.Skips(gate) {
 			continue
 		}
-		check, end := checkChain(run, rows, donePart(i), true)
-		if end.outcome == chainNone && slices.Contains(unified, gate) {
-			continue // The composition binding ran this gate outside the node.
-		}
+		// A composition binding alone cannot supply the output a specialist needs.
+		check, _ := checkChain(run, rows, donePart(i), true)
 		if check.State != store.NodeEnded || check.Path != run.Path || check.Epic != rows.Epic.ID ||
 			check.Revision != run.Revision || check.Gate != gate || check.Stopped != "" || !checkPassed(check) {
 			return nil, fmt.Errorf("no completed Done gate %s on %s for integration %s", gate, run.Revision, run.Path)
