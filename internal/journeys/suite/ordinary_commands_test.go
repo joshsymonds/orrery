@@ -52,7 +52,8 @@ const testInvocations = "/work/test-invocations"
 // Each go test records itself before exec. A kind counts only for its exact
 // argv, argument by argument, and its command environment: the reporter's
 // member run and claim capture under the project command environment, and the
-// direct capture, gates and fresh checkout without it. Reported gates
+// direct capture, gates and fresh checkout without it. A direct capture
+// needs the holder's run info and no Warden reservation. Reported gates
 // also require their corresponding report path and run-info file. Any other go test is
 // unknown. No paths, arguments or environment values leave the world.
 const countGo = `#!/usr/bin/env bash
@@ -81,7 +82,7 @@ if [[ ${1:-} == test ]]; then
             kind=farewell-recipe
         fi
     elif [[ ! -v GREETING_COMMAND_ENV ]]; then
-        if is "${capture[@]}"; then
+        if is "${capture[@]}" && [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]]; then
             kind=direct
         elif is test "${farewell[@]}"; then
             kind=farewell-reproduction
