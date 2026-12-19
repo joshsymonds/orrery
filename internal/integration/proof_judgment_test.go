@@ -14,7 +14,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/interpret"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -104,15 +103,9 @@ func TestProofJudgment(t *testing.T) {
 			if run {
 				reason = "The late toolchain lock changed. Rerun the batch because the previous report cannot cover the new binary."
 			}
-			v := kinds.SettleVerification(
-				kinds.VerifyEnd{
-					Done: true,
-					Return: fmt.Sprintf(
-						`{"gates":[{"gate":"batch","run":%t,"reason":%q}],"requirements":[]}`,
-						run,
-						reason,
-					),
-				},
+			v := kinds.SettlePlannedVerification(
+				store.EpicTurn{Seq: 1, Step: "planner"},
+				fmt.Sprintf(`{"gates":[{"gate":"batch","run":%t,"reason":%q}],"reproductions":[]}`, run, reason),
 				[]kinds.DoneGate{{Name: "batch"}, {Name: "focused"}},
 				kinds.VerifyScope{},
 			)
@@ -195,21 +188,11 @@ func TestProofJudgment(t *testing.T) {
 				store.ParkHistory{},
 			)
 			traceCheck(t, err)
-			checkChangeGuide(t, prompt, "You decide and record", "change_get")
-		})
-		t.Run("verification", func(t *testing.T) {
-			prompt, err := interpret.ReplayVerifyPrompt(traceProducer, c.Scope.Base, c.Scope.Candidate)
-			traceCheck(t, err)
-			checkChangeGuide(
-				t,
-				prompt,
-				"We should only test deltas that we believe might have shifted.",
-				"Reuse prior results where their inputs and assertions still hold.",
-				"least costly set of gates",
-				"Run both only when each addresses a plausible gap",
-				"A skip records no pass",
-				c.Scope.Base,
-				c.Scope.Candidate,
+			checkChangeGuide(t, prompt, "You decide and record", "change_get",
+				"We should only test deltas that we believe might have shifted",
+				"Skip one only when nothing it checks can have shifted.",
+				"The independent reviewer sees each skip and its reason",
+				"the release proves each on the integrated",
 			)
 		})
 		t.Run("evidence_judge", func(t *testing.T) {
@@ -381,7 +364,7 @@ func judgmentBatch(t *testing.T, name string) {
 	}
 	scope := kinds.VerifyScopeOf(run, rows, 0)
 	if name == "mandatory_capture" {
-		scope.Floor = []string{"R1"}
+
 		rows.Epic.Tasks = []store.ChangeTask{{Seq: 1, Requirements: []string{"R1"}}}
 	}
 	reply := `{"gates":[],"requirements":[],"reproductions":[{"requirement":"R1","run":false,"reason":"unchanged test and base"}]}`
@@ -392,25 +375,33 @@ func judgmentBatch(t *testing.T, name string) {
 		reply = strings.Replace(reply, "false", "true", 1)
 	}
 	for _, done := range []bool{true, false} {
-		v := kinds.SettleVerification(kinds.VerifyEnd{Step: "v", Done: done, Return: reply}, nil, scope)
+		selection := reply
+		if !done {
+			selection = ""
+		}
+		v := kinds.SettlePlannedVerification(store.EpicTurn{Seq: 1, Step: "planner"}, selection, nil, scope)
 		run.Result = fmt.Sprintf(`{"composed":[{"task":1}],"verification":%s}`, traceJSON(t, v))
 		act := (kinds.Integrate{}).Decide(kinds.Node{Run: run}, rows)
 		t.Logf("done=%t choice=%+v action=%+v", done, v, act)
 		switch {
+		case !done:
+			if v.Unplanned == "" || act.Kind != kinds.ActEnd || act.Outcome != "failed" {
+				t.Fatal(act)
+			}
 		case name == "after_release":
 			if len(scope.Tests) != 0 || act.Kind != kinds.ActAdvance {
 				t.Fatal(act)
 			}
-		case name == "mandatory_capture" && done:
-			if act.Kind != kinds.ActCapture || !slices.Contains(act.Items, "R1") {
+		case name == "mandatory_capture":
+			if act.Kind != kinds.ActAdvance || v.Deferred != kinds.DeferredToRelease || !strings.Contains(act.Output, "the release proves R1") {
 				t.Fatal(act)
 			}
-		case name == "skip_without_credit" && done:
+		case name == "skip_without_credit":
 			if act.Kind != kinds.ActAdvance || len(act.IDs) != 0 ||
 				!strings.Contains(act.Output, "skipped reproduction R1") {
 				t.Fatal(act)
 			}
-		case name != "mandatory_capture":
+		default:
 			if act.Kind != kinds.ActRepro || len(act.IDs) != 1 {
 				t.Fatal(act)
 			}
