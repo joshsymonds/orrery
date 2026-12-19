@@ -170,11 +170,21 @@ func TestShipperCorrectsGroupingAfterPush(t *testing.T) {
 	if why := shippingMembers(members, queue); why != "" {
 		t.Fatalf("compatible contributions refused: %s", why)
 	}
-	queue[1].Published = 1
-	if why := shippingMembers(members, queue); !strings.Contains(why, queue[1].ID) {
-		t.Fatalf("group with partially published work needs a targeted correction, got %q", why)
-	}
-	if why := shippingMembers(members[1:], queue); why != "" {
-		t.Fatalf("solo continuation refused: %s", why)
+	for _, prepared := range []bool{false, true} {
+		queue[1].Prepared = prepared
+		if !prepared {
+			queue[1].Published = 1
+		} else {
+			queue[1].Published = 0
+		}
+		if why := shippingMembers(members, queue); !strings.Contains(why, queue[1].ID) {
+			t.Fatalf("group containing an existing release needs a targeted correction, got %q", why)
+		}
+		if why := shippingMembers(members[1:], queue); why != "" {
+			t.Fatalf("solo continuation refused: %s", why)
+		}
+		if shippingEffects(queue[0], queue) == shippingEffects(queue[1], queue) {
+			t.Fatal("prompt advertises the existing candidate as available for grouping")
+		}
 	}
 }

@@ -501,5 +501,10 @@ func shipmentNode(ctx context.Context, q *sqlcgen.Queries, id string) (NodeRun, 
 // It can continue alone. Combining it would replace its admitted head.
 func (e ShippingEntry) canSelect(d Shipping) bool {
 	return e.Ready() && e.Repository == d.Target && e.Last.Destination == d.Destination &&
-		(len(d.Members) == 1 || !e.Prepared && e.Published == 0)
+		(len(d.Members) == 1 || e.CanGroup())
+}
+
+// CanGroup reports whether a new composition can still choose this contribution's candidate.
+func (e ShippingEntry) CanGroup() bool {
+	return e.Ready() && !e.Prepared && e.Published == 0
 }

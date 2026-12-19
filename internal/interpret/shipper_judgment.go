@@ -185,7 +185,7 @@ func shippingEffects(e store.ShippingEntry, queue []store.ShippingEntry) string 
 		return "-"
 	}
 	for _, peer := range queue {
-		if peer.Ready() && peer.Published == 0 && e.Published == 0 && peer.Last.Destination == e.Last.Destination &&
+		if peer.CanGroup() && e.CanGroup() && peer.Last.Destination == e.Last.Destination &&
 			compatibleShipping([]store.ShippingEntry{e, peer}) {
 			return peer.ID
 		}
@@ -267,8 +267,8 @@ func shippingMembers(chosen []string, queue []store.ShippingEntry) string {
 		if !ok {
 			return fmt.Sprintf("Choose each ready ID at most once from %s, or wait.", strings.Join(ids, ", "))
 		}
-		if len(chosen) > 1 && e.Published > 0 {
-			return fmt.Sprintf("%s has already published. Select it alone to continue, or omit it.", id)
+		if len(chosen) > 1 && !e.CanGroup() {
+			return fmt.Sprintf("%s has an existing release. Select it alone to continue, or omit it.", id)
 		}
 		delete(available, id)
 		members = append(members, e)
