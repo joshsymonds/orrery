@@ -131,6 +131,8 @@ func nativeRolesTrace(t *testing.T) []journeys.Event {
 		{Source: "director", Kind: journeys.Tool, Name: nativeRolesTaskEvent, Phase: "end", Data: routeJSON(t, task)},
 	}
 	for _, x := range []nativeRoleTurn{writer, verifier} {
+		events = append(events, journeys.Event{Source: "peer", Kind: journeys.Process, Name: "model", Phase: "start",
+			Attempt: x.Attempt, Harness: "codex"})
 		events = append(events, journeys.Event{
 			Source: "peer", Kind: journeys.Protocol, Name: nativeRolesTurnEvent, Phase: "end", Attempt: x.Attempt,
 			Harness: x.Harness, Model: x.Model, Data: routeJSON(t, x),
@@ -244,6 +246,11 @@ func TestNativeRolesVerdictRejectsDepartures(t *testing.T) {
 		{"unstored caller", launch, verifierTurn(func(x *nativeRoleTurn) { x.Caller = sessionID })},
 		{"writer step read-only", launch, step(nativeTraceWriterStep, func(s *nativeStep) { s.ReadOnly = true })},
 		{"verifier step writable", launch, step(nativeTraceVerifyStep, func(s *nativeStep) { s.ReadOnly = false })},
+		{"missing process starts", launch, dropEvents("model")},
+		{"extra native process", launch, func(t *testing.T, events []journeys.Event) []journeys.Event {
+			t.Helper()
+			return append(events, journeys.Event{Source: "peer", Kind: journeys.Process, Name: "model", Phase: "start", Attempt: "process-99", Harness: "codex"})
+		}},
 		{"no writer turn", launch, nativeDropTurn(nativeTraceWriterStep)},
 		{"no verifier turn", launch, nativeDropTurn(nativeTraceVerifyStep)},
 		{"extra verifier step", launch, editEvents(nativeRolesStepsEvent, func(steps *[]nativeStep) {

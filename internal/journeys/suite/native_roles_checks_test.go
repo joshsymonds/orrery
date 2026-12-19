@@ -160,6 +160,7 @@ func nativeRolesVerdict(events []journeys.Event) []journeys.Check {
 
 // nativeRolesView is what a native roles case observed; broken is set when any of its events does not decode.
 type nativeRolesView struct {
+	starts      []string
 	turns       []nativeRoleTurn
 	steps       [][]nativeStep
 	tasks       []nativeTask
@@ -173,6 +174,10 @@ func nativeRolesObserve(events []journeys.Event) nativeRolesView {
 	for _, e := range events {
 		var err error
 		switch {
+		case e.Source == "peer" && e.Kind == journeys.Process && e.Name == "model" && e.Phase == "start" &&
+			e.Harness == roles.HarnessCodex:
+			// Codex only learns the routed model after startup. Join by process attempt.
+			v.starts = append(v.starts, e.Attempt)
 		case e.Source == "peer" && e.Name == nativeRolesTurnEvent:
 			err = routeAppend(e.Data, &v.turns)
 		case e.Source == "owner" && e.Name == nativeRolesStepsEvent:
@@ -267,7 +272,7 @@ func (v nativeRolesView) stored() bool {
 // launched reports whether one writer turn and one integrated verifier turn ran, each once from its own process under
 // its own stored step, on native Codex and its role's routed model, with only the writer's step writable.
 func (v nativeRolesView) launched() bool {
-	if len(v.steps) != 1 || len(v.steps[0]) != 2 ||
+	if len(v.starts) != 2 || len(v.steps) != 1 || len(v.steps[0]) != 2 ||
 		len(v.turnsOf(workflow.Writer)) != 1 || len(v.turnsOf(nativeRolesVerifier)) != 1 {
 		return false
 	}
@@ -275,7 +280,8 @@ func (v nativeRolesView) launched() bool {
 	attempts := make(map[string]bool, len(v.turns))
 	for _, x := range v.turns {
 		s, e, known := v.role(x)
-		if !known || x.Attempt == "" || callers[x.Caller] || attempts[x.Attempt] || s.ReadOnly == e.writer ||
+		if !known || x.Attempt == "" || !slices.Contains(v.starts, x.Attempt) ||
+			callers[x.Caller] || attempts[x.Attempt] || s.ReadOnly == e.writer ||
 			x.Harness != roles.HarnessCodex || x.Model != e.native {
 			return false
 		}
