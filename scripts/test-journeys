@@ -71,18 +71,15 @@ journeys() {
 case $ORRERY_JOURNEY_PROOF in
   private-delivery|private-delivery-units)
     # Ordinary builds cannot exercise the isolated daemon switch or tagged store tests. Require a passing test of each
-    # prefix across the four packages, the private controller's integrated release review and its keeping of Orrery's
+    # prefix across the selected packages, the private controller's integrated release review and its keeping of Orrery's
     # own test parsimony reviewer among them. private-delivery-units, which check-changed runs, stops here.
     ORRERY_PRIVATE_DELIVERY=ordinary-v1 focused \
-      'TestEnabledTagged TestOrdinaryDeliveryHoldsCombinedWake TestOrdinaryDeliveryShippedChange TestOrdinaryFulfillment TestCollectionWithoutDirectorDesk TestOrdinaryDelivery TestReleaseReview TestIntegratedReviewKeepsOrreryTestParsimony' \
-      -tags=orrery_private_delivery ./internal/ordinary ./internal/store ./internal/planner ./cmd/orreryd
-    # The explicit pack then runs the private controller against a target that moves during review, each case in its
-    # own run, since a case selector names one: first a clean merge that needs a fresh review before it ships, then a
-    # merge that fails a real package test and stops before publication.
+      'TestEnabledTagged TestOrdinaryDeliveryHoldsCombinedWake TestOrdinaryDeliveryShippedChange TestOrdinaryFulfillment TestCollectionWithoutDirectorDesk TestOrdinaryDelivery TestReleaseReview TestReleaseReviewRejectsUnobservedMergeGate TestIntegratedReviewKeepsOrreryTestParsimony TestOrdinaryMergeWaitsForAdmittedGate TestOfflineWork TestReportIdentityAndVerdict TestMisattributedWork' \
+      -tags=orrery_private_delivery ./internal/ordinary ./internal/store ./internal/planner ./cmd/orreryd ./internal/interpret ./cmd/journey-eval
+    # Share the compiled binaries across four isolated worlds. Check the selection as well as each result.
     if [[ $ORRERY_JOURNEY_PROOF == private-delivery ]]; then
-      for name in ordinary-move ordinary-move-failure; do
-        export ORRERY_JOURNEY_PROOF=case-$name
-        journeys
+      journeys
+      for name in ordinary-delivery ordinary-parsimony ordinary-move ordinary-move-failure; do
         grep -qxF -- "$name" "$out/selected" || { echo "Journey $name was not selected" >&2; exit 1; }
       done
     fi

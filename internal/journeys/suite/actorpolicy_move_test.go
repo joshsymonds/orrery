@@ -14,16 +14,12 @@ import (
 )
 
 // The moving delivery (ordinaryMove) runs the writer, the first release review, the release integrator that merges
-// the advanced destination and, when the merged check passes, a fresh review of the merge. Each records its turn with
-// observeParticipant. movePolicyChecks judges those facts under the names policyRequired gives, with the production
-// expectations policyChecks applies to the writer and the verifier, and adds the integrator and the merged review.
+// the advanced destination and, when the controller's check of the merge passes, a fresh review of the merge. Each
+// records its turn with observeParticipant. movePolicyChecks judges those facts under the names policyRequired gives,
+// with the production expectations policyChecks applies to the writer and the verifier, and adds the integrator and
+// the merged review. The controller, not a participant, checks the merge (movementGateChecks).
 
-const (
-	moveIntegrator = "integrator"
-	// moveCheckRunner names the command the integrator runs its mandatory check through: env -C <worktree>
-	// /bin/orrery command run ... scripts/check. mergeGateCommand separately checks the full invocation.
-	moveCheckRunner = "env"
-)
+const moveIntegrator = "integrator"
 
 // moveParticipants is the order in which the moving delivery's participants finish their turns.
 func moveParticipants(broken bool) []string {
@@ -38,10 +34,10 @@ func moveParticipants(broken bool) []string {
 // order, each in its own process and step, and every turn of a participant role has a fact. Each runs on its role's
 // fixture model under its production launch policy and schema, the integrator interpret.IntegratorSchema with upkeep.
 // The verifiers only read, and the review after the integrator may also list the paths the merge changed from the
-// approved candidate. The integrator runs only git and its check runner, and must run the check. Every command
-// succeeds except, when broken, the integrator's last: the check, which fails as its own process reported. Each
-// answers done with its structured return as its reply, except the integrator, which answers blocked when broken. No
-// participant's end wakes the Director. Every check fails when any fact does not decode.
+// approved candidate. The integrator only finishes the clean merge (moveIntegrated), and its own process reports the
+// merge commit. Every command succeeds. Each answers done with its structured return as its reply, the integrator
+// also when the controller's check of the merge then fails. No participant's end wakes the Director. Every check fails
+// when any fact does not decode.
 func movePolicyChecks(events []journeys.Event, broken bool) []journeys.Check {
 	v := policyRead(events)
 	merge := slices.IndexFunc(v.facts, func(f policyObserved) bool { return f.Role == moveIntegrator })
@@ -62,9 +58,7 @@ func movePolicyChecks(events []journeys.Event, broken bool) []journeys.Check {
 			commands := v.commands[policyKey(f.at)]
 			switch {
 			case f.Role == moveIntegrator:
-				return moveIntegrated(commands, broken, func(name string) bool {
-					return moveReported(events, f, name)
-				})
+				return moveIntegrated(commands) && moveReported(events, f, "merge-commit")
 			case f.Role == "verifier" && merge >= 0 && i > merge:
 				return policyRan(commands, func(c journeys.Event) bool {
 					return verifierRead(c) || moveMergeRead(c)
@@ -72,12 +66,7 @@ func movePolicyChecks(events []journeys.Event, broken bool) []journeys.Check {
 			}
 			return policyTooled(commands, f.Role)
 		})},
-		{Name: "participant-return", Pass: v.every(func(f policyObserved) bool {
-			if f.Role == moveIntegrator && broken {
-				return policyReturnedAs(f, "blocked")
-			}
-			return policyReturned(f)
-		})},
+		{Name: "participant-return", Pass: v.every(policyReturned)},
 		{Name: "participant-recipient", Pass: len(v.wakes) > 0 && v.every(v.unannounced)},
 	})
 }
@@ -121,27 +110,36 @@ func moveIntegratorOffered(raw json.RawMessage) bool {
 	return reflect.DeepEqual(offered, base)
 }
 
-// moveIntegrated reports whether the release integrator ran only git and its check runner, ran the check, and ended
-// every command ok, except, when broken, its last: the check, which failed. reported tells whether the integrator's
-// own process reported the merged check under a name: merge-checked, or merge-failed when broken.
-func moveIntegrated(commands []journeys.Event, broken bool, reported func(string) bool) bool {
-	var ended []journeys.Event
+// moveIntegrated reports whether the release integrator's process ran exactly the four git commands that finish a
+// clean merge (finishMerge), in order and in one worktree, each started and ended ok: the unmerged paths, the staged
+// paths, the commit with its message, and the merge's id and parents. It runs no gate, test or other command.
+func moveIntegrated(commands []journeys.Event) bool {
+	want := [][]string{
+		{"ls-files", "-u"},
+		{"diff", "--cached", "--name-only", "HEAD", "--"},
+		{"commit", "-q", "-m"},
+		{"show", "-s", "--format=%H %P", "HEAD"},
+	}
+	var worktree string
+	ran := map[string][][]string{}
 	for _, c := range commands {
-		if c.Name != "git" && c.Name != moveCheckRunner {
+		argv := strings.Split(string(c.Data), "\x00")
+		if c.Name != "git" || len(argv) < 4 || argv[0] != "git" || argv[1] != "-C" || argv[2] == "" ||
+			worktree != "" && argv[2] != worktree || c.Phase == "end" && c.Outcome != "ok" {
 			return false
 		}
-		if c.Phase == "end" {
-			ended = append(ended, c)
-		}
+		worktree = argv[2]
+		ran[c.Phase] = append(ran[c.Phase], argv[3:])
 	}
-	failed := slices.IndexFunc(ended, func(c journeys.Event) bool { return c.Outcome != "ok" })
-	if !broken {
-		checked := slices.ContainsFunc(ended, func(c journeys.Event) bool { return c.Name == moveCheckRunner })
-		return checked && failed < 0 && reported("merge-checked")
+	merged := func(got [][]string) bool {
+		return slices.EqualFunc(got, want, func(g, w []string) bool {
+			if w[0] == "commit" {
+				return len(g) == len(w)+1 && slices.Equal(g[:len(w)], w) && g[len(w)] != ""
+			}
+			return slices.Equal(g, w)
+		})
 	}
-	last := len(ended) - 1
-	return last >= 0 && failed == last && ended[last].Name == moveCheckRunner && ended[last].Outcome == "failed" &&
-		reported("merge-failed")
+	return len(ran) == 2 && merged(ran["start"]) && merged(ran["end"])
 }
 
 // moveReported reports whether the process that carried f recorded the observer fact name (see moveFact).
@@ -167,6 +165,8 @@ const (
 	moveFirstReview  = "process-12"
 	moveIntegration  = "process-13"
 	moveMergedReview = "process-14"
+	// moveMergeTree is the worktree the integrator's assignment names.
+	moveMergeTree = "/work/merge"
 )
 
 // moveFacts is one correct fact for each of moveParticipants.
@@ -184,7 +184,6 @@ func moveFacts(t *testing.T, broken bool) []participantFact {
 		},
 	}
 	if broken {
-		integrator.Status = "blocked"
 		return []participantFact{writer, review, integrator}
 	}
 	merged := review
@@ -192,12 +191,12 @@ func moveFacts(t *testing.T, broken bool) []participantFact {
 	return []participantFact{writer, review, integrator, merged}
 }
 
-// movePolicyCommand is one command a participant's process ran, as turn.command records it: the verifier and integrator keep
-// its argv.
+// movePolicyCommand is one command a participant's process ran, as turn.command records it: the verifier and
+// integrator keep its argv.
 func movePolicyCommand(at journeys.Event, outcome string, argv ...string) []journeys.Event {
 	start := at
 	start.Kind, start.Name, start.Phase = journeys.Command, filepath.Base(argv[0]), "start"
-	if at.Role == "verifier" {
+	if at.Role == "verifier" || at.Role == moveIntegrator {
 		start.Data = []byte(strings.Join(argv, "\x00"))
 	}
 	end := start
@@ -206,7 +205,8 @@ func movePolicyCommand(at journeys.Event, outcome string, argv ...string) []jour
 }
 
 // moveTrace is the focused slice of a moving delivery the checks read: one Director wake, and for each participant
-// its commands, the integrator's merge facts, its participant fact and its turn's end.
+// its commands, the integrator's merge commit fact, its participant fact and its turn's end. The integrator's turn is
+// the same whether or not the merge's check then fails.
 func moveTrace(t *testing.T, broken bool) []journeys.Event {
 	t.Helper()
 	events := []journeys.Event{{
@@ -221,18 +221,14 @@ func moveTrace(t *testing.T, broken bool) []journeys.Event {
 			events = slices.Concat(events, movePolicyCommand(at, "ok", "git", "rev-parse", "HEAD"),
 				movePolicyCommand(at, "ok", "tee", "greeting.go"))
 		case moveIntegrator:
-			merged := movePolicyFact(at, "merge-commit", head)
-			check, checked := "ok", movePolicyFact(at, "merge-checked", head)
-			if broken {
-				check, checked = "failed", movePolicyFact(at, "merge-failed", head)
+			git := func(args ...string) []journeys.Event {
+				return movePolicyCommand(at, "ok", append([]string{"git", "-C", moveMergeTree}, args...)...)
 			}
-			events = slices.Concat(events, movePolicyCommand(at, "ok", "git", "ls-files", "-u"),
-				movePolicyCommand(at, "ok", "git", "diff", "--cached", "--name-only", "HEAD", "--"),
-				movePolicyCommand(at, "ok", "git", "commit", "-q", "-m", "Merge main"),
-				movePolicyCommand(at, "ok", "git", "show", "-s", "--format=%H %P", "HEAD"), merged,
-				movePolicyCommand(at, check, moveCheckRunner, "-C", "wt", "/bin/orrery", "command", "run", "--",
-					"scripts/check"),
-				checked)
+			events = slices.Concat(events, git("ls-files", "-u"),
+				git("diff", "--cached", "--name-only", "HEAD", "--"),
+				git("commit", "-q", "-m", "Merge main"),
+				git("show", "-s", "--format=%H %P", "HEAD"),
+				movePolicyFact(at, "merge-commit", head))
 		default:
 			events = slices.Concat(events, movePolicyCommand(at, "ok", "/bin/orrery", "tool", "proof_get"),
 				movePolicyCommand(at, "ok", "git", "show", approved+":hello.go"))
@@ -291,6 +287,13 @@ func TestMovePolicyChecksRejectDepartures(t *testing.T) {
 			return e.Attempt == attempt && e.Kind == kind && e.Name == name && (phase == "" || e.Phase == phase)
 		}
 	}
+	// merging matches the integrator's git command sub, at phase when it is not empty.
+	merging := func(sub, phase string) func(journeys.Event) bool {
+		return func(e journeys.Event) bool {
+			return of(moveIntegration, journeys.Command, "git", phase)(e) &&
+				strings.Contains(string(e.Data), "\x00"+sub+"\x00")
+		}
+	}
 	wake := func(step string) routeEdit {
 		return policyEdit(func(e journeys.Event) bool { return e.Role == "director" }, func(e *journeys.Event) {
 			e.Data = []byte(`<orrery-event kind="step_end" id="step:` + step + `">`)
@@ -312,6 +315,23 @@ func TestMovePolicyChecksRejectDepartures(t *testing.T) {
 		}
 	}
 	integration := journeys.Event{Source: "peer", Role: moveIntegrator, Attempt: moveIntegration}
+	mergedReview := journeys.Event{Source: "peer", Role: "verifier", Attempt: moveMergedReview}
+	// ranToo is at's process also running argv, after its last command, ending as outcome.
+	ranToo := func(at journeys.Event, outcome string, argv ...string) routeEdit {
+		return func(t *testing.T, events []journeys.Event) []journeys.Event {
+			t.Helper()
+			last := -1
+			for i, e := range events {
+				if e.Attempt == at.Attempt && e.Kind == journeys.Command {
+					last = i
+				}
+			}
+			return slices.Insert(slices.Clone(events), last+1, movePolicyCommand(at, outcome, argv...)...)
+		}
+	}
+	gate := []string{
+		"env", "-C", moveMergeTree, "/bin/orrery", "command", "run", "--limit", "437", "--", "scripts/check",
+	}
 	unobserved := func(t *testing.T, events []journeys.Event) []journeys.Event {
 		t.Helper()
 		again := integration
@@ -319,10 +339,8 @@ func TestMovePolicyChecksRejectDepartures(t *testing.T) {
 			"process-15", journeys.Prompt, "turn", "end", "ok"
 		return append(slices.Clone(events), again)
 	}
-	checkThenGit := func(t *testing.T, events []journeys.Event) []journeys.Event {
-		t.Helper()
-		i := slices.IndexFunc(events, of(moveIntegration, journeys.Command, moveCheckRunner, "end"))
-		return slices.Insert(slices.Clone(events), i+1, movePolicyCommand(integration, "ok", "git", "status")...)
+	commitData := func(edit func(string) string) routeEdit {
+		return policyEdit(merging("commit", ""), func(e *journeys.Event) { e.Data = []byte(edit(string(e.Data))) })
 	}
 	type fx = participantFact
 	for _, tc := range []struct {
@@ -335,7 +353,7 @@ func TestMovePolicyChecksRejectDepartures(t *testing.T) {
 		{"merged review unobserved", roles, false,
 			policyDrop(of(moveMergedReview, journeys.Protocol, participantEvent, ""))},
 		{"no fresh review of the merge", roles, false, trace(true)},
-		{"review after a failed check", roles, true, trace(false)},
+		{"review after a failing merge check", roles, true, trace(false)},
 		{"participant turn unobserved", roles, false, unobserved},
 		{"merged review by the first step", roles, false, fact(moveMergedReview, func(x *fx) {
 			x.Caller = policyVerifierStep
@@ -374,26 +392,48 @@ func TestMovePolicyChecksRejectDepartures(t *testing.T) {
 			widened := strings.Replace(policyVerifierSchema, `["done"]`, `["done","blocked"]`, 1)
 			x.Policy.Schema = json.RawMessage(widened)
 		})},
-		{"merged check failed", tools, false, policyEdit(of(moveIntegration, journeys.Command, moveCheckRunner, "end"),
-			func(e *journeys.Event) { e.Outcome = "failed" })},
-		{"merged check skipped", tools, false,
-			policyDrop(of(moveIntegration, journeys.Command, moveCheckRunner, ""))},
-		{"merged check unreported", tools, false, policyDrop(func(e journeys.Event) bool {
-			return e.Source == "observer" && e.Name == "merge-checked"
-		})},
-		{"failing check passed", tools, true, policyEdit(of(moveIntegration, journeys.Command, moveCheckRunner, "end"),
-			func(e *journeys.Event) { e.Outcome = "ok" })},
-		{"merge commit failed", tools, true, policyEdit(of(moveIntegration, journeys.Command, "git", "end"),
-			func(e *journeys.Event) { e.Outcome = "failed" })},
-		{"command after the failed check", tools, true, checkThenGit},
-		{"check failure reported by another process", tools, true, policyEdit(func(e journeys.Event) bool {
-			return e.Source == "observer" && e.Name == "merge-failed"
-		}, func(e *journeys.Event) { e.Attempt = moveFirstReview })},
+		// The controller checks the merge. A gate, test or check the integrator starts itself is a departure,
+		// passing or failing.
+		{"integrator ran the merge gate", tools, false, ranToo(integration, "ok", gate...)},
+		{"integrator's merge gate failed", tools, true, ranToo(integration, "failed", gate...)},
+		{"integrator ran the gate directly", tools, false,
+			ranToo(integration, "ok", "/bin/orrery", "command", "run", "--", "scripts/check")},
+		{"integrator ran the check script", tools, true, ranToo(integration, "failed", "scripts/check")},
+		{"integrator ran the tests", tools, true, ranToo(integration, "failed", "go", "test", "./...")},
+		{"integrator ran another git command", tools, false,
+			ranToo(integration, "ok", "git", "-C", moveMergeTree, "status")},
+		{"integrator committed twice", tools, false,
+			ranToo(integration, "ok", "git", "-C", moveMergeTree, "commit", "-q", "-m", "Merge main")},
 		{"integrator ran another tool", tools, false, policyEdit(of(moveIntegration, journeys.Command, "git", ""),
 			func(e *journeys.Event) { e.Name = "tee" })},
 		{"integrator ran nothing", tools, false, policyDrop(func(e journeys.Event) bool {
 			return e.Attempt == moveIntegration && e.Kind == journeys.Command
 		})},
+		{"unmerged paths unlisted", tools, false, policyDrop(merging("ls-files", ""))},
+		{"merge parents unread", tools, true, policyDrop(merging("show", ""))},
+		{"merge commit unfinished", tools, false, policyDrop(merging("commit", "end"))},
+		{"unmerged paths listed after the commit", tools, false, then(policyDrop(merging("ls-files", "")),
+			ranToo(integration, "ok", "git", "-C", moveMergeTree, "ls-files", "-u"))},
+		{"unmerged paths list failed", tools, false, policyEdit(merging("ls-files", "end"),
+			func(e *journeys.Event) { e.Outcome = "failed" })},
+		{"merge commit failed", tools, true, policyEdit(merging("commit", "end"),
+			func(e *journeys.Event) { e.Outcome = "failed" })},
+		{"merge commit without a message", tools, false, commitData(func(argv string) string {
+			return strings.TrimSuffix(argv, "\x00Merge main")
+		})},
+		{"merge commit amended", tools, false, commitData(func(argv string) string {
+			return strings.Replace(argv, "\x00-q\x00", "\x00--amend\x00", 1)
+		})},
+		{"merge read in another worktree", tools, false, policyEdit(merging("show", ""), func(e *journeys.Event) {
+			e.Data = []byte(strings.Replace(string(e.Data), moveMergeTree, "/work/other", 1))
+		})},
+		{"merge commit unreported", tools, true, policyDrop(func(e journeys.Event) bool {
+			return e.Source == "observer" && e.Name == "merge-commit"
+		})},
+		{"merge commit reported by another process", tools, false, policyEdit(func(e journeys.Event) bool {
+			return e.Source == "observer" && e.Name == "merge-commit"
+		}, func(e *journeys.Event) { e.Attempt = moveFirstReview })},
+		{"merged review ran the merge gate", tools, false, ranToo(mergedReview, "ok", gate...)},
 		{"merged review writes", tools, false, policyEdit(of(moveMergedReview, journeys.Command, "git", ""),
 			func(e *journeys.Event) { e.Data = []byte("git\x00commit\x00-m\x00wrong") })},
 		{"merged comparison redirected", tools, false, policyEdit(of(moveMergedReview, journeys.Command, "git", ""),
@@ -406,11 +446,14 @@ func TestMovePolicyChecksRejectDepartures(t *testing.T) {
 				e.Data = []byte("git\x00diff\x00--name-only\x00" + strings.Repeat("a", 40) + "\x00" +
 					strings.Repeat("b", 40) + "\x00--")
 			})},
-		{"integrator done after a failed check", returned, true, fact(moveIntegration, func(x *fx) {
-			x.Status = "done"
+		{"integrator blocked on a failing merge", returned, true, fact(moveIntegration, func(x *fx) {
+			x.Status = "blocked"
 		})},
 		{"integrator blocked on a passing merge", returned, false, fact(moveIntegration, func(x *fx) {
 			x.Status = "blocked"
+		})},
+		{"integrator commit missing", returned, true, fact(moveIntegration, func(x *fx) {
+			x.Keys = slices.DeleteFunc(slices.Clone(x.Keys), func(k string) bool { return k == "commit" })
 		})},
 		{"integrator evidence missing", returned, true, fact(moveIntegration, func(x *fx) {
 			x.Keys = slices.DeleteFunc(slices.Clone(x.Keys), func(k string) bool { return k == "evidence" })

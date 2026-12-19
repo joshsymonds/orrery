@@ -48,6 +48,9 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 			requireWardenWork(&all[i])
 		}
 	}
+	if explicit && proof == "private-delivery" {
+		return registry.Select(all, []string{"ordinary-delivery", parsimonyCase, ordinaryMoveCase, brokenMergeCase})
+	}
 	if explicit {
 		return registry.Pack(all, proof)
 	}
@@ -156,4 +159,23 @@ func (r runner) experiment(t *testing.T, cases []journeys.Scenario) runner {
 		t.Fatalf("build private controller: %v", err)
 	}
 	return r
+}
+
+func TestPrivateControllerComparison(t *testing.T) {
+	t.Parallel()
+	got, err := selectCases("private-delivery", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, sc := range got {
+		names = append(names, sc.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(
+		names,
+		[]string{"ordinary-delivery", "ordinary-move", "ordinary-move-failure", "ordinary-parsimony"},
+	) {
+		t.Fatalf("unexpected private comparison %v", names)
+	}
 }

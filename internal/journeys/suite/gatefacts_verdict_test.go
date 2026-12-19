@@ -199,17 +199,123 @@ func TestGateVerdict(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			checks := gateChecks(gateFactEvents(t, c.edit))
-			var names, failed []string
-			for _, check := range checks {
-				names = append(names, check.Name)
-				if !check.Pass {
-					failed = append(failed, check.Name)
-				}
+			if failed := gateFailed(t, gateChecks(gateFactEvents(t, c.edit))); !slices.Equal(failed, c.fails) {
+				t.Errorf("failed %v, want %v", failed, c.fails)
 			}
-			if !slices.Equal(names, gateRequired()) {
-				t.Fatalf("checks %v, want each of %v once in order", names, gateRequired())
+		})
+	}
+}
+
+// gateFailed is the names of the failed checks, after checking that checks are gateRequired in order.
+func gateFailed(t *testing.T, checks []journeys.Check) []string {
+	t.Helper()
+	var names, failed []string
+	for _, check := range checks {
+		names = append(names, check.Name)
+		if !check.Pass {
+			failed = append(failed, check.Name)
+		}
+	}
+	if !slices.Equal(names, gateRequired()) {
+		t.Fatalf("checks %v, want each of %v once in order", names, gateRequired())
+	}
+	return failed
+}
+
+// gateMerged is the ordinary check gate the controller admits for the merge with a moved target.
+func gateMerged() gateLaunch {
+	return gateLaunch{Script: gateCheckScript, Holder: true, Limit: gateLimitSeconds, Granted: true}
+}
+
+// gateNodeSize is one node check run as command_metrics answers it to an ordinary delivery.
+func gateNodeSize() gateSize {
+	return gateSize{
+		Kind: string(grants.KindNodeCheck), Granted: true, Cores: new(gateCores), Memory: new(gateNodeMemory),
+	}
+}
+
+// gateMoved is what a moving delivery leaves, then edit: gateOrdinary's launches with the controller's check of the
+// merge last, and the two check gates' node check runs, the merge's last.
+func gateMoved(edit gateEdit) gateEdit {
+	return gateEdit{
+		launches: func(ls []gateLaunch) []gateLaunch {
+			ls = append(ls, gateMerged())
+			if edit.launches != nil {
+				ls = edit.launches(ls)
 			}
+			return ls
+		},
+		sizes: func([]gateSize) []gateSize {
+			ss := []gateSize{gateNodeSize(), gateNodeSize()}
+			if edit.sizes != nil {
+				ss = edit.sizes(ss)
+			}
+			return ss
+		},
+		events: edit.events,
+	}
+}
+
+// The controller admits exactly two check gates, the candidate's and the merge's, each an ordinary node check. A gate
+// the release integrator starts itself, a third gate or a missing one fails.
+func TestMovementGateVerdict(t *testing.T) {
+	t.Parallel()
+	limits := []string{gateLimitCheck}
+	admission := []string{gateAdmissionCheck}
+	environment := []string{gateEnvironmentCheck}
+	size := []string{gateSizeCheck}
+	merge := func(edit func(*gateLaunch)) gateEdit {
+		return gateEdit{launches: func(ls []gateLaunch) []gateLaunch {
+			edit(&ls[len(ls)-1])
+			return ls
+		}}
+	}
+	mergeSized := func(edit func(*gateSize)) gateEdit {
+		return gateEdit{sizes: func(ss []gateSize) []gateSize {
+			edit(&ss[len(ss)-1])
+			return ss
+		}}
+	}
+	// What the release integrator's own `orrery command run -- scripts/check` left before the controller ran it.
+	participant := gateLaunch{Script: gateCheckScript, Granted: true, Reviewed: true}
+	cases := []struct {
+		name  string
+		fails []string
+		edit  gateEdit
+	}{
+		{"moving delivery", nil, gateEdit{}},
+		{"merge unchecked", limits, gateEdit{launches: func(ls []gateLaunch) []gateLaunch { return ls[:len(ls)-1] }}},
+		{"merge checked twice", limits, gateAlso(gateMerged())},
+		{"merge checked by the integrator", slices.Concat(limits, environment), merge(func(l *gateLaunch) {
+			*l = participant
+		})},
+		{"integrator gate attempt as well", slices.Concat(limits, environment), gateAlso(participant)},
+		{"merge outside a holder", limits, merge(func(l *gateLaunch) { l.Holder = false })},
+		{"merge at another limit", limits, merge(func(l *gateLaunch) { l.Limit = 3600 })},
+		{"merge ungranted", admission, merge(func(l *gateLaunch) { l.Granted = false })},
+		{"merge reserved", admission, merge(func(l *gateLaunch) { l.Reserved = true })},
+		{"merge inherits the environment", environment, merge(func(l *gateLaunch) { l.Reviewed = true })},
+		{"no discovery", environment, gateWithout(gateProofScript, gateDiscover)},
+		{"execution unreviewed", environment, gateOn(gateProofScript, gateRun, func(l *gateLaunch) {
+			l.Reviewed = false
+		})},
+		{"no named execution", slices.Concat(limits, admission, environment), gateWithout(gateProofScript, gateRun)},
+		{"merge unmeasured", size, gateEdit{sizes: func(ss []gateSize) []gateSize { return ss[:1] }}},
+		{"third measured gate", size, gateEdit{sizes: func(ss []gateSize) []gateSize {
+			return append(ss, gateNodeSize())
+		}}},
+		{"merge as a capture", size, mergeSized(func(s *gateSize) { s.Kind = string(grants.KindCapture) })},
+		{"merge unsized", size, mergeSized(func(s *gateSize) { s.Cores, s.Memory = nil, nil })},
+		{"merge sized otherwise", size, mergeSized(func(s *gateSize) { s.Memory = new(gateMemory) })},
+		{"merge ruled", size, mergeSized(func(s *gateSize) { s.Ruled = true })},
+		{"merge ungranted metric", size, mergeSized(func(s *gateSize) { s.Granted = false })},
+		{"facts unread", slices.Concat(limits, admission, environment), gateUnread(gateFactsEvent)},
+		{"sizes unread", size, gateUnread(gateSizesEvent)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			failed := gateFailed(t, movementGateChecks(gateFactEvents(t, gateMoved(c.edit))))
 			if !slices.Equal(failed, c.fails) {
 				t.Errorf("failed %v, want %v", failed, c.fails)
 			}
@@ -345,12 +451,11 @@ func TestGateLaunches(t *testing.T) {
 
 func TestOrdinaryGateAdmission(t *testing.T) {
 	t.Parallel()
-	memory := int64(768 << 20)
 	for _, valid := range []bool{true, false} {
 		events := gateFactEvents(t, gateSized(func(s *gateSize) {
 			if valid {
 				s.Kind = string(grants.KindNodeCheck)
-				s.Memory = &memory
+				s.Memory = new(gateNodeMemory)
 			}
 		}))
 		for _, check := range ordinaryGateChecks(events) {

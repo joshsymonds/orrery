@@ -48,12 +48,13 @@ const (
 )
 
 // What the delivery pins: the check gate's limit in the project's .orrery/project.toml, the size the scripted gatherer
-// submits with evidence_capture (delivery_test.go's turn.capture), the variable scripts/command-env exports and the
-// effects file it lives in.
+// submits with evidence_capture (delivery_test.go's turn.capture), the memory the controller sizes the check gate at as
+// a grants.KindNodeCheck, the variable scripts/command-env exports and the effects file it lives in.
 const (
 	gateLimitSeconds = 437
 	gateCores        = 3.0
 	gateMemory       = int64(800000000)
+	gateNodeMemory   = int64(768 << 20)
 	gateReviewedEnv  = "GREETING_COMMAND_ENV=reviewed"
 	gateEffects      = "/work/home/journey-effects"
 )
@@ -105,8 +106,21 @@ var errGateTrace = errors.New("gate facts: malformed trace")
 // gateFacts records the gate facts the delivery's traces hold, once every participant is done and the release is
 // verified. It reads only the private world's effect traces.
 func gateFacts(ctx context.Context, _ *runtime, rec journeys.Recorder) error {
+	return gateFactsIn(ctx, gateEffects, rec)
+}
+
+// gateFactsIn records the gate facts the traces in dir hold: first the private gateFactsEvent, unchanged, and then,
+// only once that event is ok, one public Proof observation per traced launch for the offline evaluator, which counts
+// actual executions by Name. Each carries only Source "gate-observer", Phase "observed" and a fixed Name:
+// "package-gate" for scripts/check, "recipe-discovery" and "recipe-run" for scripts/proof discover and run, and
+// "unknown-proof-command" for any other traced action, so an unexpected launch is still counted and visible. No argv,
+// recipe, identity, environment, output or Data is kept. A trace records a start, not a result, so Outcome stays
+// empty, and the traces carry no launch time, so no Elapsed or Logical is set; the recorder stamps the time this was
+// observed. Observations are sorted by Name, so the order traces are listed in never shows. A failed read records no
+// observation, leaving the private event's failure to fail its checks closed.
+func gateFactsIn(ctx context.Context, dir string, rec journeys.Recorder) error {
 	e := gateObserved(gateFactsEvent)
-	launches, err := gateLaunches(gateEffects)
+	launches, err := gateLaunches(dir)
 	if err == nil {
 		err = ctx.Err()
 	}
@@ -117,7 +131,27 @@ func gateFacts(ctx context.Context, _ *runtime, rec journeys.Recorder) error {
 		e.Outcome = "ok"
 	}
 	rec.Emit(e)
-	return err
+	if err != nil {
+		return err
+	}
+	names := make([]string, 0, len(launches))
+	for _, l := range launches {
+		name := "unknown-proof-command"
+		switch {
+		case l.Script == gateCheckScript && l.Action == "":
+			name = "package-gate"
+		case l.Script == gateProofScript && l.Action == gateDiscover:
+			name = "recipe-discovery"
+		case l.Script == gateProofScript && l.Action == gateRun:
+			name = "recipe-run"
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		rec.Emit(journeys.Event{Source: "gate-observer", Kind: journeys.Proof, Name: name, Phase: "observed"})
+	}
+	return nil
 }
 
 // gateSizes records how the product admitted the TestGreeting capture: t's session, while its step turn runs, asks the
@@ -281,18 +315,25 @@ func gateRequired() []string {
 //   - gateSizeCheck: every answered run is Granted and none is Warden, and at least one is a grants.KindCapture run
 //     submitted at exactly gateCores and gateMemory. Engine-started reproductions may submit no size of their own.
 func gateChecks(events []journeys.Event) []journeys.Check {
-	return gateChecksFor(events, string(grants.KindCapture), gateMemory, false)
+	return gateChecksFor(events, string(grants.KindCapture), gateMemory, 0)
 }
 
+// ordinaryGateChecks is gateChecks for a delivery whose sizes are its check gates' grants.KindNodeCheck runs.
 func ordinaryGateChecks(events []journeys.Event) []journeys.Check {
-	return gateChecksFor(events, string(grants.KindNodeCheck), 768<<20, false)
+	return gateChecksFor(events, string(grants.KindNodeCheck), gateNodeMemory, 0)
 }
 
+// movementGateChecks is ordinaryGateChecks for a delivery whose target moved: the controller admitted exactly two check
+// gates, the approved candidate's and the merge's, and command_metrics answers exactly their two runs. Each launch and
+// each run must hold as ordinaryGateChecks requires of one; no participant starts a gate of its own.
 func movementGateChecks(events []journeys.Event) []journeys.Check {
-	return gateChecksFor(events, string(grants.KindNodeCheck), 768<<20, true)
+	return gateChecksFor(events, string(grants.KindNodeCheck), gateNodeMemory, 2)
 }
 
-func gateChecksFor(events []journeys.Event, kind string, memory int64, merge bool) []journeys.Check {
+// gateChecksFor judges gateChecks with sizes of kind at memory. gates, when positive, is the exact number of
+// scripts/check launches and of answered runs, every one of them of kind at gateCores and memory; otherwise there must
+// be at least one launch and one such run.
+func gateChecksFor(events []journeys.Event, kind string, memory int64, gates int) []journeys.Check {
 	var launches []gateLaunch
 	var sizes []gateSize
 	facts := gateRead(events, gateFactsEvent, &launches)
@@ -301,15 +342,8 @@ func gateChecksFor(events []journeys.Event, kind string, memory int64, merge boo
 	checks, runs := gateEvery(launches, gateCheckScript, ""), gateEvery(launches, gateProofScript, gateRun)
 	discoveries, proofs := gateEvery(launches, gateProofScript, gateDiscover), gateEvery(launches, gateProofScript, "")
 
-	// The integrator issues an admitted command under the reviewed environment.
-	// Its --limit is checked in mergeGateCommand. Only the node gate uses --gate-limit.
-	nodes := checks
-	if merge {
-		nodes = slices.DeleteFunc(slices.Clone(checks), func(l gateLaunch) bool { return l.Reviewed })
-	}
-	limit := facts && len(nodes) > 0 && !slices.ContainsFunc(nodes, func(l gateLaunch) bool {
-		return !l.Holder || l.Limit != gateLimitSeconds
-	})
+	limit := facts && len(checks) > 0 && (gates <= 0 || len(checks) == gates) &&
+		!slices.ContainsFunc(checks, func(l gateLaunch) bool { return !l.Holder || l.Limit != gateLimitSeconds })
 	// A named project proof inherits the check limit. Accepted claims
 	// instead carry the limit declared by their evidence item.
 	named := false
@@ -325,13 +359,14 @@ func gateChecksFor(events []journeys.Event, kind string, memory int64, merge boo
 		!slices.ContainsFunc(checks, func(l gateLaunch) bool { return !l.Granted || l.Reserved })
 	environment := facts && len(discoveries) > 0 && len(runs) > 0 &&
 		!slices.ContainsFunc(proofs, func(l gateLaunch) bool { return !l.Reviewed }) &&
-		((merge && len(checks) == 2 && len(nodes) == 1) || (!merge && !slices.ContainsFunc(checks, func(l gateLaunch) bool { return l.Reviewed })))
+		!slices.ContainsFunc(checks, func(l gateLaunch) bool { return l.Reviewed })
+	sizedAs := func(s gateSize) bool {
+		return s.Kind == kind && s.Cores != nil && *s.Cores == gateCores && s.Memory != nil && *s.Memory == memory
+	}
 	size := sized &&
 		!slices.ContainsFunc(sizes, func(s gateSize) bool { return !s.Granted || s.Ruled }) &&
-		slices.ContainsFunc(sizes, func(s gateSize) bool {
-			return s.Kind == kind && s.Cores != nil && *s.Cores == gateCores &&
-				s.Memory != nil && *s.Memory == memory
-		})
+		slices.ContainsFunc(sizes, sizedAs) &&
+		(gates <= 0 || len(sizes) == gates && !slices.ContainsFunc(sizes, func(s gateSize) bool { return !sizedAs(s) }))
 
 	return []journeys.Check{
 		{Name: gateLimitCheck, Pass: limit},
