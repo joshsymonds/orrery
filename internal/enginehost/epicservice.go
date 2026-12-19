@@ -21,6 +21,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/reviewers"
@@ -383,6 +384,15 @@ func (s *epicService) prepareExecution(
 	row.ProofStages, err = s.resolveStages(ctx, row)
 	if err != nil {
 		return store.ChangeRow{}, refuseEpic(connect.CodeInvalidArgument, proof.StagePolicyPath+": "+err.Error())
+	}
+	if ordinary.Enabled() {
+		if row.ProofStages == nil || row.ProofPin == nil {
+			return store.ChangeRow{}, refuseEpic(connect.CodeInvalidArgument, "private delivery requires a pinned proof policy")
+		}
+		policy, policyErr := row.ProofStages.Policy(row.ProofPin)
+		if policyErr != nil || !ordinaryCovered(row, policy.Bindings) {
+			return store.ChangeRow{}, refuseEpic(connect.CodeInvalidArgument, "private delivery needs captured claims assigned to the verifier and required review of both claims and checks before publication and at fulfillment")
+		}
 	}
 	return row, nil
 }
