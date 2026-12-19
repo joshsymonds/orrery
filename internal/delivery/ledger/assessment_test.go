@@ -4,11 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/delivery"
 	"github.com/joshsymonds/orrery/internal/delivery/ledger"
+	"github.com/joshsymonds/orrery/internal/journeys/project"
 	"github.com/joshsymonds/orrery/internal/store/pgtest"
 )
 
@@ -50,32 +53,63 @@ func read(t *testing.T, l delivery.Ledger, claim delivery.Claim, rev int64) deli
 	return a
 }
 
+// Capture the actual greeting program's base output and exit status. Only the
+// reviewer is scripted. Its verdicts are conditional on reading the capture.
+func runGreeting(t *testing.T, ctx context.Context, obs delivery.Observation) delivery.Observation {
+	t.Helper()
+	dir := t.TempDir()
+	files := project.Files()
+	for _, name := range []string{"main.go", "greeting.go", "go.mod"} {
+		requireOK(t, os.WriteFile(filepath.Join(dir, name), []byte(files[name]), 0600))
+	}
+	cmd := exec.CommandContext(ctx, "go", "run", ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "GOTOOLCHAIN=local")
+	output, err := cmd.Output()
+	requireOK(t, err)
+	obs.Artifact = filepath.Join(dir, "capture")
+	requireOK(t, os.WriteFile(obs.Artifact, append([]byte("exit 0\n"), output...), 0600))
+	return obs
+}
+
 func TestSharedObservation(t *testing.T) {
 	ctx := t.Context()
 	path, db, obs, text, status := fixture(t)
 	l := ledger.New(db)
 	requireOK(t, l.Bind(ctx, text, 0))
 	requireOK(t, l.Bind(ctx, status, 0))
-	requireOK(t, l.Record(ctx, obs))
+	launches := 0
+	capture := func(ctx context.Context, _ delivery.Measurement) (delivery.Observation, error) {
+		launches++
+		obs = runGreeting(t, ctx, obs)
+		return obs, nil
+	}
+	requireOK(t, delivery.Collect(ctx, l, text, capture))
 	requireOK(t, db.Close())
 
 	l = ledger.New(connect(t, path))
+	requireOK(t, delivery.Collect(ctx, l, status, capture))
 	calls := 0
 	judge := func(_ context.Context, got delivery.Observation, claims []delivery.Claim) (map[string]delivery.Decision, error) {
 		calls++
 		if got != obs || len(claims) != 2 {
 			t.Fatalf("lost shared evidence: %+v %+v", got, claims)
 		}
+		artifact, err := os.ReadFile(got.Artifact)
+		requireOK(t, err)
+		if string(artifact) != "exit 0\nbefore\n" {
+			t.Fatalf("unexpected capture %q", artifact)
+		}
 		return map[string]delivery.Decision{
-			text.ID:   {Attempt: obs.Attempt, Reviewer: "reviewer", Verdict: delivery.Refuted, Reason: "stdout was empty"},
+			text.ID:   {Attempt: obs.Attempt, Reviewer: "reviewer", Verdict: delivery.Refuted, Reason: "stdout was before"},
 			status.ID: {Attempt: obs.Attempt, Reviewer: "reviewer", Verdict: delivery.Supported, Reason: "exit 0"},
 		}, nil
 	}
 	for range 2 {
 		requireOK(t, delivery.Review(ctx, l, []delivery.Claim{text, status}, judge))
 	}
-	if calls != 1 {
-		t.Fatalf("got %d review calls, want one", calls)
+	if calls != 1 || launches != 1 {
+		t.Fatalf("got %d review calls and %d launches, want one each", calls, launches)
 	}
 	requireOK(t, l.Withdraw(ctx, text.Delivery, text.ID, 1, "wrong reference"))
 	old := read(t, l, text, 1)
