@@ -29,6 +29,11 @@ func shippingReady(t *testing.T, st *store.Store, id, repo string) {
 	if err := st.StartNodes(ctx, id, []store.NodeRun{run}, nil, now); err != nil {
 		t.Fatal(err)
 	}
+	ready := store.ReleaseRun{Part: store.ReleasePartShipping, Attempt: 1, Step: "ready-" + id,
+		End: store.ShippingReady, Evidence: `{"id":"ready-` + id + `","state":"ready"}`, At: now}
+	if err := st.RecordRelease(ctx, id, ready); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func shippingDecide(t *testing.T, st *store.Store, id string, d store.Shipping) {

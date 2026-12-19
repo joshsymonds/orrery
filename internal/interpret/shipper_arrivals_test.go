@@ -16,7 +16,9 @@ func TestShipperContinuousArrivals(t *testing.T) {
 	// Lose all in-memory timing and peer state while the call is still open.
 	cfg := nodeConfig(w.s, w.fakes)
 	cfg.StateDir, cfg.Getenv = w.state, releaseRoles(t)
+	proofStages := w.runner.proofStages
 	w.runner = New(cfg)
+	w.runner.proofStages = proofStages
 	w.fakes.steps.wake = w.runner.Wake
 	// A later arrival can sort ahead of the original host within the same second.
 	for _, name := range []string{"another", "third", "fourth"} {
