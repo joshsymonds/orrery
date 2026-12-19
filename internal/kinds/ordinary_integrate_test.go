@@ -2,18 +2,23 @@ package kinds
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// plannedSelection is the verification a planner turn returns for integrateEpic: both Done gates run, R1 is captured
-// and reproduced.
+// plannedSelection is the verification a planner turn returns for integrateEpic: both Done gates run, and R1 is
+// reproduced. It names no Requirement to capture: integration captures none.
 const plannedSelection = `{"gates":[{"gate":"just check","run":true,"reason":"the change is Go"},` +
 	`{"gate":"just lint","run":true,"reason":"the change is Go"}],` +
-	`"requirements":[{"requirement":"R1","capture":true,"reason":"T1 claims it"}],` +
 	`"reproductions":[{"requirement":"R1","run":true,"reason":"show the defect at the base"}]}`
+
+// plannedTurn returns the planner turn plannedSelection is read from.
+func plannedTurn() store.EpicTurn {
+	return store.EpicTurn{Seq: 1, Step: "turn-step-1", State: turnSucceeded}
+}
 
 // plannedScope is integrateEpic's scope for its batch of T1.
 func plannedScope() VerifyScope {
@@ -29,8 +34,104 @@ func plannedGates() []DoneGate {
 
 // plannedOne returns unverifiedOne with the planner's selection settled on it.
 func plannedOne() string {
-	verified := SettlePlannedVerification("planner turn 1", plannedSelection, plannedGates(), plannedScope())
+	verified := SettlePlannedVerification(plannedTurn(), plannedSelection, plannedGates(), plannedScope())
 	return withRecorded(unverifiedOne, &verified, nil)
+}
+
+// TestSettlePlannedVerificationRecordsTheSelection: the selection is recorded as the planner wrote it, with its turn,
+// and its reproduction requested; nothing is ignored, and the record's lines say what was chosen, not what ran.
+func TestSettlePlannedVerificationRecordsTheSelection(t *testing.T) {
+	t.Parallel()
+	settled := SettlePlannedVerification(plannedTurn(), plannedSelection, plannedGates(), plannedScope())
+	want := Verification{
+		Step: "planner turn 1 (step turn-step-1)", Turn: 1, Deferred: DeferredToRelease,
+		Gates: []GateChoice{
+			{Gate: "just check", Run: true, Reason: "the change is Go"},
+			{Gate: "just lint", Run: true, Reason: "the change is Go"},
+		},
+		Reproductions: []ReproductionChoice{{Requirement: "R1", Run: true, Reason: "show the defect at the base"}},
+	}
+	if !reflect.DeepEqual(settled, want) {
+		t.Fatalf("settled %+v, want %+v", settled, want)
+	}
+	lines := []string{
+		"verification ran Done gate just check: the change is Go",
+		"verification ran Done gate just lint: the change is Go",
+		"verification requested reproduction R1: show the defect at the base",
+	}
+	if got := VerificationLines(settled); !reflect.DeepEqual(got, lines) {
+		t.Fatalf("lines %q, want %q", got, lines)
+	}
+}
+
+// TestSettlePlannedVerificationIgnoresRequirementCaptures: a stored selection that names a Requirement to capture is
+// not recorded as a capture no one reads. Each is ignored with why, so the batch cannot close the plan silently.
+func TestSettlePlannedVerificationIgnoresRequirementCaptures(t *testing.T) {
+	t.Parallel()
+	selection := `{"gates":[{"gate":"just check","run":true,"reason":"go"},{"gate":"just lint","run":true,` +
+		`"reason":"go"}],"requirements":[{"requirement":"R1","capture":true,"reason":"T1 claims it"}]}`
+	settled := SettlePlannedVerification(plannedTurn(), selection, plannedGates(), plannedScope())
+	if len(settled.Requirements) != 0 {
+		t.Errorf("requirements recorded %+v, want none", settled.Requirements)
+	}
+	want := []string{
+		"Requirement R1: integration captures no Requirement, and the release proves each on the integrated candidate",
+	}
+	if !reflect.DeepEqual(settled.Ignored, want) {
+		t.Errorf("ignored %q, want %q", settled.Ignored, want)
+	}
+}
+
+// TestSettlePlannedVerificationForARoundReproducesNothing: a task integrator round's scope has no test items, and a
+// round reproduces nothing, so the planner's reproductions are neither recorded nor reported as ignored there.
+func TestSettlePlannedVerificationForARoundReproducesNothing(t *testing.T) {
+	t.Parallel()
+	epic := reproEpic()
+	epic.Tasks = append(epic.Tasks, batchTask(2, []string{"R2"}, nil))
+	scope := VerifyScopeOf(batchNode(testRev, unverifiedOne, false).Run, Rows{Epic: epic}, 2)
+	selection := `{"gates":[{"gate":"just check","run":true,"reason":"go"},{"gate":"just lint","run":true,` +
+		`"reason":"go"}],"reproductions":[{"requirement":"R1","run":true,"reason":"x"},` +
+		`{"requirement":"R3","run":false,"reason":"y"}]}`
+	settled := SettlePlannedVerification(plannedTurn(), selection, plannedGates(), scope)
+	if len(settled.Reproductions) != 0 || len(settled.Ignored) != 0 || settled.Unplanned != "" {
+		t.Fatalf("round settled %+v, want no reproductions and nothing ignored", settled)
+	}
+	batch := SettlePlannedVerification(
+		plannedTurn(), selection, plannedGates(), VerifyScopeOf(batchNode(testRev, unverifiedOne, false).Run,
+			Rows{Epic: epic}, 0),
+	)
+	if len(batch.Reproductions) != 2 || len(batch.Ignored) != 0 {
+		t.Fatalf("batch settled %+v, want both reproductions recorded", batch)
+	}
+}
+
+// TestPlannedTurn: the first planned record of a run names the turn every later record of the run reads; a run with no
+// planned record names none.
+func TestPlannedTurn(t *testing.T) {
+	t.Parallel()
+	conflicted := `{"base":"base-1","candidate":"cand-1","composed":[{"task":1,"commit":"c1"}],"leftOut":[]}`
+	later := plannedTurn()
+	later.Seq = 4
+	round := SettlePlannedVerification(plannedTurn(), plannedSelection, plannedGates(), VerifyScope{Round: true})
+	batch := SettlePlannedVerification(later, plannedSelection, plannedGates(), plannedScope())
+	for _, tc := range []struct {
+		name, result string
+		want         int64
+	}{
+		{"nothing recorded", conflicted, 0},
+		{"a step's choice", composedOne(), 0},
+		{"the batch's record", withRecorded(conflicted, &batch, nil), 4},
+		{
+			"the first round's record wins over the batch's",
+			withRecorded(conflicted, &batch, []RoundVerification{{Task: 2, Round: 1, Verification: round}}),
+			1,
+		},
+		{"a result that does not decode", "{", 0},
+	} {
+		if got := PlannedTurn(tc.result); got != tc.want {
+			t.Errorf("%s: PlannedTurn = %d, want %d", tc.name, got, tc.want)
+		}
+	}
 }
 
 // TestOrdinaryIntegrateReadsThePlannersSelection: an ordinary batch with no recorded choice asks the executor to
@@ -47,16 +148,20 @@ func TestOrdinaryIntegrateReadsThePlannersSelection(t *testing.T) {
 }
 
 // TestOrdinaryIntegrateRunsEveryChosenDoneGateAndCapturesNothing: the planner's selection runs both Done gates. Once they
-// pass, the batch advances without a capture or a judge, as these items name no tests, and its output asserts no Requirement.
+// pass, the batch advances without a capture or a judge, as these items name no tests, and its output asserts no
+// Requirement.
 func TestOrdinaryIntegrateRunsEveryChosenDoneGateAndCapturesNothing(t *testing.T) {
 	t.Parallel()
 	epic := integrateEpic()
-	result := plannedOne()
-	verified, _ := recordedVerifications(result)
-	output := outputOf(
-		[]string{"no Requirement is proven at integration; the release proves R1, R2 on the integrated candidate"},
-		VerificationLines(*verified),
-	)
+	gatesOnly := `{"gates":[{"gate":"just check","run":true,"reason":"the change is Go"},` +
+		`{"gate":"just lint","run":true,"reason":"the change is Go"}]}`
+	verified := SettlePlannedVerification(plannedTurn(), gatesOnly, plannedGates(), plannedScope())
+	result := withRecorded(unverifiedOne, &verified, nil)
+	output := strings.Join([]string{
+		"no Requirement is proven at integration; the release proves R1, R2 on the integrated candidate",
+		"verification ran Done gate just check: the change is Go",
+		"verification ran Done gate just lint: the change is Go",
+	}, "\n")
 	checkDecisions(t, Integrate{Ordinary: true}, []decideCase{
 		{
 			"first chosen gate starts",
@@ -89,8 +194,8 @@ func TestOrdinaryIntegrateRunsEveryChosenDoneGateAndCapturesNothing(t *testing.T
 // runs, and one declared always runs whatever the planner chose.
 func TestOrdinaryIntegrateFloorsThePlannersSkip(t *testing.T) {
 	t.Parallel()
-	skipLint := `{"gates":[{"gate":"just lint","run":false,"reason":"no lint config changed"}],"requirements":[]}`
-	settled := SettlePlannedVerification("planner turn 1", skipLint, plannedGates(), plannedScope())
+	skipLint := `{"gates":[{"gate":"just lint","run":false,"reason":"no lint config changed"}]}`
+	settled := SettlePlannedVerification(plannedTurn(), skipLint, plannedGates(), plannedScope())
 	want := []GateChoice{
 		{Gate: "just check", Run: true, Floor: FloorUnmentioned},
 		{Gate: "just lint", Run: false, Reason: "no lint config changed"},
@@ -99,7 +204,7 @@ func TestOrdinaryIntegrateFloorsThePlannersSkip(t *testing.T) {
 		t.Fatalf("settled %+v, want gates %+v with no fallback", settled, want)
 	}
 	always := SettlePlannedVerification(
-		"planner turn 1", skipLint, []DoneGate{{Name: "just check"}, {Name: "just lint", Always: true}}, plannedScope(),
+		plannedTurn(), skipLint, []DoneGate{{Name: "just check"}, {Name: "just lint", Always: true}}, plannedScope(),
 	)
 	if !always.Gates[1].Run || always.Gates[1].Floor != FloorAlways {
 		t.Fatalf("an always gate was skipped: %+v", always.Gates)
@@ -120,11 +225,11 @@ func TestOrdinaryIntegrateNeverFallsBack(t *testing.T) {
 	for name, selection := range map[string]string{
 		"missing":     "",
 		"not json":    "check everything",
-		"no gates":    `{"requirements":[]}`,
-		"no reason":   `{"gates":[{"gate":"just check","run":true,"reason":""}],"requirements":[]}`,
-		"no run flag": `{"gates":[{"gate":"just check","reason":"go"}],"requirements":[]}`,
+		"no gates":    `{"reproductions":[]}`,
+		"no reason":   `{"gates":[{"gate":"just check","run":true,"reason":""}]}`,
+		"no run flag": `{"gates":[{"gate":"just check","reason":"go"}]}`,
 	} {
-		settled := SettlePlannedVerification("planner turn 1", selection, plannedGates(), plannedScope())
+		settled := SettlePlannedVerification(plannedTurn(), selection, plannedGates(), plannedScope())
 		if settled.Unplanned == "" || settled.Fallback != "" || len(settled.Gates) != 0 {
 			t.Errorf("%s: settled %+v, want unplanned with no gate and no fallback", name, settled)
 		}
@@ -156,7 +261,9 @@ func TestOrdinaryIntegrateRoundReadsThePlannersSelection(t *testing.T) {
 	}
 	node := batchNode(testRev, conflicted, false)
 	round := roundRun(node.Run, 2, 1)
-	settled := SettlePlannedVerification("planner turn 1", plannedSelection, plannedGates(), plannedScope())
+	settled := SettlePlannedVerification(
+		plannedTurn(), plannedSelection, plannedGates(), VerifyScopeOf(node.Run, Rows{Epic: epic}, 2),
+	)
 	recorded := withRecorded(conflicted, nil, []RoundVerification{{Task: 2, Round: 1, Verification: settled}})
 	mergeChecks := func(parts ...string) []store.NodeCheck {
 		var checks []store.NodeCheck
@@ -216,17 +323,27 @@ func TestPlannedSelectionRefusals(t *testing.T) {
 			},
 		},
 		{
-			"requirements and reproductions outside the epic's items",
+			"an empty requirements list is no choice",
 			`{"gates":[{"gate":"just check","run":true,"reason":"go"},{"gate":"just lint","run":true,"reason":"go"}],` +
-				`"requirements":[{"requirement":"R3","capture":true,"reason":"x"},` +
-				`{"requirement":"R4","capture":true,"reason":"x"},{"requirement":"R2","capture":true,"reason":"x"},` +
-				`{"requirement":"R2","capture":false,"reason":"x"}],` +
-				`"reproductions":[{"requirement":"R2","run":true,"reason":"x"},{"requirement":"R1","run":true,"reason":"x"}]}`,
+				`"requirements":[]}`,
+			nil,
+		},
+		{
+			"no gates",
+			`{"reproductions":[]}`,
+			[]string{"the return lacks gates"},
+		},
+		{
+			"a capture is refused, and reproductions outside the epic's test items",
+			`{"gates":[{"gate":"just check","run":true,"reason":"go"},{"gate":"just lint","run":true,"reason":"go"}],` +
+				`"requirements":[{"requirement":"R2","capture":true,"reason":"x"}],` +
+				`"reproductions":[{"requirement":"R2","run":true,"reason":"x"},{"requirement":"R1","run":true,"reason":"x"},` +
+				`{"requirement":"R1","run":false,"reason":"y"}]}`,
 			[]string{
-				"requirement R3 is not a Requirement of the epic with an evidence item read before release",
-				"requirement R4 is not a Requirement of the epic with an evidence item read before release",
-				"requirement R2 is named twice",
+				"requirement R2 cannot be chosen: integration captures no Requirement, and the release proves each on " +
+					"the integrated candidate; leave requirements out",
 				"reproduction R2 is not a Requirement of the epic that names a test item",
+				"reproduction R1 is named twice",
 			},
 		},
 	} {

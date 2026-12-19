@@ -109,7 +109,9 @@ func TestAfterReleaseNotBeforeScope(t *testing.T) {
 	t.Run("a round's floor and fallback leave a marked claim out", func(t *testing.T) {
 		t.Parallel()
 		got := VerifyScopeOf(run, Rows{Epic: epic}, 2)
-		want := VerifyScope{Items: []string{"R1", "R4"}, Floor: []string{"R1", "R4"}, Fallback: []string{"R1", "R4"}}
+		want := VerifyScope{
+			Items: []string{"R1", "R4"}, Floor: []string{"R1", "R4"}, Fallback: []string{"R1", "R4"}, Round: true,
+		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("round scope = %+v, want %+v", got, want)
 		}

@@ -83,8 +83,9 @@ func TestStepContractHoldsTheOrdinaryReturnToItsSelection(t *testing.T) {
 		t.Error("the ordinary step is not held to OrdinarySchema")
 	}
 	chosen := `{"gates":[{"gate":"check","run":true,"reason":"Go changed"}],` +
-		`"requirements":[{"requirement":"R1","capture":true,"reason":"T claims it"}],` +
 		`"reproductions":[{"requirement":"R1","run":true,"reason":"show the defect"}]}`
+	capturing := `{"gates":[{"gate":"check","run":true,"reason":"Go changed"}],` +
+		`"requirements":[{"requirement":"R1","capture":true,"reason":"T claims it"}]}`
 	for _, tc := range []struct {
 		name         string
 		tasks        bool
@@ -95,10 +96,14 @@ func TestStepContractHoldsTheOrdinaryReturnToItsSelection(t *testing.T) {
 		{"no task and no selection", false, "", nil},
 		{"tasks with no selection", true, " ", []string{
 			"verification: the return proposes tasks and selects no verification; return a JSON object written as a " +
-				"string with the Done gates to run, the Requirements to capture and the reproductions to run",
+				"string with the Done gates to run and the reproductions to run or skip",
 		}},
-		{"a selection leaving the Done gate out", true, `{"gates":[],"requirements":[]}`, []string{
+		{"a selection leaving the Done gate out", true, `{"gates":[]}`, []string{
 			"verification: Done gate check is not named: say whether it runs and why",
+		}},
+		{"a selection choosing a capture no one reads", true, capturing, []string{
+			"verification: requirement R1 cannot be chosen: integration captures no Requirement, and the release " +
+				"proves each on the integrated candidate; leave requirements out",
 		}},
 		{"an unreadable selection with no task", false, "everything", []string{
 			"verification: the return does not decode: invalid character 'e' looking for beginning of value",
@@ -114,12 +119,20 @@ func TestStepContractHoldsTheOrdinaryReturnToItsSelection(t *testing.T) {
 	}
 }
 
-// TestSelectionSectionNamesEachDoneGate: the ordinary prompt tells the planner what its selection decides and names the
-// epic's Done gates it must each name.
+// TestSelectionSectionNamesEachDoneGate: the ordinary prompt gives the planner the owner's dated words on judgment and
+// verification, tells it the selection is final and the plan closes on the batch's receipts with no second turn, what
+// the selection decides, and the epic's Done gates it must each name. It asks for no Requirement capture.
 func TestSelectionSectionNamesEachDoneGate(t *testing.T) {
 	t.Parallel()
 	section := selectionSection(true, ordinaryEpic())
-	for _, want := range []string{"## Verification", "verification", "`check`", "release"} {
+	for _, want := range []string{
+		"## Verification", "`verification`", "`check`", "release",
+		"\"Intelligence over deterministic decision making, with my priorities explicitly provided\" (11 December 2026)",
+		"\"We should only test deltas that we believe might have shifted\" (17 December 2026)",
+		"independent review of the integrated candidate",
+		"final selection", "no planner turn confirms a clean integration", "the plan closes on the batch's receipts",
+		"Name no Requirement to capture",
+	} {
 		if !strings.Contains(section, want) {
 			t.Errorf("section lacks %q:\n%s", want, section)
 		}

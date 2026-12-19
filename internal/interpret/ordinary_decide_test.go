@@ -1,9 +1,15 @@
 package interpret
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -18,20 +24,266 @@ func ordinaryKinds(batch kinds.Kind) map[string]kinds.Kind {
 // its one Done gate.
 func plannedBatch(t *testing.T) string {
 	t.Helper()
+	return plannedBatchOn(t, "main")
+}
+
+// plannedBatchOn returns plannedBatch's result composed on base.
+func plannedBatchOn(t *testing.T, base string) string {
+	t.Helper()
 	verified := kinds.SettlePlannedVerification(
-		"planner turn 1",
-		`{"gates":[{"gate":"check","run":true,"reason":"Go changed"}],"requirements":[]}`,
+		store.EpicTurn{Seq: 1, Step: "turn-1", State: "succeeded"},
+		`{"gates":[{"gate":"check","run":true,"reason":"Go changed"}]}`,
 		[]kinds.DoneGate{{Name: "check"}},
 		kinds.VerifyScope{Items: []string{"R1"}, Floor: []string{"R1"}, Fallback: []string{"R1"}},
 	)
 	raw, err := json.Marshal(batchResult{
-		Base: "main", Candidate: "c1", Composed: []batchCommit{{Task: 2, Commit: "c1"}},
+		Base: base, Candidate: "c1", Composed: []batchCommit{{Task: 2, Commit: "c1"}},
 		LeftOut: []batchLeftOut{}, Verification: &verified,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(raw)
+}
+
+// fixForward returns closingBatch's rows with T1, which alone claims R1, composed by a batch at plan/S1/integrate that
+// failed at c0, and T2's batch composed on c0: a fix-forward. The failed batch keeps T1 claimed.
+func fixForward(t *testing.T) (store.NodeRun, kinds.Rows) {
+	t.Helper()
+	run, rows := closingBatch(t, "complete")
+	run.Result = plannedBatchOn(t, "c0")
+	rows.Runs[1] = run
+	failed := ended(attempted(startOf("plan/S1/integrate", "integrate", "integrate", 0), 1), "failed")
+	failed.Revision = "c0"
+	failed.Result = `{"base":"main","candidate":"c0","composed":[{"task":1,"commit":"c0"}],"leftOut":[]}`
+	first := claimed(1, "plan/S1/integrate")
+	first.Requirements = []string{"R1"}
+	rows.Epic.Tasks[0].Requirements = nil
+	rows.Epic.Tasks = append([]store.ChangeTask{first}, rows.Epic.Tasks...)
+	rows.Epic.Turns = []store.EpicTurn{turnAt(1, "work"), turnAt(2, "complete")}
+	rows.Runs = append(rows.Runs, failed)
+	return run, rows
+}
+
+// TestDecideOrdinaryFixForwardClosesAndEndsBuilt: a passed fix-forward lands the failed batch's T1 beneath it, so its
+// advance writes no trigger and the plan then ends built, with no needless send_back or park.
+func TestDecideOrdinaryFixForwardClosesAndEndsBuilt(t *testing.T) {
+	t.Parallel()
+	run, rows := fixForward(t)
+	plan := Action{Kind: ActRun, Path: "plan", NodeKind: "plan"}
+	done := rows
+	done.Runs = slices.Clone(rows.Runs)
+	done.Runs[1] = ended(run, "passed")
+	decideCases(t, []decideCase{
+		{
+			name: "the fix-forward advances with no trigger",
+			flow: planWithChecks(batchNode()),
+			rows: rows,
+			reg:  ordinaryKinds(scripted{0: {Kind: kinds.ActAdvance, Output: "advanced"}}),
+			want: []Action{plan, {
+				Kind: ActWork, Work: kinds.ActAdvance, Output: "advanced", Path: batchPath, NodeKind: "integrate",
+				Def: batchNode(), Run: run,
+			}},
+		},
+		{
+			name: "the plan ends built on the failed batch's work beneath the fix",
+			flow: planWithChecks(batchNode()),
+			rows: done,
+			reg:  ordinaryKinds(kinds.Integrate{Ordinary: true}),
+			want: []Action{{Kind: ActEnd, Ends: []store.NodeEnd{{Path: "plan", Outcome: "complete"}}, Built: true}},
+		},
+	})
+}
+
+// turnSteps is a planner turn's step store for plannedSelection: rows by id, a missing id being store.ErrNoStep, and
+// err, when set, returned for every read.
+type turnSteps struct {
+	rows map[string]store.StepRow
+	err  error
+}
+
+// Step returns the step row of id.
+func (s turnSteps) Step(_ context.Context, id string) (store.StepRow, error) {
+	if s.err != nil {
+		return store.StepRow{}, s.err
+	}
+	row, ok := s.rows[id]
+	if !ok {
+		return store.StepRow{}, fmt.Errorf("step %s: %w", id, store.ErrNoStep)
+	}
+	return row, nil
+}
+
+// selectionReturn returns a planner return whose verification is selection.
+func selectionReturn(t *testing.T, selection string) store.StepRow {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{"outcome": "complete", "verification": selection})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store.StepRow{Result: string(raw)}
+}
+
+// TestPlannedVerificationReadsTheGoverningTurn: the verification records the selection of the turn that governs the
+// run: the one its first record read, else the latest succeeded turn with a selection. A turn that cannot be read is
+// recorded as unplanned with why, never passed over, and a store error is returned for the next pass.
+func TestPlannedVerificationReadsTheGoverningTurn(t *testing.T) {
+	t.Parallel()
+	selection := func(reason string) string {
+		return `{"gates":[{"gate":"check","run":true,"reason":"` + reason + `"}],` +
+			`"reproductions":[{"requirement":"R1","run":true,"reason":"show it"}]}`
+	}
+	turn := func(seq int64, state, step string) store.EpicTurn {
+		return store.EpicTurn{Seq: seq, State: state, Step: step}
+	}
+	steps := map[string]store.StepRow{
+		"s1": selectionReturn(t, selection("one")), "s2": selectionReturn(t, ""),
+		"s3": selectionReturn(t, selection("three")), "bad": {Result: "{"},
+	}
+	scope := kinds.VerifyScope{Tests: []string{"R1"}, Items: []string{"R1"}}
+	pinnedTo := func(seq int64) string {
+		round := kinds.SettlePlannedVerification(turn(seq, "succeeded", "s1"), selection("one"),
+			[]kinds.DoneGate{{Name: "check"}}, kinds.VerifyScope{Round: true})
+		raw, err := json.Marshal(batchResult{
+			Base: "main", Candidate: "c1", Composed: []batchCommit{{Task: 2, Commit: "c1"}},
+			RoundVerifications: []kinds.RoundVerification{{Task: 3, Round: 1, Verification: round}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	const unrecorded = `{"base":"main","candidate":"c1","composed":[{"task":2,"commit":"c1"}],"leftOut":[]}`
+	cases := []struct {
+		name, result, step, gateReason, unplanned string
+		turns                                     []store.EpicTurn
+	}{
+		{
+			name: "the latest selection governs", result: unrecorded,
+			turns:      []store.EpicTurn{turn(1, "succeeded", "s1"), turn(3, "succeeded", "s3")},
+			step:       "planner turn 3 (step s3)",
+			gateReason: "three",
+		},
+		{
+			name: "a later turn with no selection leaves the earlier standing", result: unrecorded,
+			turns:      []store.EpicTurn{turn(1, "succeeded", "s1"), turn(2, "succeeded", "s2")},
+			step:       "planner turn 1 (step s1)",
+			gateReason: "one",
+		},
+		{
+			name: "running and failed turns are not read", result: unrecorded,
+			turns: []store.EpicTurn{
+				turn(1, "succeeded", "s1"), turn(4, "running", "s3"), turn(5, "failed", "bad"),
+			},
+			step:       "planner turn 1 (step s1)",
+			gateReason: "one",
+		},
+		{
+			name: "a turn whose step is missing is unplanned", result: unrecorded,
+			turns:     []store.EpicTurn{turn(1, "succeeded", "s1"), turn(2, "succeeded", "gone")},
+			step:      "planner turn 2 (step gone)",
+			unplanned: "the step gone of planner turn 2 is not stored",
+		},
+		{
+			name: "a turn whose return does not decode is unplanned", result: unrecorded,
+			turns:     []store.EpicTurn{turn(1, "succeeded", "s1"), turn(2, "succeeded", "bad")},
+			step:      "planner turn 2 (step bad)",
+			unplanned: "the return of planner turn 2 does not decode: unexpected end of JSON input",
+		},
+		{
+			name: "no turn selected", result: unrecorded,
+			turns:     []store.EpicTurn{turn(2, "succeeded", "s2")},
+			step:      "planner",
+			unplanned: "no planner turn returned a verification selection",
+		},
+		{
+			name: "the run's first record pins its turn", result: pinnedTo(1),
+			turns:      []store.EpicTurn{turn(1, "succeeded", "s1"), turn(3, "succeeded", "s3")},
+			step:       "planner turn 1 (step s1)",
+			gateReason: "one",
+		},
+		{
+			name: "a pinned turn whose step is missing is unplanned", result: pinnedTo(1),
+			turns:     []store.EpicTurn{turn(1, "succeeded", "gone"), turn(3, "succeeded", "s3")},
+			step:      "planner turn 1 (step gone)",
+			unplanned: "the step gone of planner turn 1 is not stored",
+		},
+		{
+			name: "a pinned turn that is not stored is unplanned", result: pinnedTo(7),
+			turns:     []store.EpicTurn{turn(3, "succeeded", "s3")},
+			step:      "planner turn 7",
+			unplanned: "planner turn 7, whose selection this run's earlier record read, is not stored",
+		},
+		{
+			name: "a pinned turn that now returns no selection is unplanned", result: pinnedTo(2),
+			turns:     []store.EpicTurn{turn(2, "succeeded", "s2"), turn(3, "succeeded", "s3")},
+			step:      "planner turn 2 (step s2)",
+			unplanned: "planner turn 2, whose selection this run's earlier record read, now returns none",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			resolved := 0
+			gates := func() []kinds.DoneGate {
+				resolved++
+				return []kinds.DoneGate{{Name: "check"}}
+			}
+			got, err := plannedVerification(t.Context(), turnSteps{rows: steps}, tc.turns, tc.result, gates, scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Step != tc.step || got.Unplanned != tc.unplanned || got.Fallback != "" {
+				t.Fatalf("verification %+v, want step %q unplanned %q and no fallback", got, tc.step, tc.unplanned)
+			}
+			if tc.unplanned != "" {
+				if resolved != 0 || len(got.Gates) != 0 {
+					t.Errorf("an unplanned verification resolved gates %d times and chose %+v", resolved, got.Gates)
+				}
+				return
+			}
+			if len(got.Gates) != 1 || got.Gates[0].Reason != tc.gateReason || len(got.Reproductions) != 1 {
+				t.Errorf("verification %+v, want the gate chosen for %q and the reproduction", got, tc.gateReason)
+			}
+		})
+	}
+	failing := errors.New("the store is down")
+	if _, err := plannedVerification(t.Context(), turnSteps{err: failing},
+		[]store.EpicTurn{turn(1, "succeeded", "s1")}, unrecorded,
+		func() []kinds.DoneGate { return nil }, scope); !errors.Is(err, failing) {
+		t.Errorf("a store error returned %v, want it returned for the next pass", err)
+	}
+}
+
+// TestPlannedVerificationOfARoundRecordsNoReproduction: a round's record reads the same selection and records its gates,
+// with no reproduction and nothing ignored, so the round's output reads no false line to the next round.
+func TestPlannedVerificationOfARoundRecordsNoReproduction(t *testing.T) {
+	t.Parallel()
+	selection := `{"gates":[{"gate":"check","run":true,"reason":"go"}],` +
+		`"reproductions":[{"requirement":"R1","run":true,"reason":"show it"}]}`
+	steps := turnSteps{rows: map[string]store.StepRow{"s1": selectionReturn(t, selection)}}
+	run := batchRun("c1")
+	run.Result = `{"base":"main","candidate":"c1","composed":[{"task":2,"commit":"c1"}],"leftOut":[]}`
+	epic := store.ChangeRow{
+		Requirements: []store.ChangeRequirement{{ID: "R1", Item: evidence.Item{
+			Kind: evidence.KindTest, Tests: []string{"a_test.go"}, Capture: []string{"go", "test"}, Conclusion: "ok",
+		}}},
+	}
+	got, err := plannedVerification(t.Context(), steps,
+		[]store.EpicTurn{{Seq: 1, State: "succeeded", Step: "s1"}}, run.Result,
+		func() []kinds.DoneGate { return []kinds.DoneGate{{Name: "check"}} },
+		kinds.VerifyScopeOf(run, kinds.Rows{Epic: epic}, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Reproductions) != 0 || len(got.Ignored) != 0 || len(got.Gates) != 1 || got.Turn != 1 {
+		t.Fatalf("round verification %+v, want its gate from turn 1 and no reproduction or ignored entry", got)
+	}
+	for _, line := range kinds.VerificationLines(got) {
+		if strings.Contains(line, "reproduction") {
+			t.Errorf("round line %q mentions a reproduction", line)
+		}
+	}
 }
 
 // closingBatch returns the rows of an epic whose planner turn 1 returned complete with T2 claiming R1, whose batch at

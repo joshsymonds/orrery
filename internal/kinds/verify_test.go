@@ -286,6 +286,7 @@ func TestVerifyScopeOf(t *testing.T) {
 	round := VerifyScopeOf(run, Rows{Epic: epic}, 2)
 	if want := (VerifyScope{
 		Items: []string{"R1", "R2", "R4"}, Floor: []string{"R1", "R4"}, Fallback: []string{"R1", "R2", "R4"},
+		Round: true,
 	}); !reflect.DeepEqual(round, want) {
 		t.Errorf("round scope = %+v, want %+v", round, want)
 	}
