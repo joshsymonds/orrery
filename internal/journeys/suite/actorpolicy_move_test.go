@@ -39,10 +39,14 @@ func moveParticipants(broken bool) []string {
 // also when the controller's check of the merge then fails. No participant's end wakes the Director. Every check fails
 // when any fact does not decode.
 func movePolicyChecks(events []journeys.Event, broken bool) []journeys.Check {
+	return movePolicyFor(events, moveParticipants(broken))
+}
+
+func movePolicyFor(events []journeys.Event, roles []string) []journeys.Check {
 	v := policyRead(events)
 	merge := slices.IndexFunc(v.facts, func(f policyObserved) bool { return f.Role == moveIntegrator })
 	return v.judged([]journeys.Check{
-		{Name: "participant-roles", Pass: moveObserved(v, moveParticipants(broken)) && v.every(v.ran)},
+		{Name: "participant-roles", Pass: moveObserved(v, roles) && v.every(v.ran)},
 		{Name: "participant-route", Pass: v.every(policyRouted)},
 		{Name: "participant-policy", Pass: v.every(policyPermitted)},
 		{Name: "participant-schema", Pass: v.every(func(f policyObserved) bool {

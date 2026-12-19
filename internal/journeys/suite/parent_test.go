@@ -37,6 +37,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		ordinaryRefusal(),
 		ordinaryMove(false),
 		ordinaryMove(true),
+		ordinaryMoveAgain(),
 		ordinarySatisfied(),
 		refusedDelivery(true),
 		countTests(ordinaryRestart(), 3, 4),
@@ -121,6 +122,7 @@ func TestPrivateControllerSelection(t *testing.T) {
 		[]string{
 			"ordinary-delivery",
 			ordinaryMoveCase,
+			moveAgainCase,
 			brokenMergeCase,
 			parsimonyCase,
 			"ordinary-refusal",
@@ -135,8 +137,9 @@ func TestPrivateControllerSelection(t *testing.T) {
 
 // Keep production controls on the untagged daemon even in mixed runs.
 func privateController(name string) bool {
-	return name == "ordinary-delivery" || name == ordinaryMoveCase || name == brokenMergeCase ||
-		name == parsimonyCase || name == "ordinary-refusal" ||
+	return name == "ordinary-delivery" || name == ordinaryMoveCase || name == moveAgainCase || name == brokenMergeCase ||
+		name == parsimonyCase ||
+		name == "ordinary-refusal" ||
 		name == ordinaryRestartCase ||
 		name == "ordinary-satisfied" ||
 		name == "ordinary-skip"
