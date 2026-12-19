@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -84,5 +85,33 @@ func TestReviewPrepareFailureReachesPlanner(t *testing.T) {
 	gapTurnWantPending(t, s, "gap review: ")
 	if !strings.Contains(gapTurnPending(t, s)[0].Cause, "no current integration") {
 		t.Error("planner did not receive the missing proof reason")
+	}
+}
+
+// A step refused permanently after the specialist failed must retain both independent reasons.
+func TestReviewRefusedStartsKeepBothGaps(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := reviewFailureStore(t)
+	steps := &reviewWorkSteps{refuseFrom: 1, err: enginehost.ErrBadAgent}
+	runner := reviewWorkRunner(s, steps, NewEpicReviewers(), nil)
+	epic := epicOf(t, s)
+	flow := gapRoundFlow()
+	runner.passFlowSettled(ctx, epic, flow)
+	completeTurn(t, s, gapRoundPlanned())
+	reviewWorkFrozenRun(t, s)
+	runner.passFlowSettled(ctx, epic, flow)
+	got := reviewLoopFlowOf(t, s)
+	if len(steps.calls) != 1 || len(got.Steps) != 0 || len(got.Review.Verdicts) != 2 {
+		t.Fatalf("calls = %d, steps = %d, verdicts = %+v", len(steps.calls), len(got.Steps), got.Review.Verdicts)
+	}
+	for i, reason := range []string{"no longer current", enginehost.ErrBadAgent.Error()} {
+		v := got.Review.Verdicts[i]
+		if v.Verdict != "gap" || v.Step != "" || !strings.Contains(v.Reason, reason) {
+			t.Errorf("verdict %d = %+v, want an unstarted gap with %q", i, v, reason)
+		}
+	}
+	if gaps := gapTurnPending(t, s); len(gaps) != 2 {
+		t.Errorf("pending gaps = %+v, want both reviewer failures", gaps)
 	}
 }
