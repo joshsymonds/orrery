@@ -29,7 +29,8 @@ func TestDeliveryReportNeedsPublicationEvidence(t *testing.T) {
 	})
 	reports.report(t.Context(), flow.Epic.ID, epicEnding(flow.Epic))
 	got := st.reports[flow.Epic.ID]
-	if len(got.Shipped) != 0 || !slices.Equal(got.NotShipped, []string{"R1"}) || got.Why != "Ended released. Not shipped R1." {
+	if len(got.Shipped) != 0 || !slices.Equal(got.NotShipped, []string{"R1"}) ||
+		got.Why != "Ended released. Not shipped R1." {
 		t.Fatalf("task evidence credited a failed publication: %+v", got)
 	}
 }

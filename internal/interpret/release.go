@@ -265,6 +265,15 @@ func (r *Runner) stopRelease(ctx context.Context, epic store.ChangeRow, act Acti
 	return nil
 }
 
+// With no publication the release proof is due before the first landing.
+func (r *Runner) approveDone(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) (bool, error) {
+	if epic.ProofPin == nil && epic.ProofStages == nil {
+		err := r.checkUnpinnedWork(ctx, epic)
+		return err == nil, err
+	}
+	return r.releaseBarrier(ctx, epic, act, 0, "", at)
+}
+
 // endEpic ends epic through the Ending, to the phase act names, with the body act's output gives as its tell. An epic
 // with no Ending configured is an error. An ending to released or done first lands the epic at at. The landing is
 // stored once, so an earlier release's landing stays. It is written before the phase, so when a pass stops between the
@@ -274,11 +283,7 @@ func (r *Runner) endEpic(ctx context.Context, epic store.ChangeRow, act Action, 
 		return errors.New("no Ending configured")
 	}
 	if act.Outcome == phaseDone {
-		if epic.ProofPin == nil && epic.ProofStages == nil {
-			if err := r.checkUnpinnedWork(ctx, epic); err != nil {
-				return err
-			}
-		} else if ok, err := r.releaseBarrier(ctx, epic, act, 0, "", at); err != nil || !ok {
+		if ok, err := r.approveDone(ctx, epic, act, at); err != nil || !ok {
 			return err
 		}
 	}
@@ -351,12 +356,27 @@ func (r *Runner) recordCandidate(ctx context.Context, epic store.ChangeRow, act 
 	return nil
 }
 
+func checkReleaseTip(ctx context.Context, host hostexec.Host, epic store.ChangeRow, expected string) error {
+	tip, found, err := build.BranchTip(ctx, host, epic.Repository, epic.ID)
+	if err != nil {
+		return fmt.Errorf("release tip: %w", err)
+	}
+	if !found || tip != expected {
+		return fmt.Errorf("release branch tip %q does not match %s: %w", tip, expected, proof.ErrStale)
+	}
+	return nil
+}
+
 // There is no publication merge. Bind the integrated head to the observed
 // target so the reviewer and the final ownership check use the same inputs.
 func (r *Runner) recordIntegratedCandidate(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	host, err := r.hostOf(epic)
 	if err != nil {
 		return err
+	}
+	if err = checkReleaseTip(ctx, host, epic, epic.StoredBase); err != nil {
+		act.Output = err.Error()
+		return r.stopRelease(ctx, epic, act, at)
 	}
 	branch, origin, err := r.fetchOrigin(ctx, host, epic, releaseRef(epic, "origin"))
 	if err != nil {

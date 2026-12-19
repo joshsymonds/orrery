@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/build"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -77,7 +76,10 @@ func (r *Runner) releaseBarrier(
 	}
 	why := "release proof: " + err.Error()
 	switch {
-	case errors.Is(err, errReleaseMoved) && position == 1:
+	case errors.Is(err, errReleaseMoved) && (position == 1 || act.Outcome == phaseDone):
+		if act.Outcome == phaseDone {
+			start = epic.StoredBase
+		}
 		err = r.store.MarkCandidateStale(ctx, epic.ID, act.Path, act.Run.Attempt, start, why, at)
 	case errors.Is(err, errReleaseUnknown) && position == 0:
 		err = r.store.VerifyRelease(ctx, epic.ID, act.Run.Attempt, why, at)
@@ -179,13 +181,8 @@ func releaseRequest(
 	if epic.WriterUpgrade != nil {
 		agreement = epic.WriterUpgrade.AgreementBase
 	}
-	count := int64(len(epic.ReleaseSteps))
-	if count == 0 && (selection.Head != epic.StoredBase || selection.Tip != epic.StoredBase) {
-		return ReleaseRequest{}, proof.ErrStale
-	}
 	if branch != "" && selection.Target != "refs/heads/"+branch ||
-		position == 0 && selection.Next != count+1 ||
-		position != 0 && (position != selection.Next || position > count || start != selection.Head) {
+		!releasePositionMatches(epic, selection, position, start) {
 		return ReleaseRequest{}, proof.ErrStale
 	}
 	return ReleaseRequest{
@@ -207,6 +204,19 @@ func releaseRequest(
 		AfterRelease:    position == 0,
 		SelectionDigest: selection.Digest,
 	}, nil
+}
+
+// Position zero is the ending. With no steps the integrated revision is
+// both the source of the selection and the revision delivered to the Design.
+func releasePositionMatches(epic store.ChangeRow, selection store.ReleaseSelection, position int64, start string) bool {
+	count := int64(len(epic.ReleaseSteps))
+	if position != 0 {
+		return position == selection.Next && position <= count && start == selection.Head
+	}
+	if selection.Next != count+1 {
+		return false
+	}
+	return count != 0 || selection.Head == epic.StoredBase && selection.Tip == epic.StoredBase
 }
 
 func (r *Runner) proveRelease(
@@ -330,18 +340,15 @@ func (r *Runner) liveRelease(
 	if err != nil {
 		return "", err
 	}
-	tip, ok, err := build.BranchTip(ctx, host, req.Repository, req.Change)
-	if err != nil {
-		return "", fmt.Errorf("release tip: %w", err)
-	}
-	if !ok || tip != req.Tip {
-		return "", proof.ErrStale
+	if err = checkReleaseTip(ctx, host, flow.Epic, req.Tip); err != nil {
+		return "", err
 	}
 	target, origin, err := r.fetchOrigin(ctx, host, flow.Epic, releaseRef(flow.Epic, "origin"))
 	if err != nil {
 		return "", err
 	}
-	if target != req.Branch {
+	// Without a publication there is no completed push to reconcile.
+	if target != req.Branch || len(flow.Epic.ReleaseSteps) == 0 && origin != req.Origin {
 		return "", errReleaseMoved
 	}
 	if origin != req.Origin {

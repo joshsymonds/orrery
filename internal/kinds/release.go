@@ -274,7 +274,11 @@ func reviewUnpublished(run store.NodeRun, rows Rows, candidate string, selected 
 	case epic.StoredBase == "" || selected && candidate != epic.StoredBase:
 		return Action{Kind: ActStop, Output: "release candidate does not match the integrated revision"}
 	case !selected:
-		return Action{Kind: ActRecord, Revision: epic.StoredBase, Items: []string{store.ReleasePartCandidate, epic.StoredBase}}
+		return Action{
+			Kind:     ActRecord,
+			Revision: epic.StoredBase,
+			Items:    []string{store.ReleasePartCandidate, epic.StoredBase},
+		}
 	}
 	if act, held := releaseReviewGate(run, rows, candidate); !held {
 		return act
