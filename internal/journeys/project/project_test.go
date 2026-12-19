@@ -646,8 +646,11 @@ func TestProofRecipeProvesTheFixUnderThePinnedEnvironment(t *testing.T) {
 	dir, run := p.discover(t, p.request(t, p.fixed), p.c.env)
 	p.launched(t, prior, recipe.Discovery[0].Argv, dir)
 	prior = p.effects(t)
-	obs, dir := p.execute(t, run, p.c.env)
-	p.launched(t, prior, recipe.Argv, dir)
+	obs := p.handoff(t, run, func() (*v1.ProofRecord_Observation, string) {
+		observed, path := p.execute(t, run, p.c.env)
+		p.launched(t, prior, recipe.Argv, path)
+		return observed, path
+	})
 	m := member(obs, witness.Member)
 	if m == nil || m.State != v1.ProofRecord_OUTCOME_SUCCEEDED || len(m.Outputs) == 0 {
 		t.Errorf("after the fix member %s reported %+v, want success with its evidence", witness.Member, m)

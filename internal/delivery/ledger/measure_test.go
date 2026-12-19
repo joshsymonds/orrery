@@ -7,28 +7,17 @@ import (
 	"database/sql"
 	"fmt"
 	"math"
-	"path/filepath"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/delivery"
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
+	"github.com/joshsymonds/orrery/internal/delivery/ledger/ledgertest"
 )
 
 // TestMeasureAssessment reports the work of the actual current-claim query.
 // Keep the planner's timing and choice of scan out of correctness assertions.
 func TestMeasureAssessment(t *testing.T) {
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "controller")
-	pgtest.Seed(t, path)
-	db := pgtest.Admin(t, path)
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	if err := Install(ctx, db); err != nil {
-		t.Fatal(err)
-	}
+	_, db := ledgertest.New(t)
 	l := New(db)
 	m := delivery.Measurement{
 		Delivery:  "experiment",
@@ -38,41 +27,46 @@ func TestMeasureAssessment(t *testing.T) {
 		Sample:    "sample",
 	}
 	c := delivery.Claim{
-		Author:      "engineer",
+		Authors: []string{"engineer"}, Reviewers: []string{"reviewer", "second"},
 		Measurement: m,
 		ID:          "current",
 		Agreement:   "agreement",
 		Assertion:   "prints hello",
 		Target:      "target",
 	}
-	if err := l.Bind(ctx, c, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}); err != nil {
-		t.Fatal(err)
+	add := func(c delivery.Claim, previous int64) {
+		t.Helper()
+		attempt := "run-" + c.Inputs
+		if err := l.Bind(ctx, c, delivery.Edit{Previous: previous, Actor: "planner", Reason: "pin target"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.Record(ctx, delivery.Observation{
+			Measurement: c.Measurement, Attempt: attempt, Producer: "writer", Artifact: delivery.Digest("capture"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, reviewer := range c.Reviewers {
+			if err := l.Decide(ctx, c.Delivery, c.ID, previous+1, delivery.Decision{
+				Attempt: attempt, Reviewer: reviewer, Verdict: delivery.Supported, Reason: "prints hello",
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	if err := l.Record(
-		ctx,
-		delivery.Observation{Measurement: m, Attempt: "first", Producer: "writer", Artifact: "capture"},
-	); err != nil {
-		t.Fatal(err)
-	}
+	add(c, 0)
 	reportRead(ctx, t, db, c)
 	other := c
 	other.ID = "unrelated"
 	for i := range 1024 {
-		other.Target = fmt.Sprintf("target-%d", i)
-		if err := l.Bind(
-			ctx,
-			other,
-			delivery.Edit{Previous: int64(i), Actor: "planner", Reason: "pin target"},
-		); err != nil {
-			t.Fatal(err)
-		}
+		other.Inputs = fmt.Sprintf("manifest-%d", i)
+		add(other, int64(i))
 	}
 	reportRead(ctx, t, db, c)
 }
 
 func reportRead(ctx context.Context, t *testing.T, db *sql.DB, c delivery.Claim) {
 	t.Helper()
-	if _, err := db.ExecContext(ctx, "ANALYZE delivery.claims"); err != nil {
+	if _, err := db.ExecContext(ctx, "ANALYZE delivery.claims, delivery.observations, delivery.decisions"); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := db.QueryContext(

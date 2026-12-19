@@ -12,6 +12,13 @@ type captureLog struct {
 	writes int
 }
 
+func (*captureLog) ReadCapture(_ context.Context, o Observation) (string, error) {
+	if o.Artifact == "unavailable" {
+		return "", ErrMissing
+	}
+	return "capture", nil
+}
+
 func (l *captureLog) Read(context.Context, string, string, int64) (Assessment, error) {
 	return l.stored, nil
 }
@@ -25,7 +32,7 @@ func TestCollect(t *testing.T) {
 	ctx := t.Context()
 	key := Measurement{Delivery: "cli", Candidate: "candidate", Recipe: "greet", Inputs: "manifest", Sample: "original"}
 	claim := Claim{
-		Author:      "engineer",
+		Authors: []string{"engineer"}, Reviewers: []string{"reviewer"},
 		Measurement: key,
 		ID:          "text",
 		Agreement:   "accepted",
@@ -34,7 +41,7 @@ func TestCollect(t *testing.T) {
 	}
 	l := &captureLog{stored: Assessment{Claim: claim, Revision: 1}}
 	launches := 0
-	result := Observation{Measurement: key, Attempt: "one", Producer: "writer", Artifact: "capture"}
+	result := Observation{Measurement: key, Attempt: "one", Producer: "writer", Artifact: Digest("capture")}
 	measure := func(context.Context, Measurement) (Observation, error) {
 		launches++
 		return result, nil
@@ -62,7 +69,7 @@ func TestCollect(t *testing.T) {
 func TestCollectNeedsRetainedBytes(t *testing.T) {
 	key := Measurement{Delivery: "cli", Candidate: "commit", Recipe: "greet", Inputs: "manifest", Sample: "original"}
 	claim := Claim{
-		Author:      "author",
+		Authors: []string{"author"}, Reviewers: []string{"reviewer"},
 		Measurement: key,
 		ID:          "exit",
 		Agreement:   "contract",

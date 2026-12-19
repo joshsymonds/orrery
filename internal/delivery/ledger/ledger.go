@@ -5,7 +5,9 @@ package ledger
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -29,21 +31,41 @@ func New(db *sql.DB) *Ledger {
 	return &Ledger{db: db, writer: postgres.Writer{Pool: db, Receipts: &postgres.Receipts{}}}
 }
 
+type operation int
+
+const (
+	bind operation = iota
+	withdraw
+	carry
+)
+
 // Bind appends a changed claim. Repeating an active claim cannot hide its verdict.
 func (l *Ledger) Bind(ctx context.Context, c delivery.Claim, edit delivery.Edit) error {
-	if !complete(c.Candidate, c.Recipe, c.Inputs, c.Sample, c.Agreement, c.Assertion, c.Target, c.Author) {
+	return l.revise(ctx, c, edit, bind)
+}
+
+// Carry records the authorized decision that only the target changed. Keep
+// all the findings, including disagreements, on their original revision.
+func (l *Ledger) Carry(ctx context.Context, c delivery.Claim, edit delivery.Edit) error {
+	return l.revise(ctx, c, edit, carry)
+}
+
+// Withdraw ends the active revision while preserving its measurement and findings.
+func (l *Ledger) Withdraw(ctx context.Context, deliveryID, id string, edit delivery.Edit) error {
+	return l.revise(
+		ctx,
+		delivery.Claim{Measurement: delivery.Measurement{Delivery: deliveryID}, ID: id},
+		edit,
+		withdraw,
+	)
+}
+
+func (l *Ledger) revise(ctx context.Context, c delivery.Claim, edit delivery.Edit, op operation) error {
+	if edit.Previous < 0 || edit.Previous == math.MaxInt64 || !complete(c.Delivery, c.ID, edit.Actor, edit.Reason) {
 		return delivery.ErrInvalid
 	}
-	return l.revise(ctx, c, edit, false)
-}
-
-// Withdraw ends the active revision while preserving its measurement and verdict.
-func (l *Ledger) Withdraw(ctx context.Context, deliveryID, id string, edit delivery.Edit) error {
-	return l.revise(ctx, delivery.Claim{Measurement: delivery.Measurement{Delivery: deliveryID}, ID: id}, edit, true)
-}
-
-func (l *Ledger) revise(ctx context.Context, c delivery.Claim, edit delivery.Edit, withdraw bool) error {
-	if edit.Previous < 0 || edit.Previous == math.MaxInt64 || !complete(c.Delivery, c.ID, edit.Actor, edit.Reason) {
+	if op != withdraw &&
+		(!c.ValidAssignment() || !complete(c.Candidate, c.Recipe, c.Inputs, c.Sample, c.Agreement, c.Assertion, c.Target)) {
 		return delivery.ErrInvalid
 	}
 	return l.write(ctx, "revise claim "+c.ID, func(tx *sql.Tx) error {
@@ -51,30 +73,50 @@ func (l *Ledger) revise(ctx context.Context, c delivery.Claim, edit delivery.Edi
 		if err != nil && !errors.Is(err, delivery.ErrMissing) {
 			return err
 		}
-		if withdraw {
-			if current.Revision == 0 {
-				return delivery.ErrMissing
-			}
-			c = current.Claim
+		return appendRevision(ctx, tx, current, c, edit, op)
+	})
+}
+
+func appendRevision(
+	ctx context.Context,
+	tx *sql.Tx,
+	current delivery.Assessment,
+	c delivery.Claim,
+	edit delivery.Edit,
+	op operation,
+) error {
+	if op == withdraw {
+		if current.Revision == 0 {
+			return delivery.ErrMissing
 		}
-		same := c == current.Claim && current.Withdrawn == withdraw
-		if same && replay(current, edit) {
-			return nil
-		}
-		if same || current.Revision != edit.Previous {
+		c = current.Claim
+	}
+	same := c.Equal(current.Claim) && current.Withdrawn == (op == withdraw)
+	if same && replay(current, edit) && (op == carry) == (current.DecisionRevision != current.Revision) {
+		return nil
+	}
+	if same || current.Revision != edit.Previous {
+		return delivery.ErrStale
+	}
+	origin := edit.Previous + 1
+	if op == carry {
+		previous := current.Claim
+		previous.Target = c.Target
+		if current.Withdrawn || !previous.Equal(c) || len(current.Decisions) != len(c.Reviewers) {
 			return delivery.ErrStale
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO delivery.claims
-            (delivery, id, revision, candidate, recipe, inputs, sample, agreement, assertion, target,
-             author, actor, reason, withdrawn)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-			c.Delivery, c.ID, edit.Previous+1, c.Candidate, c.Recipe, c.Inputs, c.Sample,
-			c.Agreement, c.Assertion, c.Target, c.Author, edit.Actor, edit.Reason, withdraw)
-		if err != nil {
-			return fmt.Errorf("append claim revision: %w", err)
-		}
-		return nil
-	})
+		origin = current.DecisionRevision
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO delivery.claims
+        (delivery,id,revision,candidate,recipe,inputs,sample,agreement,assertion,target,
+         authors,reviewers,actor,reason,withdrawn,decision_revision)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,to_jsonb($11::text[]),to_jsonb($12::text[]),$13,$14,$15,$16)`,
+		c.Delivery, c.ID, edit.Previous+1, c.Candidate, c.Recipe, c.Inputs, c.Sample,
+		c.Agreement, c.Assertion, c.Target, c.Authors, c.Reviewers, edit.Actor, edit.Reason, op == withdraw, origin)
+	if err != nil {
+		return fmt.Errorf("append claim revision: %w", err)
+	}
+	return nil
 }
 
 func replay(current delivery.Assessment, edit delivery.Edit) bool {
@@ -87,7 +129,8 @@ func replay(current delivery.Assessment, edit delivery.Edit) bool {
 func (l *Ledger) Record(ctx context.Context, o delivery.Observation) error {
 	m := o.Measurement
 	action := "record observation " + o.Attempt
-	if !complete(m.Delivery, m.Candidate, m.Recipe, m.Inputs, m.Sample, o.Attempt, o.Producer, o.Artifact) {
+	if !complete(m.Delivery, m.Candidate, m.Recipe, m.Inputs, m.Sample, o.Attempt, o.Producer) ||
+		len(o.Artifact) != 2*sha256.Size || strings.Trim(o.Artifact, "0123456789abcdef") != "" {
 		return fmt.Errorf("%s: %w", action, delivery.ErrInvalid)
 	}
 	fields := []any{m.Delivery, m.Candidate, m.Recipe, m.Inputs, m.Sample, o.Attempt, o.Producer, o.Artifact}
@@ -119,22 +162,18 @@ func (l *Ledger) Record(ctx context.Context, o delivery.Observation) error {
 	})
 }
 
-// Each claim revision joins the observation of its exact measurement and the
-// decision recorded for that revision.
-const evidence = `
-FROM delivery.claims c
-LEFT JOIN delivery.observations o ON (o.delivery, o.candidate, o.recipe, o.inputs, o.sample)
-	= (c.delivery, c.candidate, c.recipe, c.inputs, c.sample)
-LEFT JOIN delivery.decisions d ON (d.delivery, d.id, d.revision) = (c.delivery, c.id, c.revision)
-`
-
-// readAssessment takes the newest revision up to $3 from the primary key.
-const readAssessment = `SELECT c.revision, c.candidate, c.recipe, c.inputs, c.sample,
-	c.agreement, c.assertion, c.target, c.author, c.withdrawn, c.actor, c.reason, c.changed_at, o.observed_at, d.decided_at,
-	coalesce(o.attempt, ''), coalesce(o.producer, ''), coalesce(o.artifact, ''),
-	coalesce(d.attempt, ''), coalesce(d.reviewer, ''), coalesce(d.verdict, ''), coalesce(d.reason, '')` +
-	evidence + `WHERE c.delivery = $1 AND c.id = $2 AND c.revision <= $3
-ORDER BY c.revision DESC LIMIT 1`
+// Resolve one revision before reading the observation and its reviewers.
+// Target moves point directly to the original decision rows.
+const readAssessment = `SELECT c.revision,c.candidate,c.recipe,c.inputs,c.sample,
+    c.agreement,c.assertion,c.target,c.authors,c.reviewers,c.withdrawn,c.actor,c.reason,c.changed_at,
+    c.decision_revision,o.observed_at,coalesce(o.attempt,''),coalesce(o.producer,''),coalesce(o.artifact,''),
+    COALESCE((SELECT jsonb_object_agg(d.reviewer,jsonb_build_object(
+      'attempt',d.attempt,'reviewer',d.reviewer,'verdict',d.verdict,'reason',d.reason,'decidedAt',d.decided_at))
+      FROM delivery.decisions d WHERE (d.delivery,d.id,d.revision)=(c.delivery,c.id,c.decision_revision)),'{}')
+FROM (SELECT * FROM delivery.claims WHERE delivery=$1 AND id=$2 AND revision<=$3
+    ORDER BY revision DESC LIMIT 1) c
+LEFT JOIN delivery.observations o ON (o.delivery,o.candidate,o.recipe,o.inputs,o.sample)
+    =(c.delivery,c.candidate,c.recipe,c.inputs,c.sample)`
 
 // Read returns the requested revision, or the current one for revision zero.
 func (l *Ledger) Read(ctx context.Context, deliveryID, id string, revision int64) (delivery.Assessment, error) {
@@ -156,10 +195,10 @@ func read(ctx context.Context, db querier, deliveryID, id string, revision int64
 	a := delivery.Assessment{Claim: delivery.Claim{ID: id, Measurement: delivery.Measurement{Delivery: deliveryID}}}
 	c := &a.Claim
 	var o delivery.Observation
-	var d delivery.Decision
+	var authors, reviewers, decisions []byte
 	err := db.QueryRowContext(ctx, readAssessment, deliveryID, id, upTo).Scan(
-		&a.Revision, &c.Candidate, &c.Recipe, &c.Inputs, &c.Sample, &c.Agreement, &c.Assertion, &c.Target, &c.Author, &a.Withdrawn, &a.ChangedBy, &a.Reason, &a.ChangedAt, &a.ObservedAt, &a.DecidedAt,
-		&o.Attempt, &o.Producer, &o.Artifact, &d.Attempt, &d.Reviewer, (*string)(&d.Verdict), &d.Reason)
+		&a.Revision, &c.Candidate, &c.Recipe, &c.Inputs, &c.Sample, &c.Agreement, &c.Assertion, &c.Target, &authors, &reviewers, &a.Withdrawn, &a.ChangedBy, &a.Reason, &a.ChangedAt,
+		&a.DecisionRevision, &a.ObservedAt, &o.Attempt, &o.Producer, &o.Artifact, &decisions)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && revision != 0 && a.Revision != revision) {
 		return delivery.Assessment{}, fmt.Errorf("read claim %s revision %d: %w", id, revision, delivery.ErrMissing)
 	}
@@ -170,8 +209,9 @@ func read(ctx context.Context, db querier, deliveryID, id string, revision int64
 		o.Measurement = c.Measurement
 		a.Observation = &o
 	}
-	if d.Attempt != "" {
-		a.Decision = &d
+	if decodeErr := errors.Join(json.Unmarshal(authors, &c.Authors), json.Unmarshal(reviewers, &c.Reviewers),
+		json.Unmarshal(decisions, &a.Decisions)); decodeErr != nil {
+		return delivery.Assessment{}, fmt.Errorf("decode assessment: %w", decodeErr)
 	}
 	return a, nil
 }
@@ -192,20 +232,16 @@ func (l *Ledger) Decide(
 		if err != nil {
 			return err
 		}
-		if a.Withdrawn || a.Revision != revision {
-			return delivery.ErrStale
+		if checkErr := checkClaim(a, revision, decision); checkErr != nil {
+			return checkErr
 		}
-		if a.Observation == nil {
-			return delivery.ErrMissing
-		}
-		if decision.Attempt != a.Observation.Attempt ||
-			strings.TrimSpace(a.Claim.Author) == strings.TrimSpace(decision.Reviewer) {
-			return delivery.ErrInvalid
-		}
-		if a.Decision != nil {
-			if *a.Decision == decision {
+		if f, ok := a.Decisions[decision.Reviewer]; ok {
+			if f.Decision == decision {
 				return nil
 			}
+			return delivery.ErrStale
+		}
+		if a.DecisionRevision != revision {
 			return delivery.ErrStale
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO delivery.decisions
@@ -242,4 +278,17 @@ func known(v delivery.Verdict) bool {
 		return true
 	}
 	return false
+}
+
+func checkClaim(a delivery.Assessment, revision int64, d delivery.Decision) error {
+	if a.Withdrawn || a.Revision != revision {
+		return delivery.ErrStale
+	}
+	if a.Observation == nil {
+		return delivery.ErrMissing
+	}
+	if d.Attempt != a.Observation.Attempt || !a.Claim.Assigned(d.Reviewer) {
+		return delivery.ErrInvalid
+	}
+	return nil
 }

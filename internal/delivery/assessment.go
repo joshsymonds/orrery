@@ -5,6 +5,8 @@ package delivery
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -28,7 +30,7 @@ type Measurement struct {
 }
 
 // Observation records a completed measurement, regardless of whether it
-// supports a particular assertion. Artifact identifies the retained capture.
+// supports a particular assertion. Artifact is the SHA-256 digest of the retained capture bytes.
 type Observation struct {
 	Measurement
 	Attempt  string
@@ -39,13 +41,63 @@ type Observation struct {
 // Claim names the exact accepted assertion and its intended target. Include
 // the target in Inputs too when the measurement depends on it.
 type Claim struct {
-	// Author identifies the candidate's writer, independently of who ran the check.
-	Author string
+	// The controller pins the complete sets of writers and independent reviewers.
+	Authors   []string
+	Reviewers []string
 	Measurement
 	ID        string
 	Agreement string
 	Assertion string
 	Target    string
+}
+
+// Clone gives an external reviewer a private assignment.
+func (c Claim) Clone() Claim {
+	c.Authors = slices.Clone(c.Authors)
+	c.Reviewers = slices.Clone(c.Reviewers)
+	return c
+}
+
+// Equal compares the complete claim. Assignments are sets.
+func (c Claim) Equal(other Claim) bool {
+	return c.Measurement == other.Measurement && c.ID == other.ID && c.Agreement == other.Agreement &&
+		c.Assertion == other.Assertion && c.Target == other.Target &&
+		samePeople(c.Authors, other.Authors) && samePeople(c.Reviewers, other.Reviewers)
+}
+
+func samePeople(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if slices.Equal(a, b) {
+		return true
+	}
+	x, y := slices.Clone(a), slices.Clone(b)
+	slices.Sort(x)
+	slices.Sort(y)
+	return slices.Equal(x, y)
+}
+
+// ValidAssignment refuses ambiguous principals and self-review by any author.
+func (c Claim) ValidAssignment() bool {
+	if len(c.Authors) == 0 || len(c.Reviewers) == 0 {
+		return false
+	}
+	seen := make(map[string]bool, len(c.Authors)+len(c.Reviewers))
+	for _, group := range [][]string{c.Authors, c.Reviewers} {
+		for _, person := range group {
+			if person == "" || strings.TrimSpace(person) != person || seen[person] {
+				return false
+			}
+			seen[person] = true
+		}
+	}
+	return true
+}
+
+// Assigned checks the reviewer against this revision's independent assignments.
+func (c Claim) Assigned(reviewer string) bool {
+	return c.ValidAssignment() && slices.Contains(c.Reviewers, reviewer)
 }
 
 // Verdict keeps missing or conflicting evidence distinct from a failed assertion.
@@ -62,10 +114,10 @@ const (
 // Decision cites the observed attempt and names the independent reviewer.
 // Both supported and unsupported conclusions must have a reason.
 type Decision struct {
-	Attempt  string
-	Reviewer string
-	Verdict  Verdict
-	Reason   string
+	Attempt  string  `json:"attempt"`
+	Reviewer string  `json:"reviewer"`
+	Verdict  Verdict `json:"verdict"`
+	Reason   string  `json:"reason"`
 }
 
 // Edit identifies the controller-authorized change of claim. Previous is zero
@@ -76,20 +128,26 @@ type Edit struct {
 	Reason   string
 }
 
+// Finding is one reviewer's immutable judgment with the original filing time.
+type Finding struct {
+	Decision
+	DecidedAt time.Time `json:"decidedAt"`
+}
+
 // Assessment binds an independently revisable claim to its evidence.
-// A nil observation needs measurement. A nil decision awaits judgment.
+// A nil observation needs measurement. Each missing reviewer still owes a judgment.
 // Withdrawal retains the previous revision for inspection.
 type Assessment struct {
-	Claim       Claim
-	Revision    int64
-	Withdrawn   bool
-	ChangedBy   string
-	Reason      string
-	ChangedAt   time.Time
-	ObservedAt  *time.Time
-	DecidedAt   *time.Time
-	Observation *Observation
-	Decision    *Decision
+	Claim            Claim
+	Revision         int64
+	Withdrawn        bool
+	ChangedBy        string
+	Reason           string
+	ChangedAt        time.Time
+	ObservedAt       *time.Time
+	DecisionRevision int64
+	Observation      *Observation
+	Decisions        map[string]Finding
 }
 
 // Ledger is internal to an authorized controller. Revision zero on Read

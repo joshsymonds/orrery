@@ -12,7 +12,7 @@ CREATE TABLE delivery.observations (
     sample TEXT NOT NULL,
     attempt TEXT NOT NULL,
     producer TEXT NOT NULL,
-    artifact TEXT NOT NULL,
+    artifact TEXT NOT NULL CHECK (artifact ~ '^[0-9a-f]{64}$'),
     observed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (delivery, candidate, recipe, inputs, sample),
     -- An attempt identifies one measurement and cannot be reused for another.
@@ -30,12 +30,15 @@ CREATE TABLE delivery.claims (
     agreement TEXT NOT NULL,
     assertion TEXT NOT NULL,
     target TEXT NOT NULL,
-    author TEXT NOT NULL,
+    authors JSONB NOT NULL,
+    reviewers JSONB NOT NULL,
+    decision_revision BIGINT NOT NULL CHECK (decision_revision BETWEEN 1 AND revision),
     actor TEXT NOT NULL,
     reason TEXT NOT NULL,
     changed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     withdrawn BOOLEAN NOT NULL,
-    PRIMARY KEY (delivery, id, revision)
+    PRIMARY KEY (delivery, id, revision),
+    FOREIGN KEY (delivery, id, decision_revision) REFERENCES delivery.claims
 );
 
 CREATE TABLE delivery.decisions (
@@ -47,7 +50,7 @@ CREATE TABLE delivery.decisions (
     decided_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     verdict TEXT NOT NULL CHECK (verdict IN ('supported', 'refuted', 'missing', 'contradictory')),
     reason TEXT NOT NULL,
-    PRIMARY KEY (delivery, id, revision),
+    PRIMARY KEY (delivery, id, revision, reviewer),
     FOREIGN KEY (delivery, id, revision) REFERENCES delivery.claims,
     FOREIGN KEY (delivery, attempt) REFERENCES delivery.observations (delivery, attempt)
 );

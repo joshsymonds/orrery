@@ -14,10 +14,15 @@ func TestImmutableEvidence(t *testing.T) {
 	_, db, obs, text, _ := fixture(t)
 	l := ledger.New(db)
 	requireOK(t, l.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
+	invalid := obs
+	invalid.Artifact = "unverified-path"
+	if err := l.Record(ctx, invalid); !errors.Is(err, delivery.ErrInvalid) {
+		t.Fatalf("accepted a path as a capture digest: %v", err)
+	}
 	requireOK(t, l.Record(ctx, obs))
 	requireOK(t, l.Record(ctx, obs))
 	forged := obs
-	forged.Artifact = "rewritten"
+	forged.Artifact = delivery.Digest("rewritten")
 	if err := l.Record(ctx, forged); err == nil {
 		t.Fatal("accepted replacement artifact")
 	}
@@ -51,7 +56,8 @@ func TestImmutableEvidence(t *testing.T) {
 		t.Fatal("verdict overwritten without revising the claim")
 	}
 	got := read(t, l, text, 1)
-	if got.Observation == nil || *got.Observation != obs || got.Decision == nil || *got.Decision != issue {
+	if got.Observation == nil || *got.Observation != obs || len(got.Decisions) == 0 ||
+		got.Decisions["reviewer"].Decision != issue {
 		t.Fatalf("evidence lost after conflicting writes: %+v", got)
 	}
 }
@@ -72,7 +78,7 @@ func TestMeasurementBoundary(t *testing.T) {
 		changed.ID = id
 		alter(&changed.Measurement)
 		requireOK(t, l.Bind(ctx, changed, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
-		if a := read(t, l, changed, 0); a.Observation != nil || a.Decision != nil {
+		if a := read(t, l, changed, 0); a.Observation != nil || len(a.Decisions) != 0 {
 			t.Errorf("shared across %s", id)
 		}
 	}
@@ -112,7 +118,7 @@ func TestCompetingClaimChanges(t *testing.T) {
 	if err := one.Decide(ctx, text.Delivery, text.ID, 1, d); !errors.Is(err, delivery.ErrStale) {
 		t.Fatalf("revived the original review: %v", err)
 	}
-	if a := read(t, two, text, 0); a.Revision != 3 || a.Decision != nil {
+	if a := read(t, two, text, 0); a.Revision != 3 || len(a.Decisions) != 0 {
 		t.Fatalf("unexpected revision: %+v", a)
 	}
 }
@@ -144,7 +150,7 @@ func TestRebind(t *testing.T) {
 		t.Error("identical rebind hid a refutation")
 	}
 	a := read(t, l, text, 0)
-	if a.Revision != 1 || a.Decision == nil || *a.Decision != d {
+	if a.Revision != 1 || len(a.Decisions) == 0 || a.Decisions["reviewer"].Decision != d {
 		t.Fatalf("lost verdict %+v", a)
 	}
 }
@@ -157,7 +163,7 @@ func TestConcurrentCapture(t *testing.T) {
 	requireOK(t, l.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
 	err := delivery.Collect(
 		ctx,
-		l,
+		labelCapture{l},
 		text,
 		func(ctx context.Context, _ delivery.Measurement) (delivery.Observation, error) {
 			requireOK(t, peer.Record(ctx, obs))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -22,29 +23,39 @@ type pending struct {
 	revision int64
 }
 
-// Review decides every pending claim in one group that shares an exact
-// measurement. It reads each claim's current assessment, skips claims already
-// decided and, when any remain, asks judge once with their shared observation.
-// The whole return is validated before anything is written. Each decision is
-// then committed pinned to the revision read, so no transaction spans the
-// judge. A claim that changes while judging is refused by the ledger, its
-// siblings keep their decisions, and a later call resumes with what remains.
-// The controller supplies reviewer from the authorized assignment. A returned
-// identity must match it for every claim.
+// Review records one assigned reviewer's decisions for a group of claims that
+// share an exact measurement. The controller supplies reviewer from live
+// authority, and every claim must assign that reviewer and must not name it
+// among the candidate's authors. Review reads each claim's current assessment,
+// skips claims this reviewer already decided and, when any remain, asks judge
+// once with their shared observation. Another reviewer's decision neither
+// settles nor informs this one: each assigned reviewer reaches an independent
+// conclusion, disagreement is kept as recorded, and Review never combines
+// verdicts. The whole return is validated before anything is written. Each
+// decision is then committed pinned to the revision read, so no transaction
+// spans the judge. A claim that changes while judging is refused by the
+// ledger, its siblings keep their decisions, and a later call resumes with
+// what remains. Review works on copies of the claims, and judge receives
+// copies of its own, so nothing either side changes in its slices alters the
+// other's claims, the ledger or what is written.
 func Review(
 	ctx context.Context,
-	l Ledger,
+	l Evidence,
 	reviewer string,
 	claims []Claim,
-	judge func(context.Context, Observation, []Claim) (map[string]Decision, error),
+	judge func(context.Context, Capture, []Claim) (map[string]Decision, error),
 ) error {
 	if l == nil || judge == nil || blank(reviewer) || reviewer != strings.TrimSpace(reviewer) {
 		return ErrInvalid
 	}
-	if err := checkGroup(claims); err != nil {
+	group := make([]Claim, len(claims))
+	for i, c := range claims {
+		group[i] = c.Clone()
+	}
+	if err := checkGroup(reviewer, group); err != nil {
 		return err
 	}
-	open, obs, err := load(ctx, l, claims)
+	open, obs, err := load(ctx, l, reviewer, group)
 	if err != nil {
 		return err
 	}
@@ -54,12 +65,13 @@ func Review(
 
 	asked := make([]Claim, len(open))
 	for i, p := range open {
-		if blank(p.claim.Author) || reviewer == strings.TrimSpace(p.claim.Author) {
-			return &ClaimError{ID: p.claim.ID, Err: fmt.Errorf("%w: author cannot review candidate", ErrInvalid)}
-		}
-		asked[i] = p.claim
+		asked[i] = p.claim.Clone()
 	}
-	got, err := judge(ctx, obs, asked)
+	capture, err := verified(ctx, l, obs)
+	if err != nil {
+		return err
+	}
+	got, err := judge(ctx, capture, asked)
 	if err != nil {
 		return fmt.Errorf("judge claims observed by attempt %q: %w", obs.Attempt, err)
 	}
@@ -67,12 +79,17 @@ func Review(
 	if err != nil {
 		return err
 	}
+	// The capture may have disappeared during the external judgment.
+	if _, err = verified(ctx, l, obs); err != nil {
+		return err
+	}
 	return commit(ctx, l, open, decisions)
 }
 
 // checkGroup refuses an empty group, an incomplete measurement identity, a
-// claim from another measurement, a blank claim ID and a repeated claim.
-func checkGroup(claims []Claim) error {
+// claim from another measurement, a blank claim ID, a repeated claim and a
+// claim that does not assign reviewer, which it names.
+func checkGroup(reviewer string, claims []Claim) error {
 	if len(claims) == 0 {
 		return fmt.Errorf("%w: no claims to review", ErrInvalid)
 	}
@@ -91,13 +108,31 @@ func checkGroup(claims []Claim) error {
 			return fmt.Errorf("%w: claim %q appears twice", ErrInvalid, c.ID)
 		}
 		seen[c.ID] = true
+		if err := checkAssignment(reviewer, c); err != nil {
+			return &ClaimError{ID: c.ID, Err: err}
+		}
+	}
+	return nil
+}
+
+// checkAssignment requires a valid assignment that names reviewer among the
+// claim's reviewers. No author of the candidate, including a coauthor, can
+// review it, even if an invalid assignment also lists it as a reviewer.
+func checkAssignment(reviewer string, c Claim) error {
+	switch {
+	case !c.ValidAssignment():
+		return fmt.Errorf("%w: authors and reviewers are not a valid assignment", ErrInvalid)
+	case slices.Contains(c.Authors, reviewer):
+		return fmt.Errorf("%w: author %q cannot review the candidate", ErrInvalid, reviewer)
+	case !c.Assigned(reviewer):
+		return fmt.Errorf("%w: %q is not an assigned reviewer", ErrInvalid, reviewer)
 	}
 	return nil
 }
 
 // load reads the current assessment of every claim and returns those awaiting
-// a decision with the one observation they share.
-func load(ctx context.Context, l Ledger, claims []Claim) ([]pending, Observation, error) {
+// reviewer's decision with the one observation they share.
+func load(ctx context.Context, l Ledger, reviewer string, claims []Claim) ([]pending, Observation, error) {
 	open := make([]pending, 0, len(claims))
 	var shared *Observation
 	for _, c := range claims {
@@ -105,7 +140,7 @@ func load(ctx context.Context, l Ledger, claims []Claim) ([]pending, Observation
 		if err != nil {
 			return nil, Observation{}, &ClaimError{ID: c.ID, Err: err}
 		}
-		waiting, err := assess(c, a)
+		waiting, err := assess(reviewer, c, a)
 		if err != nil {
 			return nil, Observation{}, &ClaimError{ID: c.ID, Err: err}
 		}
@@ -125,18 +160,26 @@ func load(ctx context.Context, l Ledger, claims []Claim) ([]pending, Observation
 	return open, *shared, nil
 }
 
-// assess reports whether the current assessment a awaits a decision on the
-// caller's claim c, and refuses one that cannot be reviewed as asked.
-func assess(c Claim, a Assessment) (bool, error) {
+// assess reports whether the current assessment a awaits reviewer's decision
+// on the caller's claim c, and refuses one that cannot be reviewed as asked.
+// Decisions by other reviewers leave the claim waiting for this one.
+func assess(reviewer string, c Claim, a Assessment) (bool, error) {
 	switch {
 	case a.Revision < 1:
 		return false, fmt.Errorf("%w: claim %q is not bound", ErrMissing, c.ID)
-	case a.Claim != c:
+	case !c.Equal(a.Claim):
 		return false, fmt.Errorf("%w: claim %q changed at revision %d", ErrStale, c.ID, a.Revision)
 	case a.Withdrawn:
 		return false, fmt.Errorf("%w: claim %q was withdrawn: %s", ErrStale, c.ID, a.Reason)
-	case a.Decision != nil:
+	}
+	if f, ok := a.Decisions[reviewer]; ok {
+		if f.Reviewer != reviewer {
+			return false, fmt.Errorf("%w: claim %q holds a decision by %q under reviewer %q",
+				ErrInvalid, c.ID, f.Reviewer, reviewer)
+		}
 		return false, nil
+	}
+	switch {
 	case a.Observation == nil:
 		return false, fmt.Errorf("%w: claim %q has no observation", ErrMissing, c.ID)
 	case a.Observation.Measurement != c.Measurement:
