@@ -187,7 +187,8 @@ func (project *ProjectRecipes) Materialize(
 	return exchange.recipe, err
 }
 
-// Resolve inventories a fresh detached candidate on every call.
+// Resolve authorizes every receiver. Only a matching probe within the same
+// inventory or its immediate reservation can supply a completed measurement.
 func (project *ProjectRecipes) Resolve(
 	ctx context.Context,
 	auth proof.RunAuthority,
@@ -235,8 +236,24 @@ func (project *ProjectRecipes) discover(
 // still validates and stamps every receiver. Execution always measures afresh.
 type discoveryResults map[[32]byte]*v1.ProofRecord_Manifest
 
+type reservationInventoryKey struct{}
+
+// Concurrent reservations may read the finished pass. They still load the
+// live project, bind claims and authorize the receiver before looking here.
+func (inv *RecipeInventory) reservationContext(ctx context.Context, auth proof.RunAuthority) context.Context {
+	if inv == nil || inv.first == nil || inv.first.Stage != auth.Access.Stage ||
+		auth.Fresh || auth.Independent || auth.FreshnessID != "" {
+		return ctx
+	}
+	return context.WithValue(ctx, reservationInventoryKey{}, inv.first.inventory)
+}
+
 func (exchange *projectExchange) inspect(ctx context.Context) (*v1.ProofRecord_Manifest, error) {
 	cache := exchange.project.inventory
+	reserved, readOnly := ctx.Value(reservationInventoryKey{}).(discoveryResults)
+	if readOnly {
+		cache = reserved
+	}
 	if cache == nil && exchange.project.Discovery != nil && len(exchange.req.Manifest.RequestedOverlays) == 0 &&
 		len(exchange.req.Claims) == 0 {
 		key, err := json.Marshal([]any{exchange.project.Stage.Key(), exchange.req})
@@ -259,7 +276,7 @@ func (exchange *projectExchange) inspect(ctx context.Context) (*v1.ProofRecord_M
 		return proto.CloneOf(stored), nil
 	}
 	actual, err := exchange.measure(ctx)
-	if err == nil {
+	if err == nil && !readOnly {
 		cache[digest] = proto.CloneOf(actual)
 	}
 	return actual, err
