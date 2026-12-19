@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -9,12 +10,15 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/build"
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/planner"
+	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 	"github.com/joshsymonds/orrery/internal/storetest"
-	"github.com/joshsymonds/orrery/internal/workflow"
 )
 
 // The tests in this file run a plan's integrate node through the real orreryd. The epic is seeded in the store with one
@@ -23,11 +27,9 @@ import (
 // appends a line to a file outside the repository, which the tests count. The tests SIGKILL orreryd and restart it over
 // the same store. A gate whose holder is cleared while orreryd is down cannot be re-adopted, so it ends lost.
 
-// integrateKillWorkflow is the workflow the epic pins: a plan whose body holds the build and the integrate node.
-const integrateKillWorkflow = "plan"
-
-// integrateKillText is the text of that workflow as the repository writes it.
-const integrateKillText = "name: plan\nnodes:\n  - id: plan\n    kind: plan\n    body:\n" +
+// A completed planner turn supplies the integration decision used across restarts.
+const integratePlannerStep = "integration-planner"
+const integrateKillText = "name: " + nodesName + "\nnodes:\n  - id: plan\n    kind: plan\n    body:\n" +
 	"      - id: build\n        kind: build\n      - id: integrate\n        kind: integrate\n"
 
 // integrateKillGate is the name of the epic's Done gate, and integrateKillKind the kind of the integrate node run.
@@ -45,28 +47,6 @@ const (
 	integrateKillThirdPart = "done 1 rerun rerun"
 )
 
-// integrateKillPin returns the integrate test workflow as the epic pins it: the canonical text Load gives, its sha256 and
-// its nodes in preorder.
-func integrateKillPin(t *testing.T) store.EpicWorkflow {
-	t.Helper()
-	path := ".orrery/workflows/" + integrateKillWorkflow + ".yaml"
-	pinned, err := workflow.Load(integrateKillWorkflow, func(file string) ([]byte, bool, error) {
-		if file != path {
-			return nil, false, nil
-		}
-		return []byte(integrateKillText), true, nil
-	})
-	if err != nil {
-		t.Fatalf("load workflow %s: %v", integrateKillWorkflow, err)
-	}
-	return store.EpicWorkflow{
-		Name:   pinned.Name,
-		Text:   pinned.Text,
-		SHA256: pinned.SHA256,
-		Nodes:  flowNodeRows(pinned.Workflow.Nodes, ""),
-	}
-}
-
 // integrateKillTaskCommit commits integrateKillFile on a branch from the base in repo, and returns the commit. The
 // repository's checkout is left on main, at the base.
 func integrateKillTaskCommit(t *testing.T, repo string) string {
@@ -83,10 +63,18 @@ func integrateKillTaskCommit(t *testing.T, repo string) string {
 // integrateKillSeed stores the rig's epic pinned to the integrate workflow, with gate as its one Done gate. The epic has
 // one completed planner turn and one accepted task, whose build is at a commit of its own on the base. The epic branch
 // starts at the base.
-func integrateKillSeed(t *testing.T, r *buildRig, gate store.EpicGate) {
+func integrateKillSeed(t *testing.T, r *buildRig, gate store.EpicGate, workflow string, review ...reviewers.Reviewer) {
 	t.Helper()
 	ctx := t.Context()
+	stepReadoptWrite(t, filepath.Join(r.repo, "check-feature"), "grep -Fx 'the accepted task' feature.txt\n")
+	stepReadoptGit(t, r.repo, "add", "check-feature")
+	stepReadoptGit(t, r.repo, "commit", "-qm", "test for the integrated feature")
+	r.base = stepReadoptGit(t, r.repo, "rev-parse", "HEAD")
 	revision := integrateKillTaskCommit(t, r.repo)
+	item := evidence.Item{
+		Kind: evidence.KindTest, Tests: []string{"check-feature"}, Capture: []string{"/bin/sh", "check-feature"},
+		Limit: 60, Conclusion: "The accepted task is present", Judge: "verifier",
+	}
 	storetest.Seed(t, r.f.dbPath)
 	st, err := store.Open(ctx, r.f.dbPath, storetest.NoSync())
 	if err != nil {
@@ -107,11 +95,12 @@ func integrateKillSeed(t *testing.T, r *buildRig, gate store.EpicGate) {
 		Phase:       "accepted",
 		Created:     created,
 		Changed:     created,
-		Workflow:    integrateKillPin(t),
+		Workflow:    nodesPin(t, workflow),
+		Reviewers:   review,
 		Gates:       []store.EpicGate{gate},
 		DoneGates:   []string{gate.Name},
 		Requirements: []store.ChangeRequirement{
-			{ID: "R1", Text: buildRigRequirement, Evidence: "build test", Kind: "test"},
+			{ID: "R1", Text: item.Conclusion, Item: item},
 		},
 		Exclusions: []string{buildRigExclusion},
 		Decisions:  []store.EpicDecision{{Text: buildRigDecision}},
@@ -120,6 +109,33 @@ func integrateKillSeed(t *testing.T, r *buildRig, gate store.EpicGate) {
 	}
 	if _, err = st.ClaimTurn(ctx, buildRigEpic, created); err != nil {
 		t.Fatalf("claim turn: %v", err)
+	}
+	selection := fmt.Sprintf(`{"gates":[{"gate":%q,"run":true,"reason":"check the integrated candidate"}],
+		"reproductions":[{"requirement":"R1","run":false,"reason":"New feature with no prior defect to reproduce"}]}`, gate.Name)
+	spec, err := json.Marshal(item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := fmt.Sprintf(`{"status":"done","decisions":[],"outline":"one accepted task",
+		"tasks":[{"title":%q,"deliverable":%q,"files":[%q],"requirements":["R1"],"contributes":[],
+		"test_changes":[],"gate":%q,"evidence":%q,"depends_on":"[]"}],
+		"questions":[],"actions":[],"question_calls":"","outcome":"complete","verification":%q}`,
+		buildRigTitle, buildRigDeliverable, integrateKillFile, gate.Name, spec, selection)
+	if err = st.ApplyEngine(ctx, []store.EngineOp{
+		store.StepAdd{
+			ID:       integratePlannerStep,
+			Epic:     buildRigEpic,
+			Agent:    "planner",
+			Schema:   planner.Schema,
+			ReadOnly: true,
+		},
+		store.StepReturn{ID: integratePlannerStep, Result: result},
+		store.StepEnd{ID: integratePlannerStep, End: "done", Status: "done"},
+	}, created); err != nil {
+		t.Fatal(err)
+	}
+	if err = st.SetTurnStep(ctx, buildRigEpic, 1, integratePlannerStep); err != nil {
+		t.Fatal(err)
 	}
 	if err = st.CompleteTurn(ctx, buildRigEpic, 1, store.PlannerTurnResult{
 		Outline: "one accepted task",
@@ -130,6 +146,7 @@ func integrateKillSeed(t *testing.T, r *buildRig, gate store.EpicGate) {
 			Files:        []string{integrateKillFile},
 			Requirements: []string{"R1"},
 			Gate:         gate.Name,
+			Evidence:     item,
 		}},
 	}, created); err != nil {
 		t.Fatalf("complete turn: %v", err)
@@ -264,6 +281,18 @@ func (r *buildRig) branchTip(t *testing.T) string {
 	return stepReadoptGit(t, r.repo, "rev-parse", "--verify", build.BranchRef(buildRigEpic))
 }
 
+func (r *buildRig) awaitIntegrationGate(t *testing.T, daemon *orreryProcess, ack, lines string) {
+	t.Helper()
+	r.passUntil(t, daemon, ack, func() bool {
+		for _, run := range r.nodeRuns(t) {
+			if run.Kind == integrateKillKind && run.State != store.NodeRunning {
+				t.Fatalf("integration ended before the gate started: %+v", run)
+			}
+		}
+		return gateRunCount(t, lines) == 1
+	})
+}
+
 // TestIntegrateKillDoneGateReadoptedOnce proves that orreryd killed while the epic's Done gate runs re-adopts the gate
 // under its holder after the restart. The gate is not run again, its check stays one row, and once the gate is released
 // the integrate node passes and moves the epic to the same candidate commit the first orreryd pinned.
@@ -285,13 +314,13 @@ func checkGateReadoption(t *testing.T, clearInbox bool) {
 	r := newNodesRig(t)
 	lines := filepath.Join(r.f.root, "gate.lines")
 	release := filepath.Join(r.f.root, "gate.release")
-	integrateKillSeed(t, r, integrateKillGateOf(r.f.shell, lines, release))
+	integrateKillSeed(t, r, integrateKillGateOf(r.f.shell, lines, release), integrateKillText)
 	r.f.nodeClock = newClockDriver(t)
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 	// A gate still held at the end of a failed test exits at once, so its holder is not left waiting.
 	t.Cleanup(func() { stepReadoptTouch(t, release) })
-	r.passUntil(t, daemon, ack, func() bool { return gateRunCount(t, lines) == 1 })
+	r.awaitIntegrationGate(t, daemon, ack, lines)
 	pinned := r.pinnedCandidates(t)
 	if len(pinned) != 1 {
 		t.Fatalf("candidate refs before the kill = %d, want 1", len(pinned))
@@ -329,6 +358,9 @@ func checkGateReadoption(t *testing.T, clearInbox bool) {
 	r.passUntil(t, restarted, restartedAck, func() bool { return r.integrateRun(t).State == store.NodeEnded })
 	if run := r.integrateRun(t); run.State != store.NodeEnded || run.Outcome != "passed" {
 		t.Fatalf("integrate run %q with outcome %q, want ended passed; output %q", run.State, run.Outcome, run.Output)
+	}
+	if turn := kinds.PlannedTurn(r.integrateRun(t).Result); turn != 1 {
+		t.Fatalf("integration used planner turn %d after restart, want 1", turn)
 	}
 	if n := gateRunCount(t, lines); n != 1 {
 		t.Fatalf("gate lines after the gate ended = %d, want 1", n)
@@ -369,12 +401,12 @@ func TestIntegrateKillLostDoneGateRerunsThenHandsToThePlanner(t *testing.T) {
 	r := newNodesRig(t)
 	lines := filepath.Join(r.f.root, "gate.lines")
 	release := filepath.Join(r.f.root, "gate.release")
-	integrateKillSeed(t, r, integrateKillGateOf(r.f.shell, lines, release))
+	integrateKillSeed(t, r, integrateKillGateOf(r.f.shell, lines, release), integrateKillText)
 	r.f.nodeClock = newClockDriver(t)
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 	t.Cleanup(func() { stepReadoptTouch(t, release) })
-	r.passUntil(t, daemon, ack, func() bool { return gateRunCount(t, lines) == 1 })
+	r.awaitIntegrationGate(t, daemon, ack, lines)
 	run := r.integrateRun(t)
 	doneID, rerunID, thirdID := integrateKillCheckID(run), integrateKillRerunID(run), integrateKillThirdID(run)
 

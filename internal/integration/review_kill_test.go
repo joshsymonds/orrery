@@ -4,20 +4,19 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
-	"time"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 // The test in this file SIGKILLs orreryd while an epic's end-of-epic review runs, then restarts it over the same
-// store. The epic is seeded at phase built with its stored base, one enabled epic-stage reviewer, and a pinned
-// workflow of a review node and a conclude node. The reviewer's step is an agent gate step, and its fake claude holds
+// store. The workflow integrates an accepted task and sends the measured candidate to one epic-stage reviewer
+// before concluding. The reviewer's step is an agent gate step, and its fake claude holds
 // its turn until fakeclaude.release exists in the step's worktree. The test releases the turn after the restart. The
-// review resumes from the store: its frozen revision stays the stored base, the review holds one reviewer step, the
+// review resumes from the store: its frozen revision stays at the integrated candidate, the review holds one reviewer step, the
 // review ends passed with one verdict, and the epic ends clean with one ending tell.
 
 // reviewKillReviewer is the epic-stage reviewer the epic enables, and reviewKillAssertion is its one must. The fake
@@ -45,53 +44,21 @@ const reviewKillVerifierRole = "verifier"
 // never reaches fails the test within that many passes, rather than waiting forever.
 const reviewKillPassLimit = 20
 
-// reviewKillText returns the pinned workflow: a review node at the top level, then a conclude node.
-func reviewKillText() string {
-	return "name: " + nodesName + "\nnodes:\n" +
-		"  - id: " + reviewKillReviewNode + "\n    kind: review\n" +
-		"  - id: " + reviewKillConcludeNode + "\n    kind: conclude\n"
-}
-
-// reviewKillSeed stores the rig's epic at phase built, with the reviewer enabled and the epic pinned to the review
-// workflow. The epic has no planner turn and no task, as the nodes tests' epic has.
+// Run a real Done gate before freeze. Its output identifies the file from the integrated task.
 func reviewKillSeed(t *testing.T, r *buildRig) {
 	t.Helper()
-	ctx := t.Context()
-	st, err := store.Open(ctx, r.f.dbPath, storetest.NoSync())
-	if err != nil {
-		t.Fatalf("open store: %v", err)
+	workflow := integrateKillText +
+		"  - id: " + reviewKillReviewNode + "\n    kind: review\n" +
+		"  - id: " + reviewKillConcludeNode + "\n    kind: conclude\n"
+	gate := store.EpicGate{
+		Name:  integrateKillGate,
+		Argv:  []string{r.f.shell, "-c", "cat " + integrateKillFile},
+		Limit: 60,
 	}
-	created := time.Unix(1700000000, 0)
-	if err = st.CreateEpic(ctx, store.ChangeRow{
-		ID:          buildRigEpic,
-		Repository:  r.repo,
-		Base:        r.base,
-		Title:       "Review a built epic",
-		Approved:    "approved text",
-		Intent:      "the end-of-epic review resumes after a SIGKILL",
-		Care:        "severe",
-		Approach:    "one epic-stage reviewer",
-		ReleaseThen: "release it",
-		Checks:      "just check",
-		Phase:       "built",
-		Created:     created,
-		Changed:     created,
-		Workflow:    nodesPin(t, reviewKillText()),
-		Reviewers: []reviewers.Reviewer{{
-			Name: reviewKillReviewer, Enabled: true, Stage: []string{reviewers.StageEpic},
-			Must: []string{reviewKillAssertion}, Agent: agentNodeAgent, Limit: 1800,
-		}},
-		Requirements: []store.ChangeRequirement{
-			{ID: "R1", Text: buildRigRequirement, Evidence: "build test", Kind: "test"},
-		},
-		Exclusions: []string{buildRigExclusion},
-		Decisions:  []store.EpicDecision{{Text: buildRigDecision}},
-	}); err != nil {
-		t.Fatalf("create epic: %v", err)
-	}
-	if err = st.Close(); err != nil {
-		t.Fatalf("close store: %v", err)
-	}
+	integrateKillSeed(t, r, gate, workflow, reviewers.Reviewer{
+		Name: reviewKillReviewer, Enabled: true, Stage: []string{reviewers.StageEpic}, GateOutput: true,
+		Must: []string{reviewKillAssertion}, Agent: agentNodeAgent, Limit: 1800,
+	})
 }
 
 // reviewKillRoles writes the role file of the rig's config directory, which defines the verifier's role and the
@@ -114,7 +81,12 @@ func (r *buildRig) reviewKillPass(t *testing.T, daemon *orreryProcess, ack strin
 		r.signalPass(t, daemon, ack)
 	}
 	if !done() {
-		t.Fatalf("the flow reached no such state of epic %s in %d passes", buildRigEpic, reviewKillPassLimit)
+		t.Fatalf(
+			"review did not advance in %d passes: %+v\n%s",
+			reviewKillPassLimit,
+			r.nodeRuns(t),
+			daemon.stderr.String(),
+		)
 	}
 }
 
@@ -155,19 +127,19 @@ func (r *buildRig) reviewKillStepEnds(t *testing.T) map[string]string {
 	return ends
 }
 
-// reviewKillRequireStep fails unless step is the reviewer's read-only step at id: it runs at the stored base in its own
+// reviewKillRequireStep fails unless step is the reviewer's read-only step at id: it runs at the integrated candidate in its own
 // worktree, labeled with the epic and the review node.
-func (r *buildRig) reviewKillRequireStep(t *testing.T, step *v1.Step, id string) {
+func reviewKillRequireStep(t *testing.T, step *v1.Step, id, candidate string) {
 	t.Helper()
-	if step.GetId() != id || !step.GetReadOnly() || step.GetRevision() != r.base ||
+	if step.GetId() != id || !step.GetReadOnly() || step.GetRevision() != candidate ||
 		step.GetEpic() != buildRigEpic || step.GetTask() != reviewKillReviewNode || step.GetWorktree() == "" {
-		t.Fatalf("step %+v, want the read-only step %s at base %s labeled with node %s",
-			step, id, r.base, reviewKillReviewNode)
+		t.Fatalf("step %+v, want the read-only step %s at candidate %s labeled with node %s",
+			step, id, candidate, reviewKillReviewNode)
 	}
 }
 
 // TestReviewKillSigkillResumesReviewFromStore proves that orreryd killed while an epic's reviewer step runs resumes the
-// review from the store. The frozen revision stays the stored base. The restart ends the reviewer's turn
+// review from the store. The frozen revision stays at the integrated candidate. The restart ends the reviewer's turn
 // engine_restarted and the review reruns the reviewer under its next try id, which is free, so no step id starts twice. Once the turn is released, the review ends passed with the reviewer's one verdict, and the epic ends
 // clean with one ending tell.
 func TestReviewKillSigkillResumesReviewFromStore(t *testing.T) {
@@ -179,31 +151,43 @@ func TestReviewKillSigkillResumesReviewFromStore(t *testing.T) {
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 
-	r.reviewKillPass(t, daemon, ack, func() bool { return len(r.epicSteps(t)) > 0 })
-	steps := r.epicSteps(t)
+	r.passUntil(t, daemon, ack, func() bool {
+		for _, run := range r.nodeRuns(t) {
+			if run.Kind == integrateKillKind && run.State == store.NodeEnded {
+				if run.Outcome != "passed" || run.Revision == r.base || run.Revision == "" {
+					t.Fatalf("integration before review: %+v", run)
+				}
+				return true
+			}
+		}
+		return false
+	})
+	candidate := r.integrateRun(t).Revision
+	r.reviewKillPass(t, daemon, ack, func() bool { return len(r.epicSteps(t)) > 1 })
+	steps := slices.DeleteFunc(r.epicSteps(t), func(step *v1.Step) bool { return step.Id == integratePlannerStep })
 	if len(steps) != 1 {
 		t.Fatalf("labeled steps of epic %s = %d, want the reviewer's one step", buildRigEpic, len(steps))
 	}
 	run := r.nodeRun(t, reviewKillReviewNode)
 	id := store.NodeWorkID(run.ID, run.Attempt, reviewKillReviewerPart)
-	r.reviewKillRequireStep(t, steps[0], id)
+	reviewKillRequireStep(t, steps[0], id, candidate)
 	dir := steps[0].GetWorktree()
 	stdin := filepath.Join(dir, "fakeclaude.stdin")
 	waitUntil(t, func() bool { return fileContains(t, stdin, reviewKillAssertion) })
 	pid := fakeClaudePID(t, dir)
 	logDir := reviewKillLog(t, r, dir, id)
-	if frozen := r.epic(t).GetFrozen(); frozen != r.base {
-		t.Fatalf("frozen revision before the kill = %q, want the stored base %s", frozen, r.base)
+	if frozen := r.epic(t).GetFrozen(); frozen != candidate {
+		t.Fatalf("frozen revision before the kill = %q, want candidate %s", frozen, candidate)
 	}
 
 	killOrreryd(t, daemon)
 	restarted, restartedAck := r.startPassDaemon(t, "restarted")
-	if frozen := r.epic(t).GetFrozen(); frozen != r.base {
-		t.Fatalf("frozen revision after the restart = %q, want the stored base %s", frozen, r.base)
+	if frozen := r.epic(t).GetFrozen(); frozen != candidate {
+		t.Fatalf("frozen revision after the restart = %q, want candidate %s", frozen, candidate)
 	}
 	if node := r.reviewKillNode(t, reviewKillReviewNode); node == nil || node.GetState() != store.NodeRunning ||
-		node.GetRevision() != r.base {
-		t.Fatalf("review node after the restart = %+v, want it running at base %s", node, r.base)
+		node.GetRevision() != candidate {
+		t.Fatalf("review node after the restart = %+v, want it running at candidate %s", node, candidate)
 	}
 	r.reviewKillPass(t, restarted, restartedAck, func() bool {
 		for _, end := range r.reviewKillStepEnds(t) {
@@ -218,12 +202,14 @@ func TestReviewKillSigkillResumesReviewFromStore(t *testing.T) {
 	// restart ends it engine_restarted and the review reruns the reviewer under its next try id, which is free.
 	ends := r.reviewKillStepEnds(t)
 	resumed := store.NodeWorkID(run.ID, run.Attempt, reviewKillRerunPart)
-	if len(ends) != 2 || ends[id] != "engine_restarted" || ends[resumed] != "" {
+	if len(ends) != 3 || ends[integratePlannerStep] != "done" || ends[id] != "engine_restarted" || ends[resumed] != "" {
 		t.Fatalf("labeled steps of epic %s after the restart = %v, want step %s ended engine_restarted and its "+
 			"rerun %s open", buildRigEpic, ends, id, resumed)
 	}
 	waitGone(t, pid)
-	resumedDir := r.stepRow(t, resumed).GetWorktree()
+	replacement := r.stepRow(t, resumed)
+	reviewKillRequireStep(t, replacement, resumed, candidate)
+	resumedDir := replacement.GetWorktree()
 	waitUntil(t, func() bool {
 		return fileContains(t, filepath.Join(resumedDir, "fakeclaude.stdin"), reviewKillAssertion)
 	})
@@ -248,8 +234,8 @@ func TestReviewKillSigkillResumesReviewFromStore(t *testing.T) {
 		t.Fatalf("conclude node %q with outcome %q, want ended passed", node.GetState(), node.GetOutcome())
 	}
 	epic := r.epic(t)
-	if frozen := epic.GetFrozen(); frozen != r.base {
-		t.Fatalf("frozen revision at the end = %q, want the stored base %s", frozen, r.base)
+	if frozen := epic.GetFrozen(); frozen != candidate {
+		t.Fatalf("frozen revision at the end = %q, want candidate %s", frozen, candidate)
 	}
 	verdicts := epic.GetLedger().GetVerdicts()
 	if len(verdicts) != 1 || verdicts[0].GetReviewer() != reviewKillReviewer || verdicts[0].GetVerdict() != "holds" ||
@@ -257,16 +243,19 @@ func TestReviewKillSigkillResumesReviewFromStore(t *testing.T) {
 		t.Fatalf("review verdicts = %+v, want the one verdict holds from reviewer %s at step %s",
 			verdicts, reviewKillReviewer, resumed)
 	}
-	if epic.GetPhase() != "clean" || epic.GetClean() != r.base || epic.GetParked() != "" {
+	if epic.GetPhase() != "clean" || epic.GetClean() != candidate || epic.GetParked() != "" {
 		t.Fatalf("epic phase %q clean %q parked %q, want clean at %s unparked",
-			epic.GetPhase(), epic.GetClean(), epic.GetParked(), r.base)
+			epic.GetPhase(), epic.GetClean(), epic.GetParked(), candidate)
 	}
 
-	want := map[string]string{resumed: "done", id: "engine_restarted"}
+	want := map[string]string{integratePlannerStep: "done", resumed: "done", id: "engine_restarted"}
 	if got := r.reviewKillStepEnds(t); !maps.Equal(got, want) {
 		t.Fatalf("labeled steps of epic %s = %v, want %v", buildRigEpic, got, want)
 	}
 	for _, log := range logs {
+		if !fileContains(t, filepath.Join(log, "fakeclaude.stdin"), "the accepted task") {
+			t.Fatalf("missing integrated gate output in %s", log)
+		}
 		if n := promptsWritten(t, log, reviewKillAssertion); n != 1 {
 			t.Fatalf("fake claude read the reviewer's prompt %d times in %s, want 1", n, log)
 		}
