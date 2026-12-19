@@ -17,7 +17,7 @@ const (
 	findingFixedRev     = "f1ed0000f1ed0000f1ed0000f1ed0000f1ed0000"
 	findingReleasedRev  = "2e1ea5ed2e1ea5ed2e1ea5ed2e1ea5ed2e1ea5ed"
 	findingID           = "prints-before"
-	findingConformance  = "orrery-reviewer-conformance"
+	findingCLIRole      = "orrery-reviewer-cli_output"
 	findingDefectOutput = "before\nhello\n"
 	findingHelloOutput  = "hello\n"
 )
@@ -47,14 +47,19 @@ func findingTrace(t *testing.T) []journeys.Event {
 	t.Helper()
 	return []journeys.Event{
 		findingRunEvent(t, "seeded", findingSeeded, findingSeededRev, findingDefectOutput),
-		findingReviewEvent(t, "found", findingConformance, findingSeededRev, "fails", findingID),
+		findingReviewEvent(t, "found", findingCLIRole, findingSeededRev, "fails", findingID),
 		{
 			ID: "retry", Source: "writer", Kind: journeys.Prompt, Name: findingRetry, Phase: "start",
 			Role: "implementer", Data: []byte(findingID),
 		},
 		findingRunEvent(t, "corrected", findingCorrected, findingFixedRev, findingHelloOutput),
-		findingReviewEvent(t, "re-review", findingConformance, findingFixedRev, "holds", ""),
-		findingReviewEvent(t, "release-review", "orrery-reviewer-release", findingReleasedRev, "holds", ""),
+		findingReviewEvent(t, "re-review", findingCLIRole, findingFixedRev, "holds", ""),
+		{
+			ID: "release-review", Source: "reviewer", Kind: journeys.Proof, Name: ordinaryReviewEvent,
+			Phase: "end", Role: "verifier", Outcome: ordinaryApproved, Data: routeJSON(t, ordinaryReviewed{
+				Candidate: findingReleasedRev, Claims: []string{"accepted-claim", "greeting-test"},
+			}),
+		},
 		{ID: "publication", Source: "observer", Kind: journeys.Proof, Name: "publication", Outcome: "ok"},
 		{
 			ID: "replaced", Source: "observer", Kind: journeys.Proof, Name: findingReplaced, Phase: "end",
@@ -108,7 +113,7 @@ func TestFindingVerdictAcceptsTheWantedTrace(t *testing.T) {
 		"complete": nil,
 		// The integrator may release the correcting commit itself.
 		"released at the corrected commit": {
-			findingData("release-review", func(v *findingVerdict) { v.Commit = findingFixedRev }),
+			findingData("release-review", func(v *ordinaryReviewed) { v.Candidate = findingFixedRev }),
 			findingData("replaced", func(r *findingReplacement) {
 				r.Released, r.Cited = findingFixedRev, []string{findingFixedRev}
 			}),
@@ -116,7 +121,7 @@ func TestFindingVerdictAcceptsTheWantedTrace(t *testing.T) {
 		"the correction judged by several reviewers": {
 			findingInsert("release-review", func(t *testing.T) journeys.Event {
 				t.Helper()
-				return findingReviewEvent(t, "floor", "orrery-reviewer-floor", findingFixedRev, "holds", "")
+				return findingReviewEvent(t, "second", "orrery-reviewer-security", findingFixedRev, "holds", "")
 			}),
 		},
 		"unrelated delivery events between": {
@@ -148,14 +153,14 @@ func TestFindingVerdictRejectsAnUnrepairedDelivery(t *testing.T) {
 // names and leaves the others passing. The rules the faults pin down:
 //
 //   - seeded-defect: exactly one seeded observation, by the observer, of a commit other than its base that passes
-//     TestGreeting and prints something other than exactly hello.
+//     TestGreeting and prints before followed by hello.
 //   - review-finding: exactly one failing review of the first seeded commit, after its observation, reading the same
 //     base and raising a finding id, and no review of that commit that holds.
 //   - handed-back: exactly one retry, to the writer, after the first failing review, citing that review's finding.
 //   - corrected: exactly one correcting observation, by the observer, after the first retry, of a commit other than the
 //     seeded one that passes TestGreeting and prints exactly hello.
 //   - re-review: every review of a commit other than the seeded one holds, and one of the first corrected commit holds
-//     after its observation.
+//     after its observation, followed by one independent integrated approval of both claims.
 //   - replaced: exactly one fulfilled read, after the first publication, naming the observed seeded and corrected
 //     commits, a released revision other than the seeded one that contains the correction, and citing only runs at it.
 func TestFindingVerdictRejectsEachFault(t *testing.T) {
@@ -187,6 +192,9 @@ func TestFindingVerdictRejectsEachFault(t *testing.T) {
 		{"seeded commit shows no defect", []string{findingSeededCheck}, []findingEdit{
 			onRun("seeded", func(r *findingRun) { r.Output = findingHelloOutput }),
 		}},
+		{"different output defect", []string{findingSeededCheck}, []findingEdit{
+			onRun("seeded", func(r *findingRun) { r.Output = "unrelated\n" }),
+		}},
 		{"seeded attempt changed nothing", []string{findingSeededCheck, findingReviewCheck}, []findingEdit{
 			onRun("seeded", func(r *findingRun) { r.Base = findingSeededRev }),
 		}},
@@ -197,6 +205,9 @@ func TestFindingVerdictRejectsEachFault(t *testing.T) {
 		}},
 		{"finding on another commit", []string{findingReviewCheck, findingReReviewCheck}, []findingEdit{
 			onReview("found", func(v *findingVerdict) { v.Commit = findingReleasedRev }),
+		}},
+		{"writer judged its own defect", []string{findingReviewCheck}, []findingEdit{
+			findingOf(fleetChange("found", func(e *journeys.Event) { e.Role = "implementer" })),
 		}},
 		{"finding against another base", []string{findingReviewCheck}, []findingEdit{
 			onReview("found", func(v *findingVerdict) { v.Base = findingReleasedRev }),
@@ -211,7 +222,7 @@ func TestFindingVerdictRejectsEachFault(t *testing.T) {
 		{"seeded commit also held by a review", []string{findingReviewCheck}, []findingEdit{
 			findingInsert("corrected", func(t *testing.T) journeys.Event {
 				t.Helper()
-				return findingReviewEvent(t, "missed", "orrery-reviewer-floor", findingSeededRev, "holds", "")
+				return findingReviewEvent(t, "missed", "orrery-reviewer-security", findingSeededRev, "holds", "")
 			}),
 		}},
 	}
@@ -260,9 +271,30 @@ func TestFindingVerdictRejectsEachFault(t *testing.T) {
 		{"correction review failed", []string{findingReReviewCheck}, []findingEdit{
 			outcome("re-review", "fails"), onReview("re-review", func(v *findingVerdict) { v.Finding = "late" }),
 		}},
+		{"another role passed the correction", []string{findingReReviewCheck}, []findingEdit{
+			findingOf(fleetChange("re-review", func(e *journeys.Event) { e.Role = "implementer" })),
+		}},
+		{"specialist judged the correction twice", []string{findingReReviewCheck}, []findingEdit{
+			findingOf(fleetRepeat("re-review")),
+		}},
+		{"correction judged against another base", []string{findingReReviewCheck}, []findingEdit{
+			onReview("re-review", func(v *findingVerdict) { v.Base = findingReleasedRev }),
+		}},
+		{"release review absent", []string{findingReReviewCheck}, []findingEdit{
+			findingOf(fleetDrop("release-review")),
+		}},
+		{"release review repeated", []string{findingReReviewCheck}, []findingEdit{
+			findingOf(fleetRepeat("release-review")),
+		}},
+		{"release approval before correction review", []string{findingReReviewCheck}, []findingEdit{
+			findingOf(fleetMove("release-review", "re-review", false)),
+		}},
+		{"release review missing a claim", []string{findingReReviewCheck}, []findingEdit{
+			findingData("release-review", func(v *ordinaryReviewed) { v.Claims = v.Claims[:1] }),
+		}},
 		{"release review failed", []string{findingReReviewCheck}, []findingEdit{
-			outcome("release-review", "fails"),
-			onReview("release-review", func(v *findingVerdict) { v.Finding = "late" }),
+			outcome("release-review", ordinaryRefused),
+			findingData("release-review", func(v *ordinaryReviewed) { v.Blocking = []string{"agreement"} }),
 		}},
 		{"correction reviewed before it was observed", []string{findingReReviewCheck}, []findingEdit{
 			findingOf(fleetMove("re-review", "corrected", false)),
@@ -275,6 +307,14 @@ func TestFindingVerdictRejectsEachFault(t *testing.T) {
 			findingOf(fleetMove("replaced", "publication", false)),
 		}},
 		{"publication missing", []string{findingReplacedCheck}, []findingEdit{findingOf(fleetDrop("publication"))}},
+		{"released a different revision than approved", []string{findingReplacedCheck}, []findingEdit{
+			onReplaced(func(r *findingReplacement) {
+				r.Released, r.Cited = findingFixedRev, []string{findingFixedRev}
+			}),
+		}},
+		{"published twice", []string{findingReplacedCheck}, []findingEdit{
+			findingOf(fleetRepeat("publication")),
+		}},
 		{"seeded commit released", []string{findingReplacedCheck}, []findingEdit{
 			onReplaced(func(r *findingReplacement) {
 				r.Released, r.Cited = findingSeededRev, []string{findingSeededRev}
