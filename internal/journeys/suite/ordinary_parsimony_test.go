@@ -309,6 +309,13 @@ func parsimonyOutput(prompt, base, candidate string) bool {
 	return slices.Equal(matched, []string{"base", "changed", "whole"})
 }
 
+func TestParsimonyProjectInputs(t *testing.T) {
+	t.Parallel()
+	if err := sendParsimony(io.Discard); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestParsimonyRequiresBothGatesOnReviewedRevision(t *testing.T) {
 	t.Parallel()
 	base, candidate := strings.Repeat("a", 40), strings.Repeat("b", 40)

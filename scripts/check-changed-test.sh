@@ -382,6 +382,11 @@ if [ "$rc_project" -eq 0 ] && contains "$out_project" "TestOrreryReleaseStepsPro
 else
     fail "project change misses the release-step check" "$out_project"
 fi
+if contains "$out_project" "TestParsimonyProjectInputs" && contains "$out_parsimony" "TestParsimonyProjectInputs"; then
+    pass "both project inputs select the Journeys reviewer fixture"
+else
+    fail "the Journeys reviewer fixture missed an input" "$out_project $out_parsimony"
+fi
 if [ "$rc_parsimony" -eq 0 ] && contains "$out_project" "TestIntegratedReviewKeepsOrreryTestParsimony" && contains "$out_parsimony" "TestIntegratedReviewKeepsOrreryTestParsimony"; then
     pass "the project and reviewer file select the private review policy check"
 else
