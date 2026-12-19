@@ -5,11 +5,17 @@ package main
 
 import (
 	"encoding/json"
+	jsonwire "encoding/json/v2"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"strings"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/registry"
 	"github.com/joshsymonds/orrery/internal/journeys/timeline"
 )
 
@@ -57,12 +63,17 @@ func run(args []string, out io.Writer) bool {
 	for _, path := range args[1:] {
 		data, err := os.ReadFile(path)
 		var report timeline.Evidence
-		var s summary
-		if err != nil || json.Unmarshal(data, &report) != nil {
-			s = summary{Verdict: "unknown", Ambiguity: []string{"unreadable Journey report"}}
-		} else {
-			s = measure(report)
+		if err != nil || jsonwire.Unmarshal(data, &report, json.FormatDurationAsNano(true),
+			jsonwire.RejectUnknownMembers(true)) != nil {
+			ok = false
+			if err := enc.Encode(map[string]any{"verdict": "unknown",
+				"ambiguity": []string{"unreadable or malformed Journey report"}}); err != nil {
+				return false
+			}
+			continue
 		}
+		s := measure(report)
+		s.validate(report, args[0], filepath.Base(path))
 		if err := enc.Encode(s); err != nil {
 			return false
 		}
@@ -86,9 +97,6 @@ func measure(r timeline.Evidence) summary {
 	if r.Passed {
 		s.Verdict = "pass"
 	}
-	for _, c := range r.Checks {
-		s.Checks[c.Name] = c.Pass
-	}
 	for _, e := range r.Events {
 		switch {
 		case e.Kind == journeys.Proof:
@@ -110,6 +118,38 @@ func measure(r timeline.Evidence) summary {
 	}
 	return s
 }
+
+// Preserve the parent's verdict separately from contradictions in its report.
+// The required assertion list belongs to the suite, outside the sanitized data.
+func (s *summary) validate(r timeline.Evidence, expected, filename string) {
+	if r.Version != registry.Version || r.Name+".json" != filename || !validLabel.MatchString(r.Name) {
+		s.Ambiguity = append(s.Ambiguity, "unexpected schema or scenario")
+	}
+	if r.Revision != expected || !fullRevision.MatchString(expected) {
+		s.Ambiguity = append(s.Ambiguity, "unexpected or invalid revision")
+	}
+	if r.Passed != (strings.TrimSpace(r.Failure) == "") || (r.Passed && len(r.Checks) == 0) {
+		s.Ambiguity = append(s.Ambiguity, "inconsistent verdict")
+	}
+	for _, c := range r.Checks {
+		if _, seen := s.Checks[c.Name]; seen || !validLabel.MatchString(c.Name) || (r.Passed && !c.Pass) {
+			s.Ambiguity = append(s.Ambiguity, "invalid or contradictory check")
+		}
+		s.Checks[c.Name] = c.Pass
+	}
+	timing, err := timeline.Summarize(r.Events)
+	if len(r.Events) == 0 || err != nil || !reflect.DeepEqual(timing, r.Time) {
+		s.Ambiguity = append(s.Ambiguity, "missing or inconsistent timeline")
+	}
+	if r.Elapsed <= 0 || r.Elapsed < timing.Wall {
+		s.Ambiguity = append(s.Ambiguity, "invalid elapsed time")
+	}
+}
+
+var (
+	fullRevision = regexp.MustCompile(`^[0-9a-f]{40}(-dirty)?$`)
+	validLabel   = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+)
 
 // Count launches and input at start, even if the process never returned.
 // Command replies include failed output. Assessment pages already occur within it.

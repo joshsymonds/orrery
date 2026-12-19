@@ -101,3 +101,80 @@ func TestOfflineWork(t *testing.T) {
 		}
 	}
 }
+
+func TestReportIdentityAndVerdict(t *testing.T) {
+	t.Parallel()
+	for name, edit := range map[string]func(*timeline.Evidence){
+		"schema":               func(r *timeline.Evidence) { r.Version++ },
+		"scenario":             func(r *timeline.Evidence) { r.Name = "another" },
+		"wrong revision":       func(r *timeline.Evidence) { r.Revision = "0123456789abcdef0123456789abcdef01234567" },
+		"dirty for clean":      func(r *timeline.Evidence) { r.Revision += "-dirty" },
+		"missing checks":       func(r *timeline.Evidence) { r.Checks = nil },
+		"duplicate check":      func(r *timeline.Evidence) { r.Checks = append(r.Checks, r.Checks[0]) },
+		"failed check":         func(r *timeline.Evidence) { r.Checks[0].Pass = false },
+		"failed stage":         func(r *timeline.Evidence) { r.Failure = "lost child" },
+		"silent failure":       func(r *timeline.Evidence) { r.Passed = false },
+		"no events":            func(r *timeline.Evidence) { r.Events = nil },
+		"missing elapsed":      func(r *timeline.Evidence) { r.Elapsed = 0 },
+		"conflicting timeline": func(r *timeline.Evidence) { r.Time.PromptBytes++ },
+	} {
+		r := handoff(t)
+		edit(&r)
+		var out bytes.Buffer
+		ok := run([]string{revision, save(t, r)}, &out)
+		var s summary
+		if err := json.Unmarshal(out.Bytes(), &s); err != nil || ok || len(s.Ambiguity) == 0 {
+			t.Errorf("%s went unchallenged", name)
+		}
+		if len(r.Events) > 0 && s.Total.PromptBytes != 647 {
+			t.Errorf("%s erased measured cost", name)
+		}
+	}
+	for rev, want := range map[string]bool{revision + "-dirty": true, "": false, "release": false, revision[:9]: false} {
+		r := handoff(t)
+		r.Revision = rev
+		var out bytes.Buffer
+		if run([]string{rev, save(t, r)}, &out) != want {
+			t.Errorf("incorrect revision validation for %q", rev)
+		}
+	}
+}
+
+func TestFailedWorkAndContinuation(t *testing.T) {
+	t.Parallel()
+	failed := handoff(t)
+	failed.Passed = false
+	failed.Failure = "verdict rejected: failed check \"blocked\""
+	failed.Checks[0].Pass = false
+	failed.Events[6].Outcome = "failed"
+	failed.Time, _ = timeline.Summarize(failed.Events)
+	var out bytes.Buffer
+	if run([]string{revision, save(t, failed), save(t, handoff(t))}, &out) {
+		t.Fatal("one success hid the failure")
+	}
+	var first, second summary
+	dec := json.NewDecoder(&out)
+	if dec.Decode(&first) != nil || dec.Decode(&second) != nil || second.Verdict != "pass" ||
+		first.Verdict != "fail" || first.Failure != failed.Failure || len(first.Ambiguity) != 0 ||
+		first.Total.FailedPrompts != 1 || first.Total.PromptBytes != 647 || first.Total.CommandBytes != 194 {
+		t.Fatalf("lost failed work or conflated failure with ambiguity: %+v %+v", first, second)
+	}
+}
+
+func TestMalformedJSON(t *testing.T) {
+	t.Parallel()
+	path := save(t, handoff(t))
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{string(data) + "{}", string(data[:len(data)-1]), `{"Passed":false,` + string(data[1:]), `{"provider":{"spend":1},` + string(data[1:])} {
+		if err := os.WriteFile(path, []byte(bad), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if run([]string{revision, path}, &out) || !bytes.Contains(out.Bytes(), []byte(`"verdict":"unknown"`)) {
+			t.Errorf("ambiguous input treated as a Journey report")
+		}
+	}
+}
