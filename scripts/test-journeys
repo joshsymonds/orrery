@@ -76,11 +76,11 @@ case $ORRERY_JOURNEY_PROOF in
     # own test parsimony reviewer among them. private-delivery-units, which check-changed runs, stops here.
     ORRERY_PRIVATE_DELIVERY=ordinary-v1 focused \
       'TestEnabledTagged TestOrdinaryDeliveryHoldsCombinedWake TestOrdinaryDeliveryShippedChange TestOrdinaryFulfillment TestCollectionWithoutDirectorDesk TestOrdinaryDelivery TestOrdinaryDeliverySharedDirectorNeedsIndependentClosure$ TestReleaseReview TestReleaseReviewOnlyInThePrivateController$ TestReleaseReviewRejectsUnobservedMergeGate$ TestIntegratedReviewKeepsOrreryTestParsimony TestOfflineWork TestReportIdentityAndVerdict TestMisattributedWork' \
-      -tags=orrery_private_delivery ./internal/ordinary ./internal/store ./internal/planner ./cmd/orreryd ./cmd/journey-eval
+      -vet=all -tags=orrery_private_delivery ./internal/ordinary ./internal/store ./internal/planner ./cmd/orreryd ./cmd/journey-eval
     # Keep the default interpreter's TestReleaseReviewer cases out of the tagged controller's review selector.
     ORRERY_PRIVATE_DELIVERY=ordinary-v1 focused \
-      'TestOrdinaryMergeWaitsForAdmittedGate TestOrdinaryMergeAssignsGateOnlyToEngine TestOrdinaryMergeRecoveryChecksAuthorityAndSelection TestOrdinaryMergeRejectsChangedController TestOrdinaryMergeRemoteOnlyBeforeGrant' \
-      -tags=orrery_private_delivery ./internal/interpret
+      'TestOrdinaryMergeWaitsForAdmittedGate TestOrdinaryMergeAssignsGateOnlyToEngine TestOrdinaryMergeRecoveryChecksAuthorityAndSelection TestOrdinaryMergeRejectsChangedController TestOrdinaryMergeRemoteOnlyBeforeGrant TestOrdinaryReservationDiscovery TestOrdinaryPolicy TestAssessmentEntryCarriesRequestAndCitationsOnce TestOrdinaryCheckID TestDecideOrdinary TestOrdinaryWitness TestOrdinaryIntegrate' \
+      -vet=all -tags=orrery_private_delivery ./internal/interpret ./internal/build ./internal/kinds ./internal/enginehost
     # Share the compiled binaries across six isolated worlds. Check the selection as well as each result.
     if [[ $ORRERY_JOURNEY_PROOF == private-delivery ]]; then
       journeys
