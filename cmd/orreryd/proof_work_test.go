@@ -190,6 +190,11 @@ func TestReleaseSourceWork(t *testing.T) {
 	}
 }
 
+func TestReleaseEvidenceProtocolSkew(t *testing.T) {
+	t.Parallel()
+	releaseSourceWork(t, "skew")
+}
+
 func releaseSourceWork(t *testing.T, mode string) {
 	t.Helper()
 	ctx := t.Context()
@@ -229,7 +234,7 @@ scope={required=true, phases=["check"]}
 	}
 	var peers []string
 	var report string
-	if mode == "inventory" {
+	if mode == "inventory" || mode == "skew" {
 		peers = []string{releasePeer}
 		report = filepath.Join(t.TempDir(), "measurement")
 		probe := fmt.Sprintf(`discovery=[{kind="go",argv=["cat",%q],format="proofproject/v1",required=true}]
@@ -237,9 +242,17 @@ scope={required=true, phases=["check"]}
 		decl = strings.Replace(decl, "members=", probe+"members=", 1)
 	}
 	p, pin, stages, _ := productionFixtureFiles(t, policy, decl)
+	if mode == "skew" {
+		p.host.stopFlow()
+		<-p.host.flowDone
+		pin.Host, stages.Host = skewMember, skewMember
+	}
 	gate := store.EpicGate{Name: "check", Argv: []string{"true"}, Limit: 60}
 	row := activationDelivery(t, p, pin, stages, []store.EpicGate{gate}, peers...)
-	if mode == "queued-probe" {
+	if mode == "skew" {
+		skewReleaseSteps(t, p.st, row.ID)
+	}
+	if mode == "queued-probe" || mode == "skew" {
 		if err := p.st.EndEpic(ctx, row.ID, store.PhaseClean, "", nil, routingNow()); err != nil {
 			t.Fatal(err)
 		}
@@ -266,7 +279,7 @@ scope={required=true, phases=["check"]}
 	model.Steps = script
 	placement := &groupPlacement{productionStages: p, finish: true}
 	var resolver proof.InputResolver = placement
-	if mode == "inventory" {
+	if mode == "inventory" || mode == "skew" {
 		p.hosts = hostexec.Map{row.Host: hostexec.NewLocal()}
 		releaseInventoryReport(t, placement, pin, report)
 		resolver = p
@@ -274,12 +287,16 @@ scope={required=true, phases=["check"]}
 	runs := enginehost.NewProofCoordinator(p.st, p.host.captures, p.check, resolver, &model)
 	runs.Services.Executor = placement
 	p.driver.Runs = runs
-	if mode != "inventory" {
+	if mode != "inventory" && mode != "skew" {
 		p.driver.Inventory = nil
 		p.driver.StageService = placement
 	}
 	if mode == "discovery" {
 		p.driver.Inventory = func() proof.StageDiscovery { return releaseProbe{groupPlacement: placement} }
+	}
+	if mode == "skew" {
+		checkSkewEvidence(t, p, row, script, placement, report)
+		return
 	}
 	checkReleaseSteps(t, mode, p, row, script, placement, report)
 }
