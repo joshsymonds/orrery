@@ -197,6 +197,8 @@ func (w *managedWork) matchesWork(checks []store.NodeCheck, id func(int) string)
 	}
 }
 
+const gitNoOptionalLocks = "--no-optional-locks"
+
 // verifyMergeCheckout runs after admission, including on a recovered launch.
 // A fresh detached checkout should have no local inputs, even ignored ones.
 func verifyMergeCheckout(ctx context.Context, plan gatePlan, revision string) error {
@@ -211,7 +213,7 @@ func verifyMergeCheckout(ctx context.Context, plan gatePlan, revision string) er
 		ctx,
 		plan.host,
 		plan.workdir,
-		"--no-optional-locks",
+		gitNoOptionalLocks,
 		"status",
 		"--porcelain=v1",
 		"-z",
@@ -289,7 +291,7 @@ func readyMergeCheckout(ctx context.Context, checkout *mergeCheckout, plan gateP
 // directory once. Any other change refuses the relaunch.
 func mergeCheckoutIgnored(ctx context.Context, host hostexec.Host, dir, revision string) ([]string, error) {
 	status, err := host.Git(ctx, hostexec.GitCall{Dir: dir, Args: []string{
-		"--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignored=traditional",
+		gitNoOptionalLocks, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignored=traditional",
 		"--ignore-submodules=none",
 	}})
 	if err != nil {

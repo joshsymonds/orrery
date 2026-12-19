@@ -140,6 +140,10 @@ func run(args []string, out io.Writer) bool {
 	return ok
 }
 
+func validEvent(e journeys.Event, seq uint64) bool {
+	return e.ID != "" && e.Source != "" && e.Name != "" && seq == e.Seq && e.Bytes >= 0 && e.Elapsed >= 0
+}
+
 func measure(r timeline.Evidence) summary {
 	s := summary{
 		Scenario: r.Name, Revision: r.Revision, Dirty: strings.HasSuffix(r.Revision, "-dirty"),
@@ -157,8 +161,7 @@ func measure(r timeline.Evidence) summary {
 	seq := map[string]uint64{}
 	for i, e := range r.Events {
 		seq[e.Source]++
-		if e.ID == "" || e.Source == "" || e.Name == "" || seq[e.Source] != e.Seq || e.Bytes < 0 ||
-			e.Elapsed < 0 || (i > 0 && r.Events[i-1].Elapsed > e.Elapsed) {
+		if !validEvent(e, seq[e.Source]) || (i > 0 && r.Events[i-1].Elapsed > e.Elapsed) {
 			s.Ambiguity = append(s.Ambiguity, fmt.Sprintf("invalid event %d", i+1))
 			if e.Source == gateObserver {
 				// A skipped observer event leaves its launch count incomplete.
@@ -230,12 +233,15 @@ func (s *summary) protocol(e journeys.Event) {
 
 // observe accepts only the observer's bare launches and one status after them. Anything after the status, any other
 // name, phase or outcome, and any attribution, bytes or logical time make the observation invalid.
+func bareObservation(e journeys.Event) bool {
+	return e.Kind == journeys.Proof && e.Cause == "" && e.Attempt == "" && e.Role == "" && e.Model == "" &&
+		e.Harness == "" && e.Host == "" && e.Bytes == 0 && e.Logical == nil
+}
+
 func (g *gateTally) observe(e journeys.Event) {
 	g.seen = true
-	bare := e.Kind == journeys.Proof && e.Cause == "" && e.Attempt == "" && e.Role == "" && e.Model == "" &&
-		e.Harness == "" && e.Host == "" && e.Bytes == 0 && e.Logical == nil
 	switch {
-	case !bare || g.status != "":
+	case !bareObservation(e) || g.status != "":
 		g.invalid = true
 	case e.Phase == phaseObserved && e.Outcome == "" && slices.Contains(gateLaunchNames(), e.Name):
 		g.launches[e.Name]++

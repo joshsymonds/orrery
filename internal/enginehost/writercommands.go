@@ -35,7 +35,7 @@ func (c *CommandRuns) launchSource(ctx context.Context, run store.CommandRun) st
 		return ""
 	}
 	status, err := host.Git(ctx, hostexec.GitCall{Dir: run.Repository, Args: []string{
-		"--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=normal", "-z",
+		gitNoOptionalLocks, "status", "--porcelain=v1", "--untracked-files=normal", "-z",
 	}})
 	if err != nil {
 		return "source HEAD=" + head + " dirty=unknown"
@@ -49,7 +49,7 @@ func commandSource(ctx context.Context, host hostexec.Host, root string) string 
 		return ""
 	}
 	diff, err := host.Git(ctx, hostexec.GitCall{Dir: root, Args: []string{
-		"--no-optional-locks", "diff", "--no-ext-diff", "--no-textconv", "--binary", head, "--",
+		gitNoOptionalLocks, "diff", "--no-ext-diff", "--no-textconv", "--binary", head, "--",
 	}})
 	if err != nil {
 		return ""

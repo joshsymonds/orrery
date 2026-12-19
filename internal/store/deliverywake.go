@@ -10,6 +10,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/ordinary"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -235,7 +236,7 @@ func deliveryEvents(ctx context.Context, queries *sqlcgen.Queries) ([]DesignEven
 			id += fmt.Sprintf(":%s:%x", row.Held, sha256.Sum256([]byte(row.Words)))
 			ids = append(ids, row.Held)
 		}
-		events, err = appendDeliveryEvent(ctx, queries, events, id, DesignLogLine{
+		events, err = appendDeliveryEvent(ctx, queries, events, id, row.State == PhaseVerifying, DesignLogLine{
 			Design: row.Design, Maker: LogMakerOrreryd, What: deliveryKey, IDs: ids, Words: row.Words, At: row.At,
 		})
 		if err != nil {
@@ -250,6 +251,7 @@ func appendDeliveryEvent(
 	queries *sqlcgen.Queries,
 	events []DesignEvent,
 	id string,
+	verifying bool,
 	line DesignLogLine,
 ) ([]DesignEvent, error) {
 	working, readErr := readDesignConversation(ctx, queries, line.Design)
@@ -262,6 +264,14 @@ func appendDeliveryEvent(
 	}
 	if readErr != nil {
 		return nil, fmt.Errorf("read delivery recipient: %w", readErr)
+	}
+	// A question can arrive between two reads of a single Director turn.
+	// Delivering to a working engine would enqueue another turn even if the
+	// current one answers it. Leave the event owed until a read marks it
+	// served or the Director finishes and can receive it.
+	if verifying && ordinary.Enabled() && session.Kind == KindEngine &&
+		session.State == string(protocol.StateWorking) && !session.Held {
+		return events, nil
 	}
 	marked, markErr := callerEventMarkedIn(ctx, queries, id, working)
 	if markErr != nil {

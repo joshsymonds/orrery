@@ -217,6 +217,7 @@ func buildEvents(ctx context.Context, q *sqlcgen.Queries, events []DesignEvent) 
 			q,
 			events,
 			"delivery:"+head.Contract+":"+head.ChangeID+":"+head.Episode,
+			false,
 			DesignLogLine{
 				Design: head.Design,
 				Maker:  LogMakerOrreryd,

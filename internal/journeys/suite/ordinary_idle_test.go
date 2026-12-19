@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"google.golang.org/protobuf/proto"
-
 	"github.com/joshsymonds/orrery/internal/journeys/director"
 
 	"connectrpc.com/connect"
@@ -77,23 +75,8 @@ func approvedCandidate(events []journeys.Event) (string, error) {
 }
 
 func ordinaryConversation(events []journeys.Event) bool {
-	var prompts, replies []string
-	for _, e := range events {
-		if e.Source != "owner" || e.Name != "conversation-item" {
-			continue
-		}
-		item := new(v1.ConversationItem)
-		if proto.Unmarshal(e.Data, item) != nil {
-			return false
-		}
-		switch item.GetKind() {
-		case "prompt":
-			prompts = append(prompts, item.GetText())
-		case "reply":
-			replies = append(replies, item.GetText())
-		}
-	}
-	return len(prompts) == 2 && prompts[0] == director.Prompt &&
+	prompts, replies, ok := conversationTexts(events)
+	return ok && len(prompts) == 2 && prompts[0] == director.Prompt &&
 		strings.Contains(prompts[1], "verify the combined delivered result.") &&
 		slices.Equal(replies, []string{"Review the proposed agreement and plan.", "The released greeting is verified."})
 }

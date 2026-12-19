@@ -324,3 +324,57 @@ func TestOrdinaryDeliveryWithoutCollectionWakesOnceAndTellsOnlyTheOwnerOfFulfill
 		t.Fatal("a revoked judgment reused the delivered wake")
 	}
 }
+
+// The next question may arrive between assessment reads of one live turn.
+// Issuing another prompt to that busy Director would queue a duplicate judgment.
+func TestOrdinaryDeliveryWaitsBetweenAssessmentReads(t *testing.T) {
+	requireOrdinary(t)
+	t.Parallel()
+	ctx := t.Context()
+	s := graphStore(t)
+	installDeliveryPin(t, s, graphFirstID, "fulfillment")
+	shipDelivery(t, s)
+	held := currentGraph(t, s)
+	state := func(value string) {
+		t.Helper()
+		if err := s.ApplyEngine(
+			ctx,
+			[]EngineOp{EngineSet{ID: "writer", Changes: EngineChanges{State: &value}}},
+			steerTellAt(),
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask := func() string {
+		t.Helper()
+		id, err := s.FulfillmentAssessments(ctx, held, steerTellAt())
+		if err != nil || id == "" {
+			t.Fatalf("missing question %q: %v", id, err)
+		}
+		return id
+	}
+	read := func(id string) {
+		t.Helper()
+		if err := s.MarkCallerEvent(ctx, id, "writer", steerTellAt()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := ask()
+	if got := requireDirectorWake(t, s, "writer", combinedResult); got.ID != first {
+		t.Fatal("lost initial wake")
+	}
+	state("working")
+	read(first)
+	second := ask()
+	requireDesignEvents(t, s, nil)
+	read(second)
+	state("done")
+	requireDesignEvents(t, s, nil)
+	state("working")
+	third := ask()
+	requireDesignEvents(t, s, nil)
+	state("done")
+	if got := requireDirectorWake(t, s, "writer", combinedResult); got.ID != third {
+		t.Fatal("lost unread assessment")
+	}
+}

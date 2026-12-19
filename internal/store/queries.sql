@@ -1403,11 +1403,11 @@ WHERE delivery_attention.state<>excluded.state OR delivery_attention.snapshot<>e
     OR delivery_attention.words<>excluded.words;
 
 -- name: ListDeliveryAttention :many
-SELECT a.design, d.contract, d.generation, d.words, d.at, CAST('' AS TEXT) AS held
+SELECT a.design, d.contract, d.generation, d.words, d.at, CAST('' AS TEXT) AS held, d.state
 FROM delivery_attention d JOIN delivery_agreements a ON a.contract=d.contract
 WHERE d.words<>''
 UNION ALL
-SELECT a.design, c.contract, h.generation, h.told, h.told_at, h.epic
+SELECT a.design, c.contract, h.generation, h.told, h.told_at, h.epic, d.state
 FROM delivery_holds h JOIN epics e ON e.id=h.epic
 JOIN delivery_changes c ON c.change_id=h.epic AND c.revision=h.revision
 JOIN delivery_agreements a ON a.contract=c.contract

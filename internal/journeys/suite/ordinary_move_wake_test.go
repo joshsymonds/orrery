@@ -66,6 +66,7 @@ func wakeConversation(t *testing.T, kindText ...string) []journeys.Event {
 // The failed merge stops at the Director's one detailed handoff. A wake
 // before the push is the proposal and does not count.
 func failedWakeTrace(t *testing.T, extraWake, extraNotice bool) []journeys.Event {
+	t.Helper()
 	events := slices.Concat(
 		wakeTurn(),
 		[]journeys.Event{
@@ -97,6 +98,7 @@ func failedWakeTrace(t *testing.T, extraWake, extraNotice bool) []journeys.Event
 // The clean merge wakes the Director once after the push, to judge the
 // combined result over the fresh review.
 func cleanWakeTrace(t *testing.T, extraWake bool) []journeys.Event {
+	t.Helper()
 	events := slices.Concat(
 		wakeTurn(),
 		[]journeys.Event{

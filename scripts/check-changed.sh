@@ -330,7 +330,7 @@ if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix|scripts/box-cache\.sh|int
 if has '^scripts/(build-web|ensure-web-modules|gen-stories|web-proof-test)\.sh$'; then scripts/web-proof-test.sh; fi
 if has '^scripts/test-deadline(-test)?\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi
-if has '^(internal/(ordinary/|store/(deliveryordinary|ordinarymerge)|kinds/|interpret/(decide|release|proofrelease)|planner/(ordinary|deliveryevents)|enginehost/(proofrelease|deliveryassess|releasesteps|gate|nodecheck))|cmd/(journey-eval/|orreryd/(prooffulfillment|fulfillmentdesk|proofrelease|proofstages)))'; then
+if has '^(internal/(ordinary/|store/(deliveryordinary|ordinarymerge|deliverywake|queries\.sql$)|kinds/|interpret/(decide|release|proofrelease)|planner/(ordinary|deliveryevents)|enginehost/(proofrelease|deliveryassess|releasesteps|gate|nodecheck))|cmd/(journey-eval/|orreryd/(prooffulfillment|fulfillmentdesk|proofrelease|proofstages)))'; then
     scripts/test-journeys prove private-delivery-units
 fi
 if has '^scripts/test-journeys(-test\.sh)?$'; then bash scripts/test-journeys-test.sh; fi
