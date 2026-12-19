@@ -81,10 +81,16 @@ func queryCase() journeys.Scenario {
 	}
 	actor := sc.Actor
 	sc.Actor = func(ctx context.Context, rec journeys.Recorder) error {
-		return withHistoryReaders(ctx, d.rt, rec, actor)
+		return withHistoryReaders(ctx, rec, actor)
 	}
-	sc.Required = append(sc.Required, "delivery-work")
-	sc.Required = append(sc.Required, "query-work", "query-overlap", "query-correction", "assessment-reads")
+	sc.Required = append(
+		sc.Required,
+		"delivery-work",
+		"query-work",
+		"query-overlap",
+		"query-correction",
+		"assessment-reads",
+	)
 	verify := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		candidate, err := approvedCandidate(events)
@@ -115,7 +121,7 @@ func historyDB(ctx context.Context) error {
 		return err
 	}
 	var loc struct{ Socket, Database, Reader string }
-	if err = json.Unmarshal(data, &loc); err != nil {
+	if err := json.Unmarshal(data, &loc); err != nil {
 		return err
 	}
 	service := fmt.Sprintf("[history]\nhost=%s\ndbname=%s\nuser=%s\n", loc.Socket, loc.Database, loc.Reader)
@@ -144,7 +150,6 @@ func historyCommand(ctx context.Context, sql string) *exec.Cmd {
 // the end so a disconnected or failed reader cannot satisfy the challenge.
 func withHistoryReaders(
 	ctx context.Context,
-	rt *runtime,
 	rec journeys.Recorder,
 	actor func(context.Context, journeys.Recorder) error,
 ) error {
@@ -156,7 +161,7 @@ func withHistoryReaders(
 	if err != nil {
 		return err
 	}
-	if err = cmd.Start(); err != nil {
+	if err := cmd.Start(); err != nil {
 		return err
 	}
 	reader := bufio.NewReader(pipe)

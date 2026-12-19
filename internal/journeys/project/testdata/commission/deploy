@@ -18,7 +18,7 @@ pinned() {
 }
 active() {
     [[ $("$HOME/$1/current" --version) == "$rev" &&
-       $("$HOME/$1/current" --json Ada) == '{"greeting":"hello","name":"Ada"}' ]]
+       $("$HOME/$1/current" --json $'A"B\nC') == '{"greeting":"hello","name":"A\"B\nC"}' ]]
 }
 install_cli() {
     mkdir -p "$HOME/$1"

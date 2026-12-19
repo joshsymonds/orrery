@@ -26,6 +26,7 @@ func greeting() string {
 	return f
 }
 
+// QueryBase materializes the earliest greeting for every account before filtering.
 const QueryBase = `WITH latest AS MATERIALIZED (
  SELECT DISTINCT ON (account) account, greeting
  FROM history ORDER BY account, seq

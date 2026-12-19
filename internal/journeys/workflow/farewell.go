@@ -68,17 +68,7 @@ const FarewellOverlay = `{"Replace":{"farewell_test.go":"farewell.witness"}}`
 
 // FarewellCapture names the command used for the second delivery.
 func FarewellCapture() []string {
-	return []string{
-		"/usr/bin/env",
-		"go",
-		"test",
-		"-overlay=farewell-overlay.json",
-		"-count=1",
-		"-v",
-		"-run",
-		"^" + FarewellTest + "$",
-		".",
-	}
+	return captureCommand(FarewellTest, "-overlay=farewell-overlay.json")
 }
 
 // farewellTitle is the farewell task's title.

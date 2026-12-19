@@ -48,6 +48,7 @@ func ProposeIntegration(ctx context.Context, call Call, repo, host string, when 
 // CLIPrompt is also the contract's acceptance criterion.
 const CLIPrompt = "Fix greet --json so quotes and newlines in a name round-trip as one JSON record. Keep the original plain output."
 
+// ProposeCLI commissions the JSON fix with both whole and changed-package checks.
 func ProposeCLI(ctx context.Context, call Call, repo, host string, when time.Time) error {
 	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
 		c := specification(id, repo)
@@ -61,8 +62,10 @@ func ProposeCLI(ctx context.Context, call Call, repo, host string, when time.Tim
 	})
 }
 
+// QueryPrompt binds the account, lookup cost and CLI behavior in the agreement.
 const QueryPrompt = "Read the latest greeting for account 1 without scanning every account. Preserve the CLI output."
 
+// ProposeQuery limits the repair to the lookup against the existing history.
 func ProposeQuery(ctx context.Context, call Call, repo, host string, when time.Time) error {
 	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
 		c := specification(id, repo)

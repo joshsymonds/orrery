@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 )
 
 const (
@@ -193,6 +194,25 @@ func exercise(ctx context.Context, host *hostexec.Local, home, origin, commit st
 	}
 	if err = resolves(ctx, host, clone, "HEAD", commit); err != nil {
 		return fmt.Errorf("released: the fresh clone's HEAD: %w", err)
+	}
+	if slices.Contains(tests, workflow.FarewellTest) {
+		// Add the observer's literal assertion to this same package run.
+		// Keep both committed tests, including the interface-relative one.
+		const combined = "TestReleasedFarewell"
+		witness := strings.Replace(workflow.FarewellWitness, workflow.FarewellTest, combined, 1)
+		file, createErr := os.OpenFile(
+			filepath.Join(clone, "released_farewell_test.go"),
+			os.O_WRONLY|os.O_CREATE|os.O_EXCL,
+			0o600,
+		)
+		if createErr != nil {
+			return fmt.Errorf("released: create combined witness: %w", createErr)
+		}
+		_, writeErr := file.WriteString(witness)
+		if saveErr := errors.Join(writeErr, file.Close()); saveErr != nil {
+			return fmt.Errorf("released: save combined witness: %w", saveErr)
+		}
+		tests = append(tests, combined)
 	}
 	out, err := host.Command(ctx, hostexec.CommandCall{
 		Dir: clone, Argv: []string{"go", "test", "-count=1", "-json", "."},

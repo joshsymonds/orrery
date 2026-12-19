@@ -200,3 +200,17 @@ func TestVerifyJointRejects(t *testing.T) {
 		})
 	}
 }
+
+// A self-consistent project test cannot substitute for the combined promise.
+func TestVerifyJointRequiresLiteralFarewell(t *testing.T) {
+	t.Parallel()
+	w, one, earlier := first(t)
+	files := farewellFiles()
+	files["farewell.go"] = "package main\nfunc farewell() string { return greeting() }\n"
+	files["farewell_test.go"] = strings.Replace(files["farewell_test.go"], `"hello, goodbye"`, "greeting()", 1)
+	two := w.later(t, files)
+	w.release(t, two)
+	if _, err := released.VerifyJoint(t.Context(), w.home, one, earlier, two); err == nil {
+		t.Fatal("credited a released farewell that only repeats the greeting")
+	}
+}

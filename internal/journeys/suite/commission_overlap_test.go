@@ -475,7 +475,7 @@ func TestCommissionSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
+	names := make([]string, 0, len(cases))
 	for _, sc := range cases {
 		names = append(names, sc.Name)
 	}
@@ -530,8 +530,9 @@ func TestCommissionOverlapRejectsExtraWork(t *testing.T) {
 	t.Parallel()
 	record := jointRecord()
 	want := overlapCounts()
-	var events []journeys.Event
-	for _, id := range jointChanges() {
+	changes := jointChanges()
+	events := make([]journeys.Event, 0, len(changes))
+	for _, id := range changes {
 		events = append(
 			events,
 			journeys.Event{
@@ -546,7 +547,7 @@ func TestCommissionOverlapRejectsExtraWork(t *testing.T) {
 	if !pairPublicationsHold(events, record, want) {
 		t.Fatal("lost measured publication work")
 	}
-	for i, id := range jointChanges() {
+	for i, id := range changes {
 		counts := want[id]
 		for _, n := range []*int{&counts.Gates, &counts.Discover, &counts.Run, &counts.Checked, &counts.Published} {
 			*n++

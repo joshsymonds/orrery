@@ -109,8 +109,9 @@ const (
 	gitProgram  = "git"
 )
 
-func captureCommand(name string) []string {
-	return []string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^" + name + "$", "."}
+func captureCommand(name string, flags ...string) []string {
+	cmd := append([]string{"/usr/bin/env", "go", "test"}, flags...)
+	return append(cmd, "-count=1", "-v", "-run", "^"+name+"$", ".")
 }
 
 // Planner returns the planner turn's return: outcome complete with one task that claims Requirement, owns GreetingFile,
@@ -163,7 +164,7 @@ func greetingPlan(taskGate string, extra []kinds.GateChoice, overlap bool) ([]by
 		Evidence:     item,
 	}
 	if overlap {
-		task.Evidence.Capture = slices.Insert(task.Evidence.Capture, 3, "-overlay=greeting-overlay.json")
+		task.Evidence.Capture = captureCommand(TestName, "-overlay=greeting-overlay.json")
 		task.Deliverable = "Commit the stronger greeting.witness as greeting_test.go and return hello without changing the signature."
 		task.WriterReason = "The change is confined to the greeting value and its test."
 	}

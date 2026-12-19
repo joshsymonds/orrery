@@ -220,9 +220,10 @@ func plan(repo, host string, change *enginev1.EpicContract) (json.RawMessage, er
 		return nil, fmt.Errorf("director: encode Change specification: %w", err)
 	}
 	reason := "First safe use: once released, the program prints hello; a revert on main undoes it."
-	if change.Intent == QueryPrompt {
+	switch change.Intent {
+	case QueryPrompt:
 		reason = "First safe use follows a verified indexed lookup against the same history."
-	} else if change.Intent == CLIPrompt {
+	case CLIPrompt:
 		reason = "A single CLI fix ships after review and verification of the signed, pinned build on the private destinations."
 	}
 	proposed, err := protojson.Marshal(&orreryv1.DeliveryPlan{
