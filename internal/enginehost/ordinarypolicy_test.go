@@ -10,8 +10,15 @@ import (
 
 func TestOrdinaryPolicy(t *testing.T) {
 	t.Parallel()
-	row := store.ChangeRow{Requirements: []store.ChangeRequirement{{ID: "one", Item: evidence.Item{Judge: "verifier", Capture: []string{"proof"}}}}}
-	before := proof.StageBinding{Stage: "release", Scope: proof.Scope{Required: true, Phases: []string{"claim", "check"}}}
+	row := store.ChangeRow{
+		Requirements: []store.ChangeRequirement{
+			{ID: "one", Item: evidence.Item{Judge: "verifier", Capture: []string{"proof"}}},
+		},
+	}
+	before := proof.StageBinding{
+		Stage: "release",
+		Scope: proof.Scope{Required: true, Phases: []string{"claim", "check"}},
+	}
 	after := before
 	after.Stage = "fulfillment"
 	if !ordinaryCovered(row, []proof.StageBinding{before, after}) {

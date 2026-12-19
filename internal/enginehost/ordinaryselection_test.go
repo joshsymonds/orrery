@@ -13,10 +13,15 @@ func TestOrdinarySelection(t *testing.T) {
 	p := newProofReplay()
 	m := cleanSharedMember("ob", "test", p, &v1.ProofRecord_Manifest{Recipe: "go", Digest: "measured"}, false)
 	m.Obligation.GetObligation().Required = true
-	in := StageInventory{Binding: proof.StageBinding{Stage: "release", Scope: proof.Scope{Required: true, Phases: []string{"green"}}}, Members: []StageMember{m}}
+	in := StageInventory{
+		Binding: proof.StageBinding{Stage: "release", Scope: proof.Scope{Required: true, Phases: []string{"green"}}},
+		Members: []StageMember{m},
+	}
 	pending := pendingSelection{member: m}
 	got := pending.onlyExecution(in)
-	if got.GetAction() != string(kinds.ActRun) || got.GetState() != v1.ProofRecord_OUTCOME_PENDING || got.GetReason() == "" || got.GetObligationId() != "ob" {
+	if got.GetAction() != string(kinds.ActRun) || got.GetState() != v1.ProofRecord_OUTCOME_PENDING ||
+		got.GetReason() == "" ||
+		got.GetObligationId() != "ob" {
 		t.Fatalf("expected a mandatory measurement with no credit, got %v", got)
 	}
 	for label, edit := range map[string]func(*pendingSelection){
@@ -27,9 +32,9 @@ func TestOrdinarySelection(t *testing.T) {
 		"unresolved":   func(p *pendingSelection) { p.member.Set.Inputs.Unknowns = []string{"unknown toolchain"} },
 		"saved":        func(p *pendingSelection) { p.saved = true },
 	} {
-		copy := pending
-		edit(&copy)
-		if copy.onlyExecution(in) != nil {
+		edited := pending
+		edit(&edited)
+		if edited.onlyExecution(in) != nil {
 			t.Errorf("took choice from model for %s", label)
 		}
 	}

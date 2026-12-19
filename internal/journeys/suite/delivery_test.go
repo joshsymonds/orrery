@@ -187,7 +187,13 @@ func (d *delivery) scenario() journeys.Scenario {
 					)
 				}
 				if e.Name == notice {
-					checks = append(checks, journeys.Check{Name: e.Name, Pass: d.ordinary && e.Source == "owner" || !d.ordinary && e.Source == "director"})
+					checks = append(
+						checks,
+						journeys.Check{
+							Name: e.Name,
+							Pass: d.ordinary && e.Source == "owner" || !d.ordinary && e.Source == "director",
+						},
+					)
 				}
 				if result, ok := want[e.Name]; ok && e.Source == "owner" {
 					checks = append(checks, journeys.Check{Name: e.Name, Pass: e.Outcome == result})

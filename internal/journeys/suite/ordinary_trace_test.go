@@ -12,7 +12,14 @@ func TestOrdinaryDecisions(t *testing.T) {
 	var path []journeys.Event
 	for i, role := range []string{"director", "planner", "implementer", "verifier", "director"} {
 		id := string(rune('a' + i))
-		e := journeys.Event{Kind: journeys.Process, Name: "model", Phase: "start", Source: "peer", Attempt: role, Role: role}
+		e := journeys.Event{
+			Kind:    journeys.Process,
+			Name:    "model",
+			Phase:   "start",
+			Source:  "peer",
+			Attempt: role,
+			Role:    role,
+		}
 		if i < 4 {
 			path = append(path, e)
 		}

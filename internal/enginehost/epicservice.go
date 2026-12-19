@@ -387,11 +387,17 @@ func (s *epicService) prepareExecution(
 	}
 	if ordinary.Enabled() {
 		if row.ProofStages == nil || row.ProofPin == nil {
-			return store.ChangeRow{}, refuseEpic(connect.CodeInvalidArgument, "private delivery requires a pinned proof policy")
+			return store.ChangeRow{}, refuseEpic(
+				connect.CodeInvalidArgument,
+				"private delivery requires a pinned proof policy",
+			)
 		}
 		policy, policyErr := row.ProofStages.Policy(row.ProofPin)
 		if policyErr != nil || !ordinaryCovered(row, policy.Bindings) {
-			return store.ChangeRow{}, refuseEpic(connect.CodeInvalidArgument, "private delivery needs captured claims assigned to the verifier and required review of both claims and checks before publication and at fulfillment")
+			return store.ChangeRow{}, refuseEpic(
+				connect.CodeInvalidArgument,
+				"private delivery needs captured claims assigned to the verifier and required review of both claims and checks before publication and at fulfillment",
+			)
 		}
 	}
 	return row, nil

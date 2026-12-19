@@ -25,15 +25,16 @@ func ordinaryDelivery() journeys.Scenario {
 			if e.Source == "director" && e.Name == "combined" {
 				judged = true
 			}
-			return e.Kind == journeys.Prompt && e.Phase == "end" && (e.Outcome != "ok" || judged && e.Role == "director")
+			return e.Kind == journeys.Prompt && e.Phase == "end" &&
+				(e.Outcome != "ok" || judged && e.Role == "director")
 		})
 		if err != nil || event.Outcome != "ok" {
 			return errors.New("ordinary participant failed")
 		}
-		if err = d.rt.verifyPublication(ctx, rec); err != nil {
+		if err := d.rt.verifyPublication(ctx, rec); err != nil {
 			return err
 		}
-		if err = gateFacts(ctx, d.rt, rec); err != nil {
+		if err := gateFacts(ctx, d.rt, rec); err != nil {
 			return err
 		}
 		return d.rt.readTranscript(ctx, rec)
@@ -44,7 +45,10 @@ func ordinaryDelivery() journeys.Scenario {
 	sc.Required = slices.Concat(sc.Required, gateRequired(), policyRequired(), []string{"ordinary-decisions"})
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
-		return append(slices.Concat(check(events), gateChecks(events), policyChecks(events)), journeys.Check{Name: "ordinary-decisions", Pass: ordinaryDecisions(events)})
+		return append(
+			slices.Concat(check(events), gateChecks(events), policyChecks(events)),
+			journeys.Check{Name: "ordinary-decisions", Pass: ordinaryDecisions(events)},
+		)
 	}
 	return sc
 }
@@ -80,12 +84,14 @@ func ordinaryDecisions(events []journeys.Event) bool {
 		case e.Kind == journeys.Intervention || e.Kind == journeys.Recovery || e.Kind == journeys.Ruling:
 			return false
 		case e.Kind == journeys.Process && e.Name == "model" && e.Phase == "start":
-			if e.Source != "peer" || e.Attempt == "" || e.Role == "" || started[e.Attempt] != "" || attempts[e.Role] != "" {
+			if e.Source != "peer" || e.Attempt == "" || e.Role == "" || started[e.Attempt] != "" ||
+				attempts[e.Role] != "" {
 				return false
 			}
 			started[e.Attempt], attempts[e.Role] = e.Role, e.Attempt
 		case e.Kind == journeys.Prompt:
-			if e.Source != "peer" || e.Name != "turn" || count >= len(roles) || e.Role != roles[count] || started[e.Attempt] != e.Role {
+			if e.Source != "peer" || e.Name != "turn" || count >= len(roles) || e.Role != roles[count] ||
+				started[e.Attempt] != e.Role {
 				return false
 			}
 			switch e.Phase {
