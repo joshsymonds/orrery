@@ -335,9 +335,9 @@ func shippingMandate(queue []store.ShippingEntry, members []string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(b.String())))
 }
 
-// A registration is a hint for finding shared origins. Resolve each such
-// checkout again before sharing a HEAD read. Neither the URL nor the result
-// survives this wake, and relative paths are local to their checkout.
+// Resolve each checkout once per wake. A registration cannot tell us if
+// the checkout still points at that origin, even when HEAD hasn't moved.
+// Share the Git read only, never another Change's publication authority.
 func (r *Runner) shippingTargets(
 	ctx context.Context,
 	queue []store.ShippingEntry,
@@ -353,7 +353,7 @@ func (r *Runner) shippingTargets(
 		target, ok := checkouts[key]
 		if !ok {
 			var err error
-			target, err = r.shippingHead(ctx, e, queue, origins)
+			target, err = r.shippingHead(ctx, e, origins)
 			if err != nil {
 				return nil, err
 			}
@@ -366,34 +366,33 @@ func (r *Runner) shippingTargets(
 }
 
 func (r *Runner) shippingHead(
-	ctx context.Context, e store.ShippingEntry, queue []store.ShippingEntry, origins map[[2]string]store.Shipping,
+	ctx context.Context, e store.ShippingEntry, origins map[[2]string]store.Shipping,
 ) (store.Shipping, error) {
 	host, err := r.hostOf(store.ChangeRow{Host: e.Host, ID: e.ID})
 	if err != nil {
 		return store.Shipping{}, err
 	}
-	var key [2]string
-	if slices.ContainsFunc(queue, func(peer store.ShippingEntry) bool {
-		return peer.Ready() && peer.Last.State != "" && peer.Host == e.Host &&
-			peer.Repository != e.Repository && peer.Last.Destination == e.Last.Destination
-	}) {
-		url, readErr := hostrepo.OriginURL(ctx, host, e.Repository)
-		if readErr != nil {
-			return store.Shipping{}, fmt.Errorf("resolve shipping origin for %s: %w", e.ID, readErr)
-		}
-		if filepath.IsAbs(url) || strings.Contains(url, "://") {
-			key = [2]string{e.Host, url}
-			if target, found := origins[key]; found {
-				return target, nil
-			}
-		}
+	url, err := hostrepo.OriginURL(ctx, host, e.Repository)
+	if err != nil {
+		return store.Shipping{}, fmt.Errorf("resolve shipping origin for %s: %w", e.ID, err)
+	}
+	// Git treats a colon before the first slash as a transport or scp
+	// address. Relative filesystem paths depend on the checkout.
+	prefix, _, colon := strings.Cut(url, ":")
+	shared := filepath.IsAbs(url) || colon && !strings.Contains(prefix, "/")
+	key := [2]string{e.Host, url}
+	if target, found := origins[key]; found {
+		return target, nil
 	}
 	branch, head, err := r.lsRemoteHead(ctx, host, e.Repository)
 	if err != nil {
 		return store.Shipping{}, err
 	}
-	target := store.Shipping{Branch: branch, Origin: head}
-	if key[1] != "" {
+	// Match shippingDestination for journal comparisons. The exact URL
+	// above stays local to this read and never enters a prompt.
+	origin := strings.TrimSuffix(strings.TrimSuffix(url, "/"), ".git")
+	target := store.Shipping{Branch: branch, Origin: head, Observed: fmt.Sprintf("%x", sha256.Sum256([]byte(origin)))}
+	if shared {
 		origins[key] = target
 	}
 	return target, nil

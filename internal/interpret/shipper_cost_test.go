@@ -112,3 +112,37 @@ func TestShipperQueueIndex(t *testing.T) {
 		}
 	}
 }
+
+func TestShipperSameHeadRetarget(t *testing.T) {
+	t.Parallel()
+	w := twoReleaseWorld(t)
+	w.runner.afterFunc = func(time.Duration, func()) {}
+	w.pass()
+	first := w.fakes.steps.calls[0]
+	origin := nodeGit(t, w.repo, "remote", "get-url", "origin")
+	other := t.TempDir()
+	nodeGit(t, w.repo, "clone", "--bare", origin, other)
+	nodeGit(t, w.repo, "remote", "set-url", "origin", other)
+	wait := func(id string) {
+		t.Helper()
+		w.endStep(id, "done", "done", map[string]any{
+			"status": "done", "reason": "await review", "members": []string{},
+			"reconsider": runClock().Add(time.Hour).Unix(),
+		})
+		w.pass()
+	}
+	wait(first.ID)
+	calls := w.fakes.steps.calls
+	if len(calls) != 2 || calls[1].ID == first.ID || strings.Contains(calls[1].Prompt, other) {
+		t.Fatalf("accepted a wait for a different origin or exposed its URL: %s", w.logs)
+	}
+	wait(calls[1].ID)
+	if len(w.fakes.steps.calls) != 2 {
+		t.Fatal("reopened the refreshed wait without an event")
+	}
+	nodeGit(t, w.repo, "remote", "set-url", "origin", origin)
+	w.pass()
+	if len(w.fakes.steps.calls) != 3 {
+		t.Fatal("missed restoration of the original destination during the wait")
+	}
+}
