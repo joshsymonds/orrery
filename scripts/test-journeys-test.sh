@@ -46,7 +46,7 @@ FAKE_GO_LOG="$root/go-test.log"
 # The tagged ./cmd/orreryd tests the fake passes, unless a case names others.
 FAKE_ORRERYD_TESTS="TestOrdinaryFulfillmentAsksTheDirector TestCollectionWithoutDirectorDeskStaysSerial"
 FAKE_ORRERYD_TESTS+=" TestReleaseReviewRejectsUnobservedMergeGate TestReleaseReviewOnlyInThePrivateController TestReleaseReviewRefusesOtherAuthority"
-FAKE_ORRERYD_TESTS+=" TestIntegratedReviewKeepsOrreryTestParsimony"
+FAKE_ORRERYD_TESTS+=" TestIntegratedReviewKeepsOrreryTestParsimony TestDeskWithdrawalWinsOverAReplacedDirectorsReply TestReleaseBriefGivesTheIntegratorMergeItsOwnGateOutput"
 orreryd_tests=$FAKE_ORRERYD_TESTS
 export FAKE_REAL_GO FAKE_CCT_LOG FAKE_GO_LOG FAKE_ORRERYD_TESTS
 
@@ -255,7 +255,7 @@ if [[ $rc == 0 ]] && contains "$out" "TestReleaseReviewOnlyInThePrivateControlle
 else
     fail "private-delivery-units missed a tagged test or ran more than the tagged tests: $(order)" "$out"
 fi
-for missing in TestReleaseReview TestReleaseReviewRejectsUnobservedMergeGate TestIntegratedReviewKeepsOrreryTestParsimony; do
+for missing in TestDesk TestReleaseBrief TestReleaseReview TestReleaseReviewRejectsUnobservedMergeGate TestIntegratedReviewKeepsOrreryTestParsimony; do
     kept=$(tr ' ' '\n' <<<"$orreryd_tests" | grep -v -- "^$missing" | paste -sd' ' -)
     FAKE_ORRERYD_TESTS=$kept run_journeys prove private-delivery-units
     if [[ $rc != 0 ]] && contains "$out" "No passing $missing test"; then
