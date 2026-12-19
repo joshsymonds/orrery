@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -94,17 +95,27 @@ func (r *releaseReview) judge(
 	return verdicts, nil
 }
 
-// releaseLive is the release as it stands now: its agreement, its node's authority and selection, and the Change's
-// integration.
+// releaseLive is the release as it stands now: its agreement, its node's authority and selection, the Change's
+// integration and, when the candidate is not the integrated head, the release integrator's round that made it.
 type releaseLive struct {
 	delivery *v1.DeliveryRecord
 	flow     store.ReleaseAuthority
 	selected store.ReleaseSelection
 	attempt  store.EpicFlow
+	merge    *releaseMerge
+}
+
+// releaseMerge is the passed round of the release integrator that made a release candidate other than the integrated
+// head, the prepare result it settled and the candidate generation it belongs to.
+type releaseMerge struct {
+	round      store.ReleaseRun
+	result     kinds.ReleaseResult
+	generation int64
 }
 
 // live reads the release the activation names. A moved agreement, selection or integrated candidate is stale: the
-// review never judges a release other than the one its activation names.
+// review never judges a release other than the one its activation names. A candidate other than the integrated head
+// is judged only as the release integrator's own commit (integratorCandidate).
 func (r *releaseReview) live(ctx context.Context, spec proof.ActivationSpec) (releaseLive, error) {
 	var now releaseLive
 	var err error
@@ -129,9 +140,102 @@ func (r *releaseReview) live(ctx context.Context, spec proof.ActivationSpec) (re
 		return now, fmt.Errorf("read integration witness: %w", err)
 	}
 	if now.attempt.Epic.StoredBase != spec.Candidate {
-		return now, proof.ErrStale
+		merge, mergeErr := integratorCandidate(spec, now)
+		if mergeErr != nil {
+			return now, mergeErr
+		}
+		now.merge = &merge
 	}
 	return now, nil
+}
+
+// integratorCandidate accepts a candidate other than the integrated head only as the exact passed round of the
+// release integrator for this attempt and the selected candidate's generation. The activation's execution base is
+// still the integrated head, and the release selection is still the one the activation was resolved on. The selected
+// tip is the integrated head, and the prepare recorded the integrator's merge of the selected origin into that tip.
+// The selected candidate record is the integrator's commit, and the round was made from that tip, committed that
+// candidate alone and retains its account. Anything else is a candidate no integration and no merge round vouches
+// for, which this review never judges.
+func integratorCandidate(spec proof.ActivationSpec, now releaseLive) (releaseMerge, error) {
+	integrated, selected := now.attempt.Epic.StoredBase, now.selected
+	refuse := func(cause error, why string) (releaseMerge, error) {
+		return releaseMerge{}, fmt.Errorf("release candidate %s is not integrated head %s, and %s: %w",
+			spec.Candidate, integrated, why, cause)
+	}
+	switch {
+	case integrated == "" || spec.ExecutionBase != integrated:
+		return refuse(proof.ErrStale, "the integration moved from execution base "+spec.ExecutionBase)
+	case selected.Digest != spec.InputDigest:
+		return refuse(proof.ErrStale, "the release selection moved since the release was activated")
+	case selected.Tip != integrated:
+		return refuse(proof.ErrStale, "its selected tip "+selected.Tip+" is not the integrated head")
+	}
+	result, ok := integratorPrepare(now.flow.Run, selected)
+	if !ok {
+		return refuse(proof.ErrStale, fmt.Sprintf(
+			"the release's prepare records no integrator merge of origin %s into tip %s",
+			selected.Origin,
+			selected.Tip,
+		))
+	}
+	runs := now.flow.Releases
+	if !integratorSelected(runs, spec.Attempt, spec.Candidate) {
+		return refuse(proof.ErrStale, fmt.Sprintf("the selected candidate is not attempt %d's integrator commit",
+			spec.Attempt))
+	}
+	generation := store.ReleaseGeneration(runs, spec.Attempt)
+	position := store.ReleaseIntegratorPosition(generation)
+	round, ok := integratorRound(runs, spec.Attempt, position, selected.Tip, spec.Candidate)
+	if !ok {
+		return refuse(proof.ErrStale, fmt.Sprintf(
+			"no single passed release integrator round %d of attempt %d, generation %d, made it from tip %s",
+			position, spec.Attempt, generation, selected.Tip))
+	}
+	if strings.TrimSpace(round.Evidence) == "" {
+		return refuse(proof.ErrUnavailable, "its release integrator round retains no account of the merge")
+	}
+	return releaseMerge{round: round, result: result, generation: generation}, nil
+}
+
+// integratorPrepare returns the prepare result of the release node run when it hands the candidate to the release
+// integrator: no error and no candidate of its own, a merge of the selected origin into the selected tip.
+func integratorPrepare(run store.NodeRun, selected store.ReleaseSelection) (kinds.ReleaseResult, bool) {
+	result, err := kinds.ParseReleaseResult(run.Result)
+	return result, err == nil && result.Error == "" && result.Candidate == "" && result.Origin != "" &&
+		result.Origin == selected.Origin && result.Tip == selected.Tip
+}
+
+// integratorSelected reports whether the candidate record the release selection reads, the last passed one since the
+// last replan, is attempt's record of candidate as the integrator's one commit.
+func integratorSelected(runs []store.ReleaseRun, attempt int64, candidate string) bool {
+	since := store.LastReplan(runs)
+	var selected store.ReleaseRun
+	for _, run := range runs {
+		if run.Part == store.ReleasePartCandidate && run.Passed && run.Attempt > since {
+			selected = run
+		}
+	}
+	return selected.Attempt == attempt && selected.Head == candidate &&
+		slices.Equal(selected.Commits, []string{candidate})
+}
+
+// integratorRound returns the one release integrator round of attempt at position, when it passed, was made from tip
+// and committed candidate alone.
+func integratorRound(
+	runs []store.ReleaseRun, attempt, position int64, tip, candidate string,
+) (store.ReleaseRun, bool) {
+	var rounds []store.ReleaseRun
+	for _, run := range runs {
+		if run.Part == store.ReleasePartIntegrator && run.Attempt == attempt && run.Position == position {
+			rounds = append(rounds, run)
+		}
+	}
+	if len(rounds) != 1 {
+		return store.ReleaseRun{}, false
+	}
+	round := rounds[0]
+	return round, round.Passed && round.Start == tip && round.Head == candidate &&
+		slices.Equal(round.Commits, []string{candidate})
 }
 
 // brief reads the release's live agreement, selection, evidence, the checks the integration's selection skipped and
@@ -175,7 +279,7 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 		Target:        spec.TargetRef,
 		Authority:     spec.Authority,
 		Director:      spec.Actor,
-		BeforeAfter:   evidence + "\n" + witness,
+		BeforeAfter:   releaseBeforeAfter(spec.Candidate, now, evidence, witness),
 		Skips:         skips,
 		Duties:        releaseDuties(attempt.Epic.Reviewers, attempt.Epic.Exclusions),
 		Intent:        attempt.Epic.Intent,
@@ -191,6 +295,40 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 		brief.Steps = append(brief.Steps, enginehost.ReleaseStep{Step: step.Step, Target: step.Target, Undo: step.Undo})
 	}
 	return brief, nil
+}
+
+// releaseBeforeAfter is the retained evidence the review reads, with what each part was observed on. A candidate that
+// is the integrated head carries the integration's evidence and witness as they are. A candidate the release
+// integrator made attributes them to the integration they ran on, then gives the integrator's round as the only record
+// of checks on the candidate itself, so no gate of the integration reads as proof of the merge.
+func releaseBeforeAfter(candidate string, now releaseLive, evidence, witness string) string {
+	original := evidence + "\n" + witness
+	m := now.merge
+	if m == nil {
+		return original
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Original integration at %s. This evidence, its reproductions and the skips field were "+
+		"observed or chosen on that commit before origin moved, and none of them ran on release candidate %s:\n%s\n",
+		now.attempt.Epic.StoredBase, candidate, original)
+	made := fmt.Sprintf("merged origin's commit %s into tip %s as %s", m.result.Origin, m.result.Tip, m.round.Head)
+	if !m.result.Behind {
+		made = fmt.Sprintf("renumbered the migrations of tip %s, which already held origin's commit %s, as %s",
+			m.result.Tip, m.result.Origin, m.round.Head)
+	}
+	if len(m.result.Conflicts) > 0 {
+		made += ", resolving conflicts in " + strings.Join(m.result.Conflicts, ", ")
+	}
+	fmt.Fprintf(&b, "Release integrator round %d of attempt %d, generation %d, %s. Only the lines below record "+
+		"what was run or skipped on candidate %s; a gate the original integration ran is no proof of this commit:\n",
+		m.round.Position, m.round.Attempt, m.generation, made, candidate)
+	if strings.TrimSpace(m.round.Reason) == "" {
+		b.WriteString("The round records no Done gate run or skipped on this commit.\n")
+	} else {
+		b.WriteString(m.round.Reason + "\n")
+	}
+	b.WriteString("Integrator account: " + m.round.Evidence)
+	return b.String()
 }
 
 // integratedDuties are the responsibilities the integrated release review always carries, whatever the roster
