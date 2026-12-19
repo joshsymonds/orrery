@@ -31,10 +31,11 @@ type ReleaseRequest struct {
 // ReleasePlan comes from authenticated host discovery. Solutions names the
 // exact additional obligations for accepted claims and task witnesses.
 type ReleasePlan struct {
-	Authority       proof.RunAuthority
-	Spec            proof.ActivationSpec
-	Solutions       []string
-	HasEarlierSteps bool
+	Authority        proof.RunAuthority
+	Spec             proof.ActivationSpec
+	Solutions        []string
+	HasEarlierSteps  bool
+	ReadOnController bool
 }
 
 // ReleaseStages is the release adapter on the shared lifecycle service.
@@ -379,7 +380,7 @@ func CheckReleaseProof(
 	if err != nil {
 		return fmt.Errorf("freeze live release: %w", err)
 	}
-	if frozen != current || !slices.Equal(solutions, now.Solutions) ||
+	if frozen != current || plan.ReadOnController != now.ReadOnController || !slices.Equal(solutions, now.Solutions) ||
 		plan.Authority.Access.Principal != now.Authority.Access.Principal {
 		return proof.ErrStale
 	}
@@ -431,6 +432,12 @@ func (r *Runner) liveRelease(
 	return req.Origin, nil
 }
 
+// ReleaseReadsOnController identifies the same checkout for prior evidence,
+// merge gate definitions and the final live read. Position zero is the ending.
+func ReleaseReadsOnController(epic store.ChangeRow, position int64) bool {
+	return position > 1 && storedOnController(epic, position)
+}
+
 // The first publication still needs the live Change branch. A later
 // controller step runs against the selected immutable commit, including
 // while the controller's protocol is ahead of the member it must update.
@@ -441,7 +448,7 @@ func (r *Runner) releaseReadHost(
 	position int64,
 	req ReleaseRequest,
 ) (hostexec.Host, error) {
-	local := position > 1 && storedOnController(epic, position) && epic.Host != r.controller
+	local := ReleaseReadsOnController(epic, position) && epic.Host != r.controller
 	host, err := r.hostFor(epic, local)
 	if err != nil {
 		return nil, err
@@ -549,7 +556,7 @@ type releaseBinding struct {
 
 type releaseEvidenceReader interface {
 	ReleaseEvidence(
-		context.Context, proof.RunAuthority, proof.StageKey, []string, bool,
+		context.Context, ReleasePlan, proof.StageKey, []string, bool,
 	) (map[string]proof.StageProgress, error)
 }
 
@@ -569,7 +576,7 @@ func (b *releaseBinding) resolve(ctx context.Context, stages ReleaseStages, plan
 		}
 	}
 	if reader, ok := stages.(releaseEvidenceReader); ok && plan.HasEarlierSteps && !auth.Fresh && !auth.Independent {
-		previous, err := reader.ReleaseEvidence(ctx, auth, b.key, b.due, drive)
+		previous, err := reader.ReleaseEvidence(ctx, plan, b.key, b.due, drive)
 		if err != nil {
 			return fmt.Errorf("resolve release evidence: %w", err)
 		}

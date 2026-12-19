@@ -205,6 +205,20 @@ func activationWithPeerPolicy(
 	peers ...string,
 ) store.ChangeRow {
 	t.Helper()
+	return beginActivation(t, p, pin, stages, peerStages, gates, nil, twoClaims, peers...)
+}
+
+func beginActivation(
+	t *testing.T,
+	p *productionStages,
+	pin *proof.Pin,
+	stages, peerStages *proof.StagePin,
+	gates []store.EpicGate,
+	done []string,
+	twoClaims bool,
+	peers ...string,
+) store.ChangeRow {
+	t.Helper()
 	ctx := t.Context()
 	st := p.st
 	const design = "proof-activation"
@@ -303,6 +317,7 @@ func activationWithPeerPolicy(
 		ProofPin:    pin,
 		ProofStages: stages,
 		Gates:       gates,
+		DoneGates:   done,
 	}
 	row.Workflow.Name = store.DefaultWorkflowName
 	spec, err := store.DeliverySpecification(plan.Plan.Changes[0])
@@ -958,7 +973,7 @@ func releaseIntegratedTip(t *testing.T, st *store.Store, id, tip string) store.C
 	return row
 }
 
-// The fixture has no Done gates. Even an empty selection requires a completed
+// Even an empty selection of Done gates requires a completed
 // integrator step for this exact generation and commit.
 func recordMergeReturn(t *testing.T, st *store.Store, row store.ChangeRow, origin, head string) {
 	t.Helper()
@@ -977,7 +992,11 @@ func recordMergeReturn(t *testing.T, st *store.Store, row store.ChangeRow, origi
 		t.Fatal(err)
 	}
 	id := kinds.IntegratorStepID(flow.Run, flow.Releases)
-	result := fmt.Sprintf(`{"status":"done","commit":%q,"gates":[]}`, head)
+	var choices []string
+	for _, gate := range row.DoneGates {
+		choices = append(choices, fmt.Sprintf(`{"gate":%q,"run":true,"reason":"required"}`, gate))
+	}
+	result := fmt.Sprintf(`{"status":"done","commit":%q,"gates":[%s]}`, head, strings.Join(choices, ","))
 	if err = st.ApplyEngine(ctx, []store.EngineOp{
 		store.StepAdd{ID: id, Epic: row.ID, Task: "publish", Revision: row.StoredBase,
 			Schema: interpret.OrdinaryIntegratorSchema, DoneValue: "done"},

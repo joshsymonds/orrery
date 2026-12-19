@@ -76,15 +76,19 @@ func (h *sessionHost) installProofStages(st *store.Store, hosts hostexec.Hosts, 
 	h.installReleaseReview(service, st)
 	driver := enginehost.ProofStageDriver{StageService: service, Runs: h.proofRuns}
 	driver.Inventory = func() proof.StageDiscovery {
-		read := inventoryOwner(st.Epic)
-		return &enginehost.RecipeInventory{
-			Prepare: func(ctx context.Context, auth proof.RunAuthority, key proof.StageKey, in proof.InputRequest) (enginehost.ProjectRecipes, error) {
-				return service.loadProject(ctx, auth, key, in, read)
-			},
-		}
+		return service.newInventory(service.hosts)
 	}
 	service.driver = driver
 	service.StageDecisions, service.StageScheduling = driver, driver
+}
+
+func (p *productionStages) newInventory(hosts hostexec.Hosts) proof.StageDiscovery {
+	read := inventoryOwner(p.st.Epic)
+	return &enginehost.RecipeInventory{
+		Prepare: func(ctx context.Context, auth proof.RunAuthority, key proof.StageKey, in proof.InputRequest) (enginehost.ProjectRecipes, error) {
+			return p.loadProject(ctx, auth, key, in, read, hosts)
+		},
+	}
 }
 
 func (p *productionStages) CheckStagePolicy(_ context.Context, policy proof.StagePolicy) error {
@@ -303,6 +307,7 @@ func (p *productionStages) ResolveRelease(
 		return plan, fmt.Errorf("release inputs: %w", err)
 	}
 	plan.HasEarlierSteps = selection.Next > 1
+	plan.ReadOnController = !request.AfterRelease && interpret.ReleaseReadsOnController(epic, selection.Next)
 	spec.InputDigest = selection.Digest
 	spec.ResolutionDigest = fmt.Sprintf("%x", sha256.Sum256(data))
 	spec.Node, spec.Attempt, spec.Round, spec.Generation = request.Node, request.Attempt, request.Round, request.NodeMark
@@ -318,7 +323,11 @@ func (p *productionStages) ResolveRelease(
 		if readErr != nil {
 			return plan, fmt.Errorf("release gates: %w", readErr)
 		}
-		if _, gateErr := interpret.MergeGateEvidence(ctx, p.hosts, live, flow.Run, spec); gateErr != nil {
+		hosts, readErr := p.releaseReadHosts(epic.Host, plan.ReadOnController)
+		if readErr != nil {
+			return plan, readErr
+		}
+		if _, gateErr := interpret.MergeGateEvidence(ctx, hosts, live, flow.Run, spec); gateErr != nil {
 			return plan, fmt.Errorf("release gate evidence: %w", gateErr)
 		}
 	}
@@ -417,14 +426,14 @@ func (p *productionStages) prepareProject(
 	key proof.StageKey,
 	in proof.InputRequest,
 ) (enginehost.ProjectRecipes, error) {
-	return p.loadProject(ctx, auth, key, in, p.st.Epic)
+	return p.loadProject(ctx, auth, key, in, p.st.Epic, p.hosts)
 }
 
 func (p *productionStages) loadProject(
 	ctx context.Context,
 	auth proof.RunAuthority,
 	key proof.StageKey,
-	in proof.InputRequest, read proofOwnerReader,
+	in proof.InputRequest, read proofOwnerReader, hosts hostexec.Hosts,
 ) (enginehost.ProjectRecipes, error) {
 	var project enginehost.ProjectRecipes
 	var spec proof.ActivationSpec
@@ -445,7 +454,7 @@ func (p *productionStages) loadProject(
 		epic.ProofPin.SHA256 != spec.DeclarationDigest {
 		return project, proof.ErrStale
 	}
-	project = enginehost.ProjectRecipes{Hosts: p.hosts, Stage: key, Pin: *epic.ProofPin, Arrived: epic.Created}
+	project = enginehost.ProjectRecipes{Hosts: hosts, Stage: key, Pin: *epic.ProofPin, Arrived: epic.Created}
 	if bindErr := p.bindRecipes(ctx, &project, epic, spec, key, in); bindErr != nil {
 		return project, bindErr
 	}
