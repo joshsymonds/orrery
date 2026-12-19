@@ -867,3 +867,59 @@ func TestSelectedPeerAssessment(t *testing.T) {
 		t.Fatal("expected one shared execution and a separate assessment for each receiver")
 	}
 }
+
+// A reviewed reporter can opt an ordinary phase into peer matching without
+// claiming that the whole phase implements a named project gate.
+func TestProjectPeerPhase(t *testing.T) {
+	t.Parallel()
+	const policy = `version=1
+[[bindings]]
+stage="take_main"
+scope={phases=["print"],required=true}
+[[bindings]]
+stage="integrate"
+scope={phases=["print"],required=true}
+`
+	for _, tc := range []struct {
+		phase, declared string
+		secondary       bool
+		want            int64
+	}{
+		{"print", "print", false, 1},
+		{"print", "other", false, 2},
+		{"check-changed", "", false, 2},
+		{"print", "print", true, 2},
+	} {
+		t.Run(tc.phase+"-"+tc.declared, func(t *testing.T) {
+			t.Parallel()
+			rename := func(s string) string { return strings.ReplaceAll(s, `phases=["print"]`, `phases=["`+tc.phase+`"]`) }
+			stages, catalog := rename(policy), rename(printCatalog)
+			if tc.secondary {
+				stages += `[[bindings]]
+stage="integration"
+scope={phases=["layout"],required=true}
+`
+				catalog = strings.ReplaceAll(catalog, `phases=["print"]`, `phases=["layout","print"]`)
+			}
+			peers := projectPeers(t, stages, catalog, []string{store.TakeMainKind, "integrate"})
+			peers[0].placement.peerPhase = tc.declared
+			for _, s := range peers {
+				if err := s.driver.RunBinding(
+					t.Context(),
+					s.a,
+					s.spec,
+					s.binding,
+					*s.pin,
+					"",
+					[]string{"index"},
+					nil,
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := peers[0].placement.launches.Load(); got != tc.want {
+				t.Fatalf("launches=%d want %d", got, tc.want)
+			}
+		})
+	}
+}

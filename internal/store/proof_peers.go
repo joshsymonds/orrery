@@ -64,11 +64,23 @@ func (g *proofGraph) completedChecks(
 func (g *proofGraph) measuredChecks(inputs map[string]proof.ResolvedInputs) map[string]proof.ResolvedInputs {
 	eligible := make(map[string]proof.ResolvedInputs)
 	for id, in := range inputs {
-		if _, ok := g.owner.binding.PeerChecks(in.Receiver.Phase); ok && proof.Measurement(in.Actual) != nil {
+		if g.peerPhase(in.Receiver, in.Actual) && proof.Measurement(in.Actual) != nil {
 			eligible[id] = in
 		}
 	}
 	return eligible
+}
+
+// Check the individual obligation's first phase even when a whole command
+// cannot be mapped because other obligations have different first phases.
+func (g *proofGraph) peerPhase(c *proofConsumer, m *v1.ProofRecord_Manifest) bool {
+	if _, ok := g.owner.binding.PeerChecks(c.GetPhase(), m); !ok {
+		return false
+	}
+	ob, _, err := g.obligation(c)
+	scope := ob.Scope
+	return err == nil && scope.Required && !scope.Always && !scope.Fresh && !scope.AfterRelease &&
+		len(scope.Phases) > 0 && scope.Phases[0] == c.Phase
 }
 
 func (g *proofGraph) matchingChecks(
@@ -85,8 +97,8 @@ func (g *proofGraph) matchingChecks(
 }
 
 func (g *proofGraph) matchesCheck(source proof.StageBinding, phase string) bool {
-	want, receiverOK := g.owner.binding.PeerChecks(phase)
-	have, sourceOK := source.PeerChecks(phase)
+	want, receiverOK := g.owner.binding.CompositionChecks(phase)
+	have, sourceOK := source.CompositionChecks(phase)
 	return receiverOK && sourceOK && reflect.DeepEqual(want, have)
 }
 

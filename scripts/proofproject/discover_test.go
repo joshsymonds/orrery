@@ -794,6 +794,13 @@ func TestMeasurementPhases(t *testing.T) {
 		if got := proof.Measurement(m) != nil; got != want {
 			t.Errorf("%s/%s measured = %t, want %t", recipe, req.Phase, got, want)
 		}
+		binding := proof.StageBinding{
+			Stage: "integrate",
+			Scope: proof.Scope{Required: true, Phases: []string{req.Phase}},
+		}
+		if _, ok := binding.PeerChecks(req.Phase, m); ok != (want && recipe == selectedRecipe) {
+			t.Errorf("%s/%s opted into sharing without a command mapping = %t", recipe, req.Phase, ok)
+		}
 	}
 	for _, recipe := range repo.Pin.Effective.Recipes {
 		for _, phase := range []string{"check", "check-changed", "coverage"} {

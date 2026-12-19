@@ -258,6 +258,11 @@ func successfulPrior(pair *v1.ProofRecord_Verdicts) bool {
 	return true
 }
 
+func (g *proofGraph) peerSide(side proof.ApplicationSide) bool {
+	ob := side.Obligation.GetObligation()
+	return proof.PeerObligation(ob) && g.peerPhase(ob.Consumer, side.Manifest.GetManifest())
+}
+
 func (g *proofGraph) compatibleSource(source *proofGraph, chain proof.ApplicationEvidence) bool {
 	if source == g || source.owner == nil {
 		return true
@@ -266,8 +271,7 @@ func (g *proofGraph) compatibleSource(source *proofGraph, chain proof.Applicatio
 		measurement := proof.Measurement(chain.Source.Manifest.GetManifest())
 		return measurement != nil &&
 			bytes.Equal(measurement, proof.Measurement(chain.Receiver.Manifest.GetManifest())) &&
-			proof.ReusableCheck(chain.Receiver.Obligation.GetObligation(), g.owner.binding.Checks...) &&
-			proof.ReusableCheck(chain.Source.Obligation.GetObligation(), source.owner.binding.Checks...)
+			g.peerSide(chain.Receiver) && source.peerSide(chain.Source)
 	}
 	if g.owner.key.Stage == fulfillmentStage {
 		return proof.FulfillmentCheck(chain.Receiver.Obligation.GetObligation()) &&

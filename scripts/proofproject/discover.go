@@ -192,6 +192,12 @@ func seal(req Request, expected []Expected, result *manifest) error {
 		if physicalErr != nil {
 			return fmt.Errorf("encode physical inputs: %w", physicalErr)
 		}
+		if result.Recipe == selectedRecipe {
+			result.Config = append(
+				result.Config,
+				record(proof.PeerPhaseSeal, req.Phase, "reviewed selected Go check", true),
+			)
+		}
 		result.Config = append(
 			result.Config,
 			record(proof.MeasurementSeal, digest(string(physical)), "reviewed recipe and resolved expectations", true),

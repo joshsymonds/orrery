@@ -1,6 +1,8 @@
 package proof
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"slices"
 
 	"google.golang.org/protobuf/proto"
@@ -12,6 +14,7 @@ import (
 // selection, separately from the designation of the authorized receiver.
 const (
 	sealCount       = 2
+	PeerPhaseSeal   = "peer-phase/v1"
 	MeasurementSeal = "measurement/v1"
 	ReceiverSeal    = "review and selection"
 )
@@ -44,4 +47,27 @@ func Measurement(m *v1.ProofRecord_Manifest) []byte {
 		return nil
 	}
 	return b
+}
+
+// PeerChecks requires either an explicit project command mapping or the
+// reviewed reporter's opt-in for this exact phase. The declaration can bind
+// several phases to the same recipe, including ones that require fresh work.
+// Callers must still verify the complete measurement before sharing.
+func (binding StageBinding) PeerChecks(phase string, m *v1.ProofRecord_Manifest) ([]BoundCheck, bool) {
+	checks, ok := binding.CompositionChecks(phase)
+	if !ok || phase == "" || phase != m.GetCoverage().GetKind() {
+		return nil, false
+	}
+	if len(checks) != 0 {
+		return checks, true
+	}
+	return nil, slices.ContainsFunc(m.Config, func(in *v1.ProofRecord_Input) bool {
+		return in.GetName() == PeerPhaseSeal && in.Identity == phase && in.State == verified &&
+			in.Sha256 == fmt.Sprintf("%x", sha256.Sum256([]byte(phase)))
+	})
+}
+
+// PeerObligation never replaces an independent sample or a claim judgment.
+func PeerObligation(ob *v1.ProofRecord_Obligation) bool {
+	return ob.GetRequired() && !ob.Fresh && !ob.Always && !ob.AfterRelease && ob.Claim == ""
 }
