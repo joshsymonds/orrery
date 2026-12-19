@@ -224,9 +224,8 @@ func TestClosurePrepareRecordsStoredBaseWithNoRefs(t *testing.T) {
 	}
 }
 
-// TestPrepareWithoutStoredBaseFailsAndWritesNothing: a review or closure prepare of an epic with no stored base has no
-// revision to run at, so it returns an error and records no revision for its run.
-func TestPrepareWithoutStoredBaseFailsAndWritesNothing(t *testing.T) {
+// With no revision to prepare, the planner must decide how to restore the base.
+func TestReviewPrepareWithoutStoredBaseParksAttempt(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name, nodeKind string
@@ -244,9 +243,10 @@ func TestPrepareWithoutStoredBaseFailsAndWritesNothing(t *testing.T) {
 			runner := reviewWorkRunner(s, nil, &reviewWorkReviewers{}, nil)
 			epic := store.ChangeRow{ID: runEpic, Repository: runRepo, Base: runBase}
 			act := Action{Kind: ActWork, Work: kinds.ActPrepare, Path: run.Path, NodeKind: tc.nodeKind, Run: run}
-			if err := runner.work(ctx, epic, act, runClock()); err == nil {
-				t.Error("work = nil, want an error for an epic with no stored base")
+			if err := runner.work(ctx, epic, act, runClock()); err != nil {
+				t.Fatal(err)
 			}
+			wantReviewPark(t, s, run, "prepare", "no stored base")
 			if got := runAt(t, s, run.Path).Revision; got != "" {
 				t.Errorf("run revision = %q, want none", got)
 			}
@@ -407,19 +407,18 @@ func TestReviewStartGivesGateOutputReviewersTheDoneGateChecksAtTheFrozenRevision
 	}
 }
 
-// TestReviewStartReturnsStartErrors: a start error is returned, and the units after it are not started.
-func TestReviewStartReturnsStartErrors(t *testing.T) {
+// The host drive has no retry wake for a failed start. Let the planner decide what to do
+// with the attempt, including when a different unit already started.
+func TestReviewStepStartParksAttempt(t *testing.T) {
 	t.Parallel()
 	other := errors.New("spawn claude: no such file")
 	cases := []struct {
 		name       string
 		refuseFrom int
-		err        error
-		wantCalls  int
-		wantErr    error
+		part       string
 	}{
-		{name: "error on the first unit", refuseFrom: 1, err: other, wantCalls: 1, wantErr: other},
-		{name: "error on the second unit", refuseFrom: 2, err: other, wantCalls: 2, wantErr: other},
+		{name: "reviewer", refuseFrom: 1, part: "reviewer 1"},
+		{name: "verifier", refuseFrom: 2, part: "verify 1 1"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -429,7 +428,7 @@ func TestReviewStartReturnsStartErrors(t *testing.T) {
 			createRunEpic(t, s, store.EpicWorkflow{})
 			reviewWorkPassIntegration(t, s, reviewWorkIntegration(t, s, reviewWorkFrozen))
 			run := reviewWorkPrepare(t, s)
-			steps := &reviewWorkSteps{fakeSteps: fakeSteps{store: s}, refuseFrom: tc.refuseFrom, err: tc.err}
+			steps := &reviewWorkSteps{fakeSteps: fakeSteps{store: s}, refuseFrom: tc.refuseFrom, err: other}
 			runner := reviewWorkRunner(s, steps, &reviewWorkReviewers{}, reviewWorkGetenv(t))
 			finding := runnerLedger()[0]
 			reviewerID := workID(t, s, "review", "reviewer 1")
@@ -444,15 +443,12 @@ func TestReviewStartReturnsStartErrors(t *testing.T) {
 					{ID: verifyTwo, Part: "verify 1 2", Reviewer: "security", Finding: finding},
 				},
 			}
-			err := runner.work(ctx, epicOf(t, s), act, runClock())
-			switch {
-			case tc.wantErr == nil && err != nil:
-				t.Errorf("work = %v, want no error", err)
-			case tc.wantErr != nil && !errors.Is(err, tc.wantErr):
-				t.Errorf("work = %v, want an error matching %v", err, tc.wantErr)
+			if err := runner.work(ctx, epicOf(t, s), act, runClock()); err != nil {
+				t.Fatal(err)
 			}
-			if got := len(steps.calls); got != tc.wantCalls {
-				t.Errorf("step starts = %d, want %d", got, tc.wantCalls)
+			wantReviewPark(t, s, run, tc.part, other.Error())
+			if got := len(steps.calls); got != tc.refuseFrom {
+				t.Errorf("step starts = %d, want %d", got, tc.refuseFrom)
 			}
 		})
 	}
@@ -496,8 +492,7 @@ func TestClosureStartStartsCloseUnitAtStoredBaseWithFrozenReview(t *testing.T) {
 	}
 }
 
-// TestClosureStartWithoutFrozenReviewStartsNothing: a closure start whose epic has no frozen review has no revision its
-// closure verifier checks the change from, so it returns an error and starts no step.
+// With no revision to check against, the closure leaves the finding undetermined.
 func TestClosureStartWithoutFrozenReviewStartsNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -506,15 +501,19 @@ func TestClosureStartWithoutFrozenReviewStartsNothing(t *testing.T) {
 	steps := &reviewWorkSteps{fakeSteps: fakeSteps{store: s}}
 	runner := reviewWorkRunner(s, steps, &reviewWorkReviewers{}, reviewWorkGetenv(t))
 	finding := runnerLedger()[0]
-	closeID := store.NodeWorkID("closure-run", 1, "close security-1")
+	run := reviewWorkStartRun(t, s, closureNodeKind)
+	closeID := store.NodeWorkID(run.ID, run.Attempt, "close security-1")
 	act := Action{
-		Kind: ActWork, Work: kinds.ActStart, Path: "closure", NodeKind: closureNodeKind,
-		Run:   store.NodeRun{Path: "closure", Attempt: 1, Revision: runBase},
+		Kind: ActWork, Work: kinds.ActStart, Path: run.Path, NodeKind: closureNodeKind, Run: run,
 		IDs:   []string{closeID},
 		Units: []kinds.Unit{{ID: closeID, Part: "close security-1", Reviewer: "security", Finding: finding}},
 	}
-	if err := runner.work(ctx, epicOf(t, s), act, runClock()); err == nil {
-		t.Error("work = nil, want an error for an epic with no frozen review")
+	if err := runner.work(ctx, epicOf(t, s), act, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	failures, err := kinds.ReviewStartFailures(runAt(t, s, run.Path).Result)
+	if err != nil || !strings.Contains(failures[closeID], "no frozen review") {
+		t.Fatalf("closure failure = %v, %v", failures, err)
 	}
 	if got := len(steps.calls); got != 0 {
 		t.Errorf("step starts = %d, want none", got)
