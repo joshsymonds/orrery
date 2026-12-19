@@ -21,6 +21,8 @@ import (
 func TestGoCounterNamesOnlyExpectedInvocations(t *testing.T) {
 	member := []string{"test", "-count=1", "-json", "-run", "^(TestGreeting)$", "."}
 	capture := []string{"test", "-count=1", "-v", "-run", "^TestGreeting$", "."}
+	farewell := []string{"test", "-count=1", "-v", "-run", "^TestFarewell$", "."}
+	overlay := slices.Insert(slices.Clone(farewell), 1, "-overlay=farewell-overlay.json")
 	gate := []string{"test", "-count=1", "./..."}
 	whole := []string{"test", "-count=1", "-json", "-exec", "./scripts/time-test", "./..."}
 	changed := []string{"test", "-count=1", "-json", "-exec", "./scripts/time-test", "."}
@@ -40,6 +42,11 @@ func TestGoCounterNamesOnlyExpectedInvocations(t *testing.T) {
 		{"recipe member", reviewed, "", member, "recipe"},
 		{"recipe claim capture", reviewed, "", capture, "recipe"},
 		{"direct capture", nil, "", capture, "direct"},
+		{"farewell recipe", reviewed, "", farewell, "farewell-recipe"},
+		{"farewell reproduction", nil, "", farewell, "farewell-reproduction"},
+		{"farewell capture", nil, "", overlay, "farewell-capture"},
+		{"reviewed overlay", reviewed, "", overlay, "unknown"},
+		{"another overlay", nil, "", slices.Replace(slices.Clone(overlay), 1, 2, "-overlay=other.json"), "unknown"},
 		{"gate", nil, "", gate, "gate"},
 		{"whole report", wholeEnv, "", whole, "whole"},
 		{"affected report", changedEnv, "", changed, "changed"},

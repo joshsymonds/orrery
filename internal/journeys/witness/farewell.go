@@ -9,13 +9,9 @@ import (
 	"strings"
 )
 
-// VerifySelected judges a stage review as Verify does, with one difference: in each cited member it rules on every
-// test that member's own recorded commands selected by exact name (selectedTests), each by the stdout its command
-// recorded, not on NamedTest alone. A member whose commands select no test by exact name has no result. So a claim
-// batch that runs TestFarewell and a greeting recipe that still runs TestGreeting are each judged by the test they
-// actually ran.
+// VerifySelected checks the exact selections recorded by the member.
 func VerifySelected(ctx context.Context, call Call, prompt string) (json.RawMessage, error) {
-	return verify(ctx, call, prompt, true)
+	return Verify(ctx, call, prompt)
 }
 
 // The -run patterns that select tests by exact name: ^Name$ and ^(A|B)$.

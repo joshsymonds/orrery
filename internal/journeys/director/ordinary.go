@@ -31,7 +31,10 @@ func proposeWithGate(ctx context.Context, call Call, repo, host string, when tim
 func ProposeIntegration(ctx context.Context, call Call, repo, host string, when time.Time) error {
 	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
 		c := specification(id, repo)
-		c.Reviewers = slices.DeleteFunc(c.Reviewers, func(r *enginev1.EpicReviewer) bool { return r.GetName() == "integration" })
+		c.Reviewers = slices.DeleteFunc(
+			c.Reviewers,
+			func(r *enginev1.EpicReviewer) bool { return r.GetName() == "integration" },
+		)
 		return c
 	})
 }

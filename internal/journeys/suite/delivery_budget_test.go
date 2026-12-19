@@ -39,7 +39,11 @@ func TestDeliveryWorkRejectsExtraCalls(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return ordinaryProofWork([]journeys.Event{{Source: "observer", Kind: journeys.Proof, Name: "publication", Outcome: "ok", Data: data}})
+		return ordinaryProofWork(
+			[]journeys.Event{
+				{Source: "observer", Kind: journeys.Proof, Name: "publication", Outcome: "ok", Data: data},
+			},
+		)
 	}
 	if !measured() {
 		t.Fatal("lost planned work")
@@ -55,11 +59,20 @@ func TestDeliveryWorkRejectsExtraCalls(t *testing.T) {
 
 func TestDeliveryRejectsSubstitutedVerifierPrompts(t *testing.T) {
 	t.Parallel()
-	review := journeys.Event{Kind: journeys.Prompt, Phase: "start", Source: "peer", Role: "verifier", Data: []byte(ordinaryTestPrompt(t, ordinaryTestBrief, ordinaryObligations()...))}
+	review := journeys.Event{
+		Kind:   journeys.Prompt,
+		Phase:  "start",
+		Source: "peer",
+		Role:   "verifier",
+		Data:   []byte(ordinaryTestPrompt(t, ordinaryTestBrief, ordinaryObligations()...)),
+	}
 	for _, prompt := range []string{string(review.Data), "", "Judge execution separately.\nReview expectation \"exp\"\nEvidence null"} {
 		got := review
 		got.Data = []byte(prompt)
-		if withinDeliveryBudget([]journeys.Event{got}, map[string]int{"prompt/verifier": 1}) != (prompt == string(review.Data)) {
+		if withinDeliveryBudget(
+			[]journeys.Event{got},
+			map[string]int{"prompt/verifier": 1},
+		) != (prompt == string(review.Data)) {
 			t.Errorf("wrong verdict for %q", prompt)
 		}
 	}
