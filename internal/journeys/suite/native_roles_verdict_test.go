@@ -62,12 +62,14 @@ import (
 // step's Agent joined by Caller, never the world's guess from its harness. Any undecodable fact fails every check.
 
 const (
-	nativeTraceWriterStep = "2123456789abcdef0123456789abcdef"
-	nativeTraceVerifyStep = "3123456789abcdef0123456789abcdef"
-	nativeTraceVerifyNext = "4123456789abcdef0123456789abcdef"
-	nativeTraceBase       = "1111111111111111111111111111111111111111"
-	nativeTraceCommit     = "3333333333333333333333333333333333333333"
-	nativeTraceGuide      = "Implement a bounded change to the greeting."
+	nativeTraceWriterStep   = "2123456789abcdef0123456789abcdef"
+	nativeTraceVerifyStep   = "3123456789abcdef0123456789abcdef"
+	nativeTraceReviewSchema = `{"type":"object","additionalProperties":false,"properties":{
+"status":{"type":"string","enum":["done"]},"reason":{"type":"string"},
+"claims":{"type":"array"},"challenges":{"type":"array"}},"required":["status","reason","claims","challenges"]}`
+	nativeTraceBase   = "1111111111111111111111111111111111111111"
+	nativeTraceCommit = "3333333333333333333333333333333333333333"
+	nativeTraceGuide  = "Implement a bounded change to the greeting."
 	// The two -c values production adds to a writable Codex step to run the language hook after apply_patch
 	// (holderhost.codexArgs).
 	nativeTraceHook = `hooks.PostToolUse=[{matcher="apply_patch",hooks=[{type="command",` +
@@ -85,7 +87,7 @@ func nativeTraceChecks() []string {
 }
 
 // nativeRolesTrace is what a correct world records: the routed pre-native roles, the stored writer, one writable
-// writer turn that commits, and two read-only verifier turns on separate steps that change nothing.
+// writer turn that commits, and one read-only integrated review covering both release claims.
 func nativeRolesTrace(t *testing.T) []journeys.Event {
 	t.Helper()
 	orrery := []string{"orrery"}
@@ -137,30 +139,33 @@ func nativeRolesTrace(t *testing.T) []journeys.Event {
 			"status": "done", "summary": "Committed the greeting.", "commit": nativeTraceCommit,
 		}),
 	}
-	verifier := func(attempt, step string) nativeRoleTurn {
-		return nativeRoleTurn{
-			Attempt: attempt,
-			Caller:  step,
-			Harness: "codex",
-			Model:   "gpt-fixture-verifier",
-			Startup: legacyStartup{Sandbox: "read-only", Approval: "never", MCP: true},
-			Policy: peer.Policy{
-				Schema:    nativeTraceSchema(t, policyVerifierSchema),
-				Sandbox:   "readOnly",
-				Approval:  "never",
-				MCP:       orrery,
-				ShellTool: true,
+	verifier := nativeRoleTurn{
+		Attempt: "process-22",
+		Caller:  nativeTraceVerifyStep,
+		Harness: "codex",
+		Model:   "gpt-fixture-verifier",
+		Startup: legacyStartup{Sandbox: "read-only", Approval: "never", MCP: true},
+		Policy: peer.Policy{
+			Schema:    nativeTraceSchema(t, nativeTraceReviewSchema),
+			Sandbox:   "readOnly",
+			Approval:  "never",
+			MCP:       orrery,
+			ShellTool: true,
+		},
+		Before: nativeTree{Head: nativeTraceCommit},
+		After:  nativeTree{Head: nativeTraceCommit},
+		Commands: []legacyCommand{
+			{Argv: []string{"/bin/orrery", "tool", "proof_get"}},
+			{Argv: []string{"git", "diff", "--name-only", "--no-renames", nativeTraceBase, nativeTraceCommit, "--"}},
+			{Argv: []string{"git", "show", nativeTraceCommit + ":" + workflow.GreetingFile}, Output: workflow.Fixed},
+		},
+		Return: routeJSON(t, ordinaryReturn{
+			Status: "done", Reason: "Both release claims hold.", Challenges: ordinaryTestChallenges(false),
+			Claims: []ordinaryRuling{
+				{Index: 1, Action: "SUCCEEDED", Execution: "SUCCEEDED", Assertion: "SUCCEEDED"},
+				{Index: 2, Action: "SUCCEEDED", Execution: "SUCCEEDED", Assertion: "SUCCEEDED"},
 			},
-			Before: nativeTree{Head: nativeTraceCommit},
-			After:  nativeTree{Head: nativeTraceCommit},
-			Commands: []legacyCommand{{
-				Argv: []string{"git", "show", nativeTraceCommit + ":" + workflow.GreetingFile}, Output: workflow.Fixed,
-			}},
-			Return: routeJSON(t, map[string]any{
-				"status": "done", "reason": "TestGreeting passes at the commit.", "uncertainties": []string{},
-				"execution": "SUCCEEDED",
-			}),
-		}
+		}),
 	}
 	events := []journeys.Event{
 		{Source: "observer", Kind: journeys.Protocol, Name: nativeRolesResolvedEvent, Phase: "end",
@@ -168,7 +173,7 @@ func nativeRolesTrace(t *testing.T) []journeys.Event {
 		{Source: "director", Kind: journeys.Tool, Name: nativeRolesTaskEvent, Phase: "end", Data: routeJSON(t, task)},
 	}
 	for _, x := range []nativeRoleTurn{
-		writer, verifier("process-22", nativeTraceVerifyStep), verifier("process-23", nativeTraceVerifyNext),
+		writer, verifier,
 	} {
 		events = append(events, journeys.Event{
 			Source: "peer", Kind: journeys.Protocol, Name: nativeRolesTurnEvent, Phase: "end", Attempt: x.Attempt,
@@ -186,7 +191,6 @@ func nativeRolesTrace(t *testing.T) []journeys.Event {
 			Data: routeJSON(t, []nativeStep{
 				{ID: nativeTraceWriterStep, Agent: workflow.Writer},
 				{ID: nativeTraceVerifyStep, Agent: "verifier", ReadOnly: true},
-				{ID: nativeTraceVerifyNext, Agent: "verifier", ReadOnly: true},
 			})},
 	)
 }
@@ -205,7 +209,6 @@ func TestNativeRolesVerdictAcceptsTheRoutedParticipants(t *testing.T) {
 func TestNativeRolesVerdictRejectsDepartures(t *testing.T) {
 	t.Parallel()
 	writerTurn := func(f func(*nativeRoleTurn)) routeEdit { return nativeTurnOf(nativeTraceWriterStep, f) }
-	// Only the first verifier departs, so every check must hold for every verifier turn.
 	verifierTurn := func(f func(*nativeRoleTurn)) routeEdit { return nativeTurnOf(nativeTraceVerifyStep, f) }
 	role := func(name string, f func(*nativeRole)) routeEdit {
 		return editEvents(nativeRolesResolvedEvent, func(r *nativeResolution) {
@@ -240,7 +243,10 @@ func TestNativeRolesVerdictRejectsDepartures(t *testing.T) {
 		{"writer schema missing", "native-schema", writerTurn(func(x *nativeRoleTurn) { x.Policy.Schema = nil })},
 		{"verifier schema missing", "native-schema", verifierTurn(func(x *nativeRoleTurn) { x.Policy.Schema = nil })},
 		{"non-strict writer", "native-schema", writerTurn(func(x *nativeRoleTurn) { x.Policy.Schema = policyUpkeep(t, build.ImplementerSchema) })},
-		{"non-strict verifier", "native-schema", verifierTurn(func(x *nativeRoleTurn) { x.Policy.Schema = json.RawMessage(policyVerifierSchema) })},
+		{"non-strict verifier", "native-schema", verifierTurn(func(x *nativeRoleTurn) { x.Policy.Schema = json.RawMessage(nativeTraceReviewSchema) })},
+		{"stage verdict schema", "native-schema", verifierTurn(func(x *nativeRoleTurn) { x.Policy.Schema = nativeTraceSchema(t, policyVerifierSchema) })},
+		{"no proof read", "native-reads", verifierTurn(func(x *nativeRoleTurn) { x.Commands = x.Commands[1:] })},
+		{"no diff read", "native-reads", verifierTurn(func(x *nativeRoleTurn) { x.Commands = x.Commands[:1] })},
 		{"verifier did no work", "native-reads", verifierTurn(func(x *nativeRoleTurn) { x.Commands = nil })},
 		{"verifier wrote", "native-reads", verifierTurn(func(x *nativeRoleTurn) { x.Commands[0].Argv = []string{"git", "commit"} })},
 		{"verifier read failed", "native-reads", verifierTurn(func(x *nativeRoleTurn) { x.Commands[0].Failed = true })},
@@ -282,8 +288,10 @@ func TestNativeRolesVerdictRejectsDepartures(t *testing.T) {
 		{"writer step read-only", launch, step(nativeTraceWriterStep, func(s *nativeStep) { s.ReadOnly = true })},
 		{"verifier step writable", launch, step(nativeTraceVerifyStep, func(s *nativeStep) { s.ReadOnly = false })},
 		{"no writer turn", launch, nativeDropTurn(nativeTraceWriterStep)},
-		{"no verifier turn", launch, legacyChain(nativeDropTurn(nativeTraceVerifyStep),
-			nativeDropTurn(nativeTraceVerifyNext))},
+		{"no verifier turn", launch, nativeDropTurn(nativeTraceVerifyStep)},
+		{"extra verifier step", launch, editEvents(nativeRolesStepsEvent, func(steps *[]nativeStep) {
+			*steps = append(*steps, nativeStep{ID: "unexpected", Agent: "verifier", ReadOnly: true})
+		})},
 		{"writer relaunched", launch, nativeRelaunch(nativeTraceWriterStep)},
 		{"steps unread", launch, dropEvents(nativeRolesStepsEvent)},
 		// The launch argv carries each role's sandbox and hooks.
@@ -349,6 +357,7 @@ func TestNativeRolesVerdictRejectsDepartures(t *testing.T) {
 		{"writer blocked", returned, writerTurn(ret(
 			`{"status":"blocked","summary":"Stuck.","commit":"` + nativeTraceCommit + `"}`))},
 		{"writer named no commit", returned, writerTurn(ret(`{"status":"done","summary":"Committed."}`))},
+		{"single stage return", returned, verifierTurn(ret(`{"status":"done","reason":"One test passed.","execution":"SUCCEEDED"}`))},
 		{"verifier without status", returned, verifierTurn(ret(`{"reason":"TestGreeting passes."}`))},
 		{"verifier malformed", returned, verifierTurn(ret(`"done"`))},
 	} {
