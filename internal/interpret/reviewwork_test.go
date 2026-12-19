@@ -286,13 +286,14 @@ func TestReviewStartStartsReviewerAndVerifierUnits(t *testing.T) {
 func TestReviewStartGivesGateOutputReviewersTheDoneGateChecksAtTheFrozenRevision(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openRunStore(t)
+	s, path := openNodeStore(t)
 	if err := s.CreateEpic(ctx, store.ChangeRow{
 		ID: runEpic, Repository: runRepo, Base: runBase, Title: "Run the workflow", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), DoneGates: []string{"check"},
 	}); err != nil {
 		t.Fatalf("CreateEpic: %v", err)
 	}
+	execStoreFile(t, path, "UPDATE epics SET stored_base = $1 WHERE id = $2", reviewWorkFrozen, runEpic)
 	integrate := reviewWorkStartRun(t, s, "integrate")
 	if err := s.PrepareNode(ctx, runEpic, integrate.Path, integrate.Attempt, reviewWorkFrozen, ""); err != nil {
 		t.Fatalf("PrepareNode: %v", err)
@@ -312,13 +313,25 @@ func TestReviewStartGivesGateOutputReviewersTheDoneGateChecksAtTheFrozenRevision
 	} {
 		id := workID(t, s, integrate.Path, ran.part)
 		if err := s.AddNodeCheck(ctx, store.NodeCheck{
-			ID: id, Epic: runEpic, Path: integrate.Path, Revision: ran.revision, Argv: []string{"just", "check"},
+			ID: id, Epic: runEpic, Path: integrate.Path, Revision: ran.revision, Gate: "check", Argv: []string{"just", "check"},
 		}, runClock()); err != nil {
 			t.Fatalf("AddNodeCheck %s: %v", ran.part, err)
 		}
 		if err := s.EndNodeCheck(ctx, id, ran.end, runClock()); err != nil {
 			t.Fatalf("EndNodeCheck %s: %v", ran.part, err)
 		}
+	}
+	triage := store.GateTriage{Check: workID(t, s, integrate.Path, "done 1"), Path: integrate.Path,
+		Step: "triage", Verdict: kinds.TriageEnvironment, Evidence: "test-budget: environment"}
+	if err := s.RecordGateTriage(ctx, runEpic, triage, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	const selection = `{"verification":{"step":"planner","turn":1,"gates":[{"gate":"check","run":true,"reason":"budget"}]}}`
+	if err := s.RecordNodeResult(ctx, runEpic, integrate.Path, integrate.Attempt, selection); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EndNodes(ctx, runEpic, []store.NodeEnd{{Path: integrate.Path, Outcome: "passed"}}, runClock()); err != nil {
+		t.Fatal(err)
 	}
 	run := reviewWorkFrozenRun(t, s)
 	fake := &reviewWorkReviewers{}
