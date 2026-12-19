@@ -129,7 +129,10 @@ nodes:
 	}
 	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		Workflow: store.EpicWorkflow{
-			Name: pinned.Name, Text: pinned.Text, SHA256: pinned.SHA256, Nodes: routingNodeRows(pinned.Workflow.Nodes, ""),
+			Name:   pinned.Name,
+			Text:   pinned.Text,
+			SHA256: pinned.SHA256,
+			Nodes:  routingNodeRows(pinned.Workflow.Nodes, ""),
 		},
 		ID:          id,
 		Repository:  repo,
