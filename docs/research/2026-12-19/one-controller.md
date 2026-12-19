@@ -18,3 +18,16 @@ Elapsed times include setup and teardown under concurrent load. Prompt bytes are
 Orrery's own policy has 69 obligations across 16 bindings, including task assessment. [The admission test](../../../internal/enginehost/delivery_project_test.go) reads both project declarations. The greeting numbers apply to its smaller policy. Neither this comparison nor deployment submits a live Change.
 
 The Director made one extra read compared with the earlier run at `023e17128`. It checked that all three physical captures had separate broker grants. The unmodified target used one checkout, three direct test invocations and one package gate. The four recipe runs covered the accepted claim and the named test at release, then the same obligations against the combined delivered result. The 20 discoveries include repeated inventory and authority reads. They remain visible in the budget.
+
+## Default reviewer roster
+
+At `e6223196a`, `scripts/test-journeys all` passed 37 scenarios with 474 checks and eight isolation controls in 119.62 seconds. Two variants in the same run show the cost of the reviewer selection.
+
+| Greeting | Starts | Prompts | Input bytes | Package gates | Discoveries | Proof runs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Comparison | 4 | 5 | 72,121 | 1 | 20 | 4 |
+| Default roster | 9 | 10 | 103,431 | 2 | 20 | 4 |
+
+The five extra starts cover floor, conformance, integration, security and release review. The independent verifier also reads their findings. The default roster exercised both the task gate and the Done gate. Each had a separate resource grant. The test exposed a mismatch between the worktree and project identifiers used to record those grants. Both records now use the project, and execution stays in the worktree.
+
+A preceding combined run reached session closure on the interrupted proof case and failed before reporting verification of the published checkout. Its focused rerun and the full run above both passed. The earlier trace did not isolate the failed read. Retain this case in concurrent testing.
