@@ -40,7 +40,7 @@ The live [isolation control](../internal/journeys/suite/lifecycle_test.go) must 
 
 ## Read the work counts
 
-**Phase 3A.** On Vermissian the greeting at `89c569e7c` used 60 model starts, 70 prompts and 579,455 input bytes. The verifier still made all 30 judgments, with no generic completion judge after them. The four gatherers supplied their own purposes. The [readiness record](plans/readiness.md#first-measurements) gives the paired comparison and its limitations.
+**First 3A and 3B changes.** On Vermissian the greeting at `89c569e7c` used 60 model starts, 70 prompts and 579,455 input bytes. The verifier still made all 30 judgments, with no generic completion judge after them. The four gatherers supplied their own purposes. At `aeb61ba89` the same greeting also avoided rediscovering the recipe on each of 11 local observations. That brings discovery calls to 81, with all 11 executions intact. The [readiness record](plans/readiness.md#first-measurements) gives the paired comparison and its limitations.
 
 **Phase 2 baseline.** On Vermissian at `2fcdfe57f`, `prove proof` ran the delivery in 25.37 seconds. The private peers received 104 prompts across 94 model process starts. These are input bytes at the protocol boundary. Provider tokenization, cache hits and billing are unknown because the peers run offline.
 
@@ -58,7 +58,7 @@ The live [isolation control](../internal/journeys/suite/lifecycle_test.go) must 
 
 In the baseline the verifier judged what the evidence established. A [step judge](../internal/enginehost/stepjudge.go) then checked whether the participant completed its assignment. The two roles received 75% of the bytes. Six Director prompts were redundant wakes for the same combined result. One accepted judgment sufficed.
 
-The 187 commands issued by scripted participants include 117 verifier calls to the Orrery CLI. Count the disposable project's script invocations separately. Its 92 discoveries inventory proof inputs, while its eleven proof executions actually test claims or named behavior. The [work counts](plans/delivery.md#first-delivery-work-counts) explain the stages. [The budget test](../internal/journeys/suite/delivery_budget_test.go) rejects missing or extra work, including an unexpected Warden start.
+The 187 baseline commands issued by scripted participants include 117 verifier calls to the Orrery CLI. Count the disposable project's script invocations separately. Its 92 discoveries inventory proof inputs, while its eleven proof executions actually test claims or named behavior. The [work counts](plans/delivery.md#first-delivery-work-counts) explain the stages. [The budget test](../internal/journeys/suite/delivery_budget_test.go) rejects missing or extra work, including an unexpected Warden start.
 
 The [fleet checks](../internal/journeys/suite/fleet_budget_test.go) count Warden processes, prompts and commands independently of successful grants. In the eight-case run at `4a1865892`, contention started two Wardens, each reading a board. A stall started one Warden that read the board and both commands. The remote-only case started two Wardens, one reading a board and one waiting. The other five cases started none. Match queue and recovery intervals to the events in each case. For example, in contention the second request waited from queue to grant. Recovery measured only the portion from the first release to that grant. Adding the intervals would count the overlap twice.
 

@@ -51,7 +51,7 @@ Count interrupted starts, reused processes, commands, actual invocations and pro
 
 On 18 December 2026 the private greeting on Vermissian failed only the stricter `delivery-work` expectation on the old behavior (`f804b4ef1` with the new budget test). At `89c569e7c` it passed all 24 checks. Run `just journeys delivery-proposal` and compare the private event reports described in [Journeys](../journeys.md). This comparison isolates typed proof completion and evidence gatherer labels.
 
-| Greeting | Before | After |
+| Greeting | Before | First 3A change |
 |---|---:|---:|
 | Model starts / prompts | 94 / 104 | 60 / 70 |
 | Input bytes | 962,255 | 579,455 |
@@ -60,6 +60,38 @@ On 18 December 2026 the private greeting on Vermissian failed only the stricter 
 | Participant commands / discoveries / proof runs | 187 / 92 / 11 | 187 / 92 / 11 |
 
 The [typed proof caller](../../internal/enginehost/proofmodel.go) retains substantive judgments and the engine persists the completion setting across restart. The [gatherer](../../internal/enginehost/evidencegatherer.go) already knows which Change it serves. It supplies the label directly. The comparison does not estimate provider costs or establish a speedup. The remaining work is above the initial targets.
+
+### Observing a proof once
+
+[Observation](../../internal/enginehost/proofphysical.go) now uses the recipe that launched the exact local attempt. A restart still resolves the recipe. Before reusing the recipe the executor checks authority, ownership, source, Warden request, placement, host and workspace. The project reporter checks host inputs. [Applicability](../../internal/enginehost/proofapplicability.go) checks the receiver's current claims before granting credit. Host drift during admission can surface as missing evidence through the reporter instead of an immediate stale result. Preserve the reason through recovery.
+
+Fable's reviews led to a stricter claim basis, tests for both review forms, an explicit Warden request comparison and reuse of the existing placement checks. Race tests covered cancellation and rejoining, replaced checkpoints, lost ownership during the wait and changed claims after success. Follow up on structured preservation claims, missing reasons caught only after return, repeated verifier starts on recovery and abandoned local attempts after a refused observation.
+
+The regression test first reported two recipe resolutions for one local launch and observation. It now sees one. The combined [greeting](../../internal/journeys/suite/delivery_budget_test.go) at `aeb61ba89` passed all 24 checks with 81 discoveries, 11 executions, one gate, one private publication and two postcondition calls. It used 60 starts, 70 prompts, 579,725 input bytes and 187 participant commands. Verifiers alone accounted for 30 starts, 325,508 bytes and 134 commands. No Warden started.
+
+The first isolated greeting took 29.01 seconds before the change and 24.61 seconds after 3A. The combined greeting took 60.20 seconds alongside other packages under the race gate. Different loads and single samples preclude a speed comparison. These offline observations say nothing about provider caching or billing.
+
+On Vermissian, `just check-changed a46c34fcb` passed at `bd074129d`. The subsequent `just check-changed bd074129d` passed at `aeb61ba89`. The latter included the three smoke Journeys. Adding `scripts/test-journeys prove repair` and `scripts/test-journeys case recovery-adoption` covered eight distinct cases and 108 passing assertions on that revision. Three packages exceeded twice their advisory CPU baselines in both gates (`cmd/orrery`, `cmd/orreryd` and `internal/journeys/project`).
+
+### Planning while measuring the base
+
+The [earlier rehearsal](../research/2026-12-17/delivery-rehearsal.md#base-cost-before-planning) overlooked a reader. The [planner](../../internal/planner/runner.go), [writer](../../internal/build/start.go) and [triage](../../internal/interpret/triage_prompt.go) read the failure ledger. [carryEnd](../../internal/interpret/runner.go) stores the node end first. A later failure ledger write can fail independently. Moving the planning dependency alone can lose the reason for a failure across a restart.
+
+Five of ten initial overlap tests failed in the separate 3C worktree (`7b038c7e0`). Keep those tests there until the behavior is implemented. Start planning during measurement, persist late failures with their source and notify a running planner when there is new information. Test interruption across that handoff. For the first increment, test waiting at the first writer that needs the result and retaining reviewer comparisons. Do not wake a planner for a clean baseline.
+
+## Proposed next experiment · Replace delivery coordination and proof storage together
+
+On 18 December the owner asked about building the intended system on a fresh branch using the existing primitives, and clarified the freedom to change storage.
+
+> We can also alter the store. Nothing is set in stone here to do the right thing!
+
+The scope permission is explicit. The following implementation and migration strategy remain a proposal.
+
+Use the measured increment as a comparison point. In a fresh worktree, build one complete path for the ordinary greeting, from agreement through combined fulfillment. Put 3A, 3B, 3D and 3E together for this path before tuning the old workflow further. Keep the actual owner interface, PostgreSQL, processes, Git, fleet admission, publication effects, independent review and recovery in the test. Delete superseded coordination in the experiment. Keep one execution path per delivery and compare branches on the same scenarios.
+
+A [settled stage](../../internal/store/postgres/baseline.sql) currently names a request, application and verdict. [Revalidation](../../internal/store/proofstages.go) looks for a decision already recorded for the recipient. That representation can change. Store an observation once with its producer, inputs, sampling conditions and artifacts. Give each claim an independently revisable decision with its evidence, authority and reasons. A single review may produce many decisions. Keep current decisions cheap to read by claim and candidate. Preserve history for explanation and recovery. Check current authority and target again at the point of action.
+
+Start with a black-box challenge where one measured result supports two claims. Withdraw one, change an input, restart between observation and judgment, and move the target. Check exactly what remains valid, what runs again and why. Count queries and rows read as unrelated history grows. Compare model starts, actual commands, prompt bytes, time and outcomes. Keep mandatory checks. Prove rollback, historical reads and safe handling of work in flight before any live migration. No production data conversion is part of this experiment.
 
 ## After readiness
 
