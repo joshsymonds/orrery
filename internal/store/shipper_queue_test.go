@@ -44,7 +44,7 @@ func TestShippingQueueReadsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := &shippingReader{DBTX: s.read}
-	q, err := shippingQueue(ctx, db, "work-3")
+	q, err := shippingQueue(ctx, db, "work-3", time.Now())
 	if err != nil || len(q) != 12 {
 		t.Fatalf("%d queued: %v", len(q), err)
 	}

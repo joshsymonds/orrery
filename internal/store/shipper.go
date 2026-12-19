@@ -68,6 +68,8 @@ type ShippingEntry struct {
 	Blocked                                                               bool
 	Steps                                                                 []EpicReleaseStep
 	Last                                                                  Shipping
+	DirectionBy                                                           string
+	DirectionAt                                                           int64
 	Direction                                                             ShippingDirection
 }
 
@@ -106,11 +108,12 @@ SELECT e.id,e.repository,e.host,e.title,e.phase,e.stored_base,e.phase_at,
  coalesce((SELECT max(seq) FROM epic_decisions WHERE epic=e.id),0),
  coalesce((SELECT evidence FROM epic_release_runs WHERE epic=e.id AND part='shipping'
  ORDER BY attempt DESC,position DESC LIMIT 1),''),
- coalesce((SELECT d.text FROM epic_decisions d WHERE d.epic=e.id AND d.client_id LIKE 'shipping:%'
- ORDER BY d.seq DESC LIMIT 1),''),
+ coalesce(direction.text,''),coalesce(direction.maker,''),coalesce(direction.maker_session,''),coalesce(direction.time,0),
  (SELECT json_agg(json_build_object('step',step,'target',target,'undo',undo,'kind',kind,
  'source',source,'params',params::json) ORDER BY position) FROM epic_release_steps WHERE epic=e.id)
 FROM epics e
+LEFT JOIN LATERAL (SELECT d.text,d.maker,d.maker_session,d.time FROM epic_decisions d
+ WHERE d.epic=e.id AND d.client_id LIKE 'shipping:%' ORDER BY d.seq DESC LIMIT 1) direction ON true
 LEFT JOIN epic_node_runs n ON n.epic=e.id AND n.kind='release' AND n.state='running'
 LEFT JOIN delivery_holds h ON h.epic=e.id
 LEFT JOIN LATERAL (SELECT contract,revision,version FROM delivery_changes
@@ -119,7 +122,7 @@ WHERE e.phase NOT IN ('released','done','closed_superseded','closed_shipped','cl
 AND EXISTS(SELECT FROM epic_release_steps WHERE epic=e.id)
 ORDER BY e.phase_at,e.id`
 
-func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX) ([]ShippingEntry, error) {
+func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX, at time.Time) ([]ShippingEntry, error) {
 	rows, err := db.QueryContext(ctx, shippingRows)
 	if err != nil {
 		return nil, fmt.Errorf("list publication queue: %w", err)
@@ -129,6 +132,7 @@ func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX) ([]ShippingEntry, erro
 	for rows.Next() {
 		var e ShippingEntry
 		var raw, instruction, steps string
+		var maker Maker
 		if err = rows.Scan(
 			&e.ID,
 			&e.Repository,
@@ -147,7 +151,7 @@ func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX) ([]ShippingEntry, erro
 			&e.Version,
 			&e.Decisions,
 			&raw,
-			&instruction,
+			&instruction, &maker.By, &maker.Session, &e.DirectionAt,
 			&steps,
 		); err != nil {
 			return nil, fmt.Errorf("scan publication queue: %w", err)
@@ -156,7 +160,8 @@ func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX) ([]ShippingEntry, erro
 			return nil, fmt.Errorf("read release steps for %s: %w", e.ID, err)
 		}
 		if instruction != "" {
-			e.Direction, err = decodeDirection(instruction, e.ID, time.Now())
+			e.DirectionBy = maker.Phrase()
+			e.Direction, err = decodeDirection(instruction, e.ID, at)
 			if err != nil {
 				return nil, err
 			}
@@ -173,8 +178,8 @@ func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX) ([]ShippingEntry, erro
 	return all, nil
 }
 
-func shippingQueue(ctx context.Context, db sqlcgen.DBTX, id string) ([]ShippingEntry, error) {
-	all, err := shippingRowsOf(ctx, db)
+func shippingQueue(ctx context.Context, db sqlcgen.DBTX, id string, at time.Time) ([]ShippingEntry, error) {
+	all, err := shippingRowsOf(ctx, db, at)
 	if err != nil {
 		return nil, err
 	}
@@ -186,11 +191,11 @@ func shippingQueue(ctx context.Context, db sqlcgen.DBTX, id string) ([]ShippingE
 	return slices.DeleteFunc(all, func(e ShippingEntry) bool { return !own.Conflicts(e) }), nil
 }
 
-func (s *Store) ShippingQueue(ctx context.Context, id string) ([]ShippingEntry, error) {
+func (s *Store) ShippingQueue(ctx context.Context, id string, at time.Time) ([]ShippingEntry, error) {
 	var queue []ShippingEntry
 	err := readEngineDBTx(ctx, s.read, func(db sqlcgen.DBTX) error {
 		var err error
-		queue, err = shippingQueue(ctx, db, id)
+		queue, err = shippingQueue(ctx, db, id, at)
 		return err
 	})
 	return queue, err
@@ -209,7 +214,7 @@ func ShippingInput(queue []ShippingEntry) string {
 
 func (s *Store) DecideShipping(ctx context.Context, id string, seen []ShippingEntry, d Shipping, at time.Time) error {
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
-		queue, err := shippingQueue(ctx, db, id)
+		queue, err := shippingQueue(ctx, db, id, at)
 		if err != nil {
 			return err
 		}

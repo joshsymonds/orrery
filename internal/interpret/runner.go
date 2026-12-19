@@ -80,10 +80,10 @@ type Store interface {
 	CheckNodeRefs(ctx context.Context, epic, path string, attempt int64, tells []store.Tell, at time.Time) error
 	ReleasePolicy(context.Context, string) ([]byte, error)
 	ReleaseAuthority(context.Context, string, string, bool) (store.ReleaseAuthority, error)
-	PrepareShipment(context.Context, store.Shipping, map[string]string) error
+	PrepareShipment(context.Context, store.Shipping, map[string]string, time.Time) error
 	ReturnShipment(context.Context, store.Shipping, string, string, time.Time) error
 	RecordShipmentStep(context.Context, store.Shipping, store.ReleaseRun) error
-	ShippingQueue(context.Context, string) ([]store.ShippingEntry, error)
+	ShippingQueue(context.Context, string, time.Time) ([]store.ShippingEntry, error)
 	DecideShipping(context.Context, string, []store.ShippingEntry, store.Shipping, time.Time) error
 	Shipping(context.Context, string) (store.Shipping, error)
 	StartRelease(ctx context.Context, epic string, at time.Time) error

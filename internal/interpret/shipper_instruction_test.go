@@ -106,3 +106,86 @@ func TestShipperReopensWhenFirstLaunchDeniedAfterCorrection(t *testing.T) {
 		)
 	}
 }
+
+func TestShipperInstructionExpiry(t *testing.T) {
+	t.Parallel()
+	w := twoReleaseWorld(t)
+	now := runClock().UTC()
+	until := now.Add(time.Hour)
+	w.runner.now = func() time.Time { return now }
+	var delay time.Duration
+	var fire func()
+	w.runner.afterFunc = func(d time.Duration, f func()) { delay, fire = d, f }
+	if err := w.s.SetShippingInstruction(
+		t.Context(),
+		runEpic,
+		"wait for shared release",
+		until,
+		store.Maker{By: store.MakerOwner},
+		now,
+	); err != nil {
+		t.Fatal(err)
+	}
+	w.pass()
+	first := w.fakes.steps.calls[0]
+	for _, word := range []string{"wait for shared release", "owner", now.Format(time.RFC3339), until.Format(time.RFC3339)} {
+		if !strings.Contains(first.Prompt, word) {
+			t.Errorf("missing active direction or attribution %q", word)
+		}
+	}
+	w.endStep(
+		first.ID,
+		"done",
+		"done",
+		map[string]any{
+			"status":     "done",
+			"members":    []string{},
+			"reason":     "waiting",
+			"reconsider": now.Add(2 * time.Hour).Unix(),
+		},
+	)
+	w.pass()
+	if fire == nil || delay != time.Hour {
+		t.Fatalf("want expiry timer, got %s", delay)
+	}
+	// A reconstructed runner has no timers. Redriving the persisted wait must re-arm it.
+	now = now.Add(time.Minute)
+	fire = nil
+	w.runner.shippingTimers = nil
+	w.pass()
+	if fire == nil || delay != 59*time.Minute || len(w.fakes.steps.calls) != 1 {
+		t.Fatalf("failed to restore deadline %s", delay)
+	}
+	now = until
+	fire()
+	w.pass()
+	calls := w.fakes.steps.calls
+	if len(calls) != 2 || strings.Contains(calls[1].Prompt, "wait for shared release") {
+		t.Fatal("expiry did not remove guidance and wake a fresh decision")
+	}
+}
+
+func TestShipperDiscardsDecisionOnClear(t *testing.T) {
+	t.Parallel()
+	w := twoReleaseWorld(t)
+	owner := store.Maker{By: store.MakerOwner}
+	if err := w.s.SetShippingInstruction(t.Context(), runEpic, "rush", time.Time{}, owner, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	w.pass()
+	first := w.fakes.steps.calls[0]
+	if err := w.s.SetShippingInstruction(t.Context(), runEpic, "", time.Time{}, owner, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	w.endStep(
+		first.ID,
+		"done",
+		"done",
+		map[string]any{"status": "done", "members": []string{runEpic}, "reason": "rush", "reconsider": 0},
+	)
+	w.pass()
+	calls := w.fakes.steps.calls
+	if len(calls) != 2 || strings.Contains(calls[1].Prompt, "rush") || len(w.fakes.checks.calls) != 0 {
+		t.Fatal("stale judgment was used after owner clear")
+	}
+}

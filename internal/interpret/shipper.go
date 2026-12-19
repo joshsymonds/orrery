@@ -57,7 +57,14 @@ func shippingInstructions(queue []store.ShippingEntry) (string, time.Time, error
 		if d.Text == "" {
 			continue
 		}
-		fmt.Fprintf(&b, "%s: %q", entry.ID, d.Text)
+		fmt.Fprintf(
+			&b,
+			"%s, %q at %s: %q",
+			entry.ID,
+			entry.DirectionBy,
+			time.Unix(entry.DirectionAt, 0).UTC().Format(time.RFC3339),
+			d.Text,
+		)
 		if d.Until != "" {
 			at, err := time.Parse(time.RFC3339, d.Until)
 			if err != nil {
@@ -76,7 +83,7 @@ func shippingInstructions(queue []store.ShippingEntry) (string, time.Time, error
 // Only one Change hosts the decision. Ordering elects a caller, never a
 // publication order. The Shipper can choose any ready subset or wait.
 func (r *Runner) selectShipment(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) (bool, error) {
-	queue, err := r.store.ShippingQueue(ctx, epic.ID)
+	queue, err := r.store.ShippingQueue(ctx, epic.ID, at)
 	if err != nil {
 		return false, fmt.Errorf("read shipping queue: %w", err)
 	}
@@ -210,9 +217,10 @@ func (r *Runner) startShipper(
 		&b,
 		`Choose what to ship now under standing release authority. Owner (17 December 2026) “a shipper decides what gets bundled together, what's coming down the pipeline, and when/why to release?” Owner (19 December 2026) “Agreed on the Shipper design.”
 Weigh dependencies, age, urgency, risk, compatibility and cost of waiting. Inspect repository history read-only as needed. Keep mandatory checks, independent review, holds and deployment verification. Never infer running builds from queued updates. Return ready Change IDs in members, first as publisher, and the reason and timing. Only bundle identical project effects on one checkout. For a wait give no members and a future Unix reconsider time with the reason and awaited event. Arrivals or changed instructions also reopen a wait. For immediate release set reconsider to 0.
-Now %d. Target %s %s at %s. Owner instructions:
+Now %s (Unix %d). Target %s %s at %s. Shipping instructions:
 %s
 `,
+		at.UTC().Format(time.RFC3339),
 		at.Unix(),
 		d.Target,
 		d.Branch,

@@ -149,7 +149,7 @@ func (r *Runner) prepareShipment(
 		}
 		results[e.ID] = string(data)
 	}
-	if err = r.store.PrepareShipment(ctx, d, results); err != nil {
+	if err = r.store.PrepareShipment(ctx, d, results, at); err != nil {
 		return fmt.Errorf("record group candidate: %w", err)
 	}
 	return nil

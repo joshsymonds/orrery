@@ -13,7 +13,7 @@ import (
 // Every effect, including a recovered holder, needs the exclusive current
 // selection. A peer's authorization is never inferred from the publisher's.
 func (r *Runner) shippingOwners(ctx context.Context, id string) ([]store.ShippingEntry, error) {
-	queue, err := r.store.ShippingQueue(ctx, id)
+	queue, err := r.store.ShippingQueue(ctx, id, r.now())
 	if err != nil {
 		return nil, fmt.Errorf("read publication owners: %w", err)
 	}

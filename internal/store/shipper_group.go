@@ -46,14 +46,15 @@ func (e ShippingEntry) binding() string {
 	e.Decisions = 0
 	// Guidance can be withdrawn separately from checkout and agreement ownership.
 	e.Direction = ShippingDirection{}
+	e.DirectionAt, e.DirectionBy = 0, ""
 	return ShippingInput([]ShippingEntry{e})
 }
 
 // PrepareShipment commits the one actual merge to all participating nodes
 // together. A crash before commit leaves no partially prepared group.
-func (s *Store) PrepareShipment(ctx context.Context, d Shipping, results map[string]string) error {
+func (s *Store) PrepareShipment(ctx context.Context, d Shipping, results map[string]string, at time.Time) error {
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
-		queue, err := shippingQueue(ctx, db, d.Members[0])
+		queue, err := shippingQueue(ctx, db, d.Members[0], at)
 		if err != nil {
 			return err
 		}
@@ -84,7 +85,7 @@ func (s *Store) PrepareShipment(ctx context.Context, d Shipping, results map[str
 // publication is permitted before all the member preparations exist.
 func (s *Store) ReturnShipment(ctx context.Context, d Shipping, head, reason string, at time.Time) error {
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
-		queue, err := shippingQueue(ctx, db, d.Members[0])
+		queue, err := shippingQueue(ctx, db, d.Members[0], at)
 		if err != nil {
 			return err
 		}
