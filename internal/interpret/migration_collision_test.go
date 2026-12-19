@@ -74,6 +74,64 @@ func renumberChanges(key string) []map[string]any {
 	}
 }
 
+// The release reviewer must see the controller's result for the corrected commit.
+func startMigrationRelease(w *releaseWorld, base, tip string) {
+	w.t.Helper()
+	w.gates = alwaysLintGates()
+	w.reviewerList = defaultReleaseReviewer(w.t, true)
+	w.reviewerList[0].GateOutput = true
+	w.runner.reviewers = EpicReviewers{Agreement: baselineReader{body: `{"intent":"Preserve both migrations"}`}}
+	w.createEpicOn(releaseFlow, base, runEpic, store.PhaseClean, tagStep())
+	activateMerge(w, tip)
+	if log := w.pass(); log != "" {
+		w.t.Fatal(log)
+	}
+}
+
+func reviewRenumberedMigration(w *releaseWorld, tip, origin, moved string, ret map[string]any) {
+	w.t.Helper()
+	id := w.integratorID()
+	w.endStep(id, "done", "done", ret)
+	if log := w.pass(); log != "" {
+		w.t.Fatal(log)
+	}
+	flow := w.flowOf(runEpic)
+	if len(flow.Checks) != 1 || flow.Checks[0].Revision != moved || flow.Checks[0].State != store.NodeRunning ||
+		len(flow.Releases) != 0 || w.releaseStepStarted(w.reviewID()) || w.releaseStepStarted(w.stepID(1)) {
+		w.t.Fatalf("want only a pending gate on %s, got checks %+v and releases %+v", moved, flow.Checks, flow.Releases)
+	}
+	w.passMergeGate(id, moved)
+	if calls := w.fakes.checks.calls; len(calls) != 1 {
+		w.t.Fatalf("want one gate on the renumbered commit, got %+v", calls)
+	}
+	candidates := releaseRunsOf(w.flowOf(runEpic).Releases, store.ReleasePartCandidate)
+	if len(candidates) != 1 || !candidates[0].Passed || candidates[0].Start != tip ||
+		candidates[0].Head != moved || !slices.Equal(candidates[0].Commits, []string{moved}) {
+		w.t.Fatalf("candidate runs = %+v, want the renumber %s made on the tip %s", candidates, moved, tip)
+	}
+	files := nodeGit(w.t, w.repo, "ls-tree", "-r", "--name-only", moved, "db/migrations")
+	if files != strings.Join([]string{collisionBase, collisionOrigin, collisionMoved}, "\n") {
+		w.t.Fatalf("unexpected migration paths on %s: %s", moved, files)
+	}
+	for path, source := range map[string]string{
+		collisionOrigin: origin + ":" + collisionOrigin,
+		collisionMoved:  tip + ":" + collisionEpic,
+	} {
+		got := nodeGit(w.t, w.repo, "rev-parse", moved+":"+path)
+		if want := nodeGit(w.t, w.repo, "rev-parse", source); got != want {
+			w.t.Errorf("migration %s has blob %s, want %s from %s", path, got, want, source)
+		}
+	}
+	review := w.started(w.reviewID())
+	if !review.ReadOnly || review.Revision != moved || review.AgentGate == nil || review.AgentGate.Name != releaseReviewerName ||
+		!strings.Contains(review.Prompt, origin+".."+moved) ||
+		!strings.Contains(review.Prompt, "Preserve both migrations") ||
+		!strings.Contains(review.Prompt, "lint on "+moved) ||
+		w.releaseStepStarted(w.stepID(1)) {
+		w.t.Fatalf("want independent review of %s with the merge gate before publication, got %+v", moved, review)
+	}
+}
+
 // TestReleaseMigrationCollisionBriefsTheIntegrator: origin's main and the epic's tip each add a migration of version 2
 // under the directory origin's project file declares, and git merges the two with no conflict. The prepare records the
 // directory and the collision with its renumber, and the release integrator's prompt carries them under Migration
@@ -82,12 +140,11 @@ func renumberChanges(key string) []map[string]any {
 func TestReleaseMigrationCollisionBriefsTheIntegrator(t *testing.T) {
 	t.Parallel()
 	w := newReleaseWorld(t, &recordingEnding{})
-	w.createEpic(runEpic, store.PhaseClean, tagStep())
-	declareMigrations(t, w.repo)
+	base := declareMigrations(t, w.repo)
 	remote := mergeRemote(t, w.repo)
 	tip := nodeEpicBranch(t, w.repo, collisionEpic)
 	origin := mergeOriginCommit(t, remote, collisionOrigin)
-	w.pass()
+	startMigrationRelease(w, base, tip)
 
 	run := runAt(t, w.s, releaseNodePath)
 	var got collisionWire
@@ -117,16 +174,17 @@ func TestReleaseMigrationCollisionBriefsTheIntegrator(t *testing.T) {
 	moved := renumbered(t, wt)
 	ret := cleanReturn(moved)
 	ret["other_changes"] = renumberChanges("change")
+	ret["evidence"] = "Origin keeps version 2 and the new migration follows it at version 3."
 	if failures = w.checkReturn(id, ret); len(failures) != 0 {
 		t.Fatalf("return check of the renumbered merge = %q, want no failure", failures)
 	}
-	w.endStep(id, "done", "done", ret)
-	if logged := w.pass(); logged != "" {
-		t.Fatalf("pass logged: %s", logged)
+	reviewRenumberedMigration(w, tip, origin, moved, ret)
+	w.endStep(w.reviewID(), "done", "done", map[string]any{"status": "done"})
+	if log := w.pass(); log != "" {
+		t.Fatal(log)
 	}
-	candidates := releaseRunsOf(w.flowOf(runEpic).Releases, store.ReleasePartCandidate)
-	if len(candidates) != 1 || candidates[0].Head != moved || !slices.Equal(candidates[0].Commits, []string{moved}) {
-		t.Errorf("candidate runs = %+v, want the renumbered merge %s", candidates, moved)
+	if step := w.started(w.stepID(1)); step.Revision != moved {
+		t.Fatalf("release step started at %s, want reviewed commit %s", step.Revision, moved)
 	}
 }
 
@@ -135,17 +193,22 @@ func TestReleaseMigrationCollisionBriefsTheIntegrator(t *testing.T) {
 // with the tip not behind, and the collision. The release integrator starts on the tip with no merge in progress, its
 // prompt saying origin's commit is already in the tip and giving the renumber's message. A commit on the tip alone
 // that renumbers the epic's migration passes, and is recorded as the candidate; one with origin's commit as a second
-// parent is refused for its shape.
+// parent is refused for its shape. The reviewer can still stop release over a stale reference after lint passes.
 func TestReleaseMigrationCollisionInTheTipStartsTheIntegrator(t *testing.T) {
 	t.Parallel()
 	w := newReleaseWorld(t, &recordingEnding{})
-	w.createEpic(runEpic, store.PhaseClean, tagStep())
-	declareMigrations(t, w.repo)
+	base := declareMigrations(t, w.repo)
 	remote := mergeRemote(t, w.repo)
 	origin := mergeOriginCommit(t, remote, collisionOrigin)
 	nodeGit(t, w.repo, "pull", "-q", "--ff-only", "origin", "main")
-	tip := nodeEpicBranch(t, w.repo, collisionEpic)
-	w.pass()
+	nodeGit(t, w.repo, "checkout", "-q", "-b", nodeBranchName)
+	nodeWrite(t, w.repo, collisionEpic, "-- epic\n")
+	nodeWrite(t, w.repo, "db/manifest", collisionEpic+"\n")
+	nodeGit(t, w.repo, "add", collisionEpic, "db/manifest")
+	nodeGit(t, w.repo, "commit", "-q", "-m", "list the migration for deployment")
+	tip := nodeGit(t, w.repo, "rev-parse", "HEAD")
+	nodeGit(t, w.repo, "checkout", "-q", "main")
+	startMigrationRelease(w, base, tip)
 
 	run := runAt(t, w.s, releaseNodePath)
 	var got collisionWire
@@ -183,6 +246,7 @@ func TestReleaseMigrationCollisionInTheTipStartsTheIntegrator(t *testing.T) {
 	moved := nodeGit(t, wt, "rev-parse", "HEAD")
 	ret := cleanReturn(moved)
 	ret["other_changes"] = renumberChanges("change")
+	ret["evidence"] = "Origin keeps version 2 and the new migration follows it at version 3."
 	if failures := w.checkReturn(id, ret); len(failures) != 0 {
 		t.Fatalf("return check of the renumber = %q, want no failure", failures)
 	}
@@ -194,14 +258,26 @@ func TestReleaseMigrationCollisionInTheTipStartsTheIntegrator(t *testing.T) {
 	}
 	nodeGit(t, wt, "reset", "-q", "--soft", moved)
 
-	w.endStep(id, "done", "done", ret)
-	if logged := w.pass(); logged != "" {
-		t.Fatalf("pass logged: %s", logged)
+	reviewRenumberedMigration(w, tip, origin, moved, ret)
+	if got := nodeGit(t, w.repo, "show", moved+":db/manifest"); got != collisionEpic {
+		t.Fatalf("expected stale manifest entry %s, got %s", collisionEpic, got)
 	}
-	candidates := releaseRunsOf(w.flowOf(runEpic).Releases, store.ReleasePartCandidate)
-	if len(candidates) != 1 || candidates[0].Head != moved || candidates[0].Start != tip ||
-		!slices.Equal(candidates[0].Commits, []string{moved}) {
-		t.Errorf("candidate runs = %+v, want the renumber %s made on the tip %s", candidates, moved, tip)
+	const claim = "The deployment manifest still references " + collisionEpic
+	w.endStep(w.reviewID(), "gate_failed", "done", map[string]any{
+		"status":   "done",
+		"findings": []map[string]string{{"claim": claim}},
+		"results":  []map[string]string{{"result": "fails"}},
+	})
+	if log := w.pass(); log != "" {
+		t.Fatal(log)
+	}
+	flow := w.flowOf(runEpic)
+	reviews := releaseRunsOf(flow.Releases, store.ReleasePartReview)
+	if len(reviews) != 1 || reviews[0].Head != moved || reviews[0].Passed ||
+		!strings.Contains(reviews[0].Reason, claim) ||
+		flow.Epic.Phase != store.PhaseStopped ||
+		w.releaseStepStarted(w.stepID(1)) {
+		t.Fatalf("review finding must stop release of %s before step one: %+v", moved, reviews)
 	}
 }
 
@@ -210,13 +286,18 @@ func TestReleaseMigrationCollisionInTheTipStartsTheIntegrator(t *testing.T) {
 func TestReleaseTipWithoutCollisionIsTheCandidate(t *testing.T) {
 	t.Parallel()
 	w := newReleaseWorld(t, &recordingEnding{})
-	w.createEpic(runEpic, store.PhaseClean, tagStep())
-	declareMigrations(t, w.repo)
+	base := declareMigrations(t, w.repo)
 	remote := mergeRemote(t, w.repo)
 	mergeOriginCommit(t, remote, collisionOrigin)
 	nodeGit(t, w.repo, "pull", "-q", "--ff-only", "origin", "main")
 	tip := nodeEpicBranch(t, w.repo, collisionMoved)
-	w.pass()
+	w.runner.reviewers = NewEpicReviewers()
+	w.reviewerList = defaultReleaseReviewer(t, true)
+	w.createEpicOn(releaseFlow, base, runEpic, store.PhaseClean, tagStep())
+	activateMerge(w, tip)
+	if log := w.pass(); log != "" {
+		t.Fatal(log)
+	}
 
 	run := runAt(t, w.s, releaseNodePath)
 	var got collisionWire
@@ -227,6 +308,13 @@ func TestReleaseTipWithoutCollisionIsTheCandidate(t *testing.T) {
 		run.Revision != tip {
 		t.Errorf("Result = %+v with revision %q, want the tip %s as the candidate with no collision", got,
 			run.Revision, tip)
+	}
+	if len(w.integratorStarts()) != 0 || len(w.fakes.checks.calls) != 0 {
+		t.Error("collision-free tip triggered a merge or merge gate")
+	}
+	review := w.started(w.reviewID())
+	if !review.ReadOnly || review.Revision != tip || w.releaseStepStarted(w.stepID(1)) {
+		t.Fatalf("want review of the unchanged tip before release, got %+v", review)
 	}
 }
 
@@ -384,6 +472,24 @@ func TestIntegrateMigrationCollisionGoesToTheTaskIntegrator(t *testing.T) {
 		return record.Task == 1 && record.Round == 1
 	})
 	if j < 0 || flow.Rounds[j].Verdict != "merged" || flow.Rounds[j].Head != moved {
-		t.Errorf("rounds = %+v, want round 1 of task 1 merged at the renumbered %s", flow.Rounds, moved)
+		t.Fatalf("rounds = %+v, want round 1 of task 1 merged at the renumbered %s", flow.Rounds, moved)
+	}
+	if len(flow.Checks) != 1 || flow.Checks[0].Gate != integrateDoneGate || flow.Checks[0].Revision != moved ||
+		flow.Checks[0].State != store.NodeRunning || flow.Rounds[j].Outcome != "" {
+		t.Fatalf("expected a pending gate on the renumbered task before composition: %+v", flow.Checks)
+	}
+	nodeEndCheck(t, w.s, flow.Checks[0].ID, 0, "")
+	w.pass()
+	if got := w.candidate(integrateBatch); got != moved {
+		t.Fatalf("batch checks %s, want renumbered merge %s", got, moved)
+	}
+	w.endGate(integrateBatch, 0, "")
+	w.pass()
+	if tip := w.git("rev-parse", integrateBranch); tip != moved || epicOf(t, w.s).StoredBase != moved {
+		t.Fatalf("branch at %s, want branch and stored base at %s", tip, moved)
+	}
+	files := w.git("ls-tree", "-r", "--name-only", moved, "db/migrations")
+	if files != collisionBase+"\n"+collisionMoved {
+		t.Errorf("integrated migrations = %q, want base and renumbered task", files)
 	}
 }
