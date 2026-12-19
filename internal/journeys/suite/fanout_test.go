@@ -118,7 +118,7 @@ type fanoutFact struct {
 //   - fanoutResolutionCheck: one fanoutResolved by an integrator, ok, after the conflict, in its attempt and for its
 //     task, with a commit holding both dependents' sides.
 //   - fanoutCombinedCheck: one fanoutCombined from "observer", ok, after the delivery's publication event, with a
-//     commit and every one of fanoutTests passed.
+//     commit matching the one independent approval before publication and every one of fanoutTests passed.
 const (
 	fanoutPrerequisiteCheck = "fanout-prerequisite"
 	fanoutOverlapCheck      = "fanout-overlap"
@@ -334,9 +334,14 @@ func (v fanoutVerdict) combined() bool {
 	}
 	c := combined[0]
 	f, ok := v.fact(c)
-	published := slices.ContainsFunc(v.events[:c], func(e journeys.Event) bool {
-		return e.Name == "publication" && e.Source == "observer"
-	})
-	return ok && published && f.Commit != "" &&
+	publication := v.named(journeys.Proof, "publication")
+	review := v.named(journeys.Proof, ordinaryReviewEvent)
+	if len(publication) != 1 || len(review) != 1 || review[0] >= publication[0] || publication[0] >= c {
+		return false
+	}
+	published := v.events[publication[0]]
+	approved, err := approvedCandidate(v.events)
+	return ok && published.Source == "observer" && published.Outcome == "ok" && err == nil && approved == f.Commit &&
+		len(f.Passed) == len(fanoutTests()) &&
 		!slices.ContainsFunc(fanoutTests(), func(test string) bool { return !slices.Contains(f.Passed, test) })
 }
