@@ -22,6 +22,10 @@ func TestGoCounterNamesOnlyExpectedInvocations(t *testing.T) {
 	member := []string{"test", "-count=1", "-json", "-run", "^(TestGreeting)$", "."}
 	capture := []string{"test", "-count=1", "-v", "-run", "^TestGreeting$", "."}
 	gate := []string{"test", "-count=1", "./..."}
+	whole := []string{"test", "-count=1", "-json", "-exec", "./scripts/time-test", "./..."}
+	changed := []string{"test", "-count=1", "-json", "-exec", "./scripts/time-test", "."}
+	wholeEnv := []string{"ORRERY_RUN_INFO=fixture", "ORRERY_GATE_REPORT=test-artifacts/check.json"}
+	changedEnv := []string{"ORRERY_RUN_INFO=fixture", "ORRERY_GATE_REPORT=test-artifacts/check-changed.json"}
 	checkout := []string{"test", "-count=1", "-json", "."}
 	other := []string{"test", "-count=1", "-v", "-run", "^TestOther$", "."}
 	reviewed := []string{"GREETING_COMMAND_ENV=reviewed"}
@@ -37,6 +41,11 @@ func TestGoCounterNamesOnlyExpectedInvocations(t *testing.T) {
 		{"recipe claim capture", reviewed, "", capture, "recipe"},
 		{"direct capture", nil, "", capture, "direct"},
 		{"gate", nil, "", gate, "gate"},
+		{"whole report", wholeEnv, "", whole, "whole"},
+		{"affected report", changedEnv, "", changed, "changed"},
+		{"wrong report", wholeEnv, "", changed, "unknown"},
+		{"wrong fan-out", changedEnv, "", whole, "unknown"},
+		{"unadmitted", changedEnv[1:], "", changed, "unknown"},
 		{"released checkout", nil, freshCheckout, checkout, "checkout"},
 		{"not a test", reviewed, "", []string{"version"}, ""},
 

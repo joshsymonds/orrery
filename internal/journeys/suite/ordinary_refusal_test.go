@@ -16,6 +16,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys/project"
 	"github.com/joshsymonds/orrery/internal/journeys/released"
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
+	"github.com/joshsymonds/orrery/internal/kinds"
 )
 
 // Drop the executable example from the writer's commit. Every test left
@@ -54,7 +55,10 @@ note = "Run the CLI example when a Go file changes."
 			return reply, nil
 		}
 		if skip && t.role == "planner" && !d.planned.Swap(true) {
-			plan, err := planWithSkip(true)
+			plan, err := ordinaryGatePlan(
+				workflow.Gate,
+				kinds.GateChoice{Gate: "example", Run: false, Reason: "No Go files in this package will change."},
+			)
 			t.Structured = plan
 			return string(plan), err
 		}

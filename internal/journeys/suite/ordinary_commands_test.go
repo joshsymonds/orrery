@@ -52,7 +52,8 @@ const testInvocations = "/work/test-invocations"
 // Each go test records itself before exec. A kind counts only for its exact
 // argv, argument by argument, and its command environment: the reporter's
 // member run and claim capture under the project command environment, and the
-// direct capture, gate and fresh checkout without it. Any other go test is
+// direct capture, gates and fresh checkout without it. Reported gates
+// also require their corresponding report path and run-info file. Any other go test is
 // unknown. No paths, arguments or environment values leave the world.
 const countGo = `#!/usr/bin/env bash
 set -euo pipefail
@@ -81,6 +82,12 @@ if [[ ${1:-} == test ]]; then
             kind=direct
         elif is test -count=1 ./...; then
             kind=gate
+        elif [[ -n ${ORRERY_RUN_INFO-} ]]; then
+            if is test -count=1 -json -exec ./scripts/time-test ./... && [[ ${ORRERY_GATE_REPORT-} == test-artifacts/check.json ]]; then
+                kind=whole
+            elif is test -count=1 -json -exec ./scripts/time-test . && [[ ${ORRERY_GATE_REPORT-} == test-artifacts/check-changed.json ]]; then
+                kind=changed
+            fi
         elif is test -count=1 -json . && [[ $PWD == /work/home/released-*/checkout ]]; then
             kind=checkout
         fi
@@ -143,7 +150,7 @@ func collectGoTests(rec journeys.Recorder) error {
 			return readErr
 		}
 		kind := string(raw)
-		if !slices.Contains([]string{"recipe", "gate", "direct", "checkout"}, kind) {
+		if !slices.Contains([]string{"recipe", "gate", "direct", "checkout", "whole", "changed"}, kind) {
 			kind = "unknown"
 		}
 		rec.Emit(journeys.Event{Source: "go-tests", Kind: journeys.Command, Name: kind})

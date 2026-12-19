@@ -22,10 +22,10 @@ const ordinaryVerifier = "verifier"
 // that task records, selected in this same return (planner.OrdinarySchema). It runs the Done gate check and leaves
 // R1's capture and reproduction to the release's proof on the integrated candidate.
 func ordinaryPlan() ([]byte, error) {
-	return planWithSkip(false)
+	return ordinaryGatePlan(workflow.Gate)
 }
 
-func planWithSkip(skip bool) ([]byte, error) {
+func ordinaryGatePlan(taskGate string, extra ...kinds.GateChoice) ([]byte, error) {
 	raw, err := workflow.Planner()
 	if err != nil {
 		return nil, err
@@ -43,18 +43,13 @@ func planWithSkip(skip bool) ([]byte, error) {
 	}
 	task := &ret.Tasks[0]
 	task.Evidence.Judge = ordinaryVerifier
+	task.Gate = taskGate
 	if fields["tasks"], err = json.Marshal([]*planner.Task{task}); err != nil {
 		return nil, fmt.Errorf("encode the task: %w", err)
 	}
-	gates := []any{map[string]any{
-		"gate": workflow.Gate, "run": true, "reason": "The task changes Go code the check gate builds and tests.",
-	}}
-	if skip {
-		gates = append(
-			gates,
-			map[string]any{"gate": "example", "run": false, "reason": "No Go files in this package will change."},
-		)
-	}
+	gates := append([]kinds.GateChoice{{
+		Gate: workflow.Gate, Run: true, Reason: "The task changes Go code the check gate builds and tests.",
+	}}, extra...)
 	selection, err := json.Marshal(map[string]any{
 		"gates": gates,
 		"reproductions": []any{map[string]any{

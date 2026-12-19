@@ -30,7 +30,10 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		fanoutCase(),
 		countTests(proposal(), 4, 11),
 		countTests(ordinaryDelivery(), 3, 4),
-		countGoWork(ordinaryParsimony(), map[string]int{"direct": 3, "recipe": 4, "gate": 2, "checkout": 1}),
+		countGoWork(
+			ordinaryParsimony(),
+			map[string]int{"direct": 3, "recipe": 4, "whole": 2, "changed": 2, "checkout": 1},
+		),
 		ordinaryRefusal(),
 		ordinaryMove(false),
 		ordinaryMove(true),

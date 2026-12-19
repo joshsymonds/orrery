@@ -13,6 +13,9 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
+	"github.com/joshsymonds/orrery/internal/journeys/project"
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 )
 
@@ -57,6 +60,8 @@ func sendParsimony(w io.Writer) error {
 
 func ordinaryParsimony() journeys.Scenario {
 	d := ordinaryFlow()
+	d.files = project.ParsimonyFiles()
+	d.propose = director.ProposeParsimony
 	var policy parsimonyPolicy
 	var mustNot []string
 	d.configure = func() error {
@@ -75,6 +80,40 @@ func ordinaryParsimony() journeys.Scenario {
 	}
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
 		switch t.role {
+		case "planner":
+			if d.planned.Swap(true) {
+				return "", errors.New("unexpected replan")
+			}
+			plan, err := ordinaryGatePlan(
+				"check_changed",
+				kinds.GateChoice{
+					Gate:   "check_changed",
+					Run:    true,
+					Reason: "The CLI and its example change together. Check the affected package alongside the whole module.",
+				},
+			)
+			t.Structured = plan
+			return string(plan), err
+		case "implementer":
+			text, err := d.ordinaryParticipant(ctx, t)
+			if err != nil {
+				return "", err
+			}
+			var writer struct{ Commit string }
+			if json.Unmarshal(t.Structured, &writer) != nil || !findingCommitID.MatchString(writer.Commit) {
+				return "", errors.New("missing task revision")
+			}
+			t.rec.Emit(
+				journeys.Event{
+					Kind:    journeys.Proof,
+					Source:  "writer",
+					Name:    "task-commit",
+					Role:    t.role,
+					Attempt: t.Attempt,
+					Data:    []byte(writer.Commit),
+				},
+			)
+			return text, nil
 		case parsimonyRole:
 			if err := d.noPublication(ctx); err != nil {
 				return "", err
@@ -92,11 +131,19 @@ func ordinaryParsimony() journeys.Scenario {
 		}
 		return d.ordinaryParticipant(ctx, t)
 	}
+	finish := d.finish
+	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
+		if err := finish(ctx, rec); err != nil {
+			return err
+		}
+		return d.rt.observeReports(ctx, rec)
+	}
 	sc := d.scenario()
 	sc.Name, sc.Smoke = parsimonyCase, false
 	sc.Required = append(
 		slices.Concat(sc.Required, gateRequired(), policyRequired()),
 		"specialist-gate-output",
+		"gate-reports",
 		"assessment-reads",
 		"owner-conversation",
 		"delivery-work",
@@ -123,6 +170,7 @@ func ordinaryParsimony() journeys.Scenario {
 		budget["start/"+parsimonyRole], budget["prompt/"+parsimonyRole], budget[parsimonyRole+"/git"] = 1, 1, 5
 		return append(slices.Concat(verify(events), ordinaryGateChecks(events), policyChecks(events)),
 			journeys.Check{Name: "specialist-gate-output", Pass: reviewed},
+			journeys.Check{Name: "gate-reports", Pass: parsimonyReports(events, *d.initial.Load())},
 			journeys.Check{Name: "owner-conversation", Pass: ordinaryConversation(events)},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
 			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, budget)})
