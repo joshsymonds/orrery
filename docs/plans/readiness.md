@@ -16,6 +16,8 @@ Establish shared expectations and interfaces first. Astra coordinates integratio
 
 ## Work order
 
+The [parallel assignments](readiness-parallel.md) record the 19 December work split, shared interfaces and integration sequence.
+
 The [replacement decision](../decisions/0010-delivery-replacement.md) updates the sequence. We began 3A, 3B and 3C together. Use `2390f451c` as the verified comparison. Now build the ordinary path across 3A, 3B, 3D and 3E together in `phase3/delivery`. Leave the initial 3C overlap experiment isolated until the replacement has a home for late failures. Build the corresponding Journey challenges alongside the changes. Keep existing Design, Contract, Plan, Change and Task identities, worktrees, fleet controls and durable recovery. Prefer improving a current interface over adding a second workflow.
 
 | Slice | What to deliver | How to challenge it |
