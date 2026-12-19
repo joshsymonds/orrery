@@ -296,3 +296,18 @@ func TestVerifyRejects(t *testing.T) {
 		})
 	}
 }
+
+func TestPublishedBeforeFulfillment(t *testing.T) {
+	t.Parallel()
+	w, commit := newWorld(t, delivered(t, nil))
+	if released.Published(t.Context(), w.home, commit) == nil {
+		t.Fatal("credited an unpublished commit")
+	}
+	w.release(t, commit)
+	if err := released.Published(t.Context(), w.home, commit); err != nil {
+		t.Error(err)
+	}
+	if released.Published(t.Context(), w.home, commit+"0") == nil {
+		t.Fatal("credited another commit")
+	}
+}

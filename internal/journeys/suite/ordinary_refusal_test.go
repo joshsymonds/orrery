@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
@@ -26,6 +27,12 @@ func ordinaryRefusal() journeys.Scenario {
 	d.files = project.OrdinaryFiles()
 	d.propose = director.ProposeOrdinary
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
+		if t.role == "director" && !strings.Contains(t.Prompt, d.prompt) {
+			if strings.Contains(t.Prompt, "verify the combined delivered result.") {
+				return "", errors.New("incomplete candidate sent for fulfillment")
+			}
+			return "The executable CLI example is missing. Publication must wait for correction.", nil
+		}
 		if t.role == "implementer" {
 			write := func(input []byte, argv ...string) ([]byte, error) {
 				if slices.Equal(argv, []string{"tee", "-a", "--", workflow.TestFile}) {
@@ -50,15 +57,18 @@ func ordinaryRefusal() journeys.Scenario {
 				return !reviewed
 			}
 			return e.Kind == journeys.Prompt &&
-				(e.Phase == "start" && reviewed || e.Phase == "end" && e.Outcome != "ok")
+				(e.Phase == "end" && reviewed && e.Role == "director" || e.Phase == "end" && e.Outcome != "ok")
 		})
-		if err != nil || !reviewed || e.Phase != "start" {
+		if err != nil || !reviewed || e.Role != "director" || e.Outcome != "ok" {
 			return errors.New("expected recovery from an independent finding")
 		}
 		r, err := owner.Read(ctx, d.rt.client, director.DesignID)
-		if err != nil || fulfilledRevision(r) != "" {
+		if err != nil || len(r.GetPlan().GetChanges()) != 1 || r.GetPlan().GetChanges()[0].GetPhase() != "stopped" ||
+			r.GetPlan().GetChanges()[0].GetReleasedRevision() != "" ||
+			fulfilledRevision(r) != "" {
 			return errors.New("missing or unexpectedly fulfilled agreement")
 		}
+
 		if err := noPublication(); err != nil {
 			return err
 		}

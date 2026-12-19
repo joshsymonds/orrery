@@ -10,6 +10,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/project"
+	"github.com/joshsymonds/orrery/internal/journeys/released"
 )
 
 // ordinaryDelivery uses the same owner request, acceptance, inspection
@@ -50,12 +51,13 @@ func ordinaryDelivery() journeys.Scenario {
 		sc.Required,
 		gateRequired(),
 		policyRequired(),
-		[]string{"ordinary-decisions", "delivery-work", "verification-work"},
+		[]string{"ordinary-decisions", "delivery-work", "verification-work", "owner-conversation"},
 	)
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(
 			slices.Concat(check(events), ordinaryGateChecks(events), policyChecks(events)),
+			journeys.Check{Name: "owner-conversation", Pass: ordinaryConversation(events)},
 			journeys.Check{Name: "ordinary-decisions", Pass: ordinaryDecisions(events)},
 			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, ordinaryBudget())},
 			journeys.Check{Name: "verification-work", Pass: ordinaryProofWork(events)},
@@ -69,6 +71,13 @@ func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, er
 		return d.direct(ctx, t)
 	}
 	if t.role == "director" && strings.Contains(t.Prompt, "verify the combined delivered result.") && !d.judged.Load() {
+		candidate, err := approvedCandidate(t.rec.Snapshot())
+		if err != nil {
+			return "", err
+		}
+		if err = released.Published(ctx, findingHome, candidate); err != nil {
+			return "", err
+		}
 		metrics, err := gateMetrics(t, d.rt.Repo, []string{gateCheckScript})
 		if err != nil {
 			return "", err
@@ -106,6 +115,9 @@ func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, er
 	if t.role == "verifier" {
 		if !ordinaryReviewPrompt(t.Prompt) {
 			return "", errors.New("unexpected separate judgment")
+		}
+		if err := noPublication(); err != nil {
+			return "", err
 		}
 		raw, err := ordinaryReview(ctx, t)
 		if err != nil {

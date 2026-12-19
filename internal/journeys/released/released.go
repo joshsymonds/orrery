@@ -43,20 +43,11 @@ func Verify(ctx context.Context, home, commit string) (Counts, error) {
 	if err != nil {
 		return Counts{}, err
 	}
-	// Git takes only the world's home and PATH, so no host configuration, identity or hook applies. go and the released
-	// program run in this process's environment, which holds the Go toolchain's caches.
-	host := &hostexec.Local{Environ: []string{
-		"PATH=" + os.Getenv("PATH"), "HOME=" + home,
-		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_TERMINAL_PROMPT=0",
-	}}
-	origin := filepath.Join(home, "origin.git")
-	for _, ref := range [][2]string{
-		{"the delivered commit", commit}, {"main", "refs/heads/main"}, {publishedBranch, "refs/heads/published"},
-	} {
-		if err = resolves(ctx, host, origin, ref[1], commit); err != nil {
-			return Counts{}, fmt.Errorf("released: origin's %s: %w", ref[0], err)
-		}
+	host, err := publishedHost(ctx, home, commit)
+	if err != nil {
+		return Counts{}, err
 	}
+	origin := filepath.Join(home, "origin.git")
 	if exerciseErr := exercise(ctx, host, home, origin, commit, namedTest); exerciseErr != nil {
 		return Counts{}, exerciseErr
 	}
@@ -275,4 +266,29 @@ func (c *Counts) publication(argv []string, reviewed bool, commit string) error 
 		c.Checked++
 	}
 	return nil
+}
+
+// Published checks both private destination refs before the Director
+// starts assessment. Verify independently exercises the checkout afterward.
+func Published(ctx context.Context, home, commit string) error {
+	_, err := publishedHost(ctx, home, commit)
+	return err
+}
+
+func publishedHost(ctx context.Context, home, commit string) (*hostexec.Local, error) {
+	// Git takes only the world's home and PATH, so no host configuration, identity or hook applies. go and the released
+	// program run in this process's environment, which holds the Go toolchain's caches.
+	host := &hostexec.Local{Environ: []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + home,
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_TERMINAL_PROMPT=0",
+	}}
+	origin := filepath.Join(home, "origin.git")
+	for _, ref := range [][2]string{
+		{"the delivered commit", commit}, {"main", "refs/heads/main"}, {publishedBranch, "refs/heads/published"},
+	} {
+		if err := resolves(ctx, host, origin, ref[1], commit); err != nil {
+			return nil, fmt.Errorf("released: origin's %s: %w", ref[0], err)
+		}
+	}
+	return host, nil
 }
