@@ -78,9 +78,14 @@ func findingCase() journeys.Scenario {
 	sc.Smoke = false
 	sc.Sad = true
 	sc.Groups = []string{"repair"}
-	sc.Required = slices.Concat(sc.Required, findingRequired())
+	sc.Required = slices.Concat(sc.Required, findingRequired(), []string{"delivery-work", "verification-work"})
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
-		return append(delivered(events), findingChecks(events)...)
+		return append(
+			slices.Concat(delivered(events), findingChecks(events)),
+			journeys.Check{Name: "delivery-work", Pass: findingWork(events)},
+			// Both task attempts and the integrated release need the package gate.
+			journeys.Check{Name: "verification-work", Pass: ordinaryProofWorkForGates(events, 3)},
+		)
 	}
 	return sc
 }
@@ -273,4 +278,24 @@ func (f *findingPlay) finish(ctx context.Context, rec journeys.Recorder) error {
 		return err
 	}
 	return f.replaced(ctx, rec)
+}
+
+// One specialist finds the defect and another checks the fix. The
+// confirming verifier reads init, the planner returns the same assignment
+// and the second writer edits only greeting.go. Release review stays fresh.
+func findingWork(events []journeys.Event) bool {
+	budget := ordinaryCommands(events)
+	budget["start/planner"]++
+	budget["prompt/planner"]++
+	budget["start/implementer"]++
+	budget["prompt/implementer"]++
+	budget["implementer/git"] += 5
+	budget["implementer/tee"]++
+	budget["start/"+findingReviewer], budget["prompt/"+findingReviewer] = 2, 2
+	budget[findingReviewer+"/git"] = 2 + 6
+	budget["ruling/finding/fails"], budget["ruling/finding/holds"] = 1, 1
+	budget["start/verifier"]++
+	budget["prompt/finding"] = 1
+	budget["finding/git"] = 1
+	return ordinaryAssessmentWork(events) && repairWork(events, budget)
 }

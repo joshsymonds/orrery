@@ -402,7 +402,7 @@ func TestJointCaseFormsTheRepairGroup(t *testing.T) {
 	}
 	delivered := newDelivery().scenario()
 	want := append(slices.Clone(delivered.Required), jointPartialCheck, jointStaleCheck, jointEarlierCheck,
-		jointCombinedCheck, "go-test-invocations")
+		jointCombinedCheck, "delivery-work", "go-test-invocations")
 	if sc.Smoke || !sc.Sad || !slices.Equal(sc.Groups, []string{"repair"}) || !slices.Equal(sc.Required, want) {
 		t.Fatalf("case = smoke %v sad %v %v %v, want sad in repair with %v",
 			sc.Smoke, sc.Sad, sc.Groups, sc.Required, want)

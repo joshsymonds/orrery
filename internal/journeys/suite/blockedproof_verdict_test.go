@@ -221,7 +221,13 @@ func TestBlockedproofCaseRunsInTheRepairAndRecoveryGroups(t *testing.T) {
 	want := slices.Concat(
 		newDelivery().scenario().Required,
 		blockedproofRequired(),
-		[]string{inspectionStaleCheck, "corrected-approval", "go-test-invocations"},
+		[]string{
+			inspectionStaleCheck,
+			"corrected-approval",
+			"delivery-work",
+			"verification-work",
+			"go-test-invocations",
+		},
 	)
 	for _, pack := range []string{"repair", "recovery"} {
 		got, err := registry.Pack([]journeys.Scenario{blockedproofCase()}, pack)
@@ -380,5 +386,23 @@ func TestBlockedproofCountsPhysicalCommands(t *testing.T) {
 		if passes() {
 			t.Errorf("%s repeated a recipe", tc.sc.Name)
 		}
+	}
+}
+
+// A second failure notice cannot stand in for news that the release resumed.
+func TestBlockedproofDirectorRejectsRepeatedNotices(t *testing.T) {
+	t.Parallel()
+	b := &blockedRun{d: newDelivery()}
+	notice := &turn{role: "director"}
+	notice.Caller = sessionID
+	for _, detail := range []string{"release proof", "release resumed at step 1,"} {
+		notice.Prompt = strings.Replace(wakeHandoff, "TestNeighbor", detail, 1)
+		if _, err := b.play(t.Context(), notice); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.play(t.Context(), notice); err == nil {
+			t.Errorf("Director accepted repeated %q", detail)
+		}
+		b.recovered.Store(true)
 	}
 }

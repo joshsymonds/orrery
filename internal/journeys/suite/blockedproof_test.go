@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/released"
 )
 
 // R9's blocked proof handed back to planning, on the delivery's own entry: the Director's proposal, the registered
@@ -94,12 +95,20 @@ func blockedproofCase() journeys.Scenario {
 	sc.Required = slices.Concat(
 		sc.Required,
 		blockedproofRequired(),
-		[]string{inspectionStaleCheck, "corrected-approval"},
+		[]string{inspectionStaleCheck, "corrected-approval", "delivery-work", "verification-work"},
 	)
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		_, err := blockedApproval(events)
-		return slices.Concat(delivered(events), blockedproofChecks(events),
-			[]journeys.Check{inspectionStaleChecked(events), {Name: "corrected-approval", Pass: err == nil}})
+		return slices.Concat(
+			delivered(events),
+			blockedproofChecks(events),
+			[]journeys.Check{
+				inspectionStaleChecked(events),
+				{Name: "corrected-approval", Pass: err == nil},
+				{Name: "delivery-work", Pass: blockedWork(events)},
+				{Name: "verification-work", Pass: blockedProofWork(events)},
+			},
+		)
 	}
 	// The original claim lacks its reference. Only its sibling runs, followed by
 	// two release measurements and two fulfillment measurements on the merge.
@@ -178,4 +187,58 @@ func blockedproofChecks(events []journeys.Event) []journeys.Check {
 		{Name: blockedHandoffCheck, Pass: handed},
 		{Name: blockedRecoveredCheck, Pass: recovered},
 	}
+}
+
+// The two recovery turns hold and then cancel a single request. Only the
+// named test has an observation on the first candidate. The merge requires
+// a new gate and a full review. Handoff and pause can share one planner turn.
+func blockedWork(events []journeys.Event) bool {
+	budget := moveCommands(events, false, 1)
+	budget["start/verifier"] += 2
+	budget["prompt/recovery"] = 2
+	budget["ruling/recovery/held"], budget["ruling/recovery/cancel"] = 1, 1
+	budget["verifier/orrery"] = 8 + 17
+	budget["prompt/director"] += 2
+	var handoff, resume string
+	for _, e := range events {
+		if e.Source != blockedSource {
+			continue
+		}
+		switch e.Name {
+		case blockedHandoff:
+			handoff = e.Attempt
+		case blockedRecovery:
+			resume = e.Attempt
+		}
+	}
+	if handoff == "" || resume == "" {
+		return false
+	}
+	budget["start/planner"]++
+	budget["prompt/planner"]++
+	if handoff != resume {
+		budget["start/planner"]++
+		budget["prompt/planner"]++
+	}
+	return ordinaryAssessmentWork(events) && repairWork(events, budget)
+}
+
+// A moving release normally discovers inputs 28 times. Reopening the
+// unavailable claim after restart adds one discovery. The unavailable
+// invocation still ran the reporter, but launched no underlying Go test.
+func blockedProofWork(events []journeys.Event) bool {
+	seen := false
+	for _, e := range events {
+		if e.Name != "publication" {
+			continue
+		}
+		var c released.Counts
+		if seen || e.Source != "observer" || e.Kind != journeys.Proof || e.Outcome != "ok" ||
+			json.Unmarshal(e.Data, &c) != nil ||
+			c != (released.Counts{Published: 1, Checked: 2, Discover: 29, Run: 6, Gates: 2}) {
+			return false
+		}
+		seen = true
+	}
+	return seen
 }
