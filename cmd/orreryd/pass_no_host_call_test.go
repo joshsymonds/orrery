@@ -604,7 +604,7 @@ func TestPassNoHostCallWired(t *testing.T) {
 		advanced := 0
 		for _, id := range rig.controllers {
 			s := rig.state(t, id)
-			if s.row.Parked != "" && passedRun(s.runs, "red") && passedRun(s.runs, "cost") {
+			if s.row.Parked != "" && passedRun(s.runs, "cost") {
 				advanced++
 			}
 		}

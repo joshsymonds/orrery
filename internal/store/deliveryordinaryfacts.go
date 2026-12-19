@@ -46,8 +46,8 @@ type OrdinaryConversation struct {
 // A Director shared by several Designs needs independent judgment about the session.
 func (s *Store) OrdinaryConversation(ctx context.Context, session string) (OrdinaryConversation, bool, error) {
 	var c OrdinaryConversation
-	// A single Design cannot stand for the full conversation when several
-	// share the Director. Let the regular metadata and closure judges decide.
+	// Only a session with one Design can use that Design's delivery facts.
+	// Plain sessions and shared Directors still need their own summaries.
 	var matches int
 	err := s.read.QueryRowContext(ctx, `SELECT id,title,contract,COUNT(*) OVER() FROM (
  SELECT g.id, g.title, COALESCE(a.contract, '') AS contract
@@ -58,7 +58,7 @@ func (s *Store) OrdinaryConversation(ctx context.Context, session string) (Ordin
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return OrdinaryConversation{}, false, fmt.Errorf("read design of session %s: %w", session, err)
 	}
-	if matches > 1 {
+	if matches != 1 {
 		return OrdinaryConversation{}, false, nil
 	}
 	if err = s.read.QueryRowContext(ctx, `SELECT COALESCE((SELECT orrery_internal.project_json(e.payload) #>> '{sender}'

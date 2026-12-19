@@ -30,7 +30,6 @@ type housekeepTitleStore struct {
 	housekeepCounts
 	idReads         atomic.Int32
 	failFirstIDRead bool
-	title           atomic.Value
 }
 
 // UntitledSessions counts a full read, then reads as the store does.
@@ -52,7 +51,6 @@ func (s *housekeepTitleStore) SetSessionTitle(ctx context.Context, id, title str
 	if s.refuses() {
 		return errHousekeepRefusal
 	}
-	s.title.Store(title)
 	return s.Store.SetSessionTitle(ctx, id, title)
 }
 
@@ -61,17 +59,7 @@ func (s *housekeepTitleStore) SetSessionTitle(ctx context.Context, id, title str
 type housekeepHeadlineStore struct {
 	*store.Store
 	housekeepCounts
-	idReads  atomic.Int32
-	headline atomic.Value
-}
-
-func (s *housekeepHeadlineStore) SetSessionHeadline(
-	ctx context.Context,
-	id, headline, summary string,
-	at time.Time,
-) error {
-	s.headline.Store(headline)
-	return s.Store.SetSessionHeadline(ctx, id, headline, summary, at)
+	idReads atomic.Int32
 }
 
 // HeadlineDueSessions counts a full read, then reads as the store does.
@@ -94,13 +82,6 @@ func applySessionEvents(t *testing.T, st *store.Store, at time.Time) {
 	if err := st.ApplyEngine(t.Context(), []store.EngineOp{
 		store.EngineAdd{ID: sessionTestID, Dir: sessionTestDir, State: "idle"},
 		store.EnginePrompt{ID: sessionTestID, Text: "Synthetic first prompt."},
-		store.EngineBlock{
-			ID:        sessionTestID,
-			Kind:      "text",
-			Role:      "assistant",
-			MessageID: "m1",
-			Text:      "Synthetic result.",
-		},
 		store.EngineTurnEnded{
 			ID: sessionTestID, Subtype: "success", TerminalReason: "completed", Result: "Synthetic result.",
 			Origin: "user",
@@ -204,8 +185,8 @@ func TestHousekeepWakeSessionHeadlinesReadNothingWithoutAWrite(t *testing.T) {
 	})
 }
 
-// TestHousekeepWakeSessionTitlesTitleTheFirstPrompt checks that an engine session whose first turn ends is
-// titled by the store's hook alone: the hook wakes the titles, which read the session by id once without a model call, and
+// TestHousekeepWakeSessionTitlesTitleTheFirstPrompt checks that an engine session whose first prompt the store stores is
+// titled by the store's hook alone: the hook wakes the titles, which read the session by id once and call Haiku once, and
 // the start pass made the only full read.
 func TestHousekeepWakeSessionTitlesTitleTheFirstPrompt(t *testing.T) {
 	t.Parallel()
@@ -225,11 +206,8 @@ func TestHousekeepWakeSessionTitlesTitleTheFirstPrompt(t *testing.T) {
 	if got := counted.idReads.Load(); got != 1 {
 		t.Fatalf("by-id reads after the store stored the first prompt = %d, want 1", got)
 	}
-	if got := haiku.calls.Load(); got != 0 {
-		t.Fatalf("Haiku calls = %d, want 0", got)
-	}
-	if got := counted.title.Load(); got != "Synthetic first prompt." {
-		t.Fatalf("stored title = %v", got)
+	if got := haiku.calls.Load(); got != 1 {
+		t.Fatalf("Haiku calls = %d, want 1", got)
 	}
 	if got := counted.fullReads.Load(); got != 1 {
 		t.Fatalf("full reads = %d, want 1: the start pass's", got)
@@ -240,8 +218,8 @@ func TestHousekeepWakeSessionTitlesTitleTheFirstPrompt(t *testing.T) {
 }
 
 // TestHousekeepWakeSessionHeadlinesHeadlineTheEndedTurn checks that an engine session whose turn the store ends is
-// headlined by the store's hook alone: the hook wakes the headlines, which read the session by id once without a model
-// call, and the start pass made the only full read. No deadline is armed, since the session is not held or inside its
+// headlined by the store's hook alone: the hook wakes the headlines, which read the session by id once and call Haiku
+// once, and the start pass made the only full read. No deadline is armed, since the session is not held or inside its
 // window.
 func TestHousekeepWakeSessionHeadlinesHeadlineTheEndedTurn(t *testing.T) {
 	t.Parallel()
@@ -266,11 +244,8 @@ func TestHousekeepWakeSessionHeadlinesHeadlineTheEndedTurn(t *testing.T) {
 	if got := counted.idReads.Load(); got != 1 {
 		t.Fatalf("by-id reads after the store ended the turn = %d, want 1", got)
 	}
-	if got := haiku.calls.Load(); got != 0 {
-		t.Fatalf("Haiku calls = %d, want 0", got)
-	}
-	if got := counted.headline.Load(); got != "Synthetic result." {
-		t.Fatalf("stored headline = %v", got)
+	if got := haiku.calls.Load(); got != 1 {
+		t.Fatalf("Haiku calls = %d, want 1", got)
 	}
 	if got := counted.fullReads.Load(); got != 1 {
 		t.Fatalf("full reads = %d, want 1: the start pass's", got)
@@ -379,8 +354,8 @@ func TestHousekeepDeadlineRefusedTitleStoredWhenRetryFires(t *testing.T) {
 	if got := counted.writes.Load(); got != 1 {
 		t.Fatalf("writes before the retry fires = %d, want 1: the kept title waits for the timer", got)
 	}
-	if got := haiku.calls.Load(); got != 0 {
-		t.Fatalf("Haiku calls before the retry fires = %d, want 0", got)
+	if got := haiku.calls.Load(); got != 1 {
+		t.Fatalf("Haiku calls before the retry fires = %d, want 1", got)
 	}
 
 	retry.fire <- time.Time{}
@@ -391,8 +366,8 @@ func TestHousekeepDeadlineRefusedTitleStoredWhenRetryFires(t *testing.T) {
 	if _, untitled, err := st.UntitledSession(t.Context(), sessionTestID); err != nil || untitled {
 		t.Fatalf("UntitledSession after the retry fires = %t, %v; want the title stored", untitled, err)
 	}
-	if got := haiku.calls.Load(); got != 0 {
-		t.Fatalf("Haiku calls after the retry fires = %d, want 0", got)
+	if got := haiku.calls.Load(); got != 1 {
+		t.Fatalf("Haiku calls after the retry fires = %d, want still 1", got)
 	}
 
 	titles.Wake(sessionTestID)
@@ -432,8 +407,8 @@ func TestHousekeepDeadlineFailedSessionReadIsReadAgainWhenRetryFires(t *testing.
 	if got := counted.idReads.Load(); got != 2 {
 		t.Fatalf("by-id reads after the retry fires = %d, want 2: the failed one and the retry's", got)
 	}
-	if got := haiku.calls.Load(); got != 0 {
-		t.Fatalf("Haiku calls after the retry fires = %d, want 0", got)
+	if got := haiku.calls.Load(); got != 1 {
+		t.Fatalf("Haiku calls after the retry fires = %d, want 1", got)
 	}
 	if _, untitled, err := st.UntitledSession(t.Context(), sessionTestID); err != nil || untitled {
 		t.Fatalf("UntitledSession after the retry fires = %t, %v; want the title stored", untitled, err)

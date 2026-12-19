@@ -11,6 +11,9 @@ func TestOrdinaryDeliverySharedDirectorNeedsIndependentClosure(t *testing.T) {
 	t.Parallel()
 	s := graphStore(t)
 	ctx := t.Context()
+	if _, ok, err := s.OrdinaryConversation(ctx, "plain"); err != nil || ok {
+		t.Fatalf("a conversation without a Design received delivery metadata: ok=%t err=%v", ok, err)
+	}
 	facts, ok, err := s.OrdinaryConversation(ctx, "writer")
 	if err != nil || !ok || facts.Design != graphDesignID {
 		t.Fatalf("single Design: %+v %t %v", facts, ok, err)

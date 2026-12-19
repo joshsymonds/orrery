@@ -87,6 +87,10 @@ func TestAfterReleaseMarkSkipsBaseRed(t *testing.T) {
 	st := epicTestStore(t)
 	client := newEpicsClient(t, startEpicServer(t, st))
 	repo := stepGitTestRepo(t)
+	// This repository explicitly requests a pre-plan baseline.
+	stepGitTestCommit(t, repo, map[string]string{
+		".orrery/workflows/epic.yaml": "name: epic\nnodes:\n  - id: red\n    kind: evidence\n    at: base\n",
+	})
 	req := fullEpicRequest(repo, epicServiceID)
 	req.Contract.Requirements[1].Item.AfterRelease = true
 	createEpicOK(t, st, client, req)
