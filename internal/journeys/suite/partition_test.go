@@ -218,7 +218,7 @@ func (d disruption) play(ctx context.Context, rt *runtime, rec journeys.Recorder
 		return err
 	}
 	// The first turn has ended before the worker goes away, so a lost holder is lost while the session is idle.
-	if err := rt.partitionSettle(ctx, partitionReplyText("1", d.worker), true); err != nil {
+	if err := rt.awaitReply(ctx, partitionSession, partitionReplyText("1", d.worker), true); err != nil {
 		return err
 	}
 	if err := awaitClosures(ctx, rec, 1); err != nil {
@@ -237,7 +237,7 @@ func (d disruption) play(ctx context.Context, rt *runtime, rec journeys.Recorder
 	}
 	// A lost holder may leave the session failed until the second prompt resumes it, so only the wanted reply and a
 	// settled state end this wait.
-	if err := rt.partitionSettle(ctx, partitionReplyText("2", d.worker), false); err != nil {
+	if err := rt.awaitReply(ctx, partitionSession, partitionReplyText("2", d.worker), false); err != nil {
 		return err
 	}
 	if err := awaitClosures(ctx, rec, 2); err != nil {
@@ -248,7 +248,7 @@ func (d disruption) play(ctx context.Context, rt *runtime, rec journeys.Recorder
 	rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: partitionState, Phase: "start"})
 	for _, e := range rec.Snapshot() {
 		if e.Name == "resume-working" {
-			if err := rt.partitionSettle(ctx, partitionResumed, false); err != nil {
+			if err := rt.awaitReply(ctx, partitionSession, partitionResumed, false); err != nil {
 				return err
 			}
 		}
@@ -358,20 +358,20 @@ func (rt *runtime) partitionSend(ctx context.Context, rec journeys.Recorder) err
 	return err
 }
 
-// partitionSettle watches the session's conversation from 0 until it holds the reply want and the session's turn has
+// awaitReply watches the session's conversation from 0 until it holds the reply want and the session's turn has
 // ended. strict fails the wait at a failed or interrupted state. Otherwise only ctx ends a wait that never settles, and
 // the error names the last state seen.
-func (rt *runtime) partitionSettle(ctx context.Context, want string, strict bool) (err error) {
+func (rt *runtime) awaitReply(ctx context.Context, id, want string, strict bool) (err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stream, err := rt.client.Sessions.WatchConversation(ctx, connect.NewRequest(
-		&v1.SessionsWatchConversationRequest{Id: partitionSession, Limit: partitionLimit}))
+		&v1.SessionsWatchConversationRequest{Id: id, Limit: partitionLimit}))
 	if err != nil {
-		return fmt.Errorf("partition: watch the session: %w", err)
+		return fmt.Errorf("watch the session: %w", err)
 	}
 	defer func() {
 		if closeErr := stream.Close(); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("partition: close the watch: %w", closeErr))
+			err = errors.Join(err, fmt.Errorf("close the watch: %w", closeErr))
 		}
 	}()
 	replied, state := false, ""
@@ -388,12 +388,12 @@ func (rt *runtime) partitionSettle(ctx context.Context, want string, strict bool
 		}
 		switch {
 		case strict && (state == "failed" || state == "interrupted"):
-			return fmt.Errorf("partition: the session is %s before %q", state, want)
+			return fmt.Errorf("the session is %s before %q", state, want)
 		case replied && state == partitionSettled:
 			return nil
 		}
 	}
-	return fmt.Errorf("partition: the watch ended in state %q before %q: %w", state, want, stream.Err())
+	return fmt.Errorf("the watch ended in state %q before %q: %w", state, want, stream.Err())
 }
 
 // partitionRead records each reply item and the session state of the first settled snapshot from a watch from 0.
