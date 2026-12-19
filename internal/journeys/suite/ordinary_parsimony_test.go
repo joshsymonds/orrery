@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
+	"testing"
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/project"
@@ -64,13 +67,13 @@ func ordinaryParsimony() journeys.Scenario {
 	d.propose = director.ProposeParsimony
 	var policy parsimonyPolicy
 	var mustNot []string
-	d.configure = func() error {
+	configure := func() error {
 		if err := json.NewDecoder(os.Stdin).Decode(&policy); err != nil {
 			return err
 		}
 		const config = ".orrery/project.toml"
 		entries, err := reviewers.ParseProject(config, []byte(policy.Declaration))
-		if err != nil || len(entries) != 1 || len(entries[0].MustNot) != 7 || policy.Prompt == "" {
+		if err != nil || len(entries) != 1 || len(entries[0].MustNot) != len(parsimonyReasons) || policy.Prompt == "" {
 			return errors.New("missing project policy")
 		}
 		mustNot = entries[0].MustNot
@@ -118,7 +121,7 @@ func ordinaryParsimony() journeys.Scenario {
 			if err := d.noPublication(ctx); err != nil {
 				return "", err
 			}
-			raw, err := t.reviewGreeting()
+			raw, err := d.reviewParsimony(t, policy, mustNot)
 			t.Structured = raw
 			return string(raw), err
 		case "verifier":
@@ -140,9 +143,17 @@ func ordinaryParsimony() journeys.Scenario {
 	}
 	sc := d.scenario()
 	sc.Name, sc.Smoke = parsimonyCase, false
+	setup := sc.Setup
+	sc.Setup = func(ctx context.Context, rec journeys.Recorder) error {
+		if err := configure(); err != nil {
+			return err
+		}
+		return setup(ctx, rec)
+	}
 	sc.Required = append(
 		slices.Concat(sc.Required, gateRequired(), policyRequired()),
 		"specialist-gate-output",
+		"specialist-decisions",
 		"gate-reports",
 		"assessment-reads",
 		"owner-conversation",
@@ -150,32 +161,92 @@ func ordinaryParsimony() journeys.Scenario {
 	)
 	verify := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
-		reviewed := slices.ContainsFunc(events, func(e journeys.Event) bool {
+		candidate, err := approvedCandidate(events)
+		var base string
+		if initial := d.initial.Load(); initial != nil {
+			base = *initial
+		}
+		reviewed := err == nil && slices.ContainsFunc(events, func(e journeys.Event) bool {
 			if e.Role != parsimonyRole || e.Kind != journeys.Prompt || e.Phase != "start" {
 				return false
 			}
 			prompt := string(e.Data)
-			for i, rule := range mustNot {
-				if !strings.Contains(prompt, fmt.Sprintf("\n%d. must not: %s\n", i+1, rule)) {
-					return false
-				}
-			}
-			return strings.Contains(prompt, "candidate run: scripts/check") &&
-				strings.Contains(
-					prompt,
-					"base run: scripts/check",
-				) && strings.Contains(prompt, "--- FAIL: TestGreeting")
+			m := findingReviewed.FindStringSubmatch(prompt)
+			return len(m) == 3 && m[1] == base && m[2] == candidate && parsimonyOutput(prompt, base, candidate)
 		})
+		decisions := deliveryDecisions(
+			events,
+			"director",
+			"planner",
+			"implementer",
+			parsimonyRole,
+			"verifier",
+			"director",
+		)
 		budget := ordinaryCommands(events)
 		budget["start/"+parsimonyRole], budget["prompt/"+parsimonyRole], budget[parsimonyRole+"/git"] = 1, 1, 5
 		return append(slices.Concat(verify(events), ordinaryGateChecks(events), policyChecks(events)),
 			journeys.Check{Name: "specialist-gate-output", Pass: reviewed},
-			journeys.Check{Name: "gate-reports", Pass: parsimonyReports(events, *d.initial.Load())},
+			journeys.Check{Name: "specialist-decisions", Pass: decisions},
+			journeys.Check{Name: "gate-reports", Pass: parsimonyReports(events, base)},
 			journeys.Check{Name: "owner-conversation", Pass: ordinaryConversation(events)},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
 			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, budget)})
 	}
 	return sc
+}
+
+// This participant only knows how to judge the one CLI edit. A new rule or a
+// different diff needs a new judgment, never a generic affirmative response.
+var parsimonyReasons = map[string]string{
+	"The change adds a test that uses a real wait or a real clock.":                       "Example calls main synchronously and reads no clock.",
+	"The change adds a test that starts its own real resource where a shared one exists.": "Example exercises main in process with Go's stdout capture.",
+	"The change adds a test in a package that unrelated changes will select.":             "Example lives beside TestGreeting in the CLI package selected by check_changed.",
+	"The change adds a redundant or tautological test.":                                   "Removing Println from main breaks Example while TestGreeting still passes.",
+	"The change adds an unjustified golden suite.":                                        "Example checks only the requested greeting line with Go's Output directive.",
+	"The change adds a test that asserts wall-clock timing.":                              "Example asserts stdout only.",
+	"The change adds a test that checks model output deterministically.":                  "main prints the Go greeting without calling a model.",
+}
+
+func (d *delivery) reviewParsimony(t *turn, policy parsimonyPolicy, rules []string) ([]byte, error) {
+	i := slices.Index(t.Args, "--agents")
+	var defs map[string]struct{ Prompt string }
+	if t.Harness != "claude" || t.Model != "sonnet" || !findingHeldTo(t, gates.VerdictSchema) ||
+		t.Policy.Agent != parsimonyRole || !slices.Equal(t.Policy.Tools, []string{"Read", "Bash", "StructuredOutput"}) ||
+		i < 0 || i+1 >= len(t.Args) || json.Unmarshal([]byte(t.Args[i+1]), &defs) != nil || defs[parsimonyRole].Prompt != policy.Prompt {
+		return nil, errors.New("missing project reviewer role")
+	}
+	base, commit, count, err := t.reviewRange()
+	if err != nil || count != len(rules) || !parsimonyOutput(t.Prompt, base, commit) {
+		return nil, errors.New("missing project gate evidence")
+	}
+	diff, err := t.run("git", "diff", "--name-only", "--no-renames", base, commit, "--")
+	if err != nil || string(diff) != "greeting.go\ngreeting_test.go\n" {
+		return nil, errors.New("unexpected CLI diff")
+	}
+	const example = "\nfunc Example() {\n\tmain()\n\t// Output: hello\n}\n"
+	for _, file := range []struct{ rev, path, want string }{
+		{base, "greeting_test.go", d.files["greeting_test.go"]},
+		{commit, "greeting_test.go", d.files["greeting_test.go"] + example},
+		{commit, "main.go", d.files["main.go"]},
+		{commit, "testdata/test-budget.json", "{}\n"},
+	} {
+		got, err := t.run("git", "show", file.rev+":"+file.path)
+		if err != nil || string(got) != file.want {
+			return nil, errors.New("unrecognized test, CLI or CPU budget")
+		}
+	}
+	results := make([]map[string]string, count)
+	for i, rule := range rules {
+		if parsimonyReasons[rule] == "" || !strings.Contains(t.Prompt, fmt.Sprintf("\n%d. must not: %s\n", i+1, rule)) {
+			return nil, errors.New("unexpected review assertion")
+		}
+		results[i] = map[string]string{"result": "holds", "evidence": parsimonyReasons[rule]}
+	}
+	return json.Marshal(map[string]any{
+		"status": "done", "findings": []any{}, "observations": []any{}, "missing_evidence": []any{},
+		"test_runner_requests": []any{}, "results": results,
+	})
 }
 
 // The release verifier's own diff review requires exactly the CLI example
@@ -195,4 +266,83 @@ func parsimonyChallenge(reviewed []ordinaryChallenge) ordinaryChallenge {
 		}
 	}
 	return ch
+}
+
+// Gate output is sent in separate stdout/stderr sections. A cost line or a
+// test result in the base cannot discharge either candidate check.
+var parsimonyCost = regexp.MustCompile(
+	`(?m)^test-budget: cost \. [0-9]+\.[0-9]+\ntest-budget: \. [0-9]+ cpu-s, no baseline$`,
+)
+
+func parsimonyOutput(prompt, base, candidate string) bool {
+	_, runs, ok := strings.Cut(prompt, "Gate output:")
+	if !ok || base == candidate {
+		return false
+	}
+	var matched []string
+	for _, part := range strings.Split(runs, "\nstderr:") {
+		label, stdout, found := strings.Cut(part, "\nstdout:\n")
+		if !found {
+			continue
+		}
+		if !parsimonyCost.MatchString(stdout) {
+			return false
+		}
+		if strings.Contains(label, "\nbase run: scripts/check") {
+			if !strings.Contains(stdout, "\ntested "+base+" ./... exit 1\n") ||
+				!strings.Contains(stdout, "--- FAIL: TestGreeting") {
+				return false
+			}
+			matched = append(matched, "base")
+			continue
+		}
+		if !strings.Contains(stdout, "--- PASS: TestGreeting") || !strings.Contains(stdout, "--- PASS: Example") {
+			return false
+		}
+		switch {
+		case strings.HasSuffix(label, "\ncandidate run: scripts/check") && strings.Contains(stdout, "\ntested "+candidate+" ./... exit 0\n"):
+			matched = append(matched, "whole")
+		case strings.HasSuffix(label, "\ncandidate run: scripts/check changed") && strings.Contains(stdout, "\ntested "+candidate+" . exit 0\n") && strings.HasPrefix(stdout, "changed from "+base+"\n"):
+			matched = append(matched, "changed")
+		default:
+			return false
+		}
+	}
+	slices.Sort(matched)
+	return slices.Equal(matched, []string{"base", "changed", "whole"})
+}
+
+func TestParsimonyRequiresBothGatesOnReviewedRevision(t *testing.T) {
+	t.Parallel()
+	base, candidate := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	const cost = "test-budget: cost . 0.001\ntest-budget: . 0 cpu-s, no baseline\n"
+	const pass = "--- PASS: TestGreeting\n--- PASS: Example\n"
+	output := strings.Join(reviewers.GateOutputSection([]reviewers.GateRun{
+		{Label: "scripts/check", Stdout: pass + "tested " + candidate + " ./... exit 0\n" + cost},
+		{
+			Label:  "scripts/check changed",
+			Stdout: "changed from " + base + "\n" + pass + "tested " + candidate + " . exit 0\n" + cost,
+		},
+	}, []reviewers.GateRun{
+		{
+			Label:  "scripts/check (plan baseline)",
+			Stdout: "--- FAIL: TestGreeting\ntested " + base + " ./... exit 1\n" + cost,
+		},
+	}), "\n")
+	if !parsimonyOutput(output, base, candidate) {
+		t.Fatal("rejected matching runs")
+	}
+	for name, from := range map[string]string{
+		"wrong base":       "tested " + base,
+		"wrong candidate":  "tested " + candidate,
+		"wrong comparison": "changed from " + base,
+		"missing example":  "--- PASS: Example",
+		"no cost":          cost,
+		"swapped scope":    " . exit 0",
+		"no changed run":   "candidate run: scripts/check changed",
+	} {
+		if parsimonyOutput(strings.Replace(output, from, "missing", 1), base, candidate) {
+			t.Errorf("accepted %s", name)
+		}
+	}
 }

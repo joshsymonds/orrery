@@ -41,7 +41,7 @@ scope=./...
 report=test-artifacts/check.json
 if [[ ${1-} == changed ]]; then
     report=test-artifacts/check-changed.json
-    base=$(git merge-base HEAD origin/main)
+    base=${ORRERY_GATE_BASE:-$(git merge-base HEAD origin/main)}
     diff=$(git diff --name-only --no-renames "$base" HEAD --)
     scope=.
     while IFS= read -r path; do
@@ -54,6 +54,7 @@ if [[ ${1-} == changed ]]; then
     echo "changed from $base"
 fi
 [[ $ORRERY_GATE_REPORT == "$report" ]]
+[[ $(cat testdata/test-budget.json) == '{}' ]]
 mkdir -p test-artifacts
 status=0
 go test -count=1 -json -exec ./scripts/time-test "$scope" | tee "$report" || status=$?

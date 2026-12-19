@@ -130,7 +130,10 @@ func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, er
 // Record the actual process identities even for interrupted starts. Each
 // handoff consumes one successful answer to the preceding request.
 func ordinaryDecisions(events []journeys.Event) bool {
-	roles := []string{"director", "planner", "implementer", "verifier", "director"}
+	return deliveryDecisions(events, "director", "planner", "implementer", "verifier", "director")
+}
+
+func deliveryDecisions(events []journeys.Event, roles ...string) bool {
 	started := map[string]string{}
 	attempts := map[string]string{}
 	var pending string
