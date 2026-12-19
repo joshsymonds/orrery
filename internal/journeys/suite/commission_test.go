@@ -101,3 +101,41 @@ func TestCommissionSameCandidateDifferentStage(t *testing.T) {
 		t.Fatal("integration proof cannot stand in for release")
 	}
 }
+
+func TestCommissionPinMustSettleBeforeRecheck(t *testing.T) {
+	t.Parallel()
+	const (
+		prefix  = "pin check rev\npin run rev\n"
+		settled = "pin settled rev\n"
+		recheck = "pin check rev\n"
+		suffix  = "controller check rev\ncontroller run rev\ncontroller check rev\nworkers check rev\nworkers run rev\nworkers check rev\n"
+	)
+	for _, middle := range []string{settled + recheck, recheck, recheck + settled, settled + settled + recheck} {
+		if deploymentOrder([]byte(prefix+middle+suffix), "rev") != (middle == settled+recheck) {
+			t.Errorf("wrong result for %q", middle)
+		}
+	}
+}
+
+func TestCommissionWriterNeedsOwnFailedCapture(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"greeting", "farewell"} {
+		overlay := "-overlay=" + name + "-overlay.json"
+		prompt := strings.Replace(briefAt(briefBase, "1", failingGreeting), "go test ", "go test "+overlay+" ", 1)
+		if name == "farewell" {
+			prompt = strings.ReplaceAll(prompt, "TestGreeting", "TestFarewell")
+		}
+		if !overlapBaseline(prompt, briefBase, name) {
+			t.Fatal("lost valid " + name + " receipt")
+		}
+		for _, bad := range []string{
+			overlay + "\n" + strings.Replace(prompt, overlay+" ", "", 1),
+			strings.Replace(prompt, "--- FAIL:", "build failed\n```\n--- FAIL:", 1),
+			strings.Replace(prompt, briefBase, briefOther, 1),
+		} {
+			if overlapBaseline(bad, briefBase, name) {
+				t.Errorf("credited wrong %s baseline: %s", name, bad)
+			}
+		}
+	}
+}

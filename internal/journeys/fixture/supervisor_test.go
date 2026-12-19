@@ -347,3 +347,45 @@ func TestRestartRequiresAStoppedProcessAndKeepsTheOthers(t *testing.T) {
 		t.Errorf("ready generations: %d", ready)
 	}
 }
+
+func TestCrashDaemonKeepsNodeThroughRestart(t *testing.T) {
+	t.Parallel()
+	rec := newRecorder()
+	sup, err := startAll(t.Context(), rec, t.TempDir(), []launch{
+		child(t, "daemon", "ready", readiness{notify: true}),
+		child(t, "node", "ready", readiness{notify: true}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &World{sup: sup}
+	defer func() {
+		if err := w.Close(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
+	node := sup.procs[1]
+	if err := w.CrashDaemon(); err != nil {
+		t.Fatal(err)
+	}
+	if w.CrashDaemon() == nil {
+		t.Fatal("crashed a missing daemon")
+	}
+	if err := w.Restart(t.Context(), "daemon"); err != nil {
+		t.Fatal(err)
+	}
+	var transitions []string
+	for _, event := range rec.Snapshot() {
+		switch {
+		case phase("daemon", "ready")(event):
+			transitions = append(transitions, "ready")
+		case phase("daemon", "exit")(event):
+			transitions = append(transitions, event.Outcome)
+		case phase("node", "exit")(event):
+			t.Fatal("node stopped during daemon restart")
+		}
+	}
+	if !slices.Contains(sup.procs, node) || !slices.Equal(transitions, []string{"ready", "killed", "ready"}) {
+		t.Fatalf("lost node or wrong daemon transitions: %v", transitions)
+	}
+}

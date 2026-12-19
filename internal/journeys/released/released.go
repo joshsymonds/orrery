@@ -200,11 +200,7 @@ func exercise(ctx context.Context, host *hostexec.Local, home, origin, commit st
 		// Keep both committed tests, including the interface-relative one.
 		const combined = "TestReleasedFarewell"
 		witness := strings.Replace(workflow.FarewellWitness, workflow.FarewellTest, combined, 1)
-		file, createErr := os.OpenFile(
-			filepath.Join(clone, "released_farewell_test.go"),
-			os.O_WRONLY|os.O_CREATE|os.O_EXCL,
-			0o600,
-		)
+		file, createErr := os.CreateTemp(clone, "released_*_test.go")
 		if createErr != nil {
 			return fmt.Errorf("released: create combined witness: %w", createErr)
 		}

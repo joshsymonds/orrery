@@ -251,10 +251,7 @@ func (d *delivery) overlapWrite(ctx context.Context, t *turn, second bool) ([]by
 		source, test, want, proof, name, peer = workflow.FarewellFile, workflow.FarewellTestFile, workflow.FarewellFixed, "farewell.witness", "farewell", "greeting"
 	}
 	base, err := fanoutGit(t, "rev-parse", "HEAD")
-	receipt := ordinaryReceipt.FindStringSubmatch(t.Prompt)
-	if err != nil || base != *d.initial.Load() || receipt == nil || receipt[2] != base || receipt[3] != "1" ||
-		!strings.Contains(t.Prompt, "-overlay="+name+"-overlay.json") ||
-		!strings.Contains(t.Prompt, "--- FAIL: Test"+strings.ToUpper(name[:1])+name[1:]+" (") {
+	if err != nil || base != *d.initial.Load() || !overlapBaseline(t.Prompt, base, name) {
 		return nil, errors.New("missing own failed witness at common base")
 	}
 	before, err := t.run("git", "show", base+":"+source)
@@ -305,6 +302,16 @@ func (d *delivery) overlapWrite(ctx context.Context, t *turn, second bool) ([]by
 	)
 }
 
+func overlapBaseline(prompt, base, name string) bool {
+	test := workflow.TestName
+	if name == "farewell" {
+		test = workflow.FarewellTest
+	}
+	capture := "Capture: /usr/bin/env go test -overlay=" + name + "-overlay.json -count=1 -v -run '^" + test + "$' ."
+	brief, err := readCaptureBrief(prompt, capture, test)
+	return err == nil && brief.base == base
+}
+
 func overlappingWriters(events []journeys.Event) bool {
 	a, b := movedHead(events, "greeting-writing"), movedHead(events, "farewell-writing")
 	if a == "" || a != b {
@@ -342,9 +349,9 @@ func (d *delivery) overlapChanges(call witness.Call, b ordinaryBrief) ([]ordinar
 	if _, err := call(nil, "git", "merge-base", "--is-ancestor", b.Origin, b.Candidate); err != nil {
 		return nil, err
 	}
-	for path, content := range map[string]string{source: want, test: d.files[proof]} {
-		got, err := call(nil, "git", "show", b.Candidate+":"+path)
-		if err != nil || string(got) != content {
+	for _, file := range []struct{ path, content string }{{source, want}, {test, d.files[proof]}} {
+		got, err := call(nil, "git", "show", b.Candidate+":"+file.path)
+		if err != nil || string(got) != file.content {
 			return nil, errors.New("unexpected implementation")
 		}
 	}

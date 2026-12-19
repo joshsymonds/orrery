@@ -12,12 +12,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"testing"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
+	"github.com/joshsymonds/orrery/internal/journeys/observe"
 	"github.com/joshsymonds/orrery/internal/journeys/project"
 	"github.com/joshsymonds/orrery/internal/journeys/witness"
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
+	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/store/pgtest"
 )
 
@@ -77,7 +80,11 @@ func queryCase() journeys.Scenario {
 		if err := setup(ctx, rec); err != nil {
 			return err
 		}
-		return historyDB(ctx)
+		path, err := store.Path(os.Getenv)
+		if err != nil {
+			return err
+		}
+		return historyDB(ctx, findingHome, path)
 	}
 	actor := sc.Actor
 	sc.Actor = func(ctx context.Context, rec journeys.Recorder) error {
@@ -109,45 +116,54 @@ func queryCase() journeys.Scenario {
 	return countTests(sc, 4)
 }
 
-// Use another database in the world's existing private cluster. Only the
-// application history is populated. No controller tables are involved.
-func historyDB(ctx context.Context) error {
-	path, err := pgtest.TemporaryContext(ctx)
-	if err != nil {
-		return err
-	}
+// Use the world's private locator only for setup. The project service
+// names a read-only login in a database with no controller schema.
+func historyDB(ctx context.Context, home, path string) error {
 	data, err := os.ReadFile(path + ".postgres")
 	if err != nil {
 		return err
 	}
-	var loc struct{ Socket, Database, Reader string }
+	var loc struct{ Socket, Database, Writer string }
 	if err := json.Unmarshal(data, &loc); err != nil {
 		return err
 	}
-	service := fmt.Sprintf("[history]\nhost=%s\ndbname=%s\nuser=%s\n", loc.Socket, loc.Database, loc.Reader)
-	if err := os.WriteFile(findingHome+"/.pg_service.conf", []byte(service), 0600); err != nil {
-		return err
+	if loc.Socket == "" || loc.Database == "" || loc.Writer == "" {
+		return errors.New("missing private database locator")
 	}
+	db, reader := "history_"+loc.Database, "reader_"+loc.Database
+	setup := exec.CommandContext(ctx, "psql", "-Xq", "-v", "ON_ERROR_STOP=1",
+		"-h", loc.Socket, "-U", loc.Writer, "-d", "postgres", "-v", "db="+db, "-v", "reader="+reader)
+	setup.Env = []string{"PATH=" + os.Getenv("PATH")}
 	// The readiness ledger challenge uses 1,024 competing identities. Give
 	// each a history of 128 revisions, with the same revision numbers and
 	// different latest values to expose accidental cross-account reads.
-	return historyCommand(ctx, `
+	setup.Stdin = strings.NewReader(`
+ CREATE ROLE :"reader" LOGIN;
+ CREATE DATABASE :"db" TEMPLATE template0;
+ REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
+ GRANT CONNECT ON DATABASE :"db" TO :"reader";
+ \connect :db
  CREATE TABLE history (account int, seq int, greeting text NOT NULL, PRIMARY KEY(account,seq));
  INSERT INTO history
  SELECT account, seq, CASE WHEN account <> 1 THEN 'other' WHEN seq=128 THEN 'hello' ELSE 'before' END
  FROM generate_series(1,1025) account CROSS JOIN generate_series(1,128) seq;
  ANALYZE history;
- `).Run()
+ GRANT SELECT ON history TO :"reader";
+ `)
+	if err := setup.Run(); err != nil {
+		return fmt.Errorf("provision application history: %w", err)
+	}
+	service := fmt.Sprintf("[history]\nhost=%s\ndbname=%s\nuser=%s\n", loc.Socket, db, reader)
+	return os.WriteFile(home+"/.pg_service.conf", []byte(service), 0600)
 }
 
 func historyCommand(ctx context.Context, sql string) *exec.Cmd {
 	return exec.CommandContext(ctx, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "service=history", "-c", sql)
 }
 
-// Keep a second client streaming the same history while the task and the
-// unrelated fleet command run. COPY backpressure avoids sleeps. Check the
-// backend still has the query active during the dispatch and drain it at
-// the end so a disconnected or failed reader cannot satisfy the challenge.
+// The representative load is 131,200 history rows. COPY backpressure holds
+// a concurrent snapshot open across the base measurement and fleet dispatch.
+// This proves session overlap, not sustained CPU or I/O contention.
 func withHistoryReaders(
 	ctx context.Context,
 	rec journeys.Recorder,
@@ -324,9 +340,9 @@ func queryChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, erro
 	if _, err := call(nil, "git", "merge-base", "--is-ancestor", b.Origin, b.Candidate); err != nil {
 		return nil, err
 	}
-	for rev, sql := range map[string]string{b.Origin: project.QueryBase, b.Candidate: project.QueryFixed} {
-		data, err := call(nil, "git", "show", rev+":latest.sql")
-		if err != nil || string(data) != sql {
+	for _, file := range []struct{ rev, sql string }{{b.Origin, project.QueryBase}, {b.Candidate, project.QueryFixed}} {
+		data, err := call(nil, "git", "show", file.rev+":latest.sql")
+		if err != nil || string(data) != file.sql {
 			return nil, errors.New("unrecognized query")
 		}
 	}
@@ -412,4 +428,51 @@ func queryOverlap(events []journeys.Event) bool {
 			"history-export/end",
 		},
 	)
+}
+
+func TestCommissionHistoryService(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("PGSERVICEFILE", home+"/.pg_service.conf")
+	path := home + "/controller"
+	pgtest.Seed(t, path)
+	if err := historyDB(t.Context(), home, path); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []struct{ sql, want string }{
+		{"SELECT count(*),count(DISTINCT account) FROM history", "131200|1025"},
+		{"SELECT rolsuper, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname=current_user", "f|f|f"},
+		{"SELECT string_agg(tablename, ',') FROM pg_tables WHERE schemaname='public'", "history"},
+		{"SELECT has_table_privilege('history','INSERT,UPDATE,DELETE,TRUNCATE')", "f"},
+		{"SELECT has_schema_privilege('public','CREATE')", "f"},
+	} {
+		out, err := historyCommand(t.Context(), check.sql).Output()
+		if err != nil || string(out) != check.want+"\n" {
+			t.Errorf("%s: got %q, %v, want %q", check.sql, out, err, check.want)
+		}
+	}
+	if err := historyCommand(t.Context(), "UPDATE history SET greeting='wrong' WHERE false").Run(); err == nil {
+		t.Error("project service can write application data")
+	}
+	// The limited role must also be able to observe its own export while
+	// the real application queries execute against the same history.
+	rec := observe.New()
+	err := withHistoryReaders(t.Context(), rec, func(ctx context.Context, _ journeys.Recorder) error {
+		for _, sample := range []struct{ query, want string }{{project.QueryBase, "before"}, {project.QueryFixed, "hello"}} {
+			out, err := historyCommand(ctx, sample.query).Output()
+			if err != nil {
+				return fmt.Errorf("history lookup: %w", err)
+			}
+			if string(out) != sample.want+"\n" {
+				return fmt.Errorf("history lookup: got %q, want %q", out, sample.want)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := rec.Snapshot()
+	if len(events) != 2 || events[0].Phase != "start" || events[1].Outcome != "ok" {
+		t.Fatalf("missing concurrent export: %v", events)
+	}
 }

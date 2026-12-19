@@ -931,6 +931,7 @@ func TestVerifyWrappedRedCapture(t *testing.T) {
 		{"malformed", "red", argv, failed, missing, missing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := greeting(t)
 			f.stdout, f.memberState = stream(t, namedTest, "fail"), tc.state
 			w := newWorld(t, f)
