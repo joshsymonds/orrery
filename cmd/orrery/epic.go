@@ -141,7 +141,7 @@ func epicCommand(
 		return epicNoArgs(ctx, table, verb, "change_follow", struct{}{}, rest, stdout)
 	case getVerb:
 		return epicGet(ctx, table, rest, stdout)
-	case "pause", "resume", "stop", "steer":
+	case "pause", "resume", "stop", "steer", "release":
 		return epicByID(ctx, table, verb, rest, stdout)
 	case "kick":
 		return epicKick(ctx, table, rest, stdout)
@@ -153,8 +153,6 @@ func epicCommand(
 		return epicRetry(ctx, table, rest, stdout)
 	case "shipping":
 		return epicShipping(ctx, table, rest, stdout)
-	case "release":
-		return epicRelease(ctx, table, rest, stdout)
 	case "close":
 		return epicClose(ctx, table, rest, stdout)
 	case "amend":
@@ -166,12 +164,12 @@ func epicCommand(
 	}
 }
 
-// epicByID implements a form of verb that takes the change's id alone, `pause ID`, `resume ID`, `stop ID` or `steer ID`:
+// epicByID implements a form of verb that takes the change's id alone, `pause ID`, `resume ID`, `stop ID`, `release ID` or `steer ID`:
 // it calls the tool change_<verb> with the id, or returns the usage error of verb when rest is not one argument.
 func epicByID(
 	ctx context.Context, table *stepmcp.Table, verb string, rest []string, stdout io.Writer,
 ) error {
-	if len(rest) != 1 {
+	if len(rest) != 1 || (verb == "release" && strings.HasPrefix(rest[0], "-")) {
 		return epicForm(verb + " ID")
 	}
 	return epicInvoke(ctx, table, "change_"+verb, epicIDArgs{ID: rest[0]}, stdout)
@@ -261,15 +259,6 @@ func epicRetry(ctx context.Context, table *stepmcp.Table, rest []string, stdout 
 	default:
 		return epicForm(epicRetryForm)
 	}
-}
-
-// epicRelease implements `release ID`. The ID alone is sent as the arguments of change_release, which resumes a stopped
-// release or releases a change that ended with gaps; a flag or a further argument is a usage error.
-func epicRelease(ctx context.Context, table *stepmcp.Table, rest []string, stdout io.Writer) error {
-	if len(rest) != 1 || strings.HasPrefix(rest[0], "-") {
-		return epicForm(epicReleaseForm)
-	}
-	return epicInvoke(ctx, table, "change_release", epicIDArgs{ID: rest[0]}, stdout)
 }
 
 // epicClose implements `close ID --as KIND [--by CHANGE]`. KIND is superseded, shipped or abandoned, and superseded needs
@@ -472,7 +461,8 @@ func epicShipping(ctx context.Context, table *stepmcp.Table, rest []string, stdo
 	if err := flags.Parse(rest[1:]); err != nil || flags.NArg() != 0 {
 		return epicFlagForm(epicShippingForm, err)
 	}
-	if (args.Clear && (args.Instruction != "" || args.Until != "")) || (!args.Clear && len(rest) > 1 && strings.TrimSpace(args.Instruction) == "") {
+	if (args.Clear && (args.Instruction != "" || args.Until != "")) ||
+		(!args.Clear && len(rest) > 1 && strings.TrimSpace(args.Instruction) == "") {
 		return epicForm(epicShippingForm)
 	}
 	return epicInvoke(ctx, table, "change_shipping", args, stdout)

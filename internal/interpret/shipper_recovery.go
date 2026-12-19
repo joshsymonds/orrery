@@ -75,3 +75,13 @@ func (r *Runner) reopenShipment(ctx context.Context, d store.Shipping, head, rea
 	r.Wake(d.Members)
 	return nil
 }
+
+// Only an unlaunched first effect can be withdrawn on an instruction
+// change. An interrupted push must first be reconciled with the target.
+func (r *Runner) reconsiderShipping(ctx context.Context, id, head string, at time.Time) error {
+	d, err := r.store.Shipping(ctx, id)
+	if err != nil {
+		return fmt.Errorf("read selection after owner instruction: %w", err)
+	}
+	return r.reopenShipment(ctx, d, head, errShippingDirection.Error(), at)
+}

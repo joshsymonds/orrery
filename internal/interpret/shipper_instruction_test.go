@@ -16,10 +16,27 @@ func TestShipperInstructionReconsidersWait(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("initial decisions %d", len(calls))
 	}
-	w.endStep(calls[0].ID, "done", "done", map[string]any{"status": "done", "members": []string{}, "reason": "await review", "reconsider": runClock().Unix() + 600})
+	w.endStep(
+		calls[0].ID,
+		"done",
+		"done",
+		map[string]any{
+			"status":     "done",
+			"members":    []string{},
+			"reason":     "await review",
+			"reconsider": runClock().Unix() + 600,
+		},
+	)
 	w.pass()
 	w.pass()
-	if err := w.s.SetShippingInstruction(t.Context(), releaseSecondEpic, "expedite", time.Time{}, store.Maker{By: store.MakerOwner}, runClock()); err != nil {
+	if err := w.s.SetShippingInstruction(
+		t.Context(),
+		releaseSecondEpic,
+		"expedite",
+		time.Time{},
+		store.Maker{By: store.MakerOwner},
+		runClock(),
+	); err != nil {
 		t.Fatal(err)
 	}
 	w.pass()
@@ -35,14 +52,57 @@ func TestShipperDoesNotReplaySupersededInstructions(t *testing.T) {
 	w := twoReleaseWorld(t)
 	for _, id := range []string{runEpic, releaseSecondEpic} {
 		for _, text := range []string{"obsolete direction", "group these"} {
-			if err := w.s.SetShippingInstruction(t.Context(), id, text, time.Time{}, store.Maker{By: store.MakerOwner}, runClock()); err != nil {
+			if err := w.s.SetShippingInstruction(
+				t.Context(),
+				id,
+				text,
+				time.Time{},
+				store.Maker{By: store.MakerOwner},
+				runClock(),
+			); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
 	w.pass()
 	calls := w.fakes.steps.calls
-	if len(calls) != 1 || strings.Contains(calls[0].Prompt, "obsolete direction") || strings.Count(calls[0].Prompt, "group these") != 2 {
+	if len(calls) != 1 || strings.Contains(calls[0].Prompt, "obsolete direction") ||
+		strings.Count(calls[0].Prompt, "group these") != 2 {
 		t.Fatal("Shipper should receive exactly one active instruction per contribution")
+	}
+}
+
+func TestShipperReopensWhenFirstLaunchDeniedAfterCorrection(t *testing.T) {
+	t.Parallel()
+	w := newKindWorld(t, nil, pushMainStep())
+	w.pass()
+	check := w.fakes.checks.calls[0]
+	if err := w.s.SetShippingInstruction(
+		t.Context(),
+		runEpic,
+		"bundle with interface",
+		time.Time{},
+		store.Maker{By: store.MakerOwner},
+		runClock(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	_, err := w.runner.releaseLaunch(t.Context(), check)
+	if err == nil {
+		t.Fatal("launched after owner correction")
+	}
+	endCheckWith(t, w.s, check.ID, store.NodeCheckEnd{NotRun: err.Error()})
+	log := w.pass()
+	w.pass()
+	calls := w.fakes.steps.calls
+	if len(calls) != 1 || !strings.Contains(calls[0].Prompt, "bundle with interface") ||
+		len(w.fakes.checks.calls) != 1 {
+		t.Fatalf(
+			"after correction: %d decisions, %d launches, phase %s %s",
+			len(calls),
+			len(w.fakes.checks.calls),
+			w.flowOf(runEpic).Epic.Phase,
+			log,
+		)
 	}
 }

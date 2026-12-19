@@ -12,8 +12,10 @@ import (
 func TestShippingEpicAuthority(t *testing.T) {
 	t.Parallel()
 	c := steerOnlyWorld(t)
-	call := func(who, text, until string, clear bool) (string, error) {
-		req := connect.NewRequest(&v1.ShippingEpicRequest{Id: epicServiceID, Instruction: text, Until: until, Clear: clear})
+	call := func(who, text, until string, clearIt bool) (string, error) {
+		req := connect.NewRequest(
+			&v1.ShippingEpicRequest{Id: epicServiceID, Instruction: text, Until: until, Clear: clearIt},
+		)
 		if who != "" {
 			maps.Copy(req.Header(), sessionHeader(who))
 		}

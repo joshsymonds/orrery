@@ -21,7 +21,7 @@ type ShippingDirection struct {
 }
 
 func shippingFinished(phase string) bool {
-	return IsClosedPhase(phase) || phase == "released" || phase == "done"
+	return IsClosedPhase(phase) || phase == phaseReleased || phase == phaseDone
 }
 
 // Read the latest decision first. Clearing or expiring a replacement must never
@@ -66,7 +66,13 @@ func (s *Store) ShippingInstruction(ctx context.Context, id string, at time.Time
 
 // SetShippingInstruction appends to the Change decision history. An empty
 // instruction clears the active direction. Never resume a paused Change here.
-func (s *Store) SetShippingInstruction(ctx context.Context, id, text string, until time.Time, maker Maker, at time.Time) error {
+func (s *Store) SetShippingInstruction(
+	ctx context.Context,
+	id, text string,
+	until time.Time,
+	maker Maker,
+	at time.Time,
+) error {
 	next := ShippingDirection{Text: strings.TrimSpace(text)}
 	if !until.IsZero() {
 		if next.Text == "" || !until.After(at) {
@@ -79,11 +85,8 @@ func (s *Store) SetShippingInstruction(ctx context.Context, id, text string, unt
 		if err != nil {
 			return err
 		}
-		if maker.By != MakerOwner && !(maker.By == MakerConversation && maker.Session != "" && maker.Session == head.Steerer) {
-			return RefusalError("only the owner or this Change's steering conversation can direct shipping")
-		}
-		if shippingFinished(head.Phase) {
-			return RefusalError("this Change has finished shipping")
+		if err = checkShippingOwner(maker, head); err != nil {
+			return err
 		}
 		current, err := activeShipping(ctx, q, id, at)
 		if err != nil || current == next {
@@ -101,7 +104,17 @@ func (s *Store) SetShippingInstruction(ctx context.Context, id, text string, unt
 		if err != nil {
 			return err
 		}
-		_, err = insertDecision(ctx, q, id, fmt.Sprintf("%s%d", shippingPrefix, seq+1), string(body), 0, maker, owed, at)
+		_, err = insertDecision(
+			ctx,
+			q,
+			id,
+			fmt.Sprintf("%s%d", shippingPrefix, seq+1),
+			string(body),
+			0,
+			maker,
+			owed,
+			at,
+		)
 		return err
 	})
 }
@@ -109,3 +122,14 @@ func (s *Store) SetShippingInstruction(ctx context.Context, id, text string, unt
 // ShippingInstruction reports whether a decision is part of a Change's
 // shipping history. Only the Shipper receives the current direction.
 func (d EpicDecision) ShippingInstruction() bool { return strings.HasPrefix(d.ID, shippingPrefix) }
+
+func checkShippingOwner(maker Maker, head sqlcgen.Epic) error {
+	if maker.By != MakerOwner &&
+		!(maker.By == MakerConversation && maker.Session != "" && maker.Session == head.Steerer) {
+		return RefusalError("only the owner or this Change's steering conversation can direct shipping")
+	}
+	if shippingFinished(head.Phase) {
+		return RefusalError("this Change has finished shipping")
+	}
+	return nil
+}

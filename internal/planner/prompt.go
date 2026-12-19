@@ -420,22 +420,7 @@ func DecisionLines(epic store.ChangeRow) []string {
 // and their firstSentence. A turn of 0 lists no turn's decisions. The section ends with how many of its lines are cut
 // and the commands that read a decision and a turn whole. An epic with no decision to list gives no lines.
 func DecisionsSummary(epic store.ChangeRow, turn int64, task string) []string {
-	choices := questionChoices(epic.Questions)
-	lines := make([]string, 0, len(epic.Decisions)+1)
-	cut := 0
-	for _, decision := range epic.Decisions {
-		if decision.ShippingInstruction() {
-			continue
-		}
-		if !wholeDecision(decision, task) {
-			short := firstSentence(decision.Text)
-			if short != decision.Text {
-				cut++
-				decision.Text = short
-			}
-		}
-		lines = append(lines, decisionLine(decision, choices[decision.Question]))
-	}
+	lines, cut := decisionLines(epic, task)
 	latest, found := latestDecidingTurn(epic.Turns, turn)
 	for _, earlier := range epic.Turns {
 		if earlier.Seq >= turn {
@@ -1317,4 +1302,24 @@ func gapKeys(turns []store.GapTurn) []string {
 		}
 	}
 	return keys
+}
+
+func decisionLines(epic store.ChangeRow, task string) ([]string, int) {
+	choices := questionChoices(epic.Questions)
+	lines := make([]string, 0, len(epic.Decisions)+1)
+	cut := 0
+	for _, decision := range epic.Decisions {
+		if decision.ShippingInstruction() {
+			continue
+		}
+		if !wholeDecision(decision, task) {
+			short := firstSentence(decision.Text)
+			if short != decision.Text {
+				cut++
+				decision.Text = short
+			}
+		}
+		lines = append(lines, decisionLine(decision, choices[decision.Question]))
+	}
+	return lines, cut
 }

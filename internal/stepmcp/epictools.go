@@ -169,10 +169,8 @@ func epicToolInputs() (epicInputs, error) {
 	if in.amend, err = argumentSchema[epicAmendArgs](nil); err != nil {
 		return epicInputs{}, err
 	}
-	if in.escalate, err = argumentSchema[epicEscalateArgs](nil); err != nil {
-		return epicInputs{}, err
-	}
-	return in, nil
+	in.escalate, err = argumentSchema[epicEscalateArgs](nil)
+	return in, err
 }
 
 // epicTools returns the epic tools, each calling epics: the record tools, then the control tools.
@@ -329,31 +327,8 @@ func epicControlTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 		},
 		epicTakeMainTool(epics, in),
 		epicUpgradeProofTool(epics, in),
-		{
-			Name:        "change_shipping",
-			Description: "Show the last Shipper decision for one Change. The owner or steering conversation can replace its instruction until cleared, superseded, expired or closed. Give until in RFC 3339. Use change_pause for a hard hold. An instruction cannot waive checks or release authority.",
-			InputSchema: in.shipping,
-			Handler: func(ctx context.Context, call Call) (ToolResult, error) {
-				var req v1.ShippingEpicRequest
-				if err := decodeProto(call.Arguments, &req); err != nil {
-					return ToolResult{}, err
-				}
-				reply, err := epics.ShippingEpic(ctx, connect.NewRequest(&req))
-				if err != nil {
-					return toolFailure(err), nil
-				}
-				return protoResult(reply.Msg)
-			},
-		},
-		{
-			Name: "change_release",
-			Description: "Release a change by id. A stopped release resumes at its first unfinished step. " +
-				"A change that ended with gaps is released on the caller's word, logged as a decision made by the caller. " +
-				"Returns a short acknowledgement, not the stored change: the change id, its phase and one line naming " +
-				"what changed. Refused unless the release is stopped or the change ended with gaps.",
-			InputSchema: in.release,
-			Handler:     epicReleaseHandler(epics),
-		},
+		epicShippingTool(epics, in),
+		epicReleaseTool(epics, in),
 		{
 			Name: "change_close",
 			Description: "Close a change by id as superseded, shipped by hand or abandoned, which ends it. kind names the " +
@@ -695,4 +670,34 @@ type epicShippingArgs struct {
 	Instruction string `json:"instruction,omitempty"`
 	Until       string `json:"until,omitempty"`
 	Clear       bool   `json:"clear,omitempty"`
+}
+
+func epicShippingTool(epics enginev1connect.EpicsClient, in epicInputs) Tool {
+	return Tool{
+		Name:        "change_shipping",
+		Description: "Show the last Shipper decision for one Change. The owner or steering conversation can replace its instruction until cleared, superseded, expired or closed. Give until in RFC 3339. Use change_pause for a hard hold. An instruction cannot waive checks or release authority.",
+		InputSchema: in.shipping,
+		Handler: func(ctx context.Context, call Call) (ToolResult, error) {
+			var req v1.ShippingEpicRequest
+			if err := decodeProto(call.Arguments, &req); err != nil {
+				return ToolResult{}, err
+			}
+			reply, err := epics.ShippingEpic(ctx, connect.NewRequest(&req))
+			if err != nil {
+				return toolFailure(err), nil
+			}
+			return protoResult(reply.Msg)
+		},
+	}
+}
+
+func epicReleaseTool(epics enginev1connect.EpicsClient, in epicInputs) Tool {
+	return Tool{Name: "change_release",
+		Description: "Release a change by id. A stopped release resumes at its first unfinished step. " +
+			"A change that ended with gaps is released on the caller's word, logged as a decision made by the caller. " +
+			"Returns a short acknowledgement, not the stored change: the change id, its phase and one line naming " +
+			"what changed. Refused unless the release is stopped or the change ended with gaps.",
+		InputSchema: in.release,
+		Handler:     epicReleaseHandler(epics),
+	}
 }

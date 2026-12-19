@@ -17,7 +17,10 @@ type shippingCommands interface {
 	SetShippingInstruction(context.Context, string, string, time.Time, store.Maker, time.Time) error
 }
 
-func (s *epicService) ShippingEpic(ctx context.Context, req *connect.Request[v1.ShippingEpicRequest]) (*connect.Response[v1.ShippingEpicResponse], error) {
+func (s *epicService) ShippingEpic(
+	ctx context.Context,
+	req *connect.Request[v1.ShippingEpicRequest],
+) (*connect.Response[v1.ShippingEpicResponse], error) {
 	commands, ok := s.epics.(shippingCommands)
 	if !ok {
 		return nil, refuseEpic(connect.CodeUnavailable, epicUnavailableMessage)
@@ -36,16 +39,9 @@ func (s *epicService) ShippingEpic(ctx context.Context, req *connect.Request[v1.
 	if maker.By != store.MakerConversation && (maker.By != store.MakerOwner || caller.Session != "") {
 		return nil, refuseEpic(connect.CodePermissionDenied, "shipping requires the owner or steering conversation")
 	}
-	text := strings.TrimSpace(req.Msg.GetInstruction())
-	if (text == "" && (req.Msg.GetInstruction() != "" || req.Msg.GetUntil() != "")) || (req.Msg.GetClear() && text != "") {
-		return nil, refuseEpic(connect.CodeInvalidArgument, "supply an instruction with optional expiry or clear it")
-	}
-	var until time.Time
-	if req.Msg.GetUntil() != "" {
-		until, err = time.Parse(time.RFC3339, req.Msg.GetUntil())
-		if err != nil || until.IsZero() {
-			return nil, refuseEpic(connect.CodeInvalidArgument, "until must be a future RFC 3339 timestamp")
-		}
+	text, until, err := shippingParameters(req.Msg)
+	if err != nil {
+		return nil, err
 	}
 	now := time.Now()
 	if text != "" || req.Msg.GetClear() {
@@ -61,9 +57,38 @@ func (s *epicService) ShippingEpic(ctx context.Context, req *connect.Request[v1.
 	if err != nil {
 		return nil, epicControlError(id, err)
 	}
-	out := &v1.ShippingEpicResponse{Id: id, Decision: d.ID, State: d.State, Target: d.Target, Members: d.Members, Reason: d.Reason, Instruction: direction.Text, Until: direction.Until}
+	out := &v1.ShippingEpicResponse{
+		Id:          id,
+		Decision:    d.ID,
+		State:       d.State,
+		Target:      d.Target,
+		Members:     d.Members,
+		Reason:      d.Reason,
+		Instruction: direction.Text,
+		Until:       direction.Until,
+	}
 	if !d.Reconsider.IsZero() {
 		out.Reconsider = d.Reconsider.UTC().Format(time.RFC3339Nano)
 	}
 	return connect.NewResponse(out), nil
+}
+
+func shippingParameters(req *v1.ShippingEpicRequest) (string, time.Time, error) {
+	text := strings.TrimSpace(req.GetInstruction())
+	if (text == "" && (req.GetInstruction() != "" || req.GetUntil() != "")) ||
+		(req.GetClear() && text != "") {
+		return "", time.Time{}, refuseEpic(
+			connect.CodeInvalidArgument,
+			"supply an instruction with optional expiry or clear it",
+		)
+	}
+	var until time.Time
+	var err error
+	if req.GetUntil() != "" {
+		until, err = time.Parse(time.RFC3339, req.GetUntil())
+		if err != nil || until.IsZero() {
+			return "", time.Time{}, refuseEpic(connect.CodeInvalidArgument, "until must be a future RFC 3339 timestamp")
+		}
+	}
+	return text, until, nil
 }

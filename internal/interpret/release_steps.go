@@ -606,6 +606,11 @@ func (r *Runner) recordKindStep(
 		return fmt.Errorf("read the check of release step %d of epic %s: %w", position, epic.ID, err)
 	}
 	reason := kindStepReason(check)
+	if position == 1 && check.NotRun != "" && check.NotRun != store.LostAtRestart {
+		if _, ownersErr := r.shippingOwners(ctx, epic.ID); errors.Is(ownersErr, errShippingDirection) {
+			return r.reconsiderShipping(ctx, epic.ID, start, at)
+		}
+	}
 	if position == 1 && reason != "" {
 		if check.NotRun == "" {
 			if handled, reconcileErr := r.reconcilePush(ctx, epic, act, at); handled || reconcileErr != nil {

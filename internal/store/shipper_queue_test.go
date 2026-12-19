@@ -33,7 +33,14 @@ func TestShippingQueueReadsOnce(t *testing.T) {
 		row := fullEpic(fmt.Sprintf("work-%d", i))
 		createEpic(t, s, row)
 	}
-	if err := s.SetShippingInstruction(ctx, "work-3", "expedite", time.Time{}, Maker{By: MakerOwner}, time.Now()); err != nil {
+	if err := s.SetShippingInstruction(
+		ctx,
+		"work-3",
+		"expedite",
+		time.Time{},
+		Maker{By: MakerOwner},
+		time.Now(),
+	); err != nil {
 		t.Fatal(err)
 	}
 	db := &shippingReader{DBTX: s.read}

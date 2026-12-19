@@ -1237,6 +1237,9 @@ func TestCallEpicToolRefusesAnUnknownName(t *testing.T) {
 	}
 }
 
-func (f *fakeEpics) ShippingEpic(_ context.Context, r *connect.Request[v1.ShippingEpicRequest]) (*connect.Response[v1.ShippingEpicResponse], error) {
+func (f *fakeEpics) ShippingEpic(
+	_ context.Context,
+	r *connect.Request[v1.ShippingEpicRequest],
+) (*connect.Response[v1.ShippingEpicResponse], error) {
 	return connect.NewResponse(&v1.ShippingEpicResponse{Id: r.Msg.GetId(), Instruction: r.Msg.GetInstruction()}), nil
 }

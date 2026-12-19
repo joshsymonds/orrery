@@ -1387,7 +1387,15 @@ func appendDecision(
 	return insertDecision(ctx, queries, epic, id, text, question, maker, recipient, at)
 }
 
-func insertDecision(ctx context.Context, queries *sqlcgen.Queries, epic, id, text string, question int64, maker Maker, recipient string, at time.Time) (EpicDecision, error) {
+func insertDecision(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	epic, id, text string,
+	question int64,
+	maker Maker,
+	recipient string,
+	at time.Time,
+) (EpicDecision, error) {
 	maxSeq, err := queries.MaxEpicDecisionSeq(ctx, epic)
 	if err != nil {
 		return EpicDecision{}, fmt.Errorf("read decision count of epic %s: %w", epic, err)

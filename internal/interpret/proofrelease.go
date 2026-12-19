@@ -153,6 +153,8 @@ func (r *Runner) releaseRefusal(
 	case errors.Is(err, proof.ErrCheckRunning):
 		// The peer recovery watch wakes this Change on settlement.
 		return nil
+	case position == 1 && errors.Is(err, errShippingDirection):
+		return r.reconsiderShipping(ctx, epic.ID, start, at)
 	case errors.Is(err, errReleaseMoved) && (position == 1 || act.Outcome == phaseDone):
 		if act.Outcome == phaseDone {
 			start = epic.StoredBase
