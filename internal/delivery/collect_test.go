@@ -22,7 +22,7 @@ func (*captureLog) ReadCapture(_ context.Context, o Observation) (string, error)
 func (l *captureLog) Read(context.Context, string, string, int64) (Assessment, error) {
 	return l.stored, nil
 }
-func (*captureLog) Start(context.Context, Claim, int64, Attempt) error {return nil}
+func (*captureLog) Start(context.Context, Claim, int64, Attempt) error { return nil }
 
 func (l *captureLog) Record(_ context.Context, obs Observation) error {
 	l.writes++
@@ -49,12 +49,19 @@ func TestCollect(t *testing.T) {
 		return result, nil
 	}
 	result.Inputs = "changed at launch"
-	if err := Collect(ctx, l, claim, Attempt{ID:result.Attempt,Producer:result.Producer}, measure); !errors.Is(err, ErrStale) || l.writes != 0 {
+	if err := Collect(
+		ctx,
+		l,
+		claim,
+		Attempt{ID: result.Attempt, Producer: result.Producer},
+		measure,
+	); !errors.Is(err, ErrStale) ||
+		l.writes != 0 {
 		t.Fatalf("input drift: %v, writes %d", err, l.writes)
 	}
 	result.Inputs = key.Inputs
 	for range 2 {
-		if err := Collect(ctx, l, claim, Attempt{ID:result.Attempt,Producer:result.Producer}, measure); err != nil {
+		if err := Collect(ctx, l, claim, Attempt{ID: result.Attempt, Producer: result.Producer}, measure); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -62,7 +69,14 @@ func TestCollect(t *testing.T) {
 		t.Fatalf("launches %d, writes %d", launches, l.writes)
 	}
 	l.stored.Withdrawn = true
-	if err := Collect(ctx, l, claim, Attempt{ID:result.Attempt,Producer:result.Producer}, measure); !errors.Is(err, ErrStale) || launches != 2 {
+	if err := Collect(
+		ctx,
+		l,
+		claim,
+		Attempt{ID: result.Attempt, Producer: result.Producer},
+		measure,
+	); !errors.Is(err, ErrStale) ||
+		launches != 2 {
 		t.Fatalf("withdrawn claim: %v, launches %d", err, launches)
 	}
 }

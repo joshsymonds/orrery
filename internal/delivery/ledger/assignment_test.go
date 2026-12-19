@@ -15,7 +15,12 @@ func pin(previous int64) delivery.Edit {
 }
 
 func verdict(obs delivery.Observation, reviewer string, v delivery.Verdict) delivery.Decision {
-	return delivery.Decision{Attempt: obs.Attempt, Reviewer: reviewer, Verdict: v, Reason: reviewer + " read the capture"}
+	return delivery.Decision{
+		Attempt:  obs.Attempt,
+		Reviewer: reviewer,
+		Verdict:  v,
+		Reason:   reviewer + " read the capture",
+	}
 }
 
 // assigned binds a claim with two authors and two independent reviewers, both

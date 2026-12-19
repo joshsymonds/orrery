@@ -17,6 +17,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/delivery"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/gates"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -440,14 +441,14 @@ type proofWorld struct {
 	*world
 	c                          config
 	repo, base, fixed, renamed string
-	trees map[string]string
+	trees                      map[string]string
 }
 
 func newProofWorld(t *testing.T) proofWorld {
 	t.Helper()
 	w := newWorld(t)
 	repo, base := w.checkout(t, project.Files())
-	p := proofWorld{world: w, c: w.config(t, repo, base), repo: repo, base: base, trees:make(map[string]string)}
+	p := proofWorld{world: w, c: w.config(t, repo, base), repo: repo, base: base, trees: make(map[string]string)}
 	writeFiles(t, repo, map[string]string{"greeting.go": project.Fixed})
 	p.fixed = w.commit(t, repo, "writer fix")
 	renamed := strings.ReplaceAll(project.Files()["greeting_test.go"], namedTest, renamedTest)
@@ -515,7 +516,7 @@ func (p proofWorld) discover(t *testing.T, req proof.RecipeRequest, env []string
 	}
 	m := res.Manifest
 	tree := p.must(t, p.repo, "git", "rev-parse", req.Candidate+"^{tree}")
-	p.trees[req.Candidate]=tree
+	p.trees[req.Candidate] = tree
 	if m.Tree != tree || m.GetCoverage().GetBasis() != req.Base || m.Coverage.Kind != req.Phase {
 		t.Errorf("manifest tree %s basis %s kind %s, want %s %s %s",
 			m.Tree, m.GetCoverage().GetBasis(), m.GetCoverage().GetKind(), tree, req.Base, req.Phase)
@@ -556,6 +557,16 @@ func (p proofWorld) discover(t *testing.T, req proof.RecipeRequest, env []string
 // execute runs the recipe with env and checks its report as orreryd checks an observation before keeping it.
 func (p proofWorld) execute(t *testing.T, run proof.RecipeRequest, env []string) (*v1.ProofRecord_Observation, string) {
 	t.Helper()
+	obs, dir, _ := p.executeOutputs(t, run, env)
+	return obs, dir
+}
+
+func (p proofWorld) executeOutputs(
+	t *testing.T,
+	run proof.RecipeRequest,
+	env []string,
+) (*v1.ProofRecord_Observation, string, map[string][]byte) {
+	t.Helper()
 	recipe, _, _ := p.c.named(t)
 	dir, err := p.exchange(t, p.repo, run, env, recipe.Argv)
 	if err != nil {
@@ -572,6 +583,7 @@ func (p proofWorld) execute(t *testing.T, run proof.RecipeRequest, env []string)
 		t.Errorf("observation attempt %s manifest %s coverage %v belongs to another request",
 			obs.AttemptId, obs.ManifestId, obs.GetCoverage())
 	}
+	dataByName := map[string][]byte{}
 	outputs := map[string]*v1.ProofRecord_Output{}
 	for _, out := range obs.Outputs {
 		if out.GetRun() != run.AttemptID || !fs.ValidPath(out.Name) || out.Name == "result" || out.Name == "." ||
@@ -581,6 +593,7 @@ func (p proofWorld) execute(t *testing.T, run proof.RecipeRequest, env []string)
 		}
 		outputs[out.Name] = out
 		data, readErr := os.ReadFile(filepath.Join(dir, "outputs", filepath.FromSlash(out.Name)))
+		dataByName[out.Name] = data
 		if readErr != nil || out.Sha256 != fmt.Sprintf("%x", sha256.Sum256(data)) {
 			t.Errorf("output %s is not the artifact it names: %v", out.Name, readErr)
 		}
@@ -597,7 +610,7 @@ func (p proofWorld) execute(t *testing.T, run proof.RecipeRequest, env []string)
 			}
 		}
 	}
-	return obs, dir
+	return obs, dir, dataByName
 }
 
 func member(obs *v1.ProofRecord_Observation, name string) *v1.ProofRecord_Member {
@@ -634,7 +647,7 @@ func TestProofRecipeMeasuresTheDefect(t *testing.T) {
 	p := newProofWorld(t)
 	_, _, witness := p.c.named(t)
 	_, run := p.discover(t, p.request(t, p.base), p.c.env)
-	obs, _ := p.execute(t, run, p.c.env)
+	obs := p.handoff(t, run, delivery.Refuted)
 	if m := member(obs, witness.Member); m == nil || m.State != v1.ProofRecord_OUTCOME_FAILED || len(m.Outputs) == 0 {
 		t.Errorf("before the fix member %s reported %+v, want a failure with its evidence", witness.Member, m)
 	}
@@ -647,12 +660,7 @@ func TestProofRecipeProvesTheFixUnderThePinnedEnvironment(t *testing.T) {
 	prior := p.effects(t)
 	dir, run := p.discover(t, p.request(t, p.fixed), p.c.env)
 	p.launched(t, prior, recipe.Discovery[0].Argv, dir)
-	prior = p.effects(t)
-	obs := p.handoff(t, run, func() (*v1.ProofRecord_Observation, string) {
-		observed, path := p.execute(t, run, p.c.env)
-		p.launched(t, prior, recipe.Argv, path)
-		return observed, path
-	})
+	obs := p.handoff(t, run, delivery.Supported)
 	m := member(obs, witness.Member)
 	if m == nil || m.State != v1.ProofRecord_OUTCOME_SUCCEEDED || len(m.Outputs) == 0 {
 		t.Errorf("after the fix member %s reported %+v, want success with its evidence", witness.Member, m)
@@ -670,7 +678,7 @@ func TestProofRecipeRejectsAnAbsentNamedTest(t *testing.T) {
 	p := newProofWorld(t)
 	_, _, witness := p.c.named(t)
 	_, run := p.discover(t, p.request(t, p.renamed), p.c.env)
-	obs, _ := p.execute(t, run, p.c.env)
+	obs := p.handoff(t, run, delivery.Missing)
 	if m := member(obs, witness.Member); m != nil && m.State == v1.ProofRecord_OUTCOME_SUCCEEDED {
 		t.Errorf("member %s succeeded without %s", witness.Member, namedTest)
 	}

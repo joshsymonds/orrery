@@ -29,13 +29,13 @@ func (l *Ledger) Start(ctx context.Context, c delivery.Claim, revision int64, at
 		result, err := tx.ExecContext(ctx, `INSERT INTO delivery.attempts
 			(delivery, candidate, recipe, inputs, sample, attempt, producer)
 			VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
-			c.Delivery,c.Candidate,c.Recipe,c.Inputs,c.Sample,attempt.ID,attempt.Producer)
+			c.Delivery, c.Candidate, c.Recipe, c.Inputs, c.Sample, attempt.ID, attempt.Producer)
 		if err != nil {
-			return fmt.Errorf("reserve attempt: %w",err)
+			return fmt.Errorf("reserve attempt: %w", err)
 		}
 		n, err := result.RowsAffected()
 		if err != nil {
-			return fmt.Errorf("count reserved attempts: %w",err)
+			return fmt.Errorf("count reserved attempts: %w", err)
 		}
 		if n != 1 {
 			return delivery.ErrStarted

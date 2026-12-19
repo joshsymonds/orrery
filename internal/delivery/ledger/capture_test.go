@@ -16,7 +16,7 @@ import (
 // The host owns the path. A reviewer only receives the verified bytes.
 type retained struct {
 	*ledger.Ledger
-	path string
+	path    string
 	attempt string
 }
 
@@ -96,19 +96,28 @@ func TestRetainedCapture(t *testing.T) {
 	requireOK(t, os.Remove(r.path))
 	next := claim.Clone()
 	next.Sample = "replacement"
-	requireOK(t, r.Bind(ctx, next, delivery.Edit{Previous:1,Actor:"planner",Reason:"capture lost"}))
+	requireOK(t, r.Bind(ctx, next, delivery.Edit{Previous: 1, Actor: "planner", Reason: "capture lost"}))
 	r.attempt = "new-run"
-	r.path = filepath.Join(t.TempDir(),"replacement")
+	r.path = filepath.Join(t.TempDir(), "replacement")
 	fresh := obs
 	fresh.Sample, fresh.Attempt = next.Sample, r.attempt
-	requireOK(t, delivery.Collect(ctx, r, next, owner(fresh), func(context.Context,delivery.Measurement)(delivery.Observation,error){
-		restore()
-		return fresh,nil
-	}))
-	if got:=read(t,r,next,0); got.Observation==nil || *got.Observation!=fresh || len(got.Decisions)!=0 {
-		t.Fatalf("replacement sample: %+v",got)
+	requireOK(
+		t,
+		delivery.Collect(
+			ctx,
+			r,
+			next,
+			owner(fresh),
+			func(context.Context, delivery.Measurement) (delivery.Observation, error) {
+				restore()
+				return fresh, nil
+			},
+		),
+	)
+	if got := read(t, r, next, 0); got.Observation == nil || *got.Observation != fresh || len(got.Decisions) != 0 {
+		t.Fatalf("replacement sample: %+v", got)
 	}
-	if old:=read(t,r,claim,1); old.Observation==nil || *old.Observation!=obs || len(old.Decisions)!=1 {
+	if old := read(t, r, claim, 1); old.Observation == nil || *old.Observation != obs || len(old.Decisions) != 1 {
 		t.Fatal("lost original sample history")
 	}
 }
@@ -134,7 +143,7 @@ func TestCarryPreservesIndependentFindings(t *testing.T) {
 	requireOK(t, l.Record(ctx, obs))
 	next := c.Clone()
 	next.Target = "main-2"
-	unchanged := func(context.Context,string)(delivery.Measurement,error){return c.Measurement,nil}
+	unchanged := func(context.Context, string) (delivery.Measurement, error) { return c.Measurement, nil }
 	move := delivery.Edit{Previous: 1, Actor: "director", Reason: "measurement independent of target"}
 	d := delivery.Decision{
 		Reviewer: "integration",
@@ -158,13 +167,13 @@ func TestCarryPreservesIndependentFindings(t *testing.T) {
 	d.Reason = "incorrect output"
 	requireOK(t, peer.Decide(ctx, c.Delivery, c.ID, 1, d))
 	original := read(t, l, c, 1)
-	changed := func(context.Context,string)(delivery.Measurement,error){
-		m:=c.Measurement
-		m.Inputs="new comparison"
-		return m,nil
+	changed := func(context.Context, string) (delivery.Measurement, error) {
+		m := c.Measurement
+		m.Inputs = "new comparison"
+		return m, nil
 	}
-	if err:=l.Carry(ctx,next,move,changed); !errors.Is(err,delivery.ErrStale){
-		t.Fatalf("carried without matching discovery: %v",err)
+	if err := l.Carry(ctx, next, move, changed); !errors.Is(err, delivery.ErrStale) {
+		t.Fatalf("carried without matching discovery: %v", err)
 	}
 	requireOK(t, l.Carry(ctx, next, move, unchanged))
 	requireOK(t, peer.Carry(ctx, next, move, unchanged))

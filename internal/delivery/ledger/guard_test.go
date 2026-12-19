@@ -47,8 +47,8 @@ func TestDatabaseGuards(t *testing.T) {
 	other.Sample, other.Attempt = "independent", "run-2"
 	separate := text.Clone()
 	separate.ID, separate.Sample = "another", other.Sample
-	requireOK(t, l.Bind(ctx, separate,pin(0)))
-	requireOK(t, l.Start(ctx, separate,1,owner(other)))
+	requireOK(t, l.Bind(ctx, separate, pin(0)))
+	requireOK(t, l.Start(ctx, separate, 1, owner(other)))
 	requireOK(t, l.Record(ctx, other))
 	finding := func(revision int64, reviewer, attempt string) []any {
 		return []any{text.Delivery, text.ID, revision, reviewer, attempt}

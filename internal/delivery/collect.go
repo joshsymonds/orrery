@@ -7,7 +7,7 @@ import (
 
 // Attempt identifies the command authorized to produce one measurement.
 type Attempt struct {
-	ID string
+	ID       string
 	Producer string
 }
 

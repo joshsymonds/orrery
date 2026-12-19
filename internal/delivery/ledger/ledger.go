@@ -49,15 +49,20 @@ func (l *Ledger) Bind(ctx context.Context, c delivery.Claim, edit delivery.Edit)
 // all the findings, including disagreements, on their original revision.
 // Resolve inputs for the new destination outside the write transaction.
 // An unchanged claim copied from storage alone cannot establish equivalence.
-func (l *Ledger) Carry(ctx context.Context, c delivery.Claim, edit delivery.Edit, discover func(context.Context,string)(delivery.Measurement,error)) error {
-	if discover==nil || !complete(c.Target) {
+func (l *Ledger) Carry(
+	ctx context.Context,
+	c delivery.Claim,
+	edit delivery.Edit,
+	discover func(context.Context, string) (delivery.Measurement, error),
+) error {
+	if discover == nil || !complete(c.Target) {
 		return delivery.ErrInvalid
 	}
-	observed,err:=discover(ctx,c.Target)
-	if err!=nil {
-		return fmt.Errorf("resolve target inputs: %w",err)
+	observed, err := discover(ctx, c.Target)
+	if err != nil {
+		return fmt.Errorf("resolve target inputs: %w", err)
 	}
-	if observed!=c.Measurement {
+	if observed != c.Measurement {
 		return delivery.ErrStale
 	}
 	return l.revise(ctx, c, edit, carry)
@@ -123,7 +128,14 @@ func appendRevision(
 	return insertRevision(ctx, tx, c, edit, origin, op == withdraw)
 }
 
-func insertRevision(ctx context.Context, tx *sql.Tx, c delivery.Claim, edit delivery.Edit, origin int64, withdrawn bool) error {
+func insertRevision(
+	ctx context.Context,
+	tx *sql.Tx,
+	c delivery.Claim,
+	edit delivery.Edit,
+	origin int64,
+	withdrawn bool,
+) error {
 	authors := slices.Sorted(slices.Values(c.Authors))
 	reviewers := slices.Sorted(slices.Values(c.Reviewers))
 	_, err := tx.ExecContext(ctx, `INSERT INTO delivery.candidates (delivery, candidate, authors)
@@ -183,7 +195,8 @@ func (l *Ledger) Record(ctx context.Context, o delivery.Observation) error {
 		var same bool
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM delivery.observations JOIN delivery.attempts USING (delivery,attempt)
 			WHERE delivery = $1 AND candidate = $2 AND recipe = $3 AND inputs = $4 AND sample = $5
-			AND attempt = $6 AND producer = $7 AND artifact = $8)`, fields...).Scan(&same)
+			AND attempt = $6 AND producer = $7 AND artifact = $8)`, fields...).
+			Scan(&same)
 		if err != nil {
 			return fmt.Errorf("compare recorded observation: %w", err)
 		}
@@ -240,7 +253,7 @@ func read(ctx context.Context, db querier, deliveryID, id string, revision int64
 		return delivery.Assessment{}, fmt.Errorf("read claim %s: %w", id, err)
 	}
 	if o.Attempt != "" {
-		a.Started = &delivery.Attempt{ID:o.Attempt, Producer:o.Producer}
+		a.Started = &delivery.Attempt{ID: o.Attempt, Producer: o.Producer}
 	}
 	if o.Artifact != "" {
 		o.Measurement = c.Measurement

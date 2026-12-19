@@ -172,20 +172,20 @@ func TestConcurrentCapture(t *testing.T) {
 	other.Artifact = delivery.Digest("failed")
 	measure := func(ctx context.Context, _ delivery.Measurement) (delivery.Observation, error) {
 		err := delivery.Collect(ctx, peer, sibling, owner(other),
-			func(context.Context, delivery.Measurement)(delivery.Observation,error){
+			func(context.Context, delivery.Measurement) (delivery.Observation, error) {
 				t.Fatal("competing command launched")
-				return other,nil
+				return other, nil
 			})
-		if !errors.Is(err,delivery.ErrStarted) {
-			t.Fatalf("competing collection: %v",err)
+		if !errors.Is(err, delivery.ErrStarted) {
+			t.Fatalf("competing collection: %v", err)
 		}
-		return obs,nil
+		return obs, nil
 	}
-	requireOK(t, delivery.Collect(ctx,l,text,owner(obs),measure))
-	if err := peer.Record(ctx, other); !errors.Is(err,delivery.ErrStale) {
-		t.Fatalf("silent conflicting result: %v",err)
+	requireOK(t, delivery.Collect(ctx, l, text, owner(obs), measure))
+	if err := peer.Record(ctx, other); !errors.Is(err, delivery.ErrStale) {
+		t.Fatalf("silent conflicting result: %v", err)
 	}
-	if got := read(t,l,text,0); got.Observation==nil || *got.Observation!=obs {
+	if got := read(t, l, text, 0); got.Observation == nil || *got.Observation != obs {
 		t.Fatal("displaced first capture")
 	}
 }

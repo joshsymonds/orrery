@@ -37,10 +37,14 @@ func TestMeasureAssessment(t *testing.T) {
 	add := func(c delivery.Claim, previous int64) {
 		t.Helper()
 		attempt := "run-" + c.Inputs
-		if err := l.Bind(ctx, c, delivery.Edit{Previous: previous, Actor: "planner", Reason: "pin target"}); err != nil {
+		if err := l.Bind(
+			ctx,
+			c,
+			delivery.Edit{Previous: previous, Actor: "planner", Reason: "pin target"},
+		); err != nil {
 			t.Fatal(err)
 		}
-		if err := l.Start(ctx, c, previous+1, delivery.Attempt{ID:attempt,Producer:"writer"});err!=nil{
+		if err := l.Start(ctx, c, previous+1, delivery.Attempt{ID: attempt, Producer: "writer"}); err != nil {
 			t.Fatal(err)
 		}
 		if err := l.Record(ctx, delivery.Observation{
@@ -62,7 +66,7 @@ func TestMeasureAssessment(t *testing.T) {
 	other.ID = "unrelated"
 	for i := range 1024 {
 		other.Inputs = fmt.Sprintf("manifest-%d", i)
-		other.Candidate=fmt.Sprintf("candidate-%d", i)
+		other.Candidate = fmt.Sprintf("candidate-%d", i)
 		add(other, int64(i))
 	}
 	reportRead(ctx, t, db, c)
@@ -70,7 +74,10 @@ func TestMeasureAssessment(t *testing.T) {
 
 func reportRead(ctx context.Context, t *testing.T, db *sql.DB, c delivery.Claim) {
 	t.Helper()
-	if _, err := db.ExecContext(ctx, "ANALYZE delivery.attempts, delivery.candidates, delivery.claims, delivery.observations, delivery.decisions"); err != nil {
+	if _, err := db.ExecContext(
+		ctx,
+		"ANALYZE delivery.attempts, delivery.candidates, delivery.claims, delivery.observations, delivery.decisions",
+	); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := db.QueryContext(

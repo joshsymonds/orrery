@@ -95,7 +95,7 @@ Start with a black-box challenge where one measured result supports two claims. 
 
 ### First experiment on the replacement branch
 
-The [delivery package](../../internal/delivery/assessment.go) has a standalone [PostgreSQL ledger](../../internal/delivery/ledger/schema.sql). Only a test binary can install these tables. The ordinary controller still opens its existing schema and runs its existing delivery path. This experiment establishes a storage and review interface. It gives no release authority.
+The [delivery package](../../internal/delivery/assessment.go) has a standalone [PostgreSQL ledger](../../internal/delivery/ledger/ledgertest/schema.sql). The [test helper](../../internal/delivery/ledger/ledgertest/install.go) installs the tables only in a newly created disposable database. The ordinary controller still opens its existing schema and runs its existing delivery path. This experiment establishes a storage and review interface. It gives no release authority.
 
 The [greeting test](../../internal/delivery/ledger/assessment_test.go) runs the base Go program from the Journeys fixture. It closes the PostgreSQL pool after the capture and opens another on the same private database before reviewing. The second claim finds the capture. One scripted review of both claims refutes the greeting and confirms the zero exit status. Calling review again asks no questions. Withdrawing the first claim keeps the second verdict and both historical decisions. The capture is a test file. The reviewer reads it before returning either verdict.
 
@@ -116,7 +116,7 @@ go test -v -tags measure -count=1 -run '^TestMeasureAssessment$' ./internal/deli
 just check-changed 2390f451c
 ```
 
-The [query probe](../../internal/delivery/ledger/measure_test.go) runs the same single current-claim query before and after adding 1,024 unrelated revisions. PostgreSQL 18.6 read one claim row in both cases. At the larger size it used one index search each for the claim, observation and decision, returning one claim, its observation and no decision. This measures an individual read. Review still reads each claim and commits each decision separately. The experimental writer takes the controller's general write locks. Measure grouped reads, independent writes and delays to unrelated admission under load before adopting this path.
+The first query probe added 1,024 unrelated revisions. It exercised only one observation and no decisions. The follow-up below varies all of those inputs.
 
 Fable's independent review found that the capture producer could differ from the candidate author. The code now checks the author even when a reviewer collects more evidence. It records the actor, reason and time for each revision, plus observation and decision timestamps. A replayed edit leaves the revision unchanged. Rebinding identical content cannot clear a verdict. A stale claim discovered before review identifies the blocked recipient so the caller can resubmit the rest. If one moves during judgment, decisions for compatible siblings survive. A late capture recognizes a compatible winner without replacing it.
 
@@ -140,13 +140,32 @@ Fable’s review surfaced a repeated read after an unavailable expectation, miss
 
 The four greeting test invocations had different manifests. Integration changed the candidate commit on the same tree. Release changed the comparison and selection base. Fulfillment included the ordered delivery. The matching test name alone cannot establish that those differences are irrelevant. Keep all four until the controller can present the differences, authorization, sampling requirement and retained evidence for an explicit reuse judgment. The experimental ledger remains isolated.
 
+### Evidence across claims on 18 December 2026
+
+The replacement experiment now uses the [greeting recipe](../../internal/journeys/project/handoff_test.go), its Git repository and a disposable PostgreSQL database. Its integration and publication claims are test clients. The last full private controller run still measured **51 model starts and 11 physical executions**. These smaller experiments establish when work may be shared. They give no new end-to-end savings estimate.
+
+- **Collection.** The interruption test first launched twice across a reconnect. The [ledger](../../internal/delivery/ledger/start.go) now records the admitted attempt before invoking the producer. Two clients racing to start one sample get one owner. A reconnect can finish that exact attempt. A different producer, input or attempt cannot complete it. If the original command is unresolved, the host must reconcile it. Starting again requires explicit authority for another sample.
+- **Reporter.** In each of the three greeting cases, a single real Go test execution supported two separate scripted judgments. The original defect was refuted, the fixed candidate supported and a successful package without the named witness judged missing. The [report](../../internal/delivery/report.go) binds the attempt and discovered manifest to member outcomes, exit status and every cited output. Each reviewer receives verified bytes independently. The test stores the complete report in memory and on disk. Production artifact handling remains open.
+- **Captures.** The first prototype trusted a receipt for unavailable bytes. The [capture tests](../../internal/delivery/ledger/capture_test.go) now change the bytes without changing their length, lose them during and after judgment, restore them and collect a replacement sample. Reading history still explains the original decision. Using it requires the verified bytes. A replacement inherits no finding.
+- **Independence.** Fable found that omitting a coauthor on a sibling let that author review. The first binding now pins the complete roster for the candidate within its delivery. Every sibling uses that roster. The host must supply it from trusted authorship records. Two reviewers may disagree, each with their own timestamp and reason. A conflicting replay cannot rewrite either finding.
+- **Movement.** Copying the old inputs after changing the target had hidden a real comparison change. The receiving client now resolves the new Git ref and repeats discovery. A second ref at the same commit keeps all findings and their origin. A changed comparison base needs a new measurement. The host must still check the actual ref and authority when acting.
+- **Scope.** A valid manifest digest alone had admitted a different candidate and a missing required toolchain. The [measurement](../../internal/delivery/measurement.go) now checks the reviewed recipe and required inventory against discovery and the separately resolved commit and tree. Independent samples, fresh work, deployment, claims and ordered delivery stay outside this experiment.
+
+The [query probe](../../internal/delivery/ledger/measure_test.go) repeats the same current-claim read after adding 1,024 other candidates, revisions, starts and observations plus 2,048 findings in the same delivery. The larger run used one index search per table, 15 shared buffer hits and returned one claim with its roster, attempt, observation and two findings. Query plans and times are diagnostics. This measures one read. Review still reads each claim and commits each finding separately. The writer uses the controller's general write locks. Measure delays to unrelated admission before adopting this path.
+
+Reproduce from the replacement worktree in the development shell on Vermissian.
+
+```sh
+go test -race -count=1 ./internal/delivery/... ./internal/journeys/project
+go test -v -tags measure -count=1 -run '^TestMeasureAssessment$' ./internal/delivery/ledger
+just check-changed d72957d14
+```
+
 ### Next integration boundary
 
-Move from this storage test to the actual owner and controller in a private Journey. The [task activation](../../internal/enginehost/taskproof.go) and [prior selection](../../internal/store/proofprior.go) currently limit sharing across stages. Replace that coordination for the first compatible greeting measurement. Bind the actual recipe, candidate, reviewed inventory, sampling requirements, producer and retained artifact. Resolve the assigned reviewer from live authority. Preserve distinct test-first captures and deployment checks. Missing identity, changed behavior or a required independent sample needs its own evidence.
+Exercise the actual owner and controller in a private Journey. The [task activation](../../internal/enginehost/taskproof.go) and [prior selection](../../internal/store/proofprior.go) currently limit sharing across stages. Use the first compatible measurement to replace that coordination. No current greeting handoff is an exact match across all inputs. If selection changes, show the difference to the authorized reviewer. Preserve distinct test-first captures, mandatory checks and deployment checks. Keep existing Journey expectations until a measured end-to-end run explains each change.
 
-Before controller integration, test a content-addressed capture that changes or disappears, a candidate with several authors, independent reviewers who disagree, and reuse of unchanged conclusions after a target move. The fixture currently uses a single author and a single verdict per claim revision. Keep cross-delivery reuse subject to authority, input and sampling checks. The isolated tables have no controller wake or live migration.
-
-A database reconnect does not exercise process loss. Interrupt the real controller after capture, restart it and require no duplicate measurement. Exercise a crash during a review and a target change before credit. Keep existing Journey expectations until a measured end-to-end run explains the exact changes. A shared in-flight command still needs a single durable owner under fleet admission.
+Resolve the complete author roster and each reviewer from live authority. Bind one durable attempt to the admitted fleet command and its retained outputs. Test controller loss after capture and during review, target movement before credit and reconciliation of an uncertain start. A database reconnect alone leaves these cases open. The isolated schema has no controller wake or live migration. Keep cross-delivery reuse out of scope until authority, input and sampling checks are demonstrated.
 
 ## After readiness
 
