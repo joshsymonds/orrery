@@ -313,100 +313,134 @@ func selectionDigest(t *testing.T, facts *releaseFactsFake) string {
 	return selection.Digest
 }
 
+// refusedFor fails t unless live refused the candidate with want, by the guard whose own refusal names reason. An
+// empty reason is the bare sentinel of the selection's head check, which refuses before any integrator guard is read.
+func refusedFor(t *testing.T, now releaseLive, err, want error, reason string) {
+	t.Helper()
+	if !errors.Is(err, want) || now.merge != nil {
+		t.Fatalf("judged a candidate no integrator round vouches for: merge %+v, %v", now.merge, err)
+	}
+	if (reason == "" && err.Error() != want.Error()) || !strings.Contains(err.Error(), reason) {
+		t.Fatalf("refused by another guard than %q: %v", reason, err)
+	}
+}
+
 // A neighbor moved origin's main during review, so the release integrator merged it into the integrated head. The
 // review judges that merge as the candidate: it is the integrator's exact passed round for the selected generation,
 // made from the integrated tip, of the selected origin, recorded as the selected candidate on the approved selection.
-// Any other candidate that is not the integrated head is refused, each guard on its own: the activation is resolved
-// again on the changed history wherever the selection still reads, so the digest alone does not refuse it.
+// Any other candidate that is not the integrated head is refused, each by its own guard, named by that guard's reason:
+// the activation is resolved again on the changed history wherever the selection still reads, so the digest alone does
+// not refuse it.
 func TestReleaseReviewJudgesOnlyTheIntegratorMergeOfAMovedTarget(t *testing.T) {
 	t.Parallel()
 	integrator := func(f *releaseFactsFake) *store.ReleaseRun { return &f.flow.Releases[1] }
 	otherOrigin := mergedPrepare(t, kinds.ReleaseResult{Behind: true, Tip: "integrated", Origin: "other"})
 	ownCandidate := mergedPrepare(t, kinds.ReleaseResult{Candidate: "merge", Tip: "integrated", Origin: "moved"})
+	const (
+		noPrepare = "the release's prepare records no integrator merge of origin moved into tip integrated"
+		noRound   = "no single passed release integrator round 1 of attempt 1, generation 0, made it from tip"
+	)
 	for _, tc := range []struct {
-		name  string
-		facts func(*releaseFactsFake)
-		spec  func(*proof.ActivationSpec)
-		want  error
+		name   string
+		facts  func(*releaseFactsFake)
+		spec   func(*proof.ActivationSpec)
+		want   error
+		reason string
 	}{
 		{name: "integrator merge"},
 		{
-			name:  "integration moved",
-			facts: func(f *releaseFactsFake) { f.attempt.Epic.StoredBase = "newer" },
-			want:  proof.ErrStale,
+			name:   "integration moved",
+			facts:  func(f *releaseFactsFake) { f.attempt.Epic.StoredBase = "newer" },
+			want:   proof.ErrStale,
+			reason: "is not integrated head newer, and the integration moved from execution base integrated",
 		},
 		{
-			name: "activated on another integration",
-			spec: func(s *proof.ActivationSpec) { s.ExecutionBase = "older" },
-			want: proof.ErrStale,
+			name:   "activated on another integration",
+			spec:   func(s *proof.ActivationSpec) { s.ExecutionBase = "older" },
+			want:   proof.ErrStale,
+			reason: "is not integrated head integrated, and the integration moved from execution base older",
 		},
 		{
-			name: "selection is not the approved one",
-			spec: func(s *proof.ActivationSpec) { s.InputDigest = "older selection" },
-			want: proof.ErrStale,
+			name:   "no integration recorded",
+			facts:  func(f *releaseFactsFake) { f.attempt.Epic.StoredBase = "" },
+			spec:   func(s *proof.ActivationSpec) { s.ExecutionBase = "" },
+			want:   proof.ErrStale,
+			reason: "the integration moved from execution base",
 		},
 		{
-			name:  "merged tip is not the integration",
-			facts: func(f *releaseFactsFake) { f.attempt.Epic.StoredBase = "elsewhere" },
-			spec:  func(s *proof.ActivationSpec) { s.ExecutionBase = "elsewhere" },
-			want:  proof.ErrStale,
+			name:   "selection is not the approved one",
+			spec:   func(s *proof.ActivationSpec) { s.InputDigest = "older selection" },
+			want:   proof.ErrStale,
+			reason: "the release selection moved since the release was activated",
 		},
 		{
-			name:  "prepare merged another origin",
-			facts: func(f *releaseFactsFake) { f.flow.Run.Result = otherOrigin },
-			want:  proof.ErrStale,
+			name:   "merged tip is not the integration",
+			facts:  func(f *releaseFactsFake) { f.attempt.Epic.StoredBase = "elsewhere" },
+			spec:   func(s *proof.ActivationSpec) { s.ExecutionBase = "elsewhere" },
+			want:   proof.ErrStale,
+			reason: "its selected tip integrated is not the integrated head",
 		},
 		{
-			name:  "prepare chose its own candidate",
-			facts: func(f *releaseFactsFake) { f.flow.Run.Result = ownCandidate },
-			want:  proof.ErrStale,
+			name:   "prepare merged another origin",
+			facts:  func(f *releaseFactsFake) { f.flow.Run.Result = otherOrigin },
+			want:   proof.ErrStale,
+			reason: noPrepare,
 		},
 		{
-			name:  "candidate record is not the integrator's commit",
-			facts: func(f *releaseFactsFake) { f.flow.Releases[0].Commits = nil },
-			want:  proof.ErrStale,
+			name:   "prepare chose its own candidate",
+			facts:  func(f *releaseFactsFake) { f.flow.Run.Result = ownCandidate },
+			want:   proof.ErrStale,
+			reason: noPrepare,
 		},
 		{
-			name:  "integrator round failed",
-			facts: func(f *releaseFactsFake) { integrator(f).Passed = false },
-			want:  proof.ErrStale,
+			name:   "candidate record is not the integrator's commit",
+			facts:  func(f *releaseFactsFake) { f.flow.Releases[0].Commits = nil },
+			want:   proof.ErrStale,
+			reason: "the selected candidate is not attempt 1's integrator commit",
 		},
 		{
-			name:  "integrator round of another generation",
-			facts: func(f *releaseFactsFake) { integrator(f).Position = 2 },
-			want:  proof.ErrStale,
+			name:   "integrator round failed",
+			facts:  func(f *releaseFactsFake) { integrator(f).Passed = false },
+			want:   proof.ErrStale,
+			reason: noRound,
 		},
 		{
-			name:  "integrator round of an earlier attempt",
-			facts: func(f *releaseFactsFake) { integrator(f).Attempt = 0 },
-			want:  proof.ErrStale,
+			name:   "integrator round of another generation",
+			facts:  func(f *releaseFactsFake) { integrator(f).Position = 2 },
+			want:   proof.ErrStale,
+			reason: noRound,
+		},
+		{
+			name:   "integrator round of an earlier attempt",
+			facts:  func(f *releaseFactsFake) { integrator(f).Attempt = 0 },
+			want:   proof.ErrStale,
+			reason: noRound,
 		},
 		{
 			name: "integrator round made another commit",
 			facts: func(f *releaseFactsFake) {
 				integrator(f).Head, integrator(f).Commits = "other", []string{"other"}
 			},
-			want: proof.ErrStale,
+			want:   proof.ErrStale,
+			reason: noRound,
 		},
 		{
-			name:  "integrator round from another tip",
-			facts: func(f *releaseFactsFake) { integrator(f).Start = "elsewhere" },
-			want:  proof.ErrStale,
+			name:   "integrator round from another tip",
+			facts:  func(f *releaseFactsFake) { integrator(f).Start = "elsewhere" },
+			want:   proof.ErrStale,
+			reason: noRound,
 		},
 		{
-			name:  "integrator round committed more than the candidate",
-			facts: func(f *releaseFactsFake) { integrator(f).Commits = []string{"merge", "extra"} },
-			want:  proof.ErrStale,
+			name:   "integrator round committed more than the candidate",
+			facts:  func(f *releaseFactsFake) { integrator(f).Commits = []string{"merge", "extra"} },
+			want:   proof.ErrStale,
+			reason: noRound,
 		},
 		{
-			name:  "two integrator rounds",
-			facts: func(f *releaseFactsFake) { f.flow.Releases = append(f.flow.Releases, *integrator(f)) },
-			want:  proof.ErrStale,
-		},
-		{
-			name:  "integrator round keeps no account",
-			facts: func(f *releaseFactsFake) { integrator(f).Evidence = " " },
-			want:  proof.ErrUnavailable,
+			name:   "integrator round keeps no account",
+			facts:  func(f *releaseFactsFake) { integrator(f).Evidence = " " },
+			want:   proof.ErrUnavailable,
+			reason: "its release integrator round retains no account of the merge",
 		},
 		{
 			name: "integrated head judged under the merged selection",
@@ -427,9 +461,7 @@ func TestReleaseReviewJudgesOnlyTheIntegratorMergeOfAMovedTarget(t *testing.T) {
 			r := &releaseReview{stages: &productionStages{}, facts: facts}
 			now, err := r.live(t.Context(), spec)
 			if tc.want != nil {
-				if !errors.Is(err, tc.want) || now.merge != nil {
-					t.Fatalf("judged a candidate no integrator round vouches for: merge %+v, %v", now.merge, err)
-				}
+				refusedFor(t, now, err, tc.want, tc.reason)
 				return
 			}
 			if err != nil || now.merge == nil || now.merge.round.Head != "merge" || now.merge.generation != 0 ||
@@ -438,6 +470,73 @@ func TestReleaseReviewJudgesOnlyTheIntegratorMergeOfAMovedTarget(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The store keeps one release run per part, position and attempt (InsertEpicReleaseRun does nothing on a conflict),
+// so no read returns two integrator rounds under one key. integratorRound still refuses such a history instead of
+// choosing one: here an earlier record under the key made another commit, and the later one is the round the selection
+// names, which the review would accept on its own.
+func TestReleaseReviewRefusesTwoIntegratorRoundsUnderOneKey(t *testing.T) {
+	t.Parallel()
+	facts, spec := newMergedRelease(t)
+	other := facts.flow.Releases[1]
+	other.Head, other.Commits, other.Evidence = "other", []string{"other"}, "clean merge of moved as other"
+	facts.flow.Releases = slices.Insert(facts.flow.Releases, 1, other)
+	spec.InputDigest = selectionDigest(t, facts)
+	r := &releaseReview{stages: &productionStages{}, facts: facts}
+	now, err := r.live(t.Context(), spec)
+	refusedFor(t, now, err, proof.ErrStale,
+		"no single passed release integrator round 1 of attempt 1, generation 0, made it from tip integrated")
+}
+
+// newRemergedRelease is the release the moving Journey reaches. Its first candidate was the integrated head,
+// selected at generation 0 against origin "base". A neighbor pushed "moved" while that candidate was under review,
+// so a verify run that did not pass marked it stale and opened generation 1. The prepare at generation 1 handed the
+// release to the integrator, whose passed round at position 2 merged "moved" into the integrated head as "merge",
+// recorded as the second candidate of attempt 1. The rows are in the store's read order: attempt, part, position.
+func newRemergedRelease(t *testing.T) (*releaseFactsFake, proof.ActivationSpec) {
+	t.Helper()
+	facts, spec := newMergedRelease(t)
+	round := facts.flow.Releases[1]
+	round.Position = store.ReleaseIntegratorPosition(1)
+	facts.flow.Releases = []store.ReleaseRun{
+		{
+			Part: store.ReleasePartCandidate, Attempt: 1, Passed: true, Start: "integrated", Head: "integrated",
+			Evidence: "0 base refs/heads/main",
+		},
+		{
+			Part: store.ReleasePartCandidate, Position: 1, Attempt: 1, Passed: true, Start: "integrated",
+			Head: "merge", Commits: []string{"merge"}, Evidence: "1 moved refs/heads/main",
+		},
+		round,
+		{
+			Part: store.ReleasePartVerify, Attempt: 1, Head: "integrated",
+			Reason: "origin's main is not in candidate integrated",
+		},
+	}
+	spec.InputDigest = selectionDigest(t, facts)
+	return facts, spec
+}
+
+// After the first push the integrator's merge belongs to generation 1. The review judges it from the round at that
+// generation's position, and the round at generation 0's position does not vouch for it.
+func TestReleaseReviewJudgesTheIntegratorMergeAfterTheFirstPush(t *testing.T) {
+	t.Parallel()
+	facts, spec := newRemergedRelease(t)
+	r := &releaseReview{stages: &productionStages{}, facts: facts}
+	now, err := r.live(t.Context(), spec)
+	if err != nil || now.merge == nil || now.merge.generation != 1 || now.merge.round.Position != 2 ||
+		now.merge.round.Head != "merge" || now.merge.result.Origin != "moved" {
+		t.Fatalf("refused the integrator's merge after the first push: merge %+v, %v", now.merge, err)
+	}
+
+	facts, spec = newRemergedRelease(t)
+	facts.flow.Releases[2].Position = store.ReleaseIntegratorPosition(0)
+	spec.InputDigest = selectionDigest(t, facts)
+	r = &releaseReview{stages: &productionStages{}, facts: facts}
+	now, err = r.live(t.Context(), spec)
+	refusedFor(t, now, err, proof.ErrStale,
+		"no single passed release integrator round 2 of attempt 1, generation 1, made it from tip integrated")
 }
 
 // The integrator's merge is read again once its review returns. A target that moves again during the review, or an
