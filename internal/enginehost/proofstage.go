@@ -15,7 +15,6 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/kinds"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
@@ -174,7 +173,7 @@ func (o *offers) prepareSelections(ctx context.Context) []pendingSelection {
 			continue
 		}
 		p.index = i
-		if ordinary.Enabled() && o.out[i].Choice == nil {
+		if o.out[i].Choice == nil {
 			o.out[i].Choice = p.onlyExecution(o.in)
 			if o.out[i].Choice != nil {
 				forced++
@@ -1234,7 +1233,7 @@ func (d ProofStageDriver) RunBinding(
 	rows []proof.StageProgress,
 ) error {
 	var discovery proof.StageDiscovery
-	if ordinary.Enabled() && (binding.Stage == releaseStage || binding.Stage == fulfillmentStage) {
+	if binding.Stage == releaseStage || binding.Stage == fulfillmentStage {
 		discovery = d.NewInventory().StageDiscovery
 		if inv, ok := discovery.(*RecipeInventory); ok {
 			d.immediate = inv

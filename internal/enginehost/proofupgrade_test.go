@@ -12,7 +12,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-type writerPolicyService struct{ proof.UnavailableStages }
+type writerPolicyService struct{ archiveService }
 
 func (writerPolicyService) CheckStagePolicy(_ context.Context, p proof.StagePolicy) error {
 	if len(p.Bindings) != 1 || p.Bindings[0].Stage != TaskGate {

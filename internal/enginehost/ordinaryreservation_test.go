@@ -1,5 +1,3 @@
-//go:build orrery_private_delivery
-
 package enginehost
 
 import (
@@ -41,7 +39,6 @@ func (p *inventoryPermission) AuthorizeProof(
 }
 
 func TestOrdinaryReservationDiscovery(t *testing.T) {
-	t.Setenv("ORRERY_PRIVATE_DELIVERY", "ordinary-v1")
 	fixture, req := emptyWholeProject(t)
 	scope := req.Receiver.Scope
 	spec := proof.ActivationSpec{
@@ -62,7 +59,6 @@ func TestOrdinaryReservationDiscovery(t *testing.T) {
 		{"single receiver", fulfillmentStage, 1, nil},
 		{"deferred", fulfillmentStage, 2, nil},
 		{"judged", "release", 2, nil},
-		{"original controller", "release", 2, nil},
 		{"fresh", "release", 2, nil},
 		{"independent", "release", 2, nil},
 		{"revoked", "release", 1, proof.ErrForbidden},
@@ -100,8 +96,6 @@ func TestOrdinaryReservationDiscovery(t *testing.T) {
 			switch tc.name {
 			case "judged":
 				binding.Scope.Required = false
-			case "original controller":
-				t.Setenv("ORRERY_PRIVATE_DELIVERY", "")
 			case "fresh":
 				binding.Scope.Fresh = true
 			case "independent":
@@ -136,7 +130,7 @@ func TestOrdinaryReservationDiscovery(t *testing.T) {
 			} else {
 				runErr = driver.RunBinding(ctx, auth, spec, binding, project.Pin, "claim", due, nil)
 			}
-			if judged != (tc.name == "judged" || tc.name == "original controller") {
+			if judged != (tc.name == "judged") {
 				t.Fatalf("selection judgment = %t", judged)
 			}
 			wantSets := 1

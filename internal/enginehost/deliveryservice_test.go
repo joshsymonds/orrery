@@ -163,6 +163,7 @@ func (f deliveryFixture) stillProposed(t *testing.T) {
 func (f deliveryFixture) prepare(t *testing.T) *v1.DeliveryRecord {
 	t.Helper()
 	cfg := ServeConfig{Delivery: f.store, Contracts: contractTestContracts(f.store), Epics: f.store, Host: "controller"}
+	cfg.ProofStages = archiveService{}
 	// A fresh service must be able to resume the committed start.
 	if err := newDeliveryService(cfg).drainStarts(t.Context()); err != nil {
 		t.Fatal(err)

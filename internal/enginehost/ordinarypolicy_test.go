@@ -103,6 +103,10 @@ func ordinaryObligation(t *testing.T, row store.ChangeRow, phase string) int {
 	return i
 }
 
+func ordinaryCovered(row store.ChangeRow, bindings []proof.StageBinding) bool {
+	return validateCoverage(row, bindings) == nil
+}
+
 // TestOrdinaryPolicy: the private Journey's own agreement and reviewed policy are supported.
 func TestOrdinaryPolicy(t *testing.T) {
 	t.Parallel()
@@ -236,8 +240,7 @@ func TestOrdinaryPolicyObligations(t *testing.T) {
 	}
 }
 
-// TestOrdinaryPolicyBindings: the private controller drives only the ungated release and fulfillment boundaries.
-// Required proof bound anywhere else would never be judged, so such a policy is refused before any work starts.
+// TestOrdinaryPolicyBindings requires separate candidate and fulfillment judgments, even with task checks.
 func TestOrdinaryPolicyBindings(t *testing.T) {
 	t.Parallel()
 	row, bindings := ordinaryFixture(t)

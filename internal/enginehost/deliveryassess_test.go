@@ -87,7 +87,6 @@ func newAssessCase(t *testing.T, installed bool) assessCase {
 	t.Helper()
 	// The RPC fixture accepts a normal two-Change policy. It installs the
 	// assessment service explicitly below, independently of daemon startup.
-	t.Setenv("ORRERY_PRIVATE_DELIVERY", "")
 	f := newDeliveryFixture(t, false)
 	ctx := t.Context()
 	f.proposal.Proposed.Changes[1].After = nil
@@ -381,7 +380,7 @@ func TestDeliveryDecisionRefreshesWaitingAssessments(t *testing.T) {
 }
 
 // Production controllers address no assessments to the Director, and say so.
-func TestDirectorAssessmentsUnavailableWithoutTheExperiment(t *testing.T) {
+func TestDirectorAssessmentsUnavailableWithoutDesk(t *testing.T) {
 	c := newAssessCase(t, false)
 	ctx := t.Context()
 	if _, err := c.read(ctx, contractTestHeadless); connect.CodeOf(err) != connect.CodeUnavailable {

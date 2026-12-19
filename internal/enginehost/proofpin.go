@@ -70,6 +70,7 @@ func pinOverrides(pin *proof.Pin) *proof.Overrides {
 type ProjectStages interface {
 	proof.StageService
 	CheckStagePolicy(context.Context, proof.StagePolicy) error
+	CheckDeliveryPolicy(store.ChangeRow) error
 }
 
 func (s *epicService) resolveStages(ctx context.Context, row store.ChangeRow) (*proof.StagePin, error) {

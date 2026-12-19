@@ -398,6 +398,12 @@ func (s *deliveryService) prepareChange(
 	if err != nil {
 		return store.ChangeRow{}, err
 	}
+	if s.epics.stages == nil {
+		return store.ChangeRow{}, refuseEpic(connect.CodeFailedPrecondition, "delivery proof service unavailable")
+	}
+	if err = s.epics.stages.CheckDeliveryPolicy(row); err != nil {
+		return store.ChangeRow{}, refuseEpic(connect.CodeInvalidArgument, err.Error())
+	}
 	if row.Base != change.GetBase() {
 		return store.ChangeRow{}, refuseEpic(
 			connect.CodeInvalidArgument,

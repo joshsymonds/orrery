@@ -1,6 +1,8 @@
 package enginehost
 
 import (
+	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -8,27 +10,44 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The experiment moves independent decisions to the combined candidate.
-// Refuse an unsupported agreement before commissioning any work. In
-// particular it cannot replace a separately named evidence judge.
-//
-// The private integrate replays only pre-release test items on the base, and
-// the reviewer's witness carries only their command output. An item read
-// after release, or one that collects artifacts or names supplied files,
-// would reach the reviewer without its evidence. The private controller
-// drives only the ungated release and fulfillment boundaries, so required
-// proof bound anywhere else would never be judged.
-func ordinaryCovered(row store.ChangeRow, bindings []proof.StageBinding) bool {
-	if len(row.Requirements) == 0 || row.ProofPin == nil {
-		return false
+// ValidateDeliveryPolicy checks the pinned declaration at commissioning. Loading an archive
+// or resolving a writer upgrade alone cannot establish coverage of a new delivery.
+func ValidateDeliveryPolicy(row store.ChangeRow) error {
+	if row.ProofStages == nil || row.ProofPin == nil {
+		return fmt.Errorf(
+			"delivery requires %s and %s at the reviewed base: %w",
+			proof.DeclarationPath,
+			proof.StagePolicyPath,
+			proof.ErrInvalid,
+		)
 	}
+	policy, err := row.ProofStages.Policy(row.ProofPin)
+	if err != nil {
+		return fmt.Errorf("delivery policy: %w", err)
+	}
+	return validateCoverage(row, policy.Bindings)
+}
+
+func validateCoverage(row store.ChangeRow, bindings []proof.StageBinding) error {
 	for _, req := range row.Requirements {
 		if !ordinaryTestItem(req.Item) {
-			return false
+			return fmt.Errorf(
+				"requirement %s needs a pre-release verifier test with a capture and test files. Separate judges, artifacts and supplied files need independent evidence: %w",
+				req.ID,
+				proof.ErrInvalid,
+			)
 		}
 	}
 	release, fulfillment, ok := ordinaryBindings(bindings)
-	return ok && ordinaryObligations(row.ProofPin.Effective.Obligations, release, fulfillment)
+	if !ok || len(row.Requirements) == 0 || row.ProofPin == nil ||
+		!ordinaryObligations(row.ProofPin.Effective.Obligations, release, fulfillment) {
+		return fmt.Errorf(
+			"delivery must cover required claims and checks on the candidate and at fulfillment. Check the bindings in %s: %w",
+			proof.StagePolicyPath,
+			proof.ErrInvalid,
+		)
+	}
+	return nil
 }
 
 func ordinaryTestItem(item evidence.Item) bool {
@@ -37,12 +56,22 @@ func ordinaryTestItem(item evidence.Item) bool {
 }
 
 // ordinaryBindings returns the one required release binding due before publication and the one required
-// fulfillment binding, each selecting both claims and checks. Any other binding refuses the policy.
+// fulfillment binding, each selecting both claims and checks. Task and composition bindings keep their own gates.
 func ordinaryBindings(bindings []proof.StageBinding) (proof.StageBinding, proof.StageBinding, bool) {
 	var release, fulfillment proof.StageBinding
 	for _, b := range bindings {
+		switch b.Stage {
+		case TaskGate, TaskBaseline, TaskWitness, TaskCandidate, "integrate", "round", "take_main":
+			continue
+		case "task", "green", "integration", "conflict":
+			// An older name must match a live binding with the same required work.
+			if !equivalentBinding(b, bindings) {
+				return release, fulfillment, false
+			}
+			continue
+		}
 		if b.Gate != "" || len(b.Checks) != 0 || !b.Scope.Required ||
-			!slices.Contains(b.Scope.Phases, "claim") || !slices.Contains(b.Scope.Phases, checkPart) {
+			!slices.Contains(b.Scope.Phases, "claim") {
 			return release, fulfillment, false
 		}
 		switch {
@@ -55,6 +84,14 @@ func ordinaryBindings(bindings []proof.StageBinding) (proof.StageBinding, proof.
 		}
 	}
 	return release, fulfillment, release.Stage != "" && fulfillment.Stage != ""
+}
+
+func equivalentBinding(b proof.StageBinding, bindings []proof.StageBinding) bool {
+	stage := map[string]string{"task": TaskGate, "green": TaskGate, "integration": "integrate", "conflict": "round"}[b.Stage]
+	return slices.ContainsFunc(bindings, func(live proof.StageBinding) bool {
+		return live.Stage == stage && live.Gate == b.Gate && reflect.DeepEqual(live.Scope, b.Scope) &&
+			reflect.DeepEqual(live.Checks, b.Checks)
+	})
 }
 
 // ordinaryObligations requires that each boundary judge a required pre-release claim as a claim and a required
@@ -71,6 +108,9 @@ func ordinaryObligations(obligations []proof.Obligation, release, fulfillment pr
 			phase, bound := judgedPhase(b, ob)
 			switch {
 			case bound && !ob.Scope.AfterRelease:
+				if phase != "claim" {
+					phase = checkPart
+				}
 				seen[judged{b.Stage, phase}] = true
 			case !bound && (b.Stage == fulfillmentStage || !ob.Scope.AfterRelease):
 				return false

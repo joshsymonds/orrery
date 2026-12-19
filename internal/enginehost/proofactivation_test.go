@@ -19,6 +19,9 @@ scope={required=true,phases=["green"]}
 
 type archiveService struct{ proof.UnavailableStages }
 
+// The archive fixture inspects pinned historical declarations, including absent policies.
+func (archiveService) CheckDeliveryPolicy(store.ChangeRow) error { return nil }
+
 func (archiveService) CheckStagePolicy(_ context.Context, p proof.StagePolicy) error {
 	if len(p.Bindings) != 1 || p.Bindings[0].Stage != "task" {
 		return proof.ErrUnavailable
@@ -32,7 +35,8 @@ func TestProofActivationPin(t *testing.T) {
 		available, success bool
 	}{
 		{"mixed versions and held restart", archiveStages, true, true},
-		{"missing policy", "", false, true},
+		{"archive without policy", "", true, true},
+		{"missing delivery service", "", false, false},
 		{"unavailable", archiveStages, false, false},
 		{"malformed", "version=1\n[[bindings]]", true, false},
 		{"unknown phase", strings.Replace(archiveStages, "green", "unknown", 1), true, false},
