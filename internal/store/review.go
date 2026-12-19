@@ -24,6 +24,9 @@ type Review struct {
 
 	// Slowdowns is the encoded list of slowdowns the review stored at its freeze, "" when none.
 	Slowdowns string
+
+	// PrepareFailure is the last unfrozen review run's output in an EpicFlow.
+	PrepareFailure string
 }
 
 // ReviewVerdict is one reviewer's verdict in a review.

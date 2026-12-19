@@ -33,9 +33,10 @@ const (
 )
 
 // EpicFlow is one epic's rows as the interpreter decides from them: the epic as Epic returns it, its review as
-// EpicReview returns it, its node runs as NodeRuns returns them, its checks as NodeChecks returns them, its evidence
-// runs as EvidenceRuns returns them, less the runs whose kept spec is no longer current with the item now stored under
-// their Item, its steps, its release runs as ReleaseRuns returns them, how many of its triggers and of its
+// EpicReview returns it with any preparation failure, its node runs as NodeRuns returns them, its checks as
+// NodeChecks returns them, its evidence runs as EvidenceRuns returns them, less the runs whose kept spec is no longer
+// current with the item now stored under their Item, its steps, its release runs as ReleaseRuns returns them, how many
+// of its triggers and of its
 // amend_evidence actions are pending, and how many of its planner actions are pending.
 // GapTurns, Unresolvable and Reruns hold its gap turns, its unresolvable gaps and its review reruns as GapTurns,
 // UnresolvableGaps and ReviewReruns return them. Rounds holds its integrate rounds as readIntegrateRounds reads them,
@@ -145,6 +146,7 @@ func readEpicFlow(ctx context.Context, queries *sqlcgen.Queries, id string) (Epi
 	if err != nil {
 		return EpicFlow{}, err
 	}
+	review.PrepareFailure = reviewFailure(review, runs)
 	checks, err := readNodeChecks(ctx, queries, id)
 	if err != nil {
 		return EpicFlow{}, err
@@ -196,6 +198,22 @@ func readEpicFlow(ctx context.Context, queries *sqlcgen.Queries, id string) (Epi
 		GapTurns: gapTurns, Unresolvable: unresolvable, Reruns: reruns, Rounds: rounds, Rulings: rulings,
 		Triages: triages, Takes: takes, Underway: underway, Waiting: waiting,
 	}, nil
+}
+
+// An unfrozen review has no review row. Keep its last preparation error on the
+// flow until a gap round freezes a review with the required evidence.
+func reviewFailure(review Review, runs []NodeRun) string {
+	if review.Frozen != "" {
+		return ""
+	}
+	var latest time.Time
+	var reason string
+	for _, run := range runs {
+		if run.Kind == flowReviewKind && run.State == NodeEnded && run.Revision == "" && run.Ended.After(latest) {
+			reason, latest = run.Output, run.Ended
+		}
+	}
+	return reason
 }
 
 // readPendingCounts returns how many of epic id's triggers are pending, how many of its amend_evidence planner actions

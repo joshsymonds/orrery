@@ -24,42 +24,39 @@ const (
 	closePart          = "close "
 )
 
-// prepareReview freezes the review of epic at its candidate, or at its stored base when it has none, which gives the review
-// run at act's path that revision and sets the epic reviewing. The slowdowns of the epic at that revision are stored for
-// the review before it freezes (recordSlowdowns).
+// A full review needs the deciding checks before it can freeze, including when a gap
+// round supplies the first integration. Ending without a freeze leaves the whole
+// review due. The planner must see why it could not run alongside any task gaps.
 func (r *Runner) prepareReview(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
-	base, err := reviewRevisionOf(epic)
+	revisionOf := reviewRevisionOf
+	freeze, end := r.store.FreezeReview, r.store.EndReview
+	if act.NodeKind == gapReviewNodeKind {
+		revisionOf = storedBaseOf
+		freeze, end = r.store.FreezeGapReview, r.store.EndGapReview
+	}
+	revision, err := revisionOf(epic)
 	if err != nil {
 		return err
 	}
-	if slowdownErr := r.recordSlowdowns(ctx, epic, base); slowdownErr != nil {
-		return slowdownErr
+	if err = r.recordSlowdowns(ctx, epic, revision); err != nil {
+		reason := fmt.Sprintf("review could not start at %s: %v", revision, err)
+		if err = end(ctx, epic.ID, act.Path, act.Run.Attempt, reason, nil, nil, at); err != nil {
+			return fmt.Errorf("record %s: %w", reason, err)
+		}
+		return nil
 	}
-	if err = r.store.FreezeReview(ctx, epic.ID, act.Path, act.Run.Attempt, base, at); err != nil {
+	if err = freeze(ctx, epic.ID, act.Path, act.Run.Attempt, revision, at); err != nil {
 		return fmt.Errorf("freeze review of epic %s: %w", epic.ID, err)
 	}
 	return nil
 }
 
-// prepareGapReview freezes the review of epic at its stored base for the gap round's review run at act's path, through
-// the store's FreezeGapReview, which sets the run's revision and leaves the epic's phase as it is.
-func (r *Runner) prepareGapReview(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
-	base, err := storedBaseOf(epic)
-	if err != nil {
-		return err
-	}
-	if err = r.store.FreezeGapReview(ctx, epic.ID, act.Path, act.Run.Attempt, base, at); err != nil {
-		return fmt.Errorf("freeze gap review of epic %s: %w", epic.ID, err)
-	}
-	return nil
-}
-
 // gapReviewWork carries out the work of a gap round's review run at act's path: its prepare freezes the review at the
-// stored base (prepareGapReview), and its start starts the units its review asks for, as a review run's start does.
+// stored base (prepareReview), and its start starts the units its review asks for, as a review run's start does.
 func (r *Runner) gapReviewWork(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	switch act.Work {
 	case kinds.ActPrepare:
-		return r.prepareGapReview(ctx, epic, act, at)
+		return r.prepareReview(ctx, epic, act, at)
 	case kinds.ActStart:
 		act.NodeKind = reviewNodeKind
 		return r.start(ctx, epic, act)
