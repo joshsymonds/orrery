@@ -39,7 +39,8 @@ func (e *EpicCallerEvents) informationalContract(ctx context.Context, event stor
 
 // informationalPhase reports whether the phase event of entry only repeats information conveyed by a separate durable event.
 func (e *EpicCallerEvents) informationalPhase(ctx context.Context, entry store.EpicAttention) (bool, error) {
-	if !store.ShippedPhase(entry.Phase) && !(entry.Phase == store.PhaseStopped && entry.PendingReleaseStop) {
+	coveredStop := entry.Phase == store.PhaseStopped && entry.PendingReleaseStop
+	if !store.ShippedPhase(entry.Phase) && !coveredStop {
 		return false, nil
 	}
 	member, err := e.store.OrdinaryDeliveryMember(ctx, entry.Epic)

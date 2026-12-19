@@ -132,14 +132,7 @@ func attentionOf(
 		Stuck: mapInOrder(stuck, dueResumeOf),
 	}
 	entry.LatestTell = latestOwnerTell(tells, heard)
-	// stopEpicRelease records the release_step park, detailed steerer tell and phase
-	// together. Owner notification (Told) is independent of steerer delivery.
-	if head.Phase == PhaseStopped && ParkClass(head.ParkClass) == ParkClassReleaseStep && head.Parked != "" {
-		entry.PendingReleaseStop = slices.ContainsFunc(tells, func(tell sqlcgen.EpicTell) bool {
-			return tell.At == head.PhaseAt && tell.Text == head.Parked && tell.Question == 0 &&
-				TellAudience(tell.Audience) == TellSteerer && tell.SteererDelivered == 0
-		})
-	}
+	entry.PendingReleaseStop = pendingReleaseStop(head, tells)
 	if noEnded {
 		return entry, nil
 	}
@@ -156,6 +149,18 @@ func attentionOf(
 	entry.Latest = latest
 	entry.LatestAsked = int(asked)
 	return entry, nil
+}
+
+// stopEpicRelease records the release_step park, detailed steerer tell and phase
+// together. Owner notification (Told) is independent of steerer delivery.
+func pendingReleaseStop(head sqlcgen.Epic, tells []sqlcgen.EpicTell) bool {
+	if head.Phase != PhaseStopped || ParkClass(head.ParkClass) != ParkClassReleaseStep || head.Parked == "" {
+		return false
+	}
+	return slices.ContainsFunc(tells, func(tell sqlcgen.EpicTell) bool {
+		return tell.At == head.PhaseAt && tell.Text == head.Parked && tell.Question == 0 &&
+			TellAudience(tell.Audience) == TellSteerer && tell.SteererDelivered == 0
+	})
 }
 
 // latestOwnerTell returns the time of the newest of tells that the owner of an epic is told, which a steering session

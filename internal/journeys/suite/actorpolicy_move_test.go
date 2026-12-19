@@ -27,11 +27,11 @@ const (
 
 // moveParticipants is the order in which the moving delivery's participants finish their turns.
 func moveParticipants(broken bool) []string {
-	roles := []string{"implementer", "verifier", moveIntegrator}
+	roles := []string{"implementer", "verifier", moveIntegrator, "verifier"}
 	if broken {
-		return roles
+		return roles[:3]
 	}
-	return append(roles, "verifier")
+	return roles
 }
 
 // movePolicyChecks judges the participant facts of ordinaryMove's delivery. Exactly moveParticipants finish, in
@@ -216,11 +216,11 @@ func moveTrace(t *testing.T, broken bool) []journeys.Event {
 	approved, head := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	for _, f := range moveFacts(t, broken) {
 		at := journeys.Event{Source: "peer", Role: f.Role, Attempt: f.Attempt}
-		switch {
-		case f.Role == "implementer":
+		switch f.Role {
+		case "implementer":
 			events = slices.Concat(events, movePolicyCommand(at, "ok", "git", "rev-parse", "HEAD"),
 				movePolicyCommand(at, "ok", "tee", "greeting.go"))
-		case f.Role == moveIntegrator:
+		case moveIntegrator:
 			merged := movePolicyFact(at, "merge-commit", head)
 			check, checked := "ok", movePolicyFact(at, "merge-checked", head)
 			if broken {
