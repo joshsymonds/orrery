@@ -76,6 +76,10 @@ func fanoutTrace(t *testing.T) []journeys.Event {
 	both := fanoutDependents()
 	recorded := observer("recorded", fanoutRecorded, fanoutFact{Path: fanoutPath, Entries: 1})
 	recorded.Kind = journeys.Command
+	review, err := json.Marshal(ordinaryReviewed{Candidate: fanoutCommit("5"), Claims: ordinaryObligations()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return []journeys.Event{
 		recorded,
 		turn("t1-start", fanoutInterfaceAttempt, "start"),
@@ -97,6 +101,8 @@ func fanoutTrace(t *testing.T) []journeys.Event {
 		}),
 		step("resolved", "integrator", fanoutIntegratorAttempt, journeys.Command, fanoutResolved, "end",
 			fanoutFact{Task: fanoutBrief, Commit: fanoutCommit("4"), Sides: both}),
+		{ID: "reviewed", Source: "reviewer", Kind: journeys.Proof, Name: ordinaryReviewEvent, Role: "verifier",
+			Attempt: "process-15", Phase: "end", Outcome: ordinaryApproved, Data: review},
 		observer("publication", "publication", fanoutFact{}),
 		observer("combined", fanoutCombined, fanoutFact{Commit: fanoutCommit("5"), Passed: fanoutTests()}),
 	}
@@ -302,6 +308,18 @@ func TestFanoutVerdictRejectsEachFault(t *testing.T) {
 			set("resolved", func(f *fanoutFact) { f.Task = fanoutFormal })},
 	}
 	combined := []fault{
+		{"unreviewed release", []string{fanoutCombinedCheck}, []fleetEdit{fleetDrop("reviewed")}},
+		{
+			"review after publication",
+			[]string{fanoutCombinedCheck},
+			[]fleetEdit{fleetMove("reviewed", "publication", true)},
+		},
+		{"repeated approval", []string{fanoutCombinedCheck}, []fleetEdit{fleetRepeat("reviewed")}},
+		{
+			"different reviewed commit",
+			[]string{fanoutCombinedCheck},
+			set("combined", func(f *fanoutFact) { f.Commit = fanoutCommit("6") }),
+		},
 		{"no combined check", []string{fanoutCombinedCheck}, []fleetEdit{fleetDrop("combined")}},
 		{"a dependent's test absent from the release", []string{fanoutCombinedCheck},
 			set("combined", func(f *fanoutFact) { f.Passed = []string{"TestGreeting", "TestFormal"} })},

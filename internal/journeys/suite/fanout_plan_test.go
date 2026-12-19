@@ -98,3 +98,30 @@ func TestFanoutAudienceCapture(t *testing.T) {
 		}
 	}
 }
+
+func TestFanoutWriterRequiresItsOwnFailure(t *testing.T) {
+	t.Parallel()
+	head := fanoutCommit("a")
+	prompt := "You implement task T3 of epic greeting in this worktree, whose task base is " + head + ".\n" +
+		"Capture: /usr/bin/env go test -count=1 -v -overlay=testdata/brief.json -run '^TestBrief$' . (limit 300s)\n" +
+		"Baseline receipt 0123456789abcdef0123456789abcdef at " + head + ": exit 1\n" +
+		"Its stdout ends:\n--- FAIL: TestBrief (0.00s)\n"
+	if task, err := fanoutBaseline(prompt, head); err != nil || task != fanoutBrief {
+		t.Fatalf("got %q, %v", task, err)
+	}
+	for _, change := range [][2]string{
+		{"T3", "T2"},
+		{"brief.json", "formal.json"},
+		{"at " + head, "at " + fanoutCommit("b")},
+		{"exit 1", "exit 0"},
+		{"--- FAIL: TestBrief", "--- FAIL: TestBriefly"},
+		{"--- FAIL: TestBrief", "build failed"},
+	} {
+		if _, err := fanoutBaseline(strings.Replace(prompt, change[0], change[1], 1), head); err == nil {
+			t.Errorf("accepted %q replaced by %q", change[0], change[1])
+		}
+	}
+	if _, err := fanoutBaseline(prompt, fanoutCommit("b")); err == nil {
+		t.Error("accepted receipt from another checkout")
+	}
+}
