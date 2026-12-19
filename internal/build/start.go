@@ -151,7 +151,7 @@ func (r *Runner) implementerStart(
 	if bindErr := r.bindTaskGate(ctx, &start, task, gate); bindErr != nil {
 		return enginehost.StepStart{}, bindErr
 	}
-	if r.ordinary && start.CommandGate != nil && integrationOwnsGate(epic, task, gate) {
+	if start.CommandGate != nil && integrationOwnsGate(epic, task, gate) {
 		start.CommandGate = nil
 	}
 	return start, nil
@@ -166,13 +166,13 @@ func integrationOwnsGate(epic store.ChangeRow, task store.ChangeTask, gate gates
 		slices.Contains(epic.DoneGates, gate.Name)
 }
 
-// implementerBrief returns the brief of an implementer step of task in epic: under the private ordinary delivery, for
+// implementerBrief returns the brief of an implementer step of task in epic: for
 // a task whose every proof is a capture, the ordinary brief with the engine's baseline receipts (OrdinaryBrief), and
 // otherwise the brief with the task's red evidence run (BriefAfter).
 func (r *Runner) implementerBrief(
 	ctx context.Context, epic store.ChangeRow, task store.ChangeTask, gate gates.Gate, previous PreviousAttempt,
 ) (string, error) {
-	if r.ordinary && task.OrdinaryCaptures() {
+	if task.OrdinaryCaptures() {
 		reds, err := r.ordinaryBaseline(ctx, epic.ID, task)
 		if err != nil {
 			return "", err

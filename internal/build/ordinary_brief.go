@@ -11,7 +11,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/taskspec"
 )
 
-// OrdinaryBrief renders the prompt of an implementer step for task of epic under the private ordinary delivery: the
+// OrdinaryBrief renders the prompt of an implementer step for task of epic: the
 // task and its spec version lines, its Deliverable, owned files and test changes, its gate, the gate-needed changes
 // its earlier tries declared, each proof's claim and capture with the baseline receipt the engine ran at the task's
 // base (reds, by proof position), the Requirements it covers and the epic's Must Not Ship entries, the previous try and

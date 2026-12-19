@@ -251,7 +251,6 @@ func (r *Runner) view(ctx context.Context, epic store.ChangeRow, task store.Chan
 		ReviewGates: epic.ReviewGates,
 		NoVerify:    noVerify(epic, task), Task: task, Branch: tip, Candidate: epic.Candidate, Now: r.now(),
 	}
-	view.ordinary = r.ordinary
 	if err := r.readUnit(ctx, epic, task, &view); err != nil {
 		return View{}, err
 	}
@@ -276,7 +275,7 @@ func (r *Runner) view(ctx context.Context, epic store.ChangeRow, task store.Chan
 // readUnit sets the parts of view that describe task's current unit: its evidence run or step by the derived id of the
 // unit, the judge step of an evidence run that ended with no verdict (runJudge), the reproduction check of a test
 // item's green unit with the judge steps of a reproduction that exited 0 without timing out, and the runs of the unit
-// at its earlier reruns (readEarlier). An ordinary red or green unit reads its capture check alone (readOrdinary), and
+// at its earlier reruns (readEarlier). A capture unit reads its check and any bound proof stages (readOrdinary), and
 // an ordinary task at implement reads its baseline receipts (readOrdinaryReds).
 func (r *Runner) readUnit(ctx context.Context, epic store.ChangeRow, task store.ChangeTask, view *View) error {
 	if ordinaryUnit(*view) {

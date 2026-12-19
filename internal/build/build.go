@@ -13,7 +13,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -77,7 +76,7 @@ const (
 // order, each one started under the unit's current rerun. RunJudge is the judge step the evidence run of the current
 // unit names, read when the run ended with no verdict and names one. Now is the Runner's clock when the view was read.
 //
-// Under the private ordinary delivery (ordinary), an ordinary red or green unit (ordinaryUnit) reads its capture check
+// A red or green unit with engine-run captures reads its capture check
 // as ordinaryCheck, and the checks of its earlier reruns as ordinaryEarlier when that check did not run or exited
 // store.EnvironmentExit; an ordinary task at implement whose implementer has not started reads its baseline receipts
 // as ordinaryReds.
@@ -85,7 +84,6 @@ type View struct {
 	staged          bool
 	proofWaiting    bool
 	proofFailure    string
-	ordinary        bool
 	ordinaryCheck   *store.NodeCheck
 	ordinaryEarlier []store.NodeCheck
 	ordinaryReds    []store.NodeCheck
@@ -268,6 +266,7 @@ type Store interface {
 	Epics(ctx context.Context) ([]store.ChangeRow, error)
 	EvidenceRun(ctx context.Context, id string) (store.EvidenceRun, error)
 	NodeCheck(ctx context.Context, id string) (store.NodeCheck, error)
+	NodeChecks(ctx context.Context, epic string) ([]store.NodeCheck, error)
 	BaseCost(ctx context.Context, epic string) ([]store.NodeCheck, error)
 	MeasuredDurations(ctx context.Context, project string) ([]store.MeasuredDuration, error)
 	SetTaskBuild(ctx context.Context, epic string, seq int64, from, to store.TaskBuild) error
@@ -440,11 +439,9 @@ type Config struct {
 // Runner moves the builds of the tasks of accepted epics, one pass each time the epic flow calls PassTasks. afterFunc
 // runs a function once a duration has passed, on a goroutine of its own; New makes it time.AfterFunc. waitMu guards
 // waking, the tasks, keyed by epic and seq, whose wake afterFunc holds and has not run. rulingMu guards rulings, the
-// rulings on exceptional runs under way, keyed by grant. ordinary is whether the controller runs the private ordinary
-// delivery (ordinary.Enabled), fixed for the process.
+// rulings on exceptional runs under way, keyed by grant.
 type Runner struct {
 	proofStages enginehost.ProofStages
-	ordinary    bool
 
 	store     Store
 	steps     Steps
@@ -473,7 +470,6 @@ type Runner struct {
 func New(cfg Config) *Runner {
 	runner := &Runner{
 		proofStages: enginehost.NewProofStages(cfg.ProofStages),
-		ordinary:    ordinary.Enabled(),
 
 		store: cfg.Store, steps: cfg.Steps, evidence: cfg.Evidence, checks: cfg.Checks, getenv: cfg.Getenv,
 		stateDir: cfg.StateDir, git: cfg.Git, hosts: cfg.Hosts, now: cfg.Now, logger: cfg.Logger, wake: cfg.Wake,

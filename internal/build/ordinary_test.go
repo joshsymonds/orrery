@@ -30,10 +30,10 @@ func ordinaryTask(build store.TaskBuild) store.ChangeTask {
 	return store.ChangeTask{Seq: 2, Title: "Greet from the CLI", Build: build, Evidence: ordinaryItem()}
 }
 
-// ordinaryView is the view of ordinaryTask at build under the ordinary delivery, with check as its unit's capture.
+// ordinaryView is the view of ordinaryTask at build, with check as its unit's capture.
 func ordinaryView(build store.TaskBuild, check *store.NodeCheck) View {
 	return View{
-		ordinary: true, Epic: decideEpic, Branch: decideBranch, Task: ordinaryTask(build), ordinaryCheck: check,
+		Epic: decideEpic, Branch: decideBranch, Task: ordinaryTask(build), ordinaryCheck: check,
 	}
 }
 
@@ -95,8 +95,6 @@ func TestDecideOrdinary(t *testing.T) {
 		"change failing there"
 	stopped := ordinaryView(red, nil)
 	stopped.Paused = true
-	legacy := ordinaryView(red, nil)
-	legacy.ordinary = false
 	supplied := ordinaryView(red, nil)
 	supplied.Task.AdditionalEvidence = []evidence.Item{{Supplied: []string{"docs/read.md"}, Conclusion: "reads"}}
 	multi := ordinaryView(red, endedCheck("red-check", decideBranch, 1, ordinaryFail))
@@ -177,15 +175,7 @@ func TestDecideOrdinary(t *testing.T) {
 			want: Action{Kind: ActMove, Next: greenRerun},
 		},
 		{
-			name: "outside the ordinary delivery red runs the legacy evidence run",
-			view: legacy,
-			want: Action{
-				Kind: ActStartRun, Phase: StageRed, Revision: decideBranch,
-				ID: RunID(decideEpic, ordinaryTask(red), StageRed, 0, 0),
-			},
-		},
-		{
-			name: "a task with a supplied proof keeps the legacy evidence run",
+			name: "a task with a supplied proof collects files through the evidence service",
 			view: supplied,
 			want: Action{
 				Kind: ActStartRun, Phase: StageRed, Revision: decideBranch,
@@ -290,7 +280,7 @@ func TestOrdinaryWaitingForCheck(t *testing.T) {
 	}
 }
 
-// TestOrdinaryBrief checks that the implementer's brief under the ordinary delivery carries the engine's baseline
+// TestOrdinaryBrief checks that the implementer's brief carries the engine's baseline
 // receipt, the capture, and the test-first instruction, and names no gatherer or evidence judge.
 func TestOrdinaryBrief(t *testing.T) {
 	t.Parallel()

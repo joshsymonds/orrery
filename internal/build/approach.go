@@ -19,7 +19,7 @@ func rungUnstarted(view View) bool {
 	case StageImplement:
 		return view.Step == nil && build.Refs == ""
 	case StageRed:
-		return view.Run == nil
+		return view.Run == nil && view.ordinaryCheck == nil
 	}
 	return false
 }
@@ -49,7 +49,7 @@ func checkingDue(view View) bool {
 		return true
 	}
 	task := view.Task
-	if view.ordinary && task.OrdinaryCaptures() {
+	if task.OrdinaryCaptures() {
 		return !ordinaryRedsComplete(task, view.ordinaryReds)
 	}
 	// A change of approach can interrupt a run between proofs. It starts the next try at implement, as does a

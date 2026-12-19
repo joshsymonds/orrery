@@ -76,9 +76,6 @@ func Decide(view View) Action {
 	if action, waiting := faultWaiting(view); waiting {
 		return action
 	}
-	if ordinaryUnit(view) {
-		return decideOrdinary(view)
-	}
 	if view.staged {
 		return decideStagedProof(view)
 	}
@@ -108,7 +105,7 @@ func decideStagedProof(view View) Action {
 		if view.proofFailure != "" {
 			return spend(view, greenFailure(view.Task, view.proofFailure))
 		}
-		if view.Run == nil {
+		if view.ordinaryCheck == nil && view.Run == nil {
 			return greenStart(view)
 		}
 	}
@@ -118,6 +115,9 @@ func decideStagedProof(view View) Action {
 // decideStage returns the action for a build that no hold or approach move decides, by its stage. A fresh task starts at
 // red, or at implement when it is closure-kind, since a closure-kind task runs no red and no green.
 func decideStage(view View) Action {
+	if ordinaryUnit(view) {
+		return decideOrdinary(view)
+	}
 	switch view.Task.Build.Stage {
 	case "":
 		return decideFresh(view)
