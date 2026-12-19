@@ -67,6 +67,11 @@ func TestAfterTasksMovesWorktreeResumesOntoStoredBase(t *testing.T) {
 		"decision": "rerun", "after_tasks": []int64{2},
 	}))
 	f.runner.PassTasks(f.ctx, passEpic, []int64{1})
+	if check := f.lastCheck(); check.Revision != newBase || f.task().Build.Stage != StageRed {
+		t.Fatalf("expected a fresh baseline before resuming: %+v", check)
+	}
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
+	f.runner.PassTasks(f.ctx, passEpic, []int64{1})
 	if d := f.epic().Decisions; len(d) == 0 || d[len(d)-1].Text != "T1 rerun after T2: the code says so" {
 		t.Errorf("decisions = %+v, want the rerun behind the integrated T2 recorded", d)
 	}

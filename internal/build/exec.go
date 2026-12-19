@@ -289,6 +289,9 @@ func (r *Runner) unitFacts(ctx context.Context, view View, action Action) (failu
 	case failureCheck:
 		return checkFacts(*view.Step), true, nil
 	case failureGreen:
+		if check := view.ordinaryCheck; check != nil {
+			return captureFacts(*check, view.Task.Build.ProofPos), true, nil
+		}
 		log, err := r.runLog(ctx, *view.Run)
 		if err != nil {
 			return failureFacts{}, false, err

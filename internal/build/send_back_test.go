@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -20,7 +19,7 @@ func TestSendBackReopenedImplementStartsUnderNewID(t *testing.T) {
 	plan.Actions = []store.EpicActionInput{{Kind: store.ActionSendBack, Task: 1, Reason: sendBackReason}}
 	f := newPlanFixture(t, plan)
 	f.pass()
-	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	old := f.lastStart().ID
 	commit := buildObject(t, f.repo, f.base)
@@ -31,6 +30,11 @@ func TestSendBackReopenedImplementStartsUnderNewID(t *testing.T) {
 	f.carryPendingSendBack()
 
 	before := len(f.steps.starts)
+	f.pass()
+	if got := f.lastCheck(); got.Path != store.OrdinaryReceiptPath(1, 1, StageRed, 0) || len(f.steps.starts) != before {
+		t.Fatalf("expected fresh reopened baseline, got %+v", got)
+	}
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	if got := len(f.steps.starts) - before; got != 1 {
 		t.Fatalf("Start calls after the send_back = %d, want one new implement step", got)
@@ -73,7 +77,7 @@ func TestSendBackReopenedImplementStartsInAFreshWorktree(t *testing.T) {
 	plan.Actions = []store.EpicActionInput{{Kind: store.ActionSendBack, Task: 1, Reason: sendBackReason}}
 	f := newPlanFixture(t, plan)
 	f.pass()
-	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	old := f.lastStart()
 	buildRun(t, old.Workspace, "commit", "-q", "--allow-empty", "-m", "dropped work")
@@ -81,6 +85,11 @@ func TestSendBackReopenedImplementStartsInAFreshWorktree(t *testing.T) {
 	f.carryPendingSendBack()
 
 	before := len(f.steps.starts)
+	f.pass()
+	if got := f.lastCheck(); got.Path != store.OrdinaryReceiptPath(1, 1, StageRed, 0) || len(f.steps.starts) != before {
+		t.Fatalf("expected fresh reopened baseline, got %+v", got)
+	}
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	if got := len(f.steps.starts) - before; got != 1 {
 		t.Fatalf("Start calls after the send_back = %d, want one new implement step", got)

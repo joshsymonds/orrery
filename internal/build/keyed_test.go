@@ -56,8 +56,14 @@ func (f *passFixture) keyedStateOf() keyedState {
 // of orreryd leaves.
 func (f *passFixture) runnerOver(s Store, logger *slog.Logger) *Runner {
 	return New(Config{
-		Store: s, Steps: f.steps, Evidence: f.evidence, Getenv: f.getenv, StateDir: f.stateDir, Now: passClock,
-		Logger: logger,
+		Store:    s,
+		Steps:    f.steps,
+		Evidence: f.evidence,
+		Checks:   f.checks,
+		Getenv:   f.getenv,
+		StateDir: f.stateDir,
+		Now:      passClock,
+		Logger:   logger,
 	})
 }
 
@@ -73,8 +79,8 @@ func (f *passFixture) startCounts() map[string]int {
 // runCounts returns how many times the fixture's evidence was asked to start each run, under each id.
 func (f *passFixture) runCounts() map[string]int {
 	counts := make(map[string]int)
-	for _, run := range f.evidence.runs {
-		counts[run.id]++
+	for _, run := range f.checks.runs {
+		counts[run.ID]++
 	}
 	return counts
 }
@@ -85,12 +91,12 @@ func TestKeyedRedRunFoundByItsIDAfterRestartIsNotStartedAgain(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	f.pass()
-	red := f.runID(StageRed, 0, 0)
+	red := f.checkID(StageRed, 0, 0)
 	want := map[string]int{red: 1}
 	if got := f.runCounts(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("RunTask counts after the first pass = %v, want %v", got, want)
+		t.Fatalf("Capture counts after the first pass = %v, want %v", got, want)
 	}
-	runBefore, err := f.store.EvidenceRun(f.ctx, red)
+	runBefore, err := f.store.NodeCheck(f.ctx, red)
 	if err != nil {
 		t.Fatalf("EvidenceRun: %v", err)
 	}
@@ -99,9 +105,9 @@ func TestKeyedRedRunFoundByItsIDAfterRestartIsNotStartedAgain(t *testing.T) {
 	f.runnerOver(f.store, nil).pass(f.ctx)
 
 	if got := f.runCounts(); !reflect.DeepEqual(got, want) {
-		t.Errorf("RunTask counts after the rebuilt pass = %v, want %v", got, want)
+		t.Errorf("Capture counts after the rebuilt pass = %v, want %v", got, want)
 	}
-	runAfter, err := f.store.EvidenceRun(f.ctx, red)
+	runAfter, err := f.store.NodeCheck(f.ctx, red)
 	if err != nil || !reflect.DeepEqual(runAfter, runBefore) {
 		t.Errorf("evidence run after the rebuilt pass = %+v, %v, want %+v", runAfter, err, runBefore)
 	}
@@ -154,9 +160,9 @@ func TestKeyedBranchCreatedBeforeItsCreatedMarkIsAdoptedNotMadeAgain(t *testing.
 	if got := buildRun(t, f.repo, "rev-parse", BranchRef(passEpic)); got != f.base {
 		t.Errorf("epic branch = %s, want the base %s", got, f.base)
 	}
-	want := map[string]int{f.runID(StageRed, 0, 0): 1}
+	want := map[string]int{f.checkID(StageRed, 0, 0): 1}
 	if got := f.runCounts(); !reflect.DeepEqual(got, want) {
-		t.Errorf("RunTask counts = %v, want %v", got, want)
+		t.Errorf("Capture counts = %v, want %v", got, want)
 	}
 }
 
@@ -167,7 +173,7 @@ func reviewStageFixture(t *testing.T, reviewGates ...string) *passFixture {
 	f := newPassFixture(t, reviewGates...)
 	f.setGreen(1, evidence.VerdictHolds)
 	f.setBuild(store.TaskBuild{
-		Stage: StageReview, Base: f.base, Attempt: 1, Revision: f.base, GreenRun: f.runID(StageGreen, 1, 0),
+		Stage: StageReview, Base: f.base, Attempt: 1, Revision: f.base,
 	})
 	return f
 }
@@ -177,7 +183,7 @@ func redHoldsFixture(t *testing.T) *passFixture {
 	t.Helper()
 	f := newPassFixture(t)
 	f.pass()
-	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictHolds)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{})
 	return f
 }
 
@@ -221,7 +227,7 @@ func TestKeyedRepeatedWritesFromStateBeforeChangeNoRow(t *testing.T) {
 			},
 			want: ActMove,
 		},
-		{name: "red holds note", setup: redHoldsFixture, want: ActMove},
+		{name: "red holds reassessment", setup: redHoldsFixture, want: ActPark},
 		{
 			name: "accept",
 			setup: func(t *testing.T) *passFixture {

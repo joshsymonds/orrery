@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -35,13 +34,15 @@ func TestTaskBranchSendBackCutsNextBranchAndLeavesOld(t *testing.T) {
 	plan.Actions = []store.EpicActionInput{{Kind: store.ActionSendBack, Task: 1, Reason: sendBackReason}}
 	f := newPlanFixture(t, plan)
 	f.pass()
-	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	old := f.lastStart()
 	commit := buildCommit(t, old.Workspace)
 	f.carryPendingSendBack()
 
 	before := len(f.steps.starts)
+	f.pass()
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	if got := len(f.steps.starts) - before; got != 1 {
 		t.Fatalf("Start calls after the send_back = %d, want one new implement step", got)
@@ -87,7 +88,7 @@ func TestTaskBranchAcceptPinsTaskRef(t *testing.T) {
 	commit := buildCommit(t, workspace)
 	f.setStep(passStep(StageImplement, 1, 0), "done", `{"summary":"done","commit":"`+commit+`"}`)
 	f.pass()
-	f.addRun(f.runID(StageGreen, 1, 0), evidence.PhaseGreen, commit, 0, evidence.VerdictHolds)
+	f.finishCheck(f.checkID(StageGreen, 1, 0), store.NodeCheckEnd{})
 	f.pass()
 	if task := f.task(); task.Status != "done" {
 		t.Fatalf("task status %q, want done", task.Status)
@@ -149,13 +150,15 @@ func TestTaskBranchNeverRebasedOrReset(t *testing.T) {
 	f := newPlanFixture(t, plan)
 	identify(t, f.repo)
 	f.pass()
-	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	first := f.lastStart().Workspace
 	ladderCarryWork(t, first, "mine.go", "package mine\n")
 	c1 := buildHead(t, first)
 	f.carryPendingSendBack()
 	before := len(f.steps.starts)
+	f.pass()
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	if got := len(f.steps.starts) - before; got != 1 {
 		t.Fatalf("Start calls after the send_back = %d, want one new implement step", got)

@@ -68,20 +68,21 @@ func TestTaskVersionCheckingGreenAtTheBaseIsAccepted(t *testing.T) {
 	f.setBuild(store.TaskBuild{Stage: StageGreen, Base: f.base, Attempt: 1, Revision: f.base})
 
 	f.pass()
-	green := f.lastRun()
-	if want := f.runID(StageGreen, 1, 0); green.id != want || green.revision != f.base {
-		t.Fatalf("green run %s at %s, want %s at the base %s", green.id, green.revision, want, f.base)
+	green := f.lastCheck()
+	if want := f.checkID(StageGreen, 1, 0); green.ID != want || green.Revision != f.base {
+		t.Fatalf("green run %s at %s, want %s at the base %s", green.ID, green.Revision, want, f.base)
 	}
-	f.addRun(green.id, evidence.PhaseGreen, f.base, 0, evidence.VerdictHolds)
-	runs := len(f.evidence.runs)
+	f.finishCheck(green.ID, store.NodeCheckEnd{Exit: 0})
+	runs := len(f.checks.runs)
 	f.pass()
 
 	task := f.task()
-	if task.Status != taskDone || task.Build.Review != ReviewUnreviewed || task.Build.GreenRun != green.id {
+	if task.Status != taskDone || task.Build.Review != ReviewUnreviewed ||
+		store.OrdinaryCandidate(f.receipts(), task)[0].ID != green.ID {
 		t.Errorf("task status %q review %q green run %q, want done, unreviewed, with green run %s", task.Status,
-			task.Build.Review, task.Build.GreenRun, green.id)
+			task.Build.Review, store.OrdinaryCandidate(f.receipts(), task)[0].ID, green.ID)
 	}
-	if got := len(f.evidence.runs) - runs; got != 0 {
+	if got := len(f.checks.runs) - runs; got != 0 {
 		t.Errorf("RunTask calls after the green run held = %d, want 0", got)
 	}
 }
@@ -112,11 +113,16 @@ func TestTaskVersionChangeOfApproachSupersedesACheckingVersion(t *testing.T) {
 		t.Errorf("steps started = %d, want none before version 3's red run", got)
 	}
 	attempt := f.task().Build.Attempt
-	red := f.lastRun()
-	if want := f.runID(StageRed, attempt, 0); red.id != want || red.phase != StageRed {
+	red := f.lastCheck()
+	if want := f.checkID(
+		StageRed,
+		attempt,
+		0,
+	); red.ID != want ||
+		red.Path != store.OrdinaryReceiptPath(1, f.task().Generation, StageRed, 0) {
 		t.Fatalf("last run %+v, want red %s", red, want)
 	}
-	f.addRun(red.id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(red.ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 
 	task = f.task()
@@ -154,11 +160,11 @@ func TestTaskVersionCheckingVersionRunsRedAfterASendBack(t *testing.T) {
 		t.Errorf("steps started = %d, want none before version 2's red run", got)
 	}
 	task := f.task()
-	red := f.lastRun()
-	if want := RunID(unitScope(passEpic, task), task, StageRed, task.Build.Attempt, task.Build.Rerun); red.id != want {
+	red := f.lastCheck()
+	if want := ordinaryCheckID(passEpic, task, task.Build.Rerun); red.ID != want {
 		t.Fatalf("last run %+v, want red %s", red, want)
 	}
-	f.addRun(red.id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(red.ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 
 	task = f.task()

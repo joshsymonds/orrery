@@ -1,13 +1,11 @@
 package build
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -20,28 +18,6 @@ import (
 
 // repeatCheck is the gate the checks_failed steps of these tests fail.
 const repeatCheck = "test"
-
-// repeatEvidence is the fixture's evidence, whose runs read back the logs the test gives them, so a green run's
-// signature reads the test names its log holds.
-type repeatEvidence struct {
-	*passEvidence
-	logs map[string]string
-}
-
-// Artifact returns the log the test gave run, which is the stdout log a green run's signature reads.
-func (e repeatEvidence) Artifact(_ context.Context, run, _ string) ([]byte, string, error) {
-	return []byte(e.logs[run]), "", nil
-}
-
-// repeatUseLogs makes the fixture's runner read each run's log from the map it returns, keyed by run id.
-func repeatUseLogs(f *passFixture) map[string]string {
-	logs := map[string]string{}
-	f.runner = New(Config{
-		Store: f.store, Steps: f.steps, Evidence: repeatEvidence{passEvidence: f.evidence, logs: logs},
-		Getenv: f.getenv, StateDir: f.stateDir, Now: passClock,
-	})
-	return logs
-}
 
 // repeatFail ends task 1's implementer step at attempt as checks_failed, with repeatCheck failing with output and the
 // model's reason, and runs the passes that read it: the failing pass and one after it. It returns the steps the runner
@@ -207,23 +183,28 @@ func TestFailureRepeatHandsOffABASettlesOnTheSecondA(t *testing.T) {
 func TestFailureRepeatHandsOffGreenNotMetRepeatParks(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
-	logs := repeatUseLogs(f)
+	f.baseline(f.task(), f.base)
+	fail := func(attempt int64, timing string) {
+		f.setBuild(store.TaskBuild{Stage: StageGreen, Base: f.base, Attempt: attempt, Revision: f.base})
+		f.recordCheck(f.task(), store.NodeCheckEnd{Exit: 1, Stdout: testOutput("TestLedgerBalances", timing)})
+	}
 	repeatRoles(f)
-	f.setGreen(1, evidence.VerdictFails)
-	logs[f.runID(StageGreen, 1, 0)] = testOutput("TestLedgerBalances", "0.03")
+	fail(1, "0.03")
 	before := len(f.steps.starts)
 	f.pass()
 	f.pass()
 	repeatTurnStarted(f, before)
 	ladderNextTry(f, writerImplementer)
-	f.setGreen(2, evidence.VerdictFails)
-	logs[f.runID(StageGreen, 2, 0)] = testOutput("TestLedgerBalances", "7.41")
+	fail(2, "7.41")
 	before = len(f.steps.starts)
 	f.pass()
 	f.pass()
 	parked := repeatParkedFor(f, 2)
 	repeatNoTurn(f, before)
-	const cause = "green not met: exit 0, verdict fails: the judge read the log"
+	cause := f.task().Rungs[0].Reason
+	if !strings.Contains(cause, "TestLedgerBalances") {
+		t.Fatalf("lost failure %q", cause)
+	}
 	if want := "try 1 (" + cause + ") at the same tree " + f.base; !strings.Contains(parked, want) {
 		t.Errorf("park reason %q, want it to name %q", parked, want)
 	}
@@ -257,7 +238,7 @@ func TestFailureRepeatHandsOffConfirmedFindingRepeatParks(t *testing.T) {
 func repeatFindingAgain(f *passFixture, attempt int64, result string) {
 	f.t.Helper()
 	to := store.TaskBuild{
-		Stage: StageVerify, Base: f.base, Attempt: attempt, Revision: f.base, GreenRun: f.runID(StageGreen, 1, 0),
+		Stage: StageVerify, Base: f.base, Attempt: attempt, Revision: f.base,
 	}
 	review := store.TaskReview{
 		Attempt: attempt, Position: 0, Gate: "review", Step: passStep(StageReview, attempt, 0), Verdict: verdictFails,

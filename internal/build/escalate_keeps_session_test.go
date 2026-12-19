@@ -50,7 +50,13 @@ func (s sessionSteps) ResumeEscalated(ctx context.Context, id, text string) erro
 // withSteps replaces the Steps of f's runner with steps, over the same store, evidence and state directory.
 func (f *passFixture) withSteps(steps Steps) {
 	f.runner = New(Config{
-		Store: f.store, Steps: steps, Evidence: f.evidence, Getenv: f.getenv, StateDir: f.stateDir, Now: passClock,
+		Store:    f.store,
+		Steps:    steps,
+		Checks:   f.checks,
+		Evidence: f.evidence,
+		Getenv:   f.getenv,
+		StateDir: f.stateDir,
+		Now:      passClock,
 	})
 }
 

@@ -392,7 +392,7 @@ func expectNoClimb(f *passFixture, attempt int64) {
 // passes the wait, the next pass starts the rerun.
 func TestPassStartErrorRerunsFreeAfterItsWait(t *testing.T) {
 	t.Parallel()
-	f := newPassFixture(t)
+	f := newPlanFixture(t, suppliedPlan())
 	clock, timers := faultSeams(f)
 	f.evidence.err = fmt.Errorf("refused: %w", enginehost.ErrEvidenceRefused)
 	f.pass()
@@ -437,7 +437,7 @@ func TestPassStartErrorRerunsFreeAfterItsWait(t *testing.T) {
 // with the error and the free rerun it repeated.
 func TestPassRepeatedStartErrorParksForThePlanner(t *testing.T) {
 	t.Parallel()
-	f := newPassFixture(t)
+	f := newPlanFixture(t, suppliedPlan())
 	clock, _ := faultSeams(f)
 	f.evidence.err = fmt.Errorf("refused: %w", enginehost.ErrEvidenceRefused)
 	f.pass()

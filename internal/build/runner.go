@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -246,6 +248,11 @@ func (r *Runner) park(ctx context.Context, epic, reason string) error {
 // refs snapshot is set, the ref moves since it. It reads what a request needs as readRequest gives, and the Runner's
 // clock as the view's Now.
 func (r *Runner) view(ctx context.Context, epic store.ChangeRow, task store.ChangeTask, tip string) (View, error) {
+	if epic.ProofStages != nil {
+		if _, ok := r.proofStages.StageService.(enginehost.TaskProofResolver); !ok {
+			return View{}, fmt.Errorf("pinned task stages for %s: %w", epic.ID, proof.ErrUnavailable)
+		}
+	}
 	view := View{
 		Epic: epic.ID, Paused: epic.Paused, Parked: epic.Parked != "", TaskParked: task.Park.Parked(),
 		ReviewGates: epic.ReviewGates,
@@ -279,6 +286,14 @@ func (r *Runner) view(ctx context.Context, epic store.ChangeRow, task store.Chan
 // an ordinary task at implement reads its baseline receipts (readOrdinaryReds).
 func (r *Runner) readUnit(ctx context.Context, epic store.ChangeRow, task store.ChangeTask, view *View) error {
 	if ordinaryUnit(*view) {
+		if _, checking := task.Checking(); checking && task.Build.ProofPos > 0 &&
+			task.Build.ProofPos == int64(len(task.AdditionalEvidence)) {
+			reds, err := r.ordinaryBaseline(ctx, epic.ID, task)
+			if err != nil {
+				return err
+			}
+			view.ordinaryReds = reds
+		}
 		return r.readOrdinary(ctx, epic.ID, task, view)
 	}
 	runID, stepID := unitIDs(unitScope(epic.ID, task), task, task.Build)

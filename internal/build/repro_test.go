@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -35,7 +36,11 @@ type reproChecks struct {
 
 func (f *reproChecks) Run(ctx context.Context, check store.NodeCheck) (store.NodeCheck, error) {
 	f.runs = append(f.runs, check)
-	if err := f.store.AddNodeCheck(ctx, check, passClock()); err != nil {
+	stored, err := f.store.NodeChecks(ctx, check.Epic)
+	if err != nil {
+		return store.NodeCheck{}, err
+	}
+	if err := f.store.AddNodeCheck(ctx, check, passClock().Add(time.Duration(len(stored)+1)*time.Second)); err != nil {
 		return store.NodeCheck{}, err
 	}
 	return f.store.NodeCheck(ctx, check.ID)
@@ -93,7 +98,10 @@ func newReproFixture(t *testing.T) (*passFixture, *reproChecks) {
 	if _, err = s.ClaimTurn(ctx, passEpic, passClock()); err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	if err = s.CompleteTurn(ctx, passEpic, 1, reproPlan(), passClock()); err != nil {
+	// A mixed assignment still collects supplied files and judges its test overlay.
+	plan := reproPlan()
+	plan.Tasks[0].AdditionalEvidence = []evidence.Item{suppliedPlan().Tasks[0].Evidence}
+	if err = s.CompleteTurn(ctx, passEpic, 1, plan, passClock()); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}
 	steps := &passSteps{rows: make(map[string]store.StepRow)}
@@ -101,7 +109,7 @@ func newReproFixture(t *testing.T) (*passFixture, *reproChecks) {
 	checks := &reproChecks{store: s}
 	return &passFixture{
 		t: t, ctx: ctx, store: s, dbPath: path, repo: setup.epic.Repository, base: base, stateDir: setup.stateDir,
-		rolesPath: setup.rolesPath, getenv: setup.getenv, steps: steps, evidence: fakeEvidence,
+		rolesPath: setup.rolesPath, getenv: setup.getenv, steps: steps, evidence: fakeEvidence, checks: checks,
 		runner: New(Config{
 			Store: s, Steps: steps, Evidence: fakeEvidence, Checks: checks, Getenv: setup.getenv,
 			StateDir: setup.stateDir, Now: passClock,
@@ -129,6 +137,8 @@ func reproCommit(t *testing.T, worktree string) string {
 func toReproGreen(f *passFixture) string {
 	f.pass()
 	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.pass()
+	f.addRun(f.lastRun().id, StageRed, f.base, 1, evidence.VerdictFails)
 	f.pass()
 	worktree := f.addTaskWorktree(passStep(StageImplement, 1, 0))
 	commit := reproCommit(f.t, worktree)
@@ -282,7 +292,7 @@ func TestGreenReproductionJudgeRulingIsANoteAndTheGreenRunStarts(t *testing.T) {
 			f.setStep(reproJudgeID(passEpic, 1, f.task().Build, 0), tc.end, tc.result)
 			f.pass()
 			task := f.task()
-			note := "T1 attempt 1 reproduction: exited 0 on the base with the commit's test files; " + tc.ruling
+			note := "T1 proof 1 attempt 1 reproduction: exited 0 on the base with the commit's test files; " + tc.ruling
 			if task.Build.Stage != StageGreen || task.Build.Attempt != 1 ||
 				!reflect.DeepEqual(task.Notes, []string{note}) {
 				t.Fatalf("build stage %q attempt %d notes %q, want green on attempt 1 with the note %q",
@@ -312,7 +322,7 @@ func TestGreenReproductionJudgeThatDoesNotStartIsANote(t *testing.T) {
 	f.steps.err = errors.New("agent the judge is not defined")
 	f.pass()
 	id := reproJudgeID(passEpic, 1, f.task().Build, 0)
-	note := "T1 attempt 1 reproduction: exited 0 on the base with the commit's test files; the judge did not start: " +
+	note := "T1 proof 1 attempt 1 reproduction: exited 0 on the base with the commit's test files; the judge did not start: " +
 		"start step " + id + ": agent the judge is not defined"
 	if got := f.task().Notes; !reflect.DeepEqual(got, []string{note}) {
 		t.Fatalf("notes = %q, want the one note %q", got, note)
@@ -350,7 +360,7 @@ func TestGreenReproductionJudgeRepeatsANoVerdict(t *testing.T) {
 	}
 	f.setStep(third, "overtime", "")
 	f.pass()
-	note := "T1 attempt 1 reproduction: exited 0 on the base with the commit's test files; the judge gave no " +
+	note := "T1 proof 1 attempt 1 reproduction: exited 0 on the base with the commit's test files; the judge gave no " +
 		"verdict, ending overtime as judge " + reproJudgeID(passEpic, 1, build, 0) + " did on the same reproduction: " +
 		"overtime"
 	if got := f.task().Notes; !reflect.DeepEqual(got, []string{note}) {
@@ -369,7 +379,10 @@ func TestGreenReproductionExitOneStartsGreenRunAtCommit(t *testing.T) {
 	commit := toReproGreen(f)
 	endRepro(t, f, checks, 1)
 	f.pass()
-	f.expectGreenAt(commit)
+	if run := f.lastRun(); run.phase != StageGreen || run.id != f.runID(StageGreen, 1, 0) || run.revision != commit ||
+		!run.retried {
+		t.Fatalf("wrong green after overlay: %+v", run)
+	}
 }
 
 // TestGreenReproductionWithoutChecksStartsNothing covers R3: a runner with no checks reports that the reproduction cannot

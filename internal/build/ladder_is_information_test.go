@@ -125,6 +125,7 @@ func ladderInfoRunTries(t *testing.T) {
 	t.Helper()
 	const failures = 10
 	f := newPassFixture(t)
+	f.baseline(f.task(), f.base)
 	f.writeRoles(orchAgent, plannerAgent)
 	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base})
 	for i := 1; i <= failures; i++ {
@@ -217,6 +218,7 @@ func TestLadderIsInformationFailAndCannotMeetParkForThePlanner(t *testing.T) {
 func TestLadderIsInformationWriterOrchestratorRunsSelectedWriter(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
+	f.baseline(f.task(), f.base)
 	f.writeRoles(recoveryProfile, orchAgent, plannerAgent)
 	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base})
 	ladderClimbExecute(f, Action{Kind: ActFail, Reason: ladderInfoCause(1)})

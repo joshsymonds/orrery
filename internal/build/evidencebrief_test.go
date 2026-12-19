@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -35,29 +34,7 @@ func (w *evidenceBriefWakes) woken() []string {
 	return slices.Clone(w.epics)
 }
 
-// evidenceBriefWantFiled fails the test unless the run with id of f's epic is stored as a brief of task 1 waiting for its
-// gatherer, at revision in phase, with no capture.
-func evidenceBriefWantFiled(t *testing.T, f *passFixture, id, revision, phase string) {
-	t.Helper()
-	run, err := f.store.EvidenceRun(f.ctx, id)
-	if err != nil {
-		t.Fatalf("read brief %s: %v", id, err)
-	}
-	if run.Epic != passEpic || run.Item != "T1" || run.Revision != revision || run.Phase != phase ||
-		run.Source != evidence.SourceCaptured || run.State != store.RunWaiting || run.Capture != "" {
-		t.Fatalf(
-			"brief %s = epic %q item %q revision %q phase %q source %q state %q capture %q, "+
-				"want a waiting brief of task 1 at %s in %s",
-			id, run.Epic, run.Item, run.Revision, run.Phase, run.Source, run.State, run.Capture,
-			revision, phase,
-		)
-	}
-}
-
-// TestEvidenceBriefTaskRedAndGreenFileBriefs runs a task's red, and then its green, through a real enginehost.Evidence over the
-// store. Each files a brief for the task's item at its revision and phase and wakes the epic's gatherer, and starts nothing: no
-// directory is added under the evidence worktrees.
-func TestEvidenceBriefTaskRedAndGreenFileBriefs(t *testing.T) {
+func TestTaskCapturesDoNotFileGathererBriefs(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	wakes := &evidenceBriefWakes{}
@@ -66,18 +43,33 @@ func TestEvidenceBriefTaskRedAndGreenFileBriefs(t *testing.T) {
 	})
 	t.Cleanup(ev.Close)
 	f.runner = New(Config{
-		Store: f.store, Steps: f.steps, Evidence: ev, Getenv: f.getenv, StateDir: f.stateDir, Now: passClock,
+		Store:    f.store,
+		Steps:    f.steps,
+		Evidence: ev,
+		Checks:   f.checks,
+		Getenv:   f.getenv,
+		StateDir: f.stateDir,
+		Now:      passClock,
 	})
 
 	f.pass()
-	evidenceBriefWantFiled(t, f, f.runID(StageRed, 0, 0), f.base, evidence.PhaseRed)
+	if check := f.lastCheck(); check.ID != f.checkID(StageRed, 0, 0) || check.Revision != f.base ||
+		check.Path != store.OrdinaryReceiptPath(1, 0, StageRed, 0) {
+		t.Fatalf("unexpected capture: %+v", check)
+	}
 	f.setBuild(store.TaskBuild{Stage: StageGreen, Base: f.base, Attempt: 1, Revision: f.base})
 	f.pass()
-	evidenceBriefWantFiled(t, f, f.runID(StageGreen, 1, 0), f.base, evidence.PhaseGreen)
+	if check := f.lastCheck(); check.ID != f.checkID(StageGreen, 1, 0) || check.Revision != f.base ||
+		check.Path != store.OrdinaryReceiptPath(1, 0, StageGreen, 0) {
+		t.Fatalf("unexpected capture: %+v", check)
+	}
 
 	ev.Close()
-	if woken := wakes.woken(); !slices.Equal(woken, []string{passEpic, passEpic}) {
-		t.Fatalf("gatherers woken = %q, want the epic once for each brief", woken)
+	if runs, err := f.store.EvidenceRuns(f.ctx, passEpic); err != nil || len(runs) != 0 {
+		t.Fatalf("unexpected briefs %+v: %v", runs, err)
+	}
+	if woken := wakes.woken(); len(woken) != 0 {
+		t.Fatalf("gatherers woken = %q, want no wakes", woken)
 	}
 	if _, err := os.Stat(filepath.Join(f.stateDir, "evidence-worktrees")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("evidence worktrees stat = %v, want no directory added", err)

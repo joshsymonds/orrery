@@ -84,16 +84,18 @@ func decideOrdinary(view View) Action {
 // The planned edit assumed a failing baseline. Give the planner the actual
 // receipt before starting a writer. Park at the next position so a decision
 // to continue consumes the existing receipt. A timeout has no result to
-// consume, so a retry of that capture starts a fresh attempt.
+// consume. A checking version still needs its own failing baseline before
+// settlement. In either case retry_task starts a fresh capture.
 func reassessBaseline(view View, build store.TaskBuild, check store.NodeCheck) Action {
 	outcome := ordinaryRedOutcome(check)
-	if check.TimedOut {
+	_, checking := view.Task.Checking()
+	if check.TimedOut || (checking && check.Exit == 0) {
 		build.Held = HeldParked
 		return Action{
 			Kind: ActPark,
 			Next: build,
 			Reason: fmt.Sprintf(
-				"%s red: %s. retry_task repeats the incomplete capture.",
+				"%s red: %s. Reassess the remaining work. retry_task repeats the capture.",
 				proofLabel(view.Task),
 				outcome,
 			),

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -82,13 +83,19 @@ func newGuardFixture(t *testing.T, testChanges ...string) *passFixture {
 	}
 	steps := &passSteps{rows: make(map[string]store.StepRow)}
 	fakeEvidence := &passEvidence{store: s}
+	checks := &reproChecks{store: s}
 	writeTestRoles(t, setup.getenv("XDG_CONFIG_HOME"), orchAgent, plannerAgent)
 	return &passFixture{
 		t: t, ctx: ctx, store: s, dbPath: path, repo: setup.epic.Repository, base: base, stateDir: setup.stateDir,
-		rolesPath: setup.rolesPath, getenv: setup.getenv, steps: steps, evidence: fakeEvidence,
+		rolesPath: setup.rolesPath, getenv: setup.getenv, steps: steps, evidence: fakeEvidence, checks: checks,
 		runner: New(Config{
-			Store: s, Steps: steps, Evidence: fakeEvidence, Getenv: setup.getenv, StateDir: setup.stateDir,
-			Now: passClock,
+			Store:    s,
+			Steps:    steps,
+			Evidence: fakeEvidence,
+			Checks:   checks,
+			Getenv:   setup.getenv,
+			StateDir: setup.stateDir,
+			Now:      passClock,
 		}),
 	}
 }
@@ -149,7 +156,7 @@ func guardDone(commit string) string {
 // guardStartImplementer runs task 1 through red, which fails at the base, so its implementer starts at attempt 1.
 func guardStartImplementer(f *passFixture) {
 	f.pass()
-	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 }
 
@@ -158,6 +165,11 @@ func guardGreenRuns(f *passFixture) int {
 	n := 0
 	for _, run := range f.evidence.runs {
 		if run.phase == StageGreen {
+			n++
+		}
+	}
+	for _, run := range f.checks.runs {
+		if strings.Contains(run.Path, "/green/") {
 			n++
 		}
 	}

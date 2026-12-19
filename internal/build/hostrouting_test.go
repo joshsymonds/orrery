@@ -4,7 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/store"
+
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
 )
@@ -24,11 +25,17 @@ func newHostRoutingFixture(t *testing.T) (*passFixture, *hostexectest.Recorder, 
 	recA := hostexectest.NewRecorder(hostexec.NewLocal())
 	recB := hostexectest.NewRecorder(hostexec.NewLocal())
 	f.runner = New(Config{
-		Store: f.store, Steps: f.steps, Evidence: f.evidence, Getenv: f.getenv, StateDir: f.stateDir, Now: passClock,
-		Hosts: hostexec.Map{"a": recA, "b": recB},
+		Store:    f.store,
+		Steps:    f.steps,
+		Evidence: f.evidence,
+		Checks:   f.checks,
+		Getenv:   f.getenv,
+		StateDir: f.stateDir,
+		Now:      passClock,
+		Hosts:    hostexec.Map{"a": recA, "b": recB},
 	})
 	f.pass()
-	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	return f, recA, recB
 }

@@ -55,7 +55,15 @@ func (r *Runner) orchestratorPrompt(
 	planner.WriteSection(&out, "Watch", watch)
 	planner.WriteSection(&out, "Tasks", peerLines(ctx, host, epic, task, peers))
 	planner.WriteSection(&out, "Return", returnLines(view.Returned))
-	planner.WriteSection(&out, "Gate", r.gateLines(ctx, task, view.Returned))
+	gate := r.gateLines(ctx, task, view.Returned)
+	if task.OrdinaryCaptures() {
+		reds, readErr := r.ordinaryBaseline(ctx, epic.ID, task)
+		if readErr != nil {
+			return "", readErr
+		}
+		gate = append(captureLines(reds), gate...)
+	}
+	planner.WriteSection(&out, "Gate", gate)
 	planner.WriteSection(&out, "Tries", r.triesLines(ctx, epic.ID, task))
 	planner.WriteSection(&out, "History", r.historyLines(ctx, epic.ID, task))
 	return out.String(), nil
@@ -493,6 +501,22 @@ func lastBytes(text string, limit int) string {
 		return text
 	}
 	return strings.ToValidUTF8(text[len(text)-limit:], "")
+}
+
+func captureLines(reds []store.NodeCheck) []string {
+	var lines []string
+	for pos, red := range reds {
+		if red.ID == "" {
+			continue
+		}
+		lines = append(
+			lines,
+			fmt.Sprintf("Red at the base %s: proof %d, check %s, exit %d", red.Revision, pos+1, red.ID, red.Exit),
+		)
+		lines = appendTail(lines, "red stdout", red.Stdout)
+		lines = appendTail(lines, "red stderr", red.Stderr)
+	}
+	return lines
 }
 
 // gateLines returns the Gate section: the red run at the base with its exit, verdict, judge reason and the end of its

@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -133,7 +132,7 @@ func TestNeedsFilesPassOrchestratorThatEndsSilentRerunsThenParks(t *testing.T) {
 	f.writeRoles(orchAgent)
 	first := []int64{1}
 	f.runner.PassTasks(f.ctx, passEpic, first)
-	f.addRun(f.runID(StageRed, 0, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(f.checkID(StageRed, 0, 0), store.NodeCheckEnd{Exit: 1})
 	f.runner.PassTasks(f.ctx, passEpic, first)
 	f.steps.rows[passStep(StageImplement, 1, 0)] = store.StepRow{
 		ID: passStep(StageImplement, 1, 0), End: "returned", Status: "needs_context",

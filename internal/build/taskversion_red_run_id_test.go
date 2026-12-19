@@ -5,7 +5,6 @@ import (
 
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -45,16 +44,15 @@ func TestTaskVersionEachCheckingVersionRunsItsOwnRed(t *testing.T) {
 	restoreChecking(t, f, 2)
 
 	f.pass()
-	first := f.lastRun()
-	if first.phase != StageRed {
+	first := f.lastCheck()
+	if first.Path != store.OrdinaryReceiptPath(1, f.task().Generation, StageRed, 0) {
 		t.Fatalf("first run %+v, want red", first)
 	}
-	run, err := f.store.EvidenceRun(f.ctx, first.id)
-	if err != nil || run.Spec.Conclusion != redCheckItem().Conclusion {
-		t.Fatalf("first red run spec %q (err %v), want version 2's %q", run.Spec.Conclusion, err,
-			redCheckItem().Conclusion)
+	if task := f.task(); task.RunItem(StageRed).Conclusion != redCheckItem().Conclusion ||
+		first.ID != ordinaryCheckID(passEpic, task, task.Build.Rerun) {
+		t.Fatalf("wrong capture for first checking item: %+v", first)
 	}
-	f.addRun(first.id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(first.ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 
 	task := f.task()
@@ -64,25 +62,27 @@ func TestTaskVersionEachCheckingVersionRunsItsOwnRed(t *testing.T) {
 	if checking, ok := task.Checking(); !ok || checking.Version != 3 {
 		t.Fatalf("Checking() = %+v, %t, want version 3", checking, ok)
 	}
-	second := f.lastRun()
-	if second.id == first.id || second.phase != StageRed {
-		t.Fatalf("red run for version 3 %+v, want a red run under an id other than version 2's %s", second, first.id)
+	second := f.lastCheck()
+	if second.ID == first.ID || second.Path != store.OrdinaryReceiptPath(1, f.task().Generation, StageRed, 0) {
+		t.Fatalf("red run for version 3 %+v, want a red run under an id other than version 2's %s", second, first.ID)
 	}
-	run, err = f.store.EvidenceRun(f.ctx, second.id)
-	if err != nil || run.Spec.Conclusion != approachCheckItem().Conclusion {
-		t.Fatalf("second red run spec %q (err %v), want version 3's %q", run.Spec.Conclusion, err,
-			approachCheckItem().Conclusion)
+	if task := f.task(); task.RunItem(StageRed).Conclusion != approachCheckItem().Conclusion ||
+		second.ID != ordinaryCheckID(passEpic, task, task.Build.Rerun) {
+		t.Fatalf("wrong capture for second checking item: %+v", second)
 	}
-
-	f.addRun(second.id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(second.ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	task = f.task()
 	if state, _ := versionState(t, task, 3); state != store.VersionApplied {
 		t.Errorf("version 3 is %q, want applied by its own red run", state)
 	}
-	if task.Build.Stage == StageRed || task.Build.RedRun != second.id {
-		t.Errorf("build at %q with red run %q, want past red with red run %s", task.Build.Stage, task.Build.RedRun,
-			second.id)
+	if task.Build.Stage == StageRed || task.Versions[1].RedRun != second.ID {
+		t.Errorf(
+			"build at %q with red run %q, want past red with red run %s",
+			task.Build.Stage,
+			task.Versions[1].RedRun,
+			second.ID,
+		)
 	}
 }
 
@@ -95,12 +95,12 @@ func TestTaskVersionChangeOfApproachAtRedStartsItsOwnTry(t *testing.T) {
 	f := newRequestFixture(t)
 	f.carryRerun(redCheckRerun(t))
 	f.pass()
-	first := f.lastRun()
+	first := f.lastCheck()
 	from := f.task().Build
-	if first.phase != StageRed || from.Stage != StageRed {
+	if first.Path != store.OrdinaryReceiptPath(1, f.task().Generation, StageRed, 0) || from.Stage != StageRed {
 		t.Fatalf("run %+v with build at %q, want version 2's red run with the build at red", first, from.Stage)
 	}
-	f.addRun(first.id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(first.ID, store.NodeCheckEnd{Exit: 1})
 	approachWithItem(t, f, approachCheckItem())
 
 	task := f.task()
@@ -111,11 +111,11 @@ func TestTaskVersionChangeOfApproachAtRedStartsItsOwnTry(t *testing.T) {
 		t.Fatalf("build attempt %d after the change of approach, want past %d", task.Build.Attempt, from.Attempt)
 	}
 	f.pass()
-	second := f.lastRun()
-	if second.id == first.id || second.phase != StageRed {
-		t.Fatalf("red run for version 3 %+v, want a red run under an id other than version 2's %s", second, first.id)
+	second := f.lastCheck()
+	if second.ID == first.ID || second.Path != store.OrdinaryReceiptPath(1, f.task().Generation, StageRed, 0) {
+		t.Fatalf("red run for version 3 %+v, want a red run under an id other than version 2's %s", second, first.ID)
 	}
-	f.addRun(second.id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(second.ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	if state, _ := versionState(t, f.task(), 3); state != store.VersionApplied {
 		t.Errorf("version 3 is %q, want applied", state)

@@ -3,7 +3,8 @@ package build
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/store"
+
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
@@ -14,7 +15,7 @@ func featureInFlightFixture(t *testing.T) (*passFixture, string) {
 	t.Helper()
 	f := newPassFixture(t)
 	f.pass()
-	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	path := ImplementWorktree(f.stateDir, passEpic, f.task())
 	if err := AddWorktree(f.ctx, hostexec.NewLocal(), f.repo, path, f.base); err != nil {
 		t.Fatalf("AddWorktree: %v", err)
@@ -64,7 +65,7 @@ func TestFeatureInFlightAcceptPinsWithNoTaskBranch(t *testing.T) {
 	commit := buildCommit(t, path)
 	f.setStep(passStep(StageImplement, 1, 0), "done", `{"summary":"done","commit":"`+commit+`"}`)
 	f.pass()
-	f.addRun(f.runID(StageGreen, 1, 0), evidence.PhaseGreen, commit, 0, evidence.VerdictHolds)
+	f.finishCheck(f.checkID(StageGreen, 1, 0), store.NodeCheckEnd{})
 	f.pass()
 	if task := f.task(); task.Status != "done" {
 		t.Fatalf("task status %q, want done", task.Status)

@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
@@ -62,12 +61,18 @@ func newMovedBaseFixture(t *testing.T) (*passFixture, string) {
 	}
 	steps := &passSteps{rows: make(map[string]store.StepRow)}
 	fakeEvidence := &passEvidence{store: s}
+	checks := &reproChecks{store: s}
 	return &passFixture{
 		t: t, ctx: ctx, store: s, repo: repo, base: ahead, stateDir: setup.stateDir,
-		rolesPath: setup.rolesPath, getenv: setup.getenv, steps: steps, evidence: fakeEvidence,
+		rolesPath: setup.rolesPath, getenv: setup.getenv, steps: steps, evidence: fakeEvidence, checks: checks,
 		runner: New(Config{
-			Store: s, Steps: steps, Evidence: fakeEvidence, Getenv: setup.getenv, StateDir: setup.stateDir,
-			Now: passClock,
+			Store:    s,
+			Steps:    steps,
+			Evidence: fakeEvidence,
+			Checks:   checks,
+			Getenv:   setup.getenv,
+			StateDir: setup.stateDir,
+			Now:      passClock,
 		}),
 	}, ahead
 }
@@ -85,10 +90,10 @@ func TestEpicBaseFirstTaskBuildStartsOnMovedBase(t *testing.T) {
 	if got := buildRun(t, f.repo, "rev-parse", BranchRef(passEpic)); got != moved {
 		t.Errorf("%s = %s, want the moved base %s", BranchRef(passEpic), got, moved)
 	}
-	if got := f.lastRun().revision; got != moved {
+	if got := f.lastCheck().Revision; got != moved {
 		t.Errorf("the first task's red run starts at %s, want the moved base %s", got, moved)
 	}
-	f.addRun(f.lastRun().id, evidence.PhaseRed, moved, 1, evidence.VerdictFails)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	start := f.lastStart()
 	if start.Revision != moved {
