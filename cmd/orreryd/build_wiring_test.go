@@ -251,7 +251,7 @@ func startReproJudgeWiringRun(t *testing.T, st *store.Store) {
 		Created:    created,
 		Changed:    created,
 		Requirements: []store.ChangeRequirement{{ID: "R1", Text: "the build runs", Item: evidence.Item{
-			Capture: []string{"just check"}, Limit: 60, Conclusion: "the build runs", Judge: "the repro judge",
+			Capture: []string{"scripts/check"}, Limit: 60, Conclusion: "the build runs", Judge: "the repro judge",
 			Kind: evidence.KindTest, Tests: []string{"build_test.go"},
 		}}},
 	}); err != nil {
@@ -259,7 +259,7 @@ func startReproJudgeWiringRun(t *testing.T, st *store.Store) {
 	}
 	amend, err := st.AmendEvidence(ctx, reproJudgeWiringEpic, store.Amendment{
 		Requirement: "R1", Reason: "the test moved", Item: evidence.Item{
-			Capture: []string{"just check"}, Limit: 60, Conclusion: "the build runs", Judge: "the new repro judge",
+			Capture: []string{"scripts/check"}, Limit: 60, Conclusion: "the build runs", Judge: "the new repro judge",
 			Kind: evidence.KindTest, Tests: []string{"moved_test.go"},
 		},
 	}, store.Maker{By: store.MakerOwner}, created)
