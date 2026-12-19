@@ -56,7 +56,7 @@ func ordinaryDelivery() journeys.Scenario {
 		sc.Required,
 		gateRequired(),
 		policyRequired(),
-		[]string{"ordinary-decisions", "delivery-work", "verification-work", "owner-conversation"},
+		[]string{"ordinary-decisions", "assessment-reads", "delivery-work", "verification-work", "owner-conversation"},
 	)
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
@@ -64,6 +64,7 @@ func ordinaryDelivery() journeys.Scenario {
 			slices.Concat(check(events), ordinaryGateChecks(events), policyChecks(events)),
 			journeys.Check{Name: "owner-conversation", Pass: ordinaryConversation(events)},
 			journeys.Check{Name: "ordinary-decisions", Pass: ordinaryDecisions(events)},
+			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
 			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, ordinaryBudget())},
 			journeys.Check{Name: "verification-work", Pass: ordinaryProofWork(events)},
 		)

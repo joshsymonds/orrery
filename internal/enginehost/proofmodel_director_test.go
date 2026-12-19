@@ -99,7 +99,7 @@ func TestPrepareAssessmentBindsEveryIdentityFirst(t *testing.T) {
 	}
 }
 
-// A Director answer yields exactly the records the verifier's identical answer would.
+// A Director answer yields the same verdicts, with distinct responder attribution.
 func TestAnswerAssessmentMatchesTheVerifierResult(t *testing.T) {
 	t.Parallel()
 	verifier := newAssessFixture(assessApplies)
@@ -112,6 +112,7 @@ func TestAnswerAssessmentMatchesTheVerifierResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	wantDecision.Reason += " Responder: working Director session " + wantDecision.GetActor() + "."
 	if !proto.Equal(decision, wantDecision) || !proto.Equal(pair, wantPair) {
 		t.Fatalf("Director answer filed differently:\n%v\n%v\nwant\n%v\n%v", decision, pair, wantDecision, wantPair)
 	}

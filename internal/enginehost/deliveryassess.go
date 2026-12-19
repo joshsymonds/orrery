@@ -88,8 +88,8 @@ func (s *proofService) assessmentPage(
 	if err != nil {
 		return nil, proof.ErrUnavailable
 	}
-	if err := s.workingDirector(ctx, access.Principal, delivery.GetDesign()); err != nil {
-		return nil, err
+	if authErr := s.workingDirector(ctx, access.Principal, delivery.GetDesign()); authErr != nil {
+		return nil, authErr
 	}
 	page := &v1.ProofsGetResponse{Version: proof.Version, Context: &v1.ProofsGetResponse_ContextPage{}}
 	if delivery.GetState() != store.PhaseVerifying {
@@ -106,6 +106,14 @@ func (s *proofService) assessmentPage(
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", proof.ErrUnavailable, err.Error())
 	}
+	return assessmentResponse(page, delivery, outstanding), nil
+}
+
+func assessmentResponse(
+	page *v1.ProofsGetResponse,
+	delivery *v1.DeliveryRecord,
+	outstanding AssessmentPage,
+) *v1.ProofsGetResponse {
 	switch {
 	case outstanding.Closed:
 		page.Context.Availability = v1.ProofRecord_OUTCOME_NOT_APPLICABLE
@@ -138,7 +146,7 @@ func (s *proofService) assessmentPage(
 		page.Context.Reason = "Collection settled with nothing outstanding. Read the delivered proof with plan_get " +
 			"part requirement and judge the combined result."
 	}
-	return page, nil
+	return page
 }
 
 // liveCombination is the combination a read by principal waits on. Its first look is the delivery the read was admitted

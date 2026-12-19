@@ -75,9 +75,9 @@ func (rt *runtime) instrument(rec journeys.Recorder, play script) script {
 	}
 }
 
-func (t *turn) command(argv []string) func(bool) {
+func (t *turn) command(argv []string) func(bool, int) {
 	if t.rec == nil {
-		return func(bool) {}
+		return func(bool, int) {}
 	}
 	e := journeys.Event{
 		Source:  "peer",
@@ -92,7 +92,8 @@ func (t *turn) command(argv []string) func(bool) {
 		e.Data = []byte(strings.Join(argv, "\x00"))
 	}
 	start := t.rec.Emit(e)
-	return func(failed bool) {
+	return func(failed bool, size int) {
+		e.Bytes = size
 		e.Cause, e.Phase, e.Outcome = start.ID, "end", "ok"
 		if failed {
 			e.Outcome = "failed"

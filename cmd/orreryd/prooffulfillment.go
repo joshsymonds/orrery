@@ -180,7 +180,8 @@ func (c *fulfillmentCollector) run(ctx context.Context, logger *slog.Logger) {
 // pass collects one wake and waits for every round it joined.
 func (c *fulfillmentCollector) pass(ctx context.Context, changes map[string]bool) error {
 	rounds, err := c.start(ctx, changes)
-	errs := []error{err}
+	errs := make([]error, 1, 1+len(rounds))
+	errs[0] = err
 	for _, done := range rounds {
 		errs = append(errs, <-done)
 	}

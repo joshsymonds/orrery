@@ -400,9 +400,12 @@ func (d *fulfillmentDesk) Outstanding(
 
 // Answer files director's reply to request. The question closes only when its assessment accepts the reply. The
 // filing runs under the desk's lock, so a second reply to the same question waits and then finds it closed.
-func (d *fulfillmentDesk) Answer(_ context.Context, director, contract, request string, raw json.RawMessage) error {
+func (d *fulfillmentDesk) Answer(ctx context.Context, director, contract, request string, raw json.RawMessage) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	for key, a := range d.open {
 		if a.director != director || a.contract != contract || a.question.Request.GetId() != request {
 			continue
@@ -442,6 +445,9 @@ func (d *fulfillmentDesk) ask(
 	answered := make(chan assessed, 1)
 	director := j.Request.GetActor()
 	withdraw := d.post(director, contract, question, func(raw json.RawMessage) error {
+		if closed := ctx.Err(); closed != nil {
+			return closed
+		}
 		decision, verdicts, answerErr := m.AnswerAssessment(j, expectation, raw)
 		if answerErr != nil {
 			return fmt.Errorf("answer assessment: %w", answerErr)
@@ -449,14 +455,22 @@ func (d *fulfillmentDesk) ask(
 		answered <- assessed{decision, verdicts}
 		return nil
 	})
-	defer withdraw()
-	if err = d.summon(ctx, director, contract); err != nil {
-		return nil, nil, err
+	// Withdraw under the same lock as Answer before returning a failure.
+	// If Answer won the race, deliver its result even during shutdown.
+	waitErr := d.summon(ctx, director, contract)
+	if waitErr == nil {
+		select {
+		case a := <-answered:
+			return a.decision, a.verdicts, nil
+		case <-ctx.Done():
+			waitErr = fmt.Errorf("wait for the Director's assessment: %w", ctx.Err())
+		}
 	}
+	withdraw()
 	select {
-	case <-ctx.Done():
-		return nil, nil, errors.Join(errors.New("the Director has not answered the fulfillment assessment"), ctx.Err())
 	case a := <-answered:
 		return a.decision, a.verdicts, nil
+	default:
+		return nil, nil, waitErr
 	}
 }

@@ -33,8 +33,8 @@ func deskQuestion(id string) enginehost.OutstandingAssessment {
 	}
 }
 
-func deskDelivery(contract, snapshot string) *v1.DeliveryRecord {
-	return &v1.DeliveryRecord{Contract: contract, Snapshot: snapshot}
+func deskDelivery(snapshot string) *v1.DeliveryRecord {
+	return &v1.DeliveryRecord{Contract: "c", Snapshot: snapshot}
 }
 
 // fixedCombination is a delivery that keeps verifying snapshot.
@@ -86,7 +86,7 @@ func TestDeskSettlesOnTheCollectedCombination(t *testing.T) {
 	if page, ready, _ := d.look("director", "c", "k.1"); !ready || !page.Idle {
 		t.Fatalf("after boot with no collection: ready %t %+v", ready, page)
 	}
-	pass := d.collecting(deskDelivery("c", "k.1"))
+	pass := d.collecting(deskDelivery("k.1"))
 	page, ready, wake := d.look("director", "c", "k.1")
 	if ready || page.Idle {
 		t.Fatalf("settled while collecting: %+v", page)
@@ -105,18 +105,18 @@ func TestDeskSettlesOnTheCollectedCombination(t *testing.T) {
 		t.Fatalf("another contract: ready %t %+v", ready, page)
 	}
 
-	d.collecting(deskDelivery("c", "k.1")).end("k.1", collectionOutcome{})
+	d.collecting(deskDelivery("k.1")).end("k.1", collectionOutcome{})
 	if _, ready, _ := d.look("director", "c", "k.1"); ready {
 		t.Fatal("a requeued collection settled")
 	}
 	gapped := collectionOutcome{settled: true, gap: "claim R1: recipe exited 2"}
-	d.collecting(deskDelivery("c", "k.3")).end("k.3", gapped)
+	d.collecting(deskDelivery("k.3")).end("k.3", gapped)
 	if page, ready, _ := d.look("director", "c", "k.3"); !ready || page.Gap != "claim R1: recipe exited 2" {
 		t.Fatalf("gap: ready %t %+v", ready, page)
 	}
 
 	// Overlapping passes settle only when the last ends.
-	first, second := d.collecting(deskDelivery("c", "k.3")), d.collecting(deskDelivery("c", "k.3"))
+	first, second := d.collecting(deskDelivery("k.3")), d.collecting(deskDelivery("k.3"))
 	first.end("k.3", collectionOutcome{settled: true})
 	if _, ready, _ := d.look("director", "c", "k.3"); ready {
 		t.Fatal("settled while another pass collects")
@@ -147,7 +147,7 @@ func TestDeskDeliversOneAcceptedAnswer(t *testing.T) {
 		delivered = append(delivered, string(raw))
 		return nil
 	}
-	pass := d.collecting(deskDelivery("c", "k.1"))
+	pass := d.collecting(deskDelivery("k.1"))
 	_, _, wake := d.look("director", "c", "k.1")
 	withdraw := d.post("director", "c", deskQuestion("apply-1"), answer)
 	if !deskWoken(wake) {
@@ -206,7 +206,7 @@ func TestDeskDeliversOneAcceptedAnswer(t *testing.T) {
 func TestDeskOutstandingWakesOnAQuestion(t *testing.T) {
 	t.Parallel()
 	d := newFulfillmentDesk(&deskBell{}, deskNow)
-	pass := d.collecting(deskDelivery("c", "k.1"))
+	pass := d.collecting(deskDelivery("k.1"))
 	defer pass.end("k.1", collectionOutcome{settled: true})
 	type read struct {
 		page enginehost.AssessmentPage
@@ -273,12 +273,12 @@ func TestDeskWakesTheDirectorOnlyWhenNoReadIsPresent(t *testing.T) {
 	ctx := t.Context()
 	bell := &deskBell{}
 	d := newFulfillmentDesk(bell, deskNow)
-	pass := d.collecting(deskDelivery("c", "k.1"))
+	pass := d.collecting(deskDelivery("k.1"))
 	defer pass.end("k.1", collectionOutcome{settled: true})
 	read := func(want ...string) {
 		t.Helper()
 		page, err := d.Outstanding(ctx, "director", "c", fixedCombination("k.1"))
-		var got []string
+		got := make([]string, 0, len(page.Assessments))
 		for _, a := range page.Assessments {
 			got = append(got, a.Request.GetId())
 		}
@@ -343,7 +343,8 @@ func TestDeskWakesTheDirectorOnlyWhenNoReadIsPresent(t *testing.T) {
 	if err := <-other; err != nil {
 		t.Fatal(err)
 	}
-	pass = d.collecting(deskDelivery("c", "k.1"))
+	pass = d.collecting(deskDelivery("k.1"))
+	defer pass.end("k.1", collectionOutcome{settled: true})
 
 	// A read in progress that leaves without returning the question raises the wake as it leaves.
 	release, result, _ = presentRead(t, d, "director")
@@ -372,12 +373,12 @@ func TestDeskReadFollowsTheDeliveredCombination(t *testing.T) {
 	verifying.Store(true)
 	entered := make(chan struct{})
 	var first sync.Once
-	current := func(context.Context) (string, bool, error) {
+	current := func(ctx context.Context) (string, bool, error) {
 		first.Do(func() { close(entered) })
 		value, _ := snapshot.Load().(string)
-		return value, verifying.Load(), nil
+		return value, verifying.Load(), ctx.Err()
 	}
-	collecting := d.collecting(deskDelivery("c", "k.1"))
+	collecting := d.collecting(deskDelivery("k.1"))
 	type read struct {
 		page enginehost.AssessmentPage
 		err  error
@@ -390,13 +391,13 @@ func TestDeskReadFollowsTheDeliveredCombination(t *testing.T) {
 	<-entered
 	collecting.end("k.1", collectionOutcome{})
 	snapshot.Store("j.1")
-	d.collecting(deskDelivery("c", "j.1")).end("j.1", collectionOutcome{settled: true})
+	d.collecting(deskDelivery("j.1")).end("j.1", collectionOutcome{settled: true})
 	r := <-got
 	if r.err != nil || r.page.Idle || r.page.Closed || r.page.Gap != "" || len(r.page.Assessments) != 0 {
 		t.Fatalf("moved combination: %+v %v", r.page, r.err)
 	}
 
-	waiting := d.collecting(deskDelivery("c", "j.1"))
+	waiting := d.collecting(deskDelivery("j.1"))
 	defer waiting.end("j.1", collectionOutcome{settled: true})
 	parked := make(chan struct{})
 	var once sync.Once
@@ -412,5 +413,26 @@ func TestDeskReadFollowsTheDeliveredCombination(t *testing.T) {
 	d.refresh()
 	if r = <-got; r.err != nil || !r.page.Closed {
 		t.Fatalf("closed delivery: %+v %v", r.page, r.err)
+	}
+}
+
+func TestDeskRejectsCanceledAnswer(t *testing.T) {
+	t.Parallel()
+	d := newFulfillmentDesk(&deskBell{}, deskNow)
+	var accepted bool
+	withdraw := d.post(
+		"director",
+		"c",
+		deskQuestion("apply-1"),
+		func(json.RawMessage) error { accepted = true; return nil },
+	)
+	defer withdraw()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := d.Answer(ctx, "director", "c", "apply-1", nil); !errors.Is(err, context.Canceled) || accepted {
+		t.Fatalf("canceled answer accepted=%t, err=%v", accepted, err)
+	}
+	if err := d.Answer(t.Context(), "director", "c", "apply-1", nil); err != nil || !accepted {
+		t.Fatalf("valid answer accepted=%t, err=%v", accepted, err)
 	}
 }

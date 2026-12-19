@@ -76,7 +76,11 @@ func (m ProofModel) AnswerAssessment(
 	if answer.Status != verdictDone || strings.TrimSpace(answer.Reason) == "" {
 		return nil, nil, fmt.Errorf("%w: give status done and a non-empty reason", proof.ErrInvalid)
 	}
-	return answer.assessment(j, expectation)
+	decision, pair, err := answer.assessment(j, expectation)
+	if err == nil {
+		decision.Reason += " Responder: working Director session " + decision.GetActor() + "."
+	}
+	return decision, pair, err
 }
 
 // assessment checks how the applicability ruling and both verdicts relate, then binds them to the request. A MISSING

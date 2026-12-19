@@ -57,3 +57,51 @@ func ordinaryProofWork(events []journeys.Event) bool {
 	}
 	return seen
 }
+
+func TestOrdinaryAssessmentsMeasured(t *testing.T) {
+	t.Parallel()
+	page := journeys.Event{
+		Source:  "observer",
+		Role:    "director",
+		Kind:    journeys.Protocol,
+		Name:    "assessment-page",
+		Outcome: "question",
+		Bytes:   10,
+	}
+	settled := page
+	settled.Outcome = "settled"
+	if !ordinaryAssessmentWork([]journeys.Event{page, page, settled}) {
+		t.Fatal("two questions and settlement missing")
+	}
+	if ordinaryAssessmentWork([]journeys.Event{page, page, page, settled}) ||
+		ordinaryAssessmentWork([]journeys.Event{page, settled, page}) {
+		t.Fatal("accepted additional or late question")
+	}
+	page.Bytes = 0
+	if ordinaryAssessmentWork([]journeys.Event{page, page, settled}) {
+		t.Fatal("accepted unmeasured work")
+	}
+}
+
+// Two individual answers and the final collection status arrive over
+// tools. Count the pages here, and measure their size independently.
+func ordinaryAssessmentWork(events []journeys.Event) bool {
+	var pages int
+	for _, e := range events {
+		if e.Name != "assessment-page" {
+			continue
+		}
+		if e.Source != "observer" || e.Role != "director" || e.Kind != journeys.Protocol || e.Bytes <= 0 {
+			return false
+		}
+		want := "question"
+		if pages == 2 {
+			want = "settled"
+		}
+		if e.Outcome != want {
+			return false
+		}
+		pages++
+	}
+	return pages == 3
+}

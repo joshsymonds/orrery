@@ -87,6 +87,21 @@ func outstandingAssessments(ctx context.Context, t *turn) (*v1.ProofsGetResponse
 	if protojson.Unmarshal(bytes.TrimSpace(out), page) != nil || page.GetContext() == nil {
 		return nil, errors.New("proof_get returned no assessment page")
 	}
+	outcome := "settled"
+	if len(page.GetContext().GetEntries()) != 0 {
+		outcome = "question"
+	}
+	t.rec.Emit(
+		journeys.Event{
+			Source:  "observer",
+			Kind:    journeys.Protocol,
+			Name:    "assessment-page",
+			Role:    t.role,
+			Attempt: t.Attempt,
+			Bytes:   len(out),
+			Outcome: outcome,
+		},
+	)
 	return page, nil
 }
 

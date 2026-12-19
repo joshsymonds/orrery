@@ -93,7 +93,7 @@ func (t *turn) invoke(refusal bool, input []byte, argv ...string) ([]byte, error
 		if err := t.read.Decode(&result); err != nil {
 			return nil, err
 		}
-		finish(result.Failed)
+		finish(result.Failed, len(result.Output))
 	}
 	if result.Failed {
 		return result.Output, errors.New("peer command failed")

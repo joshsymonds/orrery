@@ -91,6 +91,7 @@ func ordinaryRestart() journeys.Scenario {
 		slices.Concat(sc.Required, gateRequired(), policyRequired()),
 		"restart-review",
 		"restart-budget",
+		"assessment-reads",
 	)
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
@@ -99,6 +100,7 @@ func ordinaryRestart() journeys.Scenario {
 		budget["prompt/verifier"]++
 		return append(slices.Concat(check(events), ordinaryGateChecks(events), policyChecks(events)),
 			journeys.Check{Name: "restart-review", Pass: ordinaryResumed(events)},
+			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
 			journeys.Check{Name: "restart-budget", Pass: withinDeliveryBudget(events, budget)})
 	}
 	return sc

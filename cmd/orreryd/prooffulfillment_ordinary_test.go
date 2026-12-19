@@ -12,6 +12,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -230,7 +231,7 @@ func TestOrdinaryFulfillmentAsksTheDirector(t *testing.T) {
 	if run.err != nil || len(run.answered) != 2 || len(run.refused) != 1 || run.final.Gap != "" {
 		t.Fatalf("Director: %+v", run)
 	}
-	if script.starts != (proofStepCounts{selection: 2}) || f.placement.launches != 2 {
+	if script.starts != expectedFulfillmentStarts() || f.placement.launches != 2 {
 		t.Fatalf("verifier starts %+v, launches %d", script.starts, f.placement.launches)
 	}
 	f.requireNoWakeOwed(t, judge)
@@ -242,7 +243,7 @@ func TestOrdinaryFulfillmentAsksTheDirector(t *testing.T) {
 	default:
 	}
 	f.collectWithoutQuestions(t, judge)
-	if script.starts != (proofStepCounts{selection: 2}) || f.placement.launches != 2 {
+	if script.starts != expectedFulfillmentStarts() || f.placement.launches != 2 {
 		t.Fatalf("settled pass: verifier starts %+v, launches %d", script.starts, f.placement.launches)
 	}
 }
@@ -263,14 +264,14 @@ func TestOrdinaryFulfillmentWakesADirectorThatStoppedReading(t *testing.T) {
 			return 0, err
 		}
 		for _, a := range page.Assessments {
-			if err = judge.desk.Answer(
+			if answerErr := judge.desk.Answer(
 				ctx,
 				actor,
 				contract,
 				a.Request.GetId(),
 				json.RawMessage(directorJoint),
-			); err != nil {
-				return 0, err
+			); answerErr != nil {
+				return 0, answerErr
 			}
 		}
 		return len(page.Assessments), nil
@@ -302,7 +303,7 @@ func TestOrdinaryFulfillmentWakesADirectorThatStoppedReading(t *testing.T) {
 	if err := <-turns; err != nil {
 		t.Fatal(err)
 	}
-	if script.starts != (proofStepCounts{selection: 2}) || f.placement.launches != 2 {
+	if script.starts != expectedFulfillmentStarts() || f.placement.launches != 2 {
 		t.Fatalf("verifier starts %+v, launches %d", script.starts, f.placement.launches)
 	}
 	if raised := judge.bell.raisedEvents(); len(raised) != 2 {
@@ -356,4 +357,13 @@ func TestOrdinaryFulfillmentRecoversAnUnansweredAssessment(t *testing.T) {
 		f.placement.launches != 2 {
 		t.Fatalf("verifier starts %+v, launches %d", script.starts, f.placement.launches)
 	}
+}
+
+// The private policy selects each fresh mandatory measurement directly.
+// The control still commissions both selection decisions.
+func expectedFulfillmentStarts() proofStepCounts {
+	if ordinary.Enabled() {
+		return proofStepCounts{}
+	}
+	return proofStepCounts{selection: 2}
 }
