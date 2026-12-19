@@ -128,7 +128,7 @@ func (r *Runner) prepareShipment(
 ) error {
 	head, err := r.composeShipment(ctx, epic, d, members)
 	if err != nil {
-		if returnErr := r.store.ReturnShipment(ctx, d, err.Error(), at); returnErr != nil {
+		if returnErr := r.store.ReturnShipment(ctx, d, "", err.Error(), at); returnErr != nil {
 			return fmt.Errorf("reconsider group: %w", returnErr)
 		}
 		return nil

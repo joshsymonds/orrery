@@ -157,7 +157,7 @@ func (r *Runner) releaseRefusal(
 		if act.Outcome == phaseDone {
 			start = epic.StoredBase
 		}
-		err = r.store.MarkCandidateStale(ctx, epic.ID, act.Path, act.Run.Attempt, start, why, at)
+		err = r.staleShipment(ctx, epic, act, start, why, at)
 	case errors.Is(err, errReleaseUnknown) && position == 0:
 		err = r.store.VerifyRelease(ctx, epic.ID, act.Run.Attempt, why, at)
 	default:

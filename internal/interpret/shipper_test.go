@@ -5,10 +5,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/proof"
-
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
@@ -77,10 +77,9 @@ func shippingPair(t *testing.T) (*releaseWorld, string, string, string) {
 	return w, origin, first, second
 }
 
-func TestShipperOnePushTwoReceivers(t *testing.T) {
-	w, origin, first, second := shippingPair(t)
+func passShippingGates(t *testing.T, w *releaseWorld, ids []string, first, second string) string {
+	t.Helper()
 	ctx := t.Context()
-	ids := []string{runEpic, releaseSecondEpic}
 	w.endStep(
 		w.fakes.steps.calls[0].ID,
 		"done",
@@ -112,7 +111,16 @@ func TestShipperOnePushTwoReceivers(t *testing.T) {
 		}
 		w.endCheck(c.ID, 0, "verified "+head, "")
 	}
-	log = w.pass()
+	return head
+}
+
+func TestShipperOnePushTwoReceivers(t *testing.T) {
+	w, origin, first, second := shippingPair(t)
+	ctx := t.Context()
+	ids := []string{runEpic, releaseSecondEpic}
+	head := passShippingGates(t, w, ids, first, second)
+	log := w.pass()
+
 	if got := w.fakes.checks.calls; len(got) != 3 || got[2].Epic != runEpic || got[2].Revision != head {
 		t.Fatalf("one publication expected: %+v %s %+v", got, log, w.flowOf(runEpic).Releases)
 	}
@@ -236,5 +244,107 @@ func TestShipperReconcileNewerDestination(t *testing.T) {
 	}
 	if got := nodeGit(t, origin, "rev-parse", "main"); got != newer {
 		t.Fatalf("rewound %s", got)
+	}
+}
+
+func TestShipperTargetMovedDuringGroupGates(t *testing.T) {
+	t.Parallel()
+	w, origin, first, second := shippingPair(t)
+	ids := []string{runEpic, releaseSecondEpic}
+	head := passShippingGates(t, w, ids, first, second)
+	neighbor := mergeOriginCommit(t, origin, "neighbor.txt")
+	log := w.pass()
+	calls := w.fakes.steps.calls
+	if len(calls) != 2 || calls[1].Role != "shipper" || !strings.Contains(calls[1].Prompt, neighbor) ||
+		!strings.Contains(calls[1].Prompt, "moved") ||
+		len(w.fakes.checks.calls) != 2 {
+		t.Fatalf("did not reconsider group %+v %s", calls, log)
+	}
+	for _, id := range ids {
+		flow := w.flowOf(id)
+		if flow.Runs[0].Revision != "" || len(releaseRunsOf(flow.Releases, store.ReleasePartVerify)) != 1 {
+			t.Fatalf("%s retained stale merge %s: %+v", id, head, flow.Releases)
+		}
+	}
+}
+
+func TestShipperInstructionFencesQueuedEffect(t *testing.T) {
+	t.Parallel()
+	w := newKindWorld(t, nil, pushMainStep())
+	var note string
+	w.pass()
+	check := w.fakes.checks.calls[0]
+	note = "Group this release with the interface."
+	if err := w.s.SetShippingInstruction(
+		t.Context(),
+		runEpic,
+		note,
+		time.Time{},
+		store.Maker{By: store.MakerOwner},
+		runClock(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.runner.releaseLaunch(t.Context(), check); err == nil {
+		t.Fatal("ignored owner instruction while queued")
+	}
+}
+
+func TestShipperWaitDeadlineAndInstructions(t *testing.T) {
+	t.Parallel()
+	for _, event := range []string{"deadline", "owner", "arrival"} {
+		t.Run(event, func(t *testing.T) {
+			t.Parallel()
+			w := twoReleaseWorld(t)
+			var note string
+			now := runClock()
+			w.runner.now = func() time.Time { return now }
+			var fire func()
+			w.runner.afterFunc = func(_ time.Duration, f func()) { fire = f }
+			w.pass()
+			first := w.fakes.steps.calls[0]
+			w.endStep(
+				first.ID,
+				"done",
+				"done",
+				map[string]any{
+					"status":     "done",
+					"members":    []string{},
+					"reason":     "wait for shared interface",
+					"reconsider": now.Add(time.Hour).Unix(),
+				},
+			)
+			w.pass()
+			if fire == nil {
+				t.Fatal("no reconsideration deadline")
+			}
+			switch event {
+			case "deadline":
+				now = now.Add(time.Hour)
+				fire()
+				if !slices.Contains(w.runner.takeWoken(), first.Epic) {
+					t.Fatal("no deadline wake")
+				}
+			case "owner":
+				note = "expedite this Change"
+				if err := w.s.SetShippingInstruction(
+					t.Context(),
+					runEpic,
+					note,
+					time.Time{},
+					store.Maker{By: store.MakerOwner},
+					runClock(),
+				); err != nil {
+					t.Fatal(err)
+				}
+			case "arrival":
+				w.createEpic("orrery-1a2b3c4/another", store.PhaseClean, tagStep())
+			}
+			w.pass()
+			calls := w.fakes.steps.calls
+			if len(calls) != 2 || calls[1].ID == first.ID || !strings.Contains(calls[1].Prompt, note) {
+				t.Fatalf("no fresh choice %+v", calls)
+			}
+		})
 	}
 }

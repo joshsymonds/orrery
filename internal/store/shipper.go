@@ -24,6 +24,7 @@ const (
 )
 
 type Shipping struct {
+	Mandate                             string
 	Bindings                            map[string]string
 	ID, Target, Reason, State           string
 	Members                             []string

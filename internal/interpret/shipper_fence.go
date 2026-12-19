@@ -29,6 +29,9 @@ func (r *Runner) shippingOwners(ctx context.Context, id string) ([]store.Shippin
 	if members[0].ID != id || len(members) > 1 && !compatibleShipping(members) {
 		return nil, proof.ErrStale
 	}
+	if shippingMandate(members, d.Members) != d.Mandate {
+		return nil, errShippingDirection
+	}
 	return members, nil
 }
 
@@ -105,3 +108,5 @@ func (r *Runner) recordPublication(ctx context.Context, id string, run store.Rel
 	}
 	return nil
 }
+
+var errShippingDirection = fmt.Errorf("release instructions changed: %w", proof.ErrStale)

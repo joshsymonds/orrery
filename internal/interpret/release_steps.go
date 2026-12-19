@@ -550,7 +550,7 @@ func (r *Runner) staleFirstStep(
 		return reason, false, nil
 	}
 	stale := fmt.Sprintf("release step 1 failed after origin's main moved past candidate %s: %s", start, reason)
-	if err := r.store.MarkCandidateStale(ctx, epic.ID, act.Path, act.Run.Attempt, start, stale, at); err != nil {
+	if err := r.staleShipment(ctx, epic, act, start, stale, at); err != nil {
 		return "", false, fmt.Errorf("mark candidate %s of epic %s stale: %w", start, epic.ID, err)
 	}
 	return reason, true, nil

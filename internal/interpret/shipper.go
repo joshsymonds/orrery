@@ -165,6 +165,9 @@ func (r *Runner) decideShipment(
 			}
 		}
 	}
+	if d.State == store.ShippingSelected {
+		d.Mandate = shippingMandate(queue, d.Members)
+	}
 	if err = r.store.DecideShipping(ctx, epic.ID, queue, d, at); errors.Is(err, proof.ErrStale) {
 		r.Wake([]string{epic.ID})
 		return nil
@@ -262,4 +265,19 @@ Now %d. Target %s %s at %s. Owner instructions:
 		return r.shippingStop(ctx, epic, act, at, err)
 	}
 	return nil
+}
+
+// The queue transaction validates the full input at selection. Once selected,
+// only the chosen members' instructions can reopen the group.
+func shippingMandate(queue []store.ShippingEntry, members []string) string {
+	directions := make(map[string]store.ShippingDirection, len(queue))
+	for _, e := range queue {
+		directions[e.ID] = e.Direction
+	}
+	var b strings.Builder
+	for _, id := range members {
+		d := directions[id]
+		fmt.Fprintf(&b, "%q %q %q\n", id, d.Text, d.Until)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(b.String())))
 }

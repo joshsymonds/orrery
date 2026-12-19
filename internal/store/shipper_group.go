@@ -44,6 +44,8 @@ func (e ShippingEntry) binding() string {
 	e.Attempt, e.Mark, e.Since = 0, 0, 0
 	e.Steps = nil
 	e.Decisions = 0
+	// Guidance can be withdrawn separately from checkout and agreement ownership.
+	e.Direction = ShippingDirection{}
 	return ShippingInput([]ShippingEntry{e})
 }
 
@@ -80,7 +82,7 @@ func (s *Store) PrepareShipment(ctx context.Context, d Shipping, results map[str
 
 // ReturnShipment reopens the decision after a failed composition. No
 // publication is permitted before all the member preparations exist.
-func (s *Store) ReturnShipment(ctx context.Context, d Shipping, reason string, at time.Time) error {
+func (s *Store) ReturnShipment(ctx context.Context, d Shipping, head, reason string, at time.Time) error {
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		queue, err := shippingQueue(ctx, db, d.Members[0])
 		if err != nil {
@@ -96,8 +98,14 @@ func (s *Store) ReturnShipment(ctx context.Context, d Shipping, reason string, a
 			if readErr != nil {
 				return readErr
 			}
-			if n.Result != "" || n.Revision != "" {
-				return proof.ErrStale
+			if head == "" {
+				if n.Result != "" || n.Revision != "" {
+					return proof.ErrStale
+				}
+				continue
+			}
+			if err = withdrawCandidate(ctx, q, e, n, head, reason, at); err != nil {
+				return err
 			}
 		}
 		d.State, d.Reason = ShippingReturned, reason
@@ -136,4 +144,41 @@ func (s *Store) RecordShipmentStep(ctx context.Context, d Shipping, run ReleaseR
 		}
 		return nil
 	})
+}
+
+// A preparation can be withdrawn only before any successful publication.
+// Clear all selections and advance every generation in one write, so a late
+// review or grant for the old group cannot be used by the new one.
+func withdrawCandidate(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	e ShippingEntry,
+	n NodeRun,
+	head, reason string,
+	at time.Time,
+) error {
+	runs, err := readReleaseRuns(ctx, q, e.ID)
+	if err != nil {
+		return err
+	}
+	sel, err := ReleaseProofSelection(runs, n.Attempt, n.Revision)
+	if err != nil || sel.Next != 1 || sel.Head != head {
+		return proof.ErrStale
+	}
+	cleared, err := q.ClearEpicNodeRevision(
+		ctx,
+		sqlcgen.ClearEpicNodeRevisionParams{Epic: e.ID, Path: n.Path, Attempt: n.Attempt},
+	)
+	if err != nil {
+		return fmt.Errorf("withdraw release: %w", err)
+	}
+	if cleared != 1 {
+		return proof.ErrStale
+	}
+	return appendRelease(
+		ctx,
+		q,
+		e.ID,
+		ReleaseRun{Part: ReleasePartVerify, Attempt: n.Attempt, Head: head, Reason: reason, At: at},
+	)
 }

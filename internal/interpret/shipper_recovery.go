@@ -45,3 +45,33 @@ func (r *Runner) reconcilePush(ctx context.Context, epic store.ChangeRow, act Ac
 		Evidence: fmt.Sprintf("Reconciled uncertain push. %s at %s contains candidate %s.", branch, head, start)}
 	return true, r.recordPublication(ctx, epic.ID, rec)
 }
+
+// An ordinary moving main still goes to the release integrator. A group
+// decision tied to the previous destination needs a fresh judgment.
+func (r *Runner) staleShipment(
+	ctx context.Context,
+	epic store.ChangeRow,
+	act Action,
+	head, reason string,
+	at time.Time,
+) error {
+	d, err := r.store.Shipping(ctx, epic.ID)
+	if err != nil {
+		return fmt.Errorf("read stale selection: %w", err)
+	}
+	if d.State == store.ShippingSelected && d.Origin != "" {
+		return r.reopenShipment(ctx, d, head, "Destination moved. "+reason, at)
+	}
+	if err = r.store.MarkCandidateStale(ctx, epic.ID, act.Path, act.Run.Attempt, head, reason, at); err != nil {
+		return fmt.Errorf("stale candidate: %w", err)
+	}
+	return nil
+}
+
+func (r *Runner) reopenShipment(ctx context.Context, d store.Shipping, head, reason string, at time.Time) error {
+	if err := r.store.ReturnShipment(ctx, d, head, reason, at); err != nil {
+		return fmt.Errorf("reopen selection: %w", err)
+	}
+	r.Wake(d.Members)
+	return nil
+}
