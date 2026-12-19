@@ -106,6 +106,21 @@ func TestSelectedMeasuredRecipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	peer := project
+	peer.Pin.Authority = "peer review"
+	review, err := peer.Resolve(t.Context(), auth, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	measurement := proof.Measurement(resolved.Actual)
+	if measurement == nil || !slices.Equal(measurement, proof.Measurement(review.Actual)) ||
+		resolved.Actual.Digest == review.Actual.Digest {
+		t.Fatalf(
+			"expected shared measurement with distinct receiver seals, gaps %v / %v",
+			resolved.Unknowns,
+			review.Unknowns,
+		)
+	}
 	for _, ids := range [][]string{{"selected-sockets"}, {"selected-budget"}, {"selected-race", "selected-sockets", "selected-budget"}} {
 		t.Run(strings.Join(ids, "+"), func(t *testing.T) {
 			work := proof.RunWork{

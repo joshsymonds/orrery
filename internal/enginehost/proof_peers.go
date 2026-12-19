@@ -97,8 +97,8 @@ func (in StageInventory) subscription(auth proof.RunAuthority, spec proof.Activa
 	}
 	m := in.Members[i]
 	ob := m.Obligation.GetObligation()
-	checks := in.Binding.PeerChecks(ob.GetConsumer().GetPhase())
-	if len(checks) == 0 || !proof.ReusableCheck(ob, checks...) || independentMember(in.Floor, m) {
+	checks, ok := in.Binding.PeerChecks(ob.GetConsumer().GetPhase())
+	if !ok || !proof.ReusableCheck(ob, checks...) || independentMember(in.Floor, m) {
 		return ""
 	}
 	measurement := proof.Measurement(m.Set.Inputs.Actual)
@@ -120,6 +120,7 @@ func (in StageInventory) subscription(auth proof.RunAuthority, spec proof.Activa
 			spec.Candidate,
 			spec.TargetRef,
 			spec.PolicyDigest,
+			ob.Consumer.Phase,
 			checks,
 			ob.Consumer.Obligation,
 			ob.Consumer.Expectation,

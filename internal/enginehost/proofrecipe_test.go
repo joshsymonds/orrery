@@ -143,6 +143,9 @@ func TestProofRecipeBridge(t *testing.T) {
 	}
 	req.Requested.Digest = ""
 	t.Log("candidate", candidate, "manifest", resolved.Actual.Digest, "gaps", resolved.Unknowns)
+	if len(resolved.Unknowns) > 0 && proof.Measurement(resolved.Actual) != nil {
+		t.Fatal("incomplete discovery offered for reuse")
+	}
 	scope.Base = candidate
 	req.Requested.Coverage.Basis = candidate
 	changed, err := project.Resolve(ctx, auth, req)

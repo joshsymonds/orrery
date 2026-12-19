@@ -156,12 +156,13 @@ type BoundCheck struct {
 	Limit int64    `toml:"limit"`
 }
 
-// PeerChecks returns every reviewed command implemented by this phase.
-// Two stages can share a measurement only under the same mapping. A stage
-// requiring its own sample never participates, even as a producer.
-func (binding StageBinding) PeerChecks(phase string) []BoundCheck {
-	if binding.Scope.Fresh || binding.Scope.Always || binding.Scope.AfterRelease {
-		return nil
+// PeerChecks identifies a composition phase and the project commands it
+// implements, if any. An unmapped check can only match another unmapped
+// check. Either way the reporter must also seal the physical measurement.
+func (binding StageBinding) PeerChecks(phase string) ([]BoundCheck, bool) {
+	if (binding.Stage != takeMainStage && binding.Stage != "integrate") || binding.Gate != "" ||
+		!binding.Scope.Required || !binding.AllowsCheckObservers(nil) || !slices.Contains(binding.Scope.Phases, phase) {
+		return nil, false
 	}
 	var checks []BoundCheck
 	for _, check := range binding.Checks {
@@ -169,7 +170,7 @@ func (binding StageBinding) PeerChecks(phase string) []BoundCheck {
 			checks = append(checks, check)
 		}
 	}
-	return checks
+	return checks, len(checks) > 0 || phase == "check" || phase == "check-changed"
 }
 
 func (binding StageBinding) validateChecks() error {

@@ -1532,7 +1532,7 @@ func (d ProofStageDriver) populatePriors(
 	}
 	inputs := in.priorInputs(auth)
 	var waiting map[string]proof.CheckProducer
-	if subscribes(auth) && len(in.Binding.Checks) > 0 {
+	if subscribes(auth) && slices.ContainsFunc(in.Members, func(m StageMember) bool { return m.watchable }) {
 		waiting = make(map[string]proof.CheckProducer)
 	}
 	priors, err := ledger.StagePriors(ctx, auth, inputs, rows, waiting)

@@ -522,7 +522,7 @@ func (graph *proofGraph) applicationSource(
 	if graph.owner != nil && app.Source.GetScope().GetChange() != graph.in.Scope.Change &&
 		app.Source.GetRequirement() == "" &&
 		receiver.GetRequirement() == "" &&
-		len(graph.owner.binding.Checks) > 0 {
+		(graph.owner.key.Stage == integrateKind || graph.owner.key.Stage == TakeMainKind) {
 		if app.Source.GetScope() == nil {
 			return nil, proof.ErrForbidden
 		}
