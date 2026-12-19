@@ -48,7 +48,10 @@ func TestNeighbor(t *testing.T) {
 // Change the actual private Git destination from a separate checkout after the
 // reviewer reads the diff and receipts but before its answer reaches orreryd.
 func (n neighborChange) advanceDestination(ctx context.Context, base string) (string, error) {
-	clone := filepath.Join(findingHome, "neighbor")
+	return n.pushFrom(ctx, base, filepath.Join(findingHome, "neighbor"))
+}
+
+func (n neighborChange) pushFrom(ctx context.Context, base, clone string) (string, error) {
 	git := func(dir string, argv ...string) (string, error) {
 		out, err := findingGitHost().Git(ctx, hostexec.GitCall{Dir: dir, Args: argv})
 		if err != nil {
@@ -125,10 +128,17 @@ func movedHead(events []journeys.Event, name string) string {
 }
 
 func (n neighborChange) finishMerge(t *turn, origin string) (string, error) {
+	candidate, err := approvedCandidate(t.rec.Snapshot())
+	if err != nil {
+		return "", err
+	}
+	return n.mergeInto(t, candidate, origin, candidate+" 0")
+}
+
+func (n neighborChange) mergeInto(t *turn, candidate, origin string, priorGates ...string) (string, error) {
 	wt := moveWorktree.FindStringSubmatch(t.Prompt)
 	msg := moveMessage.FindStringSubmatch(t.Prompt)
-	candidate, err := approvedCandidate(t.rec.Snapshot())
-	if err != nil || wt == nil || msg == nil || !fanoutSchema(t, "Release integrator return") {
+	if wt == nil || msg == nil || !fanoutSchema(t, "Release integrator return") {
 		return "", errors.New("missing release merge inputs")
 	}
 	git := func(args ...string) (string, error) { return fanoutGit(t, append([]string{"-C", wt[1]}, args...)...) }
@@ -146,7 +156,7 @@ func (n neighborChange) finishMerge(t *turn, origin string) (string, error) {
 	if err != nil || both != candidate+" "+origin || !findingCommitID.MatchString(head) {
 		return "", errors.New("wrong merge parents")
 	}
-	if !observedGateResults(mergeGateDir, candidate+" 0") {
+	if !observedGateResults(mergeGateDir, priorGates...) {
 		return "", errors.New("missing successful gate on original contribution or premature merge gate")
 	}
 	moveFact(t, "merge-commit", head)
@@ -209,30 +219,39 @@ func (d *delivery) movingParticipant(n neighborChange, broken bool) script {
 }
 
 func (d *delivery) reviewMerge(ctx context.Context, t *turn, moved string, events []journeys.Event) (string, error) {
+	previous, err := approvedCandidate(events)
+	if err != nil {
+		return "", err
+	}
+	return d.reviewNeighbor(ctx, t, previous, moved, movedHead(events, "merge-checked"), neighbor(false))
+}
+
+func (d *delivery) reviewNeighbor(
+	ctx context.Context,
+	t *turn,
+	previous, moved, checked string,
+	n neighborChange,
+) (string, error) {
 	refs, err := originHeads(ctx)
 	if err != nil || !untouchedOrigin(moved, refs) || noPublishScript() != nil {
 		return "", errors.New("target changed again before review")
 	}
 	p, err := parseOrdinaryReview(t.Prompt)
-	if err != nil || p.brief.Origin != moved || p.brief.Candidate != movedHead(events, "merge-checked") ||
+	if err != nil || p.brief.Origin != moved || p.brief.Candidate != checked ||
 		p.brief.AgreementBase != *d.initial.Load() {
 		return "", errors.New("missing merged candidate")
 	}
 	// Verify both sides before judging the greeting against the new parent.
-	previous, err := approvedCandidate(events)
-	if err != nil {
-		return "", err
-	}
 	if !strings.Contains(p.brief.BeforeAfter, "Original integration at "+previous) ||
 		!strings.Contains(p.brief.BeforeAfter, "Admitted Done gate check passed on "+p.brief.Candidate) {
 		return "", errors.New("the review did not distinguish the original and merged evidence")
 	}
 	added, err := fanoutGit(t, "diff", "--name-only", previous, p.brief.Candidate, "--")
-	if err != nil || added != "neighbor.txt" {
+	if err != nil || added != n.file {
 		return "", errors.New("merge changed the original contribution")
 	}
-	note, err := fanoutGit(t, "show", p.brief.Candidate+":neighbor.txt")
-	if err != nil || note != strings.TrimSpace(neighbor(false).content) {
+	note, err := fanoutGit(t, "show", p.brief.Candidate+":"+n.file)
+	if err != nil || note != strings.TrimSpace(n.content) {
 		return "", errors.New("neighbor missing from merged tree")
 	}
 	raw, err := reviewAtOrigin(ctx, t, p)

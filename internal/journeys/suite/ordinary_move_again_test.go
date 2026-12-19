@@ -1,11 +1,18 @@
 package suite
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/released"
 )
 
 func TestSecondPushDuringMergeReview(t *testing.T) {
@@ -52,9 +59,10 @@ func TestSecondPushDuringMergeReview(t *testing.T) {
 func secondPushDuringReview(events []journeys.Event) bool {
 	first := movedHead(events, "target-advanced")
 	second := movedHead(events, "target-advanced-again")
-	merge := movedHead(events, "merge-commit")
+	before, _ := splitPush(events, "target-advanced-again")
+	merge := movedHead(before, "merge-commit")
 	if first == "" || second == "" || second == first || second == merge || merge == "" ||
-		merge != movedHead(events, "merge-checked") {
+		merge != movedHead(before, "merge-checked") {
 		return false
 	}
 	var order []string
@@ -81,4 +89,162 @@ func secondPushDuringReview(events []journeys.Event) bool {
 		}
 	}
 	return false
+}
+
+const moveAgainCase = "ordinary-move-again"
+
+func ordinaryMoveAgain() journeys.Scenario {
+	d := ordinaryFlow()
+	d.configure = func() error { return os.Mkdir(mergeGateDir, 0700) }
+	next := neighbor(false)
+	next.content += "another independent contribution\n"
+	move := d.movingParticipant(neighbor(false), false)
+	d.participant = func(ctx context.Context, t *turn) (string, error) {
+		events := t.rec.Snapshot()
+		if movedHead(events, "target-advanced-again") != "" {
+			return d.recoverSecondPush(ctx, t, events, next)
+		}
+		answer, err := move(ctx, t)
+		first := movedHead(events, "target-advanced")
+		if err != nil || t.role != "verifier" || first == "" {
+			return answer, err
+		}
+		if !independentMerge(t.rec.Snapshot()) {
+			return "", errors.New("expected fresh approval of the checked merge")
+		}
+		head, err := next.pushFrom(ctx, first, filepath.Join(findingHome, "second"))
+		if err != nil {
+			return "", err
+		}
+		moveFact(t, "target-advanced-again", head)
+		return answer, nil
+	}
+	sc := d.scenario()
+	sc.Name, sc.Sad, sc.Smoke = moveAgainCase, true, false
+	sc.Required = append(slices.Concat(sc.Required, gateRequired(), policyRequired()), "second-push", "fresh-release")
+	check := sc.Verdict
+	sc.Verdict = func(events []journeys.Event) []journeys.Check {
+		roles := append(moveParticipants(false), moveIntegrator, "verifier")
+		return append(
+			slices.Concat(check(events), gateChecksFor(events, string(grants.KindNodeCheck), gateNodeMemory, 3),
+				movePolicyFor(events, roles)),
+			journeys.Check{Name: "second-push", Pass: secondPushDuringReview(events)},
+			journeys.Check{Name: "fresh-release", Pass: recoveredSecondPush(events)},
+		)
+	}
+	return countGoWork(sc, map[string]int{"direct": 3, "recipe": 8, "gate": 3, "checkout": 1})
+}
+
+func splitPush(events []journeys.Event, name string) (before, after []journeys.Event) {
+	for i, e := range events {
+		if e.Source == "observer" && e.Name == name {
+			return events[:i], events[i+1:]
+		}
+	}
+	return nil, nil
+}
+
+func (d *delivery) recoverSecondPush(
+	ctx context.Context,
+	t *turn,
+	events []journeys.Event,
+	next neighborChange,
+) (string, error) {
+	original, _ := splitPush(events, "target-advanced")
+	base, err := approvedCandidate(original)
+	if err != nil {
+		return "", err
+	}
+	first, recovery := splitPush(events, "target-advanced-again")
+	stale := movedHead(first, "merge-checked")
+	latest := movedHead(events, "target-advanced-again")
+	switch t.role {
+	case "integrator":
+		refs, err := originHeads(ctx)
+		if err != nil || !untouchedOrigin(latest, refs) || noPublishScript() != nil {
+			return "", errors.New("stale publication after second push")
+		}
+		moveFact(t, "stale-merge-unpublished", latest)
+		return next.mergeInto(t, base, latest, base+" 0", stale+" 0")
+	case "verifier":
+		head := movedHead(recovery, "merge-commit")
+		if head == "" || head == stale || !observedGateResults(mergeGateDir, base+" 0", stale+" 0", head+" 0") {
+			return "", errors.New("missing gate on the replacement merge")
+		}
+		moveFact(t, "merge-checked", head)
+		return d.reviewNeighbor(ctx, t, base, latest, head, next)
+	case "director":
+		head := movedHead(recovery, "merge-checked")
+		if !strings.Contains(t.Prompt, combinedPrompt) || !freshApproval(events, recovery, head) {
+			return "", errors.New("missing fresh approval after second push")
+		}
+		if err := d.checkMetrics(t); err != nil {
+			return "", err
+		}
+		if err := released.Published(ctx, findingHome, head); err != nil {
+			return "", err
+		}
+		moveFact(t, "replacement-published", head)
+		return d.ordinaryFulfill(ctx, t)
+	}
+	return "", errors.New("unexpected participant after second push")
+}
+
+func freshApproval(events, recovery []journeys.Event, head string) bool {
+	approved, err := approvedCandidate(recovery)
+	if err != nil || approved != head {
+		return false
+	}
+	observed := map[string]bool{}
+	attempts := map[string]bool{}
+	for _, e := range events {
+		if e.Name != ordinaryReviewEvent {
+			continue
+		}
+		var review ordinaryReviewed
+		if attempts[e.Attempt] || e.Attempt == "" || json.Unmarshal(e.Data, &review) != nil ||
+			len(review.Observations) != 2 {
+			return false
+		}
+		attempts[e.Attempt] = true
+		for _, id := range review.Observations {
+			if id == "" || observed[id] {
+				return false
+			}
+			observed[id] = true
+		}
+	}
+	return len(attempts) == 3
+}
+
+func recoveredSecondPush(events []journeys.Event) bool {
+	first, recovery := splitPush(events, "target-advanced-again")
+	head := movedHead(recovery, "merge-commit")
+	if head == "" || head == movedHead(first, "merge-commit") || head != movedHead(recovery, "merge-checked") ||
+		head != movedHead(events, "replacement-published") || !freshApproval(events, recovery, head) ||
+		movedHead(events, "stale-merge-unpublished") != movedHead(events, "target-advanced-again") {
+		return false
+	}
+	var order []string
+	for _, e := range recovery {
+		switch e.Name {
+		case "stale-merge-unpublished",
+			"merge-commit",
+			"merge-checked",
+			ordinaryReviewEvent,
+			"replacement-published",
+			"combined",
+			"publication":
+			order = append(order, e.Name)
+		}
+	}
+	return slices.Equal(order, []string{
+		"stale-merge-unpublished",
+		"merge-commit",
+		"merge-checked",
+		ordinaryReviewEvent,
+		"replacement-published",
+		"combined",
+		"publication",
+	}) && ordinaryAssessmentWork(events) && ordinaryConversation(events)
 }
