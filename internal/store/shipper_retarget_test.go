@@ -26,6 +26,11 @@ func checkSoloContinuation(t *testing.T, pushed bool) {
 		if err := s.StartNodes(ctx, id, []NodeRun{n}, nil, now); err != nil {
 			t.Fatal(err)
 		}
+		ready := ReleaseRun{Part: ReleasePartShipping, Attempt: 1, Step: "ready-" + id,
+			End: ShippingReady, Evidence: `{"id":"ready-` + id + `","state":"ready"}`, At: now}
+		if err := s.RecordRelease(ctx, id, ready); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if !pushed {
 		if err := s.PrepareNode(ctx, "first", "release", 1, "head", ""); err != nil {
