@@ -2,6 +2,7 @@ package interpret
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -67,35 +68,61 @@ func TestAfterReleaseLandingAtRelease(t *testing.T) {
 	}
 }
 
-// TestAfterReleaseLandingNotMovedByLaterRelease: an epic lands when its first release ends done. A later release of the
-// same epic, which ends released at a later time, leaves that landing where it is: the phase moves on, the landing does
-// not. The later release is started by putting the epic back in releasing, since an owner's release of a released epic
-// is refused, and then ending it as its release does.
+// A later release must keep the first landing even when it has steps and fresh deployment proof.
 func TestAfterReleaseLandingNotMovedByLaterRelease(t *testing.T) {
 	t.Parallel()
-	w := newLandingWorld(t, filepath.Join(t.TempDir(), "no-repository"))
+	w := newLandingWorld(t, mergeRepo(t))
+	mergeRemote(t, w.repo)
+	nodeEpicBranch(t, w.repo, "epic.txt")
 	w.createEpic(runEpic, store.PhaseClean)
-	w.pass()
-	if landed := w.flowOf(runEpic).Epic.Landing; !landed.Equal(runClock()) {
-		t.Fatalf("landing after the first release = %v, want %v", landed, runClock())
+
+	// End the step-free release without consuming the workflow node needed for the later release.
+	done := Action{
+		Kind:    ActWork,
+		Work:    kinds.ActEnding,
+		Outcome: phaseDone,
+		Output:  kinds.EndingBody(phaseDone, nil, nil),
+	}
+	if err := w.runner.endEpic(t.Context(), w.flowOf(runEpic).Epic, done, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	if first := w.flowOf(runEpic).Epic; first.Phase != phaseDone || !first.Landing.Equal(runClock()) {
+		t.Fatalf("first phase %q and landing %v, want done at %v", first.Phase, first.Landing, runClock())
 	}
 
-	execStoreFile(t, w.path, "UPDATE epics SET phase = $1 WHERE id = $2", store.PhaseReleasing, runEpic)
-	epic, err := w.s.Epic(t.Context(), runEpic)
-	if err != nil {
-		t.Fatalf("Epic %s: %v", runEpic, err)
-	}
+	// The owner cannot reopen a done epic. Reopen just the phase here and let the runner
+	// select the candidate, run the step and prove the later release.
 	later := runClock().Add(time.Hour)
-	ending := Action{
-		Kind: ActWork, Work: kinds.ActEnding, Outcome: phaseReleased, Output: kinds.EndingBody(phaseReleased, nil, nil),
+	w.runner.now = func() time.Time { return later }
+	steps := []store.EpicReleaseStep{tagStep()}
+	if err := w.s.ReplaceReleaseSteps(t.Context(), runEpic, steps, releaseThen); err != nil {
+		t.Fatal(err)
 	}
-	if err = w.runner.endEpic(t.Context(), epic, ending, later); err != nil {
-		t.Fatalf("endEpic of the later release: %v", err)
+	w.pinRelease(runEpic)
+	if err := w.s.EndEpic(t.Context(), runEpic, store.PhaseClean, "", nil, later); err != nil {
+		t.Fatal(err)
+	}
+	if log := w.pass(); log != "" {
+		t.Fatal(log)
+	}
+	w.started(w.stepID(1))
+	head := w.finishStep(1, "tagged main")
+	w.pass()
+	w.endStep(w.judgeID(), "done", "done", map[string]any{
+		"status": "done", "released": true, "uncovered": []string{},
+	})
+	if log := w.pass(); log != "" {
+		t.Fatal(log)
+	}
+	if !slices.ContainsFunc(w.ledger.requests, func(req ReleaseRequest) bool {
+		return req.AfterRelease && req.Candidate == head
+	}) {
+		t.Fatalf("want deployment proof for %s, got %+v", head, w.ledger.requests)
 	}
 
 	after := w.flowOf(runEpic).Epic
-	if after.Phase != phaseReleased {
-		t.Fatalf("epic phase after the later release = %q, want released", after.Phase)
+	if after.Phase != phaseReleased || !after.PhaseAt.Equal(later) {
+		t.Fatalf("later phase %q at %v, want released at %v", after.Phase, after.PhaseAt, later)
 	}
 	if !after.Landing.Equal(runClock()) {
 		t.Errorf("landing after the later release = %v, want the first landing, %v", after.Landing, runClock())

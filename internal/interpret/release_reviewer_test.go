@@ -425,23 +425,46 @@ func TestReleaseReviewerRunsAgainOnRetry(t *testing.T) {
 	}
 }
 
-// TestReleaseReviewerDisabledLeavesStepOneUngated: with the release reviewer disabled the release starts no review, and
-// its first step starts once the candidate is recorded.
-func TestReleaseReviewerDisabledLeavesStepOneUngated(t *testing.T) {
+// Disabling the specialist removes that step only. Publication still needs independent
+// proof of the solution on the selected candidate.
+func TestReleaseReviewerDisabledStillRequiresCandidateProof(t *testing.T) {
 	t.Parallel()
-	w := newReleaseWorld(t, &recordingEnding{})
-	mergeRemote(t, w.repo)
-	nodeEpicBranch(t, w.repo, "epic.txt")
-	reviewer := &releaseReviewers{}
-	w.runner.reviewers = reviewer
-	w.createReviewedEpic(defaultReleaseReviewer(t, false), tagStep())
-	w.pass()
+	for _, tc := range []struct{ name, missing string }{
+		{name: "reviewed solution"},
+		{name: "missing solution", missing: "solution"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := newReleaseWorld(t, &recordingEnding{})
+			mergeRemote(t, w.repo)
+			tip := nodeEpicBranch(t, w.repo, "epic.txt")
+			reviewer := &releaseReviewers{}
+			w.runner.reviewers = reviewer
+			w.createReviewedEpic(defaultReleaseReviewer(t, false), tagStep())
+			w.ledger.missing = tc.missing
+			if log := w.pass(); log != "" {
+				t.Fatal(log)
+			}
 
-	if len(reviewer.calls) != 0 {
-		t.Errorf("reviewer starts = %+v, want none with the release reviewer disabled", reviewer.calls)
-	}
-	if len(w.fakes.steps.calls) != 1 || w.fakes.steps.calls[0].ID != w.stepID(1) {
-		t.Errorf("step starts = %+v, want the first release step started", w.fakes.steps.calls)
+			if len(reviewer.calls) != 0 {
+				t.Errorf("reviewer starts = %+v, want none with the specialist disabled", reviewer.calls)
+			}
+			if !slices.ContainsFunc(w.ledger.requests, func(req ReleaseRequest) bool {
+				return req.Change == runEpic && req.Candidate == tip && !req.AfterRelease
+			}) {
+				t.Fatalf("missing proof request for %s at %s: %+v", runEpic, tip, w.ledger.requests)
+			}
+			starts := w.fakes.steps.calls
+			if tc.missing != "" {
+				epic := w.flowOf(runEpic).Epic
+				if len(starts) != 0 || epic.Phase != store.PhaseStopped ||
+					!strings.Contains(epic.Parked, "solution: proof not found") {
+					t.Fatalf("missing solution: starts %+v, phase %s, park %q", starts, epic.Phase, epic.Parked)
+				}
+			} else if len(starts) != 1 || starts[0].ID != w.stepID(1) || starts[0].Revision != tip {
+				t.Errorf("step starts = %+v, want only the first release step at %s", starts, tip)
+			}
+		})
 	}
 }
 

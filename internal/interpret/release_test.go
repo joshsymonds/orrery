@@ -232,10 +232,8 @@ func TestReleaseCleanEpicBeginsItsReleaseAtOnce(t *testing.T) {
 	}
 }
 
-// TestEpicBaseReleaseCandidateIsRecordedThenStepStarts: a candidate records as a passed candidate run of its attempt,
-// from the tip it was made from, with a new gate only for a merge. A tip behind the target has the release integrator make
-// the merge of origin's commit, and the merge records as the candidate with itself as its commit. The release then
-// starts its first step at the candidate.
+// Both a fast-forward and a merge must record the observed target with the candidate before step one.
+// Only a tip behind the target needs an integrator commit and a fresh Done gate.
 func TestEpicBaseReleaseCandidateIsRecordedThenStepStarts(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -271,11 +269,10 @@ func TestEpicBaseReleaseCandidateIsRecordedThenStepStarts(t *testing.T) {
 			}
 			want := store.ReleaseRun{
 				Part: store.ReleasePartCandidate, Attempt: runAt(t, w.s, releaseNodePath).Attempt, Start: tip,
-				Head: candidate, Passed: true, At: runClock(),
+				Head: candidate, Evidence: "0 " + target + " refs/heads/main", Passed: true, At: runClock(),
 			}
 			if tc.behind {
 				want.Commits = []string{candidate}
-				want.Evidence = "0 " + target + " refs/heads/main"
 			}
 			flow := w.flowOf(runEpic)
 			if got := releaseRunsOf(flow.Releases, store.ReleasePartCandidate); !reflect.DeepEqual(
@@ -288,8 +285,14 @@ func TestEpicBaseReleaseCandidateIsRecordedThenStepStarts(t *testing.T) {
 			if logs != "" {
 				t.Errorf("logs = %q, want none: the first release step starts", logs)
 			}
-			if step := w.started(w.stepID(1)); step.Revision != candidate {
-				t.Errorf("step 1 start = %+v, want it started at candidate %s", step, candidate)
+			index := btoi(tc.behind) // Only the merge starts an integrator before step one.
+			calls := w.fakes.steps.calls
+			if len(calls) != index+1 || calls[index].ID != w.stepID(1) || calls[index].Revision != candidate {
+				t.Fatalf("step starts = %+v, want step 1 at index %d on %s", calls, index, candidate)
+			}
+			stored := releaseRunsOf(w.ordered.before[index], store.ReleasePartCandidate)
+			if !reflect.DeepEqual(stored, []store.ReleaseRun{want}) {
+				t.Errorf("candidate at step 1 start = %+v, want %+v", stored, want)
 			}
 			if len(w.fakes.checks.calls) != btoi(tc.behind) {
 				t.Errorf("checks = %+v, want one Done gate only for a merge", w.fakes.checks.calls)
