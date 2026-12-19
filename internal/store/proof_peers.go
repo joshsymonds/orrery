@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 
 	"google.golang.org/protobuf/proto"
@@ -23,41 +24,72 @@ func (g *proofGraph) completedChecks(
 	out map[string][]proof.RecordedObservation,
 	waiting map[string]proof.CheckProducer,
 ) error {
-	if g.owner == nil || !shareableBinding(g.owner.binding) || len(g.owner.binding.Checks) == 0 ||
-		auth.Isolation != g.in.Scope.Repository {
+	if g.owner == nil || len(inputs) == 0 || auth.Isolation != g.in.Scope.Repository {
+		return nil
+	}
+	eligible := g.measuredChecks(inputs)
+	if len(eligible) == 0 {
 		return nil
 	}
 	specs, err := g.peerSpecs(ctx)
 	if err != nil {
 		return err
 	}
-	for _, spec := range specs {
-		source, sourceErr := g.peerGraph(ctx, spec)
+	for _, peer := range specs {
+		source, sourceErr := g.peerGraph(ctx, peer.spec, peer.stage)
 		if sourceErr != nil {
 			if !unavailablePeer(sourceErr) {
 				return sourceErr
 			}
 			continue
 		}
+		matched := g.matchingChecks(source.owner.binding, eligible)
+		if len(matched) == 0 {
+			continue
+		}
 		if waiting != nil {
-			if activeErr := source.activeChecks(
-				ctx,
-				auth.Isolation,
-				inputs,
-				waiting,
-			); activeErr != nil &&
-				!unavailablePeer(activeErr) {
+			activeErr := source.activeChecks(ctx, auth.Isolation, matched, waiting)
+			if activeErr != nil && !unavailablePeer(activeErr) {
 				return activeErr
 			}
 		}
-		if offerErr := source.offerChecks(ctx, auth.Isolation, inputs, out); offerErr != nil {
+		if offerErr := source.offerChecks(ctx, auth.Isolation, matched, out); offerErr != nil {
 			return offerErr
 		}
 	}
 	return nil
 }
 
-func (g *proofGraph) peerGraph(ctx context.Context, spec proof.ActivationSpec) (*proofGraph, error) {
+func (g *proofGraph) measuredChecks(inputs map[string]proof.ResolvedInputs) map[string]proof.ResolvedInputs {
+	eligible := make(map[string]proof.ResolvedInputs)
+	for id, in := range inputs {
+		if _, ok := g.owner.binding.PeerChecks(in.Receiver.Phase); ok && proof.Measurement(in.Actual) != nil {
+			eligible[id] = in
+		}
+	}
+	return eligible
+}
+
+func (g *proofGraph) matchingChecks(
+	source proof.StageBinding,
+	eligible map[string]proof.ResolvedInputs,
+) map[string]proof.ResolvedInputs {
+	matched := make(map[string]proof.ResolvedInputs)
+	for id, in := range eligible {
+		if g.matchesCheck(source, in.Receiver.Phase) {
+			matched[id] = in
+		}
+	}
+	return matched
+}
+
+func (g *proofGraph) matchesCheck(source proof.StageBinding, phase string) bool {
+	want, receiverOK := g.owner.binding.PeerChecks(phase)
+	have, sourceOK := source.PeerChecks(phase)
+	return receiverOK && sourceOK && reflect.DeepEqual(want, have)
+}
+
+func (g *proofGraph) peerGraph(ctx context.Context, spec proof.ActivationSpec, stage string) (*proofGraph, error) {
 	want := g.owner.spec
 	if spec.Actor != g.access.Principal.ID || !matchingPeer(spec, want) ||
 		spec.Task != "" || spec.Requirement != "" || len(spec.Overlay)+len(spec.Delivery) > 0 {
@@ -67,7 +99,7 @@ func (g *proofGraph) peerGraph(ctx context.Context, spec proof.ActivationSpec) (
 	if err != nil {
 		return nil, fmt.Errorf("peer activation: %w", err)
 	}
-	key := proof.StageKey{Stage: g.owner.key.Stage, Activation: activation}
+	key := proof.StageKey{Stage: stage, Activation: activation}
 	owner := &stageOwner{key: key, spec: spec, writes: g.owner.writes}
 	source, err := g.historical(ctx, owner.scope())
 	if err != nil {
@@ -158,24 +190,19 @@ func (g *proofGraph) peerSource(
 	app *v1.ProofRecord_Applicability,
 	receiver *proofConsumer,
 ) (*proofGraph, error) {
-	if !shareableBinding(g.owner.binding) ||
-		!slices.ContainsFunc(
-			g.owner.binding.Checks,
-			func(c proof.BoundCheck) bool { return c.Phase == receiver.Phase },
-		) ||
-		app.Source.Obligation != receiver.Obligation ||
+	if app.Source.Obligation != receiver.Obligation ||
 		app.Source.Expectation != receiver.Expectation ||
 		app.Source.Phase != receiver.Phase {
 		return nil, proof.ErrForbidden
 	}
 	var raw []byte
-	var stage string
-	err := g.tx.QueryRowContext(ctx, `SELECT a.identity_json,p.stage_key FROM proof_run_results x
+	var stage, key string
+	err := g.tx.QueryRowContext(ctx, `SELECT a.identity_json,p.stage,p.stage_key FROM proof_run_results x
  JOIN proof_runs r ON r.work_id=x.work_id AND r.generation=x.generation
  JOIN proof_stage_progress p ON p.stage_key=(r.reservation::json #>> '{stage}')
  JOIN proof_activations a ON a.activation_key=p.activation_key
  WHERE x.observation_id=$1 AND r.state='retired' AND a.change_id=$2 AND a.candidate=$3
- AND a.retired_reason IS NULL AND p.stage=$4 AND p.obligation=$5`, app.ObservationId, app.Source.Scope.Change, g.in.Scope.Candidate, g.owner.key.Stage, receiver.Obligation).Scan(&raw, &stage)
+ AND a.retired_reason IS NULL AND p.obligation=$4`, app.ObservationId, app.Source.Scope.Change, g.in.Scope.Candidate, receiver.Obligation).Scan(&raw, &stage, &key)
 	if err != nil {
 		return nil, proofLookupError(err)
 	}
@@ -183,11 +210,12 @@ func (g *proofGraph) peerSource(
 	if json.Unmarshal(raw, &spec) != nil {
 		return nil, proof.ErrIntegrity
 	}
-	source, err := g.peerGraph(ctx, spec)
+	source, err := g.peerGraph(ctx, spec, stage)
 	if err != nil {
 		return nil, err
 	}
-	if stage != source.owner.key.Key() || !source.local(app.ObservationId, "observation") {
+	if key != source.owner.key.Key() || !g.matchesCheck(source.owner.binding, receiver.Phase) ||
+		!source.local(app.ObservationId, "observation") {
 		return nil, proof.ErrForbidden
 	}
 	if checkErr := g.checkPriorRun(ctx, source.owner.key, app.ObservationId); checkErr != nil {
@@ -199,23 +227,32 @@ func (g *proofGraph) peerSource(
 	return source, nil
 }
 
-func (g *proofGraph) peerSpecs(ctx context.Context) (specs []proof.ActivationSpec, err error) {
-	rows, err := g.tx.QueryContext(ctx, `SELECT a.identity_json
+type checkPeer struct {
+	spec  proof.ActivationSpec
+	stage string
+}
+
+// A reservation can predate its first progress row. Use the composition node
+// kind as a lookup hint only. The exact stage key fences the run and its
+// current progress, and peerSource reconstructs it from the retained proof.
+func (g *proofGraph) peerSpecs(ctx context.Context) (specs []checkPeer, err error) {
+	rows, err := g.tx.QueryContext(ctx, `SELECT a.identity_json,n.kind
  FROM proof_activations a JOIN delivery_changes d ON d.change_id=a.change_id
+ JOIN epic_node_runs n ON n.epic=a.change_id AND n.path=convert_from(a.identity_json,'UTF8')::json->>'node'
  WHERE d.contract=$1 AND d.version=$2 AND d.revision=$3 AND a.change_id<>$4 AND a.candidate=$5
- AND a.retired_reason IS NULL GROUP BY a.identity_json ORDER BY MIN(a.activation_key)`, g.delivery.Contract, g.delivery.Version, g.delivery.Plan.Revision, g.in.Scope.Change, g.in.Scope.Candidate)
+ AND a.retired_reason IS NULL AND n.kind IN ('integrate','take_main') ORDER BY a.activation_key`, g.delivery.Contract, g.delivery.Version, g.delivery.Plan.Revision, g.in.Scope.Change, g.in.Scope.Candidate)
 	if err != nil {
 		return nil, fmt.Errorf("find completed checks: %w", err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
 		var raw []byte
-		if err = rows.Scan(&raw); err != nil {
+		var peer checkPeer
+		if err = rows.Scan(&raw, &peer.stage); err != nil {
 			break
 		}
-		var spec proof.ActivationSpec
-		if json.Unmarshal(raw, &spec) == nil {
-			specs = append(specs, spec)
+		if json.Unmarshal(raw, &peer.spec) == nil {
+			specs = append(specs, peer)
 		}
 	}
 	if err = errors.Join(err, rows.Err()); err != nil {
@@ -255,11 +292,7 @@ func (g *proofGraph) offerChecks(
 	out map[string][]proof.RecordedObservation,
 ) error {
 	for id, in := range inputs {
-		if len(out[id]) != 0 ||
-			!slices.ContainsFunc(
-				g.owner.binding.Checks,
-				func(c proof.BoundCheck) bool { return c.Phase == in.Receiver.Phase },
-			) {
+		if len(out[id]) != 0 {
 			continue
 		}
 		prior, priorErr := g.completedCheck(ctx, isolation, in)
@@ -290,11 +323,11 @@ func (g *proofGraph) activeChecks(
 	key := g.owner.key
 	rows, err := g.tx.QueryContext(
 		ctx,
-		`SELECT r.work_id,r.generation,r.state,r.reservation,c.member,coalesce(e.created,0)
+		`SELECT r.work_id,r.generation,r.state,r.reservation,c.consumer_key,coalesce(e.created,0)
  FROM proof_runs r JOIN proof_run_consumers c USING(work_id,generation)
  LEFT JOIN evidence_captures e ON e.id=r.attempt_id
  WHERE r.isolation=$1 AND r.state IN ('reserved','running') AND c.detached=0
- AND (r.reservation::json #>> '{stage}')=$2 ORDER BY r.work_id,r.generation`,
+ AND COALESCE(r.reservation::json #>> '{stage}','')=$2 ORDER BY r.work_id,r.generation`,
 		isolation,
 		key.Key(),
 	)
@@ -304,32 +337,29 @@ func (g *proofGraph) activeChecks(
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
 		p := proof.CheckProducer{Stage: key.Key()}
-		var raw []byte
-		var member string
-		if err = rows.Scan(&p.Run.WorkID, &p.Run.Generation, &p.State, &raw, &member, &p.Since); err != nil {
+		var raw, consumer []byte
+		if err = rows.Scan(&p.Run.WorkID, &p.Run.Generation, &p.State, &raw, &consumer, &p.Since); err != nil {
 			return fmt.Errorf("producer: %w", err)
+		}
+		var c proofConsumer
+		if proto.Unmarshal(consumer, &c) != nil {
+			return proof.ErrIntegrity
+		}
+		in, ok := inputs[c.Obligation]
+		if !ok || waiting[c.Obligation].Stage != "" || c.Expectation != in.Receiver.Expectation ||
+			c.Phase != in.Receiver.Phase || !proto.Equal(c.Scope, g.in.Scope) {
+			continue
 		}
 		var r reservationIdentity
 		if json.Unmarshal(raw, &r) != nil {
 			return proof.ErrIntegrity
 		}
-		for id, in := range inputs {
-			if waiting[id].Stage == "" && g.measures(id, member) && r.sameCheck(key, in) {
-				waiting[id] = p
-			}
+		if r.sameCheck(key, in) {
+			waiting[c.Obligation] = p
 		}
 	}
 	if err = rows.Err(); err != nil {
 		return fmt.Errorf("read producers: %w", err)
 	}
 	return nil
-}
-
-func (g *proofGraph) measures(id, member string) bool {
-	for _, o := range g.pin.Effective.Obligations {
-		if o.ID == id && len(o.Witnesses) == 1 && o.Witnesses[0].Member == member {
-			return true
-		}
-	}
-	return false
 }

@@ -24,7 +24,6 @@ func peerStages(t *testing.T, n int) []*groupStage {
 }
 func compositionPeers(t *testing.T, n int, stage string) []*groupStage {
 	t.Helper()
-	ctx := t.Context()
 	data, policyErr := os.ReadFile("../../" + proof.StagePolicyPath)
 	if policyErr != nil {
 		t.Fatal(policyErr)
@@ -49,13 +48,23 @@ checks = [{ name="check", phase="check", argv=["scripts/in-devenv", "-c", "just 
 		stage = store.TakeMainKind
 		policyText, decl = printPolicy, printCatalog
 	}
+	targets := make([]string, n)
+	for i := range targets {
+		targets[i] = stage
+	}
+	return projectPeers(t, policyText, decl, targets)
+}
+
+func projectPeers(t *testing.T, policyText, decl string, targets []string) []*groupStage {
+	t.Helper()
+	ctx := t.Context()
+	n := len(targets)
 	p, pin, stages, policy := productionFixtureFiles(t, policyText, decl)
 	peers := make([]string, n-1)
 	for i := range peers {
 		peers[i] = fmt.Sprintf("test-1234567/peer-%d", i)
 	}
 	first := activationDelivery(t, p, pin, stages, nil, peers...)
-	binding := policy.Bindings[slices.IndexFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Stage == stage })]
 	placement := &groupPlacement{productionStages: p, finish: true, peer: true}
 	if decl != "" {
 		placement.coverage = map[string][]string{"book": {"index", "print"}}
@@ -78,6 +87,8 @@ checks = [{ name="check", phase="check", argv=["scripts/in-devenv", "-c", "just 
 	})
 	out := make([]*groupStage, 0, n)
 	for i, id := range append([]string{first.ID}, peers...) {
+		stage := targets[i]
+		binding := policy.Bindings[slices.IndexFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Stage == stage })]
 		row, readErr := p.st.Epic(ctx, id)
 		if readErr != nil {
 			t.Fatal(readErr)
@@ -94,6 +105,8 @@ checks = [{ name="check", phase="check", argv=["scripts/in-devenv", "-c", "just 
 		}
 		if stage == store.TakeMainKind {
 			node.Path = "M2/take_main"
+		}
+		if slices.Contains(targets, store.TakeMainKind) {
 			node.Revision = "merged-origin"
 		}
 		if err := p.st.StartNodes(ctx, id, []store.NodeRun{node}, nil, routingNow()); err != nil {
@@ -103,7 +116,7 @@ checks = [{ name="check", phase="check", argv=["scripts/in-devenv", "-c", "just 
 		if agreementErr != nil {
 			t.Fatal(agreementErr)
 		}
-		if stage == store.TakeMainKind {
+		if node.Revision != row.StoredBase {
 			if err := p.st.ClaimBatch(ctx, id, node.Path, node.Attempt, node.Revision, "refs", "{}", nil); err != nil {
 				t.Fatal(err)
 			}
@@ -352,7 +365,11 @@ func TestPeerFlowWake(t *testing.T) {
 
 func TestPeerRecovery(t *testing.T) {
 	t.Parallel()
-	peers := compositionPeers(t, 2, store.TakeMainKind)
+	checkPeerRecovery(t, compositionPeers(t, 2, store.TakeMainKind))
+}
+
+func checkPeerRecovery(t *testing.T, peers []*groupStage) {
+	t.Helper()
 	a, b := peers[0], peers[1]
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -574,5 +591,267 @@ func TestCheckMeasurementRefusals(t *testing.T) {
 	in.Actual.Tree = "stale"
 	if proof.Measurement(in.Actual) != nil {
 		t.Fatal("accepted stale digest")
+	}
+}
+
+// Two Changes at the same provisional commit owe the same reviewed suite.
+// The sync and integration have different node, activation and review owners.
+func crossStagePeers(t *testing.T, differentCommand bool) []*groupStage {
+	t.Helper()
+	data, err := os.ReadFile("../../" + proof.StagePolicyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := strings.Replace(string(data), `stage = "integrate"
+scope = { required = true, phases = ["check-changed"`, `stage = "integrate"
+checks = [{ name="check", phase="check", argv=["scripts/in-devenv", "-c", "just check"], limit=1800 }]
+scope = { required = true, phases = ["check", "check-changed"`, 1)
+	if differentCommand {
+		policy = strings.Replace(policy, "just check", "just check-branch", 1)
+	}
+	return projectPeers(t, policy, "", []string{store.TakeMainKind, "integrate"})
+}
+
+func TestCrossStageChecks(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"completed", "concurrent", "recovering", "different command"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			peers := crossStagePeers(t, mode == "different command")
+			a, b := peers[0], peers[1]
+			ctx := t.Context()
+			want := int64(1)
+			switch mode {
+			case "different command":
+				want++
+				fallthrough
+			case "completed":
+				if err := runPeer(ctx, a); err != nil {
+					t.Fatal(err)
+				}
+				reopenReceiver(t, b)
+			case "concurrent":
+				done := make(chan error, len(peers))
+				for _, s := range peers {
+					go func() { done <- runPeer(ctx, s) }()
+				}
+				for range peers {
+					if err := <-done; err != nil {
+						t.Error(err)
+					}
+				}
+				verifyPeerResults(t, peers, 1)
+				return
+			case "recovering":
+				checkPeerRecovery(t, peers)
+				return
+			}
+			if err := runPeer(ctx, b); err != nil {
+				t.Fatal(err)
+			}
+			verifyPeerResults(t, peers, want)
+		})
+	}
+}
+
+// The repository's pinned policy selects this same recipe at both boundaries,
+// independently of the whole project check that only the sync owes.
+func TestSelectedPeerChecks(t *testing.T) {
+	t.Parallel()
+	t.Run("admission", selectedPeerAdmission)
+	for _, mode := range []string{"match", "external", "withdrawn", "independent"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			peers := projectPeers(t, "", "", []string{store.TakeMainKind, "integrate"})
+			a, b := peers[0], peers[1]
+			members := []string{"selected-lint", "selected-race", "selected-sockets", "selected-budget"}
+			a.placement.coverage = map[string][]string{"go-selected": members}
+			run := func(s *groupStage) {
+				t.Helper()
+				if err := s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", members, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			run(a)
+			if got := a.placement.launches.Load(); got != 1 {
+				t.Fatalf("producer launches = %d", got)
+			}
+			original, err := a.p.InspectDelivery(ctx, a.a, a.key.Activation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := int64(1)
+			switch mode {
+			case "external":
+				b.placement.changedMember = members[0]
+				want++
+			case "withdrawn":
+				if err := a.p.st.InvalidateStage(ctx, a.a, a.key.Activation, "withdrawn"); err != nil {
+					t.Fatal(err)
+				}
+				want++
+			case "independent":
+				model := b.runs.Services.Model
+				b.runs.Services.Model = proof.RespondFunc(
+					func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+						r, err := model.Decide(ctx, j)
+						for _, d := range r.GetDecision().GetSelection().GetDispositions() {
+							if j.Request.GetRequest().GetReceiver().Obligation == members[0] {
+								d.Action, d.SeparateSample, d.Coverage = "run", proto.Bool(true), nil
+							}
+						}
+						return r, err
+					},
+				)
+				want++
+			}
+			run(b)
+			if got := b.placement.launches.Load(); got != want {
+				t.Errorf("selected Go suite launched %d times, want %d", got, want)
+			}
+			rows, err := b.p.InspectDelivery(ctx, b.a, b.key.Activation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, id := range members {
+				row := groupRow(rows, id)
+				if row == nil || !row.Resolved() {
+					t.Fatalf("unresolved %s", id)
+				}
+				borrowed := mode != "withdrawn" && (mode == "match" || i != 0)
+				source := groupRow(original, id)
+				if source == nil || !source.Resolved() || source.ApplicationID == row.ApplicationID ||
+					source.VerdictID == row.VerdictID {
+					t.Fatalf("missing distinct reviews of %s", id)
+				}
+				cited := row.Verdicts.Execution.ObservationIds
+				if len(cited) != 1 || slices.Equal(cited, source.Verdicts.Execution.ObservationIds) != borrowed {
+					t.Errorf("%s cites %v, want borrowed=%t", id, cited, borrowed)
+				}
+			}
+			if mode == "match" {
+				if err := a.p.st.InvalidateStage(ctx, a.a, a.key.Activation, "withdrawn after use"); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := b.p.InspectDelivery(ctx, b.a, b.key.Activation); !errors.Is(err, proof.ErrNotFound) {
+					t.Fatalf("rechecked citation after withdrawal: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// Hold the producer before admission. A canceled receiver and a receiver
+// whose node has ended must not control the producer or inherit its result.
+func selectedPeerAdmission(t *testing.T) {
+	t.Parallel()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	peers := projectPeers(t, "", "", []string{store.TakeMainKind, "integrate", "integrate", "integrate"})
+	a := peers[0]
+	due := []string{"selected-race"}
+	a.placement.coverage = map[string][]string{"go-selected": due}
+	p := &admissionBarrier{groupPlacement: a.placement, queued: make(chan struct{}, 1), release: make(chan struct{})}
+	a.runs.Services.Executor = p
+	model := a.runs.Services.Model
+	waiting := make(chan string, len(peers))
+	a.runs.Services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+		if strings.Contains(j.Request.Reason, "Matching producer") {
+			waiting <- j.Request.Scope.Change
+		}
+		return model.Decide(ctx, j)
+	})
+	start := func(ctx context.Context, s *groupStage) <-chan error {
+		done := make(chan error, 1)
+		go func() {
+			done <- s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, nil)
+		}()
+		return done
+	}
+	first := start(ctx, a)
+	select {
+	case <-p.queued:
+	case err := <-first:
+		t.Fatalf("producer never queued: %v", err)
+	}
+	join := func(ctx context.Context, s *groupStage) <-chan error {
+		t.Helper()
+		done := start(ctx, s)
+		select {
+		case id := <-waiting:
+			if id != s.spec.Change {
+				t.Fatalf("wrong subscriber %s", id)
+			}
+		case <-p.queued:
+			t.Fatal("second admission while the producer is queued")
+		case err := <-done:
+			t.Fatalf("subscriber did not wait: %v", err)
+		}
+		return done
+	}
+	stopped, cancel := context.WithCancel(ctx)
+	defer cancel()
+	canceled := join(stopped, peers[1])
+	cancel()
+	if err := <-canceled; err == nil {
+		t.Fatal("canceled receiver completed")
+	}
+	stale := join(ctx, peers[2])
+	current := join(ctx, peers[3])
+	ended := []store.NodeEnd{{Path: peers[2].spec.Node, Outcome: "failed"}}
+	if err := a.p.st.EndNodes(ctx, peers[2].spec.Change, ended, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	close(p.release)
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-stale; !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("ended receiver: %v", err)
+	}
+	if err := <-current; err != nil {
+		t.Fatal(err)
+	}
+	if p.entries.Load() != 1 || p.launches.Load() != 1 {
+		t.Fatalf("admissions=%d launches=%d", p.entries.Load(), p.launches.Load())
+	}
+}
+
+// Keep production citation loading, selection and joint assessment in this
+// path. Only the step replies and physical executor are scripted.
+func TestSelectedPeerAssessment(t *testing.T) {
+	t.Parallel()
+	peers := projectPeers(t, "", "", []string{store.TakeMainKind, "integrate"})
+	due := []string{"selected-race"}
+	p := peers[0].placement
+	p.coverage = map[string][]string{"go-selected": due}
+	executor := &proofObservation{groupPlacement: p}
+	script := &proofStepScript{results: make(map[string]string), offerReuse: true}
+	for _, s := range peers {
+		model, err := s.p.model(&v1.ProofRecord_Scope{
+			Change: s.spec.Change, Repository: s.spec.Repository, Candidate: s.spec.Candidate,
+		}, s.spec.Actor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		model.Steps = script
+		s.driver.Runs = enginehost.NewProofCoordinator(s.p.st, s.p.host.captures, s.p.check, p, &model)
+		s.driver.Runs.Services.Executor = executor
+		if err := s.driver.RunBinding(t.Context(), s.a, s.spec, s.binding, *s.pin, "", due, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script.mu.Lock()
+	defer script.mu.Unlock()
+	t.Logf(
+		"launches %d, observations %d, verifier starts %+v",
+		p.launches.Load(),
+		executor.observations.Load(),
+		script.starts,
+	)
+	if p.launches.Load() != 1 || executor.observations.Load() != 1 ||
+		script.starts != (proofStepCounts{selection: 1, assessment: 2}) {
+		t.Fatal("expected one shared execution and a separate assessment for each receiver")
 	}
 }

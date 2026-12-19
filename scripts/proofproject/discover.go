@@ -179,10 +179,12 @@ func seal(req Request, expected []Expected, result *manifest) error {
 	if err != nil {
 		return fmt.Errorf("encode discovery authority: %w", err)
 	}
-	// Opt in only the isolated suite. In particular cleanup changes host
-	// state and must execute locally for every owner.
-	if result.Recipe == goWhole && req.Phase == "check" && len(req.Claims) == 0 &&
-		len(req.Manifest.GetRequestedOverlays()) == 0 {
+	// Both Go batches keep their own reports, sockets and holder builds.
+	// Seal the resolved package and test list. The separate cleanup recipe
+	// changes host state and must still execute for every owner.
+	isolated := result.Recipe == goWhole && req.Phase == "check" ||
+		result.Recipe == selectedRecipe && req.Phase == "check-changed" && len(req.Delivery) == 0
+	if isolated && len(req.Claims) == 0 && len(req.Manifest.GetRequestedOverlays()) == 0 {
 		pin := req.Pin
 		pin.Authority = ""
 		physical, physicalErr := json.Marshal([]any{pin, expected})

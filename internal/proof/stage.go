@@ -456,13 +456,17 @@ func WitnessIdentity(key StageKey, rows []StageProgress) string {
 	return fmt.Sprintf("%s/%x", key.Key(), sha256.Sum256([]byte(fmt.Sprintf("%q", ids))))
 }
 
+func ordinaryCheckPhase(phase string) bool {
+	return phase == "check" || phase == "check-changed"
+}
+
 // ReusableCheck limits completed evidence to ordinary gate observations.
 // A required check still needs its own current applicability and review.
 func ReusableCheck(ob *v1.ProofRecord_Obligation, checks ...BoundCheck) bool {
 	phase := ob.GetConsumer().GetPhase()
 	// Legacy sibling reuse predates the project mapping.
 	mapped := slices.ContainsFunc(checks, func(c BoundCheck) bool { return c.Phase == phase })
-	return (mapped || phase == "check" || phase == "check-changed") && !ob.Fresh && !ob.Always && !ob.AfterRelease &&
+	return (mapped || ordinaryCheckPhase(phase)) && !ob.Fresh && !ob.Always && !ob.AfterRelease &&
 		ob.Claim == ""
 }
 
@@ -470,7 +474,7 @@ func ReusableCheck(ob *v1.ProofRecord_Obligation, checks ...BoundCheck) bool {
 // An assertion about the delivery still belongs to its own Requirement.
 func FulfillmentCheck(ob *v1.ProofRecord_Obligation) bool {
 	c := ob.GetConsumer()
-	return c.GetRequirement() != "" && c.Task == "" && (c.Phase == "check" || c.Phase == "check-changed") &&
+	return c.GetRequirement() != "" && c.Task == "" && ordinaryCheckPhase(c.Phase) &&
 		!ob.Fresh && !ob.Always && !ob.AfterRelease
 }
 

@@ -92,14 +92,13 @@ func (in StageInventory) subscription(auth proof.RunAuthority, spec proof.Activa
 	// Only the daemon's Design session authorizer has uniform output access
 	// to a Design. Output-specific policies never observe another live run.
 	if !subscribes(auth) ||
-		in.Binding.Scope.Fresh || in.Binding.Scope.Always || in.Binding.Scope.AfterRelease || len(in.Binding.Checks) == 0 ||
 		spec.Actor != auth.Access.Principal.ID || !plainActivation(spec) {
 		return ""
 	}
 	m := in.Members[i]
 	ob := m.Obligation.GetObligation()
-	if !proof.ReusableCheck(ob, in.Binding.Checks...) || independentMember(in.Floor, m) ||
-		!slices.ContainsFunc(in.Binding.Checks, func(c proof.BoundCheck) bool { return c.Phase == ob.Consumer.Phase }) {
+	checks, ok := in.Binding.PeerChecks(ob.GetConsumer().GetPhase())
+	if !ok || !proof.ReusableCheck(ob, checks...) || independentMember(in.Floor, m) {
 		return ""
 	}
 	measurement := proof.Measurement(m.Set.Inputs.Actual)
@@ -121,7 +120,10 @@ func (in StageInventory) subscription(auth proof.RunAuthority, spec proof.Activa
 			spec.Candidate,
 			spec.TargetRef,
 			spec.PolicyDigest,
-			in.Binding.Stage,
+			ob.Consumer.Phase,
+			checks,
+			ob.Consumer.Obligation,
+			ob.Consumer.Expectation,
 			m.Set.Inputs.Requested,
 			measurement,
 		},

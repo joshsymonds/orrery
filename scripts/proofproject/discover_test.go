@@ -734,3 +734,37 @@ func TestPhysicalSelection(t *testing.T) {
 		t.Error("missing distinct physical measurement of effective selection")
 	}
 }
+
+func TestSelectedMeasurement(t *testing.T) {
+	repo := fixtureRepo(t)
+	repo.write(t, "a/a.go", "package a\nconst Changed = 1\n")
+	repo.git(t, "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "--no-gpg-sign", "-qam", "edit")
+	repo.Base = "HEAD^"
+	measure := func(recipe string) []byte {
+		t.Helper()
+		result := repo.discover(t, recipe)
+		if err := proof.SealRecipe(result.Manifest); err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Expected) == 0 || len(proof.InputGaps(result.Manifest)) != 0 {
+			t.Fatalf("%s discovery incomplete: %v", recipe, proof.InputGaps(result.Manifest))
+		}
+		return proof.Measurement(result.Manifest)
+	}
+	first := measure(selectedRecipe)
+	if first == nil {
+		t.Fatal("selected Go checks have no physical identity")
+	}
+	if measure("cleanup") != nil {
+		t.Fatal("host cleanup cannot be shared")
+	}
+	repo.listing += "example/b|example/a\n"
+	if slices.Equal(first, measure(selectedRecipe)) {
+		t.Fatal("missed new reverse dependency")
+	}
+	repo.listing = "example/a|\n"
+	t.Setenv("GOFLAGS", "-tags=other")
+	if slices.Equal(first, measure(selectedRecipe)) {
+		t.Fatal("missed changed environment")
+	}
+}

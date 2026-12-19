@@ -156,6 +156,23 @@ type BoundCheck struct {
 	Limit int64    `toml:"limit"`
 }
 
+// PeerChecks identifies a composition phase and the project commands it
+// implements, if any. An unmapped check can only match another unmapped
+// check. Either way the reporter must also seal the physical measurement.
+func (binding StageBinding) PeerChecks(phase string) ([]BoundCheck, bool) {
+	if (binding.Stage != takeMainStage && binding.Stage != "integrate") || binding.Gate != "" ||
+		!binding.Scope.Required || !binding.AllowsCheckObservers(nil) || !slices.Contains(binding.Scope.Phases, phase) {
+		return nil, false
+	}
+	var checks []BoundCheck
+	for _, check := range binding.Checks {
+		if check.Phase == phase {
+			checks = append(checks, check)
+		}
+	}
+	return checks, len(checks) > 0 || ordinaryCheckPhase(phase)
+}
+
 func (binding StageBinding) validateChecks() error {
 	seen := names{}
 	for _, check := range binding.Checks {
