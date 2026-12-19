@@ -703,11 +703,12 @@ func (r *Runner) takeMainProof(
 ) (compositionReport, error) {
 	target := compositionTarget{stage: kindTakeMain, commit: act.Run.Revision}
 	report, err := r.compositionProof(ctx, epic, act, target)
-	if err == nil || ctx.Err() != nil || epic.StoredBase != base {
-		return report, err
+	if err == nil || ctx.Err() != nil {
+		return report.outcome(ctx, err)
 	}
-	// An invalid proof alone cannot establish that its membership may be retired.
-	if report.retireMerge == nil && errors.Is(err, proof.ErrInvalid) {
+	// Only a refusal for the matching activation carries authority to retire its membership.
+	_, refused := errors.AsType[*enginehost.UnstartableMergeError](err)
+	if epic.StoredBase != base || (report.retireMerge == nil && (refused || errors.Is(err, proof.ErrInvalid))) {
 		return report, err
 	}
 	tip, readErr := r.branchHead(ctx, epic)
