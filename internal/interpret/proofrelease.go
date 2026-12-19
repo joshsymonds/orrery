@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-
 	"slices"
 	"strings"
 	"time"
@@ -64,14 +63,15 @@ func (r *Runner) releaseBarrier(
 	if err != nil {
 		return false, fmt.Errorf("release policy: %w", err)
 	}
-	if policy == nil {
-		return true, nil
-	}
 	start := ""
 	if position > 0 {
 		start = act.Items[1]
 	}
-	_, err = r.proveRelease(ctx, epic.ID, act.Run, position, start, branch, policy, true)
+	if policy == nil {
+		err = proof.ErrUnavailable
+	} else {
+		_, err = r.proveRelease(ctx, epic.ID, act.Run, position, start, branch, policy, true)
+	}
 	if err == nil {
 		return true, nil
 	}

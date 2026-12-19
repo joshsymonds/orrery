@@ -93,6 +93,7 @@ func (w *releaseWorld) createReviewedEpic(reviewerList []reviewers.Reviewer, ste
 		w.t.Fatalf("CreateEpic %s: %v", runEpic, err)
 	}
 	freezeReviewRow(w.t, w.path, runEpic, runBase)
+	w.pinRelease(runEpic)
 }
 
 // reviewID returns the id of the release reviewer's step of the release run's first attempt.
