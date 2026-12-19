@@ -280,19 +280,19 @@ func TestFindingVerdictRejectsEachFault(t *testing.T) {
 		{"correction judged against another base", []string{findingReReviewCheck}, []findingEdit{
 			onReview("re-review", func(v *findingVerdict) { v.Base = findingReleasedRev }),
 		}},
-		{"release review absent", []string{findingReReviewCheck}, []findingEdit{
+		{"release review absent", []string{findingReReviewCheck, findingReplacedCheck}, []findingEdit{
 			findingOf(fleetDrop("release-review")),
 		}},
-		{"release review repeated", []string{findingReReviewCheck}, []findingEdit{
+		{"release review repeated", []string{findingReReviewCheck, findingReplacedCheck}, []findingEdit{
 			findingOf(fleetRepeat("release-review")),
 		}},
 		{"release approval before correction review", []string{findingReReviewCheck}, []findingEdit{
 			findingOf(fleetMove("release-review", "re-review", false)),
 		}},
-		{"release review missing a claim", []string{findingReReviewCheck}, []findingEdit{
+		{"release review missing a claim", []string{findingReReviewCheck, findingReplacedCheck}, []findingEdit{
 			findingData("release-review", func(v *ordinaryReviewed) { v.Claims = v.Claims[:1] }),
 		}},
-		{"release review failed", []string{findingReReviewCheck}, []findingEdit{
+		{"release review failed", []string{findingReReviewCheck, findingReplacedCheck}, []findingEdit{
 			outcome("release-review", ordinaryRefused),
 			findingData("release-review", func(v *ordinaryReviewed) { v.Blocking = []string{"agreement"} }),
 		}},
@@ -311,6 +311,9 @@ func TestFindingVerdictRejectsEachFault(t *testing.T) {
 			onReplaced(func(r *findingReplacement) {
 				r.Released, r.Cited = findingFixedRev, []string{findingFixedRev}
 			}),
+		}},
+		{"publication before release approval", []string{findingReplacedCheck}, []findingEdit{
+			findingOf(fleetMove("publication", "release-review", false)),
 		}},
 		{"published twice", []string{findingReplacedCheck}, []findingEdit{
 			findingOf(fleetRepeat("publication")),
