@@ -154,6 +154,9 @@ func (s *Store) AddNodeCheck(ctx context.Context, check NodeCheck, at time.Time)
 		if inserted == 0 {
 			return nil
 		}
+		if err := linkTaskCheck(ctx, db, check); err != nil {
+			return err
+		}
 		return attachBaseline(ctx, db, check)
 	})
 }

@@ -103,6 +103,7 @@ const fulfillmentStage = "fulfillment"
 
 type stageOwner struct {
 	taskProgress bool         // a new task receipt was appended in this transaction
+	taskCheck    bool         // exact command receipt verified in this transaction
 	pendingRed   *EvidenceRun // validated under the current transaction before KeepProof
 	pendingGreen *EvidenceRun // the live green unit, validated under the current transaction before Decide links it
 	fulfillment  bool
@@ -1377,6 +1378,9 @@ func (g *proofGraph) taskEvidence(
 	if spec.TaskStage == baselineStage {
 		phase = evidence.PhaseRed
 	}
+	if task.OrdinaryCaptures() {
+		return g.stageTaskCheck(ctx, row, task, spec)
+	}
 	run, err := g.stageSlotRun(ctx, row, task, spec, phase)
 	if err != nil {
 		return err
@@ -1397,9 +1401,41 @@ func (g *proofGraph) taskEvidence(
 		Phase:       phase,
 	}
 	if spec.Requirement != "" {
-		return g.deliveryRunOwner(ctx, consumer, *run, row.Seq)
+		return g.deliveryProofOwner(ctx, consumer, run.ID, row.Seq)
 	}
 	return nil
+}
+
+// Both solution stages name the same successful green capture. The witness
+// itself is measured independently against the base, then verified again
+// by solutionWitness before a candidate can use its judgment.
+func (g *proofGraph) stageTaskCheck(
+	ctx context.Context, row sqlcgen.EpicTask, task ChangeTask, spec proof.ActivationSpec,
+) error {
+	if (!activeBaseline(row, spec) && !activeSolution(row, spec)) || g.owner.item.AfterRelease ||
+		spec.EvidenceRun != task.CaptureCheckID(row.Epic, row.Rerun) {
+		return proof.ErrStale
+	}
+	if err := g.taskLink(ctx, row.Seq, row.Epic, spec.Requirement); err != nil {
+		return err
+	}
+	stored, err := g.q.GetEpicNodeCheck(ctx, spec.EvidenceRun)
+	if err != nil {
+		return proofLookupError(err)
+	}
+	check, err := nodeCheckOf(stored)
+	if err != nil {
+		return err
+	}
+	if !task.MatchesCapture(row.Epic, check) {
+		return proof.ErrStale
+	}
+	g.owner.taskCheck = true
+	if spec.Requirement == "" {
+		return nil
+	}
+	consumer := &proofConsumer{Scope: g.owner.scope(), Requirement: spec.Requirement}
+	return g.deliveryProofOwner(ctx, consumer, check.ID, row.Seq)
 }
 
 // PriorWitness recovers an already identified assertion before asking the
@@ -1461,18 +1497,29 @@ func (s *Store) SolutionClaims(
 	if slot > 0 {
 		item = task.AdditionalEvidence[slot-1]
 	}
-	run := task.Green
-	if slot > 0 {
-		if slot > len(task.AdditionalRuns) {
-			return nil, proof.ErrStale
-		}
-		run = task.AdditionalRuns[slot-1].Green
-	}
-	if run == nil {
+	if item.AfterRelease {
 		return nil, nil
 	}
-	if !matchesSolutionRun(change, task, item, run) {
-		return nil, proof.ErrStale
+	var runID string
+	if task.OrdinaryCaptures() {
+		if task.Status != taskDone {
+			return nil, nil
+		}
+	} else {
+		run := task.Green
+		if slot > 0 {
+			if slot > len(task.AdditionalRuns) {
+				return nil, proof.ErrStale
+			}
+			run = task.AdditionalRuns[slot-1].Green
+		}
+		if run == nil {
+			return nil, nil
+		}
+		if !matchesSolutionRun(change, task, item, run) {
+			return nil, proof.ErrStale
+		}
+		runID = run.ID
 	}
 	data, err := json.Marshal(item)
 	if err != nil {
@@ -1485,19 +1532,30 @@ func (s *Store) SolutionClaims(
 	}
 	claims := make([]proof.RecipeClaim, 0, len(links))
 	for _, link := range slices.Compact(links) {
-		spec, readErr := s.solutionSpec(ctx, task, slot, run, link)
+		spec, readErr := s.solutionSpec(ctx, change, task, slot, link)
 		if readErr != nil {
 			return nil, readErr
 		}
-		if !matchesSolutionClaim(spec, data) {
+		if runID == "" {
+			runID = spec.EvidenceRun
+			check, checkErr := s.NodeCheck(ctx, runID)
+			if checkErr != nil {
+				return nil, fmt.Errorf("solution check: %w", checkErr)
+			}
+			task.Build.Stage, task.Build.ProofPos, task.Build.Rerun = evidence.PhaseGreen, int64(slot), spec.Attempt
+			if !task.MatchesCapture(change, check) {
+				return nil, proof.ErrStale
+			}
+		}
+		if spec.ExecutionBase != task.Build.Base || spec.EvidenceRun != runID || !matchesSolutionClaim(spec, data) {
 			return nil, proof.ErrStale
 		}
 		claims = append(
 			claims,
 			proof.RecipeClaim{
-				Task:        run.Item,
+				Task:        spec.Task,
 				Requirement: link,
-				Run:         run.ID,
+				Run:         runID,
 				Conclusion:  item.Conclusion,
 				Argv:        item.Capture,
 				Structured:  spec.Claim,
@@ -1511,21 +1569,24 @@ func (s *Store) SolutionClaims(
 
 func (s *Store) solutionSpec(
 	ctx context.Context,
+	change string,
 	task ChangeTask,
 	slot int,
-	run *EvidenceRun,
 	link string,
 ) (proof.ActivationSpec, error) {
 	var spec proof.ActivationSpec
 	var identity []byte
-	err := s.read.QueryRowContext(ctx, `SELECT MIN(identity_json) FROM proof_activations
+	err := s.read.QueryRowContext(ctx, `SELECT MIN(convert_from(identity_json,'UTF8')) FROM proof_activations a
  WHERE change_id=$1 AND candidate=$2 AND retired_reason IS NULL
  AND (convert_from(identity_json,'UTF8')::json #>> '{taskStage}')='task-candidate'
  AND (convert_from(identity_json,'UTF8')::json #>> '{task}')=$3 AND (convert_from(identity_json,'UTF8')::json #>> '{taskVersion}')::bigint=$4
  AND (convert_from(identity_json,'UTF8')::json #>> '{generation}')::bigint=$5 AND (convert_from(identity_json,'UTF8')::json #>> '{try}')::bigint=$6
- AND (convert_from(identity_json,'UTF8')::json #>> '{slot}')::bigint=$7 AND (convert_from(identity_json,'UTF8')::json #>> '{evidenceRun}')=$8
- AND COALESCE((convert_from(identity_json,'UTF8')::json #>> '{requirement}'),'')=$9
- HAVING COUNT(*)=1`, run.Epic, run.Revision, run.Item, task.Version, task.Generation, task.Build.Attempt, slot, run.ID, link).Scan(&identity)
+ AND (convert_from(identity_json,'UTF8')::json #>> '{slot}')::bigint=$7
+ AND COALESCE((convert_from(identity_json,'UTF8')::json #>> '{requirement}'),'')=$8
+ AND (SELECT p.disposition FROM proof_stage_progress p
+      WHERE p.activation_key=a.activation_key AND p.stage='task-candidate'
+      ORDER BY p.revision DESC LIMIT 1)='settled'
+ HAVING COUNT(*)=1`, change, task.Build.Revision, fmt.Sprintf("T%d", task.Seq), task.Version, task.Generation, task.Build.Attempt, slot, link).Scan(&identity)
 	if err != nil {
 		return spec, proofLookupError(err)
 	}

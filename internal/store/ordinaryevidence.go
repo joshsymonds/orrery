@@ -10,6 +10,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/failtext"
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
 // OrdinaryReceiptPath is the node check path of the engine-run capture of proof pos of task seq at its reopen
@@ -17,6 +18,60 @@ import (
 // an ordinary task as a node check under this path, and the readers below find the receipts by it.
 func OrdinaryReceiptPath(seq, generation int64, phase string, pos int64) string {
 	return fmt.Sprintf("T%d/ordinary/g%d/%s/%d", seq, generation, phase, pos)
+}
+
+// CaptureCheckID binds the proof unit to its immutable checkout. Both the
+// builder and the stage transaction derive it from the task's live cursor.
+func (task ChangeTask) CaptureCheckID(change string, rerun int64) string {
+	b := task.Build
+	revision := b.Revision
+	if b.Stage == evidence.PhaseRed {
+		revision = b.Base
+	}
+	unit := task.ProofRunID(task.UnitScope(change), b.Stage, b.Attempt, rerun)
+	return proofHash([]byte("orrery-build\x00ordinary\x00" + unit + "\x00" + revision))[:32]
+}
+
+// Bind the original assignments at insertion, like delivery_proof_links
+// does for collected evidence. A replay must never add a newer assignment.
+func linkTaskCheck(ctx context.Context, db sqlcgen.DBTX, c NodeCheck) error {
+	label, _, capture := strings.Cut(c.Path, "/ordinary/")
+	if !capture || c.Step != "" || c.Gate != "" {
+		return nil
+	}
+	_, err := db.ExecContext(ctx, `INSERT INTO delivery_proofs
+ (run, contract, version, plan, change_id, task, requirement, target)
+ SELECT $1, d.contract, d.version, d.revision, d.change_id, link.task, link.requirement, unit.value->>'target'
+ FROM delivery_changes d JOIN delivery_plans p ON p.contract=d.contract AND p.revision=d.revision
+ JOIN LATERAL json_array_elements(orrery_internal.project_json(p.body)->'changes') unit ON unit.value->>'id'=d.change_id
+ JOIN (SELECT task, requirement FROM epic_task_requirements WHERE epic=$2
+       UNION SELECT task, requirement FROM epic_task_contributes WHERE epic=$2) link ON 'T'||link.task=$3
+ WHERE d.change_id=$2 AND d.revision=(SELECT MAX(revision) FROM delivery_plans WHERE contract=d.contract)`,
+		c.ID, c.Epic, label)
+	if err != nil {
+		return fmt.Errorf("bind task capture %s: %w", c.ID, err)
+	}
+	return nil
+}
+
+// MatchesCapture checks the live proof unit, including the revision and
+// the complete command. An unsuccessful green never advances the task.
+func (task ChangeTask) MatchesCapture(change string, check NodeCheck) bool {
+	b := task.Build
+	revision := b.Revision
+	if b.Stage == evidence.PhaseRed {
+		revision = b.Base
+	} else if b.Stage != evidence.PhaseGreen || check.Exit != 0 {
+		return false
+	}
+	path := OrdinaryReceiptPath(task.Seq, task.Generation, b.Stage, b.ProofPos)
+	return check.Epic == change && !check.Ended.IsZero() && !check.TimedOut &&
+		check.ID == task.CaptureCheckID(change, b.Rerun) && check.taskCapture(path, revision, task.RunItem(b.Stage))
+}
+
+func (c NodeCheck) taskCapture(path, revision string, item evidence.Item) bool {
+	return c.Path == path && c.Revision == revision && c.Limit == item.Limit && slices.Equal(c.Argv, item.Capture) &&
+		c.Step == "" && c.Gate == "" && !c.OnController && c.Sample == "" && c.Stopped == "" && ranCheck(c)
 }
 
 // OrdinaryCaptures reports whether every proof of task is a capture the engine can run itself, so the builder
@@ -75,8 +130,7 @@ func ordinaryReceipts(
 		item := task.ordinaryItem(phase, int64(pos))
 		path := OrdinaryReceiptPath(task.Seq, task.Generation, phase, int64(pos))
 		for _, check := range checks {
-			if check.Path == path && check.Revision == revision && slices.Equal(check.Argv, item.Capture) &&
-				ranCheck(check) {
+			if check.taskCapture(path, revision, item) {
 				receipts[pos] = check
 			}
 		}
@@ -149,7 +203,7 @@ func writeOrdinaryTask(text *strings.Builder, epic ChangeRow, task ChangeTask, c
 		return nil
 	}
 	if !task.OrdinaryCaptures() {
-		return writeLegacyRuns(text, task)
+		return writeCollectedRuns(text, task)
 	}
 	reds, greens := OrdinaryBaseline(checks, task), OrdinaryCandidate(checks, task)
 	var missing []string
@@ -183,9 +237,9 @@ func writeOrdinaryTask(text *strings.Builder, epic ChangeRow, task ChangeTask, c
 	return missing
 }
 
-// writeLegacyRuns writes the judged evidence runs of task, a delivered task whose proofs include supplied files and so
-// kept the legacy evidence path, to text, and returns what is missing of them: each proof needs its red and green run.
-func writeLegacyRuns(text *strings.Builder, task ChangeTask) []string {
+// writeCollectedRuns writes the judged evidence runs of task, a delivered task whose proofs include supplied files and so
+// required evidence collection, to text, and returns what is missing of them: each proof needs its red and green run.
+func writeCollectedRuns(text *strings.Builder, task ChangeTask) []string {
 	type proofRuns struct {
 		item       evidence.Item
 		red, green *EvidenceRun

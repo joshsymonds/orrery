@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -57,20 +60,22 @@ type baselineBuild struct {
 	stages enginehost.ProofStages
 	gate   *enginehost.TaskProofRequest
 	stale  bool
+	writer store.StepRow
 }
 
 func (f *baselineBuild) Start(_ context.Context, start enginehost.StepStart) (string, error) {
 	f.steps = append(f.steps, start.ID)
+	f.writer = store.StepRow{ID: start.ID, Workspace: start.Workspace}
 	f.gate = start.ProofGate
 	f.stages = start.TaskStages
 	return start.ID, nil
 }
 
 func (f *baselineBuild) Status(_ context.Context, id string) (store.StepRow, error) {
-	if len(f.steps) == 0 {
+	if f.writer.ID != id {
 		return store.StepRow{}, store.ErrNoStep
 	}
-	return store.StepRow{ID: id}, nil
+	return f.writer, nil
 }
 
 func (f *baselineBuild) RunTask(
@@ -121,6 +126,7 @@ type baselineFixture struct {
 }
 
 type baselineSetup struct {
+	commandOnly     bool
 	moveBase        bool
 	additionalProof bool
 	writerPolicy    string
@@ -166,6 +172,15 @@ func newBaselineFixture(t *testing.T, setup baselineSetup) *baselineFixture {
 	task.Evidence = evidence.Item{
 		Kind: evidence.KindSupplied, Supplied: []string{proof.DeclarationPath}, Limit: 60,
 		Conclusion: "The declaration covers the named test", Judge: "Read the declaration",
+	}
+	if setup.commandOnly {
+		task.Evidence = evidence.Item{
+			Kind:       evidence.KindCapture,
+			Capture:    []string{"/bin/sh", "-c", "test -f wiring.go"},
+			Limit:      60,
+			Conclusion: "The build has wiring.go",
+			Judge:      "verifier",
+		}
 	}
 	if setup.additionalProof {
 		task.AdditionalEvidence = []evidence.Item{task.Evidence}
@@ -644,4 +659,175 @@ func TestProofReceiverRestartAfterReceipt(t *testing.T) {
 	if r.linked != r.receipt.Id || current.Build.RedRun != id || b.launches != 1 || len(b.build.steps) != 1 {
 		t.Fatalf("receipt %v link %s launches %d build %+v", r.receipt, r.linked, b.launches, current.Build)
 	}
+}
+
+// Run the planned command in the daemon's checkout at each revision.
+func (b *baselineFixture) commandReceipt(t *testing.T, phase string, exit int) store.NodeCheck {
+	t.Helper()
+	ctx := t.Context()
+	report := build.New(b.cfg).PassTasks(ctx, b.change, []int64{1})
+	checks, err := b.st.NodeChecks(ctx, b.change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range checks {
+		if c.Path != store.OrdinaryReceiptPath(1, 0, phase, 0) {
+			continue
+		}
+		check, err := b.cfg.Checks.(*enginehost.NodeChecks).Await(ctx, c.ID)
+		if err != nil || check.State != store.NodeEnded || check.Exit != exit || check.NotRun != "" || check.TimedOut ||
+			check.Stopped != "" ||
+			check.Grant == "" ||
+			check.Holder == "" {
+			t.Fatalf("%s: %+v, error %v", phase, check, err)
+		}
+		return check
+	}
+	t.Fatalf("missing %s capture: %+v checks %+v", phase, report, checks)
+	return store.NodeCheck{}
+}
+
+func TestProductionTaskCommandReceipts(t *testing.T) {
+	b := newBaselineFixture(t, baselineSetup{commandOnly: true})
+	writeRoutingFile(t, filepath.Join(b.getenv("XDG_CONFIG_HOME"), "orrery", "pools.toml"), fmt.Sprintf(`[pools.gate]
+host = %q
+cap = 1
+members = ["fixture"]
+wake = ["/bin/true"]
+wake_limit = 60
+status = ["/bin/true"]
+status_limit = 60
+admit = ["/bin/true"]
+admit_limit = 60
+`, noticesWiringHost))
+
+	checks := enginehost.NewNodeChecks(enginehost.NodeChecksConfig{
+		Store: b.st, Pools: receiptPool{}, StateDir: b.cfg.StateDir, GateStateDir: b.getenv("XDG_STATE_HOME"),
+		Environ: []string{"PATH=" + os.Getenv("PATH"), "XDG_CONFIG_HOME=" + b.getenv("XDG_CONFIG_HOME")},
+	})
+	t.Cleanup(checks.Close)
+	b.cfg.Checks = checks
+	stages := &commandStages{activationPlacement: b.activationPlacement}
+	b.cfg.ProofStages = stages
+	b.driver.Runs.Services.Model = stages
+	red := b.commandReceipt(t, build.StageRed, 1)
+	report := build.New(b.cfg).PassTasks(t.Context(), b.change, []int64{1})
+	if b.launches != 1 || len(b.build.steps) != 1 || b.build.gate == nil || b.build.gate.Gate != "check" ||
+		b.build.gate.Base != red.Revision {
+		t.Fatalf(
+			"bound baseline %s did not admit the writer with its proof gate: %+v, task %+v",
+			red.ID,
+			report,
+			b.currentTask(t).Build,
+		)
+	}
+	writer := &b.build.writer
+	writeRoutingFile(t, filepath.Join(writer.Workspace, "wiring.go"), "package wiring\n")
+	buildWiringGit(t, writer.Workspace, "add", "wiring.go")
+	buildWiringGit(t, writer.Workspace, "commit", "-qm", "wire the build")
+	head := buildWiringGit(t, writer.Workspace, "rev-parse", "HEAD")
+	writer.End = "done"
+	writer.Result = fmt.Sprintf(`{"summary":"wired","commit":%q}`, head)
+	green := b.commandReceipt(t, build.StageGreen, 0)
+	report = build.New(b.cfg).PassTasks(t.Context(), b.change, []int64{1})
+	task := b.currentTask(t)
+	if task.Status != "done" || len(b.build.starts) != 0 || len(b.build.steps) != 1 || green.Revision != head ||
+		b.launches != 3 {
+		t.Fatalf("bound candidate %s: %+v task %+v launches %d", green.ID, report, task.Build, b.launches)
+	}
+	if len(stages.specs) != 3 || stages.specs[0].TaskStage != enginehost.TaskBaseline || stages.specs[0].EvidenceRun != red.ID ||
+		stages.specs[1].TaskStage != enginehost.TaskWitness || stages.specs[1].EvidenceRun != green.ID || stages.specs[1].Solution != head ||
+		stages.specs[2].TaskStage != enginehost.TaskCandidate ||
+		stages.specs[2].EvidenceRun != green.ID ||
+		stages.specs[2].Witness == "" ||
+		stages.baseline != red.ID {
+		t.Fatalf("incorrect capture bindings: %+v", stages.specs)
+	}
+	claims, err := b.st.SolutionClaims(t.Context(), b.change, task, 0)
+	if err != nil || len(claims) != 1 || claims[0].Run != green.ID || claims[0].Requirement != "R1" ||
+		claims[0].Structured == nil {
+		t.Fatalf("composed claims: %+v err %v", claims, err)
+	}
+}
+
+// Admit the fixture's one local command without a fleet or a Warden session.
+type receiptPool struct{ enginehost.PoolCommands }
+
+func (receiptPool) Acquire(ctx context.Context, req grants.Request, send func(grants.Event) error) error {
+	grant := grants.Grant{ID: req.Ref, Members: []grants.Member{{Pool: "gate", Name: "fixture"}}}
+	if err := send(grants.Event{Grant: &grant}); err != nil {
+		return err
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// Substitute the verifier's assertion identification and command verdict only.
+// Resolve the production binding and links, then drive the real stage and ledger.
+type commandStages struct {
+	*activationPlacement
+	specs    []proof.ActivationSpec
+	baseline string
+}
+
+func (s *commandStages) ResolveTaskProof(
+	ctx context.Context,
+	req enginehost.TaskProofRequest,
+) (*enginehost.TaskProofPlan, error) {
+	if req.Stage != enginehost.TaskWitness {
+		return s.productionStages.ResolveTaskProof(ctx, req)
+	}
+	s.baseline = req.Baseline
+	link := req.Requirement
+	req.Requirement = ""
+	plan, err := s.productionStages.ResolveTaskProof(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if len(plan.Links) != 1 || plan.Links[0] != link || len(plan.Obligations) != 1 {
+		return nil, proof.ErrForbidden
+	}
+	data, err := json.Marshal(req.Item)
+	if err != nil {
+		return nil, err
+	}
+	plan.Spec.ClaimBasis = proof.Direct
+	plan.Spec.Claim = &proof.ClaimExpectation{
+		Receiver: &v1.ProofRecord_Consumer{
+			Scope:       &v1.ProofRecord_Scope{Change: req.Change, Candidate: req.Base},
+			Task:        req.Task,
+			TaskVersion: req.Version,
+			TaskTry:     req.Try,
+			Slot:        req.Slot,
+			Requirement: link,
+			Phase:       evidence.PhaseRed,
+			Obligation:  plan.Obligations[0],
+			Expectation: plan.Obligations[0],
+		},
+		ItemDigest: fmt.Sprintf(
+			"%x",
+			sha256.Sum256(data),
+		),
+		Conclusion: req.Item.Conclusion,
+		Assertion:  "wiring.go exists",
+	}
+	return plan, nil
+}
+
+func (s *commandStages) PrepareStage(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	spec proof.ActivationSpec,
+	binding proof.StageBinding,
+) (proof.StageKey, error) {
+	s.specs = append(s.specs, spec)
+	return s.productionStages.PrepareStage(ctx, auth, spec, binding)
+}
+
+func (s *commandStages) ReviewTaskCommand(
+	_ context.Context,
+	_ proof.RunAuthority,
+	req *proof.Record,
+) (*v1.ProofRecord_Verdicts, error) {
+	return activationJudgment(req).GetDecision().GetReview(), nil
 }
