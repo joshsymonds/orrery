@@ -95,7 +95,7 @@ func ordinaryRestart() journeys.Scenario {
 	)
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
-		budget := ordinaryBudget()
+		budget := ordinaryCommands(events)
 		budget["start/verifier"]++
 		budget["prompt/verifier"]++
 		return append(slices.Concat(check(events), ordinaryGateChecks(events), policyChecks(events)),

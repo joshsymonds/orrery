@@ -88,8 +88,14 @@ func outstandingAssessments(ctx context.Context, t *turn) (*v1.ProofsGetResponse
 		return nil, errors.New("proof_get returned no assessment page")
 	}
 	outcome := "settled"
-	if len(page.GetContext().GetEntries()) != 0 {
+	switch len(page.GetContext().GetEntries()) {
+	case 0:
+	case 1:
 		outcome = "question"
+	case 2:
+		outcome = "pair"
+	default:
+		return nil, errors.New("unexpected additional assessments")
 	}
 	t.rec.Emit(
 		journeys.Event{

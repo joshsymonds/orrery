@@ -58,14 +58,15 @@ type ProofCoordinator struct {
 	WakeChecks func([]string)
 	// Release, when set, is the only judge of release claims: every release assessment goes to this integrated
 	// review, grouped per Drive. Only the private ordinary controller installs one.
-	Release  ReleaseJudge
-	Services ProofRunServices
-	Ledger   ProofRunLedger
-	Logger   *slog.Logger
-	writes   sync.Mutex
-	writing  map[string]chan struct{}
-	drivers  sync.Mutex
-	active   map[proof.Fence]*proofDrive
+	Release    ReleaseJudge
+	Services   ProofRunServices
+	Ledger     ProofRunLedger
+	Logger     *slog.Logger
+	writes     sync.Mutex
+	writing    map[string]chan struct{}
+	drivers    sync.Mutex
+	active     map[proof.Fence]*proofDrive
+	recovering map[releaseRecovery]chan struct{}
 }
 
 var _ proof.Coordinator = (*ProofCoordinator)(nil)

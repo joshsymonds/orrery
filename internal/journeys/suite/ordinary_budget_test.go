@@ -2,6 +2,7 @@ package suite
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
@@ -86,7 +87,7 @@ func TestOrdinaryAssessmentsMeasured(t *testing.T) {
 // Two individual answers and the final collection status arrive over
 // tools. Count the pages here, and measure their size independently.
 func ordinaryAssessmentWork(events []journeys.Event) bool {
-	var pages int
+	var pages []string
 	for _, e := range events {
 		if e.Name != "assessment-page" {
 			continue
@@ -94,14 +95,39 @@ func ordinaryAssessmentWork(events []journeys.Event) bool {
 		if e.Source != "observer" || e.Role != "director" || e.Kind != journeys.Protocol || e.Bytes <= 0 {
 			return false
 		}
-		want := "question"
-		if pages == 2 {
-			want = "settled"
-		}
-		if e.Outcome != want {
-			return false
-		}
-		pages++
+		pages = append(pages, e.Outcome)
 	}
-	return pages == 3
+	return slices.Equal(pages, []string{"question", "question", "settled"}) ||
+		slices.Equal(pages, []string{"pair", "settled"})
+}
+
+// A single page containing both requests saves exactly one proof_get.
+// The Director must still read and assess both named obligations.
+func ordinaryCommands(events []journeys.Event) map[string]int {
+	budget := ordinaryBudget()
+	for _, e := range events {
+		if e.Name == "assessment-page" && e.Outcome == "pair" {
+			budget["director/orrery"]--
+			break
+		}
+	}
+	return budget
+}
+
+func TestOrdinaryAssessmentsCanArriveTogether(t *testing.T) {
+	t.Parallel()
+	pair := journeys.Event{
+		Source:  "observer",
+		Role:    "director",
+		Kind:    journeys.Protocol,
+		Name:    "assessment-page",
+		Outcome: "pair",
+		Bytes:   60,
+	}
+	settled := pair
+	settled.Outcome = "settled"
+	if !ordinaryAssessmentWork([]journeys.Event{pair, settled}) ||
+		ordinaryAssessmentWork([]journeys.Event{pair, pair, settled}) {
+		t.Fatal("count both entries on a single page exactly once")
+	}
 }

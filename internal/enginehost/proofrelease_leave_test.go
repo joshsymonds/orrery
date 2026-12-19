@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -71,6 +72,52 @@ func TestReleaseLaunchLeavesWhenAnotherDriveDelivers(t *testing.T) {
 		g.wait()
 		if got := judge.reviews(); len(got) != 1 || !slices.Equal(got[0], []string{"sibling"}) {
 			t.Fatalf("want one review of the sibling alone, got %v", got)
+		}
+	})
+}
+
+type heldListing struct {
+	proof.OwnershipStore
+	reads   chan string
+	unblock chan struct{}
+}
+
+func (l *heldListing) Recoverable(ctx context.Context, auth proof.RunAuthority) ([]proof.RunWork, error) {
+	l.reads <- auth.Access.Principal.ID
+	select {
+	case <-l.unblock:
+		return nil, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestReleaseRestartListsAfterTheOtherDriver(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		listing := &heldListing{reads: make(chan string, 3), unblock: make(chan struct{})}
+		h := &ProofCoordinator{Release: &releaseCalls{}, Services: ProofRunServices{Ownership: listing}}
+		var auth proof.RunAuthority
+		auth.Access.Stage = releaseKey(t)
+		auth.Access.Principal.ID = "director"
+		done := make(chan error, 3)
+		resume := func(ctx context.Context) { done <- h.ResumeRelease(ctx, []proof.RunAuthority{auth}) }
+		go resume(t.Context())
+		<-listing.reads
+		go resume(t.Context())
+		ctx, cancel := context.WithCancel(t.Context())
+		go resume(ctx)
+		synctest.Wait()
+		if n := len(listing.reads); n != 0 {
+			t.Errorf("same stage began %d overlapping ownership reads", n)
+		}
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Errorf("waiting restart: %v", err)
+		}
+		close(listing.unblock)
+		if err := errors.Join(<-done, <-done); err != nil || len(listing.reads) != 1 {
+			t.Fatalf("want one fresh read after resumption, got %d: %v", len(listing.reads), err)
 		}
 	})
 }

@@ -65,7 +65,7 @@ func ordinaryDelivery() journeys.Scenario {
 			journeys.Check{Name: "owner-conversation", Pass: ordinaryConversation(events)},
 			journeys.Check{Name: "ordinary-decisions", Pass: ordinaryDecisions(events)},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
-			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, ordinaryBudget())},
+			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, ordinaryCommands(events))},
 			journeys.Check{Name: "verification-work", Pass: ordinaryProofWork(events)},
 		)
 	}

@@ -268,6 +268,43 @@ func ownerObligations(work proof.RunWork) []string {
 	return ids
 }
 
+// Startup and the live runner can discover the same reservations. Serialize
+// their ownership reads for this stage and principal. A waiter must list
+// the remaining work again after the earlier group finishes.
+type releaseRecovery struct {
+	stage     proof.StageKey
+	principal string
+}
+
+func (h *ProofCoordinator) beginReleaseRecovery(ctx context.Context, key releaseRecovery) (func(), error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("wait for release recovery: %w", err)
+		}
+		h.drivers.Lock()
+		if h.recovering == nil {
+			h.recovering = make(map[releaseRecovery]chan struct{})
+		}
+		if active := h.recovering[key]; active != nil {
+			h.drivers.Unlock()
+			select {
+			case <-active:
+			case <-ctx.Done():
+			}
+			continue
+		}
+		done := make(chan struct{})
+		h.recovering[key] = done
+		h.drivers.Unlock()
+		return func() {
+			h.drivers.Lock()
+			delete(h.recovering, key)
+			close(done)
+			h.drivers.Unlock()
+		}, nil
+	}
+}
+
 // ResumeRelease resumes every reservation in held, as Resume does for each, and sends the release claims they deliver
 // to one integrated review, as one Drive does: a restart starts one review for the stage, never one per claim. held
 // must share one release stage that the installed integrated review judges, and one principal. Every held run is
@@ -286,6 +323,11 @@ func (h *ProofCoordinator) ResumeRelease(ctx context.Context, held []proof.RunAu
 			return fmt.Errorf("resume release across stages or principals: %w", proof.ErrInvalid)
 		}
 	}
+	finish, waitErr := h.beginReleaseRecovery(ctx, releaseRecovery{auth.Access.Stage, auth.Access.Principal.ID})
+	if waitErr != nil {
+		return waitErr
+	}
+	defer finish()
 	var runs []heldRun
 	var errs []error
 	seen := make(map[proof.Fence]bool)

@@ -404,7 +404,7 @@ func (d *fulfillmentDesk) Answer(ctx context.Context, director, contract, reques
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return err
+		return fmt.Errorf("answer canceled: %w", err)
 	}
 	for key, a := range d.open {
 		if a.director != director || a.contract != contract || a.question.Request.GetId() != request {
@@ -446,7 +446,7 @@ func (d *fulfillmentDesk) ask(
 	director := j.Request.GetActor()
 	withdraw := d.post(director, contract, question, func(raw json.RawMessage) error {
 		if closed := ctx.Err(); closed != nil {
-			return closed
+			return fmt.Errorf("assessment withdrawn: %w", closed)
 		}
 		decision, verdicts, answerErr := m.AnswerAssessment(j, expectation, raw)
 		if answerErr != nil {
