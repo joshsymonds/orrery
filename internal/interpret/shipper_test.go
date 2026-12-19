@@ -1,6 +1,7 @@
 package interpret
 
 import (
+	"bytes"
 	"context"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
@@ -59,7 +61,7 @@ func (l shippingLedger) MergeAgreement(ctx context.Context, e store.ChangeRow) (
 	return spec, err
 }
 
-func shippingPair(t *testing.T) (*releaseWorld, string, string, string) {
+func shippingPair(t *testing.T, afterPush ...store.EpicReleaseStep) (*releaseWorld, string, string, string) {
 	t.Helper()
 	w := newReleaseWorld(t, nil)
 	w.runner.ending = w.s
@@ -68,7 +70,12 @@ func shippingPair(t *testing.T) (*releaseWorld, string, string, string) {
 	nodeGit(t, w.repo, "branch", "-m", nodeBranchName, releaseSecondBranch)
 	second := nodeEpicBranch(t, w.repo, "second.txt")
 	for id, tip := range map[string]string{runEpic: second, releaseSecondEpic: first} {
-		w.createEpicOn(releaseFlow, tip, id, store.PhaseClean, pushMainStep())
+		w.createEpicOn(
+			releaseFlow,
+			tip,
+			id,
+			store.PhaseClean,
+			append([]store.EpicReleaseStep{pushMainStep()}, afterPush...)...)
 		execStoreFile(t, w.path, "UPDATE epics SET stored_base=$1 WHERE id=$2", tip, id)
 	}
 	ledger := activateMerge(w, second)
@@ -484,6 +491,127 @@ func TestShipperRecentReleaseAndFleet(t *testing.T) {
 	for _, fact := range []string{"prior-running", "current-running", "v1.3.5", earlier} {
 		if !strings.Contains(w.fakes.steps.calls[0].Prompt, fact) {
 			t.Fatalf("missing %q", fact)
+		}
+	}
+}
+
+func TestShipperGroupRestartBeforeTag(t *testing.T) {
+	w, origin, first, second := shippingPair(t, tagKindStep())
+	ids := []string{releaseSecondEpic, runEpic}
+	head := passShippingGates(t, w, ids, first, second)
+	w.pass()
+	push := w.fakes.checks.calls[2]
+	if _, err := w.runner.releaseLaunch(t.Context(), push); err != nil {
+		t.Fatal(err)
+	}
+	nodeGit(t, w.repo, "push", "-q", "origin", head+":refs/heads/main")
+	if err := w.s.EndNodeCheck(
+		t.Context(),
+		push.ID,
+		store.NodeCheckEnd{NotRun: store.LostAtRestart},
+		runClock(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := store.Open(t.Context(), w.path, storetest.NoSync())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := recovered.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	w.fakes = newNodeFakes(recovered)
+	cfg := nodeConfig(recovered, w.fakes)
+	cfg.StateDir, cfg.Getenv, cfg.Ending = w.state, releaseRoles(t), recovered
+	next := New(cfg)
+	next.proofStages = w.runner.proofStages
+	w.runner = next
+	w.pass()
+	if len(w.fakes.steps.calls) != 0 || len(w.fakes.checks.calls) != 1 {
+		t.Fatalf("want only tag after restart, got %+v %+v", w.fakes.checks.calls, w.fakes.steps.calls)
+	}
+	tag := w.fakes.checks.calls[0]
+	if tag.Epic != ids[0] || tag.Revision != head || tag.Argv[2] != "tag" {
+		t.Fatalf("wrong tag %+v", tag)
+	}
+	if _, err = w.runner.releaseLaunch(t.Context(), tag); err != nil {
+		t.Fatal(err)
+	}
+	nodeGit(t, origin, "tag", "-a", "v1.2.3", "-m", "published", head)
+	dir := t.TempDir()
+	nodeGit(t, w.repo, "worktree", "add", "-q", "--detach", dir, head)
+	t.Chdir(dir)
+	var stdout, stderr bytes.Buffer
+	if code := releasestep.Main(t.Context(), tag.Argv[2:], &stdout, &stderr); code != 0 {
+		t.Fatalf("recover tag: %s", &stderr)
+	}
+	w.endCheck(tag.ID, 0, stdout.String(), stderr.String())
+	w.pass()
+	for _, id := range ids {
+		flow := w.flowOf(id)
+		runs := releaseRunsOf(flow.Releases, store.ReleasePartStep)
+		if flow.Epic.ReleaseTag != "v1.2.3" || len(runs) != 2 || !strings.Contains(runs[0].Evidence, "Reconciled") ||
+			!runs[1].Passed ||
+			flow.Epic.Phase != "released" {
+			t.Fatalf("lost group effects %s %s %q %+v", id, flow.Epic.Phase, flow.Epic.ReleaseTag, runs)
+		}
+	}
+}
+
+func TestShipperReopensWaitOnChangedDestination(t *testing.T) {
+	t.Parallel()
+	w := twoReleaseWorld(t)
+	w.pass()
+	first := w.fakes.steps.calls[0]
+	w.endStep(
+		first.ID,
+		"done",
+		"done",
+		map[string]any{
+			"status":     "done",
+			"members":    []string{},
+			"reason":     "await moved dependency",
+			"reconsider": runClock().Add(time.Hour).Unix(),
+		},
+	)
+	w.pass()
+	head := mergeOriginCommit(t, nodeGit(t, w.repo, "remote", "get-url", "origin"), "dependency")
+	w.runner.Wake([]string{first.Epic})
+	log := w.pass()
+	if got := w.fakes.steps.calls; len(got) != 2 || got[1].ID == first.ID || !strings.Contains(got[1].Prompt, head) {
+		t.Fatalf("stale wait across destination event %s", log)
+	}
+}
+
+func TestShipperCombinedReviewEvidence(t *testing.T) {
+	t.Parallel()
+	w, _, first, second := shippingPair(t)
+	ids := []string{runEpic, releaseSecondEpic}
+	head := passShippingGates(t, w, ids, first, second)
+	w.pass()
+	ctx := t.Context()
+	for _, id := range ids {
+		flow := w.flowOf(id)
+		run := flow.Runs[0]
+		spec, err := w.runner.mergeAgreement(ctx, flow.Epic)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sel, err := flow.ReleaseSelection(run.Path, run.Attempt, run.Round, run.Mark)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec.Node, spec.Round, spec.Generation = run.Path, run.Round, run.Mark
+		spec.Attempt, spec.InputDigest, spec.Candidate = run.Attempt, sel.Digest, head
+		checks, err := MergeGateEvidence(ctx, w.runner.hosts, flow, run, spec)
+		if err != nil || len(checks) != 1 || checks[0].Epic != id || checks[0].Revision != head {
+			t.Fatalf("missing combined review evidence for %s: %v %+v", id, err, checks)
+		}
+		flow.Checks = nil
+		if _, err = MergeGateEvidence(ctx, w.runner.hosts, flow, run, spec); err == nil {
+			t.Fatalf("accepted missing gate for %s", id)
 		}
 	}
 }
