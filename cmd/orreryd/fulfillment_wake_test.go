@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"google.golang.org/protobuf/proto"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -310,5 +313,79 @@ func TestFulfillmentResumeMissingVerdicts(t *testing.T) {
 	if err := f.collector.collect(t.Context(), f.peer); err != nil ||
 		next.starts != (proofStepCounts{review: 2}) || f.placement.launches != 2 {
 		t.Fatalf("recovered: %v, starts %+v launches %d", err, next.starts, f.placement.launches)
+	}
+}
+
+// Fail immediately before storage or after PostgreSQL has committed but
+// before the controller can record progress. Both answers must be visible
+// together and remain independently addressable on retry.
+type interruptAssessment struct {
+	*store.Store
+	after  bool
+	writes atomic.Int32
+}
+
+func (l *interruptAssessment) AppendAuthorizedProofs(
+	ctx context.Context, access proof.Access, in proof.Append,
+) (proof.Receipt, error) {
+	var applied, reviewed *proof.Record
+	for _, rec := range in.Records {
+		switch {
+		case rec.GetResult().GetApplicability() != nil:
+			applied = rec
+		case rec.GetResult().GetReview() != nil:
+			reviewed = rec
+		}
+	}
+	if reviewed == nil {
+		return l.Store.AppendAuthorizedProofs(ctx, access, in)
+	}
+	if applied == nil || applied.Id+"/review" != reviewed.RequestId {
+		return proof.Receipt{}, errors.New("review filed without its application")
+	}
+	l.writes.Add(1)
+	if l.after {
+		if _, err := l.Store.AppendAuthorizedProofs(ctx, access, in); err != nil {
+			return proof.Receipt{}, err
+		}
+	}
+	for _, want := range []*proof.Record{applied, reviewed} {
+		got, err := l.Store.ProofDelivery(ctx, proof.RunAuthority{Access: access}, in.Scope.Change, want.RequestId)
+		if l.after && (err != nil || !proto.Equal(got, want)) || !l.after && !errors.Is(err, sql.ErrNoRows) {
+			return proof.Receipt{}, fmt.Errorf("wrong receipt for %s after commit %t: got %s, error %v", want.RequestId, l.after, got.GetId(), err)
+		}
+	}
+	return proof.Receipt{}, proof.ErrUnavailable
+}
+
+func TestFulfillmentAssessmentCommit(t *testing.T) {
+	for _, after := range []bool{false, true} {
+		t.Run(fmt.Sprintf("after=%t", after), func(t *testing.T) {
+			t.Parallel()
+			f := newDeliveryCase(t, false, false)
+			f.placement.sources = f.inputs("producer")
+			f.ship(f.owner.ID, 1, "consumer")
+			f.ship(f.peer, 1, "producer")
+			f.takeWake(t)
+			runs := f.stages.host.proofRuns
+			probe := &interruptAssessment{Store: f.st, after: after}
+			runs.Ledger = probe
+			first := &proofStepScript{results: map[string]string{}}
+			f.useJudges(t, first)
+			if err := f.collector.collect(t.Context(), f.peer); !errors.Is(err, proof.ErrUnavailable) || probe.writes.Load() != 2 ||
+				first.starts != (proofStepCounts{selection: 2, assessment: 2}) || f.placement.launches != 2 {
+				t.Fatalf("interrupted: %v, writes %d starts %+v launches %d", err, probe.writes.Load(), first.starts, f.placement.launches)
+			}
+			runs.Ledger = f.st
+			next := &proofStepScript{results: map[string]string{}}
+			f.useJudges(t, next)
+			var want proofStepCounts
+			if !after {
+				want.assessment = 2
+			}
+			if err := f.collector.collect(t.Context(), f.peer); err != nil || next.starts != want || f.placement.launches != 2 {
+				t.Fatalf("recovered: %v, starts %+v, want %+v, launches %d", err, next.starts, want, f.placement.launches)
+			}
+		})
 	}
 }
