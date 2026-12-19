@@ -294,7 +294,7 @@ const outcomeSums = `, COUNT(r.id),
 
 // A finalized gateway response can have all zero counters even when the provider
 // omitted usage. Count these separately without inferring any tokens from prices.
-const outcomeTokens = `, COALESCE(SUM(r.input_tokens),0), COALESCE(SUM(r.output_tokens),0),
+const outcomeUsageColumns = `, COALESCE(SUM(r.input_tokens),0), COALESCE(SUM(r.output_tokens),0),
     COALESCE(SUM(r.cache_read_tokens),0), COALESCE(SUM(r.cache_write_tokens),0),
     COUNT(r.id) FILTER (WHERE r.input_tokens = 0 AND r.output_tokens = 0
         AND r.cache_read_tokens = 0 AND r.cache_write_tokens = 0)`
@@ -350,14 +350,14 @@ func readLedgerCosts(ctx context.Context, requests *sql.Tx, keys string, owners 
 	if err := requests.QueryRowContext(ctx, columns).Scan(&hasEffort, &hasTokens); err != nil {
 		return fmt.Errorf("read ledger columns: %w", err)
 	}
-	effort, tokens := `''`, `, 0, 0, 0, 0, COUNT(r.id)`
+	effort, usageColumns := `''`, `, 0, 0, 0, 0, COUNT(r.id)`
 	if hasEffort {
 		effort = `COALESCE(r.reasoning_effort,'')`
 	}
 	if hasTokens {
-		tokens = outcomeTokens
+		usageColumns = outcomeUsageColumns
 	}
-	query := outcomeRequests + effort + outcomeSums + tokens + outcomeGroups
+	query := outcomeRequests + effort + outcomeSums + usageColumns + outcomeGroups
 	return scanUsage(ctx, requests, query, keys, func(rows *sql.Rows) error {
 		var index int
 		var cost outcomeCost

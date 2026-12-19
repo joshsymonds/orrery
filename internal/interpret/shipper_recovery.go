@@ -113,11 +113,10 @@ func (r *Runner) changedMandate(ctx context.Context, d store.Shipping, head stri
 		return false, nil
 	}
 	queue, err := r.store.ShippingQueue(ctx, d.Members[0], at)
-	mandate := shippingMandate(queue, d.Members)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("read shipping instructions: %w", err)
 	}
-	if d.State == store.ShippingSelected && d.Mandate != mandate {
+	if d.Mandate != shippingMandate(queue, d.Members) {
 		return true, r.reopenShipment(ctx, d, head, "Owner instructions changed before publication.", at)
 	}
 	return false, nil

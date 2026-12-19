@@ -244,12 +244,12 @@ const (
 // an agent step, and sets no parameters. Source is where the step was read from (ReleaseSourceProject or
 // ReleaseSourceContract), and "" for a step stored before sources were kept.
 type EpicReleaseStep struct {
-	Step   string
-	Target string
-	Undo   string
-	Kind   string
-	Params releasestep.Params
-	Source string
+	Step   string             `json:"Step"`
+	Target string             `json:"Target"`
+	Undo   string             `json:"Undo"`
+	Kind   string             `json:"Kind"`
+	Params releasestep.Params `json:"Params"`
+	Source string             `json:"Source"`
 }
 
 // EpicDecision is one recorded answer on an epic. Seq counts from 1 in recording order, and ID is the caller's id
