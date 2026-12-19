@@ -57,3 +57,25 @@ func TestCollect(t *testing.T) {
 		t.Fatalf("withdrawn claim: %v, launches %d", err, launches)
 	}
 }
+
+// A receipt alone must not suppress measurement if its capture is no longer readable.
+func TestCollectNeedsRetainedBytes(t *testing.T) {
+	key := Measurement{Delivery: "cli", Candidate: "commit", Recipe: "greet", Inputs: "manifest", Sample: "original"}
+	claim := Claim{
+		Author:      "author",
+		Measurement: key,
+		ID:          "exit",
+		Agreement:   "contract",
+		Assertion:   "exit zero",
+		Target:      "main",
+	}
+	obs := Observation{Measurement: key, Attempt: "first", Producer: "host", Artifact: "unavailable"}
+	l := &captureLog{stored: Assessment{Claim: claim, Revision: 1, Observation: &obs}}
+	err := Collect(t.Context(), l, claim, func(context.Context, Measurement) (Observation, error) {
+		t.Fatal("cannot silently replace a retained attempt")
+		return Observation{}, nil
+	})
+	if !errors.Is(err, ErrMissing) {
+		t.Fatalf("treated an inaccessible capture as collected: %v", err)
+	}
+}
