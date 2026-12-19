@@ -30,11 +30,13 @@ type SessionTitleStore interface {
 // SessionTitlesConfig configures SessionTitles. Store reads the sessions and stores their titles, Haiku makes each title
 // call, NewTimer arms the one retry a refused write or a failed read waits on, AfterFunc arms the deadline a failed call
 // waits out before it is made again (see callRetries), and Logger logs a failed read, call or write. A nil NewTimer
-// wraps time.NewTimer, a nil AfterFunc wraps time.AfterFunc, and a nil Logger discards. Passed is a test seam: when set,
-// Run calls it after each pass. Production leaves it nil.
+// wraps time.NewTimer, a nil AfterFunc wraps time.AfterFunc, and a nil Logger discards. Ordinary reads the private
+// ordinary delivery's facts (see ordinaryTitle); a nil Ordinary is the Store's when the Store reads them. Passed is a
+// test seam: when set, Run calls it after each pass. Production leaves it nil.
 type SessionTitlesConfig struct {
 	Store     SessionTitleStore
 	Haiku     haikuCaller
+	Ordinary  OrdinaryConversations
 	NewTimer  func(time.Duration) (<-chan time.Time, func() bool)
 	AfterFunc func(time.Duration, func()) func() bool
 	Logger    *slog.Logger
@@ -59,6 +61,7 @@ func NewSessionTitles(cfg SessionTitlesConfig) *SessionTitles {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
+	cfg.Ordinary = ordinaryConversationsOf(cfg.Ordinary, cfg.Store)
 	return &SessionTitles{
 		cfg: cfg, calls: newCallRetries(cfg.AfterFunc), unstored: unstoredWrites[string]{},
 		wakes: newHousekeepWake(cfg.NewTimer), fullOwed: true,
@@ -146,8 +149,12 @@ func (t *SessionTitles) wokenSession(ctx context.Context, id string) {
 // title calls Haiku for the title of row and stores it when the reply has a non-blank title. A failed call or reply is
 // logged, leaves the title empty and holds the session's next call until its wait ends, when its deadline wakes the
 // session. A good reply forgets the session's failures. The write ignores ctx's cancellation, so a stop that lands after a reply still
-// stores it, and a write the store refuses is logged and kept for a retry to write again.
+// stores it, and a write the store refuses is logged and kept for a retry to write again. The private ordinary delivery
+// titles the session from what it supplied instead (see ordinaryTitle).
 func (t *SessionTitles) title(ctx context.Context, row store.UntitledSession) {
+	if t.ordinaryTitle(ctx, row) {
+		return
+	}
 	raw, err := t.cfg.Haiku.Call(ctx, sessionTitleSchema,
 		haikuprompt.Input(sessionTitleInstruction, haikuprompt.Part{Tag: "first_prompt", Text: row.FirstPrompt}))
 	if err != nil {

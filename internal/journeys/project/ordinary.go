@@ -7,6 +7,11 @@ import "strings"
 // The control retains the original stage-by-stage commissioning policy.
 func OrdinaryFiles() map[string]string {
 	files := Files()
+	// One mandatory package check, owned by integration on the exact candidate.
+	files[".orrery/project.toml"] = strings.Replace(projectTOML, "[gates.check]", `[gates.check]
+always = true
+cores = 3
+memory = "768M"`, 1)
 	files[".orrery/proofs.toml"] = strings.Replace(proofsTOML, `phases=["claim","red","green"]`, `phases=["claim"]`, 1)
 	files[".orrery/proof-stages.toml"] = ordinaryStages
 	files[".orrery/workflows/epic.yaml"] = ordinaryWorkflow

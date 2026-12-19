@@ -28,13 +28,15 @@ type ClosureJudge interface {
 }
 
 // SessionClosuresConfig configures SessionClosures. Store reads each session and its turns and stores its verdict, Judge
-// makes each verdict call, and Logger logs a failed read, call or write, where a nil Logger discards. Passed is a test
-// seam: when set, Run calls it after each pass that reads a woken session. Production leaves it nil.
+// makes each verdict call, and Logger logs a failed read, call or write, where a nil Logger discards. Ordinary reads the
+// private ordinary delivery's facts (see ordinaryClosure); a nil Ordinary is the Store's when the Store reads them.
+// Passed is a test seam: when set, Run calls it after each pass that reads a woken session. Production leaves it nil.
 type SessionClosuresConfig struct {
-	Store  ClosureStore
-	Judge  ClosureJudge
-	Logger *slog.Logger
-	Passed func()
+	Store    ClosureStore
+	Judge    ClosureJudge
+	Ordinary OrdinaryConversations
+	Logger   *slog.Logger
+	Passed   func()
 }
 
 // SessionClosures asks the closure judge once for each headless session whose turn ended done, and stores the verdict
@@ -50,6 +52,7 @@ func NewSessionClosures(cfg SessionClosuresConfig) *SessionClosures {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
+	cfg.Ordinary = ordinaryConversationsOf(cfg.Ordinary, cfg.Store)
 	return &SessionClosures{cfg: cfg, wakes: newHousekeepWake(nil)}
 }
 
@@ -93,6 +96,9 @@ func (c *SessionClosures) closeOut(ctx context.Context, id string) {
 	if !ok || sess.State != string(protocol.StateDone) {
 		return
 	}
+	if c.ordinaryClosure(ctx, id, sess) {
+		return
+	}
 	turns, err := c.cfg.Store.RecentTurns(ctx, id, sessionClosureTurns)
 	if err != nil {
 		c.cfg.Logger.ErrorContext(ctx, "read closure turns", "session", id, "error", err)
@@ -103,11 +109,13 @@ func (c *SessionClosures) closeOut(ctx context.Context, id string) {
 		c.cfg.Logger.ErrorContext(ctx, "closure judge", "session", id, "error", err)
 		return
 	}
-	err = c.cfg.Store.SetClosureVerdict(context.WithoutCancel(ctx), store.ClosureVerdict{
-		Session: id, Changed: sess.Changed, Closed: verdict.Closed, Why: verdict.Why,
-	}, time.Now())
-	if err != nil {
-		c.cfg.Logger.ErrorContext(ctx, "store closure verdict", "session", id, "error", err)
+	c.record(ctx, store.ClosureVerdict{Session: id, Changed: sess.Changed, Closed: verdict.Closed, Why: verdict.Why})
+}
+
+// record stores verdict. The write ignores ctx's cancellation, and a failed write is logged.
+func (c *SessionClosures) record(ctx context.Context, verdict store.ClosureVerdict) {
+	if err := c.cfg.Store.SetClosureVerdict(context.WithoutCancel(ctx), verdict, time.Now()); err != nil {
+		c.cfg.Logger.ErrorContext(ctx, "store closure verdict", "session", verdict.Session, "error", err)
 	}
 }
 

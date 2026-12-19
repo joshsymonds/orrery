@@ -151,7 +151,19 @@ func (r *Runner) implementerStart(
 	if bindErr := r.bindTaskGate(ctx, &start, task, gate); bindErr != nil {
 		return enginehost.StepStart{}, bindErr
 	}
+	if r.ordinary && start.CommandGate != nil && integrationOwnsGate(epic, task, gate) {
+		start.CommandGate = nil
+	}
 	return start, nil
+}
+
+// integrationOwnsGate moves a single independent Task's unbound command
+// to its mandatory Done check. A Task proof binding, a downstream consumer,
+// or a discretionary Done gate still needs the original Task check.
+func integrationOwnsGate(epic store.ChangeRow, task store.ChangeTask, gate gates.Gate) bool {
+	return gate.Always && gate.Name == task.Gate && task.OrdinaryCaptures() &&
+		len(epic.Tasks) == 1 && epic.Tasks[0].Seq == task.Seq && len(epic.ReviewGates) == 0 &&
+		slices.Contains(epic.DoneGates, gate.Name)
 }
 
 // implementerBrief returns the brief of an implementer step of task in epic: under the private ordinary delivery, for

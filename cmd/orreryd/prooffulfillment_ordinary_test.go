@@ -159,6 +159,13 @@ func TestOrdinaryFulfillmentAsksTheDirector(t *testing.T) {
 	if script.starts != (proofStepCounts{selection: 2}) || f.placement.launches != 2 {
 		t.Fatalf("verifier starts %+v, launches %d", script.starts, f.placement.launches)
 	}
+	// Both assessments post to the same one-slot channel. The Director
+	// consumes the first wake and then reads every outstanding question.
+	// Only a new notification during the second pass indicates a repeat.
+	select {
+	case <-judge.asked:
+	default:
+	}
 	f.collectWithoutQuestions(t, judge)
 	if script.starts != (proofStepCounts{selection: 2}) || f.placement.launches != 2 {
 		t.Fatalf("settled pass: verifier starts %+v, launches %d", script.starts, f.placement.launches)

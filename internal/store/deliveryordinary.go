@@ -66,7 +66,7 @@ func attentionSnapshot(snapshot string) string {
 	return snapshot
 }
 
-// FulfillmentReady gives the working Director its combined wake once the collector has settled every receiver of
+// FulfillmentReady gives the working Director its combined wake once the collector has registered the receivers of
 // delivery's combination. It is the release of the hold enterOrdinaryVerifying records, and replaces a gap the same
 // combination reported earlier. A decision or a newer combination since the pass is left as it is. Outside the private
 // ordinary delivery the wake was given on entry, so this does nothing.
@@ -85,8 +85,10 @@ func (s *Store) FulfillmentReady(ctx context.Context, delivery *v1.DeliveryRecor
 		return setDeliveryAttention(ctx, sqlcgen.New(db), sqlcgen.SetDeliveryAttentionParams{
 			Contract: delivery.GetContract(),
 			State:    PhaseVerifying,
-			Words:    compositionBrief(delivery.GetContract(), delivery.GetVersion(), delivery.GetPlan().GetRevision()),
-			At:       at.Unix(),
+			Words: compositionBrief(delivery.GetContract(), delivery.GetVersion(), delivery.GetPlan().GetRevision()) +
+				" Before judging, read proof_get context=assessment by contract. Answer each from its cited snapshot " +
+				"with plan_decide action=assess. Read again until collection settles. Surface any gaps.",
+			At: at.Unix(),
 		})
 	})
 }
@@ -99,6 +101,16 @@ func sameCombination(current, delivery *v1.DeliveryRecord) bool {
 		current.GetPlan().GetRevision() == delivery.GetPlan().GetRevision() &&
 		current.GetVersion() == delivery.GetVersion() &&
 		strings.HasPrefix(current.GetSnapshot(), key+".")
+}
+
+// titleDue returns the OnFirstPrompt hook when a mark of hook makes a session's title due, and nil otherwise. A title is
+// due at the first prompt. Under the private ordinary delivery it is written from what the conversation's turn
+// supplied, such as the design it made, so it is due at each turn end instead, and the title is written once.
+func (s *Store) titleDue(hook housekeepHook) *func(string) {
+	if ordinary.Enabled() != (hook == hookTurnEnded) {
+		return nil
+	}
+	return s.firstPrompt.Load()
 }
 
 // insertFulfilledTell tells the owner the delivery was fulfilled. The private ordinary delivery's Director made that

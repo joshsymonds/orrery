@@ -2,6 +2,7 @@ package suite
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -37,6 +38,9 @@ func ordinaryDelivery() journeys.Scenario {
 		if err := gateFacts(ctx, d.rt, rec); err != nil {
 			return err
 		}
+		if err := d.rt.ordinaryIdle(ctx, rec); err != nil {
+			return err
+		}
 		return d.rt.readTranscript(ctx, rec)
 	}
 	sc := d.scenario()
@@ -46,7 +50,7 @@ func ordinaryDelivery() journeys.Scenario {
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(
-			slices.Concat(check(events), gateChecks(events), policyChecks(events)),
+			slices.Concat(check(events), ordinaryGateChecks(events), policyChecks(events)),
 			journeys.Check{Name: "ordinary-decisions", Pass: ordinaryDecisions(events)},
 		)
 	}
@@ -56,6 +60,20 @@ func ordinaryDelivery() journeys.Scenario {
 func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, error) {
 	if t.role == "director" && strings.Contains(t.Prompt, d.prompt) {
 		return d.direct(ctx, t)
+	}
+	if t.role == "director" && strings.Contains(t.Prompt, "verify the combined delivered result.") && !d.judged.Load() {
+		metrics, err := gateMetrics(t, d.rt.Repo, []string{gateCheckScript})
+		if err != nil {
+			return "", err
+		}
+		e := gateObserved(gateSizesEvent)
+		e.Data, err = json.Marshal(metrics)
+		if err != nil {
+			return "", err
+		}
+		e.Outcome = "ok"
+		t.rec.Emit(e)
+		return d.ordinaryFulfill(ctx, t)
 	}
 	if t.role == "planner" {
 		if d.planned.Swap(true) {

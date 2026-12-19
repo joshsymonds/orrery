@@ -46,9 +46,11 @@ func countTests(sc journeys.Scenario, captures, recipes int) journeys.Scenario {
 
 const testInvocations = "/work/test-invocations"
 
-// Each go test records itself before exec. The project command environment
-// distinguishes a proof recipe's child from an identical direct capture.
-// No paths, arguments or environment values leave the world.
+// Each go test records itself before exec. A kind counts only for its exact
+// argv, argument by argument, and its command environment: the reporter's
+// member run or claim capture under the project command environment, and the
+// direct capture, gate and fresh checkout without it. Any other go test is
+// unknown. No paths, arguments or environment values leave the world.
 const countGo = `#!/usr/bin/env bash
 set -euo pipefail
 if [[ ${1:-} == run && ${3:-} == ./scripts/proofreport ]]; then
@@ -56,14 +58,29 @@ if [[ ${1:-} == run && ${3:-} == ./scripts/proofreport ]]; then
     exec /work/bin/real-go run -exec /work/bin/count-recipe "$@"
 fi
 if [[ ${1:-} == test ]]; then
+    invoked=("$@")
+    is() {
+        (($# == ${#invoked[@]})) || return 1
+        local i=0 arg
+        for arg; do
+            [[ ${invoked[i]} == "$arg" ]] || return 1
+            i=$((i + 1))
+        done
+    }
+    capture=(test -count=1 -v -run '^TestGreeting$' .)
     kind=unknown
-    case "$*" in
-        "test -count=1 -json .") [[ "$PWD" == /work/home/released-*/checkout ]] && kind=checkout ;;
-        "test -count=1 ./...") kind=gate ;;
-        "test -count=1 -v -run ^TestGreeting$ .") kind=direct ;;
-    esac
-    if [[ ${GREETING_COMMAND_ENV:-} == reviewed ]]; then
-        kind=recipe
+    if [[ ${GREETING_COMMAND_ENV-} == reviewed ]]; then
+        if is "${capture[@]}" || is test -count=1 -json -run '^(TestGreeting)$' .; then
+            kind=recipe
+        fi
+    elif [[ ! -v GREETING_COMMAND_ENV ]]; then
+        if is "${capture[@]}"; then
+            kind=direct
+        elif is test -count=1 ./...; then
+            kind=gate
+        elif is test -count=1 -json . && [[ $PWD == /work/home/released-*/checkout ]]; then
+            kind=checkout
+        fi
     fi
     printf '%s' "$kind" >"$(mktemp /work/test-invocations/XXXXXXXXXX)"
 fi

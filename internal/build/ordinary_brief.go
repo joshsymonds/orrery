@@ -39,9 +39,11 @@ func OrdinaryBrief(
 		bullets(task.TestChanges),
 		[]string{
 			"Outside those test changes, orreryd's guard refuses a commit that changes a file a capture runs.",
-			fmt.Sprintf("Gate: %s. After you return done, orreryd runs `%s` on your commit. When it fails, orreryd "+
-				"sends you its output: fix the cause, commit the fix on top, and return done again.",
-				task.Gate, shellWords(gate.Argv)),
+			fmt.Sprintf(
+				"Required gate %s: %s. The controller runs it after handoff. Inspect any failures returned to you.",
+				task.Gate,
+				shellWords(gate.Argv),
+			),
 			"A change the Deliverable does not name that the gate or a capture cannot pass without goes in " +
 				"gate_changes, each file with the reason; keep it no larger than that need.",
 		},

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -171,6 +172,14 @@ func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecor
 			gaps = append(gaps, fmt.Errorf("%s: %w", member.Id, setupErr))
 		}
 		receivers = append(receivers, group...)
+	}
+	// The Director is a participant in collection. Once the published
+	// receivers are registered the desk can serve the first question or
+	// the final state. Waiting for the verdict here would deadlock.
+	if c.stages.assessments != nil {
+		if wakeErr := c.stages.st.FulfillmentReady(ctx, d, time.Now()); wakeErr != nil {
+			return fmt.Errorf("notify fulfillment Director: %w", wakeErr)
+		}
 	}
 	return errors.Join(errors.Join(gaps...), c.checkClaims(ctx, receivers, inputs, recheck))
 }

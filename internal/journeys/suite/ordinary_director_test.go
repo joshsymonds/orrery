@@ -1,0 +1,158 @@
+package suite
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
+	"github.com/joshsymonds/orrery/internal/stepmcp"
+)
+
+// ordinaryObligations are the obligations the fixture's fulfillment binding asks of the one Requirement, sorted: the
+// accepted claim and the named project test.
+func ordinaryObligations() []string {
+	return []string{"accepted-claim", "greeting-test"}
+}
+
+// agreementKeyNames are the summary keys a decision copies from plan_get.
+func agreementKeyNames() []string {
+	return []string{"version", "plan", "pendingSeq"}
+}
+
+// ordinaryFulfill is the Director's one combined fulfillment turn on the private ordinary controller. In its own
+// conversation it reads the assessments the controller addresses to it, rules on each from live reads of the cited proof
+// at the pinned snapshot, files each answer, and reads again until collection settles. It then judges the combined
+// result from a fresh read of the delivery, as the public Director does.
+func (d *delivery) ordinaryFulfill(ctx context.Context, t *turn) (string, error) {
+	if t.Caller != sessionID {
+		return "", errors.New("unexpected Director")
+	}
+	var assessed []string
+	for {
+		page, err := outstandingAssessments(ctx, t)
+		if err != nil {
+			return "", err
+		}
+		entries := page.GetContext().GetEntries()
+		if len(entries) == 0 {
+			if page.GetContext().GetAvailability() != v1.ProofRecord_OUTCOME_SUCCEEDED {
+				return "", errors.New("fulfillment collection settled with proof outstanding")
+			}
+			break
+		}
+		for _, e := range entries {
+			if err = answerAssessment(ctx, t, e); err != nil {
+				return "", err
+			}
+			assessed = append(assessed, e.GetConsumer().GetObligation())
+		}
+	}
+	slices.Sort(assessed)
+	if want := ordinaryObligations(); !slices.Equal(assessed, want) {
+		return "", fmt.Errorf("the Director assessed obligations %v, want %v", assessed, want)
+	}
+	if err := director.Judge(ctx, t.call); err != nil {
+		return "", err
+	}
+	d.judged.Store(true)
+	t.rec.Emit(journeys.Event{Source: "director", Kind: journeys.Protocol, Name: "combined"})
+	return "The released greeting is verified.", nil
+}
+
+// outstandingAssessments reads, in the Director's own session, what the controller addresses to it. The read returns
+// once something is outstanding or collection has settled.
+func outstandingAssessments(ctx context.Context, t *turn) (*v1.ProofsGetResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("assessments: %w", err)
+	}
+	input, err := json.Marshal(stepmcp.ProofQuery{Contract: director.ContractID, Context: "assessment"})
+	if err != nil {
+		return nil, fmt.Errorf("encode assessment read: %w", err)
+	}
+	out, err := t.call(input, "/bin/orrery", "tool", "proof_get")
+	if err != nil {
+		return nil, errors.New("the Director could not read its assessments")
+	}
+	page := new(v1.ProofsGetResponse)
+	if protojson.Unmarshal(bytes.TrimSpace(out), page) != nil || page.GetContext() == nil {
+		return nil, errors.New("proof_get returned no assessment page")
+	}
+	return page, nil
+}
+
+// answerAssessment rules on one entry the way a verifier rules on the same prompt, from its own reads of the cited
+// records, and files the answer with plan_decide action assess at the current agreement, plan and question.
+func answerAssessment(ctx context.Context, t *turn, e *v1.ProofsGetResponse_Entry) error {
+	schema, prompt, ok := strings.Cut(e.GetReason(), "\n")
+	if !ok || !strings.HasPrefix(schema, "Return schema ") || e.GetKey() == "" {
+		return errors.New("an assessment entry carries no return schema and question")
+	}
+	answer, err := verifyPrompt(ctx, t.call, prompt)
+	if err != nil {
+		return fmt.Errorf("assess %s: %w", e.GetConsumer().GetObligation(), err)
+	}
+	keys, err := agreementKeys(t)
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(struct {
+		Request string          `json:"request"`
+		Answer  json.RawMessage `json:"answer"`
+	}{e.GetKey(), answer})
+	if err != nil {
+		return fmt.Errorf("encode assessment answer: %w", err)
+	}
+	input, err := json.Marshal(map[string]any{
+		"contract": director.ContractID, "version": keys["version"], "plan": keys["plan"],
+		"pendingSeq": keys["pendingSeq"], "action": "assess", "body": string(body),
+		"reason": "Read the cited observation, manifest and outputs at the pinned snapshot.",
+	})
+	if err != nil {
+		return fmt.Errorf("encode assess decision: %w", err)
+	}
+	if _, err = t.call(input, "/bin/orrery", "tool", "plan_decide"); err != nil {
+		return fmt.Errorf("the controller refused the assessment of %s", e.GetConsumer().GetObligation())
+	}
+	return nil
+}
+
+// agreementKeys reads the version, plan and pendingSeq a decision copies from the first line of plan_get's summary.
+func agreementKeys(t *turn) (map[string]int64, error) {
+	input, err := json.Marshal(map[string]string{"contract": director.ContractID})
+	if err != nil {
+		return nil, fmt.Errorf("encode plan_get: %w", err)
+	}
+	out, err := t.call(input, "/bin/orrery", "tool", "plan_get")
+	if err != nil {
+		return nil, errors.New("the Director could not read the delivery summary")
+	}
+	first, _, _ := strings.Cut(string(out), "\n")
+	keys := map[string]int64{}
+	for _, field := range strings.Fields(first) {
+		key, value, found := strings.Cut(field, "=")
+		if !found {
+			continue
+		}
+		if slices.Contains(agreementKeyNames(), key) {
+			n, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil {
+				return nil, errors.New("plan_get returned a malformed delivery summary")
+			}
+			keys[key] = n
+		}
+	}
+	if len(keys) != len(agreementKeyNames()) {
+		return nil, errors.New("plan_get returned no agreement keys")
+	}
+	return keys, nil
+}

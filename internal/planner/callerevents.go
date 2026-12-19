@@ -23,6 +23,8 @@ type EpicCallerStore interface {
 	CallerEventMarked(ctx context.Context, event, session string) (bool, error)
 	UndeliveredTells(ctx context.Context) ([]store.SteererTell, error)
 	MarkTellDelivered(ctx context.Context, epic string, seq int64) error
+	OrdinaryDeliveryMember(ctx context.Context, epic string) (bool, error)
+	OrdinaryDeliveryAgreement(ctx context.Context, contract string) (bool, error)
 }
 
 // EpicCallerEventsConfig configures an EpicCallerEvents. Store lists the epics, their actions and their marks, and Sender
@@ -111,10 +113,21 @@ func (e *EpicCallerEvents) sendAction(ctx context.Context, event store.ActionEve
 
 // sendContract sends one contract event to its recipient, the conversation that made the contract. ContractEvents lists
 // only the events no mark holds under their recipient, and the CallerSender marks each one it finishes, so a sent event
-// is not sent again.
+// is not sent again. An informational event is finished without a send (see informationalContract).
 func (e *EpicCallerEvents) sendContract(ctx context.Context, event store.ContractEvent) error {
+	informational, err := e.informationalContract(ctx, event)
+	if err != nil {
+		return err
+	}
+	if informational {
+		if err = e.sender.Finish(ctx, event.Recipient, event.ID); err != nil {
+			return fmt.Errorf("finish contract event %s of contract %s for session %s: %w",
+				event.ID, event.Contract, event.Recipient.ID, err)
+		}
+		return nil
+	}
 	text := store.CallerEventBlock(store.CallerKindAction, event.ID, nil, contractBody(event))
-	if _, err := e.sender.Send(ctx, event.Recipient, event.ID, text); err != nil {
+	if _, err = e.sender.Send(ctx, event.Recipient, event.ID, text); err != nil {
 		return fmt.Errorf("send contract event %s of contract %s to session %s: %w",
 			event.ID, event.Contract, event.Recipient.ID, err)
 	}
@@ -295,7 +308,7 @@ func (e *EpicCallerEvents) attend(ctx context.Context, entry store.EpicAttention
 	}
 	if kind, sends := store.EpicPhaseEventKind(entry.Phase); sends {
 		event := store.EpicPhaseEvent(entry.Epic, entry.Phase)
-		errs = append(errs, e.send(ctx, entry.Epic, steerer, event, kind, phaseEventBody(entry)))
+		errs = append(errs, e.sendPhase(ctx, entry, steerer, event, kind))
 	}
 	return errors.Join(errs...)
 }

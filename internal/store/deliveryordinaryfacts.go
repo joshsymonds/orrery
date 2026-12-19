@@ -48,12 +48,13 @@ func (s *Store) OrdinaryDeliveryAgreement(ctx context.Context, contract string) 
 
 // OrdinaryConversation is what the private ordinary delivery's participants supplied about one engine session. Design
 // and Title name the design the session is the working conversation of, the newest one when it works several, and are
-// empty when it works none. Contract is the design's delivery agreement, empty when it has none, and State and Judgment
-// are the agreement's delivery state and the Director's latest judgment. FirstPrompt is the text of the session's first
-// prompt, and LastSender is who sent its latest prompt (PromptSenderOwner and the others), empty when unrecorded.
+// empty when it works none. Contract is the design's delivery agreement, empty when it has none, State and Judgment are
+// the agreement's delivery state and the Director's latest judgment, and Fulfilled reports whether that judgment found
+// the agreement fulfilled. LastSender is who sent the session's latest prompt (PromptSenderOwner and the others), empty
+// when unrecorded.
 type OrdinaryConversation struct {
-	Design, Title, Contract, State, Judgment string
-	FirstPrompt, LastSender                  string
+	Design, Title, Contract, State, Judgment, LastSender string
+	Fulfilled                                            bool
 }
 
 // OrdinaryConversation returns what the private ordinary delivery knows of the engine session, and true. It returns
@@ -71,13 +72,10 @@ func (s *Store) OrdinaryConversation(ctx context.Context, session string) (Ordin
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return OrdinaryConversation{}, false, fmt.Errorf("read design of session %s: %w", session, err)
 	}
-	if err = s.read.QueryRowContext(ctx, `SELECT
- COALESCE((SELECT orrery_internal.project_json(e.payload) #>> '{text}' FROM events e
-  WHERE e.session_id=$1 AND e.kind='engine_prompt' ORDER BY e.seq LIMIT 1), ''),
- COALESCE((SELECT orrery_internal.project_json(e.payload) #>> '{sender}' FROM events e
-  WHERE e.session_id=$1 AND e.kind='engine_prompt' ORDER BY e.seq DESC LIMIT 1), '')`, session,
-	).Scan(&c.FirstPrompt, &c.LastSender); err != nil {
-		return OrdinaryConversation{}, false, fmt.Errorf("read prompts of session %s: %w", session, err)
+	if err = s.read.QueryRowContext(ctx, `SELECT COALESCE((SELECT orrery_internal.project_json(e.payload) #>> '{sender}'
+ FROM events e WHERE e.session_id=$1 AND e.kind='engine_prompt' ORDER BY e.seq DESC LIMIT 1), '')`, session,
+	).Scan(&c.LastSender); err != nil {
+		return OrdinaryConversation{}, false, fmt.Errorf("read latest prompt of session %s: %w", session, err)
 	}
 	if c.Contract == "" {
 		return c, true, nil
@@ -86,6 +84,6 @@ func (s *Store) OrdinaryConversation(ctx context.Context, session string) (Ordin
 	if err != nil {
 		return OrdinaryConversation{}, false, fmt.Errorf("read delivery of session %s: %w", session, err)
 	}
-	c.State, c.Judgment = record.GetState(), record.GetJudgment()
+	c.State, c.Judgment, c.Fulfilled = record.GetState(), record.GetJudgment(), record.GetState() == deliveryFulfilled
 	return c, true, nil
 }

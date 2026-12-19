@@ -107,6 +107,13 @@ func (s *CallerSender) Send(ctx context.Context, caller store.CallerSession, eve
 	}
 }
 
+// Finish marks event finished for caller without sending it, as Send marks an event it has sent. It is for an event
+// that only informs caller of what already reaches the owner and the caller another way, so no prompt is owed.
+func (s *CallerSender) Finish(ctx context.Context, caller store.CallerSession, event string) error {
+	_, err := s.mark(ctx, caller.ID, event)
+	return err
+}
+
 // SendStepEnd sends text, the block of the end of a step with event, to caller. A step caller with a DeliverStep
 // receives text as a prompt of the step it started, whose PromptID is event (see DeliverStep): the event is marked once
 // the prompt is sent, and also when the step has ended or is no step, where nothing is sent. A step that is busy,

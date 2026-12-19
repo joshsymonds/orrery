@@ -23,38 +23,38 @@ var (
 
 var ordinaryFailLine = "--- FAIL: " + workflow.TestName
 
-// ordinaryBrief is what the writer reads of its prompt: the task base and the engine's baseline receipt at it.
-type ordinaryBrief struct {
+// ordinaryWriterBrief is what the writer reads of its prompt: the task base and the engine's baseline receipt at it.
+type ordinaryWriterBrief struct {
 	base, receipt string
 }
 
 // readOrdinaryBrief reads prompt, an ordinary implementer brief. It needs the task base, the task's capture, and a
 // baseline receipt at that base that failed with the task's test failing, which the writer starts from.
-func readOrdinaryBrief(prompt string) (ordinaryBrief, error) {
+func readOrdinaryBrief(prompt string) (ordinaryWriterBrief, error) {
 	base := ordinaryTaskBase.FindStringSubmatch(prompt)
 	if base == nil {
-		return ordinaryBrief{}, errors.New("the brief names no task base")
+		return ordinaryWriterBrief{}, errors.New("the brief names no task base")
 	}
 	if !strings.Contains(prompt, ordinaryCaptureLine) {
-		return ordinaryBrief{}, fmt.Errorf("the brief does not name the capture %q", ordinaryCaptureLine)
+		return ordinaryWriterBrief{}, fmt.Errorf("the brief does not name the capture %q", ordinaryCaptureLine)
 	}
 	receipt := ordinaryReceipt.FindStringSubmatch(prompt)
 	switch {
 	case receipt == nil:
-		return ordinaryBrief{}, errors.New("the brief carries no baseline receipt")
+		return ordinaryWriterBrief{}, errors.New("the brief carries no baseline receipt")
 	case receipt[2] != base[1]:
-		return ordinaryBrief{}, fmt.Errorf(
+		return ordinaryWriterBrief{}, fmt.Errorf(
 			"the baseline receipt ran at %s, not at the task base %s",
 			receipt[2],
 			base[1],
 		)
 	case receipt[3] == "0":
-		return ordinaryBrief{}, fmt.Errorf("the baseline receipt %s passed at the base", receipt[1])
+		return ordinaryWriterBrief{}, fmt.Errorf("the baseline receipt %s passed at the base", receipt[1])
 	case !strings.Contains(prompt, ordinaryFailLine):
-		return ordinaryBrief{}, fmt.Errorf("the baseline receipt %s does not show %s failing", receipt[1],
+		return ordinaryWriterBrief{}, fmt.Errorf("the baseline receipt %s does not show %s failing", receipt[1],
 			workflow.TestName)
 	}
-	return ordinaryBrief{base: base[1], receipt: receipt[1]}, nil
+	return ordinaryWriterBrief{base: base[1], receipt: receipt[1]}, nil
 }
 
 // The engineer reads the failed baseline before editing. The controller owns the candidate check.
@@ -112,7 +112,7 @@ func TestReadOrdinaryBrief(t *testing.T) {
 	}
 	failing := "=== RUN   TestGreeting\n--- FAIL: TestGreeting (0.00s)\nFAIL"
 	got, err := readOrdinaryBrief(brief(base, "1", failing))
-	if err != nil || got != (ordinaryBrief{base: base, receipt: receipt}) {
+	if err != nil || got != (ordinaryWriterBrief{base: base, receipt: receipt}) {
 		t.Errorf("readOrdinaryBrief = %+v, %v; want base %s and receipt %s", got, err, base, receipt)
 	}
 	for name, prompt := range map[string]string{

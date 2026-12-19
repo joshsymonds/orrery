@@ -1,0 +1,73 @@
+package planner
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// Under the private ordinary delivery two events only inform the session they
+// would prompt, so they are finished without a prompt. Both stay with the owner,
+// and the delivery wakes the Director when there is work to judge:
+//
+//   - the owner's accept of a delivery agreement: the owner made it, the accept
+//     itself starts the agreed Changes, and plan_get keeps it with its words;
+//   - the release or end of a delivery Change that shipped: the owner is told
+//     by its phase tell, and the Director is woken once to verify the combined
+//     delivered result when every Change has shipped.
+//
+// A stop, an end with gaps, a question, a park and any change another session
+// makes still prompt as before. The store reports no delivery outside the
+// private ordinary delivery, so every other controller prompts as before.
+
+// informationalContract reports whether event is the owner's accept of a delivery agreement of the private ordinary
+// delivery.
+func (e *EpicCallerEvents) informationalContract(ctx context.Context, event store.ContractEvent) (bool, error) {
+	if event.Session != "" || event.State != store.ContractAccepted {
+		return false, nil
+	}
+	agreement, err := e.store.OrdinaryDeliveryAgreement(ctx, event.Contract)
+	if err != nil {
+		return false, fmt.Errorf("read delivery agreement of contract event %s: %w", event.ID, err)
+	}
+	return agreement, nil
+}
+
+// informationalPhase reports whether the phase event of entry is the release or end of a shipped Change of the private
+// ordinary delivery.
+func (e *EpicCallerEvents) informationalPhase(ctx context.Context, entry store.EpicAttention) (bool, error) {
+	if !store.ShippedPhase(entry.Phase) {
+		return false, nil
+	}
+	member, err := e.store.OrdinaryDeliveryMember(ctx, entry.Epic)
+	if err != nil {
+		return false, fmt.Errorf("read delivery membership of epic %s: %w", entry.Epic, err)
+	}
+	return member, nil
+}
+
+// sendPhase sends the event of entry's phase to steerer, as send does, or finishes it unprompted when it is
+// informational.
+func (e *EpicCallerEvents) sendPhase(
+	ctx context.Context, entry store.EpicAttention, steerer store.CallerSession, event, kind string,
+) error {
+	informational, err := e.informationalPhase(ctx, entry)
+	if err != nil {
+		return err
+	}
+	if !informational {
+		return e.send(ctx, entry.Epic, steerer, event, kind, phaseEventBody(entry))
+	}
+	marked, err := e.store.CallerEventMarked(ctx, event, steerer.ID)
+	if err != nil {
+		return fmt.Errorf("read caller event mark of %s: %w", event, err)
+	}
+	if marked {
+		return nil
+	}
+	if err = e.sender.Finish(ctx, steerer, event); err != nil {
+		return fmt.Errorf("finish epic event %s of epic %s for caller %s: %w", event, entry.Epic, steerer.ID, err)
+	}
+	return nil
+}

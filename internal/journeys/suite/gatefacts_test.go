@@ -129,7 +129,7 @@ func gateSizes(ctx context.Context, rt *runtime, rec journeys.Recorder, t *turn)
 	err := ctx.Err()
 	var sizes []gateSize
 	if err == nil {
-		sizes, err = gateMetrics(t, rt.Repo)
+		sizes, err = gateMetrics(t, rt.Repo, gateCaptureArgv())
 	}
 	if err == nil {
 		e.Data, err = json.Marshal(sizes)
@@ -147,8 +147,8 @@ func gateObserved(name string) journeys.Event {
 }
 
 // gateMetrics runs the step's /bin/orrery tool command_metrics in t for the capture's runs in repo.
-func gateMetrics(t *turn, repo string) ([]gateSize, error) {
-	query := &enginepb.CommandMetricsRequest{Argv: gateCaptureArgv(), Project: repo, Count: 100}
+func gateMetrics(t *turn, repo string, argv []string) ([]gateSize, error) {
+	query := &enginepb.CommandMetricsRequest{Argv: argv, Project: repo, Count: 100}
 	input, err := protojson.Marshal(query)
 	if err != nil {
 		return nil, fmt.Errorf("gate sizes: encode command_metrics input: %w", err)
@@ -274,6 +274,14 @@ func gateRequired() []string {
 //   - gateSizeCheck: every answered run is Granted and none is Warden, and at least one is a grants.KindCapture run
 //     submitted at exactly gateCores and gateMemory. Engine-started reproductions may submit no size of their own.
 func gateChecks(events []journeys.Event) []journeys.Check {
+	return gateChecksFor(events, string(grants.KindCapture), gateMemory)
+}
+
+func ordinaryGateChecks(events []journeys.Event) []journeys.Check {
+	return gateChecksFor(events, string(grants.KindNodeCheck), 768<<20)
+}
+
+func gateChecksFor(events []journeys.Event, kind string, memory int64) []journeys.Check {
 	var launches []gateLaunch
 	var sizes []gateSize
 	facts := gateRead(events, gateFactsEvent, &launches)
@@ -304,8 +312,8 @@ func gateChecks(events []journeys.Event) []journeys.Check {
 	size := sized &&
 		!slices.ContainsFunc(sizes, func(s gateSize) bool { return !s.Granted || s.Ruled }) &&
 		slices.ContainsFunc(sizes, func(s gateSize) bool {
-			return s.Kind == string(grants.KindCapture) && s.Cores != nil && *s.Cores == gateCores &&
-				s.Memory != nil && *s.Memory == gateMemory
+			return s.Kind == kind && s.Cores != nil && *s.Cores == gateCores &&
+				s.Memory != nil && *s.Memory == memory
 		})
 
 	return []journeys.Check{

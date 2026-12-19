@@ -342,3 +342,21 @@ func TestGateLaunches(t *testing.T) {
 		t.Error("gateLaunches read an absent directory")
 	}
 }
+
+func TestOrdinaryGateAdmission(t *testing.T) {
+	t.Parallel()
+	memory := int64(768 << 20)
+	for _, valid := range []bool{true, false} {
+		events := gateFactEvents(t, gateSized(func(s *gateSize) {
+			if valid {
+				s.Kind = string(grants.KindNodeCheck)
+				s.Memory = &memory
+			}
+		}))
+		for _, check := range ordinaryGateChecks(events) {
+			if check.Name == gateSizeCheck && check.Pass != valid {
+				t.Error("wrong admission fact accepted")
+			}
+		}
+	}
+}

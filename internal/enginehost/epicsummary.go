@@ -30,11 +30,13 @@ type EpicSummaryStore interface {
 // EpicSummariesConfig configures EpicSummaries. Store reads the epics and stores their summaries, Haiku makes each
 // summary call, NewTimer arms the one retry a refused write or a failed read waits on, AfterFunc arms the deadline a
 // failed call waits out before it is made again (see callRetries), and Logger logs a failed read, call or write. A nil
-// NewTimer wraps time.NewTimer, a nil AfterFunc wraps time.AfterFunc, and a nil Logger discards. Passed is a test seam:
-// when set, Run calls it after each pass. Production leaves it nil.
+// NewTimer wraps time.NewTimer, a nil AfterFunc wraps time.AfterFunc, and a nil Logger discards. Ordinary reads the
+// private ordinary delivery's Changes (see ordinarySummary); a nil Ordinary is the Store's when the Store reads them.
+// Passed is a test seam: when set, Run calls it after each pass. Production leaves it nil.
 type EpicSummariesConfig struct {
 	Store     EpicSummaryStore
 	Haiku     haikuCaller
+	Ordinary  OrdinaryChanges
 	NewTimer  func(time.Duration) (<-chan time.Time, func() bool)
 	AfterFunc func(time.Duration, func()) func() bool
 	Logger    *slog.Logger
@@ -58,6 +60,7 @@ func NewEpicSummaries(cfg EpicSummariesConfig) *EpicSummaries {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
+	cfg.Ordinary = ordinaryChangesOf(cfg.Ordinary, cfg.Store)
 	return &EpicSummaries{
 		cfg: cfg, calls: newCallRetries(cfg.AfterFunc), unstored: unstoredWrites[string]{},
 		wakes: newHousekeepWake(cfg.NewTimer), fullOwed: true,
@@ -149,8 +152,12 @@ func (e *EpicSummaries) wokenEpic(ctx context.Context, id string) {
 // summarize calls Haiku for the summary of row and stores it when the reply has a non-empty summary. A failed call or
 // reply is logged, leaves the summary empty and holds the epic's next call until its wait ends, when its deadline wakes
 // the epic. A good reply forgets the epic's failures. The write ignores ctx's cancellation, so a stop that lands after a reply
-// still stores it, and a write the store refuses is logged and kept for a retry to write again.
+// still stores it, and a write the store refuses is logged and kept for a retry to write again. A Change of the private
+// ordinary delivery is summarized by its intent instead (see ordinarySummary).
 func (e *EpicSummaries) summarize(ctx context.Context, row store.ChangeRow) {
+	if e.ordinarySummary(ctx, row) {
+		return
+	}
 	raw, err := e.cfg.Haiku.Call(ctx, epicSummarySchema,
 		haikuprompt.Input(epicSummaryInstruction, haikuprompt.Part{Tag: "contract", Text: epicSummaryText(row)}))
 	if err != nil {

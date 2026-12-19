@@ -32,11 +32,13 @@ type EpicReportStore interface {
 // EpicReportsConfig configures EpicReports. Store reads the epics and stores their reports, Haiku makes each why call,
 // NewTimer arms the one retry a refused write or a failed read waits on, AfterFunc arms the deadline a failed call waits
 // out before it is made again (see callRetries), and Logger logs a failed read, call or write. A nil NewTimer wraps
-// time.NewTimer, a nil AfterFunc wraps time.AfterFunc, and a nil Logger discards. Passed is a test seam: when set, Run
-// calls it after each pass. Production leaves it nil.
+// time.NewTimer, a nil AfterFunc wraps time.AfterFunc, and a nil Logger discards. Ordinary reads the private ordinary
+// delivery's Changes (see ordinaryWhy); a nil Ordinary is the Store's when the Store reads them. Passed is a test seam:
+// when set, Run calls it after each pass. Production leaves it nil.
 type EpicReportsConfig struct {
 	Store     EpicReportStore
 	Haiku     haikuCaller
+	Ordinary  OrdinaryChanges
 	NewTimer  func(time.Duration) (<-chan time.Time, func() bool)
 	AfterFunc func(time.Duration, func()) func() bool
 	Logger    *slog.Logger
@@ -61,6 +63,7 @@ func NewEpicReports(cfg EpicReportsConfig) *EpicReports {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
+	cfg.Ordinary = ordinaryChangesOf(cfg.Ordinary, cfg.Store)
 	return &EpicReports{
 		cfg: cfg, calls: newCallRetries(cfg.AfterFunc), unstored: unstoredWrites[store.EpicReport]{},
 		wakes: newHousekeepWake(cfg.NewTimer), fullOwed: true,

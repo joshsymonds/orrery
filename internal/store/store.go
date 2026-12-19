@@ -134,8 +134,8 @@ func (s *Store) OnFulfillmentReady(fn func(string)) {
 
 // OnFirstPrompt sets fn as the hook that a store write appending an engine session's first prompt calls, once, with
 // the session's id, synchronously, right after it commits and its connection is free again. A later prompt, a prompt of
-// a step session, and a write that rolls back or fails to commit call nothing. A nil fn clears the hook. It is safe to
-// call while writes run.
+// a step session, and a write that rolls back or fails to commit call nothing. Under the private ordinary delivery the
+// hook is called at each turn end instead (see titleDue). A nil fn clears the hook. It is safe to call while writes run.
 func (s *Store) OnFirstPrompt(fn func(session string)) {
 	if fn == nil {
 		s.firstPrompt.Store(nil)
@@ -191,8 +191,11 @@ func (s *Store) fireHousekeep(marks []housekeepMark) {
 		case hookFulfillmentReady:
 			fn = s.fulfillmentReady.Load()
 		case hookFirstPrompt:
-			fn = s.firstPrompt.Load()
+			fn = s.titleDue(mark.hook)
 		case hookTurnEnded:
+			if title := s.titleDue(mark.hook); title != nil {
+				(*title)(mark.id)
+			}
 			fn = s.turnEnded.Load()
 		case hookAccountAdded:
 			fn = s.accountAdded.Load()
