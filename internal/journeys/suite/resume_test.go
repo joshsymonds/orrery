@@ -275,7 +275,7 @@ func (w *resumeWorld) act(ctx context.Context, rec journeys.Recorder) error {
 	if err := w.start(ctx, rec); err != nil {
 		return err
 	}
-	if err := w.rt.partitionSettle(ctx, resumeReplyText("1"), true); err != nil {
+	if err := w.rt.awaitReply(ctx, partitionSession, resumeReplyText("1"), true); err != nil {
 		return err
 	}
 	if err := w.send(ctx, rec, "2", resumeSecond, 1); err != nil {
@@ -298,7 +298,7 @@ func (w *resumeWorld) act(ctx context.Context, rec journeys.Recorder) error {
 	}
 	// The lost holder may leave the session failed until a resumed process answers, so only the wanted reply and a
 	// settled state end this wait.
-	if err := w.rt.partitionSettle(ctx, resumeReplyText("3"), false); err != nil {
+	if err := w.rt.awaitReply(ctx, partitionSession, resumeReplyText("3"), false); err != nil {
 		return err
 	}
 	if err := awaitClosures(ctx, rec, 2); err != nil {
