@@ -90,7 +90,12 @@ const goodbye = hello + ", goodbye"
 // FarewellPlanner returns the farewell Change's planner return: outcome complete with one task that claims
 // FarewellRequirement, owns FarewellFile and FarewellTestFile, names Gate, chooses Writer with its reason, and proves
 // itself by FarewellCapture in FarewellTestFile, judged by Judge.
-func FarewellPlanner() ([]byte, error) {
+func FarewellPlanner() ([]byte, error) { return farewellPlan(false) }
+
+// ConcurrentFarewellPlanner uses the greeting interface on either side of a merge.
+func ConcurrentFarewellPlanner() ([]byte, error) { return farewellPlan(true) }
+
+func farewellPlan(overlap bool) ([]byte, error) {
 	const (
 		reason = "One expression and one new test, proven by that test: the builder's implementer fits a bounded " +
 			"edit at its cost."
@@ -122,6 +127,11 @@ func FarewellPlanner() ([]byte, error) {
 			Judge:      Judge,
 		},
 	}
+	decision := oneTask
+	if overlap {
+		task.Deliverable = "Append goodbye to greeting() and add the pinned TestFarewell comparing against the current greeting."
+		decision = "The greeting interface is already present on main."
+	}
 	verification, err := json.Marshal(map[string]any{
 		"gates": []any{
 			map[string]any{
@@ -138,7 +148,7 @@ func FarewellPlanner() ([]byte, error) {
 	raw, err := json.Marshal(map[string]any{
 		"verification":   string(verification),
 		keyStatus:        statusDone,
-		"decisions":      []string{oneTask, redAtBase},
+		"decisions":      []string{decision, redAtBase},
 		"tasks":          []*planner.Task{task},
 		"outline":        "One task makes farewell() say goodbye after the greeting, proven by " + FarewellTest + ".",
 		"questions":      []any{},

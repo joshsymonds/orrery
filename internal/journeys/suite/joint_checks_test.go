@@ -140,6 +140,17 @@ func jointDelivered(events []journeys.Event) *v1.DeliveryRecord {
 // jointPublicationsHold checks the work on each revision separately so
 // extra work on one Change cannot compensate for a missing check on the other.
 func jointPublicationsHold(events []journeys.Event, record *v1.DeliveryRecord) bool {
+	// The first observation includes both greeting reviews. The second
+	// counts only the additional work for the farewell and the four
+	// fulfillment assessments across both Changes.
+	want := map[string]released.Counts{
+		director.ChangeID:      {Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: 2},
+		director.JointChangeID: {Published: 1, Checked: 2, Discover: 32, Run: 6, Gates: 1},
+	}
+	return pairPublicationsHold(events, record, want)
+}
+
+func pairPublicationsHold(events []journeys.Event, record *v1.DeliveryRecord, want map[string]released.Counts) bool {
 	if record == nil {
 		return false
 	}
@@ -148,13 +159,6 @@ func jointPublicationsHold(events []journeys.Event, record *v1.DeliveryRecord) b
 		if _, seen := revisions[c.GetId()]; !seen {
 			revisions[c.GetId()] = c.GetReleasedRevision()
 		}
-	}
-	// The first observation includes both greeting reviews. The second
-	// counts only the additional work for the farewell and the four
-	// fulfillment assessments across both Changes.
-	want := map[string]released.Counts{
-		director.ChangeID:      {Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: 2},
-		director.JointChangeID: {Published: 1, Checked: 2, Discover: 32, Run: 6, Gates: 1},
 	}
 	published := map[string]int{}
 	for _, e := range events {
