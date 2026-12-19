@@ -29,15 +29,36 @@ const (
 // for the greeting repository at repo, and saves its first Plan of two Changes: ChangeID owns R1, and JointChangeID,
 // which needs the released greeting, owns R2 and starts after it.
 func ProposeJoint(ctx context.Context, call Call, repo, host string, when time.Time) error {
+	return proposePair(ctx, call, repo, host, when, false)
+}
+
+// ProposeOverlap commissions the same two Changes from the same main.
+// The farewell depends on the signature of greeting, not its current text.
+func ProposeOverlap(ctx context.Context, call Call, repo, host string, when time.Time) error {
+	return proposePair(ctx, call, repo, host, when, true)
+}
+
+func proposePair(ctx context.Context, call Call, repo, host string, when time.Time, overlap bool) error {
+	agreement := jointAgreement(repo)
+	idea := "The owner wants the tiny greeting program to say hello where it now says before. A farewell built on that greeting ships separately after it, and the two are judged together."
+	words := "One agreement in two releases: the greeting prints hello, then farewell says goodbye after it."
+	reason := "Two Changes deliver the agreement: the greeting edit proven by TestGreeting, then the farewell that uses it, proven by TestFarewell."
+	if overlap {
+		idea = "Change the greeting to hello and independently append goodbye to the current greeting in farewell()."
+		words = "Verify the two parallel edits together on main."
+		reason = "Both work from the same greeting() interface and own distinct files. Review the combined behavior after the target advances."
+		agreement.Intent = idea
+		agreement.Approach = reason
+		agreement.Requirements[1].Item.Conclusion = overlapConclusion
+	}
 	if _, err := tool(ctx, call, "design_create", designCreateArgs{
 		ID: DesignID, Title: title, Host: host,
-		Idea: "The owner wants the tiny greeting program to say hello where it now says before. A farewell built " +
-			"on that greeting ships separately after it, and the two are judged together.",
+		Idea:     idea,
 		Messages: []string{when.UTC().Format(time.RFC3339)},
 	}); err != nil {
 		return err
 	}
-	body, err := protojson.Marshal(jointAgreement(repo))
+	body, err := protojson.Marshal(agreement)
 	if err != nil {
 		return fmt.Errorf("director: encode agreement: %w", err)
 	}
@@ -46,7 +67,7 @@ func ProposeJoint(ctx context.Context, call Call, repo, host string, when time.T
 	}
 	if _, err = tool(ctx, call, "contract_propose", contractProposeArgs{
 		ID: ContractID, Path: agreementFile, Design: DesignID,
-		Words: "One agreement in two releases: the greeting prints hello, then farewell says goodbye after it.",
+		Words: words,
 	}); err != nil {
 		return err
 	}
@@ -54,15 +75,14 @@ func ProposeJoint(ctx context.Context, call Call, repo, host string, when time.T
 	if err != nil {
 		return err
 	}
-	proposed, err := jointPlan(repo, host)
+	proposed, err := pairPlan(repo, host, overlap)
 	if err != nil {
 		return err
 	}
 	_, err = tool(ctx, call, "plan_decide", planDecideArgs{
 		Contract: ContractID, Version: current.version, Plan: current.plan, PendingSeq: current.pendingSeq,
 		Action: planAction, Proposed: proposed,
-		Reason: "Two Changes deliver the agreement: the greeting edit proven by TestGreeting, then the farewell " +
-			"that uses it, proven by TestFarewell.",
+		Reason: reason,
 	})
 	return err
 }
@@ -106,17 +126,26 @@ func farewellSpecification(repo string) *enginev1.EpicContract {
 	return c
 }
 
-// jointPlan is the first Plan of the joint agreement: the greeting Change, then the farewell Change after it.
-func jointPlan(repo, host string) (json.RawMessage, error) {
-	first, err := protojson.Marshal(specification(ChangeID, repo))
+const overlapConclusion = "TestFarewell passes: farewell appends goodbye to the current greeting"
+
+func pairPlan(repo, host string, overlap bool) (json.RawMessage, error) {
+	g, f := specification(ChangeID, repo), farewellSpecification(repo)
+	if overlap {
+		g.Approach = "Strengthen TestGreeting with the pinned witness for hello and change the return value without changing the greeting() interface."
+		f.Intent = "Append goodbye to whatever greeting() returns."
+		f.Approach = "Use greeting() in farewell.go. Check against the current greeting with the pinned TestFarewell witness and verify again after integration."
+		f.Exclusions = []string{"Only edit farewell.go and farewell_test.go."}
+		f.Requirements[0].Item.Conclusion = overlapConclusion
+	}
+	first, err := protojson.Marshal(g)
 	if err != nil {
 		return nil, fmt.Errorf("director: encode Change specification: %w", err)
 	}
-	second, err := protojson.Marshal(farewellSpecification(repo))
+	second, err := protojson.Marshal(f)
 	if err != nil {
 		return nil, fmt.Errorf("director: encode Change specification: %w", err)
 	}
-	proposed, err := protojson.Marshal(&orreryv1.DeliveryPlan{
+	plan := &orreryv1.DeliveryPlan{
 		Reason: "The greeting and the farewell are verified separately; the farewell needs the released greeting.",
 		Changes: []*orreryv1.DeliveryChange{
 			{
@@ -136,7 +165,12 @@ func jointPlan(repo, host string) (json.RawMessage, error) {
 				Reason: "Once released, farewell says goodbye after the greeting; a revert on main undoes it.",
 			},
 		},
-	})
+	}
+	if overlap {
+		plan.Changes[1].After = nil
+		plan.Reason = "Both Changes can use the existing greeting() interface from main."
+	}
+	proposed, err := protojson.Marshal(plan)
 	if err != nil {
 		return nil, fmt.Errorf("director: encode Plan: %w", err)
 	}

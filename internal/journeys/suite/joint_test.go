@@ -131,6 +131,12 @@ func jointWork(events []journeys.Event) bool {
 	// Four proposal reads/writes, four calls for the partial judgment,
 	// 34 for the four answers, five desk reads and 13 final judgment calls.
 	budget["director/orrery"] = 4 + 4 + 34 + 5 + 13
+	return jointAssessmentWork(events, budget)
+}
+
+// Each pair on the assessment desk saves one proof_get. Verify all four
+// obligations were read before accounting for the calls they required.
+func jointAssessmentWork(events []journeys.Event, budget map[string]int) bool {
 	var assessed int
 	var settled bool
 	for _, e := range events {

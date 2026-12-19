@@ -123,6 +123,14 @@ func Planner() ([]byte, error) {
 // GatePlan selects verification in the same turn as the task. A project
 // may name a narrower task gate and additional Done gates.
 func GatePlan(taskGate string, extra ...kinds.GateChoice) ([]byte, error) {
+	return greetingPlan(taskGate, extra, false)
+}
+
+// OverlapPlanner overlays the stronger test until the writer commits it.
+// The other Change can run the original package on their shared base.
+func OverlapPlanner() ([]byte, error) { return greetingPlan(Gate, nil, true) }
+
+func greetingPlan(taskGate string, extra []kinds.GateChoice, overlap bool) ([]byte, error) {
 	const (
 		reason = "A constant and a CLI example, proven by the example and an existing named " +
 			"test: the builder's implementer fits a bounded edit at its cost."
@@ -154,20 +162,46 @@ func GatePlan(taskGate string, extra ...kinds.GateChoice) ([]byte, error) {
 		Gate:         taskGate,
 		Evidence:     item,
 	}
+	if overlap {
+		task.Evidence.Capture = slices.Insert(task.Evidence.Capture, 3, "-overlay=greeting-overlay.json")
+		task.Deliverable = "Commit the stronger greeting.witness as greeting_test.go and return hello without changing the signature."
+		task.WriterReason = "The change is confined to the greeting value and its test."
+	}
 	return taskPlan(task, oneTask, redAtBase, "One task makes greeting() return hello, proven by "+TestName+".", extra)
 }
 
 // CLIPlan keeps the named red capture and selects both reported gates.
 func CLIPlan() ([]byte, error) {
 	task := &planner.Task{
-		Writer: Writer, WriterReason: "One formatter and its in-process test fit a single implementer.",
-		Title:       "Escape names for greet --json",
-		Deliverable: "Use encoding/json for machine output. Add a plain-mode Example in greeting_test.go.",
-		Files:       []string{GreetingFile, TestFile}, Requirements: []string{Requirement}, Contributes: []string{},
-		TestChanges: []string{TestFile}, Gate: "check_changed",
-		Evidence: evidence.Item{Kind: evidence.KindTest, Capture: captureCommand(TestName), Limit: captureLimit, Artifacts: []string{}, Supplied: []string{}, Tests: []string{TestFile}, Conclusion: "TestGreeting passes and decodes the original name.", Judge: Judge},
+		Writer:       Writer,
+		WriterReason: "One formatter and its in-process test fit a single implementer.",
+		Title:        "Escape names for greet --json",
+		Deliverable:  "Use encoding/json for machine output. Add a plain-mode Example in greeting_test.go.",
+		Files:        []string{GreetingFile, TestFile},
+		Requirements: []string{Requirement},
+		Contributes:  []string{},
+		TestChanges:  []string{TestFile},
+		Gate:         "check_changed",
+		Evidence: evidence.Item{
+			Kind:       evidence.KindTest,
+			Capture:    captureCommand(TestName),
+			Limit:      captureLimit,
+			Artifacts:  []string{},
+			Supplied:   []string{},
+			Tests:      []string{TestFile},
+			Conclusion: "TestGreeting passes and decodes the original name.",
+			Judge:      Judge,
+		},
 	}
-	return taskPlan(task, "One task preserves the parser and plain mode.", "Reproduce malformed JSON with TestGreeting before editing.", task.Deliverable, []kinds.GateChoice{{Gate: "check_changed", Run: true, Reason: "Check the affected CLI alongside the whole module."}})
+	return taskPlan(
+		task,
+		"One task preserves the parser and plain mode.",
+		"Reproduce malformed JSON with TestGreeting before editing.",
+		task.Deliverable,
+		[]kinds.GateChoice{
+			{Gate: "check_changed", Run: true, Reason: "Check the affected CLI alongside the whole module."},
+		},
+	)
 }
 
 func taskPlan(task *planner.Task, oneTask, redAtBase, outline string, extra []kinds.GateChoice) ([]byte, error) {
@@ -420,11 +454,31 @@ func greetingDecl(file *ast.File) *ast.FuncDecl {
 // QueryPlan asks for a narrow SQL change against the existing test and key.
 func QueryPlan() ([]byte, error) {
 	task := &planner.Task{
-		Writer: Writer, WriterReason: "A single query and its plan fit one implementer.",
-		Title: "Read the latest greeting", Deliverable: "Fix latest.sql to seek account 1's newest row. Compare executed plans and shared buffers.",
-		Files: []string{"latest.sql"}, Requirements: []string{Requirement}, Contributes: []string{},
-		TestChanges: []string{}, Gate: Gate,
-		Evidence: evidence.Item{Kind: evidence.KindTest, Capture: captureCommand(TestName), Limit: captureLimit, Artifacts: []string{}, Supplied: []string{}, Tests: []string{TestFile}, Conclusion: "TestGreeting reads hello from account 1.", Judge: Judge},
+		Writer:       Writer,
+		WriterReason: "A single query and its plan fit one implementer.",
+		Title:        "Read the latest greeting",
+		Deliverable:  "Fix latest.sql to seek account 1's newest row. Compare executed plans and shared buffers.",
+		Files:        []string{"latest.sql"},
+		Requirements: []string{Requirement},
+		Contributes:  []string{},
+		TestChanges:  []string{},
+		Gate:         Gate,
+		Evidence: evidence.Item{
+			Kind:       evidence.KindTest,
+			Capture:    captureCommand(TestName),
+			Limit:      captureLimit,
+			Artifacts:  []string{},
+			Supplied:   []string{},
+			Tests:      []string{TestFile},
+			Conclusion: "TestGreeting reads hello from account 1.",
+			Judge:      Judge,
+		},
 	}
-	return taskPlan(task, "The existing key supports a reverse scan.", "Reproduce TestGreeting returning the oldest record before editing.", task.Deliverable, nil)
+	return taskPlan(
+		task,
+		"The existing key supports a reverse scan.",
+		"Reproduce TestGreeting returning the oldest record before editing.",
+		task.Deliverable,
+		nil,
+	)
 }

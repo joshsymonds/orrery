@@ -826,12 +826,16 @@ func TestOrdinaryReviewJudgesSkipsAgainstTheDiff(t *testing.T) {
 // The real check and overlay must expose the named failure. A test name in
 // the command line, or a package-level failure, proves nothing about it.
 func ordinaryReceipts(text string) bool {
+	return namedReceipts(text, witness.NamedTest)
+}
+
+func namedReceipts(text, test string) bool {
 	_, rest, ok := strings.Cut(text, "red receipt ")
 	red, rest, greenOK := strings.Cut(rest, "green receipt ")
 	green, repro, reproOK := strings.Cut(rest, "Reproduction ")
-	const failure = "--- FAIL: " + witness.NamedTest
+	failure := "--- FAIL: " + test
 	return ok && greenOK && reproOK && strings.Contains(red, "exit 1,") &&
 		strings.Contains(red, failure) && strings.Contains(green, "exit 0,") &&
-		strings.Contains(green, "--- PASS: "+witness.NamedTest) && strings.Contains(repro, "(overlay ") &&
+		strings.Contains(green, "--- PASS: "+test) && strings.Contains(repro, "(overlay ") &&
 		strings.Contains(repro, "exit 1,") && strings.Contains(repro, failure)
 }
