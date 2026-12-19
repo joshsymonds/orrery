@@ -41,11 +41,10 @@ func TestBuildSigkillDuringImplementerStartsItOnce(t *testing.T) {
 		t.Fatalf("task 1 after the restart is %q with failure %q, want open with no failure",
 			task.GetStatus(), task.GetFailure())
 	}
-	stepReadoptTouch(t, filepath.Join(dir, "fakeclaude.release"))
+	finishBuildChange(t, dir)
 	commit := requireBuildStepDone(t, dir, r.awaitEnd(t, restarted, id))
 	r.awaitGreen(t, restarted, restartedAck)
-	// The epic is paused once the task is green, so no evidence run starts after it. A pause stops the epic's running
-	// steps, so it comes after the implementer step it waits on has ended.
+	// Stop after the controller has measured the implementation and before task review.
 	r.pause(t)
 	if got := r.task(t).GetRevision(); got != commit {
 		t.Fatalf("revision of task 1 at green = %q, want the fake's commit %s", got, commit)

@@ -65,6 +65,7 @@ func newFlowRig(t *testing.T) *buildRig {
 	stepReadoptGit(t, home, "init", "-q", "-b", "main", repo)
 	stepReadoptWrite(t, filepath.Join(repo, ".gitignore"), "fakeclaude.*\n")
 	stepReadoptWrite(t, filepath.Join(repo, "README"), "base\n")
+	stepReadoptWrite(t, filepath.Join(repo, "check-build"), buildRigCheck)
 	host := testHost
 	stepReadoptWrite(t, filepath.Join(repo, ".orrery", "project.toml"), fmt.Sprintf(
 		"[pools.%s]\nhost = %q\ncap = 1\nmembers = [\"m1\"]\n"+
@@ -86,7 +87,7 @@ func newFlowRig(t *testing.T) *buildRig {
 }
 
 // seedFlowEpic stores the rig's epic pinned to the flow workflow, with the planner's turn completed and one task at
-// implement at the base. It is the build rig's seed with the pin.
+// red at the base. It is the build rig's seed with the pin.
 func seedFlowEpic(t *testing.T, r *buildRig) {
 	t.Helper()
 	ctx := t.Context()
@@ -136,7 +137,7 @@ func seedFlowEpic(t *testing.T, r *buildRig) {
 	}
 	task := epic.Tasks[0]
 	if err = st.SetTaskBuild(ctx, buildRigEpic, task.Seq, task.Build, store.TaskBuild{
-		Stage: build.StageImplement, Base: r.base, Attempt: 1,
+		Stage: build.StageRed, Base: r.base, Attempt: 1,
 	}); err != nil {
 		t.Fatalf("set task build: %v", err)
 	}
@@ -267,11 +268,10 @@ func TestFlowSigkillRestartStartsEachNodeOnce(t *testing.T) {
 		t.Fatalf("task 1 after the restart is %q with failure %q, want open with no failure",
 			task.GetStatus(), task.GetFailure())
 	}
-	stepReadoptTouch(t, filepath.Join(dir, "fakeclaude.release"))
+	finishBuildChange(t, dir)
 	commit := requireBuildStepDone(t, dir, r.awaitEnd(t, restarted, id))
 	r.awaitGreen(t, restarted, restartedAck)
-	// The epic is paused once the task is green, so no evidence run starts after it. A pause stops the epic's running
-	// steps, so it comes after the implementer step it waits on has ended.
+	// Stop after the controller has measured the implementation and before task review.
 	r.pause(t)
 	requireFlowRuns(t, r.nodeRuns(t))
 	if got := r.task(t).GetRevision(); got != commit {

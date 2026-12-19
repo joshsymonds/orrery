@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,11 +18,12 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 // The build tests run a planned task's implementer step through the real orreryd, with the fake claude in place of
-// claude. The epic is seeded in the store before orreryd starts. Its one task is at the implement stage at its base,
+// claude. The epic is seeded in the store before orreryd starts. Its one task is at the baseline check at its base,
 // so the first step the build starts is the implementer's. The roles file names the implementer's agent. The agent is
 // a user agent under HOME, because the task worktree sits under the state directory, and no project folder above that
 // worktree is under HOME.
@@ -58,8 +60,23 @@ func roleDefinitionsText(names ...string) string {
 	return strings.Join(tables, "\n")
 }
 
+// The baseline fails on the missing owned file. The scripted writer commits the staged implementation.
+const buildRigCheck = `if ! test -f wiring.go; then
+	echo 'missing wiring.go'
+	exit 1
+fi
+grep -Fx 'package wiring' wiring.go
+`
+
+func finishBuildChange(t *testing.T, dir string) {
+	t.Helper()
+	stepReadoptWrite(t, filepath.Join(dir, buildRigFile), "package wiring\n")
+	stepReadoptGit(t, dir, "add", buildRigFile)
+	stepReadoptTouch(t, filepath.Join(dir, "fakeclaude.release"))
+}
+
 // buildRig is a repository under HOME with one commit, and a store seeded with one planned task whose build is on
-// implement at that commit. stateDir is the directory orreryd keeps its task worktrees and holders under.
+// red at that commit. stateDir is the directory orreryd keeps its task worktrees and holders under.
 type buildRig struct {
 	f        *engineFixture
 	scope    string
@@ -90,6 +107,7 @@ func newBuildRig(t *testing.T) *buildRig {
 	// The fake claude writes its files into the worktree, so they are ignored and the step's clean check passes.
 	stepReadoptWrite(t, filepath.Join(repo, ".gitignore"), "fakeclaude.*\n")
 	stepReadoptWrite(t, filepath.Join(repo, "README"), "base\n")
+	stepReadoptWrite(t, filepath.Join(repo, "check-build"), buildRigCheck)
 	// The gate takes its one member of the default pool, which the project file declares for this host.
 	host := testHost
 	stepReadoptWrite(t, filepath.Join(repo, ".orrery", "project.toml"), fmt.Sprintf(
@@ -111,7 +129,7 @@ func newBuildRig(t *testing.T) *buildRig {
 	return r
 }
 
-// seed stores the epic over the rig's repository with one planned task, then sets the task's build to implement at the
+// seed stores the epic over the rig's repository with one planned task, then sets the task's build to red at the
 // base. The planner's turn is claimed and completed here, so no planner trigger is pending when orreryd starts.
 func (r *buildRig) seed(t *testing.T) {
 	t.Helper()
@@ -161,7 +179,7 @@ func (r *buildRig) seed(t *testing.T) {
 	}
 	task := epic.Tasks[0]
 	if err = st.SetTaskBuild(ctx, buildRigEpic, task.Seq, task.Build, store.TaskBuild{
-		Stage: build.StageImplement, Base: r.base, Attempt: 1,
+		Stage: build.StageRed, Base: r.base, Attempt: 1,
 	}); err != nil {
 		t.Fatalf("set task build: %v", err)
 	}
@@ -181,7 +199,8 @@ func buildRigPlan() store.PlannerTurnResult {
 			Requirements: []string{"R1"},
 			Gate:         buildRigGate,
 			Evidence: evidence.Item{
-				Supplied: []string{"docs/build.md"}, Conclusion: "the build runs", Judge: "the judge",
+				Kind: evidence.KindTest, Tests: []string{"check-build"}, Capture: []string{"/bin/sh", "check-build"},
+				Limit: 60, Conclusion: buildRigRequirement, Judge: "verifier",
 			},
 		}},
 		Outline: "One task",
@@ -236,10 +255,40 @@ func (r *buildRig) awaitStep(t *testing.T, daemon *orreryProcess, ack string, id
 	r.passUntil(t, daemon, ack, func() bool { return r.taskAlive(t).GetStep() == id })
 }
 
-// awaitGreen runs daemon's flow, a pass at a time, until task 1 is at green.
+// Drive the task to green, then wait for the controller to record the candidate check.
+// The restart must keep the failing baseline and run the same check once at the writer's commit.
 func (r *buildRig) awaitGreen(t *testing.T, daemon *orreryProcess, ack string) {
 	t.Helper()
 	r.passUntil(t, daemon, ack, func() bool { return r.taskAlive(t).GetStage() == build.StageGreen })
+	candidate := r.task(t).GetRevision()
+	receipts := func() []sqlcgen.EpicNodeCheck {
+		return slices.DeleteFunc(r.checkRows(t), func(row sqlcgen.EpicNodeCheck) bool {
+			return !strings.HasPrefix(row.Path, "T1/")
+		})
+	}
+	r.passUntil(t, daemon, ack, func() bool {
+		r.taskAlive(t)
+		return len(receipts()) >= 2
+	})
+	waitUntil(t, func() bool {
+		checks := receipts()
+		if len(checks) != 2 {
+			t.Fatalf("want one baseline and one candidate check, got %+v", checks)
+		}
+		red, green := checks[0], checks[1]
+		if green.Revision == r.base {
+			red, green = green, red
+		}
+		if green.State != store.NodeEnded {
+			return false
+		}
+		if red.Revision != r.base || red.Exit != 1 || strings.TrimSpace(red.Stdout) != "missing wiring.go" ||
+			green.Revision != candidate || green.Exit != 0 || strings.TrimSpace(green.Stdout) != "package wiring" ||
+			green.Argv != red.Argv || red.NotRun != "" || green.NotRun != "" || red.TimedOut != 0 || green.TimedOut != 0 {
+			t.Fatalf("unexpected baseline and candidate checks: %+v", checks)
+		}
+		return true
+	})
 }
 
 // taskAlive returns task 1, failing the test at once when the task has failed: a failed task starts no step and
