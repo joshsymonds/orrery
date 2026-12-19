@@ -71,6 +71,15 @@ func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, er
 				return "", err
 			}
 		}
+		if !ordinaryReviewPrompt(t.Prompt) {
+			return "", errors.New("unexpected separate judgment")
+		}
+		raw, err := ordinaryReview(ctx, t)
+		if err != nil {
+			return "", err
+		}
+		t.Structured = raw
+		return string(raw), observeParticipant(t, string(raw))
 	}
 	reply, err := d.standard(ctx, t)
 	if err == nil && (t.role == "implementer" || t.role == "verifier") {

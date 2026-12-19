@@ -8,8 +8,10 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -94,6 +96,29 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 	if err != nil {
 		return brief, fmt.Errorf("release before and after: %w", err)
 	}
+	attempt, err := st.EpicFlow(ctx, spec.Change)
+	if err != nil {
+		return brief, fmt.Errorf("read integration witness: %w", err)
+	}
+	if attempt.Epic.StoredBase != spec.Candidate {
+		return brief, proof.ErrStale
+	}
+	witness, err := kinds.OrdinaryWitness(kinds.Rows{Epic: attempt.Epic, Runs: attempt.Runs, Checks: attempt.Checks})
+	if err != nil || witness == "" {
+		return brief, fmt.Errorf("incomplete integration witness: %w", err)
+	}
+	duties, err := reviewers.Merge(reviewers.Defaults())
+	if err != nil {
+		return brief, fmt.Errorf("review duties: %w", err)
+	}
+	for _, duty := range reviewers.Generate(duties, attempt.Epic.Exclusions) {
+		if duty.Enabled {
+			brief.Duties = append(
+				brief.Duties,
+				enginehost.ReleaseDuty{Name: duty.Name, Must: duty.Must, MustNot: duty.MustNot, Prompt: duty.Prompt},
+			)
+		}
+	}
 	revision := func(a proof.AgreementRevision) string {
 		return fmt.Sprintf("%s v%d plan %d", a.Contract, a.Version, a.Plan)
 	}
@@ -113,7 +138,11 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 		Target:        spec.TargetRef,
 		Authority:     spec.Authority,
 		Director:      spec.Actor,
-		BeforeAfter:   evidence,
+		BeforeAfter:   evidence + "\n" + witness,
+		Duties:        brief.Duties,
+		Intent:        attempt.Epic.Intent,
+		Approach:      attempt.Epic.Approach,
+		Exclusions:    attempt.Epic.Exclusions,
 	}
 	for _, req := range delivery.GetRequirements() {
 		brief.Requirements = append(brief.Requirements, enginehost.ReleaseRequirement{

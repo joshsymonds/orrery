@@ -56,6 +56,10 @@ type ReleaseStep struct {
 // Requirements, the candidate and the bases it is compared against, the destination and its effects, the authority
 // and the retained before and after evidence. The reviewer reads anything else through its tools.
 type ReleaseBrief struct {
+	Duties        []ReleaseDuty        `json:"duties"`
+	Intent        string               `json:"intent"`
+	Approach      string               `json:"approach"`
+	Exclusions    []string             `json:"exclusions"`
 	Design        string               `json:"design"`
 	Contract      string               `json:"contract"`
 	Original      string               `json:"original"`
@@ -358,4 +362,11 @@ func (a releaseAnswer) verdict(i int, c ReleaseClaim) ReleaseVerdict {
 	}}
 	answer.Uncertainties = answer.ReviewUncertainties
 	return ReleaseVerdict{Decision: decision, Verdicts: answer.pair(review, c.Expectation.GetExpectation().Member)}
+}
+
+// ReleaseDuty keeps the independent reviewer's responsibilities visible in the joint prompt.
+type ReleaseDuty struct {
+	Name          string
+	Must, MustNot []string
+	Prompt        string
 }

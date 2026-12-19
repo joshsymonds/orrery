@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/guard"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/roles"
@@ -121,14 +122,16 @@ func (r *Runner) implementerStart(
 	if err != nil {
 		return enginehost.StepStart{}, fmt.Errorf("prepare worktree: %w", err)
 	}
-	red, redLog, redStderr := r.redEvidence(ctx, task)
 	known, knownErr := r.store.KnownFailures(ctx, epic.ID)
 	previous, err := r.previousAttempt(ctx, epic, task)
 	if err != nil {
 		return enginehost.StepStart{}, err
 	}
-	prompt := BriefAfter(epic, task, gate, red, redLog, redStderr, task.Build.Failure, previous) + "\n" +
-		knownFailuresBlock(known, knownErr)
+	brief, err := r.implementerBrief(ctx, epic, task, gate, previous)
+	if err != nil {
+		return enginehost.StepStart{}, err
+	}
+	prompt := brief + "\n" + knownFailuresBlock(known, knownErr)
 	start := enginehost.StepStart{
 		ID:         id,
 		Agent:      role.Name,
@@ -149,6 +152,23 @@ func (r *Runner) implementerStart(
 		return enginehost.StepStart{}, bindErr
 	}
 	return start, nil
+}
+
+// implementerBrief returns the brief of an implementer step of task in epic: under the private ordinary delivery, for
+// a task whose every proof is a capture, the ordinary brief with the engine's baseline receipts (OrdinaryBrief), and
+// otherwise the brief with the task's red evidence run (BriefAfter).
+func (r *Runner) implementerBrief(
+	ctx context.Context, epic store.ChangeRow, task store.ChangeTask, gate gates.Gate, previous PreviousAttempt,
+) (string, error) {
+	if r.ordinary && task.OrdinaryCaptures() {
+		reds, err := r.ordinaryBaseline(ctx, epic.ID, task)
+		if err != nil {
+			return "", err
+		}
+		return OrdinaryBrief(epic, task, gate, reds, task.Build.Failure, previous), nil
+	}
+	red, redLog, redStderr := r.redEvidence(ctx, task)
+	return BriefAfter(epic, task, gate, red, redLog, redStderr, task.Build.Failure, previous), nil
 }
 
 // previousAttempt returns what the brief of an implementer step of task in epic carries of the implementer step before

@@ -247,11 +247,11 @@ func (r *Runner) park(ctx context.Context, epic, reason string) error {
 // clock as the view's Now.
 func (r *Runner) view(ctx context.Context, epic store.ChangeRow, task store.ChangeTask, tip string) (View, error) {
 	view := View{
-		ordinary: r.ordinary,
-		Epic:     epic.ID, Paused: epic.Paused, Parked: epic.Parked != "", TaskParked: task.Park.Parked(),
+		Epic: epic.ID, Paused: epic.Paused, Parked: epic.Parked != "", TaskParked: task.Park.Parked(),
 		ReviewGates: epic.ReviewGates,
 		NoVerify:    noVerify(epic, task), Task: task, Branch: tip, Candidate: epic.Candidate, Now: r.now(),
 	}
+	view.ordinary = r.ordinary
 	if err := r.readUnit(ctx, epic, task, &view); err != nil {
 		return View{}, err
 	}

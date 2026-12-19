@@ -270,12 +270,22 @@ func ordinaryReview(ctx context.Context, t *turn) ([]byte, error) {
 
 // ordinaryAuthority reads claim c's obligation and the declaration it names at the pinned snapshot, and challenges
 // whether the obligation is the required one for this receiver and expectation under the release's authority.
-func ordinaryAuthority(ctx context.Context, call witness.Call, p ordinaryPrompt, c ordinaryClaim) (ordinaryChallenge, error) {
+func ordinaryAuthority(
+	ctx context.Context,
+	call witness.Call,
+	p ordinaryPrompt,
+	c ordinaryClaim,
+) (ordinaryChallenge, error) {
 	receiver := c.request.GetRequest().GetReceiver()
 	ch := ordinaryChallenge{
-		Source:    "agreement",
-		Challenge: fmt.Sprintf("Is claim %d the required obligation %s under authority %s?", c.index, receiver.GetObligation(), p.brief.Authority),
-		Claims:    []int{c.index},
+		Source: "agreement",
+		Challenge: fmt.Sprintf(
+			"Is claim %d the required obligation %s under authority %s?",
+			c.index,
+			receiver.GetObligation(),
+			p.brief.Authority,
+		),
+		Claims: []int{c.index},
 	}
 	ob, err := ordinaryRecord(ctx, call, p, receiver.GetConsumerId()+"/obligation")
 	if err != nil {
@@ -285,7 +295,10 @@ func ordinaryAuthority(ctx context.Context, call witness.Call, p ordinaryPrompt,
 	var gaps []string
 	switch {
 	case obligation == nil:
-		gaps = append(gaps, "obligation "+receiver.GetConsumerId()+"/obligation is not readable at snapshot "+p.snapshot)
+		gaps = append(
+			gaps,
+			"obligation "+receiver.GetConsumerId()+"/obligation is not readable at snapshot "+p.snapshot,
+		)
 	case !proto.Equal(obligation.GetConsumer(), receiver):
 		gaps = append(gaps, "obligation is bound to another receiver")
 	case !obligation.GetRequired() || !slices.Contains(obligation.GetExpectationIds(), c.expectation):
@@ -366,9 +379,19 @@ func ordinaryChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, e
 		agreement.Blocking, risk.Blocking = true, true
 	}
 	destination := ordinaryChallenge{
-		Source:    "destination",
-		Challenge: fmt.Sprintf("Is publishing %s to %s a fast-forward from %s, with every step undoable?", b.Candidate, b.Target, base),
-		Finding:   fmt.Sprintf("%s is an ancestor of %s; %d release steps each name a target and an undo.", base, b.Candidate, len(b.Steps)),
+		Source: "destination",
+		Challenge: fmt.Sprintf(
+			"Is publishing %s to %s a fast-forward from %s, with every step undoable?",
+			b.Candidate,
+			b.Target,
+			base,
+		),
+		Finding: fmt.Sprintf(
+			"%s is an ancestor of %s; %d release steps each name a target and an undo.",
+			base,
+			b.Candidate,
+			len(b.Steps),
+		),
 	}
 	var problems []string
 	if _, ffErr := call(nil, "git", "merge-base", "--is-ancestor", base, b.Candidate); ffErr != nil {
@@ -391,9 +414,9 @@ func ordinaryChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, e
 		Challenge: fmt.Sprintf("Does the retained evidence show %s before and after the change?", witness.NamedTest),
 		Finding:   "Retained: " + b.BeforeAfter,
 	}
-	if !strings.Contains(b.BeforeAfter, witness.NamedTest) {
+	if !ordinaryReceipts(b.BeforeAfter) {
 		beforeAfter.Blocking = true
-		beforeAfter.Finding = "the retained before and after evidence does not name " + witness.NamedTest
+		beforeAfter.Finding = "missing red, green or reproduction result for " + witness.NamedTest
 	}
 	out := []ordinaryChallenge{agreement, risk, destination, beforeAfter}
 	for i := range out {
@@ -543,7 +566,13 @@ func TestOrdinaryReviewCarriesBlockingFindings(t *testing.T) {
 	}
 	rulings := []ordinaryRuling{{Index: 1, ReviewUncertainties: []string{}}, {Index: 2}}
 	answer := ordinaryAnswer(p, rulings, []ordinaryChallenge{
-		{Source: "agreement", Challenge: "authority", Finding: "obligation unreadable", Blocking: true, Claims: []int{2}},
+		{
+			Source:    "agreement",
+			Challenge: "authority",
+			Finding:   "obligation unreadable",
+			Blocking:  true,
+			Claims:    []int{2},
+		},
 		{Source: "risk", Challenge: "diff", Finding: "only the greeting"},
 		{Source: "destination", Challenge: "fast-forward", Finding: "base is not an ancestor", Blocking: true},
 	})
@@ -551,7 +580,10 @@ func TestOrdinaryReviewCarriesBlockingFindings(t *testing.T) {
 		t.Fatalf("reason %q", answer.Reason)
 	}
 	if !slices.Equal(answer.Claims[0].ReviewUncertainties, []string{"base is not an ancestor"}) ||
-		!slices.Equal(answer.Claims[1].ReviewUncertainties, []string{"obligation unreadable", "base is not an ancestor"}) {
+		!slices.Equal(
+			answer.Claims[1].ReviewUncertainties,
+			[]string{"obligation unreadable", "base is not an ancestor"},
+		) {
 		t.Fatalf("doubts %v", answer.Claims)
 	}
 	if !slices.Equal(answer.Challenges[2].Claims, []int{1, 2}) || answer.Challenges[1].Claims == nil {
@@ -563,4 +595,17 @@ func TestOrdinaryReviewCarriesBlockingFindings(t *testing.T) {
 	if strings.HasPrefix(clean.Reason, "Refuse") || clean.Claims[0].ReviewUncertainties == nil {
 		t.Fatalf("clean review: %+v", clean)
 	}
+}
+
+// The real check and overlay must expose the named failure. A test name in
+// the command line, or a package-level failure, proves nothing about it.
+func ordinaryReceipts(text string) bool {
+	_, rest, ok := strings.Cut(text, "red receipt ")
+	red, rest, greenOK := strings.Cut(rest, "green receipt ")
+	green, repro, reproOK := strings.Cut(rest, "Reproduction ")
+	const failure = "--- FAIL: " + witness.NamedTest
+	return ok && greenOK && reproOK && strings.Contains(red, "exit 1,") &&
+		strings.Contains(red, failure) && strings.Contains(green, "exit 0,") &&
+		strings.Contains(green, "--- PASS: "+witness.NamedTest) && strings.Contains(repro, "(overlay ") &&
+		strings.Contains(repro, "exit 1,") && strings.Contains(repro, failure)
 }

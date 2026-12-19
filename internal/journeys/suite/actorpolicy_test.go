@@ -206,6 +206,14 @@ func verifierRead(c journeys.Event) bool {
 		return false
 	}
 	switch argv[1] {
+	case "merge-base":
+		return len(argv) == 5 && argv[2] == "--is-ancestor" && findingCommitID.MatchString(argv[3]) &&
+			findingCommitID.MatchString(argv[4])
+	case "diff":
+		return len(argv) == 7 && argv[2] == "--name-only" && argv[3] == "--no-renames" &&
+			findingCommitID.MatchString(argv[4]) &&
+			findingCommitID.MatchString(argv[5]) &&
+			argv[6] == "--"
 	case "show":
 		rev, file, ok := strings.Cut(argv[2], ":")
 		return len(argv) == 3 && ok && file != "" && findingCommitID.MatchString(rev)

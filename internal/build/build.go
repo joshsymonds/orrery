@@ -89,6 +89,7 @@ type View struct {
 	ordinaryCheck   *store.NodeCheck
 	ordinaryEarlier []store.NodeCheck
 	ordinaryReds    []store.NodeCheck
+
 	Epic         string
 	Paused       bool
 	Parked       bool
