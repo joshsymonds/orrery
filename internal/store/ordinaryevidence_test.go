@@ -271,6 +271,19 @@ func TestOrdinaryCandidateCannotHideALaterFailure(t *testing.T) {
 	}
 }
 
+func TestOrdinaryReceiptOrderWithinSecond(t *testing.T) {
+	st := plannedOrdinaryEpic(t)
+	endedOrdinaryCheck(t, st, ordinaryRedID, evidence.PhaseRed, buildBase, 1, ordinaryFailOut, 0)
+	// IDs sort opposite to the two executions at the same timestamp.
+	endedOrdinaryCheck(t, st, "z-pass", evidence.PhaseGreen, ordinaryCandidate, 0, ordinaryPassOut, 10)
+	endedOrdinaryCheck(t, st, "a-fail", evidence.PhaseGreen, ordinaryCandidate, 1, ordinaryFailOut, 10)
+	deliverOrdinaryTask(t, st)
+	if text, err := st.OrdinaryEvidence(t.Context(), ordinaryEpic); err == nil ||
+		!strings.Contains(err.Error(), "no passing green receipt") {
+		t.Fatalf("later failure lost to ID ordering: %q, %v", text, err)
+	}
+}
+
 func TestOrdinaryReceiptsRequireThePlannedCommand(t *testing.T) {
 	t.Parallel()
 	task := ChangeTask{

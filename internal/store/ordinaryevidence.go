@@ -20,16 +20,19 @@ func OrdinaryReceiptPath(seq, generation int64, phase string, pos int64) string 
 	return fmt.Sprintf("T%d/ordinary/g%d/%s/%d", seq, generation, phase, pos)
 }
 
+func (b TaskBuild) captureRevision() string {
+	if b.Stage == evidence.PhaseRed {
+		return b.Base
+	}
+	return b.Revision
+}
+
 // CaptureCheckID binds the proof unit to its immutable checkout. Both the
 // builder and the stage transaction derive it from the task's live cursor.
 func (task ChangeTask) CaptureCheckID(change string, rerun int64) string {
 	b := task.Build
-	revision := b.Revision
-	if b.Stage == evidence.PhaseRed {
-		revision = b.Base
-	}
 	unit := task.ProofRunID(task.UnitScope(change), b.Stage, b.Attempt, rerun)
-	return proofHash([]byte("orrery-build\x00ordinary\x00" + unit + "\x00" + revision))[:32]
+	return proofHash([]byte("orrery-build\x00ordinary\x00" + unit + "\x00" + b.captureRevision()))[:32]
 }
 
 // Bind the original assignments at insertion, like delivery_proof_links
@@ -41,7 +44,7 @@ func linkTaskCheck(ctx context.Context, db sqlcgen.DBTX, c NodeCheck) error {
 	}
 	_, err := db.ExecContext(ctx, `INSERT INTO delivery_proofs
  (run, contract, version, plan, change_id, task, requirement, target)
- SELECT $1, d.contract, d.version, d.revision, d.change_id, link.task, link.requirement, unit.value->>'target'
+ SELECT $1, d.contract, d.version, d.revision, d.change_id, link.task, link.requirement, COALESCE(unit.value->>'target','')
  FROM delivery_changes d JOIN delivery_plans p ON p.contract=d.contract AND p.revision=d.revision
  JOIN LATERAL json_array_elements(orrery_internal.project_json(p.body)->'changes') unit ON unit.value->>'id'=d.change_id
  JOIN (SELECT task, requirement FROM epic_task_requirements WHERE epic=$2
@@ -58,15 +61,13 @@ func linkTaskCheck(ctx context.Context, db sqlcgen.DBTX, c NodeCheck) error {
 // the complete command. An unsuccessful green never advances the task.
 func (task ChangeTask) MatchesCapture(change string, check NodeCheck) bool {
 	b := task.Build
-	revision := b.Revision
-	if b.Stage == evidence.PhaseRed {
-		revision = b.Base
-	} else if b.Stage != evidence.PhaseGreen || check.Exit != 0 {
+	if b.Stage != evidence.PhaseRed && (b.Stage != evidence.PhaseGreen || check.Exit != 0) {
 		return false
 	}
 	path := OrdinaryReceiptPath(task.Seq, task.Generation, b.Stage, b.ProofPos)
 	return check.Epic == change && !check.Ended.IsZero() && !check.TimedOut &&
-		check.ID == task.CaptureCheckID(change, b.Rerun) && check.taskCapture(path, revision, task.RunItem(b.Stage))
+		check.ID == task.CaptureCheckID(change, b.Rerun) &&
+		check.taskCapture(path, b.captureRevision(), task.RunItem(b.Stage))
 }
 
 func (c NodeCheck) taskCapture(path, revision string, item evidence.Item) bool {
@@ -130,7 +131,7 @@ func ordinaryReceipts(
 		item := task.ordinaryItem(phase, int64(pos))
 		path := OrdinaryReceiptPath(task.Seq, task.Generation, phase, int64(pos))
 		for _, check := range checks {
-			if check.taskCapture(path, revision, item) {
+			if check.captureOrdinal >= receipts[pos].captureOrdinal && check.taskCapture(path, revision, item) {
 				receipts[pos] = check
 			}
 		}

@@ -84,6 +84,9 @@ func EnvironmentRepeatedRun(run, earlier EvidenceRun) bool {
 // check, empty for a check ended with none and while the check runs. Stopped is the reason of the ruling that ended the
 // check, empty when none did.
 type NodeCheck struct {
+	// Capture retries can share a timestamp. Keep their insertion order
+	// even when NodeChecks returns the rows sorted by creation time and ID.
+	captureOrdinal int64
 	// MeasureBase is set only for an interpreter cost request. Sample is empty on the physical owner.
 	MeasureBase                   bool
 	Sample, SampleKey, SampleNote string
@@ -281,6 +284,9 @@ func nodeCheckOf(stored sqlcgen.EpicNodeCheck) (NodeCheck, error) {
 	}
 	if stored.Ended != 0 {
 		check.Ended = time.Unix(stored.Ended, 0)
+	}
+	if strings.Contains(stored.Path, "/ordinary/") {
+		check.captureOrdinal = stored.SourceOrdinal
 	}
 	return check, nil
 }

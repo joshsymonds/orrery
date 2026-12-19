@@ -1439,10 +1439,6 @@ func (g *proofGraph) stageTaskCheck(
 // Runs which never measured the command supply no observation.
 func latestTaskCapture(ctx context.Context, db sqlcgen.DBTX, change string, task ChangeTask) (NodeCheck, error) {
 	b := task.Build
-	revision := b.Revision
-	if b.Stage == evidence.PhaseRed {
-		revision = b.Base
-	}
 	item := task.RunItem(b.Stage)
 	argv, err := encodeList(item.Capture)
 	if err != nil {
@@ -1454,7 +1450,7 @@ func latestTaskCapture(ctx context.Context, db sqlcgen.DBTX, change string, task
  AND step='' AND gate='' AND sample='' AND stopped='' AND on_controller=0
  AND state='ended' AND not_run='' AND (exit<>$6 OR timed_out<>0)
  ORDER BY source_ordinal DESC LIMIT 1`, change, OrdinaryReceiptPath(task.Seq, task.Generation, b.Stage, b.ProofPos),
-		revision, argv, item.Limit, EnvironmentExit).Scan(&id)
+		b.captureRevision(), argv, item.Limit, EnvironmentExit).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return NodeCheck{}, proof.ErrStale
 	}
@@ -1520,35 +1516,17 @@ func (s *Store) SolutionClaims(
 	task ChangeTask,
 	slot int,
 ) ([]proof.RecipeClaim, error) {
-	item := task.Evidence
 	if slot < 0 || slot > len(task.AdditionalEvidence) {
 		return nil, proof.ErrInvalid
 	}
-	if slot > 0 {
-		item = task.AdditionalEvidence[slot-1]
-	}
+	task.Build.Stage, task.Build.ProofPos = evidence.PhaseGreen, int64(slot)
+	item := task.RunItem(evidence.PhaseGreen)
 	if item.AfterRelease || item.Kind == evidence.KindClosure {
 		return nil, nil
 	}
-	task.Build.Stage, task.Build.ProofPos = evidence.PhaseGreen, int64(slot)
-	var check NodeCheck
-	var runID string
-	if task.OrdinaryCaptures() {
-		if task.Status != taskDone {
-			return nil, nil
-		}
-		var err error
-		check, err = latestTaskCapture(ctx, s.read, change, task)
-		if err != nil {
-			return nil, err
-		}
-		runID = check.ID
-	} else {
-		run, err := collectedSolution(change, task, slot, item)
-		if err != nil || run == nil {
-			return nil, err
-		}
-		runID = run.ID
+	runID, check, err := s.solutionReceipt(ctx, change, task, item)
+	if err != nil || runID == "" {
+		return nil, err
 	}
 	data, err := json.Marshal(item)
 	if err != nil {
@@ -1566,10 +1544,10 @@ func (s *Store) SolutionClaims(
 			return nil, readErr
 		}
 		task.Build.Rerun = spec.Attempt
-		if check.ID != "" && !task.MatchesCapture(change, check) {
+		if check != nil && !task.MatchesCapture(change, *check) {
 			return nil, proof.ErrStale
 		}
-		if spec.ExecutionBase != task.Build.Base || spec.EvidenceRun != runID || !matchesSolutionClaim(spec, data) {
+		if !matchesSolutionClaim(spec, task.Build.Base, runID, data) {
 			return nil, proof.ErrStale
 		}
 		claims = append(
@@ -1618,27 +1596,47 @@ func (s *Store) solutionSpec(
 	return spec, nil
 }
 
-func matchesSolutionClaim(spec proof.ActivationSpec, data []byte) bool {
-	return spec.Claim != nil && spec.Witness != "" && spec.EvidenceDigest == proofHash(data) &&
+func matchesSolutionClaim(spec proof.ActivationSpec, base, runID string, data []byte) bool {
+	return spec.ExecutionBase == base && spec.EvidenceRun == runID &&
+		spec.Claim != nil && spec.Witness != "" && spec.EvidenceDigest == proofHash(data) &&
 		spec.Claim.ItemDigest == spec.EvidenceDigest
 }
 
-func collectedSolution(change string, task ChangeTask, slot int, item evidence.Item) (*EvidenceRun, error) {
+func (s *Store) solutionReceipt(
+	ctx context.Context, change string, task ChangeTask, item evidence.Item,
+) (string, *NodeCheck, error) {
+	if task.OrdinaryCaptures() {
+		if task.Status != taskDone {
+			return "", nil, nil
+		}
+		check, err := latestTaskCapture(ctx, s.read, change, task)
+		if err != nil {
+			return "", nil, err
+		}
+		if check.Exit != 0 || check.TimedOut {
+			return "", nil, proof.ErrStale
+		}
+		return check.ID, &check, nil
+	}
 	run := task.Green
-	if slot > 0 {
+	if slot := int(task.Build.ProofPos); slot > 0 {
 		if slot > len(task.AdditionalRuns) {
-			return nil, proof.ErrStale
+			return "", nil, proof.ErrStale
 		}
 		run = task.AdditionalRuns[slot-1].Green
 	}
 	if run == nil && task.Status != taskDone {
-		return nil, nil
+		return "", nil, nil
 	}
-	if run == nil || run.Epic != change || run.Item != fmt.Sprintf("T%d", task.Seq) ||
-		run.Phase != evidence.PhaseGreen || !evidence.Current(item, run.Spec) || run.Revision != task.Build.Revision {
-		return nil, proof.ErrStale
+	if !matchesSolutionRun(change, task, item, run) {
+		return "", nil, proof.ErrStale
 	}
-	return run, nil
+	return run.ID, nil, nil
+}
+
+func matchesSolutionRun(change string, task ChangeTask, item evidence.Item, run *EvidenceRun) bool {
+	return run != nil && run.ID != "" && run.Epic == change && run.Item == fmt.Sprintf("T%d", task.Seq) &&
+		run.Phase == evidence.PhaseGreen && evidence.Current(item, run.Spec) && run.Revision == task.Build.Revision
 }
 
 func liveTaskVersion(row sqlcgen.EpicTask, spec proof.ActivationSpec) bool {
