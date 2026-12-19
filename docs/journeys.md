@@ -50,11 +50,12 @@ The live [isolation control](../internal/journeys/suite/lifecycle_test.go) must 
 
 ## Read the work counts
 
-Run the private comparison on a clean checkout. Set `reports` to the private directory printed by the runner. The [offline evaluator](../cmd/journey-eval/main.go) consumes only the reports. Keep the revision independent of the files under examination.
+Run the private comparison on a clean checkout. The pack saves `comparison.jsonl` in the private directory it prints. An unattributed turn fails the pack even if the Journey passed. To recheck those reports separately with the [offline evaluator](../cmd/journey-eval/main.go), use the revision recorded at launch and set `reports` to that directory.
 
 ```sh
 revision=$(git rev-parse HEAD)
 scripts/test-journeys prove private-delivery
+# After setting reports to the directory printed above
 go run ./cmd/journey-eval "$revision" "$reports"/ordinary-*.json >comparison.jsonl
 jq -c '[.scenario,.verdict,.ambiguity,.total,.goTests,.proof]' comparison.jsonl
 ```

@@ -53,6 +53,14 @@ export FAKE_REAL_GO FAKE_CCT_LOG FAKE_GO_LOG FAKE_ORRERYD_TESTS
 cat >"$fakes/go" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ $1 == run && $2 == ./cmd/journey-eval ]]; then
+    [[ $# == 7 && $3 == "$(git rev-parse HEAD)" && $4 == "$ORRERY_JOURNEY_OUTPUT/ordinary-delivery.json" &&
+        $5 == "$ORRERY_JOURNEY_OUTPUT/ordinary-parsimony.json" && $6 == "$ORRERY_JOURNEY_OUTPUT/ordinary-move.json" &&
+        $7 == "$ORRERY_JOURNEY_OUTPUT/ordinary-move-failure.json" ]] || exit 2
+    [[ ${FAKE_AMBIGUITY-} != yes ]] || exit 1
+    echo '{"verdict":"pass"}'
+    exit 0
+fi
 if [ "$1" != test ]; then exec "${FAKE_REAL_GO:?go is not on PATH}" "$@"; fi
 shift
 run='' mode=plain timeout='' tag='' pkgs=()
@@ -112,7 +120,7 @@ for p in "${pkgs[@]}"; do
     tests=(TestFake)
     if [[ $tag == orrery_private_delivery && ${ORRERY_PRIVATE_DELIVERY-} == ordinary-v1 ]]; then
         case $p in
-            ./internal/interpret) tests=("${FAKE_MERGE_TEST-TestOrdinaryMergeWaitsForAdmittedGate}" TestOrdinaryMergeAssignsGateOnlyToEngine) ;;
+            ./internal/interpret) tests=("${FAKE_MERGE_TEST-TestOrdinaryMergeWaitsForAdmittedGate}" TestOrdinaryMergeAssignsGateOnlyToEngine TestOrdinaryMergeRecoveryChecksAuthorityAndSelection) ;;
             ./cmd/journey-eval) tests=(TestOfflineWork TestReportIdentityAndVerdict TestMisattributedWork) ;;
             ./internal/ordinary) tests=(TestEnabledTagged) ;;
             ./internal/store) tests=("${FAKE_STORE_TEST-TestOrdinaryDeliveryHoldsCombinedWake}") ;;
@@ -264,11 +272,18 @@ else
     fail "did not require the admitted merge gate test" "$out"
 fi
 
+FAKE_AMBIGUITY=yes run_journeys prove private-delivery
+if [[ $rc != 0 ]] && contains "$out" 'Private delivery comparison failed'; then
+    pass "private-delivery rejects passing reports whose work cannot be attributed"
+else
+    fail "private-delivery accepted ambiguous work or never checked it" "$out"
+fi
+
 # The four isolated worlds share the runner's compiled binaries.
 run_journeys prove private-delivery
 want_order="private-delivery|orrery_private_delivery private-delivery|orrery_private_delivery private-delivery|untagged"
 if [[ $rc == 0 ]] && [[ $(order) == "$want_order" ]] && contains "$out" "TestReportIdentityAndVerdict" &&
-    contains "$out" "TestMisattributedWork" && contains "$out" "TestOrdinaryMergeWaitsForAdmittedGate"; then
+    contains "$out" "TestMisattributedWork" && contains "$out" "TestOrdinaryMergeRecoveryChecksAuthorityAndSelection" && contains "$out" "TestOrdinaryMergeWaitsForAdmittedGate"; then
     pass "private-delivery runs the tagged units then one comparison"
 else
     fail "unexpected private-delivery coverage or order: $(order)" "$out"

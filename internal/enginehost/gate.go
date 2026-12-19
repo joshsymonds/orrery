@@ -1086,8 +1086,8 @@ func fenceGateLaunch(
 		if held.Placed.Runner != "" {
 			return nil, errors.New("merge gate requires a directly checked worktree")
 		}
-		if err := verifyMergeCheckout(ctx, plan, run.Run.Revision); err != nil {
-			return nil, err
+		if checkoutErr := verifyMergeCheckout(ctx, plan, run.Run.Revision); checkoutErr != nil {
+			return nil, checkoutErr
 		}
 	} else if expected != "" {
 		run.Argv = append(slices.Clone(run.Argv), "-expected-origin", expected)

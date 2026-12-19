@@ -78,14 +78,20 @@ case $ORRERY_JOURNEY_PROOF in
       -tags=orrery_private_delivery ./internal/ordinary ./internal/store ./internal/planner ./cmd/orreryd ./cmd/journey-eval
     # Keep the default interpreter's TestReleaseReviewer cases out of the tagged controller's review selector.
     ORRERY_PRIVATE_DELIVERY=ordinary-v1 focused \
-      'TestOrdinaryMergeWaitsForAdmittedGate TestOrdinaryMergeAssignsGateOnlyToEngine' \
+      'TestOrdinaryMergeWaitsForAdmittedGate TestOrdinaryMergeAssignsGateOnlyToEngine TestOrdinaryMergeRecoveryChecksAuthorityAndSelection' \
       -tags=orrery_private_delivery ./internal/interpret
     # Share the compiled binaries across four isolated worlds. Check the selection as well as each result.
     if [[ $ORRERY_JOURNEY_PROOF == private-delivery ]]; then
       journeys
+      reports=()
       for name in ordinary-delivery ordinary-parsimony ordinary-move ordinary-move-failure; do
         grep -qxF -- "$name" "$out/selected" || { echo "Journey $name was not selected" >&2; exit 1; }
+        reports+=("$out/$name.json")
       done
+      if ! go run ./cmd/journey-eval "$revision" "${reports[@]}" >"$out/comparison.jsonl"; then
+        echo "Private delivery comparison failed. See $out/comparison.jsonl" >&2
+        exit 1
+      fi
     fi
     exit 0
     ;;

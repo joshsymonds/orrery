@@ -73,7 +73,8 @@ func ordinaryParsimony() journeys.Scenario {
 		}
 		const config = ".orrery/project.toml"
 		entries, err := reviewers.ParseProject(config, []byte(policy.Declaration))
-		if err != nil || len(entries) != 1 || len(entries[0].MustNot) != len(parsimonyReasons) || policy.Prompt == "" {
+		if err != nil || len(entries) != 1 || len(entries[0].MustNot) != len(parsimonyReasons()) ||
+			policy.Prompt == "" {
 			return errors.New("missing project policy")
 		}
 		mustNot = entries[0].MustNot
@@ -209,14 +210,16 @@ func ordinaryParsimony() journeys.Scenario {
 
 // This participant only knows how to judge the one CLI edit. A new rule or a
 // different diff needs a new judgment, never a generic affirmative response.
-var parsimonyReasons = map[string]string{
-	"The change adds a test that uses a real wait or a real clock.":                       "Example calls main synchronously and reads no clock.",
-	"The change adds a test that starts its own real resource where a shared one exists.": "Example exercises main in process with Go's stdout capture.",
-	"The change adds a test in a package that unrelated changes will select.":             "Example lives beside TestGreeting in the CLI package selected by check_changed.",
-	"The change adds a redundant or tautological test.":                                   "Removing Println from main breaks Example while TestGreeting still passes.",
-	"The change adds an unjustified golden suite.":                                        "Example checks only the requested greeting line with Go's Output directive.",
-	"The change adds a test that asserts wall-clock timing.":                              "Example asserts stdout only.",
-	"The change adds a test that checks model output deterministically.":                  "main prints the Go greeting without calling a model.",
+func parsimonyReasons() map[string]string {
+	return map[string]string{
+		"The change adds a test that uses a real wait or a real clock.":                       "Example calls main synchronously and reads no clock.",
+		"The change adds a test that starts its own real resource where a shared one exists.": "Example exercises main in process with Go's stdout capture.",
+		"The change adds a test in a package that unrelated changes will select.":             "Example lives beside TestGreeting in the CLI package selected by check_changed.",
+		"The change adds a redundant or tautological test.":                                   "Removing Println from main breaks Example while TestGreeting still passes.",
+		"The change adds an unjustified golden suite.":                                        "Example checks only the requested greeting line with Go's Output directive.",
+		"The change adds a test that asserts wall-clock timing.":                              "Example asserts stdout only.",
+		"The change adds a test that checks model output deterministically.":                  "main prints the Go greeting without calling a model.",
+	}
 }
 
 func (d *delivery) reviewParsimony(t *turn, policy parsimonyPolicy, rules []string) ([]byte, error) {
@@ -247,12 +250,13 @@ func (d *delivery) reviewParsimony(t *turn, policy parsimonyPolicy, rules []stri
 			return nil, errors.New("unrecognized test, CLI or CPU budget")
 		}
 	}
+	reasons := parsimonyReasons()
 	results := make([]map[string]string, count)
 	for i, rule := range rules {
-		if parsimonyReasons[rule] == "" || !strings.Contains(t.Prompt, fmt.Sprintf("\n%d. must not: %s\n", i+1, rule)) {
+		if reasons[rule] == "" || !strings.Contains(t.Prompt, fmt.Sprintf("\n%d. must not: %s\n", i+1, rule)) {
 			return nil, errors.New("unexpected review assertion")
 		}
-		results[i] = map[string]string{"result": "holds", "evidence": parsimonyReasons[rule]}
+		results[i] = map[string]string{"result": "holds", "evidence": reasons[rule]}
 	}
 	return json.Marshal(map[string]any{
 		"status": "done", "findings": []any{}, "observations": []any{}, "missing_evidence": []any{},
