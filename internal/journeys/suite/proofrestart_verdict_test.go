@@ -1,14 +1,10 @@
 package suite
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
-	"google.golang.org/protobuf/encoding/prototext"
-
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/released"
 )
@@ -19,18 +15,18 @@ const (
 	restartOtherID       = "observation-green-2"
 )
 
-// restartClaim is the held receiver's joint assessment citing observation.
+// restartClaim is the held receiver's release assessment citing observation.
 func restartClaim(observation string) restartAssessed {
 	return restartAssessed{
-		Phase: "check", Request: "applicability-7c1e", Receiver: "green/check/R1", Candidate: strings.Repeat("c", 40),
-		Expectation: "green/R1/TestGreeting", Observation: observation,
+		Phase: "check", Request: "applicability-7c1e", Receiver: "release/greeting-test", Candidate: strings.Repeat("c", 40),
+		Expectation: "release/greeting-test/expectation", Observation: observation,
 	}
 }
 
 func restartAssessedEvent(t *testing.T, outcome, attempt string, a restartAssessed) journeys.Event {
 	t.Helper()
 	return journeys.Event{
-		Source: restartSource, Kind: journeys.Proof, Name: restartJudgment, Phase: "end", Role: "verifier",
+		Source: restartSource, Kind: journeys.Proof, Name: restartJudgment, Role: "verifier",
 		Attempt: attempt, Outcome: outcome, Data: routeJSON(t, a),
 	}
 }
@@ -39,13 +35,12 @@ func restartPublication(t *testing.T, runs int) journeys.Event {
 	t.Helper()
 	return journeys.Event{
 		Source: "observer", Kind: journeys.Proof, Name: "publication", Outcome: "ok",
-		Data: routeJSON(t, released.Counts{Published: 1, Checked: 2, Discover: 65, Run: runs, Gates: 1}),
+		Data: routeJSON(t, released.Counts{Published: 1, Checked: 2, Discover: 22, Run: runs, Gates: 1}),
 	}
 }
 
-// restartTrace is the case's own observations when the product did what is wanted: the receiving assessment held
-// while the first daemon runs beside a sibling judged normally, judged again in a new process from the same observation
-// after a restart, fulfillment, and a publication with the ordinary proof runs.
+// Both claims arrive together. A fresh verifier receives the same two requests,
+// approves their observations and only then can the Director assess delivery.
 func restartTrace(t *testing.T) []journeys.Event {
 	t.Helper()
 	sibling := restartClaim("observation-claim-1")
@@ -54,12 +49,15 @@ func restartTrace(t *testing.T) []journeys.Event {
 	return []journeys.Event{
 		blockedDaemon("start"), blockedDaemon("ready"),
 		restartAssessedEvent(t, restartHeld, "process-1", restartClaim(restartObservationID)),
-		restartAssessedEvent(t, restartHeld, "process-2", sibling),
+		restartAssessedEvent(t, restartHeld, "process-1", sibling),
 		blockedDaemon("exit"), blockedDaemon("start"), blockedDaemon("ready"),
-		restartAssessedEvent(t, restartJudged, "process-3", restartClaim(restartObservationID)),
-		restartAssessedEvent(t, restartJudged, "process-4", sibling),
-		{Source: "director", Kind: journeys.Protocol, Name: "fulfilled"},
-		restartPublication(t, deliveryRuns),
+		restartAssessedEvent(t, "resumed", "process-3", restartClaim(restartObservationID)),
+		restartAssessedEvent(t, "resumed", "process-3", sibling),
+		{Source: "reviewer", Kind: journeys.Proof, Name: ordinaryReviewEvent, Phase: "end",
+			Role: "verifier", Attempt: "process-3", Outcome: ordinaryApproved,
+			Data: routeJSON(t, ordinaryReviewed{Candidate: sibling.Candidate, Claims: ordinaryObligations(), Observations: []string{restartObservationID, sibling.Observation}})},
+		{Source: "director", Kind: journeys.Protocol, Name: "combined"},
+		restartPublication(t, 4),
 	}
 }
 
@@ -161,7 +159,7 @@ func TestProofRestartVerdictRejectsEachFault(t *testing.T) {
 		t.Helper()
 		i := partitionAt(t, ev, held())
 		e := ev[i]
-		e.Outcome, e.Attempt = restartJudged, "process-0"
+		e.Outcome, e.Attempt = "resumed", "process-0"
 		return slices.Insert(ev, i, e)
 	}
 	unnamed := restartClaim(restartObservationID)
@@ -183,25 +181,37 @@ func TestProofRestartVerdictRejectsEachFault(t *testing.T) {
 			set(held, func(e *journeys.Event) { e.Attempt = "" })},
 		{"replayed a different request", restartReplayedCheck, data(replay, substitute)},
 		{"held a test-first task stage", restartHeldCheck, data(held, task)},
-		{"same verifier held twice", restartHeldCheck,
-			set(assessment(1), func(e *journeys.Event) { e.Attempt = "process-1" })},
+		{"claims split across verifiers", restartHeldCheck,
+			set(assessment(1), func(e *journeys.Event) { e.Attempt = "process-2" })},
 		{"extra daemon start", restartReplayedCheck, again(daemon("ready", 1), func(*journeys.Event) {})},
 		{"never restarted", restartReplayedCheck, drop(daemon("exit", 0), 3)},
 		{"replayed before the daemon was ready", restartReplayedCheck, move(replay, daemon("ready", 1))},
-		{"replayed in the held process", restartReplayedCheck,
-			set(replay, func(e *journeys.Event) { e.Attempt = "process-1" })},
+		{"replayed in the held process", restartReplayedCheck, func(t *testing.T, ev []journeys.Event) []journeys.Event {
+			t.Helper()
+			for i := range ev {
+				if ev[i].Attempt == "process-3" {
+					ev[i].Attempt = "process-1"
+				}
+			}
+			return ev
+		}},
 		{"replay failed", restartReplayedCheck, set(replay, func(e *journeys.Event) { e.Outcome = "failed" })},
 		{"judged before it was held", restartReplayedCheck, early},
-		{"assessed a third time", restartReplayedCheck,
-			again(replay, func(e *journeys.Event) { e.Attempt = "process-4" })},
+		{"assessed a third time", restartReplayedCheck, again(replay, func(*journeys.Event) {})},
 		{"replay cites another observation", restartCarriedCheck,
 			data(replay, restartClaim(restartOtherID))},
-		{"a physical proof ran again", restartOnceCheck, runs(deliveryRuns + 1)},
+		{"a physical proof ran again", restartOnceCheck, runs(5)},
+		{"approval missing", restartFulfilledCheck, drop(named(ordinaryReviewEvent), 1)},
+		{"approval from another process", restartFulfilledCheck, set(named(ordinaryReviewEvent), func(e *journeys.Event) { e.Attempt = "other" })},
+		{"approval omits evidence", restartFulfilledCheck, set(named(ordinaryReviewEvent), func(e *journeys.Event) { e.Data = []byte("{}") })},
+		{"approval before both claims", restartFulfilledCheck, move(named(ordinaryReviewEvent), assessment(3))},
+		{"duplicate approval", restartFulfilledCheck, again(named(ordinaryReviewEvent), func(*journeys.Event) {})},
+		{"extra publication", restartOnceCheck, again(named("publication"), func(*journeys.Event) {})},
 		{"publication counts unreadable", restartOnceCheck,
 			set(named("publication"), func(e *journeys.Event) { e.Data = []byte("{") })},
 		{"never published", restartOnceCheck, drop(named("publication"), 1)},
-		{"fulfilled before the replay", restartFulfilledCheck, move(named("fulfilled"), replay)},
-		{"never fulfilled", restartFulfilledCheck, drop(named("fulfilled"), 1)},
+		{"fulfilled before the replay", restartFulfilledCheck, move(named("combined"), replay)},
+		{"never fulfilled", restartFulfilledCheck, drop(named("combined"), 1)},
 	}
 	for _, f := range faults {
 		t.Run(f.name, func(t *testing.T) {
@@ -211,54 +221,11 @@ func TestProofRestartVerdictRejectsEachFault(t *testing.T) {
 	}
 }
 
-// The participant reads the joint assessment's identities from the prompt ProofModel.AssessProof writes, and refuses a
-// prompt that leaves one unnamed rather than reporting an assessment it cannot identify.
-func TestProofRestartReadsTheJointAssessment(t *testing.T) {
-	t.Parallel()
-	want := restartClaim(restartObservationID)
-	prompt := func(observation string, reviews ...string) string {
-		rec := &v1.ProofRecord{Id: want.Request, Payload: &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
-			Receiver: &v1.ProofRecord_Consumer{
-				ConsumerId: want.Receiver, Phase: want.Phase, Scope: &v1.ProofRecord_Scope{Candidate: want.Candidate},
-			},
-			Operation: &v1.ProofRecord_Request_Applicability{
-				Applicability: &v1.ProofRecord_Applicability{ObservationId: observation},
-			},
-		}}}
-		text, err := prototext.MarshalOptions{}.Marshal(rec)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var b strings.Builder
-		b.WriteString("Compare both exact manifests. Judge execution separately.\n")
-		for _, id := range reviews {
-			fmt.Fprintf(&b, "Review expectation %q\n", id)
-		}
-		fmt.Fprintf(&b, "Snapshot s1 index snapshot:\"s1\"\nRequest %s\nCitations [%q]\nEvidence null\n",
-			strings.ReplaceAll(string(text), "\n", " "), observation)
-		return b.String()
-	}
-	got, err := restartAssessment(prompt(want.Observation, want.Expectation))
-	if err != nil || got != want {
-		t.Fatalf("assessment %+v, %v; want %+v", got, err, want)
-	}
-	for name, p := range map[string]string{
-		"no reviewed expectation":   prompt(want.Observation),
-		"two reviewed expectations": prompt(want.Observation, want.Expectation, "other"),
-		"no cited observation":      prompt("", want.Expectation),
-		"no request line":           "Review expectation \"e\"\nCitations []\nEvidence null\nextra\n",
-	} {
-		if a, err := restartAssessment(p); err == nil {
-			t.Errorf("%s: read %+v, want a refusal", name, a)
-		}
-	}
-}
-
 // The case runs in the proof and recovery packs, never as a smoke case, keeps every delivery assertion beside its own,
 // and is selected by name through the normal selector.
 func TestProofRestartCaseIsRegistered(t *testing.T) {
 	t.Parallel()
-	want := append(slices.Concat(newDelivery().scenario().Required, proofRestartRequired()), "restart-work")
+	want := slices.Concat(ordinaryRestart().Required, proofRestartRequired())
 	for _, pack := range []string{"proof", "recovery", "case-" + restartName} {
 		got, err := selectCases(pack, true)
 		if err != nil {
