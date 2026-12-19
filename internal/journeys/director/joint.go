@@ -72,7 +72,7 @@ func farewellRequirement() *enginev1.EpicRequirement {
 	return &enginev1.EpicRequirement{
 		Id: jointRequirement, Text: "The program can take its leave: farewell() returns the greeting, then goodbye.",
 		Item: &enginev1.EvidenceItem{
-			Kind: string(evidence.KindTest), Tests: []string{farewellTest}, Judge: "judge",
+			Kind: string(evidence.KindTest), Tests: []string{farewellTest}, Judge: "verifier",
 			Capture:    []string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^TestFarewell$", "."},
 			Limit:      proofLimit,
 			Conclusion: "TestFarewell passes: farewell returns hello, goodbye",
@@ -100,7 +100,7 @@ func farewellSpecification(repo string) *enginev1.EpicContract {
 	c.Intent = "The released greeting says hello. farewell() currently echoes the greeting and should return it followed by \", goodbye\"."
 	c.Requirements = []*enginev1.EpicRequirement{farewellRequirement()}
 	c.Approach = "Correct " + farewellFile + " with farewell() returning greeting() + \", goodbye\", and " + farewellTest +
-		" with TestFarewell expecting hello, goodbye."
+		" with TestFarewell expecting hello, goodbye. Measure the pinned farewell witness before editing, then require independent review of the diff, both captures and publication."
 	c.Exclusions = []string{"Only edit " + farewellFile + " and " + farewellTest + ". Leave greeting.go and main.go " +
 		"as the greeting Change released them."}
 	return c

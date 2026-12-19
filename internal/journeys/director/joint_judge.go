@@ -51,7 +51,7 @@ func JudgePartial(ctx context.Context, call Call) error {
 
 // JudgeStale attempts the combined judgment citing for R1 a proof of an earlier candidate instead of the released one.
 // The engine must refuse the citation.
-func JudgeStale(ctx context.Context, call Call) error {
+func JudgeStale(ctx context.Context, call Call, stale string) error {
 	current, err := readSummary(ctx, call)
 	if err != nil {
 		return err
@@ -60,9 +60,10 @@ func JudgeStale(ctx context.Context, call Call) error {
 	if err != nil {
 		return err
 	}
-	stale, err := superseded(first)
-	if err != nil {
-		return err
+	if stale == "" || slices.ContainsFunc(first.GetEvidence(), func(p *orreryv1.DeliveryProof) bool {
+		return p.GetRun() == stale && p.GetApplicable()
+	}) {
+		return errors.New("director: expected a superseded release observation")
 	}
 	second, err := passing(ctx, call, jointRequirement)
 	if err != nil {
@@ -210,21 +211,4 @@ func passing(ctx context.Context, call Call, id string) ([]string, error) {
 		return nil, fmt.Errorf("director: no applicable proof shows %s holds when delivered", id)
 	}
 	return runs, nil
-}
-
-// superseded returns a run of claim's proof from a candidate no applicable proof was taken at.
-func superseded(claim *orreryv1.DeliveryRequirement) (string, error) {
-	runs, revisions := map[string]bool{}, map[string]bool{}
-	for _, p := range claim.GetEvidence() {
-		if p.GetApplicable() {
-			runs[p.GetRun()], revisions[p.GetRevision()] = true, true
-		}
-	}
-	for _, p := range claim.GetEvidence() {
-		if !p.GetApplicable() && p.GetRun() != "" && p.GetRevision() != "" && !runs[p.GetRun()] &&
-			!revisions[p.GetRevision()] {
-			return p.GetRun(), nil
-		}
-	}
-	return "", fmt.Errorf("director: %s has no proof from an earlier candidate to cite", claim.GetId())
 }

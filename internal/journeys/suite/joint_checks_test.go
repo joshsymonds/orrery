@@ -31,7 +31,9 @@ func jointChecks(events []journeys.Event) []journeys.Check {
 	lo, hi := -1, -1
 	if len(first) == len(jointChanges()) {
 		a, b := first[jointChanges()[0]], first[jointChanges()[1]]
-		lo, hi = min(a, b), max(a, b)
+		if a < b {
+			lo, hi = a, b
+		}
 	}
 	combined := slices.IndexFunc(events, jointJudged(jointCombined))
 	between := func(which string, after, before int) bool {
@@ -74,13 +76,13 @@ func jointJudged(which string) func(journeys.Event) bool {
 
 func jointRefused(e journeys.Event) bool { return e.Source == "director" && e.Outcome == "refused" }
 
-// jointNotices returns, for each joint Change the Director announced, the index of its first release notice and how
+// jointNotices returns, for each joint Change the observer confirmed, the index of its first release notice and how
 // many notices name it.
 func jointNotices(events []journeys.Event) (first, count map[string]int) {
 	first, count = map[string]int{}, map[string]int{}
 	for i, e := range events {
 		change := string(e.Data)
-		if e.Name != jointReleased || e.Source != "director" || !slices.Contains(jointChanges(), change) {
+		if e.Name != jointReleased || e.Source != "observer" || !slices.Contains(jointChanges(), change) {
 			continue
 		}
 		if count[change] == 0 {
@@ -91,7 +93,7 @@ func jointNotices(events []journeys.Event) (first, count map[string]int) {
 	return first, count
 }
 
-// jointRecorded holds when each joint Change was announced once, the one combined judgment was recorded after the
+// jointRecorded holds when each joint Change was observed once, the one combined judgment was recorded after the
 // later announcement, and the one fulfilled notice follows it.
 func jointRecorded(events []journeys.Event, hi int, notices map[string]int) bool {
 	for _, id := range jointChanges() {
@@ -104,7 +106,7 @@ func jointRecorded(events []journeys.Event, hi int, notices map[string]int) bool
 		return false
 	}
 	f := jointOne(events, jointNamed(jointFulfilledNotice))
-	return f > c && events[f].Source == "director"
+	return hi >= 0 && f > c && events[f].Source == "owner"
 }
 
 // jointOffered holds for exactly one owner read of the unaccepted agreement whose first Plan holds each joint Change
@@ -212,6 +214,10 @@ func jointFulfilled(r *v1.DeliveryRecord) map[string]string {
 func jointCredited(req *v1.DeliveryRequirement, released map[string]string) bool {
 	v := req.GetVerdict()
 	if v.GetRequirement() != req.GetId() || v.GetVerdict() != "holds" || len(v.GetRuns()) == 0 {
+		return false
+	}
+	if req.GetOwner() == director.ChangeID && req.GetId() != "R1" ||
+		req.GetOwner() == director.JointChangeID && req.GetId() != "R2" {
 		return false
 	}
 	want := "observation"
