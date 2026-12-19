@@ -72,6 +72,12 @@ func (r *Runner) checkPeer(
 	if a.Epic.ProofStages == nil || !sameReleaseSteps(peer.Steps, a.Epic.ReleaseSteps) || !releaseActive(a.Epic) {
 		return proof.ErrStale
 	}
+	// A failed gate or refused review may be recorded before the peer
+	// parks its node. Let that stop settle so the queue can isolate it
+	// instead of stopping the publisher on the same refusal.
+	if position == 1 && peerReleaseAction(a).Kind == kinds.ActStop {
+		return proof.ErrCheckRunning
+	}
 	if err := checkPeerCandidate(a, peer, position, start); err != nil {
 		return err
 	}
