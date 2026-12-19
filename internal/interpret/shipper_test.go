@@ -582,6 +582,9 @@ func restartGroupBeforeTag(t *testing.T, steer bool) {
 	for _, id := range ids {
 		flow := w.flowOf(id)
 		runs := releaseRunsOf(flow.Releases, store.ReleasePartStep)
+		if steer && len(runs) > 0 && !strings.Contains(runs[0].Evidence, "instruction") {
+			t.Fatal("lost push receipt should explain the changed timing instruction")
+		}
 		if flow.Epic.ReleaseTag != "v1.2.3" || len(runs) != 2 || !strings.Contains(runs[0].Evidence, "Reconciled") ||
 			!runs[1].Passed ||
 			flow.Epic.Phase != "released" {

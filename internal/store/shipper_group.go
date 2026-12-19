@@ -20,17 +20,28 @@ import (
 // order. New arrivals have no vote in an existing release. Never transfer a
 // claim to a different checkout, agreement or integrated tip.
 func SelectedShipping(queue []ShippingEntry, d Shipping) ([]ShippingEntry, error) {
+	return shippingParticipants(queue, d, false)
+}
+
+// ObservedShipping verifies the participants for a push found on the
+// destination. It cannot authorize a new launch. A departed peer may
+// have left before the receipt was recorded.
+func ObservedShipping(queue []ShippingEntry, d Shipping) ([]ShippingEntry, error) {
+	return shippingParticipants(queue, d, true)
+}
+
+func shippingParticipants(queue []ShippingEntry, d Shipping, observed bool) ([]ShippingEntry, error) {
 	if d.ID == "" || d.State != ShippingSelected || len(d.Members) == 0 {
 		return nil, proof.ErrStale
 	}
 	var members []ShippingEntry
 	for _, id := range d.Members {
 		i := slices.IndexFunc(queue, func(e ShippingEntry) bool { return e.ID == id })
-		// Only a recorded effect on the original publisher commits the
+		// Only an observed effect on the original publisher commits the
 		// group. A close removes the peer from the queue and a replan
 		// clears its selection. Holds retain it and still fence launches.
 		// Keep d intact so receipt attribution accounts for every peer.
-		if len(members) > 0 && members[0].Published > 0 && (i < 0 || queue[i].Last.ID != d.ID) {
+		if len(members) > 0 && (observed || members[0].Published > 0) && (i < 0 || queue[i].Last.ID != d.ID) {
 			continue
 		}
 		if i < 0 {

@@ -192,7 +192,7 @@ func TestShipperDiscardsDecisionOnClear(t *testing.T) {
 
 func TestShipperInstructionExpiresAfterPush(t *testing.T) {
 	t.Parallel()
-	for _, when := range []string{"before receipt", "after receipt"} {
+	for _, when := range []string{"before receipt", "after receipt", "lost receipt"} {
 		t.Run(when, func(t *testing.T) {
 			t.Parallel()
 			instructionExpiresAfterPush(t, when)
@@ -218,7 +218,11 @@ func instructionExpiresAfterPush(t *testing.T, when string) {
 		t.Fatal(err)
 	}
 	nodeGit(t, w.repo, "push", "-q", "origin", push.Revision+":refs/heads/main")
-	w.endCheck(push.ID, 0, "pushed", "")
+	if when == "lost receipt" {
+		endCheckWith(t, w.s, push.ID, store.NodeCheckEnd{NotRun: store.LostAtRestart})
+	} else {
+		w.endCheck(push.ID, 0, "pushed", "")
+	}
 	if when == "after receipt" {
 		w.pass()
 		queue, err := w.s.ShippingQueue(t.Context(), runEpic, now)

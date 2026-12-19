@@ -31,7 +31,11 @@ func (r *Runner) shippingOwners(ctx context.Context, id string, mode shipmentChe
 		return nil, proof.ErrStale
 	}
 	d := queue[i].Last
-	members, err := store.SelectedShipping(queue, d)
+	participants := store.SelectedShipping
+	if mode == observedShipment {
+		participants = store.ObservedShipping
+	}
+	members, err := participants(queue, d)
 	if err != nil {
 		return nil, fmt.Errorf("publication ownership: %w", err)
 	}

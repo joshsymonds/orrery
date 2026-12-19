@@ -45,7 +45,8 @@ func (r *Runner) reconcilePush(ctx context.Context, epic store.ChangeRow, act Ac
 	}
 	rec := store.ReleaseRun{Part: store.ReleasePartStep, Position: 1, Attempt: act.Run.Attempt, Step: step.Step,
 		Start: start, Head: start, End: releaseDone, Passed: true, At: at,
-		Evidence: fmt.Sprintf("Reconciled uncertain push. %s at %s contains candidate %s.", branch, head, start)}
+		Evidence: fmt.Sprintf("Reconciled uncertain push. %s at %s contains candidate %s. ", branch, head, start) +
+			"Timing instructions received after launch cannot undo this push."}
 	return true, r.recordPublication(ctx, epic.ID, rec)
 }
 
@@ -160,6 +161,9 @@ func (r *Runner) resumeShipping(
 ) (bool, error) {
 	members, err := store.SelectedShipping(queue, d)
 	if err != nil {
+		if handled, readErr := r.recoverDeparted(ctx, epic, act, queue, d, at); handled || readErr != nil {
+			return false, readErr
+		}
 		return false, r.reopenShipment(ctx, d, "", err.Error(), at)
 	}
 	if members[0].ID != epic.ID {
@@ -168,13 +172,44 @@ func (r *Runner) resumeShipping(
 	if act.Work != kinds.ActPrepare {
 		return true, nil
 	}
-	if shippingMandate(members, d.Members) != d.Mandate {
+	if members[0].Published == 0 && shippingMandate(members, d.Members) != d.Mandate {
 		return false, r.reopenShipment(ctx, d, "", errShippingDirection.Error(), at)
 	}
 	if len(members) > 1 {
 		return false, r.prepareShipment(ctx, epic, d, members, at)
 	}
 	return true, nil
+}
+
+// A peer can leave after the holder launches but before its receipt.
+// Only the publisher's lost-check retry may observe that push here.
+// It must never launch a replacement on the old selection.
+func (r *Runner) recoverDeparted(
+	ctx context.Context,
+	epic store.ChangeRow,
+	act Action,
+	queue []store.ShippingEntry,
+	d store.Shipping,
+	at time.Time,
+) (bool, error) {
+	if act.Work != kinds.ActStep || len(act.Items) < 2 || len(act.IDs) == 0 {
+		return false, nil
+	}
+	pos, ok := releaseStepPosition(act.Items[0])
+	if !ok || pos != 1 || len(d.Members) < 2 || d.Members[0] != epic.ID {
+		return false, nil
+	}
+	if _, err := store.ObservedShipping(queue, d); err != nil {
+		return false, nil
+	}
+	flow, err := r.store.ReleaseAuthority(ctx, epic.ID, act.Path, false)
+	if err != nil {
+		return false, fmt.Errorf("read interrupted contribution: %w", err)
+	}
+	if store.ReleaseStepRunID(act.Run, flow.Releases, 1, 0) == act.IDs[0] {
+		return false, nil
+	}
+	return r.reconcilePush(ctx, epic, act, at)
 }
 
 func (r *Runner) changedSelection(ctx context.Context, id, deniedHead string, at time.Time) (bool, error) {
@@ -224,8 +259,11 @@ func (r *Runner) displacedPush(
 	if err != nil {
 		return false, fmt.Errorf("read interrupted publication: %w", err)
 	}
+	_, selectionErr := store.SelectedShipping(queue, d)
 	var reason string
 	switch {
+	case selectionErr != nil:
+		reason = "Selection changed and the destination does not contain the interrupted push."
 	case d.Origin != "" && (branch != d.Branch || head != d.Origin):
 		reason = "Destination moved and does not contain the interrupted push."
 	case shippingMandate(queue, d.Members) != d.Mandate:

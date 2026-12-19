@@ -267,7 +267,7 @@ func shippingQueue(ctx context.Context, db sqlcgen.DBTX, id string, at time.Time
 		// A group's receipts advance in order. Once its last effect passed,
 		// a pause before landing only concerns that group. Keep its decision
 		// for its members without reserving the target against new arrivals.
-		if len(e.Last.Members) > 1 && e.Last.ID != own.Last.ID && e.Published == int64(len(e.Steps)) {
+		if !e.Ready() && len(e.Last.Members) > 1 && e.Last.ID != own.Last.ID && e.Published == int64(len(e.Steps)) {
 			return true
 		}
 		return !own.Conflicts(e)
