@@ -24,6 +24,7 @@ const (
 )
 
 type Shipping struct {
+	Bindings                            map[string]string
 	ID, Target, Reason, State           string
 	Members                             []string
 	Reconsider                          time.Time
@@ -122,7 +123,25 @@ func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX) ([]ShippingEntry, erro
 	for rows.Next() {
 		var e ShippingEntry
 		var raw string
-		if err = rows.Scan(&e.ID, &e.Repository, &e.Host, &e.Title, &e.Phase, &e.Tip, &e.Since, &e.Path, &e.Attempt, &e.Mark, &e.Blocked, &e.Dependencies, &e.Contract, &e.Plan, &e.Version, &e.Decisions, &raw); err != nil {
+		if err = rows.Scan(
+			&e.ID,
+			&e.Repository,
+			&e.Host,
+			&e.Title,
+			&e.Phase,
+			&e.Tip,
+			&e.Since,
+			&e.Path,
+			&e.Attempt,
+			&e.Mark,
+			&e.Blocked,
+			&e.Dependencies,
+			&e.Contract,
+			&e.Plan,
+			&e.Version,
+			&e.Decisions,
+			&raw,
+		); err != nil {
 			return nil, fmt.Errorf("scan publication queue: %w", err)
 		}
 		e.Last, err = decodeShipping(raw)
@@ -198,6 +217,12 @@ func (s *Store) DecideShipping(ctx context.Context, id string, seen []ShippingEn
 		if err = validateShipping(queue, d, at); err != nil {
 			return err
 		}
+		d.Bindings = make(map[string]string)
+		for _, entry := range queue {
+			if slices.Contains(d.Members, entry.ID) {
+				d.Bindings[entry.ID] = entry.binding()
+			}
+		}
 		return writeShipping(ctx, sqlcgen.New(db), queue, d, at)
 	})
 }
@@ -214,9 +239,12 @@ func validateShipping(queue []ShippingEntry, d Shipping, at time.Time) error {
 	}
 	seen := make(map[string]bool)
 	for _, id := range d.Members {
-		i := slices.IndexFunc(queue, func(e ShippingEntry) bool { return e.ID == id && e.Ready() && e.Repository == d.Target })
+		i := slices.IndexFunc(
+			queue,
+			func(e ShippingEntry) bool { return e.ID == id && e.Ready() && e.Repository == d.Target },
+		)
 		if i < 0 || seen[id] {
-			return fmt.Errorf("invalid Shipper member %q: %w", id, proof.ErrStale)
+			return fmt.Errorf("invalid Shipper member %q", id)
 		}
 		seen[id] = true
 	}
@@ -232,7 +260,16 @@ func writeShipping(ctx context.Context, q *sqlcgen.Queries, queue []ShippingEntr
 		if !e.Ready() || len(d.Members) > 0 && !slices.Contains(d.Members, e.ID) {
 			continue
 		}
-		run := ReleaseRun{Part: ReleasePartShipping, Step: d.ID, Start: e.Tip, End: d.State, Reason: d.Reason, Evidence: string(data), Attempt: e.Attempt, At: at}
+		run := ReleaseRun{
+			Part:     ReleasePartShipping,
+			Step:     d.ID,
+			Start:    e.Tip,
+			End:      d.State,
+			Reason:   d.Reason,
+			Evidence: string(data),
+			Attempt:  e.Attempt,
+			At:       at,
+		}
 		if err = appendRelease(ctx, q, e.ID, run); err != nil {
 			return err
 		}

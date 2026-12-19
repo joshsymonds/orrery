@@ -56,6 +56,19 @@ func integratorAction(run store.NodeRun, rows Rows) Action {
 		return r.Part == store.ReleasePartIntegrator && r.Attempt == run.Attempt && r.Position == position
 	})
 	if !ok {
+		if result, err := ParseReleaseResult(run.Result); err == nil && result.Shipment != "" {
+			if ownerStopped(rows, run.Attempt) {
+				return Action{Kind: ActStop, Output: "the owner stopped the release"}
+			}
+			if rows.Epic.Paused || rows.Epic.Parked != "" {
+				return Action{Kind: ActNone}
+			}
+			return Action{
+				Kind:  ActRecord,
+				IDs:   []string{id},
+				Items: []string{store.ReleasePartIntegrator, strconv.FormatInt(position, 10)},
+			}
+		}
 		return integratorStart(rows, run.Attempt, id, position)
 	}
 	if !recorded.Passed {

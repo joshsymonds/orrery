@@ -21,14 +21,20 @@ func TestShipperSelectionSurvivesArrivals(t *testing.T) {
 	if len(calls) != 1 || calls[0].Role != "shipper" {
 		t.Fatalf("no decision: %s", log)
 	}
-	w.endStep(calls[0].ID, "done", "done", map[string]any{"status": "done", "members": []string{releaseSecondEpic}, "reason": "unblock dependents"})
+	w.endStep(
+		calls[0].ID,
+		"done",
+		"done",
+		map[string]any{"status": "done", "members": []string{releaseSecondEpic}, "reason": "unblock dependents"},
+	)
 	w.pass()
 	for _, suffix := range []string{"third", "fourth"} {
 		w.createEpic("orrery-1a2b3c4/"+suffix, store.PhaseClean, tagStep())
 		w.pass()
 	}
 	selection, err := w.s.Shipping(t.Context(), releaseSecondEpic)
-	if err != nil || selection.State != store.ShippingSelected || selection.Reason != "unblock dependents" || !slices.Equal(selection.Members, []string{releaseSecondEpic}) {
+	if err != nil || selection.State != store.ShippingSelected || selection.Reason != "unblock dependents" ||
+		!slices.Equal(selection.Members, []string{releaseSecondEpic}) {
 		t.Fatalf("selection %+v %v", selection, err)
 	}
 	if got := w.fakes.steps.calls; len(got) != 2 || got[1].Epic != releaseSecondEpic || got[1].ReadOnly {

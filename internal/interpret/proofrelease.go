@@ -117,7 +117,15 @@ func (r *Runner) releaseBarrier(
 	case policy == nil:
 		err = proof.ErrUnavailable
 	default:
-		_, err = r.proveRelease(ctx, epic.ID, act.Run, position, start, branch, policy, true)
+		if position > 0 {
+			err = r.shipmentPeers(ctx, epic, position, start, true)
+		}
+		if err == nil {
+			_, err = r.proveRelease(ctx, epic.ID, act.Run, position, start, branch, policy, true)
+		}
+		if err == nil && position > 0 {
+			_, err = r.shippingOwners(ctx, epic.ID)
+		}
 	}
 	if ctx.Err() != nil {
 		return false, fmt.Errorf("release interrupted: %w", ctx.Err())
@@ -198,9 +206,15 @@ func (r *Runner) checkReleaseLaunch(
 	if position == 1 && !kinds.ReleaseReviewsHeld(flow.Run, flow.Epic, flow.Releases, check.Revision) {
 		return "", proof.ErrStale
 	}
+	if err := r.shipmentPeers(ctx, flow.Epic, position, check.Revision, false); err != nil {
+		return "", err
+	}
 	expected, err := r.proveReleaseFrom(ctx, flow, flow.Run, position, check.Revision,
 		step.Params.Branch, flow.Epic.ProofStages.Original, false)
 	if err != nil {
+		return "", err
+	}
+	if _, err = r.shippingOwners(ctx, flow.Epic.ID); err != nil {
 		return "", err
 	}
 	if step.Kind == releasestep.KindPushMain {

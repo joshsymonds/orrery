@@ -1,10 +1,16 @@
 package interpret
 
 import (
+	"context"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/proof"
+
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 func TestShipperWaitBeforeCandidate(t *testing.T) {
@@ -18,13 +24,217 @@ func TestShipperWaitBeforeCandidate(t *testing.T) {
 		}
 	}
 	calls := w.fakes.steps.calls
-	if len(calls) != 1 || !calls[0].ReadOnly || !strings.Contains(calls[0].Prompt, releaseSecondEpic) || !strings.Contains(calls[0].Prompt, runEpic) {
+	if len(calls) != 1 || !calls[0].ReadOnly || !strings.Contains(calls[0].Prompt, releaseSecondEpic) ||
+		!strings.Contains(calls[0].Prompt, runEpic) {
 		t.Fatalf("want one Shipper decision, got %+v %s", calls, log)
 	}
-	w.endStep(calls[0].ID, "done", "done", map[string]any{"status": "done", "members": []string{}, "reason": "await interface", "reconsider": runClock().Unix() + 600})
+	w.endStep(
+		calls[0].ID,
+		"done",
+		"done",
+		map[string]any{
+			"status":     "done",
+			"members":    []string{},
+			"reason":     "await interface",
+			"reconsider": runClock().Unix() + 600,
+		},
+	)
 	w.pass()
 	w.pass()
 	if len(w.fakes.steps.calls) != 1 {
 		t.Fatal("reopened a wait without an event")
+	}
+}
+
+type shippingLedger struct{ *mergeLedger }
+
+func (l shippingLedger) MergeAgreement(ctx context.Context, e store.ChangeRow) (proof.ActivationSpec, error) {
+	spec, err := l.mergeLedger.MergeAgreement(ctx, e)
+	spec.Change = e.ID
+	spec.AgreementBase = e.ProofPin.Base
+	spec.Design = "design-" + e.ID
+	return spec, err
+}
+
+func shippingPair(t *testing.T) (*releaseWorld, string, string, string) {
+	t.Helper()
+	w := newReleaseWorld(t, nil)
+	w.runner.ending = w.s
+	origin := mergeRemote(t, w.repo)
+	first := nodeEpicBranch(t, w.repo, "first.txt")
+	nodeGit(t, w.repo, "branch", "-m", nodeBranchName, releaseSecondBranch)
+	second := nodeEpicBranch(t, w.repo, "second.txt")
+	for id, tip := range map[string]string{runEpic: second, releaseSecondEpic: first} {
+		w.createEpicOn(releaseFlow, tip, id, store.PhaseClean, pushMainStep())
+		execStoreFile(t, w.path, "UPDATE epics SET stored_base=$1 WHERE id=$2", tip, id)
+	}
+	ledger := activateMerge(w, second)
+	w.runner.proofStages = enginehost.NewProofStages(shippingLedger{ledger})
+	log := w.pass()
+	if calls := w.fakes.steps.calls; len(calls) != 1 || calls[0].Role != "shipper" {
+		t.Fatalf("missing decision %+v %s", calls, log)
+	}
+	return w, origin, first, second
+}
+
+func TestShipperOnePushTwoReceivers(t *testing.T) {
+	w, origin, first, second := shippingPair(t)
+	ctx := t.Context()
+	ids := []string{runEpic, releaseSecondEpic}
+	w.endStep(
+		w.fakes.steps.calls[0].ID,
+		"done",
+		"done",
+		map[string]any{"status": "done", "members": ids, "reason": "deliver compatible interfaces together"},
+	)
+	log := w.pass()
+	checks := w.fakes.checks.calls
+	if len(checks) != 2 || checks[0].Gate != integrateDoneGate || checks[1].Gate != integrateDoneGate ||
+		checks[0].Epic == checks[1].Epic ||
+		checks[0].Revision != checks[1].Revision {
+		t.Fatalf(
+			"need separate gate receipts on combined merge, got %+v %s peer %+v",
+			checks,
+			log,
+			w.flowOf(releaseSecondEpic).Releases,
+		)
+	}
+	head := checks[0].Revision
+	if !containsCommit(t, w.repo, first, head) || !containsCommit(t, w.repo, second, head) {
+		t.Fatal("missing contribution")
+	}
+	for _, c := range checks {
+		if err := w.s.SetNodeCheckGrant(ctx, c.ID, "grant-"+c.ID, "holder-"+c.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.runner.releaseLaunch(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		w.endCheck(c.ID, 0, "verified "+head, "")
+	}
+	log = w.pass()
+	if got := w.fakes.checks.calls; len(got) != 3 || got[2].Epic != runEpic || got[2].Revision != head {
+		t.Fatalf("one publication expected: %+v %s %+v", got, log, w.flowOf(runEpic).Releases)
+	}
+	push := w.fakes.checks.calls[2]
+	if _, err := w.runner.releaseLaunch(ctx, push); err != nil {
+		t.Fatal(err)
+	}
+	execStoreFile(t, w.path, "UPDATE epics SET paused=1 WHERE id=$1", releaseSecondEpic)
+	if _, err := w.runner.releaseLaunch(ctx, push); err == nil {
+		t.Fatal("publication launched despite peer hold")
+	}
+	execStoreFile(t, w.path, "UPDATE epics SET paused=0 WHERE id=$1", releaseSecondEpic)
+	carryPush(t, w, 2, head, 0)
+	if got := nodeGit(t, origin, "rev-parse", "main"); got != head {
+		t.Fatalf("unexpected destination %s", got)
+	}
+	for _, id := range ids {
+		flow := w.flowOf(id)
+		steps := releaseRunsOf(flow.Releases, store.ReleasePartStep)
+		if flow.Epic.Phase != "released" || len(steps) != 1 || !steps[0].Passed || steps[0].Head != head ||
+			steps[0].Evidence == "" {
+			t.Fatalf("lost attribution %s %s %+v %s", id, flow.Epic.Phase, steps, w.logs)
+		}
+		for _, after := range []bool{false, true} {
+			if !slices.ContainsFunc(
+				w.ledger.requests,
+				func(r ReleaseRequest) bool { return r.Change == id && r.Candidate == head && r.AfterRelease == after },
+			) {
+				t.Fatalf("missing proof for %s after=%t", id, after)
+			}
+		}
+	}
+	if len(w.fakes.checks.calls) != 3 {
+		t.Fatal("repeated the shared effect")
+	}
+}
+
+func TestShipperIncompatibleEffectsReopenChoice(t *testing.T) {
+	t.Parallel()
+	w := twoReleaseWorld(t)
+	if err := w.s.ReplaceReleaseSteps(
+		t.Context(),
+		releaseSecondEpic,
+		[]store.EpicReleaseStep{pushMainStep()},
+		releaseThen,
+	); err != nil {
+		t.Fatal(err)
+	}
+	w.pass()
+	initial := w.fakes.steps.calls[0]
+	w.endStep(
+		initial.ID,
+		"done",
+		"done",
+		map[string]any{"status": "done", "members": []string{runEpic, releaseSecondEpic}, "reason": "try combining"},
+	)
+	log := w.pass()
+	if calls := w.fakes.steps.calls; len(calls) != 2 || calls[1].Role != "shipper" ||
+		!strings.Contains(calls[1].Prompt, "incompatible") ||
+		initial.ID == calls[1].ID {
+		t.Fatalf("no fresh judgment after incompatible selection: %+v %s", calls, log)
+	}
+	if len(w.fakes.checks.calls) != 0 {
+		t.Fatal("launched before selecting compatible effects")
+	}
+	w.endStep(
+		w.fakes.steps.calls[1].ID,
+		"done",
+		"done",
+		map[string]any{"status": "done", "members": []string{releaseSecondEpic}, "reason": "isolate second publisher"},
+	)
+	w.pass()
+	if got := w.fakes.checks.calls; len(got) != 1 || got[0].Epic != releaseSecondEpic {
+		t.Fatalf("isolation failed %+v %s", got, w.logs)
+	}
+}
+
+// A controller may lose the result after the remote accepted the push.
+// A later push must not cause this Change to integrate or push again.
+func TestShipperReconcileNewerDestination(t *testing.T) {
+	w := newReleaseWorld(t, nil)
+	w.runner.ending = w.s
+	origin := mergeRemote(t, w.repo)
+	head := nodeEpicBranch(t, w.repo, "one.txt")
+	w.createEpicOn(releaseFlow, head, runEpic, store.PhaseClean, pushMainStep())
+	w.pass()
+	if len(w.fakes.checks.calls) != 1 {
+		t.Fatalf("no push: %s", w.logs)
+	}
+	push := w.fakes.checks.calls[0]
+	if _, err := w.runner.releaseLaunch(t.Context(), push); err != nil {
+		t.Fatal(err)
+	}
+	nodeGit(t, w.repo, "push", "-q", "origin", head+":refs/heads/main")
+	newer := mergeOriginCommit(t, origin, "other.txt")
+	if err := w.s.EndNodeCheck(
+		t.Context(),
+		push.ID,
+		store.NodeCheckEnd{NotRun: store.LostAtRestart},
+		runClock(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := store.Open(t.Context(), w.path, storetest.NoSync())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := recovered.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	w.runner.store = recovered
+	log := w.pass()
+	effects := releaseRunsOf(w.flowOf(runEpic).Releases, store.ReleasePartStep)
+	if len(w.fakes.steps.calls) != 0 || len(w.fakes.checks.calls) != 1 || len(effects) != 1 || !effects[0].Passed ||
+		!strings.Contains(effects[0].Evidence, newer) ||
+		effects[0].Head != head ||
+		w.flowOf(runEpic).Epic.Phase != "released" {
+		t.Fatalf("lost push not reconciled: %+v %s %+v", effects, log, w.flowOf(runEpic).Releases)
+	}
+	if got := nodeGit(t, origin, "rev-parse", "main"); got != newer {
+		t.Fatalf("rewound %s", got)
 	}
 }

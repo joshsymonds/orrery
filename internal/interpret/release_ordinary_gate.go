@@ -83,22 +83,13 @@ func mergeChecks(
 ) ([]store.NodeCheck, error) {
 	epic := flow.Epic
 	step := kinds.IntegratorStepID(run, flow.Releases)
-	row, err := stepIn(flow, step)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", proof.ErrUnavailable, err)
-	}
 	if !mergeAuthorized(epic, spec) {
 		return nil, proof.ErrStale
 	}
-	ret, err := mergeReturn(row, run, head, spec)
+	selected, err := mergeGateChoices(flow, run, head, spec, doneGatesOf(gates))
 	if err != nil {
 		return nil, err
 	}
-	done := doneGatesOf(gates)
-	if refused := kinds.GateChoiceFailures(done, ret.Gates); len(refused) > 0 {
-		return nil, fmt.Errorf("%s: %w", strings.Join(refused, "; "), proof.ErrStale)
-	}
-	selected, _ := kinds.SettleGates(done, ret.Gates)
 	checks := make([]store.NodeCheck, 0, len(selected))
 	for i, choice := range selected {
 		if !choice.Run {
@@ -267,4 +258,48 @@ func (r *Runner) mergeLaunch(ctx context.Context, check store.NodeCheck) error {
 		}
 	}
 	return proof.ErrStale
+}
+
+// A mechanical merge has no agent return or proposed skips. Settle the
+// pinned project gates with the same default for every unselected gate.
+func mergeGateChoices(
+	flow store.EpicFlow,
+	run store.NodeRun,
+	head string,
+	spec proof.ActivationSpec,
+	done []kinds.DoneGate,
+) ([]kinds.GateChoice, error) {
+	result, err := kinds.ParseReleaseResult(run.Result)
+	if err != nil {
+		return nil, proof.ErrStale
+	}
+	if result.Shipment != "" {
+		d, readErr := store.LastShipping(flow.Releases)
+		if readErr != nil || d.ID != result.Shipment || d.State != store.ShippingSelected || len(d.Members) < 2 ||
+			!slices.Contains(d.Members, flow.Epic.ID) || result.Combined != head || d.Origin != result.Origin ||
+			d.Branch != result.Branch || !mergePrepared(run, spec) {
+			return nil, proof.ErrStale
+		}
+		selected, _ := kinds.SettleGates(done, nil)
+		for i := range selected {
+			selected[i].Reason = "Check the interaction on the combined commit."
+		}
+		if refused := kinds.GateChoiceFailures(done, selected); len(refused) > 0 {
+			return nil, fmt.Errorf("%s: %w", strings.Join(refused, "; "), proof.ErrStale)
+		}
+		return selected, nil
+	}
+	row, err := stepIn(flow, kinds.IntegratorStepID(run, flow.Releases))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", proof.ErrUnavailable, err)
+	}
+	ret, err := mergeReturn(row, run, head, spec)
+	if err != nil {
+		return nil, err
+	}
+	if refused := kinds.GateChoiceFailures(done, ret.Gates); len(refused) > 0 {
+		return nil, fmt.Errorf("%s: %w", strings.Join(refused, "; "), proof.ErrStale)
+	}
+	selected, _ := kinds.SettleGates(done, ret.Gates)
+	return selected, nil
 }
