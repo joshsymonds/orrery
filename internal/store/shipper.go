@@ -178,7 +178,7 @@ type shippingStep struct {
 	Source string             `json:"source"`
 }
 
-func (e *ShippingEntry) decodeWork(steps, judgment string) error {
+func decodeShippingWork(e *ShippingEntry, steps, judgment string) error {
 	var entries []shippingStep
 	if err := json.Unmarshal([]byte(steps), &entries); err != nil {
 		return fmt.Errorf("read release steps for %s: %w", e.ID, err)
@@ -231,8 +231,8 @@ func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX, at time.Time) (all []S
 		); err != nil {
 			return nil, fmt.Errorf("scan publication queue: %w", err)
 		}
-		if err = e.decodeWork(steps, judgment); err != nil {
-			return nil, err
+		if decodeErr := decodeShippingWork(&e, steps, judgment); decodeErr != nil {
+			return nil, decodeErr
 		}
 		if instruction != "" {
 			e.DirectionBy = maker.Phrase()
