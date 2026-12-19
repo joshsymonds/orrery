@@ -448,8 +448,8 @@ func (graph *proofGraph) verifyOutputs(ctx context.Context, record *proof.Record
 		if err != nil {
 			return err
 		}
-		if graph.batchBlobs != nil {
-			graph.batchBlobs[blob] = struct{}{}
+		if batch := graph.batchBlobs; batch != nil && batch.seen != nil {
+			batch.include(blob, record.Id, linked.GetName())
 			continue
 		}
 		if copyErr := view.copyBlob(blob, io.Discard); copyErr != nil {

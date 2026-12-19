@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -99,15 +100,19 @@ func TestProofJointWriteReadsEachOutputOnce(t *testing.T) {
 	if err = os.WriteFile(changed, upper, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.store.AppendAuthorizedProofs(
-		t.Context(),
-		new(traceAccess).access(),
-		in,
-	); !errors.Is(
-		err,
-		proof.ErrIntegrity,
-	) {
-		t.Fatalf("corrupt write: %v", err)
+	// A later missing blob must not mask the first corrupt output or
+	// change the failure the controller reports between identical calls.
+	missing := filepath.Join(f.store.proofReads.blobs, blob(outputs[2]))
+	if err = os.Rename(missing, missing+".aside"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.store.AppendAuthorizedProofs(t.Context(), new(traceAccess).access(), in)
+	if !errors.Is(err, proof.ErrIntegrity) || !strings.Contains(err.Error(), e.Observation.Id) ||
+		!strings.Contains(err.Error(), outputs[1].GetName()) {
+		t.Fatalf("expected the first damaged observation output, got %v", err)
+	}
+	if err = os.Rename(missing+".aside", missing); err != nil {
+		t.Fatal(err)
 	}
 	if err = os.WriteFile(changed, data, 0o600); err != nil {
 		t.Fatal(err)

@@ -114,7 +114,7 @@ func submissionDigest(in *proof.Append) (string, error) {
 
 // Only a physical attempt owns a measurement. Consumers and judgments reference it by id.
 type proofGraph struct {
-	batchBlobs    map[proofBlob]struct{}
+	batchBlobs    *proofBlobBatch
 	inventory     map[string]bool
 	owner         *stageOwner
 	policy        *proof.StagePin
@@ -273,12 +273,35 @@ func (g *proofGraph) stage(ctx context.Context) error {
 	return g.validateBatch(ctx)
 }
 
+type citedBlob struct {
+	blob                proofBlob
+	observation, output string
+}
+
+// Keep the first citation of each file so multiple failures always report
+// the same output, in the order the records were checked.
+type proofBlobBatch struct {
+	seen    map[proofBlob]bool
+	ordered []citedBlob
+}
+
+func (b *proofBlobBatch) include(blob proofBlob, observation, output string) {
+	if !b.seen[blob] {
+		b.seen[blob] = true
+		b.ordered = append(b.ordered, citedBlob{blob, observation, output})
+	}
+}
+
 func (g *proofGraph) validateBatch(ctx context.Context) error {
 	// All graph copies in this append share one set of content addresses.
 	// Resolve and authorize each reference independently, then verify the
 	// bytes once per distinct file, digest and size before persisting.
-	g.batchBlobs = make(map[proofBlob]struct{})
-	defer func() { g.batchBlobs = nil }()
+	batch := &proofBlobBatch{seen: make(map[proofBlob]bool)}
+	g.batchBlobs = batch
+	defer func() {
+		*batch = proofBlobBatch{}
+		g.batchBlobs = nil
+	}()
 	for _, record := range g.in.Records {
 		for _, id := range record.SupersedesIds {
 			if g.owner != nil && !g.owner.owns(id) {
@@ -293,9 +316,9 @@ func (g *proofGraph) validateBatch(ctx context.Context) error {
 		}
 	}
 	view := proofView{proofReadConfig: g.reads}
-	for blob := range g.batchBlobs {
-		if err := view.copyBlob(blob, io.Discard); err != nil {
-			return fmt.Errorf("verify proof output %q: %w", blob.name, err)
+	for _, first := range batch.ordered {
+		if err := view.copyBlob(first.blob, io.Discard); err != nil {
+			return fmt.Errorf("observation %q output %q: %w", first.observation, first.output, err)
 		}
 	}
 	return nil
