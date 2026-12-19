@@ -241,3 +241,45 @@ func instructionExpiresAfterPush(t *testing.T, when string) {
 		t.Fatal("expiry must not repeat the decision after publication")
 	}
 }
+
+func TestShipperGroupInstructionExpiresAfterPush(t *testing.T) {
+	t.Parallel()
+	w, _, first, second := pendingPair(t, tagKindStep())
+	now := runClock().UTC()
+	until := now.Add(time.Hour)
+	w.runner.now = func() time.Time { return now }
+	owner := store.Maker{By: store.MakerOwner}
+	if err := w.s.SetShippingInstruction(t.Context(), releaseSecondEpic, "ship together", until, owner, now); err != nil {
+		t.Fatal(err)
+	}
+	w.pass()
+	if calls := w.fakes.steps.calls; len(calls) != 1 || !strings.Contains(calls[0].Prompt, "ship together") {
+		t.Fatal("missing peer direction at selection")
+	}
+	ids := []string{runEpic, releaseSecondEpic}
+	head := passShippingGates(t, w, ids, first, second)
+	w.pass()
+	push := w.fakes.checks.calls[2]
+	if _, err := w.runner.releaseLaunch(t.Context(), push); err != nil {
+		t.Fatal(err)
+	}
+	nodeGit(t, w.repo, "push", "-q", "origin", head+":refs/heads/main")
+	w.endCheck(push.ID, 0, "pushed", "")
+	now = until
+	w.pass()
+	if len(w.fakes.checks.calls) != 4 || len(w.fakes.steps.calls) != 1 {
+		t.Fatalf("expected just the tag after expiry: %s", w.logs)
+	}
+	tag := w.fakes.checks.calls[3]
+	if _, err := w.runner.releaseLaunch(t.Context(), tag); err != nil {
+		t.Fatal(err)
+	}
+	w.endCheck(tag.ID, 0, "tag v0.1.1 on origin peels to "+head, "")
+	w.pass()
+	for _, id := range ids {
+		flow := w.flowOf(id)
+		if flow.Epic.Phase != "released" || len(releaseRunsOf(flow.Releases, store.ReleasePartStep)) != 2 {
+			t.Fatalf("missing grouped release for %s: %s", id, flow.Epic.Parked)
+		}
+	}
+}

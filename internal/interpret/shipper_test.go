@@ -63,6 +63,16 @@ func (l shippingLedger) MergeAgreement(ctx context.Context, e store.ChangeRow) (
 
 func shippingPair(t *testing.T, afterPush ...store.EpicReleaseStep) (*releaseWorld, string, string, string) {
 	t.Helper()
+	w, origin, first, second := pendingPair(t, afterPush...)
+	log := w.pass()
+	if calls := w.fakes.steps.calls; len(calls) != 1 || calls[0].Role != "shipper" {
+		t.Fatalf("missing decision %+v %s", calls, log)
+	}
+	return w, origin, first, second
+}
+
+func pendingPair(t *testing.T, afterPush ...store.EpicReleaseStep) (*releaseWorld, string, string, string) {
+	t.Helper()
 	w := newReleaseWorld(t, nil)
 	w.runner.ending = w.s
 	origin := mergeRemote(t, w.repo)
@@ -80,10 +90,6 @@ func shippingPair(t *testing.T, afterPush ...store.EpicReleaseStep) (*releaseWor
 	}
 	ledger := activateMerge(w, second)
 	w.runner.proofStages = enginehost.NewProofStages(shippingLedger{ledger})
-	log := w.pass()
-	if calls := w.fakes.steps.calls; len(calls) != 1 || calls[0].Role != "shipper" {
-		t.Fatalf("missing decision %+v %s", calls, log)
-	}
 	return w, origin, first, second
 }
 
