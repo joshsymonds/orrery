@@ -462,7 +462,9 @@ func (v *verifier) results(
 		case strings.HasSuffix(name, "-stdout"):
 			stdout = page.GetArtifact()
 		case strings.HasSuffix(name, "-command"):
-			var command struct{ ExitCode *int32 }
+			var command struct {
+				ExitCode *int32 `json:"exitCode"`
+			}
 			if decodeErr := json.Unmarshal(page.GetArtifact(), &command); decodeErr != nil {
 				j.gapf("unreadable command %s", name)
 				continue
