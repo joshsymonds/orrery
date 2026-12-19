@@ -291,10 +291,11 @@ func writeShippingIndex(b *strings.Builder, queue []store.ShippingEntry) {
 `,
 	)
 	for _, e := range queue {
-		fmt.Fprintf(b, "%s ready=%t %s since %d %q", e.ID, e.Ready(), e.Phase, e.Since, firstLine(e.Title))
+		fmt.Fprintf(b, "%s ready=%t", e.ID, e.Ready())
 		if e.Ready() {
-			fmt.Fprintf(b, " effects=%s", shippingEffects(e, queue))
+			fmt.Fprintf(b, " effects=%s tip=%s", shippingEffects(e, queue), e.Tip)
 		}
+		fmt.Fprintf(b, " %s since %d %q", e.Phase, e.Since, firstLine(e.Title))
 		if e.Blocked {
 			b.WriteString(" blocked")
 		}

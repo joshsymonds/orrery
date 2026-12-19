@@ -142,7 +142,7 @@ func (d *delivery) groupedTurn(ctx context.Context, t *turn) (string, error) {
 	return string(raw), observeParticipant(t, string(raw))
 }
 
-var groupOffer = regexp.MustCompile(`(?m)^(\S+) .* ready=(true|false), effects=(\S+), tip (\S*) on `)
+var groupOffer = regexp.MustCompile(`(?m)^(\S+) ready=(true|false)(?: effects=(\S+) tip=(\S+))? `)
 
 func groupShipping(t *turn) (string, error) {
 	rows := groupOffer.FindAllStringSubmatch(t.Prompt, -1)
@@ -368,5 +368,13 @@ func TestCommissionGroupedReceipts(t *testing.T) {
 	publish.Attempt++
 	if groupSteps(runs, wakeMerge) {
 		t.Fatal("accepted receipts from different attempts")
+	}
+}
+
+func TestCommissionGroupIndex(t *testing.T) {
+	t.Parallel()
+	rows := groupOffer.FindAllStringSubmatch("a ready=true effects=a tip=left releasing\nb ready=false building\n", -1)
+	if len(rows) != 2 || rows[0][3] != "a" || rows[0][4] != "left" || rows[1][2] != "false" || rows[1][4] != "" {
+		t.Fatalf("missing offer or approaching contribution: %v", rows)
 	}
 }
