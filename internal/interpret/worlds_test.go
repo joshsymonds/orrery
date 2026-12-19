@@ -35,7 +35,7 @@ type worldImage struct {
 	steps     []enginehost.StepStart
 }
 
-// walkPoint is a point of a world's walk that a world image holds: at gate is the end of toGate, at captured the end of
+// walkPoint is a point of a world's walk that a world image holds: at gate is the end of toGate, at gate passed the end of
 // toGatePassed.
 type walkPoint int
 
@@ -78,13 +78,13 @@ type worldImages struct {
 	integrate worldWalk
 }
 
-// worldWalk is one world's walk to its gate and on to its capture, and its image at each, made by the first test that
+// worldWalk is one world's walk to its gate and on to its completion, and its image at each, made by the first test that
 // asks for either. A test that fails while it walks the world leaves both unmade, so the next test to ask walks it again
 // and fails the same way. Tests that ask for another world's images do not wait for this walk.
 type worldWalk struct {
-	mu       sync.Mutex
-	gate     *worldImage
-	captured *worldImage
+	mu     sync.Mutex
+	gate   *worldImage
+	passed *worldImage
 }
 
 // image returns the world's image at point, walking the world that world makes first when no test has.
@@ -92,17 +92,17 @@ func (ww *worldWalk) image(t *testing.T, point walkPoint, world func(t *testing.
 	t.Helper()
 	ww.mu.Lock()
 	defer ww.mu.Unlock()
-	if ww.captured == nil {
-		gate, captured := walkedImages(t, world(t))
-		ww.gate, ww.captured = &gate, &captured
+	if ww.passed == nil {
+		gate, passed := walkedImages(t, world(t))
+		ww.gate, ww.passed = &gate, &passed
 	}
 	if point == atGate {
 		return *ww.gate
 	}
-	return *ww.captured
+	return *ww.passed
 }
 
-// walkedImages walks w to its gate and then to its capture, and returns its image at each.
+// walkedImages walks w to its gate and then to its completion, and returns its image at each.
 func walkedImages(t *testing.T, w *integrateWorld) (worldImage, worldImage) {
 	t.Helper()
 	candidate := w.toGate()

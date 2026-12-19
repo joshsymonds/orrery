@@ -195,11 +195,11 @@ func TestOrphanedBatchRerunIsDrivenToItsEnd(t *testing.T) {
 	}
 }
 
-// TestOrphanedBatchRerunAtTheLandedStoredBaseEndsGreenThere: the owner lands the failed batch's candidate by hand, as
+// TestOrphanedBatchRerunAtTheLandedStoredBasePassesWithoutProvingRequirements: the owner lands the failed batch's candidate by hand, as
 // the epic's branch and stored base with no candidate, after its rerun was set running under the ended plan. The rerun
-// runs its Done gate and capture there and ends passed without moving the branch, so R1 has landed at the stored base
+// runs its Done gate there and ends passed without moving the branch, so R1 has landed at the stored base
 // and nothing is left unbuilt.
-func TestOrphanedBatchRerunAtTheLandedStoredBaseEndsGreenThere(t *testing.T) {
+func TestOrphanedBatchRerunAtTheLandedStoredBasePassesWithoutProvingRequirements(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	w, candidate := toOrphanedRerun(t)
