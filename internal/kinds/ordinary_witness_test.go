@@ -1,14 +1,15 @@
 package kinds
 
 import (
-	"strings"
+	"fmt"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-func TestOrdinaryWitness(t *testing.T) {
-	t.Parallel()
+// ordinaryWitnessRows is a passing integration at the stored base that reproduced R1 and skipped R3 with a reason.
+func ordinaryWitnessRows() (Rows, store.NodeCheck) {
 	run := batchNode(
 		testRev,
 		verifiedOne(Verification{Reproductions: []ReproductionChoice{{Requirement: "R3", Reason: "unchanged test"}}}),
@@ -22,29 +23,88 @@ func TestOrdinaryWitness(t *testing.T) {
 	check.Argv = epic.Requirements[0].Item.Capture
 	check.Limit = epic.Requirements[0].Item.Limit
 	check.Stdout = "expected red"
-	rows := Rows{Epic: epic, Runs: []store.NodeRun{run}, Checks: []store.NodeCheck{check}}
+	return Rows{Epic: epic, Runs: []store.NodeRun{run}, Checks: []store.NodeCheck{check}}, check
+}
+
+func TestOrdinaryWitness(t *testing.T) {
+	t.Parallel()
+	rows, check := ordinaryWitnessRows()
 	facts, err := OrdinaryWitness(rows)
-	if err != nil || !strings.Contains(facts, "expected red") || !strings.Contains(facts, "overlay") ||
-		!strings.Contains(facts, "unchanged test") {
-		t.Fatalf("missing evidence %q %v", facts, err)
+	want := "Skipped reproduction R3: unchanged test\n" + fmt.Sprintf(
+		"Reproduction R1 at %s with tests from %s on base %s (overlay overlay), argv %q, exit 1, stdout %q, stderr %q\n",
+		check.ID, testRev, rows.Epic.Base, check.Argv, "expected red", "",
+	)
+	if err != nil || facts != want {
+		t.Fatalf("OrdinaryWitness() = %q, %v; want %q", facts, err, want)
 	}
 	for label, edit := range map[string]func(*store.NodeCheck){
-		"missing":         func(c *store.NodeCheck) { c.ID = "other" },
-		"incomplete":      func(c *store.NodeCheck) { c.State = store.NodeRunning },
-		"interrupted":     func(c *store.NodeCheck) { c.NotRun = store.LostAtRestart },
-		"changed command": func(c *store.NodeCheck) { c.Argv = []string{"another"} },
-		"timeout":         func(c *store.NodeCheck) { c.TimedOut = true },
-		"environment":     func(c *store.NodeCheck) { c.Exit = store.EnvironmentExit },
+		"missing":          func(c *store.NodeCheck) { c.ID = "other" },
+		"incomplete":       func(c *store.NodeCheck) { c.State = store.NodeRunning },
+		"interrupted":      func(c *store.NodeCheck) { c.NotRun = store.LostAtRestart },
+		"changed command":  func(c *store.NodeCheck) { c.Argv = []string{"another"} },
+		"timeout":          func(c *store.NodeCheck) { c.TimedOut = true },
+		"environment":      func(c *store.NodeCheck) { c.Exit = store.EnvironmentExit },
+		"stopped":          func(c *store.NodeCheck) { c.Stopped = "cancelled by the owner" },
+		"missing revision": func(c *store.NodeCheck) { c.Revision = "" },
+		"limit mismatch":   func(c *store.NodeCheck) { c.Limit++ },
 	} {
 		rows.Checks[0] = check
 		edit(&rows.Checks[0])
 		if _, failure := OrdinaryWitness(rows); failure == nil {
+			t.Errorf("accepted %s reproduction", label)
+		}
+	}
+}
+
+// TestOrdinaryWitnessIntegration: only a passing integration of the stored base that recorded the planner's choice
+// can supply the reviewer's evidence.
+func TestOrdinaryWitnessIntegration(t *testing.T) {
+	t.Parallel()
+	for label, edit := range map[string]func(*Rows){
+		"old candidate":       func(r *Rows) { r.Runs[0].Revision = "old" },
+		"missing revision":    func(r *Rows) { r.Runs[0].Revision, r.Epic.StoredBase = "", "" },
+		"missing choice":      func(r *Rows) { r.Runs[0].Result = unverifiedOne },
+		"unreadable result":   func(r *Rows) { r.Runs[0].Result = "not json" },
+		"failed integration":  func(r *Rows) { r.Runs[0].Outcome = outcomeFailed },
+		"running integration": func(r *Rows) { r.Runs[0].State = store.NodeRunning },
+		"other kind":          func(r *Rows) { r.Runs[0].Kind = "build" },
+		"no integration":      func(r *Rows) { r.Runs = nil },
+	} {
+		rows, _ := ordinaryWitnessRows()
+		edit(&rows)
+		if _, err := OrdinaryWitness(rows); err == nil {
 			t.Errorf("accepted %s", label)
 		}
 	}
-	rows.Checks[0] = check
-	rows.Runs[0].Revision = "old"
-	if _, failure := OrdinaryWitness(rows); failure == nil {
-		t.Fatal("credited old candidate")
+}
+
+// TestOrdinaryWitnessNoEligibleTests: skip lines alone never stand in for a reproduction. With every test item
+// skipped, or no pre-release test item at all, the independent reviewer would have nothing to inspect.
+func TestOrdinaryWitnessNoEligibleTests(t *testing.T) {
+	t.Parallel()
+	for label, edit := range map[string]func(*Rows){
+		"every test skipped": func(r *Rows) {
+			r.Runs[0].Result = verifiedOne(Verification{Reproductions: []ReproductionChoice{
+				{Requirement: "R1", Reason: "covered by the check gate"},
+				{Requirement: "R3", Reason: "unchanged test"},
+			}})
+		},
+		"no test items": func(r *Rows) {
+			for i := range r.Epic.Requirements {
+				r.Epic.Requirements[i].Item.Kind = evidence.KindCapture
+				r.Epic.Requirements[i].Item.Tests = nil
+			}
+		},
+		"only after-release tests": func(r *Rows) {
+			for i := range r.Epic.Requirements {
+				r.Epic.Requirements[i].Item.AfterRelease = true
+			}
+		},
+	} {
+		rows, _ := ordinaryWitnessRows()
+		edit(&rows)
+		if facts, err := OrdinaryWitness(rows); err == nil {
+			t.Errorf("accepted %s with facts %q", label, facts)
+		}
 	}
 }

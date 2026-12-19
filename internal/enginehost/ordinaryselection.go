@@ -7,6 +7,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/kinds"
 )
 
+// forcedExecutionBasis labels a selection the private controller made without a model. The record says who chose
+// the run and why. It grants no credit and asserts nothing about sampling: the floor, the obligation and the binding
+// still decide whether the run must be fresh or independent.
+const forcedExecutionBasis = "controller forced execution"
+
 // onlyExecution is called after phase exclusions and restored decisions. A
 // required first measurement without alternatives can be commissioned by the
 // controller. Credit still requires a scoped assessment of the actual result.
@@ -27,7 +32,13 @@ func (p *pendingSelection) onlyExecution(in StageInventory) *v1.ProofRecord_Disp
 		ObligationId: m.Obligation.Id,
 		State:        v1.ProofRecord_OUTCOME_PENDING,
 		Action:       string(kinds.ActRun),
-		Reason:       "The binding requires this measurement. No eligible observation, producer or shared execution is available.",
+		Reason: "Controller forced execution: the binding requires this measurement and no eligible observation, " +
+			"producer or shared execution is available. Credit still requires an assessment of the actual result.",
+		Coverage: &v1.ProofRecord_Coverage{
+			Kind:    "obligations",
+			Basis:   forcedExecutionBasis,
+			Members: []string{m.Obligation.Id},
+		},
 	}
 }
 

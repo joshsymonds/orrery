@@ -1,15 +1,17 @@
 package enginehost
 
 import (
+	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
-func TestOrdinarySelection(t *testing.T) {
-	t.Parallel()
+func ordinarySelectionInventory() (StageInventory, pendingSelection, *proofReplay) {
 	p := newProofReplay()
 	m := cleanSharedMember("ob", "test", p, &v1.ProofRecord_Manifest{Recipe: "go", Digest: "measured"}, false)
 	m.Obligation.GetObligation().Required = true
@@ -17,12 +19,25 @@ func TestOrdinarySelection(t *testing.T) {
 		Binding: proof.StageBinding{Stage: "release", Scope: proof.Scope{Required: true, Phases: []string{"green"}}},
 		Members: []StageMember{m},
 	}
-	pending := pendingSelection{member: m}
+	return in, pendingSelection{member: m}, p
+}
+
+func TestOrdinarySelection(t *testing.T) {
+	t.Parallel()
+	in, pending, p := ordinarySelectionInventory()
 	got := pending.onlyExecution(in)
 	if got.GetAction() != string(kinds.ActRun) || got.GetState() != v1.ProofRecord_OUTCOME_PENDING ||
-		got.GetReason() == "" ||
 		got.GetObligationId() != "ob" {
 		t.Fatalf("expected a mandatory measurement with no credit, got %v", got)
+	}
+	// The controller, not a model, made this choice. Say so in the filed record.
+	if got.GetCoverage().GetBasis() != forcedExecutionBasis ||
+		!strings.HasPrefix(strings.ToLower(got.GetReason()), forcedExecutionBasis) {
+		t.Errorf("forced execution is not labeled as the controller's: %v", got)
+	}
+	// Forcing the run asserts no doubt, gap or sample policy of its own.
+	if len(got.GetUncertainties()) != 0 || len(got.GetCoverage().GetGaps()) != 0 || got.SeparateSample != nil {
+		t.Errorf("forced execution changed the sampling basis: %v", got)
 	}
 	for label, edit := range map[string]func(*pendingSelection){
 		"prior":        func(p *pendingSelection) { p.member.Prior = []proof.RecordedObservation{{}} },
@@ -31,6 +46,29 @@ func TestOrdinarySelection(t *testing.T) {
 		"reassessment": func(p *pendingSelection) { p.focused = true },
 		"unresolved":   func(p *pendingSelection) { p.member.Set.Inputs.Unknowns = []string{"unknown toolchain"} },
 		"saved":        func(p *pendingSelection) { p.saved = true },
+		"superseded":   func(p *pendingSelection) { p.member.Supersedes = "earlier-selection" },
+		"later generation": func(p *pendingSelection) {
+			ex := proto.CloneOf(p.member.Set.Execution)
+			ex.Generation = 2
+			p.member.Set.Execution = ex
+		},
+		"no execution": func(p *pendingSelection) { p.member.Set.Execution = nil },
+		"empty digest": func(p *pendingSelection) {
+			actual := proto.CloneOf(p.member.Set.Inputs.Actual)
+			actual.Digest = ""
+			p.member.Set.Inputs.Actual = actual
+		},
+		"unmeasured": func(p *pendingSelection) { p.member.Set.Inputs.Actual = nil },
+		"optional obligation": func(p *pendingSelection) {
+			p.member.Obligation = proto.CloneOf(p.member.Obligation)
+			p.member.Obligation.GetObligation().Required = false
+		},
+		"no obligation": func(p *pendingSelection) { p.member.Obligation = nil },
+		"receiver outside phase": func(p *pendingSelection) {
+			receiver := proto.CloneOf(p.member.Set.Inputs.Receiver)
+			receiver.Phase = "red"
+			p.member.Set.Inputs.Receiver = receiver
+		},
 	} {
 		edited := pending
 		edit(&edited)
@@ -38,8 +76,50 @@ func TestOrdinarySelection(t *testing.T) {
 			t.Errorf("took choice from model for %s", label)
 		}
 	}
-	in.Members = append(in.Members, cleanSharedMember("second", "other", p, m.Set.Inputs.Actual, false))
-	if pending.onlyExecution(in) != nil {
+	for label, edit := range map[string]func(*StageInventory){
+		"optional binding":      func(in *StageInventory) { in.Binding.Scope.Required = false },
+		"binding outside phase": func(in *StageInventory) { in.Binding.Scope.Phases = []string{"check", "claim"} },
+		"binding with no phase": func(in *StageInventory) { in.Binding.Scope.Phases = nil },
+	} {
+		edited := in
+		edit(&edited)
+		if pending.onlyExecution(edited) != nil {
+			t.Errorf("took choice from model for %s", label)
+		}
+	}
+	sibling := cleanSharedMember("second", "other", p, pending.member.Set.Inputs.Actual, false)
+	shared := in
+	shared.Members = append(shared.Members, sibling)
+	if pending.onlyExecution(shared) != nil {
 		t.Error("assumed no other sampling choices for sibling")
+	}
+}
+
+// TestOrdinarySelectionSampling: a forced run keeps every mandatory sampling requirement of its floor, obligation and
+// binding. Only a model's explicit choice could relax one, and none is made here.
+func TestOrdinarySelectionSampling(t *testing.T) {
+	t.Parallel()
+	for label, edit := range map[string]func(*StageInventory, *pendingSelection){
+		"fresh binding": func(in *StageInventory, _ *pendingSelection) { in.Binding.Scope.Fresh = true },
+		"fresh obligation": func(_ *StageInventory, p *pendingSelection) {
+			p.member.Obligation = proto.CloneOf(p.member.Obligation)
+			p.member.Obligation.GetObligation().Fresh = true
+		},
+		"independent floor": func(in *StageInventory, _ *pendingSelection) {
+			in.Floor.Independent = []string{"ob"}
+		},
+	} {
+		in, pending, p := ordinarySelectionInventory()
+		edit(&in, &pending)
+		in.Members[0] = pending.member
+		got := pending.onlyExecution(in)
+		if got == nil {
+			t.Errorf("%s: a mandatory sample was left to a model", label)
+			continue
+		}
+		auth := in.authority(p.auth, proof.StageKey{Stage: "release"}, pending.member, got)
+		if !auth.Fresh || label == "independent floor" && !auth.Independent {
+			t.Errorf("%s: forced execution dropped mandatory sampling: %+v", label, auth)
+		}
 	}
 }
