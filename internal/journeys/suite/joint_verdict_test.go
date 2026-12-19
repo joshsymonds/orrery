@@ -402,7 +402,7 @@ func TestJointCaseFormsTheRepairGroup(t *testing.T) {
 	}
 	delivered := newDelivery().scenario()
 	want := append(slices.Clone(delivered.Required), jointPartialCheck, jointStaleCheck, jointEarlierCheck,
-		jointCombinedCheck)
+		jointCombinedCheck, "go-test-invocations")
 	if sc.Smoke || !sc.Sad || !slices.Equal(sc.Groups, []string{"repair"}) || !slices.Equal(sc.Required, want) {
 		t.Fatalf("case = smoke %v sad %v %v %v, want sad in repair with %v",
 			sc.Smoke, sc.Sad, sc.Groups, sc.Required, want)
@@ -420,5 +420,49 @@ func TestJointCaseFormsTheRepairGroup(t *testing.T) {
 		}) {
 			t.Errorf("check %q is not judged once and passing for two Changes", name)
 		}
+	}
+}
+
+// The re-reviewed greeting adds one check and two recipe executions.
+// Only the farewell's own two claim measurements select TestFarewell.
+func TestCombinedWorkCounts(t *testing.T) {
+	t.Parallel()
+	sc := jointCase()
+	var events []journeys.Event
+	for name, n := range map[string]int{"direct": 3, "recipe": 8, "gate": 3, "checkout": 2,
+		"farewell-capture": 2, "farewell-reproduction": 1, "farewell-recipe": 2} {
+		for range n {
+			events = append(events, journeys.Event{Kind: journeys.Command, Source: "go-tests", Name: name})
+		}
+	}
+	counted := func(trace []journeys.Event) bool {
+		return slices.ContainsFunc(
+			sc.Verdict(trace),
+			func(c journeys.Check) bool { return c.Name == "go-test-invocations" && c.Pass },
+		)
+	}
+	if !counted(events) {
+		t.Fatal("missing invocation check for both releases")
+	}
+	for i, e := range events {
+		if counted(slices.Delete(slices.Clone(events), i, i+1)) || counted(append(slices.Clone(events), e)) {
+			t.Errorf("accepted a missing or repeated %s", e.Name)
+		}
+	}
+}
+
+func TestCombinedStaleClaimUsesTheOriginalReview(t *testing.T) {
+	t.Parallel()
+	events := []journeys.Event{
+		wakeReview("first", jointOldRevision, "old"),
+		wakeFact("merge-checked", jointFirstRevision),
+		wakeReview("second", jointFirstRevision, "current"),
+		wakeReview("third", jointSecondRevision, "later"),
+	}
+	if got, err := jointSuperseded(events); err != nil || got != "old1" {
+		t.Fatalf("stale claim %q, %v", got, err)
+	}
+	if _, err := jointSuperseded(events[1:]); err == nil {
+		t.Fatal("cited a delivered review as stale")
 	}
 }
