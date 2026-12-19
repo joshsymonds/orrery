@@ -50,8 +50,18 @@ Run these cases from the development environment on a host that supports the iso
 scripts/test-journeys case delivery-proposal
 scripts/test-journeys case ordinary-delivery
 scripts/test-journeys case ordinary-refusal
+scripts/test-journeys case ordinary-skip
+scripts/test-journeys case ordinary-satisfied
+scripts/test-journeys case ordinary-restart
+scripts/test-journeys prove private-delivery
 ```
 
 The [counterexample](../../../internal/journeys/suite/ordinary_refusal_test.go) turns the CLI example into an unused function. The package and named test pass. The reviewer must find the missing executable example. The owner must see the Change stop without publication or fulfillment. The case ends at that handoff. It does not establish automatic repair.
 
-The [process and tool expectations](../../../internal/journeys/suite/ordinary_budget_test.go) are specific to a scripted change with a stable target. A real recovery may require new decisions. Before any cutover, challenge restart during review, movement of the destination, changed permissions and concurrent work. Test held-out defects and the actual repository's mandatory policy. Preserve the old revision, active work, history and rollback.
+The skip case challenges a planner's reason for omitting a selectable check. The reviewer sees the same diff used for the agreement and must stop publication. The already-satisfied case starts with a passing named test. The planner must see the unexpected result before an engineer starts. Both cases end at the handoff.
+
+The restart case interrupts an in-flight review after capture. The new controller has to recover both claims together. It needs a fresh verifier decision and two discovery calls to reestablish the bindings. The four recipe executions, nine Go commands, package gate and publication counts must stay the same. This covers one interruption point. An uncertain start or a lost verdict after review still needs its own exercise.
+
+The final command checks the tagged private implementation separately. The ordinary cases require both a specially built controller and the private environment setting. The comparison uses the existing controller. Keep the private world isolated from live work.
+
+The [process and tool expectations](../../../internal/journeys/suite/ordinary_budget_test.go) are specific to a scripted change with a stable target. A real recovery may require new decisions. Before any cutover, challenge movement of the destination, changed permissions and concurrent work. Test held-out defects and the actual repository's mandatory policy. Preserve the old revision, active work, history and rollback.
