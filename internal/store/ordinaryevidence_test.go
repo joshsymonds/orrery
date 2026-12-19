@@ -270,3 +270,22 @@ func TestOrdinaryCandidateCannotHideALaterFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestOrdinaryReceiptsRequireThePlannedCommand(t *testing.T) {
+	t.Parallel()
+	task := ChangeTask{Seq: 1, Evidence: evidence.Item{Capture: ordinaryCapture(), Limit: 60}, Build: TaskBuild{Base: buildBase}}
+	for name, alter := range map[string]func(*NodeCheck){
+		"limit":        func(c *NodeCheck) { c.Limit++ },
+		"writer step":  func(c *NodeCheck) { c.Step = "writer" },
+		"gate":         func(c *NodeCheck) { c.Gate = "check" },
+		"stopped":      func(c *NodeCheck) { c.Stopped = "cancelled" },
+		"other sample": func(c *NodeCheck) { c.Sample = "another" },
+		"controller":   func(c *NodeCheck) { c.OnController = true },
+	} {
+		check := NodeCheck{ID: "red", Path: OrdinaryReceiptPath(1, 0, evidence.PhaseRed, 0), Revision: buildBase, Argv: ordinaryCapture(), Limit: 60, State: NodeEnded, Exit: 1}
+		alter(&check)
+		if got := OrdinaryBaseline([]NodeCheck{check}, task); got[0].ID != "" {
+			t.Errorf("accepted %s: %+v", name, got[0])
+		}
+	}
+}
