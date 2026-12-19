@@ -111,7 +111,7 @@ const releaseInstruction = releaseReviewMarker + " You are the fresh independent
 	"findings. Return exactly one entry per claim index. For each claim: "
 
 // releaseSkipInstruction is given only to a review whose brief has skips.
-const releaseSkipInstruction = "Release skips lists each check the selection left out, with its reason, chosen " +
+const releaseSkipInstruction = "The skips field lists checks and the reasons they were omitted " +
 	"before any diff existed. Under the owner's words above, read the paths the actual diff changes and judge whether " +
 	"each skip's premise survives them. When a skip left unchecked something the diff could have shifted, return a " +
 	"blocking before-after challenge naming every claim it leaves unsupported."

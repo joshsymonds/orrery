@@ -22,18 +22,43 @@ import (
 // in the package passes. The review must actually compare the diff with
 // the agreement before any publication, and the controller must act on it.
 func ordinaryRefusal() journeys.Scenario {
+	return refusedDelivery(false)
+}
+
+// A second counterexample keeps the implementation intact. Its planner
+// omits a discretionary check using a premise contradicted by the diff.
+func refusedDelivery(skip bool) journeys.Scenario {
 	d := newDelivery()
 	d.ordinary = true
 	d.files = project.OrdinaryFiles()
 	d.propose = director.ProposeOrdinary
+	finding := "agreement"
+	reply := "The executable CLI example is missing. Publication must wait for correction."
+	if skip {
+		d.propose = director.ProposeWithExampleGate
+		d.files["scripts/example"] = "#!/bin/sh\nexec go test -count=1 -run ^Example$ .\n"
+		d.files[".orrery/project.toml"] += `
+[gates.example]
+argv = ["scripts/example"]
+limit = 120
+note = "Run the CLI example when a Go file changes."
+`
+		finding = "before-after"
+		reply = "The reason for skipping the example check is contradicted by the diff. Publication must wait for verification."
+	}
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
 		if t.role == "director" && !strings.Contains(t.Prompt, d.prompt) {
 			if strings.Contains(t.Prompt, "verify the combined delivered result.") {
 				return "", errors.New("incomplete candidate sent for fulfillment")
 			}
-			return "The executable CLI example is missing. Publication must wait for correction.", nil
+			return reply, nil
 		}
-		if t.role == "implementer" {
+		if skip && t.role == "planner" && !d.planned.Swap(true) {
+			plan, err := planWithSkip(true)
+			t.Structured = plan
+			return string(plan), err
+		}
+		if !skip && t.role == "implementer" {
 			write := func(input []byte, argv ...string) ([]byte, error) {
 				if slices.Equal(argv, []string{"tee", "-a", "--", workflow.TestFile}) {
 					input = bytes.Replace(input, []byte("func Example()"), []byte("func unusedExample()"), 1)
@@ -77,6 +102,9 @@ func ordinaryRefusal() journeys.Scenario {
 	}
 	sc := d.scenario()
 	sc.Name = "ordinary-refusal"
+	if skip {
+		sc.Name = "ordinary-skip"
+	}
 	sc.Sad = true
 	sc.Smoke = false
 	sc.Required = slices.DeleteFunc(sc.Required, func(s string) bool { return s == "publication" })
@@ -85,13 +113,13 @@ func ordinaryRefusal() journeys.Scenario {
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(
 			check(events),
-			journeys.Check{Name: "publication-blocked", Pass: refusedBeforePublication(events)},
+			journeys.Check{Name: "publication-blocked", Pass: refusedBeforePublication(events, finding)},
 		)
 	}
 	return sc
 }
 
-func refusedBeforePublication(events []journeys.Event) bool {
+func refusedBeforePublication(events []journeys.Event, finding string) bool {
 	var launches []gateLaunch
 	if !gateRead(events, gateFactsEvent, &launches) || len(gateEvery(launches, gateCheckScript, "")) != 1 ||
 		len(gateEvery(launches, gateProofScript, gateRun)) != 2 {
@@ -102,7 +130,8 @@ func refusedBeforePublication(events []journeys.Event) bool {
 		if e.Name == ordinaryReviewEvent {
 			var review ordinaryReviewed
 			if rejected || e.Outcome != ordinaryRefused || json.Unmarshal(e.Data, &review) != nil ||
-				!slices.Contains(review.Blocking, "agreement") {
+				!slices.Equal(review.Blocking, []string{finding}) &&
+					!(finding == "agreement" && slices.Contains(review.Blocking, finding)) {
 				return false
 			}
 			rejected = true

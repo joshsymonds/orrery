@@ -137,7 +137,7 @@ func parseOrdinaryReview(prompt string) (ordinaryPrompt, error) {
 		break
 	}
 	for i := 0; i < len(lines); i++ {
-		if text, ok := strings.CutPrefix(lines[i], "Release "); ok {
+		if text, ok := strings.CutPrefix(lines[i], "Release "); ok && strings.HasPrefix(text, "{") {
 			if err := json.Unmarshal([]byte(text), &p.brief); err != nil {
 				return p, fmt.Errorf("ordinary review: read the release brief: %w", err)
 			}

@@ -22,6 +22,10 @@ const ordinaryVerifier = "verifier"
 // that task records, selected in this same return (planner.OrdinarySchema). It runs the Done gate check and leaves
 // R1's capture and reproduction to the release's proof on the integrated candidate.
 func ordinaryPlan() ([]byte, error) {
+	return planWithSkip(false)
+}
+
+func planWithSkip(skip bool) ([]byte, error) {
 	raw, err := workflow.Planner()
 	if err != nil {
 		return nil, err
@@ -42,10 +46,17 @@ func ordinaryPlan() ([]byte, error) {
 	if fields["tasks"], err = json.Marshal([]*planner.Task{task}); err != nil {
 		return nil, fmt.Errorf("encode the task: %w", err)
 	}
+	gates := []any{map[string]any{
+		"gate": workflow.Gate, "run": true, "reason": "The task changes Go code the check gate builds and tests.",
+	}}
+	if skip {
+		gates = append(
+			gates,
+			map[string]any{"gate": "example", "run": false, "reason": "No Go files in this package will change."},
+		)
+	}
 	selection, err := json.Marshal(map[string]any{
-		"gates": []any{map[string]any{
-			"gate": workflow.Gate, "run": true, "reason": "The task changes Go code the check gate builds and tests.",
-		}},
+		"gates": gates,
 		"reproductions": []any{map[string]any{
 			"requirement": workflow.Requirement, "run": true,
 			"reason": workflow.TestName + " fails at the base, where greeting() returns \"before\".",
