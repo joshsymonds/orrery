@@ -83,9 +83,7 @@ type flowWakeStepsFlow struct {
 }
 
 // startFlowWakeStepsFlow starts the test interpreter over st and returns once its start pass has reported. Its timer
-// never fires, so it passes only when a wake reaches it. Reviewers and Ending register the review kind, which the start
-// pass's review node needs: an unregistered running review node is idle, so the epic would rest and no wake would read
-// its flow. These epics name no reviewers, so the review node gives no action. It stops at cleanup.
+// never fires, so it passes only when a wake reaches it. A pending plan keeps each Change open until cleanup.
 func startFlowWakeStepsFlow(t *testing.T, st *store.Store) *flowWakeStepsFlow {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -172,7 +170,7 @@ func TestOrrerydFlowWakeLabeledStepEndPassesItsEpic(t *testing.T) {
 	created := time.Unix(plannerWiringStamp, 0)
 	for _, epic := range []string{flowWakeStepsEpicA, flowWakeStepsEpicB} {
 		createFlowWiringEpic(t, st, epic, flowWiringRepo, "", created)
-		endFlowWiringPlan(t, st, epic, created)
+		wireFlowPlan(t, st, epic, created, false)
 	}
 	host := startFlowWakeStepsHost(t, st, getenv, path)
 	flow := startFlowWakeStepsFlow(t, st)

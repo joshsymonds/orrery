@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
+	"github.com/joshsymonds/orrery/internal/workflow"
 )
 
 // Synthetic values only. The epics and their texts are invented, and no role file exists, so a planner turn can only
@@ -20,8 +22,8 @@ const (
 
 // TestSessionsHostLeavesCompletedEpicUnparked checks that a --sessions orreryd runs every epic through the interpreter.
 // The synthetic epic's plan run has ended complete and its trigger is pending, so the interpreter gives its plan no
-// turn: the epic stays unparked with no turn claimed. The control epic has no plan run, so the interpreter starts one
-// and passes the planner for it, and the planner parks it for the missing role file. The planner is passed only after
+// turn: the epic stays unparked with no turn claimed. The control epic has an open plan run, so the interpreter
+// passes the planner for it, and the planner parks it for the missing role file. The planner is passed only after
 // every epic is decided, so the control's park shows the pass covered the synthetic epic too. The host then stops
 // without error.
 func TestSessionsHostLeavesCompletedEpicUnparked(t *testing.T) {
@@ -38,20 +40,10 @@ func TestSessionsHostLeavesCompletedEpicUnparked(t *testing.T) {
 	}
 	st := openPaneStore(t, path)
 	created := time.Unix(plannerWiringStamp, 0)
-	// The control epic runs its red and cost at a scratch repository's base, so it reaches its plan. The synthetic epic's
-	// cost ends in its fixture, and it keeps the synthetic repository with no base, where its review waits as it did.
 	repo, base := buildWiringRepo(t)
-	createFlowWiringEpic(t, st, flowWiringEpic, flowWiringRepo, "", created)
-	createFlowWiringEpic(t, st, flowWiringControl, repo, base, created)
-	endFlowWiringPlan(t, st, flowWiringEpic, created)
-	read, err := st.EpicFlow(ctx, flowWiringEpic)
-	if err != nil {
-		t.Fatalf("read epic flow: %v", err)
-	}
-	if read.Pending != 1 {
-		t.Fatalf("pending triggers = %d, want 1: the synthetic epic's trigger is pending", read.Pending)
-	}
-
+	// Wait for startup reconciliation before introducing a running step.
+	const startup = "orrery-7c8d9e0/flow-startup"
+	createFlowWiringEpic(t, st, startup, repo, base, created)
 	opts := options{
 		socket: filepath.Join(t.TempDir(), "orreryd.sock"),
 	}
@@ -62,6 +54,39 @@ func TestSessionsHostLeavesCompletedEpicUnparked(t *testing.T) {
 		t.Fatalf("startSessions: %v", err)
 	}
 
+	waitParked(t, st, host, startup)
+	// Prepare both fixtures without notifying the host between writes.
+	// The single wake below must pass both complete fixtures together.
+	seed, err := store.Open(ctx, path, storetest.NoSync())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := seed.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	createFlowWiringEpic(t, seed, flowWiringEpic, repo, base, created)
+	createFlowWiringEpic(t, seed, flowWiringControl, repo, base, created)
+	wireFlowPlan(t, seed, flowWiringControl, created, false)
+	wireFlowPlan(t, seed, flowWiringEpic, created, true)
+	// Keep a labeled step in flight so the independent stall detector has
+	// no reason to wake a planner after the plan ends.
+	step := store.StepAdd{
+		ID: "in-flight", Agent: "reviewer", Epic: flowWiringEpic, Workspace: repo, Revision: base, ReadOnly: true,
+	}
+	if err := seed.ApplyEngine(ctx, []store.EngineOp{step}, created); err != nil {
+		t.Fatal(err)
+	}
+	read, err := st.EpicFlow(ctx, flowWiringEpic)
+	if err != nil {
+		t.Fatalf("read epic flow: %v", err)
+	}
+	if read.Pending != 1 {
+		t.Fatalf("pending triggers = %d, want 1: the synthetic epic's trigger is pending", read.Pending)
+	}
+
+	host.flowWake.Wake([]string{flowWiringEpic, flowWiringControl})
 	waitParked(t, st, host, flowWiringControl)
 	if err := host.stop(); err != nil {
 		t.Fatalf("stop sessions: %v", err)
@@ -83,7 +108,29 @@ func TestSessionsHostLeavesCompletedEpicUnparked(t *testing.T) {
 // wiring test does.
 func createFlowWiringEpic(t *testing.T, st *store.Store, id, repo, base string, created time.Time) {
 	t.Helper()
+	// Stop at the plan so review of the synthetic Change cannot independently
+	// request a correction turn for its missing integration.
+	const flow = `name: wiring
+nodes:
+  - id: cost
+    kind: cost
+    at: base
+  - id: plan
+    kind: plan
+    body:
+      - id: build
+        kind: build
+      - id: integrate
+        kind: integrate
+`
+	pinned, err := workflow.Load("wiring", func(string) ([]byte, bool, error) { return []byte(flow), true, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := st.CreateEpic(t.Context(), store.ChangeRow{
+		Workflow: store.EpicWorkflow{
+			Name: pinned.Name, Text: pinned.Text, SHA256: pinned.SHA256, Nodes: routingNodeRows(pinned.Workflow.Nodes, ""),
+		},
 		ID:          id,
 		Repository:  repo,
 		Base:        base,
@@ -105,13 +152,13 @@ func createFlowWiringEpic(t *testing.T, st *store.Store, id, repo, base string, 
 	}
 }
 
-// endFlowWiringPlan starts the plan run of epic and ends it complete, as a plan whose turns finished leaves it. The red
-// and cost runs before it end passed first, since the plan starts only once they have.
-func endFlowWiringPlan(t *testing.T, st *store.Store, epic string, at time.Time) {
+// wireFlowPlan passes the cost node and starts the plan. A pending
+// planning turn keeps an open Change stable for the wake routing test.
+func wireFlowPlan(t *testing.T, st *store.Store, epic string, at time.Time, complete bool) {
 	t.Helper()
 	ctx := t.Context()
 	nodes := []struct{ path, kind, outcome string }{
-		{"red", "evidence", "passed"}, {"cost", "cost", "passed"}, {"plan", "plan", "complete"},
+		{"cost", "cost", "passed"}, {"plan", "plan", "complete"},
 	}
 	runs := make([]store.NodeRun, 0, len(nodes))
 	ends := make([]store.NodeEnd, 0, len(nodes))
@@ -124,6 +171,9 @@ func endFlowWiringPlan(t *testing.T, st *store.Store, epic string, at time.Time)
 	}
 	if err := st.StartNodes(ctx, epic, runs, nil, at); err != nil {
 		t.Fatalf("start node runs of %s: %v", epic, err)
+	}
+	if !complete {
+		ends = ends[:1]
 	}
 	if err := st.EndNodes(ctx, epic, ends, at); err != nil {
 		t.Fatalf("end node runs of %s: %v", epic, err)
@@ -139,7 +189,10 @@ func endFlowWiringPlan(t *testing.T, st *store.Store, epic string, at time.Time)
 	for _, run := range read {
 		byPath[run.Path] = run
 	}
-	for _, node := range nodes {
+	if !complete && byPath["plan"].State != store.NodeRunning {
+		t.Fatal("expected a running plan")
+	}
+	for _, node := range nodes[:len(ends)] {
 		if run := byPath[node.path]; run.State != store.NodeEnded || run.Outcome != node.outcome {
 			t.Fatalf("node run %s of %s = %+v, want ended %s", node.path, epic, run, node.outcome)
 		}
