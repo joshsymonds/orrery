@@ -75,7 +75,7 @@ case $ORRERY_JOURNEY_PROOF in
     # prefix across the selected packages, the private controller's integrated release review and its keeping of Orrery's
     # own test parsimony reviewer among them. private-delivery-units, which check-changed runs, stops here.
     ORRERY_PRIVATE_DELIVERY=ordinary-v1 focused \
-      'TestEnabledTagged TestOrdinaryDeliveryHoldsCombinedWake TestOrdinaryDeliveryShippedChange TestOrdinaryFulfillment TestCollectionWithoutDirectorDesk TestOrdinaryDelivery TestOrdinaryDeliverySharedDirectorNeedsIndependentClosure$ TestReleaseReview TestReleaseReviewOnlyInThePrivateController$ TestReleaseReviewRejectsUnobservedMergeGate$ TestIntegratedReviewKeepsOrreryTestParsimony TestOfflineWork TestReportIdentityAndVerdict TestMisattributedWork' \
+      'TestEnabledTagged TestOrdinaryDeliveryHoldsCombinedWake TestOrdinaryDeliveryShippedChange TestOrdinaryFulfillment TestCollectionWithoutDirectorDesk TestDesk TestReleaseBrief TestOrdinaryDelivery TestOrdinaryDeliverySharedDirectorNeedsIndependentClosure$ TestReleaseReview TestReleaseReviewOnlyInThePrivateController$ TestReleaseReviewRejectsUnobservedMergeGate$ TestIntegratedReviewKeepsOrreryTestParsimony TestOfflineWork TestReportIdentityAndVerdict TestMisattributedWork' \
       -vet=all -tags=orrery_private_delivery ./internal/ordinary ./internal/store ./internal/planner ./cmd/orreryd ./cmd/journey-eval
     # Keep the default interpreter's TestReleaseReviewer cases out of the tagged controller's review selector.
     ORRERY_PRIVATE_DELIVERY=ordinary-v1 focused \
