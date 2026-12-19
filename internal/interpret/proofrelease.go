@@ -120,17 +120,9 @@ func (r *Runner) checkReleaseLaunch(
 	if !slices.Equal(argv, check.Argv) || check.OnController != onController(step) {
 		return "", proof.ErrStale
 	}
+	// A recovered command cannot replace the policy that authorized it.
 	if flow.Epic.ProofStages == nil {
-		// Historical candidates lack the selection metadata used by releaseRequest.
-		// Ask the release decision which step and head it would queue now. Leave
-		// checks out because releaseCheckID already authenticated the rerun ID.
-		rows := kinds.Rows{Epic: flow.Epic, Releases: flow.Releases}
-		next := (kinds.Release{}).Decide(kinds.Node{Run: flow.Run}, rows)
-		items := []string{fmt.Sprintf("%s%d", releaseStepLabel, position), check.Revision}
-		if !releaseActive(flow.Epic) || next.Kind != kinds.ActStep || !slices.Equal(next.Items, items) {
-			return "", proof.ErrStale
-		}
-		return "", nil
+		return "", proof.ErrStale
 	}
 	if position == 1 && !kinds.ReleaseReviewsHeld(flow.Run, flow.Epic, flow.Releases, check.Revision) {
 		return "", proof.ErrStale

@@ -209,31 +209,24 @@ func TestReleaseKindsGenericContractStepsKept(t *testing.T) {
 	}
 }
 
-// TestReleaseKindsGenericLegacyRemovedKindTakesProjectFile: a step stored before sources were kept, under a kind the
-// engine no longer carries out, makes its epic take the project file's steps. Its candidate's steps replace the stored
-// ones, and the first check runs the candidate's argv.
-func TestReleaseKindsGenericLegacyRemovedKindTakesProjectFile(t *testing.T) {
+// Without project provenance a removed step must stop. The candidate
+// cannot substitute its own commands for a step of unknown origin.
+func TestReleaseRefusesUnknownStepWithoutProjectSource(t *testing.T) {
 	t.Parallel()
-	read := sourceCommand("candidate")
-	w := newSourceWorld(t, "", projectFile(read))
-	w.createEpic(runEpic, store.PhaseClean, removedStep("pin-flake"))
+	w := newSourceWorld(t, "", projectFile(sourceCommand("candidate")))
+	stored := removedStep("pin-flake")
+	w.createEpic(runEpic, store.PhaseClean, stored)
 	w.pass()
-
-	candidate := runAt(t, w.s, releaseNodePath).Revision
-	wantSteps := withSource(store.ReleaseSourceProject, read)
-	if got := w.flowOf(runEpic).Epic.ReleaseSteps; !reflect.DeepEqual(got, wantSteps) {
-		t.Errorf("release steps = %+v, want the candidate's %+v", got, wantSteps)
-	}
-	wantCheck := []store.NodeCheck{sourceCheck(w, 1, read, candidate)}
-	if !reflect.DeepEqual(w.fakes.checks.calls, wantCheck) {
-		t.Errorf("check starts = %+v, want the candidate's step %+v", w.fakes.checks.calls, wantCheck)
+	flow := w.flowOf(runEpic)
+	if !reflect.DeepEqual(flow.Epic.ReleaseSteps, []store.EpicReleaseStep{stored}) ||
+		flow.Epic.Phase != store.PhaseStopped || !strings.Contains(flow.Epic.Parked, sourceStoredRefusal) ||
+		len(w.fakes.checks.calls) != 0 {
+		t.Fatalf("unattributed step replaced or run: steps=%+v park=%q checks=%+v",
+			flow.Epic.ReleaseSteps, flow.Epic.Parked, w.fakes.checks.calls)
 	}
 }
 
-// TestReleaseKindsGenericLegacyOtherKeepsSteps: a step stored before sources were kept, under a kind the engine still
-// carries out, keeps its steps even when the candidate's project file holds others. The first check runs the stored
-// argv.
-func TestReleaseKindsGenericLegacyOtherKeepsSteps(t *testing.T) {
+func TestReleaseKeepsCommandWithoutProjectSource(t *testing.T) {
 	t.Parallel()
 	stored := sourceCommand("stored")
 	w := newSourceWorld(t, projectFile(sourceCommand("base")), projectFile(sourceCommand("candidate")))
@@ -327,7 +320,12 @@ func TestReleaseKindsGenericEngineSwapCarriesOn(t *testing.T) {
 		steps[0], steps[1], removedStep("pin-flake"), removedStep("update"), sourceCommand("five-before"),
 	}
 	ctx := w.t.Context()
-	if err := w.s.ReplaceReleaseSteps(ctx, runEpic, before, releaseThen); err != nil {
+	if err := w.s.ReplaceReleaseSteps(
+		ctx,
+		runEpic,
+		withSource(store.ReleaseSourceProject, before...),
+		releaseThen,
+	); err != nil {
 		t.Fatalf("ReplaceReleaseSteps: %v", err)
 	}
 	met := make([]store.ReleaseRun, 0, 4)
