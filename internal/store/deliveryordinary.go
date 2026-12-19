@@ -60,12 +60,7 @@ func (s *Store) FulfillmentReady(
 			return err
 		}
 		queries := sqlcgen.New(db)
-		if err = queries.ReadyDeliveryAttention(withEpicEvent(ctx), sqlcgen.ReadyDeliveryAttentionParams{
-			Contract: contract, Words: assessmentBrief(delivery), At: at.Unix(),
-		}); err != nil {
-			return fmt.Errorf("record attention for %s: %w", contract, err)
-		}
-		event, err = assessmentEvent(ctx, db, contract)
+		event, err = ensureAssessmentEvent(ctx, db, delivery, at)
 		if err != nil {
 			return err
 		}
@@ -83,6 +78,18 @@ func (s *Store) FulfillmentReady(
 		return "", err
 	}
 	return event, nil
+}
+
+func ensureAssessmentEvent(
+	ctx context.Context, db sqlcgen.DBTX, delivery *v1.DeliveryRecord, at time.Time,
+) (string, error) {
+	contract := delivery.GetContract()
+	if err := sqlcgen.New(db).ReadyDeliveryAttention(withEpicEvent(ctx), sqlcgen.ReadyDeliveryAttentionParams{
+		Contract: contract, Words: assessmentBrief(delivery), At: at.Unix(),
+	}); err != nil {
+		return "", fmt.Errorf("record attention for %s: %w", contract, err)
+	}
+	return assessmentEvent(ctx, db, contract)
 }
 
 // FulfillmentTurnEnded raises again, once for each progress of the combination, a fulfillment wake session was
@@ -125,16 +132,43 @@ func (s *Store) rearmFulfillmentWake(
 			return err
 		}
 		words := assessmentBrief(current)
-		if current.GetState() != PhaseVerifying || wake.Words != words || wake.Snapshot == current.GetSnapshot() {
+		if current.GetState() != PhaseVerifying || wake.Words != words {
 			return nil
 		}
-		return queries.RearmDeliveryAttention(withEpicEvent(ctx), sqlcgen.RearmDeliveryAttentionParams{
+		if wake.Snapshot == current.GetSnapshot() {
+			return reportUnanswered(ctx, db, current, session, wake, at)
+		}
+		err = queries.RearmDeliveryAttention(withEpicEvent(ctx), sqlcgen.RearmDeliveryAttentionParams{
 			Snapshot:   current.GetSnapshot(),
 			At:         at.Unix(),
 			Contract:   wake.Contract,
 			Generation: wake.Generation,
 			Words:      words,
 		})
+		if err != nil {
+			return fmt.Errorf("rearm delivery attention: %w", err)
+		}
+		// Keep a served request tied to the same wake across evidence progress.
+		_, err = db.ExecContext(
+			ctx,
+			`UPDATE pending_work SET event=$1
+ WHERE kind='fulfillment' AND session=$2 AND event=$3 AND ended=0
+ AND EXISTS (SELECT 1 FROM delivery_attention WHERE contract=$4 AND generation=$5 AND snapshot=$6 AND words=$7)`,
+			deliveryAttentionEvent(
+				wake.Contract,
+				wake.Generation+1,
+			),
+			session,
+			deliveryAttentionEvent(wake.Contract, wake.Generation),
+			wake.Contract,
+			wake.Generation+1,
+			current.GetSnapshot(),
+			words,
+		)
+		if err != nil {
+			return fmt.Errorf("carry pending assessments forward: %w", err)
+		}
+		return nil
 	})
 }
 

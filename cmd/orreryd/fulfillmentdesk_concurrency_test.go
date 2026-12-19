@@ -38,11 +38,11 @@ func TestDeskBlockedWakeAllowsAnotherContractToReadAndAnswer(t *testing.T) {
 	bell := &blockedDeskBell{writing: make(chan struct{}), release: make(chan struct{})}
 	d := newFulfillmentDesk(bell, deskNow)
 	defer d.collecting(deskDelivery("k.1")).end("k.1", collectionOutcome{})
-	defer d.post("other", "b", deskQuestion("apply-b"), acceptAnswer)()
+	defer d.post(t.Context(), "other", "b", deskQuestion("apply-b"), acceptAnswer)()
 
 	// The last read fails without returning its question and must wake the Director as it leaves.
 	release, leaving, _ := presentRead(t, d, "director")
-	defer d.post("director", "c", deskQuestion("apply-c"), acceptAnswer)()
+	defer d.post(t.Context(), "director", "c", deskQuestion("apply-c"), acceptAnswer)()
 	failed := errors.New("delivery read failed")
 	release <- failed
 	<-bell.writing
@@ -77,7 +77,7 @@ func TestDeskReadAndSecondSummonWaitForOneWake(t *testing.T) {
 		bell := &blockedDeskBell{writing: make(chan struct{}), release: make(chan struct{})}
 		d := newFulfillmentDesk(bell, deskNow)
 		defer d.collecting(deskDelivery("k.1")).end("k.1", collectionOutcome{})
-		defer d.post("director", "c", deskQuestion("apply-c"), acceptAnswer)()
+		defer d.post(t.Context(), "director", "c", deskQuestion("apply-c"), acceptAnswer)()
 
 		writes := make(chan error, 2)
 		go func() { writes <- d.summon(ctx, "director", "c") }()

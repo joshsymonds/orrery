@@ -69,6 +69,22 @@ func (b *deskBell) FulfillmentAssessments(_ context.Context, d *v1.DeliveryRecor
 	return event, nil
 }
 
+func (b *deskBell) FulfillmentServed(
+	_ context.Context, _ *v1.DeliveryRecord, director string, _ []string, _ time.Time,
+) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.raised) > 0 {
+		mark := director + " " + b.raised[len(b.raised)-1]
+		if !slices.Contains(b.marked, mark) {
+			b.marked = append(b.marked, mark)
+		}
+	}
+	return nil
+}
+
+func (*deskBell) CloseFulfillmentAssessment(context.Context, string, string) error { return nil }
+
 func (b *deskBell) MarkCallerEvent(_ context.Context, event, session string, _ time.Time) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -171,7 +187,7 @@ func TestDeskDeliversOneAcceptedAnswer(t *testing.T) {
 	}
 	pass := d.collecting(deskDelivery("k.1"))
 	_, _, wake := d.look("director", "c", "k.1")
-	withdraw := d.post("director", "c", deskQuestion("apply-1"), answer)
+	withdraw := d.post(t.Context(), "director", "c", deskQuestion("apply-1"), answer)
 	if !deskWoken(wake) {
 		t.Fatal("posting woke no reader")
 	}
@@ -213,7 +229,7 @@ func TestDeskDeliversOneAcceptedAnswer(t *testing.T) {
 	withdraw()
 
 	_, _, wake = d.look("director", "c", "k.1")
-	withdraw = d.post("director", "c", deskQuestion("apply-2"), answer)
+	withdraw = d.post(t.Context(), "director", "c", deskQuestion("apply-2"), answer)
 	withdraw()
 	if !deskWoken(wake) {
 		t.Fatal("withdrawing woke no reader")
@@ -239,7 +255,7 @@ func TestDeskOutstandingWakesOnAQuestion(t *testing.T) {
 		page, err := d.Outstanding(t.Context(), "director", "c", fixedCombination("k.1"))
 		got <- read{page, err}
 	}()
-	withdraw := d.post("director", "c", deskQuestion("apply-1"), acceptAnswer)
+	withdraw := d.post(t.Context(), "director", "c", deskQuestion("apply-1"), acceptAnswer)
 	defer withdraw()
 	r := <-got
 	if r.err != nil || len(r.page.Assessments) != 1 {
@@ -322,7 +338,7 @@ func TestDeskWakesTheDirectorOnlyWhenNoReadIsPresent(t *testing.T) {
 	}
 
 	// The first question finds no read: the Director's one wake for the combination.
-	defer d.post("director", "c", deskQuestion("apply-1"), acceptAnswer)()
+	defer d.post(t.Context(), "director", "c", deskQuestion("apply-1"), acceptAnswer)()
 	if err := d.summon(ctx, "director", "c"); err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +352,7 @@ func TestDeskWakesTheDirectorOnlyWhenNoReadIsPresent(t *testing.T) {
 
 	// A read in progress returns the next question itself.
 	release, result, page := presentRead(t, d, "director")
-	defer d.post("director", "c", deskQuestion("apply-2"), acceptAnswer)()
+	defer d.post(t.Context(), "director", "c", deskQuestion("apply-2"), acceptAnswer)()
 	if err := d.summon(ctx, "director", "c"); err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +368,7 @@ func TestDeskWakesTheDirectorOnlyWhenNoReadIsPresent(t *testing.T) {
 	// Posted between the Director's answer and its next read: a wake is raised, and the next read marks it. A read
 	// by another session does not stand in for the Director's.
 	releaseOther, other, _ := presentRead(t, d, "someone")
-	defer d.post("director", "c", deskQuestion("apply-3"), acceptAnswer)()
+	defer d.post(t.Context(), "director", "c", deskQuestion("apply-3"), acceptAnswer)()
 	if err := d.summon(ctx, "director", "c"); err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +386,7 @@ func TestDeskWakesTheDirectorOnlyWhenNoReadIsPresent(t *testing.T) {
 
 	// A read in progress that leaves without returning the question raises the wake as it leaves.
 	release, result, _ = presentRead(t, d, "director")
-	defer d.post("director", "c", deskQuestion("apply-4"), acceptAnswer)()
+	defer d.post(t.Context(), "director", "c", deskQuestion("apply-4"), acceptAnswer)()
 	if err := d.summon(ctx, "director", "c"); err != nil {
 		t.Fatal(err)
 	}
@@ -448,7 +464,7 @@ func TestDeskSummonFindsTheCombinationMoved(t *testing.T) {
 	pass := d.collecting(deskDelivery("k.1"))
 	defer pass.end("k.1", collectionOutcome{settled: true})
 	stirred := d.stirred()
-	defer d.post("director", "c", deskQuestion("apply-1"), acceptAnswer)()
+	defer d.post(t.Context(), "director", "c", deskQuestion("apply-1"), acceptAnswer)()
 	if err := d.summon(ctx, "director", "c"); !errors.Is(err, errAssessmentStale) || !errors.Is(err, proof.ErrStale) {
 		t.Fatalf("summon over a moved combination: %v", err)
 	}
@@ -513,7 +529,7 @@ func TestDeskQuestionChecksItIsStillCurrent(t *testing.T) {
 func TestDeskStirsWaitingQuestions(t *testing.T) {
 	t.Parallel()
 	d := newFulfillmentDesk(&deskBell{}, deskNow)
-	defer d.post("director", "c", deskQuestion("apply-1"), acceptAnswer)()
+	defer d.post(t.Context(), "director", "c", deskQuestion("apply-1"), acceptAnswer)()
 	stirred := d.stirred()
 	d.look("director", "c", "k.1")
 	d.look("successor", "other", "k.1")
@@ -536,6 +552,7 @@ func TestDeskRejectsCanceledAnswer(t *testing.T) {
 	d := newFulfillmentDesk(&deskBell{}, deskNow)
 	var accepted bool
 	withdraw := d.post(
+		t.Context(),
 		"director",
 		"c",
 		deskQuestion("apply-1"),

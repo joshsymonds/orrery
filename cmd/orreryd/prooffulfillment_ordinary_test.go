@@ -612,7 +612,7 @@ func TestFulfillmentSettlesAfterDirectorLeft(t *testing.T) {
 	}
 	desk := f.stages.assessments
 	pass := desk.collecting(d)
-	defer desk.post(actor, contract, deskQuestion("last"), acceptAnswer)()
+	defer desk.post(ctx, actor, contract, deskQuestion("last"), acceptAnswer)()
 	if err = desk.summon(ctx, actor, contract); err != nil {
 		t.Fatal(err)
 	}
@@ -684,7 +684,7 @@ func TestFulfillmentSettlesDuringDirectorRead(t *testing.T) {
 	}
 	desk := f.stages.assessments
 	pass := desk.collecting(d)
-	defer desk.post(actor, contract, deskQuestion("last"), acceptAnswer)()
+	defer desk.post(ctx, actor, contract, deskQuestion("last"), acceptAnswer)()
 	if err = desk.summon(ctx, actor, contract); err != nil {
 		t.Fatal(err)
 	}
@@ -707,14 +707,14 @@ func TestFulfillmentSettlesDuringDirectorRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	pass.end(d.Snapshot, outcome)
-	if events, listErr := f.st.DesignEvents(ctx); listErr != nil || len(events) != 0 {
+	if events, listErr := f.st.DesignEvents(ctx); listErr != nil || len(events) != 0 || outcome.event != first {
 		t.Fatalf("duplicated %s with a read present: %+v, %v", first, events, listErr)
 	}
 	if err = f.st.FulfillmentGap(ctx, d, "offline", routingNow()); err != nil {
 		t.Fatal(err)
 	}
 	pass = desk.collecting(d)
-	defer desk.post(actor, contract, deskQuestion("recovered"), acceptAnswer)()
+	defer desk.post(ctx, actor, contract, deskQuestion("recovered"), acceptAnswer)()
 	if err = desk.summon(ctx, actor, contract); err != nil {
 		t.Fatal(err)
 	}
@@ -728,11 +728,17 @@ func TestFulfillmentSettlesDuringDirectorRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	pass.end(d.Snapshot, outcome)
-	event := f.assessmentEvent(t, contract, actor)
+	event := outcome.event
+	if event == "" || event == first {
+		t.Fatalf("missing replacement for the collection gap: event %q after %q", event, first)
+	}
 	if _, err = desk.Outstanding(ctx, actor, contract, f.combination(contract)); err != nil {
 		t.Fatal(err)
 	}
 	if marked, markErr := f.st.CallerEventMarked(ctx, event, actor); markErr != nil || !marked {
 		t.Fatalf("settled read left the replacement for the gap owed: %s, %v", event, markErr)
+	}
+	if events, listErr := f.st.DesignEvents(ctx); listErr != nil || len(events) != 0 {
+		t.Fatalf("settled read left stale attention: %+v, %v", events, listErr)
 	}
 }
