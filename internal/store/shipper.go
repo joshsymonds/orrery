@@ -18,6 +18,7 @@ import (
 // notifications. They do not count as successful steps, reviews or landings.
 const (
 	ReleasePartShipping = "shipping"
+	ReleasePartShipper  = "shipper"
 	ShippingReady       = "ready"
 	ShippingSelected    = "selected"
 	ShippingWaiting     = "waiting"
@@ -33,6 +34,7 @@ type Shipping struct {
 	State        string            `json:"state,omitempty"`
 	Members      []string          `json:"members,omitempty"`
 	Reconsider   time.Time         `json:"reconsider,omitempty"`
+	Observed     string            `json:"observed,omitempty"`
 	Input        string            `json:"input,omitempty"`
 	Instructions string            `json:"instructions,omitempty"`
 	Mandate      string            `json:"mandate,omitempty"`
@@ -71,6 +73,15 @@ func decodeShipping(raw string) (Shipping, error) {
 	return d, nil
 }
 
+// ShippingJudgment identifies a read-only call on this release attempt.
+// It gives no authority to publish. Its step ID binds the inputs offered
+// before any later arrivals, even across a controller restart.
+type ShippingJudgment struct {
+	ID       string   `json:"id"`
+	Position int64    `json:"position"`
+	Ready    []string `json:"ready"`
+}
+
 // ShippingEntry describes the inputs to a decision. Only release nodes that
 // reached the clean handoff can contribute. Earlier phases inform timing.
 type ShippingEntry struct {
@@ -93,6 +104,7 @@ type ShippingEntry struct {
 	Blocked      bool              `json:"blocked"`
 	Steps        []EpicReleaseStep `json:"steps"`
 	Last         Shipping          `json:"last"`
+	Judgment     ShippingJudgment  `json:"-"`
 	Direction    ShippingDirection `json:"direction"`
 	DirectionAt  int64             `json:"directionAt"`
 	DirectionBy  string            `json:"directionBy"`
@@ -137,6 +149,8 @@ SELECT e.id,e.repository,e.host,e.title,e.phase,e.stored_base,e.phase_at,
  coalesce((SELECT evidence FROM epic_release_runs WHERE epic=e.id AND part='shipping'
  AND attempt>coalesce((SELECT max(rr.attempt) FROM epic_release_runs rr WHERE rr.epic=e.id AND rr.part='replan'),-1)
  ORDER BY attempt DESC,position DESC LIMIT 1),''),
+ coalesce((SELECT evidence FROM epic_release_runs WHERE epic=e.id AND part='shipper'
+ AND attempt=n.attempt ORDER BY position DESC LIMIT 1),''),
  coalesce(direction.text,''),coalesce(direction.maker,''),coalesce(direction.maker_session,''),coalesce(direction.time,0),
  (SELECT json_agg(json_build_object('step',step,'target',target,'undo',undo,'kind',kind,
  'source',source,'params',params::json) ORDER BY position) FROM epic_release_steps WHERE epic=e.id)
@@ -171,7 +185,7 @@ func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX, at time.Time) (all []S
 
 	for rows.Next() {
 		var e ShippingEntry
-		var raw, instruction, steps string
+		var raw, judgment, instruction, steps string
 		var maker Maker
 		if err = rows.Scan(
 			&e.ID,
@@ -192,6 +206,7 @@ func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX, at time.Time) (all []S
 			&e.Version,
 			&e.Decisions,
 			&raw,
+			&judgment,
 			&instruction, &maker.By, &maker.Session, &e.DirectionAt,
 			&steps,
 		); err != nil {
@@ -203,6 +218,11 @@ func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX, at time.Time) (all []S
 		}
 		for _, item := range entries {
 			e.Steps = append(e.Steps, EpicReleaseStep(item))
+		}
+		if judgment != "" {
+			if err = json.Unmarshal([]byte(judgment), &e.Judgment); err != nil {
+				return nil, fmt.Errorf("read Shipper call for %s: %w", e.ID, err)
+			}
 		}
 		if instruction != "" {
 			e.DirectionBy = maker.Phrase()
@@ -247,13 +267,23 @@ func (s *Store) ShippingQueue(ctx context.Context, id string, at time.Time) ([]S
 	return queue, err
 }
 
-// ShippingInput identifies the facts visible to one selection.
+// ShippingInput binds eligible contributions and active instructions.
+// Approaching work informs timing, but its ordinary progress does not
+// reopen a wait. A hold removes a contribution from the ready set.
 func ShippingInput(queue []ShippingEntry) string {
 	// A wait must not invalidate itself. Sequence the next model start by
 	// the decision ID separately, so an elapsed deadline cannot replay it.
-	facts := slices.Clone(queue)
-	for i := range facts {
-		facts[i].Last = Shipping{Destination: facts[i].Last.Destination}
+	var facts []ShippingEntry
+	for _, e := range queue {
+		if e.Ready() {
+			e.Last = Shipping{Destination: e.Last.Destination}
+			facts = append(facts, e)
+		} else if e.Direction.Text != "" {
+			facts = append(
+				facts,
+				ShippingEntry{ID: e.ID, Direction: e.Direction, DirectionBy: e.DirectionBy, DirectionAt: e.DirectionAt},
+			)
+		}
 	}
 	raw, err := json.Marshal([]any{"shipping-input-v1", facts})
 	if err != nil {
@@ -269,11 +299,18 @@ func (s *Store) DecideShipping(ctx context.Context, id string, seen []ShippingEn
 		if err != nil {
 			return err
 		}
-		if d.Input == "" || d.Input != ShippingInput(queue) || len(queue) != len(seen) {
+		if d.Input == "" || d.Input != ShippingInput(queue) {
 			return proof.ErrStale
 		}
-		for i, e := range queue {
-			if e.Last.ID != seen[i].Last.ID || e.Last.State == ShippingSelected {
+		prior := make(map[string]string)
+		for _, e := range seen {
+			if e.Ready() {
+				prior[e.ID] = e.Last.ID
+			}
+		}
+		for _, e := range queue {
+			if e.Ready() && (e.Last.ID == "" || e.Last.ID != prior[e.ID]) ||
+				e.Last.State == ShippingSelected {
 				return proof.ErrStale
 			}
 		}

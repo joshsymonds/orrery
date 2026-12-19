@@ -3,7 +3,6 @@ package interpret
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -119,6 +118,14 @@ func shippingReady(queue []store.ShippingEntry) []store.ShippingEntry {
 			ready = append(ready, e)
 		}
 	}
+	// An arrival may sort ahead of the caller (phase_at has second
+	// resolution). Finish the call already in progress on this attempt.
+	for i, e := range ready {
+		if e.Judgment.ID != "" && e.Judgment.ID != e.Last.ID {
+			ready[0], ready[i] = e, ready[0]
+			break
+		}
+	}
 	return ready
 }
 
@@ -136,11 +143,6 @@ func (r *Runner) decideShipment(
 	input := store.ShippingInput(queue)
 	owner := fmt.Sprintf("%x", sha256.Sum256([]byte(instructions)))
 	last := ready[0].Last
-	if last.State == store.ShippingWaiting && last.Input == input && last.Instructions == owner &&
-		at.Before(last.Reconsider) {
-		r.shippingDeadline(epic.ID, last)
-		return nil
-	}
 	d := store.Shipping{
 		Target:       epic.Repository,
 		Destination:  last.Destination,
@@ -148,10 +150,13 @@ func (r *Runner) decideShipment(
 		Instructions: owner,
 		State:        store.ShippingSelected,
 	}
-	d.ID = store.NodeWorkID(act.Run.ID, act.Run.Attempt, "shipper "+input+owner+last.ID)
-	if len(queue) == 1 && instructions == "" && last.State == store.ShippingReady {
+	// Active work approaching release can make waiting worthwhile.
+	// Held work alone needs no judgment under standing authority.
+	competing := slices.ContainsFunc(queue, func(e store.ShippingEntry) bool { return e.ID != epic.ID && !e.Blocked })
+	if !competing && instructions == "" && last.State == store.ShippingReady && ready[0].Judgment.ID == "" {
+		d.ID = store.NodeWorkID(act.Run.ID, act.Run.Attempt, "shipper "+input+owner+last.ID)
 		d.Members = []string{epic.ID}
-		d.Reason = "Standing release authority covers this reviewed Change. No competing contribution or deployment is pending."
+		d.Reason = "Standing release authority covers this reviewed Change. No other contribution is ready."
 	} else {
 		if answered, readErr := r.shipperJudgment(
 			ctx,
@@ -160,6 +165,7 @@ func (r *Runner) decideShipment(
 			at,
 			queue,
 			instructions,
+			ready[0],
 			&d,
 		); readErr != nil ||
 			!answered {
@@ -169,13 +175,18 @@ func (r *Runner) decideShipment(
 	if d.State == store.ShippingWaiting && !expiry.IsZero() && expiry.Before(d.Reconsider) {
 		d.Reconsider = expiry
 	}
-	return r.recordShipment(ctx, epic, act, at, queue, d)
+	// Reading targets may have outlasted an instruction or proposed wait.
+	now := r.now()
+	if d.State == store.ShippingWaiting && !now.Before(d.Reconsider) {
+		r.Wake([]string{epic.ID})
+		return nil
+	}
+	return r.recordShipment(ctx, epic, now, queue, d)
 }
 
 func (r *Runner) recordShipment(
 	ctx context.Context,
 	epic store.ChangeRow,
-	act Action,
 	at time.Time,
 	queue []store.ShippingEntry,
 	d store.Shipping,
@@ -189,7 +200,7 @@ func (r *Runner) recordShipment(
 		return nil
 	}
 	if err != nil {
-		return r.shippingStop(ctx, epic, act, at, err)
+		return fmt.Errorf("record Shipper decision: %w", err)
 	}
 	r.Wake(d.Members)
 	return nil
@@ -212,13 +223,14 @@ func (r *Runner) startShipper(
 ) error {
 	role, err := roles.GetOr(r.getenv, "shipper", roleJudge)
 	if err != nil {
-		return r.shippingStop(ctx, epic, act, at, err)
+		return fmt.Errorf("resolve Shipper role: %w", err)
 	}
 	var b strings.Builder
 	fmt.Fprintf(
 		&b,
-		`Choose what to ship now under standing release authority. Owner (17 December 2026) “a shipper decides what gets bundled together, what's coming down the pipeline, and when/why to release?” Owner (19 December 2026) “Agreed on the Shipper design.”
-Weigh dependencies, age, urgency, risk, compatibility and cost of waiting. Inspect repository history read-only as needed. Keep mandatory checks, independent review, holds and deployment verification. Never infer running builds from queued updates. Return ready Change IDs in members, first as publisher, and the reason and timing. Only bundle identical project effects on one checkout. For a wait give no members and a future Unix reconsider time with the reason and awaited event. Arrivals or changed instructions also reopen a wait. For immediate release set reconsider to 0.
+		`Choose what to ship now under standing release authority. Owner (11 December 2026) “Creating epics in parallel with interfaces and structures first, and then everything fanning out afterwards.” Owner (17 December 2026) “We should only test deltas that we believe might have shifted.”
+Interfaces can unblock other Designs. Weigh age, dependencies, urgency, approaching work, fleet skew, risk and the cost of waiting. Avoid starving older work. Inspect history read-only as needed. Respect holds, required checks and independent review of interactions. Verify each deployment. A queued update does not establish a running build.
+Return distinct ready Change IDs in members, publisher first, with reconsider 0. Bundle only matching effects labels (identical typed steps on one checkout). Explain the choice and timing. To wait, return empty members, a future Unix reconsider time and the reason and awaited event. New ready work, changed instructions or a moved target reopen a wait.
 Now %s (Unix %d). Current Git targets by Change:
 %sShipping instructions:
 %s
@@ -228,6 +240,9 @@ Now %s (Unix %d). Current Git targets by Change:
 		observations,
 		instructions,
 	)
+	if d.Reason != "" {
+		fmt.Fprintf(&b, "Previous answer needs correction. %s\n", d.Reason)
+	}
 	if contextErr := r.describeShippingContext(ctx, queue, &b); contextErr != nil {
 		return contextErr
 	}
@@ -248,7 +263,7 @@ Now %s (Unix %d). Current Git targets by Change:
 		}
 		fmt.Fprintf(
 			&b,
-			"%s %q contract %s v%d plan %d, %s since %d, ready=%t, tip %s on %s checkout %q, destinations %q, dependencies %s. Previous decision %s\n",
+			"%s %q contract %s v%d plan %d, %s since %d, ready=%t, effects=%s, tip %s on %s checkout %q, destinations %q, dependencies %q. Previous decision %q\n",
 			e.ID,
 			e.Title,
 			e.Contract,
@@ -257,34 +272,36 @@ Now %s (Unix %d). Current Git targets by Change:
 			e.Phase,
 			e.Since,
 			e.Ready(),
+			shippingEffects(e, queue),
 			e.Tip,
 			e.Host,
 			e.Repository,
 			targets,
 			e.Dependencies,
-			e.Last.Reason,
+			firstLine(e.Last.Reason),
 		)
 	}
 	_, err = r.steps.Start(
 		ctx,
 		enginehost.StepStart{
-			ID:        d.ID,
-			Agent:     role.Name,
-			Prompt:    withDecisions(b.String(), epic),
-			Schema:    shipperSchema,
-			Unjudged:  true,
-			Workspace: epic.Repository,
-			Revision:  epic.StoredBase,
-			ReadOnly:  true,
-			DoneValue: releaseDone,
-			Epic:      epic.ID,
-			Task:      act.Path,
-			Purpose:   "Select reviewed contributions for publication.",
-			Role:      "shipper",
+			ID:          d.ID,
+			Agent:       role.Name,
+			Prompt:      withDecisions(b.String(), epic),
+			Schema:      shipperSchema,
+			Workspace:   epic.Repository,
+			Revision:    epic.StoredBase,
+			ReadOnly:    true,
+			Unjudged:    true,
+			ReturnCheck: r.shipperCheck(queue),
+			DoneValue:   releaseDone,
+			Epic:        epic.ID,
+			Task:        act.Path,
+			Purpose:     "Select reviewed contributions for publication.",
+			Role:        "shipper",
 		},
 	)
 	if err != nil {
-		return r.shippingStop(ctx, epic, act, at, err)
+		return fmt.Errorf("start Shipper: %w", err)
 	}
 	return nil
 }
@@ -304,56 +321,10 @@ func shippingMandate(queue []store.ShippingEntry, members []string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(b.String())))
 }
 
-func (r *Runner) shipperJudgment(
-	ctx context.Context,
-	epic store.ChangeRow,
-	act Action,
-	at time.Time,
-	queue []store.ShippingEntry,
-	instructions string,
-	d *store.Shipping,
-) (bool, error) {
-	targets, observations, err := r.shippingTargets(ctx, queue)
-	if err != nil {
-		return false, r.shippingStop(ctx, epic, act, at, err)
-	}
-	d.ID = store.NodeWorkID(d.ID, act.Run.Attempt, observations)
-	row, readErr := r.store.Step(ctx, d.ID)
-	if errors.Is(readErr, store.ErrNoStep) {
-		return false, r.startShipper(ctx, epic, act, at, queue, instructions, *d, observations)
-	}
-	if readErr != nil {
-		return false, fmt.Errorf("read Shipper judgment: %w", readErr)
-	}
-	if row.End == "" {
-		return false, nil
-	}
-	var decision shipperReturn
-	if row.End != releaseDone || row.Epic != epic.ID || row.Schema != shipperSchema || !row.ReadOnly ||
-		json.Unmarshal(
-			[]byte(row.Result),
-			&decision,
-		) != nil || decision.Status != releaseDone || strings.TrimSpace(decision.Reason) == "" {
-		return false, r.shippingStop(ctx, epic, act, at, errors.New("no completed Shipper decision"))
-	}
-	d.Reason, d.Members = decision.Reason, decision.Members
-	if len(d.Members) == 0 {
-		d.State = store.ShippingWaiting
-		d.Reconsider = time.Unix(decision.Reconsider, 0)
-	} else {
-		target := targets[d.Members[0]]
-		d.Target, d.Destination, d.Origin, d.Branch = target.Target, target.Destination, target.Origin, target.Branch
-	}
-	return true, nil
-}
-
-// Bind a fresh judgment to the observed heads of all eligible checkouts.
-// The publisher need not be the Change that hosted the decision.
 func (r *Runner) shippingTargets(
 	ctx context.Context,
 	queue []store.ShippingEntry,
-) (map[string]store.Shipping, string, error) {
-	var summary strings.Builder
+) (map[string]store.Shipping, error) {
 	targets := make(map[string]store.Shipping)
 	seen := make(map[[2]string]store.Shipping)
 	for _, e := range queue {
@@ -365,19 +336,18 @@ func (r *Runner) shippingTargets(
 		if !ok {
 			host, err := r.hostOf(store.ChangeRow{Host: e.Host, ID: e.ID})
 			if err != nil {
-				return nil, "", err
+				return nil, err
 			}
 			branch, head, err := r.lsRemoteHead(ctx, host, e.Repository)
 			if err != nil {
-				return nil, "", err
+				return nil, err
 			}
 			target = store.Shipping{Target: e.Repository, Branch: branch, Origin: head, Destination: e.Last.Destination}
 			seen[key] = target
 		}
 		targets[e.ID] = target
-		fmt.Fprintf(&summary, "%s %s at %s\n", e.ID, target.Branch, target.Origin)
 	}
-	return targets, summary.String(), nil
+	return targets, nil
 }
 
 func (r *Runner) describeShippingContext(ctx context.Context, queue []store.ShippingEntry, b *strings.Builder) error {
