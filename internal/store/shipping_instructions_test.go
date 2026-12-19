@@ -73,3 +73,42 @@ func TestShippingInstructions(t *testing.T) {
 		t.Errorf("wakes after clearing %d", updates)
 	}
 }
+
+func TestShippingInstructionsRespectPublication(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := openEpicStore(t)
+	createEpic(t, s, fullEpic(claimEpic))
+	at := epicCreated()
+	owner := Maker{By: MakerOwner}
+	set := func(text string) error {
+		return s.SetShippingInstruction(ctx, claimEpic, text, time.Time{}, owner, at)
+	}
+	if err := s.PauseEpic(ctx, claimEpic, owner, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := set("combine with next"); err != nil {
+		t.Fatal(err)
+	}
+	if paused, _ := epicFlags(t, s); paused != 1 {
+		t.Fatal("instruction lifted the owner pause")
+	}
+	run := ReleaseRun{Part: ReleasePartStep, Position: 1, Attempt: 1, Passed: true, At: at}
+	if err := s.RecordRelease(ctx, claimEpic, run); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"rush", ""} {
+		if err := set(text); err == nil {
+			t.Errorf("accepted %q after first effect", text)
+		}
+	}
+	if d, err := s.ShippingInstruction(ctx, claimEpic, at); err != nil || d.Text != "" {
+		t.Errorf("direction still active after first effect: %v %v", d, err)
+	}
+	if err := s.RecordRelease(ctx, claimEpic, ReleaseRun{Part: ReleasePartReplan, Attempt: 1, At: at}); err != nil {
+		t.Fatal(err)
+	}
+	if err := set("new plan"); err != nil {
+		t.Errorf("prior publication blocked a new plan: %v", err)
+	}
+}

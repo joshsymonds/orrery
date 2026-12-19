@@ -104,6 +104,8 @@ func epicNamedBy(msg any) string {
 		return req.GetId()
 	case *v1.TakeMainEpicRequest:
 		return req.GetId()
+	case *v1.ShippingEpicRequest:
+		return strings.TrimSpace(req.GetId())
 	case *v1.ReleaseEpicRequest:
 		return req.GetId()
 	case *v1.CloseEpicRequest:
