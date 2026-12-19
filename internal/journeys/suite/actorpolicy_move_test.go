@@ -32,7 +32,7 @@ func moveParticipants(broken bool) []string {
 
 // movePolicyChecks judges the participant facts of ordinaryMove's delivery. Exactly moveParticipants finish, in
 // order, each in its own process and step, and every turn of a participant role has a fact. Each runs on its role's
-// fixture model under its production launch policy and schema, the integrator interpret.IntegratorSchema with upkeep.
+// fixture model under its production launch policy and schema, the integrator interpret.OrdinaryIntegratorSchema with upkeep.
 // The verifiers only read, and the review after the integrator may also list the paths the merge changed from the
 // approved candidate. The integrator only finishes the clean merge (moveIntegrated), and its own process reports the
 // merge commit. Every command succeeds. Each answers done with its structured return as its reply, the integrator
@@ -91,11 +91,12 @@ func moveObserved(v policyView, want []string) bool {
 	return true
 }
 
-// moveIntegratorOffered reports whether raw is interpret.IntegratorSchema with the upkeep array production adds to a
+// moveIntegratorOffered reports whether raw is interpret.OrdinaryIntegratorSchema with the upkeep array production adds to a
 // step with an epic.
 func moveIntegratorOffered(raw json.RawMessage) bool {
 	var offered, base map[string]any
-	if json.Unmarshal(raw, &offered) != nil || json.Unmarshal([]byte(interpret.IntegratorSchema), &base) != nil {
+	if json.Unmarshal(raw, &offered) != nil ||
+		json.Unmarshal([]byte(interpret.OrdinaryIntegratorSchema), &base) != nil {
 		return false
 	}
 	properties, ok := offered["properties"].(map[string]any)
@@ -175,7 +176,7 @@ func moveFacts(t *testing.T, broken bool) []participantFact {
 	facts := policyFacts(t)
 	writer, review := facts[0], facts[1]
 	launch := *writer.Policy
-	launch.Agent, launch.Schema = moveIntegrator, policyUpkeep(t, interpret.IntegratorSchema)
+	launch.Agent, launch.Schema = moveIntegrator, policyUpkeep(t, interpret.OrdinaryIntegratorSchema)
 	integrator := participantFact{
 		Role: moveIntegrator, Caller: moveIntegratorStep, Attempt: moveIntegration, Harness: "claude",
 		Model: "fixture-integrator", Policy: &launch, Status: "done", Echoed: true,
@@ -382,10 +383,10 @@ func TestMovePolicyChecksRejectDepartures(t *testing.T) {
 			x.Policy.Schema = policyUpkeep(t, build.ImplementerSchema)
 		})},
 		{"integrator offered no upkeep", schema, true, fact(moveIntegration, func(x *fx) {
-			x.Policy.Schema = json.RawMessage(interpret.IntegratorSchema)
+			x.Policy.Schema = json.RawMessage(interpret.OrdinaryIntegratorSchema)
 		})},
 		{"integrator cannot block", schema, true, fact(moveIntegration, func(x *fx) {
-			x.Policy.Schema = policyUpkeep(t, strings.Replace(interpret.IntegratorSchema,
+			x.Policy.Schema = policyUpkeep(t, strings.Replace(interpret.OrdinaryIntegratorSchema,
 				`["done", "blocked"]`, `["done"]`, 1))
 		})},
 		{"merged review may block", schema, false, fact(moveMergedReview, func(x *fx) {
